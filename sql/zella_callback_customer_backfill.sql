@@ -27,7 +27,7 @@
 --   select c.* from public.callbacks c left join public.calls k on k.id = c.call_id and k.business_id = c.business_id
 --    where c.customer_id is null and not c.contact_unverified and c.contact_number is not null
 --      and c.status not in ('completed', 'cancelled', 'needs_review') and c.created_by is distinct from 'staff'
---      and (k.id is null or public.zella_digits(k.from_number) is distinct from public.zella_digits(c.contact_number));
+--      and (k.id is null or not coalesce(public.zella_digits(k.from_number) = public.zella_digits(c.contact_number), false));
 -- VERIFY: select count(*) from public.zella_callback_unverified_backfill;  -- the number of rows marked
 -- ROLLBACK: sql/rollback/zella_callback_customer_backfill_rollback.sql (exact: turns back exactly the recorded rows,
 --   refuses BACKFILL_CONFLICT if one would then share its number and reason with another live callback of an unknown
@@ -142,7 +142,8 @@ with marked as (
       where c2.customer_id is null and not c2.contact_unverified and c2.contact_number is not null
         and c2.status not in ('completed', 'cancelled', 'needs_review')
         and c2.created_by is distinct from 'staff'   -- a number staff typed in is trusted (owner, 6 Dec 2026)
-        and (k.id is null or public.zella_digits(k.from_number) is distinct from public.zella_digits(c2.contact_number)))
+        -- verified only when both numbers have digits and they are equal: no digits never verify each other
+        and (k.id is null or not coalesce(public.zella_digits(k.from_number) = public.zella_digits(c2.contact_number), false)))
   returning c.id, c.business_id)
 insert into public.zella_callback_unverified_backfill (callback_id, business_id)
 select id, business_id from marked on conflict (callback_id) do nothing;
