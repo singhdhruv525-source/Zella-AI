@@ -40,8 +40,10 @@ begin
   drop function if exists public.zella_admin_set_concurrent_calls(uuid, integer, text);
   drop function if exists public.zella_concurrent_call_limit(uuid);
 end $$;
--- the reasons table, on every run (a later run drops it once it is empty)
+-- the reasons table, on every run (a later run drops it once it is empty); and an earlier draft's three argument
+-- reader, if one is there (the file refuses to apply beside it, OLD_REASONS_SIGNATURE)
 do $$ begin
+  drop function if exists public.zella_admin_concurrent_call_reasons(uuid, timestamptz, integer);
   if to_regclass('public.concurrent_call_limit_reasons') is not null then
     if exists (select 1 from public.concurrent_call_limit_reasons) then
       raise notice 'zella_calls_at_same_time: concurrent_call_limit_reasons holds reasons, so it is kept (row security on, no grant)';

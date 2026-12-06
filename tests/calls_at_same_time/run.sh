@@ -94,6 +94,18 @@ rollback > /dev/null; rollback > /dev/null
 "${P[@]}" -f "$F" > /dev/null; [ "$(fns)" = "$after_fns" ] || { echo "FAIL the file did not apply over the kept reasons table"; exit 1; }
 "${P[@]}" -c "delete from public.concurrent_call_limit_reasons; delete from public.businesses where id = 'cc000000-0000-0000-0000-0000000000d1'" > /dev/null
 echo "PASS a reasons table that differs in a column, default, constraint, index or trigger is refused; the rollback (twice) keeps a given reason, and the file applies over it"
+# an earlier draft's three argument reader (before the id cursor) is refused, never left beside the new one, and the
+# rollback removes it (tenant review on #287)
+OLD3="public.zella_admin_concurrent_call_reasons(uuid,timestamptz,integer)"
+"${P[@]}" -c "create function public.zella_admin_concurrent_call_reasons(p_business_id uuid, p_before timestamptz, p_limit integer) returns jsonb
+  language sql as \$\$ select '[]'::jsonb \$\$; grant execute on function $OLD3 to authenticated" > /dev/null
+with_old=$(fns); with_old_fp=$(fp)
+if out=$("${P[@]}" -f "$F" 2>&1); then echo "FAIL the file applied beside the old three argument reader"; exit 1; fi
+[[ "$out" == *OLD_REASONS_SIGNATURE* ]] && [ "$(fns)" = "$with_old" ] && [ "$(fp)" = "$with_old_fp" ] || { echo "FAIL expected OLD_REASONS_SIGNATURE and no change, got: $out"; exit 1; }
+rollback > /dev/null
+[ -z "$("${P[@]}" -c "select to_regprocedure('$OLD3')")" ] || { echo "FAIL the rollback left the old three argument reader"; exit 1; }
+"${P[@]}" -f "$F" > /dev/null; [ "$(fns)" = "$after_fns" ] || { echo "FAIL the file did not apply again after removing the old reader"; exit 1; }
+echo "PASS the old three argument reader is refused (OLD_REASONS_SIGNATURE) and the rollback removes it"
 LOCK="hashtextextended('zella_schema_change', 0)"
 for f in "$F" "$RB"; do
   grep -qF "select pg_advisory_xact_lock($LOCK);" "$f" || { echo "FAIL $(basename "$f") does not take the schema change lock"; exit 1; }

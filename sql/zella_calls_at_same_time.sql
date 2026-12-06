@@ -36,8 +36,9 @@
 -- VERSION GUARD (DB-3): zella_assistant_for_call must be production's version (md5 03ee44c36607ca56782820a30bffee82,
 --   sql/zella_call_limits.sql) or this file's; the three new functions must be absent or exactly this file's. Otherwise
 --   VERSION_MISMATCH and nothing changes. A concurrent_call_limit_reasons table of another shape, without row security,
---   with forced row security or with any policy but the restrictive zella_mfa_required is refused the same way. Safe to
---   run twice (DB-2). Works before or after sql/zella_pricing_v11.sql.
+--   with forced row security or with any policy but the restrictive zella_mfa_required is refused the same way. An
+--   earlier draft's three argument reader (uuid, timestamptz, integer) is refused with OLD_REASONS_SIGNATURE (the
+--   rollback removes it). Safe to run twice (DB-2). Works before or after sql/zella_pricing_v11.sql.
 -- VERIFY: select md5(pg_get_functiondef('public.zella_assistant_for_call(text,text,text)'::regprocedure)); expected
 --   c53f11fc73208b85bde7d9bc35ae0b87.
 -- TESTS: tests/calls_at_same_time/run.sh. ROLLBACK: sql/rollback/zella_calls_at_same_time_rollback.sql.
@@ -65,6 +66,11 @@ begin
      or to_regprocedure('public.zella_billing_period_bounds(uuid,timestamptz)') is null or to_regprocedure('public.zella_billing_plan_current(uuid)') is null
      or to_regprocedure('public.zella_mfa_satisfied()') is null or to_regprocedure('public.zella_admin_role()') is null then
     raise exception 'VERSION_MISMATCH: something this file needs is missing';
+  end if;
+  -- an earlier draft of this file had a three argument reader (before the id cursor): it is never left beside the new
+  -- one, still granted to signed in users; roll that draft back first (its rollback, or this file's, removes it)
+  if to_regprocedure('public.zella_admin_concurrent_call_reasons(uuid,timestamptz,integer)') is not null then
+    raise exception 'OLD_REASONS_SIGNATURE: zella_admin_concurrent_call_reasons(uuid,timestamptz,integer) from an earlier draft exists; roll it back first';
   end if;
   if md5(pg_get_functiondef(to_regprocedure('public.zella_concurrent_call_limit(uuid)'))) <> '570a103e34e8e3a30c4a11aa3b2de12d' then
     raise exception 'VERSION_MISMATCH: a different zella_concurrent_call_limit already exists';
