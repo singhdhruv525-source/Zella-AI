@@ -30,11 +30,11 @@ do $$
 declare r record;
 begin
   if to_regprocedure('public.zella_payment_stop_guard()') is not null
-     and md5(pg_get_functiondef(to_regprocedure('public.zella_payment_stop_guard()'))) <> '5bad8dafefec0ce0a47db58a49d62f37' then
+     and md5(pg_get_functiondef(to_regprocedure('public.zella_payment_stop_guard()'))) <> '33e468cdca4f107ce88ec5d4a61a73f7' then
     raise exception 'ROLLBACK_DRIFT: public.zella_payment_stop_guard() is not the version sql/zella_payment_stop_writes.sql installed';
   end if;
   if to_regprocedure('public.zella_owner_set_fallback_number(uuid,text)') is not null
-     and md5(pg_get_functiondef(to_regprocedure('public.zella_owner_set_fallback_number(uuid,text)'))) <> '146dab13d15c1817fb0d263c7e7e7366' then
+     and md5(pg_get_functiondef(to_regprocedure('public.zella_owner_set_fallback_number(uuid,text)'))) <> '43c46bce82c5fe24ff3e3ede5572114b' then
     raise exception 'ROLLBACK_DRIFT: public.zella_owner_set_fallback_number(uuid,text) is not the version sql/zella_payment_stop_writes.sql installed';
   end if;
   -- the invitation email gate: this file's version (put back from the archive below) or already the earlier one
