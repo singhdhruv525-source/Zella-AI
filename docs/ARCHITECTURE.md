@@ -1249,6 +1249,24 @@ sequenceDiagram
 | REQ-VOX-11 | **Inbound voicemail.** A caller can leave a voicemail instead of talking to the assistant: on request ("I'd like to leave a message"), when a transfer fails, or through the standby assistant. The caller hears that they are leaving a recorded message. The voicemail is stored privately for that business, transcribed, shown on the customer timeline and in Callbacks, and creates one callback task. It is kept 30 days (as recordings, §20). A voicemail is the caller's own recorded message; it is separate from call recording, which stays off until legal review. |
 | REQ-VOX-12 | **Languages.** The receptionist speaks the languages the business's plan includes: English, Spanish, or both. With both, it answers in the business's primary language and switches when the caller speaks the other. Templates, knowledge and scripts exist per language; a missing translation falls back to the primary language. Every price-list plan (Core, Nova, Apex and Custom) includes English, Spanish or both at no extra cost (owner, 4 Dec 2026); the per-plan language count below applies to the older per-business plans. Until plans exist, English is the default and Spanish can be enabled per business by the Zella Voice team. Only the Zella Voice team (platform admins with businesses.manage) sets or changes a business's languages, within its plan. Business owners and staff can see them but cannot change them; the server refuses the change. A plan with 1 language means English only; a plan with 2 lets the team add Spanish; a business with no plan and no subscription has no limit, and the admin page says so. Voices follow the languages: a voice in one language (Cartesia English or Spanish) is offered and accepted only while the business speaks that language, a multilingual voice always; if a saved voice stops fitting (Spanish removed), calls use the platform default voice and the assistant configuration notes it (`sql/zella_admin_languages.sql`). |
 
+**Phone messages from callers not recognized by caller ID (D-128, owner 5 Dec 2026).** A message (`take_message`) is
+linked to an existing customer only on a match the database checks, never the model (`NN-6`, `TEN-11`):
+- a caller recognized by caller ID (exactly one customer has the calling number) who gives their own number, or none,
+  is linked as before (1a);
+- otherwise the number given must belong to exactly one customer and the caller must say that customer's full name:
+  first and last name both on file and both said, ignoring case, accents and spaces (2a);
+- otherwise, when the number is on file, the message goes to a new lead (source "phone message") with the name the caller
+  said, flagged in duplicate review against that customer with a task, for staff to link or merge (5a). The number given
+  is kept in the lead's notes, the review and the callback, never in its phone field, so the real customer still
+  matches alone, by caller ID too. A number nobody has stays unlinked, as before;
+- the caller hears the same answer in every case; the AI never reads a customer's details out or says which was wrong
+  (`AI-5`, `SEC-21`).
+Built: `sql/zella_message_caller_match.sql` (built, not applied), name only, with no change to the voice tool (6a).
+Next step, with the owner's approval and the AI evaluation set (`AI-15`): `take_message` gets fields for a booking
+confirmation code, date, time and service. A matching confirmation code is the key proof and counts as a detail; a
+booking's date or service counts alone, its time only with its date (3a); only bookings not cancelled that are upcoming
+or from the last 90 days count (4a).
+
 ---
 
 ## 12. Missed calls
