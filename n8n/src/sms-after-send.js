@@ -3,27 +3,19 @@
 // A rate limit (429) is named as such, as follow-up texts do, and the reminder waits 30 minutes (D-129,
 // sql/zella_reminder_retry_wait.sql); any other refusal waits the database's usual 10 minutes.
 // No answer (the request timed out or failed, so Send via Telnyx hands its error here) means the result is lost and the
-// text may have gone out (ARC-4: unknown, never retried blindly). The reminder is held: no message update and no
-// finish, so it stays claimed and nothing sends it again, and one urgent platform alert asks a person to check Telnyx.
+// text may have gone out (ARC-4: unknown, never retried blindly). The reminder is held in the database as 'unknown'
+// (zella_hold_reminder, sql/zella_reminder_unknown.sql, through the envelope finish like every reminder finish): the
+// stuck-work sweep and the claim leave it alone, and the database raises one urgent alert naming it. The message gets no
+// update: it stays as logged, since it may have been sent.
 const prev = $('After log').item.json;
 const status = Number($json.statusCode);
 // no HTTP status (missing, null, '' or 0: a network failure, as website-parse.js marks it) is no answer (CodeAnt on #677)
 if (!(Number.isFinite(status) && status >= 100)) {
-  // the affected business comes only from the reminder's own claim envelope (Plan), never from Telnyx's answer (OBS-2)
-  const env = $('Plan').item.json.envelope || {};
   return {
     json: {
       reminder_id: prev.reminder_id,
       hold: true,
-      alert: {
-        p_kind: 'workflow_failed',
-        p_title: 'Reminder text: no answer from Telnyx',
-        p_severity: 'urgent',
-        p_business_id: env.p_business_id ?? null,
-        p_detail: 'No answer from the provider (timed out). The text may have been sent. The reminder is held and is not sent again automatically: check the message at Telnyx before anyone sends it again.',
-        p_dedupe_key: 'sms-sender|no answer|' + prev.reminder_id,
-        p_meta: { workflow: 'Zella Voice - SMS Sender', reminder_id: prev.reminder_id, message_id: prev.message_id, outcome: 'unknown' },
-      },
+      finish: { rpc: 'zella_hold_reminder', body: { p_reminder_id: prev.reminder_id, p_reason: 'No answer from the provider (timed out); the text may have been sent.' } },
     },
   };
 }

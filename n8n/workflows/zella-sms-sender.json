@@ -296,7 +296,7 @@
     {
       "parameters": {
         "mode": "runOnceForEachItem",
-        "jsCode": "// Zella Voice - SMS Sender: turn Telnyx's answer into the message update and the reminder result.\n// Telnyx's response text is never stored, only its status and its error code.\n// A rate limit (429) is named as such, as follow-up texts do, and the reminder waits 30 minutes (D-129,\n// sql/zella_reminder_retry_wait.sql); any other refusal waits the database's usual 10 minutes.\n// No answer (the request timed out or failed, so Send via Telnyx hands its error here) means the result is lost and the\n// text may have gone out (ARC-4: unknown, never retried blindly). The reminder is held: no message update and no\n// finish, so it stays claimed and nothing sends it again, and one urgent platform alert asks a person to check Telnyx.\nconst prev = $('After log').item.json;\nconst status = Number($json.statusCode);\n// no HTTP status (missing, null, '' or 0: a network failure, as website-parse.js marks it) is no answer (CodeAnt on #677)\nif (!(Number.isFinite(status) && status >= 100)) {\n  // the affected business comes only from the reminder's own claim envelope (Plan), never from Telnyx's answer (OBS-2)\n  const env = $('Plan').item.json.envelope || {};\n  return {\n    json: {\n      reminder_id: prev.reminder_id,\n      hold: true,\n      alert: {\n        p_kind: 'workflow_failed',\n        p_title: 'Reminder text: no answer from Telnyx',\n        p_severity: 'urgent',\n        p_business_id: env.p_business_id ?? null,\n        p_detail: 'No answer from the provider (timed out). The text may have been sent. The reminder is held and is not sent again automatically: check the message at Telnyx before anyone sends it again.',\n        p_dedupe_key: 'sms-sender|no answer|' + prev.reminder_id,\n        p_meta: { workflow: 'Zella Voice - SMS Sender', reminder_id: prev.reminder_id, message_id: prev.message_id, outcome: 'unknown' },\n      },\n    },\n  };\n}\nconst b = $json.body && typeof $json.body === 'object' ? $json.body : {};\nconst externalId = b.data && b.data.id ? String(b.data.id) : null;\nconst ok = status >= 200 && status < 300 && !!externalId;\nconst code = Array.isArray(b.errors) && b.errors[0] && b.errors[0].code ? ' (code ' + String(b.errors[0].code).slice(0, 20) + ')' : '';\nconst error = ok ? null : status === 429 ? 'Rate limited (429); trying again later.' : 'Telnyx returned ' + status + code + '.';\n\nreturn {\n  json: {\n    reminder_id: prev.reminder_id,\n    update: { p_id: prev.message_id, p_status: ok ? 'sent' : 'failed', p_external_id: externalId, p_error: error },\n    finish: { rpc: 'zella_complete_reminder', body: ok ? { p_reminder_id: prev.reminder_id, p_ok: true }\n      : { p_reminder_id: prev.reminder_id, p_ok: false, p_error: error, ...(status === 429 ? { p_retry_in_minutes: 30 } : {}) } },\n  },\n};\n"
+        "jsCode": "// Zella Voice - SMS Sender: turn Telnyx's answer into the message update and the reminder result.\n// Telnyx's response text is never stored, only its status and its error code.\n// A rate limit (429) is named as such, as follow-up texts do, and the reminder waits 30 minutes (D-129,\n// sql/zella_reminder_retry_wait.sql); any other refusal waits the database's usual 10 minutes.\n// No answer (the request timed out or failed, so Send via Telnyx hands its error here) means the result is lost and the\n// text may have gone out (ARC-4: unknown, never retried blindly). The reminder is held in the database as 'unknown'\n// (zella_hold_reminder, sql/zella_reminder_unknown.sql, through the envelope finish like every reminder finish): the\n// stuck-work sweep and the claim leave it alone, and the database raises one urgent alert naming it. The message gets no\n// update: it stays as logged, since it may have been sent.\nconst prev = $('After log').item.json;\nconst status = Number($json.statusCode);\n// no HTTP status (missing, null, '' or 0: a network failure, as website-parse.js marks it) is no answer (CodeAnt on #677)\nif (!(Number.isFinite(status) && status >= 100)) {\n  return {\n    json: {\n      reminder_id: prev.reminder_id,\n      hold: true,\n      finish: { rpc: 'zella_hold_reminder', body: { p_reminder_id: prev.reminder_id, p_reason: 'No answer from the provider (timed out); the text may have been sent.' } },\n    },\n  };\n}\nconst b = $json.body && typeof $json.body === 'object' ? $json.body : {};\nconst externalId = b.data && b.data.id ? String(b.data.id) : null;\nconst ok = status >= 200 && status < 300 && !!externalId;\nconst code = Array.isArray(b.errors) && b.errors[0] && b.errors[0].code ? ' (code ' + String(b.errors[0].code).slice(0, 20) + ')' : '';\nconst error = ok ? null : status === 429 ? 'Rate limited (429); trying again later.' : 'Telnyx returned ' + status + code + '.';\n\nreturn {\n  json: {\n    reminder_id: prev.reminder_id,\n    update: { p_id: prev.message_id, p_status: ok ? 'sent' : 'failed', p_external_id: externalId, p_error: error },\n    finish: { rpc: 'zella_complete_reminder', body: ok ? { p_reminder_id: prev.reminder_id, p_ok: true }\n      : { p_reminder_id: prev.reminder_id, p_ok: false, p_error: error, ...(status === 429 ? { p_retry_in_minutes: 30 } : {}) } },\n  },\n};\n"
       },
       "id": "b7016995-6b2a-4faf-8e0b-8124952d1931",
       "name": "After send",
@@ -339,38 +339,6 @@
         2760,
         -100
       ]
-    },
-    {
-      "parameters": {
-        "method": "POST",
-        "url": "https://pffqxlumqhjdbzvvoszm.supabase.co/rest/v1/rpc/zella_platform_alert",
-        "authentication": "genericCredentialType",
-        "genericAuthType": "httpCustomAuth",
-        "sendBody": true,
-        "specifyBody": "json",
-        "jsonBody": "={{ JSON.stringify($json.alert) }}",
-        "options": {
-          "timeout": 30000
-        }
-      },
-      "id": "54bedeb2-a08f-4a7a-8b1c-fcdaec8c5e33",
-      "name": "Raise no-answer alert",
-      "type": "n8n-nodes-base.httpRequest",
-      "typeVersion": 4.2,
-      "position": [
-        2880,
-        -300
-      ],
-      "credentials": {
-        "httpCustomAuth": {
-          "id": "",
-          "name": "Zella Supabase service role"
-        }
-      },
-      "retryOnFail": true,
-      "maxTries": 3,
-      "waitBetweenTries": 5000,
-      "onError": "continueRegularOutput"
     },
     {
       "parameters": {
@@ -429,7 +397,7 @@
         "genericAuthType": "httpCustomAuth",
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={{ JSON.stringify(Object.assign({}, $json.finish.body, [\"zella_complete_reminder\",\"zella_skip_reminder\"].includes($json.finish.rpc) ? $('Plan').item.json.envelope : {})) }}",
+        "jsonBody": "={{ JSON.stringify(Object.assign({}, $json.finish.body, [\"zella_complete_reminder\",\"zella_skip_reminder\",\"zella_hold_reminder\"].includes($json.finish.rpc) ? $('Plan').item.json.envelope : {})) }}",
         "options": {
           "response": {
             "response": {
@@ -708,7 +676,7 @@
         ],
         [
           {
-            "node": "Raise no-answer alert",
+            "node": "Finish reminder",
             "type": "main",
             "index": 0
           }

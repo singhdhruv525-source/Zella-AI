@@ -255,12 +255,9 @@ function smsFlow(name, { claim, claimName, finishName, files, runName, email = f
     ifBool('Send for real', [2160, 0], '={{ !$json.finish }}'),
     sendNode,
     code('After send', [2640, -100], files.afterSend),
-    // text only: no answer from Telnyx holds the reminder (no update, no finish) and raises one urgent alert (ARC-4)
-    ...(!hold ? [] : [
-      ifBool('Provider answered', [2760, -100], '={{ !$json.hold }}'),
-      { ...rpcNode('Raise no-answer alert', [2880, -300], 'zella_platform_alert', '={{ JSON.stringify($json.alert) }}'),
-        retryOnFail: true, maxTries: 3, waitBetweenTries: 5000, onError: 'continueRegularOutput' },
-    ]),
+    // text only: no answer from Telnyx holds the reminder as 'unknown' through the envelope finish (zella_hold_reminder),
+    // with no message update (ARC-4); the database raises the alert
+    ...(!hold ? [] : [ifBool('Provider answered', [2760, -100], '={{ !$json.hold }}')]),
     rpcNode('Update message', [2880, -100], k.updFn, '={{ JSON.stringify($json.update) }}', { full: true }),
     code('Restore result', [3120, -100], 'sms-restore.js'),
     envelope ? envelopeFinishNode(finishName, [3360, 200], envelope) : finishNode(finishName, [3360, 200]),
@@ -286,7 +283,7 @@ function smsFlow(name, { claim, claimName, finishName, files, runName, email = f
     [k.send]: { main: hold ? [[link('After send')], [link('After send')]] : [[link('After send')]] },
     ...(!hold ? { 'After send': { main: [[link('Update message')]] } } : {
       'After send': { main: [[link('Provider answered')]] },
-      'Provider answered': { main: [[link('Update message')], [link('Raise no-answer alert')]] },
+      'Provider answered': { main: [[link('Update message')], [link(finishName)]] },
     }),
     'Update message': { main: [[link('Restore result')]] },
     'Restore result': { main: [[link(finishName)]] },
@@ -298,7 +295,8 @@ function smsFlow(name, { claim, claimName, finishName, files, runName, email = f
 // The completions that take the reminder work envelope (sql/zella_envelope_reminders.sql).
 const REMINDER_COMPLETIONS = ['zella_complete_reminder', 'zella_skip_reminder'];
 const smsSender = smsFlow('Zella Voice - SMS Sender', {
-  runName: 'sms-sender', holdOnNoAnswer: true, claimName: 'Claim reminders', finishName: 'Finish reminder', envelope: REMINDER_COMPLETIONS,
+  // the text sender also holds a reminder whose provider gave no answer (zella_hold_reminder, sql/zella_reminder_unknown.sql)
+  runName: 'sms-sender', holdOnNoAnswer: true, claimName: 'Claim reminders', finishName: 'Finish reminder', envelope: [...REMINDER_COMPLETIONS, 'zella_hold_reminder'],
   claim: (n, pos) => rpcNode(n, pos, 'zella_claim_reminders_enveloped', '={{ JSON.stringify({ p_limit: 20 }) }}'),
   files: { plan: 'sms-plan.js', decide: 'sms-decide.js', afterLog: 'sms-after-log.js', afterSend: 'sms-after-send.js' },
 });

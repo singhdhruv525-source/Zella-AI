@@ -894,13 +894,19 @@ a backup before and proof after (`NN-4`, `DEC-1`):
 3. Then update the Email Sender workflow's `After send` node from the repository (only that node; credentials,
    webhook ids and published state kept, `AUT-7`). From then on a reminder email's 429 is worded as a rate limit and
    waits 30 minutes.
-4. Then, as its own step, the SMS Sender workflow from the repository: its `After send` node, the `Send via Telnyx`
-   node's error output (now on) and the two new nodes `Provider answered` and `Raise no-answer alert` (credentials,
-   webhook ids and published state kept, `AUT-7`). From then on a reminder text's 429 is worded as a rate limit and
-   waits 30 minutes, and a Telnyx request that gets no answer holds the reminder (no message update, no finish, never
-   retried) and raises one urgent platform alert (ARC-4).
-5. Rollback if needed, in reverse: both workflows' changed nodes first (the SMS Sender's error output and the two
-   new nodes too), then
+4. Before the SMS Sender, apply `sql/zella_reminder_unknown.sql` (after `sql/zella_envelope_reminders.sql`; read
+   committed, schema change lock). Verify: `select md5(pg_get_functiondef('public.zella_hold_reminder(uuid,uuid,text,text)'::regprocedure));`
+   is `4e79415c5342acb84ab4b112f45b7a6d`, and `appointment_reminders_status_check` lists `'unknown'`.
+5. Then, as its own step, the SMS Sender workflow from the repository: its `After send` node, the `Send via Telnyx`
+   node's error output (now on), the new node `Provider answered` and the `Finish reminder` node (it now also passes
+   the envelope to `zella_hold_reminder`) (credentials, webhook ids and published state kept, `AUT-7`). From then on a
+   reminder text's 429 is worded as a rate limit and waits 30 minutes, and a Telnyx request that gets no answer holds
+   the reminder as `unknown` in the database: no message update, never retried, never freed by the stuck-work sweep,
+   and one urgent `reminder_unknown` alert naming it (ARC-4). Until the booking screen has an approved line for
+   `unknown` (D-227), do not deploy this step: the screen would read "Not sent" for a text that may have gone out.
+6. Rollback if needed, in reverse: both workflows' changed nodes first (the SMS Sender's error output and its new
+   node too), then `sql/rollback/zella_reminder_unknown_rollback.sql` (refuses while a reminder is `unknown`: resolve
+   those first), then
    `sql/rollback/run.sh sql/rollback/zella_reminder_retry_wait_rollback.sql ...` (refuses if either function changed
    since; restores the envelope's five argument version exactly and drops the new one).
 

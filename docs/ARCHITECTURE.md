@@ -1774,8 +1774,10 @@ flowchart TD
 - **Provider refusals** (n8n Email Sender, Follow up Emails, SMS Sender and Follow up Texts, D-129): a 429 is recorded as a rate limit and waits 30
   minutes before the next try (`zella_complete_reminder`'s and `zella_complete_followup_task`'s `p_retry_in_minutes`;
   `sql/zella_reminder_retry_wait.sql`, built, not applied); no answer is recorded as a timeout, except a reminder text:
-  the SMS Sender routes a Telnyx request that fails into `After send`, which holds the reminder (no message update, no
-  finish, so it is never retried blindly) and raises one urgent platform alert (`ARC-4`); any other refusal waits
+  the SMS Sender routes a Telnyx request that fails into `After send`, which holds the reminder as `unknown` through
+  `zella_hold_reminder` (`sql/zella_reminder_unknown.sql`, envelope checked; no message update): the claim and the
+  stuck-work sweep never take an `unknown` reminder, so it is never retried blindly, and the database raises one urgent
+  `reminder_unknown` alert naming it (`ARC-4`); a person resolves it (no screen yet, D-227); any other refusal waits
   the usual time (10 minutes for reminders, 15 for follow ups). This is the platform email provider's 429. A business's
   own Gmail or Outlook mailbox answering 429 has reached its daily sending limit: that goes to
   `zella_business_email_mailbox_refused`, and the email goes out at once through the fallback, without a wait.

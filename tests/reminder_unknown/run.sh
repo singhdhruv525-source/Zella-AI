@@ -1,0 +1,58 @@
+#!/usr/bin/env bash
+# sql/zella_reminder_unknown.sql (ARC-4; CodeAnt on #677) on an isolated copy of production's structure
+# (tests/lib/build_live.sh), after sql/zella_envelope_reminders.sql; never production. Test data only; nothing is sent.
+# Checks: test.sql fails without the file; another constraint or function by these names stops the file
+# (VERSION_MISMATCH, nothing changes); applies twice; test.sql passes (hold, alert naming the reminder, envelope checks,
+# the stuck-work sweep and the claim leave it alone, grants); the rollback refuses while a reminder is unknown and changes
+# nothing; the rollback (twice) restores the structure exactly; the file applies again.
+#   tests/reminder_unknown/run.sh      (env ZPG_HOST ZPG_PORT DB)
+set -uo pipefail
+HERE="$(cd "$(dirname "$0")" && pwd)"; REPO="$(cd "$HERE/../.." && pwd)"
+export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}; DB=${DB:-zlr_reminder_unknown}
+. "$REPO/tests/lib/isolated_guard.sh"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB" || exit 1
+"$REPO/tests/lib/build_live.sh" "$DB" > /dev/null || { echo "FAIL could not build the copy"; exit 1; }
+trap 'psql -X -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d postgres -qc "drop database if exists $DB" > /dev/null 2>&1' EXIT
+P=(psql -X -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d "$DB" -qtAX -v ON_ERROR_STOP=1)
+"${P[@]}" -f "$REPO/sql/zella_envelope_reminders.sql" > /dev/null 2>&1 || { echo "FAIL could not apply sql/zella_envelope_reminders.sql"; exit 1; }
+F="$REPO/sql/zella_reminder_unknown.sql"; RB="$REPO/sql/rollback/zella_reminder_unknown_rollback.sql"
+fails=0; ok() { echo "PASS $*"; }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }
+fp() { "${P[@]}" -f "$REPO/sql/live/fingerprint.sql" | md5sum | cut -c1-32; }
+con() { "${P[@]}" -c "select pg_get_constraintdef(oid) from pg_constraint where conname = 'appointment_reminders_status_check'"; }
+rollback() { "$REPO/sql/rollback/run.sh" "$RB" -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d "$DB" -q 2>&1; }
+
+"${P[@]}" -f "$HERE/test.sql" > /dev/null 2>&1 && bad "test.sql passed without the file" || ok "test.sql fails without the file"
+before=$(fp); before_con=$(con)
+# a constraint by that name that isn't production's: the file stops, nothing changes
+out=$("${P[@]}" -c "begin" -c "alter table public.appointment_reminders drop constraint appointment_reminders_status_check" \
+  -c "alter table public.appointment_reminders add constraint appointment_reminders_status_check check (status in ('pending','sending','sent','failed','cancelled','skipped','other'))" \
+  -c "commit" -f "$F" 2>&1)
+echo "$out" | grep -q VERSION_MISMATCH && ok "another status constraint stops the file (VERSION_MISMATCH)" || bad "constraint guard: $out"
+"${P[@]}" -c "alter table public.appointment_reminders drop constraint appointment_reminders_status_check" -c "alter table public.appointment_reminders add constraint appointment_reminders_status_check check ($(echo "$before_con" | sed -E 's/^CHECK \((.*)\)$/\1/'))" > /dev/null
+[ "$(fp)" = "$before" ] || bad "could not restore the constraint"
+
+"${P[@]}" -f "$F" > /dev/null && "${P[@]}" -f "$F" > /dev/null && ok "applies twice" || bad "apply: $("${P[@]}" -f "$F" 2>&1 | grep -m1 ERROR)"
+out=$("${P[@]}" -f "$HERE/test.sql" 2>&1); n=$(echo "$out" | grep -c 'NOTICE:  PASS')
+[ "$n" = 6 ] && ! echo "$out" | grep -q FAIL && ok "test.sql: 6 checks pass (hold and alert, second hold, envelope, sweep, claim, grants)" || bad "test.sql: $(echo "$out" | grep -m1 -E 'FAIL|ERROR')"
+
+# the rollback refuses while a reminder is unknown (staff resolve it first; nothing recorded is deleted, DB-4)
+"${P[@]}" -c "insert into public.businesses (id, name) values ('d6770000-0000-0000-0000-0000000000f1', 'Test Unknown Keep');
+  insert into public.appointments (id, business_id, title, status, start_time, end_time) values ('d6770000-0000-0000-0000-0000000000f2', 'd6770000-0000-0000-0000-0000000000f1', 'Visit', 'confirmed', now() + interval '2 days', now() + interval '2 days 1 hour');
+  delete from public.appointment_reminders where appointment_id = 'd6770000-0000-0000-0000-0000000000f2';
+  insert into public.appointment_reminders (business_id, appointment_id, kind, channel, hours_before, due_at, status) values ('d6770000-0000-0000-0000-0000000000f1', 'd6770000-0000-0000-0000-0000000000f2', 'reminder', 'sms', 24, now(), 'unknown')" > /dev/null
+held=$(fp); out=$(rollback)
+echo "$out" | grep -q UNKNOWN_REMINDERS && [ "$(fp)" = "$held" ] && ok "the rollback refuses while a reminder is unknown (UNKNOWN_REMINDERS), nothing changes" || bad "rollback with unknown: $out"
+"${P[@]}" -c "delete from public.appointment_reminders where business_id = 'd6770000-0000-0000-0000-0000000000f1';
+  delete from public.appointments where business_id = 'd6770000-0000-0000-0000-0000000000f1'; delete from public.businesses where id = 'd6770000-0000-0000-0000-0000000000f1'" > /dev/null
+
+# the rollback refuses a changed function and changes nothing
+"${P[@]}" -c "create or replace function public.zella_hold_reminder(p_reminder_id uuid, p_business_id uuid, p_claim_token text, p_reason text) returns text language sql as \$\$ select 'x' \$\$" > /dev/null
+changed=$(fp); out=$(rollback)
+echo "$out" | grep -q ROLLBACK_DRIFT && [ "$(fp)" = "$changed" ] && ok "the rollback refuses a changed function (ROLLBACK_DRIFT), nothing changes" || bad "rollback drift: $out"
+"${P[@]}" -c "drop function public.zella_hold_reminder(uuid,uuid,text,text)" > /dev/null; "${P[@]}" -f "$F" > /dev/null || bad "could not put this file's version back"
+
+rollback > /dev/null && rollback > /dev/null && [ "$(fp)" = "$before" ] && [ "$(con)" = "$before_con" ] \
+  && ok "the rollback (twice) restores the structure exactly" || bad "rollback: $(con)"
+"${P[@]}" -f "$HERE/test.sql" > /dev/null 2>&1 && bad "test.sql passed after the rollback" || ok "after the rollback test.sql fails again"
+"${P[@]}" -f "$F" > /dev/null && "${P[@]}" -f "$HERE/test.sql" > /dev/null 2>&1 && ok "applies again after the rollback, and test.sql passes" || bad "reapply"
+echo
+[ $fails -eq 0 ] && echo "ALL PASSED" || { echo "$fails FAILED"; exit 1; }

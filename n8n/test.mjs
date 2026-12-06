@@ -197,24 +197,20 @@ test('reminder text: a 429 is named as a rate limit and waits 30 minutes', () =>
 // ARC-4 (CodeAnt on #677, main's ruling): no answer from Telnyx means the result was lost and the text may have gone
 // out. The reminder is held: no message update (it stays as logged), no finish (it stays claimed, never retried
 // blindly), and one urgent platform alert so a person checks Telnyx before anything is sent again.
-test('reminder text: no answer from Telnyx holds the reminder and raises one alert, never a retry', () => {
-  // no status at all, an error item, or a status of 0 / null / '' (a network failure, as website-parse.js uses 0; CodeAnt P1 on #677)
+test('reminder text: no answer from Telnyx holds the reminder as unknown in the database, never a retry', () => {
+  // no status at all, an error item, or a status of 0 / null / '' (a network failure, as website-parse.js uses 0; CodeAnt P1 on #677).
+  // The hold is recorded by zella_hold_reminder (sql/zella_reminder_unknown.sql), through the envelope finish, so the
+  // stuck-work sweep never frees it (CodeAnt P2 on #677); the database raises the alert naming the reminder.
   for (const item of [{ statusCode: undefined, body: undefined }, { error: { message: 'timeout of 300000ms exceeded', name: 'NodeApiError' } },
     { statusCode: 0 }, { statusCode: null }, { statusCode: '' }, { statusCode: '0', error: { message: 'timeout of 300000ms exceeded' } }]) {
     const a = runCode('sms-after-send.js', { json: { ...item, business_id: 'from-telnyx-never-used' },
       nodes: { 'After log': { reminder_id: R.reminder_id, message_id: 'm1' }, Plan: { envelope: { p_business_id: BIZ, p_claim_token: 'secret-claim-token' } } } }).json;
     assert.equal(a.hold, true);
     assert.equal(a.update, undefined, 'the message is not marked failed: it may have been sent');
-    assert.equal(a.finish, undefined, 'the reminder is not finished, so nothing retries it');
-    assert.equal(a.alert.p_kind, 'workflow_failed');
-    assert.equal(a.alert.p_severity, 'urgent');
-    assert.match(a.alert.p_detail, /No answer from the provider/);
-    assert.deepEqual(a.alert.p_meta, { workflow: 'Zella Voice - SMS Sender', reminder_id: R.reminder_id, message_id: 'm1', outcome: 'unknown' });
-    assert.equal(a.alert.p_dedupe_key, 'sms-sender|no answer|' + R.reminder_id);
-    assert.ok(!JSON.stringify(a.alert).includes('timeout of 300000ms'), 'the provider error text is never stored');
-    assert.equal(a.alert.p_business_id, BIZ, 'the affected business, from the claim envelope only (OBS-2)');
-    assert.ok(!JSON.stringify(a).includes('secret-claim-token'), 'the claim token never goes into an alert');
-    assert.ok(!JSON.stringify(a).includes('from-telnyx-never-used'), 'nothing from the provider names the business');
+    assert.deepEqual(a.finish, { rpc: 'zella_hold_reminder', body: { p_reminder_id: R.reminder_id, p_reason: 'No answer from the provider (timed out); the text may have been sent.' } });
+    assert.equal(a.alert, undefined, 'the database raises the alert, once');
+    assert.ok(!JSON.stringify(a).includes('timeout of 300000ms'), 'the provider error text is never stored');
+    assert.ok(!JSON.stringify(a).includes('secret-claim-token') && !JSON.stringify(a).includes('from-telnyx-never-used'));
   }
 });
 test('reminder text: any other refusal sends the same request as before (no wait given)', () => {
@@ -2583,7 +2579,9 @@ for (const [file, claimName] of [['zella-sms-sender.json', 'Claim reminders'], [
   test(file + ': claims with the enveloped claim', () => assert.ok(w.nodes.find((x) => x.name === claimName).parameters.url.endsWith('/rpc/zella_claim_reminders_enveloped')));
   test(file + ': every reminder completion gets the Plan envelope added to its body', () => {
     const f = w.nodes.find((x) => x.name === 'Finish reminder');
-    assert.equal(f.parameters.jsonBody, "={{ JSON.stringify(Object.assign({}, $json.finish.body, [\"zella_complete_reminder\",\"zella_skip_reminder\"].includes($json.finish.rpc) ? $('Plan').item.json.envelope : {})) }}");
+    // the text sender's list also has its hold (sql/zella_reminder_unknown.sql); the email sender's is unchanged
+    const list = file === 'zella-sms-sender.json' ? '[\"zella_complete_reminder\",\"zella_skip_reminder\",\"zella_hold_reminder\"]' : '[\"zella_complete_reminder\",\"zella_skip_reminder\"]';
+    assert.equal(f.parameters.jsonBody.replace(list, 'LIST'), "={{ JSON.stringify(Object.assign({}, $json.finish.body, LIST.includes($json.finish.rpc) ? $('Plan').item.json.envelope : {})) }}");
   });
   test(file + ': the finish answers are checked last', () => {
     assert.deepEqual(w.connections['Finish reminder'].main, [[{ node: 'Check finish', type: 'main', index: 0 }]]);
@@ -2762,17 +2760,16 @@ test('a worker checked out with Windows line endings still gets the shared email
   }
 });
 
-test('SMS Sender: a Telnyx request that fails (timeout) reaches After send, and a held reminder only raises the alert', () => {
+test('SMS Sender: a Telnyx request that fails (timeout) reaches After send, and a held reminder goes straight to the envelope finish', () => {
   const n = smsFile.nodes.find((x) => x.name === 'Send via Telnyx');
   assert.equal(n.onError, 'continueErrorOutput');
   const c = smsFile.connections;
   assert.deepEqual(c['Send via Telnyx'].main.map((o) => o.map((l) => l.node)), [['After send'], ['After send']]);
   assert.deepEqual(c['After send'].main.map((o) => o.map((l) => l.node)), [['Provider answered']]);
-  assert.deepEqual(c['Provider answered'].main.map((o) => o.map((l) => l.node)), [['Update message'], ['Raise no-answer alert']]);
-  assert.equal(c['Raise no-answer alert'], undefined, 'nothing after the alert: no update, no finish');
-  const al = smsFile.nodes.find((x) => x.name === 'Raise no-answer alert');
-  assert.match(JSON.stringify(al.parameters), /zella_platform_alert/);
-  assert.equal(al.onError, 'continueRegularOutput');
+  assert.deepEqual(c['Provider answered'].main.map((o) => o.map((l) => l.node)), [['Update message'], ['Finish reminder']]);
+  assert.ok(!smsFile.nodes.some((x) => x.name === 'Raise no-answer alert'), 'the database raises the alert');
+  const fin = smsFile.nodes.find((x) => x.name === 'Finish reminder');
+  assert.match(JSON.stringify(fin.parameters), /zella_hold_reminder/, 'the hold takes the claim envelope like every reminder finish');
   const em = emFile.nodes.find((x) => x.name === 'Send via Resend');
   assert.equal(em.onError, undefined, 'the Email Sender is unchanged here');
   const fu = fuFile.nodes.find((x) => x.name === 'Send via Telnyx');

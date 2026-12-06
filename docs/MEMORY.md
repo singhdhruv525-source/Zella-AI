@@ -1541,9 +1541,11 @@ most often needed:
   `zella_complete_reminder` with a wait in minutes, 1 to 60), built, not applied; after `sql/zella_envelope_reminders.sql`, the
   file goes first, then the Email Sender and SMS Sender workflows (`docs/admin/DEPLOY_ORDER.md`). Extended to text
   reminders the same day (main session, relaying the owner's standing "fix what CodeAnt finds"), so reminder texts match
-  follow-up texts. A reminder text that gets no answer from Telnyx (the request timed out) is held, not retried: no
-  message update, no finish, one urgent platform alert to check Telnyx first (ARC-4; CodeAnt on #677, main's ruling
-  6 Dec 2026: option (a), smallest form, no reconciliation worker).
+  follow-up texts. A reminder text that gets no answer from Telnyx (the request timed out) is held as `unknown` in the
+  database (`zella_hold_reminder`, `sql/zella_reminder_unknown.sql`; the stuck-work sweep and the claim leave it alone),
+  never retried, no message update, one urgent `reminder_unknown` alert naming it (ARC-4; CodeAnt on #677, main's
+  rulings 6 Dec 2026: the durable fix, expand only, no reconciliation worker; a staff screen to resolve it needs a
+  mock-up first, D-227).
 Waiting on the owner:
 
 - whether suspended businesses keep read-only access (L-5);
