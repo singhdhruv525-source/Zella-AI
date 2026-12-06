@@ -543,6 +543,35 @@ Rollback, newest first:
    is not applied, skip this step.
 3. `sql/rollback/zella_erase_customer_resolution_note_rollback.sql` (#215), if needed.
 
+## Customer erasure completes (qualification answers; branch `claude/fix-erase-customer-qualification`, 5 Dec 2026)
+
+Built, not applied. On production `zella_erase_customer` sets `customers.qualification` (NOT NULL) to null, so every
+customer erasure, and every erasure request, fails with a not-null violation and changes nothing (PRV-5).
+`sql/zella_erase_customer_qualification.sql` sets the column's default `'{}'` instead. The owner approves applying it
+(`NN-4`), with a backup of the function's definition before and its md5 after (the header names it).
+
+1. Before applying, two read only checks on production, each needing the owner's approval. **Waiting for the owner;
+   not done yet (5 Dec 2026).**
+   - The nullability of `customers.qualification`: `select is_nullable from information_schema.columns where
+     table_schema = 'public' and table_name = 'customers' and column_name = 'qualification'` (`NO` expected).
+   - Erasure requests that failed and still wait: `select count(*), min(created_at) from public.data_rights_requests
+     where kind = 'erase' and status = 'open'`. A failed erasure rolls back, so it stays `open`; the owner retries
+     them once the file is applied.
+2. If `sql/zella_erase_customer_resolution_note.sql` (#215), `sql/zella_erased_notes_cleanup.sql` (#231) or
+   `sql/zella_customer_erasure_hold.sql` (#223) ship in the same deploy, apply them first, in the order of the section
+   above. Their guards accept only the versions without this fix and refuse (`VERSION_MISMATCH`, nothing changes) after it.
+3. `sql/zella_erase_customer_qualification.sql`, at read committed. It accepts production's version and each of
+   those versions.
+4. `sql/zella_erase_customer_lost_reason.sql` (owner decision D-135), right after step 3, at read committed: erasure
+   also clears `customers.lost_reason`, and `zella_set_lead_stage` refuses an erased customer (`CUSTOMER_ERASED`). It
+   accepts only step 3's versions and refuses (`VERSION_MISMATCH`) before it.
+
+Rollback: `sql/rollback/zella_erase_customer_lost_reason_rollback.sql` first (it restores step 3's version and
+production's `zella_set_lead_stage`), then
+`sql/rollback/zella_erase_customer_qualification_rollback.sql`, before any rollback of #223, #215 or
+`sql/zella_privacy_retention.sql`. It restores the function exactly, so erasures fail again; customers erased in
+between stay erased.
+
 ## One tool policy and emergencies always on (owner decisions, 4 Dec 2026; pull request #235)
 
 The migration and the web app change together what the receptionist does and what the CRM promises, so the order keeps
@@ -874,6 +903,33 @@ the owner's approval (`NN-4`, `DEC-1`); none of them turns a live switch on.
 
 `sql/zella_contact_window.sql` can be applied before or after this file: it replaces the inner claim, which the
 enveloped claim runs, and grants nothing on it (tested both ways in `tests/envelope_reminders/run.sh`).
+
+## Work envelope: follow-up texts (tenant isolation F-06, queue 2)
+
+`sql/zella_envelope_followup_texts.sql` is built, not applied. It comes after "Work envelope: reminders" (the rebuilt
+Follow-up Texts workflow uses the same Check finish box). The database change and the workflow import go together:
+after the file, the old Follow-up Texts workflow can no longer claim. Each step needs the owner's approval (`NN-4`,
+`DEC-1`); none of them turns a live switch on. Follow-up Emails and Follow-up Calls are not affected.
+
+1. Switch off (deactivate) the n8n workflow `Zella Voice - Follow-up Texts`, then wait 5 minutes.
+2. Read only, before applying: `select count(*) from public.followup_tasks where status = 'in_progress' and channel =
+   'sms';` returns 0 (otherwise stop: the reapers return them within 30 minutes, then check again).
+3. Apply `sql/zella_envelope_followup_texts.sql` (read committed; it takes the schema change lock). Verify:
+   `select to_regprocedure('public.zella_claim_followup_texts_enveloped(integer,text[])') is not null,
+   has_function_privilege('service_role', 'public.zella_claim_followup_texts(integer,text[])', 'execute'),
+   has_function_privilege('service_role', 'public.zella_claim_followup_texts_base(integer,text[])', 'execute'),
+   has_function_privilege('service_role', 'public.zella_claim_followup_tasks(integer,text[])', 'execute'),
+   exists (select 1 from pg_trigger where tgname = 'zella_followup_envelope_guard');` returns `t`, `f`, `f`, `f`, `t`.
+   No workflow calls the last two (the generic follow-up claim and the text claim's inner base).
+4. Import the rebuilt `n8n/workflows/zella-followup-texts.json`, keeping its credentials and webhook IDs (`AUT-7`), and
+   switch it on. Also import the rebuilt SMS Sender and Email Sender (their Check finish box only changed its wording).
+   Verify with one dry run (`sms_live` off): Check finish reports `outcome: ok`.
+5. Rollback, if needed: switch the workflow off, wait 5 minutes, run
+   `sql/rollback/zella_envelope_followup_texts_rollback.sql` (it refuses with `ROWS_CLAIMED` while a task holds a
+   claim), import the previous Follow-up Texts workflow, and switch it on.
+
+`sql/zella_contact_window.sql` can be applied before or after this file: it replaces the claim base and both old
+completions, which this file only wraps (tested both ways in `tests/envelope_followup_texts/run.sh`).
 
 ## Callback call links (tenant isolation finding F-01; owner approved the full fix, 5 Dec 2026)
 
