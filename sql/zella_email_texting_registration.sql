@@ -1,7 +1,7 @@
 -- Zella Voice: M9, "Texting is approved for {business}", and M10, "Your texting registration needs a change", queued
 -- when a business's texting registration is recorded as approved or rejected (owner decisions D1, LO12 and AA33;
 -- rules COM-10, COM-11, NN-3, NN-11, AUT-3).
--- Purpose: the event exists on claude/fix-texting-sender, PR #174 (sql/zella_texting_registration.sql): the audited
+-- Purpose: the event is main's sql/zella_texting_registration.sql (from claude/fix-texting-sender, PR #174): the audited
 --   admin function zella_admin_set_texting_registration (comms.manage, a reason) records each registration step in
 --   texting_registrations, one row per business covering every number (LO12). This file adds the email to the same
 --   transaction:
@@ -16,16 +16,26 @@
 --     microseconds>) to the active owners, with what the carriers said as the admin recorded it. No fix-by date: the
 --     carriers give none (owner decision AA33), and the wording says none.
 --   M11 (texts paused) is sql/zella_email_texting_pause.sql, on the pause of sql/zella_texting_pause.sql.
--- Dependencies, in apply order: sql/zella_email_must.sql (this branch), then sql/zella_texting_registration.sql from
---   claude/fix-texting-sender (00521174). Absent or a different version: VERSION_MISMATCH, nothing changes.
+-- Dependencies, in apply order: sql/zella_email_must.sql, then main's sql/zella_texting_registration.sql, whose
+--   zella_admin_set_texting_registration (cced591a...) records no submission date for an approval or a rejection recorded
+--   without a submission. The older version that filled that date with now() (b82b84cf..., claude/fix-texting-sender
+--   before its review fixes) is refused. Absent or a different version: VERSION_MISMATCH, nothing changes.
 -- Who can do what after it: nothing new for signed in users. Only admins with comms.manage record a registration step
 --   (the source's rule, unchanged); the trigger function is server only.
--- Version guard (DB-3): the source function and the email call point must be the versions this file was written
+-- Runs only at read committed, under the zella_schema_change lock. Version guard (DB-3): the source function and the email call point must be the versions this file was written
 --   against; the new function absent or this file's. Safe to run twice (DB-2).
--- Verify: tests/waiting_emails/run.sh (M9 section).
+-- Verify: tests/texting_registration_email/run.sh, tests/waiting_emails/run.sh (M9 and M10 sections).
 -- Rollback: sql/rollback/zella_email_texting_registration_rollback.sql (exact; queued emails are kept as the record).
 -- Needs the owner's approval before production (NN-4). Nothing is sent from here (email_live, NN-3).
 begin;
+-- one schema change at a time (docs/admin/DEPLOY_ORDER.md, "One schema change at a time"): read committed, then the
+-- project's schema change lock, before the version check, so the check reads what any earlier change committed
+do $$ begin
+  if current_setting('transaction_isolation') <> 'read committed' then
+    raise exception 'ISOLATION_REQUIRED: run this file at read committed, not %', current_setting('transaction_isolation');
+  end if;
+end $$;
+select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
 
 do $$
 declare s text;
@@ -34,7 +44,7 @@ declare s text;
     "public.zella_email_people(uuid,text[],uuid)": ["f9585a8782e2d3c79a52c91cc8171369", "sql/zella_email_must.sql"],
     "public.zella_email_failed(uuid,text)": ["aaf2be8ae5ee650766ba380a3bfd5d1a", "sql/zella_email_must.sql"],
     "public.zella_business_time_text(uuid,timestamp with time zone,boolean)": ["f0f484ff5d3feca4811281b9ac7a1171", "sql/zella_location_number_billing.sql"],
-    "public.zella_admin_set_texting_registration(uuid,text,text,text,text)": ["b82b84cf59ce7ed4452505ab06bbdd7a", "sql/zella_texting_registration.sql (claude/fix-texting-sender)"]
+    "public.zella_admin_set_texting_registration(uuid,text,text,text,text)": ["cced591ac6007dddb26ec1ca02f9e0b2", "sql/zella_texting_registration.sql"]
   }';
   owned constant jsonb := '{
     "public.zella_email_texting_registration_trg()": "9cd23b7d0fcc537338e124f34f1ab274"
@@ -42,7 +52,7 @@ declare s text;
 begin
   if to_regclass('public.texting_registrations') is null or not exists (
        select 1 from pg_description where objoid = to_regclass('public.texting_registrations') and objsubid = 0 and description like 'Zella Voice: texting registration (10DLC)%') then
-    raise exception 'VERSION_MISMATCH: texting_registrations is missing: apply sql/zella_texting_registration.sql (claude/fix-texting-sender) first';
+    raise exception 'VERSION_MISMATCH: texting_registrations is missing: apply sql/zella_texting_registration.sql first';
   end if;
   for s in select jsonb_object_keys(needs) loop
     if to_regprocedure(s) is null or md5(pg_get_functiondef(s::regprocedure)) <> needs -> s ->> 0 then

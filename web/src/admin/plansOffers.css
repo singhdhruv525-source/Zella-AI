@@ -181,6 +181,8 @@ details.po-fold > summary:focus-visible { outline: none; box-shadow: var(--zella
 .po-mb { margin: 0 0 var(--zella-space-2); }
 .po-fold .bd-confirm { margin-bottom: var(--zella-space-3); }
 .po-error { color: var(--zella-danger); font-size: var(--zella-text-base); margin: 0; }
+/* the approver's reason field: its error keeps the danger color over the field's muted hint style */
+.po-wait .owner-field small.po-error { color: var(--zella-danger); }
 
 /* the setup wizard's Add ons step */
 .po-ao { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: var(--zella-space-4); align-items: start; }

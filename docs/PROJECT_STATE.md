@@ -36,7 +36,7 @@ Last updated: 30 October 2026.
 - Vapi is connected through a custom credential using HMAC (headers `x-signature`, `x-timestamp`; secret in the
   Supabase vault as `zella_vapi_hmac_secret`). The self-test with a correct signature returns 200.
 - Platform voice settings: ElevenLabs voice `burt` with model `eleven_v4_turbo`; Deepgram `nova-2-phonecall`
-  (en-US); Claude Sonnet as the assistant's model (set in `platform_settings`).
+  (en-US); the assistant's AI model is the one set in `platform_settings` (`voice_llm_model`).
 - Each business can pick its own voice from 15 approved ElevenLabs voices (`voice_tts_choices`). Owners, admins,
   managers or a Zella admin can change it: business Settings > Receptionist, or Admin > business > AI receptionist
   (`sql/zella_business_voice.sql`, `web/src/settings/VoicePanel.jsx`).
