@@ -60,6 +60,87 @@ do $$ begin
   end if;
   raise notice 'PASS the claim never takes an unknown reminder';
 end $$;
+-- a person resolves an unknown reminder (ARC-4: reconciled with the provider, then done or back to pending): a Zella
+-- Voice admin with comms.manage and two step sign in, through zella_reminder_reconcile; audited, the note's words never
+-- in the business's audit row (TEN-9). "Not sent" frees the lost attempt's message log row, so the resend is a real
+-- send, never a "duplicate" that marks it sent with nothing going out (NN-11).
+-- an invited admin account that has never signed in (accepted as a new admin, as in the release rehearsal's seed)
+insert into auth.users (id, email, email_confirmed_at, invited_at, last_sign_in_at) values ('d6770000-0000-0000-0000-0000000000e1', 'ops@unknown.test', now(), now(), null),
+  ('d6770000-0000-0000-0000-0000000000e2', 'owner@unknown.test', now(), null, null);
+insert into public.profiles (id) values ('d6770000-0000-0000-0000-0000000000e1'), ('d6770000-0000-0000-0000-0000000000e2') on conflict do nothing;
+insert into public.platform_admins (user_id, role, is_active) values ('d6770000-0000-0000-0000-0000000000e1', 'super_admin', true);
+insert into public.business_members (business_id, user_id, role, status) values ('d6770000-0000-0000-0000-000000000001', 'd6770000-0000-0000-0000-0000000000e2', 'owner', 'active');
+-- the lost attempt's message, logged under the reminder's key
+insert into public.sms_messages (business_id, direction, status, to_number, message_body, metadata)
+values ('d6770000-0000-0000-0000-000000000001', 'outbound', 'queued', '+15555550601', 'Reminder', jsonb_build_object('dedupe_key', 'reminder:d6770000-0000-0000-0000-000000000101'));
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"d6770000-0000-0000-0000-0000000000e2","role":"authenticated","aal":"aal2"}', true);
+do $$ begin
+  begin
+    perform public.zella_reminder_reconcile('d6770000-0000-0000-0000-000000000101', false, 'checked');
+    raise exception 'FAIL the business owner reconciled';
+  exception when others then if sqlerrm not like 'NOT_ALLOWED%' then raise; end if;
+  end;
+end $$;
+select set_config('request.jwt.claims', '{"sub":"d6770000-0000-0000-0000-0000000000e1","role":"authenticated","aal":"aal1"}', true);
+do $$ begin
+  begin
+    perform public.zella_reminder_reconcile('d6770000-0000-0000-0000-000000000101', false, 'checked');
+    raise exception 'FAIL reconciled without two step sign in';
+  exception when others then if sqlerrm not like 'MFA_REQUIRED%' then raise; end if;
+  end;
+end $$;
+select set_config('request.jwt.claims', '{"sub":"d6770000-0000-0000-0000-0000000000e1","role":"authenticated","aal":"aal2"}', true);
+do $$
+declare r jsonb;
+begin
+  r := public.zella_reminder_reconcile('d6770000-0000-0000-0000-000000000101', false, 'Checked Telnyx: no message 4411');
+  if r ->> 'status' <> 'pending' then raise exception 'FAIL not sent: %', r; end if;
+  raise notice 'PASS only a Zella Voice admin with comms.manage and two step sign in reconciles; not sent puts it back to pending';
+end $$;
+reset role;
+do $$
+declare l jsonb;
+begin
+  if (select status <> 'pending' or due_at > now() from public.appointment_reminders where id = 'd6770000-0000-0000-0000-000000000101') then
+    raise exception 'FAIL not sent: the reminder is not due again';
+  end if;
+  -- the resend logs under the same key: it is queued again, never a duplicate
+  l := public.zella_log_outbound_sms('d6770000-0000-0000-0000-000000000001', null, '+15555550601', '+15555550699', 'Reminder', 'reminder:d6770000-0000-0000-0000-000000000101', 'queued', '{}'::jsonb);
+  if (l ->> 'duplicate')::boolean then raise exception 'FAIL the resend was a duplicate: %', l; end if;
+  if (select count(*) from public.audit_logs where business_id = 'd6770000-0000-0000-0000-000000000001' and action = 'reminder.reconciled'
+        and new_data ->> 'status' = 'pending' and (new_data ->> 'note_given')::boolean
+        and (coalesce(old_data::text, '') || coalesce(new_data::text, '')) not like '%4411%') <> 1 then
+    raise exception 'FAIL audit';
+  end if;
+  raise notice 'PASS not sent: due again, the resend is a real send (never a duplicate), audited without the note''s words';
+end $$;
+-- sent: the reminder is done; only an unknown reminder can be reconciled
+update public.appointment_reminders set status = 'unknown' where id = 'd6770000-0000-0000-0000-000000000104';
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"d6770000-0000-0000-0000-0000000000e1","role":"authenticated","aal":"aal2"}', true);
+do $$
+declare r jsonb;
+begin
+  r := public.zella_reminder_reconcile('d6770000-0000-0000-0000-000000000104', true, null);
+  if r ->> 'status' <> 'sent' then raise exception 'FAIL sent: %', r; end if;
+  begin
+    perform public.zella_reminder_reconcile('d6770000-0000-0000-0000-000000000104', true, null);
+    raise exception 'FAIL reconciled a reminder that is not unknown';
+  exception when others then if sqlerrm not like 'NOT_UNKNOWN%' then raise; end if;
+  end;
+  raise notice 'PASS sent marks it sent; a reminder that is not unknown is refused (NOT_UNKNOWN)';
+end $$;
+reset role;
+-- the operations overview counts unknown reminders, so they are seen (OBS-4)
+do $$ begin
+  update public.appointment_reminders set status = 'unknown' where id = 'd6770000-0000-0000-0000-000000000102';
+  perform set_config('request.jwt.claims', '{"sub":"d6770000-0000-0000-0000-0000000000e1","role":"authenticated","aal":"aal2"}', true);
+  if (public.zella_admin_messaging_overview(now() - interval '1 day', now()) #>> '{waiting,reminders_unknown}')::int < 1 then
+    raise exception 'FAIL the overview does not count unknown reminders';
+  end if;
+  raise notice 'PASS the messaging overview counts unknown reminders';
+end $$;
 do $$ begin
   if has_function_privilege('authenticated', 'public.zella_hold_reminder(uuid,uuid,text,text)', 'execute')
      or has_function_privilege('anon', 'public.zella_hold_reminder(uuid,uuid,text,text)', 'execute')

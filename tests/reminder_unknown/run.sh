@@ -32,7 +32,7 @@ echo "$out" | grep -q VERSION_MISMATCH && ok "another status constraint stops th
 
 "${P[@]}" -f "$F" > /dev/null && "${P[@]}" -f "$F" > /dev/null && ok "applies twice" || bad "apply: $("${P[@]}" -f "$F" 2>&1 | grep -m1 ERROR)"
 out=$("${P[@]}" -f "$HERE/test.sql" 2>&1); n=$(echo "$out" | grep -c 'NOTICE:  PASS')
-[ "$n" = 6 ] && ! echo "$out" | grep -q FAIL && ok "test.sql: 6 checks pass (hold and alert, second hold, envelope, sweep, claim, grants)" || bad "test.sql: $(echo "$out" | grep -m1 -E 'FAIL|ERROR')"
+[ "$n" = 10 ] && ! echo "$out" | grep -q FAIL && ok "test.sql: 10 checks pass (hold and alert, second hold, envelope, sweep, claim, reconcile access and not sent, resend, sent, overview, grants)" || bad "test.sql: $(echo "$out" | grep -m1 -E 'FAIL|ERROR')"
 
 # the rollback refuses while a reminder is unknown (staff resolve it first; nothing recorded is deleted, DB-4)
 "${P[@]}" -c "insert into public.businesses (id, name) values ('d6770000-0000-0000-0000-0000000000f1', 'Test Unknown Keep');

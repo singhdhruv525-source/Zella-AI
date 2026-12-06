@@ -1600,7 +1600,9 @@ most often needed:
   reminders the same day (main session, relaying the owner's standing "fix what CodeAnt finds"), so reminder texts match
   follow-up texts. A reminder text that gets no answer from Telnyx (the request timed out) is held as `unknown` in the
   database (`zella_hold_reminder`, `sql/zella_reminder_unknown.sql`; the stuck-work sweep and the claim leave it alone),
-  never retried, no message update, one urgent `reminder_unknown` alert naming it (ARC-4; CodeAnt on #677, main's
+  never retried, no message update, one urgent `reminder_unknown` alert naming it; a Zella Voice admin reconciles it
+  (`zella_reminder_reconcile`: sent, or due again with the lost attempt's log row freed), and the messaging overview
+  counts it (ARC-4, OBS-4; senior review); CodeAnt on #677, main's
   rulings 6 Dec 2026: the durable fix, expand only, no reconciliation worker; a staff screen to resolve it needs a
   mock-up first, D-227).
 Waiting on the owner:

@@ -14,11 +14,22 @@
 --      reminder becomes 'unknown' with the reason, its claim is cleared (the token can never act on it again), and one
 --      urgent platform alert (reminder_unknown, deduplicated per reminder) names the reminder, its booking and its
 --      business, so staff find it. Answers 'unknown'.
--- DEPENDS ON: sql/zella_envelope_reminders.sql (claim_token_hash); zella_platform_alert (production).
+--   3. zella_reminder_reconcile(reminder, sent, note): the way out of 'unknown' (ARC-4: reconciled with the provider).
+--      A Zella Voice admin with comms.manage and two step sign in (NOT_ALLOWED, MFA_REQUIRED), only for an unknown
+--      reminder (NOT_UNKNOWN). Sent: the reminder is sent (and its logged text message too). Not sent: the reminder is
+--      due again now, and the lost attempt's text message log row is marked failed, so the resend under the same key
+--      is queued again as a real send, never a "duplicate" that would mark it sent with nothing going out (NN-11).
+--      One audit row (reminder.reconciled) on the business: before and after, and only that a note was given (the
+--      note's words stay out of a row every member reads, TEN-9).
+--   4. zella_admin_messaging_overview: its "waiting" counts gain reminders_unknown (OBS-4), by exact text replacement
+--      of production's version (md5 guarded, archived in zella_function_archive).
+-- DEPENDS ON: sql/zella_envelope_reminders.sql (claim_token_hash); zella_platform_alert, zella_admin_can,
+--   zella_mfa_satisfied, zella_function_archive (production).
 -- VERSION GUARD (DB-3): the status constraint must be production's or this file's; the function absent or this file's
 --   (md5). Otherwise VERSION_MISMATCH and nothing changes. Read committed only, under the schema change lock. Safe to run
 --   twice (DB-2).
--- WHO CAN DO WHAT AFTER: only the service role (the SMS Sender) holds a reminder; signed in people and anon can't.
+-- WHO CAN DO WHAT AFTER: only the service role (the SMS Sender) holds a reminder; only a Zella Voice admin with
+--   comms.manage and two step sign in reconciles one; signed in business members and anon can do neither.
 -- TESTS: tests/reminder_unknown/run.sh (isolated Postgres only).
 -- ROLLBACK: sql/rollback/zella_reminder_unknown_rollback.sql: refuses (UNKNOWN_REMINDERS) while any reminder is unknown
 --   (a person resolves them first; nothing recorded is deleted, DB-4); otherwise drops the function and restores
@@ -48,6 +59,18 @@ begin
   end if;
   if f is not null and md5(pg_get_functiondef(f)) <> '4e79415c5342acb84ab4b112f45b7a6d' then
     raise exception 'VERSION_MISMATCH: a different zella_hold_reminder already exists';
+  end if;
+  if to_regprocedure('public.zella_reminder_reconcile(uuid,boolean,text)') is not null
+     and md5(pg_get_functiondef(to_regprocedure('public.zella_reminder_reconcile(uuid,boolean,text)'))) <> '5e2c042db731642a30390e9c4d749fb1' then
+    raise exception 'VERSION_MISMATCH: a different zella_reminder_reconcile already exists';
+  end if;
+  if to_regclass('public.zella_function_archive') is null or to_regprocedure('public.zella_admin_can(text)') is null
+     or to_regprocedure('public.zella_mfa_satisfied()') is null then
+    raise exception 'VERSION_MISMATCH: zella_function_archive, zella_admin_can or zella_mfa_satisfied is missing';
+  end if;
+  if md5(pg_get_functiondef('public.zella_admin_messaging_overview(timestamptz,timestamptz)'::regprocedure))
+       not in ('c845850aab5be0ca467bfb44a9a1eb76', 'b9f11dc598915131f450eaaa2fc7a02a') then
+    raise exception 'VERSION_MISMATCH: zella_admin_messaging_overview is not production''s version or this file''s';
   end if;
 end $$;
 
@@ -81,7 +104,58 @@ end $function$;
 revoke all on function public.zella_hold_reminder(uuid, uuid, text, text) from public, anon, authenticated;
 grant execute on function public.zella_hold_reminder(uuid, uuid, text, text) to service_role;
 
+create or replace function public.zella_reminder_reconcile(p_reminder_id uuid, p_sent boolean, p_note text default null)
+returns jsonb language plpgsql security definer set search_path = public as $function$
+declare r record; v_key text;
+begin
+  if auth.uid() is null or not public.zella_admin_can('comms.manage') then raise exception 'NOT_ALLOWED'; end if;
+  if not public.zella_mfa_satisfied() then raise exception 'MFA_REQUIRED'; end if;
+  if p_sent is null then raise exception 'INVALID_INPUT'; end if;
+  select * into r from public.appointment_reminders where id = p_reminder_id for update;
+  if not found then raise exception 'NOT_FOUND'; end if;
+  if r.status <> 'unknown' then raise exception 'NOT_UNKNOWN: only a reminder whose sending is unknown is reconciled here'; end if;
+  v_key := 'reminder:' || r.id;   -- the key the reminder's text message was logged under (sql/zella_envelope_reminders.sql)
+  if p_sent then
+    update public.appointment_reminders set status = 'sent', sent_at = now(), error = null where id = r.id;
+    update public.sms_messages set status = 'sent', sent_at = coalesce(sent_at, now()), updated_at = now()
+     where business_id = r.business_id and metadata ->> 'dedupe_key' = v_key and status = 'queued';
+  else
+    update public.appointment_reminders set status = 'pending', due_at = now(), error = null where id = r.id;
+    -- the lost attempt's log row: failed, so the resend under the same key is queued again (zella_log_outbound_sms)
+    update public.sms_messages set status = 'failed', updated_at = now(),
+           metadata = metadata || jsonb_build_object('error', 'Not sent (checked with the provider).')
+     where business_id = r.business_id and metadata ->> 'dedupe_key' = v_key and status = 'queued';
+  end if;
+  insert into public.audit_logs (business_id, user_id, action, entity_type, entity_id, old_data, new_data)
+  values (r.business_id, auth.uid(), 'reminder.reconciled', 'appointment_reminder', r.id, jsonb_build_object('status', 'unknown'),
+          jsonb_build_object('status', case when p_sent then 'sent' else 'pending' end, 'sent', p_sent,
+                             'note_given', nullif(btrim(coalesce(p_note, '')), '') is not null));
+  return jsonb_build_object('id', r.id, 'status', case when p_sent then 'sent' else 'pending' end);
+end $function$;
+revoke all on function public.zella_reminder_reconcile(uuid, boolean, text) from public, anon;
+grant execute on function public.zella_reminder_reconcile(uuid, boolean, text) to authenticated, service_role;
+
+-- the operations overview counts unknown reminders (OBS-4): exact text replacement, production's version archived
+do $$
+declare s constant text := 'public.zella_admin_messaging_overview(timestamptz,timestamptz)'; d text := pg_get_functiondef(s::regprocedure);
+  o constant text := $o$      'reminders_failed_7d', (select count(*) from public.appointment_reminders where status = 'failed' and created_at > now() - interval '7 days'),$o$;
+  n constant text := $n$      'reminders_failed_7d', (select count(*) from public.appointment_reminders where status = 'failed' and created_at > now() - interval '7 days'),
+      'reminders_unknown', (select count(*) from public.appointment_reminders where status = 'unknown'),   /* zella_reminder_unknown: ARC-4, OBS-4 */$n$;
+begin
+  if md5(d) = 'b9f11dc598915131f450eaaa2fc7a02a' then return; end if;
+  if (length(d) - length(replace(d, o, ''))) / length(o) <> 1 then raise exception 'VERSION_MISMATCH: % block not found once', s; end if;
+  insert into public.zella_function_archive (migration, signature, definition, definition_md5)
+  values ('zella_reminder_unknown', s, d, md5(d)) on conflict (migration, signature) do nothing;
+  execute replace(d, o, n);
+end $$;
+
 do $$ begin
+  if md5(pg_get_functiondef('public.zella_reminder_reconcile(uuid,boolean,text)'::regprocedure)) <> '5e2c042db731642a30390e9c4d749fb1' then
+    raise exception 'PATCH_FAILED: zella_reminder_reconcile is not this file''s version (md5 %)', md5(pg_get_functiondef('public.zella_reminder_reconcile(uuid,boolean,text)'::regprocedure));
+  end if;
+  if md5(pg_get_functiondef('public.zella_admin_messaging_overview(timestamptz,timestamptz)'::regprocedure)) <> 'b9f11dc598915131f450eaaa2fc7a02a' then
+    raise exception 'PATCH_FAILED: zella_admin_messaging_overview is not this file''s version (md5 %)', md5(pg_get_functiondef('public.zella_admin_messaging_overview(timestamptz,timestamptz)'::regprocedure));
+  end if;
   if md5(pg_get_functiondef('public.zella_hold_reminder(uuid,uuid,text,text)'::regprocedure)) <> '4e79415c5342acb84ab4b112f45b7a6d' then
     raise exception 'PATCH_FAILED: zella_hold_reminder is not this file''s version (md5 %)', md5(pg_get_functiondef('public.zella_hold_reminder(uuid,uuid,text,text)'::regprocedure));
   end if;

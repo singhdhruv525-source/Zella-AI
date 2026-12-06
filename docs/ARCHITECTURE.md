@@ -1777,7 +1777,9 @@ flowchart TD
   the SMS Sender routes a Telnyx request that fails into `After send`, which holds the reminder as `unknown` through
   `zella_hold_reminder` (`sql/zella_reminder_unknown.sql`, envelope checked; no message update): the claim and the
   stuck-work sweep never take an `unknown` reminder, so it is never retried blindly, and the database raises one urgent
-  `reminder_unknown` alert naming it (`ARC-4`); a person resolves it (no screen yet, D-227); any other refusal waits
+  `reminder_unknown` alert naming it (`ARC-4`); a Zella Voice admin resolves it with `zella_reminder_reconcile` (sent,
+  or not sent: due again, and the lost attempt's log row freed so the resend is real), audited, and the messaging
+  overview counts `reminders_unknown` (no screen yet, D-227); any other refusal waits
   the usual time (10 minutes for reminders, 15 for follow ups). This is the platform email provider's 429. A business's
   own Gmail or Outlook mailbox answering 429 has reached its daily sending limit: that goes to
   `zella_business_email_mailbox_refused`, and the email goes out at once through the fallback, without a wait.
