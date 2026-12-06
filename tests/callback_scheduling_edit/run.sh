@@ -58,22 +58,13 @@ for f in "$F" "$RB"; do
   grep -qF "select pg_advisory_xact_lock($LOCK);" "$f" || { echo "FAIL $(basename "$f") does not take the schema change lock"; exit 1; }
 done
 echo "PASS the migration and the rollback take the schema change lock"
-KEY=$("${P[@]}" -c "select $LOCK")
-# waits up to 10 s for <n> sessions <granted / not granted> the schema change lock in this database; fails otherwise
-waitlocks() { local k=0; until [ "$("${P[@]}" -c "select count(*) from pg_locks l join pg_database d on d.oid = l.database
-  where l.locktype = 'advisory' and d.datname = '$DB' and ((l.classid::bigint << 32) | l.objid::bigint) = $KEY and $2")" -ge "$1" ]; do
-  k=$((k + 1)); [ $k -gt 50 ] && return 1; sleep 0.2; done; }
+# KEY, waitlocks, GATE_SQL and gate_held: tests/lib/schema_lock_race.sh
+. "$REPO/tests/lib/schema_lock_race.sh"
 # race <holder sql> <first command> [<second command>]: a gate session takes a gate lock and keeps it until it is ended
 # (no time limit of its own); once the gate lock is seen granted to that session, a holder takes the schema change
 # lock, runs its sql and waits for the gate. The commands start in turn. Once all are seen waiting (or after the 10 s
 # timeout, which leaves QUEUED=no) the observer ends the gate session, which must still be holding the gate, so the
 # holder commits. Sets RC, E1 and QUEUED.
-GATE_SQL="select pg_advisory_lock(hashtextextended('$GATE', 0)); do \$\$ begin loop perform pg_sleep(1); end loop; end \$\$;"
-gate_held() {   # the gate lock is granted to the gate session itself
-  "${P[@]}" -c "select count(*) from pg_locks l join pg_stat_activity a on a.pid = l.pid
-    where a.application_name = '$GATE' and a.datname = '$DB' and l.locktype = 'advisory' and l.granted
-      and ((l.classid::bigint << 32) | l.objid::bigint) = hashtextextended('$GATE', 0)"
-}
 race() {
   local o1 o2 g h p1 p2="" r1=0 r2=0 n=1 k=0 ended=no; o1=$(mktemp); o2=$(mktemp); QUEUED=no
   PGAPPNAME=$GATE "${P[@]}" -c "$GATE_SQL" > /dev/null 2>&1 & g=$!
