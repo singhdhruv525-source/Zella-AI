@@ -159,5 +159,31 @@ select pg_temp.check(not exists (select 1 from public.zella_sms_stop_line_days w
                      'days older than two are gone after the business''s next reply');
 select pg_temp.check(not exists (select 1 from public.zella_sms_stop_line_days where business_id = '05700000-0000-0000-0000-0000000000a2'),
                      'one business''s replies never count for another''s');
+-- 6. the line always fits (CodeAnt P2 on #727): a text is at most 1600 characters, and the line is never cut off
+-- a template on file at 1600 characters without the line: its own text is shortened (with an ellipsis) so text and line
+-- fit in 1600, and it still ends with the line
+insert into public.message_templates (key, channel, purpose, locale, body) values ('zz_long_text', 'sms', 'transactional', 'en-US', repeat('a', 1600));
+select pg_temp.check((select length(body) <= 1600 and body like '%…' || ' Reply STOP to opt out.' and body like 'aaaa%'
+                        from public.zella_resolve_template('05700000-0000-0000-0000-0000000000a1', 'zz_long_text', 'sms', 'en-US')),
+                     'a 1600 character template is sent at 1600 or less, shortened with an ellipsis, and still ends with the line');
+-- the outbound log keeps at most 1600 characters: never by cutting the line off the end
+select public.zella_log_outbound_sms('05700000-0000-0000-0000-0000000000a1', null, '+15555550792', '', repeat('b', 1700) || ' Reply STOP to opt out.', 'zz-long-log-1', 'dry_run', '{}');
+select public.zella_log_outbound_sms('05700000-0000-0000-0000-0000000000a1', null, '+15555550792', '', repeat('c', 1700), 'zz-long-log-2', 'dry_run', '{}');
+select pg_temp.check((select length(message_body) <= 1600 and message_body like 'bbbb%…' || ' Reply STOP to opt out.' from public.sms_messages where metadata ->> 'dedupe_key' = 'zz-long-log-1')
+                     and (select message_body = repeat('c', 1600) from public.sms_messages where metadata ->> 'dedupe_key' = 'zz-long-log-2'),
+                     'the outbound log shortens a long text before its stop line, never cutting the line (a text without one is cut as before)');
+-- a business can't save a text longer than a text can be (a stable code, not the table's check)
+select pg_temp.check(pg_temp.as_user('05700000-0000-0000-0000-0000000000e1',
+                       format($q$select public.zella_save_template('05700000-0000-0000-0000-0000000000a1', 'zz_too_long', 'sms', %L)$q$, repeat('d', 1580) || ' Reply STOP to opt out.')) = 'BODY_LENGTH',
+                     'a business can''t save a text template over 1600 characters (BODY_LENGTH)');
+-- a typed inbox reply that would pass 1600 with the line is refused, so the sender's words are never cut
+insert into public.customers (id, business_id, first_name, phone) values
+  ('05700000-0000-0000-0000-0000000000c9', '05700000-0000-0000-0000-0000000000a1', 'Long', '+15555550793');
+insert into public.conversations (id, business_id, channel, customer_id) values
+  ('05700000-0000-0000-0000-0000000000d9', '05700000-0000-0000-0000-0000000000a1', 'sms', '05700000-0000-0000-0000-0000000000c9');
+select pg_temp.check(pg_temp.as_user('05700000-0000-0000-0000-0000000000e1',
+                       format('select public.zella_inbox_reply(%L, %L)', '05700000-0000-0000-0000-0000000000d9', repeat('e', 1590))) = 'MESSAGE_TOO_LONG'
+                     and not exists (select 1 from public.sms_messages where conversation_id = '05700000-0000-0000-0000-0000000000d9'),
+                     'a typed reply that would pass 1600 characters with the line is refused (MESSAGE_TOO_LONG), nothing sent');
 select 'ALL PASSED';
 rollback;

@@ -1,14 +1,14 @@
 -- Rollback of sql/zella_sms_stop_line.sql: exact. zella_save_template, zella_admin_template_save,
--- zella_admin_template_create, zella_inbox_reply and zella_resolve_template go back to the definitions that file found
--- (from zella_function_archive); zella_sms_has_stop_line, zella_sms_stop_line and the table zella_sms_stop_line_days
+-- zella_admin_template_create, zella_inbox_reply, zella_resolve_template and zella_log_outbound_sms go back to the definitions that file found
+-- (from zella_function_archive); zella_sms_has_stop_line, zella_sms_stop_line, zella_sms_fit and the table zella_sms_stop_line_days
 -- (only the days a reply carried the line) are dropped, and the table's row in payment_stop_tables is removed (the
 -- list itself only when that file made it: empty, and #676's guard not there). Templates saved meanwhile stay.
 -- After it, a text template can be saved without a stop line again, and texts are sent as stored (the gap that file
 -- closed).
 -- Refuses (ROLLBACK_DRIFT), changing nothing, unless every object it restores or drops is exactly that file's version
 -- (applied) or exactly what it found (already rolled back): the five functions and their archived originals, the two
--- new functions (definition, no grant beyond their owner), the table (columns, constraints, row security, no grants,
--- no triggers) and its payment stop row. A missing, drifted or mixed state is drift. After restoring it checks the
+-- new functions (definition, no grant beyond their owner), the table (columns with their defaults, constraints,
+-- indexes, owner, row security on and not forced, no policy, no grant, no trigger, its comment) and its payment stop row. A missing, drifted or mixed state is drift. After restoring it checks the
 -- result. Read committed only (ISOLATION_REQUIRED), under the zella_schema_change lock. Safe to run twice. Run with
 -- sql/rollback/run.sh, with the owner's approval.
 begin;
@@ -22,22 +22,33 @@ select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
 do $$
 declare
   fns constant jsonb := jsonb_build_array(
-    jsonb_build_array('public.zella_save_template(uuid,text,text,text,text,text)', 'b837a4c4bc85e55aeb32c5bb5430fb40', 'aef865b544e1e6d01b380d26574cebc9'),
-    jsonb_build_array('public.zella_admin_template_save(uuid,text,text,text)', 'f450f6f47333d8198151ae5c5d33523c', '4b8771914922984390a78d65d5cef8fb'),
-    jsonb_build_array('public.zella_admin_template_create(text,text,uuid,text,text,text,text)', 'f28fd02113f908cd6f5fee54f274ca19', 'acc0febe6783488d8c1c98f7cda8efde'),
-    jsonb_build_array('public.zella_inbox_reply(uuid,text,text)', '8b59e8f3657afdc7097cffd4a2bd5932', '2c5cf705b0d265ee4583e4c5773ed7f1'),
-    jsonb_build_array('public.zella_resolve_template(uuid,text,text,text)', '952a14d561fc8abcb068140a24730370', 'd3120ca02a7305307c5427b1ec278b34'));
+    jsonb_build_array('public.zella_save_template(uuid,text,text,text,text,text)', jsonb_build_array('b837a4c4bc85e55aeb32c5bb5430fb40'), jsonb_build_array('ba2f22c2e0a8c07fb2cef7909ded1bd0')),
+    jsonb_build_array('public.zella_admin_template_save(uuid,text,text,text)', jsonb_build_array('f450f6f47333d8198151ae5c5d33523c'), jsonb_build_array('4b8771914922984390a78d65d5cef8fb')),
+    jsonb_build_array('public.zella_admin_template_create(text,text,uuid,text,text,text,text)', jsonb_build_array('f28fd02113f908cd6f5fee54f274ca19'), jsonb_build_array('acc0febe6783488d8c1c98f7cda8efde')),
+    jsonb_build_array('public.zella_inbox_reply(uuid,text,text)', jsonb_build_array('8b59e8f3657afdc7097cffd4a2bd5932'), jsonb_build_array('262ec93adcef5c07c7584a2236a92c66')),
+    jsonb_build_array('public.zella_resolve_template(uuid,text,text,text)', jsonb_build_array('952a14d561fc8abcb068140a24730370'), jsonb_build_array('ba5e72e2247142c20f026f57bacbac8d')),
+    -- the log: production's, sql/zella_texting_sender.sql's or sql/zella_texting_range_guard.sql's, each with this file's one edit
+    jsonb_build_array('public.zella_log_outbound_sms(uuid,uuid,text,text,text,text,text,jsonb)',
+      jsonb_build_array('cd8574c3645cfd3137b0641806a3ae2c', 'd4822732a8572cb7b921278f3398c90f', '38ed4d6c3e7392c555172d4cfcc7f5e0'),
+      jsonb_build_array('cd0826be40caab9fc95fd0d771192d62', 'f79b54803f6a28815348031fd0bcba7b', '9245c92d01f7e471148271f40e67877a')));
   news constant jsonb := jsonb_build_array(
     jsonb_build_array('public.zella_sms_has_stop_line(text,text)', '2501e2370c1c3d123bc18be9cd1cf682'),
-    jsonb_build_array('public.zella_sms_stop_line(text)', '9c6de7c9ba3f4b088729f0fa3eb4455d'));
+    jsonb_build_array('public.zella_sms_stop_line(text)', '9c6de7c9ba3f4b088729f0fa3eb4455d'),
+    jsonb_build_array('public.zella_sms_fit(text)', '01a3998af5ace280fdaedf6d164fb985'));
   f jsonb; cur text; a record; st text[] := '{}'; t regclass := to_regclass('public.zella_sms_stop_line_days'); v_row text := 'original'; v_empty boolean;
+  v_path text := current_setting('search_path');
 begin
   for f in select * from jsonb_array_elements(fns) loop
     if to_regprocedure(f ->> 0) is null then raise exception 'ROLLBACK_DRIFT: % is missing. Nothing was changed.', f ->> 0; end if;
     cur := md5(pg_get_functiondef((f ->> 0)::regprocedure));
     select * into a from public.zella_function_archive where migration = 'zella_sms_stop_line' and signature = f ->> 0;
-    st := st || case when cur = f ->> 2 and a.definition is not null and md5(a.definition) = a.definition_md5 and a.definition_md5 = f ->> 1 then 'applied:' || (f ->> 0)
-                     when cur = f ->> 1 and a.definition is null then 'original:' || (f ->> 0)
+    -- applied: this file's edit of the archived original (the same position in the two lists); original: one of the
+    -- versions it edits, with nothing archived
+    st := st || case when a.definition is not null and md5(a.definition) = a.definition_md5
+                          and exists (select 1 from jsonb_array_elements_text(f -> 1) with ordinality fr(v, i)
+                                        join jsonb_array_elements_text(f -> 2) with ordinality t2(v, i) using (i)
+                                       where fr.v = a.definition_md5 and t2.v = cur) then 'applied:' || (f ->> 0)
+                     when a.definition is null and exists (select 1 from jsonb_array_elements_text(f -> 1) fr(v) where fr.v = cur) then 'original:' || (f ->> 0)
                      else 'drift:' || (f ->> 0) end;
   end loop;
   for f in select * from jsonb_array_elements(news) loop
@@ -48,16 +59,24 @@ begin
                             where p.oid = to_regprocedure(f ->> 0) and x.grantee <> p.proowner) = '' then 'applied:' || (f ->> 0)
                      else 'drift:' || (f ->> 0) end;
   end loop;
+  -- the day table exactly as the file made it: columns (types, not null, defaults), constraints, indexes, no trigger, no
+  -- policy, owned by the role running this, row security on and not forced, no grant, its comment (CodeAnt P2 on #727)
+  perform set_config('search_path', 'public', true);
   st := st || case when t is null then 'original:table'
-    when (select string_agg(c.conname || ':' || pg_get_constraintdef(c.oid), ',' order by c.conname) from pg_constraint c where c.conrelid = t)
-           = 'zella_sms_stop_line_days_business_fkey:FOREIGN KEY (business_id) REFERENCES businesses(id) ON DELETE CASCADE,zella_sms_stop_line_days_pkey:PRIMARY KEY (business_id, number_hash, local_day)'
-     and (select string_agg(x.attname || ':' || format_type(x.atttypid, x.atttypmod), ',' order by x.attnum) from pg_attribute x
-           where x.attrelid = t and x.attnum > 0 and not x.attisdropped) = 'business_id:uuid,number_hash:text,local_day:date,created_at:timestamp with time zone'
-     and (select string_agg(pg_get_indexdef(i.indexrelid), ',') from pg_index i where i.indrelid = t)
-           = 'CREATE UNIQUE INDEX zella_sms_stop_line_days_pkey ON public.zella_sms_stop_line_days USING btree (business_id, number_hash, local_day)'
-     and (select c.relrowsecurity and coalesce((select string_agg(x.privilege_type, ',') from aclexplode(c.relacl) x where x.grantee <> c.relowner), '') = '' from pg_class c where c.oid = t)
-     and not exists (select 1 from pg_trigger g where g.tgrelid = t and not g.tgisinternal)
-    then 'applied:table' else 'drift:table' end;
+    when (select md5(string_agg(fp_item, ',' order by fp_item)) from (
+  select 'col:' || za.attname || ':' || format_type(za.atttypid, za.atttypmod) || ':' || za.attnotnull || ':' || coalesce(pg_get_expr(zd.adbin, zd.adrelid), '') as fp_item
+    from pg_attribute za left join pg_attrdef zd on zd.adrelid = za.attrelid and zd.adnum = za.attnum
+   where za.attrelid = to_regclass('public.zella_sms_stop_line_days') and za.attnum > 0 and not za.attisdropped
+  union all select 'con:' || zk.conname || ':' || pg_get_constraintdef(zk.oid) from pg_constraint zk where zk.conrelid = to_regclass('public.zella_sms_stop_line_days')
+  union all select 'idx:' || pg_get_indexdef(zi.indexrelid) from pg_index zi where zi.indrelid = to_regclass('public.zella_sms_stop_line_days')
+  union all select 'trg:' || zg.tgname from pg_trigger zg where zg.tgrelid = to_regclass('public.zella_sms_stop_line_days') and not zg.tgisinternal
+  union all select 'pol:' || zp.polname from pg_policy zp where zp.polrelid = to_regclass('public.zella_sms_stop_line_days')
+  union all select 'sec:' || (zc.relowner = (select zr.oid from pg_roles zr where zr.rolname = current_user))::text || ':' || zc.relrowsecurity || ':' || zc.relforcerowsecurity
+                 || ':' || coalesce((select string_agg(pg_get_userbyid(zx.grantee) || '=' || zx.privilege_type, ',' order by pg_get_userbyid(zx.grantee), zx.privilege_type)
+                                      from aclexplode(zc.relacl) zx where zx.grantee <> zc.relowner), '')
+                 || ':' || coalesce(obj_description(zc.oid, 'pg_class'), '')
+    from pg_class zc where zc.oid = to_regclass('public.zella_sms_stop_line_days')) fp_s) = 'b467b7ee00474be7cb4d3cc2fa66db3d' then 'applied:table' else 'drift:table' end;
+  perform set_config('search_path', v_path, true);
   if to_regclass('public.payment_stop_tables') is not null then   -- dynamic: the list may not exist
     execute $q$select case when count(*) = 0 then 'original' when bool_and(not guarded and why = 'written by the server, or a record of another write') then 'applied' else 'drift' end
                  from public.payment_stop_tables where table_name = 'zella_sms_stop_line_days'$q$ into v_row;
@@ -79,9 +98,12 @@ begin
   if to_regprocedure('public.zella_payment_stop_guard()') is null and v_empty then execute 'drop table public.payment_stop_tables'; end if;
   execute 'drop function public.zella_sms_has_stop_line(text, text)';
   execute 'drop function public.zella_sms_stop_line(text)';
+  execute 'drop function public.zella_sms_fit(text)';
   -- the result must be exactly what the file found; anything else undoes this whole rollback
   for f in select * from jsonb_array_elements(fns) loop
-    if md5(pg_get_functiondef((f ->> 0)::regprocedure)) <> f ->> 1 then raise exception 'ROLLBACK_DRIFT: % was not restored to the version the file found', f ->> 0; end if;
+    if not exists (select 1 from jsonb_array_elements_text(f -> 1) fr(v) where fr.v = md5(pg_get_functiondef((f ->> 0)::regprocedure))) then
+      raise exception 'ROLLBACK_DRIFT: % was not restored to the version the file found', f ->> 0;
+    end if;
   end loop;
   if exists (select 1 from jsonb_array_elements(news) n where to_regprocedure(n ->> 0) is not null) or to_regclass('public.zella_sms_stop_line_days') is not null then
     raise exception 'ROLLBACK_DRIFT: the result is not the structure the file found';

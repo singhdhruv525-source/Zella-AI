@@ -19,6 +19,13 @@
 --      (INSERT ... ON CONFLICT DO NOTHING; DB-8). It keeps only what's needed (PRV-4, PRV-5, SCL-3): a sha256 of the
 --      business id and the number, never the number, and the business's days older than two are purged on its next
 --      write, so a customer erasure has nothing lasting to miss. Member alert texts (zella_claim_staff_sms) are exempt.
+--   5. The line always fits (CodeAnt P2 on #727): a text is at most 1600 characters, and the line is never cut off.
+--      zella_sms_fit(body) keeps a longer text's ending stop instruction and shortens the text before it, with an
+--      ellipsis (a text without one is cut at 1600 as before). zella_resolve_template fits a template with its added
+--      line; zella_log_outbound_sms (production's, sql/zella_texting_sender.sql's or sql/zella_texting_range_guard.sql's
+--      version, one exact edit) fits instead of cutting at 1600; zella_save_template refuses a text over 1600
+--      (BODY_LENGTH, as the admin saves already do); zella_inbox_reply refuses a typed reply that would pass 1600 with
+--      the line (MESSAGE_TOO_LONG): the sender's words are never cut.
 -- VERSION GUARD (DB-3; main's versions only, conduct 20): production's versions of the five functions, each edited by
 --   exact text and checked against its result; the new functions and table absent or this file's. Anything else:
 --   VERSION_MISMATCH, nothing changes. Originals in zella_function_archive.
@@ -37,18 +44,27 @@ select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
 
 create temp table zella_sms_stop_versions (sig text primary key, froms text[] not null, tos text[] not null, edits jsonb not null) on commit drop;
 insert into zella_sms_stop_versions values
-  ('public.zella_save_template(uuid,text,text,text,text,text)', array['b837a4c4bc85e55aeb32c5bb5430fb40'], array['aef865b544e1e6d01b380d26574cebc9'],
+  -- the outbound log keeps at most 1600 characters; it shortens the text before its stop line, never cutting the line
+  -- (CodeAnt P2 on #727). Production's version, sql/zella_texting_sender.sql's or sql/zella_texting_range_guard.sql's
+  -- (both earlier in docs/admin/deploy-order.txt; each holds the cut once)
+  ('public.zella_log_outbound_sms(uuid,uuid,text,text,text,text,text,jsonb)',
+   array['cd8574c3645cfd3137b0641806a3ae2c', 'd4822732a8572cb7b921278f3398c90f', '38ed4d6c3e7392c555172d4cfcc7f5e0'],
+   array['cd0826be40caab9fc95fd0d771192d62', 'f79b54803f6a28815348031fd0bcba7b', '9245c92d01f7e471148271f40e67877a'],
+   jsonb_build_array(jsonb_build_array($o7$left(p_body, 1600),$o7$, $n7$public.zella_sms_fit(p_body),$n7$))),
+  ('public.zella_save_template(uuid,text,text,text,text,text)', array['b837a4c4bc85e55aeb32c5bb5430fb40'], array['ba2f22c2e0a8c07fb2cef7909ded1bd0'],
    jsonb_build_array(jsonb_build_array($o1$  if p_body ~* '\$[0-9]|[0-9]\s*(usd|dollars)' then raise exception 'NO_PRICES'; end if;$o1$,
      $n1$  if p_body ~* '\$[0-9]|[0-9]\s*(usd|dollars)' then raise exception 'NO_PRICES'; end if;
   -- zella_sms_stop_line: every text says how to stop, whatever its purpose (D-245, COM-7)
-  if p_channel = 'sms' and not public.zella_sms_has_stop_line(p_body, p_locale) then raise exception 'SMS_NEEDS_STOP'; end if;$n1$))),
+  if p_channel = 'sms' and not public.zella_sms_has_stop_line(p_body, p_locale) then raise exception 'SMS_NEEDS_STOP'; end if;
+  -- a text is at most 1600 characters, its stop line included (CodeAnt P2 on #727): a stable code, not the table's check
+  if p_channel = 'sms' and length(p_body) > 1600 then raise exception 'BODY_LENGTH'; end if;$n1$))),
   ('public.zella_admin_template_save(uuid,text,text,text)', array['f450f6f47333d8198151ae5c5d33523c'], array['4b8771914922984390a78d65d5cef8fb'],
    jsonb_build_array(jsonb_build_array($o2$  if t.channel = 'sms' and t.purpose = 'marketing' and v_body !~* 'stop' then raise exception 'SMS_NEEDS_STOP'; end if;$o2$,
      $n2$  if t.channel = 'sms' and not public.zella_sms_has_stop_line(v_body, t.locale) then raise exception 'SMS_NEEDS_STOP'; end if;   -- every purpose (D-245)$n2$))),
   ('public.zella_admin_template_create(text,text,uuid,text,text,text,text)', array['f28fd02113f908cd6f5fee54f274ca19'], array['acc0febe6783488d8c1c98f7cda8efde'],
    jsonb_build_array(jsonb_build_array($o3$  if p_channel = 'sms' and base.purpose = 'marketing' and v_body !~* 'stop' then raise exception 'SMS_NEEDS_STOP'; end if;$o3$,
      $n3$  if p_channel = 'sms' and not public.zella_sms_has_stop_line(v_body, v_locale) then raise exception 'SMS_NEEDS_STOP'; end if;   -- every purpose (D-245)$n3$))),
-  ('public.zella_inbox_reply(uuid,text,text)', array['8b59e8f3657afdc7097cffd4a2bd5932'], array['2c5cf705b0d265ee4583e4c5773ed7f1'],
+  ('public.zella_inbox_reply(uuid,text,text)', array['8b59e8f3657afdc7097cffd4a2bd5932'], array['262ec93adcef5c07c7584a2236a92c66'],
    jsonb_build_array(
      jsonb_build_array($o4$declare c public.conversations; p public.customers; v_biz public.businesses; v_msg uuid;$o4$,
        $n4$declare c public.conversations; p public.customers; v_biz public.businesses; v_msg uuid; v_text text; v_lang text; v_add boolean;$n4$),
@@ -69,7 +85,11 @@ insert into zella_sms_stop_versions values
       values (c.business_id, encode(sha256(convert_to(c.business_id::text || ':' || coalesce(public.zella_digits(p.phone), trim(p.phone)), 'UTF8')), 'hex'),
               (now() at time zone coalesce(v_biz.timezone, 'America/New_York'))::date)
       on conflict do nothing returning true into v_add;
-      if coalesce(v_add, false) then v_text := v_text || public.zella_sms_stop_line(v_lang); end if;
+      if coalesce(v_add, false) then
+        -- with the line the text must still fit in 1600 characters: the sender's words are never cut (CodeAnt P2 on #727)
+        if length(v_text || public.zella_sms_stop_line(v_lang)) > 1600 then raise exception 'MESSAGE_TOO_LONG'; end if;
+        v_text := v_text || public.zella_sms_stop_line(v_lang);
+      end if;
     end if;
     insert into public.sms_messages (business_id, customer_id, conversation_id, direction, status, from_number, to_number, message_body)
     values (c.business_id, p.id, c.id, 'outbound', 'queued', coalesce(v_biz.phone, ''), p.phone, v_text);$n5$),
@@ -77,7 +97,7 @@ insert into zella_sms_stop_versions values
        $n6$  values (c.id, 'agent', 'text', coalesce(v_text, trim(p_body)), jsonb_build_object('sent_by', auth.uid(), 'delivery', 'queued'))$n6$)));
 
 do $$
-declare r record; d text;
+declare r record; d text; v_path text := current_setting('search_path');
 begin
   if to_regclass('public.zella_function_archive') is null or to_regprocedure('public.zella_digits(text)') is null then
     raise exception 'VERSION_MISMATCH: something this file needs is missing';
@@ -95,20 +115,35 @@ begin
     end if;
   end loop;
   d := md5(pg_get_functiondef('public.zella_resolve_template(uuid,text,text,text)'::regprocedure));
-  if d not in ('952a14d561fc8abcb068140a24730370', 'd3120ca02a7305307c5427b1ec278b34') then
+  if d not in ('952a14d561fc8abcb068140a24730370', 'ba5e72e2247142c20f026f57bacbac8d') then
     raise exception 'VERSION_MISMATCH: zella_resolve_template is not a version this file was written for (%)', d;
   end if;
   if (to_regprocedure('public.zella_sms_has_stop_line(text,text)') is not null and md5(pg_get_functiondef(to_regprocedure('public.zella_sms_has_stop_line(text,text)'))) <> '2501e2370c1c3d123bc18be9cd1cf682')
-     or (to_regprocedure('public.zella_sms_stop_line(text)') is not null and md5(pg_get_functiondef(to_regprocedure('public.zella_sms_stop_line(text)'))) <> '9c6de7c9ba3f4b088729f0fa3eb4455d') then
-    raise exception 'VERSION_MISMATCH: zella_sms_has_stop_line or zella_sms_stop_line is not this file''s';
+     or (to_regprocedure('public.zella_sms_stop_line(text)') is not null and md5(pg_get_functiondef(to_regprocedure('public.zella_sms_stop_line(text)'))) <> '9c6de7c9ba3f4b088729f0fa3eb4455d')
+     or (to_regprocedure('public.zella_sms_fit(text)') is not null and md5(pg_get_functiondef(to_regprocedure('public.zella_sms_fit(text)'))) <> '01a3998af5ace280fdaedf6d164fb985') then
+    raise exception 'VERSION_MISMATCH: zella_sms_has_stop_line, zella_sms_stop_line or zella_sms_fit is not this file''s';
   end if;
-  if to_regclass('public.zella_sms_stop_line_days') is not null and (
-       (select string_agg(c.conname || ':' || pg_get_constraintdef(c.oid), ',' order by c.conname) from pg_constraint c where c.conrelid = to_regclass('public.zella_sms_stop_line_days'))
-         is distinct from 'zella_sms_stop_line_days_business_fkey:FOREIGN KEY (business_id) REFERENCES businesses(id) ON DELETE CASCADE,zella_sms_stop_line_days_pkey:PRIMARY KEY (business_id, number_hash, local_day)'
-       or (select string_agg(a.attname || ':' || format_type(a.atttypid, a.atttypmod), ',' order by a.attnum) from pg_attribute a
-            where a.attrelid = to_regclass('public.zella_sms_stop_line_days') and a.attnum > 0 and not a.attisdropped)
-         is distinct from 'business_id:uuid,number_hash:text,local_day:date,created_at:timestamp with time zone') then
-    raise exception 'VERSION_MISMATCH: zella_sms_stop_line_days is not this file''s table';
+  -- the day table, when there, must be exactly this file's: columns (types, not null, defaults), constraints, indexes, no
+  -- trigger, no policy, owned by the role running this, row security on and not forced, no grant, its comment (CodeAnt P2
+  -- on #727); names read with search_path public, then restored
+  if to_regclass('public.zella_sms_stop_line_days') is not null then
+    perform set_config('search_path', 'public', true);
+    if (select md5(string_agg(fp_item, ',' order by fp_item)) from (
+  select 'col:' || za.attname || ':' || format_type(za.atttypid, za.atttypmod) || ':' || za.attnotnull || ':' || coalesce(pg_get_expr(zd.adbin, zd.adrelid), '') as fp_item
+    from pg_attribute za left join pg_attrdef zd on zd.adrelid = za.attrelid and zd.adnum = za.attnum
+   where za.attrelid = to_regclass('public.zella_sms_stop_line_days') and za.attnum > 0 and not za.attisdropped
+  union all select 'con:' || zk.conname || ':' || pg_get_constraintdef(zk.oid) from pg_constraint zk where zk.conrelid = to_regclass('public.zella_sms_stop_line_days')
+  union all select 'idx:' || pg_get_indexdef(zi.indexrelid) from pg_index zi where zi.indrelid = to_regclass('public.zella_sms_stop_line_days')
+  union all select 'trg:' || zg.tgname from pg_trigger zg where zg.tgrelid = to_regclass('public.zella_sms_stop_line_days') and not zg.tgisinternal
+  union all select 'pol:' || zp.polname from pg_policy zp where zp.polrelid = to_regclass('public.zella_sms_stop_line_days')
+  union all select 'sec:' || (zc.relowner = (select zr.oid from pg_roles zr where zr.rolname = current_user))::text || ':' || zc.relrowsecurity || ':' || zc.relforcerowsecurity
+                 || ':' || coalesce((select string_agg(pg_get_userbyid(zx.grantee) || '=' || zx.privilege_type, ',' order by pg_get_userbyid(zx.grantee), zx.privilege_type)
+                                      from aclexplode(zc.relacl) zx where zx.grantee <> zc.relowner), '')
+                 || ':' || coalesce(obj_description(zc.oid, 'pg_class'), '')
+    from pg_class zc where zc.oid = to_regclass('public.zella_sms_stop_line_days')) fp_s) is distinct from 'b467b7ee00474be7cb4d3cc2fa66db3d' then
+      raise exception 'VERSION_MISMATCH: zella_sms_stop_line_days is not this file''s table';
+    end if;
+    perform set_config('search_path', v_path, true);
   end if;
 end $$;
 
@@ -122,6 +157,16 @@ create or replace function public.zella_sms_stop_line(p_locale text) returns tex
 language sql immutable set search_path = '' as $f$
   select case when lower(coalesce(p_locale, '')) like 'es%' then ' Responda STOP para cancelar.' else ' Reply STOP to opt out.' end
 $f$;
+-- a text at most 1600 characters, its stop line never cut (CodeAnt P2 on #727): a longer text keeps the stop instruction
+-- at its end and is shortened before it, with an ellipsis; a longer text without one is cut at 1600 as before
+create or replace function public.zella_sms_fit(p_body text) returns text
+language sql immutable set search_path = '' as $f$
+  select case when p_body is null or length(p_body) <= 1600 then p_body
+              when t.tail is not null and length(t.tail) <= 200 then left(left(p_body, length(p_body) - length(t.tail)), 1599 - length(t.tail)) || '…' || t.tail
+              else left(p_body, 1600) end
+    from (select substring(p_body from '(?i)(\s*\m(?:reply|text|send|responda|responde|env[ií]e|env[ií]a|mande)\s+["“'']?stop\M[^\n]{0,160})$') as tail) t
+$f$;
+revoke all on function public.zella_sms_fit(text) from public, anon, authenticated, service_role;
 revoke all on function public.zella_sms_has_stop_line(text, text) from public, anon, authenticated, service_role;
 revoke all on function public.zella_sms_stop_line(text) from public, anon, authenticated, service_role;
 
@@ -189,7 +234,7 @@ do $$
 declare d text;
 begin
   d := pg_get_functiondef('public.zella_resolve_template(uuid,text,text,text)'::regprocedure);
-  if md5(d) = 'd3120ca02a7305307c5427b1ec278b34' then return; end if;
+  if md5(d) = 'ba5e72e2247142c20f026f57bacbac8d' then return; end if;
   insert into public.zella_function_archive (migration, signature, definition, definition_md5)
   values ('zella_sms_stop_line', 'public.zella_resolve_template(uuid,text,text,text)', d, md5(d)) on conflict (migration, signature) do nothing;
   execute $r$CREATE OR REPLACE FUNCTION public.zella_resolve_template(p_business_id uuid, p_key text, p_channel text, p_locale text DEFAULT 'en-US'::text)
@@ -209,12 +254,12 @@ begin
   -- zella_sms_stop_line: every text says how to stop (D-245, COM-7); a template on file without the line gets it here,
   -- where every text is read for sending, in the template's language; the stored template is never rewritten
   if r.id is not null and r.channel = 'sms' and not public.zella_sms_has_stop_line(r.body, r.locale) then
-    r.body := r.body || public.zella_sms_stop_line(r.locale);
+    r.body := public.zella_sms_fit(r.body || public.zella_sms_stop_line(r.locale));   -- within 1600, the line kept
   end if;
   return r;
 end $function$
 $r$;
-  if md5(pg_get_functiondef('public.zella_resolve_template(uuid,text,text,text)'::regprocedure)) <> 'd3120ca02a7305307c5427b1ec278b34' then
+  if md5(pg_get_functiondef('public.zella_resolve_template(uuid,text,text,text)'::regprocedure)) <> 'ba5e72e2247142c20f026f57bacbac8d' then
     raise exception 'VERSION_MISMATCH: zella_resolve_template did not become this file''s version (%)', md5(pg_get_functiondef('public.zella_resolve_template(uuid,text,text,text)'::regprocedure));
   end if;
 end $$;

@@ -85,6 +85,18 @@ rb_drift() {   # $1 change, $2 undo, $3 case
 }
 rb_drift "grant execute on function public.zella_sms_stop_line(text) to authenticated" "revoke execute on function public.zella_sms_stop_line(text) from authenticated" "the stop line function granted to members"
 rb_drift "grant select on public.zella_sms_stop_line_days to authenticated" "revoke select on public.zella_sms_stop_line_days from authenticated" "the day table granted to members"
+# the day table exactly as the file made it (CodeAnt P2 on #727): its owner, row security forced, a policy, its comment,
+# a column default: any of them changed is drift, and the table is left as it is
+rb_drift "create policy zz_any on public.zella_sms_stop_line_days for select to authenticated using (true)" "drop policy zz_any on public.zella_sms_stop_line_days" "a policy added to the day table"
+rb_drift "alter table public.zella_sms_stop_line_days force row level security" "alter table public.zella_sms_stop_line_days no force row level security" "the day table's row security forced"
+rb_drift "comment on table public.zella_sms_stop_line_days is 'changed'" "comment on table public.zella_sms_stop_line_days is 'Zella Voice: the days a typed inbox reply carried the stop line, per business and hashed number (D-245); decides \"once a day\"; days older than two are purged on the next write. Server only.'" "the day table's comment changed"
+rb_drift "alter table public.zella_sms_stop_line_days owner to service_role" "alter table public.zella_sms_stop_line_days owner to postgres" "the day table's owner changed"
+rb_drift "alter table public.zella_sms_stop_line_days alter column created_at drop default" "alter table public.zella_sms_stop_line_days alter column created_at set default now()" "a day table column default changed"
+# and the file itself refuses an existing day table that isn't exactly its own
+q "$DB" "comment on table public.zella_sms_stop_line_days is 'changed'" > /dev/null; d=$(fp "$DB")
+[ "$(err "$DB" "$M")" = "VERSION_MISMATCH" ] && [ "$(fp "$DB")" = "$d" ] && ok "the file refuses an existing day table that isn't its own (VERSION_MISMATCH), changing nothing" || bad "file over a changed day table: $(err "$DB" "$M")"
+q "$DB" "comment on table public.zella_sms_stop_line_days is 'Zella Voice: the days a typed inbox reply carried the stop line, per business and hashed number (D-245); decides \"once a day\"; days older than two are purged on the next write. Server only.'" > /dev/null
+[ "$(fp "$DB")" = "$after" ] || bad "could not undo the day table comment"
 rb_drift "create table public.zz_sst_archive as select * from public.zella_function_archive where migration = 'zella_sms_stop_line';
           delete from public.zella_function_archive where migration = 'zella_sms_stop_line' and signature like 'public.zella_inbox_reply%'" \
          "insert into public.zella_function_archive select * from public.zz_sst_archive where signature like 'public.zella_inbox_reply%'; drop table public.zz_sst_archive" "a missing archived original"
