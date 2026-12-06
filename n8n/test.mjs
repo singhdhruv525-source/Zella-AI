@@ -2380,11 +2380,11 @@ test('an Outlook event found by reconciliation is patched inside the connected c
   for (const [calendar_id, want] of [['primary', 'https://graph.microsoft.com/v1.0/me/calendar/events/found-1'],
                                      ['cal-2', 'https://graph.microsoft.com/v1.0/me/calendars/cal-2/events/found-1']]) {
     const plan = csPlan({ ...CSI, provider: 'outlook', calendar_id, event_id: null });
-    const g = runCode('calendar-sync-resolve.js', { json: { body: { value: [{ id: 'found-1' }] }, statusCode: 200 }, nodes: { 'Plan sync': plan } }).json.google;
+    const g = runCode('calendar-sync-resolve.js', { json: { body: { value: [{ id: 'found-1', '@odata.etag': 'W/"e1"' }] }, statusCode: 200 }, nodes: { 'Plan sync': plan } }).json.google;
     assert.equal(g.method, 'PATCH'); assert.equal(g.url, want);
   }
   const gplan = csPlan({ ...CSI, provider: 'google', calendar_id: 'c@example.com', event_id: null });
-  assert.equal(runCode('calendar-sync-resolve.js', { json: { body: { items: [{ id: 'found-2' }] }, statusCode: 200 }, nodes: { 'Plan sync': gplan } }).json.google.url,
+  assert.equal(runCode('calendar-sync-resolve.js', { json: { body: { items: [{ id: 'found-2', etag: '"e2"' }] }, statusCode: 200 }, nodes: { 'Plan sync': gplan } }).json.google.url,
     'https://www.googleapis.com/calendar/v3/calendars/c%40example.com/events/found-2');
 });
 test('calendar reconciliation patches existing events and refuses uncertain lookups', () => {
@@ -2394,7 +2394,7 @@ test('calendar reconciliation patches existing events and refuses uncertain look
     const resolve = (body, statusCode = 200) => runCode('calendar-sync-resolve.js', { json: { body, statusCode }, nodes: { 'Plan sync': plan } }).json.google;
     const list = (events) => provider === 'google' ? { items: events } : { value: events };
     assert.equal(resolve(list([])).method, 'POST');
-    const existing = resolve(list([{ id: 'already-created' }]));
+    const existing = resolve(list([{ id: 'already-created', etag: '"e1"', '@odata.etag': 'W/"e1"' }]));
     assert.equal(existing.method, 'PATCH');
     assert.ok(existing.url.endsWith('/already-created'));
     assert.equal(existing.body.id, undefined);
@@ -2414,7 +2414,33 @@ test('calendar reconciliation patches existing events and refuses uncertain look
     assert.equal(workflow.nodes.find(n => n.name === 'Find existing event').onError, 'continueRegularOutput');
     assert.equal(workflow.connections['Resolve event'].main[0][0].node, 'Lookup succeeded');
     assert.equal(workflow.connections['Lookup succeeded'].main[1][0].node, 'Read result');
-    assert.equal(workflow.connections['Lookup succeeded'].main[0][0].node, 'Reconciled call');
+    assert.equal(workflow.connections['Lookup succeeded'].main[0][0].node, 'Reconciled is update');
+  }
+});
+// CodeAnt on #605: an event the lookup found is patched only at the version the lookup read (If-Match), through its own
+// node; a create (POST) carries no precondition. And the verified-call node is reached only by a stored event (verified).
+test('calendar reconciliation: a found event is patched with If-Match at the version found; a create has none', () => {
+  for (const provider of ['google', 'outlook']) {
+    const plan = csPlan({ ...CSI, provider });
+    const tag = provider === 'outlook' ? { '@odata.etag': 'W/"v9"' } : { etag: '"v9"' };
+    const list = (events) => provider === 'google' ? { items: events } : { value: events };
+    const g = runCode('calendar-sync-resolve.js', { json: { body: list([{ id: 'found-3', ...tag }]), statusCode: 200 }, nodes: { 'Plan sync': plan } }).json.google;
+    assert.equal(g.method, 'PATCH'); assert.equal(g.etag, provider === 'outlook' ? 'W/"v9"' : '"v9"');
+    const noTag = runCode('calendar-sync-resolve.js', { json: { body: list([{ id: 'found-3' }]), statusCode: 200 }, nodes: { 'Plan sync': plan } }).json;
+    assert.equal(noTag.google, undefined); assert.equal(noTag.record.p_error, 'calendar_reconciliation_failed');
+  }
+  const w = wfJson('zella-calendar-sync.json');
+  const byName = (n) => w.nodes.find((x) => x.name === n);
+  assert.deepEqual(w.connections['Reconciled is update'].main.map((o) => o.map((l) => l.node)), [['Reconciled update'], ['Reconciled call']]);
+  assert.equal(byName('Reconciled is update').parameters.conditions.conditions[0].leftValue, "={{ $json.google.method === 'PATCH' }}");
+  assert.deepEqual(byName('Reconciled update').parameters.headerParameters.parameters.map((h) => h.name), ['Authorization', 'If-Match']);
+  assert.equal(byName('Reconciled update').parameters.headerParameters.parameters[1].value, '={{ $json.google.etag }}');
+  assert.deepEqual(byName('Reconciled call').parameters.headerParameters.parameters.map((h) => h.name), ['Authorization']);
+  assert.deepEqual(w.connections['Reconciled update'].main, [[{ node: 'Read result', type: 'main', index: 0 }]]);
+  // Google call (If-Match from Verify event) only runs for a plan with no lookup, which is always a stored, verified event
+  for (const provider of ['google', 'outlook']) for (const event_id of [null, 'ev1']) {
+    const p = csPlan({ ...CSI, provider, event_id });
+    if (!p.lookup_url && p.google.action === 'upsert') assert.ok(p.verify_url, provider + ' ' + event_id + ': no lookup means a verified event');
   }
 });
 // D-120: before an existing calendar event is changed or deleted, the worker reads it back from the business's own

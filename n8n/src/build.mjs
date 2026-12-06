@@ -661,6 +661,15 @@ const calendarSync = wf('Zella Voice - Calendar Sync', [
   }, { onError: 'continueRegularOutput' }),
   code('Resolve event', [1680, -300], 'calendar-sync-resolve.js'),
   ifBool('Lookup succeeded', [1740, -400], '={{ !!$json.google }}'),
+  // a found event is patched at the version the lookup read (If-Match); a create has no precondition (CodeAnt on #605)
+  ifBool('Reconciled is update', [1770, -360], "={{ $json.google.method === 'PATCH' }}"),
+  node('Reconciled update', 'n8n-nodes-base.httpRequest', 4.2, [1800, -420], {
+    method: 'PATCH', url: '={{ $json.google.url }}', authentication: 'none',
+    sendHeaders: true, headerParameters: { parameters: [{ name: 'Authorization', value: "=Bearer {{ $('Token ok').item.json.body.access_token }}" },
+      { name: 'If-Match', value: '={{ $json.google.etag }}' }] },
+    sendBody: true, specifyBody: 'json', jsonBody: '={{ JSON.stringify($json.google.body) }}',
+    options: { response: { response: { fullResponse: true, neverError: true, responseFormat: 'json' } } },
+  }),
   node('Reconciled call', 'n8n-nodes-base.httpRequest', 4.2, [1800, -300], {
     method: '={{ $json.google.method }}', url: '={{ $json.google.url }}', authentication: 'none',
     sendHeaders: true, headerParameters: { parameters: [{ name: 'Authorization', value: "=Bearer {{ $('Token ok').item.json.body.access_token }}" }] },
@@ -718,7 +727,9 @@ return { json: { url: $('Plan pull').item.json.url, access_token: $json.body.acc
   'Needs lookup': { main: [[link('Find existing event')], [link('Google call')]] },
   'Find existing event': { main: [[link('Resolve event')]] },
   'Resolve event': { main: [[link('Lookup succeeded')]] },
-  'Lookup succeeded': { main: [[link('Reconciled call')], [link('Read result')]] },
+  'Lookup succeeded': { main: [[link('Reconciled is update')], [link('Read result')]] },
+  'Reconciled is update': { main: [[link('Reconciled update')], [link('Reconciled call')]] },
+  'Reconciled update': { main: [[link('Read result')]] },
   'Reconciled call': { main: [[link('Read result')]] },
   'Google delete': { main: [[link('Read result')]] },
   'Google call': { main: [[link('Read result')]] },

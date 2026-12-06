@@ -499,7 +499,7 @@
     {
       "parameters": {
         "mode": "runOnceForEachItem",
-        "jsCode": "// Only a complete, successful lookup permits creating an event.\nconst plan = $('Plan sync').item.json;\nconst failed = () => ({ json: { record: { p_queue_id: plan.queue_id, p_ok: false, p_event_id: null, p_error: 'calendar_reconciliation_failed' } } });\nconst b = $json.body || {};\nconst events = plan.provider === 'outlook' ? b.value : b.items;\nif ($json.statusCode !== 200 || !Array.isArray(events) || b.nextPageToken || b['@odata.nextLink'] || events.length > 1) {\n  return failed();\n}\nconst google = { ...plan.google };\nif (events.length) {\n  if (typeof events[0].id !== 'string' || !events[0].id) return failed();\n  google.method = 'PATCH';\n  // inside the connected calendar, like every other change (D-120): never Graph's mailbox-wide /me/events/{id}\n  if (typeof plan.event_base !== 'string' || !plan.event_base) return failed();\n  google.url = plan.event_base + '/' + encodeURIComponent(events[0].id);\n  google.body = { ...google.body };\n  delete google.body.id;\n  delete google.body.transactionId;\n}\nreturn { json: { google } };\n"
+        "jsCode": "// Only a complete, successful lookup permits creating an event.\nconst plan = $('Plan sync').item.json;\nconst failed = () => ({ json: { record: { p_queue_id: plan.queue_id, p_ok: false, p_event_id: null, p_error: 'calendar_reconciliation_failed' } } });\nconst b = $json.body || {};\nconst events = plan.provider === 'outlook' ? b.value : b.items;\nif ($json.statusCode !== 200 || !Array.isArray(events) || b.nextPageToken || b['@odata.nextLink'] || events.length > 1) {\n  return failed();\n}\nconst google = { ...plan.google };\nif (events.length) {\n  if (typeof events[0].id !== 'string' || !events[0].id) return failed();\n  // the version the lookup read: the PATCH is sent with If-Match, so a change made after the lookup is refused (412)\n  // and retried, never overwritten (CodeAnt on #605); no version, no change\n  const etag = plan.provider === 'outlook' ? events[0]['@odata.etag'] : events[0].etag;\n  if (typeof etag !== 'string' || !etag || etag.length > 200) return failed();\n  google.etag = etag;\n  google.method = 'PATCH';\n  // inside the connected calendar, like every other change (D-120): never Graph's mailbox-wide /me/events/{id}\n  if (typeof plan.event_base !== 'string' || !plan.event_base) return failed();\n  google.url = plan.event_base + '/' + encodeURIComponent(events[0].id);\n  google.body = { ...google.body };\n  delete google.body.id;\n  delete google.body.transactionId;\n}\nreturn { json: { google } };\n"
       },
       "id": "6a39b642-5928-4ef6-8957-921d87ec0768",
       "name": "Resolve event",
@@ -541,6 +541,80 @@
       "position": [
         1740,
         -400
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "2970c7ba-d7be-4783-8e50-0d6b2310d755",
+              "leftValue": "={{ $json.google.method === 'PATCH' }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "4f6adcfd-ab3e-486f-8b0c-1d90a79d000d",
+      "name": "Reconciled is update",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        1770,
+        -360
+      ]
+    },
+    {
+      "parameters": {
+        "method": "PATCH",
+        "url": "={{ $json.google.url }}",
+        "authentication": "none",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "=Bearer {{ $('Token ok').item.json.body.access_token }}"
+            },
+            {
+              "name": "If-Match",
+              "value": "={{ $json.google.etag }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.google.body) }}",
+        "options": {
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true,
+              "responseFormat": "json"
+            }
+          },
+          "timeout": 30000
+        }
+      },
+      "id": "94577963-9668-4294-8999-f559d2cd2a43",
+      "name": "Reconciled update",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1800,
+        -420
       ]
     },
     {
@@ -1434,11 +1508,40 @@
       "main": [
         [
           {
-            "node": "Reconciled call",
+            "node": "Reconciled is update",
             "type": "main",
             "index": 0
           }
         ],
+        [
+          {
+            "node": "Read result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Reconciled is update": {
+      "main": [
+        [
+          {
+            "node": "Reconciled update",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Reconciled call",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Reconciled update": {
+      "main": [
         [
           {
             "node": "Read result",
