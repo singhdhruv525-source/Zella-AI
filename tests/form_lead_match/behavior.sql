@@ -223,6 +223,14 @@ select pg_temp.check(exists (select 1 from public.contact_consents k where k.cus
                      and not pg_temp.can('0f100000-0000-0000-0000-0000000000c1', 'sms', 'marketing')
                      and not exists (select 1 from public.contact_consents k where k.customer_id = '0f100000-0000-0000-0000-0000000000c1' and k.channel = 'sms' and k.status = 'opted_in'),
                      'merging the lead into the customer applies its consent then, except where the customer opted out');
+select pg_temp.check(not exists (select 1 from public.crm_tasks where business_id = '0f100000-0000-0000-0000-0000000000a1' and kind = 'duplicate_review' and status = 'open' and title = 'Possible duplicate: check Zed Fox'),
+                     'merging closes the review''s task (with or without #678)');
+-- after staff resolved its review, the same details again within 10 minutes reuse that lead (CodeAnt P2 on #726)
+insert into got values ('w1c', pg_temp.web('w1c', 'Zed Fox', '+15555550701', 'zed@example.com', true));
+select pg_temp.check((select v ->> 'ok' = 'true' and not v ? 'submission_id' from got where k = 'w1c')
+                     and exists (select 1 from public.lead_submissions where status = 'duplicate' and customer_id = '0f100000-0000-0000-0000-0000000000c1')
+                     and (select count(*) = 1 from public.customers where business_id = '0f100000-0000-0000-0000-0000000000a1' and notes like '%Phone given: +15555550701. Email given: zed@example.com%'),
+                     'after the review is resolved (merged), the same details within 10 minutes are a duplicate of the customer it became, no second lead');
 select pg_temp.check(not exists (select 1 from public.followup_tasks where customer_id in ('0f100000-0000-0000-0000-0000000000c1', pg_temp.lead_of('w1')) and id not in (select id from ft0)),
                      'merged within minutes, nothing queued for the lead (it had no phone or email) reaches the customer');
 --    keep separate: the consent goes on the lead only, never on the shared number or email
@@ -230,6 +238,12 @@ select pg_temp.resolve((select id from public.duplicate_reviews where incoming -
 select pg_temp.check((select count(*) = 2 and bool_and(k.phone_digits is null and k.email_lower is null) from public.contact_consents k where k.customer_id = pg_temp.lead_of('m1'))
                      and (select c.metadata -> 'form_consent' ->> 'status' = 'applied' from public.customers c where c.id = pg_temp.lead_of('m1')),
                      'keeping it separate applies its consent to the lead alone, never to the number on file');
+select pg_temp.check(not exists (select 1 from public.crm_tasks where business_id = '0f100000-0000-0000-0000-0000000000a1' and kind = 'duplicate_review' and status = 'open' and title = 'Possible duplicate: check Ivo Lake'),
+                     'keeping it separate closes the review''s task');
+-- a Meta event retried after its review was resolved: the same lead, a duplicate
+insert into got values ('m1b', pg_temp.meta('91000011', 'Ivo Lake', '+15555550701', 'yes'));
+select pg_temp.check((select v ->> 'result' = 'duplicate' and v ->> 'customer_id' = pg_temp.lead_of('m1')::text from got where k = 'm1b'),
+                     'a Meta lead retried after its review was resolved reuses the lead (a duplicate)');
 --    a staff member confirms (keeps it separate): recorded under the business's authority, with who confirmed it
 --    (owner, D-243)
 select pg_temp.resolve((select id from public.duplicate_reviews where incoming ->> 'duplicate_customer_id' = pg_temp.lead_of('w3')::text and customer_id = '0f100000-0000-0000-0000-0000000000c3'), 'keep_separate', '0f100000-0000-0000-0000-0000000000e3');
@@ -278,6 +292,8 @@ select pg_temp.check(not exists (select 1 from public.audit_logs a where a.actio
 select pg_temp.resolve((select id from public.duplicate_reviews where incoming ->> 'duplicate_customer_id' = pg_temp.lead_of('w2')::text), 'dismiss', '0f100000-0000-0000-0000-0000000000e1');
 select pg_temp.check(not exists (select 1 from public.contact_consents where customer_id = pg_temp.lead_of('w2') or email_lower = 'ana@example.com'),
                      'a dismissed review applies nothing');
+select pg_temp.check(not exists (select 1 from public.crm_tasks where business_id = '0f100000-0000-0000-0000-0000000000a1' and kind = 'duplicate_review' and status = 'open' and title = 'Possible duplicate: check Ann Other'),
+                     'dismissing closes the review''s task');
 -- 8. D-244 (amended): after a confirmed merge, the system callback the form would have made, only when the owner is the
 --    business's only active member, and only if every contact rule allows it; otherwise staff call
 select pg_temp.check(not exists (select 1 from public.callbacks where business_id = '0f100000-0000-0000-0000-0000000000a1'

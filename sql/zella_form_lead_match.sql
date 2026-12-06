@@ -151,14 +151,22 @@ begin
     end if;
   end loop;
   if (to_regprocedure('public.zella_form_lead_review(uuid,text,text,text,text,text,text,jsonb,jsonb)') is not null
-      and md5(pg_get_functiondef(to_regprocedure('public.zella_form_lead_review(uuid,text,text,text,text,text,text,jsonb,jsonb)'))) <> '223b12908a8da39dcd26ba0305e98cd1')
+      and md5(pg_get_functiondef(to_regprocedure('public.zella_form_lead_review(uuid,text,text,text,text,text,text,jsonb,jsonb)'))) <> 'a5ef7175aabfdec6f73c8f3e2e443712')
      or (to_regprocedure('public.zella_form_consent_confirm_trg()') is not null
-      and md5(pg_get_functiondef(to_regprocedure('public.zella_form_consent_confirm_trg()'))) <> 'd221c99ab6ddd6fa4c667e7261f2eb37')
+      and md5(pg_get_functiondef(to_regprocedure('public.zella_form_consent_confirm_trg()'))) <> 'd2f6a9ff37a443440cb27f6452ad2e16')
      or exists (select 1 from pg_trigger where tgrelid = 'public.duplicate_reviews'::regclass and tgname = 'zella_form_consent_confirm'
                   and pg_get_triggerdef(oid) <> 'CREATE TRIGGER zella_form_consent_confirm AFTER UPDATE OF status ON public.duplicate_reviews FOR EACH ROW EXECUTE FUNCTION zella_form_consent_confirm_trg()') then
     raise exception 'VERSION_MISMATCH: zella_form_lead_review or zella_form_consent_confirm is not this file''s';
   end if;
+  if to_regclass('public.customers_form_lead_key_idx') is not null
+     and pg_get_indexdef(to_regclass('public.customers_form_lead_key_idx')) <> 'CREATE UNIQUE INDEX customers_form_lead_key_idx ON public.customers USING btree (business_id, (((metadata -> ''form_lead''::text) ->> ''key''::text))) WHERE ((metadata -> ''form_lead''::text) ? ''key''::text)' then
+    raise exception 'VERSION_MISMATCH: customers_form_lead_key_idx is not this file''s index';
+  end if;
 end $$;
+
+-- the form leads' idempotency key: unique per business among form leads (DB-8); only rows holding a key are in it
+create unique index if not exists customers_form_lead_key_idx on public.customers (business_id, ((metadata -> 'form_lead') ->> 'key'))
+  where ((metadata -> 'form_lead') ? 'key');
 
 -- 1. a submission whose typed phone or email is on file: a new lead for staff, never a change to that customer
 create or replace function public.zella_form_lead_review(p_business_id uuid, p_source text, p_name text, p_phone text, p_email text,
@@ -168,7 +176,7 @@ language plpgsql volatile security definer set search_path = '' as $f$
 declare
   v_digits text := public.zella_digits(p_phone);
   v_email text := lower(nullif(btrim(coalesce(p_email, '')), ''));
-  v_new uuid; v_first text; v_last text; v_given text; v_held boolean := false;
+  v_new uuid; v_first text; v_last text; v_given text; v_held boolean := false; v_key text;
 begin
   -- a customer on file (not archived: staff can't merge into an archived record) with the typed phone or email
   if not exists (select 1 from public.customers c where c.business_id = p_business_id and c.status is distinct from 'archived'
@@ -189,17 +197,13 @@ begin
                          order by k.channel, k.purpose, k.recorded_at desc) x where x.status = 'opted_out');
     if not v_held then return null; end if;
   end if;
-  -- one submission at a time for the same details, so a repeat sees the lead the first one made
-  perform pg_advisory_xact_lock(hashtextextended('zella_form_lead:' || p_business_id::text || ':' || coalesce(v_digits, '') || ':' || coalesce(v_email, ''), 0));
-  select c.id into v_new from public.customers c
-   where c.business_id = p_business_id and c.created_at > now() - interval '10 minutes'
-     and c.metadata -> 'form_lead' ->> 'phone_digits' is not distinct from v_digits
-     and c.metadata -> 'form_lead' ->> 'email' is not distinct from v_email
-     and (c.metadata -> 'form_lead' ->> 'held' = 'true'
-          or exists (select 1 from public.duplicate_reviews r where r.business_id = p_business_id and r.status = 'open'
-                       and r.incoming ->> 'duplicate_customer_id' = c.id::text))
-   order by c.created_at desc limit 1;
-  if v_new is not null then return jsonb_build_object('customer_id', v_new, 'duplicate', true); end if;
+  -- the same details again within 10 minutes are a duplicate of the lead the first made, whatever became of its review:
+  -- the lead carries an idempotency key (the business's normalized phone and email), unique per business
+  -- (customers_form_lead_key_idx; DB-8). A key older than 10 minutes is released first, so a later submission makes
+  -- a lead of its own; the insert below claims the key, and a concurrent one waits for it and reuses that lead
+  v_key := coalesce(v_digits, '') || '|' || coalesce(v_email, '');
+  update public.customers set metadata = metadata #- '{form_lead,key}'
+   where business_id = p_business_id and metadata -> 'form_lead' ->> 'key' = v_key and created_at <= now() - interval '10 minutes';
 
   v_first := nullif(split_part(btrim(coalesce(p_name, '')), ' ', 1), '');
   v_last := nullif(btrim(substr(btrim(coalesce(p_name, '')), length(coalesce(v_first, '')) + 1)), '');
@@ -212,17 +216,24 @@ begin
           p_label || '. ' || v_given || case when v_held
             then '. This phone or email asked not to be contacted before (a former customer, or a stop on file), so nobody was contacted. Check before contacting.'
             else '. Possibly the same person as a customer on file; check the duplicate review.' end,
-          jsonb_build_object('form_lead', jsonb_build_object('phone_digits', v_digits, 'email', v_email, 'at', now(), 'held', v_held))
+          jsonb_build_object('form_lead', jsonb_build_object('phone_digits', v_digits, 'email', v_email, 'at', now(), 'held', v_held, 'key', v_key))
           || case when jsonb_array_length(coalesce(p_consent, '[]'::jsonb)) > 0 then
                jsonb_build_object('form_consent', jsonb_build_object('status', 'pending', 'channels', p_consent, 'phone', left(btrim(p_phone), 40),
                                   'email', v_email, 'evidence', coalesce(p_evidence, '{}'::jsonb)))
              else '{}'::jsonb end)
+  on conflict (business_id, ((metadata -> 'form_lead') ->> 'key')) where ((metadata -> 'form_lead') ? 'key') do nothing
   returning id into v_new;
+  if v_new is null then   -- another submission with the same details holds the key: its lead, as a duplicate
+    -- (if staff since merged that lead into a customer, the customer it became)
+    select coalesce((select m.id from public.customers m where m.id = (c.metadata ->> 'merged_into')::uuid and m.business_id = p_business_id), c.id)
+      into v_new from public.customers c where c.business_id = p_business_id and c.metadata -> 'form_lead' ->> 'key' = v_key;
+    return jsonb_build_object('customer_id', v_new, 'duplicate', true);
+  end if;
   -- held: no review (the record that asked not to be contacted is archived), a task for staff
   if v_held then
     perform public.zella_create_task(p_business_id, v_new, 'follow_up', 'Check before contacting: ' || coalesce(nullif(btrim(p_name), ''), 'a form lead'),
       'A form gave a phone or email that asked not to be contacted before, so it was saved without them and nobody was contacted. Check before contacting.',
-      'normal', now() + interval '1 day', null, 'automation');
+      'normal', now() + interval '1 day', null, 'automation', v_new);
     perform public.zella_notify(p_business_id, 'form_lead_review', 'New lead to check',
       p_label || ' gave a phone or email that asked not to be contacted before. Nobody was contacted.', 'info', 'customers', v_new);
     return jsonb_build_object('customer_id', v_new, 'duplicate', false, 'held', true);
@@ -239,7 +250,7 @@ begin
   perform public.zella_create_task(p_business_id, v_new, 'duplicate_review',
     'Possible duplicate: check ' || coalesce(nullif(btrim(p_name), ''), 'a form lead'),
     'A form gave a phone or email already on file, so it was saved as a new contact and nobody was contacted. Link or merge it if it is the same person, or keep it separate.',
-    'normal', now() + interval '1 day', null, 'automation');
+    'normal', now() + interval '1 day', null, 'automation', v_new);   -- the task names the lead, so its review closes it
   perform public.zella_notify(p_business_id, 'form_lead_review', 'New lead to check',
     p_label || ' gave a phone or email already on file. Nobody was contacted; check the duplicate review.', 'info', 'customers', v_new);
   return jsonb_build_object('customer_id', v_new, 'duplicate', false);
@@ -255,7 +266,17 @@ declare
   v_lead uuid; v_by uuid; l public.customers; t public.customers; ch jsonb; v_phone text; v_email text; v_latest text;
   v_done jsonb := '[]'::jsonb; v_skipped jsonb := '[]'::jsonb; v_why text; v_consent boolean; v_hold jsonb; v_cb uuid; v_cb_why text;
 begin
-  if old.status <> 'open' or new.status not in ('merged', 'kept_separate') or not (new.incoming ? 'duplicate_customer_id') then return null; end if;
+  if old.status <> 'open' or not (new.incoming ? 'duplicate_customer_id') then return null; end if;
+  -- the review's task closes when it is merged, kept separate or dismissed (with or without #678's resolver change),
+  -- once no other review of the lead is open (a number several customers share); within this business; idempotent
+  if new.status in ('merged', 'kept_separate', 'dismissed') then
+    update public.crm_tasks set status = 'done', completed_at = now()
+     where business_id = new.business_id and kind = 'duplicate_review' and status = 'open'
+       and entity_id = (new.incoming ->> 'duplicate_customer_id')::uuid
+       and not exists (select 1 from public.duplicate_reviews r where r.business_id = new.business_id and r.id <> new.id and r.status = 'open'
+                         and r.incoming ->> 'duplicate_customer_id' = new.incoming ->> 'duplicate_customer_id');
+  end if;
+  if new.status not in ('merged', 'kept_separate') then return null; end if;
   -- who confirmed it: the review's resolver, or the signed-in member resolving it; never anything from the request.
   -- Staff or above in this business, or nothing happens and the consent stays pending
   v_by := coalesce(new.resolved_by, auth.uid());

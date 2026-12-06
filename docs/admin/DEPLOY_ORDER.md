@@ -1166,7 +1166,10 @@ and in a business whose only active member is the owner a confirmed merge makes 
 
 1. Order: none needed with the other files: it accepts production's `zella_capture_web_lead` and
    `zella_meta_capture_lead` only, and no other built file changes them. #678 (`sql/zella_message_caller_match.sql`)
-   may come before or after it (tested). A later file that changes either function must accept this file's version.
+   may come before or after it (tested): this file closes its own review task when the review is merged, kept
+   separate or dismissed, whether or not #678's change to `zella_resolve_duplicate` is applied. The new partial index
+   `customers_form_lead_key_idx` holds only form leads' keys, so building it is quick, but it locks writes to customers
+   while it builds: apply at a quiet hour. A later file that changes either function must accept this file's version.
 2. Apply: `psql ... -f sql/zella_form_lead_match.sql` at read committed. Verify: a test submission is not needed;
    `select md5(pg_get_functiondef('public.zella_capture_web_lead(text,text,text,text,text,text,jsonb,boolean,text,text,text,text)'::regprocedure))`
    gives 753d43344da217e0002518fc2746604d and the Meta one e617c7fe063e8129de214d7d3f7a5943.

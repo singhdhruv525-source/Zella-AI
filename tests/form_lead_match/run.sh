@@ -88,6 +88,9 @@ rb_drift "create table public.zz_flm_archive as select * from public.zella_funct
           delete from public.zella_function_archive where migration = 'zella_form_lead_match' and signature like 'public.zella_meta%'" \
          "insert into public.zella_function_archive select * from public.zz_flm_archive where signature like 'public.zella_meta%'; drop table public.zz_flm_archive" "a missing archived original"
 
+rb_drift "drop index public.customers_form_lead_key_idx" \
+         "create unique index customers_form_lead_key_idx on public.customers (business_id, ((metadata -> 'form_lead') ->> 'key')) where ((metadata -> 'form_lead') ? 'key')" "a missing key index"
+
 # the rollback: exact, twice; the finding is back; the file applies again
 [ "$(err "$DB" "$R")" = "" ] && [ "$(err "$DB" "$R")" = "" ] && [ "$(fp "$DB")" = "$before" ] && [ "$(q "$DB" "$acl")" = "$before_acl" ] \
   && ok "the rollback, run twice, restores production's structure exactly (grants and owners too)" || bad "rollback not exact"
