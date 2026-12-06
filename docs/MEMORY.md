@@ -818,7 +818,8 @@ most often needed:
   Adds to D-87. Recorded in `docs/ARCHITECTURE.md` (D-90, §23.1f).
 - **D-91, who assigns work (owner, 4 Dec 2026):** staff can never assign or claim any record or job, ordinary or
   private. Only managers, admins and owners assign work. Staff can still work on, update and close what is assigned to
-  them (`TEN-9`). Recorded in `docs/ARCHITECTURE.md` (D-91, §23.1f, §27 permission matrix).
+  them personally, not their team's (owner, 6 Dec 2026, D-231) (`TEN-9`). Recorded in `docs/ARCHITECTURE.md` (D-91,
+  D-231, §23.1f, §27 permission matrix).
 - **D-92, export download link (owner, 4 Dec 2026):** the export email gives the business owner a one-click download
   link with no extra sign-in. The link opens a Zella Voice page with one "Download your export" button, so mail
   scanners can't download it. It is valid 7 days, for one business and one export, and stored only as a hash. The
