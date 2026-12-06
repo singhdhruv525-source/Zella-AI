@@ -94,10 +94,14 @@ zella_location_numbers
 zella_contact_window
 zella_texting_sender
 zella_texting_range_guard
+zella_shared_number_stop
 zella_texting_inbound
 zella_business_clock
 zella_tool_policy_shared
+zella_caller_lead_match_guard
+zella_callback_call_tenant_fk
 zella_emergency_alert_email
+zella_check_renewals_stripe
 zella_location_emails
 zella_location_number_billing
 zella_email_intents_one_queue
@@ -114,12 +118,14 @@ zella_overnight_hours
 zella_email_emergency_ack
 zella_email_industry_updates
 zella_email_number_moves
+zella_business_number_moves
 zella_email_read_only
 zella_email_safety_lines
 zella_email_texting_registration
 zella_owner_dates
 zella_date_cosmetics
 zella_invitation_resend_authorization
+zella_invite_email_gate
 zella_display_timezone
 zella_ownership_transfer
 zella_support_access
@@ -152,4 +158,11 @@ zella_partner_equal_owner_pending
 zella_inbound_email_sender
 # merged to main 5 Dec 2026 (#232): it needs only production's retention and legal hold functions
 zella_legal_hold_deletions
+zella_admin_member_role
+zella_tenant_mismatch_log
+zella_record_suggestion_tenant
+zella_voice_model_list
+zella_call_attempts_cap
+zella_envelope_reminders
+zella_dispatch_destination
 zella_money_dates

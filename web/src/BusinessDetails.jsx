@@ -32,6 +32,7 @@ import "./business/businessDetail.css";
 import { CloseButton, Popup, Saving } from "./ui/Popup";
 import { Alert, BeforeAfter, Field, Tag, What } from "./ui/PopupParts";
 import TopTabs from "./ui/TopTabs";
+import { inviteEmailsLive as switchOf, ownerResendBody, ownerResendNext } from "./copy/inviteOutcome";
 
 const TAB_COMPONENTS = {
   overview: OverviewTab, billing: BillingTab, support: SupportTab, configuration: ConfigurationTab, people: PeopleTab, receptionist: ReceptionistTab,
@@ -72,6 +73,11 @@ export default function BusinessDetails({ businessId, onBack, onOpenSetup, can =
   const [lastRead, setLastRead] = useState({ id: null, data: null });
   if (billRead.data && (billRead.data !== lastRead.data || lastRead.id !== businessId)) setLastRead({ id: businessId, data: billRead.data });
   const lastBill = lastRead.id === businessId ? lastRead.data : null;
+  // R6 (D-145): the invitation emails switch, so the People tab and its Send again pop-up say what will happen; a read
+  // that fails leaves it unknown (null) and the words cover both cases
+  const switchRead = useLoad(() => callOwnerFunction("live_switches"), [businessId]);
+  const inviteEmailsLive = switchRead.error ? null : switchOf(switchRead.data);
+  const [emailsOffOpen, setEmailsOffOpen] = useState(false);   // the "Invitation emails are off" pop-up (D-187)
   const [ownLocation, setOwnLocation] = useState({ id: null, action: null });
   const [locNotice, setLocNotice] = useState("");   // the Locations list's confirmation, kept across the close flow
   const locId = onLocation ? locationId : ownLocation.id;
@@ -193,14 +199,18 @@ export default function BusinessDetails({ businessId, onBack, onOpenSetup, can =
       run: () => { setPending(null); onOpenSetup(b.id, setupStep); },
     },
     resend: {
-      title: "Resend the owner invitation?",
-      body: `A new invitation email goes to ${invitation?.email ?? "the owner"}.`,
-      button: "Resend invitation",
-      run: () => runAction("invitation_resend", (r) =>
-        r.invitationStatus === "sent"
-          ? (r.existingAccount ? `${r.email} already has a Zella Voice account, so a sign in link was sent instead. Signing in through it adds this business.` : `Invitation resent to ${r.email}.`)
-          : `The invitation wasn't sent. ${r.invitationError ?? "Try again."}`
-      ),
+      // D-168: Send again. D-145: says what will happen when the page knows the invitation emails switch
+      title: "Send the owner invitation again?",
+      body: ownerResendBody(invitation?.email, inviteEmailsLive),
+      button: "Send again",
+      // the chip says what is live (designer on #704): the switch, not the business
+      chip: inviteEmailsLive === true ? <Tag tone="on">Invitation emails on</Tag> : null,
+      // a held answer (the switch read was unknown or stale) opens the off pop-up, as pressing Send again would (D-187)
+      run: () => runAction("invitation_resend", (r) => {
+        const next = ownerResendNext(r);
+        if (next.popup) { setEmailsOffOpen(true); switchRead.reload?.(); return ""; }
+        return next.notice;
+      }),
     },
   };
   const action = pending ? ACTIONS[pending] : null;
@@ -256,7 +266,8 @@ export default function BusinessDetails({ businessId, onBack, onOpenSetup, can =
     data, b, setupData, r, kb, esc, voice, terms, term, invitation, phone, enabledModules, enabledAutomations, isCancelled,
     isSuspended, canManage, canLifecycle, busy, setPending, onOpenSetup: openSetup, businessId, load, telnyx, hoursSet, address, setupDone, can, edit,
     locations: locs, locationId: locId, onLocation: (id) => goLocation(id), setTab, onCloseFlow: (id) => goLocation(id, "close"),
-    locNotice, setLocNotice,
+    locNotice, setLocNotice, inviteEmailsLive, switchOwner: switchRead.data?.approver === true,
+    emailsOffOpen, setEmailsOffOpen,
   };
   // closing a location is a full page flow (SEC-18, UX-6), in place of the business page
   if (shown === "locations" && locId && locAction === "close") {
@@ -407,7 +418,7 @@ export default function BusinessDetails({ businessId, onBack, onOpenSetup, can =
         <Popup size="narrow" tint={action.danger ? "biz" : "calm"} icon={action.danger ? "pause_circle" : "task_alt"} title={action.title} busy={busy}
           dirty={Boolean(reason.trim())} onClose={() => { setPending(null); setReason(""); setActionError(""); }}
           eyebrow={<span>{b.name}</span>}
-          sub={<Tag tone={isLive ? "on" : isSuspended ? "w" : ""}>{isCancelled ? "Canceled" : isSuspended ? "Suspended" : isLive ? "Live now" : "Not live"}</Tag>}
+          sub={action.chip ?? <Tag tone={isLive ? "on" : isSuspended ? "w" : ""}>{isCancelled ? "Canceled" : isSuspended ? "Suspended" : isLive ? "Live now" : "Not live"}</Tag>}
           footer={<>
             <CloseButton disabled={busy}>Go back</CloseButton>
             <span className="zp-sp" />
