@@ -95,19 +95,24 @@ database against the business that owns the row), `DB-13` (audit), `SEC-18` (sec
 
 - **Database:** a new file `sql/zella_business_number_moves.sql`, two functions, `authenticated` only:
   - `zella_business_number_moves(p_business)`: open moves of this business's own numbers (`from_business` only):
-    the number, the state, when the hold ends, the consent as recorded. **Never** the receiving business's name or id
-    (`TEN-8`). Owners and admins (D-93), two step sign in when set up.
+    the number, the state, when the hold ends, when consent was recorded and the consent note. **Never** the
+    receiving business's name or id (`TEN-8`): a consent note that names or identifies the receiving business (its
+    name or id, `zella_number_move_note_names_receiver`) is withheld and returned as null, and the screen then shows
+    the time only, with "Ask Zella Voice support for the details." (`web/src/settings/NumberMovesPanel.jsx`). Owners and admins (D-93), two step sign in when set up.
   - `zella_business_number_move_stop(p_move, p_reason)`: finds the business that owns the move (`from_business`), not
     one the caller names (`TEN-3`). Allowed for an active owner or admin of that business, any time until Zella Voice
     completes the move (prepared or approved, during or after the hold; D-93). Locks the row; cancels it with the same columns as the admin cancel; audits
     `telephony.number_move_stopped` on both businesses (`by: business`); raises a platform alert so a person follows
     up. Stopping twice changes nothing. Stable codes: `NOT_ALLOWED`, `NOT_FOUND`, `NOT_STOPPABLE`.
   - A stopped move is `cancelled`. Trying again needs the business's new consent: Zella Voice prepares a new move
-    with a consent time after the stop (D-93). `zella_number_move_prepare` gets a new version that refuses a consent
-    time at or before the last stop of that number by its business (`CONSENT_BEFORE_STOP`).
+    with a consent time after the stop (D-93). `zella_number_move_prepare` gets a new version that refuses consent
+    recorded before the **minute** of that number's last stop by its business (`CONSENT_BEFORE_STOP`). The admin form
+    records consent to the minute, with no seconds, so consent in the stop's own minute is accepted and consent in
+    any earlier minute is refused. The comparison is `date_trunc('minute', stopped_at) > consent_at`.
   - Version guarded against `zella_number_moves.sql`, exact rollback, safe to run twice.
 - **UI:** on Phone system > Phone numbers, a warning card above the list when a move is open: "(555) 010-0123 moves
-  on Dec 5, 2026, 3:00 PM ET." Facts: consent as recorded. Button "Stop the move".
+  on Dec 5, 2026, 3:00 PM ET." Facts: when consent was recorded and the consent note, or, for a withheld note, "Ask Zella Voice support for
+  the details." Button "Stop the move".
   - Confirm dialog (`SEC-18`): "The number stays with your business. Zella Voice will contact you." Reason optional.
   - Success after the server confirms: "Move stopped. The number stays yours." Refused: say why, nothing changed.
 - **Phone (360 px):** the warning card full width above the list, the button full width. UXKIN candidates for the
@@ -117,7 +122,8 @@ database against the business that owns the row), `DB-13` (audit), `SEC-18` (sec
 
 - New `tests/business_number_moves/run.sh` (isolated Postgres): owner stops during the hold, admin stops before
   approval and after the hold; the move can't then be completed; manager, staff, viewer refused; old consent refused
-  for a new move; the receiving business can't see or stop it; another business
+  for a new move, consent a minute before the stop's minute refused and consent in the stop's own minute accepted; a
+  consent note naming the receiving business returned as null; the receiving business can't see or stop it; another business
   can't (`TEN-7`); never returns the receiving business; after completion refused; twice is unchanged; audit on both
   businesses; rollback exact.
 - Existing `tests/aiphone_number_moves/run.sh` (42 checks) still passes.
@@ -150,7 +156,7 @@ database against the business that owns the row), `DB-13` (audit), `SEC-18` (sec
 
 ### Smallest correct design
 
-- **Owners and admins only read it (D-93, §27, `TEN-9`):** the resubmission migration (`sql/zella_texting_registration_send_again.sql`, #276, which doesn't do it yet) replaces the read policy with
+- **Owners and admins only read it (D-93, §27, `TEN-9`):** the resubmission migration (`sql/zella_texting_registration_send_again.sql`, built in #276 without this change, so the policy change is added there before it is applied) replaces the read policy with
   `texting_registrations_owner_admin_read`, `for select to authenticated using (public.zella_has_role(business_id,
   array['owner','admin']))`, never for `public`, so it can't apply to `anon` even if a grant changes (drop the member
   policy, create the new one, in one transaction). The rollback restores the member policy exactly, by name, command
