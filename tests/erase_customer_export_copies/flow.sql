@@ -1,6 +1,7 @@
 -- Zella Voice: erasing a customer also reaches the copies of them in business exports (D-139 follow-up 2, PRV-5).
--- An export that is ready ends now (no new download link is issued), and an export still being made drops its copies of the
--- tables and starts again from the erased data. Exports made before the customer existed, and other businesses'
+-- An export that is ready ends now (no new download link is issued). An export still being made finishes as it is
+-- (owner, 6 Dec 2026: the task already under way goes first); it is marked, and when it finishes it is ended at once
+-- instead of becoming ready, so nothing that holds the erased customer can be downloaded and #700 deletes its files. Exports made before the customer existed, and other businesses'
 -- exports, are untouched. Isolated test database only (QA-1); fake values.
 begin;
 do $$
@@ -8,6 +9,7 @@ declare
   owner_id constant uuid := gen_random_uuid(); staff_id constant uuid := gen_random_uuid();
   biz uuid; other_biz uuid; target uuid; neighbour uuid; elsewhere uuid;
   j_ready uuid; j_running uuid; j_old uuid; j_other uuid; j_other_running uuid; o_before jsonb; or_before jsonb; old_before jsonb;
+  run_before jsonb; tok uuid;
 begin
   insert into public.businesses (name, industry_id, is_active) select 'Export copies test', id, true from public.industries limit 1 returning id into biz;
   insert into public.businesses (name, industry_id, is_active) select 'Export copies other', id, true from public.industries limit 1 returning id into other_biz;
@@ -50,20 +52,35 @@ begin
     raise exception 'TEST_FAIL: an owner erased another business''s customer';
   exception when others then if sqlerrm <> 'NOT_FOUND' then raise; end if;
   end;
+  select to_jsonb(j) into run_before from public.business_export_jobs j where id = j_running;
   if public.zella_erase_customer(biz, target) is distinct from 'erased' then raise exception 'TEST_FAIL: erasure'; end if;
 
   if not exists (select 1 from public.business_export_jobs where id = j_ready and status = 'expired' and expires_at <= now()) then
     raise exception 'TEST_FAIL: a ready export that holds the customer can still issue download links';
   end if;
-  if exists (select 1 from public.business_export_rows where job_id = j_running) or exists (select 1 from public.business_export_tables where job_id = j_running) then
-    raise exception 'TEST_FAIL: an export being made still holds its copy of the customer';
+  -- the export being made goes on untouched: same status, claim, progress and copies
+  if (select to_jsonb(j) from public.business_export_jobs j where id = j_running) is distinct from run_before
+     or not exists (select 1 from public.business_export_tables where job_id = j_running) then
+    raise exception 'TEST_FAIL: the export being made was stopped or changed by the erasure';
   end if;
-  if not exists (select 1 from public.business_export_jobs where id = j_running and status = 'approved' and claim_token is null and progress = '{}'::jsonb) then
-    raise exception 'TEST_FAIL: the export being made was not started again from the erased data';
-  end if;
-  if (select count(*) from public.audit_logs where business_id = biz and action = 'export.restarted_for_erasure' and entity_id = j_running) <> 1
+  if (select count(*) from public.audit_logs where business_id = biz and action = 'export.erasure_pending' and entity_id = j_running) <> 1
+     or exists (select 1 from public.audit_logs where action = 'export.erasure_pending' and entity_id = j_other_running)
      or (select count(*) from public.audit_logs where business_id = biz and action = 'export.ended_for_erasure' and entity_id = j_ready) <> 1 then
     raise exception 'TEST_FAIL: the export changes were not audited';
+  end if;
+  -- the worker finishes it: it ends at once instead of becoming ready (nothing to download, #700 deletes its files)
+  tok := (run_before ->> 'claim_token')::uuid;
+  perform public.zella_export_finish(j_running, tok, true, j_running || '/manifest.json', null);
+  if not exists (select 1 from public.business_export_jobs where id = j_running and status = 'expired' and expires_at <= now()) then
+    raise exception 'TEST_FAIL: an export holding the erased customer became ready: %', (select status from public.business_export_jobs where id = j_running);
+  end if;
+  if (select count(*) from public.audit_logs where business_id = biz and action = 'export.ended_for_erasure' and entity_id = j_running) <> 1 then
+    raise exception 'TEST_FAIL: ending the finished export was not audited';
+  end if;
+  -- another business's export finishing becomes ready as always
+  perform public.zella_export_finish(j_other_running, (or_before ->> 'claim_token')::uuid, true, j_other_running || '/manifest.json', null);
+  if (select status from public.business_export_jobs where id = j_other_running) <> 'ready' then
+    raise exception 'TEST_FAIL: another business''s export did not become ready';
   end if;
   if exists (select 1 from public.audit_logs where business_id = biz and action like 'export.%_for_erasure' and (new_data::text ~ 'TARGETSECRET|5555550100' or old_data::text ~ 'TARGETSECRET|5555550100')) then
     raise exception 'TEST_FAIL: the audit record holds personal data';
@@ -72,8 +89,7 @@ begin
     raise exception 'TEST_FAIL: an export made before the customer existed changed';
   end if;
   if (select to_jsonb(j) from public.business_export_jobs j where id = j_other) is distinct from o_before
-     or (select to_jsonb(j) from public.business_export_jobs j where id = j_other_running) is distinct from or_before
-     or (select count(*) from public.business_export_rows where job_id = j_other_running) <> 1 then
+     or (select count(*) from public.audit_logs where action like 'export.%erasure%' and business_id = other_biz) <> 0 then
     raise exception 'TEST_FAIL: another business''s export changed';
   end if;
 end $$;

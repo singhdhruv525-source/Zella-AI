@@ -10,23 +10,26 @@
 --      admin page (which offers a new export). A link issued before is a signed storage URL: it can't be revoked and
 --      works until its own expiry (at most the export's 7 days), unless the export's files are deleted
 --      (sql/zella_export_file_purge.sql, PR #700, behind export_file_purge_live, off). The owner decides that window. Audited as export.ended_for_erasure.
---   2. The business's live exports are locked first (FOR UPDATE), so a copy a worker is making right now
---      (zella_export_rows, which holds a key share lock on its job through business_export_tables) commits first and is
---      dropped below, and a copy that starts later waits and reads the erased data (found by review).
---   3. An export being made (approved or running with copies taken) drops its copies (business_export_tables and, by
---      cascade, business_export_rows) and goes back to approved with no claim and no progress, so the worker makes it again
---      from the erased data; a worker still running gets NOT_THIS_CLAIM on its next call and stops. Audited as
---      export.restarted_for_erasure. The audit records hold no personal data.
---   Not done here: deleting the files already stored in the business-exports bucket. No clean up exists for that bucket
---   (expired exports keep their files today); it is listed as a follow up in docs/admin/DEPLOY_ORDER.md.
--- VERSION GUARD (DB-3): zella_erase_customer_records must be follow up 1's version 4e2b72fb2e4109e37d42954571595e7f
--- (-> aaf1742af60473a1890c423ce71e1cb8) or this file's; otherwise VERSION_MISMATCH and nothing changes.
+--   2. An export being made (approved or running with copies taken) is left to finish (owner, 6 Dec 2026: the task
+--      already under way goes first; the erasure never stops or restarts it). It is marked (audit export.erasure_pending),
+--      and the new trigger zella_export_erasure_end (before update of status on business_export_jobs) ends it the moment
+--      it finishes, instead of making it ready: status expired, expires_at now, audited export.ended_for_erasure. So it
+--      is never emailed, opened or downloaded, and sql/zella_export_file_purge.sql (PR #700) deletes its files.
+--   3. The business's live exports are locked first (FOR UPDATE): a finish in progress (zella_export_finish locks its
+--      job) commits before the reads above, so a just-finished export is ended in 1; a later finish waits for the
+--      erasure and then sees the mark; a table copy in progress commits first, so its job is marked (found by review).
+--   The audit records hold no personal data.
+--   Not done here: deleting the files stored in the business-exports bucket; sql/zella_export_file_purge.sql (PR #700)
+--   deletes the files of every ended export once its switch is on.
+-- VERSION GUARD (DB-3): zella_erase_customer_records must be follow up 1's version e00ea63e9b0ed089e33fbcd36a6f7ab9
+-- (-> 3e222e558324d337909cfc60a65c0e00) or this file's, and zella_export_erasure_end absent or this file's
+-- (d2cd6678175e81c9123c373d541ac1ed); otherwise VERSION_MISMATCH and nothing changes.
 -- ORDER: right after sql/zella_erase_customer_call_metadata.sql. Runs at read committed only, after the schema change
 -- lock. SAFE TO RUN TWICE (DB-2).
 -- WHO CAN DO WHAT AFTER: unchanged.
 -- TESTS: tests/erase_customer_export_copies/run.sh (isolated local test database only).
--- ROLLBACK (DB-4, NN-10): sql/rollback/zella_erase_customer_export_copies_rollback.sql restores the function exactly; run it
--- before follow up 1's rollback. Exports ended or restarted in between stay so. DEPLOY: database only, owner's approval (NN-4).
+-- ROLLBACK (DB-4, NN-10): sql/rollback/zella_erase_customer_export_copies_rollback.sql restores the function exactly and
+-- drops the trigger and its function; run it before follow up 1's rollback. Exports ended in between stay ended. DEPLOY: database only, owner's approval (NN-4).
 -- Rules: PRV-5, TEN-1, TEN-7, DB-1 to DB-4, DB-13, QA-3. Owner decision: D-139.
 begin;
 do $$ begin   -- read committed only: a statement after the lock below sees what the session before it committed
@@ -42,12 +45,12 @@ begin
   -- check public.zella_erase_customer_records(uuid,uuid)
   if to_regprocedure('public.zella_erase_customer_records(uuid,uuid)') is null then raise exception 'VERSION_MISMATCH: public.zella_erase_customer_records(uuid,uuid) is missing'; end if;
   v := md5(pg_get_functiondef('public.zella_erase_customer_records(uuid,uuid)'::regprocedure));
-  if not (jsonb_build_object('4e2b72fb2e4109e37d42954571595e7f', 'aaf1742af60473a1890c423ce71e1cb8') ? v or exists (select 1 from jsonb_each_text(jsonb_build_object('4e2b72fb2e4109e37d42954571595e7f', 'aaf1742af60473a1890c423ce71e1cb8')) k where k.value = v)) then
+  if not (jsonb_build_object('e00ea63e9b0ed089e33fbcd36a6f7ab9', '3e222e558324d337909cfc60a65c0e00') ? v or exists (select 1 from jsonb_each_text(jsonb_build_object('e00ea63e9b0ed089e33fbcd36a6f7ab9', '3e222e558324d337909cfc60a65c0e00')) k where k.value = v)) then
     raise exception 'VERSION_MISMATCH: public.zella_erase_customer_records(uuid,uuid) is not a version this file was written for';
   end if;
   -- change public.zella_erase_customer_records(uuid,uuid) (skipped when it is already this file's version)
   d := pg_get_functiondef('public.zella_erase_customer_records(uuid,uuid)'::regprocedure); v := md5(d);
-  if jsonb_build_object('4e2b72fb2e4109e37d42954571595e7f', 'aaf1742af60473a1890c423ce71e1cb8') ? v then
+  if jsonb_build_object('e00ea63e9b0ed089e33fbcd36a6f7ab9', '3e222e558324d337909cfc60a65c0e00') ? v then
     if (length(d) - length(replace(d, $o$
 end
 $function$$o$, ''))) / length($o$
@@ -57,11 +60,13 @@ $function$$o$) <> 1 then raise exception 'VERSION_MISMATCH: public.zella_erase_c
 end
 $function$$o$, $n$
   -- copies in business exports (D-139 follow up 2), for exports that can hold the customer (made after they existed):
-  -- a ready export ends now, so no new download link is issued; an export being made drops its copies of the tables and starts
-  -- again from the erased data. Both are audited, without personal data.
-  -- The business's live exports are locked first: a worker copying a table (zella_export_rows) holds a key share lock on
-  -- its job through business_export_tables' foreign key, so this waits for that copy to commit and the statements
-  -- below see and drop it; a copy that starts later waits for the erasure and reads the erased data.
+  -- a ready export ends now, so no new download link is issued. An export being made is left to finish (owner,
+  -- 6 Dec 2026: the task already under way goes first): it is marked (export.erasure_pending), and when it finishes
+  -- the trigger zella_export_erasure_end ends it at once instead of making it ready, so nothing holding the erased
+  -- customer can be downloaded and the export file purge deletes its files. Audited, without personal data.
+  -- The business's live exports are locked first: a finish in progress (zella_export_finish locks its job) commits
+  -- before the reads below, and one that comes later waits for this erasure and then sees its mark; a table copy in
+  -- progress (a key share lock through business_export_tables' foreign key) commits first, so its job is marked.
   perform 1 from public.business_export_jobs j
    where j.business_id = p_business_id and j.status in ('ready', 'approved', 'running') for update;
   with ended as (
@@ -71,20 +76,48 @@ $function$$o$, $n$
     returning j.id)
   insert into public.audit_logs (business_id, user_id, action, entity_type, entity_id, new_data)
   select p_business_id, auth.uid(), 'export.ended_for_erasure', 'business_export', ended.id, jsonb_build_object('reason', 'customer_erased') from ended;
-  with restarted as (
-    update public.business_export_jobs j set status = 'approved', claim_token = null, claimed_at = null, progress = '{}'::jsonb
-     where j.business_id = p_business_id and j.status in ('approved', 'running')
-       and exists (select 1 from public.business_export_tables t where t.job_id = j.id)
-    returning j.id)
   insert into public.audit_logs (business_id, user_id, action, entity_type, entity_id, new_data)
-  select p_business_id, auth.uid(), 'export.restarted_for_erasure', 'business_export', restarted.id, jsonb_build_object('reason', 'customer_erased') from restarted;
-  delete from public.business_export_tables t using public.business_export_jobs j
-   where j.id = t.job_id and j.business_id = p_business_id and j.status = 'approved';
+  select p_business_id, auth.uid(), 'export.erasure_pending', 'business_export', j.id, jsonb_build_object('reason', 'customer_erased')
+    from public.business_export_jobs j
+   where j.business_id = p_business_id and j.status in ('approved', 'running')
+     and exists (select 1 from public.business_export_tables t where t.job_id = j.id);
 end
 $function$$n$);
-    if md5(d) <> jsonb_build_object('4e2b72fb2e4109e37d42954571595e7f', 'aaf1742af60473a1890c423ce71e1cb8') ->> v then raise exception 'VERSION_MISMATCH: unexpected new public.zella_erase_customer_records(uuid,uuid) definition'; end if;
+    if md5(d) <> jsonb_build_object('e00ea63e9b0ed089e33fbcd36a6f7ab9', '3e222e558324d337909cfc60a65c0e00') ->> v then raise exception 'VERSION_MISMATCH: unexpected new public.zella_erase_customer_records(uuid,uuid) definition'; end if;
     execute d;
-    if md5(pg_get_functiondef('public.zella_erase_customer_records(uuid,uuid)'::regprocedure)) <> jsonb_build_object('4e2b72fb2e4109e37d42954571595e7f', 'aaf1742af60473a1890c423ce71e1cb8') ->> v then raise exception 'VERSION_MISMATCH: stored public.zella_erase_customer_records(uuid,uuid) differs'; end if;
+    if md5(pg_get_functiondef('public.zella_erase_customer_records(uuid,uuid)'::regprocedure)) <> jsonb_build_object('e00ea63e9b0ed089e33fbcd36a6f7ab9', '3e222e558324d337909cfc60a65c0e00') ->> v then raise exception 'VERSION_MISMATCH: stored public.zella_erase_customer_records(uuid,uuid) differs'; end if;
   end if;
 end $zdo$;
+
+-- An export made while a customer was being erased ends as soon as it finishes, instead of becoming ready (owner,
+-- 6 Dec 2026: the export under way finishes first; PRV-5). Absent or exactly this file's version.
+do $zdo$ begin
+  if to_regprocedure('public.zella_export_erasure_end()') is not null
+     and md5(pg_get_functiondef(to_regprocedure('public.zella_export_erasure_end()'))) <> 'd2cd6678175e81c9123c373d541ac1ed' then
+    raise exception 'VERSION_MISMATCH: public.zella_export_erasure_end() exists with another definition';
+  end if;
+end $zdo$;
+create or replace function public.zella_export_erasure_end()
+ returns trigger
+ language plpgsql
+ security definer
+ set search_path to ''
+as $function$
+begin
+  if new.status = 'ready' and old.status is distinct from 'ready'
+     and exists (select 1 from public.audit_logs a where a.action = 'export.erasure_pending' and a.entity_type = 'business_export'
+                   and a.entity_id = new.id and a.business_id = new.business_id) then
+    new.status := 'expired';
+    new.expires_at := now();
+    insert into public.audit_logs (business_id, action, entity_type, entity_id, new_data)
+    values (new.business_id, 'export.ended_for_erasure', 'business_export', new.id, jsonb_build_object('reason', 'customer_erased', 'when', 'finished'));
+  end if;
+  return new;
+end
+$function$;
+revoke all on function public.zella_export_erasure_end() from public, anon, authenticated, service_role;
+set local client_min_messages = warning;
+drop trigger if exists zella_export_erasure_end on public.business_export_jobs;
+create trigger zella_export_erasure_end before update of status on public.business_export_jobs
+  for each row execute function public.zella_export_erasure_end();
 commit;
