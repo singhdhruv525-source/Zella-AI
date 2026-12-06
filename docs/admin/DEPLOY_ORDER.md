@@ -593,7 +593,9 @@ turns the stop on.
 1. `sql/zella_payment_stop.sql` (R12a), after `sql/zella_live_switches.sql` and `sql/zella_platform_approvers.sql`
    (it refuses with `VERSION_MISMATCH` before them). It adds the switch `payment_stop_live` switched off, the check
    `zella_payment_stop` and the record `payment_stop_events`. Verify: `select value from public.platform_settings where
-   key = 'payment_stop_live';` gives `false`.
+   key = 'payment_stop_live';` gives `false`. Before it, check that `payment_stop_live` has no row in
+   `platform_settings`: the file refuses with `SWITCH_PRESET` over any value already there, so its rollback only removes
+   what it created.
 2. `sql/zella_payment_stop_writes.sql` (R12b), after step 1 (`VERSION_MISMATCH` before it). It adds the guard on the 89
    tables in `payment_stop_tables`. It refuses (`VERSION_MISMATCH`, naming them) when production has a table with
    `business_id` that the list doesn't decide, for example one added by a file applied after this was built: add it to

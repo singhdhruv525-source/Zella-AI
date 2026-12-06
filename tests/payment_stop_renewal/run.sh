@@ -335,6 +335,16 @@ q "update public.zella_function_archive set migration = 'zpl2_hidden' where migr
 FPH=$(fp)
 [[ "$("${P[@]}" -f "$RB" 2>&1)" == *ROLLBACK_DRIFT*archived* ]] && [ "$(fp)" = "$FPH" ] && ok "rollback refuses when the archived functions are missing, changing nothing" || bad "rb archive missing"
 q "update public.zella_function_archive set migration = 'zella_payment_stop_renewal' where migration = 'zpl2_hidden'" > /dev/null
+# CodeAnt on #691 (P2): one of the three functions missing: the rollback refuses before restoring the others or
+# deleting the archive that holds the copy needed to recover it
+q "alter function public.zella_payment_stop_state(uuid) rename to zpl2_hidden_state" > /dev/null
+ARC=$(q "select count(*) from public.zella_function_archive where migration = 'zella_payment_stop_renewal'")
+PSM=$(q "select md5(pg_get_functiondef('public.zella_payment_stop(uuid)'::regprocedure))")
+[[ "$("${P[@]}" -f "$RB" 2>&1)" == *ROLLBACK_DRIFT*zella_payment_stop_state* ]] && [ "$ARC" = 3 ] \
+  && [ "$(q "select count(*) from public.zella_function_archive where migration = 'zella_payment_stop_renewal'")" = 3 ] \
+  && [ "$(q "select md5(pg_get_functiondef('public.zella_payment_stop(uuid)'::regprocedure))")" = "$PSM" ] \
+  && ok "rollback refuses when one of its functions is missing, keeping the archive and changing nothing" || bad "rb function missing"
+q "alter function public.zpl2_hidden_state(uuid) rename to zella_payment_stop_state" > /dev/null
 q "do \$\$ begin execute replace(pg_get_functiondef('public.zella_payment_stop(uuid)'::regprocedure), 'begin', 'begin  '); end \$\$" > /dev/null
 FPD=$(fp)
 [[ "$("${P[@]}" -f "$F" 2>&1)" == *VERSION_MISMATCH* ]] && [ "$(fp)" = "$FPD" ] && ok "apply refuses a changed function, changing nothing (DB-3)" || bad "drift apply"
