@@ -9,7 +9,7 @@ do $$
 declare
   owner_id constant uuid := gen_random_uuid(); staff_id constant uuid := gen_random_uuid();
   biz uuid; other_biz uuid; target uuid; child uuid; neighbour uuid; elsewhere uuid; elsewhere_child uuid;
-  t_rec uuid; c_rec uuid; o_rec uuid; rel uuid; cons uuid; appr uuid; rel_appr uuid; appt uuid; chg uuid; plan uuid; o_rel uuid; o_appr uuid;
+  t_rec uuid; c_rec uuid; o_rec uuid; rel uuid; cons uuid; appr uuid; rel_appr uuid; appt uuid; appt_sugg uuid; chg uuid; plan uuid; o_rel uuid; o_appr uuid;
   child_before jsonb; other_rows jsonb; cons_before jsonb;
 begin
   insert into public.businesses (name, industry_id, is_active) select 'Other refs test', id, true from public.industries limit 1 returning id into biz;
@@ -39,6 +39,9 @@ begin
   set local session_replication_role = replica;   -- an older link: the child's appointment, charge and plan on the target's car
   insert into public.appointments (business_id, customer_id, title, start_time, end_time, record_id, record_suggested_id)
     values (biz, child, 'Child visit', now() + interval '2 days', now() + interval '2 days' + interval '1 hour', t_rec, t_rec) returning id into appt;
+  -- a suggestion only: no linked record, the target's car suggested (CodeAnt on #698)
+  insert into public.appointments (business_id, customer_id, title, start_time, end_time, record_id, record_suggested_id)
+    values (biz, child, 'Child second visit', now() + interval '3 days', now() + interval '3 days' + interval '1 hour', null, t_rec) returning id into appt_sugg;
   insert into public.customer_charges (business_id, customer_id, kind, amount_minor, currency, status, record_id)
     values (biz, child, 'invoice', 5000, 'USD', 'open', t_rec) returning id into chg;
   insert into public.recurring_plans (business_id, customer_id, record_id, title, frequency, weekday, start_at, starts_on)
@@ -77,6 +80,9 @@ begin
   end if;
   if not exists (select 1 from public.record_approvals where id = appr and status = 'approved' and title = 'Brake work' and method = 'phone') then
     raise exception 'TEST_FAIL: the child''s approval itself changed';
+  end if;
+  if exists (select 1 from public.appointments where id = appt_sugg and record_suggested_id is not null) then
+    raise exception 'TEST_FAIL: an appointment that only suggests the erased customer''s record still suggests it';
   end if;
   if exists (select 1 from public.appointments where id = appt and (record_id is not null or record_suggested_id is not null))
      or exists (select 1 from public.customer_charges where id = chg and record_id is not null)
