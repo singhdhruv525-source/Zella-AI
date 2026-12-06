@@ -151,8 +151,10 @@ database against the business that owns the row), `DB-13` (audit), `SEC-18` (sec
 ### Smallest correct design
 
 - **Owners and admins only read it (D-93, §27, `TEN-9`):** the resubmission migration (`sql/zella_texting_registration_send_again.sql`, #276, which doesn't do it yet) replaces the read policy with
-  `texting_registrations_owner_admin_read`, `using (public.zella_has_role(business_id, array['owner','admin']))`
-  (drop the member policy, create the new one, in one transaction; the rollback restores the member policy exactly).
+  `texting_registrations_owner_admin_read`, `for select to authenticated using (public.zella_has_role(business_id,
+  array['owner','admin']))`, never for `public`, so it can't apply to `anon` even if a grant changes (drop the member
+  policy, create the new one, in one transaction). The rollback restores the member policy exactly, by name, command
+  and roles, and a test compares the table's `pg_policies` rows before the apply and after the rollback.
   No other reader depends on the member policy: the admin reads, the email trigger, the texting sender
   (`zella_text_sender`) and the location go-live check are `security definer` and keep their own checks. No web code
   reads the table directly today.
