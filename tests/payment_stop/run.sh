@@ -35,6 +35,15 @@ q "insert into auth.users (id, email, invited_at) values ('$MEM', 'member@aiphon
 [ "$(fns)" = 0 ] && [ "$(setting)" = none ] && ok "before: no switch, no check, nothing records a stop" || bad "before"
 [[ "$("${P[@]}" -c "set default_transaction_isolation = 'repeatable read'" -f "$F" 2>&1)" == *ISOLATION_REQUIRED* ]] && [ "$(fns)" = 0 ] \
   && ok "refuses to run at repeatable read, changing nothing" || bad "isolation"
+# CodeAnt on #671 (P1, 6 Dec, 1f9de13b): the check reads the business's one subscription; production holds one row per
+# business (subscriptions_business_id_key). A second subscription for the business is refused by the schema, and the
+# file refuses to install where that unique key is gone, so it never picks one of several at random
+[[ "$(q "insert into public.subscriptions (business_id, status) values ('$A', 'cancelled')" 2>&1)" == *subscriptions_business_id_key* ]] \
+  && ok "a business can't hold an old cancelled subscription beside its current one (one row per business)" || bad "second subscription accepted"
+q "alter table public.subscriptions drop constraint subscriptions_business_id_key" > /dev/null || bad "drop unique seed"
+[[ "$("${P[@]}" -f "$F" 2>&1)" == *VERSION_MISMATCH*subscriptions* ]] && [ "$(fns)" = 0 ] && [ "$(setting)" = none ] \
+  && ok "the file refuses to install where subscriptions no longer has one row per business, changing nothing" || bad "installed without the unique key: $(fns)"
+q "alter table public.subscriptions add constraint subscriptions_business_id_key unique (business_id)" > /dev/null || bad "unique put back"
 # CodeAnt on #671 (P1): a payment_stop_live already set true before the switch exists (never approved by two owners)
 # stops the first install, changing nothing, instead of becoming an enforced stop
 q "insert into public.platform_settings (key, value) values ('payment_stop_live', 'true'::jsonb)" > /dev/null || bad "preset seed"

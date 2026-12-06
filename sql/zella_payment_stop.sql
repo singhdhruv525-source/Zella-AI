@@ -22,7 +22,8 @@
 -- Who can do what after it: only the server (service_role and security definer functions) runs both functions and
 -- reads the table; signed in people, business members included, and signed out callers can't (SEC-7). The table has
 -- row security on and no policies (TEN-2).
--- Dependencies: sql/zella_live_switches.sql and sql/zella_platform_approvers.sql (built, not applied: apply those first).
+-- Dependencies: sql/zella_live_switches.sql and sql/zella_platform_approvers.sql (built, not applied: apply those first),
+-- and production's one subscription row per business (subscriptions_business_id_key), which the check reads.
 -- Version guard (DB-3): both functions absent or exactly this file's version, otherwise VERSION_MISMATCH and nothing
 -- changes. Nothing existing is replaced. Read committed only, under the zella_schema_change lock. Safe to run twice.
 -- Verify: tests/payment_stop/run.sh; select value from platform_settings where key = 'payment_stop_live'; (false).
@@ -45,6 +46,15 @@ begin
   if to_regclass('public.live_switch_catalog') is null or to_regprocedure('public.zella_platform_is_approver(uuid)') is null
      or to_regclass('public.subscriptions') is null then
     raise exception 'VERSION_MISMATCH: apply sql/zella_live_switches.sql and sql/zella_platform_approvers.sql first';
+  end if;
+  -- the check reads the business's one subscription row: production keeps one per business
+  -- (subscriptions_business_id_key, UNIQUE (business_id)). Without that unique key a business could hold several and
+  -- the check would read one of them at random, so the file refuses to install (CodeAnt on #671)
+  if not exists (select 1 from pg_index i where i.indrelid = 'public.subscriptions'::regclass and i.indisunique
+                   and i.indnkeyatts = 1 and i.indpred is null and i.indexprs is null
+                   and i.indkey[0] = (select a.attnum from pg_attribute a where a.attrelid = 'public.subscriptions'::regclass
+                                       and a.attname = 'business_id' and not a.attisdropped)) then
+    raise exception 'VERSION_MISMATCH: public.subscriptions must keep one row per business (UNIQUE (business_id))';
   end if;
   for f in select key as sig, value #>> '{}' as want from jsonb_each(owned) loop
     if to_regprocedure(f.sig) is not null and md5(pg_get_functiondef(f.sig::regprocedure)) <> f.want then
