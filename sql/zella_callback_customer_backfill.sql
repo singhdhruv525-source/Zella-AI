@@ -9,11 +9,15 @@
 --   system or text callbacks), or a call of another business. That is the rule sql/zella_callback_customer.sql applies
 --   to new callbacks. Nothing else changes: no other column, no other row.
 --   Each row it marks is recorded in zella_callback_unverified_backfill (callback, its business, when), which is what
---   the rollback turns back. A child of callbacks, so tenant owned (TEN-1, TEN-10): business_id not null, indexed
---   (DB-15), and the row goes with its callback (on delete cascade). Server only: row security on, no policies, no
---   grants. It is listed in the failed payment stop's payment_stop_tables (#676, D-124) as not guarded,
---   ('zella_callback_unverified_backfill', false, 'Zella Voice platform record'); the list is made, empty and in #676's
---   shape, if #676 isn't applied yet, so the two files apply in either order (the pattern of #705).
+--   the rollback turns back. A child of callbacks, so tenant owned (TEN-1, TEN-10): business_id not null, a foreign
+--   key to businesses, and a composite foreign key (business_id, callback_id) to callbacks (business_id, id) on delete
+--   cascade, so a row can only name its callback's own business (TEN-5). For that key, a unique index on callbacks
+--   (business_id, id) is added (callbacks_business_id_id_key; checked by its exact definition; the rollback drops it
+--   when no other constraint uses it, as #604 does for billing_checkouts). business_id is indexed (DB-15). Server only:
+--   row security on, no policies, no grants. It is listed in the failed payment stop's payment_stop_tables (#676,
+--   D-124) as not guarded, ('zella_callback_unverified_backfill', false, 'written by the server, or a record of another
+--   write'); the list is made, empty and in #676's shape, if #676 isn't applied yet, so the two files apply in either
+--   order (the pattern of #705).
 -- DEPENDS ON: sql/zella_callback_customer.sql applied (the column and its index).
 -- SAFE TO RUN TWICE (DB-2): a second run marks only rows not marked yet (none, unless new ones appeared) and records
 --   each row once.
@@ -43,6 +47,16 @@ do $$ begin
        where table_schema = 'public' and table_name = 'callbacks' and column_name = 'contact_unverified') then
     raise exception 'VERSION_MISMATCH: apply sql/zella_callback_customer.sql first';
   end if;
+  if to_regclass('public.callbacks_business_id_id_key') is not null
+     and pg_get_indexdef(to_regclass('public.callbacks_business_id_id_key')) <> 'CREATE UNIQUE INDEX callbacks_business_id_id_key ON public.callbacks USING btree (business_id, id)' then
+    raise exception 'VERSION_MISMATCH: callbacks_business_id_id_key is not the index this file adds';
+  end if;
+  if to_regclass('public.zella_callback_unverified_backfill') is not null and (
+       (select string_agg(c.conname || ':' || pg_get_constraintdef(c.oid), ',' order by c.conname) from pg_constraint c
+         where c.conrelid = to_regclass('public.zella_callback_unverified_backfill'))
+       is distinct from 'zella_callback_unverified_backfill_business_fkey:FOREIGN KEY (business_id) REFERENCES businesses(id) ON DELETE CASCADE,zella_callback_unverified_backfill_callback_fkey:FOREIGN KEY (business_id, callback_id) REFERENCES callbacks(business_id, id) ON DELETE CASCADE,zella_callback_unverified_backfill_pkey:PRIMARY KEY (callback_id)') then
+    raise exception 'VERSION_MISMATCH: zella_callback_unverified_backfill is not this file''s table';
+  end if;
   if to_regclass('public.zella_callback_unverified_backfill') is not null and (select string_agg(a.attname || ':' || format_type(a.atttypid, a.atttypmod), ',' order by a.attnum)
        from pg_attribute a where a.attrelid = to_regclass('public.zella_callback_unverified_backfill') and a.attnum > 0 and not a.attisdropped)
      <> 'callback_id:uuid,business_id:uuid,marked_at:timestamp with time zone' then
@@ -50,10 +64,17 @@ do $$ begin
   end if;
 end $$;
 
+-- the composite key's target: one row per (business, id) on callbacks, as id alone already is
+create unique index if not exists callbacks_business_id_id_key on public.callbacks (business_id, id);
+comment on index public.callbacks_business_id_id_key is 'Zella Voice: (business, id) for composite foreign keys (TEN-5); added by sql/zella_callback_customer_backfill.sql';
 create table if not exists public.zella_callback_unverified_backfill (
-  callback_id uuid primary key references public.callbacks(id) on delete cascade,
+  callback_id uuid,
   business_id uuid not null,
-  marked_at timestamptz not null default now()
+  marked_at timestamptz not null default now(),
+  constraint zella_callback_unverified_backfill_pkey primary key (callback_id),
+  constraint zella_callback_unverified_backfill_business_fkey foreign key (business_id) references public.businesses (id) on delete cascade,
+  constraint zella_callback_unverified_backfill_callback_fkey foreign key (business_id, callback_id)
+    references public.callbacks (business_id, id) on delete cascade
 );
 create index if not exists zella_callback_unverified_backfill_business_idx on public.zella_callback_unverified_backfill (business_id);
 comment on table public.zella_callback_unverified_backfill is
@@ -103,7 +124,7 @@ alter table public.payment_stop_tables enable row level security;
 revoke all on table public.payment_stop_tables from public, anon, authenticated, service_role;
 grant select on table public.payment_stop_tables to service_role;
 insert into public.payment_stop_tables (table_name, guarded, why)
-values ('zella_callback_unverified_backfill', false, 'Zella Voice platform record')
+values ('zella_callback_unverified_backfill', false, 'written by the server, or a record of another write')
 on conflict (table_name) do nothing;
 
 lock table public.callbacks in share row exclusive mode;

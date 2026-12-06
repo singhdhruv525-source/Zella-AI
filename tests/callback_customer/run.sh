@@ -136,7 +136,9 @@ before_rows=$(q "$DB" "$rows_hash"); before_flags=$(q "$DB" "$flags")
         or not (select relrowsecurity from pg_class where oid = 'public.zella_callback_unverified_backfill'::regclass)")" = f ] \
   && [ "$(q "$DB" "select to_regclass('public.zella_callback_unverified_backfill_business_idx') is not null")" = t ] \
   && ok "its record table is tenant owned (each row's business, indexed) and server only (row security on, no grants)" || bad "backfill record table"
-[ "$(q "$DB" "select guarded::text || ':' || why from public.payment_stop_tables where table_name = 'zella_callback_unverified_backfill'")" = "false:Zella Voice platform record" ] \
+[ "$("${P[@]}" -d "$DB" -c "insert into public.zella_callback_unverified_backfill (callback_id, business_id) values ('${X}f2', '${X}a2')" 2>&1 | grep -o 'violates foreign key constraint' | head -1)" = "violates foreign key constraint" ] \
+  && ok "a record row can't name another business than its callback's (composite foreign key, TEN-5)" || bad "record row business not tied to its callback"
+[ "$(q "$DB" "select guarded::text || ':' || why from public.payment_stop_tables where table_name = 'zella_callback_unverified_backfill'")" = "false:written by the server, or a record of another write" ] \
   && ok "the record table is listed in the failed payment stop's list as not guarded (D-124)" || bad "payment_stop_tables row"
 q "$DB" "$owner_call" > /dev/null
 [ "$(q "$DB" "select count(*) || ':' || bool_and(summary <> 'The number''s real owner' or not contact_unverified) from public.callbacks where business_id = '${X}a1' and contact_number = '+15555550681' and status = 'scheduled'")" = "2:true" ] \
@@ -148,7 +150,7 @@ q "$DB" "$owner_call" > /dev/null
 q "$DB" "update public.callbacks set status = 'cancelled' where business_id = '${X}a1' and summary = 'The number''s real owner'" > /dev/null
 [ "$(err "$DB" "$BR")" = "" ] && [ "$(err "$DB" "$BR")" = "" ] && [ "$(q "$DB" "$flags" | sed -E 's/,?[0-9a-f]{2}=false$//')" != "" ] \
   && [ "$(q "$DB" "select string_agg(right(id::text, 2) || '=' || contact_unverified, ',' order by id) from public.callbacks where id::text like '${X}f%'")" = "f1=false,f2=false,f3=false,f4=false,f5=false,f6=false,f7=false" ] \
-  && [ "$(q "$DB" "select to_regclass('public.zella_callback_unverified_backfill') is null and to_regclass('public.payment_stop_tables') is null")" = t ] \
+  && [ "$(q "$DB" "select to_regclass('public.zella_callback_unverified_backfill') is null and to_regclass('public.payment_stop_tables') is null and to_regclass('public.callbacks_business_id_id_key') is null")" = t ] \
   && ok "the backfill rollback, run twice, turns back exactly the rows it marked and drops its record (and the payment stop list it made)" || bad "backfill rollback: $(q "$DB" "$flags")"
 q "$DB" "delete from public.callbacks where business_id in ('${X}a1', '${X}a2'); delete from public.calls where business_id in ('${X}a1', '${X}a2');
   delete from public.customers where business_id in ('${X}a1', '${X}a2'); delete from public.businesses where id in ('${X}a1', '${X}a2')" > /dev/null
@@ -165,7 +167,7 @@ for order in "payment stop first" "backfill first"; do
   again=$(err "$V" "$REPO/sql/zella_payment_stop_writes.sql")
   row=$(q "$V" "select guarded::text || ':' || why from public.payment_stop_tables where table_name = 'zella_callback_unverified_backfill'")
   others=$(q "$V" "select count(*) from public.payment_stop_tables where table_name <> 'zella_callback_unverified_backfill'")
-  [ -z "$r$again" ] && [ "$row" = "false:Zella Voice platform record" ] && [ "${others:-0}" -gt 10 ] \
+  [ -z "$r$again" ] && [ "$row" = "false:written by the server, or a record of another write" ] && [ "${others:-0}" -gt 10 ] \
     && ok "$order: both apply, the payment stop's file runs again, and its list holds #676's rows and this table's" || bad "$order: chain [$r] again [$again] row [$row] others [$others]"
   [ "$(err "$V" "$BR")" = "" ] && [ "$(q "$V" "select count(*) from public.payment_stop_tables where table_name = 'zella_callback_unverified_backfill'")" = 0 ] \
     && [ "$(q "$V" "select count(*) from public.payment_stop_tables")" = "$others" ] \
