@@ -560,7 +560,7 @@ most often needed:
   `sql/zella_erase_customer_lost_reason.sql`, stacked on PR #680, not applied. The same file makes `zella_set_lead_stage`
   refuse an erased customer (`CUSTOMER_ERASED`, found by review), so marking it lost again can't write a new reason
   back. Other free text erasure still leaves (listed in that pull request) waits for the owner's answer.
-- **5 to 6 Dec 2026, D-164 to D-230 (`docs/DECISIONS.md`, `docs/ARCHITECTURE.md` §23.1g):** the design rule is the current
+- **5 to 6 Dec 2026, D-164 to D-234 (`docs/DECISIONS.md`, `docs/ARCHITECTURE.md` §23.1g):** the design rule is the current
   `docs/DESIGN_SYSTEM.md` and mock-ups use the app's real components and shell; the CRM is designed per industry,
   approved as 28 mock-ups, after the admin dashboard; callbacks can't link to another business's call (composite
   key plus a writer check, built in #710, not applied); tenant isolation in every request, automation, job and webhook, tested
@@ -611,7 +611,10 @@ most often needed:
   number is required to send the owner invitation, for any owner invitation on a live business, and to go live (D-228);
   export purge records may keep a null business_id after deletion, a written TEN-10 exception (D-229); a customer
   erasure never stops a business export in progress, the export ends unready and its files are purged (D-230). Idea
-  only, not decided: a general "already running, continue or cancel?" pop-up (needs a mock-up first).
+  only, not decided: a general "already running, continue or cancel?" pop-up (needs a mock-up first); staff work only
+  on items assigned to them personally (D-231); late details for an erased customer are thrown away (D-232); the
+  port-out PIN is never kept readable and the owner hands it to the new carrier, and number move consent counts only
+  after the stop (D-233, D-234, both applied unless the owner objects).
 - **One rule stops a Stripe-billed plan (D-63, D-123, D-137; G-02, G-24; built, not applied):**
   `sql/zella_check_renewals_stripe.sql` takes Stripe subscriptions out of the old daily `zella_check_renewals`; from then
   on their status changes only through Stripe's events, and service stops only through `zella_payment_stop`. Except:

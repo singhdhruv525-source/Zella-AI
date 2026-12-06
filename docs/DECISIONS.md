@@ -111,12 +111,12 @@ Not found (no record anywhere).
 | [D-90](#d-90) | 4 Dec 2026 | Decided | Google sign-in details | [#259](https://github.com/singhdhruv525-source/Zella-AI/pull/259) (open); built in [#267](https://github.com/singhdhruv525-source/Zella-AI/pull/267) (open) to [#271](https://github.com/singhdhruv525-source/Zella-AI/pull/271) (open) |
 | [D-91](#d-91) | 4 Dec 2026 | Decided (narrowed by D-231) | Who assigns work | [#259](https://github.com/singhdhruv525-source/Zella-AI/pull/259) (open) |
 | [D-92](#d-92) | 4 Dec 2026 | Decided (extended by D-176, D-177) | Export download link | [#259](https://github.com/singhdhruv525-source/Zella-AI/pull/259) (open) |
-| [D-93](#d-93) | 4 Dec 2026 | Decided | Actions promised in emails | [#259](https://github.com/singhdhruv525-source/Zella-AI/pull/259) (open); plan [#273](https://github.com/singhdhruv525-source/Zella-AI/pull/273) (open); support access [#274](https://github.com/singhdhruv525-source/Zella-AI/pull/274) (open) |
+| [D-93](#d-93) | 4 Dec 2026 | Decided (refined by D-234) | Actions promised in emails | [#259](https://github.com/singhdhruv525-source/Zella-AI/pull/259) (open); plan [#273](https://github.com/singhdhruv525-source/Zella-AI/pull/273) (open); support access [#274](https://github.com/singhdhruv525-source/Zella-AI/pull/274) (open) |
 | [D-94](#d-94) | 5 Dec 2026 | Decided | Costs hidden from businesses | [#259](https://github.com/singhdhruv525-source/Zella-AI/pull/259) (open) |
 | [D-95](#d-95) | 5 Dec 2026 | Decided | One callback per failed transfer | [#278](https://github.com/singhdhruv525-source/Zella-AI/pull/278) (open) |
 | [D-96](#d-96) | 5 Dec 2026 | Decided | Where the AI model name may be shown | [#281](https://github.com/singhdhruv525-source/Zella-AI/pull/281) (open) |
 | [D-97](#d-97) | 5 Dec 2026 | Decided | How a port-out starts (PO1) | [#280](https://github.com/singhdhruv525-source/Zella-AI/pull/280) (open) |
-| [D-98](#d-98) | 5 Dec 2026 | Decided | Port-out PIN (PO2, PO3) | [#280](https://github.com/singhdhruv525-source/Zella-AI/pull/280) (open) |
+| [D-98](#d-98) | 5 Dec 2026 | Decided (refined by D-233) | Port-out PIN (PO2, PO3) | [#280](https://github.com/singhdhruv525-source/Zella-AI/pull/280) (open) |
 | [D-99](#d-99) | 5 Dec 2026 | Decided | Port-out response time (PO4) | [#280](https://github.com/singhdhruv525-source/Zella-AI/pull/280) (open) |
 | [D-100](#d-100) | 5 Dec 2026 | Decided | Unpaid bills never block a port-out (PO5) | [#280](https://github.com/singhdhruv525-source/Zella-AI/pull/280) (open) |
 | [D-101](#d-101) | 5 Dec 2026 | Decided | Porting out the last number (PO6) | [#280](https://github.com/singhdhruv525-source/Zella-AI/pull/280) (open) |
@@ -157,7 +157,7 @@ Not found (no record anywhere).
 | [D-136](#d-136) | 5 Dec 2026 | Decided (refined by D-142) | Stripe charges only when automatic payment is on | not built; a payments review is checking the code |
 | [D-137](#d-137) | 5 Dec 2026 | Decided (changed by D-218) | Automatic payment off: service stops at renewal until paid | not built; a payments PR will implement it |
 | [D-138](#d-138) | 5 Dec 2026 | Decided (updated by D-218) | Prepaid: the renewal bill is issued 7 days early | not built; payments PR |
-| [D-139](#d-139) | 5 Dec 2026 | Decided | Erasing a customer removes everything | not built yet |
+| [D-139](#d-139) | 5 Dec 2026 | Decided (refined by D-232) | Erasing a customer removes everything | not built yet |
 | [D-140](#d-140) | 5 Dec 2026 | Decided | Automatic payment on by default | not built; payments PR |
 | [D-141](#d-141) | 5 Dec 2026 | Decided | No auto top-up without automatic payment | not built; payments PR |
 | [D-142](#d-142) | 5 Dec 2026 | Decided (refines D-136) | Service keeps running during Stripe's charge window | not built; payments PR |
@@ -250,6 +250,9 @@ Not found (no record anywhere).
 | [D-229](#d-229) | 6 Dec 2026 | Decided | Written TEN-10 exception for export purge records | the export file purge work (#700) |
 | [D-230](#d-230) | 6 Dec 2026 | Decided | A customer erasure never stops a business export in progress | [#692](https://github.com/singhdhruv525-source/Zella-AI/pull/692) (open) |
 | [D-231](#d-231) | 6 Dec 2026 | Decided | Staff work only on items assigned to them personally | [#259](https://github.com/singhdhruv525-source/Zella-AI/pull/259) (open) |
+| [D-232](#d-232) | 6 Dec 2026 | Decided | Late details for an erased customer are thrown away | [#690](https://github.com/singhdhruv525-source/Zella-AI/pull/690) (open), [#696](https://github.com/singhdhruv525-source/Zella-AI/pull/696) (open) |
+| [D-233](#d-233) | 6 Dec 2026 | Decided (applied unless the owner objects) | Port-out PIN: never kept readable; the owner hands it over | [#280](https://github.com/singhdhruv525-source/Zella-AI/pull/280) (open) |
+| [D-234](#d-234) | 6 Dec 2026 | Decided (applied unless the owner objects) | Number move consent counts only after the stop | [#273](https://github.com/singhdhruv525-source/Zella-AI/pull/273) (open) |
 
 ## Each decision
 
@@ -615,7 +618,7 @@ No document on main or on any remote branch uses D-55. It may have been skipped 
 
 ### D-91
 
-**Who assigns work.** Staff can never assign or claim any record or job. Only managers, admins and owners assign work; staff still work on and close what is assigned to them (to them personally, not their team: D-231). _(4 Dec 2026; Decided; rules: TEN-9; [#259](https://github.com/singhdhruv525-source/Zella-AI/pull/259) (open))_
+**Who assigns work.** Staff can never assign or claim any record or job. Only managers, admins and owners assign work; staff still work on and close what is assigned to them (to them personally, not their team: D-231). _(4 Dec 2026; Decided (narrowed by D-231); rules: TEN-9; [#259](https://github.com/singhdhruv525-source/Zella-AI/pull/259) (open))_
 
 ### D-92
 
@@ -623,7 +626,7 @@ No document on main or on any remote branch uses D-55. It may have been skipped 
 
 ### D-93
 
-**Actions promised in emails.** The business owner and admins may end a Zella Voice support access grant, stop a number move until Zella Voice completes it (new consent to try again), and ask for a failed texting registration to be resubmitted (by hand). Impersonation is not built now. _(4 Dec 2026; Decided; rules: SUP-2, COM-10; [#259](https://github.com/singhdhruv525-source/Zella-AI/pull/259) (open); plan [#273](https://github.com/singhdhruv525-source/Zella-AI/pull/273) (open); support access [#274](https://github.com/singhdhruv525-source/Zella-AI/pull/274) (open))_
+**Actions promised in emails.** The business owner and admins may end a Zella Voice support access grant, stop a number move until Zella Voice completes it (new consent to try again), and ask for a failed texting registration to be resubmitted (by hand). Impersonation is not built now. Refined by D-234: consent for a new number move counts only if it is given after the stop. _(4 Dec 2026; Decided (refined by D-234); rules: SUP-2, COM-10; [#259](https://github.com/singhdhruv525-source/Zella-AI/pull/259) (open); plan [#273](https://github.com/singhdhruv525-source/Zella-AI/pull/273) (open); support access [#274](https://github.com/singhdhruv525-source/Zella-AI/pull/274) (open))_
 
 ### D-94
 
@@ -643,7 +646,7 @@ No document on main or on any remote branch uses D-55. It may have been skipped 
 
 ### D-98
 
-**Port-out PIN (PO2, PO3).** Only the business owner sees the PIN, once; stored only as a hash; a lost PIN means a new one; one PIN per number, never shared across businesses. _(5 Dec 2026; Decided; rules: NN-1, SEC-1; [#280](https://github.com/singhdhruv525-source/Zella-AI/pull/280) (open))_
+**Port-out PIN (PO2, PO3).** Only the business owner sees the PIN, once; stored only as a hash; a lost PIN means a new one; one PIN per number, never shared across businesses. Refined by D-233: Zella Voice never keeps the PIN in a readable form, emails the business owner the steps, and the owner gives the PIN to the new carrier. _(5 Dec 2026; Decided (refined by D-233); rules: NN-1, SEC-1; [#280](https://github.com/singhdhruv525-source/Zella-AI/pull/280) (open))_
 
 ### D-99
 
@@ -807,7 +810,7 @@ This number was never given to a decision. _(Not used; none)_
 
 ### D-139
 
-**Erasing a customer removes everything.** When a business's customer asks to be deleted, everything about them is erased within 30 days: staff notes, their messages, call notes, appointment notes, addresses and so on. Kept: the opt-out list, a short record that the deletion was done, and payment amounts for taxes with names and descriptions removed. The owner also confirmed that a cancelled business's data is deleted 30 days after it cancels (D-13). _(5 Dec 2026; Decided; rules: PRV-5, NN-8, PRV-4; not built yet)_
+**Erasing a customer removes everything.** When a business's customer asks to be deleted, everything about them is erased within 30 days: staff notes, their messages, call notes, appointment notes, addresses and so on. Kept: the opt-out list, a short record that the deletion was done, and payment amounts for taxes with names and descriptions removed. The owner also confirmed that a cancelled business's data is deleted 30 days after it cancels (D-13). Refined by D-232: late details that arrive for an already erased customer are thrown away automatically. _(5 Dec 2026; Decided (refined by D-232); rules: PRV-5, NN-8, PRV-4; not built yet)_
 
 ### D-140
 
@@ -1176,6 +1179,18 @@ This number was never given to a decision. _(Not used; none)_
 ### D-231
 
 **Staff work only on items assigned to them personally.** Staff work on, update and close only the records and jobs assigned to them personally, not those assigned to their team. Narrows D-91 and the §27 matrix legend ("assigned to them or their team") for staff. _(6 Dec 2026; Decided; rules: TEN-9; [#259](https://github.com/singhdhruv525-source/Zella-AI/pull/259) (open))_
+
+### D-232
+
+**Late details for an erased customer are thrown away.** Late details for a customer who has already been erased (from late writers such as a provider report arriving after the erasure) are thrown away automatically; nothing about that customer comes back. The owner chose this. Refines D-139. _(6 Dec 2026; Decided; rules: PRV-5, NN-11; [#690](https://github.com/singhdhruv525-source/Zella-AI/pull/690) (open), [#696](https://github.com/singhdhruv525-source/Zella-AI/pull/696) (open))_
+
+### D-233
+
+**Port-out PIN: never kept readable; the owner hands it over.** Zella Voice never keeps the port-out PIN in a readable form. It emails the business owner the steps, and the owner gives the PIN to the new carrier. This is the main session's recommendation, which the owner asked for; it is applied unless the owner objects. Refines D-98. _(6 Dec 2026; Decided (applied unless the owner objects); rules: SEC-1, NN-1, COM-11; [#280](https://github.com/singhdhruv525-source/Zella-AI/pull/280) (open))_
+
+### D-234
+
+**Number move consent counts only after the stop.** After a business stops a number move (D-93), consent for a new move counts only if it is given after the stop. This is the main session's safer default after the owner didn't follow the question; it is applied unless the owner objects. Refines D-93. _(6 Dec 2026; Decided (applied unless the owner objects); rules: COM-11, SEC-18; [#273](https://github.com/singhdhruv525-source/Zella-AI/pull/273) (open))_
 
 ## Needs a number or conflicts
 
