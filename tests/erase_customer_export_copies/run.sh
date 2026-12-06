@@ -3,7 +3,8 @@
 # files it stacks on first (PR #680, #684, #686 and the earlier follow ups), on production's version of
 # zella_erase_customer and on main's pending #215, #223 and both. The flow (flow.sql) fails before this file (QA-3) and
 # passes after it; #686's flow (tests/erase_customer_everything/flow.sql) still passes. The rollback restores every
-# changed function exactly (definition, owner, grants). One database per run, dropped by exact name at the end.
+# changed function exactly (definition, owner, grants). race.sh copies a table in a second session during the
+# erasure. One database per run, dropped by exact name at the end.
 set -uo pipefail
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}
@@ -25,10 +26,10 @@ md5s() { q -c "select string_agg(md5(pg_get_functiondef(p.oid)), ' ' order by p.
 
 # label | files of main's pending versions | md5 of zella_erase_customer and zella_erase_customer_records after this file
 cases=(
-  "production||704a152750ececb04364918742c95251 369ffeb0a72ebe6216a1118c2a4fb1a1"
-  "with #215|sql/zella_erase_customer_resolution_note.sql|811c8de1ef96c7b01077a48a82045509 369ffeb0a72ebe6216a1118c2a4fb1a1"
-  "with #223|sql/zella_customer_erasure_hold.sql|9e8a9bd6c1bb548f0859724a1db4df6b 369ffeb0a72ebe6216a1118c2a4fb1a1"
-  "with #215 and #223|sql/zella_erase_customer_resolution_note.sql sql/zella_customer_erasure_hold.sql|41ab209f4af6abee44c36c3f4004ff95 369ffeb0a72ebe6216a1118c2a4fb1a1"
+  "production||704a152750ececb04364918742c95251 aaf1742af60473a1890c423ce71e1cb8"
+  "with #215|sql/zella_erase_customer_resolution_note.sql|811c8de1ef96c7b01077a48a82045509 aaf1742af60473a1890c423ce71e1cb8"
+  "with #223|sql/zella_customer_erasure_hold.sql|9e8a9bd6c1bb548f0859724a1db4df6b aaf1742af60473a1890c423ce71e1cb8"
+  "with #215 and #223|sql/zella_erase_customer_resolution_note.sql sql/zella_customer_erasure_hold.sql|41ab209f4af6abee44c36c3f4004ff95 aaf1742af60473a1890c423ce71e1cb8"
 )
 for c in "${cases[@]}"; do
   IFS='|' read -r label pre want <<< "$c"; want=$(echo $want)
@@ -45,6 +46,10 @@ for c in "${cases[@]}"; do
   [ "$(snapshot)" = "$before" ] && ok "$label: rollback restores definitions, owner and grants exactly" || bad "$label: rollback drift"
   q -f "$MIG" > /dev/null && [ "$(md5s)" = "$want" ] && ok "$label: applies again after the rollback" || bad "$label: reapply"
 done
+
+# a table copied by the worker while the erasure runs never keeps the old data (race.sh)
+bash "$REPO/tests/lib/build_live.sh" "$DB" > /dev/null && for f in $STACK; do q -f "$REPO/$f" > /dev/null; done && q -f "$MIG" > /dev/null || bad "build for the race"
+out=$(bash "$REPO/tests/erase_customer_export_copies/race.sh" "$DB" 2>&1); [ "$out" = RACE_OK ] && ok "a table copied during the erasure is dropped and the export restarts (the jobs are locked first)" || bad "race: $out"
 
 # guards: without the files it stacks on, on an unknown version and outside read committed, nothing changes
 bash "$REPO/tests/lib/build_live.sh" "$DB" > /dev/null || bad "build for the order check"
