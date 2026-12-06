@@ -164,6 +164,20 @@ if [ "$CODE" = 1 ] && has "FAIL security suite on the base: no result (exit 0): 
 else bad "security: a suite that ran no test passed (exit $CODE)"; show security_empty; fi
 cleaned "security empty"
 
+# 17. a rollback that turns GENERATED ALWAYS AS IDENTITY into BY DEFAULT is not exact (CodeAnt on #284: identity mode)
+rehearse identity_mode
+if [ "$CODE" = 1 ] && has "FAIL zrrfx_idt2: rollback not exact" && has "identity=a" && has "identity=d"; then
+  ok "identity: a rollback that changes a column's identity mode is reported"
+else bad "identity: a changed identity mode passed (exit $CODE)"; show identity_mode; fi
+cleaned "identity mode"
+
+# 18. the apply after the rollback must give the rows of the first apply too, not only its schema (CodeAnt on #284)
+rehearse reapply_rows
+if [ "$CODE" = 1 ] && has "FAIL second apply (after the rollback) changed other row counts than the first" && has "public.zrrfx_a|+1|+0"; then
+  ok "rows: an apply after the rollback that leaves other row counts fails, with the counts"
+else bad "rows: an apply after the rollback with other row counts passed (exit $CODE)"; show reapply_rows; fi
+cleaned "reapply rows"
+
 # 6. the guard: a network host is refused before anything is created
 ZPG_HOST=127.0.0.1 rehearse clean
 if [ "$CODE" = 1 ] && has "REFUSED" && ! grep -q "^created database " "$OUT"; then ok "guard: a network host is refused, nothing created"
