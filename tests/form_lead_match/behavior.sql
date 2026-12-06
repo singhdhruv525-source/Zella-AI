@@ -296,6 +296,28 @@ select pg_temp.check(pg_temp.viewer_update() = 'NOT_ALLOWED'
                      and (select bool_and(status = 'open') from public.duplicate_reviews where incoming ->> 'duplicate_customer_id' = pg_temp.lead_of('w2')::text)
                      and not exists (select 1 from public.contact_consents where customer_id = pg_temp.lead_of('w2')),
                      'a form lead''s review resolved by a viewer by any path is refused (NOT_ALLOWED): still open, nothing recorded');
+--    a Zella Voice admin resolving a form lead's review through support (owner D-246; TEN-6): allowed, audited, but no
+--    opt-in and no callback
+insert into auth.users (id, email, email_confirmed_at) values ('0f100000-0000-0000-0000-0000000000e9', 'admin@formlead.test', now());
+insert into auth.identities (user_id, provider, email, identity_data) values
+  ('0f100000-0000-0000-0000-0000000000e9', 'email', 'admin@formlead.test', '{"email": "admin@formlead.test", "email_verified": true}');
+insert into public.platform_admins (user_id, role, is_active) values ('0f100000-0000-0000-0000-0000000000e9', 'zella_owner', true);
+create function pg_temp.admin_update() returns text language plpgsql as $$
+begin
+  update public.duplicate_reviews set status = 'kept_separate', resolved_by = '0f100000-0000-0000-0000-0000000000e9', resolved_at = now()
+   where incoming ->> 'duplicate_customer_id' = pg_temp.lead_of('w2')::text;
+  return 'allowed';
+exception when others then return sqlerrm;
+end $$;
+insert into got values ('admin', to_jsonb(pg_temp.admin_update()));
+select pg_temp.check((select v #>> '{}' from got where k = 'admin') = 'allowed'
+                     and (select bool_and(status = 'kept_separate') from public.duplicate_reviews where incoming ->> 'duplicate_customer_id' = pg_temp.lead_of('w2')::text)
+                     and not exists (select 1 from public.contact_consents where customer_id = pg_temp.lead_of('w2') or email_lower = 'ana@example.com')
+                     and not exists (select 1 from public.callbacks where customer_id = pg_temp.lead_of('w2'))
+                     and exists (select 1 from public.audit_logs a where a.business_id = '0f100000-0000-0000-0000-0000000000a1' and a.action = 'review.resolved_by_admin'
+                                   and a.user_id = '0f100000-0000-0000-0000-0000000000e9' and a.new_data ->> 'lead' = pg_temp.lead_of('w2')::text),
+                     'a Zella Voice admin can resolve a form lead''s review: audited, with no opt-in and no callback');
+update public.duplicate_reviews set status = 'open', resolved_by = null, resolved_at = null where incoming ->> 'duplicate_customer_id' = pg_temp.lead_of('w2')::text;
 --    another business's lead named in a review records nothing
 insert into public.customers (id, business_id, first_name, metadata) values ('0f100000-0000-0000-0000-0000000000cb', '0f100000-0000-0000-0000-0000000000a2', 'Other lead',
   '{"form_lead": {"phone_digits": null, "email": "eve@example.com"}, "form_consent": {"status": "pending", "channels": [{"channel": "email", "purpose": "marketing"}], "email": "eve@example.com", "evidence": {}}}');

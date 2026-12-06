@@ -1380,7 +1380,8 @@ Sources:
   to that customer except where they opted out or asked not to be contacted (`NN-8`); kept separate, to the lead
   alone, never to the number or email on file. After a confirmed merge, the system callback the form would have made
   is created only when the owner is the business's only active member and every contact rule allows it; otherwise
-  staff call (owner, D-244 as amended). Opt-out still wins when the only record is archived: a phone or email whose
+  staff call (owner, D-244 as amended). A Zella Voice admin may resolve such a review through support (TEN-6), audited,
+  but never records the business's opt-in or makes its callback (owner, D-246). Opt-out still wins when the only record is archived: a phone or email whose
   archived customer opted out, or whose latest consent is an opt-out, makes a held lead with no phone or email, no
   review and no contact (`NN-8`).
 
