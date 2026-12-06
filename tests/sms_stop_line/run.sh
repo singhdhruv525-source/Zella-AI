@@ -46,6 +46,8 @@ after=$(fp "$DB")
   && [ "$(q "$DB" "select relrowsecurity from pg_class where oid = 'public.zella_sms_stop_line_days'::regclass")" = t ] \
   && ok "the new functions and table are server only" || bad "new grants"
 case "$(behavior "$DB")" in "ALL PASSED") ok "behavior: $("${P[@]}" -d "$DB" -f "$HERE/behavior.sql" 2>&1 | grep -c '^PASS ') checks pass";; *) bad "behavior: $(behavior "$DB")";; esac
+# the fitted text CodeAnt asked to see (P1 on #727), printed on every run
+"${P[@]}" -d "$DB" -f "$HERE/behavior.sql" 2>&1 | grep '^fit output' | sed 's/^/NOTE /'
 
 # two inbox replies at the same moment to one number: the line once (the day's row decides, race-free)
 Z=05710000-0000-0000-0000-0000000000

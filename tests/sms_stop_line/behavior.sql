@@ -47,6 +47,20 @@ select pg_temp.check(not public.zella_sms_has_stop_line('Stop by our shop any ti
                      and not public.zella_sms_has_stop_line('Responda STOP para cancelar.', 'en-US')
                      and not public.zella_sms_has_stop_line(null, 'en-US'),
                      'a word that only contains "stop", or a Spanish line on an English text, is not an instruction');
+-- a negated instruction is not one (CodeAnt P2 on #727): "don't", "do not", "never", "no need to", Spanish "no"
+select pg_temp.check(not public.zella_sms_has_stop_line('Don''t reply STOP; contact us', 'en-US')
+                     and not public.zella_sms_has_stop_line('don’t reply stop, call us instead', 'en-US')
+                     and not public.zella_sms_has_stop_line('Do not reply STOP to this number.', 'en-US')
+                     and not public.zella_sms_has_stop_line('Never text STOP here.', 'en-US')
+                     and not public.zella_sms_has_stop_line('No need to reply STOP.', 'en-US')
+                     and not public.zella_sms_has_stop_line('No responda STOP, llámenos.', 'es-US')
+                     and public.zella_sms_has_stop_line('Don''t worry. Reply STOP to opt out.', 'en-US')
+                     and public.zella_sms_has_stop_line('No hay problema. Responda STOP para cancelar.', 'es-US'),
+                     'a negated stop instruction is not one; a real one after an unrelated "don''t" or "no" still is');
+select pg_temp.check(pg_temp.as_user('05700000-0000-0000-0000-0000000000e1',
+                       $q$select public.zella_save_template('05700000-0000-0000-0000-0000000000a1', 'zz_negated', 'sms', 'See you soon. Don''t reply STOP; contact us.')$q$) = 'SMS_NEEDS_STOP'
+                     and not exists (select 1 from public.message_templates where business_id = '05700000-0000-0000-0000-0000000000a1' and key = 'zz_negated'),
+                     'saving a text whose only stop instruction is negated is refused (SMS_NEEDS_STOP), nothing saved');
 
 -- 2. a business saving a text template: refused without the line, for every purpose and language
 select pg_temp.check(pg_temp.as_user('05700000-0000-0000-0000-0000000000e1',
@@ -144,6 +158,13 @@ update public.zella_sms_stop_line_days set local_day = local_day - 1 where busin
 select pg_temp.reply('Hola.');
 select pg_temp.check((select pg_temp.sent()) @> array['Hola. Responda STOP para cancelar.'],
                      'in the business''s language');
+-- a reply that already carries the line counts for the day too (CodeAnt P2 on #727): a later reply that day doesn't get
+-- it again
+update public.zella_sms_stop_line_days set local_day = local_day - 1 where business_id = '05700000-0000-0000-0000-0000000000a1';
+select pg_temp.reply('Hola de nuevo. Responda STOP para cancelar.'), pg_temp.reply('Hasta luego.');
+select pg_temp.check((select pg_temp.sent()) @> array['Hola de nuevo. Responda STOP para cancelar.', 'Hasta luego.']
+                     and not ((select pg_temp.sent()) @> array['Hasta luego. Responda STOP para cancelar.']),
+                     'a reply that already has the line counts for the day: the next reply that day is sent as typed');
 -- only what's needed is kept (PRV-4, PRV-5, SCL-3): no phone number, only a hash salted with the business; and days older
 -- than two are purged when the business next writes
 select pg_temp.check(not exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'zella_sms_stop_line_days'
@@ -209,6 +230,15 @@ select pg_temp.check((select bool_and(right(public.zella_sms_fit(x.b), length(x.
                      'each footer case ends with exactly its instruction (and code) after the three dots');
 select pg_temp.check(not public.zella_sms_has_stop_line(left(repeat('h', 1700) || ' Reply STOP to opt out.' || E'\nStop Line A, 1 Main St', 1600), 'en-US'),
                      'control: a plain cut at 1600 of the first footer case loses the instruction, so the checks above can fail');
+-- CodeAnt P1 on #727, settled with the output itself: a footer on the instruction's own line, over 1600 characters
+select 'fit output (CodeAnt P1): ' || right(public.zella_sms_fit(repeat('x', 1650) || ' Reply STOP to opt out. Thanks, Bella Salon'), 40);
+select pg_temp.check((select length(f) <= 1600 and right(f, 26) = '... Reply STOP to opt out.'
+                        from (select public.zella_sms_fit(repeat('x', 1650) || ' Reply STOP to opt out. Thanks, Bella Salon') as f) y),
+                     'a text over 1600 ending "Reply STOP to opt out. Thanks, Bella Salon" is fitted to end with the instruction');
+-- a negated instruction is never the one kept: the real one is
+select pg_temp.check((select right(f, 26) = '... Reply STOP to opt out.' and f not like '%reply STOP; contact us%'
+                        from (select public.zella_sms_fit(repeat('x', 1650) || ' Reply STOP to opt out. Don''t reply STOP; contact us.') as f) y),
+                     'the fit keeps the real instruction, never a negated one after it');
 -- a business can't save a text longer than a text can be (a stable code, not the table's check)
 select pg_temp.check(pg_temp.as_user('05700000-0000-0000-0000-0000000000e1',
                        format($q$select public.zella_save_template('05700000-0000-0000-0000-0000000000a1', 'zz_too_long', 'sms', %L)$q$, repeat('d', 1580) || ' Reply STOP to opt out.')) = 'BODY_LENGTH',
