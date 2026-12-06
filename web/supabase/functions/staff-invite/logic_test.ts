@@ -478,7 +478,7 @@ Deno.test("platform first send: the stop is recorded once, before the limits, an
   const { deps } = fake({ paymentStopEnforced: async (_b, record) => { seen.push(record === false ? "read" : "note"); return false; },
     rateLimit: async () => { seen.push("limit"); return true; } }, { role: "staff" });
   assertEquals((await sendInvitation(deps, PLATFORM, "i1", { asPlatformAdmin: true })).status, 200);
-  assertEquals(seen, ["note", "limit", "limit", "limit", "read"]);
+  assertEquals(seen, ["note", "read", "limit", "limit", "limit"]);
 });
 
 // CodeAnt on #705: the step can wait on locks, so the payment stop is read once more after it, right before Auth
@@ -522,4 +522,28 @@ Deno.test("platform Send again: a lookup that fails before the step changes noth
     const r = await sendInvitation(deps, PLATFORM, "i1", { asPlatformAdmin: true, resend: true, reason: "The owner asked us again" });
     assertEquals([r.status, r.body.code, calls.filter((c) => /^(fail|admin-resend|invite|link|admin-finalize):/.test(c))], [503, "LOOKUP_FAILED", []]);
   }
+});
+
+// CodeAnt on #705: on the admin path the switch is the last thing read before Auth (after the payment stop and the
+// owner or Admin rechecks), and a first send counts its email limits only after every check that can still refuse
+Deno.test("platform Send again: the switch is read last, after the payment stop and owner or Admin rechecks", async () => {
+  const seen: string[] = [];
+  const { deps } = fake({
+    findUser: async () => ({ id: "u-old", email: "person@example.com", email_confirmed_at: "2026-01-01T00:00:00Z" }),
+    adminResendStep: async () => { seen.push("step"); return "ok"; },
+    paymentStopEnforced: async () => { seen.push("stop"); return false; },
+    protectedMember: async () => { seen.push("protected"); return false; },
+    emailsLive: async () => { seen.push("live"); return true; },
+    sendSignInLink: async () => { seen.push("email"); },
+  }, { role: "staff", status: "sent" });
+  assertEquals((await sendInvitation(deps, PLATFORM, "i1", { asPlatformAdmin: true, resend: true, reason: "The owner asked us again" })).status, 200);
+  assertEquals(seen.slice(seen.indexOf("step")), ["step", "stop", "protected", "live", "email"]);
+});
+
+Deno.test("platform first send: a payment stop that begins during the lookups counts no email limit", async () => {
+  let reads = 0; const counted: string[] = [];
+  const { deps } = fake({ paymentStopEnforced: async () => { reads += 1; return reads > 1; },
+    rateLimit: async (k) => { counted.push(k); return true; } }, { role: "staff" });
+  const r = await sendInvitation(deps, PLATFORM, "i1", { asPlatformAdmin: true });
+  assertEquals([r.body.code, counted], ["PAUSED_FOR_PAYMENT", []]);
 });

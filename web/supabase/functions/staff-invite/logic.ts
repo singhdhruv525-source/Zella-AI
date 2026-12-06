@@ -192,17 +192,24 @@ export async function sendInvitation(deps: Deps, callerId: string, invitationId:
   }
   const limitKeys = SEND_LIMITS.map(([scope, max, seconds]) =>
     [`invite-email:${scope}:${scope === "invitation" ? invitation.id : invitation.business_id}:${seconds}`, max, seconds] as const);
-  // Send again (D-199): the server step counts them, together with its own checks
-  if (!resend) for (const [key, max, seconds] of limitKeys) {
-    let allowed = false;
-    try { allowed = await deps.rateLimit(key, max, seconds); } catch { allowed = false; }
-    // nothing is sent and nothing is changed: a resend that sent nothing can be tried again (zella_resend_invitation
-    // waits 10 minutes only after an email went out)
-    if (!allowed) {
-      return err(429, key.startsWith("invite-email:invitation:") && seconds === 60 ? "This invitation was just sent. Wait a minute before sending it again." : "Too many invitation emails were sent from this workspace. Try again later.", "TOO_MANY_INVITES");
+  // the email limits, counted before the email; refused, nothing is sent and nothing changed (a resend that sent nothing
+  // can be tried again: zella_resend_invitation waits 10 minutes only after an email went out)
+  const countLimits = async (): Promise<Result | null> => {
+    for (const [key, max, seconds] of limitKeys) {
+      let allowed = false;
+      try { allowed = await deps.rateLimit(key, max, seconds); } catch { allowed = false; }
+      if (!allowed) {
+        return err(429, key.startsWith("invite-email:invitation:") && seconds === 60 ? "This invitation was just sent. Wait a minute before sending it again." : "Too many invitation emails were sent from this workspace. Try again later.", "TOO_MANY_INVITES");
+      }
     }
+    return null;
+  };
+  // Send again (D-199): the server step counts them, together with its own checks. The admin first send counts them
+  // last, after every check that can still refuse (CodeAnt on #705), so a refusal counts nothing.
+  if (!resend && !platform) {
+    const limited = await countLimits();
+    if (limited) return limited;
   }
-
   const email = String(invitation.email).trim().toLowerCase();
   let target: AuthUser | null;
   let existingAccount = false;
@@ -242,21 +249,6 @@ export async function sendInvitation(deps: Deps, callerId: string, invitationId:
       return err(status, message, code);
     }
   }
-  // CodeAnt on #704: the switch once more, right before the email is handed to Auth (the dispatch boundary). A switch
-  // turned off since the first check is honored: nothing is emailed and the invitation stays as it is. A switch turned
-  // off after this point can't recall an email Auth already has (as for texts, rulebook Part 12). Send again's server
-  // step above read it under its lock already.
-  // The admin Send again reads it again too, without recording anything, so the switch stays in force until Auth has the
-  // email (CodeAnt on #705, NN-3): switched off after its step, nothing is emailed and the invitation stays saved.
-  // The step is the dispatch boundary (rulebook Part 12): D-187 (a switch-off changes nothing) holds up to it; after it
-  // the reopening can't be taken back, so a switch-off then stops the email and the invitation shows saved, not emailed.
-  let last: { live?: unknown } | null = resend && !platform ? { live: true } : null;
-  if (!resend) { try { last = await deps.emailGate(invitation.id, callerId); } catch { last = null; } }
-  else if (platform) { try { last = { live: await deps.emailsLive() }; } catch { last = null; } }
-  if (!last || typeof last.live !== "boolean") {
-    return err(503, "The invitation is saved, but no email was sent because Zella Voice couldn't check whether invitation emails are on. Use Send again in a few minutes.", "EMAIL_SWITCH_UNKNOWN");
-  }
-  if (!last.live) return { status: 200, body: { sent: false, emailsOff: true } };
   // the admin Send again's step can wait on locks, so the payment stop is read once more after it, right before Auth
   // (CodeAnt on #705): a stop that began meanwhile sends nothing; the invitation stays saved, not emailed
   if (platform && resend) {
@@ -272,6 +264,25 @@ export async function sendInvitation(deps: Deps, callerId: string, invitationId:
     if (still === null) return err(503, "Zella Voice couldn't check this person's role in the business, so nothing was sent. Try again in a few minutes.", "MEMBER_CHECK_UNKNOWN");
     if (still) return err(...FINALIZE_MESSAGES.MEMBER_ROLE_PROTECTED, "MEMBER_ROLE_PROTECTED");
   }
+  if (platform && !resend) {
+    const limited = await countLimits();
+    if (limited) return limited;
+  }
+  // CodeAnt on #704 and #705: the switch once more, the last check before the email is handed to Auth (the dispatch
+  // boundary). A switch turned off since the first check is honored: nothing is emailed and the invitation stays as
+  // it is. A switch turned off after this point can't recall an email Auth already has (as for texts, rulebook Part 12).
+  // The business app's Send again step above read it under its lock already.
+  // The admin Send again reads it again too, without recording anything, so the switch stays in force until Auth has the
+  // email (CodeAnt on #705, NN-3): switched off after its step, nothing is emailed and the invitation stays saved.
+  // The step is the dispatch boundary (rulebook Part 12): D-187 (a switch-off changes nothing) holds up to it; after it
+  // the reopening can't be taken back, so a switch-off then stops the email and the invitation shows saved, not emailed.
+  let last: { live?: unknown } | null = resend && !platform ? { live: true } : null;
+  if (!resend) { try { last = await deps.emailGate(invitation.id, callerId); } catch { last = null; } }
+  else if (platform) { try { last = { live: await deps.emailsLive() }; } catch { last = null; } }
+  if (!last || typeof last.live !== "boolean") {
+    return err(503, "The invitation is saved, but no email was sent because Zella Voice couldn't check whether invitation emails are on. Use Send again in a few minutes.", "EMAIL_SWITCH_UNKNOWN");
+  }
+  if (!last.live) return { status: 200, body: { sent: false, emailsOff: true } };
   try {
     // An account that was only ever invited (never confirmed, never signed in) gets the invitation email again.
     // Any other existing account gets a sign-in link: having signed in before proves nothing about the address.
