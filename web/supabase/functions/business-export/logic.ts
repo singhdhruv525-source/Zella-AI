@@ -59,6 +59,12 @@ export async function mailOwners(rpc: Rpc, appUrl: string): Promise<MailResult> 
   return { mailed, failed };
 }
 
+// A file error without the file's path ("file read failed (500): <path>" -> "file read failed (500)"); other errors
+// carry table names only. Pure, so it is tested without the worker.
+export function pathFreeError(raw: string): string {
+  return raw.replace(/^(file read failed(?: \(\d{3}\))?|file upload failed):[\s\S]*$/, "$1");
+}
+
 export async function runExport(d: Deps): Promise<Result> {
   // first the emails for exports already ready, so a failed email never waits for the next export; its outcome goes
   // into the answer (no addresses or links in it, PRV-7)
@@ -80,7 +86,9 @@ async function exportOne(d: Deps): Promise<Result> {
     const r = await d.rpc("zella_export_progress", { p_id: job, p_token: token, p_progress: p });
     if (r.error || r.data === false) throw new Error("the claim was lost");
   };
-  const fail = async (message: string): Promise<Result> => {
+  const fail = async (raw: string): Promise<Result> => {
+    // the error goes into the audit log (zella_export_finish), which staff can read: never a stored file's path
+    const message = pathFreeError(raw);
     await d.rpc("zella_export_finish", { p_id: job, p_token: token, p_ok: false, p_manifest: null, p_error: message.slice(0, 300) });
     return { job, status: "handed_back", error: message };
   };

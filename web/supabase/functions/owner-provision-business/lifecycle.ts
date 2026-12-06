@@ -41,9 +41,9 @@ const OWNER_ASKED = "Asked by the business owner";
 // logic.ts). The status list keeps what went wrong, never the file's path (PRV-7, BE-5).
 export function exportFailureText(raw: unknown): string | null {
   if (typeof raw !== "string" || !raw) return null;
-  const read = /^file read failed(?: \((\d{3})\))?:/.exec(raw);
+  const read = /^file read failed(?: \((\d{3})\))?(?::|$)/.exec(raw);
   if (read) return read[1] ? `A stored file couldn't be read (${read[1]}).` : "A stored file couldn't be read.";
-  if (/^file upload failed:/.test(raw)) return "A stored file couldn't be copied.";
+  if (/^file upload failed(?::|$)/.test(raw)) return "A stored file couldn't be copied.";
   return raw;
 }
 
