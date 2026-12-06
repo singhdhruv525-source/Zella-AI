@@ -70,6 +70,13 @@ Deno.test("database refusals become words with their status", async () => {
   assertEquals((e as InputError).status, 503);
 });
 
+Deno.test("a move the business stopped needs its new consent: the refusal says so (D-93)", async () => {
+  const e = await assertRejects(() => run(db(() => ({ error: "CONSENT_BEFORE_STOP: refused" })), "number_move_prepare",
+    { numberId: ID, toBusinessId: ID, consentNote: "Pat agreed", consentAt: "2026-12-01T10:00:00Z", reason: "Changed hands" }), InputError);
+  assertEquals((e as InputError).status, 409);
+  assertEquals(/stopped this move.*new consent/i.test(e.message), true, e.message);
+});
+
 Deno.test("no message names a provider or a model, and the brand is in full", () => {
   for (const [msg] of Object.values(AIPHONE_REFUSALS)) {
     assertEquals(/vapi|telnyx|Zella(?! Voice)/.test(msg), false, msg);

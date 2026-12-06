@@ -16,7 +16,7 @@ begin
   -- check public.zella_erase_customer_records(uuid,uuid)
   if to_regprocedure('public.zella_erase_customer_records(uuid,uuid)') is null then raise exception 'ROLLBACK_DRIFT: public.zella_erase_customer_records(uuid,uuid) is missing'; end if;
   v := md5(pg_get_functiondef('public.zella_erase_customer_records(uuid,uuid)'::regprocedure));
-  if not (jsonb_build_object('1a0b86f48cd505ce5375a77c2b2d040e', 'b083380f8c395fb6af957e9adec28a81') ? v or exists (select 1 from jsonb_each_text(jsonb_build_object('1a0b86f48cd505ce5375a77c2b2d040e', 'b083380f8c395fb6af957e9adec28a81')) k where k.value = v)) then
+  if not (jsonb_build_object('4e2b72fb2e4109e37d42954571595e7f', '76f117f5b404341d4e47383b8dcab442') ? v or exists (select 1 from jsonb_each_text(jsonb_build_object('4e2b72fb2e4109e37d42954571595e7f', '76f117f5b404341d4e47383b8dcab442')) k where k.value = v)) then
     raise exception 'ROLLBACK_DRIFT: public.zella_erase_customer_records(uuid,uuid) is not a version this file was written for';
   end if;
   -- check public.zella_erase_customer(uuid,uuid)
@@ -27,21 +27,44 @@ begin
   end if;
   -- change public.zella_erase_customer_records(uuid,uuid) (skipped when it is already this file's version)
   d := pg_get_functiondef('public.zella_erase_customer_records(uuid,uuid)'::regprocedure); v := md5(d);
-  if jsonb_build_object('1a0b86f48cd505ce5375a77c2b2d040e', 'b083380f8c395fb6af957e9adec28a81') ? v then
+  if jsonb_build_object('4e2b72fb2e4109e37d42954571595e7f', '76f117f5b404341d4e47383b8dcab442') ? v then
     if (length(d) - length(replace(d, $o$  update public.calls set escalation_reason = null, outcome_note = null, failure_context = null,
+         failure_reason = case when failure_reason is null then null else '[removed]' end,
+         -- only the keys the call triggers and reconciliation read; a call still waiting for its report is closed for
+         -- reconciliation, so the provider's copy is never fetched and written back
          metadata = (select coalesce(jsonb_object_agg(e.key, e.value), '{}'::jsonb) from jsonb_each(metadata) e
-                      where e.key in ('ended_reason', 'awaiting_report', 'ai_failure_handled', 'spam', 'is_spam', 'ended_at_source'))
+                      where e.key in ('ended_reason', 'awaiting_report', 'ai_failure_handled', 'spam', 'is_spam', 'ended_at_source',
+                                      'reconcile_attempts', 'reconcile_claimed_at', 'reconcile_status'))
+                    || case when external_call_id is not null and outcome_at is null
+                                 and (metadata ->> 'awaiting_report' = 'true' or ended_at is null)
+                            then jsonb_build_object('reconcile_attempts', 6, 'reconcile_status', 'erased') else '{}'::jsonb end
    where$o$, ''))) / length($o$  update public.calls set escalation_reason = null, outcome_note = null, failure_context = null,
+         failure_reason = case when failure_reason is null then null else '[removed]' end,
+         -- only the keys the call triggers and reconciliation read; a call still waiting for its report is closed for
+         -- reconciliation, so the provider's copy is never fetched and written back
          metadata = (select coalesce(jsonb_object_agg(e.key, e.value), '{}'::jsonb) from jsonb_each(metadata) e
-                      where e.key in ('ended_reason', 'awaiting_report', 'ai_failure_handled', 'spam', 'is_spam', 'ended_at_source'))
+                      where e.key in ('ended_reason', 'awaiting_report', 'ai_failure_handled', 'spam', 'is_spam', 'ended_at_source',
+                                      'reconcile_attempts', 'reconcile_claimed_at', 'reconcile_status'))
+                    || case when external_call_id is not null and outcome_at is null
+                                 and (metadata ->> 'awaiting_report' = 'true' or ended_at is null)
+                            then jsonb_build_object('reconcile_attempts', 6, 'reconcile_status', 'erased') else '{}'::jsonb end
    where$o$) <> 1 then raise exception 'ROLLBACK_DRIFT: public.zella_erase_customer_records(uuid,uuid) block not found once'; end if;
     d := replace(d, $o$  update public.calls set escalation_reason = null, outcome_note = null, failure_context = null,
+         failure_reason = case when failure_reason is null then null else '[removed]' end,
+         -- only the keys the call triggers and reconciliation read; a call still waiting for its report is closed for
+         -- reconciliation, so the provider's copy is never fetched and written back
          metadata = (select coalesce(jsonb_object_agg(e.key, e.value), '{}'::jsonb) from jsonb_each(metadata) e
-                      where e.key in ('ended_reason', 'awaiting_report', 'ai_failure_handled', 'spam', 'is_spam', 'ended_at_source'))
-   where$o$, $n$  update public.calls set escalation_reason = null, outcome_note = null, failure_context = null where$n$);
-    if md5(d) <> jsonb_build_object('1a0b86f48cd505ce5375a77c2b2d040e', 'b083380f8c395fb6af957e9adec28a81') ->> v then raise exception 'ROLLBACK_DRIFT: unexpected new public.zella_erase_customer_records(uuid,uuid) definition'; end if;
+                      where e.key in ('ended_reason', 'awaiting_report', 'ai_failure_handled', 'spam', 'is_spam', 'ended_at_source',
+                                      'reconcile_attempts', 'reconcile_claimed_at', 'reconcile_status'))
+                    || case when external_call_id is not null and outcome_at is null
+                                 and (metadata ->> 'awaiting_report' = 'true' or ended_at is null)
+                            then jsonb_build_object('reconcile_attempts', 6, 'reconcile_status', 'erased') else '{}'::jsonb end
+   where$o$, $n$  update public.calls set escalation_reason = null, outcome_note = null, failure_context = null,
+         failure_reason = case when failure_reason is null then null else '[removed]' end
+   where$n$);
+    if md5(d) <> jsonb_build_object('4e2b72fb2e4109e37d42954571595e7f', '76f117f5b404341d4e47383b8dcab442') ->> v then raise exception 'ROLLBACK_DRIFT: unexpected new public.zella_erase_customer_records(uuid,uuid) definition'; end if;
     execute d;
-    if md5(pg_get_functiondef('public.zella_erase_customer_records(uuid,uuid)'::regprocedure)) <> jsonb_build_object('1a0b86f48cd505ce5375a77c2b2d040e', 'b083380f8c395fb6af957e9adec28a81') ->> v then raise exception 'ROLLBACK_DRIFT: stored public.zella_erase_customer_records(uuid,uuid) differs'; end if;
+    if md5(pg_get_functiondef('public.zella_erase_customer_records(uuid,uuid)'::regprocedure)) <> jsonb_build_object('4e2b72fb2e4109e37d42954571595e7f', '76f117f5b404341d4e47383b8dcab442') ->> v then raise exception 'ROLLBACK_DRIFT: stored public.zella_erase_customer_records(uuid,uuid) differs'; end if;
   end if;
   -- change public.zella_erase_customer(uuid,uuid) (skipped when it is already this file's version)
   d := pg_get_functiondef('public.zella_erase_customer(uuid,uuid)'::regprocedure); v := md5(d);

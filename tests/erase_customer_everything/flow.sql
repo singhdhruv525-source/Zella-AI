@@ -21,9 +21,9 @@ language plpgsql as $$
 declare call_id uuid; conv uuid; appt uuid; rec uuid; cb uuid; chg uuid; spam uuid; em uuid; plan uuid; x uuid; ext text := 'ext-' || who;
 begin
   insert into public.calls (business_id, customer_id, direction, status, from_number, to_number, transcript, summary, recording_url,
-                            external_call_id, escalation_reason, outcome_note, failure_context)
+                            external_call_id, escalation_reason, outcome_note, failure_context, failure_reason)
     values (biz, cust, 'inbound', 'completed', phone, '+15555550199', m || ' transcript', m || ' summary', 'https://example.com/' || m,
-            ext, m || ' escalation', m || ' outcome note', jsonb_build_object('said', m)) returning id into call_id;
+            ext, m || ' escalation', m || ' outcome note', jsonb_build_object('said', m), m || ' failure') returning id into call_id;
   perform pg_temp.reg('calls', 'id', call_id::text, who);
   insert into public.conversations (business_id, customer_id, channel, subject) values (biz, cust, 'sms', m || ' subject') returning id into conv;
   perform pg_temp.reg('conversations', 'id', conv::text, who);
@@ -39,6 +39,14 @@ begin
   insert into public.callbacks (business_id, customer_id, call_id, reason, contact_number, summary, note)
     values (biz, cust, call_id, 'requested', phone, m || ' callback', m || ' note') returning id into cb;
   perform pg_temp.reg('callbacks', 'id', cb::text, who);
+  -- a finished callback with a free text outcome (zella_stop_callbacks_for stores its p_reason there)
+  insert into public.callbacks (business_id, customer_id, call_id, reason, status, outcome)
+    values (biz, cust, call_id, 'requested', 'completed', m || ' said stop') returning id into x;
+  perform pg_temp.reg('callbacks', 'id', x::text, who);
+  -- a second callback whose outcome is a code: kept (statuses and codes stay, D-139)
+  insert into public.callbacks (business_id, customer_id, call_id, reason, status, outcome)
+    values (biz, cust, call_id, 'requested', 'cancelled', 'do_not_contact') returning id into x;
+  perform pg_temp.reg('callbacks', 'id', x::text, who);
   insert into public.customer_charges (business_id, customer_id, kind, number, description, amount_minor, currency, status, record_id)
     values (biz, cust, 'invoice', 'INV-' || who, m || ' invoice', 12345, 'USD', 'paid', rec) returning id into chg;
   perform pg_temp.reg('customer_charges', 'id', chg::text, who);
@@ -128,8 +136,8 @@ begin
   perform pg_temp.reg('ai_response_samples', 'id', x::text, who);
   insert into public.store_lookup_guards (business_id, provider_call_id, caller_number) values (biz, ext, phone);
   perform pg_temp.reg('store_lookup_guards', 'provider_call_id', ext, who);
-  insert into public.callback_attempts (callback_id, business_id, attempt_no, outcome, notes, initiated_by)
-    values (cb, biz, 1, 'no_answer', m || ' attempt', 'staff') returning id into x;
+  insert into public.callback_attempts (callback_id, business_id, attempt_no, outcome, notes, error, initiated_by)
+    values (cb, biz, 1, 'no_answer', m || ' attempt', m || ' provider error', 'staff') returning id into x;
   perform pg_temp.reg('callback_attempts', 'id', x::text, who);
   insert into public.crm_record_events (business_id, record_id, kind, detail) values (biz, rec, 'note', m || ' event') returning id into x;
   perform pg_temp.reg('crm_record_events', 'id', x::text, who);
@@ -247,7 +255,8 @@ begin
   end;
   -- the request is fulfilled as the owner, through the API role
   execute 'set local role authenticated';
-  perform public.zella_fulfil_data_rights_request(current_setting('zer.erasure')::uuid);
+  -- with a note: the done erasure record keeps no free text (D-139)
+  perform public.zella_fulfil_data_rights_request(current_setting('zer.erasure')::uuid, 'TARGETSECRET verified by phone');
   execute 'reset role';
 end $$;
 
@@ -303,6 +312,13 @@ begin
   if not exists (select 1 from public.record_inspections i join public.crm_records r on r.id = i.record_id where r.customer_id = target
                    and i.items = '[{"label": "Brakes", "result": "pass"}, {"label": "Lights", "result": "fail"}]'::jsonb) then
     raise exception 'TEST_FAIL: inspection items lost their order or their results';
+  end if;
+  if not exists (select 1 from public.callbacks where customer_id = target and outcome = 'do_not_contact' and status = 'cancelled')
+     or not exists (select 1 from public.callbacks where customer_id = target and outcome = '[removed]') then
+    raise exception 'TEST_FAIL: a callback outcome code was not kept, or a free text outcome was not removed';
+  end if;
+  if not exists (select 1 from public.calls where customer_id = target and failure_reason = '[removed]') then
+    raise exception 'TEST_FAIL: the failed call lost its failure marker';
   end if;
   if not exists (select 1 from public.customers where id = target and first_name = 'Deleted' and status = 'archived' and do_not_contact) then
     raise exception 'TEST_FAIL: the customer was not erased';
