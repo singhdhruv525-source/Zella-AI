@@ -740,7 +740,7 @@ most often needed:
 - **D-83, emergencies outside transfer hours (owner, 4 Dec 2026):** when a business has passing calls to a person
   switched on but it is outside its transfer hours (closed) and a caller reports an emergency, the AI still tries to
   pass the call to the business's on-call person. If nobody answers, the business is alerted by the emergency alert
-  email (always sent), the pop-up in the app and the CRM, and one callback. When passing calls is off, an emergency is
+  email (a business can't turn it off; while `email_live` is off it is only a dry run, so the pop-up and the callback are the alert), the pop-up in the app and the CRM, and one callback. When passing calls is off, an emergency is
   never transferred (D-81, unchanged). This is how the receptionist handles emergencies under `AI-4` and `AI-20`.
   Recorded in `docs/ARCHITECTURE.md` (D-83, §23.1f) and `docs/PRODUCT.md` (Reports emergencies).
 - **D-84, business data exports (owner, 4 Dec 2026):** a business exporting its own data gets everything, including
