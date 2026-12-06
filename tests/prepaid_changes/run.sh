@@ -643,6 +643,45 @@ evt customer.subscription.pending_update_expired '{"id":"sub_EX","object":"subsc
   && ok "the pending update expires unpaid: the change failed, the credit stays at the unchanged \$1,099 total, no correction runs (#689 A7.3)" \
   || bad "EX $(kept "$BEX") $(q "select status from public.billing_plan_changes where id = '$CEX'")"
 
+# ---- CodeAnt on #708, 6 Dec [P1]: a released change whose reply was lost past Stripe's idempotency window may have taken
+# effect at Stripe; it stays unresolved: the next held change is not released and the credit is not re-created, and one
+# urgent alert asks a person to reconcile it. (A definite refusal still frees the queue: test J.)
+BLU=$(newbiz Lucuma LU '5 days'); srv "select public.zella_prepaid_bill_sweep(50)" > /dev/null; chain "$BLU" LU 109900
+CLU=$(upgrade "$BLU" LU); confirm "$BLU" "$CLU" > /dev/null; xgate "$BLU" LU > /dev/null
+sent "$BLU" prepay_credit_delete ii_LUC '{"deleted":true}' > /dev/null
+[ "$(ncmd "$BLU" upgrade)/$(ncmd "$BLU" extra_update)" = "1/0" ] || bad "LU setup $(ncmd "$BLU" upgrade) $(ncmd "$BLU" extra_update)"
+[ "$(lost "$BLU" upgrade)" = held ] || bad "LU lost setup"
+srv "select public.zella_prepaid_bill_sweep(50)" > /dev/null; srv "select public.zella_prepaid_bill_sweep(50)" > /dev/null
+[ "$(ncmd "$BLU" extra_update)/$(ncmd "$BLU" prepay_credit_r)/$(nalert "$BLU" prepaid_change_unknown)/$(q "select occurrences from public.platform_alerts where kind = 'prepaid_change_unknown' and business_id = '$BLU'")" = "0/0/1/1" ] \
+  && ok "a released change whose reply was lost: the next change is not released and the credit not re-created; one urgent alert for a person (CodeAnt on #708)" \
+  || bad "LU $(ncmd "$BLU" extra_update) $(ncmd "$BLU" prepay_credit_r) $(nalert "$BLU" prepaid_change_unknown)"
+# ---- CodeAnt on #708, 5 Dec 18:39 [P1]: a top-up item waiting to be resent (its last attempt a 5xx or timeout) may exist at
+# Stripe: neither the withdrawal (TY) nor a later change that makes the top-up unneeded (TZ) cancels it and deletes the
+# draft; the resend reconciles it with its key, and its answer then removes the draft and, the item now known, the item
+BTY=$(newbiz Tsuga TY '5 days'); topup_to "$BTY" TY draft; BTZ=$(newbiz Torreya TZ '5 days'); topup_to "$BTZ" TZ draft
+retry_sending "$BTY" prepay_topup_item 'api_error: An unknown error occurred'; retry_sending "$BTZ" prepay_topup_item 'api_error: An unknown error occurred'
+q "update public.subscriptions set metadata = metadata || '{\"cancel_at_period_end\":true}' where business_id = '$BTY'" > /dev/null
+[ "$(cmd "$BTY" prepay_topup_item status)/$(ncmd "$BTY" prepay_draft_delete)" = "retry_wait/0" ] \
+  && ok "a withdrawal while the top-up item waits to be resent: the item is not cancelled and the draft not deleted (CodeAnt on #708)" \
+  || bad "TY wait $(cmd "$BTY" prepay_topup_item status) $(ncmd "$BTY" prepay_draft_delete)"
+q "update public.billing_outbox set next_attempt_at = now() where business_id = '$BTY' and kind = 'prepay_topup_item'" > /dev/null
+IT=$(q "select id from public.zella_billing_outbox_claim(1, (select id from public.billing_outbox where business_id = '$BTY' and kind = 'prepay_topup_item'))")
+q "select public.zella_billing_outbox_result('$IT', true, 'ii_TYT', '{\"id\":\"ii_TYT\",\"amount\":20000,\"invoice\":\"in_TYT\",\"livemode\":false}', null, false, false, (select attempts from public.billing_outbox where id = '$IT'))" > /dev/null
+[ "$(bill "$BTY" topup_item_id)/$(cmd "$BTY" prepay_draft_delete "method || ' ' || path")" = "ii_TYT/DELETE /v1/invoices/in_TYT" ] \
+  && ok "then the resend's answer records the item and the draft is deleted (its item after it)" || bad "TY after $(bill "$BTY" "coalesce(topup_item_id, '-')") $(ncmd "$BTY" prepay_draft_delete)"
+TZP=$(q "insert into public.business_plans select (jsonb_populate_record(null::public.business_plans, to_jsonb(p) || jsonb_build_object('id', gen_random_uuid(),
+     'version', p.version + 1, 'idempotency_key', 'g23tz-' || p.id, 'price_cents', 109900))).* from public.business_plans p where p.business_id = '$BTZ' order by version desc limit 1 returning id")
+q "select public.zella_stripe_link_add('price_TZ0', 'price', '$BTZ', false, 'plan_price', '$TZP', 109900)" > /dev/null
+TZD=$(q "insert into public.billing_plan_changes (business_id, subscription_id, from_plan_id, to_plan_id, direction, status, created_by, reason)
+        select '$BTZ', s.id, (select id from public.business_plans where business_id = '$BTZ' and id <> '$TZP' order by version desc limit 1), '$TZP', 'down', 'preparing', '${U}07', 'Test downgrade'
+          from public.subscriptions s where s.business_id = '$BTZ' returning id")
+q "select public.zella_billing_outbox_add('$BTZ', 'schedule', 'downgrade:$TZD:phases', 'POST', '/v1/subscription_schedules/sub_sched_TZ', '{}', 'plan_change', '$TZD')" > /dev/null
+sent "$BTZ" schedule sub_sched_TZ '{}' > /dev/null
+sent "$BTZ" prepay_credit_delete ii_TZR2 '{"deleted":true}' > /dev/null; sent "$BTZ" prepay_credit_r ii_TZR3 '{"invoice":null}' > /dev/null
+[ "$(cmd "$BTZ" prepay_topup_item status)/$(ncmd "$BTZ" prepay_draft_delete)" = "retry_wait/0" ] \
+  && ok "a later change makes the top-up unneeded while its item waits to be resent: the item is not cancelled and the draft not deleted (CodeAnt on #708)" \
+  || bad "TZ wait $(cmd "$BTZ" prepay_topup_item status) $(ncmd "$BTZ" prepay_draft_delete) $(bill "$BTZ" "topup_state || '|' || coalesce(total_minor::text, '-')")"
+
 # ---- server only, and the rollback guard
 while read -r f; do
   [ "$(q "select has_function_privilege('authenticated', '$f', 'execute') or has_function_privilege('anon', '$f', 'execute')")" = f ] || bad "callable by a person: $f"

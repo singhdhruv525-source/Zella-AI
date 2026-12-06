@@ -2648,7 +2648,9 @@ removed when the business leaves by the answer of its step on its way, never on 
 draft delete refused after a lost finalize followed by the void), and a top-up paid before our void answered raises the
 urgent refund alert for the amount no longer needed. A change already released but never at Stripe when the business
 leaves is cancelled like a held one; one whose last result is unknown is resent with its key, never cancelled blind,
-with the urgent alert `prepaid_change_uncertain`; the service stays on (owner, 5 Dec 2026; BIL-4). Billing it again
+with the urgent alert `prepaid_change_uncertain`; a released change whose reply was lost past Stripe's idempotency
+window is never taken as answered (the next change and the credit wait, urgent alert `prepaid_change_unknown`), and a
+top-up step waiting to be resent is never cancelled before its answer removes the top-up; the service stays on (owner, 5 Dec 2026; BIL-4). Billing it again
 and keeping the new plan's allowances until it is paid is G-38, a go-live blocker; until then each renewal with an
 owed top-up raises "Owed top-up at renewal: G-38 not built". A later change that brings the total back to what the bill
 paid clears an owed top-up (`void`, the amount, audit row and alert kept as history, the alert resolved). Inside the last hour the renewal invoice carries the difference, and one that

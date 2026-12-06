@@ -119,7 +119,7 @@ declare s text; d text;
     "public.zella_stripe_after_prepay_void(billing_outbox)": ["f201bda9b3c1e7fca274436ed9ef303f", "3da7067218cd419e529469e959bf5ed5"],
     "public.zella_prepaid_email_facts(billing_invoices)": ["fed7cf8ef8a95e2b079c295d800d6319", "73eb6c87cdf9138d8652da30ebce9767"],
     "public.zella_prepaid_bill_sweep(integer)": ["479f30f2a95bae70e266516e2b8569bb", "342765c43209e1c76de15a43f5a7c62a"],
-    "public.zella_prepaid_bill_withdraw(uuid,text)": ["70acb6259c08c947543405cd02ed150d", "527f2e63508497039ef08e1f1132b069"],
+    "public.zella_prepaid_bill_withdraw(uuid,text)": ["70acb6259c08c947543405cd02ed150d", "32b30c3e55ff07b749f9016569050032"],
     "public.zella_stripe_after_prepay_draft_delete(billing_outbox)": ["db475224df1d75eb26e5c4f5538a88bd", "eea60832e4802dd81e5c08603fc12c10"],
     "public.zella_stripe_after_prepay_item_delete(billing_outbox)": ["706dda3ebe8085d680681fbf19134109", "653918dc7d82451f9c150f3a52b69169"]
   }';
@@ -131,7 +131,7 @@ declare s text; d text;
     "public.zella_prepaid_bill_step(uuid)": "569583ae824152ce31dbd59e16088849",
     "public.zella_prepaid_change_gate(uuid,text,text,text,text,jsonb,text,uuid)": "59df5568bf62022bfa5bb4d91621408c",
     "public.zella_prepaid_change_paid(uuid,text,uuid)": "e2ce8e64626d5fe4f873fa2537730128",
-    "public.zella_prepaid_changes_tick(uuid)": "a13668a9647c74bd743cea7c95cc3726",
+    "public.zella_prepaid_changes_tick(uuid)": "1d3ef5c08cc25213e6456c960f889ed5",
     "public.zella_prepaid_correct(uuid)": "790a42e0072c91cd12a03ff4cd9f6b9b",
     "public.zella_prepaid_credit_again(uuid)": "ec63b73ab07b8b7d3057f6acd217c94a",
     "public.zella_prepaid_credit_delete(uuid)": "6c86fa1847657ec959d883fc4c9950b5",
@@ -512,8 +512,18 @@ begin
   -- one, and only while no released change's command is still on its way (pending, sending or retry_wait), so two
   -- updates of the same Stripe subscription are never in flight together. The next is released by the tick its
   -- after-send runs (zella_prepaid_after_change); a refused one frees it through the sweep.
+  -- a released change whose reply was lost past Stripe's idempotency window may have taken effect: it stays unresolved
+  -- until a person reconciles it (one urgent alert), never taken as answered; a definite refusal frees the queue
+  -- (CodeAnt on #708, 6 Dec)
+  for e in select x from jsonb_array_elements(b.waiting_changes) x join public.billing_outbox o on o.idempotency_key = x ->> 'key'
+            where (x ->> 'sent')::boolean and o.status = 'held' and o.error = 'reply lost after Stripe''s idempotency window'
+              and not exists (select 1 from public.platform_alerts a where a.kind = 'prepaid_change_unknown' and a.business_id = b.business_id
+                                and a.dedupe_key = 'prepaid_change_unknown:' || (x ->> 'key')) loop
+    perform public.zella_platform_alert('prepaid_change_unknown', 'A plan change may have reached Stripe: a person checks it before the credit comes back',
+      (e ->> 'kind') || ' ' || (e ->> 'key') || ': its reply was lost; the next change and the credit wait', 'urgent', b.business_id, 'prepaid_change_unknown:' || (e ->> 'key'));
+  end loop;
   v_free := v_free and not exists (select 1 from jsonb_array_elements(b.waiting_changes) x join public.billing_outbox o on o.idempotency_key = x ->> 'key'
-                                     where (x ->> 'sent')::boolean and o.status in ('pending', 'sending', 'retry_wait'));
+                                     where (x ->> 'sent')::boolean and (o.status in ('pending', 'sending', 'retry_wait') or (o.status = 'held' and o.error = 'reply lost after Stripe''s idempotency window')));
   for e in select * from jsonb_array_elements(b.waiting_changes) loop
     if not (e ->> 'sent')::boolean and v_free and v_out <> 'released' then
       perform public.zella_billing_outbox_add(b.business_id, e ->> 'kind', e ->> 'key', e ->> 'method', e ->> 'path', e -> 'body', e ->> 'local_kind', (e ->> 'local_id')::uuid);
@@ -536,7 +546,7 @@ begin
       -- every change sent and answered by Stripe (its invoice exists, or it was refused) before the credit comes back
       if exists (select 1 from jsonb_array_elements(b.waiting_changes) x
                    where (not (x ->> 'sent')::boolean or exists (select 1 from public.billing_outbox o where o.idempotency_key = x ->> 'key'
-                                                                 and o.status in ('pending', 'sending', 'retry_wait')))) then
+                                                                 and (o.status in ('pending', 'sending', 'retry_wait') or (o.status = 'held' and o.error = 'reply lost after Stripe''s idempotency window'))))) then
         return 'replacing';
       end if;
       if b.credit_status = 'deleted' then
@@ -601,9 +611,12 @@ begin
   -- 3a. an unpaid top-up the period no longer needs is withdrawn, never left payable (CodeAnt on #708): its waiting
   -- commands are cancelled; not made yet -> void; a draft -> deleted (then its item); open -> voided
   if b.status = 'paid' and public.zella_prepaid_topup_unneeded(b) then
+    -- a step never sent is cancelled; one waiting to be resent or held as lost may have reached Stripe: it finishes first
     update public.billing_outbox set status = 'cancelled', updated_at = now()
-     where local_kind = 'prepaid_bill' and local_id = b.id and status in ('pending', 'retry_wait') and kind in ('prepay_topup_invoice', 'prepay_topup_item', 'prepay_topup_finalize');
-    if not exists (select 1 from public.billing_outbox o where o.local_kind = 'prepaid_bill' and o.local_id = b.id and o.status = 'sending'
+     where local_kind = 'prepaid_bill' and local_id = b.id and status = 'pending' and kind in ('prepay_topup_invoice', 'prepay_topup_item', 'prepay_topup_finalize');
+    if not exists (select 1 from public.billing_outbox o where o.local_kind = 'prepaid_bill' and o.local_id = b.id
+                     and (o.status in ('sending', 'retry_wait') or (o.status = 'held' and o.error = 'reply lost after Stripe''s idempotency window'
+                                                   and o.kind in ('prepay_topup_invoice', 'prepay_topup_item')))
                      and o.kind in ('prepay_topup_invoice', 'prepay_topup_item', 'prepay_topup_finalize')) then
       -- one audit record per real change (DB-13): written only when the void, or the delete or void command, is new; a
       -- later tick while that command is still pending changes nothing and writes nothing
@@ -1194,16 +1207,22 @@ begin
   if p_reason not in ('autopay_on', 'cancel', 'subscription_ended') then raise exception 'INVALID_INPUT'; end if;
   select * into b from public.prepaid_bills where id = p_bill for update;
   if b.id is null or b.status in ('voiding', 'void', 'failed') or b.credit_status = 'applied' then return 'none'; end if;
+  -- a top-up step waiting to be resent (its last attempt a 5xx or timeout) may have reached Stripe: it is never cancelled
+  -- blind; its resend with the same key reconciles it and its answer removes the top-up. A lost invoice or item reply
+  -- leaves something we can't name, so the cleanup waits for a person (the sweep's alert); a lost finalize is settled by
+  -- the draft delete (refused when finalized: then the void) (CodeAnt on #708)
   update public.billing_outbox set status = 'cancelled', updated_at = now()
-   where local_kind = 'prepaid_bill' and local_id = b.id and status in ('pending', 'retry_wait')
-     and kind in ('prepay_credit_r', 'prepay_topup_invoice', 'prepay_topup_item', 'prepay_topup_finalize');
+   where local_kind = 'prepaid_bill' and local_id = b.id
+     and ((status in ('pending', 'retry_wait') and kind = 'prepay_credit_r')
+          or (status = 'pending' and kind in ('prepay_topup_invoice', 'prepay_topup_item', 'prepay_topup_finalize')));
   if b.paid_at is not null then
     if p_reason = 'autopay_on' then return 'kept'; end if;
     if b.credit_status = 'placed' then perform public.zella_prepaid_credit_delete(b.id); end if;
     -- an unpaid top-up is never left payable; while one of its steps is on its way its state may still change, so that
     -- step's answer removes it (the after-sends below; CodeAnt round 12 on #708), never a delete on a stale state
     if b.topup_state in ('draft', 'open') and b.topup_paid_at is null
-       and not exists (select 1 from public.billing_outbox o where o.local_kind = 'prepaid_bill' and o.local_id = b.id and o.status = 'sending'
+       and not exists (select 1 from public.billing_outbox o where o.local_kind = 'prepaid_bill' and o.local_id = b.id and (o.status in ('sending', 'retry_wait') or (o.status = 'held' and o.error = 'reply lost after Stripe''s idempotency window'
+                                                   and o.kind in ('prepay_topup_invoice', 'prepay_topup_item')))
                          and o.kind in ('prepay_topup_invoice', 'prepay_topup_item', 'prepay_topup_finalize')) then
       perform public.zella_billing_outbox_add(b.business_id, case when b.topup_state = 'draft' then 'prepay_draft_delete' else 'prepay_void' end,
         case when b.topup_state = 'draft' then 'prepay_draft_delete:' else 'prepay_void:' end || b.topup_invoice_id,
@@ -1433,7 +1452,7 @@ declare s text; m text; v_bad text := '';
     "public.zella_prepaid_open_held(uuid)": "454579d271a54158fa3ff497656b76d0", "public.zella_prepaid_failed(billing_outbox)": "7d35f79c53faec62faf0e1ce41db995f",
     "public.zella_stripe_after_prepay_credit_r(billing_outbox)": "fa2ead962b944018938fdf7130a5984e", "public.zella_stripe_after_prepay_void(billing_outbox)": "3da7067218cd419e529469e959bf5ed5",
     "public.zella_prepaid_email_facts(billing_invoices)": "73eb6c87cdf9138d8652da30ebce9767", "public.zella_prepaid_bill_sweep(integer)": "342765c43209e1c76de15a43f5a7c62a",
-    "public.zella_prepaid_bill_withdraw(uuid,text)": "527f2e63508497039ef08e1f1132b069",
+    "public.zella_prepaid_bill_withdraw(uuid,text)": "32b30c3e55ff07b749f9016569050032",
     "public.zella_stripe_after_prepay_draft_delete(billing_outbox)": "eea60832e4802dd81e5c08603fc12c10", "public.zella_stripe_after_prepay_item_delete(billing_outbox)": "653918dc7d82451f9c150f3a52b69169"
   }';
 begin

@@ -763,6 +763,9 @@ most often needed:
   way when the business leaves (finalized: void; refused draft delete after a lost finalize: void); a top-up paid before
   our void raises the refund alert; a released change never at Stripe is cancelled on leaving, one with an unknown
   result is resent and alerted (`prepaid_change_uncertain`), never cancelled blind (ARC-4).
+  CodeAnt on #708 (5 Dec 18:39, 6 Dec): a released change whose reply was lost stays unresolved (the next change and the
+  credit wait; urgent alert `prepaid_change_unknown`); a top-up step waiting to be resent is never cancelled by a
+  withdrawal or an unneeded top-up (its answer removes the top-up); a lost invoice or item step waits for a person.
 - **Callbacks: at most 2 attempts (owner, 5 Dec 2026, PL2, D-103):** every business, now (`COM-4`). Missed-call and
   new-lead callbacks offer 1 or 2 tries (web, `owner-provision-business`, the database); a 3 from an industry default or
   an older app is saved as 2; `callbacks.max_attempts` defaults to 2 and is kept at 2 or less by a trigger (also when a
