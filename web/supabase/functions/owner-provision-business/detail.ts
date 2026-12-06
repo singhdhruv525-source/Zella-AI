@@ -60,6 +60,7 @@ export const DETAIL_PERMISSIONS: Record<string, string> = {
   invitation_cancel: "businesses.manage",   // BIZ-21 (CANCEL_PERMISSION): needs the owner's approval to deploy
   member_set_status: MEMBER_SUPPORT_PERMISSION,   // UI-06 part c: needs the owner's approval to deploy
   member_mfa_reset: MEMBER_SUPPORT_PERMISSION,   // UI-06 part d: needs the owner's approval to deploy
+  member_set_role: MEMBER_SUPPORT_PERMISSION,   // #169 rebuild R7 (D-115): needs the owner's approval to deploy
   business_pack_catalog: "billing.view",   // CFG-22
   business_pack_grant: "billing.manage",   // CFG-22: needs the owner's approval to deploy; each real grant too
 };
@@ -81,6 +82,36 @@ export function packGrantError(message: string | undefined): [string, number] | 
 // ---- Owner invitations (BIZ-21; lane E defaults, owner can change; needs approval before deploy) ----
 // Resend is refused for RESEND_COOLDOWN_MINUTES after the last invitation actually went out (invited_at is set only on
 // a successful send, so a failed send can be retried at once). Cancelling needs a reason.
+// #169 rebuild R7: what zella_admin_member_set_role's refusals mean (sql/zella_admin_member_role.sql). D-115: owners
+// are made and changed only through ownership transfer.
+export const MEMBER_ROLES = ["admin", "manager", "staff", "viewer"] as const;
+export const MEMBER_ROLE_ERRORS: Record<string, [string, number]> = {
+  OWNER_NOT_HERE: ["An owner can't be made or changed here. That needs an ownership transfer. Nothing was changed.", 409],
+  BAD_ROLE: ["Choose Admin, Manager, Staff or Viewer.", 400],
+  // L2 (owner, 5 Dec 2026, replaces D-115 for this path): only the business owner makes someone an Admin (REQ-LC-06)
+  ADMIN_OWNER_ONLY: ["Only the business owner can make someone an Admin or change an Admin's role. Nothing was changed.", 403],
+  REASON_REQUIRED: ["Give a reason of 10 to 300 characters.", 400],
+  STALE: ["This member's role changed meanwhile. Reload the page to see it. Nothing was changed.", 409],
+  NO_CHANGE: ["This member already has that role. Nothing was changed.", 409],
+  NOT_MEMBER: ["This person isn't a member of this business anymore. Reload the page. Nothing was changed.", 404],
+  NOT_FOUND: ["This business wasn't found. Nothing was changed.", 404],
+  NOT_ALLOWED: ["Your admin role doesn't allow changing a member's role. Nothing was changed.", 403],
+  // accepting it would give a member who isn't active the invitation's role back (zella_accept_my_invitations)
+  OPEN_INVITATION: ["This person has an open invitation to this business, and accepting it would bring back the invitation's role. Cancel the invitation first. Nothing was changed.", 409],
+};
+// the design system: never "database update" on screens
+export const ROLE_CHANGE_MISSING = "Changing a member's role isn't available yet. Nothing was changed.";
+export const STALE_PAGE = "This page is out of date. Reload the page and try again. Nothing was changed.";
+// SEC-18: raising a role is a sensitive action and needs a second confirmation, the pop-up's check box. The order is
+// the rulebook's role ladder (TEN-9). A role the page showed that isn't on the ladder counts as a raise, so the check is
+// never skipped by a strange value.
+const ROLE_RANK: Record<string, number> = { viewer: 1, staff: 2, manager: 3, admin: 4 };
+export function isRoleRaise(from: string, to: string): boolean {
+  const a = ROLE_RANK[from], b = ROLE_RANK[to];
+  return a === undefined || b === undefined || b > a;
+}
+export const RAISE_CHECK_NEEDED = "Raising a role needs the check box ticked: confirm the business owner asked for it. Nothing was changed.";
+
 export const RESEND_COOLDOWN_MINUTES = 5;
 export const CANCEL_PERMISSION = "businesses.manage";
 export const CANCEL_REASON = { min: 10, max: 300 };
@@ -224,6 +255,39 @@ export function detailHandlers(admin: SupabaseClient, fields: Row, k: DetailKit,
       const out = (data ?? {}) as Row;
       return { businessId, userId: memberId, role: out.role ?? null, before: out.before ?? expected, status: next, reason };
     },
+    // #169 rebuild R7 (D-115): change one member's role (admin, manager, staff or viewer), with a reason, from the role
+    // the page showed. The database checks the admin again, holds the business's members, refuses owners and writes
+    // member.role_changed in the same transaction (sql/zella_admin_member_role.sql).
+    member_set_role: async () => {
+      const businessId = k.requireId(fields.businessId);
+      const memberId = k.requireId(fields.userId, "member");
+      const next = k.text(fields.role, 20);
+      const expected = k.text(fields.expected, 20);
+      // read past 300 UTF-16 units so a long reason in emoji isn't cut mid character; checked in characters below
+      const reason = k.text(fields.reason, 1201);
+      if (next === "owner") throw new k.InputError(...MEMBER_ROLE_ERRORS.OWNER_NOT_HERE);
+      if (!(MEMBER_ROLES as readonly string[]).includes(next)) throw new k.InputError(...MEMBER_ROLE_ERRORS.BAD_ROLE);
+      // and only they change an Admin's role, down included (owner, 5 Dec 2026); the database checks the real role again
+      if (next === "admin" || expected === "admin") throw new k.InputError(...MEMBER_ROLE_ERRORS.ADMIN_OWNER_ONLY);
+      // 10 to 300 characters as the database counts them (code points: an emoji is one, not two), CodeAnt nitpick
+      const chars = [...reason].length;
+      if (chars < 10 || chars > 300) throw new k.InputError(...MEMBER_ROLE_ERRORS.REASON_REQUIRED);
+      if (!expected) throw new k.InputError(STALE_PAGE, 409);
+      // only a real true counts as the second confirmation (SEC-18)
+      if (isRoleRaise(expected, next) && fields.raiseChecked !== true) throw new k.InputError(RAISE_CHECK_NEEDED, 400);
+      const { data, error } = await admin.rpc("zella_admin_member_set_role", {
+        p_actor: userId, p_business: businessId, p_user: memberId, p_role: next, p_expected: expected, p_reason: reason,
+      });
+      if (error) {
+        const m = error.message ?? "";
+        const code = Object.keys(MEMBER_ROLE_ERRORS).find((c) => new RegExp(`(^|\\W)${c}(\\W|$)`).test(m));
+        if (code) throw new k.InputError(...MEMBER_ROLE_ERRORS[code]);
+        if (error.code === "PGRST202" || /zella_admin_member_set_role/.test(m)) throw new k.InputError(ROLE_CHANGE_MISSING, 503);
+        throw error;
+      }
+      const out = (data ?? {}) as Row;
+      return { businessId, userId: memberId, role: out.role ?? next, before: out.before ?? expected, status: out.status ?? null };
+    },
     // BIZ-21: cancel the owner's open invitation. The link stops working (zella_accept_my_invitations only accepts an
     // open one) and the invited owner seat is removed, so inviting the same person again works.
     invitation_cancel: async () => {
@@ -287,6 +351,7 @@ export function detailHandlers(admin: SupabaseClient, fields: Row, k: DetailKit,
     business_pack_grant: () => null,   // zella_admin_pack_grant records billing.pack_granted itself
     member_mfa_reset: () => null,   // recorded before anything was removed
     member_set_status: () => null,   // zella_admin_member_set_status writes member.suspended / member.reactivated itself
+    member_set_role: () => null,   // zella_admin_member_set_role writes member.role_changed itself
     invitation_cancel: (r) => ({
       action: "invitation.revoked", business_id: r.businessId as string, entity_type: "business_invitation", entity_id: r.invitationId as string,
       old_data: { status: r.before ?? null }, new_data: { status: "revoked", reason: r.reason ?? null, seat_removed: r.seatRemoved ?? false, email: mask(r.email) },
