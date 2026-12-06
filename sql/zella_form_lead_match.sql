@@ -157,7 +157,7 @@ begin
   if (to_regprocedure('public.zella_form_lead_review(uuid,text,text,text,text,text,text,jsonb,jsonb)') is not null
       and md5(pg_get_functiondef(to_regprocedure('public.zella_form_lead_review(uuid,text,text,text,text,text,text,jsonb,jsonb)'))) <> '0cefb30d23e895477d903e91e10b64ae')
      or (to_regprocedure('public.zella_form_consent_confirm_trg()') is not null
-      and md5(pg_get_functiondef(to_regprocedure('public.zella_form_consent_confirm_trg()'))) <> 'a8ed854e619685b48fdb76f61c4b6f33')
+      and md5(pg_get_functiondef(to_regprocedure('public.zella_form_consent_confirm_trg()'))) <> '8a8bd8e67383218b8310fc88eecf0cff')
      or exists (select 1 from pg_trigger where tgrelid = 'public.duplicate_reviews'::regclass and tgname = 'zella_form_consent_confirm'
                   and pg_get_triggerdef(oid) <> 'CREATE TRIGGER zella_form_consent_confirm AFTER UPDATE OF status ON public.duplicate_reviews FOR EACH ROW EXECUTE FUNCTION zella_form_consent_confirm_trg()') then
     raise exception 'VERSION_MISMATCH: zella_form_lead_review or zella_form_consent_confirm is not this file''s';
@@ -372,11 +372,15 @@ begin
               public.zella_digits(l.metadata -> 'form_consent' ->> 'phone'), l.metadata -> 'form_consent' ->> 'email') then
         v_why := 'blocked_detail';
       else
+        -- the customer it lands on, read exactly as zella_can_contact reads a customer (its own rows and its own phone's
+        -- and address's; an opt-out wins a tie): anything that has this customer opted out blocks the opt-in, whatever
+        -- was typed (CodeAnt P1 on #726; the typed details are checked above). The same rule as zella_consent_latest
+        -- in sql/zella_consent_tie_opt_out.sql (#728), which this should call once that is applied (ARC-7)
         select k.status into v_latest from public.contact_consents k
          where k.business_id = new.business_id and k.channel = ch ->> 'channel' and k.purpose = ch ->> 'purpose'
            and (k.customer_id = t.id
-                or (ch ->> 'channel' <> 'email' and public.zella_digits(coalesce(v_phone, t.phone)) is not null and k.phone_digits = public.zella_digits(coalesce(v_phone, t.phone)))
-                or (ch ->> 'channel' = 'email' and coalesce(v_email, lower(t.email)) is not null and k.email_lower = coalesce(v_email, lower(t.email))))
+                or (public.zella_digits(t.phone) is not null and k.phone_digits = public.zella_digits(t.phone))
+                or (t.email is not null and k.email_lower = lower(t.email)))
          order by k.recorded_at desc, (k.status = 'opted_out') desc limit 1;
         if v_latest = 'opted_out' then v_why := 'opted_out'; end if;
       end if;

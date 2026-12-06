@@ -706,5 +706,29 @@ select pg_temp.check((select title = 'Possible duplicate: Zed Fox'
                      and exists (select 1 from public.platform_alerts where kind = 'form_lead_callback_failed' and title = 'Callback could not be created'
                                    and detail = 'An error prevented the callback for a confirmed lead. The business''s staff have been asked to call.'),
                      'the duplicate-review and held-lead tasks, the lead''s notes and the admin alert use the owner''s words (D-248)');
+-- a form matched by email with a different typed phone, merged (CodeAnt P1 on #726): the opt-in lands on the customer,
+-- whom zella_can_contact reads by id, own phone and own email; so a STOP on the customer's own phone (or an opt-out on
+-- its own address) blocks it, read the same way zella_can_contact reads it (NN-8)
+insert into public.customers (id, business_id, first_name, last_name, phone, email) values
+  ('0f100000-0000-0000-0000-0000000000f4', '0f100000-0000-0000-0000-0000000000a1', 'Eve', 'Mail', '+15555550811', 'evemail@example.com'),
+  ('0f100000-0000-0000-0000-0000000000f5', '0f100000-0000-0000-0000-0000000000a1', 'Pia', 'Phone', '+15555550813', 'piaphone@example.com');
+insert into public.contact_consents (business_id, customer_id, phone_digits, email_lower, channel, purpose, status, source, recorded_at) values
+  ('0f100000-0000-0000-0000-0000000000a1', null, public.zella_digits('+15555550811'), null, 'sms', 'marketing', 'opted_out', 'inbound_sms_keyword', now() - interval '2 days'),
+  ('0f100000-0000-0000-0000-0000000000a1', null, null, 'piaphone@example.com', 'email', 'marketing', 'opted_out', 'email_link', now() - interval '2 days');
+insert into got values ('w23', pg_temp.web('w23', 'Eve Mail', '+15555550812', 'evemail@example.com', true)),
+                       ('w24', pg_temp.web('w24', 'Pia Phone', '+15555550813', 'piaother@example.com', true, 'newsletter_signup'));
+update got set v = v || jsonb_build_object('lead', (select s.customer_id from public.lead_submissions s where s.id = (v ->> 'submission_id')::uuid)) where k in ('w23', 'w24');
+select pg_temp.resolve((select id from public.duplicate_reviews where incoming ->> 'duplicate_customer_id' = pg_temp.lead_of(k)::text), 'merge', '0f100000-0000-0000-0000-0000000000e1')
+  from (values ('w23'), ('w24')) x(k);
+select pg_temp.check(not exists (select 1 from public.contact_consents where customer_id = '0f100000-0000-0000-0000-0000000000f4' and channel = 'sms' and status = 'opted_in')
+                     and not pg_temp.can('0f100000-0000-0000-0000-0000000000f4', 'sms', 'marketing')
+                     and exists (select 1 from public.audit_logs where action = 'consent.form_confirmed' and new_data ->> 'lead' = pg_temp.lead_of('w23')::text
+                                   and new_data -> 'skipped' @> '[{"channel": "sms", "purpose": "marketing", "reason": "opted_out"}]'),
+                     'matched by email with another typed phone: a STOP on the customer''s own phone blocks the text opt-in, audited, and the customer stays not textable');
+select pg_temp.check(not exists (select 1 from public.contact_consents where customer_id = '0f100000-0000-0000-0000-0000000000f5' and channel = 'email' and status = 'opted_in')
+                     and not pg_temp.can('0f100000-0000-0000-0000-0000000000f5', 'email', 'marketing')
+                     and exists (select 1 from public.audit_logs where action = 'consent.form_confirmed' and new_data ->> 'lead' = pg_temp.lead_of('w24')::text
+                                   and new_data -> 'skipped' @> '[{"channel": "email", "purpose": "marketing", "reason": "opted_out"}]'),
+                     'matched by phone with another typed address: an opt-out on the customer''s own address blocks the email opt-in, audited, and the customer stays not emailable');
 select 'ALL PASSED';
 rollback;
