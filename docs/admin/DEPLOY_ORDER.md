@@ -636,8 +636,8 @@ these files it waits and then refuses (`ROLLBACK_DRIFT`) rather than remove the 
    nothing. With nothing left to undo it needs no approval. Verify: `select migration, approved_by, used_at, used_by from
    public.rollback_approvals order by approved_at desc limit 1;`, and the audit rows `platform.rollback_approved` and
    `platform.rollback_run`.
-3. Rollback of this file: `sql/rollback/zella_rollback_approvals_rollback.sql`. It refuses while a guarded file is still
-   installed (roll those back first, each with an owner's approval).
+3. Rollback of this file: `sql/rollback/zella_rollback_approvals_rollback.sql`. It refuses while a guarded file, or any part
+   of one, is still installed (roll those back first, each with an owner's approval).
 
 ## Owner invitation acceptance (CodeRabbit finding, PR #218; 4 Dec 2026)
 

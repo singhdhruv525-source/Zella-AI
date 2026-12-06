@@ -3,8 +3,9 @@
 -- (an approval is part of the record, like platform_partner in sql/zella_platform_approvers.sql; the audit trail stays
 -- in audit_logs either way), so applying the file again uses it.
 -- It refuses (ROLLBACK_BLOCKED) while a guarded file is still installed: sql/zella_admin_mfa_enrollment.sql or
--- sql/zella_platform_approvers.sql. Their rollbacks need this file, so roll those back first (each with an owner's
--- approval), or their undo would be lost (NN-10). It refuses (ROLLBACK_DRIFT) when a function changed since.
+-- sql/zella_platform_approvers.sql, or any part of one: any of their functions or triggers, or a function the approvers
+-- file replaced and hasn't restored (its archived definition). Their rollbacks need this file, so roll those back first
+-- (each with an owner's approval), or their undo would be lost (NN-10). It refuses (ROLLBACK_DRIFT) when a function changed since.
 -- Read committed only (ISOLATION_REQUIRED), under the zella_schema_change lock. Safe to run twice. Run with
 -- sql/rollback/run.sh, with the owner's approval.
 begin;
@@ -29,8 +30,19 @@ begin
       raise exception 'ROLLBACK_DRIFT: % has changed since the migration', s;
     end if;
   end loop;
+  -- any part of a guarded file still installed (never one marker: a partial install would lose its undo too)
+  if to_regclass('public.zella_function_archive') is not null then
+    execute 'select exists (select 1 from public.zella_function_archive where migration = ''zella_platform_approvers'')' into v_rows;
+  end if;
   if to_regclass('public.admin_mfa_permits') is not null or to_regprocedure('public.zella_admin_mfa_guard_trg()') is not null
-     or to_regprocedure('public.zella_platform_approver_kind(uuid)') is not null then
+     or to_regprocedure('public.zella_authorize_admin_mfa_add(uuid,uuid,timestamptz)') is not null
+     or exists (select 1 from pg_proc where pronamespace = 'public'::regnamespace and proname in ('zella_platform_approver_kind',
+          'zella_platform_is_approver', 'zella_platform_partner_set', 'zella_platform_approvers', 'zella_live_switch_ask_stop',
+          'zella_live_switch_stop_dismiss', 'zella_platform_vote_counts', 'zella_platform_partner_named', 'zella_platform_partner_guard',
+          'zella_live_switch_direct_off_trg'))
+     or exists (select 1 from pg_trigger where not tgisinternal and tgname in ('zella_admin_mfa_verify', 'zella_admin_mfa_remove',
+          'zella_platform_partner_guard', 'zella_live_switch_direct_off'))
+     or coalesce(v_rows, false) then
     raise exception 'ROLLBACK_BLOCKED: a guarded file is still installed (sql/zella_admin_mfa_enrollment.sql or sql/zella_platform_approvers.sql); roll it back first, with an owner''s approval, or its undo would be lost';
   end if;
   drop function if exists public.zella_rollback_approval_use(text);

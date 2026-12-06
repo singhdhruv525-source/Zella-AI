@@ -9,7 +9,8 @@
 -- platform.rollback_run); otherwise ROLLBACK_NOT_APPROVED and nothing changes. With nothing left to undo it needs no
 -- approval, so running it again is safe. The approval is taken after the drift checks below, and only through
 -- sql/zella_rollback_approvals.sql's own zella_rollback_approval_use and zella_rollback_owner (md5 checked;
--- ROLLBACK_DRIFT otherwise).
+-- ROLLBACK_DRIFT otherwise). While the approval is used, platform_admins and platform_partner are locked (share mode),
+-- so an approver who loses the owner or partner place mid run is seen and the rollback refuses.
 -- Read committed only (ISOLATION_REQUIRED), under the zella_schema_change lock.
 -- Safe to run twice. Roll the web app and owner-provision-business back first (their me_mfa_authorize_add calls the
 -- function dropped here). Run with sql/rollback/run.sh, with the owner's approval.
@@ -72,6 +73,10 @@ begin
        or md5(pg_get_functiondef('public.zella_rollback_owner(uuid)'::regprocedure)) <> '1f8da0f78f63a610dfcf2f8bf419c681' then
       raise exception 'ROLLBACK_DRIFT: the approval check is not sql/zella_rollback_approvals.sql''s version. Nothing was changed.';
     end if;
+    -- who is an owner or the partner can't change until this rollback ends: a change in flight finishes first and is
+    -- seen by the approval check, so an approver who just lost the role never lets it run (CodeAnt, PR #358)
+    lock table public.platform_admins in share mode;
+    if to_regclass('public.platform_partner') is not null then execute 'lock table public.platform_partner in share mode'; end if;
     perform public.zella_rollback_approval_use('zella_admin_mfa_enrollment');
   end if;
 end $$;

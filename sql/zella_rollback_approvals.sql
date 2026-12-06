@@ -36,8 +36,8 @@
 -- WHO CAN DO WHAT AFTER: only the Zella Voice owners approve a guarded rollback; nobody else, and nothing in the app,
 -- can read or change the table.
 -- VERIFY: tests/rollback_approvals/run.sh (isolated local test database only).
--- ROLLBACK (DB-4, NN-10): sql/rollback/zella_rollback_approvals_rollback.sql. It refuses while a guarded file is still
--- installed (its undo would be lost); it drops the functions, and the table while it has no rows (a used approval is
+-- ROLLBACK (DB-4, NN-10): sql/rollback/zella_rollback_approvals_rollback.sql. It refuses while a guarded file, or any part
+-- of one, is still installed (its undo would be lost); it drops the functions, and the table while it has no rows (a used approval is
 -- part of the record and is kept, like platform_partner in sql/zella_platform_approvers.sql).
 -- DEPLOY: database only, with the owner's approval (NN-4), and owner-provision-business with rollback_approve. Before the
 -- guarded files (docs/admin/DEPLOY_ORDER.md).

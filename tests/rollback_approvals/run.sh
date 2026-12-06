@@ -146,4 +146,29 @@ out=$("${Q[@]}" -f "$RB" 2>&1) && bad "the approvals rollback ran while the MFA 
 out=$({ echo "set default_transaction_isolation = 'repeatable read';"; cat "$MRB"; } | "${Q[@]}" -f - 2>&1) && bad "the MFA rollback ran at repeatable read" \
   || { [[ "$out" == *ISOLATION_REQUIRED* ]] && ok "the MFA rollback refuses at any isolation but read committed (ISOLATION_REQUIRED)" || bad "MFA rollback isolation: $out"; }
 
+# 9. an approving owner who loses the role while the MFA rollback runs: the rollback waits for that change, then refuses
+#    (the owner and partner places are locked while the approval is used; CodeAnt, PR #358)
+q "update public.platform_admins set role = 'zella_owner' where user_id = '$O2'" > /dev/null
+id=$(approve "$O2")
+TMPD=$(mktemp -d)
+( PGAPPNAME=zdem "${Q[@]}" -c "begin" -c "update public.platform_admins set role = 'security_admin' where user_id = '$O2'" -c "select pg_sleep(2)" -c "commit" > "$TMPD/dem" 2>&1 ) &
+UP=no; for i in $(seq 100); do [ "$(q "select count(*) from pg_stat_activity where datname = current_database() and application_name = 'zdem' and query like 'select pg_sleep%'")" = 1 ] && { UP=yes; break; }; sleep 0.1; done
+out=$("${Q[@]}" -f "$MRB" 2>&1) || true; wait
+[ "$UP" = yes ] && [ "$(q "select role from public.platform_admins where user_id = '$O2'")" = security_admin ] && [[ "$out" == *ROLLBACK_NOT_APPROVED* ]] && [ "$(mfa_installed)" = 2 ] \
+  && ok "an approving owner demoted while the MFA rollback runs: it waits, then refuses (ROLLBACK_NOT_APPROVED) and changes nothing" \
+  || bad "approver race: up=$UP role=$(q "select role from public.platform_admins where user_id = '$O2'") mfa=$(mfa_installed) $(echo "$out" | grep -m1 ERROR) $(cat "$TMPD/dem")"
+rm -rf "$TMPD"
+
+# 10. any part of sql/zella_platform_approvers.sql still installed blocks the approvals file's rollback, not only one
+#     function (its rollback would lose the approval it needs; CodeAnt, PR #358)
+approve "$O" > /dev/null; "${Q[@]}" -f "$MRB" > /dev/null 2>&1; [ "$(mfa_installed)" = 0 ] || bad "could not remove the MFA guard for the partial install case"
+q "insert into public.zella_function_archive (migration, signature, definition, definition_md5) values ('zella_platform_approvers', 'public.zella_live_switches(uuid)', 'x', md5('x'))" > /dev/null
+out=$("${Q[@]}" -f "$RB" 2>&1) && bad "the approvals rollback ran while a replaced function wasn't restored" \
+  || { [[ "$out" == *ROLLBACK_BLOCKED* ]] && ok "a function the approvers file replaced and hasn't restored blocks the approvals rollback (ROLLBACK_BLOCKED)" || bad "partial (archive): $out"; }
+q "delete from public.zella_function_archive where migration = 'zella_platform_approvers'" > /dev/null
+q "create function public.zella_platform_partner_named() returns uuid language sql as 'select null::uuid'" > /dev/null
+out=$("${Q[@]}" -f "$RB" 2>&1) && bad "the approvals rollback ran while a function of the approvers file remained" \
+  || { [[ "$out" == *ROLLBACK_BLOCKED* ]] && ok "any function of the approvers file left blocks the approvals rollback (ROLLBACK_BLOCKED)" || bad "partial (function): $out"; }
+q "drop function public.zella_platform_partner_named()" > /dev/null
+
 [ $FAILS = 0 ] && echo "ALL PASSED" || { echo "$FAILS FAILED"; exit 1; }
