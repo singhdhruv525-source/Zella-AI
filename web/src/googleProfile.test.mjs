@@ -141,16 +141,32 @@ test("approving: the button and its answer follow whether Google reviews are on 
   const { approveLabel, approvedWords } = await import("./googleProfile.js");
   const linked = { verification: "google_sign_in", status: "active" };
   assert.equal(approveLabel({ provider: "manual" }, { live: true, source: linked }), "Approve and copy");
-  assert.equal(approveLabel({ provider: "google", origin_known: true }, { live: true, source: linked }), "Approve and post");
-  assert.equal(approveLabel({ provider: "google", origin_known: true }, { live: false, source: linked }), "Approve");
+  assert.equal(approveLabel({ provider: "google", origin_known: true, origin_linked: true }, { live: true, source: linked }), "Approve and post");
+  assert.equal(approveLabel({ provider: "google", origin_known: true, origin_linked: true }, { live: false, source: linked }), "Approve");
   assert.equal(approveLabel({ provider: "google", origin_known: false }, { live: true, source: linked }), "Approve");
   // the link stopped after 5 failed reads, or isn't verified: nothing will post, so the button doesn't say so
-  assert.equal(approveLabel({ provider: "google", origin_known: true }, { live: true, source: { ...linked, status: "error" } }), "Approve");
-  assert.equal(approveLabel({ provider: "google", origin_known: true }, { live: true, source: { verification: "unverified", status: "active" } }), "Approve");
+  assert.equal(approveLabel({ provider: "google", origin_known: true, origin_linked: true }, { live: true, source: { ...linked, status: "error" } }), "Approve");
+  assert.equal(approveLabel({ provider: "google", origin_known: true, origin_linked: true }, { live: true, source: { verification: "unverified", status: "active" } }), "Approve");
+  // CodeAnt P2 on #271: a review from another profile than the one linked now (or with the connection needing a new
+  // sign-in) never posts to it, so the button never promises a post; the server says per review (origin_linked)
+  assert.equal(approveLabel({ provider: "google", origin_known: true, origin_linked: false }, { live: true, source: linked }), "Approve");
+  assert.equal(approveLabel({ provider: "google", origin_known: true }, { live: true, source: linked }), "Approve");
   assert.equal(approvedWords("will_post", { live: true, source: linked }, { origin_known: true }), "Approved. It will be posted on Google in the next few minutes.");
-  assert.equal(approvedWords("waiting_for_google", { live: false, source: linked }, { origin_known: true }), "Approved. It will post once the Zella Voice team switches Google reviews on.");
-  assert.equal(approvedWords("waiting_for_google", { live: true, source: { verification: "unverified" } }, { origin_known: true }), "Approved. It will post once you connect Google to this profile.");
-  assert.equal(approvedWords("waiting_for_google", { live: false, source: null }, { origin_known: true }), "Approved. It will post once you connect Google to this profile.");
+  // the screen team's words for each case (UX writer, owner-reviewer 271.md MUST 1, D-90.3; CodeAnt P2 on #271)
+  const ON = "Approved. It will post once the Zella Voice team switches Google reviews on.";
+  const WAIT = "Approved. Google isn't connected right now, so it can't post yet. It will post if the Google profile it came from is connected within 7 days of the disconnect. If not, it won't be posted, and the reply is kept.";
+  const WAIT_OFF = "Approved. Google isn't connected right now, so it can't post yet. It will post only if the Google profile it came from is connected within 7 days of the disconnect and the Zella Voice team switches Google reviews on. If not, it won't be posted, and the reply is kept.";
+  const OTHER = "Approved, but it won't be posted. This review came from a different Google profile than the one connected now. The reply is kept in its history.";
+  // 1. linked, from that profile, Google reviews off
+  assert.equal(approvedWords("waiting_for_google", { live: false, source: linked }, { origin_known: true, origin_linked: true }), ON);
+  // 2. Google not connected (disconnected, refused or a new sign-in needed), with reviews on and off
+  assert.equal(approvedWords("waiting_for_google", { live: true, source: { verification: "unverified" } }, { origin_known: true }), WAIT);
+  assert.equal(approvedWords("waiting_for_google", { live: false, source: null }, { origin_known: true }), WAIT_OFF);
+  assert.equal(approvedWords("waiting_for_google", { live: true, source: linked }, { origin_known: true, origin_linked: false, origin_other_profile: false }), WAIT);
+  assert.equal(approvedWords("waiting_for_google", { live: false, source: linked }, { origin_known: true, origin_linked: false, origin_other_profile: false }), WAIT_OFF);
+  // 3. another profile is linked and connected now: never posts, never "waiting"
+  assert.equal(approvedWords("waiting_for_google", { live: true, source: linked }, { origin_known: true, origin_linked: false, origin_other_profile: true }), OTHER);
+  assert.equal(approvedWords("waiting_for_google", { live: false, source: linked }, { origin_known: true, origin_linked: false, origin_other_profile: true }), OTHER);
   // D-90.3 option A: a review from before the Google sign in never posts; say so and what to do
   assert.equal(approvedWords("waiting_for_google", { live: true, source: linked }, { origin_known: false }),
     "Approved, but it won't be posted. This review came in before Google was connected, so post this reply on Google yourself.");

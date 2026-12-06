@@ -148,18 +148,26 @@ export function postNote(review) {
 
 // The approve button and its answer say what will really happen (owner review of #271, UX-2, NN-11). live: whether
 // Google reviews are switched on (reviews_list.live); a Google review from before the sign in (origin_known false,
-// D-90.3 option A) never posts.
+// D-90.3 option A) never posts, nor one from another profile than the one linked and connected now (origin_linked,
+// from the server; CodeAnt on #271).
 const linkedNow = (list) => list?.source?.verification === "google_sign_in" && list?.source?.status === "active";
 export function approveLabel(review, list) {
   if (review?.provider === "manual") return "Approve and copy";
-  return list?.live === true && linkedNow(list) && review?.origin_known !== false ? "Approve and post" : "Approve";
+  return list?.live === true && linkedNow(list) && review?.origin_linked === true ? "Approve and post" : "Approve";
 }
 export function approvedWords(answer, list, review) {
   if (answer === "will_post") return "Approved. It will be posted on Google in the next few minutes.";
   if (review?.origin_known === false) {
     return "Approved, but it won't be posted. This review came in before Google was connected, so post this reply on Google yourself.";
   }
-  const linked = linkedNow(list);
-  if (linked && list?.live !== true) return "Approved. It will post once the Zella Voice team switches Google reviews on.";
-  return "Approved. It will post once you connect Google to this profile.";
+  // the screen team's words (owner-reviewer and UX writer, D-90.3): another profile linked and connected now never gets
+  // it; Google off for this profile waits for the switch; otherwise Google isn't connected and the 7 days run from the
+  // disconnect (review_sources.waiting_since), not from the approval
+  if (review?.origin_other_profile === true) {
+    return "Approved, but it won't be posted. This review came from a different Google profile than the one connected now. The reply is kept in its history.";
+  }
+  if (linkedNow(list) && review?.origin_linked === true && list?.live !== true) return "Approved. It will post once the Zella Voice team switches Google reviews on.";
+  return list?.live === true
+    ? "Approved. Google isn't connected right now, so it can't post yet. It will post if the Google profile it came from is connected within 7 days of the disconnect. If not, it won't be posted, and the reply is kept."
+    : "Approved. Google isn't connected right now, so it can't post yet. It will post only if the Google profile it came from is connected within 7 days of the disconnect and the Zella Voice team switches Google reviews on. If not, it won't be posted, and the reply is kept.";
 }
