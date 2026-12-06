@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # sql/zella_checkins_one_per_visit.sql (D-104) on an isolated copy of production's schema before it (never production):
 # the behavior checks fail without the file and pass with it (applied twice); two check-ins for one visit written at
-# the same moment leave the second held back; the rollback (twice) restores the three
+# the same moment leave the second held back; the rollback (twice) restores the four
 # functions, their grants and production's structure exactly; both files refuse a function that drifted; both refuse
 # to run outside read committed and take the schema change lock; the file applies again after the rollback.
 set -euo pipefail
@@ -16,7 +16,7 @@ F="$REPO/sql/zella_checkins_one_per_visit.sql"; RB="$REPO/sql/rollback/zella_che
 T="$HERE/behavior.sql"
 rollback() { "$REPO/sql/rollback/run.sh" "$RB" -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d "$DB" -q; }
 fp() { "${P[@]}" -f "$REPO/sql/live/fingerprint.sql" | md5sum | cut -c1-32; }
-SIGS="'public.zella_set_message_policy(uuid,jsonb)'::regprocedure, 'public.zella_message_policy_for(uuid)'::regprocedure, 'public.zella_message_policy_trg()'::regprocedure"
+SIGS="'public.zella_set_message_policy(uuid,jsonb)'::regprocedure, 'public.zella_message_policy_for(uuid)'::regprocedure, 'public.zella_message_policy_trg()'::regprocedure, 'public.zella_industry_act(uuid,jsonb,uuid,uuid,text,text,uuid)'::regprocedure"
 fns() { "${P[@]}" -c "select string_agg(md5(pg_get_functiondef(oid)) || ':' || coalesce(proacl::text, '') || ':' || proowner::regrole::text, ',' order by oid::regprocedure::text) from pg_proc where oid in ($SIGS)"; }
 TRG="'public.zella_message_policy_trg()'::regprocedure"
 drift() { "${P[@]}" -c "do \$\$ begin execute regexp_replace(pg_get_functiondef($TRG), 'begin', 'begin perform 1;'); end \$\$" > /dev/null; }
@@ -63,10 +63,10 @@ got=$("${P[@]}" -c "select string_agg(kind || '=' || status, ',' order by id) fr
   || { echo "FAIL two check-ins for one visit at the same moment: expected the second held back, got $got"; exit 1; }
 echo "PASS two check-ins for one visit at the same moment: the second waits for the first and is held back"
 rollback > /dev/null; rollback > /dev/null
-[ "$(fns)" = "$before_fns" ] || { echo "FAIL the rollback did not restore the three functions and their grants exactly"; exit 1; }
+[ "$(fns)" = "$before_fns" ] || { echo "FAIL the rollback did not restore the four functions and their grants exactly"; exit 1; }
 [ "$(fp)" = "$before" ] || { echo "FAIL the rollback did not restore production's structure exactly"; exit 1; }
 if "${P[@]}" -f "$T" > /dev/null 2>&1; then echo "FAIL the behavior checks still pass after the rollback"; exit 1; fi
-echo "PASS rollback twice restores the three functions, their grants and production's structure exactly"
+echo "PASS rollback twice restores the four functions, their grants and production's structure exactly"
 def=$(saved); drift
 if out=$("${P[@]}" -f "$F" 2>&1); then echo "FAIL the migration applied over a drifted function"; exit 1; fi
 [[ "$out" == *VERSION_MISMATCH* ]] || { echo "FAIL expected VERSION_MISMATCH, got: $out"; exit 1; }

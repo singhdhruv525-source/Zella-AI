@@ -585,7 +585,7 @@ these files it waits and then refuses (`ROLLBACK_DRIFT`) rather than remove the 
 
 ## Check-ins: at most 1 per visit (owner decision PL7, 5 Dec 2026, D-104)
 
-`sql/zella_checkins_one_per_visit.sql` is built, not applied. It changes three functions only and rewrites no row
+`sql/zella_checkins_one_per_visit.sql` is built, not applied. It changes four functions only and rewrites no row
 (`DB-5`). It depends only on production (md5 checked), so it can go at any time. Each step needs the owner's approval
 (`NN-4`):
 
@@ -596,7 +596,7 @@ these files it waits and then refuses (`ROLLBACK_DRIFT`) rather than remove the 
    every other business. Proposed: tell each of them (the owner or support, not an automatic message) before step 2.
 2. Apply `sql/zella_checkins_one_per_visit.sql`. Verify: the md5s in the file's VERIFY line, and
    `select public.zella_message_policy_for(id) ->> 'after_visit' from public.businesses limit 5;` reads `one`.
-3. Rollback if needed: `sql/rollback/zella_checkins_one_per_visit_rollback.sql` (refuses if any of the three functions
+3. Rollback if needed: `sql/rollback/zella_checkins_one_per_visit_rollback.sql` (refuses if any of the four functions
    changed since, `ROLLBACK_DRIFT`).
 ## Invitation emails switch (#169 rebuild R6; D-113, D-145, D-146)
 

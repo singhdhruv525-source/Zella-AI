@@ -105,4 +105,36 @@ do $$ begin
     'a check-in was held back by a task that is not a check-in';
 end $$;
 select 'PASS a task that is not a check-in, on the same visit, never holds a check-in back';
+
+-- 7. the industry "after a visit" automation queues its check-in with the visit it is about (CodeAnt P1 on #285): a
+-- later check-in for that same visit is held back even outside the window. A booking of another business is never
+-- taken as the visit (TEN-5): that check-in is queued with no visit.
+insert into public.customers (id, business_id, first_name, phone) values
+  ('c1000000-0000-0000-0000-000000000015', 'c1000000-0000-0000-0000-000000000010', 'Cy', '+15555550103'),
+  ('c1000000-0000-0000-0000-000000000025', 'c1000000-0000-0000-0000-000000000020', 'Di', '+15555550104');
+insert into public.appointments (id, business_id, customer_id, title, start_time, end_time, status) values
+  ('c1000000-0000-0000-0000-000000000016', 'c1000000-0000-0000-0000-000000000010', 'c1000000-0000-0000-0000-000000000015', 'Visit',
+   now() - interval '4 days', now() - interval '4 days' + interval '1 hour', 'completed');
+select public.zella_industry_act('c1000000-0000-0000-0000-000000000010', '{"message":"Thanks for {title}."}',
+  'c1000000-0000-0000-0000-000000000015', 'c1000000-0000-0000-0000-000000000016', 'your visit', 'completed', null);
+select public.zella_industry_act('c1000000-0000-0000-0000-000000000020', '{"message":"Thanks for {title}."}',
+  'c1000000-0000-0000-0000-000000000025', 'c1000000-0000-0000-0000-000000000016', 'your visit', 'completed', null);
+do $$ begin
+  assert (select appointment_id from public.followup_tasks where customer_id = 'c1000000-0000-0000-0000-000000000015'
+           and kind = 'record_status_update') = 'c1000000-0000-0000-0000-000000000016',
+    'the automation''s check-in names the visit it is about';
+  assert (select count(*) from public.followup_tasks where customer_id = 'c1000000-0000-0000-0000-000000000025'
+           and kind = 'record_status_update' and appointment_id is null) = 1,
+    'another business''s booking is never taken as the visit (TEN-5)';
+end $$;
+update public.followup_tasks set status = 'done', created_at = now() - interval '3 days'
+ where customer_id = 'c1000000-0000-0000-0000-000000000015' and kind = 'record_status_update';
+insert into public.followup_tasks (id, business_id, customer_id, appointment_id, kind, channel, due_at)
+values ('c1000000-0000-0000-0000-000000000037', 'c1000000-0000-0000-0000-000000000010', 'c1000000-0000-0000-0000-000000000015',
+        'c1000000-0000-0000-0000-000000000016', 'feedback_request', 'sms', now());
+do $$ begin
+  assert (select status || '/' || outcome from public.followup_tasks where id = 'c1000000-0000-0000-0000-000000000037') = 'skipped/policy',
+    'a second check-in for a visit the automation already checked in on is held back, outside the window';
+end $$;
+select 'PASS the automation''s check-in names its visit, so a later check-in for that visit is held back; another business''s booking is never the visit';
 rollback;

@@ -1,6 +1,6 @@
 -- Exact rollback of sql/zella_checkins_one_per_visit.sql (D-104): zella_set_message_policy, zella_message_policy_for and
 -- zella_message_policy_trg come back from zella_function_archive exactly as production had them (after_visit 'all'
--- accepted again, and the per customer window only). Each must be exactly the migration's version first, otherwise
+-- accepted again, and the per customer window only), and zella_industry_act (its check-in queued with no visit). Each must be exactly the migration's version first, otherwise
 -- ROLLBACK_DRIFT and nothing changes. No row is touched (none was rewritten); grants are kept (same signatures).
 -- Safe to run twice: once rolled back, it finds nothing to do. Run it with sql/rollback/run.sh.
 begin;
@@ -16,7 +16,8 @@ declare a record;
   mine constant jsonb := jsonb_build_object(
     'public.zella_set_message_policy(uuid,jsonb)', '40f96c7d75ab54dfadfbe4fa12adad40',
     'public.zella_message_policy_for(uuid)', '7d18a3a1bf6afe61bb55a30cf6adcffa',
-    'public.zella_message_policy_trg()', 'caa9a0d8645599515d3955600369e130');
+    'public.zella_message_policy_trg()', 'caa9a0d8645599515d3955600369e130',
+    'public.zella_industry_act(uuid,jsonb,uuid,uuid,text,text,uuid)', 'd15dab501b4e1a527c90ad60609b30c9');
 begin
   if to_regclass('public.zella_function_archive') is null
      or not exists (select 1 from public.zella_function_archive where migration = 'zella_checkins_one_per_visit') then

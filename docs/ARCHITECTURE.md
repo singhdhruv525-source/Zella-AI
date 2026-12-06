@@ -940,7 +940,8 @@ It checks, in order:
      - one after-visit check-in per visit.
        Enforced for every business, whatever its saved setting (owner decision PL7, 5 Dec 2026, D-104): the message
        policy's "after every visit" choice is removed and a second check-in for the same visit is skipped with its
-       reason (`sql/zella_checkins_one_per_visit.sql`, built, not applied).
+       reason, including after an industry "after a visit" automation's check-in, which now carries its visit
+       (`sql/zella_checkins_one_per_visit.sql`, built, not applied).
    - Replies to the customer are never capped.
 6. Stop conditions of the sequence (reply received, resolved, booked, closed).
 7. **Contact hours (REQ-MSG-07)**, on the **business's own clock** (the location's when it has one; owner, 2 Dec 2026,
