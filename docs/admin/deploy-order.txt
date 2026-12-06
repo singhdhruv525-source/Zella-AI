@@ -8,7 +8,8 @@
 # One line per file, without ".sql", in apply order (rollback is the reverse). "#" starts a comment. A line may add:
 #   <file>  skip: <reason>                     the rehearsal does not apply it, and prints the reason (SKIP). Only for
 #                                              a file that needs data or an external precondition an isolated copy
-#                                              can't have; never to get green (QA-2).
+#                                              can't have, or one docs/SCHEMA_STATUS.md marks "never apply"
+#                                              (superseded); never to get green (QA-2).
 #   <file>  keeps: <table>[.<column>], ...; <reason>
 #                                              its rollback keeps these on purpose (DB-4: a rollback never deletes
 #                                              data), as its header says. The rehearsal leaves only these out of the
@@ -54,7 +55,7 @@ zella_offers_owner_only
 zella_offer_payment_confirm
 zella_plan_discount_rule
 zella_plan_catalog_lock
-zella_stripe_plan_guard
+zella_stripe_plan_guard                  skip: superseded by zella_plan_step_guard (4 Dec 2026), never applied (docs/SCHEMA_STATUS.md)
 zella_plans_offers_reads
 zella_discount_controls
 zella_pricing_versions
@@ -162,7 +163,7 @@ zella_legal_hold_deletions
 zella_admin_member_role
 zella_tenant_mismatch_log
 zella_record_suggestion_tenant
-zella_voice_model_list
+zella_voice_model_list                   skip: needs the owner's platform setting voice_llm_vapi_models (the model ids are configuration, never in the repository)
 zella_call_attempts_cap
 zella_envelope_reminders
 zella_dispatch_destination
