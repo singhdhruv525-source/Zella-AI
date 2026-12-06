@@ -380,7 +380,7 @@ flowchart TB
   subgraph DB["Postgres: the rules engine and the data"]
     fn["SECURITY DEFINER function:<br/>pinned search_path, first statement<br/>authorizes the caller against the row's business<br/>(it runs as the owner, so row security<br/>does not do this check for it)"]
     rls["Row security on every table:<br/>membership policy on tenant tables,<br/>two step sign in policy zella_mfa_required<br/>(most tables; the 60-table gap fix is built, not applied)"]
-    fk["Composite foreign keys (business_id, id)<br/>required on every link (TEN-5);<br/>today most links are single-column keys"]
+    fk["Composite foreign keys (business_id, id)<br/>required on every link (TEN-5); today 4 tenant<br/>links have them and 119 use a single column key"]
     trg["Guard triggers as a backstop:<br/>refuse with a stable code,<br/>for example TENANT_MISMATCH"]
     tbl[("Tenant owned tables:<br/>business_id NOT NULL,<br/>unique rules include business_id")]
     plat[("Platform owned tables:<br/>no business_id, platform writes only")]
@@ -392,11 +392,11 @@ flowchart TB
   rls --> mix
   fn -.-> fk -.-> tbl
   fn --> trg --> tbl
-  first["First composite key built: callbacks (business_id, call_id)<br/>to calls (business_id, id) and zz_tenant_call_link<br/>(built, not applied)"] -.- fk
+  first["First audit fix (F-01): callbacks (business_id, call_id)<br/>to calls (business_id, id) and zz_tenant_call_link<br/>(built, not applied)"] -.- fk
   trg -.-> log["Shared refusal log tenant_mismatches<br/>(built, not applied; today a refusal<br/>rolls back and nothing is kept, F-13)"]
 ```
 
-The table below lists each requirement and how it is checked. Composite keys are required but not yet the rule in practice: only the first one (finding F-01) is built, and it is not applied; three uuid[] link columns (`appointments.resource_ids`, `appointments.crew_staff_ids`, `table_combinations.table_ids`) still accept another business's IDs (F-10).
+The table below lists each requirement and how it is checked. Composite keys are required but not yet the rule in practice: 4 tenant links have them and 119 use a single column key; the first audit fix (F-01, callbacks to calls) is built, not applied. Three uuid[] link columns still accept another business's IDs (F-10): `table_combinations.table_ids`, `recurring_plans.resource_ids`, and `appointments.table_ids` when the business is not in table mode; `appointments.resource_ids` and `appointments.crew_staff_ids` refuse them (`zella_resource_guard`).
 
 **Ownership model.** Every table is exactly one of:
 
@@ -554,7 +554,7 @@ flowchart TD
   commit --> done(["Booked"])
 ```
 
-Every check is scoped to `business_id`, so different businesses never conflict. Gap: the linked IDs in the uuid[] columns these checks read are not yet checked to be the business's own (F-10). The exclusion constraints (`sql/zella_location_reservations.sql`) add a database guarantee underneath the live triggers once applied: the reservation rows are written in the same transaction as the appointment, before it commits, so an overlap returns `SLOT_TAKEN` and nothing is booked (REQ-APT-ISO-03).
+Every check is scoped to `business_id`, so different businesses never conflict. Gap (F-10): `appointments.table_ids` is checked to be the business's own only in table mode, and `recurring_plans.resource_ids` and `table_combinations.table_ids` are not checked; `appointments.resource_ids` and `crew_staff_ids` are (`zella_resource_guard`). The exclusion constraints (`sql/zella_location_reservations.sql`) add a database guarantee underneath the live triggers once applied: the reservation rows are written in the same transaction as the appointment, before it commits, so an overlap returns `SLOT_TAKEN` and nothing is booked (REQ-APT-ISO-03).
 
 **Rule A: different businesses never conflict.** Business A, B and C may each book 10:00 AM. There is no global
 appointment uniqueness anywhere in Zella Voice.
@@ -1184,8 +1184,8 @@ stateDiagram-v2
   Ringing --> noanswer: not picked up
   Answered --> machine: provider classified a machine
   Scheduled --> Cancelled: no longer needed (reason)
-  Queued --> Skipped: a rule said no (reason)
-  Queued --> testmode: live switch off
+  Attempting --> Skipped: a rule said no (reason)
+  Attempting --> testmode: live switch off
 ```
 
 | Status | Meaning | Proof required |
