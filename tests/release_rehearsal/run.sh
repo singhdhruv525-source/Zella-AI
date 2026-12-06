@@ -20,8 +20,10 @@
 #             (NOTE); a test fails the rehearsal when it passes on the base and fails after the pending files; a run that
 #             exits without a PASS line ran no test and is no result, a failure of its own
 #   sample data  owner decision D-134: two fake businesses (tests/release_rehearsal/sample_data.sql) in this run's own
-#             copy only; after each apply and each rollback every row of theirs must still exist with every value it
-#             had; removed with the copy at the end, and the run fails if anything of it is left
+#             copy only; the seed must load every business and row count it names ("-- sample rows:"); after every
+#             successful apply, second run, rollback, second rollback run and re-apply every row of theirs must still
+#             exist with every value it had; removed with the copy at the end, and on every exit, early ones too, the
+#             run fails if anything of it is left
 #   owner admin  the copy has no data, so before the rollbacks one fake owner admin (rehearsal-owner@example.com, role
 #             zella_owner; SEC-4) is added to this run's own database only, for a rollback that refuses without one on
 #             purpose (sql/zella_partner_equal_owner.sql's); printed as SEED every run
@@ -132,8 +134,15 @@ dropdb_() { # only a database this run created, and only the very one (same oid)
   fi
 }
 finish() {
-  local d
+  local d rc=$? left
   for d in "${CREATED[@]}"; do dropdb_ "$d"; done
+  # a run that loaded sample data checks that nothing of it is left on every exit, the early ones too (CodeAnt on #695)
+  if [ -n "${SAMPLE_LOADED:-}" ] && [ -z "${REMOVAL_CHECKED:-}" ]; then
+    left=$("${P[@]}" -d postgres -c "select coalesce(string_agg(datname, ' '), '') || '.' from pg_database where datname = '$RID' or datname like '${RID}\_%'") \
+      || left="unknown (the check failed)."
+    if [ "$left" = . ]; then echo "PASS sample data: removed with this run's databases (none left)"
+    else echo "FAIL sample data: databases of this run are left: ${left%.}"; rc=1; fi
+  fi
   # the security suite's copies carry this run's prefix (${RID}_s_) and drop themselves; any left by an interrupted test
   # is this run's own by name
   for d in $("${P[@]}" -d postgres -c "select datname from pg_database where datname like '${RID}\_s\_%'"); do
@@ -141,6 +150,7 @@ finish() {
     "${P[@]}" -d postgres -c "drop database if exists \"$d\"" > /dev/null 2>&1 && echo "dropped database $d"
   done
   rm -rf "$TMP"
+  exit $rc
 }
 TMP=$(mktemp -d); trap finish EXIT; trap 'exit 130' INT TERM
 [ -z "$(dboid "$WORK")" ] || { echo "REFUSED: database $WORK already exists; this run only uses databases it creates" >&2; exit 1; }
@@ -213,6 +223,7 @@ elif [ "$(dboid "$WORK")" != "${OIDS[$WORK]:-x}" ]; then fail "sample data: $WOR
 else
   SAMPLE_IDS=$(sed -n 's/^-- sample businesses: //p' "$SAMPLE" | head -1 | tr -s ' ' '\n' | grep -E '^[0-9a-f-]{36}$' | sed "s/.*/'&'/" | paste -sd,)
   [ -n "$SAMPLE_IDS" ] || { fail "sample data: $SAMPLE names no sample businesses"; result; exit 1; }
+  SAMPLE_LOADED=1
   "${P[@]}" -d "$WORK" -f "$SAMPLE" > "$TMP/sample.log" 2>&1 || { fail "sample data: could not load: $(grep -m1 ERROR "$TMP/sample.log")"; result; exit 1; }
   "${P[@]}" -d "$WORK" -F $'\t' -c "select c.table_schema || '.' || c.table_name from information_schema.columns c
       join information_schema.tables x on x.table_schema = c.table_schema and x.table_name = c.table_name and x.table_type = 'BASE TABLE'
@@ -220,6 +231,15 @@ else
        and exists (select 1 from information_schema.columns i where i.table_schema = c.table_schema and i.table_name = c.table_name and i.column_name = 'id')
      union select 'public.businesses' where to_regclass('public.businesses') is not null order by 1" > "$TMP/sample_tables"
   data_rows "$TMP/data_ref"
+  # the seed must have loaded what it names (CodeAnt on #695): every sample business, and at least the rows per table
+  # its "-- sample rows:" line promises; otherwise a removed insert would quietly shrink what every later check compares
+  short=$(for b in $(echo "$SAMPLE_IDS" | tr -d "'" | tr ',' ' '); do
+            grep -qP "^public\.businesses\t$b\t" "$TMP/data_ref" || echo "business $b"; done
+          for tn in $(sed -n 's/^-- sample rows: //p' "$SAMPLE" | head -1); do
+            t=${tn%%=*}; want=${tn#*=}; got=$(cut -f1 "$TMP/data_ref" | grep -cxF "$t")
+            [ "$got" -ge "$want" ] 2> /dev/null || echo "$t: $got of $want rows"; done)
+  grep -q '^-- sample rows: ' "$SAMPLE" || short="$short no \"-- sample rows:\" line"
+  [ -z "$short" ] || { fail "sample data: the seed did not load what it names: $(echo $short)"; result; exit 1; }
   echo "SAMPLE loaded: $(echo "$SAMPLE_IDS" | tr ',' '\n' | wc -l) businesses, $(wc -l < "$TMP/data_ref") rows in $(cut -f1 "$TMP/data_ref" | sort -u | wc -l) tables of this run's own copy $WORK (fake values, SEC-4; removed with the copy at the end)"
 fi
 
@@ -302,6 +322,7 @@ for n in "${ORDERED[@]}"; do
     if differs "$TMP/after.$n" "$TMP/after2.$n" > "$TMP/dd"; then fail "$n: second run (DB-2) changed the schema:"; cat "$TMP/dd"
     elif differs "$TMP/rows.$n" "$TMP/rows2.$n" > "$TMP/dd"; then fail "$n: second run (DB-2) changed the rows:"; cat "$TMP/dd"
     else pass "$n: second run (DB-2)"; fi
+    data_check "$n: second run (DB-2)"
   fi
 done
 snap "$TMP/applied"
@@ -395,6 +416,7 @@ for (( i = ${#APPLIED[@]} - 1; i >= 0; i-- )); do
     if differs "$TMP/rolled.$n" "$TMP/rolled2.$n" > "$TMP/dd"; then fail "$n: second run of the rollback changed the schema:"; cat "$TMP/dd"
     elif differs "$TMP/rolledrows.$n" "$TMP/rolledrows2.$n" > "$TMP/dd"; then fail "$n: second run of the rollback changed the rows:"; cat "$TMP/dd"
     else pass "$n: second run of the rollback"; fi
+    data_check "$n: second run of the rollback"
   fi
 done
 snap "$TMP/end"
@@ -412,6 +434,7 @@ else
   again=1
   for n in "${APPLIED[@]}"; do
     apply_file "$SQL/$n.sql" "$TMP/again.$n" || { fail "$n: second apply (after the rollback): $(err "$TMP/again.$n")"; again=0; break; }
+    data_check "$n: second apply (after the rollback)"
   done
   if [ $again = 1 ]; then
     snap "$TMP/again"
@@ -420,7 +443,8 @@ else
   fi
 fi
 # ---- removal (D-134): the copy and the sample data in it are dropped now, and nothing of this run may be left -------
-if [ -n "$SAMPLE_IDS" ]; then
+if [ -n "${SAMPLE_LOADED:-}" ]; then
+  REMOVAL_CHECKED=1
   for d in "${CREATED[@]}"; do dropdb_ "$d"; done
   left=$("${P[@]}" -d postgres -c "select coalesce(string_agg(datname, ' '), '') || '.' from pg_database where datname = '$RID' or datname like '${RID}\_%'") \
     || left="unknown (the check failed)."

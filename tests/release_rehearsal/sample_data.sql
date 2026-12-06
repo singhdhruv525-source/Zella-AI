@@ -4,6 +4,7 @@
 -- an opt-out (STOP). Obviously fake values only (SEC-4): +1555555xxxx numbers, example.com addresses, fixed dates.
 -- After each apply and each rollback every row of these two businesses must still exist with every value it had.
 -- sample businesses: 5a5a0000-0000-4000-8000-00000000000a 5a5a0000-0000-4000-8000-00000000000b
+-- sample rows: public.businesses=2 public.customers=3 public.appointments=2 public.sms_messages=3 public.contact_consents=3
 insert into public.businesses (id, name, timezone, onboarding_status) values
   ('5a5a0000-0000-4000-8000-00000000000a', 'Sample Salon A', 'America/New_York', 'active'),
   ('5a5a0000-0000-4000-8000-00000000000b', 'Sample Plumbing B', 'America/Los_Angeles', 'active');

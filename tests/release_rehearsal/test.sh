@@ -181,6 +181,22 @@ if [ "$CODE" = 0 ] && has "SAMPLE loaded" && has "PASS zrrfx_alpha: apply: sampl
 else bad "sample data: a clean run with sample data did not pass (exit $CODE)"; show clean_sample; fi
 cleaned "sample data, clean"
 
+# 18. sample data is checked after every successful run of a file, its second run and the re-apply too (CodeAnt on #695)
+ZRR_SAMPLE="$HERE/fixtures/sample_loss/sample.sql" rehearse sample_rerun
+if [ "$CODE" = 1 ] && has "FAIL zrrfx_rerun: second run (DB-2) changed sample data" && has "name"; then
+  ok "sample data: a second run that changes a sample value fails the run"
+else bad "sample data: a change made by a second run passed (exit $CODE)"; show sample_rerun; fi
+cleaned "sample data, second run"
+
+# 19. the seed must load what it promises (CodeAnt on #695): a business or rows missing from it stop the run, and the
+# check that nothing of the run is left runs on that early exit too
+ZRR_SAMPLE="$HERE/fixtures/sample_short/sample.sql" rehearse clean
+if [ "$CODE" = 1 ] && has "FAIL sample data: the seed did not load what it names" && has "5a5a0000-0000-4000-8000-00000000000b" && has "public.customers" \
+   && has "PASS sample data: removed with this run's databases"; then
+  ok "sample data: a seed missing a business or rows is refused, and the early exit still checks nothing is left"
+else bad "sample data: a short seed was accepted, or its early exit left no removal check (exit $CODE)"; show sample_short; fi
+cleaned "sample data, short seed"
+
 # 6. the guard: a network host is refused before anything is created
 ZPG_HOST=127.0.0.1 rehearse clean
 if [ "$CODE" = 1 ] && has "REFUSED" && ! grep -q "^created database " "$OUT"; then ok "guard: a network host is refused, nothing created"
