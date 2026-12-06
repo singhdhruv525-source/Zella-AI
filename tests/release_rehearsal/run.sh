@@ -45,7 +45,8 @@
 # before, and on exit (trap) only the databases this run created are dropped, each checked by its oid.
 # Settings for this script's own tests (tests/release_rehearsal/test.sh) only; each is reported when used:
 #   ZRR_SQL (migrations directory, default sql), ZRR_ORDER, ZRR_BEFORE_BASELINE, ZRR_MANIFEST (default $ZRR_SQL/MANIFEST),
-#   ZRR_BASE=empty (an empty database instead of production's), ZRR_SECURITY=0 (security suite not run).
+#   ZRR_BASE=empty (an empty database instead of production's), ZRR_SECURITY=0 (security suite not run; 1, the default,
+#   runs it), ZRR_SECURITY_SUITE (another suite). Any other value, or a path that isn't there, stops the run (exit 2).
 set -uo pipefail
 export LC_ALL=C   # one sort order for sort, comm and diff
 HERE="$(cd "$(dirname "$0")" && pwd)"; REPO="$(cd "$HERE/../.." && pwd)"
@@ -55,8 +56,14 @@ KEEP_GOING=0
 for a in "$@"; do case "$a" in --keep-going) KEEP_GOING=1;; *) echo "usage: $0 [--keep-going]" >&2; exit 2;; esac; done
 SQL=${ZRR_SQL:-$REPO/sql}; ORDER=${ZRR_ORDER:-$REPO/docs/admin/deploy-order.txt}
 BEFORE=${ZRR_BEFORE_BASELINE:-$REPO/docs/admin/before-baseline.txt}; MANIFEST=${ZRR_MANIFEST:-$SQL/MANIFEST}
-BASE=${ZRR_BASE:-production}; SECURITY=${ZRR_SECURITY:-1}
+BASE=${ZRR_BASE:-production}; SECURITY=${ZRR_SECURITY-1}
+# every switch takes only what it documents, checked before anything runs: a typo never silently skips a check or
+# points the run at nothing (CodeAnt P2 on #284; ZRR_SECURITY=treu used to leave the security suite out and pass)
 [ "$BASE" = production ] || [ "$BASE" = empty ] || { echo "ZRR_BASE must be production or empty" >&2; exit 2; }
+[ "$SECURITY" = 0 ] || [ "$SECURITY" = 1 ] || { echo "ZRR_SECURITY must be 0 or 1 (got '$SECURITY')" >&2; exit 2; }
+[ -d "$SQL" ] || { echo "ZRR_SQL: $SQL is not a directory" >&2; exit 2; }
+for f in "$ORDER" "$BEFORE" "$MANIFEST"; do [ -f "$f" ] || { echo "ZRR_ORDER, ZRR_BEFORE_BASELINE, ZRR_MANIFEST: $f is not a file" >&2; exit 2; }; done
+if [ -n "${ZRR_SECURITY_SUITE+x}" ]; then [ -x "$ZRR_SECURITY_SUITE" ] || { echo "ZRR_SECURITY_SUITE: '$ZRR_SECURITY_SUITE' is not an executable file" >&2; exit 2; }; fi
 
 RID="zrr$$$(printf '%04d' $((RANDOM % 10000)))"
 echo "run id: $RID"
@@ -137,12 +144,8 @@ dropdb_() { # only a database this run created, and only the very one (same oid)
 finish() {
   local d
   for d in "${CREATED[@]}"; do dropdb_ "$d"; done
-  # the security suite's copies carry this run's prefix ($SPREFIX) and drop themselves; any left by an interrupted test
-  # is this run's own by name
-  for d in $("${P[@]}" -d postgres -c "select datname from pg_database where datname like '${SPREFIX%_}\_%'"); do
-    zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$d" 2> /dev/null || continue
-    "${P[@]}" -d postgres -c "drop database if exists \"$d\"" > /dev/null 2>&1 && echo "dropped database $d"
-  done
+  # the security suite's copies are dropped by the suite itself, each only if it is the very database it made (its own
+  # list, on exit too); nothing here drops a database by name pattern, which could be another run's (CodeAnt P2 on #284)
   rm -rf "$TMP"
 }
 TMP=$(mktemp -d); trap finish EXIT; trap 'exit 130' INT TERM
