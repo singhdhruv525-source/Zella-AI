@@ -255,12 +255,25 @@ inactive, except `zella_usage_thresholds` and `zella_billing_reconcile` (checked
 
 ## 4. Open problems
 
+- **Customer erasure fails on production's schema (found 5 Dec 2026), fix built, not applied:** `zella_erase_customer` sets
+  `customers.qualification` (jsonb NOT NULL default `'{}'`) to null, so on the isolated build of production's schema every
+  erasure and every erasure request fails with a not-null violation and changes nothing (`PRV-5`). `sql/zella_erase_customer_qualification.sql` sets `'{}'`
+  instead; it needs the owner's approval (`docs/admin/DEPLOY_ORDER.md`). Open for the owner: two read only checks on
+  production, waiting for the owner's approval and not done yet: the column's nullability, and erasure requests still
+  open (to retry once applied; queries in `docs/admin/DEPLOY_ORDER.md`). `customers.lost_reason` is cleared too from
+  `sql/zella_erase_customer_lost_reason.sql` on (D-135, built, not applied). Also open: the other free text erasure
+  still leaves on customers and their child rows (listed in that file's pull request).
 - **Work envelope, reminders (tenant isolation F-06, queue 1 of option B, owner 5 Dec 2026):**
   `sql/zella_envelope_reminders.sql` is built, not applied. It needs the owner's approval together with importing the
   rebuilt SMS Sender and Email Sender (`docs/admin/DEPLOY_ORDER.md`, "Work envelope: reminders"). After it, a reminder
   is finished only with its envelope (business and claim token); the old token-less calls are refused. The other queues
   still finish by item ID alone until their own steps. Not recorded yet: `TENANT_MISMATCH` refusals (waits for the
   shared refusal log). Not fixed: nothing returns a reminder stuck in `sending` to the queue.
+- **Work envelope, follow-up texts (F-06 queue 2):** `sql/zella_envelope_followup_texts.sql` is built, not applied
+  (DEPLOY_ORDER "Work envelope: follow-up texts"). Follow-up emails and calls share the table and move later; a trigger
+  refuses a token-less finish only on a text task claimed with an envelope. Found on the way, not fixed (reported):
+  `zella_erase_customer` sets `customers.qualification` to null, a NOT NULL column, so a customer erasure fails on
+  production's structure.
 - **AI model names left in the repository (5 Dec 2026, owner order "remove where the name exist, where ever";
   `REL-11`, `AI-19`):** the n8n steps, docs and test fixtures no longer name a model, and `.claude/settings.json` turns off
   the automatic attribution line. Still holding model ids: `sql/baseline/*` (production's snapshot, kept exact); the
@@ -542,6 +555,11 @@ Recommended fix: a new version-guarded SQL file adding the `businesses.manage` c
 The owner's decisions of 9 Nov 2026 are in `docs/ARCHITECTURE.md` §23.1, and the open ones are in §23.2. The ones
 most often needed:
 
+- **D-135, erasure clears the lost reason (owner, 5 Dec 2026):** erasing a customer (`PRV-5`) also clears
+  `customers.lost_reason`, the free text staff write when a lead is marked lost (`zella_set_lead_stage`). Built in
+  `sql/zella_erase_customer_lost_reason.sql`, stacked on PR #680, not applied. The same file makes `zella_set_lead_stage`
+  refuse an erased customer (`CUSTOMER_ERASED`, found by review), so marking it lost again can't write a new reason
+  back. Other free text erasure still leaves (listed in that pull request) waits for the owner's answer.
 - **5 Dec 2026, D-164 to D-200 (`docs/DECISIONS.md`, `docs/ARCHITECTURE.md` §23.1g):** the design rule is the current
   `docs/DESIGN_SYSTEM.md` and mock-ups use the app's real components and shell; the CRM is designed per industry,
   approved as 28 mock-ups, after the admin dashboard; callbacks can't link to another business's call (composite
@@ -662,11 +680,21 @@ most often needed:
   React Native, one shared codebase; the look (D-58) is decided with the owner before app work starts (closes D-59).
   Plan payment failure: the owner said "immediately", which conflicts with `BIL-6` (published grace: warnings, read
   only, suspension) and P1; still open (D-63), being clarified.
+- **Calls at the same time from the plan (owner, 5 Dec 2026, PL3, D-105):** Core 2, Nova 5, Apex 10 from the price
+  list; Custom set per business by either Zella Voice owner (`zella_admin_set_concurrent_calls`, two step sign in, a
+  reason, audited; the business's audit row says only that a reason was given, TEN-9; the reason is in
+  `concurrent_call_limit_reasons`, read only by Zella Voice owners), else the price list's 20. Businesses on other tiers (production's base and pro) keep today's rule
+  (the platform's 10) until the price list v11 is applied. Extra call lines are not counted. Built in
+  `sql/zella_calls_at_same_time.sql` (branch `claude/calls-at-same-time-from-plan`), not applied; no admin screen yet.
 - **Final, 4 Dec 2026 (owner):** D-63 closed: when a business's plan payment fails, everything stops immediately, the AI
   answering calls included; service resumes as soon as the current period's invoice is paid; data is never deleted for non-payment inside
   the export window. The owner chose this knowing it changes `BIL-6` and affects P1; `BIL-6` is changed in PR #214, and
   the owner's merge of #214 is the written approval. Open for build: what callers hear while stopped (D-76). Apple and
   Google are approved as sub-processors for sign-in (`PRV-8`, `docs/ARCHITECTURE.md` §39).
+- **Failed payment stop, R12a (#169 rebuild, 5 Dec 2026; built, not applied):** `sql/zella_payment_stop.sql` adds the
+  live switch `payment_stop_live` (off), the one check `zella_payment_stop(business)` (past_due, paused_nonpayment or the old grace_period
+  is stopped at once, D-123; `enforced` only while the switch is on, D-125) and `payment_stop_events` (one row per
+  business for its latest stop, a dry run while off, marked ended by the first check after it is paid). Every later part (R12b writes, R12c calls, R12d automations) asks this one check.
 - **Callbacks: at most 2 attempts (owner, 5 Dec 2026, PL2, D-103):** every business, now (`COM-4`). Missed-call and
   new-lead callbacks offer 1 or 2 tries (web, `owner-provision-business`, the database); a 3 from an industry default or
   an older app is saved as 2; `callbacks.max_attempts` defaults to 2 and is kept at 2 or less by a trigger (also when a
@@ -743,6 +771,17 @@ most often needed:
   patterns only, never copied: no other product's branding, icons or copy. Adds to `UX-21` and `UX-24`; the design
   tokens and the rulebook still apply. Recorded in `docs/ARCHITECTURE.md` (D-82, §23.1f, REQ-MOB-18) and
   `docs/DESIGN_SYSTEM.md` (Phone navigation). A matching rulebook line is the owner's call.
+- **D-96, AI model name shown to admins only (owner, 5 Dec 2026):** the AI model name may be shown only to
+  Zella Voice platform admins. Today that is AI and phone > Receptionists ("Platform receptionist") and Security and
+  abuse ("AI second opinion"). It is never shown in the business CRM, the business app, or to callers or customers, including
+  the AI's speech, emails, texts and exports. The value always comes from settings (`AI-19`). `REL-11` still keeps
+  model names out of commits, code and docs. Recorded in `docs/ARCHITECTURE.md` (D-96, §23.1f, §18.5b, §20,
+  REQ-MOB-13). This pull request changes no code. Known gaps from a read-only check the same day, not fixed here: the
+  business export copies `call_insights` rows whole (`zella_export_rows`, `sql/zella_business_export.sql`), and their
+  `model` column holds the call summary model value from settings, so an export carries it (still true on 6 Dec 2026: `zella_export_rows` drops only secret-like
+  columns and, for calls, the recording link and sensitive-industry transcripts and summaries). The two n8n fallback
+  model values (`n8n/src/knowledge-draft-plan.js`, `n8n/src/review-draft-plan.js`) were removed by #717, and the
+  database fallbacks by `sql/zella_model_defaults.sql` (G-4).
 - **D-128, messages from callers not recognized by caller ID (owner, 5 Dec 2026):** such a message is linked to an
   existing customer only when the caller gives that customer's number and at least one more matching detail (full name,
   a booking confirmation code, or a booking's date, time or service). The caller says them; the AI never reads details
@@ -782,11 +821,13 @@ most often needed:
   a person is off, an emergency is never transferred, also at the provider's destination check (D-81). While it is on and
   the business is closed, an emergency still tries the on call person; if nobody answers, the emergency email, the app
   pop-up and the callback remain (D-83). Built in `sql/zella_tool_policy_shared.sql` (#235, built, not applied).
+- **Undoing a security rule (owner decision D-119, 5 Dec 2026):** Undoing a security rule keeps an undo (NN-10), but a guarded rollback runs only after a Zella Voice owner (the owner or the partner, D-80) approved that specific rollback, with a fresh two step code and a reason; the approval lasts 24 hours, is used once, counts only while its giver is still an owner, and both the approval and the run are audited (`sql/zella_rollback_approvals.sql`; guarded: `sql/rollback/zella_admin_mfa_enrollment_rollback.sql` and `sql/rollback/zella_platform_approvers_rollback.sql`; replaces CodeRabbit PRs #245 and #242). Never a free-text bypass. Built, not applied.
 - **Emergency alert email (owner, 4 Dec 2026):** an emergency is emailed to the business's owners and admins from
   Zella Voice, always: nobody can turn it off (other optional emails keep their preferences). The time is on the
   business's clock, the button opens the call, and no caller details are in it. The CRM call view shows the real outbox
   state. Built on #235 (`sql/zella_emergency_alert_email.sql`, built, not applied; #235 merges first).
 - **Booking codes in message history (owner, 4 Dec 2026; replaces CodeRabbit PR #222):** never rewrite stored history; mask the code when it is read, in the database. Built in `sql/zella_message_code_mask.sql` (built, not applied): views `sms_message_log` and `email_message_log`, and the timeline, export and admin detail mask it; the Inbox and Spam page read the views. **Planned next (owner, 4 Dec 2026), not built:** a separate migration that removes members' direct table reads of `sms_messages` and `email_messages` once the app reads only the views; until then a member using the raw API can still read the stored text.
+- **Industry preset privacy (CodeRabbit Deep Scan, high; replaces PRs #225 and #250):** the admin's Industry records editor and `industry_records_save` dropped every field's private flag, so the next business set up from that preset got access codes as ordinary fields. The flag now travels both ways, a stored private field stays private whatever the editor sends, the save is written only over the version the editor loaded and the copy it read, and for an industry on the general set only while the general set is still the version the editor loaded, checked and copied in one step under a lock on the general set's row by the server-only `zella_industry_preset_copy` (409 otherwise, also for a first save that loses a race for the same key), and the database refuses the rest, including a new preset copied while the general set is being saved (a share lock on it; `sql/zella_preset_field_privacy.sql`, built, not applied). A preset saved through the editor before this fix may already have lost flags: see DEPLOY_ORDER step 1.
 - **Setup resume, Phone and live updates (owner decisions, 4 Dec 2026, PR #167):** the Businesses list and the wizard
   reopen a draft at the same step (`savedResume` on the saved markers, plan and pending live updates; the list reads
   them with `zella_admin_setup_resume`); the Phone save writes its spam settings in the same transaction and only then
@@ -1513,6 +1554,11 @@ Waiting on the owner:
 
 ## 6. Lessons learnt (don't repeat these)
 
+- **A test that loosens the schema can hide a production bug (5 Dec 2026):** four erasure suites ran
+  `alter table customers alter column qualification drop not null` because a comment said production allowed null; the
+  baseline (captured from production) says NOT NULL, and `sql/live/fingerprint.sql` does not compare nullability, so no
+  check caught it, and erasure fails on the isolated build of production's schema. Test on `tests/lib/build_live.sh` as it is; never change a
+  constraint to make a test pass (`QA-2`).
 - Callback scheduling follows the viewer read-only rule (TEN-9). A policy on the callback table cannot enforce it
   for a privileged RPC. Both staff scheduling entry points must check editing permission for the callback's business
   before calling the shared writer. The repair is in `sql/zella_callback_scheduling_edit.sql` and is pending production apply.
