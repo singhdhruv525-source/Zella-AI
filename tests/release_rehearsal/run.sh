@@ -67,14 +67,24 @@ if [ -n "${ZRR_SECURITY_SUITE+x}" ]; then [ -x "$ZRR_SECURITY_SUITE" ] || { echo
 
 RID="zrr$$$(printf '%04d' $((RANDOM % 10000)))"
 echo "run id: $RID"
-FAILS=(); NPASS=0
+FAILS=(); NPASS=0; LOCKF=(); LOCK_APPLY=0; LOCK_RB=0
 pass() { echo "PASS $*"; NPASS=$((NPASS + 1)); }
 fail() { echo "FAIL $*"; FAILS+=("$*"); }
+# a missing shared schema lock (the root check from CodeAnt on #288) is counted and listed apart from every other
+# failure (senior review on #284): until the tracked follow-up adds the lock to the pending files there are many, and a
+# genuinely new failure must never hide among them. Either kind fails the run.
+lockfind() { # file kind(apply|rollback) reason
+  echo "LOCK $1: $2: no shared schema lock first ($3)"; LOCKF+=("$1: $2: $3")
+  if [ "$2" = apply ]; then LOCK_APPLY=$((LOCK_APPLY + 1)); else LOCK_RB=$((LOCK_RB + 1)); fi
+}
 result() {
-  echo; echo "Summary: ${#PENDING[@]} pending, ${#SKIPPED[@]} skipped, ${#APPLIED[@]} applied, $NPASS checks passed, ${#FAILS[@]} failed"
+  echo; echo "Summary: ${#PENDING[@]} pending, ${#SKIPPED[@]} skipped, ${#APPLIED[@]} applied, $NPASS checks passed, ${#FAILS[@]} failed, ${#LOCKF[@]} lock findings ($LOCK_APPLY apply, $LOCK_RB rollback)"
   local s; for s in "${SKIPPED[@]}"; do echo "  skipped $s"; done
-  if [ ${#FAILS[@]} = 0 ]; then echo "RESULT: PASSED"; return 0; fi
-  echo "RESULT: FAILED"; for s in "${FAILS[@]}"; do echo "  $s"; done; return 1
+  if [ ${#FAILS[@]} = 0 ] && [ ${#LOCKF[@]} = 0 ]; then echo "RESULT: PASSED"; return 0; fi
+  echo "RESULT: FAILED"
+  [ ${#FAILS[@]} -gt 0 ] && { echo "FAILURES (${#FAILS[@]}):"; for s in "${FAILS[@]}"; do echo "  $s"; done; }
+  [ ${#LOCKF[@]} -gt 0 ] && { echo "LOCK FINDINGS (tracked follow-up, ${#LOCKF[@]}):"; for s in "${LOCKF[@]}"; do echo "  $s"; done; }
+  return 1
 }
 PENDING=(); SKIPPED=(); APPLIED=()
 
@@ -292,7 +302,7 @@ for n in "${ORDERED[@]}"; do
   for lf in "$f" "$SQL/rollback/${n}_rollback.sql"; do
     [ -f "$lf" ] || continue
     if ! python3 "$REPO/sql/rollback/validate.py" --lock "$lf" 2> "$TMP/lock.$n" > /dev/null; then
-      fail "$n: $([ "$lf" = "$f" ] && echo apply || echo rollback): no shared schema lock first ($(head -1 "$TMP/lock.$n" | sed 's/^refused: //' | cut -c1-160))"
+      lockfind "$n" "$([ "$lf" = "$f" ] && echo apply || echo rollback)" "$(head -1 "$TMP/lock.$n" | sed 's/^refused: //' | cut -c1-160)"
     fi
   done
   snap "$TMP/before.$n"; rows "$TMP/beforerows.$n"

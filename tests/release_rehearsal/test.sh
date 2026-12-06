@@ -319,13 +319,20 @@ for t in "$REPO"/tests/security/*_test.sql; do "${PS[@]}" -c "drop database if e
 # 27. CodeAnt P2 on #288 (the coordinator's root check): each pending file and its rollback take a shared schema lock first
 # (the lock statement itself, not a mention of it); a missing one is a named finding, and the file is still applied
 rehearse lock_missing
-if [ "$CODE" = 1 ] && has "FAIL zrrfx_nolock: apply: no shared schema lock first" && has "FAIL zrrfx_nolock: rollback: no shared schema lock first" \
-   && has "PASS zrrfx_nolock: apply" && ! has "FAIL zrrfx_locked: apply: no shared schema lock" && ! has "FAIL zrrfx_locked: rollback: no shared schema lock" && has "PASS zrrfx_locked: apply"; then
+if [ "$CODE" = 1 ] && has "LOCK zrrfx_nolock: apply: no shared schema lock first" && has "LOCK zrrfx_nolock: rollback: no shared schema lock first" \
+   && has "PASS zrrfx_nolock: apply" && ! has "LOCK zrrfx_locked:" && has "PASS zrrfx_locked: apply" && has ", 0 failed, 2 lock findings (1 apply, 1 rollback)"; then
   ok "lock: a file or rollback without the shared schema lock first is named; one with it (after the read committed check, or in a DO block) passes"
 else bad "lock: not reported as expected (exit $CODE)"; show lock_missing; fi
 cleaned "lock missing"
 rehearse clean
-! has "no shared schema lock" && ok "lock: the clean fixture (every file locked) has no lock finding" || { bad "lock: a locked fixture was flagged"; show clean; }
+! has "no shared schema lock" && has ", 0 lock findings" && ok "lock: the clean fixture (every file locked) has no lock finding" || { bad "lock: a locked fixture was flagged"; show clean; }
+# senior review on #284: lock findings are counted and listed apart from the other failures, so a real failure never
+# hides among them: here one of each
+rehearse lock_and_fail
+if [ "$CODE" = 1 ] && has ", 1 failed, 2 lock findings (1 apply, 1 rollback)" && has "FAIL zrrfx_once2: second run (DB-2)" && has "LOCK FINDINGS (tracked follow-up, 2):" \
+   && ! grep -q "^FAIL zrrfx_nolock" "$OUT"; then ok "lock: lock findings are counted and listed apart from the real failure"
+else bad "lock: lock findings and failures not kept apart (exit $CODE)"; show lock_and_fail; fi
+cleaned "lock and fail"
 cleaned "clean, lock"
 
 # 6. the guard: a network host is refused before anything is created
