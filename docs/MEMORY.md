@@ -799,6 +799,17 @@ most often needed:
 - **D-94, costs hidden from businesses (owner, 5 Dec 2026):** business owners never see Zella Voice's costs or
   profit. Plan-save records holding them are hidden from every member of the business, owners included. Owners see
   their own plan and price in Billing. Extends D-72 and D-85. Recorded in `docs/ARCHITECTURE.md` (D-94, §23.1f).
+- **D-96, AI model name shown to admins only (owner, 5 Dec 2026):** the AI model name may be shown only to
+  Zella Voice platform admins. Today that is AI and phone > Receptionists ("Platform receptionist") and Security and
+  abuse ("AI second opinion"). It is never shown in the business CRM, the business app, or to callers or customers, including
+  the AI's speech, emails, texts and exports. The value always comes from settings (`AI-19`). `REL-11` still keeps
+  model names out of commits, code and docs. Recorded in `docs/ARCHITECTURE.md` (D-96, §23.1f, §18.5b, §20,
+  REQ-MOB-13). This pull request changes no code. Known gaps from a read-only check the same day, not fixed here: the
+  business export copies `call_insights` rows whole (`zella_export_rows`, `sql/zella_business_export.sql`), and their
+  `model` column holds the call summary model value from settings, so an export carries it (still true on 6 Dec 2026: `zella_export_rows` drops only secret-like
+  columns and, for calls, the recording link and sensitive-industry transcripts and summaries). The two n8n fallback
+  model values (`n8n/src/knowledge-draft-plan.js`, `n8n/src/review-draft-plan.js`) were removed by #717, and the
+  database fallbacks by `sql/zella_model_defaults.sql` (G-4).
 - **D-128, messages from callers not recognized by caller ID (owner, 5 Dec 2026):** such a message is linked to an
   existing customer only when the caller gives that customer's number and at least one more matching detail (full name,
   a booking confirmation code, or a booking's date, time or service). The caller says them; the AI never reads details
