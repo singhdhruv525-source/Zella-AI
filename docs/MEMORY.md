@@ -751,10 +751,11 @@ most often needed:
   **D-113:** `auth_invite_emails_live` is a normal live switch (two people on, one off), covers every invitation email
   (staff and owner), is added switched off; switching it on right after the apply is a separate owner approval.
   **D-114:** a release request expires on its own only while `number_orders_enabled` is off. **D-115:** admin role
-  changes cover admin, manager, staff and viewer only; owner changes wait for ownership transfer (G4). **D-116:** the
+  changes cover admin, manager, staff and viewer only; owner changes wait for ownership transfer (G4); superseded
+  for the admin path by D-173 (up to Manager only), with D-181 and D-183 (never an existing Admin). **D-116:** the
   admin plan change is rebuilt too (R11), to the 4 Dec catalog-plan decision, coordinated with #227. **D-117:**
-  overlapping closed periods are refused everywhere (admin page and business app) by one shared database rule; closed
-  days (R9) are built last.
+  overlapping closed periods are refused by one shared database rule; D-163 removed the admin page, so it applies in
+  the business app only (D-157 sets the cases); closed days (R9) are built last.
 - **Failed payment stop, D-123 to D-125 and D-76 (owner, 5 Dec 2026; R12):** a past_due plan subscription counts as
   stopped at once through one database check (call gate, automation claims, write guard) (D-123); callers are
   forwarded to the business's own number (D-76 decided); members' writes to every business data table are refused,
