@@ -1,0 +1,272 @@
+-- Zella Voice: a website or Meta lead form never changes a customer on file because of a phone or email someone typed
+-- (owner, 6 Dec 2026; #678's pattern; TEN-4, TEN-11, NN-6, NN-8, BIZ-2, COM-1, COM-14, PRV-6).
+-- WHY: zella_capture_web_lead and zella_meta_capture_lead matched the typed phone or email to a customer and then wrote
+--   onto that customer: a last-touch campaign, call, text and email opt-ins (consent lookups match by customer, phone or
+--   email, so a newer typed opt-in could even outrank an earlier opt-out on the same number), and a new-lead callback
+--   that would call them. Anyone who knows a customer's phone or email could do that.
+-- WHAT:
+--   1. zella_form_lead_review (new, server only): when a typed phone or email is on file (any customer of this business
+--      with that phone or email), it makes a new lead for staff instead: the typed phone and email go only in its notes,
+--      the duplicate review and the evidence, never its phone or email fields (main's call, as #678); a duplicate review
+--      against each customer who has them (at most 10), with a task and a staff notification. The form's consent is kept
+--      on the lead as evidence (metadata.form_consent, status 'pending'), never as a consent record (owner). The same
+--      details again within 10 minutes reuse that lead (a duplicate submission). Nothing matched: it returns null and the
+--      form works as before.
+--   2. zella_capture_web_lead and zella_meta_capture_lead (exact text edits): they ask zella_form_lead_review first. A
+--      matched submission records no consent and gets no automatic call, text or callback until staff link it or keep it
+--      separate (owner); it is recorded against the new lead.
+--   3. Trigger zella_form_consent_confirm on duplicate_reviews: when staff resolve a form lead's review, its consent takes
+--      effect then, once: merged, on the customer it was merged with (with the typed phone or email), except a channel
+--      that customer opted out of (opt-out wins, NN-8); kept separate, on the lead alone, with no phone or email (so it
+--      can never opt in the number or email on file); dismissed, nothing. It records through zella_record_consent with
+--      the resolver's own rights: a staff member who may not record an opt-in resolves the review and the consent stays
+--      pending, for a manager.
+-- VERSION GUARD (DB-3; main's versions only, conduct 20): zella_capture_web_lead production's (9135680d), zella_meta_
+--   capture_lead production's (aaa1ee96), each edited by exact text and checked against its result; the new function and
+--   trigger absent or this file's. Anything else: VERSION_MISMATCH, nothing changes. Originals in zella_function_archive.
+-- LOCK: read committed only (ISOLATION_REQUIRED), then the zella_schema_change lock. Safe to run twice (DB-2).
+-- WHO CAN DO WHAT AFTER: unchanged; both capture functions stay service role only; the new functions are callable by
+--   nobody but the database owner.
+-- VERIFY: tests/form_lead_match/run.sh (isolated Postgres only).
+-- ROLLBACK: sql/rollback/zella_form_lead_match_rollback.sql (exact: both functions back from the archive, the trigger
+--   and the new functions dropped; leads, reviews and consents made meanwhile stay, they are the business's records).
+begin;
+do $$ begin
+  if current_setting('transaction_isolation') <> 'read committed' then
+    raise exception 'ISOLATION_REQUIRED: run this file at read committed, not %', current_setting('transaction_isolation');
+  end if;
+end $$;
+select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
+
+create temp table zella_form_lead_versions (sig text primary key, froms text[] not null, tos text[] not null, edits jsonb not null) on commit drop;
+insert into zella_form_lead_versions values
+  ('public.zella_capture_web_lead(text,text,text,text,text,text,jsonb,boolean,text,text,text,text)',
+   array['9135680d4ed9bf46b4651320caf7b106'], array['42bf57db49efd0da1933e60b630448b2'],
+   jsonb_build_array(
+     jsonb_build_array($w0$  v_digits text;
+begin$w0$, $x0$  v_digits text; v_review jsonb;   -- zella_form_lead_match: a typed phone or email already on file
+begin$x0$),
+     jsonb_build_array($w1$    select m.customer_id into v_cust from public.zella_match_customer(f.business_id, v_phone, v_email) m where m.certainty = 'exact' limit 1;
+    if v_cust is null then$w1$, $x1$    -- zella_form_lead_match (owner, 6 Dec 2026): a phone or email already on file never changes that customer; a new lead
+    -- for staff to review, with the form's consent kept as evidence only, and no automatic contact
+    v_review := public.zella_form_lead_review(f.business_id, v_channel, v_name, v_phone, v_email, 'Website visitor', 'Website form',
+      (select coalesce(jsonb_agg(x), '[]'::jsonb) from (
+         select jsonb_build_object('channel', 'email', 'purpose', 'marketing') x where (v_kind = 'newsletter_signup' or p_marketing_consent) and v_email is not null
+         union all select jsonb_build_object('channel', 'sms', 'purpose', 'marketing') where p_marketing_consent and v_digits is not null) y),
+      jsonb_build_object('form_id', f.id, 'origin', left(p_origin, 200), 'kind', v_kind, 'at', now()));
+    if v_review is not null then
+      v_cust := (v_review ->> 'customer_id')::uuid;
+      if (v_review ->> 'duplicate')::boolean then
+        insert into public.lead_submissions (business_id, form_id, kind, channel, status, customer_id, source) values (f.business_id, f.id, v_kind, v_channel, 'duplicate', v_cust, v_src);
+        return jsonb_build_object('ok', true, 'message', v_ack);
+      end if;
+    else$x1$),
+     jsonb_build_array($w4$      returning id into v_cust;
+    else
+      update public.customers set
+          metadata = jsonb_set(coalesce(metadata, '{}'::jsonb), '{attribution,last_touch}', v_src || jsonb_build_object('channel', v_channel, 'at', now()), true),
+          updated_at = now()   -- the visitor's wording stays on the submission and callback, not on the customer
+        where id = v_cust;
+      if exists (select 1 from public.lead_submissions s where s.customer_id = v_cust and s.kind = v_kind and s.status = 'accepted' and s.created_at > now() - interval '10 minutes') then
+        insert into public.lead_submissions (business_id, form_id, kind, channel, status, customer_id, source) values (f.business_id, f.id, v_kind, v_channel, 'duplicate', v_cust, v_src);
+        return jsonb_build_object('ok', true, 'message', v_ack);
+      end if;
+    end if;$w4$, $x4$      returning id into v_cust;
+    end if;$x4$),
+     jsonb_build_array($w2$    if v_kind = 'newsletter_signup' or p_marketing_consent then$w2$,
+                       $x2$    if (v_kind = 'newsletter_signup' or p_marketing_consent) and v_review is null then$x2$),
+     jsonb_build_array($w3$    if v_kind <> 'newsletter_signup' then
+      if v_digits is not null then$w3$, $x3$    if v_kind <> 'newsletter_signup' and v_review is null then
+      if v_digits is not null then$x3$))),
+  ('public.zella_meta_capture_lead(uuid,jsonb,text)',
+   array['aaa1ee963b439f35899042b924081109'], array['519ff7facefcdc918f57b40ea1984bbb'],
+   jsonb_build_array(
+     jsonb_build_array($m0$  v_digits text; v_cust uuid;$m0$, $y0$  v_digits text; v_cust uuid; v_review jsonb;$y0$),
+     jsonb_build_array($m1$  select m.customer_id into v_cust from public.zella_match_customer(e.business_id, v_phone, v_email) m where m.certainty = 'exact' limit 1;
+  if v_cust is null then$m1$, $y1$  -- zella_form_lead_match (owner, 6 Dec 2026): a phone or email already on file never changes that customer; a new lead
+  -- for staff to review, with the form's consent kept as evidence only, and no automatic contact
+  v_review := public.zella_form_lead_review(e.business_id, v_platform, coalesce(v_name, nullif(btrim(concat_ws(' ', v_first, v_last)), '')), v_phone, v_email,
+    v_label || ' lead', v_label || ' lead form',
+    (select coalesce(jsonb_agg(x), '[]'::jsonb) from (
+       select jsonb_build_object('channel', 'call', 'purpose', 'transactional') x where (v_consent or c.call_consent_confirmed) and v_digits is not null
+       union all select jsonb_build_object('channel', 'sms', 'purpose', 'transactional') where (v_consent or c.call_consent_confirmed) and v_digits is not null
+       union all select jsonb_build_object('channel', 'email', 'purpose', 'transactional') where (v_consent or c.call_consent_confirmed) and v_email is not null) y),
+    jsonb_build_object('meta_lead', e.payload ->> 'leadgen_id', 'form_id', e.payload ->> 'form_id', 'at', now()));
+  if v_review is not null then
+    v_cust := (v_review ->> 'customer_id')::uuid;
+  else$y1$),
+     jsonb_build_array($m4$    returning id into v_cust;
+  else
+    update public.customers set metadata = jsonb_set(coalesce(metadata, '{}'::jsonb), '{attribution,last_touch}', v_src || jsonb_build_object('channel', v_platform, 'at', now()), true), updated_at = now() where id = v_cust;
+  end if;$m4$, $y4$    returning id into v_cust;
+  end if;$y4$),
+     jsonb_build_array($m2$  v_ok := v_consent or c.call_consent_confirmed;$m2$,
+                       $y2$  v_ok := (v_consent or c.call_consent_confirmed) and v_review is null;$y2$),
+     jsonb_build_array($m3$    v_cb := public.zella_create_callback(e.business_id, v_phone, 'new_lead', 'normal', v_summary, null, v_cust, null, null, 'system', 'new_lead_callback');
+  else$m3$, $y3$    v_cb := public.zella_create_callback(e.business_id, v_phone, 'new_lead', 'normal', v_summary, null, v_cust, null, null, 'system', 'new_lead_callback');
+  elsif v_review is null then   -- a lead under review: staff were told by zella_form_lead_review$y3$)));
+
+do $$
+declare r record; d text;
+begin
+  if to_regclass('public.zella_function_archive') is null or to_regprocedure('public.zella_record_consent(uuid,text,text,text,uuid,text,text,text,text,jsonb)') is null
+     or to_regprocedure('public.zella_create_task(uuid,uuid,text,text,text,text,timestamp with time zone,uuid,text,uuid)') is null
+     or to_regprocedure('public.zella_notify(uuid,text,text,text,text,text,uuid,uuid)') is null then
+    raise exception 'VERSION_MISMATCH: something this file needs is missing';
+  end if;
+  for r in select * from zella_form_lead_versions loop
+    if to_regprocedure(r.sig) is null then raise exception 'VERSION_MISMATCH: % is missing', r.sig; end if;
+    d := md5(pg_get_functiondef(r.sig::regprocedure));
+    if not (d = any (r.froms) or d = any (r.tos)) then
+      raise exception 'VERSION_MISMATCH: % is not a version this file was written for (%)', r.sig, d;
+    end if;
+    if exists (select 1 from public.zella_function_archive a where a.migration = 'zella_form_lead_match' and a.signature = r.sig
+                 and (md5(a.definition) <> a.definition_md5 or not a.definition_md5 = any (r.froms))) then
+      raise exception 'VERSION_MISMATCH: the archived % is not a definition this file was written for', r.sig;
+    end if;
+    if d = any (r.tos) and not exists (select 1 from public.zella_function_archive a where a.migration = 'zella_form_lead_match' and a.signature = r.sig) then
+      raise exception 'VERSION_MISMATCH: % is this file''s version but its original is not archived', r.sig;
+    end if;
+  end loop;
+  if (to_regprocedure('public.zella_form_lead_review(uuid,text,text,text,text,text,text,jsonb,jsonb)') is not null
+      and md5(pg_get_functiondef(to_regprocedure('public.zella_form_lead_review(uuid,text,text,text,text,text,text,jsonb,jsonb)'))) <> 'bd3471b0be56cd044c5b31de17fb0b1d')
+     or (to_regprocedure('public.zella_form_consent_confirm_trg()') is not null
+      and md5(pg_get_functiondef(to_regprocedure('public.zella_form_consent_confirm_trg()'))) <> '860f6fa72da83f5c4249c9a416c15024')
+     or exists (select 1 from pg_trigger where tgrelid = 'public.duplicate_reviews'::regclass and tgname = 'zella_form_consent_confirm'
+                  and pg_get_triggerdef(oid) <> 'CREATE TRIGGER zella_form_consent_confirm AFTER UPDATE OF status ON public.duplicate_reviews FOR EACH ROW EXECUTE FUNCTION zella_form_consent_confirm_trg()') then
+    raise exception 'VERSION_MISMATCH: zella_form_lead_review or zella_form_consent_confirm is not this file''s';
+  end if;
+end $$;
+
+-- 1. a submission whose typed phone or email is on file: a new lead for staff, never a change to that customer
+create or replace function public.zella_form_lead_review(p_business_id uuid, p_source text, p_name text, p_phone text, p_email text,
+  p_default_name text, p_label text, p_consent jsonb, p_evidence jsonb)
+returns jsonb
+language plpgsql volatile security definer set search_path = '' as $f$
+declare
+  v_digits text := public.zella_digits(p_phone);
+  v_email text := lower(nullif(btrim(coalesce(p_email, '')), ''));
+  v_new uuid; v_first text; v_last text; v_given text;
+begin
+  if not exists (select 1 from public.customers c where c.business_id = p_business_id
+                   and ((v_digits is not null and public.zella_digits(c.phone) = v_digits) or (v_email is not null and lower(c.email) = v_email))) then
+    return null;   -- nobody has them: the form works as before
+  end if;
+  -- one submission at a time for the same details, so a repeat sees the lead the first one made
+  perform pg_advisory_xact_lock(hashtextextended('zella_form_lead:' || p_business_id::text || ':' || coalesce(v_digits, '') || ':' || coalesce(v_email, ''), 0));
+  select c.id into v_new from public.customers c
+   where c.business_id = p_business_id and c.created_at > now() - interval '10 minutes'
+     and c.metadata -> 'form_lead' ->> 'phone_digits' is not distinct from v_digits
+     and c.metadata -> 'form_lead' ->> 'email' is not distinct from v_email
+     and exists (select 1 from public.duplicate_reviews r where r.business_id = p_business_id and r.status = 'open'
+                   and r.incoming ->> 'duplicate_customer_id' = c.id::text)
+   order by c.created_at desc limit 1;
+  if v_new is not null then return jsonb_build_object('customer_id', v_new, 'duplicate', true); end if;
+
+  v_first := nullif(split_part(btrim(coalesce(p_name, '')), ' ', 1), '');
+  v_last := nullif(btrim(substr(btrim(coalesce(p_name, '')), length(coalesce(v_first, '')) + 1)), '');
+  v_given := concat_ws('. ', case when p_phone is not null then 'Phone given: ' || left(btrim(p_phone), 40) end,
+                             case when v_email is not null then 'Email given: ' || left(v_email, 254) end);
+  -- the typed phone and email only in the notes and the evidence, never the lead's phone or email (as #678), so the
+  -- customer whose they are still matches alone and is never contacted because of this form
+  insert into public.customers (business_id, first_name, last_name, status, source, lead_stage, notes, metadata)
+  values (p_business_id, left(coalesce(v_first, p_default_name), 80), left(v_last, 80), 'active', p_source, 'new',
+          p_label || '. ' || v_given || '. Possibly the same person as a customer on file; check the duplicate review.',
+          jsonb_build_object('form_lead', jsonb_build_object('phone_digits', v_digits, 'email', v_email, 'at', now()))
+          || case when jsonb_array_length(coalesce(p_consent, '[]'::jsonb)) > 0 then
+               jsonb_build_object('form_consent', jsonb_build_object('status', 'pending', 'channels', p_consent, 'phone', left(btrim(p_phone), 40),
+                                  'email', v_email, 'evidence', coalesce(p_evidence, '{}'::jsonb)))
+             else '{}'::jsonb end)
+  returning id into v_new;
+  -- one review against each customer who has the phone or email (at most 10, oldest first); the lead is its duplicate
+  insert into public.duplicate_reviews (business_id, customer_id, incoming)
+  select p_business_id, c.id, jsonb_build_object('duplicate_customer_id', v_new, 'first_name', v_first, 'last_name', v_last,
+         'phone', left(btrim(p_phone), 40), 'email', v_email, 'source', p_label)
+    from public.customers c
+   where c.business_id = p_business_id and c.id <> v_new
+     and ((v_digits is not null and public.zella_digits(c.phone) = v_digits) or (v_email is not null and lower(c.email) = v_email))
+   order by c.created_at, c.id limit 10;
+  perform public.zella_create_task(p_business_id, v_new, 'duplicate_review',
+    'Possible duplicate: check ' || coalesce(nullif(btrim(p_name), ''), 'a form lead'),
+    'A form gave a phone or email already on file, so it was saved as a new contact and nobody was contacted. Link or merge it if it is the same person, or keep it separate.',
+    'normal', now() + interval '1 day', null, 'automation');
+  perform public.zella_notify(p_business_id, 'form_lead_review', 'New lead to check',
+    p_label || ' gave a phone or email already on file. Nobody was contacted; check the duplicate review.', 'info', 'customers', v_new);
+  return jsonb_build_object('customer_id', v_new, 'duplicate', false);
+end $f$;
+revoke all on function public.zella_form_lead_review(uuid, text, text, text, text, text, text, jsonb, jsonb) from public, anon, authenticated, service_role;
+
+-- 3. the form's consent takes effect when staff resolve its review, once
+create or replace function public.zella_form_consent_confirm_trg() returns trigger
+language plpgsql security definer set search_path = '' as $f$
+declare
+  v_lead uuid; l public.customers; t public.customers; ch jsonb; v_phone text; v_email text; v_latest text;
+begin
+  if old.status <> 'open' or new.status not in ('merged', 'kept_separate') or not (new.incoming ? 'duplicate_customer_id') then return null; end if;
+  v_lead := (new.incoming ->> 'duplicate_customer_id')::uuid;
+  select * into l from public.customers where id = v_lead and business_id = new.business_id for update;
+  if l.id is null or l.metadata -> 'form_consent' ->> 'status' is distinct from 'pending' then return null; end if;
+  -- merged: the customer it now is (the one it was merged into, or itself if the other was merged into it), with the
+  -- typed phone and email; kept separate: the lead alone, with no phone or email
+  if new.status = 'merged' then
+    select * into t from public.customers
+     where id = coalesce((l.metadata ->> 'merged_into')::uuid, l.id) and business_id = new.business_id;
+    v_phone := l.metadata -> 'form_consent' ->> 'phone'; v_email := l.metadata -> 'form_consent' ->> 'email';
+  else
+    t := l;
+  end if;
+  if t.id is null then return null; end if;
+  begin
+    for ch in select * from jsonb_array_elements(l.metadata -> 'form_consent' -> 'channels') loop
+      -- opt-out always wins (NN-8): never over a do-not-contact flag or a latest opt-out for this customer or number
+      continue when coalesce(t.do_not_contact, false) or (ch ->> 'channel' = 'sms' and coalesce(t.do_not_sms, false))
+                 or (ch ->> 'channel' = 'call' and coalesce(t.do_not_call, false)) or (ch ->> 'channel' = 'email' and coalesce(t.do_not_email, false));
+      select k.status into v_latest from public.contact_consents k
+       where k.business_id = new.business_id and k.channel = ch ->> 'channel' and k.purpose = ch ->> 'purpose'
+         and (k.customer_id = t.id
+              or (ch ->> 'channel' <> 'email' and public.zella_digits(coalesce(v_phone, t.phone)) is not null and k.phone_digits = public.zella_digits(coalesce(v_phone, t.phone)))
+              or (ch ->> 'channel' = 'email' and coalesce(v_email, lower(t.email)) is not null and k.email_lower = coalesce(v_email, lower(t.email))))
+       order by k.recorded_at desc limit 1;
+      continue when v_latest = 'opted_out';
+      perform public.zella_record_consent(new.business_id, ch ->> 'channel', 'opted_in', 'web_form', t.id,
+        case when ch ->> 'channel' <> 'email' then v_phone end, case when ch ->> 'channel' = 'email' then v_email end, ch ->> 'purpose', null,
+        coalesce(l.metadata -> 'form_consent' -> 'evidence', '{}'::jsonb) || jsonb_build_object('confirmed_review', new.id, 'confirmed_as', new.status));
+    end loop;
+  exception when raise_exception then
+    -- zella_record_consent refuses an opt-in from someone who may not record one (NOT_ALLOWED): the review is resolved,
+    -- the consent stays pending for a manager; anything else is raised
+    if sqlerrm <> 'NOT_ALLOWED' then raise; end if;
+    return null;
+  end;
+  update public.customers set metadata = jsonb_set(metadata, '{form_consent}', (metadata -> 'form_consent')
+           || jsonb_build_object('status', 'applied', 'applied_at', now(), 'review', new.id, 'as', new.status))
+   where id = l.id;
+  return null;
+end $f$;
+revoke all on function public.zella_form_consent_confirm_trg() from public, anon, authenticated, service_role;
+drop trigger if exists zella_form_consent_confirm on public.duplicate_reviews;
+create trigger zella_form_consent_confirm after update of status on public.duplicate_reviews
+  for each row execute function public.zella_form_consent_confirm_trg();
+
+-- 2. exact text edits of the two capture functions, originals archived first; grants and owners are kept
+do $$
+declare r record; d text; v_new text; e record; n integer;
+begin
+  for r in select * from zella_form_lead_versions loop
+    d := pg_get_functiondef(r.sig::regprocedure);
+    if md5(d) = any (r.tos) then continue; end if;
+    v_new := d;
+    for e in select value ->> 0 as old_text, value ->> 1 as new_text from jsonb_array_elements(r.edits) loop
+      n := (length(v_new) - length(replace(v_new, e.old_text, ''))) / length(e.old_text);
+      if n <> 1 then raise exception 'VERSION_MISMATCH: % does not hold the text this file edits exactly once', r.sig; end if;
+      v_new := replace(v_new, e.old_text, e.new_text);
+    end loop;
+    if not md5(v_new) = r.tos[array_position(r.froms, md5(d))] then
+      raise exception 'VERSION_MISMATCH: % did not edit to this file''s version (%)', r.sig, md5(v_new);
+    end if;
+    insert into public.zella_function_archive (migration, signature, definition, definition_md5)
+    values ('zella_form_lead_match', r.sig, d, md5(d)) on conflict (migration, signature) do nothing;
+    execute v_new;
+  end loop;
+end $$;
+commit;

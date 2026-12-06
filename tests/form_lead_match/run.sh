@@ -1,0 +1,89 @@
+#!/usr/bin/env bash
+# sql/zella_form_lead_match.sql on ISOLATED copies of production's database (tests/lib/build_live.sh), never production
+# (QA-1). Made up people and numbers (SEC-4); nothing is sent (NN-3). Checks:
+#   - the behavior file (behavior.sql) fails on production as it is (the finding is real) and passes after the file;
+#   - read committed only; applies twice; grants and owners of the two capture functions unchanged; the new functions
+#     callable by nobody but the database owner;
+#   - two sessions submitting the same details at once make one lead (the second is a duplicate);
+#   - a changed function stops the file and the rollback, changing nothing;
+#   - the rollback restores production's structure exactly, twice; the finding is back; the file applies again;
+#   - with #678 (sql/zella_message_caller_match.sql, which changes zella_resolve_duplicate) before or after it, both
+#     apply and the behavior passes.
+#   ZTEST_DB (default zflm_$$) and ZPG_TEMPLATE (default zlive) choose the names; every database made here is dropped.
+set -u
+REPO="$(cd "$(dirname "$0")/../.." && pwd)"; HERE="$REPO/tests/form_lead_match"
+export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}
+DB=${ZTEST_DB:-zflm_$$}
+. "$REPO/tests/lib/isolated_guard.sh"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB" || exit 1
+P=(psql -X -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1)
+M="$REPO/sql/zella_form_lead_match.sql"; R="$REPO/sql/rollback/zella_form_lead_match_rollback.sql"; MCM="$REPO/sql/zella_message_caller_match.sql"
+fails=0; passes=0; ok() { echo "PASS $*"; passes=$((passes + 1)); }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }
+made=()
+cleanup() { for d in "${made[@]}"; do "${P[@]}" -d postgres -c "drop database if exists \"$d\" with (force)" > /dev/null 2>&1; done; }
+trap cleanup EXIT
+err() { "${P[@]}" -d "$1" -f "$2" 2>&1 | sed -nE 's/^.*ERROR: +([A-Z_]+):.*/\1/p; t; s/^.*ERROR: .*/ERROR/p' | head -1; }   # first error code (ERROR without one), empty if none
+q() { "${P[@]}" -d "$1" -c "$2" 2>&1 | tail -1; }
+fp() { "${P[@]}" -d "$1" -f "$REPO/sql/live/fingerprint.sql" | md5sum; }
+behavior() { "${P[@]}" -d "$1" -f "$HERE/behavior.sql" 2>&1 | grep -E '^ALL PASSED$|FAILED|ERROR' | head -1; }
+fresh() { zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$1" || exit 1; made+=("$1"); "$REPO/tests/lib/build_live.sh" "$1" > /dev/null || { bad "build $1"; return 1; }; }
+WEB="'public.zella_capture_web_lead(text,text,text,text,text,text,jsonb,boolean,text,text,text,text)'::regprocedure"
+META="'public.zella_meta_capture_lead(uuid,jsonb,text)'::regprocedure"
+acl="select string_agg(p.proname || ':' || coalesce(p.proacl::text, '') || ':' || p.proowner::regrole::text, ',' order by p.proname) from pg_proc p where p.oid in ($WEB, $META)"
+
+fresh "$DB" || exit 1
+before=$(fp "$DB"); before_acl=$(q "$DB" "$acl")
+case "$(behavior "$DB")" in *FAILED*) ok "the behavior fails on production as it is (a typed phone writes onto the customer on file)";; *) bad "the behavior didn't fail without the file";; esac
+[ "$("${P[@]}" -d "$DB" -c 'set default_transaction_isolation = serializable' -f "$M" 2>&1 | sed -nE 's/^.*ERROR: +([A-Z_]+):.*/\1/p' | head -1)" = "ISOLATION_REQUIRED" ] \
+  && [ "$(fp "$DB")" = "$before" ] && ok "refuses outside read committed, changing nothing" || bad "isolation guard"
+[ "$(err "$DB" "$M")" = "" ] && ok "applies on production's state" || bad "apply: $("${P[@]}" -d "$DB" -f "$M" 2>&1 | grep -m1 ERROR)"
+after=$(fp "$DB")
+[ "$(err "$DB" "$M")" = "" ] && [ "$(fp "$DB")" = "$after" ] && ok "applies twice; the second run changes nothing (DB-2)" || bad "second apply"
+[ "$(q "$DB" "$acl")" = "$before_acl" ] && ok "grants and owners of the two capture functions unchanged" || bad "grants changed: $(q "$DB" "$acl")"
+[ "$(q "$DB" "select bool_or(has_function_privilege(r, f, 'execute')) from unnest(array['anon', 'authenticated', 'service_role']) r,
+        unnest(array['public.zella_form_lead_review(uuid,text,text,text,text,text,text,jsonb,jsonb)', 'public.zella_form_consent_confirm_trg()']) f")" = f ] \
+  && ok "the new functions are callable by nobody but the database owner" || bad "new function grants"
+case "$(behavior "$DB")" in "ALL PASSED") ok "behavior: $("${P[@]}" -d "$DB" -f "$HERE/behavior.sql" 2>&1 | grep -c '^PASS ') checks pass";; *) bad "behavior: $(behavior "$DB")";; esac
+
+# two sessions submitting the same matched details at once: one lead, the second a duplicate
+Z=0f200000-0000-0000-0000-0000000000
+q "$DB" "insert into public.businesses (id, name, timezone, is_active, onboarding_status) values ('${Z}a1', 'Race', 'UTC', true, 'active');
+  insert into public.customers (id, business_id, first_name, phone) values ('${Z}c1', '${Z}a1', 'Kai', '+15555550751');
+  insert into public.website_forms (business_id, public_key) values ('${Z}a1', 'formleadracekey')" > /dev/null
+sub="select public.zella_capture_web_lead('formleadracekey', 'contact_form', 'Someone', '+15555550751', null, 'Hi', '{}'::jsonb, false, null, 'ip-race-' || pg_backend_pid(), null, 'website')"
+( "${P[@]}" -d "$DB" -c "begin" -c "$sub" -c "select pg_sleep(1.5)" -c "commit" > /dev/null 2>&1 ) &
+sleep 0.5
+"${P[@]}" -d "$DB" -c "$sub" > /dev/null 2>&1
+wait
+[ "$(q "$DB" "select count(*) || ':' || (select count(*) from public.lead_submissions where business_id = '${Z}a1' and status = 'duplicate')
+        from public.customers where business_id = '${Z}a1' and id <> '${Z}c1'")" = "1:1" ] \
+  && ok "two sessions submitting the same details at once make one lead; the second is recorded as a duplicate" || bad "race: $(q "$DB" "select count(*) from public.customers where business_id = '${Z}a1'")"
+q "$DB" "delete from public.crm_tasks where business_id = '${Z}a1'; delete from public.duplicate_reviews where business_id = '${Z}a1';
+  delete from public.staff_notifications where business_id = '${Z}a1'; delete from public.lead_submissions where business_id = '${Z}a1';
+  delete from public.followup_tasks where business_id = '${Z}a1'; delete from public.customers where business_id = '${Z}a1';
+  delete from public.website_forms where business_id = '${Z}a1'; delete from public.businesses where id = '${Z}a1'" > /dev/null
+[ "$(fp "$DB")" = "$after" ] || bad "the race's rows weren't cleaned up"
+
+# drift: a changed capture function stops the file and the rollback, changing nothing
+def=$("${P[@]}" -d "$DB" -c "select pg_get_functiondef($WEB)")
+q "$DB" "do \$\$ begin execute regexp_replace(pg_get_functiondef($WEB), 'begin', 'begin perform 1;'); end \$\$" > /dev/null
+drift=$(fp "$DB")
+[ "$(err "$DB" "$M")" = "VERSION_MISMATCH" ] && [ "$(err "$DB" "$R")" = "ROLLBACK_DRIFT" ] && [ "$(fp "$DB")" = "$drift" ] \
+  && ok "a changed zella_capture_web_lead stops the file (VERSION_MISMATCH) and the rollback (ROLLBACK_DRIFT), changing nothing" || bad "drift"
+printf '%s;\n' "$def" | "${P[@]}" -d "$DB" -f - > /dev/null
+[ "$(fp "$DB")" = "$after" ] || bad "could not restore after the drift check"
+
+# the rollback: exact, twice; the finding is back; the file applies again
+[ "$(err "$DB" "$R")" = "" ] && [ "$(err "$DB" "$R")" = "" ] && [ "$(fp "$DB")" = "$before" ] && [ "$(q "$DB" "$acl")" = "$before_acl" ] \
+  && ok "the rollback, run twice, restores production's structure exactly (grants and owners too)" || bad "rollback not exact"
+case "$(behavior "$DB")" in *FAILED*) ok "after the rollback the finding is back";; *) bad "after rollback: $(behavior "$DB")";; esac
+[ "$(err "$DB" "$M")" = "" ] && [ "$(fp "$DB")" = "$after" ] && ok "applies again after the rollback" || bad "reapply"
+
+# with #678 (it changes zella_resolve_duplicate, through which staff resolve the review) before or after this file
+for order in before after; do
+  V="${DB}_m$order"; fresh "$V" || continue
+  if [ $order = before ]; then e1=$(err "$V" "$MCM"); e2=$(err "$V" "$M"); else e1=$(err "$V" "$M"); e2=$(err "$V" "$MCM"); fi
+  [ -z "$e1$e2" ] && [ "$(behavior "$V")" = "ALL PASSED" ] && ok "with #678 applied $order this file, both apply and the behavior passes" || bad "#678 $order: [$e1] [$e2] $(behavior "$V")"
+  "${P[@]}" -d postgres -c "drop database if exists \"$V\" with (force)" > /dev/null
+done
+
+echo "$passes passed, $fails failed"; [ "$fails" = 0 ]

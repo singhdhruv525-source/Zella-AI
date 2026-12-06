@@ -1156,6 +1156,26 @@ needs the owner's approval on its own, with a backup before and proof after (`NN
    from `zella_function_archive` (that definition writes the model ids in its body again). It refuses if the function
    changed since.
 
+## A lead form never changes a customer on file (owner, 6 Dec 2026)
+
+`sql/zella_form_lead_match.sql` is built, not applied. It changes no row when applied. Afterwards a website or Meta
+lead form whose typed phone or email is on file makes a new lead under duplicate review, records no consent and starts
+no call, text or callback; staff resolving the review apply the form's consent. It needs the owner's approval
+(`NN-4`), with a backup of the two functions' definitions before (its archive keeps them too) and proof after.
+
+1. Order: none needed with the other files: it accepts production's `zella_capture_web_lead` and
+   `zella_meta_capture_lead` only, and no other built file changes them. #678 (`sql/zella_message_caller_match.sql`)
+   may come before or after it (tested). A later file that changes either function must accept this file's version.
+2. Apply: `psql ... -f sql/zella_form_lead_match.sql` at read committed. Verify: a test submission is not needed;
+   `select md5(pg_get_functiondef('public.zella_capture_web_lead(text,text,text,text,text,text,jsonb,boolean,text,text,text,text)'::regprocedure))`
+   gives 42bf57db49efd0da1933e60b630448b2 and the Meta one 519ff7facefcdc918f57b40ea1984bbb.
+3. Rollback if needed: `sql/rollback/run.sh sql/rollback/zella_form_lead_match_rollback.sql ...` (exact; refuses
+   `ROLLBACK_DRIFT` if a function changed since). Leads and reviews made meanwhile stay; a lead's pending form consent
+   stays as evidence on it.
+4. Postgres 17: the md5s were built on the isolated Postgres 16; apply once on an isolated 17 copy before the deploy
+   window (never production). If 17 prints a function differently, the file refuses safely and 17's md5 is added in a
+   reviewed change.
+
 ## Dispatch destination (tenant isolation finding F-05; owner, 5 Dec 2026)
 
 `sql/zella_dispatch_destination.sql` is built, not applied. An outgoing text or email goes only to the verified

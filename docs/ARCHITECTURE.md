@@ -1371,6 +1371,12 @@ Sources:
 - REQ-LEAD-05: Meta lead ads (signed webhook, then a fetch).
 - REQ-LEAD-06: manual entry and CSV import (staff; import requires a stated consent basis).
 - REQ-LEAD-07: other connected sources through the same intake function.
+- A website or Meta lead form whose typed phone or email is already on file never changes that customer (owner,
+  6 Dec 2026; `sql/zella_form_lead_match.sql`, #678's pattern): it makes a new lead with a duplicate review against
+  each customer who has them, the typed details only in its notes and the review, never its phone or email. Nobody is
+  called, texted or given a callback until staff link it or keep it separate, and the form's consent is kept on the
+  lead as evidence (`metadata.form_consent`) until then: merged, it applies to that customer except where they opted
+  out (`NN-8`); kept separate, to the lead alone, never to the number or email on file.
 
 ### 13.3 Outgoing call configuration (per business)
 
