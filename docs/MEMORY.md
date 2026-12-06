@@ -571,13 +571,12 @@ most often needed:
   automatic payment on), only D5 is retired; the hand edit of the call intelligence workflow that removed a model
   name is a one-time exception to AUT-6 (it has no source file yet; a follow-up adds one); "Send again" re-dates,
   counts and audits an invitation only after the final emails-on check passes; unpaid pay-as-you-go usage alone
-  never stops service, only an unpaid plan bill does; the paid renewal hour belongs to the new period (G-44, go-live
-  blocker); an uncollectible plan bill sends the owner to support, with no outcome promised; the default function grants fix and the entry-point
+  never stops service, only not paying for the plan does; the paid renewal hour belongs to the new period (G-44, go-live
+  blocker); an uncollectible bill comes back through Pay to resume, with Contact support as a link (D-220); the default function grants fix and the entry-point
   auth gaps join the small-PR queue; one Vapi assistant per business for outbound calls is held (G-45); while
   paused for payment, a standalone add-on pack can't be bought (add-ons inside the resume checkout can), the payment alert offers Contact support, no customer text or
   email goes out except opt-out and consent messages (social and review replies included), and the payment-stop
-  switch stays off until every CRM page is swept; while paused the only payments are the plan bill or a chosen plan
-  (the billing page shows the three plans), packs and auto reload are refused, cancelling invitations, disconnecting
+  switch stays off until every CRM page is swept; while paused a standalone pack purchase and auto reload are refused, cancelling invitations, disconnecting
   integrations and changing the fallback number stay allowed, and an earlier invitation can still be accepted (view
   only); the Auto pay off dialog drops the early-bill line until D-138 is built; a paused business resumes through a
   prepaid checkout on its billing page (all plans and add-ons, running total, resumes at once on the chosen plan,

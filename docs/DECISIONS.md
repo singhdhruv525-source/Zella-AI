@@ -225,7 +225,7 @@ Not found (no record anywhere).
 | [D-204](#d-204) | 5 Dec 2026 | Decided | Entry-point authentication gaps fixed after the payment-stop series | queued after the payment-stop PRs |
 | [D-205](#d-205) | 5 Dec 2026 | Open (held) | One Vapi assistant per business for outbound calls (G-45) | held; nothing built |
 | [D-206](#d-206) | 5 Dec 2026 | Decided | Add-on packs can't be bought while paused | not built yet |
-| [D-207](#d-207) | 5 Dec 2026 | Decided | Contact support from the payment alert | not built yet |
+| [D-207](#d-207) | 5 Dec 2026 | Decided (updated by D-220) | Contact support from the payment alert | not built yet |
 | [D-208](#d-208) | 5 Dec 2026 | Decided | Sweep the remaining CRM pages before the payment stop is switched on | follow-up PR, not built yet |
 | [D-209](#d-209) | 5 Dec 2026 | Decided | No customer texts or emails while paused | not built yet |
 | [D-210](#d-210) | 5 Dec 2026 | Decided (updated by D-217) | No pack purchases or auto reload while paused | not built yet |
@@ -493,7 +493,7 @@ No document on main or on any remote branch uses D-55. It may have been skipped 
 
 ### D-63
 
-**Failed plan payment stops service at once.** Everything stops immediately, the AI answering included; service is back as soon as the current period's invoice is paid. Refined by D-112, D-123 to D-126, D-136 to D-138 and D-142. _(4 Dec 2026; Decided; rules: BIL-6 (changed on main); main (merged), ARCHITECTURE REQ-BIL-33)_
+**Failed plan payment stops service at once.** Everything stops immediately, the AI answering included. Current way back (5 and 6 Dec 2026): turning automatic payment back on, which charges the card for the current plan (D-153), or the Pay to resume checkout (D-217); superseded wording: "service is back as soon as the current period's invoice is paid". Refined by D-112, D-123 to D-126, D-136 to D-138 and D-142. _(4 Dec 2026; Decided; rules: BIL-6 (changed on main); main (merged), ARCHITECTURE REQ-BIL-33)_
 
 ### D-64
 
@@ -853,7 +853,7 @@ This number was never given to a decision. _(Not used; none)_
 
 ### D-153
 
-**Turning automatic payment back on while paused.** If the owner turns automatic payment back on while the business is paused, the open unpaid bill is charged right away, and service resumes when the charge succeeds. Confirmed on 6 Dec 2026 next to D-217: turning automatic payment back on charges the card for the current plan straight away and resumes service; the Pay to resume checkout (D-217) is the other way back. _(5 Dec 2026; Decided (confirmed 6 Dec 2026); rules: BIL-6, BIL-3; not built; payments PR)_ Owner's words: "Keep both" (6 Dec 2026).
+**Turning automatic payment back on while paused.** If the owner turns automatic payment back on while the business is paused, the card is charged for the current plan straight away, and service resumes when the charge succeeds. Confirmed on 6 Dec 2026: this and the Pay to resume checkout (D-217) are the two ways back. Superseded wording, before 6 Dec 2026: "the open unpaid bill is charged right away". _(5 Dec 2026; Decided (confirmed 6 Dec 2026); rules: BIL-6, BIL-3; not built; payments PR)_ Owner's words: "Keep both" (6 Dec 2026).
 
 ### D-154
 
@@ -1041,7 +1041,7 @@ This number was never given to a decision. _(Not used; none)_
 
 ### D-200
 
-**Unpaid pay-as-you-go usage never stops service on its own.** Unpaid pay-as-you-go usage alone never stops a business's service. Only an unpaid plan bill does (D-137). Unpaid usage gets the normal unpaid-invoice reminders. Payments question Q-8. _(5 Dec 2026; Decided; rules: BIL-5, BIL-6, P1; [#689](https://github.com/singhdhruv525-source/Zella-AI/pull/689) (open))_
+**Unpaid pay-as-you-go usage never stops service on its own.** Unpaid pay-as-you-go usage alone never stops a business's service. Only not paying for the plan does (D-137). Unpaid usage gets the normal unpaid-invoice reminders. Payments question Q-8. _(5 Dec 2026; Decided; rules: BIL-5, BIL-6, P1; [#689](https://github.com/singhdhruv525-source/Zella-AI/pull/689) (open))_
 
 ### D-201
 
@@ -1065,11 +1065,11 @@ This number was never given to a decision. _(Not used; none)_
 
 ### D-206
 
-**Add-on packs can't be bought while paused.** While a business is paused for non-payment, the Buy button for add-on packs is hidden, with a line saying it comes back once the bill is paid. _(5 Dec 2026; Decided; rules: BIL-6, UX-1, UX-3; not built yet)_
+**Add-on packs can't be bought while paused.** While a business is paused for non-payment, the Buy button for add-on packs is hidden, with a line saying it comes back once service resumes (D-153, D-217). Add-ons can still be chosen inside the Pay to resume checkout (D-217). _(5 Dec 2026; Decided; rules: BIL-6, UX-1, UX-3; not built yet)_
 
 ### D-207
 
-**Contact support from the payment alert.** A paused business's owner or admin gets a Contact support button in the payment alert, pre-filled "Billing: paused for payment". It is the main action for an uncollectible bill (D-202). _(5 Dec 2026; Decided; rules: BIL-6, UX-7, UX-10; not built yet)_
+**Contact support from the payment alert.** A paused business's owner or admin gets a Contact support button in the payment alert, pre-filled "Billing: paused for payment". Since D-220 an uncollectible bill comes back through the Pay to resume checkout, which is the main action, with Contact support as a link. Superseded wording, before D-220: "the main action for an uncollectible bill". _(5 Dec 2026; Decided (updated by D-220); rules: BIL-6, UX-7, UX-10; not built yet)_
 
 ### D-208
 
@@ -1081,7 +1081,7 @@ This number was never given to a decision. _(Not used; none)_
 
 ### D-210
 
-**No pack purchases or auto reload while paused.** While a business is paused for non-payment, the server refuses add-on pack purchases and auto reload. Zella Voice is prepaid, so the only payments are the plan bill, or choosing and paying a plan to continue with (D-216). Makes D-206 a server rule, not only a hidden button. Updated by D-217: a standalone pack purchase stays refused, but add-ons can be chosen inside the prepaid checkout. _(5 Dec 2026; Decided (updated by D-217); rules: BIL-6, NN-6, UX-3; not built yet)_
+**No pack purchases or auto reload while paused.** While a business is paused for non-payment, the server refuses a standalone add-on pack purchase and auto reload. Zella Voice is prepaid, so the only payments are the two ways back: turning automatic payment back on (D-153) or the Pay to resume checkout, where add-ons can be chosen (D-217). Makes D-206 a server rule, not only a hidden button. Superseded wording, before D-217: "the only payments are the plan bill, or choosing and paying a plan". _(5 Dec 2026; Decided (updated by D-217); rules: BIL-6, NN-6, UX-3; not built yet)_
 
 ### D-211
 
@@ -1105,7 +1105,7 @@ This number was never given to a decision. _(Not used; none)_
 
 ### D-216
 
-**Choosing a plan to resume while paused.** While paused for non-payment, the owner's billing page shows the three plans. The owner chooses one and pays, and service resumes on the chosen plan. The plan bill, or a chosen plan, are the only payments while paused; add-on packs are not. Updated by D-217: the way back is a prepaid checkout (Core, Nova, Apex and Custom plus add-ons), not paying an invoice. _(5 Dec 2026; Decided (updated by D-217); rules: BIL-6, BIL-8; not built yet)_
+**Choosing a plan to resume while paused.** While paused for non-payment, the owner's billing page shows the plans. The owner chooses one and pays, and service resumes on the chosen plan. Current rule (with D-217): this is the Pay to resume checkout (Core, Nova, Apex and Custom, with add-ons chosen inside it), not paying an invoice; turning automatic payment back on is the other way back (D-153). Superseded wording, before D-217: "the three plans" and "the plan bill, or a chosen plan, are the only payments". _(5 Dec 2026; Decided (updated by D-217); rules: BIL-6, BIL-8; not built yet)_
 
 ### D-217
 
@@ -1139,9 +1139,7 @@ These are for the main session to settle. Nothing here was given a number by thi
 
 **Conflicts or open overlaps between decisions**
 
-- D-137 and D-138: D-137's reason says "paying early isn't allowed"; D-138 (same day) lets an automatic-payment-off
-  business pay the plan bill from 7 days before renewal. D-138 is taken as the later word; please confirm D-137's
-  reason is out of date.
+- D-137 and D-138: resolved by D-218 (6 Dec 2026). There is no plan bill; the early payment is the prepaid checkout.
 - D-63 and D-142: D-63 says service stops immediately when a plan payment fails; D-142 keeps service on during
   Stripe's charge window (about 1 hour after renewal) and stops only when the charge fails. Read together, nothing
   conflicts, but `BIL-6` needs the window written in (see the proposals below).
@@ -1149,8 +1147,7 @@ These are for the main session to settle. Nothing here was given a number by thi
   service on during Stripe's charge window when automatic payment is on. D-142 refines D-136: with automatic
   payment on, an unpaid renewal invoice stops service only when Stripe's charge fails (about 1 hour after
   renewal at most); with it off, it stops service on the renewal date (D-137, D-138).
-- D-76: open on main (`docs/ARCHITECTURE.md` §23.2), decided 5 Dec 2026 on [#296](https://github.com/singhdhruv525-source/Zella-AI/pull/296) (open). If #296 closes
-  unmerged, main keeps it open.
+- D-76: resolved. Reconfirmed by the owner on 5 Dec 2026; ARCHITECTURE §23.2 and REQ-BIL-33 now record it (#723).
 - D-38: open on main, but D-103 and D-104 decide two of its three values. Unprompted messages per day is still open.
 - D-160 and D-78: D-160 makes every downgrade take effect from the next billing period; D-78 (when web CRM access ends
   after a downgrade to Nova or Core, and what the business is told) stays open. Proposal for the owner: access ends
