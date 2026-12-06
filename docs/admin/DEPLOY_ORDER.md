@@ -563,8 +563,8 @@ version (`VERSION_MISMATCH`). Each step needs the owner's approval (`NN-4`).
    takes the schema change lock). From then on a refused or failed transfer leaves one open callback per call, urgent.
    Existing open pairs of callbacks stay as they are (no data is changed).
    Verify: `select md5(pg_get_functiondef('public.zella_create_callback(uuid,text,text,text,text,timestamp with time
-   zone,uuid,uuid,uuid,text,text)'::regprocedure));` returns `ec3f0e9970104a025bacea3aef99770f` (or
-   `2b572c080084f3d1a6e3b9a9bd7e8084` if `sql/zella_contact_window.sql` was applied before #235).
+   zone,uuid,uuid,uuid,text,text)'::regprocedure));` returns `601ba49683ccdc4a02ce4d74b2826589` (or
+   `320b40c91c06d41ecd164f6c3ba1e0fc` if `sql/zella_contact_window.sql` was applied before #235).
 2. Rollback, if needed: `sql/rollback/zella_one_callback_per_transfer_rollback.sql`, **before** #235's rollback (that one
    refuses with `ROLLBACK_DRIFT` while this file is applied). Callbacks merged meanwhile stay as they are.
 

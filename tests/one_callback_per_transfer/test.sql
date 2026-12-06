@@ -129,6 +129,18 @@ begin
     before_a = (select string_agg(id || reason || priority || coalesce(summary, '') || coalesce(note, '') || status || coalesce(call_id::text, ''), ',' order by id)
                   from public.callbacks where business_id = 'f4000000-0000-0000-0000-00000000000a'), pg_temp.zt_seen('zt-one-1'));
 
+  -- 10. a full note (staff wrote 995 characters) keeps the new reason's words: the old note is shortened, never the
+  --     new words, and the note stays within 1,000 characters (CodeAnt, PR #278)
+  insert into public.calls (business_id, direction, status, external_call_id, from_number) values
+    ('f4000000-0000-0000-0000-00000000000c', 'inbound', 'answered', 'zt-one-10', '+15555550149') returning id into v_call;
+  perform public.zella_create_callback('f4000000-0000-0000-0000-00000000000c', '+15555550149', 'needs_human', 'high', 'Asked for a person.', null, null, v_call, null, 'phone_assistant', null);
+  update public.callbacks set note = repeat('n', 995) where call_id = v_call;
+  perform public.zella_create_callback('f4000000-0000-0000-0000-00000000000c', '+15555550149', 'transfer_failed', 'urgent', 'The transfer did not connect.', null, null, v_call, null, 'system', null);
+  perform pg_temp.zt_check('a full note keeps the new reason''s words, within 1,000 characters',
+    exists (select 1 from zt_open where external_call_id = 'zt-one-10' and priority = 'urgent'
+              and note like 'nnn%Also: The transfer did not connect.' and length(note) <= 1000),
+    (select coalesce(string_agg(priority || ' ' || length(note) || ' ' || right(note, 60), ' | '), 'none') from zt_open where external_call_id = 'zt-one-10'));
+
 end $$;
 -- the writer stays server only: signed in people and the public can't call it (SEC-7)
 set local role authenticated;

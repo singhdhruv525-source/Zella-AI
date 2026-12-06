@@ -11,7 +11,8 @@
 -- same call with the other of those two reasons. If there is one, that callback is kept and nothing is inserted: its
 -- priority becomes the higher of the two (so urgent once the transfer failed, AI-20), its summary, reason, number and
 -- call stay (an "EMERGENCY - " callback keeps its words and urgency, #235), the new reason's words are added to its note
--- once ("Also: ..."; a different number the caller gave is added too), and staff are notified as for any callback.
+-- once ("Also: ..."; a different number the caller gave is added too; a full note is shortened first, so these words
+-- always fit), and staff are notified as for any callback.
 -- Otherwise nothing changes. A different call, even from the same caller, is never merged this way. Production's own
 -- rule is unchanged: one open callback per number and reason (the partial unique index on business, the number's
 -- digits and reason; docs/VOICE_RELIABILITY.md), so a second call from the same number with the same reason still
@@ -20,7 +21,7 @@
 -- never a bare check then insert). No row is deleted or rewritten in bulk; existing duplicate rows stay as they are.
 -- VERSION GUARD (DB-3): zella_create_callback must be #235's version (sql/zella_tool_policy_shared.sql: on production's
 -- function 0e45263acc10c0b8fbbee012f15d9f5f, or on sql/zella_contact_window.sql's dc595ffe39f620c988125a160e835403) or
--- this file's (ec3f0e9970104a025bacea3aef99770f on production's, 2b572c080084f3d1a6e3b9a9bd7e8084 on contact_window's).
+-- this file's (601ba49683ccdc4a02ce4d74b2826589 on production's, 320b40c91c06d41ecd164f6c3ba1e0fc on contact_window's).
 -- Otherwise VERSION_MISMATCH and nothing changes. The version replaced is archived first (zella_function_archive,
 -- migration 'zella_one_callback_per_transfer').
 -- DEPENDS ON: sql/zella_tool_policy_shared.sql (#235) applied first. Runs at read committed only, under the schema
@@ -51,7 +52,7 @@ begin
     raise exception 'VERSION_MISMATCH: something this file needs is missing';
   end if;
   d := pg_get_functiondef(s::regprocedure); h := md5(d);
-  if h in ('ec3f0e9970104a025bacea3aef99770f', '2b572c080084f3d1a6e3b9a9bd7e8084') then return; end if;   -- already this file's
+  if h in ('601ba49683ccdc4a02ce4d74b2826589', '320b40c91c06d41ecd164f6c3ba1e0fc') then return; end if;   -- already this file's
   if h not in ('0e45263acc10c0b8fbbee012f15d9f5f', 'dc595ffe39f620c988125a160e835403') then
     raise exception 'VERSION_MISMATCH: % is not a version this file was written for (%); apply sql/zella_tool_policy_shared.sql first', s, h;
   end if;
@@ -64,7 +65,7 @@ begin
   -- transfer. The calls trigger's 'transfer_failed' and the transfer action's 'needs_human' land on the same callback,
   -- in either order: a lock per call, then the open callback of the call with the other reason, if any, is kept. Its
   -- priority becomes the higher one, its summary, reason, number and call stay (an emergency keeps its words), and the
-  -- new words are added to its note once. A different call, even from the same number, keeps its own callback.
+  -- new words are added to its note once (a full note is shortened first, so the new words always fit). A different call, even from the same number, keeps its own callback.
   if v_reason in ('needs_human', 'transfer_failed') and p_call_id is not null then
     perform pg_advisory_xact_lock(hashtextextended('zella_callback_call:' || p_call_id::text, 0));
     select c.id into v_id from public.callbacks c
@@ -75,7 +76,7 @@ begin
       update public.callbacks c
          set priority = case when v_priority = 'urgent' or c.priority = 'urgent' then 'urgent' when v_priority = 'high' or c.priority = 'high' then 'high' else 'normal' end,
              note = case when x.also is null or position(x.also in coalesce(c.note, '')) > 0 then c.note
-                         else left(coalesce(c.note || ' ', '') || x.also, 1000) end,
+                         else left(coalesce(left(c.note, greatest(0, 999 - length(x.also))) || ' ', '') || x.also, 1000) end,
              updated_at = now()
         from (select nullif(concat_ws(' ',
                        case when nullif(trim(coalesce(p_summary, '')), '') is not null and left(p_summary, 1000) is distinct from b.summary then 'Also: ' || left(trim(p_summary), 500) end,
@@ -91,7 +92,7 @@ $n$ || o1);
   d := replace(d, o2, o2 || $n$  end if;
 $n$);
   execute d;
-  if md5(pg_get_functiondef(s::regprocedure)) not in ('ec3f0e9970104a025bacea3aef99770f', '2b572c080084f3d1a6e3b9a9bd7e8084') then
+  if md5(pg_get_functiondef(s::regprocedure)) not in ('601ba49683ccdc4a02ce4d74b2826589', '320b40c91c06d41ecd164f6c3ba1e0fc') then
     raise exception 'PATCH_FAILED: % is not this file''s version (%)', s, md5(pg_get_functiondef(s::regprocedure));
   end if;
 end $$;

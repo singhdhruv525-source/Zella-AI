@@ -15,7 +15,7 @@ do $$
 declare s constant text := 'public.zella_create_callback(uuid,text,text,text,text,timestamp with time zone,uuid,uuid,uuid,text,text)'; h text; a text;
 begin
   h := md5(pg_get_functiondef(s::regprocedure));
-  if h in ('ec3f0e9970104a025bacea3aef99770f', '2b572c080084f3d1a6e3b9a9bd7e8084') then
+  if h in ('601ba49683ccdc4a02ce4d74b2826589', '320b40c91c06d41ecd164f6c3ba1e0fc') then
     select definition into a from public.zella_function_archive where migration = 'zella_one_callback_per_transfer' and signature = s;
     if a is null or md5(a) not in ('0e45263acc10c0b8fbbee012f15d9f5f', 'dc595ffe39f620c988125a160e835403') then
       raise exception 'ROLLBACK_DRIFT: the archived zella_create_callback is missing or changed';

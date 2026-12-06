@@ -32,7 +32,7 @@ grep -q ISOLATION_REQUIRED <<< "$out" || { echo "FAIL refused at repeatable read
 echo "PASS refuses any isolation level other than read committed, and changes nothing"
 
 "${P[@]}" -f "$F" > /dev/null; "${P[@]}" -f "$F" > /dev/null
-[ "$(md)" = "ec3f0e9970104a025bacea3aef99770f" ] || { echo "FAIL zella_create_callback is not this file's version: $(md)"; exit 1; }
+[ "$(md)" = "601ba49683ccdc4a02ce4d74b2826589" ] || { echo "FAIL zella_create_callback is not this file's version: $(md)"; exit 1; }
 "${P[@]}" -f "$HERE/test.sql" | grep -E '^(PASS|FAIL)|passed'
 echo "PASS applied twice; every case passes"
 "${P[@]}" -f "$REPO/tests/tool_policy_shared/test.sql" > /dev/null
@@ -40,7 +40,7 @@ echo "PASS #235's tool policy test passes with this file applied"
 # rollbacks run newest first: #235's rollback refuses while this file is applied, and changes nothing
 if out=$("$REPO/sql/rollback/run.sh" "$REPO/sql/rollback/zella_tool_policy_shared_rollback.sql" -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d "$DB" -q 2>&1); then
   echo "FAIL #235's rollback ran over this file"; exit 1; fi
-grep -q ROLLBACK_DRIFT <<< "$out" && [ "$(md)" = "ec3f0e9970104a025bacea3aef99770f" ] || { echo "FAIL #235's rollback refused for another reason or changed something: $out"; exit 1; }
+grep -q ROLLBACK_DRIFT <<< "$out" && [ "$(md)" = "601ba49683ccdc4a02ce4d74b2826589" ] || { echo "FAIL #235's rollback refused for another reason or changed something: $out"; exit 1; }
 echo "PASS #235's rollback refuses while this file is applied (newest first)"
 
 # two sessions at once, in either order: the second waits for the first and lands on its callback (DB-8)
@@ -75,7 +75,7 @@ rb; rb
 [ "$("${P[@]}" -c "select count(*) from public.zella_function_archive where migration = 'zella_one_callback_per_transfer'")" = 0 ] || { echo "FAIL the rollback left archive rows"; exit 1; }
 echo "PASS rollback twice restores the state before the file exactly"
 "${P[@]}" -f "$F" > /dev/null
-[ "$(md)" = "ec3f0e9970104a025bacea3aef99770f" ] || { echo "FAIL did not apply again"; exit 1; }
+[ "$(md)" = "601ba49683ccdc4a02ce4d74b2826589" ] || { echo "FAIL did not apply again"; exit 1; }
 echo "PASS applies again after the rollback"
 
 # another version of the function (here production's, without #235): refused, nothing changes; the rollback refuses too
@@ -93,7 +93,7 @@ awk '/^-- ---- replaced: public.zella_create_callback/,/^end \$function\$;/' "$R
 "${P[@]}" -f "$REPO/sql/zella_tool_policy_shared.sql" > /dev/null
 [ "$(md)" = "dc595ffe39f620c988125a160e835403" ] || { echo "FAIL #235 on contact_window's version is not the expected one: $(md)"; exit 1; }
 "${P[@]}" -f "$F" > /dev/null; "${P[@]}" -f "$F" > /dev/null
-[ "$(md)" = "2b572c080084f3d1a6e3b9a9bd7e8084" ] || { echo "FAIL contact_window's version was not patched as expected: $(md)"; exit 1; }
+[ "$(md)" = "320b40c91c06d41ecd164f6c3ba1e0fc" ] || { echo "FAIL contact_window's version was not patched as expected: $(md)"; exit 1; }
 rb; rb
 [ "$(md)" = "dc595ffe39f620c988125a160e835403" ] || { echo "FAIL the rollback did not give contact_window's version back: $(md)"; exit 1; }
 echo "PASS patches sql/zella_contact_window.sql's version (after #235) too, and rolls back to it exactly"
