@@ -205,6 +205,16 @@ select pg_temp.check((select c.phone is null and c.email is null and c.notes lik
                      and exists (select 1 from public.crm_tasks where customer_id = pg_temp.lead_of('w8') and status = 'open'),
                      'a number whose archived record opted out: a held lead with no phone, no review, no callback, no opt-in; staff get a task');
 
+--     a STOP on a number alone (no customer ever had it): the form can't record a newer opt-in past it either
+insert into public.contact_consents (business_id, phone_digits, channel, purpose, status, source, recorded_at) values
+  ('0f100000-0000-0000-0000-0000000000a1', public.zella_digits('+15555550761'), 'sms', 'marketing', 'opted_out', 'inbound_sms_keyword', now() - interval '1 day');
+insert into got values ('w9', pg_temp.web('w9', 'Any Body', '+15555550761', null, true, 'callback_request'));
+update got set v = v || jsonb_build_object('lead', (select s.customer_id from public.lead_submissions s where s.id = (v ->> 'submission_id')::uuid)) where k = 'w9';
+select pg_temp.check((select c.phone is null and c.metadata -> 'form_lead' ->> 'held' = 'true' from public.customers c where c.id = pg_temp.lead_of('w9'))
+                     and not exists (select 1 from public.contact_consents where phone_digits = public.zella_digits('+15555550761') and status = 'opted_in')
+                     and not exists (select 1 from public.callbacks where public.zella_digits(contact_number) = public.zella_digits('+15555550761')),
+                     'a STOP on a number no customer ever had: a held lead, no opt-in recorded after the STOP, no callback');
+
 -- 7. staff confirm: the consent takes effect only then
 --    merge (the lead is Ana): the email consent now counts for Ana; the sms one doesn't (Ana said STOP; opt-out wins)
 select pg_temp.resolve((select id from public.duplicate_reviews where incoming ->> 'duplicate_customer_id' = pg_temp.lead_of('w1')::text), 'merge', '0f100000-0000-0000-0000-0000000000e1');
