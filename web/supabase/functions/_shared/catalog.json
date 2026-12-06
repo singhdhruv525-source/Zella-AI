@@ -63,6 +63,7 @@
     "billing.addons_included_in_plan": "Stopped add ons the new plan includes",
     "billing.addons_not_on_plan": "Stopped add ons the new plan doesn't offer",
     "billing.addons_setup_saved": "Saved add ons in setup",
+    "billing.auto_reload_cap_max_set": "Set a business's highest auto reload limit",
     "billing.auto_reload_updated": "Updated auto reload",
     "billing.autopay_changed": "Switched Auto pay on or off",
     "billing.card_reminder_queued": "Queued a card reminder email to the business owner",
