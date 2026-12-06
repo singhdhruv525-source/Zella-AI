@@ -12,12 +12,29 @@ begin
   insert into public.meta_contacts (business_id, channel, external_id, display_name, customer_id) values (biz, 'messenger', psid, m, cust);
   insert into public.staff_notifications (business_id, kind, title, body, entity_id, delivery_status) values (biz, 'missed_call', 'Missed call from ' || m, m || ' called', call_id, 'pending') returning id into x;
   insert into fx values ('staff_notifications', x, who, true);
+  -- the staff text copy zella_claim_staff_sms queued for that alert (no customer id; tied by its dedupe key)
+  insert into public.sms_messages (business_id, direction, status, from_number, to_number, message_body, metadata)
+    values (biz, 'outbound', 'queued', '+15555550190', '+15555550191', 'Zella: Missed call from ' || m || '. ' || m || ' called',
+            jsonb_build_object('dedupe_key', 'staffsms:' || x || ':' || coalesce(actor::text, 'owner'), 'staff_alert', 'true')) returning id into x;
+  insert into fx values ('sms_messages', x, who, true);
   insert into public.staff_notifications (business_id, kind, title, body, entity_id) values (biz, 'customer', m || ' updated', m || ' changed', cust) returning id into x;
   insert into fx values ('staff_notifications', x, who, true);
   insert into public.notifications (business_id, type, title, message, action_url, metadata) values (biz, 'call', 'Call from ' || m, m, '/calls/' || call_id, '{}') returning id into x;
   insert into fx values ('notifications', x, who, true);
   insert into public.notifications (business_id, type, title, message, metadata) values (biz, 'customer', 'New ' || m, m, jsonb_build_object('customer_id', cust, 'phone', phone)) returning id into x;
   insert into fx values ('notifications', x, who, true);
+  -- an id nested deeper in the metadata
+  insert into public.notifications (business_id, type, title, message, metadata) values (biz, 'call', 'Nested ' || m, m, jsonb_build_object('call', jsonb_build_object('call_id', call_id, 'text', m || ' nested'))) returning id into x;
+  insert into fx values ('notifications', x, who, true);
+  -- metadata that is not an object: never tied, and it must not stop the erasure
+  insert into public.notifications (business_id, type, title, message, metadata) values (biz, 'system', 'List ' || m, m, jsonb_build_array('a', 'b')) returning id into x;
+  insert into fx values ('notifications', x, who, false);
+  insert into public.notifications (business_id, type, title, message, metadata) values (biz, 'system', 'Scalar ' || m, m, to_jsonb('plain'::text)) returning id into x;
+  insert into fx values ('notifications', x, who, false);
+  -- an event whose customer id is nested
+  insert into public.automation_events (business_id, event_type, source, idempotency_key, payload)
+    values (biz, 'form.submitted', 'website', 'evt-nested-' || who, jsonb_build_object('data', jsonb_build_object('customer_id', cust, 'text', m || ' form'))) returning id into x;
+  insert into fx values ('automation_events', x, who, true);
   insert into public.automation_events (business_id, event_type, source, idempotency_key, payload, status)
     values (biz, 'sms.received', 'telnyx', 'evt-sms-' || who, jsonb_build_object('customer_id', cust, 'from', phone, 'text', m || ' hello', 'status', 'received'), 'received') returning id into ev;
   insert into fx values ('automation_events', ev, who, true);
@@ -30,7 +47,12 @@ begin
   insert into public.usage_processing_issues (business_id, call_id, kind, detail, last_error) values (biz, call_id, 'processing_failed', jsonb_build_object('from_number', phone, 'call_id', call_id), m || ' error') returning id into x;
   insert into fx values ('usage_processing_issues', x, who, true);
   insert into public.audit_logs (business_id, user_id, action, entity_type, entity_id, old_data, new_data)
-    values (biz, actor, 'customer.updated', 'customer', cust, jsonb_build_object('first_name', m, 'phone', phone, 'status', 'active'), jsonb_build_object('first_name', m || ' Jr', 'status', 'active', 'updated_at', '2026-12-01T10:00:00Z'))
+    values (biz, actor, 'customer.updated', 'customer', cust, jsonb_build_object('first_name', m, 'phone', phone, 'status', 'active'), jsonb_build_object('first_name', m || ' Jr', 'status', 'active', 'updated_at', '2026-12-01T10:00:00Z', 'vip', true))
+    returning id into x;
+  insert into fx values ('audit_logs', x, who, true);
+  -- an action through a customer link: no member, the customer's own address and browser
+  insert into public.audit_logs (business_id, user_id, action, entity_type, entity_id, new_data, ip_address, user_agent)
+    values (biz, null, 'customer.link_used', 'customer', cust, jsonb_build_object('confirmed', true), '198.51.100.7', m || ' browser')
     returning id into x;
   insert into fx values ('audit_logs', x, who, true);
   -- not tied by any id: an event carrying only the number stays as it is (listed as a follow up, never guessed)
@@ -104,11 +126,11 @@ end $$;
 do $$
 declare target uuid := current_setting('zer.target')::uuid; a record;
 begin
-  select * into a from public.audit_logs l join before_rows b on b.id = l.id where b.who = 'target' and b.tbl = 'audit_logs';
+  select * into a from public.audit_logs l join before_rows b on b.id = l.id where b.who = 'target' and b.tbl = 'audit_logs' and l.action = 'customer.updated';
   if a.user_id::text <> current_setting('zer.staff') or a.action <> 'customer.updated' or a.entity_id <> target
      or a.created_at <> (a.row_json ->> 'created_at')::timestamptz
      or a.old_data <> '{"first_name": "[removed]", "phone": "[removed]", "status": "active"}'::jsonb
-     or a.new_data <> '{"first_name": "[removed]", "status": "active", "updated_at": "2026-12-01T10:00:00Z"}'::jsonb then
+     or a.new_data <> '{"first_name": "[removed]", "status": "active", "updated_at": "2026-12-01T10:00:00Z", "vip": "[removed]"}'::jsonb then
     raise exception 'TEST_FAIL: the audit record lost who did what and when, or kept a value: % %', a.old_data, a.new_data;
   end if;
   if exists (select 1 from public.staff_notifications s join before_rows b on b.id = s.id where b.who = 'target' and s.delivery_status = 'pending')
@@ -119,6 +141,13 @@ begin
   if not exists (select 1 from public.automation_events e join before_rows b on b.id = e.id where b.who = 'target' and b.tied
                    and e.payload ->> 'customer_id' = target::text and e.payload ->> 'status' = 'received' and e.payload ->> 'text' = '[removed]') then
     raise exception 'TEST_FAIL: the event lost its ids or kept its words';
+  end if;
+  if exists (select 1 from public.audit_logs l join before_rows b on b.id = l.id where b.who = 'target' and b.tbl = 'audit_logs'
+               and (l.ip_address is not null or l.user_agent is not null or l.new_data::text like '%true%')) then
+    raise exception 'TEST_FAIL: an audit record kept an address, a browser or a true/false answer';
+  end if;
+  if exists (select 1 from public.sms_messages m join before_rows b on b.id = m.id where b.who = 'target' and m.status = 'queued') then
+    raise exception 'TEST_FAIL: a staff text about the erased customer is still queued';
   end if;
 end $$;
 rollback;
