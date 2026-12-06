@@ -2,7 +2,8 @@
 -- production's zella_admin_messaging_overview from zella_function_archive and production's
 -- appointment_reminders_status_check and appointment_reminders_one_live_idx (pending and sending only). Refuses (UNKNOWN_REMINDERS) while any reminder is 'unknown': a person resolves
 -- those first (nothing recorded is deleted, DB-4). Refuses (ROLLBACK_DRIFT) if a function, the status constraint or the live index is not that file's version (or production's),
--- and ("missing") if the constraint, the live index, the messaging overview or the function archive is missing: never
+-- and ("missing") if the constraint, the live index, the messaging overview or the function archive is missing, and
+-- (archive) while the overview is this file's but the archived production version is missing or altered: never
 -- recreated over a later change. The two functions the file made may be missing (a second run).
 -- Roll back the SMS Sender workflow first. Read committed only, under the schema change lock. Safe to run twice.
 begin;
@@ -38,9 +39,23 @@ begin
      and md5(pg_get_functiondef(to_regprocedure('public.zella_reminder_reconcile(uuid,boolean,text)'))) <> '10ce967205456b4827e7b098dd311e84' then
     raise exception 'ROLLBACK_DRIFT: zella_reminder_reconcile has changed since zella_reminder_unknown.sql';
   end if;
-  if exists (select 1 from public.zella_function_archive where migration = 'zella_reminder_unknown')
-     and md5(pg_get_functiondef('public.zella_admin_messaging_overview(timestamptz,timestamptz)'::regprocedure)) <> 'b9f11dc598915131f450eaaa2fc7a02a' then
+  -- the overview: this file's version (to put production's back from the archive) or production's (already back). While
+  -- it is this file's, the archive must hold exactly production's version for it, unaltered (its saved md5 is
+  -- production's and matches its text), and nothing else for this file: otherwise the restore below could not put it
+  -- back, and the rest must not be undone without it (CodeAnt P2 on #677)
+  if md5(pg_get_functiondef('public.zella_admin_messaging_overview(timestamptz,timestamptz)'::regprocedure))
+       not in ('b9f11dc598915131f450eaaa2fc7a02a', 'c845850aab5be0ca467bfb44a9a1eb76') then
     raise exception 'ROLLBACK_DRIFT: zella_admin_messaging_overview has changed since zella_reminder_unknown.sql';
+  end if;
+  if exists (select 1 from public.zella_function_archive where migration = 'zella_reminder_unknown'
+              and signature <> 'public.zella_admin_messaging_overview(timestamptz,timestamptz)') then
+    raise exception 'ROLLBACK_DRIFT: the archive holds rows for zella_reminder_unknown that this rollback does not restore; nothing changed';
+  end if;
+  if md5(pg_get_functiondef('public.zella_admin_messaging_overview(timestamptz,timestamptz)'::regprocedure)) = 'b9f11dc598915131f450eaaa2fc7a02a'
+     and (select count(*) from public.zella_function_archive
+           where migration = 'zella_reminder_unknown' and signature = 'public.zella_admin_messaging_overview(timestamptz,timestamptz)'
+             and definition_md5 = 'c845850aab5be0ca467bfb44a9a1eb76' and md5(definition) = definition_md5) <> 1 then
+    raise exception 'ROLLBACK_DRIFT: the archived production zella_admin_messaging_overview is missing or altered; nothing changed';
   end if;
   if pg_get_indexdef(to_regclass('public.appointment_reminders_one_live_idx')) is distinct from
        $i$CREATE UNIQUE INDEX appointment_reminders_one_live_idx ON public.appointment_reminders USING btree (appointment_id, kind, COALESCE(hours_before, (0)::numeric)) WHERE (status = ANY (ARRAY['pending'::text, 'sending'::text]))$i$
@@ -64,9 +79,14 @@ end $$;
 do $$
 declare a record;
 begin
-  for a in select definition from public.zella_function_archive where migration = 'zella_reminder_unknown' loop
+  for a in select definition from public.zella_function_archive
+            where migration = 'zella_reminder_unknown' and signature = 'public.zella_admin_messaging_overview(timestamptz,timestamptz)' loop
     execute a.definition;
   end loop;
+  -- what it put back is production's, exactly (or it already was)
+  if md5(pg_get_functiondef('public.zella_admin_messaging_overview(timestamptz,timestamptz)'::regprocedure)) <> 'c845850aab5be0ca467bfb44a9a1eb76' then
+    raise exception 'RESTORE_FAILED: zella_admin_messaging_overview is not production''s version after the restore; nothing changed';
+  end if;
   delete from public.zella_function_archive where migration = 'zella_reminder_unknown';
 end $$;
 drop function if exists public.zella_reminder_reconcile(uuid, boolean, text);

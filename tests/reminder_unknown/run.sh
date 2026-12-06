@@ -98,6 +98,22 @@ for o in con idx ov; do missing_case rollback $o ROLLBACK_DRIFT; done
 echo "$out" | grep -q "ROLLBACK_DRIFT: .*missing" && [ "$(fp)" = "$st" ] && ok "rollback with the function archive missing: refused (ROLLBACK_DRIFT, missing), nothing changes" || bad "rollback with the archive missing: $(echo "$out" | grep -m1 ERROR || echo ran)"
 "${P[@]}" -c "alter table public.zella_function_archive_away rename to zella_function_archive" > /dev/null
 
+# the overview's archived production version is what the rollback puts back (CodeAnt P2 on #677): while the live
+# overview is this file's, the archive row must be there and exactly as saved (production's md5, its own md5 matching
+# its text); missing or altered, the rollback refuses before anything changes, and never leaves the patched overview
+# behind while dropping the rest
+"${P[@]}" -c "create table public.zt_arch_hold as select * from public.zella_function_archive where migration = 'zella_reminder_unknown'" > /dev/null
+"${P[@]}" -c "delete from public.zella_function_archive where migration = 'zella_reminder_unknown'" > /dev/null
+st=$(fp); out=$(rollback)
+echo "$out" | grep -q "ROLLBACK_DRIFT: .*archive" && [ "$(fp)" = "$st" ] && [ -n "$("${P[@]}" -c "select to_regprocedure('public.zella_hold_reminder(uuid,uuid,text,text)')")" ] \
+  && ok "rollback with the overview's archive row missing: refused (ROLLBACK_DRIFT), nothing changes" || bad "rollback without the archive row: $(echo "$out" | grep -m1 ERROR || echo ran)"
+"${P[@]}" -c "insert into public.zella_function_archive select * from public.zt_arch_hold" > /dev/null
+"${P[@]}" -c "update public.zella_function_archive set definition = definition || ' ' where migration = 'zella_reminder_unknown'" > /dev/null
+st=$(fp); out=$(rollback)
+echo "$out" | grep -q "ROLLBACK_DRIFT: .*archive" && [ "$(fp)" = "$st" ] && [ -n "$("${P[@]}" -c "select to_regprocedure('public.zella_hold_reminder(uuid,uuid,text,text)')")" ] \
+  && ok "rollback with the overview's archive row altered: refused (ROLLBACK_DRIFT), nothing changes" || bad "rollback with an altered archive row: $(echo "$out" | grep -m1 ERROR || echo ran)"
+"${P[@]}" -c "delete from public.zella_function_archive where migration = 'zella_reminder_unknown'" -c "insert into public.zella_function_archive select * from public.zt_arch_hold" -c "drop table public.zt_arch_hold" > /dev/null
+
 # the rollback refuses a changed function and changes nothing
 "${P[@]}" -c "create or replace function public.zella_hold_reminder(p_reminder_id uuid, p_business_id uuid, p_claim_token text, p_reason text) returns text language sql as \$\$ select 'x' \$\$" > /dev/null
 changed=$(fp); out=$(rollback)
