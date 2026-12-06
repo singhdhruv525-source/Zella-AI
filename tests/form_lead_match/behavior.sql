@@ -209,7 +209,8 @@ select pg_temp.check((select c.phone is null and c.email is null and c.notes lik
                      and not exists (select 1 from public.duplicate_reviews where customer_id = '0f100000-0000-0000-0000-0000000000cc' or incoming ->> 'duplicate_customer_id' = pg_temp.lead_of('w8')::text)
                      and not exists (select 1 from public.callbacks where public.zella_digits(contact_number) = public.zella_digits('+15555550742'))
                      and not exists (select 1 from public.contact_consents where status = 'opted_in' and (phone_digits = public.zella_digits('+15555550742') or customer_id = pg_temp.lead_of('w8')))
-                     and exists (select 1 from public.crm_tasks where customer_id = pg_temp.lead_of('w8') and status = 'open'),
+                     and exists (select 1 from public.crm_tasks where customer_id = pg_temp.lead_of('w8') and status = 'open')
+                     and (select not (c.metadata ? 'form_consent') from public.customers c where c.id = pg_temp.lead_of('w8')),
                      'a number whose archived record opted out: a held lead with no phone, no review, no callback, no opt-in; staff get a task');
 
 --     a STOP on a number alone (no customer ever had it): the form can't record a newer opt-in past it either
@@ -251,30 +252,50 @@ select pg_temp.check(not exists (select 1 from public.crm_tasks where business_i
 insert into got values ('m1b', pg_temp.meta('91000011', 'Ivo Lake', '+15555550701', 'yes'));
 select pg_temp.check((select v ->> 'result' = 'duplicate' and v ->> 'customer_id' = pg_temp.lead_of('m1')::text from got where k = 'm1b'),
                      'a Meta lead retried after its review was resolved reuses the lead (a duplicate)');
---    a staff member confirms (keeps it separate): recorded under the business's authority, with who confirmed it
---    (owner, D-243)
+--    a lead with several candidates: its consent waits until every review is resolved, then follows the final outcome
+--    (CodeAnt P2 on #726). The owner keeps it separate from one; nothing yet
+select pg_temp.resolve((select id from public.duplicate_reviews where incoming ->> 'duplicate_customer_id' = pg_temp.lead_of('w3')::text and customer_id = '0f100000-0000-0000-0000-0000000000c4'), 'keep_separate', '0f100000-0000-0000-0000-0000000000e1');
+select pg_temp.check(not exists (select 1 from public.contact_consents where customer_id = pg_temp.lead_of('w3'))
+                     and (select c.metadata -> 'form_consent' ->> 'status' = 'pending' from public.customers c where c.id = pg_temp.lead_of('w3')),
+                     'with another review of the lead still open, nothing is applied yet');
+--    a staff member resolves the last one (keeps it separate): recorded under the business's authority, with who
+--    confirmed it (owner, D-243), once, to the lead only
 select pg_temp.resolve((select id from public.duplicate_reviews where incoming ->> 'duplicate_customer_id' = pg_temp.lead_of('w3')::text and customer_id = '0f100000-0000-0000-0000-0000000000c3'), 'keep_separate', '0f100000-0000-0000-0000-0000000000e3');
 select pg_temp.check((select count(*) = 1 and bool_and(k.recorded_by = '0f100000-0000-0000-0000-0000000000e3' and k.phone_digits is null) from public.contact_consents k where k.customer_id = pg_temp.lead_of('w3'))
+                     and not exists (select 1 from public.contact_consents where phone_digits = public.zella_digits('+15555550703'))
                      and exists (select 1 from public.audit_logs a where a.business_id = '0f100000-0000-0000-0000-0000000000a1' and a.action = 'consent.form_confirmed'
                                    and a.user_id = '0f100000-0000-0000-0000-0000000000e3' and a.new_data ->> 'lead' = pg_temp.lead_of('w3')::text),
-                     'a staff member confirming the review records the opt-in, with an audit record of who confirmed it');
---    the owner resolves the other review: applied once
-select pg_temp.resolve((select id from public.duplicate_reviews where incoming ->> 'duplicate_customer_id' = pg_temp.lead_of('w3')::text and customer_id = '0f100000-0000-0000-0000-0000000000c4'), 'keep_separate', '0f100000-0000-0000-0000-0000000000e1');
-select pg_temp.check((select count(*) = 1 from public.contact_consents where customer_id = pg_temp.lead_of('w3'))
-                     and not exists (select 1 from public.contact_consents where phone_digits = public.zella_digits('+15555550703')),
-                     'resolved by the owner, its consent is applied once, to the lead only');
+                     'the last review resolved by a staff member applies the opt-in once, to the lead only, audited with who confirmed it');
+--    two candidates, kept separate from one, then merged with the other: the consent lands on the merged customer, once
+insert into public.customers (id, business_id, first_name, last_name, phone) values
+  ('0f100000-0000-0000-0000-0000000000ce', '0f100000-0000-0000-0000-0000000000a1', 'Gil', 'Shaw', '+15555550781'),
+  ('0f100000-0000-0000-0000-0000000000cf', '0f100000-0000-0000-0000-0000000000a1', 'Hal', 'Shaw', '+15555550781');
+insert into got values ('w10', pg_temp.web('w10', 'Hal Shaw', '+15555550781', null, true));
+update got set v = v || jsonb_build_object('lead', (select s.customer_id from public.lead_submissions s where s.id = (v ->> 'submission_id')::uuid)) where k = 'w10';
+select pg_temp.resolve((select id from public.duplicate_reviews where incoming ->> 'duplicate_customer_id' = pg_temp.lead_of('w10')::text and customer_id = '0f100000-0000-0000-0000-0000000000ce'), 'keep_separate', '0f100000-0000-0000-0000-0000000000e1');
+select pg_temp.resolve((select id from public.duplicate_reviews where incoming ->> 'duplicate_customer_id' = pg_temp.lead_of('w10')::text and customer_id = '0f100000-0000-0000-0000-0000000000cf'), 'merge', '0f100000-0000-0000-0000-0000000000e1');
+select pg_temp.check((select count(*) = 1 and bool_and(k.customer_id = '0f100000-0000-0000-0000-0000000000cf' and k.phone_digits = public.zella_digits('+15555550781'))
+                        from public.contact_consents k where k.status = 'opted_in' and k.channel = 'sms'
+                         and (k.customer_id in ('0f100000-0000-0000-0000-0000000000ce', '0f100000-0000-0000-0000-0000000000cf', pg_temp.lead_of('w10')) or k.phone_digits = public.zella_digits('+15555550781'))),
+                     'kept separate from one candidate, then merged with the other: the consent lands on the merged customer, exactly once');
 --    a viewer can't resolve the review, so nothing is recorded
 select pg_temp.check(pg_temp.try_resolve((select id from public.duplicate_reviews where incoming ->> 'duplicate_customer_id' = pg_temp.lead_of('w2')::text), 'keep_separate', '0f100000-0000-0000-0000-0000000000e2') = 'NOT_ALLOWED'
                      and not exists (select 1 from public.contact_consents where customer_id = pg_temp.lead_of('w2'))
                      and (select status = 'open' from public.duplicate_reviews where incoming ->> 'duplicate_customer_id' = pg_temp.lead_of('w2')::text),
                      'a viewer can''t resolve the review, so nothing is recorded');
---    the trigger's own check: a review marked resolved by a viewer by any other path records nothing
-create temp table w2r as select id from public.duplicate_reviews where incoming ->> 'duplicate_customer_id' = pg_temp.lead_of('w2')::text;
-update public.duplicate_reviews set status = 'kept_separate', resolved_by = '0f100000-0000-0000-0000-0000000000e2', resolved_at = now() where id in (select id from w2r);
-select pg_temp.check(not exists (select 1 from public.contact_consents where customer_id = pg_temp.lead_of('w2'))
-                     and (select c.metadata -> 'form_consent' ->> 'status' = 'pending' from public.customers c where c.id = pg_temp.lead_of('w2')),
-                     'a review resolved by a viewer by any path records nothing: the consent stays pending');
-update public.duplicate_reviews set status = 'open', resolved_by = null, resolved_at = null where id in (select id from w2r);
+--    the trigger's own check: a form lead's review resolved by a viewer by any other path is refused (CodeAnt P2 on
+--    #726), so it holds without sql/zella_viewer_read_only.sql
+create function pg_temp.viewer_update() returns text language plpgsql as $$
+begin
+  update public.duplicate_reviews set status = 'kept_separate', resolved_by = '0f100000-0000-0000-0000-0000000000e2', resolved_at = now()
+   where incoming ->> 'duplicate_customer_id' = pg_temp.lead_of('w2')::text;
+  return 'allowed';
+exception when others then return sqlerrm;
+end $$;
+select pg_temp.check(pg_temp.viewer_update() = 'NOT_ALLOWED'
+                     and (select bool_and(status = 'open') from public.duplicate_reviews where incoming ->> 'duplicate_customer_id' = pg_temp.lead_of('w2')::text)
+                     and not exists (select 1 from public.contact_consents where customer_id = pg_temp.lead_of('w2')),
+                     'a form lead''s review resolved by a viewer by any path is refused (NOT_ALLOWED): still open, nothing recorded');
 --    another business's lead named in a review records nothing
 insert into public.customers (id, business_id, first_name, metadata) values ('0f100000-0000-0000-0000-0000000000cb', '0f100000-0000-0000-0000-0000000000a2', 'Other lead',
   '{"form_lead": {"phone_digits": null, "email": "eve@example.com"}, "form_consent": {"status": "pending", "channels": [{"channel": "email", "purpose": "marketing"}], "email": "eve@example.com", "evidence": {}}}');

@@ -151,9 +151,9 @@ begin
     end if;
   end loop;
   if (to_regprocedure('public.zella_form_lead_review(uuid,text,text,text,text,text,text,jsonb,jsonb)') is not null
-      and md5(pg_get_functiondef(to_regprocedure('public.zella_form_lead_review(uuid,text,text,text,text,text,text,jsonb,jsonb)'))) <> '66b01df381612873198e4b5722872f03')
+      and md5(pg_get_functiondef(to_regprocedure('public.zella_form_lead_review(uuid,text,text,text,text,text,text,jsonb,jsonb)'))) <> 'ee2c1dea85b285e68d2f00f7461a7dca')
      or (to_regprocedure('public.zella_form_consent_confirm_trg()') is not null
-      and md5(pg_get_functiondef(to_regprocedure('public.zella_form_consent_confirm_trg()'))) <> '35abaf71a633624111238d8f1a7fb66d')
+      and md5(pg_get_functiondef(to_regprocedure('public.zella_form_consent_confirm_trg()'))) <> 'df70278d2d9b23de025a03caae541719')
      or exists (select 1 from pg_trigger where tgrelid = 'public.duplicate_reviews'::regclass and tgname = 'zella_form_consent_confirm'
                   and pg_get_triggerdef(oid) <> 'CREATE TRIGGER zella_form_consent_confirm AFTER UPDATE OF status ON public.duplicate_reviews FOR EACH ROW EXECUTE FUNCTION zella_form_consent_confirm_trg()') then
     raise exception 'VERSION_MISMATCH: zella_form_lead_review or zella_form_consent_confirm is not this file''s';
@@ -237,7 +237,7 @@ begin
             then '. This phone or email asked not to be contacted before (a former customer, or a stop on file), so nobody was contacted. Check before contacting.'
             else '. Possibly the same person as a customer on file; check the duplicate review.' end,
           jsonb_build_object('form_lead', jsonb_build_object('phone_digits', v_digits, 'email', v_email, 'at', now(), 'held', v_held, 'key', v_key))
-          || case when jsonb_array_length(coalesce(p_consent, '[]'::jsonb)) > 0 then
+          || case when jsonb_array_length(coalesce(p_consent, '[]'::jsonb)) > 0 and not v_held then   -- a held lead keeps none
                jsonb_build_object('form_consent', jsonb_build_object('status', 'pending', 'channels', p_consent, 'phone', left(btrim(p_phone), 40),
                                   'email', v_email, 'evidence', coalesce(p_evidence, '{}'::jsonb)))
              else '{}'::jsonb end)
@@ -285,35 +285,48 @@ create or replace function public.zella_form_consent_confirm_trg() returns trigg
 language plpgsql security definer set search_path = '' as $f$
 declare
   v_lead uuid; v_by uuid; l public.customers; t public.customers; ch jsonb; v_phone text; v_email text; v_latest text;
-  v_done jsonb := '[]'::jsonb; v_skipped jsonb := '[]'::jsonb; v_why text; v_consent boolean; v_hold jsonb; v_cb uuid; v_cb_why text;
+  v_done jsonb := '[]'::jsonb; v_skipped jsonb := '[]'::jsonb; v_why text; v_consent boolean; v_hold jsonb; v_cb uuid; v_cb_why text; v_final text;
 begin
-  if old.status <> 'open' or not (new.incoming ? 'duplicate_customer_id') then return null; end if;
-  -- the review's task closes when it is merged, kept separate or dismissed (with or without #678's resolver change),
-  -- once no other review of the lead is open (a number several customers share); within this business; idempotent
-  if new.status in ('merged', 'kept_separate', 'dismissed') then
-    update public.crm_tasks set status = 'done', completed_at = now()
-     where business_id = new.business_id and kind = 'duplicate_review' and status = 'open'
-       and entity_id = (new.incoming ->> 'duplicate_customer_id')::uuid
-       and not exists (select 1 from public.duplicate_reviews r where r.business_id = new.business_id and r.id <> new.id and r.status = 'open'
-                         and r.incoming ->> 'duplicate_customer_id' = new.incoming ->> 'duplicate_customer_id');
-  end if;
-  if new.status not in ('merged', 'kept_separate') then return null; end if;
-  -- who confirmed it: the review's resolver, or the signed-in member resolving it; never anything from the request.
-  -- Staff or above in this business, or nothing happens and the consent stays pending
-  v_by := coalesce(new.resolved_by, auth.uid());
-  if v_by is null or not exists (select 1 from public.business_members m where m.business_id = new.business_id and m.user_id = v_by
-                                   and m.status = 'active' and m.role in ('owner', 'admin', 'manager', 'staff')) then
-    return null;
-  end if;
+  if old.status <> 'open' or new.status = 'open' or not (new.incoming ? 'duplicate_customer_id') then return null; end if;
+  -- only a form lead's review (the lead this file made, in this business)
   v_lead := (new.incoming ->> 'duplicate_customer_id')::uuid;
   select * into l from public.customers where id = v_lead and business_id = new.business_id for update;
   if l.id is null or not (l.metadata ? 'form_lead') then return null; end if;
+  -- who resolves it: the review's resolver, or the signed-in member resolving it; never anything from the request. A
+  -- member below staff (a viewer) can't resolve a form lead's review by any path (NOT_ALLOWED; CodeAnt P2 on #726). A
+  -- server path with no person resolves it but applies nothing (below)
+  v_by := coalesce(new.resolved_by, auth.uid());
+  if v_by is not null and not exists (select 1 from public.business_members m where m.business_id = new.business_id and m.user_id = v_by
+                                        and m.status = 'active' and m.role in ('owner', 'admin', 'manager', 'staff')) then
+    raise exception 'NOT_ALLOWED';
+  end if;
+  -- the review's task closes when it is merged, kept separate or dismissed (with or without #678's resolver change),
+  -- once no other review of the lead is open (a number several customers share); within this business; idempotent
+  update public.crm_tasks set status = 'done', completed_at = now()
+   where business_id = new.business_id and kind = 'duplicate_review' and status = 'open' and entity_id = v_lead
+     and not exists (select 1 from public.duplicate_reviews r where r.business_id = new.business_id and r.id <> new.id and r.status = 'open'
+                       and r.incoming ->> 'duplicate_customer_id' = new.incoming ->> 'duplicate_customer_id');
+  -- the form's consent and callback follow the lead's final outcome, once every review of it is resolved (CodeAnt P2 on
+  -- #726): merged if any review merged it, else kept separate if any kept it, else nothing
+  if v_by is null or exists (select 1 from public.duplicate_reviews r where r.business_id = new.business_id and r.id <> new.id and r.status = 'open'
+                               and r.incoming ->> 'duplicate_customer_id' = new.incoming ->> 'duplicate_customer_id') then
+    return null;
+  end if;
+  v_final := case
+    when new.status = 'merged' or l.metadata ? 'merged_into'
+      or exists (select 1 from public.duplicate_reviews r where r.business_id = new.business_id and r.status = 'merged'
+                   and r.incoming ->> 'duplicate_customer_id' = new.incoming ->> 'duplicate_customer_id') then 'merged'
+    when new.status = 'kept_separate'
+      or exists (select 1 from public.duplicate_reviews r where r.business_id = new.business_id and r.status = 'kept_separate'
+                   and r.incoming ->> 'duplicate_customer_id' = new.incoming ->> 'duplicate_customer_id') then 'kept_separate'
+    else 'dismissed' end;
+  if v_final = 'dismissed' then return null; end if;
   v_consent := l.metadata -> 'form_consent' ->> 'status' = 'pending';
-  v_hold := case when new.status = 'merged' and not (l.metadata -> 'form_lead' ? 'callback_done') then l.metadata -> 'form_lead' -> 'callback' end;
+  v_hold := case when v_final = 'merged' and not (l.metadata -> 'form_lead' ? 'callback_done') then l.metadata -> 'form_lead' -> 'callback' end;
   if not coalesce(v_consent, false) and v_hold is null then return null; end if;
   -- merged: the customer it now is (the one it was merged into, or itself if the other was merged into it), with the
   -- typed phone and email; kept separate: the lead alone, with no phone or email
-  if new.status = 'merged' then
+  if v_final = 'merged' then
     select * into t from public.customers
      where id = coalesce((l.metadata ->> 'merged_into')::uuid, l.id) and business_id = new.business_id;
     v_phone := l.metadata -> 'form_consent' ->> 'phone'; v_email := l.metadata -> 'form_consent' ->> 'email';
@@ -348,12 +361,12 @@ begin
       values (new.business_id, t.id, case when ch ->> 'channel' <> 'email' then public.zella_digits(v_phone) end,
               case when ch ->> 'channel' = 'email' then v_email end, ch ->> 'channel', ch ->> 'purpose', 'opted_in', 'web_form',
               coalesce(l.metadata -> 'form_consent' -> 'evidence', '{}'::jsonb)
-                || jsonb_build_object('confirmed_review', new.id, 'confirmed_as', new.status, 'confirmed_by', v_by),
+                || jsonb_build_object('confirmed_review', new.id, 'confirmed_as', v_final, 'confirmed_by', v_by),
               v_by);
       v_done := v_done || jsonb_build_object('channel', ch ->> 'channel', 'purpose', ch ->> 'purpose');
     end loop;
     update public.customers set metadata = jsonb_set(metadata, '{form_consent}', (metadata -> 'form_consent')
-             || jsonb_build_object('status', 'applied', 'applied_at', now(), 'review', new.id, 'as', new.status, 'confirmed_by', v_by))
+             || jsonb_build_object('status', 'applied', 'applied_at', now(), 'review', new.id, 'as', v_final, 'confirmed_by', v_by))
      where id = l.id;
   end if;
   -- the follow-up (owner, D-244 amended): on a confirmed merge, the system callback the form would have made, only when the
@@ -404,7 +417,7 @@ begin
   -- who confirmed it, which review and decision, what was recorded or skipped; never the typed phone or email (DB-13)
   insert into public.audit_logs (business_id, user_id, action, entity_type, entity_id, new_data)
   values (new.business_id, v_by, 'consent.form_confirmed', 'customer', t.id,
-          jsonb_build_object('review', new.id, 'decision', new.status, 'lead', l.id, 'recorded', v_done, 'skipped', v_skipped,
+          jsonb_build_object('review', new.id, 'decision', v_final, 'lead', l.id, 'recorded', v_done, 'skipped', v_skipped,
                              'callback', v_cb, 'callback_skipped', v_cb_why));
   return null;
 end $f$;
