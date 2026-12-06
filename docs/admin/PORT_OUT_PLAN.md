@@ -326,7 +326,10 @@ defense: a thief who only fools a carrier is rejected, because no accepted reque
   staff. **A lost PIN means making a new one**, which replaces it at Telnyx.
 - **Stored only as a hash.** The database keeps a salted hash, the last change time and who changed it, never the
   PIN (`NN-2`, `SEC-1`). If Telnyx tells us the attempted PIN, we compare hashes; Telnyx's own check is the main gate.
-- **How the PIN gets from the server to Telnyx and to the owner (the handoff).** A hash can't be turned back into
+- **How the PIN gets from the server to Telnyx and to the owner (the handoff). Open, owner decides before it is
+  built:** D-98 says the PIN is stored only as a hash, and this design also keeps a reversible encrypted copy for up
+  to 24 hours and hands it to the worker. That copy is an exception to D-98 and needs the owner's approval, together
+  with the manual path question below. The design, for that decision: a hash can't be turned back into
   digits, so between making the PIN and the owner's one view the digits live in one place only: a short-lived
   encrypted secret in the database vault (`SEC-1`), one per number, server only, never in a table a person or worker
   can read, never logged (`PRV-7`), never in a work item, audit row or alert.
@@ -353,7 +356,7 @@ defense: a thief who only fools a carrier is rejected, because no accepted reque
   still needs), types them into the portal and records "set"; C. the PIN is made in the Telnyx portal by the person,
   who enters it once into the admin form, which stores it in the vault copy above and never shows it again (the person
   still saw it once). Recommendation: **B**: the smallest exception, approved by a second person, audited, and only
-  until the API path exists. Until the owner decides, the manual path is not built.
+  until the API path exists. Until the owner decides, neither the vault copy nor the manual path is built, and PR 4's "set PIN" waits.
 
 ### 5.2 Who can see or reset the PIN
 
@@ -459,9 +462,11 @@ withdrawn. This replaces "released 30 days after cancellation" in REQ-BIL-50.
 - **The admin "Release" button must release at Telnyx too.** Today `zella_admin_number_release` only deletes our row,
   so a number "released" in the admin keeps costing money and stays reachable at Telnyx. PR 5 makes it queue the same
   Telnyx release work item, behind the same switch (off by default), so every release path ends at Telnyx.
-- **The hold.** A number whose port-out is `requested`, `verifying`, `accepted`, `received`, `checking`, `authorizing`,
-  `authorized`, `auto_approved`, `rejected_pending`, `unknown` or `rejected` (in its 7 days) when the cancellation takes effect is **not
-  released**. It stays reachable on the business's number until the port ends:
+- **The hold.** A number with **any open port-out row** when the cancellation takes effect is **not released**: every
+  state that is not an end state (`completed`, `withdrawn`, `refused`, `expired`, `carrier_cancelled`,
+  `rejected_closed`). That is `requested`, `verifying`, `accepted`, `received_unrequested`, `received`, `checking`,
+  `rejecting`, `authorizing`, `authorized`, `auto_approved`, `rejected_pending`, `unknown` and `rejected` (in its 7
+  days), so an unrequested carrier order still being rejected holds the number too. It stays reachable on the business's number until the port ends:
   - `completed`: nothing to release (the number is no longer ours); the record says "ported out";
   - `withdrawn`, `refused` or `carrier_cancelled`: released at once;
   - `rejected`: the number is kept **7 days** so the business can fix the details (for example a PIN typo), then it is
@@ -752,6 +757,15 @@ On the isolated Postgres only, stubbed Telnyx (`QA-1`):
 Each PR is built, tested and **not applied**. Applying each migration, deploying each function and turning on each
 switch is a separate approval by the owner (`NN-4`, `DEC-1`). Suggested switch order: `telnyx_events_live` first
 (we see requests), then `port_out_live` for one pilot number, then `number_release_live`.
+
+**Prerequisites before `port_out_live` or `number_release_live` is turned on** (each its own owner approval; this plan
+turns nothing on):
+- **Email delivery.** The outbox is applied and `email_live` is on. Without it the confirmation link (P24) and the
+  carrier request notice (P18) are only recorded, never delivered, so a business couldn't confirm by email or learn
+  of a request in time. Until then `port_out_live` stays off and Zella Voice support reaches the owners by phone only.
+- **Cancellation at the paid period's end.** `sql/zella_cancellations_job.sql` is applied and its job
+  `zella_cancellations_due` switched on (`docs/admin/DEPLOY_ORDER.md`, step 4). Until then a cancellation, and so the
+  release that follows it, waits for the page open fallback; `number_release_live` stays off until the job is on.
 
 ---
 
