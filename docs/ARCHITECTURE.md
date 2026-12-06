@@ -330,12 +330,14 @@ flowchart TD
   k -- "customer link" --> t["Signed token: one business,<br/>one record, one action"]
   k -. "background worker" .-> e["Work envelope re-verified by the database (6.9):<br/>reminders only, built, not applied;<br/>other queues complete by item ID (F-06)"]
   k -- "Zella Voice staff" --> p["Platform permission and MFA,<br/>through an audited admin function"]
-  c & pid & t & e --> one["Bound to exactly one business;<br/>never a member's role"]
+  t & e --> one["Bound to exactly one business;<br/>never a member's role"]
+  c & pid --> mq{"Mapped to exactly one business?"}
+  mq -- yes --> one
   one --> n{"Action inside that<br/>context's narrow scope?"}
   n -- no --> x
   n -- yes --> ok
   p --> au["Audit record"] --> ok
-  pid -. "unmapped or ambiguous" .-> q["Quarantined and alerted (TEN-12);<br/>for calls built, not applied<br/>(sql/zella_call_routing_conflict.sql, F-08)"]
+  mq -- "no: unmapped or ambiguous" --> q["Quarantined and alerted (TEN-12); nothing else happens.<br/>For calls: built, not applied<br/>(sql/zella_call_routing_conflict.sql, F-08)"]
   k -. "public API caller: not planned (23.1a)" .-> api["Hashed per business key<br/>and its scopes (36)"]
 ```
 
@@ -1738,9 +1740,10 @@ timeline (customer messages) or in notifications (internal messages), with an ad
 
 ```mermaid
 flowchart TD
-  in(["Customer text or email arrives"]) --> v["Verify the provider and map the receiving<br/>number or address to one business"]
-  v -. "unmapped or ambiguous" .-> q["Quarantined and alerted"]
-  v --> ch{"Channel"}
+  in(["Customer text or email arrives"]) --> v["Verify the provider and map the receiving<br/>number or address"]
+  v --> mq{"Mapped to exactly one business?"}
+  mq -- "no: unmapped or ambiguous" --> q["Quarantined and alerted; nothing else happens"]
+  mq -- yes --> ch{"Channel"}
   ch -- text --> kw{"STOP, START or HELP?"}
   kw -- STOP --> o["Opted out of this business's texts at once"]
   kw -- START --> st["Opted back in"]
@@ -3415,7 +3418,9 @@ flowchart LR
   sw -- no --> dry["Dry run recorded"]
   sw -- yes --> pcall["Provider call with a timeout;<br/>credentials from Vault or the<br/>worker credential store"]
   pcall --> outc["One shared module maps the result<br/>to a Zella Voice outcome"] --> db
-  hook["Provider webhook"] --> sig["Signature over raw bytes,<br/>timestamp and replay check"] --> db
+  hook["Provider webhook"] --> sig["Signature over raw bytes,<br/>timestamp and replay check"] --> mp{"Mapped to exactly<br/>one business?"}
+  mp -- yes --> db
+  mp -- "no: unmapped or ambiguous" --> qr["Quarantined and alerted (TEN-12)"]
   hc["Health check per provider"] -.- ad
 ```
 
