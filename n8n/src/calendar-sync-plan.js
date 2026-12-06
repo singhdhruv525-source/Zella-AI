@@ -8,7 +8,7 @@ const MS_PROP = 'String {6f1d2c9a-3b7e-4a51-9c0d-8e2f4b6a1c35} Name zella_appoin
 const none = { json: { queue_id: it && it.queue_id ? it.queue_id : null, provider, needs_google: false, token_form: null, google: null, skip_ok: false, verify_url: null } };
 if (!it || !it.queue_id || !it.refresh_token || !it.calendar_id) return none;
 const tokenForm = { refresh_token: String(it.refresh_token) };
-const ask = (google) => ({ json: { queue_id: it.queue_id, provider, needs_google: true, token_form: tokenForm, skip_ok: false, google, appointment_id: String(it.appointment_id || ''), verify_url: it.event_id ? verifyUrl(it.event_id) : null, lookup_url: !it.event_id && it.action === 'upsert' ? (provider === 'outlook' ? base + '?$filter=' + encodeURIComponent("singleValueExtendedProperties/Any(ep: ep/id eq '" + MS_PROP + "' and ep/value eq '" + String(it.appointment_id) + "')") : base + '?privateExtendedProperty=' + encodeURIComponent('zella_appointment_id=' + String(it.appointment_id))) : null } });
+const ask = (google) => ({ json: { queue_id: it.queue_id, provider, needs_google: true, token_form: tokenForm, skip_ok: false, google, appointment_id: String(it.appointment_id || ''), event_base: eventBase, verify_url: it.event_id ? verifyUrl(it.event_id) : null, lookup_url: !it.event_id && it.action === 'upsert' ? (provider === 'outlook' ? base + '?$filter=' + encodeURIComponent("singleValueExtendedProperties/Any(ep: ep/id eq '" + MS_PROP + "' and ep/value eq '" + String(it.appointment_id) + "')") : base + '?privateExtendedProperty=' + encodeURIComponent('zella_appointment_id=' + String(it.appointment_id))) : null } });
 let base;
 if (provider === 'outlook') {
   base = String(it.calendar_id) === 'primary' ? 'https://graph.microsoft.com/v1.0/me/events'

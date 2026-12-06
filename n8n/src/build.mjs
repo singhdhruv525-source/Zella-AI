@@ -632,6 +632,9 @@ const microsoftToken = (name, pos, tokenExpr) => node(name, 'n8n-nodes-base.http
 const googleAuthHeader = { sendHeaders: true, headerParameters: { parameters: [{ name: 'Authorization', value: '=Bearer {{ $json.body.access_token }}' }] } };
 // after a step in between (the D-120 check), the access token is read from the token step itself
 const tokenOkAuthHeader = { sendHeaders: true, headerParameters: { parameters: [{ name: 'Authorization', value: "=Bearer {{ $('Token ok').item.json.body.access_token }}" }] } };
+// a change or delete of a verified event applies only to the version verified (D-120; CodeAnt on #605)
+const verifiedAuthHeader = { sendHeaders: true, headerParameters: { parameters: [{ name: 'Authorization', value: "=Bearer {{ $('Token ok').item.json.body.access_token }}" },
+  { name: 'If-Match', value: "={{ $('Verify event').item.json.etag }}" }] } };
 const calendarSync = wf('Zella Voice - Calendar Sync', [
   runTrigger('calendar-sync'),
   rpcNode('Claim sync items', [240, 100], 'zella_claim_calendar_sync', '={{ JSON.stringify({ p_limit: 10 }) }}'),
@@ -666,13 +669,13 @@ const calendarSync = wf('Zella Voice - Calendar Sync', [
   }),
   node('Google call', 'n8n-nodes-base.httpRequest', 4.2, [1680, -140], {
     method: "={{ $('Plan sync').item.json.google.method }}", url: "={{ $('Plan sync').item.json.google.url }}", authentication: 'none',
-    ...tokenOkAuthHeader,
+    ...verifiedAuthHeader,
     sendBody: true, specifyBody: 'json',
     jsonBody: "={{ JSON.stringify($('Plan sync').item.json.google.body) }}",
     options: { response: { response: { fullResponse: true, neverError: true, responseFormat: 'json' } } },
   }),
   node('Google delete', 'n8n-nodes-base.httpRequest', 4.2, [1680, 20], {
-    method: 'DELETE', url: "={{ $('Plan sync').item.json.google.url }}", authentication: 'none', ...tokenOkAuthHeader,
+    method: 'DELETE', url: "={{ $('Plan sync').item.json.google.url }}", authentication: 'none', ...verifiedAuthHeader,
     options: { response: { response: { fullResponse: true, neverError: true, responseFormat: 'json' } } },
   }),
   code('Read result', [1680, 100], 'calendar-sync-after.js'),

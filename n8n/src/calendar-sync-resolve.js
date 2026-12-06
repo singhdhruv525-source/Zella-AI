@@ -10,7 +10,9 @@ const google = { ...plan.google };
 if (events.length) {
   if (typeof events[0].id !== 'string' || !events[0].id) return failed();
   google.method = 'PATCH';
-  google.url = plan.provider === 'outlook' ? 'https://graph.microsoft.com/v1.0/me/events/' + encodeURIComponent(events[0].id) : google.url + '/' + encodeURIComponent(events[0].id);
+  // inside the connected calendar, like every other change (D-120): never Graph's mailbox-wide /me/events/{id}
+  if (typeof plan.event_base !== 'string' || !plan.event_base) return failed();
+  google.url = plan.event_base + '/' + encodeURIComponent(events[0].id);
   google.body = { ...google.body };
   delete google.body.id;
   delete google.body.transactionId;

@@ -2376,6 +2376,17 @@ test('brain parser rejects present values of the wrong type', () => {
     assert.equal(r.record.p_tool, 'unknown');
   }
 });
+test('an Outlook event found by reconciliation is patched inside the connected calendar, never through /me/events (CodeAnt on #605)', () => {
+  for (const [calendar_id, want] of [['primary', 'https://graph.microsoft.com/v1.0/me/calendar/events/found-1'],
+                                     ['cal-2', 'https://graph.microsoft.com/v1.0/me/calendars/cal-2/events/found-1']]) {
+    const plan = csPlan({ ...CSI, provider: 'outlook', calendar_id, event_id: null });
+    const g = runCode('calendar-sync-resolve.js', { json: { body: { value: [{ id: 'found-1' }] }, statusCode: 200 }, nodes: { 'Plan sync': plan } }).json.google;
+    assert.equal(g.method, 'PATCH'); assert.equal(g.url, want);
+  }
+  const gplan = csPlan({ ...CSI, provider: 'google', calendar_id: 'c@example.com', event_id: null });
+  assert.equal(runCode('calendar-sync-resolve.js', { json: { body: { items: [{ id: 'found-2' }] }, statusCode: 200 }, nodes: { 'Plan sync': gplan } }).json.google.url,
+    'https://www.googleapis.com/calendar/v3/calendars/c%40example.com/events/found-2');
+});
 test('calendar reconciliation patches existing events and refuses uncertain lookups', () => {
   for (const provider of ['google', 'outlook']) {
     const plan = csPlan({ ...CSI, provider });
@@ -2412,8 +2423,9 @@ test('calendar reconciliation patches existing events and refuses uncertain look
 const verifyPlan = (provider, over = {}) => csPlan({ ...CSI, provider, event_id: 'ev1', ...over });
 const cvVerify = (plan, res) => runCode('calendar-sync-verify.js', { json: res, nodes: { 'Plan sync': plan } }).json;
 const storedEvent = (provider, over = {}) => provider === 'outlook'
-  ? { id: 'ev1', singleValueExtendedProperties: [{ id: MS_PROP, value: 'ap1' }], ...over }
-  : { id: 'ev1', status: 'confirmed', extendedProperties: { private: { zella_appointment_id: 'ap1' } }, ...over };
+  ? { id: 'ev1', '@odata.etag': 'W/"etag-o1"', singleValueExtendedProperties: [{ id: MS_PROP, value: 'ap1' }], ...over }
+  : { id: 'ev1', etag: '"etag-g1"', status: 'confirmed', extendedProperties: { private: { zella_appointment_id: 'ap1' } }, ...over };
+const ETAG = { google: '"etag-g1"', outlook: 'W/"etag-o1"' };
 test('calendar verify (D-120): an update or delete of a stored event first reads it from the connected calendar only', () => {
   const g = verifyPlan('google');
   assert.equal(g.verify_url, 'https://www.googleapis.com/calendar/v3/calendars/primary/events/ev1');
@@ -2435,7 +2447,10 @@ test('calendar verify (D-120): an update or delete of a stored event first reads
 test('calendar verify (D-120): only the same event with this booking\'s marker is changed', () => {
   for (const provider of ['google', 'outlook']) for (const action of ['upsert', 'delete']) {
     const plan = verifyPlan(provider, { action });
-    assert.deepEqual(cvVerify(plan, { statusCode: 200, body: storedEvent(provider) }), { verify: 'ok' }, provider + ' ' + action);
+    assert.deepEqual(cvVerify(plan, { statusCode: 200, body: storedEvent(provider) }), { verify: 'ok', etag: ETAG[provider] }, provider + ' ' + action);
+    // the version read is kept for the change (If-Match): without one the event can't be changed safely (CodeAnt on #605)
+    const noTag = storedEvent(provider); delete noTag.etag; delete noTag['@odata.etag'];
+    assert.deepEqual(cvVerify(plan, { statusCode: 200, body: noTag }), { verify: 'refused' }, provider + ' ' + action + ': no version');
     const refused = [
       [{ statusCode: 200, body: storedEvent(provider, { id: 'other' }) }, 'another event'],
       [{ statusCode: 200, body: storedEvent(provider, provider === 'outlook' ? { singleValueExtendedProperties: [{ id: MS_PROP, value: 'ap2' }] } : { extendedProperties: { private: { zella_appointment_id: 'ap2' } } }) }, 'another booking'],
@@ -2489,8 +2504,12 @@ test('calendar workflow (D-120): every update or delete of a stored event passes
   assert.deepEqual(into('Is delete').sort(), ['Needs verify#1', 'Verified#0']);
   assert.deepEqual(into('Google delete'), ['Is delete#0']); assert.deepEqual(into('Google call'), ['Needs lookup#1']);
   // the calls after the check still carry the access token from the token step, not from the check's answer
-  for (const n of ['Google call', 'Google delete', 'Get stored event']) {
-    assert.deepEqual(byName(n).parameters.headerParameters.parameters, [{ name: 'Authorization', value: "=Bearer {{ $('Token ok').item.json.body.access_token }}" }], n);
+  assert.deepEqual(byName('Get stored event').parameters.headerParameters.parameters, [{ name: 'Authorization', value: "=Bearer {{ $('Token ok').item.json.body.access_token }}" }]);
+  // the change or delete applies only to the very version that was verified (If-Match): an event changed between the
+  // check and the call is refused by the provider (412) and retried, never overwritten (CodeAnt on #605)
+  for (const n of ['Google call', 'Google delete']) {
+    assert.deepEqual(byName(n).parameters.headerParameters.parameters, [{ name: 'Authorization', value: "=Bearer {{ $('Token ok').item.json.body.access_token }}" },
+      { name: 'If-Match', value: "={{ $('Verify event').item.json.etag }}" }], n);
   }
   // a plan with a stored event always has something to verify, so "Needs verify" false is only ever a new event
   for (const provider of ['google', 'outlook']) for (const action of ['upsert', 'delete']) assert.ok(verifyPlan(provider, { action }).verify_url, provider + action);
