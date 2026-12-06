@@ -32,7 +32,7 @@ begin
     (biz, owner_id, 'owner', 'active'), (biz, manager_id, 'manager', 'active'), (biz, staff_id, 'staff', 'active'),
     (other_biz, other_owner_id, 'owner', 'active');
 
-  -- every personal field filled, qualification answers included
+  -- the personal fields this test checks filled, qualification answers included
   insert into public.customers (business_id, first_name, last_name, phone, email, address, notes, date_of_birth, company_name,
                                 tags, metadata, qualification)
     values (biz, 'Pat', 'Example', '+15555550100', 'pat@example.com', '1 Test Street', 'Gate code 1234', '1980-01-02',
@@ -88,7 +88,8 @@ begin
   if v is distinct from 'erased' then raise exception 'TEST_FAIL: direct erasure returned %', v; end if;
   reset role;
 
-  -- every personal field is cleared; qualification goes back to the column's neutral default
+  -- the personal fields this test fills are cleared; qualification goes back to the column's neutral default (not
+  -- every free text field: customers.lost_reason is cleared from sql/zella_erase_customer_lost_reason.sql, PR #684, on)
   for c in select * from public.customers where id in (target, direct) loop
     if c.first_name <> 'Deleted' or c.last_name is not null or c.phone is not null or c.email is not null
        or c.address is not null or c.notes is not null or c.date_of_birth is not null or c.company_name is not null

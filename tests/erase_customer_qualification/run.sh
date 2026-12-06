@@ -36,7 +36,7 @@ for c in "${cases[@]}"; do
   [[ $? -ne 0 && "$out" == *'null value in column "qualification"'* ]] && ok "$label: without the file the erasure fails with the not-null violation" || bad "$label: flow before the file: $out"
   q -f "$MIG" > /dev/null && q -f "$MIG" > /dev/null && ok "$label: applies, and again" || bad "$label: apply"
   [ "$(fmd5)" = "$want" ] && ok "$label: new version $want" || bad "$label: md5 $(fmd5)"
-  out=$(q -f "$FLOW" 2>&1) && ok "$label: erasure completes, every personal field cleared, other customers and business untouched, wrong roles refused" || bad "$label: flow: $out"
+  out=$(q -f "$FLOW" 2>&1) && ok "$label: erasure completes, the personal fields the test fills cleared, other customers and business untouched, wrong roles refused" || bad "$label: flow: $out"
   q -f "$RB" > /dev/null && q -f "$RB" > /dev/null && ok "$label: rolls back, and again" || bad "$label: rollback"
   [ "$(snapshot)" = "$before" ] && ok "$label: rollback restores definition, owner and grants exactly" || bad "$label: rollback drift"
   q -f "$MIG" > /dev/null && [ "$(fmd5)" = "$want" ] && ok "$label: applies again after the rollback" || bad "$label: reapply"

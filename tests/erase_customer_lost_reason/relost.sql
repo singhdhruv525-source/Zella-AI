@@ -9,7 +9,7 @@ declare
   owner_id constant uuid := gen_random_uuid();
   staff_id constant uuid := gen_random_uuid();
   other_owner_id constant uuid := gen_random_uuid();
-  biz uuid; other_biz uuid; target uuid; neighbour uuid; who uuid;
+  biz uuid; other_biz uuid; target uuid; neighbour uuid; who uuid; refused boolean;
 begin
   insert into public.businesses (name, industry_id, is_active)
     select 'Relost test', id, true from public.industries limit 1 returning id into biz;
@@ -34,14 +34,17 @@ begin
 
   set local role authenticated;
   foreach who in array array[owner_id, staff_id] loop
-    perform set_config('request.jwt.claims', json_build_object('sub', owner_id, 'role', 'authenticated', 'aal', 'aal1')::text, true);
+    perform set_config('request.jwt.claims', json_build_object('sub', who, 'role', 'authenticated', 'aal', 'aal1')::text, true);
+    if auth.uid() is distinct from who then raise exception 'TEST_FAIL: the loop did not act as %', who; end if;
+    refused := false;
     begin
       perform public.zella_set_lead_stage(target, 'lost', 'Moved away after the divorce');
     exception when others then
       if sqlerrm <> 'CUSTOMER_ERASED' then raise exception 'TEST_FAIL: expected CUSTOMER_ERASED, got %', sqlerrm; end if;
+      refused := true;
     end;
-    if (select lost_reason from public.customers where id = target) is not null then
-      raise exception 'TEST_FAIL: lost reason written back after erasure';
+    if not refused or (select lost_reason from public.customers where id = target) is not null then
+      raise exception 'TEST_FAIL: lost reason written back after erasure (as %)', who;
     end if;
   end loop;
 
