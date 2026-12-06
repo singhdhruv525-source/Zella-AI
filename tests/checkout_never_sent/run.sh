@@ -269,6 +269,9 @@ CO2=$(mk bind-other-biz preparing '1 minute'); HO2=$(hold "$(q "select business_
 q "select public.zella_billing_checkout_hold_bind('$HO2', '$CA')" > /dev/null 2>&1
 [ "$(q "select checkout_id is null from public.billing_checkout_holds where token_hash = encode(sha256(convert_to('$HO2', 'UTF8')), 'hex')")" = t ] \
   && ok "a hold is never bound to another business's checkout (TEN-3)" || bad "cross business bind"
+# and the database itself refuses that link, whoever writes it (TEN-5: a composite key with business_id)
+o5=$("${P[@]}" -c "update public.billing_checkout_holds set checkout_id = '$CA' where token_hash = encode(sha256(convert_to('$HO2', 'UTF8')), 'hex')" 2>&1)
+[[ "$o5" == *"violates foreign key constraint"* ]] && ok "a direct update linking a hold to another business's checkout is refused by the database (composite key)" || bad "composite key: $o5"
 q "delete from public.billing_checkout_holds" > /dev/null
 # a request that ends any other way (an open session, a refusal) drops its hold at its end, so a later request's
 # release is not kept for 15 minutes by a request that is already over
@@ -280,6 +283,6 @@ q "delete from public.billing_checkout_holds" > /dev/null
 
 # ---- the rollback keeps every checkout as it is (released ones stay failed: a record, DB-4)
 "${P[@]}" -f "$RB" > /dev/null 2>&1 && [ "$(fnsum)" = "$B0" ] && [ "$(st "$C1")/$(st "$NEWC")" = "failed/preparing" ] \
-  && [ -z "$(q "select to_regclass('public.billing_checkout_holds')")" ] \
+  && [ -z "$(q "select to_regclass('public.billing_checkout_holds')")" ] && [ -z "$(q "select to_regclass('public.billing_checkouts_business_id_id_key')")" ] \
   && ok "rollback: production's functions exactly, the holds table gone, every checkout row kept as it is" || bad "final rollback"
 finish

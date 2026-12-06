@@ -34,4 +34,5 @@ drop function if exists public.zella_billing_checkout_hold(uuid);
 drop function if exists public.zella_billing_checkout_unhold(text);
 drop function if exists public.zella_billing_checkout_hold_bind(text, uuid);
 drop table if exists public.billing_checkout_holds;
+drop index if exists public.billing_checkouts_business_id_id_key;   -- only the holds' composite link used it
 commit;

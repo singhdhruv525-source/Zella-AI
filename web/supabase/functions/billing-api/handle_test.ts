@@ -19,7 +19,7 @@ const { handle, resetApplyThrottle } = await import("./index.ts");
 
 // the database stand in: what the owner functions and the server functions answer
 type Answer = Record<string, unknown> | Error | null;
-type Db = { checkout: Record<string, unknown> | null; payment: Record<string, unknown>; start?: Record<string, unknown> | Error; notOwner?: boolean;
+type Db = { checkout: Record<string, unknown> | null; payment: Record<string, unknown>; start?: Record<string, unknown> | Error; notOwner?: boolean; holdFails?: boolean; bindFails?: boolean;
   invoice?: Answer; invoiceStart?: Answer; refs?: Answer; packAct?: Answer; pack?: Answer; prefill?: unknown; autopay?: AutoPay;
   limited?: boolean; noMigration?: boolean; reopened?: Record<string, unknown>[]; checkoutAutopay?: unknown[]; hosted?: string[]; expired?: string[];
   startSeq?: Record<string, unknown>[]; packBuys?: Record<string, unknown>[]; cardChecks?: Record<string, unknown>[];
@@ -98,7 +98,8 @@ globalThis.fetch = async (input: Request | URL | string, init?: RequestInit) => 
   if (db.commands && fn === "zella_billing_checkout_next_command") return json(db.commands.find((c) => c.checkout_id === args.p_checkout_id && c.status === "pending")?.id ?? null);
   if (db.commands && fn === "zella_billing_outbox_claim") { const c = db.commands.find((x) => x.id === args.p_id && x.status === "pending"); if (c) c.status = "sending"; return json(c ? [c] : []); }
   if (db.commands && fn === "zella_billing_outbox_result") { const c = db.commands.find((x) => x.id === args.p_id)!; c.status = args.p_ok ? "sent" : "retry_wait"; return json(c.status); }
-  if (fn === "zella_billing_checkout_hold") return json("hold-token-test");
+  if (fn === "zella_billing_checkout_hold") return db.holdFails ? json({ message: "upstream failed" }, 500) : json("hold-token-test");
+  if (fn === "zella_billing_checkout_hold_bind" && db.bindFails) return json({ message: "upstream failed" }, 500);
   if (fn === "zella_billing_events_claim" || fn.startsWith("zella_billing_")) return json(null);
   if (fn === "zella_platform_alert") return json(null);
   return json(null);
@@ -758,6 +759,18 @@ Deno.test("a checkout refused before Stripe is released: consent mismatch and a 
   calls.length = 0;
   await act({ action: "checkout_start", business_id: BIZ, idempotency_key: "release-key-008", consent: true, consent_hash: wrong });
   assertEquals(calls.map((c) => c.fn).filter((f) => ["zella_owner_billing_access", "zella_billing_checkout_hold"].includes(f)), ["zella_owner_billing_access", "zella_billing_checkout_hold"]);
+  // a hold or a bind that fails never lets the request go on unprotected (senior review on #604): the owner is asked to
+  // try again, nothing is prepared at Stripe, and the hold (if taken) is dropped
+  for (const fail of ["holdFails", "bindFails"] as const) {
+    db = { checkout: openRow(sess.id), payment: {}, start: { checkout_id: CHECKOUT, status: "preparing", ...START_FIGURES }, [fail]: true };
+    calls.length = 0;
+    const r2 = await act(await withConsent({ action: "checkout_start", business_id: BIZ, idempotency_key: "release-key-" + fail }));
+    assertEquals([r2.status, r2.body.code], [502, "CHECKOUT_NOT_READY"], fail);
+    assert(!calls.some((c) => c.fn === "zella_billing_checkout_continue"), fail + ": nothing is prepared at Stripe");
+  }
+  db = { checkout: openRow(sess.id), payment: {}, start: { checkout_id: CHECKOUT, status: "preparing", ...START_FIGURES } };
+  calls.length = 0;
+  await act({ action: "checkout_start", business_id: BIZ, idempotency_key: "release-key-009", consent: true, consent_hash: wrong });
   // and whatever the end (here a refusal), the request drops its hold last
   assertEquals(calls.at(-1)?.fn, "zella_billing_checkout_unhold");
   assertEquals(calls.filter((c) => c.fn === "zella_billing_checkout_unhold").map((c) => [c.args, c.as]), [[{ p_hold: "hold-token-test" }, "server"]]);

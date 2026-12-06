@@ -27,7 +27,9 @@
 --      another checkout keeps nothing, so a retrying owner never keeps an abandoned checkout alive. The sweep skips
 --      the same checkouts, purges ended holds, and runs each release on its own: one that fails is undone alone with
 --      one urgent platform alert naming the checkout (billing_checkout_release_failed), and the batch goes on. Server only; the table has
---      row security on, no grant, and only the restrictive two step sign in policy.
+--      row security on, no grant, and only the restrictive two step sign in policy. A hold names its checkout through a
+--      composite key with business_id (TEN-5; a unique index on billing_checkouts (business_id, id) is added for it and
+--      dropped by the rollback). billing-api asks the owner to try again when the hold or the bind fails (fails closed).
 --   Anything that may have reached Stripe keeps the hold (fails closed, SEC-9).
 -- Dependencies: billing_checkouts and billing_outbox (sql/zella_stripe_pipeline.sql, sql/zella_stripe_checkout.sql;
 -- applied). Independent of the owner-pay chain; takes the billing chain lock.
@@ -75,7 +77,7 @@ begin
            where a.attrelid = t and a.attnum > 0 and not a.attisdropped
           union all select pg_get_constraintdef(c.oid) from pg_constraint c where c.conrelid = t
           union all select pg_get_indexdef(i.indexrelid) from pg_index i where i.indrelid = t
-          union all select g.tgname::text from pg_trigger g where g.tgrelid = t and not g.tgisinternal) z) is distinct from '401b9b811aa108422a2948fca3ad6175'
+          union all select g.tgname::text from pg_trigger g where g.tgrelid = t and not g.tgisinternal) z) is distinct from 'ec880ad6798cb07822c568542133762d'
        or not (select relrowsecurity from pg_class where oid = t)
        or exists (select 1 from pg_policies where schemaname = 'public' and tablename = 'billing_checkout_holds'
                     and not (policyname = 'zella_mfa_required' and permissive = 'RESTRICTIVE'))) then
@@ -95,13 +97,17 @@ end $$;
 -- another hold of that business is live. A hold ends by itself after 15 minutes (a request that stopped without
 -- releasing; billing-api answers in far less). Only the token's sha256 is stored. Server only: no grant to anyone,
 -- row security on with only the restrictive two step sign in policy.
+-- the key the holds' composite link needs (TEN-5); id is unique already, so this never refuses a row
+create unique index if not exists billing_checkouts_business_id_id_key on public.billing_checkouts (business_id, id);
 create table if not exists public.billing_checkout_holds (
   token_hash text not null primary key check (token_hash ~ '^[0-9a-f]{64}$'),
   business_id uuid not null references public.businesses (id) on delete cascade,
   created_at timestamptz not null default now(),
   expires_at timestamptz not null,
-  -- the checkout the request's start answered (zella_billing_checkout_hold_bind); null until then
-  checkout_id uuid references public.billing_checkouts (id) on delete cascade
+  -- the checkout the request's start answered (zella_billing_checkout_hold_bind); null until then. Linked with its
+  -- business (TEN-5): a hold can only name a checkout of its own business, whoever writes it
+  checkout_id uuid,
+  foreign key (business_id, checkout_id) references public.billing_checkouts (business_id, id) on delete cascade
 );
 create index if not exists billing_checkout_holds_business_idx on public.billing_checkout_holds (business_id, expires_at);
 alter table public.billing_checkout_holds enable row level security;

@@ -259,7 +259,15 @@ export async function handle(req: Request): Promise<Response> {
       // the owner check first (TEN-3; tenant review on #604): a hold changes the business's state, so it is taken only for
       // an owner of that business (the start checks again)
       await asOwner(url, anon, jwt, "zella_owner_billing_access", { p_business_id: business, p_write: true });
-      const hold = await rpc("zella_billing_checkout_hold", { p_business_id: business }).catch(() => null) as string | null;
+      // a hold that fails (the function is there but errs) never lets the request go on unprotected: the owner tries again
+      // (senior review on #604); before the migration the function is missing, and nothing is held, as before
+      let hold: string | null;
+      try {
+        hold = await rpc("zella_billing_checkout_hold", { p_business_id: business }) as string | null;
+      } catch (e) {
+        if (!/PGRST202|Could not find the function|404/.test(String((e as Error)?.message ?? e))) return refuse("CHECKOUT_NOT_READY", 502);
+        hold = null;
+      }
       try {
         let start = await asOwner(url, anon, jwt, "zella_owner_billing_checkout_start", startArgs) as Record<string, unknown>;
         // a different selection while a session is open: the database marked that session for expiry; it is expired at
@@ -277,7 +285,11 @@ export async function handle(req: Request): Promise<Response> {
         // a checkout refused or stopped before Stripe is released, so it never holds the plan (owner decision D-121): the
         // database releases it only if nothing that could bill reached Stripe, and a failed release changes nothing here
         // the hold now names this checkout, so it keeps only the checkout this request uses (senior review on #604)
-      if (hold) await rpc("zella_billing_checkout_hold_bind", { p_hold: hold, p_checkout_id: checkout }).catch(() => null);
+      if (hold) {
+        // a bind that fails would leave the hold protecting nothing after a minute: the owner tries again instead
+        const bound = await rpc("zella_billing_checkout_hold_bind", { p_hold: hold, p_checkout_id: checkout }).then(() => true, () => false);
+        if (!bound) return refuse("CHECKOUT_NOT_READY", 502);
+      }
       const release = (reason: string) => rpc("zella_billing_checkout_release", { p_checkout_id: checkout, p_reason: reason, p_hold: hold }).catch(() => null);
         const publishable = await browserKey();   // after the owner check (review 7)
         if (publishable instanceof Response) {
