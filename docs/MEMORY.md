@@ -1631,6 +1631,15 @@ Waiting on the owner:
 - for pay before go live, once Stripe is live: whether a business on a trial goes live on its confirmed saved card
   trial setup (REQ-BIL-12) instead of a first payment.
 
+**Checkout that never reached Stripe (owner decision D-121, 5 Dec 2026, option B).** A "preparing" checkout that
+billing-api refused before Stripe (a consent mismatch, a stopped request) held the business's plan
+(`CHECKOUT_IN_PROGRESS` in the plan step) until the owner started a checkout again. Fixed in its own billing pull
+request: `sql/zella_checkout_never_sent.sql` (release and an hourly-age sweep, server only), billing-api releases on
+those refusals (only the checkout its own request reserved, and only when no other request of the business still holds
+it: billing_checkout_holds, CodeAnt on #604; when the start itself refuses, another request's
+preparing checkout is left to the sweep, CodeAnt on #604), the billing worker sweeps each run. Anything that may have reached Stripe keeps the hold. Built, not
+applied or deployed.
+
 ## 6. Lessons learnt (don't repeat these)
 
 - **Rehearse the whole release, not each file (5 Dec 2026):** each migration's own suite builds only the files it needs,

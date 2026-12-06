@@ -22,7 +22,8 @@ has() { grep -Fq -- "$1" "$OUT"; }
 cleaned() {
   local rid left; rid=$(sed -n 's/^run id: \(zrr[a-z0-9]*\)$/\1/p' "$OUT" | head -1)
   [ -n "$rid" ] || { bad "$1: the run printed no run id"; return; }
-  left=$(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -d postgres -c "select coalesce(string_agg(datname, ' '), '') || '.' from pg_database where datname like '${rid}\_%' or datname = '$rid'") \
+  local sp; sp="zs$(printf '%s' "$rid" | md5sum | cut -c1-8)"   # the security suite's prefix for this run (run.sh SPREFIX)
+  left=$(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -d postgres -c "select coalesce(string_agg(datname, ' '), '') || '.' from pg_database where datname like '${rid}\_%' or datname = '$rid' or datname like '${sp}\_%'") \
     || { bad "$1: could not check for databases left behind"; return; }
   [ "$left" = . ] && ok "$1: every database of run $rid was dropped" || bad "$1: databases left behind: ${left%.}"
 }
@@ -177,6 +178,61 @@ if [ "$CODE" = 1 ] && has "FAIL second apply (after the rollback) changed other 
   ok "rows: an apply after the rollback that leaves other row counts fails, with the counts"
 else bad "rows: an apply after the rollback with other row counts passed (exit $CODE)"; show reapply_rows; fi
 cleaned "reapply rows"
+
+# 19. each migration is one transaction (CodeAnt P2 on #284): psql -f commits every statement of a file without its own
+# begin/commit on its own, so a later error would leave the earlier ones behind. A file that is not one transaction
+# (one outer begin ... commit, read by sql/rollback/validate.py --migration) is refused before it is applied; a file that is one and fails after an
+# earlier statement leaves nothing, and --keep-going goes on
+rehearse tx_failures --keep-going
+if [ "$CODE" = 1 ] && has "FAIL zrrfx_no_tx: apply: not one transaction" && ! has "PASS zrrfx_no_tx: apply" \
+   && has "FAIL zrrfx_hidden_commit: apply: not one transaction" && ! has "PASS zrrfx_hidden_commit: apply" \
+   && has "FAIL zrrfx_err_after: apply: line 4: ERROR:  division by zero" && ! has "left changes behind" \
+   && has "PASS zrrfx_body: apply" && has "PASS zrrfx_last: apply"; then
+  ok "one transaction: a file without its own, or with a commit on a shared line, is refused unapplied; one failing after an earlier statement is reported; quoted text never counts"
+else bad "one transaction: not reported as expected (exit $CODE)"; show tx_failures; fi
+if has "PASS schema after the rollback matches the state before the first apply" && has "PASS zrrfx_first: rollback exact" && has "PASS zrrfx_body: rollback exact" && has "PASS zrrfx_last: rollback exact"; then
+  ok "one transaction: neither failed file left anything (the start is restored exactly)"
+else bad "one transaction: a failed file left something behind"; show tx_failures; fi
+cleaned "transaction failures"
+# a file that still commits part of itself before failing (here through a second connection) is caught by what it
+# left: reported with the items, and the rehearsal stops applying even with --keep-going (the state is no longer
+# production's plus the files); the files before it are still rolled back, and not blamed for what it left
+rehearse partial_commit --keep-going
+if [ "$CODE" = 1 ] && has "FAIL zrrfx_half: apply: line 8: ERROR:  division by zero" && has "FAIL zrrfx_half: the failed apply left changes behind" \
+   && has "r|public.zrrfx_half" && has "NOT RUN zrrfx_last: apply" && has "PASS zrrfx_first: rollback exact"; then
+  ok "partial commit: what a failed file left is reported, the rest is not applied, the earlier file is rolled back exactly"
+else bad "partial commit: not reported (exit $CODE)"; show partial_commit; fi
+cleaned "partial commit"
+
+# 20. CodeAnt P1 on #284: a security suite refused part way (here after one PASS and one FAIL) gave an incomplete result:
+# a failure of the rehearsal, never a list of failures that would read as already failing on production
+ZRR_SQL="$HERE/fixtures/clean/migrations" ZRR_ORDER="$HERE/fixtures/clean/order.txt" ZRR_BEFORE_BASELINE="$HERE/fixtures/clean/before-baseline.txt" ZRR_BASE=empty \
+  ZRR_SECURITY_SUITE="$HERE/fixtures/security_refused_late/suite.sh" "$HERE/run.sh" > "$OUT" 2>&1; CODE=$?
+if [ "$CODE" = 1 ] && has "FAIL security suite on the base: refused part way" && has "owner_invitation_acceptance"; then
+  ok "security: a suite refused part way, after earlier results, fails the rehearsal as incomplete"
+else bad "security: a suite refused part way was taken as a result (exit $CODE)"; show security_refused_late; fi
+cleaned "security refused late"
+# the prefix the rehearsal gives the suite fits every security test's database name (the guard's z + 40 characters)
+ZRR_SQL="$HERE/fixtures/clean/migrations" ZRR_ORDER="$HERE/fixtures/clean/order.txt" ZRR_BEFORE_BASELINE="$HERE/fixtures/clean/before-baseline.txt" ZRR_BASE=empty \
+  ZRR_TEST_PREFIX_FILE="$OUT.prefix" ZRR_SECURITY_SUITE="$HERE/fixtures/security_prefix/suite.sh" "$HERE/run.sh" > "$OUT" 2>&1; CODE=$?
+prefix=$(cat "$OUT.prefix" 2> /dev/null); rm -f "$OUT.prefix"; long=""
+for t in "$REPO"/tests/security/*_test.sql; do n=$(basename "$t" _test.sql); [[ "$prefix$n" =~ ^z[a-z0-9_]{1,40}$ ]] || long="$long $prefix$n"; done
+[ -n "$prefix" ] && [ -z "$long" ] && ok "security: the rehearsal's prefix ($prefix) fits every security test's database name" \
+  || { bad "security: names the guard refuses:${long:- (no prefix seen)}"; show security_prefix; }
+cleaned "security prefix"
+# and the suite itself checks every name before it runs any test, so a prefix too long is refused, never half run
+out2=$(ZSEC_FROM=zrrtest_none ZSEC_PREFIX=zrr123456781234_s_ "$REPO/tests/security/run.sh" 2>&1); c2=$?
+if [ "$c2" != 0 ] && grep -q "REFUSED: .*owner_invitation_acceptance" <<< "$out2" && ! grep -q "^PASS\|^FAIL" <<< "$out2"; then
+  ok "security suite: a prefix too long for a test's name is refused before any test runs"
+else bad "security suite: a prefix too long was half run (exit $c2): $(head -3 <<< "$out2")"; fi
+
+# 21. CodeAnt P2 on #284: a file's keeps hide only its own rollback's items: a newer file that declares it keeps a table
+# never hides an older file's rollback that leaves that table behind
+rehearse keep_scope
+if [ "$CODE" = 1 ] && has "FAIL zrrfx_old: rollback not exact" && has "r|public.zrrfx_old_t" && has "PASS zrrfx_new: rollback exact"; then
+  ok "keeps: a newer file's keep never hides an older file's inexact rollback"
+else bad "keeps: an older file's leftover was hidden by a newer file's keep (exit $CODE)"; show keep_scope; fi
+cleaned "keep scope"
 
 # 6. the guard: a network host is refused before anything is created
 ZPG_HOST=127.0.0.1 rehearse clean

@@ -758,9 +758,13 @@ can't be parsed reliably; the text file is the one the rehearsal reads.
 - `tests/release_rehearsal/run.sh` first checks that the order lists every pending file exactly once, and no applied,
   unknown or before-baseline file, each with its rollback. Then, on its own isolated databases (QA-1; dropped on exit),
   it builds production (baseline plus `sql/MANIFEST`, fingerprint checked), applies each file in order in its own
-  read committed transaction and runs it a second time (DB-2), runs the security suite, rolls everything back newest
+  read committed transaction and runs it a second time (DB-2). `psql -f` wraps nothing, so each file must be one
+  transaction itself (its first statement `begin`, its last `commit`, one of each), or it is refused unapplied; a failed
+  apply that still left something behind (a commit the check can't see) is reported with what it left, and nothing more
+  is applied, even with `--keep-going`. It runs the security suite (on copies named with a short prefix of its own, so every test's database name passes the isolation guard; a suite refused part way is a failure, never a partial result), rolls everything back newest
   first and checks the schema after each rollback against the snapshot taken before that file's apply (functions with
-  their md5, tables, columns, constraints, indexes, policies, triggers, grants, scheduled jobs), and applies everything
+  their md5, tables, columns, constraints, indexes, policies, triggers, grants, scheduled jobs; a file's declared keeps
+  hide only its own rollback's items), and applies everything
   again. It names the file, the step and the error. `--keep-going` applies every file to list all failures.
 - A line may say `skip: <reason>` (a file that needs data or an external precondition, or one `docs/SCHEMA_STATUS.md`
   marks "never apply"; the reason is printed. Two do: `zella_stripe_plan_guard`, superseded by
@@ -1035,6 +1039,22 @@ the From address. Each step needs the owner's approval on its own, with a backup
    affected until it is switched on.
 3. Rollback if needed: `sql/rollback/run.sh sql/rollback/zella_inbound_email_sender_rollback.sql ...` (refuses if the
    function changed since; brings back the loose From parse).
+
+## Checkout that never reached Stripe (owner decision D-121, 5 Dec 2026)
+
+1. `sql/zella_checkout_never_sent.sql` (needs only `billing_checkouts` and `billing_outbox`, both applied). It adds two
+   server-only functions plus the hold and unhold pair, and the server-only table `billing_checkout_holds`; it changes
+   no existing function; it runs only at read committed and takes the billing chain lock
+   (`zella_billing_chain`), so it never overlaps a step of the billing chain above. It builds one unique index on
+   `billing_checkouts (business_id, id)` for the holds' composite key; that blocks checkout writes while it builds (the
+   table is small), so apply it outside a burst of checkouts. The index is marked as this file's; when the same index
+   is already there (made before), it is used as it is, left unmarked and kept by the rollback.
+2. Deploy `billing-api` and the billing worker (`billing-worker`, which runs `_shared/billingWorker.ts`). Either order
+   is safe: before step 1 their calls to the new functions fail softly and nothing is released.
+
+Rollback: billing-api and the billing worker first, then `sql/rollback/zella_checkout_never_sent_rollback.sql` (drops
+the five functions, the holds table and the index if this file made it; every checkout, command and audit row stays as
+it is).
 
 ## Phone messages from callers not recognized by caller ID (owner decision D-128, 5 Dec 2026)
 

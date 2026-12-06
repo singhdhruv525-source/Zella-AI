@@ -12,7 +12,9 @@
 #             exists. Its format: docs/admin/deploy-order.txt's header.
 #   base      a fresh database of this run: sql/baseline plus sql/MANIFEST (tests/lib/build_live.sh), whose fingerprint
 #             must equal production's (sql/live/production.fingerprint)
-#   apply     each file in order, in its own read committed transaction (psql -X, ON_ERROR_STOP), as production gets it
+#   apply     each file in order, in its own read committed transaction (psql -X, ON_ERROR_STOP), as production gets it:
+#             a file that is not one transaction itself (begin first, commit last) is refused unapplied, and a failed
+#             apply must leave nothing behind (else it is reported and nothing more is applied, even with --keep-going)
 #   second run   each file again at once: it must succeed and change nothing in the schema or in any table's number of
 #             rows (DB-2)
 #   security  tests/security/run.sh on copies (ZSEC_FROM) of the base and of the result. The suite is written for
@@ -117,6 +119,10 @@ pass "order: ${#PENDING[@]} pending files, each listed once, ${#SKIP_REASON[@]} 
 # ---- databases: this run's own ------------------------------------------------------------------------------------
 P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -X -q -tA -v ON_ERROR_STOP=1)
 WORK="${RID}_w"
+# the security suite's databases: <prefix><test name>, which the isolation guard allows up to 41 characters (z + 40). The
+# run id (up to 14 characters) plus "_s_" left the longest test name over it (CodeAnt P1 on #284), so the prefix is
+# short and still this run's own: "zs", 8 characters of the run id's md5, "_" (11 characters)
+SPREFIX="zs$(printf '%s' "$RID" | md5sum | cut -c1-8)_"
 zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$WORK" || exit 1
 CREATED=(); declare -A OIDS=()
 dboid() { "${P[@]}" -d postgres -c "select oid from pg_database where datname = '$1'"; }
@@ -131,9 +137,9 @@ dropdb_() { # only a database this run created, and only the very one (same oid)
 finish() {
   local d
   for d in "${CREATED[@]}"; do dropdb_ "$d"; done
-  # the security suite's copies carry this run's prefix (${RID}_s_) and drop themselves; any left by an interrupted test
+  # the security suite's copies carry this run's prefix ($SPREFIX) and drop themselves; any left by an interrupted test
   # is this run's own by name
-  for d in $("${P[@]}" -d postgres -c "select datname from pg_database where datname like '${RID}\_s\_%'"); do
+  for d in $("${P[@]}" -d postgres -c "select datname from pg_database where datname like '${SPREFIX%_}\_%'"); do
     zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$d" 2> /dev/null || continue
     "${P[@]}" -d postgres -c "drop database if exists \"$d\"" > /dev/null 2>&1 && echo "dropped database $d"
   done
@@ -157,7 +163,15 @@ else
 fi
 
 # ---- helpers -------------------------------------------------------------------------------------------------------
-# a migration as production gets it: its own transaction, read committed, stop at the first error, no ~/.psqlrc
+# a migration as production gets it: its own transaction, read committed, stop at the first error, no ~/.psqlrc.
+# psql -f wraps nothing in a transaction (and -1 can't wrap a file that has its own begin/commit), so the file must be
+# one transaction itself (CodeAnt P2 on #284): one outer begin ... commit, no other transaction statement and no psql
+# command, read the way sql/rollback/run.sh reads a rollback (sql/rollback/validate.py, which skips comments, quoted
+# text and dollar-quoted bodies; one implementation for both, ARC-7). The loop below refuses any other file unapplied,
+# and checks that a failed apply left nothing behind, which catches what no reading can see (a second connection)
+one_transaction() { # file: exits 0 when the file is one transaction as above; the refusal goes to stderr
+  python3 "$REPO/sql/rollback/validate.py" --migration "$1"
+}
 apply_file() { # file log
   PGOPTIONS='-c default_transaction_isolation=read\ committed' "${P[@]}" -d "$WORK" -f "$1" > "$2" 2>&1
 }
@@ -197,7 +211,7 @@ security() { # out [where]: the suite on copies of $WORK; the failing test names
   # with an error and no FAIL line (its isolation guard refused, it could not copy, ...) gave no result: that is a failure
   # of its own, never an empty list that would let the rehearsal pass (out.noresult)
   local rc
-  ZSEC_FROM="$WORK" ZSEC_PREFIX="${RID}_s_" "$SUITE" > "$1" 2>&1; rc=$?
+  ZSEC_FROM="$WORK" ZSEC_PREFIX="$SPREFIX" "$SUITE" > "$1" 2>&1; rc=$?
   grep -E '^FAIL ' "$1" | sed -E 's/^FAIL (restore for |copy [^ ]+ for )?([a-z0-9_]+).*/\2/' | sort -u > "$1.failed"
   rm -f "$1.noresult"
   # a test whose database could not be copied or restored never ran: a failure of its own on every run, never a name in
@@ -206,7 +220,12 @@ security() { # out [where]: the suite on copies of $WORK; the failing test names
   nr=$(grep -E '^FAIL (copy [^ ]+ for |restore for )' "$1" | sed -E 's/^FAIL (restore for |copy [^ ]+ for )([a-z0-9_]+).*/\2/' | sort -u)
   for t in $nr; do fail "security suite on $2: $t did not run (its database copy failed)"; done
   if [ -n "$nr" ]; then grep -vxF -f <(printf '%s\n' $nr) "$1.failed" > "$1.failed.tmp"; mv "$1.failed.tmp" "$1.failed"; fi
-  if [ $rc -ne 0 ] && [ ! -s "$1.failed" ] && [ -z "$nr" ]; then
+  # a suite refused part way (its guard, a name, the server) stopped before its last test, even after earlier PASS and
+  # FAIL lines: its result is incomplete, a failure of its own, never a list of failures to compare (CodeAnt P1 on #284)
+  if grep -q '^REFUSED' "$1" && grep -q -E '^(PASS|FAIL) ' "$1"; then
+    echo "refused part way: $(grep -m1 '^REFUSED' "$1"); the tests after it never ran" > "$1.noresult"
+    fail "security suite on $2: $(cat "$1.noresult")"
+  elif [ $rc -ne 0 ] && [ ! -s "$1.failed" ] && [ -z "$nr" ]; then
     echo "no result (exit $rc): $(grep -m1 -E 'REFUSED|ERROR|FATAL|could not' "$1" || head -1 "$1")" > "$1.noresult"
     fail "security suite on $2: $(cat "$1.noresult")"
   fi
@@ -223,11 +242,25 @@ snap "$TMP/start"; rows "$TMP/startrows"
 STOPPED=""
 for n in "${ORDERED[@]}"; do
   if [ -n "${SKIP_REASON[$n]:-}" ]; then echo "SKIP $n: ${SKIP_REASON[$n]}"; SKIPPED+=("$n: ${SKIP_REASON[$n]}"); continue; fi
-  if [ -n "$STOPPED" ]; then echo "NOT RUN $n: apply (stopped after $STOPPED failed; --keep-going applies the rest)"; continue; fi
+  if [ -n "$STOPPED" ]; then echo "NOT RUN $n: apply (stopped after $STOPPED failed$([ -f "$TMP/partial" ] && echo ", leaving changes behind" || echo "; --keep-going applies the rest"))"; continue; fi
   f="$SQL/$n.sql"
-  snap "$TMP/before.$n"
+  if ! one_transaction "$f" 2> "$TMP/tx.$n"; then
+    fail "$n: apply: not one transaction ($(head -1 "$TMP/tx.$n")), so an error part way would leave its earlier statements committed; not applied"
+    [ $KEEP_GOING = 1 ] || STOPPED=$n
+    continue
+  fi
+  snap "$TMP/before.$n"; rows "$TMP/beforerows.$n"
   if ! apply_file "$f" "$TMP/apply.$n"; then
     fail "$n: apply: $(err "$TMP/apply.$n")"
+    # a failed file must leave nothing: anything it left is reported, and nothing more is applied even with --keep-going
+    # (the state is no longer production's plus the files). Its items are known, so a file rolled back later is not
+    # blamed for them
+    snap "$TMP/failed.$n"; rows "$TMP/failedrows.$n"
+    if differs "$TMP/before.$n" "$TMP/failed.$n" > "$TMP/dd" || differs "$TMP/beforerows.$n" "$TMP/failedrows.$n" >> "$TMP/dd"; then
+      fail "$n: the failed apply left changes behind (a statement committed before the error):"; cat "$TMP/dd"
+      diff "$TMP/before.$n" "$TMP/failed.$n" | grep -E '^[<>] ' >> "$TMP/partial"
+      STOPPED=$n; continue
+    fi
     [ $KEEP_GOING = 1 ] || STOPPED=$n
     continue
   fi
@@ -292,12 +325,15 @@ fi
 
 # ---- rollback, newest first ---------------------------------------------------------------------------------------
 : > "$TMP/known"   # items a rollback already left behind, so an earlier file is not blamed for them again
+[ -f "$TMP/partial" ] && sort -u "$TMP/partial" -o "$TMP/known"   # and what a failed apply left (reported above)
 # what a rollback keeps on purpose, declared in the order file ("keeps:", with its reason; DB-4: a rollback never deletes
 # data): a table (with its columns, constraints, indexes, policies, triggers and the sequences it owns) or one column,
 # public schema. Only those items are left out of the comparisons, and each is reported (KEPT); everything else must be
-# exact.
+# exact. A file's keeps apply to its own rollback's comparison only (CodeAnt P2 on #284: a newer file's keep never hides
+# an older file's leftover); the items it did keep then go to the known items, so an older file is not blamed for them,
+# and the whole-run comparison uses every file's keeps ($TMP/keep_pat)
 : > "$TMP/keep_pat"
-add_keeps() { # file
+add_keeps() { # file: its patterns to $TMP/keep_pat.<file> and to the whole run's $TMP/keep_pat
   local o t c
   for o in ${KEEPS[$1]//,/ }; do
     if [[ "$o" == *.* ]]; then t=${o%%.*}; c=${o#*.}; echo "^> c\|public\.$t\.$c\|"
@@ -305,7 +341,8 @@ add_keeps() { # file
       "^> i\|.* ON public\.$t USING " "^> p\|public\.$t\." "^> t\|(public\.)?$t\." \
       "^> r\|[^|]*\|S\|.*\|owned_by=(public\.)?$t\.[^|]*$"
     fi
-  done >> "$TMP/keep_pat"
+  done > "$TMP/keep_pat.$1"
+  cat "$TMP/keep_pat.$1" >> "$TMP/keep_pat"
   echo "KEPT $1: ${KEEPS_TEXT[$1]}; ${KEEP_REASON[$1]}"
 }
 unkept() { if [ -s "$TMP/keep_pat" ]; then grep -v -E -f "$TMP/keep_pat"; else cat; fi; }
@@ -327,7 +364,11 @@ for (( i = ${#APPLIED[@]} - 1; i >= 0; i-- )); do
   fi
   snap "$TMP/rolled.$n"; rows "$TMP/rolledrows.$n"
   [ -n "${KEEPS[$n]:-}" ] && add_keeps "$n"
-  diff "$TMP/before.$n" "$TMP/rolled.$n" | grep -E '^[<>] ' | unkept | sort > "$TMP/now"
+  diff "$TMP/before.$n" "$TMP/rolled.$n" | grep -E '^[<>] ' | sort > "$TMP/now"
+  if [ -s "$TMP/keep_pat.$n" ]; then   # this file's own keeps only
+    grep -E -f "$TMP/keep_pat.$n" "$TMP/now" > "$TMP/kept"; grep -v -E -f "$TMP/keep_pat.$n" "$TMP/now" > "$TMP/now2"; mv "$TMP/now2" "$TMP/now"
+    sort -u "$TMP/known" "$TMP/kept" -o "$TMP/known"
+  fi
   comm -23 "$TMP/now" "$TMP/known" | sed -e 's/^< /    - /' -e 's/^> /    + /' | cut -c1-240 > "$TMP/d"
   if [ -s "$TMP/d" ]; then
     fail "$n: rollback not exact ($(wc -l < "$TMP/d") items; - as before the apply, + as after the rollback):"
