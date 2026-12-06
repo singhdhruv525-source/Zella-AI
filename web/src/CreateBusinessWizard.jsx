@@ -36,6 +36,7 @@ import IndustryBadge from "./admin/spaces/IndustryBadge.jsx";
 import IndustryArt from "./admin/spaces/IndustryArt.jsx";
 import TopTabs from "./ui/TopTabs";
 import { identityOf } from "./admin/spaces/identity.js";
+import { WIZARD_HELD } from "./copy/inviteOutcome";
 
 // callOwnerFunction is imported from here by many admin pages; it lives in wizard/api.js.
 export { callOwnerFunction } from "./wizard/api";
@@ -595,6 +596,8 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
   if (result) {
     const INVITATION_WORDS = { sent: "Sent", accepted: "Accepted", failed: "Not sent", closed: "Canceled" };
     const sent = result.invitationStatus === "sent" || result.invitationStatus === "accepted";
+    // D-145: invitation emails switched off: the business is finished and active, the invitation saved, not emailed
+    const held = result.emailsOff === true;
     // completed is false when the owner's email couldn't go out (or the invitation was cancelled meanwhile): the
     // server then leaves the workspace inactive, so nothing here may say it's set up.
     const completed = result.completed !== false;
@@ -603,22 +606,22 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
         <div className="wiz-done" role="status">
           <div className={`wiz-done-icon ${completed && sent ? "" : "warn"}`}><Icon name={completed && sent ? "check" : "priority_high"} /></div>
           <h2>{completed ? `${setup.business.name} is set up` : `${setup.business.name} isn't finished yet`}</h2>
-          <p>{completed
+          <p>{completed && held ? WIZARD_HELD : completed
             ? "The workspace is active. The AI receptionist stays off until its phone number and voice connection are set up."
             : "The owner's invitation wasn't sent, so the workspace isn't active yet. Everything you entered is saved. Fix the problem below, then select Try again."}</p>
           <div className="wiz-done-grid">
             <div><span>Workspace</span><Badge tone={completed ? "success" : "neutral"}>{completed ? "Active" : "Not active yet"}</Badge></div>
-            <div><span>Owner invitation</span><Badge tone={sent ? "success" : "danger"}>{INVITATION_WORDS[result.invitationStatus] ?? "Not sent"}</Badge></div>
+            <div><span>Owner invitation</span><Badge tone={sent ? "success" : held ? "neutral" : "danger"}>{held ? "Saved, not emailed" : INVITATION_WORDS[result.invitationStatus] ?? "Not sent"}</Badge></div>
             <div><span>AI receptionist</span><Badge>Off until connected</Badge></div>
             <div><span>Automations</span><Badge>Paused until go live</Badge></div>
           </div>
           {result.invitationError && <div className="owner-form-error">The invitation wasn't sent. {result.invitationError}</div>}
-          {result.existingAccount && <p>The owner already has a Zella Voice account, so the invitation is a sign in link. Signing in through it adds this business to their account.</p>}
+          {result.existingAccount && <p>The owner already has a Zella Voice account, so the invitation is a sign-in link. Signing in through it adds this business to their account.</p>}
           {result.warning && <div className="owner-form-error">{result.warning}</div>}
           <div className="wiz-done-actions">
             {!sent && (
               <button type="button" className="owner-secondary-button" onClick={finish} disabled={saving}>
-                {saving ? "Trying again…" : completed ? "Resend invitation" : "Try again"}
+                {saving ? "Trying again…" : completed ? "Send again" : "Try again"}
               </button>
             )}
             <button type="button" className="owner-primary-button" onClick={() => onClose(true)}>

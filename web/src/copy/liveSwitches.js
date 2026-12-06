@@ -21,6 +21,8 @@ export const LIVE_SWITCHES = {
   voice_samples_live: { thing: "Voice samples", on: "Voice samples are on", off: "Voice samples are off" },
   vapi_deletion_live: { thing: "Voice assistant clean up", on: "Voice assistant clean up is on", off: "Voice assistant clean up is off" },
   number_orders_enabled: { thing: "Number ordering", on: "Number ordering is on", off: "Number ordering is off" },
+  // sql/zella_invite_email_gate.sql (D-113): while off, team and owner invitations are saved and no email is sent
+  auth_invite_emails_live: { thing: "Invitation emails", on: "Invitation emails are on", off: "Invitation emails are off" },
 };
 
 // "Texts are in test mode", "Outbound AI calls are on"; an unknown key still reads as words.

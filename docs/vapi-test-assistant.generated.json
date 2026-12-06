@@ -5,7 +5,7 @@
     "assistant": {
         "name": "Bright Smile Dental receptionist",
         "model": {
-            "model": "claude-sonnet-5",
+            "model": "test-llm-model",
             "tools": [
                 {
                     "type": "function",
