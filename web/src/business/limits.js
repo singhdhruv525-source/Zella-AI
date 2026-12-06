@@ -29,10 +29,11 @@ export function seatsSummary(l) {
   return { value: `${used} of ${limit}`, full, detail: full ? `Every seat is taken${held}. Inviting another person is refused until the plan allows more.` : `Seats in use${held}.` };
 }
 
-// open purchase requests for this business (asked, approved, being placed or needing a check); null when not known
+// open purchase requests for this business (waiting for an owner, approved, being placed or needing a check: every
+// status sql/zella_admin_business_limits.sql counts); null when not known
 export function requestsLine(l) {
   if (!known(l)) return null;
   const n = l.openNumberRequests;
   if (!n) return { value: "None open", detail: null };
-  return { value: `${n} open`, detail: `Asked, approved or being placed. ${n === 1 ? "It is" : "They are"} on AI and phone, Numbers, Orders and moves.` };
+  return { value: `${n} open`, detail: `Waiting for an owner, approved, being placed or needing a check at Telnyx. ${n === 1 ? "It is" : "They are"} on AI and phone, Numbers, Orders and moves.` };
 }

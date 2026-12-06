@@ -42,7 +42,7 @@ test("no limit enforced: the count only, and why", () => {
 });
 
 test("open number requests", () => {
-  assert.deepEqual(requestsLine(plan), { value: "2 open", detail: "Asked, approved or being placed. They are on AI and phone, Numbers, Orders and moves." });
-  assert.deepEqual(requestsLine({ ...plan, openNumberRequests: 1 }), { value: "1 open", detail: "Asked, approved or being placed. It is on AI and phone, Numbers, Orders and moves." });
+  assert.deepEqual(requestsLine(plan), { value: "2 open", detail: "Waiting for an owner, approved, being placed or needing a check at Telnyx. They are on AI and phone, Numbers, Orders and moves." });
+  assert.deepEqual(requestsLine({ ...plan, openNumberRequests: 1 }), { value: "1 open", detail: "Waiting for an owner, approved, being placed or needing a check at Telnyx. It is on AI and phone, Numbers, Orders and moves." });
   assert.deepEqual(requestsLine({ ...plan, openNumberRequests: 0 }), { value: "None open", detail: null });
 });
