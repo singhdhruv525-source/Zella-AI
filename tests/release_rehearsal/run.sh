@@ -285,6 +285,16 @@ for n in "${ORDERED[@]}"; do
     [ $KEEP_GOING = 1 ] || STOPPED=$n
     continue
   fi
+  # one schema change at a time (CodeAnt P2 on #288): the file and its rollback take a shared schema lock right after
+  # BEGIN, before anything that reads or changes the schema (sql/rollback/validate.py --lock: the lock statement itself,
+  # never a mention of it). A file without it is a named finding; the rehearsal still applies it, so its other results
+  # are seen too
+  for lf in "$f" "$SQL/rollback/${n}_rollback.sql"; do
+    [ -f "$lf" ] || continue
+    if ! python3 "$REPO/sql/rollback/validate.py" --lock "$lf" 2> "$TMP/lock.$n" > /dev/null; then
+      fail "$n: $([ "$lf" = "$f" ] && echo apply || echo rollback): no shared schema lock first ($(head -1 "$TMP/lock.$n" | sed 's/^refused: //' | cut -c1-160))"
+    fi
+  done
   snap "$TMP/before.$n"; rows "$TMP/beforerows.$n"
   if ! apply_file "$f" "$TMP/apply.$n"; then
     fail "$n: apply: $(err "$TMP/apply.$n")"

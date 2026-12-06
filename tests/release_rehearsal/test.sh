@@ -186,7 +186,7 @@ cleaned "reapply rows"
 rehearse tx_failures --keep-going
 if [ "$CODE" = 1 ] && has "FAIL zrrfx_no_tx: apply: not one transaction" && ! has "PASS zrrfx_no_tx: apply" \
    && has "FAIL zrrfx_hidden_commit: apply: not one transaction" && ! has "PASS zrrfx_hidden_commit: apply" \
-   && has "FAIL zrrfx_err_after: apply: line 4: ERROR:  division by zero" && ! has "left changes behind" \
+   && has "FAIL zrrfx_err_after: apply: line 5: ERROR:  division by zero" && ! has "left changes behind" \
    && has "PASS zrrfx_body: apply" && has "PASS zrrfx_last: apply"; then
   ok "one transaction: a file without its own, or with a commit on a shared line, is refused unapplied; one failing after an earlier statement is reported; quoted text never counts"
 else bad "one transaction: not reported as expected (exit $CODE)"; show tx_failures; fi
@@ -198,7 +198,7 @@ cleaned "transaction failures"
 # left: reported with the items, and the rehearsal stops applying even with --keep-going (the state is no longer
 # production's plus the files); the files before it are still rolled back, and not blamed for what it left
 rehearse partial_commit --keep-going
-if [ "$CODE" = 1 ] && has "FAIL zrrfx_half: apply: line 8: ERROR:  division by zero" && has "FAIL zrrfx_half: the failed apply left changes behind" \
+if [ "$CODE" = 1 ] && has "FAIL zrrfx_half: apply: line 9: ERROR:  division by zero" && has "FAIL zrrfx_half: the failed apply left changes behind" \
    && has "r|public.zrrfx_half" && has "NOT RUN zrrfx_last: apply" && has "PASS zrrfx_first: rollback exact"; then
   ok "partial commit: what a failed file left is reported, the rest is not applied, the earlier file is rolled back exactly"
 else bad "partial commit: not reported (exit $CODE)"; show partial_commit; fi
@@ -315,6 +315,18 @@ if [ "$c6" != 0 ] && grep -q "FAIL cleanup: $spre$first could not be dropped" <<
 else bad "security suite: a failed drop of its copy was ignored (exit $c6): $(grep -E 'cleanup|PASSED|FAILED' <<< "$out6" | head -3)"; fi
 for t in "$REPO"/tests/security/*_test.sql; do "${PS[@]}" -c "drop database if exists $spre$(basename "$t" _test.sql)" > /dev/null; done
 "${PS[@]}" -c "drop database if exists $sfrom" > /dev/null
+
+# 27. CodeAnt P2 on #288 (the coordinator's root check): each pending file and its rollback take a shared schema lock first
+# (the lock statement itself, not a mention of it); a missing one is a named finding, and the file is still applied
+rehearse lock_missing
+if [ "$CODE" = 1 ] && has "FAIL zrrfx_nolock: apply: no shared schema lock first" && has "FAIL zrrfx_nolock: rollback: no shared schema lock first" \
+   && has "PASS zrrfx_nolock: apply" && ! has "FAIL zrrfx_locked: apply: no shared schema lock" && ! has "FAIL zrrfx_locked: rollback: no shared schema lock" && has "PASS zrrfx_locked: apply"; then
+  ok "lock: a file or rollback without the shared schema lock first is named; one with it (after the read committed check, or in a DO block) passes"
+else bad "lock: not reported as expected (exit $CODE)"; show lock_missing; fi
+cleaned "lock missing"
+rehearse clean
+! has "no shared schema lock" && ok "lock: the clean fixture (every file locked) has no lock finding" || { bad "lock: a locked fixture was flagged"; show clean; }
+cleaned "clean, lock"
 
 # 6. the guard: a network host is refused before anything is created
 ZPG_HOST=127.0.0.1 rehearse clean

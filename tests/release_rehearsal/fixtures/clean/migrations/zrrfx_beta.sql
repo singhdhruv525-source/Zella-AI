@@ -1,5 +1,6 @@
 -- Fixture (release rehearsal): replaces alpha's function, md5 guarded against alpha's version (or its own).
 begin;
+select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
 do $g$
 declare v_src text := (select prosrc from pg_proc where oid = to_regprocedure('public.zrrfx_item_label(int)'));
 begin
