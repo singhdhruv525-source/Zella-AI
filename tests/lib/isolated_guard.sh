@@ -48,3 +48,23 @@ zella_drop_test_db() { # host port db
   fi
   psql -h "$host" -p "$port" -U postgres -d postgres -qtAX -c "set client_min_messages = warning" -c "drop database if exists \"$db\"" > /dev/null
 }
+
+# The one way for a run to drop its OWN template on purpose (conduct 39; senior review on #288): build_live.sh marks every
+# template it builds as a database template, which the server refuses to drop. This clears that mark and drops the
+# template only when it is this process's own by exact name (ZPG_TEMPLATE), never zlive (the shared one), and never while
+# another run is building or copying it (build_live.sh's lock for that name, taken here without waiting) or connected.
+zella_drop_own_template() { # host port name
+  local host=$1 port=$2 db=$3 locks=${ZPG_LOCK_DIR:-/tmp/zella-build-live-locks} fd
+  zella_require_isolated "$host" "$port" "$db" || return 1
+  [ "$db" != zlive ] || { echo "REFUSED: zlive is the shared template every run copies from; never dropped by a run" >&2; return 1; }
+  [ "$db" = "${ZPG_TEMPLATE:-}" ] || { echo "REFUSED: '$db' is not this run's own template (ZPG_TEMPLATE=${ZPG_TEMPLATE:-unset}); a run drops only its own" >&2; return 1; }
+  mkdir -p "$locks" || return 1
+  exec {fd}> "$locks/$db.lock" || return 1
+  if ! flock -n "$fd"; then exec {fd}>&-; echo "REFUSED: '$db' is being built or copied by another run (its lock is held)" >&2; return 1; fi
+  if [ "$(psql -h "$host" -p "$port" -U postgres -d postgres -qtAX -c "select count(*) from pg_stat_activity where datname = '$db'")" != 0 ]; then
+    exec {fd}>&-; echo "REFUSED: '$db' has open connections (another run may be copying it)" >&2; return 1
+  fi
+  psql -h "$host" -p "$port" -U postgres -d postgres -qtAX -v ON_ERROR_STOP=1 -c "set client_min_messages = warning" \
+    -c "alter database \"$db\" is_template false" -c "drop database \"$db\"" > /dev/null; local rc=$?
+  exec {fd}>&-; return $rc
+}

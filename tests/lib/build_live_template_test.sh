@@ -9,7 +9,7 @@ export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-
 P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -d postgres)
 OTHER=zbltest_other_tpl; MINE=zbltest_my_tpl
 for d in $OTHER $MINE; do zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" $d || exit 1; done
-cleanup() { for d in $OTHER $MINE zbltest_copy zbltest_unused; do   # this test's own databases; a template one is unflagged first
+cleanup() { for d in $OTHER $MINE zbltest_copy zbltest_unused zbltest_own zbltest_theirs; do   # this test's own databases; a template one is unflagged first
   "${P[@]}" -c "update pg_database set datistemplate = false where datname = '$d'" -c "drop database if exists $d" > /dev/null 2>&1; done; }
 trap cleanup EXIT; cleanup
 "${P[@]}" -c "create database $OTHER" > /dev/null && "${P[@]}" -c "comment on database $OTHER is '0123456789ab'" > /dev/null || { echo "FAIL setup"; exit 1; }
@@ -74,4 +74,23 @@ out=$(DB=$MINE ZPG_TEMPLATE=zbltest_unused bash "$REPO/tests/no_card_details/run
 [ $rc -ne 0 ] && [ "$("${P[@]}" -c "select count(*) from pg_database where datname = '$MINE'")" = 1 ] && ! grep -q '^PASS' <<< "$out" \
   && echo "PASS no_card_details: a target that is another run's template is refused, never dropped" \
   || { echo "FAIL no_card_details dropped or used another run's template (exit $rc: $(head -2 <<< "$out"))"; fails=$((fails + 1)); }
+# a run drops its own template on purpose with zella_drop_own_template (conduct 39): only the template this process
+# names as its own (ZPG_TEMPLATE), never zlive, never one another run is using or building (its lock or a connection)
+. "$REPO/tests/lib/isolated_guard.sh"
+mktpl() { "${P[@]}" -c "create database $1" -c "comment on database $1 is '$inputs'" -c "alter database $1 is_template true" > /dev/null; }
+mktpl zbltest_own; mktpl zbltest_theirs
+out=$(ZPG_TEMPLATE=zbltest_own zella_drop_own_template "$ZPG_HOST" "$ZPG_PORT" zbltest_own 2>&1); rc=$?
+[ $rc -eq 0 ] && [ "$("${P[@]}" -c "select count(*) from pg_database where datname = 'zbltest_own'")" = 0 ] \
+  && echo "PASS zella_drop_own_template: a run drops its own template" || { echo "FAIL own template not dropped (exit $rc: $out)"; fails=$((fails + 1)); }
+zl=$("${P[@]}" -c "select coalesce(max(oid::text), 'none') from pg_database where datname = 'zlive'")
+out=$(ZPG_TEMPLATE=zlive zella_drop_own_template "$ZPG_HOST" "$ZPG_PORT" zlive 2>&1); rc=$?
+[ $rc -ne 0 ] && grep -q REFUSED <<< "$out" && [ "$("${P[@]}" -c "select coalesce(max(oid::text), 'none') from pg_database where datname = 'zlive'")" = "$zl" ] \
+  && echo "PASS zella_drop_own_template: zlive is always refused" || { echo "FAIL zlive was not refused (exit $rc: $out)"; fails=$((fails + 1)); }
+out=$(ZPG_TEMPLATE=zbltest_own zella_drop_own_template "$ZPG_HOST" "$ZPG_PORT" zbltest_theirs 2>&1); rc=$?
+[ $rc -ne 0 ] && grep -q REFUSED <<< "$out" && [ "$("${P[@]}" -c "select count(*) from pg_database where datname = 'zbltest_theirs'")" = 1 ] \
+  && echo "PASS zella_drop_own_template: another run's template (not this process's ZPG_TEMPLATE) is refused" || { echo "FAIL another run's template was dropped (exit $rc: $out)"; fails=$((fails + 1)); }
+LOCKS2=$(mktemp -d); ( flock 9; sleep 3 ) 9> "$LOCKS2/zbltest_theirs.lock" & bg=$!; sleep 0.5
+out=$(ZPG_LOCK_DIR=$LOCKS2 ZPG_TEMPLATE=zbltest_theirs zella_drop_own_template "$ZPG_HOST" "$ZPG_PORT" zbltest_theirs 2>&1); rc=$?; wait $bg; rm -rf "$LOCKS2"
+[ $rc -ne 0 ] && grep -q REFUSED <<< "$out" && [ "$("${P[@]}" -c "select count(*) from pg_database where datname = 'zbltest_theirs'")" = 1 ] \
+  && echo "PASS zella_drop_own_template: a template another run is building or copying (its lock held) is refused" || { echo "FAIL a template in use was dropped (exit $rc: $out)"; fails=$((fails + 1)); }
 [ "$fails" = 0 ]

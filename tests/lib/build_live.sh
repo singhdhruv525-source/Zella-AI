@@ -12,6 +12,9 @@
 #   The template is marked as a database template (datistemplate): the server refuses DROP DATABASE on it from any script,
 #   so no runner that drops its own target first can drop it (CodeAnt on #288). Only build_live.sh clears the mark, to
 #   rebuild its own template; a runner that built a template itself (the release rehearsal) clears it before its drop.
+#   To drop your own template (a ZPG_TEMPLATE of your run, never zlive) use zella_drop_own_template host port name from
+#   tests/lib/isolated_guard.sh, with ZPG_TEMPLATE set to that name: it refuses zlive, another run's name, and a template
+#   being built or copied (its lock held, or connected), then clears the mark and drops it (conduct 39).
 #   A target equal to the template is refused (a suite would then change the template every other test copies from;
 #   CodeAnt on #288) unless ZPG_BUILD_TEMPLATE=1 says that building the template itself is the point (live_check.sh,
 #   the release rehearsal, billing_migration_order).
