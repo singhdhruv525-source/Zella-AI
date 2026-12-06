@@ -532,7 +532,8 @@ customer erasure, and every erasure request, fails with a not-null violation and
    the request record and money amounts. It accepts only step 4's versions and refuses (`VERSION_MISMATCH`) before it.
 6. `sql/zella_erase_customer_call_metadata.sql` (D-139 follow-up 1), right after step 5: erasure clears
    `calls.metadata` except the keys the call triggers read (`ended_reason`, `awaiting_report`, `ai_failure_handled`,
-   `spam`, `is_spam`, `ended_at_source`), so billing sees the same call; and a call's summary becomes `'[removed]'`
+   `spam`, `is_spam`, `ended_at_source`, and the reconciliation keys), so billing sees the same call; a call still
+   waiting for its report is closed for reconciliation, so the provider's copy is never written back; and a call's summary becomes `'[removed]'`
    instead of null, so erasing a short answered call no longer turns it into a missed call with a new callback (that
    happens with production's erasure today).
 
