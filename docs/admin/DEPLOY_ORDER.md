@@ -577,7 +577,7 @@ customer erasure, and every erasure request, fails with a not-null violation and
 
 7. `sql/zella_erase_customer_export_copies.sql` (D-139 follow-up 2), right after step 6: for exports of the business
    made after the customer existed, a ready export ends now (no new download link; a link issued before works until its own expiry, at most 7 days, unless `sql/zella_export_file_purge.sql` deletes the files) ; an export being made finishes, and is
-   ended the moment it finishes instead of becoming ready (owner, 6 Dec 2026). Both are audited, without personal data.
+   ended the moment it finishes instead of becoming ready (owner decision D-230, 6 Dec 2026). Both are audited, without personal data.
 
 Not erased by steps 5 to 7 (follow-ups for the owner):
 

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Zella Voice: an export being made while a customer is erased finishes, and is ended instead of becoming ready, in
-# both orders (D-139 follow-up 2, PRV-5; owner, 6 Dec 2026: the export under way goes first). Usage: race.sh <db>, on a
+# both orders (D-139 follow-up 2, PRV-5; owner decision D-230: the export under way goes first). Usage: race.sh <db>, on a
 # database built with the erasure files applied (isolated test server only, QA-1; called by run.sh after its guard).
 #   copy:   session A copies a table of a running export (zella_export_rows) and holds its transaction open; session B
 #           erases meanwhile. The export goes on (same claim), is marked, and when it finishes it is ended.
