@@ -729,8 +729,18 @@ turns the stop on.
    row per business:** the check reads that row, so the file refuses to install unless `subscriptions_business_id_key`
    (`UNIQUE (business_id)`) is in place, valid and ready. It checks this only when it is applied: never drop or rebuild
    that key while any payment stop part is applied.
-2. The later parts (R12b to R12e) come after step 1, each with its own approval.
-3. Turning `payment_stop_live` on is a separate approval by both owners (one asks, the other approves), only after every
+2. `sql/zella_payment_stop_writes.sql` (R12b), after step 1 (`VERSION_MISMATCH` before it). It adds the guard on the 89
+   tables in `payment_stop_tables`. It refuses (`VERSION_MISMATCH`, naming them) when production has a table with
+   `business_id` that the list doesn't decide, for example one added by a file applied after this was built: add it to
+   the list in a reviewed change first. Two such tables are known: `concurrent_call_limit_reasons`
+   (`sql/zella_calls_at_same_time.sql`, #287) and `staff_invitation_admin_reasons` (#705). Both are written only by
+   Zella Voice owners through a server function, so each is added as
+   `('<table>', false, 'Zella Voice platform data')`, not guarded, in whichever order they are applied. Verify: `select count(*) from pg_trigger where tgname =
+   'zella_payment_stop_guard';` gives 89. It also changes `zella_invite_email_gate` (`7bb7a7f7…` to `c39bee09…`,
+   archived first), so no invitation email goes out while the business is stopped: **apply
+   `sql/zella_invite_email_gate.sql` first** (otherwise `VERSION_MISMATCH`, nothing changes).
+3. The later parts (R12c to R12e) come after step 2, each with its own approval.
+4. Turning `payment_stop_live` on is a separate approval by both owners (one asks, the other approves), only after every
    part is applied and its dry run records have been checked.
 
 Rollback, newest part first; `sql/rollback/zella_payment_stop_rollback.sql` last (it refuses with `ROLLBACK_IN_USE` while a

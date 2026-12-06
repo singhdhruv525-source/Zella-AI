@@ -398,6 +398,7 @@
     "privileged_update": "Changed a protected record",
     "provider_deletion.retried": "Put a stopped call deletion back in the queue",
     "provisioning.step_retried": "Retried a setup step",
+    "receptionist.fallback_number_set": "Changed the fallback number",
     "receptionist.greeting_rebrand_undone": "Restored the earlier default greeting",
     "receptionist.greeting_rebranded": "Updated the default greeting to say Zella Voice",
     "receptionist.languages_changed": "Changed receptionist languages",
