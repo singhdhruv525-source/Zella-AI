@@ -26,7 +26,8 @@ import { asObject, readJsonLimited } from "../_shared/body.ts";
 import { withCors } from "../_shared/cors.ts";
 import { checkLimits, idKey, type Limit, TOO_MANY_ATTEMPTS } from "../_shared/rate_limit.ts";
 import {
-  accountsUrl, allowedGoogleUrl, authorizeUrl, type Candidate, dbError, GOOGLE, googleIdentity, hasBusinessScope, locationsUrl, newNonce, nonceHash,
+  accountsUrl, allowedGoogleUrl, authorizeUrl, type Candidate, dbError, GOOGLE, googleIdentity, hasBusinessScope, locationsUrl, MAX_ACCOUNTS, MAX_LOCATIONS,
+  newNonce, nextPage, nonceHash,
   parseAccounts, parseLocations, pkceChallenge, pkceVerifier, problem, signProfileState, STATE_PROVIDER, STATE_SECONDS, tokenForm, verifyProfileState,
 } from "./logic.ts";
 
@@ -84,19 +85,47 @@ async function google(url: string, init: RequestInit): Promise<{ status: number;
 const client = () => ({ id: env("GOOGLE_PROFILE_CLIENT_ID"), secret: env("GOOGLE_PROFILE_CLIENT_SECRET") });
 const redirect = () => env("GOOGLE_PROFILE_REDIRECT_URL") || `${env("SUPABASE_URL")}/functions/v1/google-profile`;
 
-// The person's own accounts and each account's locations, with their own access token. null when Google failed.
-async function listProfiles(accessToken: string): Promise<Candidate[] | null> {
+// how many entries Google sent in a page (valid or not), so a limit that cut some off is never missed
+const listLength = (body: unknown, key: string) => {
+  const v = body && typeof body === "object" ? (body as Record<string, unknown>)[key] : null;
+  return Array.isArray(v) ? v.length : 0;
+};
+// The person's own accounts and each account's locations, with their own access token, every page (CodeAnt on #268) up
+// to MAX_ACCOUNTS accounts and MAX_LOCATIONS locations. complete: false when a limit, or a page token we won't follow,
+// left something out. null when Google failed.
+async function listProfiles(accessToken: string): Promise<{ list: Candidate[]; complete: boolean } | null> {
   const headers = { Authorization: `Bearer ${accessToken}` };
-  const a = await google(accountsUrl(), { headers });
-  if (a.status < 200 || a.status > 299) return null;
-  const out: Candidate[] = [];
-  for (const acc of parseAccounts(a.body)) {
-    const l = await google(locationsUrl(acc.id), { headers });
-    if (l.status < 200 || l.status > 299) return null;
-    out.push(...parseLocations(acc.id, acc.role, l.body).slice(0, 100 - out.length));
-    if (out.length >= 100) break;
+  const accounts: ReturnType<typeof parseAccounts> = [];
+  let complete = true, token: string | undefined;
+  for (;;) {
+    const a = await google(accountsUrl(token), { headers });
+    if (a.status < 200 || a.status > 299) return null;
+    const got = parseAccounts(a.body), room = MAX_ACCOUNTS - accounts.length;
+    if (Math.max(got.length, listLength(a.body, "accounts")) > room) complete = false;
+    accounts.push(...got.slice(0, room));
+    const next = nextPage(a.body);
+    if (next === "none") break;
+    if (next === "bad" || accounts.length >= MAX_ACCOUNTS) { complete = false; break; }
+    token = next.token;
   }
-  return out;
+  const out: Candidate[] = [];
+  for (const acc of accounts) {
+    let page: string | undefined;
+    for (;;) {
+      if (out.length >= MAX_LOCATIONS) { complete = false; break; }
+      const l = await google(locationsUrl(acc.id, page), { headers });
+      if (l.status < 200 || l.status > 299) return null;
+      const got = parseLocations(acc.id, acc.role, l.body);
+      if (Math.max(got.length, listLength(l.body, "locations")) > MAX_LOCATIONS - out.length) complete = false;
+      out.push(...got.slice(0, MAX_LOCATIONS - out.length));
+      const next = nextPage(l.body);
+      if (next === "none") break;
+      if (next === "bad") { complete = false; break; }
+      page = next.token;
+    }
+    if (out.length >= MAX_LOCATIONS && !complete) break;
+  }
+  return { list: out, complete };
 }
 
 export const handle = withCors(async (req: Request): Promise<Response> => {
@@ -182,10 +211,10 @@ export const handle = withCors(async (req: Request): Promise<Response> => {
     const found = await listProfiles(t.body.access_token);
     if (found === null) return json({ ok: false, error: "google_list_unavailable", saved: true }, 502);
     // with the Google account that fetched it: a late list from an earlier sign-in is refused (STALE_SIGN_IN)
-    const list = await asServer("zella_google_profile_candidates_save", { p_user_id: s.u, p_business_id: s.b, p_items: found, p_google_subject: id.subject });
+    const list = await asServer("zella_google_profile_candidates_save", { p_user_id: s.u, p_business_id: s.b, p_items: found.list, p_google_subject: id.subject });
     // the connection is already saved: say so, so the page never says nothing changed
     if (!list.ok) return json({ ok: false, error: list.error, saved: true }, STATUS[list.error] ?? 400);
-    return json({ ok: true, business_id: s.b, candidates: list.value }, 200);
+    return json({ ok: true, business_id: s.b, candidates: list.value, complete: found.complete }, 200);
   }
 
   if (action === "candidates") {

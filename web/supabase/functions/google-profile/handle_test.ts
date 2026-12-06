@@ -207,6 +207,53 @@ Deno.test("finish: no profiles on that Google account is an empty list, not an e
     assertEquals([r.status, (await r.json()).candidates], [200, []]);
     assertEquals(JSON.parse(calls.find((c) => c.url.endsWith("candidates_save"))!.body).p_items, []);
   }));
+// CodeAnt P2 on #268: Google's account and location lists come in pages; every page is read, up to 10 accounts and 100
+// locations, and the answer says whether the choices are complete
+const ACC = "https://mybusinessaccountmanagement.googleapis.com/v1/accounts", LOC = "https://mybusinessbusinessinformation.googleapis.com/v1/accounts/";
+const loc = (id: number) => ({ name: `locations/${id}`, title: `Shop ${id}`, metadata: { hasVoiceOfMerchant: true } });
+Deno.test("finish: every page of accounts and locations is read", mock((c) => {
+  const u = new URL(c.url), page = u.searchParams.get("pageToken");
+  if (c.url.startsWith(ACC)) return page === "acc-2" ? j({ accounts: [{ name: "accounts/222", role: "OWNER" }] }) : j({ accounts: [{ name: "accounts/111", role: "OWNER" }], nextPageToken: "acc-2" });
+  if (c.url.startsWith(LOC + "111/")) return page === "loc-2" ? j({ locations: [loc(502)] }) : j({ locations: [loc(501)], nextPageToken: "loc-2" });
+  if (c.url.startsWith(LOC + "222/")) return j({ locations: [loc(601)] });
+  return null;
+}, async (calls) => {
+  const r = await post({ action: "finish", code: "CODE", state: await state() });
+  const body = await r.json();
+  assertEquals([r.status, body.ok, body.complete], [200, true, true]);
+  const items = JSON.parse(calls.find((c) => c.url.endsWith("candidates_save"))!.body).p_items;
+  assertEquals(items.map((i: { account_id: string; location_id: string }) => `${i.account_id}/${i.location_id}`), ["111/501", "111/502", "222/601"]);
+  assert(calls.filter((c) => c.url.includes("googleapis.com/v1")).every((c) => allowedGoogleUrl(c.url)));
+}));
+Deno.test("finish: past 100 locations the list stops, and the answer says it is not complete", mock((c) => {
+  const u = new URL(c.url), page = Number(u.searchParams.get("pageToken") ?? "0");
+  if (c.url.startsWith(ACC)) return j({ accounts: [{ name: "accounts/111", role: "OWNER" }] });
+  if (c.url.startsWith(LOC + "111/")) return j({ locations: Array.from({ length: 60 }, (_, i) => loc(1000 + page * 60 + i)), nextPageToken: String(page + 1) });
+  return null;
+}, async (calls) => {
+  const r = await post({ action: "finish", code: "CODE", state: await state() });
+  const body = await r.json();
+  assertEquals([r.status, body.complete], [200, false]);
+  assertEquals(JSON.parse(calls.find((c) => c.url.endsWith("candidates_save"))!.body).p_items.length, 100);
+  assertEquals(calls.filter((c) => c.url.startsWith(LOC)).length, 2);
+}));
+Deno.test("finish: more than 10 accounts on one page: the first 10 are read, and the answer says it is not complete", mock((c) => {
+  if (c.url.startsWith(ACC)) return j({ accounts: Array.from({ length: 15 }, (_, i) => ({ name: `accounts/${300 + i}`, role: "OWNER" })) });
+  if (c.url.startsWith(LOC)) return j({ locations: [] });
+  return null;
+}, async (calls) => {
+  const r = await post({ action: "finish", code: "CODE", state: await state() });
+  assertEquals((await r.json()).complete, false);
+  assertEquals(calls.filter((c) => c.url.startsWith(LOC)).length, 10);
+}));
+Deno.test("finish: a page token Google shouldn't send is never followed, and the list says it is not complete", mock((c) => {
+  if (c.url.startsWith(ACC)) return j({ accounts: [{ name: "accounts/111", role: "OWNER" }], nextPageToken: "../../x?y" });
+  return null;
+}, async (calls) => {
+  const r = await post({ action: "finish", code: "CODE", state: await state() });
+  assertEquals((await r.json()).complete, false);
+  assertEquals(calls.filter((c) => c.url.startsWith(ACC)).length, 1);
+}));
 // CodeAnt P1 on #267: the save names the sign-in it is for, so one still finishing when the owner disconnected is refused
 Deno.test("finish: a sign-in a disconnect replaced is refused as an expired sign in", mock(
   (c) => c.url.endsWith("connection_save") ? j({ code: "P0001", message: "STALE_SIGN_IN" }, 400) : null, async (calls) => {
