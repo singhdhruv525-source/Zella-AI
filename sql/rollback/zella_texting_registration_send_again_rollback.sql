@@ -1,4 +1,5 @@
--- Exact rollback of sql/zella_texting_registration_send_again.sql: drops zella_texting_registration_send_again and the
+-- Exact rollback of sql/zella_texting_registration_send_again.sql: drops zella_texting_registration_send_again and
+-- zella_texting_registration_fix_request, gives members main's table wide SELECT back, and drops the
 -- fix_requested_at, fix_requested_by, fix_requested_for and fix_note columns with their check. Refuses (ROLLBACK_BLOCKED) once a business
 -- has asked: those columns are the business's record; roll forward instead. Refuses (ROLLBACK_DRIFT) a function it
 -- didn't make. Safe to run twice.
@@ -25,8 +26,23 @@ begin
      and md5(pg_get_functiondef(to_regprocedure('public.zella_texting_registration_send_again(uuid,text)'))) <> 'bf08360bad8d393c3a6a08ec07459154' then
     raise exception 'ROLLBACK_DRIFT: public.zella_texting_registration_send_again(uuid,text) is not the version this file made';
   end if;
+  if to_regprocedure('public.zella_texting_registration_fix_request(uuid)') is not null
+     and md5(pg_get_functiondef(to_regprocedure('public.zella_texting_registration_fix_request(uuid)'))) <> '4877bc71be442c7169dcb9d2396460a1' then
+    raise exception 'ROLLBACK_DRIFT: public.zella_texting_registration_fix_request(uuid) is not the version this file made';
+  end if;
 end $$;
 drop function if exists public.zella_texting_registration_send_again(uuid, text);
+drop function if exists public.zella_texting_registration_fix_request(uuid);
+-- members' read back to main's table wide SELECT (a table revoke clears this file's column grants)
+do $$ begin
+  if to_regclass('public.texting_registrations') is not null then
+    -- in sql/zella_texting_registration.sql's order, so the table's grants read exactly as before
+    revoke select on public.texting_registrations from authenticated;
+    revoke all on public.texting_registrations from service_role;
+    grant select on public.texting_registrations to authenticated;
+    grant select, insert, update, delete on public.texting_registrations to service_role;
+  end if;
+end $$;
 alter table if exists public.texting_registrations drop constraint if exists texting_registrations_fix_note;
 alter table if exists public.texting_registrations drop column if exists fix_note;
 alter table if exists public.texting_registrations drop column if exists fix_requested_by;

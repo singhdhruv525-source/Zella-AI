@@ -49,6 +49,19 @@ r="$(again "${U}03" "$BA")/$(again "${U}04" "$BA")/$(again "${U}05" "$BA")/$(aga
 [ "$(q "select count(*) from public.platform_alerts where kind = 'texting_registration_send_again' and business_id = '$BA'")" = 1 ] && ok "a platform alert asks the Zella Voice team to resubmit" || bad "alert"
 [ "$(as "${U}05" "select fix_requested_at is not null from public.texting_registrations where business_id = '$BA'")/$(as "${U}01" "select count(*) from public.texting_registrations where business_id = '$BB'")" = "t/0" ] \
   && ok "the business's members read their own request; another business's row stays hidden (TEN-2)" || bad "read"
+# the owner's or admin's note and who asked are for owners and admins only (owner, 6 Dec 2026: this file adds no new
+# exposure; tenant isolation review of #276): no member reads those two columns from the table, everyone keeps the
+# rest, and only an owner or admin of that business gets them, through zella_texting_registration_fix_request
+denied() { as "$1" "select $2 from public.texting_registrations where business_id = '$BA'" | grep -c 'permission denied'; }
+r=""; for u in 01 02 03 04 05; do r="$r$(denied "${U}$u" fix_note)$(denied "${U}$u" fix_requested_by)"; done
+[ "$r" = 1111111111 ] && ok "no member (owner, admin, manager, staff, viewer) reads the note or who asked from the table" || bad "columns readable: $r"
+[ "$(as "${U}03" "select status || '/' || (fix_requested_at is not null)::text from public.texting_registrations where business_id = '$BA'")" = "rejected/true" ] \
+  && ok "a manager still reads the status and when it was asked (main's member read is unchanged)" || bad "manager status"
+fr() { as "$1" "select public.zella_texting_registration_fix_request('$2') ->> '${3:-fix_note}'" "${4:-aal1}"; }
+[ "$(fr "${U}01" "$BA")/$(fr "${U}02" "$BA" fix_requested_by)" = "Updated the website on the business page/${U}02" ] && ok "an owner and an admin read the note and who asked" || bad "owner/admin read: $(fr "${U}01" "$BA")"
+[ "$(fr "${U}03" "$BA")/$(fr "${U}04" "$BA")/$(fr "${U}05" "$BA")/$(fr "${U}06" "$BA")/$(fr "${U}11" "$BA")" = "NOT_ALLOWED/NOT_ALLOWED/NOT_ALLOWED/NOT_ALLOWED/NOT_ALLOWED" ] \
+  && ok "manager, staff, viewer and another business's owner and admin can't read A's note" || bad "note refusals"
+[ "$("${P[@]}" -c "set role anon" -c "select public.zella_texting_registration_fix_request('$BA')" 2>&1 | grep -c 'permission denied')" = 1 ] && ok "anonymous callers can't read it" || bad "anon read"
 
 # ---- only while it needs a change; a new submission closes the request; a later rejection opens a new one
 reg "$BA" submitted > /dev/null

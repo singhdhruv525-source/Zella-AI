@@ -12,8 +12,11 @@ import { canSendAgain, registrationLoadProblem, registrationView, sendAgainError
 // Patterns only, nothing copied.
 
 async function loadRegistration(businessId) {
-  // "*" so the card works before and after sql/zella_texting_registration_send_again.sql adds its columns
-  const { data, error } = await supabase.from("texting_registrations").select("*").eq("business_id", businessId).maybeSingle();
+  // only the columns the card shows: members may not read the request's note or who asked (owners and admins only,
+  // sql/zella_texting_registration_send_again.sql); the web build is deployed after that file (docs/admin/DEPLOY_ORDER.md)
+  const { data, error } = await supabase.from("texting_registrations")
+    .select("status, rejection_reason, rejected_at, submitted_at, approved_at, fix_requested_at, fix_requested_for")
+    .eq("business_id", businessId).maybeSingle();
   if (error) throw new Error(registrationLoadProblem(error).text);
   return data ?? null;
 }

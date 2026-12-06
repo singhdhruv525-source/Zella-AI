@@ -40,6 +40,18 @@ begin
      and md5(pg_get_functiondef(to_regprocedure('public.zella_texting_registration_send_again(uuid,text)'))) <> 'bf08360bad8d393c3a6a08ec07459154' then
     raise exception 'VERSION_MISMATCH: public.zella_texting_registration_send_again(uuid,text) exists and is not this file''s version';
   end if;
+  if to_regprocedure('public.zella_texting_registration_fix_request(uuid)') is not null
+     and md5(pg_get_functiondef(to_regprocedure('public.zella_texting_registration_fix_request(uuid)'))) <> '4877bc71be442c7169dcb9d2396460a1' then
+    raise exception 'VERSION_MISMATCH: public.zella_texting_registration_fix_request(uuid) exists and is not this file''s version';
+  end if;
+  -- members read the table through main's table wide SELECT (sql/zella_texting_registration.sql), or through this file's
+  -- column grants once it is applied; anything else is not a state this file was written for
+  if not exists (select 1 from pg_class c, aclexplode(c.relacl) a where c.oid = 'public.texting_registrations'::regclass
+                   and a.grantee = 'authenticated'::regrole and a.privilege_type = 'SELECT')
+     and not exists (select 1 from information_schema.column_privileges where table_schema = 'public' and table_name = 'texting_registrations'
+                       and grantee = 'authenticated' and privilege_type = 'SELECT' and column_name = 'status') then
+    raise exception 'VERSION_MISMATCH: members'' read of texting_registrations is not main''s table wide SELECT';
+  end if;
 end $$;
 
 alter table public.texting_registrations add column if not exists fix_requested_at timestamptz;
@@ -55,6 +67,37 @@ comment on column public.texting_registrations.fix_requested_at is 'When an owne
 comment on column public.texting_registrations.fix_requested_by is 'The owner or admin who asked (D-93)';
 comment on column public.texting_registrations.fix_requested_for is 'The rejection the request answers (its rejected_at): a request is open only for that same rejection (D-93)';
 comment on column public.texting_registrations.fix_note is 'What the business says it changed, up to 300 characters (D-93)';
+
+-- The owner's or admin's note and who asked are for owners and admins only (owner, 6 Dec 2026: this file adds no new
+-- exposure; tenant isolation review of #276). Members keep reading every other column of their own row (main's row
+-- policy, unchanged); the two new columns are left out of their SELECT grant. A later migration that adds a column must
+-- grant it to authenticated itself when members should read it.
+do $$
+declare cols text;
+begin
+  select string_agg(quote_ident(column_name::text), ', ' order by ordinal_position) into cols
+    from information_schema.columns where table_schema = 'public' and table_name = 'texting_registrations'
+     and column_name not in ('fix_note', 'fix_requested_by');
+  revoke select on public.texting_registrations from authenticated;   -- also clears earlier column grants
+  execute format('grant select (%s) on public.texting_registrations to authenticated', cols);
+end $$;
+
+-- An owner or admin of the business reads its request's note and who asked (the business app shows neither today).
+create or replace function public.zella_texting_registration_fix_request(p_business uuid) returns jsonb
+language plpgsql stable security definer set search_path = public as $$
+declare v_uid uuid := auth.uid(); r public.texting_registrations;
+begin
+  if v_uid is null then raise exception 'NOT_SIGNED_IN'; end if;
+  if not exists (select 1 from public.business_members m where m.business_id = p_business and m.user_id = v_uid
+                   and m.status = 'active' and m.role in ('owner', 'admin')) then
+    raise exception 'NOT_ALLOWED';
+  end if;
+  if not public.zella_mfa_satisfied() then raise exception 'MFA_REQUIRED'; end if;
+  select * into r from public.texting_registrations where business_id = p_business;
+  return jsonb_build_object('fix_requested_at', r.fix_requested_at, 'fix_requested_by', r.fix_requested_by, 'fix_note', r.fix_note);
+end $$;
+revoke all on function public.zella_texting_registration_fix_request(uuid) from public, anon;
+grant execute on function public.zella_texting_registration_fix_request(uuid) to authenticated, service_role;
 
 create or replace function public.zella_texting_registration_send_again(p_business uuid, p_note text default null) returns jsonb
 language plpgsql security definer set search_path = public as $$
