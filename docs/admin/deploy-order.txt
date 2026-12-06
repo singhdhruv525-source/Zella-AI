@@ -187,3 +187,4 @@ zella_preset_field_privacy
 # brand name in full: after zella_transfer_numbers_us, zella_contact_window and zella_business_clock (its ORDER line)
 zella_brand_name_full
 zella_money_dates
+zella_checkout_never_sent   # D-121 (#604): needs only billing_checkouts and billing_outbox (applied); last, so its new holds table changes no earlier file's table checks

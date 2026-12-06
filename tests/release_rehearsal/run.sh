@@ -182,10 +182,28 @@ rollback_file() { # file log
   PGOPTIONS='-c default_transaction_isolation=read\ committed' "$REPO/sql/rollback/run.sh" "$1" -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d "$WORK" -q > "$2" 2>&1
 }
 err() { local e; e=$(grep -m1 -E 'ERROR|FATAL|refused' "$1" | sed -E 's/^psql:[^:]*:([0-9]+): /line \1: /'); echo "${e:-no error text (exit code only)}"; }
-rows() { # out: one line per table, its number of rows (DB-2: a second run must not add or remove any)
-  "${P[@]}" -d "$WORK" -c "select n.nspname || '.' || c.relname || '|' || (xpath('/row/c/text()', query_to_xml(format('select count(*) as c from %I.%I', n.nspname, c.relname), false, true, '')))[1]::text
-    from pg_class c join pg_namespace n on n.oid = c.relnamespace
-   where c.relkind in ('r', 'p') and n.nspname !~ '^pg_' and n.nspname <> 'information_schema' order by 1" > "$1" 2> "$1.err" \
+# rows() out: one line per table: its number of rows and an md5 of its rows (CodeAnt P1 on #284: a run that changes
+# values, not only one that adds or removes rows, is seen). The rows are read in the order of their text, so the md5
+# never depends on how they are stored. Volatile columns are left out, by this allow-list only: identity columns, and
+# columns whose default is a clock (now(), current_timestamp, clock_timestamp(), statement_timestamp(),
+# transaction_timestamp(), localtimestamp), a random id (gen_random_uuid(), uuid_generate_v1/v4()) or a sequence
+# (nextval()): a second apply after the rollback writes new values there by design. One column by name: vault.secrets
+# .secret (a migration that makes a secret generates a new random one on every apply, and a secret's value is never
+# compared or printed, NN-2). Every other column counts.
+rows() {
+  "${P[@]}" -d "$WORK" -c "with t as (
+      select n.nspname, c.relname, c.oid,
+             coalesce((select string_agg(quote_ident(a.attname), ', ' order by a.attnum)
+                         from pg_attribute a left join pg_attrdef d on d.adrelid = a.attrelid and d.adnum = a.attnum
+                        where a.attrelid = c.oid and a.attnum > 0 and not a.attisdropped and a.attidentity = ''
+                          and (n.nspname, c.relname, a.attname) not in (('vault', 'secrets', 'secret'))
+                          and coalesce(pg_get_expr(d.adbin, d.adrelid), '') !~* '(now\(\)|current_timestamp|clock_timestamp|statement_timestamp|transaction_timestamp|localtimestamp|gen_random_uuid|uuid_generate_v[14]|nextval\()'),
+                      'null::text as none') cols
+        from pg_class c join pg_namespace n on n.oid = c.relnamespace
+       where c.relkind in ('r', 'p') and n.nspname !~ '^pg_' and n.nspname <> 'information_schema')
+    select nspname || '.' || relname || '|' || (xpath('/row/c/text()', x))[1]::text || '|' || (xpath('/row/m/text()', x))[1]::text
+      from t, lateral query_to_xml(format('select count(*) as c, md5(coalesce(string_agg(r::text, chr(10) order by r::text), '''')) as m from (select %s from %I.%I) r', cols, nspname, relname), false, true, '') x
+     order by 1" > "$1" 2> "$1.err" \
     || { fail "row counts: the query failed, nothing can be compared: $(head -1 "$1.err")"; result; exit 1; }
 }
 snap() { # out
@@ -196,6 +214,13 @@ rowdelta() { # before1 after1 before2 after2: per table, rows the first apply ad
   awk -F'|' 'FILENAME == ARGV[1] { b1[$1] = $2; t[$1] = 1; next } FILENAME == ARGV[2] { a1[$1] = $2; t[$1] = 1; next }
              FILENAME == ARGV[3] { b2[$1] = $2; t[$1] = 1; next } { a2[$1] = $2; t[$1] = 1 }
              END { n = 0; for (k in t) { d1 = a1[k] - b1[k]; d2 = a2[k] - b2[k]; if (d1 != d2) { if (n < 8) printf "    %s|%+d|%+d\n", k, d1, d2; n++ } }
+                   if (n > 8) printf "    ... %d more\n", n - 8; exit (n > 0 ? 0 : 1) }' "$1" "$2" "$3" "$4"
+}
+valdiff() { # start applied end again: tables the rollbacks restored exactly (same count and md5 at the end as at the
+  # start, or absent both times) must hold the very same rows after the second apply as after the first
+  awk -F'|' 'FILENAME == ARGV[1] { s[$1] = $2 "|" $3; t[$1] = 1; next } FILENAME == ARGV[2] { a1[$1] = $2 "|" $3; t[$1] = 1; next }
+             FILENAME == ARGV[3] { e[$1] = $2 "|" $3; t[$1] = 1; next } { a2[$1] = $2 "|" $3; t[$1] = 1 }
+             END { n = 0; for (k in t) if (s[k] == e[k] && a1[k] != a2[k]) { if (n < 8) printf "    %s\n", k; n++ }
                    if (n > 8) printf "    ... %d more\n", n - 8; exit (n > 0 ? 0 : 1) }' "$1" "$2" "$3" "$4"
 }
 differs() { # expected actual: prints up to 8 differing items, "-" only in the expected state, "+" only now
@@ -342,7 +367,7 @@ add_keeps() { # file: its patterns to $TMP/keep_pat.<file> and to the whole run'
     if [[ "$o" == *.* ]]; then t=${o%%.*}; c=${o#*.}; echo "^> c\|public\.$t\.$c\|"
     else t=$o; printf '%s\n' "^> r\|public\.$t\|" "^> c\|public\.$t\." "^> k\|(public\.)?$t\." \
       "^> i\|.* ON public\.$t USING " "^> p\|public\.$t\." "^> t\|(public\.)?$t\." \
-      "^> r\|[^|]*\|S\|.*\|owned_by=(public\.)?$t\.[^|]*$"
+      "^> r\|[^|]*\|S\|.*\|owned_by=(public\.)?$t\.[^|]*$" "^> s\|.*\|owned_by=(public\.)?$t\.[^|]*$"
     fi
   done > "$TMP/keep_pat.$1"
   cat "$TMP/keep_pat.$1" >> "$TMP/keep_pat"
@@ -410,7 +435,9 @@ else
     # the fake owner admin, kept tables) are there before the second apply and were not before the first
     elif rowdelta "$TMP/startrows" "$TMP/appliedrows" "$TMP/endrows" "$TMP/againrows" > "$TMP/dd"; then
       fail "second apply (after the rollback) changed other row counts than the first (table|first apply|second apply):"; cat "$TMP/dd"
-    else pass "second apply (after the rollback) reproduces the first, schema and row counts: ${#APPLIED[@]} files"; fi
+    elif valdiff "$TMP/startrows" "$TMP/appliedrows" "$TMP/endrows" "$TMP/againrows" > "$TMP/dd"; then
+      fail "second apply (after the rollback) wrote other values than the first, in tables the rollbacks restored exactly:"; cat "$TMP/dd"
+    else pass "second apply (after the rollback) reproduces the first, schema, row counts and values: ${#APPLIED[@]} files"; fi
   fi
 fi
 result

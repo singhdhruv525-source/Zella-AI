@@ -257,6 +257,29 @@ if [ "$c4" != 0 ] && grep -q "REFUSED: $spre$first already exists" <<< "$out4" &
 else bad "security suite: an existing copy target was not refused or was dropped (exit $c4): $(head -3 <<< "$out4")"; fi
 "${PS[@]}" -c "drop database if exists $sfrom" -c "drop database if exists $spre$first" > /dev/null
 
+# 23. CodeAnt P1 on #284: rows are compared by their values too, not only their number (DB-2)
+rehearse value_rerun
+if [ "$CODE" = 1 ] && has "FAIL zrrfx_bump: second run (DB-2) changed the rows"; then ok "rows: a second run that changes values (same number of rows) fails"
+else bad "rows: a second run that changes values passed (exit $CODE)"; show value_rerun; fi
+cleaned "value rerun"
+rehearse value_reapply
+if [ "$CODE" = 1 ] && has "FAIL second apply (after the rollback) wrote other values than the first" && has "public.zrrfx_rand"; then
+  ok "rows: an apply after the rollback that writes other values (same number of rows) fails, naming the table"
+else bad "rows: an apply after the rollback with other values passed (exit $CODE)"; show value_reapply; fi
+cleaned "value reapply"
+
+# 24. CodeAnt P2 on #284: settings that change behaviour are in the snapshot: a sequence's increment and cache, a view's
+# options (security_invoker), a table's replica identity, a column's collation
+rehearse seq_settings
+if [ "$CODE" = 1 ] && has "FAIL zrrfx_seqinc: rollback not exact" && has "s|public.zrrfx_seq|"; then ok "snapshot: a rollback that leaves a sequence's increment changed is reported"
+else bad "snapshot: a changed sequence increment passed (exit $CODE)"; show seq_settings; fi
+cleaned "sequence settings"
+rehearse settings_drift
+if [ "$CODE" = 1 ] && has "FAIL zrrfx_setchg: rollback not exact" && has "security_invoker=true" && has "replident=f" && has "collation=\"C\""; then
+  ok "snapshot: view options, replica identity and a column's collation left changed by a rollback are reported"
+else bad "snapshot: changed settings passed (exit $CODE)"; show settings_drift; fi
+cleaned "settings drift"
+
 # 6. the guard: a network host is refused before anything is created
 ZPG_HOST=127.0.0.1 rehearse clean
 if [ "$CODE" = 1 ] && has "REFUSED" && ! grep -q "^created database " "$OUT"; then ok "guard: a network host is refused, nothing created"
