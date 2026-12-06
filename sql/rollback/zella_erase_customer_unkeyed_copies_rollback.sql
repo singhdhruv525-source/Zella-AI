@@ -12,7 +12,7 @@ select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
 
 do $zdo$ begin
   if to_regprocedure('public.zella_erase_redact_json(jsonb)') is not null
-     and md5(pg_get_functiondef(to_regprocedure('public.zella_erase_redact_json(jsonb)'))) <> '5c7454fd4d2e1b22a050accf1dcd4e9d' then
+     and md5(pg_get_functiondef(to_regprocedure('public.zella_erase_redact_json(jsonb)'))) <> '4f3a2a6a6824a274e05facbd9ca11ed0' then
     raise exception 'ROLLBACK_DRIFT: public.zella_erase_redact_json(jsonb) changed';
   end if;
 end $zdo$;

@@ -11,18 +11,20 @@
 --     'staffsms:<alert id>:...'): text '[removed]', a queued one blocked.
 --   - notifications (by an id at any depth of metadata, or in action_url): title '[removed]', message cleared, metadata
 --     redacted. Metadata that is not an object is read without error.
---   - automation_events (by an id key at any depth of the payload): payload redacted; an event not yet processed is rejected; and the
---     workflow_executions those events started: steps redacted, error_message cleared.
+--   - automation_events (by an id key at any depth of the payload): payload redacted; an event not yet processed
+--     (received, or processing: a claim a worker left is never reclaimed) is rejected; and the workflow_executions those
+--     events started: steps redacted, error_message cleared.
 --   - meta_events (by the customer's Meta sender id, read from meta_contacts before #686's erasure replaces it):
 --     payload redacted; a pending one is ignored.
 --   - usage_processing_issues (by call_id): detail redacted, last_error cleared.
 --   - audit_logs (by entity_id): user_id, action, entity, created_at kept; old_data and new_data redacted; ip_address
 --     and user_agent cleared (on a customer link action they are the customer's own).
 --   Redacted means zella_erase_redact_json, a new server internal function (no grants): the same JSON shape and keys,
---   keeping ids, times, statuses and kinds; every other value (text, number, true/false) becomes '[removed]', including
---   a sender's or recipient's id.
+--   keeping only ids whose value is a UUID and times whose value is an ISO date and time; every other value (text,
+--   number, true/false, statuses and kinds included: a JSON payload doesn't guarantee what they hold) becomes
+--   '[removed]', including a sender's or recipient's id.
 -- VERSION GUARD (DB-3): zella_erase_customer_records must be follow up 2's version aaf1742af60473a1890c423ce71e1cb8
--- (-> 8e40f6ad219c38b95b8e9fe1f0adb072) or this file's; zella_erase_redact_json absent or this file's (5c7454fd4d2e1b22a050accf1dcd4e9d).
+-- (-> 8e40f6ad219c38b95b8e9fe1f0adb072) or this file's; zella_erase_redact_json absent or this file's (4f3a2a6a6824a274e05facbd9ca11ed0).
 -- Otherwise VERSION_MISMATCH and nothing changes.
 -- ORDER: right after sql/zella_erase_customer_export_copies.sql. Runs at read committed only, after the schema change
 -- lock. SAFE TO RUN TWICE (DB-2).
@@ -42,7 +44,7 @@ select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
 -- the JSON redaction helper: absent or exactly this file's version (no grants)
 do $zdo$ begin
   if to_regprocedure('public.zella_erase_redact_json(jsonb)') is not null
-     and md5(pg_get_functiondef(to_regprocedure('public.zella_erase_redact_json(jsonb)'))) <> '5c7454fd4d2e1b22a050accf1dcd4e9d' then
+     and md5(pg_get_functiondef(to_regprocedure('public.zella_erase_redact_json(jsonb)'))) <> '4f3a2a6a6824a274e05facbd9ca11ed0' then
     raise exception 'VERSION_MISMATCH: public.zella_erase_redact_json(jsonb) exists with another definition';
   end if;
 end $zdo$;
@@ -52,13 +54,19 @@ create or replace function public.zella_erase_redact_json(p jsonb)
  immutable strict
  set search_path to ''
 as $function$
-  -- D-139 follow up 3: a JSON value with the same shape and keys, keeping only ids, times, statuses and kinds; every
-  -- other value (text, number or true/false) becomes '[removed]' (DB-13 style: which field, not what was in it). A sender's or recipient's id is
+  -- D-139 follow up 3: a JSON value with the same shape and keys. Kept only where the value itself is checked safe:
+  -- an id (key "id" or "*_id") whose value is a UUID, and a time (key "*_at") whose value is an ISO date and time.
+  -- Every other value (text, number, true/false; statuses and kinds too, since a JSON payload doesn't guarantee what
+  -- they hold) becomes '[removed]' (DB-13 style: which field, not what was in it). A sender's or recipient's id is
   -- removed too, since it identifies the person. Used only by zella_erase_customer_records; no grants.
   select case jsonb_typeof(p)
     when 'object' then coalesce((select jsonb_object_agg(e.key,
-           case when e.key ~ '^(id|[a-z_]*_id|[a-z_]*_at|status|kind|type|role|channel|direction|source|outcome|field|action|currency|event_type|attempts)$'
-                 and e.key !~ '^(sender|from|recipient|to|contact)_id$' and jsonb_typeof(e.value) not in ('object', 'array') then e.value
+           case when jsonb_typeof(e.value) = 'string'
+                 and ((e.key ~ '^(id|[a-z_]*_id)$' and e.key !~ '^(sender|from|recipient|to|contact)_id$'
+                       and e.value #>> '{}' ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$')
+                   or (e.key ~ '^[a-z_]*_at$'
+                       and e.value #>> '{}' ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}([T ][0-9]{2}:[0-9]{2}(:[0-9]{2}(\.[0-9]+)?)?)?(Z|[+-][0-9]{2}(:?[0-9]{2})?)?$'))
+                then e.value
                 else public.zella_erase_redact_json(e.value) end) from jsonb_each(p) e), '{}'::jsonb)
     when 'array' then coalesce((select jsonb_agg(public.zella_erase_redact_json(x.v) order by x.n) from jsonb_array_elements(p) with ordinality x(v, n)), '[]'::jsonb)
     when 'string' then to_jsonb('[removed]'::text)
@@ -126,13 +134,13 @@ $o$, $n$  -- copies in tables with no customer key (D-139 follow up 3), done fir
        and (exists (select 1 from jsonb_path_query(n.metadata, 'strict $.** ? (@.type() == "object")') o, jsonb_each_text(o) e
                      where e.key ~ '(^id$|_id$)' and e.value = any (v_all))
             or exists (select 1 from unnest(v_all) x where n.action_url like '%' || x || '%'));
-    -- events and the workflow runs they started: values removed; an event not yet processed is rejected
+    -- events and the workflow runs they started: values removed; an event not yet processed (received or processing) is rejected
     select coalesce(array_agg(e.id), '{}') into v_events from public.automation_events e
      where e.business_id = p_business_id
        and exists (select 1 from jsonb_path_query(e.payload, 'strict $.** ? (@.type() == "object")') o, jsonb_each_text(o) k
                     where k.key ~ '(^id$|_id$)' and k.value = any (v_all));
     update public.automation_events set payload = public.zella_erase_redact_json(payload), error_message = null,
-           status = case when status = 'received' then 'rejected' else status end
+           status = case when status in ('received', 'processing') then 'rejected' else status end
      where id = any (v_events) and business_id = p_business_id;
     update public.workflow_executions set steps = public.zella_erase_redact_json(steps), error_message = null
      where event_id = any (v_events) and business_id = p_business_id;
