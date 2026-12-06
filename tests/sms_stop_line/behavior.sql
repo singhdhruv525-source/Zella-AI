@@ -163,13 +163,14 @@ select pg_temp.check(not exists (select 1 from public.zella_sms_stop_line_days w
 -- a template on file at 1600 characters without the line: its own text is shortened (with an ellipsis) so text and line
 -- fit in 1600, and it still ends with the line
 insert into public.message_templates (key, channel, purpose, locale, body) values ('zz_long_text', 'sms', 'transactional', 'en-US', repeat('a', 1600));
-select pg_temp.check((select length(body) <= 1600 and body like '%…' || ' Reply STOP to opt out.' and body like 'aaaa%'
+select pg_temp.check((select length(body) <= 1600 and body like '%...' || ' Reply STOP to opt out.' and body like 'aaaa%'
+                          and body ~ '^[ -~]*$'
                         from public.zella_resolve_template('05700000-0000-0000-0000-0000000000a1', 'zz_long_text', 'sms', 'en-US')),
-                     'a 1600 character template is sent at 1600 or less, shortened with an ellipsis, and still ends with the line');
+                     'a 1600 character template is sent at 1600 or less, shortened with three dots, still ends with the line, and gains no character outside the GSM alphabet');
 -- the outbound log keeps at most 1600 characters: never by cutting the line off the end
 select public.zella_log_outbound_sms('05700000-0000-0000-0000-0000000000a1', null, '+15555550792', '', repeat('b', 1700) || ' Reply STOP to opt out.', 'zz-long-log-1', 'dry_run', '{}');
 select public.zella_log_outbound_sms('05700000-0000-0000-0000-0000000000a1', null, '+15555550792', '', repeat('c', 1700), 'zz-long-log-2', 'dry_run', '{}');
-select pg_temp.check((select length(message_body) <= 1600 and message_body like 'bbbb%…' || ' Reply STOP to opt out.' from public.sms_messages where metadata ->> 'dedupe_key' = 'zz-long-log-1')
+select pg_temp.check((select length(message_body) <= 1600 and message_body like 'bbbb%...' || ' Reply STOP to opt out.' and message_body ~ '^[ -~]*$' from public.sms_messages where metadata ->> 'dedupe_key' = 'zz-long-log-1')
                      and (select message_body = repeat('c', 1600) from public.sms_messages where metadata ->> 'dedupe_key' = 'zz-long-log-2'),
                      'the outbound log shortens a long text before its stop line, never cutting the line (a text without one is cut as before)');
 -- a business can't save a text longer than a text can be (a stable code, not the table's check)
@@ -185,5 +186,21 @@ select pg_temp.check(pg_temp.as_user('05700000-0000-0000-0000-0000000000e1',
                        format('select public.zella_inbox_reply(%L, %L)', '05700000-0000-0000-0000-0000000000d9', repeat('e', 1590))) = 'MESSAGE_TOO_LONG'
                      and not exists (select 1 from public.sms_messages where conversation_id = '05700000-0000-0000-0000-0000000000d9'),
                      'a typed reply that would pass 1600 characters with the line is refused (MESSAGE_TOO_LONG), nothing sent');
+-- the text actually sent (CodeAnt and the coordinator on #727): zella_prepare_sms fills the variables (up to 200
+-- characters each) and the confirmation code sentence after the template is read, so the rendered text is fitted there:
+-- at most 1600 characters, ending with the line, the code sentence kept. The plan gate and consent are stubbed inside
+-- this test's own transaction (rolled back) so the render is reached
+create or replace function public.zella_message_gate(p_business_id uuid, p_channel text, p_template_key text) returns jsonb language sql as $s$ select '{"allow": true}'::jsonb $s$;
+create or replace function public.zella_can_contact(p_business_id uuid, p_customer_id uuid, p_channel text, p_purpose text default 'transactional') returns boolean language sql as $s$ select true $s$;
+insert into public.message_templates (business_id, key, channel, purpose, locale, body) values
+  ('05700000-0000-0000-0000-0000000000a1', 'appointment_confirmation', 'sms', 'transactional', 'en-US',
+   repeat('f', 700) || ' {{v1}} {{v2}} {{v3}} {{v4}} {{v5}}. Reply STOP to opt out.');
+create temp table zt_prep on commit drop as
+  select public.zella_prepare_sms('05700000-0000-0000-0000-0000000000a1', '05700000-0000-0000-0000-0000000000c1', 'appointment_confirmation',
+           jsonb_build_object('v1', repeat('g', 250), 'v2', repeat('g', 250), 'v3', repeat('g', 250), 'v4', repeat('g', 250), 'v5', repeat('g', 250),
+                              'reschedule_line', ' Your confirmation code is ABCDEF.'), 'transactional') as r;
+select pg_temp.check((select (r ->> 'allowed')::boolean and length(r ->> 'body') <= 1600 and (r ->> 'body') like 'ffff%...%Your confirmation code is ABCDEF. Reply STOP to opt out.'
+                          and (r ->> 'body') ~ '^[ -~]*$' from zt_prep),
+                     'the text prepare_sms renders (five variables of 200 characters and the code sentence) is at most 1600 characters, ends with the code sentence and the line, and gains no non-GSM character');
 select 'ALL PASSED';
 rollback;

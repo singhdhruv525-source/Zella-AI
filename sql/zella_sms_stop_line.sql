@@ -20,13 +20,15 @@
 --      business id and the number, never the number, and the business's days older than two are purged on its next
 --      write, so a customer erasure has nothing lasting to miss. Member alert texts (zella_claim_staff_sms) are exempt.
 --   5. The line always fits (CodeAnt P2 on #727): a text is at most 1600 characters, and the line is never cut off.
---      zella_sms_fit(body) keeps a longer text's ending stop instruction and shortens the text before it, with an
---      ellipsis (a text without one is cut at 1600 as before). zella_resolve_template fits a template with its added
+--      zella_sms_fit(body) keeps a longer text's ending stop instruction (and a confirmation code sentence just before
+--      it) and shortens the text before them, marked with three plain dots (a text without one is cut at 1600 as
+--      before). zella_prepare_sms (production's, sql/zella_live_switches.sql's, sql/zella_contact_window.sql's or
+--      sql/zella_texting_sender.sql's version, one exact edit) fits the rendered text it returns for sending. zella_resolve_template fits a template with its added
 --      line; zella_log_outbound_sms (production's, sql/zella_texting_sender.sql's or sql/zella_texting_range_guard.sql's
 --      version, one exact edit) fits instead of cutting at 1600; zella_save_template refuses a text over 1600
 --      (BODY_LENGTH, as the admin saves already do); zella_inbox_reply refuses a typed reply that would pass 1600 with
 --      the line (MESSAGE_TOO_LONG): the sender's words are never cut.
--- VERSION GUARD (DB-3; main's versions only, conduct 20): production's versions of the five functions, each edited by
+-- VERSION GUARD (DB-3; main's versions only, conduct 20): production's versions of the six functions (or the listed pending ones), each edited by
 --   exact text and checked against its result; the new functions and table absent or this file's. Anything else:
 --   VERSION_MISMATCH, nothing changes. Originals in zella_function_archive.
 -- LOCK: read committed only (ISOLATION_REQUIRED), then the zella_schema_change lock. Safe to run twice (DB-2).
@@ -51,6 +53,13 @@ insert into zella_sms_stop_versions values
    array['cd8574c3645cfd3137b0641806a3ae2c', 'd4822732a8572cb7b921278f3398c90f', '38ed4d6c3e7392c555172d4cfcc7f5e0'],
    array['cd0826be40caab9fc95fd0d771192d62', 'f79b54803f6a28815348031fd0bcba7b', '9245c92d01f7e471148271f40e67877a'],
    jsonb_build_array(jsonb_build_array($o7$left(p_body, 1600),$o7$, $n7$public.zella_sms_fit(p_body),$n7$))),
+  -- the text actually sent: zella_prepare_sms fills the variables and the code sentence after the template is read, so
+  -- its rendered body is fitted too (the coordinator on #727). Production's version, sql/zella_live_switches.sql's,
+  -- sql/zella_contact_window.sql's or sql/zella_texting_sender.sql's (all earlier in docs/admin/deploy-order.txt)
+  ('public.zella_prepare_sms(uuid,uuid,text,jsonb,text)',
+   array['8d7704f5f3400e7242fe00caede48b90', 'd4d29b8c4ae326b01873024e20180de1', 'b2189a1192db5b1148e99993408e9c6f', '9e02db2e835824ad6748e66d8293de95'],
+   array['d3cfea52bdbce49cb4f078c23e4566ce', '69698a5d53ca4e33fa7a19e1b1a6436e', '17deaac3a963d97d2bf55bbe2b1bb46b', 'ab726d79497bdf629fd1ccc5957c18db'],
+   jsonb_build_array(jsonb_build_array($o8$    'body', v_body, 'template_id', t.id,$o8$, $n8$    'body', public.zella_sms_fit(v_body), 'template_id', t.id,$n8$))),
   ('public.zella_save_template(uuid,text,text,text,text,text)', array['b837a4c4bc85e55aeb32c5bb5430fb40'], array['ba2f22c2e0a8c07fb2cef7909ded1bd0'],
    jsonb_build_array(jsonb_build_array($o1$  if p_body ~* '\$[0-9]|[0-9]\s*(usd|dollars)' then raise exception 'NO_PRICES'; end if;$o1$,
      $n1$  if p_body ~* '\$[0-9]|[0-9]\s*(usd|dollars)' then raise exception 'NO_PRICES'; end if;
@@ -120,7 +129,7 @@ begin
   end if;
   if (to_regprocedure('public.zella_sms_has_stop_line(text,text)') is not null and md5(pg_get_functiondef(to_regprocedure('public.zella_sms_has_stop_line(text,text)'))) <> '2501e2370c1c3d123bc18be9cd1cf682')
      or (to_regprocedure('public.zella_sms_stop_line(text)') is not null and md5(pg_get_functiondef(to_regprocedure('public.zella_sms_stop_line(text)'))) <> '9c6de7c9ba3f4b088729f0fa3eb4455d')
-     or (to_regprocedure('public.zella_sms_fit(text)') is not null and md5(pg_get_functiondef(to_regprocedure('public.zella_sms_fit(text)'))) <> '01a3998af5ace280fdaedf6d164fb985') then
+     or (to_regprocedure('public.zella_sms_fit(text)') is not null and md5(pg_get_functiondef(to_regprocedure('public.zella_sms_fit(text)'))) <> '2278542ad52fe3370f90e190a0cd9f17') then
     raise exception 'VERSION_MISMATCH: zella_sms_has_stop_line, zella_sms_stop_line or zella_sms_fit is not this file''s';
   end if;
   -- the day table, when there, must be exactly this file's: columns (types, not null, defaults), constraints, indexes, no
@@ -158,13 +167,16 @@ language sql immutable set search_path = '' as $f$
   select case when lower(coalesce(p_locale, '')) like 'es%' then ' Responda STOP para cancelar.' else ' Reply STOP to opt out.' end
 $f$;
 -- a text at most 1600 characters, its stop line never cut (CodeAnt P2 on #727): a longer text keeps the stop instruction
--- at its end and is shortened before it, with an ellipsis; a longer text without one is cut at 1600 as before
+-- at its end and is shortened before it, marked with three dots (plain "...", never the one character ellipsis, which
+-- is outside the GSM alphabet and would make the whole text the costlier encoding, CST-1); a longer text without one is
+-- cut at 1600 as before. A booking's confirmation code sentence just before the stop instruction (zella_code_sentence,
+-- placed there by zella_prepare_sms) is kept with it: the code is how a caller proves the booking (zella_caller_verification)
 create or replace function public.zella_sms_fit(p_body text) returns text
 language sql immutable set search_path = '' as $f$
   select case when p_body is null or length(p_body) <= 1600 then p_body
-              when t.tail is not null and length(t.tail) <= 200 then left(left(p_body, length(p_body) - length(t.tail)), 1599 - length(t.tail)) || '…' || t.tail
+              when t.tail is not null and length(t.tail) <= 200 then left(left(p_body, length(p_body) - length(t.tail)), 1597 - length(t.tail)) || '...' || t.tail
               else left(p_body, 1600) end
-    from (select substring(p_body from '(?i)(\s*\m(?:reply|text|send|responda|responde|env[ií]e|env[ií]a|mande)\s+["“'']?stop\M[^\n]{0,160})$') as tail) t
+    from (select substring(p_body from '(?i)((?:\s*Your confirmation code is [A-HJKMNP-Z2-9]{6}\.)?\s*\m(?:reply|text|send|responda|responde|env[ií]e|env[ií]a|mande)\s+["“'']?stop\M[^\n]{0,160})$') as tail) t
 $f$;
 revoke all on function public.zella_sms_fit(text) from public, anon, authenticated, service_role;
 revoke all on function public.zella_sms_has_stop_line(text, text) from public, anon, authenticated, service_role;

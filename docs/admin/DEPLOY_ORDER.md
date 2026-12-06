@@ -1204,11 +1204,18 @@ needs the owner's approval on its own, with a backup before and proof after (`NN
 `sql/zella_sms_stop_line.sql` is built, not applied. It changes no row when applied. Afterwards a text template can't
 be saved without a stop instruction, a text template on file without one is sent with " Reply STOP to opt out." (or
 the Spanish line) added, and a typed inbox reply carries the line once a day per number. It needs the owner's approval
-(`NN-4`), with a backup of the five functions' definitions before (its archive keeps them too) and proof after.
+(`NN-4`), with a backup of the six functions' definitions before (its archive keeps them too) and proof after.
 
 1. Order: it accepts production's five template and inbox functions only, and no other built file changes them. It
-   doesn't touch `zella_prepare_sms`, so the files that do (`zella_contact_window.sql`, `zella_live_switches.sql`,
-   `zella_texting_sender.sql`) apply in either order. It edits `zella_log_outbound_sms` once (its 1600-character cut
+   edits `zella_prepare_sms` once (the rendered text it returns for sending goes through `zella_sms_fit`, so the
+   variables and the confirmation code sentence can't push the stop line off; the coordinator on #727): production's
+   version, `zella_live_switches.sql`'s, `zella_contact_window.sql`'s or `zella_texting_sender.sql`'s (and so
+   `zella_texting_range_guard.sql`'s, which leaves it as it is), so it goes after all of them (tested on each). Those
+   files guard `zella_prepare_sms` against the versions before them only: applied after this file they refuse
+   (`VERSION_MISMATCH`, changing nothing). Any file that replaces `zella_prepare_sms` and merges after this one adds
+   this file's result versions to its own guard (`d3cfea52bdbce49cb4f078c23e4566ce` on production's,
+   `69698a5d53ca4e33fa7a19e1b1a6436e`, `17deaac3a963d97d2bf55bbe2b1bb46b`, `ab726d79497bdf629fd1ccc5957c18db` on the
+   three files' in that order) and keeps the fit (conduct 20). It edits `zella_log_outbound_sms` once (its 1600-character cut
    keeps the stop line, CodeAnt on #727): production's version, `zella_texting_sender.sql`'s or
    `zella_texting_range_guard.sql`'s, so it goes after those two in `docs/admin/deploy-order.txt` (tested on each).
    With the failed payment stop (#676) either order works (tested).
@@ -1223,7 +1230,9 @@ the Spanish line) added, and a typed inbox reply carries the line once a day per
    about 58 of 75 text bodies without one (history copies included).
 3. Apply at read committed. Verify: `select public.zella_sms_has_stop_line('Reply STOP to opt out.', 'en-US')` is true.
    After it, a business saving a text over 1600 characters gets `BODY_LENGTH`, and a typed inbox reply that would pass
-   1600 with the line gets `MESSAGE_TOO_LONG` (the screens show the raw code until a message is designed, D-227).
+   1600 with the line gets `MESSAGE_TOO_LONG`, and a text over 1600 is shortened before its stop line with three plain
+   dots ("...", inside the GSM alphabet, so it never forces the costlier encoding), a booking's confirmation code sentence
+   kept with the line (the screens show the raw code until a message is designed, D-227).
 4. Rollback if needed: `sql/rollback/run.sh sql/rollback/zella_sms_stop_line_rollback.sql ...` (exact; refuses
    `ROLLBACK_DRIFT` on any drift). Templates saved meanwhile stay.
 5. Postgres 17: the md5s were built on the isolated Postgres 16; apply once on an isolated 17 copy before the deploy

@@ -107,12 +107,15 @@ rb_drift "create table public.zz_sst_archive as select * from public.zella_funct
 case "$(behavior "$DB")" in *ERROR*|*FAILED*) ok "after the rollback the finding is back";; *) bad "after rollback: $(behavior "$DB")";; esac
 [ "$(err "$DB" "$M")" = "" ] && [ "$(fp "$DB")" = "$after" ] && ok "applies again after the rollback" || bad "reapply"
 
-# the failed payment stop (#676) in either order: its list keeps its rows and this table's; the rollback removes only its own
-PSPRE="zella_admin_access_safety zella_live_switches zella_platform_approvers zella_invite_email_gate zella_payment_stop"
+# the failed payment stop (#676) in either order: its list keeps its rows and this table's; the rollback removes only its own.
+# This file edits zella_prepare_sms, so it always comes after zella_live_switches.sql (whose guard knows only the versions
+# before it); "this file first" puts it before the payment stop itself
+PSPRE="zella_admin_access_safety zella_live_switches zella_platform_approvers zella_invite_email_gate"
 for order in "payment stop first" "this file first"; do
   V="${DB}_ps$( [ "$order" = "payment stop first" ] && echo 1 || echo 2)"; fresh "$V" || continue
-  ps=(); for f in $PSPRE zella_payment_stop_writes; do ps+=("$REPO/sql/$f.sql"); done
-  if [ "$order" = "payment stop first" ]; then r=$(chain "$V" "${ps[@]}" "$M"); else r=$(chain "$V" "$M" "${ps[@]}"); fi
+  pre=(); for f in $PSPRE; do pre+=("$REPO/sql/$f.sql"); done
+  ps=("$REPO/sql/zella_payment_stop.sql" "$REPO/sql/zella_payment_stop_writes.sql")
+  if [ "$order" = "payment stop first" ]; then r=$(chain "$V" "${pre[@]}" "${ps[@]}" "$M"); else r=$(chain "$V" "${pre[@]}" "$M" "${ps[@]}"); fi
   row=$(q "$V" "select guarded::text || ':' || why from public.payment_stop_tables where table_name = 'zella_sms_stop_line_days'")
   others=$(q "$V" "select count(*) from public.payment_stop_tables where table_name <> 'zella_sms_stop_line_days'")
   [ -z "$r" ] && [ "$row" = "false:written by the server, or a record of another write" ] && [ "${others:-0}" -gt 10 ] \
