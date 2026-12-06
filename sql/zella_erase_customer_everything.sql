@@ -33,8 +33,10 @@
 --      appointment booked, a call or message linked) waits for the erasure through its foreign key's key share lock,
 --      and every row committed before is erased too (found by review).
 --   6. Also cleared (found by review): calls.failure_reason becomes '[removed]' (the text can hold what the caller said;
---      the marker keeps failed-call counts true), a callback outcome that is not a code becomes '[removed]'
---      (zella_stop_callbacks_for stores its p_reason there), callback_attempts.error becomes null.
+--      the marker keeps failed-call counts true), a callback outcome that is not one of the codes the database writes
+--      (a fixed list in the function) becomes '[removed]' (zella_stop_callbacks_for stores its p_reason there and
+--      zella_update_callback a staff note), callback_attempts.error becomes null, customer_consents.scope (free text
+--      from zella_record_consent) and meta_outbox.last_error (the provider's error text) become null.
 --   7. zella_fulfil_data_rights_request no longer writes p_note back on a fulfilled erasure: for kind 'erase' the
 --      request's note stays null, so the record kept is minimal (D-139). Export requests keep their note as before.
 -- NOT ERASED HERE (follow ups for the owner, listed in docs/admin/DEPLOY_ORDER.md): calls.metadata (billing and usage
@@ -42,7 +44,7 @@
 -- notifications, event payloads, other customers' rows that name this customer, backups.
 -- VERSION GUARD (DB-3): zella_erase_customer must be one of PR #684's versions (sql/zella_erase_customer_lost_reason.sql),
 -- found by md5, or this file's matching version; zella_erase_customer_records must be absent or this file's version
--- (76f117f5b404341d4e47383b8dcab442); zella_fulfil_data_rights_request must be production's version
+-- (c63e4a461987dc90c41edd5f0e09f75f); zella_fulfil_data_rights_request must be production's version
 -- (ba75daeee40c586aa63d36f6a0ed57a6 -> 1c641c8d8181871e4cbf6755f1c378c0) or this file's. Otherwise VERSION_MISMATCH and
 -- nothing changes:
 --   #684 on production's version            10a0c8c72a742121f30d39cdeede5c35 -> 4c2171c8f9aeb3ed2d061b77330a9c4b
@@ -84,7 +86,7 @@ begin
                '4c2171c8f9aeb3ed2d061b77330a9c4b', 'd8df360673f0f71891abb644f8978822', 'b4583db643d9b12ffc44d8707043adcc', 'defe88289f27f44721f2f5ab531d6d70') then
     raise exception 'VERSION_MISMATCH: public.zella_erase_customer(uuid,uuid) is not a version this file was written for (apply sql/zella_erase_customer_lost_reason.sql first)';
   end if;
-  if h is not null and md5(pg_get_functiondef(h)) <> '76f117f5b404341d4e47383b8dcab442' then
+  if h is not null and md5(pg_get_functiondef(h)) <> 'c63e4a461987dc90c41edd5f0e09f75f' then
     raise exception 'VERSION_MISMATCH: public.zella_erase_customer_records(uuid,uuid) exists with another definition';
   end if;
 end $$;
@@ -130,13 +132,16 @@ begin
   update public.calls set escalation_reason = null, outcome_note = null, failure_context = null,
          failure_reason = case when failure_reason is null then null else '[removed]' end
    where id = any (v_calls) and business_id = p_business_id;
-  -- callbacks: contact number, summary and note are cleared by zella_erase_customer; an outcome that is not a code
-  -- (zella_stop_callbacks_for stores its p_reason) becomes '[removed]'
-  update public.callbacks set outcome = '[removed]' where id = any (v_callbacks) and business_id = p_business_id and outcome !~ '^[a-z_]{1,60}$';
+  -- callbacks: contact number, summary and note are cleared by zella_erase_customer; an outcome that is not one of the
+  -- codes the database itself writes becomes '[removed]' (zella_stop_callbacks_for stores its p_reason there and
+  -- zella_update_callback a staff note, either of which can look like a code)
+  update public.callbacks set outcome = '[removed]' where id = any (v_callbacks) and business_id = p_business_id
+     and outcome not in ('booked', 'business_cancelled', 'business_inactive', 'business_suspended', 'cancelled', 'completed',
+                         'customer_responded', 'do_not_contact', 'lead_lost', 'lead_won', 'message_only', 'no_allowed_time');
   update public.conversations set subject = null where id = any (v_convs) and business_id = p_business_id;
   update public.crm_records set title = '[removed]', data = '{}'::jsonb, unique_key = null where id = any (v_records) and business_id = p_business_id;
   update public.customer_charges set description = null where id = any (v_charges) and business_id = p_business_id;
-  update public.customer_consents set evidence = null, revoke_reason = null
+  update public.customer_consents set evidence = null, revoke_reason = null, scope = null
    where business_id = p_business_id and (customer_id = p_customer_id or record_id = any (v_records));
   update public.customer_pending_changes set new_value = '[removed]',
          status = case when status = 'pending' then 'rejected' else status end,
@@ -168,7 +173,7 @@ begin
   -- child rows of those
   update public.conversation_messages set content = null, metadata = '{}'::jsonb where conversation_id = any (v_convs) and business_id = p_business_id;
   update public.conversation_notes set body = '[removed]' where conversation_id = any (v_convs) and business_id = p_business_id;
-  update public.meta_outbox set recipient = '[removed]', text_body = '[removed]',
+  update public.meta_outbox set recipient = '[removed]', text_body = '[removed]', last_error = null,
          status = case when status in ('queued', 'failed') then 'cancelled' else status end
    where conversation_id = any (v_convs) and business_id = p_business_id;
   update public.social_flows set answers = '{}'::jsonb, offered = '[]'::jsonb where conversation_id = any (v_convs) and business_id = p_business_id;
@@ -214,7 +219,7 @@ declare
     '6448460379d947aa784efe481b965caa', 'defe88289f27f44721f2f5ab531d6d70');
   d text := pg_get_functiondef(f); v text := md5(d);
 begin
-  if md5(pg_get_functiondef('public.zella_erase_customer_records(uuid,uuid)'::regprocedure)) <> '76f117f5b404341d4e47383b8dcab442' then
+  if md5(pg_get_functiondef('public.zella_erase_customer_records(uuid,uuid)'::regprocedure)) <> 'c63e4a461987dc90c41edd5f0e09f75f' then
     raise exception 'VERSION_MISMATCH: unexpected zella_erase_customer_records definition';
   end if;
   if exists (select 1 from jsonb_each_text(known) k where k.value = v) then return; end if;   -- already applied

@@ -31,6 +31,10 @@ begin
   insert into fx values ('notifications', x, who, false);
   insert into public.notifications (business_id, type, title, message, metadata) values (biz, 'system', 'Scalar ' || m, m, to_jsonb('plain'::text)) returning id into x;
   insert into fx values ('notifications', x, who, false);
+  -- an event a worker claimed and left in processing: it must never be reclaimed and run after the erasure
+  insert into public.automation_events (business_id, event_type, source, idempotency_key, payload, status, claimed_at)
+    values (biz, 'sms.received', 'telnyx', 'evt-processing-' || who, jsonb_build_object('customer_id', cust, 'text', m || ' in flight'), 'processing', now() - interval '1 hour') returning id into x;
+  insert into fx values ('automation_events', x, who, true);
   -- an event whose customer id is nested
   insert into public.automation_events (business_id, event_type, source, idempotency_key, payload)
     values (biz, 'form.submitted', 'website', 'evt-nested-' || who, jsonb_build_object('data', jsonb_build_object('customer_id', cust, 'text', m || ' form'))) returning id into x;
@@ -47,7 +51,7 @@ begin
   insert into public.usage_processing_issues (business_id, call_id, kind, detail, last_error) values (biz, call_id, 'processing_failed', jsonb_build_object('from_number', phone, 'call_id', call_id), m || ' error') returning id into x;
   insert into fx values ('usage_processing_issues', x, who, true);
   insert into public.audit_logs (business_id, user_id, action, entity_type, entity_id, old_data, new_data)
-    values (biz, actor, 'customer.updated', 'customer', cust, jsonb_build_object('first_name', m, 'phone', phone, 'status', 'active'), jsonb_build_object('first_name', m || ' Jr', 'status', 'active', 'updated_at', '2026-12-01T10:00:00Z', 'vip', true))
+    values (biz, actor, 'customer.updated', 'customer', cust, jsonb_build_object('first_name', m, 'phone', phone, 'status', 'active', 'action', m || ' asked'), jsonb_build_object('first_name', m || ' Jr', 'status', 'active', 'updated_at', '2026-12-01T10:00:00Z', 'vip', true))
     returning id into x;
   insert into fx values ('audit_logs', x, who, true);
   -- an action through a customer link: no member, the customer's own address and browser
@@ -129,17 +133,17 @@ begin
   select * into a from public.audit_logs l join before_rows b on b.id = l.id where b.who = 'target' and b.tbl = 'audit_logs' and l.action = 'customer.updated';
   if a.user_id::text <> current_setting('zer.staff') or a.action <> 'customer.updated' or a.entity_id <> target
      or a.created_at <> (a.row_json ->> 'created_at')::timestamptz
-     or a.old_data <> '{"first_name": "[removed]", "phone": "[removed]", "status": "active"}'::jsonb
-     or a.new_data <> '{"first_name": "[removed]", "status": "active", "updated_at": "2026-12-01T10:00:00Z", "vip": "[removed]"}'::jsonb then
+     or a.old_data <> '{"first_name": "[removed]", "phone": "[removed]", "status": "[removed]", "action": "[removed]"}'::jsonb
+     or a.new_data <> '{"first_name": "[removed]", "status": "[removed]", "updated_at": "2026-12-01T10:00:00Z", "vip": "[removed]"}'::jsonb then
     raise exception 'TEST_FAIL: the audit record lost who did what and when, or kept a value: % %', a.old_data, a.new_data;
   end if;
   if exists (select 1 from public.staff_notifications s join before_rows b on b.id = s.id where b.who = 'target' and s.delivery_status = 'pending')
-     or exists (select 1 from public.automation_events e join before_rows b on b.id = e.id where b.who = 'target' and b.tied and e.status = 'received')
+     or exists (select 1 from public.automation_events e join before_rows b on b.id = e.id where b.who = 'target' and b.tied and e.status in ('received', 'processing'))
      or exists (select 1 from public.meta_events e join before_rows b on b.id = e.id where b.who = 'target' and e.status = 'pending') then
     raise exception 'TEST_FAIL: a pending alert or event about the erased customer would still be sent or processed';
   end if;
   if not exists (select 1 from public.automation_events e join before_rows b on b.id = e.id where b.who = 'target' and b.tied
-                   and e.payload ->> 'customer_id' = target::text and e.payload ->> 'status' = 'received' and e.payload ->> 'text' = '[removed]') then
+                   and e.payload ->> 'customer_id' = target::text and e.payload ->> 'status' = '[removed]' and e.payload ->> 'text' = '[removed]') then
     raise exception 'TEST_FAIL: the event lost its ids or kept its words';
   end if;
   if exists (select 1 from public.audit_logs l join before_rows b on b.id = l.id where b.who = 'target' and b.tbl = 'audit_logs'
