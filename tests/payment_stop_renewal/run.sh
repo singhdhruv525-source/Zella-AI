@@ -12,6 +12,8 @@
 # is on; the record (dry run, reason renewal_unpaid); the notice job finds the business and says the bill is unpaid, not
 # that a payment failed, once per stop; zella_payment_stop_state gives the reason to members; server only; rollback
 # (exact; a record with the new reason keeps the wider check), twice, applies again; drift refused both ways.
+# Auto pay turned back on while paused keeps the stop until the renewal is paid (D-153); turned on before the renewal
+# moment it is the charge window (D-142).
 # D-210 (sql/zella_payment_stop_packs.sql): while paused, renewal_unpaid and past_due, the owner's pack purchase is refused
 # PAYMENT_REQUIRED (nothing left behind) and auto reload buys nothing (counted); a repeat of an earlier purchase answers it; another business unaffected; switch off a counted dry run;
 # paying ends it; grants unchanged; exact rollback, twice; drift refused both ways.
@@ -167,6 +169,45 @@ R=$(q "select public.zella_stripe_on_customer_subscription_updated(jsonb_populat
        jsonb_build_object('id', '$SID', 'status', 'active', 'collection_method', 'send_invoice', 'days_until_due', 3, 'cancel_at_period_end', false, 'items', jsonb_build_object('data', '[]'::jsonb)))")
 [ "$(q "select metadata ->> 'collection_method' from public.subscriptions where business_id = '$BE'")/$(stop "$BE" reason)" = "send_invoice/renewal_unpaid" ] \
   && ok "end to end: the handler records auto pay off from Stripe's event, and the stop follows it (renewal_unpaid)" || bad "e2e: $R / $(stop "$BE" reason)"
+# D-153 and BIL-6 (lead 2's check, 6 Dec 2026): the owner turning auto pay back on while paused never lifts the stop by
+# itself. Stripe's open renewal invoice keeps its own collection method and is not charged by the switch, so service
+# stays stopped until that renewal is paid (paying it moves the period). Through the real owner function and the real
+# customer.subscription.updated handler.
+AO=ca000000-0000-0000-0000-0000000000fd
+q "insert into auth.users (id, email, invited_at) values ('$AO', 'autopayown@aiphone.test', now());
+   insert into public.business_members (business_id, user_id, role, status) values ('$BE', '$AO', 'owner', 'active');
+   update public.platform_settings set value = 'true'::jsonb where key = 'payments_live';
+   update public.subscriptions set metadata = metadata || '{\"default_payment_method\":\"pm_test_autopay\"}', card_checked_pm = 'pm_test_autopay', card_checked_at = now()
+    where business_id = '$BE'" > /dev/null || bad "autopay setup"
+AP=$("${P[@]}" -c "select set_config('request.jwt.claims', '{\"sub\": \"$AO\", \"role\": \"authenticated\", \"aal\": \"aal2\"}', false)" \
+       -c "select public.zella_owner_autopay_set('$BE', true, 'autopay-key-0001') ->> 'desired'" 2>&1 | tail -1)
+q "select public.zella_stripe_on_customer_subscription_updated(jsonb_populate_record(null::public.billing_events, jsonb_build_object('event_created_at', now())),
+     jsonb_build_object('id', '$SID', 'status', 'active', 'collection_method', 'charge_automatically', 'cancel_at_period_end', false, 'items', jsonb_build_object('data', '[]'::jsonb)))" > /dev/null
+[ "$(q "select metadata ->> 'collection_method' from public.subscriptions where business_id = '$BE'")" = charge_automatically ] \
+  && [ "$(stop "$BE" stopped)/$(stop "$BE" reason)" = "true/renewal_unpaid" ] \
+  && [ "$(q "select (public.zella_payment_stop('$BE') ->> 'since')::timestamptz = current_period_end from public.subscriptions where business_id = '$BE'")" = t ] \
+  && ok "auto pay turned back on while paused (Stripe confirmed): still stopped, renewal_unpaid since the renewal moment, until the renewal is paid (D-153, BIL-6)" \
+  || bad "autopay on lifted the stop: set=$AP mode=$(q "select metadata ->> 'collection_method' from public.subscriptions where business_id = '$BE'") stop=$(stop "$BE" stopped)/$(stop "$BE" reason)"
+N0=$(q "select count(*) from public.payment_stop_notices where business_id = '$BE'")
+srv "select public.zella_payment_stop_notify_due(50)" > /dev/null
+[ "$(q "select count(*) from public.payment_stop_notices where business_id = '$BE'")" -ge 1 ] && ok "the notice job still finds that business" || bad "notice after autopay on ($N0)"
+# auto pay turned on BEFORE the renewal moment is ordinary auto pay: Stripe's charge window, not stopped (D-142)
+q "update public.audit_logs set created_at = (select current_period_end - interval '1 day' from public.subscriptions where business_id = '$BE')
+    where business_id = '$BE' and action = 'billing.autopay_changed'" > /dev/null
+[ "$(stop "$BE" stopped)" = false ] && ok "auto pay turned on before the renewal moment: Stripe's charge window, not stopped (D-142)" || bad "on before renewal: $(stop "$BE" reason)"
+q "update public.audit_logs set created_at = now() where business_id = '$BE' and action = 'billing.autopay_changed'" > /dev/null
+# paying the renewal moves the period and ends the stop at once
+q "update public.subscriptions set current_period_start = current_period_end, current_period_end = current_period_end + interval '30 days' where business_id = '$BE'" > /dev/null
+[ "$(stop "$BE" stopped)" = false ] && ok "the renewal paid: the stop ends at once, auto pay now on" || bad "paid after autopay on"
+q "update public.platform_settings set value = 'false'::jsonb where key = 'payments_live'" > /dev/null
+# CodeAnt on #691 (P2): a subscription cancelling at period end is never reclassified as renewal_unpaid, also once Stripe
+# marks it past due: it keeps its past_due stop and start
+BC=ca000000-0000-0000-0000-0000000000fc; mk $BC 'Test Cancel Salon' 0198
+sub "$BC" past_due stripe send_invoice '-1 hour' cancel
+q "update public.subscriptions set past_due_since = now() - interval '5 minutes' where business_id = '$BC'" > /dev/null
+[ "$(stop "$BC" stopped)/$(stop "$BC" reason)" = "true/past_due" ] \
+  && [ "$(q "select (public.zella_payment_stop('$BC') ->> 'since')::timestamptz = past_due_since from public.subscriptions where business_id = '$BC'")" = t ] \
+  && ok "cancelling at period end and past due: stays past_due with its own start, never renewal_unpaid" || bad "cancel past_due: $(stop "$BC" reason)"
 
 # ---- D-210: no pack purchase or auto reload while paused, renewal_unpaid included (sql/zella_payment_stop_packs.sql).
 # The old check refused a pack only when the subscription was not 'active', so with auto pay off an unpaid renewal

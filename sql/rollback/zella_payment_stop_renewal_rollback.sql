@@ -1,6 +1,6 @@
 -- Zella Voice: undo sql/zella_payment_stop_renewal.sql exactly (D-137, G-01): zella_payment_stop, the notice job
 -- zella_payment_stop_notify_due and zella_payment_stop_state go back to the R12a, R12e and R12d versions (from the
--- archive), and the index subscriptions_payment_stop_renewal_idx is dropped. payment_stop_events keeps every record
+-- archive), and the indexes subscriptions_payment_stop_renewal_idx and subscriptions_payment_stop_autopay_idx are dropped. payment_stop_events keeps every record
 -- (DB-4); its reason check goes back to past_due and paused_nonpayment only when no record uses renewal_unpaid, otherwise
 -- the wider check stays with those records. Notices and notifications already made stay. Each function must be this
 -- file's version (or already the earlier one), otherwise ROLLBACK_DRIFT and nothing changes. Safe to run twice. Read
@@ -32,8 +32,8 @@ end $$;
 do $$
 declare s text; d text;
   known constant jsonb := '{
-    "public.zella_payment_stop(uuid)": ["4ee94156889eee3793d870e53dcabb94", "669c501322c63aa7c7a9a495f0ec4693"],
-    "public.zella_payment_stop_notify_due(integer)": ["490bb6027bb8e7d385dedefa538c4051", "b5b60ebef9ca75f380451c7299e61814"],
+    "public.zella_payment_stop(uuid)": ["4ee94156889eee3793d870e53dcabb94", "26134d0d01caf423aa328c10aaacc003"],
+    "public.zella_payment_stop_notify_due(integer)": ["490bb6027bb8e7d385dedefa538c4051", "507b05a1b42161cffca4c0f95ee740b2"],
     "public.zella_payment_stop_state(uuid)": ["c4312b3fd449bd6b1407155d0d26083d", "d43eab2108ce50d0392b5a57dc09478d"]
   }';
 begin
@@ -60,4 +60,5 @@ begin
   end if;
 end $$;
 drop index if exists public.subscriptions_payment_stop_renewal_idx;
+drop index if exists public.subscriptions_payment_stop_autopay_idx;
 commit;
