@@ -98,7 +98,9 @@ setting skips it (decision D11), and it cannot be picked as that rollout's pilot
 
 **One resolver, one place (ARC-7):** `zella_ai_model_for(p_business uuid, p_key text)` returns
 `{ value, provider, source: 'business' | 'platform', reason }`. Server only (`service_role`); never granted to
-`authenticated` or `anon`. Every job calls it; nothing else decides.
+`authenticated` or `anon`. Every job calls it; nothing else decides. Its callers pass the bound business (the call's
+verified mapping or the claimed item's envelope, TEN-11), never a value from a payload, and no cache of its answers
+is keyed without `business_id` (TEN-8).
 
 ---
 
@@ -154,11 +156,21 @@ write it (decision D2, option A).
 
 - **`ai_model_usage`** (tenant-owned, append-only, ready for monthly partitions, SCL-3): `business_id`, `job`,
   `provider`, `model`, `source` (`business` or `platform`), `seconds` (calls) or `input_tokens` and
-  `output_tokens` (jobs), `source_table`, `source_id`, `occurred_at`; unique `(source_table, source_id, job)` so a
-  retried report counts once (BE-4, BIL-3). No message text, transcript or phone number (PRV-7).
+  `output_tokens` (jobs), `source_table`, `source_id`, `occurred_at`. No message text, transcript or phone number
+  (PRV-7).
+  - **Counted once (BE-4, BIL-3, TEN-10).** The key is `(business_id, source_table, source_id, job)`, with
+    `business_id` in it. A unique key on a table partitioned by month must include the partition key, so the key is
+    kept in a small unpartitioned table, `ai_model_usage_keys` (the same four columns, primary key on all four,
+    server only, row security on, no grants). The usage row and its key are written in one transaction, and a key
+    that already exists means the report is a retry: nothing is written.
+  - **Where the business comes from (TEN-4, TEN-13).** A usage row's `business_id` is always the source row's own
+    `business_id` (the call or `assistant_deliveries` row, or the claimed work item), never a value the worker
+    reports.
   - Calls: written when the end-of-call report is recorded, with the model from `assistant_deliveries`.
-  - Jobs: the worker reports the provider's token counts in the completion call it already makes. The database
-    writes the row; the worker decides nothing.
+  - Jobs: the worker reports the provider's token counts in the completion call it already makes. The database first
+    checks the envelope (the claimed item, its business and the claim token) against the stored item, then writes
+    the row with the item's business; a mismatch is refused with `TENANT_MISMATCH` and writes nothing. The worker
+    decides nothing.
 - **`ai_model_rates`** (platform-owned): `provider`, `model`, `unit` (`per_minute`, `per_1k_input_tokens`,
   `per_1k_output_tokens`), `rate_micro_usd bigint` (millionths of a dollar, an integer, DB-11), `effective_from`,
   `created_by`. Seen and added only by the two owners, like provider rates today (AP10, O3). Earlier usage keeps
@@ -338,7 +350,7 @@ Every case is written first and seen failing (QA-3).
 
 | Area | Cases |
 |---|---|
-| Cross-business | owner sets a model for A: B's jobs still use the platform value; B's members can't read A's choice; a claim batch with items of A and B gives each its own model; a request body naming another business id is checked against the row and refused |
+| Cross-business | a usage report naming B's item under A's envelope is refused (`TENANT_MISMATCH`) and writes no usage row or key; the same source counted for A and for B never collides, and a retried report counts once; owner sets a model for A: B's jobs still use the platform value; B's members can't read A's choice; a claim batch with items of A and B gives each its own model; a request body naming another business id is checked against the row and refused |
 | Members can't see it | every role of A (owner to viewer) through `authenticated`: no select on the new tables; no execute on the new functions; no model name in `audit_logs` rows they can read; `zella_call_insights_list` and other member reads return no model |
 | Wrong role | read-only admin, admin with `ai.configure`, super admin who is not an owner, no actor, unknown actor: `APPROVER_REQUIRED`; the owner and the partner pass; a former partner is refused; set without a fresh code is refused at the edge |
 | Wrong plan | Core, `base`, `pro`, no plan, shared subscription only: `PLAN_BELOW_MIN`; Nova, Apex, Custom: allowed; a downgrade saved for next period: still used until then, paused after; upgrade again: stays paused until resumed |
@@ -376,7 +388,7 @@ Each one: one purpose, its own tests, its own rollback, docs kept true in the sa
 |---|---|---|
 | 1 | Data and rules: eval runs by industry, `business_ai_models`, history, recommendations, the resolver, set, clear, resume, recommend, the list read, the kill switch (off), the hourly check (off) | No: no job reads the resolver yet |
 | 2 | Jobs use the resolver: `zella_assistant_config`, the four claim functions, `assistant_deliveries` columns, rollout pinning | Only when the kill switch is on and a choice exists |
-| 3 | Usage and cost: `ai_model_usage`, `ai_model_rates`, workers report token counts, the cost read | No change to any price or limit |
+| 3 | Usage and cost: `ai_model_usage` and its key table `ai_model_usage_keys`, `ai_model_rates`, workers report token counts, the cost read | No change to any price or limit |
 | 4 | Edge actions in `aiphone.ts` and `mfa_gate.ts` | No |
 | 5 | The Models screen, desktop and phone | No |
 
