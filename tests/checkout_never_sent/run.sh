@@ -220,6 +220,15 @@ o3=$("${P[@]}" -c "select public.zella_billing_checkout_hold(gen_random_uuid())"
 o4=$("${P[@]}" -c "set role authenticated; select count(*) from public.billing_checkout_holds" 2>&1)
 [[ "$o4" == *"permission denied"* ]] && [ "$(q "select relrowsecurity from pg_class where oid = 'public.billing_checkout_holds'::regclass")" = t ] \
   && ok "nobody signed in reads the holds table (no grant, row security on)" || bad "holds table access: $o4"
+# held checkouts never fill the sweep's batch (CodeAnt P3 on #604): older stale checkouts of a business a live request
+# holds are not candidates, so a releasable one later in the order is still reached in the same run
+CH1=$(mk held-old-1 preparing '9 hours'); CH2=$(mk held-old-2 preparing '9 hours')
+q "update public.billing_checkouts set business_id = (select business_id from public.billing_checkouts where id = '$CH1') where id = '$CH2'" > /dev/null 2>&1 || true
+HH=$(hold "$(q "select business_id from public.billing_checkouts where id = '$CH1'")"); HH2=$(hold "$(q "select business_id from public.billing_checkouts where id = '$CH2'")")
+CF=$(mk free-after-held preparing '8 hours')
+[ "$(q "select public.zella_billing_checkout_sweep_preparing(1)")/$(st "$CF")/$(st "$CH1")/$(st "$CH2")" = "1/failed/preparing/preparing" ] \
+  && ok "checkouts a live request holds never fill the sweep's batch: the releasable one is reached" || bad "sweep with holds: $(st "$CF") $(st "$CH1") $(st "$CH2")"
+q "delete from public.billing_checkout_holds" > /dev/null
 # a request that ends any other way (an open session, a refusal) drops its hold at its end, so a later request's
 # release is not kept for 15 minutes by a request that is already over
 CU=$(mk unhold preparing '1 minute'); BU=$(q "select business_id from public.billing_checkouts where id = '$CU'")

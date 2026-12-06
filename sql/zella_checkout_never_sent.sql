@@ -47,7 +47,7 @@ select pg_advisory_xact_lock(hashtextextended('zella_billing_chain', 0));   -- o
 do $$
 declare s text;
   owned constant jsonb := '{"public.zella_billing_checkout_release(uuid,text,text)": "9ee0c0de73e9045ec5325732103d26cf",
-                            "public.zella_billing_checkout_sweep_preparing(integer)": "1852fad224dd15e5780caeeada6d2c59",
+                            "public.zella_billing_checkout_sweep_preparing(integer)": "8dc36172f77782f21adea0496ce9ac3a",
                             "public.zella_billing_checkout_hold(uuid)": "afe01b4c1869ddb4912e9fb9beed62fc",
                             "public.zella_billing_checkout_unhold(text)": "a8e876a67d887a0ae51aeee6235c0116"}';
   t regclass := to_regclass('public.billing_checkout_holds'); v_path text := current_setting('search_path');
@@ -194,6 +194,9 @@ begin
               and not exists (select 1 from public.billing_outbox o where o.local_kind = 'checkout' and o.local_id = k.id
                                 and (o.status in ('sending', 'sent', 'held') or o.attempts > 0 or o.first_sent_at is not null)
                                 and (o.kind in ('checkout_session', 'checkout_expire') or o.status in ('sending', 'pending', 'retry_wait')))
+              -- a business a live request holds keeps its checkout (the release says kept): never a candidate, so held
+              -- checkouts never fill the batch (CodeAnt P3 on #604)
+              and not exists (select 1 from public.billing_checkout_holds h where h.business_id = k.business_id and h.expires_at > now())
             order by k.updated_at, k.id limit least(greatest(coalesce(p_limit, 50), 1), 200) loop
     if public.zella_billing_checkout_release(r.id, 'stale') = 'released' then n := n + 1; end if;
   end loop;
@@ -212,7 +215,7 @@ grant execute on function public.zella_billing_checkout_sweep_preparing(integer)
 do $$
 declare s text;
   made constant jsonb := '{"public.zella_billing_checkout_release(uuid,text,text)": "9ee0c0de73e9045ec5325732103d26cf",
-                           "public.zella_billing_checkout_sweep_preparing(integer)": "1852fad224dd15e5780caeeada6d2c59",
+                           "public.zella_billing_checkout_sweep_preparing(integer)": "8dc36172f77782f21adea0496ce9ac3a",
                            "public.zella_billing_checkout_hold(uuid)": "afe01b4c1869ddb4912e9fb9beed62fc",
                            "public.zella_billing_checkout_unhold(text)": "a8e876a67d887a0ae51aeee6235c0116"}';
 begin
