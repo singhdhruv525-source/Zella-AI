@@ -149,8 +149,12 @@ export const PRICING_ERRORS: Record<string, [string, number]> = {
   CONFIRM_MISMATCH: ["Type the version exactly to confirm. Nothing was changed.", 400],
   REVIEW_STALE: ["The draft changed after this review. Review it again before publishing. Nothing was changed.", 409],
   PENDING_REQUEST_EXISTS: ["A Custom price is already waiting for approval. Confirm that the new one replaces it. Nothing was changed.", 409],
-  APPROVER_ONLY: ["Only a Zella Voice owner or an admin an owner chose can approve this. Nothing was changed.", 403],
+  APPROVER_ONLY: ["Only an approver (a Zella Voice owner or an admin the owners chose) can approve this. Nothing was changed.", 403],
   SECOND_PERSON_REQUIRED: ["You asked for this, so someone else must approve it. Nothing was changed.", 403],
+  // approving a Custom price (sql/zella_plan_step_guard.sql)
+  CUSTOM_REASON_REQUIRED: ["These terms are now below the Custom minimum, so approving them needs a written reason (at least 5 characters). Nothing was changed.", 409],
+  CHECKOUT_IN_PROGRESS: ["A Stripe payment for this business is still in progress, so its plan can't change yet. Try again once it finishes or expires. Nothing was changed.", 409],
+  STRIPE_PLAN_MANAGED: ["This business now pays through Stripe, so its plan changes only through Stripe. Nothing was changed.", 409],
   DAILY_LIMIT_REACHED: ["You've entered the most discounts allowed in a day without the owner. Ask a Zella Voice owner. Nothing was changed.", 429],
 };
 export const DISCOUNT_SHOW = ["all", "discounted", "pending_approval", "differs", "no_plan"] as const;
@@ -161,6 +165,8 @@ export const PREVIEW_TIERS = ["core", "nova", "apex", "custom"] as const;
 export const PREVIEW_INTERVALS = ["monthly", "yearly"] as const;
 export const PRICE_SCOPES = ["new_only", "move_all"] as const;
 export const DISCOUNT_NOTE_MAX = 500;
+// the below-minimum reason, written with the request or by the approver: 5 to 500 characters (sql/zella_plan_step_guard.sql)
+export const CUSTOM_REASON_MAX = 500;
 
 // ---- Add-ons (sql/zella_business_addons.sql, owner decision O7) ----
 // business_addons_quote is a read; setup_save_addons and business_addons_set write. All three run as the admin
@@ -700,7 +706,15 @@ export function platformHandlers(admin: SupabaseClient, fields: Json, kit: Platf
     if (!decision) throw new InputError("Choose approve or decline");
     const note = typeof fields.note === "string" ? fields.note.trim() : "";
     if (note.length > DISCOUNT_NOTE_MAX) throw new InputError(`Keep the note to ${DISCOUNT_NOTE_MAX} characters`);
-    return await pricingWrite("zella_admin_custom_plan_decide", { p_id: id, p_decision: decision, p_note: note || null });
+    // the approver's written reason (owner, 4 Dec 2026, option A): sent only when written, 500 characters at most;
+    // the database decides whether one is needed (CUSTOM_REASON_REQUIRED) and keeps it with who wrote it
+    if (fields.reason !== undefined && fields.reason !== null && typeof fields.reason !== "string") throw new InputError("The reason must be text");
+    const reason = typeof fields.reason === "string" ? fields.reason.trim() : "";
+    // counted in characters, as the database's length() counts them, never UTF-16 units (CodeAnt on #227)
+    if ([...reason].length > CUSTOM_REASON_MAX) throw new InputError(`Keep the reason to ${CUSTOM_REASON_MAX} characters`);
+    return await pricingWrite("zella_admin_custom_plan_decide", reason
+      ? { p_id: id, p_decision: decision, p_note: note || null, p_reason: reason }
+      : { p_id: id, p_decision: decision, p_note: note || null });
   };
   const approvalsPage = async () => await pricingCall("zella_admin_approvals_page", { p: pageAndSize(fields, PLANS_PAGE_SIZES) });
   const approverGrant = async () => {
