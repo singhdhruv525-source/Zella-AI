@@ -22,8 +22,9 @@ test("a saved plan says its version and locks; a Custom price waiting for approv
   // an answer the screen doesn't know is never shown as saved
   assert.equal(planSaveResult({}).saved, false);
   assert.equal(planSaveResult(null).saved, false);
+  // the step reads the answer through one function (saveResultView, web/tests/planStep.test.mjs), never data.version alone
   const s = src("PlanStep.jsx");
-  assert.match(s, /planSaveResult\(data\)/);
+  assert.match(s, /saveResultView\(data\)/);
   assert.doesNotMatch(s, /Saved as version \$\{data\.version\}/);
 });
 
@@ -43,8 +44,14 @@ test("a Custom price waiting for approval is shown, and a new Custom price asks 
   // what the save says about the request it withdrew
   assert.match(planSaveResult({ result: "pending_approval", request_id: "r10", status: "pending", withdrawn_request_id: "r9" }).text, /replaces the Custom price that was waiting/);
   assert.match(planSaveResult({ result: "saved", version: 4, withdrawn_request_id: "r9" }).text, /The Custom price that was waiting was withdrawn/);
+  // the step asks first in an alert dialog, and only then sends with that very request's id; a refusal the page
+  // didn't expect (another request it hadn't shown) opens the same question
   const s = src("PlanStep.jsx");
-  assert.match(s, /Replace it\?/);
-  assert.match(s, /disabled=\{busy \|\| \(replace && !replaceOk\)\}/);
-  assert.match(s, /PENDING_REQUEST_EXISTS/);
+  assert.match(src("plan/PlanDialogs.jsx"), /role="alertdialog" title="Replace the waiting request\?"/);
+  assert.match(s, /if \(info\.pending\?\.id\) \{ last\.current = \{ payload: body, acks \}; setDialog\(\{ type: "replace", id: info\.pending\.id, sent: info\.pending\.requested_at, lookup: \+\+lookup\.current \}\); return; \}/);
+  // the server naming another request: read first, and Replace and send waits until the dialog shows it (PR #227 review)
+  assert.match(s, /if \(v\.kind === "replace"\) \{ askReplace\(v\.requestId \|\| null\); return; \}/);
+  assert.match(src("plan/PlanDialogs.jsx"), /disabled=\{busy \|\| checking\}/);
+  assert.match(s, /replaceId: dialog\.id/);
+  assert.match(src("plan/planModel.js"), /case "PENDING_REQUEST_EXISTS": return r\([^)]*"replace"/);
 });

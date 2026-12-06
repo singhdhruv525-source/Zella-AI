@@ -46,7 +46,7 @@ test("nothing claims what may not have happened (NN-11, BIZ-5)", () => {
   assert.doesNotMatch(wiz, /couldn't be sent, so the workspace was not activated/, "an invitation can also be canceled meanwhile");
   assert.match(wiz, /"The owner's invitation wasn't sent, so the workspace isn't active yet\. Everything you entered is saved\. Fix the problem below, then select Try again\."/);
   assert.doesNotMatch(wiz, /so they were sent a sign in link instead/, "shown even when the email failed");
-  assert.match(wiz, /so the invitation is a sign in link\. Signing in through it adds this business to their account\./);
+  assert.match(wiz, /so the invitation is a sign-in link\. Signing in through it adds this business to their account\./);
   assert.doesNotMatch(wiz, /Canceled meanwhile/);
 
   const review = src("wizard/ReviewStep.jsx");
@@ -65,9 +65,11 @@ test("errors say what happened, whether anything was saved and what to do next (
   assert.match(wiz, /Nothing was saved\. The duplicate check isn't available right now\. Check the businesses list yourself before you create it, or try again later\./);
   assert.match(wiz, /Nothing was saved\. Check the businesses list before you create another one\. If this is a different business, select Create anyway\./);
   assert.doesNotMatch(wiz, /The plan couldn't be loaded: /);
-  assert.match(wiz, /The plan didn't load\. Nothing was changed\. \{planError\}/);
+  // the plan step shows its own load failure, in words, with Try again (the wizard hands it the error)
+  assert.match(wiz, /loadError=\{planError\}/);
+  assert.match(src("plan/PlanCards.jsx"), /The price list didn't load\.<\/strong><p>Nothing was saved\. Check your connection, then try again\./);
   assert.doesNotMatch(wiz, /Review and save the plan \(Review changes\)/);
-  assert.match(wiz, /"The plan has unsaved changes\. Select Review changes to save them, or discard them\."/);
+  assert.match(wiz, /"The plan has unsaved changes\. Select Save plan and continue to save them, or discard them\."/);
 
   assert.doesNotMatch(src("wizard/api.js"), /"That didn't work\. Check your connection and try again\."/, "says nothing about what was saved");
   // a lost answer may hide a saved draft: retrying in the open wizard reuses its creation key (the server returns the
