@@ -139,6 +139,12 @@ for i in 1 2 3; do mk "batch-$i" preparing '5 hours' > /dev/null; done
 [ "$(q "select public.zella_billing_checkout_sweep_preparing(2)")" = 2 ] && [ "$(q "select public.zella_billing_checkout_sweep_preparing(0)")" = 1 ] \
   && ok "the sweep takes at most its batch (at least one), oldest first (SCL-2)" || bad "batch limit"
 
+# a stale checkout the owner resumed meanwhile (its request just queued a command): the sweep's release checks the age
+# again under its locks and keeps it, so the active request is never failed (CodeAnt on #604)
+RES=$(mk resumed preparing '3 hours'); cmd "$RES" customer pending 0
+[ "$(rel "$RES" stale)/$(st "$RES")/$(q "select status from public.billing_outbox where local_id = '$RES'")" = "kept/preparing/pending" ] \
+  && ok "a stale release of a checkout that just queued a command (resumed) keeps it" || bad "resumed: $(st "$RES")"
+q "update public.billing_checkouts set updated_at = now() where id = '$RES'" > /dev/null
 # protected old checkouts never fill the batch: with only one released per run, the releasable one is still reached,
 # however many older ones keep their hold (CodeAnt on #604)
 for i in 1 2 3; do C=$(mk "prot-$i" preparing '9 hours'); cmd "$C" checkout_session sent 1; done

@@ -14,7 +14,8 @@
 --      they are (they bill no one; the next checkout uses what Stripe made). A billing.checkout_released audit row keeps
 --      the reason (consent_mismatch, interrupted or stale). Answers released, kept or not_found.
 --   2. zella_billing_checkout_sweep_preparing(limit): server only. Releases (reason stale) "preparing" checkouts
---      untouched for over an hour that the release would free, oldest first, at most the batch (1 to 200, default 50);
+--      untouched for over an hour (no command queued within the hour either; the release checks both again under its
+--      locks) that the release would free, oldest first, at most the batch (1 to 200, default 50);
 --      older ones that keep their hold never fill the batch. The billing worker runs it
 --      each time (web/supabase/functions/_shared/billingWorker.ts), so the database-scheduled worker job does it (ARC-5).
 --   Anything that may have reached Stripe keeps the hold (fails closed, SEC-9).
@@ -37,8 +38,8 @@ select pg_advisory_xact_lock(hashtextextended('zella_billing_chain', 0));   -- o
 
 do $$
 declare s text;
-  owned constant jsonb := '{"public.zella_billing_checkout_release(uuid,text)": "c03768f8028392a278c6f0f3d0c2aa1a",
-                            "public.zella_billing_checkout_sweep_preparing(integer)": "219ccca7f668b1babc803b8bb3c9b531"}';
+  owned constant jsonb := '{"public.zella_billing_checkout_release(uuid,text)": "e36951611ebb0b7436da5cae719f5423",
+                            "public.zella_billing_checkout_sweep_preparing(integer)": "1852fad224dd15e5780caeeada6d2c59"}';
 begin
   if to_regclass('public.billing_checkouts') is null or to_regclass('public.billing_outbox') is null then
     raise exception 'VERSION_MISMATCH: billing_checkouts and billing_outbox are needed (sql/zella_stripe_checkout.sql)';
@@ -65,6 +66,12 @@ begin
   perform 1 from public.billing_outbox where local_kind = 'checkout' and local_id = p_checkout_id order by id for update;
   select * into c from public.billing_checkouts where id = p_checkout_id for update;
   if c.status <> 'preparing' or c.stripe_session_id is not null then return 'kept'; end if;
+  -- the sweep picked it as over an hour old before these locks: checked again, and a checkout whose request queued a
+  -- command within the hour (the owner resumed it) is still in use and kept (CodeAnt on #604)
+  if p_reason = 'stale' and (c.updated_at >= now() - interval '1 hour' or exists (select 1 from public.billing_outbox o
+       where o.local_kind = 'checkout' and o.local_id = c.id and o.created_at >= now() - interval '1 hour')) then
+    return 'kept';
+  end if;
   -- a session command that was tried may have made a session at Stripe, and a setup command tried and not finished
   -- (sending, or waiting to retry) may still be answered and continue this checkout: the hold stays (fails closed)
   if exists (select 1 from public.billing_outbox o where o.local_kind = 'checkout' and o.local_id = c.id
@@ -94,6 +101,8 @@ begin
   for r in select k.id from public.billing_checkouts k
             where k.status = 'preparing' and k.stripe_session_id is null and k.updated_at < now() - interval '1 hour'
               and not exists (select 1 from public.billing_outbox o where o.local_kind = 'checkout' and o.local_id = k.id
+                                and o.created_at >= now() - interval '1 hour')
+              and not exists (select 1 from public.billing_outbox o where o.local_kind = 'checkout' and o.local_id = k.id
                                 and (o.status in ('sending', 'sent', 'held') or o.attempts > 0 or o.first_sent_at is not null)
                                 and (o.kind in ('checkout_session', 'checkout_expire') or o.status in ('sending', 'pending', 'retry_wait')))
             order by k.updated_at, k.id limit least(greatest(coalesce(p_limit, 50), 1), 200) loop
@@ -109,8 +118,8 @@ grant execute on function public.zella_billing_checkout_sweep_preparing(integer)
 
 do $$
 declare s text;
-  made constant jsonb := '{"public.zella_billing_checkout_release(uuid,text)": "c03768f8028392a278c6f0f3d0c2aa1a",
-                           "public.zella_billing_checkout_sweep_preparing(integer)": "219ccca7f668b1babc803b8bb3c9b531"}';
+  made constant jsonb := '{"public.zella_billing_checkout_release(uuid,text)": "e36951611ebb0b7436da5cae719f5423",
+                           "public.zella_billing_checkout_sweep_preparing(integer)": "1852fad224dd15e5780caeeada6d2c59"}';
 begin
   for s in select jsonb_object_keys(made) loop
     if md5(pg_get_functiondef(s::regprocedure)) <> made ->> s then raise exception 'PATCH_FAILED: % is not this file''s version (md5 %)', s, md5(pg_get_functiondef(s::regprocedure)); end if;
