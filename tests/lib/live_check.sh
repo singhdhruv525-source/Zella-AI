@@ -9,7 +9,7 @@ REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}
 # the guard in this process too: it clears libpq settings (PGHOSTADDR and others) for this script's own psql calls
 . "$REPO/tests/lib/isolated_guard.sh"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" zlive || exit 1
-"$REPO/tests/lib/build_live.sh" zlive || { echo "FAIL the manifest does not build"; exit 1; }
+ZPG_BUILD_TEMPLATE=1 "$REPO/tests/lib/build_live.sh" zlive || { echo "FAIL the manifest does not build"; exit 1; }
 mine=$(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1 -d zlive -f "$REPO/sql/live/fingerprint.sql" \
   | awk -F'|' '{print $1 " " substr($2, 1, 8)}') || { echo "FAIL fingerprint query"; exit 1; }
 want=$(grep -v '^#' "$REPO/sql/live/production.fingerprint")

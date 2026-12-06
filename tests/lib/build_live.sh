@@ -9,6 +9,9 @@
 #                                                   now: the full manifest, as without --until
 #   ZPG_TEMPLATE=<name> (default zlive) keeps the template under another test name, so parallel work on different
 #   branches never rebuilds or drops another branch's template.
+#   A target equal to the template is refused (a suite would then change the template every other test copies from;
+#   CodeAnt on #288) unless ZPG_BUILD_TEMPLATE=1 says that building the template itself is the point (live_check.sh,
+#   the release rehearsal, billing_migration_order).
 set -uo pipefail
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}
@@ -17,6 +20,7 @@ DB="${1:?usage: build_live.sh <db> [--until <migration>]}"; UNTIL=""
 [ "${2:-}" = "--until" ] && UNTIL="${3:?--until needs a migration name}"
 . "$REPO/tests/lib/isolated_guard.sh"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB" || exit 1
 TPL=${ZPG_TEMPLATE:-zlive}; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$TPL" || exit 1
+[ "${ZPG_BUILD_TEMPLATE:-}" = 1 ] || zella_require_not_template "$DB" || exit 1
 # one run at a time per database: a lock file per name (held until this script ends) around every check, drop and
 # build, so a template still being rebuilt (stamped only at the end) is waited for, never dropped as a plain target.
 # Taken in name order, so two runs never wait on each other.

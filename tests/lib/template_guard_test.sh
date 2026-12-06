@@ -11,7 +11,7 @@ export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-
 . "$REPO/tests/lib/isolated_guard.sh"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" zcc_tg || exit 1
 P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -d postgres)
 passes=0; fails=0; ok() { echo "PASS $*"; passes=$((passes + 1)); }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }
-SENT=(zcc_tg_ls_mail zcc_tg_pcl_sg zcc_tg_ncd_x zcc_tg_ncd_d zcc_tg_cld)
+SENT=(zcc_tg_ls_mail zcc_tg_pcl_sg zcc_tg_ncd_x zcc_tg_ncd_d zcc_tg_cld zcc_tg_plc zcc_tg_app)
 trap 'for d in "${SENT[@]}"; do "${P[@]}" -c "drop database if exists $d" > /dev/null 2>&1; done' EXIT
 for d in "${SENT[@]}"; do "${P[@]}" -c "drop database if exists $d" -c "create database $d" > /dev/null || { echo "could not create $d"; exit 1; }
   "${P[@]}" -d "$d" -c "create table zcc_tg_marker (x int)" > /dev/null; done
@@ -30,6 +30,10 @@ check "no_card_details: its ai_dates copy" zcc_tg_ncd_d env DB=zcc_tg_ncd ZPG_TE
 # its only database is the template itself: build_live.sh would return at once and the suite would migrate the template
 # (CodeAnt review of #288)
 check "closures_local_day: the template as its database" zcc_tg_cld env ZT_DB=zcc_tg_cld ZPG_TEMPLATE=zcc_tg_cld bash "$REPO/tests/closures_local_day/run.sh"
+check "plan_limits_closed: the template as its database" zcc_tg_plc env ZT_DB=zcc_tg_plc ZPG_TEMPLATE=zcc_tg_plc bash "$REPO/tests/plan_limits_closed/run.sh"
+# the same mistake in any suite that takes its database from the environment (some 45 do): build_live.sh itself refuses
+# to build its own template unless asked to (ZPG_BUILD_TEMPLATE=1), so the suite stops at its build. One stands for all
+check "admin_plans_page (no guard of its own): the template as its database" zcc_tg_app env ZT_DB=zcc_tg_app ZPG_TEMPLATE=zcc_tg_app bash "$REPO/tests/admin_plans_page/run.sh"
 # these two suites use fixed names, so no sentinel is made for them (another run may own those names)
 check "business_email_send: its old base copy" - env ZPG_TEMPLATE=zbizemailsend_cv bash "$REPO/tests/business_email_send/run.sh"
 check "email_action_buttons: its old base copy" - env ZPG_TEMPLATE=zemailbuttons_cv bash "$REPO/tests/email_action_buttons/run.sh"

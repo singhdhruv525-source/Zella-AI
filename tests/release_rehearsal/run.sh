@@ -144,7 +144,7 @@ TMP=$(mktemp -d); trap finish EXIT; trap 'exit 130' INT TERM
 
 if [ "$BASE" = production ]; then
   # build_live.sh builds a template of the given name; with the target equal to it, it builds just that one database
-  ZPG_TEMPLATE="$WORK" "$REPO/tests/lib/build_live.sh" "$WORK" > "$TMP/base.log" 2>&1; code=$?
+  ZPG_BUILD_TEMPLATE=1 ZPG_TEMPLATE="$WORK" "$REPO/tests/lib/build_live.sh" "$WORK" > "$TMP/base.log" 2>&1; code=$?
   [ -n "$(dboid "$WORK")" ] && made "$WORK"
   [ $code = 0 ] || { fail "base: the baseline plus MANIFEST does not build: $(grep -m1 -E 'ERROR|failed' "$TMP/base.log")"; result; exit 1; }
   mine=$("${P[@]}" -d "$WORK" -f "$REPO/sql/live/fingerprint.sql" | awk -F'|' '{print $1 " " substr($2, 1, 8)}')

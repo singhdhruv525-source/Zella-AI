@@ -34,4 +34,15 @@ out=$(ZPG_TEMPLATE=$MINE "$REPO/tests/lib/build_live.sh" $OTHER 2>&1); rc=$?; wa
   && echo "PASS build_live: a target whose template build is still in progress is waited for, then refused, not dropped" \
   || { echo "FAIL build_live: in-progress template not protected (exit $rc: $out)"; fails=$((fails + 1)); }
 rm -rf "$LOCKS"
+# its own template as the target (CodeAnt on #288): refused before anything is built or dropped, unless the caller says
+# building the template is the point (ZPG_BUILD_TEMPLATE=1); then it goes on to its next check (here a --until name that
+# does not exist, so nothing is built either way)
+out=$(ZPG_TEMPLATE=$MINE "$REPO/tests/lib/build_live.sh" $MINE 2>&1); rc=$?
+[ $rc -ne 0 ] && echo "$out" | grep -q 'is the template tests/lib/build_live.sh copies from' && [ "$("${P[@]}" -c "select count(*) from pg_database where datname = '$MINE'")" = 0 ] \
+  && echo "PASS build_live: its own template as the target is refused unless ZPG_BUILD_TEMPLATE=1" \
+  || { echo "FAIL build_live: template as target not refused (exit $rc: $out)"; fails=$((fails + 1)); }
+out=$(ZPG_BUILD_TEMPLATE=1 ZPG_TEMPLATE=$MINE "$REPO/tests/lib/build_live.sh" $MINE --until zbltest_no_such_file 2>&1); rc=$?
+[ $rc -ne 0 ] && echo "$out" | grep -q 'zbltest_no_such_file.sql does not exist' && ! echo "$out" | grep -q 'is the template' \
+  && echo "PASS build_live: with ZPG_BUILD_TEMPLATE=1 the template itself may be built" \
+  || { echo "FAIL build_live: ZPG_BUILD_TEMPLATE=1 still refused (exit $rc: $out)"; fails=$((fails + 1)); }
 [ "$fails" = 0 ]
