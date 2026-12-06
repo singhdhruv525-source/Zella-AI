@@ -198,7 +198,9 @@ test('reminder text: a 429 is named as a rate limit and waits 30 minutes', () =>
 // out. The reminder is held: no message update (it stays as logged), no finish (it stays claimed, never retried
 // blindly), and one urgent platform alert so a person checks Telnyx before anything is sent again.
 test('reminder text: no answer from Telnyx holds the reminder and raises one alert, never a retry', () => {
-  for (const item of [{ statusCode: undefined, body: undefined }, { error: { message: 'timeout of 300000ms exceeded', name: 'NodeApiError' } }]) {
+  // no status at all, an error item, or a status of 0 / null / '' (a network failure, as website-parse.js uses 0; CodeAnt P1 on #677)
+  for (const item of [{ statusCode: undefined, body: undefined }, { error: { message: 'timeout of 300000ms exceeded', name: 'NodeApiError' } },
+    { statusCode: 0 }, { statusCode: null }, { statusCode: '' }, { statusCode: '0', error: { message: 'timeout of 300000ms exceeded' } }]) {
     const a = runCode('sms-after-send.js', { json: { ...item, business_id: 'from-telnyx-never-used' },
       nodes: { 'After log': { reminder_id: R.reminder_id, message_id: 'm1' }, Plan: { envelope: { p_business_id: BIZ, p_claim_token: 'secret-claim-token' } } } }).json;
     assert.equal(a.hold, true);

@@ -7,7 +7,8 @@
 // finish, so it stays claimed and nothing sends it again, and one urgent platform alert asks a person to check Telnyx.
 const prev = $('After log').item.json;
 const status = Number($json.statusCode);
-if (isNaN(status)) {
+// no HTTP status (missing, null, '' or 0: a network failure, as website-parse.js marks it) is no answer (CodeAnt on #677)
+if (!(Number.isFinite(status) && status >= 100)) {
   // the affected business comes only from the reminder's own claim envelope (Plan), never from Telnyx's answer (OBS-2)
   const env = $('Plan').item.json.envelope || {};
   return {
