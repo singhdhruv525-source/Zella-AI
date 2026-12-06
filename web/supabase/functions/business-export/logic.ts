@@ -107,6 +107,8 @@ export async function runExport(d: Deps): Promise<Result> {
     const manifestPath = `${job}/manifest.json`;
     if (!(await d.upload(manifestPath, JSON.stringify(manifest, null, 2), "application/json"))) throw new Error("manifest upload failed");
     const done = await d.rpc("zella_export_finish", { p_id: job, p_token: token, p_ok: true, p_manifest: manifestPath, p_error: null });
+    // an export a customer erasure ended while it was made (D-230) finishes as "expired": reported as such (NN-11)
+    if (!done.error && done.data === "expired") return { job, status: "ended_for_erasure" };
     if (done.error || done.data !== "ready") throw new Error("finish was refused");
     return { job, status: "ready", tables: p.tables_done.length, files: p.files_done - p.missing.length };
   } catch (e) {

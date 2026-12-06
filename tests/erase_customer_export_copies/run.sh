@@ -40,12 +40,16 @@ for c in "${cases[@]}"; do
   [[ $? -ne 0 && "$out" == *'TEST_FAIL'* ]] && ok "$label: without the file the flow fails" || bad "$label: flow before the file: $out"
   q -f "$MIG" > /dev/null && q -f "$MIG" > /dev/null && ok "$label: applies, and again" || bad "$label: apply"
   [ "$(md5s)" = "$want" ] && ok "$label: new versions $want" || bad "$label: md5 $(md5s)"
+  [ "$(q -c "select md5(pg_get_functiondef('public.zella_export_finish(uuid,uuid,boolean,text,text)'::regprocedure))")" = 77cae5be7336f6b4593b6e57b8c73be3 ] \
+    && ok "$label: zella_export_finish reports the stored status (77cae5be)" || bad "$label: finish md5"
   out=$(q -f "$FLOW" 2>&1) && ok "$label: ready exports holding the customer end, exports being made finish and are ended instead of ready, audited; older exports and other businesses untouched; staff refused" || bad "$label: flow: $out"
   out=$(q -f "$EVERYTHING" 2>&1) && ok "$label: #686's erasure flow still passes" || bad "$label: #686 flow: $out"
   q -f "$RB" > /dev/null && q -f "$RB" > /dev/null && ok "$label: rolls back, and again" || bad "$label: rollback"
   [ "$(snapshot)" = "$before" ] && ok "$label: rollback restores definitions, owner and grants exactly" || bad "$label: rollback drift"
   [ "$(q -c "select (to_regprocedure('public.zella_export_erasure_end()') is null and not exists (select 1 from pg_trigger where tgname = 'zella_export_erasure_end'))::text")" = true ] \
     && ok "$label: rollback drops the trigger zella_export_erasure_end and its function" || bad "$label: trigger left after rollback"
+  [ "$(q -c "select md5(pg_get_functiondef('public.zella_export_finish(uuid,uuid,boolean,text,text)'::regprocedure))")" = 323275293be575c3c43bb3a0982eff14 ] \
+    && ok "$label: rollback restores production's zella_export_finish" || bad "$label: finish rollback"
   q -f "$MIG" > /dev/null && [ "$(md5s)" = "$want" ] && ok "$label: applies again after the rollback" || bad "$label: reapply"
 done
 
