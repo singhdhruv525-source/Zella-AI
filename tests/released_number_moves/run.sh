@@ -121,8 +121,21 @@ ro=$(as_admin "${U}5" "select public.zella_admin_number_release('$NS', 'Test rel
 # a business removed with its numbers leaves no record; a removed business's records go with it
 q "insert into public.businesses (id, name) values ('ca000000-0000-0000-0000-0000000000e1', 'Elm Test Salon');
    insert into public.business_phone_numbers (business_id, e164, status) values ('ca000000-0000-0000-0000-0000000000e1', '+15125550209', 'active')" > /dev/null
-q "delete from public.businesses where id = 'ca000000-0000-0000-0000-0000000000e1'" > /dev/null 2>&1
-[ "$(q "select count(*) from public.released_phone_numbers where e164 = '+15125550209'")" = "0" ] && ok "a business removed with its number can be removed, and records nothing" || bad "cascade"
+# the delete must succeed and the business must be gone, not only "no record" (CodeAnt on #266)
+del=$(q "delete from public.businesses where id = 'ca000000-0000-0000-0000-0000000000e1'" 2>&1); drc=$?
+[ "$drc" = 0 ] && [ "$(q "select count(*) from public.businesses where id = 'ca000000-0000-0000-0000-0000000000e1'")" = "0" ] \
+  && [ "$(q "select count(*) from public.business_phone_numbers where e164 = '+15125550209'")" = "0" ] \
+  && [ "$(q "select count(*) from public.released_phone_numbers where e164 = '+15125550209'")" = "0" ] \
+  && ok "a business removed with its number can be removed, and records nothing" || bad "cascade: rc $drc $del"
+# a release recorded earlier goes when its business is removed (business_id on delete cascade)
+q "insert into public.businesses (id, name) values ('ca000000-0000-0000-0000-0000000000e2', 'Fir Test Salon');
+   insert into public.business_phone_numbers (business_id, e164, status) values ('ca000000-0000-0000-0000-0000000000e2', '+15125550208', 'paused')" > /dev/null
+q "delete from public.business_phone_numbers where e164 = '+15125550208'" > /dev/null
+[ "$(q "select business_id from public.released_phone_numbers where e164 = '+15125550208'")" = "ca000000-0000-0000-0000-0000000000e2" ] || bad "record before removal"
+del=$(q "delete from public.businesses where id = 'ca000000-0000-0000-0000-0000000000e2'" 2>&1); drc=$?
+[ "$drc" = 0 ] && [ "$(q "select count(*) from public.businesses where id = 'ca000000-0000-0000-0000-0000000000e2'")" = "0" ] \
+  && [ "$(q "select count(*) from public.released_phone_numbers where e164 = '+15125550208'")" = "0" ] \
+  && ok "a removed business's earlier release records go with it" || bad "record cascade: rc $drc $del"
 
 # drift, rollback, reapply
 q "create or replace function public.zella_released_number_guard() returns trigger language plpgsql security definer set search_path = '' as 'begin return new; end'" > /dev/null
