@@ -761,7 +761,7 @@ most often needed:
   `docs/ARCHITECTURE.md` (D-85, §23.1f).
 - **D-86, billing history in a business (owner, 4 Dec 2026):** every billing audit record (refunds, disputes, plan
   changes) is hidden from a business's staff and viewers. Owners, admins and managers see them (`TEN-9`). Recorded in
-  `docs/ARCHITECTURE.md` (D-86, §23.1f).
+  `docs/ARCHITECTURE.md` (D-86, §23.1f, §27 permission matrix).
 - **D-87, Google review profiles (owner, 4 Dec 2026):** the Google sign-in that lets an owner prove they own their
   Google Business Profile is to be built now, as its own pull request, with a plan first for the owner's approval.
   Reviews stay off (`reviews_live`) until it is done. Recorded in `docs/ARCHITECTURE.md` (D-87, §23.1f).
@@ -770,7 +770,8 @@ most often needed:
   asked gets it, sent to their email as a secure, expiring download link. When it has been mailed, they see a pop-up in
   the app: "Your export has been mailed." Every step is audited. Only the business owner can ask for a data export;
   admins and other roles can't (owner, same day). Replaces today's flow, where the approving Zella Voice owner can
-  download the file. Not built yet. Recorded in `docs/ARCHITECTURE.md` (D-88, §23.1f) and
+  download the file. Not built yet. The
+  approval step was removed later (D-175, 5 Dec 2026): an owner's own export runs at once after the business owner confirms with a fresh two step code, and the Zella Voice owners are told; a cancelled business's final export needs no code (D-176, D-196). Recorded in `docs/ARCHITECTURE.md` (D-88, §23.1f) and
   `docs/PRODUCT.md` (Settings, Data lifecycle).
 - **D-89, reusing a released phone number (owner, 4 Dec 2026):** a phone number that was released can be given to a
   different business only with a Zella Voice owner's approval, through the approved number move (an owner's approval
