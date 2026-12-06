@@ -2094,7 +2094,7 @@ industry pays the same price; English and Spanish are included on every plan at 
 Calls at the same time are enforced from the plan by `zella_concurrent_call_limit` (owner decision PL3, 5 Dec 2026,
 D-105; `sql/zella_calls_at_same_time.sql`, built, not applied): Core, Nova and Apex from this table, Custom from the
 number a Zella Voice owner sets (`zella_admin_set_concurrent_calls`, audited), else 20. A business on any other tier
-keeps the platform setting (10) until it has one of these plans. Extra call lines are not counted yet.
+keeps today's rule until it has one of these plans: the business's own value, else the platform setting (10). Extra call lines are not counted yet.
 
 **Setup fee covers:** owner ID check, the phone number (new or forwarding) and US texting registration, the industry
 template, knowledge, the greeting in English and Spanish, the AI voice, business hours and fallback number, the plan's
