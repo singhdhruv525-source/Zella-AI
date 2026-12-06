@@ -695,6 +695,11 @@ most often needed:
   live switch `payment_stop_live` (off), the one check `zella_payment_stop(business)` (past_due, paused_nonpayment or the old grace_period
   is stopped at once, D-123; `enforced` only while the switch is on, D-125) and `payment_stop_events` (one row per
   business for its latest stop, a dry run while off, marked ended by the first check after it is paid). Every later part (R12b writes, R12c calls, R12d automations) asks this one check.
+- **R12b (5 Dec 2026; built, not applied):** `sql/zella_payment_stop_writes.sql` guards 89 tables from one list
+  (`payment_stop_tables`, 178 tables decided); a member's own write is refused with `PAYMENT_REQUIRED` only while
+  stopped and switched on. D-132 (owner, 5 Dec 2026): marking notifications read, support, data requests, exports and
+  cancel or delete requests stay allowed; invitations are refused; removing or deactivating a member stays allowed. A
+  new table with `business_id` must be added to the list, or the file refuses to apply.
 - **Callbacks: at most 2 attempts (owner, 5 Dec 2026, PL2, D-103):** every business, now (`COM-4`). Missed-call and
   new-lead callbacks offer 1 or 2 tries (web, `owner-provision-business`, the database); a 3 from an industry default or
   an older app is saved as 2; `callbacks.max_attempts` defaults to 2 and is kept at 2 or less by a trigger (also when a
