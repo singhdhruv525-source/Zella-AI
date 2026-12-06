@@ -538,14 +538,20 @@ select pg_temp.resolve((select id from public.duplicate_reviews where incoming -
 select pg_temp.resolve((select id from public.duplicate_reviews where incoming ->> 'duplicate_customer_id' = pg_temp.lead_of('w18')::text), 'keep_separate', '0f100000-0000-0000-0000-0000000000e1');
 select pg_temp.resolve((select id from public.duplicate_reviews where incoming ->> 'duplicate_customer_id' = pg_temp.lead_of('w19')::text), 'merge', '0f100000-0000-0000-0000-0000000000e1');
 create function pg_temp.calltasks(p_cust uuid) returns bigint language sql as $$
-  select count(*) from public.crm_tasks where business_id = '0f100000-0000-0000-0000-0000000000a1' and customer_id = p_cust and kind = 'follow_up' and title like 'Call back:%';
+  select count(*) from public.crm_tasks where business_id = '0f100000-0000-0000-0000-0000000000a1' and customer_id = p_cust and kind = 'follow_up' and title like 'Return call requested: %';
 $$;
 select pg_temp.check(pg_temp.calltasks('0f100000-0000-0000-0000-0000000000d7') = 1
                      and not exists (select 1 from public.callbacks where customer_id = '0f100000-0000-0000-0000-0000000000d7')
-                     and exists (select 1 from public.staff_notifications where business_id = '0f100000-0000-0000-0000-0000000000a1' and kind = 'form_lead_call' and entity_id = '0f100000-0000-0000-0000-0000000000d7')
+                     and exists (select 1 from public.staff_notifications where business_id = '0f100000-0000-0000-0000-0000000000a1' and kind = 'form_lead_call' and entity_id = '0f100000-0000-0000-0000-0000000000d7'
+                                   and title = 'New callback request' and body = 'A customer has requested a call back.')
+                     and (select title = 'Return call requested: Mo Two'
+                                 and body = 'This customer asked to be called back through your website form. Please call them at your earliest convenience.'
+                            from public.crm_tasks where customer_id = '0f100000-0000-0000-0000-0000000000d7' and kind = 'follow_up')
                      and (select metadata -> 'form_lead' -> 'callback_done' ->> 'skipped' = 'staff_follow_up' from public.customers where id = pg_temp.lead_of('w17')),
                      'merged in a business with more than one member: no automatic callback, one staff task to call, with a notification');
 select pg_temp.check(pg_temp.calltasks(pg_temp.lead_of('w18')) = 1
+                     and (select body = 'This customer asked to be called back through your website form. Please call them at your earliest convenience. The phone number they provided is in the notes.'
+                            from public.crm_tasks where customer_id = pg_temp.lead_of('w18') and kind = 'follow_up')
                      and not exists (select 1 from public.callbacks where customer_id in (pg_temp.lead_of('w18'), '0f100000-0000-0000-0000-0000000000d8')),
                      'kept separate with a call request: one staff task on the lead, no automatic callback');
 select pg_temp.check(pg_temp.calltasks('0f100000-0000-0000-0000-0000000000da') = 0 and pg_temp.calltasks(pg_temp.lead_of('w19')) = 0
@@ -557,6 +563,17 @@ select pg_temp.check(pg_temp.try_resolve((select id from public.duplicate_review
                      and pg_temp.calltasks(pg_temp.lead_of('w18')) = 1
                      and pg_temp.calltasks('0f100000-0000-0000-0000-0000000000cf') = 1,
                      'resolving again, or a lead with two reviews (kept separate from one, merged with the other), makes one task, not two');
+-- the same task from a Meta lead names its form (D-248): "through your Facebook or Instagram lead form"
+insert into public.customers (id, business_id, first_name, last_name, phone) values
+  ('0f100000-0000-0000-0000-0000000000de', '0f100000-0000-0000-0000-0000000000a1', 'Meta', 'Caller', '+15555550804');
+insert into got values ('m6', pg_temp.meta('91000061', 'Meta Caller', '+15555550804', 'yes'));
+update got set v = v || jsonb_build_object('lead', (v ->> 'customer_id')::uuid) where k = 'm6';
+select pg_temp.resolve((select id from public.duplicate_reviews where incoming ->> 'duplicate_customer_id' = pg_temp.lead_of('m6')::text), 'merge', '0f100000-0000-0000-0000-0000000000e1');
+select pg_temp.check((select count(*) = 1 and bool_and(title = 'Return call requested: Meta Caller'
+                              and body = 'This customer asked to be called back through your Facebook or Instagram lead form. Please call them at your earliest convenience.')
+                        from public.crm_tasks where customer_id = '0f100000-0000-0000-0000-0000000000de' and kind = 'follow_up')
+                     and not exists (select 1 from public.callbacks where customer_id = '0f100000-0000-0000-0000-0000000000de'),
+                     'a Meta lead''s deferred call: one task naming the Facebook or Instagram lead form, no automatic callback');
 -- a review whose candidate was archived since the match (CodeAnt P2 on #726): a merge into it is refused, nothing
 -- changes; and a lead merged into a customer archived since is not opted in or called when its last review resolves
 insert into public.customers (id, business_id, first_name, last_name, phone) values
