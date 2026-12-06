@@ -267,7 +267,9 @@ stateDiagram-v2
   auto_approved --> completed: number ported
   authorized --> carrier_cancelled: new carrier cancels
   received --> carrier_cancelled: new carrier cancels
-  rejected --> [*]
+  rejected --> received: corrected carrier request within 7 days
+  rejected --> rejected_closed: 7 days, no corrected request (at once if never accepted)
+  rejected_closed --> [*]
   refused --> [*]
   expired --> [*]
   completed --> [*]
@@ -279,6 +281,14 @@ stateDiagram-v2
   make the verification call now; once accepted it moves to `received`. If it is still not accepted 4 hours before
   Telnyx's deadline, it is rejected (D-97, confirmed by the owner 5 Dec 2026) and the owners are told how to request
   properly and that the new company can send it again once accepted.
+- **A rejection waits 7 days (D-102, confirmed by the owner 5 Dec 2026).** `rejected` is not an end: the row stays
+  the number's one open row (the partial unique index counts it) with `hold_until` 7 days after the rejection. A
+  carrier request for that number in those 7 days is a corrected request: it matches this row (the CRM acceptance
+  stands), the row's `attempt` goes up by one, the new Telnyx order id replaces the old one (the old stays in
+  `port_out_events`), and it goes through `received` and the checks again. With no corrected request after 7 days the
+  row ends as `rejected_closed`; a later move needs a new CRM request. A rejected request that was never accepted (it
+  started as `received_unrequested`) gets no 7 days: it ends as `rejected_closed` at once, and a later carrier request
+  for that number is a new `received_unrequested` row.
 - `auto_approved` must never happen (D-99). It is its own state so reports never say "we approved" when Telnyx did
   (`NN-11`), and it raises a Sev2 alert.
 - `unknown` follows `ARC-4`: a lost answer is reconciled with `GET /v2/portouts/{id}` before any retry. It is never
@@ -316,10 +326,33 @@ defense: a thief who only fools a carrier is rejected, because no accepted reque
   staff. **A lost PIN means making a new one**, which replaces it at Telnyx.
 - **Stored only as a hash.** The database keeps a salted hash, the last change time and who changed it, never the
   PIN (`NN-2`, `SEC-1`). If Telnyx tells us the attempted PIN, we compare hashes; Telnyx's own check is the main gate.
-- **Set before it is shown.** The PIN is shown only after Telnyx confirms it was set. While `port_out_live` is off, a
-  Zella Voice person sets it in the Telnyx portal by hand and records "set" in the admin. Only then can the owner view
-  it once (a dry run never shows a PIN that doesn't work, `NN-11`). How a person types a PIN into the portal without
-  seeing it is a detail for PR 4; until the API path exists, the person who sets it must not be able to keep it.
+- **How the PIN gets from the server to Telnyx and to the owner (the handoff).** A hash can't be turned back into
+  digits, so between making the PIN and the owner's one view the digits live in one place only: a short-lived
+  encrypted secret in the database vault (`SEC-1`), one per number, server only, never in a table a person or worker
+  can read, never logged (`PRV-7`), never in a work item, audit row or alert.
+  1. Making the PIN writes its salted hash to `port_out_pins` and its encrypted copy to the vault, and queues the "set
+     PIN" work item, which carries only a reference, never the digits.
+  2. The port-out worker's claim hands that one item's digits to the worker inside the claim answer (server only,
+     `SEC-7`); the worker sends them to Telnyx and reports. It keeps nothing: no log line, no stored run data
+     (`AUT-10`).
+  3. When Telnyx confirms the PIN is set, the encrypted copy is kept **24 hours** for the owner's one view.
+  4. `zella_port_out_pin_issue` returns the digits once and deletes the encrypted copy in the same transaction. If the
+     owner doesn't view it within 24 hours, or the "set PIN" item ends without Telnyx confirming it (dead letter, or an
+     `unknown` reconciled as not set), the copy is deleted and the owner makes a new PIN. A new PIN deletes the old
+     copy first.
+  5. A staff renewal for an owner who can't sign in (section 5.2) uses the same copy: the one-time link in the owner's
+     email shows it once and deletes it.
+- **Set before it is shown.** The PIN is shown only after Telnyx confirms it was set (a dry run never shows a PIN that
+  doesn't work, `NN-11`).
+- **While `port_out_live` is off (the manual path): open, owner to decide.** A person setting the PIN in the Telnyx
+  portal has to type the digits, and D-98 says nobody but the owner ever sees them. The options, for the owner:
+  A. no manual PIN: a port-out that needs a new PIN waits for the API path (PR 4, `port_out_live` on), and until then
+  the number keeps the PIN it has at Telnyx; B. one exception to D-98: a Zella Voice person sees the digits once on a
+  one-time admin reveal (a second person approves, audited without the digits, the reveal deletes nothing the owner
+  still needs), types them into the portal and records "set"; C. the PIN is made in the Telnyx portal by the person,
+  who enters it once into the admin form, which stores it in the vault copy above and never shows it again (the person
+  still saw it once). Recommendation: **B**: the smallest exception, approved by a second person, audited, and only
+  until the API path exists. Until the owner decides, the manual path is not built.
 
 ### 5.2 Who can see or reset the PIN
 
@@ -426,13 +459,14 @@ withdrawn. This replaces "released 30 days after cancellation" in REQ-BIL-50.
   so a number "released" in the admin keeps costing money and stays reachable at Telnyx. PR 5 makes it queue the same
   Telnyx release work item, behind the same switch (off by default), so every release path ends at Telnyx.
 - **The hold.** A number whose port-out is `requested`, `verifying`, `accepted`, `received`, `checking`, `authorizing`,
-  `authorized`, `auto_approved`, `rejected_pending` or `unknown` when the cancellation takes effect is **not
+  `authorized`, `auto_approved`, `rejected_pending`, `unknown` or `rejected` (in its 7 days) when the cancellation takes effect is **not
   released**. It stays reachable on the business's number until the port ends:
   - `completed`: nothing to release (the number is no longer ours); the record says "ported out";
   - `withdrawn`, `refused` or `carrier_cancelled`: released at once;
   - `rejected`: the number is kept **7 days** so the business can fix the details (for example a PIN typo), then it is
     released (confirmed by the owner, 5 Dec 2026). **A corrected carrier request in those 7 days holds the number
-    again until that port finishes** (owner decision, 5 Dec 2026).
+    again until that port finishes** (owner decision, 5 Dec 2026): the same row goes back to `received` (section
+    4.3), so the hold above applies again. The release runs when the row reaches `rejected_closed`.
 - **Reactivation.** A business that comes back (E7) after its numbers were released does not get them back
   automatically: a released number may already be gone at Telnyx. It gets a new number, or asks Zella Voice to buy
   the old one back if it is still free.
@@ -512,11 +546,11 @@ withdrawn. This replaces "released 30 days after cancellation" in REQ-BIL-50.
 
 | Piece | Kind | What it holds or does |
 |---|---|---|
-| `port_out_requests` | tenant-owned table (`TEN-10`): `business_id` not null; `(business_id, phone_number_id)` composite foreign key (`TEN-5`); row security on, members of that business read their own, writes only by functions | one row per port-out: number (e164 kept for audit, shown masked), location, state, source (`crm`, `admin_for_owner`, `carrier_unrequested`), who requested and accepted and when, Telnyx order id (a reference, never a key, `VEN-5`), FOC date, rejection code and words, fraud flag, `cancels_plan` (set when it was the last number). One open row per number (partial unique index). Indexes on (business_id, state) and (state, updated_at) (`DB-15`) |
+| `port_out_requests` | tenant-owned table (`TEN-10`): `business_id` not null; `(business_id, phone_number_id)` composite foreign key (`TEN-5`); row security on, members of that business read their own, writes only by functions | one row per port-out: number (e164 kept for audit, shown masked), location, state, source (`crm`, `admin_for_owner`, `carrier_unrequested`), who requested and accepted and when, Telnyx order id (a reference, never a key, `VEN-5`), FOC date, rejection code and words, fraud flag, `cancels_plan` (set when it was the last number). `attempt` (starts at 1, up by one for each corrected carrier request) and `hold_until` (set at a rejection). One open row per number (partial unique index; a `rejected` row counts as open until `rejected_closed`). Indexes on (business_id, state) and (state, updated_at) (`DB-15`) |
 | `port_out_events` | tenant-owned, append-only (`SCL-3`) | every Telnyx event and every step, deduplicated by the provider's event id (unique), stored before acting (`VEN-3`); no PIN, no full phone numbers in free text |
 | `port_out_verifications` | tenant-owned, append-only, row security on, no member reads (support records) | one row per verification step: request, method (`phone`, `email`), who called or which owner clicked, which record number was called (source and last 4 digits), when, outcome (`verified`, `unreachable`, `did_not_ask`, `confirmed_by_email`, `not_me_by_email`), the reason the business gave or "prefer not to say". Index on (business_id, request) |
 | `port_out_confirm_links` | tenant-owned, server only, row security on, no grants | one row per confirmation link: request, owner it was sent to, token hash (never the token), purpose `port_out_confirm`, sent, expires (48 hours, confirmed), opened, used and voided times. Unique on the hash; index on (request) and (expires_at) for the job |
-| `port_out_pins` | tenant-owned, server only | per number: salted hash, set time, set by, Telnyx confirmation state. Never the PIN |
+| `port_out_pins` | tenant-owned, server only | per number: salted hash, set time, set by, Telnyx confirmation state, and a reference to the short-lived encrypted copy in the database vault while one exists (section 5.1). Never the PIN |
 | `port_out_actions` | work items (`ARC-4`) | authorize, reject, set PIN, fetch status, remove from Vapi: status, due, attempts, claim token and timeout, `unknown` with reconcile |
 | `number_releases` | tenant-owned record, kept as an audit record (`PRV-4`) | one row per released number: number, business, reason (`cancelled`, `admin`), released time, state (`queued`, `held_port_out`, `dry_run`, `released`, `ported_out`, `failed`), Telnyx outcome; the work item for the Telnyx call is in the same table or a linked queue (`ARC-4`) |
 | Unmapped port-out events | existing quarantine pattern, platform-owned | events for numbers no business owns (`TEN-12`) |
@@ -534,7 +568,7 @@ Functions (every privileged one pins `search_path` and checks the caller first, 
 | `zella_port_out_confirm_due(limit)` | server only, database job created off | sends the 24-hour reminder with a new link, puts the final phone call on Today, ends requests with no call or click as `expired` after 7 days (confirmed) |
 | `zella_admin_port_out_accept(request)` | admin with `telephony.manage`, never the person who created it | used only for a team-created request after a verified call; queues "set PIN" |
 | `zella_admin_port_out_refuse(request, reason)` | `telephony.manage` plus a second person | written reason; never a billing reason (D-100) |
-| `zella_port_out_pin_issue(request, last4)` | business owner, fresh two step sign in | returns the PIN once, only after Telnyx confirms (`PIN_PENDING` until then); a second call makes a new PIN |
+| `zella_port_out_pin_issue(request, last4)` | business owner, fresh two step sign in | returns the PIN once, only after Telnyx confirms (`PIN_PENDING` until then), from the vault copy, which it deletes in the same transaction; after 24 hours the copy is gone and it answers `PIN_EXPIRED` (make a new PIN); a second call makes a new PIN |
 | `zella_admin_port_out_pin_renew(request, ticket, reason)` | `telephony.manage`; a second person approves | the PIN goes only to the owner's verified email |
 | `zella_port_out_withdraw(request)` | business owner | until a carrier request arrives |
 | `zella_port_out_not_me(request)` | owners and admins of that business | fraud flag, urgent platform alert |
@@ -569,7 +603,8 @@ Switches (all default **off**, a dry run recorded while off, `ARC-8`, `NN-3`):
   signature checked first (`SEC-11`), then `zella_port_out_confirm_link_preview` (GET shows the page, changes nothing)
   or `zella_port_out_confirm_link_use` (POST from the Confirm or "This wasn't me" button). It follows the
   `continue-plan` pattern (preview, then one action) with its own secret; plain errors only (`SEC-14`).
-- **Port-out worker:** claim, call Telnyx once (authorize, reject, set PIN, read status), report. A timeout on every
+- **Port-out worker:** claim, call Telnyx once (authorize, reject, set PIN, read status), report. For "set PIN" the
+  claim answer carries that item's digits (section 5.1); the worker never logs or stores them. A timeout on every
   call (`BE-3`); retries and back-off are the database's (`AUT-2`). Recommended inside `owner-provision-business`, like
   number orders (PO9, still open).
 
@@ -675,6 +710,9 @@ On the isolated Postgres only, stubbed Telnyx (`QA-1`):
   only; business B's staff and members can't read A's verification rows.
 - **D-98:** only the owner gets the PIN; it is returned once; a second call makes a new PIN; only a hash is stored;
   admin, manager, staff and viewer refused; a staff renewal needs a second person and never shows the PIN.
+- **The PIN handoff:** no table, work item, audit row, log or alert holds the digits; the vault copy is deleted by the
+  owner's one view, after 24 hours, when the "set PIN" item ends unconfirmed, and by a new PIN; a view after 24 hours
+  answers `PIN_EXPIRED`; the worker's claim of another business's item is refused (`TENANT_MISMATCH`).
 - **D-99:** escalation before 4 business hours, in the business's time zone (`DB-10`).
 - **D-100:** read only, unpaid and suspended businesses can request, get accepted and be approved; a refusal with a
   billing reason is refused; the balance appears in the admin read only.
@@ -685,7 +723,7 @@ On the isolated Postgres only, stubbed Telnyx (`QA-1`):
   `authorized`.
 - **Idempotency:** the same Telnyx event twice changes nothing; a retried authorize is never sent twice.
 - **D-102:** a cancellation taking effect releases every number without an open port in the same transaction; a
-  number with an open port is held, released at once when the port is withdrawn, refused or cancelled, and 7 days after a rejection unless a corrected carrier request arrives, which holds it until that port finishes; a ported
+  number with an open port is held, released at once when the port is withdrawn, refused or cancelled, and 7 days after a rejection unless a corrected carrier request arrives, which holds it until that port finishes (the same row back in `received` with `attempt` 2, released only at `rejected_closed` or when that port ends, never a second open row); a ported
   number is not released; a cancellation without the "I understand" tick is refused; with `number_release_live` off,
   a dry run is recorded and Telnyx is never called; the admin button queues a Telnyx release; records survive the
   purge.
