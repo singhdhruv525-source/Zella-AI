@@ -42,17 +42,41 @@ switch true
 [ "$(autos stopped)" -ge 2 ] && ok "each check is counted as stopped" || bad "count stopped"
 [ "$(sms "$B")" != message_only ] && [ "$(only "$B")" = f ] && ok "another business isn't affected" || bad "B"
 [ "$(only "$C")" = t ] && [ "$(sms "$C")" = message_only ] && ok "a business in message only still is" || bad "C"
+# CodeAnt on #682: a business both in message only and stopped for payment still has each check counted
+q "insert into public.subscriptions (business_id, status, past_due_since) values ('$C', 'past_due', now() - interval '1 hour')" > /dev/null
+CB=$(q "select coalesce((select counts #>> '{stopped,automations}' from public.payment_stop_events where business_id = '$C'), '0')")
+[ "$(only "$C")" = t ] && [ "$(q "select coalesce((select counts #>> '{stopped,automations}' from public.payment_stop_events where business_id = '$C'), '0')")" = "$((CB + 1))" ] \
+  && ok "in message only and stopped: still refused, and the check is counted for the payment stop" || bad "both: $(q "select counts::text from public.payment_stop_events where business_id = '$C'")"
 [ "$(state "$MA" paused)" = true ] && [ -n "$(state "$MA" since)" ] && ok "its member reads the pause and since when (any role)" || bad "state on"
 [ "$(state "$MB" paused)" = NOT_ALLOWED ] && ok "another business's member can't read it (TEN-3)" || bad "state other"
+# main for #683's banner words: the reason, from the one check, to the business's own members only (TEN-3)
+# D-152 (owner): staff, managers and viewers of a paused business see no billing details: the pause, never its reason;
+# owners and admins (and Zella Voice admins) get the reason
+for r in owner admin manager viewer; do
+  q "insert into auth.users (id, email, invited_at) select gen_random_uuid(), '$r@aiphone.test', now() where not exists (select 1 from auth.users where email = '$r@aiphone.test');
+     insert into public.business_members (business_id, user_id, role, status) select '$A', id, '$r', 'active' from auth.users where email = '$r@aiphone.test' on conflict do nothing" > /dev/null || bad "seed $r"
+done
+uid() { q "select id from auth.users where email = '$1@aiphone.test'"; }
+[ "$(state "$MA" paused)/$(state "$MA" reason)" = "true/" ] && ok "staff: paused, no reason (D-152)" || bad "staff reason: $(state "$MA" reason)"
+R=""; for r in manager viewer; do R="$R$(state "$(uid $r)" paused)/$(state "$(uid $r)" reason);"; done
+[ "$R" = "true/;true/;" ] && ok "manager and viewer: paused, no reason (D-152)" || bad "manager/viewer: $R"
+[ "$(state "$(uid owner)" reason)|$(state "$(uid admin)" reason)" = "past_due|past_due" ] && ok "owner and admin read the reason (past_due) while paused" || bad "owner/admin reason: $(state "$(uid owner)" reason)|$(state "$(uid admin)" reason)"
+[ "$(state "$MB" reason)" = NOT_ALLOWED ] && ok "a member of another business never gets this business's reason" || bad "reason other: $(state "$MB" reason)"
 [[ "$("${P[@]}" -c "set role anon" -c "select public.zella_payment_stop_state('$A')" 2>&1)" == *"permission denied"* ]] && ok "signed out can't" || bad "anon"
 [[ "$("${P[@]}" -c "set role authenticated" -c "select public.zella_message_only('$A')" 2>&1)" == *"permission denied"* ]] && ok "zella_message_only stays server only" || bad "mo grants"
 # paid
 q "update public.subscriptions set status = 'active', past_due_since = null where business_id = '$A'" > /dev/null
 [ "$(only "$A")" = f ] && [ "$(sms "$A")" != message_only ] && [ "$(state "$MA" paused)" = false ] && ok "paid: automations run again at once" || bad "paid"
+[ "$(state "$(uid owner)" reason)" = "" ] && ok "paid: no reason given once it isn't paused" || bad "reason after paid: $(state "$(uid owner)" reason)"
 # rollback
 switch false
 [[ "$("${P[@]}" -f "$REPO/sql/rollback/zella_payment_stop_rollback.sql" 2>&1)" == *ROLLBACK_IN_USE*zella_message_only* ]] && ok "R12a's rollback refuses while zella_message_only asks its check" || bad "R12a rb"
 [[ "$("${P[@]}" -c "set default_transaction_isolation = 'repeatable read'" -f "$RB" 2>&1)" == *ISOLATION_REQUIRED* ]] && [ "$(mo)" = "$M1" ] && ok "rollback refuses repeatable read" || bad "rb iso"
+# CodeAnt on #676, the same rule for every part: never rolled back while the stop is switched on (the switch would
+# report enforcement this part no longer gives); under the switch's own lock
+SW0=$(mo); switch true
+[[ "$("${P[@]}" -f "$RB" 2>&1)" == *ROLLBACK_SWITCH_ON* ]] && [ "$(mo)" = "$SW0" ] && ok "rollback refuses while the stop is switched on, changing nothing" || bad "rollback while on"
+switch false
 "${P[@]}" -f "$RB" > /dev/null 2>&1 && [ "$(mo)" = "$LS" ] && [ "$(q "select provolatile::text || has_function_privilege('authenticated', 'public.zella_message_only(uuid)', 'execute')::text from pg_proc where proname = 'zella_message_only'")" = sfalse ] \
   && [ "$(q "select to_regprocedure('public.zella_payment_stop_state(uuid)') is null")" = t ] && ok "rollback restores live switches' version exactly (stable, server only) and drops the state read" || bad "rb $(mo)"
 "${P[@]}" -f "$RB" > /dev/null 2>&1 && [ "$(mo)" = "$LS" ] && ok "rollback twice" || bad "rb twice"

@@ -35,6 +35,12 @@ q "insert into auth.users (id, email, invited_at) values ('$MEM', 'member@aiphon
 [ "$(fns)" = 0 ] && [ "$(setting)" = none ] && ok "before: no switch, no check, nothing records a stop" || bad "before"
 [[ "$("${P[@]}" -c "set default_transaction_isolation = 'repeatable read'" -f "$F" 2>&1)" == *ISOLATION_REQUIRED* ]] && [ "$(fns)" = 0 ] \
   && ok "refuses to run at repeatable read, changing nothing" || bad "isolation"
+# CodeAnt on #671 (P1): a payment_stop_live already set true before the switch exists (never approved by two owners)
+# stops the first install, changing nothing, instead of becoming an enforced stop
+q "insert into public.platform_settings (key, value) values ('payment_stop_live', 'true'::jsonb)" > /dev/null || bad "preset seed"
+[[ "$("${P[@]}" -f "$F" 2>&1)" == *SWITCH_PRESET* ]] && [ "$(fns)" = 0 ] && [ "$(q "select count(*) from public.live_switch_catalog where key = 'payment_stop_live'")" = 0 ] \
+  && ok "a payment_stop_live already true before the first install stops it, changing nothing" || bad "preset accepted: $(fns)"
+q "delete from public.platform_settings where key = 'payment_stop_live'" > /dev/null
 "${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(fns)" = 2 ] && ok "applies" || { bad "apply: $("${P[@]}" -f "$F" 2>&1 | grep -m1 ERROR)"; finish; exit 1; }
 M1=$(mds)
 "${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(mds)" = "$M1" ] && [ "$(q "select count(*) from public.live_switch_catalog where key = 'payment_stop_live'")" = 1 ] \
@@ -80,8 +86,12 @@ srv "select public.zella_live_switch_decide('${U}2', '$ID', true, 'ON', 'Partner
 # paying ends it at once; a new failure is a new stop
 q "update public.subscriptions set status = 'active', past_due_since = null where business_id = '$A'" > /dev/null
 [ "$(stop "'$A'" stopped)" = false ] && [ "$(note "$A" calls)" = false ] && ok "paid: not stopped at once, nothing more recorded" || bad "paid"
+# CodeAnt on #671: the record says the stop is over (ended_at, set by the first check after it), its counts kept
+[ "$(q "select (ended_at is not null)::text || '|' || mode || '|' || (counts -> 'stopped' ->> 'calls') from public.payment_stop_events where business_id = '$A'")" = "true|stopped|1" ] \
+  && ok "paid: the record is marked ended, its counts kept as history" || bad "ended: $(q "select coalesce(ended_at::text, 'null') from public.payment_stop_events where business_id = '$A'")"
 q "update public.subscriptions set status = 'past_due', past_due_since = now() where business_id = '$A'" > /dev/null
-[ "$(note "$A" writes)" = true ] && [ "$(rec "$A")" = 'stopped|past_due|{"stopped": {"writes": 1}}' ] && ok "a new failed payment starts a new record" || bad "new stop $(rec "$A")"
+[ "$(note "$A" writes)" = true ] && [ "$(rec "$A")" = 'stopped|past_due|{"stopped": {"writes": 1}}' ] && [ "$(q "select ended_at is null from public.payment_stop_events where business_id = '$A'")" = t ] \
+  && ok "a new failed payment starts a new record, open again" || bad "new stop $(rec "$A")"
 
 # rollback
 [[ "$("${P[@]}" -f "$RB" 2>&1)" == *ROLLBACK_SWITCH_ON* ]] && [ "$(fns)" = 2 ] && ok "rollback refuses while the switch is on" || bad "rollback while on"
@@ -91,6 +101,17 @@ q "create function public.zella_test_uses_stop(b uuid) returns jsonb language sq
 [[ "$("${P[@]}" -f "$RB" 2>&1)" == *ROLLBACK_IN_USE*zella_test_uses_stop* ]] && [ "$(fns)" = 2 ] && ok "rollback refuses while another function still asks the check (later R12 parts first)" || bad "in use"
 q "drop function public.zella_test_uses_stop(uuid)" > /dev/null
 [[ "$("${P[@]}" -c "set default_transaction_isolation = 'repeatable read'" -f "$RB" 2>&1)" == *ISOLATION_REQUIRED* ]] && [ "$(fns)" = 2 ] && ok "rollback refuses repeatable read" || bad "rb isolation"
+# CodeAnt on #671: a request to turn the switch on, still open in another session while the rollback runs, can't outlive
+# the switch: the rollback takes the switch's own lock, waits for that request, then refuses
+"${P[@]}" -c "begin" -c "set role service_role" -c "select public.zella_live_switch_request_on('${U}1', 'payment_stop_live', null, 'Race with the rollback') is not null" -c "select pg_sleep(3)" -c "commit" > /dev/null 2>&1 &
+RACE=$!; sleep 1
+RBOUT=$("${P[@]}" -f "$RB" 2>&1); wait $RACE
+OPEN=$(q "select count(*) from public.live_switch_requests where switch_key = 'payment_stop_live' and status = 'requested' and expires_at > now()")
+CAT=$(q "select count(*) from public.live_switch_catalog where key = 'payment_stop_live'")
+[[ "$RBOUT" == *ROLLBACK_REQUEST_WAITING* ]] && [ "$CAT/$(fns)" = "1/2" ] \
+  && ok "a request made while the rollback runs: the rollback waits for it and refuses, the switch kept (no request outlives its switch)" || bad "race: catalog $CAT open $OPEN fns $(fns): $(echo "$RBOUT" | grep -m1 ERROR)"
+srv "select public.zella_live_switch_off('${U}1', 'payment_stop_live', null, 'OFF', 'Race over')" > /dev/null
+[ "$(q "select count(*) from public.live_switch_requests where switch_key = 'payment_stop_live' and status = 'requested'")" = 0 ] || bad "race request still open"
 "${P[@]}" -f "$RB" > /dev/null 2>&1 && [ "$(fns)" = 0 ] && [ "$(setting)" = none ] && [ "$(q "select count(*) from public.live_switch_catalog where key = 'payment_stop_live'")" = 0 ] \
   && [ "$(q "select count(*) from public.payment_stop_events")" = 2 ] && ok "rollback removes the switch and functions, keeps the records it has" || bad "rollback $(fns) $(setting)"
 "${P[@]}" -f "$RB" > /dev/null 2>&1 && [ "$(fns)" = 0 ] && ok "rollback twice" || bad "rollback twice"

@@ -41,7 +41,7 @@ do $$
 declare f record;
   want constant jsonb := '{
     "public.zella_payment_stop(uuid)": "4ee94156889eee3793d870e53dcabb94",
-    "public.zella_payment_stop_note(uuid,text)": "da5297a3cd487f7c10fc9b010d2a1f09"
+    "public.zella_payment_stop_note(uuid,text)": "72b0acfbc261b987e0bea44ff338b020"
   }';
 begin
   for f in select key as sig, value #>> '{}' as md from jsonb_each(want) loop
@@ -50,8 +50,12 @@ begin
     end if;
   end loop;
   if to_regprocedure('public.zella_payment_stop_guard()') is not null
-     and md5(pg_get_functiondef(to_regprocedure('public.zella_payment_stop_guard()'))) <> 'a0644a5ad98e4de7c0f2a9dc41c32aa1' then
+     and md5(pg_get_functiondef(to_regprocedure('public.zella_payment_stop_guard()'))) <> '74c1b6b0d2a9551254a6517972014ffa' then
     raise exception 'VERSION_MISMATCH: public.zella_payment_stop_guard() exists and is not this file''s version';
+  end if;
+  if to_regprocedure('public.zella_owner_set_fallback_number(uuid,text)') is not null
+     and md5(pg_get_functiondef(to_regprocedure('public.zella_owner_set_fallback_number(uuid,text)'))) <> '146dab13d15c1817fb0d263c7e7e7366' then
+    raise exception 'VERSION_MISMATCH: public.zella_owner_set_fallback_number(uuid,text) exists and is not this file''s version';
   end if;
 end $$;
 
@@ -268,13 +272,25 @@ end $$;
 
 create or replace function public.zella_payment_stop_guard() returns trigger
 language plpgsql security definer set search_path = public as $$
-declare v_new jsonb; v_old jsonb; v_business uuid; v jsonb; v_ctx text;
+declare v_new jsonb; v_old jsonb; v_business uuid; v_dest uuid; v jsonb; v_ctx text;
   v_optout constant text[] := array['do_not_call', 'do_not_sms', 'do_not_email', 'do_not_contact', 'email_suppressed_at',
                                     'email_suppressed_reason', 'updated_at'];
   v_own constant text[] := array['accepts_work', 'away_until', 'sms_alerts'];
 begin
   -- a write a trigger makes for another write follows that write's answer
   if pg_trigger_depth() > 1 then return coalesce(new, old); end if;
+  -- an invitation sent or sent again by the server key (staff-invite: zella_staff_invite_finalize, _resend) is refused
+  -- while the business is stopped, like a member's own invitation (D-132; owner, 5 Dec 2026)
+  if tg_table_name = 'business_invitations' and tg_op <> 'DELETE' then
+    get diagnostics v_ctx = pg_context;
+    if v_ctx ~ 'function (public\.)?(zella_staff_invite_resend|zella_staff_invite_finalize)\(' then
+      v := public.zella_payment_stop_note(new.business_id, 'writes');
+      if (v ->> 'enforced')::boolean then
+        raise exception 'PAYMENT_REQUIRED' using detail = 'The plan payment failed; nothing can be added or changed until it is paid.';
+      end if;
+      return new;
+    end if;
+  end if;
   -- only a member's own session: never the server key (AI receptionist, webhooks, workers) or a signed out caller
   if auth.uid() is null or coalesce(auth.jwt() ->> 'role', '') <> 'authenticated' then return coalesce(new, old); end if;
   -- never Zella Voice admins
@@ -297,26 +313,77 @@ begin
       if v_old ->> 'user_id' = auth.uid()::text and v_new - v_own = v_old - v_own then return new; end if;
     end if;
   end if;
-  -- writes inside the consent and data request functions stay allowed (NN-8, PRV-5)
+  -- writes inside these functions stay allowed: consent and data requests (NN-8, PRV-5); the app's own offboarding,
+  -- which checks its caller (an owner or admin of that business) and suspends the member, stops their new work and
+  -- releases their open work (D-124, D-132; CodeAnt on #676); and, by the owner's decisions of 5 Dec 2026, what only
+  -- takes access away or keeps calls reaching a person: cancelling a pending invitation, disconnecting a calendar, a
+  -- store or the business email, accepting an invitation sent before the stop (the new member's own writes are refused
+  -- like everyone's), and changing only the fallback number (zella_owner_set_fallback_number, below)
   get diagnostics v_ctx = pg_context;
-  if v_ctx ~ 'function (public\.)?(zella_consent_record|zella_consent_revoke|zella_record_consent|zella_unsubscribe_email|zella_log_data_rights_request|zella_fulfil_data_rights_request|zella_reject_data_rights_request|zella_erase_customer)\(' then
+  if v_ctx ~ 'function (public\.)?(zella_consent_record|zella_consent_revoke|zella_record_consent|zella_unsubscribe_email|zella_log_data_rights_request|zella_fulfil_data_rights_request|zella_reject_data_rights_request|zella_erase_customer|zella_offboard_member|zella_cancel_invitation|zella_calendar_disconnect|zella_store_disconnect|zella_business_email_disconnect|zella_accept_my_invitations|zella_accept_staff_invitations|zella_owner_set_fallback_number)\(' then
     return coalesce(new, old);
   end if;
+  -- counted for a dry run; a refused write rolls back with its count, so while enforced writes are refused, not counted
+  -- (calls and automations, never refused by an error, are; CodeAnt on #676)
   v := public.zella_payment_stop_note(v_business, 'writes');
   if (v ->> 'enforced')::boolean then
     raise exception 'PAYMENT_REQUIRED' using detail = 'The plan payment failed; nothing can be added or changed until it is paid.';
+  end if;
+  -- an update that moves the row to another business is checked against that business too, so a member of both can't
+  -- add to a stopped business by moving a row into it; again only when the caller is a member of the destination, so a
+  -- non-member still gets row security's answer and learns nothing (CodeAnt on #676)
+  if tg_op = 'UPDATE' then
+    v_dest := (v_new ->> case when tg_table_name = 'businesses' then 'id' else 'business_id' end)::uuid;
+    if v_dest is not null and v_dest is distinct from v_business and public.zella_is_member(v_dest) then
+      v := public.zella_payment_stop_note(v_dest, 'writes');
+      if (v ->> 'enforced')::boolean then
+        raise exception 'PAYMENT_REQUIRED' using detail = 'The plan payment failed; nothing can be added or changed until it is paid.';
+      end if;
+    end if;
   end if;
   return coalesce(new, old);
 end $$;
 revoke all on function public.zella_payment_stop_guard() from public, anon, authenticated, service_role;
 
+-- the fallback number on its own (owner, 5 Dec 2026): during a payment stop it is what keeps calls reaching a person
+-- (D-76), so the business's owners and admins can change it, and only it, at any time. A phone number only, never one
+-- that rings back into Zella Voice (the call would loop, as the call gate checks). Audited without the number (DB-13).
+create or replace function public.zella_owner_set_fallback_number(p_business_id uuid, p_number text) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare v_cfg uuid; v_new text;
+begin
+  if auth.uid() is null or not exists (select 1 from public.business_members m where m.business_id = p_business_id
+       and m.user_id = auth.uid() and m.status = 'active' and m.role in ('owner', 'admin')) then
+    raise exception 'NOT_ALLOWED';
+  end if;
+  v_new := public.zella_normalize_e164(nullif(btrim(coalesce(p_number, '')), ''));
+  if v_new is null or length(btrim(p_number)) > 40 then raise exception 'INVALID_FALLBACK_NUMBER'; end if;
+  if public.zella_business_for_number(v_new, null, null) is not null then raise exception 'FALLBACK_LOOPS'; end if;
+  select cfg.id into v_cfg from public.ai_agents ag join public.ai_agent_configs cfg on cfg.agent_id = ag.id
+   where ag.business_id = p_business_id and ag.is_default limit 1 for update of cfg;
+  if v_cfg is null then raise exception 'NO_RECEPTIONIST'; end if;
+  update public.ai_agent_configs set escalation_rules = coalesce(escalation_rules, '{}'::jsonb) || jsonb_build_object('fallback_number', v_new),
+         updated_at = now() where id = v_cfg;
+  insert into public.audit_logs (business_id, user_id, action, entity_type, new_data)
+  values (p_business_id, auth.uid(), 'receptionist.fallback_number_set', 'ai_agent_config', jsonb_build_object('changed', true));
+  return jsonb_build_object('fallback_number', v_new);
+end $$;
+revoke all on function public.zella_owner_set_fallback_number(uuid, text) from public, anon;
+grant execute on function public.zella_owner_set_fallback_number(uuid, text) to authenticated, service_role;
+
 do $$
-declare t text;
+declare t text; g record;
 begin
   for t in select table_name from public.payment_stop_tables where guarded order by table_name loop
-    if not exists (select 1 from pg_trigger where tgrelid = ('public.' || quote_ident(t))::regclass and tgname = 'zella_payment_stop_guard') then
+    select tg.tgfoid, tg.tgenabled, tg.tgtype into g from pg_trigger tg
+     where tg.tgrelid = ('public.' || quote_ident(t))::regclass and tg.tgname = 'zella_payment_stop_guard';
+    if not found then
       execute format('create trigger zella_payment_stop_guard before insert or update or delete on public.%I
                       for each row execute function public.zella_payment_stop_guard()', t);
+    -- an existing one counts only if it is this guard, enabled, before insert, update and delete, for each row
+    -- (tgtype 31 = row 1 + before 2 + insert 4 + delete 8 + update 16); anything else stops the file (CodeAnt on #676)
+    elsif g.tgfoid <> 'public.zella_payment_stop_guard()'::regprocedure or g.tgenabled <> 'O' or g.tgtype <> 31 then
+      raise exception 'VERSION_MISMATCH: the zella_payment_stop_guard trigger on public.% is disabled or not this file''s (drop it and run again)', t;
     end if;
   end loop;
 end $$;

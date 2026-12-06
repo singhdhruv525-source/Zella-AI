@@ -5,7 +5,7 @@
 -- request to turn it on waits (ROLLBACK_REQUEST_WAITING) and when a function isn't this file's version
 -- (ROLLBACK_DRIFT), and while another function still asks the check (ROLLBACK_IN_USE: roll back the later R12 parts
 -- first); nothing changes then. Safe to run twice. Read committed only,
--- under the zella_schema_change lock. -- Verify: tests/payment_stop/run.sh.
+-- under the zella_schema_change lock and then the payment_stop_live switch lock (the one the live switch functions take). -- Verify: tests/payment_stop/run.sh.
 begin;
 do $$ begin
   if current_setting('transaction_isolation') <> 'read committed' then
@@ -13,11 +13,15 @@ do $$ begin
   end if;
 end $$;
 select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
+-- the switch's own lock, as zella_live_switch_lock('payment_stop_live', null) takes it, held to the commit: a request,
+-- approval or switch off in flight finishes first and is seen by the checks below, or runs after and finds the switch
+-- gone (CodeAnt on #671). Taken directly, since that function may already be gone on a second run.
+select pg_advisory_xact_lock(hashtextextended('zella_live_switch:payment_stop_live:', 0));
 do $$
 declare f record; v_users text;
   owned constant jsonb := '{
     "public.zella_payment_stop(uuid)": "4ee94156889eee3793d870e53dcabb94",
-    "public.zella_payment_stop_note(uuid,text)": "da5297a3cd487f7c10fc9b010d2a1f09"
+    "public.zella_payment_stop_note(uuid,text)": "72b0acfbc261b987e0bea44ff338b020"
   }';
 begin
   for f in select key as sig, value #>> '{}' as want from jsonb_each(owned) loop
