@@ -19,7 +19,7 @@ const { handle, resetApplyThrottle } = await import("./index.ts");
 
 // the database stand in: what the owner functions and the server functions answer
 type Answer = Record<string, unknown> | Error | null;
-type Db = { checkout: Record<string, unknown> | null; payment: Record<string, unknown>; start?: Record<string, unknown> | Error;
+type Db = { checkout: Record<string, unknown> | null; payment: Record<string, unknown>; start?: Record<string, unknown> | Error; notOwner?: boolean;
   invoice?: Answer; invoiceStart?: Answer; refs?: Answer; packAct?: Answer; pack?: Answer; prefill?: unknown; autopay?: AutoPay;
   limited?: boolean; noMigration?: boolean; reopened?: Record<string, unknown>[]; checkoutAutopay?: unknown[]; hosted?: string[]; expired?: string[];
   startSeq?: Record<string, unknown>[]; packBuys?: Record<string, unknown>[]; cardChecks?: Record<string, unknown>[];
@@ -67,6 +67,7 @@ globalThis.fetch = async (input: Request | URL | string, init?: RequestInit) => 
   if (fn === "zella_billing_checkout_autopay") { (db.checkoutAutopay ??= []).push(args); return json(null); }
   if (fn === "zella_billing_checkout_use_hosted") { (db.hosted ??= []).push(args.p_checkout_id); return json(true); }
   if (fn === "zella_billing_address_prefill") return json(db.prefill ?? null);
+  if (fn === "zella_owner_billing_access" && db.notOwner) return json({ message: "NOT_ALLOWED" }, 400);
   if (fn === "zella_owner_billing_access") return json({ business_id: BIZ, payments_live: true, app_base_url: "https://app.example.test" });
   if (fn === "zella_owner_pack_act_start") return answer(db.packAct);
   if (fn === "zella_owner_pack_status") return answer(db.pack);
@@ -745,6 +746,16 @@ Deno.test("a checkout refused before Stripe is released: consent mismatch and a 
   const order = calls.map((c) => c.fn).filter((f) => f === "zella_billing_checkout_hold" || f === "zella_owner_billing_checkout_start");
   assertEquals(order, ["zella_billing_checkout_hold", "zella_owner_billing_checkout_start"]);
   assertEquals(calls.filter((c) => c.fn === "zella_billing_checkout_hold").map((c) => [c.args, c.as]), [[{ p_business_id: BIZ }, "server"]]);
+  // the owner check comes first (tenant review on #604): someone who is not the business's owner never takes a hold on it
+  db = { checkout: openRow(sess.id), payment: {}, start: { checkout_id: CHECKOUT, status: "preparing", ...START_FIGURES }, notOwner: true };
+  calls.length = 0;
+  const stranger = await act(await withConsent({ action: "checkout_start", business_id: BIZ, idempotency_key: "release-key-007" }));
+  assertEquals(stranger.body.code, "NOT_ALLOWED");
+  assert(!calls.some((c) => c.fn === "zella_billing_checkout_hold" || c.fn === "zella_owner_billing_checkout_start"), "no hold and no start for a non-owner");
+  db = { checkout: openRow(sess.id), payment: {}, start: { checkout_id: CHECKOUT, status: "preparing", ...START_FIGURES } };
+  calls.length = 0;
+  await act({ action: "checkout_start", business_id: BIZ, idempotency_key: "release-key-008", consent: true, consent_hash: wrong });
+  assertEquals(calls.map((c) => c.fn).filter((f) => ["zella_owner_billing_access", "zella_billing_checkout_hold"].includes(f)), ["zella_owner_billing_access", "zella_billing_checkout_hold"]);
   // and whatever the end (here a refusal), the request drops its hold last
   assertEquals(calls.at(-1)?.fn, "zella_billing_checkout_unhold");
   assertEquals(calls.filter((c) => c.fn === "zella_billing_checkout_unhold").map((c) => [c.args, c.as]), [[{ p_hold: "hold-token-test" }, "server"]]);

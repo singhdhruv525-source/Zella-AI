@@ -256,6 +256,9 @@ export async function handle(req: Request): Promise<Response> {
       // requests): another request's release then keeps a checkout this one may be continuing (CodeAnt P2 on #604). The
       // hold ends when this request ends (finally, below), or by itself after 15 minutes; without the migration it is
       // null and nothing is held (the release still keeps a checkout another request holds)
+      // the owner check first (TEN-3; tenant review on #604): a hold changes the business's state, so it is taken only for
+      // an owner of that business (the start checks again)
+      await asOwner(url, anon, jwt, "zella_owner_billing_access", { p_business_id: business, p_write: true });
       const hold = await rpc("zella_billing_checkout_hold", { p_business_id: business }).catch(() => null) as string | null;
       try {
         let start = await asOwner(url, anon, jwt, "zella_owner_billing_checkout_start", startArgs) as Record<string, unknown>;
