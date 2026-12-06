@@ -253,6 +253,19 @@ PR=$(resend "${U}3" "$B" "$PW"); wait "$HOLDER"
   && ok "a payment stop that begins while Send again waits is refused under the lock: nothing reopened or counted" || bad "stop during wait: $PR/$(ROW "$PW")"
 q "update public.platform_settings set value = 'false'::jsonb where key = 'payment_stop_live'; delete from public.subscriptions where business_id = '$B'" > /dev/null
 
+# lock order with the business app's Send again for the switch lock too (CodeAnt on #705): the invitation first, then
+# the switch's shared lock. While another request holds the invitation, Send again waits for it without holding the
+# switch lock, so turning the switch off isn't blocked by it
+INV4=$(mk "$A" switchorder@staffmanage.test failed staff)
+"${P[@]}" -c "begin" -c "select 1 from public.business_invitations where id = '$INV4' for update" -c "select pg_sleep(4)" -c "commit" > /dev/null 2>&1 &
+H1=$!; sleep 1
+"${P[@]}" -c "set role service_role" -c "select public.zella_admin_staff_invite_resend('${U}3', '$A', '$INV4', '$REASON')" > /dev/null 2>&1 &
+H2=$!; sleep 1
+[[ "$("${P[@]}" -c "set lock_timeout = '1s'" -c "begin" -c "select pg_advisory_xact_lock(hashtextextended('zella_live_switch:auth_invite_emails_live:', 0))" -c "commit" 2>&1)" != *"lock timeout"* ]] \
+  && ok "Send again takes the invitation before the switch's lock, the business app's order (no deadlock with a switch change)" || bad "switch lock order: Send again holds the switch lock while waiting for the invitation"
+wait "$H1" "$H2"
+[ "$(st "$INV4")" = pending ] && ok "Send again then finishes once the invitation is free" || bad "switch order finish: $(st "$INV4")"
+
 # Cancel
 [ "$(cancel "${U}3" "$A" "$SENT")" = revoked ] && [ "$(st "$SENT")" = revoked ] && ok "cancel: revoked, so its link stops working" || bad "cancel"
 [ "$(q "select count(*) from public.audit_logs where action = 'invitation_revoked' and entity_id = '$SENT' and business_id = '$A' and user_id = '${U}3'

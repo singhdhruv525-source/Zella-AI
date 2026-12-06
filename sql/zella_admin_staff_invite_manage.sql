@@ -13,8 +13,8 @@
 --     PAYMENT_STOP_UNKNOWN when the answer can't be read); RESEND_TOO_SOON within 10 minutes of an email that went
 --     out; ALREADY_INVITED; the plan's seats for a failed or expired one (TEAM_LIMIT_REACHED, checked again under the
 --     business row's lock); the business's shared counters of 20 an hour and 60 a day (TOO_MANY_INVITES) and the
---     email limits (TOO_MANY_EMAILS). Locks in one order with every invitation writer: the invitation, the hour and
---     day counters, the business row. Audit staff_invitation.resend_requested (status before and after, role, reason,
+--     email limits (TOO_MANY_EMAILS). Locks in one order with every invitation writer: the invitation, the switch's
+--     shared lock, the hour and day counters, the business row. Audit staff_invitation.resend_requested (status before and after, role, reason,
 --     by platform_admin). Answer { id, business_id, role, status, expires_at }.
 --   zella_admin_staff_invite_cancel(actor, business, invitation, reason): revoked (as zella_cancel_invitation), so its
 --     link stops working. Audit invitation_revoked (status before, role, reason, by platform_admin).
@@ -46,7 +46,7 @@ select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
 do $$
 declare s text;
   owned constant jsonb := '{
-    "public.zella_admin_staff_invite_resend(uuid,uuid,uuid,text,jsonb)": "4e51ca0ae3a1f96c275bd79843cef176",
+    "public.zella_admin_staff_invite_resend(uuid,uuid,uuid,text,jsonb)": "b0aa345c68acc7f15b5138380b0db43e",
     "public.zella_admin_staff_invite_cancel(uuid,uuid,uuid,text)": "e0980ca5ddd9e79ac99fb364873477c2"
   }';
 begin
@@ -89,10 +89,11 @@ declare v_reason text := btrim(coalesce(p_reason, '')); i public.business_invita
 begin
   if p_actor is null or not coalesce(public.zella_actor_can(p_actor, 'businesses.manage'), false) then raise exception 'NOT_ALLOWED'; end if;
   if length(v_reason) not between 10 and 300 then raise exception 'REASON_REQUIRED'; end if;
-  -- every check first without a lock (a refusal here holds nothing and counts nothing); the locks come after them
-  select * into i from public.business_invitations where id = p_invitation;
-  -- the business that owns the row, never only the one the page named (TEN-3)
-  if i.id is null or i.business_id is distinct from p_business then raise exception 'NOT_FOUND'; end if;
+  -- the invitation first, held, as the business app's Send again does (zella_staff_invite_resend: the invitation, then
+  -- the switch's lock, then the counters), so the two can't deadlock around a switch change (CodeAnt on #705); only the
+  -- business named is looked at (TEN-3), and a refusal below counts nothing
+  select * into i from public.business_invitations where id = p_invitation and business_id = p_business for update;
+  if i.id is null then raise exception 'NOT_FOUND'; end if;
   if i.role = 'owner' then raise exception 'OWNER_NOT_HERE'; end if;
   -- D-173: an Admin invitation the business app made is never sent again from the admin path; nothing changes
   if i.role = 'admin' then raise exception 'ADMIN_OWNER_ONLY'; end if;
@@ -126,12 +127,9 @@ begin
   if i.status in ('failed', 'expired') and not public.zella_entitlement_allows(i.business_id, 'team_members', 1) then
     raise exception 'TEAM_LIMIT_REACHED';
   end if;
-  -- one lock order for every invitation writer: the invitation, then the hour and day counters (as zella_invite_staff and,
-  -- after #722, zella_staff_invite_resend count them), then the business row, as the seat check holds it for every
-  -- writer, so no two paths can deadlock (CodeAnt on #705). The invitation is read again under its lock; a change
-  -- meanwhile is answered, never overwritten
-  select * into x from public.business_invitations where id = i.id for update;
-  if x.status is distinct from i.status or x.invited_at is distinct from i.invited_at or x.business_id is distinct from p_business then raise exception 'CLOSED'; end if;
+  -- one lock order for every invitation writer: the invitation (held above), the switch's shared lock, then the hour
+  -- and day counters (as zella_invite_staff and, after #722, zella_staff_invite_resend count them), then the business
+  -- row, as the seat check holds it for every writer, so no two paths can deadlock (CodeAnt on #705)
   if not public.zella_rate_limit('invite:business:' || i.business_id::text || ':h', 20, 3600)
      or not public.zella_rate_limit('invite:business:' || i.business_id::text || ':d', 60, 86400) then
     raise exception 'TOO_MANY_INVITES';
@@ -191,7 +189,7 @@ grant execute on function public.zella_admin_staff_invite_resend(uuid, uuid, uui
   to service_role;
 
 do $$ begin
-  if md5(pg_get_functiondef('public.zella_admin_staff_invite_resend(uuid,uuid,uuid,text,jsonb)'::regprocedure)) <> '4e51ca0ae3a1f96c275bd79843cef176'
+  if md5(pg_get_functiondef('public.zella_admin_staff_invite_resend(uuid,uuid,uuid,text,jsonb)'::regprocedure)) <> 'b0aa345c68acc7f15b5138380b0db43e'
      or md5(pg_get_functiondef('public.zella_admin_staff_invite_cancel(uuid,uuid,uuid,text)'::regprocedure)) <> 'e0980ca5ddd9e79ac99fb364873477c2' then
     raise exception 'VERSION_MISMATCH: a function after the change is not this file''s version';
   end if;

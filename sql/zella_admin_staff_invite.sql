@@ -56,7 +56,7 @@ do $$
 declare s text; n integer;
   owned constant jsonb := '{
     "public.zella_admin_staff_invite(uuid,uuid,text,text,text,text)": "517993a78448ce4517e48bf7cc62f204",
-    "public.zella_admin_staff_invite_finalize(uuid,uuid,uuid,boolean)": "ed138daceb7113cadefa659cec0efb2f"
+    "public.zella_admin_staff_invite_finalize(uuid,uuid,uuid,boolean)": "0d0b2b5af3646226d4370cca57a8878f"
   }';
 begin
   -- D-150 is a hard gate, not only a written hold: nothing here applies until the failed payment stop check exists
@@ -208,7 +208,9 @@ begin
                    and a.entity_id = i.id and a.action = 'staff_invited' and a.new_data ->> 'by' = 'platform_admin') then
     return 'NOT_ADMIN_INVITATION';
   end if;
-  update public.business_invitations set status = 'sent', auth_user_id = p_auth_user, last_error = null, updated_at = now() where id = i.id;
+  -- the email time is when it went out, not when the invitation was made, so Send again's 10 minute wait starts then
+  -- (an invitation held while emails were off; CodeAnt on #705)
+  update public.business_invitations set status = 'sent', auth_user_id = p_auth_user, invited_at = now(), last_error = null, updated_at = now() where id = i.id;
   insert into public.audit_logs (business_id, user_id, action, entity_type, entity_id, old_data, new_data)
   values (i.business_id, p_actor, 'staff_invitation.sent', 'business_invitation', i.id, jsonb_build_object('status', i.status),
           jsonb_build_object('status', 'sent', 'role', i.role, 'existing_account', coalesce(p_existing_account, false), 'by', 'platform_admin'));
@@ -240,7 +242,7 @@ create unique index if not exists business_invitations_one_open_staff on public.
 
 do $$ begin
   if md5(pg_get_functiondef('public.zella_admin_staff_invite(uuid,uuid,text,text,text,text)'::regprocedure)) <> '517993a78448ce4517e48bf7cc62f204'
-     or md5(pg_get_functiondef('public.zella_admin_staff_invite_finalize(uuid,uuid,uuid,boolean)'::regprocedure)) <> 'ed138daceb7113cadefa659cec0efb2f'
+     or md5(pg_get_functiondef('public.zella_admin_staff_invite_finalize(uuid,uuid,uuid,boolean)'::regprocedure)) <> '0d0b2b5af3646226d4370cca57a8878f'
      or md5(pg_get_functiondef('public.zella_team_capacity_trg()'::regprocedure)) <> 'a282dbdebfd1fdbc1132f8c909d3e609' then
     raise exception 'VERSION_MISMATCH: a function after the change is not this file''s version';
   end if;

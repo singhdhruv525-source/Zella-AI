@@ -237,8 +237,13 @@ APPINV=$(q "insert into auth.users (id, email, invited_at) values ('$APPU', 'app
 [ "$(fin "${U}3" "$APPINV" "$APPU")/$(q "select status || '/' || coalesce(auth_user_id::text, '-') from public.business_invitations where id = '$APPINV'")" = "NOT_ADMIN_INVITATION/pending/-" ] \
   && ok "finalizer: a business app invitation isn't finalized as an admin send; nothing changes" || bad "fin app made: $(fin "${U}3" "$APPINV" "$APPU")"
 q "update public.business_invitations set status = 'revoked' where id = '$APPINV'" > /dev/null
+# the email time is when it went out, not when the invitation was made (CodeAnt on #705): an invitation held for a while
+# (invitation emails off) and emailed later starts the 10 minute Send again wait then
+q "update public.business_invitations set invited_at = now() - interval '30 minutes' where id = '$ID'" > /dev/null
 [ "$(fin "${U}3" "$ID" "$NEWU")" = sent ] && [ "$(q "select status || '/' || auth_user_id from public.business_invitations where id = '$ID'")" = "sent/$NEWU" ] \
   && ok "finalizer: sent, tied to the account of that email" || bad "fin sent"
+[ "$(q "select invited_at > now() - interval '1 minute' from public.business_invitations where id = '$ID'")" = t ] \
+  && ok "finalizer: the email time is set when the email went out, so an immediate Send again waits its 10 minutes" || bad "fin invited_at: $(q "select invited_at from public.business_invitations where id = '$ID'")"
 [ "$(q "select count(*) from public.audit_logs where action = 'staff_invitation.sent' and entity_id = '$ID' and user_id = '${U}3' and business_id = '$A' and new_data ->> 'by' = 'platform_admin'
         and new_data::text not ilike '%staffinvite.test%'")" = 1 ] && ok "finalizer: audited once, by the admin, no email address" || bad "fin audit"
 q "update public.business_invitations set status = 'revoked' where id = '$ID'" > /dev/null

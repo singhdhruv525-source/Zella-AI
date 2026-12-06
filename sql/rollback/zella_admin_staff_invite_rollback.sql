@@ -17,7 +17,7 @@ do $$
 declare s text;
   owned constant jsonb := '{
     "public.zella_admin_staff_invite(uuid,uuid,text,text,text,text)": "517993a78448ce4517e48bf7cc62f204",
-    "public.zella_admin_staff_invite_finalize(uuid,uuid,uuid,boolean)": "ed138daceb7113cadefa659cec0efb2f"
+    "public.zella_admin_staff_invite_finalize(uuid,uuid,uuid,boolean)": "0d0b2b5af3646226d4370cca57a8878f"
   }';
 begin
   for s in select jsonb_object_keys(owned) loop
