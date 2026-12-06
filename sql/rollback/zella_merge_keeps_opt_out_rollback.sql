@@ -24,7 +24,7 @@ begin
   cur := md5(pg_get_functiondef(s::regprocedure));
   select * into a from public.zella_function_archive where migration = 'zella_merge_keeps_opt_out' and signature = s;
   -- the consent write guard and the flag carry (this file's): exactly this file's, or not there at all
-  v_extra_applied := md5(coalesce(pg_get_functiondef(to_regprocedure('public.zella_consent_customer_guard()')), '')) = '4dbe707866192f154156df295fe7bbdd'
+  v_extra_applied := md5(coalesce(pg_get_functiondef(to_regprocedure('public.zella_consent_customer_guard()')), '')) = '3f89b0b95c6c58e6915416dfa2a10f28'
     and md5(coalesce(pg_get_functiondef(to_regprocedure('public.zella_merged_flag_carry()')), '')) = 'c91d6f5123b4f5805a8d9831396097e2'
     and exists (select 1 from pg_trigger where tgrelid = 'public.contact_consents'::regclass and tgname = 'zella_consent_customer_guard' and tgenabled = 'O'
                   and pg_get_triggerdef(oid) = 'CREATE TRIGGER zella_consent_customer_guard BEFORE INSERT OR UPDATE OF customer_id ON public.contact_consents FOR EACH ROW EXECUTE FUNCTION zella_consent_customer_guard()')

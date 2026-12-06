@@ -5,7 +5,7 @@ set -u
 DB="$1"; P=(psql -X -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -d "$DB")
 B=0e540000-0000-0000-0000-0000000000a1; O=0e540000-0000-0000-0000-0000000000e1
 K1=0e540000-0000-0000-0000-000000000011; D1=0e540000-0000-0000-0000-000000000012
-K2=0e540000-0000-0000-0000-000000000021; D2=0e540000-0000-0000-0000-000000000022
+K2=0e540000-0000-0000-0000-000000000021; D2=0e540000-0000-0000-0000-000000000022; C3=0e540000-0000-0000-0000-000000000031
 "${P[@]}" -v ON_ERROR_STOP=1 > /dev/null <<SQL || { echo "FAIL concurrency fixtures"; exit 0; }
 insert into public.businesses (id, name, timezone, is_active, onboarding_status) values ('$B', 'Race', 'UTC', true, 'active');
 insert into auth.users (id, email, email_confirmed_at) values ('$O', 'owner@race.test', now());
@@ -13,7 +13,7 @@ insert into public.profiles (id) values ('$O') on conflict do nothing;
 insert into public.business_members (business_id, user_id, role, status) values ('$B', '$O', 'owner', 'active');
 insert into public.customers (id, business_id, first_name, phone) values
   ('$K1', '$B', 'K1', '+15555550861'), ('$D1', '$B', 'D1', '+15555550862'),
-  ('$K2', '$B', 'K2', '+15555550863'), ('$D2', '$B', 'D2', '+15555550864');
+  ('$K2', '$B', 'K2', '+15555550863'), ('$D2', '$B', 'D2', '+15555550864'), ('$C3', '$B', 'C3', '+15555550865');
 SQL
 merge() {  # $1 keep, $2 drop, $3 seconds to wait first, $4 seconds to hold the transaction open after
   "${P[@]}" > /dev/null 2>&1 <<SQL
@@ -49,3 +49,24 @@ stop "$D2" 0 2 & merge "$K2" "$D2" 0.7 0 & wait
 [ "$(can "$K2")" = f ] && [ "$("${P[@]}" -c "select do_not_sms from public.customers where id = '$K2'")" = t ] \
   && echo "PASS a STOP that the merge waited on is carried to the kept customer, which reads opted out and has do-not-text" \
   || echo "FAIL merge after STOP: can=$(can "$K2") do_not_sms=$("${P[@]}" -c "select do_not_sms from public.customers where id = '$K2'")"
+# 3. two opt-outs for one customer at the same moment (a STOP texted twice): each writes its consent row, then sets the
+#    flag, as zella_record_consent does; the first waits between the two. Neither may deadlock (NN-8: an opt-out never
+#    fails), and the customer ends with do-not-text
+twostop() {  # $1 seconds to wait first, $2 seconds between the consent row and the flag
+  "${P[@]}" 2>&1 <<SQL
+select pg_sleep($1);
+begin;
+insert into public.contact_consents (business_id, customer_id, channel, purpose, status, source, keyword)
+values ('$B', '$C3', 'sms', 'transactional', 'opted_out', 'inbound_sms_keyword', 'STOP');
+select pg_sleep($2);
+update public.customers set do_not_sms = true where id = '$C3';
+commit;
+SQL
+}
+o1=$(mktemp); o2=$(mktemp)
+twostop 0 1.5 > "$o1" & twostop 0.5 0 > "$o2" & wait
+if ! grep -qi "deadlock\|error" "$o1" "$o2" && [ "$("${P[@]}" -c "select count(*) from public.contact_consents where customer_id = '$C3'")" = 2 ] \
+   && [ "$("${P[@]}" -c "select do_not_sms from public.customers where id = '$C3'")" = t ]; then
+  echo "PASS two opt-outs for one customer at the same moment both commit (no deadlock), and the customer has do-not-text"
+else echo "FAIL two opt-outs at once: $(grep -hi "deadlock\|error" "$o1" "$o2" | head -1)"; fi
+rm -f "$o1" "$o2"

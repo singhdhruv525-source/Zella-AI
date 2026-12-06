@@ -94,13 +94,15 @@ begin
 end $$;
 
 -- a consent written while a merge runs, or just after it (CodeAnt P1 on #728; NN-8): every write of a consent row for a
--- customer first takes a share lock on that customer, so it waits for a merge in progress (the merge holds both
+-- customer first takes a key share lock on that customer, so it waits for a merge in progress (the merge holds both
 -- customers for update, then moves their consent: customers first, then consent, the same order here). After the
 -- wait, a row for a customer since merged away goes to the customer it was merged into (in the same business), so a
--- late opt-out always lands on the kept record. The merge's own moves and carried rows meet a current customer and pass
+-- late opt-out always lands on the kept record. The merge's own moves and carried rows meet a current customer and pass.
+-- The lock is FOR KEY SHARE (the foreign key's own): it waits for the merge's FOR UPDATE, but not for another writer
+-- setting a do-not-contact flag, so two opt-outs for one customer at once never deadlock (backend review on #728)
 do $$ begin
   if (to_regprocedure('public.zella_consent_customer_guard()') is not null
-      and md5(pg_get_functiondef(to_regprocedure('public.zella_consent_customer_guard()'))) <> '4dbe707866192f154156df295fe7bbdd')
+      and md5(pg_get_functiondef(to_regprocedure('public.zella_consent_customer_guard()'))) <> '3f89b0b95c6c58e6915416dfa2a10f28')
      or (to_regprocedure('public.zella_merged_flag_carry()') is not null
       and md5(pg_get_functiondef(to_regprocedure('public.zella_merged_flag_carry()'))) <> 'c91d6f5123b4f5805a8d9831396097e2')
      or exists (select 1 from pg_trigger where tgrelid = 'public.contact_consents'::regclass and tgname = 'zella_consent_customer_guard'
@@ -116,7 +118,7 @@ declare c record; n integer := 0;
 begin
   if new.customer_id is null then return new; end if;
   loop
-    select x.id, x.status, x.metadata into c from public.customers x where x.id = new.customer_id and x.business_id = new.business_id for share;
+    select x.id, x.status, x.metadata into c from public.customers x where x.id = new.customer_id and x.business_id = new.business_id for key share;
     exit when c.id is null or c.status is distinct from 'archived' or not (coalesce(c.metadata, '{}'::jsonb) ? 'merged_into') or n >= 10;
     new.evidence := coalesce(new.evidence, '{}'::jsonb) || jsonb_build_object('redirected_from_merged', new.customer_id);
     new.customer_id := (c.metadata ->> 'merged_into')::uuid;
