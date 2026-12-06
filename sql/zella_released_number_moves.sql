@@ -10,7 +10,9 @@
 --      granted. Filled by a BEFORE DELETE trigger on business_phone_numbers (zella_released_number_record), so every
 --      release path is covered; a number removed with its whole business is not recorded. Both triggers take a per
 --      number transaction lock first, so an assignment made while a release of that number is still in progress waits
---      for it and then sees its record (CodeAnt, PR #266).
+--      for it and then sees its record (CodeAnt, PR #266). The guard checks by writing (insert on conflict), so a
+--      repeatable read or serializable assignment whose snapshot predates the release fails with a serialization
+--      error instead of missing the record.
 --   2. A BEFORE INSERT trigger (zella_released_number_guard) refuses a released number for any other business
 --      (NUMBER_RELEASED_ELSEWHERE, check_violation). Assigning it back to the same business is allowed, as today, and
 --      clears the record. To give it to another business: assign it back to the business it left, then a number move
@@ -23,7 +25,7 @@
 -- NEEDS: sql/zella_phone_routing_identity.sql, enabled and exactly its version (a number's e164 can't be changed in
 -- place and its business can't be changed directly, so the record can't be dodged by editing another row). Apply before deploying owner-provision-business (it answers the refusal with a 409).
 -- VERSION GUARD (DB-3): the table, functions and triggers must be absent or exactly this file's (functions record
--- a361bfcc6fe74c383b39a6ffa33c2abb, guard 0acae9f3f87a9f9dd754c614bfa305af; triggers b373e7b0b13c59af929671b83013111b,
+-- a361bfcc6fe74c383b39a6ffa33c2abb, guard fe7017c90fb070bb4732c7b3254511a5; triggers b373e7b0b13c59af929671b83013111b,
 -- c0ce3bd9dba53e992438ecf11c01c964);
 -- otherwise VERSION_MISMATCH. Safe to run twice (DB-2). Run at read committed under the zella_schema_change lock.
 -- VERIFY: tests/released_number_moves/run.sh on an isolated database.
@@ -47,7 +49,7 @@ begin
                       and tgenabled = 'O' and md5(pg_get_triggerdef(oid)) = '3538d8f46f5ea4b559fa3412d6cdbf7d') then
     raise exception 'VERSION_MISMATCH: apply sql/zella_phone_routing_identity.sql first (its guard must be enabled and unchanged)';
   end if;
-  for r in select * from (values ('public.zella_released_number_record()', 'a361bfcc6fe74c383b39a6ffa33c2abb'), ('public.zella_released_number_guard()', '0acae9f3f87a9f9dd754c614bfa305af')) v(sig, want) loop
+  for r in select * from (values ('public.zella_released_number_record()', 'a361bfcc6fe74c383b39a6ffa33c2abb'), ('public.zella_released_number_guard()', 'fe7017c90fb070bb4732c7b3254511a5')) v(sig, want) loop
     f := to_regprocedure(r.sig);
     if f is not null and md5(pg_get_functiondef(f)) <> r.want then raise exception 'VERSION_MISMATCH: % is not this file''s version', r.sig; end if;
   end loop;
@@ -93,14 +95,18 @@ declare v_from uuid;
 begin
   -- waits for a release of this number still in progress (zella_released_number_record), then reads what it committed
   perform pg_advisory_xact_lock(hashtextextended('zella_phone_number:' || new.e164, 0));
-  select business_id into v_from from public.released_phone_numbers where e164 = new.e164 for update;
-  if v_from is null then return new; end if;
+  -- a write, not a read, so no snapshot can miss the record: at read committed it takes the committed record (its
+  -- business kept) or adds a placeholder for this business; at repeatable read or serializable a record committed after
+  -- the transaction's snapshot is a serialization failure, never a pass (CodeAnt, PR #266)
+  insert into public.released_phone_numbers as r (e164, business_id) values (new.e164, new.business_id)
+  on conflict (e164) do update set business_id = r.business_id
+  returning r.business_id into v_from;
   -- D-89: another business gets a released number only through an approved number move
   if v_from <> new.business_id then
     raise exception 'NUMBER_RELEASED_ELSEWHERE' using errcode = 'check_violation',
       hint = 'Assign it back to the business it was released from, then move it with a number move.';
   end if;
-  delete from public.released_phone_numbers where e164 = new.e164;   -- back with the business it left, as today
+  delete from public.released_phone_numbers where e164 = new.e164;   -- back with the business it left (or never released), as today
   return new;
 end $$;
 revoke all on function public.zella_released_number_record(), public.zella_released_number_guard() from public, anon, authenticated, service_role;

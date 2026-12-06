@@ -65,6 +65,20 @@ holding || bad "the release never started"
 raced=$(assign "$B" "$ER"); wait $rel
 [ "$raced" = "NUMBER_RELEASED_ELSEWHERE" ] && [ "$(owner_of "$ER")" = "none" ] && ok "a number being released meanwhile is still refused to another business" || bad "release race: $raced $(owner_of "$ER")"
 
+# the same race with the assignment at repeatable read, its snapshot taken before the release committed: the record is
+# not in that snapshot, so the assignment must fail rather than go through (CodeAnt, PR #266 P2)
+ER2=+15125550211
+NR2=$(q "insert into public.business_phone_numbers (business_id, e164, label, status) values ('$A', '$ER2', 'Race', 'paused') returning id")
+OUT2=$(mktemp)
+"${P[@]}" -c "set client_min_messages = warning" -c "begin isolation level repeatable read" -c "set local role service_role" \
+  -c "select count(*) from public.business_phone_numbers" -c "select pg_sleep(2)" \
+  -c "insert into public.business_phone_numbers (business_id, e164, label, status) values ('$B', '$ER2', 'Main', 'active') returning business_id" \
+  -c "commit" > "$OUT2" 2>&1 & asg=$!
+sleep 0.5
+"${P[@]}" -c "begin" -c "delete from public.business_phone_numbers where id = '$NR2'" -c "select pg_sleep(3)" -c "commit" > /dev/null 2>&1
+wait $asg; rr=$(grep -m1 -oE "ERROR: +[A-Za-z_ ]+" "$OUT2" | sed -E 's/ERROR: +//'); rm -f "$OUT2"
+[ "$(owner_of "$ER2")" = "none" ] && [ -n "$rr" ] && ok "at repeatable read, an assignment whose snapshot predates the release is refused too ($rr)" || bad "repeatable read race: $(owner_of "$ER2") ${rr:-no error}"
+
 # released, then back to the same business: allowed, as today
 [ "$(release "$NA")" = "true" ] && ok "platform operations releases Maple's paused number" || bad "release A"
 [ "$(q "select business_id from public.released_phone_numbers where e164 = '$EA'")" = "$A" ] && ok "the release records that it last belonged to Maple" || bad "record A"

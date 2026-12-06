@@ -14,7 +14,7 @@ do $$
 declare r record; f regprocedure;
 begin
   for r in select * from (values ('public.zella_released_number_record()', 'a361bfcc6fe74c383b39a6ffa33c2abb'),
-                                 ('public.zella_released_number_guard()', '0acae9f3f87a9f9dd754c614bfa305af')) v(sig, want) loop
+                                 ('public.zella_released_number_guard()', 'fe7017c90fb070bb4732c7b3254511a5')) v(sig, want) loop
     f := to_regprocedure(r.sig);
     if f is not null and md5(pg_get_functiondef(f)) <> r.want then raise exception 'ROLLBACK_DRIFT: % is not the migration''s version', r.sig; end if;
   end loop;
