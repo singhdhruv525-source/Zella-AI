@@ -233,3 +233,13 @@ test("GPT of any version and the o series written as models are found", () => {
   assert.deepEqual(words(`the ${OAI} model`), [OAI]);
   assert.deepEqual(words("o1[Start plan] o2 & o3 --> api"), [], "diagram ids and bare words are not model names");
 });
+
+// CodeAnt (PR #279): a commit's date is set by whoever commits, so a backdated commit message only warns (owner
+// decision D-186). What the commit adds is still checked line by line, whatever its date: a model name it adds fails.
+test("a backdated commit can only soften its message, never the lines it adds", () => {
+  const msg = `Add ${G4O} support`;
+  const { errors, warnings } = checkCommits([{ sha: "b".repeat(40), date: "2020-01-01T00:00:00Z", message: msg }]);
+  assert.equal(errors.length, 0); assert.equal(warnings.length, 1, "the backdated message warns, as D-186 decided");
+  const added = checkAddedLines(diff("src/a.js", 1, [`const model = "${G4O}";`]));
+  assert.ok(added.errors.length >= 1, "the line the backdated commit adds still fails");
+});
