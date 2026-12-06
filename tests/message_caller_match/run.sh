@@ -22,12 +22,13 @@ trap cleanup EXIT
 fails=0; ok() { echo "PASS $*"; }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }
 q() { "${P[@]}" -d "$DB" -c "$1"; }
 fp() { q "select md5(pg_get_functiondef('public.zella_ai_voice(text,uuid,text,jsonb)'::regprocedure)) || ' ' || (to_regprocedure('public.zella_message_customer(uuid,text,text,text)') is not null)"; }
+rd() { q "select md5(pg_get_functiondef('public.zella_resolve_duplicate(uuid,text)'::regprocedure))"; }
 acl() { q "select p.proowner::regrole || ' ' || coalesce(p.proacl::text, '') from pg_proc p where p.oid = 'public.zella_ai_voice(text,uuid,text,jsonb)'::regprocedure"; }
 behavior() { "${P[@]}" -d "$DB" -f "$HERE/behavior.sql" 2>&1; }
 rollback() { "$REPO/sql/rollback/run.sh" "$RB" -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d "$DB" -q > /dev/null 2>&1; }
 FINDING="FAILED: a customer's number with a wrong name doesn't put the message on that customer"
 PROD="923639e65151324cdeb431e26367fea1 false"
-before=$(fp); before_acl=$(acl)
+before=$(fp); before_acl=$(acl); before_rd=$(rd)
 [ "$before" = "$PROD" ] && ok "the copy runs production's zella_ai_voice" || bad "unexpected starting version $before"
 out=$(behavior); [ $? -ne 0 ] && echo "$out" | grep -q "$FINDING" && ok "before: a customer's number with a wrong name puts the message on them (the finding)" || bad "before: behavior test did not fail as expected"
 
@@ -35,14 +36,14 @@ out=$({ echo "set default_transaction_isolation = 'repeatable read';"; cat "$MIG
 [[ "$out" == *ISOLATION_REQUIRED* ]] && [ "$(fp)" = "$before" ] && ok "refuses repeatable read (ISOLATION_REQUIRED), nothing changed" || bad "isolation check: $out"
 "${P[@]}" -d "$DB" -f "$MIG" > /dev/null 2>&1 && ok "applies" || { bad "applies"; "${P[@]}" -d "$DB" -f "$MIG" 2>&1 | tail -3; exit 1; }
 after=$(fp)
-[ "$after" = "bcddacf1889975780264237bab39b70b true" ] && ok "zella_ai_voice is this file's edit of production's version" || bad "after: $after"
+[ "$after" = "b483c5de058694ea02ed2e16500b3793 true" ] && ok "zella_ai_voice is this file's edit of production's version" || bad "after: $after"
 "${P[@]}" -d "$DB" -f "$MIG" > /dev/null 2>&1 && [ "$(fp)" = "$after" ] && ok "applies again (idempotent)" || bad "second apply"
 [ "$(acl)" = "$before_acl" ] && ok "grants and owner of zella_ai_voice unchanged ($before_acl)" || bad "grants changed: $(acl)"
 
 out=$(behavior); code=$?
 echo "$out" | grep -o 'PASS .*' | sed 's/^/  /'
 n=$(echo "$out" | grep -c '^PASS ')
-[ $code -eq 0 ] && [ "$n" = "21" ] && ok "after: behavior test passes ($n checks)" || { bad "after: behavior ($n checks)"; echo "$out" | grep -m2 -E 'ERROR|FAILED'; }
+[ $code -eq 0 ] && [ "$n" = "28" ] && ok "after: behavior test passes ($n checks)" || { bad "after: behavior ($n checks)"; echo "$out" | grep -m2 -E 'ERROR|FAILED'; }
 
 # drift is refused by the migration and the rollback
 q "create or replace function public.zella_message_customer(p_business_id uuid, p_caller_id text, p_phone text, p_name text) returns uuid language sql security definer set search_path = '' as 'select null::uuid'" > /dev/null
@@ -56,6 +57,7 @@ q "drop function public.zella_message_customer(uuid, text, text, text)" > /dev/n
 
 rollback && rollback && ok "the rollback runs twice" || bad "rollback"
 [ "$(fp)" = "$before" ] && ok "the rollback restores production's zella_ai_voice exactly and drops the new function" || bad "fingerprint after rollback: $(fp)"
+[ "$(rd)" = "$before_rd" ] && ok "the rollback restores production's zella_resolve_duplicate exactly" || bad "zella_resolve_duplicate after rollback: $(rd)"
 [ "$(acl)" = "$before_acl" ] && ok "grants and owner unchanged after the rollback" || bad "grants after rollback: $(acl)"
 [ "$(q "select count(*) from public.zella_function_archive where migration = 'zella_message_caller_match'")" = "0" ] && ok "the rollback leaves no archive rows" || bad "archive rows left"
 out=$(behavior); [ $? -ne 0 ] && echo "$out" | grep -q "$FINDING" && ok "after the rollback the finding is back (behavior test fails)" || bad "after rollback: behavior test did not fail"
@@ -64,7 +66,7 @@ out=$(behavior); [ $? -ne 0 ] && echo "$out" | grep -q "$FINDING" && ok "after t
 for step in zella_tool_policy_shared zella_emergency_alert_email; do
   "${P[@]}" -d "$DB" -f "$REPO/sql/$step.sql" > /dev/null 2>&1 || { bad "could not apply $step"; continue; }
   base=$(fp)
-  "${P[@]}" -d "$DB" -f "$MIG" > /dev/null 2>&1 && [ "$(fp)" != "$base" ] && [ "$(behavior | grep -c '^PASS ')" = "21" ] \
+  "${P[@]}" -d "$DB" -f "$MIG" > /dev/null 2>&1 && [ "$(fp)" != "$base" ] && [ "$(behavior | grep -c '^PASS ')" = "28" ] \
     && ok "applies over $step's version and the behavior test passes" || bad "over $step: $(fp)"
   rollback && [ "$(fp)" = "$base" ] && ok "the rollback restores $step's version exactly" || bad "rollback over $step: $(fp)"
 done

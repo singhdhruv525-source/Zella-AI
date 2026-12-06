@@ -11,8 +11,14 @@ insert into public.customers (id, business_id, first_name, last_name, phone) val
   ('0a100000-0000-0000-0000-0000000000c2', '0a100000-0000-0000-0000-0000000000a1', 'Solo', null, '+15555550402'),
   ('0a100000-0000-0000-0000-0000000000c3', '0a100000-0000-0000-0000-0000000000a1', 'Twin', 'One', '+15555550403'),
   ('0a100000-0000-0000-0000-0000000000c4', '0a100000-0000-0000-0000-0000000000a1', 'Twin', 'Two', '(555) 555-0403'),
+  ('0a100000-0000-0000-0000-0000000000c5', '0a100000-0000-0000-0000-0000000000a1', 'Jan', 'Dvořák', '+15555550405'),
+  ('0a100000-0000-0000-0000-0000000000c6', '0a100000-0000-0000-0000-0000000000a1', 'Cora', 'Bell', '+15555550406'),
   -- another business's customer: never matched or touched by business A's calls
   ('0a100000-0000-0000-0000-0000000000c9', '0a100000-0000-0000-0000-0000000000a2', 'Ben', 'Ruiz', '+15555550404');
+insert into auth.users (id, email, email_confirmed_at) values ('0a100000-0000-0000-0000-0000000000e1', 'owner@msgmatch.test', now());
+insert into public.profiles (id) values ('0a100000-0000-0000-0000-0000000000e1') on conflict do nothing;
+insert into public.business_members (business_id, user_id, role, status) values
+  ('0a100000-0000-0000-0000-0000000000a1', '0a100000-0000-0000-0000-0000000000e1', 'owner', 'active');
 insert into public.calls (id, business_id, direction, status, from_number, external_call_id) values
   ('0a100000-0000-0000-0000-0000000000d1', '0a100000-0000-0000-0000-0000000000a1', 'inbound', 'answered', '+15555550499', 'msg-match-call-1'),
   ('0a100000-0000-0000-0000-0000000000d2', '0a100000-0000-0000-0000-0000000000a1', 'inbound', 'answered', '+15555550401', 'msg-match-call-2');
@@ -23,6 +29,11 @@ begin
   return 'PASS ' || p_name;
 end $$;
 create temp table r (k text primary key, v jsonb);
+-- Cora already has a live callback for her number, for both reasons a message can make (open or after hours)
+insert into public.callbacks (business_id, customer_id, reason, status, contact_number, summary, due_at, created_by)
+select '0a100000-0000-0000-0000-0000000000a1', '0a100000-0000-0000-0000-0000000000c6', x, 'scheduled', '+15555550406',
+       'Cora: please call about my booking', now() + interval '1 hour', 'staff'
+  from unnest(array['requested', 'after_hours']) x;
 create function pg_temp.msg(p_key text, p_call text, p_args jsonb) returns void language sql as $$
   insert into r values (p_key, public.zella_ai_voice(p_call, '0a100000-0000-0000-0000-0000000000a1', 'message', p_args));
 $$;
@@ -39,7 +50,7 @@ select pg_temp.check(pg_temp.linked('wrong') is distinct from '0a100000-0000-000
                      'a customer''s number with a wrong name doesn''t put the message on that customer');
 select pg_temp.check(pg_temp.lead_of('wrong'), 'it goes to a new phone message lead instead');
 select pg_temp.check(exists (select 1 from public.duplicate_reviews d where d.business_id = '0a100000-0000-0000-0000-0000000000a1'
-                       and d.customer_id = '0a100000-0000-0000-0000-0000000000c1' and d.incoming ->> 'customer_id' = pg_temp.linked('wrong')::text
+                       and d.customer_id = '0a100000-0000-0000-0000-0000000000c1' and d.incoming ->> 'duplicate_customer_id' = pg_temp.linked('wrong')::text
                        and d.status = 'open'),
                      'the new lead is flagged in duplicate review against the customer whose number matched');
 select pg_temp.check(exists (select 1 from public.crm_tasks t where t.customer_id = pg_temp.linked('wrong') and t.kind = 'duplicate_review'),
@@ -50,7 +61,7 @@ select pg_temp.check((select first_name = 'Ana' and last_name = 'López' from pu
 -- the real customer's number still matches only them (D-128, owner 5 Dec 2026)
 select pg_temp.check((select phone is null and notes like '%+15555550401%' from public.customers where id = pg_temp.linked('wrong')),
                      'the new lead keeps the number given in its notes, not its phone field');
-select pg_temp.check((select d.incoming ->> 'phone' = '+15555550401' from public.duplicate_reviews d where d.incoming ->> 'customer_id' = pg_temp.linked('wrong')::text),
+select pg_temp.check((select d.incoming ->> 'phone' = '+15555550401' from public.duplicate_reviews d where d.incoming ->> 'duplicate_customer_id' = pg_temp.linked('wrong')::text),
                      'the duplicate review keeps the number given');
 select pg_temp.check(exists (select 1 from public.callbacks cb where cb.business_id = '0a100000-0000-0000-0000-0000000000a1'
                        and cb.contact_number = '+15555550401' and cb.call_id = '0a100000-0000-0000-0000-0000000000d1'
@@ -101,4 +112,42 @@ select pg_temp.check(not has_function_privilege('authenticated', 'public.zella_m
                      and not has_function_privilege('anon', 'public.zella_message_customer(uuid,text,text,text)', 'execute')
                      and not has_function_privilege('service_role', 'public.zella_message_customer(uuid,text,text,text)', 'execute'),
                      'signed-in people, the public and the server key can''t call the matching function');
+
+-- 13. a live callback already on a customer's number: a message that isn't verified as theirs never rewrites or
+-- re-points it (CodeAnt P1 on #678)
+select pg_temp.msg('cbclash', 'msg-match-call-1', '{"message": "Call me now", "name": "Not Cora", "phone": "+15555550406"}');
+select pg_temp.check(pg_temp.lead_of('cbclash'), 'a wrong name with a number that has a live callback makes a new lead');
+select pg_temp.check((select count(*) = 2 and bool_and(customer_id = '0a100000-0000-0000-0000-0000000000c6'
+                             and summary = 'Cora: please call about my booking' and call_id is null)
+                        from public.callbacks where business_id = '0a100000-0000-0000-0000-0000000000a1'
+                         and public.zella_digits(contact_number) = public.zella_digits('+15555550406')),
+                     'the customer''s live callback keeps its customer, summary and call');
+-- 14. accents beyond a fixed list are ignored too (CodeAnt on #678): Dvorak matches Dvořák
+select pg_temp.msg('accent', 'msg-match-call-1', '{"message": "Hello", "name": "jan dvorak", "phone": "+15555550405"}');
+select pg_temp.check(pg_temp.linked('accent') = '0a100000-0000-0000-0000-0000000000c5', 'a name said without its accents matches (Dvorak, Dvořák)');
+-- 15. the duplicate review works with the review screen's buttons (CodeAnt P2s on #678): "Same person: merge" moves
+-- the lead's message to the customer and closes the review task; "Different person" keeps the lead and adds no one
+select id as wrong_review from public.duplicate_reviews where incoming ->> 'duplicate_customer_id' = pg_temp.linked('wrong')::text \gset
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"0a100000-0000-0000-0000-0000000000e1","role":"authenticated","aal":"aal2"}', true);
+select public.zella_resolve_duplicate(:'wrong_review', 'merge');
+reset role;
+select pg_temp.check((select customer_id from public.call_messages where id = (select (v ->> 'message_id')::uuid from r where k = 'wrong'))
+                       = '0a100000-0000-0000-0000-0000000000c1',
+                     'merge moves the lead''s message to the customer');
+select pg_temp.check(not exists (select 1 from public.crm_tasks where business_id = '0a100000-0000-0000-0000-0000000000a1'
+                       and kind = 'duplicate_review' and status = 'open'
+                       and customer_id in ('0a100000-0000-0000-0000-0000000000c1', (select id from public.customers where metadata ->> 'merged_into' = '0a100000-0000-0000-0000-0000000000c1'))),
+                     'merge closes the review task');
+select count(*) as before_people from public.customers where business_id = '0a100000-0000-0000-0000-0000000000a1' \gset
+select id as first_review from public.duplicate_reviews where incoming ->> 'duplicate_customer_id' = pg_temp.linked('first')::text \gset
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"0a100000-0000-0000-0000-0000000000e1","role":"authenticated","aal":"aal2"}', true);
+select public.zella_resolve_duplicate(:'first_review', 'keep_separate');
+reset role;
+select pg_temp.check((select count(*) from public.customers where business_id = '0a100000-0000-0000-0000-0000000000a1') = :before_people
+                       and (select phone is null from public.customers where id = pg_temp.linked('first')),
+                     'different person keeps the lead as it is and adds no one with the customer''s number');
+select pg_temp.check(not exists (select 1 from public.crm_tasks where customer_id = pg_temp.linked('first') and kind = 'duplicate_review' and status = 'open'),
+                     'different person closes the review task');
 rollback;
