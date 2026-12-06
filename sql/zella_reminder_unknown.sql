@@ -37,6 +37,10 @@
 --      dedupe key) that would be sent before anyone resolves the lost attempt; and "not sent" can always put the
 --      reminder back to pending. Same name and columns; rebuilt in this transaction (no row can be unknown before this
 --      file, so the build never refuses a row). It blocks reminder writes while it builds; the table is small.
+--   6. zella_reminder_channel_stale and the claim: a reminder whose channel is no longer its automation's (the business
+--      switched texts to email) is never sent, whichever path queued it (a retry, the stuck-work sweep, a reconcile):
+--      the claim (zella_claim_reminders, one exact edit, archived first) skips it as channel_changed, unless its own
+--      fallback explains it (the automation's channel can't reach the customer, the row's can) (CodeAnt P2 on #677).
 -- DEPENDS ON: sql/zella_envelope_reminders.sql (claim_token_hash); zella_platform_alert, zella_admin_can,
 --   zella_mfa_satisfied, zella_function_archive (production).
 -- VERSION GUARD (DB-3): the status constraint and the live index must be production's or this file's; the function absent or this file's
@@ -80,6 +84,9 @@ begin
   if to_regprocedure('public.zella_admin_messaging_overview(timestamptz,timestamptz)') is null then
     raise exception 'VERSION_MISMATCH: zella_admin_messaging_overview is missing (production has it); nothing changed';
   end if;
+  if to_regprocedure('public.zella_claim_reminders(integer,text)') is null then
+    raise exception 'VERSION_MISMATCH: zella_claim_reminders is missing (production has it); nothing changed';
+  end if;
   if v_con is distinct from 'CHECK ((status = ANY (ARRAY[''pending''::text, ''sending''::text, ''sent''::text, ''failed''::text, ''cancelled''::text, ''skipped''::text])))'
      and v_con is distinct from 'CHECK ((status = ANY (ARRAY[''pending''::text, ''sending''::text, ''sent''::text, ''failed''::text, ''cancelled''::text, ''skipped''::text, ''unknown''::text])))' then
     raise exception 'VERSION_MISMATCH: appointment_reminders_status_check is not production''s or this file''s (%)', v_con;
@@ -94,8 +101,11 @@ begin
     raise exception 'VERSION_MISMATCH: a different zella_hold_reminder already exists';
   end if;
   if to_regprocedure('public.zella_reminder_reconcile(uuid,boolean,text)') is not null
-     and md5(pg_get_functiondef(to_regprocedure('public.zella_reminder_reconcile(uuid,boolean,text)'))) <> '10ce967205456b4827e7b098dd311e84' then
+     and md5(pg_get_functiondef(to_regprocedure('public.zella_reminder_reconcile(uuid,boolean,text)'))) <> '87d1fed406bbe36449f643aa1652fef5' then
     raise exception 'VERSION_MISMATCH: a different zella_reminder_reconcile already exists';
+  end if;
+  if to_regprocedure('public.zella_reminder_channel_stale(uuid)') is not null and md5(pg_get_functiondef(to_regprocedure('public.zella_reminder_channel_stale(uuid)'))) <> 'dbfb0a183c79ad7ff6f9b0cd1f7be8b8' then
+    raise exception 'VERSION_MISMATCH: a different zella_reminder_channel_stale already exists';
   end if;
   if to_regclass('public.zella_function_archive') is null or to_regprocedure('public.zella_admin_can(text)') is null
      or to_regprocedure('public.zella_mfa_satisfied()') is null then
@@ -188,6 +198,8 @@ begin
   --     sent at another time than its slot, a relative word would be wrong (NN-11, P2).
   select * into a from public.appointments where id = r.appointment_id;
   if not p_sent and found and a.status in ('scheduled', 'confirmed') and coalesce(a.booking_state, 'confirmed') = 'confirmed'
+     -- never on a channel its automation no longer sends with (CodeAnt P2 on #677)
+     and not public.zella_reminder_channel_stale(r.id)
      -- any other reminder of this kind still in flight counts, whatever its due time: pending (due, or planned ahead),
      -- sending (the replan cancels only pending ones, so one being sent stays) or unknown (it may have reached the
      -- customer). Either way the customer may get that text, so this one is not sent as well (CodeAnt P2 on #677)
@@ -231,6 +243,61 @@ end $function$;
 revoke all on function public.zella_reminder_reconcile(uuid, boolean, text) from public, anon;
 grant execute on function public.zella_reminder_reconcile(uuid, boolean, text) to authenticated, service_role;
 
+-- 6. zella_reminder_channel_stale(reminder): true when the reminder's channel is not the one its active automation sends
+--    with now (the business changed it since the row was queued), and the claim's own fallback (the automation's
+--    channel can't reach the customer, the row's can) does not explain it. The claim skips such a row
+--    (channel_changed) and the reconcile never requeues one (CodeAnt P2 on #677). Server only.
+create or replace function public.zella_reminder_channel_stale(p_reminder_id uuid) returns boolean
+language plpgsql stable security definer set search_path = public as $function$
+declare r record; c record; v_auto text; v_phone_ok boolean; v_email_ok boolean;
+begin
+  select * into r from public.appointment_reminders where id = p_reminder_id;
+  if not found then return false; end if;
+  select case when coalesce(x.trigger_config ->> 'channel', 'sms') = 'email' then 'email' else 'sms' end into v_auto
+    from public.automations x
+   where x.business_id = r.business_id and x.status = 'active'
+     and x.trigger_type = case when r.kind = 'reminder' then 'appointment_reminder' else 'appointment_confirmation' end
+   limit 1;
+  if v_auto is null or v_auto = r.channel then return false; end if;   -- no automation: the claim's automation_off check
+  select * into c from public.customers where id = r.customer_id;
+  v_phone_ok := public.zella_digits(c.phone) is not null and not coalesce(c.do_not_sms, false);
+  v_email_ok := public.zella_valid_email(c.email) and not coalesce(c.do_not_email, false);
+  return not ((v_auto = 'sms' and r.channel = 'email' and not v_phone_ok and v_email_ok)
+           or (v_auto = 'email' and r.channel = 'sms' and not v_email_ok and v_phone_ok));
+end $function$;
+revoke all on function public.zella_reminder_channel_stale(uuid) from public, anon, authenticated, service_role;
+
+-- 7. the claim (zella_claim_reminders: production's, or sql/zella_reminder_times.sql's) skips a stale-channel reminder:
+--    one exact edit after the reachability check, the version it replaces archived first; the result must be exactly
+--    that version with the edit (nothing else in it changes)
+do $$
+declare s constant text := 'public.zella_claim_reminders(integer,text)'; d text := pg_get_functiondef(s::regprocedure);
+  bases constant text[] := array['dc0b1d2db6e560936555f28172dabab7', 'cbe05693c4237422400b37b7abe4dff2'];
+  o constant text := $o$    v_email_ok := public.zella_valid_email(c.email) and not coalesce(c.do_not_email, false);
+$o$;
+  n constant text := $n$    v_email_ok := public.zella_valid_email(c.email) and not coalesce(c.do_not_email, false);
+    /* zella_reminder_unknown: a reminder on a channel its automation no longer sends with is never sent, whichever path
+       queued it (CodeAnt P2 on #677) */
+    if public.zella_reminder_channel_stale(r.id) then
+      update public.appointment_reminders set status = 'skipped', error = 'channel_changed' where id = r.id; continue;
+    end if;
+$n$;
+  a record;
+begin
+  select * into a from public.zella_function_archive where migration = 'zella_reminder_unknown' and signature = s;
+  if found and a.definition_md5 = any (bases) and md5(d) = md5(replace(a.definition, o, n)) then return; end if;   -- already this file's
+  if not (md5(d) = any (bases)) then
+    raise exception 'VERSION_MISMATCH: % is not production''s or sql/zella_reminder_times.sql''s version (md5 %)', s, md5(d);
+  end if;
+  if (length(d) - length(replace(d, o, ''))) / length(o) <> 1 then raise exception 'VERSION_MISMATCH: % reachability check not found once', s; end if;
+  delete from public.zella_function_archive where migration = 'zella_reminder_unknown' and signature = s;
+  insert into public.zella_function_archive (migration, signature, definition, definition_md5) values ('zella_reminder_unknown', s, d, md5(d));
+  execute replace(d, o, n);
+  if md5(pg_get_functiondef(s::regprocedure)) <> md5(replace(d, o, n)) then
+    raise exception 'PATCH_FAILED: % is not the archived version with this file''s edit', s;
+  end if;
+end $$;
+
 -- the operations overview counts unknown reminders (OBS-4): exact text replacement, production's version archived
 do $$
 declare s constant text := 'public.zella_admin_messaging_overview(timestamptz,timestamptz)'; d text := pg_get_functiondef(s::regprocedure);
@@ -252,11 +319,14 @@ begin
 end $$;
 
 do $$ begin
-  if md5(pg_get_functiondef('public.zella_reminder_reconcile(uuid,boolean,text)'::regprocedure)) <> '10ce967205456b4827e7b098dd311e84' then
+  if md5(pg_get_functiondef('public.zella_reminder_reconcile(uuid,boolean,text)'::regprocedure)) <> '87d1fed406bbe36449f643aa1652fef5' then
     raise exception 'PATCH_FAILED: zella_reminder_reconcile is not this file''s version (md5 %)', md5(pg_get_functiondef('public.zella_reminder_reconcile(uuid,boolean,text)'::regprocedure));
   end if;
   if md5(pg_get_functiondef('public.zella_admin_messaging_overview(timestamptz,timestamptz)'::regprocedure)) <> 'b9f11dc598915131f450eaaa2fc7a02a' then
     raise exception 'PATCH_FAILED: zella_admin_messaging_overview is not this file''s version (md5 %)', md5(pg_get_functiondef('public.zella_admin_messaging_overview(timestamptz,timestamptz)'::regprocedure));
+  end if;
+  if md5(pg_get_functiondef('public.zella_reminder_channel_stale(uuid)'::regprocedure)) <> 'dbfb0a183c79ad7ff6f9b0cd1f7be8b8' then
+    raise exception 'PATCH_FAILED: zella_reminder_channel_stale is not this file''s version';
   end if;
   if md5(pg_get_functiondef('public.zella_hold_reminder(uuid,uuid,text,text)'::regprocedure)) <> '4e79415c5342acb84ab4b112f45b7a6d' then
     raise exception 'PATCH_FAILED: zella_hold_reminder is not this file''s version (md5 %)', md5(pg_get_functiondef('public.zella_hold_reminder(uuid,uuid,text,text)'::regprocedure));

@@ -1797,7 +1797,7 @@ flowchart TD
   stuck-work sweep never take an `unknown` reminder, so it is never retried blindly, and no replan (a moved booking, a
   settings resync) adds a second reminder beside it (`appointment_reminders_one_live_idx` covers `unknown`), and the database raises one urgent
   `reminder_unknown` alert naming it (`ARC-4`); a Zella Voice admin resolves it with `zella_reminder_reconcile`, which then plans the booking's reminders again for its current time (a booking moved meanwhile gets them for the new time; COM-15) (sent,
-  or not sent: cancelled, the lost attempt's log row freed, and sent once only when no other reminder of its kind is pending, being sent or unknown, inside contact hours, an hour or more before the visit, with absolute wording), audited, and the messaging
+  or not sent: cancelled, the lost attempt's log row freed, and sent once only when no other reminder of its kind is pending, being sent or unknown, inside contact hours, an hour or more before the visit, with absolute wording, never on a channel its automation no longer uses; the claim skips such a reminder too, `channel_changed`), audited, and the messaging
   overview counts `reminders_unknown` (no screen yet, D-227); any other refusal waits
   the usual time (10 minutes for reminders, 15 for follow ups). This is the platform email provider's 429. A business's
   own Gmail or Outlook mailbox answering 429 has reached its daily sending limit: that goes to

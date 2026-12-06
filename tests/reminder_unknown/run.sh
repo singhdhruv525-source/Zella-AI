@@ -32,6 +32,8 @@ take_idx() { IDXDEF=$("${P[@]}" -c "select pg_get_indexdef('public.appointment_r
 put_idx() { "${P[@]}" -c "$IDXDEF" > /dev/null; }
 take_ov() { "${P[@]}" -c "alter function public.zella_admin_messaging_overview(timestamptz,timestamptz) rename to zella_admin_messaging_overview_away" > /dev/null; }
 put_ov() { "${P[@]}" -c "alter function public.zella_admin_messaging_overview_away(timestamptz,timestamptz) rename to zella_admin_messaging_overview" > /dev/null; }
+take_claim() { "${P[@]}" -c "alter function public.zella_claim_reminders(integer,text) rename to zella_claim_reminders_away" > /dev/null; }
+put_claim() { "${P[@]}" -c "alter function public.zella_claim_reminders_away(integer,text) rename to zella_claim_reminders" > /dev/null; }
 missing_case() { # side (apply|rollback), object, code
   local side=$1 obj=$2 want=$3 st out; "take_$obj"; st=$(fp)
   if [ "$side" = apply ]; then out=$("${P[@]}" -f "$F" 2>&1); else out=$(rollback); fi
@@ -65,11 +67,11 @@ ovdef=$("${P[@]}" -c "select pg_get_functiondef('$OV'::regprocedure)")
 od=$(fp); out=$("${P[@]}" -f "$F" 2>&1)
 echo "$out" | grep -q VERSION_MISMATCH && [ "$(fp)" = "$od" ] && ok "a messaging overview that isn't production's is refused (VERSION_MISMATCH), nothing changes" || bad "overview guard: $out"
 printf '%s;\n' "$ovdef" | "${P[@]}" -f - > /dev/null; [ "$(fp)" = "$before" ] || bad "could not restore the overview"
-for o in con idx ov; do missing_case apply $o VERSION_MISMATCH; done
+for o in con idx ov claim; do missing_case apply $o VERSION_MISMATCH; done
 [ "$(fp)" = "$before" ] || bad "could not restore production's objects after the missing cases"
 "${P[@]}" -f "$F" > /dev/null && "${P[@]}" -f "$F" > /dev/null && ok "applies twice" || bad "apply: $("${P[@]}" -f "$F" 2>&1 | grep -m1 ERROR)"
 out=$("${P[@]}" -f "$HERE/test.sql" 2>&1); n=$(echo "$out" | grep -c 'NOTICE:  PASS')
-[ "$n" = 16 ] && ! echo "$out" | grep -q FAIL && ok "test.sql: 16 checks pass (hold and alert, second hold, envelope, sweep, claim, reconcile access and not sent, resend, sent, email refused, started appointment never queued again, replan beside an unknown reminder, reconcile replans for the current time, catch-up reads only its business's templates, a reminder in flight blocks the catch-up, overview, grants)" || bad "test.sql: $(echo "$out" | grep -m1 -E 'FAIL|ERROR')"
+[ "$n" = 17 ] && ! echo "$out" | grep -q FAIL && ok "test.sql: 17 checks pass (hold and alert, second hold, envelope, sweep, claim, reconcile access and not sent, resend, sent, email refused, started appointment never queued again, replan beside an unknown reminder, reconcile replans for the current time, catch-up reads only its business's templates, a reminder in flight blocks the catch-up, a reminder on a changed channel is never sent, overview, grants)" || bad "test.sql: $(echo "$out" | grep -m1 -E 'FAIL|ERROR')"
 
 # the rollback refuses while a reminder is unknown (staff resolve it first; nothing recorded is deleted, DB-4)
 "${P[@]}" -c "insert into public.businesses (id, name) values ('d6770000-0000-0000-0000-0000000000f1', 'Test Unknown Keep');
@@ -93,7 +95,7 @@ echo "$out" | grep -q "ROLLBACK_DRIFT: appointment_reminders_status_check" && [ 
   -c "alter table public.appointment_reminders add constraint appointment_reminders_status_check check ($(echo "$NEWCON" | sed -E 's/^CHECK \((.*)\)$/\1/'))" > /dev/null
 [ "$(con)" = "$NEWCON" ] || bad "could not put this file's constraint back"
 
-for o in con idx ov; do missing_case rollback $o ROLLBACK_DRIFT; done
+for o in con idx ov claim; do missing_case rollback $o ROLLBACK_DRIFT; done
 "${P[@]}" -c "alter table public.zella_function_archive rename to zella_function_archive_away" > /dev/null; st=$(fp); out=$(rollback)
 echo "$out" | grep -q "ROLLBACK_DRIFT: .*missing" && [ "$(fp)" = "$st" ] && ok "rollback with the function archive missing: refused (ROLLBACK_DRIFT, missing), nothing changes" || bad "rollback with the archive missing: $(echo "$out" | grep -m1 ERROR || echo ran)"
 "${P[@]}" -c "alter table public.zella_function_archive_away rename to zella_function_archive" > /dev/null
@@ -112,6 +114,15 @@ echo "$out" | grep -q "ROLLBACK_DRIFT: .*archive" && [ "$(fp)" = "$st" ] && [ -n
 st=$(fp); out=$(rollback)
 echo "$out" | grep -q "ROLLBACK_DRIFT: .*archive" && [ "$(fp)" = "$st" ] && [ -n "$("${P[@]}" -c "select to_regprocedure('public.zella_hold_reminder(uuid,uuid,text,text)')")" ] \
   && ok "rollback with the overview's archive row altered: refused (ROLLBACK_DRIFT), nothing changes" || bad "rollback with an altered archive row: $(echo "$out" | grep -m1 ERROR || echo ran)"
+"${P[@]}" -c "delete from public.zella_function_archive where migration = 'zella_reminder_unknown'" -c "insert into public.zella_function_archive select * from public.zt_arch_hold" > /dev/null
+# the claim's archived version the same way (CodeAnt P2 on #677: every object restored from the archive is guarded)
+CL="public.zella_claim_reminders(integer,text)"
+"${P[@]}" -c "delete from public.zella_function_archive where migration = 'zella_reminder_unknown' and signature = '$CL'" > /dev/null
+st=$(fp); out=$(rollback)
+echo "$out" | grep -q "ROLLBACK_DRIFT: .*zella_claim_reminders" && [ "$(fp)" = "$st" ] && ok "rollback with the claim's archive row missing: refused (ROLLBACK_DRIFT), nothing changes" || bad "rollback without the claim's archive row: $(echo "$out" | grep -m1 ERROR || echo ran)"
+"${P[@]}" -c "insert into public.zella_function_archive select * from public.zt_arch_hold where signature = '$CL'" -c "update public.zella_function_archive set definition = definition || ' ' where migration = 'zella_reminder_unknown' and signature = '$CL'" > /dev/null
+st=$(fp); out=$(rollback)
+echo "$out" | grep -q "ROLLBACK_DRIFT: .*zella_claim_reminders" && [ "$(fp)" = "$st" ] && ok "rollback with the claim's archive row altered: refused (ROLLBACK_DRIFT), nothing changes" || bad "rollback with the claim's archive row altered: $(echo "$out" | grep -m1 ERROR || echo ran)"
 "${P[@]}" -c "delete from public.zella_function_archive where migration = 'zella_reminder_unknown'" -c "insert into public.zella_function_archive select * from public.zt_arch_hold" -c "drop table public.zt_arch_hold" > /dev/null
 
 # the rollback refuses a changed function and changes nothing

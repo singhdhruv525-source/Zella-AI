@@ -360,6 +360,48 @@ do $$ begin
   end if;
   raise notice 'PASS another reminder of the same kind in flight (sending or unknown, whatever its due time) blocks the catch-up';
 end $$;
+-- a reminder whose channel is no longer the one its automation sends with is never sent, whichever path queued it
+-- (CodeAnt P2 on #677): the business switched its reminders from texts to email. The claim skips a waiting text
+-- reminder (channel_changed), unless the claim's own fallback explains it (the customer can't get email but can get
+-- texts); the reconcile never requeues an old text reminder either
+insert into public.businesses (id, name) values ('d6770000-0000-0000-0000-00000000000c', 'Test Unknown L'), ('d6770000-0000-0000-0000-00000000000d', 'Test Unknown M');
+insert into public.customers (id, business_id, first_name, phone, email) values
+  ('d6770000-0000-0000-0000-0000000003c1', 'd6770000-0000-0000-0000-00000000000c', 'Both', '+15555550161', 'both@example.com'),
+  ('d6770000-0000-0000-0000-0000000003c2', 'd6770000-0000-0000-0000-00000000000c', 'Phone only', '+15555550162', null),
+  ('d6770000-0000-0000-0000-0000000003d1', 'd6770000-0000-0000-0000-00000000000d', 'Both', '+15555550163', 'both2@example.com');
+insert into public.appointments (id, business_id, customer_id, title, status, start_time, end_time, timezone) values
+  ('d6770000-0000-0000-0000-0000000000e1', 'd6770000-0000-0000-0000-00000000000c', 'd6770000-0000-0000-0000-0000000003c1', 'L1', 'confirmed', now() + interval '2 days', now() + interval '2 days 1 hour', (select day_tz from zt_tz)),
+  ('d6770000-0000-0000-0000-0000000000e2', 'd6770000-0000-0000-0000-00000000000c', 'd6770000-0000-0000-0000-0000000003c2', 'L2', 'confirmed', now() + interval '3 days', now() + interval '3 days 1 hour', (select day_tz from zt_tz)),
+  ('d6770000-0000-0000-0000-0000000000e3', 'd6770000-0000-0000-0000-00000000000d', 'd6770000-0000-0000-0000-0000000003d1', 'M1', 'confirmed', now() + interval '23 hours', now() + interval '24 hours', (select day_tz from zt_tz));
+delete from public.appointment_reminders where business_id in ('d6770000-0000-0000-0000-00000000000c', 'd6770000-0000-0000-0000-00000000000d');
+insert into public.appointment_reminders (id, business_id, appointment_id, customer_id, kind, channel, hours_before, due_at, status) values
+  ('d6770000-0000-0000-0000-0000000004c1', 'd6770000-0000-0000-0000-00000000000c', 'd6770000-0000-0000-0000-0000000000e1', 'd6770000-0000-0000-0000-0000000003c1', 'reminder', 'sms', 47, now() - interval '1 minute', 'pending'),
+  ('d6770000-0000-0000-0000-0000000004c2', 'd6770000-0000-0000-0000-00000000000c', 'd6770000-0000-0000-0000-0000000000e2', 'd6770000-0000-0000-0000-0000000003c2', 'reminder', 'sms', 71, now() - interval '1 minute', 'pending'),
+  ('d6770000-0000-0000-0000-0000000004d1', 'd6770000-0000-0000-0000-00000000000d', 'd6770000-0000-0000-0000-0000000000e3', 'd6770000-0000-0000-0000-0000000003d1', 'reminder', 'sms', 24, now() - interval '1 hour', 'unknown');
+-- the reminders now go by email (set after the rows above, as a business changes it later)
+insert into public.automations (business_id, name, trigger_type, status, trigger_config) values
+  ('d6770000-0000-0000-0000-00000000000c', 'Reminders', 'appointment_reminder', 'active', '{"channel": "email", "hours_before": [24]}'),
+  ('d6770000-0000-0000-0000-00000000000d', 'Reminders', 'appointment_reminder', 'active', '{"channel": "email", "hours_before": [24]}');
+update public.appointment_reminders set status = 'pending', due_at = now() - interval '1 minute', error = null
+ where id in ('d6770000-0000-0000-0000-0000000004c1', 'd6770000-0000-0000-0000-0000000004c2');   -- as a retry or the stuck-work sweep would
+create temp table zt_claimed on commit drop as select public.zella_claim_reminders_enveloped(50, 'sms') as j;
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"d6770000-0000-0000-0000-0000000000e1","role":"authenticated","aal":"aal2"}', true);
+select public.zella_reminder_reconcile('d6770000-0000-0000-0000-0000000004d1', false, null);
+reset role;
+do $$ begin
+  if (select status || '|' || coalesce(error, '') from public.appointment_reminders where id = 'd6770000-0000-0000-0000-0000000004c1') <> 'skipped|channel_changed' then
+    raise exception 'FAIL a text reminder was claimed after the business switched its reminders to email: %', (select status || '|' || coalesce(error, '') from public.appointment_reminders where id = 'd6770000-0000-0000-0000-0000000004c1');
+  end if;
+  if (select status from public.appointment_reminders where id = 'd6770000-0000-0000-0000-0000000004c2') <> 'sending' then
+    raise exception 'FAIL the fallback (no email, a phone) was refused: %', (select status || '|' || coalesce(error, '') from public.appointment_reminders where id = 'd6770000-0000-0000-0000-0000000004c2');
+  end if;
+  if (select status from public.appointment_reminders where id = 'd6770000-0000-0000-0000-0000000004d1') <> 'cancelled'
+     or exists (select 1 from public.appointment_reminders where appointment_id = 'd6770000-0000-0000-0000-0000000000e3' and channel = 'sms' and status in ('pending', 'sending')) then
+    raise exception 'FAIL the reconcile requeued a text reminder after the switch to email';
+  end if;
+  raise notice 'PASS a reminder on a channel its automation no longer uses is never sent: the claim skips it (channel_changed), the reconcile never requeues it; the claim''s own fallback still goes';
+end $$;
 -- the operations overview counts unknown reminders, so they are seen (OBS-4)
 do $$ begin
   update public.appointment_reminders set status = 'unknown' where id = 'd6770000-0000-0000-0000-000000000102';
