@@ -2614,6 +2614,19 @@ for (const file of ['zella-sms-sender.json', 'zella-email-sender.json']) {
     assert.equal(w.settings.saveManualExecutions, false); assert.equal(w.settings.saveExecutionProgress, false);
   });
 }
+// CodeAnt P1 on #672: a 429's completion, with the envelope the Finish step adds, has exactly the arguments of the six
+// argument envelope completion sql/zella_reminder_retry_wait.sql makes; any other failure, the five argument one
+test('a reminder refused with a 429 finishes with the envelope and the wait, the arguments of the six argument completion', () => {
+  const ENV6 = ['p_business_id', 'p_claim_token', 'p_error', 'p_ok', 'p_reminder_id', 'p_retry_in_minutes'];
+  const sql = readFileSync(new URL('../sql/zella_reminder_retry_wait.sql', import.meta.url), 'utf8');
+  const six = /zella_complete_reminder\((p_reminder_id uuid, p_business_id uuid, p_claim_token text, p_ok boolean, p_error text, p_retry_in_minutes integer)\)/.exec(sql);
+  assert.ok(six, 'the six argument envelope completion is defined');
+  assert.deepEqual(six[1].split(', ').map((a) => a.split(' ')[0]).sort(), ENV6);
+  const a = runCode('email-after-send.js', { json: { statusCode: 429, body: {} }, nodes: { 'After log': { reminder_id: R.reminder_id, message_id: 'm1', transport: 'resend' } } }).json;
+  assert.deepEqual(Object.keys(finishBody(wfJson('zella-email-sender.json'), a.finish, want)).sort(), ENV6);
+  const b = runCode('email-after-send.js', { json: { statusCode: 500, body: {} }, nodes: { 'After log': { reminder_id: R.reminder_id, message_id: 'm1', transport: 'resend' } } }).json;
+  assert.deepEqual(Object.keys(finishBody(wfJson('zella-email-sender.json'), b.finish, want)).sort(), ['p_business_id', 'p_claim_token', 'p_error', 'p_ok', 'p_reminder_id']);
+});
 test('a paced mailbox reminder is requeued with exactly the arguments zella_business_email_paced takes', () => {
   const d = edecide(200, { ...okEmail, live: true, from: 'salon@gmail.example', transport: 'gmail', sender_route: 'mailbox', sender_note: 'mailbox_paced', pace_until: '2026-11-27T10:00:30+00:00' });
   assert.deepEqual(finishBody(wfJson('zella-email-sender.json'), d.finish, want), { p_item: 'reminder', p_id: R.reminder_id, p_until: '2026-11-27T10:00:30+00:00' });
@@ -2621,6 +2634,42 @@ test('a paced mailbox reminder is requeued with exactly the arguments zella_busi
 
 test('finish check counts a paced reminder as paced, not unknown', () => {
   assert.deepEqual(fcheck([[200, { ok: true, requeued: 'reminder', due_at: 'x' }], [200, { ok: false, requeued: null }]])[0].json.counts, { paced: 1, not_paced: 1 });
+});
+
+// ---------------- shared Code-node parts (ARC-7): one copy each, inlined into every worker that uses it
+const part = (f) => readFileSync(new URL('./src/' + f, import.meta.url), 'utf8');
+test('the follow-up kinds come from one list, inlined into the text and the email follow-up workers', () => {
+  const kinds = part('followup-kinds.js');
+  assert.match(kinds, /cross_sell: \{ key: 'cross_sell', purpose: 'marketing' \}/);
+  for (const f of ['sms-task-plan.js', 'email-task-plan.js']) {
+    assert.ok(part(f).includes('__FOLLOWUP_KINDS__'), f + ' uses the shared list');
+    assert.ok(loadCode(f).includes('const kinds = {\n' + kinds), f + ' ships the shared list');
+    assert.ok(!loadCode(f).includes('__FOLLOWUP_KINDS__'), f + ' has no placeholder left');
+  }
+});
+test('the appointment date and time come from one place, inlined into the reminder text and email workers', () => {
+  const when = part('appointment-when.js');
+  assert.match(when, /timeZone: tz/);
+  for (const f of ['sms-plan.js', 'email-plan.js']) {
+    assert.ok(part(f).includes('__APPOINTMENT_WHEN__'), f + ' uses the shared part');
+    assert.ok(loadCode(f).includes(when), f + ' ships the shared part');
+    assert.ok(!loadCode(f).includes('__APPOINTMENT_WHEN__'), f + ' has no placeholder left');
+  }
+  assert.equal(plan({ ...R, channel: 'sms' }).prepare.p_vars.time, eplan({ ...R, channel: 'email' }).prepare.p_vars.time);
+  assert.equal(plan({ ...R, channel: 'sms' }).prepare.p_vars.date, eplan({ ...R, channel: 'email' }).prepare.p_vars.date);
+});
+const { mkdtempSync, writeFileSync } = await import('node:fs');
+const { tmpdir } = await import('node:os');
+const { join, relative } = await import('node:path');
+const { fileURLToPath } = await import('node:url');
+test('a worker checked out with Windows line endings still gets every shared part (CodeAnt, PR #608)', () => {
+  const src = fileURLToPath(new URL('./src/', import.meta.url));   // a native path on every system (as on #673)
+  const dir = mkdtempSync(join(tmpdir(), 'zella-crlf-'));
+  for (const f of ['sms-task-plan.js', 'sms-plan.js']) {
+    writeFileSync(join(dir, f), part(f).replace(/\n/g, '\r\n'));
+    const code = loadCode(relative(src, join(dir, f)));
+    assert.ok(!code.includes('__FOLLOWUP_KINDS__') && !code.includes('__APPOINTMENT_WHEN__'), f + ' has no placeholder left');
+  }
 });
 
 console.log(`${passed} passed, ${failures.length} failed`);
