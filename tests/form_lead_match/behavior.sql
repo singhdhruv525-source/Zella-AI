@@ -826,5 +826,31 @@ select pg_temp.check(not exists (select 1 from public.duplicate_reviews where in
                      and exists (select 1 from public.audit_logs where action = 'review.closed_by_merge' and business_id = '0f100000-0000-0000-0000-0000000000a1'
                                    and new_data ->> 'lead' = pg_temp.lead_of('w26')::text),
                      'merged into one of two candidates: the other review closes (audited), and the consent and call follow once');
+-- the callback gate reads the customer with this file's own rule (CodeAnt P1 on #726; NN-8): an earlier call opt-out
+-- and a call opt-in dated in the future on the merge target's own row: no callback, no task, the reason audited. And it
+-- agrees with zella_consent_latest when #728's file is applied (ARC-7)
+-- (matched by email, with another typed phone, so only the target's own rows can stop the call)
+insert into public.customers (id, business_id, first_name, last_name, phone, email) values
+  ('0f100000-0000-0000-0000-0000000001a4', '0f100000-0000-0000-0000-0000000000a3', 'Gate', 'Fut', '+15555550728', 'gatefut@o.example');
+insert into public.contact_consents (business_id, customer_id, channel, purpose, status, source, recorded_at) values
+  ('0f100000-0000-0000-0000-0000000000a3', '0f100000-0000-0000-0000-0000000001a4', 'call', 'transactional', 'opted_out', 'staff', now() - interval '2 days'),
+  ('0f100000-0000-0000-0000-0000000000a3', '0f100000-0000-0000-0000-0000000001a4', 'call', 'transactional', 'opted_in', 'staff', now() + interval '30 days');
+insert into got values ('o10', pg_temp.webo2('o10', 'Gate Fut', '+15555550729', 'gatefut@o.example'));
+update got set v = v || jsonb_build_object('lead', (select s.customer_id from public.lead_submissions s where s.id = (v ->> 'submission_id')::uuid)) where k = 'o10';
+insert into got values ('o10r', to_jsonb(pg_temp.resolve_o(pg_temp.lead_of('o10'), 'merge')));
+create temp table gate_helper (h text);
+do $$ begin
+  if to_regprocedure('public.zella_consent_latest(uuid,uuid,text,text,text,text)') is not null then
+    execute $q$insert into gate_helper select public.zella_consent_latest('0f100000-0000-0000-0000-0000000000a3', '0f100000-0000-0000-0000-0000000001a4',
+                 public.zella_digits('+15555550728'), 'gatefut@o.example', 'call', 'transactional')$q$;
+  end if;
+end $$;
+select pg_temp.check((select v #>> '{}' from got where k = 'o10r') = 'ok'
+                     and not exists (select 1 from public.callbacks where customer_id = '0f100000-0000-0000-0000-0000000001a4')
+                     and not exists (select 1 from public.crm_tasks where customer_id = '0f100000-0000-0000-0000-0000000001a4' and kind = 'follow_up')
+                     and exists (select 1 from public.audit_logs where action = 'consent.form_confirmed' and new_data ->> 'lead' = pg_temp.lead_of('o10')::text
+                                   and new_data ->> 'callback_skipped' = 'do_not_contact')
+                     and coalesce((select h = 'opted_out' from gate_helper), true),
+                     'an earlier call opt-out with a future-dated call opt-in on the merge target: no callback, no task, the reason audited (and zella_consent_latest agrees)');
 select 'ALL PASSED';
 rollback;

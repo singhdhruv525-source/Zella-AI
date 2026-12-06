@@ -157,7 +157,7 @@ begin
   if (to_regprocedure('public.zella_form_lead_review(uuid,text,text,text,text,text,text,jsonb,jsonb)') is not null
       and md5(pg_get_functiondef(to_regprocedure('public.zella_form_lead_review(uuid,text,text,text,text,text,text,jsonb,jsonb)'))) <> '0cefb30d23e895477d903e91e10b64ae')
      or (to_regprocedure('public.zella_form_consent_confirm_trg()') is not null
-      and md5(pg_get_functiondef(to_regprocedure('public.zella_form_consent_confirm_trg()'))) <> '8086c813afdc9d15577ed42df5ab2c32')
+      and md5(pg_get_functiondef(to_regprocedure('public.zella_form_consent_confirm_trg()'))) <> '9f68eeca988ca72f23c5a29f489a7c1f')
      or exists (select 1 from pg_trigger where tgrelid = 'public.duplicate_reviews'::regclass and tgname = 'zella_form_consent_confirm'
                   and pg_get_triggerdef(oid) <> 'CREATE TRIGGER zella_form_consent_confirm AFTER UPDATE OF status ON public.duplicate_reviews FOR EACH ROW EXECUTE FUNCTION zella_form_consent_confirm_trg()') then
     raise exception 'VERSION_MISMATCH: zella_form_lead_review or zella_form_consent_confirm is not this file''s';
@@ -434,6 +434,16 @@ begin
     if not exists (select 1 from public.businesses b where b.id = new.business_id and b.is_active and b.suspended_at is null and b.cancelled_at is null) then
       v_cb_why := 'business_inactive';
     elsif not public.zella_can_contact(new.business_id, t.id, 'call', 'transactional')
+       -- the customer read with this file's own rule (its own rows, phone and address; an opt-out wins a tie; a
+       -- future-dated opt-in waits for its time): zella_can_contact on main doesn't have the tie and date rules yet
+       -- (#728 adds them), so it can't be the only gate (CodeAnt P1 on #726). Switch to zella_consent_latest with the rest
+       or coalesce((select k.status = 'opted_out' from public.contact_consents k
+                     where k.business_id = new.business_id and k.channel = 'call' and k.purpose = 'transactional'
+                       and (k.customer_id = t.id
+                            or (public.zella_digits(t.phone) is not null and k.phone_digits = public.zella_digits(t.phone))
+                            or (t.email is not null and k.email_lower = lower(t.email)))
+                       and (k.status = 'opted_out' or k.recorded_at <= clock_timestamp())
+                     order by k.recorded_at desc, (k.status = 'opted_out') desc limit 1), false)
        or public.zella_form_detail_blocked(new.business_id, 'call', 'transactional', public.zella_digits(v_hold ->> 'phone'), null)
        or coalesce((select k.status = 'opted_out' from public.contact_consents k where k.business_id = new.business_id and k.channel = 'call'
                       and k.phone_digits = public.zella_digits(v_hold ->> 'phone') and (k.status = 'opted_out' or k.recorded_at <= clock_timestamp())
