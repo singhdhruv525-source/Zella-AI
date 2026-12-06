@@ -240,6 +240,7 @@ Not found (no record anywhere).
 | [D-219](#d-219) | 6 Dec 2026 | Decided | Paying to resume cancels the earlier failed charge | not built; payments PR |
 | [D-220](#d-220) | 6 Dec 2026 | Decided | An uncollectible bill comes back through Pay to resume | not built; payments PR |
 | [D-221](#d-221) | 6 Dec 2026 | Decided | No sidebar; all navigation on top | TopTabs shell built for admin pages (REQ-ADM-23); CRM after the admin dashboard (D-148) |
+| [D-222](#d-222) | 6 Dec 2026 | Decided | Settings: one row of category tabs, pages in a dropdown | DESIGN_SYSTEM follow-up in [#683](https://github.com/singhdhruv525-source/Zella-AI/pull/683) (open); not built yet |
 
 ## Each decision
 
@@ -1126,6 +1127,10 @@ This number was never given to a decision. _(Not used; none)_
 ### D-221
 
 **No sidebar; all navigation on top.** No sidebar; all navigation is on top. The owner first asked for it on 2 Dec 2026 for pages with a second sidebar, recorded then as MA6 (REQ-ADM-23: no admin page has a second sidebar; the shared TopTabs shell), and reconfirmed it on 6 Dec 2026 for the CRM too. _(6 Dec 2026; Decided; rules: UX-15, ARC-7; TopTabs shell built for admin pages (REQ-ADM-23); CRM after the admin dashboard (D-148))_ Owner's words: "Can we do this where ever we have a side another sidevar shift that on top so we will get complete page" (2 Dec 2026); reconfirmed 6 Dec 2026.
+
+### D-222
+
+**Settings: one row of category tabs, pages in a dropdown.** In Settings (the CRM, and the admin unless the owner says otherwise), the category tabs stay in one top row, and a category's pages open in a dropdown under the selected tab, instead of a second row of tabs. Goes with D-221. Follow-up: the line "The business CRM is out of scope." under MA6 in `docs/DESIGN_SYSTEM.md` must change to match D-221 and D-222; that change ships in #683. _(6 Dec 2026; Decided; rules: UX-7, UX-15; DESIGN_SYSTEM follow-up in [#683](https://github.com/singhdhruv525-source/Zella-AI/pull/683) (open); not built yet)_ Owner's words: "the second top panel we can also go for dropdown option under that setiing a drop down box apper that will be simple and looks more clean" (6 Dec 2026).
 
 ## Needs a number or conflicts
 

@@ -3708,6 +3708,7 @@ The full log, with every decision from D-1, is `docs/DECISIONS.md`.
 | D-219 | When the owner pays to resume, the earlier failed charge is cancelled in the same step, so nobody is ever charged twice. | §17, `BIL-3` |
 | D-220 | A bill marked uncollectible comes back through the same Pay to resume checkout, with Contact support as a link; Stripe is set never to mark bills uncollectible (they stay past due). Updates D-202. | §17, `BIL-6` |
 | D-221 | No sidebar; all navigation on top: the CRM too, after MA6 (REQ-ADM-23) did it for the admin (reconfirmed 6 Dec 2026). | §18, `UX-15` |
+| D-222 | In Settings (CRM, and admin unless the owner says otherwise), the category tabs stay in one top row and a category's pages open in a dropdown under the selected tab, not a second row of tabs. `docs/DESIGN_SYSTEM.md`'s MA6 line "The business CRM is out of scope." changes to match D-221 and D-222 in #683. | §18, `UX-15` |
 
 ### 23.3 Rulebook alignment
 
