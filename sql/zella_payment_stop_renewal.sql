@@ -114,8 +114,9 @@ begin
                                and a.business_id = p_business and a.action = 'billing.autopay_changed'
                                and coalesce((a.new_data ->> 'autopay')::boolean, false) and a.created_at >= s.current_period_end)))
         and s.current_period_end is not null and now() >= s.current_period_end, false);
-  if s.status in ('past_due', 'paused_nonpayment') then
-    v_reason := s.status; v_since := coalesce(s.past_due_since, s.status_changed_at);
+  -- grace_period: the old daily policy job's step after 7 days past due, still unpaid: the past_due stop (CodeAnt on #671)
+  if s.status in ('past_due', 'paused_nonpayment', 'grace_period') then
+    v_reason := case when s.status = 'grace_period' then 'past_due' else s.status end; v_since := coalesce(s.past_due_since, s.status_changed_at);
     -- Stripe marking that unpaid renewal bill past due later is the same stop, so it keeps its reason and start (never
     -- a second, "payment failed" notice, NN-11)
     if v_renewal then v_reason := 'renewal_unpaid'; v_since := s.current_period_end; end if;
@@ -156,7 +157,7 @@ begin
                                                                     and coalesce((a.new_data ->> 'autopay')::boolean, false) and a.created_at >= s.current_period_end)))
                                         then s.current_period_end else coalesce(s.past_due_since, s.status_changed_at) end as since
                from public.subscriptions s
-              where s.status in ('past_due', 'paused_nonpayment')
+              where s.status in ('past_due', 'paused_nonpayment', 'grace_period')   -- grace_period: still unpaid
              union all   -- zella_payment_stop_renewal: automatic payment off, the renewal moment passed (D-137)
              select s.business_id, s.current_period_end from public.subscriptions s
               where s.provider = 'stripe' and s.status in ('active', 'renewal_due') and (s.metadata ->> 'collection_method') = 'send_invoice'

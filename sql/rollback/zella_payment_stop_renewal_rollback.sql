@@ -44,6 +44,14 @@ begin
       raise exception 'ROLLBACK_DRIFT: % is not the version sql/zella_payment_stop_renewal.sql made', s;
     end if;
   end loop;
+  -- this file's version installed with its archived copy missing: refuse before changing anything (the pattern CodeAnt
+  -- found on #682)
+  for s in select jsonb_object_keys(known) loop
+    if to_regprocedure(s) is not null and md5(pg_get_functiondef(s::regprocedure)) = known -> s ->> 1
+       and not exists (select 1 from public.zella_function_archive where migration = 'zella_payment_stop_renewal' and signature = s) then
+      raise exception 'ROLLBACK_DRIFT: the archived % is missing; nothing was changed', s;
+    end if;
+  end loop;
   for s in select jsonb_object_keys(known) loop
     if to_regprocedure(s) is not null and md5(pg_get_functiondef(s::regprocedure)) = known -> s ->> 1 then
       execute (select definition from public.zella_function_archive where migration = 'zella_payment_stop_renewal' and signature = s);

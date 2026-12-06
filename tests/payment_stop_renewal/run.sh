@@ -200,6 +200,17 @@ q "update public.audit_logs set created_at = now() where business_id = '$BE' and
 q "update public.subscriptions set current_period_start = current_period_end, current_period_end = current_period_end + interval '30 days' where business_id = '$BE'" > /dev/null
 [ "$(stop "$BE" stopped)" = false ] && ok "the renewal paid: the stop ends at once, auto pay now on" || bad "paid after autopay on"
 q "update public.platform_settings set value = 'false'::jsonb where key = 'payments_live'" > /dev/null
+# CodeAnt on #671 (P1): the daily zella_apply_payment_policy job (production) moves a past_due subscription to
+# grace_period after 7 days, still unpaid. It stays stopped (reason past_due, since it went past due), and the notice
+# job finds it
+BG=ca000000-0000-0000-0000-0000000000fb; mk $BG 'Test Grace Salon' 0197
+q "insert into public.subscriptions (business_id, status, past_due_since, current_period_end) values ('$BG', 'grace_period', now() - interval '8 days', now() + interval '20 days')" > /dev/null
+[ "$(stop "$BG" stopped)/$(stop "$BG" reason)" = "true/past_due" ] \
+  && [ "$(q "select (public.zella_payment_stop('$BG') ->> 'since')::timestamptz = past_due_since from public.subscriptions where business_id = '$BG'")" = t ] \
+  && ok "grace_period (moved there by the old daily job, still unpaid): stopped, reason past_due, since it went past due" || bad "grace_period: $(stop "$BG" stopped)/$(stop "$BG" reason)"
+q "insert into public.business_members (business_id, user_id, role, status) values ('$BG', '$OWN', 'owner', 'active')" > /dev/null
+srv "select public.zella_payment_stop_notify_due(50)" > /dev/null
+[ "$(q "select count(*) from public.payment_stop_notices where business_id = '$BG'")" = 1 ] && ok "the notice job finds a grace_period stop" || bad "grace_period notice"
 # CodeAnt on #691 (P2): a subscription cancelling at period end is never reclassified as renewal_unpaid, also once Stripe
 # marks it past due: it keeps its past_due stop and start
 BC=ca000000-0000-0000-0000-0000000000fc; mk $BC 'Test Cancel Salon' 0198
@@ -311,6 +322,12 @@ q "delete from public.payment_stop_events where reason = 'renewal_unpaid'" > /de
 "${P[@]}" -f "$RB" > /dev/null 2>&1 && [ "$(fp)" = "$FP0" ] && ok "rollback restores the state before exactly (DB-4)" || bad "rollback exact"
 "${P[@]}" -f "$RB" > /dev/null 2>&1 && [ "$(fp)" = "$FP0" ] && ok "rollback again changes nothing" || bad "rollback twice"
 "${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(fp)" = "$FP1" ] && ok "applies again after the rollback" || bad "reapply 2"
+# the archived functions missing while this file's are installed: the rollback refuses before changing anything (the
+# pattern CodeAnt found on #682)
+q "update public.zella_function_archive set migration = 'zpl2_hidden' where migration = 'zella_payment_stop_renewal'" > /dev/null
+FPH=$(fp)
+[[ "$("${P[@]}" -f "$RB" 2>&1)" == *ROLLBACK_DRIFT*archived* ]] && [ "$(fp)" = "$FPH" ] && ok "rollback refuses when the archived functions are missing, changing nothing" || bad "rb archive missing"
+q "update public.zella_function_archive set migration = 'zella_payment_stop_renewal' where migration = 'zpl2_hidden'" > /dev/null
 q "do \$\$ begin execute replace(pg_get_functiondef('public.zella_payment_stop(uuid)'::regprocedure), 'begin', 'begin  '); end \$\$" > /dev/null
 FPD=$(fp)
 [[ "$("${P[@]}" -f "$F" 2>&1)" == *VERSION_MISMATCH* ]] && [ "$(fp)" = "$FPD" ] && ok "apply refuses a changed function, changing nothing (DB-3)" || bad "drift apply"
