@@ -762,7 +762,9 @@ the From address. Each step needs the owner's approval on its own, with a backup
 
 Owner decision D-88, 4 Dec 2026. Built, not applied or deployed. Needs #258 merged first. Each step needs the owner's
 approval on its own, with a backup before and proof after (`NN-4`, `DEC-1`). Email stays a dry run while `email_live`
-is off; turning email on is a separate owner decision.
+is off; turning email on is a separate owner decision. An export mailed as a dry run is not sent again once email
+is on (owner, 6 Dec 2026: no backlog, as for invitations, D-188); its owner opens it from the Whole business export
+card in Settings, Data management, until it expires.
 
 1. Read only: `select md5(pg_get_functiondef('public.zella_export_request(uuid,uuid,text)'::regprocedure));` must be
    `f47b159a55dbc664012efcc5f31a91d3`, and no export may be running or approved and waiting.
