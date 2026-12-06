@@ -420,6 +420,28 @@ makes waits: nobody approves their own request (R1).
 Rollback: the web app first, then newest first (9a, 9, 8, ...), each file's `sql/rollback/` script. Each refuses rather than lose a record (approval requests,
 approver grants, Custom requests, catalog versions, price notices, a code turned off).
 
+## Industry record field privacy (CodeRabbit Deep Scan, high; branch `claude/industry-field-privacy`, replaces #225 and #250)
+
+Three parts, each with its own approval (`NN-4`), in this order:
+
+1. Read only, before applying: which private fields each industry preset has now. It changes nothing:
+   `select p.key, t ->> 'key' as type, f ->> 'key' as field from public.industry_crm_presets p, jsonb_array_elements(p.config -> 'types') t, jsonb_array_elements(t -> 'fields') f where f -> 'sensitive' = 'true'::jsonb order by 1, 2, 3;`
+   Compare it with `sql/zella_presets_v2.sql`. A field missing from the list lost its flag in an editor save before
+   this fix; putting it back is a separate data change for the owner to approve (the businesses' own fields kept
+   theirs).
+2. Apply `sql/zella_preset_field_privacy.sql`. Verify: `select tgname from pg_trigger where tgname = 'zella_preset_field_privacy';`
+   and `select md5(pg_get_functiondef('public.zella_industry_preset_copy(text,text[],jsonb,timestamptz)'::regprocedure));`
+   returns `c2a71db3c18dc61e3499a3a5b8500b49` (the server-only first copy of the general set).
+3. Deploy `owner-provision-business`, then the web app. Before step 3, a save from the current editor that would drop a
+   flag is refused with a general error and nothing is saved. The new `owner-provision-business` makes an industry's
+   first copy through `zella_industry_preset_copy`, so it must come after step 2: before it, a first copy fails with a
+   general error and nothing is saved.
+
+Rollback: the web app and `owner-provision-business` may stay; `sql/rollback/zella_preset_field_privacy_rollback.sql`
+drops the trigger and `zella_industry_preset_copy` (refuses if either function or the trigger changed since). Roll
+`owner-provision-business` back first if industries still need their first copy of the general set.
+
+
 ## Callbacks: at most 2 attempts (owner decision PL2, 5 Dec 2026, D-103)
 
 `sql/zella_call_attempts_cap.sql` is built, not applied. It depends only on production (md5 checked). Each step needs
@@ -649,6 +671,24 @@ and refuses if that row is left over a function without the check.
 same window as these files. One person runs these changes, one at a time, from backup to verify. Its rollback,
 `sql/rollback/zella_invitation_limits_rollback.sql`, takes the lock (never applied, so it could change), so run with
 these files it waits and then refuses (`ROLLBACK_DRIFT`) rather than remove the check.
+
+## Undoing a security rule needs an owner's approval (owner decision D-119, 5 Dec 2026)
+
+`sql/zella_rollback_approvals.sql` is built, not applied. Each step needs the owner's approval (`NN-4`).
+
+1. Apply `sql/zella_rollback_approvals.sql` (read committed; it takes the schema change lock), before
+   `sql/zella_admin_mfa_enrollment.sql` and `sql/zella_platform_approvers.sql`. Deploy `owner-provision-business` with
+   its `rollback_approve` action (it answers "This isn't installed on the database yet" until then).
+2. To run a guarded rollback (`sql/rollback/zella_admin_mfa_enrollment_rollback.sql` and
+   `sql/rollback/zella_platform_approvers_rollback.sql`): a Zella Voice owner (the owner or the partner) first approves
+   that rollback through owner-provision-business's `rollback_approve` action (a fresh code and a reason; there is no
+   screen for it yet). The approval lasts 24 hours (checked at the moment the rollback uses it, so one that expires
+   while the rollback waits for its locks doesn't count) and is used once. Then the rollback runs as usual; without an approval it refuses with ROLLBACK_NOT_APPROVED and changes
+   nothing. With nothing left to undo it needs no approval. Verify: `select migration, approved_by, used_at, used_by from
+   public.rollback_approvals order by approved_at desc limit 1;`, and the audit rows `platform.rollback_approved` and
+   `platform.rollback_run`.
+3. Rollback of this file: `sql/rollback/zella_rollback_approvals_rollback.sql`. It refuses while a guarded file, or any part
+   of one, is still installed (roll those back first, each with an owner's approval).
 
 ## Owner invitation acceptance (CodeRabbit finding, PR #218; 4 Dec 2026)
 
