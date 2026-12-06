@@ -60,10 +60,30 @@ rollback > /dev/null; "${P[@]}" -f "$F" > /dev/null
 echo "PASS applies again after the rollback, and the behavior checks pass again"
 # the reasons table (TEN-9 on #287): a table of that name in another shape is refused, never used; once a reason is
 # kept, the rollback keeps the table and its rows (DB-4), a second run still succeeds, and the file applies over it
-"${P[@]}" -c "alter table public.concurrent_call_limit_reasons add column note text" > /dev/null
-if out=$("${P[@]}" -f "$F" 2>&1); then echo "FAIL the file used a reasons table of another shape"; exit 1; fi
-[[ "$out" == *VERSION_MISMATCH* ]] || { echo "FAIL expected VERSION_MISMATCH for the reasons table, got: $out"; exit 1; }
-"${P[@]}" -c "alter table public.concurrent_call_limit_reasons drop column note" > /dev/null
+# every part of its definition counts (CodeAnt P2 on #287): columns, defaults, constraints, indexes and triggers
+RT=public.concurrent_call_limit_reasons
+tshape() { "${P[@]}" -c "select md5(string_agg(x, ',' order by x)) from (
+  select a.attname || format_type(a.atttypid, a.atttypmod) || a.attnotnull || coalesce(pg_get_expr(d.adbin, d.adrelid), '') x
+    from pg_attribute a left join pg_attrdef d on d.adrelid = a.attrelid and d.adnum = a.attnum where a.attrelid = '$RT'::regclass and a.attnum > 0 and not a.attisdropped
+  union all select pg_get_constraintdef(oid) from pg_constraint where conrelid = '$RT'::regclass
+  union all select pg_get_indexdef(indexrelid) from pg_index where indrelid = '$RT'::regclass
+  union all select tgname from pg_trigger where tgrelid = '$RT'::regclass and not tgisinternal) s"; }
+mine_t=$(tshape)
+while IFS='|' read -r change undo; do
+  "${P[@]}" -c "$change" > /dev/null; changed=$(tshape)
+  if out=$("${P[@]}" -f "$F" 2>&1); then echo "FAIL the file used a reasons table changed by: $change"; exit 1; fi
+  [[ "$out" == *VERSION_MISMATCH* ]] && [ "$(tshape)" = "$changed" ] || { echo "FAIL expected VERSION_MISMATCH and no change for: $change, got: $out"; exit 1; }
+  "${P[@]}" -c "$undo" > /dev/null
+  [ "$(tshape)" = "$mine_t" ] || { echo "FAIL could not undo: $change"; exit 1; }
+done <<SHAPES
+alter table $RT add column note text|alter table $RT drop column note
+alter table $RT alter column id drop default|alter table $RT alter column id set default gen_random_uuid()
+alter table $RT alter column created_at drop default|alter table $RT alter column created_at set default now()
+alter table $RT drop constraint concurrent_call_limit_reasons_reason_check|alter table $RT add constraint concurrent_call_limit_reasons_reason_check check (length(reason) between 3 and 500)
+alter table $RT drop constraint concurrent_call_limit_reasons_business_id_fkey|alter table $RT add constraint concurrent_call_limit_reasons_business_id_fkey foreign key (business_id) references public.businesses (id) on delete cascade
+drop index public.concurrent_call_limit_reasons_business_idx; create index concurrent_call_limit_reasons_business_idx on $RT (business_id)|drop index public.concurrent_call_limit_reasons_business_idx; create index concurrent_call_limit_reasons_business_idx on $RT (business_id, created_at desc)
+create trigger zz_extra before insert on $RT for each row execute function suppress_redundant_updates_trigger()|drop trigger zz_extra on $RT
+SHAPES
 "${P[@]}" -c "insert into public.businesses (id, name, timezone) values ('cc000000-0000-0000-0000-0000000000d1', 'Kept reason', 'UTC');
   insert into public.concurrent_call_limit_reasons (business_id, audit_log_id, set_by, old_limit, new_limit, reason)
   values ('cc000000-0000-0000-0000-0000000000d1', gen_random_uuid(), gen_random_uuid(), null, 7, 'Contract of 1 Dec')" > /dev/null
@@ -73,7 +93,7 @@ rollback > /dev/null; rollback > /dev/null
   || { echo "FAIL the rollback lost a kept reason or left a function"; exit 1; }
 "${P[@]}" -f "$F" > /dev/null; [ "$(fns)" = "$after_fns" ] || { echo "FAIL the file did not apply over the kept reasons table"; exit 1; }
 "${P[@]}" -c "delete from public.concurrent_call_limit_reasons; delete from public.businesses where id = 'cc000000-0000-0000-0000-0000000000d1'" > /dev/null
-echo "PASS a reasons table of another shape is refused; the rollback (twice) keeps a given reason, and the file applies over it"
+echo "PASS a reasons table that differs in a column, default, constraint, index or trigger is refused; the rollback (twice) keeps a given reason, and the file applies over it"
 LOCK="hashtextextended('zella_schema_change', 0)"
 for f in "$F" "$RB"; do
   grep -qF "select pg_advisory_xact_lock($LOCK);" "$f" || { echo "FAIL $(basename "$f") does not take the schema change lock"; exit 1; }

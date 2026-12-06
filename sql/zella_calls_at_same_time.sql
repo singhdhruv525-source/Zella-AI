@@ -108,15 +108,26 @@ grant execute on function public.zella_concurrent_call_limit(uuid) to service_ro
 -- permissive policy (only zella_mfa_required): members never read it; Zella
 -- Voice owners read it only through zella_admin_concurrent_call_reasons (TEN-6).
 do $$
-declare want constant text := 'id uuid not null|business_id uuid not null|audit_log_id uuid not null|set_by uuid not null|old_limit integer null|new_limit integer null|reason text not null|created_at timestamp with time zone not null';
+-- the table's whole definition as this file creates it: columns (type, not null, default), constraints, indexes and
+-- triggers, as one md5 (CodeAnt P2 on #287); any other table of that name is refused, never adopted
+declare t regclass := to_regclass('public.concurrent_call_limit_reasons'); v_shape text; v_path text := current_setting('search_path');
 begin
-  if to_regclass('public.concurrent_call_limit_reasons') is not null and (
-       (select string_agg(a.attname || ' ' || format_type(a.atttypid, a.atttypmod) || case when a.attnotnull then ' not null' else ' null' end, '|' order by a.attnum)
-          from pg_attribute a where a.attrelid = to_regclass('public.concurrent_call_limit_reasons') and a.attnum > 0 and not a.attisdropped) is distinct from want
-       or not (select relrowsecurity and not relforcerowsecurity from pg_class where oid = to_regclass('public.concurrent_call_limit_reasons'))
+  if t is not null then
+    perform set_config('search_path', 'public', true);   -- the definitions below print names the same way wherever it runs
+    select md5(string_agg(x, ',' order by x)) into v_shape from (
+      select a.attname || format_type(a.atttypid, a.atttypmod) || a.attnotnull || coalesce(pg_get_expr(d.adbin, d.adrelid), '') x
+        from pg_attribute a left join pg_attrdef d on d.adrelid = a.attrelid and d.adnum = a.attnum
+       where a.attrelid = t and a.attnum > 0 and not a.attisdropped
+      union all select pg_get_constraintdef(c.oid) from pg_constraint c where c.conrelid = t
+      union all select pg_get_indexdef(i.indexrelid) from pg_index i where i.indrelid = t
+      union all select g.tgname::text from pg_trigger g where g.tgrelid = t and not g.tgisinternal) s;
+    perform set_config('search_path', v_path, true);
+    if v_shape is distinct from '940805f2cc2850fd687a9db94086ea77'
+       or not (select relrowsecurity and not relforcerowsecurity from pg_class where oid = t)
        or exists (select 1 from pg_policies where schemaname = 'public' and tablename = 'concurrent_call_limit_reasons'
-                    and not (policyname = 'zella_mfa_required' and permissive = 'RESTRICTIVE'))) then
-    raise exception 'VERSION_MISMATCH: a different concurrent_call_limit_reasons already exists';
+                    and not (policyname = 'zella_mfa_required' and permissive = 'RESTRICTIVE')) then
+      raise exception 'VERSION_MISMATCH: a different concurrent_call_limit_reasons already exists';
+    end if;
   end if;
   if md5(pg_get_functiondef(to_regprocedure('public.zella_admin_concurrent_call_reasons(uuid,timestamptz,integer)'))) <> '58ffa7238be62179e198954a5531882e' then
     raise exception 'VERSION_MISMATCH: a different zella_admin_concurrent_call_reasons already exists';

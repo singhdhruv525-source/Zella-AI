@@ -172,13 +172,28 @@ or after `sql/zella_pricing_v11.sql`. Until the price list is applied, productio
 those keep today's rule (the business's own value, else the platform setting `voice_max_concurrent_calls`, 10), so the
 file changes nothing for callers on its own. Each step needs the owner's approval (`NN-4`):
 
-1. Read only, before applying. It lists how many businesses get a different limit, by plan tier, and nothing else:
+1. Read only, before applying. It lists the businesses whose limit changes: today's limit (the business's own value,
+   else the platform setting) next to the one this file gives, counted by plan tier, old limit and new limit. A
+   business whose limit stays the same is not listed (CodeAnt on #287). First
+   `select to_regclass('public.pricing_plan_limits');`: when it is null, the price list isn't applied, no business is
+   on Core, Nova, Apex or Custom, and nothing changes; stop here. Otherwise:
    ```sql
-   select p.tier, count(*) from public.businesses b
-     cross join lateral public.zella_billing_plan_at(b.id, now()) p
-    where p.tier in ('core', 'nova', 'apex', 'custom') group by p.tier;
+   with plat as (
+     select case when (public.zella_setting('voice_max_concurrent_calls', '10'::jsonb) #>> '{}') ~ '^[0-9]{1,3}$'
+                 then greatest(1, (public.zella_setting('voice_max_concurrent_calls', '10'::jsonb) #>> '{}')::integer) else 10 end as v),
+   x as (
+     select p.tier, coalesce(b.voice_max_concurrent_calls, plat.v) as old_limit,
+            case when p.tier = 'custom' and b.voice_max_concurrent_calls is not null then b.voice_max_concurrent_calls
+                 else coalesce((select greatest(1, least(l.value, 100))::integer from public.pricing_plan_limits l
+                                 where l.catalog_version = coalesce(to_jsonb(p) ->> 'catalog_version',
+                                                                    (select c.version from public.pricing_catalog_versions c where c.is_current))
+                                   and l.plan_code = 'plan_' || p.tier and l.limit_key = 'concurrent_calls' and not l.unlimited),
+                               coalesce(b.voice_max_concurrent_calls, plat.v)) end as new_limit
+       from public.businesses b cross join plat cross join lateral public.zella_billing_plan_at(b.id, now()) p
+      where p.tier in ('core', 'nova', 'apex', 'custom'))
+   select tier, old_limit, new_limit, count(*) from x where old_limit is distinct from new_limit
+    group by tier, old_limit, new_limit order by tier, old_limit, new_limit;
    ```
-   Today it returns no rows (no plan can be Core, Nova, Apex or Custom before the price list is applied).
 2. Apply `sql/zella_calls_at_same_time.sql`. Verify: the file's VERIFY line.
 3. For each Custom business, a Zella Voice owner sets its contract's number with `zella_admin_set_concurrent_calls`
    (until then it gets the price list's 20). There is no admin screen for it yet. The business's audit row says a
