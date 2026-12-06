@@ -20,12 +20,13 @@ do $$
 declare
   trg constant text := 'CREATE TRIGGER zella_form_consent_confirm AFTER UPDATE OF status ON public.duplicate_reviews FOR EACH ROW EXECUTE FUNCTION zella_form_consent_confirm_trg()';
   fns constant jsonb := jsonb_build_array(
-    jsonb_build_array('public.zella_capture_web_lead(text,text,text,text,text,text,jsonb,boolean,text,text,text,text)', '9135680d4ed9bf46b4651320caf7b106', '373dff0194f92b5a2856e48ed3ee6df0'),
-    jsonb_build_array('public.zella_meta_capture_lead(uuid,jsonb,text)', 'aaa1ee963b439f35899042b924081109', '93ec774bd2b5bce391403c2f151fdabc'));
+    jsonb_build_array('public.zella_capture_web_lead(text,text,text,text,text,text,jsonb,boolean,text,text,text,text)', '9135680d4ed9bf46b4651320caf7b106', '29b7406f5ed92c7e387d5f9de199c432'),
+    jsonb_build_array('public.zella_meta_capture_lead(uuid,jsonb,text)', 'aaa1ee963b439f35899042b924081109', '1a92562e7171c99b0bf0744690fdba87'));
   news constant jsonb := jsonb_build_array(
     jsonb_build_array('public.zella_form_lead_review(uuid,text,text,text,text,text,text,jsonb,jsonb)', '460fd2f62c3d2413fab7782a5bec1cb9'),
     jsonb_build_array('public.zella_form_consent_confirm_trg()', '9f68eeca988ca72f23c5a29f489a7c1f'),
-    jsonb_build_array('public.zella_form_detail_blocked(uuid,text,text,text,text)', '8d02ffb2b32dcfb6abd1ecb35bbaaa86'));
+    jsonb_build_array('public.zella_form_detail_blocked(uuid,text,text,text,text)', '8d02ffb2b32dcfb6abd1ecb35bbaaa86'),
+    jsonb_build_array('public.zella_form_recent_submission(uuid,text,text,text)', 'b38cdd67ff42488475cfa8ff0b487456'));
   keyidx constant text := 'CREATE UNIQUE INDEX customers_form_lead_key_idx ON public.customers USING btree (business_id, (((metadata -> ''form_lead''::text) ->> ''key''::text))) WHERE ((metadata -> ''form_lead''::text) ? ''key''::text)';
   f jsonb; cur text; a record; st text[] := '{}';
 begin
@@ -69,6 +70,7 @@ begin
   execute 'drop function public.zella_form_consent_confirm_trg()';
   execute 'drop function public.zella_form_lead_review(uuid, text, text, text, text, text, text, jsonb, jsonb)';
   execute 'drop function public.zella_form_detail_blocked(uuid, text, text, text, text)';
+  execute 'drop function public.zella_form_recent_submission(uuid, text, text, text)';
   execute 'drop index public.customers_form_lead_key_idx';   -- the leads keep their key in metadata; only the index goes
   -- the result must be exactly what the file found; anything else undoes this whole rollback
   for f in select * from jsonb_array_elements(fns) loop

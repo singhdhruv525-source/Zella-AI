@@ -917,5 +917,32 @@ update got set v = v || jsonb_build_object('lead', (select s.customer_id from pu
 select pg_temp.check((select bool_and(c.metadata -> 'form_lead' ->> 'held' = 'true' and c.phone is null) from public.customers c where c.id in (pg_temp.lead_of('o11'), pg_temp.lead_of('o12')))
                      and not exists (select 1 from public.callbacks where public.zella_digits(contact_number) in (public.zella_digits('+15555550731'), public.zella_digits('+15555550732'))),
                      'an archived customer matched by email who said don''t call, or opted out of calls, holds a form with a new phone: held, no phone, no callback');
+-- the same details again within 10 minutes are a retry, whatever happened to the first (CodeAnt P2 on #726): a first
+-- submission that matched nobody made a customer with those details; the retry must not see that customer as a match
+-- (no second lead, no review), on the website and Meta. After 10 minutes the normal match runs; another business is
+-- never a retry
+select set_config('request.jwt.claims', '', true);   -- forms are the server, not a signed-in person
+insert into got values ('w27', pg_temp.web('w27', 'Fresh Person', '+15555550881', 'fresh@retry.test', false, 'callback_request')),
+                       ('w27b', pg_temp.web('w27b', 'Fresh Person', '+15555550881', 'fresh@retry.test', false, 'callback_request'));
+insert into got values ('m9', pg_temp.meta('91000091', 'Meta Fresh', '+15555550882', 'yes')), ('m9b', pg_temp.meta('91000092', 'Meta Fresh', '+15555550882', 'yes'));
+select pg_temp.check((select count(*) = 1 from public.customers where business_id = '0f100000-0000-0000-0000-0000000000a1' and public.zella_digits(phone) = public.zella_digits('+15555550881'))
+                     and (select count(*) = 1 from public.callbacks where business_id = '0f100000-0000-0000-0000-0000000000a1' and public.zella_digits(contact_number) = public.zella_digits('+15555550881'))
+                     and not exists (select 1 from public.customers where business_id = '0f100000-0000-0000-0000-0000000000a1' and notes like '%Fresh Person%' and phone is null)
+                     and not exists (select 1 from public.duplicate_reviews r join public.customers c on c.id = r.customer_id where public.zella_digits(c.phone) = public.zella_digits('+15555550881'))
+                     and (select v ->> 'ok' = 'true' and not v ? 'submission_id' from got where k = 'w27b'),
+                     'website: the same new details twice within 10 minutes make one customer, one callback, no review; the second is a duplicate');
+select pg_temp.check((select count(*) = 1 from public.customers where business_id = '0f100000-0000-0000-0000-0000000000a1' and public.zella_digits(phone) = public.zella_digits('+15555550882'))
+                     and not exists (select 1 from public.duplicate_reviews r join public.customers c on c.id = r.customer_id where public.zella_digits(c.phone) = public.zella_digits('+15555550882'))
+                     and (select v ->> 'result' = 'duplicate' from got where k = 'm9b'),
+                     'Meta: the same new details twice within 10 minutes make one customer and no review; the second is a duplicate');
+update public.lead_submissions set created_at = created_at - interval '11 minutes'
+ where business_id = '0f100000-0000-0000-0000-0000000000a1' and customer_id in (select id from public.customers where public.zella_digits(phone) = public.zella_digits('+15555550881'));
+insert into got values ('w27c', pg_temp.web('w27c', 'Fresh Person', '+15555550881', 'fresh@retry.test', false, 'callback_request'));
+select pg_temp.check(exists (select 1 from public.duplicate_reviews r join public.customers c on c.id = r.customer_id where public.zella_digits(c.phone) = public.zella_digits('+15555550881')),
+                     'after 10 minutes the same details take the normal path: a review against the customer now on file');
+insert into got values ('o13', pg_temp.webo('o13', 'Fresh Person', '+15555550881'));
+select pg_temp.check((select v ? 'submission_id' from got where k = 'o13')
+                     and exists (select 1 from public.customers where business_id = '0f100000-0000-0000-0000-0000000000a3' and public.zella_digits(phone) = public.zella_digits('+15555550881')),
+                     'the same details at another business are not a retry: that business gets its own customer');
 select 'ALL PASSED';
 rollback;

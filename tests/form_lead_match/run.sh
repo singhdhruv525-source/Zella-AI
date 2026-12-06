@@ -40,7 +40,7 @@ after=$(fp "$DB")
 [ "$(err "$DB" "$M")" = "" ] && [ "$(fp "$DB")" = "$after" ] && ok "applies twice; the second run changes nothing (DB-2)" || bad "second apply"
 [ "$(q "$DB" "$acl")" = "$before_acl" ] && ok "grants and owners of the two capture functions unchanged" || bad "grants changed: $(q "$DB" "$acl")"
 [ "$(q "$DB" "select bool_or(has_function_privilege(r, f, 'execute')) from unnest(array['anon', 'authenticated', 'service_role']) r,
-        unnest(array['public.zella_form_lead_review(uuid,text,text,text,text,text,text,jsonb,jsonb)', 'public.zella_form_consent_confirm_trg()', 'public.zella_form_detail_blocked(uuid,text,text,text,text)']) f")" = f ] \
+        unnest(array['public.zella_form_lead_review(uuid,text,text,text,text,text,text,jsonb,jsonb)', 'public.zella_form_consent_confirm_trg()', 'public.zella_form_detail_blocked(uuid,text,text,text,text)', 'public.zella_form_recent_submission(uuid,text,text,text)']) f")" = f ] \
   && ok "the new functions are callable by nobody but the database owner" || bad "new function grants"
 case "$(behavior "$DB")" in "ALL PASSED") ok "behavior: $("${P[@]}" -d "$DB" -f "$HERE/behavior.sql" 2>&1 | grep -c '^PASS ') checks pass";; *) bad "behavior: $(behavior "$DB")";; esac
 # CodeAnt P1 on #726: with the file applied, neither capture function asks any customer matcher, and they call
