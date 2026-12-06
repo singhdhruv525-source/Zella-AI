@@ -184,6 +184,8 @@
 .op-card { margin-bottom: 22px; }
 .op-card-body { padding: 18px 21px 21px; }
 .op-card-body > .owner-table-wrap { width: auto; margin: -18px -21px -21px; }
+/* something above the table in the card (a note, a hint): the table starts below it, never over it (R6 #704, UX-1) */
+.op-card-body > :not(.owner-table-wrap) + .owner-table-wrap { margin-top: var(--zella-space-4); }
 .op-card-body > .op-empty { padding: 16px 0; }
 
 .op-facts {

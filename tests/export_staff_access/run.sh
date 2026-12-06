@@ -31,15 +31,22 @@ ok "the test fails when a read path is opened on purpose (copied rows, then the 
 "${P[@]}" -f "$REPO/sql/zella_export_owner_delivery.sql" > /dev/null
 "${P[@]}" -f "$HERE/cases.sql" > /dev/null || fail "staff reached export content with D-88 applied"
 ok "with sql/zella_export_owner_delivery.sql applied, the same 35 probes still reach nothing"
-# docs/admin/DEPLOY_ORDER.md (#258, step 1), run exactly as written: it counts the exports that could still have a
-# link the old export_download signed (ready and not expired), and nothing else. A fixture, rolled back.
-CQ=$(awk '/^## /{s = ($0 ~ /^## Business exports: Zella Voice staff/)} s' "${DOC:-$REPO/docs/admin/DEPLOY_ORDER.md}" | tr '\n' ' ' \
-  | grep -o '`select count(\*) from public.business_export_jobs [^`]*`' | sed -e 's/^`//' -e 's/`$//' -e 's/  */ /g') || true
+# docs/admin/DEPLOY_ORDER.md (#258, step 2), run exactly as written: it counts the exports that could still have a
+# link the old export_download signed (ready and not expired), and says when the last ends. A fixture, rolled back.
+SEC=$(awk '/^## /{s = ($0 ~ /^## Business exports: Zella Voice staff/)} s' "${DOC:-$REPO/docs/admin/DEPLOY_ORDER.md}" | tr '\n' ' ' | sed 's/  */ /g')
+CQ=$(grep -o '`select count(\*), max(expires_at) from public.business_export_jobs [^`]*`' <<< "$SEC" | sed -e 's/^`//' -e 's/`$//' -e 's/;$//') || true
 [ -n "$CQ" ] || fail "no read-only count of exports with live links in docs/admin/DEPLOY_ORDER.md"
 c=$("${P[@]}" -c "begin" -c "insert into public.business_export_jobs (business_name, status, requested_by, request_reason, expires_at) values
   ('Live', 'ready', gen_random_uuid(), 'test only', now() + interval '6 days'), ('Old', 'ready', gen_random_uuid(), 'test only', now() - interval '1 day'),
   ('Asked', 'requested', gen_random_uuid(), 'test only', null), ('Gone', 'expired', gen_random_uuid(), 'test only', now() - interval '1 day')" \
-  -c "$CQ" -c "rollback" 2>&1) || fail "the deploy order's count fails: $c"
-[ "$(tail -n1 <<< "$c")" = "1" ] || fail "the deploy order's count is not 1 for one live ready export: $c"
-ok "the deploy order's count of exports with links still live runs as written (1 of 4: ready and not expired)"
+  -c "select n = 1 and (last - now()) between interval '5 days 23 hours' and interval '6 days' from ($CQ) x(n, last)" -c "rollback" 2>&1) || fail "the deploy order's count fails: $c"
+[ "$(tail -n1 <<< "$c")" = "t" ] || fail "the deploy order's count is not 1 live ready export ending in 6 days: $c"
+ok "the deploy order's count of exports with links still live and their last end run as written (1 of 4: ready and not expired)"
+# CodeAnt P1 (#258, 6 Dec): the old function could sign new links while a deploy waited for that count, so link
+# signing closes first: step 1 deploys owner-provision-business, and the count comes after it, never as a wait before it
+s1=$(grep -o '1\. Deploy `owner-provision-business` first' <<< "$SEC") || true
+[ -n "$s1" ] || fail "the deploy order doesn't close link signing (owner-provision-business) as step 1"
+[[ "$SEC" == *"2. Read only, right after step 1"* ]] || fail "the count is not the step after closing the signing"
+[[ "$SEC" != *"Don't start step 2 until this count is 0."* ]] || fail "the deploy order still waits for the count while links can be signed"
+ok "the deploy order closes link signing first, then counts the exports that could still have an earlier link"
 echo "ALL PASSED ($pass checks)"
