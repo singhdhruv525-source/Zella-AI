@@ -1,5 +1,5 @@
--- Zella Voice: undo sql/zella_fallback_number_required.sql exactly (D-131): drops the four zella_fallback_number_guard
--- triggers (business_invitations, businesses, ai_agent_configs, ai_agents) and the two functions. No row is changed. A function
+-- Zella Voice: undo sql/zella_fallback_number_required.sql exactly (D-131): drops the five zella_fallback_number_guard
+-- triggers (business_invitations, businesses, business_phone_numbers, ai_agent_configs, ai_agents) and the two functions. No row is changed. A function
 -- that isn't this file's version stops it (ROLLBACK_DRIFT) and nothing changes. Safe to run twice. Read committed only,
 -- under the zella_schema_change lock. Verify: tests/fallback_number_required/run.sh.
 begin;
@@ -13,7 +13,7 @@ do $$
 declare f record;
   owned constant jsonb := '{
     "public.zella_fallback_number(uuid,text)": "f83ffe2c7e5cba586e15d5a4a50ee22f",
-    "public.zella_fallback_number_guard()": "59963a5f4c9760815075a3ea25e3060f"
+    "public.zella_fallback_number_guard()": "6c0845a4cff1f081aee0dcf3669f68d8"
   }';
 begin
   for f in select key as sig, value #>> '{}' as want from jsonb_each(owned) loop
@@ -24,6 +24,7 @@ begin
 end $$;
 drop trigger if exists zella_fallback_number_guard on public.business_invitations;
 drop trigger if exists zella_fallback_number_guard on public.businesses;
+drop trigger if exists zella_fallback_number_guard on public.business_phone_numbers;
 drop trigger if exists zella_fallback_number_guard on public.ai_agent_configs;
 drop trigger if exists zella_fallback_number_guard on public.ai_agents;
 drop function if exists public.zella_fallback_number_guard();

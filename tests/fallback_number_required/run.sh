@@ -31,7 +31,7 @@ q "update public.businesses set setup_data = jsonb_build_object('integrations', 
 setfb "$GA" '"+15125550999"' > /dev/null; q "delete from public.business_invitations where email = 'owner0@aiphone.test'" > /dev/null
 [[ "$("${P[@]}" -c "set default_transaction_isolation = 'repeatable read'" -f "$F" 2>&1)" == *ISOLATION_REQUIRED* ]] && [ "$(fns)" = 0 ] && ok "refuses repeatable read, changing nothing" || bad "isolation"
 "${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(fns)" = 2 ] && ok "applies" || { bad "apply: $("${P[@]}" -f "$F" 2>&1 | grep -m1 ERROR)"; finish; exit 1; }
-"${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(q "select count(*) from pg_trigger where tgname = 'zella_fallback_number_guard'")" = 4 ] && ok "applies again (four triggers)" || bad "twice"
+"${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(q "select count(*) from pg_trigger where tgname = 'zella_fallback_number_guard'")" = 5 ] && ok "applies again (five triggers)" || bad "twice"
 
 # 1. creation can't finish without the number
 [ "$(invite "$S" owner1@aiphone.test owner)" = FALLBACK_NUMBER_REQUIRED ] && ok "the owner invitation is refused without a fallback number" || bad "owner invite"
@@ -56,7 +56,37 @@ for v in null '""' '"not a number"' '"+15125550202"' '"+15125550101"'; do
 [ "$(q "update public.ai_agent_configs set escalation_rules = escalation_rules || '{\"transfer_number\": \"+15125550991\"}' where agent_id = '$GA'" 2>&1 | head -1)" = "" ] && ok "other routing edits save" || bad "other edit"
 [ "$(q "delete from public.ai_agent_configs where agent_id = '$GA'" 2>&1 | sed -E 's/^ERROR: +([A-Z_]+).*/\1/' | head -1)" = FALLBACK_NUMBER_REQUIRED ] && ok "the receptionist's settings can't be deleted while they hold the number" || bad "delete"
 [ "$(q "update public.ai_agent_configs set escalation_rules = '{\"emergency_enabled\": true}' where agent_id = '$GB'" 2>&1 | head -1)" = "" ] && ok "a live business with no number today still saves other settings (checked on write only)" || bad "existing"
+# a routing save on a live business with no number writes an empty string where the key was missing: not a change
+# (CodeAnt on #681)
+[ "$(q "update public.ai_agent_configs set escalation_rules = escalation_rules || '{\"fallback_number\": \"\", \"transfer_number\": \"+15125550992\"}' where agent_id = '$GB'" 2>&1 | sed -E 's/^ERROR: +([A-Z_]+).*/\1/' | head -1)" = "" ] \
+  && ok "a live business with no number saves routing that writes an empty fallback where none was" || bad "legacy empty"
 [ "$(setfb "$GB" '"+15125550995"')" = "" ] && [ "$(setfb "$GB" null)" = FALLBACK_NUMBER_REQUIRED ] && ok "once it adds one, it can't clear it" || bad "B add then clear"
+# what makes a number valid can't change under a live business either (CodeAnt P1 on #681): its forwarding line, and
+# the Zella Voice numbers
+fwd() { q "update public.businesses set setup_data = jsonb_set(coalesce(setup_data, '{}'), '{integrations,phone,forward_from}', '\"$2\"') where id = '$1'" 2>&1 | sed -nE 's/^.*ERROR: +([A-Z_]+).*/\1/p' | head -1; }
+[ "$(fwd "$A" "+15125550888")" = FALLBACK_NUMBER_REQUIRED ] && [ "$(q "select setup_data #>> '{integrations,phone,forward_from}' from public.businesses where id = '$A'")" = "+15125550101" ] \
+  && ok "a live business's forwarding line can't be changed to its fallback number (the call would loop)" || bad "forward_from loop"
+[ "$(fwd "$A" "+15125550102")" = "" ] && [ "$(fwd "$A" "+15125550101")" = "" ] && ok "its forwarding line can change to another line" || bad "forward_from other"
+zn() { q "insert into public.business_phone_numbers (business_id, e164, status) values ('$1', '$2', '$3') returning status" 2>&1 | sed -E 's/^ERROR: +([A-Z_]+).*/\1/' | grep -v '^DETAIL' | head -1; }
+[ "$(zn "$B" "+15125550888" active)" = FALLBACK_NUMBER_REQUIRED ] && ok "a live business's fallback number can't be registered as a Zella Voice number (any business)" || bad "register fallback"
+[ "$(zn "$B" "+15125550888" paused)" = paused ] && [ "$(q "update public.business_phone_numbers set status = 'active' where e164 = '+15125550888'" 2>&1 | sed -E 's/^ERROR: +([A-Z_]+).*/\1/' | head -1)" = FALLBACK_NUMBER_REQUIRED ] \
+  && ok "a paused one can't be switched on either" || bad "activate fallback number"
+q "delete from public.business_phone_numbers where e164 = '+15125550888'" > /dev/null
+[ "$(zn "$B" "+15125550887" active)" = active ] && ok "another number registers as before" || bad "register other"
+
+# concurrent writes are serialized per business and per number (CodeAnt P2 on #681): each check sees what the other
+# committed
+N2=$(q "insert into public.businesses (name, onboarding_status) values ('Setup Race', 'started') returning id" | head -1)
+G2=$(agent "$N2" true '{"fallback_number": "+15125550986"}' | head -1)
+"${P[@]}" -c "begin" -c "update public.ai_agent_configs set escalation_rules = escalation_rules - 'fallback_number' where agent_id = '$G2'" -c "select pg_sleep(3)" -c "commit" > /dev/null 2>&1 & bgp=$!
+sleep 0.7
+[ "$(live "$N2")" = FALLBACK_NUMBER_REQUIRED ] && ok "going live while the number is being cleared waits for it and is refused" || bad "race live: $(q "select onboarding_status from public.businesses where id = '$N2'")"
+wait $bgp
+"${P[@]}" -c "begin" -c "insert into public.business_phone_numbers (business_id, e164, status) values ('$B', '+15125550886', 'active')" -c "select pg_sleep(3)" -c "commit" > /dev/null 2>&1 & bgp=$!
+sleep 0.7
+[ "$(setfb "$GA" '"+15125550886"')" = FALLBACK_NUMBER_REQUIRED ] && [ "$(fb "$GA")" = "+1 512 555 0888" ] && ok "a fallback set to a number being registered meanwhile waits for it and is refused" || bad "race number: $(fb "$GA")"
+wait $bgp
+
 [ "$(setfb "$GX" null)" = "" ] && ok "a non-default receptionist isn't checked" || bad "non default"
 # which receptionist is the default (review of #681): the end of the change must still have a valid number
 qe() { q "$1" 2>&1 | sed -E 's/^ERROR: +([A-Z_]+).*/\1/' | grep -v '^DETAIL' | head -1; }

@@ -189,12 +189,13 @@ select b.id, b.name from public.businesses b
    ```
 
 2. Apply `sql/zella_fallback_number_required.sql` (needs only `sql/zella_call_limits.sql`, applied). From then on the
-   owner invitation, going live, clearing or invalidating a live business's number, and switching its default
-   receptionist to one without a number are refused with
+   owner invitation, going live, clearing or invalidating a live business's number, switching its default
+   receptionist to one without a number, changing its forwarding line to its fallback number, and registering or
+   switching on a Zella Voice number that is a live business's fallback number are refused with
    `FALLBACK_NUMBER_REQUIRED` for every writer. Verify: `select count(*) from pg_trigger where tgname =
-   'zella_fallback_number_guard';` gives 4.
+   'zella_fallback_number_guard';` gives 5.
 
-Rollback: `sql/rollback/zella_fallback_number_required_rollback.sql` (drops the four triggers and two functions; no row
+Rollback: `sql/rollback/zella_fallback_number_required_rollback.sql` (drops the five triggers and two functions; no row
 changes).
 
 ## Rollback
