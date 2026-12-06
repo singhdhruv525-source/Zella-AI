@@ -18,7 +18,7 @@ F="$REPO/sql/zella_calls_at_same_time.sql"; RB="$REPO/sql/rollback/zella_calls_a
 T="$HERE/behavior.sql"
 rollback() { "$REPO/sql/rollback/run.sh" "$RB" -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d "$DB" -q; }
 fp() { "${P[@]}" -f "$REPO/sql/live/fingerprint.sql" | md5sum | cut -c1-32; }
-fns() { "${P[@]}" -c "select string_agg(md5(pg_get_functiondef(oid)) || ':' || coalesce(proacl::text, '') || ':' || proowner::regrole::text, ',' order by oid::regprocedure::text) from pg_proc where proname in ('zella_assistant_for_call', 'zella_concurrent_call_limit', 'zella_admin_set_concurrent_calls')"; }
+fns() { "${P[@]}" -c "select string_agg(md5(pg_get_functiondef(oid)) || ':' || coalesce(proacl::text, '') || ':' || proowner::regrole::text, ',' order by oid::regprocedure::text) from pg_proc where proname in ('zella_assistant_for_call', 'zella_concurrent_call_limit', 'zella_admin_set_concurrent_calls', 'zella_admin_concurrent_call_reasons')"; }
 TRG="'public.zella_assistant_for_call(text,text,text)'::regprocedure"
 drift() { "${P[@]}" -c "do \$\$ begin execute regexp_replace(pg_get_functiondef($TRG), 'begin', 'begin perform 1;'); end \$\$" > /dev/null; }
 saved() { "${P[@]}" -c "select pg_get_functiondef($TRG)"; }
@@ -58,6 +58,22 @@ rollback > /dev/null; "${P[@]}" -f "$F" > /dev/null
 [ "$(fns)" = "$after_fns" ] || { echo "FAIL the file did not apply again after the rollback"; exit 1; }
 "${P[@]}" -f "$T" > /dev/null
 echo "PASS applies again after the rollback, and the behavior checks pass again"
+# the reasons table (TEN-9 on #287): a table of that name in another shape is refused, never used; once a reason is
+# kept, the rollback keeps the table and its rows (DB-4), a second run still succeeds, and the file applies over it
+"${P[@]}" -c "alter table public.concurrent_call_limit_reasons add column note text" > /dev/null
+if out=$("${P[@]}" -f "$F" 2>&1); then echo "FAIL the file used a reasons table of another shape"; exit 1; fi
+[[ "$out" == *VERSION_MISMATCH* ]] || { echo "FAIL expected VERSION_MISMATCH for the reasons table, got: $out"; exit 1; }
+"${P[@]}" -c "alter table public.concurrent_call_limit_reasons drop column note" > /dev/null
+"${P[@]}" -c "insert into public.businesses (id, name, timezone) values ('cc000000-0000-0000-0000-0000000000d1', 'Kept reason', 'UTC');
+  insert into public.concurrent_call_limit_reasons (business_id, audit_log_id, set_by, old_limit, new_limit, reason)
+  values ('cc000000-0000-0000-0000-0000000000d1', gen_random_uuid(), gen_random_uuid(), null, 7, 'Contract of 1 Dec')" > /dev/null
+rollback > /dev/null; rollback > /dev/null
+[ "$("${P[@]}" -c "select count(*) from public.concurrent_call_limit_reasons where reason = 'Contract of 1 Dec'")" = 1 ] \
+  && [ -z "$("${P[@]}" -c "select proname from pg_proc where proname in ('zella_admin_set_concurrent_calls', 'zella_admin_concurrent_call_reasons', 'zella_concurrent_call_limit')")" ] \
+  || { echo "FAIL the rollback lost a kept reason or left a function"; exit 1; }
+"${P[@]}" -f "$F" > /dev/null; [ "$(fns)" = "$after_fns" ] || { echo "FAIL the file did not apply over the kept reasons table"; exit 1; }
+"${P[@]}" -c "delete from public.concurrent_call_limit_reasons; delete from public.businesses where id = 'cc000000-0000-0000-0000-0000000000d1'" > /dev/null
+echo "PASS a reasons table of another shape is refused; the rollback (twice) keeps a given reason, and the file applies over it"
 LOCK="hashtextextended('zella_schema_change', 0)"
 for f in "$F" "$RB"; do
   grep -qF "select pg_advisory_xact_lock($LOCK);" "$f" || { echo "FAIL $(basename "$f") does not take the schema change lock"; exit 1; }

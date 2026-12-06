@@ -181,10 +181,12 @@ file changes nothing for callers on its own. Each step needs the owner's approva
    Today it returns no rows (no plan can be Core, Nova, Apex or Custom before the price list is applied).
 2. Apply `sql/zella_calls_at_same_time.sql`. Verify: the file's VERIFY line.
 3. For each Custom business, a Zella Voice owner sets its contract's number with `zella_admin_set_concurrent_calls`
-   (until then it gets the price list's 20). There is no admin screen for it yet.
+   (until then it gets the price list's 20). There is no admin screen for it yet. The business's audit row says a
+   reason was given; the reason itself is read only by a Zella Voice owner (`zella_admin_concurrent_call_reasons`).
 4. After step 2, the admin price list page can drop "Calls at the same time" from its not enforced list
    (`web/src/admin/priceList.js`, `NOT_ENFORCED`), in its own web change.
-5. Rollback if needed: `sql/rollback/zella_calls_at_same_time_rollback.sql` (refuses on drift). While this file is
+5. Rollback if needed: `sql/rollback/zella_calls_at_same_time_rollback.sql` (refuses on drift; it keeps
+   `concurrent_call_limit_reasons` once it holds a reason). While this file is
    applied, `sql/rollback/zella_call_limits_rollback.sql` refuses (`ROLLBACK_DRIFT`): roll this one back first.
 
 ## Rollback

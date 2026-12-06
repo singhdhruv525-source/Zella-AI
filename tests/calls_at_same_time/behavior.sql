@@ -7,7 +7,9 @@ begin;
 insert into auth.users (id, email, email_confirmed_at, invited_at) values   -- invited, not signed in yet: may be made an admin
   ('cc000000-0000-0000-0000-000000000001', 'owner@zella.test', now(), now()),
   ('cc000000-0000-0000-0000-000000000002', 'billing@zella.test', now(), now()),
-  ('cc000000-0000-0000-0000-000000000003', 'bizowner@calls.test', now(), null);
+  ('cc000000-0000-0000-0000-000000000003', 'bizowner@calls.test', now(), null),
+  ('cc000000-0000-0000-0000-000000000004', 'bizviewer@calls.test', now(), null),
+  ('cc000000-0000-0000-0000-000000000005', 'bizstaff@calls.test', now(), null);
 insert into public.profiles (id) select id from auth.users where email like '%.test' and id::text like 'cc000000%' on conflict do nothing;
 insert into public.platform_admins (user_id, role, is_active) values
   ('cc000000-0000-0000-0000-000000000001', 'zella_owner', true),
@@ -20,7 +22,9 @@ insert into public.businesses (id, name, timezone, is_active, onboarding_status)
   ('cc000000-0000-0000-0000-0000000000b0', 'Base shop', 'UTC', true, 'active'),
   ('cc000000-0000-0000-0000-0000000000f0', 'No plan shop', 'UTC', true, 'active');
 insert into public.business_members (business_id, user_id, role, status) values
-  ('cc000000-0000-0000-0000-0000000000cc', 'cc000000-0000-0000-0000-000000000003', 'owner', 'active');
+  ('cc000000-0000-0000-0000-0000000000cc', 'cc000000-0000-0000-0000-000000000003', 'owner', 'active'),
+  ('cc000000-0000-0000-0000-0000000000cc', 'cc000000-0000-0000-0000-000000000004', 'viewer', 'active'),
+  ('cc000000-0000-0000-0000-0000000000cc', 'cc000000-0000-0000-0000-000000000005', 'staff', 'active');
 insert into public.business_plans (business_id, version, tier, billing_interval, price_cents, minutes, texts, emails, team_seats,
                                    phone_numbers, locations, languages, idempotency_key, values_hash, effective_from)
 select b, 1, t, 'monthly', 10000, 200, 400, 1000, 2, 1, 1, array['en'], 'plan-key-' || t, md5(t), now() - interval '1 day'
@@ -98,8 +102,46 @@ do $$ begin
   assert public.zella_concurrent_call_limit('cc000000-0000-0000-0000-0000000000cc') = 7, 'Custom: the owner''s value';
   assert (select count(*) from public.audit_logs where business_id = 'cc000000-0000-0000-0000-0000000000cc' and action = 'billing.concurrent_calls_set'
             and user_id = 'cc000000-0000-0000-0000-000000000001' and old_data ->> 'limit' is null and new_data ->> 'limit' = '7'
-            and new_data ->> 'reason' = 'Contract of 1 Dec') = 1, 'one audit row with before, after and the reason';
+            and new_data = '{"limit": 7, "reason_given": true}'::jsonb) = 1, 'one audit row with before, after and only that a reason was given (TEN-9)';
+  assert (select count(*) from public.audit_logs where business_id = 'cc000000-0000-0000-0000-0000000000cc'
+            and (coalesce(old_data::text, '') || coalesce(new_data::text, '')) like '%Contract of 1 Dec%') = 0, 'the reason text is in no business audit row';
+  assert (select count(*) from public.concurrent_call_limit_reasons where business_id = 'cc000000-0000-0000-0000-0000000000cc'
+            and set_by = 'cc000000-0000-0000-0000-000000000001' and old_limit is null and new_limit = 7 and reason = 'Contract of 1 Dec'
+            and audit_log_id = (select a.id from public.audit_logs a where a.business_id = 'cc000000-0000-0000-0000-0000000000cc' and a.action = 'billing.concurrent_calls_set')) = 1,
+         'the reason is kept with its audit row, in the record only Zella Voice owners read';
   assert pg_temp.refused($q$select public.zella_admin_set_concurrent_calls('cc000000-0000-0000-0000-0000000000cc', 7, 'x')$q$, 'NOT_ALLOWED'), 'no session: refused';
 end $$;
 select 'PASS only a Zella Voice owner with two step sign in sets a Custom business''s value, with a reason, audited; others refused';
+
+-- 4. the reason is the Zella Voice owner's own words: the business's viewer, staff and owner see the change and that a
+--    reason was given, never the reason (TEN-9, CodeAnt and the tenant review on #287); a Zella Voice owner reads it
+set local role authenticated;
+do $$
+declare u text; n integer; seen integer;
+begin
+  foreach u in array array['cc000000-0000-0000-0000-000000000004', 'cc000000-0000-0000-0000-000000000005', 'cc000000-0000-0000-0000-000000000003'] loop
+    perform set_config('request.jwt.claims', json_build_object('sub', u, 'role', 'authenticated', 'aal', 'aal2')::text, true);
+    select count(*), count(*) filter (where (coalesce(old_data::text, '') || coalesce(new_data::text, '')) like '%Contract of 1 Dec%') into n, seen
+      from public.audit_logs where business_id = 'cc000000-0000-0000-0000-0000000000cc' and action = 'billing.concurrent_calls_set';
+    assert n = 1 and seen = 0, format('member %s sees the audit row (%s) but not the reason (%s)', u, n, seen);
+    assert pg_temp.refused($q$select count(*) from public.concurrent_call_limit_reasons$q$, 'permission denied'), format('member %s can''t read the reasons table', u);
+    assert pg_temp.refused($q$select public.zella_admin_concurrent_call_reasons('cc000000-0000-0000-0000-0000000000cc')$q$, 'NOT_ALLOWED'), format('member %s can''t call the reader', u);
+  end loop;
+  perform set_config('request.jwt.claims', '{"sub":"cc000000-0000-0000-0000-000000000002","role":"authenticated","aal":"aal2"}', true);
+  assert pg_temp.refused($q$select public.zella_admin_concurrent_call_reasons('cc000000-0000-0000-0000-0000000000cc')$q$, 'NOT_ALLOWED'), 'a super admin who is not an owner can''t read it';
+  perform set_config('request.jwt.claims', '{"sub":"cc000000-0000-0000-0000-000000000001","role":"authenticated","aal":"aal1"}', true);
+  assert pg_temp.refused($q$select public.zella_admin_concurrent_call_reasons('cc000000-0000-0000-0000-0000000000cc')$q$, 'MFA_REQUIRED'), 'an owner without two step sign in can''t read it';
+  perform set_config('request.jwt.claims', '{"sub":"cc000000-0000-0000-0000-000000000001","role":"authenticated","aal":"aal2"}', true);
+  assert public.zella_admin_concurrent_call_reasons('cc000000-0000-0000-0000-0000000000cc') #>> '{0,reason}' = 'Contract of 1 Dec', 'a Zella Voice owner reads the reason';
+  assert jsonb_array_length(public.zella_admin_concurrent_call_reasons('cc000000-0000-0000-0000-0000000000c1')) = 0, 'another business: none of these reasons';
+end $$;
+reset role;
+do $$ begin
+  assert not has_table_privilege('anon', 'public.concurrent_call_limit_reasons', 'select'), 'anon can''t read the reasons table';
+  assert not has_function_privilege('anon', 'public.zella_admin_concurrent_call_reasons(uuid,timestamptz,integer)', 'execute'), 'anon can''t call the reader';
+  assert (select relrowsecurity and relforcerowsecurity from pg_class where oid = 'public.concurrent_call_limit_reasons'::regclass), 'row security on and forced';
+  assert (select string_agg(policyname || ':' || permissive, ',') from pg_policies where schemaname = 'public' and tablename = 'concurrent_call_limit_reasons')
+         = 'zella_mfa_required:RESTRICTIVE', 'only the platform''s two step sign in policy, as on every table (no policy lets anyone read)';
+end $$;
+select 'PASS the business''s viewer, staff and owner see that a reason was given, never the reason; only a Zella Voice owner with two step sign in reads it';
 rollback;

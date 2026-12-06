@@ -19,14 +19,20 @@
 --   zella_admin_set_concurrent_calls(business, limit, reason)  new: a Zella Voice owner (either of the two owners, D-80;
 --     before sql/zella_platform_approvers.sql is applied, platform role zella_owner) with two step sign in sets or
 --     clears (null) a Custom business's limit, 1 to 100, with a reason. One audit row (billing.concurrent_calls_set,
---     before, after, reason) in the same transaction. NOT_ALLOWED, MFA_REQUIRED, NOT_CUSTOM, REASON_REQUIRED,
---     BAD_INPUT, NOT_FOUND.
+--     before, after, reason_given: true) in the same transaction; every member of the business reads that row, so the
+--     reason text is never in it (TEN-9). NOT_ALLOWED, MFA_REQUIRED, NOT_CUSTOM, REASON_REQUIRED, BAD_INPUT, NOT_FOUND.
+--   concurrent_call_limit_reasons  new table: the reason, with its audit row, who set it and the old and new limit.
+--     Row security on and forced, no grant, and only the restrictive two step sign in policy every table has (no
+--     permissive policy): no member of any business reads it.
+--   zella_admin_concurrent_call_reasons(business, before, limit)  new: a Zella Voice owner with two step sign in reads
+--     a business's reasons, newest first, 20 a page (at most 100).
 -- DATA: none changed. Read only count of businesses whose limit changes: docs/admin/DEPLOY_ORDER.md.
 -- WHO CAN DO WHAT AFTER: callers are counted as before; only Zella Voice owners set a Custom business's limit; members
 --   of a business can't read or set it (no grant to them, TEN-6).
 -- VERSION GUARD (DB-3): zella_assistant_for_call must be production's version (md5 03ee44c36607ca56782820a30bffee82,
 --   sql/zella_call_limits.sql) or this file's; the two new functions must be absent or exactly this file's. Otherwise
---   VERSION_MISMATCH and nothing changes. Safe to run twice (DB-2). Works before or after sql/zella_pricing_v11.sql.
+--   VERSION_MISMATCH and nothing changes. A concurrent_call_limit_reasons table of another shape, without forced row
+--   security or with any policy but the restrictive zella_mfa_required is refused the same way. Safe to run twice (DB-2). Works before or after sql/zella_pricing_v11.sql.
 -- VERIFY: select md5(pg_get_functiondef('public.zella_assistant_for_call(text,text,text)'::regprocedure)); expected
 --   c53f11fc73208b85bde7d9bc35ae0b87.
 -- TESTS: tests/calls_at_same_time/run.sh. ROLLBACK: sql/rollback/zella_calls_at_same_time_rollback.sql.
@@ -57,7 +63,7 @@ begin
   if md5(pg_get_functiondef(to_regprocedure('public.zella_concurrent_call_limit(uuid)'))) <> '51018a3fbfd66026dd8d16ba0bd304d0' then
     raise exception 'VERSION_MISMATCH: a different zella_concurrent_call_limit already exists';
   end if;
-  if md5(pg_get_functiondef(to_regprocedure('public.zella_admin_set_concurrent_calls(uuid,integer,text)'))) <> '0aaa2581ccc48bc74d7db8d97907a9bb' then
+  if md5(pg_get_functiondef(to_regprocedure('public.zella_admin_set_concurrent_calls(uuid,integer,text)'))) <> '1a58ba096e82bc43017692338fdd3a5a' then
     raise exception 'VERSION_MISMATCH: a different zella_admin_set_concurrent_calls already exists';
   end if;
   d := pg_get_functiondef(sig::regprocedure);
@@ -96,9 +102,51 @@ comment on function public.zella_concurrent_call_limit(uuid) is
 revoke execute on function public.zella_concurrent_call_limit(uuid) from public, anon, authenticated;
 grant execute on function public.zella_concurrent_call_limit(uuid) to service_role;
 
+-- the reasons Zella Voice owners give for a Custom business's limit (TEN-9): one row per change, beside its audit row.
+-- Row security on and forced, no grant and no permissive policy (only zella_mfa_required): members never read it; Zella
+-- Voice owners read it only through zella_admin_concurrent_call_reasons (TEN-6).
+do $$
+declare want constant text := 'id uuid not null|business_id uuid not null|audit_log_id uuid not null|set_by uuid not null|old_limit integer null|new_limit integer null|reason text not null|created_at timestamp with time zone not null';
+begin
+  if to_regclass('public.concurrent_call_limit_reasons') is not null and (
+       (select string_agg(a.attname || ' ' || format_type(a.atttypid, a.atttypmod) || case when a.attnotnull then ' not null' else ' null' end, '|' order by a.attnum)
+          from pg_attribute a where a.attrelid = to_regclass('public.concurrent_call_limit_reasons') and a.attnum > 0 and not a.attisdropped) is distinct from want
+       or not (select relrowsecurity and relforcerowsecurity from pg_class where oid = to_regclass('public.concurrent_call_limit_reasons'))
+       or exists (select 1 from pg_policies where schemaname = 'public' and tablename = 'concurrent_call_limit_reasons'
+                    and not (policyname = 'zella_mfa_required' and permissive = 'RESTRICTIVE'))) then
+    raise exception 'VERSION_MISMATCH: a different concurrent_call_limit_reasons already exists';
+  end if;
+  if md5(pg_get_functiondef(to_regprocedure('public.zella_admin_concurrent_call_reasons(uuid,timestamptz,integer)'))) <> '58ffa7238be62179e198954a5531882e' then
+    raise exception 'VERSION_MISMATCH: a different zella_admin_concurrent_call_reasons already exists';
+  end if;
+end $$;
+create table if not exists public.concurrent_call_limit_reasons (
+  id uuid not null default gen_random_uuid() primary key,
+  business_id uuid not null references public.businesses (id) on delete cascade,
+  audit_log_id uuid not null,
+  set_by uuid not null,
+  old_limit integer,
+  new_limit integer,
+  reason text not null check (length(reason) between 3 and 500),
+  created_at timestamptz not null default now()
+);
+create index if not exists concurrent_call_limit_reasons_business_idx on public.concurrent_call_limit_reasons (business_id, created_at desc);
+alter table public.concurrent_call_limit_reasons enable row level security;
+alter table public.concurrent_call_limit_reasons force row level security;
+revoke all on table public.concurrent_call_limit_reasons from public, anon, authenticated, service_role;
+-- the platform's two step sign in policy, as on every table with row security (sql/zella_mfa_enforcement.sql); it is
+-- restrictive, so it lets nobody read: there is no permissive policy
+do $$ begin
+  if not exists (select 1 from pg_policies where schemaname = 'public' and tablename = 'concurrent_call_limit_reasons' and policyname = 'zella_mfa_required') then
+    execute 'create policy zella_mfa_required on public.concurrent_call_limit_reasons as restrictive for all to authenticated using (public.zella_mfa_satisfied()) with check (public.zella_mfa_satisfied())';
+  end if;
+end $$;
+comment on table public.concurrent_call_limit_reasons is
+  'Reasons Zella Voice owners give for a Custom business''s calls at the same time (TEN-9): read only through zella_admin_concurrent_call_reasons';
+
 create or replace function public.zella_admin_set_concurrent_calls(p_business_id uuid, p_limit integer, p_reason text) returns jsonb
 language plpgsql security definer set search_path = public as $$
-declare v_uid uuid := auth.uid(); v_owner boolean; v_old integer; p public.business_plans; v_reason text := btrim(coalesce(p_reason, ''));
+declare v_uid uuid := auth.uid(); v_owner boolean; v_old integer; p public.business_plans; v_reason text := btrim(coalesce(p_reason, '')); v_audit uuid;
 begin
   if v_uid is null then raise exception 'NOT_ALLOWED'; end if;
   -- either of the two Zella Voice owners (D-80) once sql/zella_platform_approvers.sql is applied, else role zella_owner
@@ -116,11 +164,39 @@ begin
   p := public.zella_billing_plan_at(p_business_id, now());
   if p.tier is distinct from 'custom' then raise exception 'NOT_CUSTOM'; end if;   -- standard plans take the price list's value
   update public.businesses set voice_max_concurrent_calls = p_limit, updated_at = now() where id = p_business_id;
+  -- every member of the business reads its audit rows (viewers too): the row says what changed and that a reason was
+  -- given; the reason, the Zella Voice owner's own words, is kept beside it where only Zella Voice owners read it (TEN-9)
   insert into public.audit_logs (business_id, user_id, action, entity_type, entity_id, old_data, new_data)
   values (p_business_id, v_uid, 'billing.concurrent_calls_set', 'business', p_business_id,
-          jsonb_build_object('limit', v_old), jsonb_build_object('limit', p_limit, 'reason', v_reason));
+          jsonb_build_object('limit', v_old), jsonb_build_object('limit', p_limit, 'reason_given', true))
+  returning id into v_audit;
+  insert into public.concurrent_call_limit_reasons (business_id, audit_log_id, set_by, old_limit, new_limit, reason)
+  values (p_business_id, v_audit, v_uid, v_old, p_limit, v_reason);
   return jsonb_build_object('result', 'saved', 'limit', public.zella_concurrent_call_limit(p_business_id));
 end $$;
 revoke execute on function public.zella_admin_set_concurrent_calls(uuid, integer, text) from public, anon;
 grant execute on function public.zella_admin_set_concurrent_calls(uuid, integer, text) to authenticated, service_role;
+
+-- a Zella Voice owner (the same check as setting it) with two step sign in reads a business's reasons, newest first,
+-- 20 a page (at most 100), before a given time for the next page (SCL-1)
+create or replace function public.zella_admin_concurrent_call_reasons(p_business_id uuid, p_before timestamptz default null, p_limit integer default 20) returns jsonb
+language plpgsql stable security definer set search_path = public as $$
+declare v_uid uuid := auth.uid(); v_owner boolean;
+begin
+  if v_uid is null then raise exception 'NOT_ALLOWED'; end if;
+  if to_regprocedure('public.zella_platform_approver_kind(uuid)') is not null then
+    execute 'select public.zella_platform_approver_kind($1) in (''owner'', ''partner'')' into v_owner using v_uid;
+  else
+    v_owner := public.zella_admin_role() = 'zella_owner';
+  end if;
+  if not coalesce(v_owner, false) then raise exception 'NOT_ALLOWED'; end if;
+  if not public.zella_mfa_satisfied() then raise exception 'MFA_REQUIRED'; end if;
+  return coalesce((select jsonb_agg(jsonb_build_object('at', r.created_at, 'set_by', r.set_by, 'old_limit', r.old_limit, 'new_limit', r.new_limit,
+                                                       'reason', r.reason) order by r.created_at desc, r.id)
+                     from (select * from public.concurrent_call_limit_reasons c
+                            where c.business_id = p_business_id and (p_before is null or c.created_at < p_before)
+                            order by c.created_at desc, c.id limit greatest(1, least(coalesce(p_limit, 20), 100))) r), '[]'::jsonb);
+end $$;
+revoke execute on function public.zella_admin_concurrent_call_reasons(uuid, timestamptz, integer) from public, anon;
+grant execute on function public.zella_admin_concurrent_call_reasons(uuid, timestamptz, integer) to authenticated, service_role;
 commit;
