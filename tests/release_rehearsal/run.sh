@@ -141,24 +141,40 @@ WORK="${RID}_w"
 # short and still this run's own: "zs", 8 characters of the run id's md5, "_" (11 characters)
 SPREFIX="zs$(printf '%s' "$RID" | md5sum | cut -c1-8)_"
 zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$WORK" || exit 1
-CREATED=(); declare -A OIDS=()
+CREATED=(); declare -A OIDS=(); CLEANUP_BAD=0
 dboid() { "${P[@]}" -d postgres -c "select oid from pg_database where datname = '$1'"; }
-made() { OIDS[$1]=$(dboid "$1"); CREATED+=("$1"); echo "created database $1"; }
-dropdb_() { # only a database this run created, and only the very one (same oid). A drop that fails (or a database still
-  # there after it) is reported and fails the run (CodeAnt P2 on #284): never a PASSED that leaves a database behind
-  local o e; o=$(dboid "$1")
-  if [ -n "$o" ] && [ "$o" = "${OIDS[$1]:-x}" ]; then
-    "${P[@]}" -d postgres -c "select pg_terminate_backend(pid) from pg_stat_activity where datname = '$1' and pid <> pg_backend_pid()" > /dev/null 2> "$TMP/drop.err" \
-      || echo "NOTE cleanup: the sessions on $1 could not be ended: $(head -1 "$TMP/drop.err")"
-    if "${P[@]}" -d postgres -c "drop database if exists \"$1\"" > /dev/null 2> "$TMP/drop.err" && [ -z "$(dboid "$1")" ]; then
-      echo "dropped database $1"
-    else
-      e=$(head -1 "$TMP/drop.err"); echo "FAIL cleanup: database $1 could not be dropped${e:+: $e}; drop it by this exact name"; return 1
-    fi
+# a database this run made is recorded with its OID; one whose OID can't be read is never recorded as this run's or
+# taken as gone (CodeAnt P2 on #284): it is a cleanup failure, the run stops, and the database is left for a person
+made() {
+  local o; o=$(dboid "$1") || o=""
+  if ! [[ "$o" =~ ^[0-9]+$ ]]; then
+    echo "FAIL cleanup: database $1 was created but its OID could not be read, so this run can't prove it is its own; it is left: drop it by this exact name"
+    CLEANUP_BAD=1; exit 1
   fi
+  OIDS[$1]=$o; CREATED+=("$1"); echo "created database $1"
+}
+dropdb_() { # only a database this run created, and only the very one (same oid). A drop that fails, a database still
+  # there after it, or one whose OID can't be read is reported and fails the run (CodeAnt P2s on #284): never a PASSED
+  # that leaves a database behind, and never "already gone" on a lookup that failed
+  local o e rec=${OIDS[$1]:-}
+  [[ "$rec" =~ ^[0-9]+$ ]] || { echo "FAIL cleanup: database $1 has no recorded OID; drop it by this exact name if it is this run's"; return 1; }
+  if ! o=$(dboid "$1" 2> "$TMP/drop.err"); then
+    echo "FAIL cleanup: database $1 could not be checked ($(head -1 "$TMP/drop.err")); drop it by this exact name"; return 1
+  fi
+  [ -n "$o" ] || return 0                       # gone already: checked, not assumed
+  [ "$o" = "$rec" ] || { echo "NOTE cleanup: $1 is not the database this run made (OID $o); left as it is"; return 0; }
+  "${P[@]}" -d postgres -c "select pg_terminate_backend(pid) from pg_stat_activity where datname = '$1' and pid <> pg_backend_pid()" > /dev/null 2> "$TMP/drop.err" \
+    || echo "NOTE cleanup: the sessions on $1 could not be ended: $(head -1 "$TMP/drop.err")"
+  if ! "${P[@]}" -d postgres -c "drop database if exists \"$1\"" > /dev/null 2> "$TMP/drop.err"; then
+    e=$(head -1 "$TMP/drop.err"); echo "FAIL cleanup: database $1 could not be dropped${e:+: $e}; drop it by this exact name"; return 1
+  fi
+  if ! o=$(dboid "$1" 2> "$TMP/drop.err") || [ -n "$o" ]; then
+    echo "FAIL cleanup: database $1 could not be confirmed gone; drop it by this exact name"; return 1
+  fi
+  echo "dropped database $1"
 }
 finish() {
-  local rc=$? d bad=0
+  local rc=$? d bad=$CLEANUP_BAD
   for d in "${CREATED[@]}"; do dropdb_ "$d" || bad=1; done
   # the security suite's copies are dropped by the suite itself, each only if it is the very database it made (its own
   # list, on exit too); nothing here drops a database by name pattern, which could be another run's (CodeAnt P2 on #284)
@@ -167,7 +183,8 @@ finish() {
   exit $rc
 }
 TMP=$(mktemp -d); trap finish EXIT; trap 'exit 130' INT TERM
-[ -z "$(dboid "$WORK")" ] || { echo "REFUSED: database $WORK already exists; this run only uses databases it creates" >&2; exit 1; }
+w_oid=$(dboid "$WORK") || { echo "REFUSED: could not check whether database $WORK exists; nothing was created" >&2; exit 1; }
+[ -z "$w_oid" ] || { echo "REFUSED: database $WORK already exists; this run only uses databases it creates" >&2; exit 1; }
 
 if [ "$BASE" = production ]; then
   # build_live.sh builds a template of the given name; with the target equal to it, it builds just that one database

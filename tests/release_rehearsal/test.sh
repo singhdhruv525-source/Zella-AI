@@ -380,6 +380,51 @@ if [ "$CODE" = 1 ] && has "FAIL zrrfx_seq_toggle: second run (DB-2) changed the 
   ok "rows: a second run that changes only a sequence's is_called, or its next value while not called, is reported"
 else bad "rows: a sequence's is_called or pending value change passed (exit $CODE)"; show seq_called; fi
 cleaned "sequence is_called"
+# default privileges by role (CodeAnt P2 on #284): two roles' empty default ACLs read the same without the role; a rollback
+# that moves one from anon to authenticated is reported
+rehearse dacl_role --keep-going
+if [ "$CODE" = 1 ] && has "FAIL zrrfx_dacl_swap: rollback not exact" && has "d|*|r|role=authenticated"; then
+  ok "schema: a rollback that moves a default privilege to another role is reported, naming the role"
+else bad "schema: a default privilege moved to another role passed (exit $CODE)"; show dacl_role; fi
+cleaned "default privileges by role"
+# partitions (CodeAnt P2 on #284): a rollback that leaves a table attached as a partition is reported, with its bound
+rehearse partition_left --keep-going
+if [ "$CODE" = 1 ] && has "FAIL zrrfx_part_attach: rollback not exact" && has "i|public.zrrfx_child|public.zrrfx_parent|FOR VALUES FROM (1) TO (100)"; then
+  ok "schema: a partition left attached by a rollback is reported, with its parent and bound"
+else bad "schema: a partition left attached passed (exit $CODE)"; show partition_left; fi
+cleaned "partition left"
+# a database whose OID can't be read is never taken as gone or as this run's (CodeAnt P2 on #284): a lookup that fails
+# when the run records its database, or when it cleans up, is a cleanup failure that fails the run, and the database is
+# left for a person to drop by its exact name. Here a stand-in psql fails those lookups
+REALP=$(command -v psql); CNT=$(mktemp)
+oidrun() { echo 0 > "$CNT"; PATH="$HERE/fixtures/psql_oid_fail:$PATH" ZRR_REAL_PSQL=$REALP ZRR_OID_COUNT=$CNT ZRR_OID_FAIL_FROM=$1 rehearse clean; }
+leftover() { local rid; rid=$(sed -n 's/^run id: \(zrr[a-z0-9]*\)$/\1/p' "$OUT" | head -1)
+  [ -n "$rid" ] && psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -d postgres -c "drop database if exists \"${rid}_w\" with (force)" > /dev/null 2>&1; }
+oidrun 2
+if [ "$CODE" = 1 ] && has "FAIL cleanup: database" && has "its OID could not be read" && has "RESULT: FAILED"; then
+  ok "cleanup: a database whose OID can't be read when it is made fails the run, never recorded as this run's"
+else bad "cleanup: an unreadable OID at creation passed (exit $CODE)"; show oid_at_create; fi
+leftover
+oidrun 999999; total=$(cat "$CNT")
+oidrun $((total - 1))
+if [ "$CODE" = 1 ] && has "FAIL cleanup: database" && has "could not be checked" && has "RESULT: FAILED"; then
+  ok "cleanup: a database that can't be checked at cleanup fails the run, never taken as already gone"
+else bad "cleanup: an unverifiable database at cleanup passed (exit $CODE)"; show oid_at_cleanup; fi
+leftover
+# the same in the security suite itself (tests/security/run.sh): a copy whose OID can't be read when it is made is a
+# cleanup failure that stops the suite, never recorded as its own. Run-unique names (conduct 19); this test drops the
+# copy it caused by its exact name
+SID="zrrsec$(printf '%s' "$$:$RANDOM" | md5sum | cut -c1-6)"; SFROM="${SID}_from"
+psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -d postgres -c "create database \"$SFROM\"" > /dev/null
+NT=$(ls "$HERE"/../security/*_test.sql | wc -l); echo 0 > "$CNT"
+PATH="$HERE/fixtures/psql_oid_fail:$PATH" ZRR_REAL_PSQL=$REALP ZRR_OID_COUNT=$CNT ZRR_OID_FAIL_FROM=$((NT + 2)) \
+  ZSEC_FROM="$SFROM" ZSEC_PREFIX="${SID}_" "$HERE/../security/run.sh" > "$OUT" 2>&1; CODE=$?
+if [ "$CODE" = 1 ] && has "FAIL cleanup: ${SID}_" && has "its OID could not be read"; then
+  ok "security suite: a copy whose OID can't be read stops the suite as a cleanup failure, never recorded as its own"
+else bad "security suite: an unreadable OID passed (exit $CODE)"; show security_oid; fi
+for d in $(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -d postgres -c "select datname from pg_database where datname like '${SID}\_%'"); do
+  psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -d postgres -c "drop database \"$d\" with (force)" > /dev/null; done
+rm -f "$CNT"
 
 # 6. the guard: a network host is refused before anything is created
 ZPG_HOST=127.0.0.1 rehearse clean

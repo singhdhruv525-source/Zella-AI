@@ -22,13 +22,17 @@ FAILS=0; fail() { echo "FAIL $*"; FAILS=$((FAILS + 1)); }
 # exit, never a database of the same name that another run made (CodeAnt P2 on #284)
 declare -A MADE=()
 dboid() { $PSQL -tA -d postgres -c "select oid from pg_database where datname = '$1'"; }
-dropmade() { # db: only the very database this run made (same oid); a drop that fails, or a database still there after it,
-  # is reported and fails the suite (CodeAnt P2 on #284)
-  local o e; o=$(dboid "$1")
-  if [ -n "$o" ] && [ "$o" = "${MADE[$1]:-x}" ]; then
-    if ! e=$($PSQL -d postgres -c "drop database if exists \"$1\"" 2>&1 > /dev/null) || [ -n "$(dboid "$1")" ]; then
-      fail "cleanup: $1 could not be dropped${e:+: $(head -1 <<< "$e")}; drop it by this exact name"; return 1
+dropmade() { # db: only the very database this run made (same oid). A drop that fails, a database still there after it,
+  # or one whose OID can't be read (a failed lookup is never "already gone") is reported and fails the suite (CodeAnt
+  # P2s on #284)
+  local o e rec=${MADE[$1]:-}
+  [[ "$rec" =~ ^[0-9]+$ ]] || { fail "cleanup: $1 has no recorded OID; drop it by this exact name if it is this run's"; unset "MADE[$1]"; return 1; }
+  if ! o=$(dboid "$1" 2>&1); then fail "cleanup: $1 could not be checked ($(head -1 <<< "$o")); drop it by this exact name"; unset "MADE[$1]"; return 1; fi
+  if [ -n "$o" ] && [ "$o" = "$rec" ]; then
+    if ! e=$($PSQL -d postgres -c "drop database if exists \"$1\"" 2>&1 > /dev/null); then
+      fail "cleanup: $1 could not be dropped${e:+: $(head -1 <<< "$e")}; drop it by this exact name"; unset "MADE[$1]"; return 1
     fi
+    if ! o=$(dboid "$1" 2>&1) || [ -n "$o" ]; then fail "cleanup: $1 could not be confirmed gone; drop it by this exact name"; unset "MADE[$1]"; return 1; fi
   fi
   unset "MADE[$1]"
 }
@@ -54,7 +58,11 @@ for t in "$HERE"/*_test.sql; do
     # created, never replaced: a database of that name made since the check above is refused, not dropped
     [ -z "$(dboid "$db")" ] || { echo "REFUSED: $db already exists; this suite copies only into databases it creates" >&2; exit 1; }
     $PSQL -d postgres -c "create database \"$db\" template \"$FROM\"" > /dev/null 2>&1 || { fail "copy $FROM for $name"; continue; }
-    MADE[$db]=$(dboid "$db")
+    # its OID, read now: one that can't be read is never recorded as this run's (CodeAnt P2 on #284); the copy is left
+    # for a person and the suite stops
+    o=$(dboid "$db") || o=""
+    [[ "$o" =~ ^[0-9]+$ ]] || { fail "cleanup: $db was created but its OID could not be read; it is left: drop it by this exact name"; exit 1; }
+    MADE[$db]=$o
   else
     extra=(); for m in "${MIGRATIONS[@]}"; do [ -f "$REPO/sql/$m.sql" ] && extra+=("$REPO/sql/$m.sql"); done
     out=$("$REPO/sql/baseline/restore.sh" "$db" "${extra[@]}" 2>&1) || { fail "restore for $name: $(echo "$out" | grep -m2 -E 'ERROR|FAILED')"; continue; }

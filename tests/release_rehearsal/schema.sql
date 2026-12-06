@@ -90,8 +90,18 @@ select replace(replace(x, E'\\', E'\\\\'), E'\n', E'\\n') from (
   union all
   select 'n|' || nspname || '|owner=' || n.nspowner::regrole::text || '|' || coalesce((select string_agg(a::text, ',' order by a::text) from unnest(n.nspacl) a), '') from pg_namespace n join ns using (nspname)
   union all
-  select 'd|' || coalesce(ns.nspname, '*') || '|' || d.defaclobjtype::text || '|' || coalesce((select string_agg(a::text, ',' order by a::text) from unnest(d.defaclacl) a), '')
+  -- default privileges: whose (defaclrole), where, for what kind of object, and what (CodeAnt P2 on #284: two roles'
+  -- empty default ACLs read the same without the role)
+  select 'd|' || coalesce(ns.nspname, '*') || '|' || d.defaclobjtype::text || '|role=' || d.defaclrole::regrole::text || '|'
+         || coalesce((select string_agg(a::text, ',' order by a::text) from unnest(d.defaclacl) a), '')
     from pg_default_acl d left join ns on ns.oid = d.defaclnamespace
+  union all
+  -- inheritance and partitions (CodeAnt P2 on #284): each child with its parent, and a partition's bound, so a table a
+  -- rollback leaves attached (or a bound it changes) is seen
+  select 'i|' || cn.nspname || '.' || c.relname || '|' || pn.nspname || '.' || p.relname || '|' || coalesce(pg_get_expr(c.relpartbound, c.oid), 'inherits')
+    from pg_inherits i join pg_class c on c.oid = i.inhrelid join pg_namespace cn on cn.oid = c.relnamespace
+    join pg_class p on p.oid = i.inhparent join pg_namespace pn on pn.oid = p.relnamespace
+   where cn.nspname in (select nspname from ns)
 ) s
 order by 1;
 -- scheduled jobs, where the server has the cron schema (the test stubs do): name, schedule, command md5, active
