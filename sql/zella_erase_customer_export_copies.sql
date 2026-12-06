@@ -18,18 +18,21 @@
 --   3. The business's live exports are locked first (FOR UPDATE): a finish in progress (zella_export_finish locks its
 --      job) commits before the reads above, so a just-finished export is ended in 1; a later finish waits for the
 --      erasure and then sees the mark; a table copy in progress commits first, so its job is marked (found by review).
+--   4. zella_export_finish returns and audits the status actually stored (found by review): 'expired' for an export
+--      the trigger ended, never 'ready'; the business-export worker reports that as ended by an erasure.
 --   The audit records hold no personal data.
 --   Not done here: deleting the files stored in the business-exports bucket; sql/zella_export_file_purge.sql (PR #700)
 --   deletes the files of every ended export once its switch is on.
 -- VERSION GUARD (DB-3): zella_erase_customer_records must be follow up 1's version b8afb89752caebe316225e0323343f0d
 -- (-> a7760aac3aea4a53d3c439c4f43735a0) or this file's, and zella_export_erasure_end absent or this file's
--- (d2cd6678175e81c9123c373d541ac1ed); otherwise VERSION_MISMATCH and nothing changes.
+-- (d2cd6678175e81c9123c373d541ac1ed), and zella_export_finish production's (323275293be575c3c43bb3a0982eff14 ->
+-- 77cae5be7336f6b4593b6e57b8c73be3) or this file's; otherwise VERSION_MISMATCH and nothing changes.
 -- ORDER: right after sql/zella_erase_customer_call_metadata.sql. Runs at read committed only, after the schema change
 -- lock. SAFE TO RUN TWICE (DB-2).
 -- WHO CAN DO WHAT AFTER: unchanged.
 -- TESTS: tests/erase_customer_export_copies/run.sh (isolated local test database only).
 -- ROLLBACK (DB-4, NN-10): sql/rollback/zella_erase_customer_export_copies_rollback.sql restores the function exactly and
--- drops the trigger and its function; run it before follow up 1's rollback. Exports ended in between stay ended. DEPLOY: database only, owner's approval (NN-4).
+-- drops the trigger and its function, and restores production's zella_export_finish; run it before follow up 1's rollback. Exports ended in between stay ended. DEPLOY: database only, owner's approval (NN-4).
 -- Rules: PRV-5, TEN-1, TEN-7, DB-1 to DB-4, DB-13, QA-3. Owner decisions: D-139, D-230.
 begin;
 do $$ begin   -- read committed only: a statement after the lock below sees what the session before it committed
@@ -120,4 +123,31 @@ set local client_min_messages = warning;
 drop trigger if exists zella_export_erasure_end on public.business_export_jobs;
 create trigger zella_export_erasure_end before update of status on public.business_export_jobs
   for each row execute function public.zella_export_erasure_end();
+
+-- zella_export_finish reports the status actually stored (CodeAnt on #692): an export the trigger above ended is
+-- 'expired', so the finish returns 'expired' and audits export.expired, never 'ready'; its table copies are dropped
+-- as for any finished export. Production's version (sql/zella_business_export.sql) or this file's, else VERSION_MISMATCH.
+do $zdo$
+declare
+  f constant regprocedure := to_regprocedure('public.zella_export_finish(uuid,uuid,boolean,text,text)');
+  old_text constant text := $o$   where id = j.id;
+  if v_status in ('ready', 'failed') then$o$;
+  new_text constant text := $n$   where id = j.id
+   returning status into v_status;   -- the stored status: an export an erasure ended is 'expired' (zella_export_erasure_end)
+  if v_status in ('ready', 'failed', 'expired') then$n$;
+  known constant jsonb := jsonb_build_object('323275293be575c3c43bb3a0982eff14', '77cae5be7336f6b4593b6e57b8c73be3');
+  d text; v text;
+begin
+  if f is null then raise exception 'VERSION_MISMATCH: public.zella_export_finish is missing'; end if;
+  d := pg_get_functiondef(f); v := md5(d);
+  if exists (select 1 from jsonb_each_text(known) k where k.value = v) then return; end if;   -- already applied
+  if not known ? v then raise exception 'VERSION_MISMATCH: public.zella_export_finish is not a version this file was written for'; end if;
+  if (length(d) - length(replace(d, old_text, ''))) / length(old_text) <> 1 then
+    raise exception 'VERSION_MISMATCH: the finish update was not found exactly once';
+  end if;
+  d := replace(d, old_text, new_text);
+  if md5(d) <> known ->> v then raise exception 'VERSION_MISMATCH: unexpected patched zella_export_finish definition'; end if;
+  execute d;
+  if md5(pg_get_functiondef(f)) <> known ->> v then raise exception 'VERSION_MISMATCH: the stored zella_export_finish differs after the change'; end if;
+end $zdo$;
 commit;
