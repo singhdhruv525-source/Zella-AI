@@ -10,7 +10,9 @@
 -- options (a view's security_invoker or security_barrier, a table's storage options) and replica identity (r); a
 -- column's collation (c); an index's validity (i). Function volatility, security definer and search_path are in its
 -- definition's md5; constraint text, defaults, identity, generated columns, trigger state, row security and policy text
--- were compared already.
+-- were compared already. Every user-defined type is compared with its definition (y; CodeAnt P2 on #284): a domain's
+-- base type, not null, default and collation (its checks are k lines), a composite type's attributes, a range's subtype,
+-- collation and functions, a multirange's range, a base type's input and output functions; enum labels stay e lines.
 with ns as (
   select oid, nspname from pg_namespace where nspname !~ '^pg_' and nspname <> 'information_schema'
 )
@@ -65,6 +67,23 @@ select replace(replace(x, E'\\', E'\\\\'), E'\n', E'\\n') from (
   union all
   select 'v|' || ns.nspname || '.' || c.relname || '|' || md5(pg_get_viewdef(c.oid))
     from pg_class c join ns on ns.oid = c.relnamespace where c.relkind in ('v', 'm')
+  union all
+  select 'y|' || ns.nspname || '.' || t.typname || '|' || case t.typtype when 'd' then 'domain' when 'c' then 'composite' when 'r' then 'range'
+           when 'm' then 'multirange' when 'b' then 'base' else t.typtype::text end || '|owner=' || t.typowner::regrole::text
+         || case t.typtype
+              when 'd' then '|base=' || format_type(t.typbasetype, t.typtypmod) || '|notnull=' || t.typnotnull
+                            || '|default=' || coalesce(t.typdefault, '') || '|collation=' || case when t.typcollation = 0 then '' else t.typcollation::regcollation::text end
+              when 'c' then '|attributes=' || coalesce((select string_agg(a.attname || ' ' || format_type(a.atttypid, a.atttypmod), ',' order by a.attnum)
+                                                          from pg_attribute a where a.attrelid = t.typrelid and a.attnum > 0 and not a.attisdropped), '')
+              when 'r' then (select '|subtype=' || format_type(r.rngsubtype, null) || '|collation=' || case when r.rngcollation = 0 then '' else r.rngcollation::regcollation::text end
+                                    || '|canonical=' || r.rngcanonical::text || '|subdiff=' || r.rngsubdiff::text from pg_range r where r.rngtypid = t.oid)
+              when 'm' then (select '|range=' || r.rngtypid::regtype::text from pg_range r where r.rngmultitypid = t.oid)
+              when 'b' then '|input=' || t.typinput::text || '|output=' || t.typoutput::text
+              else '' end
+    from pg_type t join ns on ns.oid = t.typnamespace
+   where t.typtype in ('d', 'c', 'r', 'm', 'b')
+     and (t.typtype <> 'c' or (select c.relkind from pg_class c where c.oid = t.typrelid) = 'c')   -- not a table's row type
+     and not (t.typtype = 'b' and t.typcategory = 'A')                                           -- not an array type
   union all
   select 'e|' || t.oid::regtype::text || '|' || string_agg(e.enumlabel, ',' order by e.enumsortorder)
     from pg_type t join ns on ns.oid = t.typnamespace join pg_enum e on e.enumtypid = t.oid group by t.oid
