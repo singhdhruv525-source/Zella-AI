@@ -1875,7 +1875,8 @@ source migration is applied, apply order in `docs/BUSINESS_EMAILS.md`): M6 on th
 (`sql/zella_email_number_moves.sql`, the losing business's owners only, never the receiving business), M9 when a texting
 registration is approved (`sql/zella_email_texting_registration.sql`, owners and admins, only with an own active number,
 D1), M1 from the database sweep `zella_email_read_only_sweep` (every 15 minutes, Stripe only, once per unpaid spell,
-audited `billing.read_only_started`; `sql/zella_email_read_only.sql`) on the computed read only stage, M22 when an
+audited `billing.read_only_started`; `sql/zella_email_read_only.sql`) on the computed read only stage (retired by
+D-112: there is no read only stage, and R10 of the #169 rebuild retires the file), M22 when an
 industry update becomes available, at its 30, 14 and 3 day reminders and when it applies by itself
 (`sql/zella_email_industry_updates.sql`, owners; what changes in words from the two version documents) and M23 when the
 owner applies safety lines to every business of an industry (`sql/zella_email_safety_lines.sql`, each business's
