@@ -141,26 +141,42 @@ WORK="${RID}_w"
 # short and still this run's own: "zs", 8 characters of the run id's md5, "_" (11 characters)
 SPREFIX="zs$(printf '%s' "$RID" | md5sum | cut -c1-8)_"
 zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$WORK" || exit 1
-CREATED=(); declare -A OIDS=()
+CREATED=(); declare -A OIDS=(); CLEANUP_BAD=0
 dboid() { "${P[@]}" -d postgres -c "select oid from pg_database where datname = '$1'"; }
-made() { OIDS[$1]=$(dboid "$1"); CREATED+=("$1"); echo "created database $1"; }
-dropdb_() { # only a database this run created, and only the very one (same oid). A drop that fails (or a database still
-  # there after it) is reported and fails the run (CodeAnt P2 on #284): never a PASSED that leaves a database behind
-  local o e; o=$(dboid "$1")
-  if [ -n "$o" ] && [ "$o" = "${OIDS[$1]:-x}" ]; then
-    "${P[@]}" -d postgres -c "select pg_terminate_backend(pid) from pg_stat_activity where datname = '$1' and pid <> pg_backend_pid()" > /dev/null 2> "$TMP/drop.err" \
-      || echo "NOTE cleanup: the sessions on $1 could not be ended: $(head -1 "$TMP/drop.err")"
-    # the base build makes $WORK a template (build_live.sh marks it): this run's own, so the mark is cleared to drop it
-    "${P[@]}" -d postgres -c "alter database \"$1\" is_template false" > /dev/null 2>&1
-    if "${P[@]}" -d postgres -c "drop database if exists \"$1\"" > /dev/null 2> "$TMP/drop.err" && [ -z "$(dboid "$1")" ]; then
-      echo "dropped database $1"
-    else
-      e=$(head -1 "$TMP/drop.err"); echo "FAIL cleanup: database $1 could not be dropped${e:+: $e}; drop it by this exact name"; return 1
-    fi
+# a database this run made is recorded with its OID; one whose OID can't be read is never recorded as this run's or
+# taken as gone (CodeAnt P2 on #284): it is a cleanup failure, the run stops, and the database is left for a person
+made() {
+  local o; o=$(dboid "$1") || o=""
+  if ! [[ "$o" =~ ^[0-9]+$ ]]; then
+    echo "FAIL cleanup: database $1 was created but its OID could not be read, so this run can't prove it is its own; it is left: drop it by this exact name"
+    CLEANUP_BAD=1; exit 1
   fi
+  OIDS[$1]=$o; CREATED+=("$1"); echo "created database $1"
+}
+dropdb_() { # only a database this run created, and only the very one (same oid). A drop that fails, a database still
+  # there after it, or one whose OID can't be read is reported and fails the run (CodeAnt P2s on #284): never a PASSED
+  # that leaves a database behind, and never "already gone" on a lookup that failed
+  local o e rec=${OIDS[$1]:-}
+  [[ "$rec" =~ ^[0-9]+$ ]] || { echo "FAIL cleanup: database $1 has no recorded OID; drop it by this exact name if it is this run's"; return 1; }
+  if ! o=$(dboid "$1" 2> "$TMP/drop.err"); then
+    echo "FAIL cleanup: database $1 could not be checked ($(head -1 "$TMP/drop.err")); drop it by this exact name"; return 1
+  fi
+  [ -n "$o" ] || return 0                       # gone already: checked, not assumed
+  [ "$o" = "$rec" ] || { echo "NOTE cleanup: $1 is not the database this run made (OID $o); left as it is"; return 0; }
+  "${P[@]}" -d postgres -c "select pg_terminate_backend(pid) from pg_stat_activity where datname = '$1' and pid <> pg_backend_pid()" > /dev/null 2> "$TMP/drop.err" \
+    || echo "NOTE cleanup: the sessions on $1 could not be ended: $(head -1 "$TMP/drop.err")"
+  # the base build makes $WORK a template (build_live.sh marks it): this run's own, so the mark is cleared to drop it
+  "${P[@]}" -d postgres -c "alter database \"$1\" is_template false" > /dev/null 2>&1
+  if ! "${P[@]}" -d postgres -c "drop database if exists \"$1\"" > /dev/null 2> "$TMP/drop.err"; then
+    e=$(head -1 "$TMP/drop.err"); echo "FAIL cleanup: database $1 could not be dropped${e:+: $e}; drop it by this exact name"; return 1
+  fi
+  if ! o=$(dboid "$1" 2> "$TMP/drop.err") || [ -n "$o" ]; then
+    echo "FAIL cleanup: database $1 could not be confirmed gone; drop it by this exact name"; return 1
+  fi
+  echo "dropped database $1"
 }
 finish() {
-  local rc=$? d bad=0
+  local rc=$? d bad=$CLEANUP_BAD
   for d in "${CREATED[@]}"; do dropdb_ "$d" || bad=1; done
   # the security suite's copies are dropped by the suite itself, each only if it is the very database it made (its own
   # list, on exit too); nothing here drops a database by name pattern, which could be another run's (CodeAnt P2 on #284)
@@ -169,7 +185,8 @@ finish() {
   exit $rc
 }
 TMP=$(mktemp -d); trap finish EXIT; trap 'exit 130' INT TERM
-[ -z "$(dboid "$WORK")" ] || { echo "REFUSED: database $WORK already exists; this run only uses databases it creates" >&2; exit 1; }
+w_oid=$(dboid "$WORK") || { echo "REFUSED: could not check whether database $WORK exists; nothing was created" >&2; exit 1; }
+[ -z "$w_oid" ] || { echo "REFUSED: database $WORK already exists; this run only uses databases it creates" >&2; exit 1; }
 
 if [ "$BASE" = production ]; then
   # build_live.sh builds a template of the given name; with the target equal to it, it builds just that one database
@@ -230,11 +247,17 @@ rows() {
     select nspname || '.' || relname || '|' || (xpath('/row/c/text()', x))[1]::text || '|' || (xpath('/row/m/text()', x))[1]::text
       from t, lateral query_to_xml(format('select count(*) as c, md5(coalesce(string_agg(r::text, chr(10) order by r::text), '''')) as m from (select %s from %I.%I) r', cols, nspname, relname), false, true, '') x
     union all
-    -- each sequence's state (CodeAnt P2 on #284): its last value, null until first used. A run that takes a value moves
-    -- it, so a file that uses up a sequence value on every run is not safe to run twice (DB-2). The same line form as a
-    -- table's: seq:<name>|<last value>|<md5 of it>
-    select 'seq:' || schemaname || '.' || sequencename || '|' || coalesce(last_value::text, 'unused') || '|' || md5(coalesce(last_value::text, 'unused'))
-      from pg_sequences where schemaname !~ '^pg_' and schemaname <> 'information_schema'
+    -- each sequence's whole state (CodeAnt P2s on #284), read from the sequence itself: its last value and is_called. A
+    -- run that takes a value moves it, so a file that uses up a sequence value on every run is not safe to run twice
+    -- (DB-2); so is one that changes only is_called (setval(s, 1, true) against setval(s, 1, false)) or the value a not
+    -- yet called sequence hands out next (pg_sequences shows null for both while is_called is false). The same line
+    -- form as a table's, so the row count comparisons read it too: seq:<name>|<position>|<last value>:<is_called>, the
+    -- position being how far it has moved (its last value, less one step while it hasn't handed that value out yet)
+    select 'seq:' || s.schemaname || '.' || s.sequencename || '|' || (v.lv - case when v.called then 0 else s.increment_by end)::text || '|' || v.lv || ':' || v.called
+      from pg_sequences s,
+           lateral (select (xpath('/row/lv/text()', x))[1]::text::bigint as lv, (xpath('/row/called/text()', x))[1]::text::boolean as called
+                      from query_to_xml(format('select last_value as lv, is_called as called from %I.%I', s.schemaname, s.sequencename), false, true, '') x) v
+     where s.schemaname !~ '^pg_' and s.schemaname <> 'information_schema'
      order by 1" > "$1" 2> "$1.err" \
     || { fail "row counts: the query failed, nothing can be compared: $(head -1 "$1.err")"; result; exit 1; }
 }
@@ -272,8 +295,19 @@ security() { # out [where]: the suite on copies of $WORK; the failing test names
   # of its own, never an empty list that would let the rehearsal pass (out.noresult)
   local rc
   ZSEC_FROM="$WORK" ZSEC_PREFIX="$SPREFIX" "$SUITE" > "$1" 2>&1; rc=$?
-  grep -E '^FAIL ' "$1" | sed -E 's/^FAIL (restore for |copy [^ ]+ for )?([a-z0-9_]+).*/\2/' | sort -u > "$1.failed"
+  # a test's failure is "FAIL <test>: ..." or "FAIL <test> concurrency"; any other FAIL line is the suite itself failing
+  # (its cleanup, a second run of its own migrations, ...): a failure of its own on every run, never a test name to
+  # compare with the base, where failing on both runs would read as "already fails on production" (CodeAnt P2 on #284).
+  # Copy and restore lines are handled below
+  grep -E '^FAIL [a-z0-9_]+(: | concurrency$)' "$1" | grep -vE '^FAIL cleanup: ' | sed -E 's/^FAIL ([a-z0-9_]+).*/\1/' | sort -u > "$1.failed"
   rm -f "$1.noresult"
+  local runner
+  runner=$(grep -E '^FAIL ' "$1" | grep -vE '^FAIL (restore for |copy [^ ]+ for )' | grep -E '^FAIL cleanup: |^FAIL ' \
+           | while IFS= read -r l; do
+               if [[ "$l" =~ ^FAIL\ cleanup:\  ]] || ! [[ "$l" =~ ^FAIL\ [a-z0-9_]+(:\ |\ concurrency$) ]]; then echo "$l"; fi
+             done)
+  printf '%s' "$runner" > "$1.runner"
+  while IFS= read -r l; do [ -n "$l" ] && fail "security suite on $2: the suite itself failed: ${l#FAIL }"; done <<< "$runner"
   # a test whose database could not be copied or restored never ran: a failure of its own on every run, never a name in
   # the failed list (failing on the base too, it would read as "already fails on production" and be ignored)
   local nr
@@ -285,7 +319,7 @@ security() { # out [where]: the suite on copies of $WORK; the failing test names
   if grep -q '^REFUSED' "$1" && grep -q -E '^(PASS|FAIL) ' "$1"; then
     echo "refused part way: $(grep -m1 '^REFUSED' "$1"); the tests after it never ran" > "$1.noresult"
     fail "security suite on $2: $(cat "$1.noresult")"
-  elif [ $rc -ne 0 ] && [ ! -s "$1.failed" ] && [ -z "$nr" ]; then
+  elif [ $rc -ne 0 ] && [ ! -s "$1.failed" ] && [ -z "$nr" ] && [ -z "$runner" ]; then
     echo "no result (exit $rc): $(grep -m1 -E 'REFUSED|ERROR|FATAL|could not' "$1" || head -1 "$1")" > "$1.noresult"
     fail "security suite on $2: $(cat "$1.noresult")"
   fi
@@ -362,7 +396,7 @@ else
   done
   fixed=$(comm -23 "$TMP/security_base.failed" "$TMP/security_after.failed" | tr '\n' ' ')
   [ -n "$fixed" ] && echo "NOTE security suite: these tests fail on production and pass after the pending files: $fixed"
-  [ -z "$new" ] && [ ! -f "$TMP/security_after.noresult" ] && pass "security suite on the result: $sec_pass checks passed, no test fails that passes on production"
+  [ -z "$new" ] && [ ! -f "$TMP/security_after.noresult" ] && [ ! -s "$TMP/security_after.runner" ] && pass "security suite on the result: $sec_pass checks passed, no test fails that passes on production"
 fi
 
 # ---- one fake owner admin, in this run's own copy only --------------------------------------------------------------
