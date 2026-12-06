@@ -140,8 +140,9 @@ database against the business that owns the row), `DB-13` (audit), `SEC-18` (sec
 ### What exists today
 
 - `sql/zella_texting_registration.sql` (D1, built, not applied): `texting_registrations`, one row per business:
-  status, dates, `rejection_reason` (what the carriers said, typed by an admin), provider reference. Members can read
-  their own row. Only admins with `comms.manage` change it. **Nothing calls the carrier provider.**
+  status, dates, `rejection_reason` (what the carriers said, typed by an admin), provider reference. Its read policy
+  (`texting_registrations_member_read`, `zella_is_member(business_id)`) lets **every** active member read the row,
+  manager, staff and viewer included, which is more than D-93 and the §27 row allow. Only admins with `comms.manage` change it. **Nothing calls the carrier provider.**
 - **No registration details are stored** (legal name, tax id, website, sample messages). The business's name,
   legal name and website are in Business information, which owners and admins already edit.
 - `sql/zella_email_texting_registration.sql`: M10 to the owners on a rejection, with the carriers' words.
@@ -149,8 +150,14 @@ database against the business that owns the row), `DB-13` (audit), `SEC-18` (sec
 
 ### Smallest correct design
 
-- **Show what's wrong (no live step):** Messaging setup reads the business's own `texting_registrations` row
-  (row security already allows it). States as words: Not started, Submitted, Approved, Needs a change. For Needs a
+- **Owners and admins only read it (D-93, §27, `TEN-9`):** the resubmission migration (`sql/zella_texting_registration_send_again.sql`, #276, which doesn't do it yet) replaces the read policy with
+  `texting_registrations_owner_admin_read`, `using (public.zella_has_role(business_id, array['owner','admin']))`
+  (drop the member policy, create the new one, in one transaction; the rollback restores the member policy exactly).
+  No other reader depends on the member policy: the admin reads, the email trigger, the texting sender
+  (`zella_text_sender`) and the location go-live check are `security definer` and keep their own checks. No web code
+  reads the table directly today.
+- **Show what's wrong (no live step):** Messaging setup reads the business's own `texting_registrations` row through
+  that policy; for a manager, staff or viewer the page shows nothing about the registration. States as words: Not started, Submitted, Approved, Needs a change. For Needs a
   change: what the carriers said, and the date.
 - **Ask for a resubmission (D-93):** the business reads what the carriers said, fixes what it can in Business
   information, and taps "Send it again". That records the request with a new function
@@ -170,7 +177,9 @@ database against the business that owns the row), `DB-13` (audit), `SEC-18` (sec
 
 ### Tests
 
-- `tests/texting_sender/run.sh` gains: owner and admin request a fix; manager, staff, viewer refused; another
+- `tests/texting_sender/run.sh` gains: owner and admin read their own row directly (`select` as `authenticated`);
+  manager, staff and viewer read no row, `rejection_reason` included; another business's owner reads none of it
+  (`TEN-7`); owner and admin request a fix; manager, staff, viewer refused; another
   business refused (`TEN-7`); refused unless rejected; twice is unchanged; audit and alert written; admin `submitted`
   clears it; rollback exact.
 - Web unit test and browser check at 360 and 1280.
@@ -178,8 +187,8 @@ database against the business that owns the row), `DB-13` (audit), `SEC-18` (sec
 ### Live steps that need the owner
 
 - Applying `zella_texting_registration.sql`, `zella_email_texting_registration.sql` and the new file to production.
-  The email file applies on top of main's `zella_texting_registration.sql` only with #277's guard (see "Found while
-  reading"); until #277 merges, this order stops with `VERSION_MISMATCH` and nothing changes.
+  The email file applies on top of main's `zella_texting_registration.sql`: #277 (merged 5 Dec 2026) moved its guard
+  to main's `cced591a...` (see "Found while reading").
 - Each resubmission to the carrier provider is done by the Zella Voice team by hand, as today. No provider
   integration (D-93).
 - Deploying the web app.
@@ -198,8 +207,8 @@ database against the business that owns the row), `DB-13` (audit), `SEC-18` (sec
   then stops with `VERSION_MISMATCH`: it was written against `b82b84cf59ce7ed4452505ab06bbdd7a`, the version at
   00521174 on `claude/fix-texting-sender`. The two differ in one line: main records a submission date only when a
   submission is recorded; 00521174 filled it with `now()` on an approval or rejection. So M9 and M10 can't be applied
-  from main as they are. Not fixed here; the M10 build does not need the email file. #277 fixes it: the email file's
-  guard expects main's `cced591a...` instead.
+  from main as they were. Not fixed here; the M10 build does not need the email file. Fixed by #277 (merged 5 Dec
+  2026): the email file's guard on main now expects `cced591a...`.
 - §27 (role matrix) had no row for support access, number moves or texting registration. Added in this PR (D-93).
 
 ## Owner decisions (D-93, 4 Dec 2026)
