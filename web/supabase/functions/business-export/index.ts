@@ -52,7 +52,8 @@ export async function handle(req: Request): Promise<Response> {
       },
     });
   } catch { purge = null; }
-  if (result && purge) return json({ ok: true, ...result, purge }, 200);
+  // a purge that could not claim or whose reports were not taken is a failed run too, not a success
+  if (result && purge && purge.status !== "try_again") return json({ ok: true, ...result, purge }, 200);
   // either part failed: try again later (no internals, SEC-14); the part that ran says what it did
   return json({ ok: false, error: "try_again", ...(result ? { export: result } : {}), ...(purge ? { purge } : {}) }, 503);
 }

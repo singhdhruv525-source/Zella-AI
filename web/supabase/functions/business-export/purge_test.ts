@@ -5,13 +5,18 @@ import { runPurge, type PurgeDeps } from "./purge.ts";
 import { handle } from "./index.ts";
 
 type Json = Record<string, unknown>;
-function world(claim: Json | null, opts: { failRemove?: boolean; claimError?: boolean; dispatch?: Record<string, string> } = {}) {
+function world(claim: Json | null, opts: { failRemove?: boolean; claimError?: boolean; dispatch?: Record<string, string>; result?: Record<string, string | null> } = {}) {
   const results: Json[] = []; const removed: string[][] = []; const dispatched: string[] = [];
   const d: PurgeDeps = {
     rpc: async (fn, args) => {
       if (fn === "zella_export_files_purge_claim") return opts.claimError ? { data: null, error: { message: "down" } } : { data: claim, error: null };
       if (fn === "zella_export_files_purge_dispatch") { dispatched.push(String(args.p_job)); return { data: opts.dispatch?.[String(args.p_job)] ?? "go", error: null }; }
-      if (fn === "zella_export_files_purge_result") { results.push(args); return { data: args.p_ok ? "done" : "failed", error: null }; }
+      if (fn === "zella_export_files_purge_result") {
+        results.push(args);
+        const r = opts.result?.[String(args.p_job)];
+        if (r === null) return { data: null, error: { message: "down" } };
+        return { data: r ?? (args.p_ok ? "done" : "failed"), error: null };
+      }
       return { data: null, error: { message: "unknown" } };
     },
     remove: async (paths) => { removed.push(paths); return !opts.failRemove; },
@@ -29,27 +34,27 @@ Deno.test("deletes exactly the paths the database handed out, export by export, 
   const w = world({ live: true, items: [
     { job: "job-a", token: "t1", paths: ["job-a/manifest.json", "job-a/tables/customers/0001.json"] },
     { job: "job-b", token: "t2", paths: ["job-b/manifest.json"] }] });
-  assertEquals(await runPurge(w.d), { status: "ok", done: 2, failed: 0, held: 0 });
+  assertEquals(await runPurge(w.d), { status: "ok", done: 2, more: 0, failed: 0, held: 0, unrecorded: 0 });
   assertEquals(w.removed, [["job-a/manifest.json", "job-a/tables/customers/0001.json"], ["job-b/manifest.json"]]);
   assertEquals(w.results, [{ p_job: "job-a", p_token: "t1", p_ok: true, p_error: null }, { p_job: "job-b", p_token: "t2", p_ok: true, p_error: null }]);
 });
 
 Deno.test("an export with no files left is reported without a storage call", async () => {
   const w = world({ live: true, items: [{ job: "job-a", token: "t1", paths: [] }] });
-  assertEquals(await runPurge(w.d), { status: "ok", done: 1, failed: 0, held: 0 });
+  assertEquals(await runPurge(w.d), { status: "ok", done: 1, more: 0, failed: 0, held: 0, unrecorded: 0 });
   assertEquals(w.removed, []);
 });
 
 Deno.test("a path outside its own export is never deleted; the export is reported failed", async () => {
   const w = world({ live: true, items: [{ job: "job-a", token: "t1", paths: ["job-a/manifest.json", "job-b/manifest.json"] }] });
-  assertEquals(await runPurge(w.d), { status: "ok", done: 0, failed: 1, held: 0 });
+  assertEquals(await runPurge(w.d), { status: "ok", done: 0, more: 0, failed: 1, held: 0, unrecorded: 0 });
   assertEquals(w.removed, []);
   assertEquals(w.results, [{ p_job: "job-a", p_token: "t1", p_ok: false, p_error: "a path outside its export" }]);
 });
 
 Deno.test("a storage failure is reported, so the database retries it later", async () => {
   const w = world({ live: true, items: [{ job: "job-a", token: "t1", paths: ["job-a/manifest.json"] }] }, { failRemove: true });
-  assertEquals(await runPurge(w.d), { status: "ok", done: 0, failed: 1, held: 0 });
+  assertEquals(await runPurge(w.d), { status: "ok", done: 0, more: 0, failed: 1, held: 0, unrecorded: 0 });
   assertEquals(w.results, [{ p_job: "job-a", p_token: "t1", p_ok: false, p_error: "storage delete failed" }]);
 });
 
@@ -59,7 +64,7 @@ Deno.test("each export's files are deleted only after the dispatch step says go 
     { job: "job-b", token: "t2", paths: ["job-b/manifest.json"] },
     { job: "job-c", token: "t3", paths: ["job-c/manifest.json"] }] },
     { dispatch: { "job-b": "held", "job-c": "not_this_claim" } });
-  assertEquals(await runPurge(w.d), { status: "ok", done: 1, failed: 0, held: 2 });
+  assertEquals(await runPurge(w.d), { status: "ok", done: 1, more: 0, failed: 0, held: 2, unrecorded: 0 });
   assertEquals(w.dispatched, ["job-a", "job-b", "job-c"]);
   assertEquals(w.removed, [["job-a/manifest.json"]]);
   // a held or stale item is not reported: the database already put it back (or another claim owns it)
@@ -70,8 +75,20 @@ Deno.test("the dispatch step failing deletes nothing and reports nothing", async
   const w = world({ live: true, items: [{ job: "job-a", token: "t1", paths: ["job-a/manifest.json"] }] });
   const rpc = w.d.rpc;
   w.d.rpc = async (fn, args) => fn === "zella_export_files_purge_dispatch" ? { data: null, error: { message: "down" } } : rpc(fn, args);
-  assertEquals(await runPurge(w.d), { status: "ok", done: 0, failed: 0, held: 1 });
+  assertEquals(await runPurge(w.d), { status: "ok", done: 0, more: 0, failed: 0, held: 1, unrecorded: 0 });
   assertEquals(w.removed, []); assertEquals(w.results, []);
+});
+
+// CodeAnt P2 (#700): only the database's "done" counts as done; "more" (files left), a stale claim or a report that
+// didn't arrive are not success
+Deno.test("an export counts as done only when the database answers done", async () => {
+  const w = world({ live: true, items: [
+    { job: "job-a", token: "t1", paths: ["job-a/manifest.json"] },
+    { job: "job-b", token: "t2", paths: ["job-b/manifest.json"] },
+    { job: "job-c", token: "t3", paths: ["job-c/manifest.json"] },
+    { job: "job-d", token: "t4", paths: ["job-d/manifest.json"] }] },
+    { result: { "job-b": "more", "job-c": "not_this_claim", "job-d": null } });
+  assertEquals(await runPurge(w.d), { status: "try_again", done: 1, more: 1, failed: 0, held: 0, unrecorded: 2 });
 });
 
 Deno.test("the claim failing deletes nothing", async () => {
@@ -92,7 +109,7 @@ Deno.test("the worker deletes the handed out paths in the business-exports bucke
   }) as typeof fetch;
   try {
     const r = await handle(new Request("http://fn/business-export", { method: "POST", headers: { authorization: "Bearer server-key" } }));
-    assertEquals((await r.json()).purge, { status: "ok", done: 1, failed: 0, held: 0 });
+    assertEquals((await r.json()).purge, { status: "ok", done: 1, more: 0, failed: 0, held: 0, unrecorded: 0 });
     const del = seen.find((s) => s.method === "DELETE");
     assertEquals(del?.url, "http://db.test/storage/v1/object/business-exports");
     assertEquals(JSON.parse(del?.body ?? "{}"), { prefixes: ["job-a/manifest.json"] });
@@ -113,7 +130,24 @@ Deno.test("the export step failing still lets the purge run; the run answers try
   try {
     const r = await handle(new Request("http://fn/business-export", { method: "POST", headers: { authorization: "Bearer server-key" } }));
     assertEquals(r.status, 503);
-    assertEquals(await r.json(), { ok: false, error: "try_again", purge: { status: "ok", done: 1, failed: 0, held: 0 } });
+    assertEquals(await r.json(), { ok: false, error: "try_again", purge: { status: "ok", done: 1, more: 0, failed: 0, held: 0, unrecorded: 0 } });
     assertEquals(seen.includes("DELETE http://db.test/storage/v1/object/business-exports"), true);
+  } finally { globalThis.fetch = real; }
+});
+
+// CodeAnt P2 (#700): a purge that could not claim is a failed run (503), even when the export step had nothing to do
+Deno.test("the purge claim failing answers try_again (503)", async () => {
+  Deno.env.set("SUPABASE_URL", "http://db.test"); Deno.env.set("ZELLA_SERVER_SECRET_KEY", "server-key");
+  const real = globalThis.fetch;
+  globalThis.fetch = (async (input: string | URL | Request) => {
+    const url = String(input);
+    if (url.endsWith("/rpc/zella_export_files_purge_claim")) return new Response("database down", { status: 500 });
+    return new Response("null");
+  }) as typeof fetch;
+  try {
+    const r = await handle(new Request("http://fn/business-export", { method: "POST", headers: { authorization: "Bearer server-key" } }));
+    assertEquals(r.status, 503);
+    const body = await r.json();
+    assertEquals([body.ok, body.error, body.purge?.status], [false, "try_again", "try_again"]);
   } finally { globalThis.fetch = real; }
 });
