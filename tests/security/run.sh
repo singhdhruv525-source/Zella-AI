@@ -22,12 +22,17 @@ FAILS=0; fail() { echo "FAIL $*"; FAILS=$((FAILS + 1)); }
 # exit, never a database of the same name that another run made (CodeAnt P2 on #284)
 declare -A MADE=()
 dboid() { $PSQL -tA -d postgres -c "select oid from pg_database where datname = '$1'"; }
-dropmade() { # db: only the very database this run made (same oid)
-  local o; o=$(dboid "$1")
-  if [ -n "$o" ] && [ "$o" = "${MADE[$1]:-x}" ]; then $PSQL -d postgres -c "drop database if exists \"$1\"" > /dev/null 2>&1; fi
+dropmade() { # db: only the very database this run made (same oid); a drop that fails, or a database still there after it,
+  # is reported and fails the suite (CodeAnt P2 on #284)
+  local o e; o=$(dboid "$1")
+  if [ -n "$o" ] && [ "$o" = "${MADE[$1]:-x}" ]; then
+    if ! e=$($PSQL -d postgres -c "drop database if exists \"$1\"" 2>&1 > /dev/null) || [ -n "$(dboid "$1")" ]; then
+      fail "cleanup: $1 could not be dropped${e:+: $(head -1 <<< "$e")}; drop it by this exact name"; return 1
+    fi
+  fi
   unset "MADE[$1]"
 }
-trap 'for d in "${!MADE[@]}"; do dropmade "$d"; done' EXIT
+trap 'rc=$?; for d in "${!MADE[@]}"; do dropmade "$d" || rc=1; done; exit $rc' EXIT
 MIGRATIONS=(${MIGRATIONS:-zella_invitation_hardening zella_billing_hardening zella_mfa_enforcement zella_platform_roles_fix zella_platform_alerts_policy_fix zella_viewer_read_only zella_staff_add_lead zella_call_content_privacy zella_capabilities zella_record_links_secrets zella_money zella_presets_v2 zella_automation_presets_v2 zella_receptionist_industry_rules zella_readiness zella_appointment_records zella_record_files zella_ai_caller_fixes zella_message_courtesy zella_google_leads zella_calendar_providers zella_store_orders zella_record_files_purge_retry zella_callback_scheduling_edit zella_owner_invitation_acceptance zella_preset_field_privacy zella_callback_call_tenant_fk zella_tenant_mismatch_log zella_dispatch_destination})
 
 # every test's database name is checked before any test runs: a name the guard refuses (a prefix too long for the

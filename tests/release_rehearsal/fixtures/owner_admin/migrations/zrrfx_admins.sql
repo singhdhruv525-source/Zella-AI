@@ -2,6 +2,7 @@
 -- production's rule for a new admin (sql/zella_review_sql_fixes.sql, ADMIN_EMAIL_NOT_CONFIRMED): a verified email
 -- identity, or an invited account that has not signed in yet
 begin;
+select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
 create schema if not exists auth;
 create table if not exists auth.users (id uuid primary key, email text, email_confirmed_at timestamptz,
   invited_at timestamptz, last_sign_in_at timestamptz default now());

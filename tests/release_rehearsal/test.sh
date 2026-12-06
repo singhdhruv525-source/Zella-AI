@@ -186,7 +186,7 @@ cleaned "reapply rows"
 rehearse tx_failures --keep-going
 if [ "$CODE" = 1 ] && has "FAIL zrrfx_no_tx: apply: not one transaction" && ! has "PASS zrrfx_no_tx: apply" \
    && has "FAIL zrrfx_hidden_commit: apply: not one transaction" && ! has "PASS zrrfx_hidden_commit: apply" \
-   && has "FAIL zrrfx_err_after: apply: line 4: ERROR:  division by zero" && ! has "left changes behind" \
+   && has "FAIL zrrfx_err_after: apply: line 5: ERROR:  division by zero" && ! has "left changes behind" \
    && has "PASS zrrfx_body: apply" && has "PASS zrrfx_last: apply"; then
   ok "one transaction: a file without its own, or with a commit on a shared line, is refused unapplied; one failing after an earlier statement is reported; quoted text never counts"
 else bad "one transaction: not reported as expected (exit $CODE)"; show tx_failures; fi
@@ -198,7 +198,7 @@ cleaned "transaction failures"
 # left: reported with the items, and the rehearsal stops applying even with --keep-going (the state is no longer
 # production's plus the files); the files before it are still rolled back, and not blamed for what it left
 rehearse partial_commit --keep-going
-if [ "$CODE" = 1 ] && has "FAIL zrrfx_half: apply: line 8: ERROR:  division by zero" && has "FAIL zrrfx_half: the failed apply left changes behind" \
+if [ "$CODE" = 1 ] && has "FAIL zrrfx_half: apply: line 9: ERROR:  division by zero" && has "FAIL zrrfx_half: the failed apply left changes behind" \
    && has "r|public.zrrfx_half" && has "NOT RUN zrrfx_last: apply" && has "PASS zrrfx_first: rollback exact"; then
   ok "partial commit: what a failed file left is reported, the rest is not applied, the earlier file is rolled back exactly"
 else bad "partial commit: not reported (exit $CODE)"; show partial_commit; fi
@@ -279,6 +279,54 @@ if [ "$CODE" = 1 ] && has "FAIL zrrfx_setchg: rollback not exact" && has "securi
   ok "snapshot: view options, replica identity and a column's collation left changed by a rollback are reported"
 else bad "snapshot: changed settings passed (exit $CODE)"; show settings_drift; fi
 cleaned "settings drift"
+
+# 25. CodeAnt P2 on #284: every user-defined type is in the snapshot (a domain with its base type, not null, default and
+# checks; a composite type's attributes; a range's subtype), not only enum labels
+rehearse type_leftover
+if [ "$CODE" = 1 ] && has "FAIL zrrfx_types: rollback not exact" && has "y|public.zrrfx_dom|domain" && has "y|public.zrrfx_pair|composite"; then
+  ok "snapshot: user-defined types left behind by a rollback are reported (a domain and a composite type among them)"
+else bad "snapshot: leftover types passed (exit $CODE)"; show type_leftover; fi
+cleaned "type leftover"
+# the snapshot's line for each kind, read on a scratch database of this run's own: what a definition change would alter
+tdb="zrrtest_ty$$"; psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -d postgres -c "create database $tdb" > /dev/null
+psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -d "$tdb" -c "create domain public.zd as text not null default 'x' check (value <> ''); create type public.zp as (a int, b text); create type public.zr as range (subtype = int4)" > /dev/null
+ty=$(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -d "$tdb" -f "$HERE/schema.sql" | grep '^y|')
+psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -d postgres -c "drop database $tdb" > /dev/null
+if grep -q "^y|public.zd|domain|owner=postgres|base=text|notnull=true|default='x'::text|" <<< "$ty" && grep -q "^y|public.zp|composite|owner=postgres|attributes=a integer,b text$" <<< "$ty" \
+   && grep -q "^y|public.zr|range|owner=postgres|subtype=integer|" <<< "$ty" && grep -q "^y|public.zr_multirange|multirange|.*|range=zr$" <<< "$ty"; then
+  ok "snapshot: domain (base, not null, default), composite (attributes), range (subtype) and multirange lines"
+else bad "snapshot: type lines missing or incomplete: $ty"; fi
+
+# 26. CodeAnt P2 on #284: a database this run made that can't be dropped at the end is reported and fails the run (here a
+# psql shim refuses the drop of the rehearsal's own work database); the security suite's cleanup the same way
+REALPSQL=$(command -v psql)
+out5=$(PATH="$HERE/fixtures/drop_shim:$PATH" ZRR_TEST_REAL_PSQL="$REALPSQL" ZRR_TEST_FAILDROP='_w"' \
+       ZRR_SQL="$HERE/fixtures/clean/migrations" ZRR_ORDER="$HERE/fixtures/clean/order.txt" ZRR_BEFORE_BASELINE="$HERE/fixtures/clean/before-baseline.txt" \
+       ZRR_BASE=empty ZRR_SECURITY=0 "$HERE/run.sh" 2>&1); c5=$?
+rid5=$(sed -n 's/^run id: \(zrr[a-z0-9]*\)$/\1/p' <<< "$out5" | head -1)
+if [ "$c5" != 0 ] && grep -q "FAIL cleanup: database ${rid5}_w could not be dropped" <<< "$out5"; then ok "cleanup: a database the run made that can't be dropped fails the run, by name"
+else bad "cleanup: a failed drop was ignored (exit $c5): $(grep -E 'RESULT|cleanup' <<< "$out5" | head -3)"; fi
+[ -n "$rid5" ] && "$REALPSQL" -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -d postgres -c "drop database if exists ${rid5}_w" > /dev/null
+PS=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -d postgres)
+sfrom="zrrtest_sg$$"; spre="zu$$_"; first=$(basename "$(ls "$REPO"/tests/security/*_test.sql | head -1)" _test.sql)
+"${PS[@]}" -c "create database $sfrom" > /dev/null
+out6=$(PATH="$HERE/fixtures/drop_shim:$PATH" ZRR_TEST_REAL_PSQL="$REALPSQL" ZRR_TEST_FAILDROP="\"$spre$first\"" ZSEC_FROM=$sfrom ZSEC_PREFIX=$spre "$REPO/tests/security/run.sh" 2>&1); c6=$?
+if [ "$c6" != 0 ] && grep -q "FAIL cleanup: $spre$first could not be dropped" <<< "$out6"; then ok "security suite: a copy it made that can't be dropped is reported and fails the suite"
+else bad "security suite: a failed drop of its copy was ignored (exit $c6): $(grep -E 'cleanup|PASSED|FAILED' <<< "$out6" | head -3)"; fi
+for t in "$REPO"/tests/security/*_test.sql; do "${PS[@]}" -c "drop database if exists $spre$(basename "$t" _test.sql)" > /dev/null; done
+"${PS[@]}" -c "drop database if exists $sfrom" > /dev/null
+
+# 27. CodeAnt P2 on #288 (the coordinator's root check): each pending file and its rollback take a shared schema lock first
+# (the lock statement itself, not a mention of it); a missing one is a named finding, and the file is still applied
+rehearse lock_missing
+if [ "$CODE" = 1 ] && has "FAIL zrrfx_nolock: apply: no shared schema lock first" && has "FAIL zrrfx_nolock: rollback: no shared schema lock first" \
+   && has "PASS zrrfx_nolock: apply" && ! has "FAIL zrrfx_locked: apply: no shared schema lock" && ! has "FAIL zrrfx_locked: rollback: no shared schema lock" && has "PASS zrrfx_locked: apply"; then
+  ok "lock: a file or rollback without the shared schema lock first is named; one with it (after the read committed check, or in a DO block) passes"
+else bad "lock: not reported as expected (exit $CODE)"; show lock_missing; fi
+cleaned "lock missing"
+rehearse clean
+! has "no shared schema lock" && ok "lock: the clean fixture (every file locked) has no lock finding" || { bad "lock: a locked fixture was flagged"; show clean; }
+cleaned "clean, lock"
 
 # 6. the guard: a network host is refused before anything is created
 ZPG_HOST=127.0.0.1 rehearse clean

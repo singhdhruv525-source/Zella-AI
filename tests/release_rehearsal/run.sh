@@ -134,21 +134,29 @@ zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$WORK" || exit 1
 CREATED=(); declare -A OIDS=()
 dboid() { "${P[@]}" -d postgres -c "select oid from pg_database where datname = '$1'"; }
 made() { OIDS[$1]=$(dboid "$1"); CREATED+=("$1"); echo "created database $1"; }
-dropdb_() { # only a database this run created, and only the very one (same oid)
-  local o; o=$(dboid "$1")
+dropdb_() { # only a database this run created, and only the very one (same oid). A drop that fails (or a database still
+  # there after it) is reported and fails the run (CodeAnt P2 on #284): never a PASSED that leaves a database behind
+  local o e; o=$(dboid "$1")
   if [ -n "$o" ] && [ "$o" = "${OIDS[$1]:-x}" ]; then
-    "${P[@]}" -d postgres -c "select pg_terminate_backend(pid) from pg_stat_activity where datname = '$1' and pid <> pg_backend_pid()" > /dev/null
+    "${P[@]}" -d postgres -c "select pg_terminate_backend(pid) from pg_stat_activity where datname = '$1' and pid <> pg_backend_pid()" > /dev/null 2> "$TMP/drop.err" \
+      || echo "NOTE cleanup: the sessions on $1 could not be ended: $(head -1 "$TMP/drop.err")"
     # the base build makes $WORK a template (build_live.sh marks it): this run's own, so the mark is cleared to drop it
     "${P[@]}" -d postgres -c "alter database \"$1\" is_template false" > /dev/null 2>&1
-    "${P[@]}" -d postgres -c "drop database if exists \"$1\"" > /dev/null 2>&1 && echo "dropped database $1"
+    if "${P[@]}" -d postgres -c "drop database if exists \"$1\"" > /dev/null 2> "$TMP/drop.err" && [ -z "$(dboid "$1")" ]; then
+      echo "dropped database $1"
+    else
+      e=$(head -1 "$TMP/drop.err"); echo "FAIL cleanup: database $1 could not be dropped${e:+: $e}; drop it by this exact name"; return 1
+    fi
   fi
 }
 finish() {
-  local d
-  for d in "${CREATED[@]}"; do dropdb_ "$d"; done
+  local rc=$? d bad=0
+  for d in "${CREATED[@]}"; do dropdb_ "$d" || bad=1; done
   # the security suite's copies are dropped by the suite itself, each only if it is the very database it made (its own
   # list, on exit too); nothing here drops a database by name pattern, which could be another run's (CodeAnt P2 on #284)
   rm -rf "$TMP"
+  if [ $bad = 1 ]; then echo "RESULT: FAILED (cleanup: a database this run made is still there)"; exit 1; fi
+  exit $rc
 }
 TMP=$(mktemp -d); trap finish EXIT; trap 'exit 130' INT TERM
 [ -z "$(dboid "$WORK")" ] || { echo "REFUSED: database $WORK already exists; this run only uses databases it creates" >&2; exit 1; }
@@ -279,6 +287,16 @@ for n in "${ORDERED[@]}"; do
     [ $KEEP_GOING = 1 ] || STOPPED=$n
     continue
   fi
+  # one schema change at a time (CodeAnt P2 on #288): the file and its rollback take a shared schema lock right after
+  # BEGIN, before anything that reads or changes the schema (sql/rollback/validate.py --lock: the lock statement itself,
+  # never a mention of it). A file without it is a named finding; the rehearsal still applies it, so its other results
+  # are seen too
+  for lf in "$f" "$SQL/rollback/${n}_rollback.sql"; do
+    [ -f "$lf" ] || continue
+    if ! python3 "$REPO/sql/rollback/validate.py" --lock "$lf" 2> "$TMP/lock.$n" > /dev/null; then
+      fail "$n: $([ "$lf" = "$f" ] && echo apply || echo rollback): no shared schema lock first ($(head -1 "$TMP/lock.$n" | sed 's/^refused: //' | cut -c1-160))"
+    fi
+  done
   snap "$TMP/before.$n"; rows "$TMP/beforerows.$n"
   if ! apply_file "$f" "$TMP/apply.$n"; then
     fail "$n: apply: $(err "$TMP/apply.$n")"
