@@ -4,7 +4,8 @@
 # Checks: test.sql fails without the file; another constraint or function by these names stops the file
 # (VERSION_MISMATCH, nothing changes), and so does another live index; applies twice; test.sql passes (hold, alert naming the reminder, envelope checks,
 # the stuck-work sweep and the claim leave it alone, grants); the rollback refuses while a reminder is unknown and changes
-# nothing; the rollback (twice) restores the structure exactly; the file applies again.
+# nothing, and so does a status constraint changed after it; the rollback (twice) restores the structure exactly; the
+# file applies again.
 #   tests/reminder_unknown/run.sh      (env ZPG_HOST ZPG_PORT DB)
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"; REPO="$(cd "$HERE/../.." && pwd)"
@@ -58,6 +59,18 @@ held=$(fp); out=$(rollback)
 echo "$out" | grep -q UNKNOWN_REMINDERS && [ "$(fp)" = "$held" ] && ok "the rollback refuses while a reminder is unknown (UNKNOWN_REMINDERS), nothing changes" || bad "rollback with unknown: $out"
 "${P[@]}" -c "delete from public.appointment_reminders where business_id = 'd6770000-0000-0000-0000-0000000000f1';
   delete from public.appointments where business_id = 'd6770000-0000-0000-0000-0000000000f1'; delete from public.businesses where id = 'd6770000-0000-0000-0000-0000000000f1'" > /dev/null
+
+# the rollback refuses a status constraint changed after the file (neither production's nor this file's) and changes
+# nothing: it never overwrites a later change (CodeAnt P2 on #677)
+NEWCON=$(con)
+"${P[@]}" -c "alter table public.appointment_reminders drop constraint appointment_reminders_status_check" \
+  -c "alter table public.appointment_reminders add constraint appointment_reminders_status_check check (status in ('pending','sending','sent','failed','cancelled','skipped','unknown','later'))" > /dev/null
+changed=$(fp); out=$(rollback)
+echo "$out" | grep -q "ROLLBACK_DRIFT: appointment_reminders_status_check" && [ "$(fp)" = "$changed" ] \
+  && ok "the rollback refuses a status constraint changed after the file (ROLLBACK_DRIFT), nothing changes" || bad "rollback over a changed constraint: $out"
+"${P[@]}" -c "alter table public.appointment_reminders drop constraint appointment_reminders_status_check" \
+  -c "alter table public.appointment_reminders add constraint appointment_reminders_status_check check ($(echo "$NEWCON" | sed -E 's/^CHECK \((.*)\)$/\1/'))" > /dev/null
+[ "$(con)" = "$NEWCON" ] || bad "could not put this file's constraint back"
 
 # the rollback refuses a changed function and changes nothing
 "${P[@]}" -c "create or replace function public.zella_hold_reminder(p_reminder_id uuid, p_business_id uuid, p_claim_token text, p_reason text) returns text language sql as \$\$ select 'x' \$\$" > /dev/null

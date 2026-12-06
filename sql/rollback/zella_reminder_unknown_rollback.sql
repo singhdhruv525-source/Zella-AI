@@ -1,7 +1,7 @@
 -- Exact rollback of sql/zella_reminder_unknown.sql: drops zella_hold_reminder and zella_reminder_reconcile, restores
 -- production's zella_admin_messaging_overview from zella_function_archive and production's
 -- appointment_reminders_status_check and appointment_reminders_one_live_idx (pending and sending only). Refuses (UNKNOWN_REMINDERS) while any reminder is 'unknown': a person resolves
--- those first (nothing recorded is deleted, DB-4). Refuses (ROLLBACK_DRIFT) if the function is not that file's version.
+-- those first (nothing recorded is deleted, DB-4). Refuses (ROLLBACK_DRIFT) if a function, the status constraint or the live index is not that file's version (or production's).
 -- Roll back the SMS Sender workflow first. Read committed only, under the schema change lock. Safe to run twice.
 begin;
 do $$ begin
@@ -29,6 +29,14 @@ begin
      and pg_get_indexdef(to_regclass('public.appointment_reminders_one_live_idx')) is distinct from
        $i$CREATE UNIQUE INDEX appointment_reminders_one_live_idx ON public.appointment_reminders USING btree (appointment_id, kind, COALESCE(hours_before, (0)::numeric)) WHERE (status = ANY (ARRAY['pending'::text, 'sending'::text, 'unknown'::text]))$i$ then
     raise exception 'ROLLBACK_DRIFT: appointment_reminders_one_live_idx has changed since zella_reminder_unknown.sql';
+  end if;
+  -- the status constraint is dropped and put back below: only from this file's definition (or production's, which it
+  -- already is); any other means a later change, which the rollback never overwrites (CodeAnt P2 on #677, DB-4)
+  if (select pg_get_constraintdef(c.oid) from pg_constraint c
+       where c.conrelid = 'public.appointment_reminders'::regclass and c.conname = 'appointment_reminders_status_check')
+     not in ('CHECK ((status = ANY (ARRAY[''pending''::text, ''sending''::text, ''sent''::text, ''failed''::text, ''cancelled''::text, ''skipped''::text])))',
+             'CHECK ((status = ANY (ARRAY[''pending''::text, ''sending''::text, ''sent''::text, ''failed''::text, ''cancelled''::text, ''skipped''::text, ''unknown''::text])))') then
+    raise exception 'ROLLBACK_DRIFT: appointment_reminders_status_check has changed since zella_reminder_unknown.sql';
   end if;
   if exists (select 1 from public.appointment_reminders where status = 'unknown') then
     raise exception 'UNKNOWN_REMINDERS: % reminder(s) are unknown; resolve them (sent or cancelled) before this rollback',
