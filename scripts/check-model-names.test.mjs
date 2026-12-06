@@ -220,3 +220,16 @@ test("readCommits reads each message whole, separator bytes and all", () => {
   assert.equal(commits[0].message, msg);
   assert.equal(checkCommits(commits).errors.length, 1);
 });
+
+// CodeAnt (PR #279): every GPT version and the reasoning ("o") series are model names too. A bare o1 is left alone (it is
+// also a diagram node or a variable name, as in docs/PAYMENTS_ARCHITECTURE.md); written as the model (with its suffix,
+// or after OpenAI) it is caught.
+test("GPT of any version and the o series written as models are found", () => {
+  const G35 = "GP" + "T-3.5-turbo", G3 = "gp" + "t-3", CG = "Chat" + "GPT";
+  const O3M = "o" + "3-mini", O1P = "o" + "1-preview", OAI = "Open" + "AI o" + "1";
+  assert.deepEqual(words(`use ${G35} or ${G3} here`), [G35, G3]);
+  assert.deepEqual(words(`ask ${CG}`), [CG]);
+  assert.deepEqual(words(`model ${O3M} and ${O1P}`), [O3M, O1P]);
+  assert.deepEqual(words(`the ${OAI} model`), [OAI]);
+  assert.deepEqual(words("o1[Start plan] o2 & o3 --> api"), [], "diagram ids and bare words are not model names");
+});

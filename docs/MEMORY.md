@@ -1146,7 +1146,10 @@ most often needed:
 
 - **Model name check on every pull request (REL-11, owner request, 5 Dec 2026):** `.github/workflows/model-names.yml`
   runs `scripts/check-model-names.mjs` (tested by `scripts/check-model-names.test.mjs`, node only, no dependencies). It
-  checks only what a pull request adds: added lines in every file, commit messages, and the title and body. Plain
+  checks only what a pull request adds: added lines in every file, commit messages, and the title and body. The names it
+  knows (`MODEL_NAME_PATTERNS`): the vendor's own family names after "Claude", GPT of every version and the chat
+  product's name, the "o" reasoning series written as a model (with a suffix or after the company's name; a bare "o1"
+  is also a diagram node, so it passes), and the Google and Meta families (CodeAnt on #279). Plain
   "Claude", "Claude Code", claude.ai and claude.com links and the trailer `Co-Authored-By: Claude <noreply@anthropic.com>`
   pass. Commit messages dated before 6 Dec 2026 00:00 UTC only warn, so open pull requests are not blocked by history
   that can't be rewritten (no force-push); squash merge keeps those trailers out of main. No path is allowed yet
