@@ -53,14 +53,19 @@ begin
   end loop;
 end $$;
 
--- 1. the switch, off; an existing value (the owners' choice) is never changed. On the first install (no catalog row
--- yet) any value already there, on or off, was not made by this file: the file stops, changing nothing, rather than
--- make an unapproved value an enforced stop or adopt a setting the rollback would then delete (CodeAnt on #671). A
--- re-run keeps the owners' value.
+-- 1. the switch, off; an existing value (the owners' choice) is never changed. A first install is told from a re-run by
+-- this file's own functions: absent means a first install, and then any catalog row or setting for payment_stop_live
+-- already there, on or off, was not made by this file. The file stops, changing nothing, rather than adopt an
+-- unapproved switch as on, or leave the rollback to delete a row or a setting this file didn't make (CodeAnt on
+-- #671). On a re-run (this file's functions installed, checked against the md5s above) a setting without its catalog
+-- row is refused too; otherwise the owners' value is kept.
 do $$ begin
-  if not exists (select 1 from public.live_switch_catalog where key = 'payment_stop_live')
-     and exists (select 1 from public.platform_settings where key = 'payment_stop_live') then
-    raise exception 'SWITCH_PRESET: payment_stop_live is already set before this file adds the switch; remove it first';
+  if (to_regprocedure('public.zella_payment_stop(uuid)') is null
+      and (exists (select 1 from public.live_switch_catalog where key = 'payment_stop_live')
+           or exists (select 1 from public.platform_settings where key = 'payment_stop_live')))
+     or (not exists (select 1 from public.live_switch_catalog where key = 'payment_stop_live')
+         and exists (select 1 from public.platform_settings where key = 'payment_stop_live')) then
+    raise exception 'SWITCH_PRESET: payment_stop_live is already listed or set before this file adds the switch; remove it first';
   end if;
 end $$;
 insert into public.live_switch_catalog (key, sort) values ('payment_stop_live', 190) on conflict (key) do nothing;

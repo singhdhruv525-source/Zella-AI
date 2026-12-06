@@ -1,6 +1,6 @@
 -- Zella Voice: undo sql/zella_payment_stop.sql exactly (#169 rebuild R12a): drops zella_payment_stop and
 -- zella_payment_stop_note, and removes the live switch payment_stop_live (its catalog row and its setting, both made by
--- that file: it refuses to install over a setting that was already there, SWITCH_PRESET). The record
+-- that file: on a first install it refuses a catalog row or a setting that was already there, SWITCH_PRESET). The record
 -- payment_stop_events is dropped only when it is empty; a record with rows is kept, with a notice (DB-4: nothing
 -- recorded is deleted). Refuses while the switch is on (ROLLBACK_SWITCH_ON: an owner turns it off first), while a
 -- request to turn it on waits (ROLLBACK_REQUEST_WAITING) and when a function isn't this file's version

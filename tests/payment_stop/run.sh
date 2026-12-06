@@ -46,6 +46,18 @@ q "update public.platform_settings set value = 'false'::jsonb where key = 'payme
 [[ "$("${P[@]}" -f "$F" 2>&1)" == *SWITCH_PRESET* ]] && [ "$(fns)" = 0 ] && [ "$(setting)" = false ] \
   && [ "$(q "select count(*) from public.live_switch_catalog where key = 'payment_stop_live'")" = 0 ] \
   && ok "a payment_stop_live already false before the first install stops it too, changing nothing" || bad "preset false accepted: $(fns)"
+# CodeAnt on #671 (P1, 6 Dec): a catalog row already there before the first install (this file's functions absent) is
+# not this file's: refused, changing nothing, whether its setting is on or missing, so nothing adopts an unapproved
+# switch and the rollback never deletes a catalog row this file didn't make
+q "insert into public.platform_settings (key, value) values ('payment_stop_live', 'true'::jsonb) on conflict (key) do update set value = excluded.value;
+   insert into public.live_switch_catalog (key, sort) values ('payment_stop_live', 5)" > /dev/null || bad "catalog preset seed"
+[[ "$("${P[@]}" -f "$F" 2>&1)" == *SWITCH_PRESET* ]] && [ "$(fns)" = 0 ] && [ "$(setting)" = true ] \
+  && [ "$(q "select sort from public.live_switch_catalog where key = 'payment_stop_live'")" = 5 ] \
+  && ok "a catalog row and an on setting already there before the first install stop it, changing nothing" || bad "catalog preset (on) accepted: $(fns)"
+q "delete from public.platform_settings where key = 'payment_stop_live'" > /dev/null
+[[ "$("${P[@]}" -f "$F" 2>&1)" == *SWITCH_PRESET* ]] && [ "$(fns)" = 0 ] && [ "$(setting)" = none ] \
+  && ok "a catalog row alone already there before the first install stops it too, changing nothing" || bad "catalog preset (no setting) accepted: $(fns)"
+q "delete from public.live_switch_catalog where key = 'payment_stop_live'" > /dev/null
 q "delete from public.platform_settings where key = 'payment_stop_live'" > /dev/null
 "${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(fns)" = 2 ] && ok "applies" || { bad "apply: $("${P[@]}" -f "$F" 2>&1 | grep -m1 ERROR)"; finish; exit 1; }
 M1=$(mds)
