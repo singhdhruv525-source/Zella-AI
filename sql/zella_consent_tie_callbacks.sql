@@ -2,7 +2,9 @@
 -- 6 Dec 2026; NN-8). The same rule as sql/zella_consent_tie_opt_out.sql, for zella_claim_callbacks.
 -- WHY: zella_claim_callbacks reads a caller's latest call consent for the number by recorded_at alone, so an opt-in and
 --   an opt-out at the same moment left it to chance whether the callback was dialed.
--- WHAT (one exact text edit): that lookup orders `recorded_at desc, (status = 'opted_out') desc`. Nothing else changes.
+-- WHAT (one exact text edit): that lookup orders `recorded_at desc, (status = 'opted_out') desc`, and an opt-in dated in
+--   the future counts only once its time has come while an opt-out always counts (owner ruling on #728, option c).
+--   Nothing else changes.
 -- ORDER: after the messaging safety order (docs/admin/DEPLOY_ORDER.md, step 3, sql/zella_contact_window.sql), whose
 --   files change zella_claim_callbacks from production's version and refuse any other. This file accepts only contact
 --   window's version (a02b3cdd); on production's (f461b104) or live switches' (0852ba59) it refuses (VERSION_MISMATCH,
@@ -24,9 +26,10 @@ do $$
 declare
   s constant text := 'public.zella_claim_callbacks(integer)';
   v_from constant text := 'a02b3cdd66649320c5037a3447eddec9';
-  v_to constant text := 'd3fbcfc9eb8144eaafc00b455681d0c1';
+  v_to constant text := 'ce689d0d569ab7b7a3f57bf45b56ac05';
   o constant text := $o$order by k.recorded_at desc limit 1), false);$o$;
-  n constant text := $n$order by k.recorded_at desc, (k.status = 'opted_out') desc limit 1), false);   -- zella_consent_tie_callbacks (D-247): an opt-out wins a tie$n$;
+  n constant text := $n$and (k.status = 'opted_out' or k.recorded_at <= clock_timestamp())
+                                order by k.recorded_at desc, (k.status = 'opted_out') desc limit 1), false);   -- zella_consent_tie_callbacks (D-247; #728, c): an opt-out wins a tie, a future-dated opt-in waits for its time$n$;
   d text; v_new text;
 begin
   if to_regprocedure(s) is null or to_regclass('public.zella_function_archive') is null then raise exception 'VERSION_MISMATCH: % is missing', s; end if;

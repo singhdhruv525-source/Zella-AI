@@ -3,7 +3,8 @@
 --   for a channel and purpose by recorded_at alone. An opt-in and an opt-out at the same moment (an import, a merge, two
 --   writes in one transaction) left it to chance which one counted, so a person who opted out could be contacted.
 -- WHAT (exact text edits, one rule): each of those lookups orders `recorded_at desc, (status = 'opted_out') desc`, so
---   at the same moment the opt-out is the latest state. zella_can_contact's lookup moves, unchanged otherwise, into the
+--   at the same moment the opt-out is the latest state, and lets an opt-in dated in the future count only once its time
+--   has come while an opt-out always counts (owner ruling on #728, option c). zella_can_contact's lookup moves, unchanged otherwise, into the
 --   new server-only zella_consent_latest (a customer's own rows plus its number's and address's), which the customer
 --   merge also uses (ARC-7). In it an opt-in dated in the future does not count until its time, while an opt-out always
 --   counts (owner ruling on #728, option c). Nothing else changes. The same rule is in zella_merge_customers
@@ -34,12 +35,15 @@ declare
    order by recorded_at desc limit 1;$o$,
         $n$  -- zella_consent_tie_opt_out (D-247): the one effective-consent rule, shared with the customer merge; an opt-out wins a tie
   v_latest := public.zella_consent_latest(p_business_id, c.id, v_digits, v_mail, p_channel, p_purpose);$n$, 1))),
-    jsonb_build_object('sig', 'public.zella_unsubscribe_email(text)', 'from', '90e424307e1e33acfe9b83c478531325', 'to', '2c85c0694e159bd68235a7a902b721d6',
+    jsonb_build_object('sig', 'public.zella_unsubscribe_email(text)', 'from', '90e424307e1e33acfe9b83c478531325', 'to', 'decb5041bbf9f89f524e537f9f02f1dd',
       'edits', jsonb_build_array(jsonb_build_array($o$order by c.recorded_at desc limit 1$o$,
-        $n$order by c.recorded_at desc, (c.status = 'opted_out') desc limit 1$n$, 2))),
-    jsonb_build_object('sig', 'public.zella_admin_contact_lookup(uuid,text,text)', 'from', '35ca7417017d5cc8cd74761ebe7ad328', 'to', 'da9871d630419b90c817b0e32d3550cc',
-      'edits', jsonb_build_array(jsonb_build_array($o$     order by a.ident, a.channel, a.purpose, a.recorded_at desc),$o$,
-        $n$     order by a.ident, a.channel, a.purpose, a.recorded_at desc, (a.status = 'opted_out') desc),   -- an opt-out wins a tie (D-247)$n$, 1))));
+        $n$and (c.status = 'opted_out' or c.recorded_at <= clock_timestamp()) order by c.recorded_at desc, (c.status = 'opted_out') desc limit 1$n$, 2))),
+    jsonb_build_object('sig', 'public.zella_admin_contact_lookup(uuid,text,text)', 'from', '35ca7417017d5cc8cd74761ebe7ad328', 'to', 'd8526756c7a951871e64845fd86f6c29',
+      'edits', jsonb_build_array(jsonb_build_array($o$     where (a.ident, a.channel) in (select ident, channel from allcons where hit)
+     order by a.ident, a.channel, a.purpose, a.recorded_at desc),$o$,
+        $n$     where (a.ident, a.channel) in (select ident, channel from allcons where hit)
+       and (a.status = 'opted_out' or a.recorded_at <= clock_timestamp())   -- a future-dated opt-in waits for its time (#728, c)
+     order by a.ident, a.channel, a.purpose, a.recorded_at desc, (a.status = 'opted_out') desc),   -- an opt-out wins a tie (D-247)$n$, 1))));
   r jsonb; e jsonb; s text; d text; v_new text; n integer;
 begin
   if to_regclass('public.zella_function_archive') is null then raise exception 'VERSION_MISMATCH: zella_function_archive is missing'; end if;

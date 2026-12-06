@@ -97,6 +97,13 @@ for f in "$M" "$REPO/sql/zella_merge_keeps_opt_out.sql"; do [ "$(err "$DB2" "$f"
 loose=$(q "$DB2" "select coalesce(string_agg(distinct p.proname, ' '), '') from pg_proc p, regexp_matches(pg_get_functiondef(p.oid), '(\\w+\\.)?recorded_at desc(,\\s*\\((\\w+\\.)?status = ''opted_out''\\) desc)?', 'g') m
   where p.pronamespace = 'public'::regnamespace and p.prosrc ilike '%contact_consents%' and m[2] is null")
 [ -z "$loose" ] && ok "every latest-consent lookup orders an opt-out first at the same moment (zella_can_contact, the claim, unsubscribe, admin lookup, merge)" || bad "lookups without the tie rule: $loose"
+# and none lets an opt-in dated in the future count early (owner ruling on #728, option c): every function that picks a
+# latest consent by recorded_at carries the date filter at least as often as it orders by recorded_at desc
+early=$(q "$DB2" "select coalesce(string_agg(p.proname, ' ' order by p.proname), '') from pg_proc p
+  where p.pronamespace = 'public'::regnamespace and p.prosrc ilike '%contact_consents%'
+    and (select count(*) from regexp_matches(pg_get_functiondef(p.oid), 'recorded_at desc', 'g'))
+      > (select count(*) from regexp_matches(pg_get_functiondef(p.oid), 'status = ''opted_out'' or (\\w+\\.)?recorded_at <= clock_timestamp\\(\\)', 'g'))")
+[ -z "$early" ] && ok "no latest-consent lookup lets a future-dated opt-in count early (every one carries the date rule)" || bad "lookups without the date rule: $early"
 for f in behavior.sql callbacks.sql; do case "$(behavior "$DB2" $f)" in "ALL PASSED") ;; *) bad "$f with every file: $(behavior "$DB2" $f)";; esac; done
 "${P[@]}" -d "$DB2" -f "$REPO/tests/merge_keeps_opt_out/behavior.sql" 2>&1 | grep -q '^ALL PASSED$' && ok "with every file applied, the tie, callback and merge behaviors all pass" || bad "merge behavior with every file"
 echo "$passes passed, $fails failed"; [ "$fails" = 0 ]

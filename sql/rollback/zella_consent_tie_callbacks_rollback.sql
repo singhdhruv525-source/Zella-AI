@@ -16,7 +16,7 @@ do $$
 declare
   s constant text := 'public.zella_claim_callbacks(integer)';
   v_from constant text := 'a02b3cdd66649320c5037a3447eddec9';
-  v_to constant text := 'd3fbcfc9eb8144eaafc00b455681d0c1';
+  v_to constant text := 'ce689d0d569ab7b7a3f57bf45b56ac05';
   cur text; a record;
 begin
   if to_regprocedure(s) is null then raise exception 'ROLLBACK_DRIFT: % is missing. Nothing was changed.', s; end if;

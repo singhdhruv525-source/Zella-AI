@@ -86,5 +86,23 @@ select pg_temp.check(not public.zella_can_contact('0e510000-0000-0000-0000-00000
                      'zella_can_contact: an opt-out counts at once, whatever its date');
 select pg_temp.check(public.zella_can_contact('0e510000-0000-0000-0000-0000000000a1', '0e510000-0000-0000-0000-000000000403', 'sms', 'marketing'),
                      'zella_can_contact: a past opt-in after a past opt-out still re-subscribes');
+-- 6. the same date rule in every other reader (owner ruling on #728, option c; ARC-7): an opt-out, then an opt-in dated
+--    in the future. The unsubscribe link's "already unsubscribed?" check sees the opt-out, so a second click writes
+--    nothing; the admin lookup shows the opt-out
+insert into public.customers (id, business_id, first_name, phone, email) values
+  ('0e510000-0000-0000-0000-000000000501', '0e510000-0000-0000-0000-0000000000a1', 'G1', null, 'g1@consenttie.test'),
+  ('0e510000-0000-0000-0000-000000000502', '0e510000-0000-0000-0000-0000000000a1', 'G2', '+15555550908', null);
+insert into public.email_unsubscribe_tokens (token, business_id, customer_id) values (repeat('f', 32), '0e510000-0000-0000-0000-0000000000a1', '0e510000-0000-0000-0000-000000000501');
+insert into public.contact_consents (business_id, customer_id, phone_digits, email_lower, channel, purpose, status, source, recorded_at) values
+  ('0e510000-0000-0000-0000-0000000000a1', '0e510000-0000-0000-0000-000000000501', null, 'g1@consenttie.test', 'email', 'marketing', 'opted_out', 'email_link', now()),
+  ('0e510000-0000-0000-0000-0000000000a1', '0e510000-0000-0000-0000-000000000501', null, 'g1@consenttie.test', 'email', 'marketing', 'opted_in', 'staff', now() + interval '30 days'),
+  ('0e510000-0000-0000-0000-0000000000a1', null, public.zella_digits('+15555550908'), null, 'call', 'marketing', 'opted_out', 'staff', now() - interval '2 days'),
+  ('0e510000-0000-0000-0000-0000000000a1', null, public.zella_digits('+15555550908'), null, 'call', 'marketing', 'opted_in', 'staff', now() + interval '30 days');
+select public.zella_unsubscribe_email(repeat('f', 32));
+select pg_temp.check((select count(*) from public.contact_consents where customer_id = '0e510000-0000-0000-0000-000000000501') = 2,
+                     'zella_unsubscribe_email: an opt-in dated in the future does not hide a fresh opt-out, so a second click writes nothing');
+create temp table got2 as select pg_temp.lookup('5555550908') as a;
+select pg_temp.check((select count(*) = 1 and bool_and(c ->> 'status' = 'opted_out') from got2, jsonb_array_elements(got2.a -> 'consents') c where c ->> 'channel' = 'call'),
+                     'zella_admin_contact_lookup: an opt-in dated in the future does not show over an earlier opt-out');
 select 'ALL PASSED';
 rollback;

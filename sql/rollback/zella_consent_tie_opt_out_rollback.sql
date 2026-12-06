@@ -17,8 +17,8 @@ do $$
 declare
   v constant jsonb := '[
     {"sig": "public.zella_can_contact(uuid,uuid,text,text)", "from": "db66f83dd854c97d30c5ee08b6b310db", "to": "afa07dc5f588757d45e9e7dfccae6f4b"},
-    {"sig": "public.zella_unsubscribe_email(text)", "from": "90e424307e1e33acfe9b83c478531325", "to": "2c85c0694e159bd68235a7a902b721d6"},
-    {"sig": "public.zella_admin_contact_lookup(uuid,text,text)", "from": "35ca7417017d5cc8cd74761ebe7ad328", "to": "da9871d630419b90c817b0e32d3550cc"}]';
+    {"sig": "public.zella_unsubscribe_email(text)", "from": "90e424307e1e33acfe9b83c478531325", "to": "decb5041bbf9f89f524e537f9f02f1dd"},
+    {"sig": "public.zella_admin_contact_lookup(uuid,text,text)", "from": "35ca7417017d5cc8cd74761ebe7ad328", "to": "d8526756c7a951871e64845fd86f6c29"}]';
   r jsonb; s text; cur text; a record; n_applied integer := 0; n_original integer := 0;
   h constant text := 'public.zella_consent_latest(uuid,uuid,text,text,text,text)';
   v_helper constant text := '59b215f9aa6f063788fa8e041fa8ee90';
