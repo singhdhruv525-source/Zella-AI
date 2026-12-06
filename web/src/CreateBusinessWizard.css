@@ -988,6 +988,7 @@ button.wiz-chip:hover { border-color: var(--color-primary); color: var(--color-p
   .wiz-live:not(.is-open) .wiz-live-body { display: none; }
   .wiz :is(button, input, select, .owner-secondary-button, .owner-primary-button, .wiz-check, .wiz-choice) { min-height: 44px; }
   .wiz input[type="checkbox"], .wiz input[type="radio"] { min-height: 0; }
+  .wiz :is(.wiz-chip, .wiz-inline-check) { min-height: 44px; }
   /* a switch: the 44 px button is the hit area; the 22 px track is drawn inside it and the knob sits in its middle */
   .wiz .wiz-toggle, .wiz .wiz-toggle.on { min-height: 44px; height: 44px; width: 44px; background: transparent; }
   .wiz .wiz-toggle::before { content: ""; position: absolute; left: 3px; right: 3px; height: 22px; top: 50%; transform: translateY(-50%); border-radius: var(--radius-full); background: var(--border-strong); transition: background 0.15s ease; }
