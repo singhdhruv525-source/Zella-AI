@@ -112,20 +112,22 @@ S5=$(since)
 C=$(claimed)
 [ "$(st between)" = "dry_run|Queued before email was switched on" ] && [ "$C" = none ] \
   && ok "an email queued thirty minutes ago, before the later moment, is not sent" || bad "later of: $C / $(st between)"
-# no recorded switch-on (it predates the audit trail, or was purged): the moment is the row's updated_at (never null:
-# the column is not null), and only if neither were known, the install itself
+# no recorded switch-on (it predates the audit trail, or was purged): updated_at alone can be stale, so the moment is the
+# install itself (coordinator's ruling on #288). An email queued after a stale updated_at but before the install is not
+# sent; one queued after the install is
 rollback $M || bad "rollback before the no-record case: $(rollback_err $M)"
 q "delete from public.audit_logs where entity_type = 'platform_settings' and new_data ->> 'name' = 'email_live'" > /dev/null
 q "update public.platform_settings set updated_at = now() - interval '2 hours' where key = 'email_live'" > /dev/null
-queue norecord '3 hours'
-queue norecordafter '1 hour'
+queue norecord '1 hour'
+T0=$(q "select now()::text")
 apply $M || bad "install while on, no record: $(apply_err $M)"
 S4=$(since)
-[ "$(q "select ('$S4'::timestamptz between now() - interval '121 minutes' and now() - interval '119 minutes')::text")" = true ] \
-  && ok "no recorded switch-on: the moment is the row's updated_at" || bad "no-record moment: $S4"
+[ "$(q "select ('$S4'::timestamptz >= '$T0'::timestamptz)::text")" = true ] \
+  && ok "no recorded switch-on: the moment is the install itself, not a stale updated_at" || bad "no-record moment: $S4 (install from $T0)"
+q "select public.zella_queue_platform_email('$B', 'M2', 'email:M2:afterinstall:${U}01', 'person1@locations.test', 'A notice', '<p>x</p>', 'x', true, '${U}01', '{}')" > /dev/null
 C=$(claimed)
-[ "$C" = "email:M2:norecordafter:${U}01" ] && [ "$(st norecord)" = "dry_run|Queued before email was switched on" ] \
-  && ok "no recorded switch-on: an email queued before updated_at is never sent; one after it is" || bad "no record: $C / $(st norecord)"
+[ "$C" = "email:M2:afterinstall:${U}01" ] && [ "$(st norecord)" = "dry_run|Queued before email was switched on" ] \
+  && ok "no recorded switch-on: an email queued after the stale updated_at but before the install is not sent; one after it is" || bad "no record: $C / $(st norecord)"
 # ---- the shared lock (CodeAnt P2 on #288): this file and sql/zella_email_emergency_ack.sql both replace
 # zella_claim_platform_emails, so both, and both rollbacks, take the zella_schema_change lock before their version check:
 # while another session holds it, each waits (whatever it then finds)

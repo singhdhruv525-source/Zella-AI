@@ -15,16 +15,15 @@
 --      the reason "Queued before email was switched on" and is never handed out. Rows created after the moment are
 --      claimed as before. Before this file, or while email was never switched on, nothing changes.
 --   3. Installed while email_live is already true: the moment is seeded so that emails queued before the switch-on are
---      never sent (CodeAnt P2s on #288; coordinator's ruling on #288). It is the LATER of two times, each only ever
---      moving the cutoff later (the safe direction, NN-3):
---        - the newest audited write that changed email_live's value (audit_logs, written by zella_audit_privileged,
---          baseline trigger zella_audit_privileged_trg, on every write to platform_settings: an insert, or an update
---          with "value" among its changed fields);
---        - the email_live row's updated_at (a writer may leave it behind, so it is never used alone when a later
---          record exists).
---      With neither (not possible while the row exists, as updated_at is not null; kept as the last guard), the install
---      itself. Emails queued between the real switch-on and that moment finish as dry runs ("Queued before email was
---      switched on") and are never sent: intended (never an old email, NN-3, P4), recorded on each row, not a fault.
+--      never sent (CodeAnt P2s on #288; coordinator's rulings on #288):
+--        - when an audited write that changed email_live's value is recorded (audit_logs, written by
+--          zella_audit_privileged, baseline trigger zella_audit_privileged_trg, on every write to platform_settings: an
+--          insert, or an update with "value" among its changed fields), the LATER of the newest such write and the
+--          email_live row's updated_at; each only moves the cutoff later (the safe direction, NN-3);
+--        - with none recorded, the install itself: updated_at alone may be stale (a writer may leave it behind), which
+--          would put the cutoff too early.
+--      Emails queued between the real switch-on and that moment finish as dry runs ("Queued before email was switched
+--      on") and are never sent: intended (never an old email, NN-3, P4), recorded on each row, not a fault.
 --      Limits: the audit rows name the setting and the changed fields, not the values, so a record can't show which
 --      way a change went; the newest one is taken as the switch-on because the setting is true now. A switch-on made
 --      with triggers bypassed (a superuser disabling them, or replica mode) leaves no record, and the moment could then
@@ -98,17 +97,18 @@ drop trigger if exists zella_email_live_on_at on public.platform_settings;
 create trigger zella_email_live_on_at after insert or update of value on public.platform_settings
   for each row when (new.key = 'email_live') execute function public.zella_email_live_on_at_trg();
 -- installed while email is already on (CodeAnt P2s on #288; NN-3, P4): no trigger saw that switch, so the moment is seeded
--- as the later of the newest audited write that changed email_live's value and the row's updated_at (greatest ignores a
--- missing record); with neither, the install itself. Each input only moves the cutoff later. Without a moment the claim
+-- as the later of the newest audited write that changed email_live's value and the row's updated_at, when such a write
+-- is recorded; with none recorded, the install itself (updated_at alone may be stale; coordinator's ruling on #288).
+-- Each input only moves the cutoff later. Without a moment the claim
 -- would skip the cutoff and send emails queued before the switch. Only when absent: a second run, or a moment the
 -- trigger recorded, stays as it is
 insert into public.platform_settings (key, value, updated_at)
 select 'email_live_on_at',
-       to_jsonb(coalesce(greatest((select max(l.created_at) from public.audit_logs l
-                                    where l.entity_type = 'platform_settings' and l.new_data ->> 'name' = 'email_live'
-                                      and (l.action = 'privileged_insert'
-                                           or (l.action = 'privileged_update' and coalesce(l.new_data -> 'changed_fields', '[]'::jsonb) ? 'value'))),
-                                  s.updated_at),
+       to_jsonb(coalesce((select greatest(max(l.created_at), s.updated_at) from public.audit_logs l
+                           where l.entity_type = 'platform_settings' and l.new_data ->> 'name' = 'email_live'
+                             and (l.action = 'privileged_insert'
+                                  or (l.action = 'privileged_update' and coalesce(l.new_data -> 'changed_fields', '[]'::jsonb) ? 'value'))
+                          having count(*) > 0),
                          now())),
        now()
   from public.platform_settings s where s.key = 'email_live' and s.value = 'true'::jsonb

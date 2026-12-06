@@ -1917,7 +1917,8 @@ applied): the moment `email_live` is turned on is recorded (`email_live_on_at`, 
 same change as the audited switch), and the claim finishes any row still `queued` that was created before that moment
 as `dry_run` with the reason "Queued before email was switched on"; it is never handed out. Rows created after the
 moment are sent as before. Installed while email is already on, the moment is the later of the newest audited write
-that changed `email_live`'s value and the row's `updated_at` (each only moves the cutoff later), or the install itself.
+that changed `email_live`'s value and the row's `updated_at` (each only moves the cutoff later) when such a write is
+recorded, or with none recorded the install itself (`updated_at` alone may be stale).
 An intent missing a fact the email needs, or with no one to send it to, stays in `billing_email_intents` as `held`,
 with its error, and never reaches the outbox. Billing dates are on the business's own
 clock in American style and name only facts the database holds (`sql/zella_billing_email_fixes.sql`).

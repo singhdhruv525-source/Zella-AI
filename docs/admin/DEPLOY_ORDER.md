@@ -857,7 +857,8 @@ tests:
   Checked in `tests/waiting_emails/run.sh`. Installed while `email_live` is already on, it seeds the switch-on moment
   as the later of the newest audited write that changed `email_live`'s value (`audit_logs`, written by
   `zella_audit_privileged` on every platform_settings write) and the row's `updated_at`; each only moves the cutoff
-  later (CodeAnt on #288, coordinator's ruling). With neither, the install itself. Limits: the audit rows name the
+  later (CodeAnt on #288, coordinator's ruling), when such a write is recorded; with none recorded, the install
+  itself (`updated_at` alone may be stale). Limits: the audit rows name the
   changed fields, not their values, so a record can't show which way a change went (the newest is taken as the switch-on,
   the setting being true); a switch-on made with triggers bypassed leaves no record and is outside what the cutoff can
   handle (its own trigger needs the same triggers). Emails queued between the real switch-on and the moment finish as dry runs ("Queued before email was switched on") and are
