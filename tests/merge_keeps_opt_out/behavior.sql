@@ -133,6 +133,33 @@ select pg_temp.check(not pg_temp.can('0e500000-0000-0000-0000-000000000b01', 'sm
 select pg_temp.check(exists (select 1 from public.contact_consents where customer_id = '0e500000-0000-0000-0000-000000000b01' and evidence ? 'carried_by_merge'
                                    and recorded_at > now() + interval '30 days'),
                      'and stays opted out once that opt-in''s time comes: the carried opt-out is dated after it');
+-- 9. a consent for a record merged away along a chain of any length lands on the end of the chain, never on an
+--    archived record (CodeAnt P2 on #728): a chain of 12 merges; and a cycle (only possible by hand) is refused with a
+--    stable code, nothing written
+insert into public.customers (id, business_id, first_name, status, metadata)
+select ('0e500000-0000-0000-0000-0000000c' || lpad(i::text, 4, '0'))::uuid, '0e500000-0000-0000-0000-0000000000a1', 'Chain ' || i,
+       case when i < 13 then 'archived' else 'active' end,
+       case when i < 13 then jsonb_build_object('merged_into', ('0e500000-0000-0000-0000-0000000c' || lpad((i + 1)::text, 4, '0'))) else '{}'::jsonb end
+  from generate_series(1, 13) i;
+insert into public.contact_consents (business_id, customer_id, channel, purpose, status, source)
+values ('0e500000-0000-0000-0000-0000000000a1', '0e500000-0000-0000-0000-0000000c0001', 'sms', 'transactional', 'opted_out', 'inbound_sms_keyword');
+select pg_temp.check((select count(*) = 1 from public.contact_consents where customer_id = '0e500000-0000-0000-0000-0000000c0013')
+                     and not exists (select 1 from public.contact_consents c join public.customers x on x.id = c.customer_id
+                                      where x.id::text like '0e500000-0000-0000-0000-0000000c%' and x.status = 'archived'),
+                     'a STOP for the start of a chain of 12 merges lands on the customer at its end, never on an archived record');
+insert into public.customers (id, business_id, first_name, status, metadata) values
+  ('0e500000-0000-0000-0000-0000000d0001', '0e500000-0000-0000-0000-0000000000a1', 'Loop A', 'archived', '{"merged_into": "0e500000-0000-0000-0000-0000000d0002"}'),
+  ('0e500000-0000-0000-0000-0000000d0002', '0e500000-0000-0000-0000-0000000000a1', 'Loop B', 'archived', '{"merged_into": "0e500000-0000-0000-0000-0000000d0001"}');
+create function pg_temp.try_insert() returns text language plpgsql as $$
+begin
+  insert into public.contact_consents (business_id, customer_id, channel, purpose, status, source)
+  values ('0e500000-0000-0000-0000-0000000000a1', '0e500000-0000-0000-0000-0000000d0001', 'sms', 'transactional', 'opted_out', 'inbound_sms_keyword');
+  return 'inserted';
+exception when others then return sqlerrm;
+end $$;
+select pg_temp.check(pg_temp.try_insert() = 'CONSENT_CUSTOMER_CYCLE'
+                     and not exists (select 1 from public.contact_consents where customer_id::text like '0e500000-0000-0000-0000-0000000d%'),
+                     'a merge cycle (only possible by hand) is refused with a stable code, nothing written');
 select pg_temp.check(not exists (select 1 from public.contact_consents where business_id = '0e500000-0000-0000-0000-0000000000a2'),
                      'another business is untouched');
 select 'ALL PASSED';
