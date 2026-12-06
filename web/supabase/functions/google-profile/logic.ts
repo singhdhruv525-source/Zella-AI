@@ -84,10 +84,19 @@ export function googleIdentity(idToken: unknown): { subject: string; email: stri
 
 // The only Google addresses this function calls (D-90.4): sign-in, revoke, and listing the person's accounts and an
 // account's locations. Anything else is refused before a request is made.
-export function accountsUrl(): string { return `${GOOGLE.accounts}?pageSize=20`; }
-export function locationsUrl(accountId: string): string {
+// Both lists come in pages (CodeAnt on #268): pageToken is Google's nextPageToken, checked with nextPage first
+export function accountsUrl(pageToken?: string): string {
+  return `${GOOGLE.accounts}?${new URLSearchParams({ pageSize: "20", ...(pageToken ? { pageToken } : {}) })}`;
+}
+export function locationsUrl(accountId: string, pageToken?: string): string {
   if (!/^[0-9]{1,30}$/.test(accountId)) throw new Error("bad account id");
-  return `${GOOGLE.info}/accounts/${accountId}/locations?${new URLSearchParams({ readMask: "name,title,storefrontAddress,metadata", pageSize: "100" })}`;
+  return `${GOOGLE.info}/accounts/${accountId}/locations?${new URLSearchParams({ readMask: "name,title,storefrontAddress,metadata", pageSize: "100", ...(pageToken ? { pageToken } : {}) })}`;
+}
+// Google's nextPageToken: "none" when there is no next page, "bad" when there is one we won't follow
+export function nextPage(body: unknown): { token: string } | "none" | "bad" {
+  const t = body && typeof body === "object" ? (body as { nextPageToken?: unknown }).nextPageToken : undefined;
+  if (t === undefined || t === null || t === "") return "none";
+  return typeof t === "string" && /^[A-Za-z0-9_\-.=~+]{1,512}$/.test(t) ? { token: t } : "bad";
 }
 export function allowedGoogleUrl(url: string): boolean {
   let u: URL;

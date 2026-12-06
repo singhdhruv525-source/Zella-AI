@@ -60,7 +60,7 @@ md5s() { "${PS[@]}" -d "$1" -c "select string_agg(regexp_replace(s, '^public\.',
 NEW_FNS="zella_google_profile_can_connect zella_google_profile_owner_ok zella_google_profile_connection_save zella_google_profile_candidates_save
 zella_google_profile_candidates zella_google_profile_link zella_google_profile_disconnect zella_google_profile_revoke_result
 zella_google_profile_credentials zella_google_profile_refused zella_google_profile_expire_waiting zella_google_profile_status
-zella_admin_google_profile_unlink zella_google_profile_mask_email zella_google_profile_usable zella_review_post_begin zella_google_profile_connect_check"
+zella_admin_google_profile_unlink zella_google_profile_mask_email zella_google_profile_usable zella_review_post_begin zella_google_profile_connect_check zella_review_post_release"
 
 # ------------------------------------------------------------------ the file's own guards (copies of production)
 build $MM
@@ -338,8 +338,29 @@ R2=$(svc "select e ->> 'claim' from jsonb_array_elements(public.zella_review_cla
 check "a claim the worker lost is taken again, and comes with its claim" "$(q "select coalesce(nullif('$R2', '')::timestamptz = post_claimed_at, false) from public.reviews where id = '$GA2'")" "t"
 check "the worker with the earlier claim never passes the final check" "$(pb $GA2 "$OLD")" '{"go": false, "reason": "not_claimed"}'
 check "and the reply stays claimed by the newer worker" "$(q "select status || ':' || (post_claimed_at > '$OLD'::timestamptz) from public.reviews where id = '$GA2'")" "posting:true"
+# a worker that stops before its final check (a refused sign-in the database found stale, CodeAnt on #270) gives its claim
+# back with the attempt returned; one past the final check may be at Google and keeps it
+rel() { svc "select public.zella_review_post_release('$1', '${2:-$(claim $1)}')"; }
+ATT3=$(q "select post_attempts from public.reviews where id = '$GA3'")
+check "a release names the claim it holds" "$(rel $GA3 "$OLD")" "not_claimed"
+check "the worker gives its claim back" "$(rel $GA3)" "released"
+check "the reply is approved again, the attempt returned" "$(q "select status || ':' || (post_attempts = $ATT3 - 1) || ':' || (post_claimed_at is null) from public.reviews where id = '$GA3'")" "approved:true:true"
+check "and is claimed again" "$(svc "select string_agg(e ->> 'external_id', ',') from jsonb_array_elements(public.zella_review_claim_posts(10)) e")" "ga3"
+has "never for signed-in people" "$(as $OA "select public.zella_review_post_release('$GA3', now())")" "permission denied"
 check "the final check lets a claimed reply go to Google" "$(pb $GA2 '' " ->> 'go'")" "true"
-check "and the other one" "$(pb $GA3 '' " ->> 'go'")" "true"
+check "a reply past its final check is never given back" "$(rel $GA2)" "sent"
+# a relink holds the connection row, which the final check waits for (CodeAnt P1 on #267, D-90.3): the check either comes
+# first (an already authorized dispatch) or sees the new link. Here the relink is held open 2 seconds, then undone
+cands $OA $A "$ITEMS" > /dev/null; C503B=$(cid $A 503)
+q "do \$\$ begin perform set_config('request.jwt.claims', json_build_object('sub', '$OA', 'role', 'authenticated', 'aal', 'aal2')::text, true);
+   set local role authenticated; perform public.zella_google_profile_link('$C503B'); perform pg_sleep(2); raise exception 'undone'; end \$\$" > /dev/null 2>&1 &
+BGL=$!; sleep 0.7; T0=$(date +%s%N)
+GO3=$(pb $GA3 '' " ->> 'go'"); T1=$(date +%s%N); wait $BGL
+check "the final check waits for a relink in progress, then goes on the link that stands" "$GO3:$(( (T1 - T0) > 900000000 ))" "true:1"
+check "the link that stands is the one the reply came from" "$(q "select location_id from public.review_sources where business_id = '$A'")" "500"
+check "the team's unlink takes the connection row too" \
+  "$(q "select (strpos(d, 'from public.google_profile_connections') between 1 and strpos(d, 'update public.review_sources'))::text
+        from pg_get_functiondef('public.zella_admin_google_profile_unlink(uuid,text)'::regprocedure) d")" "true"
 has "never for signed-in people" "$(as $OA "select public.zella_review_post_begin('$GA2', now())::text")" "permission denied"
 check "a review that is not claimed never goes" "$(svc "select public.zella_review_post_begin('$GA4', now())::text")" '{"go": false, "reason": "not_claimed"}'
 check "the final check takes the connection row before the review, as disconnect does, so the two never deadlock" \
