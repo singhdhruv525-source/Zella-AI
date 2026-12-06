@@ -75,6 +75,15 @@ due > /dev/null
 due > /dev/null; due > /dev/null
 [ "$(notes "$A")" = 2 ] && [ "$(notices "$A")" = "dry_run:0,sent:2" ] && ok "never twice for the same stop" || bad "dup $(notes "$A")"
 [ "$(notes "$B")" = 0 ] && [ "$(notes "$C" "user_id = '$BOWN'")" = 1 ] && ok "another business untouched; each business only tells its own people (TEN-8)" || bad "cross"
+# CodeAnt on #671 (P1), the same here: a past_due subscription the old daily policy job moved to grace_period, still
+# unpaid, is still stopped (R12a), so the notice job finds it too
+G=ca000000-0000-0000-0000-0000000000f6
+q "insert into public.businesses (id, name, industry_id, onboarding_status, phone, timezone) values
+     ('$G', 'Grace Test Salon', (select id from public.industries where slug = 'beauty-salon'), 'active', '+15125550196', 'America/Chicago');
+   insert into public.business_members (business_id, user_id, role, status) values ('$G', '$BOWN', 'owner', 'active');
+   insert into public.subscriptions (business_id, status, past_due_since) values ('$G', 'grace_period', now() - interval '8 days')" > /dev/null || bad "grace seed"
+due > /dev/null
+[ "$(notes "$G" "user_id = '$BOWN'")" = 1 ] && [ "$(notices "$G")" = "sent:1" ] && ok "a grace_period stop (still unpaid) gets its notice" || bad "grace $(notices "$G") $(notes "$G")"
 # paid, then a new failure: a new notice
 q "update public.subscriptions set status = 'active', past_due_since = null where business_id = '$A'" > /dev/null
 due > /dev/null; [ "$(notes "$A")" = 2 ] && ok "paid: nothing new" || bad "paid"

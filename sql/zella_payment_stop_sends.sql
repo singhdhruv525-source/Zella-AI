@@ -19,7 +19,9 @@
 --      while stopped, changing nothing, so the owner is never told "queued" for something that will not go (NN-11).
 --      Reminders and social messages are not covered by the members' write guard, so this is the check for them.
 -- Every check is counted in payment_stop_events (automations or writes; a dry run while payment_stop_live is off, when
--- nothing changes, D-125). Nothing here touches another business: each check is for the row's own business (TEN-3).
+-- nothing changes, D-125). A refused Send again raises PAYMENT_REQUIRED, so its own count rolls back with it, as the
+-- members' write guard's refusals do: refused retries are not counted while enforced (CodeAnt on #682); the cancelled
+-- and skipped replies are, and they keep their reason on the row. Nothing here touches another business: each check is for the row's own business (TEN-3).
 -- Opt-out and consent messages are never refused (NN-8): none of these three paths carries one (STOP confirmations are
 -- texts answered outside them). Staff alerts are not customer-facing and are untouched. Support stays open (D-132).
 -- Version guard (DB-3): each function is exactly the live version it was written for (archived first) or this file's;

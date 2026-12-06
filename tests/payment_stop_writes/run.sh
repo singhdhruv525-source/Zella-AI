@@ -172,6 +172,17 @@ E=$(q "insert into auth.users (id, email, invited_at, email_confirmed_at) values
 R=$("${P[@]}" -c "set client_min_messages = warning" -c "$(printf "set request.jwt.claims to '{\"sub\": \"%s\", \"role\": \"authenticated\", \"email\": \"joiner@aiphone.test\", \"session_id\": \"%s\", \"amr\": [{\"method\": \"otp\"}]}'" "$IU" "$SID")" -c "select public.zella_accept_my_invitations()" 2>&1 | tail -1)
 [ "$(q "select status from public.business_members where business_id = '$A' and user_id = '$IU'")" = active ] && [ "$(mem "$IU" "update public.customers set notes = 'joiner' where id = '$CU'")" = PAYMENT_REQUIRED ] \
   && ok "an invitation sent before the stop is accepted; the new member's writes are refused like everyone's" || bad "accept: $R / $(q "select coalesce(status, 'none') from public.business_members where business_id = '$A' and user_id = '$IU'")"
+# CodeAnt on #676 (P2): the same through the function the app calls today (BusinessAuth.jsx:
+# zella_accept_staff_invitations_v2), for a person not yet a member: they join and the invitation is accepted
+IU2=ca000000-0000-0000-0000-0000000002e4; INVV=ca000000-0000-0000-0000-0000000002e5; SID2=ca000000-0000-0000-0000-0000000002e6
+E=$(q "insert into auth.users (id, email, invited_at, email_confirmed_at) values ('$IU2', 'joiner2@aiphone.test', now(), now());
+   insert into auth.sessions (id, user_id) values ('$SID2', '$IU2');
+   insert into auth.identities (user_id, provider, email, identity_data) values ('$IU2', 'email', 'joiner2@aiphone.test', '{\"email\": \"joiner2@aiphone.test\", \"email_verified\": true}'::jsonb);
+   insert into public.business_invitations (id, business_id, email, owner_name, invited_by, role, status, auth_user_id) values ('$INVV', '$A', 'joiner2@aiphone.test', 'Sam', '$MA', 'staff', 'sent', '$IU2')" 2>&1) || bad "v2 seed: $E"
+R=$("${P[@]}" -c "set client_min_messages = warning" -c "$(printf "set request.jwt.claims to '{\"sub\": \"%s\", \"role\": \"authenticated\", \"email\": \"joiner2@aiphone.test\", \"session_id\": \"%s\", \"amr\": [{\"method\": \"otp\"}]}'" "$IU2" "$SID2")" -c "select public.zella_accept_staff_invitations_v2()" 2>&1 | tail -1)
+[ "$(q "select status from public.business_members where business_id = '$A' and user_id = '$IU2'")" = active ] && [ "$(q "select status from public.business_invitations where id = '$INVV'")" = accepted ] \
+  && [ "$(mem "$IU2" "update public.customers set notes = 'joiner2' where id = '$CU'")" = PAYMENT_REQUIRED ] \
+  && ok "through zella_accept_staff_invitations_v2 (the app's call) too: joined, invitation accepted, their writes refused" || bad "v2 accept: $R / $(q "select coalesce((select status from public.business_members where business_id = '$A' and user_id = '$IU2'), 'none') || '|' || (select status from public.business_invitations where id = '$INVV')")"
 # sending an invitation again (staff-invite, the server key) is refused while stopped; another business is not affected
 q "update public.platform_settings set value = 'true'::jsonb where key = 'auth_invite_emails_live'" > /dev/null
 INV3=ca000000-0000-0000-0000-0000000002f1; INV4=ca000000-0000-0000-0000-0000000002f2
@@ -180,6 +191,17 @@ E=$(q "insert into public.business_invitations (id, business_id, email, owner_na
 [ "$(srv "select public.zella_staff_invite_resend('$INV3', '$MA', '[]'::jsonb)")" = PAYMENT_REQUIRED ] && [ "$(q "select status from public.business_invitations where id = '$INV3'")" = failed ] \
   && ok "sending an invitation again is refused while stopped, the invitation unchanged (D-132)" || bad "resend: $(srv "select public.zella_staff_invite_resend('$INV3', '$MA', '[]'::jsonb)")"
 [ "$(srv "select public.zella_staff_invite_resend('$INV4', '$MB', '[]'::jsonb)")" = ok ] && ok "another business's resend is not affected" || bad "resend B"
+# CodeAnt on #676 (P2): staff-invite asks zella_invite_email_gate right before every invitation email, and only then
+# finalizes. The gate itself now refuses while the business is stopped, so no email goes out (finalize, after the email,
+# was too late); another business's gate answers as before; nothing is recorded as a dry run for the refused one
+DR0=$(q "select count(*) from public.audit_logs where business_id = '$A' and action = 'invitation.email_dry_run'")
+[ "$(srv "select public.zella_invite_email_gate('$INV3', '$MA')")" = PAYMENT_REQUIRED ] \
+  && [ "$(q "select count(*) from public.audit_logs where business_id = '$A' and action = 'invitation.email_dry_run'")" = "$DR0" ] \
+  && ok "the invitation email gate refuses while the business is stopped: no email is sent (D-132)" || bad "gate A: $(srv "select public.zella_invite_email_gate('$INV3', '$MA')")"
+[ "$(srv "select public.zella_invite_email_gate('$INV4', '$MB') ->> 'live'")" = true ] && ok "another business's email gate answers as before" || bad "gate B"
+switch false
+[ "$(srv "select public.zella_invite_email_gate('$INV3', '$MA') ->> 'live'")" = true ] && ok "the stop switched off: the gate answers as before (a dry run is only counted)" || bad "gate off"
+switch true
 # paying ends it at once
 q "update public.subscriptions set status = 'active', past_due_since = null where business_id = '$A'" > /dev/null
 [ "$(app "$MA" "update public.blocked_times set title = 'Paid' where id = '$BT'")" = "" ] && [ "$(q "select title from public.blocked_times where id = '$BT'")" = Paid ] && [ "$(sweep true "$A" "$MA" allowed)" = "" ] && ok "paid: every guarded table takes writes again at once" || bad "paid"
@@ -192,12 +214,19 @@ switch true
 switch false
 [[ "$("${P[@]}" -f "$REPO/sql/rollback/zella_payment_stop_rollback.sql" 2>&1)" == *ROLLBACK_IN_USE*zella_payment_stop_guard* ]] && ok "R12a's rollback refuses while the guard exists" || bad "R12a rb"
 [[ "$("${P[@]}" -c "set default_transaction_isolation = 'repeatable read'" -f "$RB" 2>&1)" == *ISOLATION_REQUIRED* ]] && [ "$(trg)" = 89 ] && ok "rollback refuses repeatable read" || bad "rb iso"
-"${P[@]}" -f "$RB" > /dev/null 2>&1 && [ "$(trg)" = 0 ] && [ "$(q "select to_regclass('public.payment_stop_tables') is null and to_regprocedure('public.zella_payment_stop_guard()') is null")" = t ] && ok "rollback removes every trigger, the function and the list" || bad "rb"
+"${P[@]}" -f "$RB" > /dev/null 2>&1 && [ "$(trg)" = 0 ] && [ "$(q "select to_regclass('public.payment_stop_tables') is null and to_regprocedure('public.zella_payment_stop_guard()') is null")" = t ] && [ "$(q "select md5(pg_get_functiondef('public.zella_invite_email_gate(uuid,uuid)'::regprocedure))")" = 7bb7a7f7e9a2262a75e0f43209b30f37 ] \
+  && ok "rollback removes every trigger, the function and the list, and puts the invitation email gate back exactly" || bad "rb"
 "${P[@]}" -f "$RB" > /dev/null 2>&1 && ok "rollback twice" || bad "rb twice"
 q "update public.subscriptions set status = 'past_due', past_due_since = now() where business_id = '$A'" > /dev/null
 switch true
 [ "$(app "$MA" "update public.customers set first_name = 'Sam' where business_id = '$A'")" = "" ] && ok "after the rollback nothing is refused" || bad "after rb"
 "${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(trg)" = 89 ] && ok "applies again after the rollback" || bad "reapply"
+# the rollback refuses when the archived gate is missing while this file's gate is installed (never left half undone)
+switch false
+q "update public.zella_function_archive set migration = 'zpl2_hidden' where migration = 'zella_payment_stop_writes'" > /dev/null
+[[ "$("${P[@]}" -f "$RB" 2>&1)" == *ROLLBACK_DRIFT*archived* ]] && [ "$(trg)" = 89 ] && ok "rollback refuses when the archived gate is missing, changing nothing" || bad "rb archive missing"
+q "update public.zella_function_archive set migration = 'zella_payment_stop_writes' where migration = 'zpl2_hidden'" > /dev/null
+switch true
 # CodeAnt on #676 (P2): a re-run checks each existing trigger (this guard, enabled, before insert, update and delete, each
 # row) instead of skipping it: a disabled one, or one pointing elsewhere, stops the file
 q "alter table public.blocked_times disable trigger zella_payment_stop_guard" > /dev/null
