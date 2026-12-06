@@ -37,7 +37,7 @@ const env = (over: Record<string, string> = {}) => {
 };
 
 // A stand in for the database: the order functions as a small state machine, and the number_orders_enabled setting.
-function db(opts: { enabled?: boolean; refuse?: string; assigned?: string[] } = {}) {
+function db(opts: { enabled?: boolean; refuse?: string; refuseOn?: Record<string, string>; assigned?: string[]; dbEnabled?: boolean | null } = {}) {
   const calls: [string, Json][] = [];
   const orders = new Map<string, Json>();
   const admin = {
@@ -48,10 +48,15 @@ function db(opts: { enabled?: boolean; refuse?: string; assigned?: string[] } = 
     rpc: async (fn: string, args: Json) => {
       calls.push([fn, args]);
       if (opts.refuse) return { data: null, error: { message: opts.refuse } };
+      if (opts.refuseOn?.[fn]) return { data: null, error: { message: opts.refuseOn[fn] } };
       if (fn === "zella_number_orders_list") return { data: [...orders.values()], error: null };
       if (fn === "zella_number_order_request") {
         const o = { id: `o${orders.size + 1}`, kind: args.p_kind, e164: args.p_e164, status: "requested", vapi_phone_number_id: args.p_vapi_id };
-        orders.set(o.id, o); return { data: o, error: null };
+        orders.set(o.id, o);
+        // the database's own answer says whether ordering is on (sql/zella_number_order_requests_off.sql); null: a
+        // database without that file, which answers without it
+        const on = opts.dbEnabled === undefined ? (opts.enabled ?? true) : opts.dbEnabled;
+        return { data: on === null ? { ...o } : { ...o, ordering_enabled: on }, error: null };
       }
       const o = orders.get(String(args.p_id));
       if (!o) return { data: null, error: { message: "NOT_FOUND" } };
@@ -97,7 +102,8 @@ Deno.test("with a key unset, searching and approving are refused as Not connecte
     assertEquals(seen, []); assertEquals(d.calls, []);
     // a request is still recorded (owner decision A4), and says nothing is bought yet; no provider is asked
     const r = await run(d, "number_order_request", { kind: "purchase", e164: "+14155550123", reason: "New line", confirm: "REQUEST", key: KEY }, "zella_owner", e) as Json;
-    assertEquals([(r.order as Json).status, (r.ordering as Json).live, (r.ordering as Json).connected, (r.ordering as Json).message], ["requested", false, false, ORDERING_OFF_RECORDED]);
+    // ordering is on here (the switch is on), so the answer never says it is off: missing keys are their own state
+    assertEquals([(r.order as Json).status, (r.ordering as Json).live, (r.ordering as Json).enabled, (r.ordering as Json).connected, (r.ordering as Json).message], ["requested", false, true, false, null]);
     assertEquals(seen, []); assertEquals(d.calls.map((c) => c[0]), ["zella_number_order_request"]);
     const o = await run(d, "provider_overview", {}, "zella_owner", e) as Json;
     assertEquals([o.connected, o.telnyx || o.vapi], [false, true]);
@@ -122,9 +128,28 @@ Deno.test("with ordering on, a request says it is live, with no off message", as
 });
 
 Deno.test("the database's ORDERS_OFF refusal (switched off between approval and placing) keeps its words", async () => {
-  reset(); const d = db({ refuse: "ORDERS_OFF" });
-  const err = await assertRejects(() => run(d, "number_order_resolve", { id: "o1", outcome: "failed", reason: "ok" }), InputError);
+  reset(); const d = db({ refuseOn: { zella_number_order_claim: "ORDERS_OFF" } });
+  const { order } = await request(d);
+  // the edge saw ordering on; the database's claim refuses: the approval is a decision only, and no provider is asked
+  const err = await assertRejects(() => run(d, "number_order_decide", { id: order.id, approve: true, reason: "ok", confirm: "+14155550123" }), InputError);
   assertEquals([err.message, (err as InputError).status], [ORDERS_OFF, 409]);
+  assertEquals(d.calls.map((c) => c[0]), ["zella_number_order_request", "zella_number_order_decide", "zella_number_order_claim"]);
+  assertEquals(seen, []);
+});
+
+Deno.test("whether ordering is off is the database's answer, not the edge's earlier read (CodeAnt #401 P2)", async () => {
+  // the switch was read on here, then turned off before the request was recorded: the answer says off
+  reset(); let d = db({ enabled: true, dbEnabled: false });
+  let r = await request(d) as unknown as Json;
+  assertEquals([(r.ordering as Json).live, (r.ordering as Json).enabled, (r.ordering as Json).message], [false, false, ORDERING_OFF_RECORDED]);
+  // and the other way round: read off here, on when recorded, so it never says off
+  reset(); d = db({ enabled: false, dbEnabled: true });
+  r = await request(d) as unknown as Json;
+  assertEquals([(r.ordering as Json).live, (r.ordering as Json).enabled, (r.ordering as Json).message], [true, true, null]);
+  // a database without sql/zella_number_order_requests_off.sql answers without it: the edge's own read is used
+  reset(); d = db({ enabled: false, dbEnabled: null });
+  r = await request(d) as unknown as Json;
+  assertEquals([(r.ordering as Json).live, (r.ordering as Json).enabled, (r.ordering as Json).message], [false, false, ORDERING_OFF_RECORDED]);
 });
 
 Deno.test("asking for a number is typed as REQUEST; the purchase is confirmed later by typing the number (A1)", () => {

@@ -188,12 +188,15 @@ export function providerHandlers(admin: SupabaseClient, fields: Json, kit: Platf
     // recorded whether or not ordering is on (A4); nothing here calls a provider, and the database refuses to place
     // an order while ordering is off
     const isOn = await enabled();
-    const live = connected && isOn;
     const order = await rpc("zella_number_order_request", {
       p_actor: userId, p_kind: kind, p_e164: text(fields.e164, 30), p_business: text(fields.businessId, 40) || null,
       p_vapi_id: kind === "release" ? text(fields.vapiPhoneNumberId, 100) || null : null, p_reason: text(fields.reason, 300), p_key: key,
     });
-    return { order, ordering: { live, enabled: isOn, connected, message: live ? null : ORDERING_OFF_RECORDED } };
+    // "ordering is off" only when the switch is off, as the database saw it when it recorded the request (its
+    // ordering_enabled, from sql/zella_number_order_requests_off.sql; the edge's earlier read only on a database without
+    // that file). Missing provider keys are their own state (connected), never reported as the switch being off.
+    const on = typeof order?.ordering_enabled === "boolean" ? order.ordering_enabled : isOn;
+    return { order, ordering: { live: connected && on, enabled: on, connected, message: on ? null : ORDERING_OFF_RECORDED } };
   };
 
   const placePurchase = async (o: Json): Promise<[string, Json]> => {
