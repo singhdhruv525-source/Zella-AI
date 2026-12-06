@@ -2781,7 +2781,8 @@ applied.
   the caller gets the message-taking fallback. `zella_normalize_e164` is unchanged: inbound number matching, number
   registration and on call phones keep it (on call policy is a follow up for the owner).
 - *Closed days* (`sql/zella_closures_local_day.sql`, DB-10): the receptionist's closures come from
-  `zella_brain_closures(business, at)`, in the business's own date. In deploy order `sql/zella_business_clock.sql` comes
+  `zella_brain_closures(business, at)`, in the business's own date (America/New_York when its zone is missing, blank
+  or unknown, never an error). In deploy order `sql/zella_business_clock.sql` comes
   first and already reads them from the business's own date (`zella_business_today`); this file then keeps that
   version and only adds the helper.
 - *Honest numbers* (`sql/zella_honest_numbers.sql`, NN-11): no answer rate before a completed inbound call; Missing

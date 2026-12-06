@@ -4,8 +4,8 @@
 -- Eastern (00:00 UTC) a closure ending that day left the receptionist's instructions and it told callers a closed
 -- business was open; east of UTC a closure that had already ended stayed listed for the first hours of the next day.
 -- Now: zella_brain_closures(p_business_id, p_at) lists the closures that end on or after the business's own date at
--- p_at and start within 60 days of it, in the business's time zone (America/New_York when none is set, like the rest
--- of the receptionist). zella_brain_context calls it with now(). There is no locations table yet (TEN-14): when
+-- p_at and start within 60 days of it, in the business's time zone (America/New_York when none is set, or when it is
+-- blank or not a known zone, like the rest of the receptionist). zella_brain_context calls it with now(). There is no locations table yet (TEN-14): when
 -- locations get their own zones, this helper is the one place to change.
 -- Other closure readers were checked and already use the business's zone: zella_business_open (check_open_hours),
 -- zella_available_slots (check_availability, booking), zella_recurring_generate. zella_business_settings (lists
@@ -29,14 +29,22 @@ do $$ begin
 end $$;
 select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
 
+-- a blank or unknown zone (a business saved before zones were checked) falls back to America/New_York like a missing
+-- one: the receptionist's closures never fail on it (CodeAnt on #288)
 create or replace function public.zella_brain_closures(p_business_id uuid, p_at timestamptz)
-returns jsonb language sql stable set search_path = public as $$
-  with d as (
-    select (p_at at time zone coalesce((select b.timezone from public.businesses b where b.id = p_business_id), 'America/New_York'))::date as today)
-  select coalesce(jsonb_agg(jsonb_build_object('from', x.starts_on, 'to', x.ends_on, 'label', x.label) order by x.starts_on), '[]'::jsonb)
-    from public.business_closures x cross join d
-   where x.business_id = p_business_id and x.ends_on >= d.today and x.starts_on <= d.today + 60
-$$;
+returns jsonb language plpgsql stable set search_path = public as $$
+declare v_tz text; v_today date;
+begin
+  select nullif(btrim(b.timezone), '') into v_tz from public.businesses b where b.id = p_business_id;
+  begin
+    v_today := (p_at at time zone coalesce(v_tz, 'America/New_York'))::date;
+  exception when invalid_parameter_value then
+    v_today := (p_at at time zone 'America/New_York')::date;
+  end;
+  return (select coalesce(jsonb_agg(jsonb_build_object('from', x.starts_on, 'to', x.ends_on, 'label', x.label) order by x.starts_on), '[]'::jsonb)
+            from public.business_closures x
+           where x.business_id = p_business_id and x.ends_on >= v_today and x.starts_on <= v_today + 60);
+end $$;
 revoke all on function public.zella_brain_closures(uuid, timestamptz) from public, anon, authenticated;
 
 do $$

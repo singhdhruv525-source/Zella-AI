@@ -92,6 +92,14 @@ closure "$NY" 2027-03-17 2027-03-17 'Day 61'
 NZ=$(q "insert into public.businesses (name, timezone, onboarding_status) values ('No Zone', null, 'active') returning id")
 closure "$NZ" 2027-01-15 2027-01-15 'Fallback zone'
 [ "$(at "$NZ" '2027-01-15 23:30' America/New_York)" = 'Fallback zone' ] && ok "no time zone set: America/New_York" || bad "null zone"
+# a blank or unknown zone (a business saved before zones were checked) uses the same fallback, never an error that would
+# break the receptionist's closures (CodeAnt on #288)
+for z in '' '  ' 'Not/A_Zone'; do
+  BZ=$(q "insert into public.businesses (name, timezone, onboarding_status) values ('Bad Zone', '$z', 'active') returning id")
+  closure "$BZ" 2027-01-15 2027-01-15 'Fallback zone'
+  [ "$(at "$BZ" '2027-01-15 23:30' America/New_York 2>&1)" = 'Fallback zone' ] && ok "time zone '$z': America/New_York, no error" \
+    || bad "time zone '$z': '$(at "$BZ" '2027-01-15 23:30' America/New_York 2>&1)'"
+done
 
 # 4) who may call the helper: server only (the receptionist runs it inside zella_brain_context)
 [ "$(q "select has_function_privilege('authenticated', 'public.zella_brain_closures(uuid,timestamptz)', 'execute')::text || has_function_privilege('anon', 'public.zella_brain_closures(uuid,timestamptz)', 'execute')::text")" = falsefalse ] \

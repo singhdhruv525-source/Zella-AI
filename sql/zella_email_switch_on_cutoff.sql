@@ -103,7 +103,6 @@ $b$)) x(anchor, edit) loop
   -- on sql/zella_email_emergency_ack.sql's claim (D-110): like that file's own dry run step, the cutoff leaves queued an
   -- M6 whose call was acknowledged after its withdrawal step read it, so the next run withdraws it, never a dry run
   if v_base = '7d8b8b82c46c970be4c654fcb7903d3b' then
-    e := null;
     n := (length(d) - length(replace(d, $a$     where status = 'queued' and created_at < v_on_at;
 $a$, ''))) / length($a$     where status = 'queued' and created_at < v_on_at;
 $a$);
