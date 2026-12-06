@@ -43,3 +43,11 @@ const ERROR_WORDS = {
 export function exportErrorWords(err) {
   return ERROR_WORDS[err?.code] ?? err?.message ?? String(err);
 }
+
+// The signed links for the owner's export, only when every requested file got one (CodeAnt on #269): a partial answer
+// is null, so the screen shows an error instead of a shorter list that looks complete (UX-1).
+export function signedLinks(paths, data) {
+  const items = Array.isArray(data) ? data : [];
+  const byPath = new Map(items.filter((x) => x && x.signedUrl).map((x) => [x.path, x]));
+  return Array.isArray(paths) && paths.length > 0 && paths.every((p) => byPath.has(p)) ? paths.map((p) => byPath.get(p)) : null;
+}

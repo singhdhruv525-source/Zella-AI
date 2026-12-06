@@ -112,3 +112,16 @@ test("closing the pop-up reads the list again for the next export to announce", 
   assert.match(pop, /readRef\.current = read;/);
   assert.match(pop, /setJob\(null\);\s*readRef\.current\?\.\(\);/);
 });
+
+// CodeAnt P2 (#269): opening the export signed in shows the files only when every file got a link; a partial result
+// is an error (as the public link page already treats it), never a shorter list that looks complete (UX-1)
+test("the signed-in export opens only when every file got a link", async () => {
+  const { signedLinks } = await import("../src/ownerExport.js");
+  const paths = ["j1/manifest.json", "j1/tables/calls/0001.json"];
+  const both = [{ path: paths[0], signedUrl: "https://s/1" }, { path: paths[1], signedUrl: "https://s/2" }];
+  assert.deepEqual(signedLinks(paths, both), both);
+  assert.equal(signedLinks(paths, [both[0]]), null, "a file missing from the answer");
+  assert.equal(signedLinks(paths, [both[0], { path: paths[1], signedUrl: null, error: "not found" }]), null, "a file not signed");
+  assert.equal(signedLinks(paths, null), null);
+  assert.match(src("settings/OwnerExport.jsx"), /signedLinks\(f\.paths, data\)/);
+});

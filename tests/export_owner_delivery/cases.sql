@@ -178,6 +178,16 @@ begin
   reset role;
   assert r like '%' || j || '/manifest.json%' and r like '%' || j || '/tables/calls/0001.json%' and r not like '%elsewhere%', format('the owner''s files: %s', r);
   assert n = 2, format('the owner sees %s export files', n);
+  -- CodeAnt P1 (#269): with a verified second factor, a session that hasn't used it (aal1) can't reach the files
+  -- through storage either, as the RPC already refuses it
+  insert into auth.mfa_factors (user_id, status) values ('d1000000-0000-4000-8000-000000000001', 'verified');
+  perform set_config('request.jwt.claims', jsonb_build_object('sub', 'd1000000-0000-4000-8000-000000000001', 'role', 'authenticated', 'aal', 'aal1')::text, true);
+  set local role authenticated;
+  select count(*) into n from storage.objects where bucket_id = 'business-exports';
+  reset role;
+  assert n = 0, format('an owner without the second factor sees %s export files in storage', n);
+  delete from auth.mfa_factors where user_id = 'd1000000-0000-4000-8000-000000000001';
+  perform pg_temp.as_user('d1000000-0000-4000-8000-000000000001');
   assert exists (select 1 from public.audit_logs where entity_id = j and action = 'export.downloaded' and user_id = 'd1000000-0000-4000-8000-000000000001'),
     'opening is not audited';
   -- an expired link fails, for the owner too, in the function and in storage
