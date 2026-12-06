@@ -9,7 +9,7 @@ export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-
 P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -d postgres)
 OTHER=zbltest_other_tpl; MINE=zbltest_my_tpl
 for d in $OTHER $MINE; do zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" $d || exit 1; done
-cleanup() { for d in $OTHER $MINE zbltest_copy zbltest_unused zbltest_own zbltest_theirs; do   # this test's own databases; a template one is unflagged first
+cleanup() { for d in $OTHER $MINE zbltest_copy zbltest_unused zbltest_own zbltest_theirs zbltest_flagonly; do   # this test's own databases; a template one is unflagged first
   [ -n "$("${P[@]}" -c "select 1 from pg_database where datname = '$d'")" ] && "${P[@]}" -c "alter database $d is_template false" > /dev/null 2>&1
   "${P[@]}" -c "drop database if exists $d" > /dev/null 2>&1; done; }
 trap cleanup EXIT; cleanup
@@ -75,6 +75,18 @@ out=$(DB=$MINE ZPG_TEMPLATE=zbltest_unused bash "$REPO/tests/no_card_details/run
 [ $rc -ne 0 ] && [ "$("${P[@]}" -c "select count(*) from pg_database where datname = '$MINE'")" = 1 ] && ! grep -q '^PASS' <<< "$out" \
   && echo "PASS no_card_details: a target that is another run's template is refused, never dropped" \
   || { echo "FAIL no_card_details dropped or used another run's template (exit $rc: $(head -2 <<< "$out"))"; fails=$((fails + 1)); }
+# CodeAnt P1 on #288: zella_drop_test_db refuses a database marked as a template by the flag alone (no build_live stamp,
+# not this process's ZPG_TEMPLATE), and the server refuses a direct DROP of it ("cannot drop a template database")
+"${P[@]}" -c "create database zbltest_flagonly" -c "alter database zbltest_flagonly is_template true" > /dev/null
+. "$REPO/tests/lib/isolated_guard.sh"
+out=$(ZPG_TEMPLATE=zbltest_unused zella_drop_test_db "$ZPG_HOST" "$ZPG_PORT" zbltest_flagonly 2>&1); rc=$?
+[ $rc -ne 0 ] && grep -q "REFUSED: 'zbltest_flagonly' is a template" <<< "$out" && [ "$("${P[@]}" -c "select count(*) from pg_database where datname = 'zbltest_flagonly'")" = 1 ] \
+  && echo "PASS zella_drop_test_db: a database marked as a template (flag only) is refused" || { echo "FAIL zella_drop_test_db did not refuse a flag-only template (exit $rc: $out)"; fails=$((fails + 1)); }
+out=$("${P[@]}" -c "drop database zbltest_flagonly" 2>&1); rc=$?
+[ $rc -ne 0 ] && grep -q "cannot drop a template database" <<< "$out" && echo "PASS the server refuses DROP DATABASE on a template database: $out" \
+  || { echo "FAIL the server dropped a template database (exit $rc: $out)"; fails=$((fails + 1)); }
+"${P[@]}" -c "alter database zbltest_flagonly is_template false" -c "drop database zbltest_flagonly" > /dev/null
+
 # a run drops its own template on purpose with zella_drop_own_template (conduct 39): only the template this process
 # names as its own (ZPG_TEMPLATE), never zlive, never one another run is using or building (its lock or a connection)
 . "$REPO/tests/lib/isolated_guard.sh"

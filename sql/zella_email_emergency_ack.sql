@@ -32,6 +32,13 @@
 -- Needs the owner's approval before production (NN-4). Nothing is sent from here: the platform outbox holds every
 -- email while email_live is off (NN-3, ARC-8).
 begin;
+-- read committed only, checked before the lock (CodeAnt P2 on #288): under repeatable read the snapshot would be taken
+-- before the lock wait, and the version check below would read a state from before another session's change
+do $$ begin
+  if current_setting('transaction_isolation') <> 'read committed' then
+    raise exception 'ISOLATION_REQUIRED: run this file at read committed, not %', current_setting('transaction_isolation');
+  end if;
+end $$;
 -- one schema change at a time: sql/zella_email_switch_on_cutoff.sql and sql/zella_email_emergency_ack.sql both replace
 -- zella_claim_platform_emails, so each of them and each rollback takes the shared schema change lock before its version
 -- check (CodeAnt P2 on #288)

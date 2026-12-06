@@ -103,5 +103,13 @@ for f in sql/zella_email_switch_on_cutoff.sql sql/zella_email_emergency_ack.sql 
   [ "$(echo "$t1 - $t0 >= 2" | bc)" = 1 ] && ok "$(basename "$f") waits for the schema change lock" || bad "$(basename "$f") did not wait for the schema change lock"
 done
 apply $M > /dev/null 2>&1   # back to this file's state, whatever the waits above did
+# ---- read committed only, checked before the lock (CodeAnt P2 on #288): under repeatable read the snapshot would be taken
+# before the lock wait; each of the four files refuses it (ISOLATION_REQUIRED) and changes nothing
+for f in sql/zella_email_switch_on_cutoff.sql sql/zella_email_emergency_ack.sql sql/rollback/zella_email_switch_on_cutoff_rollback.sql sql/rollback/zella_email_emergency_ack_rollback.sql; do
+  st=$(snapshot); out=$(PGOPTIONS='-c default_transaction_isolation=repeatable\ read' "${P[@]}" -f "$REPO/$f" 2>&1)
+  grep -q ISOLATION_REQUIRED <<< "$out" && [ "$(snapshot)" = "$st" ] && ok "$(basename "$f") refuses repeatable read (ISOLATION_REQUIRED), nothing changes" \
+    || bad "$(basename "$f") under repeatable read: $(grep -m1 ERROR <<< "$out" || echo ran)"
+  python3 "$REPO/sql/rollback/validate.py" --lock "$REPO/$f" > /dev/null 2>&1 && ok "$(basename "$f") has the read committed check, then the shared lock" || bad "$(basename "$f") lock check: $(python3 "$REPO/sql/rollback/validate.py" --lock "$REPO/$f" 2>&1)"
+done
 setlive false
 loc_done

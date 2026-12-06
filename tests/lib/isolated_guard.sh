@@ -42,7 +42,8 @@ zella_drop_test_db() { # host port db
   local host=$1 port=$2 db=$3 info
   zella_require_isolated "$host" "$port" "$db" || return 1
   zella_require_not_template "$db" || return 1
-  info=$(psql -h "$host" -p "$port" -U postgres -d postgres -qtAX -c "select datistemplate::text || '|' || coalesce(shobj_description(oid, 'pg_database'), '') from pg_database where datname = '$db'") || return 1
+  info=$(psql -h "$host" -p "$port" -U postgres -d postgres -qtAX -c "select case when datistemplate then 't' else 'f' end || '|' || coalesce(shobj_description(oid, 'pg_database'), '') from pg_database where datname = '$db'") || return 1
+  # 't|' or 'f|' (never the boolean's text form, which is 'true'/'false'; CodeAnt P1 on #288), then the comment
   if [[ "$info" == t\|* || "$info" =~ \|[0-9a-f]{12}$ ]]; then
     echo "REFUSED: '$db' is a template other tests copy from; this runner never drops it (choose another database name)" >&2; return 1
   fi
