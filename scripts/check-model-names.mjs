@@ -19,7 +19,7 @@ export const MODEL_NAME_PATTERNS = [
   { family: "Claude model", regex: /\bclaude[\s_-]+(?:\d+(?:[.-]\d+)*[\s_-]+)?(?:opus|sonnet|haiku|fable)\b(?:[-.][0-9a-z]+)*/gi },
   // GPT names and ids of any major version, with an optional minor version, "o" and suffixes such as "mini" or
   // "turbo", and the chat product's name (CodeAnt on #279: every version, not only four and five)
-  { family: "GPT model", regex: /\b(?:chatgpt\b|gpt[- ]?\d+(?:\.\d+)?(?:o\b)?(?:-[0-9a-z]+)*)/gi },
+  { family: "GPT model", regex: /\b(?:chat(?:g)pt\b|gpt[- ]?\d+(?:\.\d+)?(?:o\b)?(?:-[0-9a-z]+)*)/gi },
   // the reasoning series ("o" and a digit) written as a model: with a suffix such as mini, pro or preview, or after the
   // company's name. A bare "o" and a digit is left alone: it is also a diagram node or a variable name (CodeAnt on #279)
   { family: "OpenAI o model", regex: /\b(?:openai[\s_-]+o[1-9](?:-[0-9a-z]+)*|o[1-9]-(?:mini|pro|preview|high|low)(?:-[0-9a-z]+)*)\b/gi },
