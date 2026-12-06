@@ -596,7 +596,9 @@ turns the stop on.
    tables in `payment_stop_tables`. It refuses (`VERSION_MISMATCH`, naming them) when production has a table with
    `business_id` that the list doesn't decide, for example one added by a file applied after this was built: add it to
    the list in a reviewed change first. Verify: `select count(*) from pg_trigger where tgname =
-   'zella_payment_stop_guard';` gives 89.
+   'zella_payment_stop_guard';` gives 89. It also changes `zella_invite_email_gate` (`7bb7a7f7…` to `c39bee09…`,
+   archived first), so no invitation email goes out while the business is stopped: **apply
+   `sql/zella_invite_email_gate.sql` first** (otherwise `VERSION_MISMATCH`, nothing changes).
 3. The later parts (R12c to R12e) come after step 2, each with its own approval.
 4. Turning `payment_stop_live` on is a separate approval by both owners (one asks, the other approves), only after every
    part is applied and its dry run records have been checked.

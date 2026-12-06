@@ -24,9 +24,16 @@
 --     business table.
 -- Who can do what after it: members keep reading everything and paying; nothing else changes for anyone while the
 -- switch is off. payment_stop_tables is server only (row security on, no policies, SEC-7).
--- Dependencies: sql/zella_payment_stop.sql (R12a, built, not applied: apply it first).
+--   zella_invite_email_gate (sql/zella_invite_email_gate.sql's version, archived first, one exact text change; CodeAnt
+--     on #676): refuses PAYMENT_REQUIRED while the invitation's business is stopped, so no invitation email goes out
+--     (staff-invite asks it right before every email and finalizes only after). The app's acceptance function
+--     zella_accept_staff_invitations_v2 is allowed like zella_accept_staff_invitations (an invitation sent before the
+--     stop can still be accepted, D-211).
+-- Dependencies: sql/zella_payment_stop.sql (R12a) and sql/zella_invite_email_gate.sql (built, not applied: apply both
+-- first).
 -- Version guard (DB-3): R12a's two functions exactly its version, this file's function absent or exactly this file's
--- version, otherwise VERSION_MISMATCH and nothing changes. Nothing existing is replaced. Read committed only, under the
+-- version, and the invitation email gate exactly its file's version or this file's, otherwise VERSION_MISMATCH and
+-- nothing changes. Only the invitation email gate is replaced (archived). Read committed only, under the
 -- zella_schema_change lock. Safe to run twice.
 -- Verify: tests/payment_stop_writes/run.sh; select count(*) from pg_trigger where tgname = 'zella_payment_stop_guard'; (89).
 -- Rollback: sql/rollback/zella_payment_stop_writes_rollback.sql. Needs the owner's approval before production (NN-4).
@@ -50,12 +57,17 @@ begin
     end if;
   end loop;
   if to_regprocedure('public.zella_payment_stop_guard()') is not null
-     and md5(pg_get_functiondef(to_regprocedure('public.zella_payment_stop_guard()'))) <> '74c1b6b0d2a9551254a6517972014ffa' then
+     and md5(pg_get_functiondef(to_regprocedure('public.zella_payment_stop_guard()'))) <> '5bad8dafefec0ce0a47db58a49d62f37' then
     raise exception 'VERSION_MISMATCH: public.zella_payment_stop_guard() exists and is not this file''s version';
   end if;
   if to_regprocedure('public.zella_owner_set_fallback_number(uuid,text)') is not null
      and md5(pg_get_functiondef(to_regprocedure('public.zella_owner_set_fallback_number(uuid,text)'))) <> '146dab13d15c1817fb0d263c7e7e7366' then
     raise exception 'VERSION_MISMATCH: public.zella_owner_set_fallback_number(uuid,text) exists and is not this file''s version';
+  end if;
+  -- the invitation email gate (sql/zella_invite_email_gate.sql) is changed below: its version, or this file's
+  if to_regclass('public.zella_function_archive') is null or to_regprocedure('public.zella_invite_email_gate(uuid,uuid)') is null
+     or md5(pg_get_functiondef('public.zella_invite_email_gate(uuid,uuid)'::regprocedure)) not in ('7bb7a7f7e9a2262a75e0f43209b30f37', 'c39bee09345cefbc0b32271ac6d6720a') then
+    raise exception 'VERSION_MISMATCH: apply sql/zella_invite_email_gate.sql first (zella_invite_email_gate is missing or another version)';
   end if;
 end $$;
 
@@ -320,7 +332,7 @@ begin
   -- store or the business email, accepting an invitation sent before the stop (the new member's own writes are refused
   -- like everyone's), and changing only the fallback number (zella_owner_set_fallback_number, below)
   get diagnostics v_ctx = pg_context;
-  if v_ctx ~ 'function (public\.)?(zella_consent_record|zella_consent_revoke|zella_record_consent|zella_unsubscribe_email|zella_log_data_rights_request|zella_fulfil_data_rights_request|zella_reject_data_rights_request|zella_erase_customer|zella_offboard_member|zella_cancel_invitation|zella_calendar_disconnect|zella_store_disconnect|zella_business_email_disconnect|zella_accept_my_invitations|zella_accept_staff_invitations|zella_owner_set_fallback_number)\(' then
+  if v_ctx ~ 'function (public\.)?(zella_consent_record|zella_consent_revoke|zella_record_consent|zella_unsubscribe_email|zella_log_data_rights_request|zella_fulfil_data_rights_request|zella_reject_data_rights_request|zella_erase_customer|zella_offboard_member|zella_cancel_invitation|zella_calendar_disconnect|zella_store_disconnect|zella_business_email_disconnect|zella_accept_my_invitations|zella_accept_staff_invitations|zella_accept_staff_invitations_v2|zella_owner_set_fallback_number)\(' then
     return coalesce(new, old);
   end if;
   -- counted for a dry run; a refused write rolls back with its count, so while enforced writes are refused, not counted
@@ -387,4 +399,31 @@ begin
     end if;
   end loop;
 end $$;
+-- the invitation email gate (CodeAnt on #676): staff-invite asks zella_invite_email_gate right before every invitation
+-- email and finalizes only after the email, so finalize's refusal came too late. The gate itself now refuses
+-- PAYMENT_REQUIRED while the invitation's own business is stopped (D-132), under the stop switch's own lock taken shared
+-- (a switch change waits for this check; this read sees one that committed first). One exact text change, archived
+-- first. A switch turned on after the gate's last answer can't recall an email Auth already has (rulebook Part 12);
+-- finalize is then refused and staff-invite records the failure.
+do $x$
+declare d text;
+  o0 constant text := $q$  -- on only when set to true; missing or anything else is off (a dry run, ARC-8)
+$q$;
+  n0 constant text := $q$  -- zella_payment_stop_writes (D-132): no invitation email while the invitation's business is stopped
+  perform pg_advisory_xact_lock_shared(hashtextextended('zella_live_switch:payment_stop_live:', 0));
+  if coalesce((public.zella_payment_stop_note(i.business_id, 'writes') ->> 'enforced')::boolean, false) then raise exception 'PAYMENT_REQUIRED'; end if;
+  -- on only when set to true; missing or anything else is off (a dry run, ARC-8)
+$q$;
+begin
+  d := pg_get_functiondef('public.zella_invite_email_gate(uuid,uuid)'::regprocedure);
+  if md5(d) = 'c39bee09345cefbc0b32271ac6d6720a' then return; end if;
+  if md5(d) <> '7bb7a7f7e9a2262a75e0f43209b30f37' then raise exception 'VERSION_MISMATCH: public.zella_invite_email_gate(uuid,uuid) is not a version this file was written for'; end if;
+  if (length(d) - length(replace(d, o0, ''))) / length(o0) <> 1 then raise exception 'VERSION_MISMATCH: the text to change is not there exactly once'; end if;
+  insert into public.zella_function_archive (migration, signature, definition, definition_md5)
+  values ('zella_payment_stop_writes', 'public.zella_invite_email_gate(uuid,uuid)', d, md5(d)) on conflict (migration, signature) do nothing;
+  execute replace(d, o0, n0);
+  if md5(pg_get_functiondef('public.zella_invite_email_gate(uuid,uuid)'::regprocedure)) <> 'c39bee09345cefbc0b32271ac6d6720a' then
+    raise exception 'VERSION_MISMATCH: the changed zella_invite_email_gate is not the expected version (%)', md5(pg_get_functiondef('public.zella_invite_email_gate(uuid,uuid)'::regprocedure));
+  end if;
+end $x$;
 commit;
