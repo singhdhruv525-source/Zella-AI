@@ -234,6 +234,29 @@ if [ "$CODE" = 1 ] && has "FAIL zrrfx_old: rollback not exact" && has "r|public.
 else bad "keeps: an older file's leftover was hidden by a newer file's keep (exit $CODE)"; show keep_scope; fi
 cleaned "keep scope"
 
+# 22. CodeAnt P2 on #284: every switch takes only the values it documents; anything else stops the run before any
+# database is made (a typo never silently skips a check, e.g. ZRR_SECURITY=treu leaving the security suite out)
+for bad_env in "ZRR_SECURITY=treu" "ZRR_SECURITY=" "ZRR_BASE=Empty" "ZRR_SQL=$HERE/fixtures/no_such_dir" "ZRR_ORDER=$HERE/fixtures/no_such_order.txt" \
+               "ZRR_BEFORE_BASELINE=$HERE/fixtures/no_such_before.txt" "ZRR_MANIFEST=$HERE/fixtures/no_such_manifest" "ZRR_SECURITY_SUITE=$HERE/fixtures/no_such_suite.sh"; do
+  out3=$(env ZRR_SQL="$HERE/fixtures/clean/migrations" ZRR_ORDER="$HERE/fixtures/clean/order.txt" ZRR_BEFORE_BASELINE="$HERE/fixtures/clean/before-baseline.txt" \
+             ZRR_BASE=empty ZRR_SECURITY=0 "$bad_env" "$HERE/run.sh" 2>&1); c3=$?
+  if [ "$c3" = 2 ] && ! grep -q "^run id:\|^created database\|RESULT: PASSED" <<< "$out3"; then ok "switches: $bad_env is refused before anything runs"
+  else bad "switches: $bad_env was accepted (exit $c3): $(head -2 <<< "$out3")"; fi
+done
+# the security suite never drops a database it didn't make: a copy target that already exists (another run's, a reused
+# prefix) is refused before any test, and is left as it was
+PS=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -d postgres)
+first=$(basename "$(ls "$REPO"/tests/security/*_test.sql | head -1)" _test.sql)
+sfrom="zrrtest_sf$$"; spre="zt$$_"   # this run's own names, created here, never dropped first
+"${PS[@]}" -c "create database $sfrom" -c "create database $spre$first" > /dev/null || bad "security suite: could not create this test's databases"
+"${PS[@]}" -d "$spre$first" -c "create table zrrtest_other_run (x int)" > /dev/null
+out4=$(ZSEC_FROM=$sfrom ZSEC_PREFIX=$spre "$REPO/tests/security/run.sh" 2>&1); c4=$?
+if [ "$c4" != 0 ] && grep -q "REFUSED: $spre$first already exists" <<< "$out4" && ! grep -q "^PASS\|^FAIL" <<< "$out4" \
+   && [ "$("${PS[@]}" -d "$spre$first" -c "select count(*) from pg_tables where tablename = 'zrrtest_other_run'")" = 1 ]; then
+  ok "security suite: a copy target that already exists is refused, never dropped"
+else bad "security suite: an existing copy target was not refused or was dropped (exit $c4): $(head -3 <<< "$out4")"; fi
+"${PS[@]}" -c "drop database if exists $sfrom" -c "drop database if exists $spre$first" > /dev/null
+
 # 6. the guard: a network host is refused before anything is created
 ZPG_HOST=127.0.0.1 rehearse clean
 if [ "$CODE" = 1 ] && has "REFUSED" && ! grep -q "^created database " "$OUT"; then ok "guard: a network host is refused, nothing created"
