@@ -1,6 +1,6 @@
 -- Phase 4 on the staging copy (live functions + production's call triggers + all migrations). Assertions; PASS notices.
 delete from business_phone_numbers; delete from callbacks; delete from callback_attempts; delete from knowledge_gaps; delete from knowledge_items;
-delete from staff_notifications; delete from contact_consents; delete from business_members; delete from platform_settings where key in ('vapi_server_url', 'vapi_credential_id', 'voice_llm_model', 'voice_llm_provider', 'voice_tts_provider', 'voice_tts_voice_id', 'voice_stt_provider', 'voice_stt_model', 'voice_stt_language', 'voice_max_call_seconds');
+delete from staff_notifications; delete from contact_consents; delete from business_members; delete from platform_settings where key in ('vapi_server_url', 'vapi_credential_id', 'voice_llm_model', 'voice_llm_vapi_models', 'voice_llm_provider', 'voice_tts_provider', 'voice_tts_voice_id', 'voice_stt_provider', 'voice_stt_model', 'voice_stt_language', 'voice_max_call_seconds');
 insert into business_phone_numbers (business_id, e164, vapi_phone_number_id) values ('aaaaaaaa-0000-4000-8000-000000000001', '+15550001000', 'pn-A'), ('bbbbbbbb-0000-4000-8000-000000000002', '+15550002000', 'pn-B');
 insert into ai_agents (id, business_id, name, agent_type, is_default) values ('a0000000-0000-4000-8000-00000000000a', 'aaaaaaaa-0000-4000-8000-000000000001', 'Ava', 'receptionist', true), ('b0000000-0000-4000-8000-00000000000b', 'bbbbbbbb-0000-4000-8000-000000000002', 'Bo', 'receptionist', true);
 insert into ai_agent_configs (agent_id, escalation_rules) values ('a0000000-0000-4000-8000-00000000000a', '{"transfer_number": "+15550101111", "transfer_open_hours_only": false}'), ('b0000000-0000-4000-8000-00000000000b', '{"transfer_enabled": false}');
@@ -128,16 +128,18 @@ end $$;
 do $$
 declare A uuid := 'aaaaaaaa-0000-4000-8000-000000000001'; B uuid := 'bbbbbbbb-0000-4000-8000-000000000002';
         r jsonb; cfg jsonb; t jsonb; names text[]; p text; n int := 0; ind record; bid uuid;
+        -- a model the voice function accepts: the first of the list in its body while production writes one there, else the test value on voice_llm_vapi_models (sql/zella_voice_model_list.sql). No model name is written here (REL-11)
+        ok_model text := coalesce((select (regexp_match(prosrc, 'v_vapi_models text\[\] := array\[''([^'']+)'''))[1] from pg_proc where oid = 'public.zella_assistant_config(uuid)'::regprocedure), 'test-llm-model');
         url text := 'https://pffqxlumqhjdbzvvoszm.supabase.co/functions/v1/voice-rules';
 begin
   update businesses set timezone = 'America/New_York' where id in (A, B);
   update businesses set industry_id = (select id from industries where slug = 'dental') where id = A;
-  insert into platform_settings (key, value) values ('voice_llm_model', '"claude-sonnet-5-5"') on conflict (key) do update set value = excluded.value;
+  insert into platform_settings (key, value) values ('voice_llm_model', '"test-unlisted-model"'), ('voice_llm_vapi_models', '["test-llm-model"]') on conflict (key) do update set value = excluded.value;
   r := zella_assistant_config(A);
   assert r ->> 'ready_to_send' = 'false' and r -> 'problems' @> '["vapi_server_url is not set"]' and (r ->> 'problems') like '%vapi_credential_id is not set%'
-     and (r ->> 'problems') like '%claude-sonnet-5-5 is not in Vapi%' and (r ->> 'problems') like '%voice_tts_voice_id is not set%'
+     and (r ->> 'problems') like '%test-unlisted-model is not in Vapi%' and (r ->> 'problems') like '%voice_tts_voice_id is not set%'
      and not (r -> 'assistant' ? 'voice'), 'unconfigured ' || (r -> 'problems')::text;
-  raise notice 'PASS not configured: not ready, with every reason (no server URL, no credential, model claude-sonnet-5-5 not in Vapi''s list, no voice chosen); no voice is guessed';
+  raise notice 'PASS not configured: not ready, with every reason (no server URL, no credential, a model not in Vapi''s list, no voice chosen); no voice is guessed';
   insert into platform_settings (key, value) values ('voice_stt_model', '"nova-9-imaginary"'), ('voice_max_call_seconds', '99999'), ('voice_tts_provider', '"playht"')
     on conflict (key) do update set value = excluded.value;
   r := zella_assistant_config(A);
@@ -145,12 +147,12 @@ begin
      and (r ->> 'problems') like '%voice_tts_provider playht has not been checked%', 'bad settings ' || (r -> 'problems')::text;
   delete from platform_settings where key in ('voice_stt_model', 'voice_max_call_seconds', 'voice_tts_provider');
   raise notice 'PASS unsupported transcriber model, call length or voice provider: reported, not accepted';
-  insert into platform_settings (key, value) values ('vapi_server_url', to_jsonb(url)), ('vapi_credential_id', '"cred-test-123"'), ('voice_llm_model', '"claude-sonnet-5"'),
+  insert into platform_settings (key, value) values ('vapi_server_url', to_jsonb(url)), ('vapi_credential_id', '"cred-test-123"'), ('voice_llm_model', to_jsonb(ok_model)),
     ('voice_tts_voice_id', '"test-voice-id"') on conflict (key) do update set value = excluded.value;
   r := zella_assistant_config(A); cfg := r -> 'assistant';
   assert r ->> 'ready_to_send' = 'true' and jsonb_array_length(r -> 'problems') = 0, 'ready ' || (r -> 'problems')::text;
   assert cfg -> 'voice' = '{"provider": "11labs", "voiceId": "test-voice-id"}' and cfg -> 'transcriber' = '{"model": "nova-2-phonecall", "language": "en-US", "provider": "deepgram"}'
-     and (cfg ->> 'maxDurationSeconds')::int = 600 and cfg #>> '{model,model}' = 'claude-sonnet-5' and cfg #>> '{model,provider}' = 'anthropic', 'voice/transcriber/model';
+     and (cfg ->> 'maxDurationSeconds')::int = 600 and cfg #>> '{model,model}' = ok_model and cfg #>> '{model,provider}' = 'anthropic', 'voice/transcriber/model';
   assert cfg -> 'server' = jsonb_build_object('url', url, 'credentialId', 'cred-test-123', 'timeoutSeconds', 20) and not (cfg ? 'tools')
      and cfg -> 'serverMessages' = '["tool-calls", "transfer-destination-request", "status-update", "end-of-call-report"]', 'assistant server';
   select array_agg(y order by y collate "C") into names from (select coalesce(x #>> '{function,name}', x ->> 'type') y from jsonb_array_elements(cfg #> '{model,tools}') x) z;
