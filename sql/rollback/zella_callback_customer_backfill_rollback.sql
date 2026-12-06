@@ -26,8 +26,11 @@ begin
         join public.callbacks c on c.id = b.callback_id
         join public.callbacks o on o.id <> c.id and o.business_id = c.business_id and o.reason = c.reason
          and public.zella_digits(o.contact_number) = public.zella_digits(c.contact_number)
-       where c.customer_id is null and c.contact_number is not null and c.status not in ('completed', 'cancelled', 'needs_review')
-         and o.customer_id is null and o.contact_number is not null and o.status not in ('completed', 'cancelled', 'needs_review')
+       -- a recorded callback this rollback turns back (still unverified and live), whether or not it has since been linked
+       -- to a customer, against another live one it would then share a key with: the same customer, or both unlinked
+       -- (CodeAnt P2 on #725)
+       where c.contact_unverified and c.contact_number is not null and c.status not in ('completed', 'cancelled', 'needs_review')
+         and o.customer_id is not distinct from c.customer_id and o.contact_number is not null and o.status not in ('completed', 'cancelled', 'needs_review')
          -- the other one is verified now, or will be once this rollback turns it back too
          and (not o.contact_unverified or exists (select 1 from public.zella_callback_unverified_backfill b2 where b2.callback_id = o.id)))$q$ into v_conflict;
   if v_conflict then

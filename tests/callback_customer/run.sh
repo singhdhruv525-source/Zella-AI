@@ -53,11 +53,22 @@ two_messages() {   # $1 database; echoes "count:second-message-kept"
   "${P[@]}" -d "$d" -c "delete from public.callbacks where business_id = '${Y}a1'; delete from public.call_messages where business_id = '${Y}a1';
     delete from public.calls where business_id = '${Y}a1'; delete from public.businesses where id = '${Y}a1'" > /dev/null
 }
-# production's state plus sql/zella_callback_scheduling_edit.sql (main's viewer fix for Add callback, TEN-9), which ships
-# the viewer refusal this file's behavior checks; with "bare" as $2, production's state alone
-SE="$REPO/sql/zella_callback_scheduling_edit.sql"
+# production's state plus main's files this one comes after: sql/zella_callback_scheduling_edit.sql (the viewer fix for
+# Add callback, TEN-9, which this file's behavior checks) and sql/zella_message_caller_match.sql (#678: the message
+# path never trusts a spoken number; this file requires it, CodeAnt P1 on #725). $2: "se" for production plus
+# scheduling_edit only (the caller then applies #678 in its place in a chain), "bare" for production alone
+SE="$REPO/sql/zella_callback_scheduling_edit.sql"; MCM="$REPO/sql/zella_message_caller_match.sql"
 fresh() { zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$1" || exit 1; made+=("$1"); "$REPO/tests/lib/build_live.sh" "$1" > /dev/null || { bad "build $1"; return 1; }
-  [ "${2:-}" = bare ] || [ -z "$(err "$1" "$SE")" ] || { bad "scheduling_edit on $1"; return 1; }; }
+  [ "${2:-}" = bare ] || [ -z "$(err "$1" "$SE")" ] || { bad "scheduling_edit on $1"; return 1; }
+  [ -n "${2:-}" ] || [ -z "$(err "$1" "$MCM")" ] || { bad "message_caller_match on $1"; return 1; }; }
+
+# a zella_ai_voice without #678 still links a phone message to whoever has the number the caller says: this file
+# refuses it (VERSION_MISMATCH) and changes nothing, rather than leave that path open (CodeAnt P1 on #725)
+V="${DB}_n678"; fresh "$V" se && {
+  snap=$(fp "$V")
+  [ "$(err "$V" "$M")" = "VERSION_MISMATCH" ] && [ "$(fp "$V")" = "$snap" ] \
+    && ok "on a zella_ai_voice without #678 (a spoken number still picks a message's customer) the file refuses (VERSION_MISMATCH), changing nothing" || bad "no #678: $(err "$V" "$M")"
+  "${P[@]}" -d postgres -c "drop database if exists \"$V\" with (force)" > /dev/null; }
 
 fresh "$DB" || exit 1
 before=$(fp "$DB"); before_acl=$(q "$DB" "$acl")
@@ -185,6 +196,15 @@ q "$DB" "$owner_call" > /dev/null
 [ "$(err "$DB" "$BR")" = "BACKFILL_CONFLICT" ] && [ "$(q "$DB" "$flags")" != "$before_flags" ] \
   && ok "the backfill rollback refuses while a marked callback would share its number with another live one (BACKFILL_CONFLICT), changing nothing" || bad "backfill conflict: $(err "$DB" "$BR")"
 q "$DB" "update public.callbacks set status = 'cancelled' where business_id = '${X}a1' and summary = 'The number''s real owner'" > /dev/null
+# a marked callback later linked to a customer who has a live callback on that number and reason: turning it back would
+# make the two collide, so the rollback refuses first (CodeAnt P2 on #725)
+q "$DB" "update public.callbacks set customer_id = '${X}c1' where id = '${X}f1';
+  insert into public.callbacks (id, business_id, customer_id, reason, status, contact_number, summary, due_at, created_by)
+  values ('${X}f8', '${X}a1', '${X}c1', 'needs_human', 'scheduled', '+15555550681', 'Kim''s own', now(), 'staff')" > /dev/null
+lf=$(q "$DB" "$flags")
+[ "$(err "$DB" "$BR")" = "BACKFILL_CONFLICT" ] && [ "$(q "$DB" "$flags")" = "$lf" ] \
+  && ok "the backfill rollback refuses when a marked callback, since linked to a customer, would collide with that customer's live callback (BACKFILL_CONFLICT), changing nothing" || bad "linked backfill conflict: $(err "$DB" "$BR")"
+q "$DB" "delete from public.callbacks where id = '${X}f8'; update public.callbacks set customer_id = null where id = '${X}f1'" > /dev/null
 [ "$(err "$DB" "$BR")" = "" ] && [ "$(err "$DB" "$BR")" = "" ] && [ "$(q "$DB" "$flags" | sed -E 's/,?[0-9a-f]{2}=false$//')" != "" ] \
   && [ "$(q "$DB" "select string_agg(right(id::text, 2) || '=' || contact_unverified, ',' order by id) from public.callbacks where id::text like '${X}f%'")" = "f1=false,f2=false,f3=false,f4=false,f5=false,f6=false,f7=false" ] \
   && [ "$(q "$DB" "select to_regclass('public.zella_callback_unverified_backfill') is null and to_regclass('public.payment_stop_tables') is null and to_regclass('public.callbacks_business_id_id_key') is null")" = t ] \
@@ -225,13 +245,13 @@ chain() {   # $1 database, then file paths in order; echoes the first failing fi
   local d=$1; shift; for f in "$@"; do e=$(err "$d" "$f"); [ -z "$e" ] || { echo "$(basename "$f"):$e"; return; }; done; }
 s() { echo "$REPO/sql/$1.sql"; }
 n=0
-for combo in "cw" "t" "cwt" "e" "m" "mt" "me"; do
-  n=$((n + 1)); V="${DB}_v$n"; fresh "$V" || continue
+for combo in "m" "cw" "t" "cwt" "e"; do   # each with #678 last, as it must be
+  n=$((n + 1)); V="${DB}_v$n"; fresh "$V" se || continue
   files=()
   case $combo in cw|cwt) for f in $CWPRE zella_contact_window; do files+=("$(s $f)"); done;; esac
-  case $combo in t|cwt|e|mt|me) files+=("$(s zella_tool_policy_shared)");; esac
-  case $combo in e|me) files+=("$(s zella_emergency_alert_email)");; esac
-  case $combo in m|mt|me) files+=("$(s zella_message_caller_match)");; esac
+  case $combo in t|cwt|e) files+=("$(s zella_tool_policy_shared)");; esac
+  case $combo in e) files+=("$(s zella_emergency_alert_email)");; esac
+  files+=("$MCM")
   r=$(chain "$V" "${files[@]}" "$M")
   b=$(behavior "$V")
   t2=$(two_messages "$V")
@@ -239,7 +259,7 @@ for combo in "cw" "t" "cwt" "e" "m" "mt" "me"; do
   # #678's undo check stays strict when the caller ID is withheld: the kept case compares with coalesce(..., false), so
   # a null caller ID can never turn the whole check null (unreachable through the paths today: a withheld caller ID
   # makes the request unverified, keyed by its own id; this keeps it so if the index changes)
-  case $combo in m|mt|me)
+  case $combo in *)
     ns=$(q "$V" "select (d like '%not (not cb.contact_unverified and coalesce(public.zella_digits(v_call.from_number) = public.zella_digits(v_cphone), false))%')::text
                        || ':' || (d like '%and public.zella_digits(v_call.from_number) = public.zella_digits(v_cphone))%')::text
                   from (select pg_get_functiondef('public.zella_ai_voice(text,uuid,text,jsonb)'::regprocedure) d) x")
@@ -250,7 +270,7 @@ done
 # main's viewer fix (sql/zella_callback_scheduling_edit.sql) applies after this file too (the other order is every
 # fresh copy above): both apply, and a viewer can neither add a callback nor schedule one from a call (TEN-9)
 V="${DB}_se"; fresh "$V" bare && {
-  r=$(chain "$V" "$M" "$SE")
+  r=$(chain "$V" "$MCM" "$M" "$SE")
   vw=$(q "$V" "begin;
     insert into public.businesses (id, name, timezone, is_active, onboarding_status) values ('0c900000-0000-0000-0000-0000000000a1', 'SE', 'UTC', true, 'active');
     insert into auth.users (id, email, email_confirmed_at) values ('0c900000-0000-0000-0000-0000000000e1', 'viewer@se.test', now());
@@ -266,10 +286,11 @@ V="${DB}_se"; fresh "$V" bare && {
     && ok "main's viewer fix (zella_callback_scheduling_edit.sql) applies after this file; viewers are refused on both callback functions" || bad "scheduling_edit after: chain [$r] viewer [$vw]"
   "${P[@]}" -d postgres -c "drop database if exists \"$V\" with (force)" > /dev/null; }
 # the other order: each of those files coming after this one refuses and changes nothing
-for f in zella_contact_window zella_tool_policy_shared zella_emergency_alert_email zella_message_caller_match; do
-  n=$((n + 1)); V="${DB}_v$n"; fresh "$V" || continue
+for f in zella_contact_window zella_tool_policy_shared zella_emergency_alert_email; do
+  n=$((n + 1)); V="${DB}_v$n"; fresh "$V" se || continue
   pre=(); [ $f = zella_contact_window ] && for x in $CWPRE; do pre+=("$(s $x)"); done
   [ $f = zella_emergency_alert_email ] && pre+=("$(s zella_tool_policy_shared)")
+  pre+=("$MCM")
   r=$(chain "$V" "${pre[@]}" "$M"); [ -z "$r" ] || bad "order check for $f: $r"
   snap=$(fp "$V")
   e=$(err "$V" "$(s $f)")

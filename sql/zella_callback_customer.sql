@@ -38,8 +38,10 @@
 -- VERSIONS ACCEPTED (DB-3; main's only, conduct 20; each is edited by exact text, then checked against the result list):
 --   zella_create_callback: production (f9221c13), sql/zella_contact_window.sql's (d64861c5), sql/zella_tool_policy_shared.sql's
 --     on production (0e45263a) and on contact_window (dc595ffe).
---   zella_ai_voice: production (923639e6), tool_policy_shared's (d1b0fa83), sql/zella_emergency_alert_email.sql's (1e2176ba),
---     and sql/zella_message_caller_match.sql's (#678, merged) on each of those (fa8c1422, 6a0e0618, b91f68de).
+--   zella_ai_voice: sql/zella_message_caller_match.sql's (#678, merged) only, on production's, tool_policy_shared's or the
+--     emergency alert email file's (fa8c1422, 6a0e0618, b91f68de). An earlier version still picks a phone message's
+--     customer from a number the caller says, which this file doesn't change, so it is refused: apply #678 first
+--     (CodeAnt P1 on #725).
 --   Open PRs that change these functions (#278, #292): whichever merges later adds the others' versions to its own
 --   guard, in that PR (owner, 6 Dec 2026). #678 merged first, so this file carries its versions.
 --   The old index: if a pre-baseline bootstrap file (sql/zella_run_all.sql, sql/zella_workflows.sql) is ever run again and
@@ -115,10 +117,11 @@ $n4$  -- zella_callback_customer: merged only into a live callback of the same c
                (case when contact_unverified then id else '00000000-0000-0000-0000-000000000000'::uuid end))
     where contact_number is not null and status not in ('completed', 'cancelled', 'needs_review')$n4$))),
   ('public.zella_ai_voice(text,uuid,text,jsonb)',
-   array['923639e65151324cdeb431e26367fea1', 'd1b0fa83bce646e586692ad4d95a442b', '1e2176ba3a7f0d4f1b6fcadeba49e341',
-         'fa8c14221eccf54a589ad2b1e43dce8f', '6a0e0618bb735d5b4645b212e7261f1f', 'b91f68de5f1669bb2678902c9db448a3'],
-   array['326ed485b5852e34d8ac386afe101f1d', '5916497bbbf86e4e34cc6d7cc23adbc7', '490794f95a853a911fcfc6972e509f68',
-         'cf2dacc9d7958f11191ad1307821428c', '45d405b31af1e3115ab2bbabd7ca8296', '84dc18a8196ec588cd2b9141eda69f60'],
+   -- #678's versions only (sql/zella_message_caller_match.sql on production's, tool_policy_shared's and the emergency
+   -- alert email file's): before #678 the message path picks a customer from the number the caller says, which this
+   -- file doesn't change, so an earlier version is refused rather than left open (CodeAnt P1 on #725)
+   array['fa8c14221eccf54a589ad2b1e43dce8f', '6a0e0618bb735d5b4645b212e7261f1f', 'b91f68de5f1669bb2678902c9db448a3'],
+   array['cf2dacc9d7958f11191ad1307821428c', '45d405b31af1e3115ab2bbabd7ca8296', '84dc18a8196ec588cd2b9141eda69f60'],
    jsonb_build_array(jsonb_build_array(
 $o5$    begin
       select m.customer_id into v_cust from public.zella_match_customer(v_biz, v_cphone, null) m where m.certainty = 'exact' limit 1;
@@ -138,8 +141,7 @@ $n5$    begin
      jsonb_build_array(
 $o7$                    and (cb.customer_id is distinct from v_cust or (v_cust is null and cb.created_at <> now()))) then$o7$,
 $n7$                    and (cb.customer_id is distinct from v_cust or (v_cust is null and cb.created_at <> now()
-                         and not (not cb.contact_unverified and coalesce(public.zella_digits(v_call.from_number) = public.zella_digits(v_cphone), false))))) then$n7$,
-       true)));
+                         and not (not cb.contact_unverified and coalesce(public.zella_digits(v_call.from_number) = public.zella_digits(v_cphone), false))))) then$n7$)));
 
 do $$
 declare

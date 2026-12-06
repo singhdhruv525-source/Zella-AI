@@ -1101,7 +1101,9 @@ would make them collide. Each step needs the owner's approval (`NN-4`).
 1. Order: this file comes after `sql/zella_contact_window.sql`, `sql/zella_tool_policy_shared.sql` (#235),
    `sql/zella_emergency_alert_email.sql` and `sql/zella_message_caller_match.sql` (#678), for whichever of them go in;
    it accepts their versions of `zella_create_callback` and `zella_ai_voice`, and each of them refuses with
-   `VERSION_MISMATCH` if it comes later (tested). Open PRs that change the same functions (#278, #292): the guards list
+   `VERSION_MISMATCH` if it comes later (tested). **#678 is required first:** without it, `zella_ai_voice`'s message
+   path still picks a customer from a number the caller says, so this file refuses (`VERSION_MISMATCH`, tested;
+   CodeAnt P1 on #725). Open PRs that change the same functions (#278, #292): the guards list
    main's versions only (conduct 20); whichever of them and this PR merges later adds the others' versions to its own
    guard, in that PR (owner, 6 Dec 2026).
    **#678 (merged first, so this file does it):** #678's message path undoes any merge into a callback with no customer
