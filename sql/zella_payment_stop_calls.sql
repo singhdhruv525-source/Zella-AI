@@ -42,7 +42,7 @@ declare s text; d text;
   known constant jsonb := jsonb_build_object(
     'public.zella_call_gate(uuid)',                    jsonb_build_array('90a0a69e06ec14294b9eb83a4dd1da34', '91549aa5a536820f8bc3cd4e1090551a'),
     'public.zella_assistant_for_call(text,text,text)', jsonb_build_array('03ee44c36607ca56782820a30bffee82', 'dbc9b0f423d1c82c358b1a3b69c2d2f0'));
-  r12a constant jsonb := '{"public.zella_payment_stop(uuid)": "4ee94156889eee3793d870e53dcabb94",
+  r12a constant jsonb := '{"public.zella_payment_stop(uuid)": "adab91fd1a350efda09b86933f21437d",
                            "public.zella_payment_stop_note(uuid,text)": "72b0acfbc261b987e0bea44ff338b020"}';
 begin
   if to_regclass('public.zella_function_archive') is null or to_regclass('public.assistant_deliveries') is null then

@@ -30,7 +30,7 @@ do $$
 declare v_id bigint;
 begin
   if to_regprocedure('public.zella_payment_stop_notify_due(integer)') is not null
-     and md5(pg_get_functiondef(to_regprocedure('public.zella_payment_stop_notify_due(integer)'))) <> '490bb6027bb8e7d385dedefa538c4051' then
+     and md5(pg_get_functiondef(to_regprocedure('public.zella_payment_stop_notify_due(integer)'))) <> 'b87469d5717dcb1d1265743fb8e05b95' then
     raise exception 'ROLLBACK_DRIFT: public.zella_payment_stop_notify_due(integer) is not the version sql/zella_payment_stop_notice.sql installed';
   end if;
   if to_regnamespace('cron') is not null then

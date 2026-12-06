@@ -32,8 +32,8 @@ end $$;
 do $$
 declare s text; d text;
   known constant jsonb := '{
-    "public.zella_payment_stop(uuid)": ["4ee94156889eee3793d870e53dcabb94", "26134d0d01caf423aa328c10aaacc003"],
-    "public.zella_payment_stop_notify_due(integer)": ["490bb6027bb8e7d385dedefa538c4051", "507b05a1b42161cffca4c0f95ee740b2"],
+    "public.zella_payment_stop(uuid)": ["adab91fd1a350efda09b86933f21437d", "699b943a413a4783e8f48f276e889137"],
+    "public.zella_payment_stop_notify_due(integer)": ["b87469d5717dcb1d1265743fb8e05b95", "58caf63d258fa7e1e82cfab78257e709"],
     "public.zella_payment_stop_state(uuid)": ["c4312b3fd449bd6b1407155d0d26083d", "d43eab2108ce50d0392b5a57dc09478d"]
   }';
 begin

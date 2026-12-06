@@ -33,7 +33,7 @@ end $$;
 select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
 do $$
 declare s text; d text;
-  r12a constant jsonb := '{"public.zella_payment_stop(uuid)": "4ee94156889eee3793d870e53dcabb94",
+  r12a constant jsonb := '{"public.zella_payment_stop(uuid)": "adab91fd1a350efda09b86933f21437d",
                            "public.zella_payment_stop_note(uuid,text)": "72b0acfbc261b987e0bea44ff338b020"}';
 begin
   for s in select jsonb_object_keys(r12a) loop

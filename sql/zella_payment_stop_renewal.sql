@@ -14,7 +14,8 @@
 --      When Stripe later marks that unpaid renewal bill past due (past_due or paused_nonpayment), it is the same stop:
 --      reason renewal_unpaid, since the renewal moment, so no second notice says a payment failed (NN-11). A bill past
 --      due inside the period (the renewal moment not reached) stays past_due, and so does one cancelling at period end
---      (CodeAnt on #691).
+--      (CodeAnt on #691). A still-unpaid grace_period subscription (the old daily zella_apply_payment_policy job's step
+--      after 7 days past due) is the past_due stop, as in R12a (CodeAnt on #671), and the notice job finds it.
 --      Automatic payment turned back ON after the renewal moment never lifts it (D-153): Stripe doesn't charge the
 --      renewal bill it already issued, so the stop holds until that bill is paid. This is read from the owner's audited
 --      change (billing.autopay_changed, on, at or after current_period_end; zella_owner_autopay_set is the only path
@@ -57,8 +58,8 @@ select pg_advisory_xact_lock(hashtextextended('zella_billing_chain', 0));
 do $$
 declare s text; d text;
   known constant jsonb := '{
-    "public.zella_payment_stop(uuid)": ["4ee94156889eee3793d870e53dcabb94", "26134d0d01caf423aa328c10aaacc003"],
-    "public.zella_payment_stop_notify_due(integer)": ["490bb6027bb8e7d385dedefa538c4051", "507b05a1b42161cffca4c0f95ee740b2"],
+    "public.zella_payment_stop(uuid)": ["adab91fd1a350efda09b86933f21437d", "699b943a413a4783e8f48f276e889137"],
+    "public.zella_payment_stop_notify_due(integer)": ["b87469d5717dcb1d1265743fb8e05b95", "58caf63d258fa7e1e82cfab78257e709"],
     "public.zella_payment_stop_state(uuid)": ["c4312b3fd449bd6b1407155d0d26083d", "d43eab2108ce50d0392b5a57dc09478d"]
   }';
 begin

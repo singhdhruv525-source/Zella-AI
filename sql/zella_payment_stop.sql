@@ -9,7 +9,8 @@
 --      re-run never changes it.
 --   2. zella_payment_stop(business): the one check (D-123, ARC-7) the call gate (R12c), the automation claims (R12d)
 --      and the write guard (R12b) ask. A business is stopped while its plan subscription is past_due (at once, no 5 day
---      wait) or paused_nonpayment. Paying the current invoice makes the subscription active, which ends the stop at
+--      wait), paused_nonpayment, or grace_period (the old daily zella_apply_payment_policy job's step after 7 days past
+--      due, still unpaid; reason past_due, CodeAnt on #671). Paying the current invoice makes the subscription active, which ends the stop at
 --      once. Any other status, no subscription, an unknown business or null: not stopped. Answers
 --      {stopped, enforced, reason, since}; enforced is stopped and the switch on. While the switch is off the callers
 --      change nothing and only record what they would have stopped (D-125).
@@ -37,7 +38,7 @@ select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
 do $$
 declare f record;
   owned constant jsonb := '{
-    "public.zella_payment_stop(uuid)": "4ee94156889eee3793d870e53dcabb94",
+    "public.zella_payment_stop(uuid)": "adab91fd1a350efda09b86933f21437d",
     "public.zella_payment_stop_note(uuid,text)": "72b0acfbc261b987e0bea44ff338b020"
   }';
 begin
@@ -90,12 +91,14 @@ declare v_status text; v_since timestamptz; v_stopped boolean;
 begin
   select s.status, coalesce(s.past_due_since, s.status_changed_at) into v_status, v_since
     from public.subscriptions s where s.business_id = p_business;
-  v_stopped := coalesce(v_status in ('past_due', 'paused_nonpayment'), false);
+  -- grace_period: the old daily zella_apply_payment_policy job's step after 7 days past due, still unpaid, so still the
+  -- past_due stop (CodeAnt on #671)
+  v_stopped := coalesce(v_status in ('past_due', 'paused_nonpayment', 'grace_period'), false);
   return jsonb_build_object(
     'stopped', v_stopped,
     -- the switch: on only when set to true; missing or anything else is off (a dry run, D-125)
     'enforced', v_stopped and coalesce((select value = 'true'::jsonb from public.platform_settings where key = 'payment_stop_live'), false),
-    'reason', case when v_stopped then v_status end,
+    'reason', case when v_stopped then case when v_status = 'grace_period' then 'past_due' else v_status end end,
     'since', case when v_stopped then v_since end);
 end $$;
 revoke all on function public.zella_payment_stop(uuid) from public, anon, authenticated;
