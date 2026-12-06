@@ -1302,6 +1302,10 @@ the Spanish line) added, and a typed inbox reply carries the line once a day per
    window (never production). `zella_sms_stop_at` (which `zella_sms_has_stop_line` and `zella_sms_fit` use) needs `regexp_count`
    and `regexp_instr` (Postgres 15 or later); it uses no lookbehind. Check there that `tests/sms_stop_line/behavior.sql`
    passes too, including the negated and footer cases.
+6. Never apply `sql/zella_sms_sender.sql` after this file. It is history from before the schema baseline
+   (`docs/admin/before-baseline.txt`; its effect is already in production) and replaces `zella_log_outbound_sms` in
+   full, without a version check: run again, it would remove this file's stop-line refusal (`SMS_NEEDS_STOP`) and fit
+   at the log.
 
 ## Dispatch destination (tenant isolation finding F-05; owner, 5 Dec 2026)
 
