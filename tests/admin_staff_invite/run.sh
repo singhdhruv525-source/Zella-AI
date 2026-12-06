@@ -138,6 +138,19 @@ PI=$(invite "${U}3" "$C" paused.wait@staffinvite.test staff); wait "$HOLDER"
 [ "$PI/$(invs paused.wait@staffinvite.test "$C")" = "PAUSED_FOR_PAYMENT/0" ] && ok "a payment stop that begins while the admin invite waits is refused under the lock; nothing saved" || bad "invite stop during wait: $PI"
 q "update public.platform_settings set value = 'false'::jsonb where key = 'payment_stop_live'; delete from public.subscriptions where business_id = '$C';
    delete from public.rate_limits where key like 'invite:business:$C:%'" > /dev/null
+# membership checked again under the business lock (CodeAnt on #705): someone who becomes a member, or an owner or Admin,
+# while the admin invite waits is refused under the lock; nothing saved, no notice
+for case in "staff active ALREADY_A_MEMBER 70" "admin suspended MEMBER_ROLE_PROTECTED 71"; do
+  set -- $case; MU=ca000000-0000-0000-0000-0000000007$4; ME="becomes.$1@staffinvite.test"
+  q "insert into auth.users (id, email, invited_at) values ('$MU', '$ME', now())" > /dev/null
+  "${P[@]}" -c "begin" -c "select 1 from public.businesses where id = '$C' for update" \
+    -c "insert into public.business_members (business_id, user_id, role, status) values ('$C', '$MU', '$1', '$2')" -c "select pg_sleep(3)" -c "commit" > /dev/null 2>&1 &
+  HOLDER=$!; sleep 1
+  MR=$(invite "${U}3" "$C" "$ME" staff); wait "$HOLDER"
+  [ "$MR/$(invs "$ME" "$C")/$(q "select count(*) from public.staff_notifications where business_id = '$C' and kind = 'staff_invited_by_zella_voice'")" = "$3/0/0" ] \
+    && ok "someone who becomes $1 ($2) while the admin invite waits is refused under the lock ($3); nothing saved" || bad "membership during wait $1: $MR"
+done
+q "delete from public.rate_limits where key like 'invite:business:$C:%'" > /dev/null
 
 # the invitation
 ID=$(invite "${U}3" "$A" "  New.Person@StaffInvite.test " manager "$REASON" id)

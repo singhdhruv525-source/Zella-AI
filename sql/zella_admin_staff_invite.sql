@@ -55,7 +55,7 @@ select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
 do $$
 declare s text; n integer;
   owned constant jsonb := '{
-    "public.zella_admin_staff_invite(uuid,uuid,text,text,text,text)": "4b84b54d2bdce108cb39e30f8f3becab",
+    "public.zella_admin_staff_invite(uuid,uuid,text,text,text,text)": "517993a78448ce4517e48bf7cc62f204",
     "public.zella_admin_staff_invite_finalize(uuid,uuid,uuid,boolean)": "ed138daceb7113cadefa659cec0efb2f"
   }';
 begin
@@ -141,6 +141,19 @@ begin
   -- time from here; a cancellation meanwhile is honored.
   perform 1 from public.businesses x where x.id = p_business for update of x;
   if exists (select 1 from public.businesses x where x.id = p_business and x.cancelled_at is not null) then raise exception 'BUSINESS_CLOSED'; end if;
+  -- membership once more under the lock (CodeAnt on #705): someone who became a member, or an owner or Admin, while this
+  -- waited is refused, and the whole call is undone. Their membership rows are held until this commits, so a role or
+  -- status change to them waits too
+  perform 1 from public.business_members m join auth.users u on u.id = m.user_id
+   where m.business_id = p_business and lower(u.email) = v_email for share of m;
+  if exists (select 1 from public.business_members m join auth.users u on u.id = m.user_id
+              where m.business_id = p_business and lower(u.email) = v_email and m.status = 'active') then
+    raise exception 'ALREADY_A_MEMBER';
+  end if;
+  if exists (select 1 from public.business_members m join auth.users u on u.id = m.user_id
+              where m.business_id = p_business and lower(u.email) = v_email and m.role in ('owner', 'admin')) then
+    raise exception 'MEMBER_ROLE_PROTECTED';
+  end if;
   -- D-150 once more under the lock: a stop that began while this waited is honored, and nothing is saved or counted
   -- (the whole call is undone). Read only here; the first check recorded it (CodeAnt on #705)
   v_stop := public.zella_payment_stop(p_business);
@@ -226,7 +239,7 @@ create unique index if not exists business_invitations_one_open_staff on public.
   where status in ('pending', 'sent') and role <> 'owner';
 
 do $$ begin
-  if md5(pg_get_functiondef('public.zella_admin_staff_invite(uuid,uuid,text,text,text,text)'::regprocedure)) <> '4b84b54d2bdce108cb39e30f8f3becab'
+  if md5(pg_get_functiondef('public.zella_admin_staff_invite(uuid,uuid,text,text,text,text)'::regprocedure)) <> '517993a78448ce4517e48bf7cc62f204'
      or md5(pg_get_functiondef('public.zella_admin_staff_invite_finalize(uuid,uuid,uuid,boolean)'::regprocedure)) <> 'ed138daceb7113cadefa659cec0efb2f'
      or md5(pg_get_functiondef('public.zella_team_capacity_trg()'::regprocedure)) <> 'a282dbdebfd1fdbc1132f8c909d3e609' then
     raise exception 'VERSION_MISMATCH: a function after the change is not this file''s version';
