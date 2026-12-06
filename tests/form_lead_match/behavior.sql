@@ -220,7 +220,7 @@ select pg_temp.check((select h from arch_snap2) = (select md5(c::text) from publ
                      'an archived-only match on phone and email, website then Meta: a new customer, the archived record byte-identical with no consent, callback, review or submission on it');
 insert into got values ('w8', pg_temp.web('w8', 'Someone Else', '+15555550742', null, true, 'callback_request'));
 update got set v = v || jsonb_build_object('lead', (select s.customer_id from public.lead_submissions s where s.id = (v ->> 'submission_id')::uuid)) where k = 'w8';
-select pg_temp.check((select c.phone is null and c.email is null and c.notes like '%555%0742%' from public.customers c where c.id = pg_temp.lead_of('w8'))
+select pg_temp.check((select c.phone is null and c.email is null and c.notes not like '%555%0742%' from public.customers c where c.id = pg_temp.lead_of('w8'))
                      and not exists (select 1 from public.duplicate_reviews where customer_id = '0f100000-0000-0000-0000-0000000000cc' or incoming ->> 'duplicate_customer_id' = pg_temp.lead_of('w8')::text)
                      and not exists (select 1 from public.callbacks where public.zella_digits(contact_number) = public.zella_digits('+15555550742'))
                      and not exists (select 1 from public.contact_consents where status = 'opted_in' and (phone_digits = public.zella_digits('+15555550742') or customer_id = pg_temp.lead_of('w8')))
@@ -699,7 +699,7 @@ select pg_temp.check((select title = 'Possible duplicate: Zed Fox'
                      and (select title = 'Review before contacting: Someone Else'
                                  and body = 'This person previously asked not to be contacted. We saved the lead without their contact details and have not reached out. Please review before contacting them.'
                             from public.crm_tasks where customer_id = pg_temp.lead_of('w8') and kind = 'follow_up' and title like 'Review before contacting:%')
-                     and (select notes = 'Website form. Phone provided: +15555550742. This person previously asked not to be contacted. Please review before contacting them.'
+                     and (select notes = 'Website form. This person previously asked not to be contacted. Please review before contacting them.'
                             from public.customers where id = pg_temp.lead_of('w8'))
                      and (select notes = 'Website form. Phone provided: +15555550792. This may be an existing customer. Please see the duplicate review.'
                             from public.customers where id = pg_temp.lead_of('w12'))
@@ -886,5 +886,22 @@ end $$;
 select pg_temp.check((select bool_and(r = 'ok') from gx_r)
                      and (select bool_and(called = expect and (helper is null or called = (helper is distinct from 'opted_out'))) from gx_out),
                      'the callback gate''s reading agrees with the rule (ties both ways, number only, customer only, future-dated rows) and with zella_consent_latest (ARC-7)');
+-- a held lead keeps none of the typed details (CodeAnt P3 on #726; owner, D-248 "saved the lead without their contact
+-- details"): no phone or email in its metadata, no held callback, and its idempotency key is a business-salted hash,
+-- never the number (pseudonymous); the same held details again within 10 minutes still reuse the lead. Website and Meta
+insert into got values ('m8', pg_temp.meta('91000081', 'Held Meta', '+15555550761', 'yes'));
+update got set v = v || jsonb_build_object('lead', (v ->> 'customer_id')::uuid) where k = 'm8';
+insert into got values ('w9b', pg_temp.web('w9b', 'Any Body', '+15555550761', null, true, 'callback_request'));
+create function pg_temp.held_clean(p_lead uuid) returns boolean language sql as $$
+  select c.metadata -> 'form_lead' ->> 'held' = 'true' and not (c.metadata -> 'form_lead' ? 'callback')
+         and c.metadata -> 'form_lead' ->> 'phone_digits' is null and c.metadata -> 'form_lead' ->> 'email' is null
+         and c.metadata -> 'form_lead' ->> 'key' ~ '^[0-9a-f]{32}$' and c.metadata::text !~ '5555550(742|761)'
+    from public.customers c where c.id = p_lead;
+$$;
+select pg_temp.check(pg_temp.held_clean(pg_temp.lead_of('w8')) and pg_temp.held_clean(pg_temp.lead_of('w9')) and pg_temp.held_clean(pg_temp.lead_of('m8')),
+                     'a held lead''s metadata has no phone, email or callback payload, and its key is a hash (website and Meta)');
+select pg_temp.check((select v ->> 'ok' = 'true' and not v ? 'submission_id' from got where k = 'w9b')
+                     and exists (select 1 from public.lead_submissions where status = 'duplicate' and customer_id = pg_temp.lead_of('w9')),
+                     'the same held details again within 10 minutes reuse the held lead (a duplicate)');
 select 'ALL PASSED';
 rollback;

@@ -46,7 +46,7 @@ select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
 create temp table zella_form_lead_versions (sig text primary key, froms text[] not null, tos text[] not null, edits jsonb not null) on commit drop;
 insert into zella_form_lead_versions values
   ('public.zella_capture_web_lead(text,text,text,text,text,text,jsonb,boolean,text,text,text,text)',
-   array['9135680d4ed9bf46b4651320caf7b106'], array['414bddd47cdb4b8c1ce593e83cee98ec'],
+   array['9135680d4ed9bf46b4651320caf7b106'], array['373dff0194f92b5a2856e48ed3ee6df0'],
    jsonb_build_array(
      jsonb_build_array($w0$  v_digits text;
 begin$w0$, $x0$  v_digits text; v_review jsonb;   -- zella_form_lead_match: a typed phone or email already on file
@@ -87,15 +87,16 @@ begin$x0$),
       end if;
     end if;$w5$, $x5$        perform public.zella_notify(f.business_id, 'website_lead', 'New website enquiry', v_summary || ' (email only: ' || v_email || ')', case when v_urgent then 'urgent' else 'info' end, 'customers', v_cust);
       end if;
-    elsif v_kind <> 'newsletter_signup' and v_digits is not null then
-      -- zella_form_lead_match: the callback the form would have made, held on the lead for its review (owner, D-244)
+    elsif v_kind <> 'newsletter_signup' and v_digits is not null and not coalesce((v_review ->> 'held')::boolean, false) then
+      -- zella_form_lead_match: the callback the form would have made, held on the lead for its review (owner, D-244);
+      -- never on a held lead, which keeps no contact details (CodeAnt P3 on #726)
       update public.customers set metadata = jsonb_set(metadata, '{form_lead,callback}', jsonb_build_object('phone', v_phone, 'reason', v_reason,
                'priority', case when v_urgent then 'high' else 'normal' end, 'summary', v_summary,
                'automation', case when v_reason = 'new_lead' then 'new_lead_callback' else 'missed_call_follow_up' end))
        where id = v_cust and business_id = f.business_id;
     end if;$x5$))),
   ('public.zella_meta_capture_lead(uuid,jsonb,text)',
-   array['aaa1ee963b439f35899042b924081109'], array['e6110b3dec494b12cc9cdb74d82e4001'],
+   array['aaa1ee963b439f35899042b924081109'], array['93ec774bd2b5bce391403c2f151fdabc'],
    jsonb_build_array(
      jsonb_build_array($m0$  v_digits text; v_cust uuid;$m0$, $y0$  v_digits text; v_cust uuid; v_review jsonb;$y0$),
      jsonb_build_array($m1$  select m.customer_id into v_cust from public.zella_match_customer(e.business_id, v_phone, v_email) m where m.certainty = 'exact' limit 1;
@@ -125,8 +126,9 @@ begin$x0$),
                        $y2$  v_ok := (v_consent or c.call_consent_confirmed) and v_review is null;$y2$),
      jsonb_build_array($m3$    v_cb := public.zella_create_callback(e.business_id, v_phone, 'new_lead', 'normal', v_summary, null, v_cust, null, null, 'system', 'new_lead_callback');
   else$m3$, $y3$    v_cb := public.zella_create_callback(e.business_id, v_phone, 'new_lead', 'normal', v_summary, null, v_cust, null, null, 'system', 'new_lead_callback');
-  elsif v_review is not null and v_digits is not null and (v_consent or c.call_consent_confirmed) then
-    -- zella_form_lead_match: the callback the form would have made, held on the lead for its review (owner, D-244)
+  elsif v_review is not null and v_digits is not null and (v_consent or c.call_consent_confirmed) and not coalesce((v_review ->> 'held')::boolean, false) then
+    -- zella_form_lead_match: the callback the form would have made, held on the lead for its review (owner, D-244);
+    -- never on a held lead, which keeps no contact details (CodeAnt P3 on #726)
     update public.customers set metadata = jsonb_set(metadata, '{form_lead,callback}', jsonb_build_object('phone', v_phone, 'reason', 'new_lead',
              'priority', 'normal', 'summary', v_summary, 'automation', 'new_lead_callback'))
      where id = v_cust and business_id = e.business_id;
@@ -155,7 +157,7 @@ begin
     end if;
   end loop;
   if (to_regprocedure('public.zella_form_lead_review(uuid,text,text,text,text,text,text,jsonb,jsonb)') is not null
-      and md5(pg_get_functiondef(to_regprocedure('public.zella_form_lead_review(uuid,text,text,text,text,text,text,jsonb,jsonb)'))) <> '0cefb30d23e895477d903e91e10b64ae')
+      and md5(pg_get_functiondef(to_regprocedure('public.zella_form_lead_review(uuid,text,text,text,text,text,text,jsonb,jsonb)'))) <> '460fd2f62c3d2413fab7782a5bec1cb9')
      or (to_regprocedure('public.zella_form_consent_confirm_trg()') is not null
       and md5(pg_get_functiondef(to_regprocedure('public.zella_form_consent_confirm_trg()'))) <> '9f68eeca988ca72f23c5a29f489a7c1f')
      or exists (select 1 from pg_trigger where tgrelid = 'public.duplicate_reviews'::regclass and tgname = 'zella_form_consent_confirm'
@@ -224,10 +226,12 @@ begin
     if not v_held then return null; end if;
   end if;
   -- the same details again within 10 minutes are a duplicate of the lead the first made, whatever became of its review:
-  -- the lead carries an idempotency key (the business's normalized phone and email), unique per business
+  -- the lead carries an idempotency key (a business-salted hash of the normalized phone and email), unique per business
   -- (customers_form_lead_key_idx; DB-8). A key older than 10 minutes is released first, so a later submission makes
   -- a lead of its own; the insert below claims the key, and a concurrent one waits for it and reuses that lead
-  v_key := coalesce(v_digits, '') || '|' || coalesce(v_email, '');
+  -- the key is a business-salted hash of the details (pseudonymous: the same details in the same business give the
+  -- same key), never the number itself (CodeAnt P3 on #726)
+  v_key := md5(p_business_id::text || '|' || coalesce(v_digits, '') || '|' || coalesce(v_email, ''));
   update public.customers set metadata = metadata #- '{form_lead,key}'
    where business_id = p_business_id and (metadata -> 'form_lead') ? 'key' and (metadata -> 'form_lead') ->> 'key' = v_key   -- the key index
      and created_at <= now() - interval '10 minutes';
@@ -240,10 +244,13 @@ begin
   -- customer whose they are still matches alone and is never contacted because of this form
   insert into public.customers (business_id, first_name, last_name, status, source, lead_stage, notes, metadata)
   values (p_business_id, left(coalesce(v_first, p_default_name), 80), left(v_last, 80), 'active', p_source, 'new',
-          p_label || '.' || v_given || case when v_held
+          p_label || '.' || case when v_held then '' else v_given end || case when v_held
             then ' This person previously asked not to be contacted. Please review before contacting them.'
             else ' This may be an existing customer. Please see the duplicate review.' end,
-          jsonb_build_object('form_lead', jsonb_build_object('phone_digits', v_digits, 'email', v_email, 'at', now(), 'held', v_held, 'key', v_key))
+          -- a held lead keeps none of the typed details: not in its notes, metadata or a callback (owner, D-248: "saved
+          -- the lead without their contact details"; CodeAnt P3 on #726)
+          jsonb_build_object('form_lead', jsonb_build_object('phone_digits', case when not v_held then v_digits end,
+                                                             'email', case when not v_held then v_email end, 'at', now(), 'held', v_held, 'key', v_key))
           || case when jsonb_array_length(coalesce(p_consent, '[]'::jsonb)) > 0 and not v_held then   -- a held lead keeps none
                jsonb_build_object('form_consent', jsonb_build_object('status', 'pending', 'channels', p_consent, 'phone', left(btrim(p_phone), 40),
                                   'email', v_email, 'evidence', coalesce(p_evidence, '{}'::jsonb)))

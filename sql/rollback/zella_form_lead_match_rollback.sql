@@ -20,10 +20,10 @@ do $$
 declare
   trg constant text := 'CREATE TRIGGER zella_form_consent_confirm AFTER UPDATE OF status ON public.duplicate_reviews FOR EACH ROW EXECUTE FUNCTION zella_form_consent_confirm_trg()';
   fns constant jsonb := jsonb_build_array(
-    jsonb_build_array('public.zella_capture_web_lead(text,text,text,text,text,text,jsonb,boolean,text,text,text,text)', '9135680d4ed9bf46b4651320caf7b106', '414bddd47cdb4b8c1ce593e83cee98ec'),
-    jsonb_build_array('public.zella_meta_capture_lead(uuid,jsonb,text)', 'aaa1ee963b439f35899042b924081109', 'e6110b3dec494b12cc9cdb74d82e4001'));
+    jsonb_build_array('public.zella_capture_web_lead(text,text,text,text,text,text,jsonb,boolean,text,text,text,text)', '9135680d4ed9bf46b4651320caf7b106', '373dff0194f92b5a2856e48ed3ee6df0'),
+    jsonb_build_array('public.zella_meta_capture_lead(uuid,jsonb,text)', 'aaa1ee963b439f35899042b924081109', '93ec774bd2b5bce391403c2f151fdabc'));
   news constant jsonb := jsonb_build_array(
-    jsonb_build_array('public.zella_form_lead_review(uuid,text,text,text,text,text,text,jsonb,jsonb)', '0cefb30d23e895477d903e91e10b64ae'),
+    jsonb_build_array('public.zella_form_lead_review(uuid,text,text,text,text,text,text,jsonb,jsonb)', '460fd2f62c3d2413fab7782a5bec1cb9'),
     jsonb_build_array('public.zella_form_consent_confirm_trg()', '9f68eeca988ca72f23c5a29f489a7c1f'),
     jsonb_build_array('public.zella_form_detail_blocked(uuid,text,text,text,text)', '40092415df67261f5d9aae0db212250b'));
   keyidx constant text := 'CREATE UNIQUE INDEX customers_form_lead_key_idx ON public.customers USING btree (business_id, (((metadata -> ''form_lead''::text) ->> ''key''::text))) WHERE ((metadata -> ''form_lead''::text) ? ''key''::text)';
