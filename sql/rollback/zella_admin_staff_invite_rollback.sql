@@ -1,5 +1,6 @@
 -- Zella Voice: undo sql/zella_admin_staff_invite.sql exactly (#169 rebuild R8): drops zella_admin_staff_invite,
--- zella_admin_staff_invite_finalize and the index business_invitations_one_open_staff, and puts production's
+-- zella_admin_staff_invite_finalize and the index business_invitations_one_open_staff (and the reasons table's row in
+-- payment_stop_tables with the table; the list itself only when this file made it), and puts production's
 -- zella_team_capacity_trg back exactly. Every invitation and audit row
 -- is kept (DB-4): an invitation made while it was applied stays as it is and can still be accepted, cancelled or sent
 -- again from the business app. Roll back sql/zella_admin_staff_invite_manage.sql first (its functions use the index's
@@ -50,6 +51,16 @@ do $$ begin
       raise notice 'staff_invitation_admin_reasons kept: it holds reasons (DB-4)';
     else
       drop table public.staff_invitation_admin_reasons;
+    end if;
+  end if;
+  -- the failed payment stop's list: the reasons table's row goes with the table (kept while the table is), and the list
+  -- itself only when this file made it: empty and #676's guard not there (#676 keeps it otherwise)
+  if to_regclass('public.payment_stop_tables') is not null then
+    if to_regclass('public.staff_invitation_admin_reasons') is null then
+      delete from public.payment_stop_tables where table_name = 'staff_invitation_admin_reasons';
+    end if;
+    if to_regprocedure('public.zella_payment_stop_guard()') is null and not exists (select 1 from public.payment_stop_tables) then
+      drop table public.payment_stop_tables;
     end if;
   end if;
 end $$;

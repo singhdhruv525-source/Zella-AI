@@ -735,7 +735,10 @@ turns the stop on.
    the list in a reviewed change first. Two such tables are known: `concurrent_call_limit_reasons`
    (`sql/zella_calls_at_same_time.sql`, #287) and `staff_invitation_admin_reasons` (#705). Both are written only by
    Zella Voice owners through a server function, so each is added as
-   `('<table>', false, 'Zella Voice platform data')`, not guarded, in whichever order they are applied. Verify: `select count(*) from pg_trigger where tgname =
+   `('<table>', false, 'Zella Voice platform data')`, not guarded, in whichever order they are applied.
+   `sql/zella_admin_staff_invite.sql` (#705) adds its own row itself, making the list (empty, in this file's shape) if
+   this file isn't applied yet, so the two apply in either order and this file can run again
+   (`tests/admin_staff_invite/apply_order.sh`). Verify: `select count(*) from pg_trigger where tgname =
    'zella_payment_stop_guard';` gives 89. It also changes `zella_invite_email_gate` (`7bb7a7f7…` to `c39bee09…`,
    archived first), so no invitation email goes out while the business is stopped: **apply
    `sql/zella_invite_email_gate.sql` first** (otherwise `VERSION_MISMATCH`, nothing changes).

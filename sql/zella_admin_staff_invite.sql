@@ -31,6 +31,9 @@
 --   4. zella_team_capacity_trg (the seat check every invitation insert runs, the business app's included) holds the
 --      business row before it counts, so every writer takes a business's seats one at a time (DB-9; CodeAnt on #705).
 --      md5 guarded against production's version; the rollback puts production's back exactly.
+--   5. staff_invitation_admin_reasons is listed in the failed payment stop's payment_stop_tables (#676, D-124) as not
+--      guarded, ('staff_invitation_admin_reasons', false, 'Zella Voice platform data'); the list is made, empty and in
+--      #676's shape, if #676 isn't applied yet, so the two files apply in either order.
 --   3. The unique index business_invitations_one_open_staff: one open (pending or sent) staff invitation per business
 --      and email, for every writer, the business app included (DB-8: a unique key, never only check then insert). If
 --      open duplicates already exist the file stops with OPEN_DUPLICATES and how many, changing nothing: a person
@@ -146,6 +149,30 @@ do $$ begin
 end $$;
 comment on table public.staff_invitation_admin_reasons is
   'Reasons Zella Voice admins give for staff invitations from the admin business page (TEN-9): read only through zella_admin_staff_invitation_reasons';
+
+-- the failed payment stop's list of tables (sql/zella_payment_stop_writes.sql, #676; D-124): the reasons table is
+-- written only by Zella Voice staff through a server function, so it is listed as not guarded (DEPLOY_ORDER, R12b
+-- step 2). The list is made here, empty and exactly as #676 makes it, when #676 isn't applied yet, so either file can go
+-- first and #676 can run again; #676 keeps it. A list of another shape stops this file (VERSION_MISMATCH).
+do $$ begin
+  if to_regclass('public.payment_stop_tables') is not null
+     and (select string_agg(a.attname || ':' || format_type(a.atttypid, a.atttypmod) || ':' || a.attnotnull, ',' order by a.attnum)
+            from pg_attribute a where a.attrelid = to_regclass('public.payment_stop_tables') and a.attnum > 0 and not a.attisdropped)
+         is distinct from 'table_name:text:true,guarded:boolean:true,why:text:true' then
+    raise exception 'VERSION_MISMATCH: a different payment_stop_tables already exists';
+  end if;
+end $$;
+create table if not exists public.payment_stop_tables (
+  table_name text primary key,
+  guarded boolean not null,
+  why text not null
+);
+alter table public.payment_stop_tables enable row level security;
+revoke all on table public.payment_stop_tables from public, anon, authenticated, service_role;
+grant select on table public.payment_stop_tables to service_role;
+insert into public.payment_stop_tables (table_name, guarded, why)
+values ('staff_invitation_admin_reasons', false, 'Zella Voice platform data')
+on conflict (table_name) do nothing;
 
 create or replace function public.zella_admin_staff_invite(p_actor uuid, p_business uuid, p_email text, p_name text, p_role text, p_reason text)
 returns jsonb language plpgsql security definer set search_path = public as $$
