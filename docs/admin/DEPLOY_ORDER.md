@@ -554,8 +554,9 @@ customer erasure, and every erasure request, fails with a not-null violation and
 10. `sql/zella_export_file_purge.sql`, after step 9, then the `business-export` edge function (it now also runs
     `purge.ts`). Deletes the stored files of expired, failed and erased business exports, which nothing deleted
     before (PRV-4): a database queue (`export_file_purges`) with a batch limit, legal holds skipped, retries with a
-    growing delay, an alert after 10 failures and an audit record per export. The worker deletes only the paths the
-    database hands it. The switch `export_file_purge_live` is added off; the owner turns it on, one step at a time
+    growing delay, an alert after 10 failures (abandoned claims count) and an audit record per export. The worker
+    deletes only the paths the database hands it, and only after the dispatch step (under the legal hold lock) says
+    `go`; a hold placed after that raises an urgent alert. A deleted business's exports are purged too. The switch `export_file_purge_live` is added off; the owner turns it on, one step at a time
     (NN-3). Until then the worker only reads how many exports are due. Rollback: refused while the switch is on.
 
 Not erased by steps 5 to 10 (follow-ups for the owner):

@@ -93,7 +93,7 @@ begin
   -- a failure: retried later with a growing delay; after 10 failures an alert, and no more tries
   if public.zella_export_files_purge_result((f ->> 'job')::uuid, (f ->> 'token')::uuid, false, 'storage said no') <> 'failed' then raise exception 'TEST_FAIL: failure'; end if;
   if (select next_attempt_at from public.export_file_purges where job_id = (f ->> 'job')::uuid) <= now() then raise exception 'TEST_FAIL: no delay after a failure'; end if;
-  update public.export_file_purges set attempts = 9, next_attempt_at = now() - interval '1 minute' where job_id = (f ->> 'job')::uuid;
+  update public.export_file_purges set failures = 9, next_attempt_at = now() - interval '1 minute' where job_id = (f ->> 'job')::uuid;
   f := (select x from jsonb_array_elements(public.zella_export_files_purge_claim(10) -> 'items') x where x ->> 'job' = f ->> 'job');
   perform public.zella_export_files_purge_result((f ->> 'job')::uuid, (f ->> 'token')::uuid, false, 'storage said no');
   if not exists (select 1 from public.platform_alerts where kind = 'export_file_purge_failed') then raise exception 'TEST_FAIL: no alert after 10 failures'; end if;

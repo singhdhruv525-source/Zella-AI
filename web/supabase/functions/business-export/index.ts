@@ -16,14 +16,16 @@ export async function handle(req: Request): Promise<Response> {
   if (req.headers.get("authorization") !== `Bearer ${server}`) return json({ ok: false, error: "server_only" }, 403);
   const headers = { apikey: server, Authorization: `Bearer ${server}` };
   const enc = (p: string) => p.split("/").map(encodeURIComponent).join("/");
+  const rpc = async (fn: string, args: Record<string, unknown>) => {
+    const r = await fetch(`${base}/rest/v1/rpc/${fn}`, { method: "POST", headers: { ...headers, "Content-Type": "application/json" }, body: JSON.stringify(args), signal: AbortSignal.timeout(TIMEOUT_MS) });
+    const text = await r.text();
+    if (!r.ok) return { data: null, error: { message: text.slice(0, 300) } };
+    return { data: text ? JSON.parse(text) : null, error: null };
+  };
+  // the export and the purge are independent: one failing never stops the other (each owns its own retries)
+  let result: Awaited<ReturnType<typeof runExport>> | null = null;
   try {
-    const rpc = async (fn: string, args: Record<string, unknown>) => {
-      const r = await fetch(`${base}/rest/v1/rpc/${fn}`, { method: "POST", headers: { ...headers, "Content-Type": "application/json" }, body: JSON.stringify(args), signal: AbortSignal.timeout(TIMEOUT_MS) });
-      const text = await r.text();
-      if (!r.ok) return { data: null, error: { message: text.slice(0, 300) } };
-      return { data: text ? JSON.parse(text) : null, error: null };
-    };
-    const result = await runExport({
+    result = await runExport({
       rpc,
       async upload(path, body, contentType) {
         const r = await fetch(`${base}/storage/v1/object/business-exports/${enc(path)}`, { method: "POST", headers: { ...headers, "Content-Type": contentType, "x-upsert": "true" }, body: body as BodyInit, signal: AbortSignal.timeout(TIMEOUT_MS) });
@@ -37,8 +39,11 @@ export async function handle(req: Request): Promise<Response> {
         return { body: new Uint8Array(await r.arrayBuffer()), type: r.headers.get("content-type") ?? "application/octet-stream" };
       },
     });
-    // then the stored files of ended exports (purge.ts), only while the owner's switch export_file_purge_live is on
-    const purge = await runPurge({
+  } catch { result = null; }
+  // then the stored files of ended exports (purge.ts), only while the owner's switch export_file_purge_live is on
+  let purge: Awaited<ReturnType<typeof runPurge>> | null = null;
+  try {
+    purge = await runPurge({
       rpc,
       async remove(paths) {
         const r = await fetch(`${base}/storage/v1/object/business-exports`, { method: "DELETE", headers: { ...headers, "Content-Type": "application/json" }, body: JSON.stringify({ prefixes: paths }), signal: AbortSignal.timeout(TIMEOUT_MS) });
@@ -46,10 +51,10 @@ export async function handle(req: Request): Promise<Response> {
         return r.ok;
       },
     });
-    return json({ ok: true, ...result, purge }, 200);
-  } catch {
-    return json({ ok: false, error: "try_again" }, 503);
-  }
+  } catch { purge = null; }
+  if (result && purge) return json({ ok: true, ...result, purge }, 200);
+  // either part failed: try again later (no internals, SEC-14); the part that ran says what it did
+  return json({ ok: false, error: "try_again", ...(result ? { export: result } : {}), ...(purge ? { purge } : {}) }, 503);
 }
 
 if (import.meta.main) Deno.serve(handle);
