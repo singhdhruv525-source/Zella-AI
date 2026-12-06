@@ -21,6 +21,25 @@ fp() { "${P[@]}" -f "$REPO/sql/live/fingerprint.sql" | md5sum | cut -c1-32; }
 con() { "${P[@]}" -c "select pg_get_constraintdef(oid) from pg_constraint where conname = 'appointment_reminders_status_check'"; }
 rollback() { "$REPO/sql/rollback/run.sh" "$RB" -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d "$DB" -q 2>&1; }
 
+# each guarded object, missing (CodeAnt and the tenant review on #677): a deliberate answer for each, never a guess.
+# The apply needs production's constraint, index and messaging overview (missing: VERSION_MISMATCH, nothing changes);
+# the rollback treats any of them, or the function archive, missing as a change since the file (ROLLBACK_DRIFT, nothing
+# changes; it never recreates what someone removed). The two functions the file makes may be missing on both sides.
+CONDEF=""; IDXDEF=""
+take_con() { CONDEF=$(con | sed -E 's/^CHECK \((.*)\)$/\1/'); "${P[@]}" -c "alter table public.appointment_reminders drop constraint appointment_reminders_status_check" > /dev/null; }
+put_con() { "${P[@]}" -c "alter table public.appointment_reminders add constraint appointment_reminders_status_check check ($CONDEF)" > /dev/null; }
+take_idx() { IDXDEF=$("${P[@]}" -c "select pg_get_indexdef('public.appointment_reminders_one_live_idx'::regclass)"); "${P[@]}" -c "drop index public.appointment_reminders_one_live_idx" > /dev/null; }
+put_idx() { "${P[@]}" -c "$IDXDEF" > /dev/null; }
+take_ov() { "${P[@]}" -c "alter function public.zella_admin_messaging_overview(timestamptz,timestamptz) rename to zella_admin_messaging_overview_away" > /dev/null; }
+put_ov() { "${P[@]}" -c "alter function public.zella_admin_messaging_overview_away(timestamptz,timestamptz) rename to zella_admin_messaging_overview" > /dev/null; }
+missing_case() { # side (apply|rollback), object, code
+  local side=$1 obj=$2 want=$3 st out; "take_$obj"; st=$(fp)
+  if [ "$side" = apply ]; then out=$("${P[@]}" -f "$F" 2>&1); else out=$(rollback); fi
+  echo "$out" | grep -q "$want: .*missing" && [ "$(fp)" = "$st" ] \
+    && ok "$side with the $obj missing: refused ($want, missing), nothing changes" || bad "$side with the $obj missing: $(echo "$out" | grep -m1 -E 'ERROR|PASS' || echo 'ran')"
+  "put_$obj"
+}
+
 "${P[@]}" -f "$HERE/test.sql" > /dev/null 2>&1 && bad "test.sql passed without the file" || ok "test.sql fails without the file"
 before=$(fp); before_con=$(con)
 # a constraint by that name that isn't production's: the file stops, nothing changes
@@ -46,6 +65,8 @@ ovdef=$("${P[@]}" -c "select pg_get_functiondef('$OV'::regprocedure)")
 od=$(fp); out=$("${P[@]}" -f "$F" 2>&1)
 echo "$out" | grep -q VERSION_MISMATCH && [ "$(fp)" = "$od" ] && ok "a messaging overview that isn't production's is refused (VERSION_MISMATCH), nothing changes" || bad "overview guard: $out"
 printf '%s;\n' "$ovdef" | "${P[@]}" -f - > /dev/null; [ "$(fp)" = "$before" ] || bad "could not restore the overview"
+for o in con idx ov; do missing_case apply $o VERSION_MISMATCH; done
+[ "$(fp)" = "$before" ] || bad "could not restore production's objects after the missing cases"
 "${P[@]}" -f "$F" > /dev/null && "${P[@]}" -f "$F" > /dev/null && ok "applies twice" || bad "apply: $("${P[@]}" -f "$F" 2>&1 | grep -m1 ERROR)"
 out=$("${P[@]}" -f "$HERE/test.sql" 2>&1); n=$(echo "$out" | grep -c 'NOTICE:  PASS')
 [ "$n" = 16 ] && ! echo "$out" | grep -q FAIL && ok "test.sql: 16 checks pass (hold and alert, second hold, envelope, sweep, claim, reconcile access and not sent, resend, sent, email refused, started appointment never queued again, replan beside an unknown reminder, reconcile replans for the current time, catch-up reads only its business's templates, a reminder in flight blocks the catch-up, overview, grants)" || bad "test.sql: $(echo "$out" | grep -m1 -E 'FAIL|ERROR')"
@@ -71,6 +92,11 @@ echo "$out" | grep -q "ROLLBACK_DRIFT: appointment_reminders_status_check" && [ 
 "${P[@]}" -c "alter table public.appointment_reminders drop constraint appointment_reminders_status_check" \
   -c "alter table public.appointment_reminders add constraint appointment_reminders_status_check check ($(echo "$NEWCON" | sed -E 's/^CHECK \((.*)\)$/\1/'))" > /dev/null
 [ "$(con)" = "$NEWCON" ] || bad "could not put this file's constraint back"
+
+for o in con idx ov; do missing_case rollback $o ROLLBACK_DRIFT; done
+"${P[@]}" -c "alter table public.zella_function_archive rename to zella_function_archive_away" > /dev/null; st=$(fp); out=$(rollback)
+echo "$out" | grep -q "ROLLBACK_DRIFT: .*missing" && [ "$(fp)" = "$st" ] && ok "rollback with the function archive missing: refused (ROLLBACK_DRIFT, missing), nothing changes" || bad "rollback with the archive missing: $(echo "$out" | grep -m1 ERROR || echo ran)"
+"${P[@]}" -c "alter table public.zella_function_archive_away rename to zella_function_archive" > /dev/null
 
 # the rollback refuses a changed function and changes nothing
 "${P[@]}" -c "create or replace function public.zella_hold_reminder(p_reminder_id uuid, p_business_id uuid, p_claim_token text, p_reason text) returns text language sql as \$\$ select 'x' \$\$" > /dev/null

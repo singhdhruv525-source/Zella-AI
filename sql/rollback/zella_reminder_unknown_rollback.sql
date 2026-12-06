@@ -13,6 +13,22 @@ select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
 do $$
 declare f regprocedure := to_regprocedure('public.zella_hold_reminder(uuid,uuid,text,text)');
 begin
+  -- missing objects, each a deliberate answer (tenant review on #677): the status constraint, the live index, the
+  -- messaging overview and the function archive are there after the file (and after this rollback); one missing was
+  -- removed by something since, which this rollback never recreates over: refused, nothing changes. The two functions
+  -- the file made may be missing (a second run of this rollback).
+  if to_regclass('public.zella_function_archive') is null then
+    raise exception 'ROLLBACK_DRIFT: zella_function_archive is missing; nothing changed';
+  end if;
+  if to_regprocedure('public.zella_admin_messaging_overview(timestamptz,timestamptz)') is null then
+    raise exception 'ROLLBACK_DRIFT: zella_admin_messaging_overview is missing; nothing changed';
+  end if;
+  if to_regclass('public.appointment_reminders_one_live_idx') is null then
+    raise exception 'ROLLBACK_DRIFT: appointment_reminders_one_live_idx is missing; nothing changed';
+  end if;
+  if not exists (select 1 from pg_constraint c where c.conrelid = 'public.appointment_reminders'::regclass and c.conname = 'appointment_reminders_status_check') then
+    raise exception 'ROLLBACK_DRIFT: appointment_reminders_status_check is missing; nothing changed';
+  end if;
   if f is not null and md5(pg_get_functiondef(f)) <> '4e79415c5342acb84ab4b112f45b7a6d' then
     raise exception 'ROLLBACK_DRIFT: zella_hold_reminder has changed since zella_reminder_unknown.sql';
   end if;

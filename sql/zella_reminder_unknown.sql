@@ -40,7 +40,8 @@
 -- DEPENDS ON: sql/zella_envelope_reminders.sql (claim_token_hash); zella_platform_alert, zella_admin_can,
 --   zella_mfa_satisfied, zella_function_archive (production).
 -- VERSION GUARD (DB-3): the status constraint and the live index must be production's or this file's; the function absent or this file's
---   (md5). Otherwise VERSION_MISMATCH and nothing changes. Read committed only, under the schema change lock. Safe to run
+--   (md5). Otherwise VERSION_MISMATCH and nothing changes. Missing: the constraint, the live index or the messaging
+--   overview is VERSION_MISMATCH ("missing", production has them); the two functions this file makes may be missing. Read committed only, under the schema change lock. Safe to run
 --   twice (DB-2).
 -- WHO CAN DO WHAT AFTER: only the service role (the SMS Sender) holds a reminder; only a Zella Voice admin with
 --   comms.manage and two step sign in reconciles one; signed in business members and anon can do neither.
@@ -66,6 +67,18 @@ begin
   if to_regclass('public.appointment_reminders') is null or to_regprocedure('public.zella_platform_alert(text,text,text,text,uuid,text,jsonb)') is null
      or not exists (select 1 from pg_attribute where attrelid = 'public.appointment_reminders'::regclass and attname = 'claim_token_hash' and not attisdropped) then
     raise exception 'VERSION_MISMATCH: apply sql/zella_envelope_reminders.sql first (appointment_reminders.claim_token_hash, zella_platform_alert)';
+  end if;
+  -- missing objects, each a deliberate answer (tenant review on #677): the constraint, the live index and the messaging
+  -- overview this file changes must be there (production has them); missing is a state this file was not written for.
+  -- zella_hold_reminder and zella_reminder_reconcile may be missing: this file makes them.
+  if v_con is null then
+    raise exception 'VERSION_MISMATCH: appointment_reminders_status_check is missing (production has it); nothing changed';
+  end if;
+  if to_regclass('public.appointment_reminders_one_live_idx') is null then
+    raise exception 'VERSION_MISMATCH: appointment_reminders_one_live_idx is missing (production has it); nothing changed';
+  end if;
+  if to_regprocedure('public.zella_admin_messaging_overview(timestamptz,timestamptz)') is null then
+    raise exception 'VERSION_MISMATCH: zella_admin_messaging_overview is missing (production has it); nothing changed';
   end if;
   if v_con is distinct from 'CHECK ((status = ANY (ARRAY[''pending''::text, ''sending''::text, ''sent''::text, ''failed''::text, ''cancelled''::text, ''skipped''::text])))'
      and v_con is distinct from 'CHECK ((status = ANY (ARRAY[''pending''::text, ''sending''::text, ''sent''::text, ''failed''::text, ''cancelled''::text, ''skipped''::text, ''unknown''::text])))' then
