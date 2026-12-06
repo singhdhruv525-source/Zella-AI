@@ -1,0 +1,113 @@
+#!/usr/bin/env bash
+# sql/zella_sms_stop_line.sql (owner decision D-245) on ISOLATED copies of production's database (tests/lib/build_live.sh),
+# never production (QA-1). Made up data (SEC-4); nothing is sent (NN-3). Checks:
+#   - the behavior file (behavior.sql) fails on production as it is and passes after the file;
+#   - read committed only; applies twice; grants and owners of the five functions unchanged; the new functions callable
+#     by nobody but the database owner; the new table server only;
+#   - two inbox replies at the same moment to one number add the line once;
+#   - drift stops the file and the rollback; the rollback refuses a drifted, missing or mixed state, changing nothing;
+#   - the rollback restores production's structure exactly, twice; the finding is back; the file applies again;
+#   - the failed payment stop (#676) in either order: its list keeps its rows and this table's, and the rollback removes
+#     only this file's row.
+#   ZTEST_DB (default zsst_$$) and ZPG_TEMPLATE (default zlive) choose the names; every database made here is dropped.
+set -u
+REPO="$(cd "$(dirname "$0")/../.." && pwd)"; HERE="$REPO/tests/sms_stop_line"
+export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}
+DB=${ZTEST_DB:-zsst_$$}
+. "$REPO/tests/lib/isolated_guard.sh"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB" || exit 1
+P=(psql -X -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1)
+M="$REPO/sql/zella_sms_stop_line.sql"; R="$REPO/sql/rollback/zella_sms_stop_line_rollback.sql"
+fails=0; passes=0; ok() { echo "PASS $*"; passes=$((passes + 1)); }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }
+made=()
+cleanup() { for d in "${made[@]}"; do "${P[@]}" -d postgres -c "drop database if exists \"$d\" with (force)" > /dev/null 2>&1; done; }
+trap cleanup EXIT
+err() { "${P[@]}" -d "$1" -f "$2" 2>&1 | sed -nE 's/^.*ERROR: +([A-Z_]+):.*/\1/p; t; s/^.*ERROR: .*/ERROR/p' | head -1; }
+q() { "${P[@]}" -d "$1" -c "$2" 2>&1 | tail -1; }
+fp() { "${P[@]}" -d "$1" -f "$REPO/sql/live/fingerprint.sql" | md5sum; }
+behavior() { "${P[@]}" -d "$1" -f "$HERE/behavior.sql" 2>&1 | grep -E '^ALL PASSED$|FAILED|ERROR' | head -1; }
+fresh() { zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$1" || exit 1; made+=("$1"); "$REPO/tests/lib/build_live.sh" "$1" > /dev/null || { bad "build $1"; return 1; }; }
+chain() { local d=$1; shift; for f in "$@"; do e=$(err "$d" "$f"); [ -z "$e" ] || { echo "$(basename "$f"):$e"; return; }; done; }
+FNS="'public.zella_save_template(uuid,text,text,text,text,text)'::regprocedure, 'public.zella_admin_template_save(uuid,text,text,text)'::regprocedure,
+     'public.zella_admin_template_create(text,text,uuid,text,text,text,text)'::regprocedure, 'public.zella_inbox_reply(uuid,text,text)'::regprocedure,
+     'public.zella_resolve_template(uuid,text,text,text)'::regprocedure"
+acl="select string_agg(p.proname || ':' || coalesce(p.proacl::text, '') || ':' || p.proowner::regrole::text, ',' order by p.proname) from pg_proc p where p.oid in ($FNS)"
+
+fresh "$DB" || exit 1
+before=$(fp "$DB"); before_acl=$(q "$DB" "$acl")
+case "$(behavior "$DB")" in *ERROR*|*FAILED*) ok "the behavior fails on production as it is (a text template saves without a stop line)";; *) bad "the behavior didn't fail without the file";; esac
+[ "$("${P[@]}" -d "$DB" -c 'set default_transaction_isolation = serializable' -f "$M" 2>&1 | sed -nE 's/^.*ERROR: +([A-Z_]+):.*/\1/p' | head -1)" = "ISOLATION_REQUIRED" ] \
+  && [ "$(fp "$DB")" = "$before" ] && ok "refuses outside read committed, changing nothing" || bad "isolation guard"
+[ "$(err "$DB" "$M")" = "" ] && ok "applies on production's state" || bad "apply: $("${P[@]}" -d "$DB" -f "$M" 2>&1 | grep -m1 ERROR)"
+after=$(fp "$DB")
+[ "$(err "$DB" "$M")" = "" ] && [ "$(fp "$DB")" = "$after" ] && ok "applies twice; the second run changes nothing (DB-2)" || bad "second apply"
+[ "$(q "$DB" "$acl")" = "$before_acl" ] && ok "grants and owners of the five functions unchanged" || bad "grants changed"
+[ "$(q "$DB" "select bool_or(has_function_privilege(r, f, 'execute')) or bool_or(has_table_privilege(r, 'public.zella_sms_stop_line_days', 'select'))
+        from unnest(array['anon', 'authenticated', 'service_role']) r, unnest(array['public.zella_sms_has_stop_line(text,text)', 'public.zella_sms_stop_line(text)']) f")" = f ] \
+  && [ "$(q "$DB" "select relrowsecurity from pg_class where oid = 'public.zella_sms_stop_line_days'::regclass")" = t ] \
+  && ok "the new functions and table are server only" || bad "new grants"
+case "$(behavior "$DB")" in "ALL PASSED") ok "behavior: $("${P[@]}" -d "$DB" -f "$HERE/behavior.sql" 2>&1 | grep -c '^PASS ') checks pass";; *) bad "behavior: $(behavior "$DB")";; esac
+
+# two inbox replies at the same moment to one number: the line once (the day's row decides, race-free)
+Z=05710000-0000-0000-0000-0000000000
+q "$DB" "insert into public.businesses (id, name, timezone, is_active, onboarding_status) values ('${Z}a1', 'Race', 'UTC', true, 'active');
+  insert into auth.users (id, email, email_confirmed_at) values ('${Z}e1', 'owner@stoprace.test', now());
+  insert into public.profiles (id) values ('${Z}e1') on conflict do nothing;
+  insert into public.business_members (business_id, user_id, role, status) values ('${Z}a1', '${Z}e1', 'owner', 'active');
+  insert into public.customers (id, business_id, first_name, phone) values ('${Z}c1', '${Z}a1', 'Ana', '+15555550799');
+  insert into public.conversations (id, business_id, channel, customer_id) values ('${Z}d1', '${Z}a1', 'sms', '${Z}c1')" > /dev/null
+rep() { echo "select set_config('request.jwt.claims', '{\"sub\":\"${Z}e1\",\"role\":\"authenticated\",\"aal\":\"aal2\"}', true); set local role authenticated; select public.zella_inbox_reply('${Z}d1', '$1');"; }
+( "${P[@]}" -d "$DB" -c "begin" -c "$(rep 'First at once')" -c "select pg_sleep(1.5)" -c "commit" > /dev/null 2>&1 ) & h=$!
+sleep 0.5
+"${P[@]}" -d "$DB" -c "begin" -c "$(rep 'Second at once')" -c "commit" > /dev/null 2>&1
+wait $h
+[ "$(q "$DB" "select count(*) filter (where message_body like '%Reply STOP to opt out.') || ':' || count(*) from public.sms_messages where conversation_id = '${Z}d1'")" = "1:2" ] \
+  && ok "two inbox replies at the same moment to one number: the line is added once" || bad "reply race: $(q "$DB" "select string_agg(message_body, ' | ') from public.sms_messages where conversation_id = '${Z}d1'")"
+q "$DB" "delete from public.conversation_messages where conversation_id = '${Z}d1'; delete from public.sms_messages where business_id = '${Z}a1';
+  delete from public.zella_sms_stop_line_days where business_id = '${Z}a1'; delete from public.conversations where business_id = '${Z}a1';
+  delete from public.customers where business_id = '${Z}a1'; delete from public.business_members where business_id = '${Z}a1';
+  delete from public.audit_logs where business_id = '${Z}a1'; delete from public.businesses where id = '${Z}a1'" > /dev/null
+[ "$(fp "$DB")" = "$after" ] || bad "the race's rows weren't cleaned up"
+
+# drift: the file and the rollback refuse a changed function, changing nothing; the rollback refuses each drifted,
+# missing or mixed state too
+ST="'public.zella_save_template(uuid,text,text,text,text,text)'::regprocedure"
+def=$("${P[@]}" -d "$DB" -c "select pg_get_functiondef($ST)")
+q "$DB" "do \$\$ begin execute regexp_replace(pg_get_functiondef($ST), 'begin', 'begin perform 1;'); end \$\$" > /dev/null
+drift=$(fp "$DB")
+[ "$(err "$DB" "$M")" = "VERSION_MISMATCH" ] && [ "$(err "$DB" "$R")" = "ROLLBACK_DRIFT" ] && [ "$(fp "$DB")" = "$drift" ] \
+  && ok "a changed zella_save_template stops the file (VERSION_MISMATCH) and the rollback (ROLLBACK_DRIFT), changing nothing" || bad "drift"
+printf '%s;\n' "$def" | "${P[@]}" -d "$DB" -f - > /dev/null
+[ "$(fp "$DB")" = "$after" ] || bad "could not restore after the drift check"
+rb_drift() {   # $1 change, $2 undo, $3 case
+  q "$DB" "$1" > /dev/null; local d; d=$(fp "$DB")
+  [ "$(err "$DB" "$R")" = "ROLLBACK_DRIFT" ] && [ "$(fp "$DB")" = "$d" ] && ok "the rollback refuses $3 (ROLLBACK_DRIFT), changing nothing" || bad "rollback with $3: $(err "$DB" "$R")"
+  q "$DB" "$2" > /dev/null; [ "$(fp "$DB")" = "$after" ] || bad "could not undo $3"
+}
+rb_drift "grant execute on function public.zella_sms_stop_line(text) to authenticated" "revoke execute on function public.zella_sms_stop_line(text) from authenticated" "the stop line function granted to members"
+rb_drift "grant select on public.zella_sms_stop_line_days to authenticated" "revoke select on public.zella_sms_stop_line_days from authenticated" "the day table granted to members"
+rb_drift "create table public.zz_sst_archive as select * from public.zella_function_archive where migration = 'zella_sms_stop_line';
+          delete from public.zella_function_archive where migration = 'zella_sms_stop_line' and signature like 'public.zella_inbox_reply%'" \
+         "insert into public.zella_function_archive select * from public.zz_sst_archive where signature like 'public.zella_inbox_reply%'; drop table public.zz_sst_archive" "a missing archived original"
+
+# the rollback: exact, twice; the finding is back; the file applies again
+[ "$(err "$DB" "$R")" = "" ] && [ "$(err "$DB" "$R")" = "" ] && [ "$(fp "$DB")" = "$before" ] && [ "$(q "$DB" "$acl")" = "$before_acl" ] \
+  && ok "the rollback, run twice, restores production's structure exactly (grants and owners too)" || bad "rollback not exact"
+case "$(behavior "$DB")" in *ERROR*|*FAILED*) ok "after the rollback the finding is back";; *) bad "after rollback: $(behavior "$DB")";; esac
+[ "$(err "$DB" "$M")" = "" ] && [ "$(fp "$DB")" = "$after" ] && ok "applies again after the rollback" || bad "reapply"
+
+# the failed payment stop (#676) in either order: its list keeps its rows and this table's; the rollback removes only its own
+PSPRE="zella_admin_access_safety zella_live_switches zella_platform_approvers zella_invite_email_gate zella_payment_stop"
+for order in "payment stop first" "this file first"; do
+  V="${DB}_ps$( [ "$order" = "payment stop first" ] && echo 1 || echo 2)"; fresh "$V" || continue
+  ps=(); for f in $PSPRE zella_payment_stop_writes; do ps+=("$REPO/sql/$f.sql"); done
+  if [ "$order" = "payment stop first" ]; then r=$(chain "$V" "${ps[@]}" "$M"); else r=$(chain "$V" "$M" "${ps[@]}"); fi
+  row=$(q "$V" "select guarded::text || ':' || why from public.payment_stop_tables where table_name = 'zella_sms_stop_line_days'")
+  others=$(q "$V" "select count(*) from public.payment_stop_tables where table_name <> 'zella_sms_stop_line_days'")
+  [ -z "$r" ] && [ "$row" = "false:written by the server, or a record of another write" ] && [ "${others:-0}" -gt 10 ] \
+    && ok "$order: both apply, and the payment stop's list holds its rows and this table's" || bad "$order: chain [$r] row [$row] others [$others]"
+  [ "$(err "$V" "$R")" = "" ] && [ "$(q "$V" "select count(*) from public.payment_stop_tables")" = "$others" ] \
+    && ok "$order: the rollback removes only this file's row; #676's list stays" || bad "$order: rollback with the payment stop: $(err "$V" "$R")"
+  "${P[@]}" -d postgres -c "drop database if exists \"$V\" with (force)" > /dev/null
+done
+
+echo "$passes passed, $fails failed"; [ "$fails" = 0 ]

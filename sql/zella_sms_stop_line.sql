@@ -1,0 +1,236 @@
+-- Zella Voice: every text says how to stop (owner decision D-245, 6 Dec 2026, "Fix both ways"; COM-7, NN-8, AI-22).
+-- WHY: zella_save_template (a business's text templates) saved SMS bodies with no stop wording at all, and the admin
+--   template functions checked only marketing texts, and only for any word containing "stop". Replying STOP always
+--   works, but COM-7 requires every text to say how.
+-- WHAT:
+--   1. One rule: zella_sms_has_stop_line(body, locale) is true when the text says to reply (or text, or send) STOP; a
+--      Spanish text may say it in Spanish ("Responda STOP", "Envíe STOP") or English. STOP is the keyword the inbound
+--      handler honors in every language. zella_sms_stop_line(locale) is the one wording: " Reply STOP to opt out." or
+--      " Responda STOP para cancelar.".
+--   2. At save: zella_save_template, zella_admin_template_save and zella_admin_template_create refuse a text body
+--      without the line, for every purpose (SMS_NEEDS_STOP). They are the only writers of message_templates bodies
+--      (members hold no table write; zella_admin_template_retire changes no body).
+--   3. At sending: zella_resolve_template, where every template text is read for sending (zella_prepare_sms) and
+--      previewed (zella_preview_template), adds the line when a text template on file lacks it, in the template's
+--      language. The stored templates are never rewritten.
+--   4. Typed inbox replies (zella_inbox_reply; owner D-245 (b)): the line is added at most once per business, customer
+--      number and the business's local day (DB-10), in the business's language, and only when the reply lacks it.
+--      zella_sms_stop_line_days (one row per business, number and day, its primary key) decides it race-free
+--      (INSERT ... ON CONFLICT DO NOTHING; DB-8). Member alert texts (zella_claim_staff_sms) are exempt (owner).
+-- VERSION GUARD (DB-3; main's versions only, conduct 20): production's versions of the five functions, each edited by
+--   exact text and checked against its result; the new functions and table absent or this file's. Anything else:
+--   VERSION_MISMATCH, nothing changes. Originals in zella_function_archive.
+-- LOCK: read committed only (ISOLATION_REQUIRED), then the zella_schema_change lock. Safe to run twice (DB-2).
+-- WHO CAN DO WHAT AFTER: unchanged; the new functions are callable by nobody but the database owner, and the new table
+--   is server only (row security on, no grants).
+-- VERIFY: tests/sms_stop_line/run.sh (isolated Postgres only).
+-- ROLLBACK: sql/rollback/zella_sms_stop_line_rollback.sql (exact; refuses ROLLBACK_DRIFT on any drift).
+begin;
+do $$ begin
+  if current_setting('transaction_isolation') <> 'read committed' then
+    raise exception 'ISOLATION_REQUIRED: run this file at read committed, not %', current_setting('transaction_isolation');
+  end if;
+end $$;
+select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
+
+create temp table zella_sms_stop_versions (sig text primary key, froms text[] not null, tos text[] not null, edits jsonb not null) on commit drop;
+insert into zella_sms_stop_versions values
+  ('public.zella_save_template(uuid,text,text,text,text,text)', array['b837a4c4bc85e55aeb32c5bb5430fb40'], array['aef865b544e1e6d01b380d26574cebc9'],
+   jsonb_build_array(jsonb_build_array($o1$  if p_body ~* '\$[0-9]|[0-9]\s*(usd|dollars)' then raise exception 'NO_PRICES'; end if;$o1$,
+     $n1$  if p_body ~* '\$[0-9]|[0-9]\s*(usd|dollars)' then raise exception 'NO_PRICES'; end if;
+  -- zella_sms_stop_line: every text says how to stop, whatever its purpose (D-245, COM-7)
+  if p_channel = 'sms' and not public.zella_sms_has_stop_line(p_body, p_locale) then raise exception 'SMS_NEEDS_STOP'; end if;$n1$))),
+  ('public.zella_admin_template_save(uuid,text,text,text)', array['f450f6f47333d8198151ae5c5d33523c'], array['4b8771914922984390a78d65d5cef8fb'],
+   jsonb_build_array(jsonb_build_array($o2$  if t.channel = 'sms' and t.purpose = 'marketing' and v_body !~* 'stop' then raise exception 'SMS_NEEDS_STOP'; end if;$o2$,
+     $n2$  if t.channel = 'sms' and not public.zella_sms_has_stop_line(v_body, t.locale) then raise exception 'SMS_NEEDS_STOP'; end if;   -- every purpose (D-245)$n2$))),
+  ('public.zella_admin_template_create(text,text,uuid,text,text,text,text)', array['f28fd02113f908cd6f5fee54f274ca19'], array['acc0febe6783488d8c1c98f7cda8efde'],
+   jsonb_build_array(jsonb_build_array($o3$  if p_channel = 'sms' and base.purpose = 'marketing' and v_body !~* 'stop' then raise exception 'SMS_NEEDS_STOP'; end if;$o3$,
+     $n3$  if p_channel = 'sms' and not public.zella_sms_has_stop_line(v_body, v_locale) then raise exception 'SMS_NEEDS_STOP'; end if;   -- every purpose (D-245)$n3$))),
+  ('public.zella_inbox_reply(uuid,text,text)', array['8b59e8f3657afdc7097cffd4a2bd5932'], array['69a1fc7f79536b349490ab0a7814c412'],
+   jsonb_build_array(
+     jsonb_build_array($o4$declare c public.conversations; p public.customers; v_biz public.businesses; v_msg uuid;$o4$,
+       $n4$declare c public.conversations; p public.customers; v_biz public.businesses; v_msg uuid; v_text text; v_lang text; v_add boolean;$n4$),
+     jsonb_build_array($o5$    select * into v_biz from public.businesses where id = c.business_id;
+    insert into public.sms_messages (business_id, customer_id, conversation_id, direction, status, from_number, to_number, message_body)
+    values (c.business_id, p.id, c.id, 'outbound', 'queued', coalesce(v_biz.phone, ''), p.phone, trim(p_body));$o5$,
+       $n5$    select * into v_biz from public.businesses where id = c.business_id;
+    -- zella_sms_stop_line (owner D-245 (b)): the stop line at most once per business, number and the business's local
+    -- day, in its language, only when the reply lacks it; the day's row decides it, race-free
+    v_text := trim(p_body);
+    v_lang := coalesce((select l.primary_language from public.business_languages l where l.business_id = c.business_id), 'en-US');
+    if not public.zella_sms_has_stop_line(v_text, v_lang) then
+      insert into public.zella_sms_stop_line_days (business_id, phone_digits, local_day)
+      values (c.business_id, coalesce(public.zella_digits(p.phone), trim(p.phone)), (now() at time zone coalesce(v_biz.timezone, 'America/New_York'))::date)
+      on conflict do nothing returning true into v_add;
+      if coalesce(v_add, false) then v_text := v_text || public.zella_sms_stop_line(v_lang); end if;
+    end if;
+    insert into public.sms_messages (business_id, customer_id, conversation_id, direction, status, from_number, to_number, message_body)
+    values (c.business_id, p.id, c.id, 'outbound', 'queued', coalesce(v_biz.phone, ''), p.phone, v_text);$n5$),
+     jsonb_build_array($o6$  values (c.id, 'agent', 'text', trim(p_body), jsonb_build_object('sent_by', auth.uid(), 'delivery', 'queued'))$o6$,
+       $n6$  values (c.id, 'agent', 'text', coalesce(v_text, trim(p_body)), jsonb_build_object('sent_by', auth.uid(), 'delivery', 'queued'))$n6$)));
+
+do $$
+declare r record; d text;
+begin
+  if to_regclass('public.zella_function_archive') is null or to_regprocedure('public.zella_digits(text)') is null then
+    raise exception 'VERSION_MISMATCH: something this file needs is missing';
+  end if;
+  for r in select * from zella_sms_stop_versions loop
+    if to_regprocedure(r.sig) is null then raise exception 'VERSION_MISMATCH: % is missing', r.sig; end if;
+    d := md5(pg_get_functiondef(r.sig::regprocedure));
+    if not (d = any (r.froms) or d = any (r.tos)) then raise exception 'VERSION_MISMATCH: % is not a version this file was written for (%)', r.sig, d; end if;
+    if exists (select 1 from public.zella_function_archive a where a.migration = 'zella_sms_stop_line' and a.signature = r.sig
+                 and (md5(a.definition) <> a.definition_md5 or not a.definition_md5 = any (r.froms))) then
+      raise exception 'VERSION_MISMATCH: the archived % is not a definition this file was written for', r.sig;
+    end if;
+    if d = any (r.tos) and not exists (select 1 from public.zella_function_archive a where a.migration = 'zella_sms_stop_line' and a.signature = r.sig) then
+      raise exception 'VERSION_MISMATCH: % is this file''s version but its original is not archived', r.sig;
+    end if;
+  end loop;
+  d := md5(pg_get_functiondef('public.zella_resolve_template(uuid,text,text,text)'::regprocedure));
+  if d not in ('952a14d561fc8abcb068140a24730370', 'd3120ca02a7305307c5427b1ec278b34') then
+    raise exception 'VERSION_MISMATCH: zella_resolve_template is not a version this file was written for (%)', d;
+  end if;
+  if (to_regprocedure('public.zella_sms_has_stop_line(text,text)') is not null and md5(pg_get_functiondef(to_regprocedure('public.zella_sms_has_stop_line(text,text)'))) <> '2501e2370c1c3d123bc18be9cd1cf682')
+     or (to_regprocedure('public.zella_sms_stop_line(text)') is not null and md5(pg_get_functiondef(to_regprocedure('public.zella_sms_stop_line(text)'))) <> '9c6de7c9ba3f4b088729f0fa3eb4455d') then
+    raise exception 'VERSION_MISMATCH: zella_sms_has_stop_line or zella_sms_stop_line is not this file''s';
+  end if;
+  if to_regclass('public.zella_sms_stop_line_days') is not null and (
+       (select string_agg(c.conname || ':' || pg_get_constraintdef(c.oid), ',' order by c.conname) from pg_constraint c where c.conrelid = to_regclass('public.zella_sms_stop_line_days'))
+         is distinct from 'zella_sms_stop_line_days_business_fkey:FOREIGN KEY (business_id) REFERENCES businesses(id) ON DELETE CASCADE,zella_sms_stop_line_days_pkey:PRIMARY KEY (business_id, phone_digits, local_day)'
+       or (select string_agg(a.attname || ':' || format_type(a.atttypid, a.atttypmod), ',' order by a.attnum) from pg_attribute a
+            where a.attrelid = to_regclass('public.zella_sms_stop_line_days') and a.attnum > 0 and not a.attisdropped)
+         is distinct from 'business_id:uuid,phone_digits:text,local_day:date,created_at:timestamp with time zone') then
+    raise exception 'VERSION_MISMATCH: zella_sms_stop_line_days is not this file''s table';
+  end if;
+end $$;
+
+-- 1. the one rule and the one wording
+create or replace function public.zella_sms_has_stop_line(p_body text, p_locale text) returns boolean
+language sql immutable set search_path = '' as $f$
+  select coalesce(p_body ~* '\m(reply|text|send)\s+["“'']?stop\M'
+      or (lower(coalesce(p_locale, '')) like 'es%' and p_body ~* '\m(responda|responde|env[ií]e|env[ií]a|mande)\s+["“'']?stop\M'), false)
+$f$;
+create or replace function public.zella_sms_stop_line(p_locale text) returns text
+language sql immutable set search_path = '' as $f$
+  select case when lower(coalesce(p_locale, '')) like 'es%' then ' Responda STOP para cancelar.' else ' Reply STOP to opt out.' end
+$f$;
+revoke all on function public.zella_sms_has_stop_line(text, text) from public, anon, authenticated, service_role;
+revoke all on function public.zella_sms_stop_line(text) from public, anon, authenticated, service_role;
+
+-- 4. the inbox's once-a-day record: one row per business, customer number and the business's local day
+create table if not exists public.zella_sms_stop_line_days (
+  business_id uuid not null,
+  phone_digits text not null,
+  local_day date not null,
+  created_at timestamptz not null default now(),
+  constraint zella_sms_stop_line_days_pkey primary key (business_id, phone_digits, local_day),
+  constraint zella_sms_stop_line_days_business_fkey foreign key (business_id) references public.businesses (id) on delete cascade
+);
+comment on table public.zella_sms_stop_line_days is
+  'Zella Voice: the days a typed inbox reply carried the stop line, per business and number (D-245); decides "once a day". Server only.';
+alter table public.zella_sms_stop_line_days enable row level security;
+revoke all on public.zella_sms_stop_line_days from public, anon, authenticated, service_role;
+
+-- the failed payment stop's list (#676, D-124): this table is not guarded. An existing list must be #676's exactly
+-- (columns, constraints, indexes, triggers; owner, grants, row security, comment, policies), as #705 checks it; any
+-- other is refused (VERSION_MISMATCH), never adopted, and nothing changes.
+do $$
+declare t regclass := to_regclass('public.payment_stop_tables'); v_shape text; v_sec text; v_path text := current_setting('search_path');
+begin
+  if t is not null then
+    perform set_config('search_path', 'public', true);   -- the definitions below print names the same way wherever it runs
+    select md5(string_agg(x, ',' order by x)) into v_shape from (
+      select a.attname || format_type(a.atttypid, a.atttypmod) || a.attnotnull || coalesce(pg_get_expr(d.adbin, d.adrelid), '') x
+        from pg_attribute a left join pg_attrdef d on d.adrelid = a.attrelid and d.adnum = a.attnum
+       where a.attrelid = t and a.attnum > 0 and not a.attisdropped
+      union all select pg_get_constraintdef(c.oid) from pg_constraint c where c.conrelid = t
+      union all select pg_get_indexdef(i.indexrelid) from pg_index i where i.indrelid = t
+      union all select g.tgname::text from pg_trigger g where g.tgrelid = t and not g.tgisinternal) s;
+    select md5((c.relowner = (select oid from pg_roles where rolname = current_user))::text || '|'
+               || coalesce((select string_agg(case when a.grantee = 0 then 'PUBLIC' else pg_get_userbyid(a.grantee) end || ':'
+                                              || a.privilege_type || ':' || a.is_grantable, ','
+                                              order by case when a.grantee = 0 then 'PUBLIC' else pg_get_userbyid(a.grantee) end, a.privilege_type)
+                              from aclexplode(c.relacl) a where a.grantee <> c.relowner), '') || '|' || c.relrowsecurity || '|' || c.relforcerowsecurity || '|'
+               || coalesce(obj_description(c.oid, 'pg_class'), '') || '|'
+               || coalesce((select string_agg(p.polname || p.polpermissive::text || p.polcmd::text || coalesce(pg_get_expr(p.polqual, p.polrelid), '')
+                                              || coalesce(pg_get_expr(p.polwithcheck, p.polrelid), ''), ',' order by p.polname)
+                              from pg_policy p where p.polrelid = c.oid), ''))
+      into v_sec from pg_class c where c.oid = t;
+    perform set_config('search_path', v_path, true);
+    if v_shape is distinct from 'fea36dd1f7392465ef280286c2881aa3' or v_sec is distinct from 'a8887abf4ccbe74989681db0e78ede79' then
+      raise exception 'VERSION_MISMATCH: a different payment_stop_tables already exists';
+    end if;
+  end if;
+end $$;
+create table if not exists public.payment_stop_tables (
+  table_name text primary key,
+  guarded boolean not null,
+  why text not null
+);
+comment on table public.payment_stop_tables is
+  'Zella Voice failed payment stop: every table with a business''s rows, guarded or not and why (sql/zella_payment_stop_writes.sql)';
+alter table public.payment_stop_tables enable row level security;
+revoke all on table public.payment_stop_tables from public, anon, authenticated, service_role;
+grant select on table public.payment_stop_tables to service_role;
+insert into public.payment_stop_tables (table_name, guarded, why)
+values ('zella_sms_stop_line_days', false, 'written by the server, or a record of another write')
+on conflict (table_name) do nothing;
+
+-- 3. where every template text is read for sending: the line added when missing (exact replacement, archived first)
+do $$
+declare d text;
+begin
+  d := pg_get_functiondef('public.zella_resolve_template(uuid,text,text,text)'::regprocedure);
+  if md5(d) = 'd3120ca02a7305307c5427b1ec278b34' then return; end if;
+  insert into public.zella_function_archive (migration, signature, definition, definition_md5)
+  values ('zella_sms_stop_line', 'public.zella_resolve_template(uuid,text,text,text)', d, md5(d)) on conflict (migration, signature) do nothing;
+  execute $r$CREATE OR REPLACE FUNCTION public.zella_resolve_template(p_business_id uuid, p_key text, p_channel text, p_locale text DEFAULT 'en-US'::text)
+ RETURNS message_templates
+ LANGUAGE plpgsql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+declare r public.message_templates;
+begin
+  select t.* into r from public.message_templates t
+   join public.businesses b on b.id = p_business_id
+   where t.key = p_key and t.channel = p_channel and t.status = 'active' and t.locale = coalesce(p_locale, 'en-US')
+     and (t.business_id = p_business_id or (t.business_id is null and (t.industry_id = b.industry_id or t.industry_id is null)))
+   order by (t.business_id is not null) desc, (t.industry_id is not null) desc, t.version desc
+   limit 1;
+  -- zella_sms_stop_line: every text says how to stop (D-245, COM-7); a template on file without the line gets it here,
+  -- where every text is read for sending, in the template's language; the stored template is never rewritten
+  if r.id is not null and r.channel = 'sms' and not public.zella_sms_has_stop_line(r.body, r.locale) then
+    r.body := r.body || public.zella_sms_stop_line(r.locale);
+  end if;
+  return r;
+end $function$
+$r$;
+  if md5(pg_get_functiondef('public.zella_resolve_template(uuid,text,text,text)'::regprocedure)) <> 'd3120ca02a7305307c5427b1ec278b34' then
+    raise exception 'VERSION_MISMATCH: zella_resolve_template did not become this file''s version (%)', md5(pg_get_functiondef('public.zella_resolve_template(uuid,text,text,text)'::regprocedure));
+  end if;
+end $$;
+
+-- 2 and 4. exact text edits, originals archived first; grants and owners are kept
+do $$
+declare r record; d text; v_new text; e record; n integer;
+begin
+  for r in select * from zella_sms_stop_versions loop
+    d := pg_get_functiondef(r.sig::regprocedure);
+    if md5(d) = any (r.tos) then continue; end if;
+    v_new := d;
+    for e in select value ->> 0 as old_text, value ->> 1 as new_text from jsonb_array_elements(r.edits) loop
+      n := (length(v_new) - length(replace(v_new, e.old_text, ''))) / length(e.old_text);
+      if n <> 1 then raise exception 'VERSION_MISMATCH: % does not hold the text this file edits exactly once', r.sig; end if;
+      v_new := replace(v_new, e.old_text, e.new_text);
+    end loop;
+    if not md5(v_new) = r.tos[array_position(r.froms, md5(d))] then
+      raise exception 'VERSION_MISMATCH: % did not edit to this file''s version (%)', r.sig, md5(v_new);
+    end if;
+    insert into public.zella_function_archive (migration, signature, definition, definition_md5)
+    values ('zella_sms_stop_line', r.sig, d, md5(d)) on conflict (migration, signature) do nothing;
+    execute v_new;
+  end loop;
+end $$;
+commit;

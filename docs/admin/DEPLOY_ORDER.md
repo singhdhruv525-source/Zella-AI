@@ -1199,6 +1199,26 @@ needs the owner's approval on its own, with a backup before and proof after (`NN
    from `zella_function_archive` (that definition writes the model ids in its body again). It refuses if the function
    changed since.
 
+## Every text says how to stop (owner decision D-245, 6 Dec 2026)
+
+`sql/zella_sms_stop_line.sql` is built, not applied. It changes no row when applied. Afterwards a text template can't
+be saved without a stop instruction, a text template on file without one is sent with " Reply STOP to opt out." (or
+the Spanish line) added, and a typed inbox reply carries the line once a day per number. It needs the owner's approval
+(`NN-4`), with a backup of the five functions' definitions before (its archive keeps them too) and proof after.
+
+1. Order: it accepts production's five functions only, and no other built file changes them. It doesn't touch
+   `zella_prepare_sms`, so the files that do (`zella_contact_window.sql`, `zella_live_switches.sql`,
+   `zella_texting_sender.sql`) apply in either order. With the failed payment stop (#676) either order works (tested).
+2. Before, read only: how many active text templates lack the line (the send-time line covers them; nothing is
+   rewritten): `select purpose, count(*) from public.message_templates where channel = 'sms' and status = 'active'
+   and body !~* '\m(reply|text|send)\s+["“'']?stop\M' group by purpose;`. A scan of the seed files in `sql/` finds
+   about 58 of 75 text bodies without one (history copies included).
+3. Apply at read committed. Verify: `select public.zella_sms_has_stop_line('Reply STOP to opt out.', 'en-US')` is true.
+4. Rollback if needed: `sql/rollback/run.sh sql/rollback/zella_sms_stop_line_rollback.sql ...` (exact; refuses
+   `ROLLBACK_DRIFT` on any drift). Templates saved meanwhile stay.
+5. Postgres 17: the md5s were built on the isolated Postgres 16; apply once on an isolated 17 copy before the deploy
+   window (never production).
+
 ## Dispatch destination (tenant isolation finding F-05; owner, 5 Dec 2026)
 
 `sql/zella_dispatch_destination.sql` is built, not applied. An outgoing text or email goes only to the verified

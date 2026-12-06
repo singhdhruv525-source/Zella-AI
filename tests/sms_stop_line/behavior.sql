@@ -1,0 +1,150 @@
+-- Every text says how to stop (owner decision D-245, 6 Dec 2026; COM-7, AI-22): an SMS template can't be saved without a
+-- real stop instruction ("Reply STOP", or "Responda STOP" in Spanish), for any purpose, by a business or a Zella Voice
+-- admin; and a text template already on file without one gets it added where it is read for sending. Run on an
+-- ISOLATED database only, through tests/sms_stop_line/run.sh. Made up data; everything is rolled back.
+\set ON_ERROR_STOP on
+begin;
+create function pg_temp.check(p_ok boolean, p_name text) returns text language plpgsql as $$
+begin
+  if p_ok is not true then raise exception 'FAILED: %', p_name; end if;
+  return 'PASS ' || p_name;
+end $$;
+-- runs p_sql as p_user (signed in, two step); returns 'ok' or the error
+create function pg_temp.as_user(p_user uuid, p_sql text) returns text language plpgsql as $$
+begin
+  perform set_config('request.jwt.claims', json_build_object('sub', p_user, 'role', 'authenticated', 'aal', 'aal2')::text, true);
+  execute 'set local role authenticated';
+  execute p_sql;
+  execute 'reset role';
+  return 'ok';
+exception when others then
+  execute 'reset role';
+  return sqlerrm;
+end $$;
+insert into public.businesses (id, name, timezone, is_active, onboarding_status) values
+  ('05700000-0000-0000-0000-0000000000a1', 'Stop Line A', 'UTC', true, 'active'),
+  ('05700000-0000-0000-0000-0000000000a2', 'Stop Line B', 'UTC', true, 'active');
+insert into auth.users (id, email, email_confirmed_at) values
+  ('05700000-0000-0000-0000-0000000000e1', 'owner@stopline.test', now()),
+  ('05700000-0000-0000-0000-0000000000e9', 'admin@stopline.test', now());
+insert into public.profiles (id) values ('05700000-0000-0000-0000-0000000000e1'), ('05700000-0000-0000-0000-0000000000e9') on conflict do nothing;
+insert into public.business_members (business_id, user_id, role, status) values
+  ('05700000-0000-0000-0000-0000000000a1', '05700000-0000-0000-0000-0000000000e1', 'owner', 'active');
+insert into auth.identities (user_id, provider, email, identity_data) values
+  ('05700000-0000-0000-0000-0000000000e9', 'email', 'admin@stopline.test', '{"email": "admin@stopline.test", "email_verified": true}');
+insert into public.platform_admins (user_id, role, is_active) values ('05700000-0000-0000-0000-0000000000e9', 'zella_owner', true);
+
+-- 1. the one rule: a real stop instruction, not any word with "stop" in it
+select pg_temp.check(public.zella_sms_has_stop_line('See you at 3. Reply STOP to opt out.', 'en-US')
+                     and public.zella_sms_has_stop_line('see you. reply stop to end', 'en-US')
+                     and public.zella_sms_has_stop_line('Text STOP to stop these', 'en-US')
+                     and public.zella_sms_has_stop_line('Hasta pronto. Responda STOP para cancelar.', 'es-US')
+                     and public.zella_sms_has_stop_line('Hasta pronto. Reply STOP to opt out.', 'es-US'),
+                     'a real stop instruction is recognized (English, and Spanish or English for a Spanish text)');
+select pg_temp.check(not public.zella_sms_has_stop_line('Stop by our shop any time!', 'en-US')
+                     and not public.zella_sms_has_stop_line('Nonstop deals this week', 'en-US')
+                     and not public.zella_sms_has_stop_line('STOP', 'en-US')
+                     and not public.zella_sms_has_stop_line('Responda STOP para cancelar.', 'en-US')
+                     and not public.zella_sms_has_stop_line(null, 'en-US'),
+                     'a word that only contains "stop", or a Spanish line on an English text, is not an instruction');
+
+-- 2. a business saving a text template: refused without the line, for every purpose and language
+select pg_temp.check(pg_temp.as_user('05700000-0000-0000-0000-0000000000e1',
+                       $q$select public.zella_save_template('05700000-0000-0000-0000-0000000000a1', 'appointment_reminder', 'sms', 'See you soon, {{first_name}}.')$q$) = 'SMS_NEEDS_STOP'
+                     and pg_temp.as_user('05700000-0000-0000-0000-0000000000e1',
+                       $q$select public.zella_save_template('05700000-0000-0000-0000-0000000000a1', 'win_back', 'sms', 'We miss you! Stop by soon.')$q$) = 'SMS_NEEDS_STOP'
+                     and pg_temp.as_user('05700000-0000-0000-0000-0000000000e1',
+                       $q$select public.zella_save_template('05700000-0000-0000-0000-0000000000a1', 'appointment_reminder', 'sms', 'Hasta pronto, {{first_name}}.', null, 'es-US')$q$) = 'SMS_NEEDS_STOP'
+                     and not exists (select 1 from public.message_templates where business_id = '05700000-0000-0000-0000-0000000000a1'),
+                     'a business can''t save a text without a stop instruction (service, marketing, Spanish): SMS_NEEDS_STOP, nothing saved');
+select pg_temp.check(pg_temp.as_user('05700000-0000-0000-0000-0000000000e1',
+                       $q$select public.zella_save_template('05700000-0000-0000-0000-0000000000a1', 'appointment_reminder', 'sms', 'See you soon, {{first_name}}. Reply STOP to opt out.')$q$) = 'ok'
+                     and pg_temp.as_user('05700000-0000-0000-0000-0000000000e1',
+                       $q$select public.zella_save_template('05700000-0000-0000-0000-0000000000a1', 'appointment_reminder', 'sms', 'Hasta pronto, {{first_name}}. Responda STOP para cancelar.', null, 'es-US')$q$) = 'ok'
+                     and pg_temp.as_user('05700000-0000-0000-0000-0000000000e1',
+                       $q$select public.zella_save_template('05700000-0000-0000-0000-0000000000a1', 'appointment_reminder', 'email', 'See you soon.', 'Your visit')$q$) = 'ok',
+                     'with the line it saves (English and Spanish); an email is unaffected');
+-- a manager of business A can't save a template for business B
+select pg_temp.check(pg_temp.as_user('05700000-0000-0000-0000-0000000000e1',
+                       $q$select public.zella_save_template('05700000-0000-0000-0000-0000000000a2', 'appointment_reminder', 'sms', 'Hi. Reply STOP to opt out.')$q$) = 'NOT_ALLOWED'
+                     and not exists (select 1 from public.message_templates where business_id = '05700000-0000-0000-0000-0000000000a2'),
+                     'a manager of one business can''t save a template for another');
+
+-- 3. a Zella Voice admin: the same rule for every purpose, in the save and the create
+insert into public.message_templates (id, key, channel, purpose, locale, body) values
+  ('05700000-0000-0000-0000-0000000000f1', 'zz_stop_service', 'sms', 'transactional', 'en-US', 'Your visit is booked. Reply STOP to opt out.');
+select pg_temp.check(pg_temp.as_user('05700000-0000-0000-0000-0000000000e9',
+                       $q$select public.zella_admin_template_save('05700000-0000-0000-0000-0000000000f1', null, 'Your visit is booked, see you soon.', 'test')$q$) = 'SMS_NEEDS_STOP'
+                     and pg_temp.as_user('05700000-0000-0000-0000-0000000000e9',
+                       $q$select public.zella_admin_template_create('zz_stop_service', 'sms', null, 'es-US', null, 'Su visita está reservada.', 'test')$q$) = 'SMS_NEEDS_STOP',
+                     'an admin can''t save or create a service text without a stop instruction (SMS_NEEDS_STOP)');
+select pg_temp.check(pg_temp.as_user('05700000-0000-0000-0000-0000000000e9',
+                       $q$select public.zella_admin_template_save('05700000-0000-0000-0000-0000000000f1', null, 'Your visit is booked, see you soon. Reply STOP to opt out.', 'test')$q$) = 'ok'
+                     and pg_temp.as_user('05700000-0000-0000-0000-0000000000e9',
+                       $q$select public.zella_admin_template_create('zz_stop_service', 'sms', null, 'es-US', null, 'Su visita está reservada. Responda STOP para cancelar.', 'test')$q$) = 'ok',
+                     'with the line the admin save and create work (English and Spanish)');
+
+-- 4. at sending: a text template on file without the line gets it, in its language, once
+insert into public.message_templates (key, channel, purpose, locale, body) values
+  ('zz_old_text', 'sms', 'transactional', 'en-US', 'Hi {{first_name}}, we got your message.'),
+  ('zz_old_text', 'sms', 'transactional', 'es-US', 'Hola {{first_name}}, recibimos su mensaje.'),
+  ('zz_good_text', 'sms', 'transactional', 'en-US', 'Hi {{first_name}}. Reply STOP to opt out.'),
+  ('zz_old_text', 'email', 'transactional', 'en-US', 'Hi, we got your message.');
+select pg_temp.check((select body = 'Hi {{first_name}}, we got your message. Reply STOP to opt out.' from public.zella_resolve_template('05700000-0000-0000-0000-0000000000a1', 'zz_old_text', 'sms', 'en-US'))
+                     and (select body = 'Hola {{first_name}}, recibimos su mensaje. Responda STOP para cancelar.' from public.zella_resolve_template('05700000-0000-0000-0000-0000000000a1', 'zz_old_text', 'sms', 'es-US')),
+                     'a text template on file without the line is sent with it, in its language');
+select pg_temp.check((select body = 'Hi {{first_name}}. Reply STOP to opt out.' from public.zella_resolve_template('05700000-0000-0000-0000-0000000000a1', 'zz_good_text', 'sms', 'en-US'))
+                     and (select body = 'Hi, we got your message.' from public.zella_resolve_template('05700000-0000-0000-0000-0000000000a1', 'zz_old_text', 'email', 'en-US'))
+                     and (select body = 'Hi {{first_name}}, we got your message.' from public.message_templates where key = 'zz_old_text' and channel = 'sms' and locale = 'en-US'),
+                     'never doubled when present; an email is unchanged; the stored template is not rewritten');
+create function pg_temp.preview() returns text language plpgsql as $$
+declare v text;
+begin
+  perform set_config('request.jwt.claims', json_build_object('sub', '05700000-0000-0000-0000-0000000000e1', 'role', 'authenticated', 'aal', 'aal2')::text, true);
+  execute 'set local role authenticated';
+  v := public.zella_preview_template('05700000-0000-0000-0000-0000000000a1', 'zz_old_text', 'sms', '{}'::jsonb)::text;
+  execute 'reset role';
+  return v;
+end $$;
+select pg_temp.check(pg_temp.preview() like '%Reply STOP to opt out.%',
+                     'the preview shows the text as it will be sent');
+-- one business's template never changes what another gets
+select pg_temp.check((select body = 'See you soon, {{first_name}}. Reply STOP to opt out.' from public.zella_resolve_template('05700000-0000-0000-0000-0000000000a1', 'appointment_reminder', 'sms', 'en-US'))
+                     and (select business_id is null from public.zella_resolve_template('05700000-0000-0000-0000-0000000000a2', 'appointment_reminder', 'sms', 'en-US')),
+                     'business B never gets business A''s template');
+-- 5. a typed inbox reply (owner, D-245 (b)): the line at most once per conversation's number per business per local day,
+--    in the business's language, never doubled; member alert texts are untouched
+insert into public.customers (id, business_id, first_name, phone) values
+  ('05700000-0000-0000-0000-0000000000c1', '05700000-0000-0000-0000-0000000000a1', 'Ana', '+15555550791');
+insert into public.conversations (id, business_id, channel, customer_id) values
+  ('05700000-0000-0000-0000-0000000000d1', '05700000-0000-0000-0000-0000000000a1', 'sms', '05700000-0000-0000-0000-0000000000c1');
+create function pg_temp.reply(p_text text) returns text language sql as $$
+  select pg_temp.as_user('05700000-0000-0000-0000-0000000000e1', format('select public.zella_inbox_reply(%L, %L)', '05700000-0000-0000-0000-0000000000d1', p_text));
+$$;
+create function pg_temp.sent() returns text[] language sql as $$
+  select array_agg(message_body order by created_at, message_body) from public.sms_messages
+   where conversation_id = '05700000-0000-0000-0000-0000000000d1' and direction = 'outbound';
+$$;
+select pg_temp.reply('Thanks, see you at 3.'), pg_temp.reply('Also bring your card.');
+select pg_temp.check((select pg_temp.sent()) @> array['Thanks, see you at 3. Reply STOP to opt out.', 'Also bring your card.']
+                     and cardinality(pg_temp.sent()) = 2,
+                     'two inbox replies the same day: the line is added to the first only');
+select pg_temp.reply('Here is the address. Reply STOP to opt out.');
+select pg_temp.check((select pg_temp.sent()) @> array['Here is the address. Reply STOP to opt out.'] and cardinality(pg_temp.sent()) = 3,
+                     'a reply that already has the line is never doubled');
+-- the business's next local day (the day the first line went out moved back one day)
+update public.zella_sms_stop_line_days set local_day = local_day - 1 where business_id = '05700000-0000-0000-0000-0000000000a1';
+select pg_temp.reply('Good morning!');
+select pg_temp.check((select pg_temp.sent()) @> array['Good morning! Reply STOP to opt out.'],
+                     'the next day the line is added again');
+-- a Spanish-speaking business gets the Spanish line
+insert into public.business_languages (business_id, primary_language) values ('05700000-0000-0000-0000-0000000000a1', 'es-US')
+  on conflict (business_id) do update set primary_language = 'es-US';
+update public.zella_sms_stop_line_days set local_day = local_day - 1 where business_id = '05700000-0000-0000-0000-0000000000a1';
+select pg_temp.reply('Hola.');
+select pg_temp.check((select pg_temp.sent()) @> array['Hola. Responda STOP para cancelar.'],
+                     'in the business''s language');
+select pg_temp.check(not exists (select 1 from public.zella_sms_stop_line_days where business_id = '05700000-0000-0000-0000-0000000000a2'),
+                     'one business''s replies never count for another''s');
+select 'ALL PASSED';
+rollback;

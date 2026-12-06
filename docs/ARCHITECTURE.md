@@ -1001,6 +1001,12 @@ opt-out cannot stop is one already past the dispatch boundary when it arrived (R
 - **REQ-MSG-03** Templates are versioned per business, with industry defaults. Placeholders are typed; a missing
   value blocks the message.
 - **REQ-MSG-04** Every message identifies the business and says how to stop (SMS) or unsubscribe (marketing email).
+  For texts this is enforced twice (owner, D-245, 6 Dec 2026; `sql/zella_sms_stop_line.sql`): one rule,
+  `zella_sms_has_stop_line(body, locale)` ("Reply STOP", or "Responda STOP" in Spanish), refuses any text template
+  saved without it (`SMS_NEEDS_STOP`, every purpose, by a business or a Zella Voice admin); and where every template
+  text is read for sending (`zella_resolve_template`) a template on file without it gets `zella_sms_stop_line(locale)`
+  added. A typed inbox reply gets the line at most once per business, number and the business's local day, in the
+  business's language (`zella_sms_stop_line_days`, race-free). Member alert texts are exempt.
 - **REQ-MSG-05** Outbound call scripts are approved guidance per business and purpose, not free-form prompts. The
   AI follows the business's script.
 - **REQ-MSG-06 Protected template content.**
