@@ -42,7 +42,7 @@ after=$(fp "$DB")
 [ "$(err "$DB" "$M")" = "" ] && [ "$(fp "$DB")" = "$after" ] && ok "applies twice; the second run changes nothing (DB-2)" || bad "second apply"
 [ "$(q "$DB" "$acl")" = "$before_acl" ] && ok "grants and owners of the five functions unchanged" || bad "grants changed"
 [ "$(q "$DB" "select bool_or(has_function_privilege(r, f, 'execute')) or bool_or(has_table_privilege(r, 'public.zella_sms_stop_line_days', 'select'))
-        from unnest(array['anon', 'authenticated', 'service_role']) r, unnest(array['public.zella_sms_has_stop_line(text,text)', 'public.zella_sms_stop_line(text)', 'public.zella_sms_fit(text)', 'public.zella_sms_stop_at(text,boolean)', 'public.zella_sms_stop_last(text)', 'public.zella_sms_code_before_stop(text)']) f")" = f ] \
+        from unnest(array['anon', 'authenticated', 'service_role']) r, unnest(array['public.zella_sms_has_stop_line(text,text)', 'public.zella_sms_stop_line(text)', 'public.zella_sms_fit(text)', 'public.zella_sms_stop_at(text,boolean)', 'public.zella_sms_stop_last(text)', 'public.zella_sms_code_before_stop(text)', 'public.zella_sms_stop_line_key(uuid,text)', 'public.zella_sms_stop_line_release_trg()']) f")" = f ] \
   && [ "$(q "$DB" "select relrowsecurity from pg_class where oid = 'public.zella_sms_stop_line_days'::regclass")" = t ] \
   && ok "the new functions and table are server only" || bad "new grants"
 case "$(behavior "$DB")" in "ALL PASSED") ok "behavior: $("${P[@]}" -d "$DB" -f "$HERE/behavior.sql" 2>&1 | grep -c '^PASS ') checks pass";; *) bad "behavior: $(behavior "$DB")";; esac
@@ -114,6 +114,14 @@ file_drift() { # break-sql undo-sql what
 file_drift "update public.payment_stop_tables set why = 'changed' where table_name = 'zella_sms_stop_line_days'" \
            "update public.payment_stop_tables set why = 'written by the server, or a record of another write' where table_name = 'zella_sms_stop_line_days'" \
            "a changed payment stop row for the day table"
+# the release trigger on sms_messages exactly as the file made it (CodeAnt P2 on #727): a changed one stops the file
+# and the rollback, changing nothing
+TRG_OK="drop trigger zella_sms_stop_line_release on public.sms_messages; create trigger zella_sms_stop_line_release after insert or update of status on public.sms_messages
+  for each row when (new.direction = 'outbound' and new.conversation_id is not null and new.status in ('failed', 'blocked')) execute function public.zella_sms_stop_line_release_trg()"
+TRG_BAD="drop trigger zella_sms_stop_line_release on public.sms_messages; create trigger zella_sms_stop_line_release after insert or update of status on public.sms_messages
+  for each row when (new.status = 'failed') execute function public.zella_sms_stop_line_release_trg()"
+file_drift "$TRG_BAD" "$TRG_OK" "a changed release trigger"
+rb_drift "$TRG_BAD" "$TRG_OK" "a changed release trigger"
 for sig in 'public.zella_resolve_template(uuid,text,text,text)' 'public.zella_log_outbound_sms(uuid,uuid,text,text,text,text,text,jsonb)'; do
   keep="create table public.zz_sst_keep as select * from public.zella_function_archive where migration = 'zella_sms_stop_line' and signature = '$sig'"
   back="delete from public.zella_function_archive where migration = 'zella_sms_stop_line' and signature = '$sig';

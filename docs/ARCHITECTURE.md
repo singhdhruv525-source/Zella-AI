@@ -1027,7 +1027,8 @@ opt-out cannot stop is one already past the dispatch boundary when it arrived (R
   saved without it (`SMS_NEEDS_STOP`, every purpose, by a business or a Zella Voice admin); and where every template
   text is read for sending (`zella_resolve_template`) a template on file without it gets `zella_sms_stop_line(locale)`
   added. A typed inbox reply gets the line at most once per business, number and the business's local day, in the
-  business's language (`zella_sms_stop_line_days`, race-free; it keeps only a hash of the business id and the number,
+  business's language (`zella_sms_stop_line_days`, race-free; a reply that fails or is blocked releases the day, so the
+  next reply carries the line; it keeps only a hash of the business id and the number,
   and days older than two are purged on the business's next write). Member alert texts are exempt. A text is at most
   1600 characters and the line is never cut: `zella_sms_fit` keeps a longer text's last stop instruction wherever it sits
   (with a confirmation code sentence just before it), moves it to the end and shortens the rest with three plain dots, where a template is read, where the rendered text

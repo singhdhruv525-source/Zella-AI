@@ -74,7 +74,7 @@ insert into zella_sms_stop_versions values
   ('public.zella_admin_template_create(text,text,uuid,text,text,text,text)', array['f28fd02113f908cd6f5fee54f274ca19'], array['acc0febe6783488d8c1c98f7cda8efde'],
    jsonb_build_array(jsonb_build_array($o3$  if p_channel = 'sms' and base.purpose = 'marketing' and v_body !~* 'stop' then raise exception 'SMS_NEEDS_STOP'; end if;$o3$,
      $n3$  if p_channel = 'sms' and not public.zella_sms_has_stop_line(v_body, v_locale) then raise exception 'SMS_NEEDS_STOP'; end if;   -- every purpose (D-245)$n3$))),
-  ('public.zella_inbox_reply(uuid,text,text)', array['8b59e8f3657afdc7097cffd4a2bd5932'], array['f8064b4c49633d2b1e49faad1b978d40'],
+  ('public.zella_inbox_reply(uuid,text,text)', array['8b59e8f3657afdc7097cffd4a2bd5932'], array['b7c7d1d361639179c8b2323b8362bcf5'],
    jsonb_build_array(
      jsonb_build_array($o4$declare c public.conversations; p public.customers; v_biz public.businesses; v_msg uuid;$o4$,
        $n4$declare c public.conversations; p public.customers; v_biz public.businesses; v_msg uuid; v_text text; v_lang text; v_add boolean;$n4$),
@@ -98,7 +98,7 @@ insert into zella_sms_stop_versions values
       delete from public.zella_sms_stop_line_days
        where business_id = c.business_id and local_day < (now() at time zone coalesce(v_biz.timezone, 'America/New_York'))::date - 2;
       insert into public.zella_sms_stop_line_days (business_id, number_hash, local_day)
-      values (c.business_id, encode(sha256(convert_to(c.business_id::text || ':' || (select case when length(x) = 10 then '1' || x else coalesce(nullif(x, ''), trim(p.phone)) end from regexp_replace(coalesce(p.phone, ''), '\D', '', 'g') x), 'UTF8')), 'hex'),
+      values (c.business_id, public.zella_sms_stop_line_key(c.business_id, p.phone),
               (now() at time zone coalesce(v_biz.timezone, 'America/New_York'))::date)
       on conflict do nothing returning true into v_add;
       if coalesce(v_add, false) and not public.zella_sms_has_stop_line(v_text, v_lang) then
@@ -132,7 +132,11 @@ begin
       raise exception 'VERSION_MISMATCH: % or its archived original is not a state this file was written for (%)', r.sig, d;
     end if;
   end loop;
-  if (to_regprocedure('public.zella_sms_stop_last(text)') is not null and md5(pg_get_functiondef(to_regprocedure('public.zella_sms_stop_last(text)'))) <> '97ec6606b5f791d7a8ba5615dee23b5a')
+  if (to_regprocedure('public.zella_sms_stop_line_key(uuid,text)') is not null and md5(pg_get_functiondef(to_regprocedure('public.zella_sms_stop_line_key(uuid,text)'))) <> '2c768e0187cc59aa3d04b70602f7bcd8')
+     or (to_regprocedure('public.zella_sms_stop_line_release_trg()') is not null and md5(pg_get_functiondef(to_regprocedure('public.zella_sms_stop_line_release_trg()'))) <> '239f9aba4c2801e182008990ebb3ae12')
+     or exists (select 1 from pg_trigger g where g.tgrelid = 'public.sms_messages'::regclass and g.tgname = 'zella_sms_stop_line_release'
+                  and md5(replace(pg_get_triggerdef(g.oid), 'EXECUTE FUNCTION public.', 'EXECUTE FUNCTION ')) is distinct from 'd729c0ba0d71d66d2dff58737d6a7fd2')
+     or (to_regprocedure('public.zella_sms_stop_last(text)') is not null and md5(pg_get_functiondef(to_regprocedure('public.zella_sms_stop_last(text)'))) <> '97ec6606b5f791d7a8ba5615dee23b5a')
      or (to_regprocedure('public.zella_sms_code_before_stop(text)') is not null and md5(pg_get_functiondef(to_regprocedure('public.zella_sms_code_before_stop(text)'))) <> 'f58604b62789867374e20805b7563f89')
      or (to_regprocedure('public.zella_sms_stop_at(text,boolean)') is not null and md5(pg_get_functiondef(to_regprocedure('public.zella_sms_stop_at(text,boolean)'))) <> '5c7f7fdbb875bde54de37d4e462f3ddf')
      or (to_regprocedure('public.zella_sms_has_stop_line(text,text)') is not null and md5(pg_get_functiondef(to_regprocedure('public.zella_sms_has_stop_line(text,text)'))) <> '2ad445bc32e808bbe671a6d1d7baee38')
@@ -194,6 +198,14 @@ create or replace function public.zella_sms_stop_last(p_body text) returns integ
 language sql immutable set search_path = '' as $f$
   select max(x) from (select public.zella_sms_stop_at(p_body, false) as x union all select public.zella_sms_stop_at(p_body, true)) s
 $f$;
+-- the inbox's day key for a business and a number: a sha256 of the business id and the full number (all its digits, a
+-- ten digit US number with its leading 1), never the number itself (PRV-4, PRV-5); one implementation for the reply that
+-- records the day and the trigger that releases it (ARC-7)
+create or replace function public.zella_sms_stop_line_key(p_business_id uuid, p_phone text) returns text
+language sql immutable set search_path = '' as $f$
+  select encode(sha256(convert_to(p_business_id::text || ':' || (select case when length(x) = 10 then '1' || x else coalesce(nullif(x, ''), trim(p_phone)) end
+                                                                    from regexp_replace(coalesce(p_phone, ''), '\D', '', 'g') x), 'UTF8')), 'hex')
+$f$;
 create or replace function public.zella_sms_has_stop_line(p_body text, p_locale text) returns boolean
 language sql immutable set search_path = '' as $f$
   -- a real, not negated stop instruction (CodeAnt P2 on #727): English always; Spanish too for a Spanish text
@@ -246,6 +258,7 @@ begin
               else rtrim(left(v_rest, v_pos - 1)) || ' ' || v_code || ' ' || substr(v_rest, v_pos) end;
 end $f$;
 revoke all on function public.zella_sms_stop_at(text, boolean) from public, anon, authenticated, service_role;
+revoke all on function public.zella_sms_stop_line_key(uuid, text) from public, anon, authenticated, service_role;
 revoke all on function public.zella_sms_stop_last(text) from public, anon, authenticated, service_role;
 revoke all on function public.zella_sms_code_before_stop(text) from public, anon, authenticated, service_role;
 revoke all on function public.zella_sms_fit(text) from public, anon, authenticated, service_role;
@@ -265,6 +278,28 @@ comment on table public.zella_sms_stop_line_days is
   'Zella Voice: the days a typed inbox reply carried the stop line, per business and hashed number (D-245); decides "once a day"; days older than two are purged on the next write. Server only.';
 alter table public.zella_sms_stop_line_days enable row level security;
 revoke all on public.zella_sms_stop_line_days from public, anon, authenticated, service_role;
+
+-- a typed reply that carried the line and then failed, or was blocked, never reached the customer, so it doesn't count
+-- for the day (CodeAnt P2 on #727): its day row is removed, through every path that marks a text failed or blocked
+-- (zella_update_outbound_sms, the dispatch guard, any other), and the next reply that day carries the line. A text that
+-- is later sent after all may mean a second line that day: the safe side. Same business, same number key, the day the
+-- reply was written in the business's time zone
+create or replace function public.zella_sms_stop_line_release_trg() returns trigger
+language plpgsql security definer set search_path = public as $f$
+begin
+  if tg_op = 'UPDATE' and old.status is not distinct from new.status then return null; end if;
+  if not public.zella_sms_has_stop_line(new.message_body, 'es') then return null; end if;   -- English or Spanish wording
+  delete from public.zella_sms_stop_line_days d
+   where d.business_id = new.business_id
+     and d.number_hash = public.zella_sms_stop_line_key(new.business_id, new.to_number)
+     and d.local_day = (coalesce(new.created_at, now()) at time zone coalesce((select b.timezone from public.businesses b where b.id = new.business_id), 'America/New_York'))::date;
+  return null;
+end $f$;
+revoke all on function public.zella_sms_stop_line_release_trg() from public, anon, authenticated, service_role;
+drop trigger if exists zella_sms_stop_line_release on public.sms_messages;
+create trigger zella_sms_stop_line_release after insert or update of status on public.sms_messages
+  for each row when (new.direction = 'outbound' and new.conversation_id is not null and new.status in ('failed', 'blocked'))
+  execute function public.zella_sms_stop_line_release_trg();
 
 -- the failed payment stop's list (#676, D-124): this table is not guarded. An existing list must be #676's exactly
 -- (columns, constraints, indexes, triggers; owner, grants, row security, comment, policies), as #705 checks it; any

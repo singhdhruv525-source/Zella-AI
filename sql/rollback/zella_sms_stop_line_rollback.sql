@@ -1,6 +1,6 @@
 -- Rollback of sql/zella_sms_stop_line.sql: exact. zella_save_template, zella_admin_template_save,
 -- zella_admin_template_create, zella_inbox_reply, zella_resolve_template, zella_log_outbound_sms and zella_prepare_sms go back to the definitions that file found
--- (from zella_function_archive); zella_sms_stop_at, zella_sms_stop_last, zella_sms_code_before_stop, zella_sms_has_stop_line, zella_sms_stop_line, zella_sms_fit and the table zella_sms_stop_line_days
+-- (from zella_function_archive); zella_sms_stop_at, zella_sms_stop_last, zella_sms_stop_line_key, zella_sms_stop_line_release_trg (and its trigger on sms_messages), zella_sms_code_before_stop, zella_sms_has_stop_line, zella_sms_stop_line, zella_sms_fit and the table zella_sms_stop_line_days
 -- (only the days a reply carried the line) are dropped, and the table's row in payment_stop_tables is removed (the
 -- list itself only when that file made it: empty, and #676's guard not there). Templates saved meanwhile stay.
 -- After it, a text template can be saved without a stop line again, and texts are sent as stored (the gap that file
@@ -25,7 +25,7 @@ declare
     jsonb_build_array('public.zella_save_template(uuid,text,text,text,text,text)', jsonb_build_array('b837a4c4bc85e55aeb32c5bb5430fb40'), jsonb_build_array('ba2f22c2e0a8c07fb2cef7909ded1bd0')),
     jsonb_build_array('public.zella_admin_template_save(uuid,text,text,text)', jsonb_build_array('f450f6f47333d8198151ae5c5d33523c'), jsonb_build_array('4b8771914922984390a78d65d5cef8fb')),
     jsonb_build_array('public.zella_admin_template_create(text,text,uuid,text,text,text,text)', jsonb_build_array('f28fd02113f908cd6f5fee54f274ca19'), jsonb_build_array('acc0febe6783488d8c1c98f7cda8efde')),
-    jsonb_build_array('public.zella_inbox_reply(uuid,text,text)', jsonb_build_array('8b59e8f3657afdc7097cffd4a2bd5932'), jsonb_build_array('f8064b4c49633d2b1e49faad1b978d40')),
+    jsonb_build_array('public.zella_inbox_reply(uuid,text,text)', jsonb_build_array('8b59e8f3657afdc7097cffd4a2bd5932'), jsonb_build_array('b7c7d1d361639179c8b2323b8362bcf5')),
     jsonb_build_array('public.zella_resolve_template(uuid,text,text,text)', jsonb_build_array('952a14d561fc8abcb068140a24730370'), jsonb_build_array('ba5e72e2247142c20f026f57bacbac8d')),
     -- the log: production's, sql/zella_texting_sender.sql's or sql/zella_texting_range_guard.sql's, each with this file's one edit
     jsonb_build_array('public.zella_prepare_sms(uuid,uuid,text,jsonb,text)',
@@ -35,6 +35,8 @@ declare
       jsonb_build_array('cd8574c3645cfd3137b0641806a3ae2c', 'd4822732a8572cb7b921278f3398c90f', '38ed4d6c3e7392c555172d4cfcc7f5e0'),
       jsonb_build_array('cd0826be40caab9fc95fd0d771192d62', 'f79b54803f6a28815348031fd0bcba7b', '9245c92d01f7e471148271f40e67877a')));
   news constant jsonb := jsonb_build_array(
+    jsonb_build_array('public.zella_sms_stop_line_key(uuid,text)', '2c768e0187cc59aa3d04b70602f7bcd8'),
+    jsonb_build_array('public.zella_sms_stop_line_release_trg()', '239f9aba4c2801e182008990ebb3ae12'),
     jsonb_build_array('public.zella_sms_stop_last(text)', '97ec6606b5f791d7a8ba5615dee23b5a'),
     jsonb_build_array('public.zella_sms_code_before_stop(text)', 'f58604b62789867374e20805b7563f89'),
     jsonb_build_array('public.zella_sms_stop_at(text,boolean)', '5c7f7fdbb875bde54de37d4e462f3ddf'),
@@ -88,6 +90,11 @@ begin
                  from public.payment_stop_tables where table_name = 'zella_sms_stop_line_days'$q$ into v_row;
   end if;
   st := st || (v_row || ':payment_stop_row');
+  -- the release trigger on sms_messages, exactly as the file made it (CodeAnt P2 on #727)
+  st := st || (select case when count(*) = 0 then 'original:release_trigger'
+                           when bool_and(md5(replace(pg_get_triggerdef(g.oid), 'EXECUTE FUNCTION public.', 'EXECUTE FUNCTION ')) = 'd729c0ba0d71d66d2dff58737d6a7fd2') then 'applied:release_trigger'
+                           else 'drift:release_trigger' end
+                 from pg_trigger g where g.tgrelid = 'public.sms_messages'::regclass and g.tgname = 'zella_sms_stop_line_release');
   if exists (select 1 from unnest(st) x where x like 'drift:%')
      or (exists (select 1 from unnest(st) x where x like 'applied:%') and exists (select 1 from unnest(st) x where x like 'original:%')) then
     raise exception 'ROLLBACK_DRIFT: the schema is neither what zella_sms_stop_line.sql made nor what it found (%). Nothing was changed.', array_to_string(st, ', ');
@@ -105,6 +112,9 @@ begin
   execute 'drop function public.zella_sms_has_stop_line(text, text)';
   execute 'drop function public.zella_sms_stop_line(text)';
   execute 'drop function public.zella_sms_fit(text)';
+  execute 'drop trigger zella_sms_stop_line_release on public.sms_messages';
+  execute 'drop function public.zella_sms_stop_line_release_trg()';
+  execute 'drop function public.zella_sms_stop_line_key(uuid, text)';
   execute 'drop function public.zella_sms_code_before_stop(text)';
   execute 'drop function public.zella_sms_stop_last(text)';
   execute 'drop function public.zella_sms_stop_at(text, boolean)';

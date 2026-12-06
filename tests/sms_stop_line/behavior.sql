@@ -187,6 +187,21 @@ select pg_temp.reply('Hola de nuevo. Responda STOP para cancelar.'), pg_temp.rep
 select pg_temp.check((select pg_temp.sent()) @> array['Hola de nuevo. Responda STOP para cancelar.', 'Hasta luego.']
                      and not ((select pg_temp.sent()) @> array['Hasta luego. Responda STOP para cancelar.']),
                      'a reply that already has the line counts for the day: the next reply that day is sent as typed');
+-- a text that carried the line and then failed (or was blocked) never reached the customer, so it doesn't count for the
+-- day (CodeAnt P2 on #727): the next reply that day carries the line
+update public.zella_sms_stop_line_days set local_day = local_day - 1 where business_id = '05700000-0000-0000-0000-0000000000a1';
+select pg_temp.reply('Primero.');
+select public.zella_update_outbound_sms((select id from public.sms_messages where conversation_id = '05700000-0000-0000-0000-0000000000d1'
+                                           and message_body = 'Primero. Responda STOP para cancelar.'), 'failed', null, 'test: carrier refused');
+select pg_temp.reply('Segundo.');
+select pg_temp.check((select pg_temp.sent()) @> array['Segundo. Responda STOP para cancelar.'],
+                     'the day''s first reply carried the line and failed: the next reply that day carries the line');
+-- one that went out still counts: the reply after a sent one is as typed
+select public.zella_update_outbound_sms((select id from public.sms_messages where conversation_id = '05700000-0000-0000-0000-0000000000d1'
+                                           and message_body = 'Segundo. Responda STOP para cancelar.'), 'sent', 'zz-ext-1', null);
+select pg_temp.reply('Tercero.');
+select pg_temp.check((select pg_temp.sent()) @> array['Tercero.'],
+                     'after the line went out, the next reply that day is sent as typed');
 -- only what's needed is kept (PRV-4, PRV-5, SCL-3): no phone number, only a hash salted with the business; and days older
 -- than two are purged when the business next writes
 select pg_temp.check(not exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'zella_sms_stop_line_days'
