@@ -210,14 +210,20 @@ err() { local e; e=$(grep -m1 -E 'ERROR|FATAL|refused' "$1" | sed -E 's/^psql:[^
 # (nextval()): a second apply after the rollback writes new values there by design. One column by name: vault.secrets
 # .secret (a migration that makes a secret generates a new random one on every apply, and a secret's value is never
 # compared or printed, NN-2). Every other column counts.
+# rows out strict: every column, none left out (CodeAnt P2 on #284). Used only to find what a FAILED file left behind:
+# a failed file must leave nothing at all, so a change it made only to an updated_at, an identity or a secret is residue
+# too. The allow-list above is for the idempotency comparisons only, where a rerun writes new values there by design.
+# A secret's value is still never printed: only an md5 over the whole table is.
 rows() {
+  local keep="a.attidentity = ''
+                          and (n.nspname, c.relname, a.attname) not in (('vault', 'secrets', 'secret'))
+                          and coalesce(pg_get_expr(d.adbin, d.adrelid), '') !~* '(now\(\)|current_timestamp|clock_timestamp|statement_timestamp|transaction_timestamp|localtimestamp|gen_random_uuid|uuid_generate_v[14]|nextval\()'"
+  [ "${2:-}" = strict ] && keep=true
   "${P[@]}" -d "$WORK" -c "with t as (
       select n.nspname, c.relname, c.oid,
              coalesce((select string_agg(quote_ident(a.attname), ', ' order by a.attnum)
                          from pg_attribute a left join pg_attrdef d on d.adrelid = a.attrelid and d.adnum = a.attnum
-                        where a.attrelid = c.oid and a.attnum > 0 and not a.attisdropped and a.attidentity = ''
-                          and (n.nspname, c.relname, a.attname) not in (('vault', 'secrets', 'secret'))
-                          and coalesce(pg_get_expr(d.adbin, d.adrelid), '') !~* '(now\(\)|current_timestamp|clock_timestamp|statement_timestamp|transaction_timestamp|localtimestamp|gen_random_uuid|uuid_generate_v[14]|nextval\()'),
+                        where a.attrelid = c.oid and a.attnum > 0 and not a.attisdropped and $keep),
                       'null::text as none') cols
         from pg_class c join pg_namespace n on n.oid = c.relnamespace
        where c.relkind in ('r', 'p') and n.nspname !~ '^pg_' and n.nspname <> 'information_schema')
@@ -313,13 +319,13 @@ for n in "${ORDERED[@]}"; do
       lockfind "$n" "$([ "$lf" = "$f" ] && echo apply || echo rollback)" "$(head -1 "$TMP/lock.$n" | sed 's/^refused: //' | cut -c1-160)"
     fi
   done
-  snap "$TMP/before.$n"; rows "$TMP/beforerows.$n"
+  snap "$TMP/before.$n"; rows "$TMP/beforerows.$n" strict
   if ! apply_file "$f" "$TMP/apply.$n"; then
     fail "$n: apply: $(err "$TMP/apply.$n")"
     # a failed file must leave nothing: anything it left is reported, and nothing more is applied even with --keep-going
     # (the state is no longer production's plus the files). Its items are known, so a file rolled back later is not
     # blamed for them
-    snap "$TMP/failed.$n"; rows "$TMP/failedrows.$n"
+    snap "$TMP/failed.$n"; rows "$TMP/failedrows.$n" strict
     if differs "$TMP/before.$n" "$TMP/failed.$n" > "$TMP/dd" || differs "$TMP/beforerows.$n" "$TMP/failedrows.$n" >> "$TMP/dd"; then
       fail "$n: the failed apply left changes behind (a statement committed before the error):"; cat "$TMP/dd"
       diff "$TMP/before.$n" "$TMP/failed.$n" | grep -E '^[<>] ' >> "$TMP/partial"
