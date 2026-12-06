@@ -3595,7 +3595,7 @@ The full log, with every decision from D-1, is `docs/DECISIONS.md`.
 | D-199 | "Send again" on a staff invitation re-dates, counts limits and writes an audit row only after the final "invitation emails on" check passes, through a server-only step staff-invite calls after that check; `zella_resend_invitation` stops re-dating. Closes the D-187 gap (#704). | REQ-LC-06, `ARC-8` |
 | D-200 | Unpaid pay-as-you-go usage alone never stops a business's service; only an unpaid plan bill does (D-137); unpaid usage gets the normal unpaid-invoice reminders (#689). | §17, `BIL-6` |
 | D-201 | When a business has paid its early bill (the early prepaid checkout since D-218), the renewal hour uses the new period and is never charged as overage; with automatic payment on, usage after the renewal moment moves into the new period once Stripe confirms. G-44 is a go-live blocker (#689, #703). | §17, `BIL-4` |
-| D-202 | An uncollectible plan bill shows "This bill can't be paid here. Contact Zella Voice support and we'll sort it out with you." Support works through the bill with the business; no outcome is promised (`BRD-5`). A paused business's way back is the D-217 checkout (#702). | §17 |
+| D-202 | An uncollectible plan bill shows "This bill can't be paid here. Contact Zella Voice support and we'll sort it out with you." Support works through the bill with the business; no outcome is promised (`BRD-5`). Updated by D-220: an uncollectible bill comes back through the Pay to resume checkout (#702). | §17 |
 | D-203 | Revoking supabase_admin's default function grants from anon and authenticated (with the grants added to the version fingerprint) joins the small pull request queue; applying it needs its own approval. | §20, `SEC-6` |
 | D-204 | The entry-point authentication sweep's gaps are fixed as small pull requests after the payment-stop series. | §20, `SEC-11` |
 | D-205 | Held: outbound calls use one shared Vapi assistant and number today (G-45); the owner's plan is one personal Vapi assistant per business, scope held until the current work is done. | §13, `COM-11` |
@@ -3612,6 +3612,9 @@ The full log, with every decision from D-1, is `docs/DECISIONS.md`.
 | D-216 | While paused, the owner's billing page shows the three plans; the owner chooses one and pays, and service resumes on the chosen plan. | §17, `BIL-8` |
 | D-217 | A paused business resumes through a prepaid checkout on its billing page, not by paying an invoice: Core, Nova, Apex and Custom plus add-ons, with a running total; paying resumes service at once on the chosen plan, a downgrade included (an exception to D-160 while paused); payment emails link straight to the billing page; a standalone pack purchase stays refused (D-210). Updates D-210 and D-216; designed by payments lead 2 as its own pull request after the payment-stop series. | §17, `BIL-6`, `BIL-8` |
 | D-218 | With automatic payment off (and not paused), from 7 days before renewal the billing page offers the same prepaid checkout as D-217 and Zella Voice emails a link to it; paying before the renewal date keeps service running on the chosen plan. There is no separate plan bill. Updates D-138; changes D-137, D-143, D-144 and D-214. | §17, `BIL-6` |
+| D-219 | When the owner pays to resume, the earlier failed charge is cancelled in the same step, so nobody is ever charged twice. | §17, `BIL-3` |
+| D-220 | A bill marked uncollectible comes back through the same Pay to resume checkout, with Contact support as a link; Stripe is set never to mark bills uncollectible (they stay past due). Updates D-202. | §17, `BIL-6` |
+| D-221 | No sidebar; all navigation on top: the CRM too, after MA6 (REQ-ADM-23) did it for the admin (reconfirmed 6 Dec 2026). | §18, `UX-15` |
 
 ### 23.3 Rulebook alignment
 
