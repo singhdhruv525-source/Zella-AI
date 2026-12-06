@@ -103,6 +103,16 @@ Every insert from the browser into `customers`, `appointments`, `knowledge_items
 and `staff_members` sends a `business_id`. The policies must check it with a `with check` that
 matches the person's active membership. Query 2 shows whether they do.
 
+## Known test debt: test databases dropped by a fixed name (CodeAnt on #288, 6 Dec 2026)
+
+132 of the 151 test scripts that drop databases drop their fixed default name (for example `DB=zadmin_...`, then
+`drop database if exists $DB`) before they create it, and again at the end. Two runs of the same script at the same
+time can destroy each other's database (conduct 19, QA-1). The pattern that fixes it is in `tests/lib/isolated_guard.sh`
+(`zella_run_id`, `zella_own_db_absent`, `zella_own_db_create`, `zella_own_db_track`, `zella_own_db_cleanup`: run-unique
+names, refuse to start if a name exists, drop only the databases whose recorded OID still matches). Only
+`tests/lib/build_live_template_test.sh` uses it so far; a follow-up pull request moves every other script onto it.
+Until then, don't run two copies of one suite at the same time.
+
 ## `zella_run_all.sql`
 
 `zella_run_all.sql` is an older bundle. Its 96 functions and 19 tables match copies in the
