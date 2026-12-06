@@ -16,9 +16,9 @@ declare
   s constant text := 'public.zella_ai_voice(text,uuid,text,jsonb)';
   h regprocedure := to_regprocedure('public.zella_message_customer(uuid,text,text,text)');
   -- this file's edit of each accepted version, and the version it came from
-  v_from constant jsonb := '{"3556082f1bc5711a54f54f16d5de2581": "923639e65151324cdeb431e26367fea1",
-                             "bc5089d9a80b53486be76ed9cb286a58": "d1b0fa83bce646e586692ad4d95a442b",
-                             "7345aaafb9899d2600193c5ed7b1a4fa": "1e2176ba3a7f0d4f1b6fcadeba49e341"}';
+  v_from constant jsonb := '{"81dee345217bc7bac33b58a3d676420f": "923639e65151324cdeb431e26367fea1",
+                             "e16b7a7714a95763c82d28ccb1572ef2": "d1b0fa83bce646e586692ad4d95a442b",
+                             "55162c49f2f61b6c465de1adcbdb9054": "1e2176ba3a7f0d4f1b6fcadeba49e341"}';
   r constant text := 'public.zella_resolve_duplicate(uuid,text)';
   d text; a record; b record;
 begin

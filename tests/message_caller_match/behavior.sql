@@ -167,6 +167,16 @@ select pg_temp.check((select count(*) = 2 and bool_and(summary = 'Unlinked: call
                         from public.callbacks where business_id = '0a100000-0000-0000-0000-0000000000a1' and contact_number = '+15555550407'
                          and status not in ('completed', 'cancelled', 'needs_review')),
                      'a live callback linked to nobody keeps its words and call, and no second one is added');
+-- 16b. a number nobody has, whose live callback (an earlier unknown caller's, linked to nobody) is already there: a
+--      second unknown caller's message never rewrites it either (senior review on #678)
+insert into public.callbacks (business_id, customer_id, reason, status, contact_number, summary, due_at, created_by, created_at)
+select '0a100000-0000-0000-0000-0000000000a1', null, x, 'scheduled', '+15555550477', 'First unknown caller', now() + interval '1 hour', 'ai', now() - interval '1 hour'
+  from unnest(array['requested', 'after_hours']) x;
+select pg_temp.msg('unknown2', 'msg-match-call-1', '{"message": "Overwrite me too", "name": "Someone Else", "phone": "+15555550477"}');
+select pg_temp.check(pg_temp.linked('unknown2') is null
+                       and (select count(*) = 2 and bool_and(summary = 'First unknown caller' and call_id is null and customer_id is null)
+                              from public.callbacks where business_id = '0a100000-0000-0000-0000-0000000000a1' and contact_number = '+15555550477'),
+                     'a number nobody has: an earlier unknown caller''s callback keeps its words and call');
 -- 17. a number two customers share: one review against each of them, so "Same person: merge" works with the right one;
 --     merging closes the lead's other reviews (CodeAnt P2 on #678)
 select pg_temp.check((select count(*) = 2 and count(distinct d.customer_id) = 2 and bool_and(d.customer_id in ('0a100000-0000-0000-0000-0000000000c3', '0a100000-0000-0000-0000-0000000000c4'))

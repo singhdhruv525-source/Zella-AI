@@ -138,9 +138,9 @@ declare
   s constant text := 'public.zella_ai_voice(text,uuid,text,jsonb)';
   d text; v_new text; v_target text;
   -- each accepted version and this file's edit of it
-  v_versions constant jsonb := '{"923639e65151324cdeb431e26367fea1": "3556082f1bc5711a54f54f16d5de2581",
-                                 "d1b0fa83bce646e586692ad4d95a442b": "bc5089d9a80b53486be76ed9cb286a58",
-                                 "1e2176ba3a7f0d4f1b6fcadeba49e341": "7345aaafb9899d2600193c5ed7b1a4fa"}';
+  v_versions constant jsonb := '{"923639e65151324cdeb431e26367fea1": "81dee345217bc7bac33b58a3d676420f",
+                                 "d1b0fa83bce646e586692ad4d95a442b": "e16b7a7714a95763c82d28ccb1572ef2",
+                                 "1e2176ba3a7f0d4f1b6fcadeba49e341": "55162c49f2f61b6c465de1adcbdb9054"}';
   anchor constant text := $old$    begin
       select m.customer_id into v_cust from public.zella_match_customer(v_biz, v_cphone, null) m where m.certainty = 'exact' limit 1;
     exception when others then v_cust := null; end;
@@ -161,11 +161,15 @@ declare
   -- callback; the message stays on its own record (and the lead's review task).
   patch2 constant text := $new$    begin
       -- the upsert first, then the check in its own statement: a statement's snapshot is taken when it starts, so a
-      -- callback another writer committed while the upsert waited is seen only by the next statement
+      -- callback another writer committed while the upsert waited is seen only by the next statement. The setting is
+      -- only the hand-off of the callback's id between those two statements (local, and undone with them).
+      -- A callback of another customer is never merged into; nor, for a caller linked to nobody, one that was already
+      -- there (an earlier unknown caller's: created before this transaction). If zella_create_callback links a fresh
+      -- callback to a customer by the number alone, that is undone too: the message then has no callback (fail safe).
       perform set_config('zella.message_callback', public.zella_create_callback(v_biz, v_cphone, case when v_is_open then 'requested' else 'after_hours' end, 'normal',
         left(coalesce(v_cname || ': ', '') || v_msg, 500), null, v_cust, v_call.id, null, 'phone_assistant', null)::text, true);
       if exists (select 1 from public.callbacks cb where cb.id = current_setting('zella.message_callback')::uuid
-                    and cb.customer_id is distinct from v_cust) then
+                    and (cb.customer_id is distinct from v_cust or (v_cust is null and cb.created_at < now()))) then
         raise exception using errcode = 'ZM678', message = 'the number''s callback belongs to another customer';
       end if;
     exception when sqlstate 'ZM678' then null;   -- undone: that callback stays exactly as it was
