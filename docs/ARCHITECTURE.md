@@ -602,6 +602,9 @@ sequenceDiagram
   alt the channel's live switch is off
     Note over N,DB: no provider is contacted, the result is a dry run
   else the live switch is on
+    N->>DB: last database step before the provider: zella_log_outbound_sms or zella_log_outbound_email
+    Note over DB: the dispatch boundary: the destination must be the one the database returned (F-05 guard, built, not applied); the consent row lock (REQ-AUT-06) is not built yet
+    DB-->>N: logged, or refused (nothing sent)
     N->>P: send to the destination the database returned
     P-->>N: result
   end
@@ -874,7 +877,7 @@ erDiagram
   conversations ||--o{ messages : "holds"
   businesses ||--o{ work_items : "queues"
   businesses ||--o{ usage_ledger : "meters"
-  businesses ||--o{ audit_logs : "audited in"
+  businesses |o--o{ audit_logs : "audited in (null for platform actions and deleted businesses)"
 ```
 
 Every link stays inside one business: each child row carries `business_id` and links through composite keys (`TEN-5`). This is the target model; `resource_reservations` is built, not applied.
