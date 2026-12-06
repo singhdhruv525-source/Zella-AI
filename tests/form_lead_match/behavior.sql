@@ -730,5 +730,44 @@ select pg_temp.check(not exists (select 1 from public.contact_consents where cus
                      and exists (select 1 from public.audit_logs where action = 'consent.form_confirmed' and new_data ->> 'lead' = pg_temp.lead_of('w24')::text
                                    and new_data -> 'skipped' @> '[{"channel": "email", "purpose": "marketing", "reason": "opted_out"}]'),
                      'matched by phone with another typed address: an opt-out on the customer''s own address blocks the email opt-in, audited, and the customer stays not emailable');
+-- the trigger's customer-level reading agrees with zella_can_contact's, case by case (ARC-7; the copy is pinned to the
+-- rule, not to its text). Each customer is matched by email with another typed phone and asks for texts; its own rows
+-- are dated after the merge, so a wrong opt-in can't hide behind being newest. Agreement: the opt-in is recorded
+-- exactly when zella_can_contact then allows the text (and, with sql/zella_consent_tie_opt_out.sql applied, exactly
+-- when zella_consent_latest does not read the customer as opted out)
+create temp table mx (k text, cust uuid, phone text, mail text, rows jsonb);
+insert into mx values
+  ('x1', '0f100000-0000-0000-0000-0000000000f6', '+15555550821', 'm1@matrix.test', '[["c", "opted_out"], ["c", "opted_in"]]'),
+  ('x2', '0f100000-0000-0000-0000-0000000000f7', '+15555550823', 'm2@matrix.test', '[["c", "opted_in"], ["c", "opted_out"]]'),
+  ('x3', '0f100000-0000-0000-0000-0000000000f8', '+15555550825', 'm3@matrix.test', '[["p", "opted_out"]]'),
+  ('x4', '0f100000-0000-0000-0000-0000000000f9', '+15555550827', 'm4@matrix.test', '[["p", "opted_in"]]'),
+  ('x5', '0f100000-0000-0000-0000-0000000000fa', '+15555550829', 'm5@matrix.test', '[["e", "opted_out"]]'),
+  ('x6', '0f100000-0000-0000-0000-0000000000fb', '+15555550831', 'm6@matrix.test', '[["c", "opted_out"]]'),
+  ('x7', '0f100000-0000-0000-0000-0000000000fc', '+15555550833', 'm7@matrix.test', '[["p", "opted_out"], ["e", "opted_in"]]');
+insert into public.customers (id, business_id, first_name, last_name, phone, email)
+select cust, '0f100000-0000-0000-0000-0000000000a1', 'Matrix', k, phone, mail from mx;
+insert into public.contact_consents (business_id, customer_id, phone_digits, email_lower, channel, purpose, status, source, recorded_at)
+select '0f100000-0000-0000-0000-0000000000a1', case when r ->> 0 = 'c' then mx.cust end, case when r ->> 0 = 'p' then public.zella_digits(mx.phone) end,
+       case when r ->> 0 = 'e' then mx.mail end, 'sms', 'marketing', r ->> 1, 'staff', now() + interval '1 day'
+  from mx, jsonb_array_elements(mx.rows) with ordinality as e(r, n) order by mx.k, e.n;
+insert into got select k, pg_temp.web(k, 'Matrix ' || k, '+1555555' || (8900 + row_number() over (order by k))::text, mail, true) from mx;
+update got set v = v || jsonb_build_object('lead', (select s.customer_id from public.lead_submissions s where s.id = (v ->> 'submission_id')::uuid)) where k like 'x_';
+select pg_temp.resolve((select id from public.duplicate_reviews where incoming ->> 'duplicate_customer_id' = pg_temp.lead_of(k)::text), 'merge', '0f100000-0000-0000-0000-0000000000e1') from mx;
+create temp table mx_out as
+select mx.k, exists (select 1 from public.contact_consents c where c.customer_id = mx.cust and c.channel = 'sms' and c.status = 'opted_in' and c.source = 'web_form') recorded,
+       pg_temp.can(mx.cust, 'sms', 'marketing') can,
+       case when to_regprocedure('public.zella_consent_latest(uuid,uuid,text,text,text,text)') is null then null end::text helper
+  from mx;
+do $$ begin
+  if to_regprocedure('public.zella_consent_latest(uuid,uuid,text,text,text,text)') is not null then
+    execute $q$update mx_out o set helper = public.zella_consent_latest('0f100000-0000-0000-0000-0000000000a1', mx.cust, public.zella_digits(mx.phone), mx.mail, 'sms', 'marketing')
+               from mx where mx.k = o.k$q$;
+  end if;
+end $$;
+-- (a tie, x1 and x2: zella_can_contact on main still reads a tie by write order, so the tie cases are compared with
+-- the rule itself, an opt-out wins, and with zella_consent_latest when #728's file is applied)
+select pg_temp.check((select bool_and((k in ('x1', 'x2') or recorded = can) and (helper is null or recorded = (helper is distinct from 'opted_out'))) from mx_out)
+                     and (select string_agg(k || ':' || recorded, ',' order by k) from mx_out) = 'x1:false,x2:false,x3:false,x4:true,x5:false,x6:false,x7:false',
+                     'the trigger''s reading of the customer agrees with zella_can_contact''s: ties both ways, number only, email only, customer only (ARC-7)');
 select 'ALL PASSED';
 rollback;
