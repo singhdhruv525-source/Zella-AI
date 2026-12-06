@@ -26,14 +26,15 @@ export default function SupportAccessPanel({ w }) {
   const [done, setDone] = useState("");
   const may = canEndSupportAccess(w.role);
   // the server's state stands (UX-1): when an open grant should end by itself, the page asks the server again, so it
-  // never keeps saying "Open now" after the database ended it, and this device's clock never ends it early
-  const { data, reload } = state;
+  // never keeps saying "Open now" after the database ended it, and this device's clock never ends it early. A failed
+  // refresh keeps the last rows, so the check is armed again when the error changes too (CodeAnt, PR #274)
+  const { data, error, reload } = state;
   useEffect(() => {
     const wait = nextCheckIn(data);
     if (wait === null) return undefined;
     const t = setTimeout(() => reload(), Math.min(wait, 2_147_000_000));
     return () => clearTimeout(t);
-  }, [data, reload]);
+  }, [data, error, reload]);
   const grants = sortGrants(state.data ?? []);
   const open = grants.filter((g) => g.state === "open");
   const ended = grants.filter((g) => g.state !== "open");

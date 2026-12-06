@@ -74,3 +74,12 @@ test("the zs-access-action button keeps its 44 px height over the shared button 
   const css = readFileSync(new URL("./settings/settings.css", import.meta.url), "utf8");
   assert.match(css, /\.zs-btn\.zs-access-action\s*\{[^}]*min-height:\s*44px/);
 });
+
+// A failed refresh keeps the last rows (useAsync), so the expiry check is armed again when the refresh fails, not only
+// when the rows change: a short network error doesn't stop the page asking the server (CodeAnt, PR #274).
+test("the expiry check is armed again after a failed refresh", () => {
+  const src = readFileSync(new URL("./settings/SupportAccessPanel.jsx", import.meta.url), "utf8");
+  const effect = src.match(/const wait = nextCheckIn\(data\);[\s\S]*?\}, \[([^\]]*)\]\);/);
+  assert.ok(effect, "the expiry check effect is there");
+  assert.deepEqual(effect[1].split(",").map((s) => s.trim()).sort(), ["data", "error", "reload"]);
+});
