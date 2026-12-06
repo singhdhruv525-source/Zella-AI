@@ -15,10 +15,13 @@
 --     link or merge (D-128 5a). The message and callback go to the new lead. The number given is kept in the lead's
 --     notes, the review and the callback, never in its phone field, so the customer whose number it is still matches
 --     alone, by caller ID too (owner, 5 Dec 2026);
---   - the number matches nobody, or several customers: unlinked, as before.
---   A live callback already on the number for another customer (zella_create_callback keeps one per number and
---   reason and merges into it) is never rewritten or re-pointed by a message not verified as theirs: no callback is
---   added then; the number already has one (CodeAnt P1 on #678). The review names the lead as its
+--   - several customers share the number: never linked to any of them; a new lead as above, with one duplicate review
+--     against each of them (at most 10), so staff can merge with the right one; a merge closes the lead's other
+--     reviews (CodeAnt P2 on #678);
+--   - the number matches nobody: unlinked, as before.
+--   A live callback already on the number for another customer, or for no customer (zella_create_callback keeps one
+--   per number and reason and merges into it), is never rewritten or re-pointed by a message not verified as theirs:
+--   no callback is added then; the number already has one (CodeAnt P1 and P2 on #678). The review names the lead as its
 --   duplicate_customer_id, the format zella_resolve_duplicate merges (moving the lead's message and callback) and keeps
 --   separate (adding nobody); that path of zella_resolve_duplicate now closes the review's tasks too.
 --   The tool's answer is the same in every case, so the caller learns nothing about the customer (AI-5, SEC-21). The
@@ -30,7 +33,7 @@
 -- WHO CAN DO WHAT AFTER: unchanged; zella_ai_voice stays service role only, and the new function is callable by nobody
 -- but the database owner (revoked from public, anon, authenticated and service_role).
 -- VERSION GUARD (DB-3): zella_resolve_duplicate must be production's (4fb68a46448421454f1c1b4482f3b4e1) or this file's
--- (6be500f675510f1e0e6138dd12a614da); zella_ai_voice must be production's (923639e65151324cdeb431e26367fea1), PR #235's
+-- (6bcd4919256a7e06a72870d33018a58c); zella_ai_voice must be production's (923639e65151324cdeb431e26367fea1), PR #235's
 -- (sql/zella_tool_policy_shared.sql, d1b0fa83bce646e586692ad4d95a442b) or sql/zella_emergency_alert_email.sql's
 -- (1e2176ba3a7f0d4f1b6fcadeba49e341), each becoming this file's edit of it (see v_versions below); the new function
 -- absent or this file's. Anything else stops with VERSION_MISMATCH. The original is kept in zella_function_archive.
@@ -61,7 +64,7 @@ revoke all on table public.zella_function_archive from public, anon, authenticat
 do $$
 declare f regprocedure := to_regprocedure('public.zella_message_customer(uuid,text,text,text)');
 begin
-  if f is not null and md5(pg_get_functiondef(f)) <> '448ddd78c5c5a351e389d27a82aa455f' then
+  if f is not null and md5(pg_get_functiondef(f)) <> 'a5303149351791ef979a5895888dbe67' then
     raise exception 'VERSION_MISMATCH: zella_message_customer exists and is not this file''s version';
   end if;
 end $$;
@@ -101,9 +104,8 @@ begin
            = translate(lower(regexp_replace(regexp_replace(normalize(btrim(v_c.first_name) || ' ' || btrim(v_c.last_name), NFD), '[\u0300-\u036f]', '', 'g'), '\s+', ' ', 'g')), v_from, v_to) then
       return v_cand;
     end if;
-  else
-    v_cand := null;                                   -- several customers share it: review against none of them
   end if;
+  -- several customers share it: never linked to any of them; the lead is reviewed against each (below)
 
   -- the number is on file but nothing else matched: a new lead with what the caller said, for staff (D-128 5a). The
   -- number given is kept in its notes (and the review and the callback), never in its phone field, so the customer
@@ -114,11 +116,15 @@ begin
   values (p_business_id, left(v_first, 80), left(v_last, 80), 'phone message', 'new',
           'Phone message. Number given: ' || left(btrim(p_phone), 30) || '. Possibly the same person as a customer on file; check the duplicate review.')
   returning id into v_new;
-  insert into public.duplicate_reviews (business_id, customer_id, incoming)
   -- the lead is the review's duplicate (duplicate_customer_id), the format zella_resolve_duplicate merges and keeps
-  -- separate without making another customer (CodeAnt on #678)
-  values (p_business_id, v_cand, jsonb_build_object('duplicate_customer_id', v_new, 'first_name', v_first, 'last_name', v_last,
-          'phone', btrim(p_phone), 'source', 'phone message'));
+  -- separate without making another customer (CodeAnt on #678). One review against each customer who has the number
+  -- (at most 10, oldest first), so staff can merge with the right one when several share it (CodeAnt P2 on #678)
+  insert into public.duplicate_reviews (business_id, customer_id, incoming)
+  select p_business_id, c.id, jsonb_build_object('duplicate_customer_id', v_new, 'first_name', v_first, 'last_name', v_last,
+         'phone', btrim(p_phone), 'source', 'phone message')
+    from public.customers c
+   where c.business_id = p_business_id and c.id <> v_new and public.zella_digits(c.phone) = public.zella_digits(p_phone)
+   order by c.created_at, c.id limit 10;
   perform public.zella_create_task(p_business_id, v_new, 'duplicate_review',
     'Possible duplicate: check ' || coalesce(nullif(btrim(p_name), ''), 'a phone message'),
     'A caller left a message with a number already on file, but the other details did not match, so it was saved as a new contact. Link or merge it if it is the same person.',
@@ -132,9 +138,9 @@ declare
   s constant text := 'public.zella_ai_voice(text,uuid,text,jsonb)';
   d text; v_new text; v_target text;
   -- each accepted version and this file's edit of it
-  v_versions constant jsonb := '{"923639e65151324cdeb431e26367fea1": "b483c5de058694ea02ed2e16500b3793",
-                                 "d1b0fa83bce646e586692ad4d95a442b": "490086aa29484bef35c2455d21a1b57e",
-                                 "1e2176ba3a7f0d4f1b6fcadeba49e341": "20c2411d9d391b821fa8c43af599ff04"}';
+  v_versions constant jsonb := '{"923639e65151324cdeb431e26367fea1": "4c5373f0fb6c51dd77302cb83465c7fc",
+                                 "d1b0fa83bce646e586692ad4d95a442b": "1430914ce4ae90ce029d84ba28e59db9",
+                                 "1e2176ba3a7f0d4f1b6fcadeba49e341": "3649e41c36fc33999604929d0dcdc2fa"}';
   anchor constant text := $old$    begin
       select m.customer_id into v_cust from public.zella_match_customer(v_biz, v_cphone, null) m where m.certainty = 'exact' limit 1;
     exception when others then v_cust := null; end;
@@ -148,14 +154,15 @@ declare
       left(coalesce(v_cname || ': ', '') || v_msg, 500), null, v_cust, v_call.id, null, 'phone_assistant', null);
     return jsonb_build_object('ok', true, 'status', 'message_saved'$old$;
   -- zella_create_callback keeps one live callback per number and reason and merges a new one into it, keeping its
-  -- customer: a message not verified as that customer's never rewrites or re-points it (CodeAnt P1 on #678). The
+  -- customer: a message not verified as that customer's never rewrites or re-points it (CodeAnt P1 on #678), and one
+  -- linked to nobody is never rewritten either (CodeAnt P2 on #678). The
   -- number already has its callback; the message stays on its own record (and the lead's review task).
   patch2 constant text := $new$    if not exists (select 1 from public.callbacks cb
                     where cb.business_id = v_biz and cb.contact_number is not null
                       and public.zella_digits(cb.contact_number) = public.zella_digits(v_cphone)
                       and cb.reason = case when v_is_open then 'requested' else 'after_hours' end
                       and cb.status not in ('completed', 'cancelled', 'needs_review')
-                      and cb.customer_id is not null and cb.customer_id is distinct from v_cust) then
+                      and cb.customer_id is distinct from v_cust) then
       perform public.zella_create_callback(v_biz, v_cphone, case when v_is_open then 'requested' else 'after_hours' end, 'normal',
         left(coalesce(v_cname || ': ', '') || v_msg, 500), null, v_cust, v_call.id, null, 'phone_assistant', null);
     end if;
@@ -184,7 +191,7 @@ do $$
 declare
   s constant text := 'public.zella_resolve_duplicate(uuid,text)';
   v_source constant text := '4fb68a46448421454f1c1b4482f3b4e1';
-  v_target constant text := '6be500f675510f1e0e6138dd12a614da';
+  v_target constant text := '6bcd4919256a7e06a72870d33018a58c';
   anchor constant text := $old$    if p_action = 'merge' then
       perform public.zella_merge_customers(d.business_id, d.customer_id, (i ->> 'duplicate_customer_id')::uuid);
       return d.customer_id;
@@ -194,6 +201,10 @@ declare
     end if;$old$;
   patch constant text := $new$    if p_action = 'merge' then
       perform public.zella_merge_customers(d.business_id, d.customer_id, (i ->> 'duplicate_customer_id')::uuid);
+      -- the lead's other open reviews (a number several customers share) can't be merged any more: closed
+      update public.duplicate_reviews set status = 'dismissed', resolved_by = auth.uid(), resolved_at = now()
+       where business_id = d.business_id and id <> p_review_id and status = 'open'
+         and incoming ->> 'duplicate_customer_id' = i ->> 'duplicate_customer_id';
     elsif p_action in ('keep_separate', 'dismiss') then
       update public.duplicate_reviews set status = case when p_action = 'dismiss' then 'dismissed' else 'kept_separate' end, resolved_by = auth.uid(), resolved_at = now() where id = p_review_id;
     end if;

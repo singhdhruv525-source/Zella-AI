@@ -36,14 +36,14 @@ out=$({ echo "set default_transaction_isolation = 'repeatable read';"; cat "$MIG
 [[ "$out" == *ISOLATION_REQUIRED* ]] && [ "$(fp)" = "$before" ] && ok "refuses repeatable read (ISOLATION_REQUIRED), nothing changed" || bad "isolation check: $out"
 "${P[@]}" -d "$DB" -f "$MIG" > /dev/null 2>&1 && ok "applies" || { bad "applies"; "${P[@]}" -d "$DB" -f "$MIG" 2>&1 | tail -3; exit 1; }
 after=$(fp)
-[ "$after" = "b483c5de058694ea02ed2e16500b3793 true" ] && ok "zella_ai_voice is this file's edit of production's version" || bad "after: $after"
+[ "$after" = "4c5373f0fb6c51dd77302cb83465c7fc true" ] && ok "zella_ai_voice is this file's edit of production's version" || bad "after: $after"
 "${P[@]}" -d "$DB" -f "$MIG" > /dev/null 2>&1 && [ "$(fp)" = "$after" ] && ok "applies again (idempotent)" || bad "second apply"
 [ "$(acl)" = "$before_acl" ] && ok "grants and owner of zella_ai_voice unchanged ($before_acl)" || bad "grants changed: $(acl)"
 
 out=$(behavior); code=$?
 echo "$out" | grep -o 'PASS .*' | sed 's/^/  /'
 n=$(echo "$out" | grep -c '^PASS ')
-[ $code -eq 0 ] && [ "$n" = "28" ] && ok "after: behavior test passes ($n checks)" || { bad "after: behavior ($n checks)"; echo "$out" | grep -m2 -E 'ERROR|FAILED'; }
+[ $code -eq 0 ] && [ "$n" = "31" ] && ok "after: behavior test passes ($n checks)" || { bad "after: behavior ($n checks)"; echo "$out" | grep -m2 -E 'ERROR|FAILED'; }
 
 # drift is refused by the migration and the rollback
 q "create or replace function public.zella_message_customer(p_business_id uuid, p_caller_id text, p_phone text, p_name text) returns uuid language sql security definer set search_path = '' as 'select null::uuid'" > /dev/null
@@ -66,7 +66,7 @@ out=$(behavior); [ $? -ne 0 ] && echo "$out" | grep -q "$FINDING" && ok "after t
 for step in zella_tool_policy_shared zella_emergency_alert_email; do
   "${P[@]}" -d "$DB" -f "$REPO/sql/$step.sql" > /dev/null 2>&1 || { bad "could not apply $step"; continue; }
   base=$(fp)
-  "${P[@]}" -d "$DB" -f "$MIG" > /dev/null 2>&1 && [ "$(fp)" != "$base" ] && [ "$(behavior | grep -c '^PASS ')" = "28" ] \
+  "${P[@]}" -d "$DB" -f "$MIG" > /dev/null 2>&1 && [ "$(fp)" != "$base" ] && [ "$(behavior | grep -c '^PASS ')" = "31" ] \
     && ok "applies over $step's version and the behavior test passes" || bad "over $step: $(fp)"
   rollback && [ "$(fp)" = "$base" ] && ok "the rollback restores $step's version exactly" || bad "rollback over $step: $(fp)"
 done

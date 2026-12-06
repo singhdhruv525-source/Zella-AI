@@ -683,10 +683,10 @@ own, with a backup before and proof after (`NN-4`, `DEC-1`):
    and `select md5(pg_get_functiondef('public.zella_resolve_duplicate(uuid,text)'::regprocedure));` must be
    `4fb68a46448421454f1c1b4482f3b4e1` (production).
    Any other value: stop and report (the file refuses anyway). If those two files are to be applied, apply them first.
-2. Apply `sql/zella_message_caller_match.sql`. Verify: the same query returns `b483c5de058694ea02ed2e16500b3793`,
-   `490086aa29484bef35c2455d21a1b57e` or `20c2411d9d391b821fa8c43af599ff04` respectively, and
+2. Apply `sql/zella_message_caller_match.sql`. Verify: the same query returns `4c5373f0fb6c51dd77302cb83465c7fc`,
+   `1430914ce4ae90ce029d84ba28e59db9` or `3649e41c36fc33999604929d0dcdc2fa` respectively, and
    `select md5(pg_get_functiondef('public.zella_message_customer(uuid,text,text,text)'::regprocedure));` returns
-   `448ddd78c5c5a351e389d27a82aa455f`, and `zella_resolve_duplicate`'s returns `6be500f675510f1e0e6138dd12a614da`.
+   `a5303149351791ef979a5895888dbe67`, and `zella_resolve_duplicate`'s returns `6bcd4919256a7e06a72870d33018a58c`.
 3. Rollback if needed: `sql/rollback/run.sh sql/rollback/zella_message_caller_match_rollback.sql ...` (refuses if any
    function changed since; brings back linking by the number alone). Leads and duplicate reviews it created stay for
    staff to resolve.

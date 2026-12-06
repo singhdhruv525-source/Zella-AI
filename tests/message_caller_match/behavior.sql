@@ -150,4 +150,31 @@ select pg_temp.check((select count(*) from public.customers where business_id = 
                      'different person keeps the lead as it is and adds no one with the customer''s number');
 select pg_temp.check(not exists (select 1 from public.crm_tasks where customer_id = pg_temp.linked('first') and kind = 'duplicate_review' and status = 'open'),
                      'different person closes the review task');
+-- 16. a live callback on the number that is linked to no customer: a message not verified as anyone's never rewrites
+--     it (its summary and call stay) and never adds a second one (CodeAnt P2 on #678)
+insert into public.customers (id, business_id, first_name, last_name, phone) values
+  ('0a100000-0000-0000-0000-0000000000c7', '0a100000-0000-0000-0000-0000000000a1', 'Dee', 'Park', '+15555550407');
+insert into public.callbacks (business_id, customer_id, reason, status, contact_number, summary, due_at, created_by)
+values ('0a100000-0000-0000-0000-0000000000a1', null, 'requested', 'scheduled', '+15555550407', 'Unlinked: call back about the quote', now() + interval '1 hour', 'staff'),
+       ('0a100000-0000-0000-0000-0000000000a1', null, 'after_hours', 'scheduled', '+15555550407', 'Unlinked: call back about the quote', now() + interval '1 hour', 'staff');
+select pg_temp.msg('unlinkedcb', 'msg-match-call-1', '{"message": "Overwrite me", "name": "Not Dee", "phone": "+15555550407"}');
+select pg_temp.check((select count(*) = 2 and bool_and(summary = 'Unlinked: call back about the quote' and call_id is null and customer_id is null)
+                        from public.callbacks where business_id = '0a100000-0000-0000-0000-0000000000a1' and contact_number = '+15555550407'
+                         and status not in ('completed', 'cancelled', 'needs_review')),
+                     'a live callback linked to nobody keeps its words and call, and no second one is added');
+-- 17. a number two customers share: one review against each of them, so "Same person: merge" works with the right one;
+--     merging closes the lead's other reviews (CodeAnt P2 on #678)
+select pg_temp.check((select count(*) = 2 and count(distinct d.customer_id) = 2 and bool_and(d.customer_id in ('0a100000-0000-0000-0000-0000000000c3', '0a100000-0000-0000-0000-0000000000c4'))
+                        from public.duplicate_reviews d where d.incoming ->> 'duplicate_customer_id' = pg_temp.linked('twin')::text and d.status = 'open'),
+                     'a shared number gives one open review against each customer who has it');
+select id as twin_review from public.duplicate_reviews where incoming ->> 'duplicate_customer_id' = pg_temp.linked('twin')::text
+   and customer_id = '0a100000-0000-0000-0000-0000000000c4' \gset
+select pg_temp.linked('twin') as twin_lead \gset
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"0a100000-0000-0000-0000-0000000000e1","role":"authenticated","aal":"aal2"}', true);
+select public.zella_resolve_duplicate(:'twin_review', 'merge');
+reset role;
+select pg_temp.check((select status = 'archived' and metadata ->> 'merged_into' = '0a100000-0000-0000-0000-0000000000c4' from public.customers where id = :'twin_lead')
+                       and not exists (select 1 from public.duplicate_reviews where incoming ->> 'duplicate_customer_id' = :'twin_lead' and status = 'open'),
+                     'merging with the chosen customer works and closes the lead''s other review');
 rollback;
