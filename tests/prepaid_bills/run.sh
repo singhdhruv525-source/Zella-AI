@@ -653,6 +653,21 @@ evt invoice.finalized "$RAK" > /dev/null
 evt invoice.paid "$RAK" > /dev/null
 [ "$(q "select (current_period_start = to_timestamp($EAK)) from public.subscriptions where business_id = '$BAK'")/$(nper "$BAK")" = "f/$NAK" ] \
   && ok "then the same renewal's invoice.paid: still no period while the early bill is unpaid" || bad "AK paid $(nper "$BAK")/$NAK"
+# AM (CodeAnt on #703, 6 Dec): the unpaid renewal held on the bill, then the subscription disputed, then the early bill
+# paid: the payment is recorded and the period kept as the subscription's saved state (as the renewal grant's dispute
+# path does), service never reactivated; never a BINDING that rolls back the payment and quarantines the event
+BAM=$(mkbiz 'Test Maackia Salon' 'America/Chicago'); industry "$BAM" beauty-salon; plan "$BAM" apex 3 > /dev/null
+stripe_setup "$BAM" AM send_invoice '5 days'; srv "select public.zella_prepaid_bill_sweep(50)" > /dev/null; full4 "$BAM" AM
+move "$BAM" '-10 minutes'; EAM=$(bill "$BAM" "extract(epoch from period_start)::bigint"); NAM=$(nper "$BAM")
+evt invoice.finalized "$(inv in_AMR paid subscription_cycle cus_AM sub_AM 0 0 "$EAM" price_AM:109900 item:ii_AMC:-109900)" > /dev/null
+[ "$(bill "$BAM" "coalesce(renewal_invoice_id, '-') || '|' || (granted_at is null)")" = "in_AMR|true" ] || bad "AM setup $(bill "$BAM" "coalesce(renewal_invoice_id, '-')")"
+q "update public.subscriptions set status = 'suspended_dispute' where business_id = '$BAM'" > /dev/null
+evt invoice.finalized "$(inv in_AM1 open manual cus_AM '' 109900 0 "$EAM" item:ii_AM1:109900)" > /dev/null
+R=$(evt invoice.paid "$(inv in_AM1 paid manual cus_AM '' 109900 109900 "$EAM" item:ii_AM1:109900)")
+[ "$R/$(bill "$BAM" "status || '|' || (paid_at is not null) || '|' || (granted_at is not null)")" = "applied/paid|true|true" ] \
+  && [ "$(q "select status || '|' || coalesce(metadata ->> 'saved_status', '-') || '|' || (current_period_start = (select period_start from public.prepaid_bills where business_id = '$BAM')) from public.subscriptions where business_id = '$BAM'")/$(nper "$BAM")" = "suspended_dispute|active|true/$NAM" ] \
+  && ok "the early bill paid while its held renewal's subscription is disputed: the payment is recorded, the period kept as the saved state, service not reactivated (CodeAnt on #703)" \
+  || bad "AM $R $(bill "$BAM" "status || '|' || (granted_at is not null)") $(q "select status || '|' || coalesce(metadata ->> 'saved_status', '-') from public.subscriptions where business_id = '$BAM'") $(nper "$BAM")/$NAM"
 
 # ---- server only, and the rollback guards
 [[ "$(as "${U}01" "select public.zella_prepaid_bill_sweep(1)")" == *"permission denied"* ]] && ok "a signed in person can't run the sweep (SEC-7)" || bad "auth sweep"

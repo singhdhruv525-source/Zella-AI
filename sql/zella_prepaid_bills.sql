@@ -45,7 +45,8 @@
 --      carries our prepaid credit opens the new period ONLY when that period's bill is paid; otherwise its period is
 --      kept on the bill and nothing opens, so the stop holds (D-137). New zella_stripe_grant_manual: our early bill
 --      paid (bound to its row, the amount equal) is recorded as paid; when the renewal already happened and is held on
---      the row, the period opens at once (a late payment). Any other manual invoice is still not handled (BINDING).
+--      the row, the period opens at once (a late payment); a subscription disputed meanwhile keeps the period as its
+--      saved state, service suspended (CodeAnt on #703, 6 Dec). Any other manual invoice is still not handled (BINDING).
 --      zella_stripe_on_invoice_finalized (one exact text change, archived first; CodeAnt P1 on #689): the renewal
 --      carrying our credit runs the same cycle grant on invoice.finalized, because pay-as-you-go usage can make it more
 --      than $0 and leave it open (no invoice.paid until the usage is paid); the period never waits on the rest of the
@@ -110,7 +111,7 @@ declare s text; d text;
     "public.zella_prepaid_fail(uuid,text)": "a461f092c63f4cce48efafbbb20abf19",
     "public.zella_prepaid_failed(public.billing_outbox)": "5a6b7c73c0036b404204413e4815a730",
     "public.zella_prepaid_key(public.prepaid_bills,text)": "30a19d18d2e6e829c3bac98f35e86a51",
-    "public.zella_prepaid_open_held(uuid)": "834febf2ac3b952204a5196bc7283bcd",
+    "public.zella_prepaid_open_held(uuid)": "7e7a56e667cf8d5ea9e44fbb026df3a7",
     "public.zella_prepaid_recurring(uuid)": "18afcde2d791aab6619b362035601959",
     "public.zella_prepaid_renewal_ok(jsonb,uuid,timestamp with time zone,timestamp with time zone,jsonb)": "dc14f5ecb9456530fe78534c80984c98",
     "public.zella_prepaid_subscription_trg()": "229b8e8297ca8bf208cd4ac0ab5e3598",
@@ -744,6 +745,14 @@ begin
   end if;
   v_was := s.status;
   if s.status <> 'active' and not public.zella_subscription_transition_ok(s.status, 'active') then
+    if s.status = 'suspended_dispute' then
+      -- disputed after its renewal was held (CodeAnt on #703, 6 Dec): the payment stands and the period becomes the saved
+      -- state, as the renewal grant's dispute path does; service stays suspended and no period opens (§7)
+      update public.subscriptions set metadata = metadata || jsonb_build_object('saved_status', 'active'), current_period_start = b.period_start,
+             current_period_end = b.renewal_period_end where id = s.id;
+      update public.prepaid_bills set granted_at = now(), updated_at = now() where id = b.id;
+      return false;
+    end if;
     raise exception 'BINDING: subscription is % and cannot renew', s.status;
   end if;
   update public.subscriptions set status = 'active', current_period_start = b.period_start, current_period_end = b.renewal_period_end, past_due_since = null, updated_at = now()
