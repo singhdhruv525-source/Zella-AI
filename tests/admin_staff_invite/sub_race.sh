@@ -17,14 +17,21 @@ sub_races() {
   # the business row too, which would hide a missing subscription lock behind the business row's)
   # 1. a provider update to past_due, committed while the call waits a moment for the subscription: the call sees it
   reset_sub; before=$(eval "$same")
-  "${P[@]}" -c "begin" -c "set local session_replication_role = replica" -c "update public.subscriptions set status = 'past_due' where business_id = '$biz'" -c "select pg_sleep(0.6)" -c "commit" > "$out" 2>&1 &
+  "${P[@]}" -c "begin" -c "set local session_replication_role = replica" -c "update public.subscriptions set status = 'past_due' where business_id = '$biz'" -c "select pg_sleep(0.4)" -c "commit" > "$out" 2>&1 &
   holder=$!; sleep 0.2; RACE=$(eval "$call"); wait "$holder"
   [ "$RACE/$(eval "$same")" = "PAUSED_FOR_PAYMENT/$before" ] && ok "$what: a subscription turned past_due meanwhile is waited for and honored, nothing changed" || bad "$what sub race short: $RACE / $(eval "$same") (was $before)"
   # 2. the subscription held longer than the call waits: refused, nothing changed (fails closed)
   reset_sub; before=$(eval "$same")
   "${P[@]}" -c "begin" -c "set local session_replication_role = replica" -c "update public.subscriptions set status = 'past_due' where business_id = '$biz'" -c "select pg_sleep(4)" -c "commit" > "$out" 2>&1 &
-  holder=$!; sleep 0.2; RACE=$(eval "$call"); wait "$holder"
+  holder=$!; sleep 0.2
+  # meanwhile the receptionist writes a call for the business (its foreign key waits for the business row this call
+  # holds): the call path is held up for the short wait only, never seconds (REL-1, SCL-4)
+  local res; res=$(mktemp); ( eval "$call" > "$res" ) & local caller=$!; sleep 0.1
+  local t0 t1; t0=$(date +%s%N)
+  "${P[@]}" -c "begin" -c "insert into public.calls (business_id, direction) values ('$biz', 'inbound')" -c "rollback" > /dev/null 2>&1
+  t1=$(date +%s%N); wait "$caller"; RACE=$(cat "$res"); rm -f "$res"; wait "$holder"
   [ "$RACE/$(eval "$same")" = "PAYMENT_STOP_UNKNOWN/$before" ] && ok "$what: a subscription held too long refuses, nothing changed" || bad "$what sub race long: $RACE / $(eval "$same") (was $before)"
+  [ $(( (t1 - t0) / 1000000 )) -lt 900 ] && ok "$what: a call written for the business meanwhile waits under a second" || bad "$what voice path waited $(( (t1 - t0) / 1000000 )) ms"
   # 3. the daily payment policy's order (the subscription, then the business): no deadlock, the job finishes
   reset_sub; before=$(eval "$same")
   "${P[@]}" -c "begin" -c "select 1 from public.subscriptions where business_id = '$biz' for update" -c "select pg_sleep(1.2)" \

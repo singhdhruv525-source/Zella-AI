@@ -63,7 +63,7 @@ declare s text; n integer;
     "public.zella_admin_staff_invite_finalize(uuid,uuid,uuid,boolean)": "0d0b2b5af3646226d4370cca57a8878f",
     "public.zella_admin_staff_invitation_reasons(uuid,uuid,uuid)": "da7e5d40f11c8ef2a3769a3230162dbc",
     "public.zella_admin_staff_invite_send_step(uuid,uuid,jsonb)": "30f46106b6dcc02ceba142bb7c451863",
-    "public.zella_admin_staff_invite_hold_subscription(uuid)": "89382d031c85c4d7e963e81669b30014"
+    "public.zella_admin_staff_invite_hold_subscription(uuid)": "56956df01a69234849f973172b7e65bb"
   }';
 begin
   -- D-150 is a hard gate, not only a written hold: nothing here applies until the failed payment stop check exists
@@ -208,8 +208,9 @@ on conflict (table_name) do nothing;
 -- or this one sees it once it has committed. Taken after the business row and never by waiting on it: the daily
 -- zella_apply_payment_policy holds the subscription and then waits for the business row, and a provider update's own
 -- triggers write alert rows that hold the business row too, so a blocking wait here could close a cycle. It asks again
--- every 50 ms for about two seconds, holding nothing it waits on, then refuses PAYMENT_STOP_UNKNOWN (fails closed; the
--- caller's whole call is undone and can be tried again). A business with no subscription row needs nothing more: a new
+-- every 50 ms for about half a second, holding nothing it waits on, then refuses PAYMENT_STOP_UNKNOWN (fails closed;
+-- the caller's whole call is undone and can be tried again). Half a second at most because the caller holds the business
+-- row meanwhile, and the receptionist's writes for that business (calls, messages, callbacks) wait for it (REL-1, SCL-4). A business with no subscription row needs nothing more: a new
 -- one waits for the business row the caller holds. Server only, for the admin invitation functions alone.
 -- The time based stops (the renewal date passed unpaid, #691) are read from now(), fixed for the whole transaction, so
 -- they need no lock.
@@ -217,7 +218,7 @@ create or replace function public.zella_admin_staff_invite_hold_subscription(p_b
 returns void language plpgsql security definer set search_path = public as $$
 declare n integer;
 begin
-  for n in 1 .. 40 loop
+  for n in 1 .. 10 loop
     perform 1 from public.subscriptions s where s.business_id = p_business for share skip locked;
     if found or not exists (select 1 from public.subscriptions s where s.business_id = p_business) then return; end if;
     perform pg_sleep(0.05);
@@ -449,7 +450,7 @@ do $$ begin
      or md5(pg_get_functiondef('public.zella_team_capacity_trg()'::regprocedure)) <> 'a282dbdebfd1fdbc1132f8c909d3e609'
      or md5(pg_get_functiondef('public.zella_admin_staff_invitation_reasons(uuid,uuid,uuid)'::regprocedure)) <> 'da7e5d40f11c8ef2a3769a3230162dbc'
      or md5(pg_get_functiondef('public.zella_admin_staff_invite_send_step(uuid,uuid,jsonb)'::regprocedure)) <> '30f46106b6dcc02ceba142bb7c451863'
-     or md5(pg_get_functiondef('public.zella_admin_staff_invite_hold_subscription(uuid)'::regprocedure)) <> '89382d031c85c4d7e963e81669b30014' then
+     or md5(pg_get_functiondef('public.zella_admin_staff_invite_hold_subscription(uuid)'::regprocedure)) <> '56956df01a69234849f973172b7e65bb' then
     raise exception 'VERSION_MISMATCH: a function after the change is not this file''s version';
   end if;
 end $$;

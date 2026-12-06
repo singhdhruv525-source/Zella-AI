@@ -21,7 +21,7 @@ declare s text;
     "public.zella_admin_staff_invite_finalize(uuid,uuid,uuid,boolean)": "0d0b2b5af3646226d4370cca57a8878f",
     "public.zella_admin_staff_invitation_reasons(uuid,uuid,uuid)": "da7e5d40f11c8ef2a3769a3230162dbc",
     "public.zella_admin_staff_invite_send_step(uuid,uuid,jsonb)": "30f46106b6dcc02ceba142bb7c451863",
-    "public.zella_admin_staff_invite_hold_subscription(uuid)": "89382d031c85c4d7e963e81669b30014"
+    "public.zella_admin_staff_invite_hold_subscription(uuid)": "56956df01a69234849f973172b7e65bb"
   }';
 begin
   -- sql/zella_admin_staff_invite_manage.sql's Send again uses this file's functions: roll it back first
