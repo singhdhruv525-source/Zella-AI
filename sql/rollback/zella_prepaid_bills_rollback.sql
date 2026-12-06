@@ -40,7 +40,7 @@ declare s text; d text;
     "public.zella_prepaid_fail(uuid,text)": "a461f092c63f4cce48efafbbb20abf19",
     "public.zella_prepaid_failed(public.billing_outbox)": "5a6b7c73c0036b404204413e4815a730",
     "public.zella_prepaid_key(public.prepaid_bills,text)": "30a19d18d2e6e829c3bac98f35e86a51",
-    "public.zella_prepaid_open_held(uuid)": "834febf2ac3b952204a5196bc7283bcd",
+    "public.zella_prepaid_open_held(uuid)": "7e7a56e667cf8d5ea9e44fbb026df3a7",
     "public.zella_prepaid_recurring(uuid)": "18afcde2d791aab6619b362035601959",
     "public.zella_prepaid_renewal_ok(jsonb,uuid,timestamp with time zone,timestamp with time zone,jsonb)": "dc14f5ecb9456530fe78534c80984c98",
     "public.zella_prepaid_subscription_trg()": "229b8e8297ca8bf208cd4ac0ab5e3598",

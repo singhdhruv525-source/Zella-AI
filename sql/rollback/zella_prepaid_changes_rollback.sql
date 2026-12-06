@@ -29,7 +29,7 @@ declare s text; d text;
     "public.zella_prepaid_renewal_ok(jsonb,uuid,timestamp with time zone,timestamp with time zone,jsonb)": ["dc14f5ecb9456530fe78534c80984c98", "7597487056525bd3df05840f33e26953"],
     "public.zella_stripe_grant_manual(jsonb,jsonb)": ["8064e550f9dadc0d6b14efbbf7e7f652", "121a62413ba129955c59dd8d1f93929f"],
     "public.zella_prepaid_bill_paid(uuid,timestamp with time zone)": ["0f5af7b41dc0031c20bcca47fd409301", "8c299e76eab4ff73a33e56ffdb2a5a26"],
-    "public.zella_prepaid_open_held(uuid)": ["834febf2ac3b952204a5196bc7283bcd", "2c11dfd295bccd2bd1f9162412e3e6d6"],
+    "public.zella_prepaid_open_held(uuid)": ["7e7a56e667cf8d5ea9e44fbb026df3a7", "454579d271a54158fa3ff497656b76d0"],
     "public.zella_prepaid_failed(billing_outbox)": ["5a6b7c73c0036b404204413e4815a730", "7d35f79c53faec62faf0e1ce41db995f"],
     "public.zella_stripe_after_prepay_credit_r(billing_outbox)": ["a2c6fd7fc62f7589f3aabd42108a6a79", "fa2ead962b944018938fdf7130a5984e"],
     "public.zella_stripe_after_prepay_void(billing_outbox)": ["f201bda9b3c1e7fca274436ed9ef303f", "3da7067218cd419e529469e959bf5ed5"],

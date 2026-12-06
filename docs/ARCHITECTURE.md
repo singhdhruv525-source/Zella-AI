@@ -2599,7 +2599,9 @@ covers every function the file creates (absent or this file's version), in the a
 is paid again: a credit delete not sent yet is cancelled, otherwise the credit is re-created (`...:v1:credit_r1`) while
 the renewal is ahead, so the renewal is $0; after the renewal moment an urgent alert asks a person to refund or void the
 full renewal invoice (no automatic refunds: a Zella Voice owner refunds from the admin dashboard, G-08). Stripe's renewal is then $0; it opens the new
-period only when the bill is paid, and a bill paid after the renewal opens it at once (`zella_stripe_grant_manual`).
+period only when the bill is paid, and a bill paid after the renewal opens it at once (`zella_stripe_grant_manual`); if
+the subscription was disputed meanwhile, the payment is recorded and the period becomes the saved state, service stays
+suspended (as the renewal grant's dispute path; CodeAnt on #703, 6 Dec).
 Pay-as-you-go usage can make that renewal more than $0, so it stays open and sends no `invoice.paid` until the usage is
 paid: the renewal carrying our credit opens the period from `invoice.finalized` (`zella_stripe_on_invoice_finalized`,
 one exact text change), never waiting on the rest of the invoice; a later `invoice.paid` or a replayed event changes

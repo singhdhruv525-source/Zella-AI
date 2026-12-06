@@ -728,6 +728,8 @@ most often needed:
   CodeAnt round 8 (lead-approved): a refused credit command never stalls a withdrawal (only a lost reply holds it);
   only extra line prices the renewal binder accepts are prepaid (else blocked, SEC-9); the renewal carrying our credit
   opens the period on `invoice.finalized` (usage can leave it open; CodeAnt P1 on #689, A7.2 at 49735190).
+  CodeAnt on #703 (6 Dec): an early bill paid after its held renewal's subscription became `suspended_dispute` is
+  recorded and the period kept as the saved state (no BINDING rollback, service stays suspended).
 - **G-23, a change while the credit waits (owner decisions D-143, D-144; lead-approved plan with R1 to R3; built, not
   applied):** `sql/zella_prepaid_changes.sql`. The two confirms call `zella_prepaid_change_gate` in place of the outbox:
   with our credit placed and more than 1 hour left, the bill goes `replacing`, the credit is deleted and the change is
