@@ -126,6 +126,22 @@ out=$(ZPG_TEMPLATE=$THEIRS zella_drop_own_template "$ZPG_HOST" "$ZPG_PORT" $THEI
 [ $rc -ne 0 ] && grep -q "REFUSED: '$THEIRS' is not recorded as this run's template" <<< "$out" && [ "$("${P[@]}" -c "select datistemplate from pg_database where datname = '$THEIRS'")" = t ] \
   && echo "PASS zella_drop_own_template: another run's idle template named as this run's ZPG_TEMPLATE is refused; it survives, still marked" \
   || { echo "FAIL another run's idle template was dropped or unmarked (exit $rc: $out)"; fails=$((fails + 1)); }
+# a template built without a run id (only its stamp, no owner) is never dropped this way, and "unowned" is never a run
+# id (senior review on #288)
+"${P[@]}" -c "comment on database $THEIRS is '$inputs'" > /dev/null
+out=$(ZPG_TEMPLATE=$THEIRS ZPG_RUN_ID=zbltest-anyone zella_drop_own_template "$ZPG_HOST" "$ZPG_PORT" $THEIRS 2>&1); rc=$?
+out2=$(ZPG_TEMPLATE=$THEIRS ZPG_RUN_ID=unowned zella_drop_own_template "$ZPG_HOST" "$ZPG_PORT" $THEIRS 2>&1); rc2=$?
+out3=$(zella_template_owner_record "${H[@]}" $THEIRS unowned 2>&1); rc3=$?
+[ $rc -ne 0 ] && [ $rc2 -ne 0 ] && [ $rc3 -ne 0 ] && grep -q REFUSED <<< "$out$out2$out3" \
+  && [ "$("${P[@]}" -c "select datistemplate::text || shobj_description(oid, 'pg_database') from pg_database where datname = '$THEIRS'")" = "true$inputs" ] \
+  && echo "PASS zella_drop_own_template: a template with no owner is never dropped, and 'unowned' is never a run id (to drop or to record)" \
+  || { echo "FAIL an unowned template was dropped, or 'unowned' accepted (exit $rc/$rc2/$rc3: $out $out2 $out3)"; fails=$((fails + 1)); }
+zella_template_owner_record "${H[@]}" $THEIRS "zbltest-other-$RUN"
+# ownership lives in the template's own comment; nothing is kept in a shared table (senior review on #288)
+[ "$("${P[@]}" -c "select shobj_description(oid, 'pg_database') from pg_database where datname = '$THEIRS'")" = "$inputs owner=zbltest-other-$RUN oid=$("${P[@]}" -c "select oid from pg_database where datname = '$THEIRS'")" ] \
+  && [ -z "$("${P[@]}" -c "select 1 from pg_class where relname = 'zella_test_template_owners'")" ] \
+  && echo "PASS ownership is recorded in the template's own comment (stamp, owner, OID); no shared table" \
+  || { echo "FAIL ownership not in the template's comment, or a shared table exists"; fails=$((fails + 1)); }
 LOCKS2=$(mktemp -d); ( flock 9; sleep 3 ) 9> "$LOCKS2/$THEIRS.lock" & bg=$!; sleep 0.5
 out=$(ZPG_LOCK_DIR=$LOCKS2 ZPG_TEMPLATE=$THEIRS zella_drop_own_template "$ZPG_HOST" "$ZPG_PORT" $THEIRS 2>&1); rc=$?; wait $bg; rm -rf "$LOCKS2"
 [ $rc -ne 0 ] && grep -q REFUSED <<< "$out" && [ "$("${P[@]}" -c "select count(*) from pg_database where datname = '$THEIRS'")" = 1 ] \
@@ -133,7 +149,8 @@ out=$(ZPG_LOCK_DIR=$LOCKS2 ZPG_TEMPLATE=$THEIRS zella_drop_own_template "$ZPG_HO
 # CodeAnt P2 on #288: while build_live.sh rebuilds a stale template, a runner's direct DROP DATABASE of the live name
 # (which never takes build_live's lock) can't remove it at any moment: the new one is built under another name and
 # swapped in by rename, and the old one keeps its mark until it no longer has the live name. Here MINE is stale (a stamp
-# that matches no inputs), so it is rebuilt (a full build), while another session keeps trying to drop it.
+# that matches no inputs), so it is rebuilt (a full build), while another session keeps trying to drop it. Only this
+# template's own working copies are checked (another run's build may have its own at the same time)
 # MINE was dropped above (the server refused, then the stale stand-in replaces it under the same run-unique name)
 "${P[@]}" -c "alter database $MINE is_template false" -c "drop database if exists $MINE" > /dev/null 2>&1
 zella_own_db_create "${H[@]}" $MINE "comment on database $MINE is 'stale0000000'" "alter database $MINE is_template true" || { echo "FAIL setup"; exit 1; }
@@ -141,8 +158,8 @@ LOCKS3=$(mktemp -d)
 ( for i in $(seq 1 3000); do "${P[@]}" -c "drop database if exists $MINE" > /dev/null 2>&1; [ -f "$LOCKS3/done" ] && exit 0; sleep 0.2; done ) &
 dropper=$!
 out=$(ZPG_TEMPLATE=$MINE "$REPO/tests/lib/build_live.sh" $COPY 2>&1); rc=$?; zella_own_db_track "${H[@]}" $MINE; zella_own_db_track "${H[@]}" $COPY; touch "$LOCKS3/done"; kill $dropper 2>/dev/null; wait $dropper 2>/dev/null; rm -rf "$LOCKS3"
-[ $rc -eq 0 ] && [ "$("${P[@]}" -c "select datistemplate::text || shobj_description(oid, 'pg_database') from pg_database where datname = '$MINE'")" = "true$inputs" ] \
-  && [ -z "$("${P[@]}" -c "select datname from pg_database where datname ~ '^zb[0-9a-f]{8}_[no][0-9]+$'")" ] \
+[ $rc -eq 0 ] && [ "$("${P[@]}" -c "select datistemplate::text || shobj_description(oid, 'pg_database') from pg_database where datname = '$MINE'")" = "true$inputs owner=$ZPG_RUN_ID oid=$("${P[@]}" -c "select oid from pg_database where datname = '$MINE'")" ] \
+  && [ -z "$("${P[@]}" -c "select datname from pg_database where datname ~ '^zb$(printf '%s' "$MINE" | md5sum | cut -c1-8)_[no][0-9]+$'")" ] \
   && echo "PASS build_live: a rebuild keeps the live template marked; a concurrent direct drop never removes it, and no working copy is left" \
   || { echo "FAIL build_live: the template was dropped during its rebuild or left unmarked (exit $rc: $(tail -2 <<< "$out"))"; fails=$((fails + 1)); }
 [ "$fails" = 0 ]

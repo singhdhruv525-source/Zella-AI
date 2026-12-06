@@ -113,9 +113,10 @@ names, refuse to start if a name exists, drop only the databases whose recorded 
 `tests/lib/build_live_template_test.sh` uses it so far; a follow-up pull request moves every other script onto it.
 Until then, don't run two copies of one suite at the same time.
 A template is dropped on purpose only with `zella_drop_own_template`, and only by the run that built it:
-`tests/lib/build_live.sh` records each template it builds (name, OID and the building run's `ZPG_RUN_ID`) in
-`zella_test_template_owners` in the isolated server's `postgres` database, and the drop checks both (CodeAnt on #288);
-naming another run's template as `ZPG_TEMPLATE` is refused.
+`tests/lib/build_live.sh` records the building run's `ZPG_RUN_ID` and the template's OID in the template's own
+database comment, next to its build stamp (`<stamp> owner=<run id> oid=<OID>`), and the drop checks both (CodeAnt on
+#288); nothing is kept outside the template. Naming another run's template as `ZPG_TEMPLATE` is refused, and a
+template built without a run id (no owner recorded) is never dropped that way; "unowned" is never a run id.
 
 ## `zella_run_all.sql`
 

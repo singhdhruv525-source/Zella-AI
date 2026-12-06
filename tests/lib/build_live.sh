@@ -15,7 +15,7 @@
 #   it no longer has the live name, is unmarked and dropped; a runner that built a template itself (the release rehearsal) clears it before its drop.
 #   To drop your own template (a ZPG_TEMPLATE of your run, never zlive) use zella_drop_own_template host port name from
 #   tests/lib/isolated_guard.sh, with ZPG_TEMPLATE set to that name and ZPG_RUN_ID set to the run id it was built under
-#   (recorded here when it is built; CodeAnt on #288): it refuses zlive, another run's template, and a template
+#   (recorded in the template's own comment when it is built; CodeAnt on #288): it refuses zlive, another run's template, and a template
 #   being built or copied (its lock held, or connected), then clears the mark and drops it (conduct 39).
 #   A target equal to the template is refused (a suite would then change the template every other test copies from;
 #   CodeAnt on #288) unless ZPG_BUILD_TEMPLATE=1 says that building the template itself is the point (live_check.sh,
@@ -39,7 +39,7 @@ for n in $(printf '%s\n' "$DB" "$TPL" | sort -u); do
   exec {fd}> "$LOCKS/$n.lock" && flock "$fd" || { echo "build_live: could not lock $n" >&2; exit 1; }
 done
 # a target is dropped before it is built: never one that is another test's template (marked with its inputs below)
-if [ "$DB" != "$TPL" ] && [[ "$("${P[@]}" -d postgres -c "select shobj_description(oid, 'pg_database') from pg_database where datname = '$DB'")" =~ ^[0-9a-f]{12}$ \
+if [ "$DB" != "$TPL" ] && [[ "$("${P[@]}" -d postgres -c "select shobj_description(oid, 'pg_database') from pg_database where datname = '$DB'")" =~ ^[0-9a-f]{12}( |$) \
      || "$("${P[@]}" -d postgres -c "select datistemplate from pg_database where datname = '$DB'")" = t ]]; then
   echo "build_live: $DB is a template of other tests; choose another target database" >&2; exit 1
 fi
@@ -79,7 +79,7 @@ fi
 INPUT_FILES=("$REPO"/sql/baseline/*.sql "$REPO/sql/MANIFEST")
 for f in "${FILES[@]}"; do INPUT_FILES+=("$REPO/sql/$f.sql"); done
 inputs=$(cat "${INPUT_FILES[@]}" | md5sum | cut -c1-12) || { echo "build_live: cannot hash the inputs" >&2; exit 1; }
-have=$("${P[@]}" -d postgres -c "select shobj_description(oid, 'pg_database') from pg_database where datname = '$TPL'")
+have=$("${P[@]}" -d postgres -c "select shobj_description(oid, 'pg_database') from pg_database where datname = '$TPL'"); have=${have%% *}   # the stamp, before any owner
 if [ "$have" != "$inputs" ]; then
   # rebuilt under a name of this run's own, then swapped in by rename (CodeAnt P2 on #288): the live name is never an
   # unmarked template, so a runner's direct DROP DATABASE (which never takes this script's lock) can't remove it at any
@@ -100,8 +100,11 @@ if [ "$have" != "$inputs" ]; then
     dropown "$NEWT"; echo "build_live: could not put the new $TPL in place; the old one is back" >&2; exit 1
   fi
   dropown "$OLDT"
-  # who built it (CodeAnt P2 on #288): only a run with this ZPG_RUN_ID may drop it with zella_drop_own_template
-  zella_template_owner_record "$ZPG_HOST" "$ZPG_PORT" "$TPL" "${ZPG_RUN_ID:-unowned}" || { echo "build_live: could not record who built $TPL" >&2; exit 1; }
+  # who built it, in its own comment (CodeAnt P2 on #288): only a run with this ZPG_RUN_ID may drop it with
+  # zella_drop_own_template. Built without a run id, it carries only its stamp and is never dropped that way
+  if [ -n "${ZPG_RUN_ID:-}" ]; then
+    zella_template_owner_record "$ZPG_HOST" "$ZPG_PORT" "$TPL" "$ZPG_RUN_ID" || { echo "build_live: could not record who built $TPL" >&2; exit 1; }
+  fi
 fi
 # marked (again) as a database template: no runner's direct DROP DATABASE can remove it
 "${P[@]}" -d postgres -c "alter database \"$TPL\" is_template true" > /dev/null || { echo "build_live: could not mark $TPL as a template" >&2; exit 1; }

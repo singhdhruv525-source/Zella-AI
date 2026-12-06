@@ -44,26 +44,26 @@ zella_drop_test_db() { # host port db
   zella_require_not_template "$db" || return 1
   info=$(psql -h "$host" -p "$port" -U postgres -d postgres -qtAX -c "select case when datistemplate then 't' else 'f' end || '|' || coalesce(shobj_description(oid, 'pg_database'), '') from pg_database where datname = '$db'") || return 1
   # 't|' or 'f|' (never the boolean's text form, which is 'true'/'false'; CodeAnt P1 on #288), then the comment
-  if [[ "$info" == t\|* || "$info" =~ \|[0-9a-f]{12}$ ]]; then
+  if [[ "$info" == t\|* || "$info" =~ \|[0-9a-f]{12}( |$) ]]; then
     echo "REFUSED: '$db' is a template other tests copy from; this runner never drops it (choose another database name)" >&2; return 1
   fi
   psql -h "$host" -p "$port" -U postgres -d postgres -qtAX -c "set client_min_messages = warning" -c "drop database if exists \"$db\"" > /dev/null
 }
 
 # Who built a template (CodeAnt P2 on #288): ZPG_TEMPLATE is only a name a caller sets, so it proves nothing. When a run
-# builds a template (tests/lib/build_live.sh, or a test making one), it records the template's name, its OID and the
-# run's owner id (ZPG_RUN_ID, a run-unique id; "unowned" without one) in a small table in the isolated server's postgres
-# database. Only a run with that same ZPG_RUN_ID, for that very database (same OID), may drop it.
+# builds a template with a run id (ZPG_RUN_ID), the template's own database comment records it next to the build stamp:
+# "<12 character stamp> owner=<run id> oid=<its OID>". Nothing is kept outside the template (senior review on #288). A
+# template built without a run id carries only its stamp and can't be dropped with zella_drop_own_template; "unowned"
+# is never a run id.
+zella_run_id_ok() { [[ "${1:-}" =~ ^[A-Za-z0-9:._-]{1,80}$ ]] && [ "$1" != unowned ]; }
 zella_template_owner_record() { # host port name owner
-  local host=$1 port=$2 db=$3 owner=$4
+  local host=$1 port=$2 db=$3 owner=$4 row oid stamp
   zella_require_isolated "$host" "$port" "$db" || return 1
-  [[ "$owner" =~ ^[A-Za-z0-9:._-]{1,80}$ ]] || { echo "REFUSED: '$owner' is not an owner id" >&2; return 1; }
-  psql -h "$host" -p "$port" -U postgres -d postgres -qtAX -v ON_ERROR_STOP=1 -c "set client_min_messages = warning" -c "begin" \
-    -c "select pg_advisory_xact_lock(hashtext('zella_test_template_owners'))" \
-    -c "create table if not exists public.zella_test_template_owners (name text primary key, db_oid oid not null, owner text not null, recorded_at timestamptz not null default now())" \
-    -c "insert into public.zella_test_template_owners (name, db_oid, owner) select datname, oid, '$owner' from pg_database where datname = '$db'
-        on conflict (name) do update set db_oid = excluded.db_oid, owner = excluded.owner, recorded_at = now()" \
-    -c "commit" > /dev/null
+  zella_run_id_ok "$owner" || { echo "REFUSED: '$owner' is not a run id (letters, digits, : . _ -; never 'unowned')" >&2; return 1; }
+  row=$(psql -h "$host" -p "$port" -U postgres -d postgres -qtAX -c "select oid || '|' || coalesce(shobj_description(oid, 'pg_database'), '') from pg_database where datname = '$db'") || return 1
+  oid=${row%%|*}; stamp=${row#*|}; stamp=${stamp%% *}
+  [[ "$oid" =~ ^[0-9]+$ && "$stamp" =~ ^[0-9a-f]{12}$ ]] || { echo "REFUSED: '$db' is not a stamped template" >&2; return 1; }
+  psql -h "$host" -p "$port" -U postgres -d postgres -qtAX -v ON_ERROR_STOP=1 -c "comment on database \"$db\" is '$stamp owner=$owner oid=$oid'" > /dev/null
 }
 
 # The one way for a run to drop its OWN template on purpose (conduct 39; senior review on #288): build_live.sh marks every
@@ -75,12 +75,13 @@ zella_drop_own_template() { # host port name
   zella_require_isolated "$host" "$port" "$db" || return 1
   [ "$db" != zlive ] || { echo "REFUSED: zlive is the shared template every run copies from; never dropped by a run" >&2; return 1; }
   [ "$db" = "${ZPG_TEMPLATE:-}" ] || { echo "REFUSED: '$db' is not this run's own template (ZPG_TEMPLATE=${ZPG_TEMPLATE:-unset}); a run drops only its own" >&2; return 1; }
-  # ownership as recorded when it was built: this run's ZPG_RUN_ID and this very database (CodeAnt P2 on #288)
-  local rec cur
-  rec=$(psql -h "$host" -p "$port" -U postgres -d postgres -qtAX -c "select case when to_regclass('public.zella_test_template_owners') is null then ''
-          else coalesce((select owner || '|' || db_oid from public.zella_test_template_owners where name = '$db'), '') end") || rec=""
-  cur=$(psql -h "$host" -p "$port" -U postgres -d postgres -qtAX -c "select oid from pg_database where datname = '$db'") || cur=""
-  if [ -z "${ZPG_RUN_ID:-}" ] || [ -z "$cur" ] || [ "$rec" != "${ZPG_RUN_ID}|$cur" ]; then
+  # ownership as recorded when it was built, in its own comment: this run's id and this very database (CodeAnt P2 on
+  # #288); a template with no owner recorded, or a run id of "unowned", is refused
+  local row cur com
+  zella_run_id_ok "${ZPG_RUN_ID:-}" || { echo "REFUSED: '$db' is not recorded as this run's template (ZPG_RUN_ID=${ZPG_RUN_ID:-unset} is not a run id)" >&2; return 1; }
+  row=$(psql -h "$host" -p "$port" -U postgres -d postgres -qtAX -c "select oid || '|' || coalesce(shobj_description(oid, 'pg_database'), '') from pg_database where datname = '$db'") || row=""
+  cur=${row%%|*}; com=${row#*|}
+  if ! [[ "$cur" =~ ^[0-9]+$ ]] || ! [[ "$com" =~ ^[0-9a-f]{12}\ owner=${ZPG_RUN_ID}\ oid=${cur}$ ]]; then
     echo "REFUSED: '$db' is not recorded as this run's template (built by this run, ZPG_RUN_ID=${ZPG_RUN_ID:-unset}, the same database); a run drops only its own" >&2; return 1
   fi
   mkdir -p "$locks" || return 1
@@ -91,7 +92,6 @@ zella_drop_own_template() { # host port name
   fi
   psql -h "$host" -p "$port" -U postgres -d postgres -qtAX -v ON_ERROR_STOP=1 -c "set client_min_messages = warning" \
     -c "alter database \"$db\" is_template false" -c "drop database \"$db\"" > /dev/null; local rc=$?
-  [ $rc = 0 ] && psql -h "$host" -p "$port" -U postgres -d postgres -qtAX -c "delete from public.zella_test_template_owners where name = '$db' and db_oid = $cur" > /dev/null
   exec {fd}>&-; return $rc
 }
 
@@ -134,7 +134,6 @@ zella_own_db_cleanup() { # host port: drops each recorded database whose name st
     psql -h "$host" -p "$port" -U postgres -d postgres -qtAX -c "set client_min_messages = warning" \
       -c "alter database \"$d\" is_template false" -c "drop database \"$d\" with (force)" > /dev/null 2>&1 \
       || { echo "FAIL cleanup: '$d' could not be dropped; drop it by this exact name" >&2; rc=1; }
-    psql -h "$host" -p "$port" -U postgres -d postgres -qtAX -c "delete from public.zella_test_template_owners where to_regclass('public.zella_test_template_owners') is not null and name = '$d' and db_oid = $oid" > /dev/null 2>&1
   done < <(cut -d' ' -f1 "$ZELLA_OWN_DBS" | sort -u)
   rm -f "$ZELLA_OWN_DBS"; return $rc
 }
