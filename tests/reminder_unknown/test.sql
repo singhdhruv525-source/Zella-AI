@@ -144,8 +144,8 @@ do $$ begin
   raise notice 'PASS an email reminder is refused (CHANNEL_NOT_SUPPORTED)';
 end $$;
 reset role;
--- "not sent" hours later: a reminder whose appointment has started meanwhile is skipped by the claim, never sent
--- (COM-6, COM-15)
+-- "not sent" hours later: a reminder whose appointment has started meanwhile is never queued again, and the claim sends
+-- nothing for it (COM-6, COM-15)
 update public.appointments set start_time = now() - interval '1 hour', end_time = now() where id = 'd6770000-0000-0000-0000-0000000000a1';
 update public.appointment_reminders set status = 'unknown', channel = 'sms' where id = 'd6770000-0000-0000-0000-000000000103';
 set local role authenticated;
@@ -154,44 +154,97 @@ select public.zella_reminder_reconcile('d6770000-0000-0000-0000-000000000103', f
 reset role;
 select public.zella_claim_reminders_enveloped(50, 'sms');
 do $$ begin
-  if (select status <> 'skipped' or error <> 'appointment_no_longer_active' from public.appointment_reminders where id = 'd6770000-0000-0000-0000-000000000103') then
-    raise exception 'FAIL a reminder for an appointment that started was not skipped';
+  if (select status <> 'failed' from public.appointment_reminders where id = 'd6770000-0000-0000-0000-000000000103')
+     or exists (select 1 from public.appointment_reminders where appointment_id = 'd6770000-0000-0000-0000-0000000000a1' and status in ('pending', 'sending')) then
+    raise exception 'FAIL a reminder for an appointment that started was queued again';
   end if;
-  raise notice 'PASS not sent after the appointment started: the claim skips it, never sends it';
+  raise notice 'PASS not sent after the appointment started: never queued again, nothing sent';
 end $$;
 -- a replan never schedules a second reminder beside an unknown one (CodeAnt P2 on #677): the moved booking's replace
 -- and the settings resync skip the slot an unknown reminder holds (appointment_reminders_one_live_idx covers
--- 'unknown'), so nothing is sent for it until a person reconciles the lost attempt; the other slots are planned. "Not
--- sent" then puts the same reminder back to pending, with no second row in its way
-insert into public.businesses (id, name) values ('d6770000-0000-0000-0000-000000000003', 'Test Unknown C');
-insert into public.appointments (id, business_id, title, status, start_time, end_time)
-  values ('d6770000-0000-0000-0000-0000000000c1', 'd6770000-0000-0000-0000-000000000003', 'Visit', 'confirmed', now() + interval '3 days', now() + interval '3 days 1 hour');
-delete from public.appointment_reminders where appointment_id = 'd6770000-0000-0000-0000-0000000000c1';
+-- 'unknown'), so nothing is sent for it until a person reconciles the lost attempt; the other slots are planned.
+-- Then the reconcile plans the booking's reminders again for its current time (the owner, 6 Dec 2026: a customer never
+-- misses the reminder for their real booking time, nor gets a wrong one; COM-15), whatever the answer:
+--   M1 moved, then sent:      the reminder for the new time is planned (24 hours and 2 hours before it)
+--   M2 moved, then not sent:  exactly one pending reminder per slot, for the new time; nothing goes out at once
+--   S1 not moved, then sent:  nothing extra (the 24 hour slot is past; the 2 hour one stays the only one)
+--   N1 not moved, not sent, a later reminder still coming: nothing at once, the later one stays
+--   C1 cancelled booking, not sent: nothing queued
+--   D1 not moved, not sent, no later reminder (24 hours only): it goes out now, once (never no reminder at all)
+insert into public.businesses (id, name) values ('d6770000-0000-0000-0000-000000000003', 'Test Unknown C'), ('d6770000-0000-0000-0000-000000000004', 'Test Unknown D');
+insert into public.appointments (id, business_id, title, status, start_time, end_time) values
+  ('d6770000-0000-0000-0000-0000000000c1', 'd6770000-0000-0000-0000-000000000003', 'M1', 'confirmed', now() + interval '3 days', now() + interval '3 days 1 hour'),
+  ('d6770000-0000-0000-0000-0000000000c2', 'd6770000-0000-0000-0000-000000000003', 'M2', 'confirmed', now() + interval '3 days 3 hours', now() + interval '3 days 4 hours'),
+  ('d6770000-0000-0000-0000-0000000000c3', 'd6770000-0000-0000-0000-000000000003', 'S1', 'confirmed', now() + interval '23 hours', now() + interval '24 hours'),
+  ('d6770000-0000-0000-0000-0000000000c4', 'd6770000-0000-0000-0000-000000000003', 'N1', 'confirmed', now() + interval '21 hours', now() + interval '22 hours'),
+  ('d6770000-0000-0000-0000-0000000000c5', 'd6770000-0000-0000-0000-000000000003', 'C1', 'confirmed', now() + interval '19 hours', now() + interval '20 hours'),
+  ('d6770000-0000-0000-0000-0000000000d1', 'd6770000-0000-0000-0000-000000000004', 'D1', 'confirmed', now() + interval '23 hours', now() + interval '24 hours');
+delete from public.appointment_reminders where business_id in ('d6770000-0000-0000-0000-000000000003', 'd6770000-0000-0000-0000-000000000004');
+-- each booking's 24 hour reminder was being sent an hour ago (M1 and M2 for their old time) and its answer was lost
 insert into public.appointment_reminders (id, business_id, appointment_id, kind, channel, hours_before, due_at, status)
-  values ('d6770000-0000-0000-0000-0000000001c1', 'd6770000-0000-0000-0000-000000000003', 'd6770000-0000-0000-0000-0000000000c1', 'reminder', 'sms', 24, now() - interval '1 hour', 'unknown');
+  select ('d6770000-0000-0000-0000-0000000001' || right(a::text, 2))::uuid, b, a, 'reminder', 'sms', 24, now() - interval '1 hour', 'unknown'
+    from (values ('d6770000-0000-0000-0000-0000000000c1'::uuid, 'd6770000-0000-0000-0000-000000000003'::uuid), ('d6770000-0000-0000-0000-0000000000c2', 'd6770000-0000-0000-0000-000000000003'),
+                 ('d6770000-0000-0000-0000-0000000000c3', 'd6770000-0000-0000-0000-000000000003'), ('d6770000-0000-0000-0000-0000000000c4', 'd6770000-0000-0000-0000-000000000003'),
+                 ('d6770000-0000-0000-0000-0000000000c5', 'd6770000-0000-0000-0000-000000000003'), ('d6770000-0000-0000-0000-0000000000d1', 'd6770000-0000-0000-0000-000000000004')) v(a, b);
 -- the reminder settings (saving them resyncs the business's reminders too)
-insert into public.automations (business_id, name, trigger_type, status, trigger_config)
-  values ('d6770000-0000-0000-0000-000000000003', 'Reminders', 'appointment_reminder', 'active', '{"channel": "sms", "hours_before": [24, 2]}');
+insert into public.automations (business_id, name, trigger_type, status, trigger_config) values
+  ('d6770000-0000-0000-0000-000000000003', 'Reminders', 'appointment_reminder', 'active', '{"channel": "sms", "hours_before": [24, 2]}'),
+  ('d6770000-0000-0000-0000-000000000004', 'Reminders', 'appointment_reminder', 'active', '{"channel": "sms", "hours_before": [24]}');
 select public.zella_replace_reminders('d6770000-0000-0000-0000-0000000000c1', false, 'moved');
 select public.zella_resync_reminders('d6770000-0000-0000-0000-000000000003');
 do $$ begin
-  if (select count(*) from public.appointment_reminders where appointment_id = 'd6770000-0000-0000-0000-0000000000c1' and kind = 'reminder' and hours_before = 24 and status <> 'unknown') <> 0
-     or (select status from public.appointment_reminders where id = 'd6770000-0000-0000-0000-0000000001c1') <> 'unknown' then
-    raise exception 'FAIL a replan scheduled a second 24 hour reminder beside the unknown one';
+  if (select count(*) from public.appointment_reminders where business_id = 'd6770000-0000-0000-0000-000000000003' and kind = 'reminder' and hours_before = 24 and status <> 'unknown') <> 0
+     or (select count(*) from public.appointment_reminders where business_id = 'd6770000-0000-0000-0000-000000000003' and status = 'unknown') <> 5 then
+    raise exception 'FAIL a replan scheduled a second 24 hour reminder beside an unknown one';
   end if;
   if (select count(*) from public.appointment_reminders where appointment_id = 'd6770000-0000-0000-0000-0000000000c1' and kind = 'reminder' and hours_before = 2 and status = 'pending') <> 1 then
     raise exception 'FAIL the replan test is not a real test (the 2 hour reminder was not planned)';
   end if;
+  raise notice 'PASS a replan (moved booking, settings resync) never adds a reminder beside an unknown one';
 end $$;
+update public.appointments set status = 'cancelled' where id = 'd6770000-0000-0000-0000-0000000000c5';
 set local role authenticated;
 select set_config('request.jwt.claims', '{"sub":"d6770000-0000-0000-0000-0000000000e1","role":"authenticated","aal":"aal2"}', true);
-select public.zella_reminder_reconcile('d6770000-0000-0000-0000-0000000001c1', false, null);
+select public.zella_reminder_reconcile('d6770000-0000-0000-0000-0000000001c1', true, null);
+select public.zella_reminder_reconcile('d6770000-0000-0000-0000-0000000001c2', false, null);
+select public.zella_reminder_reconcile('d6770000-0000-0000-0000-0000000001c3', true, null);
+select public.zella_reminder_reconcile('d6770000-0000-0000-0000-0000000001c4', false, null);
+select public.zella_reminder_reconcile('d6770000-0000-0000-0000-0000000001c5', false, null);
+select public.zella_reminder_reconcile('d6770000-0000-0000-0000-0000000001d1', false, null);
 reset role;
-do $$ begin
-  if (select count(*) from public.appointment_reminders where appointment_id = 'd6770000-0000-0000-0000-0000000000c1' and kind = 'reminder' and hours_before = 24 and status = 'pending') <> 1 then
-    raise exception 'FAIL not sent did not put the one 24 hour reminder back to pending';
+do $$
+declare v_live text;
+begin
+  -- per booking: its live reminders as hours@due (rounded to the minute against the booking's start), oldest first
+  create temp table zt_live on commit drop as
+    select r.appointment_id a, string_agg(r.hours_before::int || '@' || case when r.due_at <= now() + interval '1 minute' then 'now'
+                                        else round(extract(epoch from a.start_time - r.due_at) / 3600)::int || 'h_before' end, ',' order by r.hours_before desc) live
+      from public.appointment_reminders r join public.appointments a on a.id = r.appointment_id
+     where r.business_id in ('d6770000-0000-0000-0000-000000000003', 'd6770000-0000-0000-0000-000000000004') and r.status in ('pending', 'sending', 'unknown')
+     group by r.appointment_id;
+  select live into v_live from zt_live where a = 'd6770000-0000-0000-0000-0000000000c1';
+  if v_live is distinct from '24@24h_before,2@2h_before' or (select status from public.appointment_reminders where id = 'd6770000-0000-0000-0000-0000000001c1') <> 'sent' then
+    raise exception 'FAIL M1 moved then sent: %', v_live;
   end if;
-  raise notice 'PASS a replan (moved booking, settings resync) never adds a reminder beside an unknown one; not sent then makes it the one pending';
+  select live into v_live from zt_live where a = 'd6770000-0000-0000-0000-0000000000c2';
+  if v_live is distinct from '24@24h_before,2@2h_before' or (select status from public.appointment_reminders where id = 'd6770000-0000-0000-0000-0000000001c2') <> 'failed' then
+    raise exception 'FAIL M2 moved then not sent: %', v_live;
+  end if;
+  select live into v_live from zt_live where a = 'd6770000-0000-0000-0000-0000000000c3';
+  if v_live is distinct from '2@2h_before' or (select status from public.appointment_reminders where id = 'd6770000-0000-0000-0000-0000000001c3') <> 'sent' then
+    raise exception 'FAIL S1 not moved then sent: %', v_live;
+  end if;
+  select live into v_live from zt_live where a = 'd6770000-0000-0000-0000-0000000000c4';
+  if v_live is distinct from '2@2h_before' then raise exception 'FAIL N1 not moved, not sent, a later reminder coming: %', v_live; end if;
+  if exists (select 1 from zt_live where a = 'd6770000-0000-0000-0000-0000000000c5') then raise exception 'FAIL C1 cancelled booking got a reminder'; end if;
+  select live into v_live from zt_live where a = 'd6770000-0000-0000-0000-0000000000d1';
+  if v_live is distinct from '24@now' or (select status from public.appointment_reminders where id = 'd6770000-0000-0000-0000-0000000001d1') <> 'pending' then
+    raise exception 'FAIL D1 not moved, not sent, nothing later: %', v_live;
+  end if;
+  if (select count(*) from public.audit_logs where action = 'reminder.reconciled' and business_id = 'd6770000-0000-0000-0000-000000000003') <> 5 then
+    raise exception 'FAIL each reconcile is audited';
+  end if;
+  raise notice 'PASS the reconcile plans the booking''s reminders for its current time: moved then sent or not sent, not moved, cancelled, nothing later';
 end $$;
 -- the operations overview counts unknown reminders, so they are seen (OBS-4)
 do $$ begin
