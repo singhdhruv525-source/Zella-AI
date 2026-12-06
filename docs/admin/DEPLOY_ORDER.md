@@ -1211,7 +1211,12 @@ the Spanish line) added, and a typed inbox reply carries the line once a day per
    `zella_texting_sender.sql`) apply in either order. With the failed payment stop (#676) either order works (tested).
 2. Before, read only: how many active text templates lack the line (the send-time line covers them; nothing is
    rewritten): `select purpose, count(*) from public.message_templates where channel = 'sms' and status = 'active'
-   and body !~* '\m(reply|text|send)\s+["“'']?stop\M' group by purpose;`. A scan of the seed files in `sql/` finds
+   and body !~* '\m(reply|text|send)\s+["“'']?stop\M' group by purpose;`.
+   Cost (CST-1, BIL-9): the line adds 23 characters (30 in Spanish), which can push a text from one segment to two.
+   Count those, read only: `select count(*) from public.message_templates where channel = 'sms' and status = 'active'
+   and body !~* '\m(reply|text|send)\s+["“'']?stop\M' and ((body ~ '^[ -~]*$' and length(body) <= 160 and length(body) + 23 > 160)
+   or (body !~ '^[ -~]*$' and length(body) <= 70 and length(body) + 30 > 70));` (printable ASCII stands in for the GSM-7
+   alphabet; accents, as in Spanish, make a text use 70-character segments). Show the owner the number before go-live. A scan of the seed files in `sql/` finds
    about 58 of 75 text bodies without one (history copies included).
 3. Apply at read committed. Verify: `select public.zella_sms_has_stop_line('Reply STOP to opt out.', 'en-US')` is true.
 4. Rollback if needed: `sql/rollback/run.sh sql/rollback/zella_sms_stop_line_rollback.sql ...` (exact; refuses
