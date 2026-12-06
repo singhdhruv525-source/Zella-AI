@@ -240,3 +240,25 @@ Deno.test("running a purge (review 6194759454): the refusals describe the one ap
     }
   }
 });
+
+// owner decision D-118 (5 Dec 2026): only the Zella Voice owners (the owner or the partner, D-80) put a stuck Vapi
+// deletion back in the queue, with a fresh two step code (ACC-19); the database decides who is an owner (a partner's
+// role isn't zella_owner, so this server doesn't check the role), checks the hold and audits it
+Deno.test("stuck deletions: retrying one needs a fresh code, and the database decides who may and why not", async () => {
+  const { FRESH_CODE_ACTIONS } = await import("./mfa_gate.ts");
+  assertEquals(FRESH_CODE_ACTIONS.includes("provider_deletion_retry"), true);
+  assertEquals(RETENTION_PERMISSIONS.provider_deletion_retry, "security.manage");
+  const d = db(() => ({ data: "queued" }));
+  await assertRejects(() => run(d, "provider_deletion_retry", { id: "nope", reason: "Checked at Vapi" }), InputError);
+  assertEquals(d.calls, []);
+  for (const role of ["zella_owner", "security_admin"]) {
+    assertEquals(await run(d, "provider_deletion_retry", { id: BIZ, reason: "Checked at Vapi" }, role), "queued");
+  }
+  assertEquals(d.calls, [["zella_provider_deletion_retry", { p_actor: "admin-user", p_id: BIZ, p_reason: "Checked at Vapi" }],
+    ["zella_provider_deletion_retry", { p_actor: "admin-user", p_id: BIZ, p_reason: "Checked at Vapi" }]]);
+  for (const [code, status, words] of [["OWNER_REQUIRED", 403, "Only a Zella Voice owner"], ["LEGAL_HOLD", 409, "legal hold"],
+    ["NOT_RETRYABLE", 409, "stopped"]] as const) {
+    const err = await assertRejects(() => run(db(() => ({ error: code })), "provider_deletion_retry", { id: BIZ, reason: "Checked at Vapi" }, "security_admin"), InputError);
+    assertEquals([(err as InputError).status, (err as InputError).message.includes(words)], [status, true], code);
+  }
+});
