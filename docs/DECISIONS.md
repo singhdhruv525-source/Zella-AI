@@ -94,7 +94,7 @@ Not found (no record anywhere).
 | [D-73](#d-73) | 4 Dec 2026 | Open | Bills | open question (ARCHITECTURE §23.2) |
 | [D-74](#d-74) | 4 Dec 2026 | Decided | A failed add-on renewal | main (merged), ARCHITECTURE §17.3 |
 | [D-75](#d-75) | 4 Dec 2026 | Open | Backend questions on limits | open question (ARCHITECTURE §23.2) |
-| [D-76](#d-76) | 5 Dec 2026 | Decided on a branch (open on main; reconfirmed 5 Dec 2026) | What callers hear while service is stopped for non-payment | [#296](https://github.com/singhdhruv525-source/Zella-AI/pull/296) (open) |
+| [D-76](#d-76) | 5 Dec 2026 | Decided (reconfirmed 5 Dec 2026) | What callers hear while service is stopped for non-payment | [#296](https://github.com/singhdhruv525-source/Zella-AI/pull/296) (open); ARCHITECTURE §23.1g |
 | [D-77](#d-77) | 4 Dec 2026 | Decided | Smaller plans and the web CRM | main (merged), ARCHITECTURE REQ-MOB-01a |
 | [D-78](#d-78) | 4 Dec 2026 | Open | Web CRM access after a downgrade to Nova or Core | open question (ARCHITECTURE §23.2) |
 | [D-79](#d-79) | 4 Dec 2026 | Decided | Who approves Custom prices, discounts and trials | main (merged), rulebook header, ARCHITECTURE §23.2 |
@@ -553,7 +553,7 @@ No document on main or on any remote branch uses D-55. It may have been skipped 
 
 ### D-76
 
-**What callers hear while service is stopped for non-payment.** During a payment stop, calls go to the fallback number given at creation or sign-up, through the path the call gate already has (R12). The owner reconfirmed this on 5 Dec 2026. Main still lists it as open. _(5 Dec 2026; Decided on a branch (open on main; reconfirmed 5 Dec 2026); rules: BIL-6, P1; [#296](https://github.com/singhdhruv525-source/Zella-AI/pull/296) (open))_
+**What callers hear while service is stopped for non-payment.** During a payment stop, calls go to the fallback number given at creation or sign-up, through the path the call gate already has (R12). The owner reconfirmed this on 5 Dec 2026. ARCHITECTURE now records it in §23.1g and REQ-BIL-33 (no longer in the open lists). _(5 Dec 2026; Decided (reconfirmed 5 Dec 2026); rules: BIL-6, P1; [#296](https://github.com/singhdhruv525-source/Zella-AI/pull/296) (open); ARCHITECTURE §23.1g)_
 
 ### D-77
 
@@ -1187,7 +1187,8 @@ These are for the main session to settle. Nothing here was given a number by thi
   service on during Stripe's charge window when automatic payment is on. D-142 refines D-136: with automatic
   payment on, an unpaid renewal invoice stops service only when Stripe's charge fails (about 1 hour after
   renewal at most); with it off, it stops service on the renewal date (D-137, D-138).
-- D-76: resolved. Reconfirmed by the owner on 5 Dec 2026; ARCHITECTURE §23.2 and REQ-BIL-33 now record it (#723).
+- D-76: resolved. Reconfirmed by the owner on 5 Dec 2026; ARCHITECTURE §23.1g and REQ-BIL-33 now record it, and it
+  is out of §23.2 and the open lists (#723).
 - D-38: open on main, but D-103 and D-104 decide two of its three values. Unprompted messages per day is still open.
 - D-160 and D-78: D-160 makes every downgrade take effect from the next billing period; D-78 (when web CRM access ends
   after a downgrade to Nova or Core, and what the business is told) stays open. Proposal for the owner: access ends
