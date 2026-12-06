@@ -32,8 +32,9 @@
 -- Needs the owner's approval before production (NN-4). Nothing is sent from here: the platform outbox holds every
 -- email while email_live is off (NN-3, ARC-8).
 begin;
--- one schema change at a time: this file and sql/zella_email_emergency_ack.sql both replace zella_claim_platform_emails,
--- so each takes the shared schema change lock before its version check (CodeAnt P2 on #288)
+-- one schema change at a time: sql/zella_email_switch_on_cutoff.sql and sql/zella_email_emergency_ack.sql both replace
+-- zella_claim_platform_emails, so each of them and each rollback takes the shared schema change lock before its version
+-- check (CodeAnt P2 on #288)
 select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
 
 do $$
