@@ -31,7 +31,7 @@ function mock(route: (c: Call) => Response | null, fn: (calls: Call[]) => Promis
 }
 function base(c: Call): Response {
   if (c.url.endsWith("/auth/v1/user")) return j({ id: U });
-  if (c.url.endsWith("/rpc/zella_google_profile_can_connect")) return j(true);
+  if (c.url.endsWith("/rpc/zella_google_profile_connect_check")) return j("ok");
   if (c.url.endsWith("/rpc/zella_mfa_satisfied")) return j(true);
   if (c.url.endsWith("/rpc/zella_oauth_state_issue") || c.url.endsWith("/rpc/zella_oauth_state_consume")) return j(true);
   if (c.url.endsWith("/rpc/zella_google_profile_connection_save")) return j({ connection_id: "e0000000-0000-4000-8000-000000000001" });
@@ -59,10 +59,10 @@ Deno.test("start: a sign-in is required", mock(() => null, async (calls) => {
   assertEquals(calls.length, 0);
 }));
 Deno.test("start: the database is asked as the person (their own token), and a no stops before any state", mock(
-  (c) => c.url.endsWith("can_connect") ? j(false) : null, async (calls) => {
+  (c) => c.url.endsWith("connect_check") ? j("not_allowed") : null, async (calls) => {
     const r = await post({ action: "start", business_id: B, user_id: OTHER });
     assertEquals([r.status, (await r.json()).error], [403, "not_allowed"]);
-    const ask = calls.find((c) => c.url.endsWith("can_connect"))!;
+    const ask = calls.find((c) => c.url.endsWith("connect_check"))!;
     assertEquals([ask.headers.Authorization, ask.headers.apikey, JSON.parse(ask.body)], ["Bearer user-jwt", "anon-key", { p_business_id: B }]);
     assert(!calls.some((c) => c.url.endsWith("state_issue")));
   }));
@@ -129,7 +129,7 @@ Deno.test("finish: only the person who started can finish", mock(() => null, asy
   assert(!calls.some((c) => c.url.endsWith("state_consume")));
 }));
 Deno.test("finish: asked again as the person (role or two-step sign-in may have changed) before the state is used", mock(
-  (c) => c.url.endsWith("can_connect") ? j(false) : null, async (calls) => {
+  (c) => c.url.endsWith("connect_check") ? j("not_allowed") : null, async (calls) => {
     const r = await post({ action: "finish", code: "CODE", state: await state() });
     assertEquals([r.status, (await r.json()).error], [403, "not_allowed"]);
     assert(!calls.some((c) => c.url.endsWith("state_consume") || c.url.includes("googleapis")));
@@ -214,27 +214,39 @@ Deno.test("finish: a sign-in a disconnect replaced is refused as an expired sign
     assertEquals([r.status, (await r.json()).error], [400, "link_expired"]);
     assert(!calls.some((c) => c.url.includes("mybusiness")));
   }));
-// CodeAnt P2 on #268: an owner who set up the two-step sign-in and hasn't used it this session is told so, not "not allowed"
+// CodeAnt P2 on #268 (both rounds): the database says why (zella_google_profile_connect_check, asked as the person), so
+// the two-step sign-in is named only to the owner of an active business; other refusals keep their own answer
 Deno.test("start: an owner without the two-step sign-in they set up is told to use it", mock(
-  (c) => c.url.endsWith("can_connect") ? j(false) : c.url.endsWith("/rpc/zella_mfa_satisfied") ? j(false) : null, async (calls) => {
+  (c) => c.url.endsWith("connect_check") ? j("two_step_required") : null, async (calls) => {
     const r = await post({ action: "start", business_id: B });
     assertEquals([r.status, (await r.json()).error], [403, "two_step_required"]);
-    assertEquals(calls.find((c) => rpcName(c) === "zella_mfa_satisfied")!.headers.Authorization, "Bearer user-jwt");
-    assert(!calls.some((c) => c.url.endsWith("state_issue")));
+    assertEquals(calls.find((c) => rpcName(c) === "zella_google_profile_connect_check")!.headers.Authorization, "Bearer user-jwt");
+    assert(!calls.some((c) => c.url.endsWith("state_issue") || rpcName(c) === "zella_mfa_satisfied"));
   }));
 Deno.test("finish: the same before the state is used", mock(
-  (c) => c.url.endsWith("can_connect") ? j(false) : c.url.endsWith("/rpc/zella_mfa_satisfied") ? j(false) : null, async (calls) => {
+  (c) => c.url.endsWith("connect_check") ? j("two_step_required") : null, async (calls) => {
     const r = await post({ action: "finish", code: "CODE", state: await state() });
     assertEquals([r.status, (await r.json()).error], [403, "two_step_required"]);
     assert(!calls.some((c) => c.url.endsWith("state_consume") || c.url.includes("googleapis")));
   }));
-Deno.test("start: with the two-step sign-in done, a no is not_allowed", mock(
-  (c) => c.url.endsWith("can_connect") ? j(false) : null, async () => {
+Deno.test("start: someone who isn't the owner is not_allowed, never told about the two-step sign-in", mock(
+  (c) => c.url.endsWith("connect_check") ? j("not_allowed") : null, async () => {
     const r = await post({ action: "start", business_id: B });
     assertEquals([r.status, (await r.json()).error], [403, "not_allowed"]);
   }));
-Deno.test("start: the two-step check unanswered is try_again, never not_allowed", mock(
-  (c) => c.url.endsWith("can_connect") ? j(false) : c.url.endsWith("/rpc/zella_mfa_satisfied") ? j({ message: "boom" }, 500) : null, async () => {
+Deno.test("start: a paused or closed business says so", mock(
+  (c) => c.url.endsWith("connect_check") ? j("business_not_active") : null, async (calls) => {
+    const r = await post({ action: "start", business_id: B });
+    assertEquals([r.status, (await r.json()).error], [403, "business_not_active"]);
+    assert(!calls.some((c) => c.url.endsWith("state_issue")));
+  }));
+Deno.test("start: an unknown answer is refused (fails closed); an unanswered check is try_again", mock(
+  (c) => c.url.endsWith("connect_check") ? j("maybe") : null, async () => {
+    const r = await post({ action: "start", business_id: B });
+    assertEquals([r.status, (await r.json()).error], [403, "not_allowed"]);
+  }));
+Deno.test("start: the check unanswered is try_again, never not_allowed", mock(
+  (c) => c.url.endsWith("connect_check") ? j({ message: "boom" }, 500) : null, async () => {
     const r = await post({ action: "start", business_id: B });
     assertEquals([r.status, (await r.json()).error], [502, "try_again"]);
   }));
