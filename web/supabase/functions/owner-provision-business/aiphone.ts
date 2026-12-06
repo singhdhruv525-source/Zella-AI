@@ -38,6 +38,7 @@ export const AIPHONE_REFUSALS: Record<string, [string, number]> = {
   SAME_BUSINESS: ["The number already belongs to that business.", 409],
   BUSINESS_CLOSED: ["That business is closed.", 409],
   MOVE_OPEN: ["This number already has a move waiting. Finish or cancel that one first.", 409],
+  CONSENT_BEFORE_STOP: ["The business stopped this move of its number. A new move needs its new consent, given after it stopped the move.", 409],
   ORDER_OPEN: ["This number has an open order. Finish or cancel it first.", 409],
   NOT_PENDING: ["This was already decided or cancelled.", 409],
   NOT_APPROVED: ["This hasn't been approved yet.", 409],

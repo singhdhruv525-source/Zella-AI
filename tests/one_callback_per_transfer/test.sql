@@ -141,6 +141,9 @@ do $$ begin
 end $$;
 reset role;
 select pg_temp.zt_check('signed in people can''t call the writer', current_setting('zt.writer') = 'refused', current_setting('zt.writer'));
+-- and the public role can't either (SEC-6, SEC-7)
+select pg_temp.zt_check('the public (anon) can''t call the writer',
+  not has_function_privilege('anon', 'public.zella_create_callback(uuid,text,text,text,text,timestamp with time zone,uuid,uuid,uuid,text,text)', 'execute'), 'anon has execute');
 
 select case when ok then 'PASS ' else 'FAIL ' end || name || case when ok then '' else ': ' || detail end from zt_result order by n;
 select (select count(*) filter (where ok)) || ' passed, ' || (select count(*) filter (where not ok)) || ' failed' from zt_result;
