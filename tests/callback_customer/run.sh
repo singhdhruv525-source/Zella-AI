@@ -139,7 +139,29 @@ r=$(move_race "$(mk 3 held)" "$mv2")
 [ "$r" = "none|1|1" ] && ok "a new request and a move onto the same key at once: the move waits, then combines; no error" || bad "insert then move race: $r"
 r=$(move_race "$mv1" "$(mk 3 later)")
 [ "$r" = "none|1|0" ] && ok "a move and then a new request onto the same key at once: the request waits, then merges into it; no error" || bad "move then insert race: $r"
+# a merge keeping a customer (it locks that customer first, then moves callbacks onto it) and a request for that
+# customer's key at the same moment: one lock order everywhere (the customer, then the key), so no deadlock (backend
+# review of 60f5d6fa)
+q "$DB" "delete from public.callbacks where business_id = '0c600000-0000-0000-0000-0000000000a1';
+  insert into public.callbacks (id, business_id, customer_id, reason, status, contact_number, summary, due_at, created_by) values
+    ('0c600000-0000-0000-0000-0000000000f2', '0c600000-0000-0000-0000-0000000000a1', '0c600000-0000-0000-0000-0000000000c2', 'requested', 'scheduled', '+15555550701', 'two', now(), 'staff')" > /dev/null
+t2=$(mktemp)
+( "${P[@]}" -d "$DB" -c "begin" -c "select 1 from public.customers where id = '0c600000-0000-0000-0000-0000000000c3' for update" -c "select pg_sleep(1.5)" -c "$mv2" -c "commit" > "$t2" 2>&1 ) & h=$!
+sleep 0.5
+o1=$("${P[@]}" -d "$DB" -c "$(mk 3 during)" 2>&1)
+wait $h
+o1="$o1 $(cat "$t2")"; rm -f "$t2"
+dl=$(echo "$o1" | grep -c 'deadlock')
+live=$(q "$DB" "select count(*) from public.callbacks where customer_id = '0c600000-0000-0000-0000-0000000000c3' and status not in ('completed', 'cancelled', 'needs_review')")
+[ "$dl" = 0 ] && [ -z "$(echo "$o1" | grep ERROR)" ] && [ "$live" = 1 ] \
+  && ok "a merge holding a customer and a request for that customer's key at once: no deadlock, one callback" || bad "merge vs request: deadlock [$dl] err [$(echo "$o1" | grep -m1 ERROR)] live [$live]"
 
+# the server role changing a callback's customer directly: the combine trigger's key lock works for it (tenant review)
+q "$DB" "update public.callbacks set customer_id = '0c600000-0000-0000-0000-0000000000c1' where business_id = '0c600000-0000-0000-0000-0000000000a1'" > /dev/null
+sr=$("${P[@]}" -d "$DB" -c "begin" -c "set local role service_role" \
+       -c "update public.callbacks set customer_id = '0c600000-0000-0000-0000-0000000000c2' where business_id = '0c600000-0000-0000-0000-0000000000a1' and customer_id = '0c600000-0000-0000-0000-0000000000c1'" -c "commit" 2>&1 | grep -m1 ERROR)
+[ -z "$sr" ] && [ "$(q "$DB" "select count(*) from public.callbacks where customer_id = '0c600000-0000-0000-0000-0000000000c2'")" -ge 1 ] \
+  && ok "the server role can change a callback's customer directly (the key lock is open to it, not to members)" || bad "service_role move: $sr"
 q "$DB" "delete from public.callbacks where business_id = '0c600000-0000-0000-0000-0000000000a1'; delete from public.customers where id = '0c600000-0000-0000-0000-0000000000c3'" > /dev/null
 after=$(fp "$DB")   # the applied state, with the race's business and customers kept for the rollback check below
 # drift: a changed function or index stops the file and the rollback, changing nothing

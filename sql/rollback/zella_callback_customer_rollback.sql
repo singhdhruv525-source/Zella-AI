@@ -27,7 +27,7 @@ begin
   for r in select * from (values
       ('public.zella_create_callback(uuid,text,text,text,text,timestamp with time zone,uuid,uuid,uuid,text,text)',
        array['f9221c13455723bc762b3f20587c5f17', 'd64861c5e50e9318f02336baebd4c7e8', '0e45263acc10c0b8fbbee012f15d9f5f', 'dc595ffe39f620c988125a160e835403'],
-       array['2f0ec416cdca5b5a4ce95da519aec87c', '2bcb99c9640b5d888c66b6b07a7d3c8c', '13d6a8088bad6afc6b8960c3ebe0cb40', 'efdda55139ad6c74aba9f5150f573d18']),
+       array['da0bf254779526bd621399be81e823ed', '3a3e563f928e427288c628068d48d32d', '9285ad0b3f7c8b23739b5e597fdc54fc', '8786da222d317e0da57ee11fd81ede69']),
       ('public.zella_ai_voice(text,uuid,text,jsonb)',
        array['fa8c14221eccf54a589ad2b1e43dce8f', '6a0e0618bb735d5b4645b212e7261f1f', 'b91f68de5f1669bb2678902c9db448a3'],
        array['cf2dacc9d7958f11191ad1307821428c', '45d405b31af1e3115ab2bbabd7ca8296', '84dc18a8196ec588cd2b9141eda69f60'])

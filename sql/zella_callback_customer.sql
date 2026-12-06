@@ -81,7 +81,7 @@ create temp table zella_callback_customer_versions (sig text primary key, froms 
 insert into zella_callback_customer_versions values
   ('public.zella_create_callback(uuid,text,text,text,text,timestamp with time zone,uuid,uuid,uuid,text,text)',
    array['f9221c13455723bc762b3f20587c5f17', 'd64861c5e50e9318f02336baebd4c7e8', '0e45263acc10c0b8fbbee012f15d9f5f', 'dc595ffe39f620c988125a160e835403'],
-   array['2f0ec416cdca5b5a4ce95da519aec87c', '2bcb99c9640b5d888c66b6b07a7d3c8c', '13d6a8088bad6afc6b8960c3ebe0cb40', 'efdda55139ad6c74aba9f5150f573d18'],
+   array['da0bf254779526bd621399be81e823ed', '3a3e563f928e427288c628068d48d32d', '9285ad0b3f7c8b23739b5e597fdc54fc', '8786da222d317e0da57ee11fd81ede69'],
    jsonb_build_array(
      jsonb_build_array(
 $o0$  v_max integer; v_delay integer; v_first integer;$o0$,
@@ -112,6 +112,9 @@ $n1$  -- zella_callback_customer: a given customer or appointment must be this b
 $o2$  insert into public.callbacks (business_id, customer_id, call_id, appointment_id, reason, priority, status, contact_number, summary,$o2$,
 $n2$  -- zella_callback_customer: one writer at a time per live-callback key (business, number, reason, customer), the same
   -- lock the combine trigger takes, so a request and a move onto the same key never meet as a unique error
+  -- lock order everywhere: the customer row first (as a customer merge does), then the key; else a merge holding the
+  -- customer and this request holding the key wait on each other (backend review of 60f5d6fa)
+  if v_cust is not null then perform 1 from public.customers where id = v_cust and business_id = p_business_id for key share; end if;
   if not v_unverified then perform public.zella_callback_key_lock(p_business_id, p_contact_number, v_reason, v_cust); end if;
   insert into public.callbacks (business_id, customer_id, contact_unverified, call_id, appointment_id, reason, priority, status, contact_number, summary,$n2$),
      jsonb_build_array(
@@ -230,6 +233,9 @@ begin
                                                   || coalesce(p_reason, '') || ':' || coalesce(p_customer_id::text, '-'), 0));
 end $f$;
 revoke all on function public.zella_callback_key_lock(uuid, text, text, uuid) from public, anon, authenticated, service_role;
+-- the server role may update callbacks directly, and the combine trigger runs as the caller: it may take the lock
+-- (only a lock; members still have no access)
+grant execute on function public.zella_callback_key_lock(uuid, text, text, uuid) to service_role;
 
 -- 3 to 5. exact text edits of the functions, originals archived first; grants and owners are kept
 do $$
