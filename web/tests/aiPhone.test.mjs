@@ -506,3 +506,18 @@ test("number, rollout and transfer forms pass their dirty state to the guarded c
   assert.match(receptionists, /const \[start\] = useState\(\(\) => routingForm\(rt\)\);/);
   assert.match(receptionists, /title="Edit transfers"[^\n]*dirty=\{isDirty\(start, f\)\}/, "transfers");
 });
+
+// #401 screen team N1 (UX-1): the Orders and moves chip counts the rows that view lists, from the same reads, so a
+// count never sits over a list that disagrees; unknown until both reads answered.
+test("the Orders and moves chip counts exactly the orders and moves its view lists (UX-1)", async () => {
+  const { ordersChipCount } = await import("../src/admin/aiPhone.js");
+  const { readFileSync } = await import("node:fs");
+  assert.equal(ordersChipCount({ orders: [{ status: "cancelled" }, { status: "requested" }] }, [{ status: "completed" }]), 3);
+  assert.equal(ordersChipCount({ orders: [] }, []), 0);
+  assert.equal(ordersChipCount(null, []), null);
+  assert.equal(ordersChipCount({ orders: [] }, null), null);
+  assert.equal(ordersChipCount({ orders: "x" }, []), null);
+  const view = readFileSync(new URL("../src/admin/aiphone/NumbersView.jsx", import.meta.url), "utf8");
+  assert.equal((view.match(/callOwnerFunction\("number_moves_list"/g) ?? []).length, 1);
+  assert.match(view, /numberChips\(o, ordersChipCount\(orders\.data, moves\.data\)\)/);
+});

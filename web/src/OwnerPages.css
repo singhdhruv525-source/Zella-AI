@@ -184,6 +184,8 @@
 .op-card { margin-bottom: 22px; }
 .op-card-body { padding: 18px 21px 21px; }
 .op-card-body > .owner-table-wrap { width: auto; margin: -18px -21px -21px; }
+/* something above the table in the card (a note, a hint): the table starts below it, never over it (R6 #704, UX-1) */
+.op-card-body > :not(.owner-table-wrap) + .owner-table-wrap { margin-top: var(--zella-space-4); }
 .op-card-body > .op-empty { padding: 16px 0; }
 
 .op-facts {
@@ -1211,6 +1213,8 @@
 
 /* Buttons side by side in a panel heading, a table row or a field (Voice & numbers > Providers) */
 .ao-actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+/* a card header's actions keep their full width; the header wraps them under the title when there is no room (#401) */
+.owner-panel-heading > .ao-actions { flex-shrink: 0; }
 
 /* Overview "Needs you" (admin dashboard review, 30 Nov 2026): the count of a kind sits in its own right-aligned column,
    and the panel title carries the total. Tokens only (docs/DESIGN_SYSTEM.md). */
