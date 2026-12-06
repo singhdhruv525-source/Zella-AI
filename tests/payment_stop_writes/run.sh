@@ -104,6 +104,14 @@ R=$(app "$MB" "update public.blocked_times set business_id = '$A' where id = '$B
 [ "$(app "$MA" "update public.customers set do_not_sms = true, do_not_call = true, updated_at = now() where id = '$CU'")" = "" ] && [ "$(q "select do_not_sms and do_not_call from public.customers where id = '$CU'")" = t ] \
   && ok "an opt-out is always recorded (NN-8)" || bad "opt-out"
 [ "$(app "$MA" "update public.customers set do_not_email = true, notes = 'sneak' where id = '$CU'")" = PAYMENT_REQUIRED ] && ok "an opt-out mixed with another change is refused" || bad "mixed"
+# CodeAnt on #676 (P1): the opt-out exception only makes contact more restricted; clearing an opt-out while stopped
+# is refused like any other change (NN-8, COM-1: an opt-in needs the consent flow)
+[ "$(app "$MA" "update public.customers set do_not_sms = false, updated_at = now() where id = '$CU'")" = PAYMENT_REQUIRED ] && [ "$(q "select do_not_sms from public.customers where id = '$CU'")" = t ] \
+  && ok "clearing an opt-out while stopped is refused, the opt-out kept" || bad "opt-out cleared: $(q "select do_not_sms from public.customers where id = '$CU'")"
+q "update public.customers set email_suppressed_at = now() - interval '1 day', email_suppressed_reason = 'bounce' where id = '$CU'" > /dev/null || bad "suppress seed"
+[ "$(app "$MA" "update public.customers set email_suppressed_at = null, email_suppressed_reason = null where id = '$CU'")" = PAYMENT_REQUIRED ] && [ "$(q "select email_suppressed_at is not null from public.customers where id = '$CU'")" = t ] \
+  && ok "lifting an email suppression while stopped is refused, the suppression kept" || bad "suppression lifted"
+[ "$(app "$MA" "update public.customers set email_suppressed_reason = 'changed' where id = '$CU'")" = PAYMENT_REQUIRED ] && ok "rewording a suppression's reason while stopped is refused" || bad "reason reworded"
 [ "$(srv "update public.customers set notes = 'server' where id = '$CU'")" = "" ] && ok "the server key (AI receptionist, webhooks, workers) is never refused" || bad "server"
 [ "$(mem "${U}3" "update public.customers set notes = 'admin' where id = '$CU'")" = "" ] && ok "a Zella Voice admin is never refused" || bad "admin"
 [ "$(mem "$MA" "update public.customers set notes = 'x' where id = '$CU'" | head -1)" = PAYMENT_REQUIRED ] && [ "$(mem "" "update public.customers set notes = 'anon' where id = '$CU'")" = "" ] \
@@ -150,7 +158,7 @@ E=$(q "insert into public.calendar_connections (business_id, provider, status) v
 R=$(mem "$MA" "select public.zella_calendar_disconnect('$A')")
 [[ "$R" != *PAYMENT_REQUIRED* ]] && [ "$(q "select count(*) from public.calendar_connections where business_id = '$A' and status = 'active'")" = 0 ] && ok "disconnecting a calendar is allowed while stopped" || bad "calendar disconnect: $R"
 [ "$(mem "$MA" "insert into public.calendar_connections (business_id, provider, status) values ('$A', 'google', 'active')")" = PAYMENT_REQUIRED ] && ok "connecting a calendar is still refused" || bad "calendar connect"
-# the fallback number: one narrow function, the business's owners and admins only, the number only
+# the fallback number: one narrow function, the business's owners only (D-213), the number only
 E=$(q "insert into public.ai_agents (id, business_id, name, agent_type, is_default) values ('ca000000-0000-0000-0000-0000000002d1', '$A', 'Main', 'receptionist', true) on conflict do nothing;
    insert into public.ai_agent_configs (agent_id, business_id, escalation_rules) values ('ca000000-0000-0000-0000-0000000002d1', '$A', '{\"transfer_enabled\": true}'::jsonb)" 2>&1) || bad "agent seed: $E"
 R=$(mem "$MA" "select public.zella_owner_set_fallback_number('$A', '(512) 555-0123') ->> 'fallback_number'")
@@ -158,6 +166,12 @@ FB=$(q "select escalation_rules ->> 'fallback_number' from public.ai_agent_confi
 [ "$FB" = "+15125550123" ] && [ "$(q "select escalation_rules ->> 'transfer_enabled' from public.ai_agent_configs c join public.ai_agents a on a.id = c.agent_id where a.business_id = '$A' and a.is_default")" = true ] \
   && ok "an owner changes the fallback number while stopped (only that number)" || bad "fallback: $R / $FB"
 [ "$(mem "${U}a" "select public.zella_owner_set_fallback_number('$A', '+15125550124')")" = NOT_ALLOWED ] && ok "a staff member can't change the fallback number" || bad "fallback staff"
+# main on #676 (D-213): the business owner only; an active admin is refused too
+q "insert into auth.users (id, email, invited_at) values ('ca000000-0000-0000-0000-0000000002f9', 'admin@aiphone.test', now()); insert into public.business_members (business_id, user_id, role, status) values ('$A', 'ca000000-0000-0000-0000-0000000002f9', 'admin', 'active')" > /dev/null || bad "admin seed"
+[ "$(mem "ca000000-0000-0000-0000-0000000002f9" "select public.zella_owner_set_fallback_number('$A', '+15125550126')")" = NOT_ALLOWED ] && [ "$(q "select escalation_rules ->> 'fallback_number' from public.ai_agent_configs c join public.ai_agents a on a.id = c.agent_id where a.business_id = '$A' and a.is_default")" = "+15125550123" ] \
+  && ok "an admin can't change the fallback number (D-213: the owner only)" || bad "fallback admin"
+q "update public.business_members set status = 'active' where user_id = '${U}a'" > /dev/null
+[ "$(mem "${U}a" "select public.zella_owner_set_fallback_number('$A', '+15125550127')")" = NOT_ALLOWED ] && ok "an active staff member can't change the fallback number" || bad "fallback active staff"
 [ "$(mem "$MB" "select public.zella_owner_set_fallback_number('$A', '+15125550125')")" = NOT_ALLOWED ] && ok "another business's owner can't change it (TEN-3)" || bad "fallback cross"
 [ "$(mem "$MA" "select public.zella_owner_set_fallback_number('$A', 'not a number')")" = INVALID_FALLBACK_NUMBER ] && ok "a fallback that isn't a phone number is refused" || bad "fallback invalid"
 [ "$(mem "$MA" "update public.ai_agent_configs set escalation_rules = escalation_rules || '{\"transfer_enabled\": false}'::jsonb where agent_id = 'ca000000-0000-0000-0000-0000000002d1'")" = PAYMENT_REQUIRED ] && ok "other receptionist settings are still refused" || bad "agent other"
@@ -205,6 +219,22 @@ switch true
 # paying ends it at once
 q "update public.subscriptions set status = 'active', past_due_since = null where business_id = '$A'" > /dev/null
 [ "$(app "$MA" "update public.blocked_times set title = 'Paid' where id = '$BT'")" = "" ] && [ "$(q "select title from public.blocked_times where id = '$BT'")" = Paid ] && [ "$(sweep true "$A" "$MA" allowed)" = "" ] && ok "paid: every guarded table takes writes again at once" || bad "paid"
+
+# CodeAnt on #676 (P2): a guarded write holds the stop switch's lock shared until it commits, so a switch change (the
+# live switch functions take it exclusive, zella_live_switch_lock) waits for it, and a write after the change sees it
+q "update public.subscriptions set status = 'past_due', past_due_since = now() where business_id = '$A'" > /dev/null
+switch false
+( "${P[@]}" -c "$(claims "$MA")" -c "set role authenticated" -c "begin" -c "update public.blocked_times set title = 'Held' where id = '$BT'" -c "select pg_sleep(4)" -c "commit" > /dev/null 2>&1 ) &
+HOLD=$!
+for i in 1 2 3 4 5 6 7 8 9 10; do
+  [ "$(q "select count(*) from pg_stat_activity where datname = current_database() and query like '%pg_sleep(4)%' and pid <> pg_backend_pid()")" = 1 ] && break
+  sleep 0.2
+done
+R=$("${P[@]}" -c "set lock_timeout = '1s'" -c "select pg_advisory_xact_lock(hashtextextended('zella_live_switch:payment_stop_live:', 0))" 2>&1)
+wait $HOLD
+[[ "$R" == *"lock timeout"* ]] && [ "$(q "select title from public.blocked_times where id = '$BT'")" = Held ] \
+  && ok "a guarded write in flight holds the switch lock: a switch change waits for it to commit" || bad "no shared switch lock: $R"
+q "update public.subscriptions set status = 'active', past_due_since = null where business_id = '$A'" > /dev/null
 
 # rollback
 # CodeAnt on #676 (P1): never while the stop is switched on (the guard gone, the switch still on), nor while a request

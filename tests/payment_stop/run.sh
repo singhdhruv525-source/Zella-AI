@@ -40,6 +40,12 @@ q "insert into auth.users (id, email, invited_at) values ('$MEM', 'member@aiphon
 q "insert into public.platform_settings (key, value) values ('payment_stop_live', 'true'::jsonb)" > /dev/null || bad "preset seed"
 [[ "$("${P[@]}" -f "$F" 2>&1)" == *SWITCH_PRESET* ]] && [ "$(fns)" = 0 ] && [ "$(q "select count(*) from public.live_switch_catalog where key = 'payment_stop_live'")" = 0 ] \
   && ok "a payment_stop_live already true before the first install stops it, changing nothing" || bad "preset accepted: $(fns)"
+# CodeAnt on #671 (P2): a payment_stop_live already there as false before the first install also stops it, changing
+# nothing, so the rollback only ever removes a setting this file created
+q "update public.platform_settings set value = 'false'::jsonb where key = 'payment_stop_live'" > /dev/null || bad "preset false seed"
+[[ "$("${P[@]}" -f "$F" 2>&1)" == *SWITCH_PRESET* ]] && [ "$(fns)" = 0 ] && [ "$(setting)" = false ] \
+  && [ "$(q "select count(*) from public.live_switch_catalog where key = 'payment_stop_live'")" = 0 ] \
+  && ok "a payment_stop_live already false before the first install stops it too, changing nothing" || bad "preset false accepted: $(fns)"
 q "delete from public.platform_settings where key = 'payment_stop_live'" > /dev/null
 "${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(fns)" = 2 ] && ok "applies" || { bad "apply: $("${P[@]}" -f "$F" 2>&1 | grep -m1 ERROR)"; finish; exit 1; }
 M1=$(mds)
