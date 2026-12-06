@@ -3,7 +3,8 @@
 # schema (QA-1; never production). Each case applies PR #680's and PR #684's files first (on production's version and
 # on main's pending #215, #223, both). The flow (flow.sql) fails before this file (QA-3) and passes after it: nothing
 # about the target is left in any table the erasure covers, and every row of another customer and another business is
-# unchanged. The rollback restores zella_erase_customer exactly (definition, owner, grants) and drops the new function.
+# unchanged. The rollback restores zella_erase_customer and zella_fulfil_data_rights_request exactly (definition,
+# owner, grants) and drops the new function. race.sh books an appointment while the erasure runs (two sessions).
 # One database per run, dropped by exact name at the end.
 set -uo pipefail
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -19,7 +20,7 @@ pass=0; fail=0
 ok() { pass=$((pass + 1)); echo "ok   $*"; }
 bad() { fail=$((fail + 1)); echo "FAIL $*"; }
 q() { "${P[@]}" -d "$DB" "$@"; }
-snapshot() { q -c "select pg_get_functiondef(oid), proowner, proacl from pg_proc where oid = 'public.zella_erase_customer(uuid,uuid)'::regprocedure"; }
+snapshot() { q -c "select pg_get_functiondef(oid), proowner, proacl from pg_proc where oid in ('public.zella_erase_customer(uuid,uuid)'::regprocedure, 'public.zella_fulfil_data_rights_request(uuid,text)'::regprocedure) order by oid"; }
 helper() { q -c "select to_regprocedure('public.zella_erase_customer_records(uuid,uuid)') is not null"; }
 fmd5() { q -c "select md5(pg_get_functiondef('public.zella_erase_customer(uuid,uuid)'::regprocedure))"; }
 
@@ -40,13 +41,19 @@ for c in "${cases[@]}"; do
   [[ $? -ne 0 && "$out" == *'TEST_FAIL'* ]] && ok "$label: without the file the erasure leaves data behind" || bad "$label: flow before the file: $out"
   q -f "$MIG" > /dev/null && q -f "$MIG" > /dev/null && ok "$label: applies, and again" || bad "$label: apply"
   [ "$(fmd5)" = "$want" ] && ok "$label: new version $want" || bad "$label: md5 $(fmd5)"
-  [ "$(q -c "select md5(pg_get_functiondef('public.zella_erase_customer_records(uuid,uuid)'::regprocedure))")" = b083380f8c395fb6af957e9adec28a81 ] && ok "$label: zella_erase_customer_records at b083380f" || bad "$label: helper md5"
+  [ "$(q -c "select md5(pg_get_functiondef('public.zella_erase_customer_records(uuid,uuid)'::regprocedure))")" = 76f117f5b404341d4e47383b8dcab442 ] && ok "$label: zella_erase_customer_records at 76f117f5" || bad "$label: helper md5"
   [ "$(q -c "select bool_or(has_function_privilege(r, 'public.zella_erase_customer_records(uuid,uuid)', 'execute')) from unnest(array['anon', 'authenticated', 'service_role']) r")" = f ] && ok "$label: nobody but its owner can call zella_erase_customer_records" || bad "$label: helper grants"
+  [ "$(q -c "select md5(pg_get_functiondef('public.zella_fulfil_data_rights_request(uuid,text)'::regprocedure))")" = 1c641c8d8181871e4cbf6755f1c378c0 ] && ok "$label: zella_fulfil_data_rights_request at 1c641c8d" || bad "$label: fulfil md5"
   out=$(q -f "$FLOW" 2>&1) && ok "$label: nothing about the customer left in any covered table, other customer and other business untouched, wrong roles refused" || bad "$label: flow: $out"
   q -f "$RB" > /dev/null && q -f "$RB" > /dev/null && ok "$label: rolls back, and again" || bad "$label: rollback"
   [ "$(snapshot)" = "$before" ] && [ "$(helper)" = f ] && ok "$label: rollback restores definition, owner and grants exactly and drops the new function" || bad "$label: rollback drift"
+  [ "$(q -c "select md5(pg_get_functiondef('public.zella_fulfil_data_rights_request(uuid,text)'::regprocedure))")" = ba75daeee40c586aa63d36f6a0ed57a6 ] && ok "$label: rollback restores production's zella_fulfil_data_rights_request" || bad "$label: fulfil rollback"
   q -f "$MIG" > /dev/null && [ "$(fmd5)" = "$want" ] && ok "$label: applies again after the rollback" || bad "$label: reapply"
 done
+
+# an appointment booked while the erasure runs is erased too: the erasure waits for it (race.sh)
+bash "$REPO/tests/lib/build_live.sh" "$DB" > /dev/null && for f in $Q; do q -f "$REPO/$f" > /dev/null; done && q -f "$MIG" > /dev/null || bad "build for the race"
+out=$(bash "$REPO/tests/erase_customer_everything/race.sh" "$DB" 2>&1); [ "$out" = RACE_OK ] && ok "an appointment booked during the erasure is erased too (the customer row is locked first)" || bad "race: $out"
 
 # without PR #680's and #684's files first (production's version as it is), this file refuses and changes nothing
 bash "$REPO/tests/lib/build_live.sh" "$DB" > /dev/null || bad "build for the order check"

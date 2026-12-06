@@ -3,7 +3,8 @@
 # files it stacks on first (PR #680, #684, #686 and the earlier follow ups), on production's version of
 # zella_erase_customer and on main's pending #215, #223 and both. The flow (flow.sql) fails before this file (QA-3) and
 # passes after it; #686's flow (tests/erase_customer_everything/flow.sql) still passes. The rollback restores every
-# changed function exactly (definition, owner, grants). One database per run, dropped by exact name at the end.
+# changed function exactly (definition, owner, grants). race.sh copies a table in a second session during the
+# erasure. One database per run, dropped by exact name at the end.
 set -uo pipefail
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}
@@ -25,10 +26,10 @@ md5s() { q -c "select string_agg(md5(pg_get_functiondef(p.oid)), ' ' order by p.
 
 # label | files of main's pending versions | md5 of zella_erase_customer and zella_erase_customer_records after this file
 cases=(
-  "production||704a152750ececb04364918742c95251 369ffeb0a72ebe6216a1118c2a4fb1a1"
-  "with #215|sql/zella_erase_customer_resolution_note.sql|811c8de1ef96c7b01077a48a82045509 369ffeb0a72ebe6216a1118c2a4fb1a1"
-  "with #223|sql/zella_customer_erasure_hold.sql|9e8a9bd6c1bb548f0859724a1db4df6b 369ffeb0a72ebe6216a1118c2a4fb1a1"
-  "with #215 and #223|sql/zella_erase_customer_resolution_note.sql sql/zella_customer_erasure_hold.sql|41ab209f4af6abee44c36c3f4004ff95 369ffeb0a72ebe6216a1118c2a4fb1a1"
+  "production||704a152750ececb04364918742c95251 aaf1742af60473a1890c423ce71e1cb8"
+  "with #215|sql/zella_erase_customer_resolution_note.sql|811c8de1ef96c7b01077a48a82045509 aaf1742af60473a1890c423ce71e1cb8"
+  "with #223|sql/zella_customer_erasure_hold.sql|9e8a9bd6c1bb548f0859724a1db4df6b aaf1742af60473a1890c423ce71e1cb8"
+  "with #215 and #223|sql/zella_erase_customer_resolution_note.sql sql/zella_customer_erasure_hold.sql|41ab209f4af6abee44c36c3f4004ff95 aaf1742af60473a1890c423ce71e1cb8"
 )
 for c in "${cases[@]}"; do
   IFS='|' read -r label pre want <<< "$c"; want=$(echo $want)
@@ -46,13 +47,21 @@ for c in "${cases[@]}"; do
   q -f "$MIG" > /dev/null && [ "$(md5s)" = "$want" ] && ok "$label: applies again after the rollback" || bad "$label: reapply"
 done
 
+# a table copied by the worker while the erasure runs never keeps the old data (race.sh)
+bash "$REPO/tests/lib/build_live.sh" "$DB" > /dev/null && for f in $STACK; do q -f "$REPO/$f" > /dev/null; done && q -f "$MIG" > /dev/null || bad "build for the race"
+out=$(bash "$REPO/tests/erase_customer_export_copies/race.sh" "$DB" 2>&1); [ "$out" = RACE_OK ] && ok "a table copied during the erasure is dropped and the export restarts (the jobs are locked first)" || bad "race: $out"
+
 # guards: without the files it stacks on, on an unknown version and outside read committed, nothing changes
 bash "$REPO/tests/lib/build_live.sh" "$DB" > /dev/null || bad "build for the order check"
 before=$(snapshot)
 out=$(q -f "$MIG" 2>&1); [[ "$out" == *VERSION_MISMATCH* && "$(snapshot)" == "$before" ]] && ok "refused on production's version without the files it stacks on (VERSION_MISMATCH), nothing changes" || bad "order guard: $out"
-q -c "create or replace function public.zella_erase_customer(p_business_id uuid, p_customer_id uuid) returns text language sql as \$f\$ select 'other version' \$f\$" > /dev/null
+# the unknown version is of the guarded function, zella_erase_customer_records, on top of the files it stacks on, so
+# the refusal is the version check's, not the missing prerequisite's (CodeAnt nitpick, PR #692)
+for f in $STACK; do q -f "$REPO/$f" > /dev/null || bad "guard setup $f"; done
+q -c "do \$d\$ begin execute regexp_replace(pg_get_functiondef('public.zella_erase_customer_records(uuid,uuid)'::regprocedure), 'begin', 'begin perform 1;'); end \$d\$" > /dev/null
 before=$(snapshot)
-out=$(q -f "$MIG" 2>&1); [[ "$out" == *VERSION_MISMATCH* && "$(snapshot)" == "$before" ]] && ok "an unknown version is refused (VERSION_MISMATCH), nothing changes" || bad "guard: $out"
+out=$(q -f "$MIG" 2>&1); [[ "$out" == *"zella_erase_customer_records(uuid,uuid) is not a version this file was written for"* && "$(snapshot)" == "$before" ]] \
+  && ok "an unknown version of zella_erase_customer_records is refused (VERSION_MISMATCH), nothing changes" || bad "guard: $out"
 out=$(q -f "$RB" 2>&1); [[ "$out" == *ROLLBACK_DRIFT* && "$(snapshot)" == "$before" ]] && ok "the rollback refuses an unknown version (ROLLBACK_DRIFT), nothing changes" || bad "rollback guard: $out"
 out=$(PGOPTIONS='-c default_transaction_isolation=repeatable\ read' q -f "$MIG" 2>&1); [[ "$out" == *ISOLATION_REQUIRED* ]] && ok "refused outside read committed" || bad "isolation: $out"
 echo "erase_customer_export_copies: $pass passed, $fail failed"

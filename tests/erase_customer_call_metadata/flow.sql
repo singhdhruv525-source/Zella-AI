@@ -5,7 +5,7 @@ do $$
 declare
   owner_id constant uuid := gen_random_uuid(); staff_id constant uuid := gen_random_uuid();
   biz uuid; other_biz uuid; target uuid; neighbour uuid; elsewhere uuid;
-  short_call uuid; spam_call uuid; billed_call uuid; n_call uuid; o_call uuid;
+  short_call uuid; spam_call uuid; billed_call uuid; await_call uuid; n_call uuid; o_call uuid;
   before_charges bigint; before_records bigint; before_issues bigint; before_callbacks bigint; before_alerts bigint;
   n_before jsonb; o_before jsonb; r record;
 begin
@@ -35,6 +35,14 @@ begin
     values (biz, target, 'inbound', 'completed', '+15555550100', now() - interval '3 hours', now() - interval '3 hours', now() - interval '3 hours' + interval '2 minutes', 120, true,
             'TARGETSECRET booked', 'ext-billed', '{"ended_at_source": "report", "awaiting_report": "false", "ai_failure_handled": true, "customer": {"name": "TARGETSECRET", "email": "target@example.com"}}')
     returning id into billed_call;
+  -- a call still waiting for its report, already tried twice by reconciliation: after the erasure it must never be
+  -- fetched from the provider again (that would write the transcript, summary, recording and number back)
+  insert into public.calls (business_id, customer_id, direction, status, from_number, started_at, answered_at, ended_at, ai_handled,
+                            transcript, external_call_id, metadata)
+    values (biz, target, 'inbound', 'completed', '+15555550100', now() - interval '5 hours', now() - interval '5 hours', now() - interval '5 hours', true,
+            'TARGETSECRET waiting', 'ext-await', jsonb_build_object('awaiting_report', 'true', 'reconcile_attempts', 2,
+            'reconcile_claimed_at', now() - interval '4 hours', 'caller_name', 'TARGETSECRET'))
+    returning id into await_call;
   insert into public.usage_records (business_id, usage_type, quantity, unit, period_start, period_end, call_id, provider_call_id, duration_seconds, billable_seconds,
                                     policy, entry_kind, status, occurred_at)
     select biz, 'ai_call', 2, 'minutes', date_trunc('month', now()), date_trunc('month', now()) + interval '1 month', c, e, 120, 120, '{"rounding": "minute"}'::jsonb, 'usage', 'recorded', now()
@@ -85,10 +93,22 @@ begin
     raise exception 'TEST_FAIL: billing would charge a call differently after the erasure';
   end if;
 
-  -- only the keys the call triggers read are left
+  -- reconciliation never claims the erased call again (call_reconcile_live on for this check only)
+  insert into public.platform_settings (key, value) values ('call_reconcile_live', 'true'::jsonb)
+    on conflict (key) do update set value = excluded.value;
+  if public.zella_calls_to_reconcile(50) @> '[{"provider_call_id": "ext-await"}]'::jsonb then
+    raise exception 'TEST_FAIL: reconciliation would fetch the erased call from the provider again';
+  end if;
+  if (select (metadata ->> 'reconcile_attempts')::integer from public.calls where id = await_call) < 6
+     or (select metadata ->> 'reconcile_status' from public.calls where id = await_call) is distinct from 'erased' then
+    raise exception 'TEST_FAIL: the erased call waiting for its report is not closed for reconciliation: %', (select metadata from public.calls where id = await_call);
+  end if;
+
+  -- only the keys the call triggers and reconciliation read are left
   for r in select id, metadata from public.calls where customer_id = target loop
     if r.metadata::text ~ '(TARGETSECRET|5555550100|target@example)' then raise exception 'TEST_FAIL: personal data left in calls.metadata: %', r.metadata; end if;
-    if exists (select 1 from jsonb_object_keys(r.metadata) k where k not in ('ended_reason', 'awaiting_report', 'ai_failure_handled', 'spam', 'is_spam', 'ended_at_source')) then
+    if exists (select 1 from jsonb_object_keys(r.metadata) k where k not in ('ended_reason', 'awaiting_report', 'ai_failure_handled', 'spam', 'is_spam', 'ended_at_source',
+                                                                             'reconcile_attempts', 'reconcile_claimed_at', 'reconcile_status')) then
       raise exception 'TEST_FAIL: an unexpected key was kept: %', r.metadata;
     end if;
   end loop;
