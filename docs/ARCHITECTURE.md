@@ -3707,9 +3707,13 @@ The full log, with every decision from D-1, is `docs/DECISIONS.md`.
 | D-218 | With automatic payment off (and not paused), from 7 days before renewal the billing page offers the same prepaid checkout as D-217 and Zella Voice emails a link to it; paying before the renewal date keeps service running on the chosen plan. There is no separate plan bill. Updates D-138; changes D-137, D-143, D-144 and D-214. | §17, `BIL-6` |
 | D-219 | When the owner pays to resume, the earlier failed charge is cancelled in the same step, so nobody is ever charged twice. | §17, `BIL-3` |
 | D-220 | A bill marked uncollectible comes back through the same Pay to resume checkout, with Contact support as a link; Stripe is set never to mark bills uncollectible (they stay past due). Updates D-202. | §17, `BIL-6` |
-| D-221 | No sidebar; all navigation on top: the CRM too, after MA6 (REQ-ADM-23) did it for the admin (reconfirmed 6 Dec 2026). | §18, `UX-15` |
+| D-221 | No sidebar; all navigation on top: the CRM too, after MA6 (REQ-ADM-23) did it for the admin (reconfirmed 6 Dec 2026). Clarified by D-226: no second sidebar inside pages; each app keeps its main menu. | §18, `UX-15` |
 | D-222 | In Settings (CRM, and admin unless the owner says otherwise), the category tabs stay in one top row and a category's pages open in a dropdown under the selected tab, not a second row of tabs. `docs/DESIGN_SYSTEM.md`'s MA6 line "The business CRM is out of scope." changes to match D-221 and D-222 in #683. | §18, `UX-15` |
 | D-223 | No separate text for C10 (service stopped, automatic payment off): REQ-BIL-28's "service paused" text is met by the payment stop's urgent alert (R12e, `sql/zella_payment_stop_notice.sql`), which texts every owner and admin who turned on text alerts. Option (b) of three; built in #689. | §17, `BIL-6` |
+| D-224 | The paused-for-payment screens and the Settings dropdown are approved; the full screen team (D-149) works through the build and the spacing issues are fixed. | §18 |
+| D-225 | The Settings dropdown (D-222) applies to both apps: the business app in #683, the admin dashboard in its own pull request later. | §18, `UX-15` |
+| D-226 | D-221 clarified: "no sidebar" means no second sidebar inside pages. Each app keeps its main menu (left on desktop, bottom bar on phones). | §18, `UX-24` |
+| D-227 | Every visible change, words included, gets a mock-up the owner approves first; real-app screenshots don't replace it (reconfirms D-149). | process, `AGT-7` |
 
 ### 23.3 Rulebook alignment
 

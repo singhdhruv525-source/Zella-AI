@@ -239,9 +239,13 @@ Not found (no record anywhere).
 | [D-218](#d-218) | 5 Dec 2026 | Decided | The early bill is the same prepaid checkout | not built; payments PR |
 | [D-219](#d-219) | 6 Dec 2026 | Decided | Paying to resume cancels the earlier failed charge | not built; payments PR |
 | [D-220](#d-220) | 6 Dec 2026 | Decided | An uncollectible bill comes back through Pay to resume | not built; payments PR |
-| [D-221](#d-221) | 6 Dec 2026 | Decided | No sidebar; all navigation on top | TopTabs shell built for admin pages (REQ-ADM-23); CRM after the admin dashboard (D-148) |
-| [D-222](#d-222) | 6 Dec 2026 | Decided | Settings: one row of category tabs, pages in a dropdown | DESIGN_SYSTEM follow-up in [#683](https://github.com/singhdhruv525-source/Zella-AI/pull/683) (open); not built yet |
+| [D-221](#d-221) | 6 Dec 2026 | Decided (clarified by D-226) | No sidebar; all navigation on top | TopTabs shell built for admin pages (REQ-ADM-23); CRM after the admin dashboard (D-148) |
+| [D-222](#d-222) | 6 Dec 2026 | Decided (scope set by D-225) | Settings: one row of category tabs, pages in a dropdown | DESIGN_SYSTEM follow-up in [#683](https://github.com/singhdhruv525-source/Zella-AI/pull/683) (open); not built yet |
 | [D-223](#d-223) | 6 Dec 2026 | Decided | No separate text for the C10 email | [#689](https://github.com/singhdhruv525-source/Zella-AI/pull/689) (open) at 6e951236 (REQ-BIL-28 and the BILLING_EMAILS text section reworded there) |
+| [D-224](#d-224) | 6 Dec 2026 | Decided | Paused-for-payment screens and the Settings dropdown approved | [#683](https://github.com/singhdhruv525-source/Zella-AI/pull/683) (open) and the payment-stop screens |
+| [D-225](#d-225) | 6 Dec 2026 | Decided | The Settings dropdown applies to both apps | [#683](https://github.com/singhdhruv525-source/Zella-AI/pull/683) (open) (business app); admin dashboard PR later |
+| [D-226](#d-226) | 6 Dec 2026 | Decided | "No sidebar" means no second sidebar inside pages | TopTabs shell (REQ-ADM-23); CRM after the admin dashboard (D-148) |
+| [D-227](#d-227) | 6 Dec 2026 | Decided | A mock-up the owner approves before every visible change | working process |
 
 ## Each decision
 
@@ -1127,15 +1131,31 @@ This number was never given to a decision. _(Not used; none)_
 
 ### D-221
 
-**No sidebar; all navigation on top.** No sidebar; all navigation is on top. The owner first asked for it on 2 Dec 2026 for pages with a second sidebar, recorded then as MA6 (REQ-ADM-23: no admin page has a second sidebar; the shared TopTabs shell), and reconfirmed it on 6 Dec 2026 for the CRM too. _(6 Dec 2026; Decided; rules: UX-15, ARC-7; TopTabs shell built for admin pages (REQ-ADM-23); CRM after the admin dashboard (D-148))_ Owner's words: "Can we do this where ever we have a side another sidevar shift that on top so we will get complete page" (2 Dec 2026); reconfirmed 6 Dec 2026.
+**No sidebar; all navigation on top.** No sidebar; all navigation is on top. The owner first asked for it on 2 Dec 2026 for pages with a second sidebar, recorded then as MA6 (REQ-ADM-23: no admin page has a second sidebar; the shared TopTabs shell), and reconfirmed it on 6 Dec 2026 for the CRM too. Clarified by D-226: "no sidebar" means no second sidebar inside pages; each app keeps its main menu. _(6 Dec 2026; Decided (clarified by D-226); rules: UX-15, ARC-7; TopTabs shell built for admin pages (REQ-ADM-23); CRM after the admin dashboard (D-148))_ Owner's words: "Can we do this where ever we have a side another sidevar shift that on top so we will get complete page" (2 Dec 2026); reconfirmed 6 Dec 2026.
 
 ### D-222
 
-**Settings: one row of category tabs, pages in a dropdown.** In Settings (the CRM, and the admin unless the owner says otherwise), the category tabs stay in one top row, and a category's pages open in a dropdown under the selected tab, instead of a second row of tabs. Goes with D-221. Follow-up: the line "The business CRM is out of scope." under MA6 in `docs/DESIGN_SYSTEM.md` must change to match D-221 and D-222; that change ships in #683. _(6 Dec 2026; Decided; rules: UX-7, UX-15; DESIGN_SYSTEM follow-up in [#683](https://github.com/singhdhruv525-source/Zella-AI/pull/683) (open); not built yet)_ Owner's words: "the second top panel we can also go for dropdown option under that setiing a drop down box apper that will be simple and looks more clean" (6 Dec 2026).
+**Settings: one row of category tabs, pages in a dropdown.** In Settings (the CRM, and the admin unless the owner says otherwise), the category tabs stay in one top row, and a category's pages open in a dropdown under the selected tab, instead of a second row of tabs. Goes with D-221. Follow-up: the line "The business CRM is out of scope." under MA6 in `docs/DESIGN_SYSTEM.md` must change to match D-221 and D-222; that change ships in #683. _(6 Dec 2026; Decided (scope set by D-225); rules: UX-7, UX-15; DESIGN_SYSTEM follow-up in [#683](https://github.com/singhdhruv525-source/Zella-AI/pull/683) (open); not built yet)_ Owner's words: "the second top panel we can also go for dropdown option under that setiing a drop down box apper that will be simple and looks more clean" (6 Dec 2026).
 
 ### D-223
 
 **No separate text for the C10 email.** C10, the "service stopped, plan bill unpaid" email for automatic payment off, gets no separate text message. REQ-BIL-28's "service paused" text is met by the payment stop's urgent alert (R12e, `sql/zella_payment_stop_notice.sql`), which already texts every owner and admin who turned on text alerts. The owner chose option (b) of three: (a) add C10 to the text copies; (b) no C10 text, the R12e alert covers it; (c) no text for a paused service. Relayed by the main session through payments lead 2; raised by CodeAnt on #689. _(6 Dec 2026; Decided; rules: BIL-6, COM-4, NN-11; [#689](https://github.com/singhdhruv525-source/Zella-AI/pull/689) (open) at 6e951236 (REQ-BIL-28 and the BILLING_EMAILS text section reworded there))_
+
+### D-224
+
+**Paused-for-payment screens and the Settings dropdown approved.** The owner approved the paused-for-payment screens and the Settings dropdown (D-222), with the instruction that the full screen team (D-149) works through the build and that the spacing issues are fixed. _(6 Dec 2026; Decided; rules: UX-13, UX-15, AGT-7; [#683](https://github.com/singhdhruv525-source/Zella-AI/pull/683) (open) and the payment-stop screens)_
+
+### D-225
+
+**The Settings dropdown applies to both apps.** The Settings dropdown (D-222) applies to both apps: the business app in #683, and the admin dashboard in its own pull request later. _(6 Dec 2026; Decided; rules: UX-15, ARC-7; [#683](https://github.com/singhdhruv525-source/Zella-AI/pull/683) (open) (business app); admin dashboard PR later)_
+
+### D-226
+
+**"No sidebar" means no second sidebar inside pages.** D-221 clarified: "no sidebar" means no second sidebar inside pages. Each app keeps its main menu: on the left on desktop, and the bottom bar on phones. _(6 Dec 2026; Decided; rules: UX-15, UX-21, UX-24; TopTabs shell (REQ-ADM-23); CRM after the admin dashboard (D-148))_
+
+### D-227
+
+**A mock-up the owner approves before every visible change.** Every visible change, words included, gets a mock-up that the owner approves before it is built. Screenshots of the real app don't replace the mock-up. Reconfirms D-149 and the agents' working rule 34. _(6 Dec 2026; Decided; rules: UX-1, AGT-7; working process)_
 
 ## Needs a number or conflicts
 
