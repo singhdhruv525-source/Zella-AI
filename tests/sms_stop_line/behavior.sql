@@ -198,6 +198,17 @@ select pg_temp.check((select bool_and(length(f) <= 1600 and public.zella_sms_has
                                      (repeat('h', 1650) || ' Reply STOP to opt out.' || E'\n' || repeat('k', 300), 'en-US', false)) x(b, loc, code),
                              lateral (select public.zella_sms_fit(x.b) as f) y),
                      'a long text keeps its stop instruction (and the code before it) wherever it sits: before a footer line, mid line, in Spanish, or mid text');
+-- not hollow (CodeAnt P1 on #727, QA-2): each case's exact ending, and a control that the check itself fails when the
+-- instruction is lost (the same check over a plain cut at 1600 must not pass)
+select pg_temp.check((select bool_and(right(public.zella_sms_fit(x.b), length(x.ending)) = x.ending)
+                        from (values (repeat('h', 1700) || ' Reply STOP to opt out.' || E'\nStop Line A, 1 Main St', '... Reply STOP to opt out.'),
+                                     (repeat('h', 1700) || ' Responda STOP para cancelar.' || E'\nStop Line A', '... Responda STOP para cancelar.'),
+                                     (repeat('h', 1650) || ' Reply STOP to opt out.' || E'\n' || repeat('k', 300), '... Reply STOP to opt out.'),
+                                     (repeat('h', 1700) || ' Your confirmation code is ABCDEF. Reply STOP to opt out.' || E'\n' || repeat('z', 300),
+                                      '... Your confirmation code is ABCDEF. Reply STOP to opt out.')) x(b, ending)),
+                     'each footer case ends with exactly its instruction (and code) after the three dots');
+select pg_temp.check(not public.zella_sms_has_stop_line(left(repeat('h', 1700) || ' Reply STOP to opt out.' || E'\nStop Line A, 1 Main St', 1600), 'en-US'),
+                     'control: a plain cut at 1600 of the first footer case loses the instruction, so the checks above can fail');
 -- a business can't save a text longer than a text can be (a stable code, not the table's check)
 select pg_temp.check(pg_temp.as_user('05700000-0000-0000-0000-0000000000e1',
                        format($q$select public.zella_save_template('05700000-0000-0000-0000-0000000000a1', 'zz_too_long', 'sms', %L)$q$, repeat('d', 1580) || ' Reply STOP to opt out.')) = 'BODY_LENGTH',
@@ -211,6 +222,12 @@ select pg_temp.check(pg_temp.as_user('05700000-0000-0000-0000-0000000000e1',
                        format('select public.zella_inbox_reply(%L, %L)', '05700000-0000-0000-0000-0000000000d9', repeat('e', 1590))) = 'MESSAGE_TOO_LONG'
                      and not exists (select 1 from public.sms_messages where conversation_id = '05700000-0000-0000-0000-0000000000d9'),
                      'a typed reply that would pass 1600 characters with the line is refused (MESSAGE_TOO_LONG), nothing sent');
+-- every typed reply is checked against 1600, not only one that gets the line (CodeAnt P2 on #727): a reply that already
+-- carries the line but runs over 1600 is refused too, nothing sent
+select pg_temp.check(pg_temp.as_user('05700000-0000-0000-0000-0000000000e1',
+                       format('select public.zella_inbox_reply(%L, %L)', '05700000-0000-0000-0000-0000000000d9', repeat('e', 1620) || ' Reply STOP to opt out.')) = 'MESSAGE_TOO_LONG'
+                     and not exists (select 1 from public.sms_messages where conversation_id = '05700000-0000-0000-0000-0000000000d9'),
+                     'a typed reply over 1600 characters that already has the line is refused (MESSAGE_TOO_LONG), nothing sent');
 -- the text actually sent (CodeAnt and the coordinator on #727): zella_prepare_sms fills the variables (up to 200
 -- characters each) and the confirmation code sentence after the template is read, so the rendered text is fitted there:
 -- at most 1600 characters, ending with the line, the code sentence kept. The plan gate and consent are stubbed inside

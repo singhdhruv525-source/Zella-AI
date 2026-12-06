@@ -1286,8 +1286,8 @@ the Spanish line) added, and a typed inbox reply carries the line once a day per
    alphabet; accents, as in Spanish, make a text use 70-character segments). Show the owner the number before go-live. A scan of the seed files in `sql/` finds
    about 58 of 75 text bodies without one (history copies included).
 3. Apply at read committed. Verify: `select public.zella_sms_has_stop_line('Reply STOP to opt out.', 'en-US')` is true.
-   After it, a business saving a text over 1600 characters gets `BODY_LENGTH`, and a typed inbox reply that would pass
-   1600 with the line gets `MESSAGE_TOO_LONG`, and a text over 1600 is shortened before its stop line with three plain
+   After it, a business saving a text over 1600 characters gets `BODY_LENGTH`, and a typed inbox reply over 1600, or
+   that would pass 1600 with the line, gets `MESSAGE_TOO_LONG`, and a text over 1600 is shortened before its stop line with three plain
    dots ("...", inside the GSM alphabet, so it never forces the costlier encoding), its last stop instruction kept
    wherever it sat (before a footer, mid line or mid text) and moved to the end, a booking's confirmation code sentence
    kept with it (the screens show the raw code until a message is designed, D-227).

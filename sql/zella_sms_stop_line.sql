@@ -26,7 +26,7 @@
 --      sql/zella_texting_sender.sql's version, one exact edit) fits the rendered text it returns for sending. zella_resolve_template fits a template with its added
 --      line; zella_log_outbound_sms (production's, sql/zella_texting_sender.sql's or sql/zella_texting_range_guard.sql's
 --      version, one exact edit) fits instead of cutting at 1600; zella_save_template refuses a text over 1600
---      (BODY_LENGTH, as the admin saves already do); zella_inbox_reply refuses a typed reply that would pass 1600 with
+--      (BODY_LENGTH, as the admin saves already do); zella_inbox_reply refuses a typed reply over 1600, or that would pass 1600 with
 --      the line (MESSAGE_TOO_LONG): the sender's words are never cut.
 -- VERSION GUARD (DB-3; main's versions only, conduct 20): production's versions of the six functions (or the listed pending ones), each edited by
 --   exact text and checked against its result; the new functions and table absent or this file's. Anything else:
@@ -73,7 +73,7 @@ insert into zella_sms_stop_versions values
   ('public.zella_admin_template_create(text,text,uuid,text,text,text,text)', array['f28fd02113f908cd6f5fee54f274ca19'], array['acc0febe6783488d8c1c98f7cda8efde'],
    jsonb_build_array(jsonb_build_array($o3$  if p_channel = 'sms' and base.purpose = 'marketing' and v_body !~* 'stop' then raise exception 'SMS_NEEDS_STOP'; end if;$o3$,
      $n3$  if p_channel = 'sms' and not public.zella_sms_has_stop_line(v_body, v_locale) then raise exception 'SMS_NEEDS_STOP'; end if;   -- every purpose (D-245)$n3$))),
-  ('public.zella_inbox_reply(uuid,text,text)', array['8b59e8f3657afdc7097cffd4a2bd5932'], array['67b5bde7d42250d86663bcddcf546518'],
+  ('public.zella_inbox_reply(uuid,text,text)', array['8b59e8f3657afdc7097cffd4a2bd5932'], array['26dc4512b9d93562cccab6978e116206'],
    jsonb_build_array(
      jsonb_build_array($o4$declare c public.conversations; p public.customers; v_biz public.businesses; v_msg uuid;$o4$,
        $n4$declare c public.conversations; p public.customers; v_biz public.businesses; v_msg uuid; v_text text; v_lang text; v_add boolean;$n4$),
@@ -84,6 +84,9 @@ insert into zella_sms_stop_versions values
     -- zella_sms_stop_line (owner D-245 (b)): the stop line at most once per business, number and the business's local
     -- day, in its language, only when the reply lacks it; the day's row decides it, race-free
     v_text := trim(p_body);
+    -- every typed reply fits in one text of 1600 characters, with or without the line (CodeAnt P2s on #727): the
+    -- sender's words are never cut
+    if length(v_text) > 1600 then raise exception 'MESSAGE_TOO_LONG'; end if;
     v_lang := coalesce((select l.primary_language from public.business_languages l where l.business_id = c.business_id), 'en-US');
     if not public.zella_sms_has_stop_line(v_text, v_lang) then
       -- only what's needed (PRV-4, PRV-5, SCL-3): a hash of the number salted with the business, never the number, and
@@ -128,7 +131,7 @@ begin
   end loop;
   if (to_regprocedure('public.zella_sms_has_stop_line(text,text)') is not null and md5(pg_get_functiondef(to_regprocedure('public.zella_sms_has_stop_line(text,text)'))) <> '2501e2370c1c3d123bc18be9cd1cf682')
      or (to_regprocedure('public.zella_sms_stop_line(text)') is not null and md5(pg_get_functiondef(to_regprocedure('public.zella_sms_stop_line(text)'))) <> '9c6de7c9ba3f4b088729f0fa3eb4455d')
-     or (to_regprocedure('public.zella_sms_fit(text)') is not null and md5(pg_get_functiondef(to_regprocedure('public.zella_sms_fit(text)'))) <> '7fafe7715fef975b5aec735c2935908f') then
+     or (to_regprocedure('public.zella_sms_fit(text)') is not null and md5(pg_get_functiondef(to_regprocedure('public.zella_sms_fit(text)'))) <> '6ef999b7ed56d74e6f793b642dd5e4f1') then
     raise exception 'VERSION_MISMATCH: zella_sms_has_stop_line, zella_sms_stop_line or zella_sms_fit is not this file''s';
   end if;
   -- the day table, when there, must be exactly this file's: columns (types, not null, defaults), constraints, indexes, no
@@ -172,6 +175,7 @@ $f$;
 -- would make the whole text the costlier encoding, CST-1). A booking's confirmation code sentence just before it
 -- (zella_code_sentence, placed there by zella_prepare_sms) moves with it: the code is how a caller proves the booking
 -- (zella_caller_verification). A longer text without an instruction is cut at 1600 as before
+-- The pattern is not anchored: it matches an instruction anywhere, whatever follows it ($pattern$ only quotes it)
 create or replace function public.zella_sms_fit(p_body text) returns text
 language sql immutable set search_path = '' as $f$
   select case when p_body is null or length(p_body) <= 1600 then p_body
@@ -183,7 +187,7 @@ language sql immutable set search_path = '' as $f$
                          case when c.n > 0 then regexp_instr(p_body, c.re, 1, c.n, 0, 'i') end as pos,
                          case when c.n > 0 then regexp_substr(p_body, c.re, 1, c.n, 'i') end as raw
                     from (select r.re, regexp_count(p_body, r.re, 1, 'i') as n
-                            from (select $r$(\s*Your confirmation code is [A-HJKMNP-Z2-9]{6}\.)?\s*\m(reply|text|send|responda|responde|env[ií]e|env[ií]a|mande)\s+["“']?stop\M[^\n.!?]{0,160}[.!?]?$r$ as re) r) c) k) m
+                            from (select $pattern$(\s*Your confirmation code is [A-HJKMNP-Z2-9]{6}\.)?\s*\m(reply|text|send|responda|responde|env[ií]e|env[ií]a|mande)\s+["“']?stop\M[^\n.!?]{0,160}[.!?]?$pattern$ as re) r) c) k) m
 $f$;
 revoke all on function public.zella_sms_fit(text) from public, anon, authenticated, service_role;
 revoke all on function public.zella_sms_has_stop_line(text, text) from public, anon, authenticated, service_role;
