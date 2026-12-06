@@ -285,12 +285,17 @@ export async function handle(req: Request): Promise<Response> {
         // a checkout refused or stopped before Stripe is released, so it never holds the plan (owner decision D-121): the
         // database releases it only if nothing that could bill reached Stripe, and a failed release changes nothing here
         // the hold now names this checkout, so it keeps only the checkout this request uses (senior review on #604)
-      if (hold) {
-        // a bind that fails would leave the hold protecting nothing after a minute: the owner tries again instead
-        const bound = await rpc("zella_billing_checkout_hold_bind", { p_hold: hold, p_checkout_id: checkout }).then((v) => v === true, () => false);
-        if (!bound) return refuse("CHECKOUT_NOT_READY", 502);
-      }
-      const release = (reason: string) => rpc("zella_billing_checkout_release", { p_checkout_id: checkout, p_reason: reason, p_hold: hold }).catch(() => null);
+        const release = (reason: string) => rpc("zella_billing_checkout_release", { p_checkout_id: checkout, p_reason: reason, p_hold: hold }).catch(() => null);
+        if (hold) {
+          // a bind that fails would leave the hold protecting nothing after a minute: the owner tries again instead. This
+          // request stops before Stripe, so a preparing checkout is released as interrupted with its hold (CodeAnt P2 on
+          // #604); the database still keeps it while another request's live hold names it
+          const bound = await rpc("zella_billing_checkout_hold_bind", { p_hold: hold, p_checkout_id: checkout }).then((v) => v === true, () => false);
+          if (!bound) {
+            if (start.status === "preparing") await release("interrupted");
+            return refuse("CHECKOUT_NOT_READY", 502);
+          }
+        }
         const publishable = await browserKey();   // after the owner check (review 7)
         if (publishable instanceof Response) {
           if (start.status === "preparing") await release("interrupted");   // no browser key: nothing went to Stripe (CodeAnt on #604)

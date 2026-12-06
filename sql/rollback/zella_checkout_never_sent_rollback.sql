@@ -1,6 +1,6 @@
 -- Rollback of sql/zella_checkout_never_sent.sql: drops zella_billing_checkout_release, zella_billing_checkout_hold,
 -- zella_billing_checkout_unhold, zella_billing_checkout_hold_bind, zella_billing_checkout_sweep_preparing and the
--- billing_checkout_holds table (short lived request holds, no customer data; an earlier draft's two argument release too, if there). Keeps every checkout,
+-- billing_checkout_holds table (short lived request holds, no customer data; the composite key's index only when the file made it; an earlier draft's two argument release too, if there). Keeps every checkout,
 -- outbox command and audit row as it is (a checkout the file released stays failed; DB-4). Refuses (ROLLBACK_DRIFT) if
 -- a function is not that file's version. Runs only at read committed (ISOLATION_REQUIRED) and takes the billing chain
 -- lock first. Roll back billing-api and the billing worker first (they call these functions; without them the calls
@@ -34,5 +34,11 @@ drop function if exists public.zella_billing_checkout_hold(uuid);
 drop function if exists public.zella_billing_checkout_unhold(text);
 drop function if exists public.zella_billing_checkout_hold_bind(text, uuid);
 drop table if exists public.billing_checkout_holds;
-drop index if exists public.billing_checkouts_business_id_id_key;   -- only the holds' composite link used it
+-- the composite key's index goes only when this file made it (its mark); the same index made before it is kept
+-- (CodeAnt P3 on #604, DB-4)
+do $$ begin
+  if obj_description(to_regclass('public.billing_checkouts_business_id_id_key'), 'pg_class') = 'made by sql/zella_checkout_never_sent.sql' then
+    drop index public.billing_checkouts_business_id_id_key;
+  end if;
+end $$;
 commit;

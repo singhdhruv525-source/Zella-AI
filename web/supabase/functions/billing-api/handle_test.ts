@@ -767,6 +767,20 @@ Deno.test("a checkout refused before Stripe is released: consent mismatch and a 
     const r2 = await act(await withConsent({ action: "checkout_start", business_id: BIZ, idempotency_key: "release-key-" + fail }));
     assertEquals([r2.status, r2.body.code], [502, "CHECKOUT_NOT_READY"], fail);
     assert(!calls.some((c) => c.fn === "zella_billing_checkout_continue"), fail + ": nothing is prepared at Stripe");
+    // CodeAnt P2 on #604 (17:58): a bind that fails stops this request before Stripe, so the preparing checkout it started
+    // is released as interrupted with its hold (the database still keeps it while another request's live hold names it),
+    // before the hold is dropped; a hold that failed started nothing, so there is nothing to release
+    const released = calls.filter((c) => c.fn === "zella_billing_checkout_release").map((c) => [c.args, c.as]);
+    assertEquals(released, fail === "holdFails" ? [] : [[{ p_checkout_id: CHECKOUT, p_reason: "interrupted", p_hold: "hold-token-test" }, "server"]], fail);
+    if (fail !== "holdFails") {
+      assert(calls.findIndex((c) => c.fn === "zella_billing_checkout_release") < calls.findIndex((c) => c.fn === "zella_billing_checkout_unhold"), fail + ": released before the hold is dropped");
+      // an open checkout (a session already at Stripe) is never released by a failed bind
+      db = { checkout: openRow(sess.id), payment: {}, start: { checkout_id: CHECKOUT, status: "open", ...START_FIGURES }, [fail]: true };
+      calls.length = 0;
+      const r3 = await act(await withConsent({ action: "checkout_start", business_id: BIZ, idempotency_key: "release-open-" + fail }));
+      assertEquals([r3.status, r3.body.code], [502, "CHECKOUT_NOT_READY"], fail + " open");
+      assert(!calls.some((c) => c.fn === "zella_billing_checkout_release"), fail + ": an open checkout is left as it is");
+    }
   }
   db = { checkout: openRow(sess.id), payment: {}, start: { checkout_id: CHECKOUT, status: "preparing", ...START_FIGURES } };
   calls.length = 0;

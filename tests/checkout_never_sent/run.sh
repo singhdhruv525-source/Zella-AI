@@ -40,6 +40,20 @@ S3=$(fnsum)
 [ "$(code "$F")" = VERSION_MISMATCH ] && [ "$(fnsum)" = "$S3" ] && [ -z "$(q "select to_regclass('public.billing_checkout_holds')")" ] \
   && ok "an index of that name that is another index: apply refuses (VERSION_MISMATCH), nothing changed" || bad "index guard"
 q "drop index public.billing_checkouts_business_id_id_key" > /dev/null
+# CodeAnt P3 on #604: the same unique index made before this file (by someone else) is used as it is and never dropped
+# by the rollback; the index this file made itself is (it carries the file's marker, set in the same transaction)
+idx() { q "select coalesce(obj_description(to_regclass('public.billing_checkouts_business_id_id_key'), 'pg_class'), case when to_regclass('public.billing_checkouts_business_id_id_key') is null then 'absent' else 'unmarked' end)"; }
+q "create unique index billing_checkouts_business_id_id_key on public.billing_checkouts (business_id, id)" > /dev/null
+"${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(fnsum)" = "$A" ] && [ "$(idx)" = unmarked ] \
+  && "${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(idx)" = unmarked ] \
+  && ok "the same unique index made before this file: applied over it (twice) and left unmarked" || bad "apply over an existing identical index: $(idx)"
+"${P[@]}" -f "$RB" > /dev/null 2>&1 && [ "$(fnsum)" = "$B0" ] && [ -z "$(q "select to_regclass('public.billing_checkout_holds')")" ] && [ "$(idx)" = unmarked ] \
+  && "${P[@]}" -f "$RB" > /dev/null 2>&1 && [ "$(idx)" = unmarked ] \
+  && ok "the rollback (twice) keeps an index this file didn't make (DB-4)" || bad "rollback dropped an index made before the file: $(idx)"
+q "drop index public.billing_checkouts_business_id_id_key" > /dev/null
+"${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(fnsum)" = "$A" ] && [ "$(idx)" = "made by sql/zella_checkout_never_sent.sql" ] \
+  && "${P[@]}" -f "$RB" > /dev/null 2>&1 && [ "$(idx)" = absent ] \
+  && ok "the index this file made carries its marker, and its rollback drops it" || bad "own index: $(idx)"
 "${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(fnsum)" = "$A" ] || bad "re-apply after the index guard test"
 # a different function by the same name: apply refuses, rollback refuses, nothing changed
 q "create or replace function public.zella_billing_checkout_sweep_preparing(p_limit integer default 50) returns integer language sql as \$\$ select 0 \$\$" > /dev/null

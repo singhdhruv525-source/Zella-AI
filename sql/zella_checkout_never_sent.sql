@@ -28,8 +28,9 @@
 --      the same checkouts, purges ended holds, and runs each release on its own: one that fails is undone alone with
 --      one urgent platform alert naming the checkout (billing_checkout_release_failed), and the batch goes on. Server only; the table has
 --      row security on, no grant, and only the restrictive two step sign in policy. A hold names its checkout through a
---      composite key with business_id (TEN-5; a unique index on billing_checkouts (business_id, id) is added for it and
---      dropped by the rollback). billing-api asks the owner to try again when the hold or the bind fails (fails closed).
+--      composite key with business_id (TEN-5; a unique index on billing_checkouts (business_id, id) is added for it,
+--      marked as this file's, and dropped by the rollback only with that mark: the same index made before this file is
+--      used and kept). billing-api asks the owner to try again when the hold or the bind fails (fails closed).
 --   Anything that may have reached Stripe keeps the hold (fails closed, SEC-9).
 -- Dependencies: billing_checkouts and billing_outbox (sql/zella_stripe_pipeline.sql, sql/zella_stripe_checkout.sql;
 -- applied). Independent of the owner-pay chain; takes the billing chain lock.
@@ -104,8 +105,15 @@ end $$;
 -- another hold of that business is live. A hold ends by itself after 15 minutes (a request that stopped without
 -- releasing; billing-api answers in far less). Only the token's sha256 is stored. Server only: no grant to anyone,
 -- row security on with only the restrictive two step sign in policy.
--- the key the holds' composite link needs (TEN-5); id is unique already, so this never refuses a row
-create unique index if not exists billing_checkouts_business_id_id_key on public.billing_checkouts (business_id, id);
+-- the key the holds' composite link needs (TEN-5); id is unique already, so this never refuses a row. Made only when
+-- absent, and then marked as this file's in the same transaction: the rollback drops it only with that mark, so the
+-- same index made before this file is used as it is and kept (CodeAnt P3 on #604, DB-4)
+do $$ begin
+  if to_regclass('public.billing_checkouts_business_id_id_key') is null then
+    create unique index billing_checkouts_business_id_id_key on public.billing_checkouts (business_id, id);
+    comment on index public.billing_checkouts_business_id_id_key is 'made by sql/zella_checkout_never_sent.sql';
+  end if;
+end $$;
 create table if not exists public.billing_checkout_holds (
   token_hash text not null primary key check (token_hash ~ '^[0-9a-f]{64}$'),
   business_id uuid not null references public.businesses (id) on delete cascade,
