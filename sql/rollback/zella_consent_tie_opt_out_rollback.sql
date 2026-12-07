@@ -20,17 +20,17 @@ do $$
 declare
   v constant jsonb := '[
     {"sig": "public.zella_can_contact(uuid,uuid,text,text)", "from": "db66f83dd854c97d30c5ee08b6b310db", "to": "afa07dc5f588757d45e9e7dfccae6f4b"},
-    {"sig": "public.zella_unsubscribe_email(text)", "from": "90e424307e1e33acfe9b83c478531325", "to": "f73379ddabf34694c629420dc4adf8ea"},
-    {"sig": "public.zella_admin_contact_lookup(uuid,text,text)", "from": "35ca7417017d5cc8cd74761ebe7ad328", "to": "34ba14bcbb7c7d1e86e4833d1d0132f5"}]';
+    {"sig": "public.zella_unsubscribe_email(text)", "from": "90e424307e1e33acfe9b83c478531325", "to": "5a0f48f280928d329ca5434419f06c5d"},
+    {"sig": "public.zella_admin_contact_lookup(uuid,text,text)", "from": "35ca7417017d5cc8cd74761ebe7ad328", "to": "038e18d1c603a35e5b8baa8bf54bfa60"}]';
   r jsonb; s text; cur text; a record; n_applied integer := 0; n_original integer := 0; ca record;
   cs constant text := 'public.zella_claim_callbacks(integer)';
-  cpairs constant jsonb := '[["f461b104451734eb97ab673d9dcce9e0", "163a04dbbda7f71c63c3607fd64e7088"], ["a02b3cdd66649320c5037a3447eddec9", "f1b9556ec049ae036a542832cc621f2a"]]';
+  cpairs constant jsonb := '[["f461b104451734eb97ab673d9dcce9e0", "994dac9122ca3eb7f73106a6595aeadd"], ["a02b3cdd66649320c5037a3447eddec9", "31f7d8005535f2fdec7291af6dd30fe1"]]';
   h constant text := 'public.zella_consent_latest(uuid,uuid,text,text,text,text)';
-  v_helper constant text := 'c29657f275129b3d238afd1d70d35ac8';
+  v_helper constant text := '5791cc918f23bada18dd2f38f277cd4d';
 begin
   -- the customer merge's edit uses zella_consent_latest: roll that back first
   if to_regprocedure('public.zella_merge_customers(uuid,uuid,uuid)') is not null
-     and md5(pg_get_functiondef(to_regprocedure('public.zella_merge_customers(uuid,uuid,uuid)'))) = '4ea1b1c8e84614c25bd379e12b65d4f2' then
+     and md5(pg_get_functiondef(to_regprocedure('public.zella_merge_customers(uuid,uuid,uuid)'))) = '9b47e868a406369c17e50877fb7e96aa' then
     raise exception 'ROLLBACK_DRIFT: roll back sql/zella_merge_keeps_opt_out.sql first (it uses zella_consent_latest). Nothing was changed.';
   end if;
   for r in select * from jsonb_array_elements(v) loop
@@ -66,6 +66,18 @@ begin
       raise exception 'ROLLBACK_DRIFT: % was not restored to the version the file found', r ->> 'sig';
     end if;
   end loop;
+end $$;
+-- zella_merge_marker_time (the ledger check of a consent row's merge time; the tie files and #726's form file each
+-- create the same one): dropped once no function uses it, before zella_evidence_time, which it uses
+do $$ begin
+  if to_regprocedure('public.zella_merge_marker_time(uuid,jsonb)') is null then return; end if;
+  if md5(pg_get_functiondef(to_regprocedure('public.zella_merge_marker_time(uuid,jsonb)'))) <> 'f4a0da9805b015bd84fa1830e4cd8f78' then
+    raise exception 'ROLLBACK_DRIFT: zella_merge_marker_time is not the version these files made. Nothing was changed.';
+  end if;
+  if not exists (select 1 from pg_catalog.pg_proc p where p.oid <> 'public.zella_merge_marker_time(uuid,jsonb)'::regprocedure
+                   and p.prosrc like '%zella_merge_marker_time(%') then
+    drop function public.zella_merge_marker_time(uuid, jsonb);
+  end if;
 end $$;
 -- zella_evidence_uuid (the safe reader of customers.metadata's merged_into; only that file creates it): dropped once no
 -- function uses it (sql/zella_merge_keeps_opt_out.sql's rollback comes first)

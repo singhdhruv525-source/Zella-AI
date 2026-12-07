@@ -20,7 +20,7 @@ do $$
 declare
   s constant text := 'public.zella_claim_callbacks(integer)';
   v_from constant text := 'a02b3cdd66649320c5037a3447eddec9';
-  v_to constant text := 'f1b9556ec049ae036a542832cc621f2a';
+  v_to constant text := '31f7d8005535f2fdec7291af6dd30fe1';
   cur text; a record;
 begin
   if to_regprocedure(s) is null then raise exception 'ROLLBACK_DRIFT: % is missing. Nothing was changed.', s; end if;
@@ -28,7 +28,7 @@ begin
   select * into a from public.zella_function_archive where migration = 'zella_consent_tie_callbacks' and signature = s;
   if cur = v_from and a.definition is null then return; end if;   -- already rolled back
   -- the rule was put there by sql/zella_consent_tie_opt_out.sql, not this file: its rollback restores it, nothing here
-  if a.definition is null and cur in (v_to, '163a04dbbda7f71c63c3607fd64e7088') and exists (select 1 from public.zella_function_archive t
+  if a.definition is null and cur in (v_to, '994dac9122ca3eb7f73106a6595aeadd') and exists (select 1 from public.zella_function_archive t
        where t.migration = 'zella_consent_tie_opt_out' and t.signature = s and md5(t.definition) = t.definition_md5) then
     return;
   end if;
@@ -38,6 +38,18 @@ begin
   execute a.definition;
   delete from public.zella_function_archive where migration = 'zella_consent_tie_callbacks';
   if md5(pg_get_functiondef(s::regprocedure)) <> v_from then raise exception 'ROLLBACK_DRIFT: % was not restored to the version the file found', s; end if;
+end $$;
+-- zella_merge_marker_time (the ledger check of a consent row's merge time; the tie files and #726's form file each
+-- create the same one): dropped once no function uses it, before zella_evidence_time, which it uses
+do $$ begin
+  if to_regprocedure('public.zella_merge_marker_time(uuid,jsonb)') is null then return; end if;
+  if md5(pg_get_functiondef(to_regprocedure('public.zella_merge_marker_time(uuid,jsonb)'))) <> 'f4a0da9805b015bd84fa1830e4cd8f78' then
+    raise exception 'ROLLBACK_DRIFT: zella_merge_marker_time is not the version these files made. Nothing was changed.';
+  end if;
+  if not exists (select 1 from pg_catalog.pg_proc p where p.oid <> 'public.zella_merge_marker_time(uuid,jsonb)'::regprocedure
+                   and p.prosrc like '%zella_merge_marker_time(%') then
+    drop function public.zella_merge_marker_time(uuid, jsonb);
+  end if;
 end $$;
 -- zella_evidence_time, the shared safe reader of a time in evidence (sql/zella_consent_tie_opt_out.sql,
 -- sql/zella_consent_tie_callbacks.sql and #726's sql/zella_form_lead_match.sql each create the same one): dropped once

@@ -24,7 +24,7 @@ do $$
 declare
   s constant text := 'public.zella_merge_customers(uuid,uuid,uuid)';
   v_from constant text := '08ab5747bb24046eb2e7af03bd623a72';
-  v_to constant text := '4ea1b1c8e84614c25bd379e12b65d4f2';
+  v_to constant text := '9b47e868a406369c17e50877fb7e96aa';
   cur text; a record; v_extra_applied boolean; v_extra_absent boolean; r jsonb; ra record;
   -- the functions this file edits besides the merge (the three writers that reach the kept customer, and the
   -- customer-structure lock's writers): from (production's, or another built file's) and to (this file's)
@@ -33,12 +33,12 @@ declare
     {"sig": "public.zella_handle_inbound_sms_keyword(uuid,text,text)", "pairs": [["8edd6d1e4963e5c3e1bbb7474b543e00", "c74d488c6228a44c39bf593851810f3f"]]},
     {"sig": "public.zella_set_contact_preferences(uuid,uuid,text,boolean,boolean,boolean)", "pairs": [["9f241bc9f8f1e3ed6c89479e1e701e56", "25a6580c1364d3b84a484e1f6490b464"]]},
     {"sig": "public.zella_receive_inbound_email(text,jsonb)", "pairs": [["1f3faa7e6a9fe868b8fd87c4cf22c880", "acfa29914d10ac61f4bda3bfb8cd5f21"], ["6a50df0218c690b415494d843fbacdcc", "dbadd571114e05e76bb6dcb08c351f0f"]]},
-    {"sig": "public.zella_record_email_event(text,jsonb,text)", "pairs": [["4b8ce14641635b9b92e39863625eecb1", "55dc1c7d8fddb9cb8c7e699b1289acc2"]]},
-    {"sig": "public.zella_move_open_work(uuid,uuid,uuid)", "pairs": [["6ff540dd9e9e0154de84011d0036ac83", "e06ec349f033a7f05aee8c2d8f453abb"]]},
-    {"sig": "public.zella_offboard_member(uuid,uuid,uuid)", "pairs": [["65c78ec745b471a153ce7d00e2dba5f4", "e1ef183fc6c4a7698c067908f067df4a"]]},
-    {"sig": "public.zella_recover_orphaned_work()", "pairs": [["171c8479138ae45bfa9b562722cf7635", "7c6cb93cca222ec94a77b0db1b2efb51"]]},
-    {"sig": "public.zella_rebalance_assignments()", "pairs": [["8e51bd0ca8d789bea6342eb92976d42f", "743c3313c8b84730160305658191946b"]]},
-    {"sig": "public.zella_queue_lead_reactivation(integer)", "pairs": [["59e6ca6fcdb86322a33fc5105e25f602", "09142670596d56333881b4705907dc64"], ["055ed70e25443b1030e3546885cbbaef", "b0da62344e97184dc56ab435ae5a507a"]]},
+    {"sig": "public.zella_record_email_event(text,jsonb,text)", "pairs": [["4b8ce14641635b9b92e39863625eecb1", "abed357581539357eb13af1049829673"]]},
+    {"sig": "public.zella_move_open_work(uuid,uuid,uuid)", "pairs": [["6ff540dd9e9e0154de84011d0036ac83", "33218b31fba451ff7befada5e176408a"]]},
+    {"sig": "public.zella_offboard_member(uuid,uuid,uuid)", "pairs": [["65c78ec745b471a153ce7d00e2dba5f4", "921a37106d55c769148c59a595ff0158"]]},
+    {"sig": "public.zella_recover_orphaned_work()", "pairs": [["171c8479138ae45bfa9b562722cf7635", "8f0d13628ee63e3c3f219a87ec5abd4e"]]},
+    {"sig": "public.zella_rebalance_assignments()", "pairs": [["8e51bd0ca8d789bea6342eb92976d42f", "c62827cde695095e451b0daa94493db7"]]},
+    {"sig": "public.zella_queue_lead_reactivation(integer)", "pairs": [["59e6ca6fcdb86322a33fc5105e25f602", "74fb1f61a03f2967fb724b5ee9c6e0c0"], ["055ed70e25443b1030e3546885cbbaef", "cee83c4c1587b4f3e1908af558bd3cc4"]]},
     {"sig": "public.zella_erase_customer(uuid,uuid)", "pairs": [["10a0c8c72a742121f30d39cdeede5c35", "200f4bc1b16c31dba0101a8eda00f6b0"], ["20720c3001195bfe73048d05f74b2252", "c2be72511db3b9c95bf54ed740901001"], ["2970037ddd43de9697b76db73e8f5d44", "518480900aeb90306250cd9e569e0ce4"], ["358e371d1c5114fc5d0817ef43749387", "0b9e9563bea1f0a1574d1d02d7e4e99b"], ["389b0421fde19766c8f8223e27aeec5b", "a40055607891d7dce7a87492750c6b5a"], ["3d9807c5e2bfdf797159b1d2a67ec0e9", "271472cb3465421de676935fdd28f4a3"], ["580c04d202388b9e9f4e1b01f8e0730c", "bcdbfecaa2d47d0e899a3b8f6335cdfa"], ["5bdfe8bea4e0ab27d041e022aa145540", "7501e3d5861aa4c5647ea28cea529a53"], ["6448460379d947aa784efe481b965caa", "173b9f8328dd2509098020c691c4ba22"], ["7c5d2561f8db45f9f7adcee5d1d054c6", "fb7de46c7ed73a07610c2e9e587aa6e5"], ["ba909e6c5fb325f92c7e943739f322c8", "5ab2f1cfab1bd5cdb6390a4a38bf8866"], ["cb3dea72734a983fefb44551d09f95fe", "2b9208caea05cf2ea99f9141dc5975ff"]]},
     {"sig": "public.zella_resolve_duplicate(uuid,text)", "pairs": [["4fb68a46448421454f1c1b4482f3b4e1", "0dc56e097deffebb561e70a6fecaaa04"], ["da85e9e8c0192121b255377403b98609", "28b330c6463828d23e237c28ce739145"]]}]';
   n_w_applied integer := 0; n_w_original integer := 0; v_found jsonb := '{}';
@@ -61,11 +61,12 @@ begin
     end if;
   end loop;
   v_extra_applied := n_w_applied = jsonb_array_length(w)
-    and md5(coalesce(pg_get_functiondef(to_regprocedure('public.zella_customer_resolve_merged(uuid,uuid)')), '')) = 'a58d0ae7c6afa04f55380c963eb8f32f'
-    and md5(coalesce(pg_get_functiondef(to_regprocedure('public.zella_customer_lock_final(uuid,uuid)')), '')) = 'a7a389b915b6686b52f2a32eb81b66b2'
-    and md5(coalesce(pg_get_functiondef(to_regprocedure('public.zella_consent_customer_guard()')), '')) = '5c19c4db8b90a3f08a3845828313db7f'
-    and md5(coalesce(pg_get_functiondef(to_regprocedure('public.zella_merged_flag_carry()')), '')) = '99432d37e2b25b383033656bdda27f9d'
-    and md5(coalesce(pg_get_functiondef(to_regprocedure('public.zella_customer_merged_away(jsonb)')), '')) = 'b0f57b352c81b941fbf303c2055db101'
+    and md5(coalesce(pg_get_functiondef(to_regprocedure('public.zella_customer_resolve_merged(uuid,uuid)')), '')) = 'a07d55009ead53e616f250035b325167'
+    and md5(coalesce(pg_get_functiondef(to_regprocedure('public.zella_customer_lock_final(uuid,uuid)')), '')) = '7290d8abec6de367aceed1b3822c957d'
+    and md5(coalesce(pg_get_functiondef(to_regprocedure('public.zella_consent_customer_guard()')), '')) = 'e7580d52c7c7a66f38f66b41c95b36b8'
+    and md5(coalesce(pg_get_functiondef(to_regprocedure('public.zella_merged_flag_carry()')), '')) = '1b104e7e31a3f89972794dcbad334260'
+    and md5(coalesce(pg_get_functiondef(to_regprocedure('public.zella_customer_merged_away(uuid,uuid)')), '')) = 'cd2e1ae360c894ea05cfb028b933e76a'
+    and to_regclass('public.zella_customer_merges') is not null
     and md5(coalesce(pg_get_functiondef(to_regprocedure('public.zella_customer_merge_keys()')), '')) = 'ac1d5e652732dbe58af713546161b17c'
     and exists (select 1 from pg_trigger where tgrelid = 'public.customers'::regclass and tgname = 'zella_customer_merge_keys' and tgenabled = 'O'
                   and pg_get_triggerdef(oid) = 'CREATE TRIGGER zella_customer_merge_keys BEFORE INSERT OR UPDATE ON public.customers FOR EACH ROW EXECUTE FUNCTION zella_customer_merge_keys()')
@@ -76,7 +77,7 @@ begin
   v_extra_absent := n_w_original = jsonb_array_length(w) and to_regprocedure('public.zella_customer_resolve_merged(uuid,uuid)') is null
     and to_regprocedure('public.zella_customer_lock_final(uuid,uuid)') is null
     and to_regprocedure('public.zella_consent_customer_guard()') is null and to_regprocedure('public.zella_merged_flag_carry()') is null
-    and to_regprocedure('public.zella_customer_merged_away(jsonb)') is null and to_regprocedure('public.zella_customer_merge_keys()') is null
+    and to_regprocedure('public.zella_customer_merged_away(uuid,uuid)') is null and to_regclass('public.zella_customer_merges') is null and to_regprocedure('public.zella_customer_merge_keys()') is null
     and not exists (select 1 from pg_trigger where tgname in ('zella_consent_customer_guard', 'zella_merged_flag_carry', 'zella_customer_merge_keys')
                       and tgrelid in ('public.contact_consents'::regclass, 'public.customers'::regclass));
   if cur = v_from and a.definition is null and v_extra_absent then return; end if;   -- already rolled back
@@ -94,8 +95,16 @@ begin
   end loop;
   drop function public.zella_customer_lock_final(uuid, uuid);
   drop function public.zella_customer_resolve_merged(uuid, uuid);
-  drop function public.zella_customer_merged_away(jsonb);
+  drop function public.zella_customer_merged_away(uuid, uuid);
   execute a.definition;
+  -- the merge ledger and customers (business_id, id): dropped only when this file made them (their "created" records).
+  -- Its rows are provenance a re-apply rebuilds from the customer.merged audit records, which stay
+  if exists (select 1 from public.zella_function_archive x where x.migration = 'zella_merge_keeps_opt_out' and x.signature = 'created: table zella_customer_merges') then
+    drop table public.zella_customer_merges;
+  end if;
+  if exists (select 1 from public.zella_function_archive x where x.migration = 'zella_merge_keeps_opt_out' and x.signature = 'created: constraint customers_business_id_id_key') then
+    alter table public.customers drop constraint customers_business_id_id_key;
+  end if;
   delete from public.zella_function_archive where migration = 'zella_merge_keeps_opt_out';
   if md5(pg_get_functiondef(s::regprocedure)) <> v_from then raise exception 'ROLLBACK_DRIFT: % was not restored to the version the file found', s; end if;
   for r in select * from jsonb_array_elements(w) loop

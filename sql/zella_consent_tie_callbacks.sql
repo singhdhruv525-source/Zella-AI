@@ -52,14 +52,41 @@ begin
   end;
 end $f$;
 revoke all on function public.zella_evidence_time(jsonb, text) from public, anon, authenticated, service_role;
+-- the merge time on a consent row is trusted only when the merge ledger confirms it (CodeAnt P2 on #728, ruling: merge
+-- provenance comes from the server-only ledger zella_customer_merges, written only by zella_merge_customers): a row's
+-- evidence merged_at counts only when the ledger holds a merge in that business of the record named by its merge_of,
+-- at exactly that time. Anything else (a value written around the guard, a legacy row, no ledger yet) is NULL: the
+-- opt-in then counts as an ordinary row. Never an error. Server only
+do $$ begin
+  if to_regprocedure('public.zella_merge_marker_time(uuid,jsonb)') is not null
+     and md5(pg_get_functiondef(to_regprocedure('public.zella_merge_marker_time(uuid,jsonb)'))) <> 'f4a0da9805b015bd84fa1830e4cd8f78' then
+    raise exception 'VERSION_MISMATCH: zella_merge_marker_time is not this file''s';
+  end if;
+end $$;
+create or replace function public.zella_merge_marker_time(p_business_id uuid, p_evidence jsonb) returns timestamptz
+language plpgsql stable set search_path = '' as $f$
+declare v_at timestamptz := public.zella_evidence_time(p_evidence, 'merged_at'); v_of uuid;
+begin
+  if v_at is null or jsonb_typeof(p_evidence -> 'merge_of') is distinct from 'string'
+     or (p_evidence ->> 'merge_of') !~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+     or to_regclass('public.zella_customer_merges') is null then
+    return null;
+  end if;
+  v_of := (p_evidence ->> 'merge_of')::uuid;
+  if exists (select 1 from public.zella_customer_merges m where m.business_id = p_business_id and m.dropped_id = v_of and m.merged_at = v_at) then
+    return v_at;
+  end if;
+  return null;
+end $f$;
+revoke all on function public.zella_merge_marker_time(uuid, jsonb) from public, anon, authenticated, service_role;
 
 do $$
 declare
   s constant text := 'public.zella_claim_callbacks(integer)';
   v_from constant text := 'a02b3cdd66649320c5037a3447eddec9';
-  v_to constant text := 'f1b9556ec049ae036a542832cc621f2a';
+  v_to constant text := '31f7d8005535f2fdec7291af6dd30fe1';
   o constant text := $o$order by k.recorded_at desc limit 1), false);$o$;
-  n constant text := $n$and k.purpose = 'transactional' and (k.status = 'opted_out' or (k.recorded_at <= clock_timestamp() and not coalesce(k.recorded_at > public.zella_evidence_time(k.evidence, 'merged_at'), false)))
+  n constant text := $n$and k.purpose = 'transactional' and (k.status = 'opted_out' or (k.recorded_at <= clock_timestamp() and not coalesce(k.recorded_at > public.zella_merge_marker_time(k.business_id, k.evidence), false)))
                                 order by k.recorded_at desc, (k.status = 'opted_out') desc limit 1), false);   -- zella_consent_tie_callbacks (D-247; #728, c): an opt-out wins a tie, a future-dated opt-in waits for its time$n$;
   d text; v_new text;
 begin
@@ -75,7 +102,7 @@ begin
     return;   -- already applied
   end if;
   -- sql/zella_consent_tie_opt_out.sql already gave production's version the same rule: nothing to do here
-  if md5(d) = '163a04dbbda7f71c63c3607fd64e7088' and exists (select 1 from public.zella_function_archive a where a.migration = 'zella_consent_tie_opt_out'
+  if md5(d) = '994dac9122ca3eb7f73106a6595aeadd' and exists (select 1 from public.zella_function_archive a where a.migration = 'zella_consent_tie_opt_out'
        and a.signature = s and md5(a.definition) = a.definition_md5 and a.definition_md5 = 'f461b104451734eb97ab673d9dcce9e0') then
     return;
   end if;

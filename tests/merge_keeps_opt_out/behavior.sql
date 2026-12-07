@@ -8,13 +8,15 @@ begin
   if p_ok is not true then raise exception 'FAILED: %', p_name; end if;
   return 'PASS ' || p_name;
 end $$;
--- a hand-built merge chain for a fixture: merged_into is reserved (only the merge writes it, ruling on #728, option A),
--- so a fixture writes it the way the merge does, through its transaction-local marker
+-- a hand-built merge chain for a fixture, as a merge leaves it: the merge ledger's row (the one source of merge links,
+-- ruling on #728) and the archived record with its informational merged_into, written the way the merge writes it
 create function pg_temp.chain(p_cust uuid, p_into uuid) returns void language plpgsql as $$
 begin
   perform set_config('zella.customer_merge', p_cust::text, true);
   update public.customers set status = 'archived', metadata = coalesce(metadata, '{}'::jsonb) || jsonb_build_object('merged_into', p_into) where id = p_cust;
   perform set_config('zella.customer_merge', '', true);
+  insert into public.zella_customer_merges (business_id, dropped_id, kept_id, merged_at)
+  select x.business_id, p_cust, p_into, clock_timestamp() from public.customers x where x.id = p_cust;
 end $$;
 insert into public.businesses (id, name, timezone, is_active, onboarding_status) values
   ('0e500000-0000-0000-0000-0000000000a1', 'Merge A', 'UTC', true, 'active'),
@@ -548,5 +550,41 @@ select pg_temp.member_write('0e500000-0000-0000-0000-0000000000e2',
 select set_config('request.jwt.claims', '', true);
 select pg_temp.check((select not (metadata ? 'merged_into') and not (metadata ? 'merged_at') and metadata ->> 'note' = 'kept' from public.customers where id = '0e500000-0000-0000-0000-000000002701'),
                      'a customer inserted with merged_into and merged_at has them stripped; other metadata kept');
+-- 28. merge provenance comes only from the merge ledger (CodeAnt P1 and P2 on #728, ruling): a legacy archived record
+--     whose metadata carries a VALID merged_into of another customer (written around the key trigger, as before this
+--     file) is not followed, so a STOP for its number lands on that record itself; and a legacy opt-in whose evidence
+--     carries a valid-looking merged_at (and merge_of) that no ledger merge confirms counts as an ordinary opt-in
+insert into public.customers (id, business_id, first_name, phone) values
+  ('0e500000-0000-0000-0000-000000002801', '0e500000-0000-0000-0000-0000000000a1', 'L28', '+15555550876'),
+  ('0e500000-0000-0000-0000-000000002802', '0e500000-0000-0000-0000-0000000000a1', 'T28', '+15555550877'),
+  ('0e500000-0000-0000-0000-000000002901', '0e500000-0000-0000-0000-0000000000a1', 'C29', '+15555550878');
+alter table public.customers disable trigger zella_customer_merge_keys;
+update public.customers set status = 'archived', metadata = coalesce(metadata, '{}'::jsonb)
+       || '{"merged_into": "0e500000-0000-0000-0000-000000002802", "merged_at": "2026-12-01T00:00:00+00:00"}'::jsonb
+ where id = '0e500000-0000-0000-0000-000000002801';
+alter table public.customers enable trigger zella_customer_merge_keys;
+select set_config('request.jwt.claims', '', true);
+select public.zella_handle_inbound_sms_keyword('0e500000-0000-0000-0000-0000000000a1', '+15555550876', 'STOP');
+select pg_temp.check((select count(*) = 2 from public.contact_consents where customer_id = '0e500000-0000-0000-0000-000000002801' and keyword = 'STOP')
+                     and not exists (select 1 from public.contact_consents where customer_id = '0e500000-0000-0000-0000-000000002802')
+                     and public.zella_customer_resolve_merged('0e500000-0000-0000-0000-0000000000a1', '0e500000-0000-0000-0000-000000002801') = '0e500000-0000-0000-0000-000000002801'
+                     and not public.zella_customer_merged_away('0e500000-0000-0000-0000-0000000000a1', '0e500000-0000-0000-0000-000000002801'),
+                     'a legacy merged_into of another customer (not in the merge ledger) is never followed: the STOP lands on that record itself');
+insert into public.contact_consents (id, business_id, customer_id, channel, purpose, status, source, recorded_at) values
+  ('0e500000-0000-0000-0000-00000000c291', '0e500000-0000-0000-0000-0000000000a1', '0e500000-0000-0000-0000-000000002901', 'sms', 'transactional', 'opted_out', 'staff', now() - interval '3 days'),
+  ('0e500000-0000-0000-0000-00000000c292', '0e500000-0000-0000-0000-0000000000a1', '0e500000-0000-0000-0000-000000002901', 'sms', 'transactional', 'opted_in', 'staff', now() - interval '1 day');
+update public.contact_consents set evidence = jsonb_build_object('merged_at', now() - interval '2 days', 'merge_of', '0e500000-0000-0000-0000-000000002802')
+ where id = '0e500000-0000-0000-0000-00000000c292';
+select pg_temp.check(pg_temp.can('0e500000-0000-0000-0000-000000002901', 'sms')
+                     and public.zella_consent_latest('0e500000-0000-0000-0000-0000000000a1', '0e500000-0000-0000-0000-000000002901', null, null, 'sms', 'transactional') = 'opted_in',
+                     'a legacy opt-in whose merged_at no merge in the ledger confirms counts as an ordinary opt-in');
+-- 29. a real merge writes the ledger (the dropped and the kept record, the merge time on the dropped record and on the
+--     rows it moved), and its markers are trusted
+select pg_temp.check((select count(*) = 1 from public.zella_customer_merges m join public.customers d on d.id = m.dropped_id
+                       where m.business_id = '0e500000-0000-0000-0000-0000000000a1' and m.dropped_id = '0e500000-0000-0000-0000-000000002602'
+                         and m.kept_id = '0e500000-0000-0000-0000-000000002601' and public.zella_evidence_time(d.metadata, 'merged_at') = m.merged_at)
+                     and not exists (select 1 from public.contact_consents k where k.customer_id = '0e500000-0000-0000-0000-000000000101' and k.evidence ? 'merge_of'
+                                       and public.zella_merge_marker_time(k.business_id, k.evidence) is null),
+                     'a real merge writes the merge ledger, and every marker it leaves on consent rows is confirmed by it');
 select 'ALL PASSED';
 rollback;

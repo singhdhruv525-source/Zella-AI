@@ -33,12 +33,26 @@ before=$(fp "$DB"); before_acl=$(q "$DB" "$acl")
 case "$(behavior "$DB")" in *FAILED*) ok "the behavior fails on production as it is, with the tie rule (a merge undoes an opt-out)";; *) bad "the behavior didn't fail without the file";; esac
 [ "$("${P[@]}" -d "$DB" -c 'set default_transaction_isolation = serializable' -f "$M" 2>&1 | sed -nE 's/^.*ERROR: +([A-Z_]+):.*/\1/p' | head -1)" = "ISOLATION_REQUIRED" ] \
   && [ "$(fp "$DB")" = "$before" ] && ok "refuses outside read committed, changing nothing" || bad "isolation guard"
+# merges made before this file go into the merge ledger from their customer.merged audit records only (ruling on #728):
+# one real merge in business A; a record naming another business's customer, and one with no valid merged_from, add
+# nothing; a second run adds nothing (DB-2)
+q "$DB" "insert into public.businesses (id, name, timezone, is_active, onboarding_status) values ('0e5b0000-0000-0000-0000-0000000000a1', 'Backfill A', 'UTC', true, 'active'), ('0e5b0000-0000-0000-0000-0000000000a2', 'Backfill B', 'UTC', true, 'active');
+  insert into public.customers (id, business_id, first_name, status) values ('0e5b0000-0000-0000-0000-000000000001', '0e5b0000-0000-0000-0000-0000000000a1', 'Kept', 'active'),
+    ('0e5b0000-0000-0000-0000-000000000002', '0e5b0000-0000-0000-0000-0000000000a1', 'Dropped', 'active'), ('0e5b0000-0000-0000-0000-000000000003', '0e5b0000-0000-0000-0000-0000000000a2', 'Other', 'active');
+  insert into public.audit_logs (business_id, action, entity_type, entity_id, new_data, created_at) values
+    ('0e5b0000-0000-0000-0000-0000000000a1', 'customer.merged', 'customer', '0e5b0000-0000-0000-0000-000000000001', '{\"merged_from\": \"0e5b0000-0000-0000-0000-000000000002\"}', '2026-11-20 10:00:00+00'),
+    ('0e5b0000-0000-0000-0000-0000000000a1', 'customer.merged', 'customer', '0e5b0000-0000-0000-0000-000000000001', '{\"merged_from\": \"0e5b0000-0000-0000-0000-000000000003\"}', '2026-11-21 10:00:00+00'),
+    ('0e5b0000-0000-0000-0000-0000000000a1', 'customer.merged', 'customer', '0e5b0000-0000-0000-0000-000000000001', '{\"merged_from\": \"x\"}', '2026-11-22 10:00:00+00')" > /dev/null
 [ "$(err "$DB" "$M")" = "" ] && ok "applies on production's state" || bad "apply"
+bf=$(q "$DB" "select coalesce(string_agg(business_id || ':' || dropped_id || '>' || kept_id || '@' || merged_at, ' '), '') from public.zella_customer_merges where business_id::text like '0e5b%'")
+[ "$bf" = "0e5b0000-0000-0000-0000-0000000000a1:0e5b0000-0000-0000-0000-000000000002>0e5b0000-0000-0000-0000-000000000001@2026-11-20 10:00:00+00" ] \
+  && ok "the merge ledger is filled from the customer.merged audit records only (another business's customer and a bad id add nothing)" || bad "ledger backfill: [$bf]"
 after=$(fp "$DB")
 [ "$(err "$DB" "$M")" = "" ] && [ "$(fp "$DB")" = "$after" ] && ok "applies twice; the second run changes nothing (DB-2)" || bad "second apply"
+[ "$(q "$DB" "select count(*) from public.zella_customer_merges where business_id::text like '0e5b%'")" = 1 ] && ok "a second run adds nothing to the merge ledger" || bad "ledger backfill twice"
 [ "$(q "$DB" "$acl")" = "$before_acl" ] && [ "${before_acl%% *}" = 13 ] && ok "grants, owner, security definer and settings of all 13 functions this file edits unchanged" \
   || bad "grants changed: $(diff <(tr ' ' '\n' <<< "$before_acl") <(tr ' ' '\n' <<< "$(q "$DB" "$acl")") | grep '^[<>]' | head -2)"
-[ "$(q "$DB" "select bool_or(has_function_privilege(r, p, 'execute')) from unnest(array['anon', 'authenticated', 'service_role']) r, unnest(array['public.zella_consent_customer_guard()', 'public.zella_merged_flag_carry()', 'public.zella_customer_resolve_merged(uuid,uuid)', 'public.zella_customer_lock_final(uuid,uuid)', 'public.zella_customer_merged_away(jsonb)', 'public.zella_customer_merge_keys()']) p")" = f ] \
+[ "$(q "$DB" "select bool_or(has_function_privilege(r, p, 'execute')) from unnest(array['anon', 'authenticated', 'service_role']) r, unnest(array['public.zella_consent_customer_guard()', 'public.zella_merged_flag_carry()', 'public.zella_customer_resolve_merged(uuid,uuid)', 'public.zella_customer_lock_final(uuid,uuid)', 'public.zella_customer_merged_away(uuid,uuid)', 'public.zella_customer_merge_keys()']) p")" = f ] \
   && ok "the consent write guard, the flag carry and the merge helpers are callable by nobody (server only)" || bad "trigger function grants"
 # the customer-structure lock (backend review on #728): every function that writes more than one customer row in one
 # transaction takes the business's merge lock in shared mode before its first customer write, and
@@ -153,7 +167,7 @@ WD="${DB}_cw"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$WD" || exit 1
 # (the tie file goes after contact window: contact window refuses after it, as it does after this file)
 if "$REPO/tests/lib/build_live.sh" "$WD" > /dev/null && safety "$WD" && [ "$(err "$WD" "$CW")" = "" ] && [ "$(err "$WD" "$REPO/sql/zella_consent_tie_opt_out.sql")" = "" ]; then
   w0=$(fp "$WD")
-  [ "$(err "$WD" "$M")" = "" ] && [ "$(q "$WD" "select md5(pg_get_functiondef($QLR))")" = b0da62344e97184dc56ab435ae5a507a ] && [ "$(err "$WD" "$M")" = "" ] \
+  [ "$(err "$WD" "$M")" = "" ] && [ "$(q "$WD" "select md5(pg_get_functiondef($QLR))")" = cee83c4c1587b4f3e1908af558bd3cc4 ] && [ "$(err "$WD" "$M")" = "" ] \
     && [ "$(err "$WD" "$R")" = "" ] && [ "$(fp "$WD")" = "$w0" ] && [ "$(q "$WD" "select md5(pg_get_functiondef($QLR))")" = 055ed70e25443b1030e3546885cbbaef ] \
     && ok "after sql/zella_contact_window.sql: applies (twice) on its zella_queue_lead_reactivation, and the rollback puts that version back exactly" || bad "with contact window first: $(err "$WD" "$M")"
   "${P[@]}" -d postgres -c "drop database if exists \"$WD\" with (force)" > /dev/null 2>&1

@@ -103,17 +103,17 @@ loose=$(q "$DB2" "select coalesce(string_agg(distinct p.proname, ' '), '') from 
 early=$(q "$DB2" "select coalesce(string_agg(p.proname, ' ' order by p.proname), '') from pg_proc p
   where p.pronamespace = 'public'::regnamespace and p.prosrc ilike '%contact_consents%'
     and (select count(*) from regexp_matches(pg_get_functiondef(p.oid), 'recorded_at desc', 'g'))
-      > (select count(*) from regexp_matches(pg_get_functiondef(p.oid), 'status = ''opted_out'' or \\((\\w+\\.)?recorded_at <= clock_timestamp\\(\\) and not coalesce\\((\\w+\\.)?recorded_at > public\\.zella_evidence_time\\((\\w+\\.)?evidence, ''merged_at''\\), false\\)\\)', 'g'))")
+      > (select count(*) from regexp_matches(pg_get_functiondef(p.oid), 'status = ''opted_out'' or \\((\\w+\\.)?recorded_at <= clock_timestamp\\(\\) and not coalesce\\((\\w+\\.)?recorded_at > public\\.zella_merge_marker_time\\([a-z_.]+, (\\w+\\.)?evidence\\), false\\)\\)', 'g'))")
 [ -z "$early" ] && ok "every latest-consent lookup carries the whole rule: a future-dated opt-in waits for its time, and one a merge brought in dated after it never counts" || bad "lookups without the whole rule: $early"
 # and no function casts a reserved evidence key itself (the tenant specialist's probe on #728; NN-8, SEC-13): a bad
 # value a member planted made every later consent write and read fail; they all read it through zella_evidence_time,
 # which gives NULL for a bad value, never an error
 cast=$(q "$DB2" "select coalesce(string_agg(p.proname, ' ' order by p.proname), '') from pg_proc p
-  where p.pronamespace = 'public'::regnamespace and p.proname not in ('zella_evidence_time', 'zella_evidence_uuid')
+  where p.pronamespace = 'public'::regnamespace and p.proname not in ('zella_evidence_time', 'zella_evidence_uuid', 'zella_merge_marker_time')
     and pg_get_functiondef(p.oid) ~ '->>\s*''(merged_at|merge_of|carried_by_merge|received_at|redirected_from_merged|merged_into)''\)?\s*::'")
 [ -z "$cast" ] && ok "no function casts a reserved evidence or metadata key (merged_at, merged_into and the rest) itself; they read it through zella_evidence_time or zella_evidence_uuid" || bad "functions that cast a reserved evidence key: $cast"
-[ "$(q "$DB2" "select bool_or(has_function_privilege(r, p, 'execute')) from unnest(array['anon', 'authenticated', 'service_role']) r, unnest(array['public.zella_evidence_time(jsonb,text)', 'public.zella_evidence_uuid(jsonb,text)']) p")" = f ] \
-  && ok "zella_evidence_time and zella_evidence_uuid are callable by nobody (server only)" || bad "zella_evidence_time or zella_evidence_uuid grants"
+[ "$(q "$DB2" "select bool_or(has_function_privilege(r, p, 'execute')) from unnest(array['anon', 'authenticated', 'service_role']) r, unnest(array['public.zella_evidence_time(jsonb,text)', 'public.zella_evidence_uuid(jsonb,text)', 'public.zella_merge_marker_time(uuid,jsonb)']) p")" = f ] \
+  && ok "zella_evidence_time, zella_evidence_uuid and zella_merge_marker_time are callable by nobody (server only)" || bad "zella_evidence_time or zella_evidence_uuid grants"
 # and on production's state too, with only this file and the merge file (backend review on #728): the rule can't wait
 # for the messaging safety order, so production's zella_claim_callbacks carries it as well
 DB3="${DB}_prod"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB3" || exit 1
@@ -122,7 +122,7 @@ if "$REPO/tests/lib/build_live.sh" "$DB3" > /dev/null && [ "$(err "$DB3" "$M")" 
   early3=$(q "$DB3" "select coalesce(string_agg(p.proname, ' ' order by p.proname), '') from pg_proc p
     where p.pronamespace = 'public'::regnamespace and p.prosrc ilike '%contact_consents%'
       and (select count(*) from regexp_matches(pg_get_functiondef(p.oid), 'recorded_at desc', 'g'))
-        > (select count(*) from regexp_matches(pg_get_functiondef(p.oid), 'status = ''opted_out'' or \\((\\w+\\.)?recorded_at <= clock_timestamp\\(\\) and not coalesce\\((\\w+\\.)?recorded_at > public\\.zella_evidence_time\\((\\w+\\.)?evidence, ''merged_at''\\), false\\)\\)', 'g'))")
+        > (select count(*) from regexp_matches(pg_get_functiondef(p.oid), 'status = ''opted_out'' or \\((\\w+\\.)?recorded_at <= clock_timestamp\\(\\) and not coalesce\\((\\w+\\.)?recorded_at > public\\.zella_merge_marker_time\\([a-z_.]+, (\\w+\\.)?evidence\\), false\\)\\)', 'g'))")
   [ -z "$early3" ] && ok "on production's state with this file and the merge file, every latest-consent lookup carries the whole rule (zella_claim_callbacks included)" || bad "on production's state, lookups without the whole rule: $early3"
 else bad "production copy with the tie and merge files"; fi
 "${P[@]}" -d postgres -c "drop database if exists \"$DB3\" with (force)" > /dev/null 2>&1
@@ -142,7 +142,7 @@ fresh4() { "${P[@]}" -d postgres -c "drop database if exists \"$DB4\" with (forc
 safety4() { local f; for f in zella_customer_timezone zella_reminder_times zella_usage_month zella_admin_access_safety zella_live_switches $1; do [ "$(err "$DB4" "$REPO/sql/$f.sql")" = "" ] || return 1; done; }
 # production's version: the rule, and back exactly
 fresh4; o0=$(fp "$DB4")
-[ "$(err "$DB4" "$M")" = "" ] && [ "$(cl "$DB4")" = 163a04dbbda7f71c63c3607fd64e7088 ] && [ "$(err "$DB4" "$R")" = "" ] && [ "$(fp "$DB4")" = "$o0" ] \
+[ "$(err "$DB4" "$M")" = "" ] && [ "$(cl "$DB4")" = 994dac9122ca3eb7f73106a6595aeadd ] && [ "$(err "$DB4" "$R")" = "" ] && [ "$(fp "$DB4")" = "$o0" ] \
   && [ "$(cl "$DB4")" = f461b104451734eb97ab673d9dcce9e0 ] \
   && ok "on production's zella_claim_callbacks this file applies the rule, and its rollback puts production's version back exactly" || bad "claim on production: $(cl "$DB4")"
 # after live switches and contact window: this file makes the callbacks file's version; the callbacks file and its
@@ -150,7 +150,7 @@ fresh4; o0=$(fp "$DB4")
 fresh4
 if safety4 zella_contact_window; then
   o1=$(fp "$DB4")
-  [ "$(err "$DB4" "$M")" = "" ] && [ "$(cl "$DB4")" = f1b9556ec049ae036a542832cc621f2a ] && o2=$(fp "$DB4") \
+  [ "$(err "$DB4" "$M")" = "" ] && [ "$(cl "$DB4")" = 31f7d8005535f2fdec7291af6dd30fe1 ] && o2=$(fp "$DB4") \
     && [ "$(err "$DB4" "$MC")" = "" ] && [ "$(fp "$DB4")" = "$o2" ] && [ "$(err "$DB4" "$RC")" = "" ] && [ "$(fp "$DB4")" = "$o2" ] \
     && [ "$(err "$DB4" "$R")" = "" ] && [ "$(fp "$DB4")" = "$o1" ] && [ "$(cl "$DB4")" = a02b3cdd66649320c5037a3447eddec9 ] \
     && ok "after contact window this file gives zella_claim_callbacks the rule; the callbacks file and its rollback change nothing; this file's rollback restores contact window's version" \
