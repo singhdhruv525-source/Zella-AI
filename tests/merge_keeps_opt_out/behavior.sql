@@ -234,5 +234,22 @@ select pg_temp.check((select do_not_sms from public.customers where id = '0e5000
                      and exists (select 1 from public.audit_logs where action = 'customer.merged_flag_carried' and entity_id = '0e500000-0000-0000-0000-0000000f0011'
                                    and new_data ->> 'from' = '0e500000-0000-0000-0000-0000000f0013'),
                      'a flag set on D in a chain D -> M -> K, with M already flagged and K cleared, reaches K (audited)');
+-- 13. a record already merged away can't be merged again: a stable code the app translates for staff (DB-12),
+--     nothing changed; an archived kept record is still refused (KEEP_ARCHIVED)
+create function pg_temp.try_merge(p_keep uuid, p_drop uuid) returns text language plpgsql as $$
+begin
+  perform pg_temp.merge(p_keep, p_drop);
+  return 'merged';
+exception when others then
+  execute 'reset role';
+  return sqlerrm;
+end $$;
+create temp table remerge_snap as select md5(c::text) h from public.customers c where id in ('0e500000-0000-0000-0000-000000000101', '0e500000-0000-0000-0000-000000000102') order by id;
+select pg_temp.check(pg_temp.try_merge('0e500000-0000-0000-0000-000000000101', '0e500000-0000-0000-0000-000000000102') = 'MERGE_ALREADY_MERGED'
+                     and pg_temp.try_merge('0e500000-0000-0000-0000-000000000201', '0e500000-0000-0000-0000-000000000102') = 'MERGE_ALREADY_MERGED'
+                     and (select array_agg(h) from remerge_snap) = (select array_agg(md5(c::text) order by id) from public.customers c where id in ('0e500000-0000-0000-0000-000000000101', '0e500000-0000-0000-0000-000000000102')),
+                     'merging a record already merged away is refused with the stable code MERGE_ALREADY_MERGED (into its kept customer or another), nothing changed');
+select pg_temp.check(pg_temp.try_merge('0e500000-0000-0000-0000-000000000102', '0e500000-0000-0000-0000-000000000201') = 'KEEP_ARCHIVED',
+                     'an archived kept record is still refused (KEEP_ARCHIVED)');
 select 'ALL PASSED';
 rollback;

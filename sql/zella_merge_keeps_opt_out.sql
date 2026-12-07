@@ -11,8 +11,27 @@
 --   the kept record, with the number and address it has now, does not already read as opted out, one opt-out row is
 --   added for the kept customer ('system', evidence carried_by_merge and the record it came from), dated after every row
 --   that reading looks at (now, or a millisecond after a future-dated row). Nothing else changes.
---   The merge also marks its dropped record with a transaction advisory lock before any row lock, so the flag carry
---   (below) never waits for the kept customer while this merge waits for the dropped record (CodeAnt P2 on #728).
+--   The merge also refuses a dropped record that is already merged away or archived (MERGE_ALREADY_MERGED, a stable
+--   code the app translates, DB-12), checked before it waits for that record and again once it holds it; an archived
+--   kept record is still refused (KEEP_ARCHIVED).
+-- LOCK ORDER (CodeAnt P2 on #728): no path holds one customer's row lock while waiting for another's in the opposite
+--   order to a merge, so a deadlock between them can't form. Every path that takes customer row locks:
+--   - zella_merge_customers: locks keep, then drop. It waits for drop only when drop is live (checked unlocked after
+--     keep is locked; re-checked once drop is locked), so it never holds keep while waiting for an archived record. A
+--     record can only become archived by a merge of it, which needs its keep locked first: one archived while this
+--     merge holds keep was merged into a live customer other than this keep, so its chain does not end at this keep.
+--   - zella_merged_flag_carry: fires only on an archived record (it holds that row) and waits for the customer at the
+--     end of its chain. The only waits for an archived row while holding another customer would be a merge with that
+--     row as drop (refused above) or as keep (refused as KEEP_ARCHIVED, and a merge locks keep first, holding no
+--     customer yet). So nothing it waits for waits for its row.
+--   - zella_consent_customer_guard and zella_customer_lock_final: wait for the given customer with a key share lock
+--     released at once (a subtransaction), then lock only the final customer. They hold at most that one customer.
+--   - zella_record_consent: one customer through the guard, then its flag on the same customer.
+--   - zella_set_contact_preferences: zella_customer_lock_final, then updates and consent rows on that same customer.
+--   - zella_receive_inbound_email: a key share on the matched customer (its conversation and message rows), then
+--     zella_record_consent and zella_customer_lock_final, which end on that customer when it is live, or on the end of
+--     its chain when archived (no merge waits for an archived record while holding a customer, above).
+--   - a direct flag write: one row; on an archived row it is the carry above.
 -- A START with an old id during an in-flight merge is resolved after the merge wait: zella_record_consent flags the
 --   customer its consent row landed on (the consent write guard's choice), and zella_set_contact_preferences waits
 --   through zella_customer_lock_final and then reads the customer in a statement of its own (as the merge left it,
@@ -39,15 +58,19 @@ do $$
 declare
   s constant text := 'public.zella_merge_customers(uuid,uuid,uuid)';
   v_from constant text := '08ab5747bb24046eb2e7af03bd623a72';
-  v_to constant text := 'c7209a3512bcf6fda9cdf60dc09ed6f1';
+  v_to constant text := 'eaa329e6cdb65264eee2215a15c3c44b';
   o1 constant text := $o$declare k public.customers; d public.customers; t record; v_moved integer := 0; v_skipped text[] := '{}'; v_n integer;$o$;
   n1 constant text := $n$declare k public.customers; d public.customers; t record; v_moved integer := 0; v_skipped text[] := '{}'; v_n integer; v_outs jsonb; v_kp text; v_km text;$n$;
-  o3 constant text := $o$  select * into k from public.customers where id = p_keep and business_id = p_business_id for update;$o$;
-  n3 constant text := $n$  -- zella_merge_keeps_opt_out: this merge's mark on the dropped record, before any row lock (CodeAnt P2 on #728): a
-  -- session that holds that record and sets its flag sees it and leaves the flag for this merge to read, never waiting
-  -- for the kept customer this merge holds (zella_merged_flag_carry)
-  perform pg_advisory_xact_lock(hashtextextended('zella_merge_drop|' || p_drop::text, 0));
-  select * into k from public.customers where id = p_keep and business_id = p_business_id for update;$n$;
+  o3 constant text := $o$  select * into d from public.customers where id = p_drop and business_id = p_business_id for update;$o$;
+  n3 constant text := $n$  -- zella_merge_keeps_opt_out: a record already merged away (or archived) can't be merged again
+  -- (MERGE_ALREADY_MERGED; CodeAnt P2 on #728): checked before this merge waits for it, and again once it is locked, so
+  -- a merge never holds the kept customer while waiting for an archived record (see the lock order note above)
+  if exists (select 1 from public.customers x where x.id = p_drop and x.business_id = p_business_id
+               and (x.status = 'archived' or coalesce(x.metadata, '{}'::jsonb) ? 'merged_into')) then
+    raise exception 'MERGE_ALREADY_MERGED';
+  end if;
+  select * into d from public.customers where id = p_drop and business_id = p_business_id for update;
+  if d.status = 'archived' or coalesce(d.metadata, '{}'::jsonb) ? 'merged_into' then raise exception 'MERGE_ALREADY_MERGED'; end if;$n$;
   o2 constant text := $o$  update public.contact_consents set customer_id = p_keep, evidence = coalesce(evidence, '{}'::jsonb) || jsonb_build_object('merged_from', p_drop)
    where business_id = p_business_id and customer_id = p_drop;$o$;
   n2 constant text := $n$  -- zella_merge_keeps_opt_out (D-247, NN-8): each record's effective latest state per channel and purpose before they
@@ -129,7 +152,7 @@ do $$ begin
      or (to_regprocedure('public.zella_customer_lock_final(uuid,uuid)') is not null
       and md5(pg_get_functiondef(to_regprocedure('public.zella_customer_lock_final(uuid,uuid)'))) <> '731114ac61433dd47bda4accb6449937')
      or (to_regprocedure('public.zella_merged_flag_carry()') is not null
-      and md5(pg_get_functiondef(to_regprocedure('public.zella_merged_flag_carry()'))) <> 'd9c640eea9b0fedddc18725b8c5002e6')
+      and md5(pg_get_functiondef(to_regprocedure('public.zella_merged_flag_carry()'))) <> 'c63806d13c9022b6053cfadfb946b434')
      or exists (select 1 from pg_trigger where tgrelid = 'public.contact_consents'::regclass and tgname = 'zella_consent_customer_guard'
                   and pg_get_triggerdef(oid) <> 'CREATE TRIGGER zella_consent_customer_guard BEFORE INSERT OR UPDATE OF customer_id ON public.contact_consents FOR EACH ROW EXECUTE FUNCTION zella_consent_customer_guard()')
      or exists (select 1 from pg_trigger where tgrelid = 'public.customers'::regclass and tgname = 'zella_merged_flag_carry'
@@ -271,13 +294,9 @@ create trigger zella_consent_customer_guard before insert or update of customer_
 -- and a do-not-contact flag set on a customer since merged away (a writer holding its old id) is carried to the customer
 -- at the end of its merge chain, in the same business, audited; never cleared. It sets that customer directly, never
 -- through the records in between (one may already have the flag; CodeAnt P2 on #728).
--- Lock order (CodeAnt P2 on #728): a merge locks the kept customer, then the dropped one. This trigger holds the record
--- it fires on, so it never waits for the final customer while a merge of this record may wait for it: it takes the
--- final customer's lock only if it is free (SKIP LOCKED). If it isn't, and a merge of this record is in progress (the
--- merge's mark, an advisory lock it takes before any row lock), the flag is left for that merge: it waits for this
--- record, reads its flags under its own locks after this transaction ends and keeps them on the kept customer (OR), so
--- the opt-out still arrives (NN-8). With no merge of this record in progress, holding the mark (shared) keeps one from
--- starting, and nothing that holds the final customer waits for this record, so waiting is safe
+-- It waits for that customer's lock, so the flag always arrives (NN-8). That wait can't deadlock: it fires only on an
+-- archived record, and no merge waits for an archived record while holding a customer (MERGE_ALREADY_MERGED,
+-- KEEP_ARCHIVED; the lock order note at the top of this file)
 create or replace function public.zella_merged_flag_carry() returns trigger
 language plpgsql security definer set search_path = '' as $f$
 declare v_final uuid; c record;
@@ -292,18 +311,7 @@ begin
     if v_final is null or v_final = new.id or not exists (select 1 from public.customers x where x.id = v_final and x.business_id = new.business_id) then
       return null;
     end if;
-    c := null;
-    select x.id, x.status, x.metadata into c from public.customers x where x.id = v_final and x.business_id = new.business_id for no key update skip locked;
-    if c.id is null then
-      if not pg_try_advisory_xact_lock_shared(hashtextextended('zella_merge_drop|' || new.id::text, 0)) then
-        insert into public.audit_logs (business_id, user_id, action, entity_type, entity_id, new_data)
-        values (new.business_id, auth.uid(), 'customer.merged_flag_left_to_merge', 'customer', new.id,
-                jsonb_build_object('final', v_final, 'do_not_contact', new.do_not_contact, 'do_not_sms', new.do_not_sms,
-                                   'do_not_call', new.do_not_call, 'do_not_email', new.do_not_email));
-        return null;
-      end if;
-      select x.id, x.status, x.metadata into c from public.customers x where x.id = v_final and x.business_id = new.business_id for no key update;
-    end if;
+    select x.id, x.status, x.metadata into c from public.customers x where x.id = v_final and x.business_id = new.business_id for no key update;
     -- merged away while this waited: on to the end of its chain
     exit when c.id is null or c.status is distinct from 'archived' or not (coalesce(c.metadata, '{}'::jsonb) ? 'merged_into');
     v_final := public.zella_customer_resolve_merged(new.business_id, v_final);

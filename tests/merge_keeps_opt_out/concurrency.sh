@@ -13,6 +13,7 @@ K7=0e540000-0000-0000-0000-000000000071; D7=0e540000-0000-0000-0000-000000000072
 K8=0e540000-0000-0000-0000-000000000081; D8=0e540000-0000-0000-0000-000000000082
 K9=0e540000-0000-0000-0000-000000000091; D9=0e540000-0000-0000-0000-000000000092
 KA=0e540000-0000-0000-0000-0000000000a1; DA=0e540000-0000-0000-0000-0000000000a2
+KB=0e540000-0000-0000-0000-0000000000b1; DB2=0e540000-0000-0000-0000-0000000000b2; XB=0e540000-0000-0000-0000-0000000000b3
 "${P[@]}" -v ON_ERROR_STOP=1 > /dev/null <<SQL || { echo "FAIL concurrency fixtures"; exit 0; }
 insert into public.businesses (id, name, timezone, is_active, onboarding_status) values ('$B', 'Race', 'UTC', true, 'active');
 insert into auth.users (id, email, email_confirmed_at) values ('$O', 'owner@race.test', now());
@@ -26,7 +27,8 @@ insert into public.customers (id, business_id, first_name, phone) values
   ('$K6', '$B', 'K6', '+15555550870'), ('$D6', '$B', 'D6', '+15555550871'),
   ('$K8', '$B', 'K8', null), ('$D8', '$B', 'D8', '+15555550872'),
   ('$K9', '$B', 'K9', '+15555550873'), ('$D9', '$B', 'D9', '+15555550874'),
-  ('$KA', '$B', 'KA', '+15555550875'), ('$DA', '$B', 'DA', '+15555550876');
+  ('$KA', '$B', 'KA', '+15555550875'), ('$DA', '$B', 'DA', '+15555550876'),
+  ('$KB', '$B', 'KB', '+15555550877'), ('$DB2', '$B', 'DB', '+15555550878'), ('$XB', '$B', 'XB', '+15555550879');
 -- K7 has no email; D7's email is the one that writes in to unsubscribe
 insert into public.customers (id, business_id, first_name, email) values ('$K7', '$B', 'K7', null), ('$D7', '$B', 'D7', 'd7@race.example');
 update public.businesses set inbound_email_token = '0e54000000000000000000000000abcd' where id = '$B';
@@ -194,11 +196,9 @@ if ! grep -qi "deadlock\|error" "$o1" && [ "$("${P[@]}" -c "select do_not_email 
   echo "PASS an unsubscribe email from the dropped customer's address while a merge holds its lock suppresses the kept customer's email (when and why), not the archived one"
 else echo "FAIL unsubscribe during a merge: $(grep -hi "deadlock\|error" "$o1" | head -1) out=$(tail -1 "$o1") kept=$("${P[@]}" -c "select do_not_email || ':' || coalesce(email_suppressed_reason, '-') from public.customers where id = '$K7'") dropped=$("${P[@]}" -c "select coalesce(email_suppressed_reason, '-') from public.customers where id = '$D7'")"; fi
 rm -f "$o1"
-# 9 and 10. lock order (CodeAnt P2 on #728): a merge locks the kept customer, then the dropped one. A session that
-#    already holds the dropped record and then sets its flag must never wait for the kept customer while the merge waits
-#    for it (a deadlock, one of them aborted). And the opt-out still reaches the kept customer once the merge commits
-#    (NN-8). Case 9: the dropped record was merged in before and is merged again (its flag write is carried); case 10: a
-#    first merge (the merge reads the flag itself)
+# 9. a record already merged away can't be merged again (CodeAnt P2 on #728): while a session holds it and then sets its
+#    flag, a second merge of it is refused (MERGE_ALREADY_MERGED) before it waits for it, so there is no deadlock, and
+#    the flag still reaches the kept customer (NN-8)
 holdflag() {  # $1 customer: hold its row, then set do-not-text 1.5 s later
   "${P[@]}" 2>&1 <<SQL
 begin;
@@ -208,19 +208,38 @@ update public.customers set do_not_sms = true where id = '$1';
 commit;
 SQL
 }
-"${P[@]}" > /dev/null 2>&1 <<SQL
+merge1() {  # $1 keep, $2 drop, at once, committed
+  "${P[@]}" > /dev/null 2>&1 <<SQL
 begin;
 select set_config('request.jwt.claims', '{"sub": "$O", "role": "authenticated", "aal": "aal2"}', true);
 set local role authenticated;
-select public.zella_merge_customers('$B', '$K9', '$D9');
+select public.zella_merge_customers('$B', '$1', '$2');
 commit;
 SQL
-for c in "9 $K9 $D9 merged-in-before" "10 $KA $DA first-merge"; do
-  set -- $c
-  o1=$(mktemp); o2=$(mktemp)
-  holdflag "$3" > "$o1" & mergeout "$2" "$3" 0.5 > "$o2" & wait
-  if ! grep -qi "deadlock\|error" "$o1" "$o2" && [ "$("${P[@]}" -c "select do_not_sms from public.customers where id = '$2'")" = t ] && [ "$(can "$2")" = f ]; then
-    echo "PASS $4: a flag set on the dropped record by a session holding it, while a merge waits for it, never deadlocks, and reaches the kept customer once the merge commits"
-  else echo "FAIL $4 lock order: $(grep -hi "deadlock\|error" "$o1" "$o2" | head -1) do_not_sms=$("${P[@]}" -c "select do_not_sms from public.customers where id = '$2'")"; fi
-  rm -f "$o1" "$o2"
-done
+}
+merge1 "$K9" "$D9"
+o1=$(mktemp); o2=$(mktemp)
+holdflag "$D9" > "$o1" & mergeout "$K9" "$D9" 0.5 > "$o2" & wait
+if ! grep -qi "deadlock\|error" "$o1" && grep -q "ERROR:  MERGE_ALREADY_MERGED" "$o2" && ! grep -qi "deadlock" "$o2" \
+   && [ "$("${P[@]}" -c "select do_not_sms from public.customers where id = '$K9'")" = t ] && [ "$(can "$K9")" = f ]; then
+  echo "PASS merging a record already merged away is refused (MERGE_ALREADY_MERGED) while a session holds it and sets its flag: no deadlock, and the flag reaches the kept customer"
+else echo "FAIL re-merge: $(grep -hi "deadlock\|error" "$o1" "$o2" | head -1) do_not_sms=$("${P[@]}" -c "select do_not_sms from public.customers where id = '$K9'")"; fi
+rm -f "$o1" "$o2"
+# 10. a first merge waiting for the dropped record that a session holds and then flags: no deadlock, and the merge
+#     keeps the flag on the kept customer when it commits
+o1=$(mktemp); o2=$(mktemp)
+holdflag "$DA" > "$o1" & mergeout "$KA" "$DA" 0.5 > "$o2" & wait
+if ! grep -qi "deadlock\|error" "$o1" "$o2" && [ "$("${P[@]}" -c "select do_not_sms from public.customers where id = '$KA'")" = t ] && [ "$(can "$KA")" = f ]; then
+  echo "PASS a first merge waiting for a dropped record that a session holds and flags: no deadlock, and the flag reaches the kept customer"
+else echo "FAIL first merge lock order: $(grep -hi "deadlock\|error" "$o1" "$o2" | head -1) do_not_sms=$("${P[@]}" -c "select do_not_sms from public.customers where id = '$KA'")"; fi
+rm -f "$o1" "$o2"
+# 11. a merge(K, X) holds K while the carry from a record D merged into K earlier waits for K: no deadlock, and the flag
+#     lands on K once that merge commits
+merge1 "$KB" "$DB2"
+o1=$(mktemp)
+merge "$KB" "$XB" 0 2 & ( "${P[@]}" -c "select pg_sleep(0.7)" -c "update public.customers set do_not_sms = true where id = '$DB2'" > "$o1" 2>&1 ) & wait
+if ! grep -qi "deadlock\|error" "$o1" && [ "$("${P[@]}" -c "select do_not_sms from public.customers where id = '$KB'")" = t ] && [ "$(can "$KB")" = f ] \
+   && [ "$("${P[@]}" -c "select (metadata ->> 'merged_into') = '$KB' from public.customers where id = '$XB'")" = t ]; then
+  echo "PASS a carry from a merged-away record waits for a merge that holds its kept customer: no deadlock, and the flag lands after that merge commits"
+else echo "FAIL carry behind a merge: $(grep -hi "deadlock\|error" "$o1" | head -1) do_not_sms=$("${P[@]}" -c "select do_not_sms from public.customers where id = '$KB'")"; fi
+rm -f "$o1"

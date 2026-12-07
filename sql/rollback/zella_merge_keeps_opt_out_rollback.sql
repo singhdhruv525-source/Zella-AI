@@ -20,7 +20,7 @@ do $$
 declare
   s constant text := 'public.zella_merge_customers(uuid,uuid,uuid)';
   v_from constant text := '08ab5747bb24046eb2e7af03bd623a72';
-  v_to constant text := 'c7209a3512bcf6fda9cdf60dc09ed6f1';
+  v_to constant text := 'eaa329e6cdb65264eee2215a15c3c44b';
   cur text; a record; v_extra_applied boolean; v_extra_absent boolean; r jsonb; ra record;
   -- the three writers this file edits so a merged-away id reaches the kept customer: from (production's) and to (this file's)
   w constant jsonb := '[
@@ -50,7 +50,7 @@ begin
     and md5(coalesce(pg_get_functiondef(to_regprocedure('public.zella_customer_resolve_merged(uuid,uuid)')), '')) = '28a7d3336270539af0bf2b08262b1ad2'
     and md5(coalesce(pg_get_functiondef(to_regprocedure('public.zella_customer_lock_final(uuid,uuid)')), '')) = '731114ac61433dd47bda4accb6449937'
     and md5(coalesce(pg_get_functiondef(to_regprocedure('public.zella_consent_customer_guard()')), '')) = '0fc2601ceb17dadd841fcb211b0e2016'
-    and md5(coalesce(pg_get_functiondef(to_regprocedure('public.zella_merged_flag_carry()')), '')) = 'd9c640eea9b0fedddc18725b8c5002e6'
+    and md5(coalesce(pg_get_functiondef(to_regprocedure('public.zella_merged_flag_carry()')), '')) = 'c63806d13c9022b6053cfadfb946b434'
     and exists (select 1 from pg_trigger where tgrelid = 'public.contact_consents'::regclass and tgname = 'zella_consent_customer_guard' and tgenabled = 'O'
                   and pg_get_triggerdef(oid) = 'CREATE TRIGGER zella_consent_customer_guard BEFORE INSERT OR UPDATE OF customer_id ON public.contact_consents FOR EACH ROW EXECUTE FUNCTION zella_consent_customer_guard()')
     and exists (select 1 from pg_trigger where tgrelid = 'public.customers'::regclass and tgname = 'zella_merged_flag_carry' and tgenabled = 'O'
