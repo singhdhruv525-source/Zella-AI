@@ -33,7 +33,8 @@
 #             triggers, aggregates, built-in grants, large objects and more; see its header),
 #             except only the tables or columns the order file says the rollback keeps on purpose (keeps:, shown as
 #             KEPT with the reason), and of those only what the rollback leaves behind: a kept table whose row
-#             security, grants or columns changed is still reported; a second run of the rollback must succeed and
+#             security, grants or columns changed is still reported, and a kept table or column that existed before
+#             the apply must come back exactly as it was before it (declared renames aside); a second run of the rollback must succeed and
 #             change nothing, in the schema or in any table's number of rows. Data: the copy holds no customer rows,
 #             so the rehearsal compares schema (functions and relations with their owner) and, for each second run,
 #             row counts; that a rollback keeps customer rows (DB-4) is each file's own suite's test, not this one's
@@ -55,6 +56,11 @@ export LC_ALL=C   # one sort order for sort, comm and diff
 HERE="$(cd "$(dirname "$0")" && pwd)"; REPO="$(cd "$HERE/../.." && pwd)"
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}
 . "$REPO/tests/lib/isolated_guard.sh"
+# every exit prints exactly one RESULT line (the backend specialist on #284, NN-11): until this run has databases to
+# clean (finish(), below, replaces this trap), any exit (a wrong switch, an order that is not usable, the isolation guard)
+# prints RESULT: FAILED, or the result already reached
+FINAL=""; early_exit() { local rc=$?; echo "RESULT: ${FINAL:-FAILED}"; exit $rc; }
+trap early_exit EXIT; trap 'exit 130' INT TERM
 KEEP_GOING=0
 for a in "$@"; do case "$a" in --keep-going) KEEP_GOING=1;; *) echo "usage: $0 [--keep-going]" >&2; exit 2;; esac; done
 SQL=${ZRR_SQL:-$REPO/sql}; ORDER=${ZRR_ORDER:-$REPO/docs/admin/deploy-order.txt}
@@ -205,7 +211,7 @@ finish() {
   # list, on exit too); nothing here drops a database by name pattern, which could be another run's (CodeAnt P2 on #284)
   rm -rf "$TMP"
   if [ $bad = 1 ]; then echo "RESULT: FAILED (cleanup: a database this run made is still there)"; exit 1; fi
-  [ -n "${FINAL:-}" ] && echo "RESULT: $FINAL"
+  echo "RESULT: ${FINAL:-FAILED}"   # exactly one RESULT line on every exit, a refusal before any result too
   exit $rc
 }
 TMP=$(mktemp -d); trap finish EXIT; trap 'exit 130' INT TERM
@@ -485,31 +491,53 @@ fi
 # what a rollback keeps on purpose, declared in the order file ("keeps:", with its reason; DB-4: a rollback never deletes
 # data): a table (with its columns, constraints, indexes, policies, its enabled triggers, its foreign keys' enabled
 # internal triggers on either table, the comments on it and its parts, and the sequences it owns) or one column (with
-# its comment), each exactly as that file's apply left it (a kept item the rollback changed is reported),
-# public schema. Only those items are left out of the comparisons, and each is reported (KEPT); everything else must be
-# exact. A file's keeps apply to its own rollback's comparison only (CodeAnt P2 on #284: a newer file's keep never hides
-# an older file's leftover); the items it did keep then go to the known items, so an older file is not blamed for them,
-# and the whole-run comparison uses every file's keeps ($TMP/keep_pat)
-: > "$TMP/keep_pat"
-add_keeps() { # file: its patterns to $TMP/keep_pat.<file> and to the whole run's $TMP/keep_pat
-  local o t c
+# its comment). A kept item the file's apply created is expected exactly as that apply left it; a kept item that existed
+# before the apply (a table or column already there) is expected exactly as it was before the apply, except for the
+# declared renames and only the lines those renames touch (the coordinator's ruling on #284, after the tenant
+# specialist's probe G: keeping a table never lets its rollback leave row security off, a grant, or a policy the apply
+# added; QA-5, DB-4, SEC-8). A kept item the rollback changed is reported, public schema. Only those items are left out
+# of the plain comparisons, and each is reported (KEPT); everything else must be exact. A file's keeps apply to its own
+# rollback's comparison only (CodeAnt P2 on #284: a newer file's keep never hides an older file's leftover); the items
+# it did keep then go to the known items, so an older file is not blamed for them, and the whole-run comparison uses
+# every file's keeps ($TMP/keep_strip, $TMP/keep_touched)
+: > "$TMP/keep_strip"; : > "$TMP/keep_touched"
+add_keeps() { # file: its patterns to $TMP/keep_pat.<file>, those of items that existed before its apply also to
+  # $TMP/keep_pre.<file>, and what the whole-run comparison leaves out to $TMP/keep_strip
+  local o t c pre
+  : > "$TMP/keep_pat.$1"; : > "$TMP/keep_pre.$1"
   for o in ${KEEPS[$1]//,/ }; do
-    if [[ "$o" == *.* ]]; then t=${o%%.*}; c=${o#*.}; printf '%s\n' "^> c\|public\.$t\.$c\|" "^> m\|column $c of table (public\.)?$t\|"
-    else t=$o; printf '%s\n' "^> r\|public\.$t\|" "^> c\|public\.$t\." "^> k\|(public\.)?$t\." \
+    if [[ "$o" == *.* ]]; then t=${o%%.*}; c=${o#*.}; grep -q "^c|public\.$t\.$c|" "$TMP/before.$1" && pre=1 || pre=0
+      printf '%s\n' "^> c\|public\.$t\.$c\|" "^> m\|column $c of table (public\.)?$t\|"
+    else t=$o; grep -q "^r|public\.$t|" "$TMP/before.$1" && pre=1 || pre=0
+      printf '%s\n' "^> r\|public\.$t\|" "^> c\|public\.$t\." "^> k\|(public\.)?$t\." \
       "^> i\|.* ON public\.$t USING " "^> p\|public\.$t\." "^> t\|(public\.)?$t\..*\|O$" \
       "^> r\|[^|]*\|S\|.*\|owned_by=(public\.)?$t\.[^|]*$" "^> s\|.*\|owned_by=(public\.)?$t\.[^|]*$" \
       "^> T\|(public\.)?$t\|.*\|O$" "^> T\|[^|]*\|(public\.)?$t\..*\|O$" \
       "^> m\|table (public\.)?$t\|" "^> m\|[a-z]+ .* (of|on) table (public\.)?$t\|"
-    fi
-  done > "$TMP/keep_pat.$1"
-  cat "$TMP/keep_pat.$1" >> "$TMP/keep_pat"
+    fi > "$TMP/kp"
+    cat "$TMP/kp" >> "$TMP/keep_pat.$1"; [ $pre = 1 ] && { cat "$TMP/kp" >> "$TMP/keep_pre.$1"; echo "$o"; }
+  done > "$TMP/keep_pre_names"
+  strip_of "$1" >> "$TMP/keep_strip"
   echo "KEPT $1: ${KEEPS_TEXT[$1]}; ${KEEP_REASON[$1]}"
+  [ -s "$TMP/keep_pre_names" ] && echo "KEPT $1: $(paste -sd, "$TMP/keep_pre_names" | sed 's/,/, /g') existed before the apply, so expected as before it (declared renames only)"
+  return 0
 }
-# a kept object's lines on both sides of a diff ("<" before, ">" after) are left out here: its whole state is checked
-# against the after-apply snapshot, renames applied, in both directions below (CodeAnt on #284: a declared rename on a
-# table that existed before leaves the old column's "<" line, which is expected)
-both() { sed -e 'p' -e 's/^\^> /^< /' "$1"; }
-unkept() { if [ -s "$TMP/keep_pat" ]; then grep -v -E -f <(both "$TMP/keep_pat"); else cat; fi; }
+# what a plain diff leaves out for a file's keeps: a kept item the apply created, on both sides ("<" before, ">" after);
+# a kept item that existed before, only its ">" lines: its "<" lines (as before the apply) stay in the diff and must be
+# there after the rollback, except the exact lines a declared rename touches ($TMP/keep_touched, below). Its ">" lines
+# are checked below against what is expected (the before state, renames applied)
+strip_of() { grep -v -x -F -f "$TMP/keep_pre.$1" "$TMP/keep_pat.$1" | sed -e 'p' -e 's/^\^> /^< /'; cat "$TMP/keep_pre.$1"; }
+touched() { # snapshot renamed patterns 1|2: the lines a declared rename changes (same line, same place in both files),
+  # whose unrenamed form matches the patterns; printed as in the first file (1) or as renamed (2), with "> " in front
+  python3 - "$@" <<'PY'
+import re, sys
+a = open(sys.argv[1]).read().splitlines(); b = open(sys.argv[2]).read().splitlines()
+pats = [re.compile(p) for p in open(sys.argv[3]).read().splitlines() if p]
+for x, y in zip(a, b):
+    if x != y and any(p.search('> ' + x) for p in pats): print('> ' + (x if sys.argv[4] == '1' else y))
+PY
+}
+unkept() { grep -v -E -f <(cat "$TMP/keep_strip"; echo '^$NEVER') | grep -v -x -F -f <(cat "$TMP/keep_touched"; echo '<NEVER>'); }
 # renamed snapshot "t.old>new ...": the snapshot as the declared renames leave it, on every line kind that can name a
 # column (the backend specialist on #284): the column's own line, its comment, the table's other columns' defaults and
 # generation expressions, the kept table's index definitions, constraints, policies, triggers and extended statistics
@@ -573,10 +601,10 @@ for (( i = ${#APPLIED[@]} - 1; i >= 0; i-- )); do
   [ -n "${KEEPS[$n]:-}" ] && add_keeps "$n"
   diff "$TMP/before.$n" "$TMP/rolled.$n" | grep -E '^[<>] ' | sort > "$TMP/now"
   if [ -s "$TMP/keep_pat.$n" ]; then   # this file's own keeps only
-    grep -E -f <(both "$TMP/keep_pat.$n") "$TMP/now" > "$TMP/kept"; grep -v -E -f <(both "$TMP/keep_pat.$n") "$TMP/now" > "$TMP/now2"; mv "$TMP/now2" "$TMP/now"
-    # a kept item is kept exactly as this file's apply left it (the coordinator's rulings on #284; TEN-5, TEN-8, NN-6,
-    # NN-11, DB-4): the kept lines after the rollback must equal the kept lines of the snapshot right after the apply,
-    # in both directions. A kept line that differs or is new (a trigger or foreign key check off, row security off, a
+    grep -E -f <(strip_of "$n") "$TMP/now" > "$TMP/kept"; grep -v -E -f <(strip_of "$n") "$TMP/now" > "$TMP/now2"; mv "$TMP/now2" "$TMP/now"
+    # a kept item the apply created is kept exactly as this file's apply left it, and a kept item that existed before
+    # the apply is restored exactly as it was before it (the coordinator's rulings on #284; TEN-5, TEN-8, NN-6, NN-11,
+    # DB-4, QA-5, SEC-8): the kept lines after the rollback must equal those expected lines, in both directions. A kept line that differs or is new (a trigger or foreign key check off, row security off, a
     # grant added, a policy loosened) and a kept line that is gone (a column, index, policy or grant dropped) are each
     # reported. A declared rename is checked against the after-apply snapshot first: its old column must be there and
     # its new name must not (a rename onto an existing column would replace it); a rename that fails is reported and
@@ -591,12 +619,31 @@ for (( i = ${#APPLIED[@]} - 1; i >= 0; i-- )); do
       else rn="$rn $r"; fi
     done
     if [ -n "$rn" ]; then renamed "$TMP/after.$n" "$rn" > "$TMP/expected.$n"
-      echo "RENAMED $n:${rn//>/ -> } (declared; the kept tables are expected exactly as applied, with only that rename)"
+      echo "RENAMED $n:${rn//>/ -> } (declared; the only change accepted on the kept tables besides what this file created)"
     else cp "$TMP/after.$n" "$TMP/expected.$n"; fi
-    sed 's/^/> /' "$TMP/expected.$n" | grep -E -f "$TMP/keep_pat.$n" | sort -u > "$TMP/keptE"
+    # expected kept lines: an item the apply created, as applied (renames applied); an item that existed before
+    # (keep_pre), as before the apply, except the lines a declared rename touches, which are as applied with the
+    # rename. Those touched lines as before the apply are the only "<" lines of such an item left out of the diff
+    sed 's/^/> /' "$TMP/expected.$n" | grep -E -f <(grep -v -x -F -f "$TMP/keep_pre.$n" "$TMP/keep_pat.$n"; echo '^$NEVER') > "$TMP/keptE"
+    : > "$TMP/keptT"
+    if [ -s "$TMP/keep_pre.$n" ]; then
+      if [ -n "$rn" ]; then renamed "$TMP/before.$n" "$rn" > "$TMP/beforeR.$n"; else cp "$TMP/before.$n" "$TMP/beforeR.$n"; fi
+      touched "$TMP/before.$n" "$TMP/beforeR.$n" "$TMP/keep_pre.$n" 1 | sed 's/^> /< /' > "$TMP/touchedB"
+      sed 's/^/> /' "$TMP/before.$n" | grep -E -f "$TMP/keep_pre.$n" | grep -v -x -F -f <(sed 's/^< /> /' "$TMP/touchedB"; echo '<NEVER>') >> "$TMP/keptE"
+      touched "$TMP/after.$n" "$TMP/expected.$n" "$TMP/keep_pre.$n" 2 > "$TMP/keptT"
+      cat "$TMP/keptT" >> "$TMP/keptE"
+      grep -x -F -f <(cat "$TMP/touchedB"; echo '<NEVER>') "$TMP/now" >> "$TMP/kept"
+      grep -v -x -F -f <(cat "$TMP/touchedB"; echo '<NEVER>') "$TMP/now" > "$TMP/now2"; mv "$TMP/now2" "$TMP/now"
+      cat "$TMP/touchedB" >> "$TMP/keep_touched"
+    fi
+    sort -u "$TMP/keptE" -o "$TMP/keptE"
     sed 's/^/> /' "$TMP/rolled.$n" | grep -E -f "$TMP/keep_pat.$n" | sort -u > "$TMP/keptA"
     comm -13 "$TMP/keptE" "$TMP/keptA" > "$TMP/keptbad"                      # changed or new after the rollback
-    comm -23 "$TMP/keptE" "$TMP/keptA" | sed 's/^> /! /' >> "$TMP/keptbad"   # kept as applied, gone after the rollback
+    # expected, gone after the rollback: a line of an item that existed before is already in the diff as "<" (as before
+    # the apply), so only the apply's own expected lines are added here
+    comm -23 "$TMP/keptE" "$TMP/keptA" > "$TMP/keptM"
+    { grep -E -f <(grep -v -x -F -f "$TMP/keep_pre.$n" "$TMP/keep_pat.$n"; echo '^$NEVER') "$TMP/keptM"
+      grep -x -F -f <(cat "$TMP/keptT"; echo '<NEVER>') "$TMP/keptM"; } | sort -u | sed 's/^> /! /' >> "$TMP/keptbad"
     if [ -s "$TMP/keptbad" ]; then
       grep -v -x -F -f "$TMP/keptbad" "$TMP/kept" > "$TMP/kept2"; mv "$TMP/kept2" "$TMP/kept"
       sort "$TMP/now" "$TMP/keptbad" -o "$TMP/now"

@@ -25,10 +25,18 @@ own_drop() { # name: only the very database own_make recorded
   "${P0[@]}" -c "drop database \"$1\" with (force)" > /dev/null; }
 
 rehearse() { # case, then extra arguments; leaves the output in $OUT and the exit code in $CODE
-  local fx="$HERE/fixtures/$1"; shift
+  local fx="$HERE/fixtures/$1" fxcase=$1; shift
   ZRR_SQL="$fx/migrations" ZRR_ORDER="$fx/order.txt" ZRR_BEFORE_BASELINE="$fx/before-baseline.txt" ZRR_BASE=empty ZRR_SECURITY=0 \
     "$HERE/run.sh" "$@" > "$OUT" 2>&1
   CODE=$?
+  one_result "the $fxcase case"
+}
+# every exit path of run.sh prints exactly one RESULT line (the backend specialist on #284, NN-11, QA-3): checked after
+# every rehearse case and on the early exits below; a run with none or two is reported by name
+RCASES=0; RMISS=0
+one_result() { # what: $OUT must hold exactly one RESULT line
+  local nres; nres=$(grep -c '^RESULT: ' "$OUT"); RCASES=$((RCASES + 1))
+  [ "$nres" = 1 ] || { RMISS=$((RMISS + 1)); bad "result line: $1 printed $nres RESULT lines, not exactly one (exit $CODE)"; }
 }
 has() { grep -Fq -- "$1" "$OUT"; }
 # every database this run named (its run id is printed first) is gone afterwards
@@ -76,7 +84,7 @@ if [ "$CODE" = 1 ] \
    && has "FAIL order: zrrfx_ghost is listed but has no file" \
    && has "FAIL order: zrrfx_old is before the baseline (in before-baseline.txt)" \
    && has "FAIL order: zrrfx_three: a skip needs a reason" \
-   && has "FAIL order: zrrfx_one: a keep needs a reason"; then
+   && has "FAIL order: zrrfx_one: a keep needs a reason" && [ "$(grep -c '^RESULT: ' "$OUT")" = 1 ] && has "RESULT: FAILED"; then
   ok "order check: missing, duplicate, applied, unknown, before-baseline, reasonless skip and keep each reported"
 else bad "order problems not all reported (exit $CODE)"; show order_problems; fi
 if grep -q "^created database " "$OUT"; then bad "order check: a database was created before the order was checked"; show order_problems
@@ -272,7 +280,8 @@ for bad_env in "ZRR_SECURITY=treu" "ZRR_SECURITY=" "ZRR_BASE=Empty" "ZRR_SQL=$HE
                "ZRR_BEFORE_BASELINE=$HERE/fixtures/no_such_before.txt" "ZRR_MANIFEST=$HERE/fixtures/no_such_manifest" "ZRR_SECURITY_SUITE=$HERE/fixtures/no_such_suite.sh"; do
   out3=$(env ZRR_SQL="$HERE/fixtures/clean/migrations" ZRR_ORDER="$HERE/fixtures/clean/order.txt" ZRR_BEFORE_BASELINE="$HERE/fixtures/clean/before-baseline.txt" \
              ZRR_BASE=empty ZRR_SECURITY=0 "$bad_env" "$HERE/run.sh" 2>&1); c3=$?
-  if [ "$c3" = 2 ] && ! grep -q "^run id:\|^created database\|RESULT: PASSED" <<< "$out3"; then ok "switches: $bad_env is refused before anything runs"
+  if [ "$c3" = 2 ] && ! grep -q "^run id:\|^created database\|RESULT: PASSED" <<< "$out3" && [ "$(grep -c '^RESULT: FAILED$' <<< "$out3")" = 1 ] \
+     && [ "$(grep -c '^RESULT: ' <<< "$out3")" = 1 ]; then ok "switches: $bad_env is refused before anything runs, with one RESULT: FAILED"
   else bad "switches: $bad_env was accepted (exit $c3): $(head -2 <<< "$out3")"; fi
 done
 # the security suite never drops a database it didn't make: a copy target that already exists (another run's, a reused
@@ -585,6 +594,23 @@ if [ "$CODE" = 1 ] && has "PASS zrrfx_krp_ok: rollback exact" && has "FAIL zrrfx
   ok "keeps: a declared rename on a table that existed before passes; an extra grant on it is reported"
 else bad "keeps: a declared rename on a pre-existing table was misjudged (exit $CODE)"; show kept_rename_pre; fi
 cleaned "kept rename on a pre-existing table"
+# a table that existed before the file and is declared kept must come back as it was before the apply, not as the apply
+# left it (the tenant specialist's probe G on #284; QA-5, DB-4, SEC-8): row security turned off with a grant to anon, and
+# an allow-everything policy the file adds, are each reported though the table is kept
+rehearse kept_pre_weakened --keep-going
+if [ "$CODE" = 1 ] && has "FAIL zrrfx_kpw_loose: rollback not exact" && has "rls=false" && has "anon=r/postgres" \
+   && has "FAIL zrrfx_kpw_pol: rollback not exact" && has "zrrkpw_all" && ! has "RESULT: PASSED"; then
+  ok "keeps: a kept table that existed before must be restored as before the apply (row security, grant, new policy reported)"
+else bad "keeps: a loosened pre-existing kept table passed as exact (exit $CODE)"; show kept_pre_weakened; fi
+cleaned "kept pre-existing table loosened"
+# the same, from the backend specialist's probe on #284: the apply drops the pre-existing kept table's policy, turns its
+# row security off and adds an index; each is reported (the policy as before the apply, gone after the rollback)
+rehearse kept_pre_policy_dropped
+if [ "$CODE" = 1 ] && has "FAIL zrrfx_kpd_weak: rollback not exact" && has "- p|public.zrrkpd_t.zrrkpd_p|" && has "rls=false" \
+   && has "zrrkpd_i" && ! has "RESULT: PASSED"; then
+  ok "keeps: a pre-existing kept table whose policy is dropped, row security turned off and index added is reported"
+else bad "keeps: a pre-existing kept table that lost its policy passed as exact (exit $CODE)"; show kept_pre_policy_dropped; fi
+cleaned "kept pre-existing table lost its policy"
 # the Supabase roles' comments (a lines): never changed by a test (they are server wide, conduct 19), so the read is
 # checked read only: each role's line carries the md5 of its comment, or nothing when it has none
 ROLEC=$(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -d postgres -f "$HERE/schema.sql" 2>/dev/null | grep -E '^a\|[a-z_]+\|super=' | sed -E 's/^a\|([a-z_]+)\|.*\|comment=([0-9a-f]*)$/\1=\2/' | LC_ALL=C sort | tr '\n' ' ')
@@ -648,4 +674,5 @@ ZPG_HOST=127.0.0.1 rehearse clean
 if [ "$CODE" = 1 ] && has "REFUSED" && ! grep -q "^created database " "$OUT"; then ok "guard: a network host is refused, nothing created"
 else bad "guard did not refuse a network host (exit $CODE)"; show guard; fi
 
+[ "$RMISS" = 0 ] && ok "result line: each of the $RCASES rehearse runs printed exactly one RESULT line"
 echo; echo "$passes passed, $fails failed"; [ "$fails" = 0 ]
