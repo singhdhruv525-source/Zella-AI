@@ -31,7 +31,9 @@
 -- Who can do what after it: the server runs the check and the log; platform admins read and lift as above; nobody
 -- else reads or writes either table.
 -- Guarded: zella_log_outbound_sms must be sql/zella_texting_sender.sql's version (archived for the rollback) or this
--- file's; new functions absent or this file's. Otherwise VERSION_MISMATCH and nothing changes. Safe to run twice.
+-- file's; new functions absent or this file's. Owner decision D-258 (7 Dec 2026): #727 (sql/zella_sms_stop_line.sql)
+-- goes first, so it may also be #727's on the sender's (e0da1b39); exact pairs, it becomes d44ad95c, exactly what #727
+-- makes of this file's own version (made by exact edits, checked), so the log keeps the stop line whole. Otherwise VERSION_MISMATCH and nothing changes. Safe to run twice.
 -- Needs the owner's approval before it is applied, after sql/zella_texting_sender.sql.
 -- Verify: select count(*) from public.sms_range_holds where status = 'held';
 -- Rollback: sql/rollback/zella_texting_range_guard_rollback.sql. Tests: tests/texting_sender/run.sh.
@@ -46,11 +48,18 @@ begin
     raise exception 'VERSION_MISMATCH: something this file needs is missing (apply sql/zella_texting_sender.sql first)';
   end if;
   d := pg_get_functiondef('public.zella_log_outbound_sms(uuid,uuid,text,text,text,text,text,jsonb)'::regprocedure);
-  if md5(d) = 'd4822732a8572cb7b921278f3398c90f' then        -- sql/zella_texting_sender.sql's version: archive it
+  -- exact pairs (owner decision D-258, 7 Dec 2026): sql/zella_texting_sender.sql's version d4822732 becomes 38ed4d6c, and
+  -- #727's on it (sql/zella_sms_stop_line.sql, e0da1b39) becomes d44ad95c, exactly what #727 makes of this file's own
+  -- version, so the log's stop line fit stays; either found version is archived for the rollback
+  if md5(d) in ('d4822732a8572cb7b921278f3398c90f', 'e0da1b39d78d6334df92c52c1cdb7467') then
+    if exists (select 1 from public.zella_function_archive a where a.migration = 'zella_texting_range_guard'
+                 and a.signature = 'public.zella_log_outbound_sms(uuid,uuid,text,text,text,text,text,jsonb)' and a.definition_md5 <> md5(d)) then
+      raise exception 'VERSION_MISMATCH: zella_function_archive holds another version of zella_log_outbound_sms for this file; nothing changed';
+    end if;
     insert into public.zella_function_archive (migration, signature, definition, definition_md5)
     values ('zella_texting_range_guard', 'public.zella_log_outbound_sms(uuid,uuid,text,text,text,text,text,jsonb)', d, md5(d))
     on conflict (migration, signature) do nothing;
-  elsif md5(d) <> '38ed4d6c3e7392c555172d4cfcc7f5e0' then
+  elsif md5(d) not in ('38ed4d6c3e7392c555172d4cfcc7f5e0', 'd44ad95c09b3895f34601b5c265dae78') then
     raise exception 'VERSION_MISMATCH: zella_log_outbound_sms is not a version this file was written for';
   end if;
   for f in select * from (values
@@ -62,6 +71,43 @@ begin
       raise exception 'VERSION_MISMATCH: a different % already exists', f.sig;
     end if;
   end loop;
+end $$;
+
+-- owner decision D-258: on #727's version (e0da1b39) this file's change is made by exact edits (the same change as its
+-- full version below: the range check after the sender check), kept aside and put in place after the full version, then
+-- checked (d44ad95c), all in this one transaction; already this file's result on #727's: kept as it is
+create temp table zella_texting_range_guard_keep (sig text primary key, def text not null, want text not null) on commit drop;
+do $$
+declare s constant text := 'public.zella_log_outbound_sms(uuid,uuid,text,text,text,text,text,jsonb)'; d text; e jsonb;
+  edits constant jsonb := jsonb_build_array(
+         jsonb_build_array($o1$declare r public.sms_messages; v_sender jsonb; v_why text;
+$o1$::text, $n1$declare r public.sms_messages; v_sender jsonb; v_why text; v_guard jsonb;
+$n1$::text),
+         jsonb_build_array($o2$      end if;
+    end if;
+$o2$::text, $n2$      end if;
+      /* zella_texting_range_guard: a paused number range holds the text (D8) */
+      v_guard := public.zella_sms_range_check(p_to);
+      if (v_guard ->> 'held')::boolean then
+        perform public.zella_text_item_finish(p_business_id, p_meta, true, 'texting_range_paused');
+        return jsonb_build_object('id', null, 'duplicate', true, 'status', 'held', 'held', true, 'reason', 'texting_range_paused');
+      end if;
+    end if;
+$n2$::text));
+begin
+  d := pg_get_functiondef(s::regprocedure);
+  if md5(d) = 'd44ad95c09b3895f34601b5c265dae78' then
+    insert into zella_texting_range_guard_keep values (s, d, md5(d));
+  elsif md5(d) = 'e0da1b39d78d6334df92c52c1cdb7467' then
+    for e in select * from jsonb_array_elements(edits) loop
+      if (length(d) - length(replace(d, e ->> 0, ''))) / length(e ->> 0) <> 1 then
+        raise exception 'VERSION_MISMATCH: % does not have a part this file changes exactly once', s;
+      end if;
+      d := replace(d, e ->> 0, e ->> 1);
+    end loop;
+    if md5(d) <> 'd44ad95c09b3895f34601b5c265dae78' then raise exception 'VERSION_MISMATCH: % would not become this file''s version; nothing changed', s; end if;
+    insert into zella_texting_range_guard_keep values (s, d, md5(d));
+  end if;
 end $$;
 
 create table if not exists public.sms_range_counters (
@@ -235,5 +281,16 @@ grant execute on function public.zella_sms_range_check(text) to service_role;
 grant execute on function public.zella_log_outbound_sms(uuid, uuid, text, text, text, text, text, jsonb) to service_role;
 grant execute on function public.zella_admin_sms_range_holds(text, integer, integer) to authenticated, service_role;
 grant execute on function public.zella_admin_lift_sms_range_hold(uuid, text) to authenticated, service_role;
+
+do $$   -- owner decision D-258: the version kept aside above goes in place of the full version, checked (grants are kept)
+declare r record;
+begin
+  for r in select * from zella_texting_range_guard_keep loop
+    execute r.def;
+    if md5(pg_get_functiondef(r.sig::regprocedure)) <> r.want then
+      raise exception 'VERSION_MISMATCH: % did not become this file''s version; nothing changed', r.sig;
+    end if;
+  end loop;
+end $$;
 
 commit;

@@ -238,6 +238,13 @@ run before the one it needs (`VERSION_MISMATCH`). The sender file needs `sql/zel
 text (`zella_admin_set_texting_registration`): from step 2 on, a business without an own active number and an
 approved registration has its customer texts skipped with the reason. Rollback newest first; the rollbacks refuse out
 of order. Details: `docs/admin/TEXTING_SENDER.md`.
+With #727 (`sql/zella_sms_stop_line.sql`) applied first (owner decision D-258, 7 Dec 2026), `sql/zella_texting_range_guard.sql`
+also accepts #727's `zella_log_outbound_sms` on the sender's (`e0da1b39`), as an exact pair: it becomes `d44ad95c`,
+exactly what #727 makes of the range guard's own version, so the log keeps the stop line whole. On it the change is made
+by exact edits and checked; the found version is archived, and the rollback puts it back (md5 checked against its pair).
+#727's and the sender's rollbacks refuse while it sits on top; with #727 applied on top of it, its own rollback refuses
+until #727 is rolled back. `sql/zella_texting_inbound.sql` doesn't change this function and still applies after it.
+Tests: `tests/texting_sender/range_guard_after_stop_line.sh`.
 
 ## STOP to the shared texting number (owner decision D-178, 5 Dec 2026)
 

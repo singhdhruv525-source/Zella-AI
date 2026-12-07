@@ -1,5 +1,5 @@
 -- Undoes sql/zella_texting_range_guard.sql exactly: restores zella_log_outbound_sms to sql/zella_texting_sender.sql's
--- version (from zella_function_archive), drops the four functions and sms_range_counters (counts only). sms_range_holds
+-- version, or #727's on it when #727 came first (owner decision D-258; exact pairs; from zella_function_archive), drops the four functions and sms_range_counters (counts only). sms_range_holds
 -- is dropped when empty; when it holds records (pauses and who lifted them) it is kept with them, out of use. Texts
 -- held by a pause go back to normal sending on their next claim. Refuses (ROLLBACK_DRIFT) if any function isn't exactly
 -- that file's version, or if zella_log_outbound_sms is still this file's version and the archived original is missing
@@ -8,7 +8,7 @@
 -- applied after. Safe to run twice.
 begin;
 do $$
-declare f record; p regprocedure; a record; v_mine boolean;
+declare f record; p regprocedure; a record; v_mine boolean; v_found text;
 begin
   for f in select * from (values
       ('public.zella_sms_range(text)', '460b52e9a7ce4ae7b2713070bd14b670'),
@@ -21,24 +21,30 @@ begin
     end if;
   end loop;
   p := to_regprocedure('public.zella_log_outbound_sms(uuid,uuid,text,text,text,text,text,jsonb)');
-  if p is not null and md5(pg_get_functiondef(p)) not in ('38ed4d6c3e7392c555172d4cfcc7f5e0', 'd4822732a8572cb7b921278f3398c90f', 'cd8574c3645cfd3137b0641806a3ae2c') then
+  if p is not null and md5(pg_get_functiondef(p)) not in ('38ed4d6c3e7392c555172d4cfcc7f5e0', 'd4822732a8572cb7b921278f3398c90f', 'cd8574c3645cfd3137b0641806a3ae2c',
+                                                          'd44ad95c09b3895f34601b5c265dae78', 'e0da1b39d78d6334df92c52c1cdb7467') then
     raise exception 'ROLLBACK_DRIFT: public.zella_log_outbound_sms has changed since this migration';
   end if;
-  -- still this file's version: the archived original (sql/zella_texting_sender.sql's) must be there before anything changes
-  v_mine := p is not null and md5(pg_get_functiondef(p)) = '38ed4d6c3e7392c555172d4cfcc7f5e0';
+  -- still this file's version: the archived original must be there before anything changes, as an exact pair (owner
+  -- decision D-258): 38ed4d6c was made from the sender's d4822732, d44ad95c from #727's e0da1b39
+  v_mine := p is not null and md5(pg_get_functiondef(p)) in ('38ed4d6c3e7392c555172d4cfcc7f5e0', 'd44ad95c09b3895f34601b5c265dae78');
+  v_found := case when v_mine and md5(pg_get_functiondef(p)) = 'd44ad95c09b3895f34601b5c265dae78' then 'e0da1b39d78d6334df92c52c1cdb7467' else 'd4822732a8572cb7b921278f3398c90f' end;
   if v_mine and to_regclass('public.zella_function_archive') is null then
     raise exception 'ROLLBACK_DRIFT: zella_function_archive is missing, so zella_log_outbound_sms can''t be restored; nothing changed';
   end if;
   if v_mine then
     if not exists (select 1 from public.zella_function_archive where migration = 'zella_texting_range_guard'
                      and signature = 'public.zella_log_outbound_sms(uuid,uuid,text,text,text,text,text,jsonb)'
-                     and definition_md5 = 'd4822732a8572cb7b921278f3398c90f' and md5(definition) = definition_md5) then
+                     and definition_md5 = v_found and md5(definition) = definition_md5) then
       raise exception 'ROLLBACK_DRIFT: the archived zella_log_outbound_sms is missing; nothing changed';
     end if;
   end if;
   if to_regclass('public.zella_function_archive') is not null then
-    for a in select definition from public.zella_function_archive where migration = 'zella_texting_range_guard' loop
+    for a in select signature, definition, definition_md5 from public.zella_function_archive where migration = 'zella_texting_range_guard' loop
       execute a.definition;
+      if md5(pg_get_functiondef(to_regprocedure(a.signature))) <> a.definition_md5 then
+        raise exception 'ROLLBACK_DRIFT: % did not come back exactly', a.signature;
+      end if;
     end loop;
     delete from public.zella_function_archive where migration = 'zella_texting_range_guard';
   end if;
