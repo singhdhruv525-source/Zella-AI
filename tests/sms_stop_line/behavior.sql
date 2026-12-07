@@ -508,6 +508,13 @@ select pg_temp.check(pg_temp.as_user('05700000-0000-0000-0000-0000000000e1',
 -- this test's own transaction (rolled back) so the render is reached
 create or replace function public.zella_message_gate(p_business_id uuid, p_channel text, p_template_key text) returns jsonb language sql as $s$ select '{"allow": true}'::jsonb $s$;
 create or replace function public.zella_can_contact(p_business_id uuid, p_customer_id uuid, p_channel text, p_purpose text default 'transactional') returns boolean language sql as $s$ select true $s$;
+-- on sql/zella_texting_sender.sql's zella_prepare_sms (the backend specialist on #727) a text needs the business's own
+-- registered number: stubbed the same way, with a fake one (SEC-4), only where that version is in place
+do $s$ begin
+  if to_regprocedure('public.zella_text_sender(uuid)') is not null then
+    execute $f$create or replace function public.zella_text_sender(p_business_id uuid) returns jsonb language sql as $b$ select jsonb_build_object('from', '+15555550100') $b$$f$;
+  end if;
+end $s$;
 insert into public.message_templates (business_id, key, channel, purpose, locale, body) values
   ('05700000-0000-0000-0000-0000000000a1', 'appointment_confirmation', 'sms', 'transactional', 'en-US',
    repeat('f', 700) || ' {{v1}} {{v2}} {{v3}} {{v4}} {{v5}}. Reply STOP to opt out.');

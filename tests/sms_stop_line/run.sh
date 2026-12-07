@@ -11,6 +11,7 @@
 #   - the shared keyed hash (sql/zella_contact_key.sql, owner D-249): this file refuses without it or with another
 #     version; it applies twice; it refuses an existing helper that isn't its own; its rollback refuses while a function
 #     still calls it, keeps one it found, and drops one it made, exactly;
+#   - zella_prepare_sms's contact window and texting sender versions: apply, behavior, exact rollback;
 #   - the failed payment stop (#676) in either order: its list keeps its rows and this table's, and the rollback removes
 #     only this file's row.
 #   ZTEST_DB (default zsst_$$) and ZPG_TEMPLATE (default zlive) choose the names; every database made here is dropped.
@@ -255,6 +256,30 @@ for order in "payment stop first" "this file first"; do
     && ok "$order: both apply, and the payment stop's list holds its rows and this table's" || bad "$order: chain [$r] row [$row] others [$others]"
   [ "$(err "$V" "$R")" = "" ] && [ "$(q "$V" "select count(*) from public.payment_stop_tables")" = "$others" ] \
     && ok "$order: the rollback removes only this file's row; #676's list stays" || bad "$order: rollback with the payment stop: $(err "$V" "$R")"
+  "${P[@]}" -d postgres -c "drop database if exists \"$V\" with (force)" > /dev/null
+done
+
+# the file on zella_prepare_sms's two other accepted versions (the backend specialist on #727, QA-3), each built in the
+# messaging safety order (docs/admin/DEPLOY_ORDER.md): up to contact window (b2189a11), and on to the texting sender
+# (9e02db2e). On each the file applies to its own result (57a87a76, b99cfa39), the behavior passes (the stop line, the
+# fit, the placeholder refusal and the rest), and the rollback restores that version and the structure exactly
+MSO="zella_admin_access_safety zella_live_switches zella_customer_timezone zella_reminder_times zella_usage_month zella_contact_window"
+PSQ="select md5(pg_get_functiondef('public.zella_prepare_sms(uuid,uuid,text,jsonb,text)'::regprocedure))"
+for st in "contact window|cw|$MSO|b2189a1192db5b1148e99993408e9c6f|57a87a76d551898afe5d6c8c6ade47e0" \
+          "texting sender|ts|$MSO zella_texting_registration zella_texting_sender|9e02db2e835824ad6748e66d8293de95|b99cfa39e0e6d52c9ce7103d8734fb15"; do
+  IFS='|' read -r label sfx files from to <<< "$st"
+  V="${DB}_m$sfx"; fresh "$V" || continue
+  pre=(); for f in $files; do pre+=("$REPO/sql/$f.sql"); done
+  r=$(chain "$V" "${pre[@]}" "$H"); ps=$(q "$V" "$PSQ"); b=$(fp "$V")
+  if [ -n "$r" ] || [ "$ps" != "$from" ]; then bad "$label: the chain [$r] gave zella_prepare_sms $ps, not $from"
+  else
+    [ "$(err "$V" "$M")" = "" ] && [ "$(q "$V" "$PSQ")" = "$to" ] \
+      && ok "$label: the file applies on its zella_prepare_sms ($from to $to)" || bad "$label: apply: $(err "$V" "$M") $(q "$V" "$PSQ")"
+    case "$(behavior "$V")" in "ALL PASSED") ok "$label: behavior passes ($("${P[@]}" -d "$V" -f "$HERE/behavior.sql" 2>&1 | grep -c '^PASS ') checks: the stop line, the fit, the placeholder refusal)";;
+      *) bad "$label: behavior: $(behavior "$V")";; esac
+    [ "$(err "$V" "$R")" = "" ] && [ "$(q "$V" "$PSQ")" = "$from" ] && [ "$(fp "$V")" = "$b" ] \
+      && ok "$label: the rollback restores its zella_prepare_sms ($from) and the structure exactly" || bad "$label: rollback: $(err "$V" "$R") $(q "$V" "$PSQ")"
+  fi
   "${P[@]}" -d postgres -c "drop database if exists \"$V\" with (force)" > /dev/null
 done
 
