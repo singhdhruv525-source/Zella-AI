@@ -4,7 +4,7 @@ The single source for every owner decision (D-1 onward). Each decision is record
 builds it (`docs/ARCHITECTURE.md` decisions table and §23, `docs/MEMORY.md`, `docs/PRODUCT.md` where behavior
 changes), and as a row here. A decision whose pull request is closed unmerged is not lost: it stays in this log.
 
-Last checked: 5 Dec 2026, against main, every remote branch and the owner's own messages. Main writes one-digit
+Last checked: 7 Dec 2026 for D-235 to D-251 (5 Dec 2026 for the rest), against main, every remote branch and the owner's own messages. Main writes one-digit
 numbers as D-01 to D-09; they are the same decisions as D-1 to D-9 here.
 
 **How to add one:** take the next free number (check this file and every open branch first), add a row and a
@@ -253,6 +253,23 @@ Not found (no record anywhere).
 | [D-232](#d-232) | 6 Dec 2026 | Decided | Late details for an erased customer are thrown away | [#690](https://github.com/singhdhruv525-source/Zella-AI/pull/690) (open), [#696](https://github.com/singhdhruv525-source/Zella-AI/pull/696) (open) |
 | [D-233](#d-233) | 6 Dec 2026 | Decided (applied unless the owner objects) | Port-out PIN: never kept readable; the owner hands it over | [#280](https://github.com/singhdhruv525-source/Zella-AI/pull/280) (open) |
 | [D-234](#d-234) | 6 Dec 2026 | Decided (applied unless the owner objects) | Number move consent counts only after the stop | [#273](https://github.com/singhdhruv525-source/Zella-AI/pull/273) (open) |
+| [D-235](#d-235) | 6 Dec 2026 | Decided | Two customers sharing one phone each get their own callback | [#725](https://github.com/singhdhruv525-source/Zella-AI/pull/725) (merged) |
+| [D-236](#d-236) | 6 Dec 2026 | Decided | An unknown caller's messages merge only when the same caller ID shows them | [#725](https://github.com/singhdhruv525-source/Zella-AI/pull/725) (merged) |
+| [D-237](#d-237) | 6 Dec 2026 | Decided | A lead form matching an existing customer makes a new lead and a duplicate review | [#726](https://github.com/singhdhruv525-source/Zella-AI/pull/726) (open) |
+| [D-238](#d-238) | 6 Dec 2026 | Decided | One-time backfill marks old unlinked callbacks unverified, only with owner approval | [#725](https://github.com/singhdhruv525-source/Zella-AI/pull/725) (merged), `sql/zella_callback_customer_backfill.sql` (not applied) |
+| [D-239](#d-239) | 6 Dec 2026 | Decided | A number staff typed into a callback counts as trusted | [#725](https://github.com/singhdhruv525-source/Zella-AI/pull/725) (merged) |
+| [D-240](#d-240) | 6 Dec 2026 | Decided | No automatic contact for a matched lead-form lead until staff check | [#726](https://github.com/singhdhruv525-source/Zella-AI/pull/726) (open) |
+| [D-241](#d-241) | 6 Dec 2026 | Decided | Lead-form consent is kept as evidence and counts only after staff confirm | [#726](https://github.com/singhdhruv525-source/Zella-AI/pull/726) (open) |
+| [D-242](#d-242) | 6 Dec 2026 | Decided | Resolving an unknown reminder replans for the booking's current time | [#677](https://github.com/singhdhruv525-source/Zella-AI/pull/677) (merged) |
+| [D-243](#d-243) | 6 Dec 2026 | Decided | Lead-form opt-in is recorded once a staff-or-above member confirms the match | [#726](https://github.com/singhdhruv525-source/Zella-AI/pull/726) (open) |
+| [D-244](#d-244) | 6 Dec 2026 | Decided (amended the same day) | After a lead-form match is confirmed, staff call; the AI calls only when the owner is the only member | [#726](https://github.com/singhdhruv525-source/Zella-AI/pull/726) (open) |
+| [D-245](#d-245) | 6 Dec 2026 | Decided (save refusal replaced by D-250) | Every text tells people how to stop | [#727](https://github.com/singhdhruv525-source/Zella-AI/pull/727) (open) |
+| [D-246](#d-246) | 6 Dec 2026 | Decided (not built yet) | A Zella Voice admin may resolve a lead-form review through support, with no opt-in and no callback | not built; [#726](https://github.com/singhdhruv525-source/Zella-AI/pull/726) (open) refuses non-members |
+| [D-247](#d-247) | 6 Dec 2026 | Decided | A customer merge never undoes an opt-out | [#728](https://github.com/singhdhruv525-source/Zella-AI/pull/728) (open) |
+| [D-248](#d-248) | 6 Dec 2026 | Decided | Staff words for lead-form tasks, notifications and alerts (Version A) | [#726](https://github.com/singhdhruv525-source/Zella-AI/pull/726) (open) |
+| [D-249](#d-249) | 7 Dec 2026 | Decided | One vault secret key for phone-derived hashes | [#726](https://github.com/singhdhruv525-source/Zella-AI/pull/726) (open), [#727](https://github.com/singhdhruv525-source/Zella-AI/pull/727) (open) |
+| [D-250](#d-250) | 7 Dec 2026 | Decided | Only the exact standard stop line counts; it is added at send time if missing | [#727](https://github.com/singhdhruv525-source/Zella-AI/pull/727) (open) |
+| [D-251](#d-251) | 7 Dec 2026 | Decided (rule change proposed: `AI-22`, `BIL-8`) | Language follows the customer, not per-language templates or a business setting | [#727](https://github.com/singhdhruv525-source/Zella-AI/pull/727) (open); this log's pull request proposes the rule text |
 
 ## Each decision
 
@@ -1192,6 +1209,81 @@ This number was never given to a decision. _(Not used; none)_
 
 **Number move consent counts only after the stop.** After a business stops a number move (D-93), consent for a new move counts only if it is given after the stop. This is the main session's safer default after the owner didn't follow the question; it is applied unless the owner objects. Refines D-93. _(6 Dec 2026; Decided (applied unless the owner objects); rules: COM-11, SEC-18; [#273](https://github.com/singhdhruv525-source/Zella-AI/pull/273) (open))_
 
+### D-235
+
+**Two customers sharing one phone each get their own callback.** When two customers share one phone number (a family phone), each gets a callback of their own. A request from one never rewrites or re-points the other's callback; a second request from the same customer still merges into theirs. _(6 Dec 2026; Decided; rules: TEN-4, TEN-5, AI-5; [#725](https://github.com/singhdhruv525-source/Zella-AI/pull/725) (merged), `sql/zella_callback_customer.sql`, not applied)_
+
+### D-236
+
+**An unknown caller's messages merge only when the same caller ID shows them.** Messages and callback requests from a caller who is not a known customer merge only when the same caller ID shows them. A number that was only said, or a request with no call, stays on its own (`callbacks.contact_unverified`). D-239 adds numbers staff typed in. _(6 Dec 2026; Decided; rules: TEN-4, AI-5; [#725](https://github.com/singhdhruv525-source/Zella-AI/pull/725) (merged))_
+
+### D-237
+
+**A lead form matching an existing customer makes a new lead and a duplicate review.** When a website or Meta lead form's typed phone or email matches an existing customer, the system never changes that customer. It makes a new lead with a duplicate review, and any consent is recorded only on the new lead. D-240, D-241 and D-243 add what happens until and after staff check. _(6 Dec 2026; Decided; rules: TEN-4, COM-14, NN-8; [#726](https://github.com/singhdhruv525-source/Zella-AI/pull/726) (open))_
+
+### D-238
+
+**One-time backfill marks old unlinked callbacks unverified.** A one-time backfill marks live callbacks that have no customer, made before the D-235 and D-236 fix, as unverified when their caller ID differs from their number. It runs only with the owner's approval at deploy, with a backup first. _(6 Dec 2026; Decided; rules: DB-5, NN-4, NN-10; [#725](https://github.com/singhdhruv525-source/Zella-AI/pull/725) (merged), `sql/zella_callback_customer_backfill.sql`, not applied)_
+
+### D-239
+
+**A number staff typed into a callback counts as trusted.** A phone number that staff typed into a callback counts as trusted. A later call from that number by a caller who is not a known customer combines into the staff's callback. Extends D-236. _(6 Dec 2026; Decided; rules: TEN-4; [#725](https://github.com/singhdhruv525-source/Zella-AI/pull/725) (merged))_
+
+### D-240
+
+**No automatic contact for a matched lead-form lead until staff check.** A lead form that matches an existing customer gets no automatic call, text or callback until staff have checked the duplicate review. Goes with D-237. _(6 Dec 2026; Decided; rules: COM-14, P4, P5; [#726](https://github.com/singhdhruv525-source/Zella-AI/pull/726) (open))_
+
+### D-241
+
+**Lead-form consent is kept as evidence and counts only after staff confirm.** The consent given on such a form is saved as evidence on the lead. It takes effect only after staff confirm the review. D-243 says how. _(6 Dec 2026; Decided; rules: PRV-6, COM-1, COM-14; [#726](https://github.com/singhdhruv525-source/Zella-AI/pull/726) (open))_
+
+### D-242
+
+**Resolving an unknown reminder replans for the booking's current time.** When a reminder whose send result was lost (status unknown) is resolved, the booking's reminders are planned again for its current time. A booking moved in the meantime never gets an immediate stale text. The owner's words: "make sure this never happens". _(6 Dec 2026; Decided; rules: ARC-4, COM-15, COM-6; [#677](https://github.com/singhdhruv525-source/Zella-AI/pull/677) (merged), `sql/zella_reminder_unknown.sql`, not applied)_
+
+### D-243
+
+**Lead-form opt-in is recorded once a staff-or-above member confirms the match.** When a member allowed to resolve reviews (staff and up) confirms a lead-form match, the form's opt-in is recorded under the business's authority. It is still skipped when the person opted out or asked not to be contacted (`NN-8`). Refines D-241. The owner's words: "Yes, record it". _(6 Dec 2026; Decided; rules: PRV-6, NN-8, TEN-9; [#726](https://github.com/singhdhruv525-source/Zella-AI/pull/726) (open))_
+
+### D-244
+
+**After a lead-form match is confirmed, staff call.** A matched lead-form lead gets no automatic AI callback after staff resolve the review; staff call. Amended by the owner the same day: when the owner is the business's only active member, the AI calls after the match is confirmed (the system new-lead callback), within `COM-3` hours, `COM-4` limits, consent and opt-out. The owner's words: "Staff calls", then "if that business dont have staff so ai will do that" and "Owner is the only member". _(6 Dec 2026; Decided (amended the same day); rules: COM-3, COM-4, COM-14, NN-8; [#726](https://github.com/singhdhruv525-source/Zella-AI/pull/726) (open))_
+
+### D-245
+
+**Every text tells people how to stop.** Every text tells people how to stop. The owner said "Fix both ways": (1) saving any text template without a stop line is refused; (2) as a safety net, "Reply STOP to opt out." (its Spanish equivalent for Spanish) is added at send time to any text missing it. Scope: template texts always; typed Inbox replies at most once per conversation per day; team alert texts are exempt. Part (1) was replaced the next day by D-250: template saves are no longer refused. _(6 Dec 2026; Decided (save refusal replaced by D-250); rules: COM-7, NN-8, REQ-MSG-04; [#727](https://github.com/singhdhruv525-source/Zella-AI/pull/727) (open))_
+
+### D-246
+
+**A Zella Voice admin may resolve a lead-form review through support.** A Zella Voice admin may resolve a lead-form review through support. No opt-in is recorded and no callback is made, and the action is audited. Not built yet: #726 refuses every non-member, and a support resolution path is follow-up work (`TEN-6`). _(6 Dec 2026; Decided (not built yet); rules: TEN-6, SEC-18, NN-8; [#726](https://github.com/singhdhruv525-source/Zella-AI/pull/726) (open))_
+
+### D-247
+
+**A customer merge never undoes an opt-out.** A customer merge never undoes an opt-out (`NN-8`). Any opt-out on either record stays in force on the kept record. _(6 Dec 2026; Decided; rules: NN-8, COM-1; [#728](https://github.com/singhdhruv525-source/Zella-AI/pull/728) (open))_
+
+### D-248
+
+**Staff words for lead-form tasks, notifications and alerts (Version A).** The owner chose Version A for #726's staff words:
+- Task title "Return call requested: <name>"; task body "This customer asked to be called back through your website form. Please call them at your earliest convenience." When kept separate, it adds " The phone number they provided is in the notes." For Meta leads the body says "through your Facebook or Instagram lead form".
+- Notification title "New callback request", body "A customer has requested a call back."
+- Review notifications: title "New lead needs review"; match body "<name>'s details match an existing customer. Please review before contacting them."; held body "<name> previously asked not to be contacted. We have not reached out. Please review."
+- Duplicate task "Possible duplicate: <name>" and held task "Review before contacting: <name>", each with a body; lead notes "Phone provided" and "Email provided" with their endings. The full text of these bodies and endings is on #726; this log does not repeat it.
+- Zella Voice admin alerts "Callback could not be created" and "Unrecognized lead form source". A form from an unknown source is resolved, no task is made, and the team is alerted.
+
+_(6 Dec 2026; Decided; rules: UX-9, UX-10, BRD-2; [#726](https://github.com/singhdhruv525-source/Zella-AI/pull/726) (open))_
+
+### D-249
+
+**One vault secret key for phone-derived hashes.** The owner chose "Add one secret key". #727's daily stop-line record and #726's held-lead key both use a keyed hash (HMAC) with one vault secret, which the owner enters once at deploy. One shared server-only helper serves both (`ARC-7`). If the key is missing, both fail safe: #727 always adds the stop line, and #726 stores a random token with no duplicate check. The owner enters the vault secret before #726 or #727 is applied. _(7 Dec 2026; Decided; rules: SEC-1, NN-2, PRV-7, ARC-7; [#726](https://github.com/singhdhruv525-source/Zella-AI/pull/726) (open), [#727](https://github.com/singhdhruv525-source/Zella-AI/pull/727) (open), `sql/zella_contact_key.sql`)_
+
+### D-250
+
+**Only the exact standard stop line counts; it is added at send time if missing.** The owner chose "Add it automatically". The system no longer tries to detect a business's own STOP wording. A text counts as carrying the stop line only if it contains the exact standard line for its language, word for word. Otherwise the line is added at send time and in the preview. Template saves are not blocked for a missing line. Replaces the stop-wording detection approach and part (1) of D-245. _(7 Dec 2026; Decided; rules: COM-7, NN-8, REQ-MSG-04, REQ-MSG-06; [#727](https://github.com/singhdhruv525-source/Zella-AI/pull/727) (open))_
+
+### D-251
+
+**Language follows the customer.** The owner's words: "Spanish English are not different, they are language model which ai can change according to the customer." Templates are not selected per language; sending and preview keep using the default template. No per-business language setting is built. The exact stop line in either language still counts (D-250). Clarified by the owner the same day: for any business, if a customer speaks Spanish anywhere (chat, call, message), the system adapts to that customer automatically. This conflicts with `AI-22` and the "languages" quantity in `BIL-8`; this log's pull request proposes the new rule text for the owner's approval. A proposed follow-up (not decided): remember each customer's language from their calls and texts, so the AI's replies and the added stop line match it; today #727 adds the English line when none is present. _(7 Dec 2026; Decided (rule change proposed); rules: AI-22, BIL-8, COM-7, COM-9; [#727](https://github.com/singhdhruv525-source/Zella-AI/pull/727) (open))_
+
 ## Needs a number or conflicts
 
 These are for the main session to settle. Nothing here was given a number by this log.
@@ -1203,6 +1295,23 @@ These are for the main session to settle. Nothing here was given a number by thi
 - D-130: never used (confirmed by the main session).
 
 **Conflicts or open overlaps between decisions**
+
+- D-251 and `AI-22`, `BIL-8`: D-251 makes language follow the customer, with no per-language templates and no
+  per-business language setting. `AI-22` (languages from the plan, per-language templates, set by the Zella Voice
+  team) and the "languages" quantity in `BIL-8` say otherwise. This log's pull request proposes new text for both,
+  marked in `ZELLA_VOICE_RULES.md` as awaiting the owner's approval. Code built before D-251 (`sql/zella_admin_languages.sql`,
+  the plan `languages` limit in `sql/zella_plan_limits_closed.sql`, the plan step's languages field) still holds a
+  per-business language setting; none of it is applied. Removing it is follow-up work for the owner to schedule.
+- D-251 and voices (owner question, not decided): today a voice that speaks only English or only Spanish (for example
+  the Cartesia voices) is offered only while the business speaks that language. With language following the
+  customer, which voice answers a Spanish-speaking caller when the business chose an English-only voice is open.
+  Options: (a) offer only multilingual voices; (b) let each business pick one voice per language; (c) switch to the
+  Zella Voice default voice for the other language. Not recommended here; the owner decides.
+- D-245 and D-250: D-250 (7 Dec) replaces D-245's first part. Template saves are no longer refused for a missing stop
+  line; the line is added at send time. D-245's scope (template texts always, typed Inbox replies at most once per
+  conversation per day, team alert texts exempt) still stands.
+- D-246: decided, but #726 refuses every non-member, so a Zella Voice admin cannot resolve a lead-form review yet. A
+  support resolution path is follow-up work (`TEN-6`).
 
 - D-137 and D-138: resolved by D-218 (6 Dec 2026). There is no plan bill; the early payment is the prepaid checkout.
 - D-63 and D-142: D-63 says service stops immediately when a plan payment fails; D-142 keeps service on during
@@ -1298,6 +1407,11 @@ in another row: D-25 and D-63 (`BIL-6`), D-2 and D-23 (`COM-4`), D-23, D-41 and 
 | `QA-5` | D-134 | Add: "The rehearsal may load sample data on its isolated copy and removes it after every run." |
 | `AGT-10 (new)` | D-149 | Add: "`AGT-10` **Every screen is built by a four-step team, in order.** (1) An owner-controls reviewer, acting as the owner, says what to add, build or remove. (2) A dashboard designer designs it from the Zella Voice theme and design rules with the dashboard-design plugin and the superpowers skills (UXKIN references for phone). (3) UX and content, with the frontend-design plugin, write every word and make a clickable phone and desktop mock-up; the owner approves it. (4) A backend engineer and a frontend builder build exactly the approved mock-up; the designer and the reviewer then check the real screen against it. No screen is built before its mock-up is approved." |
 | `AGT-9` | this log | Add: "Every owner decision also gets the next free D-number and a row in `docs/DECISIONS.md`, the single source for owner decisions." |
-| `NN-8` | D-124, D-139, D-178 | Add: "A STOP sent to a shared Zella Voice number, which no single business owns, stops texts from every business that texted that person from it. Recording an opt-out is never refused, even while a business is paused for payment, and the opt-out list is kept when a customer is erased." |
+| `AI-22` | D-251 | Replace the rule with the text proposed in `ZELLA_VOICE_RULES.md` in this log's pull request (marked "Proposed, awaiting the owner's approval"). |
+| `BIL-8` | D-251 | Remove "languages" from the list of limits a plan sets, as proposed in `ZELLA_VOICE_RULES.md` in this log's pull request. English and Spanish stay included for every business at no extra cost. |
+| `COM-7` | D-245, D-250 | Add: "For texts, the way to stop is the exact standard stop line for its language, word for word. A text without it gets the line added at send time; a template is never refused for lacking it. Typed Inbox replies carry it at most once per conversation per day; team alert texts are exempt." |
+| `COM-14` | D-237, D-240, D-241, D-243, D-244, D-246 | Add: "A lead form whose typed phone or email matches an existing customer never changes that customer: it makes a new lead with a duplicate review, and nobody is contacted until a member who is staff or above confirms it. The form's consent is evidence until then, and is recorded under the business's authority on that confirmation, never past an opt-out. After a confirmed match staff call; the AI calls only when the owner is the business's only active member. A Zella Voice admin may resolve the review through support, audited, with no opt-in and no callback." |
+| `TEN-4` | D-235, D-236, D-239 | Add: "A customer or a callback is matched from a number only when the number is trusted: the call's caller ID, or a number staff typed in. Two customers sharing one phone each keep their own callback." |
+| `NN-8` | D-124, D-139, D-178, D-247 | Add: "A STOP sent to a shared Zella Voice number, which no single business owns, stops texts from every business that texted that person from it. Recording an opt-out is never refused, even while a business is paused for payment, and the opt-out list is kept when a customer is erased. A customer merge never undoes an opt-out: any opt-out on either record stays in force on the kept record." |
 | `BIL-10` | D-190 | Add: "No refund is ever made automatically. When a business asks for one, Zella Voice first calls it and tries to keep it, and every refund is processed by a Zella Voice owner from the admin dashboard. The server still decides whether a payment is refundable under the published policy." |
 | `REL-4` | D-122, D-171, D-189, D-194 | Add: "The automated reviewer is CodeAnt AI; it receives code and pull request text only. Every head that changed after CodeAnt's last completed review gets a new review request; CodeAnt's answer to that request counts as its final review when it comes after the latest push. A pull request is done only when that answer finds no issues: every P1 and P2 is fixed, or answered with a verified reason, before merge, with no follow-up list." |

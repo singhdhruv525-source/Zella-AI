@@ -470,10 +470,12 @@ Each assistant loads only its own business's:
 missed call, failed transfer, needs a person, new lead, text reschedule and the receptionist.
 - One live callback per business, number, reason **and customer** (index `callbacks_one_live_customer_idx`). A second
   request from the same customer merges into their callback; another customer on the same number (a family phone) gets
-  their own, so a request never rewrites or re-points someone else's (owner, 6 Dec 2026).
+  their own, so a request never rewrites or re-points someone else's (owner, 6 Dec 2026, D-235).
 - An unknown caller's callbacks combine only when the same caller ID shows them, or the number is one staff typed in
   (trusted: a later call from it combines into the staff's callback); a number that was only said, or a request with no
-  call that staff didn't enter, stays a callback of its own (`callbacks.contact_unverified`; owner, 6 Dec 2026).
+  call that staff didn't enter, stays a callback of its own (`callbacks.contact_unverified`; owner, 6 Dec 2026, D-236,
+  D-239). Live callbacks made before this fix are marked unverified by a one-time backfill that runs only with the
+  owner's approval at deploy, with a backup first (D-238, `sql/zella_callback_customer_backfill.sql`).
 - A callback being dialed (in progress, or claimed by the outbound worker) is never the one a combine closes.
 - A customer is linked from a number only when the number is trusted: on a call, the call's verified caller ID; without
   a call, a number the business entered or verified itself (staff, system, the customer's own text). A number a caller
@@ -1030,7 +1032,9 @@ opt-out cannot stop is one already past the dispatch boundary when it arrived (R
   - Protected fields cannot be removed: business identity and disclosure, STOP/opt-out instructions, unsubscribe
     links, and provider and carrier compliance fields.
   - Templates are validated on save **and** before every send; a template missing mandatory language cannot be
-    saved or sent.
+    saved or sent. The one exception is a text's stop line (owner, D-250, 7 Dec 2026, replacing the save refusal of
+    D-245): only the exact standard line for its language counts, word for word, and a text without it is never
+    refused on save; the line is added at send time and in the preview.
 
 ### 9.5 Honest status model
 
@@ -1185,7 +1189,7 @@ flowchart LR
 | **10.6 Invitations** | REQ-LC-06: bound to email, role-limited (admins invite at most staff/manager; only owners invite admins), expiring, revocable, resendable; accepted only from a session proven to own the email. An invited owner seat becomes active only through an open, unexpired owner invitation bound to that account at its current address (`zella_owner_invitation_acceptance.sql`, built, not applied); a seat left behind when the invitation moved to someone else stays invited. |
 | **10.7 Setup** | REQ-LC-07: wizard (§18.5) with save-and-resume, honest checklist, server-side readiness. |
 | **10.8 Industry configuration** | REQ-LC-08: industry sets terminology, capabilities, modules, record types, message policy, safety lines and default automations. The owner can adjust within allowed bounds. |
-| **10.9 AI receptionist setup** | REQ-LC-09: greeting, voice (approved list, only voices that speak the business's languages), languages (English, Spanish or both, **as the plan allows**; set by the Zella Voice team at Create Business and changed later only by the Zella Voice team from the admin business page, REQ-VOX-12), call handling rules, **transfer destinations** (who gets transferred calls: the owner by default, or the people the business names, with hours; set when the business is created and editable later), escalation rules, emergency script, after-hours behaviour, voicemail greeting. |
+| **10.9 AI receptionist setup** | REQ-LC-09: greeting, voice (approved list), languages (none to set: the receptionist follows each customer's language, English or Spanish, owner D-251, 7 Dec 2026, REQ-VOX-12), call handling rules, **transfer destinations** (who gets transferred calls: the owner by default, or the people the business names, with hours; set when the business is created and editable later), escalation rules, emergency script, after-hours behaviour, voicemail greeting. |
 | **10.10 Phone numbers** | REQ-LC-10: when a business is registered it chooses one of two options. **(a) A new Zella Voice number** (bought through Telnyx), which the business publishes as its line. **(b) Call forwarding:** the business keeps its existing number and forwards it to its Zella Voice number. Either way, **every business (and every location) gets its own dedicated Zella Voice number**, never shared. That number is the caller ID for the AI's outgoing calls and the sender for texts, so customers can call or text back and reach the same business. With forwarding, ownership and forwarding are verified by a test call. Showing the business's own existing number as outbound caller ID is a later option that needs carrier verification. Live calling is never switched on until provider configuration and test calls are verified. Routing: called number → business and location, enforced in the database. **Who approves the purchase:** a number ordered for a business the team creates, an extra number and a number move need either of the two owners (AP4, AA15); a self signed-up business's first number is bought at once after payment and the ID check, with no separate approval (owner, 4 Dec 2026; REQ-LC-03, `BIZ-9`). |
 | **10.11 Knowledge** | REQ-LC-11: §16. Activation requires a minimum knowledge set [D-24]. |
 | **10.12 Services, hours, prices, booking rules** | REQ-LC-12: services (duration, price **entered by the business**, buffers, resources, staff), opening hours, holidays, closures, notice and horizon, approval-required bookings. |
@@ -1268,7 +1272,7 @@ sequenceDiagram
 | REQ-VOX-13 | **Silent callers (owner, 25 Nov 2026).** If the caller says nothing for **1 minute**, the receptionist ends the call politely (a short goodbye, then hang up). The assistant config ends the call after 60 seconds of caller silence (`voice_silence_timeout_seconds`), after one "Are you still there?" at 30 seconds, with the goodbye spoken first (Vapi `customer.speech.timeout` hooks, `sql/zella_silence_timeout.sql`: built, not applied; until it is applied the provider's default applies); a silent call is classified from the provider's end reason, never counted as answered. |
 | REQ-VOX-14 | **No card or bank details (owner, 27 Nov 2026; `NN-9`).** A platform rule for every business, which no business can change: the receptionist never asks for, reads back, writes down or saves payment card numbers, card security codes or bank details. If a caller starts to give them, it stops them politely and says the business will send a secure payment link or a member of staff will follow up, then offers a follow up request. It is the last section of every receptionist's instructions (`zella_brain_prompt`), after the business's own instructions and live notices. `sql/zella_no_card_details.sql`: built, not applied. |
 | REQ-VOX-11 | **Inbound voicemail.** A caller can leave a voicemail instead of talking to the assistant: on request ("I'd like to leave a message"), when a transfer fails, or through the standby assistant. The caller hears that they are leaving a recorded message. The voicemail is stored privately for that business, transcribed, shown on the customer timeline and in Callbacks, and creates one callback task. It is kept 30 days (as recordings, §20). A voicemail is the caller's own recorded message; it is separate from call recording, which stays off until legal review. |
-| REQ-VOX-12 | **Languages.** The receptionist speaks the languages the business's plan includes: English, Spanish, or both. With both, it answers in the business's primary language and switches when the caller speaks the other. Templates, knowledge and scripts exist per language; a missing translation falls back to the primary language. Every price-list plan (Core, Nova, Apex and Custom) includes English, Spanish or both at no extra cost (owner, 4 Dec 2026); the per-plan language count below applies to the older per-business plans. Until plans exist, English is the default and Spanish can be enabled per business by the Zella Voice team. Only the Zella Voice team (platform admins with businesses.manage) sets or changes a business's languages, within its plan. Business owners and staff can see them but cannot change them; the server refuses the change. A plan with 1 language means English only; a plan with 2 lets the team add Spanish; a business with no plan and no subscription has no limit, and the admin page says so. Voices follow the languages: a voice in one language (Cartesia English or Spanish) is offered and accepted only while the business speaks that language, a multilingual voice always; if a saved voice stops fitting (Spanish removed), calls use the platform default voice and the assistant configuration notes it (`sql/zella_admin_languages.sql`). |
+| REQ-VOX-12 | **Languages: the customer's language (owner, D-251, 7 Dec 2026; replaces the plan-based language rule; `AI-22` rewrite proposed in the same pull request, awaiting the owner's approval).** For every business, when a customer speaks or writes Spanish anywhere (a call, a chat, a text or an email), the system answers that customer in Spanish automatically; otherwise it uses English. There is no per-business language setting and there are no separate templates per language: one set of templates, scripts and knowledge serves every customer, and the AI changes only the language, never the facts (`AI-1`). Sending and preview keep using the default template. The exact standard stop line counts in either language (D-250). English and Spanish are included for every business at no extra cost (owner, 4 Dec 2026). **Built before D-251, not applied, to be retired (follow-up for the owner to schedule):** `sql/zella_admin_languages.sql` lets only the Zella Voice team set a business's languages within its plan, and offers a one-language voice (Cartesia English or Spanish) only while the business speaks that language, falling back to the platform default voice when a saved voice stops fitting. Which voice answers a Spanish-speaking customer when the business chose an English-only voice is an open owner question (`docs/DECISIONS.md`, D-251). Not built yet (proposed, not decided): remembering each customer's language from their calls and texts, so the AI's replies and the added stop line match it; today a missing stop line is added in English (#727). |
 
 **Phone messages from callers not recognized by caller ID (D-128, owner 5 Dec 2026).** A message (`take_message`) is
 linked to an existing customer only on a match the database checks, never the model (`NN-6`, `TEN-11`):
@@ -1372,9 +1376,11 @@ flowchart TD
   au -- yes --> bz[Business resolved from the key/connection]
   bz --> nm[Normalise phone, email, name]
   nm --> dd{Existing customer<br/>or open lead?}
-  dd -- yes --> up[Update + add source event]
+  dd -- "yes: website or Meta form" --> rv[New lead + duplicate review<br/>no contact until staff confirm<br/>D-237, D-240]
+  dd -- "yes: other source" --> up[Update + add source event]
   dd -- no --> new[Create lead]
   up & new --> cons[Record consent evidence<br/>from the source]
+  rv --> ev[Form consent kept as evidence<br/>counts only after staff confirm<br/>D-241, D-243]
   cons --> spam{Spam / duplicate<br/>submission?}
   spam -- yes --> hold[Hold for review]
   spam -- no --> route[Assign: rules → staff / team]
@@ -1382,6 +1388,18 @@ flowchart TD
   el -- yes --> seq[Start lead call sequence]
   el -- no --> task[Staff task + optional message]
 ```
+
+**A lead form that matches a customer on file (owner, 6 Dec 2026: D-237, D-240, D-241, D-243, D-244, D-246, D-248).**
+A website or Meta lead form whose typed phone or email matches an existing customer never changes that customer. It
+makes a new lead with a duplicate review, and nobody is called, texted or given a callback until staff check it. The
+form's consent is kept on the lead as evidence; when a member who is staff or above confirms the match, the opt-in is
+recorded under the business's authority, never past an opt-out or do-not-contact (`NN-8`). After a confirmed match,
+staff call; the AI calls (the system new-lead callback) only when the owner is the business's only active member,
+within `COM-3` hours, `COM-4` limits, consent and opt-out. A Zella Voice admin may resolve the review through
+support, audited, with no opt-in and no callback (D-246, not built yet: #726 refuses non-members). The staff task,
+notification and alert words are the owner's Version A (D-248, full list in `docs/DECISIONS.md`), for example the
+task "Return call requested: <name>" and the review notification "New lead needs review". The lead's duplicate key
+is a keyed hash with the one vault secret of D-249 (#726, open).
 
 Sources:
 - REQ-LEAD-01: Google Ads lead forms (per-business key).
@@ -1817,7 +1835,7 @@ flowchart TD
   `zella_hold_reminder` (`sql/zella_reminder_unknown.sql`, envelope checked; no message update): the claim and the
   stuck-work sweep never take an `unknown` reminder, so it is never retried blindly, and no replan (a moved booking, a
   settings resync) adds a second reminder beside it (`appointment_reminders_one_live_idx` covers `unknown`), and the database raises one urgent
-  `reminder_unknown` alert naming it (`ARC-4`); a Zella Voice admin resolves it with `zella_reminder_reconcile`, which then plans the booking's reminders again for its current time (a booking moved meanwhile gets them for the new time; COM-15) (sent,
+  `reminder_unknown` alert naming it (`ARC-4`); a Zella Voice admin resolves it with `zella_reminder_reconcile`, which then plans the booking's reminders again for its current time (a booking moved meanwhile gets them for the new time, never an immediate stale text; owner, D-242; COM-15) (sent,
   or not sent: cancelled, the lost attempt's log row freed, and sent once only when no other reminder of its kind is pending, being sent or unknown, inside contact hours, an hour or more before the visit, with absolute wording, never on a channel its automation no longer uses; the claim skips such a reminder too, `channel_changed`), audited, and the messaging
   overview counts `reminders_unknown` (no screen yet, D-227); any other refusal waits
   the usual time (10 minutes for reminders, 15 for follow ups). This is the platform email provider's 429. A business's
@@ -2223,7 +2241,7 @@ sign-up (REQ-LC-03, owner 4 Dec 2026), within the policy below (§17.2–17.12).
 | AI knowledge drafts | drafts created | draft job | drafting pauses; receptionist unaffected |
 | Team seats | active members | invitation | invitation refused with a clear reason, or an extra user added ($15/month, §17.3) |
 | Phone numbers and locations | assigned numbers, locations | assignment | refused with a clear reason, or an extra location added ($39/month, §17.3) |
-| Languages (English only, Spanish only, or both; both are included in every plan at no extra cost, owner 4 Dec 2026) | plan feature, changed only by the Zella Voice team | receptionist setup and per call | languages outside the plan are not offered |
+| Languages | not a plan limit (owner, D-251, 7 Dec 2026): the receptionist follows each customer's language, English or Spanish, both included for every business at no extra cost | per call and per message | nothing is refused |
 | Premium voices, integrations | feature flags | setup | option not offered |
 
 **Where the limits are checked (built, not applied: `sql/zella_plan_limits_closed.sql`, 1 Dec 2026).** Seats, phone
@@ -2233,6 +2251,10 @@ plan-based seat or number limit (`BIL-8`; `zella_plan_limit_state` reports `no_p
 English and Spanish (E2). Whether to require a plan once plans are rolled out is the owner's decision. Languages are checked by which ones, not only how many. A number moved to another business
 is counted there. Locations, contact limits, the spending limit and the other `BIL-8` quantities are not enforced yet
 (`docs/admin/PLANS_BACKEND_MAP.md` §5).
+
+**Languages after D-251 (owner, 7 Dec 2026).** Language is no longer a plan limit or a business setting; it follows
+the customer (REQ-VOX-12). The language limit above, the plan step's `languages` field and the email when Zella Voice
+changes a business's languages (M24) were built before D-251 and are not applied; removing them is follow-up work.
 
 **Admin Plans and offers page reads (built, not applied: `sql/zella_admin_plans_page.sql`).** `zella_admin_plans_page`
 and `zella_admin_offers_page` (`billing.view` and a two step sign in) give one page with exact totals, prices as stored in
@@ -2721,7 +2743,7 @@ record type definitions (REQ-IND-07).
 | REQ-CRM-14 | **Suggested messages** | Approve drafts | drafts with reason | send, edit, discard | staff+ | A12, sensitive industries |
 | REQ-CRM-15 | **Sending failed** | Fix failures | failed messages and calls with reason | retry (queued), fix contact, dismiss | owner/admin retry | §8.2 |
 | REQ-CRM-16 | **Reports** | Understand performance | answered rate, missed, speed-to-lead, bookings, sources, AI resolution, costs vs plan | schedule reports | owner/admin/manager | A18 |
-| REQ-CRM-17 | **AI receptionist** | Configure the voice | greeting, voice, rules, transfers, hours, escalation, test call; languages read only (set by the Zella Voice team, REQ-VOX-12) | edit, publish version, test (languages: view only) | owner/admin | REQ-VOX-* |
+| REQ-CRM-17 | **AI receptionist** | Configure the voice | greeting, voice, rules, transfers, hours, escalation, test call; no language setting (the receptionist follows each customer's language, D-251, REQ-VOX-12) | edit, publish version, test | owner/admin | REQ-VOX-* |
 | REQ-CRM-18 | **Knowledge** | Teach the receptionist | items (draft/ready), gaps, suggestions, conflicts | add, approve, archive | owner/admin/manager | A19, A20 |
 | REQ-CRM-19 | **Automations** | Control what happens automatically | every automation (A2–A28 that apply), its switch, settings and last outcomes | toggle, edit settings, pause all | owner/admin | — |
 | REQ-CRM-20 | **Outreach settings** | Lead calls and missed-call follow-up | §13.3 and REQ-MC-09 settings | edit (owner/admin) | owner/admin | — |
@@ -3831,6 +3853,30 @@ The full log, with every decision from D-1, is `docs/DECISIONS.md`.
 | D-233 | Applied unless the owner objects: Zella Voice never keeps the port-out PIN readable; it emails the business owner the steps and the owner gives the PIN to the new carrier (refines D-98; #280). | §10.10, `COM-11` |
 | D-234 | Applied unless the owner objects: after a number move is stopped, consent for a new move counts only if given after the stop (refines D-93; #273). | §18.5a, `COM-11` |
 
+### 23.1h Decided by the owner (6 and 7 Dec 2026)
+
+The full text of each is in `docs/DECISIONS.md`.
+
+| ID | Decision | Applied in |
+|---|---|---|
+| D-235 | Two customers sharing one phone each get their own callback (#725). | §6.7 callbacks, `TEN-5` |
+| D-236 | An unknown caller's messages and callbacks merge only when the same caller ID shows them (#725). | §6.7 callbacks, `TEN-4` |
+| D-237 | A website or Meta lead form matching an existing customer by typed phone or email makes a new lead and a duplicate review; consent only on the new lead (#726). | §13.2, `COM-14` |
+| D-238 | A one-time backfill marks pre-fix live unlinked callbacks unverified when their caller ID differs from their number; it runs only with the owner's approval at deploy, backup first. | §6.7 callbacks, `DB-5`, `NN-4` |
+| D-239 | A number staff typed into a callback counts as trusted; a later call from it by an unknown caller combines into it (#725). | §6.7 callbacks, `TEN-4` |
+| D-240 | A matched lead-form lead gets no automatic contact until staff check (#726). | §13.2, `COM-14` |
+| D-241 | Lead-form consent is kept as evidence and counts only after staff confirm (#726). | §13.2, `PRV-6` |
+| D-242 | Resolving an unknown reminder replans for the booking's current time; no immediate stale text (#677). | §14.4 reminder results, `COM-15` |
+| D-243 | The lead-form opt-in is recorded under the business's authority once a staff-or-above member confirms the match; never past an opt-out (#726). | §13.2, `PRV-6`, `NN-8` |
+| D-244 | After a confirmed lead-form match, staff call; the AI calls only when the owner is the business's only active member, within contact hours, limits and consent (amended the same day; #726). | §13.2, `COM-14` |
+| D-245 | Every text tells people how to stop: the line is added at send time when missing; typed Inbox replies carry it at most once per conversation per day; team alert texts are exempt. Its save refusal was replaced by D-250 (#727). | REQ-MSG-04, REQ-MSG-06, `COM-7` |
+| D-246 | A Zella Voice admin may resolve a lead-form review through support, audited, with no opt-in and no callback. Not built yet. | §13.2, `TEN-6` |
+| D-247 | A customer merge never undoes an opt-out; any opt-out on either record stays on the kept record (#728). | `NN-8` |
+| D-248 | The owner's Version A words for lead-form staff tasks, notifications, lead notes and admin alerts (#726). | §13.2 |
+| D-249 | One vault secret key for the keyed hashes of phone numbers (#726, #727); with no key both fail safe. The owner enters it before either is applied. | `SEC-1`, `PRV-7`, `ARC-7` |
+| D-250 | Only the exact standard stop line counts, per language, word for word; a text without it gets it at send time and in the preview; template saves are not blocked (#727). | REQ-MSG-06, §33, `COM-7` |
+| D-251 | Language follows the customer for every business: Spanish anywhere (chat, call, message) gets Spanish automatically; no per-language templates and no per-business language setting. Rewrites of `AI-22` and `BIL-8` are proposed in the same pull request, awaiting the owner. | REQ-VOX-12, §10.9, §17.1, REQ-CRM-17, §33, `AI-22`, `BIL-8` |
+
 ### 23.1g Decided by the owner (5 Dec 2026)
 
 | ID | Decision | Applied in |
@@ -4311,7 +4357,8 @@ All metrics are per business (optionally per location), in business time, for a 
 ## 33. Default templates and scripts
 
 Drafts for counsel review. `{{…}}` are placeholders; **[protected]** parts cannot be removed (REQ-MSG-06). Each
-exists in English and Spanish.
+exists once, not per language: the system follows the customer's language (owner, D-251, 7 Dec 2026; REQ-VOX-12).
+A text without the exact standard stop line gets it added at send time (D-250).
 
 | Kind | Channel | Default wording |
 |---|---|---|
