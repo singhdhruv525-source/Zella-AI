@@ -44,6 +44,10 @@ do $$ begin   -- read committed only: a statement after the lock below sees what
   end if;
 end $$;
 select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
+-- every table lock below waits at most 5 seconds (backend review of #735; SCL-4, REL-3): the guard triggers lock 89
+-- tables, calls and appointments among them, on the voice path; when one is busy the file fails, changing nothing, and
+-- is run again when quiet, rather than queueing every write behind it
+set local lock_timeout = '5s';
 do $$
 declare f record;
   want constant jsonb := '{
@@ -300,8 +304,14 @@ insert into zella_payment_stop_writes_rows (table_name, guarded, why) values
     ('usage_thresholds', false, 'paying and billing'),
     ('waitlist_offer_links', false, 'written by the server, or a record of another write'),
     ('workflow_executions', false, 'written by the server, or a record of another write'),
-    ('zella_milestones', false, 'written by the server, or a record of another write')
+    ('zella_milestones', false, 'written by the server, or a record of another write'),
+    -- #726's merge ledger (sql/zella_merge_ledger.sql, merged, not applied): only zella_merge_customers writes it, a record
+    -- of the customer merge, which customers' own guard already refuses while the business is stopped
+    ('zella_customer_merges', false, 'written by the server, or a record of another write')
     ;
+-- the ledger's row is listed only once its table exists: if sql/zella_merge_ledger.sql is applied after this file, run
+-- this file again (safe twice) and it adds the row, recorded as its own
+delete from zella_payment_stop_writes_rows where table_name = 'zella_customer_merges' and to_regclass('public.zella_customer_merges') is null;
 do $$
 declare v text;
 begin

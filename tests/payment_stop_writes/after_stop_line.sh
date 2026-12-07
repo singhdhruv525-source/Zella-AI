@@ -11,8 +11,17 @@
 #   - the file applies again after its rollback, same state;
 #   - a row in the list for one of this file's tables with other values stops the file (VERSION_MISMATCH), nothing changed;
 #   - the other order (this file makes the list, then #727 adds its row): rolled back newest first, the list goes with
-#     this file's rollback once empty, and the structure is exactly as before both.
+#     this file's rollback once empty, and the structure is exactly as before both; rolled back out of order (this file
+#     first), the list stays with #727's row and #727 now owns it, so #727's rollback then drops it: the structure is
+#     exactly as before both, no empty list left behind;
+#   - a writer holding a guarded table (calls, on the voice path): the file and its rollback each stop within the 5 second
+#     lock timeout, changing nothing (SCL-4, backend review of #735);
+#   - with #726's merge ledger (sql/zella_merge_ledger.sql) applied, its table zella_customer_merges is in the list (not
+#     guarded: only zella_merge_customers writes it, a record of another write) and the rollback removes that row only;
+#     applied after this file, running the file again lists it.
 #   ZTEST_DB (default zpsw727_$$) and ZPG_TEMPLATE (default zlive) choose the names; every database made here is dropped.
+# Base: tests/lib/build_live.sh --until zella_message_caller_match, production's state before #678, whether sql/MANIFEST
+# lists #678, #725 and #727 yet (#729) or not; the files after it are applied here, in the order each check names.
 set -u
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}
@@ -35,7 +44,7 @@ chain() { for f in "$@"; do e=$(err "$(s "$f")"); [ -z "$e" ] || { echo "$f:$e";
 LIST="select count(*) || ':' || coalesce(md5(string_agg(table_name || ':' || guarded || ':' || why, ',' order by table_name)), '') from public.payment_stop_tables"
 ROW727="select coalesce((select guarded || ':' || why from public.payment_stop_tables where table_name = 'zella_sms_stop_line_days'), 'none')"
 HAS="select to_regclass('public.payment_stop_tables') is not null"
-fresh() { zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$1" || exit 1; made+=("$1"); DB=$1; "$REPO/tests/lib/build_live.sh" "$DB" > /dev/null || { bad "build $1"; finish; }
+fresh() { zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$1" || exit 1; made+=("$1"); DB=$1; "$REPO/tests/lib/build_live.sh" "$DB" --until zella_message_caller_match > /dev/null || { bad "build $1"; finish; }
   r=$(chain zella_message_caller_match zella_callback_customer zella_admin_access_safety); [ -z "$r" ] || { bad "base: $r"; finish; }
   q "insert into vault.secrets (name, secret) values ('zella_contact_hash_key', 'test-secret-contact-key')" > /dev/null
   [ -z "$(err "$(s zella_contact_key)")" ] || { bad "contact key"; finish; }; }
@@ -78,4 +87,50 @@ B0=$(fp)
   && ok "other order: this file makes the list, then #727 adds its row" || bad "other order apply: $(err "$F") $(err "$SL")"
 [ -z "$(rb "$SLR")" ] && [ -z "$(rb "$RB")" ] && [ "$(q "$HAS")" = f ] && [ "$(fp)" = "$B0" ] \
   && ok "newest first (#727's rollback, then this file's): the list goes once empty, the structure exactly as before both" || bad "other order undo: has=$(q "$HAS")"
+
+# out of order: this file makes the list, #727 adds its row, this file is rolled back first
+O2=${DB}_o2; fresh "$O2"
+r=$(chain zella_live_switches $PRE); [ -z "$r" ] || { bad "prerequisites (out of order): $r"; finish; }
+B2=$(fp)
+[ -z "$(err "$F")" ] && [ -z "$(err "$SL")" ] || bad "out of order apply"
+[ -z "$(rb "$RB")" ] && [ "$(q "$HAS")" = t ] && [ "$(q "$LIST")" = "1:$(q "select md5('zella_sms_stop_line_days:false:written by the server, or a record of another write')")" ] \
+  && ok "out of order: this file's rollback keeps the list with #727's row only" || bad "out of order rollback: $(rb "$RB") $(q "$LIST")"
+[ -z "$(rb "$SLR")" ] && [ "$(q "$HAS")" = f ] && [ "$(fp)" = "$B2" ] \
+  && ok "then #727's rollback drops the list it now owns: the structure exactly as before both, no empty list left" || bad "out of order, then #727's rollback: has=$(q "$HAS")"
+
+# locks (SCL-4): a writer holds calls (a guarded table, on the voice path) for 8 seconds
+W=${DB}_w; fresh "$W"
+r=$(chain zella_live_switches $PRE); [ -z "$r" ] || { bad "prerequisites (lock case): $r"; finish; }
+hold() { "${P[@]}" -d "$DB" -c "begin" -c "$1" -c "select pg_sleep(8)" -c "commit" > /dev/null 2>&1 &
+  for _ in $(seq 1 50); do [ "$(q "select count(*) from pg_stat_activity where datname = current_database() and query = 'select pg_sleep(8)'")" -gt 0 ] && return 0; sleep 0.1; done; return 1; }
+timed() { local t0; t0=$(date +%s%N); E=$("$@"); MS=$(( ($(date +%s%N) - t0) / 1000000 )); }
+q "insert into public.businesses (id, name) values ('c7350000-0000-0000-0000-0000000000a1', 'Lock Test Salon');
+   insert into public.calls (business_id, direction, status, from_number) values ('c7350000-0000-0000-0000-0000000000a1', 'inbound', 'answered', '+15555550170')" > /dev/null
+W0=$(fp)
+hold "update public.calls set updated_at = now() where business_id = 'c7350000-0000-0000-0000-0000000000a1'" && timed err "$F"
+[ -n "$E" ] && [ "$MS" -lt 7000 ] && [ "$(fp)" = "$W0" ] && ok "with a writer holding calls, the file stops in ${MS} ms ($E), nothing changed" || bad "apply under a writer: [$E] ${MS} ms"
+wait
+[ -z "$(err "$F")" ] || bad "apply when quiet"
+W1=$(fp)
+hold "update public.calls set updated_at = now() where business_id = 'c7350000-0000-0000-0000-0000000000a1'" && timed rb "$RB"
+[ -n "$E" ] && [ "$MS" -lt 7000 ] && [ "$(fp)" = "$W1" ] && ok "with a writer holding calls, the rollback stops in ${MS} ms ($E), nothing changed" || bad "rollback under a writer: [$E] ${MS} ms"
+wait
+[ -z "$(rb "$RB")" ] && [ "$(fp)" = "$W0" ] && ok "when quiet, the rollback then runs, exactly" || bad "rollback when quiet"
+
+# #726's merge ledger applied: its table is decided (not guarded), and only this file's row for it goes with the rollback
+G=${DB}_g; fresh "$G"
+r=$(chain zella_merge_ledger zella_live_switches $PRE); [ -z "$r" ] || { bad "prerequisites (ledger): $r"; finish; }
+G0=$(fp)
+[ -z "$(err "$F")" ] && [ "$(q "select guarded || ':' || why from public.payment_stop_tables where table_name = 'zella_customer_merges'")" = "false:written by the server, or a record of another write" ] \
+  && [ "$(q "select count(*) from pg_trigger where tgname = 'zella_payment_stop_guard' and tgrelid = 'public.zella_customer_merges'::regclass")" = 0 ] \
+  && ok "with the merge ledger applied, the file applies: zella_customer_merges listed, not guarded" || bad "with the ledger: $(err "$F")"
+[ -z "$(rb "$RB")" ] && [ "$(fp)" = "$G0" ] && ok "and its rollback restores the structure exactly" || bad "ledger rollback: $(rb "$RB")"
+# the ledger applied after this file: running the file again lists its table
+[ -z "$(rb "$RB")" ] || true
+L2=${DB}_g2; fresh "$L2"
+r=$(chain zella_live_switches $PRE); [ -z "$r" ] || { bad "prerequisites (ledger after): $r"; finish; }
+[ -z "$(err "$F")" ] && [ "$(q "select count(*) from public.payment_stop_tables where table_name = 'zella_customer_merges'")" = 0 ] \
+  && [ -z "$(err "$REPO/sql/zella_merge_ledger.sql")" ] && [ -z "$(err "$F")" ] \
+  && [ "$(q "select guarded || ':' || why from public.payment_stop_tables where table_name = 'zella_customer_merges'")" = "false:written by the server, or a record of another write" ] \
+  && ok "the ledger applied after this file: without it the row isn't listed; running the file again lists it" || bad "ledger after: $(err "$F")"
 finish

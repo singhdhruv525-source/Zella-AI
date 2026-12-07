@@ -848,8 +848,14 @@ turns the stop on.
    with exactly its shape (the check #727 makes), keeps #727's row, refuses (`VERSION_MISMATCH`) a row for one of its
    own tables with other values, and records the list (if it makes it) and each row it adds as its own
    (`zella_function_archive` markers, as #727 does). Its rollback removes only those rows, and drops the list only when
-   this file made it and it is then empty, so #727's list and row stay and #727's own exact rollback still runs.
-   Tests: `tests/payment_stop_writes/after_stop_line.sh`. It refuses (`VERSION_MISMATCH`, naming them) when production has a table with
+   this file made it and it is then empty, so #727's list and row stay and #727's own exact rollback still runs; rolled
+   back out of order (after #727 added its row to a list this file made), it hands the list on to #727, so #727's
+   rollback drops it once empty. The file and its rollback wait at most 5 seconds for each table lock (`lock_timeout`;
+   its 89 triggers lock `calls`, `appointments` and the rest, on the voice path): if a table is busy it fails, changing
+   nothing; run it again when calls are quiet. `zella_customer_merges` (#726's `sql/zella_merge_ledger.sql`) is listed,
+   not guarded, once that table exists; if the ledger is applied after this file, run this file again (safe twice) to
+   list it. Tests: `tests/payment_stop_writes/after_stop_line.sh`, and `PSW_STATE=727 tests/payment_stop_writes/run.sh`
+   (every per-business check on production's state with #727). It refuses (`VERSION_MISMATCH`, naming them) when production has a table with
    `business_id` that the list doesn't decide, for example one added by a file applied after this was built: add it to
    the list in a reviewed change first. Two such tables are known: `concurrent_call_limit_reasons`
    (`sql/zella_calls_at_same_time.sql`, #287) and `staff_invitation_admin_reasons` (#705). Both are written only by

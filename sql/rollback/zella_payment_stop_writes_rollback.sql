@@ -17,6 +17,10 @@ select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
 -- a part of the stop is never rolled back while the stop is switched on, or while a request to turn it on waits, so the
 -- switch can't report enforcement this part no longer gives (CodeAnt on #676)
 select pg_advisory_xact_lock(hashtextextended('zella_live_switch:payment_stop_live:', 0));
+-- every table lock below waits at most 5 seconds (backend review of #735; SCL-4, REL-3): dropping the guard triggers locks 89
+-- tables, calls and appointments among them, on the voice path; when one is busy the rollback fails, changing nothing, and
+-- is run again when quiet, rather than queueing every write behind it
+set local lock_timeout = '5s';
 do $$ begin
   if to_regclass('public.platform_settings') is not null
      and exists (select 1 from public.platform_settings where key = 'payment_stop_live' and value = 'true'::jsonb) then
@@ -28,7 +32,7 @@ do $$ begin
   end if;
 end $$;
 do $$
-declare r record; v_made_list boolean := false; v_empty boolean;
+declare r record; v_made_list boolean := false; v_empty boolean; v_no_other_owner boolean := true;
 begin
   if to_regprocedure('public.zella_payment_stop_guard()') is not null
      and md5(pg_get_functiondef(to_regprocedure('public.zella_payment_stop_guard()'))) <> '33e468cdca4f107ce88ec5d4a61a73f7' then
@@ -64,15 +68,33 @@ begin
       execute $q$delete from public.payment_stop_tables l using public.zella_function_archive a
                   where a.migration = 'zella_payment_stop_writes' and a.signature = 'created: payment_stop_tables row ' || l.table_name$q$;
     end if;
-    delete from public.zella_function_archive where migration = 'zella_payment_stop_writes';
+    -- the list's own marker is kept until the list is dropped or handed on (below)
+    delete from public.zella_function_archive where migration = 'zella_payment_stop_writes' and signature <> 'created: table payment_stop_tables';
   end if;
   -- every table that has the trigger, listed or not (never one left calling a dropped function)
   for r in select t.tgrelid::regclass as rel from pg_trigger t where t.tgname = 'zella_payment_stop_guard' and not t.tgisinternal loop
     execute format('drop trigger zella_payment_stop_guard on %s', r.rel);
   end loop;
-  if v_made_list and to_regclass('public.payment_stop_tables') is not null then
-    execute 'select not exists (select 1 from public.payment_stop_tables)' into v_empty;
-    if v_empty then execute 'drop table public.payment_stop_tables'; end if;
+  -- the list this file made: dropped when empty; when another file's rows are still in it (rolled back out of order,
+  -- #727 applied after this file), ownership goes to the file that owns those rows, so its rollback drops the list once
+  -- empty and no empty list is left behind (backend and tenant reviews of #735). With no other owner, the marker stays
+  if v_made_list then
+    if to_regclass('public.payment_stop_tables') is not null then
+      execute 'select not exists (select 1 from public.payment_stop_tables)' into v_empty;
+      if v_empty then
+        execute 'drop table public.payment_stop_tables';
+      else
+        execute $q$insert into public.zella_function_archive (migration, signature, definition, definition_md5)
+                   select distinct a.migration, 'created: table payment_stop_tables', 'created by this migration', md5('created')
+                     from public.zella_function_archive a join public.payment_stop_tables l on a.signature = 'created: payment_stop_tables row ' || l.table_name
+                    where a.migration <> 'zella_payment_stop_writes'
+                   on conflict (migration, signature) do nothing$q$;
+        v_no_other_owner := not exists (select 1 from public.zella_function_archive where migration <> 'zella_payment_stop_writes' and signature = 'created: table payment_stop_tables');
+      end if;
+    end if;
+    if to_regclass('public.payment_stop_tables') is null or not v_no_other_owner then
+      delete from public.zella_function_archive where migration = 'zella_payment_stop_writes' and signature = 'created: table payment_stop_tables';
+    end if;
   end if;
 end $$;
 drop function if exists public.zella_payment_stop_guard();
