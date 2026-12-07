@@ -1027,8 +1027,9 @@ opt-out cannot stop is one already past the dispatch boundary when it arrived (R
   saved without it (`SMS_NEEDS_STOP`, every purpose, by a business or a Zella Voice admin); and where every template
   text is read for sending (`zella_resolve_template`) a template on file without it gets `zella_sms_stop_line(locale)`
   added. A typed inbox reply gets the line at most once per business, number and the business's local day, in the
-  business's language (`zella_sms_stop_line_days`, race-free; a reply that doesn't go out (failed, blocked, a dry run, any status but queued, sent or delivered) releases the day, so the
-  next reply carries the line; it keeps only a keyed hash of the business id and the number, never a plain hash a
+  business's language (`zella_sms_stop_line_days`, race-free; the day row names the reply that reserved it, and only that reply, if it doesn't go out (failed, blocked, a
+  dry run, any status but queued, sent or delivered), releases the day, so the next reply carries the line; a later reply
+  that carried the line itself and failed releases nothing; it keeps only a keyed hash of the business id and the number, never a plain hash a
   guess could reverse: `zella_contact_key`, an HMAC-SHA256 keyed with the vault secret `zella_contact_hash_key` that the
   owner enters before applying (owner, D-249, 7 Dec 2026; `sql/zella_contact_key.sql`, one server-only helper shared with
   #726's held lead key, ARC-7); with no key every typed reply carries the line and no day is written,

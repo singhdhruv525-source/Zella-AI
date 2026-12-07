@@ -212,6 +212,23 @@ update public.sms_messages set status = 'dry_run' where conversation_id = '05700
 select pg_temp.reply('Quinto.');
 select pg_temp.check((select pg_temp.sent()) @> array['Quinto. Responda STOP para cancelar.'],
                      'the day''s first reply carried the line as a dry run: the next reply that day carries the line');
+-- only the reply that reserved the day releases it (CodeAnt P2 on #727, coordinator's ruling (a)): the day row names
+-- that reply's message. Reply 1 carries the line and is sent; reply 2 already carries the line and fails; reply 3 gets
+-- no second line that day
+update public.zella_sms_stop_line_days set local_day = local_day - 1 where business_id = '05700000-0000-0000-0000-0000000000a1';
+select pg_temp.reply('Reserva uno.');
+select public.zella_update_outbound_sms((select id from public.sms_messages where conversation_id = '05700000-0000-0000-0000-0000000000d1'
+                                           and message_body = 'Reserva uno. Responda STOP para cancelar.'), 'sent', 'zz-ext-2', null);
+select pg_temp.reply('Reserva dos. Responda STOP para cancelar.');
+select public.zella_update_outbound_sms((select id from public.sms_messages where conversation_id = '05700000-0000-0000-0000-0000000000d1'
+                                           and message_body = 'Reserva dos. Responda STOP para cancelar.'), 'failed', null, 'test: carrier refused');
+select pg_temp.reply('Reserva tres.');
+select pg_temp.check((select pg_temp.sent()) @> array['Reserva uno. Responda STOP para cancelar.', 'Reserva tres.']
+                     and not ((select pg_temp.sent()) @> array['Reserva tres. Responda STOP para cancelar.'])
+                     and exists (select 1 from public.zella_sms_stop_line_days d join public.sms_messages m on m.id = d.message_id
+                                  where d.business_id = '05700000-0000-0000-0000-0000000000a1' and d.local_day = current_date
+                                    and m.message_body = 'Reserva uno. Responda STOP para cancelar.'),
+                     'a later reply that already carried the line and failed releases nothing: the day stays with the reply that reserved it');
 -- only what's needed is kept (PRV-4, PRV-5, SCL-3): no phone number, only a keyed hash with the business; and days older
 -- than two are purged when the business next writes
 select pg_temp.check(not exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'zella_sms_stop_line_days'

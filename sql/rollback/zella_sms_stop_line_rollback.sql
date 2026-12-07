@@ -27,7 +27,7 @@ declare
     jsonb_build_array('public.zella_save_template(uuid,text,text,text,text,text)', jsonb_build_array('b837a4c4bc85e55aeb32c5bb5430fb40'), jsonb_build_array('ba2f22c2e0a8c07fb2cef7909ded1bd0')),
     jsonb_build_array('public.zella_admin_template_save(uuid,text,text,text)', jsonb_build_array('f450f6f47333d8198151ae5c5d33523c'), jsonb_build_array('4b8771914922984390a78d65d5cef8fb')),
     jsonb_build_array('public.zella_admin_template_create(text,text,uuid,text,text,text,text)', jsonb_build_array('f28fd02113f908cd6f5fee54f274ca19'), jsonb_build_array('acc0febe6783488d8c1c98f7cda8efde')),
-    jsonb_build_array('public.zella_inbox_reply(uuid,text,text)', jsonb_build_array('8b59e8f3657afdc7097cffd4a2bd5932'), jsonb_build_array('8296aedc34401974a4c1e040da369a5c')),
+    jsonb_build_array('public.zella_inbox_reply(uuid,text,text)', jsonb_build_array('8b59e8f3657afdc7097cffd4a2bd5932'), jsonb_build_array('e36f0ac2ac223470a06e087c9e929cf4')),
     jsonb_build_array('public.zella_resolve_template(uuid,text,text,text)', jsonb_build_array('952a14d561fc8abcb068140a24730370'), jsonb_build_array('6145586f9036a2cd4808e6cc05983496')),
     -- the log: production's, sql/zella_texting_sender.sql's or sql/zella_texting_range_guard.sql's, each with this file's one edit
     jsonb_build_array('public.zella_prepare_sms(uuid,uuid,text,jsonb,text)',
@@ -41,7 +41,7 @@ declare
     jsonb_build_array('public.zella_sms_finish(text,boolean)', '3b4a12af20c6181d5fdbcff511d0d4de'),
     jsonb_build_array('public.zella_sms_log_body(text)', '1dbefd7b4c157fc224baacbe542e3f7c'),
     jsonb_build_array('public.zella_sms_stop_line_key(uuid,text)', '2250885d191adc68daeb784d0546e75a'),
-    jsonb_build_array('public.zella_sms_stop_line_release_trg()', '239f9aba4c2801e182008990ebb3ae12'),
+    jsonb_build_array('public.zella_sms_stop_line_release_trg()', '32114297e2c74f00d8d740cc8039eff5'),
     jsonb_build_array('public.zella_sms_stop_last(text)', '97ec6606b5f791d7a8ba5615dee23b5a'),
     jsonb_build_array('public.zella_sms_code_before_stop(text)', 'f58604b62789867374e20805b7563f89'),
     jsonb_build_array('public.zella_sms_stop_at(text,boolean)', '5c7f7fdbb875bde54de37d4e462f3ddf'),
@@ -88,7 +88,7 @@ begin
                  || ':' || coalesce((select string_agg(pg_get_userbyid(zx.grantee) || '=' || zx.privilege_type, ',' order by pg_get_userbyid(zx.grantee), zx.privilege_type)
                                       from aclexplode(zc.relacl) zx where zx.grantee <> zc.relowner), '')
                  || ':' || coalesce(obj_description(zc.oid, 'pg_class'), '')
-    from pg_class zc where zc.oid = to_regclass('public.zella_sms_stop_line_days')) fp_s) = 'b467b7ee00474be7cb4d3cc2fa66db3d' then 'applied:table' else 'drift:table' end;
+    from pg_class zc where zc.oid = to_regclass('public.zella_sms_stop_line_days')) fp_s) = 'b85803549e5c3a9ba7684522b716f136' then 'applied:table' else 'drift:table' end;
   perform set_config('search_path', v_path, true);
   if to_regclass('public.payment_stop_tables') is not null then   -- dynamic: the list may not exist
     execute $q$select case when count(*) = 0 then 'original' when bool_and(not guarded and why = 'written by the server, or a record of another write') then 'applied' else 'drift' end

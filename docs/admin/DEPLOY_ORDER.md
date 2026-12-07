@@ -1260,7 +1260,8 @@ needs the owner's approval on its own, with a backup before and proof after (`NN
 
 `sql/zella_sms_stop_line.sql` is built, not applied. It changes no row when applied. Afterwards a text template can't
 be saved without a stop instruction, a text template on file without one is sent with " Reply STOP to opt out." (or
-the Spanish line) added, and a typed inbox reply carries the line once a day per number. It needs the owner's approval
+the Spanish line) added, and a typed inbox reply carries the line once a day per number (the day row names the reply
+that reserved it, and only that reply failing releases the day). It needs the owner's approval
 (`NN-4`), with a backup of the six functions' definitions before (its archive keeps them too) and proof after.
 
 0. Owner step before applying (owner decision D-249, 7 Dec 2026): the inbox's once-a-day record keeps a keyed hash of
