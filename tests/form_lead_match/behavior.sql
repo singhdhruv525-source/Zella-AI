@@ -315,42 +315,24 @@ select pg_temp.check(pg_temp.viewer_update() = 'NOT_ALLOWED'
                      and (select bool_and(status = 'open') from public.duplicate_reviews where incoming ->> 'duplicate_customer_id' = pg_temp.lead_of('w2')::text)
                      and not exists (select 1 from public.contact_consents where customer_id = pg_temp.lead_of('w2')),
                      'a form lead''s review resolved by a viewer by any path is refused (NOT_ALLOWED): still open, nothing recorded');
---    a Zella Voice admin resolving a form lead's review through support (owner D-246; TEN-6): allowed, audited, but no
---    opt-in and no callback
-insert into auth.users (id, email, email_confirmed_at) values ('0f100000-0000-0000-0000-0000000000e9', 'admin@formlead.test', now());
+--    resolution goes only through zella_resolve_duplicate, by an active member of the business (CodeAnt P2 on #726):
+--    someone who is not a member is refused there, a Zella Voice admin with the support permission included, and nothing
+--    changes. A support resolution path would be a new capability (TEN-6; a possible follow-up for the owner), so the
+--    confirm trigger has no admin branch
+insert into auth.users (id, email, email_confirmed_at) values ('0f100000-0000-0000-0000-0000000000e9', 'admin@formlead.test', now()),
+  ('0f100000-0000-0000-0000-0000000000eb', 'stranger@formlead.test', now());
 insert into auth.identities (user_id, provider, email, identity_data) values
   ('0f100000-0000-0000-0000-0000000000e9', 'email', 'admin@formlead.test', '{"email": "admin@formlead.test", "email_verified": true}');
-insert into auth.users (id, email, email_confirmed_at) values ('0f100000-0000-0000-0000-0000000000ea', 'readonly@formlead.test', now());
-insert into auth.identities (user_id, provider, email, identity_data) values
-  ('0f100000-0000-0000-0000-0000000000ea', 'email', 'readonly@formlead.test', '{"email": "readonly@formlead.test", "email_verified": true}');
-insert into public.platform_admins (user_id, role, is_active) values ('0f100000-0000-0000-0000-0000000000e9', 'zella_owner', true),
-  ('0f100000-0000-0000-0000-0000000000ea', 'read_only_admin', true);
--- the admin is the signed-in session (two step), as the audited admin path runs
-create function pg_temp.admin_update(p_admin uuid default '0f100000-0000-0000-0000-0000000000e9') returns text language plpgsql as $$
-begin
-  perform set_config('request.jwt.claims', json_build_object('sub', p_admin, 'role', 'authenticated', 'aal', 'aal2')::text, true);
-  update public.duplicate_reviews set status = 'kept_separate', resolved_by = p_admin, resolved_at = now()
-   where incoming ->> 'duplicate_customer_id' = pg_temp.lead_of('w2')::text;
-  perform set_config('request.jwt.claims', '', true);
-  return 'allowed';
-exception when others then
-  perform set_config('request.jwt.claims', '', true);
-  return sqlerrm;
-end $$;
--- a read-only admin (no support permission) is refused, nothing changes
-insert into got values ('admin_ro', to_jsonb(pg_temp.admin_update('0f100000-0000-0000-0000-0000000000ea')));
-select pg_temp.check((select v #>> '{}' from got where k = 'admin_ro') = 'NOT_ALLOWED'
-                     and (select bool_and(status = 'open') from public.duplicate_reviews where incoming ->> 'duplicate_customer_id' = pg_temp.lead_of('w2')::text),
-                     'a read-only Zella Voice admin can''t resolve a form lead''s review (NOT_ALLOWED), nothing changes');
-insert into got values ('admin', to_jsonb(pg_temp.admin_update()));
-select pg_temp.check((select v #>> '{}' from got where k = 'admin') = 'allowed'
-                     and (select bool_and(status = 'kept_separate') from public.duplicate_reviews where incoming ->> 'duplicate_customer_id' = pg_temp.lead_of('w2')::text)
-                     and not exists (select 1 from public.contact_consents where customer_id = pg_temp.lead_of('w2') or email_lower = 'ana@example.com')
-                     and not exists (select 1 from public.callbacks where customer_id = pg_temp.lead_of('w2'))
-                     and exists (select 1 from public.audit_logs a where a.business_id = '0f100000-0000-0000-0000-0000000000a1' and a.action = 'review.resolved_by_admin'
-                                   and a.user_id = '0f100000-0000-0000-0000-0000000000e9' and a.new_data ->> 'lead' = pg_temp.lead_of('w2')::text),
-                     'a Zella Voice admin can resolve a form lead''s review: audited, with no opt-in and no callback');
-update public.duplicate_reviews set status = 'open', resolved_by = null, resolved_at = null where incoming ->> 'duplicate_customer_id' = pg_temp.lead_of('w2')::text;
+insert into public.platform_admins (user_id, role, is_active) values ('0f100000-0000-0000-0000-0000000000e9', 'zella_owner', true);
+select pg_temp.check(pg_temp.try_resolve((select id from public.duplicate_reviews where incoming ->> 'duplicate_customer_id' = pg_temp.lead_of('w2')::text), 'keep_separate', '0f100000-0000-0000-0000-0000000000e9') = 'NOT_ALLOWED'
+                     and pg_temp.try_resolve((select id from public.duplicate_reviews where incoming ->> 'duplicate_customer_id' = pg_temp.lead_of('w2')::text), 'keep_separate', '0f100000-0000-0000-0000-0000000000eb') = 'NOT_ALLOWED'
+                     and (select bool_and(status = 'open') from public.duplicate_reviews where incoming ->> 'duplicate_customer_id' = pg_temp.lead_of('w2')::text)
+                     and not exists (select 1 from public.contact_consents where customer_id = pg_temp.lead_of('w2'))
+                     and not exists (select 1 from public.audit_logs a where a.business_id = '0f100000-0000-0000-0000-0000000000a1' and a.action = 'review.resolved_by_admin'),
+                     'someone who is not a member, a Zella Voice support admin included, can''t resolve a form lead''s review (NOT_ALLOWED): still open, nothing recorded');
+select pg_temp.check(position('zella_admin_can' in pg_get_functiondef('public.zella_form_consent_confirm_trg()'::regprocedure)) = 0
+                     and position('resolved_by_admin' in pg_get_functiondef('public.zella_form_consent_confirm_trg()'::regprocedure)) = 0,
+                     'the confirm trigger has no support admin branch (no supported resolver reaches one)');
 --    another business's lead named in a review records nothing
 insert into public.customers (id, business_id, first_name, metadata) values ('0f100000-0000-0000-0000-0000000000cb', '0f100000-0000-0000-0000-0000000000a2', 'Other lead',
   '{"form_lead": {"phone_digits": null, "email": "eve@example.com"}, "form_consent": {"status": "pending", "channels": [{"channel": "email", "purpose": "marketing"}], "email": "eve@example.com", "evidence": {}}}');

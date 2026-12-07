@@ -1401,9 +1401,11 @@ Sources:
   to that customer except where they opted out or asked not to be contacted (`NN-8`); kept separate, to the lead
   alone, never to the number or email on file. After a confirmed merge, the system callback the form would have made
   is created only when the owner is the business's only active member and every contact rule allows it; otherwise
-  staff call (owner, D-244 as amended). A Zella Voice admin with the support permission (`support.manage`) may resolve such a review through support
-  (TEN-6), audited,
-  but never records the business's opt-in or makes its callback (owner, D-246). Opt-out still wins when the only record is archived: a phone or email whose
+  staff call (owner, D-244 as amended). Only an active member who is staff or above resolves such a review, through
+  `zella_resolve_duplicate`; a non-member, a Zella Voice admin included, is refused. D-246 (a Zella Voice admin with
+  `support.manage` resolving through support, audited, never the opt-in or the callback) is not built: no supported
+  resolver reaches it, and a support resolution path is a new capability for the owner (TEN-6; a possible follow-up,
+  CodeAnt P2 on #726). Opt-out still wins when the only record is archived: a phone or email whose
   archived customer opted out, or whose latest consent is an opt-out, makes a held lead with no phone or email, no
   review and no contact (`NN-8`). Every opt-out check of a typed detail (`zella_form_detail_blocked`) gets both typed
   details, so the call after a merge into the phone's customer is still blocked by a do-not-call on the email's

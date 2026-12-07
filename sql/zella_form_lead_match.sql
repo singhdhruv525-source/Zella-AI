@@ -242,7 +242,7 @@ begin
   if (to_regprocedure('public.zella_form_lead_review(uuid,text,text,text,text,text,text,jsonb,jsonb)') is not null
       and md5(pg_get_functiondef(to_regprocedure('public.zella_form_lead_review(uuid,text,text,text,text,text,text,jsonb,jsonb)'))) <> '1e51da9fcb4cb03e47714d5b5602cefa')
      or (to_regprocedure('public.zella_form_consent_confirm_trg()') is not null
-      and md5(pg_get_functiondef(to_regprocedure('public.zella_form_consent_confirm_trg()'))) <> '703891d6cb0ff7a48775d6bc0110577a')
+      and md5(pg_get_functiondef(to_regprocedure('public.zella_form_consent_confirm_trg()'))) <> '85243f6cbd8b0262962444db7a5bb4bd')
      or exists (select 1 from pg_trigger where tgrelid = 'public.duplicate_reviews'::regclass and tgname = 'zella_form_consent_confirm'
                   and pg_get_triggerdef(oid) <> 'CREATE TRIGGER zella_form_consent_confirm AFTER UPDATE OF status ON public.duplicate_reviews FOR EACH ROW EXECUTE FUNCTION zella_form_consent_confirm_trg()') then
     raise exception 'VERSION_MISMATCH: zella_form_lead_review or zella_form_consent_confirm is not this file''s';
@@ -514,17 +514,10 @@ begin
   v_by := coalesce(new.resolved_by, auth.uid());
   if v_by is not null and not exists (select 1 from public.business_members m where m.business_id = new.business_id and m.user_id = v_by
                                         and m.status = 'active' and m.role in ('owner', 'admin', 'manager', 'staff')) then
-    -- a Zella Voice admin through support (owner D-246; TEN-6): the signed-in admin themselves, with the support
-    -- permission (a read-only admin is refused), may resolve it, audited, but never records the business's opt-in or
-    -- makes its callback
-    if v_by = auth.uid() and public.zella_admin_can('support.manage') then
-      insert into public.audit_logs (business_id, user_id, action, entity_type, entity_id, new_data)
-      values (new.business_id, v_by, 'review.resolved_by_admin', 'duplicate_review', new.id,
-              jsonb_build_object('decision', new.status, 'lead', v_lead, 'consent_applied', false));
-      v_by := null;   -- as a resolve with no person: the task may close, nothing is applied
-    else
-      raise exception 'NOT_ALLOWED';
-    end if;
+    -- only an active member who is staff or above resolves it: zella_resolve_duplicate is the one supported path and
+    -- needs membership. A support resolution by a Zella Voice admin would be a new capability (TEN-6; a possible
+    -- follow-up for the owner), so there is no admin branch here (CodeAnt P2 on #726)
+    raise exception 'NOT_ALLOWED';
   end if;
   -- merged: the lead's keyed hashes are no longer needed (PRV-1; zella_form_lead_release_keys): a retry is found by
   -- the customer it became, which carries the details. Only the merge itself releases them (CodeAnt P2 on #726, owner
