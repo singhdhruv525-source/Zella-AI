@@ -542,6 +542,16 @@ for c in security_aborted security_short; do
   else bad "security: $c was taken as a result (exit $CODE)"; show $c; fi
   cleaned "$c"
 done
+# a test whose setup (its database copy or restore) fails, on the base and the result alike, is a harness error that
+# fails the rehearsal with nothing compared, never a test that "already fails on production" (the tenant specialist's
+# advisory on #284)
+ZRR_SQL="$HERE/fixtures/clean/migrations" ZRR_ORDER="$HERE/fixtures/clean/order.txt" ZRR_BEFORE_BASELINE="$HERE/fixtures/clean/before-baseline.txt" ZRR_BASE=empty \
+  ZRR_SECURITY_SUITE="$HERE/fixtures/security_setup_failed/suite.sh" "$HERE/run.sh" > "$OUT" 2>&1; CODE=$?
+if [ "$CODE" = 1 ] && has "FAIL security suite on the base: no result: the setup of fixture_setup failed (copy or restore)" \
+   && ! has "PASS security suite" && ! has "NOTE security suite"; then
+  ok "security: a test whose setup copy fails on both sides fails the rehearsal as a harness error, nothing compared"
+else bad "security: a test whose setup failed was compared or passed (exit $CODE)"; show security_setup_failed; fi
+cleaned "security setup failed"
 # the real suite ends with the marker (read without running it: its last lines)
 grep -q 'echo "SECURITY SUITE COMPLETE: ran=$SEC_RAN of=$SEC_TOTAL"' "$REPO/tests/security/run.sh" \
   && ok "security: tests/security/run.sh prints its completion marker after its last test" || bad "security: tests/security/run.sh has no completion marker"

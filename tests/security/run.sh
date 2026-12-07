@@ -50,11 +50,11 @@ if [ -n "$FROM" ]; then
     [ -z "$(dboid "$n")" ] || { echo "REFUSED: $n already exists; this suite copies only into databases it creates (use a prefix of your own)" >&2; exit 1; }
   done
 fi
-# every test is counted, and the run ends with a completion marker naming how many it went through out of how many
-# there are (CodeAnt P2 on #284): a suite that stops part way prints no marker, so a caller never mistakes it for a result
+# the run ends with a completion marker naming how many tests ran out of how many there are (CodeAnt P2 on #284): a
+# suite that stops part way prints no marker. A test counts as run only once its setup (its copy or restore) worked; one
+# whose setup failed is not counted, so the marker shows it (the tenant specialist's advisory on #284)
 SEC_TOTAL=$(ls "$HERE"/*_test.sql | wc -l); SEC_RAN=0
 for t in "$HERE"/*_test.sql; do
-  SEC_RAN=$((SEC_RAN + 1))
   name=$(basename "$t" _test.sql); db="$PREFIX$name"
   if [ -n "$FROM" ]; then
     zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$db" || exit 1
@@ -73,6 +73,7 @@ for t in "$HERE"/*_test.sql; do
     # each migration must also be safe to run twice
     for m in "${extra[@]}"; do out=$({ echo "set check_function_bodies = off;"; cat "$m"; } | $PSQL -d "$db" -f - 2>&1) || fail "second run of $(basename "$m"): $(echo "$out" | grep -m1 ERROR)"; done
   fi
+  SEC_RAN=$((SEC_RAN + 1))   # its setup worked: it runs now
   out=$($PSQL -d "$db" -f "$t" 2>&1); code=$?
   echo "$out" | grep -o -E '(PASS|SKIP) .*'
   [ $code -ne 0 ] && fail "$name: $(echo "$out" | grep -m1 -A2 -E 'ERROR|Assert')"
