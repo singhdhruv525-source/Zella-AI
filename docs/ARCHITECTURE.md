@@ -1405,9 +1405,16 @@ Sources:
   `zella_resolve_duplicate`; a non-member, a Zella Voice admin included, is refused. D-246 (a Zella Voice admin with
   `support.manage` resolving through support, audited, never the opt-in or the callback) is not built: no supported
   resolver reaches it, and a support resolution path is a new capability for the owner (TEN-6; a possible follow-up,
-  CodeAnt P2 on #726). Opt-out still wins when the only record is archived: a phone or email whose
-  archived customer opted out, or whose latest consent is an opt-out, makes a held lead with no phone or email, no
-  review and no contact (`NN-8`). Every opt-out check of a typed detail (`zella_form_detail_blocked`) gets both typed
+  CodeAnt P2 on #726). Opt-out still wins (owner, D-254, 7 Dec 2026; CodeAnt P2 on #726): whether a form lead is
+  held is decided from the typed details, whether or not anyone current matches them, with the one consent rule
+  (`zella_form_detail_blocked` per channel and purpose). It is held (a lead with no phone or email, no review, no
+  consent, no callback, and a task telling staff to review) when anyone with the typed phone or email has
+  do-not-contact, or when the typed details are blocked on every channel the form would use: its consent channels, plus
+  calls when it would make a callback (any website form with a phone except a newsletter signup; a Meta form with
+  consent and a phone). A form that would use no channel is held only by do-not-contact. A partial opt-out is not
+  held: with someone current on file it takes the review path (each blocked channel skipped at confirmation, D-243,
+  and the call gate); with nobody current on file the form works as before but records no opt-in on a blocked channel
+  and makes no callback when calls are blocked (staff are told instead) (`NN-8`). Every opt-out check of a typed detail (`zella_form_detail_blocked`) gets both typed
   details, so the call after a merge into the phone's customer is still blocked by a do-not-call on the email's
   customer. Two submissions sharing a typed phone or email at once are serialized per business and detail
   (`zella_form_submission_lock`, one transaction-scoped advisory lock per detail, phone first, its keys never stored),

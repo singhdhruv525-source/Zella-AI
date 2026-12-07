@@ -39,10 +39,10 @@ do $$
 declare
   trg constant text := 'CREATE TRIGGER zella_form_consent_confirm AFTER UPDATE OF status ON public.duplicate_reviews FOR EACH ROW EXECUTE FUNCTION zella_form_consent_confirm_trg()';
   fns constant jsonb := jsonb_build_array(
-    jsonb_build_array('public.zella_capture_web_lead(text,text,text,text,text,text,jsonb,boolean,text,text,text,text)', '9135680d4ed9bf46b4651320caf7b106', '20787b3ca4924e8291cee900b6430721'),
-    jsonb_build_array('public.zella_meta_capture_lead(uuid,jsonb,text)', 'aaa1ee963b439f35899042b924081109', '599d64103b98e6e32e82ec7d07a07e75'));
+    jsonb_build_array('public.zella_capture_web_lead(text,text,text,text,text,text,jsonb,boolean,text,text,text,text)', '9135680d4ed9bf46b4651320caf7b106', '87206697e44fdeab0d69467016de39b6'),
+    jsonb_build_array('public.zella_meta_capture_lead(uuid,jsonb,text)', 'aaa1ee963b439f35899042b924081109', 'b527aa77f3c98716b0306b1771bf056a'));
   news constant jsonb := jsonb_build_array(
-    jsonb_build_array('public.zella_form_lead_review(uuid,text,text,text,text,text,text,jsonb,jsonb)', '012eeff0b135ec37db6f7fcd9d6f19a4'),
+    jsonb_build_array('public.zella_form_lead_review(uuid,text,text,text,text,text,text,jsonb,jsonb,boolean)', '138f1cd0b7959482e4ed23a4b6d128e1'),
     jsonb_build_array('public.zella_form_consent_confirm_trg()', '98a9a74869b47fc10384b48f35dd531c'),
     jsonb_build_array('public.zella_form_detail_blocked(uuid,text,text,text,text)', '207f365c241c67ec6e9f179a3c905917'),
     jsonb_build_array('public.zella_form_recent_submission(uuid,text,text,text)', '062091b2df00128b15c4dc644da0cac1'),
@@ -97,7 +97,7 @@ begin
   delete from public.zella_function_archive where migration = 'zella_form_lead_match';
   execute 'drop trigger zella_form_consent_confirm on public.duplicate_reviews';
   execute 'drop function public.zella_form_consent_confirm_trg()';
-  execute 'drop function public.zella_form_lead_review(uuid, text, text, text, text, text, text, jsonb, jsonb)';
+  execute 'drop function public.zella_form_lead_review(uuid, text, text, text, text, text, text, jsonb, jsonb, boolean)';
   execute 'drop function public.zella_form_detail_blocked(uuid, text, text, text, text)';
   execute 'drop function public.zella_form_recent_submission(uuid, text, text, text)';
   execute 'drop function public.zella_form_submission_lock(uuid, text, text)';

@@ -12,9 +12,18 @@
 --      on the lead as evidence (metadata.form_consent, status 'pending'), never as a consent record (owner). The same
 --      details again within 10 minutes reuse that lead (a duplicate submission). Nothing matched: it returns null and the
 --      form works as before.
+--      HELD (owner, D-254, 7 Dec 2026; CodeAnt P2 on #726), decided from the typed details whether or not anyone current
+--      matches them, with the one consent rule (zella_form_detail_blocked): anyone with the typed phone or email has
+--      do-not-contact, or the typed details are blocked on every channel the form would use (its consent channels, plus
+--      calls when it would make a callback, which each form passes): a lead with none of the typed details, no review,
+--      consent or callback, and a task for staff. A form that would use no channel is held only by do-not-contact. A
+--      partial opt-out is not held: the review path above, or with nobody current on file the form as before minus
+--      each blocked channel (item 2).
 --   2. zella_capture_web_lead and zella_meta_capture_lead (exact text edits): they ask zella_form_lead_review first. A
 --      matched submission records no consent and gets no automatic call, text or callback until staff link it or keep it
---      separate (owner); it is recorded against the new lead. Two submissions with the same details at once are
+--      separate (owner); it is recorded against the new lead. With nobody current on file and nothing held, the form
+--      works as before, but records no opt-in on a channel the typed details are blocked on and makes no callback when
+--      calls are blocked, telling staff instead (owner, D-254; zella_form_detail_blocked). Two submissions with the same details at once are
 --      serialized per business and typed detail (zella_form_submission_lock), so they make one lead and one duplicate.
 --   3. Trigger zella_form_consent_confirm on duplicate_reviews: when a member who is staff or above in the business
 --      (the review's resolver, never request input) resolves a form lead's review, its consent takes effect then, once,
@@ -88,7 +97,7 @@ set local lock_timeout = '5s';
 create temp table zella_form_lead_versions (sig text primary key, froms text[] not null, tos text[] not null, edits jsonb not null) on commit drop;
 insert into zella_form_lead_versions values
   ('public.zella_capture_web_lead(text,text,text,text,text,text,jsonb,boolean,text,text,text,text)',
-   array['9135680d4ed9bf46b4651320caf7b106'], array['20787b3ca4924e8291cee900b6430721'],
+   array['9135680d4ed9bf46b4651320caf7b106'], array['87206697e44fdeab0d69467016de39b6'],
    jsonb_build_array(
      jsonb_build_array($w0$  v_digits text;
 begin$w0$, $x0$  v_digits text; v_review jsonb;   -- zella_form_lead_match: a typed phone or email already on file
@@ -109,7 +118,8 @@ begin$x0$),
       (select coalesce(jsonb_agg(x), '[]'::jsonb) from (
          select jsonb_build_object('channel', 'email', 'purpose', 'marketing') x where (v_kind = 'newsletter_signup' or p_marketing_consent) and v_email is not null
          union all select jsonb_build_object('channel', 'sms', 'purpose', 'marketing') where p_marketing_consent and v_digits is not null) y),
-      jsonb_build_object('form_id', f.id, 'origin', left(p_origin, 200), 'kind', v_kind, 'at', now()));
+      jsonb_build_object('form_id', f.id, 'origin', left(p_origin, 200), 'kind', v_kind, 'at', now()),
+      v_kind <> 'newsletter_signup' and v_digits is not null);   -- the form makes a callback (D-254)
     if v_review is not null then
       v_cust := (v_review ->> 'customer_id')::uuid;
       if (v_review ->> 'duplicate')::boolean then
@@ -129,14 +139,22 @@ begin$x0$),
       end if;
     end if;$w4$, $x4$      returning id into v_cust;
     end if;$x4$),
-     jsonb_build_array($w2$    if v_kind = 'newsletter_signup' or p_marketing_consent then$w2$,
-                       $x2$    if (v_kind = 'newsletter_signup' or p_marketing_consent) and v_review is null then$x2$),
+     jsonb_build_array($w2$    if v_kind = 'newsletter_signup' or p_marketing_consent then
+      if v_email is not null then$w2$,
+                       $x2$    if (v_kind = 'newsletter_signup' or p_marketing_consent) and v_review is null then
+      -- zella_form_lead_match (owner, D-254): a channel the typed phone or email is blocked on (the one consent rule,
+      -- zella_form_detail_blocked) gets no opt-in; the other channels go ahead (NN-8)
+      if v_email is not null and not public.zella_form_detail_blocked(f.business_id, 'email', 'marketing', v_digits, v_email) then$x2$),
+     jsonb_build_array($w6$      if v_digits is not null and p_marketing_consent then$w6$,
+                       $x6$      if v_digits is not null and p_marketing_consent and not public.zella_form_detail_blocked(f.business_id, 'sms', 'marketing', v_digits, v_email) then$x6$),
      jsonb_build_array($w3$    if v_kind <> 'newsletter_signup' then
       if v_digits is not null then$w3$, $x3$    if v_kind <> 'newsletter_signup' and v_review is null then
-      if v_digits is not null then$x3$),
+      -- zella_form_lead_match (owner, D-254): no callback when the typed phone or email is blocked for calls
+      if v_digits is not null and not public.zella_form_detail_blocked(f.business_id, 'call', 'transactional', v_digits, v_email) then$x3$),
      jsonb_build_array($w5$        perform public.zella_notify(f.business_id, 'website_lead', 'New website enquiry', v_summary || ' (email only: ' || v_email || ')', case when v_urgent then 'urgent' else 'info' end, 'customers', v_cust);
       end if;
-    end if;$w5$, $x5$        perform public.zella_notify(f.business_id, 'website_lead', 'New website enquiry', v_summary || ' (email only: ' || v_email || ')', case when v_urgent then 'urgent' else 'info' end, 'customers', v_cust);
+    end if;$w5$, $x5$        perform public.zella_notify(f.business_id, 'website_lead', 'New website enquiry', v_summary
+          || case when v_digits is not null then ' (not called: asked not to be called)' else ' (email only: ' || v_email || ')' end, case when v_urgent then 'urgent' else 'info' end, 'customers', v_cust);
       end if;
     elsif v_kind <> 'newsletter_signup' and v_digits is not null and not coalesce((v_review ->> 'held')::boolean, false) then
       -- zella_form_lead_match: the callback the form would have made, held on the lead for its review (owner, D-244);
@@ -148,7 +166,7 @@ begin$x0$),
        where id = v_cust and business_id = f.business_id;
     end if;$x5$))),
   ('public.zella_meta_capture_lead(uuid,jsonb,text)',
-   array['aaa1ee963b439f35899042b924081109'], array['599d64103b98e6e32e82ec7d07a07e75'],
+   array['aaa1ee963b439f35899042b924081109'], array['b527aa77f3c98716b0306b1771bf056a'],
    jsonb_build_array(
      jsonb_build_array($m0$  v_digits text; v_cust uuid;$m0$, $y0$  v_digits text; v_cust uuid; v_review jsonb;$y0$),
      jsonb_build_array($m1$  select m.customer_id into v_cust from public.zella_match_customer(e.business_id, v_phone, v_email) m where m.certainty = 'exact' limit 1;
@@ -169,7 +187,8 @@ begin$x0$),
        select jsonb_build_object('channel', 'call', 'purpose', 'transactional') x where (v_consent or c.call_consent_confirmed) and v_digits is not null
        union all select jsonb_build_object('channel', 'sms', 'purpose', 'transactional') where (v_consent or c.call_consent_confirmed) and v_digits is not null
        union all select jsonb_build_object('channel', 'email', 'purpose', 'transactional') where (v_consent or c.call_consent_confirmed) and v_email is not null) y),
-    jsonb_build_object('meta_lead', e.payload ->> 'leadgen_id', 'form_id', e.payload ->> 'form_id', 'at', now()));
+    jsonb_build_object('meta_lead', e.payload ->> 'leadgen_id', 'form_id', e.payload ->> 'form_id', 'at', now()),
+    v_digits is not null and (v_consent or c.call_consent_confirmed));   -- the form makes a callback (D-254)
   if v_review is not null then
     v_cust := (v_review ->> 'customer_id')::uuid;
     if (v_review ->> 'duplicate')::boolean then   -- the same details again: recorded as a duplicate, the event done
@@ -185,6 +204,26 @@ begin$x0$),
   end if;$y4$),
      jsonb_build_array($m2$  v_ok := v_consent or c.call_consent_confirmed;$m2$,
                        $y2$  v_ok := (v_consent or c.call_consent_confirmed) and v_review is null;$y2$),
+     -- zella_form_lead_match (owner, D-254): a channel the typed phone or email is blocked on (the one consent rule,
+     -- zella_form_detail_blocked) gets no opt-in, and no callback when calls are blocked; the rest goes ahead (NN-8)
+     jsonb_build_array($m5$      perform public.zella_record_consent(e.business_id, 'call', 'opted_in',$m5$,
+                       $y5$      if not public.zella_form_detail_blocked(e.business_id, 'call', 'transactional', v_digits, v_email) then perform public.zella_record_consent(e.business_id, 'call', 'opted_in',$y5$),
+     jsonb_build_array($m6$'transactional', null, jsonb_build_object('meta_lead', e.payload ->> 'leadgen_id'));
+      perform public.zella_record_consent(e.business_id, 'sms', 'opted_in',$m6$,
+                       $y6$'transactional', null, jsonb_build_object('meta_lead', e.payload ->> 'leadgen_id')); end if;
+      if not public.zella_form_detail_blocked(e.business_id, 'sms', 'transactional', v_digits, v_email) then perform public.zella_record_consent(e.business_id, 'sms', 'opted_in',$y6$),
+     jsonb_build_array($m7$'transactional', null, jsonb_build_object('meta_lead', e.payload ->> 'leadgen_id'));
+    end if;
+    if v_email is not null then
+      perform public.zella_record_consent(e.business_id, 'email', 'opted_in',$m7$,
+                       $y7$'transactional', null, jsonb_build_object('meta_lead', e.payload ->> 'leadgen_id')); end if;
+    end if;
+    if v_email is not null and not public.zella_form_detail_blocked(e.business_id, 'email', 'transactional', v_digits, v_email) then
+      perform public.zella_record_consent(e.business_id, 'email', 'opted_in',$y7$),
+     jsonb_build_array($m8$  if v_digits is not null and v_ok then$m8$,
+                       $y8$  if v_digits is not null and v_ok and not public.zella_form_detail_blocked(e.business_id, 'call', 'transactional', v_digits, v_email) then$y8$),
+     jsonb_build_array($m9$ when v_digits is null then ' (email only: ' || v_email || ')' else '' end,$m9$,
+                       $y9$ when v_digits is null then ' (email only: ' || v_email || ')' else ' (not called: asked not to be called)' end,$y9$),
      jsonb_build_array($m3$    v_cb := public.zella_create_callback(e.business_id, v_phone, 'new_lead', 'normal', v_summary, null, v_cust, null, null, 'system', 'new_lead_callback');
   else$m3$, $y3$    v_cb := public.zella_create_callback(e.business_id, v_phone, 'new_lead', 'normal', v_summary, null, v_cust, null, null, 'system', 'new_lead_callback');
   elsif v_review is not null and v_digits is not null and (v_consent or c.call_consent_confirmed) and not coalesce((v_review ->> 'held')::boolean, false) then
@@ -239,8 +278,8 @@ begin
       raise exception 'VERSION_MISMATCH: % is this file''s version but its original is not archived', r.sig;
     end if;
   end loop;
-  if (to_regprocedure('public.zella_form_lead_review(uuid,text,text,text,text,text,text,jsonb,jsonb)') is not null
-      and md5(pg_get_functiondef(to_regprocedure('public.zella_form_lead_review(uuid,text,text,text,text,text,text,jsonb,jsonb)'))) <> '012eeff0b135ec37db6f7fcd9d6f19a4')
+  if (to_regprocedure('public.zella_form_lead_review(uuid,text,text,text,text,text,text,jsonb,jsonb,boolean)') is not null
+      and md5(pg_get_functiondef(to_regprocedure('public.zella_form_lead_review(uuid,text,text,text,text,text,text,jsonb,jsonb,boolean)'))) <> '138f1cd0b7959482e4ed23a4b6d128e1')
      or (to_regprocedure('public.zella_form_consent_confirm_trg()') is not null
       and md5(pg_get_functiondef(to_regprocedure('public.zella_form_consent_confirm_trg()'))) <> '98a9a74869b47fc10384b48f35dd531c')
      or exists (select 1 from pg_trigger where tgrelid = 'public.duplicate_reviews'::regclass and tgname = 'zella_form_consent_confirm'
@@ -401,26 +440,39 @@ language sql volatile security definer set search_path = '' as $f$
 $f$;
 revoke all on function public.zella_form_lead_release_keys(uuid, uuid, text[]) from public, anon, authenticated, service_role;
 
--- 1. a submission whose typed phone or email is on file: a new lead for staff, never a change to that customer
+-- 1. a submission whose typed phone or email is on file, or that can't be acted on at all: a new lead for staff, never a
+--    change to that customer. p_consent: the consent channels the form asks for; p_callback: the form would make a
+--    callback (so it uses calls too)
 create or replace function public.zella_form_lead_review(p_business_id uuid, p_source text, p_name text, p_phone text, p_email text,
-  p_default_name text, p_label text, p_consent jsonb, p_evidence jsonb)
+  p_default_name text, p_label text, p_consent jsonb, p_evidence jsonb, p_callback boolean)
 returns jsonb
 language plpgsql volatile security definer set search_path = '' as $f$
 declare
   v_digits text := public.zella_digits(p_phone);
   v_email text := lower(nullif(btrim(coalesce(p_email, '')), ''));
   v_new uuid; v_first text; v_last text; v_given text; v_held boolean := false; v_key text; v_phone_key text; v_email_key text;
+  v_channels jsonb;
 begin
-  -- a customer on file (not archived: staff can't merge into an archived record) with the typed phone or email
-  if not exists (select 1 from public.customers c where c.business_id = p_business_id and c.status is distinct from 'archived'
-                   and ((v_digits is not null and public.zella_digits(c.phone) = v_digits) or (v_email is not null and lower(c.email) = v_email))) then
-    -- nobody current has them. Opt-out still wins (NN-8): if a former (archived) customer with them asked not to be
-    -- contacted, or the latest consent on file for them (on that archived record, the number or the email) is an
-    -- opt-out, the form must not contact past it: a held lead, as below but with no review; otherwise the form works as
-    -- before
-    v_held := exists (select 1 from (values ('sms'), ('call'), ('email')) ch(c), (values ('transactional'), ('marketing')) pu(p)
-                       where public.zella_form_detail_blocked(p_business_id, ch.c, pu.p, v_digits, v_email));
-    if not v_held then return null; end if;
+  -- held (owner, D-254; CodeAnt P2 on #726), decided from the typed details whether or not anyone current matches them,
+  -- with the one consent rule (zella_form_detail_blocked per channel and purpose; NN-8, ARC-7): anyone with the typed
+  -- phone or email (archived included) has do-not-contact, or the typed details are blocked on EVERY channel the form
+  -- would use (its consent channels, plus calls when it would make a callback). A form that would use no channel is
+  -- held only by do-not-contact. A held lead keeps none of the typed details and gets no review, consent or callback.
+  -- A partial opt-out is not held: the review path below when someone current matches (each blocked channel skipped
+  -- at confirmation, D-243, and the call gate), otherwise the form works as before and skips each blocked channel
+  -- itself (the capture functions, the same rule)
+  v_channels := coalesce(p_consent, '[]'::jsonb)
+    || case when coalesce(p_callback, false) then jsonb_build_array(jsonb_build_object('channel', 'call', 'purpose', 'transactional')) else '[]'::jsonb end;
+  v_held := exists (select 1 from public.customers c where c.business_id = p_business_id and coalesce(c.do_not_contact, false)
+                      and ((v_digits is not null and public.zella_digits(c.phone) = v_digits) or (v_email is not null and lower(c.email) = v_email)))
+    or (jsonb_array_length(v_channels) > 0
+        and not exists (select 1 from jsonb_array_elements(v_channels) ch
+                         where not public.zella_form_detail_blocked(p_business_id, ch ->> 'channel', ch ->> 'purpose', v_digits, v_email)));
+  -- not held, and no customer on file (not archived: staff can't merge into an archived record) with the typed phone
+  -- or email: the form works as before
+  if not v_held and not exists (select 1 from public.customers c where c.business_id = p_business_id and c.status is distinct from 'archived'
+                                  and ((v_digits is not null and public.zella_digits(c.phone) = v_digits) or (v_email is not null and lower(c.email) = v_email))) then
+    return null;
   end if;
   -- the same details again within 10 minutes are a duplicate of the lead the first made, whatever became of its review:
   -- the lead carries an idempotency key (a keyed hash of the normalized phone and email, below), unique per business
@@ -468,7 +520,7 @@ begin
      where c.business_id = p_business_id and (c.metadata -> 'form_lead') ? 'key' and (c.metadata -> 'form_lead') ->> 'key' = v_key;
     return jsonb_build_object('customer_id', v_new, 'duplicate', true);
   end if;
-  -- held: no review (the record that asked not to be contacted is archived), a task for staff
+  -- held: no review (D-254: nothing about this person may be acted on), a task for staff
   if v_held then
     perform public.zella_create_task(p_business_id, v_new, 'follow_up', 'Review before contacting: ' || coalesce(nullif(btrim(p_name), ''), 'a form lead'),
       'This person previously asked not to be contacted. We saved the lead without their contact details and have not reached out. Please review before contacting them.',
@@ -494,7 +546,7 @@ begin
     p_label || '''s details match an existing customer. Please review before contacting them.', 'info', 'customers', v_new);
   return jsonb_build_object('customer_id', v_new, 'duplicate', false);
 end $f$;
-revoke all on function public.zella_form_lead_review(uuid, text, text, text, text, text, text, jsonb, jsonb) from public, anon, authenticated, service_role;
+revoke all on function public.zella_form_lead_review(uuid, text, text, text, text, text, text, jsonb, jsonb, boolean) from public, anon, authenticated, service_role;
 
 -- 3. the form's consent takes effect when a member confirms its review, once (owner, D-243): recorded under the
 --    business's authority when the person who resolved it is staff or above in that business; opt-out, the latest STOP

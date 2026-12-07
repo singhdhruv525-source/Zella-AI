@@ -860,7 +860,11 @@ most often needed:
   evidence until a member who is staff or above confirms it, then recorded under the business's authority with an
   audit record (owner, D-243): merged, it applies to that customer except where they opted out; kept separate, to the
   lead alone. After a confirmed merge, the AI's callback only when the owner is the only active member, through every
-  contact rule; otherwise staff call (owner, D-244 amended). Built in `sql/zella_form_lead_match.sql` (built, not applied).
+  contact rule; otherwise staff call (owner, D-244 amended). Held (owner, D-254, 7 Dec 2026): from the typed details,
+  match or not, when anyone with them has do-not-contact or they are blocked on every channel the form would use (its
+  consent channels, plus calls when it makes a callback): no typed details kept, no review, consent or callback, staff
+  told to review. A partial opt-out keeps the review path, or, with nobody current on file, the form as before minus
+  each blocked channel. Built in `sql/zella_form_lead_match.sql` (built, not applied).
 - **Calls, cancellation, first number, data (owner, 4 Dec 2026; `docs/ARCHITECTURE.md` §23.1f):** the longest AI call
   is 10 minutes, then a transfer or a message (replaces 20 minutes; REQ-BIL-24). Cancelling keeps service to the end of
   the paid period, no refund for the rest (REQ-BIL-44; the price list's "promptly" is replaced). A self signed-up

@@ -1261,7 +1261,10 @@ needs the owner's approval on its own, with a backup before and proof after (`NN
 `sql/zella_form_lead_match.sql` is built, not applied. It changes no row when applied. Afterwards a website or Meta
 lead form whose typed phone or email is on file makes a new lead under duplicate review, records no consent and starts
 no call, text or callback; a member who is staff or above resolving the review records the form's consent (D-243),
-and in a business whose only active member is the owner a confirmed merge makes the form's callback (D-244 amended). It needs the owner's approval
+and in a business whose only active member is the owner a confirmed merge makes the form's callback (D-244 amended).
+A form whose typed details match someone with do-not-contact, or are blocked on every channel the form would use, makes
+a held lead with none of the details and only a staff task (D-254); with nobody current on file, a partial opt-out
+skips just the blocked channels' opt-ins and a blocked call. It needs the owner's approval
 (`NN-4`), with a backup of the two functions' definitions before (its archive keeps them too) and proof after.
 
 0. Owner step before applying (owner decision D-249, 7 Dec 2026): form leads keep a keyed hash of the typed phone and
@@ -1316,7 +1319,7 @@ and in a business whose only active member is the owner a confirmed merge makes 
    (`lock_timeout`), then stops with "canceling statement due to lock timeout", changing nothing: run it again at a
    quieter moment. Verify: a test submission is not needed;
    `select md5(pg_get_functiondef('public.zella_capture_web_lead(text,text,text,text,text,text,jsonb,boolean,text,text,text,text)'::regprocedure))`
-   gives 20787b3ca4924e8291cee900b6430721 and the Meta one 599d64103b98e6e32e82ec7d07a07e75.
+   gives 87206697e44fdeab0d69467016de39b6 and the Meta one b527aa77f3c98716b0306b1771bf056a.
 3. Rollback if needed: `sql/rollback/run.sh sql/rollback/zella_form_lead_match_rollback.sql ...` (exact; refuses
    `ROLLBACK_DRIFT` if a function changed since). It runs first: it takes no lock on customers, waits at most 1 second
    for any lock (`lock_timeout`), then stops, changing nothing. It restores the functions and leaves this change's

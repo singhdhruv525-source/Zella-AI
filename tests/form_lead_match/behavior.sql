@@ -222,23 +222,126 @@ select pg_temp.check((select h from arch_snap2) = (select md5(c::text) from publ
                      'an archived-only match on phone and email, website then Meta: a new customer, the archived record byte-identical with no consent, callback, review or submission on it');
 insert into got values ('w8', pg_temp.web('w8', 'Someone Else', '+15555550742', null, true, 'callback_request'));
 update got set v = v || jsonb_build_object('lead', (select s.customer_id from public.lead_submissions s where s.id = (v ->> 'submission_id')::uuid)) where k = 'w8';
-select pg_temp.check((select c.phone is null and c.email is null and c.notes not like '%555%0742%' from public.customers c where c.id = pg_temp.lead_of('w8'))
+--    (D-254: the form uses marketing texts and the call; only the call is blocked, so it is not held. Nobody current
+--    has the number, so the form works as before but skips the blocked call)
+select pg_temp.check((select c.phone = '+15555550742' and c.status = 'active' and not (c.metadata ? 'form_lead') from public.customers c where c.id = pg_temp.lead_of('w8'))
                      and not exists (select 1 from public.duplicate_reviews where customer_id = '0f100000-0000-0000-0000-0000000000cc' or incoming ->> 'duplicate_customer_id' = pg_temp.lead_of('w8')::text)
                      and not exists (select 1 from public.callbacks where public.zella_digits(contact_number) = public.zella_digits('+15555550742'))
-                     and not exists (select 1 from public.contact_consents where status = 'opted_in' and (phone_digits = public.zella_digits('+15555550742') or customer_id = pg_temp.lead_of('w8')))
-                     and exists (select 1 from public.crm_tasks where customer_id = pg_temp.lead_of('w8') and status = 'open')
-                     and (select not (c.metadata ? 'form_consent') from public.customers c where c.id = pg_temp.lead_of('w8')),
-                     'a number whose archived record opted out: a held lead with no phone, no review, no callback, no opt-in; staff get a task');
+                     and not exists (select 1 from public.contact_consents where status = 'opted_in' and channel = 'call' and (phone_digits = public.zella_digits('+15555550742') or customer_id = pg_temp.lead_of('w8')))
+                     and exists (select 1 from public.contact_consents where status = 'opted_in' and channel = 'sms' and purpose = 'marketing' and customer_id = pg_temp.lead_of('w8'))
+                     and not exists (select 1 from public.contact_consents where customer_id = '0f100000-0000-0000-0000-0000000000cc' and status = 'opted_in')
+                     and public.zella_form_detail_blocked('0f100000-0000-0000-0000-0000000000a1', 'call', 'transactional', public.zella_digits('+15555550742'), null)
+                     and exists (select 1 from public.staff_notifications n where n.entity_id = pg_temp.lead_of('w8') and n.body like '% (not called: asked not to be called)'),
+                     'a number whose archived record said don''t call, a form for marketing texts and a call (D-254, partial): a new customer, its marketing texts opt-in, no callback and no call opt-in, staff told; the archived record untouched');
 
 --     a STOP on a number alone (no customer ever had it): the form can't record a newer opt-in past it either
 insert into public.contact_consents (business_id, phone_digits, channel, purpose, status, source, recorded_at) values
   ('0f100000-0000-0000-0000-0000000000a1', public.zella_digits('+15555550761'), 'sms', 'marketing', 'opted_out', 'inbound_sms_keyword', now() - interval '1 day');
 insert into got values ('w9', pg_temp.web('w9', 'Any Body', '+15555550761', null, true, 'callback_request'));
 update got set v = v || jsonb_build_object('lead', (select s.customer_id from public.lead_submissions s where s.id = (v ->> 'submission_id')::uuid)) where k = 'w9';
-select pg_temp.check((select c.phone is null and c.metadata -> 'form_lead' ->> 'held' = 'true' from public.customers c where c.id = pg_temp.lead_of('w9'))
-                     and not exists (select 1 from public.contact_consents where phone_digits = public.zella_digits('+15555550761') and status = 'opted_in')
-                     and not exists (select 1 from public.callbacks where public.zella_digits(contact_number) = public.zella_digits('+15555550761')),
-                     'a STOP on a number no customer ever had: a held lead, no opt-in recorded after the STOP, no callback');
+--    (D-254: the form uses marketing texts and the call; only the texts are blocked, so it is not held. Nobody current
+--    has the number, so the form works as before but skips the blocked texts opt-in; the STOP stays the latest)
+select pg_temp.check((select c.phone = '+15555550761' and not (c.metadata ? 'form_lead') from public.customers c where c.id = pg_temp.lead_of('w9'))
+                     and not exists (select 1 from public.contact_consents where phone_digits = public.zella_digits('+15555550761') and status = 'opted_in' and channel = 'sms')
+                     and public.zella_form_detail_blocked('0f100000-0000-0000-0000-0000000000a1', 'sms', 'marketing', public.zella_digits('+15555550761'), null)
+                     and not public.zella_can_contact('0f100000-0000-0000-0000-0000000000a1', pg_temp.lead_of('w9'), 'sms', 'marketing')
+                     and exists (select 1 from public.callbacks where public.zella_digits(contact_number) = public.zella_digits('+15555550761') and customer_id = pg_temp.lead_of('w9')),
+                     'a STOP on a number no customer ever had, a form for marketing texts and a call (D-254, partial): no texts opt-in after the STOP, which stays the latest; the call goes ahead');
+
+-- D-254 (owner, 7 Dec 2026; CodeAnt P2 on #726): whether a form lead is held is decided from the typed details, whether
+-- or not a current customer matches, with the one consent rule (zella_form_detail_blocked per channel and purpose).
+-- Held when the typed details are blocked on EVERY channel the form would use (its consent channels, plus calls when
+-- it would make a callback), or anyone matching has do-not-contact. A partial opt-out keeps the review path (D-243's
+-- per-channel skip at confirmation, the call gate's blocks); with no current match, the form works as before but skips
+-- each blocked channel's opt-in, and the callback when calls are blocked. A form that would use no channel is held only
+-- by do-not-contact
+insert into public.website_forms (business_id, public_key) values ('0f100000-0000-0000-0000-0000000000a1', 'formleadtestkeyD');
+create function pg_temp.webd(p_k text, p_name text, p_phone text, p_email text, p_marketing boolean, p_kind text) returns jsonb language sql as $$
+  select public.zella_capture_web_lead('formleadtestkeyD', p_kind, p_name, p_phone, p_email, 'Hello', '{}'::jsonb, p_marketing, null, 'ip-' || p_k, null, 'website');
+$$;
+create function pg_temp.sub_lead(p_k text) returns uuid language sql as $$
+  select s.customer_id from public.lead_submissions s where s.id = (select (v ->> 'submission_id')::uuid from got where k = p_k);
+$$;
+insert into public.customers (id, business_id, first_name, last_name, phone, email, do_not_call) values
+  ('0f100000-0000-0000-0000-000000000541', '0f100000-0000-0000-0000-0000000000a1', 'Hank', 'Call', '+15555550601', null, true),
+  ('0f100000-0000-0000-0000-000000000542', '0f100000-0000-0000-0000-0000000000a1', 'Hope', 'Text', '+15555550602', null, false),
+  ('0f100000-0000-0000-0000-000000000543', '0f100000-0000-0000-0000-0000000000a1', 'Eli', 'Mail', null, 'eli@d254.example', false),
+  ('0f100000-0000-0000-0000-000000000544', '0f100000-0000-0000-0000-0000000000a1', 'Ada', 'Both', '+15555550605', null, false),
+  ('0f100000-0000-0000-0000-000000000545', '0f100000-0000-0000-0000-0000000000a1', 'Dot', 'None', null, 'dot@d254.example', false);
+update public.customers set do_not_contact = true where id = '0f100000-0000-0000-0000-000000000545';   -- Dot asked not to be contacted
+insert into public.contact_consents (business_id, customer_id, phone_digits, email_lower, channel, purpose, status, source, recorded_at) values
+  -- Hope texted STOP to marketing texts
+  ('0f100000-0000-0000-0000-0000000000a1', '0f100000-0000-0000-0000-000000000542', public.zella_digits('+15555550602'), null, 'sms', 'marketing', 'opted_out', 'inbound_sms_keyword', now() - interval '1 day'),
+  -- Ada texted STOP to marketing texts and asked not to be called
+  ('0f100000-0000-0000-0000-0000000000a1', '0f100000-0000-0000-0000-000000000544', public.zella_digits('+15555550605'), null, 'sms', 'marketing', 'opted_out', 'inbound_sms_keyword', now() - interval '1 day'),
+  ('0f100000-0000-0000-0000-0000000000a1', '0f100000-0000-0000-0000-000000000544', public.zella_digits('+15555550605'), null, 'call', 'transactional', 'opted_out', 'staff', now() - interval '1 day'),
+  -- Eli unsubscribed from marketing email
+  ('0f100000-0000-0000-0000-0000000000a1', '0f100000-0000-0000-0000-000000000543', null, 'eli@d254.example', 'email', 'marketing', 'opted_out', 'email_link', now() - interval '1 day'),
+  -- a number no customer has: a texts STOP (every purpose) and a don't-call; a Meta form on it uses calls and texts only
+  ('0f100000-0000-0000-0000-0000000000a1', null, public.zella_digits('+15555550604'), null, 'sms', 'transactional', 'opted_out', 'inbound_sms_keyword', now() - interval '1 day'),
+  ('0f100000-0000-0000-0000-0000000000a1', null, public.zella_digits('+15555550604'), null, 'call', 'transactional', 'opted_out', 'staff', now() - interval '1 day'),
+  -- an address no customer has, unsubscribed from marketing email
+  ('0f100000-0000-0000-0000-0000000000a1', null, null, 'noone@d254.example', 'email', 'marketing', 'opted_out', 'email_link', now() - interval '1 day');
+create function pg_temp.d254_held(p_lead uuid, p_cust uuid) returns boolean language sql as $$
+  select c.metadata -> 'form_lead' ->> 'held' = 'true' and c.phone is null and c.email is null and not (c.metadata ? 'form_consent')
+         and not (c.metadata -> 'form_lead' ? 'callback') and c.notes not like '%555%'
+         and not exists (select 1 from public.duplicate_reviews r where r.incoming ->> 'duplicate_customer_id' = p_lead::text)
+         and exists (select 1 from public.crm_tasks t where t.customer_id = p_lead and t.kind = 'follow_up' and t.status = 'open' and t.title like 'Review before contacting:%')
+         and (p_cust is null or not exists (select 1 from public.contact_consents k where k.customer_id = p_cust and k.status = 'opted_in'))
+    from public.customers c where c.id = p_lead;
+$$;
+-- hc1: a current customer who said don't call, and a form that asks only for a call back: every channel blocked, held
+insert into got values ('hc1', pg_temp.webd('hc1', 'Hank Two', '+15555550601', null, false, 'callback_request'));
+select pg_temp.check(pg_temp.d254_held(pg_temp.sub_lead('hc1'), '0f100000-0000-0000-0000-000000000541')
+                     and not exists (select 1 from public.callbacks where public.zella_digits(contact_number) = public.zella_digits('+15555550601')),
+                     'D-254 hc1: a matching customer said don''t call and the form asks only for a call back: held, no review, consent or callback');
+-- a current customer with do-not-contact, and a form that would use no channel (an email-only contact form, no
+-- marketing): held by do-not-contact alone
+insert into got values ('hd', pg_temp.webd('hd', 'Dot Two', null, 'dot@d254.example', false, 'contact_form'));
+select pg_temp.check(pg_temp.d254_held(pg_temp.sub_lead('hd'), '0f100000-0000-0000-0000-000000000545'),
+                     'D-254: a matching customer with do-not-contact holds the form, even one that would use no channel');
+-- a form that would use no channel is never held on that ground: Eli's address (marketing email unsubscribed), an
+-- email-only contact form with no marketing tick: the review path
+insert into got values ('he', pg_temp.webd('he', 'Eli Three', null, 'eli@d254.example', false, 'quote_request'));
+select pg_temp.check((select c.metadata -> 'form_lead' ->> 'held' = 'false' from public.customers c where c.id = pg_temp.sub_lead('he'))
+                     and exists (select 1 from public.duplicate_reviews r where r.customer_id = '0f100000-0000-0000-0000-000000000543' and r.incoming ->> 'duplicate_customer_id' = pg_temp.sub_lead('he')::text),
+                     'D-254: a form that would use no channel is not held by an opt-out: a review lead');
+-- and with no current match, it works as before: a new customer with the address, no consent, staff told
+insert into got values ('hen', pg_temp.webd('hen', 'No One', null, 'noone@d254.example', false, 'contact_form'));
+select pg_temp.check((select c.email = 'noone@d254.example' and not (c.metadata ? 'form_lead') from public.customers c where c.id = pg_temp.sub_lead('hen'))
+                     and not exists (select 1 from public.contact_consents where email_lower = 'noone@d254.example' and status = 'opted_in')
+                     and exists (select 1 from public.staff_notifications n where n.entity_id = pg_temp.sub_lead('hen')),
+                     'D-254: a form that would use no channel, nobody current on file, an opted-out address: as before, a new customer, no opt-in, staff told');
+-- every channel blocked: a website contact form with a phone and the marketing box ticked (marketing texts and the
+-- call), Ada's number has a texts STOP and a don't-call: held
+insert into got values ('hall', pg_temp.webd('hall', 'Ada Two', '+15555550605', null, true, 'contact_form'));
+select pg_temp.check(pg_temp.d254_held(pg_temp.sub_lead('hall'), '0f100000-0000-0000-0000-000000000544')
+                     and not exists (select 1 from public.callbacks where public.zella_digits(contact_number) = public.zella_digits('+15555550605')),
+                     'D-254: a contact form asking for marketing texts and making a call, on a number with a texts STOP and a don''t-call: held');
+-- and on Meta, nobody current on file: a number with a texts STOP and a don't-call, a form using calls and texts: held
+insert into got values ('mh', pg_temp.meta('91000254', 'Meta Held', '+15555550604', 'yes'));
+select pg_temp.check(pg_temp.d254_held((select (v ->> 'customer_id')::uuid from got where k = 'mh'), null)
+                     and (select v ->> 'called' = 'false' from got where k = 'mh')
+                     and not exists (select 1 from public.contact_consents where phone_digits = public.zella_digits('+15555550604') and status = 'opted_in'),
+                     'D-254: a Meta form whose every channel is blocked, nobody current on file: held, not called, no opt-in');
+-- hc2: a texts STOP, a contact form asking for marketing texts that also makes a call: partial, so the review path;
+-- at confirmation the texts are skipped (D-243) and the call gate checks the call
+insert into got values ('hc2', pg_temp.webd('hc2', 'Hope Two', '+15555550602', null, true, 'contact_form'));
+select pg_temp.check((select c.metadata -> 'form_lead' ->> 'held' = 'false' and c.metadata -> 'form_consent' ->> 'status' = 'pending'
+                             and c.metadata -> 'form_lead' ? 'callback' from public.customers c where c.id = pg_temp.sub_lead('hc2'))
+                     and exists (select 1 from public.duplicate_reviews r where r.customer_id = '0f100000-0000-0000-0000-000000000542' and r.incoming ->> 'duplicate_customer_id' = pg_temp.sub_lead('hc2')::text),
+                     'D-254 hc2: a texts STOP and a form that also makes a call: partial, a review lead with its consent and call pending');
+select pg_temp.resolve((select id from public.duplicate_reviews where incoming ->> 'duplicate_customer_id' = pg_temp.sub_lead('hc2')::text), 'merge', '0f100000-0000-0000-0000-0000000000e1');
+select pg_temp.check(not exists (select 1 from public.contact_consents where customer_id = '0f100000-0000-0000-0000-000000000542' and status = 'opted_in')
+                     and not pg_temp.can('0f100000-0000-0000-0000-000000000542', 'sms', 'marketing')
+                     and exists (select 1 from public.audit_logs a where a.action = 'consent.form_confirmed' and a.entity_id = '0f100000-0000-0000-0000-000000000542'
+                                   and a.new_data -> 'skipped' @> '[{"channel": "sms", "purpose": "marketing"}]')
+                     and exists (select 1 from public.crm_tasks t where t.customer_id = '0f100000-0000-0000-0000-000000000542' and t.status = 'open')
+                     and not exists (select 1 from public.callbacks where public.zella_digits(contact_number) = public.zella_digits('+15555550602')),
+                     'D-254 hc2: merged, the marketing texts are skipped (the STOP stays latest) and the call gate passes the call to staff');
+-- w1 (Ana, a marketing-text STOP, a form asking for more) keeps the review path, unchanged
+select pg_temp.check((select c.metadata -> 'form_lead' ->> 'held' = 'false' from public.customers c where c.id = pg_temp.lead_of('w1')),
+                     'D-254 w1: a partial opt-out on a matching customer keeps the review path');
 
 -- 7. staff confirm: the consent takes effect only then
 --    merge (the lead is Ana): the email consent now counts for Ana; the sms one doesn't (Ana said STOP; opt-out wins)
@@ -342,9 +445,13 @@ update public.duplicate_reviews set status = 'kept_separate', resolved_by = '0f1
 select pg_temp.check(not exists (select 1 from public.contact_consents where customer_id = '0f100000-0000-0000-0000-0000000000cb' or email_lower = 'eve@example.com')
                      and (select metadata -> 'form_consent' ->> 'status' = 'pending' from public.customers where id = '0f100000-0000-0000-0000-0000000000cb'),
                      'a review naming another business''s lead records nothing for it');
---    do-not-contact still wins: Bo's email typed with marketing consent, merged: nothing recorded, the audit says why
+--    do-not-contact still wins: Bo's email typed with marketing consent, merged: nothing recorded, the audit says why.
+--    (D-254: a form matching someone with do-not-contact is held, so Bo asks not to be contacted after the lead is made
+--    and before staff merge it: the confirmation's own check)
+update public.customers set do_not_contact = false where id = '0f100000-0000-0000-0000-0000000000c2';
 insert into got values ('w6', pg_temp.web('w6', 'Bea Grant', null, 'bo@example.com', true));
 update got set v = v || jsonb_build_object('lead', (select s.customer_id from public.lead_submissions s where s.id = (v ->> 'submission_id')::uuid)) where k = 'w6';
+update public.customers set do_not_contact = true where id = '0f100000-0000-0000-0000-0000000000c2';
 select pg_temp.resolve((select id from public.duplicate_reviews where incoming ->> 'duplicate_customer_id' = pg_temp.lead_of('w6')::text), 'merge', '0f100000-0000-0000-0000-0000000000e1');
 select pg_temp.check(not exists (select 1 from public.contact_consents where customer_id = '0f100000-0000-0000-0000-0000000000c2' and status = 'opted_in')
                      and exists (select 1 from public.audit_logs a where a.action = 'consent.form_confirmed' and a.entity_id = '0f100000-0000-0000-0000-0000000000c2'
@@ -462,19 +569,21 @@ begin
            jsonb_build_object('name', 'email', 'values', jsonb_build_array(p_email)),
            jsonb_build_object('name', 'consent_to_contact', 'values', jsonb_build_array('yes'))), 'Spring');
 end $$;
+-- (D-254: a form whose only channel is the call, blocked by B, is held, so this one also asks for marketing texts and
+-- email, which nothing blocks: partial, the review path, and the call gate at confirmation)
 insert into got values ('ab1', public.zella_capture_web_lead('formleadtestkeyO', 'callback_request', 'Abe Phone', '+15555550883', 'bea@o.example', 'Please call',
-                                                              '{}'::jsonb, false, null, 'ip-ab1', null, 'website'));
+                                                              '{}'::jsonb, true, null, 'ip-ab1', null, 'website'));
 update got set v = v || jsonb_build_object('lead', (select s.customer_id from public.lead_submissions s where s.id = (v ->> 'submission_id')::uuid)) where k = 'ab1';
 insert into got values ('ab1r', to_jsonb(pg_temp.resolve_into(pg_temp.lead_of('ab1'), '0f100000-0000-0000-0000-0000000002b1')));
-select pg_temp.check((select l.metadata -> 'form_consent' is null and l.metadata -> 'form_lead' -> 'callback' is not null from public.customers l where l.id = pg_temp.lead_of('ab1'))
+select pg_temp.check((select l.metadata -> 'form_consent' ->> 'status' = 'applied' and l.metadata -> 'form_lead' -> 'callback' is not null from public.customers l where l.id = pg_temp.lead_of('ab1'))
                      and (select v #>> '{}' from got where k = 'ab1r') = 'ok'
                      and (select metadata ->> 'merged_into' from public.customers where id = pg_temp.lead_of('ab1')) = '0f100000-0000-0000-0000-0000000002b1',
-                     'a website lead with A''s phone and B''s email, no form consent, merged into A');
+                     'a website lead with A''s phone and B''s email, with marketing consent, merged into A');
 select pg_temp.check(not exists (select 1 from public.callbacks where customer_id = '0f100000-0000-0000-0000-0000000002b1'
                                     or public.zella_digits(contact_number) = public.zella_digits('+15555550883'))
                      and not exists (select 1 from public.crm_tasks where customer_id = '0f100000-0000-0000-0000-0000000002b1' and kind = 'follow_up')
                      and (select metadata -> 'form_lead' -> 'callback_done' ->> 'skipped' = 'do_not_contact' from public.customers where id = pg_temp.lead_of('ab1')),
-                     'website, no form consent: B''s do-not-call on the typed email blocks the call after a merge into A (no callback, no task, the reason kept)');
+                     'website: B''s do-not-call on the typed email blocks the call after a merge into A (no callback, no task, the reason kept)');
 insert into got values ('ab2', pg_temp.meta_o('91000ab2', 'Abi Phone', '+15555550884', 'ben@o.example'));
 update got set v = v || jsonb_build_object('lead', v ->> 'customer_id') where k = 'ab2';
 insert into got values ('ab2r', to_jsonb(pg_temp.resolve_into(pg_temp.lead_of('ab2'), '0f100000-0000-0000-0000-0000000002b3')));
@@ -613,7 +722,9 @@ insert into public.customers (id, business_id, first_name, last_name, phone, do_
   ('0f100000-0000-0000-0000-0000000000da', '0f100000-0000-0000-0000-0000000000a1', 'No', 'Calls', '+15555550799', true);
 insert into got values ('w17', pg_temp.web('w17', 'Mo Two', '+15555550797', null, false, 'callback_request')),
                        ('w18', pg_temp.web('w18', 'Someone Else', '+15555550798', null, false, 'callback_request')),
-                       ('w19', pg_temp.web('w19', 'No Calls', '+15555550799', null, false, 'callback_request'));
+                       -- (D-254: a callback-only form on a number that said don't call is held, so this one also asks for
+                       -- marketing texts, which nothing blocks: partial, the review path, and the call gate at confirmation)
+                       ('w19', pg_temp.web('w19', 'No Calls', '+15555550799', null, true, 'callback_request'));
 update got set v = v || jsonb_build_object('lead', (select s.customer_id from public.lead_submissions s where s.id = (v ->> 'submission_id')::uuid)) where k in ('w17', 'w18', 'w19');
 select pg_temp.resolve((select id from public.duplicate_reviews where incoming ->> 'duplicate_customer_id' = pg_temp.lead_of('w17')::text), 'merge', '0f100000-0000-0000-0000-0000000000e1');
 select pg_temp.resolve((select id from public.duplicate_reviews where incoming ->> 'duplicate_customer_id' = pg_temp.lead_of('w18')::text), 'keep_separate', '0f100000-0000-0000-0000-0000000000e1');
@@ -694,7 +805,7 @@ create function pg_temp.note_ok(p_lead uuid, p_body text) returns boolean langua
 $$;
 select pg_temp.check(pg_temp.note_ok(pg_temp.lead_of('w1'), 'Website form''s details match an existing customer. Please review before contacting them.')
                      and pg_temp.note_ok(pg_temp.lead_of('m1'), 'Facebook lead form''s details match an existing customer. Please review before contacting them.')
-                     and pg_temp.note_ok(pg_temp.lead_of('w8'), 'Website form previously asked not to be contacted. We have not reached out. Please review.'),
+                     and pg_temp.note_ok(pg_temp.sub_lead('hall'), 'Website form previously asked not to be contacted. We have not reached out. Please review.'),
                      'the review notifications use the owner''s words (D-248): matched on the website and Meta, and held after an opt-out');
 -- the form is named by an explicit match on the lead's source (NN-11): an Instagram lead is a Meta lead; a lead from
 -- any other source can't be named, so its deferred call is refused (FORM_SOURCE_UNKNOWN) and nothing changes
@@ -736,11 +847,11 @@ select pg_temp.check((select v #>> '{}' from got where k = 'w22r') = 'allowed'
 select pg_temp.check((select title = 'Possible duplicate: Zed Fox'
                              and body = 'A new lead''s phone or email matches an existing customer. We saved it as a new contact and have not reached out. Please merge it, link it, or keep it separate.'
                         from public.crm_tasks where kind = 'duplicate_review' and title = 'Possible duplicate: Zed Fox' limit 1)
-                     and (select title = 'Review before contacting: Someone Else'
+                     and (select title = 'Review before contacting: Ada Two'
                                  and body = 'This person previously asked not to be contacted. We saved the lead without their contact details and have not reached out. Please review before contacting them.'
-                            from public.crm_tasks where customer_id = pg_temp.lead_of('w8') and kind = 'follow_up' and title like 'Review before contacting:%')
+                            from public.crm_tasks where customer_id = pg_temp.sub_lead('hall') and kind = 'follow_up' and title like 'Review before contacting:%')
                      and (select notes = 'Website form. This person previously asked not to be contacted. Please review before contacting them.'
-                            from public.customers where id = pg_temp.lead_of('w8'))
+                            from public.customers where id = pg_temp.sub_lead('hall'))
                      and (select notes = 'Website form. Phone provided: +15555550792. This may be an existing customer. Please see the duplicate review.'
                             from public.customers where id = pg_temp.lead_of('w12'))
                      and exists (select 1 from public.platform_alerts where kind = 'form_lead_callback_failed' and title = 'Callback could not be created'
@@ -970,19 +1081,26 @@ select pg_temp.check((select string_agg(n || ':' || public.zella_form_detail_blo
 -- a held lead keeps none of the typed details (CodeAnt P3 on #726; owner, D-248 "saved the lead without their contact
 -- details"): no phone or email in its metadata, no held callback, and its idempotency key is a keyed hash (D-249),
 -- never the number; the same held details again within 10 minutes still reuse the lead. Website and Meta
+-- (D-254: the held cases are hc1, hall and mh above. A Meta form on the number with only a marketing texts STOP uses
+-- calls and transactional texts, none blocked, so it is not held; w9 made a customer with that number, so it is a
+-- review lead, not called)
 insert into got values ('m8', pg_temp.meta('91000081', 'Held Meta', '+15555550761', 'yes'));
 update got set v = v || jsonb_build_object('lead', (v ->> 'customer_id')::uuid) where k = 'm8';
-insert into got values ('w9b', pg_temp.web('w9b', 'Any Body', '+15555550761', null, true, 'callback_request'));
+select pg_temp.check((select v ->> 'called' = 'false' from got where k = 'm8')
+                     and (select c.metadata -> 'form_lead' ->> 'held' = 'false' and c.metadata -> 'form_consent' ->> 'status' = 'pending' from public.customers c where c.id = pg_temp.lead_of('m8'))
+                     and exists (select 1 from public.duplicate_reviews r where r.customer_id = pg_temp.lead_of('w9') and r.incoming ->> 'duplicate_customer_id' = pg_temp.lead_of('m8')::text),
+                     'a Meta form on a number with only a marketing texts STOP (D-254, no channel it uses blocked): not held; it matches w9''s customer, so a review lead, not called');
+insert into got values ('hallb', pg_temp.webd('hallb', 'Ada Two', '+15555550605', null, true, 'contact_form'));
 create function pg_temp.held_clean(p_lead uuid) returns boolean language sql as $$
   select c.metadata -> 'form_lead' ->> 'held' = 'true' and not (c.metadata -> 'form_lead' ? 'callback')
          and c.metadata -> 'form_lead' ->> 'phone_digits' is null and c.metadata -> 'form_lead' ->> 'email' is null
-         and c.metadata -> 'form_lead' ->> 'key' ~ '^[0-9a-f]{64}$' and c.metadata::text !~ '5555550(742|761)'
+         and c.metadata -> 'form_lead' ->> 'key' ~ '^[0-9a-f]{64}$' and c.metadata::text !~ '5555550(601|604|605)'
     from public.customers c where c.id = p_lead;
 $$;
-select pg_temp.check(pg_temp.held_clean(pg_temp.lead_of('w8')) and pg_temp.held_clean(pg_temp.lead_of('w9')) and pg_temp.held_clean(pg_temp.lead_of('m8')),
+select pg_temp.check(pg_temp.held_clean(pg_temp.sub_lead('hc1')) and pg_temp.held_clean(pg_temp.sub_lead('hall')) and pg_temp.held_clean((select (v ->> 'customer_id')::uuid from got where k = 'mh')),
                      'a held lead''s metadata has no phone, email or callback payload, and its key is a hash (website and Meta)');
-select pg_temp.check((select v ->> 'ok' = 'true' and not v ? 'submission_id' from got where k = 'w9b')
-                     and exists (select 1 from public.lead_submissions where status = 'duplicate' and customer_id = pg_temp.lead_of('w9')),
+select pg_temp.check((select v ->> 'ok' = 'true' and not v ? 'submission_id' from got where k = 'hallb')
+                     and exists (select 1 from public.lead_submissions where status = 'duplicate' and customer_id = pg_temp.sub_lead('hall')),
                      'the same held details again within 10 minutes reuse the held lead (a duplicate)');
 -- an archived customer found by either typed detail counts for every channel (CodeAnt P1 on #726; NN-8): matched by
 -- email, with a new typed phone, an archived customer who said don't call (flag) or opted out of calls (consent) holds
@@ -995,9 +1113,14 @@ insert into public.contact_consents (business_id, customer_id, channel, purpose,
 insert into got values ('o11', pg_temp.webo2('o11', 'New Phone', '+15555550731', 'arcflag@o.example')),
                        ('o12', pg_temp.webo2('o12', 'New Phone', '+15555550732', 'arcconsent@o.example'));
 update got set v = v || jsonb_build_object('lead', (select s.customer_id from public.lead_submissions s where s.id = (v ->> 'submission_id')::uuid)) where k in ('o11', 'o12');
-select pg_temp.check((select bool_and(c.metadata -> 'form_lead' ->> 'held' = 'true' and c.phone is null) from public.customers c where c.id in (pg_temp.lead_of('o11'), pg_temp.lead_of('o12')))
-                     and not exists (select 1 from public.callbacks where public.zella_digits(contact_number) in (public.zella_digits('+15555550731'), public.zella_digits('+15555550732'))),
-                     'an archived customer matched by email who said don''t call, or opted out of calls, holds a form with a new phone: held, no phone, no callback');
+-- (D-254: the form uses marketing email, marketing texts and the call; only the call is blocked, so it is not held.
+-- Nobody current has these details, so the form works as before but skips the blocked call)
+select pg_temp.check((select bool_and(c.phone is not null and not (c.metadata ? 'form_lead')) from public.customers c where c.id in (pg_temp.lead_of('o11'), pg_temp.lead_of('o12')))
+                     and not exists (select 1 from public.callbacks where public.zella_digits(contact_number) in (public.zella_digits('+15555550731'), public.zella_digits('+15555550732')))
+                     and not exists (select 1 from public.contact_consents where status = 'opted_in' and channel = 'call' and customer_id in (pg_temp.lead_of('o11'), pg_temp.lead_of('o12')))
+                     and (select count(*) = 4 from public.contact_consents where status = 'opted_in' and purpose = 'marketing' and customer_id in (pg_temp.lead_of('o11'), pg_temp.lead_of('o12')))
+                     and not exists (select 1 from public.contact_consents where status = 'opted_in' and customer_id in ('0f100000-0000-0000-0000-0000000001d1', '0f100000-0000-0000-0000-0000000001d2')),
+                     'an archived customer matched by email who said don''t call, or opted out of calls, a form with a new phone (D-254, partial): no callback and no call opt-in; the marketing opt-ins go ahead; the archived records untouched');
 -- the same details again within 10 minutes are a retry, whatever happened to the first (CodeAnt P2 on #726): a first
 -- submission that matched nobody made a customer with those details; the retry must not see that customer as a match
 -- (no second lead, no review), on the website and Meta. After 10 minutes the normal match runs; another business is
