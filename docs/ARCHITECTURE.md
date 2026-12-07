@@ -2031,7 +2031,7 @@ Delivery (`sql/zella_email_delivery.sql`, the `platform-emails` edge function):
    no notification preferences page (§28); one person's notification to that person, the rest to owners and admins) are written as email N1 in strict mode (a missing fact stops the email, never a sample value) and queued in
    the platform outbox (`platform_emails`) under `email:N1:<notification>:<person>`, unique per business.
    An emergency (`emergency_call`) is the exception (owner decisions, 4 Dec 2026; `sql/zella_emergency_alert_email.sql`,
-   built, not applied, needs #235 first): it is always emailed to the owners and admins, whatever their preferences,
+   built, not applied, needs #235 first; rebuilt on top of #678 and #725, which production has, owner decision D-258): it is always emailed to the owners and admins, whatever their preferences,
    as email N2 ("Emergency reported on a call at <time>. Open the CRM to see it.", the time on the business's clock,
    `DB-10`; a button that opens the call, `/app/calls?call=<id>`; no caller details, `PRV-3`, `COM-5`), keyed
    `email:N2:<notification>:<person>`. The notification names its call (`entity_id`), and the CRM call view reads the
