@@ -1341,7 +1341,9 @@ functions' definitions before (its archive keeps them too) and proof after.
    app's message for `SMS_NEEDS_STOP` (`web/src/admin/adminOps.jsx`) stays as it is and is no longer reached from a
    template save.
 4. Rollback if needed: `sql/rollback/run.sh sql/rollback/zella_sms_stop_line_rollback.sql ...` (exact; refuses
-   `ROLLBACK_DRIFT` on any drift). Templates saved meanwhile stay. It keeps `zella_contact_key`. To remove that too, once nothing else
+   `ROLLBACK_DRIFT` on any drift). Templates saved meanwhile stay. It removes the day table's row in `payment_stop_tables`,
+   and the list itself, only when the file made them (its "created" records); a list or row that was there before stays
+   (CodeAnt P2 on #727; DB-4, NN-10). It keeps `zella_contact_key`. To remove that too, once nothing else
    uses it (#726 rolled back or never applied): `sql/rollback/run.sh sql/rollback/zella_contact_key_rollback.sql ...`
    (refuses `HELPER_IN_USE` while a function calls it; drops it only if `sql/zella_contact_key.sql` created it). The
    vault secret stays; removing it is the owner's own step.

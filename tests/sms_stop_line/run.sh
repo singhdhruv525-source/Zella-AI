@@ -259,6 +259,26 @@ for order in "payment stop first" "this file first"; do
   "${P[@]}" -d postgres -c "drop database if exists \"$V\" with (force)" > /dev/null
 done
 
+# what was there before stays after the rollback (CodeAnt P2 on #727; DB-4, NN-10): a payment stop list that already
+# existed (exactly #676's), holding this table's matching row, is accepted by the file and must survive its rollback,
+# list and row, exactly. Before, the rollback deleted any matching row and dropped an empty list it had not made. The
+# row and the list the file itself made are removed (the plain rollback above and the payment stop cases)
+V="${DB}_pre"; fresh "$V" && {
+  [ -z "$(err "$V" "$H")" ] || bad "helper apply on $V"
+  q "$V" "begin; create table public.payment_stop_tables (table_name text primary key, guarded boolean not null, why text not null);
+    comment on table public.payment_stop_tables is 'Zella Voice failed payment stop: every table with a business''s rows, guarded or not and why (sql/zella_payment_stop_writes.sql)';
+    alter table public.payment_stop_tables enable row level security;
+    revoke all on table public.payment_stop_tables from public, anon, authenticated, service_role;
+    grant select on table public.payment_stop_tables to service_role;
+    insert into public.payment_stop_tables values ('zella_sms_stop_line_days', false, 'written by the server, or a record of another write'); commit" > /dev/null
+  b=$(fp "$V"); brow=$(q "$V" "select count(*) || ':' || string_agg(table_name || ':' || guarded || ':' || why, ',') from public.payment_stop_tables")
+  [ "$(err "$V" "$M")" = "" ] && [ "$(err "$V" "$R")" = "" ] && [ "$(err "$V" "$R")" = "" ] && [ "$(fp "$V")" = "$b" ] \
+    && [ "$(q "$V" "select count(*) || ':' || string_agg(table_name || ':' || guarded || ':' || why, ',') from public.payment_stop_tables")" = "$brow" ] \
+    && ok "a payment stop list and its matching row that were there before survive the file and its rollback (twice), exactly" \
+    || bad "pre-existing list and row: rollback [$(err "$V" "$R")] rows [$(q "$V" "select count(*) from public.payment_stop_tables")] (was ${brow%%:*})"
+  "${P[@]}" -d postgres -c "drop database if exists \"$V\" with (force)" > /dev/null
+}
+
 # the file on zella_prepare_sms's two other accepted versions (the backend specialist on #727, QA-3), each built in the
 # messaging safety order (docs/admin/DEPLOY_ORDER.md): up to contact window (b2189a11), and on to the texting sender
 # (9e02db2e). On each the file applies to its own result (57a87a76, b99cfa39), the behavior passes (the stop line, the

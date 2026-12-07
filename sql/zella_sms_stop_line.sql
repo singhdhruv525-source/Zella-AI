@@ -525,6 +525,16 @@ begin
     end if;
   end if;
 end $$;
+-- whether this file makes the list or its row is recorded (an ownership marker in zella_function_archive, as for the
+-- sms_messages key above), so its rollback removes only what this file made: a list or a matching row that was already
+-- there is accepted and kept (CodeAnt P2 on #727; DB-4, NN-10)
+do $$ begin
+  if to_regclass('public.payment_stop_tables') is null then
+    insert into public.zella_function_archive (migration, signature, definition, definition_md5)
+    values ('zella_sms_stop_line', 'created: table payment_stop_tables', 'created by this migration', md5('created'))
+    on conflict (migration, signature) do nothing;
+  end if;
+end $$;
 create table if not exists public.payment_stop_tables (
   table_name text primary key,
   guarded boolean not null,
@@ -543,9 +553,15 @@ do $$ begin
     raise exception 'VERSION_MISMATCH: payment_stop_tables holds a different row for zella_sms_stop_line_days';
   end if;
 end $$;
-insert into public.payment_stop_tables (table_name, guarded, why)
-values ('zella_sms_stop_line_days', false, 'written by the server, or a record of another write')
-on conflict (table_name) do nothing;
+do $$ begin
+  if not exists (select 1 from public.payment_stop_tables where table_name = 'zella_sms_stop_line_days') then
+    insert into public.payment_stop_tables (table_name, guarded, why)
+    values ('zella_sms_stop_line_days', false, 'written by the server, or a record of another write');
+    insert into public.zella_function_archive (migration, signature, definition, definition_md5)
+    values ('zella_sms_stop_line', 'created: payment_stop_tables row zella_sms_stop_line_days', 'created by this migration', md5('created'))
+    on conflict (migration, signature) do nothing;
+  end if;
+end $$;
 
 -- 3. where every template text is read for sending: the line added when missing (exact replacement, archived first)
 do $$
