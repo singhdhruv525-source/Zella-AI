@@ -32,6 +32,8 @@ if [ -z "${ZTG_RUN:-}" ]; then
     && ok "an overlapping run with the same names refuses to start; this run's sentinels survive (same OIDs)" \
     || bad "an overlapping run touched this run's databases (exit $rc: $(head -2 <<< "$out"))"
 fi
+# the helper as a command (as tests/lib/helpers_test.sh's scan reads it), never only its name in a comment or a string
+helper_cmd() { grep -vE '^[[:space:]]*#' "$1" | sed -E 's/(^|[[:space:]])#[^"'"'"']*$//' | grep -qE '(^|[;&|{]|then|do|else)[[:space:]]*(zella_install_cleanup_trap|zella_live_copy)([[:space:];]|$)'; }
 alive() { [ "$("${P[@]}" -d "$1" -c "select count(*) from pg_tables where tablename = 'zcc_tg_marker'" 2>/dev/null)" = 1 ]; }
 check() { # label, sentinel or -, command...
   local label=$1 sent=$2; shift 2; local out rc
@@ -45,7 +47,7 @@ check() { # label, sentinel or -, command...
 # OID. Checked in the scripts themselves: running them with ZPG_TEMPLATE set to such a name would only build a template
 for s in live_switches:_mail_ plan_catalog_lock:_sg_; do
   f="$REPO/tests/${s%%:*}/run.sh"; suf=${s#*:}
-  if grep -q "DB2=\${DB}${suf}\$RID" "$f" && grep -q 'export ZELLA_OWN_DBS' "$f" && grep -q 'zella_install_cleanup_trap' "$f" && ! grep -qiE 'drop database' "$f"; then
+  if grep -q "DB2=\${DB}${suf}\$RID" "$f" && grep -q 'export ZELLA_OWN_DBS' "$f" && helper_cmd "$f" && ! grep -qiE 'drop database' "$f"; then
     ok "${s%%:*}: its second database is run-unique, made and dropped only as this run's own"
   else bad "${s%%:*}: a fixed second database name, or a drop by name, is back"; fi
 done
@@ -64,7 +66,7 @@ check "admin_plans_page (no guard of its own): the template as its database" ${T
 # the old name would only build a stray template under it
 for s in business_email_send email_action_buttons; do
   f="$REPO/tests/$s/run.sh"
-  if grep -q 'RID=$(zella_run_id)' "$f" && grep -q 'zella_own_db_copy "$ZPG_HOST" "$ZPG_PORT"' "$f" && grep -q 'zella_install_cleanup_trap' "$f" \
+  if grep -q 'RID=$(zella_run_id)' "$f" && grep -q 'zella_own_db_copy "$ZPG_HOST" "$ZPG_PORT"' "$f" && helper_cmd "$f" \
      && ! grep -qiE 'drop database' "$f"; then ok "$s: its old base copy is run-unique, made and dropped only as this run's own"
   else bad "$s: a fixed copy name, or a drop by name, is back"; fi
 done

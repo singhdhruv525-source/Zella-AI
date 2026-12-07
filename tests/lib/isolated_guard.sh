@@ -131,27 +131,7 @@ ZELLA_CLEANUP_PID=${ZELLA_CLEANUP_PID:-}; export -n ZELLA_CLEANUP_PID ZELLA_CLEA
 # the EXIT trap and ZELLA_OWN_DBS the list it owns; in another process the run started (a tool such as build_live.sh,
 # or restore.sh writing to the list), the list's owner file must name a process that is still running. Refuses (1)
 # otherwise, saying so.
-zella_own_guard() {
-  local o
-  if [ "${ZELLA_CLEANUP_PID:-}" = "$$" ]; then
-    [ "$(trap -p EXIT)" = "trap -- 'zella_on_exit_cleanup' EXIT" ] \
-      || { echo "REFUSED: this run's exit handler (zella_install_cleanup_trap) is no longer the EXIT trap; nothing is made or recorded" >&2; return 1; }
-    [ -n "${ZELLA_OWN_DBS:-}" ] && [ "$(cat "$ZELLA_OWN_DBS.owner" 2> /dev/null)" = "$$" ] \
-      || { echo "REFUSED: ZELLA_OWN_DBS is not the list this run's exit handler cleans; nothing is made or recorded" >&2; return 1; }
-    return 0
-  fi
-  o=$(cat "${ZELLA_OWN_DBS:-/nonexistent}.owner" 2> /dev/null)
-  [[ "$o" =~ ^[0-9]+$ ]] && kill -0 "$o" 2> /dev/null && return 0
-  echo "REFUSED: no running exit handler owns this run's list (ZELLA_OWN_DBS); call zella_install_cleanup_trap (tests/lib/isolated_guard.sh) before making or recording a database" >&2
-  return 1
-}
 # for a tool given a file to record into (restore.sh's ZRESTORE_OID_FILE): when that file is the run's list, the guard
-zella_own_guard_for_file() { [ -n "${1:-}" ] && [ "$1" = "${ZELLA_OWN_DBS:-}" ] || return 0; zella_own_guard; }
-zella_own_db_record() { # name oid: records them in this run's list (the guard first)
-  zella_own_guard || return 1
-  [[ "${2:-}" =~ ^[0-9]+$ ]] || { echo "REFUSED: '${2:-}' is not an OID" >&2; return 1; }
-  echo "$1 $2" >> "$ZELLA_OWN_DBS"
-}
 zella_own_db_absent() { # host port name...: refuses if any of the names already exists (never dropped to make room)
   local host=$1 port=$2 d; shift 2
   for d in "$@"; do
@@ -195,6 +175,43 @@ zella_own_db_drop() { # host port name: drops it only while it is the very datab
     || { echo "REFUSED: '$d' is not a database this run made (OID $oid); left as it is" >&2; return 1; }
   psql -h "$host" -p "$port" -U postgres -d postgres -qtAX -c "set client_min_messages = warning" -c "drop database \"$d\" with (force)" > /dev/null
 }
+# The one way a script that tracks its own databases handles its exit (the coordinator's rulings on #288). Call it
+# once, after sourcing this file and before the first database is made; zella_own_db_create, zella_own_db_copy and
+# every record refuse until it is in place (zella_own_guard). It owns this process's list: ZELLA_OWN_DBS, made here
+# when there is none or when it belongs to another process, its owner file holding this process's PID; the handler
+# cleans only that list. It refuses (FAIL, exit 1) over an EXIT trap set by something else, unless its extra is that
+# very trap's command (then chained), and a second install with another extra. At exit the handler runs with set +e +u:
+# the extra (a shell command) first, in a subshell with the script's own -e and -u; then, unless KEEP=1 (which names
+# the databases it keeps), zella_own_db_cleanup by recorded OID. A failed extra or cleanup prints FAIL and exits 1;
+# otherwise the script's own exit status is kept. Scripts never set a trap of their own (tests/lib/helpers_test.sh).
+
+# The exit handler, the cleanup, the guard, the record and the install are defined once and made readonly (the
+# specialists on #288): unset -f or a redefinition (eval included) is refused by the shell, so the handler that drops
+# the run's databases can't be removed or replaced after it is installed. Sourcing this file again (some suites do)
+# keeps them as they are.
+if [[ "$(declare -F -p zella_on_exit_cleanup 2> /dev/null)" != "declare -fr "* ]]; then
+zella_proc_start() { local s; s=$(cat "/proc/$1/stat" 2> /dev/null) || return 1; s=${s##*) }; set -- $s; printf '%s' "${20}"; }   # field 22
+zella_own_guard() {
+  local o
+  if [ "${ZELLA_CLEANUP_PID:-}" = "$$" ]; then
+    [ "$(trap -p EXIT)" = "trap -- 'zella_on_exit_cleanup' EXIT" ] \
+      || { echo "REFUSED: this run's exit handler (zella_install_cleanup_trap) is no longer the EXIT trap; nothing is made or recorded" >&2; return 1; }
+    [ -n "${ZELLA_OWN_DBS:-}" ] && [ "$(cut -d' ' -f1 "$ZELLA_OWN_DBS.owner" 2> /dev/null)" = "$$" ] \
+      || { echo "REFUSED: ZELLA_OWN_DBS is not the list this run's exit handler cleans; nothing is made or recorded" >&2; return 1; }
+    return 0
+  fi
+  o=$(cat "${ZELLA_OWN_DBS:-/nonexistent}.owner" 2> /dev/null)
+  # the owner is a PID and that process's start time (/proc/<pid>/stat field 22): a reused PID owns nothing
+  [[ "$o" =~ ^[0-9]+\ [0-9]+$ ]] && kill -0 "${o%% *}" 2> /dev/null && [ "$(zella_proc_start "${o%% *}")" = "${o#* }" ] && return 0
+  echo "REFUSED: no running exit handler owns this run's list (ZELLA_OWN_DBS); call zella_install_cleanup_trap (tests/lib/isolated_guard.sh) before making or recording a database" >&2
+  return 1
+}
+zella_own_guard_for_file() { [ -n "${1:-}" ] && [ "$1" = "${ZELLA_OWN_DBS:-}" ] || return 0; zella_own_guard; }
+zella_own_db_record() { # name oid: records them in this run's list (the guard first)
+  zella_own_guard || return 1
+  [[ "${2:-}" =~ ^[0-9]+$ ]] || { echo "REFUSED: '${2:-}' is not an OID" >&2; return 1; }
+  echo "$1 $2" >> "$ZELLA_OWN_DBS"
+}
 zella_own_db_cleanup() { # host port: drops each recorded database whose name still has a recorded OID; nothing else
   local host=$1 port=$2 d row oid tpl rc=0 keep=0
   [ -n "$ZELLA_OWN_DBS" ] && [ -f "$ZELLA_OWN_DBS" ] || return 0
@@ -219,15 +236,6 @@ zella_own_db_cleanup() { # host port: drops each recorded database whose name st
   # (CodeAnt P2 on #288), so nothing this run made is forgotten
   [ $keep = 1 ] || rm -f "$ZELLA_OWN_DBS" "$ZELLA_OWN_DBS.owner"; return $rc
 }
-# The one way a script that tracks its own databases handles its exit (the coordinator's rulings on #288). Call it
-# once, after sourcing this file and before the first database is made; zella_own_db_create, zella_own_db_copy and
-# every record refuse until it is in place (zella_own_guard). It owns this process's list: ZELLA_OWN_DBS, made here
-# when there is none or when it belongs to another process, its owner file holding this process's PID; the handler
-# cleans only that list. It refuses (FAIL, exit 1) over an EXIT trap set by something else, unless its extra is that
-# very trap's command (then chained), and a second install with another extra. At exit the handler runs with set +e +u:
-# the extra (a shell command) first, in a subshell with the script's own -e and -u; then, unless KEEP=1 (which names
-# the databases it keeps), zella_own_db_cleanup by recorded OID. A failed extra or cleanup prints FAIL and exits 1;
-# otherwise the script's own exit status is kept. Scripts never set a trap of their own (tests/lib/helpers_test.sh).
 zella_install_cleanup_trap() { # [extra cleanup command]
   local extra=${1:-} cur mine
   cur=$(trap -p EXIT)
@@ -247,7 +255,7 @@ zella_install_cleanup_trap() { # [extra cleanup command]
   if [ -z "${ZELLA_OWN_DBS:-}" ] || [ ! -f "$ZELLA_OWN_DBS" ] || [ -e "$ZELLA_OWN_DBS.owner" ]; then
     ZELLA_OWN_DBS=$(mktemp) || { echo "FAIL cleanup: could not make this run's list" >&2; exit 1; }
   fi
-  echo "$$" > "$ZELLA_OWN_DBS.owner" || { echo "FAIL cleanup: could not record this run as its list's owner" >&2; exit 1; }
+  echo "$$ $(zella_proc_start $$)" > "$ZELLA_OWN_DBS.owner" || { echo "FAIL cleanup: could not record this run as its list's owner" >&2; exit 1; }
   export ZELLA_OWN_DBS
   ZELLA_CLEANUP_EXTRA=$extra; ZELLA_CLEANUP_PID=$$
   trap zella_on_exit_cleanup EXIT
@@ -259,9 +267,12 @@ zella_on_exit_cleanup() {
     ( case $opts in *e*) set -e ;; esac; case $opts in *u*) set -u ;; esac; eval "$ZELLA_CLEANUP_EXTRA" ) \
       || { echo "FAIL cleanup: the script's own cleanup failed (it ran: $ZELLA_CLEANUP_EXTRA)"; bad=1; }
   fi
+  # the run's own background jobs end first, so a database one is recording as the run ends is on the list (the
+  # specialists on #288)
+  local j; for j in $(jobs -p); do wait "$j" 2> /dev/null; done
   if [ "${KEEP:-}" = 1 ]; then
     echo "KEEP=1: this run's databases are kept: $( [ -f "${ZELLA_OWN_DBS:-}" ] && cut -d' ' -f1 "$ZELLA_OWN_DBS" | sort -u | tr '\n' ' ')(list $ZELLA_OWN_DBS)"
-  elif [ "$(cat "${ZELLA_OWN_DBS:-/nonexistent}.owner" 2> /dev/null)" != "$$" ]; then
+  elif [ "$(cut -d' ' -f1 "${ZELLA_OWN_DBS:-/nonexistent}.owner" 2> /dev/null)" != "$$" ]; then
     echo "FAIL cleanup: ZELLA_OWN_DBS ($ZELLA_OWN_DBS) is not the list this process's handler owns; nothing was dropped"; bad=1
   elif ! zella_own_db_cleanup "$ZPG_HOST" "$ZPG_PORT"; then
     echo "FAIL cleanup: a database this run made is still there (see above)"; bad=1
@@ -269,3 +280,5 @@ zella_on_exit_cleanup() {
   [ $bad = 0 ] || exit 1
   exit "$rc"
 }
+readonly -f zella_proc_start zella_own_guard zella_own_guard_for_file zella_own_db_record zella_own_db_cleanup zella_install_cleanup_trap zella_on_exit_cleanup
+fi

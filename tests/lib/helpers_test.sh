@@ -103,7 +103,27 @@ done
 # be a command on a line before the first database is made, with no unconditional exit before it; and nobody redefines
 # the handler, the cleanup, the guard or the helper. tests/lib/build_live.sh is a tool its callers run: it is scanned,
 # never names the cleanup, the drop or the helper, is sourced by no script, and its EXIT traps are only its three own
-own_scan_strip() { sed -E -e '/^[[:space:]]*#/d' -e 's/(^|[[:space:]])#.*$//' "$1"; }
+own_scan_strip() { # file: its lines without comments; a # starts one only outside quotes and at a word start (the
+  # specialists on #288: "step #2" is not a comment), and a whole-line comment is dropped
+  python3 -c '
+import sys
+for line in open(sys.argv[1], errors="replace"):
+    line = line.rstrip("\n")
+    if line.lstrip().startswith("#"): continue
+    out, q, i = [], None, 0
+    while i < len(line):
+        c = line[i]
+        if q == "\x27":
+            if c == "\x27": q = None
+        elif q == "\"":
+            if c == "\\" and i + 1 < len(line): out.append(c); i += 1; c = line[i]
+            elif c == "\"": q = None
+        elif c in "\x27\"": q = c
+        elif c == "\\" and i + 1 < len(line): out.append(c); i += 1; c = line[i]
+        elif c == "#" and (i == 0 or line[i - 1] in " \t;"): break
+        out.append(c); i += 1
+    print("".join(out))
+' "$1"; }
 own_trap_scan() { # root: prints the offending scripts' paths
   local root=$1 rel body hl cl el dropok
   while read -r rel; do
@@ -199,6 +219,9 @@ zella_own_db_create "$ZPG_HOST" "$ZPG_PORT" zgood
 zella_install_cleanup_trap
 "$REPO/tests/lib/build_live.sh" "$DB"
 psql -d postgres -c "drop database if exists \"$DB\" with (force)"
+### m8_hash_in_quotes.sh
+zella_install_cleanup_trap
+echo "step #2"; trap 'rm -f x' EXIT
 ### nohelper.sh
 export ZELLA_OWN_DBS; ZELLA_OWN_DBS=$(mktemp)
 ### m1_inline_comment.sh
@@ -224,8 +247,8 @@ FIXTURES
 printf '%s\n' 'trap '"'"'rm -f "$OIDF"'"'"' EXIT' 'record() { zella_own_db_track h p "$1"; }' 'trap '"'"'zella_own_db_cleanup h p'"'"' EXIT' > "$FXD/tests/lib/build_live.sh"
 want="$( (cd "$FXD" && ls tests/a/* tests/lib/*) | grep -vx tests/a/good.sh | sort | tr '\n' ' ')"
 got=$(own_trap_scan "$FXD")
-[ "$got" = "$want" ] && [ "$(ls "$FXD/tests/a" | wc -l)" = 23 ] \
-  && ok "the scan refuses all 22 fixtures (any trap form or signal, trap -, a function or an if, an inline comment, the helper after exit 0 or after the create, a redefinition, sourcing build_live.sh, a build_live.sh cleanup trap, a drop by name); the helper first passes" \
+[ "$got" = "$want" ] && [ "$(ls "$FXD/tests/a" | wc -l)" = 24 ] \
+  && ok "the scan refuses all 23 fixtures (any trap form or signal, trap -, a function or an if, an inline comment, a # inside quotes, the helper after exit 0 or after the create, a redefinition, sourcing build_live.sh, a build_live.sh cleanup trap, a drop by name); the helper first passes" \
   || bad "fixture scan: got [$got] want [$want]"
 
 # build_live's copy leaves no gap between its create and its record (the specialists on #288): until_record is the
@@ -257,7 +280,7 @@ grep -q 'create database "zginstalled"' "$STUB_LOG" && ok "with the exit handler
 # a tool the run starts (another process, as build_live.sh is): it records only into a list a running process's handler owns
 printf 'x 1\n' > "$T/ownc"; echo 999999 > "$T/ownc.owner"; : > "$STUB_LOG"
 out=$(ZELLA_OWN_DBS="$T/ownc" bash -c '. "$0"; zella_own_db_track "$ZPG_HOST" "$ZPG_PORT" zgchild' "$G" 2>&1); code=$?
-echo $$ > "$T/ownc.owner"
+echo "$$ $(sed 's/.*) //' /proc/$$/stat | cut -d' ' -f20)" > "$T/ownc.owner"
 out2=$(ZELLA_OWN_DBS="$T/ownc" bash -c '. "$0"; zella_own_db_track "$ZPG_HOST" "$ZPG_PORT" zgchild2' "$G" 2>&1)
 rm -f "$T/ownc.owner"; out3=$(ZELLA_OWN_DBS="$T/ownc" bash -c '. "$0"; zella_own_db_record zgchild3 42' "$G" 2>&1); code3=$?
 [ "$code" != 0 ] && [[ "$out" == *REFUSED* ]] && ! grep -q "zgchild'" "$STUB_LOG" && grep -q "zgchild2" "$STUB_LOG" && [ "$code3" != 0 ] && ! grep -q zgchild3 "$T/ownc" \
@@ -285,6 +308,26 @@ hrun() { # opts extra exit-code: a script with that set, that extra and that exi
 : > "$STUB_LOG"; out2=$(KEEP=yes hrun -u : 0); n2=$(grep -c "datname = 'zchdb'" "$STUB_LOG")
 [ "$code" = 0 ] && [[ "$out" == *"KEEP=1"*zchdb* ]] && [ "$n1" = 0 ] && [ "$n2" = 1 ] \
   && ok "KEEP=1 keeps this run's databases and names them; any other KEEP value still cleans up" || bad "KEEP: [$code $out] [$out2] $n1 $n2"
+
+# the handler and the guard can't be removed or replaced (the specialists on #288): unset -f or an eval redefinition of
+# the handler is refused (readonly functions), so the cleanup still runs at exit and the run's databases go
+hscript() { # body run after the install, then exit 0; prints the output, returns the status
+  local f; f=$(mktemp "$T/ht.XXXX"); printf 'zchdb 12345\n' > "$f"
+  ZELLA_OWN_DBS="$f" bash -c "set -u; . \"\$0\"; zella_install_cleanup_trap
+$1
+exit 0" "$G" 2>&1; }
+: > "$STUB_LOG"; out=$(hscript 'unset -f zella_on_exit_cleanup zella_own_db_cleanup zella_own_guard'); code=$?; n1=$(grep -c "datname = 'zchdb'" "$STUB_LOG")
+: > "$STUB_LOG"; out2=$(hscript 'eval "zella_on_exit_cleanup() { :; }; zella_own_db_cleanup() { :; }"'); code2=$?; n2=$(grep -c "datname = 'zchdb'" "$STUB_LOG")
+[ "$n1" = 1 ] && [ "$n2" = 1 ] && ok "unset -f or an eval redefinition of the handler or the cleanup is refused: the cleanup still runs at exit" \
+  || bad "handler tampering: unset [$code $n1 $out] eval [$code2 $n2 $out2]"
+# the handler waits for the run's own background jobs before it cleans up (the specialists on #288): a database a job
+# records while the run is ending is still dropped
+: > "$STUB_LOG"; out=$(hscript '( sleep 1; zella_own_db_record zchild 4242 ) &'); n1=$(grep -c "datname = 'zchild'" "$STUB_LOG")
+[ "$n1" = 1 ] && ok "the handler waits for the run's background jobs, so a database recorded while it ends is dropped too" || bad "handler wait: [$out] $n1"
+# the list's owner is a PID with its start time: a reused PID (alive, another start time) owns nothing
+printf 'x 1\n' > "$T/ownr"; echo "$$ 1" > "$T/ownr.owner"
+out=$(ZELLA_OWN_DBS="$T/ownr" bash -c '. "$0"; zella_own_db_record zgreused 7' "$G" 2>&1); code=$?
+[ "$code" != 0 ] && [[ "$out" == *REFUSED* ]] && ! grep -q zgreused "$T/ownr" && ok "a list owned by a reused PID (start time differs) is refused" || bad "PID reuse: [$code $out]"
 
 # installing (CodeAnt-level review on #288): refused over another EXIT trap, unless the extra is that very trap (it is
 # then chained); a second install must keep the same extra; the handler cleans only a list its own process made
