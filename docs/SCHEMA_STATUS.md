@@ -117,6 +117,10 @@ A template is dropped on purpose only with `zella_drop_own_template`, and only b
 database comment, next to its build stamp (`<stamp> owner=<run id> oid=<OID>`), and the drop checks both (CodeAnt on
 #288); nothing is kept outside the template. Naming another run's template as `ZPG_TEMPLATE` is refused, and a
 template built without a run id (no owner recorded) is never dropped that way; "unowned" is never a run id.
+`tests/lib/build_live.sh` runs every psql call, its own and those of the shared helpers it calls, through the
+installation's own psql (`zella_trusted_psql`, from `pg_config --bindir`), never a stand-in first on the caller's
+PATH, so it never loses track of a database it made and leaves none behind (the backend specialist on #288;
+`tests/lib/build_live_template_test.sh` rebuilds a stale template under a stand-in whose lookups fail).
 
 ## `zella_run_all.sql`
 

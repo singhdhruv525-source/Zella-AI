@@ -271,6 +271,26 @@ left=$("${P[@]}" -c "select count(*) from pg_database where datname ~ '^zb${KH}_
 [ "$seen" = 1 ] && [ "$left" = 0 ] \
   && echo "PASS build_live: a rebuild stopped part way leaves no working database behind" \
   || { echo "FAIL build_live: a stopped rebuild left its working database (seen $seen, left $left)"; fails=$((fails + 1)); }
+# a caller's stand-in psql never makes build_live lose track of a database it made (the backend specialist on #288,
+# conduct 19 and 39): with a psql first on PATH whose lookups in the database list fail, the rebuild of a stale template
+# still drops both its working databases (the new one's name moved to the template, the old one moved aside), through
+# the installation's own psql in every step, the shared helpers' steps included. Anything a failed run leaves is dropped
+# here by its exact name, as that build would
+LK=zbltest_${RUN}_lookup; LKH=$(printf '%s' "$LK" | md5sum | cut -c1-8); LRID=$(zella_run_id)
+zella_own_db_absent "${H[@]}" $LK "zb${LKH}_n${LRID}" "zb${LKH}_o${LRID}" || exit 1
+zella_own_db_create "${H[@]}" $LK "comment on database $LK is 'stale0000000'" "alter database $LK is_template true" || { echo "FAIL setup"; exit 1; }
+out=$(PATH="$REPO/tests/lib/fixtures/psql_lookup_fails:$PATH" ZBLT_REAL_PSQL=$REALPSQL ZBL_RUN_ID=$LRID ZPG_BUILD_TEMPLATE=1 ZPG_TEMPLATE=$LK \
+      "$REPO/tests/lib/build_live.sh" $LK 2>&1); rc=$?
+[ -n "$("${P[@]}" -c "select 1 from pg_database where datname = '$LK'")" ] && zella_own_db_track "${H[@]}" $LK
+left=$("${P[@]}" -c "select coalesce(string_agg(datname, ' '), '') from pg_database where datname ~ '^zb${LKH}_[no]${LRID}$'")
+[ $rc -eq 0 ] && [ -z "$left" ] \
+  && echo "PASS build_live: a caller's stand-in psql whose lookups fail never makes a rebuild leave a working database" \
+  || { echo "FAIL build_live: with a stand-in psql the rebuild left [${left}] (exit $rc: $(tail -2 <<< "$out"))"; fails=$((fails + 1)); }
+for d in $left; do
+  if [ "$("${P[@]}" -c "select datistemplate from pg_database where datname = '$d'")" = t ]; then
+    ( ZPG_RUN_ID="build-$LRID" ZPG_TEMPLATE=$d zella_drop_own_template "$ZPG_HOST" "$ZPG_PORT" $d ) || echo "FAIL cleanup: $d is left; drop it by this exact name"
+  else "${P[@]}" -c "drop database \"$d\" with (force)" > /dev/null || echo "FAIL cleanup: $d is left; drop it by this exact name"; fi
+done
 # no swap database is left by any rebuild above (the old template moved aside is dropped, whatever its stamp)
 left=$(for t in $MINE $SW; do hh=$(printf '%s' "$t" | md5sum | cut -c1-8); "${P[@]}" -c "select datname from pg_database where datname ~ '^zb${hh}_[no][0-9a-f]{8}$'"; done | tr '\n' ' ')
 [ -z "${left// /}" ] && echo "PASS build_live: no swap database is left after a rebuild" || { echo "FAIL build_live: swap databases left: $left"; fails=$((fails + 1)); }
