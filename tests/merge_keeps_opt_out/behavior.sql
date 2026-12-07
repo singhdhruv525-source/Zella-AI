@@ -294,5 +294,32 @@ select pg_temp.merge('0e500000-0000-0000-0000-000000000f71', '0e500000-0000-0000
 update public.contact_consents set recorded_at = clock_timestamp() where customer_id = '0e500000-0000-0000-0000-000000000f71' and status = 'opted_in';
 select pg_temp.check(not pg_temp.can('0e500000-0000-0000-0000-000000000f71', 'sms'),
                      'the kept record''s own future-dated opt-in never undoes the dropped record''s opt-out, also once its time has passed');
+-- 16. the merge's consent changes are audited (DB-13; tenant review on #728): the customer.merged record lists the ids of
+--     the consent rows it gave a merge time (every row moved from the dropped record, the kept record's own future
+--     opt-in, and a number- or address-only one) and of the opt-out it carried (the kept record opted in after the
+--     dropped one opted out), and no phone, email or other personal data (PRV-7)
+insert into public.customers (id, business_id, first_name, phone, email) values
+  ('0e500000-0000-0000-0000-000000001601', '0e500000-0000-0000-0000-0000000000a1', 'K16', '+15555550841', null),
+  ('0e500000-0000-0000-0000-000000001602', '0e500000-0000-0000-0000-0000000000a1', 'D16', '+15555550842', 'd16@mergekeep.test');
+insert into public.contact_consents (id, business_id, customer_id, phone_digits, email_lower, channel, purpose, status, source, recorded_at) values
+  ('0e500000-0000-0000-0000-00000000c161', '0e500000-0000-0000-0000-0000000000a1', '0e500000-0000-0000-0000-000000001602', null, null, 'sms', 'transactional', 'opted_out', 'staff', now() - interval '2 days'),
+  ('0e500000-0000-0000-0000-00000000c162', '0e500000-0000-0000-0000-0000000000a1', '0e500000-0000-0000-0000-000000001602', null, null, 'sms', 'transactional', 'opted_in', 'staff', now() + interval '30 days'),
+  ('0e500000-0000-0000-0000-00000000c163', '0e500000-0000-0000-0000-0000000000a1', null, null, 'd16@mergekeep.test', 'email', 'transactional', 'opted_in', 'staff', now() + interval '30 days'),
+  ('0e500000-0000-0000-0000-00000000c164', '0e500000-0000-0000-0000-0000000000a1', '0e500000-0000-0000-0000-000000001601', null, null, 'call', 'transactional', 'opted_in', 'staff', now() + interval '30 days'),
+  ('0e500000-0000-0000-0000-00000000c165', '0e500000-0000-0000-0000-0000000000a1', '0e500000-0000-0000-0000-000000001601', null, null, 'sms', 'transactional', 'opted_in', 'staff', now() - interval '1 day');
+select pg_temp.merge('0e500000-0000-0000-0000-000000001601', '0e500000-0000-0000-0000-000000001602');
+create temp table a16 as select a.new_data from public.audit_logs a
+ where a.action = 'customer.merged' and a.entity_id = '0e500000-0000-0000-0000-000000001601' and a.new_data ? 'merged_from';
+select pg_temp.check((select count(*) = 1 from a16)
+                     and (select new_data -> 'consent_moved_marked' = '["0e500000-0000-0000-0000-00000000c161", "0e500000-0000-0000-0000-00000000c162"]'::jsonb
+                             and new_data -> 'consent_kept_marked' = '["0e500000-0000-0000-0000-00000000c164"]'::jsonb
+                             and new_data -> 'consent_detail_marked' = '["0e500000-0000-0000-0000-00000000c163"]'::jsonb
+                             and new_data -> 'consent_carried' = (select coalesce(jsonb_agg(c.id order by c.id), '[]'::jsonb) from public.contact_consents c
+                                                                   where c.customer_id = '0e500000-0000-0000-0000-000000001601' and c.evidence ? 'carried_by_merge')
+                             and jsonb_array_length(new_data -> 'consent_carried') = 1
+                        from a16),
+                     'the merge''s audit record lists the consent rows it marked (moved, the kept record''s own, number or address only) and the opt-out it carried, by id');
+select pg_temp.check((select new_data::text !~ '(5555550841|5555550842|d16@mergekeep|15555550841|15555550842)' from a16),
+                     'and holds no phone number or email address');
 select 'ALL PASSED';
 rollback;

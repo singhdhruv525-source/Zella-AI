@@ -532,3 +532,26 @@ if ! grep -qi "deadlock\|error" "$o1" "$o2" && [ "$("${P[@]}" -c "select custome
   echo "PASS rebalancing during a merge: no deadlock, the dropped record's callback moves to the kept customer, and the callback and the new lead are reassigned"
 else echo "FAIL rebalancing during a merge: $(grep -hi "deadlock\|error" "$o1" "$o2" | head -1) cb=$("${P[@]}" -c "select customer_id || ':' || coalesce(assigned_to::text, '-') from public.callbacks where id = '$C25'")"; fi
 rm -f "$o1" "$o2"
+# 26. a START sent with the dropped record's id while a merge runs (backend review on #728, probe p6; NN-8 both ways):
+#     the dropped record texted STOP earlier and the kept one START, so the merge carries the opt-out at the merge time.
+#     The START waits for the merge in the consent write guard; it was stamped before that wait, so it was older than
+#     the carried opt-out and lost to it. The guard now dates a row it redirects no earlier than the end of that wait
+#     (keeping the time it arrived in its evidence, received_at), so the customer's START wins
+K26=0e540000-0000-0000-0000-000000000261; D26=0e540000-0000-0000-0000-000000000262; V26=0e540000-0000-0000-0000-000000000263
+"${P[@]}" -v ON_ERROR_STOP=1 > /dev/null <<SQL || echo "FAIL start fixtures"
+insert into public.customers (id, business_id, first_name, phone) values ('$D26', '$B', 'D26', '+15555550961'), ('$K26', '$B', 'K26', '+15555550962');
+insert into public.conversations (id, business_id, customer_id, channel) values ('$V26', '$B', '$D26', 'sms');
+select public.zella_record_consent('$B', 'sms', 'opted_out', 'inbound_sms_keyword', '$D26', null, null, 'transactional', 'STOP', '{}'::jsonb);
+select pg_sleep(0.05);
+select public.zella_record_consent('$B', 'sms', 'opted_in', 'inbound_sms_keyword', '$K26', null, null, 'transactional', 'START', '{}'::jsonb);
+SQL
+o1=$(mktemp); o2=$(mktemp)
+( "${P[@]}" -c "begin" -c "select 1 from public.conversations where id = '$V26' for update" -c "select pg_sleep(2)" -c "commit" > /dev/null 2>&1 ) &
+mergeo "$K26" "$D26" 0.2 0 > "$o1" &
+( "${P[@]}" -c "select pg_sleep(0.6)" -c "select public.zella_record_consent('$B', 'sms', 'opted_in', 'inbound_sms_keyword', '$D26', null, null, 'transactional', 'START', '{}'::jsonb) is not null" > "$o2" 2>&1 ) &
+wait
+if ! grep -qi "deadlock\|error" "$o1" "$o2" && [ "$(can "$K26")" = t ] \
+   && [ "$("${P[@]}" -c "select count(*) from public.contact_consents where customer_id = '$K26' and keyword = 'START' and evidence ? 'received_at' and evidence ->> 'redirected_from_merged' = '$D26' and recorded_at >= (evidence ->> 'received_at')::timestamptz")" = 1 ]; then
+  echo "PASS a START sent with the dropped record's id while the merge runs is dated after the merge wait and wins over the carried opt-out (its arrival time kept as received_at)"
+else echo "FAIL START during a merge against the carried opt-out: $(grep -hi "deadlock\|error" "$o1" "$o2" | head -1) can=$(can "$K26")"; fi
+rm -f "$o1" "$o2"
