@@ -610,6 +610,12 @@ PATH="$HERE/fixtures/psql_oid_fail:$PATH" ZRR_REAL_PSQL=$REALP ZRR_OID_COUNT=$CN
 if [ "$CODE" = 1 ] && has "FAIL cleanup: after the base build, whether database" && ! has "RESULT: PASSED"; then
   ok "cleanup: on the production build path, a failed OID lookup after the build stops the run as a cleanup failure"
 else bad "cleanup: a failed OID lookup after the production build was skipped (exit $CODE)"; show oid_after_build; fi
+# and nothing the build made for itself is left behind (the backend specialist on #288): no working database of its
+# template (build_live names them zb<md5 of the template name>_n.. or _o..), whatever psql its caller put first
+rid=$(sed -n 's/^run id: \(zrr[a-z0-9]*\)$/\1/p' "$OUT" | head -1); wh=$(printf '%s' "${rid}_w" | md5sum | cut -c1-8)
+wleft=$(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -d postgres -c "select coalesce(string_agg(datname, ' '), '') from pg_database where datname ~ '^zb${wh}_[no]'")
+[ -n "$rid" ] && [ -z "$wleft" ] && ok "cleanup: the production build path leaves no working database of the build's own" \
+  || bad "cleanup: the build left its working databases: ${wleft:-no run id}"
 leftover
 # the same in the security suite itself (tests/security/run.sh): a copy whose OID can't be read when it is made is a
 # cleanup failure that stops the suite, never recorded as its own. Run-unique names (conduct 19); this test drops the
