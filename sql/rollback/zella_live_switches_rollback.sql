@@ -78,6 +78,10 @@ begin
   end loop;
 end $$;
 
+-- dropping the trigger needs ACCESS EXCLUSIVE on platform_settings: queued behind an open reader, it would hold every
+-- voice-path read behind it, so it waits at most 300 ms; if the table is busy the rollback fails, changing nothing, and
+-- is run again when quiet (backend review of #730; SCL-4, AI-12)
+set local lock_timeout = '300ms';
 drop trigger if exists zella_live_switch_guard on public.platform_settings;
 drop function if exists public.zella_live_switches(uuid);
 drop function if exists public.zella_live_switch_cancel(uuid, uuid);

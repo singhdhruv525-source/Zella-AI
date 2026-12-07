@@ -113,7 +113,9 @@ Rollback, newest first, each refusing (`ROLLBACK_DRIFT`) and changing nothing wh
 3. `sql/rollback/zella_contact_window_rollback.sql` puts live switches' version of the three functions back exactly (md5
    checked, refuses on drift).
 4. `sql/rollback/zella_live_switches_rollback.sql` puts back the version it found: production's, or with #727 applied
-   first (owner decision D-258) #727's `zella_prepare_sms` (`a5e0c67e`), archive md5 checked against its pair.
+   first (owner decision D-258) #727's `zella_prepare_sms` (`a5e0c67e`), archive md5 checked against its pair. Its
+   trigger drop on `platform_settings` waits at most 300 ms, so voice-path reads are never held longer: if the table is
+   busy it fails, changing nothing; run it again when calls are quiet.
 
 `sql/zella_contact_window.sql`, `sql/zella_texting_sender.sql` and their rollbacks follow "One schema change at a time"
 (read committed, then the `zella_schema_change` lock, before their version checks). So contact window's rollback and
