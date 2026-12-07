@@ -492,6 +492,21 @@ if [ "$CODE" = 1 ] && [ -z "$kw_missed" ] && has '"RI_FKey_check_ins"|type=5|D' 
   ok "keeps: a kept table weakened by its rollback (foreign key checks or a trigger off, row security off, a grant, a policy) is reported, 5 of 5"
 else bad "keeps: a weakened kept table passed (exit $CODE):$kw_missed"; show kept_weakened; fi
 cleaned "kept table weakened"
+# a declared column rename on a kept table (the coordinator's ruling on #284): "keeps: ...; rename: t.old -> new; <reason>".
+# Done exactly, the rollback is exact; with an extra grant, or not declared, it is reported; a malformed, unknown or
+# meaningless declaration fails the order check before any database is made
+rehearse kept_rename --keep-going
+if [ "$CODE" = 1 ] && has "PASS zrrfx_kr_ok: rollback exact" && has "RENAMED zrrfx_kr_ok:" && has "FAIL zrrfx_kr_extra: rollback not exact (1 items" \
+   && has "anon=r/postgres" && has "FAIL zrrfx_kr_undeclared: rollback not exact" && has "k|zrrkrc_grand.zrrkrc_grand_c_owner_fkey|FOREIGN KEY (c_owner) REFERENCES zrrkrc_child(archived_owner_id)"; then
+  ok "keeps: a declared rename done exactly is exact; with an extra grant, or undeclared, it is reported"
+else bad "keeps: a declared or undeclared rename was not judged as ruled (exit $CODE)"; show kept_rename; fi
+cleaned "kept rename"
+rehearse kept_rename_bad
+if [ "$CODE" = 1 ] && has "FAIL order: zrrfx_krb_a: unknown or malformed declaration" && has "FAIL order: zrrfx_krb_b: rename of zrrkrx_other.a, a table this file does not keep whole" \
+   && has "FAIL order: zrrfx_krb_c: rename of zrrkrx_t.a, a table this file does not keep whole" && has "FAIL order: zrrfx_krb_d: rename of zrrkrx_t.a to the same name" \
+   && has "FAIL order: zrrfx_krb_e: unknown or malformed declaration" && ! grep -q "^created database " "$OUT"; then
+  ok "keeps: malformed, unknown or meaningless rename declarations fail the order check, nothing created (5 of 5)"
+else bad "keeps: a bad rename declaration was accepted (exit $CODE)"; show kept_rename_bad; fi
 # the Supabase roles' comments (a lines): never changed by a test (they are server wide, conduct 19), so the read is
 # checked read only: each role's line carries the md5 of its comment, or nothing when it has none
 ROLEC=$(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -d postgres -f "$HERE/schema.sql" 2>/dev/null | grep -E '^a\|[a-z_]+\|super=' | sed -E 's/^a\|([a-z_]+)\|.*\|comment=([0-9a-f]*)$/\1=\2/' | LC_ALL=C sort | tr '\n' ' ')
