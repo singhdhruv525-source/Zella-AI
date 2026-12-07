@@ -35,6 +35,10 @@ ZTPSQL=$(zella_trusted_psql); [ -x "$ZTPSQL" ] || { echo "build_live: no psql fo
 psql() { "$ZTPSQL" "$@"; }
 P=("$ZTPSQL" -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1)
 TPL=${ZPG_TEMPLATE:-zlive}; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$TPL" || exit 1
+# a caller that keeps a list (ZELLA_OWN_DBS) must have its exit handler running, so whatever is built here is dropped
+# when the caller ends (the coordinator's ruling on #288): refused before anything is made otherwise. A caller with no
+# list is refused later if its database already exists (see drop below), never dropped by name
+if [ -n "${ZELLA_OWN_DBS:-}" ]; then zella_own_guard || { echo "build_live: refused before building anything (see above)" >&2; exit 1; }; fi
 # the way through is never silent: a shell that left it exported shows it in every build's log (senior review on #288)
 if [ "${ZPG_BUILD_TEMPLATE:-}" = 1 ]; then echo "build_live: WARNING ZPG_BUILD_TEMPLATE=1: building the template itself on purpose ($TPL)" >&2
 else zella_require_not_template "$DB" || exit 1; fi
@@ -77,13 +81,16 @@ drop() { # target
     || { echo "build_live: could not check whether $1 exists; nothing was dropped" >&2; exit 1; }
   [ -n "$cur" ] || return 0
   if [ -z "${ZELLA_OWN_DBS:-}" ] || [ ! -f "$ZELLA_OWN_DBS" ] || ! grep -qx "$1 $cur" "$ZELLA_OWN_DBS"; then
-    echo "build_live: refused: database $1 already exists and is not recorded as the caller's own (ZELLA_OWN_DBS); it is left as it is" >&2; exit 1
+    echo "build_live: refused: database $1 already exists and is not recorded as the caller's own (ZELLA_OWN_DBS); it is left as it is." >&2
+    echo "  To clear it safely: if it is a leftover of your own earlier run and no run uses it now (this gives 0:" >&2
+    echo "  psql -h $ZPG_HOST -p $ZPG_PORT -U postgres -d postgres -tAc \"select count(*) from pg_stat_activity where datname = '$1'\")," >&2
+    echo "  drop it by this exact name: psql -h $ZPG_HOST -p $ZPG_PORT -U postgres -d postgres -c 'drop database \"$1\"'." >&2
+    echo "  Otherwise run the suite under another database name. (Suites that keep a list and install the exit handler of" >&2
+    echo "  tests/lib/isolated_guard.sh never leave one behind; tests/README.md, \"Test databases\".)" >&2
+    exit 1
   fi
   "${P[@]}" -d postgres -c "set client_min_messages = warning" -c "drop database \"$1\" with (force)" > /dev/null \
     || { echo "build_live: could not drop the caller's own $1" >&2; exit 1; }; }
-record() { # target: in the caller's list, when it keeps one
-  [ -n "${ZELLA_OWN_DBS:-}" ] && [ -f "$ZELLA_OWN_DBS" ] || return 0
-  zella_own_db_track "$ZPG_HOST" "$ZPG_PORT" "$1" || { echo "build_live: could not record $1 as the caller's" >&2; exit 1; }; }
 dbid() { "${P[@]}" -d postgres -c "select oid from pg_database where datname = '$1'"; }
 dropown() { # name oid: one of this run's own swap databases, dropped only while it is the very database this run made
   # (its OID, recorded when it was made or moved aside; CodeAnt P2 on #288, conduct 19): a template through
@@ -99,14 +106,18 @@ dropown() { # name oid: one of this run's own swap databases, dropped only while
     "${P[@]}" -d postgres -c "set client_min_messages = warning" -c "drop database \"$1\" with (force)" > /dev/null
   fi; }
 
-OIDF=$(mktemp) || exit 1   # restore.sh writes "<name> <oid>" here the moment it creates a database
+OIDF=$(mktemp) || exit 1   # "<name> <oid>" of the target, written the moment it is created (restore.sh, or the copy below)
 trap 'rm -f "$OIDF"' EXIT
+# the target recorded in the caller's list at exit (the EXIT trap from the moment before it is created), so a build
+# stopped part way, even between the create and the record, leaves nothing the caller can't drop (the specialists on
+# #288). Recorded through the guarded path (zella_own_db_record): only into a list a running handler owns
+until_record() { local rc=$? o; o=$(sed -n "s/^$DB //p" "$OIDF" | tail -1)
+  if [ -n "$o" ] && [ -n "${ZELLA_OWN_DBS:-}" ] && [ -f "$ZELLA_OWN_DBS" ] && [ "$(dbid "$DB")" = "$o" ]; then
+    zella_own_db_record "$DB" "$o" || { echo "build_live: could not record $DB as the caller's (see above); drop it by this exact name" >&2; [ $rc = 0 ] && rc=1; }
+  fi
+  rm -f "$OIDF"; exit $rc; }
 if [ -n "$UNTIL" ]; then   # a past state is built fresh each time
   drop "$DB"
-  # recorded in the caller's list as soon as it exists, so a build stopped part way leaves nothing the caller can't drop
-  until_record() { local rc=$? o; o=$(sed -n "s/^$DB //p" "$OIDF" | tail -1)
-    if [ -n "$o" ] && [ -n "${ZELLA_OWN_DBS:-}" ] && [ -f "$ZELLA_OWN_DBS" ] && [ "$(dbid "$DB")" = "$o" ]; then echo "$DB $o" >> "$ZELLA_OWN_DBS"; fi
-    rm -f "$OIDF"; exit $rc; }
   trap until_record EXIT; trap 'exit 143' TERM INT HUP
   ZRESTORE_OID_FILE=$OIDF "$REPO/sql/baseline/restore.sh" "$DB" > /dev/null 2>&1; rcr=$?
   [ $rcr = 0 ] || { echo "build_live: restore failed" >&2; exit 1; }
@@ -177,5 +188,7 @@ fi
 [ "$DB" = $TPL ] && exit 0
 "${P[@]}" -d postgres -c "select pg_terminate_backend(pid) from pg_stat_activity where datname = '$TPL' and pid <> pg_backend_pid()" > /dev/null
 drop "$DB"
-"${P[@]}" -d postgres -c "create database \"$DB\" template $TPL" > /dev/null || { echo "build_live: copy failed" >&2; exit 1; }
-record "$DB"
+trap until_record EXIT; trap 'exit 143' TERM INT HUP
+# the create and its OID in one session, written to the OID file at once; recorded at exit by until_record
+"${P[@]}" -d postgres -c "create database \"$DB\" template $TPL" -c "select '$DB ' || oid from pg_database where datname = '$DB'" >> "$OIDF" \
+  || { echo "build_live: copy failed" >&2; exit 1; }

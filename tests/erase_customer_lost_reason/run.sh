@@ -33,9 +33,9 @@ cases=(
   "with #223|sql/zella_customer_erasure_hold.sql $Q                                                        |580c04d202388b9e9f4e1b01f8e0730c"
   "with #215 and #223|sql/zella_erase_customer_resolution_note.sql sql/zella_customer_erasure_hold.sql $Q   |6448460379d947aa784efe481b965caa"
 )
-# it builds the same database more than once (tests/lib/build_live.sh): its own list, exported before the first build, so
-# build_live records each build and takes over its own database the next time (CodeAnt P1 on #288; conduct 19)
-export ZELLA_OWN_DBS; ZELLA_OWN_DBS=$(mktemp)
+# it builds the same database more than once (tests/lib/build_live.sh): build_live records each build in this run's own
+# list (made and exported by zella_install_cleanup_trap above) and takes over its own database the next time (CodeAnt
+# P1 on #288; conduct 19)
 for c in "${cases[@]}"; do
   IFS='|' read -r label pre want <<< "$c"; want=${want// /}
   bash "$REPO/tests/lib/build_live.sh" "$DB" > /dev/null || { bad "$label: build"; continue; }

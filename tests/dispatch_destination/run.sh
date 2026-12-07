@@ -18,7 +18,7 @@ state() { "${P[@]}" -d "$DB" -c "select coalesce(string_agg(x, ' ' order by x), 
   select md5(pg_get_functiondef(p.oid)) x from pg_proc p where p.pronamespace = 'public'::regnamespace
      and p.proname in ('zella_sms_destination', 'zella_dispatch_destination_ok', 'zella_dispatch_destination_guard')
   union all select tgrelid::regclass || ':' || tgname from pg_trigger where tgname = 'zella_dispatch_destination') s"; }
-drop() { "${P[@]}" -d postgres -c "drop database if exists \"$DB\"" > /dev/null; }
+drop() { zella_own_db_drop "$ZPG_HOST" "$ZPG_PORT" "$DB" || { echo "FAIL drop $DB"; exit 1; }; }   # only this run's own (its recorded OID)
 
 # it builds the same database more than once (tests/lib/build_live.sh): its own list, exported before the first build, so
 # build_live records each build and takes over its own database the next time (CodeAnt P1 on #288; conduct 19)

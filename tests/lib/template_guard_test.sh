@@ -19,7 +19,7 @@ T="zcc_tg${RUN}"   # every name of this run starts with it
 SENT=(${T}_ls_mail ${T}_pcl_sg ${T}_ncd_x ${T}_ncd_d ${T}_cld ${T}_plc ${T}_app)
 TARGETS=(${T}_ls ${T}_pcl ${T}_ncd)   # the suites' own database names: never made here; any one a suite made is this run's
 zella_own_db_absent "$ZPG_HOST" "$ZPG_PORT" "${SENT[@]}" "${TARGETS[@]}" || exit 1
-zella_install_cleanup_trap 'for d in "${TARGETS[@]}"; do zella_own_db_track "$ZPG_HOST" "$ZPG_PORT" "$d" 2> /dev/null; done'
+zella_install_cleanup_trap 'for d in "${TARGETS[@]}"; do [ -z "$(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d postgres -qtAX -c "select 1 from pg_database where datname = '"'"'$d'"'"'")" ] || zella_own_db_track "$ZPG_HOST" "$ZPG_PORT" "$d"; done'
 for d in "${SENT[@]}"; do zella_own_db_create "$ZPG_HOST" "$ZPG_PORT" "$d" || { echo "could not create $d"; exit 1; }
   "${P[@]}" -d "$d" -c "create table zcc_tg_marker (x int)" > /dev/null; done
 # overlapping runs (CodeAnt P2 on #288): a second run given this run's id refuses to start, and this run's sentinels

@@ -352,14 +352,16 @@ if [ "$BEFORE" != 1 ]; then
   # a copy of this run's own (CodeAnt P2 on #288; conduct 19): a run-unique name, refused if it exists, dropped only by
   # its recorded OID (tests/lib/isolated_guard.sh)
   . "$REPO/tests/lib/isolated_guard.sh"
-  PG0=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1); CP=${DB}_drift_$(zella_run_id); ZELLA_OWN_DBS=$(mktemp)
-  zella_install_cleanup_trap   # an early exit still drops the copy, by its recorded OID
+  PG0=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1); CP=${DB}_drift_$(zella_run_id)
+  # an early exit still drops the copy, by its recorded OID; tests/locations/lib.sh's own EXIT cleanup (its log folder)
+  # is chained as the extra, so it still runs (the specialists on #288)
+  zella_install_cleanup_trap 'rm -rf "$ZLOG"'
   zella_own_db_copy "$ZPG_HOST" "$ZPG_PORT" "$CP" "$DB" || { bad "could not make this run's drift copy"; loc_done; exit 1; }
   "${PG0[@]}" -d "$CP" -c "do \$x\$ begin execute replace(pg_get_functiondef('public.zella_extra_line_begin(uuid)'::regprocedure), 'AS \$function\$', 'AS \$function\$ ');
      execute replace(pg_get_functiondef('public.zella_entitlement_allows(uuid,text,numeric)'::regprocedure), 'AS \$function\$', 'AS \$function\$ '); end \$x\$" > /dev/null
   out() { "${PG0[@]}" -d "$CP" -f "$1" 2>&1 | grep -m1 -oE 'VERSION_MISMATCH|ROLLBACK_DRIFT'; }
   [ "$(out "$REPO/sql/$R.sql")/$(out "$REPO/sql/rollback/${R}_rollback.sql")" = "VERSION_MISMATCH/ROLLBACK_DRIFT" ] && ok "R1-R7 file and rollback refuse a function changed by hand" || bad "drift R"
   [ "$(out "$REPO/sql/$C.sql")/$(out "$REPO/sql/rollback/${C}_rollback.sql")" = "VERSION_MISMATCH/ROLLBACK_DRIFT" ] && ok "R8 file and rollback refuse a function changed by hand" || bad "drift C"
-  zella_own_db_drop "$ZPG_HOST" "$ZPG_PORT" "$CP" || bad "cleanup: $CP could not be dropped"; rm -f "$ZELLA_OWN_DBS"
+  zella_own_db_drop "$ZPG_HOST" "$ZPG_PORT" "$CP" || bad "cleanup: $CP could not be dropped"
 fi
 loc_done

@@ -3830,7 +3830,10 @@ Zella Voice is built in phases. Each phase follows the same safety pattern:
 - rehearsed on an isolated database that is proven to equal production: `tests/lib/build_live.sh` builds the schema
   baseline plus `sql/MANIFEST` (every applied file, in production's order), and `tests/lib/live_check.sh` compares it
   with production's read-only fingerprint (`sql/live/production.fingerprint`); `--until <file>` gives the state just
-  before one migration, for its apply and rollback rehearsal;
+  before one migration, for its apply and rollback rehearsal. A suite that keeps its own list of test databases installs
+  one exit handler (`zella_install_cleanup_trap`, `tests/lib/isolated_guard.sh`) and drops only what it recorded, by
+  OID; a suite with no list is refused, never dropped by name, when its database is already there (`tests/README.md`,
+  "Test databases"; the remaining suites are a follow-up);
 - before a release, every pending migration together (QA-5): `tests/release_rehearsal/run.sh` reads the deploy order
   from `docs/admin/deploy-order.txt` (every pending file exactly once; applied files are in `sql/MANIFEST`, files from
   before the baseline in `docs/admin/before-baseline.txt`), builds production on its own isolated databases, applies

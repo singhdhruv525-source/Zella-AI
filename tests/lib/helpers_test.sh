@@ -24,7 +24,7 @@ printf '#!/usr/bin/env bash
 [ "$1" = --bindir ] && echo "%s"
 ' "$T/bin" > "$T/bin/pg_config"; chmod +x "$T/bin/pg_config"
 export PATH="$T/bin:$PATH" STUB_LOG="$T/log" ZPG_HOST=/var/lib/postgresql/zella-sec ZPG_PORT=55433
-fails=0; ok() { echo "PASS $*"; }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }
+fails=0; passes=0; ok() { echo "PASS $*"; passes=$((passes + 1)); }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }
 
 # build_full.sh never takes its own template "zfull" as the target: it would drop the template and copy it from itself
 : > "$STUB_LOG"; STUB_FAIL= "$REAL_REPO/tests/lib/build_full.sh" zfull > "$T/out" 2>&1; code=$?
@@ -94,27 +94,56 @@ for f in $(grep -rl 'build_live.sh' "$REAL_REPO/tests" "$REAL_REPO/sql" --includ
 done
 [ -z "$unexp" ] && ok "every script with its own database list exports it before it calls build_live.sh" || bad "ZELLA_OWN_DBS not exported before build_live.sh in:$unexp"
 
-# EXIT handling (the coordinator's ruling on #288): a script that tracks its own databases (ZELLA_OWN_DBS or the
-# zella_own_db_* helpers) installs it only through zella_install_cleanup_trap (tests/lib/isolated_guard.sh), which
-# chains the script's own extra cleanup, drops the run's databases by recorded OID, prints FAIL and exits non-zero when
-# that fails. So the check needs no shell parsing: in such a script, the word trap anywhere outside a comment line
-# (any form, any signal spec, trap -, inside a function or an if) is refused, and so is a script that never installs the
-# helper. tests/lib/build_live.sh is the one exception: it records into its caller's list and must never drop the
-# caller's databases; its traps clean only its own temporary file and swap names
+# EXIT handling (the coordinator's rulings on #288). The main defence is at run time (tests/lib/isolated_guard.sh):
+# zella_own_db_create, zella_own_db_copy and every path that records a database in a run's list refuse unless
+# zella_install_cleanup_trap is this process's EXIT trap and the list is the one it cleans (or, in a tool the run starts
+# such as build_live.sh, the list belongs to a running process that installed it). The static scan below backs it up:
+# in a script that tracks its own databases (ZELLA_OWN_DBS, the zella_own_db_* helpers, zella_install_cleanup_trap or
+# zella_live_copy), with comments removed (whole-line and inline), the word trap is refused anywhere; the helper must
+# be a command on a line before the first database is made, with no unconditional exit before it; and nobody redefines
+# the handler, the cleanup, the guard or the helper. tests/lib/build_live.sh is a tool its callers run: it is scanned,
+# never names the cleanup, the drop or the helper, is sourced by no script, and its EXIT traps are only its three own
+own_scan_strip() { sed -E -e '/^[[:space:]]*#/d' -e 's/(^|[[:space:]])#.*$//' "$1"; }
 own_trap_scan() { # root: prints the offending scripts' paths
-  local root=$1 rel body
+  local root=$1 rel body hl cl el dropok
   while read -r rel; do
-    case "$rel" in tests/lib/isolated_guard.sh|tests/lib/helpers_test.sh|tests/lib/build_live.sh) continue ;; esac
-    body=$(grep -vE '^[[:space:]]*#' "$root/$rel")
-    grep -qE 'ZELLA_OWN_DBS|zella_own_db_' <<< "$body" || continue
-    if grep -qwE 'trap' <<< "$body" || ! grep -qE 'zella_install_cleanup_trap|zella_live_copy' <<< "$body"; then printf '%s ' "$rel"; fi
+    case "$rel" in tests/lib/isolated_guard.sh|tests/lib/helpers_test.sh) continue ;; esac
+    body=$(own_scan_strip "$root/$rel")
+    if grep -qE '(^|[;&|({[:space:]])(\.|source)[[:space:]]+[^;&|]*build_live\.sh' <<< "$body" \
+       || grep -qE '(^|[;&|({[:space:]])(function[[:space:]]+(zella_on_exit_cleanup|zella_own_db_cleanup|zella_own_guard|zella_install_cleanup_trap)([[:space:](]|$)|(zella_on_exit_cleanup|zella_own_db_cleanup|zella_own_guard|zella_install_cleanup_trap)[[:space:]]*\(\))' <<< "$body"; then
+      printf '%s ' "$rel"; continue
+    fi
+    grep -qE 'ZELLA_OWN_DBS|zella_own_db_|zella_install_cleanup_trap|zella_live_copy' <<< "$body" || continue
+    if [ "$rel" = tests/lib/build_live.sh ]; then
+      if grep -qE 'zella_own_db_cleanup|zella_own_db_drop|zella_install_cleanup_trap' <<< "$body" \
+         || grep -wE 'trap' <<< "$body" | sed -E 's/^[[:space:]]+//; s/[[:space:]]+$//' \
+            | grep -vxF -e "trap 'rm -f \"\$OIDF\"' EXIT" -e "trap until_record EXIT" -e "trap until_record EXIT; trap 'exit 143' TERM INT HUP" -e "trap swap_cleanup EXIT; trap 'exit 143' TERM INT HUP" | grep -q .; then
+        printf '%s ' "$rel"
+      fi
+      continue
+    fi
+    # and drops nothing by name: only zella_own_db_drop (its recorded OID) or the handler (QA-1; callback_customer and
+    # record_suggestion_tenant dropped databases they had not made, the specialists on #288)
+    # (named exceptions: build_live_template_test.sh drops its own run-unique names directly on purpose, to prove the
+    # server refuses to drop a template and that a runner's direct drop never removes one; template_guard_test.sh only
+    # has the words inside the patterns it greps other scripts for)
+    case "$rel" in tests/lib/build_live_template_test.sh|tests/lib/template_guard_test.sh) dropok=1 ;; *) dropok=0 ;; esac
+    if grep -qwE 'trap' <<< "$body" || { [ $dropok = 0 ] && grep -qiE 'drop[[:space:]]+database' <<< "$body"; }; then printf '%s ' "$rel"; continue; fi
+    hl=$(grep -nE '(^|[;&|{]|then|do|else)[[:space:]]*(zella_install_cleanup_trap|zella_live_copy)([[:space:];]|$)' <<< "$body" | head -1 | cut -d: -f1)
+    [ -n "$hl" ] || { printf '%s ' "$rel"; continue; }
+    cl=$(grep -nE 'zella_own_db_(create|copy)|build_live\.sh|restore\.sh|create database' <<< "$body" | head -1 | cut -d: -f1)
+    el=$(grep -nE '^[[:space:]]*exit([[:space:];]|$)' <<< "$body" | head -1 | cut -d: -f1)
+    if { [ -n "$cl" ] && [ "$cl" -lt "$hl" ]; } || { [ -n "$cl" ] && [ "$cl" = "$hl" ] && ! sed -n "${cl}p" <<< "$body" | grep -qE '(^|[;&|{[:space:]])zella_live_copy([[:space:];]|$)'; } \
+       || { [ -n "$el" ] && [ "$el" -lt "$hl" ]; }; then printf '%s ' "$rel"; fi
   done < <(cd "$root" && find tests sql -name '*.sh' 2> /dev/null | sort)
 }
 scan=$(own_trap_scan "$REAL_REPO")
-[ -z "$scan" ] && ok "every script that tracks its own databases handles its exit only through zella_install_cleanup_trap" || bad "scripts with their own trap or no cleanup helper: $scan"
-# the reviewer's fixtures (rv16 on #288): every one is refused, ok_loud.sh too (a trap of its own, however loud); a
-# script that installs only the helper passes, and one with a list but no helper is refused
-FXD="$T/fx"; mkdir -p "$FXD/tests/a" "$FXD/sql"
+[ -z "$scan" ] && ok "every script that tracks its own databases installs zella_install_cleanup_trap first and sets no trap of its own; build_live.sh keeps to its own three" || bad "scripts with their own trap, no helper first, or a redefinition: $scan"
+# the reviewers' fixtures (rv16 and the follow-up on #288): each is refused, ok_loud.sh too (a trap of its own, however
+# loud); so are the helper only in an inline comment, the helper after an unconditional exit, the helper after the
+# create, a redefined cleanup or handler, a script that sources build_live.sh, and a build_live.sh with a cleanup trap.
+# A script that installs the helper first and then makes its database passes
+FXD="$T/fx"; mkdir -p "$FXD/tests/a" "$FXD/tests/lib" "$FXD/sql"
 awk -v d="$FXD/tests/a" '/^### /{f=d "/" $2; next} {print > f}' <<'FIXTURES'
 ### l0_plain.sh
 trap 'zella_own_db_cleanup "$ZPG_HOST" "$ZPG_PORT" > /dev/null 2>&1' EXIT
@@ -165,23 +194,110 @@ if true; then trap 'rm -f x' EXIT; fi
 ### good.sh
 export ZELLA_OWN_DBS; ZELLA_OWN_DBS=$(mktemp)
 zella_install_cleanup_trap 'rm -f x'
+zella_own_db_create "$ZPG_HOST" "$ZPG_PORT" zgood
+### m7_drop_by_name.sh
+zella_install_cleanup_trap
+"$REPO/tests/lib/build_live.sh" "$DB"
+psql -d postgres -c "drop database if exists \"$DB\" with (force)"
 ### nohelper.sh
 export ZELLA_OWN_DBS; ZELLA_OWN_DBS=$(mktemp)
+### m1_inline_comment.sh
+export ZELLA_OWN_DBS; ZELLA_OWN_DBS=$(mktemp)   # zella_install_cleanup_trap
+zella_own_db_create "$ZPG_HOST" "$ZPG_PORT" zinline
+### m2_after_exit.sh
+exit 0
+zella_install_cleanup_trap
+zella_own_db_create "$ZPG_HOST" "$ZPG_PORT" zafter
+### m3_after_create.sh
+zella_own_db_create "$ZPG_HOST" "$ZPG_PORT" zbefore
+zella_install_cleanup_trap
+### m4_redefine_cleanup.sh
+zella_install_cleanup_trap
+zella_own_db_cleanup() { :; }
+### m5_redefine_handler.sh
+zella_install_cleanup_trap
+function zella_on_exit_cleanup { :; }
+### m6_sources_build_live.sh
+zella_install_cleanup_trap
+. "$REPO/tests/lib/build_live.sh" zsrc
 FIXTURES
-want="$(cd "$FXD/tests/a" && ls | grep -vx good.sh | sed 's|^|tests/a/|' | sort | tr '\n' ' ')"
+printf '%s\n' 'trap '"'"'rm -f "$OIDF"'"'"' EXIT' 'record() { zella_own_db_track h p "$1"; }' 'trap '"'"'zella_own_db_cleanup h p'"'"' EXIT' > "$FXD/tests/lib/build_live.sh"
+want="$( (cd "$FXD" && ls tests/a/* tests/lib/*) | grep -vx tests/a/good.sh | sort | tr '\n' ' ')"
 got=$(own_trap_scan "$FXD")
-[ "$got" = "$want" ] && [ "$(ls "$FXD/tests/a" | wc -l)" = 16 ] \
-  && ok "the scan refuses all 14 reviewer fixtures (any trap form, any signal, trap -, in a function or an if) and a list without the helper; the helper alone passes" \
+[ "$got" = "$want" ] && [ "$(ls "$FXD/tests/a" | wc -l)" = 23 ] \
+  && ok "the scan refuses all 22 fixtures (any trap form or signal, trap -, a function or an if, an inline comment, the helper after exit 0 or after the create, a redefinition, sourcing build_live.sh, a build_live.sh cleanup trap, a drop by name); the helper first passes" \
   || bad "fixture scan: got [$got] want [$want]"
-# the helper itself: the extra cleanup runs first; a failed cleanup prints FAIL and exits non-zero; otherwise the
-# script's own exit status is kept
-printf 'zc5ti 12345\n' > "$T/own2"; : > "$STUB_LOG"
-out=$(ZELLA_OWN_DBS="$T/own2" STUB_FAIL="select oid || '|'" bash -c '. "$0"; zella_install_cleanup_trap "echo EXTRA"; exit 0' "$REAL_REPO/tests/lib/isolated_guard.sh" 2>&1); code=$?
-[ "$code" = 1 ] && [[ "$out" == *EXTRA*"FAIL cleanup"* ]] && ok "zella_install_cleanup_trap: the extra cleanup runs first; a failed cleanup prints FAIL and exits 1" \
-  || bad "cleanup helper on a failed cleanup: exit $code; [$out]"
-: > "$T/own3e"
-out=$(ZELLA_OWN_DBS="$T/own3e" bash -c '. "$0"; zella_install_cleanup_trap "echo EXTRA"; exit 3' "$REAL_REPO/tests/lib/isolated_guard.sh" 2>&1); code=$?
-[ "$code" = 3 ] && [ "$out" = EXTRA ] && ok "zella_install_cleanup_trap keeps the script's exit status when its cleanup succeeds" || bad "cleanup helper on success: exit $code; [$out]"
+
+# build_live's copy leaves no gap between its create and its record (the specialists on #288): until_record is the
+# EXIT trap before the copy is created, and the copy's OID goes to the OID file in the same psql session
+bl_gap() { # build_live.sh path: prints nothing when there is no gap
+  python3 - "$1" <<'PY'
+import re, sys
+t = re.sub(r'\\\n\s*', ' ', open(sys.argv[1]).read()).split('\n')
+c = [i for i, l in enumerate(t) if 'create database \\"$DB\\" template' in l and not l.lstrip().startswith('#')]
+tr = [i for i, l in enumerate(t) if re.match(r'\s*trap until_record EXIT', l)]
+if not c or '>> "$OIDF"' not in t[c[0]] or not any(i < c[0] for i in tr) or re.search(r'^\s*record\s+"\$DB"', '\n'.join(t[c[0]:]), re.M):
+    print('gap')
+PY
+}
+git -C "$REAL_REPO" show 76052ae7:tests/lib/build_live.sh > "$T/bl_old.sh" 2> /dev/null
+[ -z "$(bl_gap "$REAL_REPO/tests/lib/build_live.sh")" ] && [ "$(bl_gap "$T/bl_old.sh")" = gap ] \
+  && ok "build_live records its copy through the OID file in its exit trap: no gap between create and record (the old version had one)" \
+  || bad "build_live copy record gap: now [$(bl_gap "$REAL_REPO/tests/lib/build_live.sh")] old [$(bl_gap "$T/bl_old.sh")]"
+
+# the runtime guard (the main defence): nothing is made or recorded without this run's exit handler in place
+G="$REAL_REPO/tests/lib/isolated_guard.sh"
+: > "$STUB_LOG"; out=$(ZELLA_OWN_DBS= bash -c '. "$0"; zella_own_db_create "$ZPG_HOST" "$ZPG_PORT" zgnohelper' "$G" 2>&1); code=$?
+c2=$(ZELLA_OWN_DBS= bash -c '. "$0"; zella_install_cleanup_trap; trap "rm -f /nonexistent" EXIT; zella_own_db_copy "$ZPG_HOST" "$ZPG_PORT" zgreplaced zbase' "$G" 2>&1); code2=$?
+[ "$code" != 0 ] && [[ "$out" == *REFUSED* ]] && [ "$code2" != 0 ] && [[ "$c2" == *REFUSED* ]] && ! grep -q "create database" "$STUB_LOG" \
+  && ok "zella_own_db_create and zella_own_db_copy refuse without the exit handler, or after the EXIT trap was replaced; nothing is created" \
+  || bad "runtime guard: [$code $out] [$code2 $c2] $(grep -m1 'create database' "$STUB_LOG")"
+: > "$STUB_LOG"; ZELLA_OWN_DBS= bash -c '. "$0"; zella_install_cleanup_trap; zella_own_db_create "$ZPG_HOST" "$ZPG_PORT" zginstalled' "$G" > /dev/null 2>&1
+grep -q 'create database "zginstalled"' "$STUB_LOG" && ok "with the exit handler installed, zella_own_db_create goes ahead" || bad "runtime guard refused an installed run"
+# a tool the run starts (another process, as build_live.sh is): it records only into a list a running process's handler owns
+printf 'x 1\n' > "$T/ownc"; echo 999999 > "$T/ownc.owner"; : > "$STUB_LOG"
+out=$(ZELLA_OWN_DBS="$T/ownc" bash -c '. "$0"; zella_own_db_track "$ZPG_HOST" "$ZPG_PORT" zgchild' "$G" 2>&1); code=$?
+echo $$ > "$T/ownc.owner"
+out2=$(ZELLA_OWN_DBS="$T/ownc" bash -c '. "$0"; zella_own_db_track "$ZPG_HOST" "$ZPG_PORT" zgchild2' "$G" 2>&1)
+rm -f "$T/ownc.owner"; out3=$(ZELLA_OWN_DBS="$T/ownc" bash -c '. "$0"; zella_own_db_record zgchild3 42' "$G" 2>&1); code3=$?
+[ "$code" != 0 ] && [[ "$out" == *REFUSED* ]] && ! grep -q "zgchild'" "$STUB_LOG" && grep -q "zgchild2" "$STUB_LOG" && [ "$code3" != 0 ] && ! grep -q zgchild3 "$T/ownc" \
+  && ok "in another process, a database is recorded only into a list whose handler's process is still running (a dead or missing owner is refused)" \
+  || bad "child record guard: [$code $out] [$out2] [$code3 $out3]"
+
+# the handler (CodeAnt-level review on #288): set +e +u first, the extra in a subshell with the script's own -e/-u, a
+# failed extra prints FAIL and makes the run fail, the cleanup always runs, the script's exit status is kept otherwise
+hrun() { # opts extra exit-code: a script with that set, that extra and that exit; prints its output, returns its status
+  local f; f=$(mktemp "$T/hl.XXXX"); printf 'zchdb 12345\n' > "$f"
+  ZELLA_OWN_DBS="$f" bash -c "set $1; . \"\$0\"; zella_install_cleanup_trap '$2'; exit $3" "$G" 2>&1; }
+: > "$STUB_LOG"; out=$(hrun -e false 0); code=$?
+[ "$code" = 1 ] && [[ "$out" == *"FAIL cleanup: the script's own cleanup failed"* ]] && grep -q "datname = 'zchdb'" "$STUB_LOG" \
+  && ok "handler under set -e: a failing extra prints FAIL and fails the run; the cleanup still runs" || bad "handler set -e: exit $code [$out]"
+: > "$STUB_LOG"; out=$(hrun -u 'echo $ZNOT_SET_ANYWHERE' 0); code=$?
+[ "$code" = 1 ] && [[ "$out" == *FAIL* ]] && grep -q "datname = 'zchdb'" "$STUB_LOG" \
+  && ok "handler under set -u: an unbound variable in the extra prints FAIL and fails the run; the cleanup still runs" || bad "handler set -u: exit $code [$out]"
+: > "$STUB_LOG"; out=$(hrun -u 'exit 0' 3); code=$?
+[ "$code" = 3 ] && grep -q "datname = 'zchdb'" "$STUB_LOG" \
+  && ok "handler: an extra that runs exit 0 doesn't end it; the cleanup runs and the script's own exit status (3) is kept" || bad "handler exit 0 extra: exit $code [$out]"
+: > "$STUB_LOG"; out=$(STUB_FAIL="select oid || '|'" hrun -e 'echo EXTRA' 0); code=$?
+[ "$code" = 1 ] && [[ "$out" == *EXTRA*"FAIL cleanup"* ]] && ok "handler: the extra runs first; a failed cleanup prints FAIL and exits 1" || bad "handler failed cleanup: exit $code [$out]"
+# KEEP: only KEEP=1 keeps, and says which databases it kept
+: > "$STUB_LOG"; out=$(KEEP=1 hrun -u : 0); code=$?; n1=$(grep -c "datname = 'zchdb'" "$STUB_LOG")
+: > "$STUB_LOG"; out2=$(KEEP=yes hrun -u : 0); n2=$(grep -c "datname = 'zchdb'" "$STUB_LOG")
+[ "$code" = 0 ] && [[ "$out" == *"KEEP=1"*zchdb* ]] && [ "$n1" = 0 ] && [ "$n2" = 1 ] \
+  && ok "KEEP=1 keeps this run's databases and names them; any other KEEP value still cleans up" || bad "KEEP: [$code $out] [$out2] $n1 $n2"
+
+# installing (CodeAnt-level review on #288): refused over another EXIT trap, unless the extra is that very trap (it is
+# then chained); a second install must keep the same extra; the handler cleans only a list its own process made
+out=$(ZELLA_OWN_DBS= bash -c '. "$0"; trap "rm -f /nonexistent/a" EXIT; zella_install_cleanup_trap; echo REACHED' "$G" 2>&1); code=$?
+out2=$(ZELLA_OWN_DBS= ZLOG=/nonexistent/z bash -c '. "$0"; trap "rm -rf \"\$ZLOG\"" EXIT; zella_install_cleanup_trap "rm -rf \"\$ZLOG\""; trap -p EXIT; echo "[$ZELLA_CLEANUP_EXTRA]"' "$G" 2>&1); code2=$?
+[ "$code" != 0 ] && [[ "$out" == *FAIL* ]] && [[ "$out" != *REACHED* ]] && [ "$code2" = 0 ] && [[ "$out2" == *"'zella_on_exit_cleanup' EXIT"*'[rm -rf "$ZLOG"]'* ]] \
+  && ok "the helper refuses over another EXIT trap, and chains it when that trap is passed as its extra" || bad "install over a trap: [$code $out] [$code2 $out2]"
+out=$(ZELLA_OWN_DBS= bash -c '. "$0"; zella_install_cleanup_trap "echo A"; zella_install_cleanup_trap "echo A"; zella_install_cleanup_trap "${ZELLA_CLEANUP_EXTRA:-}"; echo SAME; zella_install_cleanup_trap "echo B"; echo REACHED' "$G" 2>&1); code=$?
+[ "$code" != 0 ] && [[ "$out" == *SAME*FAIL* ]] && [[ "$out" != *REACHED* ]] && ok "a second install with the same extra is fine; with another extra it is refused" || bad "second install: [$code $out]"
+PL=$(mktemp "$T/parent.XXXX"); printf 'zparentdb 777\n' > "$PL"; echo $$ > "$PL.owner"; : > "$STUB_LOG"
+out=$(ZELLA_OWN_DBS="$PL" bash -c '. "$0"; zella_install_cleanup_trap; echo "LIST=$ZELLA_OWN_DBS"' "$G" 2>&1)
+[[ "$out" == *LIST=* ]] && [[ "$out" != *"LIST=$PL"* ]] && ! grep -q zparentdb "$STUB_LOG" && [ "$(cat "$PL")" = "zparentdb 777" ] \
+  && ok "a process given another process's list makes its own; its handler never cleans the other's" || bad "list ownership: [$out] $(grep -c zparentdb "$STUB_LOG")"
 
 # a cleanup that can't drop a database it made keeps its list (CodeAnt P2 on #288): the plain database's drop fails,
 # and a template's own drop fails; each fails the cleanup and the list stays, so nothing is forgotten
@@ -218,7 +334,8 @@ for d in ('tests', 'sql'):
                         if mm and not k.lstrip().startswith('#') and j != i: targets[mm.group(1).strip('"')] += 1; firsts.append(j)
                 else: targets[t] += 1
             if any(n > 1 for n in targets.values()):
-                ex = [i for i, l in enumerate(L) if re.search(r'export ZELLA_OWN_DBS', l)]
+                # zella_install_cleanup_trap makes and exports the list itself
+                ex = [i for i, l in enumerate(L) if re.search(r'export ZELLA_OWN_DBS|^\s*zella_install_cleanup_trap\b', l)]
                 if not ex or ex[0] > min(firsts): bad.append(os.path.relpath(p, root))
 print(' '.join(sorted(bad)))
 PY
@@ -227,4 +344,4 @@ PY
 
 
 
-echo "$((17 - fails)) passed, $fails failed"; [ "$fails" = 0 ]
+echo "$passes passed, $fails failed"; [ "$fails" = 0 ]

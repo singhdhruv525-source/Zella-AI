@@ -10,18 +10,16 @@
 #   - every version it accepts (main's only, conduct 20): on sql/zella_contact_window.sql, sql/zella_tool_policy_shared.sql
 #     (on production and on contact_window) and sql/zella_emergency_alert_email.sql the file applies and the behavior
 #     passes; each of those files coming after it refuses (VERSION_MISMATCH) and changes nothing.
-#   ZTEST_DB (default zcb_cust_$$) and ZPG_TEMPLATE (default zlive) choose the names; every database made here is dropped.
+#   ZTEST_DB (default zcb_cust_<run id>) and ZPG_TEMPLATE (default zlive) choose the names; every database this run made
+#   is dropped by its recorded OID (zella_own_db_drop and the exit handler), never by name (QA-1).
 set -u
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"; HERE="$REPO/tests/callback_customer"
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}
-DB=${ZTEST_DB:-zcb_cust_$$}
-. "$REPO/tests/lib/isolated_guard.sh"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB" || exit 1
+. "$REPO/tests/lib/isolated_guard.sh"; DB=${ZTEST_DB:-zcb_cust_$(zella_run_id)}; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB" || exit 1
 P=(psql -X -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1)
 M="$REPO/sql/zella_callback_customer.sql"; R="$REPO/sql/rollback/zella_callback_customer_rollback.sql"
 fails=0; passes=0; ok() { echo "PASS $*"; passes=$((passes + 1)); }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }
-made=()
-cleanup() { for d in "${made[@]}"; do "${P[@]}" -d postgres -c "drop database if exists \"$d\" with (force)" > /dev/null 2>&1; done; }
-zella_install_cleanup_trap cleanup   # its scratch copies first, then this run's recorded databases
+zella_install_cleanup_trap   # makes and exports this run's own list; every database below is recorded in it by build_live
 err() { "${P[@]}" -d "$1" -f "$2" 2>&1 | sed -nE 's/^.*ERROR: +([A-Z_]+):.*/\1/p; t; s/^.*ERROR: .*/ERROR/p' | head -1; }   # first error code of a file run (ERROR for one without a code), empty if none
 q() { "${P[@]}" -d "$1" -c "$2" 2>&1 | tail -1; }
 fp() { "${P[@]}" -d "$1" -f "$REPO/sql/live/fingerprint.sql" | md5sum; }
@@ -58,10 +56,10 @@ two_messages() {   # $1 database; echoes "count:second-message-kept"
 # path never trusts a spoken number; this file requires it, CodeAnt P1 on #725). $2: "se" for production plus
 # scheduling_edit only (the caller then applies #678 in its place in a chain), "bare" for production alone
 SE="$REPO/sql/zella_callback_scheduling_edit.sql"; MCM="$REPO/sql/zella_message_caller_match.sql"
-# it builds through one builder many times (tests/lib/build_live.sh): its own list, exported before the first build, so
-# build_live records each build (CodeAnt P1 on #288; conduct 19)
-export ZELLA_OWN_DBS; ZELLA_OWN_DBS=$(mktemp)
-fresh() { zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$1" || exit 1; made+=("$1"); "$REPO/tests/lib/build_live.sh" "$1" > /dev/null || { bad "build $1"; return 1; }
+# it builds through one builder many times (tests/lib/build_live.sh), which records each build in this run's own list
+# (made by zella_install_cleanup_trap above; CodeAnt P1 on #288; conduct 19). A name that is already there and not
+# this run's is refused by build_live, never dropped (the specialists on #288)
+fresh() { zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$1" || exit 1; "$REPO/tests/lib/build_live.sh" "$1" > /dev/null || { bad "build $1"; return 1; }
   [ "${2:-}" = bare ] || [ -z "$(err "$1" "$SE")" ] || { bad "scheduling_edit on $1"; return 1; }
   [ -n "${2:-}" ] || [ -z "$(err "$1" "$MCM")" ] || { bad "message_caller_match on $1"; return 1; }; }
 
@@ -71,7 +69,7 @@ V="${DB}_n678"; fresh "$V" se && {
   snap=$(fp "$V")
   [ "$(err "$V" "$M")" = "VERSION_MISMATCH" ] && [ "$(fp "$V")" = "$snap" ] \
     && ok "on a zella_ai_voice without #678 (a spoken number still picks a message's customer) the file refuses (VERSION_MISMATCH), changing nothing" || bad "no #678: $(err "$V" "$M")"
-  "${P[@]}" -d postgres -c "drop database if exists \"$V\" with (force)" > /dev/null; }
+  zella_own_db_drop "$ZPG_HOST" "$ZPG_PORT" "$V" || bad "drop of this run's $V"; }
 
 # callbacks already on file with numbers that have no digits ("unknown"; made before this file): the new index leaves
 # them out, as the old one did (their key was null), so the file applies, and the rollback doesn't count them as a
@@ -84,7 +82,7 @@ V="${DB}_nd"; fresh "$V" && {
   e1=$(err "$V" "$M"); e2=$(err "$V" "$R")
   [ -z "$e1" ] && [ -z "$e2" ] && [ "$(q "$V" "select count(*) from public.callbacks where business_id = '0c700000-0000-0000-0000-0000000000a1' and status = 'scheduled'")" = 2 ] \
     && ok "callbacks on file with numbers that have no digits neither stop the file nor make its rollback refuse; both stay" || bad "digitless rows: file [$e1] rollback [$e2]"
-  "${P[@]}" -d postgres -c "drop database if exists \"$V\" with (force)" > /dev/null; }
+  zella_own_db_drop "$ZPG_HOST" "$ZPG_PORT" "$V" || bad "drop of this run's $V"; }
 
 fresh "$DB" || exit 1
 before=$(fp "$DB"); before_acl=$(q "$DB" "$acl")
@@ -335,7 +333,7 @@ for order in "payment stop first" "backfill first"; do
   [ "$(err "$V" "$BR")" = "" ] && [ "$(q "$V" "select count(*) from public.payment_stop_tables where table_name = 'zella_callback_unverified_backfill'")" = 0 ] \
     && [ "$(q "$V" "select count(*) from public.payment_stop_tables")" = "$others" ] \
     && ok "$order: the backfill rollback removes only its own row; #676's list stays" || bad "$order: backfill rollback with the payment stop"
-  "${P[@]}" -d postgres -c "drop database if exists \"$V\" with (force)" > /dev/null
+  zella_own_db_drop "$ZPG_HOST" "$ZPG_PORT" "$V" || bad "drop of this run's $V"
 done
 
 # every version the file accepts (main's only, conduct 20), and the files it must come after refusing when they come later
@@ -364,7 +362,7 @@ for combo in "m" "cw" "t" "cwt" "e"; do   # each with #678 last, as it must be
                   from (select pg_get_functiondef('public.zella_ai_voice(text,uuid,text,jsonb)'::regprocedure) d) x")
     [ "$ns" = "true:false" ] && ok "on [$combo]: #678's undo check compares the caller ID null-safely (withheld caller ID keeps it strict)" || bad "on [$combo]: null-safe undo check [$ns]";;
   esac
-  "${P[@]}" -d postgres -c "drop database if exists \"$V\" with (force)" > /dev/null
+  zella_own_db_drop "$ZPG_HOST" "$ZPG_PORT" "$V" || bad "drop of this run's $V"
 done
 # main's viewer fix (sql/zella_callback_scheduling_edit.sql) applies after this file too (the other order is every
 # fresh copy above): both apply, and a viewer can neither add a callback nor schedule one from a call (TEN-9)
@@ -383,7 +381,7 @@ V="${DB}_se"; fresh "$V" bare && {
         || pg_temp.no('select public.zella_call_schedule_callback(''0c900000-0000-0000-0000-0000000000d1'')');")
   [ -z "$r" ] && [ "$vw" = "NOT_ALLOWED,NOT_ALLOWED" ] && [ "$(behavior "$V")" = "ALL PASSED" ] \
     && ok "main's viewer fix (zella_callback_scheduling_edit.sql) applies after this file; viewers are refused on both callback functions" || bad "scheduling_edit after: chain [$r] viewer [$vw]"
-  "${P[@]}" -d postgres -c "drop database if exists \"$V\" with (force)" > /dev/null; }
+  zella_own_db_drop "$ZPG_HOST" "$ZPG_PORT" "$V" || bad "drop of this run's $V"; }
 # the other order: each of those files coming after this one refuses and changes nothing
 for f in zella_contact_window zella_tool_policy_shared zella_emergency_alert_email; do
   n=$((n + 1)); V="${DB}_v$n"; fresh "$V" se || continue
@@ -395,7 +393,7 @@ for f in zella_contact_window zella_tool_policy_shared zella_emergency_alert_ema
   e=$(err "$V" "$(s $f)")
   [ "$e" = "VERSION_MISMATCH" ] && [ "$(fp "$V")" = "$snap" ] && [ "$(behavior "$V")" = "ALL PASSED" ] \
     && ok "$f after this file refuses (VERSION_MISMATCH) and the fix stays" || bad "$f after this file: [$e]"
-  "${P[@]}" -d postgres -c "drop database if exists \"$V\" with (force)" > /dev/null
+  zella_own_db_drop "$ZPG_HOST" "$ZPG_PORT" "$V" || bad "drop of this run's $V"
 done
 
 echo "$passes passed, $fails failed"; [ "$fails" = 0 ]
