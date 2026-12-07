@@ -53,16 +53,27 @@
 --   This file reuses each one only if its definition is exactly this file's (VERSION_MISMATCH otherwise) and it is
 --   valid (INDEX_INVALID otherwise: drop it concurrently and build it again). One this file has to build itself
 --   blocks writes to customers while the file waits for its lock (at most 5 seconds) and then while it builds the
---   index, until the file commits; the file marks it too. The rollback never drops an index: it refuses
---   (INDEXES_PRESENT) while a marked one is there, and the owner removes them with DROP INDEX CONCURRENTLY first (its
---   header). If the indexes were prebuilt but this file is not going to be applied (zella_form_lead_release_keys
+--   index, until the file commits; the file marks it too. The rollback never drops an index: it runs first and
+--   names the marked ones, and the owner then removes them with DROP INDEX CONCURRENTLY (its header). Never the
+--   other way round: zella_form_lead_review's ON CONFLICT needs the key index while this file's functions are live. If the indexes were prebuilt but this file is not going to be applied (zella_form_lead_release_keys
 --   absent), drop the marked ones the same way, one at a time:
 --   drop index concurrently if exists public.customers_form_lead_key_idx;
 --   drop index concurrently if exists public.customers_form_lead_phone_key_idx;
 --   drop index concurrently if exists public.customers_form_lead_email_key_idx;
+-- WHO CAN DO WHAT AFTER: unchanged; both capture functions stay service role only; the new functions are callable by
+--   nobody but the database owner. The prebuild and drop steps above are the owner's, outside this file (NN-4).
+-- NEEDS: sql/zella_contact_key.sql first, exactly (the form leads' key helper, owner D-249, identical in #727), and its
+--   vault secret 'zella_contact_hash_key' entered by the owner; before the helper, VERSION_MISMATCH naming it. With no
+--   secret, every form lead gets a random token and is never deduplicated (fails safe). On production, the index
+--   prebuild above first (docs/admin/DEPLOY_ORDER.md step 1a), so this file builds no index itself.
+-- KNOWN GAP (follow-up, owner): a form lead's keyed hashes are released when a later submission with the same details
+--   comes after its 10-minute window, or when its review is merged or dismissed; with neither, they stay. No
+--   database-scheduled purge touches leads, submissions or form data yet, so none is changed here.
 -- VERIFY: tests/form_lead_match/run.sh (isolated Postgres only).
 -- ROLLBACK: sql/rollback/zella_form_lead_match_rollback.sql (exact: both functions back from the archive, the trigger
 --   and the new functions dropped; leads, reviews and consents made meanwhile stay, they are the business's records).
+--   The three indexes are not dropped by it: after it, the owner drops this change's marked indexes with DROP INDEX
+--   CONCURRENTLY (its header, docs/admin/DEPLOY_ORDER.md step 3).
 begin;
 do $$ begin
   if current_setting('transaction_isolation') <> 'read committed' then
@@ -267,8 +278,8 @@ end $$;
 
 -- the three indexes: each one absent is built here, in this transaction (it blocks writes to customers while it builds
 -- and until the file commits; the 5-second lock timeout above bounds only the wait for the lock), and marked as this
--- change's with a comment, like the DEPLOY_ORDER prebuild step's, so the owner's concurrent drop step before the
--- rollback knows which are this change's. One already there (checked above: exactly this definition, valid) is reused
+-- change's with a comment, like the DEPLOY_ORDER prebuild step's, so the rollback names them for the owner's
+-- concurrent drop step after it. One already there (checked above: exactly this definition, valid) is reused
 -- as it is
 do $$
 declare ix record;

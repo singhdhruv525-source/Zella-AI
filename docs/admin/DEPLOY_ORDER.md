@@ -1318,16 +1318,21 @@ and in a business whose only active member is the owner a confirmed merge makes 
    `select md5(pg_get_functiondef('public.zella_capture_web_lead(text,text,text,text,text,text,jsonb,boolean,text,text,text,text)'::regprocedure))`
    gives 20787b3ca4924e8291cee900b6430721 and the Meta one 599d64103b98e6e32e82ec7d07a07e75.
 3. Rollback if needed: `sql/rollback/run.sh sql/rollback/zella_form_lead_match_rollback.sql ...` (exact; refuses
-   `ROLLBACK_DRIFT` if a function changed since). First, as its own owner step, drop this change's indexes with
-   DROP INDEX CONCURRENTLY (so no read of customers, the voice path's caller lookup included, is held up; `REL-1`,
-   `AI-12`), in one session, one at a time, outside a transaction. List the marked ones:
+   `ROLLBACK_DRIFT` if a function changed since). It runs first: it takes no lock on customers, waits at most 1 second
+   for any lock (`lock_timeout`), then stops, changing nothing. It restores the functions and leaves this change's
+   indexes in place, then names them in a `NEXT_STEP` notice. Never drop the indexes first: the live
+   `zella_form_lead_review` uses the key index (ON CONFLICT) until the rollback removes it, so every form lead with a
+   phone or email on file would fail and be lost meanwhile (`AUT-4`; backend review on #726). Then, as its own owner
+   step, drop the indexes it named with DROP INDEX CONCURRENTLY (so no read of customers, the voice path's caller
+   lookup included, is held up; `REL-1`, `AI-12`), in one session, one at a time, outside a transaction. List the
+   marked ones again:
    `select indexrelid::regclass from pg_index where indexrelid::regclass::text like 'customers_form_lead_%' and obj_description(indexrelid, 'pg_class') = 'zella_form_lead_match';`
    and drop each one listed (only those):
    `drop index concurrently if exists public.customers_form_lead_key_idx;`
    `drop index concurrently if exists public.customers_form_lead_phone_key_idx;`
    `drop index concurrently if exists public.customers_form_lead_email_key_idx;`
-   The rollback refuses (`INDEXES_PRESENT`, naming this step) while a marked one is there, changing nothing. It takes
-   no lock on customers and waits at most 1 second for any lock (`lock_timeout`), then stops, changing nothing. An
+   After that step the structure is exactly what the file found (tested, with a matched form lead accepted after
+   every step). An
    index with the same definition and no mark is not this change's and stays. Leads and reviews made meanwhile stay; a lead's pending form consent
    stays as evidence on it. It keeps `zella_contact_key`; to remove that too, once nothing else uses it (#727 rolled
    back or never applied): `sql/rollback/run.sh sql/rollback/zella_contact_key_rollback.sql ...` (refuses

@@ -11,18 +11,21 @@
 -- the six new functions (definition, and no grant beyond their owner) and the trigger (definition, enabled). A missing,
 -- drifted or mixed state is drift.
 -- The leads' three indexes on customers (key, phone key, email key) are not dropped here: dropping one inside this
--- transaction would hold up every read of customers, the voice path's caller lookup included (REL-1, AI-12). The owner
--- drops this change's indexes first, as a separate step (docs/admin/DEPLOY_ORDER.md), with DROP INDEX CONCURRENTLY, one
--- statement at a time, outside a transaction. List the ones marked as this change's:
+-- transaction would hold up every read of customers, the voice path's caller lookup included (REL-1, AI-12). This
+-- rollback runs first, takes no lock on customers, and waits at most 1 second for any lock it needs (lock_timeout),
+-- then stops, changing nothing. It leaves the indexes marked as this change's (comment 'zella_form_lead_match') in
+-- place: the live zella_form_lead_review uses the key index (ON CONFLICT) until this rollback removes it, so dropping
+-- them first would make every matched form lead fail (AUT-4). It ends with a notice naming the marked indexes. Then,
+-- as a separate owner step (docs/admin/DEPLOY_ORDER.md), drop each one it named with DROP INDEX CONCURRENTLY, one
+-- statement at a time, outside a transaction (only those; this lists the marked ones again):
 --   select indexrelid::regclass from pg_index where indexrelid::regclass::text like 'customers_form_lead_%' and obj_description(indexrelid, 'pg_class') = 'zella_form_lead_match';
--- and drop each one listed (only those):
 --   drop index concurrently if exists public.customers_form_lead_key_idx;
 --   drop index concurrently if exists public.customers_form_lead_phone_key_idx;
 --   drop index concurrently if exists public.customers_form_lead_email_key_idx;
--- While a marked one is still there, this rollback refuses (INDEXES_PRESENT) and changes nothing. One with the same
--- definition and no mark is not this change's and stays. It takes no lock on customers, and waits at most 1 second
--- for any lock it needs (lock_timeout), then stops, changing nothing. After restoring it checks the result is exactly what the file found. Read committed only (ISOLATION_REQUIRED), under the zella_schema_change lock. Safe to
--- run twice. Run with sql/rollback/run.sh, with the owner's approval.
+-- After that step the structure is exactly what the file found. One with the same definition and no mark is not this
+-- change's and stays.
+-- After restoring it checks the result is exactly what the file found. Read committed only (ISOLATION_REQUIRED), under
+-- the zella_schema_change lock. Safe to run twice. Run with sql/rollback/run.sh, with the owner's approval.
 begin;
 do $$ begin
   if current_setting('transaction_isolation') <> 'read committed' then
@@ -74,15 +77,19 @@ begin
      or (exists (select 1 from unnest(st) x where x like 'applied:%') and exists (select 1 from unnest(st) x where x like 'original:%')) then
     raise exception 'ROLLBACK_DRIFT: the schema is neither what zella_form_lead_match.sql made nor what it found (%). Nothing was changed.', array_to_string(st, ', ');
   end if;
-  -- this change's indexes (marked 'zella_form_lead_match') must be gone first, by the owner's concurrent drop
-  -- step (also when the file was never applied: the prebuilt ones)
+  -- this change's indexes (marked 'zella_form_lead_match') stay: the live zella_form_lead_review needs the key index
+  -- (its ON CONFLICT) until this rollback has removed it, so the owner drops them concurrently after this rollback.
+  -- They are allowed to remain here, in either state; the next step is named at the end (and when nothing is left to
+  -- roll back)
   select string_agg(c.relname, ', ' order by c.relname) into v_marked from pg_class c
    where c.relname in ('customers_form_lead_key_idx', 'customers_form_lead_phone_key_idx', 'customers_form_lead_email_key_idx')
      and c.relnamespace = 'public'::regnamespace and obj_description(c.oid, 'pg_class') = 'zella_form_lead_match';
-  if v_marked is not null then
-    raise exception 'INDEXES_PRESENT: drop this change''s indexes first (%), with DROP INDEX CONCURRENTLY, as in this file''s header and docs/admin/DEPLOY_ORDER.md. Nothing was changed.', v_marked;
+  if not exists (select 1 from unnest(st) x where x like 'applied:%') then   -- already rolled back
+    if v_marked is not null then
+      raise notice 'NEXT_STEP: drop these indexes with DROP INDEX CONCURRENTLY, one at a time (this file''s header): %', v_marked;
+    end if;
+    return;
   end if;
-  if not exists (select 1 from unnest(st) x where x like 'applied:%') then return; end if;   -- already rolled back
   for f in select * from jsonb_array_elements(fns) loop
     select * into a from public.zella_function_archive where migration = 'zella_form_lead_match' and signature = f ->> 0;
     execute a.definition;
@@ -104,6 +111,9 @@ begin
   if exists (select 1 from jsonb_array_elements(news) n where to_regprocedure(n ->> 0) is not null)
      or exists (select 1 from pg_trigger where tgrelid = 'public.duplicate_reviews'::regclass and tgname = 'zella_form_consent_confirm') then
     raise exception 'ROLLBACK_DRIFT: the result is not the structure the file found';
+  end if;
+  if v_marked is not null then
+    raise notice 'NEXT_STEP: drop these indexes with DROP INDEX CONCURRENTLY, one at a time (this file''s header): %', v_marked;
   end if;
 end $$;
 commit;
