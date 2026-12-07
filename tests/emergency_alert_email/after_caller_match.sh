@@ -14,6 +14,8 @@
 #   - behavior: this file's own checks (test.sql) pass; #725's behavior file passes; #678's behavior file runs exactly
 #     as far as before this file (where #725 changed its cases 16 and 16b by the owner's decision).
 #   ZTEST_DB (default zee678_$$) and ZPG_TEMPLATE (default zlive) choose the names; every database made here is dropped.
+# Base: tests/lib/build_live.sh --until zella_message_caller_match, production's state before #678, whether sql/MANIFEST
+# lists #678, #725 and #727 yet (#729) or not; the files after it are applied here, in the order each check names.
 set -u
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}
@@ -33,7 +35,7 @@ q() { "${P[@]}" -d "$DB" -c "set client_min_messages = warning" -c "$1" 2>&1 | t
 fp() { "${P[@]}" -d "$DB" -f "$REPO/sql/live/fingerprint.sql" | md5sum; }
 s() { echo "$REPO/sql/$1.sql"; }
 chain() { for f in "$@"; do e=$(err "$(s "$f")"); [ -z "$e" ] || { echo "$f:$e"; return; }; done; }
-fresh() { "${P[@]}" -d postgres -c "drop database if exists \"$DB\" with (force)" > /dev/null 2>&1; "$REPO/tests/lib/build_live.sh" "$DB" > /dev/null || { bad "build"; finish; }; }
+fresh() { "${P[@]}" -d postgres -c "drop database if exists \"$DB\" with (force)" > /dev/null 2>&1; "$REPO/tests/lib/build_live.sh" "$DB" --until zella_message_caller_match > /dev/null || { bad "build"; finish; }; }
 AV="select left(md5(pg_get_functiondef('public.zella_ai_voice(text,uuid,text,jsonb)'::regprocedure)), 8)"
 beh() { local out; out=$("${P[@]}" -d "$DB" -f "$1" 2>&1)
   echo "$out" | grep -qx 'ALL PASSED' && echo "ALL PASSED ($(echo "$out" | grep -c '^PASS ') checks)" \
