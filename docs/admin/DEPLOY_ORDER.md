@@ -1259,7 +1259,7 @@ needs the owner's approval on its own, with a backup before and proof after (`NN
 ## Every text says how to stop (owner decisions D-245, 6 Dec 2026, and D-250, 7 Dec 2026)
 
 `sql/zella_sms_stop_line.sql` is built, not applied. It changes no row when applied. Only our exact standard line
-counts, word for word, in either English or Spanish (D-250, D-251; templates resolve the default locale by design, and a missing line is added in English for the default templates): " Reply STOP to opt out." or " Responda STOP para cancelar.", and only as
+counts, word for word, in either English or Spanish (D-250, D-251; templates resolve the default locale by design and add a missing line in English; typed inbox replies use the business's language until the customer-language follow-up (remembering each customer's language for AI replies and the stop line)): " Reply STOP to opt out." or " Responda STOP para cancelar.", and only as
 its own sentence (after the start, a line end (CRLF, LF or CR) with optional spaces or tabs, or ". ! ?" and a space; before the end or whitespace; the coordinator's
 ruling on #727). A missing line is added after a space, or on its own line when the text has no sentence end. Afterwards
 a text template is still saved without it (saves are never refused for it, and the admin functions' earlier

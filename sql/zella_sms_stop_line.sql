@@ -61,8 +61,8 @@
 --      the line (MESSAGE_TOO_LONG): the sender's words are never cut.
 -- LANGUAGE (owner decision D-251, 7 Dec 2026; CodeAnt P2 on #727): templates resolve the default locale by design (the AI
 --   adapts the language to the customer, not the template); the exact stop line in either English or Spanish counts
---   (D-250); a missing line is added in the template's language, English for the default templates (a typed inbox
---   reply gets it in the business's language).
+--   (D-250); templates add the missing line in English; typed inbox replies use the business's language until the
+--   customer-language follow-up (remembering each customer's language for AI replies and the stop line).
 -- VERSION GUARD (DB-3; main's versions only, conduct 20): production's versions of the eight functions (or the listed pending ones), each edited by
 --   exact text and checked against its result; the new functions and table absent or this file's; zella_contact_key
 --   present and exactly sql/zella_contact_key.sql's. Anything else: VERSION_MISMATCH, nothing changes. Originals in
