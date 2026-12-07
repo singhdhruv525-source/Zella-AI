@@ -1301,14 +1301,13 @@ the definitions of every function it edits before (its archive keeps them too) a
    writers do (`zella_recover_orphaned_work`, `zella_rebalance_assignments`).
    The merge ledger (CodeAnt P1 and P2 on #728, ruling): merge provenance comes only from the server-only table
    `zella_customer_merges` (business, dropped and kept record with composite foreign keys that include business_id,
-   merge time; row security on, no grants), written only by `zella_merge_customers`, first in each merge. The file adds
-   `customers (business_id, id)` unique for those keys when missing, and fills the ledger from earlier merges'
-   `customer.merged` audit records only (read only on customers; safe to run again). `zella_customer_resolve_merged`,
-   `zella_customer_lock_final`, `zella_customer_merged_away(uuid, uuid)`, the flag carry and the consent guard follow
-   links only from it; `metadata.merged_into` is informational. A consent row's `merged_at` counts only when
-   `zella_merge_marker_time` finds a ledger merge of the record its `merge_of` names at exactly that time (else the
-   opt-in counts normally); the merge always writes its own marker on the rows it moves. The rollback drops the ledger
-   and the unique key only when this file made them; a re-apply rebuilds the ledger from the audit records.
+   merge time; row security on, no grants), made by `sql/zella_merge_ledger.sql` (below, shared with #726) and written
+   only by `zella_merge_customers`, first in each merge. This file fills it from earlier merges' `customer.merged` audit
+   records (read only on customers; safe to run again). `zella_customer_resolve_merged`, `zella_customer_lock_final`,
+   `zella_customer_merged_away(uuid, uuid)`, the flag carry and the consent guard follow links only from it;
+   `metadata.merged_into` is informational. A consent row's `merged_at` counts only when `zella_merge_marker_time` finds a
+   ledger merge of the record its `merge_of` names at exactly that time (else the opt-in counts normally); the merge
+   always writes its own marker on the rows it moves.
 2. Apply at read committed. Verify: `select md5(pg_get_functiondef('public.zella_merge_customers(uuid,uuid,uuid)'::regprocedure))`
    gives 9b47e868a406369c17e50877fb7e96aa; `zella_record_consent` bbf0cc40d0cd1b06da0370bc31c3a38c,
    `zella_set_contact_preferences` 25a6580c1364d3b84a484e1f6490b464, `zella_handle_inbound_sms_keyword`
@@ -1388,6 +1387,18 @@ the definitions of every function it edits before (its archive keeps them too) a
 
 ### An opt-out wins a tie (D-247, same decision)
 
+`sql/zella_merge_ledger.sql` (shared, byte for byte, with #726) is built, not applied. It changes no row. Apply it
+first, before `sql/zella_consent_tie_opt_out.sql`, `sql/zella_consent_tie_callbacks.sql` and #726's
+`sql/zella_form_lead_match.sql`, which each refuse without it (`VERSION_MISMATCH: apply sql/zella_merge_ledger.sql first`);
+the second of #726 and #728 finds it already there and changes nothing. It makes, each only when absent and recorded as
+made by it: `zella_evidence_time` (4be8b3fa9720cedf95afbadd48ab86ee), the unique key `customers (business_id, id)`, the
+merge ledger `zella_customer_merges` (empty until #728's merges write it; with #726 alone no merge time counts, which is
+right) and `zella_merge_marker_time` (f4a0da9805b015bd84fa1830e4cd8f78). Present, each must be exactly its own, else
+`VERSION_MISMATCH`, nothing changes. Its rollback, `sql/rollback/zella_merge_ledger_rollback.sql`, comes last: it drops
+only what the file made, and refuses (`HELPER_IN_USE`) while #726's or #728's files still use it. Both apply orders, and
+the rollbacks in both orders, were run on isolated copies: every file applies, and the structure after all rollbacks
+equals production's (with #726's documented concurrent index drops).
+
 `sql/zella_consent_tie_opt_out.sql` and `sql/zella_consent_tie_callbacks.sql` are built, not applied. They change no row.
 After them every latest-consent lookup reads an opt-out first when an opt-in and an opt-out carry the same
 `recorded_at`, lets an opt-in dated in the future count only once its time has come while an opt-out always
@@ -1398,7 +1409,7 @@ functions' definitions before (the archive keeps them too) and proof after.
 1. `sql/zella_consent_tie_opt_out.sql`: `zella_can_contact`, `zella_unsubscribe_email` and `zella_admin_contact_lookup`,
    production's versions only (db66f83d, 90e42430, 35ca7417); no other built file changes them. It adds the server-only
    `zella_evidence_uuid` (89a958a990a398060903a33883097f1d; the same for an id, customers.metadata's `merged_into`;
-   only this file creates it, its rollback drops it once unused) and `zella_evidence_time` (4be8b3fa9720cedf95afbadd48ab86ee; the one safe reader of a merge time in evidence: NULL for a
+   only this file creates it, its rollback drops it once unused); it needs `sql/zella_merge_ledger.sql`'s `zella_evidence_time` (4be8b3fa9720cedf95afbadd48ab86ee; the one safe reader of a merge time in evidence: NULL for a
    bad value, never an error; `sql/zella_consent_tie_callbacks.sql` and #726's `sql/zella_form_lead_match.sql` create the
    same one, md5-pinned; each rollback drops it only once no function uses it) and the server-only
    `zella_consent_latest` (one effective-consent rule, used by `zella_can_contact` and the customer merge; an opt-in dated in the future doesn't count until its time, an opt-out always counts, owner ruling on #728 option c). Apply it

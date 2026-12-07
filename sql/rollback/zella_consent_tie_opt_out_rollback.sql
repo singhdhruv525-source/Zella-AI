@@ -3,8 +3,8 @@
 -- zella_claim_callbacks when that file edited it (production's or contact window's version), and
 -- zella_consent_latest is dropped (sql/rollback/zella_merge_keeps_opt_out_rollback.sql first: the merge uses it). After it, a tie
 -- between an opt-in and an opt-out is again left to chance in those lookups (the gap that file closed).
--- zella_evidence_time (the shared safe reader of a merge time) is dropped only once no function uses it (another of
--- the files that create it still applied keeps it), so this is exact in every order.
+-- zella_evidence_time, zella_merge_marker_time and the merge ledger belong to sql/zella_merge_ledger.sql (shared with
+-- #726) and stay; its own rollback, run after this one, removes them.
 -- Refuses (ROLLBACK_DRIFT), changing nothing, unless every function and its archived original are exactly that file's
 -- (applied), or every function is exactly what it found with no archive row (already rolled back). Checks the result.
 -- Read committed only (ISOLATION_REQUIRED), under the zella_schema_change lock. Safe to run twice. Run with
@@ -67,18 +67,6 @@ begin
     end if;
   end loop;
 end $$;
--- zella_merge_marker_time (the ledger check of a consent row's merge time; the tie files and #726's form file each
--- create the same one): dropped once no function uses it, before zella_evidence_time, which it uses
-do $$ begin
-  if to_regprocedure('public.zella_merge_marker_time(uuid,jsonb)') is null then return; end if;
-  if md5(pg_get_functiondef(to_regprocedure('public.zella_merge_marker_time(uuid,jsonb)'))) <> 'f4a0da9805b015bd84fa1830e4cd8f78' then
-    raise exception 'ROLLBACK_DRIFT: zella_merge_marker_time is not the version these files made. Nothing was changed.';
-  end if;
-  if not exists (select 1 from pg_catalog.pg_proc p where p.oid <> 'public.zella_merge_marker_time(uuid,jsonb)'::regprocedure
-                   and p.prosrc like '%zella_merge_marker_time(%') then
-    drop function public.zella_merge_marker_time(uuid, jsonb);
-  end if;
-end $$;
 -- zella_evidence_uuid (the safe reader of customers.metadata's merged_into; only that file creates it): dropped once no
 -- function uses it (sql/zella_merge_keeps_opt_out.sql's rollback comes first)
 do $$ begin
@@ -89,19 +77,6 @@ do $$ begin
   if not exists (select 1 from pg_catalog.pg_proc p where p.oid <> 'public.zella_evidence_uuid(jsonb,text)'::regprocedure
                    and p.prosrc like '%zella_evidence_uuid(%') then
     drop function public.zella_evidence_uuid(jsonb, text);
-  end if;
-end $$;
--- zella_evidence_time, the shared safe reader of a time in evidence (sql/zella_consent_tie_opt_out.sql,
--- sql/zella_consent_tie_callbacks.sql and #726's sql/zella_form_lead_match.sql each create the same one): dropped once
--- no function uses it any more, so the rollback is exact in every order (another file still applied keeps it)
-do $$ begin
-  if to_regprocedure('public.zella_evidence_time(jsonb,text)') is null then return; end if;
-  if md5(pg_get_functiondef(to_regprocedure('public.zella_evidence_time(jsonb,text)'))) <> '4be8b3fa9720cedf95afbadd48ab86ee' then
-    raise exception 'ROLLBACK_DRIFT: zella_evidence_time is not the version these files made. Nothing was changed.';
-  end if;
-  if not exists (select 1 from pg_catalog.pg_proc p where p.oid <> 'public.zella_evidence_time(jsonb,text)'::regprocedure
-                   and p.prosrc like '%zella_evidence_time(%') then
-    drop function public.zella_evidence_time(jsonb, text);
   end if;
 end $$;
 commit;

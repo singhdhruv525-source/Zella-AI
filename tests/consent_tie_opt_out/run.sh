@@ -29,6 +29,11 @@ FC="'public.zella_claim_callbacks(integer)'::regprocedure"
 
 # --- sql/zella_consent_tie_opt_out.sql on production's state
 "$REPO/tests/lib/build_live.sh" "$DB" > /dev/null || { echo "FAIL build"; exit 1; }
+# it needs sql/zella_merge_ledger.sql (shared with #726): before that, it refuses, naming it, and changes nothing
+l0=$(fp "$DB")
+[ "$("${P[@]}" -d "$DB" -f "$M" 2>&1 | sed -nE 's/^.*ERROR: +//p' | head -1)" = "VERSION_MISMATCH: apply sql/zella_merge_ledger.sql first" ] && [ "$(fp "$DB")" = "$l0" ] \
+  && ok "before sql/zella_merge_ledger.sql it refuses, naming that file, changing nothing" || bad "ledger dependency guard"
+[ "$(err "$DB" "$REPO/sql/zella_merge_ledger.sql")" = "" ] || { echo "FAIL apply sql/zella_merge_ledger.sql"; exit 1; }
 before=$(fp "$DB"); before_acl=$(acl "$DB" "$F3")
 case "$(behavior "$DB" behavior.sql)" in *FAILED*) ok "the behavior fails on production as it is (a tie is left to chance)";; *) bad "the behavior didn't fail without the file";; esac
 [ "$("${P[@]}" -d "$DB" -c 'set default_transaction_isolation = serializable' -f "$M" 2>&1 | sed -nE 's/^.*ERROR: +([A-Z_]+):.*/\1/p' | head -1)" = "ISOLATION_REQUIRED" ] \
@@ -56,12 +61,12 @@ d=$(fp "$DB")
 q "$DB" "insert into public.zella_function_archive select * from public.zz_cto; drop table public.zz_cto" > /dev/null
 [ "$(fp "$DB")" = "$after" ] || bad "could not undo the archive case"
 [ "$(err "$DB" "$R")" = "" ] && [ "$(err "$DB" "$R")" = "" ] && [ "$(fp "$DB")" = "$before" ] && [ "$(acl "$DB" "$F3")" = "$before_acl" ] \
-  && ok "the rollback, run twice, restores production's structure exactly" || bad "rollback not exact"
+  && ok "the rollback, run twice, restores the structure the file found exactly" || bad "rollback not exact"
 case "$(behavior "$DB" behavior.sql)" in *FAILED*) ok "after the rollback the finding is back";; *) bad "after rollback: $(behavior "$DB" behavior.sql)";; esac
 [ "$(err "$DB" "$M")" = "" ] && [ "$(fp "$DB")" = "$after" ] && ok "applies again after the rollback" || bad "reapply"
 
 # --- sql/zella_consent_tie_callbacks.sql after the messaging safety order (docs/admin/DEPLOY_ORDER.md steps 1 to 3)
-"$REPO/tests/lib/build_live.sh" "$DB2" > /dev/null || { echo "FAIL build"; exit 1; }
+"$REPO/tests/lib/build_live.sh" "$DB2" > /dev/null && [ "$(err "$DB2" "$REPO/sql/zella_merge_ledger.sql")" = "" ] || { echo "FAIL build"; exit 1; }
 for f in zella_customer_timezone zella_reminder_times zella_usage_month zella_admin_access_safety zella_live_switches; do
   [ "$(err "$DB2" "$REPO/sql/$f.sql")" = "" ] || bad "apply sql/$f.sql"
 done
@@ -118,7 +123,7 @@ cast=$(q "$DB2" "select coalesce(string_agg(p.proname, ' ' order by p.proname), 
 # for the messaging safety order, so production's zella_claim_callbacks carries it as well
 DB3="${DB}_prod"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB3" || exit 1
 "${P[@]}" -d postgres -c "drop database if exists \"$DB3\" with (force)" > /dev/null 2>&1
-if "$REPO/tests/lib/build_live.sh" "$DB3" > /dev/null && [ "$(err "$DB3" "$M")" = "" ] && [ "$(err "$DB3" "$REPO/sql/zella_merge_keeps_opt_out.sql")" = "" ]; then
+if "$REPO/tests/lib/build_live.sh" "$DB3" > /dev/null && [ "$(err "$DB3" "$REPO/sql/zella_merge_ledger.sql")" = "" ] && [ "$(err "$DB3" "$M")" = "" ] && [ "$(err "$DB3" "$REPO/sql/zella_merge_keeps_opt_out.sql")" = "" ]; then
   early3=$(q "$DB3" "select coalesce(string_agg(p.proname, ' ' order by p.proname), '') from pg_proc p
     where p.pronamespace = 'public'::regnamespace and p.prosrc ilike '%contact_consents%'
       and (select count(*) from regexp_matches(pg_get_functiondef(p.oid), 'recorded_at desc', 'g'))
@@ -138,7 +143,7 @@ for f in behavior.sql callbacks.sql; do case "$(behavior "$DB2" $f)" in "ALL PAS
 # restores what it found; the callbacks file then changes nothing, and its rollback leaves this file's edit alone
 CL="'public.zella_claim_callbacks(integer)'::regprocedure"; cl() { q "$1" "select md5(pg_get_functiondef($CL))"; }
 DB4="${DB}_ord"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB4" || exit 1
-fresh4() { "${P[@]}" -d postgres -c "drop database if exists \"$DB4\" with (force)" > /dev/null 2>&1; "$REPO/tests/lib/build_live.sh" "$DB4" > /dev/null; }
+fresh4() { "${P[@]}" -d postgres -c "drop database if exists \"$DB4\" with (force)" > /dev/null 2>&1; "$REPO/tests/lib/build_live.sh" "$DB4" > /dev/null && [ "$(err "$DB4" "$REPO/sql/zella_merge_ledger.sql")" = "" ]; }
 safety4() { local f; for f in zella_customer_timezone zella_reminder_times zella_usage_month zella_admin_access_safety zella_live_switches $1; do [ "$(err "$DB4" "$REPO/sql/$f.sql")" = "" ] || return 1; done; }
 # production's version: the rule, and back exactly
 fresh4; o0=$(fp "$DB4")

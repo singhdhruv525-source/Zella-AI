@@ -66,7 +66,6 @@ begin
     and md5(coalesce(pg_get_functiondef(to_regprocedure('public.zella_consent_customer_guard()')), '')) = 'e7580d52c7c7a66f38f66b41c95b36b8'
     and md5(coalesce(pg_get_functiondef(to_regprocedure('public.zella_merged_flag_carry()')), '')) = '1b104e7e31a3f89972794dcbad334260'
     and md5(coalesce(pg_get_functiondef(to_regprocedure('public.zella_customer_merged_away(uuid,uuid)')), '')) = 'cd2e1ae360c894ea05cfb028b933e76a'
-    and to_regclass('public.zella_customer_merges') is not null
     and md5(coalesce(pg_get_functiondef(to_regprocedure('public.zella_customer_merge_keys()')), '')) = 'ac1d5e652732dbe58af713546161b17c'
     and exists (select 1 from pg_trigger where tgrelid = 'public.customers'::regclass and tgname = 'zella_customer_merge_keys' and tgenabled = 'O'
                   and pg_get_triggerdef(oid) = 'CREATE TRIGGER zella_customer_merge_keys BEFORE INSERT OR UPDATE ON public.customers FOR EACH ROW EXECUTE FUNCTION zella_customer_merge_keys()')
@@ -77,7 +76,7 @@ begin
   v_extra_absent := n_w_original = jsonb_array_length(w) and to_regprocedure('public.zella_customer_resolve_merged(uuid,uuid)') is null
     and to_regprocedure('public.zella_customer_lock_final(uuid,uuid)') is null
     and to_regprocedure('public.zella_consent_customer_guard()') is null and to_regprocedure('public.zella_merged_flag_carry()') is null
-    and to_regprocedure('public.zella_customer_merged_away(uuid,uuid)') is null and to_regclass('public.zella_customer_merges') is null and to_regprocedure('public.zella_customer_merge_keys()') is null
+    and to_regprocedure('public.zella_customer_merged_away(uuid,uuid)') is null and to_regprocedure('public.zella_customer_merge_keys()') is null
     and not exists (select 1 from pg_trigger where tgname in ('zella_consent_customer_guard', 'zella_merged_flag_carry', 'zella_customer_merge_keys')
                       and tgrelid in ('public.contact_consents'::regclass, 'public.customers'::regclass));
   if cur = v_from and a.definition is null and v_extra_absent then return; end if;   -- already rolled back
@@ -97,14 +96,6 @@ begin
   drop function public.zella_customer_resolve_merged(uuid, uuid);
   drop function public.zella_customer_merged_away(uuid, uuid);
   execute a.definition;
-  -- the merge ledger and customers (business_id, id): dropped only when this file made them (their "created" records).
-  -- Its rows are provenance a re-apply rebuilds from the customer.merged audit records, which stay
-  if exists (select 1 from public.zella_function_archive x where x.migration = 'zella_merge_keeps_opt_out' and x.signature = 'created: table zella_customer_merges') then
-    drop table public.zella_customer_merges;
-  end if;
-  if exists (select 1 from public.zella_function_archive x where x.migration = 'zella_merge_keeps_opt_out' and x.signature = 'created: constraint customers_business_id_id_key') then
-    alter table public.customers drop constraint customers_business_id_id_key;
-  end if;
   delete from public.zella_function_archive where migration = 'zella_merge_keeps_opt_out';
   if md5(pg_get_functiondef(s::regprocedure)) <> v_from then raise exception 'ROLLBACK_DRIFT: % was not restored to the version the file found', s; end if;
   for r in select * from jsonb_array_elements(w) loop

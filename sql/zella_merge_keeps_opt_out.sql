@@ -108,7 +108,7 @@
 --   insert and refuses to archive or unarchive a merged-away record (CUSTOMER_MERGED); the merge marks its own write
 --   with the transaction-local setting zella.customer_merge (the dropped record's id). Grants are unchanged.
 -- THE MERGE LEDGER (CodeAnt P1 and P2 on #728, ruling): every merge link and every consent row's merge time is
---   checked against zella_customer_merges, written only by the merge (first, so its own markers are confirmed) and
+--   checked against zella_customer_merges (made by sql/zella_merge_ledger.sql, shared with #726), written only by the merge (first, so its own markers are confirmed) and
 --   filled from earlier customer.merged audit records; customers.metadata.merged_into and evidence markers alone are
 --   never trusted. The merge always writes its own marker on the rows it moves.
 -- THE KEYWORD HANDLER (part of the owner's open deploy-order question for #728): zella_handle_inbound_sms_keyword is
@@ -121,7 +121,7 @@
 --   it: both apply in either order and keep this file's handler (tested on isolated copies). When
 --   zella_shared_number_stop is rebuilt on this file, it should take each other business's customer-structure lock
 --   (shared) first, in business id order, before it records any consent (docs/admin/DEPLOY_ORDER.md).
--- NEEDS: sql/zella_consent_tie_opt_out.sql first (zella_consent_latest, zella_evidence_time and zella_evidence_uuid); before it, VERSION_MISMATCH naming it.
+-- NEEDS: sql/zella_merge_ledger.sql, then sql/zella_consent_tie_opt_out.sql first (zella_consent_latest, zella_evidence_time and zella_evidence_uuid); before it, VERSION_MISMATCH naming it.
 -- VERSION GUARD (DB-3; main's versions only, conduct 20): zella_merge_customers production's (08ab5747), edited by exact
 --   text and checked against its result; anything else VERSION_MISMATCH, nothing changes. Original archived. The
 --   writers it edits the same way: production's versions, and also zella_receive_inbound_email after
@@ -143,53 +143,14 @@ do $$ begin
 end $$;
 select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
 
--- THE MERGE LEDGER (CodeAnt P1 and P2 on #728, ruling): merge provenance comes from a server-only table, never from
--- customers.metadata or consent evidence. zella_customer_merges holds one row per merged-away customer: the business,
--- the dropped and the kept record (composite foreign keys that include business_id, TEN-5), and the merge time.
--- Written only by zella_merge_customers; row security on, no grants (nobody but the database owner reads or writes it).
--- It needs customers (business_id, id) unique for its foreign keys: added here when missing, recorded as this file's
--- ("created" in zella_function_archive), so the rollback drops only what this file made. An existing table or key that
--- isn't exactly this file's stops it (VERSION_MISMATCH), changing nothing
-do $$
-declare v_key text;
-begin
-  -- the tie file comes first (its zella_consent_latest and safe readers, which the backfill below uses)
+-- the merge ledger (CodeAnt P1 and P2 on #728, ruling) comes from sql/zella_merge_ledger.sql, shared with #726, applied
+-- before sql/zella_consent_tie_opt_out.sql; this file fills it from earlier merges and its merges write it
+do $$ begin
   if to_regprocedure('public.zella_consent_latest(uuid,uuid,text,text,text,text)') is null or to_regprocedure('public.zella_evidence_uuid(jsonb,text)') is null then
     raise exception 'VERSION_MISMATCH: apply sql/zella_consent_tie_opt_out.sql first (zella_consent_latest is missing)';
   end if;
-  select pg_get_constraintdef(c.oid) into v_key from pg_constraint c where c.conrelid = 'public.customers'::regclass and c.conname = 'customers_business_id_id_key';
-  if v_key is not null and v_key <> 'UNIQUE (business_id, id)' then
-    raise exception 'VERSION_MISMATCH: customers_business_id_id_key is not UNIQUE (business_id, id)';
-  end if;
-  if to_regclass('public.zella_customer_merges') is not null and not exists (select 1 from public.zella_function_archive a
-       where a.migration = 'zella_merge_keeps_opt_out' and a.signature = 'created: table zella_customer_merges') then
-    raise exception 'VERSION_MISMATCH: a zella_customer_merges table this file did not make already exists';
-  end if;
-  if v_key is null then
-    alter table public.customers add constraint customers_business_id_id_key unique (business_id, id);
-    insert into public.zella_function_archive (migration, signature, definition, definition_md5)
-    values ('zella_merge_keeps_opt_out', 'created: constraint customers_business_id_id_key', 'created by this migration', md5('created'))
-    on conflict (migration, signature) do nothing;
-  end if;
   if to_regclass('public.zella_customer_merges') is null then
-    create table public.zella_customer_merges (
-      business_id uuid not null,
-      dropped_id uuid not null,
-      kept_id uuid not null,
-      merged_at timestamptz not null,
-      constraint zella_customer_merges_pkey primary key (business_id, dropped_id),
-      constraint zella_customer_merges_dropped_fkey foreign key (business_id, dropped_id) references public.customers (business_id, id) on delete cascade,
-      constraint zella_customer_merges_kept_fkey foreign key (business_id, kept_id) references public.customers (business_id, id) on delete cascade,
-      constraint zella_customer_merges_not_self check (dropped_id <> kept_id)
-    );
-    create index zella_customer_merges_kept_idx on public.zella_customer_merges (business_id, kept_id);   -- DB-15
-    comment on table public.zella_customer_merges is
-      'Zella Voice: one row per customer merged away (dropped into kept, at merged_at); written only by zella_merge_customers. The one source of merge provenance (#728). Server only.';
-    alter table public.zella_customer_merges enable row level security;
-    revoke all on table public.zella_customer_merges from public, anon, authenticated, service_role;
-    insert into public.zella_function_archive (migration, signature, definition, definition_md5)
-    values ('zella_merge_keeps_opt_out', 'created: table zella_customer_merges', 'created by this migration', md5('created'))
-    on conflict (migration, signature) do nothing;
+    raise exception 'VERSION_MISMATCH: apply sql/zella_merge_ledger.sql first';
   end if;
 end $$;
 -- merges made before this file: from their customer.merged audit records only (read only on customers), the latest one

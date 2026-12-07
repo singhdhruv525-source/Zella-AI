@@ -17,9 +17,8 @@
 --   messaging safety order) and #726's form lead functions; tests/consent_tie_opt_out/run.sh checks every function.
 -- zella_evidence_uuid (89a958a9; the same for an id, customers.metadata's merged_into) is created here only; its
 --   rollback drops it once no function uses it.
--- zella_evidence_time (4be8b3fa) is created here, in sql/zella_consent_tie_callbacks.sql and in #726's
---   sql/zella_form_lead_match.sql, the same text: an existing one that differs stops the file (VERSION_MISMATCH); each
---   rollback drops it only once no function uses it.
+-- NEEDS: sql/zella_merge_ledger.sql first (shared with #726: zella_evidence_time, the merge ledger and
+--   zella_merge_marker_time, which every merge time below is read through); before it, VERSION_MISMATCH naming it.
 -- VERSION GUARD (DB-3; main's versions only, conduct 20): production's zella_can_contact (db66f83d),
 --   zella_unsubscribe_email (90e42430) and zella_admin_contact_lookup (35ca7417), each edited by exact text and checked
 --   against its result; anything else VERSION_MISMATCH, nothing changes. Originals in zella_function_archive. Also
@@ -39,58 +38,18 @@ do $$ begin
 end $$;
 select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
 
--- the one safe reader of a time in consent evidence or customer metadata (ARC-7; the tenant specialist's probe on #728:
--- NN-8, SEC-13, TEN-3). merged_at, merge_of, carried_by_merge, received_at and redirected_from_merged are reserved: only
--- the merge and the consent write guard write them, the guard strips them from any other insert. A value that is not
--- an ISO time with its offset (as jsonb writes a timestamptz) reads as NULL, never an error, so a bad stored value can
--- neither break a write nor a read. Immutable: with its offset given, the result does not depend on the time zone or
--- date style. Server only (every reader is security definer)
+-- sql/zella_merge_ledger.sql first (shared with #726): zella_evidence_time, the merge ledger and zella_merge_marker_time,
+-- exactly that file's
 do $$ begin
-  if to_regprocedure('public.zella_evidence_time(jsonb,text)') is not null
-     and md5(pg_get_functiondef(to_regprocedure('public.zella_evidence_time(jsonb,text)'))) <> '4be8b3fa9720cedf95afbadd48ab86ee' then
-    raise exception 'VERSION_MISMATCH: zella_evidence_time is not this file''s';
-  end if;
-end $$;
-create or replace function public.zella_evidence_time(p_evidence jsonb, p_key text) returns timestamptz
-language plpgsql immutable set search_path = '' as $f$
-declare v text;
-begin
-  if jsonb_typeof(p_evidence) is distinct from 'object' or jsonb_typeof(p_evidence -> p_key) is distinct from 'string' then return null; end if;
-  v := p_evidence ->> p_key;
-  if v !~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}[T ][0-9]{2}:[0-9]{2}:[0-9]{2}([.][0-9]{1,6})?(Z|[+-][0-9]{2}(:?[0-9]{2}(:?[0-9]{2})?)?)$' then return null; end if;
-  begin
-    return v::timestamptz;
-  exception when data_exception then return null;
-  end;
-end $f$;
-revoke all on function public.zella_evidence_time(jsonb, text) from public, anon, authenticated, service_role;
--- the merge time on a consent row is trusted only when the merge ledger confirms it (CodeAnt P2 on #728, ruling: merge
--- provenance comes from the server-only ledger zella_customer_merges, written only by zella_merge_customers): a row's
--- evidence merged_at counts only when the ledger holds a merge in that business of the record named by its merge_of,
--- at exactly that time. Anything else (a value written around the guard, a legacy row, no ledger yet) is NULL: the
--- opt-in then counts as an ordinary row. Never an error. Server only
-do $$ begin
-  if to_regprocedure('public.zella_merge_marker_time(uuid,jsonb)') is not null
-     and md5(pg_get_functiondef(to_regprocedure('public.zella_merge_marker_time(uuid,jsonb)'))) <> 'f4a0da9805b015bd84fa1830e4cd8f78' then
-    raise exception 'VERSION_MISMATCH: zella_merge_marker_time is not this file''s';
-  end if;
-end $$;
-create or replace function public.zella_merge_marker_time(p_business_id uuid, p_evidence jsonb) returns timestamptz
-language plpgsql stable set search_path = '' as $f$
-declare v_at timestamptz := public.zella_evidence_time(p_evidence, 'merged_at'); v_of uuid;
-begin
-  if v_at is null or jsonb_typeof(p_evidence -> 'merge_of') is distinct from 'string'
-     or (p_evidence ->> 'merge_of') !~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+  if to_regprocedure('public.zella_evidence_time(jsonb,text)') is null
+     or md5(pg_get_functiondef(to_regprocedure('public.zella_evidence_time(jsonb,text)'))) <> '4be8b3fa9720cedf95afbadd48ab86ee'
+     or to_regprocedure('public.zella_merge_marker_time(uuid,jsonb)') is null
+     or md5(pg_get_functiondef(to_regprocedure('public.zella_merge_marker_time(uuid,jsonb)'))) <> 'f4a0da9805b015bd84fa1830e4cd8f78'
      or to_regclass('public.zella_customer_merges') is null then
-    return null;
+    raise exception 'VERSION_MISMATCH: apply sql/zella_merge_ledger.sql first';
   end if;
-  v_of := (p_evidence ->> 'merge_of')::uuid;
-  if exists (select 1 from public.zella_customer_merges m where m.business_id = p_business_id and m.dropped_id = v_of and m.merged_at = v_at) then
-    return v_at;
-  end if;
-  return null;
-end $f$;
-revoke all on function public.zella_merge_marker_time(uuid, jsonb) from public, anon, authenticated, service_role;
+end $$;
+
 -- the same for an id (ruling on #728): merged_into and merged_at on customers.metadata are written only by the merge.
 -- A value that is not a uuid reads as NULL ("not merged" for that step), never an error. Server only
 do $$ begin

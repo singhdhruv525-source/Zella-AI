@@ -23,7 +23,7 @@ F="'public.zella_merge_customers(uuid,uuid,uuid)'::regprocedure"
 # every existing function this file edits: grants, owner, security definer and settings must stay as they were
 EDITED="'public.zella_merge_customers(uuid,uuid,uuid)', 'public.zella_record_consent(uuid,text,text,text,uuid,text,text,text,text,jsonb)', 'public.zella_handle_inbound_sms_keyword(uuid,text,text)', 'public.zella_set_contact_preferences(uuid,uuid,text,boolean,boolean,boolean)', 'public.zella_receive_inbound_email(text,jsonb)', 'public.zella_record_email_event(text,jsonb,text)', 'public.zella_move_open_work(uuid,uuid,uuid)', 'public.zella_offboard_member(uuid,uuid,uuid)', 'public.zella_recover_orphaned_work()', 'public.zella_rebalance_assignments()', 'public.zella_queue_lead_reactivation(integer)', 'public.zella_erase_customer(uuid,uuid)', 'public.zella_resolve_duplicate(uuid,text)'"
 acl="select count(*) || ' ' || string_agg(p || '=' || coalesce(x.proacl::text, '') || ':' || x.proowner::regrole::text || ':' || x.prosecdef || ':' || coalesce(array_to_string(x.proconfig, ','), ''), ' ' order by p) from unnest(array[$EDITED]) p join pg_proc x on x.oid = p::regprocedure"
-"$REPO/tests/lib/build_live.sh" "$DB" > /dev/null || { echo "FAIL build"; exit 1; }
+"$REPO/tests/lib/build_live.sh" "$DB" > /dev/null && [ "$(err "$DB" "$REPO/sql/zella_merge_ledger.sql")" = "" ] || { echo "FAIL build"; exit 1; }
 # it uses zella_consent_latest, from sql/zella_consent_tie_opt_out.sql: before that, it refuses and changes nothing
 p0=$(fp "$DB")
 [ "$("${P[@]}" -d "$DB" -f "$M" 2>&1 | sed -nE 's/^.*ERROR: +//p' | head -1)" = "VERSION_MISMATCH: apply sql/zella_consent_tie_opt_out.sql first (zella_consent_latest is missing)" ] \
@@ -123,14 +123,14 @@ case "$(behavior "$DB")" in *FAILED*) ok "after the rollback the finding is back
 IE="'public.zella_receive_inbound_email(text,jsonb)'::regprocedure"; SND="$REPO/sql/zella_inbound_email_sender.sql"
 SD="${DB}_snd"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$SD" || exit 1
 "${P[@]}" -d postgres -c "drop database if exists \"$SD\" with (force)" > /dev/null 2>&1
-if "$REPO/tests/lib/build_live.sh" "$SD" > /dev/null && [ "$(err "$SD" "$REPO/sql/zella_consent_tie_opt_out.sql")" = "" ]; then
+if "$REPO/tests/lib/build_live.sh" "$SD" > /dev/null && [ "$(err "$SD" "$REPO/sql/zella_merge_ledger.sql")" = "" ] && [ "$(err "$SD" "$REPO/sql/zella_consent_tie_opt_out.sql")" = "" ]; then
   [ "$(err "$SD" "$SND")" = "" ] || bad "apply sql/zella_inbound_email_sender.sql"
   s0=$(fp "$SD")
   [ "$(err "$SD" "$M")" = "" ] && [ "$(q "$SD" "select md5(pg_get_functiondef($IE))")" = dbadd571114e05e76bb6dcb08c351f0f ] && [ "$(err "$SD" "$M")" = "" ] \
     && [ "$(err "$SD" "$R")" = "" ] && [ "$(fp "$SD")" = "$s0" ] && [ "$(q "$SD" "select md5(pg_get_functiondef($IE))")" = 6a50df0218c690b415494d843fbacdcc ] \
     && ok "after sql/zella_inbound_email_sender.sql: applies (twice) on its version, and the rollback puts that version back exactly" || bad "with the sender file first"
   "${P[@]}" -d postgres -c "drop database if exists \"$SD\" with (force)" > /dev/null 2>&1
-  if "$REPO/tests/lib/build_live.sh" "$SD" > /dev/null && [ "$(err "$SD" "$REPO/sql/zella_consent_tie_opt_out.sql")" = "" ] && [ "$(err "$SD" "$M")" = "" ]; then
+  if "$REPO/tests/lib/build_live.sh" "$SD" > /dev/null && [ "$(err "$SD" "$REPO/sql/zella_merge_ledger.sql")" = "" ] && [ "$(err "$SD" "$REPO/sql/zella_consent_tie_opt_out.sql")" = "" ] && [ "$(err "$SD" "$M")" = "" ]; then
     s1=$(fp "$SD")
     [ "$(err "$SD" "$SND")" = "VERSION_MISMATCH" ] && [ "$(fp "$SD")" = "$s1" ] \
       && ok "the other way round, sql/zella_inbound_email_sender.sql refuses (VERSION_MISMATCH), changing nothing" || bad "sender file after this file: $(err "$SD" "$SND")"
@@ -143,14 +143,14 @@ else bad "sender copy"; fi
 RDF="'public.zella_resolve_duplicate(uuid,text)'::regprocedure"; MCM="$REPO/sql/zella_message_caller_match.sql"
 MD="${DB}_mcm"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$MD" || exit 1
 "${P[@]}" -d postgres -c "drop database if exists \"$MD\" with (force)" > /dev/null 2>&1
-if "$REPO/tests/lib/build_live.sh" "$MD" > /dev/null && [ "$(err "$MD" "$REPO/sql/zella_consent_tie_opt_out.sql")" = "" ]; then
+if "$REPO/tests/lib/build_live.sh" "$MD" > /dev/null && [ "$(err "$MD" "$REPO/sql/zella_merge_ledger.sql")" = "" ] && [ "$(err "$MD" "$REPO/sql/zella_consent_tie_opt_out.sql")" = "" ]; then
   [ "$(err "$MD" "$MCM")" = "" ] || bad "apply sql/zella_message_caller_match.sql"
   m0=$(fp "$MD")
   [ "$(err "$MD" "$M")" = "" ] && [ "$(q "$MD" "select md5(pg_get_functiondef($RDF))")" = 28b330c6463828d23e237c28ce739145 ] && [ "$(err "$MD" "$M")" = "" ] \
     && [ "$(err "$MD" "$R")" = "" ] && [ "$(fp "$MD")" = "$m0" ] && [ "$(q "$MD" "select md5(pg_get_functiondef($RDF))")" = da85e9e8c0192121b255377403b98609 ] \
     && ok "after sql/zella_message_caller_match.sql (#678): applies (twice) on its zella_resolve_duplicate, and the rollback puts that version back exactly" || bad "with #678 first"
   "${P[@]}" -d postgres -c "drop database if exists \"$MD\" with (force)" > /dev/null 2>&1
-  if "$REPO/tests/lib/build_live.sh" "$MD" > /dev/null && [ "$(err "$MD" "$REPO/sql/zella_consent_tie_opt_out.sql")" = "" ] && [ "$(err "$MD" "$M")" = "" ]; then
+  if "$REPO/tests/lib/build_live.sh" "$MD" > /dev/null && [ "$(err "$MD" "$REPO/sql/zella_merge_ledger.sql")" = "" ] && [ "$(err "$MD" "$REPO/sql/zella_consent_tie_opt_out.sql")" = "" ] && [ "$(err "$MD" "$M")" = "" ]; then
     m1=$(fp "$MD")
     [ "$(err "$MD" "$MCM")" = "VERSION_MISMATCH" ] && [ "$(fp "$MD")" = "$m1" ] \
       && ok "the other way round, sql/zella_message_caller_match.sql refuses (VERSION_MISMATCH), changing nothing" || bad "#678 after this file: $(err "$MD" "$MCM")"
@@ -165,7 +165,7 @@ safety() { local f; for f in zella_customer_timezone zella_reminder_times zella_
 WD="${DB}_cw"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$WD" || exit 1
 "${P[@]}" -d postgres -c "drop database if exists \"$WD\" with (force)" > /dev/null 2>&1
 # (the tie file goes after contact window: contact window refuses after it, as it does after this file)
-if "$REPO/tests/lib/build_live.sh" "$WD" > /dev/null && safety "$WD" && [ "$(err "$WD" "$CW")" = "" ] && [ "$(err "$WD" "$REPO/sql/zella_consent_tie_opt_out.sql")" = "" ]; then
+if "$REPO/tests/lib/build_live.sh" "$WD" > /dev/null && [ "$(err "$WD" "$REPO/sql/zella_merge_ledger.sql")" = "" ] && safety "$WD" && [ "$(err "$WD" "$CW")" = "" ] && [ "$(err "$WD" "$REPO/sql/zella_consent_tie_opt_out.sql")" = "" ]; then
   w0=$(fp "$WD")
   [ "$(err "$WD" "$M")" = "" ] && [ "$(q "$WD" "select md5(pg_get_functiondef($QLR))")" = cee83c4c1587b4f3e1908af558bd3cc4 ] && [ "$(err "$WD" "$M")" = "" ] \
     && [ "$(err "$WD" "$R")" = "" ] && [ "$(fp "$WD")" = "$w0" ] && [ "$(q "$WD" "select md5(pg_get_functiondef($QLR))")" = 055ed70e25443b1030e3546885cbbaef ] \
@@ -173,7 +173,7 @@ if "$REPO/tests/lib/build_live.sh" "$WD" > /dev/null && safety "$WD" && [ "$(err
   "${P[@]}" -d postgres -c "drop database if exists \"$WD\" with (force)" > /dev/null 2>&1
   # the other way round can't be reached: this file needs the tie file, which refuses live switches' version alone and
   # makes live switches refuse after it, so the messaging safety files (contact window included) go first
-  if "$REPO/tests/lib/build_live.sh" "$WD" > /dev/null && [ "$(err "$WD" "$REPO/sql/zella_consent_tie_opt_out.sql")" = "" ] && [ "$(err "$WD" "$M")" = "" ]; then
+  if "$REPO/tests/lib/build_live.sh" "$WD" > /dev/null && [ "$(err "$WD" "$REPO/sql/zella_merge_ledger.sql")" = "" ] && [ "$(err "$WD" "$REPO/sql/zella_consent_tie_opt_out.sql")" = "" ] && [ "$(err "$WD" "$M")" = "" ]; then
     for f in zella_customer_timezone zella_reminder_times zella_usage_month zella_admin_access_safety; do err "$WD" "$REPO/sql/$f.sql" > /dev/null; done
     w1=$(fp "$WD")
     [ "$(err "$WD" "$REPO/sql/zella_live_switches.sql")" = "VERSION_MISMATCH" ] && [ "$(fp "$WD")" = "$w1" ] \
@@ -191,7 +191,7 @@ XD="${DB}_ec"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$XD" || exit 1
 states=0; good=0; seen=""
 for m in $(seq 0 31); do
   "${P[@]}" -d postgres -c "drop database if exists \"$XD\" with (force)" > /dev/null 2>&1
-  "$REPO/tests/lib/build_live.sh" "$XD" > /dev/null || { bad "erase chain copy"; break; }
+  "$REPO/tests/lib/build_live.sh" "$XD" > /dev/null && [ "$(err "$XD" "$REPO/sql/zella_merge_ledger.sql")" = "" ] || { bad "erase chain copy"; break; }
   okc=1; for i in 0 1 2 3 4; do (( (m >> i) & 1 )) || continue; [ "$(err "$XD" "$REPO/sql/${CH[$i]}.sql")" = "" ] || { okc=0; break; }; done
   [ $okc = 1 ] || continue
   [ "$(err "$XD" "$REPO/sql/zella_consent_tie_opt_out.sql")" = "" ] || { bad "tie file on erase chain state $m"; continue; }
@@ -207,7 +207,7 @@ nv=$(tr ' ' '\n' <<< "$seen" | sort -u | grep -c .)
   || bad "erase chain: $good of $states states, $nv versions"
 for f in zella_erase_customer_resolution_note zella_customer_erasure_hold zella_erase_customer_qualification; do
   "${P[@]}" -d postgres -c "drop database if exists \"$XD\" with (force)" > /dev/null 2>&1
-  if "$REPO/tests/lib/build_live.sh" "$XD" > /dev/null && [ "$(err "$XD" "$REPO/sql/zella_consent_tie_opt_out.sql")" = "" ] && [ "$(err "$XD" "$M")" = "" ]; then
+  if "$REPO/tests/lib/build_live.sh" "$XD" > /dev/null && [ "$(err "$XD" "$REPO/sql/zella_merge_ledger.sql")" = "" ] && [ "$(err "$XD" "$REPO/sql/zella_consent_tie_opt_out.sql")" = "" ] && [ "$(err "$XD" "$M")" = "" ]; then
     x1=$(fp "$XD"); e1=$(q "$XD" "select md5(pg_get_functiondef($EF))")
     [ "$(err "$XD" "$REPO/sql/$f.sql")" = "VERSION_MISMATCH" ] && [ "$(fp "$XD")" = "$x1" ] && [ "$(q "$XD" "select md5(pg_get_functiondef($EF))")" = "$e1" ] \
       && ok "sql/$f.sql applied after this file refuses (VERSION_MISMATCH), changing nothing" || bad "$f after this file: $(err "$XD" "$REPO/sql/$f.sql")"
@@ -218,7 +218,7 @@ done
 # files (production's erase can't erase), then the tie file and this file
 ED="${DB}_er"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$ED" || exit 1
 "${P[@]}" -d postgres -c "drop database if exists \"$ED\" with (force)" > /dev/null 2>&1
-if "$REPO/tests/lib/build_live.sh" "$ED" > /dev/null && [ "$(err "$ED" "$REPO/sql/zella_erase_customer_qualification.sql")" = "" ] \
+if "$REPO/tests/lib/build_live.sh" "$ED" > /dev/null && [ "$(err "$ED" "$REPO/sql/zella_merge_ledger.sql")" = "" ] && [ "$(err "$ED" "$REPO/sql/zella_erase_customer_qualification.sql")" = "" ] \
    && [ "$(err "$ED" "$REPO/sql/zella_erase_customer_lost_reason.sql")" = "" ] && [ "$(err "$ED" "$REPO/sql/zella_consent_tie_opt_out.sql")" = "" ] && [ "$(err "$ED" "$M")" = "" ]; then
   while IFS= read -r line; do case "$line" in PASS*) ok "${line#PASS }";; *) bad "${line#FAIL }";; esac; done < <("$HERE/erase.sh" "$ED")
 else bad "erase copy: $(err "$ED" "$M")"; fi
@@ -226,7 +226,7 @@ else bad "erase copy: $(err "$ED" "$M")"; fi
 # two sessions at once (CodeAnt P1 on #728): on a fresh copy with the tie file and this file applied
 CC="${DB}_cc"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$CC" || exit 1
 "${P[@]}" -d postgres -c "drop database if exists \"$CC\" with (force)" > /dev/null 2>&1
-if "$REPO/tests/lib/build_live.sh" "$CC" > /dev/null && [ "$(err "$CC" "$REPO/sql/zella_consent_tie_opt_out.sql")" = "" ] && [ "$(err "$CC" "$M")" = "" ]; then
+if "$REPO/tests/lib/build_live.sh" "$CC" > /dev/null && [ "$(err "$CC" "$REPO/sql/zella_merge_ledger.sql")" = "" ] && [ "$(err "$CC" "$REPO/sql/zella_consent_tie_opt_out.sql")" = "" ] && [ "$(err "$CC" "$M")" = "" ]; then
   while IFS= read -r line; do case "$line" in PASS*) ok "${line#PASS }";; *) bad "${line#FAIL }";; esac; done < <("$HERE/concurrency.sh" "$CC")
 else bad "concurrency copy"; fi
 "${P[@]}" -d postgres -c "drop database if exists \"$CC\" with (force)" > /dev/null 2>&1
