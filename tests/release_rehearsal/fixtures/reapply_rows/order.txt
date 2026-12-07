@@ -1,0 +1,2 @@
+# Fixture: a file whose apply after the rollback leaves other row counts than its first apply (schema the same)
+zrrfx_once  keeps: zrrfx_a, zrrfx_mark; the rollback keeps both tables (DB-4)

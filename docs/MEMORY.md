@@ -255,6 +255,18 @@ inactive, except `zella_usage_thresholds` and `zella_billing_reconcile` (checked
 
 ## 4. Open problems
 
+- **The pending migrations don't all apply together (release rehearsal, 5 Dec 2026):** `tests/release_rehearsal/run.sh`
+  on origin/main (812766f6) applies 107 of the 125 pending files in deploy order (`docs/admin/deploy-order.txt`), each
+  run twice, rolled back exactly and applied again. 18 fail at their apply, from 8 causes: `zella_business_email_send`
+  is written for a `zella_prepare_email` that production no longer has; three pairs of pending files change the same
+  production function and neither accepts the other's version (`zella_usage_month` and `zella_plan_limits_closed`,
+  `zella_plan_catalog_lock` and `zella_stripe_plan_guard`, `zella_closures_local_day` and `zella_business_clock`), and
+  the date files wait for `zella_business_clock`; four email files need files from branches not on main, and
+  `zella_email_emergency_ack` pins the branch draft of `zella_emergency_ack_check`. Three security tests fail after
+  `zella_industry_launch_gate.sql` (INDUSTRY_NOT_LAUNCHED). The copy has no data, so before the rollbacks the rehearsal
+  adds one fake owner admin to it (printed as SEED), for `zella_partner_equal_owner`'s rollback, which refuses on
+  purpose without one. Each fix is its own pull request (`docs/admin/DEPLOY_ORDER.md`, "Release rehearsal").
+
 - **Customer erasure fails on production's schema (found 5 Dec 2026), fix built, not applied:** `zella_erase_customer` sets
   `customers.qualification` (jsonb NOT NULL default `'{}'`) to null, so on the isolated build of production's schema every
   erasure and every erasure request fails with a not-null violation and changes nothing (`PRV-5`). `sql/zella_erase_customer_qualification.sql` sets `'{}'`
@@ -904,6 +916,20 @@ most often needed:
   fields of take_message are a later step that needs the owner's approval and the AI evaluation set. A matching booking
   confirmation code is the key proof and counts as a detail once that field exists. Built: name only,
   `sql/zella_message_caller_match.sql` (built, not applied).
+- **Lead forms with a phone or email on file (owner, 6 Dec 2026):** a website or Meta lead form never changes that
+  customer: a new lead under duplicate review, the typed details only in its notes and review (main's call, as #678),
+  no automatic call, text or callback until staff link it or keep it separate (owner), and the form's consent kept as
+  evidence until a member who is staff or above confirms it, then recorded under the business's authority with an
+  audit record (owner, D-243): merged, it applies to that customer except where they opted out; kept separate, to the
+  lead alone. After a confirmed merge, the AI's callback only when the owner is the only active member, through every
+  contact rule; otherwise staff call (owner, D-244 amended). Held (owner, D-254, 7 Dec 2026): from the typed details,
+  match or not, when anyone with them has do-not-contact or they are blocked on every channel the form would use (its
+  consent channels, plus calls when it makes a callback): no typed details kept, no review, consent or callback, staff
+  told to review. A partial opt-out keeps the review path, or, with nobody current on file, the form as before minus
+  each blocked channel. A callback skipped because calls are blocked tells staff in the owner's words (D-255, 7 Dec
+  2026): "This customer previously asked not to be called, so we have not called them.", its own sentence after the
+  enquiry's summary, on both forms (`zella_form_not_called_note`). Built in `sql/zella_form_lead_match.sql` (built,
+  not applied).
 - **Calls, cancellation, first number, data (owner, 4 Dec 2026; `docs/ARCHITECTURE.md` §23.1f):** the longest AI call
   is 10 minutes, then a transfer or a message (replaces 20 minutes; REQ-BIL-24). Cancelling keeps service to the end of
   the paid period, no refund for the rest (REQ-BIL-44; the price list's "promptly" is replaced). A self signed-up
@@ -1697,6 +1723,12 @@ preparing checkout is left to the sweep, CodeAnt on #604), the billing worker sw
 applied or deployed.
 
 ## 6. Lessons learnt (don't repeat these)
+
+- **Rehearse the whole release, not each file (5 Dec 2026):** each migration's own suite builds only the files it needs,
+  so two files that edit the same function from production's version both pass alone and refuse each other in a
+  release, and a guard pinned to a draft passes until the real order runs (PR #277). Before a release run
+  `tests/release_rehearsal/run.sh`; when a migration is added, list it in `docs/admin/deploy-order.txt` in the same pull
+  request.
 
 - **A test that loosens the schema can hide a production bug (5 Dec 2026):** four erasure suites ran
   `alter table customers alter column qualification drop not null` because a comment said production allowed null; the
