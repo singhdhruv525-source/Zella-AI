@@ -4,7 +4,7 @@ The single source for every owner decision (D-1 onward). Each decision is record
 builds it (`docs/ARCHITECTURE.md` decisions table and §23, `docs/MEMORY.md`, `docs/PRODUCT.md` where behavior
 changes), and as a row here. A decision whose pull request is closed unmerged is not lost: it stays in this log.
 
-Last checked: 7 Dec 2026 for D-235 to D-251 (5 Dec 2026 for the rest), against main, every remote branch and the owner's own messages. Main writes one-digit
+Last checked: 7 Dec 2026 for D-235 to D-253 (5 Dec 2026 for the rest), against main, every remote branch and the owner's own messages. Main writes one-digit
 numbers as D-01 to D-09; they are the same decisions as D-1 to D-9 here.
 
 **How to add one:** take the next free number (check this file and every open branch first), add a row and a
@@ -270,6 +270,8 @@ Not found (no record anywhere).
 | [D-249](#d-249) | 7 Dec 2026 | Decided | One vault secret key for phone-derived hashes | [#726](https://github.com/singhdhruv525-source/Zella-AI/pull/726) (open), [#727](https://github.com/singhdhruv525-source/Zella-AI/pull/727) (open) |
 | [D-250](#d-250) | 7 Dec 2026 | Decided | Only the exact standard stop line counts; it is added at send time if missing | [#727](https://github.com/singhdhruv525-source/Zella-AI/pull/727) (open) |
 | [D-251](#d-251) | 7 Dec 2026 | Decided (rule change proposed: `AI-22`, `BIL-8`) | Language follows the customer, not per-language templates or a business setting | [#727](https://github.com/singhdhruv525-source/Zella-AI/pull/727) (open); this log's pull request proposes the rule text |
+| [D-252](#d-252) | 7 Dec 2026 | Decided (rule change proposed: `AI-22`) | Only voices that speak both English and Spanish are offered | not built |
+| [D-253](#d-253) | 7 Dec 2026 | Decided (not built yet) | Retire the per-business language setting built before D-251 | follow-up pull request, not started |
 
 ## Each decision
 
@@ -1284,6 +1286,14 @@ _(6 Dec 2026; Decided; rules: UX-9, UX-10, BRD-2; [#726](https://github.com/sing
 
 **Language follows the customer.** The owner's words: "Spanish English are not different, they are language model which ai can change according to the customer." Templates are not selected per language; sending and preview keep using the default template. No per-business language setting is built. The exact stop line in either language still counts (D-250). Clarified by the owner the same day: for any business, if a customer speaks Spanish anywhere (chat, call, message), the system adapts to that customer automatically. This conflicts with `AI-22` and the "languages" quantity in `BIL-8`; this log's pull request proposes the new rule text for the owner's approval. A proposed follow-up (not decided): remember each customer's language from their calls and texts, so the AI's replies and the added stop line match it; today #727 adds the English line when none is present. _(7 Dec 2026; Decided (rule change proposed); rules: AI-22, BIL-8, COM-7, COM-9; [#727](https://github.com/singhdhruv525-source/Zella-AI/pull/727) (open))_
 
+### D-252
+
+**Only voices that speak both English and Spanish are offered.** Under D-251, only voices that speak both English and Spanish are offered, so one voice switches language with the caller. A voice that speaks one language is not offered. The owner chose option (a) of the three this log listed for the voice question. The `AI-22` proposal in this log's pull request says so. _(7 Dec 2026; Decided (rule change proposed); rules: AI-22, AI-19; not built)_
+
+### D-253
+
+**Retire the per-business language setting built before D-251.** The per-business language setting built before D-251 is retired: `sql/zella_admin_languages.sql`, the plan `languages` limit, the plan step's languages field and the M24 email. None of them is applied. The work is done in a follow-up pull request, and any screen change needs an owner-approved mock-up first (D-227). The docs mark each of these "to retire (D-253)". _(7 Dec 2026; Decided (not built yet); rules: AI-22, BIL-8, AGT-7; follow-up pull request, not started)_
+
 ## Needs a number or conflicts
 
 These are for the main session to settle. Nothing here was given a number by this log.
@@ -1299,14 +1309,11 @@ These are for the main session to settle. Nothing here was given a number by thi
 - D-251 and `AI-22`, `BIL-8`: D-251 makes language follow the customer, with no per-language templates and no
   per-business language setting. `AI-22` (languages from the plan, per-language templates, set by the Zella Voice
   team) and the "languages" quantity in `BIL-8` say otherwise. This log's pull request proposes new text for both,
-  marked in `ZELLA_VOICE_RULES.md` as awaiting the owner's approval. Code built before D-251 (`sql/zella_admin_languages.sql`,
-  the plan `languages` limit in `sql/zella_plan_limits_closed.sql`, the plan step's languages field) still holds a
-  per-business language setting; none of it is applied. Removing it is follow-up work for the owner to schedule.
-- D-251 and voices (owner question, not decided): today a voice that speaks only English or only Spanish (for example
-  the Cartesia voices) is offered only while the business speaks that language. With language following the
-  customer, which voice answers a Spanish-speaking caller when the business chose an English-only voice is open.
-  Options: (a) offer only multilingual voices; (b) let each business pick one voice per language; (c) switch to the
-  Zella Voice default voice for the other language. Not recommended here; the owner decides.
+  marked in `ZELLA_VOICE_RULES.md` as awaiting the owner's approval. The proposal says plainly that AI-written
+  conversation follows the customer's language now, while fixed template messages go out in the default template's
+  language until the customer-language follow-up is built. The code built before D-251 is to retire (D-253).
+- D-251 and voices: answered by the owner on 7 Dec 2026 (D-252, option (a)): only voices that speak both English and
+  Spanish are offered. Not decided yet: what happens on calls for a business whose saved voice speaks one language.
 - D-245 and D-250: D-250 (7 Dec) replaces D-245's first part. Template saves are no longer refused for a missing stop
   line; the line is added at send time. D-245's scope (template texts always, typed Inbox replies at most once per
   conversation per day, team alert texts exempt) still stands.
@@ -1407,7 +1414,7 @@ in another row: D-25 and D-63 (`BIL-6`), D-2 and D-23 (`COM-4`), D-23, D-41 and 
 | `QA-5` | D-134 | Add: "The rehearsal may load sample data on its isolated copy and removes it after every run." |
 | `AGT-10 (new)` | D-149 | Add: "`AGT-10` **Every screen is built by a four-step team, in order.** (1) An owner-controls reviewer, acting as the owner, says what to add, build or remove. (2) A dashboard designer designs it from the Zella Voice theme and design rules with the dashboard-design plugin and the superpowers skills (UXKIN references for phone). (3) UX and content, with the frontend-design plugin, write every word and make a clickable phone and desktop mock-up; the owner approves it. (4) A backend engineer and a frontend builder build exactly the approved mock-up; the designer and the reviewer then check the real screen against it. No screen is built before its mock-up is approved." |
 | `AGT-9` | this log | Add: "Every owner decision also gets the next free D-number and a row in `docs/DECISIONS.md`, the single source for owner decisions." |
-| `AI-22` | D-251 | Replace the rule with the text proposed in `ZELLA_VOICE_RULES.md` in this log's pull request (marked "Proposed, awaiting the owner's approval"). |
+| `AI-22` | D-251, D-252 | Replace the rule with the text proposed in `ZELLA_VOICE_RULES.md` in this log's pull request (marked "Proposed, awaiting the owner's approval"). |
 | `BIL-8` | D-251 | Remove "languages" from the list of limits a plan sets, as proposed in `ZELLA_VOICE_RULES.md` in this log's pull request. English and Spanish stay included for every business at no extra cost. |
 | `COM-7` | D-245, D-250 | Add: "For texts, the way to stop is the exact standard stop line for its language, word for word. A text without it gets the line added at send time; a template is never refused for lacking it. Typed Inbox replies carry it at most once per conversation per day; team alert texts are exempt." |
 | `COM-14` | D-237, D-240, D-241, D-243, D-244, D-246 | Add: "A lead form whose typed phone or email matches an existing customer never changes that customer: it makes a new lead with a duplicate review, and nobody is contacted until a member who is staff or above confirms it. The form's consent is evidence until then, and is recorded under the business's authority on that confirmation, never past an opt-out. After a confirmed match staff call; the AI calls only when the owner is the business's only active member. A Zella Voice admin may resolve the review through support, audited, with no opt-in and no callback." |
