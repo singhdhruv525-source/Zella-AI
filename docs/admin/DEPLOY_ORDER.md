@@ -1231,6 +1231,10 @@ completions, which this file only wraps (tested both ways in `tests/envelope_fol
 
 ## Callback call links (tenant isolation finding F-01; owner approved the full fix, 5 Dec 2026)
 
+**Stale base (refuses with `VERSION_MISMATCH` on top of #725; rebuild under D-258).** This is the F-01 tenant fix
+(`TEN-5`). Its guard (lines 63 and 64) accepts `zella_create_callback` only as `f9221c13`, `d64861c5`, `0e45263a` or
+`dc595ffe`; production's is `da0bf254` since #725 (7 Dec 2026), so it refuses until it is rebuilt on top of #725.
+
 `sql/zella_callback_call_tenant_fk.sql` is built, not applied. A callback can link only to a call of its own business
 (`TEN-5`): a composite foreign key `callbacks (business_id, call_id) -> calls (business_id, id)` and a table trigger
 that refuses any other call with `TENANT_MISMATCH`. It changes no function, so it does not depend on the order of

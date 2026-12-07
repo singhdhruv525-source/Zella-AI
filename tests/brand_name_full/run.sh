@@ -13,7 +13,8 @@ set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"; REPO="$(cd "$HERE/../.." && pwd)"
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}; DB=${DB:-zlr_brand_name_full}; DB2=${DB}_p
 . "$REPO/tests/lib/isolated_guard.sh"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB" || exit 1; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB2" || exit 1
-"$REPO/tests/lib/build_live.sh" "$DB" > /dev/null || { echo "FAIL could not build the copy"; exit 1; }
+# #729: the base is production just before #678 (--until), the state this suite was written for, now that sql/MANIFEST lists #678, #725 and #727 as applied (7 Dec 2026)
+"$REPO/tests/lib/build_live.sh" "$DB" --until zella_message_caller_match > /dev/null || { echo "FAIL could not build the copy"; exit 1; }
 A=(psql -X -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1)
 trap '"${A[@]}" -d postgres -c "drop database if exists $DB" -c "drop database if exists $DB2" > /dev/null 2>&1' EXIT
 F="$REPO/sql/zella_brand_name_full.sql"; RB="$REPO/sql/rollback/zella_brand_name_full_rollback.sql"
@@ -71,7 +72,7 @@ rollback > /dev/null && rollback > /dev/null
 
 # on the versions the built, not applied files leave
 "${A[@]}" -d postgres -c "drop database if exists $DB2" > /dev/null
-"$REPO/tests/lib/build_live.sh" "$DB2" > /dev/null || { bad "could not build the second copy"; exit 1; }
+"$REPO/tests/lib/build_live.sh" "$DB2" --until zella_message_caller_match > /dev/null || { bad "could not build the second copy"; exit 1; }
 for f in zella_customer_timezone zella_reminder_times zella_usage_month zella_admin_access_safety zella_live_switches zella_contact_window zella_business_clock zella_transfer_numbers_us; do
   "${A[@]}" -d "$DB2" -f "$REPO/sql/$f.sql" > /dev/null 2>&1 || { bad "could not apply sql/$f.sql to the second copy"; exit 1; }
 done

@@ -28,13 +28,37 @@
 set -uo pipefail
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}
-DB=${DB:-zella_fixb}
+DB=${DB:-zts_$$}   # this run's own database (the default was a shared name another test could hold; #729)
+. "$REPO/tests/lib/isolated_guard.sh"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB" || exit 1
 P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1 -d "$DB")
+# the database this run made, with its OID (tests/security/run.sh's MADE and dropmade): it is built only when no database
+# of that name exists or it is the very one this run made, and only that one is ever dropped, at the end or on exit
+declare -A MADE=()
+dboid() { psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -d postgres -c "select oid from pg_database where datname = '$1'"; }
+dropmade() { # db: only the very database this run made (same OID); a failed lookup or drop is reported, never skipped
+  local o e rec=${MADE[$1]:-}
+  [[ "$rec" =~ ^[0-9]+$ ]] || { echo "FAIL cleanup: $1 has no recorded OID; drop it by this exact name if it is this run's"; unset "MADE[$1]"; return 1; }
+  if ! o=$(dboid "$1" 2>&1); then echo "FAIL cleanup: $1 could not be checked ($(head -1 <<< "$o")); drop it by this exact name"; unset "MADE[$1]"; return 1; fi
+  if [ -n "$o" ] && [ "$o" = "$rec" ]; then
+    if ! e=$(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -d postgres -c "drop database if exists \"$1\" with (force)" 2>&1 > /dev/null); then
+      echo "FAIL cleanup: $1 could not be dropped${e:+: $(head -1 <<< "$e")}; drop it by this exact name"; unset "MADE[$1]"; return 1
+    fi
+    if ! o=$(dboid "$1" 2>&1) || [ -n "$o" ]; then echo "FAIL cleanup: $1 could not be confirmed gone; drop it by this exact name"; unset "MADE[$1]"; return 1; fi
+  fi
+  unset "MADE[$1]"
+}
+trap 'rc=$?; for d in "${!MADE[@]}"; do dropmade "$d" || rc=1; done; exit $rc' EXIT
 # production, then the messaging safety order under the sender file: live switches, then contact window (each with what it needs),
 # then the shared number STOP rule that zella_texting_inbound.sql calls
 CHAIN=(zella_customer_timezone zella_reminder_times zella_usage_month zella_admin_access_safety zella_live_switches zella_contact_window zella_shared_number_stop)
 build() {
-  "$REPO/tests/lib/build_live.sh" "$DB" || exit 1
+  local o; o=$(dboid "$DB") || { echo "FAIL could not check whether $DB exists"; exit 1; }
+  [ -z "$o" ] || [ "$o" = "${MADE[$DB]:-}" ] || { echo "REFUSED: database $DB already exists and is not this run's; this test only builds a database it creates" >&2; exit 1; }
+  # the base is production just before #678 (--until), the state this suite was written for, now that sql/MANIFEST
+  # lists #678, #725 and #727 as applied (7 Dec 2026)
+  "$REPO/tests/lib/build_live.sh" "$DB" --until zella_message_caller_match || exit 1
+  o=$(dboid "$DB"); [[ "$o" =~ ^[0-9]+$ ]] || { echo "FAIL cleanup: $DB was built but its OID could not be read; drop it by this exact name"; exit 1; }
+  MADE[$DB]=$o
   "${P[@]}" -f "$REPO/sql/zella_texting_registration.sql" > /dev/null 2>&1 || { echo "build: zella_texting_registration failed"; exit 1; }
   [ "${1:-}" = production ] && return 0
   for m in "${CHAIN[@]}"; do "${P[@]}" -f "$REPO/sql/$m.sql" > /dev/null 2>&1 || { echo "build: $m failed"; exit 1; }; done

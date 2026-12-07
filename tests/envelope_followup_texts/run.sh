@@ -24,7 +24,8 @@ behavior() { { echo '\set ON_ERROR_STOP on'; echo 'begin;'; cat "$REPO/tests/ten
 grants="select string_agg(left(has_function_privilege('service_role', f, 'execute')::text, 1), '' order by f) from unnest(array[
   'public.zella_claim_followup_tasks(integer,text[])', 'public.zella_claim_followup_texts(integer,text[])', 'public.zella_claim_followup_texts_base(integer,text[])']) f"
 
-"$REPO/tests/lib/build_live.sh" "$DB" > /dev/null || { echo "FAIL build"; exit 1; }
+# #729: the base is production just before #678 (--until), the state this suite was written for, now that sql/MANIFEST lists #678, #725 and #727 as applied (7 Dec 2026)
+"$REPO/tests/lib/build_live.sh" "$DB" --until zella_message_caller_match > /dev/null || { echo "FAIL build"; exit 1; }
 before=$(fp "$DB")
 [ "$(err "$DB" "$M")" = "" ] && ok "applies on production's state" || bad "apply"
 [ "$(err "$DB" "$M")" = "" ] && ok "applies twice (DB-2)" || bad "second apply"
@@ -57,7 +58,7 @@ case "$(behavior "$DB")" in PASS*) ok "behavior after reapply";; *) bad "behavio
 # either order with sql/zella_contact_window.sql (not applied yet; it replaces the inner claim, which this file wraps)
 CW="${DB}_cw"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$CW" || exit 1
 for order in "envelope first" "contact window first"; do
-  "$REPO/tests/lib/build_live.sh" "$CW" > /dev/null || { bad "build $CW"; continue; }
+  "$REPO/tests/lib/build_live.sh" "$CW" --until zella_message_caller_match > /dev/null || { bad "build $CW"; continue; }
   pre=""; for f in zella_customer_timezone zella_reminder_times zella_usage_month zella_admin_access_safety zella_live_switches; do
     [ "$(err "$CW" "$REPO/sql/$f.sql")" = "" ] || pre="$pre $f"; done
   if [ "$order" = "envelope first" ]; then a=$(err "$CW" "$M"); b=$(err "$CW" "$REPO/sql/zella_contact_window.sql")
@@ -71,7 +72,7 @@ done
 # enveloped text goes back to the queue for 15 minutes, its claim cleared, and the worker's late finish is CLAIM_LOST;
 # without a pause the same move written directly is refused (CodeAnt, PR #716)
 TP="${DB}_tp"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$TP" || exit 1
-"$REPO/tests/lib/build_live.sh" "$TP" > /dev/null || bad "build $TP"
+"$REPO/tests/lib/build_live.sh" "$TP" --until zella_message_caller_match > /dev/null || bad "build $TP"
 pre=""; for f in zella_admin_access_safety zella_live_switches zella_platform_approvers zella_texting_registration zella_texting_pause; do
   [ "$(err "$TP" "$REPO/sql/$f.sql")" = "" ] || pre="$pre $f"; done
 [ -z "$pre$(err "$TP" "$M")" ] || bad "pause chain: prerequisites [$pre]"

@@ -25,7 +25,8 @@ ok() { echo "PASS $*"; passes=$((passes + 1)); }; bad() { echo "FAIL $*"; fails=
 t() { local got; got=$(q "$2"); [ "$got" = "$3" ] && ok "$1" || bad "$1: got [$got] want [$3]"; }
 run() { "${P[@]}" -f "$1" > /dev/null 2>&1; }
 fresh() {
-  "$REPO/tests/lib/build_live.sh" $DB || exit 1
+  # #729: the base is production just before #678 (--until), the state this suite was written for, now that sql/MANIFEST lists #678, #725 and #727 as applied (7 Dec 2026)
+  "$REPO/tests/lib/build_live.sh" $DB --until zella_message_caller_match || exit 1
   for f in zella_customer_timezone zella_reminder_times zella_usage_month zella_admin_access_safety zella_live_switches zella_contact_window zella_business_clock; do
     run "$REPO/sql/$f.sql" || { bad "apply sql/$f.sql"; echo "$passes passed, $fails failed"; exit 1; }
   done

@@ -1319,6 +1319,8 @@ _(6 Dec 2026; Decided; rules: UX-9, UX-10, BRD-2; [#726](https://github.com/sing
 
 **Rebuild the files that refuse after #678, #725 and #727.** Production has #678 (`sql/zella_message_caller_match.sql`) and #725 (`sql/zella_callback_customer.sql`), and #727 (`sql/zella_contact_key.sql`, `sql/zella_sms_stop_line.sql`) is merged and deploys next. Merged files that are not applied yet and now refuse with `VERSION_MISMATCH` are rebuilt so they apply on top of those changes, each in its own pull request from main: `sql/zella_live_switches.sql`, `sql/zella_contact_window.sql` and `sql/zella_texting_sender.sql` on #727, and `sql/zella_tool_policy_shared.sql` (#235) and `sql/zella_emergency_alert_email.sql` on #678 and #725. Each guard accepts the new versions as exact pairs, keeps the versions it accepted before, and keeps the earlier changes' behavior (#727's stop line, #725's callback key, #678's caller match), proven by behavior tests. _(7 Dec 2026; Decided; rules: DB-3, DB-4, DB-7, NN-10, REL-5; rebuild pull requests, open)_
 
+7 Dec 2026, found after the decision and rebuilt under it: zella_texting_range_guard.sql (#736) and zella_callback_call_tenant_fk.sql (the F-01 tenant fix, `TEN-5`; its guard accepts `zella_create_callback` only as `f9221c13`, `d64861c5`, `0e45263a` or `dc595ffe`, and production's is `da0bf254` since #725).
+
 ## Needs a number or conflicts
 
 These are for the main session to settle. Nothing here was given a number by this log.

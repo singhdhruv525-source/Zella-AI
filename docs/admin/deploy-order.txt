@@ -19,6 +19,11 @@
 #                                              security, grants, policies, indexes and triggers included; QA-5,
 #                                              SEC-8). The rehearsal prints them (KEPT) and reports any change, and
 #                                              any expected line that is gone (missing, or "-" as before the apply).
+#   <file>  keeps: index <name>[, ...]; <reason>
+#                                              its rollback leaves these indexes on purpose (for example for a separate
+#                                              DROP INDEX CONCURRENTLY step). Each must be made by the file's apply (not
+#                                              there before it); only its own definition and comment lines are left out
+#                                              of the rollback and whole-run comparisons, exactly as applied (#729).
 #   <file>  keeps: <tables>; rename: <table>.<old> -> <new>[, ...]; <reason>
 #                                              the rollback also renames a column of a kept table on purpose: that
 #                                              rename is then the only other change accepted, on the lines it touches
@@ -208,4 +213,4 @@ zella_checkout_never_sent   # D-121 (#604): needs only billing_checkouts and bil
 # the applied zella_contact_key; no earlier pending file changes the functions they check. Last, so their new tables
 # change no earlier file's table lists (as zella_checkout_never_sent). #728's files go after them when they are listed
 zella_merge_ledger
-zella_form_lead_match
+zella_form_lead_match   keeps: index customers_form_lead_key_idx, index customers_form_lead_phone_key_idx, index customers_form_lead_email_key_idx; its rollback leaves the three marked indexes for the owner's separate DROP INDEX CONCURRENTLY step (its header; REL-1, AI-12)

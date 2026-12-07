@@ -20,7 +20,8 @@ q() { "${P[@]}" -d "$1" -c "$2" 2>&1 | tail -1; }
 behavior() { { echo '\set ON_ERROR_STOP on'; echo 'begin;'; cat "$REPO/tests/tenant_isolation/suite/fixture.sql" "$REPO/tests/tenant_isolation/suite/work_envelope_reminders_test.sql"; echo 'rollback;'; } | "${P[@]}" -d "$1" -f - 2>&1 | grep -E '^PASS|ERROR' | head -1; }
 grants="select has_function_privilege('service_role', 'public.zella_claim_reminders(integer,text)', 'execute')"
 
-"$REPO/tests/lib/build_live.sh" "$DB" > /dev/null || { echo "FAIL build"; exit 1; }
+# #729: the base is production just before #678 (--until), the state this suite was written for, now that sql/MANIFEST lists #678, #725 and #727 as applied (7 Dec 2026)
+"$REPO/tests/lib/build_live.sh" "$DB" --until zella_message_caller_match > /dev/null || { echo "FAIL build"; exit 1; }
 before=$(fp "$DB")
 [ "$(err "$DB" "$M")" = "" ] && ok "applies on production's state" || bad "apply"
 [ "$(err "$DB" "$M")" = "" ] && ok "applies twice (DB-2)" || bad "second apply"
@@ -54,7 +55,7 @@ case "$(behavior "$DB")" in PASS*) ok "behavior after reapply";; *) bad "behavio
 # either order with sql/zella_contact_window.sql (not applied yet; it replaces the inner claim, which this file wraps)
 CW="${DB}_cw"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$CW" || exit 1
 for order in "envelope first" "contact window first"; do
-  "$REPO/tests/lib/build_live.sh" "$CW" > /dev/null || { bad "build $CW"; continue; }
+  "$REPO/tests/lib/build_live.sh" "$CW" --until zella_message_caller_match > /dev/null || { bad "build $CW"; continue; }
   pre=""; for f in zella_customer_timezone zella_reminder_times zella_usage_month zella_admin_access_safety zella_live_switches; do
     [ "$(err "$CW" "$REPO/sql/$f.sql")" = "" ] || pre="$pre $f"; done
   if [ "$order" = "envelope first" ]; then a=$(err "$CW" "$M"); b=$(err "$CW" "$REPO/sql/zella_contact_window.sql")

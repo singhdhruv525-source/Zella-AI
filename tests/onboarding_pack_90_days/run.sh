@@ -14,7 +14,8 @@ DB=${ZT_DB:-zonbpack90_$$_${RANDOM}}; TPL=${ZPG_TEMPLATE:-zlive}
 [ "$DB" != "$TPL" ] || { echo "REFUSED: $DB is the template database; this test needs a database of its own" >&2; exit 1; }
 [ "$(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -d postgres -c "select count(*) from pg_database where datname = '$DB'")" = 0 ] \
   || { echo "REFUSED: $DB already exists; this test only uses a database it creates itself" >&2; exit 1; }
-"$REPO/tests/lib/build_live.sh" $DB || exit 1
+# #729: the base is production just before #678 (--until), the state this suite was written for, now that sql/MANIFEST lists #678, #725 and #727 as applied (7 Dec 2026)
+"$REPO/tests/lib/build_live.sh" $DB --until zella_message_caller_match || exit 1
 P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1 -d $DB)
 q() { "${P[@]}" -c "$1"; }
 code() { "${P[@]}" -f "$1" 2>&1 | sed -nE 's/^.*ERROR: +([A-Z_]+):.*/\1/p' | head -1; }

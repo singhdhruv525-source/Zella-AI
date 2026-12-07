@@ -14,7 +14,8 @@ set -u
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433} ZPG_TEMPLATE=${ZPG_TEMPLATE:-ztzf_live}
 DB=${ZTEST_DB:-ztzf_business_clock}
-"$REPO/tests/lib/build_live.sh" $DB || exit 1
+# #729: the base is production just before #678 (--until), the state this suite was written for, now that sql/MANIFEST lists #678, #725 and #727 as applied (7 Dec 2026)
+"$REPO/tests/lib/build_live.sh" $DB --until zella_message_caller_match || exit 1
 P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1 -d $DB)
 q() { "${P[@]}" -c "$1" 2>&1 | sed -E 's/^ERROR: +([A-Za-z_:]+).*/\1/' | grep -v '^\(DETAIL\|HINT\|CONTEXT\|LINE\|PL/\|SQL statement\|NOTICE\)' | tail -1; }
 fails=0; passes=0
@@ -42,7 +43,7 @@ if [ "${BEFORE:-}" != 1 ]; then
   drifted=$(q "$FP"); err=$("${P[@]}" -f "$M" 2>&1); rc=$?
   [ $rc -ne 0 ] && echo "$err" | grep -q 'VERSION_MISMATCH: public.zella_send_gap_reports() is not the version' && [ "$(q "$FP")" = "$drifted" ] && [ "$(q "$NEW")" = 0 ] \
     && ok "migration: a drifted zella_send_gap_reports stops it (VERSION_MISMATCH), nothing changed (DB-3)" || bad "drift not refused or something changed: $(echo "$err" | grep -m1 ERROR)"
-  "$REPO/tests/lib/build_live.sh" $DB || exit 1; base
+  "$REPO/tests/lib/build_live.sh" $DB --until zella_message_caller_match || exit 1; base
   run "$M" && [ "$(q "$FP")" = "$after" ] && ok "migration: applies again after the rollback" || bad "re-apply"
 fi
 B=e1000000-0000-0000-0000-00000000000; K=e2000000-0000-0000-0000-0000000000; U=e4000000-0000-0000-0000-00000000000

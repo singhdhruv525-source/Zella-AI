@@ -1,0 +1,3 @@
+# Fixture: the same index left by the rollback, not declared: reported
+zrrfx_ki_base
+zrrfx_ki_file

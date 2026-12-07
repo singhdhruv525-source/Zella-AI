@@ -15,7 +15,8 @@ CHAIN=(zella_admin_plans_page zella_pricing_v11 zella_offers_owner_only zella_of
        zella_plan_catalog_lock zella_plans_offers_reads zella_discount_controls zella_pricing_versions)
 F="$REPO/sql/zella_plan_step_guard.sql"; RB="$REPO/sql/rollback/zella_plan_step_guard_rollback.sql"
 fails=0; passes=0; ok() { echo "PASS $*"; passes=$((passes + 1)); }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }
-build() { "$REPO/tests/lib/build_live.sh" "$1" || { echo "FAIL build $1"; exit 1; }; }
+# #729: the base is production just before #678 (--until), the state this suite was written for, now that sql/MANIFEST lists #678, #725 and #727 as applied (7 Dec 2026)
+build() { "$REPO/tests/lib/build_live.sh" "$1" --until zella_message_caller_match || { echo "FAIL build $1"; exit 1; }; }
 chain() { local f; for f in "${CHAIN[@]}"; do "${PP[@]}" -d "$1" -f "$REPO/sql/$f.sql" > /dev/null 2>&1 || { echo "FAIL $f.sql (needed first)"; exit 1; }; done; }
 # the structure the app owns (every public function body, column, trigger, policy, index; sql/live/fingerprint.sql)
 fp() { "${PP[@]}" -d "$1" -f "$REPO/sql/live/fingerprint.sql" | md5sum | cut -c1-32; }

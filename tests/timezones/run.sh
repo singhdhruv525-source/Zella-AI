@@ -11,7 +11,8 @@ set -u
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}
 DB=${ZTEST_DB:-zella_tz}
-"$REPO/tests/lib/build_live.sh" $DB || exit 1
+# #729: the base is production just before #678 (--until), the state this suite was written for, now that sql/MANIFEST lists #678, #725 and #727 as applied (7 Dec 2026)
+"$REPO/tests/lib/build_live.sh" $DB --until zella_message_caller_match || exit 1
 P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1 -d $DB)
 q() { "${P[@]}" -c "$1" 2>&1 | sed -E 's/^ERROR: +([A-Za-z_:]+).*/\1/' | grep -v '^\(DETAIL\|HINT\|CONTEXT\|LINE\|PL/\|SQL statement\)' | head -1; }
 fails=0; passes=0
@@ -46,14 +47,14 @@ if [ "${BEFORE:-}" != 1 ]; then
   "${P[@]}" -c "create or replace function public.zella_resync_reminders(p_business_id uuid) returns integer language sql as 'select 0'" > /dev/null
   run "$C"
   ! run "$R" && [ "$(q "$NEW")" = 2 ] && ok "a drifted zella_resync_reminders stops the reminder migration (VERSION_MISMATCH), nothing changed" || bad "drift not refused: $(q "$NEW")"
-  run "$CRB"; "$REPO/tests/lib/build_live.sh" $DB || exit 1
+  run "$CRB"; "$REPO/tests/lib/build_live.sh" $DB --until zella_message_caller_match || exit 1
   run "$C" && run "$R" && [ "$(state)" = 10/1/4 ] && [ "$(q "$FNS")" = "$after" ] && ok "applies again after the rollback" || bad "re-apply"
   # the customer time zone rollback keeps the column (and its values) once one is stored
   "${P[@]}" -f "$REPO/tests/timezones/fixture.sql" > /dev/null || { bad "fixture"; exit 1; }
   q "update public.customers set timezone = 'America/Chicago' where id = 'f2000000-0000-0000-0000-000000000001'" > /dev/null
   run "$RRB" && run "$CRB" && [ "$(q "$COL")" = 1 ] && [ "$(q "select timezone from public.customers where id = 'f2000000-0000-0000-0000-000000000001'")" = America/Chicago ] \
     && ok "the customer time zone rollback keeps a stored time zone, with its value (never deletes data)" || bad "rollback lost a stored time zone"
-  "$REPO/tests/lib/build_live.sh" $DB || exit 1
+  "$REPO/tests/lib/build_live.sh" $DB --until zella_message_caller_match || exit 1
   run "$C" && run "$R" || { bad "final apply"; exit 1; }
 fi
 # this branch's later pending migrations (owner decisions AA20-AA22, 2 Dec 2026): reminders keep 07:00-21:00 on the
@@ -233,7 +234,7 @@ case ",$CLAIM," in *",$(q "select id from public.appointment_reminders where app
 
 # ---- reminders already waiting when the migration is applied are recalculated (owner decision T4), once
 if [ "${BEFORE:-}" != 1 ]; then
-  "$REPO/tests/lib/build_live.sh" $DB || exit 1
+  "$REPO/tests/lib/build_live.sh" $DB --until zella_message_caller_match || exit 1
   "${P[@]}" -f "$REPO/tests/timezones/fixture.sql" > /dev/null 2>&1 || { bad "T4 fixture"; exit 1; }
   setrem 1 '{"hours_before": [4], "channel": "sms"}' > /dev/null
   book 81 1 1 '2038-01-13 09:00' > /dev/null      # production's code queues it at 5:00

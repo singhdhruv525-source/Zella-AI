@@ -20,7 +20,8 @@ state() { "${P[@]}" -d "$DB" -c "select coalesce(string_agg(x, ' ' order by x), 
   union all select tgrelid::regclass || ':' || tgname from pg_trigger where tgname = 'zella_dispatch_destination') s"; }
 drop() { "${P[@]}" -d postgres -c "drop database if exists \"$DB\"" > /dev/null; }
 
-"$REPO/tests/lib/build_live.sh" "$DB" > /dev/null || { echo "FAIL build"; exit 1; }
+# #729: the base is production just before #678 (--until), the state this suite was written for, now that sql/MANIFEST lists #678, #725 and #727 as applied (7 Dec 2026)
+"$REPO/tests/lib/build_live.sh" "$DB" --until zella_message_caller_match > /dev/null || { echo "FAIL build"; exit 1; }
 before=$(state)
 # an outgoing row that would not pass, written before the file: counted, never changed
 "${P[@]}" -d "$DB" -c "insert into public.businesses (id, name) values ('7f000000-0000-4000-8000-00000000000a', 'Old A');
@@ -101,10 +102,10 @@ drop
 # the texting sender chain, in both orders (docs/admin/DEPLOY_ORDER.md, messaging safety order)
 CHAIN=(zella_customer_timezone zella_reminder_times zella_usage_month zella_admin_access_safety zella_live_switches zella_contact_window zella_texting_registration zella_texting_sender zella_texting_range_guard)
 chain() { for m in "${CHAIN[@]}"; do apply "$REPO/sql/$m.sql" > /dev/null || { echo "chain: $m failed"; return 1; }; done; }
-"$REPO/tests/lib/build_live.sh" "$DB" > /dev/null || { echo "FAIL build"; exit 1; }
+"$REPO/tests/lib/build_live.sh" "$DB" --until zella_message_caller_match > /dev/null || { echo "FAIL build"; exit 1; }
 chain && apply "$M" > /dev/null && out=$(apply "$HERE/chain_cases.sql") && ok "after the texting sender chain: $(echo "$out" | grep -o 'PASS .*')" || bad "on the texting chain: $out"
 drop
-"$REPO/tests/lib/build_live.sh" "$DB" > /dev/null || { echo "FAIL build"; exit 1; }
+"$REPO/tests/lib/build_live.sh" "$DB" --until zella_message_caller_match > /dev/null || { echo "FAIL build"; exit 1; }
 apply "$M" > /dev/null && chain && out=$(apply "$HERE/chain_cases.sql") && ok "before the texting sender chain: $(echo "$out" | grep -o 'PASS .*')" || bad "under the texting chain: $out"
 drop
 # the business's own email address (sql/zella_business_email.sql, then sql/zella_business_email_send.sql), both orders.
