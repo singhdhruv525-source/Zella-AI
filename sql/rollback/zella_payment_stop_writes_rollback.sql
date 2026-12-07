@@ -1,6 +1,7 @@
 -- Zella Voice: undo sql/zella_payment_stop_writes.sql exactly (#169 rebuild R12b): drops the trigger
--- zella_payment_stop_guard from every table that has it, the function zella_payment_stop_guard and the list
--- payment_stop_tables, and puts zella_invite_email_gate back from the archive (refusing when the archived one is missing). No business row is changed; payment_stop_events (R12a) is kept. A function that isn't this
+-- zella_payment_stop_guard from every table that has it, the function zella_payment_stop_guard, the rows that file added
+-- to the list payment_stop_tables and the list itself when that file made it and it is then empty (its ownership
+-- markers; #727's list and row stay, owner decision D-258), and puts zella_invite_email_gate back from the archive (refusing when the archived one is missing). No business row is changed; payment_stop_events (R12a) is kept. A function that isn't this
 -- file's version stops it (ROLLBACK_DRIFT) and nothing changes. Refuses while payment_stop_live is on
 -- (ROLLBACK_SWITCH_ON) or a request to turn it on waits (ROLLBACK_REQUEST_WAITING): an owner turns it off first. Safe to
 -- run twice. Read committed only, under the zella_schema_change lock and then the switch's own lock. Roll it back before sql/rollback/zella_payment_stop_rollback.sql (R12a), which refuses while
@@ -27,7 +28,7 @@ do $$ begin
   end if;
 end $$;
 do $$
-declare r record;
+declare r record; v_made_list boolean := false; v_empty boolean;
 begin
   if to_regprocedure('public.zella_payment_stop_guard()') is not null
      and md5(pg_get_functiondef(to_regprocedure('public.zella_payment_stop_guard()'))) <> '33e468cdca4f107ce88ec5d4a61a73f7' then
@@ -55,15 +56,25 @@ begin
       raise exception 'ROLLBACK_DRIFT: the archived zella_invite_email_gate did not come back exactly';
     end if;
   end if;
+  -- owner decision D-258: only the rows that file added (its ownership markers) leave the list; a row another file made
+  -- (#727's) stays, and the list itself is dropped below only when that file made it and it is then empty (DB-4, NN-10)
   if to_regclass('public.zella_function_archive') is not null then
+    v_made_list := exists (select 1 from public.zella_function_archive where migration = 'zella_payment_stop_writes' and signature = 'created: table payment_stop_tables');
+    if to_regclass('public.payment_stop_tables') is not null then
+      execute $q$delete from public.payment_stop_tables l using public.zella_function_archive a
+                  where a.migration = 'zella_payment_stop_writes' and a.signature = 'created: payment_stop_tables row ' || l.table_name$q$;
+    end if;
     delete from public.zella_function_archive where migration = 'zella_payment_stop_writes';
   end if;
   -- every table that has the trigger, listed or not (never one left calling a dropped function)
   for r in select t.tgrelid::regclass as rel from pg_trigger t where t.tgname = 'zella_payment_stop_guard' and not t.tgisinternal loop
     execute format('drop trigger zella_payment_stop_guard on %s', r.rel);
   end loop;
+  if v_made_list and to_regclass('public.payment_stop_tables') is not null then
+    execute 'select not exists (select 1 from public.payment_stop_tables)' into v_empty;
+    if v_empty then execute 'drop table public.payment_stop_tables'; end if;
+  end if;
 end $$;
 drop function if exists public.zella_payment_stop_guard();
 drop function if exists public.zella_owner_set_fallback_number(uuid, text);
-drop table if exists public.payment_stop_tables;
 commit;

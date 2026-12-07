@@ -730,7 +730,13 @@ turns the stop on.
    (`UNIQUE (business_id)`) is in place, valid and ready. It checks this only when it is applied: never drop or rebuild
    that key while any payment stop part is applied.
 2. `sql/zella_payment_stop_writes.sql` (R12b), after step 1 (`VERSION_MISMATCH` before it). It adds the guard on the 89
-   tables in `payment_stop_tables`. It refuses (`VERSION_MISMATCH`, naming them) when production has a table with
+   tables in `payment_stop_tables`. Production already has that list: #727 made it on 7 Dec 2026 (card 727-1), with
+   its one row `zella_sms_stop_line_days` (not guarded). Owner decision D-258: this file accepts an existing list only
+   with exactly its shape (the check #727 makes), keeps #727's row, refuses (`VERSION_MISMATCH`) a row for one of its
+   own tables with other values, and records the list (if it makes it) and each row it adds as its own
+   (`zella_function_archive` markers, as #727 does). Its rollback removes only those rows, and drops the list only when
+   this file made it and it is then empty, so #727's list and row stay and #727's own exact rollback still runs.
+   Tests: `tests/payment_stop_writes/after_stop_line.sh`. It refuses (`VERSION_MISMATCH`, naming them) when production has a table with
    `business_id` that the list doesn't decide, for example one added by a file applied after this was built: add it to
    the list in a reviewed change first. Two such tables are known: `concurrent_call_limit_reasons`
    (`sql/zella_calls_at_same_time.sql`, #287) and `staff_invitation_admin_reasons` (#705). Both are written only by
