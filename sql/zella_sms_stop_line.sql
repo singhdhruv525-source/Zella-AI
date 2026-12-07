@@ -101,16 +101,19 @@ insert into zella_sms_stop_versions values
   -- (VERSION_MISMATCH; CodeAnt P1 on #727, coordinator's ruling, conduct 20): roll message_gate forward first
   ('public.zella_prepare_sms(uuid,uuid,text,jsonb,text)',
    array['8d7704f5f3400e7242fe00caede48b90', 'd4d29b8c4ae326b01873024e20180de1', 'b2189a1192db5b1148e99993408e9c6f', '9e02db2e835824ad6748e66d8293de95'],
-   array['16d73dae2565be7c21b4b624215c6e3b', '21655e11b9589cf16376fbdbbc3f9303', '455109317fffc8238ad9165d2c609c67', '10c58fa1807f35d56db4dd1d1385bc8b'],
+   array['a5e0c67e3eb9bcaa1ad88f13380860f0', '4724dbb5adca331d7074fdfdd2b59f17', '57a87a76d551898afe5d6c8c6ade47e0', 'b99cfa39e0e6d52c9ce7103d8734fb15'],
    jsonb_build_array(jsonb_build_array($o8$    'body', v_body, 'template_id', t.id,$o8$, $n8$    'body', public.zella_sms_finish(v_body, v_raw is not null), 'template_id', t.id,$n8$),
                      -- a partial placeholder ("{{" with no "}}", or the reverse) is unfilled too (CodeAnt P2 on #727)
-                     jsonb_build_array($o9$  if v_body ~ '\{\{[^}]*\}\}' then$o9$, $n9$  if v_body ~ '\{\{|\}\}' then$n9$))),
+                     jsonb_build_array($o9$  if v_body ~ '\{\{[^}]*\}\}' then$o9$, $n9$  if cardinality(public.zella_template_unfilled(v_body)) > 0 then$n9$))),
   -- the preview shows what would be sent: rendered, then fitted, by the same finisher as zella_prepare_sms (CodeAnt P2 on
   -- #727). Production's version
   ('public.zella_preview_template(uuid,text,text,jsonb)',
-   array['3f806488101f268a29e34ed2315bf398'], array['417dd73e0cc8ba39b8bfb820c770433e'],
+   array['3f806488101f268a29e34ed2315bf398'], array['58bf889ab3f5cbfbaf259080ca1539d1'],
    jsonb_build_array(jsonb_build_array($o10$'subject', nullif(v_subject, ''), 'body', v_body, 'missing'$o10$,
-                                       $n10$'subject', nullif(v_subject, ''), 'body', case when p_channel = 'sms' then public.zella_sms_finish(v_body, false) else v_body end, 'missing'$n10$))),
+                                       $n10$'subject', nullif(v_subject, ''), 'body', case when p_channel = 'sms' then public.zella_sms_finish(v_body, false) else v_body end, 'missing'$n10$),
+                     -- the same checker as the send: complete and partial unfilled placeholders (CodeAnt P2 on #727; ARC-7)
+                     jsonb_build_array($o11$  select array_agg(distinct m[1]) into v_missing from regexp_matches(v_body || ' ' || v_subject, '\{\{([^}]*)\}\}', 'g') m;$o11$,
+                                       $n11$  v_missing := nullif(public.zella_template_unfilled(v_body || ' ' || v_subject), '{}');$n11$))),
   ('public.zella_save_template(uuid,text,text,text,text,text)', array['b837a4c4bc85e55aeb32c5bb5430fb40'], array['0f9054e997da68c47588b8a8f90863e2'],
    jsonb_build_array(jsonb_build_array($o1$  if p_body ~* '\$[0-9]|[0-9]\s*(usd|dollars)' then raise exception 'NO_PRICES'; end if;$o1$,
      $n1$  if p_body ~* '\$[0-9]|[0-9]\s*(usd|dollars)' then raise exception 'NO_PRICES'; end if;
@@ -205,7 +208,8 @@ begin
      or md5(pg_get_functiondef(to_regprocedure('public.zella_contact_key(uuid,text)'))) <> '1672d9ff20360aff0a7a7c11d1418cfd' then
     raise exception 'VERSION_MISMATCH: zella_contact_key is missing or not sql/zella_contact_key.sql''s (apply that file first)';
   end if;
-  if (to_regprocedure('public.zella_sms_finish(text,boolean)') is not null and md5(pg_get_functiondef(to_regprocedure('public.zella_sms_finish(text,boolean)'))) <> '3b4a12af20c6181d5fdbcff511d0d4de')
+  if (to_regprocedure('public.zella_template_unfilled(text)') is not null and md5(pg_get_functiondef(to_regprocedure('public.zella_template_unfilled(text)'))) <> '061600192c3ae4ec7b1acb21457f6b93')
+     or (to_regprocedure('public.zella_sms_finish(text,boolean)') is not null and md5(pg_get_functiondef(to_regprocedure('public.zella_sms_finish(text,boolean)'))) <> '3b4a12af20c6181d5fdbcff511d0d4de')
      or (to_regprocedure('public.zella_sms_log_body(text)') is not null and md5(pg_get_functiondef(to_regprocedure('public.zella_sms_log_body(text)'))) <> 'ad22144667a95c5388883ec4084af2fd')
      or (to_regprocedure('public.zella_sms_stop_line_key(uuid,text)') is not null and md5(pg_get_functiondef(to_regprocedure('public.zella_sms_stop_line_key(uuid,text)'))) <> '2250885d191adc68daeb784d0546e75a')
      or (to_regprocedure('public.zella_sms_stop_line_release_trg()') is not null and md5(pg_get_functiondef(to_regprocedure('public.zella_sms_stop_line_release_trg()'))) <> 'dae6f18068adfba72e3f6de2693fe250')
@@ -356,6 +360,16 @@ begin
   return case when v_pos = 1 then v_code || ' ' || v_rest
               else rtrim(v_pre, E' \t\r\n') || coalesce(substring(v_pre from '(\r\n|\n|\r)[ \t]*$'), ' ') || v_code || ' ' || substr(v_rest, v_pos) end;
 end $f$;
+-- the one placeholder checker for the send and the preview (CodeAnt P2 on #727; ARC-7): every complete unfilled token
+-- by its name ("{{x}}" gives x), and every partial one as written: a "{{" with no "}}" after it, or a stray "}}" (the
+-- fragment up to the next space). Empty when the text is fully filled
+create or replace function public.zella_template_unfilled(p_text text) returns text[]
+language sql immutable set search_path = '' as $f$
+  select coalesce(array_agg(distinct x order by x), '{}')
+    from (select m[1] as x from regexp_matches(coalesce(p_text, ''), '\{\{([^{}]*)\}\}', 'g') m
+          union all
+          select m[1] from regexp_matches(regexp_replace(coalesce(p_text, ''), '\{\{[^{}]*\}\}', ' ', 'g'), '(\{\{[^\s{}]*|[^\s{}]*\}\})', 'g') m) s
+$f$;
 -- the one way a text is finished for sending or preview (CodeAnt P2 on #727; ARC-7): rendered first (by the caller),
 -- then a confirmation code sentence the caller added moved right before the exact line (D-250), then fitted to 1600
 -- characters. Fitting after rendering means a placeholder is never cut in half
@@ -377,6 +391,7 @@ begin
   return public.zella_sms_fit(p_body);
 end $f$;
 revoke all on function public.zella_sms_finish(text, boolean) from public, anon, authenticated, service_role;
+revoke all on function public.zella_template_unfilled(text) from public, anon, authenticated, service_role;
 revoke all on function public.zella_sms_log_body(text) from public, anon, authenticated, service_role;
 revoke all on function public.zella_sms_stop_line_key(uuid, text) from public, anon, authenticated, service_role;
 revoke all on function public.zella_sms_stop_last(text) from public, anon, authenticated, service_role;

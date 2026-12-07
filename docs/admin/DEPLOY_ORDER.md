@@ -1309,8 +1309,8 @@ functions' definitions before (its archive keeps them too) and proof after.
    `zella_texting_range_guard.sql`'s, which leaves it as it is), so it goes after all of them (tested on each). Those
    files guard `zella_prepare_sms` against the versions before them only: applied after this file they refuse
    (`VERSION_MISMATCH`, changing nothing). Any file that replaces `zella_prepare_sms` and merges after this one adds
-   this file's result versions to its own guard (`16d73dae2565be7c21b4b624215c6e3b` on production's,
-   `21655e11b9589cf16376fbdbbc3f9303`, `455109317fffc8238ad9165d2c609c67`, `10c58fa1807f35d56db4dd1d1385bc8b` on the
+   this file's result versions to its own guard (`a5e0c67e3eb9bcaa1ad88f13380860f0` on production's,
+   `4724dbb5adca331d7074fdfdd2b59f17`, `57a87a76d551898afe5d6c8c6ade47e0`, `b99cfa39e0e6d52c9ce7103d8734fb15` on the
    three files' in that order) and keeps the fit (conduct 20). It edits `zella_log_outbound_sms` once (its 1600-character cut
    keeps the stop line, CodeAnt on #727): production's version, `zella_texting_sender.sql`'s or
    `zella_texting_range_guard.sql`'s, so it goes after those two in `docs/admin/deploy-order.txt` (tested on each).

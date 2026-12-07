@@ -681,5 +681,30 @@ select pg_temp.check(pg_temp.prep5('zz_lang') = 'See you soon. Reply STOP to opt
                      'a Spanish-speaking business: prepare and preview resolve the default template, with the English line added (D-251)');
 select pg_temp.check(pg_temp.prep5('zz_es_body') = 'Hasta pronto. Responda STOP para cancelar.' and pg_temp.preview5('zz_es_body') = 'Hasta pronto. Responda STOP para cancelar.',
                      'a default template whose Spanish body has the exact Spanish line gets no second line (D-250, D-251)');
+-- one placeholder checker for the send and the preview (CodeAnt P2 on #727; ARC-7): complete unfilled tokens and partial
+-- ones ("{{" with no "}}", or a stray "}}") are reported as missing in the preview, and the send refuses the same texts
+insert into public.message_templates (business_id, key, channel, purpose, locale, body) values
+  ('05700000-0000-0000-0000-0000000000a1', 'zz_ph_open', 'sms', 'transactional', 'en-US', 'Hello {{first_name. Reply STOP to opt out.'),
+  ('05700000-0000-0000-0000-0000000000a1', 'zz_ph_close', 'sms', 'transactional', 'en-US', 'Hello first_name}} there. Reply STOP to opt out.'),
+  ('05700000-0000-0000-0000-0000000000a1', 'zz_ph_full', 'sms', 'transactional', 'en-US', 'Hello {{zz_unknown}}. Reply STOP to opt out.'),
+  ('05700000-0000-0000-0000-0000000000a1', 'zz_ph_none', 'sms', 'transactional', 'en-US', 'Hello {{first_name}}. Reply STOP to opt out.');
+create function pg_temp.missing1(p_key text) returns jsonb language plpgsql as $$
+declare v jsonb;
+begin
+  perform set_config('request.jwt.claims', json_build_object('sub', '05700000-0000-0000-0000-0000000000e1', 'role', 'authenticated', 'aal', 'aal2')::text, true);
+  execute 'set local role authenticated';
+  v := public.zella_preview_template('05700000-0000-0000-0000-0000000000a1', p_key, 'sms', '{}'::jsonb) -> 'missing';
+  execute 'reset role';
+  return v;
+end $$;
+select pg_temp.check(pg_temp.missing1('zz_ph_open') = '["{{first_name."]'::jsonb
+                     and pg_temp.missing1('zz_ph_close') = '["first_name}}"]'::jsonb
+                     and pg_temp.missing1('zz_ph_full') = '["zz_unknown"]'::jsonb
+                     and pg_temp.missing1('zz_ph_none') = '[]'::jsonb,
+                     'the preview lists complete and partial unfilled placeholders as missing, and nothing for a filled text');
+select pg_temp.check((select bool_and((public.zella_prepare_sms('05700000-0000-0000-0000-0000000000a1', '05700000-0000-0000-0000-0000000000c1', k, '{}'::jsonb, 'transactional') ->> 'reason') = 'unfilled_placeholder')
+                        from unnest(array['zz_ph_open', 'zz_ph_close', 'zz_ph_full']) k)
+                     and (public.zella_prepare_sms('05700000-0000-0000-0000-0000000000a1', '05700000-0000-0000-0000-0000000000c1', 'zz_ph_none', '{}'::jsonb, 'transactional') ->> 'allowed')::boolean,
+                     'the send refuses the same texts the preview lists (unfilled_placeholder), and sends the filled one');
 select 'ALL PASSED';
 rollback;
