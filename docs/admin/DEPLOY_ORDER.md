@@ -112,7 +112,8 @@ Rollback, newest first, each refusing (`ROLLBACK_DRIFT`) and changing nothing wh
    refuses on drift).
 3. `sql/rollback/zella_contact_window_rollback.sql` puts live switches' version of the three functions back exactly (md5
    checked, refuses on drift).
-4. `sql/rollback/zella_live_switches_rollback.sql` puts production's version back.
+4. `sql/rollback/zella_live_switches_rollback.sql` puts back the version it found: production's, or with #727 applied
+   first (owner decision D-258) #727's `zella_prepare_sms` (`a5e0c67e`), archive md5 checked against its pair.
 
 `sql/zella_contact_window.sql`, `sql/zella_texting_sender.sql` and their rollbacks follow "One schema change at a time"
 (read committed, then the `zella_schema_change` lock, before their version checks). So contact window's rollback and
@@ -1316,8 +1317,10 @@ functions' definitions before (its archive keeps them too) and proof after.
    `zella_texting_range_guard.sql`'s, which leaves it as it is), so it goes after all of them (tested on each). Those
    files guard `zella_prepare_sms` against the versions before them only: applied after this file they refuse
    (`VERSION_MISMATCH`, changing nothing). Owner decision D-258 (7 Dec 2026): this file deploys first, and each of them
-   is rebuilt to accept its result, in its own pull request; `sql/zella_live_switches.sql` already does (`a5e0c67e` to
-   `4724dbb5`, Messaging safety order step 1). Any file that replaces `zella_prepare_sms` and merges after this one adds
+   is rebuilt to accept its result, in its own pull request: `sql/zella_live_switches.sql` (#730; `a5e0c67e` to
+   `4724dbb5`, Messaging safety order step 1), `sql/zella_contact_window.sql` (#731; `4724dbb5` to `57a87a76`),
+   `sql/zella_texting_sender.sql` (#732; `57a87a76` to `b99cfa39`, and the log `e33b6272` to `e0da1b39`) and
+   `sql/zella_texting_range_guard.sql` (#736; the log `e0da1b39` to `d44ad95c`). Any file that replaces `zella_prepare_sms` and merges after this one adds
    this file's result versions to its own guard (`a5e0c67e3eb9bcaa1ad88f13380860f0` on production's,
    `4724dbb5adca331d7074fdfdd2b59f17`, `57a87a76d551898afe5d6c8c6ade47e0`, `b99cfa39e0e6d52c9ce7103d8734fb15` on the
    three files' in that order) and keeps the fit (conduct 20). It edits `zella_log_outbound_sms` once (its 1600-character cut

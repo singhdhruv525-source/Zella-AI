@@ -9,7 +9,10 @@
 #   - #727's rollback refuses while this file sits on top (ROLLBACK_DRIFT), changing nothing;
 #   - the rollback puts #727's zella_prepare_sms back exactly (md5 and the structure fingerprint), twice; the file applies
 #     again to the same state; then #727's own rollback works;
-#   - drift in the archived original stops the rollback (ROLLBACK_DRIFT), changing nothing.
+#   - drift in the archived original stops the rollback (ROLLBACK_DRIFT), changing nothing;
+#   - platform_settings is read on the voice path (SCL-4): with a reader holding it, the file applies again within 5
+#     seconds without waiting for it (its trigger is replaced, never dropped); with a writer holding it, the file and the
+#     rollback each stop within the 5 second lock timeout, changing nothing.
 #   ZTEST_DB (default zls727_$$) and ZPG_TEMPLATE (default zlive) choose the names; every database made here is dropped.
 set -u
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -78,5 +81,33 @@ q "$DB" "update public.zella_function_archive set definition = left(definition, 
 [ -z "$(err "$DB" "$F")" ] && [ "$(fp "$DB")" = "$A" ] && [ "$(q "$DB" "$PSQ")" = 4724dbb5adca331d7074fdfdd2b59f17 ] && ok "applies again after the rollback, same state" || bad "re-apply"
 [ "$(err "$DB" "$RB")" = "" ] && [ "$(err "$DB" "$SLR")" = "" ] && [ "$(q "$DB" "$PSQ")" = 8d7704f5f3400e7242fe00caede48b90 ] \
   && ok "newest first: this rollback, then #727's, gives production's zella_prepare_sms (8d7704f5)" || bad "full undo: $(q "$DB" "$PSQ")"
+
+# locks on platform_settings (SCL-4): a transaction holds a lock on it for 8 seconds, started in the background; each
+# run below is timed. The holder is waited for (pg_locks), then the run starts
+hold() {   # $1 database, $2 statement taking the lock
+  "${P[@]}" -d "$1" -c "begin" -c "$2" -c "select pg_sleep(8)" -c "commit" > /dev/null 2>&1 &
+  for _ in $(seq 1 50); do
+    [ "$(q "$1" "select count(*) from pg_locks l join pg_stat_activity a on a.pid = l.pid where l.relation = 'public.platform_settings'::regclass and a.query = 'select pg_sleep(8)'")" -gt 0 ] && return 0
+    sleep 0.1
+  done; return 1; }
+timed() { local t0; t0=$(date +%s%N); E=$(err "$1" "$2"); MS=$(( ($(date +%s%N) - t0) / 1000000 )); }
+L="${DB}_l"; fresh "$L" && {
+  [ -z "$(err "$L" "$SL")" ] && [ -z "$(err "$L" "$F")" ] || bad "lock case: base"
+  LA=$(fp "$L")
+  hold "$L" "select count(*) from public.platform_settings" && timed "$L" "$F"
+  [ -z "$E" ] && [ "$MS" -lt 5000 ] && [ "$(fp "$L")" = "$LA" ] \
+    && ok "with a reader holding platform_settings, the file applies again in ${MS} ms without waiting for it" || bad "apply under a reader: [$E] ${MS} ms"
+  wait
+  hold "$L" "update public.platform_settings set updated_at = updated_at where key = 'sms_live'" && timed "$L" "$F"
+  [ -n "$E" ] && [ "$MS" -lt 7000 ] && [ "$(fp "$L")" = "$LA" ] \
+    && ok "with a writer holding platform_settings, the file stops in ${MS} ms (lock timeout), nothing changed" || bad "apply under a writer: [$E] ${MS} ms"
+  wait
+  hold "$L" "select count(*) from public.platform_settings" && timed "$L" "$RB"
+  [ -n "$E" ] && [ "$MS" -lt 7000 ] && [ "$(fp "$L")" = "$LA" ] \
+    && ok "with a reader holding platform_settings, the rollback stops in ${MS} ms (lock timeout), nothing changed" || bad "rollback under a reader: [$E] ${MS} ms"
+  wait
+  [ -z "$(err "$L" "$RB")" ] && ok "with nothing holding it, the rollback then runs" || bad "rollback after the lock case"
+  "${P[@]}" -d postgres -c "drop database if exists \"$L\" with (force)" > /dev/null
+}
 
 echo "$passes passed, $fails failed"; [ "$fails" = 0 ]

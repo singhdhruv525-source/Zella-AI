@@ -36,6 +36,10 @@
 -- Needs sql/zella_admin_access_safety.sql (zella_actor_is_approver). Verify: tests/live_switches/run.sh.
 -- Rollback: sql/rollback/zella_live_switches_rollback.sql. Safe to run twice.
 begin;
+-- platform_settings is read on the voice path (zella_vapi_authenticate, zella_assistant_for_call, zella_call_config):
+-- every lock below waits at most 5 seconds; when the table is busy the file fails, changing nothing, and is run again
+-- when quiet (SCL-4, REL-3; the backend review of #730, as sql/zella_sms_stop_line.sql does)
+set local lock_timeout = '5s';
 
 do $$
 declare
@@ -136,8 +140,8 @@ begin
   end if;
   return new;
 end $$;
-drop trigger if exists zella_live_switch_guard on public.platform_settings;
-create trigger zella_live_switch_guard before insert or update or delete on public.platform_settings
+-- replaced in place (SHARE ROW EXCLUSIVE: readers of platform_settings never wait), never dropped and made again
+create or replace trigger zella_live_switch_guard before insert or update or delete on public.platform_settings
   for each row execute function public.zella_live_switch_guard();
 
 -- one lock per switch (or per business's full service), taken before anything about it is read: switching off,

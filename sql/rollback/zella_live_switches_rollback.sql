@@ -6,6 +6,10 @@
 -- that file's (each restore is checked against production's md5 first).
 -- No platform switch changes. The audit trail stays in audit_logs. Safe to run twice.
 begin;
+-- platform_settings is read on the voice path (zella_vapi_authenticate, zella_assistant_for_call, zella_call_config):
+-- every lock below waits at most 5 seconds; when the table is busy the rollback fails, changing nothing, and is run again
+-- when quiet (SCL-4, REL-3; the backend review of #730, as sql/zella_sms_stop_line.sql does)
+set local lock_timeout = '5s';
 
 do $$
 declare
@@ -63,9 +67,11 @@ begin
   end loop;
   for f in select key as sig, array(select jsonb_array_elements_text(value -> 1)) as after, array(select jsonb_array_elements_text(value -> 0)) as before
              from jsonb_each(patched) loop
-    if md5(pg_get_functiondef(f.sig::regprocedure)) = any (f.after) then
+    i := array_position(f.after, md5(pg_get_functiondef(f.sig::regprocedure)));
+    if i is not null then
       execute (select a.definition from public.zella_function_archive a where a.migration = 'zella_live_switches' and a.signature = f.sig);
-      if not (md5(pg_get_functiondef(f.sig::regprocedure)) = any (f.before)) then
+      -- exactly the version this result was made from (its pair), not any version the file accepts
+      if md5(pg_get_functiondef(f.sig::regprocedure)) <> f.before[i] then
         raise exception 'ROLLBACK_DRIFT: % did not come back as the version this file found; nothing changed', f.sig;
       end if;
     end if;
