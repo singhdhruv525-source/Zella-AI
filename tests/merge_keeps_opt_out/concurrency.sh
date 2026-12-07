@@ -573,3 +573,21 @@ if ! grep -qi error "$o1" && [ "$("${P[@]}" -c "select count(*) from public.cont
   echo "PASS a backdated write through a merged-away id after the merge lands on the kept customer with its own date (it didn't race the merge)"
 else echo "FAIL backdated write after the merge: $(grep -m1 -i error "$o1") $("${P[@]}" -c "select recorded_at || ' ' || evidence::text from public.contact_consents where customer_id = '$K27' and source = 'import'")"; fi
 rm -f "$o1"
+# 28. a shared-lock writer holds the business's customer-structure lock and updates the dropped record, then the kept
+#     one, while a merge of that pair starts (CodeAnt P1 on #728): the merge takes its exclusive lock right after its
+#     role check, before any customer row lock, so it waits holding nothing. No deadlock: the writer finishes, then the
+#     merge
+K28=0e540000-0000-0000-0000-000000000281; D28=0e540000-0000-0000-0000-000000000282
+"${P[@]}" -v ON_ERROR_STOP=1 > /dev/null <<SQL || echo "FAIL lock order fixtures"
+insert into public.customers (id, business_id, first_name, phone) values ('$D28', '$B', 'D28', '+15555550981'), ('$K28', '$B', 'K28', '+15555550982');
+SQL
+o1=$(mktemp); o2=$(mktemp)
+( "${P[@]}" -c "begin" -c "select pg_catalog.pg_advisory_xact_lock_shared(pg_catalog.hashtextextended('zella_merge|$B', 0))" \
+    -c "update public.customers set notes = 'w28' where id = '$D28'" -c "select pg_sleep(1)" -c "update public.customers set notes = 'w28' where id = '$K28'" -c "commit" > "$o1" 2>&1 ) &
+mergeo "$K28" "$D28" 0.3 0 > "$o2" &
+wait
+if ! grep -qi "deadlock\|error" "$o1" "$o2" && [ "$("${P[@]}" -c "select status from public.customers where id = '$D28'")" = archived ] \
+   && [ "$("${P[@]}" -c "select notes from public.customers where id = '$K28'")" != "" ]; then
+  echo "PASS a merge of a record a shared-lock writer is changing waits for that writer holding nothing: no deadlock, both complete"
+else echo "FAIL merge against a shared-lock writer: $(grep -hi "deadlock\|error" "$o1" "$o2" | head -1)"; fi
+rm -f "$o1" "$o2"

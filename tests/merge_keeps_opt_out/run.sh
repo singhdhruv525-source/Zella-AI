@@ -50,6 +50,14 @@ firstwrite="regexp_instr(d, '(update|insert[[:space:]]+into|delete[[:space:]]+fr
 missing=$(q "$DB" "select coalesce(string_agg(p, ', ' order by p), '') from unnest(array[$writers]) p, lateral (select pg_get_functiondef(p::regprocedure) d) x where not ($lockpos between 1 and $firstwrite) or position('public.zella_customer_merged_away(' in d) = 0")
 ed=$(q "$DB" "select $lockpos between 1 and least(position('zella_approval_ok(' in d), $firstwrite) from (select pg_get_functiondef('public.zella_erase_customer(uuid,uuid)'::regprocedure) d) x")
 rd=$(q "$DB" "select position('pg_advisory_xact_lock(pg_catalog.hashtextextended(''zella_merge|''' in d) between 1 and position('from public.duplicate_reviews where id = p_review_id for update' in d) from (select pg_get_functiondef('public.zella_resolve_duplicate(uuid,text)'::regprocedure) d) x")
+# and in every function that takes the business lock, shared or exclusive, it comes before the first row lock (FOR
+# UPDATE, NO KEY UPDATE, SHARE or KEY SHARE), so none holds a customer while it waits for the lock (CodeAnt P1 on #728)
+locked="$writers, 'public.zella_merge_customers(uuid,uuid,uuid)', 'public.zella_resolve_duplicate(uuid,text)', 'public.zella_erase_customer(uuid,uuid)'"
+rowfirst=$(q "$DB" "select coalesce(string_agg(p, ', ' order by p), '') from unnest(array[$locked]) p, lateral (select pg_get_functiondef(p::regprocedure) d) x,
+  lateral (select regexp_instr(d, 'pg_advisory_xact_lock(_shared)?\\(pg_catalog\\.hashtextextended\\(''zella_merge\\|', 1, 1, 0, 'i') lk,
+                  regexp_instr(d, '[[:<:]]for[[:space:]]+(update|no[[:space:]]+key[[:space:]]+update|share|key[[:space:]]+share)[[:>:]]', 1, 1, 0, 'i') rl) y
+  where y.lk = 0 or (y.rl > 0 and y.rl < y.lk)")
+[ -z "$rowfirst" ] && ok "in every function that takes the business lock, it comes before the first row lock" || bad "a row lock before the business lock in: $rowfirst"
 [ -z "$missing" ] && [ "$rd" = t ] && [ "$ed" = t ] \
   && ok "every multi-row customer writer takes the customer-structure lock shared before its first write of any kind and skips merged-away records (zella_customer_merged_away); an erase takes it shared before its first write; resolving a duplicate takes it exclusive before its review row" \
   || bad "customer-structure lock missing in: [$missing] resolve_duplicate: $rd erase: $ed"
