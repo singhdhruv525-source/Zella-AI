@@ -18,9 +18,9 @@ It reads the catalog only, never rows.
 | Tables (schema `public`) | 215 |
 | Tables with row security on | 215 of 215 |
 | Row security policies | 357 |
-| Columns | 2485 |
+| Columns | 2486 |
 | Views | 1 |
-| Functions | 1204 (1115 security definer, 30 callable by `anon`) |
+| Functions | 1208 (1118 security definer, 30 callable by `anon`) |
 
 Rules every table follows:
 
@@ -2044,12 +2044,13 @@ Calls the business owes a customer, with status and owner.
 | `overdue_notified_at` | timestamp with time zone |  |  |
 | `overdue_escalated_at` | timestamp with time zone |  |  |
 | `reminder_sent_at` | timestamp with time zone |  |  |
+| `contact_unverified` | boolean | yes | false |
 
 - Primary key: `id`.
 - `business_id` → `public.businesses` (on delete cascade).
 - `customer_id` → `public.customers` (on delete set null).
 - Row security: on; policies: callbacks_select (select), zella_mfa_required (all).
-- Triggers: `zella_auto_assign_callback_trg`, `zz_tenant_links`.
+- Triggers: `zella_auto_assign_callback_trg`, `zella_callback_combine`, `zz_tenant_links`.
 
 ### `callback_attempts`
 
@@ -5914,11 +5915,12 @@ Functions callable by neither are for the server key, triggers and jobs only.
 | `zella_mark_notifications_read(p_ids uuid[])` | integer | yes | signed in |
 | `zella_mark_staff_sms()` | trigger | yes | server only |
 
-### `zella_message_*` (6)
+### `zella_message_*` (7)
 
 | Function | Returns | SD | Who may call |
 |---|---|---|---|
 | `zella_message_allowance(p_business_id uuid, p_channel text, p_kind text)` | jsonb | yes | server only |
+| `zella_message_customer(p_business_id uuid, p_caller_id text, p_phone text, p_name text)` | uuid | yes | server only |
 | `zella_message_gate(p_business_id uuid, p_channel text, p_template_key text)` | jsonb | yes | server only |
 | `zella_message_policy(p_business_id uuid)` | jsonb | yes | signed in |
 | `zella_message_policy_for(p_business_id uuid)` | jsonb | yes | server only |
@@ -6769,7 +6771,7 @@ Functions callable by neither are for the server key, triggers and jobs only.
 | `zella_setting(p_key text, p_default jsonb)` | jsonb | yes | server only |
 | `zella_tables(p_business_id uuid)` | jsonb | yes | signed in |
 
-### Smaller groups and older helpers (198)
+### Smaller groups and older helpers (201)
 
 | Function | Returns | SD | Who may call |
 |---|---|---|---|
@@ -6797,6 +6799,8 @@ Functions callable by neither are for the server key, triggers and jobs only.
 | `zella_book_appointment(p_business_id uuid, p_customer_id uuid, p_title text, p_start timestamp with time zone, p_duration_minutes integer, p_staff_id uuid, p_party_size integer, p_notes text)` | uuid | yes | signed in |
 | `zella_book_appointment(p_business_id uuid, p_customer_id uuid, p_title text, p_start timestamp with time zone, p_duration_minutes integer, p_staff_id uuid, p_party_size integer, p_notes text, p_metadata jsonb)` | uuid | yes | server only |
 | `zella_brand_name_pairs()` | TABLE(fn text, md5_before text, old_text text, new_text text) |  | server only |
+| `zella_callback_combine_trg()` | trigger |  | server only |
+| `zella_callback_key_lock(p_business_id uuid, p_number text, p_reason text, p_customer_id uuid)` | void | yes | server only |
 | `zella_campaign_report(p_business_id uuid, p_from timestamp with time zone, p_to timestamp with time zone)` | jsonb | yes | signed in |
 | `zella_cartesia_voice(p_business_id uuid, p_voice_id text, p_voice_language text)` | jsonb | yes | server only |
 | `zella_change_business_industry(p_business_id uuid, p_industry_id uuid)` | void | yes | server only |
@@ -6811,6 +6815,7 @@ Functions callable by neither are for the server key, triggers and jobs only.
 | `zella_connections_to_reconnect(p_business_id uuid)` | jsonb | yes | signed in |
 | `zella_consent_record(p_business_id uuid, p_customer_id uuid, p_record_id uuid, p_kind text, p_status text, p_given_by_customer_id uuid, p_scope text, p_expires_at date, p_evidence text)` | uuid | yes | signed in |
 | `zella_consent_revoke(p_id uuid, p_reason text)` | void | yes | signed in |
+| `zella_contact_key(p_business uuid, p_detail text)` | text | yes | server only |
 | `zella_conversation_touch()` | trigger | yes | server only |
 | `zella_credit_add(p_record_id uuid, p_kind text, p_units integer, p_appointment_id uuid, p_note text, p_expected_balance integer)` | jsonb | yes | signed in |
 | `zella_credit_balance(p_record_id uuid)` | integer | yes | server only |

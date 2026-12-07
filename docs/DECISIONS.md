@@ -274,7 +274,7 @@ Not found (no record anywhere).
 | [D-253](#d-253) | 7 Dec 2026 | Decided (not built yet) | Retire the per-business language setting built before D-251 (two parts applied: a new migration and owner approval needed) | follow-up pull request, not started |
 | [D-254](#d-254) | 7 Dec 2026 | Decided | A lead form is held when its typed details are blocked on every channel it would use, or anyone matching has do-not-contact | [#726](https://github.com/singhdhruv525-source/Zella-AI/pull/726) (open) |
 | [D-255](#d-255) | 7 Dec 2026 | Decided | The staff note when a form's callback is skipped because calls are blocked | [#726](https://github.com/singhdhruv525-source/Zella-AI/pull/726) (open) |
-| [D-256](#d-256) | 7 Dec 2026 | Decided (applied) | Deploy order A: #678, then #725, now; #235 and the emergency alert email rebuilt on #678 later | #678 and #725 applied to production 7 Dec 2026; follow-up PRs for `sql/zella_tool_policy_shared.sql` (#235) and `sql/zella_emergency_alert_email.sql` |
+| [D-256](#d-256) | 7 Dec 2026 | Decided (applied) | Deploy order A: #678, then #725, now; #235 and the emergency alert email rebuilt later on top of #678 and #725 (`zella_ai_voice` `cf2dacc9`) | #678 and #725 applied to production 7 Dec 2026; follow-up PRs for `sql/zella_tool_policy_shared.sql` (#235) and `sql/zella_emergency_alert_email.sql` |
 | [D-257](#d-257) | 7 Dec 2026 | Decided (applied: backfill skipped) | Skip #725's one-time callback backfill while production has 0 callbacks | production had 0 callbacks at deploy; `sql/zella_callback_customer_backfill.sql` not run |
 
 ## Each decision
@@ -1308,7 +1308,7 @@ _(6 Dec 2026; Decided; rules: UX-9, UX-10, BRD-2; [#726](https://github.com/sing
 
 ### D-256
 
-**Deploy order A: #678, then #725, now.** The owner chose deploy order A: ship #678 (`sql/zella_message_caller_match.sql`) and then #725 (`sql/zella_callback_customer.sql`) now. #235 (`sql/zella_tool_policy_shared.sql`) and `sql/zella_emergency_alert_email.sql` are rebuilt on top of #678 later, in follow-up pull requests. Both files were applied to production on 7 Dec 2026, each with its own owner approval (cards 725-1 and 725-2); see `docs/admin/DEPLOY_ORDER.md` and `docs/SCHEMA_STATUS.md`. _(7 Dec 2026; Decided (applied); rules: NN-4, DEC-1, DB-14; #678 and #725 (merged), applied 7 Dec 2026)_
+**Deploy order A: #678, then #725, now.** The owner chose deploy order A: ship #678 (`sql/zella_message_caller_match.sql`) and then #725 (`sql/zella_callback_customer.sql`) now. #235 (`sql/zella_tool_policy_shared.sql`) and `sql/zella_emergency_alert_email.sql` are rebuilt later, in follow-up pull requests, on top of #678 and #725 (production's `zella_ai_voice` is now `cf2dacc9d7958f11191ad1307821428c`, from the 725-2 deploy evidence): their version guards must expect that definition, or they stop with `VERSION_MISMATCH`. Both files were applied to production on 7 Dec 2026, each with its own owner approval (cards 725-1 and 725-2); see `docs/admin/DEPLOY_ORDER.md` and `docs/SCHEMA_STATUS.md`. _(7 Dec 2026; Decided (applied); rules: NN-4, DEC-1, DB-14; #678 and #725 (merged), applied 7 Dec 2026)_
 
 ### D-257
 

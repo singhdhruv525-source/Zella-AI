@@ -638,6 +638,10 @@ between stay erased.
 
 ## One tool policy and emergencies always on (owner decisions, 4 Dec 2026; pull request #235)
 
+**Stale base, do not apply as it stands (7 Dec 2026).** This file's guard expects production's old `zella_ai_voice`
+(`923639e6`); production's is now `cf2dacc9d7958f11191ad1307821428c` after #678 and #725, so it would stop with `VERSION_MISMATCH`. It is
+to be rebuilt on top of #678 and #725 (production's `zella_ai_voice` is now `cf2dacc9d7958f11191ad1307821428c`, from the 725-2 deploy evidence) in a follow-up pull request (D-256, D-258). The steps below describe the old base.
+
 The migration and the web app change together what the receptionist does and what the CRM promises, so the order keeps
 the screens honest (UX-1, NN-11). Each step needs the owner's approval (`NN-4`), and the evaluation set runs before
 step 2 (AI-15).
@@ -667,6 +671,9 @@ step 2 (AI-15).
    changing either way.
 
 ## Emergency alert email (owner decisions, 4 Dec 2026; branch `claude/emergency-alert-email`)
+
+**Stale base, do not apply as it stands (7 Dec 2026):** like #235 above, it is to be rebuilt on top of #678 and #725 (production's `zella_ai_voice` is now `cf2dacc9d7958f11191ad1307821428c`, from the 725-2 deploy evidence)
+(D-256, D-258).
 
 Needs #235 first: `sql/zella_tool_policy_shared.sql` must be applied (the file refuses otherwise), and #235 must be
 merged before this pull request. Its own approval (`NN-4`):
@@ -1152,8 +1159,8 @@ applied first; the pre-check matched (`zella_create_callback` `f9221c13`, `zella
 calls in progress); the file had no `\u` escapes. Step 2 ran and verified: `callbacks_one_live_customer_idx` in place of
 `callbacks_one_live_idx`, `zella_create_callback` `da0bf254`, `zella_ai_voice` `cf2dacc9`, the trigger enabled, grants
 unchanged. Step 3 (rollback) not run. Step 4 (the backfill) **skipped** under D-257: production had 0 callbacks at
-18:31:51 UTC. #235 and `sql/zella_emergency_alert_email.sql` are to be rebuilt on top of #678 in follow-up pull
-requests (D-256). On production the file's guards passed (it applied), and the new index's printed text matched the string the file
+18:31:51 UTC. #235 and `sql/zella_emergency_alert_email.sql` are to be rebuilt in follow-up pull requests on top of #678 and #725 (production's `zella_ai_voice` is now `cf2dacc9d7958f11191ad1307821428c`, from the 725-2 deploy evidence);
+their version guards must expect that definition (D-256, D-258). On production the file's guards passed (it applied), and the new index's printed text matched the string the file
 and its rollback compare against (`fa5a7602`).
 
 `sql/zella_callback_customer.sql` changes no row when applied; afterwards its trigger
@@ -1288,6 +1295,13 @@ a reply with the line was sent or delivered: until then every reply carries it (
 only that reply failing releases the day). The outbound log refuses a customer text
 without the exact line (`SMS_NEEDS_STOP`). It needs the owner's approval (`NN-4`), with a backup of the eight
 functions' definitions before (its archive keeps them too) and proof after.
+
+**Step 0 done, 7 Dec 2026 (cards 727-0a and 727-0b, each approved by the owner; D-249, D-258).** 727-0a: the owner
+created the vault secret `zella_contact_hash_key` in the Supabase SQL Editor (count before 0, after 1; the value was
+never read or printed). 727-0b: `sql/zella_contact_key.sql` applied (migration log 20261207185009
+`zella_contact_key`); verified `zella_contact_key` `1672d9ff20360aff0a7a7c11d1418cfd`, owner only (no execute for
+anon, authenticated, service_role or PUBLIC), security definer with an empty `search_path`, and the check query
+returned `true`. Rollback not run. The rest of this section is not applied yet.
 
 0. Owner step before applying (owner decision D-249, 7 Dec 2026): the inbox's once-a-day record keeps a keyed hash of
    the business and the number, keyed with one vault secret, `zella_contact_hash_key`, shared with #726's held lead key.
