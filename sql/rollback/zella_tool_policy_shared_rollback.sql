@@ -11,6 +11,16 @@
 -- nothing changes. Safe to
 -- run twice. Run with sql/rollback/run.sh, with the owner's approval (it changes what the live receptionist may do).
 begin;
+-- one schema change at a time (docs/admin/DEPLOY_ORDER.md, "One schema change at a time"), as #725, #731 and #732 do:
+-- read committed, then the project's schema change lock, before the version check, so this rollback and #725's rollback (or
+-- any other change to zella_ai_voice or zella_create_callback) never pass their checks together or wait on each other
+-- in opposite orders (CodeAnt on #733)
+do $$ begin
+  if current_setting('transaction_isolation') <> 'read committed' then
+    raise exception 'ISOLATION_REQUIRED: run this rollback at read committed, not %', current_setting('transaction_isolation');
+  end if;
+end $$;
+select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
 do $$
 declare f record; h text; a text; n integer; i integer;
   -- zella_create_callback, exact pairs [found, this file's result] (owner decision D-258: #725's versions too)

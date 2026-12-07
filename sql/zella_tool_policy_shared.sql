@@ -54,6 +54,16 @@
 -- evaluation set runs first (AI-15, NN-4).
 -- Rules: AI-4, AI-11, AI-15, ARC-2, ARC-7, NN-6, SEC-22, DB-1 to DB-4, QA-3.
 begin;
+-- one schema change at a time (docs/admin/DEPLOY_ORDER.md, "One schema change at a time"), as #725, #731 and #732 do:
+-- read committed, then the project's schema change lock, before the version check, so this file and #725's rollback (or
+-- any other change to zella_ai_voice or zella_create_callback) never pass their checks together or wait on each other
+-- in opposite orders (CodeAnt on #733)
+do $$ begin
+  if current_setting('transaction_isolation') <> 'read committed' then
+    raise exception 'ISOLATION_REQUIRED: run this file at read committed, not %', current_setting('transaction_isolation');
+  end if;
+end $$;
+select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
 
 do $$
 declare f record; h text; i integer;
@@ -73,7 +83,9 @@ begin
     h := md5(pg_get_functiondef(to_regprocedure(f.sig)));
     if h is null or not (h = any (f.prod) or h = any (f.mine)) then raise exception 'VERSION_MISMATCH: % is not a version this file was written for (%)', f.sig, h; end if;
     if h = any (f.prod) then
-      if exists (select 1 from public.zella_function_archive a where a.migration = 'zella_tool_policy_shared' and a.signature = f.sig and a.definition_md5 <> h) then
+      -- an archived copy must be exactly the version found: its stored checksum and that of its own text (as #731)
+      if exists (select 1 from public.zella_function_archive a where a.migration = 'zella_tool_policy_shared' and a.signature = f.sig
+                   and (a.definition_md5 <> h or md5(a.definition) <> a.definition_md5)) then
         raise exception 'VERSION_MISMATCH: zella_function_archive holds another version of % for this file; nothing changed', f.sig;
       end if;
       insert into public.zella_function_archive (migration, signature, definition, definition_md5)
@@ -307,6 +319,10 @@ begin
   if (length(d) - length(replace(d, o, ''))) / length(o) <> 1 then
     raise exception 'VERSION_MISMATCH: % does not have the part this file changes exactly once', s;
   end if;
+  if exists (select 1 from public.zella_function_archive a where a.migration = 'zella_tool_policy_shared' and a.signature = s
+               and (a.definition_md5 <> h or md5(a.definition) <> a.definition_md5)) then
+    raise exception 'VERSION_MISMATCH: zella_function_archive holds another version of % for this file; nothing changed', s;
+  end if;
   insert into public.zella_function_archive (migration, signature, definition, definition_md5)
   values ('zella_tool_policy_shared', s, d, h) on conflict (migration, signature) do nothing;
   execute replace(d, o, o || $n$  /* zella_tool_policy_shared: switched off by the business's tool policy, so never a destination (D-81) */
@@ -338,7 +354,8 @@ begin
   if i is null then
     raise exception 'VERSION_MISMATCH: % is not a version this file was written for (%)', s, h;
   end if;
-  if exists (select 1 from public.zella_function_archive a where a.migration = 'zella_tool_policy_shared' and a.signature = s and a.definition_md5 <> h) then
+  if exists (select 1 from public.zella_function_archive a where a.migration = 'zella_tool_policy_shared' and a.signature = s
+               and (a.definition_md5 <> h or md5(a.definition) <> a.definition_md5)) then
     raise exception 'VERSION_MISMATCH: zella_function_archive holds another version of % for this file; nothing changed', s;
   end if;
   if (length(d) - length(replace(d, o, ''))) / length(o) <> 1 then
