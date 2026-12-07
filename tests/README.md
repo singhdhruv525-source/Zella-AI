@@ -91,3 +91,5 @@ database a run tries to make after one of them.
 - `exec` replaces the shell, so no exit handler runs.
 - An EXIT trap replaced after the run's last database is made: nothing is made after it, so the guard never sees it.
 - `KEEP=1` keeps the run's databases, by design (they are named at exit).
+- A function named `builtin` or `command` defined after the run's last database is made: the scan refuses it and the
+  handler fails at exit (FAIL, exit 1), but that run's databases are left behind.

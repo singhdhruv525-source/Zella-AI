@@ -279,6 +279,11 @@ zella_install_cleanup_trap() { # [extra cleanup command]
 }
 zella_on_exit_cleanup() {
   local rc=$? opts=$- bad=0 j left w
+  # a function named builtin or command (defined after the last create, so the guard never saw it) would take over
+  # every call below: stop at once, loudly (its databases are left behind; tests/README.md, known limits)
+  if declare -F builtin > /dev/null 2>&1 || declare -F command > /dev/null 2>&1; then
+    echo "FAIL cleanup: a function named builtin or command was defined; this run's databases were not dropped (list $ZELLA_OWN_DBS)"; exit 1
+  fi
   builtin set +e +u
   if [ -n "${ZELLA_CLEANUP_EXTRA:-}" ]; then
     ( case $opts in *e*) builtin set -e ;; esac; case $opts in *u*) builtin set -u ;; esac; builtin eval "$ZELLA_CLEANUP_EXTRA" ) \

@@ -53,7 +53,7 @@ out=$(ZPG_TEMPLATE=$MINE "$REPO/tests/lib/build_live.sh" $OTHER 2>&1); rc=$?; wa
 [ $rc -ne 0 ] && echo "$out" | grep -q 'is a template' && [ "$("${P[@]}" -c "select count(*) from pg_database where datname = '$OTHER'")" = 1 ] \
   && echo "PASS build_live: a target whose template build is still in progress is waited for, then refused, not dropped" \
   || { echo "FAIL build_live: in-progress template not protected (exit $rc: $out)"; fails=$((fails + 1)); }
-rm -rf "$LOCKS"
+rm -rf "$LOCKS"; unset ZPG_LOCK_DIR   # else the exit handler's template drops (zella_drop_own_template) recreate it there
 # its own template as the target (CodeAnt on #288): refused before anything is built or dropped, unless the caller says
 # building the template is the point (ZPG_BUILD_TEMPLATE=1); then it goes on to its next check (here a --until name that
 # does not exist, so nothing is built either way)

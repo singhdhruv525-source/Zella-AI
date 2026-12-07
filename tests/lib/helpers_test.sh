@@ -372,6 +372,13 @@ zella_own_db_create "$ZPG_HOST" "$ZPG_PORT" zgbuiltin'); out2=$(hscript 'command
 zella_own_db_create "$ZPG_HOST" "$ZPG_PORT" zgcommand')
 [[ "$out" == *REFUSED* ]] && [[ "$out2" == *REFUSED* ]] && ! grep -qE 'create database "zg(builtin|command)"' "$STUB_LOG" \
   && ok "with a builtin or command function defined, zella_own_db_create refuses and nothing is created" || bad "builtin/command functions: [$out] [$out2]"
+# a builtin or command function defined after the last create (so the guard never saw it) makes the handler stop at
+# once with FAIL and exit 1, never loop (its databases are left behind: a known limit, tests/README.md)
+: > "$STUB_LOG"; out=$(timeout 20 bash -c '. "$0"; zella_install_cleanup_trap; builtin() { :; }; exit 0' "$G" 2>&1); code=$?
+out2=$(timeout 20 bash -c '. "$0"; zella_install_cleanup_trap; command() { :; }; exit 0' "$G" 2>&1); code2=$?
+[ "$code" = 1 ] && [[ "$out" == *"FAIL cleanup"* ]] && [ "$code2" = 1 ] && [[ "$out2" == *"FAIL cleanup"* ]] \
+  && ok "a builtin or command function defined after the last create makes the handler fail at once (FAIL, exit 1), never hang" \
+  || bad "handler with a builtin/command function: [$code $out] [$code2 $out2]"
 # psql comes from pg_config --bindir at install; a ZELLA_PSQL_PATH already in the environment is ignored
 : > "$STUB_LOG"; out=$(ZELLA_PSQL_PATH=/bin/true hscript ':'); n1=$(grep -c "datname = 'zchdb'" "$STUB_LOG")
 [ "$n1" = 1 ] && ok "a ZELLA_PSQL_PATH in the environment is ignored: the cleanup uses the psql of pg_config --bindir" || bad "ZELLA_PSQL_PATH from the environment: [$out] $n1"
