@@ -602,8 +602,10 @@ most often needed:
   early bill is that same checkout, offered from 7 days before renewal, with no separate plan bill (D-218); paying to
   resume cancels the earlier failed charge, and an uncollectible bill comes back through the same checkout (D-219,
   D-220); no sidebar, all navigation on top, the CRM too (D-221); two ways back from a pause: turning automatic
-  payment back on (the card is charged for the current plan straight away, D-153 confirmed 6 Dec) or the Pay to
-  resume checkout (D-217); in Settings the category tabs stay in one row and a category's pages open in a dropdown
+  payment back on (the card is charged for the current plan straight away, D-153 confirmed 6 Dec; whether this also
+  cancels the earlier failed charge and Stripe's remaining retries, or otherwise prevents a second charge, is
+  unresolved (G-28, D-153 open)) or the Pay to resume checkout (D-217);
+  in Settings the category tabs stay in one row and a category's pages open in a dropdown
   under the selected tab (D-222; the DESIGN_SYSTEM MA6 line changes in #683); the C10 email gets no separate text,
   the payment stop's urgent alert covers it (D-223); the paused screens and the Settings dropdown are approved and the
   dropdown applies to both apps (D-224, D-225); "no sidebar" means no second sidebar inside pages, each app keeps its
@@ -615,14 +617,19 @@ most often needed:
   on items assigned to them personally (D-231); late details for an erased customer are thrown away (D-232); the
   port-out PIN is never kept readable and the owner hands it to the new carrier, and number move consent counts only
   after the stop (D-233, D-234, both applied unless the owner objects).
-- **6 to 7 Dec 2026, D-235 to D-253 (`docs/DECISIONS.md`, `docs/ARCHITECTURE.md` §23.1h, `docs/PRODUCT.md` §20):**
+- **6 to 7 Dec 2026, D-235 to D-255 (`docs/DECISIONS.md`, `docs/ARCHITECTURE.md` §23.1h, `docs/PRODUCT.md` §20):**
   customers sharing a phone each get their own callback, and an unknown caller's requests combine only on the same
   caller ID or a number staff typed in (D-235, D-236, D-239; #725), with a one-time backfill of old callbacks only on
   the owner's approval at deploy (D-238); a lead form matching a customer on file makes a new lead for review, nobody is
   contacted until staff confirm, its consent counts only then, staff call unless the owner is the only member, and a
   Zella Voice admin may resolve through support with no opt-in or call (D-237, D-240, D-241, D-243, D-244, D-246, not
-  built; #726), with the owner's Version A staff words (D-248); resolving an unknown reminder replans for the
-  booking's current time (D-242; #677); every text carries the exact standard stop line, added at send time, and
+  built; #726), with the owner's Version A staff words (D-248); a lead form is held (no details kept, no review,
+  consent or callback) when its typed details are blocked on every channel it would use or anyone matching has
+  do-not-contact, a partial opt-out keeps the review path, and with no current match the form skips only the blocked
+  channels and a blocked callback (D-254; #726); a callback skipped because calls are blocked tells staff "This
+  customer previously asked not to be called, so we have not called them." (D-255; #726); resolving an unknown
+  reminder replans for the booking's current time (D-242; #677);
+  every text carries the exact standard stop line, added at send time, and
   template saves are never refused for it (D-245, D-250; #727); a merge never undoes an opt-out (D-247; #728); one vault
   secret key for phone-derived hashes (D-249); language follows the customer, with no language setting and no
   per-language templates (D-251; `AI-22` and `BIL-8` rewrites proposed for the owner's approval); only voices that
