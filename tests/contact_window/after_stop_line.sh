@@ -34,8 +34,18 @@ SL="$REPO/sql/zella_sms_stop_line.sql"; SLR="$REPO/sql/rollback/zella_sms_stop_l
 LS="$REPO/sql/zella_live_switches.sql"; LSR="$REPO/sql/rollback/zella_live_switches_rollback.sql"
 CBR="$REPO/sql/rollback/zella_callback_customer_rollback.sql"
 passes=0; fails=0; ok() { echo "PASS $*"; passes=$((passes + 1)); }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }
-made=()
-cleanup() { for d in "${made[@]}"; do "${P[@]}" -d postgres -c "drop database if exists \"$d\" with (force)" > /dev/null 2>&1; done; }
+# every database this run makes is recorded by its OID once it exists, and only that very database is dropped (the
+# MADE/dropmade pattern of tests/security/run.sh; CodeAnt on #731): a name that already exists is refused, never reused
+declare -A MADE=()
+dboid() { "${P[@]}" -d postgres -c "select oid from pg_database where datname = '$1'"; }
+fresh_name() { zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$1" || exit 1
+  [ -z "$(dboid "$1")" ] || { echo "REFUSED: $1 already exists; this suite uses only databases it creates" >&2; exit 1; }; }
+mark() { local o; o=$(dboid "$1"); [[ "$o" =~ ^[0-9]+$ ]] || { echo "FAIL $1 was made but its OID could not be read; drop it by this exact name"; exit 1; }; MADE[$1]=$o; }
+clone() { fresh_name "$2"; "${P[@]}" -d postgres -c "create database \"$2\" template \"$1\"" > /dev/null 2>&1 || return 1; mark "$2"; }
+dropmade() { local o; o=$(dboid "$1")
+  [ -n "${MADE[$1]:-}" ] && [ "$o" = "${MADE[$1]}" ] && "${P[@]}" -d postgres -c "drop database if exists \"$1\" with (force)" > /dev/null 2>&1
+  unset "MADE[$1]"; }
+cleanup() { for d in "${!MADE[@]}"; do dropmade "$d"; done; }
 trap cleanup EXIT
 finish() { echo "$passes passed, $fails failed"; [ "$fails" = 0 ]; exit; }
 err() { "${P[@]}" -d "$DB" -f "$1" 2>&1 | sed -nE 's/^.*ERROR: +([A-Z_]+):.*/\1/p; t; s/^.*ERROR: .*/ERROR/p' | head -1; }
@@ -51,8 +61,8 @@ behavior() {   # $1 behavior file: ALL PASSED and its PASS count, or the first f
   nosecret; local out; out=$("${P[@]}" -d "$DB" -f "$1" 2>&1); secret
   echo "$out" | grep -qx 'ALL PASSED' && echo "ALL PASSED ($(echo "$out" | grep -c '^PASS ') checks)" || echo "$out" | grep -m1 -E 'FAILED|ERROR'; }
 
-zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB" || exit 1; made+=("$DB")
-"$REPO/tests/lib/build_live.sh" "$DB" --until zella_message_caller_match > /dev/null || { bad "build"; finish; }
+fresh_name "$DB"
+"$REPO/tests/lib/build_live.sh" "$DB" --until zella_message_caller_match > /dev/null || { bad "build"; finish; }; mark "$DB"
 # production since 7 Dec 2026 (#678, then #725; both safe to run twice, so this also holds once sql/MANIFEST lists them)
 for f in zella_message_caller_match zella_callback_customer zella_admin_access_safety; do
   [ -z "$(err "$REPO/sql/$f.sql")" ] || { bad "$f: $(err "$REPO/sql/$f.sql")"; finish; }
@@ -84,16 +94,22 @@ q "update public.zella_function_archive set definition = left(definition, length
 [ -z "$(err "$RB")" ] && [ "$(q "$TWO")" = 4724dbb5/da0bf254 ] && [ "$(fp)" = "$B" ] \
   && ok "the rollback puts 4724dbb5 and da0bf254 back exactly (structure fingerprint)" || bad "rollback: $(err "$RB") $(q "$TWO")"
 [ -z "$(err "$RB")" ] && [ "$(fp)" = "$B" ] && [ "$(q "$TWO")" = 4724dbb5/da0bf254 ] && ok "the rollback runs twice" || bad "second rollback: $(err "$RB")"
+# an archive row whose checksum matches the version found but whose text was changed: refused, never kept (CodeAnt on #731)
+q "insert into public.zella_function_archive (migration, signature, definition, definition_md5)
+   values ('zella_contact_window', '$SIG_CC', pg_get_functiondef('$SIG_CC'::regprocedure) || ' ', md5(pg_get_functiondef('$SIG_CC'::regprocedure)))" > /dev/null
+[ "$(err "$F")" = VERSION_MISMATCH ] && [ "$(q "$TWO")" = 4724dbb5/da0bf254 ] && [ "$(fp)" = "$B" ] \
+  && ok "an archived copy whose text no longer matches its checksum stops the file (VERSION_MISMATCH), changing nothing" || bad "tampered archive: $(err "$F") $(q "$TWO")"
+q "delete from public.zella_function_archive where migration = 'zella_contact_window'" > /dev/null
 [ -z "$(err "$F")" ] && [ "$(fp)" = "$A" ] && ok "applies again after the rollback, same state" || bad "re-apply: $(err "$F")"
-U="${DB}_u"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$U" || exit 1; made+=("$U")
-"${P[@]}" -d postgres -c "create database \"$U\" template \"$DB\"" > /dev/null && {
+U="${DB}_u"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$U" || exit 1
+if ! clone "$DB" "$U"; then bad "full undo: the copy $U could not be made (the check did not run)"; else
   o=$DB; DB=$U
   if [ "$order" = "#727, then live switches" ]; then u1=$LSR; u2=$SLR; else u1=$SLR; u2=$LSR; fi
   [ -z "$(err "$RB")" ] && [ -z "$(err "$u1")" ] && [ -z "$(err "$u2")" ] && [ -z "$(err "$CBR")" ] \
     && [ "$(q "$TWO")" = 8d7704f5/f9221c13 ] && ok "newest first (this file, then $order backwards, then #725): production's two functions (8d7704f5, f9221c13)" \
     || bad "full undo: $(q "$TWO")"
-  DB=$o; "${P[@]}" -d postgres -c "drop database if exists \"$U\" with (force)" > /dev/null
-}
+  DB=$o; dropmade "$U"
+fi
 
 # behavior on the full stack; #725's behavior file also checks the viewer fix for Add callback, so main's built
 # sql/zella_callback_scheduling_edit.sql goes on first, as tests/callback_customer/run.sh does (it changes neither function)
@@ -137,7 +153,7 @@ t "a callback asked for at 3 a.m. on the business's clock is due at its next cal
 CCQ="select pg_get_functiondef('$SIG_CC'::regprocedure)"
 MSO="zella_admin_access_safety zella_live_switches zella_customer_timezone zella_reminder_times zella_usage_month"
 chain() { for f in "$@"; do e=$(err "$REPO/sql/$f.sql"); [ -z "$e" ] || { echo "$f:$e"; return; }; done; }
-fresh2() { zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$1" || exit 1; made+=("$1"); DB=$1; "$REPO/tests/lib/build_live.sh" "$DB" --until zella_message_caller_match > /dev/null || { bad "build $1"; finish; }; }
+fresh2() { fresh_name "$1"; DB=$1; "$REPO/tests/lib/build_live.sh" "$DB" --until zella_message_caller_match > /dev/null || { bad "build $1"; finish; }; mark "$DB"; }
 # tool policy first (its version with #725, 9285ad0b), then this file; and this file first, then tool policy (with #725 after
 # both). Built from main's files: tool policy before #678 and #725 (the md5s #725 lists for them)
 fresh2 "${MAIN:=$DB}_tp1"

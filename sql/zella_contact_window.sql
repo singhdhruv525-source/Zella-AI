@@ -287,7 +287,10 @@ $n3$::text)))
     if md5(d) = any (r.result) then
       insert into zella_contact_window_keep values (r.sig, d, md5(d));
     elsif i is not null then
-      if exists (select 1 from public.zella_function_archive a where a.migration = 'zella_contact_window' and a.signature = r.sig and a.definition_md5 <> md5(d)) then
+      -- an archived copy must be exactly the version found: its stored checksum and the checksum of its own text (a copy
+      -- whose text was changed under a matching checksum would be kept, and the rollback would restore it; CodeAnt on #731)
+      if exists (select 1 from public.zella_function_archive a where a.migration = 'zella_contact_window' and a.signature = r.sig
+                   and (a.definition_md5 <> md5(d) or md5(a.definition) <> a.definition_md5)) then
         raise exception 'VERSION_MISMATCH: zella_function_archive holds another version of % for this file; nothing changed', r.sig;
       end if;
       insert into public.zella_function_archive (migration, signature, definition, definition_md5)
