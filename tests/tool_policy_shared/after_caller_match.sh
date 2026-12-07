@@ -15,6 +15,8 @@
 #   - on contact window's zella_create_callback with #725 (3a3e563f; contact window built before #678 and #725) the file
 #     gives 8786da22, #725's md5 for this file on contact window's, and rolls back to 3a3e563f exactly.
 #   ZTEST_DB (default ztp678_$$) and ZPG_TEMPLATE (default zlive) choose the names; every database made here is dropped.
+# Base: tests/lib/build_live.sh --until zella_message_caller_match, production's state before #678, whether sql/MANIFEST
+# lists #678, #725 and #727 yet (#729) or not; the files after it are applied here, in the order each check names.
 set -u
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}
@@ -33,7 +35,7 @@ q() { "${P[@]}" -d "$DB" -c "set client_min_messages = warning" -c "$1" 2>&1 | t
 fp() { "${P[@]}" -d "$DB" -f "$REPO/sql/live/fingerprint.sql" | md5sum; }
 s() { echo "$REPO/sql/$1.sql"; }
 chain() { for f in "$@"; do e=$(err "$(s "$f")"); [ -z "$e" ] || { echo "$f:$e"; return; }; done; }
-fresh() { zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$1" || exit 1; made+=("$1"); DB=$1; "$REPO/tests/lib/build_live.sh" "$DB" > /dev/null || { bad "build $1"; finish; }; }
+fresh() { zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$1" || exit 1; made+=("$1"); DB=$1; "$REPO/tests/lib/build_live.sh" "$DB" --until zella_message_caller_match > /dev/null || { bad "build $1"; finish; }; }
 SIG_AV='public.zella_ai_voice(text,uuid,text,jsonb)'
 SIG_CC='public.zella_create_callback(uuid,text,text,text,text,timestamp with time zone,uuid,uuid,uuid,text,text)'
 TWO="select left(md5(pg_get_functiondef('$SIG_AV'::regprocedure)), 8) || '/' || left(md5(pg_get_functiondef('$SIG_CC'::regprocedure)), 8)"

@@ -661,8 +661,9 @@ step 2 (AI-15).
    exact pairs, `zella_ai_voice` `cf2dacc9` becomes `45d405b3` and `zella_create_callback` `da0bf254` becomes
    `9285ad0b` (`3a3e563f`, contact window's with #725, becomes `8786da22`), exactly the md5s #725 lists for this file
    under it, each checked after the edit. #678's and #725's rollbacks refuse while it sits on top; its own rollback
-   puts back the version it found (archive md5 checked against its pair). Tests:
-   `tests/tool_policy_shared/after_caller_match.sh`. The AI evaluation set this step needs (AI-15, AI-16) does not
+   puts back the version it found (archive md5 checked against its pair). `sql/zella_contact_window.sql` rebuilt (#731)
+   also applies after this file: its `9285ad0b` becomes `8786da22`, the same text as this file on contact window's, so
+   the two go in either order. Tests: `tests/tool_policy_shared/after_caller_match.sh`. The AI evaluation set this step needs (AI-15, AI-16) does not
    exist yet in the repository (only knowledge test questions, `sql/zella_ai_eval_admin.sql`): this step waits for it.
    Verify: `select public.zella_emergencies_always_on();` returns true, and
    `select public.zella_tool_refusal(id, 'report_emergency') from public.businesses limit 5;` returns only nulls.
