@@ -3,16 +3,19 @@
 --   template functions checked only marketing texts, and only for any word containing "stop". Replying STOP always
 --   works, but COM-7 requires every text to say how.
 -- WHAT:
---   1. One rule: zella_sms_has_stop_line(body, locale) is true when the text says to reply (or text, or send) STOP; a
---      Spanish text may say it in Spanish ("Responda STOP", "Envíe STOP") or English. STOP is the keyword the inbound
---      handler honors in every language. zella_sms_stop_line(locale) is the one wording: " Reply STOP to opt out." or
---      " Responda STOP para cancelar.".
---   2. At save: zella_save_template, zella_admin_template_save and zella_admin_template_create refuse a text body
---      without the line, for every purpose (SMS_NEEDS_STOP). They are the only writers of message_templates bodies
---      (members hold no table write; zella_admin_template_retire changes no body).
+--   1. One wording and one rule (owner decision D-250, 7 Dec 2026, which replaced detecting stop wording; CodeAnt P2 on
+--      #727: "You must not text STOP" passed the detection). zella_sms_stop_line(locale) is the one wording:
+--      " Reply STOP to opt out." or " Responda STOP para cancelar.". zella_sms_has_stop_line(body, locale) is true only
+--      when the text holds that exact line of its own language, word for word (case included); any other wording,
+--      negated or not ("Don't reply STOP", "Reply STOP to stop"), or the other language's line, is not the line. STOP is
+--      the keyword the inbound handler honors in every language, whatever the text says.
+--   2. At save (D-250): a text template is never refused for a missing line. zella_save_template,
+--      zella_admin_template_save and zella_admin_template_create (the only writers of message_templates bodies) save it
+--      as typed; the admin functions' earlier marketing-only refusal (SMS_NEEDS_STOP) is removed. A business's text is
+--      still refused over 1600 characters (BODY_LENGTH).
 --   3. At sending: zella_resolve_template, where every template text is read for sending (zella_prepare_sms) and
---      previewed (zella_preview_template), adds the line when a text template on file lacks it, in the template's
---      language. The stored templates are never rewritten.
+--      previewed (zella_preview_template), adds the line when a text template on file lacks the exact line, in the
+--      template's language; one that has it never gets a second. The stored templates are never rewritten.
 --   4. Typed inbox replies (zella_inbox_reply; owner D-245 (b)): the line is added at most once per business, customer
 --      number and the business's local day (DB-10), in the business's language, and only when the reply lacks it; a
 --      reply that already carries it counts for the day.
@@ -40,15 +43,17 @@
 --      blocked until the file commits. Every lock waits at most 5 seconds (lock_timeout): when the table is busy the
 --      file fails, changing nothing, and is run again.
 --   5. The line always fits (CodeAnt P2 on #727): a text is at most 1600 characters, and the line is never cut off.
---      zella_sms_fit(body) keeps a longer text's last stop instruction wherever it sits (and a confirmation code
---      sentence just before it), moved to the end, and shortens the rest before it, marked with three plain dots (a text without one is cut at 1600 as
---      before). zella_prepare_sms (production's, sql/zella_live_switches.sql's, sql/zella_contact_window.sql's or
+--      zella_sms_fit(body) keeps a longer text's last exact line (English or Spanish) whole wherever it sits (and a
+--      confirmation code sentence just before it), moved to the end, and shortens the rest before it, marked with three
+--      plain dots (a text without the line is cut at 1600 as before, and the log then refuses it). zella_prepare_sms (production's, sql/zella_live_switches.sql's, sql/zella_contact_window.sql's or
 --      sql/zella_texting_sender.sql's version, one exact edit) fits the rendered text it returns for sending. zella_resolve_template fits a template with its added
 --      line; zella_log_outbound_sms (production's, sql/zella_texting_sender.sql's or sql/zella_texting_range_guard.sql's
---      version, one exact edit) fits instead of cutting at 1600; zella_save_template refuses a text over 1600
+--      version, one exact edit) refuses a text without the exact line of either language (SMS_NEEDS_STOP) and fits
+--      instead of cutting at 1600 (typed inbox replies, under D-245 (b)'s once-a-day rule, and member alerts never pass
+--      through it); zella_save_template refuses a text over 1600
 --      (BODY_LENGTH, as the admin saves already do); zella_inbox_reply refuses a typed reply over 1600, or that would pass 1600 with
 --      the line (MESSAGE_TOO_LONG): the sender's words are never cut.
--- VERSION GUARD (DB-3; main's versions only, conduct 20): production's versions of the six functions (or the listed pending ones), each edited by
+-- VERSION GUARD (DB-3; main's versions only, conduct 20): production's versions of the eight functions (or the listed pending ones), each edited by
 --   exact text and checked against its result; the new functions and table absent or this file's; zella_contact_key
 --   present and exactly sql/zella_contact_key.sql's. Anything else: VERSION_MISMATCH, nothing changes. Originals in
 --   zella_function_archive.
@@ -96,19 +101,18 @@ insert into zella_sms_stop_versions values
    array['3f806488101f268a29e34ed2315bf398'], array['417dd73e0cc8ba39b8bfb820c770433e'],
    jsonb_build_array(jsonb_build_array($o10$'subject', nullif(v_subject, ''), 'body', v_body, 'missing'$o10$,
                                        $n10$'subject', nullif(v_subject, ''), 'body', case when p_channel = 'sms' then public.zella_sms_finish(v_body, false) else v_body end, 'missing'$n10$))),
-  ('public.zella_save_template(uuid,text,text,text,text,text)', array['b837a4c4bc85e55aeb32c5bb5430fb40'], array['ba2f22c2e0a8c07fb2cef7909ded1bd0'],
+  ('public.zella_save_template(uuid,text,text,text,text,text)', array['b837a4c4bc85e55aeb32c5bb5430fb40'], array['0f9054e997da68c47588b8a8f90863e2'],
    jsonb_build_array(jsonb_build_array($o1$  if p_body ~* '\$[0-9]|[0-9]\s*(usd|dollars)' then raise exception 'NO_PRICES'; end if;$o1$,
      $n1$  if p_body ~* '\$[0-9]|[0-9]\s*(usd|dollars)' then raise exception 'NO_PRICES'; end if;
-  -- zella_sms_stop_line: every text says how to stop, whatever its purpose (D-245, COM-7)
-  if p_channel = 'sms' and not public.zella_sms_has_stop_line(p_body, p_locale) then raise exception 'SMS_NEEDS_STOP'; end if;
-  -- a text is at most 1600 characters, its stop line included (CodeAnt P2 on #727): a stable code, not the table's check
+  -- a text without the stop line is saved as typed; the exact line is added when it is sent (owner D-250, COM-7).
+  -- A text is at most 1600 characters, its stop line included (CodeAnt P2 on #727): a stable code, not the table's check
   if p_channel = 'sms' and length(p_body) > 1600 then raise exception 'BODY_LENGTH'; end if;$n1$))),
-  ('public.zella_admin_template_save(uuid,text,text,text)', array['f450f6f47333d8198151ae5c5d33523c'], array['4b8771914922984390a78d65d5cef8fb'],
+  ('public.zella_admin_template_save(uuid,text,text,text)', array['f450f6f47333d8198151ae5c5d33523c'], array['7e6bfc9a7fb6fec7fb1c14ea23b2db80'],
    jsonb_build_array(jsonb_build_array($o2$  if t.channel = 'sms' and t.purpose = 'marketing' and v_body !~* 'stop' then raise exception 'SMS_NEEDS_STOP'; end if;$o2$,
-     $n2$  if t.channel = 'sms' and not public.zella_sms_has_stop_line(v_body, t.locale) then raise exception 'SMS_NEEDS_STOP'; end if;   -- every purpose (D-245)$n2$))),
-  ('public.zella_admin_template_create(text,text,uuid,text,text,text,text)', array['f28fd02113f908cd6f5fee54f274ca19'], array['acc0febe6783488d8c1c98f7cda8efde'],
+     $n2$  -- a text without the stop line is saved as typed; the exact line is added when it is sent (owner D-250, COM-7)$n2$))),
+  ('public.zella_admin_template_create(text,text,uuid,text,text,text,text)', array['f28fd02113f908cd6f5fee54f274ca19'], array['4b0fa53fa6abe9521dfcb839884b272b'],
    jsonb_build_array(jsonb_build_array($o3$  if p_channel = 'sms' and base.purpose = 'marketing' and v_body !~* 'stop' then raise exception 'SMS_NEEDS_STOP'; end if;$o3$,
-     $n3$  if p_channel = 'sms' and not public.zella_sms_has_stop_line(v_body, v_locale) then raise exception 'SMS_NEEDS_STOP'; end if;   -- every purpose (D-245)$n3$))),
+     $n3$  -- a text without the stop line is saved as typed; the exact line is added when it is sent (owner D-250, COM-7)$n3$))),
   ('public.zella_inbox_reply(uuid,text,text)', array['8b59e8f3657afdc7097cffd4a2bd5932'], array['e36f0ac2ac223470a06e087c9e929cf4'],
    jsonb_build_array(
      jsonb_build_array($o4$declare c public.conversations; p public.customers; v_biz public.businesses; v_msg uuid;$o4$,
@@ -187,18 +191,19 @@ begin
     raise exception 'VERSION_MISMATCH: zella_contact_key is missing or not sql/zella_contact_key.sql''s (apply that file first)';
   end if;
   if (to_regprocedure('public.zella_sms_finish(text,boolean)') is not null and md5(pg_get_functiondef(to_regprocedure('public.zella_sms_finish(text,boolean)'))) <> '3b4a12af20c6181d5fdbcff511d0d4de')
-     or (to_regprocedure('public.zella_sms_log_body(text)') is not null and md5(pg_get_functiondef(to_regprocedure('public.zella_sms_log_body(text)'))) <> '1dbefd7b4c157fc224baacbe542e3f7c')
+     or (to_regprocedure('public.zella_sms_log_body(text)') is not null and md5(pg_get_functiondef(to_regprocedure('public.zella_sms_log_body(text)'))) <> 'ad22144667a95c5388883ec4084af2fd')
      or (to_regprocedure('public.zella_sms_stop_line_key(uuid,text)') is not null and md5(pg_get_functiondef(to_regprocedure('public.zella_sms_stop_line_key(uuid,text)'))) <> '2250885d191adc68daeb784d0546e75a')
-     or (to_regprocedure('public.zella_sms_stop_line_release_trg()') is not null and md5(pg_get_functiondef(to_regprocedure('public.zella_sms_stop_line_release_trg()'))) <> '9e7cb4126880b05b2c941b8d23111b61')
+     or (to_regprocedure('public.zella_sms_stop_line_release_trg()') is not null and md5(pg_get_functiondef(to_regprocedure('public.zella_sms_stop_line_release_trg()'))) <> '702514cb8f6ea4b41db82c7a71f4683d')
      or exists (select 1 from pg_trigger g where g.tgrelid = 'public.sms_messages'::regclass and g.tgname = 'zella_sms_stop_line_release'
                   and md5(replace(pg_get_triggerdef(g.oid), 'EXECUTE FUNCTION public.', 'EXECUTE FUNCTION ')) is distinct from '9589a51a560e01870945f6a85acc6b84')
-     or (to_regprocedure('public.zella_sms_stop_last(text)') is not null and md5(pg_get_functiondef(to_regprocedure('public.zella_sms_stop_last(text)'))) <> '97ec6606b5f791d7a8ba5615dee23b5a')
+     or (to_regprocedure('public.zella_sms_stop_last(text)') is not null and md5(pg_get_functiondef(to_regprocedure('public.zella_sms_stop_last(text)'))) <> '90cf06b0a34ab77c17eef1bce875e965')
      or (to_regprocedure('public.zella_sms_code_before_stop(text)') is not null and md5(pg_get_functiondef(to_regprocedure('public.zella_sms_code_before_stop(text)'))) <> 'f58604b62789867374e20805b7563f89')
-     or (to_regprocedure('public.zella_sms_stop_at(text,boolean)') is not null and md5(pg_get_functiondef(to_regprocedure('public.zella_sms_stop_at(text,boolean)'))) <> '5c7f7fdbb875bde54de37d4e462f3ddf')
-     or (to_regprocedure('public.zella_sms_has_stop_line(text,text)') is not null and md5(pg_get_functiondef(to_regprocedure('public.zella_sms_has_stop_line(text,text)'))) <> '2ad445bc32e808bbe671a6d1d7baee38')
+     -- the phrase detection an earlier build of this file made (test copies only) is not this file's (D-250)
+     or to_regprocedure('public.zella_sms_stop_at(text,boolean)') is not null
+     or (to_regprocedure('public.zella_sms_has_stop_line(text,text)') is not null and md5(pg_get_functiondef(to_regprocedure('public.zella_sms_has_stop_line(text,text)'))) <> '1ce98f139fbf1a5fd609884aaf018ac2')
      or (to_regprocedure('public.zella_sms_stop_line(text)') is not null and md5(pg_get_functiondef(to_regprocedure('public.zella_sms_stop_line(text)'))) <> '9c6de7c9ba3f4b088729f0fa3eb4455d')
-     or (to_regprocedure('public.zella_sms_fit(text)') is not null and md5(pg_get_functiondef(to_regprocedure('public.zella_sms_fit(text)'))) <> '6ed2e5cdc36916dafef4750945e369fb') then
-    raise exception 'VERSION_MISMATCH: zella_sms_stop_at, zella_sms_has_stop_line, zella_sms_stop_line or zella_sms_fit is not this file''s';
+     or (to_regprocedure('public.zella_sms_fit(text)') is not null and md5(pg_get_functiondef(to_regprocedure('public.zella_sms_fit(text)'))) <> 'a21862e4e76d301d8e5028aaeb584f02') then
+    raise exception 'VERSION_MISMATCH: a stop line helper (zella_sms_has_stop_line, zella_sms_stop_line, zella_sms_fit or another) is not this file''s';
   end if;
   -- the day table, when there, must be exactly this file's: columns (types, not null, defaults), constraints, indexes, no
   -- trigger, no policy, owned by the role running this, row security on and not forced, no grant, its comment (CodeAnt P2
@@ -224,35 +229,24 @@ begin
   end if;
 end $$;
 
--- 1. the one rule and the one wording
--- where a text holds a stop instruction: the position of each "reply|text|send STOP" (with p_spanish, "responda|
--- responde|envíe|envía|mande STOP") that is not negated. Negation is checked over the instruction's own clause, from the
--- last ". ! ? ;" or line end before it (CodeAnt P2s on #727): a whole-word "don't", "dont", "do not", "never" or "no
--- need to" (Spanish "no", "nunca") anywhere in that clause makes it not an instruction ("Don't ever reply STOP"); one in
--- an earlier sentence doesn't ("Don't worry. Reply STOP to opt out."). A comma ends the clause only after a leading
--- conditional, "if", "unless" or "when" (Spanish "si", "cuando"), whose negator is then not the instruction's
--- (coordinator's ruling on #727): "If you don't want these texts, reply STOP." counts; "Please never, ever text STOP."
--- and "No need to, reply STOP." don't. Plain SQL, no lookbehind
-create or replace function public.zella_sms_stop_at(p_body text, p_spanish boolean) returns setof integer
+-- 1. the one wording and the one rule (owner decision D-250, 7 Dec 2026, replacing detection): the line of a language,
+-- and whether a text holds it exactly, word for word, case included. Any other wording ("You must not text STOP",
+-- "Don't reply STOP", a business's own "Reply STOP to stop", the other language's line) is not the line
+create or replace function public.zella_sms_stop_line(p_locale text) returns text
 language sql immutable set search_path = '' as $f$
-  select m.pos
-    from (select case when p_spanish then '\m(responda|responde|env[ií]e|env[ií]a|mande)\s+["“'']?stop\M'
-                      else '\m(reply|text|send)\s+["“'']?stop\M' end as re,
-                 case when p_spanish then '\m(no|nunca)\M'
-                      else '\m(don''t|don’t|dont|do not|never|no need to)\M' end as neg,
-                 case when p_spanish then '^\s*(si|cuando)\M[^,]*,'
-                      else '^\s*(if|unless|when)\M[^,]*,' end as cond) r,
-         generate_series(1, coalesce(regexp_count(p_body, r.re, 1, 'i'), 0)) n,
-         lateral (select regexp_instr(p_body, r.re, 1, n, 0, 'i') as pos) m,
-         lateral (select regexp_replace(left(p_body, m.pos - 1), '^.*[.!?;\n]', '') as clause) c0,
-         lateral (select case when c0.clause ~* r.cond then substr(c0.clause, strpos(c0.clause, ',') + 1) else c0.clause end as clause) c
-   where c.clause !~* r.neg
-   order by m.pos
+  select case when lower(coalesce(p_locale, '')) like 'es%' then ' Responda STOP para cancelar.' else ' Reply STOP to opt out.' end
 $f$;
--- the last real instruction in a text, English or Spanish wording: what the fit keeps and the code sits before
+create or replace function public.zella_sms_has_stop_line(p_body text, p_locale text) returns boolean
+language sql immutable set search_path = '' as $f$
+  select coalesce(strpos(p_body, btrim(public.zella_sms_stop_line(p_locale))) > 0, false)
+$f$;
+-- where a text's last exact line starts, English or Spanish (D-250), or NULL: what the fit keeps whole and the code
+-- sentence sits before
 create or replace function public.zella_sms_stop_last(p_body text) returns integer
 language sql immutable set search_path = '' as $f$
-  select max(x) from (select public.zella_sms_stop_at(p_body, false) as x union all select public.zella_sms_stop_at(p_body, true)) s
+  select max(length(p_body) - strpos(reverse(p_body), reverse(v.l)) - length(v.l) + 2)
+    from (values (btrim(public.zella_sms_stop_line('en-US'))), (btrim(public.zella_sms_stop_line('es-US')))) v(l)
+   where strpos(p_body, v.l) > 0
 $f$;
 -- the inbox's day key for a business and a number: the shared keyed hash (zella_contact_key, owner D-249) of the
 -- business id and the full number (all its digits, a ten digit US number with its leading 1), never the number itself
@@ -263,45 +257,35 @@ language sql stable set search_path = '' as $f$
   select public.zella_contact_key(p_business_id, (select case when length(x) = 10 then '1' || x else coalesce(nullif(x, ''), trim(p_phone)) end
                                                      from regexp_replace(coalesce(p_phone, ''), '\D', '', 'g') x))
 $f$;
-create or replace function public.zella_sms_has_stop_line(p_body text, p_locale text) returns boolean
-language sql immutable set search_path = '' as $f$
-  -- a real, not negated stop instruction (CodeAnt P2 on #727): English always; Spanish too for a Spanish text
-  select coalesce(exists (select 1 from public.zella_sms_stop_at(p_body, false))
-      or (lower(coalesce(p_locale, '')) like 'es%' and exists (select 1 from public.zella_sms_stop_at(p_body, true))), false)
-$f$;
-create or replace function public.zella_sms_stop_line(p_locale text) returns text
-language sql immutable set search_path = '' as $f$
-  select case when lower(coalesce(p_locale, '')) like 'es%' then ' Responda STOP para cancelar.' else ' Reply STOP to opt out.' end
-$f$;
--- a text at most 1600 characters, its stop line never cut (CodeAnt P2 on #727). A longer text keeps its last real stop
--- instruction (zella_sms_stop_at, English or Spanish, never a negated one), from its first word to the end of its
--- sentence, wherever it sits: before a footer line, mid line or mid text. The instruction is moved to the end and the
--- rest is shortened before it, marked with three dots (plain "...", never the one character ellipsis, which is outside
--- the GSM alphabet and would make the whole text the costlier encoding, CST-1). A booking's confirmation code sentence
--- just before it (zella_code_sentence, placed there by zella_prepare_sms) moves with it: the code is how a caller proves
--- the booking (zella_caller_verification). A longer text without an instruction is cut at 1600 as before
+-- a text at most 1600 characters, its stop line never cut (CodeAnt P2 on #727). A longer text keeps its last exact line
+-- (English or Spanish, D-250) whole, wherever it sits: before a footer line, mid line or mid text. The line is moved to
+-- the end and the rest is shortened before it, marked with three dots (plain "...", never the one character ellipsis,
+-- which is outside the GSM alphabet and would make the whole text the costlier encoding, CST-1). A booking's
+-- confirmation code sentence just before it (zella_code_sentence, placed there by zella_prepare_sms) moves with it: the
+-- code is how a caller proves the booking (zella_caller_verification). A longer text without the line is cut at 1600 as
+-- before
 create or replace function public.zella_sms_fit(p_body text) returns text
 language plpgsql immutable set search_path = '' as $f$
 declare
   v_pos integer; v_instr text; v_before text; v_code text := ''; v_keep text;
+  v_en constant text := btrim(public.zella_sms_stop_line('en-US')); v_es constant text := btrim(public.zella_sms_stop_line('es-US'));
 begin
   if p_body is null or length(p_body) <= 1600 then return p_body; end if;
   v_pos := public.zella_sms_stop_last(p_body);
   if v_pos is null then return left(p_body, 1600); end if;
-  -- the instruction from its first word to the end of its sentence (at most 160 more characters, never past a line end)
-  v_instr := substring(substr(p_body, v_pos) from '(?i)^\S+\s+["“'']?stop[^\n.!?]{0,160}[.!?]?');
+  -- the exact line that starts there, whole
+  v_instr := case when substr(p_body, v_pos, length(v_en)) = v_en then v_en else v_es end;
   v_before := rtrim(left(p_body, v_pos - 1));
   if right(v_before, 33) ~* '^Your confirmation code is [A-HJKMNP-Z2-9]{6}\.' then
     v_code := right(v_before, 33) || ' ';
     v_before := rtrim(left(v_before, length(v_before) - 33));
   end if;
   v_keep := ' ' || v_code || v_instr;
-  if length(v_keep) > 300 then return left(p_body, 1600); end if;
   return left(v_before || substr(p_body, v_pos + length(v_instr)), 1597 - length(v_keep)) || '...' || v_keep;
 end $f$;
--- a booking's confirmation code sentence moved to sit right before the text's last real instruction, whatever its
--- wording (CodeAnt P2 on #727; zella_prepare_sms used to place it before a literal " Reply STOP" only, else at the end,
--- where the fit could cut it). A text without a code sentence or without an instruction is returned as it is
+-- a booking's confirmation code sentence moved to sit right before the text's last exact line (D-250; CodeAnt P2 on
+-- #727; zella_prepare_sms places it before the first literal " Reply STOP" only, else at the end, where the fit could
+-- cut it). A text without a code sentence or without the line is returned as it is
 create or replace function public.zella_sms_code_before_stop(p_body text) returns text
 language plpgsql immutable set search_path = '' as $f$
 declare v_code text; v_rest text; v_pos integer;
@@ -315,28 +299,27 @@ begin
               else rtrim(left(v_rest, v_pos - 1)) || ' ' || v_code || ' ' || substr(v_rest, v_pos) end;
 end $f$;
 -- the one way a text is finished for sending or preview (CodeAnt P2 on #727; ARC-7): rendered first (by the caller),
--- then a confirmation code sentence the caller added moved right before the real instruction, then fitted to 1600
+-- then a confirmation code sentence the caller added moved right before the exact line (D-250), then fitted to 1600
 -- characters. Fitting after rendering means a placeholder is never cut in half
 create or replace function public.zella_sms_finish(p_body text, p_code_added boolean) returns text
 language sql immutable set search_path = '' as $f$
   select public.zella_sms_fit(case when p_code_added then public.zella_sms_code_before_stop(p_body) else p_body end)
 $f$;
--- the outbound log is the last database step before the provider: a customer text without a real stop instruction is
--- refused there (SMS_NEEDS_STOP; CodeAnt P2 on #727), whatever the caller. Its callers (the reminder, automation and
+-- the outbound log is the last database step before the provider: a customer text without the exact line (English or
+-- Spanish, D-250) is refused there (SMS_NEEDS_STOP; CodeAnt P2 on #727), whatever the caller. Its callers (the reminder, automation and
 -- follow-up text workers) all send zella_prepare_sms's text, which always has the line, and send their own copy of it,
 -- so the log refuses rather than adds: a logged text never differs from the one sent. Typed inbox replies (D-245's
 -- once-a-day exception) and member alerts never come through here
 create or replace function public.zella_sms_log_body(p_body text) returns text
 language plpgsql immutable set search_path = '' as $f$
 begin
-  if not public.zella_sms_has_stop_line(p_body, 'es') then   -- English or Spanish wording
-    raise exception 'SMS_NEEDS_STOP: a customer text is logged for sending only with a stop instruction';
+  if not (public.zella_sms_has_stop_line(p_body, 'en-US') or public.zella_sms_has_stop_line(p_body, 'es-US')) then   -- either language's exact line
+    raise exception 'SMS_NEEDS_STOP: a customer text is logged for sending only with the exact stop line';
   end if;
   return public.zella_sms_fit(p_body);
 end $f$;
 revoke all on function public.zella_sms_finish(text, boolean) from public, anon, authenticated, service_role;
 revoke all on function public.zella_sms_log_body(text) from public, anon, authenticated, service_role;
-revoke all on function public.zella_sms_stop_at(text, boolean) from public, anon, authenticated, service_role;
 revoke all on function public.zella_sms_stop_line_key(uuid, text) from public, anon, authenticated, service_role;
 revoke all on function public.zella_sms_stop_last(text) from public, anon, authenticated, service_role;
 revoke all on function public.zella_sms_code_before_stop(text) from public, anon, authenticated, service_role;
@@ -404,7 +387,7 @@ create or replace function public.zella_sms_stop_line_release_trg() returns trig
 language plpgsql security definer set search_path = public as $f$
 begin
   if tg_op = 'UPDATE' and old.status is not distinct from new.status then return null; end if;
-  if not public.zella_sms_has_stop_line(new.message_body, 'es') then return null; end if;   -- English or Spanish wording
+  if not (public.zella_sms_has_stop_line(new.message_body, 'en-US') or public.zella_sms_has_stop_line(new.message_body, 'es-US')) then return null; end if;   -- either language's exact line
   -- only the reply that reserved the day (CodeAnt P2 on #727, ruling (a)), matched by its business and message alone:
   -- no key is read here (COM-7, coordinator's ruling), so a secret changed since the reply still releases its day
   delete from public.zella_sms_stop_line_days d

@@ -1256,13 +1256,16 @@ needs the owner's approval on its own, with a backup before and proof after (`NN
    from `zella_function_archive` (that definition writes the model ids in its body again). It refuses if the function
    changed since.
 
-## Every text says how to stop (owner decision D-245, 6 Dec 2026)
+## Every text says how to stop (owner decisions D-245, 6 Dec 2026, and D-250, 7 Dec 2026)
 
-`sql/zella_sms_stop_line.sql` is built, not applied. It changes no row when applied. Afterwards a text template can't
-be saved without a stop instruction, a text template on file without one is sent with " Reply STOP to opt out." (or
-the Spanish line) added, and a typed inbox reply carries the line once a day per number (the day row names the reply
-that reserved it, and only that reply failing releases the day). It needs the owner's approval
-(`NN-4`), with a backup of the six functions' definitions before (its archive keeps them too) and proof after.
+`sql/zella_sms_stop_line.sql` is built, not applied. It changes no row when applied. Only our exact standard line
+counts, per language, word for word (D-250): " Reply STOP to opt out." or " Responda STOP para cancelar.". Afterwards
+a text template is still saved without it (saves are never refused for it, and the admin functions' earlier
+marketing-only `SMS_NEEDS_STOP` refusal is gone), a text without the exact line is sent and previewed with it added,
+one that has it never gets a second, and a typed inbox reply carries the line once a day per number (the day row names
+the reply that reserved it, and only that reply failing releases the day). The outbound log refuses a customer text
+without the exact line (`SMS_NEEDS_STOP`). It needs the owner's approval (`NN-4`), with a backup of the eight
+functions' definitions before (its archive keeps them too) and proof after.
 
 0. Owner step before applying (owner decision D-249, 7 Dec 2026): the inbox's once-a-day record keeps a keyed hash of
    the business and the number, keyed with one vault secret, `zella_contact_hash_key`, shared with #726's held lead key.
@@ -1295,10 +1298,10 @@ that reserved it, and only that reply failing releases the day). It needs the ow
    `drop index concurrently if exists public.sms_messages_business_id_id_key;` (only while no constraint uses it, that
    is, before the file is applied; after it, the file's rollback drops the key and its index). Either way the file
    records that it added the key, and its rollback drops the key (and its index) only in that case.
-1. Order: `sql/zella_contact_key.sql` first (step 0; this file stops with `VERSION_MISMATCH` without it). It accepts production's five template and inbox functions only, and no other built file changes them. It
+1. Order: `sql/zella_contact_key.sql` first (step 0; this file stops with `VERSION_MISMATCH` without it). It accepts production's six template, preview and inbox functions only, and no other built file changes them. It
    edits `zella_prepare_sms` once (the rendered text it returns for sending goes through `zella_sms_fit`, so the
    variables and the confirmation code sentence can't push the stop line off, and a code sentence it added is moved
-   right before the real instruction, whatever its wording; the coordinator and CodeAnt on #727): production's
+   right before the exact line, D-250; the coordinator and CodeAnt on #727): production's
    version, `zella_live_switches.sql`'s, `zella_contact_window.sql`'s or `zella_texting_sender.sql`'s (and so
    `zella_texting_range_guard.sql`'s, which leaves it as it is), so it goes after all of them (tested on each). Those
    files guard `zella_prepare_sms` against the versions before them only: applied after this file they refuse
@@ -1309,37 +1312,42 @@ that reserved it, and only that reply failing releases the day). It needs the ow
    keeps the stop line, CodeAnt on #727): production's version, `zella_texting_sender.sql`'s or
    `zella_texting_range_guard.sql`'s, so it goes after those two in `docs/admin/deploy-order.txt` (tested on each).
    With the failed payment stop (#676) either order works (tested).
-2. The estimate uses the runtime rule itself, `zella_sms_has_stop_line(body, locale)`, so it matches what is sent exactly
-   (negated wording such as "Don't reply STOP" counts as missing; Spanish templates are judged in Spanish; CodeAnt on
-   #727). The function exists only once this file is applied, so run these right after step 3, read only, before
+2. The estimate calls the runtime rule itself, `zella_sms_has_stop_line(body, locale)` and `zella_sms_stop_line(locale)`,
+   so it matches what is sent exactly (D-250: any wording but the exact line of the template's own language counts as
+   missing, such as "Don't reply STOP", "Reply STOP to stop" or an English line on a Spanish template; CodeAnt on
+   #727). The functions exist only once this file is applied, so run these right after step 3, read only, before
    texting goes live (applying changes no row): how many active text templates lack the line (the send-time line covers
    them; nothing is rewritten): `select purpose, count(*) from public.message_templates where channel = 'sms' and status
    = 'active' and not public.zella_sms_has_stop_line(body, locale) group by purpose;`.
-   Cost (CST-1, BIL-9): the line adds 23 characters (30 in Spanish), which can push a text from one segment to two.
+   Cost (CST-1, BIL-9): the line adds 23 characters (29 in Spanish), which can push a text from one segment to two.
    Count those, read only: `select count(*) from public.message_templates where channel = 'sms' and status = 'active'
    and not public.zella_sms_has_stop_line(body, locale) and ((body ~ '^[ -~]*$' and length(body) <= 160
    and length(body || public.zella_sms_stop_line(locale)) > 160) or (body !~ '^[ -~]*$' and length(body) <= 70
    and length(body || public.zella_sms_stop_line(locale)) > 70));` (printable ASCII stands in for the GSM-7 alphabet;
-   accents, as in Spanish, make a text use 70-character segments). Show the owner the number before go-live. A scan of
-   the seed files in `sql/` finds about 58 of 75 text bodies without one (history copies included).
-3. Apply at read committed. Verify: `select public.zella_sms_has_stop_line('Reply STOP to opt out.', 'en-US')` is true.
+   accents, as in Spanish, make a text use 70-character segments). Show the owner the number before go-live. (The
+   isolated copy holds no text templates, so there is no count from tests; the earlier seed-file figure was made under
+   the old detection and is withdrawn.)
+3. Apply at read committed. Verify: `select public.zella_sms_has_stop_line('Reply STOP to opt out.', 'en-US') and not
+   public.zella_sms_has_stop_line('You must not text STOP.', 'en-US');` is true.
    After it, a business saving a text over 1600 characters gets `BODY_LENGTH`, and a typed inbox reply over 1600, or
    that would pass 1600 with the line, gets `MESSAGE_TOO_LONG`, and a text over 1600 is shortened before its stop line with three plain
-   dots ("...", inside the GSM alphabet, so it never forces the costlier encoding), its last stop instruction kept
+   dots ("...", inside the GSM alphabet, so it never forces the costlier encoding), its last exact line kept whole
    wherever it sat (before a footer, mid line or mid text) and moved to the end, a booking's confirmation code sentence
-   kept with it (the screens show the raw code until a message is designed, D-227).
+   kept with it (the screens show the raw code until a message is designed, D-227). No screen words change: the admin
+   app's message for `SMS_NEEDS_STOP` (`web/src/admin/adminOps.jsx`) stays as it is and is no longer reached from a
+   template save.
 4. Rollback if needed: `sql/rollback/run.sh sql/rollback/zella_sms_stop_line_rollback.sql ...` (exact; refuses
    `ROLLBACK_DRIFT` on any drift). Templates saved meanwhile stay. It keeps `zella_contact_key`. To remove that too, once nothing else
    uses it (#726 rolled back or never applied): `sql/rollback/run.sh sql/rollback/zella_contact_key_rollback.sql ...`
    (refuses `HELPER_IN_USE` while a function calls it; drops it only if `sql/zella_contact_key.sql` created it). The
    vault secret stays; removing it is the owner's own step.
 5. Postgres 17: the md5s were built on the isolated Postgres 16; apply once on an isolated 17 copy before the deploy
-   window (never production). `zella_sms_stop_at` (which `zella_sms_has_stop_line` and `zella_sms_fit` use) needs `regexp_count`
-   and `regexp_instr` (Postgres 15 or later); it uses no lookbehind. Check there that `tests/sms_stop_line/behavior.sql`
-   passes too, including the negated and footer cases.
+   window (never production). The phrase detection (`zella_sms_stop_at`, with `regexp_count` and `regexp_instr`) is gone
+   (D-250); the rule and the fit use only `strpos`, `reverse` and `btrim`. Check there that
+   `tests/sms_stop_line/behavior.sql` passes too, including the exact-line and footer cases.
 6. Never apply `sql/zella_sms_sender.sql` after this file. It is history from before the schema baseline
    (`docs/admin/before-baseline.txt`; its effect is already in production) and replaces `zella_log_outbound_sms` in
-   full, without a version check: run again, it would remove this file's stop-line refusal (`SMS_NEEDS_STOP`) and fit
+   full, without a version check: run again, it would remove this file's exact-line refusal (`SMS_NEEDS_STOP`) and fit
    at the log.
 
 ## Dispatch destination (tenant isolation finding F-05; owner, 5 Dec 2026)

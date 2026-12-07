@@ -1022,22 +1022,27 @@ opt-out cannot stop is one already past the dispatch boundary when it arrived (R
 - **REQ-MSG-03** Templates are versioned per business, with industry defaults. Placeholders are typed; a missing
   value blocks the message.
 - **REQ-MSG-04** Every message identifies the business and says how to stop (SMS) or unsubscribe (marketing email).
-  For texts this is enforced twice (owner, D-245, 6 Dec 2026; `sql/zella_sms_stop_line.sql`): one rule,
-  `zella_sms_has_stop_line(body, locale)` ("Reply STOP", or "Responda STOP" in Spanish; never a negated one such as "Don't reply STOP"), refuses any text template
-  saved without it (`SMS_NEEDS_STOP`, every purpose, by a business or a Zella Voice admin); and where every template
-  text is read for sending (`zella_resolve_template`) a template on file without it gets `zella_sms_stop_line(locale)`
-  added. A typed inbox reply gets the line at most once per business, number and the business's local day, in the
-  business's language (`zella_sms_stop_line_days`, race-free; the day row names the reply that reserved it (a foreign key with `business_id` to a unique key
-  `sms_messages (business_id, id)`, `TEN-5`), and only that reply, if it doesn't go out (failed, blocked, a
-  dry run, any status but queued, sent or delivered), releases the day, so the next reply carries the line; a later reply
-  that carried the line itself and failed releases nothing; it keeps only a keyed hash of the business id and the number, never a plain hash a
-  guess could reverse: `zella_contact_key`, an HMAC-SHA256 keyed with the vault secret `zella_contact_hash_key` that the
-  owner enters before applying (owner, D-249, 7 Dec 2026; `sql/zella_contact_key.sql`, one server-only helper shared with
-  #726's held lead key, ARC-7); with no key every typed reply carries the line and no day is written,
-  and days older than two are purged on the business's next write). Member alert texts are exempt. A text is at most
-  1600 characters and the line is never cut: `zella_sms_fit` keeps a longer text's last stop instruction wherever it sits
-  (with a confirmation code sentence just before it), moves it to the end and shortens the rest with three plain dots, where a template is read, where the rendered text
-  is prepared (`zella_prepare_sms`) and where it is logged; longer saves and typed replies are refused.
+  For texts (owner, D-245, 6 Dec 2026, and D-250, 7 Dec 2026; `sql/zella_sms_stop_line.sql`): only our exact standard
+  line counts, per language, word for word: `zella_sms_stop_line(locale)` (" Reply STOP to opt out." or " Responda STOP
+  para cancelar."), and `zella_sms_has_stop_line(body, locale)` is true only when the text holds that exact line of its
+  own language. Any other wording ("You must not text STOP", "Don't reply STOP", a business's own "Reply STOP to stop",
+  the other language's line) is not the line; there is no phrase detection. Template saves are never refused for a
+  missing line (the admin functions' earlier marketing-only `SMS_NEEDS_STOP` refusal is removed); where every template
+  text is read for sending and previewed (`zella_resolve_template`) a text without the exact line gets it added, and one
+  with it never gets a second. The outbound log (`zella_log_outbound_sms`) refuses a customer text without the exact
+  line of either language (`SMS_NEEDS_STOP`). A typed inbox reply gets the line at most once per business, number and
+  the business's local day, in the business's language (`zella_sms_stop_line_days`, race-free; the day row names the
+  reply that reserved it (a foreign key with `business_id` to a unique key `sms_messages (business_id, id)`, `TEN-5`),
+  and only that reply, if it doesn't go out (failed, blocked, a dry run, any status but queued, sent or delivered),
+  releases the day, so the next reply carries the line; a later reply that carried the line itself and failed releases
+  nothing; it keeps only a keyed hash of the business id and the number, never a plain hash a guess could reverse:
+  `zella_contact_key`, an HMAC-SHA256 keyed with the vault secret `zella_contact_hash_key` that the owner enters before
+  applying (owner, D-249, 7 Dec 2026; `sql/zella_contact_key.sql`, one server-only helper shared with #726's held lead
+  key, ARC-7); with no key every typed reply carries the line and no day is written, and days older than two are purged
+  on the business's next write). Member alert texts are exempt. A text is at most 1600 characters and the line is never
+  cut: `zella_sms_fit` keeps a longer text's last exact line whole wherever it sits (with a confirmation code sentence
+  just before it), moves it to the end and shortens the rest with three plain dots, where the rendered text is prepared
+  (`zella_prepare_sms`), previewed and logged; longer saves and typed replies are refused.
 - **REQ-MSG-05** Outbound call scripts are approved guidance per business and purpose, not free-form prompts. The
   AI follows the business's script.
 - **REQ-MSG-06 Protected template content.**
@@ -3821,6 +3826,14 @@ The full log, with every decision from D-1, is `docs/DECISIONS.md`.
 | ID | Decision | Applied in |
 |---|---|---|
 | D-121 | **A checkout that never reached Stripe no longer holds the plan.** billing-api reserves a checkout as "preparing" before it checks the owner's agreement; when it refuses then (a consent mismatch) or the request stops, the reservation is released (failed), and a sweep releases "preparing" checkouts older than an hour that sent nothing to Stripe. Anything that may have reached Stripe (a session command tried, a session id, a setup command still in flight) keeps the hold (option B; its own billing pull request, not the plan step's). A checkout another request of the business may be continuing is kept too: each billing-api start holds its business first (`billing_checkout_holds`, 15 minutes, dropped when the request ends) and a release keeps the checkout while another live hold is left (CodeAnt on #604) | `sql/zella_checkout_never_sent.sql`, billing-api, the billing worker |
+
+### 23.1h Decided by the owner (6 and 7 Dec 2026, every text says how to stop)
+
+| ID | Decision | Applied in |
+|---|---|---|
+| D-245 | Every text says how to stop, "fix both ways": the stop line is added where a text is read for sending, and a typed inbox reply carries it at most once per business, number and the business's local day. | `sql/zella_sms_stop_line.sql`, REQ-MSG-04, `COM-7` |
+| D-249 | The inbox's once-a-day record keeps a keyed hash (HMAC-SHA256 with the vault secret `zella_contact_hash_key`) of the business id and the number, never the number or a plain hash; with no key every typed reply carries the line. | `sql/zella_contact_key.sql`, REQ-MSG-04, `PRV-4` |
+| D-250 | Only our exact standard stop line counts, per language, word for word (" Reply STOP to opt out.", " Responda STOP para cancelar."); it replaces detecting stop wording. A text without it gets the line added at send time and in the preview; one with it never gets a second. Template saves are no longer refused for a missing line; the outbound log refuses a customer text without it. | `sql/zella_sms_stop_line.sql`, REQ-MSG-04, `COM-7`, `NN-8` |
 
 ### 23.3 Rulebook alignment
 

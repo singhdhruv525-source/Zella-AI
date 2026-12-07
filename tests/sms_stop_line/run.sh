@@ -38,7 +38,7 @@ acl="select string_agg(p.proname || ':' || coalesce(p.proacl::text, '') || ':' |
 
 fresh "$DB" || exit 1
 before=$(fp "$DB"); before_acl=$(q "$DB" "$acl")
-case "$(behavior "$DB")" in *ERROR*|*FAILED*) ok "the behavior fails on production as it is (a text template saves without a stop line)";; *) bad "the behavior didn't fail without the file";; esac
+case "$(behavior "$DB")" in *ERROR*|*FAILED*) ok "the behavior fails on production as it is (no exact stop line rule)";; *) bad "the behavior didn't fail without the file";; esac
 # the day key needs the shared keyed hash (owner D-249): without it this file stops, changing nothing
 [ "$(err "$DB" "$M")" = "VERSION_MISMATCH" ] && [ "$(fp "$DB")" = "$before" ] && ok "without sql/zella_contact_key.sql this file stops (VERSION_MISMATCH), changing nothing" || bad "file without the helper: $(err "$DB" "$M")"
 [ "$("${P[@]}" -d "$DB" -c 'set default_transaction_isolation = serializable' -f "$H" 2>&1 | sed -nE 's/^.*ERROR: +([A-Z_]+):.*/\1/p' | head -1)" = "ISOLATION_REQUIRED" ] \
@@ -54,7 +54,7 @@ after=$(fp "$DB")
 [ "$(err "$DB" "$M")" = "" ] && [ "$(fp "$DB")" = "$after" ] && ok "applies twice; the second run changes nothing (DB-2)" || bad "second apply"
 [ "$(q "$DB" "$acl")" = "$before_acl" ] && ok "grants and owners of the five functions unchanged" || bad "grants changed"
 [ "$(q "$DB" "select bool_or(has_function_privilege(r, f, 'execute')) or bool_or(has_table_privilege(r, 'public.zella_sms_stop_line_days', 'select'))
-        from unnest(array['anon', 'authenticated', 'service_role']) r, unnest(array['public.zella_sms_has_stop_line(text,text)', 'public.zella_sms_stop_line(text)', 'public.zella_sms_fit(text)', 'public.zella_sms_stop_at(text,boolean)', 'public.zella_sms_stop_last(text)', 'public.zella_sms_code_before_stop(text)', 'public.zella_sms_stop_line_key(uuid,text)', 'public.zella_sms_stop_line_release_trg()', 'public.zella_sms_finish(text,boolean)', 'public.zella_sms_log_body(text)', 'public.zella_contact_key(uuid,text)']) f")" = f ] \
+        from unnest(array['anon', 'authenticated', 'service_role']) r, unnest(array['public.zella_sms_has_stop_line(text,text)', 'public.zella_sms_stop_line(text)', 'public.zella_sms_fit(text)', 'public.zella_sms_stop_last(text)', 'public.zella_sms_code_before_stop(text)', 'public.zella_sms_stop_line_key(uuid,text)', 'public.zella_sms_stop_line_release_trg()', 'public.zella_sms_finish(text,boolean)', 'public.zella_sms_log_body(text)', 'public.zella_contact_key(uuid,text)']) f")" = f ] \
   && [ "$(q "$DB" "select relrowsecurity from pg_class where oid = 'public.zella_sms_stop_line_days'::regclass")" = t ] \
   && ok "the new functions and table are server only" || bad "new grants"
 case "$(behavior "$DB")" in "ALL PASSED") ok "behavior: $("${P[@]}" -d "$DB" -f "$HERE/behavior.sql" 2>&1 | grep -c '^PASS ') checks pass";; *) bad "behavior: $(behavior "$DB")";; esac
