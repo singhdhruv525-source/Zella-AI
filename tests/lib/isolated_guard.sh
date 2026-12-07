@@ -114,6 +114,10 @@ zella_drop_own_template() { # host port name
 # one already exists, records the OID of every database it makes (zella_own_db_create, or zella_own_db_track for one a
 # tool made for it), and at the end drops only a database that still has a recorded OID under that name
 # (zella_own_db_cleanup). A database of the same name that is not the one it made survives.
+# the installation's own psql (pg_config --bindir), never a stand-in first on the caller's PATH: what a script uses to
+# record and check the databases it makes, so a caller's shim can't make it lose track of them (the backend specialist
+# on #288). Falls back to the psql on PATH only where pg_config is missing
+zella_trusted_psql() { local b; b=$(pg_config --bindir 2> /dev/null); if [ -n "$b" ] && [ -x "$b/psql" ]; then printf '%s' "$b/psql"; else command -v psql; fi; }
 zella_run_id() { printf '%s' "$$:$RANDOM:$(date +%s%N)" | md5sum | cut -c1-8; }
 ZELLA_OWN_DBS=${ZELLA_OWN_DBS:-}
 zella_own_db_absent() { # host port name...: refuses if any of the names already exists (never dropped to make room)

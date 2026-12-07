@@ -27,6 +27,9 @@ P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1)
 DB="${1:?usage: build_live.sh <db> [--until <migration>]}"; UNTIL=""
 [ "${2:-}" = "--until" ] && UNTIL="${3:?--until needs a migration name}"
 . "$REPO/tests/lib/isolated_guard.sh"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB" || exit 1
+# every psql call of this script, its own records and checks included, goes to the installation's own psql, never a
+# stand-in on the caller's PATH (the backend specialist on #288): it never loses track of a database it made
+P=("$(zella_trusted_psql)" -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1)
 TPL=${ZPG_TEMPLATE:-zlive}; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$TPL" || exit 1
 # the way through is never silent: a shell that left it exported shows it in every build's log (senior review on #288)
 if [ "${ZPG_BUILD_TEMPLATE:-}" = 1 ]; then echo "build_live: WARNING ZPG_BUILD_TEMPLATE=1: building the template itself on purpose ($TPL)" >&2
