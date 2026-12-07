@@ -75,10 +75,10 @@ too. They stack in one order, each step with its own approval (`NN-4`, `DEC-1`):
    message only both hold) and the files above it see one version. Its rollback puts back the version it found
    (archived, md5 checked against its pair) and refuses (`ROLLBACK_DRIFT`) when #727 was applied on top of it; #727's
    rollback refuses while live switches sits on top. Tests: `tests/live_switches/after_stop_line.sh`.
-   With #727 first, the steps after this one need their rebuilt files (owner decision D-258; CodeAnt on #730): main's
-   `sql/zella_contact_window.sql` accepts only live switches' `d4d29b8c` and refuses `4724dbb5` (`VERSION_MISMATCH`,
-   nothing changed), and main's `sql/zella_texting_sender.sql` and `sql/zella_texting_range_guard.sql` likewise refuse
-   #727's versions. So merge #730, #731 (contact window), #732 (texting sender) and #736 (range guard) before applying
+   With #727 first, the steps after this one need their rebuilt files (owner decision D-258; CodeAnt on #730): before
+   #731, #732 and #736 merge, main's `sql/zella_contact_window.sql` accepts only live switches' `d4d29b8c` and refuses
+   `4724dbb5` (`VERSION_MISMATCH`, nothing changed), and main's `sql/zella_texting_sender.sql` and
+   `sql/zella_texting_range_guard.sql` likewise refuse #727's versions. So merge #730, #731 (contact window), #732 (texting sender) and #736 (range guard) before applying
    any of steps 1 to 4, and apply them in this order: live switches, PR #168's files, contact window, then the texting
    files.
 2. `sql/zella_customer_timezone.sql`, `sql/zella_reminder_times.sql`, `sql/zella_usage_month.sql` (PR #168), if not
@@ -117,7 +117,8 @@ Rollback, newest first, each refusing (`ROLLBACK_DRIFT`) and changing nothing wh
    `zella_log_outbound_sms` back exactly (from `zella_function_archive`, md5 checked before and after the restore,
    refuses on drift).
 3. `sql/rollback/zella_contact_window_rollback.sql` puts live switches' version of the three functions back exactly (md5
-   checked, refuses on drift).
+   checked, refuses on drift); where it found #727's `zella_prepare_sms` or #725's `zella_create_callback`, it puts
+   that archived version back (md5 checked against its pair).
 4. `sql/rollback/zella_live_switches_rollback.sql` puts back the version it found: production's, or with #727 applied
    first (owner decision D-258) #727's `zella_prepare_sms` (`a5e0c67e`), archive md5 checked against its pair. Its
    trigger drop on `platform_settings` waits at most 300 ms, so voice-path reads are never held longer: if the table is
