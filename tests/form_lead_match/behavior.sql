@@ -1068,7 +1068,7 @@ select pg_temp.check((select count(*) = 1 from public.duplicate_reviews where cu
                      'Meta: the same email on file twice with different phones is one lead and one review; the second is a duplicate');
 -- the keyed hashes are kept only as long as they are needed (PRV-1, D-248; owner ruling on #726): a lead's key,
 -- phone_key and email_key are released after the 10-minute window, when a later submission with either detail comes in,
--- and as soon as its review is resolved; within the window the retry still matches (above)
+-- and as soon as its review is merged; within the window the retry still matches (above)
 insert into public.customers (id, business_id, first_name, last_name, phone, email) values
   ('0f100000-0000-0000-0000-0000000002e1', '0f100000-0000-0000-0000-0000000000a3', 'Ola', 'File', '+15555550901', null),
   ('0f100000-0000-0000-0000-0000000002e2', '0f100000-0000-0000-0000-0000000000a3', 'Pat', 'File', '+15555550902', null);
@@ -1092,5 +1092,38 @@ select pg_temp.check((select v #>> '{}' from got where k = 'rv1r') = 'ok' and no
                      'once its review is merged, within the window, a lead keeps no key, phone_key or email_key');
 select pg_temp.check(pg_temp.has_keys(pg_temp.lead_of('m1')),
                      'a lead kept separate keeps its keyed hashes through its window, so a retry still reuses it (option a)');
+-- the keys are released on resolution only by a merge (CodeAnt P2 on #726, owner ruling): a dismissed lead keeps them
+-- through its 10-minute window, so a retry is still the same lead; with several reviews, dismissing one of them
+-- releases nothing; after a merge the retry matches the customer the lead became
+insert into public.customers (id, business_id, first_name, last_name, phone, email) values
+  ('0f100000-0000-0000-0000-0000000002f1', '0f100000-0000-0000-0000-0000000000a3', 'Quin', 'File', '+15555550911', null),
+  ('0f100000-0000-0000-0000-0000000002f2', '0f100000-0000-0000-0000-0000000000a3', 'Rae', 'File', '+15555550912', null),
+  ('0f100000-0000-0000-0000-0000000002f3', '0f100000-0000-0000-0000-0000000000a3', 'Sol', 'File', null, 'sol@o.example'),
+  ('0f100000-0000-0000-0000-0000000002f4', '0f100000-0000-0000-0000-0000000000a3', 'Tia', 'File', '+15555550914', null);
+insert into got values ('ds1', pg_temp.meta_o('91000ds1', 'Quin Two', '+15555550911', 'quin@o.example'));
+select pg_temp.resolve((select id from public.duplicate_reviews where customer_id = '0f100000-0000-0000-0000-0000000002f1'), 'dismiss', '0f100000-0000-0000-0000-0000000000e4');
+insert into got values ('ds2', pg_temp.meta_o('91000ds2', 'Quin Two', '+15555550911', 'quin@o.example'));
+select pg_temp.check((select string_agg(status, ',') from public.duplicate_reviews where customer_id = '0f100000-0000-0000-0000-0000000002f1') = 'dismissed'
+                     and (select v ->> 'result' from got where k = 'ds2') = 'duplicate'
+                     and (select v ->> 'customer_id' from got where k = 'ds2') = (select v ->> 'customer_id' from got where k = 'ds1')
+                     and (select count(*) = 1 from public.customers c where c.business_id = '0f100000-0000-0000-0000-0000000000a3' and c.first_name = 'Quin' and c.last_name = 'Two'),
+                     'a dismissed lead keeps its keyed hashes through its window: a retry within 10 minutes is a duplicate of it (one lead)');
+insert into got values ('dt1', pg_temp.meta_o('91000dt1', 'Rae Two', '+15555550912', 'sol@o.example'));
+select pg_temp.resolve((select id from public.duplicate_reviews where customer_id = '0f100000-0000-0000-0000-0000000002f2'), 'dismiss', '0f100000-0000-0000-0000-0000000000e4');
+insert into got values ('dt2', pg_temp.meta_o('91000dt2', 'Rae Two', '+15555550912', 'sol@o.example'));
+select pg_temp.check((select string_agg(status, ',') from public.duplicate_reviews where customer_id = '0f100000-0000-0000-0000-0000000002f2') = 'dismissed'
+                     and (select string_agg(status, ',') from public.duplicate_reviews where customer_id = '0f100000-0000-0000-0000-0000000002f3') = 'open'
+                     and pg_temp.has_keys((select (v ->> 'customer_id')::uuid from got where k = 'dt1'))
+                     and (select v ->> 'result' from got where k = 'dt2') = 'duplicate'
+                     and (select count(*) = 1 from public.customers c where c.business_id = '0f100000-0000-0000-0000-0000000000a3' and c.first_name = 'Rae' and c.last_name = 'Two'),
+                     'one of a lead''s reviews dismissed while another stays open releases nothing: a retry is a duplicate of it (one lead)');
+insert into got values ('dm1', pg_temp.meta_o('91000dm1', 'Tia Two', '+15555550914', 'tia@o.example'));
+insert into got values ('dm1r', to_jsonb(pg_temp.resolve_into((select (v ->> 'customer_id')::uuid from got where k = 'dm1'), '0f100000-0000-0000-0000-0000000002f4')));
+insert into got values ('dm2', pg_temp.meta_o('91000dm2', 'Tia Two', '+15555550914', 'tia@o.example'));
+select pg_temp.check((select v #>> '{}' from got where k = 'dm1r') = 'ok'
+                     and not pg_temp.has_keys((select (v ->> 'customer_id')::uuid from got where k = 'dm1'))
+                     and (select v ->> 'result' from got where k = 'dm2') = 'duplicate'
+                     and (select v ->> 'customer_id' from got where k = 'dm2') = '0f100000-0000-0000-0000-0000000002f4',
+                     'after a merge the lead keeps no keyed hash, and a retry within the window matches the customer it was merged into');
 select 'ALL PASSED';
 rollback;

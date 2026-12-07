@@ -67,7 +67,8 @@
 --   secret, every form lead gets a random token and is never deduplicated (fails safe). On production, the index
 --   prebuild above first (docs/admin/DEPLOY_ORDER.md step 1a), so this file builds no index itself.
 -- KNOWN GAP (follow-up, owner): a form lead's keyed hashes are released when a later submission with the same details
---   comes after its 10-minute window, or when its review is merged or dismissed; with neither, they stay. No
+--   comes after its 10-minute window, or when its review is merged (only a merge releases them on resolution); with
+--   neither, they stay. No
 --   database-scheduled purge touches leads, submissions or form data yet, so none is changed here.
 -- VERIFY: tests/form_lead_match/run.sh (isolated Postgres only).
 -- ROLLBACK: sql/rollback/zella_form_lead_match_rollback.sql (exact: both functions back from the archive, the trigger
@@ -241,7 +242,7 @@ begin
   if (to_regprocedure('public.zella_form_lead_review(uuid,text,text,text,text,text,text,jsonb,jsonb)') is not null
       and md5(pg_get_functiondef(to_regprocedure('public.zella_form_lead_review(uuid,text,text,text,text,text,text,jsonb,jsonb)'))) <> '1e51da9fcb4cb03e47714d5b5602cefa')
      or (to_regprocedure('public.zella_form_consent_confirm_trg()') is not null
-      and md5(pg_get_functiondef(to_regprocedure('public.zella_form_consent_confirm_trg()'))) <> 'e5f9c24ebaaf2fed5ef088a09fcdde21')
+      and md5(pg_get_functiondef(to_regprocedure('public.zella_form_consent_confirm_trg()'))) <> '703891d6cb0ff7a48775d6bc0110577a')
      or exists (select 1 from pg_trigger where tgrelid = 'public.duplicate_reviews'::regclass and tgname = 'zella_form_consent_confirm'
                   and pg_get_triggerdef(oid) <> 'CREATE TRIGGER zella_form_consent_confirm AFTER UPDATE OF status ON public.duplicate_reviews FOR EACH ROW EXECUTE FUNCTION zella_form_consent_confirm_trg()') then
     raise exception 'VERSION_MISMATCH: zella_form_lead_review or zella_form_consent_confirm is not this file''s';
@@ -363,7 +364,7 @@ $f$;
 revoke all on function public.zella_form_detail_blocked(uuid, text, text, text, text) from public, anon, authenticated, service_role;
 
 -- a form lead keeps its keyed hashes (key, phone_key, email_key) only while they are needed (PRV-1, D-248): one release
--- step for all three (ARC-7). Given p_lead, that lead's, at once (its review was merged or dismissed). Given p_keys,
+-- step for all three (ARC-7). Given p_lead, that lead's, at once (its review was merged). Given p_keys,
 -- every lead of the business past its 10-minute window that holds any of them (a later submission with the same
 -- details). Server only. Not yet done: a lead with no later submission keeps its hashes until one comes; there is no
 -- database-scheduled purge of leads, submissions or form data to clear expired ones in, and this file adds none
@@ -525,10 +526,11 @@ begin
       raise exception 'NOT_ALLOWED';
     end if;
   end if;
-  -- merged or dismissed: the lead's keyed hashes are no longer needed (PRV-1; zella_form_lead_release_keys). A retry
-  -- after a merge is found by the customer it became; a kept-separate lead keeps them through its 10-minute window, so
-  -- a retry still reuses it (owner ruling on #726, option a)
-  if new.status in ('merged', 'dismissed') then
+  -- merged: the lead's keyed hashes are no longer needed (PRV-1; zella_form_lead_release_keys): a retry is found by
+  -- the customer it became, which carries the details. Only the merge itself releases them (CodeAnt P2 on #726, owner
+  -- ruling): a dismissed or kept-separate lead, or one review of several dismissed, keeps them through the lead's
+  -- 10-minute window, so a retry still reuses the lead; after the window a later submission releases them as usual
+  if new.status = 'merged' then
     perform public.zella_form_lead_release_keys(new.business_id, v_lead, null);
   end if;
   -- merged: the lead's other open reviews can't be merged any more, so they close with this one, audited (CodeAnt P2 on

@@ -1414,7 +1414,7 @@ Sources:
   no secret, a random token and no dedupe. A review or held lead also keeps one keyed hash per typed detail, so a retry
   that repeats only the phone or only the email within 10 minutes is the same lead. The hashes are released together
   (`zella_form_lead_release_keys`) after the window, when a later submission with the same details arrives, or when
-  the review is merged or dismissed; a scheduled purge for leads with neither is a follow-up. Each hash is found through
+  the review is merged (a dismissed or kept-separate lead keeps them through its window, so a retry still reuses it); a scheduled purge for leads with neither is a follow-up. Each hash is found through
   its own partial index on customers (`customers_form_lead_key_idx`, unique; `customers_form_lead_phone_key_idx`;
   `customers_form_lead_email_key_idx`; `SCL-1`, `DB-15`), never a scan of customers; on production they are prebuilt
   CONCURRENTLY as an owner-approved step before the file (`docs/admin/DEPLOY_ORDER.md`).
