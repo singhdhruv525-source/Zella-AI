@@ -37,7 +37,9 @@ begin
   for f in select key as sig, array(select jsonb_array_elements_text(value -> 0)) as mine, array(select jsonb_array_elements_text(value -> 1)) as prod
              from jsonb_each(pairs) loop
     p := to_regprocedure(f.sig);
-    if p is null then continue; end if;
+    -- a core function is never absent in a state this file made or found: refuse rather than drop the helpers and
+    -- commit without it, whatever the archive holds (CodeAnt on #732)
+    if p is null then raise exception 'ROLLBACK_DRIFT: % is missing; nothing changed', f.sig; end if;
     if md5(pg_get_functiondef(p)) = any (f.prod) then want := want || jsonb_build_object(f.sig, md5(pg_get_functiondef(p))); continue; end if;
     i := array_position(f.mine, md5(pg_get_functiondef(p)));
     if i is null then raise exception 'ROLLBACK_DRIFT: % has changed since this migration', f.sig; end if;

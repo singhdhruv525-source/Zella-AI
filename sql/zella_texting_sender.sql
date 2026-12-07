@@ -85,7 +85,9 @@ begin
     if to_regprocedure(f.sig) is null then raise exception 'VERSION_MISMATCH: % is missing', f.sig; end if;
     d := pg_get_functiondef(to_regprocedure(f.sig));
     if md5(d) = any (f.prior) then
-      if exists (select 1 from public.zella_function_archive where migration = 'zella_texting_sender' and signature = f.sig and definition_md5 <> md5(d)) then
+      -- an archived copy must be exactly the version found: its stored checksum and that of its own text (CodeAnt on #731)
+      if exists (select 1 from public.zella_function_archive where migration = 'zella_texting_sender' and signature = f.sig
+                   and (definition_md5 <> md5(d) or md5(definition) <> definition_md5)) then
         raise exception 'VERSION_MISMATCH: zella_function_archive holds another version of % for this file; nothing changed', f.sig;
       end if;
       insert into public.zella_function_archive (migration, signature, definition, definition_md5)

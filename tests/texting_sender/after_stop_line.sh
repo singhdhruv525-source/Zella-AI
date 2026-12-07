@@ -78,6 +78,12 @@ q "update public.zella_function_archive set definition = left(definition, length
 [ -z "$(err "$RB")" ] && [ "$(q "$THREE")" = 57a87a76/e33b6272/3a3e563f ] && [ "$(fp)" = "$B" ] \
   && ok "the rollback puts 57a87a76 and e33b6272 back exactly (structure fingerprint)" || bad "rollback: $(err "$RB") $(q "$THREE")"
 [ -z "$(err "$RB")" ] && [ "$(fp)" = "$B" ] && ok "the rollback runs twice" || bad "second rollback: $(err "$RB")"
+# an archived copy whose text no longer matches its checksum: the file refuses it, never keeps it (as #731, CodeAnt)
+q "insert into public.zella_function_archive (migration, signature, definition, definition_md5)
+   values ('zella_texting_sender', '$SIG_LO', pg_get_functiondef('$SIG_LO'::regprocedure) || ' ', md5(pg_get_functiondef('$SIG_LO'::regprocedure)))" > /dev/null
+[ "$(err "$F")" = VERSION_MISMATCH ] && [ "$(fp)" = "$B" ] && [ "$(q "$THREE")" = 57a87a76/e33b6272/3a3e563f ] \
+  && ok "an archived copy whose text no longer matches its checksum stops the file (VERSION_MISMATCH), changing nothing" || bad "tampered archive: $(err "$F") $(q "$THREE")"
+q "delete from public.zella_function_archive where migration = 'zella_texting_sender'" > /dev/null
 [ -z "$(err "$F")" ] && [ "$(fp)" = "$A" ] && ok "applies again after the rollback, same state" || bad "re-apply: $(err "$F")"
 
 # behavior on the full stack
@@ -116,4 +122,17 @@ t "business A logging a live text from business B's registered number is blocked
 t "A's refusal finished A's own claimed task as skipped" "select status || '/' || outcome from public.followup_tasks where id = '$TA'" "skipped/sender_not_business_number"
 t "business C's refusal naming B's claimed task leaves B's task in progress (TEN-3, TEN-13)" \
   "select (public.zella_log_outbound_sms('${X}d1', '${X}c4', '+15555550114', '+15555550192', 'Hello. Reply STOP to opt out.', 'ts727-test:4', 'queued', jsonb_build_object('task_id', '$TB')) ->> 'status') || '/' || (select status from public.followup_tasks where id = '$TB')" "blocked/in_progress"
+
+# a core function missing (and its archived copy too): the rollback refuses, changing nothing, rather than dropping the
+# helpers and committing with the function absent (CodeAnt on #732)
+M=${DB}_m; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$M" || exit 1
+if "${P[@]}" -d postgres -c "create database \"$M\" template \"$DB\"" > /dev/null 2>&1; then
+  made+=("$M"); o=$DB; DB=$M
+  q "delete from public.zella_function_archive where migration = 'zella_texting_sender' and signature = '$SIG_LO';
+     drop function public.zella_log_outbound_sms(uuid,uuid,text,text,text,text,text,jsonb)" > /dev/null
+  M0=$(fp)
+  [ "$(err "$RB")" = ROLLBACK_DRIFT ] && [ "$(fp)" = "$M0" ] && [ "$(q "select to_regprocedure('public.zella_text_sender(uuid)') is not null")" = t ] \
+    && ok "a missing zella_log_outbound_sms stops the rollback (ROLLBACK_DRIFT): the helpers stay, nothing changed" || bad "missing core function: $(err "$RB")"
+  DB=$o
+else bad "the copy $M could not be made (the check did not run)"; fi
 finish
