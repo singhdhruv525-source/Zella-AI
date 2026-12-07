@@ -4,7 +4,7 @@ The single source for every owner decision (D-1 onward). Each decision is record
 builds it (`docs/ARCHITECTURE.md` decisions table and §23, `docs/MEMORY.md`, `docs/PRODUCT.md` where behavior
 changes), and as a row here. A decision whose pull request is closed unmerged is not lost: it stays in this log.
 
-Last checked: 7 Dec 2026 for D-235 to D-255, 6 Dec 2026 for D-219 to D-234, and 5 Dec 2026 for the rest, against main, every remote branch and the owner's own messages. Main writes one-digit
+Last checked: 7 Dec 2026 for D-235 to D-257, 6 Dec 2026 for D-219 to D-234, and 5 Dec 2026 for the rest, against main, every remote branch and the owner's own messages. Main writes one-digit
 numbers as D-01 to D-09; they are the same decisions as D-1 to D-9 here.
 
 **How to add one:** take the next free number (check this file and every open branch first), add a row and a
@@ -274,6 +274,8 @@ Not found (no record anywhere).
 | [D-253](#d-253) | 7 Dec 2026 | Decided (not built yet) | Retire the per-business language setting built before D-251 (two parts applied: a new migration and owner approval needed) | follow-up pull request, not started |
 | [D-254](#d-254) | 7 Dec 2026 | Decided | A lead form is held when its typed details are blocked on every channel it would use, or anyone matching has do-not-contact | [#726](https://github.com/singhdhruv525-source/Zella-AI/pull/726) (open) |
 | [D-255](#d-255) | 7 Dec 2026 | Decided | The staff note when a form's callback is skipped because calls are blocked | [#726](https://github.com/singhdhruv525-source/Zella-AI/pull/726) (open) |
+| [D-256](#d-256) | 7 Dec 2026 | Decided (applied) | Deploy order A: #678, then #725, now; #235 and the emergency alert email rebuilt on #678 later | #678 and #725 applied to production 7 Dec 2026; follow-up PRs for `sql/zella_tool_policy_shared.sql` (#235) and `sql/zella_emergency_alert_email.sql` |
+| [D-257](#d-257) | 7 Dec 2026 | Decided (applied: backfill skipped) | Skip #725's one-time callback backfill while production has 0 callbacks | production had 0 callbacks at deploy; `sql/zella_callback_customer_backfill.sql` not run |
 
 ## Each decision
 
@@ -1303,6 +1305,14 @@ _(6 Dec 2026; Decided; rules: UX-9, UX-10, BRD-2; [#726](https://github.com/sing
 ### D-255
 
 **The staff note when a form's callback is skipped because calls are blocked.** When a form's callback is skipped because calls are blocked, the staff note uses professional wording: "This customer previously asked not to be called, so we have not called them." It matches D-248's style. _(7 Dec 2026; Decided; rules: UX-10, BRD-2, NN-8; [#726](https://github.com/singhdhruv525-source/Zella-AI/pull/726) (open))_
+
+### D-256
+
+**Deploy order A: #678, then #725, now.** The owner chose deploy order A: ship #678 (`sql/zella_message_caller_match.sql`) and then #725 (`sql/zella_callback_customer.sql`) now. #235 (`sql/zella_tool_policy_shared.sql`) and `sql/zella_emergency_alert_email.sql` are rebuilt on top of #678 later, in follow-up pull requests. Both files were applied to production on 7 Dec 2026, each with its own owner approval (cards 725-1 and 725-2); see `docs/admin/DEPLOY_ORDER.md` and `docs/SCHEMA_STATUS.md`. _(7 Dec 2026; Decided (applied); rules: NN-4, DEC-1, DB-14; #678 and #725 (merged), applied 7 Dec 2026)_
+
+### D-257
+
+**Skip #725's one-time callback backfill while production has 0 callbacks.** If production still has 0 callbacks right before the deploy, #725's one-time backfill (`sql/zella_callback_customer_backfill.sql`) is skipped; if any exist, the owner is asked first. At the deploy, production had 0 callbacks (checked read only at 18:31:51 UTC on 7 Dec 2026), so the backfill was skipped and nothing was run. Refines D-238. _(7 Dec 2026; Decided (applied: backfill skipped); rules: DB-5, NN-4; #725 (merged))_
 
 ## Needs a number or conflicts
 

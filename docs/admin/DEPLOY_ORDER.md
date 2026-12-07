@@ -894,7 +894,17 @@ it is).
 
 ## Phone messages from callers not recognized by caller ID (owner decision D-128, 5 Dec 2026)
 
-`sql/zella_message_caller_match.sql` is built, not applied. It changes two blocks of `zella_ai_voice` (the message
+**Done, 7 Dec 2026 (owner's approval, card 725-1; order D-256).** Steps 1 and 2 ran: the pre-check matched
+production's `923639e6` and `4fb68a46`; after the apply `zella_ai_voice` is `fa8c1422`, `zella_resolve_duplicate`
+`da85e9e8` and `zella_message_customer` `a5303149`, grants unchanged. The apply tool decoded the file's two `\u`
+escapes, so the first apply (migration log `zella_message_caller_match`, 20261207181242) made `zella_message_customer`
+`0fdaba66`; a separately approved exact fix (option A, rehearsed on an isolated copy; migration log
+`zella_message_caller_match_exact_fix`, 20261207182148) made it the file's `a5303149`. A rollback attempt in between
+timed out and took no effect (checked read only). Step 3's rollback is a working way back again; not run. Step 4 is
+not started. Lesson: scan a file for `\u` escapes before applying it through the tool, and check the md5 of every
+function a file creates.
+
+`sql/zella_message_caller_match.sql` changes two blocks of `zella_ai_voice` (the message
 action's match and its callback), one block of `zella_resolve_duplicate` (the review's tasks close on every path) and
 adds the server only function `zella_message_customer`. No edge function, workflow, web or voice
 assistant change goes with it: the `take_message` tool keeps its fields. Each step needs the owner's approval on its
@@ -1137,7 +1147,16 @@ Tests: `tests/callback_call_tenant_fk/run.sh`, `tests/security/callback_call_lin
 
 ## A callback belongs to the right customer (owner-approved fix, 6 Dec 2026; D-128)
 
-`sql/zella_callback_customer.sql` is built, not applied. It changes no row when applied; afterwards its trigger
+**Done, 7 Dec 2026 (owner's approval, card 725-2; after #678, D-256; migration log 20261207183111).** Step 1: #678 was
+applied first; the pre-check matched (`zella_create_callback` `f9221c13`, `zella_ai_voice` `fa8c1422`, 0 callbacks, 0
+calls in progress); the file had no `\u` escapes. Step 2 ran and verified: `callbacks_one_live_customer_idx` in place of
+`callbacks_one_live_idx`, `zella_create_callback` `da0bf254`, `zella_ai_voice` `cf2dacc9`, the trigger enabled, grants
+unchanged. Step 3 (rollback) not run. Step 4 (the backfill) **skipped** under D-257: production had 0 callbacks at
+18:31:51 UTC. #235 and `sql/zella_emergency_alert_email.sql` are to be rebuilt on top of #678 in follow-up pull
+requests (D-256). On production the file's guards passed (it applied), and the new index's printed text matched the string the file
+and its rollback compare against (`fa5a7602`).
+
+`sql/zella_callback_customer.sql` changes no row when applied; afterwards its trigger
 `zella_callback_combine` combines two live callbacks of one customer when a customer merge or the end-of-call link
 would make them collide. Each step needs the owner's approval (`NN-4`).
 
