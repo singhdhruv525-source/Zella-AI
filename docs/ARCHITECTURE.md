@@ -1409,7 +1409,9 @@ Sources:
   details, so the call after a merge into the phone's customer is still blocked by a do-not-call on the email's
   customer. Two submissions with the same details at once are serialized per business and details
   (`zella_form_submission_lock`, a transaction-scoped advisory lock, its key never stored), so they make one lead and
-  one recorded duplicate.
+  one recorded duplicate. A form lead's idempotency key is a keyed HMAC of the typed phone and email
+  (`zella_contact_key`, `sql/zella_contact_key.sql`, shared with #727; its secret only in the vault, owner D-249); with
+  no secret, a random token and no dedupe.
 
 ### 13.3 Outgoing call configuration (per business)
 

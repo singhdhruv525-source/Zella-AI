@@ -33,6 +33,9 @@
 -- LOCK: read committed only (ISOLATION_REQUIRED), then the zella_schema_change lock. Safe to run twice (DB-2).
 -- WHO CAN DO WHAT AFTER: unchanged; both capture functions stay service role only; the new functions are callable by
 --   nobody but the database owner.
+-- NEEDS: sql/zella_contact_key.sql first, exactly (the form leads' key helper, owner D-249, identical in #727), and its
+--   vault secret 'zella_contact_hash_key' entered by the owner; before the helper, VERSION_MISMATCH naming it. With no
+--   secret, every form lead gets a random token and is never deduplicated (fails safe).
 -- VERIFY: tests/form_lead_match/run.sh (isolated Postgres only).
 -- ROLLBACK: sql/rollback/zella_form_lead_match_rollback.sql (exact: both functions back from the archive, the trigger
 --   and the new functions dropped; leads, reviews and consents made meanwhile stay, they are the business's records).
@@ -163,6 +166,11 @@ begin
      or to_regprocedure('public.zella_notify(uuid,text,text,text,text,text,uuid,uuid)') is null then
     raise exception 'VERSION_MISMATCH: something this file needs is missing';
   end if;
+  -- the form leads' key helper (owner, D-249), exactly sql/zella_contact_key.sql's
+  if to_regprocedure('public.zella_contact_key(uuid,text)') is null
+     or md5(pg_get_functiondef(to_regprocedure('public.zella_contact_key(uuid,text)'))) <> '1672d9ff20360aff0a7a7c11d1418cfd' then
+    raise exception 'VERSION_MISMATCH: apply sql/zella_contact_key.sql first (zella_contact_key is missing or not its version)';
+  end if;
   for r in select * from zella_form_lead_versions loop
     if to_regprocedure(r.sig) is null then raise exception 'VERSION_MISMATCH: % is missing', r.sig; end if;
     d := md5(pg_get_functiondef(r.sig::regprocedure));
@@ -178,7 +186,7 @@ begin
     end if;
   end loop;
   if (to_regprocedure('public.zella_form_lead_review(uuid,text,text,text,text,text,text,jsonb,jsonb)') is not null
-      and md5(pg_get_functiondef(to_regprocedure('public.zella_form_lead_review(uuid,text,text,text,text,text,text,jsonb,jsonb)'))) <> '460fd2f62c3d2413fab7782a5bec1cb9')
+      and md5(pg_get_functiondef(to_regprocedure('public.zella_form_lead_review(uuid,text,text,text,text,text,text,jsonb,jsonb)'))) <> 'bd33c1be59dacafe42293db3476d7835')
      or (to_regprocedure('public.zella_form_consent_confirm_trg()') is not null
       and md5(pg_get_functiondef(to_regprocedure('public.zella_form_consent_confirm_trg()'))) <> 'ceda164f56f139b8bf940a54eb626b5c')
      or exists (select 1 from pg_trigger where tgrelid = 'public.duplicate_reviews'::regclass and tgname = 'zella_form_consent_confirm'
@@ -286,15 +294,21 @@ begin
     if not v_held then return null; end if;
   end if;
   -- the same details again within 10 minutes are a duplicate of the lead the first made, whatever became of its review:
-  -- the lead carries an idempotency key (a business-salted hash of the normalized phone and email), unique per business
+  -- the lead carries an idempotency key (a keyed hash of the normalized phone and email, below), unique per business
   -- (customers_form_lead_key_idx; DB-8). A key older than 10 minutes is released first, so a later submission makes
   -- a lead of its own; the insert below claims the key, and a concurrent one waits for it and reuses that lead
-  -- the key is a business-salted hash of the details (pseudonymous: the same details in the same business give the
-  -- same key), never the number itself (CodeAnt P3 on #726)
-  v_key := md5(p_business_id::text || '|' || coalesce(v_digits, '') || '|' || coalesce(v_email, ''));
-  update public.customers set metadata = metadata #- '{form_lead,key}'
-   where business_id = p_business_id and (metadata -> 'form_lead') ? 'key' and (metadata -> 'form_lead') ->> 'key' = v_key   -- the key index
-     and created_at <= now() - interval '10 minutes';
+  -- the key is a keyed HMAC of the normalized phone and email (zella_contact_key, its secret only in the vault; owner,
+  -- D-249): the same details in the same business give the same key, another business a different one, and it can't
+  -- be reversed by guessing numbers. Never the number itself, never an unkeyed hash. With no secret it is NULL: the
+  -- lead gets a random token instead, so it is never deduplicated (it fails safe: a second lead, never a merged one)
+  v_key := public.zella_contact_key(p_business_id, coalesce(v_digits, '') || '|' || coalesce(v_email, ''));
+  if v_key is not null then
+    update public.customers set metadata = metadata #- '{form_lead,key}'
+     where business_id = p_business_id and (metadata -> 'form_lead') ? 'key' and (metadata -> 'form_lead') ->> 'key' = v_key   -- the key index
+       and created_at <= now() - interval '10 minutes';
+  else
+    v_key := encode(extensions.gen_random_bytes(32), 'hex');
+  end if;
 
   v_first := nullif(split_part(btrim(coalesce(p_name, '')), ' ', 1), '');
   v_last := nullif(btrim(substr(btrim(coalesce(p_name, '')), length(coalesce(v_first, '')) + 1)), '');

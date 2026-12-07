@@ -5,6 +5,8 @@
 -- is rolled back. One PASS line per check.
 \set ON_ERROR_STOP on
 begin;
+-- the form leads' key secret (owner, D-249), a made-up value in this rolled-back transaction only (SEC-4)
+select vault.create_secret('test-contact-hash-key', 'zella_contact_hash_key');
 insert into public.businesses (id, name, timezone, is_active, onboarding_status) values
   ('0f100000-0000-0000-0000-0000000000a1', 'Form Lead A', 'UTC', true, 'active'),
   ('0f100000-0000-0000-0000-0000000000a2', 'Form Lead B', 'UTC', true, 'active');
@@ -943,15 +945,15 @@ select pg_temp.check((select bool_and(r = 'ok') from gx_r)
                      and (select bool_and(called = expect and (helper is null or called = (helper is distinct from 'opted_out'))) from gx_out),
                      'the callback gate''s reading agrees with the rule (ties both ways, number only, customer only, future-dated rows) and with zella_consent_latest (ARC-7)');
 -- a held lead keeps none of the typed details (CodeAnt P3 on #726; owner, D-248 "saved the lead without their contact
--- details"): no phone or email in its metadata, no held callback, and its idempotency key is a business-salted hash,
--- never the number (pseudonymous); the same held details again within 10 minutes still reuse the lead. Website and Meta
+-- details"): no phone or email in its metadata, no held callback, and its idempotency key is a keyed hash (D-249),
+-- never the number; the same held details again within 10 minutes still reuse the lead. Website and Meta
 insert into got values ('m8', pg_temp.meta('91000081', 'Held Meta', '+15555550761', 'yes'));
 update got set v = v || jsonb_build_object('lead', (v ->> 'customer_id')::uuid) where k = 'm8';
 insert into got values ('w9b', pg_temp.web('w9b', 'Any Body', '+15555550761', null, true, 'callback_request'));
 create function pg_temp.held_clean(p_lead uuid) returns boolean language sql as $$
   select c.metadata -> 'form_lead' ->> 'held' = 'true' and not (c.metadata -> 'form_lead' ? 'callback')
          and c.metadata -> 'form_lead' ->> 'phone_digits' is null and c.metadata -> 'form_lead' ->> 'email' is null
-         and c.metadata -> 'form_lead' ->> 'key' ~ '^[0-9a-f]{32}$' and c.metadata::text !~ '5555550(742|761)'
+         and c.metadata -> 'form_lead' ->> 'key' ~ '^[0-9a-f]{64}$' and c.metadata::text !~ '5555550(742|761)'
     from public.customers c where c.id = p_lead;
 $$;
 select pg_temp.check(pg_temp.held_clean(pg_temp.lead_of('w8')) and pg_temp.held_clean(pg_temp.lead_of('w9')) and pg_temp.held_clean(pg_temp.lead_of('m8')),
@@ -1000,5 +1002,50 @@ insert into got values ('o13', pg_temp.webo('o13', 'Fresh Person', '+15555550881
 select pg_temp.check((select v ? 'submission_id' from got where k = 'o13')
                      and exists (select 1 from public.customers where business_id = '0f100000-0000-0000-0000-0000000000a3' and public.zella_digits(phone) = public.zella_digits('+15555550881')),
                      'the same details at another business are not a retry: that business gets its own customer');
+-- the form leads' key is a keyed HMAC (owner, D-249; CodeAnt P2 on #726): not the plain md5 of the details, the same for
+-- the same details in a business, different in another business; members can't read its secret or run it; with no
+-- secret, a random token and no dedupe
+insert into public.customers (id, business_id, first_name, last_name, phone) values
+  ('0f100000-0000-0000-0000-0000000002c1', '0f100000-0000-0000-0000-0000000000a3', 'Kim', 'Twin', '+15555550886'),
+  ('0f100000-0000-0000-0000-0000000002c2', '0f100000-0000-0000-0000-0000000000a1', 'Kim', 'Holder', '+15555550886'),
+  ('0f100000-0000-0000-0000-0000000002c3', '0f100000-0000-0000-0000-0000000000a1', 'Nia', 'Holder', '+15555550887');
+insert into got values ('k1', pg_temp.web('k1', 'Key Person', '+15555550886', 'keyperson@example.com', false)),
+                       ('k2', pg_temp.webo2('k2', 'Key Person', '+15555550886', 'keyperson@example.com'));
+update got set v = v || jsonb_build_object('lead', (select s.customer_id from public.lead_submissions s where s.id = (v ->> 'submission_id')::uuid)) where k in ('k1', 'k2');
+create function pg_temp.key_of(p_k text) returns text language sql as $$
+  select c.metadata -> 'form_lead' ->> 'key' from public.customers c where c.id = pg_temp.lead_of(p_k);
+$$;
+select pg_temp.check(pg_temp.key_of('k1') ~ '^[0-9a-f]{64}$'
+                     and pg_temp.key_of('k1') <> md5('0f100000-0000-0000-0000-0000000000a1|' || public.zella_digits('+15555550886') || '|keyperson@example.com'),
+                     'a form lead''s key is not the plain md5 of the business and the details');
+select pg_temp.check(pg_temp.key_of('k1') = public.zella_contact_key('0f100000-0000-0000-0000-0000000000a1', public.zella_digits('+15555550886') || '|keyperson@example.com')
+                     and pg_temp.key_of('k1') = public.zella_contact_key('0f100000-0000-0000-0000-0000000000a1', public.zella_digits('+15555550886') || '|keyperson@example.com'),
+                     'the same details in the same business give the same key (zella_contact_key)');
+select pg_temp.check(pg_temp.key_of('k2') ~ '^[0-9a-f]{64}$' and pg_temp.key_of('k2') <> pg_temp.key_of('k1'),
+                     'the same details in another business give a different key');
+create function pg_temp.member_try(p_sql text) returns text language plpgsql as $$
+begin
+  perform set_config('request.jwt.claims', json_build_object('sub', '0f100000-0000-0000-0000-0000000000e1', 'role', 'authenticated', 'aal', 'aal2')::text, true);
+  execute 'set local role authenticated';
+  execute p_sql;
+  execute 'reset role';
+  return 'allowed';
+exception when others then
+  execute 'reset role';
+  return sqlstate;
+end $$;
+select pg_temp.check(pg_temp.member_try('select decrypted_secret from vault.decrypted_secrets') = '42501'
+                     and pg_temp.member_try('select decrypted_secret from vault.decrypted_secrets where name = ''zella_contact_hash_key''') = '42501'
+                     and pg_temp.member_try('select public.zella_contact_key(''0f100000-0000-0000-0000-0000000000a1'', ''x'')') = '42501',
+                     'an owner of the business can''t read the key''s secret or run the key helper (permission denied)');
+select set_config('request.jwt.claims', '', true);
+delete from vault.secrets where name = 'zella_contact_hash_key';
+insert into got values ('k3', pg_temp.web('k3', 'No Secret', '+15555550887', 'nosecret@example.com', false)),
+                       ('k3b', pg_temp.web('k3b', 'No Secret', '+15555550887', 'nosecret@example.com', false));
+update got set v = v || jsonb_build_object('lead', (select s.customer_id from public.lead_submissions s where s.id = (v ->> 'submission_id')::uuid)) where k in ('k3', 'k3b');
+select pg_temp.check(pg_temp.lead_of('k3') is not null and pg_temp.lead_of('k3b') is not null and pg_temp.lead_of('k3') <> pg_temp.lead_of('k3b')
+                     and pg_temp.key_of('k3') ~ '^[0-9a-f]{64}$' and pg_temp.key_of('k3b') ~ '^[0-9a-f]{64}$' and pg_temp.key_of('k3') <> pg_temp.key_of('k3b')
+                     and pg_temp.key_of('k3') <> md5('0f100000-0000-0000-0000-0000000000a1|' || public.zella_digits('+15555550887') || '|nosecret@example.com'),
+                     'with no secret each lead gets a random token and is not deduplicated: the same details twice make two leads');
 select 'ALL PASSED';
 rollback;

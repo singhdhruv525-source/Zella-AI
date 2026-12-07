@@ -18,6 +18,7 @@ DB=${ZTEST_DB:-zflm_$$}
 . "$REPO/tests/lib/isolated_guard.sh"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB" || exit 1
 P=(psql -X -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1)
 M="$REPO/sql/zella_form_lead_match.sql"; R="$REPO/sql/rollback/zella_form_lead_match_rollback.sql"; MCM="$REPO/sql/zella_message_caller_match.sql"
+CK="$REPO/sql/zella_contact_key.sql"; CKR="$REPO/sql/rollback/zella_contact_key_rollback.sql"
 fails=0; passes=0; ok() { echo "PASS $*"; passes=$((passes + 1)); }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }
 made=()
 cleanup() { for d in "${made[@]}"; do "${P[@]}" -d postgres -c "drop database if exists \"$d\" with (force)" > /dev/null 2>&1; done; }
@@ -27,11 +28,18 @@ q() { "${P[@]}" -d "$1" -c "$2" 2>&1 | tail -1; }
 fp() { "${P[@]}" -d "$1" -f "$REPO/sql/live/fingerprint.sql" | md5sum; }
 behavior() { "${P[@]}" -d "$1" -f "$HERE/behavior.sql" 2>&1 | grep -E '^ALL PASSED$|FAILED|ERROR' | head -1; }
 fresh() { zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$1" || exit 1; made+=("$1"); "$REPO/tests/lib/build_live.sh" "$1" > /dev/null || { bad "build $1"; return 1; }; }
+withkey() { [ "$(err "$1" "$CK")" = "" ] || { bad "apply sql/zella_contact_key.sql on $1"; return 1; }; }
 WEB="'public.zella_capture_web_lead(text,text,text,text,text,text,jsonb,boolean,text,text,text,text)'::regprocedure"
 META="'public.zella_meta_capture_lead(uuid,jsonb,text)'::regprocedure"
 acl="select string_agg(p.proname || ':' || coalesce(p.proacl::text, '') || ':' || p.proowner::regrole::text, ',' order by p.proname) from pg_proc p where p.oid in ($WEB, $META)"
 
 fresh "$DB" || exit 1
+# it needs the key helper (owner, D-249; sql/zella_contact_key.sql, identical in #727): before it, it refuses, naming
+# that file, and changes nothing; the helper's rollback refuses while this file calls it
+p0=$(fp "$DB")
+[ "$("${P[@]}" -d "$DB" -f "$M" 2>&1 | sed -nE 's/^.*ERROR: +//p' | head -1)" = "VERSION_MISMATCH: apply sql/zella_contact_key.sql first (zella_contact_key is missing or not its version)" ] \
+  && [ "$(fp "$DB")" = "$p0" ] && ok "before sql/zella_contact_key.sql it refuses, naming that file, changing nothing" || bad "key helper dependency guard"
+[ "$(err "$DB" "$CK")" = "" ] || { bad "apply sql/zella_contact_key.sql"; exit 1; }
 before=$(fp "$DB"); before_acl=$(q "$DB" "$acl")
 case "$(behavior "$DB")" in *FAILED*) ok "the behavior fails on production as it is (a typed phone writes onto the customer on file)";; *) bad "the behavior didn't fail without the file";; esac
 [ "$("${P[@]}" -d "$DB" -c 'set default_transaction_isolation = serializable' -f "$M" 2>&1 | sed -nE 's/^.*ERROR: +([A-Z_]+):.*/\1/p' | head -1)" = "ISOLATION_REQUIRED" ] \
@@ -39,6 +47,8 @@ case "$(behavior "$DB")" in *FAILED*) ok "the behavior fails on production as it
 [ "$(err "$DB" "$M")" = "" ] && ok "applies on production's state" || bad "apply: $("${P[@]}" -d "$DB" -f "$M" 2>&1 | grep -m1 ERROR)"
 after=$(fp "$DB")
 [ "$(err "$DB" "$M")" = "" ] && [ "$(fp "$DB")" = "$after" ] && ok "applies twice; the second run changes nothing (DB-2)" || bad "second apply"
+d=$(fp "$DB")
+[ "$(err "$DB" "$CKR")" = "HELPER_IN_USE" ] && [ "$(fp "$DB")" = "$d" ] && ok "the key helper's rollback refuses while this file calls it (HELPER_IN_USE), changing nothing" || bad "helper rollback while in use: $(err "$DB" "$CKR")"
 [ "$(q "$DB" "$acl")" = "$before_acl" ] && ok "grants and owners of the two capture functions unchanged" || bad "grants changed: $(q "$DB" "$acl")"
 [ "$(q "$DB" "select bool_or(has_function_privilege(r, f, 'execute')) from unnest(array['anon', 'authenticated', 'service_role']) r,
         unnest(array['public.zella_form_lead_review(uuid,text,text,text,text,text,text,jsonb,jsonb)', 'public.zella_form_consent_confirm_trg()', 'public.zella_form_detail_blocked(uuid,text,text,text,text)', 'public.zella_form_recent_submission(uuid,text,text,text)', 'public.zella_form_submission_lock(uuid,text,text)']) f")" = f ] \
@@ -67,7 +77,8 @@ callers=$(q "$DB" "select string_agg(p.proname, ',' order by p.proname) from pg_
 Z=0f200000-0000-0000-0000-0000000000
 q "$DB" "insert into public.businesses (id, name, timezone, is_active, onboarding_status) values ('${Z}a1', 'Race', 'UTC', true, 'active');
   insert into public.customers (id, business_id, first_name, phone) values ('${Z}c1', '${Z}a1', 'Kai', '+15555550751');
-  insert into public.website_forms (business_id, public_key) values ('${Z}a1', 'formleadracekey')" > /dev/null
+  insert into public.website_forms (business_id, public_key) values ('${Z}a1', 'formleadracekey');
+  select vault.create_secret('test-contact-hash-key', 'zella_contact_hash_key')" > /dev/null   # the leads' key secret (D-249), made up
 sub="select public.zella_capture_web_lead('formleadracekey', 'contact_form', 'Someone', '+15555550751', null, 'Hi', '{}'::jsonb, false, null, 'ip-race-' || pg_backend_pid(), null, 'website')"
 ( "${P[@]}" -d "$DB" -c "begin" -c "$sub" -c "select pg_sleep(1.5)" -c "commit" > /dev/null 2>&1 ) &
 sleep 0.5
@@ -79,7 +90,8 @@ wait
 q "$DB" "delete from public.crm_tasks where business_id = '${Z}a1'; delete from public.duplicate_reviews where business_id = '${Z}a1';
   delete from public.staff_notifications where business_id = '${Z}a1'; delete from public.lead_submissions where business_id = '${Z}a1';
   delete from public.followup_tasks where business_id = '${Z}a1'; delete from public.customers where business_id = '${Z}a1';
-  delete from public.website_forms where business_id = '${Z}a1'; delete from public.businesses where id = '${Z}a1'" > /dev/null
+  delete from public.website_forms where business_id = '${Z}a1'; delete from public.businesses where id = '${Z}a1';
+  delete from vault.secrets where name = 'zella_contact_hash_key'" > /dev/null
 [ "$(fp "$DB")" = "$after" ] || bad "the race's rows weren't cleaned up"
 
 # two Meta attempts with the same new details at once (CodeAnt P2 on #726): the recent-submission check and the lead
@@ -146,12 +158,14 @@ rb_drift "drop index public.customers_form_lead_key_idx" \
 # the rollback: exact, twice; the finding is back; the file applies again
 [ "$(err "$DB" "$R")" = "" ] && [ "$(err "$DB" "$R")" = "" ] && [ "$(fp "$DB")" = "$before" ] && [ "$(q "$DB" "$acl")" = "$before_acl" ] \
   && ok "the rollback, run twice, restores production's structure exactly (grants and owners too)" || bad "rollback not exact"
+[ "$(err "$DB" "$CKR")" = "" ] && [ "$(fp "$DB")" = "$p0" ] && [ "$(err "$DB" "$CK")" = "" ] && [ "$(fp "$DB")" = "$before" ] \
+  && ok "after it, the key helper's rollback drops the helper (production's structure exactly), and it applies again" || bad "helper rollback after this file's"
 case "$(behavior "$DB")" in *FAILED*) ok "after the rollback the finding is back";; *) bad "after rollback: $(behavior "$DB")";; esac
 [ "$(err "$DB" "$M")" = "" ] && [ "$(fp "$DB")" = "$after" ] && ok "applies again after the rollback" || bad "reapply"
 
 # with #678 (it changes zella_resolve_duplicate, through which staff resolve the review) before or after this file
 for order in before after; do
-  V="${DB}_m$order"; fresh "$V" || continue
+  V="${DB}_m$order"; fresh "$V" && withkey "$V" || continue
   if [ $order = before ]; then e1=$(err "$V" "$MCM"); e2=$(err "$V" "$M"); else e1=$(err "$V" "$M"); e2=$(err "$V" "$MCM"); fi
   [ -z "$e1$e2" ] && [ "$(behavior "$V")" = "ALL PASSED" ] && ok "with #678 applied $order this file, both apply and the behavior passes" || bad "#678 $order: [$e1] [$e2] $(behavior "$V")"
   "${P[@]}" -d postgres -c "drop database if exists \"$V\" with (force)" > /dev/null
@@ -161,7 +175,7 @@ done
 # customer in a callback's identity, so a merged lead's callback on a shared number is the customer's own and the
 # collision guard never needs to act (the behavior asserts that outcome when #725's index is there), before or after
 for order in before after; do
-  V="${DB}_c725$order"; fresh "$V" || continue
+  V="${DB}_c725$order"; fresh "$V" && withkey "$V" || continue
   e0=$(err "$V" "$REPO/sql/zella_callback_scheduling_edit.sql")$(err "$V" "$MCM")
   if [ $order = before ]; then e1=$(err "$V" "$REPO/sql/zella_callback_customer.sql"); e2=$(err "$V" "$M"); else e1=$(err "$V" "$M"); e2=$(err "$V" "$REPO/sql/zella_callback_customer.sql"); fi
   [ -z "$e0$e1$e2" ] && [ -n "$(q "$V" "select to_regclass('public.callbacks_one_live_customer_idx')")" ] && [ "$(behavior "$V")" = "ALL PASSED" ] \

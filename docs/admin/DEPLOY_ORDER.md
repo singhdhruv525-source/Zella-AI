@@ -1264,7 +1264,19 @@ no call, text or callback; a member who is staff or above resolving the review r
 and in a business whose only active member is the owner a confirmed merge makes the form's callback (D-244 amended). It needs the owner's approval
 (`NN-4`), with a backup of the two functions' definitions before (its archive keeps them too) and proof after.
 
-1. Order: none needed with the other files: it accepts production's `zella_capture_web_lead` and
+0. Owner step before applying (owner decision D-249, 7 Dec 2026): form leads keep a keyed hash of the typed phone and
+   email as their idempotency key, keyed with one vault secret, `zella_contact_hash_key`, shared with #727. Order: the
+   secret, then `sql/zella_contact_key.sql`, then this file. Skip creating the secret if it already exists (never
+   replace it: a new key changes the keys, so a repeat within 10 minutes of a change makes a second lead). Otherwise
+   create it once, in the Supabase SQL Editor: `select vault.create_secret(encode(extensions.gen_random_bytes(32), 'hex'),
+   'zella_contact_hash_key', 'Zella Voice contact hash key (D-249)');`. Nobody sees it and it is never written in a
+   file, chat, ticket or log (`NN-2`, `SEC-1`). Never select `decrypted_secret`. Verify it exists without printing it:
+   `select count(*) = 1 and min(length(decrypted_secret)) >= 32 from vault.decrypted_secrets where name =
+   'zella_contact_hash_key';` returns `true`. Then apply `sql/zella_contact_key.sql` at read committed (if #727 already
+   applied it, it checks the version and changes nothing) and verify `select public.zella_contact_key(gen_random_uuid(),
+   '1') is not null;` returns `true`. This file refuses (`VERSION_MISMATCH`, naming it) without the helper. Without
+   the secret nothing breaks: each form lead gets a random token and is never deduplicated, never an unkeyed hash.
+1. Order: after step 0. Otherwise none needed with the other files: it accepts production's `zella_capture_web_lead` and
    `zella_meta_capture_lead` only, and no other built file changes them. #678 (`sql/zella_message_caller_match.sql`)
    may come before or after it (tested): this file closes its own review task when the review is merged, kept
    separate or dismissed, whether or not #678's change to `zella_resolve_duplicate` is applied. The new partial index
@@ -1275,7 +1287,10 @@ and in a business whose only active member is the owner a confirmed merge makes 
    gives 20787b3ca4924e8291cee900b6430721 and the Meta one 599d64103b98e6e32e82ec7d07a07e75.
 3. Rollback if needed: `sql/rollback/run.sh sql/rollback/zella_form_lead_match_rollback.sql ...` (exact; refuses
    `ROLLBACK_DRIFT` if a function changed since). Leads and reviews made meanwhile stay; a lead's pending form consent
-   stays as evidence on it.
+   stays as evidence on it. It keeps `zella_contact_key`; to remove that too, once nothing else uses it (#727 rolled
+   back or never applied): `sql/rollback/run.sh sql/rollback/zella_contact_key_rollback.sql ...` (refuses
+   `HELPER_IN_USE` while a function calls it; drops it only if `sql/zella_contact_key.sql` created it). The vault
+   secret is the owner's and stays.
 4. Postgres 17: the md5s were built on the isolated Postgres 16; apply once on an isolated 17 copy before the deploy
    window (never production). If 17 prints a function differently, the file refuses safely and 17's md5 is added in a
    reviewed change.
