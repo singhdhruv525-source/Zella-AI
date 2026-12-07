@@ -33,8 +33,12 @@
 --      carried the line and failed releases nothing. The column is added to the table in this file itself, which is
 --      new and not applied in production (expanded in place before any release, not a change to an applied file). Its
 --      foreign key is (business_id, message_id) to sms_messages (business_id, id) (TEN-5), a unique key this file adds
---      to sms_messages unless it is there (recorded; the rollback drops only the one this file made). Building it
---      briefly blocks writes to sms_messages; DEPLOY_ORDER has the size check and the CONCURRENTLY option.
+--      to sms_messages unless it is there (recorded; the rollback drops only the one this file made). The normal path
+--      is the owner's own step before this file: the index built CONCURRENTLY (DEPLOY_ORDER step 0b), taken over here
+--      by ADD CONSTRAINT ... UNIQUE USING INDEX. Either way ADD CONSTRAINT takes an ACCESS EXCLUSIVE lock on
+--      sms_messages, and the foreign key and the release trigger lock it too: reads and writes on sms_messages are
+--      blocked until the file commits. Every lock waits at most 5 seconds (lock_timeout): when the table is busy the
+--      file fails, changing nothing, and is run again.
 --   5. The line always fits (CodeAnt P2 on #727): a text is at most 1600 characters, and the line is never cut off.
 --      zella_sms_fit(body) keeps a longer text's last stop instruction wherever it sits (and a confirmation code
 --      sentence just before it), moved to the end, and shortens the rest before it, marked with three plain dots (a text without one is cut at 1600 as
@@ -61,6 +65,9 @@ do $$ begin
   end if;
 end $$;
 select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
+-- every table lock below waits at most 5 seconds (coordinator's ruling on #727): with sms_messages busy, the file fails
+-- and can be run again, rather than queueing behind it while every text waits behind the file
+set local lock_timeout = '5s';
 
 create temp table zella_sms_stop_versions (sig text primary key, froms text[] not null, tos text[] not null, edits jsonb not null) on commit drop;
 insert into zella_sms_stop_versions values
@@ -179,7 +186,7 @@ begin
   if (to_regprocedure('public.zella_sms_finish(text,boolean)') is not null and md5(pg_get_functiondef(to_regprocedure('public.zella_sms_finish(text,boolean)'))) <> '3b4a12af20c6181d5fdbcff511d0d4de')
      or (to_regprocedure('public.zella_sms_log_body(text)') is not null and md5(pg_get_functiondef(to_regprocedure('public.zella_sms_log_body(text)'))) <> '1dbefd7b4c157fc224baacbe542e3f7c')
      or (to_regprocedure('public.zella_sms_stop_line_key(uuid,text)') is not null and md5(pg_get_functiondef(to_regprocedure('public.zella_sms_stop_line_key(uuid,text)'))) <> '2250885d191adc68daeb784d0546e75a')
-     or (to_regprocedure('public.zella_sms_stop_line_release_trg()') is not null and md5(pg_get_functiondef(to_regprocedure('public.zella_sms_stop_line_release_trg()'))) <> '32114297e2c74f00d8d740cc8039eff5')
+     or (to_regprocedure('public.zella_sms_stop_line_release_trg()') is not null and md5(pg_get_functiondef(to_regprocedure('public.zella_sms_stop_line_release_trg()'))) <> '9e7cb4126880b05b2c941b8d23111b61')
      or exists (select 1 from pg_trigger g where g.tgrelid = 'public.sms_messages'::regclass and g.tgname = 'zella_sms_stop_line_release'
                   and md5(replace(pg_get_triggerdef(g.oid), 'EXECUTE FUNCTION public.', 'EXECUTE FUNCTION ')) is distinct from '9589a51a560e01870945f6a85acc6b84')
      or (to_regprocedure('public.zella_sms_stop_last(text)') is not null and md5(pg_get_functiondef(to_regprocedure('public.zella_sms_stop_last(text)'))) <> '97ec6606b5f791d7a8ba5615dee23b5a')
@@ -389,18 +396,16 @@ revoke all on public.zella_sms_stop_line_days from public, anon, authenticated, 
 -- for the day (CodeAnt P2 and senior review on #727): its day row is removed, through every path that sets the status,
 -- and the next reply that day carries the line. Only the reply that reserved the day releases it (its message_id;
 -- CodeAnt P2 on #727, ruling (a)): another reply that day, which carried the line itself and failed, never does. A text
--- that is later sent after all may mean a second line that day: the safe side. Same business, same number key, the day
--- the reply was written in the business's time zone, same message
+-- that is later sent after all may mean a second line that day: the safe side. Matched by business and message only
 create or replace function public.zella_sms_stop_line_release_trg() returns trigger
 language plpgsql security definer set search_path = public as $f$
 begin
   if tg_op = 'UPDATE' and old.status is not distinct from new.status then return null; end if;
   if not public.zella_sms_has_stop_line(new.message_body, 'es') then return null; end if;   -- English or Spanish wording
+  -- only the reply that reserved the day (CodeAnt P2 on #727, ruling (a)), matched by its business and message alone:
+  -- no key is read here (COM-7, coordinator's ruling), so a secret changed since the reply still releases its day
   delete from public.zella_sms_stop_line_days d
-   where d.business_id = new.business_id
-     and d.number_hash = public.zella_sms_stop_line_key(new.business_id, new.to_number)
-     and d.local_day = (coalesce(new.created_at, now()) at time zone coalesce((select b.timezone from public.businesses b where b.id = new.business_id), 'America/New_York'))::date
-     and d.message_id = new.id;   -- only the reply that reserved the day (CodeAnt P2 on #727, ruling (a))
+   where d.business_id = new.business_id and d.message_id = new.id;
   return null;
 end $f$;
 revoke all on function public.zella_sms_stop_line_release_trg() from public, anon, authenticated, service_role;

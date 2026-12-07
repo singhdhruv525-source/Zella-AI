@@ -22,6 +22,7 @@ do $$ begin
   end if;
 end $$;
 select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
+set local lock_timeout = '5s';   -- busy sms_messages: fail and run again, never queue behind it (as the file)
 
 do $$
 declare
@@ -43,7 +44,7 @@ declare
     jsonb_build_array('public.zella_sms_finish(text,boolean)', '3b4a12af20c6181d5fdbcff511d0d4de'),
     jsonb_build_array('public.zella_sms_log_body(text)', '1dbefd7b4c157fc224baacbe542e3f7c'),
     jsonb_build_array('public.zella_sms_stop_line_key(uuid,text)', '2250885d191adc68daeb784d0546e75a'),
-    jsonb_build_array('public.zella_sms_stop_line_release_trg()', '32114297e2c74f00d8d740cc8039eff5'),
+    jsonb_build_array('public.zella_sms_stop_line_release_trg()', '9e7cb4126880b05b2c941b8d23111b61'),
     jsonb_build_array('public.zella_sms_stop_last(text)', '97ec6606b5f791d7a8ba5615dee23b5a'),
     jsonb_build_array('public.zella_sms_code_before_stop(text)', 'f58604b62789867374e20805b7563f89'),
     jsonb_build_array('public.zella_sms_stop_at(text,boolean)', '5c7f7fdbb875bde54de37d4e462f3ddf'),

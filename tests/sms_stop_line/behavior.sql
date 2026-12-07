@@ -229,6 +229,20 @@ select pg_temp.check((select pg_temp.sent()) @> array['Reserva uno. Responda STO
                                   where d.business_id = '05700000-0000-0000-0000-0000000000a1' and d.local_day = current_date
                                     and m.message_body = 'Reserva uno. Responda STOP para cancelar.'),
                      'a later reply that already carried the line and failed releases nothing: the day stays with the reply that reserved it');
+-- the release never depends on the key (COM-7; coordinator's ruling): it matches the day row by business and message
+-- only, so a secret changed between the reply that reserved the day and its failure still releases it. Here the secret
+-- changes, the reply fails, the secret goes back: the next reply that day still carries the line
+update public.zella_sms_stop_line_days set local_day = local_day - 1 where business_id = '05700000-0000-0000-0000-0000000000a1';
+select pg_temp.reply('Clave uno.');
+update vault.secrets set secret = 'test-secret-contact-key-rotated' where name = 'zella_contact_hash_key';
+select public.zella_update_outbound_sms((select id from public.sms_messages where conversation_id = '05700000-0000-0000-0000-0000000000d1'
+                                           and message_body = 'Clave uno. Responda STOP para cancelar.'), 'failed', null, 'test: carrier refused');
+update vault.secrets set secret = 'test-secret-contact-key' where name = 'zella_contact_hash_key';
+select pg_temp.reply('Clave dos.');
+select pg_temp.check((select pg_temp.sent()) @> array['Clave dos. Responda STOP para cancelar.']
+                     and not exists (select 1 from pg_proc where oid = 'public.zella_sms_stop_line_release_trg()'::regprocedure
+                                       and prosrc ~ 'zella_sms_stop_line_key|zella_contact_key|decrypted_secrets'),
+                     'a reply that reserved the day and failed releases it even when the secret changed in between (no key read in the release)');
 -- a day row can only name a message of its own business (TEN-5, coordinator's ruling): the foreign key is
 -- (business_id, message_id) to sms_messages (business_id, id)
 insert into public.sms_messages (id, business_id, direction, status, to_number, message_body) values

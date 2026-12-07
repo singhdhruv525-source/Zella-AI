@@ -178,7 +178,17 @@ q "$DB" "delete from public.zella_function_archive where migration = 'zella_cont
 # that was already there is kept by the rollback
 SK="select coalesce(string_agg(conname || '=' || pg_get_constraintdef(oid), ','), '') from pg_constraint where conrelid = 'public.sms_messages'::regclass and contype = 'u'"
 V="${DB}_ck"; fresh "$V" && {
-  [ -z "$(chain "$V" "$H" "$M")" ] && [ "$(q "$V" "$SK")" = "sms_messages_business_id_id_key=UNIQUE (business_id, id)" ] \
+  # a held lock on sms_messages: the file waits at most its lock_timeout (5s), then fails cleanly, changing nothing
+  # (coordinator's ruling on #727), rather than queueing behind it and blocking every text behind itself
+  [ -z "$(err "$V" "$H")" ] || bad "helper apply on $V"
+  lk=$(fp "$V")
+  ( "${P[@]}" -d "$V" -c "begin" -c "lock table public.sms_messages in access share mode" -c "select pg_sleep(12)" -c "commit" > /dev/null 2>&1 ) & hl=$!
+  sleep 1
+  t0=$(date +%s); lt=$("${P[@]}" -d "$V" -f "$M" 2>&1 | grep -m1 ERROR); t1=$(date +%s)
+  wait $hl
+  [[ "$lt" == *"lock timeout"* ]] && [ $((t1 - t0)) -lt 11 ] && [ "$(fp "$V")" = "$lk" ] && [ "$(q "$V" "$SK")" = "" ] \
+    && ok "a held lock on sms_messages: the file fails on its lock timeout, changing nothing" || bad "held lock: [$lt] $((t1 - t0))s"
+  [ -z "$(chain "$V" "$M")" ] && [ "$(q "$V" "$SK")" = "sms_messages_business_id_id_key=UNIQUE (business_id, id)" ] \
     && ok "the file adds sms_messages (business_id, id) as a unique key" || bad "composite key: $(q "$V" "$SK")"
   [ "$(err "$V" "$R")" = "" ] && [ "$(q "$V" "$SK")" = "" ] && ok "the rollback drops the key it made" || bad "rollback of the key"
   "${P[@]}" -d "$V" -c "create unique index concurrently sms_messages_business_id_id_key on public.sms_messages (business_id, id)" > /dev/null
