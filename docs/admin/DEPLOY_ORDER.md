@@ -1314,12 +1314,14 @@ the definitions of every function it edits before (its archive keeps them too) a
    there was merged away and later un-archived (by a member, through `update_customer`): this file never links it in
    the ledger (the backfill takes a merge only while its dropped record is still archived and names that very kept
    record), so writes for it stay on it. A count above 0 is reported to the owner before the deploy, with those ids.
+   It creates triggers on customers (the voice path), so it and its rollback wait at most 2 seconds for any lock
+   (`lock_timeout`; AI-12, REL-1). If either times out it changed nothing: retry at a quiet moment.
 2. Apply at read committed. Verify: `select md5(pg_get_functiondef('public.zella_merge_customers(uuid,uuid,uuid)'::regprocedure))`
    gives 9b47e868a406369c17e50877fb7e96aa; `zella_record_consent` bbf0cc40d0cd1b06da0370bc31c3a38c,
    `zella_set_contact_preferences` 25a6580c1364d3b84a484e1f6490b464, `zella_handle_inbound_sms_keyword`
    c74d488c6228a44c39bf593851810f3f (production's 8edd6d1e only), `zella_receive_inbound_email`
    acfa29914d10ac61f4bda3bfb8cd5f21 (dbadd571114e05e76bb6dcb08c351f0f after `sql/zella_inbound_email_sender.sql`), `zella_customer_lock_final` 7290d8abec6de367aceed1b3822c957d,
-   `zella_consent_customer_guard` e7580d52c7c7a66f38f66b41c95b36b8, `zella_customer_merge_keys` ac1d5e652732dbe58af713546161b17c, `zella_customer_resolve_merged`
+   `zella_consent_customer_guard` e7580d52c7c7a66f38f66b41c95b36b8, `zella_customer_merge_keys` 5837095ac4d6533ee6109f57a0829762, `zella_customer_resolve_merged`
    a07d55009ead53e616f250035b325167, `zella_merged_flag_carry` 1b104e7e31a3f89972794dcbad334260; the
    customer-structure lock's writers: `zella_record_email_event` abed357581539357eb13af1049829673,
    `zella_move_open_work` 33218b31fba451ff7befada5e176408a, `zella_offboard_member` 921a37106d55c769148c59a595ff0158,
@@ -1410,9 +1412,9 @@ blocking writes, then apply the file, which takes it over (`add constraint ... u
 `create unique index concurrently if not exists customers_business_id_id_key on public.customers (business_id, id);`
 If that build fails it leaves an invalid index, which the file refuses (`VERSION_MISMATCH`): drop it with
 `drop index concurrently if exists public.customers_business_id_id_key;` and build it again. Without a prebuilt index
-the file builds the key itself. Either way it waits at most 5 seconds for its lock on customers (`lock_timeout`), then
+the file builds the key itself. Either way it waits at most 2 seconds for its lock on customers (`lock_timeout`; AI-12, REL-1), then
 stops, changing nothing: run it again at a quieter moment. Its rollback drops the key (with that index) only when the
-file made or took it over, under the same 5 second limit.
+file made or took it over, under the same 2 second limit.
 
 `sql/zella_consent_tie_opt_out.sql` and `sql/zella_consent_tie_callbacks.sql` are built, not applied. They change no row.
 After them every latest-consent lookup reads an opt-out first when an opt-in and an opt-out carry the same

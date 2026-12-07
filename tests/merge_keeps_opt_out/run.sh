@@ -74,6 +74,22 @@ SQL
 [ "$bl" = "12>11" ] && [ "$(q "$DB" "select do_not_sms from public.customers where id = '$BD2'")" = t ] && [ "$(q "$DB" "select coalesce(do_not_sms, false) from public.customers where id = '$BK2'")" = f ] \
   && ok "a legacy merge whose dropped record was un-archived stays out of the ledger: a do-not-text on that record stays on it, never the kept customer" \
   || bad "legacy backfill with an un-archived record: ledger [$bl] D2 dnt=$(q "$DB" "select do_not_sms from public.customers where id = '$BD2'") K2 dnt=$(q "$DB" "select do_not_sms from public.customers where id = '$BK2'")"
+# the customer key trigger decides "merged away" from the ledger only (backend review on #728): that un-archived record
+# (its metadata still says merged_into) can be archived and un-archived again; a record the ledger holds as merged away
+# still can't (CUSTOMER_MERGED), and its metadata keys stay
+ar=$("${P[@]}" -d "$DB" 2>&1 <<SQL
+begin; $BAS select public.update_customer('$BF', '$BD2', p_status => 'archived'); commit;
+begin; $BAS select public.update_customer('$BF', '$BD2', p_status => 'active'); commit;
+SQL
+)
+rd=$("${P[@]}" -d "$DB" 2>&1 <<SQL
+begin; $BAS select public.update_customer('$BF', '$BD1', p_status => 'active'); commit;
+SQL
+)
+! grep -q ERROR <<< "$ar" && [ "$(q "$DB" "select status || ':' || (metadata ? 'merged_into') from public.customers where id = '$BD2'")" = "active:true" ] \
+  && grep -q "CUSTOMER_MERGED" <<< "$rd" && [ "$(q "$DB" "select status || ':' || (metadata ? 'merged_into') from public.customers where id = '$BD1'")" = "archived:true" ] \
+  && ok "the key trigger follows the ledger: an un-archived record outside it can be archived and un-archived again; a ledger-merged record still can't (CUSTOMER_MERGED)" \
+  || bad "key trigger and the ledger: archive/unarchive [$(grep -m1 ERROR <<< "$ar")] D2 $(q "$DB" "select status from public.customers where id = '$BD2'"); merged [$(grep -m1 ERROR <<< "$rd")]"
 after=$(fp "$DB")
 [ "$(err "$DB" "$M")" = "" ] && [ "$(fp "$DB")" = "$after" ] && ok "applies twice; the second run changes nothing (DB-2)" || bad "second apply"
 [ "$(q "$DB" "select count(*) from public.zella_customer_merges where business_id = '0e5b0000-0000-0000-0000-0000000000a1'")" = 1 ] && ok "a second run adds nothing to the merge ledger" || bad "ledger backfill twice"
@@ -258,4 +274,16 @@ if "$REPO/tests/lib/build_live.sh" "$CC" > /dev/null && [ "$(err "$CC" "$REPO/sq
 else bad "concurrency copy"; fi
 "${P[@]}" -d postgres -c "drop database if exists \"$CC\" with (force)" > /dev/null 2>&1
 
+# the file creates triggers on customers, the voice path (AI-12, REL-1): while a session holds customers, it stops after
+# its 2 second lock timeout, changing nothing
+LV="${DB}_lt"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$LV" || exit 1
+"${P[@]}" -d postgres -c "drop database if exists \"$LV\" with (force)" > /dev/null 2>&1
+if "$REPO/tests/lib/build_live.sh" "$LV" > /dev/null && [ "$(err "$LV" "$REPO/sql/zella_merge_ledger.sql")" = "" ] && [ "$(err "$LV" "$REPO/sql/zella_consent_tie_opt_out.sql")" = "" ]; then
+  ld=$(fp "$LV")
+  ( "${P[@]}" -d "$LV" -c "begin" -c "lock table public.customers in row exclusive mode" -c "select pg_sleep(8)" -c "commit" > /dev/null 2>&1 ) &
+  sleep 0.5; l0=$(date +%s%N); lo=$("${P[@]}" -d "$LV" -f "$M" 2>&1); lt=$(( ($(date +%s%N) - l0) / 1000000 )); wait
+  grep -q "lock timeout" <<< "$lo" && [ "$lt" -le 3500 ] && [ "$(fp "$LV")" = "$ld" ] \
+    && ok "while a session holds customers, the file stops after its 2 second lock timeout ($lt ms), changing nothing" || bad "merge file lock timeout: ${lt} ms $(grep -m1 ERROR <<< "$lo")"
+else bad "build of the lock timeout copy"; fi
+"${P[@]}" -d postgres -c "drop database if exists \"$LV\" with (force)" > /dev/null
 echo "$passes passed, $fails failed"; [ "$fails" = 0 ]

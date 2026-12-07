@@ -142,6 +142,9 @@ do $$ begin
   end if;
 end $$;
 select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
+-- it creates or drops triggers on customers, the voice path: wait at most 2 seconds for any lock, then stop, changing
+-- nothing (AI-12, REL-1); retry at a quiet moment
+set local lock_timeout = '2s';
 
 -- the merge ledger (CodeAnt P1 and P2 on #728, ruling) comes from sql/zella_merge_ledger.sql, shared with #726, applied
 -- before sql/zella_consent_tie_opt_out.sql; this file fills it from earlier merges and its merges write it
@@ -327,7 +330,7 @@ do $$ begin
      or exists (select 1 from pg_trigger where tgrelid = 'public.contact_consents'::regclass and tgname = 'zella_consent_customer_guard'
                   and pg_get_triggerdef(oid) <> 'CREATE TRIGGER zella_consent_customer_guard BEFORE INSERT OR UPDATE OF customer_id ON public.contact_consents FOR EACH ROW EXECUTE FUNCTION zella_consent_customer_guard()')
      or (to_regprocedure('public.zella_customer_merge_keys()') is not null
-      and md5(pg_get_functiondef(to_regprocedure('public.zella_customer_merge_keys()'))) <> 'ac1d5e652732dbe58af713546161b17c')
+      and md5(pg_get_functiondef(to_regprocedure('public.zella_customer_merge_keys()'))) <> '5837095ac4d6533ee6109f57a0829762')
      or exists (select 1 from pg_trigger where tgrelid = 'public.customers'::regclass and tgname = 'zella_customer_merge_keys'
                   and pg_get_triggerdef(oid) <> 'CREATE TRIGGER zella_customer_merge_keys BEFORE INSERT OR UPDATE ON public.customers FOR EACH ROW EXECUTE FUNCTION zella_customer_merge_keys()')
      or exists (select 1 from pg_trigger where tgrelid = 'public.customers'::regclass and tgname = 'zella_merged_flag_carry'
@@ -879,8 +882,8 @@ create trigger zella_merged_flag_carry after update of do_not_contact, do_not_sm
 -- merged_into and merged_at on customers.metadata are reserved (ruling on #728, option A; NN-8, TEN-3): only the
 -- merge writes them. Members can write customers directly (the table grants them update; a wider follow-up), and
 -- update_customer replaces metadata whole. So on every other write this trigger keeps both keys as they were (an
--- update) or strips them (an insert), whatever else the write changes, and refuses to move a record that carries a
--- merged_into into or out of 'archived' (CUSTOMER_MERGED, a stable code; nothing changes). An erase keeps them too:
+-- update) or strips them (an insert), whatever else the write changes, and refuses to move a record the merge ledger
+-- holds as merged away into or out of 'archived' (CUSTOMER_MERGED, a stable code; nothing changes). An erase keeps them too:
 -- they are not personal data and they keep the merge chain whole. The merge's own write is marked by the
 -- transaction-local setting zella.customer_merge (the dropped record's id), which only zella_merge_customers sets,
 -- right before that update, and clears right after; no client can set a custom setting. Server only
@@ -899,7 +902,9 @@ begin
     if jsonb_typeof(new.metadata) = 'object' then new.metadata := new.metadata - array['merged_into', 'merged_at']; end if;
   else
     new.metadata := (case when jsonb_typeof(new.metadata) = 'object' then new.metadata else '{}'::jsonb end) - array['merged_into', 'merged_at'] || v_keys;
-    if v_keys ? 'merged_into' and (old.status = 'archived') is distinct from (new.status = 'archived') then
+    -- archived or not: refused only for a record the merge ledger holds as merged away (backend review on #728); the
+    -- metadata keys are informational, so a record a member un-archived before the ledger can be archived again
+    if (old.status = 'archived') is distinct from (new.status = 'archived') and public.zella_customer_merged_away(old.business_id, old.id) then
       raise exception 'CUSTOMER_MERGED';
     end if;
   end if;

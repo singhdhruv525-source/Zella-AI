@@ -13,7 +13,7 @@ do $$ begin
   end if;
 end $$;
 select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
-set local lock_timeout = '5s';   -- customers carries the voice path: never queue behind it (REL-1)
+set local lock_timeout = '2s';   -- customers carries the voice path: never queue behind it (REL-1)
 
 do $$
 declare

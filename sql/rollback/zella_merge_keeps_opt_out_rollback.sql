@@ -20,6 +20,9 @@ do $$ begin
   end if;
 end $$;
 select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
+-- it creates or drops triggers on customers, the voice path: wait at most 2 seconds for any lock, then stop, changing
+-- nothing (AI-12, REL-1); retry at a quiet moment
+set local lock_timeout = '2s';
 do $$
 declare
   s constant text := 'public.zella_merge_customers(uuid,uuid,uuid)';
@@ -66,7 +69,7 @@ begin
     and md5(coalesce(pg_get_functiondef(to_regprocedure('public.zella_consent_customer_guard()')), '')) = 'e7580d52c7c7a66f38f66b41c95b36b8'
     and md5(coalesce(pg_get_functiondef(to_regprocedure('public.zella_merged_flag_carry()')), '')) = '1b104e7e31a3f89972794dcbad334260'
     and md5(coalesce(pg_get_functiondef(to_regprocedure('public.zella_customer_merged_away(uuid,uuid)')), '')) = 'cd2e1ae360c894ea05cfb028b933e76a'
-    and md5(coalesce(pg_get_functiondef(to_regprocedure('public.zella_customer_merge_keys()')), '')) = 'ac1d5e652732dbe58af713546161b17c'
+    and md5(coalesce(pg_get_functiondef(to_regprocedure('public.zella_customer_merge_keys()')), '')) = '5837095ac4d6533ee6109f57a0829762'
     and exists (select 1 from pg_trigger where tgrelid = 'public.customers'::regclass and tgname = 'zella_customer_merge_keys' and tgenabled = 'O'
                   and pg_get_triggerdef(oid) = 'CREATE TRIGGER zella_customer_merge_keys BEFORE INSERT OR UPDATE ON public.customers FOR EACH ROW EXECUTE FUNCTION zella_customer_merge_keys()')
     and exists (select 1 from pg_trigger where tgrelid = 'public.contact_consents'::regclass and tgname = 'zella_consent_customer_guard' and tgenabled = 'O'

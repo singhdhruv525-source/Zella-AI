@@ -8,7 +8,7 @@
 --   - the unique key customers (business_id, id), for the ledger's foreign keys (TEN-5). customers is on the voice path
 --     (REL-1, SCL-4): the owner builds its index CONCURRENTLY first, an approved step in docs/admin/DEPLOY_ORDER.md,
 --     and this file takes it over (add constraint ... unique using index), with no second build. Without a prebuilt
---     index it builds the key itself. Either way it waits at most 5 seconds for its lock on customers, then stops,
+--     index it builds the key itself. Either way it waits at most 2 seconds for its lock on customers, then stops,
 --     changing nothing (lock_timeout); an index under that name that isn't exactly this key stops it (VERSION_MISMATCH);
 --   - zella_customer_merges: one row per customer merged away (business, dropped, kept, merged_at; composite foreign
 --     keys that include business_id; row security on, no grants). Only zella_merge_customers writes it
@@ -30,8 +30,9 @@ do $$ begin
   end if;
 end $$;
 select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
--- customers carries the voice path: wait at most 5 seconds for a lock on it, then stop, changing nothing (REL-1, NN-4)
-set local lock_timeout = '5s';
+-- customers carries the voice path: wait at most 2 seconds for a lock on it, then stop, changing nothing (AI-12, REL-1);
+-- retry at a quiet moment
+set local lock_timeout = '2s';
 
 do $$
 declare v_key text;
