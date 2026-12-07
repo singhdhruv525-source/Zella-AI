@@ -774,8 +774,8 @@ can't be parsed reliably; the text file is the one the rehearsal reads.
   expected as that apply left it, and a kept table or column that existed before the apply is expected exactly as it
   was before it with only the declared renames applied, nothing taken from after the apply, so a rollback can't leave it
   with row security off, a grant, a new policy or index (one naming the renamed column included) or a lost one; QA-5,
-  SEC-8). Every exit of the rehearsal prints exactly one `RESULT:` line (NN-11). Eleven rollbacks keep a table or
-  a column with its rows; each says so in its header.
+  SEC-8). Every exit of the rehearsal prints exactly one `RESULT:` line (NN-11). Twelve rollbacks keep a table or
+  a column with its rows (`docs/admin/deploy-order.txt`); each says so in its header.
 - What it compares (CodeAnt review of #284): the schema item by item (functions with their md5, owner and grants;
   tables, views, sequences and schemas with their owner; partition keys and strategies; every type's owner and grants,
   enums included; comments, rules, event triggers, publications, extended statistics, extensions, collations and other
@@ -878,11 +878,20 @@ tests:
 FAILED, 147 of 153 files apply** (593 checks passed, 6 failed; 155 pending, 2 skipped with their reason:
 `zella_stripe_plan_guard`, superseded by `zella_plan_step_guard`, never applied, and `zella_voice_model_list`, which
 needs the owner's platform setting `voice_llm_vapi_models`). Every applied file runs twice, rolls back exactly and
-applies again to the same state (147 files); a kept table must stay exactly as its file's apply left it, and
+applies again to the same state (147 files); a kept table its file created must stay exactly as that apply left it, and
 `zella_business_staff_notes` declares its rollback's rename (`rename: business_staff_notes.business_id ->
 archived_business_id` in `docs/admin/deploy-order.txt`), so it is exact; the schema after every rollback equals the start
 (except the declared keeps); no security test that passes on production fails after the pending files (52 checks
 passed). 213 lock findings are listed apart (a tracked follow-up).
+
+**Result on `claude/pending-migration-conflicts` 6a1437f8 (with #284 at 2b77902b, main 5be84de0; 7 Dec 2026,
+`--keep-going`, production base, security suite on): FAILED, the same 147 of 153 files apply** (593 checks passed, the
+same 6 failed at apply, listed below; 213 lock findings). The stricter kept-table rule (a kept table that existed before
+its file must come back exactly as before the apply with only the declared renames) changes nothing real: none of the
+12 declared keeps is on a table or column that existed before its file (`zella_business_staff_notes` creates the table
+it renames), all 147 rollbacks are exact, the schema after every rollback equals the start, the second apply reproduces
+the first, no security test that passes on production fails after the pending files (52 checks passed), and the run
+prints exactly one `RESULT:` line.
 
 Still failing at apply (6), each waiting for its own pull request or decision:
 
