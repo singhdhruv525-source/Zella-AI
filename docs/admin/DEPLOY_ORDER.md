@@ -71,7 +71,11 @@ too. They stack in one order, each step with its own approval (`NN-4`, `DEC-1`):
 2. `sql/zella_customer_timezone.sql`, `sql/zella_reminder_times.sql`, `sql/zella_usage_month.sql` (PR #168), if not
    applied yet.
 3. `sql/zella_contact_window.sql`. Before step 1 it refuses (`VERSION_MISMATCH`, "apply sql/zella_live_switches.sql
-   first") and changes nothing.
+   first") and changes nothing. With #727 and #725 applied first (owner decision D-258, 7 Dec 2026) it also accepts
+   their versions, as exact pairs: `zella_prepare_sms` `4724dbb5` (#727's with live switches' check) becomes `57a87a76`,
+   and `zella_create_callback` `da0bf254` (#725's) becomes `3a3e563f`, exactly what #727 and #725 make of its own
+   versions (the stop line and the callback key stay). It archives the version it found and makes its change by exact
+   edits, the result checked. Tests: `tests/contact_window/after_stop_line.sh`.
 4. `sql/zella_texting_registration.sql`, then `sql/zella_texting_sender.sql` (Texting sender steps 1 and 2, below).
    Before step 3 the sender file refuses and changes nothing: on production's `zella_prepare_sms` with
    `VERSION_MISMATCH` "apply sql/zella_live_switches.sql, then sql/zella_contact_window.sql first", on live switches'
@@ -104,7 +108,8 @@ Rollback, newest first, each refusing (`ROLLBACK_DRIFT`) and changing nothing wh
    `zella_log_outbound_sms` back exactly (from `zella_function_archive`, md5 checked before and after the restore,
    refuses on drift).
 3. `sql/rollback/zella_contact_window_rollback.sql` puts live switches' version of the three functions back exactly (md5
-   checked, refuses on drift).
+   checked, refuses on drift); where it found #727's `zella_prepare_sms` or #725's `zella_create_callback`, it puts
+   that archived version back (md5 checked against its pair).
 4. `sql/rollback/zella_live_switches_rollback.sql` puts production's version back.
 
 `sql/zella_contact_window.sql`, `sql/zella_texting_sender.sql` and their rollbacks follow "One schema change at a time"
@@ -1144,7 +1149,9 @@ would make them collide. Each step needs the owner's approval (`NN-4`).
 1. Order: this file comes after `sql/zella_contact_window.sql`, `sql/zella_tool_policy_shared.sql` (#235),
    `sql/zella_emergency_alert_email.sql` and `sql/zella_message_caller_match.sql` (#678), for whichever of them go in;
    it accepts their versions of `zella_create_callback` and `zella_ai_voice`, and each of them refuses with
-   `VERSION_MISMATCH` if it comes later (tested). **#678 is required first:** without it, `zella_ai_voice`'s message
+   `VERSION_MISMATCH` if it comes later (tested). This file is applied (D-256), so `sql/zella_contact_window.sql` is
+   rebuilt to go on top of it (owner decision D-258): its `zella_create_callback` `da0bf254` becomes `3a3e563f`, and
+   this file's rollback refuses while contact window sits on top. **#678 is required first:** without it, `zella_ai_voice`'s message
    path still picks a customer from a number the caller says, so this file refuses (`VERSION_MISMATCH`, tested;
    CodeAnt P1 on #725).
    **Postgres 17 check, not yet done (must be, before the owner's deploy window):** the guards compare exact text built

@@ -1,0 +1,129 @@
+#!/usr/bin/env bash
+# sql/zella_contact_window.sql on top of #727 and #725 (owner decision D-258, 7 Dec 2026): on ISOLATED copies of
+# production's database (tests/lib/build_live.sh) with what production has since 7 Dec 2026 (#678
+# sql/zella_message_caller_match.sql, #725 sql/zella_callback_customer.sql), #727 (sql/zella_contact_key.sql,
+# sql/zella_sms_stop_line.sql), which deploys next, then the messaging safety order up to contact window
+# (sql/zella_admin_access_safety.sql, sql/zella_live_switches.sql, PR #168's three files). Never production (QA-1).
+# Made up data and a fake vault secret (SEC-4); nothing is sent (NN-3). Checks:
+#   - zella_prepare_sms is 4724dbb5 (#727's with live switches' check) whichever of #727 and live switches came first;
+#     zella_create_callback is #725's (da0bf254). The file applies, twice, and gives exactly what #727 and #725 make of
+#     this file's own versions: zella_prepare_sms 57a87a76 and zella_create_callback 3a3e563f;
+#   - #727's and #725's rollbacks refuse while this file sits on top (ROLLBACK_DRIFT), changing nothing;
+#   - the rollback puts 4724dbb5 and da0bf254 back exactly (structure fingerprint), twice; a drifted archive stops it;
+#     the file applies again to the same state; newest-first undo reaches production's two functions;
+#   - behavior on the full stack: the stop line survives (tests/sms_stop_line/behavior.sql), #725's callback key
+#     survives (tests/callback_customer/behavior.sql), and the contact window holds with the other rules (opt-out,
+#     do not contact, message only, a marketing text at night refused with its retry time, a daytime text prepared
+#     with the stop line, a callback asked for at night due at the next calling time).
+#   ZTEST_DB (default zcw727_$$) and ZPG_TEMPLATE (default zlive) choose the names; every database made here is dropped.
+set -u
+REPO="$(cd "$(dirname "$0")/../.." && pwd)"
+export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}
+DB=${ZTEST_DB:-zcw727_$$}
+. "$REPO/tests/lib/isolated_guard.sh"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB" || exit 1
+P=(psql -X -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1)
+F="$REPO/sql/zella_contact_window.sql"; RB="$REPO/sql/rollback/zella_contact_window_rollback.sql"
+SL="$REPO/sql/zella_sms_stop_line.sql"; SLR="$REPO/sql/rollback/zella_sms_stop_line_rollback.sql"
+LS="$REPO/sql/zella_live_switches.sql"; LSR="$REPO/sql/rollback/zella_live_switches_rollback.sql"
+CBR="$REPO/sql/rollback/zella_callback_customer_rollback.sql"
+passes=0; fails=0; ok() { echo "PASS $*"; passes=$((passes + 1)); }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }
+made=()
+cleanup() { for d in "${made[@]}"; do "${P[@]}" -d postgres -c "drop database if exists \"$d\" with (force)" > /dev/null 2>&1; done; }
+trap cleanup EXIT
+finish() { echo "$passes passed, $fails failed"; [ "$fails" = 0 ]; exit; }
+err() { "${P[@]}" -d "$DB" -f "$1" 2>&1 | sed -nE 's/^.*ERROR: +([A-Z_]+):.*/\1/p; t; s/^.*ERROR: .*/ERROR/p' | head -1; }
+q() { "${P[@]}" -d "$DB" -c "set client_min_messages = warning" -c "$1" 2>&1 | tail -1; }
+t() { local got; got=$(q "$2"); [ "$got" = "$3" ] && ok "$1" || bad "$1: got [$got] want [$3]"; }
+fp() { "${P[@]}" -d "$DB" -f "$REPO/sql/live/fingerprint.sql" | md5sum; }
+SIG_PS='public.zella_prepare_sms(uuid,uuid,text,jsonb,text)'
+SIG_CC='public.zella_create_callback(uuid,text,text,text,text,timestamp with time zone,uuid,uuid,uuid,text,text)'
+TWO="select left(md5(pg_get_functiondef('$SIG_PS'::regprocedure)), 8) || '/' || left(md5(pg_get_functiondef('$SIG_CC'::regprocedure)), 8)"
+secret() { q "insert into vault.secrets (name, secret) values ('zella_contact_hash_key', 'test-secret-contact-key')" > /dev/null; }
+nosecret() { q "delete from vault.secrets where name = 'zella_contact_hash_key'" > /dev/null; }
+behavior() {   # $1 behavior file: ALL PASSED and its PASS count, or the first failure (the stop line's brings its own secret)
+  nosecret; local out; out=$("${P[@]}" -d "$DB" -f "$1" 2>&1); secret
+  echo "$out" | grep -qx 'ALL PASSED' && echo "ALL PASSED ($(echo "$out" | grep -c '^PASS ') checks)" || echo "$out" | grep -m1 -E 'FAILED|ERROR'; }
+
+zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB" || exit 1; made+=("$DB")
+"$REPO/tests/lib/build_live.sh" "$DB" > /dev/null || { bad "build"; finish; }
+# production since 7 Dec 2026 (#678, then #725; both safe to run twice, so this also holds once sql/MANIFEST lists them)
+for f in zella_message_caller_match zella_callback_customer zella_admin_access_safety; do
+  [ -z "$(err "$REPO/sql/$f.sql")" ] || { bad "$f: $(err "$REPO/sql/$f.sql")"; finish; }
+done
+secret; [ -z "$(err "$REPO/sql/zella_contact_key.sql")" ] || { bad "contact key"; finish; }
+# #727 deploys first (D-258), then live switches; with a live switches file that doesn't take #727's version yet, the
+# other order gives the same function (4724dbb5), checked below
+[ -z "$(err "$SL")" ] || { bad "#727: $(err "$SL")"; finish; }
+if [ -z "$(err "$LS")" ]; then order="#727, then live switches"
+else order="live switches, then #727"; [ -z "$(err "$SLR")" ] && [ -z "$(err "$LS")" ] && [ -z "$(err "$SL")" ] || { bad "live switches, then #727: $(err "$LS") $(err "$SL")"; finish; }
+fi
+for f in zella_customer_timezone zella_reminder_times zella_usage_month; do
+  [ -z "$(err "$REPO/sql/$f.sql")" ] || { bad "$f: $(err "$REPO/sql/$f.sql")"; finish; }
+done
+[ "$(q "$TWO")" = 4724dbb5/da0bf254 ] && ok "base ($order): zella_prepare_sms 4724dbb5 (#727 and live switches), zella_create_callback da0bf254 (#725)" || { bad "base: $(q "$TWO")"; finish; }
+B=$(fp)
+
+[ -z "$(err "$F")" ] && [ "$(q "$TWO")" = 57a87a76/3a3e563f ] \
+  && ok "applies on top: zella_prepare_sms 57a87a76 and zella_create_callback 3a3e563f, exactly what #727 and #725 make of this file's own versions" \
+  || bad "apply: $(err "$F") $(q "$TWO")"
+A=$(fp)
+[ -z "$(err "$F")" ] && [ "$(fp)" = "$A" ] && [ "$(q "$TWO")" = 57a87a76/3a3e563f ] && ok "applies twice, same state" || bad "second apply: $(err "$F")"
+[ "$(err "$SLR")" = ROLLBACK_DRIFT ] && [ "$(fp)" = "$A" ] && ok "#727's rollback refuses while this file sits on top (ROLLBACK_DRIFT), changing nothing" || bad "#727 rollback under this file: $(err "$SLR")"
+[ "$(err "$CBR")" = ROLLBACK_DRIFT ] && [ "$(fp)" = "$A" ] && ok "#725's rollback refuses while this file sits on top (ROLLBACK_DRIFT), changing nothing" || bad "#725 rollback under this file: $(err "$CBR")"
+[ "$(err "$LSR")" = ROLLBACK_DRIFT ] && [ "$(fp)" = "$A" ] && ok "live switches' rollback refuses while this file sits on top (ROLLBACK_DRIFT), changing nothing" || bad "live switches rollback under this file: $(err "$LSR")"
+q "update public.zella_function_archive set definition = definition || ' ' where migration = 'zella_contact_window' and signature = '$SIG_CC'" > /dev/null
+[ "$(err "$RB")" = ROLLBACK_DRIFT ] && [ "$(q "$TWO")" = 57a87a76/3a3e563f ] && ok "a drifted archive stops the rollback (ROLLBACK_DRIFT), changing nothing" || bad "drifted archive: $(err "$RB") $(q "$TWO")"
+q "update public.zella_function_archive set definition = left(definition, length(definition) - 1) where migration = 'zella_contact_window' and signature = '$SIG_CC'" > /dev/null
+[ -z "$(err "$RB")" ] && [ "$(q "$TWO")" = 4724dbb5/da0bf254 ] && [ "$(fp)" = "$B" ] \
+  && ok "the rollback puts 4724dbb5 and da0bf254 back exactly (structure fingerprint)" || bad "rollback: $(err "$RB") $(q "$TWO")"
+[ -z "$(err "$RB")" ] && [ "$(fp)" = "$B" ] && [ "$(q "$TWO")" = 4724dbb5/da0bf254 ] && ok "the rollback runs twice" || bad "second rollback: $(err "$RB")"
+[ -z "$(err "$F")" ] && [ "$(fp)" = "$A" ] && ok "applies again after the rollback, same state" || bad "re-apply: $(err "$F")"
+U="${DB}_u"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$U" || exit 1; made+=("$U")
+"${P[@]}" -d postgres -c "create database \"$U\" template \"$DB\"" > /dev/null && {
+  o=$DB; DB=$U
+  if [ "$order" = "#727, then live switches" ]; then u1=$LSR; u2=$SLR; else u1=$SLR; u2=$LSR; fi
+  [ -z "$(err "$RB")" ] && [ -z "$(err "$u1")" ] && [ -z "$(err "$u2")" ] && [ -z "$(err "$CBR")" ] \
+    && [ "$(q "$TWO")" = 8d7704f5/f9221c13 ] && ok "newest first (this file, then $order backwards, then #725): production's two functions (8d7704f5, f9221c13)" \
+    || bad "full undo: $(q "$TWO")"
+  DB=$o; "${P[@]}" -d postgres -c "drop database if exists \"$U\" with (force)" > /dev/null
+}
+
+# behavior on the full stack; #725's behavior file also checks the viewer fix for Add callback, so main's built
+# sql/zella_callback_scheduling_edit.sql goes on first, as tests/callback_customer/run.sh does (it changes neither function)
+[ -z "$(err "$REPO/sql/zella_callback_scheduling_edit.sql")" ] || { bad "callback scheduling edit: $(err "$REPO/sql/zella_callback_scheduling_edit.sql")"; finish; }
+case "$(behavior "$REPO/tests/sms_stop_line/behavior.sql")" in "ALL PASSED"*) ok "the stop line survives: tests/sms_stop_line/behavior.sql $(behavior "$REPO/tests/sms_stop_line/behavior.sql")";;
+  *) bad "stop line behavior: $(behavior "$REPO/tests/sms_stop_line/behavior.sql")";; esac
+case "$(behavior "$REPO/tests/callback_customer/behavior.sql")" in "ALL PASSED"*) ok "#725's callback key survives: tests/callback_customer/behavior.sql $(behavior "$REPO/tests/callback_customer/behavior.sql")";;
+  *) bad "callback behavior: $(behavior "$REPO/tests/callback_customer/behavior.sql")";; esac
+BZ=e1000000-0000-0000-0000-00000000000; K=e2000000-0000-0000-0000-0000000000
+ZONES="array['Etc/GMT+12','Etc/GMT+11','Etc/GMT+10','Etc/GMT+9','Etc/GMT+8','Etc/GMT+7','Etc/GMT+6','Etc/GMT+5','Etc/GMT+4','Etc/GMT+3','Etc/GMT+2','Etc/GMT+1','Etc/GMT','Etc/GMT-1','Etc/GMT-2','Etc/GMT-3','Etc/GMT-4','Etc/GMT-5','Etc/GMT-6','Etc/GMT-7','Etc/GMT-8','Etc/GMT-9','Etc/GMT-10','Etc/GMT-11','Etc/GMT-12','Etc/GMT-13','Etc/GMT-14']"
+DAY=$(q "select z from unnest($ZONES) z where extract(hour from now() at time zone z) between 10 and 16 limit 1")
+NIGHT=$(q "select z from unnest($ZONES) z where extract(hour from now() at time zone z) in (22, 23, 0, 1, 2, 3, 4, 5) limit 1")
+[ -n "$DAY" ] && [ -n "$NIGHT" ] || { bad "no day or night zone"; finish; }
+"${P[@]}" -d "$DB" -f "$REPO/tests/contact_window/fixture.sql" > /dev/null 2>&1 || { bad "fixture"; finish; }
+q "update public.businesses set timezone = '$DAY' where id in ('${BZ}6', '${BZ}1'); update public.businesses set timezone = '$NIGHT' where id = '${BZ}7';
+   update public.customers set timezone = null where business_id in ('${BZ}1', '${BZ}6', '${BZ}7');
+   update public.customers set do_not_contact = true where id = '${K}72';
+   insert into public.contact_consents (business_id, customer_id, channel, purpose, status, source) values ('${BZ}6', '${K}62', 'sms', 'transactional', 'opted_out', 'inbound_sms_keyword');
+   insert into public.contact_consents (business_id, customer_id, channel, purpose, status, source)
+     select b, k, 'sms', 'marketing', 'opted_in', 'staff' from (values ('${BZ}6'::uuid, '${K}61'::uuid), ('${BZ}7', '${K}71'), ('${BZ}1', '${K}11')) v(b, k);
+   insert into public.platform_settings (key, value) values ('sms_marketing_allowed', 'true'), ('sms_live', 'false') on conflict (key) do update set value = excluded.value;
+   insert into public.message_templates (key, channel, purpose, locale, body) values
+     ('welcome_new_customer', 'sms', 'transactional', 'en-US', 'Welcome {{first_name}} to {{business}}.'),
+     ('lead_reactivation', 'sms', 'marketing', 'en-US', 'We miss you at {{business}}.');
+   insert into public.business_message_only (business_id, reason, set_by) values ('${BZ}1', 'Test: message only', gen_random_uuid())" > /dev/null
+ps() { echo "public.zella_prepare_sms('${BZ}${1:0:1}', '${K}$1', '$2', '{}', '$3')"; }
+t "opt-out wins: a customer who texted STOP gets no text (no_consent)" "select $(ps 62 welcome_new_customer transactional) ->> 'reason'" no_consent
+t "do not contact wins (no_consent)" "select $(ps 72 welcome_new_customer transactional) ->> 'reason'" no_consent
+t "message only refuses first (message_only)" "select $(ps 11 lead_reactivation marketing) ->> 'reason'" message_only
+t "contact hours: a marketing text at night on the business's clock is refused with the time it may go (outside_contact_hours)" \
+  "select ($(ps 71 lead_reactivation marketing) ->> 'reason') || '/' || (($(ps 71 lead_reactivation marketing) ->> 'retry_at')::timestamptz > now())" "outside_contact_hours/true"
+t "a daytime text, opted in, is prepared in test mode with the exact stop line added once (#727)" \
+  "select (p ->> 'allowed') || '/' || (p ->> 'live') || '/' || (p ->> 'body' like '% Reply STOP to opt out.') || '/' || ((length(p ->> 'body') - length(replace(p ->> 'body', 'Reply STOP', ''))) / 10)
+     from (select $(ps 61 lead_reactivation marketing) p) x" "true/false/true/1"
+AT="((now() at time zone '$NIGHT')::date + time '03:00') at time zone '$NIGHT'"
+cbid=$(q "select public.zella_create_callback('${BZ}7', '+15555550199', 'other', 'normal', 'test', $AT, null, null, null, 'staff', null)")
+t "a callback asked for at 3 a.m. on the business's clock is due at its next calling time (the contact window in #725's zella_create_callback)" \
+  "select (b.due_at = public.zella_contact_window('call', b.business_id, b.customer_id, $AT)) || '/' || (extract(hour from b.due_at at time zone '$NIGHT') between 8 and 20)
+          || '/' || b.contact_unverified from public.callbacks b where b.id = '$cbid'" "true/true/false"
+finish
