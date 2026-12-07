@@ -13,6 +13,16 @@
 -- were compared already. Every user-defined type is compared with its definition (y; CodeAnt P2 on #284): a domain's
 -- base type, not null, default and collation (its checks are k lines), a composite type's attributes, a range's subtype,
 -- collation and functions, a multirange's range, a base type's input and output functions; enum labels stay e lines.
+-- Catalog properties a rollback could change unseen (CodeAnt P2s on #284 and the coordinator's audit, closed together):
+-- a partitioned table's key and strategy, a relation's access method and tablespace (r); every type's owner and grants,
+-- enums included (y, e); a column's storage, compression, statistics target and options (c); which index a table is
+-- clustered on and which is its replica identity (i); comments on every object (m); rules (u); event triggers (g);
+-- publications and their tables and schemas (b); extended statistics (z); extensions (x); collations, operators,
+-- operator classes and families, casts, conversions, text search objects, languages, access methods, transforms,
+-- foreign data wrappers and servers, with their owners and grants where they have them (o; a user mapping's options
+-- are never read, they can hold a password, NN-2); security labels (l); this database's owner, grants and settings and
+-- the settings of every role in it (D, w); and the Supabase roles' attributes, memberships and settings (a; only those
+-- roles: others on the shared test server come and go with other suites).
 with ns as (
   select oid, nspname from pg_namespace where nspname !~ '^pg_' and nspname <> 'information_schema'
 )
@@ -25,6 +35,9 @@ select replace(replace(x, E'\\', E'\\\\'), E'\n', E'\\n') from (
          || '|rls=' || c.relrowsecurity || '|force=' || c.relforcerowsecurity
          || '|persistence=' || c.relpersistence::text || '|replident=' || c.relreplident::text
          || '|options=' || coalesce(array_to_string(array(select o from unnest(c.reloptions) o order by o), ','), '')
+         || '|partkey=' || coalesce(pg_get_partkeydef(c.oid), '')
+         || '|am=' || coalesce((select m.amname::text from pg_am m where m.oid = c.relam), '')
+         || '|tablespace=' || coalesce((select ts.spcname::text from pg_tablespace ts where ts.oid = c.reltablespace), '')
          || '|' || coalesce((select string_agg(a::text, ',' order by a::text) from unnest(c.relacl) a), '')
          || case when c.relkind = 'S' then '|owned_by=' || coalesce((
               select d.refobjid::regclass::text || '.' || a.attname from pg_depend d
@@ -37,7 +50,11 @@ select replace(replace(x, E'\\', E'\\\\'), E'\n', E'\\n') from (
          || '|notnull=' || a.attnotnull || '|default=' || coalesce(pg_get_expr(d.adbin, d.adrelid), '')
          || '|identity=' || a.attidentity::text || '|generated=' || a.attgenerated::text
          || '|collation=' || case when a.attcollation = 0 then '' else a.attcollation::regcollation::text end
-         || '|' || coalesce((select string_agg(a::text, ',' order by a::text) from unnest(a.attacl) a), '')
+         || '|storage=' || a.attstorage::text || '|compression=' || a.attcompression::text
+         || '|stattarget=' || coalesce(a.attstattarget::text, '')
+         || '|options=' || coalesce(array_to_string(array(select o from unnest(a.attoptions) o order by o), ','), '')
+         || '|fdwoptions=' || coalesce(array_to_string(array(select o from unnest(a.attfdwoptions) o order by o), ','), '')
+         || '|' || coalesce((select string_agg(x::text, ',' order by x::text) from unnest(a.attacl) x), '')
     from pg_attribute a join pg_class c on c.oid = a.attrelid join ns on ns.oid = c.relnamespace
     left join pg_attrdef d on d.adrelid = a.attrelid and d.adnum = a.attnum
    where c.relkind in ('r', 'p', 'v', 'm', 'f') and a.attnum > 0 and not a.attisdropped
@@ -46,6 +63,7 @@ select replace(replace(x, E'\\', E'\\\\'), E'\n', E'\\n') from (
     from pg_constraint k join ns on ns.oid = k.connamespace
   union all
   select 'i|' || x.schemaname || '.' || x.indexname || '|' || x.indexdef || '|valid=' || i.indisvalid
+         || '|clustered=' || i.indisclustered || '|replident=' || i.indisreplident
     from pg_indexes x join pg_class ic on ic.relname = x.indexname join pg_namespace inn on inn.oid = ic.relnamespace and inn.nspname = x.schemaname
     join pg_index i on i.indexrelid = ic.oid where x.schemaname in (select nspname from ns)
   union all
@@ -70,6 +88,7 @@ select replace(replace(x, E'\\', E'\\\\'), E'\n', E'\\n') from (
   union all
   select 'y|' || ns.nspname || '.' || t.typname || '|' || case t.typtype when 'd' then 'domain' when 'c' then 'composite' when 'r' then 'range'
            when 'm' then 'multirange' when 'b' then 'base' else t.typtype::text end || '|owner=' || t.typowner::regrole::text
+         || '|acl=' || coalesce((select string_agg(a::text, ',' order by a::text) from unnest(t.typacl) a), '')
          || case t.typtype
               when 'd' then '|base=' || format_type(t.typbasetype, t.typtypmod) || '|notnull=' || t.typnotnull
                             || '|default=' || coalesce(t.typdefault, '') || '|collation=' || case when t.typcollation = 0 then '' else t.typcollation::regcollation::text end
@@ -85,8 +104,10 @@ select replace(replace(x, E'\\', E'\\\\'), E'\n', E'\\n') from (
      and (t.typtype <> 'c' or (select c.relkind from pg_class c where c.oid = t.typrelid) = 'c')   -- not a table's row type
      and not (t.typtype = 'b' and t.typcategory = 'A')                                           -- not an array type
   union all
-  select 'e|' || t.oid::regtype::text || '|' || string_agg(e.enumlabel, ',' order by e.enumsortorder)
-    from pg_type t join ns on ns.oid = t.typnamespace join pg_enum e on e.enumtypid = t.oid group by t.oid
+  select 'e|' || t.oid::regtype::text || '|owner=' || t.typowner::regrole::text
+         || '|acl=' || coalesce((select string_agg(a::text, ',' order by a::text) from unnest(t.typacl) a), '')
+         || '|' || string_agg(e.enumlabel, ',' order by e.enumsortorder)
+    from pg_type t join ns on ns.oid = t.typnamespace join pg_enum e on e.enumtypid = t.oid group by t.oid, t.typowner, t.typacl
   union all
   select 'n|' || nspname || '|owner=' || n.nspowner::regrole::text || '|' || coalesce((select string_agg(a::text, ',' order by a::text) from unnest(n.nspacl) a), '') from pg_namespace n join ns using (nspname)
   union all
@@ -102,6 +123,83 @@ select replace(replace(x, E'\\', E'\\\\'), E'\n', E'\\n') from (
     from pg_inherits i join pg_class c on c.oid = i.inhrelid join pg_namespace cn on cn.oid = c.relnamespace
     join pg_class p on p.oid = i.inhparent join pg_namespace pn on pn.oid = p.relnamespace
    where cn.nspname in (select nspname from ns)
+  union all
+  -- comments on every object made after initdb (catalog objects are left out by their OID)
+  select 'm|' || pg_describe_object(d.classoid, d.objoid, d.objsubid) || '|' || md5(d.description)
+    from pg_description d where d.objoid >= 16384
+  union all
+  select 'u|' || r.ev_class::regclass::text || '.' || r.rulename || '|' || md5(pg_get_ruledef(r.oid)) || '|enabled=' || r.ev_enabled::text
+    from pg_rewrite r join pg_class c on c.oid = r.ev_class join ns on ns.oid = c.relnamespace where r.rulename <> '_RETURN'
+  union all
+  select 'g|' || e.evtname || '|' || e.evtevent || '|owner=' || e.evtowner::regrole::text || '|' || e.evtfoid::regprocedure::text
+         || '|enabled=' || e.evtenabled::text || '|tags=' || coalesce(array_to_string(array(select x from unnest(e.evttags) x order by x), ','), '')
+    from pg_event_trigger e
+  union all
+  select 'b|' || p.pubname || '|owner=' || p.pubowner::regrole::text || '|all=' || p.puballtables || '|ins=' || p.pubinsert || '|upd=' || p.pubupdate
+         || '|del=' || p.pubdelete || '|trunc=' || p.pubtruncate || '|viaroot=' || p.pubviaroot
+    from pg_publication p
+  union all
+  select 'b|' || p.pubname || '|table=' || r.prrelid::regclass::text || '|where=' || coalesce(pg_get_expr(r.prqual, r.prrelid), '')
+         || '|columns=' || coalesce(r.prattrs::text, '')
+    from pg_publication_rel r join pg_publication p on p.oid = r.prpubid
+  union all
+  select 'b|' || p.pubname || '|schema=' || n.nspname
+    from pg_publication_namespace pn join pg_publication p on p.oid = pn.pnpubid join pg_namespace n on n.oid = pn.pnnspid
+  union all
+  select 'z|' || ns.nspname || '.' || x.stxname || '|' || pg_get_statisticsobjdef(x.oid) || '|owner=' || x.stxowner::regrole::text
+         || '|stattarget=' || coalesce(x.stxstattarget::text, '')
+    from pg_statistic_ext x join ns on ns.oid = x.stxnamespace
+  union all
+  select 'x|' || e.extname || '|' || e.extversion || '|schema=' || e.extnamespace::regnamespace::text || '|owner=' || e.extowner::regrole::text
+         || '|relocatable=' || e.extrelocatable
+    from pg_extension e
+  union all
+  -- other objects made after initdb, with their owners and grants where they have them
+  select 'o|' || pg_describe_object('pg_collation'::regclass, c.oid, 0) || '|owner=' || c.collowner::regrole::text
+         || '|' || md5(concat_ws(',', c.collprovider, c.collisdeterministic, c.collencoding, c.collcollate, c.collctype, c.colliculocale, c.collicurules))
+    from pg_collation c where c.oid >= 16384
+  union all select 'o|' || pg_describe_object('pg_operator'::regclass, o.oid, 0) || '|owner=' || o.oprowner::regrole::text || '|' || o.oprcode::text from pg_operator o where o.oid >= 16384
+  union all select 'o|' || pg_describe_object('pg_opclass'::regclass, o.oid, 0) || '|owner=' || o.opcowner::regrole::text || '|default=' || o.opcdefault from pg_opclass o where o.oid >= 16384
+  union all select 'o|' || pg_describe_object('pg_opfamily'::regclass, o.oid, 0) || '|owner=' || o.opfowner::regrole::text from pg_opfamily o where o.oid >= 16384
+  union all select 'o|' || pg_describe_object('pg_cast'::regclass, k.oid, 0) || '|' || k.castcontext::text || '|' || k.castmethod::text || '|' || case when k.castfunc = 0 then '' else k.castfunc::regprocedure::text end from pg_cast k where k.oid >= 16384
+  union all select 'o|' || pg_describe_object('pg_conversion'::regclass, v.oid, 0) || '|owner=' || v.conowner::regrole::text || '|default=' || v.condefault from pg_conversion v where v.oid >= 16384
+  union all select 'o|' || pg_describe_object('pg_ts_config'::regclass, t.oid, 0) || '|owner=' || t.cfgowner::regrole::text from pg_ts_config t where t.oid >= 16384
+  union all select 'o|' || pg_describe_object('pg_ts_dict'::regclass, t.oid, 0) || '|owner=' || t.dictowner::regrole::text || '|' || md5(coalesce(t.dictinitoption, '')) from pg_ts_dict t where t.oid >= 16384
+  union all select 'o|' || pg_describe_object('pg_ts_parser'::regclass, t.oid, 0) from pg_ts_parser t where t.oid >= 16384
+  union all select 'o|' || pg_describe_object('pg_ts_template'::regclass, t.oid, 0) from pg_ts_template t where t.oid >= 16384
+  union all select 'o|' || pg_describe_object('pg_language'::regclass, l.oid, 0) || '|owner=' || l.lanowner::regrole::text || '|trusted=' || l.lanpltrusted
+         || '|' || coalesce((select string_agg(a::text, ',' order by a::text) from unnest(l.lanacl) a), '') from pg_language l where l.oid >= 16384
+  union all select 'o|' || pg_describe_object('pg_am'::regclass, m.oid, 0) || '|' || m.amhandler::text from pg_am m where m.oid >= 16384
+  union all select 'o|' || pg_describe_object('pg_transform'::regclass, t.oid, 0) from pg_transform t where t.oid >= 16384
+  union all select 'o|' || pg_describe_object('pg_foreign_data_wrapper'::regclass, w.oid, 0) || '|owner=' || w.fdwowner::regrole::text
+         || '|' || coalesce((select string_agg(a::text, ',' order by a::text) from unnest(w.fdwacl) a), '') from pg_foreign_data_wrapper w where w.oid >= 16384
+  union all select 'o|' || pg_describe_object('pg_foreign_server'::regclass, f.oid, 0) || '|owner=' || f.srvowner::regrole::text
+         || '|' || coalesce((select string_agg(a::text, ',' order by a::text) from unnest(f.srvacl) a), '') from pg_foreign_server f where f.oid >= 16384
+  union all select 'o|' || pg_describe_object('pg_user_mapping'::regclass, u.oid, 0) from pg_user_mapping u where u.oid >= 16384
+  union all
+  select 'l|' || pg_describe_object(l.classoid, l.objoid, l.objsubid) || '|' || l.provider || '|' || md5(l.label) from pg_seclabel l where l.objoid >= 16384
+  union all
+  -- this database: owner, grants (CONNECT, TEMP, CREATE), connection limit
+  select 'D|owner=' || d.datdba::regrole::text || '|connlimit=' || d.datconnlimit || '|'
+         || coalesce((select string_agg(a::text, ',' order by a::text) from unnest(d.datacl) a), '')
+    from pg_database d where d.datname = current_database()
+  union all
+  -- settings for this database or a role in it, and a Supabase role's own settings (ALTER DATABASE / ALTER ROLE ... SET)
+  select 'w|' || case when s.setrole = 0 then '*' else s.setrole::regrole::text end || '|' || case when s.setdatabase = 0 then '*' else 'this' end
+         || '|' || array_to_string(array(select x from unnest(s.setconfig) x order by x), ',')
+    from pg_db_role_setting s
+   where s.setdatabase = (select oid from pg_database where datname = current_database())
+      or (s.setdatabase = 0 and s.setrole in (select oid from pg_roles where rolname in ('anon', 'authenticated', 'service_role', 'authenticator', 'supabase_auth_admin')))
+  union all
+  -- the Supabase roles (the ones the app's grants and policies name): attributes, never the password, and memberships
+  select 'a|' || r.rolname || '|super=' || r.rolsuper || '|inherit=' || r.rolinherit || '|createrole=' || r.rolcreaterole || '|createdb=' || r.rolcreatedb
+         || '|login=' || r.rolcanlogin || '|replication=' || r.rolreplication || '|bypassrls=' || r.rolbypassrls || '|connlimit=' || r.rolconnlimit
+    from pg_roles r where r.rolname in ('anon', 'authenticated', 'service_role', 'authenticator', 'supabase_auth_admin')
+  union all
+  select 'a|' || m.member::regrole::text || '|member_of=' || m.roleid::regrole::text || '|admin=' || m.admin_option || '|inherit=' || m.inherit_option || '|set=' || m.set_option
+    from pg_auth_members m
+   where m.member in (select oid from pg_roles where rolname in ('anon', 'authenticated', 'service_role', 'authenticator', 'supabase_auth_admin'))
+      or m.roleid in (select oid from pg_roles where rolname in ('anon', 'authenticated', 'service_role', 'authenticator', 'supabase_auth_admin'))
 ) s
 order by 1;
 -- scheduled jobs, where the server has the cron schema (the test stubs do): name, schedule, command md5, active

@@ -311,8 +311,8 @@ tdb="zrrtest_ty$$"; psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -d post
 psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -d "$tdb" -c "create domain public.zd as text not null default 'x' check (value <> ''); create type public.zp as (a int, b text); create type public.zr as range (subtype = int4)" > /dev/null
 ty=$(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -d "$tdb" -f "$HERE/schema.sql" | grep '^y|')
 psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -d postgres -c "drop database $tdb" > /dev/null
-if grep -q "^y|public.zd|domain|owner=postgres|base=text|notnull=true|default='x'::text|" <<< "$ty" && grep -q "^y|public.zp|composite|owner=postgres|attributes=a integer,b text$" <<< "$ty" \
-   && grep -q "^y|public.zr|range|owner=postgres|subtype=integer|" <<< "$ty" && grep -q "^y|public.zr_multirange|multirange|.*|range=zr$" <<< "$ty"; then
+if grep -q "^y|public.zd|domain|owner=postgres|acl=|base=text|notnull=true|default='x'::text|" <<< "$ty" && grep -q "^y|public.zp|composite|owner=postgres|acl=|attributes=a integer,b text$" <<< "$ty" \
+   && grep -q "^y|public.zr|range|owner=postgres|acl=|subtype=integer|" <<< "$ty" && grep -q "^y|public.zr_multirange|multirange|.*|range=zr$" <<< "$ty"; then
   ok "snapshot: domain (base, not null, default), composite (attributes), range (subtype) and multirange lines"
 else bad "snapshot: type lines missing or incomplete: $ty"; fi
 
@@ -415,6 +415,20 @@ if [ "$CODE" = 1 ] && has "FAIL zrrfx_part_attach: rollback not exact" && has "i
   ok "schema: a partition left attached by a rollback is reported, with its parent and bound"
 else bad "schema: a partition left attached passed (exit $CODE)"; show partition_left; fi
 cleaned "partition left"
+# catalog properties a rollback could change unseen (CodeAnt P2s on #284 and the coordinator's audit): a partition key
+# and strategy, an enum's owner and grants, a domain's grants, a comment, a column's storage and statistics target, a
+# rule, a publication's tables, an event trigger's state, an extended statistics object, a collation, the index a table
+# is clustered on and a database setting. Each file's rollback does nothing, so each must fail the exact comparison
+rehearse catalog_drift --keep-going
+cat_missed=""
+for n in zrrfx_cat_partkey zrrfx_cat_enum_owner zrrfx_cat_enum_grant zrrfx_cat_domain_grant zrrfx_cat_comment zrrfx_cat_column \
+         zrrfx_cat_rule zrrfx_cat_pub zrrfx_cat_evt zrrfx_cat_stat zrrfx_cat_coll zrrfx_cat_cluster zrrfx_cat_dbset; do
+  has "FAIL $n: rollback not exact" || cat_missed="$cat_missed $n"
+done
+if [ "$CODE" = 1 ] && [ -z "$cat_missed" ] && has "partkey=LIST (id)" && has "e|zrrfx_mood|owner=anon|"; then
+  ok "schema: 13 catalog changes a rollback leaves (partition key, enum owner and grant, domain grant and more) are each reported"
+else bad "schema: catalog changes left by a rollback passed unseen (exit $CODE):$cat_missed"; show catalog_drift; fi
+cleaned "catalog drift"
 # a database whose OID can't be read is never taken as gone or as this run's (CodeAnt P2 on #284): a lookup that fails
 # when the run records its database, or when it cleans up, is a cleanup failure that fails the run, and the database is
 # left for a person to drop by its exact name. Here a stand-in psql fails those lookups
