@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+# Stand-in psql for tests/lib/build_live_template_test.sh: the connection check sees one session on the template that is
+# not a client backend (as an autovacuum worker would be). A check that counts only client backends gets 0; one that
+# counts every session gets 1. Every other call goes to the real psql (ZBLT_REAL_PSQL).
+case "$*" in
+  *pg_stat_activity*"backend_type = 'client backend'"*) echo 0 ;;
+  *pg_stat_activity*) echo 1 ;;
+  *) exec "$ZBLT_REAL_PSQL" "$@" ;;
+esac

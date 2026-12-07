@@ -16,7 +16,8 @@ RUN=${ZBLT_RUN:-$(zella_run_id)}
 OTHER=zbltest_${RUN}_other; MINE=zbltest_${RUN}_tpl; COPY=zbltest_${RUN}_copy; UNUSED=zbltest_${RUN}_unused
 OWN=zbltest_${RUN}_own; THEIRS=zbltest_${RUN}_theirs; FLAGONLY=zbltest_${RUN}_flagonly
 zella_own_db_absent "$ZPG_HOST" "$ZPG_PORT" $OTHER $MINE $COPY $UNUSED $OWN $THEIRS $FLAGONLY || exit 1
-trap 'zella_own_db_cleanup "$ZPG_HOST" "$ZPG_PORT"' EXIT
+# a cleanup that fails (a database or template it made is left) fails the test (conduct 19 and 39, NN-11)
+trap 'zella_own_db_cleanup "$ZPG_HOST" "$ZPG_PORT" || { echo "FAIL cleanup: a database this run made is still there (see above)"; exit 1; }' EXIT
 export ZPG_RUN_ID="zbltest-$RUN"   # this run's owner id: the templates it builds are recorded as its own
 H=("$ZPG_HOST" "$ZPG_PORT")
 # another run's database under this run's name survives (CodeAnt P2 on #288): a second run given this run's id refuses
@@ -199,7 +200,24 @@ out=$(PATH="$REPO/tests/lib/fixtures/psql_drop_fails:$PATH" ZBLT_REAL_PSQL=$REAL
 [ $rc -ne 0 ] && [ "$("${P[@]}" -c "select datistemplate from pg_database where datname = '$FD'")" = t ] \
   && echo "PASS zella_drop_own_template: a failed drop leaves the template marked" \
   || { echo "FAIL a failed drop left the template unmarked (exit $rc: $out)"; fails=$((fails + 1)); }
-ZPG_TEMPLATE=$FD zella_drop_own_template "$ZPG_HOST" "$ZPG_PORT" $FD > /dev/null 2>&1 || "${P[@]}" -c "alter database $FD is_template false" -c "drop database if exists $FD" > /dev/null
+out=$(ZPG_TEMPLATE=$FD zella_drop_own_template "$ZPG_HOST" "$ZPG_PORT" $FD 2>&1) \
+  || { echo "FAIL cleanup: $FD could not be dropped ($out)"; fails=$((fails + 1)); }
+# the connection check counts only client backends, and waits briefly for one that is closing (the coordinator on
+# #288): a session that is not a client (a stand-in reports one, as an autovacuum worker would be) never blocks the
+# drop, and a client that disconnects within a second doesn't either
+NC=zbltest_${RUN}_nonclient; RT=zbltest_${RUN}_retry
+zella_own_db_absent "${H[@]}" $NC $RT || exit 1
+mktpl $NC "$ZPG_RUN_ID"; mktpl $RT "$ZPG_RUN_ID"
+out=$(PATH="$REPO/tests/lib/fixtures/psql_nonclient:$PATH" ZBLT_REAL_PSQL=$REALPSQL ZPG_TEMPLATE=$NC zella_drop_own_template "$ZPG_HOST" "$ZPG_PORT" $NC 2>&1); rc=$?
+[ $rc -eq 0 ] && [ "$("${P[@]}" -c "select count(*) from pg_database where datname = '$NC'")" = 0 ] \
+  && echo "PASS zella_drop_own_template: a session that is not a client backend doesn't block the drop" \
+  || { echo "FAIL a non-client session blocked the drop (exit $rc: $out)"; fails=$((fails + 1)); }
+( psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -d $RT -c "select pg_sleep(0.4)" > /dev/null 2>&1 ) & closing=$!; sleep 0.2
+out=$(ZPG_TEMPLATE=$RT zella_drop_own_template "$ZPG_HOST" "$ZPG_PORT" $RT 2>&1); rc=$?; wait $closing 2>/dev/null
+[ $rc -eq 0 ] && [ "$("${P[@]}" -c "select count(*) from pg_database where datname = '$RT'")" = 0 ] \
+  && echo "PASS zella_drop_own_template: a client that disconnects within a second is waited for, then the template is dropped" \
+  || { echo "FAIL a closing client made the drop refuse (exit $rc: $out)"; fails=$((fails + 1)); }
 # another run's template this test made stays out of this run's cleanup: dropped here as that run would
-ZPG_RUN_ID="zbltest-other-$RUN" ZPG_TEMPLATE=$THEIRS zella_drop_own_template "$ZPG_HOST" "$ZPG_PORT" $THEIRS > /dev/null 2>&1
+out=$(ZPG_RUN_ID="zbltest-other-$RUN" ZPG_TEMPLATE=$THEIRS zella_drop_own_template "$ZPG_HOST" "$ZPG_PORT" $THEIRS 2>&1) \
+  || { echo "FAIL cleanup: $THEIRS could not be dropped ($out)"; fails=$((fails + 1)); }
 [ "$fails" = 0 ]

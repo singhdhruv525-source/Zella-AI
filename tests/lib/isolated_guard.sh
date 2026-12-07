@@ -88,9 +88,16 @@ zella_drop_own_template() { # host port name
   mkdir -p "$locks" || return 1
   exec {fd}> "$locks/$db.lock" || return 1
   if ! flock -n "$fd"; then exec {fd}>&-; echo "REFUSED: '$db' is being built or copied by another run (its lock is held)" >&2; return 1; fi
-  if [ "$(psql -h "$host" -p "$port" -U postgres -d postgres -qtAX -c "select count(*) from pg_stat_activity where datname = '$db'")" != 0 ]; then
-    exec {fd}>&-; echo "REFUSED: '$db' has open connections (another run may be copying it)" >&2; return 1
-  fi
+  # only client sessions count (a background worker, such as autovacuum, never blocks the drop), and one that is closing
+  # is waited for briefly: up to 5 checks, 200 ms apart (the coordinator on #288)
+  local tries=0 conns
+  while :; do
+    conns=$(psql -h "$host" -p "$port" -U postgres -d postgres -qtAX -c "select count(*) from pg_stat_activity where datname = '$db' and backend_type = 'client backend'") || conns=unknown
+    [ "$conns" = 0 ] && break
+    tries=$((tries + 1))
+    if [ $tries -ge 5 ]; then exec {fd}>&-; echo "REFUSED: '$db' has open connections (another run may be copying it)" >&2; return 1; fi
+    sleep 0.2
+  done
   psql -h "$host" -p "$port" -U postgres -d postgres -qtAX -v ON_ERROR_STOP=1 -c "set client_min_messages = warning" \
     -c "alter database \"$db\" is_template false" -c "drop database \"$db\"" > /dev/null; local rc=$?
   # a drop that failed after the mark was cleared (a connection that arrived in between) never leaves the template
