@@ -615,5 +615,29 @@ select pg_temp.check(pg_temp.body7('Seis.') = 'Seis.'
                      and exists (select 1 from public.zella_sms_stop_line_days d join public.sms_messages m on m.id = d.message_id
                                   where d.business_id = '05700000-0000-0000-0000-0000000000a1' and d.confirmed_at is not null and m.message_body like 'Cinco.%'),
                      'B sent before A failed: the confirmed day stays (A''s failure never deletes it), and C goes without a second line');
+-- line ends of every style (CodeAnt P2 on #727, the coordinator's ruling): CRLF, a lone CR and LF before the line count,
+-- English and Spanish, and so does a CRLF right after it; a line added to a CRLF body uses CRLF, to an LF body LF
+select pg_temp.check(public.zella_sms_has_stop_line('Thanks.' || E'\r\n' || 'Reply STOP to opt out.', 'en-US')
+                     and public.zella_sms_has_stop_line('Thanks.' || E'\r' || 'Reply STOP to opt out.', 'en-US')
+                     and public.zella_sms_has_stop_line('Thanks' || E'\n' || 'Reply STOP to opt out.', 'en-US')
+                     and public.zella_sms_has_stop_line('Thanks' || E'\r\n' || 'Reply STOP to opt out.' || E'\r\n' || 'Bella Salon', 'en-US')
+                     and public.zella_sms_has_stop_line('Gracias' || E'\r\n' || 'Responda STOP para cancelar.', 'es-US')
+                     and public.zella_sms_has_stop_line('Gracias' || E'\r' || 'Responda STOP para cancelar.', 'es-US')
+                     and public.zella_sms_has_stop_line('Gracias' || E'\n' || 'Responda STOP para cancelar.', 'es-US'),
+                     'CRLF, a lone CR and LF before the line (and CRLF after it) are line ends, English and Spanish');
+select pg_temp.check(public.zella_sms_add_stop_line('Thanks' || E'\r\n' || 'See you at 3', 'en-US') = 'Thanks' || E'\r\n' || 'See you at 3' || E'\r\n' || 'Reply STOP to opt out.'
+                     and public.zella_sms_add_stop_line('Thanks' || E'\n' || 'See you at 3', 'en-US') = 'Thanks' || E'\n' || 'See you at 3' || E'\n' || 'Reply STOP to opt out.'
+                     and public.zella_sms_add_stop_line('See you at 3' || E'\r\n', 'es-US') = 'See you at 3' || E'\r\n' || 'Responda STOP para cancelar.'
+                     and public.zella_sms_add_stop_line('Thanks.' || E'\r\n' || 'Reply STOP to opt out.', 'en-US') is not null,
+                     'a line added on its own line keeps the body''s line ends: CRLF for a CRLF body, LF otherwise');
+insert into public.message_templates (key, channel, purpose, locale, body) values
+  ('zz_crlf', 'sms', 'transactional', 'en-US', 'Thanks.' || E'\r\n' || 'Reply STOP to opt out.');
+select pg_temp.check((select r.body = 'Thanks.' || E'\r\n' || 'Reply STOP to opt out.'
+                        from public.zella_resolve_template('05700000-0000-0000-0000-0000000000a1', 'zz_crlf', 'sms', 'en-US') r),
+                     '"Thanks.\r\nReply STOP to opt out." gets no second line');
+select pg_temp.check(public.zella_sms_code_before_stop('See you at 3pm' || E'\r\n' || 'Reply STOP to opt out. Your confirmation code is ABCDEF.')
+                       = 'See you at 3pm' || E'\r\n' || 'Your confirmation code is ABCDEF. Reply STOP to opt out.'
+                     and right(public.zella_sms_fit(repeat('w', 1650) || E'\r\n' || 'Reply STOP to opt out.' || E'\r\n' || 'Bella Salon'), 26) = '... Reply STOP to opt out.',
+                     'the code sentence keeps a CRLF before the line, and the fit keeps the line whole after a CRLF');
 select 'ALL PASSED';
 rollback;

@@ -1025,7 +1025,7 @@ opt-out cannot stop is one already past the dispatch boundary when it arrived (R
   For texts (owner, D-245, 6 Dec 2026, and D-250, 7 Dec 2026; `sql/zella_sms_stop_line.sql`): only our exact standard
   line counts, per language, word for word: `zella_sms_stop_line(locale)` (" Reply STOP to opt out." or " Responda STOP
   para cancelar."), and `zella_sms_has_stop_line(body, locale)` is true only when the text holds that exact line of its
-  own language only as its own sentence: after the start of the text, a line end (spaces or tabs may follow it), or ". ! ?" and a space, and before the end of the text or whitespace (coordinator's ruling on #727), so "Don't Reply STOP to opt out." is not it (`zella_sms_stop_line_at`, the one rule for the check and the fit). A
+  own language only as its own sentence: after the start of the text, a line end (CRLF, LF or a lone CR; spaces or tabs may follow it), or ". ! ?" and a space, and before the end of the text or whitespace (coordinator's ruling on #727), so "Don't Reply STOP to opt out." is not it (`zella_sms_stop_line_at`, the one rule for the check and the fit). A
   missing line is added after a space when the text ends with ". ! ?", else on its own line (`zella_sms_add_stop_line`). Any other wording ("You must not text STOP", "Don't reply STOP", a business's own "Reply STOP to stop",
   the other language's line) is not the line; there is no phrase detection. Template saves are never refused for a
   missing line (the admin functions' earlier marketing-only `SMS_NEEDS_STOP` refusal is removed); where every template

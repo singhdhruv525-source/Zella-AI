@@ -47,13 +47,13 @@ declare
     jsonb_build_array('public.zella_sms_log_body(text)', 'ad22144667a95c5388883ec4084af2fd'),
     jsonb_build_array('public.zella_sms_stop_line_key(uuid,text)', '2250885d191adc68daeb784d0546e75a'),
     jsonb_build_array('public.zella_sms_stop_line_release_trg()', 'dae6f18068adfba72e3f6de2693fe250'),
-    jsonb_build_array('public.zella_sms_stop_line_at(text,text)', '4a9c00d1893e3ec03c89a8af9835af47'),
-    jsonb_build_array('public.zella_sms_add_stop_line(text,text)', '74c2db9ecec1d753a1d666a1dfca6dd1'),
+    jsonb_build_array('public.zella_sms_stop_line_at(text,text)', '70b45e143b2fcec537693fb2092542e5'),
+    jsonb_build_array('public.zella_sms_add_stop_line(text,text)', 'fe7b809be43b65e9b3746ec9ed26b96e'),
     jsonb_build_array('public.zella_sms_stop_last(text)', 'f7d03b1cb04747d7439acc18dfe39558'),
-    jsonb_build_array('public.zella_sms_code_before_stop(text)', '671de4ad053034b51c46b8ea324802d9'),
+    jsonb_build_array('public.zella_sms_code_before_stop(text)', 'fee9b5d4e5e4dde9f10391c69a2ccda1'),
     jsonb_build_array('public.zella_sms_has_stop_line(text,text)', 'd6735ef3fc4df60c417764d8a27357fc'),
     jsonb_build_array('public.zella_sms_stop_line(text)', '9c6de7c9ba3f4b088729f0fa3eb4455d'),
-    jsonb_build_array('public.zella_sms_fit(text)', '1a337e9b9b845ded919a59371861026d'));
+    jsonb_build_array('public.zella_sms_fit(text)', '86deba12518c4bf8734b6eff798be44d'));
   f jsonb; cur text; a record; st text[] := '{}'; t regclass := to_regclass('public.zella_sms_stop_line_days'); v_row text := 'original'; v_empty boolean;
   v_made_key boolean := exists (select 1 from public.zella_function_archive where migration = 'zella_sms_stop_line' and signature = 'created: constraint sms_messages_business_id_id_key');
   v_path text := current_setting('search_path');
