@@ -203,3 +203,9 @@ zella_preset_field_privacy
 zella_brand_name_full
 zella_money_dates
 zella_checkout_never_sent   # D-121 (#604): needs only billing_checkouts and billing_outbox (applied); last, so its new holds table changes no earlier file's table checks
+# #726 (merged 7 Dec 2026, not applied; DEPLOY_ORDER.md "A lead form never changes a customer on file"): the merge ledger
+# first (shared byte for byte with #728; zella_form_lead_match refuses without it), then the form lead file. Both need only
+# the applied zella_contact_key; no earlier pending file changes the functions they check. Last, so their new tables
+# change no earlier file's table lists (as zella_checkout_never_sent). #728's files go after them when they are listed
+zella_merge_ledger
+zella_form_lead_match
