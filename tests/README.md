@@ -68,6 +68,10 @@ done; echo "$n call build_live.sh; $nl keep no list; $drop of those drop a datab
 ```
 
 That gives 109 scripts that call `build_live.sh`, 84 that keep no list, and 47 of those that drop a database by name.
+The count leaves out the suites that build only through shared library files (`tests/locations/lib.sh`,
+`tests/stripe_pipeline/lib.sh`, `tests/lib/aiphone_fixtures.sh`) and keep no list. 52 scripts name one of those files;
+on code lines, 49 of them build only through it and keep no list, one also calls `build_live.sh` itself (counted
+above), and one names it only in a comment.
 Grepping whole files, comments included, gives different totals (a reviewer's grep gave 105 and 46). The counts above
 come from the command shown.
 
@@ -78,3 +82,12 @@ Two things are true of these 84 suites:
 - The 47 that drop by name, many with a fixed default name (for example `tests/no_card_details/run.sh`,
   `zlr_no_card_details`), can still drop a database another run made under that name. They are the higher risk and
   are converted first.
+
+### Known limits
+
+Bash can't prevent these, and they are accepted (the coordinator's ruling on #288). The runtime guard still refuses any
+database a run tries to make after one of them.
+
+- `exec` replaces the shell, so no exit handler runs.
+- An EXIT trap replaced after the run's last database is made: nothing is made after it, so the guard never sees it.
+- `KEEP=1` keeps the run's databases, by design (they are named at exit).

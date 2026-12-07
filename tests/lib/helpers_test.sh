@@ -103,12 +103,17 @@ done
 # be a command on a line before the first database is made, with no unconditional exit before it; and nobody redefines
 # the handler, the cleanup, the guard or the helper. tests/lib/build_live.sh is a tool its callers run: it is scanned,
 # never names the cleanup, the drop or the helper, is sourced by no script, and its EXIT traps are only its three own
-own_scan_strip() { # file: its lines without comments; a # starts one only outside quotes and at a word start (the
-  # specialists on #288: "step #2" is not a comment), and a whole-line comment is dropped
+own_scan_strip() { # file: its lines without comments or heredoc bodies; a # starts a comment only outside quotes and
+  # at a word start (the specialists on #288: "step #2" is not a comment); a whole-line comment and a heredoc's body
+  # (text, not commands) are dropped
   python3 -c '
-import sys
+import re, sys
+doc = None
 for line in open(sys.argv[1], errors="replace"):
     line = line.rstrip("\n")
+    if doc is not None:
+        if (line.lstrip("\t") if doc[1] else line) == doc[0]: doc = None
+        continue
     if line.lstrip().startswith("#"): continue
     out, q, i = [], None, 0
     while i < len(line):
@@ -122,7 +127,10 @@ for line in open(sys.argv[1], errors="replace"):
         elif c == "\\" and i + 1 < len(line): out.append(c); i += 1; c = line[i]
         elif c == "#" and (i == 0 or line[i - 1] in " \t;"): break
         out.append(c); i += 1
-    print("".join(out))
+    code = "".join(out)
+    m = re.search(r"<<(-?)[ \t]*([\x27\"]?)([A-Za-z_][A-Za-z_0-9]*)\2", re.sub(r"<<<", "   ", code))
+    if m: doc = (m.group(3), m.group(1) == "-")
+    print(code)
 ' "$1"; }
 own_trap_scan() { # root: prints the offending scripts' paths
   local root=$1 rel body hl cl el dropok
@@ -130,7 +138,9 @@ own_trap_scan() { # root: prints the offending scripts' paths
     case "$rel" in tests/lib/isolated_guard.sh|tests/lib/helpers_test.sh) continue ;; esac
     body=$(own_scan_strip "$root/$rel")
     if grep -qE '(^|[;&|({[:space:]])(\.|source)[[:space:]]+[^;&|]*build_live\.sh' <<< "$body" \
-       || grep -qE '(^|[;&|({[:space:]])(function[[:space:]]+(zella_on_exit_cleanup|zella_own_db_cleanup|zella_own_guard|zella_install_cleanup_trap)([[:space:](]|$)|(zella_on_exit_cleanup|zella_own_db_cleanup|zella_own_guard|zella_install_cleanup_trap)[[:space:]]*\(\))' <<< "$body"; then
+       || grep -qE '(^|[;&|({[:space:]])(function[[:space:]]+(zella_on_exit_cleanup|zella_own_db_cleanup|zella_own_guard|zella_install_cleanup_trap)([[:space:](]|$)|(zella_on_exit_cleanup|zella_own_db_cleanup|zella_own_guard|zella_install_cleanup_trap)[[:space:]]*\(\))' <<< "$body" \
+       || { grep -qE 'zella_install_cleanup_trap|zella_live_copy' <<< "$body" \
+            && grep -qE '(^|[;&|({[:space:]])(function[[:space:]]+(psql|grep|rm|cut|wait|exit)([[:space:](]|$)|(psql|grep|rm|cut|wait|exit)[[:space:]]*\(\))' <<< "$body"; }; then
       printf '%s ' "$rel"; continue
     fi
     grep -qE 'ZELLA_OWN_DBS|zella_own_db_|zella_install_cleanup_trap|zella_live_copy' <<< "$body" || continue
@@ -222,6 +232,15 @@ psql -d postgres -c "drop database if exists \"$DB\" with (force)"
 ### m8_hash_in_quotes.sh
 zella_install_cleanup_trap
 echo "step #2"; trap 'rm -f x' EXIT
+### m9_psql_function.sh
+zella_install_cleanup_trap
+psql() { :; }
+### good_heredoc.sh
+zella_install_cleanup_trap
+cat > notes.txt <<'EOF'
+this note may say trap, drop database or psql() freely
+EOF
+zella_own_db_create "$ZPG_HOST" "$ZPG_PORT" zheredoc
 ### nohelper.sh
 export ZELLA_OWN_DBS; ZELLA_OWN_DBS=$(mktemp)
 ### m1_inline_comment.sh
@@ -245,10 +264,10 @@ zella_install_cleanup_trap
 . "$REPO/tests/lib/build_live.sh" zsrc
 FIXTURES
 printf '%s\n' 'trap '"'"'rm -f "$OIDF"'"'"' EXIT' 'record() { zella_own_db_track h p "$1"; }' 'trap '"'"'zella_own_db_cleanup h p'"'"' EXIT' > "$FXD/tests/lib/build_live.sh"
-want="$( (cd "$FXD" && ls tests/a/* tests/lib/*) | grep -vx tests/a/good.sh | sort | tr '\n' ' ')"
+want="$( (cd "$FXD" && ls tests/a/* tests/lib/*) | grep -vxE 'tests/a/good(_heredoc)?\.sh' | sort | tr '\n' ' ')"
 got=$(own_trap_scan "$FXD")
-[ "$got" = "$want" ] && [ "$(ls "$FXD/tests/a" | wc -l)" = 24 ] \
-  && ok "the scan refuses all 23 fixtures (any trap form or signal, trap -, a function or an if, an inline comment, a # inside quotes, the helper after exit 0 or after the create, a redefinition, sourcing build_live.sh, a build_live.sh cleanup trap, a drop by name); the helper first passes" \
+[ "$got" = "$want" ] && [ "$(ls "$FXD/tests/a" | wc -l)" = 26 ] \
+  && ok "the scan refuses all 24 fixtures (any trap form or signal, trap -, a function or an if, an inline comment, a # inside quotes, the helper after exit 0 or after the create, a redefinition, a psql function, sourcing build_live.sh, a build_live.sh cleanup trap, a drop by name); the helper first passes, and so does a heredoc that mentions trap" \
   || bad "fixture scan: got [$got] want [$want]"
 
 # build_live's copy leaves no gap between its create and its record (the specialists on #288): until_record is the
@@ -324,6 +343,21 @@ exit 0" "$G" 2>&1; }
 # records while the run is ending is still dropped
 : > "$STUB_LOG"; out=$(hscript '( sleep 1; zella_own_db_record zchild 4242 ) &'); n1=$(grep -c "datname = 'zchild'" "$STUB_LOG")
 [ "$n1" = 1 ] && ok "the handler waits for the run's background jobs, so a database recorded while it ends is dropped too" || bad "handler wait: [$out] $n1"
+# a background job that never ends doesn't hold the run (the backend specialist on #288): the handler waits at most
+# ZELLA_JOB_WAIT seconds (30 by default, never more), stops the jobs still running, names them in a FAIL line, still
+# cleans up, and the run fails
+: > "$STUB_LOG"; t0=$SECONDS; out=$(ZELLA_JOB_WAIT=2 hscript '( while :; do sleep 1; done ) &'); code=$?; took=$((SECONDS - t0)); n1=$(grep -c "datname = 'zchdb'" "$STUB_LOG")
+[ "$code" != 0 ] && [ "$took" -lt 15 ] && [[ "$out" == *"FAIL cleanup: background jobs"* ]] && [ "$n1" = 1 ] \
+  && grep -q 'w=${ZELLA_JOB_WAIT:-30}' "$G" \
+  && ok "an endless background job is stopped after the wait (30 s by default), named in a FAIL line; the cleanup still runs and the run fails" \
+  || bad "endless job: exit $code, ${took}s, lookups $n1, [$out]"
+# the tools the handler and the cleanup use can't be replaced by the script (the backend specialist on #288): psql is
+# called by the path found at install, the others through command/builtin
+: > "$STUB_LOG"; out=$(hscript 'psql() { :; }'); n1=$(grep -c "datname = 'zchdb'" "$STUB_LOG")
+: > "$STUB_LOG"; out2=$(STUB_LOOKUP='12345|f' hscript 'grep() { return 1; }; cut() { :; }; rm() { :; }'); n2=$(grep -c 'drop database "zchdb"' "$STUB_LOG")
+[ "$n1" = 1 ] && [ "$n2" = 1 ] && ok "a psql, grep, cut or rm function in the script doesn't stop the cleanup: it still looks the database up and drops it" \
+  || bad "tool functions: psql [$n1 $out] grep [$n2 $out2]"
+
 # the list's owner is a PID with its start time: a reused PID (alive, another start time) owns nothing
 printf 'x 1\n' > "$T/ownr"; echo "$$ 1" > "$T/ownr.owner"
 out=$(ZELLA_OWN_DBS="$T/ownr" bash -c '. "$0"; zella_own_db_record zgreused 7' "$G" 2>&1); code=$?

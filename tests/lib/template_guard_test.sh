@@ -33,7 +33,10 @@ if [ -z "${ZTG_RUN:-}" ]; then
     || bad "an overlapping run touched this run's databases (exit $rc: $(head -2 <<< "$out"))"
 fi
 # the helper as a command (as tests/lib/helpers_test.sh's scan reads it), never only its name in a comment or a string
-helper_cmd() { grep -vE '^[[:space:]]*#' "$1" | sed -E 's/(^|[[:space:]])#[^"'"'"']*$//' | grep -qE '(^|[;&|{]|then|do|else)[[:space:]]*(zella_install_cleanup_trap|zella_live_copy)([[:space:];]|$)'; }
+helper_cmd() { # the stripped text in a variable first: grep -q at the end of a pipeline under pipefail can end it early
+  # and fail its writer with SIGPIPE (the backend specialist on #288: it failed 2 runs in 5)
+  local b; b=$(grep -vE '^[[:space:]]*#' "$1" | sed -E 's/(^|[[:space:]])#[^"'"'"']*$//')
+  grep -qE '(^|[;&|{]|then|do|else)[[:space:]]*(zella_install_cleanup_trap|zella_live_copy)([[:space:];]|$)' <<< "$b"; }
 alive() { [ "$("${P[@]}" -d "$1" -c "select count(*) from pg_tables where tablename = 'zcc_tg_marker'" 2>/dev/null)" = 1 ]; }
 check() { # label, sentinel or -, command...
   local label=$1 sent=$2; shift 2; local out rc

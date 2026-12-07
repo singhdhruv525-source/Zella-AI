@@ -190,95 +190,116 @@ zella_own_db_drop() { # host port name: drops it only while it is the very datab
 # the run's databases can't be removed or replaced after it is installed. Sourcing this file again (some suites do)
 # keeps them as they are.
 if [[ "$(declare -F -p zella_on_exit_cleanup 2> /dev/null)" != "declare -fr "* ]]; then
-zella_proc_start() { local s; s=$(cat "/proc/$1/stat" 2> /dev/null) || return 1; s=${s##*) }; set -- $s; printf '%s' "${20}"; }   # field 22
+# Inside these functions no tool can be replaced by a function the script defines (the backend specialist on #288):
+# psql is called by the path found when the handler is installed (ZELLA_PSQL_PATH, readonly; in another process, the
+# path search there), the other tools through command or builtin.
+zella_psql_path() { builtin printf '%s' "${ZELLA_PSQL_PATH:-$(builtin type -P psql)}"; }
+zella_proc_start() { local s; s=$(command cat "/proc/$1/stat" 2> /dev/null) || return 1; s=${s##*) }; builtin set -- $s; builtin printf '%s' "${20}"; }   # field 22
 zella_own_guard() {
   local o
   if [ "${ZELLA_CLEANUP_PID:-}" = "$$" ]; then
-    [ "$(trap -p EXIT)" = "trap -- 'zella_on_exit_cleanup' EXIT" ] \
-      || { echo "REFUSED: this run's exit handler (zella_install_cleanup_trap) is no longer the EXIT trap; nothing is made or recorded" >&2; return 1; }
-    [ -n "${ZELLA_OWN_DBS:-}" ] && [ "$(cut -d' ' -f1 "$ZELLA_OWN_DBS.owner" 2> /dev/null)" = "$$" ] \
-      || { echo "REFUSED: ZELLA_OWN_DBS is not the list this run's exit handler cleans; nothing is made or recorded" >&2; return 1; }
+    [ "$(builtin trap -p EXIT)" = "trap -- 'zella_on_exit_cleanup' EXIT" ] \
+      || { builtin echo "REFUSED: this run's exit handler (zella_install_cleanup_trap) is no longer the EXIT trap; nothing is made or recorded" >&2; return 1; }
+    [ -n "${ZELLA_OWN_DBS:-}" ] && [ "$(command cut -d' ' -f1 "$ZELLA_OWN_DBS.owner" 2> /dev/null)" = "$$" ] \
+      || { builtin echo "REFUSED: ZELLA_OWN_DBS is not the list this run's exit handler cleans; nothing is made or recorded" >&2; return 1; }
     return 0
   fi
-  o=$(cat "${ZELLA_OWN_DBS:-/nonexistent}.owner" 2> /dev/null)
+  o=$(command cat "${ZELLA_OWN_DBS:-/nonexistent}.owner" 2> /dev/null)
   # the owner is a PID and that process's start time (/proc/<pid>/stat field 22): a reused PID owns nothing
-  [[ "$o" =~ ^[0-9]+\ [0-9]+$ ]] && kill -0 "${o%% *}" 2> /dev/null && [ "$(zella_proc_start "${o%% *}")" = "${o#* }" ] && return 0
-  echo "REFUSED: no running exit handler owns this run's list (ZELLA_OWN_DBS); call zella_install_cleanup_trap (tests/lib/isolated_guard.sh) before making or recording a database" >&2
+  [[ "$o" =~ ^[0-9]+\ [0-9]+$ ]] && builtin kill -0 "${o%% *}" 2> /dev/null && [ "$(zella_proc_start "${o%% *}")" = "${o#* }" ] && return 0
+  builtin echo "REFUSED: no running exit handler owns this run's list (ZELLA_OWN_DBS); call zella_install_cleanup_trap (tests/lib/isolated_guard.sh) before making or recording a database" >&2
   return 1
 }
 zella_own_guard_for_file() { [ -n "${1:-}" ] && [ "$1" = "${ZELLA_OWN_DBS:-}" ] || return 0; zella_own_guard; }
 zella_own_db_record() { # name oid: records them in this run's list (the guard first)
   zella_own_guard || return 1
-  [[ "${2:-}" =~ ^[0-9]+$ ]] || { echo "REFUSED: '${2:-}' is not an OID" >&2; return 1; }
-  echo "$1 $2" >> "$ZELLA_OWN_DBS"
+  [[ "${2:-}" =~ ^[0-9]+$ ]] || { builtin echo "REFUSED: '${2:-}' is not an OID" >&2; return 1; }
+  builtin echo "$1 $2" >> "$ZELLA_OWN_DBS"
 }
 zella_own_db_cleanup() { # host port: drops each recorded database whose name still has a recorded OID; nothing else
-  local host=$1 port=$2 d row oid tpl rc=0 keep=0
+  local host=$1 port=$2 d row oid tpl rc=0 keep=0 ps
   [ -n "$ZELLA_OWN_DBS" ] && [ -f "$ZELLA_OWN_DBS" ] || return 0
-  while read -r d; do
+  ps=$(zella_psql_path)
+  while builtin read -r d; do
     # a failed lookup is not "gone" (CodeAnt P2 on #288): the cleanup fails and keeps its list, so nothing is forgotten
-    if ! row=$(psql -h "$host" -p "$port" -U postgres -d postgres -qtAX -c "select oid || '|' || case when datistemplate then 't' else 'f' end from pg_database where datname = '$d'"); then
-      echo "FAIL cleanup: whether '$d' exists could not be read; the list $ZELLA_OWN_DBS is kept" >&2; rc=1; keep=1; continue
+    if ! row=$("$ps" -h "$host" -p "$port" -U postgres -d postgres -qtAX -c "select oid || '|' || case when datistemplate then 't' else 'f' end from pg_database where datname = '$d'"); then
+      builtin echo "FAIL cleanup: whether '$d' exists could not be read; the list $ZELLA_OWN_DBS is kept" >&2; rc=1; keep=1; continue
     fi
     [ -n "$row" ] || continue
     oid=${row%%|*}; tpl=${row#*|}
-    grep -qx "$d $oid" "$ZELLA_OWN_DBS" || { echo "NOTE cleanup: '$d' is not the database this run made (OID $oid); left as it is" >&2; continue; }
+    command grep -qx "$d $oid" "$ZELLA_OWN_DBS" || { builtin echo "NOTE cleanup: '$d' is not the database this run made (OID $oid); left as it is" >&2; continue; }
     if [ "$tpl" != f ]; then
       ( ZPG_TEMPLATE=$d zella_drop_own_template "$host" "$port" "$d" ) \
-        || { echo "FAIL cleanup: '$d' is a template and was kept, still marked (see above); drop it with zella_drop_own_template once no run uses it" >&2; rc=1; keep=1; }
+        || { builtin echo "FAIL cleanup: '$d' is a template and was kept, still marked (see above); drop it with zella_drop_own_template once no run uses it" >&2; rc=1; keep=1; }
       continue
     fi
-    psql -h "$host" -p "$port" -U postgres -d postgres -qtAX -c "set client_min_messages = warning" \
+    "$ps" -h "$host" -p "$port" -U postgres -d postgres -qtAX -c "set client_min_messages = warning" \
       -c "drop database \"$d\" with (force)" > /dev/null 2>&1 \
-      || { echo "FAIL cleanup: '$d' could not be dropped; drop it by this exact name" >&2; rc=1; keep=1; }
-  done < <(cut -d' ' -f1 "$ZELLA_OWN_DBS" | sort -u)
+      || { builtin echo "FAIL cleanup: '$d' could not be dropped; drop it by this exact name" >&2; rc=1; keep=1; }
+  done < <(command cut -d' ' -f1 "$ZELLA_OWN_DBS" | command sort -u)
   # the list goes only when every entry was handled (dropped, gone, or not this run's); any failure keeps it
   # (CodeAnt P2 on #288), so nothing this run made is forgotten
-  [ $keep = 1 ] || rm -f "$ZELLA_OWN_DBS" "$ZELLA_OWN_DBS.owner"; return $rc
+  [ $keep = 1 ] || command rm -f "$ZELLA_OWN_DBS" "$ZELLA_OWN_DBS.owner"; return $rc
 }
 zella_install_cleanup_trap() { # [extra cleanup command]
   local extra=${1:-} cur mine
-  cur=$(trap -p EXIT)
+  cur=$(builtin trap -p EXIT)
   if [ "${ZELLA_CLEANUP_PID:-}" = "$$" ]; then
-    [ "$cur" = "trap -- 'zella_on_exit_cleanup' EXIT" ] || { echo "FAIL cleanup: this run's exit handler was replaced by: $cur" >&2; exit 1; }
+    [ "$cur" = "trap -- 'zella_on_exit_cleanup' EXIT" ] || { builtin echo "FAIL cleanup: this run's exit handler was replaced by: $cur" >&2; builtin exit 1; }
     [ "$extra" = "${ZELLA_CLEANUP_EXTRA:-}" ] \
-      || { echo "FAIL cleanup: zella_install_cleanup_trap is already installed with another extra cleanup; pass the same one (\${ZELLA_CLEANUP_EXTRA:-})" >&2; exit 1; }
+      || { builtin echo "FAIL cleanup: zella_install_cleanup_trap is already installed with another extra cleanup; pass the same one (\${ZELLA_CLEANUP_EXTRA:-})" >&2; builtin exit 1; }
     return 0
   fi
   if [ -n "$cur" ]; then
-    mine=""; if [ -n "$extra" ]; then trap -- "$extra" EXIT; mine=$(trap -p EXIT); fi
+    mine=""; if [ -n "$extra" ]; then builtin trap -- "$extra" EXIT; mine=$(builtin trap -p EXIT); fi
     if [ "$mine" != "$cur" ]; then
-      eval "$cur"
-      echo "FAIL cleanup: an EXIT trap is already set ($cur); pass its command as zella_install_cleanup_trap's extra so both run" >&2; exit 1
+      builtin eval "$cur"
+      builtin echo "FAIL cleanup: an EXIT trap is already set ($cur); pass its command as zella_install_cleanup_trap's extra so both run" >&2; builtin exit 1
     fi
   fi
-  if [ -z "${ZELLA_OWN_DBS:-}" ] || [ ! -f "$ZELLA_OWN_DBS" ] || [ -e "$ZELLA_OWN_DBS.owner" ]; then
-    ZELLA_OWN_DBS=$(mktemp) || { echo "FAIL cleanup: could not make this run's list" >&2; exit 1; }
+  if [ -z "${ZELLA_PSQL_PATH:-}" ]; then
+    ZELLA_PSQL_PATH=$(builtin type -P psql) && [ -n "$ZELLA_PSQL_PATH" ] || { builtin echo "FAIL cleanup: psql not found" >&2; builtin exit 1; }
+    builtin readonly ZELLA_PSQL_PATH
   fi
-  echo "$$ $(zella_proc_start $$)" > "$ZELLA_OWN_DBS.owner" || { echo "FAIL cleanup: could not record this run as its list's owner" >&2; exit 1; }
-  export ZELLA_OWN_DBS
+  if [ -z "${ZELLA_OWN_DBS:-}" ] || [ ! -f "$ZELLA_OWN_DBS" ] || [ -e "$ZELLA_OWN_DBS.owner" ]; then
+    ZELLA_OWN_DBS=$(command mktemp) || { builtin echo "FAIL cleanup: could not make this run's list" >&2; builtin exit 1; }
+  fi
+  builtin echo "$$ $(zella_proc_start $$)" > "$ZELLA_OWN_DBS.owner" || { builtin echo "FAIL cleanup: could not record this run as its list's owner" >&2; builtin exit 1; }
+  builtin export ZELLA_OWN_DBS
   ZELLA_CLEANUP_EXTRA=$extra; ZELLA_CLEANUP_PID=$$
-  trap zella_on_exit_cleanup EXIT
+  builtin trap zella_on_exit_cleanup EXIT
 }
 zella_on_exit_cleanup() {
-  local rc=$? opts=$- bad=0
-  set +e +u
+  local rc=$? opts=$- bad=0 j left w
+  builtin set +e +u
   if [ -n "${ZELLA_CLEANUP_EXTRA:-}" ]; then
-    ( case $opts in *e*) set -e ;; esac; case $opts in *u*) set -u ;; esac; eval "$ZELLA_CLEANUP_EXTRA" ) \
-      || { echo "FAIL cleanup: the script's own cleanup failed (it ran: $ZELLA_CLEANUP_EXTRA)"; bad=1; }
+    ( case $opts in *e*) builtin set -e ;; esac; case $opts in *u*) builtin set -u ;; esac; builtin eval "$ZELLA_CLEANUP_EXTRA" ) \
+      || { builtin echo "FAIL cleanup: the script's own cleanup failed (it ran: $ZELLA_CLEANUP_EXTRA)"; bad=1; }
   fi
   # the run's own background jobs end first, so a database one is recording as the run ends is on the list (the
-  # specialists on #288)
-  local j; for j in $(jobs -p); do wait "$j" 2> /dev/null; done
-  if [ "${KEEP:-}" = 1 ]; then
-    echo "KEEP=1: this run's databases are kept: $( [ -f "${ZELLA_OWN_DBS:-}" ] && cut -d' ' -f1 "$ZELLA_OWN_DBS" | sort -u | tr '\n' ' ')(list $ZELLA_OWN_DBS)"
-  elif [ "$(cut -d' ' -f1 "${ZELLA_OWN_DBS:-/nonexistent}.owner" 2> /dev/null)" != "$$" ]; then
-    echo "FAIL cleanup: ZELLA_OWN_DBS ($ZELLA_OWN_DBS) is not the list this process's handler owns; nothing was dropped"; bad=1
-  elif ! zella_own_db_cleanup "$ZPG_HOST" "$ZPG_PORT"; then
-    echo "FAIL cleanup: a database this run made is still there (see above)"; bad=1
+  # specialists on #288); but never for more than ZELLA_JOB_WAIT seconds (30 by default, at most 30): the jobs still
+  # running then are stopped (TERM), named in a FAIL line, and the cleanup still runs
+  w=${ZELLA_JOB_WAIT:-30}; [[ "$w" =~ ^[0-9]+$ ]] && [ "$w" -le 30 ] || w=30
+  local until=$((SECONDS + w))
+  while :; do
+    left=""; for j in $(builtin jobs -p); do builtin kill -0 "$j" 2> /dev/null && left="$left $j"; done
+    [ -n "$left" ] && [ $SECONDS -lt $until ] || break
+    command sleep 0.2
+  done
+  if [ -n "$left" ]; then
+    builtin kill -TERM $left 2> /dev/null; for j in $left; do builtin wait "$j" 2> /dev/null; done
+    builtin echo "FAIL cleanup: background jobs still running after ${w} s were stopped (PIDs:$left)"; bad=1
   fi
-  [ $bad = 0 ] || exit 1
-  exit "$rc"
+  for j in $(builtin jobs -p); do builtin wait "$j" 2> /dev/null; done
+  if [ "${KEEP:-}" = 1 ]; then
+    builtin echo "KEEP=1: this run's databases are kept: $( [ -f "${ZELLA_OWN_DBS:-}" ] && command cut -d' ' -f1 "$ZELLA_OWN_DBS" | command sort -u | command tr '\n' ' ')(list $ZELLA_OWN_DBS)"
+  elif [ "$(command cut -d' ' -f1 "${ZELLA_OWN_DBS:-/nonexistent}.owner" 2> /dev/null)" != "$$" ]; then
+    builtin echo "FAIL cleanup: ZELLA_OWN_DBS ($ZELLA_OWN_DBS) is not the list this process's handler owns; nothing was dropped"; bad=1
+  elif ! zella_own_db_cleanup "$ZPG_HOST" "$ZPG_PORT"; then
+    builtin echo "FAIL cleanup: a database this run made is still there (see above)"; bad=1
+  fi
+  [ $bad = 0 ] || builtin exit 1
+  builtin exit "$rc"
 }
-readonly -f zella_proc_start zella_own_guard zella_own_guard_for_file zella_own_db_record zella_own_db_cleanup zella_install_cleanup_trap zella_on_exit_cleanup
+readonly -f zella_psql_path zella_proc_start zella_own_guard zella_own_guard_for_file zella_own_db_record zella_own_db_cleanup zella_install_cleanup_trap zella_on_exit_cleanup
 fi
