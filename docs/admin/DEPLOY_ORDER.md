@@ -638,9 +638,11 @@ between stay erased.
 
 ## One tool policy and emergencies always on (owner decisions, 4 Dec 2026; pull request #235)
 
-**Stale base, do not apply as it stands (7 Dec 2026).** This file's guard expects production's old `zella_ai_voice`
-(`923639e6`); production's is now `cf2dacc9d7958f11191ad1307821428c` after #678 and #725, so it would stop with `VERSION_MISMATCH`. It is
-to be rebuilt on top of #678 and #725 (production's `zella_ai_voice` is now `cf2dacc9d7958f11191ad1307821428c`, from the 725-2 deploy evidence) in a follow-up pull request (D-256, D-258). The steps below describe the old base.
+**Stale base, do not apply as it stands (7 Dec 2026).** both of its version guards are stale: `zella_ai_voice` (it expects production's old `923639e6`; production's is
+now `cf2dacc9d7958f11191ad1307821428c` after #678 and #725, from the 725-2 deploy evidence) and `zella_create_callback`
+(its line 316 accepts `f9221c13` or `d64861c5`; production's is `da0bf254` after #725). It would stop with
+`VERSION_MISMATCH`. It is to be rebuilt on top of #678 and #725 in a
+follow-up pull request (D-256, D-258). The steps below describe the old base.
 
 The migration and the web app change together what the receptionist does and what the CRM promises, so the order keeps
 the screens honest (UX-1, NN-11). Each step needs the owner's approval (`NN-4`), and the evaluation set runs before
@@ -672,8 +674,8 @@ step 2 (AI-15).
 
 ## Emergency alert email (owner decisions, 4 Dec 2026; branch `claude/emergency-alert-email`)
 
-**Stale base, do not apply as it stands (7 Dec 2026):** like #235 above, it is to be rebuilt on top of #678 and #725 (production's `zella_ai_voice` is now `cf2dacc9d7958f11191ad1307821428c`, from the 725-2 deploy evidence)
-(D-256, D-258).
+**Stale base, do not apply as it stands (7 Dec 2026):** it is built on #235, so it is rebuilt with it on top of #678
+and #725 (D-256, D-258).
 
 Needs #235 first: `sql/zella_tool_policy_shared.sql` must be applied (the file refuses otherwise), and #235 must be
 merged before this pull request. Its own approval (`NN-4`):
@@ -1159,8 +1161,8 @@ applied first; the pre-check matched (`zella_create_callback` `f9221c13`, `zella
 calls in progress); the file had no `\u` escapes. Step 2 ran and verified: `callbacks_one_live_customer_idx` in place of
 `callbacks_one_live_idx`, `zella_create_callback` `da0bf254`, `zella_ai_voice` `cf2dacc9`, the trigger enabled, grants
 unchanged. Step 3 (rollback) not run. Step 4 (the backfill) **skipped** under D-257: production had 0 callbacks at
-18:31:51 UTC. #235 and `sql/zella_emergency_alert_email.sql` are to be rebuilt in follow-up pull requests on top of #678 and #725 (production's `zella_ai_voice` is now `cf2dacc9d7958f11191ad1307821428c`, from the 725-2 deploy evidence);
-their version guards must expect that definition (D-256, D-258). On production the file's guards passed (it applied), and the new index's printed text matched the string the file
+18:31:51 UTC. #235 and `sql/zella_emergency_alert_email.sql` are to be rebuilt in follow-up pull requests on top of #678 and #725;
+their version guards must expect the definitions this step left (see "One tool policy" above; D-256, D-258). On production the file's guards passed (it applied), and the new index's printed text matched the string the file
 and its rollback compare against (`fa5a7602`).
 
 `sql/zella_callback_customer.sql` changes no row when applied; afterwards its trigger
@@ -1173,7 +1175,8 @@ would make them collide. Each step needs the owner's approval (`NN-4`).
    `VERSION_MISMATCH` if it comes later (tested). **#678 is required first:** without it, `zella_ai_voice`'s message
    path still picks a customer from a number the caller says, so this file refuses (`VERSION_MISMATCH`, tested;
    CodeAnt P1 on #725).
-   **Postgres 17 check, not yet done (must be, before the owner's deploy window):** the guards compare exact text built
+   **Postgres 17 check: overtaken by the 7 Dec 2026 apply.** The guards and the index text (`fa5a7602`) passed on
+   production when the file applied, so the check below is no longer needed for this file. As written before: the guards compare exact text built
    on the isolated Postgres 16: the new index's `pg_get_indexdef` (`NULLS NOT DISTINCT`) and the functions' md5s.
    Production runs 17. If 17 prints any of them differently, the file refuses (`VERSION_MISMATCH`, safe, but it blocks
    the deploy). Apply it once on an isolated Postgres 17 copy (never production); if a string differs, add 17's to the
@@ -1284,7 +1287,7 @@ needs the owner's approval on its own, with a backup before and proof after (`NN
 
 ## Every text says how to stop (owner decisions D-245, 6 Dec 2026, and D-250, 7 Dec 2026)
 
-`sql/zella_sms_stop_line.sql` is built, not applied. It changes no row when applied. Only our exact standard line
+`sql/zella_sms_stop_line.sql` is applied (7 Dec 2026, card 727-1; see below). It changed no row. Only our exact standard line
 counts, word for word, in either English or Spanish (D-250, D-251; templates resolve the default locale by design and add a missing line in English; typed inbox replies use the business's language until the customer-language follow-up (remembering each customer's language for AI replies and the stop line)): " Reply STOP to opt out." or " Responda STOP para cancelar.", and only as
 its own sentence (after the start, a line end (CRLF, LF or CR) with optional spaces or tabs, or ". ! ?" and a space; before the end or whitespace; the coordinator's
 ruling on #727). A missing line is added after a space, or on its own line when the text has no sentence end. Afterwards
@@ -1297,11 +1300,24 @@ without the exact line (`SMS_NEEDS_STOP`). It needs the owner's approval (`NN-4`
 functions' definitions before (its archive keeps them too) and proof after.
 
 **Step 0 done, 7 Dec 2026 (cards 727-0a and 727-0b, each approved by the owner; D-249, D-258).** 727-0a: the owner
-created the vault secret `zella_contact_hash_key` in the Supabase SQL Editor (count before 0, after 1; the value was
-never read or printed). 727-0b: `sql/zella_contact_key.sql` applied (migration log 20261207185009
+created the vault secret `zella_contact_hash_key` in the Supabase SQL Editor (count before 0, after 1; the deploy agent
+never read or printed the value; the owner ran the check). 727-0b: `sql/zella_contact_key.sql` applied (migration log 20261207185009
 `zella_contact_key`); verified `zella_contact_key` `1672d9ff20360aff0a7a7c11d1418cfd`, owner only (no execute for
 anon, authenticated, service_role or PUBLIC), security definer with an empty `search_path`, and the check query
-returned `true`. Rollback not run. The rest of this section is not applied yet.
+returned `true`. Rollback not run. List item 0b below (the index prebuild) is card 727-0c, and it was skipped: the file
+built the key itself.
+
+**Applied 7 Dec 2026 (card 727-1, owner's approval; D-258).** `sql/zella_sms_stop_line.sql` applied (migration log
+20261207185529 `zella_sms_stop_line`, between 18:52:03 and 18:57:16 UTC). All 21 function md5s (the 20 the file adds
+or changes, plus `zella_contact_key`) equal the isolated apply's list; the eight edited functions' grants are unchanged
+and the 12 new helpers are owner only; constraint `sms_messages_business_id_id_key`, trigger
+`zella_sms_stop_line_release` (definition md5 `ed882915`) and table `zella_sms_stop_line_days` (row security on, owner
+only) present; the archive holds the eight originals. Rollback not run.
+**For the owner before texting goes live (`CST-1`, `BIL-9`):** a read-only count at 18:58:09 UTC found 31 active text
+templates, 10 of them (all transactional) without the exact stop line, so the send adds it; 2 of those 10 go from one
+segment to two. Nothing was rewritten.
+**Refuse until rebuilt (D-258):** `sql/zella_live_switches.sql`, `sql/zella_contact_window.sql` and
+`sql/zella_texting_sender.sql` refuse with `VERSION_MISMATCH` on top of #727 until their rebuild pull requests land.
 
 0. Owner step before applying (owner decision D-249, 7 Dec 2026): the inbox's once-a-day record keeps a keyed hash of
    the business and the number, keyed with one vault secret, `zella_contact_hash_key`, shared with #726's held lead key.

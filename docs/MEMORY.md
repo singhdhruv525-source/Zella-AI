@@ -639,6 +639,12 @@ most often needed:
   pull request, screens only with an owner-approved mock-up (D-227). `sql/zella_admin_languages.sql` and
   `sql/zella_plan_languages.sql` are applied, so retiring them needs a new migration with a tested rollback and the
   owner's approval (`DB-5`, `DB-7`, `NN-4`); the other parts are not applied.
+- **7 Dec 2026 production deploys (D-256 to D-258; `docs/admin/DEPLOY_ORDER.md`, `docs/SCHEMA_STATUS.md`):** #678
+  (`sql/zella_message_caller_match.sql`, with an exact-text fix after the apply tool decoded its `\u` escapes), then
+  #725 (`sql/zella_callback_customer.sql`; backfill skipped, D-257), then #727's vault secret (card 727-0a, by the
+  owner), `sql/zella_contact_key.sql` (727-0b) and `sql/zella_sms_stop_line.sql` (727-1; the index prebuild 727-0c
+  skipped). Live switches, contact window, texting sender, #235 and the emergency alert email now refuse until their
+  rebuild pull requests land (D-258). Lesson: scan a file for `\u` escapes before applying it through the tool.
 - **One rule stops a Stripe-billed plan (D-63, D-123, D-137; G-02, G-24; built, not applied):**
   `sql/zella_check_renewals_stripe.sql` takes Stripe subscriptions out of the old daily `zella_check_renewals`; from then
   on their status changes only through Stripe's events, and service stops only through `zella_payment_stop`. Except:
@@ -903,7 +909,7 @@ most often needed:
   review and the callback, never its phone field; 6a database matching first, name only, no tool change; the booking
   fields of take_message are a later step that needs the owner's approval and the AI evaluation set. A matching booking
   confirmation code is the key proof and counts as a detail once that field exists. Built: name only,
-  `sql/zella_message_caller_match.sql` (built, not applied).
+  `sql/zella_message_caller_match.sql` (applied 7 Dec 2026, card 725-1, with an exact-text fix; D-256).
 - **Calls, cancellation, first number, data (owner, 4 Dec 2026; `docs/ARCHITECTURE.md` §23.1f):** the longest AI call
   is 10 minutes, then a transfer or a message (replaces 20 minutes; REQ-BIL-24). Cancelling keeps service to the end of
   the paid period, no refund for the rest (REQ-BIL-44; the price list's "promptly" is replaced). A self signed-up
@@ -988,7 +994,7 @@ most often needed:
 - **Stuck call deletions (owner decision D-118, 5 Dec 2026):** Only the Zella Voice owners, the owner and the partner (D-80), put a stuck Vapi call deletion back in the queue: one that stopped after 10 attempts (a dead letter, with an alert) or one a legal hold left in flight. It needs a fresh two step code, is refused while the business is on a legal hold, and is audited (`zella_provider_deletion_retry`, `sql/zella_legal_hold_deletions.sql`; ARC-4, AUT-5, SEC-18).
 - **Refused cross-business requests are recorded (tenant isolation finding F-13, 5 Dec 2026):** one convention for every same-business guard: raise `TENANT_MISMATCH: <reason>` with errcode 23514 (no other SQLSTATE). The record survives the refusal only outside the refused work: an entry function catches the refusal in a subtransaction and calls `zella_record_tenant_mismatch(jsonb)`, or the adapter posts the refusal to it in a new request. One grouped urgent alert `tenant_mismatch`. IDs only in the log; a member's error never names the other business. Built, not applied (`sql/zella_tenant_mismatch_log.sql`).
 - **A callback belongs to the right customer (owner-approved fix, 6 Dec 2026; D-128):** `sql/zella_callback_customer.sql`
-  is built, not applied. A request on a number never merges into another customer's live callback (one live callback
+  is applied (7 Dec 2026, card 725-2, after #678; D-256; its one-time backfill skipped, 0 callbacks, D-257). A request on a number never merges into another customer's live callback (one live callback
   per business, number, reason and customer), the receptionist never picks a customer from a number the caller only
   says (emergency and transfer included), and a callback never links to another business's customer or appointment.
   An unknown caller's callbacks combine only when the same caller ID shows them, or the number is one staff typed in

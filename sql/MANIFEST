@@ -151,3 +151,4 @@ zella_message_gate_no_plan
 zella_message_caller_match               # log 20261207181242, plus 20261207182148 (exact fix)
 zella_callback_customer                  # log 20261207183111; its one-time backfill was skipped (D-257, 0 callbacks)
 zella_contact_key                        # log 20261207185009 (#727 card 727-0b); vault secret zella_contact_hash_key added first (727-0a)
+zella_sms_stop_line                      # log 20261207185529 (#727 card 727-1; card 727-0c, the index prebuild, skipped)

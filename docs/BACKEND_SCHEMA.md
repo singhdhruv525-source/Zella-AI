@@ -15,12 +15,12 @@ It reads the catalog only, never rows.
 
 | What | Count |
 |---|---|
-| Tables (schema `public`) | 215 |
-| Tables with row security on | 215 of 215 |
+| Tables (schema `public`) | 217 |
+| Tables with row security on | 217 of 217 |
 | Row security policies | 357 |
-| Columns | 2486 |
+| Columns | 2495 |
 | Views | 1 |
-| Functions | 1208 (1118 security definer, 30 callable by `anon`) |
+| Functions | 1220 (1119 security definer, 30 callable by `anon`) |
 
 Rules every table follows:
 
@@ -77,6 +77,7 @@ Each is a database job; most stay off until the owner approves going live (see `
 - [Offers, reviews and growth](#offers-reviews-and-growth): `offers`, `offer_rules`, `offer_redemptions`, `offer_events`, `offer_job_runs`, `cross_sell_rules`, `review_sources`, `reviews`
 - [Billing and usage](#billing-and-usage): `plans`, `business_plans`, `billing_pack_catalog`, `billing_periods`, `allowance_buckets`, `pack_purchases`, `usage_charges`, `auto_reload_settings`, `subscriptions`, `payments`, `billing_events`, `billing_stripe_links`, `billing_outbox`, `billing_quarantine`, `billing_invoices`, `ledger_operation_keys`, `billing_checkouts`, `billing_refunds`, `billing_disputes`, `billing_email_intents`, `billing_reconcile_runs`, `billing_plan_changes`, `money_ledger`, `usage_records`, `usage_thresholds`, `usage_threshold_events`, `usage_processing_issues`, `voice_pricing`
 - [Notifications, reports and support](#notifications-reports-and-support): `notifications`, `notification_preferences`, `staff_notifications`, `admin_alert_prefs`, `platform_alerts`, `platform_alert_rules`, `platform_incidents`, `platform_incident_updates`, `business_report_schedules`, `business_report_runs`, `support_tickets`, `support_ticket_notes`, `business_recording_policies`, `data_retention_policies`, `retention_removed_files`, `retention_purge_runs`, `business_deletion_requests`, `provider_deletions`, `legal_holds`, `number_orders`, `support_ticket_messages`
+- [Not yet described](#not-yet-described): `payment_stop_tables`, `zella_sms_stop_line_days`
 - [Functions](#functions)
 
 ## Tenancy, people and access
@@ -3089,11 +3090,12 @@ Every text prepared, sent, skipped or received, with status.
 | `updated_at` | timestamp with time zone | yes | now() |
 
 - Primary key: `id`.
+- Unique: `(business_id, id)`.
 - `business_id` → `public.businesses` (on delete cascade).
 - `conversation_id` → `public.conversations` (on delete set null).
 - `customer_id` → `public.customers` (on delete set null).
 - Row security: on; policies: business members can create sms (insert), business members can view sms (select), zella_mfa_required (all).
-- Triggers: `zella_billing_sms_trg`, `zella_spam_sms`, `zz_tenant_links`.
+- Triggers: `zella_billing_sms_trg`, `zella_sms_stop_line_release`, `zella_spam_sms`, `zz_tenant_links`.
 
 ### `email_messages`
 
@@ -5197,6 +5199,41 @@ The conversation on a support ticket that the business sees: Zella Voice replies
 - `ticket_id` → `public.support_tickets` (on delete cascade).
 - Row security: on; policies: business members read their ticket messages (select), zella_mfa_required (all).
 
+## Not yet described
+
+Add a purpose for each in `docs/generators/backend_schema.py`.
+
+### `payment_stop_tables`
+
+No description yet.
+
+| Column | Type | Required | Default |
+|---|---|---|---|
+| `table_name` | text | yes |  |
+| `guarded` | boolean | yes |  |
+| `why` | text | yes |  |
+
+- Primary key: `table_name`.
+- Row security: on; no policies, so roles subject to row security (signed-in users and anon) get no rows directly. Superusers and `BYPASSRLS` roles (such as the server key) are not limited by it, nor is the table owner unless `FORCE ROW LEVEL SECURITY` is set; a security definer function runs with its function owner's rights.
+
+### `zella_sms_stop_line_days`
+
+No description yet.
+
+| Column | Type | Required | Default |
+|---|---|---|---|
+| `business_id` | uuid | yes |  |
+| `number_hash` | text | yes |  |
+| `local_day` | date | yes |  |
+| `created_at` | timestamp with time zone | yes | now() |
+| `message_id` | uuid |  |  |
+| `confirmed_at` | timestamp with time zone |  |  |
+
+- Primary key: `business_id, number_hash, local_day`.
+- `business_id` → `public.businesses` (on delete cascade).
+- `business_id, message_id` → `public.sms_messages` (on delete cascade).
+- Row security: on; no policies, so roles subject to row security (signed-in users and anon) get no rows directly. Superusers and `BYPASSRLS` roles (such as the server key) are not limited by it, nor is the table owner unless `FORCE ROW LEVEL SECURITY` is set; a security definer function runs with its function owner's rights.
+
 ## Functions
 
 Most rules live here. `SD` = security definer (runs with the owner's rights, so it must check the caller
@@ -6497,6 +6534,23 @@ Functions callable by neither are for the server key, triggers and jobs only.
 | `zella_setup_plan_saved(p_business_id uuid)` | jsonb | yes | signed in |
 | `zella_setup_voice_apply(p_business_id uuid, p_voice_id text, p_actor uuid)` | jsonb | yes | server only |
 
+### `zella_sms_*` (12)
+
+| Function | Returns | SD | Who may call |
+|---|---|---|---|
+| `zella_sms_add_stop_line(p_body text, p_locale text)` | text |  | server only |
+| `zella_sms_code_before_stop(p_body text)` | text |  | server only |
+| `zella_sms_finish(p_body text, p_code_added boolean)` | text |  | server only |
+| `zella_sms_fit(p_body text)` | text |  | server only |
+| `zella_sms_has_stop_line(p_body text, p_locale text)` | boolean |  | server only |
+| `zella_sms_log_body(p_body text)` | text |  | server only |
+| `zella_sms_parts(p_body text)` | integer |  | signed in |
+| `zella_sms_stop_last(p_body text)` | integer |  | server only |
+| `zella_sms_stop_line(p_locale text)` | text |  | server only |
+| `zella_sms_stop_line_at(p_body text, p_line text)` | SETOF integer |  | server only |
+| `zella_sms_stop_line_key(p_business_id uuid, p_phone text)` | text |  | server only |
+| `zella_sms_stop_line_release_trg()` | trigger | yes | server only |
+
 ### `zella_spam_*` (30)
 
 | Function | Returns | SD | Who may call |
@@ -6948,7 +7002,6 @@ Functions callable by neither are for the server key, triggers and jobs only.
 | `zella_skip_followup_task(p_task_id uuid, p_reason text)` | text | yes | server only |
 | `zella_skip_reminder(p_reminder_id uuid, p_reason text)` | text | yes | server only |
 | `zella_slot_say(p_start timestamp with time zone, p_tz text, p_window integer)` | text |  | anon, signed in |
-| `zella_sms_parts(p_body text)` | integer |  | signed in |
 | `zella_social_flow(p_conversation_id uuid, p_text text, p_intent text)` | text | yes | server only |
 | `zella_start_execution(p_workflow_key text, p_business_id uuid, p_event_id uuid, p_workflow_version text, p_correlation_id uuid)` | uuid | yes | server only |
 | `zella_stop_callbacks_for(p_business_id uuid, p_customer_id uuid, p_phone text, p_reason text)` | integer | yes | server only |
@@ -6958,6 +7011,7 @@ Functions callable by neither are for the server key, triggers and jobs only.
 | `zella_support_ticket_alert_trg()` | trigger | yes | server only |
 | `zella_suspend_business(p_business_id uuid, p_reason text)` | void | yes | server only |
 | `zella_take_ticket_notes(p_ticket uuid, p_metadata jsonb)` | jsonb | yes | server only |
+| `zella_template_unfilled(p_text text)` | text[] |  | server only |
 | `zella_tenant_leak_check()` | jsonb | yes | server only |
 | `zella_tenant_link_guard()` | trigger | yes | server only |
 | `zella_today_operations(p_business_id uuid)` | jsonb | yes | signed in |

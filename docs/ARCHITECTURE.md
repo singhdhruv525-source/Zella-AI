@@ -465,7 +465,7 @@ Each assistant loads only its own business's:
 | REQ-VOX-ISO-05 | Webhook replays and duplicates are idempotent per business and provider call ID. |
 | REQ-VOX-ISO-06 | **Refuse and alert (owner, 27 Nov 2026; D-52).** When an inbound call's called number and its Vapi phone ID name phone number rows of two different businesses (whatever the rows' status), the call belongs to **neither**: it is treated as a call for an unknown number, with the neutral line that names no business, no business configuration, caller context or record is loaded or written, the call settings' business id is not used, and Zella Voice admins get one urgent platform alert (`call_routing_conflict`) per pair of rows. The number alone, the ID alone and a matching pair resolve as before. `sql/zella_call_routing_conflict.sql`: built, not applied. |
 
-**A callback belongs to the right customer** (`sql/zella_callback_customer.sql`, built, not applied; D-128, `TEN-4`,
+**A callback belongs to the right customer** (`sql/zella_callback_customer.sql`, applied 7 Dec 2026, card 725-2; D-128, `TEN-4`,
 `TEN-5`). `zella_create_callback` is the only writer of callbacks, and every path goes through it: staff Add callback,
 missed call, failed transfer, needs a person, new lead, text reschedule and the receptionist.
 - One live callback per business, number, reason **and customer** (index `callbacks_one_live_customer_idx`). A second
@@ -474,8 +474,9 @@ missed call, failed transfer, needs a person, new lead, text reschedule and the 
 - An unknown caller's callbacks combine only when the same caller ID shows them, or the number is one staff typed in
   (trusted: a later call from it combines into the staff's callback); a number that was only said, or a request with no
   call that staff didn't enter, stays a callback of its own (`callbacks.contact_unverified`; owner, 6 Dec 2026, D-236,
-  D-239). Live callbacks made before this fix are marked unverified by a one-time backfill that runs only with the
-  owner's approval at deploy, with a backup first (D-238, `sql/zella_callback_customer_backfill.sql`).
+  D-239). The one-time backfill for live callbacks made before this fix (D-238, `sql/zella_callback_customer_backfill.sql`)
+  was skipped at the 7 Dec 2026 deploy: production had 0 callbacks (D-257). It stays built, and runs only with the
+  owner's approval, with a backup first.
 - A callback being dialed (in progress, or claimed by the outbound worker) is never the one a combine closes.
 - A customer is linked from a number only when the number is trusted: on a call, the call's verified caller ID; without
   a call, a number the business entered or verified itself (staff, system, the customer's own text). A number a caller
@@ -1044,7 +1045,10 @@ opt-out cannot stop is one already past the dispatch boundary when it arrived (R
   `zella_contact_key`, an HMAC-SHA256 keyed with the vault secret `zella_contact_hash_key` that the owner enters before
   applying (owner, D-249, 7 Dec 2026; `sql/zella_contact_key.sql`, one server-only helper shared with #726's held lead
   key, ARC-7); with no key every typed reply carries the line and no day is written, and days older than two are purged
-  on the business's next write). Member alert texts are exempt. A text is at most 1600 characters and the line is never
+  on the business's next write). Member alert texts are exempt. **Applied 7 Dec 2026:** `sql/zella_contact_key.sql`
+  (card 727-0b, after the owner added the vault secret, card 727-0a) and `sql/zella_sms_stop_line.sql` (card 727-1,
+  migration log 20261207185529); card 727-0c (the index prebuild) was skipped, so the file built the
+  `sms_messages (business_id, id)` key itself. A text is at most 1600 characters and the line is never
   cut: `zella_sms_fit` keeps a longer text's last exact line whole wherever it sits (with a confirmation code sentence
   just before it), moves it to the end and shortens the rest with three plain dots, where the rendered text is prepared
   (`zella_prepare_sms`), previewed and logged; longer saves and typed replies are refused.
@@ -1310,7 +1314,7 @@ linked to an existing customer only on a match the database checks, never the mo
   matches alone, by caller ID too. A number nobody has stays unlinked, as before;
 - the caller hears the same answer in every case; the AI never reads a customer's details out or says which was wrong
   (`AI-5`, `SEC-21`).
-Built: `sql/zella_message_caller_match.sql` (built, not applied), name only, with no change to the voice tool (6a).
+Built: `sql/zella_message_caller_match.sql` (applied 7 Dec 2026, card 725-1, with an exact-text fix), name only, with no change to the voice tool (6a).
 Next step, with the owner's approval and the AI evaluation set (`AI-15`): `take_message` gets fields for a booking
 confirmation code, date, time and service. A matching confirmation code is the key proof and counts as a detail; a
 booking's date or service counts alone, its time only with its date (3a); only bookings not cancelled that are upcoming
@@ -3906,8 +3910,11 @@ D-219 to D-248 were decided on 6 Dec 2026, D-249 to D-255 on 7 Dec 2026. The ful
 | D-253 | Retire the per-business language setting built before D-251 (`sql/zella_admin_languages.sql`, the plan `languages` limit, the plan step's languages field, the M24 email) in a follow-up pull request; two parts are applied (`sql/zella_plan_languages.sql`, `sql/zella_admin_languages.sql`) and need a new migration with a tested rollback and the owner's approval; screen changes need an owner-approved mock-up first (D-227). | REQ-VOX-12, §17.1, REQ-CRM-17 |
 | D-254 | A lead form is held (no details kept, no review, consent or callback) when its typed details are blocked on every channel it would use (its consent channels, plus calls if it asks for a callback), or anyone matching has do-not-contact. A partial opt-out keeps the review path, with D-243's per-channel skip at confirmation; with no current customer match, the form proceeds but skips each blocked channel's opt-in and a blocked callback; a form using no channel is held only for do-not-contact (#726). | §13.2, `COM-14`, `NN-8` |
 | D-255 | When a form's callback is skipped because calls are blocked, the staff note says "This customer previously asked not to be called, so we have not called them." (matches D-248's style; #726). | §13.2, `UX-10`, `BRD-2` |
+| D-256 | Deploy order A: #678, then #725, now; #235 and the emergency alert email are rebuilt later on top of #678 and #725. Both applied 7 Dec 2026 (cards 725-1, 725-2). | §6.7 callbacks, REQ-VOX-ISO, `NN-4` |
+| D-257 | Skip #725's one-time callback backfill while production has 0 callbacks; it had 0 at the deploy, so the backfill was skipped. | §6.7 callbacks, `DB-5` |
+| D-258 | Rebuild the merged, unapplied files that refuse after #678, #725 and #727 (live switches, contact window, texting sender, #235, emergency alert email), each in its own pull request through the whole team. | DEPLOY_ORDER, `DB-3`, `NN-10` |
 
-### 23.1h Decided by the owner (6 and 7 Dec 2026, every text says how to stop)
+### 23.1i Decided by the owner (6 and 7 Dec 2026, every text says how to stop)
 
 | ID | Decision | Applied in |
 |---|---|---|
