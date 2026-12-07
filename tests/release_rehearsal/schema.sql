@@ -30,7 +30,11 @@
 -- foreign table's options (r); foreign data wrapper and server options (o); grants on built-in objects that differ
 -- from their initial ones in pg_init_privs (P); large objects' owners and grants (L); this database's comment,
 -- template flag and allowed connections (D) and the Supabase roles' comments (a). A scheduled job is named by its id
--- when it has no name, with its user and database (j). Sequence values are compared by run.sh's rows() (seq: lines).
+-- when it has no name, with its user and database (j). Sequence values are compared by run.sh's rows() (seq: lines;
+-- a rollback that leaves them changed shows at the second apply). tests/release_rehearsal/test.sh has a fixture per
+-- property (catalog_drift, catalog_drift2, seq_rollback), except two: allowed connections, which Postgres refuses to
+-- turn off for the database a session is in (db_noconn: the apply fails), and the Supabase roles' comments, which are
+-- server wide and never changed by a test (checked read only).
 with ns as (
   select oid, nspname from pg_namespace where nspname !~ '^pg_' and nspname <> 'information_schema'
 )

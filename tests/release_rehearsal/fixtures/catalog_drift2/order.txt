@@ -14,3 +14,12 @@ zrrfx_cat2_policy
 zrrfx_cat2_tgrant
 zrrfx_cat2_cgrant
 zrrfx_cat2_fgrant
+zrrfx_cat2_window
+zrrfx_cat2_cron_user
+zrrfx_cat2_cron_db
+zrrfx_cat2_cron_noname
+zrrfx_cat2_loowner
+zrrfx_cat2_fdwopt
+zrrfx_cat2_srvopt
+zrrfx_cat2_ftopt
+zrrfx_cat2_dbtemplate

@@ -22,6 +22,9 @@ create table if not exists cron.job (jobid bigint primary key, schedule text, co
   nodeport int default 5432, database text, username text, active boolean default true, jobname text);
 insert into cron.job (jobid, schedule, command, database, username, jobname) values (1, '0 * * * *', 'select 1', 'zrrdb', 'postgres', null)
   on conflict (jobid) do nothing;
+insert into cron.job (jobid, schedule, command, database, username, jobname) values (2, '0 * * * *', 'select 2', 'zrrdb', 'postgres', 'zrrfx_named')
+  on conflict (jobid) do nothing;
+create or replace function public.zrrfx_win() returns bigint language internal window immutable as 'window_row_number';
 do $a$ begin
   if not exists (select 1 from pg_largeobject_metadata where oid = 4242424) then perform lo_create(4242424); end if;
   if not exists (select 1 from pg_foreign_data_wrapper where fdwname = 'zrrfx_fdw') then create foreign data wrapper zrrfx_fdw; end if;

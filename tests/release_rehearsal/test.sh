@@ -443,7 +443,42 @@ done
 if [ "$CODE" = 1 ] && [ -z "$cat_missed" ] && has "zrrfx_child2_parent_id_fkey" && has "A|zrrfx_sum(integer)|owner=postgres|" && has "j|id:1|"; then
   ok "schema: 13 more changes a rollback leaves (disabled foreign key triggers, an aggregate, a job, grants and options) are each reported"
 else bad "schema: changes left by a rollback passed unseen (exit $CODE):$cat_missed"; show catalog_drift2; fi
+# one fixture per property (the coordinator's checklist on #284), each alone in its file, so no other read can report it:
+# a window function's definition; a scheduled job's user alone, its database alone, and a job with no name (named by its
+# id); a large object's owner; a wrapper's, a server's and a foreign table's options, each alone; the run's own
+# database marked as a template
+cat_missed=""
+for n in zrrfx_cat2_window zrrfx_cat2_cron_user zrrfx_cat2_cron_db zrrfx_cat2_cron_noname zrrfx_cat2_loowner \
+         zrrfx_cat2_fdwopt zrrfx_cat2_srvopt zrrfx_cat2_ftopt zrrfx_cat2_dbtemplate; do
+  has "FAIL $n: rollback not exact" || cat_missed="$cat_missed $n"
+done
+if [ "$CODE" = 1 ] && [ -z "$cat_missed" ] && has "f|zrrfx_win()|" && has "j|zrrfx_named|" && has "|user=anon|" && has "|database=zrrother" \
+   && has "j|id:1|5 * * * *|" && has "L|4242424|owner=anon|" && has "options=zrr_w2=1,zrr_w=1" && has "template=true"; then
+  ok "schema: 9 single-property changes a rollback leaves (a window function, a job's user, database and unnamed schedule, a large object's owner, each kind of foreign option, the template flag) are each reported"
+else bad "schema: single-property changes left by a rollback passed unseen (exit $CODE):$cat_missed"; show catalog_drift2; fi
 cleaned "catalog drift 2"
+# allowed connections (datallowconn, on the D line): Postgres refuses to turn them off for the database a session is
+# connected to, so a file applied to the run's own database can't leave them off; the apply fails and is reported
+rehearse db_noconn --keep-going
+if [ "$CODE" = 1 ] && has "FAIL zrrfx_noconn: apply" && has "cannot disallow connections for current database" && ! has "RESULT: PASSED"; then
+  ok "schema: a file that tries to turn off connections to its own database fails at its apply (Postgres refuses it)"
+else bad "schema: turning off connections to the run's database was not reported (exit $CODE)"; show db_noconn; fi
+cleaned "database without connections"
+# a sequence's last value and its is_called left changed by rollbacks that do nothing: the schema is the same, so the
+# second apply's row comparison (seq: lines) reports each sequence the first apply moved and the second did not
+rehearse seq_rollback --keep-going
+if [ "$CODE" = 1 ] && has "PASS zrrfx_seq_moved: rollback exact" && has "FAIL second apply (after the rollback) changed other row counts than the first" \
+   && has "seq:public.zrrfx_seqhost_id_seq|+500|+0" && has "seq:public.zrrfx_seqhost_n_seq|+1|+0"; then
+  ok "rows: rollbacks that leave a sequence's last value or is_called changed are reported at the second apply, naming each sequence"
+else bad "rows: a sequence left changed by its rollback passed (exit $CODE)"; show seq_rollback; fi
+cleaned "sequence rollback"
+# the Supabase roles' comments (a lines): never changed by a test (they are server wide, conduct 19), so the read is
+# checked read only: each role's line carries the md5 of its comment, or nothing when it has none
+ROLEC=$(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -d postgres -f "$HERE/schema.sql" 2>/dev/null | grep -E '^a\|[a-z_]+\|super=' | sed -E 's/^a\|([a-z_]+)\|.*\|comment=([0-9a-f]*)$/\1=\2/' | LC_ALL=C sort | tr '\n' ' ')
+WANTC=$(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -d postgres -c "select string_agg(rolname || '=' || coalesce(md5(shobj_description(oid, 'pg_authid')), ''), ' ' order by rolname) || ' '
+  from pg_roles where rolname in ('anon', 'authenticated', 'service_role', 'authenticator', 'supabase_auth_admin')")
+[ -n "$WANTC" ] && [ "$ROLEC" = "$WANTC" ] && ok "schema: each Supabase role's line carries its comment (read only: $(echo "$WANTC" | wc -w) roles)" \
+  || bad "schema: the role comment read [$ROLEC] is not [$WANTC]"
 # a database whose OID can't be read is never taken as gone or as this run's (CodeAnt P2 on #284): a lookup that fails
 # when the run records its database, or when it cleans up, is a cleanup failure that fails the run, and the database is
 # left for a person to drop by its exact name. Here a stand-in psql fails those lookups
