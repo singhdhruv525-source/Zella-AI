@@ -138,6 +138,15 @@ s7=$(q "$DB2" "$state6"); "${P[@]}" -d "$DB2" -c "drop function public.zt_uses_c
   && [ "$(q "$DB2" "select md5(pg_get_functiondef('public.zella_merge_customers(uuid,uuid,uuid)'::regprocedure))")" = 9b47e868a406369c17e50877fb7e96aa ] \
   && ok "the rollback refuses while any function still calls zella_consent_latest (a merge changed by hand, another function), and changes nothing" \
   || bad "rollback with a caller of zella_consent_latest left: [$(grep -m1 -E 'ERROR|ROLLBACK' <<< "$o6")] [$(grep -m1 -E 'ERROR|ROLLBACK' <<< "$o7")] [$s6] [$s7]"
+# an applied file that redefines a function this file edits refuses to run again after it, never silently restoring the
+# older lookup (CodeAnt on #728): sql/zella_unsubscribe_limit.sql (in sql/MANIFEST) checks zella_unsubscribe_email's
+# version and refuses this file's, nothing changed. (The unguarded files before the schema baseline that also redefine
+# them are never run again: docs/admin/DEPLOY_ORDER.md)
+u0=$(q "$DB2" "select md5(pg_get_functiondef('public.zella_unsubscribe_email(text)'::regprocedure))")
+ou=$("${P[@]}" -d "$DB2" -f "$REPO/sql/zella_unsubscribe_limit.sql" 2>&1)
+[[ "$ou" == *VERSION_MISMATCH* ]] && [ "$(q "$DB2" "select md5(pg_get_functiondef('public.zella_unsubscribe_email(text)'::regprocedure))")" = "$u0" ] \
+  && ok "sql/zella_unsubscribe_limit.sql run again after this file refuses (VERSION_MISMATCH); zella_unsubscribe_email keeps the tie rule" \
+  || bad "unsubscribe_limit rerun: $(grep -m1 ERROR <<< "$ou" || echo applied)"
 # any spelling of a call (both specialists on #728, B1): a space before the bracket, a quoted identifier, upper case and
 # a real call on the line after a comment are all refused, and so is a name inside a string literal (format() or
 # execute text: fail safe) (case-insensitive, whole word, on every function's source

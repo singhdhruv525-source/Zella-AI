@@ -1435,7 +1435,7 @@ the definitions of every function it edits before (its archive keeps them too) a
    c74d488c6228a44c39bf593851810f3f (production's 8edd6d1e only), `zella_receive_inbound_email`
    acfa29914d10ac61f4bda3bfb8cd5f21 (dbadd571114e05e76bb6dcb08c351f0f after `sql/zella_inbound_email_sender.sql`), `zella_customer_lock_final` 7290d8abec6de367aceed1b3822c957d,
    `zella_consent_customer_guard` e7580d52c7c7a66f38f66b41c95b36b8, `zella_customer_merge_keys` 5837095ac4d6533ee6109f57a0829762, `zella_customer_resolve_merged`
-   a07d55009ead53e616f250035b325167, `zella_merged_flag_carry` 1b104e7e31a3f89972794dcbad334260; the
+   a07d55009ead53e616f250035b325167, `zella_merged_flag_carry` 0989ae316d63cd4d64db176116c62340; the
    customer-structure lock's writers: `zella_record_email_event` abed357581539357eb13af1049829673,
    `zella_move_open_work` 33218b31fba451ff7befada5e176408a, `zella_offboard_member` 921a37106d55c769148c59a595ff0158,
    `zella_recover_orphaned_work` 8f0d13628ee63e3c3f219a87ec5abd4e, `zella_rebalance_assignments`
@@ -1565,6 +1565,12 @@ functions' definitions before (the archive keeps them too) and proof after.
    and source md5: #726's `zella_form_consent_confirm_trg` as released (it mentions the helper in comments only), so
    with #726's `sql/zella_form_lead_match.sql` applied this rollback runs on its own, without #726's (tested); a changed
    version of that trigger is refused. Known limit: a call built at run time from fragments of the name.
+   Files that redefine a function this file edits (CodeAnt on #728): `sql/zella_unsubscribe_limit.sql` (applied, in
+   `sql/MANIFEST`) checks `zella_unsubscribe_email`'s version and refuses to run again after this file, changing nothing
+   (tested). The files from before the schema baseline that redefine `zella_can_contact`, `zella_unsubscribe_email` or
+   `zella_claim_callbacks` with a plain `create or replace` and no version guard (`zella_automation_foundation`,
+   `zella_automation_foundation_fix1`, `zella_messaging_extras`, `zella_run_all`, `zella_workflows`) are not pending and
+   are never run again once this file is applied: each would silently restore the older lookup (recorded_at only).
 4. #726's form lead functions carry the same rule in their own file; its confirm trigger keeps its own copy of `zella_consent_latest`'s customer reading. Whichever of #726 and #728 merges second replaces that copy with `zella_consent_latest` in a follow-up file (ARC-7). Postgres 17: apply once on an isolated 17 copy
    before the deploy window (never production).
 

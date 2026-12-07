@@ -248,6 +248,18 @@ select pg_temp.check((select do_not_sms from public.customers where id = '0e5000
                      and exists (select 1 from public.audit_logs where action = 'customer.merged_flag_carried' and entity_id = '0e500000-0000-0000-0000-0000000f0011'
                                    and new_data ->> 'from' = '0e500000-0000-0000-0000-0000000f0013'),
                      'a flag set on D in a chain D -> M -> K, with M already flagged and K cleared, reaches K (audited)');
+-- 12b. the flag is already set on the merged-away record (CodeAnt on #728; NN-8): D had do-not-call when it was merged
+--      into K, K's was cleared since, and a writer holding D's old id sets it again (no change on D): it still reaches K
+insert into public.customers (id, business_id, first_name, phone, do_not_call) values
+  ('0e500000-0000-0000-0000-0000000f0021', '0e500000-0000-0000-0000-0000000000a1', 'KeepJ', '+15555550894', false),
+  ('0e500000-0000-0000-0000-0000000f0022', '0e500000-0000-0000-0000-0000000000a1', 'DropJ', '+15555550895', true);
+select pg_temp.merge('0e500000-0000-0000-0000-0000000f0021', '0e500000-0000-0000-0000-0000000f0022');
+update public.customers set do_not_call = false where id = '0e500000-0000-0000-0000-0000000f0021';
+update public.customers set do_not_call = true where id = '0e500000-0000-0000-0000-0000000f0022';
+select pg_temp.check((select do_not_call from public.customers where id = '0e500000-0000-0000-0000-0000000f0021')
+                     and exists (select 1 from public.audit_logs where action = 'customer.merged_flag_carried' and entity_id = '0e500000-0000-0000-0000-0000000f0021'
+                                   and new_data ->> 'from' = '0e500000-0000-0000-0000-0000000f0022'),
+                     'a flag set again on a merged-away record that already had it reaches the kept customer whose flag was cleared (audited)');
 -- 13. a record already merged away can't be merged again: a stable code the app translates for staff (DB-12),
 --     nothing changed; an archived kept record is still refused (KEEP_ARCHIVED)
 create function pg_temp.try_merge(p_keep uuid, p_drop uuid) returns text language plpgsql as $$

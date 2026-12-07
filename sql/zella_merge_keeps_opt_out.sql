@@ -331,7 +331,7 @@ do $$ begin
      or (to_regprocedure('public.zella_customer_merged_away(uuid,uuid)') is not null
       and md5(pg_get_functiondef(to_regprocedure('public.zella_customer_merged_away(uuid,uuid)'))) <> 'cd2e1ae360c894ea05cfb028b933e76a')
      or (to_regprocedure('public.zella_merged_flag_carry()') is not null
-      and md5(pg_get_functiondef(to_regprocedure('public.zella_merged_flag_carry()'))) <> '1b104e7e31a3f89972794dcbad334260')
+      and md5(pg_get_functiondef(to_regprocedure('public.zella_merged_flag_carry()'))) <> '0989ae316d63cd4d64db176116c62340')
      or exists (select 1 from pg_trigger where tgrelid = 'public.contact_consents'::regclass and tgname = 'zella_consent_customer_guard'
                   and pg_get_triggerdef(oid) <> 'CREATE TRIGGER zella_consent_customer_guard BEFORE INSERT OR UPDATE OF customer_id ON public.contact_consents FOR EACH ROW EXECUTE FUNCTION zella_consent_customer_guard()')
      or (to_regprocedure('public.zella_customer_merge_keys()') is not null
@@ -842,7 +842,8 @@ drop trigger if exists zella_consent_customer_guard on public.contact_consents;
 create trigger zella_consent_customer_guard before insert or update of customer_id on public.contact_consents
   for each row execute function public.zella_consent_customer_guard();
 -- and a do-not-contact flag set on a customer since merged away (a writer holding its old id) is carried to the customer
--- at the end of its merge chain, in the same business, audited; never cleared. It sets that customer directly, never
+-- at the end of its merge chain, in the same business, audited; never cleared. Every write that leaves a flag set
+-- carries it, even when it was already set on the merged-away record (the kept customer's may have been cleared since). It sets that customer directly, never
 -- through the records in between (one may already have the flag; CodeAnt P2 on #728).
 -- It waits for that customer's lock, so the flag always arrives (NN-8). That wait can't deadlock: it holds only a
 -- merged-away record, merges in one business run one at a time, and the one merge never waits for a merged-away
@@ -852,8 +853,9 @@ language plpgsql security definer set search_path = '' as $f$
 declare v_final uuid; c record;
 begin
   if not public.zella_customer_merged_away(new.business_id, new.id) then return null; end if;   -- the merge ledger only (ruling on #728)
-  if not ((coalesce(new.do_not_contact, false) and not coalesce(old.do_not_contact, false)) or (coalesce(new.do_not_sms, false) and not coalesce(old.do_not_sms, false))
-          or (coalesce(new.do_not_call, false) and not coalesce(old.do_not_call, false)) or (coalesce(new.do_not_email, false) and not coalesce(old.do_not_email, false))) then
+  -- any write that leaves a flag set on the merged-away record carries it, even one already set there: the kept
+  -- customer's may have been cleared since (CodeAnt on #728; NN-8). Only a write that leaves none set does nothing
+  if not (coalesce(new.do_not_contact, false) or coalesce(new.do_not_sms, false) or coalesce(new.do_not_call, false) or coalesce(new.do_not_email, false)) then
     return null;
   end if;
   v_final := public.zella_customer_resolve_merged(new.business_id, new.id);
