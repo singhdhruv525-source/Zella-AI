@@ -1559,12 +1559,12 @@ functions' definitions before (the archive keeps them too) and proof after.
    refuses while it is applied).
 3. Rollbacks: `sql/rollback/zella_consent_tie_callbacks_rollback.sql` and
    `sql/rollback/zella_consent_tie_opt_out_rollback.sql` (exact; refuse `ROLLBACK_DRIFT` on change). The second never
-   drops `zella_consent_latest` while any function's source calls it (comments removed, then case-insensitive and
-   whole word; a mention in a string literal counts) or anything depends on it (`pg_depend`: a BEGIN ATOMIC function,
-   a view); it refuses, naming them, and changes nothing (both specialists on #728). A mention only in a comment is no
-   call: with #726's `sql/zella_form_lead_match.sql` applied (its confirm trigger mentions the helper in comments only),
-   this rollback runs on its own, without #726's (tested). Known limits: a call built at run time from fragments of the
-   name, and a comment marker inside a string literal hiding a real call after it on the same line.
+   drops `zella_consent_latest` while any function's source mentions it (as written, comments and strings included;
+   case-insensitive, whole word) or anything depends on it (`pg_depend`: a BEGIN ATOMIC function, a view); it refuses,
+   naming them, and changes nothing (both specialists on #728). The one exception is an allow-list pinned by signature
+   and source md5: #726's `zella_form_consent_confirm_trg` as released (it mentions the helper in comments only), so
+   with #726's `sql/zella_form_lead_match.sql` applied this rollback runs on its own, without #726's (tested); a changed
+   version of that trigger is refused. Known limit: a call built at run time from fragments of the name.
 4. #726's form lead functions carry the same rule in their own file; its confirm trigger keeps its own copy of `zella_consent_latest`'s customer reading. Whichever of #726 and #728 merges second replaces that copy with `zella_consent_latest` in a follow-up file (ARC-7). Postgres 17: apply once on an isolated 17 copy
    before the deploy window (never production).
 

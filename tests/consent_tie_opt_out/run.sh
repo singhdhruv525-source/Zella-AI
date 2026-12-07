@@ -150,6 +150,10 @@ B1=(
   "zt_cl_after_comment|create function public.zt_cl_after_comment() returns bigint language plpgsql as \$f\$ begin -- a note first
   return (select count(*) from public.zella_consent_latest(null, null, null, null, null, null)); end \$f\$"
   "zt_cl_string|create function public.zt_cl_string() returns bigint language plpgsql as \$f\$ declare n bigint; begin execute format('select count(*) from public.%I(null, null, null, null, null, null)', 'zella_consent_latest') into n; return n; end \$f\$"
+  "zt_cl_dashes_in_string|create function public.zt_cl_dashes_in_string() returns bigint language plpgsql as \$f\$ begin perform 'a--b'; return (select count(*) from public.zella_consent_latest(null, null, null, null, null, null)); end \$f\$"
+  "zt_cl_open_in_string|create function public.zt_cl_open_in_string() returns bigint language plpgsql as \$f\$ begin perform '/*'; return (select count(*) from public.zella_consent_latest(null, null, null, null, null, null)); end /* */ \$f\$"
+  "zt_cl_dollar_quote|create function public.zt_cl_dollar_quote() returns bigint language plpgsql as \$f\$ begin perform \$q\$--\$q\$; return (select count(*) from public.zella_consent_latest(null, null, null, null, null, null)); end \$f\$"
+  "zt_cl_nested_comment|create function public.zt_cl_nested_comment() returns integer language sql as \$f\$ select 1 /* outer /* zella_consent_latest */ still a comment */ \$f\$"
   "zt_cl_atomic|create function public.zt_cl_atomic() returns bigint language sql begin atomic select count(*) from public.zella_consent_latest(null::uuid, null::uuid, null::text, null::text, null::text, null::text); end"
 )
 for c in "${B1[@]}"; do
@@ -162,16 +166,17 @@ for c in "${B1[@]}"; do
   [[ "$o8" == *ROLLBACK_DRIFT*"$n"* ]] && [ "$s9" = "$s8" ] && ok "the rollback refuses while $n mentions or depends on zella_consent_latest (ROLLBACK_DRIFT), and changes nothing" \
     || bad "rollback with $n: [$(grep -m1 -E 'ERROR|ROLLBACK' <<< "$o8")] [$s8] [$s9]"
 done
-# a mention only in a comment is no call (the coordinator's ruling on #728; NN-10, undo in one step): on a copy with
-# only the ledger and this file, the rollback goes ahead and the helper is gone; the function with the comment stays
+# any mention is refused, a comment included (both specialists on #728, NN-8: stripping comments let a marker inside a
+# string hide a real call), except a function on the allow-list pinned by signature and source md5. On a copy with only
+# the ledger and this file, a function that mentions the helper only in a comment makes the rollback refuse, changing
+# nothing
 DBC="${DB}_cm"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DBC" || exit 1
 if blive "$DBC" > /dev/null && [ "$(err "$DBC" "$REPO/sql/zella_merge_ledger.sql")" = "" ] && [ "$(err "$DBC" "$M")" = "" ]; then
-  "${P[@]}" -d "$DBC" -c "create function public.zt_cl_comment() returns integer language sql as \$f\$ select 1 /* zella_consent_latest is mentioned here */ -- and zella_consent_latest here
- \$f\$" > /dev/null
-  oc=$("${P[@]}" -d "$DBC" -f "$R" 2>&1)
-  ! grep -q ERROR <<< "$oc" && [ "$(q "$DBC" "select to_regprocedure('public.zella_consent_latest(uuid,uuid,text,text,text,text)') is null and to_regprocedure('public.zt_cl_comment()') is not null")" = t ] \
-    && ok "a mention only in a comment doesn't stop the rollback: the helper is dropped, the function with the comment stays" \
-    || bad "comment-only mention: $(grep -m1 ERROR <<< "$oc")"
+  "${P[@]}" -d "$DBC" -c "create function public.zt_cl_comment() returns integer language sql as \$f\$ select 1 /* zella_consent_latest is mentioned here */ \$f\$" > /dev/null
+  sc=$(q "$DBC" "$state6"); oc=$("${P[@]}" -d "$DBC" -f "$R" 2>&1)
+  [[ "$oc" == *ROLLBACK_DRIFT*zt_cl_comment* ]] && [ "$(q "$DBC" "$state6")" = "$sc" ] \
+    && ok "a function not on the allow-list that mentions the helper only in a comment makes the rollback refuse, changing nothing" \
+    || bad "comment-only mention: $(grep -m1 -E 'ERROR|ROLLBACK' <<< "$oc")"
 else bad "copy for the comment-only case"; fi
 dropmade "$DBC"
 # with #726's form lead file applied (now on main), whose confirm trigger mentions the helper only in comments: this
@@ -180,10 +185,18 @@ DBF="${DB}_fl"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DBF" || exit 1
 FL="$REPO/sql/zella_form_lead_match.sql"
 if blive "$DBF" > /dev/null && [ "$(err "$DBF" "$REPO/sql/zella_contact_key.sql")" = "" ] && [ "$(err "$DBF" "$REPO/sql/zella_merge_ledger.sql")" = "" ] \
    && [ "$(err "$DBF" "$FL")" = "" ] && [ "$(err "$DBF" "$M")" = "" ]; then
-  trg=$(q "$DBF" "select (p.prosrc ~* '\\mzella_consent_latest\\M') || ' ' || (regexp_replace(p.prosrc, '--[^\\n]*|/\\*([^*]|\\*+[^*/])*\\*+/', ' ', 'g') ~* '\\mzella_consent_latest\\M') from pg_proc p where p.oid = 'public.zella_form_consent_confirm_trg()'::regprocedure")
+  # the released trigger (#726, on main) mentions the helper in comments only: its source md5 is the allow-listed one
+  trg=$(q "$DBF" "select (p.prosrc ~* '\\mzella_consent_latest\\M') || ' ' || md5(p.prosrc) from pg_proc p where p.oid = 'public.zella_form_consent_confirm_trg()'::regprocedure")
+  # a changed confirm trigger (another source md5) that still mentions the helper is not on the allow-list: refused
+  "${P[@]}" -d "$DBF" -c "do \$x\$ begin execute replace(pg_get_functiondef('public.zella_form_consent_confirm_trg()'::regprocedure), 'AS \$function\$', 'AS \$function\$ '); end \$x\$" > /dev/null
+  sf=$(q "$DBF" "$state6"); oc2=$("${P[@]}" -d "$DBF" -f "$R" 2>&1); sf2=$(q "$DBF" "$state6")
+  "${P[@]}" -d "$DBF" -c "do \$x\$ begin execute replace(pg_get_functiondef('public.zella_form_consent_confirm_trg()'::regprocedure), 'AS \$function\$ ', 'AS \$function\$'); end \$x\$" > /dev/null
+  [[ "$oc2" == *ROLLBACK_DRIFT*zella_form_consent_confirm_trg* ]] && [ "$sf2" = "$sf" ] \
+    && ok "a changed confirm trigger (another source md5) that still mentions the helper makes the rollback refuse, changing nothing" \
+    || bad "changed confirm trigger: $(grep -m1 -E 'ERROR|ROLLBACK' <<< "$oc2")"
   of=$("${P[@]}" -d "$DBF" -f "$R" 2>&1)
   fb=$("${P[@]}" -d "$DBF" -f "$REPO/tests/form_lead_match/behavior.sql" 2>&1 | grep -E '^ALL PASSED$|FAILED|ERROR' | head -1)
-  [ "$trg" = "true false" ] && ! grep -q ERROR <<< "$of" && [ "$(q "$DBF" "select to_regprocedure('public.zella_consent_latest(uuid,uuid,text,text,text,text)') is null")" = t ] && [ "$fb" = "ALL PASSED" ] \
+  [ "$trg" = "true 4c8d64611f13d5965c9b3ecfd8a6bc47" ] && ! grep -q ERROR <<< "$of" && [ "$(q "$DBF" "select to_regprocedure('public.zella_consent_latest(uuid,uuid,text,text,text,text)') is null")" = t ] && [ "$fb" = "ALL PASSED" ] \
     && ok "with #726's form file applied (its confirm trigger mentions the helper only in comments, never calls it), this rollback runs without rolling #726 back, and #726's behavior still passes" \
     || bad "rollback with #726 applied: trigger [$trg] rollback [$(grep -m1 ERROR <<< "$of")] behavior [$fb]"
 else bad "copy with #726's form file"; fi
