@@ -270,7 +270,7 @@ Not found (no record anywhere).
 | [D-249](#d-249) | 7 Dec 2026 | Decided | One vault secret key for phone-derived hashes | [#726](https://github.com/singhdhruv525-source/Zella-AI/pull/726) (open), [#727](https://github.com/singhdhruv525-source/Zella-AI/pull/727) (open) |
 | [D-250](#d-250) | 7 Dec 2026 | Decided | Only the exact standard stop line counts; it is added at send time if missing | [#727](https://github.com/singhdhruv525-source/Zella-AI/pull/727) (open) |
 | [D-251](#d-251) | 7 Dec 2026 | Decided (rule change proposed: `AI-22`, `BIL-8`) | Language follows the customer, not per-language templates or a business setting | [#727](https://github.com/singhdhruv525-source/Zella-AI/pull/727) (open); this log's pull request proposes the rule text |
-| [D-252](#d-252) | 7 Dec 2026 | Decided (rule change proposed: `AI-22`) | Only voices that speak both English and Spanish are offered | not built |
+| [D-252](#d-252) | 7 Dec 2026 | Decided (rule change proposed: `AI-22`) | Only voices that speak both English and Spanish are offered | not built; no business needs moving; the six one-language Cartesia voices leave the catalog in the D-253 follow-up |
 | [D-253](#d-253) | 7 Dec 2026 | Decided (not built yet) | Retire the per-business language setting built before D-251 (two parts applied: a new migration and owner approval needed) | follow-up pull request, not started |
 
 ## Each decision
@@ -1288,7 +1288,7 @@ _(6 Dec 2026; Decided; rules: UX-9, UX-10, BRD-2; [#726](https://github.com/sing
 
 ### D-252
 
-**Only voices that speak both English and Spanish are offered.** Under D-251, only voices that speak both English and Spanish are offered, so one voice switches language with the caller. A voice that speaks one language is not offered. The owner chose option (a) of the three this log listed for the voice question. The `AI-22` proposal in this log's pull request says so. The approved voice list in production still holds six one-language Cartesia voices (`sql/zella_cartesia_voices.sql`, applied: Katie, Kiefer, Jacqueline and Blake in English; Daniela and Pedro in Spanish). Under D-252 they are not offered; taking them off the list needs a new migration with a tested rollback and the owner's approval (`DB-5`, `NN-4`). _(7 Dec 2026; Decided (rule change proposed); rules: AI-22, AI-19, DB-5; not built)_
+**Only voices that speak both English and Spanish are offered.** Under D-251, only voices that speak both English and Spanish are offered, so one voice switches language with the caller. A voice that speaks one language is not offered. The owner chose option (a) of the three this log listed for the voice question. The `AI-22` proposal in this log's pull request says so. No business needs moving: there are no businesses in production (owner, 7 Dec 2026). Production's approved voice catalog still lists six one-language Cartesia voices (`sql/zella_cartesia_voices.sql`, applied: Katie, Kiefer, Jacqueline and Blake in English; Daniela and Pedro in Spanish). Removing them is a catalog migration in the D-253 follow-up (a new migration with a tested rollback, the owner's approval and a backup: `DB-5`, `NN-4`); until it is applied, the follow-up's voice picker filter hides them. _(7 Dec 2026; Decided (rule change proposed); rules: AI-22, AI-19, DB-5; not built)_
 
 ### D-253
 
@@ -1309,12 +1309,14 @@ These are for the main session to settle. Nothing here was given a number by thi
 - D-251 and `AI-22`, `BIL-8`: D-251 makes language follow the customer, with no per-language templates and no
   per-business language setting. `AI-22` (languages from the plan, per-language templates, set by the Zella Voice
   team) and the "languages" quantity in `BIL-8` say otherwise. This log's pull request proposes new text for both,
-  marked in `ZELLA_VOICE_RULES.md` as awaiting the owner's approval. The proposal says plainly that AI-written
-  conversation follows the customer's language now, while fixed template messages go out in the default template's
-  language until the customer-language follow-up is built. The code built before D-251 is to retire (D-253).
+  marked in `ZELLA_VOICE_RULES.md` as awaiting the owner's approval. The proposal states the policy, then the
+  current state separately: today the AI speaks the languages the existing setting allows and fixed templates use the
+  default template; customer-language memory and the D-253 retirement are follow-ups.
 - D-251 and voices: answered by the owner on 7 Dec 2026 (D-252, option (a)): only voices that speak both English and
-  Spanish are offered. Closed: no migration is needed: there are no businesses in production (owner, 7 Dec 2026);
-  D-252 applies from the first business.
+  Spanish are offered. Closed: no business needs moving: there are no businesses in production (owner, 7 Dec 2026);
+  D-252 applies from the first business. Production's approved voice catalog still lists the six one-language
+  Cartesia voices; removing them is a catalog migration in the D-253 follow-up (new migration, tested rollback,
+  owner approval and a backup), and until it is applied the follow-up's voice picker filter hides them.
 - D-245 and D-250: D-250 (7 Dec) replaces D-245's first part. Template saves are no longer refused for a missing stop
   line; the line is added at send time. D-245's scope (template texts always, typed Inbox replies at most once per
   conversation per day, team alert texts exempt) still stands.
