@@ -1231,7 +1231,7 @@ completions, which this file only wraps (tested both ways in `tests/envelope_fol
 
 ## Callback call links (tenant isolation finding F-01; owner approved the full fix, 5 Dec 2026)
 
-**Stale base (refuses with `VERSION_MISMATCH` on top of #725; rebuild under D-258).** This is the F-01 tenant fix
+**Stale base (refuses with `VERSION_MISMATCH` on top of #725).** 7 Dec 2026, found after D-258 and treated as covered by it by the lead, pending the owner's confirmation: zella_texting_range_guard.sql (rebuild PR #736, open) and zella_callback_call_tenant_fk.sql (rebuild PR #737, open). This is the F-01 tenant fix
 (`TEN-5`). Its guard (lines 63 and 64) accepts `zella_create_callback` only as `f9221c13`, `d64861c5`, `0e45263a` or
 `dc595ffe`; production's is `da0bf254` since #725 (7 Dec 2026), so it refuses until it is rebuilt on top of #725.
 

@@ -19,9 +19,7 @@ state() { "${P[@]}" -d "$DB" -c "select coalesce(string_agg(x, ' ' order by x), 
      and p.proname in ('zella_sms_destination', 'zella_dispatch_destination_ok', 'zella_dispatch_destination_guard')
   union all select tgrelid::regclass || ':' || tgname from pg_trigger where tgname = 'zella_dispatch_destination') s"; }
 drop() { "${P[@]}" -d postgres -c "drop database if exists \"$DB\"" > /dev/null; }
-
-# #729: the base is production just before #678 (--until), the state this suite was written for, now that sql/MANIFEST lists #678, #725 and #727 as applied (7 Dec 2026)
-"$REPO/tests/lib/build_live.sh" "$DB" --until zella_message_caller_match > /dev/null || { echo "FAIL build"; exit 1; }
+"$REPO/tests/lib/build_live.sh" "$DB" > /dev/null || { echo "FAIL build"; exit 1; }
 before=$(state)
 # an outgoing row that would not pass, written before the file: counted, never changed
 "${P[@]}" -d "$DB" -c "insert into public.businesses (id, name) values ('7f000000-0000-4000-8000-00000000000a', 'Old A');
@@ -99,7 +97,9 @@ apply "$HERE/cases.sql" > /dev/null && bad "cases pass after the rollback" || ok
 apply "$M" > /dev/null && [ "$(state)" = "$after" ] && apply "$HERE/cases.sql" > /dev/null && ok "applies again after the rollback" || bad "reapply"
 drop
 
-# the texting sender chain, in both orders (docs/admin/DEPLOY_ORDER.md, messaging safety order)
+# the texting sender chain, in both orders (docs/admin/DEPLOY_ORDER.md, messaging safety order). The chain's files
+# refuse on today's production (stale base, D-258: #678, #725 and #727 are applied), so, like the email part below, this
+# part runs on the state they were written for: production just before #678 (--until zella_message_caller_match)
 CHAIN=(zella_customer_timezone zella_reminder_times zella_usage_month zella_admin_access_safety zella_live_switches zella_contact_window zella_texting_registration zella_texting_sender zella_texting_range_guard)
 chain() { for m in "${CHAIN[@]}"; do apply "$REPO/sql/$m.sql" > /dev/null || { echo "chain: $m failed"; return 1; }; done; }
 "$REPO/tests/lib/build_live.sh" "$DB" --until zella_message_caller_match > /dev/null || { echo "FAIL build"; exit 1; }

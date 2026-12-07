@@ -20,8 +20,8 @@ but not applied (F-21 was shown on the isolated copy with those files applied; s
 Business A's actor or event with Business B's record is refused. A case passes only on a real tenant refusal (a
 composite business foreign key, a check that names the mismatch with a stable code such as `TENANT_MISMATCH`, or a
 revoked column only where the fix is a revoke and a control write in the same case shows the table grant is intact);
-a lost grant, an unrelated check or any other error fails it. Today 19 checks print
-`KNOWN FAIL`: that is the evidence. The file is not part of green CI; each fix
+a lost grant, an unrelated check or any other error fails it. Today 18 checks print
+`KNOWN FAIL` on today's production (F-02 passes since #725 was applied, 7 Dec 2026): that is the evidence. The file is not part of green CI; each fix
 group turns its cases into `PASS` and moves them into its own test and the three business suite (`TEN-15`).
 
 **Severity.** Sev1: a signed in member (or the public) can read or change another business's data. Sev2: only server
@@ -258,7 +258,7 @@ Deletion and export run as audited platform functions with a named permission (`
 | ID | Status | Group | Pull request |
 |---|---|---|---|
 | F-01 | fix in review | G1 | #710 (`claude/callback-call-tenant-fk`) |
-| F-02 | fix being built | G3 (moved from G1: same parent key) | |
+| F-02 | fixed on production 7 Dec 2026: `sql/zella_callback_customer.sql` (#725, applied) makes `zella_create_callback` refuse another business's appointment (`TENANT_MISMATCH`); proof F-02 passes on the full sql/MANIFEST and is no longer a known failure | G3 (moved from G1: same parent key) | #725 (merged, applied) |
 | F-03 | fix in review | G2 | #711 (`claude/tenant-record-suggestion`) |
 | F-04, F-09, F-15, F-16 | fix being built | G3 | |
 | F-05 | fix being built | G5 | |

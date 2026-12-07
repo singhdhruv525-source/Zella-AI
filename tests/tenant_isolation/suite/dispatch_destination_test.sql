@@ -19,7 +19,7 @@ do $$ declare r jsonb; v_to text; v_cust uuid; v_biz uuid; t record; begin
     v_cust := case when t.cust is null then null else ('7e000000-0000-4000-8000-0000000000c' || t.cust)::uuid end;
     begin
       if t.ch = 'sms' then
-        r := public.zella_log_outbound_sms(v_biz, v_cust, t.dest, null, 'suite', 'suite-' || md5(t::text), t.st, '{}');
+        r := public.zella_log_outbound_sms(v_biz, v_cust, t.dest, null, 'suite. Reply STOP to opt out.', 'suite-' || md5(t::text), t.st, '{}');
       else
         r := public.zella_log_outbound_email(v_biz, v_cust, t.dest, null, 's', 'suite', null, 'suite-' || md5(t::text), t.st, '{}');
       end if;
@@ -29,7 +29,7 @@ do $$ declare r jsonb; v_to text; v_cust uuid; v_biz uuid; t record; begin
   -- each business's own customer and own owner: logged
   for t in select b from unnest(array['a', 'b', 'c']) b loop
     v_biz := ('7e000000-0000-4000-8000-00000000000' || t.b)::uuid;
-    r := public.zella_log_outbound_sms(v_biz, ('7e000000-0000-4000-8000-0000000000c' || t.b)::uuid, '+1555555010' || (ascii(t.b) - 96), null, 'suite', 'suite-own-sms-' || t.b, 'queued', '{}');
+    r := public.zella_log_outbound_sms(v_biz, ('7e000000-0000-4000-8000-0000000000c' || t.b)::uuid, '+1555555010' || (ascii(t.b) - 96), null, 'suite. Reply STOP to opt out.', 'suite-own-sms-' || t.b, 'queued', '{}');
     assert r ->> 'duplicate' = 'false', 'own customer text of ' || t.b;
     r := public.zella_log_outbound_email(v_biz, ('7e000000-0000-4000-8000-0000000000c' || t.b)::uuid, 'customer-' || t.b || '@example.com', null, 's', 'suite', null, 'suite-own-email-' || t.b, 'dry_run', '{}');
     assert r ->> 'duplicate' = 'false', 'own customer email of ' || t.b;
