@@ -96,7 +96,7 @@ names_of() { sed -e 's/#.*//' -e 's/[[:space:]]//g' "$1" | grep -v '^$'; }   # a
 [ -f "$ORDER" ] || { fail "order: $ORDER does not exist"; result; exit 1; }
 [ -f "$MANIFEST" ] || { fail "order: $MANIFEST does not exist"; result; exit 1; }
 [ -f "$BEFORE" ] || { fail "order: $BEFORE does not exist"; result; exit 1; }
-declare -A IN_MANIFEST=() IN_BEFORE=() LISTED=() SKIP_REASON=() KEEPS=() KEEPS_TEXT=() KEEP_REASON=()
+declare -A IN_MANIFEST=() IN_BEFORE=() LISTED=() SKIP_REASON=() KEEPS=() KEEPS_TEXT=() KEEP_REASON=() RENAMES=()
 while read -r n; do IN_MANIFEST[$n]=1; done < <(names_of "$MANIFEST")
 while read -r n; do
   IN_BEFORE[$n]=1
@@ -116,6 +116,20 @@ while IFS= read -r line || [ -n "$line" ]; do
   elif [[ "$line" =~ ^([A-Za-z0-9_]+)[[:space:]]+keeps:[[:space:]]*([a-z0-9_.,[:space:]]+)(;[[:space:]]*(.*))?$ ]]; then
     n=${BASH_REMATCH[1]}; KEEPS[$n]=$(echo "${BASH_REMATCH[2]}" | tr -d '[:space:]'); KEEP_REASON[$n]=${BASH_REMATCH[4]}
     KEEPS_TEXT[$n]=$(echo "${BASH_REMATCH[2]}" | sed 's/[[:space:]]*$//')
+    # a declared column rename (the coordinator's ruling on #284): "rename: <table>.<old> -> <new>[, ...]; <reason>", of a
+    # whole table this file keeps. Strict: any other "<word>:" declaration, or a malformed or meaningless rename, fails
+    if [[ "${KEEP_REASON[$n]}" =~ ^[A-Za-z_]+: ]]; then
+      RP='[a-z0-9_]+\.[a-z0-9_]+[[:space:]]*->[[:space:]]*[a-z0-9_]+'
+      if [[ "${KEEP_REASON[$n]}" =~ ^rename:[[:space:]]*(${RP}([[:space:]]*,[[:space:]]*${RP})*)[[:space:]]*\;[[:space:]]*(.*)$ ]]; then
+        rlist=${BASH_REMATCH[1]}; KEEP_REASON[$n]=${BASH_REMATCH[3]}
+        while IFS= read -r r; do
+          r=$(echo "$r" | tr -d '[:space:]'); rt=${r%%.*}; ro=${r#*.}; ro=${ro%%->*}; rn=${r##*->}
+          if [[ ",${KEEPS[$n]}," != *",$rt,"* ]]; then fail "order: $n: rename of $rt.$ro, a table this file does not keep whole (line $lineno)"
+          elif [ "$ro" = "$rn" ]; then fail "order: $n: rename of $rt.$ro to the same name (line $lineno)"
+          else RENAMES[$n]="${RENAMES[$n]:-} $rt.$ro>$rn"; fi
+        done < <(echo "$rlist" | tr ',' '\n')
+      else fail "order: $n: unknown or malformed declaration (line $lineno; the only one is 'rename: <table>.<old> -> <new>, ...;')"; fi
+    fi
     [ -n "${KEEP_REASON[$n]}" ] || fail "order: $n: a keep needs a reason (line $lineno; '<file>  keeps: <table>[.<column>], ...; <reason>')"
   else fail "order: line $lineno is not '<file>', '<file>  skip: <reason>' or '<file>  keeps: <tables>; <reason>': $line"; continue; fi
   LISTED[$n]=$(( ${LISTED[$n]:-0} + 1 ))
@@ -467,6 +481,36 @@ add_keeps() { # file: its patterns to $TMP/keep_pat.<file> and to the whole run'
   echo "KEPT $1: ${KEEPS_TEXT[$1]}; ${KEEP_REASON[$1]}"
 }
 unkept() { if [ -s "$TMP/keep_pat" ]; then grep -v -E -f "$TMP/keep_pat"; else cat; fi; }
+# renamed snapshot "t.old>new ...": the snapshot as the declared renames leave it: the column's own line, its comment, the
+# kept table's index definitions and constraints that name it, and the foreign keys of any table that reference it.
+# Nothing else is changed, so any other difference is still reported
+renamed() {
+  python3 - "$1" "$2" <<'PY'
+import re, sys
+lines = open(sys.argv[1]).read().splitlines()
+ren = [(r.split('.', 1)[0], r.split('.', 1)[1].split('>')[0], r.split('>')[1]) for r in sys.argv[2].split()]
+def word(s, o, n): return re.sub(r'(?<![A-Za-z0-9_"])' + re.escape(o) + r'(?![A-Za-z0-9_"])', n, s)
+def group(s, at, o, n):
+    end = s.index(')', at); return s[:at] + word(s[at:end], o, n) + s[end:]
+out = []
+for l in lines:
+    for t, o, n in ren:
+        tq = r'(public\.)?' + re.escape(t)
+        if l.startswith('c|public.%s.%s|' % (t, o)): l = 'c|public.%s.%s|' % (t, n) + l[len('c|public.%s.%s|' % (t, o)):]
+        elif re.match(r'm\|column ' + re.escape(o) + r' of table ' + tq + r'\|', l): l = l.replace('m|column %s of' % o, 'm|column %s of' % n, 1)
+        elif l.startswith('i|') and (' ON public.%s USING ' % t) in l:
+            p = l.split('|'); p[2] = word(p[2], o, n); l = '|'.join(p)
+        elif re.match(r'k\|' + tq + r'\.', l):
+            p = l.split('|', 2)
+            p[2] = group(p[2], p[2].index('('), o, n) if p[2].startswith('FOREIGN KEY (') else word(p[2], o, n)
+            l = '|'.join(p)
+        if l.startswith('k|'):
+            m = re.search(r'REFERENCES ' + tq + r'\(', l)
+            if m: l = group(l, m.end() - 1, o, n)
+    out.append(l)
+print('\n'.join(out))
+PY
+}
 RB_OK=1
 for (( i = ${#APPLIED[@]} - 1; i >= 0; i-- )); do
   n=${APPLIED[$i]}; rb="$SQL/rollback/${n}_rollback.sql"
@@ -491,7 +535,11 @@ for (( i = ${#APPLIED[@]} - 1; i >= 0; i-- )); do
     # a kept item is kept exactly as this file's apply left it (the coordinator's ruling on #284; TEN-5, NN-6, NN-11):
     # any kept line that is not in the snapshot right after the apply (a trigger or foreign key check turned off, row
     # security off, a grant added, a policy loosened, a comment changed) is the rollback's change, and is reported
-    sed 's/^> //' "$TMP/kept" | sort -u > "$TMP/keptl"; sort -u "$TMP/after.$n" > "$TMP/afterl"
+    # with a declared rename, the expected lines are the after-apply snapshot with only that rename applied
+    sed 's/^> //' "$TMP/kept" | sort -u > "$TMP/keptl"
+    if [ -n "${RENAMES[$n]:-}" ]; then renamed "$TMP/after.$n" "${RENAMES[$n]}" | sort -u > "$TMP/afterl"
+      echo "RENAMED $n:${RENAMES[$n]//>/ -> } (declared; the kept tables are expected exactly as applied, with only that rename)"
+    else sort -u "$TMP/after.$n" > "$TMP/afterl"; fi
     comm -23 "$TMP/keptl" "$TMP/afterl" | sed 's/^/> /' > "$TMP/keptbad"
     if [ -s "$TMP/keptbad" ]; then
       grep -v -x -F -f "$TMP/keptbad" "$TMP/kept" > "$TMP/kept2"; mv "$TMP/kept2" "$TMP/kept"
