@@ -319,3 +319,98 @@ if ! grep -qi "error" "$o1" && [ "$("${P[@]}" -c "select (metadata ->> 'merged_i
   echo "PASS the merge lock is per business: a merge in another business runs while one here holds the lock"
 else echo "FAIL per-business merge lock: $(grep -hi "error" "$o1" | head -1)"; fi
 rm -f "$o1"
+# 15. an email complaint (it suppresses every customer with the address, more than one row) against a merge of two
+#     records sharing that address (backend review on #728, probe P1; NN-8): the complaint takes the business's
+#     customer-structure lock in shared mode before any customer row, so it waits for the merge instead of holding one
+#     record while waiting for the other. No deadlock, and the kept customer ends suppressed
+KP=0e540000-0000-0000-0000-000000000151; DP=0e540000-0000-0000-0000-000000000152
+"${P[@]}" -v ON_ERROR_STOP=1 > /dev/null <<SQL || echo "FAIL complaint fixtures"
+insert into public.customers (id, business_id, first_name, email, created_at) values ('$DP', '$B', 'DP', 'p15@race.example', now());
+insert into public.customers (id, business_id, first_name, email, created_at) values ('$KP', '$B', 'KP', 'p15@race.example', now() - interval '1 day');
+insert into public.email_messages (business_id, customer_id, direction, status, to_email, external_message_id) values ('$B', '$KP', 'outbound', 'sent', 'p15@race.example', 'ext-race-15');
+SQL
+o1=$(mktemp); o2=$(mktemp); o3=$(mktemp)
+( "${P[@]}" -c "begin" -c "select 1 from public.customers where id = '$KP' for no key update" -c "select pg_sleep(1.5)" -c "commit" > "$o1" 2>&1 ) &
+mergeo "$KP" "$DP" 0.3 0 > "$o2" &
+( "${P[@]}" -c "select pg_sleep(0.6)" -c "select public.zella_record_email_event('test-secret', '{\"type\": \"email.complained\", \"data\": {\"email_id\": \"ext-race-15\", \"to\": [\"p15@race.example\"]}}'::jsonb, 'evt-race-15')" > "$o3" 2>&1 ) &
+wait
+if ! grep -qi "deadlock\|error" "$o2" "$o3" && [ "$("${P[@]}" -c "select do_not_email and email_suppressed_reason = 'complained' from public.customers where id = '$KP'")" = t ] \
+   && [ "$("${P[@]}" -c "select status from public.customers where id = '$DP'")" = archived ]; then
+  echo "PASS an email complaint against a merge of two records with that address: no deadlock, the merge commits and the kept customer is suppressed (complained)"
+else echo "FAIL complaint during a merge: $(grep -hi "deadlock\|error" "$o2" "$o3" | head -1) kept=$("${P[@]}" -c "select do_not_email || ':' || coalesce(email_suppressed_reason, '-') from public.customers where id = '$KP'")"; fi
+rm -f "$o1" "$o2" "$o3"
+# 16 and 17. two duplicate reviews of one pair resolved at once (backend review on #728, probe P4), in opposite
+#     directions and in the same direction: zella_resolve_duplicate takes the customer-structure lock exclusive before
+#     its review row, so the second waits and then finds its review already resolved by the first merge. No deadlock
+rv() {  # $1 review, $2 seconds to wait first
+  "${P[@]}" 2>&1 <<SQL
+select pg_sleep($2);
+begin;
+select set_config('request.jwt.claims', '{"sub": "$O", "role": "authenticated", "aal": "aal2"}', true);
+set local role authenticated;
+select public.zella_resolve_duplicate('$1', 'merge') is not null;
+commit;
+SQL
+}
+pairrv() {  # $1 case number, $2 opp or same
+  local K="0e540000-0000-0000-0000-0000000001${1}1" D="0e540000-0000-0000-0000-0000000001${1}2" R1="0e540000-0000-0000-0000-0000000001${1}3" R2="0e540000-0000-0000-0000-0000000001${1}4" c2 d2
+  if [ "$2" = opp ]; then c2=$D; d2=$K; else c2=$K; d2=$D; fi
+  "${P[@]}" -v ON_ERROR_STOP=1 > /dev/null <<SQL || echo "FAIL review fixtures $1"
+insert into public.customers (id, business_id, first_name) values ('$D', '$B', 'D$1'), ('$K', '$B', 'K$1');
+insert into public.duplicate_reviews (id, business_id, customer_id, incoming) values
+  ('$R1', '$B', '$K', jsonb_build_object('duplicate_customer_id', '$D')), ('$R2', '$B', '$c2', jsonb_build_object('duplicate_customer_id', '$d2'));
+SQL
+  local o1 o2 o3; o1=$(mktemp); o2=$(mktemp); o3=$(mktemp)
+  ( "${P[@]}" -c "begin" -c "select id from public.customers where id in ('$K', '$D') for key share" -c "select pg_sleep(1.2)" -c "commit" > "$o3" 2>&1 ) &
+  rv "$R1" 0.2 > "$o1" & rv "$R2" 0.4 > "$o2" & wait
+  local n_ok; n_ok=$(cat "$o1" "$o2" | grep -c "^t$")
+  if ! grep -qi "deadlock" "$o1" "$o2" && [ "$n_ok" = 1 ] && grep -q "ERROR:  ALREADY_RESOLVED" "$o1" "$o2" \
+     && [ "$("${P[@]}" -c "select count(*) from public.customers where id in ('$K', '$D') and status = 'archived'")" = 1 ]; then
+    echo "PASS two reviews of one pair resolved at once ($2 direction): no deadlock, one merges and the other finds its review already resolved"
+  else echo "FAIL two reviews at once ($2): $(grep -hi "deadlock\|error" "$o1" "$o2" | head -1) merged=$n_ok"; fi
+  rm -f "$o1" "$o2" "$o3"
+}
+pairrv 6 opp
+pairrv 7 same
+# 18. the merge's table loop never swallows a lock timeout (backend review on #728): a session holds a row of the
+#     dropped customer's in a table the merge moves; with a short lock timeout the merge fails whole (nothing archived,
+#     the row still on the dropped customer), never "skipped" with the merge committed
+K18=0e540000-0000-0000-0000-000000000181; D18=0e540000-0000-0000-0000-000000000182; C18=0e540000-0000-0000-0000-000000000183
+"${P[@]}" -v ON_ERROR_STOP=1 > /dev/null <<SQL || echo "FAIL loop fixtures"
+insert into public.customers (id, business_id, first_name) values ('$K18', '$B', 'K18'), ('$D18', '$B', 'D18');
+insert into public.conversations (id, business_id, customer_id, channel) values ('$C18', '$B', '$D18', 'sms');
+SQL
+o1=$(mktemp); o2=$(mktemp)
+( "${P[@]}" -c "begin" -c "select 1 from public.conversations where id = '$C18' for update" -c "select pg_sleep(1.5)" -c "commit" > "$o1" 2>&1 ) &
+"${P[@]}" > "$o2" 2>&1 <<SQL &
+select pg_sleep(0.3);
+begin;
+set local lock_timeout = '300ms';
+select set_config('request.jwt.claims', '{"sub": "$O", "role": "authenticated", "aal": "aal2"}', true);
+set local role authenticated;
+select public.zella_merge_customers('$B', '$K18', '$D18') is not null;
+commit;
+SQL
+wait
+if grep -q "lock timeout" "$o2" && [ "$("${P[@]}" -c "select status from public.customers where id = '$D18'")" != archived ] \
+   && [ "$("${P[@]}" -c "select customer_id from public.conversations where id = '$C18'")" = "$D18" ]; then
+  echo "PASS the merge's table loop never swallows a lock timeout: the merge fails whole, nothing moved or archived"
+else echo "FAIL loop lock timeout: out=$(grep -m1 -i "error\|^t$" "$o2") dropped=$("${P[@]}" -c "select status from public.customers where id = '$D18'")"; fi
+rm -f "$o1" "$o2"
+# 19. nor a deadlock: a session holds a row of the dropped customer's, then waits for the kept customer, which the
+#     merge holds while it waits for that row. The merge (which waited first) is the deadlock's victim and fails whole;
+#     before, it swallowed the error, skipped the table and committed with that row left on the archived record
+K19=0e540000-0000-0000-0000-000000000191; D19=0e540000-0000-0000-0000-000000000192; C19=0e540000-0000-0000-0000-000000000193
+"${P[@]}" -v ON_ERROR_STOP=1 > /dev/null <<SQL || echo "FAIL loop deadlock fixtures"
+insert into public.customers (id, business_id, first_name) values ('$K19', '$B', 'K19'), ('$D19', '$B', 'D19');
+insert into public.conversations (id, business_id, customer_id, channel) values ('$C19', '$B', '$D19', 'sms');
+SQL
+o1=$(mktemp); o2=$(mktemp)
+( "${P[@]}" -c "begin" -c "select 1 from public.conversations where id = '$C19' for update" -c "select pg_sleep(1)" -c "select 1 from public.customers where id = '$K19' for no key update" -c "commit" > "$o1" 2>&1 ) &
+mergeo "$K19" "$D19" 0.3 0 > "$o2" &
+wait
+if grep -q "deadlock detected" "$o2" && ! grep -qi "error" "$o1" && [ "$("${P[@]}" -c "select status from public.customers where id = '$D19'")" != archived ] \
+   && [ "$("${P[@]}" -c "select customer_id from public.conversations where id = '$C19'")" = "$D19" ]; then
+  echo "PASS the merge's table loop never swallows a deadlock: the merge fails whole, the other session goes on, nothing moved or archived"
+else echo "FAIL loop deadlock: merge=$(grep -m1 -i "error\|^t$" "$o2") other=$(grep -m1 -i error "$o1") dropped=$("${P[@]}" -c "select status from public.customers where id = '$D19'")"; fi
+rm -f "$o1" "$o2"

@@ -37,6 +37,16 @@ after=$(fp "$DB")
 [ "$(q "$DB" "$acl")" = "$before_acl" ] && ok "grants and owner of zella_merge_customers unchanged" || bad "grants changed"
 [ "$(q "$DB" "select bool_or(has_function_privilege(r, p, 'execute')) from unnest(array['anon', 'authenticated', 'service_role']) r, unnest(array['public.zella_consent_customer_guard()', 'public.zella_merged_flag_carry()', 'public.zella_customer_resolve_merged(uuid,uuid)', 'public.zella_customer_lock_final(uuid,uuid)']) p")" = f ] \
   && ok "the consent write guard, the flag carry and the merge helpers are callable by nobody (server only)" || bad "trigger function grants"
+# the customer-structure lock (backend review on #728): every function that writes more than one customer row in one
+# transaction takes the business's merge lock in shared mode before its first customer write, and
+# zella_resolve_duplicate takes it exclusive before it locks its review row
+writers="'public.zella_record_email_event(text,jsonb,text)', 'public.zella_move_open_work(uuid,uuid,uuid)', 'public.zella_offboard_member(uuid,uuid,uuid)', 'public.zella_recover_orphaned_work()', 'public.zella_rebalance_assignments()', 'public.zella_queue_lead_reactivation(integer)'"
+lockpos="position('pg_advisory_xact_lock_shared(pg_catalog.hashtextextended(''zella_merge|''' in d)"
+missing=$(q "$DB" "select coalesce(string_agg(p, ', ' order by p), '') from unnest(array[$writers]) p, lateral (select pg_get_functiondef(p::regprocedure) d) x where not ($lockpos between 1 and position('update public.customers' in d))")
+rd=$(q "$DB" "select position('pg_advisory_xact_lock(pg_catalog.hashtextextended(''zella_merge|''' in d) between 1 and position('from public.duplicate_reviews where id = p_review_id for update' in d) from (select pg_get_functiondef('public.zella_resolve_duplicate(uuid,text)'::regprocedure) d) x")
+[ -z "$missing" ] && [ "$rd" = t ] \
+  && ok "every multi-row customer writer takes the customer-structure lock shared before its first customer write; resolving a duplicate takes it exclusive before its review row" \
+  || bad "customer-structure lock missing in: [$missing] resolve_duplicate: $rd"
 q "$DB" "alter table public.contact_consents disable trigger zella_consent_customer_guard" > /dev/null
 d=$(fp "$DB")
 [ "$(err "$DB" "$R")" = "ROLLBACK_DRIFT" ] && [ "$(fp "$DB")" = "$d" ] && ok "the rollback refuses a disabled consent write guard (ROLLBACK_DRIFT), changing nothing" || bad "rollback with the guard disabled"
@@ -89,6 +99,46 @@ if "$REPO/tests/lib/build_live.sh" "$SD" > /dev/null && [ "$(err "$SD" "$REPO/sq
   else bad "sender copy (this file first)"; fi
 else bad "sender copy"; fi
 "${P[@]}" -d postgres -c "drop database if exists \"$SD\" with (force)" > /dev/null 2>&1
+# with #678's sql/zella_message_caller_match.sql (built, it edits zella_resolve_duplicate): applied first, this file
+# accepts its version and edits it; the rollback puts that version back exactly. The other way round, that file refuses
+# (VERSION_MISMATCH), changing nothing, so it goes first (docs/admin/DEPLOY_ORDER.md)
+RDF="'public.zella_resolve_duplicate(uuid,text)'::regprocedure"; MCM="$REPO/sql/zella_message_caller_match.sql"
+MD="${DB}_mcm"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$MD" || exit 1
+"${P[@]}" -d postgres -c "drop database if exists \"$MD\" with (force)" > /dev/null 2>&1
+if "$REPO/tests/lib/build_live.sh" "$MD" > /dev/null && [ "$(err "$MD" "$REPO/sql/zella_consent_tie_opt_out.sql")" = "" ]; then
+  [ "$(err "$MD" "$MCM")" = "" ] || bad "apply sql/zella_message_caller_match.sql"
+  m0=$(fp "$MD")
+  [ "$(err "$MD" "$M")" = "" ] && [ "$(q "$MD" "select md5(pg_get_functiondef($RDF))")" = 28b330c6463828d23e237c28ce739145 ] && [ "$(err "$MD" "$M")" = "" ] \
+    && [ "$(err "$MD" "$R")" = "" ] && [ "$(fp "$MD")" = "$m0" ] && [ "$(q "$MD" "select md5(pg_get_functiondef($RDF))")" = da85e9e8c0192121b255377403b98609 ] \
+    && ok "after sql/zella_message_caller_match.sql (#678): applies (twice) on its zella_resolve_duplicate, and the rollback puts that version back exactly" || bad "with #678 first"
+  "${P[@]}" -d postgres -c "drop database if exists \"$MD\" with (force)" > /dev/null 2>&1
+  if "$REPO/tests/lib/build_live.sh" "$MD" > /dev/null && [ "$(err "$MD" "$REPO/sql/zella_consent_tie_opt_out.sql")" = "" ] && [ "$(err "$MD" "$M")" = "" ]; then
+    m1=$(fp "$MD")
+    [ "$(err "$MD" "$MCM")" = "VERSION_MISMATCH" ] && [ "$(fp "$MD")" = "$m1" ] \
+      && ok "the other way round, sql/zella_message_caller_match.sql refuses (VERSION_MISMATCH), changing nothing" || bad "#678 after this file: $(err "$MD" "$MCM")"
+  else bad "#678 copy (this file first)"; fi
+else bad "#678 copy"; fi
+"${P[@]}" -d postgres -c "drop database if exists \"$MD\" with (force)" > /dev/null 2>&1
+# with sql/zella_contact_window.sql (built, after the messaging safety files; it edits zella_queue_lead_reactivation):
+# applied first, this file accepts its version and edits it, and the rollback puts that version back exactly. The other
+# way round, that file refuses (VERSION_MISMATCH), changing nothing, so it goes first (docs/admin/DEPLOY_ORDER.md)
+QLR="'public.zella_queue_lead_reactivation(integer)'::regprocedure"; CW="$REPO/sql/zella_contact_window.sql"
+safety() { local f; for f in zella_customer_timezone zella_reminder_times zella_usage_month zella_admin_access_safety zella_live_switches zella_consent_tie_opt_out; do [ "$(err "$1" "$REPO/sql/$f.sql")" = "" ] || return 1; done; }
+WD="${DB}_cw"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$WD" || exit 1
+"${P[@]}" -d postgres -c "drop database if exists \"$WD\" with (force)" > /dev/null 2>&1
+if "$REPO/tests/lib/build_live.sh" "$WD" > /dev/null && safety "$WD" && [ "$(err "$WD" "$CW")" = "" ]; then
+  w0=$(fp "$WD")
+  [ "$(err "$WD" "$M")" = "" ] && [ "$(q "$WD" "select md5(pg_get_functiondef($QLR))")" = 3f61205ddf67aa960eab92b8c658ca4a ] && [ "$(err "$WD" "$M")" = "" ] \
+    && [ "$(err "$WD" "$R")" = "" ] && [ "$(fp "$WD")" = "$w0" ] && [ "$(q "$WD" "select md5(pg_get_functiondef($QLR))")" = 055ed70e25443b1030e3546885cbbaef ] \
+    && ok "after sql/zella_contact_window.sql: applies (twice) on its zella_queue_lead_reactivation, and the rollback puts that version back exactly" || bad "with contact window first: $(err "$WD" "$M")"
+  "${P[@]}" -d postgres -c "drop database if exists \"$WD\" with (force)" > /dev/null 2>&1
+  if "$REPO/tests/lib/build_live.sh" "$WD" > /dev/null && safety "$WD" && [ "$(err "$WD" "$M")" = "" ]; then
+    w1=$(fp "$WD")
+    [ "$(err "$WD" "$CW")" = "VERSION_MISMATCH" ] && [ "$(fp "$WD")" = "$w1" ] \
+      && ok "the other way round, sql/zella_contact_window.sql refuses (VERSION_MISMATCH), changing nothing" || bad "contact window after this file: $(err "$WD" "$CW")"
+  else bad "contact window copy (this file first)"; fi
+else bad "contact window copy"; fi
+"${P[@]}" -d postgres -c "drop database if exists \"$WD\" with (force)" > /dev/null 2>&1
 # two sessions at once (CodeAnt P1 on #728): on a fresh copy with the tie file and this file applied
 CC="${DB}_cc"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$CC" || exit 1
 "${P[@]}" -d postgres -c "drop database if exists \"$CC\" with (force)" > /dev/null 2>&1
