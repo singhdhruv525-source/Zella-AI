@@ -870,16 +870,19 @@ tests:
   never sent: expected (never an old email, NN-3), recorded on each row, not a fault. Both this file and
   `zella_email_emergency_ack`, and both rollbacks, take the `zella_schema_change` lock first (CodeAnt on #288).
 
-**Result on `claude/pending-migration-conflicts` with #284 (074b7bd9) and main 5be84de0 (7 Dec 2026, `--keep-going`):
-FAILED, 147 of 153 files apply** (593 checks passed, 6 failed; 155 pending, 2 skipped with their reason:
+**Result on `claude/pending-migration-conflicts` with #284 (f1bef06e) and main 5be84de0 (7 Dec 2026, `--keep-going`):
+FAILED, 147 of 153 files apply** (591 checks passed, 7 failed; 155 pending, 2 skipped with their reason:
 `zella_stripe_plan_guard`, superseded by `zella_plan_step_guard`, never applied, and `zella_voice_model_list`, which
-needs the owner's platform setting `voice_llm_vapi_models`). Every applied file runs twice, rolls back exactly (with
-the declared keeps, which now include a kept table's foreign key triggers and comments) and applies again to the same
-state; the schema after every rollback equals the start; no security test that passes on production fails after the
-pending files (52 checks passed). 213 lock findings are listed apart (a tracked follow-up). The 6 that still fail are in
-the table below.
+needs the owner's platform setting `voice_llm_vapi_models`). Every applied file runs twice; every rollback but one is
+exact; the schema after every rollback equals the start (except the declared keeps); no security test that passes on
+production fails after the pending files (52 checks passed). 213 lock findings are listed apart (a tracked follow-up).
+Since #284 f1bef06e a kept table must stay exactly as its file's apply left it, so `zella_business_staff_notes` is now
+reported: its rollback renames the kept table's `business_id` to `archived_business_id` (on purpose, as its keep says;
+the column, its index and its foreign key show as changed). Whether a declared rename is allowed is an open question
+for the owner. Because a rollback is not exact, the second apply was not run this time (the run before, with
+074b7bd9, reproduced the first apply for all 147 files).
 
-Still failing at apply (6), each waiting for its own pull request or decision:
+Still failing at apply (6), each waiting for its own pull request or decision (plus the rollback finding above):
 
 | File | Cause |
 |---|---|
