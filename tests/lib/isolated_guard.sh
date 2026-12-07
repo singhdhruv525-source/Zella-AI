@@ -179,12 +179,14 @@ zella_own_db_cleanup() { # host port: drops each recorded database whose name st
     grep -qx "$d $oid" "$ZELLA_OWN_DBS" || { echo "NOTE cleanup: '$d' is not the database this run made (OID $oid); left as it is" >&2; continue; }
     if [ "$tpl" != f ]; then
       ( ZPG_TEMPLATE=$d zella_drop_own_template "$host" "$port" "$d" ) \
-        || { echo "FAIL cleanup: '$d' is a template and was kept, still marked (see above); drop it with zella_drop_own_template once no run uses it" >&2; rc=1; }
+        || { echo "FAIL cleanup: '$d' is a template and was kept, still marked (see above); drop it with zella_drop_own_template once no run uses it" >&2; rc=1; keep=1; }
       continue
     fi
     psql -h "$host" -p "$port" -U postgres -d postgres -qtAX -c "set client_min_messages = warning" \
       -c "drop database \"$d\" with (force)" > /dev/null 2>&1 \
-      || { echo "FAIL cleanup: '$d' could not be dropped; drop it by this exact name" >&2; rc=1; }
+      || { echo "FAIL cleanup: '$d' could not be dropped; drop it by this exact name" >&2; rc=1; keep=1; }
   done < <(cut -d' ' -f1 "$ZELLA_OWN_DBS" | sort -u)
+  # the list goes only when every entry was handled (dropped, gone, or not this run's); any failure keeps it
+  # (CodeAnt P2 on #288), so nothing this run made is forgotten
   [ $keep = 1 ] || rm -f "$ZELLA_OWN_DBS"; return $rc
 }

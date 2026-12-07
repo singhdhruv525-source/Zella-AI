@@ -12,6 +12,10 @@ DB=${ZT_DB:-zt_closures_local_day}
 # never the template build_live.sh copies from: with that name build_live.sh returns at once and this suite would
 # migrate the template other suites copy (CodeAnt review of #288)
 . "$REPO/tests/lib/isolated_guard.sh"; zella_require_not_template "$DB" || exit 1
+# it builds the same database more than once (tests/lib/build_live.sh): its own list, exported before the first build, so
+# build_live records each build and takes over its own database the next time (CodeAnt P1 on #288; conduct 19)
+export ZELLA_OWN_DBS; ZELLA_OWN_DBS=$(mktemp)
+trap 'rm -f "$ZELLA_OWN_DBS"' EXIT
 "$REPO/tests/lib/build_live.sh" "$DB" || exit 1
 P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1 -d "$DB")
 q() { "${P[@]}" -c "$1" 2>&1 | sed -E 's/^ERROR: +([A-Za-z_]+).*/\1/' | head -1; }

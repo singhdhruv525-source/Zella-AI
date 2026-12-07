@@ -10,6 +10,10 @@ P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1)
 M="$REPO/sql/zella_record_suggestion_tenant.sql"; RB="$REPO/sql/rollback/zella_record_suggestion_tenant_rollback.sql"
 fails=0; ok() { echo "PASS $*"; }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }
 md5s() { "${P[@]}" -d "$DB" -c "select md5(pg_get_functiondef('public.zella_appointment_record_trg()'::regprocedure)) || ' ' || md5(pg_get_functiondef('public.zella_appointments_needing_record(uuid,integer)'::regprocedure)) || ' ' || (select pg_get_triggerdef(oid) from pg_trigger where tgname = 'zella_appointment_record')"; }
+# it builds the same database more than once (tests/lib/build_live.sh): its own list, exported before the first build, so
+# build_live records each build and takes over its own database the next time (CodeAnt P1 on #288; conduct 19)
+export ZELLA_OWN_DBS; ZELLA_OWN_DBS=$(mktemp)
+trap 'rm -f "$ZELLA_OWN_DBS"' EXIT
 "$REPO/tests/lib/build_live.sh" "$DB" > /dev/null || { echo "FAIL build"; exit 1; }
 before=$(md5s)
 "${P[@]}" -d "$DB" -f "$HERE/cases.sql" > /dev/null 2>&1 && bad "the cases pass before the file (they must fail first)" || ok "the cases fail before the file (F-03 is open)"

@@ -20,6 +20,10 @@ state() { "${P[@]}" -d "$DB" -c "select coalesce(string_agg(x, ' ' order by x), 
   union all select tgrelid::regclass || ':' || tgname from pg_trigger where tgname = 'zella_dispatch_destination') s"; }
 drop() { "${P[@]}" -d postgres -c "drop database if exists \"$DB\"" > /dev/null; }
 
+# it builds the same database more than once (tests/lib/build_live.sh): its own list, exported before the first build, so
+# build_live records each build and takes over its own database the next time (CodeAnt P1 on #288; conduct 19)
+export ZELLA_OWN_DBS; ZELLA_OWN_DBS=$(mktemp)
+trap 'rm -f "$ZELLA_OWN_DBS"' EXIT
 "$REPO/tests/lib/build_live.sh" "$DB" > /dev/null || { echo "FAIL build"; exit 1; }
 before=$(state)
 # an outgoing row that would not pass, written before the file: counted, never changed

@@ -15,6 +15,7 @@ echo "$*" >> "$STUB_LOG"
 # a scripted answer per query kind, one line each time (the template checks, CodeAnt P2s on #288)
 if [ -n "${STUB_ROWS:-}" ] && [[ "$*" == *shobj_description* ]]; then head -1 "$STUB_ROWS"; sed -i 1d "$STUB_ROWS"; fi
 [ -n "${STUB_CONNS:-}" ] && [[ "$*" == *pg_stat_activity* ]] && echo "$STUB_CONNS"
+[ -n "${STUB_LOOKUP:-}" ] && [[ "$*" == *datistemplate* ]] && echo "$STUB_LOOKUP"
 exit 0
 EOF
 chmod +x "$T/bin/psql"
@@ -109,4 +110,46 @@ out=$(ZELLA_OWN_DBS="$T/own2" STUB_FAIL="select oid || '|'" TRAPLINE="$tr" bash 
 [ "$code" != 0 ] && [[ "$out" == *"FAIL cleanup"* ]] && ok "tests/tenant_isolation/run.sh's cleanup trap shows a failed cleanup and exits non-zero" \
   || bad "tenant_isolation cleanup trap: exit $code; [$out]"
 
-echo "$((12 - fails)) passed, $fails failed"; [ "$fails" = 0 ]
+# a cleanup that can't drop a database it made keeps its list (CodeAnt P2 on #288): the plain database's drop fails,
+# and a template's own drop fails; each fails the cleanup and the list stays, so nothing is forgotten
+for c in plain template; do
+  printf 'zc5own 123\n' > "$T/own3"; : > "$STUB_LOG"
+  if [ $c = plain ]; then lk='123|f'; sf='drop database'; else lk='123|t'; sf='shobj_description'; fi
+  out=$(ZELLA_OWN_DBS="$T/own3" STUB_LOOKUP="$lk" STUB_FAIL="$sf" bash -c '. "$0"; zella_own_db_cleanup "$ZPG_HOST" "$ZPG_PORT"' "$REAL_REPO/tests/lib/isolated_guard.sh" 2>&1); code=$?
+  [ "$code" != 0 ] && [ -s "$T/own3" ] && [[ "$out" == *FAIL* ]] \
+    && ok "a cleanup whose $c drop fails fails and keeps its list" || bad "cleanup with a failed $c drop: exit $code; list [$(cat "$T/own3" 2>/dev/null)]; $out"
+done
+
+# every script that builds the same database more than once (tests/lib/build_live.sh, directly or through its own
+# builder function) exports its own list before its first build (CodeAnt P1 on #288): else build_live refuses the
+# second build of a database it doesn't know is the caller's
+multi=$(python3 - "$REAL_REPO" <<'PY'
+import os, re, sys, collections
+root = sys.argv[1]; bad = []
+call = re.compile(r'build_live\.sh"?\s+("?[^\s;|&)]+"?)')
+for d in ('tests', 'sql'):
+    for dp, _, fs in os.walk(os.path.join(root, d)):
+        for f in fs:
+            if not f.endswith('.sh') or f in ('build_live.sh', 'build_live_template_test.sh', 'helpers_test.sh'): continue
+            p = os.path.join(dp, f); L = open(p, errors='replace').read().split('\n')
+            live = [(i, l) for i, l in enumerate(L) if not l.lstrip().startswith(('#', 'echo ')) and 'build_live.sh' in l]
+            targets = collections.Counter(); firsts = []
+            for i, l in live:
+                m = call.search(l)
+                if not m: continue
+                t = m.group(1).strip('"'); firsts.append(i)
+                fn = re.match(r'\s*([a-z_0-9]+)\(\)\s*\{', l) or next((re.match(r'([a-z_0-9]+)\(\)\s*\{', L[j]) for j in range(i, max(i - 4, -1), -1) if re.match(r'[a-z_0-9]+\(\)\s*\{', L[j])), None)
+                if t in ('$1', '${1}') and fn:
+                    for j, k in enumerate(L):
+                        mm = re.search(r'(?:^|[\s;(&|])' + fn.group(1) + r'\s+("?[^\s;|&)]+"?)', k)
+                        if mm and not k.lstrip().startswith('#') and j != i: targets[mm.group(1).strip('"')] += 1; firsts.append(j)
+                else: targets[t] += 1
+            if any(n > 1 for n in targets.values()):
+                ex = [i for i, l in enumerate(L) if re.search(r'export ZELLA_OWN_DBS', l)]
+                if not ex or ex[0] > min(firsts): bad.append(os.path.relpath(p, root))
+print(' '.join(sorted(bad)))
+PY
+)
+[ -z "$multi" ] && ok "every script that builds the same database more than once exports its own list before its first build" || bad "multi-build scripts without an exported list first: $multi"
+
+echo "$((15 - fails)) passed, $fails failed"; [ "$fails" = 0 ]
