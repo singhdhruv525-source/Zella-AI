@@ -105,6 +105,18 @@ early=$(q "$DB2" "select coalesce(string_agg(p.proname, ' ' order by p.proname),
     and (select count(*) from regexp_matches(pg_get_functiondef(p.oid), 'recorded_at desc', 'g'))
       > (select count(*) from regexp_matches(pg_get_functiondef(p.oid), 'status = ''opted_out'' or \\((\\w+\\.)?recorded_at <= clock_timestamp\\(\\) and not \\((\\w+\\.)?evidence \\? ''merged_at'' and (\\w+\\.)?recorded_at > \\((\\w+\\.)?evidence ->> ''merged_at''\\)::timestamptz\\)\\)', 'g'))")
 [ -z "$early" ] && ok "every latest-consent lookup carries the whole rule: a future-dated opt-in waits for its time, and one a merge brought in dated after it never counts" || bad "lookups without the whole rule: $early"
+# and on production's state too, with only this file and the merge file (backend review on #728): the rule can't wait
+# for the messaging safety order, so production's zella_claim_callbacks carries it as well
+DB3="${DB}_prod"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB3" || exit 1
+"${P[@]}" -d postgres -c "drop database if exists \"$DB3\" with (force)" > /dev/null 2>&1
+if "$REPO/tests/lib/build_live.sh" "$DB3" > /dev/null && [ "$(err "$DB3" "$M")" = "" ] && [ "$(err "$DB3" "$REPO/sql/zella_merge_keeps_opt_out.sql")" = "" ]; then
+  early3=$(q "$DB3" "select coalesce(string_agg(p.proname, ' ' order by p.proname), '') from pg_proc p
+    where p.pronamespace = 'public'::regnamespace and p.prosrc ilike '%contact_consents%'
+      and (select count(*) from regexp_matches(pg_get_functiondef(p.oid), 'recorded_at desc', 'g'))
+        > (select count(*) from regexp_matches(pg_get_functiondef(p.oid), 'status = ''opted_out'' or \\((\\w+\\.)?recorded_at <= clock_timestamp\\(\\) and not \\((\\w+\\.)?evidence \\? ''merged_at'' and (\\w+\\.)?recorded_at > \\((\\w+\\.)?evidence ->> ''merged_at''\\)::timestamptz\\)\\)', 'g'))")
+  [ -z "$early3" ] && ok "on production's state with this file and the merge file, every latest-consent lookup carries the whole rule (zella_claim_callbacks included)" || bad "on production's state, lookups without the whole rule: $early3"
+else bad "production copy with the tie and merge files"; fi
+"${P[@]}" -d postgres -c "drop database if exists \"$DB3\" with (force)" > /dev/null 2>&1
 # and none mixes purposes (CodeAnt P1 on #728): every statement that picks a latest consent names the purpose it reads
 mixed=$(q "$DB2" "select coalesce(string_agg(distinct p.proname, ' '), '') from pg_proc p
   cross join lateral regexp_matches(pg_get_functiondef(p.oid), '(from (?:public\\.)?contact_consents[^;]*?recorded_at desc)', 'g') as m(c)
@@ -112,4 +124,42 @@ mixed=$(q "$DB2" "select coalesce(string_agg(distinct p.proname, ' '), '') from 
 [ -z "$mixed" ] && ok "no latest-consent lookup mixes purposes (every one names the purpose it reads)" || bad "lookups that mix purposes: $mixed"
 for f in behavior.sql callbacks.sql; do case "$(behavior "$DB2" $f)" in "ALL PASSED") ;; *) bad "$f with every file: $(behavior "$DB2" $f)";; esac; done
 "${P[@]}" -d "$DB2" -f "$REPO/tests/merge_keeps_opt_out/behavior.sql" 2>&1 | grep -q '^ALL PASSED$' && ok "with every file applied, the tie, callback and merge behaviors all pass" || bad "merge behavior with every file"
+# zella_claim_callbacks in every deploy order (backend review on #728): this file gives it the rule on production's
+# version and on contact window's (the callbacks file's own result), refuses live switches' alone, and its rollback
+# restores what it found; the callbacks file then changes nothing, and its rollback leaves this file's edit alone
+CL="'public.zella_claim_callbacks(integer)'::regprocedure"; cl() { q "$1" "select md5(pg_get_functiondef($CL))"; }
+DB4="${DB}_ord"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB4" || exit 1
+fresh4() { "${P[@]}" -d postgres -c "drop database if exists \"$DB4\" with (force)" > /dev/null 2>&1; "$REPO/tests/lib/build_live.sh" "$DB4" > /dev/null; }
+safety4() { local f; for f in zella_customer_timezone zella_reminder_times zella_usage_month zella_admin_access_safety zella_live_switches $1; do [ "$(err "$DB4" "$REPO/sql/$f.sql")" = "" ] || return 1; done; }
+# production's version: the rule, and back exactly
+fresh4; o0=$(fp "$DB4")
+[ "$(err "$DB4" "$M")" = "" ] && [ "$(cl "$DB4")" = 22353ecd47ae56d72c264a0293f10a54 ] && [ "$(err "$DB4" "$R")" = "" ] && [ "$(fp "$DB4")" = "$o0" ] \
+  && [ "$(cl "$DB4")" = f461b104451734eb97ab673d9dcce9e0 ] \
+  && ok "on production's zella_claim_callbacks this file applies the rule, and its rollback puts production's version back exactly" || bad "claim on production: $(cl "$DB4")"
+# after live switches and contact window: this file makes the callbacks file's version; the callbacks file and its
+# rollback then change nothing; this file's rollback puts contact window's version back exactly
+fresh4
+if safety4 zella_contact_window; then
+  o1=$(fp "$DB4")
+  [ "$(err "$DB4" "$M")" = "" ] && [ "$(cl "$DB4")" = 6a24490f5b1f2b7368b6ba2ff66889d6 ] && o2=$(fp "$DB4") \
+    && [ "$(err "$DB4" "$MC")" = "" ] && [ "$(fp "$DB4")" = "$o2" ] && [ "$(err "$DB4" "$RC")" = "" ] && [ "$(fp "$DB4")" = "$o2" ] \
+    && [ "$(err "$DB4" "$R")" = "" ] && [ "$(fp "$DB4")" = "$o1" ] && [ "$(cl "$DB4")" = a02b3cdd66649320c5037a3447eddec9 ] \
+    && ok "after contact window this file gives zella_claim_callbacks the rule; the callbacks file and its rollback change nothing; this file's rollback restores contact window's version" \
+    || bad "claim after contact window: $(cl "$DB4") $(err "$DB4" "$MC") $(err "$DB4" "$RC")"
+else bad "messaging safety copy"; fi
+# live switches alone: this file refuses, naming contact window, changing nothing
+fresh4
+if safety4 ""; then
+  o3=$(fp "$DB4")
+  [ "$(msg "$DB4" "$M")" = "VERSION_MISMATCH: zella_claim_callbacks is live switches' version: apply sql/zella_contact_window.sql first" ] && [ "$(fp "$DB4")" = "$o3" ] \
+    && ok "on live switches' zella_claim_callbacks this file refuses, naming contact window, changing nothing" || bad "claim on live switches: $(msg "$DB4" "$M")"
+else bad "live switches copy"; fi
+# this file first: live switches then refuses (it changes zella_claim_callbacks from production's version only), so the
+# messaging safety files go first when they go out
+fresh4; [ "$(err "$DB4" "$M")" = "" ]; o4=$(fp "$DB4")
+safety4x() { local f; for f in zella_customer_timezone zella_reminder_times zella_usage_month zella_admin_access_safety; do err "$DB4" "$REPO/sql/$f.sql" > /dev/null; done; }
+safety4x; o4=$(fp "$DB4")
+[ "$(err "$DB4" "$REPO/sql/zella_live_switches.sql")" != "" ] && [ "$(fp "$DB4")" = "$o4" ] \
+  && ok "after this file, live switches refuses, changing nothing (the messaging safety files go first)" || bad "live switches after this file: $(err "$DB4" "$REPO/sql/zella_live_switches.sql")"
+"${P[@]}" -d postgres -c "drop database if exists \"$DB4\" with (force)" > /dev/null 2>&1
 echo "$passes passed, $fails failed"; [ "$fails" = 0 ]

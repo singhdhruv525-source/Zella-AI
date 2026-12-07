@@ -1350,11 +1350,18 @@ functions' definitions before (the archive keeps them too) and proof after.
    `zella_consent_latest` (one effective-consent rule, used by `zella_can_contact` and the customer merge; an opt-in dated in the future doesn't count until its time, an opt-out always counts, owner ruling on #728 option c). Apply it
    before `sql/zella_merge_keeps_opt_out.sql`. Verify the md5s: afa07dc5f588757d45e9e7dfccae6f4b,
    17c458b5ef803eddad2e3a86ef1beef6, 8972e436bb17d21d00b1b42de0b5a810, and `zella_consent_latest`
-   18951f9b41df320f5759dfa24921cb6b.
+   18951f9b41df320f5759dfa24921cb6b. It also gives `zella_claim_callbacks`' number read the same rule (backend review
+   on #728), so the rule holds before the messaging safety order too: production's version becomes
+   22353ecd47ae56d72c264a0293f10a54, contact window's becomes 6a24490f5b1f2b7368b6ba2ff66889d6 (the callbacks file's
+   own result). If `sql/zella_live_switches.sql` and `sql/zella_contact_window.sql` are going out, apply them first:
+   they change `zella_claim_callbacks` from production's version only and refuse after this file; on live switches'
+   version alone this file refuses, naming contact window.
 2. `sql/zella_consent_tie_callbacks.sql`: `zella_claim_callbacks`, only after the messaging safety order's step 3
    (`sql/zella_contact_window.sql`, version a02b3cdd). Before that it refuses (`VERSION_MISMATCH`, naming the file to
    apply first) and changes nothing, so live switches and contact window still meet production's version. Verify:
-   6a24490f5b1f2b7368b6ba2ff66889d6. Its rollback comes before contact window's (which refuses while it is applied).
+   6a24490f5b1f2b7368b6ba2ff66889d6. When `sql/zella_consent_tie_opt_out.sql` already made that edit, it changes nothing,
+   and so does its rollback (that file's rollback restores it). Its rollback comes before contact window's (which
+   refuses while it is applied).
 3. Rollbacks: `sql/rollback/zella_consent_tie_callbacks_rollback.sql` and
    `sql/rollback/zella_consent_tie_opt_out_rollback.sql` (exact; refuse `ROLLBACK_DRIFT` on change).
 4. #726's form lead functions carry the same rule in their own file; its confirm trigger keeps its own copy of `zella_consent_latest`'s customer reading. Whichever of #726 and #728 merges second replaces that copy with `zella_consent_latest` in a follow-up file (ARC-7). Postgres 17: apply once on an isolated 17 copy

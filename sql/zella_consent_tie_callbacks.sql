@@ -7,6 +7,8 @@
 --   it never counts an opt-in a customer merge brought in dated after that merge (owner ruling on #728, option B).
 --   It reads service-call consent only (purpose 'transactional'), as zella_can_contact does for a customer's callback, so
 --   a marketing opt-in never outranks a service opt-out (CodeAnt P1 on #728). Nothing else changes.
+-- sql/zella_consent_tie_opt_out.sql now makes the same edit itself (on production's or contact window's version), so the
+--   rule holds in every deploy order; when it already did, this file changes nothing (backend review on #728).
 -- ORDER: after the messaging safety order (docs/admin/DEPLOY_ORDER.md, step 3, sql/zella_contact_window.sql), whose
 --   files change zella_claim_callbacks from production's version and refuse any other. This file accepts only contact
 --   window's version (a02b3cdd); on production's (f461b104) or live switches' (0852ba59) it refuses (VERSION_MISMATCH,
@@ -37,11 +39,18 @@ begin
   if to_regprocedure(s) is null or to_regclass('public.zella_function_archive') is null then raise exception 'VERSION_MISMATCH: % is missing', s; end if;
   d := pg_get_functiondef(s::regprocedure);
   if md5(d) = v_to then
-    if not exists (select 1 from public.zella_function_archive a where a.migration = 'zella_consent_tie_callbacks' and a.signature = s
-                     and md5(a.definition) = a.definition_md5 and a.definition_md5 = v_from) then
+    -- this file's version, made by this file or by sql/zella_consent_tie_opt_out.sql (which writes the same text on
+    -- contact window's version; backend review on #728): its original archived by one of them
+    if not exists (select 1 from public.zella_function_archive a where a.migration in ('zella_consent_tie_callbacks', 'zella_consent_tie_opt_out')
+                     and a.signature = s and md5(a.definition) = a.definition_md5 and a.definition_md5 = v_from) then
       raise exception 'VERSION_MISMATCH: % is this file''s version but its original is not archived', s;
     end if;
     return;   -- already applied
+  end if;
+  -- sql/zella_consent_tie_opt_out.sql already gave production's version the same rule: nothing to do here
+  if md5(d) = '22353ecd47ae56d72c264a0293f10a54' and exists (select 1 from public.zella_function_archive a where a.migration = 'zella_consent_tie_opt_out'
+       and a.signature = s and md5(a.definition) = a.definition_md5 and a.definition_md5 = 'f461b104451734eb97ab673d9dcce9e0') then
+    return;
   end if;
   if md5(d) = 'f461b104451734eb97ab673d9dcce9e0' then
     raise exception 'VERSION_MISMATCH: apply sql/zella_live_switches.sql, then sql/zella_contact_window.sql first';

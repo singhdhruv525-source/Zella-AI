@@ -2,7 +2,9 @@
 -- found (contact window's, from zella_function_archive). After it, a tie on a caller's number is again left to chance
 -- when a callback is claimed. Roll this back before sql/zella_contact_window.sql's rollback.
 -- Refuses (ROLLBACK_DRIFT), changing nothing, unless the function and its archived original are exactly that file's
--- (applied) or the function is exactly what it found with no archive row (already rolled back). Checks the result.
+-- (applied) or the function is exactly what it found with no archive row (already rolled back). When
+-- sql/zella_consent_tie_opt_out.sql made the edit (its own archive row), this changes nothing: that file's rollback
+-- restores it. Checks the result.
 -- Read committed only (ISOLATION_REQUIRED), under the zella_schema_change lock. Safe to run twice. Run with
 -- sql/rollback/run.sh, with the owner's approval.
 begin;
@@ -23,6 +25,11 @@ begin
   cur := md5(pg_get_functiondef(s::regprocedure));
   select * into a from public.zella_function_archive where migration = 'zella_consent_tie_callbacks' and signature = s;
   if cur = v_from and a.definition is null then return; end if;   -- already rolled back
+  -- the rule was put there by sql/zella_consent_tie_opt_out.sql, not this file: its rollback restores it, nothing here
+  if a.definition is null and cur in (v_to, '22353ecd47ae56d72c264a0293f10a54') and exists (select 1 from public.zella_function_archive t
+       where t.migration = 'zella_consent_tie_opt_out' and t.signature = s and md5(t.definition) = t.definition_md5) then
+    return;
+  end if;
   if not (cur = v_to and a.definition is not null and md5(a.definition) = a.definition_md5 and a.definition_md5 = v_from) then
     raise exception 'ROLLBACK_DRIFT: % or its archived original is not what zella_consent_tie_callbacks.sql made or found. Nothing was changed.', s;
   end if;

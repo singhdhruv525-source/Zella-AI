@@ -321,5 +321,24 @@ select pg_temp.check((select count(*) = 1 from a16)
                      'the merge''s audit record lists the consent rows it marked (moved, the kept record''s own, number or address only) and the opt-out it carried, by id');
 select pg_temp.check((select new_data::text !~ '(5555550841|5555550842|d16@mergekeep|15555550841|15555550842)' from a16),
                      'and holds no phone number or email address');
+-- 17. a callback to a caller's number, claimed on production's zella_claim_callbacks with the tie file (backend review
+--     on #728): the dropped record stopped calls on that number and had a future-dated call opt-in on it; the merge moved
+--     and marked it. Once its time has passed it still never counts: the callback is cancelled, not dialed
+insert into public.customers (id, business_id, first_name, phone) values
+  ('0e500000-0000-0000-0000-000000001701', '0e500000-0000-0000-0000-0000000000a1', 'K17', null),
+  ('0e500000-0000-0000-0000-000000001702', '0e500000-0000-0000-0000-0000000000a1', 'D17', '+15555550851');
+insert into public.contact_consents (business_id, customer_id, phone_digits, channel, purpose, status, source, recorded_at) values
+  ('0e500000-0000-0000-0000-0000000000a1', '0e500000-0000-0000-0000-000000001702', public.zella_digits('+15555550851'), 'call', 'transactional', 'opted_out', 'staff', now() - interval '2 days'),
+  ('0e500000-0000-0000-0000-0000000000a1', '0e500000-0000-0000-0000-000000001702', public.zella_digits('+15555550851'), 'call', 'transactional', 'opted_in', 'staff', now() + interval '30 days');
+select pg_temp.merge('0e500000-0000-0000-0000-000000001701', '0e500000-0000-0000-0000-000000001702');
+update public.contact_consents set recorded_at = clock_timestamp()
+ where customer_id = '0e500000-0000-0000-0000-000000001701' and channel = 'call' and status = 'opted_in';
+insert into public.callbacks (id, business_id, customer_id, reason, priority, status, contact_number, due_at, auto_call) values
+  ('0e500000-0000-0000-0000-000000001703', '0e500000-0000-0000-0000-0000000000a1', null, 'other', 'normal', 'scheduled', '+15555550851', now() - interval '1 minute', true);
+update public.callbacks set due_at = now() - interval '1 minute' where id = '0e500000-0000-0000-0000-000000001703';
+create temp table got17 as select public.zella_claim_callbacks(50) as v;
+select pg_temp.check((select status = 'cancelled' and outcome = 'do_not_contact' from public.callbacks where id = '0e500000-0000-0000-0000-000000001703')
+                     and not exists (select 1 from got17, jsonb_array_elements(got17.v) x where x ->> 'callback_id' = '0e500000-0000-0000-0000-000000001703'),
+                     'a callback to the number is not claimable once a future-dated call opt-in the merge brought in has had its time: cancelled as do-not-contact');
 select 'ALL PASSED';
 rollback;

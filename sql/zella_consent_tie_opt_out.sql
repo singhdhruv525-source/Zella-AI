@@ -15,7 +15,11 @@
 --   messaging safety order) and #726's form lead functions; tests/consent_tie_opt_out/run.sh checks every function.
 -- VERSION GUARD (DB-3; main's versions only, conduct 20): production's zella_can_contact (db66f83d),
 --   zella_unsubscribe_email (90e42430) and zella_admin_contact_lookup (35ca7417), each edited by exact text and checked
---   against its result; anything else VERSION_MISMATCH, nothing changes. Originals in zella_function_archive.
+--   against its result; anything else VERSION_MISMATCH, nothing changes. Originals in zella_function_archive. Also
+--   zella_claim_callbacks' number read (backend review on #728), so the rule holds in every deploy order: production's
+--   version (f461b104) or contact window's (a02b3cdd), exact pairs, the latter to sql/zella_consent_tie_callbacks.sql's
+--   own result (6a24490f), which that file then accepts as done; live switches' version alone is refused. Live switches
+--   and contact window refuse after this file, so when they go out they go first.
 -- LOCK: read committed only (ISOLATION_REQUIRED), then the zella_schema_change lock. Safe to run twice (DB-2).
 -- WHO CAN DO WHAT AFTER: unchanged (grants and owners kept).
 -- VERIFY: tests/consent_tie_opt_out/run.sh (isolated Postgres only).
@@ -84,6 +88,48 @@ begin
     values ('zella_consent_tie_opt_out', s, d, md5(d)) on conflict (migration, signature) do nothing;
     execute v_new;
   end loop;
+end $$;
+
+-- zella_claim_callbacks reads a caller's latest call consent by number on its own (a caller not in the CRM): the same
+-- rule here too (backend review on #728), so it holds in every deploy order, also before the messaging safety order.
+-- Exactly the text sql/zella_consent_tie_callbacks.sql writes (it reads service-call consent only, purpose
+-- 'transactional', CodeAnt P1 on #728), on production's version or contact window's (each an exact pair; on contact
+-- window's the result is that file's own version, which it then accepts as done). Live switches' version alone (contact
+-- window not yet applied) is refused, naming the file to apply first; if the callbacks file already made the edit,
+-- nothing changes. Live switches and contact window refuse after this file, so they go first when they go out
+do $$
+declare
+  s constant text := 'public.zella_claim_callbacks(integer)';
+  pairs constant jsonb := '[["f461b104451734eb97ab673d9dcce9e0", "22353ecd47ae56d72c264a0293f10a54"], ["a02b3cdd66649320c5037a3447eddec9", "6a24490f5b1f2b7368b6ba2ff66889d6"]]';
+  o constant text := $o$order by k.recorded_at desc limit 1), false);$o$;
+  n constant text := $n$and k.purpose = 'transactional' and (k.status = 'opted_out' or (k.recorded_at <= clock_timestamp() and not (k.evidence ? 'merged_at' and k.recorded_at > (k.evidence ->> 'merged_at')::timestamptz)))
+                                order by k.recorded_at desc, (k.status = 'opted_out') desc limit 1), false);   -- zella_consent_tie_callbacks (D-247; #728, c): an opt-out wins a tie, a future-dated opt-in waits for its time$n$;
+  d text; v_new text; v_to text;
+begin
+  if to_regprocedure(s) is null then raise exception 'VERSION_MISMATCH: % is missing', s; end if;
+  d := pg_get_functiondef(s::regprocedure);
+  -- already this rule's: made by this file (its original archived here), or by the callbacks file (archived there)
+  if exists (select 1 from jsonb_array_elements(pairs) p where p ->> 1 = md5(d)) then
+    if not exists (select 1 from public.zella_function_archive a, jsonb_array_elements(pairs) p
+                    where a.signature = s and a.migration in ('zella_consent_tie_opt_out', 'zella_consent_tie_callbacks')
+                      and p ->> 1 = md5(d) and md5(a.definition) = a.definition_md5 and a.definition_md5 = p ->> 0) then
+      raise exception 'VERSION_MISMATCH: % is this file''s version but its original is not archived', s;
+    end if;
+    return;
+  end if;
+  if md5(d) = '0852ba59a692af5bcaf267f21e2655ed' then
+    raise exception 'VERSION_MISMATCH: zella_claim_callbacks is live switches'' version: apply sql/zella_contact_window.sql first';
+  end if;
+  v_to := (select p ->> 1 from jsonb_array_elements(pairs) p where p ->> 0 = md5(d));
+  if v_to is null then raise exception 'VERSION_MISMATCH: % is not a version this file was written for (%)', s, md5(d); end if;
+  if (length(d) - length(replace(d, o, ''))) / length(o) <> 1 then
+    raise exception 'VERSION_MISMATCH: % does not hold the text this file edits exactly once', s;
+  end if;
+  v_new := replace(d, o, n);
+  if md5(v_new) <> v_to then raise exception 'VERSION_MISMATCH: % did not edit to this file''s version (%)', s, md5(v_new); end if;
+  insert into public.zella_function_archive (migration, signature, definition, definition_md5)
+  values ('zella_consent_tie_opt_out', s, d, md5(d)) on conflict (migration, signature) do nothing;
+  execute v_new;
 end $$;
 
 -- the one effective-consent rule (ARC-7): a customer's latest consent for a channel and purpose, from its own rows and

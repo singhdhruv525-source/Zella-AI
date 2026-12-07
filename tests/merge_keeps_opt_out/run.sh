@@ -129,19 +129,23 @@ else bad "#678 copy"; fi
 # applied first, this file accepts its version and edits it, and the rollback puts that version back exactly. The other
 # way round, that file refuses (VERSION_MISMATCH), changing nothing, so it goes first (docs/admin/DEPLOY_ORDER.md)
 QLR="'public.zella_queue_lead_reactivation(integer)'::regprocedure"; CW="$REPO/sql/zella_contact_window.sql"
-safety() { local f; for f in zella_customer_timezone zella_reminder_times zella_usage_month zella_admin_access_safety zella_live_switches zella_consent_tie_opt_out; do [ "$(err "$1" "$REPO/sql/$f.sql")" = "" ] || return 1; done; }
+safety() { local f; for f in zella_customer_timezone zella_reminder_times zella_usage_month zella_admin_access_safety zella_live_switches; do [ "$(err "$1" "$REPO/sql/$f.sql")" = "" ] || return 1; done; }
 WD="${DB}_cw"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$WD" || exit 1
 "${P[@]}" -d postgres -c "drop database if exists \"$WD\" with (force)" > /dev/null 2>&1
-if "$REPO/tests/lib/build_live.sh" "$WD" > /dev/null && safety "$WD" && [ "$(err "$WD" "$CW")" = "" ]; then
+# (the tie file goes after contact window: contact window refuses after it, as it does after this file)
+if "$REPO/tests/lib/build_live.sh" "$WD" > /dev/null && safety "$WD" && [ "$(err "$WD" "$CW")" = "" ] && [ "$(err "$WD" "$REPO/sql/zella_consent_tie_opt_out.sql")" = "" ]; then
   w0=$(fp "$WD")
   [ "$(err "$WD" "$M")" = "" ] && [ "$(q "$WD" "select md5(pg_get_functiondef($QLR))")" = b0da62344e97184dc56ab435ae5a507a ] && [ "$(err "$WD" "$M")" = "" ] \
     && [ "$(err "$WD" "$R")" = "" ] && [ "$(fp "$WD")" = "$w0" ] && [ "$(q "$WD" "select md5(pg_get_functiondef($QLR))")" = 055ed70e25443b1030e3546885cbbaef ] \
     && ok "after sql/zella_contact_window.sql: applies (twice) on its zella_queue_lead_reactivation, and the rollback puts that version back exactly" || bad "with contact window first: $(err "$WD" "$M")"
   "${P[@]}" -d postgres -c "drop database if exists \"$WD\" with (force)" > /dev/null 2>&1
-  if "$REPO/tests/lib/build_live.sh" "$WD" > /dev/null && safety "$WD" && [ "$(err "$WD" "$M")" = "" ]; then
+  # the other way round can't be reached: this file needs the tie file, which refuses live switches' version alone and
+  # makes live switches refuse after it, so the messaging safety files (contact window included) go first
+  if "$REPO/tests/lib/build_live.sh" "$WD" > /dev/null && [ "$(err "$WD" "$REPO/sql/zella_consent_tie_opt_out.sql")" = "" ] && [ "$(err "$WD" "$M")" = "" ]; then
+    for f in zella_customer_timezone zella_reminder_times zella_usage_month zella_admin_access_safety; do err "$WD" "$REPO/sql/$f.sql" > /dev/null; done
     w1=$(fp "$WD")
-    [ "$(err "$WD" "$CW")" = "VERSION_MISMATCH" ] && [ "$(fp "$WD")" = "$w1" ] \
-      && ok "the other way round, sql/zella_contact_window.sql refuses (VERSION_MISMATCH), changing nothing" || bad "contact window after this file: $(err "$WD" "$CW")"
+    [ "$(err "$WD" "$REPO/sql/zella_live_switches.sql")" = "VERSION_MISMATCH" ] && [ "$(fp "$WD")" = "$w1" ] \
+      && ok "the other way round, the messaging safety files refuse after this file and the tie file (live switches: VERSION_MISMATCH), changing nothing" || bad "live switches after this file: $(err "$WD" "$REPO/sql/zella_live_switches.sql")"
   else bad "contact window copy (this file first)"; fi
 else bad "contact window copy"; fi
 "${P[@]}" -d postgres -c "drop database if exists \"$WD\" with (force)" > /dev/null 2>&1
