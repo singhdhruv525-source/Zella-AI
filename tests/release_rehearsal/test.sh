@@ -336,7 +336,8 @@ out5=$(PATH="$HERE/fixtures/drop_shim:$PATH" ZRR_TEST_REAL_PSQL="$REALPSQL" ZRR_
        ZRR_SQL="$HERE/fixtures/clean/migrations" ZRR_ORDER="$HERE/fixtures/clean/order.txt" ZRR_BEFORE_BASELINE="$HERE/fixtures/clean/before-baseline.txt" \
        ZRR_BASE=empty ZRR_SECURITY=0 "$HERE/run.sh" 2>&1); c5=$?
 rid5=$(sed -n 's/^run id: \(zrr[a-z0-9]*\)$/\1/p' <<< "$out5" | head -1)
-if [ "$c5" != 0 ] && grep -q "FAIL cleanup: database ${rid5}_w could not be dropped" <<< "$out5"; then ok "cleanup: a database the run made that can't be dropped fails the run, by name"
+if [ "$c5" != 0 ] && grep -q "FAIL cleanup: database ${rid5}_w could not be dropped" <<< "$out5" && ! grep -q "RESULT: PASSED" <<< "$out5" \
+   && [ "$(grep -c '^RESULT:' <<< "$out5")" = 1 ] && grep -q '^RESULT: FAILED' <<< "$out5"; then ok "cleanup: a database the run made that can't be dropped fails the run, by name, and no PASSED is printed"
 else bad "cleanup: a failed drop was ignored (exit $c5): $(grep -E 'RESULT|cleanup' <<< "$out5" | head -3)"; fi
 [ -n "$rid5" ] && "$REALPSQL" -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -d postgres -c "drop database if exists ${rid5}_w" > /dev/null
 PS=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -d postgres)
@@ -577,6 +578,13 @@ if [ "$CODE" = 1 ] && has "FAIL zrrfx_mvrows: second run (DB-2) changed the rows
   ok "rows: a second run that changes only a materialized view's contents is reported"
 else bad "rows: a materialized view's changed contents passed (exit $CODE)"; show matview_rows; fi
 cleaned "materialized view rows"
+# a declared rename of a column on a table that existed before the file (CodeAnt on #284): the old column's line is
+# expected to go, so the correct rollback passes; an extra grant on that table is still reported
+rehearse kept_rename_pre --keep-going
+if [ "$CODE" = 1 ] && has "PASS zrrfx_krp_ok: rollback exact" && has "FAIL zrrfx_krp_extra: rollback not exact" && has "anon=r/postgres"; then
+  ok "keeps: a declared rename on a table that existed before passes; an extra grant on it is reported"
+else bad "keeps: a declared rename on a pre-existing table was misjudged (exit $CODE)"; show kept_rename_pre; fi
+cleaned "kept rename on a pre-existing table"
 # the Supabase roles' comments (a lines): never changed by a test (they are server wide, conduct 19), so the read is
 # checked read only: each role's line carries the md5 of its comment, or nothing when it has none
 ROLEC=$(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -d postgres -f "$HERE/schema.sql" 2>/dev/null | grep -E '^a\|[a-z_]+\|super=' | sed -E 's/^a\|([a-z_]+)\|.*\|comment=([0-9a-f]*)$/\1=\2/' | LC_ALL=C sort | tr '\n' ' ')

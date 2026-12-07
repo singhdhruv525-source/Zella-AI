@@ -83,13 +83,15 @@ lockfind() { # file kind(apply|rollback) reason
 result() {
   echo; echo "Summary: ${#PENDING[@]} pending, ${#SKIPPED[@]} skipped, ${#APPLIED[@]} applied, $NPASS checks passed, ${#FAILS[@]} failed, ${#LOCKF[@]} lock findings ($LOCK_APPLY apply, $LOCK_RB rollback)"
   local s; for s in "${SKIPPED[@]}"; do echo "  skipped $s"; done
-  if [ ${#FAILS[@]} = 0 ] && [ ${#LOCKF[@]} = 0 ]; then echo "RESULT: PASSED"; return 0; fi
-  echo "RESULT: FAILED"
+  # the final RESULT line is printed by finish(), only after this run's databases are dropped and checked (CodeAnt on
+  # #284): a cleanup that fails prints FAILED, never a PASSED before it
+  if [ ${#FAILS[@]} = 0 ] && [ ${#LOCKF[@]} = 0 ]; then FINAL=PASSED; return 0; fi
+  FINAL=FAILED
   [ ${#FAILS[@]} -gt 0 ] && { echo "FAILURES (${#FAILS[@]}):"; for s in "${FAILS[@]}"; do echo "  $s"; done; }
   [ ${#LOCKF[@]} -gt 0 ] && { echo "LOCK FINDINGS (tracked follow-up, ${#LOCKF[@]}):"; for s in "${LOCKF[@]}"; do echo "  $s"; done; }
   return 1
 }
-PENDING=(); SKIPPED=(); APPLIED=()
+PENDING=(); SKIPPED=(); APPLIED=(); FINAL=""
 
 # ---- order: before any database ---------------------------------------------------------------------------------
 names_of() { sed -e 's/#.*//' -e 's/[[:space:]]//g' "$1" | grep -v '^$'; }   # a list file: one name per line
@@ -201,6 +203,7 @@ finish() {
   # list, on exit too); nothing here drops a database by name pattern, which could be another run's (CodeAnt P2 on #284)
   rm -rf "$TMP"
   if [ $bad = 1 ]; then echo "RESULT: FAILED (cleanup: a database this run made is still there)"; exit 1; fi
+  [ -n "${FINAL:-}" ] && echo "RESULT: $FINAL"
   exit $rc
 }
 TMP=$(mktemp -d); trap finish EXIT; trap 'exit 130' INT TERM
@@ -500,7 +503,11 @@ add_keeps() { # file: its patterns to $TMP/keep_pat.<file> and to the whole run'
   cat "$TMP/keep_pat.$1" >> "$TMP/keep_pat"
   echo "KEPT $1: ${KEEPS_TEXT[$1]}; ${KEEP_REASON[$1]}"
 }
-unkept() { if [ -s "$TMP/keep_pat" ]; then grep -v -E -f "$TMP/keep_pat"; else cat; fi; }
+# a kept object's lines on both sides of a diff ("<" before, ">" after) are left out here: its whole state is checked
+# against the after-apply snapshot, renames applied, in both directions below (CodeAnt on #284: a declared rename on a
+# table that existed before leaves the old column's "<" line, which is expected)
+both() { sed -e 'p' -e 's/^\^> /^< /' "$1"; }
+unkept() { if [ -s "$TMP/keep_pat" ]; then grep -v -E -f <(both "$TMP/keep_pat"); else cat; fi; }
 # renamed snapshot "t.old>new ...": the snapshot as the declared renames leave it, on every line kind that can name a
 # column (the backend specialist on #284): the column's own line, its comment, the table's other columns' defaults and
 # generation expressions, the kept table's index definitions, constraints, policies, triggers and extended statistics
@@ -564,7 +571,7 @@ for (( i = ${#APPLIED[@]} - 1; i >= 0; i-- )); do
   [ -n "${KEEPS[$n]:-}" ] && add_keeps "$n"
   diff "$TMP/before.$n" "$TMP/rolled.$n" | grep -E '^[<>] ' | sort > "$TMP/now"
   if [ -s "$TMP/keep_pat.$n" ]; then   # this file's own keeps only
-    grep -E -f "$TMP/keep_pat.$n" "$TMP/now" > "$TMP/kept"; grep -v -E -f "$TMP/keep_pat.$n" "$TMP/now" > "$TMP/now2"; mv "$TMP/now2" "$TMP/now"
+    grep -E -f <(both "$TMP/keep_pat.$n") "$TMP/now" > "$TMP/kept"; grep -v -E -f <(both "$TMP/keep_pat.$n") "$TMP/now" > "$TMP/now2"; mv "$TMP/now2" "$TMP/now"
     # a kept item is kept exactly as this file's apply left it (the coordinator's rulings on #284; TEN-5, TEN-8, NN-6,
     # NN-11, DB-4): the kept lines after the rollback must equal the kept lines of the snapshot right after the apply,
     # in both directions. A kept line that differs or is new (a trigger or foreign key check off, row security off, a
