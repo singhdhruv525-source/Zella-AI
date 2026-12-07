@@ -173,6 +173,28 @@ q "$DB" "delete from public.zella_function_archive where migration = 'zella_cont
 [ "$(err "$DB" "$R")" = "" ] && [ "$(err "$DB" "$HR")" = "" ] && [ "$(fp "$DB")" = "$before_h" ] \
   && ok "the helper's rollback keeps a helper it didn't make" || bad "helper found: $(err "$DB" "$HR")"
 
+# the composite key on sms_messages (TEN-5, coordinator's ruling): built by the file and dropped by its rollback; an
+# index the owner built CONCURRENTLY first is taken over (UNIQUE USING INDEX) and dropped by the rollback too; a key
+# that was already there is kept by the rollback
+SK="select coalesce(string_agg(conname || '=' || pg_get_constraintdef(oid), ','), '') from pg_constraint where conrelid = 'public.sms_messages'::regclass and contype = 'u'"
+V="${DB}_ck"; fresh "$V" && {
+  [ -z "$(chain "$V" "$H" "$M")" ] && [ "$(q "$V" "$SK")" = "sms_messages_business_id_id_key=UNIQUE (business_id, id)" ] \
+    && ok "the file adds sms_messages (business_id, id) as a unique key" || bad "composite key: $(q "$V" "$SK")"
+  [ "$(err "$V" "$R")" = "" ] && [ "$(q "$V" "$SK")" = "" ] && ok "the rollback drops the key it made" || bad "rollback of the key"
+  "${P[@]}" -d "$V" -c "create unique index concurrently sms_messages_business_id_id_key on public.sms_messages (business_id, id)" > /dev/null
+  [ -z "$(chain "$V" "$H" "$M")" ] && [ "$(q "$V" "$SK")" = "sms_messages_business_id_id_key=UNIQUE (business_id, id)" ] \
+    && [ "$(q "$V" "select count(*) from pg_indexes where tablename = 'sms_messages' and indexdef like '%(business_id, id)%'")" = 1 ] \
+    && ok "an index built CONCURRENTLY first is taken over as the key, no second index" || bad "prebuilt index: $(chain "$V" "$H" "$M") $(q "$V" "$SK")"
+  [ "$(err "$V" "$R")" = "" ] && [ "$(q "$V" "$SK")" = "" ] && [ "$(q "$V" "select count(*) from pg_indexes where indexname = 'sms_messages_business_id_id_key'")" = 0 ] \
+    && ok "the rollback drops the key it made from the prebuilt index" || bad "rollback of the prebuilt key"
+  q "$V" "alter table public.sms_messages add constraint sms_messages_business_id_id_key unique (business_id, id)" > /dev/null
+  [ "$(err "$V" "$M")" = "" ] && [ "$(err "$V" "$R")" = "" ] && [ "$(q "$V" "$SK")" = "sms_messages_business_id_id_key=UNIQUE (business_id, id)" ] \
+    && ok "a key that was already there is used and kept by the rollback" || bad "existing key: $(q "$V" "$SK")"
+  q "$V" "alter table public.sms_messages drop constraint sms_messages_business_id_id_key; alter table public.sms_messages add constraint sms_messages_business_id_id_key unique (id, business_id)" > /dev/null
+  d=$(fp "$V"); [ "$(err "$V" "$M")" = "VERSION_MISMATCH" ] && [ "$(fp "$V")" = "$d" ] && ok "a different key under that name stops the file (VERSION_MISMATCH), changing nothing" || bad "wrong key: $(err "$V" "$M")"
+  "${P[@]}" -d postgres -c "drop database if exists \"$V\" with (force)" > /dev/null
+}
+
 # the failed payment stop (#676) in either order: its list keeps its rows and this table's; the rollback removes only its own.
 # This file edits zella_prepare_sms, so it always comes after zella_live_switches.sql (whose guard knows only the versions
 # before it); "this file first" puts it before the payment stop itself

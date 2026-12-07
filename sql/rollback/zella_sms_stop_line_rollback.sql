@@ -3,6 +3,8 @@
 -- (from zella_function_archive); zella_sms_stop_at, zella_sms_stop_last, zella_sms_stop_line_key, zella_sms_stop_line_release_trg (and its trigger on sms_messages), zella_sms_code_before_stop, zella_sms_has_stop_line, zella_sms_stop_line, zella_sms_fit and the table zella_sms_stop_line_days
 -- (only the days a reply carried the line) are dropped, and the table's row in payment_stop_tables is removed (the
 -- list itself only when that file made it: empty, and #676's guard not there). Templates saved meanwhile stay.
+-- The unique key sms_messages (business_id, id) is dropped only when that file added it (its "created" record in
+-- zella_function_archive, also when it took over an index the owner built first); one that was there before is kept.
 -- The shared keyed hash zella_contact_key (sql/zella_contact_key.sql, owner D-249) is kept: that file made it, not this
 -- one, and #726 may use it too; sql/rollback/zella_contact_key_rollback.sql drops it after this rollback.
 -- After it, a text template can be saved without a stop line again, and texts are sent as stored (the gap that file
@@ -49,6 +51,7 @@ declare
     jsonb_build_array('public.zella_sms_stop_line(text)', '9c6de7c9ba3f4b088729f0fa3eb4455d'),
     jsonb_build_array('public.zella_sms_fit(text)', '6ed2e5cdc36916dafef4750945e369fb'));
   f jsonb; cur text; a record; st text[] := '{}'; t regclass := to_regclass('public.zella_sms_stop_line_days'); v_row text := 'original'; v_empty boolean;
+  v_made_key boolean := exists (select 1 from public.zella_function_archive where migration = 'zella_sms_stop_line' and signature = 'created: constraint sms_messages_business_id_id_key');
   v_path text := current_setting('search_path');
 begin
   for f in select * from jsonb_array_elements(fns) loop
@@ -88,7 +91,7 @@ begin
                  || ':' || coalesce((select string_agg(pg_get_userbyid(zx.grantee) || '=' || zx.privilege_type, ',' order by pg_get_userbyid(zx.grantee), zx.privilege_type)
                                       from aclexplode(zc.relacl) zx where zx.grantee <> zc.relowner), '')
                  || ':' || coalesce(obj_description(zc.oid, 'pg_class'), '')
-    from pg_class zc where zc.oid = to_regclass('public.zella_sms_stop_line_days')) fp_s) = 'b85803549e5c3a9ba7684522b716f136' then 'applied:table' else 'drift:table' end;
+    from pg_class zc where zc.oid = to_regclass('public.zella_sms_stop_line_days')) fp_s) = 'af6d90187e44d96b820890c2fac0d4e4' then 'applied:table' else 'drift:table' end;
   perform set_config('search_path', v_path, true);
   if to_regclass('public.payment_stop_tables') is not null then   -- dynamic: the list may not exist
     execute $q$select case when count(*) = 0 then 'original' when bool_and(not guarded and why = 'written by the server, or a record of another write') then 'applied' else 'drift' end
@@ -96,6 +99,13 @@ begin
   end if;
   st := st || (v_row || ':payment_stop_row');
   -- the release trigger on sms_messages, exactly as the file made it (CodeAnt P2 on #727)
+  -- the unique key sms_messages (business_id, id) the day table's foreign key uses (TEN-5): only when this file made it
+  -- (its "created" record) is it this file's to drop; one that was already there is kept and not checked here
+  if v_made_key then
+    st := st || case when exists (select 1 from pg_constraint k where k.conrelid = 'public.sms_messages'::regclass
+                                    and k.conname = 'sms_messages_business_id_id_key' and pg_get_constraintdef(k.oid) = 'UNIQUE (business_id, id)')
+                     then 'applied:sms_messages_key' else 'drift:sms_messages_key' end;
+  end if;
   st := st || (select case when count(*) = 0 then 'original:release_trigger'
                            when bool_and(md5(replace(pg_get_triggerdef(g.oid), 'EXECUTE FUNCTION public.', 'EXECUTE FUNCTION ')) = '9589a51a560e01870945f6a85acc6b84') then 'applied:release_trigger'
                            else 'drift:release_trigger' end
@@ -111,6 +121,7 @@ begin
   end loop;
   delete from public.zella_function_archive where migration = 'zella_sms_stop_line';
   execute 'drop table public.zella_sms_stop_line_days';
+  if v_made_key then execute 'alter table public.sms_messages drop constraint sms_messages_business_id_id_key'; end if;
   execute 'delete from public.payment_stop_tables where table_name = ''zella_sms_stop_line_days''';
   execute 'select not exists (select 1 from public.payment_stop_tables)' into v_empty;
   if to_regprocedure('public.zella_payment_stop_guard()') is null and v_empty then execute 'drop table public.payment_stop_tables'; end if;
@@ -133,6 +144,9 @@ begin
   end loop;
   if exists (select 1 from jsonb_array_elements(news) n where to_regprocedure(n ->> 0) is not null) or to_regclass('public.zella_sms_stop_line_days') is not null then
     raise exception 'ROLLBACK_DRIFT: the result is not the structure the file found';
+  end if;
+  if v_made_key and to_regclass('public.sms_messages_business_id_id_key') is not null then
+    raise exception 'ROLLBACK_DRIFT: the unique key this file added to sms_messages is still there';
   end if;
 end $$;
 commit;

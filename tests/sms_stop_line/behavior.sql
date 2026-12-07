@@ -229,6 +229,23 @@ select pg_temp.check((select pg_temp.sent()) @> array['Reserva uno. Responda STO
                                   where d.business_id = '05700000-0000-0000-0000-0000000000a1' and d.local_day = current_date
                                     and m.message_body = 'Reserva uno. Responda STOP para cancelar.'),
                      'a later reply that already carried the line and failed releases nothing: the day stays with the reply that reserved it');
+-- a day row can only name a message of its own business (TEN-5, coordinator's ruling): the foreign key is
+-- (business_id, message_id) to sms_messages (business_id, id)
+insert into public.sms_messages (id, business_id, direction, status, to_number, message_body) values
+  ('05700000-0000-0000-0000-0000000000f2', '05700000-0000-0000-0000-0000000000a2', 'outbound', 'sent', '+15555550798', 'B''s text. Reply STOP to opt out.');
+create function pg_temp.day_err(p_business uuid, p_message uuid) returns text language plpgsql as $$
+begin
+  insert into public.zella_sms_stop_line_days (business_id, number_hash, local_day, message_id) values (p_business, 'zz-cross', current_date + 10, p_message);
+  delete from public.zella_sms_stop_line_days where number_hash = 'zz-cross';
+  return 'ok';
+exception when others then return sqlstate;
+end $$;
+revoke execute on function pg_temp.day_err(uuid, uuid) from public;   -- a test helper, never a member's function
+select pg_temp.check(pg_temp.day_err('05700000-0000-0000-0000-0000000000a1', '05700000-0000-0000-0000-0000000000f2') = '23503'
+                     and pg_temp.day_err('05700000-0000-0000-0000-0000000000a2', '05700000-0000-0000-0000-0000000000f2') = 'ok'
+                     and exists (select 1 from pg_constraint where conrelid = 'public.zella_sms_stop_line_days'::regclass and contype = 'f'
+                                   and pg_get_constraintdef(oid) like 'FOREIGN KEY (business_id, message_id) REFERENCES %sms_messages(business_id, id)%'),
+                     'a day row can''t name another business''s message (foreign key with business_id)');
 -- only what's needed is kept (PRV-4, PRV-5, SCL-3): no phone number, only a keyed hash with the business; and days older
 -- than two are purged when the business next writes
 select pg_temp.check(not exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'zella_sms_stop_line_days'

@@ -1277,6 +1277,19 @@ that reserved it, and only that reply failing releases the day). It needs the ow
    it, it checks the version and changes nothing) and verify `select public.zella_contact_key(gen_random_uuid(), '1')
    is not null;` returns `true` (the key is read; only `true` is printed). Without the secret nothing breaks and nothing
    is weaker: every typed reply carries the stop line and no day is written, never an unkeyed hash.
+0b. Size check before applying (read only; `TEN-5`, coordinator's ruling on #727): this file adds a unique key
+   `sms_messages_business_id_id_key` on `sms_messages (business_id, id)`, so a stop-line day row can only name its own
+   business's message. `id` is already the primary key, so no row can violate it, but building its index blocks writes
+   to `sms_messages` (texts being queued or updated) while it builds. Texting isn't live, so the table should be small.
+   Check: `select count(*) as rows, pg_size_pretty(pg_total_relation_size('public.sms_messages')) as size from
+   public.sms_messages;`. If it is larger than expected, you can build the index first without blocking writes, in its
+   own statement outside any transaction: `create unique index concurrently if not exists
+   sms_messages_business_id_id_key on public.sms_messages (business_id, id);`, then check `select indisvalid from
+   pg_index where indexrelid = 'public.sms_messages_business_id_id_key'::regclass;` returns `true` (if `false`, run
+   `drop index concurrently public.sms_messages_business_id_id_key;` and build it again). The file then reuses that index
+   with `alter table public.sms_messages add constraint sms_messages_business_id_id_key unique using index
+   sms_messages_business_id_id_key;` (a brief lock, no second build). Either way the file records that it added the key,
+   and its rollback drops the key (and its index) only in that case.
 1. Order: `sql/zella_contact_key.sql` first (step 0; this file stops with `VERSION_MISMATCH` without it). It accepts production's five template and inbox functions only, and no other built file changes them. It
    edits `zella_prepare_sms` once (the rendered text it returns for sending goes through `zella_sms_fit`, so the
    variables and the confirmation code sentence can't push the stop line off, and a code sentence it added is moved

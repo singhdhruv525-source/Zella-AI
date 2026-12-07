@@ -31,7 +31,10 @@
 --      The day row names the reply that reserved it (message_id; CodeAnt P2 on #727, the coordinator's ruling (a)), and
 --      only that message, ending in any status but queued, sent or delivered, releases it: a later reply that already
 --      carried the line and failed releases nothing. The column is added to the table in this file itself, which is
---      new and not applied in production (expanded in place before any release, not a change to an applied file).
+--      new and not applied in production (expanded in place before any release, not a change to an applied file). Its
+--      foreign key is (business_id, message_id) to sms_messages (business_id, id) (TEN-5), a unique key this file adds
+--      to sms_messages unless it is there (recorded; the rollback drops only the one this file made). Building it
+--      briefly blocks writes to sms_messages; DEPLOY_ORDER has the size check and the CONCURRENTLY option.
 --   5. The line always fits (CodeAnt P2 on #727): a text is at most 1600 characters, and the line is never cut off.
 --      zella_sms_fit(body) keeps a longer text's last stop instruction wherever it sits (and a confirmation code
 --      sentence just before it), moved to the end, and shortens the rest before it, marked with three plain dots (a text without one is cut at 1600 as
@@ -204,7 +207,7 @@ begin
                  || ':' || coalesce((select string_agg(pg_get_userbyid(zx.grantee) || '=' || zx.privilege_type, ',' order by pg_get_userbyid(zx.grantee), zx.privilege_type)
                                       from aclexplode(zc.relacl) zx where zx.grantee <> zc.relowner), '')
                  || ':' || coalesce(obj_description(zc.oid, 'pg_class'), '')
-    from pg_class zc where zc.oid = to_regclass('public.zella_sms_stop_line_days')) fp_s) is distinct from 'b85803549e5c3a9ba7684522b716f136' then
+    from pg_class zc where zc.oid = to_regclass('public.zella_sms_stop_line_days')) fp_s) is distinct from 'af6d90187e44d96b820890c2fac0d4e4' then
       raise exception 'VERSION_MISMATCH: zella_sms_stop_line_days is not this file''s table';
     end if;
     perform set_config('search_path', v_path, true);
@@ -331,6 +334,37 @@ revoke all on function public.zella_sms_fit(text) from public, anon, authenticat
 revoke all on function public.zella_sms_has_stop_line(text, text) from public, anon, authenticated, service_role;
 revoke all on function public.zella_sms_stop_line(text) from public, anon, authenticated, service_role;
 
+-- the key a day row's message is checked against (TEN-5; coordinator's ruling on #727): sms_messages (business_id, id),
+-- unique, so a day row can only name a message of its own business. id is the primary key, so no row can violate it.
+-- Added here unless it is already there, recorded as created by this file so the rollback drops only its own. An
+-- index of that name the owner built CONCURRENTLY first (docs/admin/DEPLOY_ORDER.md) is taken over (UNIQUE USING
+-- INDEX), with no second build; one under that name that isn't exactly this key stops the file (VERSION_MISMATCH)
+do $$
+declare v_con text; v_idx regclass := to_regclass('public.sms_messages_business_id_id_key');
+begin
+  select pg_get_constraintdef(k.oid) into v_con from pg_constraint k
+   where k.conrelid = 'public.sms_messages'::regclass and k.conname = 'sms_messages_business_id_id_key';
+  if v_con is not null then
+    if v_con <> 'UNIQUE (business_id, id)' then
+      raise exception 'VERSION_MISMATCH: sms_messages_business_id_id_key is not UNIQUE (business_id, id)';
+    end if;
+    return;
+  end if;
+  if v_idx is not null then
+    if not exists (select 1 from pg_index i where i.indexrelid = v_idx and i.indrelid = 'public.sms_messages'::regclass
+                     and i.indisunique and i.indisvalid and i.indpred is null and i.indexprs is null
+                     and pg_get_indexdef(i.indexrelid) = 'CREATE UNIQUE INDEX sms_messages_business_id_id_key ON public.sms_messages USING btree (business_id, id)') then
+      raise exception 'VERSION_MISMATCH: an index sms_messages_business_id_id_key exists and is not a valid unique (business_id, id) index';
+    end if;
+    alter table public.sms_messages add constraint sms_messages_business_id_id_key unique using index sms_messages_business_id_id_key;
+  else
+    alter table public.sms_messages add constraint sms_messages_business_id_id_key unique (business_id, id);
+  end if;
+  insert into public.zella_function_archive (migration, signature, definition, definition_md5)
+  values ('zella_sms_stop_line', 'created: constraint sms_messages_business_id_id_key', 'created by this migration', md5('created'))
+  on conflict (migration, signature) do nothing;
+end $$;
+
 -- 4. the inbox's once-a-day record: one row per business, customer number and the business's local day
 create table if not exists public.zella_sms_stop_line_days (
   business_id uuid not null,
@@ -338,15 +372,13 @@ create table if not exists public.zella_sms_stop_line_days (
   local_day date not null,
   created_at timestamptz not null default now(),
   -- the reply that reserved the day; only that message releases it. Set right after the reply's text is queued, in the
-  -- same transaction. Not a foreign key with business_id (TEN-5): sms_messages has no unique key on (id, business_id),
-  -- and adding one means a new unique index built on production's live text table; the business is checked instead
-  -- by the release trigger (same business_id) and the row is written only by zella_inbox_reply for its own business
+  -- same transaction. Its foreign key includes business_id (TEN-5): a day row can only name its own business's message
   message_id uuid,
   constraint zella_sms_stop_line_days_pkey primary key (business_id, number_hash, local_day),
   constraint zella_sms_stop_line_days_business_fkey foreign key (business_id) references public.businesses (id) on delete cascade,
-  constraint zella_sms_stop_line_days_message_fkey foreign key (message_id) references public.sms_messages (id) on delete cascade
+  constraint zella_sms_stop_line_days_message_fkey foreign key (business_id, message_id) references public.sms_messages (business_id, id) on delete cascade
 );
-create index if not exists zella_sms_stop_line_days_message_idx on public.zella_sms_stop_line_days (message_id);   -- DB-15
+create index if not exists zella_sms_stop_line_days_message_idx on public.zella_sms_stop_line_days (business_id, message_id);   -- DB-15
 comment on table public.zella_sms_stop_line_days is
   'Zella Voice: the days a typed inbox reply carried the stop line, per business and hashed number (D-245); decides "once a day"; days older than two are purged on the next write. Server only.';
 alter table public.zella_sms_stop_line_days enable row level security;
