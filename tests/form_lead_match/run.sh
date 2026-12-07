@@ -56,7 +56,7 @@ d=$(fp "$DB")
 [ "$(err "$DB" "$CKR")" = "HELPER_IN_USE" ] && [ "$(fp "$DB")" = "$d" ] && ok "the key helper's rollback refuses while this file calls it (HELPER_IN_USE), changing nothing" || bad "helper rollback while in use: $(err "$DB" "$CKR")"
 [ "$(q "$DB" "$acl")" = "$before_acl" ] && ok "grants and owners of the two capture functions unchanged" || bad "grants changed: $(q "$DB" "$acl")"
 [ "$(q "$DB" "select bool_or(has_function_privilege(r, f, 'execute')) from unnest(array['anon', 'authenticated', 'service_role']) r,
-        unnest(array['public.zella_form_lead_review(uuid,text,text,text,text,text,text,jsonb,jsonb,boolean)', 'public.zella_form_consent_confirm_trg()', 'public.zella_form_detail_blocked(uuid,text,text,text,text)', 'public.zella_form_recent_submission(uuid,text,text,text)', 'public.zella_form_submission_lock(uuid,text,text)', 'public.zella_form_lead_release_keys(uuid,uuid,text[])']) f")" = f ] \
+        unnest(array['public.zella_form_lead_review(uuid,text,text,text,text,text,text,jsonb,jsonb,boolean)', 'public.zella_form_consent_confirm_trg()', 'public.zella_form_detail_blocked(uuid,text,text,text,text)', 'public.zella_form_recent_submission(uuid,text,text,text)', 'public.zella_form_submission_lock(uuid,text,text)', 'public.zella_form_lead_release_keys(uuid,uuid,text[])', 'public.zella_form_not_called_note(text)']) f")" = f ] \
   && ok "the new functions are callable by nobody but the database owner" || bad "new function grants"
 case "$(behavior "$DB")" in "ALL PASSED") ok "behavior: $("${P[@]}" -d "$DB" -f "$HERE/behavior.sql" 2>&1 | grep -c '^PASS ') checks pass";; *) bad "behavior: $(behavior "$DB")";; esac
 # CodeAnt P1 on #726: with the file applied, neither capture function asks any customer matcher, and they call

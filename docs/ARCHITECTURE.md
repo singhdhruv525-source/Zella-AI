@@ -1414,7 +1414,9 @@ Sources:
   consent and a phone). A form that would use no channel is held only by do-not-contact. A partial opt-out is not
   held: with someone current on file it takes the review path (each blocked channel skipped at confirmation, D-243,
   and the call gate); with nobody current on file the form works as before but records no opt-in on a blocked channel
-  and makes no callback when calls are blocked (staff are told instead) (`NN-8`). Every opt-out check of a typed detail (`zella_form_detail_blocked`) gets both typed
+  and makes no callback when calls are blocked (staff are told instead, in the owner's words, D-255, 7 Dec 2026: the
+  enquiry's summary, then "This customer previously asked not to be called, so we have not called them." as its own sentence; one helper for both forms,
+  `zella_form_not_called_note`, `ARC-7`, `BRD-4`) (`NN-8`). Every opt-out check of a typed detail (`zella_form_detail_blocked`) gets both typed
   details, so the call after a merge into the phone's customer is still blocked by a do-not-call on the email's
   customer. Two submissions sharing a typed phone or email at once are serialized per business and detail
   (`zella_form_submission_lock`, one transaction-scoped advisory lock per detail, phone first, its keys never stored),

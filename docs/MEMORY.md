@@ -864,7 +864,10 @@ most often needed:
   match or not, when anyone with them has do-not-contact or they are blocked on every channel the form would use (its
   consent channels, plus calls when it makes a callback): no typed details kept, no review, consent or callback, staff
   told to review. A partial opt-out keeps the review path, or, with nobody current on file, the form as before minus
-  each blocked channel. Built in `sql/zella_form_lead_match.sql` (built, not applied).
+  each blocked channel. A callback skipped because calls are blocked tells staff in the owner's words (D-255, 7 Dec
+  2026): "This customer previously asked not to be called, so we have not called them.", its own sentence after the
+  enquiry's summary, on both forms (`zella_form_not_called_note`). Built in `sql/zella_form_lead_match.sql` (built,
+  not applied).
 - **Calls, cancellation, first number, data (owner, 4 Dec 2026; `docs/ARCHITECTURE.md` §23.1f):** the longest AI call
   is 10 minutes, then a transfer or a message (replaces 20 minutes; REQ-BIL-24). Cancelling keeps service to the end of
   the paid period, no refund for the rest (REQ-BIL-44; the price list's "promptly" is replaced). A self signed-up

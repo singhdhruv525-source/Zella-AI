@@ -23,7 +23,9 @@
 --      matched submission records no consent and gets no automatic call, text or callback until staff link it or keep it
 --      separate (owner); it is recorded against the new lead. With nobody current on file and nothing held, the form
 --      works as before, but records no opt-in on a channel the typed details are blocked on and makes no callback when
---      calls are blocked, telling staff instead (owner, D-254; zella_form_detail_blocked). Two submissions with the same details at once are
+--      calls are blocked, telling staff instead (owner, D-254; zella_form_detail_blocked), in the owner's words (D-255, one
+--      sentence for both forms, zella_form_not_called_note: "This customer previously asked not to be called, so we
+--      have not called them."). Two submissions with the same details at once are
 --      serialized per business and typed detail (zella_form_submission_lock), so they make one lead and one duplicate.
 --   3. Trigger zella_form_consent_confirm on duplicate_reviews: when a member who is staff or above in the business
 --      (the review's resolver, never request input) resolves a form lead's review, its consent takes effect then, once,
@@ -97,7 +99,7 @@ set local lock_timeout = '5s';
 create temp table zella_form_lead_versions (sig text primary key, froms text[] not null, tos text[] not null, edits jsonb not null) on commit drop;
 insert into zella_form_lead_versions values
   ('public.zella_capture_web_lead(text,text,text,text,text,text,jsonb,boolean,text,text,text,text)',
-   array['9135680d4ed9bf46b4651320caf7b106'], array['87206697e44fdeab0d69467016de39b6'],
+   array['9135680d4ed9bf46b4651320caf7b106'], array['70e55944c6fed3f9544065ec4048b11c'],
    jsonb_build_array(
      jsonb_build_array($w0$  v_digits text;
 begin$w0$, $x0$  v_digits text; v_review jsonb;   -- zella_form_lead_match: a typed phone or email already on file
@@ -153,8 +155,9 @@ begin$x0$),
       if v_digits is not null and not public.zella_form_detail_blocked(f.business_id, 'call', 'transactional', v_digits, v_email) then$x3$),
      jsonb_build_array($w5$        perform public.zella_notify(f.business_id, 'website_lead', 'New website enquiry', v_summary || ' (email only: ' || v_email || ')', case when v_urgent then 'urgent' else 'info' end, 'customers', v_cust);
       end if;
-    end if;$w5$, $x5$        perform public.zella_notify(f.business_id, 'website_lead', 'New website enquiry', v_summary
-          || case when v_digits is not null then ' (not called: asked not to be called)' else ' (email only: ' || v_email || ')' end, case when v_urgent then 'urgent' else 'info' end, 'customers', v_cust);
+    end if;$w5$, $x5$        -- a callback skipped because calls are blocked: the owner's sentence, shared with the Meta form (D-255; ARC-7, BRD-4)
+        perform public.zella_notify(f.business_id, 'website_lead', 'New website enquiry',
+          case when v_digits is not null then public.zella_form_not_called_note(v_summary) else v_summary || ' (email only: ' || v_email || ')' end, case when v_urgent then 'urgent' else 'info' end, 'customers', v_cust);
       end if;
     elsif v_kind <> 'newsletter_signup' and v_digits is not null and not coalesce((v_review ->> 'held')::boolean, false) then
       -- zella_form_lead_match: the callback the form would have made, held on the lead for its review (owner, D-244);
@@ -166,7 +169,7 @@ begin$x0$),
        where id = v_cust and business_id = f.business_id;
     end if;$x5$))),
   ('public.zella_meta_capture_lead(uuid,jsonb,text)',
-   array['aaa1ee963b439f35899042b924081109'], array['b527aa77f3c98716b0306b1771bf056a'],
+   array['aaa1ee963b439f35899042b924081109'], array['82fa32924455dc28216ebdf70ecf6f08'],
    jsonb_build_array(
      jsonb_build_array($m0$  v_digits text; v_cust uuid;$m0$, $y0$  v_digits text; v_cust uuid; v_review jsonb;$y0$),
      jsonb_build_array($m1$  select m.customer_id into v_cust from public.zella_match_customer(e.business_id, v_phone, v_email) m where m.certainty = 'exact' limit 1;
@@ -222,8 +225,10 @@ begin$x0$),
       perform public.zella_record_consent(e.business_id, 'email', 'opted_in',$y7$),
      jsonb_build_array($m8$  if v_digits is not null and v_ok then$m8$,
                        $y8$  if v_digits is not null and v_ok and not public.zella_form_detail_blocked(e.business_id, 'call', 'transactional', v_digits, v_email) then$y8$),
-     jsonb_build_array($m9$ when v_digits is null then ' (email only: ' || v_email || ')' else '' end,$m9$,
-                       $y9$ when v_digits is null then ' (email only: ' || v_email || ')' else ' (not called: asked not to be called)' end,$y9$),
+     -- a callback skipped because calls are blocked: the owner's sentence, shared with the website form (D-255; ARC-7, BRD-4)
+     jsonb_build_array($m9$      v_summary || case when v_digits is not null and not v_ok then ' (not called: the form has no consent to be contacted)' when v_digits is null then ' (email only: ' || v_email || ')' else '' end,$m9$,
+                       $y9$      case when v_digits is not null and not v_ok then v_summary || ' (not called: the form has no consent to be contacted)' when v_digits is null then v_summary || ' (email only: ' || v_email || ')'
+           else public.zella_form_not_called_note(v_summary) end,$y9$),
      jsonb_build_array($m3$    v_cb := public.zella_create_callback(e.business_id, v_phone, 'new_lead', 'normal', v_summary, null, v_cust, null, null, 'system', 'new_lead_callback');
   else$m3$, $y3$    v_cb := public.zella_create_callback(e.business_id, v_phone, 'new_lead', 'normal', v_summary, null, v_cust, null, null, 'system', 'new_lead_callback');
   elsif v_review is not null and v_digits is not null and (v_consent or c.call_consent_confirmed) and not coalesce((v_review ->> 'held')::boolean, false) then
@@ -301,6 +306,10 @@ begin
   if to_regprocedure('public.zella_form_detail_blocked(uuid,text,text,text,text)') is not null
      and md5(pg_get_functiondef(to_regprocedure('public.zella_form_detail_blocked(uuid,text,text,text,text)'))) <> '207f365c241c67ec6e9f179a3c905917' then
     raise exception 'VERSION_MISMATCH: zella_form_detail_blocked is not this file''s';
+  end if;
+  if to_regprocedure('public.zella_form_not_called_note(text)') is not null
+     and md5(pg_get_functiondef(to_regprocedure('public.zella_form_not_called_note(text)'))) <> 'e04d1dd87f5ad4f53736ee0bc6cf6531' then
+    raise exception 'VERSION_MISMATCH: zella_form_not_called_note is not this file''s';
   end if;
   -- the form leads' three indexes: absent, or exactly this file's definition and valid (one prebuilt CONCURRENTLY by
   -- the owner-approved step in docs/admin/DEPLOY_ORDER.md is reused; a failed concurrent build leaves an invalid one)
@@ -402,6 +411,19 @@ language sql stable security definer set search_path = '' as $f$
                     order by k.recorded_at desc, (k.status = 'opted_out') desc limit 1), false)
 $f$;
 revoke all on function public.zella_form_detail_blocked(uuid, text, text, text, text) from public, anon, authenticated, service_role;
+
+-- the staff note when a form's callback is skipped because calls are blocked (owner, D-255, 7 Dec 2026; matches D-248's
+-- style): the enquiry's summary, then the owner's sentence as its own sentence. One place for both forms (ARC-7, BRD-4).
+-- Server only
+create or replace function public.zella_form_not_called_note(p_summary text)
+returns text
+language sql immutable set search_path = '' as $f$
+  select case when nullif(pg_catalog.btrim(p_summary), '') is null then ''
+              when pg_catalog.rtrim(p_summary) ~ '[.!?]$' then pg_catalog.rtrim(p_summary) || ' '
+              else pg_catalog.rtrim(p_summary) || '. ' end
+         || 'This customer previously asked not to be called, so we have not called them.'
+$f$;
+revoke all on function public.zella_form_not_called_note(text) from public, anon, authenticated, service_role;
 
 -- a form lead keeps its keyed hashes (key, phone_key, email_key) only while they are needed (PRV-1, D-248): one release
 -- step for all three (ARC-7). Given p_lead, that lead's, at once (its review was merged). Given p_keys,

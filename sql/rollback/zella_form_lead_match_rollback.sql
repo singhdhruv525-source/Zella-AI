@@ -1,14 +1,15 @@
 -- Rollback of sql/zella_form_lead_match.sql: exact. zella_capture_web_lead and zella_meta_capture_lead go back to the
 -- definitions that file found (from zella_function_archive); the trigger zella_form_consent_confirm and the functions
 -- zella_form_lead_review, zella_form_consent_confirm_trg, zella_form_detail_blocked, zella_form_recent_submission,
--- zella_form_submission_lock and zella_form_lead_release_keys are dropped. Leads, duplicate reviews, tasks and consents
+-- zella_form_submission_lock, zella_form_lead_release_keys and zella_form_not_called_note (the staff sentence for a
+-- skipped callback, D-255) are dropped. Leads, duplicate reviews, tasks and consents
 -- made meanwhile stay: they are the business's records (a lead's pending form consent stays as evidence on it).
 -- The key helper zella_contact_key (sql/zella_contact_key.sql, D-249) is not this file's: it stays; roll it back after
 -- this, with its own rollback.
 -- After it, a form with a phone or email on file writes onto that customer again (the gap that file closed).
 -- Refuses (ROLLBACK_DRIFT), changing nothing, unless every object it restores or drops is exactly that file's version
 -- (applied) or exactly what it found (already rolled back): the two capture functions and their archived originals,
--- the six new functions (definition, and no grant beyond their owner) and the trigger (definition, enabled). A missing,
+-- the seven new functions (definition, and no grant beyond their owner) and the trigger (definition, enabled). A missing,
 -- drifted or mixed state is drift.
 -- The leads' three indexes on customers (key, phone key, email key) are not dropped here: dropping one inside this
 -- transaction would hold up every read of customers, the voice path's caller lookup included (REL-1, AI-12). This
@@ -39,15 +40,16 @@ do $$
 declare
   trg constant text := 'CREATE TRIGGER zella_form_consent_confirm AFTER UPDATE OF status ON public.duplicate_reviews FOR EACH ROW EXECUTE FUNCTION zella_form_consent_confirm_trg()';
   fns constant jsonb := jsonb_build_array(
-    jsonb_build_array('public.zella_capture_web_lead(text,text,text,text,text,text,jsonb,boolean,text,text,text,text)', '9135680d4ed9bf46b4651320caf7b106', '87206697e44fdeab0d69467016de39b6'),
-    jsonb_build_array('public.zella_meta_capture_lead(uuid,jsonb,text)', 'aaa1ee963b439f35899042b924081109', 'b527aa77f3c98716b0306b1771bf056a'));
+    jsonb_build_array('public.zella_capture_web_lead(text,text,text,text,text,text,jsonb,boolean,text,text,text,text)', '9135680d4ed9bf46b4651320caf7b106', '70e55944c6fed3f9544065ec4048b11c'),
+    jsonb_build_array('public.zella_meta_capture_lead(uuid,jsonb,text)', 'aaa1ee963b439f35899042b924081109', '82fa32924455dc28216ebdf70ecf6f08'));
   news constant jsonb := jsonb_build_array(
     jsonb_build_array('public.zella_form_lead_review(uuid,text,text,text,text,text,text,jsonb,jsonb,boolean)', '138f1cd0b7959482e4ed23a4b6d128e1'),
     jsonb_build_array('public.zella_form_consent_confirm_trg()', '98a9a74869b47fc10384b48f35dd531c'),
     jsonb_build_array('public.zella_form_detail_blocked(uuid,text,text,text,text)', '207f365c241c67ec6e9f179a3c905917'),
     jsonb_build_array('public.zella_form_recent_submission(uuid,text,text,text)', '062091b2df00128b15c4dc644da0cac1'),
     jsonb_build_array('public.zella_form_lead_release_keys(uuid,uuid,text[])', 'd849b769a2e97d516e24c389f8dfd012'),
-    jsonb_build_array('public.zella_form_submission_lock(uuid,text,text)', 'bc0ce0919ec19a03bbf49518c430bee8'));
+    jsonb_build_array('public.zella_form_submission_lock(uuid,text,text)', 'bc0ce0919ec19a03bbf49518c430bee8'),
+    jsonb_build_array('public.zella_form_not_called_note(text)', 'e04d1dd87f5ad4f53736ee0bc6cf6531'));
   f jsonb; cur text; a record; st text[] := '{}'; v_marked text;
 begin
   -- every object this rollback restores or drops must be either that file's version ('applied') or what it found
@@ -102,6 +104,7 @@ begin
   execute 'drop function public.zella_form_recent_submission(uuid, text, text, text)';
   execute 'drop function public.zella_form_submission_lock(uuid, text, text)';
   execute 'drop function public.zella_form_lead_release_keys(uuid, uuid, text[])';
+  execute 'drop function public.zella_form_not_called_note(text)';
   -- the result must be exactly what the file found; anything else undoes this whole rollback
   for f in select * from jsonb_array_elements(fns) loop
     if md5(pg_get_functiondef((f ->> 0)::regprocedure)) <> f ->> 1 then

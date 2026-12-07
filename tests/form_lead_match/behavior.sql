@@ -231,8 +231,10 @@ select pg_temp.check((select c.phone = '+15555550742' and c.status = 'active' an
                      and exists (select 1 from public.contact_consents where status = 'opted_in' and channel = 'sms' and purpose = 'marketing' and customer_id = pg_temp.lead_of('w8'))
                      and not exists (select 1 from public.contact_consents where customer_id = '0f100000-0000-0000-0000-0000000000cc' and status = 'opted_in')
                      and public.zella_form_detail_blocked('0f100000-0000-0000-0000-0000000000a1', 'call', 'transactional', public.zella_digits('+15555550742'), null)
-                     and exists (select 1 from public.staff_notifications n where n.entity_id = pg_temp.lead_of('w8') and n.body like '% (not called: asked not to be called)'),
-                     'a number whose archived record said don''t call, a form for marketing texts and a call (D-254, partial): a new customer, its marketing texts opt-in, no callback and no call opt-in, staff told; the archived record untouched');
+                     -- the owner's words (D-255), appended as its own sentence to the enquiry's summary
+                     and exists (select 1 from public.staff_notifications n where n.entity_id = pg_temp.lead_of('w8')
+                                   and n.body = 'Asked for a call back: Hello, please get in touch. This customer previously asked not to be called, so we have not called them.'),
+                     'a number whose archived record said don''t call, a form for marketing texts and a call (D-254, partial): a new customer, its marketing texts opt-in, no callback and no call opt-in, staff told in the owner''s words (D-255); the archived record untouched');
 
 --     a STOP on a number alone (no customer ever had it): the form can't record a newer opt-in past it either
 insert into public.contact_consents (business_id, phone_digits, channel, purpose, status, source, recorded_at) values
@@ -324,6 +326,27 @@ select pg_temp.check(pg_temp.d254_held((select (v ->> 'customer_id')::uuid from 
                      and (select v ->> 'called' = 'false' from got where k = 'mh')
                      and not exists (select 1 from public.contact_consents where phone_digits = public.zella_digits('+15555550604') and status = 'opted_in'),
                      'D-254: a Meta form whose every channel is blocked, nobody current on file: held, not called, no opt-in');
+-- and on Meta, nobody current on file, a number with only a don't-call: the texts are not blocked, so not held; the
+-- form works as before minus the call, and staff are told in the owner's words (D-255), the same sentence as the website
+insert into public.contact_consents (business_id, phone_digits, channel, purpose, status, source, recorded_at) values
+  ('0f100000-0000-0000-0000-0000000000a1', public.zella_digits('+15555550606'), 'call', 'transactional', 'opted_out', 'staff', now() - interval '1 day');
+insert into got values ('mnc', pg_temp.meta('91000255', 'Meta No Call', '+15555550606', 'yes'));
+select pg_temp.check((select c.phone = '+15555550606' and not (c.metadata ? 'form_lead') from public.customers c where c.id = (select (v ->> 'customer_id')::uuid from got where k = 'mnc'))
+                     and (select v ->> 'called' = 'false' from got where k = 'mnc')
+                     and not exists (select 1 from public.callbacks where public.zella_digits(contact_number) = public.zella_digits('+15555550606'))
+                     and not exists (select 1 from public.contact_consents where phone_digits = public.zella_digits('+15555550606') and channel = 'call' and status = 'opted_in')
+                     and exists (select 1 from public.contact_consents where customer_id = (select (v ->> 'customer_id')::uuid from got where k = 'mnc') and channel = 'sms' and status = 'opted_in')
+                     and (select count(*) from public.staff_notifications n join public.lead_submissions s on s.customer_id = n.entity_id
+                           where n.entity_id = (select (v ->> 'customer_id')::uuid from got where k = 'mnc')
+                             and s.summary !~ '[.!?]$' and n.body = s.summary || '. This customer previously asked not to be called, so we have not called them.') = 1,
+                     'D-255: a Meta form on a number with only a don''t-call, nobody current on file: not held, its texts opt-in, no call or call opt-in, staff told in the owner''s words');
+-- one sentence for both forms (ARC-7, BRD-4): the old wording is gone, and the sentence follows a summary that already
+-- ends a sentence without a second full stop
+select pg_temp.check(not exists (select 1 from public.staff_notifications where body like '%(not called: asked not to be called)%')
+                     and public.zella_form_not_called_note('Quote request: Can you call me?') = 'Quote request: Can you call me? This customer previously asked not to be called, so we have not called them.'
+                     and public.zella_form_not_called_note('Quote request: Please call.') = 'Quote request: Please call. This customer previously asked not to be called, so we have not called them.'
+                     and public.zella_form_not_called_note('Facebook lead (Spring)') = 'Facebook lead (Spring). This customer previously asked not to be called, so we have not called them.',
+                     'D-255: one staff sentence for a skipped callback, its own sentence after the summary; the old wording is gone');
 -- hc2: a texts STOP, a contact form asking for marketing texts that also makes a call: partial, so the review path;
 -- at confirmation the texts are skipped (D-243) and the call gate checks the call
 insert into got values ('hc2', pg_temp.webd('hc2', 'Hope Two', '+15555550602', null, true, 'contact_form'));
