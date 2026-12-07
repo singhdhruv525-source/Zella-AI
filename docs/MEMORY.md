@@ -481,8 +481,8 @@ inactive, except `zella_usage_thresholds` and `zella_billing_reconcile` (checked
 | **Vapi call authentication.** Vapi sends some messages (call status, end-of-call reports) without the Authorization header, so `voice-rules` answers 401. The test assistant was reloaded with the token in every server's headers on 30 Oct. | Open | Owner test-calls the test assistant, then checks `voice-rules` logs. Real assistants need the headers sent from the server side, with approval. |
 | **Edge functions and n8n behind `main`** | Open | Deploy from `main` with approval. |
 | <!-- coderabbit-ai-generated:v1 --> <!-- coderabbit-ai-generated-section:v1:3a2e99297a1b365b2d8cbd897dcfa5f1a6889f6588f97a57266aaaf48c8fa616 --> **Call recording policy** (D-13, D-27, REQ-VOX-09): the applied `zella_call_disclosure.sql` sets Vapi’s `artifactPlan.recordingEnabled` from `zella_recording_effective` on the per-call `assistant-request` path (see [schema status](SCHEMA_STATUS.md)). | Applied; Vapi verification open | Keep recording off until legal review. Check Vapi account settings and any stored assistants, including standby, that bypass the per-call config. With owner approval, place a test call with recording off and verify there is no recording artifact or recording announcement. After legal approval, verify on an approved test business that recording produces an artifact and the caller hears the approved disclosure. <!-- /coderabbit-ai-generated:v1 --> |
-| **Cartesia voices (24 Nov 2026, the owner subscribed to Cartesia):** `sql/zella_cartesia_voices.sql` adds six Cartesia voices to the approved list (Katie, Kiefer, Jacqueline, Blake in English; Daniela, Pedro in Spanish), `business_voice.provider`, and the assistant config's Vapi `CartesiaVoice` (provider `cartesia`, voiceId, model from the setting `voice_cartesia_model`, language); the admin wizard's voice picker (`zella_setup_voice_apply`, owner-provision-business). Tested on the isolated copy only (`tests/cartesia_voices/run.sh`) | Applied (Supabase's migration log, checked read only 28 Nov 2026) | 1. The owner adds the Cartesia API key in the Vapi dashboard (Provider keys / credentials, Cartesia). **No Cartesia key goes in Zella Voice's code, settings or Vault:** Vapi calls Cartesia with the key it holds. 2. Done: the file and its prerequisites (`sql/zella_call_disclosure.sql`, `sql/zella_recording_policy.sql`) are applied, and `owner-provision-business` was redeployed on 25 Nov 2026. 3. The web app isn't hosted yet; until it is, the voice picker runs only where the app is run (the codespace). 4. With the owner's separate approval: a test call on a demo business with a Cartesia voice, in English and in Spanish, before offering it. |
-| **Only Zella Voice admins change languages (owner's rule, 24 Nov 2026):** `sql/zella_admin_languages.sql`. Owners could change their receptionist's languages in Settings > Languages; now `zella_business_language_save` refuses everyone but a platform admin with `businesses.manage` (or the zella_owner and super_admin roles) with LANGUAGES_ADMIN_ONLY, audits each change (`receptionist.languages_changed`), and checks the plan (1 language: English only; 2: English and Spanish; no plan and no subscription: no limit, shown as such). The wizard's `zella_setup_language_apply` follows the same plan check and is audited. Voices follow the languages: `zella_business_voice_get` lists, and `_save` and `zella_setup_voice_apply` accept (VOICE_LANGUAGE otherwise), only voices that speak them; `zella_assistant_config` falls back to the default voice for a saved voice that no longer fits and says so in its **notes** (not problems: a problem stops calls). Settings > Languages is read only; the admin business page's AI receptionist tab has a Languages card. Tested on the isolated copy only (`tests/admin_languages/run.sh`) | Applied (Supabase's migration log, checked read only 28 Nov 2026) | 1. Done: applied, and `owner-provision-business` was redeployed on 25 Nov 2026. 2. The web app isn't hosted yet; until it is, owners using an older copy of the app see the old editor and the server refuses their saves. |
+| **Cartesia voices (24 Nov 2026, the owner subscribed to Cartesia; D-252 on 7 Dec 2026 decided that only voices that speak both English and Spanish are offered; no business needs moving, since there are none in production; these six one-language voices stay in production's catalog until a catalog migration in the D-253 follow-up removes them (tested rollback, owner approval, backup), and until then the follow-up's picker filter hides them):** `sql/zella_cartesia_voices.sql` adds six Cartesia voices to the approved list (Katie, Kiefer, Jacqueline, Blake in English; Daniela, Pedro in Spanish), `business_voice.provider`, and the assistant config's Vapi `CartesiaVoice` (provider `cartesia`, voiceId, model from the setting `voice_cartesia_model`, language); the admin wizard's voice picker (`zella_setup_voice_apply`, owner-provision-business). Tested on the isolated copy only (`tests/cartesia_voices/run.sh`) | Applied (Supabase's migration log, checked read only 28 Nov 2026) | 1. The owner adds the Cartesia API key in the Vapi dashboard (Provider keys / credentials, Cartesia). **No Cartesia key goes in Zella Voice's code, settings or Vault:** Vapi calls Cartesia with the key it holds. 2. Done: the file and its prerequisites (`sql/zella_call_disclosure.sql`, `sql/zella_recording_policy.sql`) are applied, and `owner-provision-business` was redeployed on 25 Nov 2026. 3. The web app isn't hosted yet; until it is, the voice picker runs only where the app is run (the codespace). 4. With the owner's separate approval: a test call on a demo business with a Cartesia voice, in English and in Spanish, before offering it. |
+| **Only Zella Voice admins change languages (owner's rule, 24 Nov 2026; replaced by D-251 on 7 Dec 2026, language follows the customer, to retire (D-253) in a follow-up pull request; applied, so that needs a new migration with a tested rollback and the owner's approval, `DB-5`, `DB-7`, `NN-4`):** `sql/zella_admin_languages.sql`. Owners could change their receptionist's languages in Settings > Languages; now `zella_business_language_save` refuses everyone but a platform admin with `businesses.manage` (or the zella_owner and super_admin roles) with LANGUAGES_ADMIN_ONLY, audits each change (`receptionist.languages_changed`), and checks the plan (1 language: English only; 2: English and Spanish; no plan and no subscription: no limit, shown as such). The wizard's `zella_setup_language_apply` follows the same plan check and is audited. Voices follow the languages: `zella_business_voice_get` lists, and `_save` and `zella_setup_voice_apply` accept (VOICE_LANGUAGE otherwise), only voices that speak them; `zella_assistant_config` falls back to the default voice for a saved voice that no longer fits and says so in its **notes** (not problems: a problem stops calls). Settings > Languages is read only; the admin business page's AI receptionist tab has a Languages card. Tested on the isolated copy only (`tests/admin_languages/run.sh`) | Applied (Supabase's migration log, checked read only 28 Nov 2026) | 1. Done: applied, and `owner-provision-business` was redeployed on 25 Nov 2026. 2. The web app isn't hosted yet; until it is, owners using an older copy of the app see the old editor and the server refuses their saves. |
 | **Voice samples (owner, 24 Nov 2026):** the voice picker is now a carousel of cards with a play button on Cartesia and ElevenLabs voices. The button asks the new edge function `voice-sample` (signed in members of a business and active Zella Voice admins; only voices on the approved list; rate limited per person and per person and voice) for a short sample of the owner's line ("Hi, thanks for calling. I'm your Zella Voice receptionist. How can I help you today?", in Spanish for Spanish voices). It makes each sample once with the provider's text to speech, keeps it in the private bucket `voice-samples` (`sql/zella_voice_samples.sql`) as `<provider>/<voice id>-<hash of the line>.mp3`, and answers a 5 minute signed link. Vapi voices have none, and neither have the preset ElevenLabs names Vapi uses (burt, marissa, ...): ElevenLabs' API takes only its own voice ids, so only entries with one get a sample. Tested with every provider and storage call mocked (`voice-sample/*_test.ts`) and the bucket on the isolated copy (`tests/voice_samples/run.sh`); never called against Cartesia or ElevenLabs | Applied and deployed 28 Nov 2026 (owner's approval): the bucket and `voice_samples_live` (off) are in production, checked after; `voice-sample` version 1 is deployed and its code equals main. The keys and the switch are still to do | 1. The owner adds `CARTESIA_API_KEY` and `ELEVENLABS_API_KEY` as Supabase edge function secrets in the dashboard (Edge Functions, Secrets), never in chat or code. Until then each card says "Sample not available yet". 2. Done 28 Nov 2026: `sql/zella_voice_samples.sql` applied (rollback `sql/rollback/zella_voice_samples_rollback.sql`; `voice_samples_live` is off). 3. Done 28 Nov 2026: `voice-sample` deployed; the web app is not hosted yet (it runs from the codespace). 4. Only with the owner's explicit approval for that specific action, switch `voice_samples_live` on (a live switch): from then the first press of each voice makes one small paid request to that provider, and later presses reuse the stored sample. While it is off nothing is ever sent to a provider. Cartesia samples need `sql/zella_cartesia_voices.sql` (the voices and `voice_cartesia_model`). The provider request formats were read from their SDKs (Cartesia `@cartesia/cartesia-js` 5.2.0, ElevenLabs `@elevenlabs/elevenlabs-js` 2.80.0), not tried against the real services: check the first sample of each provider by ear. |
 | **Silent callers (owner, 25 Nov 2026: REQ-VOX-13, `AI-24`):** `sql/zella_silence_timeout.sql` gives the assistant two Vapi `customer.speech.timeout` hooks: "Are you still there?" after 30 s of silence, then at 60 s the goodbye with the business's name (English, or Spanish for a Spanish speaking business) spoken before an endCall. New setting `voice_silence_timeout_seconds` = 60 (clamped 60..1000). Vapi's 3.0.0 types have no `silenceTimeoutSeconds` or idle messages on an assistant (only on the transfer assistant), so hooks are the way (`docs/VOICE_RELIABILITY.md`, Silent callers). Accepts production's `zella_assistant_config` or the one `sql/zella_admin_languages.sql` leaves; that file must also accept this one's version before it can run after it. Tested on the isolated copy only (`tests/silence_timeout/run.sh`) | <!-- coderabbit-ai-generated:v1 --> <!-- coderabbit-ai-generated-section:v1:c9baf93092fbaa651afd916f506abbf928be3f18f703ea0e986b58cf77e462d6 --> Recorded as applied in production ([Supabase migration log check, 28 Nov 2026](SCHEMA_STATUS.md)); live Vapi timing unverified <!-- /coderabbit-ai-generated:v1 --> | Calls get it on their next `assistant-request` with no sync (numbers still on a stored assistant, and the standby assistant, don't). With approval, a test call: stay silent and time the check and the goodbye; confirm the goodbye is heard in full, the ended reason, and that the check doesn't push the goodbye to about 90 s. |
 | <!-- coderabbit-ai-generated:v1 --> <!-- coderabbit-ai-generated-section:v1:9123bd8d8797eb6c820594101faae82df3c1e7e1894bae6c11114bfbf409fc5f --> **Owner invitations without the app address** (`docs/ADMIN_AUDIT_2026-11-16.md` BIZ-01). Current invitationResend and the setup-finish send plan reject an unusable ZELLA_APP_URL with 503 before changing state or sending an invitation. <!-- /coderabbit-ai-generated:v1 --> | Open | <!-- coderabbit-ai-generated:v1 --> <!-- coderabbit-ai-generated-section:v1:7c407862abe286bb2872c7e7bf19ce759aff5483cd9bb2bd5a75d6dd5933192c --> Verify production deployment and live ZELLA_APP_URL configuration, then confirm the deployed revision refuses before changing state or sending. These remain unresolved. <!-- /coderabbit-ai-generated:v1 --> |
@@ -560,7 +560,7 @@ most often needed:
   `sql/zella_erase_customer_lost_reason.sql`, stacked on PR #680, not applied. The same file makes `zella_set_lead_stage`
   refuse an erased customer (`CUSTOMER_ERASED`, found by review), so marking it lost again can't write a new reason
   back. Other free text erasure still leaves (listed in that pull request) waits for the owner's answer.
-- **5 Dec 2026, D-164 to D-200 (`docs/DECISIONS.md`, `docs/ARCHITECTURE.md` §23.1g):** the design rule is the current
+- **5 to 6 Dec 2026, D-164 to D-234 (`docs/DECISIONS.md`, `docs/ARCHITECTURE.md` §23.1g for 5 Dec, §23.1h for 6 Dec):** the design rule is the current
   `docs/DESIGN_SYSTEM.md` and mock-ups use the app's real components and shell; the CRM is designed per industry,
   approved as 28 mock-ups, after the admin dashboard; callbacks can't link to another business's call (composite
   key plus a writer check, built in #710, not applied); tenant isolation in every request, automation, job and webhook, tested
@@ -589,7 +589,56 @@ most often needed:
   automatic payment on), only D5 is retired; the hand edit of the call intelligence workflow that removed a model
   name is a one-time exception to AUT-6 (it has no source file yet; a follow-up adds one); "Send again" re-dates,
   counts and audits an invitation only after the final emails-on check passes; unpaid pay-as-you-go usage alone
-  never stops service, only an unpaid plan bill does.
+  never stops service, only not paying for the plan does; the paid renewal hour belongs to the new period (G-44, go-live
+  blocker); an uncollectible bill comes back through Pay to resume, with Contact support as a link (D-220); the default function grants fix and the entry-point
+  auth gaps join the small-PR queue; one Vapi assistant per business for outbound calls is held (G-45); while
+  paused for payment, a standalone add-on pack can't be bought (add-ons inside the resume checkout can), the payment alert offers Contact support, no customer text or
+  email goes out except opt-out and consent messages (social and review replies included), and the payment-stop
+  switch stays off until every CRM page is swept; while paused a standalone pack purchase and auto reload are refused, cancelling invitations, disconnecting
+  integrations and changing the fallback number stay allowed, and an earlier invitation can still be accepted (view
+  only); the Auto pay off dialog drops the early-bill line until D-138 is built; a paused business resumes through a
+  prepaid checkout on its billing page (all plans and add-ons, running total, resumes at once on the chosen plan,
+  a downgrade included), not by paying an invoice (D-217, updates D-210 and D-216); with automatic payment off the
+  early bill is that same checkout, offered from 7 days before renewal, with no separate plan bill (D-218); paying to
+  resume cancels the earlier failed charge, and an uncollectible bill comes back through the same checkout (D-219,
+  D-220); no sidebar, all navigation on top, the CRM too (D-221); two ways back from a pause: turning automatic
+  payment back on (the card is charged for the current plan straight away, D-153 confirmed 6 Dec; whether this also
+  cancels the earlier failed charge and Stripe's remaining retries, or otherwise prevents a second charge, is
+  unresolved (G-28, D-153 open)) or the Pay to resume checkout (D-217);
+  in Settings the category tabs stay in one row and a category's pages open in a dropdown
+  under the selected tab (D-222; the DESIGN_SYSTEM MA6 line changes in #683); the C10 email gets no separate text,
+  the payment stop's urgent alert covers it (D-223); the paused screens and the Settings dropdown are approved and the
+  dropdown applies to both apps (D-224, D-225); "no sidebar" means no second sidebar inside pages, each app keeps its
+  main menu (D-226); every visible change, words included, gets an owner-approved mock-up first (D-227); the fallback
+  number is required to send the owner invitation, for any owner invitation on a live business, and to go live (D-228);
+  export purge records may keep a null business_id after deletion, a written TEN-10 exception (D-229); a customer
+  erasure never stops a business export in progress, the export ends unready and its files are purged (D-230). Idea
+  only, not decided: a general "already running, continue or cancel?" pop-up (needs a mock-up first); staff work only
+  on items assigned to them personally (D-231); late details for an erased customer are thrown away (D-232); the
+  port-out PIN is never kept readable and the owner hands it to the new carrier, and number move consent counts only
+  after the stop (D-233, D-234, both applied unless the owner objects).
+- **6 to 7 Dec 2026, D-235 to D-255 (`docs/DECISIONS.md`, `docs/ARCHITECTURE.md` §23.1h, `docs/PRODUCT.md` §20):**
+  customers sharing a phone each get their own callback, and an unknown caller's requests combine only on the same
+  caller ID or a number staff typed in (D-235, D-236, D-239; #725), with a one-time backfill of old callbacks only on
+  the owner's approval at deploy (D-238); a lead form matching a customer on file makes a new lead for review, nobody is
+  contacted until staff confirm, its consent counts only then, staff call unless the owner is the only member, and a
+  Zella Voice admin may resolve through support with no opt-in or call (D-237, D-240, D-241, D-243, D-244, D-246, not
+  built; #726), with the owner's Version A staff words (D-248); a lead form is held (no details kept, no review,
+  consent or callback) when its typed details are blocked on every channel it would use or anyone matching has
+  do-not-contact, a partial opt-out keeps the review path, and with no current match the form skips only the blocked
+  channels and a blocked callback (D-254; #726); a callback skipped because calls are blocked tells staff "This
+  customer previously asked not to be called, so we have not called them." (D-255; #726); resolving an unknown
+  reminder replans for the booking's current time (D-242; #677);
+  every text carries the exact standard stop line, added at send time, and
+  template saves are never refused for it (D-245, D-250; #727); a merge never undoes an opt-out (D-247; #728); one vault
+  secret key for phone-derived hashes (D-249); language follows the customer, with no language setting and no
+  per-language templates (D-251; `AI-22` and `BIL-8` rewrites proposed for the owner's approval); only voices that
+  speak both English and Spanish are to be offered, with no business to move and the six one-language Cartesia voices
+  removed from the catalog in the D-253 follow-up (D-252); the pre-D-251 language setting (`sql/zella_admin_languages.sql`,
+  the plan `languages` limit, the plan step's languages field, the M24 email) is to retire (D-253) in a follow-up
+  pull request, screens only with an owner-approved mock-up (D-227). `sql/zella_admin_languages.sql` and
+  `sql/zella_plan_languages.sql` are applied, so retiring them needs a new migration with a tested rollback and the
+  owner's approval (`DB-5`, `DB-7`, `NN-4`); the other parts are not applied.
 - **One rule stops a Stripe-billed plan (D-63, D-123, D-137; G-02, G-24; built, not applied):**
   `sql/zella_check_renewals_stripe.sql` takes Stripe subscriptions out of the old daily `zella_check_renewals`; from then
   on their status changes only through Stripe's events, and service stops only through `zella_payment_stop`. Except:
@@ -687,9 +736,10 @@ most often needed:
   (the platform's 10) until the price list v11 is applied. Extra call lines are not counted. Built in
   `sql/zella_calls_at_same_time.sql` (branch `claude/calls-at-same-time-from-plan`), not applied; no admin screen yet.
 - **Final, 4 Dec 2026 (owner):** D-63 closed: when a business's plan payment fails, everything stops immediately, the AI
-  answering calls included; service resumes as soon as the current period's invoice is paid; data is never deleted for non-payment inside
+  answering calls included; service resumed when the current period's invoice was paid (replaced 5 to 6 Dec 2026 by the
+  two ways back, D-153 and D-217); data is never deleted for non-payment inside
   the export window. The owner chose this knowing it changes `BIL-6` and affects P1; `BIL-6` is changed in PR #214, and
-  the owner's merge of #214 is the written approval. Open for build: what callers hear while stopped (D-76). Apple and
+  the owner's merge of #214 is the written approval. What callers hear while stopped was decided 5 Dec 2026: the fallback number (D-76). Apple and
   Google are approved as sub-processors for sign-in (`PRV-8`, `docs/ARCHITECTURE.md` §39).
 - **Failed payment stop, R12a (#169 rebuild, 5 Dec 2026; built, not applied):** `sql/zella_payment_stop.sql` adds the
   live switch `payment_stop_live` (off), the one check `zella_payment_stop(business)` (past_due, paused_nonpayment or the old grace_period
@@ -971,7 +1021,8 @@ most often needed:
   Built on `claude/email-system` as `sql/zella_email_switch_on_cutoff.sql` (the switch-on moment recorded with the
   audited switch; the claim finishes older queued rows), not applied. The options not chosen: a send-by time per
   email (B) and a choice at switch-on (C).
-- **Paying from inside the CRM: "auto charge plus Pay now" (owner, 27 Nov 2026):** auto charge stays the default
+- **Paying from inside the CRM: "auto charge plus Pay now" (owner, 27 Nov 2026; for the plan itself replaced on 5 to 6 Dec
+  2026 by the Pay to resume checkout, D-217, D-218, D-153; Pay now stays for other open invoices):** auto charge stays the default
   (Stripe charges the saved card on the renewal date); Settings > Billing and subscription > Invoices and payments
   shows the renewal date and the card, Update card opens Stripe's Customer Portal (card update only), an open invoice
   can be paid now in Stripe's Payment Element on its own payment, the emailed Pay now link opens `/pay/invoice/<id>`
@@ -1009,10 +1060,10 @@ most often needed:
   `claude/glass-embedded-checkout` (`web/src/billing/GlassCheckout.jsx`, `billing-api`,
   `sql/zella_stripe_embedded_checkout.sql`).
 
-- **Call routing conflict, "refuse and alert" (owner, 27 Nov 2026; `docs/ARCHITECTURE.md` §23.1e, REQ-VOX-ISO-06,
+- **Call routing conflict, "refuse and alert" (owner, 27 Nov 2026; `docs/ARCHITECTURE.md` §23.1d, REQ-VOX-ISO-06,
   D-52):** a call whose number and Vapi phone ID point to different businesses goes to neither, is treated as a call
   for an unknown number with a neutral message, loads nothing about either business, and alerts Zella Voice admins.
-- **No card or bank details (owner, 27 Nov 2026; §23.1e, REQ-VOX-14, `AI-25`):** a platform rule businesses can't
+- **No card or bank details (owner, 27 Nov 2026; §23.1d, REQ-VOX-14, `AI-25`):** a platform rule businesses can't
   override: the receptionist never asks for, reads back or records card numbers, security codes or bank details, and
   stops a caller who starts to give them (secure payment link or a staff follow up).
 - **Business email address (owner, 27 Nov 2026; `docs/ARCHITECTURE.md` §14.4 and §23.1d, REQ-BEM-01 to REQ-BEM-26):**
@@ -1510,8 +1561,9 @@ most often needed:
   Each export also has its own file list, taken once, so files removed or added later never shift it.
 
 - **Spanish template versions aren't sent yet (Lane B review, 19 Nov 2026):** every sender asks zella_resolve_template
-  for en-US, so a Spanish version made on Messaging, Templates is kept but not used. How a send picks its language (the
-  business's language setting, or Spanish creation held back until then) is waiting on the owner; the page says so.
+  for en-US, so a Spanish version made on Messaging, Templates is kept but not used. Answered by the owner on 7 Dec
+  2026 (D-251): templates are not to be chosen per language and no business language setting is to be built; the system
+  is to follow the customer's language (not built yet). The page's "waiting on the owner" wording needs a mock-up before it changes (D-227).
 
 - **Held emails to businesses (Lane B, 16 Nov 2026):** an email held after 5 tries is released (back to queued, tries
   reset) or discarded by an admin with comms.manage and a reason. A discard ends as `failed`, which only a discard
@@ -1692,7 +1744,8 @@ applied or deployed.
 
 - **Write the owner's rule into the source of truth, or the build follows the old one (24 Nov 2026):** `docs/ARCHITECTURE.md` REQ-CRM-17 listed languages as editable by the owner, so the build followed it and Settings >
   Languages let owners change them, against the owner's rule that only Zella Voice admins do, within the plan. The rule
-  is now explicit in REQ-VOX-12, REQ-CRM-17, REQ-LC-09, the §17.1 plan features table and `AI-22`. When a rule is only
+  is now explicit in REQ-VOX-12, REQ-CRM-17, REQ-LC-09, the §17.1 plan features table and `AI-22`. (Replaced on 7 Dec
+  2026 by D-251: language follows the customer and there is no language setting; those places now say so.) When a rule is only
   in a conversation, add it to the documents in the same pull request.
 - **Check a migration against production, not only the test copy (15 Nov 2026):** before each apply, compare the
   fingerprint (md5 of `pg_get_functiondef`) of every function the file changes, in production and in the test copy.
