@@ -9,15 +9,38 @@
 set -u
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"; HERE="$REPO/tests/consent_tie_opt_out"
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}
-DB=${ZTEST_DB:-zcto_$$}; DB2="${DB}_cw"
+RID=$(printf '%s' "$$:$RANDOM:$(date +%s%N)" | md5sum | cut -c1-8)   # run-unique default names
+DB=${ZTEST_DB:-zcto_$RID}; DB2="${DB}_cw"
 . "$REPO/tests/lib/isolated_guard.sh"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB" || exit 1
 zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB2" || exit 1
 P=(psql -X -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1)
 M="$REPO/sql/zella_consent_tie_opt_out.sql"; R="$REPO/sql/rollback/zella_consent_tie_opt_out_rollback.sql"
 MC="$REPO/sql/zella_consent_tie_callbacks.sql"; RC="$REPO/sql/rollback/zella_consent_tie_callbacks_rollback.sql"
 fails=0; passes=0; ok() { echo "PASS $*"; passes=$((passes + 1)); }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }
-cleanup() { for d in "$DB" "$DB2"; do "${P[@]}" -d postgres -c "drop database if exists \"$d\" with (force)" > /dev/null 2>&1; done; }
-trap cleanup EXIT
+# this run's own databases (main's pattern, tests/security/run.sh; both specialists on #728): run-unique default names,
+# a production copy is built only onto a name that is absent or this run's own (same OID; tests/lib/build_live.sh drops
+# its target by name first), every copy's OID is recorded, and only a database with its recorded OID is ever dropped,
+# after its test or at exit. Another run's database under one of these names is refused and left as it is (QA-1)
+declare -A MADE=()
+dboid() { "${P[@]}" -d postgres -c "select oid from pg_database where datname = '$1'"; }
+blive() { # db: tests/lib/build_live.sh onto it, only when it is absent or this run's own; its new OID recorded
+  local o; o=$(dboid "$1") || { echo "FAIL could not read whether $1 exists" >&2; return 1; }
+  if [ -n "$o" ] && [ "$o" != "${MADE[$1]:-}" ]; then
+    echo "REFUSED: $1 already exists and is not a database this run made (OID $o); it is left as it is (use another ZTEST_DB)" >&2; exit 1
+  fi
+  "$REPO/tests/lib/build_live.sh" "$1"; local rc=$?
+  o=$(dboid "$1"); if [[ "$o" =~ ^[0-9]+$ ]]; then MADE[$1]=$o; else unset "MADE[$1]"; fi
+  return $rc
+}
+dropmade() { # db: dropped only while it is the very database this run made (its recorded OID)
+  local o; o=$(dboid "$1") || { echo "FAIL cleanup: whether $1 exists could not be read; drop it by this exact name if it is this run's" >&2; return 1; }
+  [ -n "$o" ] || { unset "MADE[$1]"; return 0; }
+  if [ "$o" != "${MADE[$1]:-}" ]; then echo "NOTE cleanup: $1 is not a database this run made (OID $o); left as it is" >&2; unset "MADE[$1]"; return 0; fi
+  "${P[@]}" -d postgres -c "set client_min_messages = warning" -c "drop database \"$1\" with (force)" > /dev/null \
+    || { echo "FAIL cleanup: $1 could not be dropped; drop it by this exact name" >&2; return 1; }
+  unset "MADE[$1]"
+}
+trap 'rc=$?; for d in "${!MADE[@]}"; do dropmade "$d" || rc=1; done; exit $rc' EXIT
 err() { "${P[@]}" -d "$1" -f "$2" 2>&1 | sed -nE 's/^.*ERROR: +([A-Z_]+):.*/\1/p; t; s/^.*ERROR: .*/ERROR/p' | head -1; }
 msg() { "${P[@]}" -d "$1" -f "$2" 2>&1 | sed -nE 's/^.*ERROR: +//p' | head -1; }
 q() { "${P[@]}" -d "$1" -c "$2" 2>&1 | tail -1; }
@@ -28,7 +51,7 @@ F3="'public.zella_can_contact(uuid,uuid,text,text)'::regprocedure, 'public.zella
 FC="'public.zella_claim_callbacks(integer)'::regprocedure"
 
 # --- sql/zella_consent_tie_opt_out.sql on production's state
-"$REPO/tests/lib/build_live.sh" "$DB" > /dev/null || { echo "FAIL build"; exit 1; }
+blive "$DB" > /dev/null || { echo "FAIL build"; exit 1; }
 # it needs sql/zella_merge_ledger.sql (shared with #726): before that, it refuses, naming it, and changes nothing
 l0=$(fp "$DB")
 [ "$("${P[@]}" -d "$DB" -f "$M" 2>&1 | sed -nE 's/^.*ERROR: +//p' | head -1)" = "VERSION_MISMATCH: apply sql/zella_merge_ledger.sql first" ] && [ "$(fp "$DB")" = "$l0" ] \
@@ -66,7 +89,7 @@ case "$(behavior "$DB" behavior.sql)" in *FAILED*) ok "after the rollback the fi
 [ "$(err "$DB" "$M")" = "" ] && [ "$(fp "$DB")" = "$after" ] && ok "applies again after the rollback" || bad "reapply"
 
 # --- sql/zella_consent_tie_callbacks.sql after the messaging safety order (docs/admin/DEPLOY_ORDER.md steps 1 to 3)
-"$REPO/tests/lib/build_live.sh" "$DB2" > /dev/null && [ "$(err "$DB2" "$REPO/sql/zella_merge_ledger.sql")" = "" ] || { echo "FAIL build"; exit 1; }
+blive "$DB2" > /dev/null && [ "$(err "$DB2" "$REPO/sql/zella_merge_ledger.sql")" = "" ] || { echo "FAIL build"; exit 1; }
 for f in zella_customer_timezone zella_reminder_times zella_usage_month zella_admin_access_safety zella_live_switches; do
   [ "$(err "$DB2" "$REPO/sql/$f.sql")" = "" ] || bad "apply sql/$f.sql"
 done
@@ -115,6 +138,27 @@ s7=$(q "$DB2" "$state6"); "${P[@]}" -d "$DB2" -c "drop function public.zt_uses_c
   && [ "$(q "$DB2" "select md5(pg_get_functiondef('public.zella_merge_customers(uuid,uuid,uuid)'::regprocedure))")" = 9b47e868a406369c17e50877fb7e96aa ] \
   && ok "the rollback refuses while any function still calls zella_consent_latest (a merge changed by hand, another function), and changes nothing" \
   || bad "rollback with a caller of zella_consent_latest left: [$(grep -m1 -E 'ERROR|ROLLBACK' <<< "$o6")] [$(grep -m1 -E 'ERROR|ROLLBACK' <<< "$o7")] [$s6] [$s7]"
+# any spelling of a call, and any mention (both specialists on #728, B1): a space before the bracket, a quoted
+# identifier, upper case and a comment-only mention are all refused (case-insensitive, whole word, on every function's
+# source; a comment-only mention fails safe), and a BEGIN ATOMIC function that uses it (no source text; a dependency)
+# makes the rollback refuse with ROLLBACK_DRIFT instead of a raw error. Each changes nothing
+B1=(
+  "zt_cl_space|create function public.zt_cl_space() returns bigint language sql as \$f\$ select count(*) from public.zella_consent_latest (null, null, null, null, null, null) \$f\$"
+  "zt_cl_quoted|create function public.zt_cl_quoted() returns bigint language sql as \$f\$ select count(*) from public.\"zella_consent_latest\"(null, null, null, null, null, null) \$f\$"
+  "zt_cl_upper|create function public.zt_cl_upper() returns bigint language sql as \$f\$ SELECT COUNT(*) FROM PUBLIC.ZELLA_CONSENT_LATEST(NULL, NULL, NULL, NULL, NULL, NULL) \$f\$"
+  "zt_cl_comment|create function public.zt_cl_comment() returns integer language sql as \$f\$ select 1 /* zella_consent_latest is mentioned here, never called */ \$f\$"
+  "zt_cl_atomic|create function public.zt_cl_atomic() returns bigint language sql begin atomic select count(*) from public.zella_consent_latest(null::uuid, null::uuid, null::text, null::text, null::text, null::text); end"
+)
+for c in "${B1[@]}"; do
+  n=${c%%|*}; def=${c#*|}
+  s8=$(q "$DB2" "$state6")
+  "${P[@]}" -d "$DB2" -c "$def" > /dev/null || { bad "could not create $n"; continue; }
+  o8=$("${P[@]}" -d "$DB2" -f "$R" 2>&1)
+  s9=$(q "$DB2" "$state6")
+  "${P[@]}" -d "$DB2" -c "drop function if exists public.$n()" > /dev/null 2>&1
+  [[ "$o8" == *ROLLBACK_DRIFT*"$n"* ]] && [ "$s9" = "$s8" ] && ok "the rollback refuses while $n mentions or depends on zella_consent_latest (ROLLBACK_DRIFT), and changes nothing" \
+    || bad "rollback with $n: [$(grep -m1 -E 'ERROR|ROLLBACK' <<< "$o8")] [$s8] [$s9]"
+done
 loose=$(q "$DB2" "select coalesce(string_agg(distinct p.proname, ' '), '') from pg_proc p, regexp_matches(pg_get_functiondef(p.oid), '(\\w+\\.)?recorded_at desc(,\\s*\\((\\w+\\.)?status = ''opted_out''\\) desc)?', 'g') m
   where p.pronamespace = 'public'::regnamespace and p.prosrc ilike '%contact_consents%' and m[2] is null")
 [ -z "$loose" ] && ok "every latest-consent lookup orders an opt-out first at the same moment (zella_can_contact, the claim, unsubscribe, admin lookup, merge)" || bad "lookups without the tie rule: $loose"
@@ -138,15 +182,15 @@ cast=$(q "$DB2" "select coalesce(string_agg(p.proname, ' ' order by p.proname), 
 # and on production's state too, with only this file and the merge file (backend review on #728): the rule can't wait
 # for the messaging safety order, so production's zella_claim_callbacks carries it as well
 DB3="${DB}_prod"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB3" || exit 1
-"${P[@]}" -d postgres -c "drop database if exists \"$DB3\" with (force)" > /dev/null 2>&1
-if "$REPO/tests/lib/build_live.sh" "$DB3" > /dev/null && [ "$(err "$DB3" "$REPO/sql/zella_merge_ledger.sql")" = "" ] && [ "$(err "$DB3" "$M")" = "" ] && [ "$(err "$DB3" "$REPO/sql/zella_merge_keeps_opt_out.sql")" = "" ]; then
+dropmade "$DB3"
+if blive "$DB3" > /dev/null && [ "$(err "$DB3" "$REPO/sql/zella_merge_ledger.sql")" = "" ] && [ "$(err "$DB3" "$M")" = "" ] && [ "$(err "$DB3" "$REPO/sql/zella_merge_keeps_opt_out.sql")" = "" ]; then
   early3=$(q "$DB3" "select coalesce(string_agg(p.proname, ' ' order by p.proname), '') from pg_proc p
     where p.pronamespace = 'public'::regnamespace and p.prosrc ilike '%contact_consents%'
       and (select count(*) from regexp_matches(pg_get_functiondef(p.oid), 'recorded_at desc', 'g'))
         > (select count(*) from regexp_matches(pg_get_functiondef(p.oid), 'status = ''opted_out'' or \\((\\w+\\.)?recorded_at <= clock_timestamp\\(\\) and not coalesce\\((\\w+\\.)?recorded_at > public\\.zella_merge_marker_time\\([a-z_.]+, (\\w+\\.)?evidence\\), false\\)\\)', 'g'))")
   [ -z "$early3" ] && ok "on production's state with this file and the merge file, every latest-consent lookup carries the whole rule (zella_claim_callbacks included)" || bad "on production's state, lookups without the whole rule: $early3"
 else bad "production copy with the tie and merge files"; fi
-"${P[@]}" -d postgres -c "drop database if exists \"$DB3\" with (force)" > /dev/null 2>&1
+dropmade "$DB3"
 # and none mixes purposes (CodeAnt P1 on #728): every statement that picks a latest consent names the purpose it reads
 mixed=$(q "$DB2" "select coalesce(string_agg(distinct p.proname, ' '), '') from pg_proc p
   cross join lateral regexp_matches(pg_get_functiondef(p.oid), '(from (?:public\\.)?contact_consents[^;]*?recorded_at desc)', 'g') as m(c)
@@ -159,7 +203,7 @@ for f in behavior.sql callbacks.sql; do case "$(behavior "$DB2" $f)" in "ALL PAS
 # restores what it found; the callbacks file then changes nothing, and its rollback leaves this file's edit alone
 CL="'public.zella_claim_callbacks(integer)'::regprocedure"; cl() { q "$1" "select md5(pg_get_functiondef($CL))"; }
 DB4="${DB}_ord"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB4" || exit 1
-fresh4() { "${P[@]}" -d postgres -c "drop database if exists \"$DB4\" with (force)" > /dev/null 2>&1; "$REPO/tests/lib/build_live.sh" "$DB4" > /dev/null && [ "$(err "$DB4" "$REPO/sql/zella_merge_ledger.sql")" = "" ]; }
+fresh4() { dropmade "$DB4"; blive "$DB4" > /dev/null && [ "$(err "$DB4" "$REPO/sql/zella_merge_ledger.sql")" = "" ]; }
 safety4() { local f; for f in zella_customer_timezone zella_reminder_times zella_usage_month zella_admin_access_safety zella_live_switches $1; do [ "$(err "$DB4" "$REPO/sql/$f.sql")" = "" ] || return 1; done; }
 # production's version: the rule, and back exactly
 fresh4; o0=$(fp "$DB4")
@@ -191,15 +235,15 @@ safety4x() { local f; for f in zella_customer_timezone zella_reminder_times zell
 safety4x; o4=$(fp "$DB4")
 [ "$(err "$DB4" "$REPO/sql/zella_live_switches.sql")" != "" ] && [ "$(fp "$DB4")" = "$o4" ] \
   && ok "after this file, live switches refuses, changing nothing (the messaging safety files go first)" || bad "live switches after this file: $(err "$DB4" "$REPO/sql/zella_live_switches.sql")"
-"${P[@]}" -d postgres -c "drop database if exists \"$DB4\" with (force)" > /dev/null 2>&1
+dropmade "$DB4"
 # sql/zella_merge_ledger.sql's unique key on customers (the backend specialist on #728; REL-1, SCL-4): an index the owner
 # prebuilt CONCURRENTLY is taken over with no second build; an index under that name that isn't exactly the key stops
 # the file (VERSION_MISMATCH); a lock it can't get within 2 seconds stops it (lock_timeout); each changes nothing.
 # Without a prebuilt index it builds the key itself (every other copy here)
 KL="$REPO/sql/zella_merge_ledger.sql"; KLR="$REPO/sql/rollback/zella_merge_ledger_rollback.sql"
 KV="${DB}_lk"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$KV" || exit 1
-"${P[@]}" -d postgres -c "drop database if exists \"$KV\" with (force)" > /dev/null 2>&1
-if "${REPO}/tests/lib/build_live.sh" "$KV" > /dev/null; then
+dropmade "$KV"
+if blive "$KV" > /dev/null; then
   "${P[@]}" -d "$KV" -c "create unique index concurrently customers_business_id_id_key on public.customers (business_id, id)" > /dev/null
   io=$(q "$KV" "select to_regclass('public.customers_business_id_id_key')::oid")
   [ "$(err "$KV" "$KL")" = "" ] && [ "$(q "$KV" "select conindid from pg_constraint where conrelid = 'public.customers'::regclass and conname = 'customers_business_id_id_key'")" = "$io" ] \
@@ -215,6 +259,6 @@ if "${REPO}/tests/lib/build_live.sh" "$KV" > /dev/null; then
   [ "$ke" = "lock timeout" ] && [ "$kt" -le 3500 ] && [ "$(fp "$KV")" = "$kd" ] \
     && ok "while a session holds customers, the ledger file stops after its 2 second lock timeout ($kt ms), changing nothing" || bad "key lock timeout: [$ke] ${kt} ms"
 else bad "build of the key copy"; fi
-"${P[@]}" -d postgres -c "drop database if exists \"$KV\" with (force)" > /dev/null
+dropmade "$KV"
 
 echo "$passes passed, $fails failed"; [ "$fails" = 0 ]

@@ -1558,7 +1558,12 @@ functions' definitions before (the archive keeps them too) and proof after.
    and so does its rollback (that file's rollback restores it). Its rollback comes before contact window's (which
    refuses while it is applied).
 3. Rollbacks: `sql/rollback/zella_consent_tie_callbacks_rollback.sql` and
-   `sql/rollback/zella_consent_tie_opt_out_rollback.sql` (exact; refuse `ROLLBACK_DRIFT` on change).
+   `sql/rollback/zella_consent_tie_opt_out_rollback.sql` (exact; refuse `ROLLBACK_DRIFT` on change). The second never
+   drops `zella_consent_latest` while any function's source mentions it (case-insensitive, whole word, comments too:
+   fail safe) or anything depends on it (`pg_depend`: a BEGIN ATOMIC function, a view); it refuses, naming them, and
+   changes nothing (both specialists on #728). With #726 (`sql/zella_form_lead_match.sql`, merged to main) applied,
+   its `zella_form_consent_confirm_trg` mentions the helper in a comment, so roll back #726's file first, then this
+   one (rehearsed on an isolated copy). Known limit: a call built at run time from fragments of the name is not found.
 4. #726's form lead functions carry the same rule in their own file; its confirm trigger keeps its own copy of `zella_consent_latest`'s customer reading. Whichever of #726 and #728 merges second replaces that copy with `zella_consent_latest` in a follow-up file (ARC-7). Postgres 17: apply once on an isolated 17 copy
    before the deploy window (never production).
 

@@ -2,7 +2,12 @@
 -- zella_admin_contact_lookup go back to the definitions that file found (from zella_function_archive), and so does
 -- zella_claim_callbacks when that file edited it (production's or contact window's version), and
 -- zella_consent_latest is dropped (sql/rollback/zella_merge_keeps_opt_out_rollback.sql first: the merge uses it; refused,
--- ROLLBACK_DRIFT naming them, while any function's source still calls it, whatever its version). After it, a tie
+-- ROLLBACK_DRIFT naming them, while any function's source still mentions it, whatever its version, or anything depends
+-- on it). The source check is case-insensitive and whole-word (\mzella_consent_latest\M), so a space before the bracket,
+-- a quoted identifier and upper case are all found; a mention only in a comment is refused too (fail safe: remove or
+-- roll back that function first). Dependants the catalog records (a BEGIN ATOMIC function, a view) are refused by name
+-- from pg_depend, never left to a raw error. Known limit: a call built at run time from fragments of the name (dynamic
+-- SQL such as 'zella_consent' || '_latest') is not found by either check. After it, a tie
 -- between an opt-in and an opt-out is again left to chance in those lookups (the gap that file closed).
 -- zella_evidence_time, zella_merge_marker_time and the merge ledger belong to sql/zella_merge_ledger.sql (shared with
 -- #726) and stay; its own rollback, run after this one, removes them.
@@ -33,14 +38,19 @@ begin
   -- zella_consent_latest is dropped below: never while any other function still calls it, whatever that function's
   -- version (CodeAnt on #728): read from every function's source text, not from known hashes. The four this rollback
   -- restores are left out here (they are checked again, with everything else, right before the drop)
-  select string_agg(p.oid::regprocedure::text, ', ' order by p.oid::regprocedure::text) into v_callers
-    from pg_catalog.pg_proc p
-   where position('zella_consent_latest(' in p.prosrc) > 0
-     and p.oid <> coalesce(to_regprocedure(h), 0)
-     and p.oid not in (select to_regprocedure(x ->> 'sig') from jsonb_array_elements(v) x where to_regprocedure(x ->> 'sig') is not null)
-     and p.oid <> coalesce(to_regprocedure(cs), 0);
+  select string_agg(c, ', ' order by c) into v_callers from (
+    select p.oid::regprocedure::text c
+      from pg_catalog.pg_proc p
+     where p.prosrc ~* '\mzella_consent_latest\M'
+       and p.oid <> coalesce(to_regprocedure(h), 0)
+       and p.oid not in (select to_regprocedure(x ->> 'sig') from jsonb_array_elements(v) x where to_regprocedure(x ->> 'sig') is not null)
+       and p.oid <> coalesce(to_regprocedure(cs), 0)
+    union
+    select pg_catalog.pg_describe_object(d.classid, d.objid, d.objsubid)
+      from pg_catalog.pg_depend d
+     where d.refclassid = 'pg_catalog.pg_proc'::regclass and d.refobjid = coalesce(to_regprocedure(h), 0) and d.deptype in ('n', 'a')) x;
   if v_callers is not null then
-    raise exception 'ROLLBACK_DRIFT: these still call zella_consent_latest: %. Roll them back first (sql/zella_merge_keeps_opt_out.sql''s rollback for the merge; roll back sql/zella_merge_keeps_opt_out.sql first). Nothing was changed.', v_callers;
+    raise exception 'ROLLBACK_DRIFT: these still mention or depend on zella_consent_latest: %. Roll them back first (sql/zella_merge_keeps_opt_out.sql''s rollback for the merge; roll back sql/zella_merge_keeps_opt_out.sql first). Nothing was changed.', v_callers;
   end if;
   for r in select * from jsonb_array_elements(v) loop
     s := r ->> 'sig';
@@ -68,10 +78,13 @@ begin
   if ca.definition is not null and md5(pg_get_functiondef(to_regprocedure(cs))) <> ca.definition_md5 then
     raise exception 'ROLLBACK_DRIFT: zella_claim_callbacks was not restored to the version the file found';
   end if;
-  select string_agg(p.oid::regprocedure::text, ', ' order by p.oid::regprocedure::text) into v_callers
-    from pg_catalog.pg_proc p where position('zella_consent_latest(' in p.prosrc) > 0 and p.oid <> to_regprocedure(h);
+  select string_agg(c, ', ' order by c) into v_callers from (
+    select p.oid::regprocedure::text c from pg_catalog.pg_proc p where p.prosrc ~* '\mzella_consent_latest\M' and p.oid <> to_regprocedure(h)
+    union
+    select pg_catalog.pg_describe_object(d.classid, d.objid, d.objsubid) from pg_catalog.pg_depend d
+     where d.refclassid = 'pg_catalog.pg_proc'::regclass and d.refobjid = to_regprocedure(h) and d.deptype in ('n', 'a')) x;
   if v_callers is not null then
-    raise exception 'ROLLBACK_DRIFT: these still call zella_consent_latest after the restore: %. Nothing was changed.', v_callers;
+    raise exception 'ROLLBACK_DRIFT: these still mention or depend on zella_consent_latest after the restore: %. Nothing was changed.', v_callers;
   end if;
   execute 'drop function ' || h;
   if to_regprocedure(h) is not null then raise exception 'ROLLBACK_DRIFT: zella_consent_latest was not dropped'; end if;
