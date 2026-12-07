@@ -244,7 +244,7 @@ rollback_file() { # file log
   PGOPTIONS='-c default_transaction_isolation=read\ committed' "$REPO/sql/rollback/run.sh" "$1" -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d "$WORK" -q > "$2" 2>&1
 }
 err() { local e; e=$(grep -m1 -E 'ERROR|FATAL|refused' "$1" | sed -E 's/^psql:[^:]*:([0-9]+): /line \1: /'); echo "${e:-no error text (exit code only)}"; }
-# rows() out: one line per table: its number of rows and an md5 of its rows (CodeAnt P1 on #284: a run that changes
+# rows() out: one line per table, and per populated materialized view (CodeAnt P2 on #284): its number of rows and an md5 of its rows (CodeAnt P1 on #284: a run that changes
 # values, not only one that adds or removes rows, is seen). The rows are read in the order of their text, so the md5
 # never depends on how they are stored. Volatile columns are left out, by this allow-list only: identity columns, and
 # columns whose default is a clock (now(), current_timestamp, clock_timestamp(), statement_timestamp(),
@@ -268,7 +268,7 @@ rows() {
                         where a.attrelid = c.oid and a.attnum > 0 and not a.attisdropped and $keep),
                       'null::text as none') cols
         from pg_class c join pg_namespace n on n.oid = c.relnamespace
-       where c.relkind in ('r', 'p') and n.nspname !~ '^pg_' and n.nspname <> 'information_schema')
+       where (c.relkind in ('r', 'p') or (c.relkind = 'm' and c.relispopulated)) and n.nspname !~ '^pg_' and n.nspname <> 'information_schema')
     select nspname || '.' || relname || '|' || (xpath('/row/c/text()', x))[1]::text || '|' || (xpath('/row/m/text()', x))[1]::text
       from t, lateral query_to_xml(format('select count(*) as c, md5(coalesce(string_agg(r::text, chr(10) order by r::text), '''')) as m from (select %s from %I.%I) r', cols, nspname, relname), false, true, '') x
     union all
@@ -352,6 +352,20 @@ security() { # out [where]: the suite on copies of $WORK; the failing test names
   if [ $rc -eq 0 ] && ! grep -q '^PASS ' "$1"; then
     echo "no result (exit 0): the suite ran no test" > "$1.noresult"
     fail "security suite on $2: $(cat "$1.noresult")"
+  fi
+  # a result needs the suite's completion marker, counting every test beside it (CodeAnt P2 on #284): a suite that
+  # printed a FAIL and then stopped (no marker), or went through fewer tests than it holds, gave no result to compare
+  if [ ! -f "$1.noresult" ]; then
+    local want mark
+    want=$(ls "$(dirname "$SUITE")"/*_test.sql 2> /dev/null | wc -l)
+    mark=$(grep -E '^SECURITY SUITE COMPLETE: ran=[0-9]+ of=[0-9]+$' "$1" | tail -1)
+    if [ -z "$mark" ]; then
+      echo "no result (exit $rc): the suite printed no completion marker, so it stopped part way" > "$1.noresult"
+      fail "security suite on $2: $(cat "$1.noresult")"
+    elif [ "$mark" != "SECURITY SUITE COMPLETE: ran=$want of=$want" ]; then
+      echo "no result (exit $rc): the suite's completion marker ($mark) does not count its $want tests" > "$1.noresult"
+      fail "security suite on $2: $(cat "$1.noresult")"
+    fi
   fi
 }
 [ "$SECURITY" = 1 ] && security "$TMP/security_base" "the base"

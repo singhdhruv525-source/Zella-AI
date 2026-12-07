@@ -531,6 +531,26 @@ if [ "$CODE" = 1 ] && has "FAIL zrrfx_kdf_b: rollback not exact" && has "    mis
   ok "keeps: a kept table's foreign key and policy dropped by its rollback are reported, even when the apply re-adds them behind a guard"
 else bad "keeps: a dropped kept foreign key or policy passed (exit $CODE)"; show kept_dropped_fk; fi
 cleaned "kept foreign key dropped"
+# the security suite's completion marker (CodeAnt P2 on #284): a suite that prints one FAIL and stops early, or whose
+# marker counts fewer tests than it holds, is no result and fails the rehearsal
+for c in security_aborted security_short; do
+  ZRR_SQL="$HERE/fixtures/clean/migrations" ZRR_ORDER="$HERE/fixtures/clean/order.txt" ZRR_BEFORE_BASELINE="$HERE/fixtures/clean/before-baseline.txt" ZRR_BASE=empty \
+    ZRR_SECURITY_SUITE="$HERE/fixtures/$c/suite.sh" "$HERE/run.sh" > "$OUT" 2>&1; CODE=$?
+  want="printed no completion marker"; [ $c = security_short ] && want="does not count its 2 tests"
+  if [ "$CODE" = 1 ] && has "FAIL security suite on the base: no result" && has "$want" && ! has "RESULT: PASSED"; then
+    ok "security: $c (a suite that stops part way, or miscounts its tests) fails the rehearsal as no result"
+  else bad "security: $c was taken as a result (exit $CODE)"; show $c; fi
+  cleaned "$c"
+done
+# the real suite ends with the marker (read without running it: its last lines)
+grep -q 'echo "SECURITY SUITE COMPLETE: ran=$SEC_RAN of=$SEC_TOTAL"' "$REPO/tests/security/run.sh" \
+  && ok "security: tests/security/run.sh prints its completion marker after its last test" || bad "security: tests/security/run.sh has no completion marker"
+# materialized views' rows are compared (CodeAnt P2 on #284): a second run that changes only a view's contents is reported
+rehearse matview_rows --keep-going
+if [ "$CODE" = 1 ] && has "FAIL zrrfx_mvrows: second run (DB-2) changed the rows:" && has "public.zrrfx_mvrows|1|"; then
+  ok "rows: a second run that changes only a materialized view's contents is reported"
+else bad "rows: a materialized view's changed contents passed (exit $CODE)"; show matview_rows; fi
+cleaned "materialized view rows"
 # the Supabase roles' comments (a lines): never changed by a test (they are server wide, conduct 19), so the read is
 # checked read only: each role's line carries the md5 of its comment, or nothing when it has none
 ROLEC=$(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -d postgres -f "$HERE/schema.sql" 2>/dev/null | grep -E '^a\|[a-z_]+\|super=' | sed -E 's/^a\|([a-z_]+)\|.*\|comment=([0-9a-f]*)$/\1=\2/' | LC_ALL=C sort | tr '\n' ' ')
