@@ -93,4 +93,20 @@ for f in $(grep -rl 'build_live.sh' "$REAL_REPO/tests" "$REAL_REPO/sql" --includ
 done
 [ -z "$unexp" ] && ok "every script with its own database list exports it before it calls build_live.sh" || bad "ZELLA_OWN_DBS not exported before build_live.sh in:$unexp"
 
-echo "$((10 - fails)) passed, $fails failed"; [ "$fails" = 0 ]
+# a cleanup that fails is never silent and always fails the run (CodeAnt and the backend specialist on #288; conduct
+# 39): every EXIT trap that calls zella_own_db_cleanup shows its output and exits non-zero when it fails. Checked on
+# every script, and run for tests/tenant_isolation/run.sh's own trap with a lookup that fails
+loud=""
+for f in $(grep -rl "trap .*zella_own_db_cleanup" "$REAL_REPO/tests" "$REAL_REPO/sql" --include=*.sh); do
+  [ "$f" = "$REAL_REPO/tests/lib/helpers_test.sh" ] && continue   # this check's own text
+  t=$(grep -m1 "trap .*zella_own_db_cleanup" "$f")
+  if [[ "$t" == *"zella_own_db_cleanup"*"/dev/null"* ]] || ! [[ "$t" == *"zella_own_db_cleanup \"\$ZPG_HOST\" \"\$ZPG_PORT\" ||"*"exit 1"* ]]; then loud="$loud ${f#$REAL_REPO/}"; fi
+done
+[ -z "$loud" ] && ok "every cleanup trap shows a failed cleanup and exits non-zero" || bad "cleanup traps that hide a failure or keep a zero exit:$loud"
+tr=$(grep -m1 "^trap .*zella_own_db_cleanup" "$REAL_REPO/tests/tenant_isolation/run.sh")
+printf 'zc5ti 12345\n' > "$T/own2"; : > "$STUB_LOG"
+out=$(ZELLA_OWN_DBS="$T/own2" STUB_FAIL="select oid || '|'" TRAPLINE="$tr" bash -c '. "$0"; eval "$TRAPLINE"; exit 0' "$REAL_REPO/tests/lib/isolated_guard.sh" 2>&1); code=$?
+[ "$code" != 0 ] && [[ "$out" == *"FAIL cleanup"* ]] && ok "tests/tenant_isolation/run.sh's cleanup trap shows a failed cleanup and exits non-zero" \
+  || bad "tenant_isolation cleanup trap: exit $code; [$out]"
+
+echo "$((12 - fails)) passed, $fails failed"; [ "$fails" = 0 ]
