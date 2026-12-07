@@ -61,7 +61,7 @@ begin
   v_extra_applied := n_w_applied = jsonb_array_length(w)
     and md5(coalesce(pg_get_functiondef(to_regprocedure('public.zella_customer_resolve_merged(uuid,uuid)')), '')) = '28a7d3336270539af0bf2b08262b1ad2'
     and md5(coalesce(pg_get_functiondef(to_regprocedure('public.zella_customer_lock_final(uuid,uuid)')), '')) = '731114ac61433dd47bda4accb6449937'
-    and md5(coalesce(pg_get_functiondef(to_regprocedure('public.zella_consent_customer_guard()')), '')) = '873e36a7dac3c989ddb4d7f9001a87af'
+    and md5(coalesce(pg_get_functiondef(to_regprocedure('public.zella_consent_customer_guard()')), '')) = '25e663b52626e300752b2b71715a5f5f'
     and md5(coalesce(pg_get_functiondef(to_regprocedure('public.zella_merged_flag_carry()')), '')) = 'c63806d13c9022b6053cfadfb946b434'
     and md5(coalesce(pg_get_functiondef(to_regprocedure('public.zella_customer_merged_away(jsonb)')), '')) = 'd35b1e937b26f9c5f1d88e6068ea86a9'
     and exists (select 1 from pg_trigger where tgrelid = 'public.contact_consents'::regclass and tgname = 'zella_consent_customer_guard' and tgenabled = 'O'

@@ -76,11 +76,14 @@
 --   through zella_customer_lock_final and then reads the customer in a statement of its own (as the merge left it,
 --   phone and email included), so a do-not-contact flag set or cleared with a merged-away id, and its opt-out rows,
 --   reach the kept customer, even while the merge is still running; an unsubscribe reply by email
---   (zella_receive_inbound_email) suppresses the kept customer's email the same way (CodeAnt P2 on #728). A row the
---   guard redirects is dated no earlier than the end of its wait (its arrival time kept as received_at), so a START
---   sent during the merge is newer than the merge's carried opt-out and wins (backend review on #728; tested). Only a
---   write that raced the merge is re-dated: dated before the merge time and in a transaction begun before it; any
---   other write through a merged-away id keeps its own date, a backdated one included (tenant review on #728; tested).
+--   (zella_receive_inbound_email) suppresses the kept customer's email the same way (CodeAnt P2 on #728). A new row
+--   that raced a merge which touched its customer is dated no earlier than the end of its wait (its arrival time kept
+--   as received_at), so a START sent during the merge is newer than the merge's carried opt-out and wins, whether it
+--   gave the dropped record's id or the kept one's (backend review and CodeAnt P1 on #728, owner ruling; tested). Raced
+--   means: the latest merge along its chain, or into the kept customer (read from the rows that merge left on it: the
+--   merge time on moved rows, and the carried opt-outs dated at it), is later than the row's date, and the row's
+--   transaction began before that merge time. Any other write keeps its own date, a backdated one included, with
+--   either id (tenant review on #728; tested); the merge's own move of rows is never re-dated.
 --   The archived record's merged_at is that same merge time, the carried opt-outs' date.
 -- NEEDS: sql/zella_consent_tie_opt_out.sql first (zella_consent_latest); before it, VERSION_MISMATCH naming it.
 -- VERSION GUARD (DB-3; main's versions only, conduct 20): zella_merge_customers production's (08ab5747), edited by exact
@@ -234,7 +237,7 @@ end $$;
 -- do-not-contact flag for a given customer id uses (ARC-7; CodeAnt P2 on #728)
 do $$ begin
   if (to_regprocedure('public.zella_consent_customer_guard()') is not null
-      and md5(pg_get_functiondef(to_regprocedure('public.zella_consent_customer_guard()'))) <> '873e36a7dac3c989ddb4d7f9001a87af')
+      and md5(pg_get_functiondef(to_regprocedure('public.zella_consent_customer_guard()'))) <> '25e663b52626e300752b2b71715a5f5f')
      or (to_regprocedure('public.zella_customer_resolve_merged(uuid,uuid)') is not null
       and md5(pg_get_functiondef(to_regprocedure('public.zella_customer_resolve_merged(uuid,uuid)'))) <> '28a7d3336270539af0bf2b08262b1ad2')
      or (to_regprocedure('public.zella_customer_lock_final(uuid,uuid)') is not null
@@ -321,10 +324,7 @@ begin
   if v_target is distinct from new.customer_id then
     new.evidence := coalesce(new.evidence, '{}'::jsonb) || jsonb_build_object('redirected_from_merged', new.customer_id);
     -- the latest merge along the way from the given record to the kept one (its merge time: the merge's carried
-    -- opt-outs are dated at it). A write that raced that merge (its transaction began before the merge time, and it is
-    -- dated before it) goes to the kept customer dated no earlier than the end of its wait, so a START sent during the
-    -- merge is newer than the carried opt-out (backend review on #728, NN-8), with the time it arrived kept in its
-    -- evidence (received_at). Any other write keeps its own date, a backdated one included (tenant review on #728)
+    -- opt-outs are dated at it)
     v := new.customer_id;
     while v is distinct from v_target and n < 100 loop
       select x.metadata into c from public.customers x where x.id = v and x.business_id = new.business_id;
@@ -332,12 +332,28 @@ begin
       v_merge_at := greatest(v_merge_at, (c.metadata ->> 'merged_at')::timestamptz);
       v := (c.metadata ->> 'merged_into')::uuid; n := n + 1;
     end loop;
-    if v_merge_at is not null and new.recorded_at < v_merge_at and now() < v_merge_at then
-      new.evidence := new.evidence || jsonb_build_object('received_at', new.recorded_at);
-      new.recorded_at := greatest(new.recorded_at, clock_timestamp());
-    end if;
-    new.customer_id := v_target;
   end if;
+  -- and the latest merge into the kept customer itself, whatever id the write gave (CodeAnt P1 on #728, owner ruling):
+  -- read from the rows such a merge leaves on it, through its consent index (business, customer), never a scan of the
+  -- business's customers: the merge time a merged row carries (merged_at) and the carried opt-outs dated at it. A
+  -- merge that left no row on it left nothing a write could lose to. Only for a new row: the merge's own move of
+  -- rows (an update of customer_id) is never re-dated
+  if tg_op = 'INSERT' and v_target is not null then
+    v_merge_at := greatest(v_merge_at, (select max(greatest((k.evidence ->> 'merged_at')::timestamptz,
+                                                            case when k.evidence ? 'carried_by_merge' then k.recorded_at end))
+                                           from public.contact_consents k
+                                          where k.business_id = new.business_id and k.customer_id = v_target
+                                            and (k.evidence ? 'merged_at' or k.evidence ? 'carried_by_merge')));
+  end if;
+  -- a write that raced that merge (its transaction began before the merge time, and it is dated before it) is dated no
+  -- earlier than the end of its wait, so a START sent during the merge, with the dropped record's id or the kept one's,
+  -- is newer than the carried opt-out (backend review and CodeAnt P1 on #728, NN-8), with the time it arrived kept in
+  -- its evidence (received_at). Any other write keeps its own date, a backdated one included (tenant review on #728)
+  if v_merge_at is not null and new.recorded_at < v_merge_at and now() < v_merge_at then
+    new.evidence := coalesce(new.evidence, '{}'::jsonb) || jsonb_build_object('received_at', new.recorded_at);
+    new.recorded_at := greatest(new.recorded_at, clock_timestamp());
+  end if;
+  new.customer_id := v_target;
   return new;
 end $f$;
 revoke all on function public.zella_consent_customer_guard() from public, anon, authenticated, service_role;

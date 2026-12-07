@@ -591,3 +591,47 @@ if ! grep -qi "deadlock\|error" "$o1" "$o2" && [ "$("${P[@]}" -c "select status 
   echo "PASS a merge of a record a shared-lock writer is changing waits for that writer holding nothing: no deadlock, both complete"
 else echo "FAIL merge against a shared-lock writer: $(grep -hi "deadlock\|error" "$o1" "$o2" | head -1)"; fi
 rm -f "$o1" "$o2"
+# 29. a START sent with the KEPT record's own id while a merge runs (CodeAnt P1 on #728, owner ruling; NN-8 both ways):
+#     as in case 26, the dropped record texted STOP earlier and the kept one START, so the merge carries the opt-out at
+#     the merge time. The second START waits for the merge's lock on the kept customer; it was stamped before that
+#     wait. The guard re-dates any write that raced a merge which touched its customer (that merge's time is later than
+#     the row's date, and the write's transaction began before it), whether or not the id changed, so this START wins
+K29=0e540000-0000-0000-0000-000000000291; D29=0e540000-0000-0000-0000-000000000292; V29=0e540000-0000-0000-0000-000000000293
+"${P[@]}" -v ON_ERROR_STOP=1 > /dev/null <<SQL || echo "FAIL kept start fixtures"
+insert into public.customers (id, business_id, first_name, phone) values ('$D29', '$B', 'D29', '+15555550991'), ('$K29', '$B', 'K29', '+15555550992');
+insert into public.conversations (id, business_id, customer_id, channel) values ('$V29', '$B', '$D29', 'sms');
+select public.zella_record_consent('$B', 'sms', 'opted_out', 'inbound_sms_keyword', '$D29', null, null, 'transactional', 'STOP', '{}'::jsonb);
+select pg_sleep(0.05);
+select public.zella_record_consent('$B', 'sms', 'opted_in', 'inbound_sms_keyword', '$K29', null, null, 'transactional', 'START', '{}'::jsonb);
+SQL
+o1=$(mktemp); o2=$(mktemp)
+( "${P[@]}" -c "begin" -c "select 1 from public.conversations where id = '$V29' for update" -c "select pg_sleep(2)" -c "commit" > /dev/null 2>&1 ) &
+mergeo "$K29" "$D29" 0.2 0 > "$o1" &
+( "${P[@]}" -c "select pg_sleep(0.6)" -c "select public.zella_record_consent('$B', 'sms', 'opted_in', 'inbound_sms_keyword', '$K29', null, null, 'transactional', 'START', '{}'::jsonb) is not null" > "$o2" 2>&1 ) &
+wait
+if ! grep -qi "deadlock\|error" "$o1" "$o2" && [ "$("${P[@]}" -c "select status from public.customers where id = '$D29'")" = archived ] && [ "$(can "$K29")" = t ] \
+   && [ "$("${P[@]}" -c "select count(*) from public.contact_consents where customer_id = '$K29' and keyword = 'START' and evidence ? 'received_at' and not (evidence ? 'redirected_from_merged') and recorded_at > (evidence ->> 'received_at')::timestamptz
+          and recorded_at > (select recorded_at from public.contact_consents where customer_id = '$K29' and evidence ? 'carried_by_merge')")" = 1 ]; then
+  echo "PASS a START sent with the kept record's own id while the merge runs is dated after the merge wait and wins over the carried opt-out (its arrival time kept as received_at)"
+else echo "FAIL START with the kept id during a merge against the carried opt-out: $(grep -hi "deadlock\|error" "$o1" "$o2" | head -1) can=$(can "$K29")"; fi
+rm -f "$o1" "$o2"
+# 30. a write with the kept record's own id after the merge, with its own older date, keeps that date (it didn't race
+#     the merge: its transaction began after the merge time), as case 27 for a merged-away id
+K30=0e540000-0000-0000-0000-000000000301; D30=0e540000-0000-0000-0000-000000000302
+"${P[@]}" -v ON_ERROR_STOP=1 > /dev/null <<SQL || echo "FAIL kept backdated fixtures"
+insert into public.customers (id, business_id, first_name, phone) values ('$D30', '$B', 'D30', '+15555550993'), ('$K30', '$B', 'K30', '+15555550994');
+select public.zella_record_consent('$B', 'sms', 'opted_out', 'inbound_sms_keyword', '$D30', null, null, 'transactional', 'STOP', '{}'::jsonb);
+select pg_sleep(0.05);
+select public.zella_record_consent('$B', 'sms', 'opted_in', 'inbound_sms_keyword', '$K30', null, null, 'transactional', 'START', '{}'::jsonb);
+SQL
+merge1 "$K30" "$D30"
+o1=$(mktemp)
+"${P[@]}" > "$o1" 2>&1 <<SQL
+insert into public.contact_consents (business_id, customer_id, channel, purpose, status, source, recorded_at)
+values ('$B', '$K30', 'email', 'marketing', 'opted_in', 'import', '2026-11-01 09:00:00+00');
+SQL
+if ! grep -qi error "$o1" && [ -n "$("${P[@]}" -c "select 1 from public.contact_consents where customer_id = '$K30' and evidence ? 'carried_by_merge'")" ] \
+   && [ "$("${P[@]}" -c "select count(*) from public.contact_consents where customer_id = '$K30' and source = 'import' and recorded_at = '2026-11-01 09:00:00+00' and not (evidence ? 'received_at')")" = 1 ]; then
+  echo "PASS a backdated write with the kept record's own id after the merge keeps its own date (it didn't race the merge)"
+else echo "FAIL backdated write with the kept id after the merge: $(grep -m1 -i error "$o1") $("${P[@]}" -c "select recorded_at || ' ' || coalesce(evidence::text, '') from public.contact_consents where customer_id = '$K30' and source = 'import'")"; fi
+rm -f "$o1"

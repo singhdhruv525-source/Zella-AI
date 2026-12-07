@@ -1283,7 +1283,7 @@ the definitions of every function it edits before (its archive keeps them too) a
    gives cb697a21a71e25f1c168a9783bc45278; `zella_record_consent` ee24be23d3c8283965d95b85d43d6fb7,
    `zella_set_contact_preferences` 332357c1782f9ca72de984891b04a4b0, `zella_receive_inbound_email`
    932cfbf936e7b423c334ecd16f5efd34 (3ecb45212ec9bb6f6f82882cd7a6c18a after `sql/zella_inbound_email_sender.sql`), `zella_customer_lock_final` 731114ac61433dd47bda4accb6449937,
-   `zella_consent_customer_guard` 873e36a7dac3c989ddb4d7f9001a87af, `zella_customer_resolve_merged`
+   `zella_consent_customer_guard` 25e663b52626e300752b2b71715a5f5f, `zella_customer_resolve_merged`
    28a7d3336270539af0bf2b08262b1ad2, `zella_merged_flag_carry` c63806d13c9022b6053cfadfb946b434; the
    customer-structure lock's writers: `zella_record_email_event` 55dc1c7d8fddb9cb8c7e699b1289acc2,
    `zella_move_open_work` e06ec349f033a7f05aee8c2d8f453abb, `zella_offboard_member` e1ef183fc6c4a7698c067908f067df4a,
