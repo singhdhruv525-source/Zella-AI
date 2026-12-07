@@ -870,7 +870,7 @@ tests:
   never sent: expected (never an old email, NN-3), recorded on each row, not a fault. Both this file and
   `zella_email_emergency_ack`, and both rollbacks, take the `zella_schema_change` lock first (CodeAnt on #288).
 
-**Result on `claude/pending-migration-conflicts` with #284 (a415dcac) and main 5be84de0 (7 Dec 2026, `--keep-going`):
+**Result on `claude/pending-migration-conflicts` with #284 (b150fd2b) and main 5be84de0 (7 Dec 2026, `--keep-going`):
 FAILED, 147 of 153 files apply** (593 checks passed, 6 failed; 155 pending, 2 skipped with their reason:
 `zella_stripe_plan_guard`, superseded by `zella_plan_step_guard`, never applied, and `zella_voice_model_list`, which
 needs the owner's platform setting `voice_llm_vapi_models`). Every applied file runs twice, rolls back exactly and
