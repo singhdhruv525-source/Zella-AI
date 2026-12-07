@@ -35,18 +35,19 @@ case "$(behavior "$DB")" in *FAILED*) ok "the behavior fails on production as it
 after=$(fp "$DB")
 [ "$(err "$DB" "$M")" = "" ] && [ "$(fp "$DB")" = "$after" ] && ok "applies twice; the second run changes nothing (DB-2)" || bad "second apply"
 [ "$(q "$DB" "$acl")" = "$before_acl" ] && ok "grants and owner of zella_merge_customers unchanged" || bad "grants changed"
-[ "$(q "$DB" "select bool_or(has_function_privilege(r, p, 'execute')) from unnest(array['anon', 'authenticated', 'service_role']) r, unnest(array['public.zella_consent_customer_guard()', 'public.zella_merged_flag_carry()', 'public.zella_customer_resolve_merged(uuid,uuid)', 'public.zella_customer_lock_final(uuid,uuid)']) p")" = f ] \
+[ "$(q "$DB" "select bool_or(has_function_privilege(r, p, 'execute')) from unnest(array['anon', 'authenticated', 'service_role']) r, unnest(array['public.zella_consent_customer_guard()', 'public.zella_merged_flag_carry()', 'public.zella_customer_resolve_merged(uuid,uuid)', 'public.zella_customer_lock_final(uuid,uuid)', 'public.zella_customer_merged_away(jsonb)']) p")" = f ] \
   && ok "the consent write guard, the flag carry and the merge helpers are callable by nobody (server only)" || bad "trigger function grants"
 # the customer-structure lock (backend review on #728): every function that writes more than one customer row in one
 # transaction takes the business's merge lock in shared mode before its first customer write, and
 # zella_resolve_duplicate takes it exclusive before it locks its review row
 writers="'public.zella_record_email_event(text,jsonb,text)', 'public.zella_move_open_work(uuid,uuid,uuid)', 'public.zella_offboard_member(uuid,uuid,uuid)', 'public.zella_recover_orphaned_work()', 'public.zella_rebalance_assignments()', 'public.zella_queue_lead_reactivation(integer)'"
 lockpos="position('pg_advisory_xact_lock_shared(pg_catalog.hashtextextended(''zella_merge|''' in d)"
-missing=$(q "$DB" "select coalesce(string_agg(p, ', ' order by p), '') from unnest(array[$writers]) p, lateral (select pg_get_functiondef(p::regprocedure) d) x where not ($lockpos between 1 and position('update public.customers' in d))")
+missing=$(q "$DB" "select coalesce(string_agg(p, ', ' order by p), '') from unnest(array[$writers]) p, lateral (select pg_get_functiondef(p::regprocedure) d) x where not ($lockpos between 1 and position('update public.customers' in d)) or position('public.zella_customer_merged_away(' in d) = 0")
+ed=$(q "$DB" "select $lockpos between 1 and position('zella_approval_ok(' in d) from (select pg_get_functiondef('public.zella_erase_customer(uuid,uuid)'::regprocedure) d) x")
 rd=$(q "$DB" "select position('pg_advisory_xact_lock(pg_catalog.hashtextextended(''zella_merge|''' in d) between 1 and position('from public.duplicate_reviews where id = p_review_id for update' in d) from (select pg_get_functiondef('public.zella_resolve_duplicate(uuid,text)'::regprocedure) d) x")
-[ -z "$missing" ] && [ "$rd" = t ] \
-  && ok "every multi-row customer writer takes the customer-structure lock shared before its first customer write; resolving a duplicate takes it exclusive before its review row" \
-  || bad "customer-structure lock missing in: [$missing] resolve_duplicate: $rd"
+[ -z "$missing" ] && [ "$rd" = t ] && [ "$ed" = t ] \
+  && ok "every multi-row customer writer takes the customer-structure lock shared before its first customer write and skips merged-away records (zella_customer_merged_away); an erase takes it shared before its first write; resolving a duplicate takes it exclusive before its review row" \
+  || bad "customer-structure lock missing in: [$missing] resolve_duplicate: $rd erase: $ed"
 q "$DB" "alter table public.contact_consents disable trigger zella_consent_customer_guard" > /dev/null
 d=$(fp "$DB")
 [ "$(err "$DB" "$R")" = "ROLLBACK_DRIFT" ] && [ "$(fp "$DB")" = "$d" ] && ok "the rollback refuses a disabled consent write guard (ROLLBACK_DRIFT), changing nothing" || bad "rollback with the guard disabled"
@@ -128,7 +129,7 @@ WD="${DB}_cw"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$WD" || exit 1
 "${P[@]}" -d postgres -c "drop database if exists \"$WD\" with (force)" > /dev/null 2>&1
 if "$REPO/tests/lib/build_live.sh" "$WD" > /dev/null && safety "$WD" && [ "$(err "$WD" "$CW")" = "" ]; then
   w0=$(fp "$WD")
-  [ "$(err "$WD" "$M")" = "" ] && [ "$(q "$WD" "select md5(pg_get_functiondef($QLR))")" = 3f61205ddf67aa960eab92b8c658ca4a ] && [ "$(err "$WD" "$M")" = "" ] \
+  [ "$(err "$WD" "$M")" = "" ] && [ "$(q "$WD" "select md5(pg_get_functiondef($QLR))")" = bde174660d09a5482320e84e1c85e3ea ] && [ "$(err "$WD" "$M")" = "" ] \
     && [ "$(err "$WD" "$R")" = "" ] && [ "$(fp "$WD")" = "$w0" ] && [ "$(q "$WD" "select md5(pg_get_functiondef($QLR))")" = 055ed70e25443b1030e3546885cbbaef ] \
     && ok "after sql/zella_contact_window.sql: applies (twice) on its zella_queue_lead_reactivation, and the rollback puts that version back exactly" || bad "with contact window first: $(err "$WD" "$M")"
   "${P[@]}" -d postgres -c "drop database if exists \"$WD\" with (force)" > /dev/null 2>&1
@@ -139,6 +140,48 @@ if "$REPO/tests/lib/build_live.sh" "$WD" > /dev/null && safety "$WD" && [ "$(err
   else bad "contact window copy (this file first)"; fi
 else bad "contact window copy"; fi
 "${P[@]}" -d postgres -c "drop database if exists \"$WD\" with (force)" > /dev/null 2>&1
+# main's erase chain (owner ruling on #728): the resolution note, notes cleanup, erasure hold, qualification and lost
+# reason files, applied in their DEPLOY_ORDER order. On every state that chain can make, this file applies (twice) and
+# its rollback puts that state's zella_erase_customer back exactly; each of the three chain files that apply on
+# production's state refuses (VERSION_MISMATCH) after this file, changing nothing, so the chain goes first
+EF="'public.zella_erase_customer(uuid,uuid)'::regprocedure"
+CH=(zella_erase_customer_resolution_note zella_erased_notes_cleanup zella_customer_erasure_hold zella_erase_customer_qualification zella_erase_customer_lost_reason)
+XD="${DB}_ec"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$XD" || exit 1
+states=0; good=0; seen=""
+for m in $(seq 0 31); do
+  "${P[@]}" -d postgres -c "drop database if exists \"$XD\" with (force)" > /dev/null 2>&1
+  "$REPO/tests/lib/build_live.sh" "$XD" > /dev/null || { bad "erase chain copy"; break; }
+  okc=1; for i in 0 1 2 3 4; do (( (m >> i) & 1 )) || continue; [ "$(err "$XD" "$REPO/sql/${CH[$i]}.sql")" = "" ] || { okc=0; break; }; done
+  [ $okc = 1 ] || continue
+  [ "$(err "$XD" "$REPO/sql/zella_consent_tie_opt_out.sql")" = "" ] || { bad "tie file on erase chain state $m"; continue; }
+  e0=$(q "$XD" "select md5(pg_get_functiondef($EF))"); states=$((states + 1)); seen="$seen $e0"
+  x0=$(fp "$XD")
+  [ "$(err "$XD" "$M")" = "" ] && [ "$(err "$XD" "$M")" = "" ] && [ "$(q "$XD" "select md5(pg_get_functiondef($EF))")" != "$e0" ] \
+    && [ "$(err "$XD" "$R")" = "" ] && [ "$(fp "$XD")" = "$x0" ] && [ "$(q "$XD" "select md5(pg_get_functiondef($EF))")" = "$e0" ] && good=$((good + 1)) \
+    || bad "erase chain state $m ($e0): $(err "$XD" "$M")"
+done
+nv=$(tr ' ' '\n' <<< "$seen" | sort -u | grep -c .)
+[ "$good" = "$states" ] && [ "$nv" = 12 ] \
+  && ok "on every state main's erase chain makes ($states states, $nv erase versions) this file applies twice, and the rollback puts that version back exactly" \
+  || bad "erase chain: $good of $states states, $nv versions"
+for f in zella_erase_customer_resolution_note zella_customer_erasure_hold zella_erase_customer_qualification; do
+  "${P[@]}" -d postgres -c "drop database if exists \"$XD\" with (force)" > /dev/null 2>&1
+  if "$REPO/tests/lib/build_live.sh" "$XD" > /dev/null && [ "$(err "$XD" "$REPO/sql/zella_consent_tie_opt_out.sql")" = "" ] && [ "$(err "$XD" "$M")" = "" ]; then
+    x1=$(fp "$XD"); e1=$(q "$XD" "select md5(pg_get_functiondef($EF))")
+    [ "$(err "$XD" "$REPO/sql/$f.sql")" = "VERSION_MISMATCH" ] && [ "$(fp "$XD")" = "$x1" ] && [ "$(q "$XD" "select md5(pg_get_functiondef($EF))")" = "$e1" ] \
+      && ok "sql/$f.sql applied after this file refuses (VERSION_MISMATCH), changing nothing" || bad "$f after this file: $(err "$XD" "$REPO/sql/$f.sql")"
+  else bad "erase copy for $f"; fi
+done
+"${P[@]}" -d postgres -c "drop database if exists \"$XD\" with (force)" > /dev/null 2>&1
+# an erase against a merge (owner ruling on #728): on a copy with the main erase chain's qualification and lost-reason
+# files (production's erase can't erase), then the tie file and this file
+ED="${DB}_er"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$ED" || exit 1
+"${P[@]}" -d postgres -c "drop database if exists \"$ED\" with (force)" > /dev/null 2>&1
+if "$REPO/tests/lib/build_live.sh" "$ED" > /dev/null && [ "$(err "$ED" "$REPO/sql/zella_erase_customer_qualification.sql")" = "" ] \
+   && [ "$(err "$ED" "$REPO/sql/zella_erase_customer_lost_reason.sql")" = "" ] && [ "$(err "$ED" "$REPO/sql/zella_consent_tie_opt_out.sql")" = "" ] && [ "$(err "$ED" "$M")" = "" ]; then
+  while IFS= read -r line; do case "$line" in PASS*) ok "${line#PASS }";; *) bad "${line#FAIL }";; esac; done < <("$HERE/erase.sh" "$ED")
+else bad "erase copy: $(err "$ED" "$M")"; fi
+"${P[@]}" -d postgres -c "drop database if exists \"$ED\" with (force)" > /dev/null 2>&1
 # two sessions at once (CodeAnt P1 on #728): on a fresh copy with the tie file and this file applied
 CC="${DB}_cc"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$CC" || exit 1
 "${P[@]}" -d postgres -c "drop database if exists \"$CC\" with (force)" > /dev/null 2>&1

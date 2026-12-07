@@ -1273,26 +1273,34 @@ the definitions of every function it edits before (its archive keeps them too) a
    production's, while that file applied after this one refuses (`VERSION_MISMATCH`, changing nothing). The same for
    `sql/zella_message_caller_match.sql` (#678; `zella_resolve_duplicate`, its version da85e9e8) and
    `sql/zella_contact_window.sql` (`zella_queue_lead_reactivation`, its version 055ed70e): if either is going out,
-   apply it first; applied after this file, each refuses, changing nothing (tested). `zella_erase_customer` is not
-   edited (owner decision pending; see step 6).
+   apply it first; applied after this file, each refuses, changing nothing (tested). It also edits
+   `zella_erase_customer` (owner ruling on #728): apply it after all five erase files of "Resolution notes left by
+   earlier erasures" and "Customer erasure completes" above that are going out, in their own order. It accepts
+   production's version and every version that chain makes (12 in all, tested on each chain state); each of those
+   files applied after this one refuses (`VERSION_MISMATCH`, changing nothing; tested for the resolution note, erasure
+   hold and qualification files, the three that apply on production today).
 2. Apply at read committed. Verify: `select md5(pg_get_functiondef('public.zella_merge_customers(uuid,uuid,uuid)'::regprocedure))`
    gives 56792732c937cdf09120e306e0f63d90; `zella_record_consent` ee24be23d3c8283965d95b85d43d6fb7,
    `zella_set_contact_preferences` 332357c1782f9ca72de984891b04a4b0, `zella_receive_inbound_email`
    932cfbf936e7b423c334ecd16f5efd34 (3ecb45212ec9bb6f6f82882cd7a6c18a after `sql/zella_inbound_email_sender.sql`), `zella_customer_lock_final` 731114ac61433dd47bda4accb6449937,
    `zella_consent_customer_guard` 0fc2601ceb17dadd841fcb211b0e2016, `zella_customer_resolve_merged`
    28a7d3336270539af0bf2b08262b1ad2, `zella_merged_flag_carry` c63806d13c9022b6053cfadfb946b434; the
-   customer-structure lock's writers: `zella_record_email_event` a83d7af15385e56d6790e555442f51c3,
-   `zella_move_open_work` fac42d1f9083bee8079245d2c734600a, `zella_offboard_member` da15924c3ad570f64c2627ca5327a8f5,
-   `zella_recover_orphaned_work` 11b586012ecbe5833d6dde6e5ec2e4fb, `zella_rebalance_assignments`
-   0b043663f9a0e70cdc48dd29902d6ee7, `zella_queue_lead_reactivation` 5d9b43525f0d7553eba23ff97756eedc
-   (3f61205ddf67aa960eab92b8c658ca4a after `sql/zella_contact_window.sql`), `zella_resolve_duplicate`
+   customer-structure lock's writers: `zella_record_email_event` e136427c61b37ad86b6daa652d4264b1,
+   `zella_move_open_work` e06ec349f033a7f05aee8c2d8f453abb, `zella_offboard_member` e1ef183fc6c4a7698c067908f067df4a,
+   `zella_recover_orphaned_work` 22e393cc5da4bedf8afd911104334c5d, `zella_rebalance_assignments`
+   df786c0f3194107f8d014e7852f9ca13, `zella_queue_lead_reactivation` bace4c9e744b9037606690f409422c11
+   (bde174660d09a5482320e84e1c85e3ea after `sql/zella_contact_window.sql`), the shared test
+   `zella_customer_merged_away` d35b1e937b26f9c5f1d88e6068ea86a9, `zella_erase_customer` 2b9208caea05cf2ea99f9141dc5975ff
+   on production's version (after the erase chain, the one the file lists for that chain's version; for example
+   2b9208caea05cf2ea99f9141dc5975ff after all five), `zella_resolve_duplicate`
    0dc56e097deffebb561e70a6fecaaa04 (28b330c6463828d23e237c28ce739145 after `sql/zella_message_caller_match.sql`).
 3. Rollback if needed: `sql/rollback/run.sh sql/rollback/zella_merge_keeps_opt_out_rollback.sql ...` (exact; refuses
    `ROLLBACK_DRIFT` on change, dropping the consent write guard and the flag carry triggers and the helpers it adds), before the tie
    rule's rollback (which refuses while this is applied), and before
    `sql/rollback/zella_inbound_email_sender_rollback.sql` if that file is applied too (it refuses while this file's edit
    of `zella_receive_inbound_email` is there), and before the rollbacks of `sql/zella_message_caller_match.sql` and
-   `sql/zella_contact_window.sql` when they are applied too. It puts every function it edited back from its archive.
+   `sql/zella_contact_window.sql` when they are applied too, and before any rollback of the erase chain. It puts every
+   function it edited back from its archive.
    Opt-out rows a merge carried meanwhile stay.
 4. Postgres 17: the md5s were built on the isolated Postgres 16; apply once on an isolated 17 copy before the deploy
    window (never production).
@@ -1306,17 +1314,22 @@ the definitions of every function it edits before (its archive keeps them too) a
    than one customer row in one transaction takes it shared before any customer row: `zella_record_email_event`
    (bounce and complaint), `zella_move_open_work`, `zella_offboard_member`, `zella_recover_orphaned_work` (each
    business it changes, in business id order), `zella_rebalance_assignments` (each row's business) and
-   `zella_queue_lead_reactivation` (each automation's business). After it: merges in one business run one at a time,
-   and never beside one of those writers; a merge or a writer that starts meanwhile waits, then goes on, and nothing is
-   shown to the user. Merges and writers in different businesses never wait for each other. Two resolutions of one
-   duplicate pair at once: the second finds its review already resolved (`ALREADY_RESOLVED`), in either direction;
-   merge(K, D) against merge(D, K): the second is refused (`KEEP_ARCHIVED` or `MERGE_ALREADY_MERGED`); an email
-   complaint against a merge of two records with that address suppresses the kept customer (all tested, no deadlock).
-   The merge's table loop no longer records a table as skipped on a deadlock, a lock timeout or a cancel: the merge
-   fails whole and changes nothing (tested). Not covered yet (owner decisions pending): `zella_erase_customer` (several
-   built files edit it), which can still deadlock with a merge; and a multi-row writer that also writes a merged-away
-   record (the assignment functions match by assignee) against a flag carry from that record (tested: the writer was
-   the victim, not the flag). The rollback removes the lock with the rest of the edits.
+   `zella_queue_lead_reactivation` (each automation's business); `zella_erase_customer` takes it shared before its
+   first write. Each multi-row writer also skips merged-away records, through one shared test,
+   `zella_customer_merged_away` (owner ruling), so it never meets a flag carry from such a record; an email
+   suppression for an address a merged-away record still holds suppresses the customer at the end of its merge chain
+   instead. After it: merges in one business run one at a time, and never beside one of those writers or an erase; a
+   merge, writer or erase that starts meanwhile waits, then goes on, and nothing is shown to the user. Merges and
+   writers in different businesses never wait for each other. Tested, all with no deadlock: two resolutions of one
+   duplicate pair at once (the second finds its review already resolved, `ALREADY_RESOLVED`, in either direction);
+   merge(K, D) against merge(D, K) (the second is refused, `KEEP_ARCHIVED` or `MERGE_ALREADY_MERGED`); an email
+   complaint against a merge of two records with that address (the kept customer is suppressed); a complaint for an
+   address a merged-away record holds (the kept customer is suppressed); an erase against a merge of that customer (the
+   erase completes, the merge is refused); a lead move against a flag carry (the flag reaches the kept customer). The
+   merge's table loop no longer records a table as skipped on a deadlock, a lock timeout or a cancel: the merge fails
+   whole and changes nothing (tested). Not covered (a follow-up the owner logged): a transaction holding foreign-key
+   key share locks on several customers at once (for example inserting tasks or messages for many customers) can
+   still deadlock with a merge. The rollback removes the lock with the rest of the edits.
 
 ### An opt-out wins a tie (D-247, same decision)
 

@@ -414,3 +414,51 @@ if grep -q "deadlock detected" "$o2" && ! grep -qi "error" "$o1" && [ "$("${P[@]
   echo "PASS the merge's table loop never swallows a deadlock: the merge fails whole, the other session goes on, nothing moved or archived"
 else echo "FAIL loop deadlock: merge=$(grep -m1 -i "error\|^t$" "$o2") other=$(grep -m1 -i error "$o1") dropped=$("${P[@]}" -c "select status from public.customers where id = '$D19'")"; fi
 rm -f "$o1" "$o2"
+# 20. a multi-row writer never touches a merged-away record (backend review on #728, owner ruling; one shared
+#     predicate, zella_customer_merged_away). zella_move_open_work moves a staff member's leads while a do-not-text is
+#     set on a record merged into one of them: before, the writer held the kept customer and waited for the merged-away
+#     record while the flag's carry waited for the kept customer (a deadlock). Now: no deadlock, the flag reaches the
+#     kept customer, the kept customer is moved, and the merged-away record is left as it was
+U20=0e540000-0000-0000-0000-0000000000e2
+F20=0e540000-0000-0000-0000-000000000201; X20=0e540000-0000-0000-0000-000000000202; R20=0e540000-0000-0000-0000-000000000203
+"${P[@]}" -v ON_ERROR_STOP=1 > /dev/null <<SQL || echo "FAIL move fixtures"
+insert into auth.users (id, email, email_confirmed_at) values ('$U20', 'staff@race.test', now());
+insert into public.profiles (id) values ('$U20') on conflict do nothing;
+insert into public.business_members (business_id, user_id, role, status) values ('$B', '$U20', 'staff', 'active');
+update public.customers set assigned_to = null where business_id = '$B' and assigned_to = '$O';
+insert into public.customers (id, business_id, first_name, assigned_to, lead_stage, created_at) values
+  ('$R20', '$B', 'R20', '$O', 'new', now() - interval '3 hours'), ('$X20', '$B', 'X20', '$O', 'new', now() - interval '2 hours'),
+  ('$F20', '$B', 'F20', '$O', 'new', now() - interval '1 hour');
+SQL
+merge1 "$F20" "$R20"
+o1=$(mktemp); o2=$(mktemp)
+( "${P[@]}" -c "begin" -c "select 1 from public.customers where id = '$X20' for no key update" -c "select pg_sleep(2)" -c "commit" > /dev/null 2>&1 ) &
+( "${P[@]}" -c "select pg_sleep(0.3)" -c "select public.zella_move_open_work('$B', '$O', '$U20') ->> 'leads'" > "$o1" 2>&1 ) &
+( "${P[@]}" -c "select pg_sleep(0.8)" -c "update public.customers set do_not_sms = true where id = '$R20'" > "$o2" 2>&1 ) &
+wait
+if ! grep -qi "deadlock\|error" "$o1" "$o2" && [ "$("${P[@]}" -c "select do_not_sms and assigned_to = '$U20' from public.customers where id = '$F20'")" = t ] \
+   && [ "$("${P[@]}" -c "select assigned_to = '$O' from public.customers where id = '$R20'")" = t ]; then
+  echo "PASS a multi-row writer skips a merged-away record: no deadlock with a flag carry from it, the flag reaches the kept customer, which is moved"
+else echo "FAIL multi-row writer against a carry: $(grep -hi "deadlock\|error" "$o1" "$o2" | head -1)"; fi
+rm -f "$o1" "$o2"
+# 21 and 22. an email complaint for an address a merged-away record still holds: the kept customer is suppressed
+#     (complained), whether or not it holds the address too; the merged-away record is not written
+cmp() {  # $1 case, $2 the kept customer's email after the merge (the merge gives it the dropped one's when it has none)
+  local K="0e540000-0000-0000-0000-0000000002${1}1" D="0e540000-0000-0000-0000-0000000002${1}2" mail="c$1@race.example"
+  "${P[@]}" -v ON_ERROR_STOP=1 > /dev/null <<SQL || echo "FAIL complaint fixtures $1"
+insert into public.customers (id, business_id, first_name, email) values ('$K', '$B', 'K$1', '$mail'), ('$D', '$B', 'D$1', '$mail');
+SQL
+  merge1 "$K" "$D"
+  "${P[@]}" -v ON_ERROR_STOP=1 > /dev/null <<SQL || echo "FAIL complaint fixtures $1"
+update public.customers set email = '$mail' where id = '$D';
+update public.customers set email = $2 where id = '$K';
+insert into public.email_messages (business_id, customer_id, direction, status, to_email, external_message_id) values ('$B', '$D', 'outbound', 'sent', '$mail', 'ext-race-$1');
+SQL
+  local o; o=$("${P[@]}" -c "select public.zella_record_email_event('test-secret', '{\"type\": \"email.complained\", \"data\": {\"email_id\": \"ext-race-$1\", \"to\": [\"$mail\"]}}'::jsonb, 'evt-race-$1')" 2>&1)
+  if ! grep -qi error <<< "$o" && [ "$("${P[@]}" -c "select do_not_email and email_suppressed_reason = 'complained' from public.customers where id = '$K'")" = t ] \
+     && [ "$("${P[@]}" -c "select email_suppressed_reason is null from public.customers where id = '$D'")" = t ]; then
+    echo "PASS a complaint for an address a merged-away record holds$3 suppresses the kept customer (complained), not the merged-away record"
+  else echo "FAIL complaint for a merged-away address$3: $(grep -m1 -i error <<< "$o") kept=$("${P[@]}" -c "select do_not_email || ':' || coalesce(email_suppressed_reason, '-') from public.customers where id = '$K'") dropped=$("${P[@]}" -c "select coalesce(email_suppressed_reason, '-') from public.customers where id = '$D'")"; fi
+}
+cmp 1 "'c1@race.example'" " (the kept customer has it too)"
+cmp 2 "'other22@race.example'" " (the kept customer has another address)"

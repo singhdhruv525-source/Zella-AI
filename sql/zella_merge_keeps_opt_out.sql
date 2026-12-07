@@ -27,11 +27,17 @@
 --     zella_rebalance_assignments (each row's business) and zella_queue_lead_reactivation (each automation's business).
 --     None of them runs beside a merge of its business, so none holds one customer while a merge holds the next. An
 --     email complaint against a merge of two records with that address: no deadlock, the kept customer is suppressed
---     (tested; before, the complaint could be the deadlock's victim, NN-8).
+--     (tested; before, the complaint could be the deadlock's victim, NN-8). Each of them also skips merged-away
+--     records, through one shared test, zella_customer_merged_away (ARC-7; owner ruling), so none waits for a
+--     merged-away record while holding a live customer that a flag carry from that record waits for (tested with
+--     zella_move_open_work and a carry: no deadlock). The email suppression reaches the customer at the end of a
+--     merged-away record's chain instead, so a complaint for an address a merged-away record still holds suppresses
+--     the kept customer (tested).
+--   - zella_erase_customer takes it shared too, after its role check and before its first write (it writes the
+--     customer's messages, calls and tasks before the customer row), in every version on main's erase chain (owner
+--     ruling). An erase against a merge of that customer: no deadlock, the erase completes and the merge is refused
+--     (tested; before, the erase could be the deadlock's victim).
 --   - Not taken by single-row writers (below), which the argument covers as they are.
---   - Not yet taken by zella_erase_customer, which also writes the customer's messages and calls before the customer
---     row (owner decision pending: several built files edit it). An erase against a merge can still deadlock; the
---     merge never swallows that (below).
 --   The merge's table loop re-raises a deadlock, a lock timeout or a cancel instead of recording the table as skipped,
 --   so the merge fails whole and changes nothing (tested for a lock timeout and a deadlock).
 -- LOCK ORDER: every other path that takes customer row locks holds at most one customer:
@@ -50,9 +56,9 @@
 --   a live drop (only a merge sets merged_into, and no other merge runs), whose holder waits for nothing the merge
 --   holds. So no deadlock includes a merge and one of these writers, and none of their opt-outs is a merge's deadlock
 --   victim (NN-8). Tested: the two-session and four-session cases in tests/merge_keeps_opt_out/concurrency.sh.
---   Not covered (owner decision pending): a multi-row writer that also writes a merged-away record (the assignment
---   functions above match by assignee) can deadlock with a flag carry from that record; tested, the multi-row writer
---   was the victim, not the flag.
+--   Not covered (a follow-up the owner logged): a transaction that holds foreign-key key share locks on several
+--   customers at once (for example inserting tasks or messages for many customers) can still deadlock with a merge
+--   that holds one of them; such a writer takes no customer-structure lock.
 -- A START with an old id during an in-flight merge is resolved after the merge wait: zella_record_consent flags the
 --   customer its consent row landed on (the consent write guard's choice), and zella_set_contact_preferences waits
 --   through zella_customer_lock_final and then reads the customer in a statement of its own (as the merge left it,
@@ -64,7 +70,10 @@
 --   text and checked against its result; anything else VERSION_MISMATCH, nothing changes. Original archived. The
 --   writers it edits the same way: production's versions, and also zella_receive_inbound_email after
 --   sql/zella_inbound_email_sender.sql, zella_resolve_duplicate after sql/zella_message_caller_match.sql (#678) and
---   zella_queue_lead_reactivation after sql/zella_contact_window.sql, when those go first (each refuses after this file).
+--   zella_queue_lead_reactivation after sql/zella_contact_window.sql, when those go first (each refuses after this file),
+--   and zella_erase_customer in production's version and each version main's erase chain makes (the resolution note,
+--   notes cleanup, erasure hold, qualification and lost reason files, applied first in their order; each of them
+--   refuses after this file).
 -- LOCK: read committed only (ISOLATION_REQUIRED), then the zella_schema_change lock. Safe to run twice (DB-2).
 -- WHO CAN DO WHAT AFTER: unchanged (owners, admins and managers merge).
 -- VERIFY: tests/merge_keeps_opt_out/run.sh (isolated Postgres only).
@@ -186,6 +195,8 @@ do $$ begin
       and md5(pg_get_functiondef(to_regprocedure('public.zella_customer_resolve_merged(uuid,uuid)'))) <> '28a7d3336270539af0bf2b08262b1ad2')
      or (to_regprocedure('public.zella_customer_lock_final(uuid,uuid)') is not null
       and md5(pg_get_functiondef(to_regprocedure('public.zella_customer_lock_final(uuid,uuid)'))) <> '731114ac61433dd47bda4accb6449937')
+     or (to_regprocedure('public.zella_customer_merged_away(jsonb)') is not null
+      and md5(pg_get_functiondef(to_regprocedure('public.zella_customer_merged_away(jsonb)'))) <> 'd35b1e937b26f9c5f1d88e6068ea86a9')
      or (to_regprocedure('public.zella_merged_flag_carry()') is not null
       and md5(pg_get_functiondef(to_regprocedure('public.zella_merged_flag_carry()'))) <> 'c63806d13c9022b6053cfadfb946b434')
      or exists (select 1 from pg_trigger where tgrelid = 'public.contact_consents'::regclass and tgname = 'zella_consent_customer_guard'
@@ -218,6 +229,15 @@ begin
   return v;
 end $f$;
 revoke all on function public.zella_customer_resolve_merged(uuid, uuid) from public, anon, authenticated, service_role;
+
+-- one test of a merged-away record (ARC-7; owner ruling on #728): a merge sets merged_into on the record it archives,
+-- so this is exactly "merged away". Every function that writes more than one customer row skips such records, so it
+-- never waits for one while holding a live customer that a flag carry from it waits for
+create or replace function public.zella_customer_merged_away(p_metadata jsonb) returns boolean
+language sql immutable set search_path = '' as $f$
+  select coalesce(p_metadata, '{}'::jsonb) ? 'merged_into'
+$f$;
+revoke all on function public.zella_customer_merged_away(jsonb) from public, anon, authenticated, service_role;
 
 -- the customer a write for p_customer_id must reach, locked (CodeAnt P1 and P2 on #728; NN-8). Server only: the consent
 -- write guard, zella_record_consent (through that guard) and zella_set_contact_preferences use it, never a caller
@@ -332,7 +352,7 @@ end $$;
 do $$
 declare
   v constant jsonb := jsonb_build_array(
-    jsonb_build_object('sig', 'public.zella_record_email_event(text,jsonb,text)', 'pairs', '[["4b8ce14641635b9b92e39863625eecb1", "a83d7af15385e56d6790e555442f51c3"]]'::jsonb, 'edits', jsonb_build_array(
+    jsonb_build_object('sig', 'public.zella_record_email_event(text,jsonb,text)', 'pairs', '[["4b8ce14641635b9b92e39863625eecb1", "e136427c61b37ad86b6daa652d4264b1"]]'::jsonb, 'edits', jsonb_build_array(
       jsonb_build_array($o$      for v_cust in
         update public.customers c set do_not_email = true, email_suppressed_at = now(), email_suppressed_reason = 'bounced'$o$,
         $n$      perform pg_catalog.pg_advisory_xact_lock_shared(pg_catalog.hashtextextended('zella_merge|' || v_msg.business_id::text, 0));   -- zella_merge_keeps_opt_out: the customer-structure lock, shared, before any customer row
@@ -342,37 +362,68 @@ declare
         update public.customers c set do_not_email = true, email_suppressed_at = now(), email_suppressed_reason = 'complained'$o$,
         $n$      perform pg_catalog.pg_advisory_xact_lock_shared(pg_catalog.hashtextextended('zella_merge|' || v_msg.business_id::text, 0));   -- zella_merge_keeps_opt_out: the customer-structure lock, shared, before any customer row
       for v_cust in
-        update public.customers c set do_not_email = true, email_suppressed_at = now(), email_suppressed_reason = 'complained'$n$))),
-    jsonb_build_object('sig', 'public.zella_move_open_work(uuid,uuid,uuid)', 'pairs', '[["6ff540dd9e9e0154de84011d0036ac83", "fac42d1f9083bee8079245d2c734600a"]]'::jsonb, 'edits', jsonb_build_array(
+        update public.customers c set do_not_email = true, email_suppressed_at = now(), email_suppressed_reason = 'complained'$n$),
+      jsonb_build_array($o$         where c.business_id = v_msg.business_id and lower(c.email) = v_to and not coalesce(c.do_not_email, false)$o$,
+        $n$         -- zella_merge_keeps_opt_out: never a merged-away record (zella_customer_merged_away); one that still has the
+         -- address suppresses the customer at the end of its merge chain instead, so the kept customer is suppressed
+         where c.business_id = v_msg.business_id and not coalesce(c.do_not_email, false) and not public.zella_customer_merged_away(c.metadata)
+           and (lower(c.email) = v_to
+                or c.id in (select public.zella_customer_resolve_merged(r.business_id, r.id) from public.customers r
+                             where r.business_id = v_msg.business_id and lower(r.email) = v_to and public.zella_customer_merged_away(r.metadata)))$n$, 2))),
+    jsonb_build_object('sig', 'public.zella_move_open_work(uuid,uuid,uuid)', 'pairs', '[["6ff540dd9e9e0154de84011d0036ac83", "e06ec349f033a7f05aee8c2d8f453abb"]]'::jsonb, 'edits', jsonb_build_array(
       jsonb_build_array($o$begin
   update public.customers set assigned_to = p_to$o$, $n$begin
   perform pg_catalog.pg_advisory_xact_lock_shared(pg_catalog.hashtextextended('zella_merge|' || p_business_id::text, 0));   -- zella_merge_keeps_opt_out: the customer-structure lock, shared, before any customer row
-  update public.customers set assigned_to = p_to$n$))),
-    jsonb_build_object('sig', 'public.zella_offboard_member(uuid,uuid,uuid)', 'pairs', '[["65c78ec745b471a153ce7d00e2dba5f4", "da15924c3ad570f64c2627ca5327a8f5"]]'::jsonb, 'edits', jsonb_build_array(
+  update public.customers set assigned_to = p_to$n$),
+      jsonb_build_array($o$   where business_id = p_business_id and assigned_to = p_from and lead_stage in ('new','contacted','qualified','quote_sent');$o$,
+        $n$   where business_id = p_business_id and assigned_to = p_from and lead_stage in ('new','contacted','qualified','quote_sent')
+     and not public.zella_customer_merged_away(metadata);   -- zella_merge_keeps_opt_out: never a merged-away record$n$))),
+    jsonb_build_object('sig', 'public.zella_offboard_member(uuid,uuid,uuid)', 'pairs', '[["65c78ec745b471a153ce7d00e2dba5f4", "e1ef183fc6c4a7698c067908f067df4a"]]'::jsonb, 'edits', jsonb_build_array(
       jsonb_build_array($o$  update public.business_members set status = 'suspended', accepts_work = false where business_id = p_business_id and user_id = p_user_id;$o$,
         $n$  perform pg_catalog.pg_advisory_xact_lock_shared(pg_catalog.hashtextextended('zella_merge|' || p_business_id::text, 0));   -- zella_merge_keeps_opt_out: the customer-structure lock, shared, before any customer row
-  update public.business_members set status = 'suspended', accepts_work = false where business_id = p_business_id and user_id = p_user_id;$n$))),
-    jsonb_build_object('sig', 'public.zella_recover_orphaned_work()', 'pairs', '[["171c8479138ae45bfa9b562722cf7635", "11b586012ecbe5833d6dde6e5ec2e4fb"]]'::jsonb, 'edits', jsonb_build_array(
+  update public.business_members set status = 'suspended', accepts_work = false where business_id = p_business_id and user_id = p_user_id;$n$),
+      jsonb_build_array($o$    update public.customers set assigned_to = null where business_id = p_business_id and assigned_to = p_user_id;$o$,
+        $n$    update public.customers set assigned_to = null where business_id = p_business_id and assigned_to = p_user_id
+       and not public.zella_customer_merged_away(metadata);   -- zella_merge_keeps_opt_out: never a merged-away record$n$))),
+    jsonb_build_object('sig', 'public.zella_recover_orphaned_work()', 'pairs', '[["171c8479138ae45bfa9b562722cf7635", "22e393cc5da4bedf8afd911104334c5d"]]'::jsonb, 'edits', jsonb_build_array(
       jsonb_build_array($o$declare a int; b int; c int; d int; e int;$o$, $n$declare a int; b int; c int; d int; e int; v_biz uuid[]; v_b uuid;$n$),
       jsonb_build_array($o$  update public.customers x set assigned_to = null
    where x.assigned_to is not null and not exists (select 1 from public.business_members m where m.business_id = x.business_id and m.user_id = x.assigned_to and m.status = 'active');$o$,
         $n$  -- zella_merge_keeps_opt_out: the customer-structure lock, shared, of each business it changes, in business id order,
-  -- before any customer row; only those businesses' rows change (a later one is picked up on the next run)
+  -- before any customer row; only those businesses' rows change (a later one is picked up on the next run), never a
+  -- merged-away record
   select coalesce(array_agg(distinct x.business_id order by x.business_id), '{}') into v_biz from public.customers x
-   where x.assigned_to is not null and not exists (select 1 from public.business_members m where m.business_id = x.business_id and m.user_id = x.assigned_to and m.status = 'active');
+   where x.assigned_to is not null and not public.zella_customer_merged_away(x.metadata)
+     and not exists (select 1 from public.business_members m where m.business_id = x.business_id and m.user_id = x.assigned_to and m.status = 'active');
   foreach v_b in array v_biz loop
     perform pg_catalog.pg_advisory_xact_lock_shared(pg_catalog.hashtextextended('zella_merge|' || v_b::text, 0));
   end loop;
   update public.customers x set assigned_to = null
    where x.assigned_to is not null and not exists (select 1 from public.business_members m where m.business_id = x.business_id and m.user_id = x.assigned_to and m.status = 'active')
-     and x.business_id = any (v_biz);$n$))),
-    jsonb_build_object('sig', 'public.zella_rebalance_assignments()', 'pairs', '[["8e51bd0ca8d789bea6342eb92976d42f", "0b043663f9a0e70cdc48dd29902d6ee7"]]'::jsonb, 'edits', jsonb_build_array(
+     and x.business_id = any (v_biz) and not public.zella_customer_merged_away(x.metadata);   -- never a merged-away record$n$))),
+    jsonb_build_object('sig', 'public.zella_rebalance_assignments()', 'pairs', '[["8e51bd0ca8d789bea6342eb92976d42f", "df786c0f3194107f8d014e7852f9ca13"]]'::jsonb, 'edits', jsonb_build_array(
       jsonb_build_array($o$    if w.kind = 'lead' then update public.customers set assigned_to = v_user, updated_at = now() where id = w.id;$o$,
         $n$    if w.kind = 'lead' then perform pg_catalog.pg_advisory_xact_lock_shared(pg_catalog.hashtextextended('zella_merge|' || w.business_id::text, 0));   -- zella_merge_keeps_opt_out: the customer-structure lock, shared
-      update public.customers set assigned_to = v_user, updated_at = now() where id = w.id;$n$, 2))),
-    jsonb_build_object('sig', 'public.zella_queue_lead_reactivation(integer)', 'pairs', '[["59e6ca6fcdb86322a33fc5105e25f602", "5d9b43525f0d7553eba23ff97756eedc"], ["055ed70e25443b1030e3546885cbbaef", "3f61205ddf67aa960eab92b8c658ca4a"]]'::jsonb, 'edits', jsonb_build_array(
+      update public.customers set assigned_to = v_user, updated_at = now() where id = w.id and not public.zella_customer_merged_away(metadata);$n$, 2),
+      jsonb_build_array($o$     where c.lead_stage in ('new', 'contacted', 'qualified', 'quote_sent')$o$,
+        $n$     where c.lead_stage in ('new', 'contacted', 'qualified', 'quote_sent') and not public.zella_customer_merged_away(c.metadata)   -- zella_merge_keeps_opt_out$n$),
+      jsonb_build_array($o$      c.assigned_to is null and c.lead_stage in ('new', 'contacted', 'qualified', 'quote_sent')$o$,
+        $n$      c.assigned_to is null and c.lead_stage in ('new', 'contacted', 'qualified', 'quote_sent') and not public.zella_customer_merged_away(c.metadata)   -- zella_merge_keeps_opt_out$n$))),
+    jsonb_build_object('sig', 'public.zella_queue_lead_reactivation(integer)', 'pairs', '[["59e6ca6fcdb86322a33fc5105e25f602", "bace4c9e744b9037606690f409422c11"], ["055ed70e25443b1030e3546885cbbaef", "bde174660d09a5482320e84e1c85e3ea"]]'::jsonb, 'edits', jsonb_build_array(
       jsonb_build_array($o$    if v_tz is null then continue; end if;$o$, $n$    if v_tz is null then continue; end if;
-    perform pg_catalog.pg_advisory_xact_lock_shared(pg_catalog.hashtextextended('zella_merge|' || v_auto.business_id::text, 0));   -- zella_merge_keeps_opt_out: the customer-structure lock, shared, before any customer row$n$))),
+    perform pg_catalog.pg_advisory_xact_lock_shared(pg_catalog.hashtextextended('zella_merge|' || v_auto.business_id::text, 0));   -- zella_merge_keeps_opt_out: the customer-structure lock, shared, before any customer row$n$),
+      jsonb_build_array($o$              where x.business_id = v_auto.business_id and not coalesce(x.do_not_contact, false)$o$,
+        $n$              where x.business_id = v_auto.business_id and not public.zella_customer_merged_away(x.metadata) and not coalesce(x.do_not_contact, false)$n$),
+      jsonb_build_array($o$      update public.customers set reactivate_after = null where id = c.id and reactivate_after is not null;$o$,
+        $n$      update public.customers set reactivate_after = null where id = c.id and reactivate_after is not null and not public.zella_customer_merged_away(metadata);$n$))),
+    -- zella_erase_customer: production's version and each version main's erase chain makes (the resolution note,
+    -- erasure hold, qualification and lost reason files, in their DEPLOY_ORDER order; owner ruling on #728)
+    jsonb_build_object('sig', 'public.zella_erase_customer(uuid,uuid)', 'pairs', '[["10a0c8c72a742121f30d39cdeede5c35", "200f4bc1b16c31dba0101a8eda00f6b0"], ["20720c3001195bfe73048d05f74b2252", "c2be72511db3b9c95bf54ed740901001"], ["2970037ddd43de9697b76db73e8f5d44", "518480900aeb90306250cd9e569e0ce4"], ["358e371d1c5114fc5d0817ef43749387", "0b9e9563bea1f0a1574d1d02d7e4e99b"], ["389b0421fde19766c8f8223e27aeec5b", "a40055607891d7dce7a87492750c6b5a"], ["3d9807c5e2bfdf797159b1d2a67ec0e9", "271472cb3465421de676935fdd28f4a3"], ["580c04d202388b9e9f4e1b01f8e0730c", "bcdbfecaa2d47d0e899a3b8f6335cdfa"], ["5bdfe8bea4e0ab27d041e022aa145540", "7501e3d5861aa4c5647ea28cea529a53"], ["6448460379d947aa784efe481b965caa", "173b9f8328dd2509098020c691c4ba22"], ["7c5d2561f8db45f9f7adcee5d1d054c6", "fb7de46c7ed73a07610c2e9e587aa6e5"], ["ba909e6c5fb325f92c7e943739f322c8", "5ab2f1cfab1bd5cdb6390a4a38bf8866"], ["cb3dea72734a983fefb44551d09f95fe", "2b9208caea05cf2ea99f9141dc5975ff"]]'::jsonb, 'edits', jsonb_build_array(
+      jsonb_build_array($o$  if not public.zella_approval_ok(p_business_id, 'erase_customer', p_customer_id) then raise exception 'APPROVAL_REQUIRED'; end if;$o$,
+        $n$  -- zella_merge_keeps_opt_out: the customer-structure lock, shared, before the first write (the approval is used
+  -- below, then the customer's messages, calls and tasks before the customer row), so an erase never meets a merge
+  perform pg_catalog.pg_advisory_xact_lock_shared(pg_catalog.hashtextextended('zella_merge|' || p_business_id::text, 0));
+  if not public.zella_approval_ok(p_business_id, 'erase_customer', p_customer_id) then raise exception 'APPROVAL_REQUIRED'; end if;$n$))),
     jsonb_build_object('sig', 'public.zella_resolve_duplicate(uuid,text)', 'pairs', '[["4fb68a46448421454f1c1b4482f3b4e1", "0dc56e097deffebb561e70a6fecaaa04"], ["da85e9e8c0192121b255377403b98609", "28b330c6463828d23e237c28ce739145"]]'::jsonb, 'edits', jsonb_build_array(
       jsonb_build_array($o$declare d record; v_id uuid := null; i jsonb;
 begin
