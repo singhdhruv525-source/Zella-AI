@@ -1355,7 +1355,11 @@ be called, so we have not called them." (D-255). It needs the owner's approval
    counts only when the merge ledger `zella_customer_merges` confirms that merge (#728's ruling; ARC-7, NN-8). Both come
    from `sql/zella_merge_ledger.sql`, shared byte for byte with #728 and applied first (this file refuses without it:
    `VERSION_MISMATCH: apply sql/zella_merge_ledger.sql first`). With #726 alone the ledger is empty, so no merge time
-   counts, which is right: no merge has stamped one. A bad or forged stored `merged_at` never breaks a form's consent
+   counts, which is right: no merge has stamped one. Its key on customers is prebuilt CONCURRENTLY by the owner first
+   and taken over (`create unique index concurrently if not exists customers_business_id_id_key on public.customers
+   (business_id, id);`; a failed build is dropped with `drop index concurrently if exists
+   public.customers_business_id_id_key;` and built again), and the file waits at most 5 seconds for its lock on customers
+   (REL-1, SCL-4; the full step is in #728's section of this file). A bad or forged stored `merged_at` never breaks a form's consent
    check or its callback gate, and never makes an opt-in not count. The shared file's rollback comes last and refuses
    while this file is applied (`HELPER_IN_USE`); both apply orders with #728, and the rollbacks in both orders, were run
    on isolated copies and restore production's structure exactly (with the leads' concurrent index drops).

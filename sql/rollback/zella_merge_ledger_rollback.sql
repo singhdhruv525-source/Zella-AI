@@ -1,7 +1,7 @@
 -- Rollback of sql/zella_merge_ledger.sql: drops zella_merge_marker_time, zella_customer_merges (with its rows: merge
 -- provenance that sql/zella_merge_keeps_opt_out.sql rebuilds from the customer.merged audit records when applied again),
--- the unique key customers (business_id, id) and zella_evidence_time, each only when that file created it (its "created"
--- record in zella_function_archive). One it found already there is kept. While another function still uses one it
+-- the unique key customers (business_id, id) (with its index, also one the owner prebuilt for the file to take over)
+-- and zella_evidence_time, each only when that file created it (its "created" record in zella_function_archive). One it found already there is kept. While another function still uses one it
 -- created (#726's form file, #728's tie, callbacks or merge file: roll those back first), it refuses (HELPER_IN_USE),
 -- changing nothing. Refuses (ROLLBACK_DRIFT), changing nothing, when a function is there but not exactly that file's
 -- version. Read committed only (ISOLATION_REQUIRED), under the zella_schema_change lock. Safe to run twice. Run with
@@ -13,6 +13,7 @@ do $$ begin
   end if;
 end $$;
 select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
+set local lock_timeout = '5s';   -- customers carries the voice path: never queue behind it (REL-1)
 
 do $$
 declare
