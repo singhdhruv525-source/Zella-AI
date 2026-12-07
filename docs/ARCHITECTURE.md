@@ -3868,7 +3868,7 @@ The full log, with every decision from D-1, is `docs/DECISIONS.md`.
 
 ### 23.1h Decided by the owner (6 and 7 Dec 2026)
 
-D-219 to D-248 were decided on 6 Dec 2026, D-249 to D-255 on 7 Dec 2026. The full text of each is in
+D-219 to D-248 were decided on 6 Dec 2026, D-249 to D-258 on 7 Dec 2026. The full text of each is in
 `docs/DECISIONS.md`.
 
 | ID | Decision | Applied in |
@@ -3912,7 +3912,7 @@ D-219 to D-248 were decided on 6 Dec 2026, D-249 to D-255 on 7 Dec 2026. The ful
 | D-255 | When a form's callback is skipped because calls are blocked, the staff note says "This customer previously asked not to be called, so we have not called them." (matches D-248's style; #726). | §13.2, `UX-10`, `BRD-2` |
 | D-256 | Deploy order A: #678, then #725, now; #235 and the emergency alert email are rebuilt later on top of #678 and #725. Both applied 7 Dec 2026 (cards 725-1, 725-2). | §6.7 callbacks, REQ-VOX-ISO, `NN-4` |
 | D-257 | Skip #725's one-time callback backfill while production has 0 callbacks; it had 0 at the deploy, so the backfill was skipped. | §6.7 callbacks, `DB-5` |
-| D-258 | Rebuild the merged, unapplied files that refuse after #678, #725 and #727 (live switches, contact window, texting sender, #235, emergency alert email), each in its own pull request through the whole team. | DEPLOY_ORDER, `DB-3`, `NN-10` |
+| D-258 | The merged, unapplied files that refuse after #678, #725 and #727 are rebuilt to apply on top of them, one pull request each, keeping those changes' behavior (#727's stop line, #725's callback key, #678's caller match). | `docs/admin/DEPLOY_ORDER.md`, `DB-3`, `REL-5` |
 
 ### 23.1i Decided by the owner (6 and 7 Dec 2026, every text says how to stop)
 

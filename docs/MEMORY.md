@@ -617,7 +617,7 @@ most often needed:
   on items assigned to them personally (D-231); late details for an erased customer are thrown away (D-232); the
   port-out PIN is never kept readable and the owner hands it to the new carrier, and number move consent counts only
   after the stop (D-233, D-234, both applied unless the owner objects).
-- **6 to 7 Dec 2026, D-235 to D-255 (`docs/DECISIONS.md`, `docs/ARCHITECTURE.md` §23.1h, `docs/PRODUCT.md` §20):**
+- **6 to 7 Dec 2026, D-235 to D-255 (`docs/DECISIONS.md`, `docs/ARCHITECTURE.md` §23.1h, with #727's stop line rows in §23.1i, `docs/PRODUCT.md` §20):**
   customers sharing a phone each get their own callback, and an unknown caller's requests combine only on the same
   caller ID or a number staff typed in (D-235, D-236, D-239; #725), with a one-time backfill of old callbacks only on
   the owner's approval at deploy (D-238); a lead form matching a customer on file makes a new lead for review, nobody is

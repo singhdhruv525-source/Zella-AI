@@ -45,7 +45,7 @@ Each step needs its own approval. None of them turns a switch on or changes a se
    form starts at Super admin with no reason: after step 1 that write is refused (`REASON_REQUIRED`), while the
    invitation email for a new account has already gone out. So no admin is invited, reactivated or given a new role
    between step 1 and step 4. Any invitation sent in that window is sent again after step 4, so its admin row exists.
-2. Apply `sql/zella_live_switches.sql` (needs step 1). The spam automation page can no longer switch its alerts on
+2. Apply `sql/zella_live_switches.sql` (needs step 1). **Stale base:** refuses with `VERSION_MISMATCH` on top of #727 until its rebuild lands (D-258). The spam automation page can no longer switch its alerts on
    alone; that becomes a request on Live switches.
 2a. Apply `sql/zella_platform_approvers.sql` (needs step 2). From then on only the two owners (either of them) approve and
    switch off, switching on needs both, and nothing can be switched on until the owner names the partner. Until step 4
@@ -65,7 +65,7 @@ Each step needs its own approval. None of them turns a switch on or changes a se
 `sql/zella_live_switches.sql` (message only, `ARC-8`, `NN-3`) and `sql/zella_contact_window.sql` (contact hours,
 `COM-3`) both change `zella_prepare_sms`, `zella_claim_callbacks` and `zella_claim_followup_calls`;
 `sql/zella_texting_sender.sql` (each business's own number, owner decision D1, `COM-11`) changes `zella_prepare_sms`
-too. They stack in one order, each step with its own approval (`NN-4`, `DEC-1`):
+too. They stack in one order, each step with its own approval (`NN-4`, `DEC-1`). **Stale base:** each of the three refuses with `VERSION_MISMATCH` on top of #727 until its rebuild lands (D-258).
 
 1. `sql/zella_admin_access_safety.sql`, then `sql/zella_live_switches.sql` (Admin safety steps 1 and 2 above).
 2. `sql/zella_customer_timezone.sql`, `sql/zella_reminder_times.sql`, `sql/zella_usage_month.sql` (PR #168), if not
@@ -237,7 +237,8 @@ run before the one it needs (`VERSION_MISMATCH`). The sender file needs `sql/zel
 `sql/zella_contact_window.sql` first (Messaging safety order, above). Before step 2, record the registration of every business that may
 text (`zella_admin_set_texting_registration`): from step 2 on, a business without an own active number and an
 approved registration has its customer texts skipped with the reason. Rollback newest first; the rollbacks refuse out
-of order. Details: `docs/admin/TEXTING_SENDER.md`.
+of order. Details: `docs/admin/TEXTING_SENDER.md`. **Stale base:** `sql/zella_texting_sender.sql` refuses with
+`VERSION_MISMATCH` on top of #727 until its rebuild lands (D-258).
 
 ## STOP to the shared texting number (owner decision D-178, 5 Dec 2026)
 
@@ -638,7 +639,7 @@ between stay erased.
 
 ## One tool policy and emergencies always on (owner decisions, 4 Dec 2026; pull request #235)
 
-**Stale base, do not apply as it stands (7 Dec 2026).** both of its version guards are stale: `zella_ai_voice` (it expects production's old `923639e6`; production's is
+**Stale base, do not apply as it stands (7 Dec 2026).** Both of its version guards are stale: `zella_ai_voice` (it expects production's old `923639e6`; production's is
 now `cf2dacc9d7958f11191ad1307821428c` after #678 and #725, from the 725-2 deploy evidence) and `zella_create_callback`
 (its line 316 accepts `f9221c13` or `d64861c5`; production's is `da0bf254` after #725). It would stop with
 `VERSION_MISMATCH`. It is to be rebuilt on top of #678 and #725 in a
@@ -738,7 +739,8 @@ turns the stop on.
    row per business:** the check reads that row, so the file refuses to install unless `subscriptions_business_id_key`
    (`UNIQUE (business_id)`) is in place, valid and ready. It checks this only when it is applied: never drop or rebuild
    that key while any payment stop part is applied.
-2. `sql/zella_payment_stop_writes.sql` (R12b), after step 1 (`VERSION_MISMATCH` before it). It adds the guard on the 89
+2. **Needs review before apply (D-258):** `payment_stop_tables` now exists on production (made by `sql/zella_sms_stop_line.sql`, card 727-1, with one row, `zella_sms_stop_line_days`, not guarded), and this file's rollback (`sql/rollback/zella_payment_stop_writes_rollback.sql`, line 68) drops `payment_stop_tables` without checking who made it, which would remove #727's table.
+   `sql/zella_payment_stop_writes.sql` (R12b), after step 1 (`VERSION_MISMATCH` before it). It adds the guard on the 89
    tables in `payment_stop_tables`. It refuses (`VERSION_MISMATCH`, naming them) when production has a table with
    `business_id` that the list doesn't decide, for example one added by a file applied after this was built: add it to
    the list in a reviewed change first. Two such tables are known: `concurrent_call_limit_reasons`
@@ -1312,7 +1314,9 @@ built the key itself.
 or changes, plus `zella_contact_key`) equal the isolated apply's list; the eight edited functions' grants are unchanged
 and the 12 new helpers are owner only; constraint `sms_messages_business_id_id_key`, trigger
 `zella_sms_stop_line_release` (definition md5 `ed882915`) and table `zella_sms_stop_line_days` (row security on, owner
-only) present; the archive holds the eight originals. Rollback not run.
+only) present; the archive holds the eight originals. `payment_stop_tables` is on production now too: the file made
+it (it was absent), with one row, `zella_sms_stop_line_days`, not guarded, and grants select on it to `service_role`
+(`sql/zella_sms_stop_line.sql`, lines 530 to 547); the archive records both as made by this file. Rollback not run.
 **For the owner before texting goes live (`CST-1`, `BIL-9`):** a read-only count at 18:58:09 UTC found 31 active text
 templates, 10 of them (all transactional) without the exact stop line, so the send adds it; 2 of those 10 go from one
 segment to two. Nothing was rewritten.
