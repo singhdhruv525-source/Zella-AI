@@ -9,6 +9,8 @@ K2=0e540000-0000-0000-0000-000000000021; D2=0e540000-0000-0000-0000-000000000022
 K4=0e540000-0000-0000-0000-000000000041; D4=0e540000-0000-0000-0000-000000000042
 K5=0e540000-0000-0000-0000-000000000051; D5=0e540000-0000-0000-0000-000000000052
 K6=0e540000-0000-0000-0000-000000000061; D6=0e540000-0000-0000-0000-000000000062
+K7=0e540000-0000-0000-0000-000000000071; D7=0e540000-0000-0000-0000-000000000072
+K8=0e540000-0000-0000-0000-000000000081; D8=0e540000-0000-0000-0000-000000000082
 "${P[@]}" -v ON_ERROR_STOP=1 > /dev/null <<SQL || { echo "FAIL concurrency fixtures"; exit 0; }
 insert into public.businesses (id, name, timezone, is_active, onboarding_status) values ('$B', 'Race', 'UTC', true, 'active');
 insert into auth.users (id, email, email_confirmed_at) values ('$O', 'owner@race.test', now());
@@ -19,7 +21,12 @@ insert into public.customers (id, business_id, first_name, phone) values
   ('$K2', '$B', 'K2', '+15555550863'), ('$D2', '$B', 'D2', '+15555550864'), ('$C3', '$B', 'C3', '+15555550865'),
   ('$K4', '$B', 'K4', '+15555550866'), ('$D4', '$B', 'D4', '+15555550867'),
   ('$K5', '$B', 'K5', '+15555550868'), ('$D5', '$B', 'D5', '+15555550869'),
-  ('$K6', '$B', 'K6', '+15555550870'), ('$D6', '$B', 'D6', '+15555550871');
+  ('$K6', '$B', 'K6', '+15555550870'), ('$D6', '$B', 'D6', '+15555550871'),
+  ('$K8', '$B', 'K8', null), ('$D8', '$B', 'D8', '+15555550872');
+-- K7 has no email; D7's email is the one that writes in to unsubscribe
+insert into public.customers (id, business_id, first_name, email) values ('$K7', '$B', 'K7', null), ('$D7', '$B', 'D7', 'd7@race.example');
+update public.businesses set inbound_email_token = '0e54000000000000000000000000abcd' where id = '$B';
+select vault.create_secret('test-secret', 'zella_resend_webhook_key');
 -- K5 texted STOP earlier (its consent row and do-not-text); K6 has do-not-text set by staff
 select public.zella_record_consent('$B', 'sms', 'opted_out', 'inbound_sms_keyword', '$K5', null, null, 'transactional', 'STOP', '{}'::jsonb);
 update public.customers set do_not_sms = true where id = '$K6';
@@ -146,4 +153,40 @@ merge "$K6" "$D6" 0 2 & prefs "$D6" 0.7 > "$o1" & wait
 if ! grep -qi "deadlock\|error" "$o1" && [ "$("${P[@]}" -c "select do_not_sms from public.customers where id = '$K6'")" = f ] && [ "$(can "$K6")" = t ]; then
   echo "PASS staff clear do-not-text with the old id while a merge holds its lock: the kept customer's flag is cleared, and it can be texted again"
 else echo "FAIL staff clear during a merge: $(grep -hi "deadlock\|error" "$o1" | head -1) do_not_sms=$("${P[@]}" -c "select do_not_sms from public.customers where id = '$K6'") can=$(can "$K6")"; fi
+rm -f "$o1"
+# 7. staff turn on do-not-text with the dropped customer's old id while a merge holds its lock, and the kept customer had
+#    no phone before the merge (it takes the dropped one's): the staff opt-out row is written on the kept customer, with
+#    the phone it has after the merge (the customer is read after the merge wait, in its own statement)
+prefson() {  # $1 customer, $2 seconds to wait first (staff turn on do-not-text)
+  "${P[@]}" 2>&1 <<SQL
+select pg_sleep($2);
+begin;
+select set_config('request.jwt.claims', '{"sub": "$O", "role": "authenticated", "aal": "aal2"}', true);
+set local role authenticated;
+select public.zella_set_contact_preferences('$B', '$1', null, true, null, null) is not null;
+reset role;
+commit;
+SQL
+}
+o1=$(mktemp)
+merge "$K8" "$D8" 0 2 & prefson "$D8" 0.7 > "$o1" & wait
+if ! grep -qi "deadlock\|error" "$o1" && [ "$("${P[@]}" -c "select count(*) from public.contact_consents where customer_id = '$K8' and source = 'staff' and status = 'opted_out' and channel = 'sms' and phone_digits = public.zella_digits('+15555550872')")" = 1 ] \
+   && [ "$("${P[@]}" -c "select do_not_sms from public.customers where id = '$K8'")" = t ]; then
+  echo "PASS staff opt-out with the old id while a merge holds its lock, the kept customer without a phone before: the opt-out row is written on the kept customer, with the phone it took over"
+else echo "FAIL staff opt-out during a merge: $(grep -hi "deadlock\|error" "$o1" | head -1) rows=$("${P[@]}" -c "select count(*) from public.contact_consents where customer_id = '$K8' and source = 'staff'") do_not_sms=$("${P[@]}" -c "select do_not_sms from public.customers where id = '$K8'")"; fi
+rm -f "$o1"
+# 8. an unsubscribe reply by email from the dropped customer's address while a merge holds its lock: the suppression
+#    (do-not-email, when and why) lands on the kept customer, not the archived one
+unsub() {  # $1 seconds to wait first
+  "${P[@]}" 2>&1 <<SQL
+select pg_sleep($1);
+select public.zella_receive_inbound_email('test-secret', '{"message_id": "<unsub-race@mail.example>", "from": "D7 <d7@race.example>", "to": ["0e54000000000000000000000000abcd@in.example"], "subject": "Please unsubscribe", "text": "Please unsubscribe me"}'::jsonb) ->> 'result';
+SQL
+}
+o1=$(mktemp)
+merge "$K7" "$D7" 0 2 & unsub 0.7 > "$o1" & wait
+if ! grep -qi "deadlock\|error" "$o1" && [ "$("${P[@]}" -c "select do_not_email and email_suppressed_reason = 'unsubscribed' and email_suppressed_at is not null from public.customers where id = '$K7'")" = t ] \
+   && [ "$("${P[@]}" -c "select email_suppressed_reason is null from public.customers where id = '$D7'")" = t ]; then
+  echo "PASS an unsubscribe email from the dropped customer's address while a merge holds its lock suppresses the kept customer's email (when and why), not the archived one"
+else echo "FAIL unsubscribe during a merge: $(grep -hi "deadlock\|error" "$o1" | head -1) out=$(tail -1 "$o1") kept=$("${P[@]}" -c "select do_not_email || ':' || coalesce(email_suppressed_reason, '-') from public.customers where id = '$K7'") dropped=$("${P[@]}" -c "select coalesce(email_suppressed_reason, '-') from public.customers where id = '$D7'")"; fi
 rm -f "$o1"

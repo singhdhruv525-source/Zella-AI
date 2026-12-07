@@ -60,6 +60,26 @@ q "$DB" "insert into public.zella_function_archive select * from public.zz_mko; 
   && ok "the rollback, run twice, restores the structure it found exactly" || bad "rollback not exact"
 case "$(behavior "$DB")" in *FAILED*) ok "after the rollback the finding is back";; *) bad "after rollback: $(behavior "$DB")";; esac
 [ "$(err "$DB" "$M")" = "" ] && [ "$(fp "$DB")" = "$after" ] && ok "applies again after the rollback" || bad "reapply"
+# with main's sql/zella_inbound_email_sender.sql (built, it edits zella_receive_inbound_email's From parse): applied
+# first, this file accepts its version and edits it; the rollback puts that version back exactly. The other way round,
+# that file refuses (VERSION_MISMATCH), changing nothing, so it goes first (docs/admin/DEPLOY_ORDER.md)
+IE="'public.zella_receive_inbound_email(text,jsonb)'::regprocedure"; SND="$REPO/sql/zella_inbound_email_sender.sql"
+SD="${DB}_snd"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$SD" || exit 1
+"${P[@]}" -d postgres -c "drop database if exists \"$SD\" with (force)" > /dev/null 2>&1
+if "$REPO/tests/lib/build_live.sh" "$SD" > /dev/null && [ "$(err "$SD" "$REPO/sql/zella_consent_tie_opt_out.sql")" = "" ]; then
+  [ "$(err "$SD" "$SND")" = "" ] || bad "apply sql/zella_inbound_email_sender.sql"
+  s0=$(fp "$SD")
+  [ "$(err "$SD" "$M")" = "" ] && [ "$(q "$SD" "select md5(pg_get_functiondef($IE))")" = 3ecb45212ec9bb6f6f82882cd7a6c18a ] && [ "$(err "$SD" "$M")" = "" ] \
+    && [ "$(err "$SD" "$R")" = "" ] && [ "$(fp "$SD")" = "$s0" ] && [ "$(q "$SD" "select md5(pg_get_functiondef($IE))")" = 6a50df0218c690b415494d843fbacdcc ] \
+    && ok "after sql/zella_inbound_email_sender.sql: applies (twice) on its version, and the rollback puts that version back exactly" || bad "with the sender file first"
+  "${P[@]}" -d postgres -c "drop database if exists \"$SD\" with (force)" > /dev/null 2>&1
+  if "$REPO/tests/lib/build_live.sh" "$SD" > /dev/null && [ "$(err "$SD" "$REPO/sql/zella_consent_tie_opt_out.sql")" = "" ] && [ "$(err "$SD" "$M")" = "" ]; then
+    s1=$(fp "$SD")
+    [ "$(err "$SD" "$SND")" = "VERSION_MISMATCH" ] && [ "$(fp "$SD")" = "$s1" ] \
+      && ok "the other way round, sql/zella_inbound_email_sender.sql refuses (VERSION_MISMATCH), changing nothing" || bad "sender file after this file: $(err "$SD" "$SND")"
+  else bad "sender copy (this file first)"; fi
+else bad "sender copy"; fi
+"${P[@]}" -d postgres -c "drop database if exists \"$SD\" with (force)" > /dev/null 2>&1
 # two sessions at once (CodeAnt P1 on #728): on a fresh copy with the tie file and this file applied
 CC="${DB}_cc"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$CC" || exit 1
 "${P[@]}" -d postgres -c "drop database if exists \"$CC\" with (force)" > /dev/null 2>&1

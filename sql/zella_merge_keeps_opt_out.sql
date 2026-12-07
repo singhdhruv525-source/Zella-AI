@@ -12,9 +12,11 @@
 --   added for the kept customer ('system', evidence carried_by_merge and the record it came from), dated after every row
 --   that reading looks at (now, or a millisecond after a future-dated row). Nothing else changes.
 -- A START with an old id during an in-flight merge is resolved after the merge wait: zella_record_consent flags the
---   customer its consent row landed on (the consent write guard's choice), and zella_set_contact_preferences finds the
---   customer through zella_customer_lock_final, so a do-not-contact flag set or cleared with a merged-away id reaches
---   the kept customer, even while the merge is still running (CodeAnt P2 on #728).
+--   customer its consent row landed on (the consent write guard's choice), and zella_set_contact_preferences waits
+--   through zella_customer_lock_final and then reads the customer in a statement of its own (as the merge left it,
+--   phone and email included), so a do-not-contact flag set or cleared with a merged-away id, and its opt-out rows,
+--   reach the kept customer, even while the merge is still running; an unsubscribe reply by email
+--   (zella_receive_inbound_email) suppresses the kept customer's email the same way (CodeAnt P2 on #728).
 -- NEEDS: sql/zella_consent_tie_opt_out.sql first (zella_consent_latest); before it, VERSION_MISMATCH naming it.
 -- VERSION GUARD (DB-3; main's versions only, conduct 20): zella_merge_customers production's (08ab5747), edited by exact
 --   text and checked against its result; anything else VERSION_MISMATCH, nothing changes. Original archived.
@@ -190,43 +192,62 @@ begin
 end $f$;
 revoke all on function public.zella_consent_customer_guard() from public, anon, authenticated, service_role;
 
--- zella_record_consent and zella_set_contact_preferences write a consent row and a do-not-contact flag for one
+-- zella_record_consent, zella_set_contact_preferences and zella_receive_inbound_email write a consent row and a do-not-contact flag for one
 -- customer: given a merged-away customer's id, both now reach the kept customer, not only the row, also while the merge
 -- is still running. zella_record_consent flags the customer its insert returns (the guard's choice after the merge
--- wait); zella_set_contact_preferences finds its customer through zella_customer_lock_final (exact text edits,
--- production's versions only, originals archived; CodeAnt P2 on #728)
+-- wait); zella_set_contact_preferences waits through zella_customer_lock_final and then reads its customer in a
+-- statement of its own, so it sees the customer as the merge left it. zella_receive_inbound_email's unsubscribe
+-- suppression goes through the helper too, so it lands on the kept customer (exact text edits, production's versions
+-- only, originals archived; CodeAnt P2 on #728, backend review)
 do $$
 declare
   v constant jsonb := jsonb_build_array(
-    jsonb_build_object('sig', 'public.zella_record_consent(uuid,text,text,text,uuid,text,text,text,text,jsonb)', 'from', '4044d26f09c28639deeffa61a4449beb', 'to', 'ee24be23d3c8283965d95b85d43d6fb7',
+    jsonb_build_object('sig', 'public.zella_record_consent(uuid,text,text,text,uuid,text,text,text,text,jsonb)', 'pairs', '[["4044d26f09c28639deeffa61a4449beb", "ee24be23d3c8283965d95b85d43d6fb7"]]'::jsonb,
       'old', $o$  returning id into v_id;$o$,
       'new', $n$  returning id, customer_id into v_id, v_cust;   -- zella_merge_keeps_opt_out: the customer the row landed on after any merge wait (a merged-away id means its kept customer), so the flag below reaches the same customer$n$),
-    jsonb_build_object('sig', 'public.zella_set_contact_preferences(uuid,uuid,text,boolean,boolean,boolean)', 'from', '9f241bc9f8f1e3ed6c89479e1e701e56', 'to', '96a7115e15999ecbdc673f2a63c14a10',
-      'old', $o$  select * into c from public.customers where id = p_customer_id and business_id = p_business_id;$o$,
-      'new', $n$  select * into c from public.customers where id = (select public.zella_customer_lock_final(p_business_id, p_customer_id)) and business_id = p_business_id;   -- zella_merge_keeps_opt_out: waits for a merge in progress; a merged-away id means its kept customer, locked$n$));
+    jsonb_build_object('sig', 'public.zella_set_contact_preferences(uuid,uuid,text,boolean,boolean,boolean)', 'pairs', '[["9f241bc9f8f1e3ed6c89479e1e701e56", "332357c1782f9ca72de984891b04a4b0"]]'::jsonb,
+      'old', $o$declare c record;
+begin
+  if not public.zella_has_role(p_business_id, array['owner','admin','manager','staff']) then raise exception 'NOT_ALLOWED'; end if;
+  select * into c from public.customers where id = p_customer_id and business_id = p_business_id;$o$,
+      'new', $n$declare c record; v_cust uuid;
+begin
+  if not public.zella_has_role(p_business_id, array['owner','admin','manager','staff']) then raise exception 'NOT_ALLOWED'; end if;
+  -- zella_merge_keeps_opt_out: wait for a merge in progress (a merged-away id means its kept customer, locked), then read
+  -- the customer in a statement of its own, so it is read as the merge left it (its phone and email included)
+  v_cust := public.zella_customer_lock_final(p_business_id, p_customer_id);
+  select * into c from public.customers where id = v_cust and business_id = p_business_id;$n$),
+    -- production's receiver, or main's sql/zella_inbound_email_sender.sql's (6a50df02) when that file is applied first
+    jsonb_build_object('sig', 'public.zella_receive_inbound_email(text,jsonb)',
+      'pairs', '[["1f3faa7e6a9fe868b8fd87c4cf22c880", "932cfbf936e7b423c334ecd16f5efd34"], ["6a50df0218c690b415494d843fbacdcc", "3ecb45212ec9bb6f6f82882cd7a6c18a"]]'::jsonb,
+      'old', $o$      update public.customers set do_not_email = true, email_suppressed_at = now(), email_suppressed_reason = 'unsubscribed'$o$,
+      'new', $n$      v_cust := public.zella_customer_lock_final(v_biz, v_cust);   -- zella_merge_keeps_opt_out: after any merge wait, the kept customer
+      update public.customers set do_not_email = true, email_suppressed_at = now(), email_suppressed_reason = 'unsubscribed'$n$));
   r jsonb; s text; d text; v_new text;
 begin
   for r in select * from jsonb_array_elements(v) loop
     s := r ->> 'sig';
     if to_regprocedure(s) is null then raise exception 'VERSION_MISMATCH: % is missing', s; end if;
     d := md5(pg_get_functiondef(s::regprocedure));
-    if d = r ->> 'to' then
-      if not exists (select 1 from public.zella_function_archive a where a.migration = 'zella_merge_keeps_opt_out' and a.signature = s
-                       and md5(a.definition) = a.definition_md5 and a.definition_md5 = r ->> 'from') then
+    -- each pair is a version this file accepts and the version it edits it to
+    if exists (select 1 from jsonb_array_elements(r -> 'pairs') p where p ->> 1 = d) then
+      if not exists (select 1 from public.zella_function_archive a, jsonb_array_elements(r -> 'pairs') p
+                      where a.migration = 'zella_merge_keeps_opt_out' and a.signature = s and p ->> 1 = d
+                        and md5(a.definition) = a.definition_md5 and a.definition_md5 = p ->> 0) then
         raise exception 'VERSION_MISMATCH: % is this file''s version but its original is not archived', s;
       end if;
-    elsif d <> r ->> 'from' then
+    elsif not exists (select 1 from jsonb_array_elements(r -> 'pairs') p where p ->> 0 = d) then
       raise exception 'VERSION_MISMATCH: % is not a version this file was written for (%)', s, d;
     end if;
   end loop;
   for r in select * from jsonb_array_elements(v) loop
     s := r ->> 'sig'; d := pg_get_functiondef(s::regprocedure);
-    if md5(d) = r ->> 'to' then continue; end if;
+    if exists (select 1 from jsonb_array_elements(r -> 'pairs') p where p ->> 1 = md5(d)) then continue; end if;
     if (length(d) - length(replace(d, r ->> 'old', ''))) / length(r ->> 'old') <> 1 then
       raise exception 'VERSION_MISMATCH: % does not hold the text this file edits exactly once', s;
     end if;
     v_new := replace(d, r ->> 'old', r ->> 'new');
-    if md5(v_new) <> r ->> 'to' then raise exception 'VERSION_MISMATCH: % did not edit to this file''s version (%)', s, md5(v_new); end if;
+    if md5(v_new) is distinct from (select p ->> 1 from jsonb_array_elements(r -> 'pairs') p where p ->> 0 = md5(d)) then raise exception 'VERSION_MISMATCH: % did not edit to this file''s version (%)', s, md5(v_new); end if;
     insert into public.zella_function_archive (migration, signature, definition, definition_md5)
     values ('zella_merge_keeps_opt_out', s, d, md5(d)) on conflict (migration, signature) do nothing;
     execute v_new;

@@ -1265,11 +1265,15 @@ an opt-out on either record as the kept record's latest state. It needs the owne
 1. Order: after `sql/zella_consent_tie_opt_out.sql` (below), whose `zella_consent_latest` it uses to read each record's
    effective consent, as `zella_can_contact` does; before it, it refuses (`VERSION_MISMATCH`, naming it) and changes
    nothing. It accepts production's `zella_merge_customers` only, and no other built file changes it. #678 and #726 call
-   it unchanged, before or after.
+   it unchanged, before or after. It also edits `zella_receive_inbound_email`: apply `sql/zella_inbound_email_sender.sql`
+   (built, the From parse) before it if both are going out; this file accepts that file's version (6a50df02) as well as
+   production's, while that file applied after this one refuses (`VERSION_MISMATCH`, changing nothing).
 2. Apply at read committed. Verify: `select md5(pg_get_functiondef('public.zella_merge_customers(uuid,uuid,uuid)'::regprocedure))`
    gives 999a576b84eae4f5f20cc8415cb98d16; `zella_record_consent` ee24be23d3c8283965d95b85d43d6fb7,
-   `zella_set_contact_preferences` 96a7115e15999ecbdc673f2a63c14a10, `zella_customer_lock_final`
-   731114ac61433dd47bda4accb6449937, `zella_consent_customer_guard` 0fc2601ceb17dadd841fcb211b0e2016.
+   `zella_set_contact_preferences` 332357c1782f9ca72de984891b04a4b0, `zella_receive_inbound_email`
+   932cfbf936e7b423c334ecd16f5efd34 (3ecb45212ec9bb6f6f82882cd7a6c18a after `sql/zella_inbound_email_sender.sql`), `zella_customer_lock_final` 731114ac61433dd47bda4accb6449937,
+   `zella_consent_customer_guard` 0fc2601ceb17dadd841fcb211b0e2016, `zella_customer_resolve_merged`
+   28a7d3336270539af0bf2b08262b1ad2, `zella_merged_flag_carry` c91d6f5123b4f5805a8d9831396097e2.
 3. Rollback if needed: `sql/rollback/run.sh sql/rollback/zella_merge_keeps_opt_out_rollback.sql ...` (exact; refuses
    `ROLLBACK_DRIFT` on change, dropping the consent write guard and the flag carry triggers and the helpers it adds), before the tie
    rule's rollback (which refuses while this is applied). Opt-out rows a

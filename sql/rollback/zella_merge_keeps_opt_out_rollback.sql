@@ -1,5 +1,6 @@
 -- Rollback of sql/zella_merge_keeps_opt_out.sql: exact. zella_merge_customers goes back to the definition that file found
--- (from zella_function_archive), and so do zella_record_consent and zella_set_contact_preferences; the consent write
+-- (from zella_function_archive), and so do zella_record_consent, zella_set_contact_preferences and
+-- zella_receive_inbound_email; the consent write
 -- guard and the flag carry triggers, their functions, zella_customer_lock_final and zella_customer_resolve_merged are
 -- dropped.
 -- Opt-out rows a merge carried or redirected meanwhile stay: they are the business's consent records.
@@ -21,11 +22,12 @@ declare
   v_from constant text := '08ab5747bb24046eb2e7af03bd623a72';
   v_to constant text := '999a576b84eae4f5f20cc8415cb98d16';
   cur text; a record; v_extra_applied boolean; v_extra_absent boolean; r jsonb; ra record;
-  -- the two writers this file edits so a merged-away id reaches the kept customer: from (production's) and to (this file's)
+  -- the three writers this file edits so a merged-away id reaches the kept customer: from (production's) and to (this file's)
   w constant jsonb := '[
-    {"sig": "public.zella_record_consent(uuid,text,text,text,uuid,text,text,text,text,jsonb)", "from": "4044d26f09c28639deeffa61a4449beb", "to": "ee24be23d3c8283965d95b85d43d6fb7"},
-    {"sig": "public.zella_set_contact_preferences(uuid,uuid,text,boolean,boolean,boolean)", "from": "9f241bc9f8f1e3ed6c89479e1e701e56", "to": "96a7115e15999ecbdc673f2a63c14a10"}]';
-  n_w_applied integer := 0; n_w_original integer := 0;
+    {"sig": "public.zella_record_consent(uuid,text,text,text,uuid,text,text,text,text,jsonb)", "pairs": [["4044d26f09c28639deeffa61a4449beb", "ee24be23d3c8283965d95b85d43d6fb7"]]},
+    {"sig": "public.zella_set_contact_preferences(uuid,uuid,text,boolean,boolean,boolean)", "pairs": [["9f241bc9f8f1e3ed6c89479e1e701e56", "332357c1782f9ca72de984891b04a4b0"]]},
+    {"sig": "public.zella_receive_inbound_email(text,jsonb)", "pairs": [["1f3faa7e6a9fe868b8fd87c4cf22c880", "932cfbf936e7b423c334ecd16f5efd34"], ["6a50df0218c690b415494d843fbacdcc", "3ecb45212ec9bb6f6f82882cd7a6c18a"]]}]';
+  n_w_applied integer := 0; n_w_original integer := 0; v_found jsonb := '{}';
 begin
   if to_regprocedure(s) is null then raise exception 'ROLLBACK_DRIFT: % is missing. Nothing was changed.', s; end if;
   cur := md5(pg_get_functiondef(s::regprocedure));
@@ -34,12 +36,17 @@ begin
   for r in select * from jsonb_array_elements(w) loop
     if to_regprocedure(r ->> 'sig') is null then raise exception 'ROLLBACK_DRIFT: % is missing. Nothing was changed.', r ->> 'sig'; end if;
     select * into ra from public.zella_function_archive where migration = 'zella_merge_keeps_opt_out' and signature = r ->> 'sig';
-    if md5(pg_get_functiondef((r ->> 'sig')::regprocedure)) = r ->> 'from' and ra.definition is null then n_w_original := n_w_original + 1;
-    elsif md5(pg_get_functiondef((r ->> 'sig')::regprocedure)) = r ->> 'to' and ra.definition is not null and md5(ra.definition) = ra.definition_md5
-          and ra.definition_md5 = r ->> 'from' then n_w_applied := n_w_applied + 1;
+    -- each pair: a version the file accepted, and what it made of it
+    if ra.definition is null and exists (select 1 from jsonb_array_elements(r -> 'pairs') p where p ->> 0 = md5(pg_get_functiondef((r ->> 'sig')::regprocedure))) then
+      n_w_original := n_w_original + 1;
+    elsif ra.definition is not null and md5(ra.definition) = ra.definition_md5
+          and exists (select 1 from jsonb_array_elements(r -> 'pairs') p where p ->> 0 = ra.definition_md5
+                        and p ->> 1 = md5(pg_get_functiondef((r ->> 'sig')::regprocedure))) then
+      n_w_applied := n_w_applied + 1;
+      v_found := v_found || jsonb_build_object(r ->> 'sig', ra.definition_md5);
     end if;
   end loop;
-  v_extra_applied := n_w_applied = 2
+  v_extra_applied := n_w_applied = jsonb_array_length(w)
     and md5(coalesce(pg_get_functiondef(to_regprocedure('public.zella_customer_resolve_merged(uuid,uuid)')), '')) = '28a7d3336270539af0bf2b08262b1ad2'
     and md5(coalesce(pg_get_functiondef(to_regprocedure('public.zella_customer_lock_final(uuid,uuid)')), '')) = '731114ac61433dd47bda4accb6449937'
     and md5(coalesce(pg_get_functiondef(to_regprocedure('public.zella_consent_customer_guard()')), '')) = '0fc2601ceb17dadd841fcb211b0e2016'
@@ -48,7 +55,7 @@ begin
                   and pg_get_triggerdef(oid) = 'CREATE TRIGGER zella_consent_customer_guard BEFORE INSERT OR UPDATE OF customer_id ON public.contact_consents FOR EACH ROW EXECUTE FUNCTION zella_consent_customer_guard()')
     and exists (select 1 from pg_trigger where tgrelid = 'public.customers'::regclass and tgname = 'zella_merged_flag_carry' and tgenabled = 'O'
                   and pg_get_triggerdef(oid) = 'CREATE TRIGGER zella_merged_flag_carry AFTER UPDATE OF do_not_contact, do_not_sms, do_not_call, do_not_email ON public.customers FOR EACH ROW EXECUTE FUNCTION zella_merged_flag_carry()');
-  v_extra_absent := n_w_original = 2 and to_regprocedure('public.zella_customer_resolve_merged(uuid,uuid)') is null
+  v_extra_absent := n_w_original = jsonb_array_length(w) and to_regprocedure('public.zella_customer_resolve_merged(uuid,uuid)') is null
     and to_regprocedure('public.zella_customer_lock_final(uuid,uuid)') is null
     and to_regprocedure('public.zella_consent_customer_guard()') is null and to_regprocedure('public.zella_merged_flag_carry()') is null
     and not exists (select 1 from pg_trigger where tgname in ('zella_consent_customer_guard', 'zella_merged_flag_carry')
@@ -70,7 +77,7 @@ begin
   delete from public.zella_function_archive where migration = 'zella_merge_keeps_opt_out';
   if md5(pg_get_functiondef(s::regprocedure)) <> v_from then raise exception 'ROLLBACK_DRIFT: % was not restored to the version the file found', s; end if;
   for r in select * from jsonb_array_elements(w) loop
-    if md5(pg_get_functiondef((r ->> 'sig')::regprocedure)) <> r ->> 'from' then
+    if md5(pg_get_functiondef((r ->> 'sig')::regprocedure)) <> v_found ->> (r ->> 'sig') then
       raise exception 'ROLLBACK_DRIFT: % was not restored to the version the file found', r ->> 'sig';
     end if;
   end loop;
