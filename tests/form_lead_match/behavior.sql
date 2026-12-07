@@ -1256,8 +1256,8 @@ $$;
 select pg_temp.check(pg_temp.key_of('k1') ~ '^[0-9a-f]{64}$'
                      and pg_temp.key_of('k1') <> md5('0f100000-0000-0000-0000-0000000000a1|' || public.zella_digits('+15555550886') || '|keyperson@example.com'),
                      'a form lead''s key is not the plain md5 of the business and the details');
-select pg_temp.check(pg_temp.key_of('k1') = public.zella_contact_key('0f100000-0000-0000-0000-0000000000a1', public.zella_digits('+15555550886') || '|keyperson@example.com')
-                     and pg_temp.key_of('k1') = public.zella_contact_key('0f100000-0000-0000-0000-0000000000a1', public.zella_digits('+15555550886') || '|keyperson@example.com'),
+select pg_temp.check(pg_temp.key_of('k1') = public.zella_contact_key('0f100000-0000-0000-0000-0000000000a1', 'contact_form|' || public.zella_digits('+15555550886') || '|keyperson@example.com')
+                     and pg_temp.key_of('k1') = public.zella_contact_key('0f100000-0000-0000-0000-0000000000a1', 'contact_form|' || public.zella_digits('+15555550886') || '|keyperson@example.com'),
                      'the same details in the same business give the same key (zella_contact_key)');
 select pg_temp.check(pg_temp.key_of('k2') ~ '^[0-9a-f]{64}$' and pg_temp.key_of('k2') <> pg_temp.key_of('k1'),
                      'the same details in another business give a different key');
@@ -1369,5 +1369,25 @@ select pg_temp.check((select v #>> '{}' from got where k = 'dm1r') = 'ok'
 -- above, ab1 and ab2)
 select pg_temp.check((select count(*) > 10 and bool_and(not ((metadata -> 'form_lead') ?| array['phone_digits', 'email'])) from public.customers where metadata ? 'form_lead'),
                      'no form lead keeps the raw typed phone or email in its form_lead metadata');
+-- the retry rule is per form kind (CodeAnt P2 on #726): a newsletter signup and then a callback request with the same
+-- details within 10 minutes are two submissions, so two leads, and the callback is acted on (held on its own lead
+-- for the review); the same kind again within 10 minutes is still a retry (a duplicate, no third lead). The lead's
+-- keys include the kind, as the retry check reads them
+insert into public.customers (id, business_id, first_name, last_name, phone, email) values
+  ('0f100000-0000-0000-0000-0000000001f1', '0f100000-0000-0000-0000-0000000000a1', 'Kin', 'Check', '+15555550951', 'kincheck@example.com');
+insert into got values ('nk1', pg_temp.web('nk1', 'Kin Check', '+15555550951', 'kincheck@example.com', false, 'newsletter_signup'));
+update got set v = v || jsonb_build_object('lead', (select s.customer_id from public.lead_submissions s where s.id = (v ->> 'submission_id')::uuid)) where k = 'nk1';
+insert into got values ('nk2', pg_temp.web('nk2', 'Kin Check', '+15555550951', 'kincheck@example.com', false, 'callback_request'));
+update got set v = v || jsonb_build_object('lead', (select s.customer_id from public.lead_submissions s where s.id = (v ->> 'submission_id')::uuid)) where k = 'nk2';
+create temp table nk_before on commit drop as select count(*) n from public.customers where business_id = '0f100000-0000-0000-0000-0000000000a1';
+insert into got values ('nk3', pg_temp.web('nk3', 'Kin Check', '+15555550951', 'kincheck@example.com', false, 'callback_request'));
+select pg_temp.check(pg_temp.lead_of('nk1') is not null and pg_temp.lead_of('nk2') is not null and pg_temp.lead_of('nk1') <> pg_temp.lead_of('nk2')
+                     and (select (metadata -> 'form_lead') ? 'callback' from public.customers where id = pg_temp.lead_of('nk2'))
+                     and exists (select 1 from public.duplicate_reviews r where r.incoming ->> 'duplicate_customer_id' = pg_temp.lead_of('nk2')::text and r.status = 'open'),
+                     'a newsletter signup then a callback request with the same details make two leads; the callback is held on its own lead for the review');
+select pg_temp.check((select v ->> 'ok' = 'true' from got where k = 'nk3')
+                     and (select count(*) = 1 from public.lead_submissions s where s.customer_id = pg_temp.lead_of('nk2') and s.kind = 'callback_request' and s.status = 'duplicate')
+                     and (select count(*) from public.customers where business_id = '0f100000-0000-0000-0000-0000000000a1') = (select n from nk_before),
+                     'the same kind again within 10 minutes is still a retry: a duplicate of the callback''s lead, no third lead');
 select 'ALL PASSED';
 rollback;

@@ -1320,7 +1320,7 @@ be called, so we have not called them." (D-255). It needs the owner's approval
    (`lock_timeout`), then stops with "canceling statement due to lock timeout", changing nothing: run it again at a
    quieter moment. Verify: a test submission is not needed;
    `select md5(pg_get_functiondef('public.zella_capture_web_lead(text,text,text,text,text,text,jsonb,boolean,text,text,text,text)'::regprocedure))`
-   gives 70e55944c6fed3f9544065ec4048b11c and the Meta one 82fa32924455dc28216ebdf70ecf6f08.
+   gives fcef86b7365a5f4ee87bd87774331211 and the Meta one 1e1ac3ac423ec7d23f6d561d454eccb6.
 3. Rollback if needed: `sql/rollback/run.sh sql/rollback/zella_form_lead_match_rollback.sql ...` (exact; refuses
    `ROLLBACK_DRIFT` if a function changed since). It runs first: it takes no lock on customers, waits at most 1 second
    for any lock (`lock_timeout`), then stops, changing nothing. It restores the functions and leaves this change's

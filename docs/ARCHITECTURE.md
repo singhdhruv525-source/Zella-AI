@@ -1420,10 +1420,12 @@ Sources:
   details, so the call after a merge into the phone's customer is still blocked by a do-not-call on the email's
   customer. Two submissions sharing a typed phone or email at once are serialized per business and detail
   (`zella_form_submission_lock`, one transaction-scoped advisory lock per detail, phone first, its keys never stored),
-  so they make one lead and one recorded duplicate. A form lead's idempotency key is a keyed HMAC of the typed phone and email
+  so they make one lead and one recorded duplicate. A form lead's idempotency key is a keyed HMAC of the form kind and the typed phone and email
   (`zella_contact_key`, `sql/zella_contact_key.sql`, shared with #727; its secret only in the vault, owner D-249); with
-  no secret, a random token and no dedupe. A review or held lead also keeps one keyed hash per typed detail, so a retry
-  that repeats only the phone or only the email within 10 minutes is the same lead. The hashes are released together
+  no secret, a random token and no dedupe. A review or held lead also keeps one keyed hash per typed detail and kind, so a retry
+  of the same kind that repeats only the phone or only the email within 10 minutes is the same lead. The key and hashes
+  are per kind, as the retry rule is (`zella_form_recent_submission`): a newsletter signup and then a callback request
+  with the same details are two leads, and the callback is acted on (CodeAnt P2 on #726). The hashes are released together
   (`zella_form_lead_release_keys`) after the window, when a later submission with the same details arrives, or when
   the review is merged (a dismissed or kept-separate lead keeps them through its window, so a retry still reuses it); a scheduled purge for leads with neither is a follow-up. Each hash is found through
   its own partial index on customers (`customers_form_lead_key_idx`, unique; `customers_form_lead_phone_key_idx`;

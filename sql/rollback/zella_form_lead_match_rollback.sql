@@ -40,13 +40,13 @@ do $$
 declare
   trg constant text := 'CREATE TRIGGER zella_form_consent_confirm AFTER UPDATE OF status ON public.duplicate_reviews FOR EACH ROW EXECUTE FUNCTION zella_form_consent_confirm_trg()';
   fns constant jsonb := jsonb_build_array(
-    jsonb_build_array('public.zella_capture_web_lead(text,text,text,text,text,text,jsonb,boolean,text,text,text,text)', '9135680d4ed9bf46b4651320caf7b106', '70e55944c6fed3f9544065ec4048b11c'),
-    jsonb_build_array('public.zella_meta_capture_lead(uuid,jsonb,text)', 'aaa1ee963b439f35899042b924081109', '82fa32924455dc28216ebdf70ecf6f08'));
+    jsonb_build_array('public.zella_capture_web_lead(text,text,text,text,text,text,jsonb,boolean,text,text,text,text)', '9135680d4ed9bf46b4651320caf7b106', 'fcef86b7365a5f4ee87bd87774331211'),
+    jsonb_build_array('public.zella_meta_capture_lead(uuid,jsonb,text)', 'aaa1ee963b439f35899042b924081109', '1e1ac3ac423ec7d23f6d561d454eccb6'));
   news constant jsonb := jsonb_build_array(
-    jsonb_build_array('public.zella_form_lead_review(uuid,text,text,text,text,text,text,jsonb,jsonb,boolean)', '138f1cd0b7959482e4ed23a4b6d128e1'),
+    jsonb_build_array('public.zella_form_lead_review(uuid,text,text,text,text,text,text,text,jsonb,jsonb,boolean)', 'c3b1e1507b49b7a25c7a68caab77aee7'),
     jsonb_build_array('public.zella_form_consent_confirm_trg()', 'f548c944a80e63333b5d63f5079f0b8d'),
     jsonb_build_array('public.zella_form_detail_blocked(uuid,text,text,text,text)', '175907b4df951c63cdbdf522488a4908'),
-    jsonb_build_array('public.zella_form_recent_submission(uuid,text,text,text)', '062091b2df00128b15c4dc644da0cac1'),
+    jsonb_build_array('public.zella_form_recent_submission(uuid,text,text,text)', 'b491f19f60c1d391ee96016b99ca65e0'),
     jsonb_build_array('public.zella_form_lead_release_keys(uuid,uuid,text[])', 'd849b769a2e97d516e24c389f8dfd012'),
     jsonb_build_array('public.zella_form_submission_lock(uuid,text,text)', 'bc0ce0919ec19a03bbf49518c430bee8'),
     jsonb_build_array('public.zella_form_not_called_note(text)', 'e04d1dd87f5ad4f53736ee0bc6cf6531'));
@@ -99,7 +99,7 @@ begin
   delete from public.zella_function_archive where migration = 'zella_form_lead_match';
   execute 'drop trigger zella_form_consent_confirm on public.duplicate_reviews';
   execute 'drop function public.zella_form_consent_confirm_trg()';
-  execute 'drop function public.zella_form_lead_review(uuid, text, text, text, text, text, text, jsonb, jsonb, boolean)';
+  execute 'drop function public.zella_form_lead_review(uuid, text, text, text, text, text, text, text, jsonb, jsonb, boolean)';
   execute 'drop function public.zella_form_detail_blocked(uuid, text, text, text, text)';
   execute 'drop function public.zella_form_recent_submission(uuid, text, text, text)';
   execute 'drop function public.zella_form_submission_lock(uuid, text, text)';

@@ -57,7 +57,7 @@ d=$(fp "$DB")
 [ "$(err "$DB" "$CKR")" = "HELPER_IN_USE" ] && [ "$(fp "$DB")" = "$d" ] && ok "the key helper's rollback refuses while this file calls it (HELPER_IN_USE), changing nothing" || bad "helper rollback while in use: $(err "$DB" "$CKR")"
 [ "$(q "$DB" "$acl")" = "$before_acl" ] && ok "grants and owners of the two capture functions unchanged" || bad "grants changed: $(q "$DB" "$acl")"
 [ "$(q "$DB" "select bool_or(has_function_privilege(r, f, 'execute')) from unnest(array['anon', 'authenticated', 'service_role']) r,
-        unnest(array['public.zella_form_lead_review(uuid,text,text,text,text,text,text,jsonb,jsonb,boolean)', 'public.zella_form_consent_confirm_trg()', 'public.zella_form_detail_blocked(uuid,text,text,text,text)', 'public.zella_form_recent_submission(uuid,text,text,text)', 'public.zella_form_submission_lock(uuid,text,text)', 'public.zella_form_lead_release_keys(uuid,uuid,text[])', 'public.zella_form_not_called_note(text)']) f")" = f ] \
+        unnest(array['public.zella_form_lead_review(uuid,text,text,text,text,text,text,text,jsonb,jsonb,boolean)', 'public.zella_form_consent_confirm_trg()', 'public.zella_form_detail_blocked(uuid,text,text,text,text)', 'public.zella_form_recent_submission(uuid,text,text,text)', 'public.zella_form_submission_lock(uuid,text,text)', 'public.zella_form_lead_release_keys(uuid,uuid,text[])', 'public.zella_form_not_called_note(text)']) f")" = f ] \
   && ok "the new functions are callable by nobody but the database owner" || bad "new function grants"
 case "$(behavior "$DB")" in "ALL PASSED") ok "behavior: $("${P[@]}" -d "$DB" -f "$HERE/behavior.sql" 2>&1 | grep -c '^PASS ') checks pass";; *) bad "behavior: $(behavior "$DB")";; esac
 # CodeAnt P1 on #726: with the file applied, neither capture function asks any customer matcher, and they call
@@ -236,8 +236,8 @@ rb_drift() {   # $1 change, $2 undo, $3 case
 rb_drift "drop trigger zella_form_consent_confirm on public.duplicate_reviews" \
          "create trigger zella_form_consent_confirm after update of status on public.duplicate_reviews for each row execute function public.zella_form_consent_confirm_trg()" "a missing trigger"
 rb_drift "alter table public.duplicate_reviews disable trigger zella_form_consent_confirm" "alter table public.duplicate_reviews enable trigger zella_form_consent_confirm" "a disabled trigger"
-rb_drift "grant execute on function public.zella_form_lead_review(uuid, text, text, text, text, text, text, jsonb, jsonb, boolean) to authenticated" \
-         "revoke execute on function public.zella_form_lead_review(uuid, text, text, text, text, text, text, jsonb, jsonb, boolean) from authenticated" "a review helper granted to members"
+rb_drift "grant execute on function public.zella_form_lead_review(uuid, text, text, text, text, text, text, text, jsonb, jsonb, boolean) to authenticated" \
+         "revoke execute on function public.zella_form_lead_review(uuid, text, text, text, text, text, text, text, jsonb, jsonb, boolean) from authenticated" "a review helper granted to members"
 rb_drift "create table public.zz_flm_archive as select * from public.zella_function_archive where migration = 'zella_form_lead_match';
           delete from public.zella_function_archive where migration = 'zella_form_lead_match' and signature like 'public.zella_meta%'" \
          "insert into public.zella_function_archive select * from public.zz_flm_archive where signature like 'public.zella_meta%'; drop table public.zz_flm_archive" "a missing archived original"
@@ -256,7 +256,7 @@ oids="select string_agg(indexrelid::text, ',' order by indexrelid::regclass::tex
 # exact, and after the drop step the structure is production's exactly
 o1=$("${P[@]}" -d "$DB" -f "$R" 2>&1); o2=$("${P[@]}" -d "$DB" -f "$R" 2>&1)
 ! grep -q ERROR <<< "$o1$o2" && grep -q "NEXT_STEP: .*customers_form_lead_email_key_idx, customers_form_lead_key_idx, customers_form_lead_phone_key_idx" <<< "$o1" \
-  && grep -q "NEXT_STEP" <<< "$o2" && [ "$(q "$DB" "$ours")" = 3 ] && [ -z "$(q "$DB" "select to_regprocedure('public.zella_form_lead_review(uuid,text,text,text,text,text,text,jsonb,jsonb,boolean)')")" ] \
+  && grep -q "NEXT_STEP" <<< "$o2" && [ "$(q "$DB" "$ours")" = 3 ] && [ -z "$(q "$DB" "select to_regprocedure('public.zella_form_lead_review(uuid,text,text,text,text,text,text,text,jsonb,jsonb,boolean)')")" ] \
   && ok "the rollback, run twice, restores the functions, leaves this change's three indexes and names them for the concurrent drop step" || bad "rollback first: $(grep -m1 ERROR <<< "$o1$o2")"
 hdr "$R" '^drop' | runeach "$DB" && [ "$(q "$DB" "select count(*) from pg_class where relname in $IDX")" = 0 ] || bad "the rollback header's concurrent drop step"
 [ "$(fp "$DB")" = "$before" ] && [ "$(q "$DB" "$acl")" = "$before_acl" ] && [ "$(err "$DB" "$R")" = "" ] && [ "$(fp "$DB")" = "$before" ] \

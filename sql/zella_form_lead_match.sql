@@ -10,7 +10,9 @@
 --      the duplicate review and the evidence, never its phone or email fields (main's call, as #678); a duplicate review
 --      against each customer who has them (at most 10), with a task and a staff notification. The form's consent is kept
 --      on the lead as evidence (metadata.form_consent, status 'pending'), never as a consent record (owner). The same
---      details again within 10 minutes reuse that lead (a duplicate submission). Nothing matched: it returns null and the
+--      details on the same kind of form again within 10 minutes reuse that lead (a duplicate submission; the key and
+--      the per-detail hashes include the form kind, as the retry rule does, so a newsletter signup and then a
+--      callback request are two leads; CodeAnt P2 on #726). Nothing matched: it returns null and the
 --      form works as before.
 --      HELD (owner, D-254, 7 Dec 2026; CodeAnt P2 on #726), decided from the typed details whether or not anyone current
 --      matches them, with the one consent rule (zella_form_detail_blocked): anyone with the typed phone or email has
@@ -117,7 +119,7 @@ set local lock_timeout = '2s';
 create temp table zella_form_lead_versions (sig text primary key, froms text[] not null, tos text[] not null, edits jsonb not null) on commit drop;
 insert into zella_form_lead_versions values
   ('public.zella_capture_web_lead(text,text,text,text,text,text,jsonb,boolean,text,text,text,text)',
-   array['9135680d4ed9bf46b4651320caf7b106'], array['70e55944c6fed3f9544065ec4048b11c'],
+   array['9135680d4ed9bf46b4651320caf7b106'], array['fcef86b7365a5f4ee87bd87774331211'],
    jsonb_build_array(
      jsonb_build_array($w0$  v_digits text;
 begin$w0$, $x0$  v_digits text; v_review jsonb;   -- zella_form_lead_match: a typed phone or email already on file
@@ -134,7 +136,7 @@ begin$x0$),
       insert into public.lead_submissions (business_id, form_id, kind, channel, status, customer_id, source) values (f.business_id, f.id, v_kind, v_channel, 'duplicate', v_cust, v_src);
       return jsonb_build_object('ok', true, 'message', v_ack);
     end if;
-    v_review := public.zella_form_lead_review(f.business_id, v_channel, v_name, v_phone, v_email, 'Website visitor', 'Website form',
+    v_review := public.zella_form_lead_review(f.business_id, v_kind, v_channel, v_name, v_phone, v_email, 'Website visitor', 'Website form',
       (select coalesce(jsonb_agg(x), '[]'::jsonb) from (
          select jsonb_build_object('channel', 'email', 'purpose', 'marketing') x where (v_kind = 'newsletter_signup' or p_marketing_consent) and v_email is not null
          union all select jsonb_build_object('channel', 'sms', 'purpose', 'marketing') where p_marketing_consent and v_digits is not null) y),
@@ -187,7 +189,7 @@ begin$x0$),
        where id = v_cust and business_id = f.business_id;
     end if;$x5$))),
   ('public.zella_meta_capture_lead(uuid,jsonb,text)',
-   array['aaa1ee963b439f35899042b924081109'], array['82fa32924455dc28216ebdf70ecf6f08'],
+   array['aaa1ee963b439f35899042b924081109'], array['1e1ac3ac423ec7d23f6d561d454eccb6'],
    jsonb_build_array(
      jsonb_build_array($m0$  v_digits text; v_cust uuid;$m0$, $y0$  v_digits text; v_cust uuid; v_review jsonb;$y0$),
      jsonb_build_array($m1$  select m.customer_id into v_cust from public.zella_match_customer(e.business_id, v_phone, v_email) m where m.certainty = 'exact' limit 1;
@@ -202,7 +204,7 @@ begin$x0$),
     update public.meta_events set status = 'done', last_error = null where id = p_event_id;
     return jsonb_build_object('result', 'duplicate', 'customer_id', v_cust, 'called', false);
   end if;
-  v_review := public.zella_form_lead_review(e.business_id, v_platform, coalesce(v_name, nullif(btrim(concat_ws(' ', v_first, v_last)), '')), v_phone, v_email,
+  v_review := public.zella_form_lead_review(e.business_id, 'social_lead', v_platform, coalesce(v_name, nullif(btrim(concat_ws(' ', v_first, v_last)), '')), v_phone, v_email,
     v_label || ' lead', v_label || ' lead form',
     (select coalesce(jsonb_agg(x), '[]'::jsonb) from (
        select jsonb_build_object('channel', 'call', 'purpose', 'transactional') x where (v_consent or c.call_consent_confirmed) and v_digits is not null
@@ -301,8 +303,8 @@ begin
       raise exception 'VERSION_MISMATCH: % is this file''s version but its original is not archived', r.sig;
     end if;
   end loop;
-  if (to_regprocedure('public.zella_form_lead_review(uuid,text,text,text,text,text,text,jsonb,jsonb,boolean)') is not null
-      and md5(pg_get_functiondef(to_regprocedure('public.zella_form_lead_review(uuid,text,text,text,text,text,text,jsonb,jsonb,boolean)'))) <> '138f1cd0b7959482e4ed23a4b6d128e1')
+  if (to_regprocedure('public.zella_form_lead_review(uuid,text,text,text,text,text,text,text,jsonb,jsonb,boolean)') is not null
+      and md5(pg_get_functiondef(to_regprocedure('public.zella_form_lead_review(uuid,text,text,text,text,text,text,text,jsonb,jsonb,boolean)'))) <> 'c3b1e1507b49b7a25c7a68caab77aee7')
      or (to_regprocedure('public.zella_form_consent_confirm_trg()') is not null
       and md5(pg_get_functiondef(to_regprocedure('public.zella_form_consent_confirm_trg()'))) <> 'f548c944a80e63333b5d63f5079f0b8d')
      or exists (select 1 from pg_trigger where tgrelid = 'public.duplicate_reviews'::regclass and tgname = 'zella_form_consent_confirm'
@@ -310,7 +312,7 @@ begin
     raise exception 'VERSION_MISMATCH: zella_form_lead_review or zella_form_consent_confirm is not this file''s';
   end if;
   if to_regprocedure('public.zella_form_recent_submission(uuid,text,text,text)') is not null
-     and md5(pg_get_functiondef(to_regprocedure('public.zella_form_recent_submission(uuid,text,text,text)'))) <> '062091b2df00128b15c4dc644da0cac1' then
+     and md5(pg_get_functiondef(to_regprocedure('public.zella_form_recent_submission(uuid,text,text,text)'))) <> 'b491f19f60c1d391ee96016b99ca65e0' then
     raise exception 'VERSION_MISMATCH: zella_form_recent_submission is not this file''s';
   end if;
   if to_regprocedure('public.zella_form_lead_release_keys(uuid,uuid,text[])') is not null
@@ -364,13 +366,13 @@ end $$;
 -- per-detail locks (zella_form_submission_lock; CodeAnt P2 on #726). Matched on the customer it made or matched (its
 -- phone or email), or, for a review or held lead (which keeps no phone or email), on its keyed hash of either detail
 -- (zella_contact_key, owner D-249; CodeAnt P2 on #726). With no key secret there is no hash and no such match (fails
--- safe: a second lead, never a wrong one)
+-- safe: a second lead, never a wrong one). The keyed hashes include the kind, as zella_form_lead_review writes them
 create or replace function public.zella_form_recent_submission(p_business_id uuid, p_kind text, p_digits text, p_email text)
 returns uuid
 language sql stable security definer set search_path = '' as $f$
   with k as (
-    select case when nullif(btrim(p_digits), '') is not null then public.zella_contact_key(p_business_id, 'phone:' || btrim(p_digits)) end as phone_key,
-           case when nullif(btrim(p_email), '') is not null then public.zella_contact_key(p_business_id, 'email:' || lower(btrim(p_email))) end as email_key)
+    select case when nullif(btrim(p_digits), '') is not null then public.zella_contact_key(p_business_id, 'phone:' || coalesce(p_kind, '') || ':' || btrim(p_digits)) end as phone_key,
+           case when nullif(btrim(p_email), '') is not null then public.zella_contact_key(p_business_id, 'email:' || coalesce(p_kind, '') || ':' || lower(btrim(p_email))) end as email_key)
   select s.customer_id from public.lead_submissions s
     join public.customers c on c.id = s.customer_id and c.business_id = s.business_id
     cross join k
@@ -483,7 +485,7 @@ revoke all on function public.zella_form_lead_release_keys(uuid, uuid, text[]) f
 -- 1. a submission whose typed phone or email is on file, or that can't be acted on at all: a new lead for staff, never a
 --    change to that customer. p_consent: the consent channels the form asks for; p_callback: the form would make a
 --    callback (so it uses calls too)
-create or replace function public.zella_form_lead_review(p_business_id uuid, p_source text, p_name text, p_phone text, p_email text,
+create or replace function public.zella_form_lead_review(p_business_id uuid, p_kind text, p_source text, p_name text, p_phone text, p_email text,
   p_default_name text, p_label text, p_consent jsonb, p_evidence jsonb, p_callback boolean)
 returns jsonb
 language plpgsql volatile security definer set search_path = '' as $f$
@@ -522,11 +524,14 @@ begin
   -- D-249): the same details in the same business give the same key, another business a different one, and it can't
   -- be reversed by guessing numbers. Never the number itself, never an unkeyed hash. With no secret it is NULL: the
   -- lead gets a random token instead, so it is never deduplicated (it fails safe: a second lead, never a merged one)
-  v_key := coalesce(public.zella_contact_key(p_business_id, coalesce(v_digits, '') || '|' || coalesce(v_email, '')), encode(extensions.gen_random_bytes(32), 'hex'));
-  -- one keyed hash per typed detail, so a retry with only the phone or only the email the same is found
-  -- (zella_form_recent_submission; CodeAnt P2 on #726); with no secret, random tokens that match nothing
-  v_phone_key := case when v_digits is not null then coalesce(public.zella_contact_key(p_business_id, 'phone:' || v_digits), encode(extensions.gen_random_bytes(32), 'hex')) end;
-  v_email_key := case when v_email is not null then coalesce(public.zella_contact_key(p_business_id, 'email:' || v_email), encode(extensions.gen_random_bytes(32), 'hex')) end;
+  -- the key, like the retry rule, is per kind of form (p_kind; CodeAnt P2 on #726): a newsletter signup and then a
+  -- callback request with the same details are two submissions, two leads, and the callback is acted on
+  v_key := coalesce(public.zella_contact_key(p_business_id, coalesce(p_kind, '') || '|' || coalesce(v_digits, '') || '|' || coalesce(v_email, '')), encode(extensions.gen_random_bytes(32), 'hex'));
+  -- one keyed hash per typed detail and kind, so a retry of the same kind with only the phone or only the email the
+  -- same is found (zella_form_recent_submission computes them the same way; CodeAnt P2 on #726); with no secret,
+  -- random tokens that match nothing
+  v_phone_key := case when v_digits is not null then coalesce(public.zella_contact_key(p_business_id, 'phone:' || coalesce(p_kind, '') || ':' || v_digits), encode(extensions.gen_random_bytes(32), 'hex')) end;
+  v_email_key := case when v_email is not null then coalesce(public.zella_contact_key(p_business_id, 'email:' || coalesce(p_kind, '') || ':' || v_email), encode(extensions.gen_random_bytes(32), 'hex')) end;
   -- leads past their 10-minute window with any of these keys give them up (zella_form_lead_release_keys)
   perform public.zella_form_lead_release_keys(p_business_id, null, array_remove(array[v_key, v_phone_key, v_email_key], null));
 
@@ -586,7 +591,7 @@ begin
     p_label || '''s details match an existing customer. Please review before contacting them.', 'info', 'customers', v_new);
   return jsonb_build_object('customer_id', v_new, 'duplicate', false);
 end $f$;
-revoke all on function public.zella_form_lead_review(uuid, text, text, text, text, text, text, jsonb, jsonb, boolean) from public, anon, authenticated, service_role;
+revoke all on function public.zella_form_lead_review(uuid, text, text, text, text, text, text, text, jsonb, jsonb, boolean) from public, anon, authenticated, service_role;
 
 -- 3. the form's consent takes effect when a member confirms its review, once (owner, D-243): recorded under the
 --    business's authority when the person who resolved it is staff or above in that business; opt-out, the latest STOP
