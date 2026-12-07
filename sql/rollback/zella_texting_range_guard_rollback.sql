@@ -7,6 +7,16 @@
 -- holds stay as they are; no lift is recorded). Run sql/rollback/zella_texting_inbound_rollback.sql first if it was
 -- applied after. Safe to run twice.
 begin;
+-- one schema change at a time (docs/admin/DEPLOY_ORDER.md, "One schema change at a time"), as the texting sender does:
+-- read committed, then the project's schema change lock, before the version check; every lock after it waits at most
+-- 5 seconds, so a busy table makes the rollback fail, changing nothing, to be run again when quiet (reviews of #736)
+do $$ begin
+  if current_setting('transaction_isolation') <> 'read committed' then
+    raise exception 'ISOLATION_REQUIRED: run this rollback at read committed, not %', current_setting('transaction_isolation');
+  end if;
+end $$;
+select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
+set local lock_timeout = '5s';
 do $$
 declare f record; p regprocedure; a record; v_mine boolean; v_found text;
 begin
@@ -36,6 +46,13 @@ begin
     if not exists (select 1 from public.zella_function_archive where migration = 'zella_texting_range_guard'
                      and signature = 'public.zella_log_outbound_sms(uuid,uuid,text,text,text,text,text,jsonb)'
                      and definition_md5 = v_found and md5(definition) = definition_md5) then
+      -- this file's result on #727's (d44ad95c) with the sender's version archived: #727 was applied on top of this file
+      -- (the other order), so #727 is rolled back first (reviews of #736)
+      if md5(pg_get_functiondef(p)) = 'd44ad95c09b3895f34601b5c265dae78'
+         and exists (select 1 from public.zella_function_archive where migration = 'zella_texting_range_guard'
+                       and signature = 'public.zella_log_outbound_sms(uuid,uuid,text,text,text,text,text,jsonb)' and definition_md5 = 'd4822732a8572cb7b921278f3398c90f') then
+        raise exception 'ROLLBACK_DRIFT: roll back sql/zella_sms_stop_line.sql first (it sits on top of this file); nothing changed';
+      end if;
       raise exception 'ROLLBACK_DRIFT: the archived zella_log_outbound_sms is missing; nothing changed';
     end if;
   end if;

@@ -38,6 +38,16 @@
 -- Verify: select count(*) from public.sms_range_holds where status = 'held';
 -- Rollback: sql/rollback/zella_texting_range_guard_rollback.sql. Tests: tests/texting_sender/run.sh.
 begin;
+-- one schema change at a time (docs/admin/DEPLOY_ORDER.md, "One schema change at a time"), as the texting sender does:
+-- read committed, then the project's schema change lock, before the version check; every lock after it waits at most
+-- 5 seconds, so a busy table makes the file fail, changing nothing, to be run again when quiet (reviews of #736)
+do $$ begin
+  if current_setting('transaction_isolation') <> 'read committed' then
+    raise exception 'ISOLATION_REQUIRED: run this file at read committed, not %', current_setting('transaction_isolation');
+  end if;
+end $$;
+select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
+set local lock_timeout = '5s';
 
 do $$
 declare f record; d text;

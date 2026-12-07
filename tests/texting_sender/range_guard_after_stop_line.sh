@@ -12,6 +12,10 @@
 #     applies again to the same state; then the inbound file still applies on top;
 #   - the other order (this file, then #727 on top, d44ad95c too): this file's rollback refuses (ROLLBACK_DRIFT), nothing
 #     changed, until #727 is rolled back first; then it restores the sender's version exactly;
+#   - both files run only at read committed (ISOLATION_REQUIRED, nothing changed);
+#   - across businesses (TEN-7, as for the sender): A logging from B's registered number is blocked and A's own task
+#     skipped; C's refusal naming B's task leaves it in progress; a held text (paused range) naming B's task leaves it in
+#     progress too;
 #   - behavior: the stop line survives (tests/sms_stop_line/behavior.sql); a burst to one range is held (status held,
 #     texting_range_paused) while another range goes; the dispatch boundary still blocks another number; a live text
 #     over 1600 characters is logged at 1600 with its stop line kept whole.
@@ -53,6 +57,8 @@ B=$(fp)
 [ -z "$(err "$F")" ] && [ "$(q "$LOQ")" = d44ad95c ] && ok "applies on top: zella_log_outbound_sms d44ad95c, exactly what #727 makes of this file's own version" || bad "apply: $(err "$F") $(q "$LOQ")"
 A=$(fp)
 [ -z "$(err "$F")" ] && [ "$(fp)" = "$A" ] && ok "applies twice, same state" || bad "second apply: $(err "$F")"
+[[ "$("${P[@]}" -d "$DB" -c "set default_transaction_isolation = 'repeatable read'" -f "$F" 2>&1)" == *ISOLATION_REQUIRED* ]] && [[ "$("${P[@]}" -d "$DB" -c "set default_transaction_isolation = 'repeatable read'" -f "$RB" 2>&1)" == *ISOLATION_REQUIRED* ]] && [ "$(fp)" = "$A" ] \
+  && ok "the file and its rollback run only at read committed (ISOLATION_REQUIRED), nothing changed" || bad "isolation"
 [ "$(err "$SLR")" = ROLLBACK_DRIFT ] && [ "$(fp)" = "$A" ] && ok "#727's rollback refuses while this file sits on top (ROLLBACK_DRIFT), changing nothing" || bad "#727 rollback under this file: $(err "$SLR")"
 [ "$(err "$TSR")" = ROLLBACK_DRIFT ] && [ "$(fp)" = "$A" ] && ok "the sender's rollback refuses while this file sits on top (ROLLBACK_DRIFT), changing nothing" || bad "sender rollback under this file: $(err "$TSR")"
 q "update public.zella_function_archive set definition = definition || ' ' where migration = 'zella_texting_range_guard'" > /dev/null
@@ -86,6 +92,22 @@ t "a live text over 1600 characters is logged at 1600, its stop line kept whole 
   "select public.zella_log_outbound_sms('${X}a1', null, '+15553330126', '+15555550191', repeat('a', 1700) || '. Reply STOP to opt out.', 'rg727-test:6', 'queued') ->> 'status';
    select length(message_body) <= 1600 and message_body like '%... Reply STOP to opt out.' from public.sms_messages where metadata ->> 'dedupe_key' = 'rg727-test:6'" "t"
 
+# across businesses (TEN-7): another business's number is never a sender, and a refusal or a hold finishes only the
+# refusing business's own task
+q "insert into public.businesses (id, name, timezone, is_active, onboarding_status) values ('${X}b1', 'Other Number Salon', 'UTC', true, 'active'), ('${X}d1', 'Third Salon', 'UTC', true, 'active');
+   insert into public.customers (id, business_id, first_name, phone) values ('${X}c3', '${X}b1', 'Lee', '+15555550113'), ('${X}c4', '${X}d1', 'Kim', '+15555550114');
+   insert into public.business_phone_numbers (business_id, e164, status) values ('${X}b1', '+15555550192', 'active');
+   insert into public.texting_registrations (business_id, status, approved_at) values ('${X}b1', 'approved', now())" > /dev/null
+task() { q "insert into public.followup_tasks (business_id, customer_id, kind, channel, status, due_at, max_attempts, attempts) values ('${X}$1', '${X}$2', 'no_response_follow_up', 'sms', 'in_progress', now(), 2, 1) returning id"; }
+TB=$(task b1 c3); TA=$(task a1 c1)
+t "business A logging a live text from business B's registered number is blocked (sender_not_business_number)" \
+  "select r ->> 'status' || '/' || (r ->> 'reason') from (select public.zella_log_outbound_sms('${X}a1', '${X}c1', '+15555550111', '+15555550192', 'Hello. Reply STOP to opt out.', 'rg727-test:7', 'queued', jsonb_build_object('task_id', '$TA')) r) x" "blocked/sender_not_business_number"
+t "A's refusal finished A's own claimed task as skipped" "select status || '/' || outcome from public.followup_tasks where id = '$TA'" "skipped/sender_not_business_number"
+t "business C's refusal naming B's claimed task leaves B's task in progress (TEN-3, TEN-13)" \
+  "select (public.zella_log_outbound_sms('${X}d1', '${X}c4', '+15555550114', '+15555550192', 'Hello. Reply STOP to opt out.', 'rg727-test:8', 'queued', jsonb_build_object('task_id', '$TB')) ->> 'status') || '/' || (select status from public.followup_tasks where id = '$TB')" "blocked/in_progress"
+t "a held text (paused range) of business A naming B's claimed task leaves B's task in progress" \
+  "select (public.zella_log_outbound_sms('${X}a1', '${X}c1', '+15555550127', '+15555550191', 'Hello. Reply STOP to opt out.', 'rg727-test:9', 'queued', jsonb_build_object('task_id', '$TB')) ->> 'status') || '/' || (select status from public.followup_tasks where id = '$TB')" "held/in_progress"
+
 # the other order: this file first, then #727 on top; rolled back newest first only
 DB=${o}_o; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB" || exit 1; made+=("$DB"); fresh
 r=$(chain zella_message_caller_match zella_callback_customer zella_contact_key)
@@ -95,7 +117,8 @@ else
   O0=$(fp)
   [ -z "$(err "$F")" ] && [ -z "$(err "$REPO/sql/zella_sms_stop_line.sql")" ] && [ "$(q "$LOQ")" = d44ad95c ] && ok "other order: this file, then #727, gives the same d44ad95c" || bad "other order apply: $(q "$LOQ")"
   O1=$(fp)
-  [ "$(err "$RB")" = ROLLBACK_DRIFT ] && [ "$(fp)" = "$O1" ] && ok "other order: this file's rollback refuses while #727 sits on top (ROLLBACK_DRIFT), changing nothing" || bad "other order rollback under #727: $(err "$RB")"
+  m=$("${P[@]}" -d "$DB" -f "$RB" 2>&1 | grep -m1 -o 'ROLLBACK_DRIFT: .*')
+  [[ "$m" == *"roll back sql/zella_sms_stop_line.sql first"* ]] && [ "$(fp)" = "$O1" ] && ok "other order: this file's rollback refuses while #727 sits on top (\"$m\"), changing nothing" || bad "other order rollback under #727: [$m]"
   [ -z "$(err "$SLR")" ] && [ -z "$(err "$RB")" ] && [ "$(q "$LOQ")" = d4822732 ] && [ "$(fp)" = "$O0" ] \
     && ok "other order: #727's rollback, then this file's, gives the sender's d4822732 and the structure exactly" || bad "other order undo: $(q "$LOQ")"
 fi
