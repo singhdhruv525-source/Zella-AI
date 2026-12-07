@@ -32,11 +32,13 @@ declare
     jsonb_build_array('public.zella_admin_template_create(text,text,uuid,text,text,text,text)', jsonb_build_array('f28fd02113f908cd6f5fee54f274ca19'), jsonb_build_array('4b0fa53fa6abe9521dfcb839884b272b')),
     jsonb_build_array('public.zella_inbox_reply(uuid,text,text)', jsonb_build_array('8b59e8f3657afdc7097cffd4a2bd5932'), jsonb_build_array('f3936ed83a14848028c25e81aeadbd60')),
     jsonb_build_array('public.zella_resolve_template(uuid,text,text,text)', jsonb_build_array('952a14d561fc8abcb068140a24730370'), jsonb_build_array('0f6401234a05f724230482b58ac6b51f')),
-    -- the log: production's, sql/zella_texting_sender.sql's or sql/zella_texting_range_guard.sql's, each with this file's one edit
+    -- prepare: production's, sql/zella_live_switches.sql's, sql/zella_contact_window.sql's or sql/zella_texting_sender.sql's,
+    -- each with this file's edits
     jsonb_build_array('public.zella_prepare_sms(uuid,uuid,text,jsonb,text)',
       jsonb_build_array('8d7704f5f3400e7242fe00caede48b90', 'd4d29b8c4ae326b01873024e20180de1', 'b2189a1192db5b1148e99993408e9c6f', '9e02db2e835824ad6748e66d8293de95'),
       jsonb_build_array('16d73dae2565be7c21b4b624215c6e3b', '21655e11b9589cf16376fbdbbc3f9303', '455109317fffc8238ad9165d2c609c67', '10c58fa1807f35d56db4dd1d1385bc8b')),
     jsonb_build_array('public.zella_preview_template(uuid,text,text,jsonb)', jsonb_build_array('3f806488101f268a29e34ed2315bf398'), jsonb_build_array('417dd73e0cc8ba39b8bfb820c770433e')),
+    -- the log: production's, sql/zella_texting_sender.sql's or sql/zella_texting_range_guard.sql's, each with this file's one edit
     jsonb_build_array('public.zella_log_outbound_sms(uuid,uuid,text,text,text,text,text,jsonb)',
       jsonb_build_array('cd8574c3645cfd3137b0641806a3ae2c', 'd4822732a8572cb7b921278f3398c90f', '38ed4d6c3e7392c555172d4cfcc7f5e0'),
       jsonb_build_array('e33b6272cc3ec06e59685e3ac84c7ae6', 'e0da1b39d78d6334df92c52c1cdb7467', 'd44ad95c09b3895f34601b5c265dae78')));
@@ -45,10 +47,10 @@ declare
     jsonb_build_array('public.zella_sms_log_body(text)', 'ad22144667a95c5388883ec4084af2fd'),
     jsonb_build_array('public.zella_sms_stop_line_key(uuid,text)', '2250885d191adc68daeb784d0546e75a'),
     jsonb_build_array('public.zella_sms_stop_line_release_trg()', '702514cb8f6ea4b41db82c7a71f4683d'),
-    jsonb_build_array('public.zella_sms_stop_line_at(text,text)', '396be37479fb67cd389bd1d002571db7'),
+    jsonb_build_array('public.zella_sms_stop_line_at(text,text)', '4a9c00d1893e3ec03c89a8af9835af47'),
     jsonb_build_array('public.zella_sms_add_stop_line(text,text)', '74c2db9ecec1d753a1d666a1dfca6dd1'),
     jsonb_build_array('public.zella_sms_stop_last(text)', 'f7d03b1cb04747d7439acc18dfe39558'),
-    jsonb_build_array('public.zella_sms_code_before_stop(text)', 'db8135f47c9460111db9d8f6735abe07'),
+    jsonb_build_array('public.zella_sms_code_before_stop(text)', '671de4ad053034b51c46b8ea324802d9'),
     jsonb_build_array('public.zella_sms_has_stop_line(text,text)', 'd6735ef3fc4df60c417764d8a27357fc'),
     jsonb_build_array('public.zella_sms_stop_line(text)', '9c6de7c9ba3f4b088729f0fa3eb4455d'),
     jsonb_build_array('public.zella_sms_fit(text)', '1a337e9b9b845ded919a59371861026d'));

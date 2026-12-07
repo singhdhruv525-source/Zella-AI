@@ -1260,7 +1260,7 @@ needs the owner's approval on its own, with a backup before and proof after (`NN
 
 `sql/zella_sms_stop_line.sql` is built, not applied. It changes no row when applied. Only our exact standard line
 counts, per language, word for word (D-250): " Reply STOP to opt out." or " Responda STOP para cancelar.", and only as
-its own sentence (after the start, a line end, or ". ! ?" and a space; before the end or whitespace; the coordinator's
+its own sentence (after the start, a line end with optional spaces or tabs, or ". ! ?" and a space; before the end or whitespace; the coordinator's
 ruling on #727). A missing line is added after a space, or on its own line when the text has no sentence end. Afterwards
 a text template is still saved without it (saves are never refused for it, and the admin functions' earlier
 marketing-only `SMS_NEEDS_STOP` refusal is gone), a text without the exact line is sent and previewed with it added,

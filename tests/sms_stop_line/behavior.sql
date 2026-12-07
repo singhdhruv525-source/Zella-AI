@@ -549,5 +549,29 @@ insert into public.message_templates (business_id, key, channel, purpose, locale
 select pg_temp.check((select (r ->> 'allowed')::boolean is false and r ->> 'reason' = 'unfilled_placeholder'
                         from (select public.zella_prepare_sms('05700000-0000-0000-0000-0000000000a1', '05700000-0000-0000-0000-0000000000c1', 'zz_half_token', '{}'::jsonb, 'transactional') as r) z),
                      'a partial placeholder ("{{" with no "}}") is caught as unfilled, never sent');
+-- the coordinator's follow-up on #727: (2) after a line end, spaces or tabs may come before the line; (1) the code
+-- sentence goes right before the line, separated the way the line was: a line end stays a line end, a space a space
+select pg_temp.check(public.zella_sms_has_stop_line('See you.' || E'\n' || '  Reply STOP to opt out.', 'en-US')
+                     and public.zella_sms_has_stop_line('Hasta pronto' || E'\n\t' || 'Responda STOP para cancelar.', 'es-US')
+                     and not public.zella_sms_has_stop_line('  Reply STOP to opt out.', 'en-US'),
+                     'after a line end, spaces or tabs may come before the line (English and Spanish); at the very start they may not');
+insert into public.message_templates (key, channel, purpose, locale, body) values
+  ('zz_indented', 'sms', 'transactional', 'en-US', 'See you at 3' || E'\n' || '   Reply STOP to opt out.');
+select pg_temp.check((select r.body = 'See you at 3' || E'\n' || '   Reply STOP to opt out.'
+                        from public.zella_resolve_template('05700000-0000-0000-0000-0000000000a1', 'zz_indented', 'sms', 'en-US') r),
+                     'a line indented after a line end counts, so no second line is added');
+select pg_temp.check(public.zella_sms_code_before_stop('See you at 3pm' || E'\n' || 'Reply STOP to opt out. Your confirmation code is ABCDEF.')
+                       = 'See you at 3pm' || E'\n' || 'Your confirmation code is ABCDEF. Reply STOP to opt out.'
+                     and public.zella_sms_code_before_stop('See you at 3pm. Reply STOP to opt out. Your confirmation code is ABCDEF.')
+                       = 'See you at 3pm. Your confirmation code is ABCDEF. Reply STOP to opt out.',
+                     'the code sentence goes right before the line, keeping the line''s separator (a line end or a space)');
+update public.message_templates set status = 'archived'
+ where business_id = '05700000-0000-0000-0000-0000000000a1' and key = 'appointment_reminder' and channel = 'sms' and status = 'active';
+insert into public.message_templates (business_id, key, channel, purpose, locale, body) values
+  ('05700000-0000-0000-0000-0000000000a1', 'appointment_reminder', 'sms', 'transactional', 'en-US', 'See you at 3pm');
+select pg_temp.check((select r ->> 'body' = 'See you at 3pm' || E'\n' || 'Your confirmation code is ABCDEF. Reply STOP to opt out.'
+                        from (select public.zella_prepare_sms('05700000-0000-0000-0000-0000000000a1', '05700000-0000-0000-0000-0000000000c1', 'appointment_reminder',
+                                jsonb_build_object('reschedule_line', ' Your confirmation code is ABCDEF.'), 'transactional') as r) z),
+                     'prepare_sms: a template with no sentence end gets the line on its own line, and the code stays on that line, before it');
 select 'ALL PASSED';
 rollback;

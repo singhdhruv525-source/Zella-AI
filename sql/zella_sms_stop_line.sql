@@ -200,10 +200,10 @@ begin
      or (to_regprocedure('public.zella_sms_stop_line_release_trg()') is not null and md5(pg_get_functiondef(to_regprocedure('public.zella_sms_stop_line_release_trg()'))) <> '702514cb8f6ea4b41db82c7a71f4683d')
      or exists (select 1 from pg_trigger g where g.tgrelid = 'public.sms_messages'::regclass and g.tgname = 'zella_sms_stop_line_release'
                   and md5(replace(pg_get_triggerdef(g.oid), 'EXECUTE FUNCTION public.', 'EXECUTE FUNCTION ')) is distinct from '9589a51a560e01870945f6a85acc6b84')
-     or (to_regprocedure('public.zella_sms_stop_line_at(text,text)') is not null and md5(pg_get_functiondef(to_regprocedure('public.zella_sms_stop_line_at(text,text)'))) <> '396be37479fb67cd389bd1d002571db7')
+     or (to_regprocedure('public.zella_sms_stop_line_at(text,text)') is not null and md5(pg_get_functiondef(to_regprocedure('public.zella_sms_stop_line_at(text,text)'))) <> '4a9c00d1893e3ec03c89a8af9835af47')
      or (to_regprocedure('public.zella_sms_add_stop_line(text,text)') is not null and md5(pg_get_functiondef(to_regprocedure('public.zella_sms_add_stop_line(text,text)'))) <> '74c2db9ecec1d753a1d666a1dfca6dd1')
      or (to_regprocedure('public.zella_sms_stop_last(text)') is not null and md5(pg_get_functiondef(to_regprocedure('public.zella_sms_stop_last(text)'))) <> 'f7d03b1cb04747d7439acc18dfe39558')
-     or (to_regprocedure('public.zella_sms_code_before_stop(text)') is not null and md5(pg_get_functiondef(to_regprocedure('public.zella_sms_code_before_stop(text)'))) <> 'db8135f47c9460111db9d8f6735abe07')
+     or (to_regprocedure('public.zella_sms_code_before_stop(text)') is not null and md5(pg_get_functiondef(to_regprocedure('public.zella_sms_code_before_stop(text)'))) <> '671de4ad053034b51c46b8ea324802d9')
      -- the phrase detection an earlier build of this file made (test copies only) is not this file's (D-250)
      or to_regprocedure('public.zella_sms_stop_at(text,boolean)') is not null
      or (to_regprocedure('public.zella_sms_has_stop_line(text,text)') is not null and md5(pg_get_functiondef(to_regprocedure('public.zella_sms_has_stop_line(text,text)'))) <> 'd6735ef3fc4df60c417764d8a27357fc')
@@ -243,7 +243,8 @@ language sql immutable set search_path = '' as $f$
   select case when lower(coalesce(p_locale, '')) like 'es%' then ' Responda STOP para cancelar.' else ' Reply STOP to opt out.' end
 $f$;
 -- the one rule (ARC-7; the coordinator's ruling on #727): where the exact line stands as its own sentence. It counts
--- only after the start of the text, a line end, or ". ! ?" and one or more spaces or tabs, and only before the end of
+-- only after the start of the text, a line end (spaces or tabs may follow it), or ". ! ?" and one or more spaces or
+-- tabs, and only before the end of
 -- the text or whitespace: "Don't Reply STOP to opt out." or "Thanks, Reply STOP to opt out." hold the words but not
 -- the sentence. Every such position, in order; plain strpos, no regular expression over the body but the check of
 -- what comes right before
@@ -257,7 +258,7 @@ begin
     exit when v_at = 0;
     v_at := v_at + v_from - 1;
     v_end := v_at + length(p_line);
-    if (v_at = 1 or substr(p_body, v_at - 1, 1) = E'\n' or left(p_body, v_at - 1) ~ '[.!?][ \t]+$')
+    if (v_at = 1 or left(p_body, v_at - 1) ~ '\n[ \t]*$' or left(p_body, v_at - 1) ~ '[.!?][ \t]+$')
        and (v_end > length(p_body) or substr(p_body, v_end, 1) ~ '\s') then
       return next v_at;
     end if;
@@ -323,15 +324,18 @@ end $f$;
 -- cut it). A text without a code sentence or without the line is returned as it is
 create or replace function public.zella_sms_code_before_stop(p_body text) returns text
 language plpgsql immutable set search_path = '' as $f$
-declare v_code text; v_rest text; v_pos integer;
+declare v_code text; v_rest text; v_pos integer; v_pre text;
 begin
   v_code := substring(p_body from 'Your confirmation code is [A-HJKMNP-Z2-9]{6}\.');
   if v_code is null then return p_body; end if;
   v_rest := regexp_replace(p_body, '\s*Your confirmation code is [A-HJKMNP-Z2-9]{6}\.', '');
   v_pos := public.zella_sms_stop_last(v_rest);
   if v_pos is null then return p_body; end if;
+  -- right before the line, separated the way the line was: a line end stays a line end, a space a space (the
+  -- coordinator on #727), then a space so the line follows the code sentence's full stop
+  v_pre := left(v_rest, v_pos - 1);
   return case when v_pos = 1 then v_code || ' ' || v_rest
-              else rtrim(left(v_rest, v_pos - 1), E' \t\n') || ' ' || v_code || ' ' || substr(v_rest, v_pos) end;
+              else rtrim(v_pre, E' \t\n') || case when v_pre ~ '\n[ \t]*$' then E'\n' else ' ' end || v_code || ' ' || substr(v_rest, v_pos) end;
 end $f$;
 -- the one way a text is finished for sending or preview (CodeAnt P2 on #727; ARC-7): rendered first (by the caller),
 -- then a confirmation code sentence the caller added moved right before the exact line (D-250), then fitted to 1600

@@ -2,7 +2,7 @@
 # sql/zella_sms_stop_line.sql (owner decision D-245) on ISOLATED copies of production's database (tests/lib/build_live.sh),
 # never production (QA-1). Made up data (SEC-4); nothing is sent (NN-3). Checks:
 #   - the behavior file (behavior.sql) fails on production as it is and passes after the file;
-#   - read committed only; applies twice; grants and owners of the five functions unchanged; the new functions callable
+#   - read committed only; applies twice; grants and owners of the eight edited functions unchanged; the new functions callable
 #     by nobody but the database owner; the new table server only;
 #   - two inbox replies at the same moment to one number add the line once;
 #   - drift stops the file and the rollback; the rollback refuses a drifted, missing or mixed state, changing nothing;
@@ -33,7 +33,8 @@ fresh() { zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$1" || exit 1; made+=(
 chain() { local d=$1; shift; for f in "$@"; do e=$(err "$d" "$f"); [ -z "$e" ] || { echo "$(basename "$f"):$e"; return; }; done; }
 FNS="'public.zella_save_template(uuid,text,text,text,text,text)'::regprocedure, 'public.zella_admin_template_save(uuid,text,text,text)'::regprocedure,
      'public.zella_admin_template_create(text,text,uuid,text,text,text,text)'::regprocedure, 'public.zella_inbox_reply(uuid,text,text)'::regprocedure,
-     'public.zella_resolve_template(uuid,text,text,text)'::regprocedure, 'public.zella_preview_template(uuid,text,text,jsonb)'::regprocedure"
+     'public.zella_resolve_template(uuid,text,text,text)'::regprocedure, 'public.zella_preview_template(uuid,text,text,jsonb)'::regprocedure,
+     'public.zella_prepare_sms(uuid,uuid,text,jsonb,text)'::regprocedure, 'public.zella_log_outbound_sms(uuid,uuid,text,text,text,text,text,jsonb)'::regprocedure"
 acl="select string_agg(p.proname || ':' || coalesce(p.proacl::text, '') || ':' || p.proowner::regrole::text, ',' order by p.proname) from pg_proc p where p.oid in ($FNS)"
 
 fresh "$DB" || exit 1
@@ -52,7 +53,7 @@ before_h=$(fp "$DB")
 [ "$(err "$DB" "$M")" = "" ] && ok "applies on production's state" || bad "apply: $("${P[@]}" -d "$DB" -f "$M" 2>&1 | grep -m1 ERROR)"
 after=$(fp "$DB")
 [ "$(err "$DB" "$M")" = "" ] && [ "$(fp "$DB")" = "$after" ] && ok "applies twice; the second run changes nothing (DB-2)" || bad "second apply"
-[ "$(q "$DB" "$acl")" = "$before_acl" ] && ok "grants and owners of the five functions unchanged" || bad "grants changed"
+[ "$(q "$DB" "$acl")" = "$before_acl" ] && ok "grants and owners of the eight edited functions unchanged" || bad "grants changed"
 [ "$(q "$DB" "select bool_or(has_function_privilege(r, f, 'execute')) or bool_or(has_table_privilege(r, 'public.zella_sms_stop_line_days', 'select'))
         from unnest(array['anon', 'authenticated', 'service_role']) r, unnest(array['public.zella_sms_has_stop_line(text,text)', 'public.zella_sms_stop_line(text)', 'public.zella_sms_fit(text)', 'public.zella_sms_stop_last(text)', 'public.zella_sms_stop_line_at(text,text)', 'public.zella_sms_add_stop_line(text,text)', 'public.zella_sms_code_before_stop(text)', 'public.zella_sms_stop_line_key(uuid,text)', 'public.zella_sms_stop_line_release_trg()', 'public.zella_sms_finish(text,boolean)', 'public.zella_sms_log_body(text)', 'public.zella_contact_key(uuid,text)']) f")" = f ] \
   && [ "$(q "$DB" "select relrowsecurity from pg_class where oid = 'public.zella_sms_stop_line_days'::regclass")" = t ] \
