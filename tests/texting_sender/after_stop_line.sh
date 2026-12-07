@@ -16,8 +16,13 @@
 #   - behavior: the stop line survives (tests/sms_stop_line/behavior.sql); a business with no own number gets no text
 #     (no_own_number), never the shared number; with its own registered number the text goes from it, with the exact
 #     stop line once; the dispatch boundary refuses a live text from another number (blocked, sender_not_business_number);
-#     a live text over 1600 characters is logged cut before its stop line, which is kept whole (#727's log fit).
+#     a live text over 1600 characters is logged cut before its stop line, which is kept whole (#727's log fit);
+#   - across businesses (TEN-7): business A logging a live text from business B's registered number is blocked
+#     (sender_not_business_number); business C's refusal naming B's claimed task leaves that task in progress, while
+#     A's refusal naming A's own task finishes it as skipped.
 #   ZTEST_DB (default zts727_$$) and ZPG_TEMPLATE (default zlive) choose the names; every database made here is dropped.
+# Base: tests/lib/build_live.sh --until zella_message_caller_match, production's state before #678, whether sql/MANIFEST
+# lists #678, #725 and #727 yet (#729) or not; the files after it are applied here, in the order each check names.
 set -u
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}
@@ -43,7 +48,7 @@ THREE="select left(md5(pg_get_functiondef('$SIG_PS'::regprocedure)), 8) || '/' |
           || '/' || left(md5(pg_get_functiondef('$SIG_CC'::regprocedure)), 8)"
 secret() { q "insert into vault.secrets (name, secret) values ('zella_contact_hash_key', 'test-secret-contact-key')" > /dev/null; }
 chain() { for f in "$@"; do e=$(err "$(s "$f")"); [ -z "$e" ] || { echo "$f:$e"; return; }; done; }
-fresh() { "${P[@]}" -d postgres -c "drop database if exists \"$DB\" with (force)" > /dev/null 2>&1; "$REPO/tests/lib/build_live.sh" "$DB" > /dev/null || { bad "build"; finish; }; }
+fresh() { "${P[@]}" -d postgres -c "drop database if exists \"$DB\" with (force)" > /dev/null 2>&1; "$REPO/tests/lib/build_live.sh" "$DB" --until zella_message_caller_match > /dev/null || { bad "build"; finish; }; }
 MSO="zella_customer_timezone zella_reminder_times zella_usage_month"
 
 zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB" || exit 1; made+=("$DB")
@@ -98,4 +103,17 @@ t "the dispatch boundary refuses a live text from another number (blocked, sende
 t "a live text over 1600 characters is logged cut before its stop line, kept whole at the end (#727's log fit)" \
   "select public.zella_log_outbound_sms('${X}a1', '${X}c1', '+15555550111', '+15555550191', repeat('a', 1700) || '. Reply STOP to opt out.', 'ts727-test:2', 'queued') ->> 'status';
    select length(message_body) <= 1600 and message_body like '%... Reply STOP to opt out.' from public.sms_messages where metadata ->> 'dedupe_key' = 'ts727-test:2'" "t"
+# across businesses (TEN-7): another business's registered number is never a sender, and a refusal finishes only the
+# refusing business's own task
+q "insert into public.businesses (id, name, timezone, is_active, onboarding_status) values ('${X}b1', 'Other Number Salon', 'UTC', true, 'active'), ('${X}d1', 'Third Salon', 'UTC', true, 'active');
+   insert into public.customers (id, business_id, first_name, phone) values ('${X}c3', '${X}b1', 'Lee', '+15555550113'), ('${X}c4', '${X}d1', 'Kim', '+15555550114');
+   insert into public.business_phone_numbers (business_id, e164, status) values ('${X}b1', '+15555550192', 'active');
+   insert into public.texting_registrations (business_id, status, approved_at) values ('${X}b1', 'approved', now())" > /dev/null
+task() { q "insert into public.followup_tasks (business_id, customer_id, kind, channel, status, due_at, max_attempts, attempts) values ('${X}$1', '${X}$2', 'no_response_follow_up', 'sms', 'in_progress', now(), 2, 1) returning id"; }
+TB=$(task b1 c3); TA=$(task a1 c1)
+t "business A logging a live text from business B's registered number is blocked (sender_not_business_number)" \
+  "select r ->> 'status' || '/' || (r ->> 'reason') from (select public.zella_log_outbound_sms('${X}a1', '${X}c1', '+15555550111', '+15555550192', 'Hello. Reply STOP to opt out.', 'ts727-test:3', 'queued', jsonb_build_object('task_id', '$TA')) r) x" "blocked/sender_not_business_number"
+t "A's refusal finished A's own claimed task as skipped" "select status || '/' || outcome from public.followup_tasks where id = '$TA'" "skipped/sender_not_business_number"
+t "business C's refusal naming B's claimed task leaves B's task in progress (TEN-3, TEN-13)" \
+  "select (public.zella_log_outbound_sms('${X}d1', '${X}c4', '+15555550114', '+15555550192', 'Hello. Reply STOP to opt out.', 'ts727-test:4', 'queued', jsonb_build_object('task_id', '$TB')) ->> 'status') || '/' || (select status from public.followup_tasks where id = '$TB')" "blocked/in_progress"
 finish
