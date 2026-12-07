@@ -58,7 +58,9 @@ two_messages() {   # $1 database; echoes "count:second-message-kept"
 # path never trusts a spoken number; this file requires it, CodeAnt P1 on #725). $2: "se" for production plus
 # scheduling_edit only (the caller then applies #678 in its place in a chain), "bare" for production alone
 SE="$REPO/sql/zella_callback_scheduling_edit.sql"; MCM="$REPO/sql/zella_message_caller_match.sql"
-fresh() { zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$1" || exit 1; made+=("$1"); "$REPO/tests/lib/build_live.sh" "$1" > /dev/null || { bad "build $1"; return 1; }
+# the base is production just before #678 (--until), as before both were applied on 7 Dec 2026 (sql/MANIFEST lists them):
+# this suite applies #678 itself, or leaves it out on purpose
+fresh() { zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$1" || exit 1; made+=("$1"); "$REPO/tests/lib/build_live.sh" "$1" --until zella_message_caller_match > /dev/null || { bad "build $1"; return 1; }
   [ "${2:-}" = bare ] || [ -z "$(err "$1" "$SE")" ] || { bad "scheduling_edit on $1"; return 1; }
   [ -n "${2:-}" ] || [ -z "$(err "$1" "$MCM")" ] || { bad "message_caller_match on $1"; return 1; }; }
 
@@ -394,5 +396,15 @@ for f in zella_contact_window zella_tool_policy_shared zella_emergency_alert_ema
     && ok "$f after this file refuses (VERSION_MISMATCH) and the fix stays" || bad "$f after this file: [$e]"
   "${P[@]}" -d postgres -c "drop database if exists \"$V\" with (force)" > /dev/null
 done
+
+# today's production (the full sql/MANIFEST: #678 and this file applied on 7 Dec 2026, then #727): its functions are this
+# file's, and with main's scheduling_edit (still pending) the behavior passes
+V="${DB}_now"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$V" || exit 1; made+=("$V")
+if "$REPO/tests/lib/build_live.sh" "$V" > /dev/null; then
+  got=$(q "$V" "select md5(pg_get_functiondef('public.zella_ai_voice(text,uuid,text,jsonb)'::regprocedure)) || ' ' || md5(pg_get_functiondef('public.zella_create_callback'::regproc))")
+  [ "$got" = "cf2dacc9d7958f11191ad1307821428c da0bf254779526bd621399be81e823ed" ] && [ -z "$(err "$V" "$SE")" ] && [ "$(behavior "$V")" = "ALL PASSED" ] \
+    && ok "on today's production (the full manifest) its functions are this file's and the behavior passes" || bad "on today's production: [$got] $(behavior "$V")"
+else bad "build of today's production"; fi
+"${P[@]}" -d postgres -c "drop database if exists \"$V\" with (force)" > /dev/null
 
 echo "$passes passed, $fails failed"; [ "$fails" = 0 ]

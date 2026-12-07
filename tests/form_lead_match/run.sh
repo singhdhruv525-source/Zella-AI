@@ -32,7 +32,10 @@ err() { "${P[@]}" -d "$1" -f "$2" 2>&1 | sed -nE 's/^.*ERROR: +([A-Z_]+):.*/\1/p
 q() { "${P[@]}" -d "$1" -c "$2" 2>&1 | tail -1; }
 fp() { "${P[@]}" -d "$1" -f "$REPO/sql/live/fingerprint.sql" | md5sum; }
 behavior() { "${P[@]}" -d "$1" -f "$HERE/behavior.sql" 2>&1 | grep -E '^ALL PASSED$|FAILED|ERROR' | head -1; }
-fresh() { zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$1" || exit 1; made+=("$1"); "$REPO/tests/lib/build_live.sh" "$1" > /dev/null || { bad "build $1"; return 1; }
+# the base is production just before #678 (--until; sql/MANIFEST lists #678, #725 and #727 as applied on 7 Dec 2026), the
+# state this suite was written for: it applies #678 itself in either order and the key helper itself. The check on
+# today's production (the full manifest) is at the end
+fresh() { zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$1" || exit 1; made+=("$1"); "$REPO/tests/lib/build_live.sh" "$1" --until zella_message_caller_match > /dev/null || { bad "build $1"; return 1; }
   [ "$(err "$1" "$REPO/sql/zella_merge_ledger.sql")" = "" ] || { bad "apply sql/zella_merge_ledger.sql on $1"; return 1; }; }
 withkey() { [ "$(err "$1" "$CK")" = "" ] || { bad "apply sql/zella_contact_key.sql on $1"; return 1; }; }
 WEB="'public.zella_capture_web_lead(text,text,text,text,text,text,jsonb,boolean,text,text,text,text)'::regprocedure"
@@ -386,7 +389,7 @@ V="${DB}_lt"; fresh "$V" && withkey "$V" && {
 # it needs sql/zella_merge_ledger.sql (shared with #728): without it, with the key helper there, it refuses, naming
 # that file, and changes nothing
 V="${DB}_nl"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$V" || exit 1; made+=("$V")
-if "$REPO/tests/lib/build_live.sh" "$V" > /dev/null && [ "$(err "$V" "$CK")" = "" ]; then
+if "$REPO/tests/lib/build_live.sh" "$V" --until zella_message_caller_match > /dev/null && [ "$(err "$V" "$CK")" = "" ]; then
   d=$(fp "$V")
   [ "$("${P[@]}" -d "$V" -f "$M" 2>&1 | sed -nE 's/^.*ERROR: +//p' | head -1)" = "VERSION_MISMATCH: apply sql/zella_merge_ledger.sql first" ] && [ "$(fp "$V")" = "$d" ] \
     && ok "before sql/zella_merge_ledger.sql it refuses, naming that file, changing nothing" || bad "ledger dependency guard: $("${P[@]}" -d "$V" -f "$M" 2>&1 | grep -m1 ERROR)"
@@ -415,7 +418,7 @@ else echo "NOTE not run: the behavior with #728's files applied (sql/zella_conse
 KL="$REPO/sql/zella_merge_ledger.sql"; KLR="$REPO/sql/rollback/zella_merge_ledger_rollback.sql"
 KV="${DB}_lk"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$KV" || exit 1
 "${P[@]}" -d postgres -c "drop database if exists \"$KV\" with (force)" > /dev/null 2>&1
-if "${REPO}/tests/lib/build_live.sh" "$KV" > /dev/null; then
+if "${REPO}/tests/lib/build_live.sh" "$KV" --until zella_message_caller_match > /dev/null; then
   "${P[@]}" -d "$KV" -c "create unique index concurrently customers_business_id_id_key on public.customers (business_id, id)" > /dev/null
   io=$(q "$KV" "select to_regclass('public.customers_business_id_id_key')::oid")
   [ "$(err "$KV" "$KL")" = "" ] && [ "$(q "$KV" "select conindid from pg_constraint where conrelid = 'public.customers'::regclass and conname = 'customers_business_id_id_key'")" = "$io" ] \
@@ -432,5 +435,15 @@ if "${REPO}/tests/lib/build_live.sh" "$KV" > /dev/null; then
     && ok "while a session holds customers, the ledger file stops after its 2 second lock timeout ($kt ms), changing nothing" || bad "key lock timeout: [$ke] ${kt} ms"
 else bad "build of the key copy"; fi
 "${P[@]}" -d postgres -c "drop database if exists \"$KV\" with (force)" > /dev/null
+
+# today's production (the full sql/MANIFEST: #678, #725, the key helper and #727's stop line applied, 7 Dec 2026): the
+# ledger file and this file apply on it as they come, the key helper already there, and the behavior passes
+V="${DB}_now"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$V" || exit 1; made+=("$V")
+if "$REPO/tests/lib/build_live.sh" "$V" > /dev/null; then
+  r=""; for f in "$REPO/sql/zella_merge_ledger.sql" "$M"; do e=$(err "$V" "$f"); [ -n "$e" ] && r="$r $(basename "$f"):$e"; done
+  [ -z "$r" ] && [ "$(behavior "$V")" = "ALL PASSED" ] && ok "on today's production (the full manifest), the ledger file and this file apply and the behavior passes" \
+    || bad "on today's production: [$r] $(behavior "$V")"
+else bad "build of today's production"; fi
+"${P[@]}" -d postgres -c "drop database if exists \"$V\" with (force)" > /dev/null
 
 echo "$passes passed, $fails failed"; [ "$fails" = 0 ]
