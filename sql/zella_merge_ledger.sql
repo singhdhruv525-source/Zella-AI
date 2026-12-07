@@ -5,7 +5,11 @@
 -- WHAT (each object created when absent, recorded as created by this file in zella_function_archive; present, it must
 --   be exactly this file's, else VERSION_MISMATCH and nothing changes):
 --   - zella_evidence_time(jsonb, text): an ISO time with its offset from a jsonb object, else NULL, never an error;
---   - the unique key customers (business_id, id), for the ledger's foreign keys (TEN-5);
+--   - the unique key customers (business_id, id), for the ledger's foreign keys (TEN-5). customers is on the voice path
+--     (REL-1, SCL-4): the owner builds its index CONCURRENTLY first, an approved step in docs/admin/DEPLOY_ORDER.md,
+--     and this file takes it over (add constraint ... unique using index), with no second build. Without a prebuilt
+--     index it builds the key itself. Either way it waits at most 5 seconds for its lock on customers, then stops,
+--     changing nothing (lock_timeout); an index under that name that isn't exactly this key stops it (VERSION_MISMATCH);
 --   - zella_customer_merges: one row per customer merged away (business, dropped, kept, merged_at; composite foreign
 --     keys that include business_id; row security on, no grants). Only zella_merge_customers writes it
 --     (sql/zella_merge_keeps_opt_out.sql, #728); with #726 alone it stays empty, so no merge time counts, which is right:
@@ -26,6 +30,8 @@ do $$ begin
   end if;
 end $$;
 select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
+-- customers carries the voice path: wait at most 5 seconds for a lock on it, then stop, changing nothing (REL-1, NN-4)
+set local lock_timeout = '5s';
 
 do $$
 declare v_key text;
@@ -59,7 +65,18 @@ begin
     values ('zella_merge_ledger', 'created: public.zella_merge_marker_time(uuid,jsonb)', 'created by this migration', md5('created')) on conflict (migration, signature) do nothing;
   end if;
   if v_key is null then
-    alter table public.customers add constraint customers_business_id_id_key unique (business_id, id);
+    -- the owner's prebuilt index (CREATE UNIQUE INDEX CONCURRENTLY, docs/admin/DEPLOY_ORDER.md) is taken over with no
+    -- second build; one under that name that isn't exactly a valid unique (business_id, id) index stops the file
+    if to_regclass('public.customers_business_id_id_key') is not null then
+      if not exists (select 1 from pg_index i where i.indexrelid = to_regclass('public.customers_business_id_id_key')
+                       and i.indrelid = 'public.customers'::regclass and i.indisunique and i.indisvalid and i.indpred is null
+                       and pg_get_indexdef(i.indexrelid) = 'CREATE UNIQUE INDEX customers_business_id_id_key ON public.customers USING btree (business_id, id)') then
+        raise exception 'VERSION_MISMATCH: an index customers_business_id_id_key exists and is not a valid unique (business_id, id) index (drop it and build it again, docs/admin/DEPLOY_ORDER.md)';
+      end if;
+      alter table public.customers add constraint customers_business_id_id_key unique using index customers_business_id_id_key;
+    else
+      alter table public.customers add constraint customers_business_id_id_key unique (business_id, id);
+    end if;
     insert into public.zella_function_archive (migration, signature, definition, definition_md5)
     values ('zella_merge_ledger', 'created: constraint customers_business_id_id_key', 'created by this migration', md5('created')) on conflict (migration, signature) do nothing;
   end if;

@@ -1303,11 +1303,17 @@ the definitions of every function it edits before (its archive keeps them too) a
    `zella_customer_merges` (business, dropped and kept record with composite foreign keys that include business_id,
    merge time; row security on, no grants), made by `sql/zella_merge_ledger.sql` (below, shared with #726) and written
    only by `zella_merge_customers`, first in each merge. This file fills it from earlier merges' `customer.merged` audit
-   records (read only on customers; safe to run again). `zella_customer_resolve_merged`, `zella_customer_lock_final`,
+   records (read only on customers; only merges whose dropped record is still archived and names that kept record;
+   safe to run again). `zella_customer_resolve_merged`, `zella_customer_lock_final`,
    `zella_customer_merged_away(uuid, uuid)`, the flag carry and the consent guard follow links only from it;
    `metadata.merged_into` is informational. A consent row's `merged_at` counts only when `zella_merge_marker_time` finds a
    ledger merge of the record its `merge_of` names at exactly that time (else the opt-in counts normally); the merge
    always writes its own marker on the rows it moves.
+   Before applying, the owner runs this read-only check on production (the backend specialist on #728; NN-8):
+   `select count(*) from public.customers where metadata ? 'merged_into' and status <> 'archived';` A record counted
+   there was merged away and later un-archived (by a member, through `update_customer`): this file never links it in
+   the ledger (the backfill takes a merge only while its dropped record is still archived and names that very kept
+   record), so writes for it stay on it. A count above 0 is reported to the owner before the deploy, with those ids.
 2. Apply at read committed. Verify: `select md5(pg_get_functiondef('public.zella_merge_customers(uuid,uuid,uuid)'::regprocedure))`
    gives 9b47e868a406369c17e50877fb7e96aa; `zella_record_consent` bbf0cc40d0cd1b06da0370bc31c3a38c,
    `zella_set_contact_preferences` 25a6580c1364d3b84a484e1f6490b464, `zella_handle_inbound_sms_keyword`
@@ -1398,6 +1404,15 @@ right) and `zella_merge_marker_time` (f4a0da9805b015bd84fa1830e4cd8f78). Present
 only what the file made, and refuses (`HELPER_IN_USE`) while #726's or #728's files still use it. Both apply orders, and
 the rollbacks in both orders, were run on isolated copies: every file applies, and the structure after all rollbacks
 equals production's (with #726's documented concurrent index drops).
+
+Prebuild (owner-approved, before the file; customers carries the voice path, REL-1, SCL-4): build the key's index without
+blocking writes, then apply the file, which takes it over (`add constraint ... unique using index`, no second build):
+`create unique index concurrently if not exists customers_business_id_id_key on public.customers (business_id, id);`
+If that build fails it leaves an invalid index, which the file refuses (`VERSION_MISMATCH`): drop it with
+`drop index concurrently if exists public.customers_business_id_id_key;` and build it again. Without a prebuilt index
+the file builds the key itself. Either way it waits at most 5 seconds for its lock on customers (`lock_timeout`), then
+stops, changing nothing: run it again at a quieter moment. Its rollback drops the key (with that index) only when the
+file made or took it over, under the same 5 second limit.
 
 `sql/zella_consent_tie_opt_out.sql` and `sql/zella_consent_tie_callbacks.sql` are built, not applied. They change no row.
 After them every latest-consent lookup reads an opt-out first when an opt-in and an opt-out carry the same

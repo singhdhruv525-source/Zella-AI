@@ -176,4 +176,29 @@ safety4x; o4=$(fp "$DB4")
 [ "$(err "$DB4" "$REPO/sql/zella_live_switches.sql")" != "" ] && [ "$(fp "$DB4")" = "$o4" ] \
   && ok "after this file, live switches refuses, changing nothing (the messaging safety files go first)" || bad "live switches after this file: $(err "$DB4" "$REPO/sql/zella_live_switches.sql")"
 "${P[@]}" -d postgres -c "drop database if exists \"$DB4\" with (force)" > /dev/null 2>&1
+# sql/zella_merge_ledger.sql's unique key on customers (the backend specialist on #728; REL-1, SCL-4): an index the owner
+# prebuilt CONCURRENTLY is taken over with no second build; an index under that name that isn't exactly the key stops
+# the file (VERSION_MISMATCH); a lock it can't get within 5 seconds stops it (lock_timeout); each changes nothing.
+# Without a prebuilt index it builds the key itself (every other copy here)
+KL="$REPO/sql/zella_merge_ledger.sql"; KLR="$REPO/sql/rollback/zella_merge_ledger_rollback.sql"
+KV="${DB}_lk"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$KV" || exit 1
+"${P[@]}" -d postgres -c "drop database if exists \"$KV\" with (force)" > /dev/null 2>&1
+if "${REPO}/tests/lib/build_live.sh" "$KV" > /dev/null; then
+  "${P[@]}" -d "$KV" -c "create unique index concurrently customers_business_id_id_key on public.customers (business_id, id)" > /dev/null
+  io=$(q "$KV" "select to_regclass('public.customers_business_id_id_key')::oid")
+  [ "$(err "$KV" "$KL")" = "" ] && [ "$(q "$KV" "select conindid from pg_constraint where conrelid = 'public.customers'::regclass and conname = 'customers_business_id_id_key'")" = "$io" ] \
+    && ok "a unique index the owner prebuilt CONCURRENTLY is taken over as the key, with no second build" || bad "prebuilt key index: $(err "$KV" "$KL")"
+  [ "$(err "$KV" "$KLR")" = "" ] && [ -z "$(q "$KV" "select to_regclass('public.customers_business_id_id_key')")" ] && [ -z "$(q "$KV" "select to_regclass('public.zella_customer_merges')")" ] \
+    && ok "the ledger file's rollback drops the key it took over and the ledger it made" || bad "ledger rollback after a prebuilt key: $(err "$KV" "$KLR")"
+  "${P[@]}" -d "$KV" -c "create index customers_business_id_id_key on public.customers (business_id, id)" > /dev/null; kd=$(fp "$KV")
+  [ "$(err "$KV" "$KL")" = "VERSION_MISMATCH" ] && [ "$(fp "$KV")" = "$kd" ] \
+    && ok "an index under the key's name that isn't a valid unique (business_id, id) index stops the ledger file (VERSION_MISMATCH), changing nothing" || bad "wrong key index: $(err "$KV" "$KL")"
+  "${P[@]}" -d "$KV" -c "drop index public.customers_business_id_id_key" > /dev/null; kd=$(fp "$KV")
+  ( "${P[@]}" -d "$KV" -c "begin" -c "select count(*) from public.customers" -c "select pg_sleep(8)" -c "commit" > /dev/null 2>&1 ) &
+  sleep 1; ks=$(date +%s); ke=$("${P[@]}" -d "$KV" -f "$KL" 2>&1 | grep -m1 -o 'lock timeout'); kt=$(( $(date +%s) - ks )); wait
+  [ "$ke" = "lock timeout" ] && [ "$kt" -le 7 ] && [ "$(fp "$KV")" = "$kd" ] \
+    && ok "while a session holds customers, the ledger file stops after its 5 second lock timeout ($kt s), changing nothing" || bad "key lock timeout: [$ke] ${kt}s"
+else bad "build of the key copy"; fi
+"${P[@]}" -d postgres -c "drop database if exists \"$KV\" with (force)" > /dev/null
+
 echo "$passes passed, $fails failed"; [ "$fails" = 0 ]

@@ -154,13 +154,17 @@ do $$ begin
   end if;
 end $$;
 -- merges made before this file: from their customer.merged audit records only (read only on customers), the latest one
--- for each dropped record whose two customers are both still in that business; safe to run again (DB-2)
+-- for each dropped record whose two customers are both still in that business, and only while that merge still stands:
+-- the dropped record is still archived and its metadata names that very kept record (merged_into). A dropped record a
+-- member later un-archived (update_customer) is a live customer again and is never linked, so nothing written for it
+-- reaches the kept one (the backend specialist's probe on #728; NN-8). Safe to run again (DB-2)
 insert into public.zella_customer_merges (business_id, dropped_id, kept_id, merged_at)
 select distinct on (a.business_id, d.id) a.business_id, d.id, k.id, a.created_at
   from public.audit_logs a
   join public.customers k on k.id = a.entity_id and k.business_id = a.business_id
   join public.customers d on d.id = public.zella_evidence_uuid(a.new_data, 'merged_from') and d.business_id = a.business_id
  where a.action = 'customer.merged' and a.entity_type = 'customer' and d.id <> k.id and a.created_at is not null
+   and d.status = 'archived' and public.zella_evidence_uuid(d.metadata, 'merged_into') = k.id
  order by a.business_id, d.id, a.created_at desc
 on conflict (business_id, dropped_id) do nothing;
 

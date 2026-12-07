@@ -38,18 +38,45 @@ case "$(behavior "$DB")" in *FAILED*) ok "the behavior fails on production as it
 # nothing; a second run adds nothing (DB-2)
 q "$DB" "insert into public.businesses (id, name, timezone, is_active, onboarding_status) values ('0e5b0000-0000-0000-0000-0000000000a1', 'Backfill A', 'UTC', true, 'active'), ('0e5b0000-0000-0000-0000-0000000000a2', 'Backfill B', 'UTC', true, 'active');
   insert into public.customers (id, business_id, first_name, status) values ('0e5b0000-0000-0000-0000-000000000001', '0e5b0000-0000-0000-0000-0000000000a1', 'Kept', 'active'),
-    ('0e5b0000-0000-0000-0000-000000000002', '0e5b0000-0000-0000-0000-0000000000a1', 'Dropped', 'active'), ('0e5b0000-0000-0000-0000-000000000003', '0e5b0000-0000-0000-0000-0000000000a2', 'Other', 'active');
+    ('0e5b0000-0000-0000-0000-000000000002', '0e5b0000-0000-0000-0000-0000000000a1', 'Dropped', 'archived'), ('0e5b0000-0000-0000-0000-000000000003', '0e5b0000-0000-0000-0000-0000000000a2', 'Other', 'active');
   insert into public.audit_logs (business_id, action, entity_type, entity_id, new_data, created_at) values
     ('0e5b0000-0000-0000-0000-0000000000a1', 'customer.merged', 'customer', '0e5b0000-0000-0000-0000-000000000001', '{\"merged_from\": \"0e5b0000-0000-0000-0000-000000000002\"}', '2026-11-20 10:00:00+00'),
     ('0e5b0000-0000-0000-0000-0000000000a1', 'customer.merged', 'customer', '0e5b0000-0000-0000-0000-000000000001', '{\"merged_from\": \"0e5b0000-0000-0000-0000-000000000003\"}', '2026-11-21 10:00:00+00'),
     ('0e5b0000-0000-0000-0000-0000000000a1', 'customer.merged', 'customer', '0e5b0000-0000-0000-0000-000000000001', '{\"merged_from\": \"x\"}', '2026-11-22 10:00:00+00')" > /dev/null
+# the dropped record as production's merge left it: archived, its metadata naming the kept record (merged_into)
+q "$DB" "update public.customers set metadata = coalesce(metadata, '{}'::jsonb) || '{\"merged_into\": \"0e5b0000-0000-0000-0000-000000000001\"}' where id = '0e5b0000-0000-0000-0000-000000000002'" > /dev/null
+# merges made by production's own merge before this file, one of whose dropped records a member later un-archived and
+# gave a phone again (update_customer; the backend specialist's probe bf.sh on #728; NN-8): only a dropped record still
+# archived, whose merged_into is the audit's kept record, goes into the ledger, so a do-not-text on the un-archived
+# record stays on it and never reaches the kept customer
+BF=0e5b0000-0000-0000-0000-0000000000b1; BO=0e5b0000-0000-0000-0000-0000000000e1
+BK1=0e5b0000-0000-0000-0000-000000000011; BD1=0e5b0000-0000-0000-0000-000000000012; BK2=0e5b0000-0000-0000-0000-000000000021; BD2=0e5b0000-0000-0000-0000-000000000022
+BAS="select set_config('request.jwt.claims', '{\"sub\": \"$BO\", \"role\": \"authenticated\", \"aal\": \"aal2\"}', true); set local role authenticated;"
+"${P[@]}" -d "$DB" > /dev/null <<SQL || bad "legacy merge fixtures"
+insert into public.businesses (id, name, timezone, is_active, onboarding_status) values ('$BF', 'Backfill legacy', 'UTC', true, 'active');
+insert into auth.users (id, email, email_confirmed_at) values ('$BO', 'owner@backfill.test', now());
+insert into public.profiles (id) values ('$BO') on conflict do nothing;
+insert into public.business_members (business_id, user_id, role, status) values ('$BF', '$BO', 'owner', 'active');
+insert into public.customers (id, business_id, first_name, phone) values ('$BK1', '$BF', 'K1', '+15555559001'), ('$BD1', '$BF', 'D1', '+15555559002'),
+  ('$BK2', '$BF', 'K2', '+15555559003'), ('$BD2', '$BF', 'D2', '+15555559004');
+begin; $BAS select public.zella_merge_customers('$BF', '$BK1', '$BD1'); commit;
+begin; $BAS select public.zella_merge_customers('$BF', '$BK2', '$BD2'); commit;
+begin; $BAS select public.update_customer('$BF', '$BD2', p_status => 'active', p_phone => '+15555559004'); commit;
+SQL
 [ "$(err "$DB" "$M")" = "" ] && ok "applies on production's state" || bad "apply"
-bf=$(q "$DB" "select coalesce(string_agg(business_id || ':' || dropped_id || '>' || kept_id || '@' || merged_at, ' '), '') from public.zella_customer_merges where business_id::text like '0e5b%'")
+bf=$(q "$DB" "select coalesce(string_agg(business_id || ':' || dropped_id || '>' || kept_id || '@' || merged_at, ' '), '') from public.zella_customer_merges where business_id = '0e5b0000-0000-0000-0000-0000000000a1'")
 [ "$bf" = "0e5b0000-0000-0000-0000-0000000000a1:0e5b0000-0000-0000-0000-000000000002>0e5b0000-0000-0000-0000-000000000001@2026-11-20 10:00:00+00" ] \
   && ok "the merge ledger is filled from the customer.merged audit records only (another business's customer and a bad id add nothing)" || bad "ledger backfill: [$bf]"
+bl=$(q "$DB" "select coalesce(string_agg(right(dropped_id::text, 2) || '>' || right(kept_id::text, 2), ' ' order by dropped_id), '') from public.zella_customer_merges where business_id = '$BF'")
+"${P[@]}" -d "$DB" > /dev/null 2>&1 <<SQL
+begin; $BAS select public.zella_set_contact_preferences('$BF', '$BD2', null, true, null, null); commit;
+SQL
+[ "$bl" = "12>11" ] && [ "$(q "$DB" "select do_not_sms from public.customers where id = '$BD2'")" = t ] && [ "$(q "$DB" "select coalesce(do_not_sms, false) from public.customers where id = '$BK2'")" = f ] \
+  && ok "a legacy merge whose dropped record was un-archived stays out of the ledger: a do-not-text on that record stays on it, never the kept customer" \
+  || bad "legacy backfill with an un-archived record: ledger [$bl] D2 dnt=$(q "$DB" "select do_not_sms from public.customers where id = '$BD2'") K2 dnt=$(q "$DB" "select do_not_sms from public.customers where id = '$BK2'")"
 after=$(fp "$DB")
 [ "$(err "$DB" "$M")" = "" ] && [ "$(fp "$DB")" = "$after" ] && ok "applies twice; the second run changes nothing (DB-2)" || bad "second apply"
-[ "$(q "$DB" "select count(*) from public.zella_customer_merges where business_id::text like '0e5b%'")" = 1 ] && ok "a second run adds nothing to the merge ledger" || bad "ledger backfill twice"
+[ "$(q "$DB" "select count(*) from public.zella_customer_merges where business_id = '0e5b0000-0000-0000-0000-0000000000a1'")" = 1 ] && ok "a second run adds nothing to the merge ledger" || bad "ledger backfill twice"
 [ "$(q "$DB" "$acl")" = "$before_acl" ] && [ "${before_acl%% *}" = 13 ] && ok "grants, owner, security definer and settings of all 13 functions this file edits unchanged" \
   || bad "grants changed: $(diff <(tr ' ' '\n' <<< "$before_acl") <(tr ' ' '\n' <<< "$(q "$DB" "$acl")") | grep '^[<>]' | head -2)"
 [ "$(q "$DB" "select bool_or(has_function_privilege(r, p, 'execute')) from unnest(array['anon', 'authenticated', 'service_role']) r, unnest(array['public.zella_consent_customer_guard()', 'public.zella_merged_flag_carry()', 'public.zella_customer_resolve_merged(uuid,uuid)', 'public.zella_customer_lock_final(uuid,uuid)', 'public.zella_customer_merged_away(uuid,uuid)', 'public.zella_customer_merge_keys()']) p")" = f ] \
