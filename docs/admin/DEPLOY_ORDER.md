@@ -1356,8 +1356,12 @@ be called, so we have not called them." (D-255). It needs the owner's approval
    existing one that differs stops the file). So a bad stored `merged_at` (one a member or a form planted before #728's
    guard strips reserved keys) never breaks a form's consent check or its callback gate (the tenant specialist's probe
    on #728; NN-8, SEC-13). The rollback drops it only once no function uses it.
-   The callback gate reads the typed phone's call consent only through `zella_form_detail_blocked` (service purpose), so a
-   marketing-only call opt-out never blocks the service callback the form asked for (CodeAnt P2 on #726; ARC-7).
+   The callback gate reads the typed phone's call consent rows only through `zella_form_detail_blocked` (service
+   purpose; ARC-7): consent rows are purpose-scoped, so a marketing call consent row alone doesn't block the callback.
+   The do-not flags are global by design (NN-8, fail safe): `zella_record_consent` sets `do_not_call` for any call
+   opt-out, marketing too, and a customer with `do_not_call` (or with that flag on a record matching the typed details)
+   is not called; the confirmed review records the reason (`callback_skipped: do_not_contact`) and makes no task
+   (CodeAnt P2 on #726).
 
 ## Dispatch destination (tenant isolation finding F-05; owner, 5 Dec 2026)
 

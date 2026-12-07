@@ -314,7 +314,7 @@ begin
   if (to_regprocedure('public.zella_form_lead_review(uuid,text,text,text,text,text,text,jsonb,jsonb,boolean)') is not null
       and md5(pg_get_functiondef(to_regprocedure('public.zella_form_lead_review(uuid,text,text,text,text,text,text,jsonb,jsonb,boolean)'))) <> '138f1cd0b7959482e4ed23a4b6d128e1')
      or (to_regprocedure('public.zella_form_consent_confirm_trg()') is not null
-      and md5(pg_get_functiondef(to_regprocedure('public.zella_form_consent_confirm_trg()'))) <> '92a9adc51fd73c37bf12e5e6b8d01826')
+      and md5(pg_get_functiondef(to_regprocedure('public.zella_form_consent_confirm_trg()'))) <> '33b9a5a4016ef55d0b9683c53e3e5612')
      or exists (select 1 from pg_trigger where tgrelid = 'public.duplicate_reviews'::regclass and tgname = 'zella_form_consent_confirm'
                   and pg_get_triggerdef(oid) <> 'CREATE TRIGGER zella_form_consent_confirm AFTER UPDATE OF status ON public.duplicate_reviews FOR EACH ROW EXECUTE FUNCTION zella_form_consent_confirm_trg()') then
     raise exception 'VERSION_MISMATCH: zella_form_lead_review or zella_form_consent_confirm is not this file''s';
@@ -760,8 +760,10 @@ begin
                      order by k.recorded_at desc, (k.status = 'opted_out') desc limit 1), false)
        -- both details the person typed, as every caller of zella_form_detail_blocked passes them: the phone may match the
        -- customer it was merged into while the email matches another who said don't call (CodeAnt P1 on #726). It reads
-       -- the typed phone's service call consent itself (the one purpose-scoped check, ARC-7), so a marketing-only call
-       -- opt-out never blocks the service callback the form asked for (CodeAnt P2 on #726)
+       -- the typed phone's service call consent itself (the one purpose-scoped check, ARC-7): a marketing call consent
+       -- row alone doesn't block the service callback. The do-not flags are global by design (NN-8, fail safe), and
+       -- zella_record_consent sets do_not_call for any call opt-out, marketing too, so a customer with that flag is not
+       -- called (zella_can_contact above; CodeAnt P2 on #726)
        or public.zella_form_detail_blocked(new.business_id, 'call', 'transactional', public.zella_digits(v_hold ->> 'phone'),
                                            lower(nullif(btrim(coalesce(v_hold ->> 'email', '')), ''))) then
       v_cb_why := 'do_not_contact';

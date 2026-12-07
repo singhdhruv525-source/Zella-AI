@@ -44,7 +44,7 @@ declare
     jsonb_build_array('public.zella_meta_capture_lead(uuid,jsonb,text)', 'aaa1ee963b439f35899042b924081109', '82fa32924455dc28216ebdf70ecf6f08'));
   news constant jsonb := jsonb_build_array(
     jsonb_build_array('public.zella_form_lead_review(uuid,text,text,text,text,text,text,jsonb,jsonb,boolean)', '138f1cd0b7959482e4ed23a4b6d128e1'),
-    jsonb_build_array('public.zella_form_consent_confirm_trg()', '92a9adc51fd73c37bf12e5e6b8d01826'),
+    jsonb_build_array('public.zella_form_consent_confirm_trg()', '33b9a5a4016ef55d0b9683c53e3e5612'),
     jsonb_build_array('public.zella_form_detail_blocked(uuid,text,text,text,text)', '584913f9e7f552831a50c72cb81581af'),
     jsonb_build_array('public.zella_form_recent_submission(uuid,text,text,text)', '062091b2df00128b15c4dc644da0cac1'),
     jsonb_build_array('public.zella_form_lead_release_keys(uuid,uuid,text[])', 'd849b769a2e97d516e24c389f8dfd012'),

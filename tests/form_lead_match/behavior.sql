@@ -1056,9 +1056,12 @@ insert into gx values
   ('yc', '0f100000-0000-0000-0000-0000000001cc', '+15555550979', 'yc@gate.test', '[["p", "opted_out", "-2 days"], ["p", "opted_in", "-1 day", "-12 hours"]]', true),
   ('yd', '0f100000-0000-0000-0000-0000000001cd', '+15555550981', 'yd@gate.test', '[["t", "opted_out", "-2 days"], ["t", "opted_in", "-1 day", "-36 hours"]]', false),
   ('ye', '0f100000-0000-0000-0000-0000000001ce', '+15555550983', 'ye@gate.test', '[["t", "opted_out", "-2 days"], ["t", "opted_in", "-1 day", "-12 hours"]]', true),
-  -- a call opt-out on the typed phone for marketing only never blocks the service callback the form asked for; one for
-  -- service does (CodeAnt P2 on #726; the purpose-scoped shared check, ARC-7)
-  ('yg', '0f100000-0000-0000-0000-0000000001e1', '+15555550965', 'yg@gate.test', '[["m", "opted_out", "-1 day"]]', true),
+  -- consent rows are purpose-scoped, do-not flags are global (NN-8, fail safe; CodeAnt P2 on #726): a marketing call
+  -- opt-out recorded through zella_record_consent also sets the customer's do_not_call, so it blocks the requested
+  -- callback (yg, recorded below); a marketing call consent row alone, with no flag, does not (yi); a service call
+  -- opt-out on the typed phone does (yh)
+  ('yg', '0f100000-0000-0000-0000-0000000001e1', '+15555550965', 'yg@gate.test', '[]', false),
+  ('yi', '0f100000-0000-0000-0000-0000000001e3', '+15555550955', 'yi@gate.test', '[["m", "opted_out", "-1 day"]]', true),
   ('yh', '0f100000-0000-0000-0000-0000000001e2', '+15555550967', 'yh@gate.test', '[["t", "opted_out", "-1 day"]]', false);
 insert into public.customers (id, business_id, first_name, last_name, phone, email)
 select cust, '0f100000-0000-0000-0000-0000000000a3', 'Gate', k, phone, mail from gx;
@@ -1073,6 +1076,10 @@ select '0f100000-0000-0000-0000-0000000000a3', case when r ->> 0 = 'c' then gx.c
        'call', case when r ->> 0 = 'm' then 'marketing' else 'transactional' end, r ->> 1, 'staff', '2026-12-06 12:00:00+00'::timestamptz + (r ->> 2)::interval,
        case when r ->> 3 is not null then jsonb_build_object('merged_at', '2026-12-06 12:00:00+00'::timestamptz + (r ->> 3)::interval) else '{}'::jsonb end
   from gx, jsonb_array_elements(gx.rows) with ordinality as e(r, n) order by gx.k, e.n;
+-- yg: a marketing call opt-out recorded on the customer through the API (the server, as a STOP or a staff entry does)
+select public.zella_record_consent('0f100000-0000-0000-0000-0000000000a3', 'call', 'opted_out', 'staff', '0f100000-0000-0000-0000-0000000001e1', null, null, 'marketing', null, '{}'::jsonb);
+select pg_temp.check((select do_not_call from public.customers where id = '0f100000-0000-0000-0000-0000000001e1'),
+                     'a marketing call opt-out recorded through zella_record_consent sets the customer''s do_not_call (flags are global by design)');
 insert into got select k, pg_temp.webo2(k, 'Gate ' || k, '+1555555' || (8870 + row_number() over (order by k))::text, mail) from gx;
 update got set v = v || jsonb_build_object('lead', (select s.customer_id from public.lead_submissions s where s.id = (v ->> 'submission_id')::uuid)) where k like 'y_';
 create temp table gx_r as select k, pg_temp.resolve_o(pg_temp.lead_of(k), 'merge') r from gx;
@@ -1089,6 +1096,10 @@ select pg_temp.check((select bool_and(r = 'ok') from gx_r)
                      'the callback gate''s reading agrees with the rule (ties both ways, number only, customer only, future-dated rows, an opt-in a merge brought in dated after it or before it) and with zella_consent_latest (ARC-7)');
 select pg_temp.check((select string_agg(k || ':' || called, ',' order by k) from gx_out where k in ('yb', 'yc', 'yd', 'ye')) = 'yb:false,yc:true,yd:false,ye:true',
                      'each of the gate''s own readings applies the merge rule alone: the target''s number (yb, yc) and the typed phone (yd, ye) (QA-3)');
+select pg_temp.check((select string_agg(k || ':' || called, ',' order by k) from gx_out where k in ('yg', 'yh', 'yi')) = 'yg:false,yh:false,yi:true'
+                     and exists (select 1 from public.audit_logs where action = 'consent.form_confirmed' and new_data ->> 'lead' = pg_temp.lead_of('yg')::text
+                                   and new_data ->> 'callback_skipped' = 'do_not_contact'),
+                     'a marketing call opt-out recorded through the API (do_not_call set) blocks the requested callback, the reason audited; a service opt-out on the typed phone blocks it; a marketing consent row alone, no flag, does not');
 -- zella_form_detail_blocked's own copy of the rule, called directly (backend review on #726, QA-3): number-only rows,
 -- no customer holds these numbers
 insert into public.contact_consents (business_id, phone_digits, channel, purpose, status, source, recorded_at, evidence) values
