@@ -29,7 +29,8 @@
 #             equal the snapshot taken just before that file's apply (tests/release_rehearsal/schema.sql: functions with
 #             their md5, tables, columns, constraints, indexes, policies, triggers, views, grants, scheduled jobs,
 #             and every catalog property a rollback could change unseen: partition keys, every type's owner and grants,
-#             comments, rules, event triggers, publications, statistics, extensions, settings and more; see its header),
+#             comments, rules, event triggers, publications, statistics, extensions, settings, internal (foreign key)
+#             triggers, aggregates, built-in grants, large objects and more; see its header),
 #             except only the tables or columns the order file says the rollback keeps on purpose (keeps:, shown as
 #             KEPT with the reason), and of those only what the rollback leaves behind: a kept table whose row
 #             security, grants or columns changed is still reported; a second run of the rollback must succeed and

@@ -775,7 +775,9 @@ can't be parsed reliably; the text file is the one the rehearsal reads.
   tables, views, sequences and schemas with their owner; partition keys and strategies; every type's owner and grants,
   enums included; comments, rules, event triggers, publications, extended statistics, extensions, collations and other
   objects with their owners; column storage and statistics; clustering; database and Supabase role settings, attributes
-  and memberships; the full list is in `tests/release_rehearsal/schema.sql`'s header) and, for each file's second run and each rollback's second
+  and memberships; internal (foreign key) triggers and their enabled state; aggregates; grants on built-in objects
+  that differ from pg_init_privs; large objects; foreign table, server and wrapper options; the full list is in
+  `tests/release_rehearsal/schema.sql`'s header; sequence values are compared by `run.sh`'s `rows()`) and, for each file's second run and each rollback's second
   run, every table's number of rows (DB-2: a second run adds or removes no row). The copy holds
   no customer rows, so whether a rollback keeps customer data (DB-4) is tested by each file's own suite, not here. A
   security suite that exits without running any test (with an error, or with exit 0 and no PASS line) is a failure of its own, and so is a test whose database copy

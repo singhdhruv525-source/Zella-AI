@@ -23,19 +23,43 @@
 -- are never read, they can hold a password, NN-2); security labels (l); this database's owner, grants and settings and
 -- the settings of every role in it (D, w); and the Supabase roles' attributes, memberships and settings (a; only those
 -- roles: others on the shared test server come and go with other suites).
+-- And (the coordinator's round after the backend specialist's review of #284): internal triggers (T: a foreign key's
+-- checks, by table, constraint, function and type, with their enabled state, so DISABLE TRIGGER ALL is seen);
+-- aggregates (A: signature, owner, grants and their pg_aggregate definition; pg_get_functiondef refuses them) and
+-- window functions (f, by their definition); a materialized view's populated state, a table's TOAST options and a
+-- foreign table's options (r); foreign data wrapper and server options (o); grants on built-in objects that differ
+-- from their initial ones in pg_init_privs (P); large objects' owners and grants (L); this database's comment,
+-- template flag and allowed connections (D) and the Supabase roles' comments (a). A scheduled job is named by its id
+-- when it has no name, with its user and database (j). Sequence values are compared by run.sh's rows() (seq: lines).
 with ns as (
   select oid, nspname from pg_namespace where nspname !~ '^pg_' and nspname <> 'information_schema'
 )
 select replace(replace(x, E'\\', E'\\\\'), E'\n', E'\\n') from (
   select 'f|' || p.oid::regprocedure::text || '|' || md5(pg_get_functiondef(p.oid)) || '|owner=' || p.proowner::regrole::text
          || '|' || coalesce((select string_agg(a::text, ',' order by a::text) from unnest(p.proacl) a), '') as x
-    from pg_proc p join ns on ns.oid = p.pronamespace where p.prokind in ('f', 'p')
+    from pg_proc p join ns on ns.oid = p.pronamespace where p.prokind in ('f', 'p', 'w')
+  union all
+  -- aggregates: pg_get_functiondef refuses them, so their definition is read from pg_aggregate
+  select 'A|' || p.oid::regprocedure::text || '|owner=' || p.proowner::regrole::text
+         || '|' || coalesce((select string_agg(a::text, ',' order by a::text) from unnest(p.proacl) a), '')
+         || '|' || md5(concat_ws('|', g.aggkind, g.aggnumdirectargs, g.aggtransfn::regprocedure, nullif(g.aggfinalfn, 0)::regprocedure,
+                   nullif(g.aggcombinefn, 0)::regprocedure, nullif(g.aggserialfn, 0)::regprocedure, nullif(g.aggdeserialfn, 0)::regprocedure,
+                   nullif(g.aggmtransfn, 0)::regprocedure, nullif(g.aggminvtransfn, 0)::regprocedure, nullif(g.aggmfinalfn, 0)::regprocedure,
+                   g.aggfinalextra, g.aggmfinalextra, g.aggfinalmodify, g.aggmfinalmodify, nullif(g.aggsortop, 0)::regoperator,
+                   g.aggtranstype::regtype, g.aggtransspace, nullif(g.aggmtranstype, 0)::regtype, g.aggmtransspace, g.agginitval, g.aggminitval,
+                   p.proparallel, p.prosecdef, p.proleakproof, p.proisstrict))
+    from pg_proc p join ns on ns.oid = p.pronamespace join pg_aggregate g on g.aggfnoid = p.oid where p.prokind = 'a'
   union all
   select 'r|' || ns.nspname || '.' || c.relname || '|' || c.relkind::text || '|owner=' || c.relowner::regrole::text
          || '|rls=' || c.relrowsecurity || '|force=' || c.relforcerowsecurity
          || '|persistence=' || c.relpersistence::text || '|replident=' || c.relreplident::text
          || '|options=' || coalesce(array_to_string(array(select o from unnest(c.reloptions) o order by o), ','), '')
          || '|partkey=' || coalesce(pg_get_partkeydef(c.oid), '')
+         || '|populated=' || c.relispopulated
+         || '|toastoptions=' || coalesce((select array_to_string(array(select o from unnest(tc.reloptions) o order by o), ',') from pg_class tc where tc.oid = c.reltoastrelid), '')
+         || coalesce((select '|ftoptions=' || coalesce(array_to_string(array(select o from unnest(ft.ftoptions) o order by o), ','), '')
+                             || '|server=' || (select fs.srvname from pg_foreign_server fs where fs.oid = ft.ftserver)
+                        from pg_foreign_table ft where ft.ftrelid = c.oid), '')
          || '|am=' || coalesce((select m.amname::text from pg_am m where m.oid = c.relam), '')
          || '|tablespace=' || coalesce((select ts.spcname::text from pg_tablespace ts where ts.oid = c.reltablespace), '')
          || '|' || coalesce((select string_agg(a::text, ',' order by a::text) from unnest(c.relacl) a), '')
@@ -82,6 +106,13 @@ select replace(replace(x, E'\\', E'\\\\'), E'\n', E'\\n') from (
   union all
   select 't|' || t.tgrelid::regclass::text || '.' || t.tgname || '|' || pg_get_triggerdef(t.oid) || '|' || t.tgenabled::text
     from pg_trigger t join pg_class c on c.oid = t.tgrelid join ns on ns.oid = c.relnamespace where not t.tgisinternal
+  union all
+  -- internal triggers (a foreign key's checks): their names carry OIDs, so each is named by its table, its constraint,
+  -- its function and its type; the enabled state is what DISABLE TRIGGER ALL changes (TEN-5, NN-6)
+  select 'T|' || t.tgrelid::regclass::text || '|' || coalesce(k.conname, '') || '|' || t.tgfoid::regproc::text || '|type=' || t.tgtype
+         || '|' || t.tgenabled::text
+    from pg_trigger t join pg_class c on c.oid = t.tgrelid join ns on ns.oid = c.relnamespace
+    left join pg_constraint k on k.oid = t.tgconstraint where t.tgisinternal
   union all
   select 'v|' || ns.nspname || '.' || c.relname || '|' || md5(pg_get_viewdef(c.oid))
     from pg_class c join ns on ns.oid = c.relnamespace where c.relkind in ('v', 'm')
@@ -172,15 +203,18 @@ select replace(replace(x, E'\\', E'\\\\'), E'\n', E'\\n') from (
   union all select 'o|' || pg_describe_object('pg_am'::regclass, m.oid, 0) || '|' || m.amhandler::text from pg_am m where m.oid >= 16384
   union all select 'o|' || pg_describe_object('pg_transform'::regclass, t.oid, 0) from pg_transform t where t.oid >= 16384
   union all select 'o|' || pg_describe_object('pg_foreign_data_wrapper'::regclass, w.oid, 0) || '|owner=' || w.fdwowner::regrole::text
+         || '|options=' || coalesce(array_to_string(array(select o from unnest(w.fdwoptions) o order by o), ','), '')
          || '|' || coalesce((select string_agg(a::text, ',' order by a::text) from unnest(w.fdwacl) a), '') from pg_foreign_data_wrapper w where w.oid >= 16384
   union all select 'o|' || pg_describe_object('pg_foreign_server'::regclass, f.oid, 0) || '|owner=' || f.srvowner::regrole::text
+         || '|options=' || coalesce(array_to_string(array(select o from unnest(f.srvoptions) o order by o), ','), '')
          || '|' || coalesce((select string_agg(a::text, ',' order by a::text) from unnest(f.srvacl) a), '') from pg_foreign_server f where f.oid >= 16384
   union all select 'o|' || pg_describe_object('pg_user_mapping'::regclass, u.oid, 0) from pg_user_mapping u where u.oid >= 16384
   union all
   select 'l|' || pg_describe_object(l.classoid, l.objoid, l.objsubid) || '|' || l.provider || '|' || md5(l.label) from pg_seclabel l where l.objoid >= 16384
   union all
   -- this database: owner, grants (CONNECT, TEMP, CREATE), connection limit
-  select 'D|owner=' || d.datdba::regrole::text || '|connlimit=' || d.datconnlimit || '|'
+  select 'D|owner=' || d.datdba::regrole::text || '|connlimit=' || d.datconnlimit || '|template=' || d.datistemplate
+         || '|allowconn=' || d.datallowconn || '|comment=' || coalesce(md5(shobj_description(d.oid, 'pg_database')), '') || '|'
          || coalesce((select string_agg(a::text, ',' order by a::text) from unnest(d.datacl) a), '')
     from pg_database d where d.datname = current_database()
   union all
@@ -194,16 +228,38 @@ select replace(replace(x, E'\\', E'\\\\'), E'\n', E'\\n') from (
   -- the Supabase roles (the ones the app's grants and policies name): attributes, never the password, and memberships
   select 'a|' || r.rolname || '|super=' || r.rolsuper || '|inherit=' || r.rolinherit || '|createrole=' || r.rolcreaterole || '|createdb=' || r.rolcreatedb
          || '|login=' || r.rolcanlogin || '|replication=' || r.rolreplication || '|bypassrls=' || r.rolbypassrls || '|connlimit=' || r.rolconnlimit
+         || '|comment=' || coalesce(md5(shobj_description(r.oid, 'pg_authid')), '')
     from pg_roles r where r.rolname in ('anon', 'authenticated', 'service_role', 'authenticator', 'supabase_auth_admin')
   union all
   select 'a|' || m.member::regrole::text || '|member_of=' || m.roleid::regrole::text || '|admin=' || m.admin_option || '|inherit=' || m.inherit_option || '|set=' || m.set_option
     from pg_auth_members m
    where m.member in (select oid from pg_roles where rolname in ('anon', 'authenticated', 'service_role', 'authenticator', 'supabase_auth_admin'))
       or m.roleid in (select oid from pg_roles where rolname in ('anon', 'authenticated', 'service_role', 'authenticator', 'supabase_auth_admin'))
+  union all
+  -- grants on built-in objects that differ from their initial grants (pg_init_privs), so a GRANT on, say, a pg_catalog
+  -- function is seen while the built-in defaults stay out of the lines
+  select 'P|' || pg_describe_object(x.classoid, x.objoid, x.objsubid) || '|' || coalesce((select string_agg(a::text, ',' order by a::text) from unnest(x.acl) a), '')
+    from (
+      select 'pg_proc'::regclass as classoid, p.oid as objoid, 0 as objsubid, p.proacl as acl from pg_proc p where p.oid < 16384
+      union all select 'pg_class'::regclass, c.oid, 0, c.relacl from pg_class c where c.oid < 16384
+      union all select 'pg_class'::regclass, a.attrelid, a.attnum::int, a.attacl from pg_attribute a where a.attrelid < 16384 and a.attnum > 0
+      union all select 'pg_namespace'::regclass, n.oid, 0, n.nspacl from pg_namespace n where n.oid < 16384
+      union all select 'pg_type'::regclass, t.oid, 0, t.typacl from pg_type t where t.oid < 16384
+      union all select 'pg_language'::regclass, l.oid, 0, l.lanacl from pg_language l where l.oid < 16384
+      union all select 'pg_foreign_data_wrapper'::regclass, w.oid, 0, w.fdwacl from pg_foreign_data_wrapper w where w.oid < 16384
+    ) x
+    left join pg_init_privs i on i.classoid = x.classoid and i.objoid = x.objoid and i.objsubid = x.objsubid and i.privtype = 'i'
+   where x.acl is distinct from i.initprivs and not (x.acl is null and i.initprivs is null)
+  union all
+  -- large objects: owner and grants (never their contents)
+  select 'L|' || m.oid || '|owner=' || m.lomowner::regrole::text || '|' || coalesce((select string_agg(a::text, ',' order by a::text) from unnest(m.lomacl) a), '')
+    from pg_largeobject_metadata m
 ) s
 order by 1;
 -- scheduled jobs, where the server has the cron schema (the test stubs do): name, schedule, command md5, active
 select to_regclass('cron.job') is not null as zrr_has_cron \gset
 \if :zrr_has_cron
-select 'j|' || jobname || '|' || schedule || '|' || md5(command) || '|active=' || active from cron.job order by 1;
+-- (read through to_jsonb, so a cron.job without the user or database columns, as the test stubs', still reads)
+select 'j|' || coalesce(j.jobname, 'id:' || j.jobid) || '|' || j.schedule || '|' || md5(j.command) || '|active=' || j.active
+       || '|user=' || coalesce(to_jsonb(j) ->> 'username', '') || '|database=' || coalesce(to_jsonb(j) ->> 'database', '') from cron.job j order by 1;
 \endif

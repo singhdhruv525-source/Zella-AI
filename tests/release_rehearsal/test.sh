@@ -429,6 +429,21 @@ if [ "$CODE" = 1 ] && [ -z "$cat_missed" ] && has "partkey=LIST (id)" && has "e|
   ok "schema: 13 catalog changes a rollback leaves (partition key, enum owner and grant, domain grant and more) are each reported"
 else bad "schema: catalog changes left by a rollback passed unseen (exit $CODE):$cat_missed"; show catalog_drift; fi
 cleaned "catalog drift"
+# the next round (the coordinator, after the backend specialist's review of #284): all triggers disabled (the
+# foreign key checks too), an aggregate, an unnamed scheduled job moved to another user and database, a materialized
+# view populated, a grant on a built-in function, TOAST options, a comment on the run's own database, a large object
+# grant, foreign data wrapper, server and foreign table options; and the tenant specialist's negative cases: a policy
+# loosened, a table grant, a column grant, a function EXECUTE grant. Every change stays inside the run's own database
+rehearse catalog_drift2 --keep-going
+cat_missed=""
+for n in zrrfx_cat2_trigall zrrfx_cat2_agg zrrfx_cat2_cron zrrfx_cat2_mv zrrfx_cat2_catacl zrrfx_cat2_toast zrrfx_cat2_dbcomment \
+         zrrfx_cat2_lo zrrfx_cat2_fdwopts zrrfx_cat2_policy zrrfx_cat2_tgrant zrrfx_cat2_cgrant zrrfx_cat2_fgrant; do
+  has "FAIL $n: rollback not exact" || cat_missed="$cat_missed $n"
+done
+if [ "$CODE" = 1 ] && [ -z "$cat_missed" ] && has "zrrfx_child2_parent_id_fkey" && has "A|zrrfx_sum(integer)|owner=postgres|" && has "j|id:1|"; then
+  ok "schema: 13 more changes a rollback leaves (disabled foreign key triggers, an aggregate, a job, grants and options) are each reported"
+else bad "schema: changes left by a rollback passed unseen (exit $CODE):$cat_missed"; show catalog_drift2; fi
+cleaned "catalog drift 2"
 # a database whose OID can't be read is never taken as gone or as this run's (CodeAnt P2 on #284): a lookup that fails
 # when the run records its database, or when it cleans up, is a cleanup failure that fails the run, and the database is
 # left for a person to drop by its exact name. Here a stand-in psql fails those lookups
