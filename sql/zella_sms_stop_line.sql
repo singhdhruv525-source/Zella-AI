@@ -21,8 +21,9 @@
 --      (zella_sms_add_stop_line, also used by the inbox reply), so it is always its own sentence; one that has it
 --      never gets a second. The stored templates are never rewritten.
 --   4. Typed inbox replies (zella_inbox_reply; owner D-245 (b)): the line is added at most once per business, customer
---      number and the business's local day (DB-10), in the business's language, and only when the reply lacks it; a
---      reply that already carries it counts for the day.
+--      number and the business's local day (DB-10), in the business's language, and only when the reply lacks it. The
+--      day counts as "line given" only once the reply that reserved it, carrying the line, reached sent or delivered
+--      (confirmed_at; the coordinator's ruling on #727, COM-7, NN-8): until then every reply carries the line.
 --      zella_sms_stop_line_days (one row per business, hashed number and day, its primary key) decides it race-free
 --      (INSERT ... ON CONFLICT DO NOTHING; DB-8). It keeps only what's needed (PRV-4, PRV-5, SCL-3): a keyed hash of the
 --      business id and the number, never the number, and the business's days older than two are purged on its next
@@ -117,7 +118,7 @@ insert into zella_sms_stop_versions values
   ('public.zella_admin_template_create(text,text,uuid,text,text,text,text)', array['f28fd02113f908cd6f5fee54f274ca19'], array['4b0fa53fa6abe9521dfcb839884b272b'],
    jsonb_build_array(jsonb_build_array($o3$  if p_channel = 'sms' and base.purpose = 'marketing' and v_body !~* 'stop' then raise exception 'SMS_NEEDS_STOP'; end if;$o3$,
      $n3$  -- a text without the stop line is saved as typed; the exact line is added when it is sent (owner D-250, COM-7)$n3$))),
-  ('public.zella_inbox_reply(uuid,text,text)', array['8b59e8f3657afdc7097cffd4a2bd5932'], array['f3936ed83a14848028c25e81aeadbd60'],
+  ('public.zella_inbox_reply(uuid,text,text)', array['8b59e8f3657afdc7097cffd4a2bd5932'], array['de7d6a964ff070b3dc35a71447a165ca'],
    jsonb_build_array(
      jsonb_build_array($o4$declare c public.conversations; p public.customers; v_biz public.businesses; v_msg uuid;$o4$,
        $n4$declare c public.conversations; p public.customers; v_biz public.businesses; v_msg uuid; v_text text; v_lang text; v_add boolean; v_key text; v_reserved boolean := false; v_sms uuid;$n4$),
@@ -147,8 +148,13 @@ insert into zella_sms_stop_versions values
       else
         insert into public.zella_sms_stop_line_days (business_id, number_hash, local_day)
         values (c.business_id, v_key, (now() at time zone coalesce(v_biz.timezone, 'America/New_York'))::date)
-        on conflict do nothing returning true into v_add;
-        v_reserved := coalesce(v_add, false);   -- this reply reserved the day: its message is named on the row below
+        on conflict do nothing returning true into v_reserved;
+        v_reserved := coalesce(v_reserved, false);   -- this reply reserved the day: its message is named on the row below
+        -- the day counts as "line given" only once a reply with the line reached sent or delivered (confirmed_at, set by
+        -- the release trigger; the coordinator's ruling on #727, COM-7, NN-8): until then every reply carries the line
+        v_add := not exists (select 1 from public.zella_sms_stop_line_days d
+                              where d.business_id = c.business_id and d.number_hash = v_key and d.confirmed_at is not null
+                                and d.local_day = (now() at time zone coalesce(v_biz.timezone, 'America/New_York'))::date);
       end if;
       if coalesce(v_add, false) and not public.zella_sms_has_stop_line(v_text, v_lang) then
         -- with the line the text must still fit in 1600 characters: the sender's words are never cut (CodeAnt P2 on #727)
@@ -197,9 +203,9 @@ begin
   if (to_regprocedure('public.zella_sms_finish(text,boolean)') is not null and md5(pg_get_functiondef(to_regprocedure('public.zella_sms_finish(text,boolean)'))) <> '3b4a12af20c6181d5fdbcff511d0d4de')
      or (to_regprocedure('public.zella_sms_log_body(text)') is not null and md5(pg_get_functiondef(to_regprocedure('public.zella_sms_log_body(text)'))) <> 'ad22144667a95c5388883ec4084af2fd')
      or (to_regprocedure('public.zella_sms_stop_line_key(uuid,text)') is not null and md5(pg_get_functiondef(to_regprocedure('public.zella_sms_stop_line_key(uuid,text)'))) <> '2250885d191adc68daeb784d0546e75a')
-     or (to_regprocedure('public.zella_sms_stop_line_release_trg()') is not null and md5(pg_get_functiondef(to_regprocedure('public.zella_sms_stop_line_release_trg()'))) <> '702514cb8f6ea4b41db82c7a71f4683d')
+     or (to_regprocedure('public.zella_sms_stop_line_release_trg()') is not null and md5(pg_get_functiondef(to_regprocedure('public.zella_sms_stop_line_release_trg()'))) <> 'cf6945e08898cc87323912201647171d')
      or exists (select 1 from pg_trigger g where g.tgrelid = 'public.sms_messages'::regclass and g.tgname = 'zella_sms_stop_line_release'
-                  and md5(replace(pg_get_triggerdef(g.oid), 'EXECUTE FUNCTION public.', 'EXECUTE FUNCTION ')) is distinct from '9589a51a560e01870945f6a85acc6b84')
+                  and md5(replace(pg_get_triggerdef(g.oid), 'EXECUTE FUNCTION public.', 'EXECUTE FUNCTION ')) is distinct from 'ed8829153b1153f06a2b5f12bdce1f65')
      or (to_regprocedure('public.zella_sms_stop_line_at(text,text)') is not null and md5(pg_get_functiondef(to_regprocedure('public.zella_sms_stop_line_at(text,text)'))) <> '4a9c00d1893e3ec03c89a8af9835af47')
      or (to_regprocedure('public.zella_sms_add_stop_line(text,text)') is not null and md5(pg_get_functiondef(to_regprocedure('public.zella_sms_add_stop_line(text,text)'))) <> '74c2db9ecec1d753a1d666a1dfca6dd1')
      or (to_regprocedure('public.zella_sms_stop_last(text)') is not null and md5(pg_get_functiondef(to_regprocedure('public.zella_sms_stop_last(text)'))) <> 'f7d03b1cb04747d7439acc18dfe39558')
@@ -228,7 +234,7 @@ begin
                  || ':' || coalesce((select string_agg(pg_get_userbyid(zx.grantee) || '=' || zx.privilege_type, ',' order by pg_get_userbyid(zx.grantee), zx.privilege_type)
                                       from aclexplode(zc.relacl) zx where zx.grantee <> zc.relowner), '')
                  || ':' || coalesce(obj_description(zc.oid, 'pg_class'), '')
-    from pg_class zc where zc.oid = to_regclass('public.zella_sms_stop_line_days')) fp_s) is distinct from 'af6d90187e44d96b820890c2fac0d4e4' then
+    from pg_class zc where zc.oid = to_regclass('public.zella_sms_stop_line_days')) fp_s) is distinct from '19a771bdb800ba689ee721876851948e' then
       raise exception 'VERSION_MISMATCH: zella_sms_stop_line_days is not this file''s table';
     end if;
     perform set_config('search_path', v_path, true);
@@ -408,6 +414,9 @@ create table if not exists public.zella_sms_stop_line_days (
   -- the reply that reserved the day; only that message releases it. Set right after the reply's text is queued, in the
   -- same transaction. Its foreign key includes business_id (TEN-5): a day row can only name its own business's message
   message_id uuid,
+  -- when that reply reached sent or delivered (set by the release trigger): only a confirmed day lets a later reply
+  -- that day go without the line (the coordinator's ruling on #727)
+  confirmed_at timestamptz,
   constraint zella_sms_stop_line_days_pkey primary key (business_id, number_hash, local_day),
   constraint zella_sms_stop_line_days_business_fkey foreign key (business_id) references public.businesses (id) on delete cascade,
   constraint zella_sms_stop_line_days_message_fkey foreign key (business_id, message_id) references public.sms_messages (business_id, id) on delete cascade
@@ -430,15 +439,22 @@ begin
   if tg_op = 'UPDATE' and old.status is not distinct from new.status then return null; end if;
   if not (public.zella_sms_has_stop_line(new.message_body, 'en-US') or public.zella_sms_has_stop_line(new.message_body, 'es-US')) then return null; end if;   -- either language's exact line
   -- only the reply that reserved the day (CodeAnt P2 on #727, ruling (a)), matched by its business and message alone:
-  -- no key is read here (COM-7, coordinator's ruling), so a secret changed since the reply still releases its day
-  delete from public.zella_sms_stop_line_days d
-   where d.business_id = new.business_id and d.message_id = new.id;
+  -- no key is read here (COM-7, coordinator's ruling), so a secret changed since the reply still releases its day.
+  -- Sent or delivered confirms the day; queued waits; any other status (failed, blocked, a dry run, one added later)
+  -- releases a day not yet confirmed (the coordinator's ruling on #727)
+  if new.status in ('sent', 'delivered') then
+    update public.zella_sms_stop_line_days d set confirmed_at = now()
+     where d.business_id = new.business_id and d.message_id = new.id and d.confirmed_at is null;
+  elsif new.status <> 'queued' then
+    delete from public.zella_sms_stop_line_days d
+     where d.business_id = new.business_id and d.message_id = new.id and d.confirmed_at is null;
+  end if;
   return null;
 end $f$;
 revoke all on function public.zella_sms_stop_line_release_trg() from public, anon, authenticated, service_role;
 drop trigger if exists zella_sms_stop_line_release on public.sms_messages;
 create trigger zella_sms_stop_line_release after insert or update of status on public.sms_messages
-  for each row when (new.direction = 'outbound' and new.conversation_id is not null and new.status not in ('queued', 'sent', 'delivered'))
+  for each row when (new.direction = 'outbound' and new.conversation_id is not null and new.status is distinct from 'queued')
   execute function public.zella_sms_stop_line_release_trg();
 
 -- the failed payment stop's list (#676, D-124): this table is not guarded. An existing list must be #676's exactly

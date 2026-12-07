@@ -210,10 +210,14 @@ create function pg_temp.sent() returns text[] language sql as $$
   select array_agg(message_body order by created_at, message_body) from public.sms_messages
    where conversation_id = '05700000-0000-0000-0000-0000000000d1' and direction = 'outbound';
 $$;
-select pg_temp.reply('Thanks, see you at 3.'), pg_temp.reply('Also bring your card.');
+-- a day counts as "line given" only once the reply with the line was sent (the coordinator's ruling on #727)
+select pg_temp.reply('Thanks, see you at 3.');
+select public.zella_update_outbound_sms((select id from public.sms_messages where conversation_id = '05700000-0000-0000-0000-0000000000d1'
+                                           and message_body = 'Thanks, see you at 3. Reply STOP to opt out.'), 'sent', 'zz-ext-0', null);
+select pg_temp.reply('Also bring your card.');
 select pg_temp.check((select pg_temp.sent()) @> array['Thanks, see you at 3. Reply STOP to opt out.', 'Also bring your card.']
                      and cardinality(pg_temp.sent()) = 2,
-                     'two inbox replies the same day: the line is added to the first only');
+                     'two inbox replies the same day, the first sent: the line is added to the first only');
 select pg_temp.reply('Here is the address. Reply STOP to opt out.');
 select pg_temp.check((select pg_temp.sent()) @> array['Here is the address. Reply STOP to opt out.'] and cardinality(pg_temp.sent()) = 3,
                      'a reply that already has the line is never doubled');
@@ -241,10 +245,13 @@ select pg_temp.check((select pg_temp.sent()) @> array['Hola. Responda STOP para 
 -- a reply that already carries the line counts for the day too (CodeAnt P2 on #727): a later reply that day doesn't get
 -- it again
 update public.zella_sms_stop_line_days set local_day = local_day - 1 where business_id = '05700000-0000-0000-0000-0000000000a1';
-select pg_temp.reply('Hola de nuevo. Responda STOP para cancelar.'), pg_temp.reply('Hasta luego.');
+select pg_temp.reply('Hola de nuevo. Responda STOP para cancelar.');
+select public.zella_update_outbound_sms((select id from public.sms_messages where conversation_id = '05700000-0000-0000-0000-0000000000d1'
+                                           and message_body = 'Hola de nuevo. Responda STOP para cancelar.'), 'sent', 'zz-ext-00', null);
+select pg_temp.reply('Hasta luego.');
 select pg_temp.check((select pg_temp.sent()) @> array['Hola de nuevo. Responda STOP para cancelar.', 'Hasta luego.']
                      and not ((select pg_temp.sent()) @> array['Hasta luego. Responda STOP para cancelar.']),
-                     'a reply that already has the line counts for the day: the next reply that day is sent as typed');
+                     'a reply that already has the line, once sent, counts for the day: the next reply that day is sent as typed');
 -- a text that carried the line and then failed (or was blocked) never reached the customer, so it doesn't count for the
 -- day (CodeAnt P2 on #727): the next reply that day carries the line
 update public.zella_sms_stop_line_days set local_day = local_day - 1 where business_id = '05700000-0000-0000-0000-0000000000a1';

@@ -30,7 +30,7 @@ declare
     jsonb_build_array('public.zella_save_template(uuid,text,text,text,text,text)', jsonb_build_array('b837a4c4bc85e55aeb32c5bb5430fb40'), jsonb_build_array('0f9054e997da68c47588b8a8f90863e2')),
     jsonb_build_array('public.zella_admin_template_save(uuid,text,text,text)', jsonb_build_array('f450f6f47333d8198151ae5c5d33523c'), jsonb_build_array('7e6bfc9a7fb6fec7fb1c14ea23b2db80')),
     jsonb_build_array('public.zella_admin_template_create(text,text,uuid,text,text,text,text)', jsonb_build_array('f28fd02113f908cd6f5fee54f274ca19'), jsonb_build_array('4b0fa53fa6abe9521dfcb839884b272b')),
-    jsonb_build_array('public.zella_inbox_reply(uuid,text,text)', jsonb_build_array('8b59e8f3657afdc7097cffd4a2bd5932'), jsonb_build_array('f3936ed83a14848028c25e81aeadbd60')),
+    jsonb_build_array('public.zella_inbox_reply(uuid,text,text)', jsonb_build_array('8b59e8f3657afdc7097cffd4a2bd5932'), jsonb_build_array('de7d6a964ff070b3dc35a71447a165ca')),
     jsonb_build_array('public.zella_resolve_template(uuid,text,text,text)', jsonb_build_array('952a14d561fc8abcb068140a24730370'), jsonb_build_array('0f6401234a05f724230482b58ac6b51f')),
     -- prepare: production's, sql/zella_live_switches.sql's, sql/zella_contact_window.sql's or sql/zella_texting_sender.sql's,
     -- each with this file's edits
@@ -46,7 +46,7 @@ declare
     jsonb_build_array('public.zella_sms_finish(text,boolean)', '3b4a12af20c6181d5fdbcff511d0d4de'),
     jsonb_build_array('public.zella_sms_log_body(text)', 'ad22144667a95c5388883ec4084af2fd'),
     jsonb_build_array('public.zella_sms_stop_line_key(uuid,text)', '2250885d191adc68daeb784d0546e75a'),
-    jsonb_build_array('public.zella_sms_stop_line_release_trg()', '702514cb8f6ea4b41db82c7a71f4683d'),
+    jsonb_build_array('public.zella_sms_stop_line_release_trg()', 'cf6945e08898cc87323912201647171d'),
     jsonb_build_array('public.zella_sms_stop_line_at(text,text)', '4a9c00d1893e3ec03c89a8af9835af47'),
     jsonb_build_array('public.zella_sms_add_stop_line(text,text)', '74c2db9ecec1d753a1d666a1dfca6dd1'),
     jsonb_build_array('public.zella_sms_stop_last(text)', 'f7d03b1cb04747d7439acc18dfe39558'),
@@ -95,7 +95,7 @@ begin
                  || ':' || coalesce((select string_agg(pg_get_userbyid(zx.grantee) || '=' || zx.privilege_type, ',' order by pg_get_userbyid(zx.grantee), zx.privilege_type)
                                       from aclexplode(zc.relacl) zx where zx.grantee <> zc.relowner), '')
                  || ':' || coalesce(obj_description(zc.oid, 'pg_class'), '')
-    from pg_class zc where zc.oid = to_regclass('public.zella_sms_stop_line_days')) fp_s) = 'af6d90187e44d96b820890c2fac0d4e4' then 'applied:table' else 'drift:table' end;
+    from pg_class zc where zc.oid = to_regclass('public.zella_sms_stop_line_days')) fp_s) = '19a771bdb800ba689ee721876851948e' then 'applied:table' else 'drift:table' end;
   perform set_config('search_path', v_path, true);
   if to_regclass('public.payment_stop_tables') is not null then   -- dynamic: the list may not exist
     execute $q$select case when count(*) = 0 then 'original' when bool_and(not guarded and why = 'written by the server, or a record of another write') then 'applied' else 'drift' end
@@ -111,7 +111,7 @@ begin
                      then 'applied:sms_messages_key' else 'drift:sms_messages_key' end;
   end if;
   st := st || (select case when count(*) = 0 then 'original:release_trigger'
-                           when bool_and(md5(replace(pg_get_triggerdef(g.oid), 'EXECUTE FUNCTION public.', 'EXECUTE FUNCTION ')) = '9589a51a560e01870945f6a85acc6b84') then 'applied:release_trigger'
+                           when bool_and(md5(replace(pg_get_triggerdef(g.oid), 'EXECUTE FUNCTION public.', 'EXECUTE FUNCTION ')) = 'ed8829153b1153f06a2b5f12bdce1f65') then 'applied:release_trigger'
                            else 'drift:release_trigger' end
                  from pg_trigger g where g.tgrelid = 'public.sms_messages'::regclass and g.tgname = 'zella_sms_stop_line_release');
   if exists (select 1 from unnest(st) x where x like 'drift:%')

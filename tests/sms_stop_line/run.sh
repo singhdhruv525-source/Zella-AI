@@ -4,7 +4,8 @@
 #   - the behavior file (behavior.sql) fails on production as it is and passes after the file;
 #   - read committed only; applies twice; grants and owners of the eight edited functions unchanged; the new functions callable
 #     by nobody but the database owner; the new table server only;
-#   - two inbox replies at the same moment to one number add the line once;
+#   - two inbox replies at the same moment to one number both carry the line (the day counts only once one is sent);
+#     a sent reply with the line lets the next skip it; an unconfirmed one doesn't;
 #   - drift stops the file and the rollback; the rollback refuses a drifted, missing or mixed state, changing nothing;
 #   - the rollback restores production's structure exactly, twice; the finding is back; the file applies again;
 #   - the shared keyed hash (sql/zella_contact_key.sql, owner D-249): this file refuses without it or with another
@@ -62,8 +63,8 @@ case "$(behavior "$DB")" in "ALL PASSED") ok "behavior: $("${P[@]}" -d "$DB" -f 
 # the fitted text CodeAnt asked to see (P1 on #727), printed on every run
 "${P[@]}" -d "$DB" -f "$HERE/behavior.sql" 2>&1 | grep '^fit output' | sed 's/^/NOTE /'
 
-# two inbox replies at the same moment to one number: the line once (the day's row decides, race-free). The day key's
-# secret is an obviously fake value (SEC-4), removed after
+# inbox replies to one number, in two sessions (the day's row decides who reserves it, race-free). The day key's secret
+# is an obviously fake value (SEC-4), removed after
 Z=05710000-0000-0000-0000-0000000000
 q "$DB" "insert into vault.secrets (name, secret) values ('zella_contact_hash_key', 'test-secret-contact-key')" > /dev/null
 q "$DB" "insert into public.businesses (id, name, timezone, is_active, onboarding_status) values ('${Z}a1', 'Race', 'UTC', true, 'active');
@@ -73,12 +74,33 @@ q "$DB" "insert into public.businesses (id, name, timezone, is_active, onboardin
   insert into public.customers (id, business_id, first_name, phone) values ('${Z}c1', '${Z}a1', 'Ana', '+15555550799');
   insert into public.conversations (id, business_id, channel, customer_id) values ('${Z}d1', '${Z}a1', 'sms', '${Z}c1')" > /dev/null
 rep() { echo "select set_config('request.jwt.claims', '{\"sub\":\"${Z}e1\",\"role\":\"authenticated\",\"aal\":\"aal2\"}', true); set local role authenticated; select public.zella_inbox_reply('${Z}d1', '$1');"; }
+# a day counts as "line given" only once a reply with the line reached sent or delivered (the coordinator's ruling on
+# #727, COM-7, NN-8). Two sessions: A reserves the day and holds its transaction; B, at the same moment, waits on the
+# day's row; both are queued with the line, and the row names A
+sent_count() { q "$DB" "select count(*) filter (where message_body like '%Reply STOP to opt out.') || ':' || count(*) from public.sms_messages where conversation_id = '${Z}d1'"; }
+upd() { q "$DB" "select public.zella_update_outbound_sms((select id from public.sms_messages where conversation_id = '${Z}d1' and message_body like '$1%'), '$2', null, null)" > /dev/null; }
 ( "${P[@]}" -d "$DB" -c "begin" -c "$(rep 'First at once')" -c "select pg_sleep(1.5)" -c "commit" > /dev/null 2>&1 ) & h=$!
 sleep 0.5
 "${P[@]}" -d "$DB" -c "begin" -c "$(rep 'Second at once')" -c "commit" > /dev/null 2>&1
 wait $h
-[ "$(q "$DB" "select count(*) filter (where message_body like '%Reply STOP to opt out.') || ':' || count(*) from public.sms_messages where conversation_id = '${Z}d1'")" = "1:2" ] \
-  && ok "two inbox replies at the same moment to one number: the line is added once" || bad "reply race: $(q "$DB" "select string_agg(message_body, ' | ') from public.sms_messages where conversation_id = '${Z}d1'")"
+[ "$(sent_count)" = "2:2" ] && [ "$(q "$DB" "select count(*) || ':' || bool_and(m.message_body like 'First at once%') || ':' || bool_and(d.confirmed_at is null) from public.zella_sms_stop_line_days d join public.sms_messages m on m.id = d.message_id where d.business_id = '${Z}a1'")" = "1:true:true" ] \
+  && ok "two inbox replies at the same moment: both carry the line; the day's one row names the first, unconfirmed" || bad "reply race: $(q "$DB" "select string_agg(message_body, ' | ') from public.sms_messages where conversation_id = '${Z}d1'")"
+# A (with the line) then fails: B, queued at the same time, already carries the line, and the day is free again
+upd 'First at once' failed
+[ "$(q "$DB" "select count(*) from public.sms_messages where conversation_id = '${Z}d1' and message_body like 'Second at once%Reply STOP to opt out.'")" = 1 ] \
+  && [ "$(q "$DB" "select count(*) from public.zella_sms_stop_line_days where business_id = '${Z}a1'")" = 0 ] \
+  && ok "A queued with the line, B at the same time, A fails: B carries the line and the day is free again" || bad "A failed: $(q "$DB" "select string_agg(message_body || '=' || status, ' | ') from public.sms_messages where conversation_id = '${Z}d1'")"
+# A queued and unconfirmed: the next reply B carries the line too
+"${P[@]}" -d "$DB" -c "begin" -c "$(rep 'Third')" -c "commit" > /dev/null 2>&1
+"${P[@]}" -d "$DB" -c "begin" -c "$(rep 'Fourth')" -c "commit" > /dev/null 2>&1
+[ "$(q "$DB" "select count(*) from public.sms_messages where conversation_id = '${Z}d1' and message_body in ('Third Reply STOP to opt out.', 'Fourth Reply STOP to opt out.', 'Third' || chr(10) || 'Reply STOP to opt out.', 'Fourth' || chr(10) || 'Reply STOP to opt out.')")" = 2 ] \
+  && ok "A queued and not yet sent: the next reply B still carries the line" || bad "A unconfirmed: $(q "$DB" "select string_agg(message_body, ' | ') from public.sms_messages where conversation_id = '${Z}d1'")"
+# A sent: the day is confirmed and the next reply B is sent as typed
+q "$DB" "select public.zella_update_outbound_sms((select id from public.sms_messages where conversation_id = '${Z}d1' and message_body like 'Third%'), 'sent', 'zz-race-1', null)" > /dev/null
+"${P[@]}" -d "$DB" -c "begin" -c "$(rep 'Fifth')" -c "commit" > /dev/null 2>&1
+[ "$(q "$DB" "select count(*) from public.sms_messages where conversation_id = '${Z}d1' and message_body = 'Fifth'")" = 1 ] \
+  && [ "$(q "$DB" "select count(*) from public.zella_sms_stop_line_days where business_id = '${Z}a1' and confirmed_at is not null")" = 1 ] \
+  && ok "A sent with the line: the day is confirmed and the next reply B is sent as typed" || bad "A sent: $(q "$DB" "select string_agg(message_body, ' | ') from public.sms_messages where conversation_id = '${Z}d1'")"
 q "$DB" "delete from public.conversation_messages where conversation_id = '${Z}d1'; delete from public.sms_messages where business_id = '${Z}a1';
   delete from public.zella_sms_stop_line_days where business_id = '${Z}a1'; delete from public.conversations where business_id = '${Z}a1';
   delete from public.customers where business_id = '${Z}a1'; delete from public.business_members where business_id = '${Z}a1';
@@ -133,7 +155,7 @@ file_drift "update public.payment_stop_tables set why = 'changed' where table_na
 # the release trigger on sms_messages exactly as the file made it (CodeAnt P2 on #727): a changed one stops the file
 # and the rollback, changing nothing
 TRG_OK="drop trigger zella_sms_stop_line_release on public.sms_messages; create trigger zella_sms_stop_line_release after insert or update of status on public.sms_messages
-  for each row when (new.direction = 'outbound' and new.conversation_id is not null and new.status not in ('queued', 'sent', 'delivered')) execute function public.zella_sms_stop_line_release_trg()"
+  for each row when (new.direction = 'outbound' and new.conversation_id is not null and new.status is distinct from 'queued') execute function public.zella_sms_stop_line_release_trg()"
 TRG_BAD="drop trigger zella_sms_stop_line_release on public.sms_messages; create trigger zella_sms_stop_line_release after insert or update of status on public.sms_messages
   for each row when (new.status = 'failed') execute function public.zella_sms_stop_line_release_trg()"
 file_drift "$TRG_BAD" "$TRG_OK" "a changed release trigger"
