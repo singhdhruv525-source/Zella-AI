@@ -1,7 +1,8 @@
 -- Rollback of sql/zella_consent_tie_opt_out.sql: exact. zella_can_contact, zella_unsubscribe_email and
 -- zella_admin_contact_lookup go back to the definitions that file found (from zella_function_archive), and so does
 -- zella_claim_callbacks when that file edited it (production's or contact window's version), and
--- zella_consent_latest is dropped (sql/rollback/zella_merge_keeps_opt_out_rollback.sql first: the merge uses it). After it, a tie
+-- zella_consent_latest is dropped (sql/rollback/zella_merge_keeps_opt_out_rollback.sql first: the merge uses it; refused,
+-- ROLLBACK_DRIFT naming them, while any function's source still calls it, whatever its version). After it, a tie
 -- between an opt-in and an opt-out is again left to chance in those lookups (the gap that file closed).
 -- zella_evidence_time, zella_merge_marker_time and the merge ledger belong to sql/zella_merge_ledger.sql (shared with
 -- #726) and stay; its own rollback, run after this one, removes them.
@@ -27,11 +28,19 @@ declare
   cpairs constant jsonb := '[["f461b104451734eb97ab673d9dcce9e0", "994dac9122ca3eb7f73106a6595aeadd"], ["a02b3cdd66649320c5037a3447eddec9", "31f7d8005535f2fdec7291af6dd30fe1"]]';
   h constant text := 'public.zella_consent_latest(uuid,uuid,text,text,text,text)';
   v_helper constant text := '5791cc918f23bada18dd2f38f277cd4d';
+  v_callers text;
 begin
-  -- the customer merge's edit uses zella_consent_latest: roll that back first
-  if to_regprocedure('public.zella_merge_customers(uuid,uuid,uuid)') is not null
-     and md5(pg_get_functiondef(to_regprocedure('public.zella_merge_customers(uuid,uuid,uuid)'))) = '9b47e868a406369c17e50877fb7e96aa' then
-    raise exception 'ROLLBACK_DRIFT: roll back sql/zella_merge_keeps_opt_out.sql first (it uses zella_consent_latest). Nothing was changed.';
+  -- zella_consent_latest is dropped below: never while any other function still calls it, whatever that function's
+  -- version (CodeAnt on #728): read from every function's source text, not from known hashes. The four this rollback
+  -- restores are left out here (they are checked again, with everything else, right before the drop)
+  select string_agg(p.oid::regprocedure::text, ', ' order by p.oid::regprocedure::text) into v_callers
+    from pg_catalog.pg_proc p
+   where position('zella_consent_latest(' in p.prosrc) > 0
+     and p.oid <> coalesce(to_regprocedure(h), 0)
+     and p.oid not in (select to_regprocedure(x ->> 'sig') from jsonb_array_elements(v) x where to_regprocedure(x ->> 'sig') is not null)
+     and p.oid <> coalesce(to_regprocedure(cs), 0);
+  if v_callers is not null then
+    raise exception 'ROLLBACK_DRIFT: these still call zella_consent_latest: %. Roll them back first (sql/zella_merge_keeps_opt_out.sql''s rollback for the merge; roll back sql/zella_merge_keeps_opt_out.sql first). Nothing was changed.', v_callers;
   end if;
   for r in select * from jsonb_array_elements(v) loop
     s := r ->> 'sig';
@@ -58,6 +67,11 @@ begin
   delete from public.zella_function_archive where migration = 'zella_consent_tie_opt_out';
   if ca.definition is not null and md5(pg_get_functiondef(to_regprocedure(cs))) <> ca.definition_md5 then
     raise exception 'ROLLBACK_DRIFT: zella_claim_callbacks was not restored to the version the file found';
+  end if;
+  select string_agg(p.oid::regprocedure::text, ', ' order by p.oid::regprocedure::text) into v_callers
+    from pg_catalog.pg_proc p where position('zella_consent_latest(' in p.prosrc) > 0 and p.oid <> to_regprocedure(h);
+  if v_callers is not null then
+    raise exception 'ROLLBACK_DRIFT: these still call zella_consent_latest after the restore: %. Nothing was changed.', v_callers;
   end if;
   execute 'drop function ' || h;
   if to_regprocedure(h) is not null then raise exception 'ROLLBACK_DRIFT: zella_consent_latest was not dropped'; end if;

@@ -99,6 +99,22 @@ case "$(behavior "$DB2" callbacks.sql)" in *FAILED*) ok "after the callbacks rol
 # --- one rule (ARC-7): with all three D-247 files applied, every recorded_at ordering in a function that reads
 # contact_consents puts an opt-out first at the same moment
 for f in "$M" "$REPO/sql/zella_merge_keeps_opt_out.sql"; do [ "$(err "$DB2" "$f")" = "" ] || bad "apply $(basename "$f") on the messaging safety state"; done
+# the rollback never drops zella_consent_latest while any function still calls it, whatever its hash (CodeAnt on
+# #728, comment 4830232425): a merge changed by hand that still calls it, and any other function that calls it, make
+# the rollback refuse (ROLLBACK_DRIFT, naming it), and nothing changes
+H6="'public.zella_consent_latest(uuid,uuid,text,text,text,text)'::regprocedure"
+state6="select md5(pg_get_functiondef($H6)) || md5(pg_get_functiondef('public.zella_can_contact(uuid,uuid,text,text)'::regprocedure)) || (select count(*) from public.zella_function_archive where migration = 'zella_consent_tie_opt_out')"
+s6=$(q "$DB2" "$state6")
+"${P[@]}" -d "$DB2" -c "do \$x\$ begin execute replace(pg_get_functiondef('public.zella_merge_customers(uuid,uuid,uuid)'::regprocedure), 'AS \$function\$', 'AS \$function\$ /* changed by hand */'); end \$x\$" > /dev/null
+o6=$("${P[@]}" -d "$DB2" -f "$R" 2>&1)
+"${P[@]}" -d "$DB2" -c "do \$x\$ begin execute replace(pg_get_functiondef('public.zella_merge_customers(uuid,uuid,uuid)'::regprocedure), 'AS \$function\$ /* changed by hand */', 'AS \$function\$'); end \$x\$" > /dev/null
+"${P[@]}" -d "$DB2" -c "create function public.zt_uses_consent_latest() returns jsonb language sql as \$f\$ select to_jsonb(l) from public.zella_consent_latest(null, null, null, null, null, null) l limit 1 \$f\$" > /dev/null
+o7=$("${P[@]}" -d "$DB2" -f "$R" 2>&1)
+s7=$(q "$DB2" "$state6"); "${P[@]}" -d "$DB2" -c "drop function public.zt_uses_consent_latest()" > /dev/null
+[[ "$o6" == *ROLLBACK_DRIFT*zella_merge_customers* ]] && [[ "$o7" == *ROLLBACK_DRIFT*zt_uses_consent_latest* ]] && [ "$s7" = "$s6" ] \
+  && [ "$(q "$DB2" "select md5(pg_get_functiondef('public.zella_merge_customers(uuid,uuid,uuid)'::regprocedure))")" = 9b47e868a406369c17e50877fb7e96aa ] \
+  && ok "the rollback refuses while any function still calls zella_consent_latest (a merge changed by hand, another function), and changes nothing" \
+  || bad "rollback with a caller of zella_consent_latest left: [$(grep -m1 -E 'ERROR|ROLLBACK' <<< "$o6")] [$(grep -m1 -E 'ERROR|ROLLBACK' <<< "$o7")] [$s6] [$s7]"
 loose=$(q "$DB2" "select coalesce(string_agg(distinct p.proname, ' '), '') from pg_proc p, regexp_matches(pg_get_functiondef(p.oid), '(\\w+\\.)?recorded_at desc(,\\s*\\((\\w+\\.)?status = ''opted_out''\\) desc)?', 'g') m
   where p.pronamespace = 'public'::regnamespace and p.prosrc ilike '%contact_consents%' and m[2] is null")
 [ -z "$loose" ] && ok "every latest-consent lookup orders an opt-out first at the same moment (zella_can_contact, the claim, unsubscribe, admin lookup, merge)" || bad "lookups without the tie rule: $loose"
