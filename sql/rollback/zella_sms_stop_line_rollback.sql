@@ -1,6 +1,6 @@
 -- Rollback of sql/zella_sms_stop_line.sql: exact. zella_save_template, zella_admin_template_save,
 -- zella_admin_template_create, zella_inbox_reply, zella_resolve_template, zella_preview_template, zella_log_outbound_sms and zella_prepare_sms go back to the definitions that file found
--- (from zella_function_archive); zella_sms_finish, zella_sms_log_body, zella_sms_stop_last, zella_sms_stop_line_key, zella_sms_stop_line_release_trg (and its trigger on sms_messages), zella_sms_code_before_stop, zella_sms_has_stop_line, zella_sms_stop_line, zella_sms_fit and the table zella_sms_stop_line_days
+-- (from zella_function_archive); zella_sms_finish, zella_sms_log_body, zella_sms_stop_line_at, zella_sms_add_stop_line, zella_sms_stop_last, zella_sms_stop_line_key, zella_sms_stop_line_release_trg (and its trigger on sms_messages), zella_sms_code_before_stop, zella_sms_has_stop_line, zella_sms_stop_line, zella_sms_fit and the table zella_sms_stop_line_days
 -- (only the days a reply carried the line) are dropped, and the table's row in payment_stop_tables is removed (the
 -- list itself only when that file made it: empty, and #676's guard not there). Templates saved meanwhile stay.
 -- The unique key sms_messages (business_id, id) is dropped only when that file added it (its "created" record in
@@ -10,7 +10,7 @@
 -- After it, texts are sent as stored, without the line added (the gap that file closed), and the admin template
 -- functions refuse a marketing text with no word containing "stop" again (production's check, which D-250 removed).
 -- Refuses (ROLLBACK_DRIFT), changing nothing, unless every object it restores or drops is exactly that file's version
--- (applied) or exactly what it found (already rolled back): the eight functions and their archived originals, the nine
+-- (applied) or exactly what it found (already rolled back): the eight functions and their archived originals, the eleven
 -- new functions (definition, no grant beyond their owner), the table (columns with their defaults, constraints,
 -- indexes, owner, row security on and not forced, no policy, no grant, no trigger, its comment) and its payment stop row. A missing, drifted or mixed state is drift. After restoring it checks the
 -- result. Read committed only (ISOLATION_REQUIRED), under the zella_schema_change lock. Safe to run twice. Run with
@@ -30,8 +30,8 @@ declare
     jsonb_build_array('public.zella_save_template(uuid,text,text,text,text,text)', jsonb_build_array('b837a4c4bc85e55aeb32c5bb5430fb40'), jsonb_build_array('0f9054e997da68c47588b8a8f90863e2')),
     jsonb_build_array('public.zella_admin_template_save(uuid,text,text,text)', jsonb_build_array('f450f6f47333d8198151ae5c5d33523c'), jsonb_build_array('7e6bfc9a7fb6fec7fb1c14ea23b2db80')),
     jsonb_build_array('public.zella_admin_template_create(text,text,uuid,text,text,text,text)', jsonb_build_array('f28fd02113f908cd6f5fee54f274ca19'), jsonb_build_array('4b0fa53fa6abe9521dfcb839884b272b')),
-    jsonb_build_array('public.zella_inbox_reply(uuid,text,text)', jsonb_build_array('8b59e8f3657afdc7097cffd4a2bd5932'), jsonb_build_array('e36f0ac2ac223470a06e087c9e929cf4')),
-    jsonb_build_array('public.zella_resolve_template(uuid,text,text,text)', jsonb_build_array('952a14d561fc8abcb068140a24730370'), jsonb_build_array('6145586f9036a2cd4808e6cc05983496')),
+    jsonb_build_array('public.zella_inbox_reply(uuid,text,text)', jsonb_build_array('8b59e8f3657afdc7097cffd4a2bd5932'), jsonb_build_array('f3936ed83a14848028c25e81aeadbd60')),
+    jsonb_build_array('public.zella_resolve_template(uuid,text,text,text)', jsonb_build_array('952a14d561fc8abcb068140a24730370'), jsonb_build_array('0f6401234a05f724230482b58ac6b51f')),
     -- the log: production's, sql/zella_texting_sender.sql's or sql/zella_texting_range_guard.sql's, each with this file's one edit
     jsonb_build_array('public.zella_prepare_sms(uuid,uuid,text,jsonb,text)',
       jsonb_build_array('8d7704f5f3400e7242fe00caede48b90', 'd4d29b8c4ae326b01873024e20180de1', 'b2189a1192db5b1148e99993408e9c6f', '9e02db2e835824ad6748e66d8293de95'),
@@ -45,11 +45,13 @@ declare
     jsonb_build_array('public.zella_sms_log_body(text)', 'ad22144667a95c5388883ec4084af2fd'),
     jsonb_build_array('public.zella_sms_stop_line_key(uuid,text)', '2250885d191adc68daeb784d0546e75a'),
     jsonb_build_array('public.zella_sms_stop_line_release_trg()', '702514cb8f6ea4b41db82c7a71f4683d'),
-    jsonb_build_array('public.zella_sms_stop_last(text)', '90cf06b0a34ab77c17eef1bce875e965'),
-    jsonb_build_array('public.zella_sms_code_before_stop(text)', 'f58604b62789867374e20805b7563f89'),
-    jsonb_build_array('public.zella_sms_has_stop_line(text,text)', '1ce98f139fbf1a5fd609884aaf018ac2'),
+    jsonb_build_array('public.zella_sms_stop_line_at(text,text)', '396be37479fb67cd389bd1d002571db7'),
+    jsonb_build_array('public.zella_sms_add_stop_line(text,text)', '74c2db9ecec1d753a1d666a1dfca6dd1'),
+    jsonb_build_array('public.zella_sms_stop_last(text)', 'f7d03b1cb04747d7439acc18dfe39558'),
+    jsonb_build_array('public.zella_sms_code_before_stop(text)', 'db8135f47c9460111db9d8f6735abe07'),
+    jsonb_build_array('public.zella_sms_has_stop_line(text,text)', 'd6735ef3fc4df60c417764d8a27357fc'),
     jsonb_build_array('public.zella_sms_stop_line(text)', '9c6de7c9ba3f4b088729f0fa3eb4455d'),
-    jsonb_build_array('public.zella_sms_fit(text)', 'a21862e4e76d301d8e5028aaeb584f02'));
+    jsonb_build_array('public.zella_sms_fit(text)', '1a337e9b9b845ded919a59371861026d'));
   f jsonb; cur text; a record; st text[] := '{}'; t regclass := to_regclass('public.zella_sms_stop_line_days'); v_row text := 'original'; v_empty boolean;
   v_made_key boolean := exists (select 1 from public.zella_function_archive where migration = 'zella_sms_stop_line' and signature = 'created: constraint sms_messages_business_id_id_key');
   v_path text := current_setting('search_path');
@@ -135,6 +137,8 @@ begin
   execute 'drop function public.zella_sms_log_body(text)';
   execute 'drop function public.zella_sms_code_before_stop(text)';
   execute 'drop function public.zella_sms_stop_last(text)';
+  execute 'drop function public.zella_sms_add_stop_line(text, text)';
+  execute 'drop function public.zella_sms_stop_line_at(text, text)';
   -- the result must be exactly what the file found; anything else undoes this whole rollback
   for f in select * from jsonb_array_elements(fns) loop
     if not exists (select 1 from jsonb_array_elements_text(f -> 1) fr(v) where fr.v = md5(pg_get_functiondef((f ->> 0)::regprocedure))) then

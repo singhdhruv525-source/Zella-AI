@@ -57,6 +57,23 @@ select pg_temp.check(not public.zella_sms_has_stop_line('You must not text STOP.
                      and not public.zella_sms_has_stop_line('STOP', 'en-US')
                      and not public.zella_sms_has_stop_line(null, 'en-US'),
                      'any other wording is not the line: negated, a business''s own, other case, the other language''s line (D-250)');
+-- the line counts only as its own sentence (coordinator's ruling on #727, closing the "contains" gap): after the start
+-- of the text, a line end, or ". ! ?" and a space; before the end of the text or whitespace. English and Spanish
+select pg_temp.check(public.zella_sms_has_stop_line('Thanks! Reply STOP to opt out.', 'en-US')
+                     and public.zella_sms_has_stop_line('See you at 3?  Reply STOP to opt out.', 'en-US')
+                     and public.zella_sms_has_stop_line('See you at 3' || E'\n' || 'Reply STOP to opt out.', 'en-US')
+                     and public.zella_sms_has_stop_line('Reply STOP to opt out.' || E'\n' || 'Bella Salon', 'en-US')
+                     and public.zella_sms_has_stop_line('¡Gracias! Responda STOP para cancelar.', 'es-US')
+                     and public.zella_sms_has_stop_line('Hasta pronto' || E'\n' || 'Responda STOP para cancelar.', 'es-US'),
+                     'the exact line as its own sentence counts: after "!", "?", a line end or the start, English and Spanish');
+select pg_temp.check(not public.zella_sms_has_stop_line('Don''t Reply STOP to opt out.', 'en-US')
+                     and not public.zella_sms_has_stop_line('Thanks Reply STOP to opt out.', 'en-US')
+                     and not public.zella_sms_has_stop_line('Thanks, Reply STOP to opt out.', 'en-US')
+                     and not public.zella_sms_has_stop_line('Thanks. Reply STOP to opt out.Bye', 'en-US')
+                     and not public.zella_sms_has_stop_line(' Reply STOP to opt out.', 'en-US')
+                     and not public.zella_sms_has_stop_line('No Responda STOP para cancelar.', 'es-US')
+                     and not public.zella_sms_has_stop_line('Gracias, Responda STOP para cancelar.', 'es-US'),
+                     'the exact words inside another sentence don''t count: "Don''t Reply STOP to opt out.", no sentence end before or no space after');
 select pg_temp.check(to_regprocedure('public.zella_sms_stop_at(text,boolean)') is null,
                      'the phrase detection and its negation logic are gone (D-250)');
 
@@ -77,6 +94,22 @@ select pg_temp.check(pg_temp.as_user('05700000-0000-0000-0000-0000000000e1',
 select pg_temp.check((select body from public.message_templates where business_id = '05700000-0000-0000-0000-0000000000a1' and key = 'zz_must_not' and status = 'active')
                        = 'See you soon. You must not text STOP.',
                      'the text is stored as typed, never rewritten');
+select pg_temp.check(pg_temp.as_user('05700000-0000-0000-0000-0000000000e1',
+                       $q$select public.zella_save_template('05700000-0000-0000-0000-0000000000a1', 'zz_dont_line', 'sms', 'Don''t Reply STOP to opt out.')$q$) = 'ok'
+                     and pg_temp.as_user('05700000-0000-0000-0000-0000000000e1',
+                       $q$select public.zella_save_template('05700000-0000-0000-0000-0000000000a1', 'zz_no_line_es', 'sms', 'No Responda STOP para cancelar.', null, 'es-US')$q$) = 'ok'
+                     and pg_temp.as_user('05700000-0000-0000-0000-0000000000e1',
+                       $q$select public.zella_save_template('05700000-0000-0000-0000-0000000000a1', 'zz_no_end', 'sms', 'See you at 3')$q$) = 'ok'
+                     and pg_temp.as_user('05700000-0000-0000-0000-0000000000e1',
+                       $q$select public.zella_save_template('05700000-0000-0000-0000-0000000000a1', 'zz_own_sentence', 'sms', 'Thanks! Reply STOP to opt out.')$q$) = 'ok',
+                     'the ruling''s cases save as typed');
+select pg_temp.check((select bool_and(r.body = x.want and public.zella_sms_has_stop_line(r.body, x.loc))
+                        from (values ('zz_dont_line', 'en-US', 'Don''t Reply STOP to opt out. Reply STOP to opt out.'),
+                                     ('zz_no_line_es', 'es-US', 'No Responda STOP para cancelar. Responda STOP para cancelar.'),
+                                     ('zz_no_end', 'en-US', 'See you at 3' || E'\n' || 'Reply STOP to opt out.'),
+                                     ('zz_own_sentence', 'en-US', 'Thanks! Reply STOP to opt out.')) x(k, loc, want),
+                             lateral public.zella_resolve_template('05700000-0000-0000-0000-0000000000a1', x.k, 'sms', x.loc) r),
+                     '"Don''t Reply STOP to opt out." (and the Spanish one) gets the line added; a text with no sentence end gets it on its own line; "Thanks! Reply STOP to opt out." gets no second');
 -- each of them is sent and previewed with the exact line added, in its language (D-250)
 select pg_temp.check((select bool_and(r.body = x.want)
                         from (values ('zz_must_not', 'en-US', 'See you soon. You must not text STOP. Reply STOP to opt out.'),
@@ -194,6 +227,10 @@ update public.zella_sms_stop_line_days set local_day = local_day - 1 where busin
 select pg_temp.reply('Don''t reply STOP, call us.');
 select pg_temp.check((select pg_temp.sent()) @> array['Don''t reply STOP, call us. Reply STOP to opt out.'],
                      'a typed "Don''t reply STOP" reply gets the exact line (D-250)');
+update public.zella_sms_stop_line_days set local_day = local_day - 1 where business_id = '05700000-0000-0000-0000-0000000000a1';
+select pg_temp.reply('See you at 3');
+select pg_temp.check((select pg_temp.sent()) @> array['See you at 3' || E'\n' || 'Reply STOP to opt out.'],
+                     'a typed reply with no sentence end gets the line on its own line, so it counts');
 -- a Spanish-speaking business gets the Spanish line
 insert into public.business_languages (business_id, primary_language) values ('05700000-0000-0000-0000-0000000000a1', 'es-US')
   on conflict (business_id) do update set primary_language = 'es-US';
@@ -371,14 +408,14 @@ select pg_temp.check(pg_temp.as_user('05700000-0000-0000-0000-0000000000e1', 'se
 insert into public.message_templates (key, channel, purpose, locale, body) values ('zz_long_text', 'sms', 'transactional', 'en-US', repeat('a', 1600));
 -- (the template is read with the line added, zella_resolve_template; it is fitted once rendered, as the preview shows
 -- and zella_prepare_sms sends: CodeAnt P2 on #727)
-select pg_temp.check((select body = repeat('a', 1600) || ' Reply STOP to opt out.'
+select pg_temp.check((select body = repeat('a', 1600) || E'\n' || 'Reply STOP to opt out.'
                         from public.zella_resolve_template('05700000-0000-0000-0000-0000000000a1', 'zz_long_text', 'sms', 'en-US'))
                      and (select length(v ->> 'body') <= 1600 and (v ->> 'body') like '%...' || ' Reply STOP to opt out.' and (v ->> 'body') like 'aaaa%'
                           and (v ->> 'body') ~ '^[ -~]*$'
                         from (select public.zella_preview_template('05700000-0000-0000-0000-0000000000a1', 'zz_long_text', 'sms', '{}'::jsonb) as v) w),
                      'a 1600 character template is sent at 1600 or less, shortened with three dots, still ends with the line, and gains no character outside the GSM alphabet');
 -- the outbound log keeps at most 1600 characters: never by cutting the line off the end
-select public.zella_log_outbound_sms('05700000-0000-0000-0000-0000000000a1', null, '+15555550792', '', repeat('b', 1700) || ' Reply STOP to opt out.', 'zz-long-log-1', 'dry_run', '{}');
+select public.zella_log_outbound_sms('05700000-0000-0000-0000-0000000000a1', null, '+15555550792', '', repeat('b', 1700) || '. Reply STOP to opt out.', 'zz-long-log-1', 'dry_run', '{}');
 select pg_temp.check((select length(message_body) <= 1600 and message_body like 'bbbb%...' || ' Reply STOP to opt out.' and message_body ~ '^[ -~]*$' from public.sms_messages where metadata ->> 'dedupe_key' = 'zz-long-log-1'),
                      'the outbound log shortens a long text before its stop line, never cutting the line');
 -- the log is the last database step before the provider: a text without the exact line (D-250) is refused there, long
@@ -396,7 +433,8 @@ select pg_temp.check(pg_temp.log_err('See you at 3.', 'zz-short-no-line') like '
                      and pg_temp.log_err('See you. You must not text STOP.', 'zz-must-not') like 'SMS_NEEDS_STOP%'
                      and pg_temp.log_err('See you. Reply STOP to stop.', 'zz-own-line') like 'SMS_NEEDS_STOP%'
                      and pg_temp.log_err('Hasta pronto. No responda STOP.', 'zz-no-responda') like 'SMS_NEEDS_STOP%'
-                     and not exists (select 1 from public.sms_messages where metadata ->> 'dedupe_key' in ('zz-short-no-line', 'zz-long-no-line', 'zz-negated', 'zz-must-not', 'zz-own-line', 'zz-no-responda'))
+                     and pg_temp.log_err('See you. Don''t Reply STOP to opt out.', 'zz-dont-line') like 'SMS_NEEDS_STOP%'
+                     and not exists (select 1 from public.sms_messages where metadata ->> 'dedupe_key' in ('zz-short-no-line', 'zz-long-no-line', 'zz-negated', 'zz-must-not', 'zz-own-line', 'zz-no-responda', 'zz-dont-line'))
                      and pg_temp.log_err('See you at 3. Reply STOP to opt out.', 'zz-short-line') = 'ok'
                      and pg_temp.log_err('Hasta pronto. Responda STOP para cancelar.', 'zz-short-line-es') = 'ok',
                      'the outbound log refuses a text without the exact line (short, long, negated, a business''s own wording, Spanish): SMS_NEEDS_STOP, nothing queued (D-250)');
@@ -405,42 +443,42 @@ select pg_temp.check(pg_temp.log_err('See you at 3.', 'zz-short-no-line') like '
 -- with no character outside the GSM alphabet added, and the code sentence before it kept
 select pg_temp.check((select bool_and(length(f) <= 1600 and public.zella_sms_has_stop_line(f, x.loc) and f ~ '^[ -~\n]*$' and f like '%...%'
                                       and (x.code is false or f like '%Your confirmation code is ABCDEF. Reply STOP%'))
-                        from (values (repeat('h', 1700) || ' Reply STOP to opt out.' || E'\nStop Line A, 1 Main St', 'en-US', false),
-                                     (repeat('h', 1700) || ' Reply STOP to opt out. Stop Line A, 1 Main St, see you soon', 'en-US', false),
-                                     (repeat('h', 1700) || ' Responda STOP para cancelar.' || E'\nStop Line A', 'es-US', false),
+                        from (values (repeat('h', 1700) || '. Reply STOP to opt out.' || E'\nStop Line A, 1 Main St', 'en-US', false),
+                                     (repeat('h', 1700) || '. Reply STOP to opt out. Stop Line A, 1 Main St, see you soon', 'en-US', false),
+                                     (repeat('h', 1700) || '. Responda STOP para cancelar.' || E'\nStop Line A', 'es-US', false),
                                      (repeat('h', 1700) || ' Your confirmation code is ABCDEF. Reply STOP to opt out.' || E'\n' || repeat('z', 300), 'en-US', true),
-                                     (repeat('h', 1650) || ' Reply STOP to opt out.' || E'\n' || repeat('k', 300), 'en-US', false)) x(b, loc, code),
+                                     (repeat('h', 1650) || '. Reply STOP to opt out.' || E'\n' || repeat('k', 300), 'en-US', false)) x(b, loc, code),
                              lateral (select public.zella_sms_fit(x.b) as f) y),
                      'a long text keeps its stop instruction (and the code before it) wherever it sits: before a footer line, mid line, in Spanish, or mid text');
 -- not hollow (CodeAnt P1 on #727, QA-2): each case's exact ending, and a control that the check itself fails when the
 -- instruction is lost (the same check over a plain cut at 1600 must not pass)
 select pg_temp.check((select bool_and(right(public.zella_sms_fit(x.b), length(x.ending)) = x.ending)
-                        from (values (repeat('h', 1700) || ' Reply STOP to opt out.' || E'\nStop Line A, 1 Main St', '... Reply STOP to opt out.'),
-                                     (repeat('h', 1700) || ' Responda STOP para cancelar.' || E'\nStop Line A', '... Responda STOP para cancelar.'),
-                                     (repeat('h', 1650) || ' Reply STOP to opt out.' || E'\n' || repeat('k', 300), '... Reply STOP to opt out.'),
+                        from (values (repeat('h', 1700) || '. Reply STOP to opt out.' || E'\nStop Line A, 1 Main St', '... Reply STOP to opt out.'),
+                                     (repeat('h', 1700) || '. Responda STOP para cancelar.' || E'\nStop Line A', '... Responda STOP para cancelar.'),
+                                     (repeat('h', 1650) || '. Reply STOP to opt out.' || E'\n' || repeat('k', 300), '... Reply STOP to opt out.'),
                                      (repeat('h', 1700) || ' Your confirmation code is ABCDEF. Reply STOP to opt out.' || E'\n' || repeat('z', 300),
                                       '... Your confirmation code is ABCDEF. Reply STOP to opt out.')) x(b, ending)),
                      'each footer case ends with exactly its instruction (and code) after the three dots');
-select pg_temp.check(not public.zella_sms_has_stop_line(left(repeat('h', 1700) || ' Reply STOP to opt out.' || E'\nStop Line A, 1 Main St', 1600), 'en-US'),
+select pg_temp.check(not public.zella_sms_has_stop_line(left(repeat('h', 1700) || '. Reply STOP to opt out.' || E'\nStop Line A, 1 Main St', 1600), 'en-US'),
                      'control: a plain cut at 1600 of the first footer case loses the instruction, so the checks above can fail');
 -- CodeAnt P1 on #727, settled with the output itself: a footer on the instruction's own line, over 1600 characters
-select 'fit output (CodeAnt P1): ' || right(public.zella_sms_fit(repeat('x', 1650) || ' Reply STOP to opt out. Thanks, Bella Salon'), 40);
+select 'fit output (CodeAnt P1): ' || right(public.zella_sms_fit(repeat('x', 1650) || '. Reply STOP to opt out. Thanks, Bella Salon'), 40);
 select pg_temp.check((select length(f) <= 1600 and right(f, 26) = '... Reply STOP to opt out.'
-                        from (select public.zella_sms_fit(repeat('x', 1650) || ' Reply STOP to opt out. Thanks, Bella Salon') as f) y),
+                        from (select public.zella_sms_fit(repeat('x', 1650) || '. Reply STOP to opt out. Thanks, Bella Salon') as f) y),
                      'a text over 1600 ending "Reply STOP to opt out. Thanks, Bella Salon" is fitted to end with the instruction');
 -- the fit keeps the exact line whole (D-250): a business's own wording after it is not the line and is shortened away
 select pg_temp.check((select length(f) <= 1600 and right(f, 26) = '... Reply STOP to opt out.' and f not like '%Text STOP to stop these%'
-                        from (select public.zella_sms_fit(repeat('x', 1650) || ' Reply STOP to opt out. Text STOP to stop these.') as f) y)
+                        from (select public.zella_sms_fit(repeat('x', 1650) || '. Reply STOP to opt out. Text STOP to stop these.') as f) y)
                      and (select length(f) <= 1600 and right(f, 32) = '... Responda STOP para cancelar.'
-                        from (select public.zella_sms_fit(repeat('x', 1650) || ' Responda STOP para cancelar. No responda STOP.') as f) y),
+                        from (select public.zella_sms_fit(repeat('x', 1650) || '. Responda STOP para cancelar. No responda STOP.') as f) y),
                      'the fit keeps the exact line whole at the end, never another wording after it (English and Spanish)');
 -- a negated instruction is never the one kept: the real one is
 select pg_temp.check((select right(f, 26) = '... Reply STOP to opt out.' and f not like '%reply STOP; contact us%'
-                        from (select public.zella_sms_fit(repeat('x', 1650) || ' Reply STOP to opt out. Don''t reply STOP; contact us.') as f) y),
+                        from (select public.zella_sms_fit(repeat('x', 1650) || '. Reply STOP to opt out. Don''t reply STOP; contact us.') as f) y),
                      'the fit keeps the real instruction, never a negated one after it');
 -- a business can't save a text longer than a text can be (a stable code, not the table's check)
 select pg_temp.check(pg_temp.as_user('05700000-0000-0000-0000-0000000000e1',
-                       format($q$select public.zella_save_template('05700000-0000-0000-0000-0000000000a1', 'zz_too_long', 'sms', %L)$q$, repeat('d', 1580) || ' Reply STOP to opt out.')) = 'BODY_LENGTH',
+                       format($q$select public.zella_save_template('05700000-0000-0000-0000-0000000000a1', 'zz_too_long', 'sms', %L)$q$, repeat('d', 1580) || '. Reply STOP to opt out.')) = 'BODY_LENGTH',
                      'a business can''t save a text template over 1600 characters (BODY_LENGTH)');
 -- a typed inbox reply that would pass 1600 with the line is refused, so the sender's words are never cut
 insert into public.customers (id, business_id, first_name, phone) values
@@ -454,7 +492,7 @@ select pg_temp.check(pg_temp.as_user('05700000-0000-0000-0000-0000000000e1',
 -- every typed reply is checked against 1600, not only one that gets the line (CodeAnt P2 on #727): a reply that already
 -- carries the line but runs over 1600 is refused too, nothing sent
 select pg_temp.check(pg_temp.as_user('05700000-0000-0000-0000-0000000000e1',
-                       format('select public.zella_inbox_reply(%L, %L)', '05700000-0000-0000-0000-0000000000d9', repeat('e', 1620) || ' Reply STOP to opt out.')) = 'MESSAGE_TOO_LONG'
+                       format('select public.zella_inbox_reply(%L, %L)', '05700000-0000-0000-0000-0000000000d9', repeat('e', 1620) || '. Reply STOP to opt out.')) = 'MESSAGE_TOO_LONG'
                      and not exists (select 1 from public.sms_messages where conversation_id = '05700000-0000-0000-0000-0000000000d9'),
                      'a typed reply over 1600 characters that already has the line is refused (MESSAGE_TOO_LONG), nothing sent');
 -- the text actually sent (CodeAnt and the coordinator on #727): zella_prepare_sms fills the variables (up to 200

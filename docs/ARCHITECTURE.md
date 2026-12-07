@@ -1025,7 +1025,8 @@ opt-out cannot stop is one already past the dispatch boundary when it arrived (R
   For texts (owner, D-245, 6 Dec 2026, and D-250, 7 Dec 2026; `sql/zella_sms_stop_line.sql`): only our exact standard
   line counts, per language, word for word: `zella_sms_stop_line(locale)` (" Reply STOP to opt out." or " Responda STOP
   para cancelar."), and `zella_sms_has_stop_line(body, locale)` is true only when the text holds that exact line of its
-  own language. Any other wording ("You must not text STOP", "Don't reply STOP", a business's own "Reply STOP to stop",
+  own language only as its own sentence: after the start of the text, a line end, or ". ! ?" and a space, and before the end of the text or whitespace (coordinator's ruling on #727), so "Don't Reply STOP to opt out." is not it (`zella_sms_stop_line_at`, the one rule for the check and the fit). A
+  missing line is added after a space when the text ends with ". ! ?", else on its own line (`zella_sms_add_stop_line`). Any other wording ("You must not text STOP", "Don't reply STOP", a business's own "Reply STOP to stop",
   the other language's line) is not the line; there is no phrase detection. Template saves are never refused for a
   missing line (the admin functions' earlier marketing-only `SMS_NEEDS_STOP` refusal is removed); where every template
   text is read for sending and previewed (`zella_resolve_template`) a text without the exact line gets it added, and one
@@ -3833,7 +3834,7 @@ The full log, with every decision from D-1, is `docs/DECISIONS.md`.
 |---|---|---|
 | D-245 | Every text says how to stop, "fix both ways": the stop line is added where a text is read for sending, and a typed inbox reply carries it at most once per business, number and the business's local day. | `sql/zella_sms_stop_line.sql`, REQ-MSG-04, `COM-7` |
 | D-249 | The inbox's once-a-day record keeps a keyed hash (HMAC-SHA256 with the vault secret `zella_contact_hash_key`) of the business id and the number, never the number or a plain hash; with no key every typed reply carries the line. | `sql/zella_contact_key.sql`, REQ-MSG-04, `PRV-4` |
-| D-250 | Only our exact standard stop line counts, per language, word for word (" Reply STOP to opt out.", " Responda STOP para cancelar."); it replaces detecting stop wording. A text without it gets the line added at send time and in the preview; one with it never gets a second. Template saves are no longer refused for a missing line; the outbound log refuses a customer text without it. | `sql/zella_sms_stop_line.sql`, REQ-MSG-04, `COM-7`, `NN-8` |
+| D-250 | Only our exact standard stop line counts, per language, word for word (" Reply STOP to opt out.", " Responda STOP para cancelar."); it replaces detecting stop wording. A text without it gets the line added at send time and in the preview; one with it never gets a second. It counts only as its own sentence (after the start, a line end, or ". ! ?" and a space; before the end or whitespace; coordinator's ruling). Template saves are no longer refused for a missing line; the outbound log refuses a customer text without it. | `sql/zella_sms_stop_line.sql`, REQ-MSG-04, `COM-7`, `NN-8` |
 
 ### 23.3 Rulebook alignment
 

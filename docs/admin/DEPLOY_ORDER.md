@@ -1259,7 +1259,9 @@ needs the owner's approval on its own, with a backup before and proof after (`NN
 ## Every text says how to stop (owner decisions D-245, 6 Dec 2026, and D-250, 7 Dec 2026)
 
 `sql/zella_sms_stop_line.sql` is built, not applied. It changes no row when applied. Only our exact standard line
-counts, per language, word for word (D-250): " Reply STOP to opt out." or " Responda STOP para cancelar.". Afterwards
+counts, per language, word for word (D-250): " Reply STOP to opt out." or " Responda STOP para cancelar.", and only as
+its own sentence (after the start, a line end, or ". ! ?" and a space; before the end or whitespace; the coordinator's
+ruling on #727). A missing line is added after a space, or on its own line when the text has no sentence end. Afterwards
 a text template is still saved without it (saves are never refused for it, and the admin functions' earlier
 marketing-only `SMS_NEEDS_STOP` refusal is gone), a text without the exact line is sent and previewed with it added,
 one that has it never gets a second, and a typed inbox reply carries the line once a day per number (the day row names
@@ -1328,7 +1330,8 @@ functions' definitions before (its archive keeps them too) and proof after.
    isolated copy holds no text templates, so there is no count from tests; the earlier seed-file figure was made under
    the old detection and is withdrawn.)
 3. Apply at read committed. Verify: `select public.zella_sms_has_stop_line('Reply STOP to opt out.', 'en-US') and not
-   public.zella_sms_has_stop_line('You must not text STOP.', 'en-US');` is true.
+   public.zella_sms_has_stop_line('You must not text STOP.', 'en-US') and not
+   public.zella_sms_has_stop_line('Don''t Reply STOP to opt out.', 'en-US');` is true.
    After it, a business saving a text over 1600 characters gets `BODY_LENGTH`, and a typed inbox reply over 1600, or
    that would pass 1600 with the line, gets `MESSAGE_TOO_LONG`, and a text over 1600 is shortened before its stop line with three plain
    dots ("...", inside the GSM alphabet, so it never forces the costlier encoding), its last exact line kept whole
@@ -1343,7 +1346,7 @@ functions' definitions before (its archive keeps them too) and proof after.
    vault secret stays; removing it is the owner's own step.
 5. Postgres 17: the md5s were built on the isolated Postgres 16; apply once on an isolated 17 copy before the deploy
    window (never production). The phrase detection (`zella_sms_stop_at`, with `regexp_count` and `regexp_instr`) is gone
-   (D-250); the rule and the fit use only `strpos`, `reverse` and `btrim`. Check there that
+   (D-250); the rule and the fit use `strpos` and one short regular expression on what comes just before the line. Check there that
    `tests/sms_stop_line/behavior.sql` passes too, including the exact-line and footer cases.
 6. Never apply `sql/zella_sms_sender.sql` after this file. It is history from before the schema baseline
    (`docs/admin/before-baseline.txt`; its effect is already in production) and replaces `zella_log_outbound_sms` in
