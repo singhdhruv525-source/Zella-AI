@@ -123,7 +123,7 @@ Listed only; nothing here was changed (`BIZ-7`, `NN-4`).
    `no_plan` with `limit: null`. **Once plans are rolled out, the owner decides whether to require a plan** (seats and
    numbers have no documented default). Offers owner only; **owner call:** billing admins keep pause, end now and
    archive, so any of them can stop an offer fast; one discount a year counts every offer, including
-   custom negotiated deals (owner question 4); with no plan, languages are held to English and Spanish (E2).
+   custom negotiated deals (owner question 4); with no plan, languages are held to English and Spanish (E2; to retire, D-253).
 6. **Decisions this pass did not make:** the spending limit on the plan, the contact ceiling values (D-38), the
    approval thresholds for offers, who may cancel or reverse a claim (`billing.manage` today), and whether shared plans
    are kept (limits only) or retired.
