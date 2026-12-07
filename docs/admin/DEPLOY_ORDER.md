@@ -771,8 +771,9 @@ can't be parsed reliably; the text file is the one the rehearsal reads.
   `keeps: <tables>; <reason>` (what its rollback keeps on purpose, DB-4; only what the rollback leaves of those objects
   is left out of the exact comparison, never a change to them, and they are printed: what the file's apply created is
   expected as that apply left it, and a kept table or column that existed before the apply is expected exactly as it
-  was before it, except a declared rename's lines, so a rollback can't leave it with row security off, a grant, a new
-  policy or a lost one; QA-5, SEC-8). Every exit of the rehearsal prints exactly one `RESULT:` line (NN-11). Eleven rollbacks keep a table or
+  was before it with only the declared renames applied, nothing taken from after the apply, so a rollback can't leave it
+  with row security off, a grant, a new policy or index (one naming the renamed column included) or a lost one; QA-5,
+  SEC-8). Every exit of the rehearsal prints exactly one `RESULT:` line (NN-11). Eleven rollbacks keep a table or
   a column with its rows; each says so in its header.
 - What it compares (CodeAnt review of #284): the schema item by item (functions with their md5, owner and grants;
   tables, views, sequences and schemas with their owner; partition keys and strategies; every type's owner and grants,
