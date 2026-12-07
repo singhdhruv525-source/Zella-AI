@@ -483,9 +483,12 @@ add_keeps() { # file: its patterns to $TMP/keep_pat.<file> and to the whole run'
   echo "KEPT $1: ${KEEPS_TEXT[$1]}; ${KEEP_REASON[$1]}"
 }
 unkept() { if [ -s "$TMP/keep_pat" ]; then grep -v -E -f "$TMP/keep_pat"; else cat; fi; }
-# renamed snapshot "t.old>new ...": the snapshot as the declared renames leave it: the column's own line, its comment, the
-# kept table's index definitions and constraints that name it, and the foreign keys of any table that reference it.
-# Nothing else is changed, so any other difference is still reported
+# renamed snapshot "t.old>new ...": the snapshot as the declared renames leave it, on every line kind that can name a
+# column (the backend specialist on #284): the column's own line, its comment, the table's other columns' defaults and
+# generation expressions, the kept table's index definitions, constraints, policies, triggers and extended statistics
+# that name it, the sequence it owns (owned_by), and the foreign keys of any table that reference it. View and rule
+# bodies are compared by md5 and can't be rewritten: a view or rule naming the column is still reported. Nothing else
+# is changed, so any other difference is still reported
 renamed() {
   python3 - "$1" "$2" <<'PY'
 import re, sys
@@ -498,7 +501,10 @@ out = []
 for l in lines:
     for t, o, n in ren:
         tq = r'(public\.)?' + re.escape(t)
-        if l.startswith('c|public.%s.%s|' % (t, o)): l = 'c|public.%s.%s|' % (t, n) + l[len('c|public.%s.%s|' % (t, o)):]
+        if l.startswith('c|public.%s.' % t):
+            if l.startswith('c|public.%s.%s|' % (t, o)): l = 'c|public.%s.%s|' % (t, n) + l[len('c|public.%s.%s|' % (t, o)):]
+            m = re.search(r'\|default=(.*?)\|identity=', l)   # another column's default or generation expression
+            if m: l = l[:m.start(1)] + word(m.group(1), o, n) + l[m.end(1):]
         elif re.match(r'm\|column ' + re.escape(o) + r' of table ' + tq + r'\|', l): l = l.replace('m|column %s of' % o, 'm|column %s of' % n, 1)
         elif l.startswith('i|') and (' ON public.%s USING ' % t) in l:
             p = l.split('|'); p[2] = word(p[2], o, n); l = '|'.join(p)
@@ -506,9 +512,16 @@ for l in lines:
             p = l.split('|', 2)
             p[2] = group(p[2], p[2].index('('), o, n) if p[2].startswith('FOREIGN KEY (') else word(p[2], o, n)
             l = '|'.join(p)
+        elif l.startswith('p|public.%s.' % t):
+            p = l.split('|'); p[5:] = [word(x, o, n) for x in p[5:]]; l = '|'.join(p)
+        elif re.match(r't\|' + tq + r'\.', l):
+            p = l.split('|'); p[2] = word(p[2], o, n); l = '|'.join(p)
+        elif l.startswith('z|') and re.search(r' FROM ' + tq + r'$', l.split('|')[2]):
+            p = l.split('|'); p[2] = word(p[2], o, n); l = '|'.join(p)
         if l.startswith('k|'):
             m = re.search(r'REFERENCES ' + tq + r'\(', l)
             if m: l = group(l, m.end() - 1, o, n)
+        l = re.sub(r'(owned_by=' + tq + r'\.)' + re.escape(o) + r'(\||$)', lambda x: x.group(1) + n + x.group(3), l)
     out.append(l)
 print('\n'.join(out))
 PY
@@ -534,24 +547,38 @@ for (( i = ${#APPLIED[@]} - 1; i >= 0; i-- )); do
   diff "$TMP/before.$n" "$TMP/rolled.$n" | grep -E '^[<>] ' | sort > "$TMP/now"
   if [ -s "$TMP/keep_pat.$n" ]; then   # this file's own keeps only
     grep -E -f "$TMP/keep_pat.$n" "$TMP/now" > "$TMP/kept"; grep -v -E -f "$TMP/keep_pat.$n" "$TMP/now" > "$TMP/now2"; mv "$TMP/now2" "$TMP/now"
-    # a kept item is kept exactly as this file's apply left it (the coordinator's ruling on #284; TEN-5, NN-6, NN-11):
-    # any kept line that is not in the snapshot right after the apply (a trigger or foreign key check turned off, row
-    # security off, a grant added, a policy loosened, a comment changed) is the rollback's change, and is reported
-    # with a declared rename, the expected lines are the after-apply snapshot with only that rename applied
-    sed 's/^> //' "$TMP/kept" | sort -u > "$TMP/keptl"
-    if [ -n "${RENAMES[$n]:-}" ]; then renamed "$TMP/after.$n" "${RENAMES[$n]}" | sort -u > "$TMP/afterl"
-      echo "RENAMED $n:${RENAMES[$n]//>/ -> } (declared; the kept tables are expected exactly as applied, with only that rename)"
-    else sort -u "$TMP/after.$n" > "$TMP/afterl"; fi
-    comm -23 "$TMP/keptl" "$TMP/afterl" | sed 's/^/> /' > "$TMP/keptbad"
+    # a kept item is kept exactly as this file's apply left it (the coordinator's rulings on #284; TEN-5, TEN-8, NN-6,
+    # NN-11, DB-4): the kept lines after the rollback must equal the kept lines of the snapshot right after the apply,
+    # in both directions. A kept line that differs or is new (a trigger or foreign key check off, row security off, a
+    # grant added, a policy loosened) and a kept line that is gone (a column, index, policy or grant dropped) are each
+    # reported. A declared rename is checked against the after-apply snapshot first: its old column must be there and
+    # its new name must not (a rename onto an existing column would replace it); a rename that fails is reported and
+    # not applied, and the expected lines are then the after-apply snapshot with only the valid renames applied
+    rn=""
+    for r in ${RENAMES[$n]:-}; do
+      rt=${r%%.*}; ro=${r#*.}; ro=${ro%%>*}; rnn=${r##*>}
+      if ! grep -q "^c|public\.$rt\.$ro|" "$TMP/after.$n"; then
+        fail "$n: declared rename $rt.$ro -> $rnn: after the apply $rt has no column $ro"; RB_OK=0
+      elif grep -q "^c|public\.$rt\.$rnn|" "$TMP/after.$n"; then
+        fail "$n: declared rename $rt.$ro -> $rnn: after the apply $rt already has a column $rnn, which the rename would replace"; RB_OK=0
+      else rn="$rn $r"; fi
+    done
+    if [ -n "$rn" ]; then renamed "$TMP/after.$n" "$rn" > "$TMP/expected.$n"
+      echo "RENAMED $n:${rn//>/ -> } (declared; the kept tables are expected exactly as applied, with only that rename)"
+    else cp "$TMP/after.$n" "$TMP/expected.$n"; fi
+    sed 's/^/> /' "$TMP/expected.$n" | grep -E -f "$TMP/keep_pat.$n" | sort -u > "$TMP/keptE"
+    sed 's/^/> /' "$TMP/rolled.$n" | grep -E -f "$TMP/keep_pat.$n" | sort -u > "$TMP/keptA"
+    comm -13 "$TMP/keptE" "$TMP/keptA" > "$TMP/keptbad"                      # changed or new after the rollback
+    comm -23 "$TMP/keptE" "$TMP/keptA" | sed 's/^> /! /' >> "$TMP/keptbad"   # kept as applied, gone after the rollback
     if [ -s "$TMP/keptbad" ]; then
       grep -v -x -F -f "$TMP/keptbad" "$TMP/kept" > "$TMP/kept2"; mv "$TMP/kept2" "$TMP/kept"
       sort "$TMP/now" "$TMP/keptbad" -o "$TMP/now"
     fi
     sort -u "$TMP/known" "$TMP/kept" -o "$TMP/known"
   fi
-  comm -23 "$TMP/now" "$TMP/known" | sed -e 's/^< /    - /' -e 's/^> /    + /' | cut -c1-240 > "$TMP/d"
+  comm -23 "$TMP/now" "$TMP/known" | sed -e 's/^< /    - /' -e 's/^> /    + /' -e 's/^! /    missing /' | cut -c1-240 > "$TMP/d"
   if [ -s "$TMP/d" ]; then
-    fail "$n: rollback not exact ($(wc -l < "$TMP/d") items; - as before the apply, + as after the rollback):"
+    fail "$n: rollback not exact ($(wc -l < "$TMP/d") items; - as before the apply, + as after the rollback, missing: kept as applied, gone after the rollback):"
     head -20 "$TMP/d"; [ "$(wc -l < "$TMP/d")" -gt 20 ] && echo "    ... $(( $(wc -l < "$TMP/d") - 20 )) more"
     sort -u "$TMP/known" "$TMP/now" -o "$TMP/known"; RB_OK=0
   else pass "$n: rollback exact"; fi
