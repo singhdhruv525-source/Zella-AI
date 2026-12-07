@@ -1427,7 +1427,7 @@ within `COM-3` hours, `COM-4` limits, consent and opt-out. A Zella Voice admin m
 support, audited, with no opt-in and no callback (D-246, not built yet: #726 refuses non-members). The staff task,
 notification and alert words are the owner's Version A (D-248, full list in `docs/DECISIONS.md`), for example the
 task "Return call requested: <name>" and the review notification "New lead needs review". The lead's duplicate key
-is a keyed hash with the one vault secret of D-249 (#726, open). A form is held (no details kept, no review, consent
+is a keyed hash with the one vault secret of D-249 (#726, merged, not applied). A form is held (no details kept, no review, consent
 or callback) when its typed details are blocked on every channel it would use (its consent channels, plus calls if it
 asks for a callback), or anyone matching has do-not-contact; a partial opt-out keeps the review path, with D-243's
 per-channel skip at confirmation; with no current customer match, the form proceeds but skips each blocked channel's
@@ -1444,6 +1444,48 @@ Sources:
 - REQ-LEAD-05: Meta lead ads (signed webhook, then a fetch).
 - REQ-LEAD-06: manual entry and CSV import (staff; import requires a stated consent basis).
 - REQ-LEAD-07: other connected sources through the same intake function.
+- A website or Meta lead form whose typed phone or email is already on file never changes that customer (owner,
+  6 Dec 2026; `sql/zella_form_lead_match.sql`, #678's pattern): it makes a new lead with a duplicate review against
+  each current (not archived) customer who has them, the typed details only in its notes and the review, never its phone or email. Nobody is
+  called, texted or given a callback until staff link it or keep it separate, and the form's consent is kept on the
+  lead as evidence (`metadata.form_consent`) until then. When a member who is staff or above confirms the review, it is
+  recorded under the business's authority, with an audit record of who confirmed it (owner, D-243): merged, it applies
+  to that customer except where they opted out or asked not to be contacted (`NN-8`); kept separate, to the lead
+  alone, never to the number or email on file. After a confirmed merge, the system callback the form would have made
+  is created only when the owner is the business's only active member and every contact rule allows it; otherwise
+  staff call (owner, D-244 as amended). Only an active member who is staff or above resolves such a review, through
+  `zella_resolve_duplicate`; a non-member, a Zella Voice admin included, is refused. D-246 (a Zella Voice admin with
+  `support.manage` resolving through support, audited, never the opt-in or the callback) is not built: no supported
+  resolver reaches it, and a support resolution path is a new capability for the owner (TEN-6; a possible follow-up,
+  CodeAnt P2 on #726). Opt-out still wins (owner, D-254, 7 Dec 2026; CodeAnt P2 on #726): whether a form lead is
+  held is decided from the typed details, whether or not anyone current matches them, with the one consent rule
+  (`zella_form_detail_blocked` per channel and purpose). It is held (a lead with no phone or email, no review, no
+  consent, no callback, and a task telling staff to review) when anyone with the typed phone or email has
+  do-not-contact, or when the typed details are blocked on every channel the form would use: its consent channels, plus
+  calls when it would make a callback (any website form with a phone except a newsletter signup; a Meta form with
+  consent and a phone). A form that would use no channel is held only by do-not-contact. A partial opt-out is not
+  held: with someone current on file it takes the review path (each blocked channel skipped at confirmation, D-243,
+  and the call gate); with nobody current on file the form works as before but records no opt-in on a blocked channel
+  and makes no callback when calls are blocked (staff are told instead, in the owner's words, D-255, 7 Dec 2026: the
+  enquiry's summary, then "This customer previously asked not to be called, so we have not called them." as its own sentence; one helper for both forms,
+  `zella_form_not_called_note`, `ARC-7`, `BRD-4`) (`NN-8`). Every opt-out check of a typed detail (`zella_form_detail_blocked`) gets both typed
+  details, so the call after a merge into the phone's customer is still blocked by a do-not-call on the email's
+  customer. Two submissions sharing a typed phone or email at once are serialized per business and detail
+  (`zella_form_submission_lock`, one transaction-scoped advisory lock per detail, phone first, its keys never stored),
+  so they make one lead and one recorded duplicate. A form lead's idempotency key is a keyed HMAC of the form kind and the typed phone and email
+  (`zella_contact_key`, `sql/zella_contact_key.sql`, shared with #727; its secret only in the vault, owner D-249); with
+  no secret, a random token and no dedupe. A review or held lead also keeps one keyed hash per typed detail and kind, so a retry
+  of the same kind that repeats only the phone or only the email within 10 minutes is the same lead. The key and hashes
+  are per kind, as the retry rule is (`zella_form_recent_submission`): a newsletter signup and then a callback request
+  with the same details are two leads, and the callback is acted on (CodeAnt P2 on #726). The hashes are released together
+  (`zella_form_lead_release_keys`) after the window, when a later submission with the same details arrives, or when
+  the review is merged (a dismissed or kept-separate lead keeps them through its window, so a retry still reuses it); a scheduled purge for leads with neither is a follow-up. Each hash is found through
+  its own partial index on customers (`customers_form_lead_key_idx`, unique; `customers_form_lead_phone_key_idx`;
+  `customers_form_lead_email_key_idx`; `SCL-1`, `DB-15`), never a scan of customers; on production they are prebuilt
+  CONCURRENTLY as an owner-approved step before the file (`docs/admin/DEPLOY_ORDER.md`). Every copy of the consent
+  rule reads a merge time only through the server-only `zella_merge_marker_time` (`sql/zella_merge_ledger.sql`, shared
+  with #728): it counts only when the merge ledger confirms that merge, so a bad or forged stored `merged_at` neither
+  breaks a form's consent check or callback gate nor makes an opt-in not count (`NN-8`, `SEC-13`, `ARC-7`).
 
 ### 13.3 Outgoing call configuration (per business)
 
@@ -3346,7 +3388,7 @@ the list by `zella_admin_setup_resume`). Prerequisites and deploy order: SCHEMA_
 | Alerts | grouped, actionable, routed to an external pager for Sev1 (calls not answered, data exposure, wrong messages at scale) |
 | Environments | local isolated DB; hosted **staging** (Supabase + workers + test numbers); production. Each has its own credentials. |
 | Test fixtures from production (UI-35, owner 16 Nov 2026) | Production **configuration**, never customer data, may be copied into test fixtures, read only, through an allowlist of tables and columns (industries, modules, presets, platform templates, settings keys). Anything not on the allowlist is never copied; no secrets, no business rows. |
-| CI | every pull request runs lint, build, unit tests, function checks, worker tests, database security suite and the migration apply/rollback rehearsal |
+| CI | every pull request runs lint, build, unit tests, function checks, worker tests, database security suite and the migration apply/rollback rehearsal (`tests/release_rehearsal/run.sh`). Today the repository has no CI workflow and no CI database: these run on the isolated test server, before a pull request and before a release |
 | Migrations | one file per change, idempotent, version-guarded, with rollback; a migration ledger table written by each migration |
 | Deploys | owner-approved, one at a time; verify the deployed version equals the reviewed source; smoke test after |
 | Kill switches | per channel, per business, per automation, platform-wide |
@@ -3941,6 +3983,15 @@ Zella Voice is built in phases. Each phase follows the same safety pattern:
   baseline plus `sql/MANIFEST` (every applied file, in production's order), and `tests/lib/live_check.sh` compares it
   with production's read-only fingerprint (`sql/live/production.fingerprint`); `--until <file>` gives the state just
   before one migration, for its apply and rollback rehearsal;
+- before a release, every pending migration together (QA-5): `tests/release_rehearsal/run.sh` reads the deploy order
+  from `docs/admin/deploy-order.txt` (every pending file exactly once; applied files are in `sql/MANIFEST`, files from
+  before the baseline in `docs/admin/before-baseline.txt`), builds production on its own isolated databases, applies
+  each file in a read committed transaction and again (DB-2) (a file must be one transaction itself, begin first and
+  commit last, or it is refused unapplied; a failed apply must leave nothing behind, compared on every column of every row, clock and identity columns included, or nothing more is applied), runs the security suite on the result against the same
+  suite on production, adds one fake owner admin to its own copy (a rollback may refuse on purpose without one; printed
+  as SEED), rolls everything back newest first checking the schema after each rollback against the state
+  before that file (DB-4; only what a rollback keeps on purpose, declared in the order file, is left out), and applies
+  everything again; it names the file, the step and the error (`docs/admin/DEPLOY_ORDER.md`, "Release rehearsal");
 - run in staging in **dry-run** mode;
 - moved to production only with owner approval;
 - switched on for **one pilot business** first, with its kill switch ready;
@@ -4398,7 +4449,7 @@ All metrics are per business (optionally per location), in business time, for a 
 
 Drafts for counsel review. `{{…}}` are placeholders; **[protected]** parts cannot be removed (REQ-MSG-06). Each
 is to exist once, not per language: the system is to follow the customer's language (owner, D-251, 7 Dec 2026;
-REQ-VOX-12; not built). A text without the exact standard stop line gets it added at send time (D-250; #727, open).
+REQ-VOX-12; not built). A text without the exact standard stop line gets it added at send time (D-250; #727, applied 7 Dec 2026).
 
 | Kind | Channel | Default wording |
 |---|---|---|
