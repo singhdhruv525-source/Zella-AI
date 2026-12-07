@@ -141,6 +141,22 @@ zella_own_db_create() { # host port name [psql -c commands run on postgres after
 # A database marked as a template is never unmarked or force-dropped here (CodeAnt P2 on #288, the coordinator's
 # ruling): it goes to zella_drop_own_template (this run's recorded ownership, the build lock, no open connections), and
 # one it refuses (another run copying it, say) is kept, still marked, and reported. Only plain databases are dropped here.
+zella_own_db_copy() { # host port name template: a new database of this run's own, copied from the template; refused if
+  # the name already exists (never dropped to make room), its OID recorded (CodeAnt P2 on #288; conduct 19, QA-1)
+  local host=$1 port=$2 d=$3 t=$4
+  zella_own_db_absent "$host" "$port" "$d" || return 1
+  psql -h "$host" -p "$port" -U postgres -d postgres -qtAX -v ON_ERROR_STOP=1 -c "create database \"$d\" template \"$t\"" > /dev/null || return 1
+  zella_own_db_track "$host" "$port" "$d"
+}
+zella_own_db_drop() { # host port name: drops it only while it is the very database this run recorded (its OID)
+  local host=$1 port=$2 d=$3 oid
+  zella_require_isolated "$host" "$port" "$d" || return 1
+  oid=$(psql -h "$host" -p "$port" -U postgres -d postgres -qtAX -c "select oid from pg_database where datname = '$d'") || return 1
+  [ -n "$oid" ] || return 0
+  [ -n "$ZELLA_OWN_DBS" ] && [ -f "$ZELLA_OWN_DBS" ] && grep -qx "$d $oid" "$ZELLA_OWN_DBS" \
+    || { echo "REFUSED: '$d' is not a database this run made (OID $oid); left as it is" >&2; return 1; }
+  psql -h "$host" -p "$port" -U postgres -d postgres -qtAX -c "set client_min_messages = warning" -c "drop database \"$d\" with (force)" > /dev/null
+}
 zella_own_db_cleanup() { # host port: drops each recorded database whose name still has a recorded OID; nothing else
   local host=$1 port=$2 d row oid tpl rc=0
   [ -n "$ZELLA_OWN_DBS" ] && [ -f "$ZELLA_OWN_DBS" ] || return 0

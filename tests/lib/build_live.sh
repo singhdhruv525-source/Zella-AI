@@ -64,10 +64,20 @@ apply_files() { # db, then files in order until $UNTIL
 drop() { # a target checked above (never a template)
   "${P[@]}" -d postgres -c "select pg_terminate_backend(pid) from pg_stat_activity where datname = '$1' and pid <> pg_backend_pid()" > /dev/null
   "${P[@]}" -d postgres -c "drop database if exists \"$1\"" > /dev/null 2>&1; }
-dropown() { # one of this run's own working names below (they carry its pid): the template mark is cleared, then dropped
-  "${P[@]}" -d postgres -c "select pg_terminate_backend(pid) from pg_stat_activity where datname = '$1' and pid <> pg_backend_pid()" > /dev/null
-  [ -n "$("${P[@]}" -d postgres -c "select 1 from pg_database where datname = '$1'")" ] && "${P[@]}" -d postgres -c "alter database \"$1\" is_template false" > /dev/null
-  "${P[@]}" -d postgres -c "drop database if exists \"$1\"" > /dev/null 2>&1; }
+dbid() { "${P[@]}" -d postgres -c "select oid from pg_database where datname = '$1'"; }
+dropown() { # name oid: one of this run's own swap databases, dropped only while it is the very database this run made
+  # (its OID, recorded when it was made or moved aside; CodeAnt P2 on #288, conduct 19): a template through
+  # zella_drop_own_template, recorded first as this build's own; a plain database directly. Anything else is left
+  local cur; cur=$(dbid "$1") || { echo "build_live: could not check $1; left as it is" >&2; return 1; }
+  [ -n "$cur" ] || return 0
+  [ -n "${2:-}" ] && [ "$cur" = "$2" ] || { echo "build_live: $1 is not the database this run made (OID $cur); left as it is" >&2; return 1; }
+  if [ "$("${P[@]}" -d postgres -c "select datistemplate from pg_database where oid = $cur")" = t ]; then
+    # recorded as this build's own (its OID checked above; an old template's stamp may be anything), then dropped
+    "${P[@]}" -d postgres -c "comment on database \"$1\" is '000000000000 owner=build-$BRID oid=$cur'" > /dev/null \
+      && ( ZPG_RUN_ID="build-$BRID" ZPG_TEMPLATE="$1" zella_drop_own_template "$ZPG_HOST" "$ZPG_PORT" "$1" )
+  else
+    "${P[@]}" -d postgres -c "set client_min_messages = warning" -c "drop database \"$1\" with (force)" > /dev/null
+  fi; }
 
 if [ -n "$UNTIL" ]; then   # a past state is built fresh each time
   drop "$DB"
@@ -84,22 +94,31 @@ if [ "$have" != "$inputs" ]; then
   # rebuilt under a name of this run's own, then swapped in by rename (CodeAnt P2 on #288): the live name is never an
   # unmarked template, so a runner's direct DROP DATABASE (which never takes this script's lock) can't remove it at any
   # moment. The old template keeps its mark until it no longer has the live name; only then is it unmarked and dropped.
-  h=$(printf '%s' "$TPL" | md5sum | cut -c1-8); NEWT="zb${h}_n$$"; OLDT="zb${h}_o$$"
-  dropown "$NEWT"; dropown "$OLDT"
-  "$REPO/sql/baseline/restore.sh" "$NEWT" > /dev/null 2>&1 || { dropown "$NEWT"; echo "build_live: restore failed" >&2; exit 1; }
-  apply_files "$NEWT" || { dropown "$NEWT"; exit 1; }
+  # the swap names carry a run-unique id, never the shell's pid (CodeAnt P2 on #288; conduct 19, QA-1): a name that
+  # already exists (an interrupted build's leftover, another run's) is refused before anything is made, and only a
+  # database whose OID this run recorded is ever dropped. ZBL_RUN_ID sets the id (8 hex; this script's own tests)
+  BRID=${ZBL_RUN_ID:-$(zella_run_id)}
+  [[ "$BRID" =~ ^[0-9a-f]{8}$ ]] || { echo "build_live: ZBL_RUN_ID must be 8 hex characters" >&2; exit 1; }
+  h=$(printf '%s' "$TPL" | md5sum | cut -c1-8); NEWT="zb${h}_n${BRID}"; OLDT="zb${h}_o${BRID}"
+  zella_own_db_absent "$ZPG_HOST" "$ZPG_PORT" "$NEWT" "$OLDT" || { echo "build_live: refused: a swap name already exists; nothing was made or dropped" >&2; exit 1; }
+  "$REPO/sql/baseline/restore.sh" "$NEWT" > /dev/null 2>&1; rcr=$?
+  NEWT_OID=$(dbid "$NEWT") || NEWT_OID=""
+  [ $rcr = 0 ] && [[ "$NEWT_OID" =~ ^[0-9]+$ ]] || { [[ "$NEWT_OID" =~ ^[0-9]+$ ]] && dropown "$NEWT" "$NEWT_OID"; echo "build_live: restore failed" >&2; exit 1; }
+  apply_files "$NEWT" || { dropown "$NEWT" "$NEWT_OID"; exit 1; }
   "${P[@]}" -d postgres -c "comment on database \"$NEWT\" is '$inputs'" -c "alter database \"$NEWT\" is_template true" > /dev/null \
-    || { dropown "$NEWT"; echo "build_live: could not stamp $NEWT" >&2; exit 1; }
+    || { dropown "$NEWT" "$NEWT_OID"; echo "build_live: could not stamp $NEWT" >&2; exit 1; }
+  OLDT_OID=""
   if [ -n "$("${P[@]}" -d postgres -c "select 1 from pg_database where datname = '$TPL'")" ]; then
+    OLDT_OID=$(dbid "$TPL") || OLDT_OID=""
     "${P[@]}" -d postgres -c "select pg_terminate_backend(pid) from pg_stat_activity where datname = '$TPL' and pid <> pg_backend_pid()" > /dev/null
     "${P[@]}" -d postgres -c "alter database \"$TPL\" rename to \"$OLDT\"" > /dev/null \
-      || { dropown "$NEWT"; echo "build_live: could not move the old $TPL aside (still in use); it is kept as it was" >&2; exit 1; }
+      || { dropown "$NEWT" "$NEWT_OID"; echo "build_live: could not move the old $TPL aside (still in use); it is kept as it was" >&2; exit 1; }
   fi
   if ! "${P[@]}" -d postgres -c "alter database \"$NEWT\" rename to \"$TPL\"" > /dev/null; then
-    [ -n "$("${P[@]}" -d postgres -c "select 1 from pg_database where datname = '$OLDT'")" ] && "${P[@]}" -d postgres -c "alter database \"$OLDT\" rename to \"$TPL\"" > /dev/null
-    dropown "$NEWT"; echo "build_live: could not put the new $TPL in place; the old one is back" >&2; exit 1
+    [ -n "$OLDT_OID" ] && [ "$(dbid "$OLDT")" = "$OLDT_OID" ] && "${P[@]}" -d postgres -c "alter database \"$OLDT\" rename to \"$TPL\"" > /dev/null
+    dropown "$NEWT" "$NEWT_OID"; echo "build_live: could not put the new $TPL in place; the old one is back" >&2; exit 1
   fi
-  dropown "$OLDT"
+  [ -z "$OLDT_OID" ] || dropown "$OLDT" "$OLDT_OID" || echo "build_live: the old template was kept as $OLDT (see above); drop it with zella_drop_own_template once no run uses it" >&2
   # who built it, in its own comment (CodeAnt P2 on #288): only a run with this ZPG_RUN_ID may drop it with
   # zella_drop_own_template. Built without a run id, it carries only its stamp and is never dropped that way
   if [ -n "${ZPG_RUN_ID:-}" ]; then

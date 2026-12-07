@@ -251,6 +251,9 @@ out=$("${P[@]}" -f "$RB" 2>&1); echo "$out" | grep -q ROLLBACK_WOULD_LOSE_DATA &
 # ---- deploy order: sql/zella_stripe_plan_guard.sql after this file, on a fresh copy
 DB2=${DB}_sg
 "$REPO/tests/lib/build_live.sh" $DB2 > /dev/null || exit 1
+# its databases are its own (CodeAnt P2 on #288; conduct 19, QA-1): each is recorded by OID when made and dropped only
+# while it is that very database (tests/lib/isolated_guard.sh zella_own_db_*); KEEP=1 keeps them
+ZELLA_OWN_DBS=$(mktemp); zella_own_db_track "$ZPG_HOST" "$ZPG_PORT" "$DB2" || exit 1
 P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1 -d $DB2)
 for f in zella_admin_plans_page zella_pricing_v11 zella_offers_owner_only zella_plan_discount_rule zella_plan_catalog_lock; do
   "${P[@]}" -f "$REPO/sql/$f.sql" > /dev/null 2>&1 || bad "stripe guard setup: $f.sql"
@@ -280,7 +283,7 @@ NOVA='{"tier": "nova", "billing_interval": "yearly", "languages": ["en"], "trial
   && ok "a business not paying through Stripe still saves a catalog plan" || bad "local save: $(as 3 "select public.zella_admin_plan_save('$BN', '$NOVA', '{}', 'lock-key-sg4')")"
 for i in 1 2; do out=$("${P[@]}" -f "$SGRB" 2>&1) || bad "stripe guard rollback $i: $(echo "$out" | grep -m1 ERROR)"; done
 [ "$(bodies)" = "$CL_BODIES" ] && ok "its rollback (twice) gives this file's two functions back exactly" || bad "stripe guard rollback: $(bodies)"
-[ -n "${KEEP:-}" ] || psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -d postgres -c "drop database if exists $DB2" > /dev/null
+[ -n "${KEEP:-}" ] || zella_own_db_drop "$ZPG_HOST" "$ZPG_PORT" "$DB2" || { echo "FAIL cleanup: $DB2 could not be dropped (see above)"; exit 1; }
 
 echo "$passes passed, $fails failed"
 [ "$fails" = 0 ]

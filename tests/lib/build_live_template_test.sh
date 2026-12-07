@@ -217,6 +217,34 @@ out=$(ZPG_TEMPLATE=$RT zella_drop_own_template "$ZPG_HOST" "$ZPG_PORT" $RT 2>&1)
 [ $rc -eq 0 ] && [ "$("${P[@]}" -c "select count(*) from pg_database where datname = '$RT'")" = 0 ] \
   && echo "PASS zella_drop_own_template: a client that disconnects within a second is waited for, then the template is dropped" \
   || { echo "FAIL a closing client made the drop refuse (exit $rc: $out)"; fails=$((fails + 1)); }
+# the rebuild's swap names are this run's own (CodeAnt P2 on #288; conduct 19, QA-1): they carry a run-unique id, never
+# the shell's pid, a name that already exists is refused before anything is made, and only a database whose OID this run
+# recorded is dropped. Here a database with the old pid-based name (the build is started with exec, so its pid is
+# known) survives a rebuild; and a database already holding the new swap name makes the build refuse, untouched
+SW=zbltest_${RUN}_swap; SWH=$(printf '%s' "$SW" | md5sum | cut -c1-8)
+zella_own_db_absent "${H[@]}" $SW || exit 1
+out=$( ( pid=$BASHPID; OLDN="zb${SWH}_n$pid"
+         zella_own_db_create "${H[@]}" "$OLDN" "comment on database $OLDN is 'not the build''s'" > /dev/null || exit 9
+         echo "OLDNAME $OLDN"
+         ZPG_BUILD_TEMPLATE=1 ZPG_TEMPLATE=$SW exec "$REPO/tests/lib/build_live.sh" $SW ) 2>&1 ); rc=$?
+OLDN=$(sed -n 's/^OLDNAME //p' <<< "$out")
+[ -n "$("${P[@]}" -c "select 1 from pg_database where datname = '$SW'")" ] && zella_own_db_track "${H[@]}" $SW
+[ -n "$OLDN" ] && [ "$("${P[@]}" -c "select shobj_description(oid, 'pg_database') from pg_database where datname = '$OLDN'")" = "not the build's" ] \
+  && echo "PASS build_live: a database with the old pid-based swap name survives a rebuild" \
+  || { echo "FAIL build_live: the database named like the old swap name was dropped or changed (exit $rc: $(tail -2 <<< "$out"))"; fails=$((fails + 1)); }
+SW2=zbltest_${RUN}_swap2; SWH2=$(printf '%s' "$SW2" | md5sum | cut -c1-8); SRID=${RUN}
+zella_own_db_absent "${H[@]}" $SW2 || exit 1
+zella_own_db_create "${H[@]}" "zb${SWH2}_n${SRID}" "comment on database zb${SWH2}_n${SRID} is 'someone else''s'" || { echo "FAIL setup"; exit 1; }
+out=$(ZBL_RUN_ID=$SRID ZPG_BUILD_TEMPLATE=1 ZPG_TEMPLATE=$SW2 "$REPO/tests/lib/build_live.sh" $SW2 2>&1); rc=$?
+[ -n "$("${P[@]}" -c "select 1 from pg_database where datname = '$SW2'")" ] && zella_own_db_track "${H[@]}" $SW2   # a wrong build is cleaned up too
+[ $rc -ne 0 ] && grep -q "already exists" <<< "$out" \
+  && [ "$("${P[@]}" -c "select shobj_description(oid, 'pg_database') from pg_database where datname = 'zb${SWH2}_n${SRID}'")" = "someone else's" ] \
+  && [ "$("${P[@]}" -c "select count(*) from pg_database where datname = '$SW2'")" = 0 ] \
+  && echo "PASS build_live: a swap name that already exists makes the build refuse cleanly; that database is untouched" \
+  || { echo "FAIL build_live: an existing swap name was used or dropped (exit $rc: $(tail -2 <<< "$out"))"; fails=$((fails + 1)); }
+# no swap database is left by any rebuild above (the old template moved aside is dropped, whatever its stamp)
+left=$(for t in $MINE $SW; do hh=$(printf '%s' "$t" | md5sum | cut -c1-8); "${P[@]}" -c "select datname from pg_database where datname ~ '^zb${hh}_[no][0-9a-f]{8}$'"; done | tr '\n' ' ')
+[ -z "${left// /}" ] && echo "PASS build_live: no swap database is left after a rebuild" || { echo "FAIL build_live: swap databases left: $left"; fails=$((fails + 1)); }
 # another run's template this test made stays out of this run's cleanup: dropped here as that run would
 out=$(ZPG_RUN_ID="zbltest-other-$RUN" ZPG_TEMPLATE=$THEIRS zella_drop_own_template "$ZPG_HOST" "$ZPG_PORT" $THEIRS 2>&1) \
   || { echo "FAIL cleanup: $THEIRS could not be dropped ($out)"; fails=$((fails + 1)); }

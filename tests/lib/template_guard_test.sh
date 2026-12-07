@@ -51,7 +51,14 @@ check "plan_limits_closed: the template as its database" ${T}_plc env ZT_DB=${T}
 # the same mistake in any suite that takes its database from the environment (some 45 do): build_live.sh itself refuses
 # to build its own template unless asked to (ZPG_BUILD_TEMPLATE=1), so the suite stops at its build. One stands for all
 check "admin_plans_page (no guard of its own): the template as its database" ${T}_app env ZT_DB=${T}_app ZPG_TEMPLATE=${T}_app bash "$REPO/tests/admin_plans_page/run.sh"
-# these two suites use fixed names, so no sentinel is made for them (another run may own those names)
-check "business_email_send: its old base copy" - env ZPG_TEMPLATE=zbizemailsend_cv bash "$REPO/tests/business_email_send/run.sh"
-check "email_action_buttons: its old base copy" - env ZPG_TEMPLATE=zemailbuttons_cv bash "$REPO/tests/email_action_buttons/run.sh"
+# these two suites' old base copy had a fixed name (<db>_cv) that a template could share; since #288's ownership round
+# (CodeAnt P2, conduct 19) it is run-unique, made with zella_own_db_copy, and no database is dropped by name, only by
+# its recorded OID (zella_own_db_cleanup). Checked in the scripts themselves: running them with ZPG_TEMPLATE set to
+# the old name would only build a stray template under it
+for s in business_email_send email_action_buttons; do
+  f="$REPO/tests/$s/run.sh"
+  if grep -q '_cv_$(zella_run_id)' "$f" && grep -q 'zella_own_db_copy "$ZPG_HOST" "$ZPG_PORT"' "$f" && grep -q 'zella_own_db_cleanup' "$f" \
+     && ! grep -qiE 'drop database' "$f"; then ok "$s: its old base copy is run-unique, made and dropped only as this run's own"
+  else bad "$s: a fixed copy name, or a drop by name, is back"; fi
+done
 echo; echo "$passes passed, $fails failed"; [ "$fails" = 0 ]

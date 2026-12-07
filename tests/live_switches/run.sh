@@ -307,6 +307,9 @@ q "do \$\$ begin execute (select d from public._ls_keep); end \$\$; drop table p
 # leave it (ee7dbc4c...) gets the same message only check (4e9eeb46...); the rollback gives it back exactly
 DB2=${DB}_mail
 "$REPO/tests/lib/build_live.sh" "$DB2" > /dev/null || exit 1
+# its databases are its own (CodeAnt P2 on #288; conduct 19, QA-1): each is recorded by OID when made and dropped only
+# while it is that very database (tests/lib/isolated_guard.sh zella_own_db_*); KEEP=1 keeps them
+ZELLA_OWN_DBS=$(mktemp); zella_own_db_track "$ZPG_HOST" "$ZPG_PORT" "$DB2" || exit 1
 P2=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1 -d "$DB2")
 PE=public.zella_prepare_email\(uuid,uuid,text,jsonb,text\)
 pe() { "${P2[@]}" -c "select md5(pg_get_functiondef('$PE'::regprocedure))"; }
@@ -318,7 +321,7 @@ for i in 1 2; do "${P2[@]}" -c "set client_min_messages = warning" -f "$F" > /de
 [ "$(pe)" = 4e9eeb46d66f80238c3f1c20481fc066 ] && ok "applies twice on the email buttons' zella_prepare_email (deploy order)" || bad "email order: version $(pe)"
 for i in 1 2; do "${P2[@]}" -c "set client_min_messages = warning" -f "$RB" > /dev/null 2>&1 || bad "email order: rollback $i"; done
 [ "$(pe)" = ee7dbc4c20c663f4d72c8abfaecca8de ] && ok "and its rollback (twice) gives that version back exactly" || bad "email order: rollback version $(pe)"
-[ -n "${KEEP:-}" ] || psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -d postgres -c "drop database if exists $DB2" > /dev/null
+[ -n "${KEEP:-}" ] || zella_own_db_drop "$ZPG_HOST" "$ZPG_PORT" "$DB2" || { echo "FAIL cleanup: $DB2 could not be dropped (see above)"; exit 1; }
 
 # one schema change at a time: the file and its rollback run only at read committed and take the schema change lock first,
 # so a rollback can't overwrite a version contact window or texting sender committed meanwhile (CodeAnt review of #288)

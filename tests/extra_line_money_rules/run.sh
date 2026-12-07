@@ -349,13 +349,16 @@ fi
 if [ "$BEFORE" != 1 ]; then
   [ "$(rollback_try $R)" = ROLLBACK_HAS_DATA ] && ok "the rollback refuses while lines carry attempt keys (DB-4)" || bad "rollback data: $(rollback_err $R)"
   # a function someone changed by hand: both files and both rollbacks refuse, and change nothing (DB-3)
-  PG0=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1); CP=${DB}_drift
-  "${PG0[@]}" -d postgres -c "set client_min_messages = warning" -c "drop database if exists $CP" -c "create database $CP template $DB" > /dev/null
+  # a copy of this run's own (CodeAnt P2 on #288; conduct 19): a run-unique name, refused if it exists, dropped only by
+  # its recorded OID (tests/lib/isolated_guard.sh)
+  . "$REPO/tests/lib/isolated_guard.sh"
+  PG0=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1); CP=${DB}_drift_$(zella_run_id); ZELLA_OWN_DBS=$(mktemp)
+  zella_own_db_copy "$ZPG_HOST" "$ZPG_PORT" "$CP" "$DB" || { bad "could not make this run's drift copy"; loc_done; exit 1; }
   "${PG0[@]}" -d "$CP" -c "do \$x\$ begin execute replace(pg_get_functiondef('public.zella_extra_line_begin(uuid)'::regprocedure), 'AS \$function\$', 'AS \$function\$ ');
      execute replace(pg_get_functiondef('public.zella_entitlement_allows(uuid,text,numeric)'::regprocedure), 'AS \$function\$', 'AS \$function\$ '); end \$x\$" > /dev/null
   out() { "${PG0[@]}" -d "$CP" -f "$1" 2>&1 | grep -m1 -oE 'VERSION_MISMATCH|ROLLBACK_DRIFT'; }
   [ "$(out "$REPO/sql/$R.sql")/$(out "$REPO/sql/rollback/${R}_rollback.sql")" = "VERSION_MISMATCH/ROLLBACK_DRIFT" ] && ok "R1-R7 file and rollback refuse a function changed by hand" || bad "drift R"
   [ "$(out "$REPO/sql/$C.sql")/$(out "$REPO/sql/rollback/${C}_rollback.sql")" = "VERSION_MISMATCH/ROLLBACK_DRIFT" ] && ok "R8 file and rollback refuse a function changed by hand" || bad "drift C"
-  "${PG0[@]}" -d postgres -c "drop database $CP" > /dev/null
+  zella_own_db_drop "$ZPG_HOST" "$ZPG_PORT" "$CP" || bad "cleanup: $CP could not be dropped"; rm -f "$ZELLA_OWN_DBS"
 fi
 loc_done

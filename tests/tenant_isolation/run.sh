@@ -19,10 +19,13 @@ exec {run_lock}> "$LOCKS/$DB.run.lock" && flock "$run_lock" || { echo "FAIL coul
 [ "$DB" = "${ZPG_TEMPLATE:-zlive}" ] && { echo "FAIL ZTI_DB must not be the build template ($DB)"; exit 1; }
 [[ "$(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -d postgres -c "select shobj_description(oid, 'pg_database') from pg_database where datname = '$DB'")" =~ ^[0-9a-f]{12}( |$) ]] \
   && { echo "FAIL ZTI_DB $DB is a template of other tests; choose another name"; exit 1; }
-trap 'psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -d postgres -c "drop database if exists \"$DB\"" > /dev/null 2>&1' EXIT
+# dropped only while it is the very database this run built (its OID; CodeAnt P2 on #288, conduct 19), also on an early stop
+ZELLA_OWN_DBS=$(mktemp)
+trap 'zella_own_db_cleanup "$ZPG_HOST" "$ZPG_PORT" > /dev/null 2>&1' EXIT
 "$REPO/tests/lib/build_live.sh" "$DB" > /dev/null || { echo "FAIL build"; exit 1; }
+zella_own_db_track "$ZPG_HOST" "$ZPG_PORT" "$DB" || { echo "FAIL could not record $DB as this run's"; exit 1; }
 out=$(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1 -d "$DB" -f "$HERE/proof_test.sql" 2>&1); code=$?
-psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -d postgres -c "drop database if exists \"$DB\"" > /dev/null
+zella_own_db_drop "$ZPG_HOST" "$ZPG_PORT" "$DB" || { echo "FAIL cleanup: $DB could not be dropped (see above)"; exit 1; }
 echo "$out" | grep -E '^(PASS|KNOWN FAIL)|ERROR'
 [ $code -ne 0 ] && { echo "FAIL the proof file stopped"; exit 1; }
 # every case must report: the exact inventory of findings (F-07 and F-18 have two checks), so a case that stops reporting fails
