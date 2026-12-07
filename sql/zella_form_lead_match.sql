@@ -314,7 +314,7 @@ begin
   if (to_regprocedure('public.zella_form_lead_review(uuid,text,text,text,text,text,text,jsonb,jsonb,boolean)') is not null
       and md5(pg_get_functiondef(to_regprocedure('public.zella_form_lead_review(uuid,text,text,text,text,text,text,jsonb,jsonb,boolean)'))) <> '138f1cd0b7959482e4ed23a4b6d128e1')
      or (to_regprocedure('public.zella_form_consent_confirm_trg()') is not null
-      and md5(pg_get_functiondef(to_regprocedure('public.zella_form_consent_confirm_trg()'))) <> 'c1e7b62fe22b3d3f1497501d1efd77ec')
+      and md5(pg_get_functiondef(to_regprocedure('public.zella_form_consent_confirm_trg()'))) <> '92a9adc51fd73c37bf12e5e6b8d01826')
      or exists (select 1 from pg_trigger where tgrelid = 'public.duplicate_reviews'::regclass and tgname = 'zella_form_consent_confirm'
                   and pg_get_triggerdef(oid) <> 'CREATE TRIGGER zella_form_consent_confirm AFTER UPDATE OF status ON public.duplicate_reviews FOR EACH ROW EXECUTE FUNCTION zella_form_consent_confirm_trg()') then
     raise exception 'VERSION_MISMATCH: zella_form_lead_review or zella_form_consent_confirm is not this file''s';
@@ -759,12 +759,11 @@ begin
                        and (k.status = 'opted_out' or (k.recorded_at <= clock_timestamp() and not coalesce(k.recorded_at > public.zella_evidence_time(k.evidence, 'merged_at'), false)))
                      order by k.recorded_at desc, (k.status = 'opted_out') desc limit 1), false)
        -- both details the person typed, as every caller of zella_form_detail_blocked passes them: the phone may match the
-       -- customer it was merged into while the email matches another who said don't call (CodeAnt P1 on #726)
+       -- customer it was merged into while the email matches another who said don't call (CodeAnt P1 on #726). It reads
+       -- the typed phone's service call consent itself (the one purpose-scoped check, ARC-7), so a marketing-only call
+       -- opt-out never blocks the service callback the form asked for (CodeAnt P2 on #726)
        or public.zella_form_detail_blocked(new.business_id, 'call', 'transactional', public.zella_digits(v_hold ->> 'phone'),
-                                           lower(nullif(btrim(coalesce(v_hold ->> 'email', '')), '')))
-       or coalesce((select k.status = 'opted_out' from public.contact_consents k where k.business_id = new.business_id and k.channel = 'call'
-                      and k.phone_digits = public.zella_digits(v_hold ->> 'phone') and (k.status = 'opted_out' or (k.recorded_at <= clock_timestamp() and not coalesce(k.recorded_at > public.zella_evidence_time(k.evidence, 'merged_at'), false)))
-                    order by k.recorded_at desc, (k.status = 'opted_out') desc limit 1), false) then
+                                           lower(nullif(btrim(coalesce(v_hold ->> 'email', '')), ''))) then
       v_cb_why := 'do_not_contact';
     elsif v_final = 'kept_separate'
        or (select count(*) from public.business_members m where m.business_id = new.business_id and m.status = 'active') <> 1

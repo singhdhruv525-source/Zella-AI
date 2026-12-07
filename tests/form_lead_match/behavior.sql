@@ -1055,17 +1055,22 @@ insert into gx values
   ('yb', '0f100000-0000-0000-0000-0000000001cb', '+15555550977', 'yb@gate.test', '[["p", "opted_out", "-2 days"], ["p", "opted_in", "-1 day", "-36 hours"]]', false),
   ('yc', '0f100000-0000-0000-0000-0000000001cc', '+15555550979', 'yc@gate.test', '[["p", "opted_out", "-2 days"], ["p", "opted_in", "-1 day", "-12 hours"]]', true),
   ('yd', '0f100000-0000-0000-0000-0000000001cd', '+15555550981', 'yd@gate.test', '[["t", "opted_out", "-2 days"], ["t", "opted_in", "-1 day", "-36 hours"]]', false),
-  ('ye', '0f100000-0000-0000-0000-0000000001ce', '+15555550983', 'ye@gate.test', '[["t", "opted_out", "-2 days"], ["t", "opted_in", "-1 day", "-12 hours"]]', true);
+  ('ye', '0f100000-0000-0000-0000-0000000001ce', '+15555550983', 'ye@gate.test', '[["t", "opted_out", "-2 days"], ["t", "opted_in", "-1 day", "-12 hours"]]', true),
+  -- a call opt-out on the typed phone for marketing only never blocks the service callback the form asked for; one for
+  -- service does (CodeAnt P2 on #726; the purpose-scoped shared check, ARC-7)
+  ('yg', '0f100000-0000-0000-0000-0000000001e1', '+15555550965', 'yg@gate.test', '[["m", "opted_out", "-1 day"]]', true),
+  ('yh', '0f100000-0000-0000-0000-0000000001e2', '+15555550967', 'yh@gate.test', '[["t", "opted_out", "-1 day"]]', false);
 insert into public.customers (id, business_id, first_name, last_name, phone, email)
 select cust, '0f100000-0000-0000-0000-0000000000a3', 'Gate', k, phone, mail from gx;
--- kinds: c the target's own rows, p its own number alone, t the typed phone alone with purpose marketing (only the
--- gate's typed-phone reading reads that: zella_form_detail_blocked reads service consent only, and the target's
--- readings don't read the typed phone); the typed phone is the one webo2 gets below, by k's rank
+-- kinds: c the target's own rows, p its own number alone, t the typed phone alone for service (read by
+-- zella_form_detail_blocked, the gate's one typed-detail reading; the target's readings don't read the typed phone),
+-- m the typed phone alone for marketing only (read by nothing in the call gate: a service callback); the typed phone
+-- is the one webo2 gets below, by k's rank
 insert into public.contact_consents (business_id, customer_id, phone_digits, channel, purpose, status, source, recorded_at, evidence)
 select '0f100000-0000-0000-0000-0000000000a3', case when r ->> 0 = 'c' then gx.cust end,
        case when r ->> 0 = 'p' then public.zella_digits(gx.phone)
-            when r ->> 0 = 't' then public.zella_digits('+1555555' || (8870 + (select count(*) from gx g2 where g2.k <= gx.k))::text) end,
-       'call', case when r ->> 0 = 't' then 'marketing' else 'transactional' end, r ->> 1, 'staff', '2026-12-06 12:00:00+00'::timestamptz + (r ->> 2)::interval,
+            when r ->> 0 in ('t', 'm') then public.zella_digits('+1555555' || (8870 + (select count(*) from gx g2 where g2.k <= gx.k))::text) end,
+       'call', case when r ->> 0 = 'm' then 'marketing' else 'transactional' end, r ->> 1, 'staff', '2026-12-06 12:00:00+00'::timestamptz + (r ->> 2)::interval,
        case when r ->> 3 is not null then jsonb_build_object('merged_at', '2026-12-06 12:00:00+00'::timestamptz + (r ->> 3)::interval) else '{}'::jsonb end
   from gx, jsonb_array_elements(gx.rows) with ordinality as e(r, n) order by gx.k, e.n;
 insert into got select k, pg_temp.webo2(k, 'Gate ' || k, '+1555555' || (8870 + row_number() over (order by k))::text, mail) from gx;
