@@ -1024,6 +1024,30 @@ opt-out cannot stop is one already past the dispatch boundary when it arrived (R
 - **REQ-MSG-03** Templates are versioned per business, with industry defaults. Placeholders are typed; a missing
   value blocks the message.
 - **REQ-MSG-04** Every message identifies the business and says how to stop (SMS) or unsubscribe (marketing email).
+  For texts (owner, D-245, 6 Dec 2026, and D-250, 7 Dec 2026; `sql/zella_sms_stop_line.sql`): only our exact standard
+  line counts, word for word: `zella_sms_stop_line(locale)` (" Reply STOP to opt out." or " Responda STOP
+  para cancelar."), and `zella_sms_has_stop_line(body, locale)` is true only when the text holds the exact line of
+  either language (D-251), only as its own sentence: after the start of the text, a line end (CRLF, LF or a lone CR; spaces or tabs may follow it), or ". ! ?" and a space, and before the end of the text or whitespace (coordinator's ruling on #727), so "Don't Reply STOP to opt out." is not it (`zella_sms_stop_line_at`, the one rule for the check and the fit). A
+  missing line is added after a space when the text ends with ". ! ?", else on its own line (`zella_sms_add_stop_line`). Any other wording ("You must not text STOP", "Don't reply STOP", a business's own "Reply STOP to stop",
+  other case) is not the line; there is no phrase detection. Templates resolve the default locale by design (owner,
+  D-251, 7 Dec 2026: the AI adapts the language to the customer, not the template); templates add a missing line
+  in English; typed inbox replies use the business's language until the customer-language follow-up (remembering each customer's language for AI replies and the stop line). Template saves are never refused for a
+  missing line (the admin functions' earlier marketing-only `SMS_NEEDS_STOP` refusal is removed); where every template
+  text is read for sending and previewed (`zella_resolve_template`) a text without the exact line gets it added, and one
+  with it never gets a second. The outbound log (`zella_log_outbound_sms`) refuses a customer text without the exact
+  line of either language (`SMS_NEEDS_STOP`). A typed inbox reply gets the line at most once per business, number and
+  the business's local day (counted only once a reply with the line was sent or delivered, which confirms the day's row; until then every reply carries it), in the business's language (`zella_sms_stop_line_days`, race-free; the day row names the
+  reply that reserved it (a foreign key with `business_id` to a unique key `sms_messages (business_id, id)`, `TEN-5`),
+  and only that reply, if it doesn't go out (failed, blocked, a dry run, any status but queued, sent or delivered),
+  releases the day, so the next reply carries the line; a later reply that carried the line itself and failed releases
+  nothing; it keeps only a keyed hash of the business id and the number, never a plain hash a guess could reverse:
+  `zella_contact_key`, an HMAC-SHA256 keyed with the vault secret `zella_contact_hash_key` that the owner enters before
+  applying (owner, D-249, 7 Dec 2026; `sql/zella_contact_key.sql`, one server-only helper shared with #726's held lead
+  key, ARC-7); with no key every typed reply carries the line and no day is written, and days older than two are purged
+  on the business's next write). Member alert texts are exempt. A text is at most 1600 characters and the line is never
+  cut: `zella_sms_fit` keeps a longer text's last exact line whole wherever it sits (with a confirmation code sentence
+  just before it), moves it to the end and shortens the rest with three plain dots, where the rendered text is prepared
+  (`zella_prepare_sms`), previewed and logged; longer saves and typed replies are refused.
 - **REQ-MSG-05** Outbound call scripts are approved guidance per business and purpose, not free-form prompts. The
   AI follows the business's script.
 - **REQ-MSG-06 Protected template content.**
@@ -3882,6 +3906,15 @@ D-219 to D-248 were decided on 6 Dec 2026, D-249 to D-255 on 7 Dec 2026. The ful
 | D-253 | Retire the per-business language setting built before D-251 (`sql/zella_admin_languages.sql`, the plan `languages` limit, the plan step's languages field, the M24 email) in a follow-up pull request; two parts are applied (`sql/zella_plan_languages.sql`, `sql/zella_admin_languages.sql`) and need a new migration with a tested rollback and the owner's approval; screen changes need an owner-approved mock-up first (D-227). | REQ-VOX-12, §17.1, REQ-CRM-17 |
 | D-254 | A lead form is held (no details kept, no review, consent or callback) when its typed details are blocked on every channel it would use (its consent channels, plus calls if it asks for a callback), or anyone matching has do-not-contact. A partial opt-out keeps the review path, with D-243's per-channel skip at confirmation; with no current customer match, the form proceeds but skips each blocked channel's opt-in and a blocked callback; a form using no channel is held only for do-not-contact (#726). | §13.2, `COM-14`, `NN-8` |
 | D-255 | When a form's callback is skipped because calls are blocked, the staff note says "This customer previously asked not to be called, so we have not called them." (matches D-248's style; #726). | §13.2, `UX-10`, `BRD-2` |
+
+### 23.1h Decided by the owner (6 and 7 Dec 2026, every text says how to stop)
+
+| ID | Decision | Applied in |
+|---|---|---|
+| D-245 | Every text says how to stop, "fix both ways": the stop line is added where a text is read for sending, and a typed inbox reply carries it at most once per business, number and the business's local day. | `sql/zella_sms_stop_line.sql`, REQ-MSG-04, `COM-7` |
+| D-249 | The inbox's once-a-day record keeps a keyed hash (HMAC-SHA256 with the vault secret `zella_contact_hash_key`) of the business id and the number, never the number or a plain hash; with no key every typed reply carries the line. | `sql/zella_contact_key.sql`, REQ-MSG-04, `PRV-4` |
+| D-251 | Templates resolve the default locale by design: language is not chosen through per-locale templates, the AI adapts the language to the customer. The exact stop line in either English or Spanish counts; templates add a missing line in English, and typed inbox replies use the business's language until the customer-language follow-up (remembering each customer's language for AI replies and the stop line). No language setting is added. | `sql/zella_sms_stop_line.sql`, REQ-MSG-04, `AI-22` |
+| D-250 | Only our exact standard stop line counts, per language, word for word (" Reply STOP to opt out.", " Responda STOP para cancelar."); it replaces detecting stop wording. A text without it gets the line added at send time and in the preview; one with it never gets a second. It counts only as its own sentence (after the start, a line end with optional spaces or tabs, or ". ! ?" and a space; before the end or whitespace; coordinator's ruling). Template saves are no longer refused for a missing line; the outbound log refuses a customer text without it. | `sql/zella_sms_stop_line.sql`, REQ-MSG-04, `COM-7`, `NN-8` |
 
 ### 23.3 Rulebook alignment
 
