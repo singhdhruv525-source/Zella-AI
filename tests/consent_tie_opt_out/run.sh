@@ -97,13 +97,14 @@ for f in "$M" "$REPO/sql/zella_merge_keeps_opt_out.sql"; do [ "$(err "$DB2" "$f"
 loose=$(q "$DB2" "select coalesce(string_agg(distinct p.proname, ' '), '') from pg_proc p, regexp_matches(pg_get_functiondef(p.oid), '(\\w+\\.)?recorded_at desc(,\\s*\\((\\w+\\.)?status = ''opted_out''\\) desc)?', 'g') m
   where p.pronamespace = 'public'::regnamespace and p.prosrc ilike '%contact_consents%' and m[2] is null")
 [ -z "$loose" ] && ok "every latest-consent lookup orders an opt-out first at the same moment (zella_can_contact, the claim, unsubscribe, admin lookup, merge)" || bad "lookups without the tie rule: $loose"
-# and none lets an opt-in dated in the future count early (owner ruling on #728, option c): every function that picks a
-# latest consent by recorded_at carries the date filter at least as often as it orders by recorded_at desc
+# and none lets an opt-in dated in the future count early (owner ruling on #728, option c), nor an opt-in a merge
+# brought in dated after that merge (option B): every function that picks a latest consent by recorded_at carries the
+# whole rule at least as often as it orders by recorded_at desc
 early=$(q "$DB2" "select coalesce(string_agg(p.proname, ' ' order by p.proname), '') from pg_proc p
   where p.pronamespace = 'public'::regnamespace and p.prosrc ilike '%contact_consents%'
     and (select count(*) from regexp_matches(pg_get_functiondef(p.oid), 'recorded_at desc', 'g'))
-      > (select count(*) from regexp_matches(pg_get_functiondef(p.oid), 'status = ''opted_out'' or (\\w+\\.)?recorded_at <= clock_timestamp\\(\\)', 'g'))")
-[ -z "$early" ] && ok "no latest-consent lookup lets a future-dated opt-in count early (every one carries the date rule)" || bad "lookups without the date rule: $early"
+      > (select count(*) from regexp_matches(pg_get_functiondef(p.oid), 'status = ''opted_out'' or \\((\\w+\\.)?recorded_at <= clock_timestamp\\(\\) and not \\((\\w+\\.)?evidence \\? ''merged_at'' and (\\w+\\.)?recorded_at > \\((\\w+\\.)?evidence ->> ''merged_at''\\)::timestamptz\\)\\)', 'g'))")
+[ -z "$early" ] && ok "every latest-consent lookup carries the whole rule: a future-dated opt-in waits for its time, and one a merge brought in dated after it never counts" || bad "lookups without the whole rule: $early"
 # and none mixes purposes (CodeAnt P1 on #728): every statement that picks a latest consent names the purpose it reads
 mixed=$(q "$DB2" "select coalesce(string_agg(distinct p.proname, ' '), '') from pg_proc p
   cross join lateral regexp_matches(pg_get_functiondef(p.oid), '(from (?:public\\.)?contact_consents[^;]*?recorded_at desc)', 'g') as m(c)

@@ -1280,7 +1280,7 @@ the definitions of every function it edits before (its archive keeps them too) a
    files applied after this one refuses (`VERSION_MISMATCH`, changing nothing; tested for the resolution note, erasure
    hold and qualification files, the three that apply on production today).
 2. Apply at read committed. Verify: `select md5(pg_get_functiondef('public.zella_merge_customers(uuid,uuid,uuid)'::regprocedure))`
-   gives 56792732c937cdf09120e306e0f63d90; `zella_record_consent` ee24be23d3c8283965d95b85d43d6fb7,
+   gives a230ac83811496e977a8ff9a15d9fdb1; `zella_record_consent` ee24be23d3c8283965d95b85d43d6fb7,
    `zella_set_contact_preferences` 332357c1782f9ca72de984891b04a4b0, `zella_receive_inbound_email`
    932cfbf936e7b423c334ecd16f5efd34 (3ecb45212ec9bb6f6f82882cd7a6c18a after `sql/zella_inbound_email_sender.sql`), `zella_customer_lock_final` 731114ac61433dd47bda4accb6449937,
    `zella_consent_customer_guard` 0fc2601ceb17dadd841fcb211b0e2016, `zella_customer_resolve_merged`
@@ -1337,20 +1337,21 @@ the definitions of every function it edits before (its archive keeps them too) a
 
 `sql/zella_consent_tie_opt_out.sql` and `sql/zella_consent_tie_callbacks.sql` are built, not applied. They change no row.
 After them every latest-consent lookup reads an opt-out first when an opt-in and an opt-out carry the same
-`recorded_at`, and lets an opt-in dated in the future count only once its time has come while an opt-out always
-counts (one rule, `ARC-7`; owner ruling on #728, option c). Each needs the owner's approval (`NN-4`), one at a time, with a backup of the
+`recorded_at`, lets an opt-in dated in the future count only once its time has come while an opt-out always
+counts (owner ruling on #728, option c), and never counts an opt-in a customer merge brought in dated after that
+merge (option B; the merge marks it with `merged_at` in its evidence) (one rule, `ARC-7`). Each needs the owner's approval (`NN-4`), one at a time, with a backup of the
 functions' definitions before (the archive keeps them too) and proof after.
 
 1. `sql/zella_consent_tie_opt_out.sql`: `zella_can_contact`, `zella_unsubscribe_email` and `zella_admin_contact_lookup`,
    production's versions only (db66f83d, 90e42430, 35ca7417); no other built file changes them. It adds the server-only
    `zella_consent_latest` (one effective-consent rule, used by `zella_can_contact` and the customer merge; an opt-in dated in the future doesn't count until its time, an opt-out always counts, owner ruling on #728 option c). Apply it
    before `sql/zella_merge_keeps_opt_out.sql`. Verify the md5s: afa07dc5f588757d45e9e7dfccae6f4b,
-   decb5041bbf9f89f524e537f9f02f1dd, d8526756c7a951871e64845fd86f6c29, and `zella_consent_latest`
-   59b215f9aa6f063788fa8e041fa8ee90.
+   17c458b5ef803eddad2e3a86ef1beef6, 8972e436bb17d21d00b1b42de0b5a810, and `zella_consent_latest`
+   18951f9b41df320f5759dfa24921cb6b.
 2. `sql/zella_consent_tie_callbacks.sql`: `zella_claim_callbacks`, only after the messaging safety order's step 3
    (`sql/zella_contact_window.sql`, version a02b3cdd). Before that it refuses (`VERSION_MISMATCH`, naming the file to
    apply first) and changes nothing, so live switches and contact window still meet production's version. Verify:
-   63d1ee356a546ba21f50aa6f40ea25f1. Its rollback comes before contact window's (which refuses while it is applied).
+   6a24490f5b1f2b7368b6ba2ff66889d6. Its rollback comes before contact window's (which refuses while it is applied).
 3. Rollbacks: `sql/rollback/zella_consent_tie_callbacks_rollback.sql` and
    `sql/rollback/zella_consent_tie_opt_out_rollback.sql` (exact; refuse `ROLLBACK_DRIFT` on change).
 4. #726's form lead functions carry the same rule in their own file; its confirm trigger keeps its own copy of `zella_consent_latest`'s customer reading. Whichever of #726 and #728 merges second replaces that copy with `zella_consent_latest` in a follow-up file (ARC-7). Postgres 17: apply once on an isolated 17 copy

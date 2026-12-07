@@ -23,7 +23,7 @@ do $$
 declare
   s constant text := 'public.zella_merge_customers(uuid,uuid,uuid)';
   v_from constant text := '08ab5747bb24046eb2e7af03bd623a72';
-  v_to constant text := '56792732c937cdf09120e306e0f63d90';
+  v_to constant text := 'a230ac83811496e977a8ff9a15d9fdb1';
   cur text; a record; v_extra_applied boolean; v_extra_absent boolean; r jsonb; ra record;
   -- the functions this file edits besides the merge (the three writers that reach the kept customer, and the
   -- customer-structure lock's writers): from (production's, or another built file's) and to (this file's)

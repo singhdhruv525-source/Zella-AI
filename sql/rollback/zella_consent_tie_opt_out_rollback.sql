@@ -17,15 +17,15 @@ do $$
 declare
   v constant jsonb := '[
     {"sig": "public.zella_can_contact(uuid,uuid,text,text)", "from": "db66f83dd854c97d30c5ee08b6b310db", "to": "afa07dc5f588757d45e9e7dfccae6f4b"},
-    {"sig": "public.zella_unsubscribe_email(text)", "from": "90e424307e1e33acfe9b83c478531325", "to": "decb5041bbf9f89f524e537f9f02f1dd"},
-    {"sig": "public.zella_admin_contact_lookup(uuid,text,text)", "from": "35ca7417017d5cc8cd74761ebe7ad328", "to": "d8526756c7a951871e64845fd86f6c29"}]';
+    {"sig": "public.zella_unsubscribe_email(text)", "from": "90e424307e1e33acfe9b83c478531325", "to": "17c458b5ef803eddad2e3a86ef1beef6"},
+    {"sig": "public.zella_admin_contact_lookup(uuid,text,text)", "from": "35ca7417017d5cc8cd74761ebe7ad328", "to": "8972e436bb17d21d00b1b42de0b5a810"}]';
   r jsonb; s text; cur text; a record; n_applied integer := 0; n_original integer := 0;
   h constant text := 'public.zella_consent_latest(uuid,uuid,text,text,text,text)';
-  v_helper constant text := '59b215f9aa6f063788fa8e041fa8ee90';
+  v_helper constant text := '18951f9b41df320f5759dfa24921cb6b';
 begin
   -- the customer merge's edit uses zella_consent_latest: roll that back first
   if to_regprocedure('public.zella_merge_customers(uuid,uuid,uuid)') is not null
-     and md5(pg_get_functiondef(to_regprocedure('public.zella_merge_customers(uuid,uuid,uuid)'))) = '56792732c937cdf09120e306e0f63d90' then
+     and md5(pg_get_functiondef(to_regprocedure('public.zella_merge_customers(uuid,uuid,uuid)'))) = 'a230ac83811496e977a8ff9a15d9fdb1' then
     raise exception 'ROLLBACK_DRIFT: roll back sql/zella_merge_keeps_opt_out.sql first (it uses zella_consent_latest). Nothing was changed.';
   end if;
   for r in select * from jsonb_array_elements(v) loop

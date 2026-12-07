@@ -4,10 +4,13 @@
 --   writes in one transaction) left it to chance which one counted, so a person who opted out could be contacted.
 -- WHAT (exact text edits, one rule): each of those lookups orders `recorded_at desc, (status = 'opted_out') desc`, so
 --   at the same moment the opt-out is the latest state, and lets an opt-in dated in the future count only once its time
---   has come while an opt-out always counts (owner ruling on #728, option c). zella_can_contact's lookup moves, unchanged otherwise, into the
+--   has come while an opt-out always counts (owner ruling on #728, option c), and never counts an opt-in a customer merge brought in dated after that merge (owner ruling on #728, option B). zella_can_contact's
+--   lookup moves, unchanged otherwise, into the
 --   new server-only zella_consent_latest (a customer's own rows plus its number's and address's), which the customer
 --   merge also uses (ARC-7). In it an opt-in dated in the future does not count until its time, while an opt-out always
---   counts (owner ruling on #728, option c). Nothing else changes. The same rule is in zella_merge_customers
+--   counts (owner ruling on #728, option c), and an opt-in whose evidence carries a merge time (merged_at, written by
+--   the merge) and that is dated after it never counts (option B). zella_admin_contact_lookup reads the rows' evidence
+--   for that. Nothing else changes. The same rule is in zella_merge_customers
 --   (sql/zella_merge_keeps_opt_out.sql), zella_claim_callbacks (sql/zella_consent_tie_callbacks.sql, after the
 --   messaging safety order) and #726's form lead functions; tests/consent_tie_opt_out/run.sh checks every function.
 -- VERSION GUARD (DB-3; main's versions only, conduct 20): production's zella_can_contact (db66f83d),
@@ -35,20 +38,22 @@ declare
    order by recorded_at desc limit 1;$o$,
         $n$  -- zella_consent_tie_opt_out (D-247): the one effective-consent rule, shared with the customer merge; an opt-out wins a tie
   v_latest := public.zella_consent_latest(p_business_id, c.id, v_digits, v_mail, p_channel, p_purpose);$n$, 1))),
-    jsonb_build_object('sig', 'public.zella_unsubscribe_email(text)', 'from', '90e424307e1e33acfe9b83c478531325', 'to', 'decb5041bbf9f89f524e537f9f02f1dd',
+    jsonb_build_object('sig', 'public.zella_unsubscribe_email(text)', 'from', '90e424307e1e33acfe9b83c478531325', 'to', '17c458b5ef803eddad2e3a86ef1beef6',
       'edits', jsonb_build_array(jsonb_build_array($o$order by c.recorded_at desc limit 1$o$,
-        $n$and (c.status = 'opted_out' or c.recorded_at <= clock_timestamp()) order by c.recorded_at desc, (c.status = 'opted_out') desc limit 1$n$, 2))),
-    jsonb_build_object('sig', 'public.zella_admin_contact_lookup(uuid,text,text)', 'from', '35ca7417017d5cc8cd74761ebe7ad328', 'to', 'd8526756c7a951871e64845fd86f6c29',
-      'edits', jsonb_build_array(jsonb_build_array($o$     where (a.ident, a.channel) in (select ident, channel from allcons where hit)
+        $n$and (c.status = 'opted_out' or (c.recorded_at <= clock_timestamp() and not (c.evidence ? 'merged_at' and c.recorded_at > (c.evidence ->> 'merged_at')::timestamptz))) order by c.recorded_at desc, (c.status = 'opted_out') desc limit 1$n$, 2))),
+    jsonb_build_object('sig', 'public.zella_admin_contact_lookup(uuid,text,text)', 'from', '35ca7417017d5cc8cd74761ebe7ad328', 'to', '8972e436bb17d21d00b1b42de0b5a810',
+      'edits', jsonb_build_array(jsonb_build_array($o$           k.channel, k.purpose, k.status, k.source, k.recorded_at,$o$,
+        $n$           k.channel, k.purpose, k.status, k.source, k.recorded_at, k.evidence,$n$, 1),
+        jsonb_build_array($o$     where (a.ident, a.channel) in (select ident, channel from allcons where hit)
      order by a.ident, a.channel, a.purpose, a.recorded_at desc),$o$,
         $n$     where (a.ident, a.channel) in (select ident, channel from allcons where hit)
-       and (a.status = 'opted_out' or a.recorded_at <= clock_timestamp())   -- a future-dated opt-in waits for its time (#728, c)
+       and (a.status = 'opted_out' or (a.recorded_at <= clock_timestamp() and not (a.evidence ? 'merged_at' and a.recorded_at > (a.evidence ->> 'merged_at')::timestamptz)))   -- a future-dated opt-in waits for its time (#728, c); one a merge brought in dated after it never counts (#728, B)
      order by a.ident, a.channel, a.purpose, a.recorded_at desc, (a.status = 'opted_out') desc),   -- an opt-out wins a tie (D-247)$n$, 1))));
   r jsonb; e jsonb; s text; d text; v_new text; n integer;
 begin
   if to_regclass('public.zella_function_archive') is null then raise exception 'VERSION_MISMATCH: zella_function_archive is missing'; end if;
   if to_regprocedure('public.zella_consent_latest(uuid,uuid,text,text,text,text)') is not null
-     and md5(pg_get_functiondef(to_regprocedure('public.zella_consent_latest(uuid,uuid,text,text,text,text)'))) <> '59b215f9aa6f063788fa8e041fa8ee90' then
+     and md5(pg_get_functiondef(to_regprocedure('public.zella_consent_latest(uuid,uuid,text,text,text,text)'))) <> '18951f9b41df320f5759dfa24921cb6b' then
     raise exception 'VERSION_MISMATCH: zella_consent_latest is not this file''s';
   end if;
   -- check everything first, change nothing until every function is a version this file knows
@@ -84,7 +89,9 @@ end $$;
 -- the one effective-consent rule (ARC-7): a customer's latest consent for a channel and purpose, from its own rows and
 -- the rows of its number and address (as zella_can_contact has always read it), an opt-out first at the same moment.
 -- An opt-in dated in the future (a bad import or clock) does not count until its time; an opt-out counts whatever its
--- date (owner ruling on #728, option c; NN-8: it only ever makes contact less likely). The clock is the moment of
+-- date (owner ruling on #728, option c; NN-8: it only ever makes contact less likely). An opt-in a customer merge
+-- brought in, dated after that merge (its evidence's merged_at), never counts: a future-dated opt-in can't undo the
+-- merge's opt-out once its time comes, while a consent recorded after the merge counts as usual (option B). The clock is the moment of
 -- reading, so an opt-in written earlier in the same transaction counts. zella_can_contact and zella_merge_customers
 -- both use it, so they can't drift apart. Server only
 create or replace function public.zella_consent_latest(p_business_id uuid, p_customer_id uuid, p_digits text, p_email text, p_channel text, p_purpose text)
@@ -93,7 +100,7 @@ language sql volatile security definer set search_path = '' as $f$
   select k.status from public.contact_consents k
    where k.business_id = p_business_id and k.channel = p_channel and k.purpose = p_purpose
      and (k.customer_id = p_customer_id or (p_digits is not null and k.phone_digits = p_digits) or (p_email is not null and k.email_lower = p_email))
-     and (k.status = 'opted_out' or k.recorded_at <= clock_timestamp())
+     and (k.status = 'opted_out' or (k.recorded_at <= clock_timestamp() and not (k.evidence ? 'merged_at' and k.recorded_at > (k.evidence ->> 'merged_at')::timestamptz)))
    order by k.recorded_at desc, (k.status = 'opted_out') desc limit 1
 $f$;
 revoke all on function public.zella_consent_latest(uuid, uuid, text, text, text, text) from public, anon, authenticated, service_role;

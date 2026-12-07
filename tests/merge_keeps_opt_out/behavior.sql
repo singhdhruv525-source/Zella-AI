@@ -75,10 +75,12 @@ select pg_temp.check(not pg_temp.can('0e500000-0000-0000-0000-000000000401', 'sm
 select pg_temp.consent('0e500000-0000-0000-0000-000000000501', 'call', 'opted_out', now() - interval '1 day'),
        pg_temp.consent('0e500000-0000-0000-0000-000000000502', 'call', 'opted_in', now() + interval '30 days');
 select pg_temp.merge('0e500000-0000-0000-0000-000000000501', '0e500000-0000-0000-0000-000000000502');
-select pg_temp.check(not pg_temp.can('0e500000-0000-0000-0000-000000000501', 'call')
-                     and exists (select 1 from public.contact_consents where customer_id = '0e500000-0000-0000-0000-000000000501' and evidence ? 'carried_by_merge'
-                                   and recorded_at > now() + interval '30 days'),
-                     'a future-dated opt-in can''t outrank the carried opt-out, now or once its time comes (the opt-out is dated after it)');
+select pg_temp.check(not pg_temp.can('0e500000-0000-0000-0000-000000000501', 'call'),
+                     'a future-dated opt-in moved by the merge doesn''t count now');
+-- its time comes (moved to just now, after the merge): it still never counts (owner ruling on #728, option B)
+update public.contact_consents set recorded_at = clock_timestamp() where customer_id = '0e500000-0000-0000-0000-000000000501' and channel = 'call' and status = 'opted_in';
+select pg_temp.check(not pg_temp.can('0e500000-0000-0000-0000-000000000501', 'call'),
+                     'a future-dated opt-in moved by the merge never counts, also once its time has come');
 -- 6. do-not-contact flags carry over, and other channels are untouched
 update public.customers set do_not_call = true, do_not_email = true where id = '0e500000-0000-0000-0000-000000000602';
 select pg_temp.consent('0e500000-0000-0000-0000-000000000601', 'email', 'opted_in', now() - interval '1 day');
@@ -130,9 +132,9 @@ select pg_temp.check(not pg_temp.can('0e500000-0000-0000-0000-000000000a01', 'sm
 select pg_temp.check(not pg_temp.can('0e500000-0000-0000-0000-000000000b01', 'sms')
                      and (select phone = '+15555550826' from public.customers where id = '0e500000-0000-0000-0000-000000000b01'),
                      'a kept record opted out on its own row takes over a phone with a future-dated opt-in and stays opted out');
-select pg_temp.check(exists (select 1 from public.contact_consents where customer_id = '0e500000-0000-0000-0000-000000000b01' and evidence ? 'carried_by_merge'
-                                   and recorded_at > now() + interval '30 days'),
-                     'and stays opted out once that opt-in''s time comes: the carried opt-out is dated after it');
+update public.contact_consents set recorded_at = clock_timestamp() where customer_id is null and phone_digits = public.zella_digits('+15555550826') and status = 'opted_in';
+select pg_temp.check(not pg_temp.can('0e500000-0000-0000-0000-000000000b01', 'sms'),
+                     'and stays opted out once that opt-in''s time has come: the merge marked it, so it never counts');
 -- 9. a consent for a record merged away along a chain of any length lands on the end of the chain, never on an
 --    archived record (CodeAnt P2 on #728): a chain of 12 merges; and a cycle (only possible by hand) is refused with a
 --    stable code, nothing written
@@ -251,5 +253,46 @@ select pg_temp.check(pg_temp.try_merge('0e500000-0000-0000-0000-000000000101', '
                      'merging a record already merged away is refused with the stable code MERGE_ALREADY_MERGED (into its kept customer or another), nothing changed');
 select pg_temp.check(pg_temp.try_merge('0e500000-0000-0000-0000-000000000102', '0e500000-0000-0000-0000-000000000201') = 'KEEP_ARCHIVED',
                      'an archived kept record is still refused (KEEP_ARCHIVED)');
+-- 12 to 15. the carried opt-out is dated at the merge, and an opt-in the merge brings in that is dated after the merge
+--    never counts (CodeAnt P2 on #728, owner ruling, option B): a START recorded after the merge wins; the future opt-in's
+--    time passes and the customer stays opted out; an opt-in moved by the merge and dated before it counts as usual; the
+--    kept record's own future-dated opt-in never undoes the dropped record's opt-out either
+insert into public.customers (id, business_id, first_name, phone) values
+  ('0e500000-0000-0000-0000-000000000c01', '0e500000-0000-0000-0000-0000000000a1', 'K12', '+15555550831'),
+  ('0e500000-0000-0000-0000-000000000c02', '0e500000-0000-0000-0000-0000000000a1', 'D12', '+15555550832'),
+  ('0e500000-0000-0000-0000-000000000d01', '0e500000-0000-0000-0000-0000000000a1', 'K13', '+15555550833'),
+  ('0e500000-0000-0000-0000-000000000d02', '0e500000-0000-0000-0000-0000000000a1', 'D13', '+15555550834'),
+  ('0e500000-0000-0000-0000-000000000e01', '0e500000-0000-0000-0000-0000000000a1', 'K14', '+15555550835'),
+  ('0e500000-0000-0000-0000-000000000e02', '0e500000-0000-0000-0000-0000000000a1', 'D14', '+15555550836'),
+  ('0e500000-0000-0000-0000-000000000f71', '0e500000-0000-0000-0000-0000000000a1', 'K15', '+15555550837'),
+  ('0e500000-0000-0000-0000-000000000f72', '0e500000-0000-0000-0000-0000000000a1', 'D15', '+15555550838');
+select pg_temp.consent('0e500000-0000-0000-0000-000000000c02', 'sms', 'opted_out', now() - interval '2 days'),
+       pg_temp.consent('0e500000-0000-0000-0000-000000000c02', 'sms', 'opted_in', now() + interval '30 days');
+select pg_temp.merge('0e500000-0000-0000-0000-000000000c01', '0e500000-0000-0000-0000-000000000c02');
+select pg_temp.check(not pg_temp.can('0e500000-0000-0000-0000-000000000c01', 'sms'), 'right after the merge the kept customer reads opted out');
+insert into public.contact_consents (business_id, customer_id, channel, purpose, status, source, keyword, recorded_at)
+values ('0e500000-0000-0000-0000-0000000000a1', '0e500000-0000-0000-0000-000000000c01', 'sms', 'transactional', 'opted_in', 'inbound_sms_keyword', 'START', clock_timestamp());
+select pg_temp.check(pg_temp.can('0e500000-0000-0000-0000-000000000c01', 'sms'),
+                     'a START recorded after the merge wins under the normal rules, though the dropped record had a future-dated opt-in');
+select pg_temp.consent('0e500000-0000-0000-0000-000000000d02', 'sms', 'opted_out', now() - interval '2 days'),
+       pg_temp.consent('0e500000-0000-0000-0000-000000000d02', 'sms', 'opted_in', now() + interval '30 days');
+select pg_temp.merge('0e500000-0000-0000-0000-000000000d01', '0e500000-0000-0000-0000-000000000d02');
+update public.contact_consents set recorded_at = clock_timestamp() where customer_id = '0e500000-0000-0000-0000-000000000d01' and status = 'opted_in';
+select pg_temp.check(not pg_temp.can('0e500000-0000-0000-0000-000000000d01', 'sms')
+                     and exists (select 1 from public.contact_consents where customer_id = '0e500000-0000-0000-0000-000000000d01' and status = 'opted_in'
+                                   and evidence ? 'merged_at' and evidence ->> 'merged_from' = '0e500000-0000-0000-0000-000000000d02'),
+                     'the dropped record''s future-dated opt-in, moved and marked with the merge time, never counts once its time has passed');
+select pg_temp.consent('0e500000-0000-0000-0000-000000000e02', 'sms', 'opted_in', now() - interval '1 day');
+select pg_temp.merge('0e500000-0000-0000-0000-000000000e01', '0e500000-0000-0000-0000-000000000e02');
+select pg_temp.check(pg_temp.can('0e500000-0000-0000-0000-000000000e01', 'sms')
+                     and exists (select 1 from public.contact_consents where customer_id = '0e500000-0000-0000-0000-000000000e01' and status = 'opted_in'
+                                   and evidence ? 'merged_at' and recorded_at < (evidence ->> 'merged_at')::timestamptz),
+                     'an opt-in moved by the merge and dated before it counts as usual');
+select pg_temp.consent('0e500000-0000-0000-0000-000000000f72', 'sms', 'opted_out', now() - interval '2 days'),
+       pg_temp.consent('0e500000-0000-0000-0000-000000000f71', 'sms', 'opted_in', now() + interval '30 days');
+select pg_temp.merge('0e500000-0000-0000-0000-000000000f71', '0e500000-0000-0000-0000-000000000f72');
+update public.contact_consents set recorded_at = clock_timestamp() where customer_id = '0e500000-0000-0000-0000-000000000f71' and status = 'opted_in';
+select pg_temp.check(not pg_temp.can('0e500000-0000-0000-0000-000000000f71', 'sms'),
+                     'the kept record''s own future-dated opt-in never undoes the dropped record''s opt-out, also once its time has passed');
 select 'ALL PASSED';
 rollback;

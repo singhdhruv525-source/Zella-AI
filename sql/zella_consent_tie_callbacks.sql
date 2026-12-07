@@ -3,7 +3,8 @@
 -- WHY: zella_claim_callbacks reads a caller's latest call consent for the number by recorded_at alone, so an opt-in and
 --   an opt-out at the same moment left it to chance whether the callback was dialed.
 -- WHAT (one exact text edit): that lookup orders `recorded_at desc, (status = 'opted_out') desc`, and an opt-in dated in
---   the future counts only once its time has come while an opt-out always counts (owner ruling on #728, option c).
+--   the future counts only once its time has come while an opt-out always counts (owner ruling on #728, option c), and
+--   it never counts an opt-in a customer merge brought in dated after that merge (owner ruling on #728, option B).
 --   It reads service-call consent only (purpose 'transactional'), as zella_can_contact does for a customer's callback, so
 --   a marketing opt-in never outranks a service opt-out (CodeAnt P1 on #728). Nothing else changes.
 -- ORDER: after the messaging safety order (docs/admin/DEPLOY_ORDER.md, step 3, sql/zella_contact_window.sql), whose
@@ -27,9 +28,9 @@ do $$
 declare
   s constant text := 'public.zella_claim_callbacks(integer)';
   v_from constant text := 'a02b3cdd66649320c5037a3447eddec9';
-  v_to constant text := '63d1ee356a546ba21f50aa6f40ea25f1';
+  v_to constant text := '6a24490f5b1f2b7368b6ba2ff66889d6';
   o constant text := $o$order by k.recorded_at desc limit 1), false);$o$;
-  n constant text := $n$and k.purpose = 'transactional' and (k.status = 'opted_out' or k.recorded_at <= clock_timestamp())
+  n constant text := $n$and k.purpose = 'transactional' and (k.status = 'opted_out' or (k.recorded_at <= clock_timestamp() and not (k.evidence ? 'merged_at' and k.recorded_at > (k.evidence ->> 'merged_at')::timestamptz)))
                                 order by k.recorded_at desc, (k.status = 'opted_out') desc limit 1), false);   -- zella_consent_tie_callbacks (D-247; #728, c): an opt-out wins a tie, a future-dated opt-in waits for its time$n$;
   d text; v_new text;
 begin
