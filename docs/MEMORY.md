@@ -904,6 +904,20 @@ most often needed:
   fields of take_message are a later step that needs the owner's approval and the AI evaluation set. A matching booking
   confirmation code is the key proof and counts as a detail once that field exists. Built: name only,
   `sql/zella_message_caller_match.sql` (built, not applied).
+- **Lead forms with a phone or email on file (owner, 6 Dec 2026):** a website or Meta lead form never changes that
+  customer: a new lead under duplicate review, the typed details only in its notes and review (main's call, as #678),
+  no automatic call, text or callback until staff link it or keep it separate (owner), and the form's consent kept as
+  evidence until a member who is staff or above confirms it, then recorded under the business's authority with an
+  audit record (owner, D-243): merged, it applies to that customer except where they opted out; kept separate, to the
+  lead alone. After a confirmed merge, the AI's callback only when the owner is the only active member, through every
+  contact rule; otherwise staff call (owner, D-244 amended). Held (owner, D-254, 7 Dec 2026): from the typed details,
+  match or not, when anyone with them has do-not-contact or they are blocked on every channel the form would use (its
+  consent channels, plus calls when it makes a callback): no typed details kept, no review, consent or callback, staff
+  told to review. A partial opt-out keeps the review path, or, with nobody current on file, the form as before minus
+  each blocked channel. A callback skipped because calls are blocked tells staff in the owner's words (D-255, 7 Dec
+  2026): "This customer previously asked not to be called, so we have not called them.", its own sentence after the
+  enquiry's summary, on both forms (`zella_form_not_called_note`). Built in `sql/zella_form_lead_match.sql` (built,
+  not applied).
 - **Calls, cancellation, first number, data (owner, 4 Dec 2026; `docs/ARCHITECTURE.md` §23.1f):** the longest AI call
   is 10 minutes, then a transfer or a message (replaces 20 minutes; REQ-BIL-24). Cancelling keeps service to the end of
   the paid period, no refund for the rest (REQ-BIL-44; the price list's "promptly" is replaced). A self signed-up

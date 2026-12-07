@@ -1440,6 +1440,48 @@ Sources:
 - REQ-LEAD-05: Meta lead ads (signed webhook, then a fetch).
 - REQ-LEAD-06: manual entry and CSV import (staff; import requires a stated consent basis).
 - REQ-LEAD-07: other connected sources through the same intake function.
+- A website or Meta lead form whose typed phone or email is already on file never changes that customer (owner,
+  6 Dec 2026; `sql/zella_form_lead_match.sql`, #678's pattern): it makes a new lead with a duplicate review against
+  each current (not archived) customer who has them, the typed details only in its notes and the review, never its phone or email. Nobody is
+  called, texted or given a callback until staff link it or keep it separate, and the form's consent is kept on the
+  lead as evidence (`metadata.form_consent`) until then. When a member who is staff or above confirms the review, it is
+  recorded under the business's authority, with an audit record of who confirmed it (owner, D-243): merged, it applies
+  to that customer except where they opted out or asked not to be contacted (`NN-8`); kept separate, to the lead
+  alone, never to the number or email on file. After a confirmed merge, the system callback the form would have made
+  is created only when the owner is the business's only active member and every contact rule allows it; otherwise
+  staff call (owner, D-244 as amended). Only an active member who is staff or above resolves such a review, through
+  `zella_resolve_duplicate`; a non-member, a Zella Voice admin included, is refused. D-246 (a Zella Voice admin with
+  `support.manage` resolving through support, audited, never the opt-in or the callback) is not built: no supported
+  resolver reaches it, and a support resolution path is a new capability for the owner (TEN-6; a possible follow-up,
+  CodeAnt P2 on #726). Opt-out still wins (owner, D-254, 7 Dec 2026; CodeAnt P2 on #726): whether a form lead is
+  held is decided from the typed details, whether or not anyone current matches them, with the one consent rule
+  (`zella_form_detail_blocked` per channel and purpose). It is held (a lead with no phone or email, no review, no
+  consent, no callback, and a task telling staff to review) when anyone with the typed phone or email has
+  do-not-contact, or when the typed details are blocked on every channel the form would use: its consent channels, plus
+  calls when it would make a callback (any website form with a phone except a newsletter signup; a Meta form with
+  consent and a phone). A form that would use no channel is held only by do-not-contact. A partial opt-out is not
+  held: with someone current on file it takes the review path (each blocked channel skipped at confirmation, D-243,
+  and the call gate); with nobody current on file the form works as before but records no opt-in on a blocked channel
+  and makes no callback when calls are blocked (staff are told instead, in the owner's words, D-255, 7 Dec 2026: the
+  enquiry's summary, then "This customer previously asked not to be called, so we have not called them." as its own sentence; one helper for both forms,
+  `zella_form_not_called_note`, `ARC-7`, `BRD-4`) (`NN-8`). Every opt-out check of a typed detail (`zella_form_detail_blocked`) gets both typed
+  details, so the call after a merge into the phone's customer is still blocked by a do-not-call on the email's
+  customer. Two submissions sharing a typed phone or email at once are serialized per business and detail
+  (`zella_form_submission_lock`, one transaction-scoped advisory lock per detail, phone first, its keys never stored),
+  so they make one lead and one recorded duplicate. A form lead's idempotency key is a keyed HMAC of the form kind and the typed phone and email
+  (`zella_contact_key`, `sql/zella_contact_key.sql`, shared with #727; its secret only in the vault, owner D-249); with
+  no secret, a random token and no dedupe. A review or held lead also keeps one keyed hash per typed detail and kind, so a retry
+  of the same kind that repeats only the phone or only the email within 10 minutes is the same lead. The key and hashes
+  are per kind, as the retry rule is (`zella_form_recent_submission`): a newsletter signup and then a callback request
+  with the same details are two leads, and the callback is acted on (CodeAnt P2 on #726). The hashes are released together
+  (`zella_form_lead_release_keys`) after the window, when a later submission with the same details arrives, or when
+  the review is merged (a dismissed or kept-separate lead keeps them through its window, so a retry still reuses it); a scheduled purge for leads with neither is a follow-up. Each hash is found through
+  its own partial index on customers (`customers_form_lead_key_idx`, unique; `customers_form_lead_phone_key_idx`;
+  `customers_form_lead_email_key_idx`; `SCL-1`, `DB-15`), never a scan of customers; on production they are prebuilt
+  CONCURRENTLY as an owner-approved step before the file (`docs/admin/DEPLOY_ORDER.md`). Every copy of the consent
+  rule reads a merge time only through the server-only `zella_merge_marker_time` (`sql/zella_merge_ledger.sql`, shared
+  with #728): it counts only when the merge ledger confirms that merge, so a bad or forged stored `merged_at` neither
+  breaks a form's consent check or callback gate nor makes an opt-in not count (`NN-8`, `SEC-13`, `ARC-7`).
 
 ### 13.3 Outgoing call configuration (per business)
 
