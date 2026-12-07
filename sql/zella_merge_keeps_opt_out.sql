@@ -75,7 +75,10 @@
 --   reach the kept customer, even while the merge is still running; an unsubscribe reply by email
 --   (zella_receive_inbound_email) suppresses the kept customer's email the same way (CodeAnt P2 on #728). A row the
 --   guard redirects is dated no earlier than the end of its wait (its arrival time kept as received_at), so a START
---   sent during the merge is newer than the merge's carried opt-out and wins (backend review on #728; tested).
+--   sent during the merge is newer than the merge's carried opt-out and wins (backend review on #728; tested). Only a
+--   write that raced the merge is re-dated: dated before the merge time and in a transaction begun before it; any
+--   other write through a merged-away id keeps its own date, a backdated one included (tenant review on #728; tested).
+--   The archived record's merged_at is that same merge time, the carried opt-outs' date.
 -- NEEDS: sql/zella_consent_tie_opt_out.sql first (zella_consent_latest); before it, VERSION_MISMATCH naming it.
 -- VERSION GUARD (DB-3; main's versions only, conduct 20): zella_merge_customers production's (08ab5747), edited by exact
 --   text and checked against its result; anything else VERSION_MISMATCH, nothing changes. Original archived. The
@@ -102,7 +105,7 @@ do $$
 declare
   s constant text := 'public.zella_merge_customers(uuid,uuid,uuid)';
   v_from constant text := '08ab5747bb24046eb2e7af03bd623a72';
-  v_to constant text := '1983a8d1ed070f8811f99d4ea9a2ca6e';
+  v_to constant text := 'ee5661584030e3f854b6abb2a01ab73e';
   o1 constant text := $o$declare k public.customers; d public.customers; t record; v_moved integer := 0; v_skipped text[] := '{}'; v_n integer;$o$;
   n1 constant text := $n$declare k public.customers; d public.customers; t record; v_moved integer := 0; v_skipped text[] := '{}'; v_n integer; v_outs jsonb; v_kp text; v_km text; v_at timestamptz; v_cm jsonb; v_ck jsonb; v_cd jsonb; v_cc jsonb;$n$;
   o3 constant text := $o$  select * into d from public.customers where id = p_drop and business_id = p_business_id for update;$o$;
@@ -131,6 +134,8 @@ declare
           -- (moved from the dropped record, the kept record's own, number- or address-only), and the opt-outs it
           -- carried; ids only, never a phone number, an address or a message (PRV-7)
           || jsonb_build_object('consent_moved_marked', v_cm, 'consent_kept_marked', v_ck, 'consent_detail_marked', v_cd, 'consent_carried', v_cc));$n$;
+  o7 constant text := $o$jsonb_build_object('merged_into', p_keep, 'merged_at', now())$o$;
+  n7 constant text := $n$jsonb_build_object('merged_into', p_keep, 'merged_at', v_at)$n$;   -- zella_merge_keeps_opt_out: the one merge time (option B)
   o2 constant text := $o$  update public.contact_consents set customer_id = p_keep, evidence = coalesce(evidence, '{}'::jsonb) || jsonb_build_object('merged_from', p_drop)
    where business_id = p_business_id and customer_id = p_drop;$o$;
   n2 constant text := $n$  v_at := clock_timestamp();   -- zella_merge_keeps_opt_out: the merge time (CodeAnt P2 on #728, owner ruling, option B)
@@ -199,10 +204,11 @@ begin
   if md5(d) <> v_from then raise exception 'VERSION_MISMATCH: % is not a version this file was written for (%)', s, md5(d); end if;
   if (length(d) - length(replace(d, o1, ''))) / length(o1) <> 1 or (length(d) - length(replace(d, o2, ''))) / length(o2) <> 1
      or (length(d) - length(replace(d, o3, ''))) / length(o3) <> 1 or (length(d) - length(replace(d, o4, ''))) / length(o4) <> 1
-     or (length(d) - length(replace(d, o5, ''))) / length(o5) <> 1 or (length(d) - length(replace(d, o6, ''))) / length(o6) <> 1 then
+     or (length(d) - length(replace(d, o5, ''))) / length(o5) <> 1 or (length(d) - length(replace(d, o6, ''))) / length(o6) <> 1
+     or (length(d) - length(replace(d, o7, ''))) / length(o7) <> 1 then
     raise exception 'VERSION_MISMATCH: % does not hold the text this file edits exactly once', s;
   end if;
-  v_new := replace(replace(replace(replace(replace(replace(d, o1, n1), o2, n2), o3, n3), o4, n4), o5, n5), o6, n6);
+  v_new := replace(replace(replace(replace(replace(replace(replace(d, o1, n1), o2, n2), o3, n3), o4, n4), o5, n5), o6, n6), o7, n7);
   if md5(v_new) <> v_to then raise exception 'VERSION_MISMATCH: % did not edit to this file''s version (%)', s, md5(v_new); end if;
   insert into public.zella_function_archive (migration, signature, definition, definition_md5)
   values ('zella_merge_keeps_opt_out', s, d, md5(d)) on conflict (migration, signature) do nothing;
@@ -221,7 +227,7 @@ end $$;
 -- do-not-contact flag for a given customer id uses (ARC-7; CodeAnt P2 on #728)
 do $$ begin
   if (to_regprocedure('public.zella_consent_customer_guard()') is not null
-      and md5(pg_get_functiondef(to_regprocedure('public.zella_consent_customer_guard()'))) <> '1172d47077521ac63cec5a938fe50897')
+      and md5(pg_get_functiondef(to_regprocedure('public.zella_consent_customer_guard()'))) <> '873e36a7dac3c989ddb4d7f9001a87af')
      or (to_regprocedure('public.zella_customer_resolve_merged(uuid,uuid)') is not null
       and md5(pg_get_functiondef(to_regprocedure('public.zella_customer_resolve_merged(uuid,uuid)'))) <> '28a7d3336270539af0bf2b08262b1ad2')
      or (to_regprocedure('public.zella_customer_lock_final(uuid,uuid)') is not null
@@ -301,16 +307,28 @@ revoke all on function public.zella_customer_lock_final(uuid, uuid) from public,
 
 create or replace function public.zella_consent_customer_guard() returns trigger
 language plpgsql security definer set search_path = '' as $f$
-declare v_target uuid;
+declare v_target uuid; v uuid; c record; v_merge_at timestamptz; n integer := 0;
 begin
   if new.customer_id is null then return new; end if;
   v_target := public.zella_customer_lock_final(new.business_id, new.customer_id);
   if v_target is distinct from new.customer_id then
-    -- a row for a customer merged away while it waited: it goes to the kept customer, dated no earlier than the end of
-    -- that wait, so a START sent during the merge is newer than the merge's carried opt-out (backend review on #728,
-    -- NN-8); the time it arrived is kept in its evidence (received_at)
-    new.evidence := coalesce(new.evidence, '{}'::jsonb) || jsonb_build_object('redirected_from_merged', new.customer_id, 'received_at', new.recorded_at);
-    new.recorded_at := greatest(new.recorded_at, clock_timestamp());
+    new.evidence := coalesce(new.evidence, '{}'::jsonb) || jsonb_build_object('redirected_from_merged', new.customer_id);
+    -- the latest merge along the way from the given record to the kept one (its merge time: the merge's carried
+    -- opt-outs are dated at it). A write that raced that merge (its transaction began before the merge time, and it is
+    -- dated before it) goes to the kept customer dated no earlier than the end of its wait, so a START sent during the
+    -- merge is newer than the carried opt-out (backend review on #728, NN-8), with the time it arrived kept in its
+    -- evidence (received_at). Any other write keeps its own date, a backdated one included (tenant review on #728)
+    v := new.customer_id;
+    while v is distinct from v_target and n < 100 loop
+      select x.metadata into c from public.customers x where x.id = v and x.business_id = new.business_id;
+      exit when c.metadata is null or not (c.metadata ? 'merged_into');
+      v_merge_at := greatest(v_merge_at, (c.metadata ->> 'merged_at')::timestamptz);
+      v := (c.metadata ->> 'merged_into')::uuid; n := n + 1;
+    end loop;
+    if v_merge_at is not null and new.recorded_at < v_merge_at and now() < v_merge_at then
+      new.evidence := new.evidence || jsonb_build_object('received_at', new.recorded_at);
+      new.recorded_at := greatest(new.recorded_at, clock_timestamp());
+    end if;
     new.customer_id := v_target;
   end if;
   return new;

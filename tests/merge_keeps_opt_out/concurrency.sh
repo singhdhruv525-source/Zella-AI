@@ -555,3 +555,21 @@ if ! grep -qi "deadlock\|error" "$o1" "$o2" && [ "$(can "$K26")" = t ] \
   echo "PASS a START sent with the dropped record's id while the merge runs is dated after the merge wait and wins over the carried opt-out (its arrival time kept as received_at)"
 else echo "FAIL START during a merge against the carried opt-out: $(grep -hi "deadlock\|error" "$o1" "$o2" | head -1) can=$(can "$K26")"; fi
 rm -f "$o1" "$o2"
+# 27. a write through a merged-away id after the merge, with its own older date (a service-role import, say), keeps
+#     that date on the kept customer (tenant review on #728): only a write that raced the merge (its transaction began
+#     before the merge time, and it is dated before it) is re-dated, as in case 26
+K27=0e540000-0000-0000-0000-000000000271; D27=0e540000-0000-0000-0000-000000000272
+"${P[@]}" -v ON_ERROR_STOP=1 > /dev/null <<SQL || echo "FAIL backdated fixtures"
+insert into public.customers (id, business_id, first_name, phone) values ('$D27', '$B', 'D27', '+15555550971'), ('$K27', '$B', 'K27', '+15555550972');
+SQL
+merge1 "$K27" "$D27"
+o1=$(mktemp)
+"${P[@]}" > "$o1" 2>&1 <<SQL
+insert into public.contact_consents (business_id, customer_id, channel, purpose, status, source, recorded_at)
+values ('$B', '$D27', 'email', 'marketing', 'opted_in', 'import', '2026-11-01 09:00:00+00');
+SQL
+if ! grep -qi error "$o1" && [ "$("${P[@]}" -c "select count(*) from public.contact_consents where customer_id = '$K27' and source = 'import' and recorded_at = '2026-11-01 09:00:00+00'
+       and evidence ->> 'redirected_from_merged' = '$D27' and not (evidence ? 'received_at')")" = 1 ]; then
+  echo "PASS a backdated write through a merged-away id after the merge lands on the kept customer with its own date (it didn't race the merge)"
+else echo "FAIL backdated write after the merge: $(grep -m1 -i error "$o1") $("${P[@]}" -c "select recorded_at || ' ' || evidence::text from public.contact_consents where customer_id = '$K27' and source = 'import'")"; fi
+rm -f "$o1"
