@@ -111,6 +111,26 @@ if [ "$(q "select to_regprocedure('public.zella_rebook_line(uuid)') is not null"
   [ "$(att "$TR" cancel ok)" = false ] && [ "$(q "select status from appointments where id = '$APB'")" = no_show ] && ok "a missed visit's rebook link can't confirm or cancel" || bad "rebook link acted"
 fi
 
+# the rollback takes the schema change lock and checks zella_prepare_email under it (CodeAnt on #288): started while
+# another file holds the lock and changes the function (as sql/zella_live_switches.sql does), it waits, then refuses
+# (ROLLBACK_DRIFT) and the other file's version stays, never overwritten by a version read before the lock
+cur=$(md5of "$PREP")
+{ "${P[@]}" -d "$DB" > /dev/null 2>&1 <<SQL
+begin;
+select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
+do \$x\$ begin execute replace(pg_get_functiondef('$PREP'::regprocedure), 'AS \$function\$', 'AS \$function\$ '); end \$x\$;
+select pg_sleep(3);
+commit;
+SQL
+} & hold=$!
+sleep 1
+out=$("$REPO/sql/rollback/run.sh" "$RB" -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d "$DB" -q 2>&1); wait $hold
+changed=$(md5of "$PREP")
+q "do \$x\$ begin execute replace(pg_get_functiondef('$PREP'::regprocedure), 'AS \$function\$ ', 'AS \$function\$'); end \$x\$" > /dev/null
+[[ "$out" == *ROLLBACK_DRIFT* ]] && [ "$changed" != "$cur" ] && [ "$changed" != "$SEND" ] && [ "$(md5of "$PREP")" = "$cur" ] \
+  && ok "a rollback started while another file holds the schema change lock waits, sees the changed zella_prepare_email and refuses; the other version stays" \
+  || bad "rollback race: [$(grep -m1 -E 'ERROR|ROLLBACK' <<< "$out")] cur $cur changed $changed"
+
 # the rollback
 for i in 1 2; do out=$("$REPO/sql/rollback/run.sh" "$RB" -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d "$DB" -q 2>&1) || bad "rollback (run $i): $out"; done
 [ "$(md5of "$PREP")" = "$SEND" ] && [ "$(q "select to_regprocedure('public.zella_reschedule_attend(text,text)') is null and to_regprocedure('public.zella_email_action_buttons(jsonb,text,text)') is null")" = t ] \

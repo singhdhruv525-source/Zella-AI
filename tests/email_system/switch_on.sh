@@ -128,6 +128,19 @@ q "select public.zella_queue_platform_email('$B', 'M2', 'email:M2:afterinstall:$
 C=$(claimed)
 [ "$C" = "email:M2:afterinstall:${U}01" ] && [ "$(st norecord)" = "dry_run|Queued before email was switched on" ] \
   && ok "no recorded switch-on: an email queued after the stale updated_at but before the install is not sent; one after it is" || bad "no record: $C / $(st norecord)"
+# the install's moment is read after the schema change lock is taken (CodeAnt on #288): with no recorded switch-on, an
+# email queued while the install waits for the lock (after its transaction began, before the moment) is not sent
+rollback $M || bad "rollback before the lock-wait case: $(rollback_err $M)"
+q "delete from public.audit_logs where entity_type = 'platform_settings' and new_data ->> 'name' = 'email_live'" > /dev/null
+"${P[@]}" -c "select pg_advisory_lock(hashtextextended('zella_schema_change', 0)); select pg_sleep(4); select pg_advisory_unlock(hashtextextended('zella_schema_change', 0))" > /dev/null 2>&1 &
+holder=$!; sleep 0.5
+( apply $M ) & installer=$!; sleep 1.5
+queue duringwait '0 seconds'
+wait $installer; wait $holder
+S5=$(since); C=$(claimed)
+[ "$(q "select ('$S5'::timestamptz > (select created_at from public.platform_emails where dedupe_key = 'email:M2:duringwait:${U}01'))::text")" = true ] \
+  && [ "$(st duringwait)" = "dry_run|Queued before email was switched on" ] \
+  && ok "an email queued while the install waited for the lock is before its moment, and is not sent" || bad "lock wait: moment $S5, claimed $C, $(st duringwait)"
 # ---- the shared lock (CodeAnt P2 on #288): this file and sql/zella_email_emergency_ack.sql both replace
 # zella_claim_platform_emails, so both, and both rollbacks, take the zella_schema_change lock before their version check:
 # while another session holds it, each waits (whatever it then finds)

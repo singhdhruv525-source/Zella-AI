@@ -98,7 +98,9 @@ create trigger zella_email_live_on_at after insert or update of value on public.
   for each row when (new.key = 'email_live') execute function public.zella_email_live_on_at_trg();
 -- installed while email is already on (CodeAnt P2s on #288; NN-3, P4): no trigger saw that switch, so the moment is seeded
 -- as the later of the newest audited write that changed email_live's value and the row's updated_at, when such a write
--- is recorded; with none recorded, the install itself (updated_at alone may be stale; coordinator's ruling on #288).
+-- is recorded; with none recorded, the install itself (updated_at alone may be stale; coordinator's ruling on #288),
+-- read as clock_timestamp() here, after the schema change lock was taken: now() is the transaction's start, before the
+-- lock wait, so an email queued during the wait would come out newer than the moment and be sent (CodeAnt on #288).
 -- Each input only moves the cutoff later. Without a moment the claim
 -- would skip the cutoff and send emails queued before the switch. Only when absent: a second run, or a moment the
 -- trigger recorded, stays as it is
@@ -109,8 +111,8 @@ select 'email_live_on_at',
                              and (l.action = 'privileged_insert'
                                   or (l.action = 'privileged_update' and coalesce(l.new_data -> 'changed_fields', '[]'::jsonb) ? 'value'))
                           having count(*) > 0),
-                         now())),
-       now()
+                         clock_timestamp())),
+       clock_timestamp()
   from public.platform_settings s where s.key = 'email_live' and s.value = 'true'::jsonb
 on conflict (key) do nothing;
 

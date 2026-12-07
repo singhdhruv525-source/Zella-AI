@@ -24,6 +24,16 @@
 -- otherwise VERSION_MISMATCH and nothing changes. The two new functions must not exist in another version. Safe to run
 -- twice. Rollback: sql/rollback/zella_email_action_buttons_rollback.sql
 begin;
+-- read committed, under the zella_schema_change lock (CodeAnt on #288): every file that edits zella_prepare_email
+-- (sql/zella_live_switches.sql, sql/zella_business_email_send.sql, sql/zella_email_action_buttons.sql and their
+-- rollbacks) takes it before reading the function, so the version check below sees any change another of them made,
+-- and one never overwrites another's newer version with a definition read before it
+do $iso$ begin
+  if current_setting('transaction_isolation') <> 'read committed' then
+    raise exception 'ISOLATION_REQUIRED: run this file at read committed, not %', current_setting('transaction_isolation');
+  end if;
+end $iso$;
+select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
 
 do $$
 declare f record;

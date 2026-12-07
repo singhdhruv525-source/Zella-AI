@@ -16,6 +16,12 @@ REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}
 . "$REPO/tests/lib/isolated_guard.sh"; RID=$(zella_run_id)
 DB=${DB:-zlswitch_$RID}; DB2=${DB}_mail_$RID   # run-unique (DB may be given; its second database always is)
+# every name is checked before anything is built (CodeAnt on #288), so a DB too long for its second name (DB, then
+# _mail_ and the 8 character run id) is refused up front, never half run: DB may have at most 27 characters
+for n in "$DB" "$DB2"; do
+  zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$n" \
+    || { echo "REFUSED: '$n' is not a test database name (z and at most 40 characters); give a DB of at most 27 characters" >&2; exit 1; }
+done
 # never the shared template: build_live.sh would hand it back as it is, and this suite would change it (review 6182355085)
 if [ "$DB" = "${ZPG_TEMPLATE:-zlive}" ]; then echo "run.sh: DB must differ from ZPG_TEMPLATE" >&2; exit 1; fi
 zella_require_not_template "$DB" "$DB2" || exit 1
