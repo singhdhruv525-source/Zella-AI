@@ -786,12 +786,15 @@ insert into mx values
   ('x7', '0f100000-0000-0000-0000-0000000000fc', '+15555550833', 'm7@matrix.test', '[["p", "opted_out"], ["e", "opted_in", "2 hours"]]'),
   ('x8', '0f100000-0000-0000-0000-0000000000fd', '+15555550835', 'm8@matrix.test', '[["p", "opted_out", "-2 days"], ["p", "opted_in", "30 days"]]'),
   ('x9', '0f100000-0000-0000-0000-0000000000fe', '+15555550837', 'm9@matrix.test', '[["c", "opted_out", "30 days"]]'),
-  ('xa', '0f100000-0000-0000-0000-0000000000ff', '+15555550839', 'ma@matrix.test', '[["c", "opted_out", "-3 days"], ["c", "opted_in", "-1 day"]]');
+  ('xa', '0f100000-0000-0000-0000-0000000000ff', '+15555550839', 'ma@matrix.test', '[["c", "opted_out", "-3 days"], ["c", "opted_in", "-1 day"]]'),
+  ('xb', '0f100000-0000-0000-0000-0000000002a1', '+15555550961', 'mb@matrix.test', '[["c", "opted_out", "-3 days"], ["c", "opted_in", "-1 hour", "-2 hours"]]'),
+  ('xc', '0f100000-0000-0000-0000-0000000002a2', '+15555550963', 'mc@matrix.test', '[["c", "opted_out", "-3 days"], ["c", "opted_in", "-1 hour", "-30 minutes"]]');
 insert into public.customers (id, business_id, first_name, last_name, phone, email)
 select cust, '0f100000-0000-0000-0000-0000000000a1', 'Matrix', k, phone, mail from mx;
-insert into public.contact_consents (business_id, customer_id, phone_digits, email_lower, channel, purpose, status, source, recorded_at)
+insert into public.contact_consents (business_id, customer_id, phone_digits, email_lower, channel, purpose, status, source, recorded_at, evidence)
 select '0f100000-0000-0000-0000-0000000000a1', case when r ->> 0 = 'c' then mx.cust end, case when r ->> 0 = 'p' then public.zella_digits(mx.phone) end,
-       case when r ->> 0 = 'e' then mx.mail end, 'sms', 'marketing', r ->> 1, 'staff', now() + coalesce(r ->> 2, '1 day')::interval
+       case when r ->> 0 = 'e' then mx.mail end, 'sms', 'marketing', r ->> 1, 'staff', now() + coalesce(r ->> 2, '1 day')::interval,
+       case when r ->> 3 is not null then jsonb_build_object('merged_at', now() + (r ->> 3)::interval) else '{}'::jsonb end
   from mx, jsonb_array_elements(mx.rows) with ordinality as e(r, n) order by mx.k, e.n;
 insert into got select k, pg_temp.web(k, 'Matrix ' || k, '+1555555' || (8900 + row_number() over (order by k))::text, mail, true) from mx;
 update got set v = v || jsonb_build_object('lead', (select s.customer_id from public.lead_submissions s where s.id = (v ->> 'submission_id')::uuid)) where k like 'x_';
@@ -810,10 +813,13 @@ end $$;
 -- (a tie, x1 and x2, and a future-dated opt-in after a STOP, x8: zella_can_contact on main still reads a tie by write
 -- order and lets a future-dated opt-in win, so those cases are compared with the rule itself, an opt-out wins and a
 -- future-dated opt-in waits for its time (owner ruling on #728, option c), and with zella_consent_latest when #728's
--- file is applied. x9: an opt-out dated in the future counts at once; xa: a later opt-in re-subscribes)
-select pg_temp.check((select bool_and((k in ('x1', 'x2', 'x8') or recorded = can) and (helper is null or recorded = (helper is distinct from 'opted_out'))) from mx_out)
+-- file is applied. x9: an opt-out dated in the future counts at once; xa: a later opt-in re-subscribes. xb: an opt-in a
+-- merge brought in dated after that merge (its evidence's merged_at) never counts, so the earlier opt-out stands; xc: one
+-- dated before its merge counts as usual (owner ruling on #728, option B; zella_can_contact on main doesn't read the
+-- merge time, so xb is compared with the rule and with zella_consent_latest)
+select pg_temp.check((select bool_and((k in ('x1', 'x2', 'x8', 'xb') or recorded = can) and (helper is null or recorded = (helper is distinct from 'opted_out'))) from mx_out)
                      and (select string_agg(k || ':' || recorded, ',' order by k) from mx_out)
-                         = 'x1:false,x2:false,x3:false,x4:true,x5:false,x6:false,x7:false,x8:false,x9:false,xa:true',
+                         = 'x1:false,x2:false,x3:false,x4:true,x5:false,x6:false,x7:false,x8:false,x9:false,xa:true,xb:false,xc:true',
                      'the trigger''s reading of the customer agrees with zella_can_contact''s: ties both ways, number only, email only, customer only, future-dated rows (ARC-7)');
 -- the typed details follow the same rule (owner ruling on #728, option c): a STOP on the typed number, then an opt-in
 -- on it dated in the future, still blocks the form's opt-in when the lead is kept separate
@@ -905,12 +911,15 @@ insert into gx values
   ('y5', '0f100000-0000-0000-0000-0000000001c5', '+15555550855', 'y5@gate.test', '[["c", "opted_out", "-2 days"], ["c", "opted_in", "30 days"]]', false),
   ('y6', '0f100000-0000-0000-0000-0000000001c6', '+15555550856', 'y6@gate.test', '[["c", "opted_in", "-2 days"], ["c", "opted_out", "30 days"]]', false),
   ('y7', '0f100000-0000-0000-0000-0000000001c7', '+15555550857', 'y7@gate.test', '[["c", "opted_out", "-3 days"], ["c", "opted_in", "-1 day"]]', true),
-  ('y8', '0f100000-0000-0000-0000-0000000001c8', '+15555550858', 'y8@gate.test', '[]', true);
+  ('y8', '0f100000-0000-0000-0000-0000000001c8', '+15555550858', 'y8@gate.test', '[]', true),
+  ('y9', '0f100000-0000-0000-0000-0000000001c9', '+15555550969', 'y9@gate.test', '[["c", "opted_out", "-2 days"], ["c", "opted_in", "-1 day", "-36 hours"]]', false),
+  ('ya', '0f100000-0000-0000-0000-0000000001ca', '+15555550971', 'ya@gate.test', '[["c", "opted_out", "-2 days"], ["c", "opted_in", "-1 day", "-12 hours"]]', true);
 insert into public.customers (id, business_id, first_name, last_name, phone, email)
 select cust, '0f100000-0000-0000-0000-0000000000a3', 'Gate', k, phone, mail from gx;
-insert into public.contact_consents (business_id, customer_id, phone_digits, channel, purpose, status, source, recorded_at)
+insert into public.contact_consents (business_id, customer_id, phone_digits, channel, purpose, status, source, recorded_at, evidence)
 select '0f100000-0000-0000-0000-0000000000a3', case when r ->> 0 = 'c' then gx.cust end, case when r ->> 0 = 'p' then public.zella_digits(gx.phone) end,
-       'call', 'transactional', r ->> 1, 'staff', '2026-12-06 12:00:00+00'::timestamptz + (r ->> 2)::interval
+       'call', 'transactional', r ->> 1, 'staff', '2026-12-06 12:00:00+00'::timestamptz + (r ->> 2)::interval,
+       case when r ->> 3 is not null then jsonb_build_object('merged_at', '2026-12-06 12:00:00+00'::timestamptz + (r ->> 3)::interval) else '{}'::jsonb end
   from gx, jsonb_array_elements(gx.rows) with ordinality as e(r, n) order by gx.k, e.n;
 insert into got select k, pg_temp.webo2(k, 'Gate ' || k, '+1555555' || (8870 + row_number() over (order by k))::text, mail) from gx;
 update got set v = v || jsonb_build_object('lead', (select s.customer_id from public.lead_submissions s where s.id = (v ->> 'submission_id')::uuid)) where k like 'y_';
@@ -925,7 +934,7 @@ do $$ begin
 end $$;
 select pg_temp.check((select bool_and(r = 'ok') from gx_r)
                      and (select bool_and(called = expect and (helper is null or called = (helper is distinct from 'opted_out'))) from gx_out),
-                     'the callback gate''s reading agrees with the rule (ties both ways, number only, customer only, future-dated rows) and with zella_consent_latest (ARC-7)');
+                     'the callback gate''s reading agrees with the rule (ties both ways, number only, customer only, future-dated rows, an opt-in a merge brought in dated after it or before it) and with zella_consent_latest (ARC-7)');
 -- a held lead keeps none of the typed details (CodeAnt P3 on #726; owner, D-248 "saved the lead without their contact
 -- details"): no phone or email in its metadata, no held callback, and its idempotency key is a keyed hash (D-249),
 -- never the number; the same held details again within 10 minutes still reuse the lead. Website and Meta
