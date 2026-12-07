@@ -34,7 +34,7 @@
 #             except only the tables or columns the order file says the rollback keeps on purpose (keeps:, shown as
 #             KEPT with the reason), and of those only what the rollback leaves behind: a kept table whose row
 #             security, grants or columns changed is still reported, and a kept table or column that existed before
-#             the apply must come back exactly as it was before it (declared renames aside); a second run of the rollback must succeed and
+#             the apply must come back exactly as it was before it with only the declared renames applied; a second run of the rollback must succeed and
 #             change nothing, in the schema or in any table's number of rows. Data: the copy holds no customer rows,
 #             so the rehearsal compares schema (functions and relations with their owner) and, for each second run,
 #             row counts; that a rollback keeps customer rows (DB-4) is each file's own suite's test, not this one's
@@ -619,18 +619,20 @@ for (( i = ${#APPLIED[@]} - 1; i >= 0; i-- )); do
       else rn="$rn $r"; fi
     done
     if [ -n "$rn" ]; then renamed "$TMP/after.$n" "$rn" > "$TMP/expected.$n"
-      echo "RENAMED $n:${rn//>/ -> } (declared; the only change accepted on the kept tables besides what this file created)"
+      echo "RENAMED $n:${rn//>/ -> } (declared; on a kept table that existed before the apply, the only change accepted; on one this file created, the only change to it as applied)"
     else cp "$TMP/after.$n" "$TMP/expected.$n"; fi
     # expected kept lines: an item the apply created, as applied (renames applied); an item that existed before
-    # (keep_pre), as before the apply, except the lines a declared rename touches, which are as applied with the
-    # rename. Those touched lines as before the apply are the only "<" lines of such an item left out of the diff
+    # (keep_pre), exactly as before the apply with the declared renames applied, nothing taken from after the apply
+    # (the coordinator's ruling on #284 after the tenant specialist's probes H_polren and H_grantren: a policy, grant or
+    # index the apply added that names the renamed column is reported). The lines a rename touches, as before the
+    # apply, are the only "<" lines of such an item left out of the diff; their renamed form is expected instead
     sed 's/^/> /' "$TMP/expected.$n" | grep -E -f <(grep -v -x -F -f "$TMP/keep_pre.$n" "$TMP/keep_pat.$n"; echo '^$NEVER') > "$TMP/keptE"
     : > "$TMP/keptT"
     if [ -s "$TMP/keep_pre.$n" ]; then
       if [ -n "$rn" ]; then renamed "$TMP/before.$n" "$rn" > "$TMP/beforeR.$n"; else cp "$TMP/before.$n" "$TMP/beforeR.$n"; fi
       touched "$TMP/before.$n" "$TMP/beforeR.$n" "$TMP/keep_pre.$n" 1 | sed 's/^> /< /' > "$TMP/touchedB"
       sed 's/^/> /' "$TMP/before.$n" | grep -E -f "$TMP/keep_pre.$n" | grep -v -x -F -f <(sed 's/^< /> /' "$TMP/touchedB"; echo '<NEVER>') >> "$TMP/keptE"
-      touched "$TMP/after.$n" "$TMP/expected.$n" "$TMP/keep_pre.$n" 2 > "$TMP/keptT"
+      touched "$TMP/before.$n" "$TMP/beforeR.$n" "$TMP/keep_pre.$n" 2 > "$TMP/keptT"
       cat "$TMP/keptT" >> "$TMP/keptE"
       grep -x -F -f <(cat "$TMP/touchedB"; echo '<NEVER>') "$TMP/now" >> "$TMP/kept"
       grep -v -x -F -f <(cat "$TMP/touchedB"; echo '<NEVER>') "$TMP/now" > "$TMP/now2"; mv "$TMP/now2" "$TMP/now"
@@ -652,7 +654,7 @@ for (( i = ${#APPLIED[@]} - 1; i >= 0; i-- )); do
   fi
   comm -23 "$TMP/now" "$TMP/known" | sed -e 's/^< /    - /' -e 's/^> /    + /' -e 's/^! /    missing /' | cut -c1-240 > "$TMP/d"
   if [ -s "$TMP/d" ]; then
-    fail "$n: rollback not exact ($(wc -l < "$TMP/d") items; - as before the apply, + as after the rollback, missing: kept as applied, gone after the rollback):"
+    fail "$n: rollback not exact ($(wc -l < "$TMP/d") items; - as before the apply, + as after the rollback, missing: a kept line expected after the rollback (as applied, or for a table that existed before, as before the apply with the renames), gone):"
     head -20 "$TMP/d"; [ "$(wc -l < "$TMP/d")" -gt 20 ] && echo "    ... $(( $(wc -l < "$TMP/d") - 20 )) more"
     sort -u "$TMP/known" "$TMP/now" -o "$TMP/known"; RB_OK=0
   else pass "$n: rollback exact"; fi

@@ -588,10 +588,11 @@ if [ "$CODE" = 1 ] && has "FAIL zrrfx_mvrows: second run (DB-2) changed the rows
 else bad "rows: a materialized view's changed contents passed (exit $CODE)"; show matview_rows; fi
 cleaned "materialized view rows"
 # a declared rename of a column on a table that existed before the file (CodeAnt on #284): the old column's line is
-# expected to go, so the correct rollback passes; an extra grant on that table is still reported
+# expected to go, so the correct rollback (which drops the index its file added) passes; the index left and an extra
+# grant on that table are reported
 rehearse kept_rename_pre --keep-going
-if [ "$CODE" = 1 ] && has "PASS zrrfx_krp_ok: rollback exact" && has "FAIL zrrfx_krp_extra: rollback not exact" && has "anon=r/postgres"; then
-  ok "keeps: a declared rename on a table that existed before passes; an extra grant on it is reported"
+if [ "$CODE" = 1 ] && has "PASS zrrfx_krp_ok: rollback exact" && has "FAIL zrrfx_krp_extra: rollback not exact" && has "anon=r/postgres" && has "+ i|public.zrrkrp_b_owner_idx"; then
+  ok "keeps: a declared rename on a table that existed before passes (the index its file added dropped); the index left and an extra grant are reported"
 else bad "keeps: a declared rename on a pre-existing table was misjudged (exit $CODE)"; show kept_rename_pre; fi
 cleaned "kept rename on a pre-existing table"
 # a table that existed before the file and is declared kept must come back as it was before the apply, not as the apply
@@ -611,6 +612,16 @@ if [ "$CODE" = 1 ] && has "FAIL zrrfx_kpd_weak: rollback not exact" && has "- p|
   ok "keeps: a pre-existing kept table whose policy is dropped, row security turned off and index added is reported"
 else bad "keeps: a pre-existing kept table that lost its policy passed as exact (exit $CODE)"; show kept_pre_policy_dropped; fi
 cleaned "kept pre-existing table lost its policy"
+# a declared rename on a table that existed before the file never takes anything from after the apply (the tenant
+# specialist's probes H_polren and H_grantren on #284; QA-5, SEC-8): an anon policy, an anon column grant and an index the
+# apply added on the renamed column, each left by a rollback that only renames, are each reported
+rehearse kept_rename_pre_loose --keep-going
+if [ "$CODE" = 1 ] && has "FAIL zrrfx_krl_pol: rollback not exact" && has "zrrkrl_p_loose|PERMISSIVE|anon" \
+   && has "FAIL zrrfx_krl_grant: rollback not exact" && has "anon=r/" && has "FAIL zrrfx_krl_idx: rollback not exact" && has "zrrkrl_i_owner_idx" \
+   && has "PASS zrrfx_krl_base: rollback exact" && ! has "RESULT: PASSED"; then
+  ok "keeps: on a pre-existing table with a declared rename, a policy, a column grant or an index the apply added is reported"
+else bad "keeps: something the apply added on a renamed pre-existing column passed (exit $CODE)"; show kept_rename_pre_loose; fi
+cleaned "kept rename on a pre-existing table, leftovers"
 # the Supabase roles' comments (a lines): never changed by a test (they are server wide, conduct 19), so the read is
 # checked read only: each role's line carries the md5 of its comment, or nothing when it has none
 ROLEC=$(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -d postgres -f "$HERE/schema.sql" 2>/dev/null | grep -E '^a\|[a-z_]+\|super=' | sed -E 's/^a\|([a-z_]+)\|.*\|comment=([0-9a-f]*)$/\1=\2/' | LC_ALL=C sort | tr '\n' ' ')
