@@ -33,6 +33,8 @@ insert into public.business_members (business_id, user_id, role, status) values
 insert into auth.identities (user_id, provider, email, identity_data) values
   ('05700000-0000-0000-0000-0000000000e9', 'email', 'admin@stopline.test', '{"email": "admin@stopline.test", "email_verified": true}');
 insert into public.platform_admins (user_id, role, is_active) values ('05700000-0000-0000-0000-0000000000e9', 'zella_owner', true);
+-- the inbox day key's secret (owner D-249): an obviously fake value (SEC-4), only inside this rolled back transaction
+insert into vault.secrets (name, secret) values ('zella_contact_hash_key', 'test-secret-contact-key');
 
 -- 1. the one rule: a real stop instruction, not any word with "stop" in it
 select pg_temp.check(public.zella_sms_has_stop_line('See you at 3. Reply STOP to opt out.', 'en-US')
@@ -210,13 +212,13 @@ update public.sms_messages set status = 'dry_run' where conversation_id = '05700
 select pg_temp.reply('Quinto.');
 select pg_temp.check((select pg_temp.sent()) @> array['Quinto. Responda STOP para cancelar.'],
                      'the day''s first reply carried the line as a dry run: the next reply that day carries the line');
--- only what's needed is kept (PRV-4, PRV-5, SCL-3): no phone number, only a hash salted with the business; and days older
+-- only what's needed is kept (PRV-4, PRV-5, SCL-3): no phone number, only a keyed hash with the business; and days older
 -- than two are purged when the business next writes
 select pg_temp.check(not exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'zella_sms_stop_line_days'
                                    and column_name ~ 'phone|digits|number' and column_name <> 'number_hash')
                      and not exists (select 1 from public.zella_sms_stop_line_days where number_hash like '%5555550791%')
                      and (select bool_and(length(number_hash) = 64) from public.zella_sms_stop_line_days),
-                     'no phone number is stored, only a hash salted with the business');
+                     'no phone number is stored, only a keyed hash of it and the business');
 insert into public.zella_sms_stop_line_days (business_id, number_hash, local_day) values
   ('05700000-0000-0000-0000-0000000000a1', 'zz-old', current_date - 5);
 update public.zella_sms_stop_line_days set local_day = local_day - 1 where business_id = '05700000-0000-0000-0000-0000000000a1' and number_hash <> 'zz-old';
@@ -238,6 +240,64 @@ select pg_temp.as_user('05700000-0000-0000-0000-0000000000e1', format('select pu
 select pg_temp.check((select count(*) from public.sms_messages where conversation_id in ('05700000-0000-0000-0000-0000000000d3', '05700000-0000-0000-0000-0000000000d4')
                         and message_body like '%Responda STOP para cancelar.') = 2,
                      'two numbers that share their last ten digits each get the line on their first reply of the day');
+-- 5b. the day key is a keyed hash (owner D-249; CodeAnt on #727; PRV-4, PRV-5): the business id is not secret and
+--     numbers are few, so a plain sha256 of the two could be reversed by guessing. The stored key is the HMAC-SHA256 of
+--     "<business id>:<all the digits>" keyed with the vault secret, never the plain sha256
+select pg_temp.check(exists (select 1 from public.zella_sms_stop_line_days where business_id = '05700000-0000-0000-0000-0000000000a1'
+                               and number_hash = encode(extensions.hmac(convert_to('05700000-0000-0000-0000-0000000000a1:15555550791', 'UTF8'),
+                                                                        convert_to('test-secret-contact-key', 'UTF8'), 'sha256'), 'hex'))
+                     and not exists (select 1 from public.zella_sms_stop_line_days
+                                      where number_hash in (encode(sha256(convert_to('05700000-0000-0000-0000-0000000000a1:15555550791', 'UTF8')), 'hex'),
+                                                            encode(sha256(convert_to('05700000-0000-0000-0000-0000000000a1:+15555550791', 'UTF8')), 'hex'))),
+                     'the stored day key is the HMAC keyed with the vault secret, not the plain sha256 of business and number');
+select pg_temp.check(public.zella_sms_stop_line_key('05700000-0000-0000-0000-0000000000a1', '+1 (555) 555-0791')
+                       = public.zella_sms_stop_line_key('05700000-0000-0000-0000-0000000000a1', '5555550791')
+                     and public.zella_sms_stop_line_key('05700000-0000-0000-0000-0000000000a1', '+15555550791')
+                       = public.zella_contact_key('05700000-0000-0000-0000-0000000000a1', '15555550791')
+                     and exists (select 1 from public.zella_sms_stop_line_days where business_id = '05700000-0000-0000-0000-0000000000a1'
+                                   and number_hash = public.zella_sms_stop_line_key('05700000-0000-0000-0000-0000000000a1', '+15555550791')),
+                     'the same number keeps the same key, however it is written');
+select pg_temp.check(public.zella_sms_stop_line_key('05700000-0000-0000-0000-0000000000a2', '+15555550791')
+                       <> public.zella_sms_stop_line_key('05700000-0000-0000-0000-0000000000a1', '+15555550791')
+                     and public.zella_sms_stop_line_key('05700000-0000-0000-0000-0000000000a2', '+15555550791') is not null,
+                     'another business gets a different key for the same number');
+-- no key configured (missing or empty): every reply carries the line and no day is written (fails safe; COM-7, NN-8)
+insert into public.customers (id, business_id, first_name, phone) values
+  ('05700000-0000-0000-0000-0000000000c5', '05700000-0000-0000-0000-0000000000a1', 'Cinco', '+15555550795');
+insert into public.conversations (id, business_id, channel, customer_id) values
+  ('05700000-0000-0000-0000-0000000000d5', '05700000-0000-0000-0000-0000000000a1', 'sms', '05700000-0000-0000-0000-0000000000c5');
+create function pg_temp.reply5(p_text text) returns text language sql as $$
+  select pg_temp.as_user('05700000-0000-0000-0000-0000000000e1', format('select public.zella_inbox_reply(%L, %L)', '05700000-0000-0000-0000-0000000000d5', p_text));
+$$;
+create temp table zz_days_before as select * from public.zella_sms_stop_line_days;
+delete from vault.secrets where name = 'zella_contact_hash_key';
+select pg_temp.reply5('Sin clave uno.'), pg_temp.reply5('Sin clave dos.');
+insert into vault.secrets (name, secret) values ('zella_contact_hash_key', '');
+select pg_temp.reply5('Clave vacia.');
+select pg_temp.check(public.zella_contact_key('05700000-0000-0000-0000-0000000000a1', '15555550795') is null
+                     and public.zella_sms_stop_line_key('05700000-0000-0000-0000-0000000000a1', '+15555550795') is null
+                     and (select count(*) from public.sms_messages where conversation_id = '05700000-0000-0000-0000-0000000000d5'
+                            and message_body like '%Responda STOP para cancelar.') = 3
+                     and (select count(*) from public.sms_messages where conversation_id = '05700000-0000-0000-0000-0000000000d5') = 3
+                     and not exists (select * from public.zella_sms_stop_line_days except select * from zz_days_before),
+                     'no key configured (missing or empty): every reply carries the line and no day is recorded, never an unkeyed hash');
+update vault.secrets set secret = 'test-secret-contact-key' where name = 'zella_contact_hash_key';
+-- nothing a member can run reveals the key or the hash (SEC-7, PRV-4): the helpers and the day table are refused, no
+-- function a member may run reads the secret, and the one that writes the day (zella_inbox_reply) answers only
+-- 'queued'
+select pg_temp.check(pg_temp.as_user('05700000-0000-0000-0000-0000000000e1', 'select public.zella_contact_key(''05700000-0000-0000-0000-0000000000a1'', ''15555550791'')') like 'permission denied%'
+                     and pg_temp.as_user('05700000-0000-0000-0000-0000000000e1', 'select public.zella_sms_stop_line_key(''05700000-0000-0000-0000-0000000000a1'', ''+15555550791'')') like 'permission denied%'
+                     and pg_temp.as_user('05700000-0000-0000-0000-0000000000e1', 'select count(*) from public.zella_sms_stop_line_days') like 'permission denied%'
+                     and not exists (select 1 from pg_proc p
+                                      where (has_function_privilege('anon', p.oid, 'execute') or has_function_privilege('authenticated', p.oid, 'execute'))
+                                        and p.prosrc ~ 'zella_contact_hash_key|decrypted_secrets')
+                     and (select array_agg(p.proname::text order by p.proname) from pg_proc p
+                           where (has_function_privilege('anon', p.oid, 'execute') or has_function_privilege('authenticated', p.oid, 'execute'))
+                             and p.prosrc ~ 'zella_sms_stop_line_key|zella_sms_stop_line_days') = array['zella_inbox_reply']
+                     and pg_get_function_result('public.zella_inbox_reply(uuid,text,text)'::regprocedure) = 'text'
+                     and pg_temp.as_user('05700000-0000-0000-0000-0000000000e1', 'select set_config(''zz.reply'', public.zella_inbox_reply(''05700000-0000-0000-0000-0000000000d1'', ''Answer check.''), true)') = 'ok'
+                     and current_setting('zz.reply') = 'queued',
+                     'no function a member can run returns the key or the hash');
 -- 6. the line always fits (CodeAnt P2 on #727): a text is at most 1600 characters, and the line is never cut off
 -- a template on file at 1600 characters without the line: its own text is shortened (with an ellipsis) so text and line
 -- fit in 1600, and it still ends with the line

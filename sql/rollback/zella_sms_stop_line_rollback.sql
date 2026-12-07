@@ -3,6 +3,8 @@
 -- (from zella_function_archive); zella_sms_stop_at, zella_sms_stop_last, zella_sms_stop_line_key, zella_sms_stop_line_release_trg (and its trigger on sms_messages), zella_sms_code_before_stop, zella_sms_has_stop_line, zella_sms_stop_line, zella_sms_fit and the table zella_sms_stop_line_days
 -- (only the days a reply carried the line) are dropped, and the table's row in payment_stop_tables is removed (the
 -- list itself only when that file made it: empty, and #676's guard not there). Templates saved meanwhile stay.
+-- The shared keyed hash zella_contact_key (sql/zella_contact_key.sql, owner D-249) is kept: that file made it, not this
+-- one, and #726 may use it too; sql/rollback/zella_contact_key_rollback.sql drops it after this rollback.
 -- After it, a text template can be saved without a stop line again, and texts are sent as stored (the gap that file
 -- closed).
 -- Refuses (ROLLBACK_DRIFT), changing nothing, unless every object it restores or drops is exactly that file's version
@@ -25,7 +27,7 @@ declare
     jsonb_build_array('public.zella_save_template(uuid,text,text,text,text,text)', jsonb_build_array('b837a4c4bc85e55aeb32c5bb5430fb40'), jsonb_build_array('ba2f22c2e0a8c07fb2cef7909ded1bd0')),
     jsonb_build_array('public.zella_admin_template_save(uuid,text,text,text)', jsonb_build_array('f450f6f47333d8198151ae5c5d33523c'), jsonb_build_array('4b8771914922984390a78d65d5cef8fb')),
     jsonb_build_array('public.zella_admin_template_create(text,text,uuid,text,text,text,text)', jsonb_build_array('f28fd02113f908cd6f5fee54f274ca19'), jsonb_build_array('acc0febe6783488d8c1c98f7cda8efde')),
-    jsonb_build_array('public.zella_inbox_reply(uuid,text,text)', jsonb_build_array('8b59e8f3657afdc7097cffd4a2bd5932'), jsonb_build_array('b7c7d1d361639179c8b2323b8362bcf5')),
+    jsonb_build_array('public.zella_inbox_reply(uuid,text,text)', jsonb_build_array('8b59e8f3657afdc7097cffd4a2bd5932'), jsonb_build_array('8296aedc34401974a4c1e040da369a5c')),
     jsonb_build_array('public.zella_resolve_template(uuid,text,text,text)', jsonb_build_array('952a14d561fc8abcb068140a24730370'), jsonb_build_array('6145586f9036a2cd4808e6cc05983496')),
     -- the log: production's, sql/zella_texting_sender.sql's or sql/zella_texting_range_guard.sql's, each with this file's one edit
     jsonb_build_array('public.zella_prepare_sms(uuid,uuid,text,jsonb,text)',
@@ -38,7 +40,7 @@ declare
   news constant jsonb := jsonb_build_array(
     jsonb_build_array('public.zella_sms_finish(text,boolean)', '3b4a12af20c6181d5fdbcff511d0d4de'),
     jsonb_build_array('public.zella_sms_log_body(text)', '1dbefd7b4c157fc224baacbe542e3f7c'),
-    jsonb_build_array('public.zella_sms_stop_line_key(uuid,text)', '2c768e0187cc59aa3d04b70602f7bcd8'),
+    jsonb_build_array('public.zella_sms_stop_line_key(uuid,text)', '2250885d191adc68daeb784d0546e75a'),
     jsonb_build_array('public.zella_sms_stop_line_release_trg()', '239f9aba4c2801e182008990ebb3ae12'),
     jsonb_build_array('public.zella_sms_stop_last(text)', '97ec6606b5f791d7a8ba5615dee23b5a'),
     jsonb_build_array('public.zella_sms_code_before_stop(text)', 'f58604b62789867374e20805b7563f89'),

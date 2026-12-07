@@ -1028,7 +1028,10 @@ opt-out cannot stop is one already past the dispatch boundary when it arrived (R
   text is read for sending (`zella_resolve_template`) a template on file without it gets `zella_sms_stop_line(locale)`
   added. A typed inbox reply gets the line at most once per business, number and the business's local day, in the
   business's language (`zella_sms_stop_line_days`, race-free; a reply that doesn't go out (failed, blocked, a dry run, any status but queued, sent or delivered) releases the day, so the
-  next reply carries the line; it keeps only a hash of the business id and the number,
+  next reply carries the line; it keeps only a keyed hash of the business id and the number, never a plain hash a
+  guess could reverse: `zella_contact_key`, an HMAC-SHA256 keyed with the vault secret `zella_contact_hash_key` that the
+  owner enters before applying (owner, D-249, 7 Dec 2026; `sql/zella_contact_key.sql`, one server-only helper shared with
+  #726's held lead key, ARC-7); with no key every typed reply carries the line and no day is written,
   and days older than two are purged on the business's next write). Member alert texts are exempt. A text is at most
   1600 characters and the line is never cut: `zella_sms_fit` keeps a longer text's last stop instruction wherever it sits
   (with a confirmation code sentence just before it), moves it to the end and shortens the rest with three plain dots, where a template is read, where the rendered text

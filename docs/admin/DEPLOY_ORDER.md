@@ -1263,7 +1263,20 @@ be saved without a stop instruction, a text template on file without one is sent
 the Spanish line) added, and a typed inbox reply carries the line once a day per number. It needs the owner's approval
 (`NN-4`), with a backup of the six functions' definitions before (its archive keeps them too) and proof after.
 
-1. Order: it accepts production's five template and inbox functions only, and no other built file changes them. It
+0. Owner step before applying (owner decision D-249, 7 Dec 2026): the inbox's once-a-day record keeps a keyed hash of
+   the business and the number, keyed with one vault secret, `zella_contact_hash_key`, shared with #726's held lead key.
+   Skip this step if the secret already exists (never replace it: a new key makes the day records start over, so at
+   worst one extra stop line per number that day, and it changes #726's keys too). Otherwise create it once, in the
+   Supabase SQL Editor: `select vault.create_secret(encode(extensions.gen_random_bytes(32), 'hex'),
+   'zella_contact_hash_key', 'Zella Voice contact hash key (D-249)');`. The database makes a random 64 character key
+   itself, so nobody sees it and it is never written in a file, chat, ticket or log (`NN-2`, `SEC-1`). Never select
+   `decrypted_secret`. Verify it exists without printing it: `select count(*) = 1 and min(length(decrypted_secret)) >= 32
+   from vault.decrypted_secrets where name = 'zella_contact_hash_key';` returns `true`. Then apply
+   `sql/zella_contact_key.sql` at read committed (one server-only function, `zella_contact_key`; if #726 already applied
+   it, it checks the version and changes nothing) and verify `select public.zella_contact_key(gen_random_uuid(), '1')
+   is not null;` returns `true` (the key is read; only `true` is printed). Without the secret nothing breaks and nothing
+   is weaker: every typed reply carries the stop line and no day is written, never an unkeyed hash.
+1. Order: `sql/zella_contact_key.sql` first (step 0; this file stops with `VERSION_MISMATCH` without it). It accepts production's five template and inbox functions only, and no other built file changes them. It
    edits `zella_prepare_sms` once (the rendered text it returns for sending goes through `zella_sms_fit`, so the
    variables and the confirmation code sentence can't push the stop line off, and a code sentence it added is moved
    right before the real instruction, whatever its wording; the coordinator and CodeAnt on #727): production's
@@ -1297,7 +1310,10 @@ the Spanish line) added, and a typed inbox reply carries the line once a day per
    wherever it sat (before a footer, mid line or mid text) and moved to the end, a booking's confirmation code sentence
    kept with it (the screens show the raw code until a message is designed, D-227).
 4. Rollback if needed: `sql/rollback/run.sh sql/rollback/zella_sms_stop_line_rollback.sql ...` (exact; refuses
-   `ROLLBACK_DRIFT` on any drift). Templates saved meanwhile stay.
+   `ROLLBACK_DRIFT` on any drift). Templates saved meanwhile stay. It keeps `zella_contact_key`. To remove that too, once nothing else
+   uses it (#726 rolled back or never applied): `sql/rollback/run.sh sql/rollback/zella_contact_key_rollback.sql ...`
+   (refuses `HELPER_IN_USE` while a function calls it; drops it only if `sql/zella_contact_key.sql` created it). The
+   vault secret stays; removing it is the owner's own step.
 5. Postgres 17: the md5s were built on the isolated Postgres 16; apply once on an isolated 17 copy before the deploy
    window (never production). `zella_sms_stop_at` (which `zella_sms_has_stop_line` and `zella_sms_fit` use) needs `regexp_count`
    and `regexp_instr` (Postgres 15 or later); it uses no lookbehind. Check there that `tests/sms_stop_line/behavior.sql`

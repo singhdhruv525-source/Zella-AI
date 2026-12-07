@@ -7,6 +7,9 @@
 #   - two inbox replies at the same moment to one number add the line once;
 #   - drift stops the file and the rollback; the rollback refuses a drifted, missing or mixed state, changing nothing;
 #   - the rollback restores production's structure exactly, twice; the finding is back; the file applies again;
+#   - the shared keyed hash (sql/zella_contact_key.sql, owner D-249): this file refuses without it or with another
+#     version; it applies twice; it refuses an existing helper that isn't its own; its rollback refuses while a function
+#     still calls it, keeps one it found, and drops one it made, exactly;
 #   - the failed payment stop (#676) in either order: its list keeps its rows and this table's, and the rollback removes
 #     only this file's row.
 #   ZTEST_DB (default zsst_$$) and ZPG_TEMPLATE (default zlive) choose the names; every database made here is dropped.
@@ -17,6 +20,7 @@ DB=${ZTEST_DB:-zsst_$$}
 . "$REPO/tests/lib/isolated_guard.sh"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB" || exit 1
 P=(psql -X -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1)
 M="$REPO/sql/zella_sms_stop_line.sql"; R="$REPO/sql/rollback/zella_sms_stop_line_rollback.sql"
+H="$REPO/sql/zella_contact_key.sql"; HR="$REPO/sql/rollback/zella_contact_key_rollback.sql"
 fails=0; passes=0; ok() { echo "PASS $*"; passes=$((passes + 1)); }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }
 made=()
 cleanup() { for d in "${made[@]}"; do "${P[@]}" -d postgres -c "drop database if exists \"$d\" with (force)" > /dev/null 2>&1; done; }
@@ -35,22 +39,32 @@ acl="select string_agg(p.proname || ':' || coalesce(p.proacl::text, '') || ':' |
 fresh "$DB" || exit 1
 before=$(fp "$DB"); before_acl=$(q "$DB" "$acl")
 case "$(behavior "$DB")" in *ERROR*|*FAILED*) ok "the behavior fails on production as it is (a text template saves without a stop line)";; *) bad "the behavior didn't fail without the file";; esac
+# the day key needs the shared keyed hash (owner D-249): without it this file stops, changing nothing
+[ "$(err "$DB" "$M")" = "VERSION_MISMATCH" ] && [ "$(fp "$DB")" = "$before" ] && ok "without sql/zella_contact_key.sql this file stops (VERSION_MISMATCH), changing nothing" || bad "file without the helper: $(err "$DB" "$M")"
+[ "$("${P[@]}" -d "$DB" -c 'set default_transaction_isolation = serializable' -f "$H" 2>&1 | sed -nE 's/^.*ERROR: +([A-Z_]+):.*/\1/p' | head -1)" = "ISOLATION_REQUIRED" ] \
+  && [ "$(fp "$DB")" = "$before" ] && ok "the helper file refuses outside read committed, changing nothing" || bad "helper isolation guard"
+[ "$(err "$DB" "$H")" = "" ] && ok "the helper file applies on production's state" || bad "helper apply: $("${P[@]}" -d "$DB" -f "$H" 2>&1 | grep -m1 ERROR)"
+before_h=$(fp "$DB")
+[ "$(err "$DB" "$H")" = "" ] && [ "$(fp "$DB")" = "$before_h" ] && [ "$(q "$DB" "select count(*) from public.zella_function_archive where migration = 'zella_contact_key'")" = 1 ] \
+  && ok "the helper file applies twice; the second run changes nothing" || bad "helper second apply"
 [ "$("${P[@]}" -d "$DB" -c 'set default_transaction_isolation = serializable' -f "$M" 2>&1 | sed -nE 's/^.*ERROR: +([A-Z_]+):.*/\1/p' | head -1)" = "ISOLATION_REQUIRED" ] \
-  && [ "$(fp "$DB")" = "$before" ] && ok "refuses outside read committed, changing nothing" || bad "isolation guard"
+  && [ "$(fp "$DB")" = "$before_h" ] && ok "refuses outside read committed, changing nothing" || bad "isolation guard"
 [ "$(err "$DB" "$M")" = "" ] && ok "applies on production's state" || bad "apply: $("${P[@]}" -d "$DB" -f "$M" 2>&1 | grep -m1 ERROR)"
 after=$(fp "$DB")
 [ "$(err "$DB" "$M")" = "" ] && [ "$(fp "$DB")" = "$after" ] && ok "applies twice; the second run changes nothing (DB-2)" || bad "second apply"
 [ "$(q "$DB" "$acl")" = "$before_acl" ] && ok "grants and owners of the five functions unchanged" || bad "grants changed"
 [ "$(q "$DB" "select bool_or(has_function_privilege(r, f, 'execute')) or bool_or(has_table_privilege(r, 'public.zella_sms_stop_line_days', 'select'))
-        from unnest(array['anon', 'authenticated', 'service_role']) r, unnest(array['public.zella_sms_has_stop_line(text,text)', 'public.zella_sms_stop_line(text)', 'public.zella_sms_fit(text)', 'public.zella_sms_stop_at(text,boolean)', 'public.zella_sms_stop_last(text)', 'public.zella_sms_code_before_stop(text)', 'public.zella_sms_stop_line_key(uuid,text)', 'public.zella_sms_stop_line_release_trg()', 'public.zella_sms_finish(text,boolean)', 'public.zella_sms_log_body(text)']) f")" = f ] \
+        from unnest(array['anon', 'authenticated', 'service_role']) r, unnest(array['public.zella_sms_has_stop_line(text,text)', 'public.zella_sms_stop_line(text)', 'public.zella_sms_fit(text)', 'public.zella_sms_stop_at(text,boolean)', 'public.zella_sms_stop_last(text)', 'public.zella_sms_code_before_stop(text)', 'public.zella_sms_stop_line_key(uuid,text)', 'public.zella_sms_stop_line_release_trg()', 'public.zella_sms_finish(text,boolean)', 'public.zella_sms_log_body(text)', 'public.zella_contact_key(uuid,text)']) f")" = f ] \
   && [ "$(q "$DB" "select relrowsecurity from pg_class where oid = 'public.zella_sms_stop_line_days'::regclass")" = t ] \
   && ok "the new functions and table are server only" || bad "new grants"
 case "$(behavior "$DB")" in "ALL PASSED") ok "behavior: $("${P[@]}" -d "$DB" -f "$HERE/behavior.sql" 2>&1 | grep -c '^PASS ') checks pass";; *) bad "behavior: $(behavior "$DB")";; esac
 # the fitted text CodeAnt asked to see (P1 on #727), printed on every run
 "${P[@]}" -d "$DB" -f "$HERE/behavior.sql" 2>&1 | grep '^fit output' | sed 's/^/NOTE /'
 
-# two inbox replies at the same moment to one number: the line once (the day's row decides, race-free)
+# two inbox replies at the same moment to one number: the line once (the day's row decides, race-free). The day key's
+# secret is an obviously fake value (SEC-4), removed after
 Z=05710000-0000-0000-0000-0000000000
+q "$DB" "insert into vault.secrets (name, secret) values ('zella_contact_hash_key', 'test-secret-contact-key')" > /dev/null
 q "$DB" "insert into public.businesses (id, name, timezone, is_active, onboarding_status) values ('${Z}a1', 'Race', 'UTC', true, 'active');
   insert into auth.users (id, email, email_confirmed_at) values ('${Z}e1', 'owner@stoprace.test', now());
   insert into public.profiles (id) values ('${Z}e1') on conflict do nothing;
@@ -67,7 +81,8 @@ wait $h
 q "$DB" "delete from public.conversation_messages where conversation_id = '${Z}d1'; delete from public.sms_messages where business_id = '${Z}a1';
   delete from public.zella_sms_stop_line_days where business_id = '${Z}a1'; delete from public.conversations where business_id = '${Z}a1';
   delete from public.customers where business_id = '${Z}a1'; delete from public.business_members where business_id = '${Z}a1';
-  delete from public.audit_logs where business_id = '${Z}a1'; delete from public.businesses where id = '${Z}a1'" > /dev/null
+  delete from public.audit_logs where business_id = '${Z}a1'; delete from public.businesses where id = '${Z}a1';
+  delete from vault.secrets where name = 'zella_contact_hash_key'" > /dev/null
 [ "$(fp "$DB")" = "$after" ] || bad "the race's rows weren't cleaned up"
 
 # drift: the file and the rollback refuse a changed function, changing nothing; the rollback refuses each drifted,
@@ -131,11 +146,32 @@ for sig in 'public.zella_resolve_template(uuid,text,text,text)' 'public.zella_lo
               where migration = 'zella_sms_stop_line' and signature = '$sig'" "$back" "${sig%%(*} applied with a changed archived original"
 done
 
-# the rollback: exact, twice; the finding is back; the file applies again
-[ "$(err "$DB" "$R")" = "" ] && [ "$(err "$DB" "$R")" = "" ] && [ "$(fp "$DB")" = "$before" ] && [ "$(q "$DB" "$acl")" = "$before_acl" ] \
-  && ok "the rollback, run twice, restores production's structure exactly (grants and owners too)" || bad "rollback not exact"
+# the shared helper (owner D-249): the helper file refuses an existing zella_contact_key that isn't its own, and this
+# file refuses a changed helper, each changing nothing
+HD="'public.zella_contact_key(uuid,text)'::regprocedure"
+hdef=$("${P[@]}" -d "$DB" -c "select pg_get_functiondef($HD)")
+q "$DB" "do \$\$ begin execute replace(pg_get_functiondef($HD), 'begin', 'begin perform 1;'); end \$\$" > /dev/null
+d=$(fp "$DB")
+[ "$(err "$DB" "$H")" = "VERSION_MISMATCH" ] && [ "$(err "$DB" "$M")" = "VERSION_MISMATCH" ] && [ "$(err "$DB" "$HR")" = "ROLLBACK_DRIFT" ] && [ "$(fp "$DB")" = "$d" ] \
+  && ok "a changed zella_contact_key stops the helper file, this file (VERSION_MISMATCH) and the helper rollback (ROLLBACK_DRIFT), changing nothing" || bad "helper drift"
+printf '%s;\n' "$hdef" | "${P[@]}" -d "$DB" -f - > /dev/null
+[ "$(fp "$DB")" = "$after" ] || bad "could not restore the helper after the drift check"
+# the helper's rollback refuses while this file's day key still calls it, changing nothing
+[ "$(err "$DB" "$HR")" = "HELPER_IN_USE" ] && [ "$(fp "$DB")" = "$after" ] && ok "the helper's rollback refuses while a function still calls it (HELPER_IN_USE), changing nothing" || bad "helper in use: $(err "$DB" "$HR")"
+
+# the rollback: exact, twice, and it leaves the shared helper (this file never made it); then the helper's rollback
+# drops it; production's structure exactly; the finding is back; both files apply again
+[ "$(err "$DB" "$R")" = "" ] && [ "$(err "$DB" "$R")" = "" ] && [ "$(fp "$DB")" = "$before_h" ] && [ "$(q "$DB" "$acl")" = "$before_acl" ] \
+  && ok "the rollback, run twice, restores the structure it found exactly (grants and owners too), the shared helper kept" || bad "rollback not exact"
+[ "$(err "$DB" "$HR")" = "" ] && [ "$(err "$DB" "$HR")" = "" ] && [ "$(fp "$DB")" = "$before" ] \
+  && [ "$(q "$DB" "select count(*) from public.zella_function_archive where migration = 'zella_contact_key'")" = 0 ] \
+  && ok "the helper's rollback, run twice, drops the helper it made: production's structure exactly" || bad "helper rollback not exact"
 case "$(behavior "$DB")" in *ERROR*|*FAILED*) ok "after the rollback the finding is back";; *) bad "after rollback: $(behavior "$DB")";; esac
-[ "$(err "$DB" "$M")" = "" ] && [ "$(fp "$DB")" = "$after" ] && ok "applies again after the rollback" || bad "reapply"
+[ "$(err "$DB" "$H")" = "" ] && [ "$(err "$DB" "$M")" = "" ] && [ "$(fp "$DB")" = "$after" ] && ok "applies again after the rollback" || bad "reapply"
+# a helper the file found already there (another file made it, so no "created" record) is kept by its rollback
+q "$DB" "delete from public.zella_function_archive where migration = 'zella_contact_key'" > /dev/null
+[ "$(err "$DB" "$R")" = "" ] && [ "$(err "$DB" "$HR")" = "" ] && [ "$(fp "$DB")" = "$before_h" ] \
+  && ok "the helper's rollback keeps a helper it didn't make" || bad "helper found: $(err "$DB" "$HR")"
 
 # the failed payment stop (#676) in either order: its list keeps its rows and this table's; the rollback removes only its own.
 # This file edits zella_prepare_sms, so it always comes after zella_live_switches.sql (whose guard knows only the versions
@@ -145,7 +181,7 @@ for order in "payment stop first" "this file first"; do
   V="${DB}_ps$( [ "$order" = "payment stop first" ] && echo 1 || echo 2)"; fresh "$V" || continue
   pre=(); for f in $PSPRE; do pre+=("$REPO/sql/$f.sql"); done
   ps=("$REPO/sql/zella_payment_stop.sql" "$REPO/sql/zella_payment_stop_writes.sql")
-  if [ "$order" = "payment stop first" ]; then r=$(chain "$V" "${pre[@]}" "${ps[@]}" "$M"); else r=$(chain "$V" "${pre[@]}" "$M" "${ps[@]}"); fi
+  if [ "$order" = "payment stop first" ]; then r=$(chain "$V" "${pre[@]}" "${ps[@]}" "$H" "$M"); else r=$(chain "$V" "${pre[@]}" "$H" "$M" "${ps[@]}"); fi
   row=$(q "$V" "select guarded::text || ':' || why from public.payment_stop_tables where table_name = 'zella_sms_stop_line_days'")
   others=$(q "$V" "select count(*) from public.payment_stop_tables where table_name <> 'zella_sms_stop_line_days'")
   [ -z "$r" ] && [ "$row" = "false:written by the server, or a record of another write" ] && [ "${others:-0}" -gt 10 ] \

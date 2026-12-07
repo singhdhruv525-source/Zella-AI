@@ -17,9 +17,17 @@
 --      number and the business's local day (DB-10), in the business's language, and only when the reply lacks it; a
 --      reply that already carries it counts for the day.
 --      zella_sms_stop_line_days (one row per business, hashed number and day, its primary key) decides it race-free
---      (INSERT ... ON CONFLICT DO NOTHING; DB-8). It keeps only what's needed (PRV-4, PRV-5, SCL-3): a sha256 of the
+--      (INSERT ... ON CONFLICT DO NOTHING; DB-8). It keeps only what's needed (PRV-4, PRV-5, SCL-3): a keyed hash of the
 --      business id and the number, never the number, and the business's days older than two are purged on its next
 --      write, so a customer erasure has nothing lasting to miss. Member alert texts (zella_claim_staff_sms) are exempt.
+--      The key (owner decision D-249, 7 Dec 2026; CodeAnt on #727): a plain sha256 of the business id (not secret) and a
+--      number could be reversed by guessing from a leaked table or backup, so the day key is the shared
+--      zella_contact_key (sql/zella_contact_key.sql, applied first; #726 shares it), an HMAC-SHA256 keyed with the vault
+--      secret 'zella_contact_hash_key' that the owner enters before applying (docs/admin/DEPLOY_ORDER.md). With no key
+--      (missing or empty) it gives NULL: every typed reply then carries the line and no day is written, never an
+--      unkeyed hash (fails safe; COM-7, NN-8). Switch-over: a day row written by an earlier build of this file under
+--      the old plain key (only on test copies; this file is not applied in production) never matches a new key, so at
+--      worst one extra stop line that day; such rows are not migrated and go with the two day purge.
 --   5. The line always fits (CodeAnt P2 on #727): a text is at most 1600 characters, and the line is never cut off.
 --      zella_sms_fit(body) keeps a longer text's last stop instruction wherever it sits (and a confirmation code
 --      sentence just before it), moved to the end, and shortens the rest before it, marked with three plain dots (a text without one is cut at 1600 as
@@ -30,13 +38,15 @@
 --      (BODY_LENGTH, as the admin saves already do); zella_inbox_reply refuses a typed reply over 1600, or that would pass 1600 with
 --      the line (MESSAGE_TOO_LONG): the sender's words are never cut.
 -- VERSION GUARD (DB-3; main's versions only, conduct 20): production's versions of the six functions (or the listed pending ones), each edited by
---   exact text and checked against its result; the new functions and table absent or this file's. Anything else:
---   VERSION_MISMATCH, nothing changes. Originals in zella_function_archive.
+--   exact text and checked against its result; the new functions and table absent or this file's; zella_contact_key
+--   present and exactly sql/zella_contact_key.sql's. Anything else: VERSION_MISMATCH, nothing changes. Originals in
+--   zella_function_archive.
 -- LOCK: read committed only (ISOLATION_REQUIRED), then the zella_schema_change lock. Safe to run twice (DB-2).
 -- WHO CAN DO WHAT AFTER: unchanged; the new functions are callable by nobody but the database owner, and the new table
 --   is server only (row security on, no grants).
 -- VERIFY: tests/sms_stop_line/run.sh (isolated Postgres only).
--- ROLLBACK: sql/rollback/zella_sms_stop_line_rollback.sql (exact; refuses ROLLBACK_DRIFT on any drift).
+-- ROLLBACK: sql/rollback/zella_sms_stop_line_rollback.sql (exact; refuses ROLLBACK_DRIFT on any drift). It leaves the
+--   shared zella_contact_key, which this file never creates (sql/rollback/zella_contact_key_rollback.sql drops it).
 begin;
 do $$ begin
   if current_setting('transaction_isolation') <> 'read committed' then
@@ -82,10 +92,10 @@ insert into zella_sms_stop_versions values
   ('public.zella_admin_template_create(text,text,uuid,text,text,text,text)', array['f28fd02113f908cd6f5fee54f274ca19'], array['acc0febe6783488d8c1c98f7cda8efde'],
    jsonb_build_array(jsonb_build_array($o3$  if p_channel = 'sms' and base.purpose = 'marketing' and v_body !~* 'stop' then raise exception 'SMS_NEEDS_STOP'; end if;$o3$,
      $n3$  if p_channel = 'sms' and not public.zella_sms_has_stop_line(v_body, v_locale) then raise exception 'SMS_NEEDS_STOP'; end if;   -- every purpose (D-245)$n3$))),
-  ('public.zella_inbox_reply(uuid,text,text)', array['8b59e8f3657afdc7097cffd4a2bd5932'], array['b7c7d1d361639179c8b2323b8362bcf5'],
+  ('public.zella_inbox_reply(uuid,text,text)', array['8b59e8f3657afdc7097cffd4a2bd5932'], array['8296aedc34401974a4c1e040da369a5c'],
    jsonb_build_array(
      jsonb_build_array($o4$declare c public.conversations; p public.customers; v_biz public.businesses; v_msg uuid;$o4$,
-       $n4$declare c public.conversations; p public.customers; v_biz public.businesses; v_msg uuid; v_text text; v_lang text; v_add boolean;$n4$),
+       $n4$declare c public.conversations; p public.customers; v_biz public.businesses; v_msg uuid; v_text text; v_lang text; v_add boolean; v_key text;$n4$),
      jsonb_build_array($o5$    select * into v_biz from public.businesses where id = c.business_id;
     insert into public.sms_messages (business_id, customer_id, conversation_id, direction, status, from_number, to_number, message_body)
     values (c.business_id, p.id, c.id, 'outbound', 'queued', coalesce(v_biz.phone, ''), p.phone, trim(p_body));$o5$,
@@ -100,15 +110,20 @@ insert into zella_sms_stop_versions values
     -- the day is recorded by every reply, one that already carries the line too (CodeAnt P2 on #727), so a later reply
     -- that day never adds it again; the line is added only to the day's first reply, and only when that reply lacks it
     begin
-      -- only what's needed (PRV-4, PRV-5, SCL-3): a hash of the number salted with the business, never the number, and
-      -- this business's days older than two are purged here. The number is the full one (CodeAnt P2 on #727): all its
-      -- digits, a ten digit US number with its leading 1, so two numbers that share their last ten digits never share a day
+      -- only what's needed (PRV-4, PRV-5, SCL-3): a keyed hash of the business and the number (owner D-249), never the
+      -- number, and this business's days older than two are purged here. The number is the full one (CodeAnt P2 on
+      -- #727): all its digits, a ten digit US number with its leading 1, so two numbers that share their last ten digits
+      -- never share a day
       delete from public.zella_sms_stop_line_days
        where business_id = c.business_id and local_day < (now() at time zone coalesce(v_biz.timezone, 'America/New_York'))::date - 2;
-      insert into public.zella_sms_stop_line_days (business_id, number_hash, local_day)
-      values (c.business_id, public.zella_sms_stop_line_key(c.business_id, p.phone),
-              (now() at time zone coalesce(v_biz.timezone, 'America/New_York'))::date)
-      on conflict do nothing returning true into v_add;
+      v_key := public.zella_sms_stop_line_key(c.business_id, p.phone);
+      if v_key is null then
+        v_add := true;   -- no key configured (D-249): every reply carries the line and no day is recorded (COM-7, NN-8)
+      else
+        insert into public.zella_sms_stop_line_days (business_id, number_hash, local_day)
+        values (c.business_id, v_key, (now() at time zone coalesce(v_biz.timezone, 'America/New_York'))::date)
+        on conflict do nothing returning true into v_add;
+      end if;
       if coalesce(v_add, false) and not public.zella_sms_has_stop_line(v_text, v_lang) then
         -- with the line the text must still fit in 1600 characters: the sender's words are never cut (CodeAnt P2 on #727)
         if length(v_text || public.zella_sms_stop_line(v_lang)) > 1600 then raise exception 'MESSAGE_TOO_LONG'; end if;
@@ -140,9 +155,14 @@ begin
       raise exception 'VERSION_MISMATCH: % or its archived original is not a state this file was written for (%)', r.sig, d;
     end if;
   end loop;
+  -- the shared keyed hash (owner D-249): sql/zella_contact_key.sql, applied first, exactly
+  if to_regprocedure('public.zella_contact_key(uuid,text)') is null
+     or md5(pg_get_functiondef(to_regprocedure('public.zella_contact_key(uuid,text)'))) <> '1672d9ff20360aff0a7a7c11d1418cfd' then
+    raise exception 'VERSION_MISMATCH: zella_contact_key is missing or not sql/zella_contact_key.sql''s (apply that file first)';
+  end if;
   if (to_regprocedure('public.zella_sms_finish(text,boolean)') is not null and md5(pg_get_functiondef(to_regprocedure('public.zella_sms_finish(text,boolean)'))) <> '3b4a12af20c6181d5fdbcff511d0d4de')
      or (to_regprocedure('public.zella_sms_log_body(text)') is not null and md5(pg_get_functiondef(to_regprocedure('public.zella_sms_log_body(text)'))) <> '1dbefd7b4c157fc224baacbe542e3f7c')
-     or (to_regprocedure('public.zella_sms_stop_line_key(uuid,text)') is not null and md5(pg_get_functiondef(to_regprocedure('public.zella_sms_stop_line_key(uuid,text)'))) <> '2c768e0187cc59aa3d04b70602f7bcd8')
+     or (to_regprocedure('public.zella_sms_stop_line_key(uuid,text)') is not null and md5(pg_get_functiondef(to_regprocedure('public.zella_sms_stop_line_key(uuid,text)'))) <> '2250885d191adc68daeb784d0546e75a')
      or (to_regprocedure('public.zella_sms_stop_line_release_trg()') is not null and md5(pg_get_functiondef(to_regprocedure('public.zella_sms_stop_line_release_trg()'))) <> '239f9aba4c2801e182008990ebb3ae12')
      or exists (select 1 from pg_trigger g where g.tgrelid = 'public.sms_messages'::regclass and g.tgname = 'zella_sms_stop_line_release'
                   and md5(replace(pg_get_triggerdef(g.oid), 'EXECUTE FUNCTION public.', 'EXECUTE FUNCTION ')) is distinct from '9589a51a560e01870945f6a85acc6b84')
@@ -208,13 +228,14 @@ create or replace function public.zella_sms_stop_last(p_body text) returns integ
 language sql immutable set search_path = '' as $f$
   select max(x) from (select public.zella_sms_stop_at(p_body, false) as x union all select public.zella_sms_stop_at(p_body, true)) s
 $f$;
--- the inbox's day key for a business and a number: a sha256 of the business id and the full number (all its digits, a
--- ten digit US number with its leading 1), never the number itself (PRV-4, PRV-5); one implementation for the reply that
--- records the day and the trigger that releases it (ARC-7)
+-- the inbox's day key for a business and a number: the shared keyed hash (zella_contact_key, owner D-249) of the
+-- business id and the full number (all its digits, a ten digit US number with its leading 1), never the number itself
+-- nor a plain hash a guess could reverse (PRV-4, PRV-5); NULL when no key is configured. One implementation for the
+-- reply that records the day and the trigger that releases it (ARC-7)
 create or replace function public.zella_sms_stop_line_key(p_business_id uuid, p_phone text) returns text
-language sql immutable set search_path = '' as $f$
-  select encode(sha256(convert_to(p_business_id::text || ':' || (select case when length(x) = 10 then '1' || x else coalesce(nullif(x, ''), trim(p_phone)) end
-                                                                    from regexp_replace(coalesce(p_phone, ''), '\D', '', 'g') x), 'UTF8')), 'hex')
+language sql stable set search_path = '' as $f$
+  select public.zella_contact_key(p_business_id, (select case when length(x) = 10 then '1' || x else coalesce(nullif(x, ''), trim(p_phone)) end
+                                                     from regexp_replace(coalesce(p_phone, ''), '\D', '', 'g') x))
 $f$;
 create or replace function public.zella_sms_has_stop_line(p_body text, p_locale text) returns boolean
 language sql immutable set search_path = '' as $f$
@@ -300,7 +321,7 @@ revoke all on function public.zella_sms_stop_line(text) from public, anon, authe
 -- 4. the inbox's once-a-day record: one row per business, customer number and the business's local day
 create table if not exists public.zella_sms_stop_line_days (
   business_id uuid not null,
-  number_hash text not null,   -- sha256 of the business id and the number: never the number itself
+  number_hash text not null,   -- keyed hash of the business id and the number (zella_contact_key): never the number itself
   local_day date not null,
   created_at timestamptz not null default now(),
   constraint zella_sms_stop_line_days_pkey primary key (business_id, number_hash, local_day),
