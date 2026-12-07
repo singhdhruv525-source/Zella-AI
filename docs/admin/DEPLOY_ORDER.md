@@ -1259,7 +1259,7 @@ needs the owner's approval on its own, with a backup before and proof after (`NN
 ## Every text says how to stop (owner decisions D-245, 6 Dec 2026, and D-250, 7 Dec 2026)
 
 `sql/zella_sms_stop_line.sql` is built, not applied. It changes no row when applied. Only our exact standard line
-counts, per language, word for word (D-250): " Reply STOP to opt out." or " Responda STOP para cancelar.", and only as
+counts, word for word, in either English or Spanish (D-250, D-251; templates resolve the default locale by design, and a missing line is added in English for the default templates): " Reply STOP to opt out." or " Responda STOP para cancelar.", and only as
 its own sentence (after the start, a line end (CRLF, LF or CR) with optional spaces or tabs, or ". ! ?" and a space; before the end or whitespace; the coordinator's
 ruling on #727). A missing line is added after a space, or on its own line when the text has no sentence end. Afterwards
 a text template is still saved without it (saves are never refused for it, and the admin functions' earlier
@@ -1316,8 +1316,8 @@ functions' definitions before (its archive keeps them too) and proof after.
    `zella_texting_range_guard.sql`'s, so it goes after those two in `docs/admin/deploy-order.txt` (tested on each).
    With the failed payment stop (#676) either order works (tested).
 2. The estimate calls the runtime rule itself, `zella_sms_has_stop_line(body, locale)` and `zella_sms_stop_line(locale)`,
-   so it matches what is sent exactly (D-250: any wording but the exact line of the template's own language counts as
-   missing, such as "Don't reply STOP", "Reply STOP to stop" or an English line on a Spanish template; CodeAnt on
+   so it matches what is sent exactly (D-250, D-251: any wording but the exact line, English or Spanish, counts as
+   missing, such as "Don't reply STOP" or "Reply STOP to stop"; CodeAnt on
    #727). The functions exist only once this file is applied, so run these right after step 3, read only, before
    texting goes live (applying changes no row): how many active text templates lack the line (the send-time line covers
    them; nothing is rewritten): `select purpose, count(*) from public.message_templates where channel = 'sms' and status

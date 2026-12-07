@@ -6,10 +6,10 @@
 --   1. One wording and one rule (owner decision D-250, 7 Dec 2026, which replaced detecting stop wording; CodeAnt P2 on
 --      #727: "You must not text STOP" passed the detection). zella_sms_stop_line(locale) is the one wording:
 --      " Reply STOP to opt out." or " Responda STOP para cancelar.". zella_sms_has_stop_line(body, locale) is true only
---      when the text holds that exact line of its own language, word for word (case included), as its own sentence
+--      when the text holds the exact line of either language (D-251), word for word (case included), as its own sentence
 --      (zella_sms_stop_line_at: after the start, a line end, or ". ! ?" and a space; before the end or whitespace;
 --      the coordinator's ruling on #727, so "Don't Reply STOP to opt out." is not it); any other wording,
---      negated or not ("Don't reply STOP", "Reply STOP to stop"), or the other language's line, is not the line. STOP is
+--      negated or not ("Don't reply STOP", "Reply STOP to stop"), or in another case, is not the line. STOP is
 --      the keyword the inbound handler honors in every language, whatever the text says.
 --   2. At save (D-250): a text template is never refused for a missing line. zella_save_template,
 --      zella_admin_template_save and zella_admin_template_create (the only writers of message_templates bodies) save it
@@ -59,6 +59,10 @@
 --      through it); zella_save_template refuses a text over 1600
 --      (BODY_LENGTH, as the admin saves already do); zella_inbox_reply refuses a typed reply over 1600, or that would pass 1600 with
 --      the line (MESSAGE_TOO_LONG): the sender's words are never cut.
+-- LANGUAGE (owner decision D-251, 7 Dec 2026; CodeAnt P2 on #727): templates resolve the default locale by design (the AI
+--   adapts the language to the customer, not the template); the exact stop line in either English or Spanish counts
+--   (D-250); a missing line is added in the template's language, English for the default templates (a typed inbox
+--   reply gets it in the business's language).
 -- VERSION GUARD (DB-3; main's versions only, conduct 20): production's versions of the eight functions (or the listed pending ones), each edited by
 --   exact text and checked against its result; the new functions and table absent or this file's; zella_contact_key
 --   present and exactly sql/zella_contact_key.sql's. Anything else: VERSION_MISMATCH, nothing changes. Originals in
@@ -213,7 +217,7 @@ begin
      or (to_regprocedure('public.zella_sms_code_before_stop(text)') is not null and md5(pg_get_functiondef(to_regprocedure('public.zella_sms_code_before_stop(text)'))) <> 'fee9b5d4e5e4dde9f10391c69a2ccda1')
      -- the phrase detection an earlier build of this file made (test copies only) is not this file's (D-250)
      or to_regprocedure('public.zella_sms_stop_at(text,boolean)') is not null
-     or (to_regprocedure('public.zella_sms_has_stop_line(text,text)') is not null and md5(pg_get_functiondef(to_regprocedure('public.zella_sms_has_stop_line(text,text)'))) <> 'd6735ef3fc4df60c417764d8a27357fc')
+     or (to_regprocedure('public.zella_sms_has_stop_line(text,text)') is not null and md5(pg_get_functiondef(to_regprocedure('public.zella_sms_has_stop_line(text,text)'))) <> '8bbcfe7e53dac3416816c28b773c14e5')
      or (to_regprocedure('public.zella_sms_stop_line(text)') is not null and md5(pg_get_functiondef(to_regprocedure('public.zella_sms_stop_line(text)'))) <> '9c6de7c9ba3f4b088729f0fa3eb4455d')
      or (to_regprocedure('public.zella_sms_fit(text)') is not null and md5(pg_get_functiondef(to_regprocedure('public.zella_sms_fit(text)'))) <> '6c377f609802f067968291fc11cd8b1d') then
     raise exception 'VERSION_MISMATCH: a stop line helper (zella_sms_has_stop_line, zella_sms_stop_line, zella_sms_fit or another) is not this file''s';
@@ -272,9 +276,12 @@ begin
     v_from := v_at + 1;
   end loop;
 end $f$;
+-- the exact line of either language counts, whatever the text's locale (D-250 with owner decision D-251: the AI adapts
+-- the language to the customer, so a text may carry either line); p_locale is kept for its callers
 create or replace function public.zella_sms_has_stop_line(p_body text, p_locale text) returns boolean
 language sql immutable set search_path = '' as $f$
-  select exists (select 1 from public.zella_sms_stop_line_at(p_body, btrim(public.zella_sms_stop_line(p_locale))))
+  select exists (select 1 from public.zella_sms_stop_line_at(p_body, btrim(public.zella_sms_stop_line('en-US'))))
+      or exists (select 1 from public.zella_sms_stop_line_at(p_body, btrim(public.zella_sms_stop_line('es-US'))))
 $f$;
 -- where a text's last exact line (as its own sentence) starts, English or Spanish (D-250), or NULL: what the fit keeps
 -- whole and the code sentence sits before

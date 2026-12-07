@@ -41,8 +41,10 @@ insert into vault.secrets (name, secret) values ('zella_contact_hash_key', 'test
 select pg_temp.check(public.zella_sms_has_stop_line('See you at 3. Reply STOP to opt out.', 'en-US')
                      and public.zella_sms_has_stop_line('Reply STOP to opt out.', 'en-US')
                      and public.zella_sms_has_stop_line('See you.' || E'\n' || 'Reply STOP to opt out.' || E'\n' || 'Stop Line A', 'en-US')
-                     and public.zella_sms_has_stop_line('Hasta pronto. Responda STOP para cancelar.', 'es-US'),
-                     'the exact standard line is recognized, in its own language (D-250)');
+                     and public.zella_sms_has_stop_line('Hasta pronto. Responda STOP para cancelar.', 'es-US')
+                     and public.zella_sms_has_stop_line('Hasta pronto. Reply STOP to opt out.', 'es-US')
+                     and public.zella_sms_has_stop_line('Responda STOP para cancelar.', 'en-US'),
+                     'the exact standard line is recognized, English or Spanish, whatever the template''s locale (D-250, D-251)');
 select pg_temp.check(not public.zella_sms_has_stop_line('You must not text STOP.', 'en-US')
                      and not public.zella_sms_has_stop_line('Don''t reply STOP; contact us', 'en-US')
                      and not public.zella_sms_has_stop_line('Reply STOP to stop.', 'en-US')
@@ -51,12 +53,10 @@ select pg_temp.check(not public.zella_sms_has_stop_line('You must not text STOP.
                      and not public.zella_sms_has_stop_line('Usted no debe enviar STOP.', 'es-US')
                      and not public.zella_sms_has_stop_line('No responda STOP, llámenos.', 'es-US')
                      and not public.zella_sms_has_stop_line('Responda STOP para parar.', 'es-US')
-                     and not public.zella_sms_has_stop_line('Hasta pronto. Reply STOP to opt out.', 'es-US')
-                     and not public.zella_sms_has_stop_line('Responda STOP para cancelar.', 'en-US')
                      and not public.zella_sms_has_stop_line('Stop by our shop any time!', 'en-US')
                      and not public.zella_sms_has_stop_line('STOP', 'en-US')
                      and not public.zella_sms_has_stop_line(null, 'en-US'),
-                     'any other wording is not the line: negated, a business''s own, other case, the other language''s line (D-250)');
+                     'any other wording is not the line: negated, a business''s own, other case (D-250)');
 -- the line counts only as its own sentence (coordinator's ruling on #727, closing the "contains" gap): after the start
 -- of the text, a line end, or ". ! ?" and a space; before the end of the text or whitespace. English and Spanish
 select pg_temp.check(public.zella_sms_has_stop_line('Thanks! Reply STOP to opt out.', 'en-US')
@@ -650,5 +650,36 @@ select pg_temp.check((select length(f) <= 1600 and right(f, 26) = '... Reply STO
                      and (select f !~ '[\r\n]\.\.\. Reply STOP'
                         from (select public.zella_sms_fit(repeat('w', 1573) || E'\n' || repeat('v', 100) || '. Reply STOP to opt out.') as f) y),
                      'a fitted text never keeps a CR or LF right before the three dots');
+-- templates resolve the default locale by design (owner D-251: the AI adapts the language to the customer, not the
+-- template): prepare_sms and the preview read the default (en-US) template even for a Spanish-speaking business; a
+-- default template whose body is Spanish with the exact Spanish line gets no second line; one without a line gets the
+-- English line
+insert into public.businesses (id, name, timezone, is_active, onboarding_status) values
+  ('05700000-0000-0000-0000-0000000000a5', 'Salon Uno', 'UTC', true, 'active');
+insert into public.business_languages (business_id, primary_language) values ('05700000-0000-0000-0000-0000000000a5', 'es-US');
+insert into public.business_members (business_id, user_id, role, status) values
+  ('05700000-0000-0000-0000-0000000000a5', '05700000-0000-0000-0000-0000000000e1', 'owner', 'active');
+insert into public.customers (id, business_id, first_name, phone) values
+  ('05700000-0000-0000-0000-0000000000c8', '05700000-0000-0000-0000-0000000000a5', 'Ocho', '+15555550798');
+insert into public.message_templates (business_id, key, channel, purpose, locale, body) values
+  ('05700000-0000-0000-0000-0000000000a5', 'zz_lang', 'sms', 'transactional', 'en-US', 'See you soon.'),
+  ('05700000-0000-0000-0000-0000000000a5', 'zz_lang', 'sms', 'transactional', 'es-US', 'Hasta pronto, otra plantilla.'),
+  ('05700000-0000-0000-0000-0000000000a5', 'zz_es_body', 'sms', 'transactional', 'en-US', 'Hasta pronto. Responda STOP para cancelar.');
+create function pg_temp.preview5(p_key text) returns text language plpgsql as $$
+declare v text;
+begin
+  perform set_config('request.jwt.claims', json_build_object('sub', '05700000-0000-0000-0000-0000000000e1', 'role', 'authenticated', 'aal', 'aal2')::text, true);
+  execute 'set local role authenticated';
+  v := public.zella_preview_template('05700000-0000-0000-0000-0000000000a5', p_key, 'sms', '{}'::jsonb) ->> 'body';
+  execute 'reset role';
+  return v;
+end $$;
+create function pg_temp.prep5(p_key text) returns text language sql as $$
+  select public.zella_prepare_sms('05700000-0000-0000-0000-0000000000a5', '05700000-0000-0000-0000-0000000000c8', p_key, '{}'::jsonb, 'transactional') ->> 'body';
+$$;
+select pg_temp.check(pg_temp.prep5('zz_lang') = 'See you soon. Reply STOP to opt out.' and pg_temp.preview5('zz_lang') = 'See you soon. Reply STOP to opt out.',
+                     'a Spanish-speaking business: prepare and preview resolve the default template, with the English line added (D-251)');
+select pg_temp.check(pg_temp.prep5('zz_es_body') = 'Hasta pronto. Responda STOP para cancelar.' and pg_temp.preview5('zz_es_body') = 'Hasta pronto. Responda STOP para cancelar.',
+                     'a default template whose Spanish body has the exact Spanish line gets no second line (D-250, D-251)');
 select 'ALL PASSED';
 rollback;

@@ -51,7 +51,7 @@ declare
     jsonb_build_array('public.zella_sms_add_stop_line(text,text)', '87c62bc8b15e85df639ba4917bb958ab'),
     jsonb_build_array('public.zella_sms_stop_last(text)', 'f7d03b1cb04747d7439acc18dfe39558'),
     jsonb_build_array('public.zella_sms_code_before_stop(text)', 'fee9b5d4e5e4dde9f10391c69a2ccda1'),
-    jsonb_build_array('public.zella_sms_has_stop_line(text,text)', 'd6735ef3fc4df60c417764d8a27357fc'),
+    jsonb_build_array('public.zella_sms_has_stop_line(text,text)', '8bbcfe7e53dac3416816c28b773c14e5'),
     jsonb_build_array('public.zella_sms_stop_line(text)', '9c6de7c9ba3f4b088729f0fa3eb4455d'),
     jsonb_build_array('public.zella_sms_fit(text)', '6c377f609802f067968291fc11cd8b1d'));
   f jsonb; cur text; a record; st text[] := '{}'; t regclass := to_regclass('public.zella_sms_stop_line_days'); v_row text := 'original'; v_empty boolean;
