@@ -75,7 +75,10 @@ too. They stack in one order, each step with its own approval (`NN-4`, `DEC-1`):
    their versions, as exact pairs: `zella_prepare_sms` `4724dbb5` (#727's with live switches' check) becomes `57a87a76`,
    and `zella_create_callback` `da0bf254` (#725's) becomes `3a3e563f`, exactly what #727 and #725 make of its own
    versions (the stop line and the callback key stay). It archives the version it found and makes its change by exact
-   edits, the result checked. Tests: `tests/contact_window/after_stop_line.sh`.
+   edits, the result checked. With `sql/zella_tool_policy_shared.sql` (#235) applied before it, its
+   `zella_create_callback` with #725 (`9285ad0b`) becomes `8786da22`, the same text as #235 applied after it, so the two
+   go in either order. Applied before #727 or #725 (its own versions, nothing archived), with them on top, its rollback
+   refuses naming the file to roll back first. Tests: `tests/contact_window/after_stop_line.sh`.
 4. `sql/zella_texting_registration.sql`, then `sql/zella_texting_sender.sql` (Texting sender steps 1 and 2, below).
    Before step 3 the sender file refuses and changes nothing: on production's `zella_prepare_sms` with
    `VERSION_MISMATCH` "apply sql/zella_live_switches.sql, then sql/zella_contact_window.sql first", on live switches'

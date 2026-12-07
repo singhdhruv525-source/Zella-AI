@@ -196,10 +196,13 @@ declare s text;
 }';
   -- owner decision D-258 (7 Dec 2026): #727 (sql/zella_sms_stop_line.sql) and #725 (sql/zella_callback_customer.sql) come
   -- first, so two functions may also be their version; each becomes exactly what that file makes of this file's own
-  -- version (exact pairs, [found, result]; the edits are below, the result is checked)
+  -- version (exact pairs, found then result; the edits are below, the result is checked). zella_create_callback may also
+  -- be #235's (sql/zella_tool_policy_shared.sql) with #725, 9285ad0b: it becomes 8786da22, the same text as #235 applied
+  -- after this file (the specialists' review of #731)
   rebuilt constant jsonb := '{
     "public.zella_prepare_sms(uuid,uuid,text,jsonb,text)": ["4724dbb5adca331d7074fdfdd2b59f17", "57a87a76d551898afe5d6c8c6ade47e0"],
-    "public.zella_create_callback(uuid,text,text,text,text,timestamp with time zone,uuid,uuid,uuid,text,text)": ["da0bf254779526bd621399be81e823ed", "3a3e563f928e427288c628068d48d32d"]
+    "public.zella_create_callback(uuid,text,text,text,text,timestamp with time zone,uuid,uuid,uuid,text,text)": ["da0bf254779526bd621399be81e823ed", "3a3e563f928e427288c628068d48d32d",
+                                                                                                                "9285ad0b3f7c8b23739b5e597fdc54fc", "8786da222d317e0da57ee11fd81ede69"]
 }';
   -- production's versions of the three functions sql/zella_live_switches.sql changes first (messaging safety order)
   production constant jsonb := '{
@@ -230,8 +233,8 @@ begin
   end if;
   for s in select jsonb_object_keys(replaced) loop
     if to_regprocedure(s) is null then raise exception 'VERSION_MISMATCH: % is missing', s; end if;
-    if not (md5(pg_get_functiondef(to_regprocedure(s))) in (replaced -> s ->> 0, replaced -> s ->> 1,
-                                                          coalesce(rebuilt -> s ->> 0, ''), coalesce(rebuilt -> s ->> 1, ''))) then
+    if not (md5(pg_get_functiondef(to_regprocedure(s))) in (replaced -> s ->> 0, replaced -> s ->> 1)
+            or md5(pg_get_functiondef(to_regprocedure(s))) in (select jsonb_array_elements_text(coalesce(rebuilt -> s, '[]'::jsonb)))) then
       raise exception 'VERSION_MISMATCH: % is not the version this file was written against', s;
     end if;
   end loop;
@@ -249,10 +252,10 @@ end $$;
 -- below, then checked (57a87a76, 3a3e563f), all in this one transaction. Already this file's: kept as it is.
 create temp table zella_contact_window_keep (sig text primary key, def text not null, want text not null) on commit drop;
 do $$
-declare r record; d text; e jsonb;
+declare r record; d text; e jsonb; i integer;
 begin
   for r in select * from (values
-      ('public.zella_prepare_sms(uuid,uuid,text,jsonb,text)', '4724dbb5adca331d7074fdfdd2b59f17', '57a87a76d551898afe5d6c8c6ade47e0',
+      ('public.zella_prepare_sms(uuid,uuid,text,jsonb,text)', array['4724dbb5adca331d7074fdfdd2b59f17'], array['57a87a76d551898afe5d6c8c6ade47e0'],
        jsonb_build_array(
        jsonb_build_array($o1$  if v_purpose = 'marketing' then
     v_hour := extract(hour from (now() at time zone coalesce(b.timezone, 'America/New_York')));
@@ -268,7 +271,9 @@ $o1$::text, $n1$  /* zella_contact_window: marketing goes 09:00-19:00 on the bus
     return jsonb_build_object('allowed', false, 'reason', 'outside_contact_hours', 'live', v_live,
       'retry_at', public.zella_contact_window('marketing', p_business_id, p_customer_id, now()));
 $n1$::text))),
-      ('public.zella_create_callback(uuid,text,text,text,text,timestamp with time zone,uuid,uuid,uuid,text,text)', 'da0bf254779526bd621399be81e823ed', '3a3e563f928e427288c628068d48d32d',
+      -- #725's (da0bf254), or #235's with #725 (9285ad0b): the same edits on either (exact pairs)
+      ('public.zella_create_callback(uuid,text,text,text,text,timestamp with time zone,uuid,uuid,uuid,text,text)', array['da0bf254779526bd621399be81e823ed', '9285ad0b3f7c8b23739b5e597fdc54fc'],
+       array['3a3e563f928e427288c628068d48d32d', '8786da222d317e0da57ee11fd81ede69'],
        jsonb_build_array(
        jsonb_build_array($o2$  -- Zella calls back by itself only when the business switched that on.
 $o2$::text, $n2$  -- Zella Voice calls back by itself only when the business switched that on.
@@ -278,10 +283,11 @@ $o3$::text, $n3$  v_due := /* zella_contact_window */ public.zella_contact_windo
 $n3$::text)))
     ) v(sig, found, result, edits) loop
     d := pg_get_functiondef(r.sig::regprocedure);
-    if md5(d) = r.result then
-      insert into zella_contact_window_keep values (r.sig, d, r.result);
-    elsif md5(d) = r.found then
-      if exists (select 1 from public.zella_function_archive a where a.migration = 'zella_contact_window' and a.signature = r.sig and a.definition_md5 <> r.found) then
+    i := array_position(r.found, md5(d));
+    if md5(d) = any (r.result) then
+      insert into zella_contact_window_keep values (r.sig, d, md5(d));
+    elsif i is not null then
+      if exists (select 1 from public.zella_function_archive a where a.migration = 'zella_contact_window' and a.signature = r.sig and a.definition_md5 <> md5(d)) then
         raise exception 'VERSION_MISMATCH: zella_function_archive holds another version of % for this file; nothing changed', r.sig;
       end if;
       insert into public.zella_function_archive (migration, signature, definition, definition_md5)
@@ -292,8 +298,8 @@ $n3$::text)))
         end if;
         d := replace(d, e ->> 0, e ->> 1);
       end loop;
-      if md5(d) <> r.result then raise exception 'VERSION_MISMATCH: % would not become this file''s version; nothing changed', r.sig; end if;
-      insert into zella_contact_window_keep values (r.sig, d, r.result);
+      if md5(d) <> r.result[i] then raise exception 'VERSION_MISMATCH: % would not become this file''s version; nothing changed', r.sig; end if;
+      insert into zella_contact_window_keep values (r.sig, d, r.result[i]);
     end if;
   end loop;
 end $$;

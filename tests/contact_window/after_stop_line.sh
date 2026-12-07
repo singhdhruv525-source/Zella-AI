@@ -14,8 +14,15 @@
 #   - behavior on the full stack: the stop line survives (tests/sms_stop_line/behavior.sql), #725's callback key
 #     survives (tests/callback_customer/behavior.sql), and the contact window holds with the other rules (opt-out,
 #     do not contact, message only, a marketing text at night refused with its retry time, a daytime text prepared
-#     with the stop line, a callback asked for at night due at the next calling time).
+#     with the stop line, a callback asked for at night due at the next calling time);
+#   - with tool policy (#235) applied first, on its zella_create_callback with #725 (9285ad0b) the file gives 8786da22,
+#     the same text as tool policy applied after this file (both orders built from main's files), and rolls back to
+#     9285ad0b exactly;
+#   - this file applied before #727 and #725 (its own versions, nothing archived), with them on top: its rollback refuses,
+#     naming the file to roll back first (#727's sql/zella_sms_stop_line.sql, then #725's), changing nothing.
 #   ZTEST_DB (default zcw727_$$) and ZPG_TEMPLATE (default zlive) choose the names; every database made here is dropped.
+# Base: tests/lib/build_live.sh --until zella_message_caller_match, production's state before #678, whether sql/MANIFEST
+# lists #678, #725 and #727 yet (#729) or not; the files after it are applied here, in the order each check names.
 set -u
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}
@@ -45,7 +52,7 @@ behavior() {   # $1 behavior file: ALL PASSED and its PASS count, or the first f
   echo "$out" | grep -qx 'ALL PASSED' && echo "ALL PASSED ($(echo "$out" | grep -c '^PASS ') checks)" || echo "$out" | grep -m1 -E 'FAILED|ERROR'; }
 
 zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB" || exit 1; made+=("$DB")
-"$REPO/tests/lib/build_live.sh" "$DB" > /dev/null || { bad "build"; finish; }
+"$REPO/tests/lib/build_live.sh" "$DB" --until zella_message_caller_match > /dev/null || { bad "build"; finish; }
 # production since 7 Dec 2026 (#678, then #725; both safe to run twice, so this also holds once sql/MANIFEST lists them)
 for f in zella_message_caller_match zella_callback_customer zella_admin_access_safety; do
   [ -z "$(err "$REPO/sql/$f.sql")" ] || { bad "$f: $(err "$REPO/sql/$f.sql")"; finish; }
@@ -126,4 +133,31 @@ cbid=$(q "select public.zella_create_callback('${BZ}7', '+15555550199', 'other',
 t "a callback asked for at 3 a.m. on the business's clock is due at its next calling time (the contact window in #725's zella_create_callback)" \
   "select (b.due_at = public.zella_contact_window('call', b.business_id, b.customer_id, $AT)) || '/' || (extract(hour from b.due_at at time zone '$NIGHT') between 8 and 20)
           || '/' || b.contact_unverified from public.callbacks b where b.id = '$cbid'" "true/true/false"
+
+CCQ="select pg_get_functiondef('$SIG_CC'::regprocedure)"
+MSO="zella_admin_access_safety zella_live_switches zella_customer_timezone zella_reminder_times zella_usage_month"
+chain() { for f in "$@"; do e=$(err "$REPO/sql/$f.sql"); [ -z "$e" ] || { echo "$f:$e"; return; }; done; }
+fresh2() { zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$1" || exit 1; made+=("$1"); DB=$1; "$REPO/tests/lib/build_live.sh" "$DB" --until zella_message_caller_match > /dev/null || { bad "build $1"; finish; }; }
+# tool policy first (its version with #725, 9285ad0b), then this file; and this file first, then tool policy (with #725 after
+# both). Built from main's files: tool policy before #678 and #725 (the md5s #725 lists for them)
+fresh2 "${MAIN:=$DB}_tp1"
+r=$(chain $MSO zella_tool_policy_shared zella_message_caller_match zella_callback_customer)
+[ -z "$r" ] && [ "$(q "select md5(($CCQ))")" = 9285ad0b3f7c8b23739b5e597fdc54fc ] || bad "tool policy first: [$r] $(q "select md5(($CCQ))")"
+T0=$(fp)
+[ -z "$(err "$F")" ] && [ "$(q "select md5(($CCQ))")" = 8786da222d317e0da57ee11fd81ede69 ] && ok "tool policy (with #725) first: the file gives zella_create_callback 8786da22" || bad "on tool policy's 9285ad0b: $(err "$F") $(q "select md5(($CCQ))")"
+T1=$(mktemp); "${P[@]}" -d "$DB" -c "$CCQ" > "$T1"
+[ -z "$(err "$RB")" ] && [ "$(q "select md5(($CCQ))")" = 9285ad0b3f7c8b23739b5e597fdc54fc ] && [ "$(fp)" = "$T0" ] && ok "and rolls back to 9285ad0b exactly (structure fingerprint)" || bad "rollback on 9285ad0b: $(err "$RB")"
+fresh2 "${MAIN}_tp2"
+r=$(chain $MSO zella_contact_window zella_tool_policy_shared zella_message_caller_match zella_callback_customer)
+T2=$(mktemp); "${P[@]}" -d "$DB" -c "$CCQ" > "$T2"
+[ -z "$r" ] && [ "$(md5sum < "$T2")" != "$(md5sum < /dev/null)" ] && cmp -s "$T1" "$T2" && grep -q 'zella_tool_policy_shared' "$T2" && grep -q 'zella_contact_window' "$T2" && ok "this file first, then tool policy (with #725): the same zella_create_callback text, character for character" || bad "the other order: [$r] $(q "select md5(($CCQ))")"; rm -f "$T1" "$T2"
+# this file before #727 and #725, with them on top: its rollback names the file to roll back first
+fresh2 "${MAIN}_old"
+r=$(chain $MSO zella_contact_window zella_message_caller_match zella_callback_customer zella_contact_key zella_sms_stop_line)
+[ -z "$r" ] && [ "$(q "$TWO")" = 57a87a76/3a3e563f ] || bad "the earlier order: [$r] $(q "$TWO")"
+O0=$(fp); m=$("${P[@]}" -d "$DB" -f "$RB" 2>&1 | grep -m1 -o 'ROLLBACK_DRIFT: .*')
+[[ "$m" == *"roll back sql/zella_sms_stop_line.sql first"* ]] && [ "$(fp)" = "$O0" ] && ok "with #727 on top of it, its rollback refuses: \"$m\", nothing changed" || bad "rollback under #727: [$m]"
+[ -z "$(err "$SLR")" ] || bad "#727's rollback"
+O1=$(fp); m=$("${P[@]}" -d "$DB" -f "$RB" 2>&1 | grep -m1 -o 'ROLLBACK_DRIFT: .*')
+[[ "$m" == *"roll back sql/zella_callback_customer.sql first"* ]] && [ "$(fp)" = "$O1" ] && ok "with #725 on top of it, its rollback refuses: \"$m\", nothing changed" || bad "rollback under #725: [$m]"
 finish
