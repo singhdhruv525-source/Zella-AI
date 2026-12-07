@@ -1,5 +1,5 @@
 # Production's fingerprint (sql/live/fingerprint.sql run read only on production): one line per group, the group and
-# the first 8 characters of its hash. Captured 30 Nov 2026, after zella_message_gate_no_plan: 256 groups, 4,919 items.
+# the first 8 characters of its hash. Captured 7 Dec 2026, after zella_callback_customer: 256 groups, 4,924 items.
 # Refresh it read only after every production apply, in the same pull request that appends to sql/MANIFEST.
 00 f7d8e59c
 01 6022977c
@@ -68,18 +68,18 @@
 40 c60c37cf
 41 5a469202
 42 4817dd0f
-43 9cbef77c
+43 6b3f8326
 44 90e17990
 45 c7254e9f
 46 a9c5a2df
-47 8e3023c3
+47 e15a1445
 48 6f716e45
 49 aad3e13b
 4a 6e006718
 4b 4dbbc8b6
 4c 1994cac3
 4d 3b8c2320
-4e 0e4dfe25
+4e 0791c157
 4f b7c6c0c1
 50 d81fd111
 51 7b599850
@@ -91,11 +91,11 @@
 57 271baf46
 58 ecaa3d9f
 59 c56cfcd2
-5a 457973e7
+5a 2e5cfbd3
 5b 42c1b3f4
-5c a8fbbe81
+5c 692d99e8
 5d 521c63bb
-5e 759f0b9b
+5e 3ac64ed4
 5f 1194603d
 60 629314c3
 61 891f7f5f
@@ -156,8 +156,8 @@
 98 bb9c3004
 99 e3b0ccf8
 9a f04222b8
-9b 4ee17196
-9c f94a51d7
+9b 0b7260eb
+9c de6bbbe2
 9d 4a35b1b7
 9e 0948fbaf
 9f d734c5ac
@@ -197,7 +197,7 @@ c0 41eef2b0
 c1 e3e44ab0
 c2 c6f5cc02
 c3 231b215d
-c4 e4b33472
+c4 f6493f42
 c5 f031cb67
 c6 87b00322
 c7 e47a284f
@@ -246,7 +246,7 @@ f1 470169e8
 f2 1082430a
 f3 a3918da8
 f4 3f983fc2
-f5 e12f0728
+f5 d73f2a4c
 f6 2e4b3182
 f7 1fefa1c9
 f8 9c789c10

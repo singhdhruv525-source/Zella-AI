@@ -4,7 +4,12 @@
 `sql/zella_message_caller_match.sql` (with an exact-text fix, migration log `zella_message_caller_match_exact_fix`) and
 `sql/zella_callback_customer.sql` are applied and added to `sql/MANIFEST`; the one-time backfill
 `sql/zella_callback_customer_backfill.sql` was skipped (D-257, 0 callbacks). Details in their rows below.
-`sql/live/production.fingerprint` is not refreshed in this change (needs a read-only production read).
+`sql/live/production.fingerprint` is refreshed after #678 and #725 from a read-only production read at 18:35 UTC on
+7 Dec 2026: 256 groups, 4,924 items (was 4,919), 10 groups changed (`43`, `47`, `4e`, `5a`, `5c`, `5e`, `9b`, `9c`,
+`c4`, `f5`). `tests/lib/live_check.sh` was not run against it in this change.
+**Known drift, follow-up, not fixed:** the fingerprint does not cover grants. Production's `zella_admin_template_create`
+grants execute to `service_role`, and a baseline plus `sql/MANIFEST` build does not (found by the deploy agent,
+7 Dec 2026). The grant needs its own reviewed change, and the fingerprint could add grants.
 
 **Update 2026-12-05: the work envelope for reminders (built, not applied).** `sql/zella_envelope_reminders.sql` adds
 `claim_token_hash`, `claimed_at` and `claim_expires_at` to `appointment_reminders`, the claim
