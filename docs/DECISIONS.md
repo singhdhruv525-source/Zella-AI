@@ -1313,7 +1313,8 @@ These are for the main session to settle. Nothing here was given a number by thi
   conversation follows the customer's language now, while fixed template messages go out in the default template's
   language until the customer-language follow-up is built. The code built before D-251 is to retire (D-253).
 - D-251 and voices: answered by the owner on 7 Dec 2026 (D-252, option (a)): only voices that speak both English and
-  Spanish are offered. Not decided yet: what happens on calls for a business whose saved voice speaks one language.
+  Spanish are offered. Closed: no migration is needed: there are no businesses in production (owner, 7 Dec 2026);
+  D-252 applies from the first business.
 - D-245 and D-250: D-250 (7 Dec) replaces D-245's first part. Template saves are no longer refused for a missing stop
   line; the line is added at send time. D-245's scope (template texts always, typed Inbox replies at most once per
   conversation per day, team alert texts exempt) still stands.
