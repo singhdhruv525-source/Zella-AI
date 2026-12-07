@@ -1279,6 +1279,26 @@ the definitions of every function it edits before (its archive keeps them too) a
    production's version and every version that chain makes (12 in all, tested on each chain state); each of those
    files applied after this one refuses (`VERSION_MISMATCH`, changing nothing; tested for the resolution note, erasure
    hold and qualification files, the three that apply on production today).
+   The keyword handler (`zella_handle_inbound_sms_keyword`, CodeAnt P1 on #728): this file accepts production's
+   version only (8edd6d1e). Six other files in `sql/` touch it; tested on isolated copies of production, both orders
+   (part of the owner's open deploy-order question for #728):
+   - `zella_automation_foundation`, `zella_inbound_replies`, `zella_reply_actions`, `zella_reschedule`: files from
+     before the schema baseline (`docs/admin/before-baseline.txt`; production's state after them is the baseline, and
+     8edd6d1e is the handler it holds), not pending. Each redefines the handler with a plain `create or replace` and no
+     version guard, and none has a rollback. Run again before this file, each replaces the handler (and
+     `zella_automation_foundation` also `zella_record_consent`), and this file then refuses (`VERSION_MISMATCH`) until
+     production's versions are put back. Run again after this file, each applies without refusing and silently
+     replaces the handler (1716b88a, 47c5f289, 2c51e5d0, 8e996b76), removing this file's lock and edit;
+     `zella_automation_foundation` also replaces `zella_record_consent` (023082ff), removing its lock and merge
+     redirect. Never run them again once this file is applied.
+   - `zella_after_hours_reply` (before the baseline too): it checks the handler's md5 but doesn't change it; it applies
+     in either order and leaves this file's handler (c74d488c) in place.
+   - `zella_texting_inbound` (pending; it needs `zella_shared_number_stop` first) only calls the handler. Both apply in
+     either order with this file, and the handler stays this file's (c74d488c).
+   When `zella_shared_number_stop` is rebuilt on this file: it calls `zella_record_consent` with no customer for every
+   other business that holds the number, so each call takes that business's customer-structure lock (shared). It
+   should take those locks first, in business id order, before it records any consent, as the other multi-business
+   writers do (`zella_recover_orphaned_work`, `zella_rebalance_assignments`).
 2. Apply at read committed. Verify: `select md5(pg_get_functiondef('public.zella_merge_customers(uuid,uuid,uuid)'::regprocedure))`
    gives 4ea1b1c8e84614c25bd379e12b65d4f2; `zella_record_consent` bbf0cc40d0cd1b06da0370bc31c3a38c,
    `zella_set_contact_preferences` 25a6580c1364d3b84a484e1f6490b464, `zella_handle_inbound_sms_keyword`

@@ -107,6 +107,16 @@
 --   (ruling on #728, option A): the trigger zella_customer_merge_keys keeps them on every other update, strips them on
 --   insert and refuses to archive or unarchive a merged-away record (CUSTOMER_MERGED); the merge marks its own write
 --   with the transaction-local setting zella.customer_merge (the dropped record's id). Grants are unchanged.
+-- THE KEYWORD HANDLER (part of the owner's open deploy-order question for #728): zella_handle_inbound_sms_keyword is
+--   accepted at production's version only (8edd6d1e). zella_automation_foundation, zella_inbound_replies,
+--   zella_reply_actions and zella_reschedule (before the schema baseline, not pending, no version guard, no rollback)
+--   redefine it: run again before this file, this file refuses (VERSION_MISMATCH) until production's version is put
+--   back; run again after it, each silently replaces the handler (and zella_automation_foundation zella_record_consent),
+--   removing this file's lock, so they must never run again once this file is applied. zella_after_hours_reply checks
+--   the handler but doesn't change it, and zella_texting_inbound (pending, after zella_shared_number_stop) only calls
+--   it: both apply in either order and keep this file's handler (tested on isolated copies). When
+--   zella_shared_number_stop is rebuilt on this file, it should take each other business's customer-structure lock
+--   (shared) first, in business id order, before it records any consent (docs/admin/DEPLOY_ORDER.md).
 -- NEEDS: sql/zella_consent_tie_opt_out.sql first (zella_consent_latest, zella_evidence_time and zella_evidence_uuid); before it, VERSION_MISMATCH naming it.
 -- VERSION GUARD (DB-3; main's versions only, conduct 20): zella_merge_customers production's (08ab5747), edited by exact
 --   text and checked against its result; anything else VERSION_MISMATCH, nothing changes. Original archived. The
