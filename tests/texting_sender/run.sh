@@ -228,8 +228,12 @@ out=$("${P[@]}" -c "select public.zella_receive_inbound_sms('abc', '+15555550110
 
 # ---- grants and row security ----
 pq=0; srv=$(q "select string_agg(p.proname, ',' order by p.proname) from pg_proc p where p.pronamespace = 'public'::regnamespace
-          and p.proname in ('zella_text_sender', 'zella_text_item_finish', 'zella_prepare_sms', 'zella_log_outbound_sms', 'zella_sms_range', 'zella_sms_range_check', 'zella_receive_inbound_sms')
+          and p.proname in ('zella_text_sender', 'zella_prepare_sms', 'zella_log_outbound_sms', 'zella_sms_range', 'zella_sms_range_check', 'zella_receive_inbound_sms')
           and (has_function_privilege('authenticated', p.oid, 'execute') or has_function_privilege('anon', p.oid, 'execute') or not has_function_privilege('service_role', p.oid, 'execute'))") || pq=1
+# zella_text_item_finish: only the log calls it; the range guard takes it from the service role too (owner ruling on #736)
+fin=$(q "select has_function_privilege('authenticated', p, 'execute') or has_function_privilege('anon', p, 'execute') or has_function_privilege('service_role', p, 'execute')
+          from (select 'public.zella_text_item_finish(uuid,jsonb,boolean,text)'::regprocedure p) x") || pq=1
+[ "$fin" = f ] || srv="$srv zella_text_item_finish($fin)"
 adm=$(q "select string_agg(p.proname, ',') from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname in ('zella_admin_texting_registrations', 'zella_admin_set_texting_registration', 'zella_admin_sms_range_holds', 'zella_admin_lift_sms_range_hold')
           and (has_function_privilege('anon', p.oid, 'execute') or not has_function_privilege('authenticated', p.oid, 'execute'))") || pq=1
 rls=$(q "select string_agg(relname || ':' || relrowsecurity, ',' order by relname) from pg_class where oid in ('public.texting_registrations'::regclass, 'public.sms_range_counters'::regclass, 'public.sms_range_holds'::regclass)")

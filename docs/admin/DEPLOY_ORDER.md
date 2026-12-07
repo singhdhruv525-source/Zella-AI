@@ -239,12 +239,36 @@ text (`zella_admin_set_texting_registration`): from step 2 on, a business withou
 approved registration has its customer texts skipped with the reason. Rollback newest first; the rollbacks refuse out
 of order. Details: `docs/admin/TEXTING_SENDER.md`.
 With #727 (`sql/zella_sms_stop_line.sql`) applied first (owner decision D-258, 7 Dec 2026), `sql/zella_texting_range_guard.sql`
-also accepts #727's `zella_log_outbound_sms` on the sender's (`e0da1b39`), as an exact pair: it becomes `d44ad95c`,
-exactly what #727 makes of the range guard's own version, so the log keeps the stop line whole. On it the change is made
-by exact edits and checked; the found version is archived, and the rollback puts it back (md5 checked against its pair).
-#727's and the sender's rollbacks refuse while it sits on top; with #727 applied on top of it, its own rollback refuses
-until #727 is rolled back. `sql/zella_texting_inbound.sql` doesn't change this function and still applies after it.
+also accepts #727's `zella_log_outbound_sms` on the sender's (`e0da1b39`), as an exact pair: it becomes `70b72d19`,
+exactly what #727's edit makes of the range guard's own version (`ccbc3cb0`), so the log keeps the stop line whole. On it
+the change is made by exact edits and checked; the found version is archived, and the rollback puts it back (md5
+checked against its pair). #727's and the sender's rollbacks refuse while it sits on top. #727 is applied and lists
+only the range guard's earlier versions, so applied after the range guard it refuses (`VERSION_MISMATCH`, nothing
+changed): #727 first. `sql/zella_texting_inbound.sql` doesn't change this function and still applies after it.
 Tests: `tests/texting_sender/range_guard_after_stop_line.sh`.
+
+**Work envelope at the dispatch boundary (owner ruling on #736, Option A; `TEN-13`, finding F-06).** With
+`sql/zella_envelope_reminders.sql` and `sql/zella_envelope_followup_texts.sql` applied, a claimed reminder or follow-up
+text is finished only with its claim token. Before this, `zella_text_item_finish` (the sender's) changed the item
+without it, so on an enveloped follow-up task the trigger refused (`CLAIM_TOKEN_REQUIRED`) and the whole log call
+failed: a held text lost its range hold and alert, and a blocked text (another number) was not skipped. This is #732's
+blocked path too: **#732's blocked path is fixed when #736 applies, so the two deploy together, in this order:
+`sql/zella_texting_sender.sql` (#732), then `sql/zella_texting_range_guard.sql` (#736)**, each with its own approval
+(`NN-4`). The range guard file:
+1. Re-creates `zella_text_item_finish` (the sender's `0b4ae294`, archived, becomes `bfab7d01`; exact pair): an item
+   claimed with an envelope is held or skipped only when the token in `p_meta` matches its `claim_token_hash`, checked
+   as `zella_complete_followup_task` and `zella_complete_reminder` check it; the claim is cleared first, then the item
+   is finished. No token or a wrong one: `CLAIM_LOST`, the item unchanged; the log still holds or refuses the text, so
+   nothing is sent, and the range hold and alert are kept. An item claimed without an envelope is finished as before.
+   Only an item of the calling business, in its claimed state, is touched (`TEN-3`).
+2. `zella_log_outbound_sms` removes `claim_token` from `p_meta` before anything is stored, logged or returned.
+3. Takes execute on `zella_text_item_finish` from the service role (only the log calls it; repository searched). The
+   rollback puts the sender's version and its grant back.
+The n8n follow-up texts and SMS sender workflows put the claim token in the log call's `p_meta`
+(`n8n/src/sms-decide-result.js`; generated `n8n/workflows/zella-followup-texts.json` and `zella-sms-sender.json`, one
+line each). Import both after the range guard file is applied (credentials, webhook ids and published state kept,
+`AUT-7`); a worker without the token still never sends a held or blocked text, but its enveloped item is then left
+claimed until its claim expires instead of being held or skipped.
 
 ## STOP to the shared texting number (owner decision D-178, 5 Dec 2026)
 

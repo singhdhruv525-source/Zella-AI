@@ -1,5 +1,6 @@
 -- Undoes sql/zella_texting_range_guard.sql exactly: restores zella_log_outbound_sms to sql/zella_texting_sender.sql's
--- version, or #727's on it when #727 came first (owner decision D-258; exact pairs; from zella_function_archive), drops the four functions and sms_range_counters (counts only). sms_range_holds
+-- version, or #727's on it when #727 came first (owner decision D-258; exact pairs; from zella_function_archive), and
+-- zella_text_item_finish to the sender's version with its service role grant (the work envelope, owner ruling on #736), drops the four functions and sms_range_counters (counts only). sms_range_holds
 -- is dropped when empty; when it holds records (pauses and who lifted them) it is kept with them, out of use. Texts
 -- held by a pause go back to normal sending on their next claim. Refuses (ROLLBACK_DRIFT) if any function isn't exactly
 -- that file's version, or if zella_log_outbound_sms is still this file's version and the archived original is missing
@@ -31,14 +32,28 @@ begin
     end if;
   end loop;
   p := to_regprocedure('public.zella_log_outbound_sms(uuid,uuid,text,text,text,text,text,jsonb)');
-  if p is not null and md5(pg_get_functiondef(p)) not in ('38ed4d6c3e7392c555172d4cfcc7f5e0', 'd4822732a8572cb7b921278f3398c90f', 'cd8574c3645cfd3137b0641806a3ae2c',
-                                                          'd44ad95c09b3895f34601b5c265dae78', 'e0da1b39d78d6334df92c52c1cdb7467') then
+  if p is not null and md5(pg_get_functiondef(p)) not in ('ccbc3cb0f33b1a32e6c6b757e637517b', 'd4822732a8572cb7b921278f3398c90f', 'cd8574c3645cfd3137b0641806a3ae2c',
+                                                          '70b72d1976198f8783387d984dde5ff2', 'e0da1b39d78d6334df92c52c1cdb7467') then
     raise exception 'ROLLBACK_DRIFT: public.zella_log_outbound_sms has changed since this migration';
   end if;
+  -- the work envelope (owner ruling on #736): zella_text_item_finish is this file's bfab7d01 or the sender's 0b4ae294;
+  -- this file's needs the archived sender's version (exact pair, md5 checked) before anything changes
+  p := to_regprocedure('public.zella_text_item_finish(uuid,jsonb,boolean,text)');
+  if p is not null and md5(pg_get_functiondef(p)) not in ('bfab7d01c29abab694316f91dc8dccc9', '0b4ae2948a8595d31741dc8d467c844e') then
+    raise exception 'ROLLBACK_DRIFT: public.zella_text_item_finish has changed since this migration';
+  end if;
+  if p is not null and md5(pg_get_functiondef(p)) = 'bfab7d01c29abab694316f91dc8dccc9'
+     and (to_regclass('public.zella_function_archive') is null
+          or not exists (select 1 from public.zella_function_archive where migration = 'zella_texting_range_guard'
+                           and signature = 'public.zella_text_item_finish(uuid,jsonb,boolean,text)'
+                           and definition_md5 = '0b4ae2948a8595d31741dc8d467c844e' and md5(definition) = definition_md5)) then
+    raise exception 'ROLLBACK_DRIFT: the archived zella_text_item_finish is missing; nothing changed';
+  end if;
+  p := to_regprocedure('public.zella_log_outbound_sms(uuid,uuid,text,text,text,text,text,jsonb)');
   -- still this file's version: the archived original must be there before anything changes, as an exact pair (owner
-  -- decision D-258): 38ed4d6c was made from the sender's d4822732, d44ad95c from #727's e0da1b39
-  v_mine := p is not null and md5(pg_get_functiondef(p)) in ('38ed4d6c3e7392c555172d4cfcc7f5e0', 'd44ad95c09b3895f34601b5c265dae78');
-  v_found := case when v_mine and md5(pg_get_functiondef(p)) = 'd44ad95c09b3895f34601b5c265dae78' then 'e0da1b39d78d6334df92c52c1cdb7467' else 'd4822732a8572cb7b921278f3398c90f' end;
+  -- decision D-258): ccbc3cb0 was made from the sender's d4822732, 70b72d19 from #727's e0da1b39
+  v_mine := p is not null and md5(pg_get_functiondef(p)) in ('ccbc3cb0f33b1a32e6c6b757e637517b', '70b72d1976198f8783387d984dde5ff2');
+  v_found := case when v_mine and md5(pg_get_functiondef(p)) = '70b72d1976198f8783387d984dde5ff2' then 'e0da1b39d78d6334df92c52c1cdb7467' else 'd4822732a8572cb7b921278f3398c90f' end;
   if v_mine and to_regclass('public.zella_function_archive') is null then
     raise exception 'ROLLBACK_DRIFT: zella_function_archive is missing, so zella_log_outbound_sms can''t be restored; nothing changed';
   end if;
@@ -46,9 +61,9 @@ begin
     if not exists (select 1 from public.zella_function_archive where migration = 'zella_texting_range_guard'
                      and signature = 'public.zella_log_outbound_sms(uuid,uuid,text,text,text,text,text,jsonb)'
                      and definition_md5 = v_found and md5(definition) = definition_md5) then
-      -- this file's result on #727's (d44ad95c) with the sender's version archived: #727 was applied on top of this file
-      -- (the other order), so #727 is rolled back first (reviews of #736)
-      if md5(pg_get_functiondef(p)) = 'd44ad95c09b3895f34601b5c265dae78'
+      -- this file's result on #727's (70b72d19) with the sender's version archived: #727 was applied on top of this file
+      -- (the other order; #727's guard now refuses this file's version, so only a hand-made state), so #727 goes first
+      if md5(pg_get_functiondef(p)) = '70b72d1976198f8783387d984dde5ff2'
          and exists (select 1 from public.zella_function_archive where migration = 'zella_texting_range_guard'
                        and signature = 'public.zella_log_outbound_sms(uuid,uuid,text,text,text,text,text,jsonb)' and definition_md5 = 'd4822732a8572cb7b921278f3398c90f') then
         raise exception 'ROLLBACK_DRIFT: roll back sql/zella_sms_stop_line.sql first (it sits on top of this file); nothing changed';
@@ -64,6 +79,10 @@ begin
       end if;
     end loop;
     delete from public.zella_function_archive where migration = 'zella_texting_range_guard';
+  end if;
+  -- the sender's grant comes back with its version (this file revoked it from the service role)
+  if to_regprocedure('public.zella_text_item_finish(uuid,jsonb,boolean,text)') is not null then
+    grant execute on function public.zella_text_item_finish(uuid, jsonb, boolean, text) to service_role;
   end if;
   drop function if exists public.zella_admin_lift_sms_range_hold(uuid, text);
   drop function if exists public.zella_admin_sms_range_holds(text, integer, integer);

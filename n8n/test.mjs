@@ -256,6 +256,23 @@ test('task live without a sender number fails and retries later', () => { const 
 test('task without consent is skipped, not retried', () => { const d = tdecide(200, { allowed: false, reason: 'no_consent', live: true }); assert.equal(d.finish.rpc, 'zella_skip_followup_task'); assert.equal(d.finish.body.p_reason, 'no_consent'); });
 test('task prepare failure fails the task for retry without leaking the response', () => { const d = tdecide(500, { message: 'SECRETDETAIL' }); assert.equal(d.finish.body.p_outcome, 'failed'); assert.equal(JSON.stringify(d).includes('SECRETDETAIL'), false); });
 
+// the claim token rides in the log call's p_meta (owner ruling on #736, Option A): the database checks it at the dispatch
+// boundary to hold or skip an enveloped item, and removes it before anything is stored; no envelope, no token
+const envPlan = { p_business_id: BIZ, p_claim_token: 'test-claim-token' };
+test("task: the envelope's claim token rides in the log call (p_meta.claim_token), nowhere else", () => {
+  const d = runCode('sms-task-decide.js', { json: { statusCode: 200, body: { ...okPrep, live: true, from: '+15550001111' } }, nodes: { Plan: { ...tPlanned, envelope: envPlan } } }).json;
+  assert.equal(d.log.p_meta.claim_token, 'test-claim-token'); assert.equal(d.log.p_meta.task_id, T.task_id);
+  const rest = { ...d, log: { ...d.log, p_meta: { ...d.log.p_meta, claim_token: undefined } } };
+  assert.equal(JSON.stringify(rest).includes('test-claim-token'), false);
+});
+test("reminder: the envelope's claim token rides in the log call (p_meta.claim_token)", () => {
+  const d = runCode('sms-decide.js', { json: { statusCode: 200, body: { ...okPrep, live: true, from: '+15550001111' } }, nodes: { Plan: { ...smsPlan, envelope: envPlan } } }).json;
+  assert.equal(d.log.p_meta.claim_token, 'test-claim-token'); assert.equal(d.log.p_meta.reminder_id, R.reminder_id);
+});
+test('no envelope: no claim token in the log call', () => {
+  assert.equal('claim_token' in tdecide(200, okPrep).log.p_meta, false); assert.equal('claim_token' in decide(200, okPrep).log.p_meta, false);
+});
+
 const tAfterLog = (statusCode, body, d) => runCode('sms-task-after-log.js', { json: { statusCode, body }, nodes: { Decide: { task_id: T.task_id, live: true, from: '+15550001111', to: '+14155550123', text: 'Hi', ...d } } }).json;
 test('task live new message goes to Telnyx', () => { const a = tAfterLog(200, { id: 'm1', duplicate: false, status: 'queued' }); assert.equal(a.finish, null); assert.deepEqual(a.telnyx, { from: '+15550001111', to: '+14155550123', text: 'Hi', type: 'SMS' }); });
 test('task dry run never builds a Telnyx payload', () => { const a = tAfterLog(200, { id: 'm1', duplicate: false, status: 'dry_run' }, { live: false }); assert.equal(a.telnyx, undefined); assert.match(a.finish.body.p_reason, /dry_run/); });
