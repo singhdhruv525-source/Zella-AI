@@ -23,7 +23,7 @@ P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1)
 MIG="$REPO/sql/zella_business_email_mailbox.sql"; RB="$REPO/sql/rollback/zella_business_email_mailbox_rollback.sql"
 ISSUE=public.zella_oauth_state_issue\(text,uuid,uuid,text,integer\)
 fails=0; ok() { echo "PASS $*"; }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }
-export ZELLA_OWN_DBS; ZELLA_OWN_DBS=$(mktemp); trap '[ -n "${KEEP:-}" ] || zella_own_db_cleanup "$ZPG_HOST" "$ZPG_PORT" || { echo "FAIL cleanup: a database this run made is still there (see above)"; exit 1; }' EXIT
+export ZELLA_OWN_DBS; ZELLA_OWN_DBS=$(mktemp); zella_install_cleanup_trap
 zella_own_db_absent "$ZPG_HOST" "$ZPG_PORT" "$DB" "$DB0" || exit 1
 q() { "${P[@]}" -d "$DB" -c "set client_min_messages = warning" -c "$1"; }
 apply() { "${P[@]}" -d "${2:-$DB}" -c "set client_min_messages = warning" -f "$1" 2>&1; }

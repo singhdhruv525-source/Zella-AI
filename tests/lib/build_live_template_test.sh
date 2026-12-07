@@ -17,7 +17,7 @@ OTHER=zbltest_${RUN}_other; MINE=zbltest_${RUN}_tpl; COPY=zbltest_${RUN}_copy; U
 OWN=zbltest_${RUN}_own; THEIRS=zbltest_${RUN}_theirs; FLAGONLY=zbltest_${RUN}_flagonly
 zella_own_db_absent "$ZPG_HOST" "$ZPG_PORT" $OTHER $MINE $COPY $UNUSED $OWN $THEIRS $FLAGONLY || exit 1
 # a cleanup that fails (a database or template it made is left) fails the test (conduct 19 and 39, NN-11)
-trap 'zella_own_db_cleanup "$ZPG_HOST" "$ZPG_PORT" || { echo "FAIL cleanup: a database this run made is still there (see above)"; exit 1; }' EXIT
+zella_install_cleanup_trap
 export ZPG_RUN_ID="zbltest-$RUN"   # this run's owner id: the templates it builds are recorded as its own
 H=("$ZPG_HOST" "$ZPG_PORT")
 # another run's database under this run's name survives (CodeAnt P2 on #288): a second run given this run's id refuses

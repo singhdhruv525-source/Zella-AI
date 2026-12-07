@@ -17,8 +17,7 @@ export ZELLA_OWN_DBS; ZELLA_OWN_DBS=$(mktemp)
 zella_own_db_create "$ZPG_HOST" "$ZPG_PORT" "$DB" \
   || { echo "REFUSED: database $DB already exists (or could not be created); this test only uses a database it creates itself" >&2; rm -f "$ZELLA_OWN_DBS"; exit 1; }
 GATE=zgate_$$   # the race's gate session (below): ended on exit too, before this run's own database is dropped
-trap 'psql -X -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d postgres -qc "select pg_terminate_backend(pid) from pg_stat_activity where application_name = '"'"'$GATE'"'"' and datname = '"'"'$DB'"'"'" > /dev/null 2>&1
-      zella_own_db_cleanup "$ZPG_HOST" "$ZPG_PORT" || { echo "FAIL cleanup: a database this run made is still there (see above)"; exit 1; }' EXIT
+zella_install_cleanup_trap 'psql -X -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d postgres -qc "select pg_terminate_backend(pid) from pg_stat_activity where application_name = '"'"'$GATE'"'"' and datname = '"'"'$DB'"'"'" > /dev/null 2>&1'
 bash "$REPO/tests/lib/build_live.sh" "$DB"   # replaces the empty database this run just created
 P=(psql -X -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d "$DB" -qtAX -v ON_ERROR_STOP=1)
 apply() { "${P[@]}" -f "$REPO/sql/$1.sql"; }

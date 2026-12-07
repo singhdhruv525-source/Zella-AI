@@ -26,7 +26,7 @@ MIG="$REPO/sql/zella_business_email_caps.sql"; RB="$REPO/sql/rollback/zella_busi
 STACK=(sql/zella_business_email.sql
        sql/zella_business_email_send.sql sql/zella_email_action_buttons.sql sql/zella_business_email_mailbox.sql)
 fails=0; ok() { echo "PASS $*"; }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }
-export ZELLA_OWN_DBS; ZELLA_OWN_DBS=$(mktemp); trap '[ -n "${KEEP:-}" ] || zella_own_db_cleanup "$ZPG_HOST" "$ZPG_PORT" || { echo "FAIL cleanup: a database this run made is still there (see above)"; exit 1; }' EXIT
+export ZELLA_OWN_DBS; ZELLA_OWN_DBS=$(mktemp); zella_install_cleanup_trap
 zella_own_db_absent "$ZPG_HOST" "$ZPG_PORT" "$DB" "$DB2" || exit 1
 for d in "$DB" "$DB2"; do "$REPO/tests/lib/build_live.sh" "$d" > /dev/null || { echo "could not build a production copy into $d"; exit 1; }; done
 q() { "${P[@]}" -d "$DB" -c "set client_min_messages = warning" -c "$1"; }

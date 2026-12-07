@@ -11,7 +11,7 @@ export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-
 DB=${ZER_DB:-zer_erase_lr_$$}
 . "$REPO/tests/lib/isolated_guard.sh"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB" || exit 1
 P=(psql -X -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1)
-trap '[ -n "${KEEP:-}" ] || zella_own_db_cleanup "$ZPG_HOST" "$ZPG_PORT" || { echo "FAIL cleanup: a database this run made is still there (see above)"; exit 1; }' EXIT
+zella_install_cleanup_trap
 MIG="$REPO/sql/zella_erase_customer_lost_reason.sql"
 RB="$REPO/sql/rollback/zella_erase_customer_lost_reason_rollback.sql"
 FLOW="$REPO/tests/erase_customer_lost_reason/flow.sql"

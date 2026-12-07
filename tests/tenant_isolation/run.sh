@@ -22,7 +22,7 @@ exec {run_lock}> "$LOCKS/$DB.run.lock" && flock "$run_lock" || { echo "FAIL coul
 # dropped only while it is the very database this run built (its OID; CodeAnt P2 on #288, conduct 19), also on an early stop
 export ZELLA_OWN_DBS; ZELLA_OWN_DBS=$(mktemp)   # exported, so build_live.sh records what it builds in it (CodeAnt P2 on #288)
 # a cleanup that fails is shown and fails the run (conduct 39; the backend specialist on #288)
-trap 'zella_own_db_cleanup "$ZPG_HOST" "$ZPG_PORT" || { echo "FAIL cleanup: a database this run made is still there (see above)"; exit 1; }' EXIT
+zella_install_cleanup_trap
 "$REPO/tests/lib/build_live.sh" "$DB" > /dev/null || { echo "FAIL build"; exit 1; }
 zella_own_db_track "$ZPG_HOST" "$ZPG_PORT" "$DB" || { echo "FAIL could not record $DB as this run's"; exit 1; }
 out=$(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1 -d "$DB" -f "$HERE/proof_test.sql" 2>&1); code=$?

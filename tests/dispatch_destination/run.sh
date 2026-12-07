@@ -23,7 +23,7 @@ drop() { "${P[@]}" -d postgres -c "drop database if exists \"$DB\"" > /dev/null;
 # it builds the same database more than once (tests/lib/build_live.sh): its own list, exported before the first build, so
 # build_live records each build and takes over its own database the next time (CodeAnt P1 on #288; conduct 19)
 export ZELLA_OWN_DBS; ZELLA_OWN_DBS=$(mktemp)
-trap '[ -n "${KEEP:-}" ] || zella_own_db_cleanup "$ZPG_HOST" "$ZPG_PORT" || { echo "FAIL cleanup: a database this run made is still there (see above)"; exit 1; }' EXIT
+zella_install_cleanup_trap
 "$REPO/tests/lib/build_live.sh" "$DB" > /dev/null || { echo "FAIL build"; exit 1; }
 before=$(state)
 # an outgoing row that would not pass, written before the file: counted, never changed

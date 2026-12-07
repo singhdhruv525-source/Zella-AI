@@ -21,7 +21,7 @@ export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-
 # run's own baseline copy and the two databases made from it, each OID recorded and dropped at exit by that OID only
 RID=$(zella_run_id); BASE=zbizemail_base_$RID; DB=zbizemail_$RID; DB2=zbizemail_x_$RID
 zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB" || exit 1; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB2" || exit 1
-export ZELLA_OWN_DBS; ZELLA_OWN_DBS=$(mktemp); trap '[ -n "${KEEP:-}" ] || zella_own_db_cleanup "$ZPG_HOST" "$ZPG_PORT" || { echo "FAIL cleanup: a database this run made is still there (see above)"; exit 1; }' EXIT
+export ZELLA_OWN_DBS; ZELLA_OWN_DBS=$(mktemp); zella_install_cleanup_trap
 zella_own_db_absent "$ZPG_HOST" "$ZPG_PORT" "$BASE" "$DB" "$DB2" || exit 1
 P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1)
 MIG="$REPO/sql/zella_business_email.sql"; RB="$REPO/sql/rollback/zella_business_email_rollback.sql"

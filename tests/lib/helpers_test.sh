@@ -94,18 +94,94 @@ for f in $(grep -rl 'build_live.sh' "$REAL_REPO/tests" "$REAL_REPO/sql" --includ
 done
 [ -z "$unexp" ] && ok "every script with its own database list exports it before it calls build_live.sh" || bad "ZELLA_OWN_DBS not exported before build_live.sh in:$unexp"
 
-# a cleanup that fails is never silent and always fails the run (CodeAnt and the backend specialist on #288; conduct
-# 39): every EXIT trap that calls zella_own_db_cleanup shows its output and exits non-zero when it fails. Checked on
-# every script, and run for tests/tenant_isolation/run.sh's own trap with a lookup that fails
-# each EXIT trap is read as the shell reads it (tests/lib/trap_scan.py: quoted text over several lines, '"'"' joins,
-# a trap that names a function is checked in that function's body), never line by line (the tenant specialist on #288)
-loud=$(python3 "$REAL_REPO/tests/lib/trap_scan.py" loud "$REAL_REPO")
-[ -z "$loud" ] && ok "every cleanup trap shows a failed cleanup and exits non-zero" || bad "cleanup traps that hide a failure or keep a zero exit: $loud"
-tr=$(grep -m1 "^trap .*zella_own_db_cleanup" "$REAL_REPO/tests/tenant_isolation/run.sh")
+# EXIT handling (the coordinator's ruling on #288): a script that tracks its own databases (ZELLA_OWN_DBS or the
+# zella_own_db_* helpers) installs it only through zella_install_cleanup_trap (tests/lib/isolated_guard.sh), which
+# chains the script's own extra cleanup, drops the run's databases by recorded OID, prints FAIL and exits non-zero when
+# that fails. So the check needs no shell parsing: in such a script, the word trap anywhere outside a comment line
+# (any form, any signal spec, trap -, inside a function or an if) is refused, and so is a script that never installs the
+# helper. tests/lib/build_live.sh is the one exception: it records into its caller's list and must never drop the
+# caller's databases; its traps clean only its own temporary file and swap names
+own_trap_scan() { # root: prints the offending scripts' paths
+  local root=$1 rel body
+  while read -r rel; do
+    case "$rel" in tests/lib/isolated_guard.sh|tests/lib/helpers_test.sh|tests/lib/build_live.sh) continue ;; esac
+    body=$(grep -vE '^[[:space:]]*#' "$root/$rel")
+    grep -qE 'ZELLA_OWN_DBS|zella_own_db_' <<< "$body" || continue
+    if grep -qwE 'trap' <<< "$body" || ! grep -qE 'zella_install_cleanup_trap|zella_live_copy' <<< "$body"; then printf '%s ' "$rel"; fi
+  done < <(cd "$root" && find tests sql -name '*.sh' 2> /dev/null | sort)
+}
+scan=$(own_trap_scan "$REAL_REPO")
+[ -z "$scan" ] && ok "every script that tracks its own databases handles its exit only through zella_install_cleanup_trap" || bad "scripts with their own trap or no cleanup helper: $scan"
+# the reviewer's fixtures (rv16 on #288): every one is refused, ok_loud.sh too (a trap of its own, however loud); a
+# script that installs only the helper passes, and one with a list but no helper is refused
+FXD="$T/fx"; mkdir -p "$FXD/tests/a" "$FXD/sql"
+awk -v d="$FXD/tests/a" '/^### /{f=d "/" $2; next} {print > f}' <<'FIXTURES'
+### l0_plain.sh
+trap 'zella_own_db_cleanup "$ZPG_HOST" "$ZPG_PORT" > /dev/null 2>&1' EXIT
+### l0b_noexit.sh
+trap 'zella_own_db_cleanup "$ZPG_HOST" "$ZPG_PORT"' EXIT
+### l1_then.sh
+if true; then trap 'zella_own_db_cleanup "$ZPG_HOST" "$ZPG_PORT" > /dev/null 2>&1' EXIT; fi
+### l2_dashdash.sh
+trap -- 'zella_own_db_cleanup "$ZPG_HOST" "$ZPG_PORT" > /dev/null 2>&1' EXIT
+### l3_zero.sh
+trap 'zella_own_db_cleanup "$ZPG_HOST" "$ZPG_PORT" > /dev/null 2>&1' 0
+### l4_function_kw.sh
+function cl { zella_own_db_cleanup "$ZPG_HOST" "$ZPG_PORT" > /dev/null 2>&1; }
+trap cl EXIT
+### l5_space_paren.sh
+cl () { zella_own_db_cleanup "$ZPG_HOST" "$ZPG_PORT" > /dev/null 2>&1; }
+trap cl EXIT
+### l6_nested.sh
+inner() { zella_own_db_cleanup "$ZPG_HOST" "$ZPG_PORT" > /dev/null 2>&1; }
+outer() { inner; }
+trap outer EXIT
+### l7_subshell.sh
+trap '( zella_own_db_cleanup "$ZPG_HOST" "$ZPG_PORT" || { echo FAIL; exit 1; } )' EXIT
+### ok_loud.sh
+trap 'zella_own_db_cleanup "$ZPG_HOST" "$ZPG_PORT" || { echo FAIL; exit 1; }' EXIT
+### v1_replaced.sh
+export ZELLA_OWN_DBS
+trap 'zella_own_db_cleanup "$ZPG_HOST" "$ZPG_PORT" || { echo F; exit 1; }' EXIT
+trap 'rm -f x' EXIT
+### v2_reset.sh
+export ZELLA_OWN_DBS
+trap 'zella_own_db_cleanup "$ZPG_HOST" "$ZPG_PORT" || { echo F; exit 1; }' EXIT
+trap - EXIT
+### v3_brace.sh
+export ZELLA_OWN_DBS
+cl() {
+  if true; then
+    echo x
+  fi
+}
+other() {
+  zella_own_db_cleanup "$ZPG_HOST" "$ZPG_PORT"
+}
+trap cl EXIT
+### v4_then_nocleanup.sh
+export ZELLA_OWN_DBS
+if true; then trap 'rm -f x' EXIT; fi
+### good.sh
+export ZELLA_OWN_DBS; ZELLA_OWN_DBS=$(mktemp)
+zella_install_cleanup_trap 'rm -f x'
+### nohelper.sh
+export ZELLA_OWN_DBS; ZELLA_OWN_DBS=$(mktemp)
+FIXTURES
+want="$(cd "$FXD/tests/a" && ls | grep -vx good.sh | sed 's|^|tests/a/|' | sort | tr '\n' ' ')"
+got=$(own_trap_scan "$FXD")
+[ "$got" = "$want" ] && [ "$(ls "$FXD/tests/a" | wc -l)" = 16 ] \
+  && ok "the scan refuses all 14 reviewer fixtures (any trap form, any signal, trap -, in a function or an if) and a list without the helper; the helper alone passes" \
+  || bad "fixture scan: got [$got] want [$want]"
+# the helper itself: the extra cleanup runs first; a failed cleanup prints FAIL and exits non-zero; otherwise the
+# script's own exit status is kept
 printf 'zc5ti 12345\n' > "$T/own2"; : > "$STUB_LOG"
-out=$(ZELLA_OWN_DBS="$T/own2" STUB_FAIL="select oid || '|'" TRAPLINE="$tr" bash -c '. "$0"; eval "$TRAPLINE"; exit 0' "$REAL_REPO/tests/lib/isolated_guard.sh" 2>&1); code=$?
-[ "$code" != 0 ] && [[ "$out" == *"FAIL cleanup"* ]] && ok "tests/tenant_isolation/run.sh's cleanup trap shows a failed cleanup and exits non-zero" \
-  || bad "tenant_isolation cleanup trap: exit $code; [$out]"
+out=$(ZELLA_OWN_DBS="$T/own2" STUB_FAIL="select oid || '|'" bash -c '. "$0"; zella_install_cleanup_trap "echo EXTRA"; exit 0' "$REAL_REPO/tests/lib/isolated_guard.sh" 2>&1); code=$?
+[ "$code" = 1 ] && [[ "$out" == *EXTRA*"FAIL cleanup"* ]] && ok "zella_install_cleanup_trap: the extra cleanup runs first; a failed cleanup prints FAIL and exits 1" \
+  || bad "cleanup helper on a failed cleanup: exit $code; [$out]"
+: > "$T/own3e"
+out=$(ZELLA_OWN_DBS="$T/own3e" bash -c '. "$0"; zella_install_cleanup_trap "echo EXTRA"; exit 3' "$REAL_REPO/tests/lib/isolated_guard.sh" 2>&1); code=$?
+[ "$code" = 3 ] && [ "$out" = EXTRA ] && ok "zella_install_cleanup_trap keeps the script's exit status when its cleanup succeeds" || bad "cleanup helper on success: exit $code; [$out]"
 
 # a cleanup that can't drop a database it made keeps its list (CodeAnt P2 on #288): the plain database's drop fails,
 # and a template's own drop fails; each fails the cleanup and the list stays, so nothing is forgotten
@@ -149,34 +225,6 @@ PY
 )
 [ -z "$multi" ] && ok "every script that builds the same database more than once exports its own list before its first build" || bad "multi-build scripts without an exported list first: $multi"
 
-# every script that exports its own list drops the databases on it at exit, by their recorded OIDs
-# (zella_own_db_cleanup, from its EXIT trap; the coordinator on #288): a trap that only deletes the list leaves the run's
-# databases behind
-leave=$(python3 "$REAL_REPO/tests/lib/trap_scan.py" leave "$REAL_REPO")
-[ -z "$leave" ] && ok "every script with its own list drops its recorded databases at exit (zella_own_db_cleanup)" || bad "scripts that leave their databases behind at exit: $leave"
 
-# the trap reader itself (tests/lib/trap_scan.py), on scripts written here: a trap whose quoted body spans two lines and
-# ends with a FAIL line but no exit 1 is caught; the same trap with exit 1, and a trap naming a function that cleans up
-# loudly, pass (the tenant specialist on #288)
-TS=$(mktemp -d); mkdir -p "$TS/tests/a" "$TS/sql"
-cat > "$TS/tests/a/quiet.sh" <<'SH'
-export ZELLA_OWN_DBS; ZELLA_OWN_DBS=$(mktemp)
-trap 'psql -c "select '"'"'x'"'"'" > /dev/null 2>&1
-      zella_own_db_cleanup "$ZPG_HOST" "$ZPG_PORT" || echo "FAIL cleanup"' EXIT
-SH
-cat > "$TS/tests/a/loud.sh" <<'SH'
-export ZELLA_OWN_DBS; ZELLA_OWN_DBS=$(mktemp)
-trap 'psql -c "select '"'"'x'"'"'" > /dev/null 2>&1
-      zella_own_db_cleanup "$ZPG_HOST" "$ZPG_PORT" || { echo "FAIL cleanup"; exit 1; }' EXIT
-SH
-cat > "$TS/tests/a/func.sh" <<'SH'
-export ZELLA_OWN_DBS; ZELLA_OWN_DBS=$(mktemp)
-cleanup() { rm -f x; zella_own_db_cleanup "$ZPG_HOST" "$ZPG_PORT" || { echo "FAIL cleanup"; exit 1; }; }
-trap cleanup EXIT
-SH
-[ "$(python3 "$REAL_REPO/tests/lib/trap_scan.py" loud "$TS")" = "tests/a/quiet.sh" ] && [ -z "$(python3 "$REAL_REPO/tests/lib/trap_scan.py" leave "$TS")" ] \
-  && ok "the trap reader reads a trap over two lines and through a function: only the one that keeps a zero exit is caught" \
-  || bad "trap reader: loud [$(python3 "$REAL_REPO/tests/lib/trap_scan.py" loud "$TS")] leave [$(python3 "$REAL_REPO/tests/lib/trap_scan.py" leave "$TS")]"
-rm -rf "$TS"
 
 echo "$((17 - fails)) passed, $fails failed"; [ "$fails" = 0 ]

@@ -20,7 +20,7 @@ zella_zbase_copy() {
 }
 zella_live_copy() {
   export ZELLA_OWN_DBS; [ -n "${ZELLA_OWN_DBS:-}" ] || ZELLA_OWN_DBS=$(mktemp)
-  trap '[ -n "${KEEP:-}" ] || zella_own_db_cleanup "$ZPG_HOST" "$ZPG_PORT" || { echo "FAIL cleanup: a database this run made is still there (see above)"; exit 1; }' EXIT
+  zella_install_cleanup_trap
   zella_own_db_absent "$ZPG_HOST" "$ZPG_PORT" "$DB" || exit 1
   "$REPO/tests/lib/build_live.sh" "$DB" > /dev/null || { echo "could not build a production copy into $DB"; exit 1; }
 }

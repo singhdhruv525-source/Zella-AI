@@ -353,6 +353,7 @@ if [ "$BEFORE" != 1 ]; then
   # its recorded OID (tests/lib/isolated_guard.sh)
   . "$REPO/tests/lib/isolated_guard.sh"
   PG0=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1); CP=${DB}_drift_$(zella_run_id); ZELLA_OWN_DBS=$(mktemp)
+  zella_install_cleanup_trap   # an early exit still drops the copy, by its recorded OID
   zella_own_db_copy "$ZPG_HOST" "$ZPG_PORT" "$CP" "$DB" || { bad "could not make this run's drift copy"; loc_done; exit 1; }
   "${PG0[@]}" -d "$CP" -c "do \$x\$ begin execute replace(pg_get_functiondef('public.zella_extra_line_begin(uuid)'::regprocedure), 'AS \$function\$', 'AS \$function\$ ');
      execute replace(pg_get_functiondef('public.zella_entitlement_allows(uuid,text,numeric)'::regprocedure), 'AS \$function\$', 'AS \$function\$ '); end \$x\$" > /dev/null

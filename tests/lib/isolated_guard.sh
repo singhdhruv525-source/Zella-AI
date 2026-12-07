@@ -190,3 +190,20 @@ zella_own_db_cleanup() { # host port: drops each recorded database whose name st
   # (CodeAnt P2 on #288), so nothing this run made is forgotten
   [ $keep = 1 ] || rm -f "$ZELLA_OWN_DBS"; return $rc
 }
+# The one way a script that tracks its own databases handles its exit (the coordinator's ruling on #288): call this
+# once, after sourcing this file and before the first database is made. At exit it runs the script's extra cleanup
+# first (a shell command, optional, e.g. ending its own sessions), then drops the run's recorded databases by OID
+# (zella_own_db_cleanup; KEEP=1 keeps them). A failed cleanup prints FAIL and exits 1; otherwise the script's own exit
+# status is kept. Scripts never set an EXIT trap of their own (tests/lib/helpers_test.sh refuses the word in them).
+zella_install_cleanup_trap() { # [extra cleanup command]
+  ZELLA_CLEANUP_EXTRA=${1:-}
+  trap zella_on_exit_cleanup EXIT
+}
+zella_on_exit_cleanup() {
+  local rc=$?
+  [ -z "${ZELLA_CLEANUP_EXTRA:-}" ] || eval "$ZELLA_CLEANUP_EXTRA"
+  if [ -z "${KEEP:-}" ] && ! zella_own_db_cleanup "$ZPG_HOST" "$ZPG_PORT"; then
+    echo "FAIL cleanup: a database this run made is still there (see above)"; exit 1
+  fi
+  exit "$rc"
+}

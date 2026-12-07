@@ -15,7 +15,7 @@ DB=${ZT_DB:-zt_closures_local_day}
 # it builds the same database more than once (tests/lib/build_live.sh): its own list, exported before the first build, so
 # build_live records each build and takes over its own database the next time (CodeAnt P1 on #288; conduct 19)
 export ZELLA_OWN_DBS; ZELLA_OWN_DBS=$(mktemp)
-trap '[ -n "${KEEP:-}" ] || zella_own_db_cleanup "$ZPG_HOST" "$ZPG_PORT" || { echo "FAIL cleanup: a database this run made is still there (see above)"; exit 1; }' EXIT
+zella_install_cleanup_trap
 "$REPO/tests/lib/build_live.sh" "$DB" || exit 1
 P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1 -d "$DB")
 q() { "${P[@]}" -c "$1" 2>&1 | sed -E 's/^ERROR: +([A-Za-z_]+).*/\1/' | head -1; }

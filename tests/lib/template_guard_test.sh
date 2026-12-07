@@ -19,7 +19,7 @@ T="zcc_tg${RUN}"   # every name of this run starts with it
 SENT=(${T}_ls_mail ${T}_pcl_sg ${T}_ncd_x ${T}_ncd_d ${T}_cld ${T}_plc ${T}_app)
 TARGETS=(${T}_ls ${T}_pcl ${T}_ncd)   # the suites' own database names: never made here; any one a suite made is this run's
 zella_own_db_absent "$ZPG_HOST" "$ZPG_PORT" "${SENT[@]}" "${TARGETS[@]}" || exit 1
-trap 'for d in "${TARGETS[@]}"; do zella_own_db_track "$ZPG_HOST" "$ZPG_PORT" "$d" 2> /dev/null; done; zella_own_db_cleanup "$ZPG_HOST" "$ZPG_PORT" || { echo "FAIL cleanup: a database this run made is still there (see above)"; exit 1; }' EXIT
+zella_install_cleanup_trap 'for d in "${TARGETS[@]}"; do zella_own_db_track "$ZPG_HOST" "$ZPG_PORT" "$d" 2> /dev/null; done'
 for d in "${SENT[@]}"; do zella_own_db_create "$ZPG_HOST" "$ZPG_PORT" "$d" || { echo "could not create $d"; exit 1; }
   "${P[@]}" -d "$d" -c "create table zcc_tg_marker (x int)" > /dev/null; done
 # overlapping runs (CodeAnt P2 on #288): a second run given this run's id refuses to start, and this run's sentinels
@@ -45,7 +45,7 @@ check() { # label, sentinel or -, command...
 # OID. Checked in the scripts themselves: running them with ZPG_TEMPLATE set to such a name would only build a template
 for s in live_switches:_mail_ plan_catalog_lock:_sg_; do
   f="$REPO/tests/${s%%:*}/run.sh"; suf=${s#*:}
-  if grep -q "DB2=\${DB}${suf}\$RID" "$f" && grep -q 'export ZELLA_OWN_DBS' "$f" && grep -q 'zella_own_db_cleanup' "$f" && ! grep -qiE 'drop database' "$f"; then
+  if grep -q "DB2=\${DB}${suf}\$RID" "$f" && grep -q 'export ZELLA_OWN_DBS' "$f" && grep -q 'zella_install_cleanup_trap' "$f" && ! grep -qiE 'drop database' "$f"; then
     ok "${s%%:*}: its second database is run-unique, made and dropped only as this run's own"
   else bad "${s%%:*}: a fixed second database name, or a drop by name, is back"; fi
 done
@@ -64,7 +64,7 @@ check "admin_plans_page (no guard of its own): the template as its database" ${T
 # the old name would only build a stray template under it
 for s in business_email_send email_action_buttons; do
   f="$REPO/tests/$s/run.sh"
-  if grep -q 'RID=$(zella_run_id)' "$f" && grep -q 'zella_own_db_copy "$ZPG_HOST" "$ZPG_PORT"' "$f" && grep -q 'zella_own_db_cleanup' "$f" \
+  if grep -q 'RID=$(zella_run_id)' "$f" && grep -q 'zella_own_db_copy "$ZPG_HOST" "$ZPG_PORT"' "$f" && grep -q 'zella_install_cleanup_trap' "$f" \
      && ! grep -qiE 'drop database' "$f"; then ok "$s: its old base copy is run-unique, made and dropped only as this run's own"
   else bad "$s: a fixed copy name, or a drop by name, is back"; fi
 done
