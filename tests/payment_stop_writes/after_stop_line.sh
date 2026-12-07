@@ -26,6 +26,10 @@ set -u
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}
 DB=${ZTEST_DB:-zpsw727_$$}
+# the suite makes databases named ZTEST_DB plus a suffix of up to 3 characters (_o2, _g2): a name too long for them is
+# refused here, before anything is built or dropped, never halfway through (CodeAnt on #735)
+SUFFIX_MAX=3; MAIN=$DB   # every derived name is MAIN plus one suffix, never a suffix on another derived name
+[[ "$DB" =~ ^z[a-z0-9_]{1,$((40 - SUFFIX_MAX))}$ ]] || { echo "REFUSED: ZTEST_DB is too long or not a test database name: '$DB' (z..., lower case, at most $((41 - SUFFIX_MAX)) characters: this suite adds suffixes of up to $SUFFIX_MAX)" >&2; exit 1; }
 . "$REPO/tests/lib/isolated_guard.sh"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB" || exit 1
 P=(psql -X -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1)
 F="$REPO/sql/zella_payment_stop_writes.sql"; RB="$REPO/sql/rollback/zella_payment_stop_writes_rollback.sql"
@@ -79,7 +83,7 @@ X=$(fp); XL=$(q "$LIST")
 q "delete from public.payment_stop_tables where table_name = 'customers'" > /dev/null
 
 # the other order: this file makes the list, then #727 adds its row; rolled back newest first
-O=${DB}_o; fresh "$O"
+O=${MAIN}_o; fresh "$O"
 [ -n "$(err "$LS")" ] && { bad "live switches on production's"; finish; }
 r=$(chain $PRE); [ -z "$r" ] || { bad "prerequisites (other order): $r"; finish; }
 B0=$(fp)
@@ -89,7 +93,7 @@ B0=$(fp)
   && ok "newest first (#727's rollback, then this file's): the list goes once empty, the structure exactly as before both" || bad "other order undo: has=$(q "$HAS")"
 
 # out of order: this file makes the list, #727 adds its row, this file is rolled back first
-O2=${DB}_o2; fresh "$O2"
+O2=${MAIN}_o2; fresh "$O2"
 r=$(chain zella_live_switches $PRE); [ -z "$r" ] || { bad "prerequisites (out of order): $r"; finish; }
 B2=$(fp)
 [ -z "$(err "$F")" ] && [ -z "$(err "$SL")" ] || bad "out of order apply"
@@ -99,7 +103,7 @@ B2=$(fp)
   && ok "then #727's rollback drops the list it now owns: the structure exactly as before both, no empty list left" || bad "out of order, then #727's rollback: has=$(q "$HAS")"
 
 # locks (SCL-4): a writer holds calls (a guarded table, on the voice path) for 8 seconds
-W=${DB}_w; fresh "$W"
+W=${MAIN}_w; fresh "$W"
 r=$(chain zella_live_switches $PRE); [ -z "$r" ] || { bad "prerequisites (lock case): $r"; finish; }
 hold() { "${P[@]}" -d "$DB" -c "begin" -c "$1" -c "select pg_sleep(8)" -c "commit" > /dev/null 2>&1 &
   for _ in $(seq 1 50); do [ "$(q "select count(*) from pg_stat_activity where datname = current_database() and query = 'select pg_sleep(8)'")" -gt 0 ] && return 0; sleep 0.1; done; return 1; }
@@ -118,7 +122,7 @@ wait
 [ -z "$(rb "$RB")" ] && [ "$(fp)" = "$W0" ] && ok "when quiet, the rollback then runs, exactly" || bad "rollback when quiet"
 
 # #726's merge ledger applied: its table is decided (not guarded), and only this file's row for it goes with the rollback
-G=${DB}_g; fresh "$G"
+G=${MAIN}_g; fresh "$G"
 r=$(chain zella_merge_ledger zella_live_switches $PRE); [ -z "$r" ] || { bad "prerequisites (ledger): $r"; finish; }
 G0=$(fp)
 [ -z "$(err "$F")" ] && [ "$(q "select guarded || ':' || why from public.payment_stop_tables where table_name = 'zella_customer_merges'")" = "false:written by the server, or a record of another write" ] \
@@ -127,7 +131,7 @@ G0=$(fp)
 [ -z "$(rb "$RB")" ] && [ "$(fp)" = "$G0" ] && ok "and its rollback restores the structure exactly" || bad "ledger rollback: $(rb "$RB")"
 # the ledger applied after this file: running the file again lists its table
 [ -z "$(rb "$RB")" ] || true
-L2=${DB}_g2; fresh "$L2"
+L2=${MAIN}_g2; fresh "$L2"
 r=$(chain zella_live_switches $PRE); [ -z "$r" ] || { bad "prerequisites (ledger after): $r"; finish; }
 [ -z "$(err "$F")" ] && [ "$(q "select count(*) from public.payment_stop_tables where table_name = 'zella_customer_merges'")" = 0 ] \
   && [ -z "$(err "$REPO/sql/zella_merge_ledger.sql")" ] && [ -z "$(err "$F")" ] \
