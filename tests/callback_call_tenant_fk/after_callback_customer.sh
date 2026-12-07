@@ -8,6 +8,10 @@
 #     (tests/security/callback_call_link_test.sql: B's callback can't be saved with A's call) fails before and passes
 #     after; tests/tenant_isolation/proof_test.sql shows F-01 fixed and every other finding exactly as before; #725's
 #     behavior file still passes; the rollback restores the structure exactly, twice; the file applies again;
+#   - locks (backend review of #737): with a reader holding calls for 13 s, the rollback never queues behind it (it
+#     takes calls and callbacks together with NOWAIT, retried every 0.1 s for 10 s, holding nothing while it waits), so
+#     voice-path reads of calls and callbacks during it finish at once; it then refuses (LOCK_BUSY), changing nothing;
+#     when quiet it is exact;
 #   - on the other versions it can meet, built from main's files in the earlier orders: contact window with #725
 #     (3a3e563f), tool policy with #725 (9285ad0b), and both (8786da22): the file applies, the function is unchanged, F-01's
 #     proof passes, and the rollback is exact.
@@ -61,6 +65,21 @@ DB=$MAIN; "${P[@]}" -d postgres -c "drop database if exists \"$C\" with (force)"
 [ -z "$(rb)" ] && [ "$(fp)" = "$B" ] && [ "$(q "$CC")" = da0bf254 ] && ok "the rollback restores the structure exactly" || bad "rollback: $(rb)"
 [ -z "$(rb)" ] && [ "$(fp)" = "$B" ] && ok "the rollback runs twice" || bad "second rollback"
 [ -z "$(err "$F")" ] && [ "$(fp)" = "$A" ] && ok "applies again after the rollback, same state" || bad "re-apply"
+# locks: a reader holds calls for 13 s; the rollback is timed in the background while voice reads run
+"${P[@]}" -d "$DB" -c "begin" -c "select count(*) from public.calls" -c "select pg_sleep(13)" -c "commit" > /dev/null 2>&1 & hp=$!
+for _ in $(seq 1 50); do [ "$(q "select count(*) from pg_stat_activity where datname = current_database() and query = 'select pg_sleep(13)'")" -gt 0 ] && break; sleep 0.1; done
+RBO=$(mktemp); ( t0=$(date +%s%N); e=$(rb); echo "$e|$(( ($(date +%s%N) - t0) / 1000000 ))" > "$RBO" ) & rp=$!
+sleep 1; VMAX=0
+for _ in 1 2 3 4 5; do
+  t0=$(date +%s%N); "${P[@]}" -d "$DB" -c "set statement_timeout = '2s'" -c "select (select count(*) from public.calls) + (select count(*) from public.callbacks)" > /dev/null 2>&1 || VMAX=99999
+  v=$(( ($(date +%s%N) - t0) / 1000000 )); [ "$v" -gt "$VMAX" ] && VMAX=$v; sleep 0.5
+done
+wait $rp; IFS='|' read -r E MS < "$RBO"; rm -f "$RBO"; wait $hp
+[ "$E" = LOCK_BUSY ] && [ "$MS" -lt 13000 ] && [ "$VMAX" -lt 300 ] && [ "$(fp)" = "$A" ] \
+  && ok "with a reader holding calls, the rollback refuses (LOCK_BUSY) in ${MS} ms, nothing changed, and voice reads of calls and callbacks during it took at most ${VMAX} ms" \
+  || bad "rollback under a reader: [$E] ${MS} ms, voice reads up to ${VMAX} ms"
+[ -z "$(rb)" ] && [ "$(fp)" = "$B" ] && ok "when quiet, the rollback is exact" || bad "rollback when quiet: $(rb)"
+[ -z "$(err "$F")" ] && [ "$(fp)" = "$A" ] || bad "re-apply after the lock case"
 
 # the other versions it can meet, built from main's files in the earlier orders (the same md5s #731 and #733 give)
 n=0; MSO="zella_admin_access_safety zella_live_switches zella_customer_timezone zella_reminder_times zella_usage_month"

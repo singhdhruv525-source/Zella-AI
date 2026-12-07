@@ -47,8 +47,10 @@ begin
     null, null, 'cf000000-0000-0000-0000-0000000000a1', null, 'system', null);
   assert (select call_id from public.callbacks where id = v_a) = 'cf000000-0000-0000-0000-0000000000a1', 'A''s callback keeps A''s call';
   -- a callback with no call still works
+  -- from staff, so a later request for this number reaches its live callback (since #725 a request with no call that
+  -- staff didn't enter stays a callback of its own)
   v_none := public.zella_create_callback('cf000000-0000-0000-0000-00000000000b', '+15555550121', 'requested', 'normal', 'B with no call',
-    null, null, null, null, 'system', null);
+    null, null, null, null, 'staff', null);
   assert (select call_id is null from public.callbacks where id = v_none), 'a callback with no call is created';
   -- B's own call on B's callback works
   v_b := public.zella_create_callback('cf000000-0000-0000-0000-00000000000b', '+15555550103', 'requested', 'normal', 'B with its own call',
@@ -64,10 +66,28 @@ begin
     'the reused open callback keeps its call';
 end $$;
 
--- the ON CONFLICT DO UPDATE branch: B's existing open callback (no call yet) and A's call id is refused, and the row is unchanged
+-- the ON CONFLICT DO UPDATE branch: B's existing open callback (no call yet) and A's call id is refused, and the row is
+-- unchanged. Both requests come from staff, so this request's key is that callback's: the same request with no call
+-- merges into it (checked, then undone), so the one with A's call is the conflict path, refused by the guard
+do $$
+declare v_live uuid := (select id from public.callbacks where business_id = 'cf000000-0000-0000-0000-00000000000b' and contact_number = '+15555550121');
+  v uuid;
+begin
+  begin
+    v := public.zella_create_callback('cf000000-0000-0000-0000-00000000000b', '+15555550121', 'requested', 'normal', 'probe', null, null, null, null, 'staff', null);
+    assert v = v_live, 'the staff request for +15555550121 reaches B''s live callback (the ON CONFLICT path)';
+    raise exception using errcode = 'P0001', message = 'ZELLA_PROBE_UNDO';
+  exception when raise_exception then
+    if sqlerrm <> 'ZELLA_PROBE_UNDO' then raise; end if;
+  end;
+end $$;
 select pg_temp.expect_mismatch($q$select public.zella_create_callback('cf000000-0000-0000-0000-00000000000b', '+15555550121', 'requested',
-  'normal', 'upsert with A''s call', null, null, 'cf000000-0000-0000-0000-0000000000a1', null, 'system', null)$q$,
+  'normal', 'upsert with A''s call', null, null, 'cf000000-0000-0000-0000-0000000000a1', null, 'staff', null)$q$,
   'create_callback upsert of B''s open callback with A''s call');
+do $$ begin
+  assert (select call_id is null and summary = 'B with no call' from public.callbacks
+           where business_id = 'cf000000-0000-0000-0000-00000000000b' and contact_number = '+15555550121'), 'B''s open callback is unchanged';
+end $$;
 -- direct updates: moving a call link or a business across the boundary
 select pg_temp.expect_mismatch($q$update public.callbacks set call_id = 'cf000000-0000-0000-0000-0000000000a1'
   where business_id = 'cf000000-0000-0000-0000-00000000000b' and contact_number = '+15555550121'$q$, 'direct update of B''s call link to A''s call');

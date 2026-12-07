@@ -21,7 +21,10 @@ ok() { echo "PASS $*"; passes=$((passes + 1)); }; bad() { echo "FAIL $*"; fails=
 rollback() { "$REPO/sql/rollback/run.sh" "$RB" -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d "$DB" -q; }
 fp() { "${P[@]}" -f "$REPO/sql/live/fingerprint.sql" | md5sum | cut -c1-32; }
 err() { sed -nE 's/^.*ERROR: +([A-Z_]+):.*/\1/p' | head -1; }
-build() { "$REPO/tests/lib/build_live.sh" "$DB" --until zella_callback_call_tenant_fk > /dev/null || { echo "FAIL build"; exit 1; }; }
+# production's state before #678: the same with main's sql/MANIFEST and with #729's (which lists #678, #725 and #727),
+# so main's earlier files apply in their own order below; after_callback_customer.sh covers #725's versions
+build() { "$REPO/tests/lib/build_live.sh" "$DB" --until zella_message_caller_match > /dev/null || { echo "FAIL build"; exit 1; }; }
+cbmd5() { "${P[@]}" -c "select md5(pg_get_functiondef($CB))"; }
 CB="'public.zella_create_callback(uuid,text,text,text,text,timestamp with time zone,uuid,uuid,uuid,text,text)'::regprocedure"
 # the read only pre-apply check of docs/admin/DEPLOY_ORDER.md, "Callback call links", taken from the doc itself
 CHECK=$(awk '/^ *<!-- callback-call-links-check -->$/ {f = 1; next} f && /^ *```sql$/ {g = 1; next} g && /^ *```$/ {exit} g' "$REPO/docs/admin/DEPLOY_ORDER.md")
@@ -118,17 +121,17 @@ done
 for f in zella_customer_timezone zella_reminder_times zella_usage_month zella_admin_access_safety zella_live_switches zella_contact_window; do
   "${P[@]}" -f "$REPO/sql/$f.sql" > /dev/null 2>&1 || { bad "apply sql/$f.sql"; break; }
 done
-"${P[@]}" -f "$F" > /dev/null 2>&1 && "${P[@]}" -f "$T" > /dev/null 2>&1 && rollback > /dev/null 2>&1 \
-  && ok "applies, passes and rolls back on sql/zella_contact_window.sql's zella_create_callback ($("${P[@]}" -c "select md5(pg_get_functiondef($CB))"))" || bad "on contact window"
+[ "$(cbmd5)" = d64861c5e50e9318f02336baebd4c7e8 ] && "${P[@]}" -f "$F" > /dev/null 2>&1 && "${P[@]}" -f "$T" > /dev/null 2>&1 && rollback > /dev/null 2>&1 \
+  && ok "applies, passes and rolls back on sql/zella_contact_window.sql's zella_create_callback (d64861c5)" || bad "on contact window ($(cbmd5))"
 "${P[@]}" -f "$REPO/sql/zella_tool_policy_shared.sql" > /dev/null 2>&1 || bad "apply sql/zella_tool_policy_shared.sql"
-"${P[@]}" -f "$F" > /dev/null 2>&1 && "${P[@]}" -f "$T" > /dev/null 2>&1 \
-  && ok "applies and passes on sql/zella_tool_policy_shared.sql's zella_create_callback ($("${P[@]}" -c "select md5(pg_get_functiondef($CB))"))" || bad "on tool policy shared"
+[ "$(cbmd5)" = dc595ffe39f620c988125a160e835403 ] && "${P[@]}" -f "$F" > /dev/null 2>&1 && "${P[@]}" -f "$T" > /dev/null 2>&1 \
+  && ok "applies and passes on sql/zella_tool_policy_shared.sql's zella_create_callback over contact window's (dc595ffe)" || bad "on tool policy shared ($(cbmd5))"
 build
 "${P[@]}" -f "$REPO/sql/zella_tool_policy_shared.sql" > /dev/null 2>&1 || bad "apply sql/zella_tool_policy_shared.sql on production"
-"${P[@]}" -f "$F" > /dev/null 2>&1 && "${P[@]}" -f "$T" > /dev/null 2>&1 \
-  && ok "applies and passes on sql/zella_tool_policy_shared.sql over production's ($("${P[@]}" -c "select md5(pg_get_functiondef($CB))"))" || bad "on tool policy shared over production"
+[ "$(cbmd5)" = 0e45263acc10c0b8fbbee012f15d9f5f ] && "${P[@]}" -f "$F" > /dev/null 2>&1 && "${P[@]}" -f "$T" > /dev/null 2>&1 \
+  && ok "applies and passes on sql/zella_tool_policy_shared.sql over production's (0e45263a)" || bad "on tool policy shared over production ($(cbmd5))"
 build
-"${P[@]}" -f "$F" > /dev/null 2>&1 && "${P[@]}" -f "$REPO/sql/zella_tool_policy_shared.sql" > /dev/null 2>&1 && "${P[@]}" -f "$T" > /dev/null 2>&1 \
-  && ok "sql/zella_tool_policy_shared.sql still applies after this file, and the test passes" || bad "tool policy shared after this file"
+"${P[@]}" -f "$F" > /dev/null 2>&1 && "${P[@]}" -f "$REPO/sql/zella_tool_policy_shared.sql" > /dev/null 2>&1 && [ "$(cbmd5)" = 0e45263acc10c0b8fbbee012f15d9f5f ] && "${P[@]}" -f "$T" > /dev/null 2>&1 \
+  && ok "sql/zella_tool_policy_shared.sql still applies after this file (0e45263a), and the test passes" || bad "tool policy shared after this file"
 
 echo; echo "$passes passed, $fails failed"; [ $fails = 0 ]

@@ -3,7 +3,8 @@
 -- and the unique index calls_business_id_id_key, which production did not have. No rows are changed. After it, a callback
 -- can again be linked to another business's call (the F-01 gap is back).
 -- Refuses (ROLLBACK_DRIFT) and changes nothing when one of them differs from what the file adds, or when something
--- added later depends on calls_business_id_id_key. Safe to run twice. Run with sql/rollback/run.sh, with the owner's
+-- added later depends on calls_business_id_id_key. Takes calls and callbacks without waiting (NOWAIT, retried for up to
+-- 10 s); if they stay busy it stops with LOCK_BUSY, changing nothing. Safe to run twice. Run with sql/rollback/run.sh, with the owner's
 -- approval (NN-4).
 begin;
 -- one schema change at a time (docs/admin/DEPLOY_ORDER.md, "One schema change at a time"): read committed, then the
@@ -16,6 +17,28 @@ end $$;
 select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
 -- the definitions below are compared as Postgres prints them with this search path
 set local search_path = public, pg_catalog;
+
+-- calls and callbacks locked (access exclusive: the drops below need it) before anything is checked or dropped, taken
+-- together and never waited for (NOWAIT in a subtransaction, which lets go of a partial lock; retried every 0.1 s for up
+-- to 10 s, holding nothing in between), so the rollback never queues behind a reader and never holds the voice path's
+-- reads of calls and callbacks behind it; if they stay busy it stops with LOCK_BUSY and changes nothing (backend review
+-- of #737; SCL-4, AI-12)
+do $$
+declare i integer := 0;
+begin
+  loop
+    begin
+      lock table public.calls, public.callbacks in access exclusive mode nowait;
+      exit;
+    exception when lock_not_available then
+      i := i + 1;
+      if i >= 100 then
+        raise exception 'LOCK_BUSY: calls or callbacks stayed busy for 10 seconds. Nothing was changed; run this rollback again, outside busy calling hours.';
+      end if;
+      perform pg_sleep(0.1);
+    end;
+  end loop;
+end $$;
 
 do $$ begin
   if exists (select 1 from pg_indexes where schemaname = 'public' and indexname = 'calls_business_id_id_key'
