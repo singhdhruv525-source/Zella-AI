@@ -1039,10 +1039,10 @@ most often needed:
   `claude/glass-embedded-checkout` (`web/src/billing/GlassCheckout.jsx`, `billing-api`,
   `sql/zella_stripe_embedded_checkout.sql`).
 
-- **Call routing conflict, "refuse and alert" (owner, 27 Nov 2026; `docs/ARCHITECTURE.md` §23.1e, REQ-VOX-ISO-06,
+- **Call routing conflict, "refuse and alert" (owner, 27 Nov 2026; `docs/ARCHITECTURE.md` §23.1d, REQ-VOX-ISO-06,
   D-52):** a call whose number and Vapi phone ID point to different businesses goes to neither, is treated as a call
   for an unknown number with a neutral message, loads nothing about either business, and alerts Zella Voice admins.
-- **No card or bank details (owner, 27 Nov 2026; §23.1e, REQ-VOX-14, `AI-25`):** a platform rule businesses can't
+- **No card or bank details (owner, 27 Nov 2026; §23.1d, REQ-VOX-14, `AI-25`):** a platform rule businesses can't
   override: the receptionist never asks for, reads back or records card numbers, security codes or bank details, and
   stops a caller who starts to give them (secure payment link or a staff follow up).
 - **Business email address (owner, 27 Nov 2026; `docs/ARCHITECTURE.md` §14.4 and §23.1d, REQ-BEM-01 to REQ-BEM-26):**
