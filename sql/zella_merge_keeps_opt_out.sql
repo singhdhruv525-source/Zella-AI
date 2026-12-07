@@ -95,7 +95,10 @@
 --   time, the guard included, parses it with zella_evidence_time (from sql/zella_consent_tie_opt_out.sql; NULL for a
 --   bad value, never an error). customers.metadata's merged_into, which members can also write (the table grants them
 --   update), is read everywhere here through zella_evidence_uuid (from the same file): anything but an id means not
---   merged for that step, never an error (ruling on #728).
+--   merged for that step, never an error (ruling on #728). Both merged_into and merged_at are reserved to the merge
+--   (ruling on #728, option A): the trigger zella_customer_merge_keys keeps them on every other update, strips them on
+--   insert and refuses to archive or unarchive a merged-away record (CUSTOMER_MERGED); the merge marks its own write
+--   with the transaction-local setting zella.customer_merge (the dropped record's id). Grants are unchanged.
 -- NEEDS: sql/zella_consent_tie_opt_out.sql first (zella_consent_latest, zella_evidence_time and zella_evidence_uuid); before it, VERSION_MISMATCH naming it.
 -- VERSION GUARD (DB-3; main's versions only, conduct 20): zella_merge_customers production's (08ab5747), edited by exact
 --   text and checked against its result; anything else VERSION_MISMATCH, nothing changes. Original archived. The
@@ -122,7 +125,7 @@ do $$
 declare
   s constant text := 'public.zella_merge_customers(uuid,uuid,uuid)';
   v_from constant text := '08ab5747bb24046eb2e7af03bd623a72';
-  v_to constant text := '4ba1ba15666eb6bd4c78695dbf4a5665';
+  v_to constant text := '4ea1b1c8e84614c25bd379e12b65d4f2';
   o1 constant text := $o$declare k public.customers; d public.customers; t record; v_moved integer := 0; v_skipped text[] := '{}'; v_n integer;$o$;
   n1 constant text := $n$declare k public.customers; d public.customers; t record; v_moved integer := 0; v_skipped text[] := '{}'; v_n integer; v_outs jsonb; v_kp text; v_km text; v_at timestamptz; v_cm jsonb; v_ck jsonb; v_cd jsonb; v_cs jsonb; v_cc jsonb;$n$;
   o3 constant text := $o$  select * into d from public.customers where id = p_drop and business_id = p_business_id for update;$o$;
@@ -152,8 +155,12 @@ declare
           -- number or address), and the opt-outs it
           -- carried; ids only, never a phone number, an address or a message (PRV-7)
           || jsonb_build_object('consent_moved_marked', v_cm, 'consent_kept_marked', v_ck, 'consent_detail_marked', v_cd, 'consent_shared_marked', v_cs, 'consent_carried', v_cc));$n$;
-  o7 constant text := $o$jsonb_build_object('merged_into', p_keep, 'merged_at', now())$o$;
-  n7 constant text := $n$jsonb_build_object('merged_into', p_keep, 'merged_at', v_at)$n$;   -- zella_merge_keeps_opt_out: the one merge time (option B)
+  o7 constant text := $o$  update public.customers set status = 'archived', phone = null, email = null, notes = null, metadata = coalesce(metadata, '{}'::jsonb) || jsonb_build_object('merged_into', p_keep, 'merged_at', now()), updated_at = now() where id = p_drop;$o$;
+  n7 constant text := $n$  -- zella_merge_keeps_opt_out: merged_into and merged_at are reserved (ruling on #728, option A); only this write may set
+  -- them, marked by a transaction-local setting the customer key trigger reads, cleared right after
+  perform pg_catalog.set_config('zella.customer_merge', p_drop::text, true);
+  update public.customers set status = 'archived', phone = null, email = null, notes = null, metadata = coalesce(metadata, '{}'::jsonb) || jsonb_build_object('merged_into', p_keep, 'merged_at', v_at), updated_at = now() where id = p_drop;   -- the one merge time (option B)
+  perform pg_catalog.set_config('zella.customer_merge', '', true);$n$;
   o2 constant text := $o$  update public.contact_consents set customer_id = p_keep, evidence = coalesce(evidence, '{}'::jsonb) || jsonb_build_object('merged_from', p_drop)
    where business_id = p_business_id and customer_id = p_drop;$o$;
   n2 constant text := $n$  v_at := clock_timestamp();   -- zella_merge_keeps_opt_out: the merge time (CodeAnt P2 on #728, owner ruling, option B)
@@ -267,9 +274,13 @@ do $$ begin
       and md5(pg_get_functiondef(to_regprocedure('public.zella_merged_flag_carry()'))) <> '99432d37e2b25b383033656bdda27f9d')
      or exists (select 1 from pg_trigger where tgrelid = 'public.contact_consents'::regclass and tgname = 'zella_consent_customer_guard'
                   and pg_get_triggerdef(oid) <> 'CREATE TRIGGER zella_consent_customer_guard BEFORE INSERT OR UPDATE OF customer_id ON public.contact_consents FOR EACH ROW EXECUTE FUNCTION zella_consent_customer_guard()')
+     or (to_regprocedure('public.zella_customer_merge_keys()') is not null
+      and md5(pg_get_functiondef(to_regprocedure('public.zella_customer_merge_keys()'))) <> 'ac1d5e652732dbe58af713546161b17c')
+     or exists (select 1 from pg_trigger where tgrelid = 'public.customers'::regclass and tgname = 'zella_customer_merge_keys'
+                  and pg_get_triggerdef(oid) <> 'CREATE TRIGGER zella_customer_merge_keys BEFORE INSERT OR UPDATE ON public.customers FOR EACH ROW EXECUTE FUNCTION zella_customer_merge_keys()')
      or exists (select 1 from pg_trigger where tgrelid = 'public.customers'::regclass and tgname = 'zella_merged_flag_carry'
                   and pg_get_triggerdef(oid) <> 'CREATE TRIGGER zella_merged_flag_carry AFTER UPDATE OF do_not_contact, do_not_sms, do_not_call, do_not_email ON public.customers FOR EACH ROW EXECUTE FUNCTION zella_merged_flag_carry()') then
-    raise exception 'VERSION_MISMATCH: zella_customer_resolve_merged, zella_customer_lock_final, zella_consent_customer_guard or zella_merged_flag_carry is not this file''s';
+    raise exception 'VERSION_MISMATCH: zella_customer_resolve_merged, zella_customer_lock_final, zella_consent_customer_guard, zella_merged_flag_carry or zella_customer_merge_keys is not this file''s';
   end if;
 end $$;
 -- one place that follows a merged-away customer to the one it was merged into, to the end of the chain, within the
@@ -782,4 +793,38 @@ revoke all on function public.zella_merged_flag_carry() from public, anon, authe
 drop trigger if exists zella_merged_flag_carry on public.customers;
 create trigger zella_merged_flag_carry after update of do_not_contact, do_not_sms, do_not_call, do_not_email on public.customers
   for each row execute function public.zella_merged_flag_carry();
+
+-- merged_into and merged_at on customers.metadata are reserved (ruling on #728, option A; NN-8, TEN-3): only the
+-- merge writes them. Members can write customers directly (the table grants them update; a wider follow-up), and
+-- update_customer replaces metadata whole. So on every other write this trigger keeps both keys as they were (an
+-- update) or strips them (an insert), whatever else the write changes, and refuses to move a record that carries a
+-- merged_into into or out of 'archived' (CUSTOMER_MERGED, a stable code; nothing changes). An erase keeps them too:
+-- they are not personal data and they keep the merge chain whole. The merge's own write is marked by the
+-- transaction-local setting zella.customer_merge (the dropped record's id), which only zella_merge_customers sets,
+-- right before that update, and clears right after; no client can set a custom setting. Server only
+create or replace function public.zella_customer_merge_keys() returns trigger
+language plpgsql security definer set search_path = '' as $f$
+declare v_keys jsonb;
+begin
+  if tg_op = 'UPDATE' and current_setting('zella.customer_merge', true) = old.id::text then return new; end if;
+  if tg_op = 'INSERT' then
+    if jsonb_typeof(new.metadata) = 'object' then new.metadata := new.metadata - array['merged_into', 'merged_at']; end if;
+    return new;
+  end if;
+  v_keys := case when jsonb_typeof(old.metadata) = 'object'
+                 then jsonb_strip_nulls(jsonb_build_object('merged_into', old.metadata -> 'merged_into', 'merged_at', old.metadata -> 'merged_at')) else '{}'::jsonb end;
+  if v_keys = '{}'::jsonb then
+    if jsonb_typeof(new.metadata) = 'object' then new.metadata := new.metadata - array['merged_into', 'merged_at']; end if;
+  else
+    new.metadata := (case when jsonb_typeof(new.metadata) = 'object' then new.metadata else '{}'::jsonb end) - array['merged_into', 'merged_at'] || v_keys;
+    if v_keys ? 'merged_into' and (old.status = 'archived') is distinct from (new.status = 'archived') then
+      raise exception 'CUSTOMER_MERGED';
+    end if;
+  end if;
+  return new;
+end $f$;
+revoke all on function public.zella_customer_merge_keys() from public, anon, authenticated, service_role;
+drop trigger if exists zella_customer_merge_keys on public.customers;
+create trigger zella_customer_merge_keys before insert or update on public.customers
+  for each row execute function public.zella_customer_merge_keys();
 commit;

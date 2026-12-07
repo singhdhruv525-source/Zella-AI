@@ -8,6 +8,14 @@ begin
   if p_ok is not true then raise exception 'FAILED: %', p_name; end if;
   return 'PASS ' || p_name;
 end $$;
+-- a hand-built merge chain for a fixture: merged_into is reserved (only the merge writes it, ruling on #728, option A),
+-- so a fixture writes it the way the merge does, through its transaction-local marker
+create function pg_temp.chain(p_cust uuid, p_into uuid) returns void language plpgsql as $$
+begin
+  perform set_config('zella.customer_merge', p_cust::text, true);
+  update public.customers set status = 'archived', metadata = coalesce(metadata, '{}'::jsonb) || jsonb_build_object('merged_into', p_into) where id = p_cust;
+  perform set_config('zella.customer_merge', '', true);
+end $$;
 insert into public.businesses (id, name, timezone, is_active, onboarding_status) values
   ('0e500000-0000-0000-0000-0000000000a1', 'Merge A', 'UTC', true, 'active'),
   ('0e500000-0000-0000-0000-0000000000a2', 'Merge B', 'UTC', true, 'active');
@@ -138,20 +146,22 @@ select pg_temp.check(not pg_temp.can('0e500000-0000-0000-0000-000000000b01', 'sm
 -- 9. a consent for a record merged away along a chain of any length lands on the end of the chain, never on an
 --    archived record (CodeAnt P2 on #728): a chain of 12 merges; and a cycle (only possible by hand) is refused with a
 --    stable code, nothing written
-insert into public.customers (id, business_id, first_name, status, metadata)
-select ('0e500000-0000-0000-0000-0000000c' || lpad(i::text, 4, '0'))::uuid, '0e500000-0000-0000-0000-0000000000a1', 'Chain ' || i,
-       case when i < 13 then 'archived' else 'active' end,
-       case when i < 13 then jsonb_build_object('merged_into', ('0e500000-0000-0000-0000-0000000c' || lpad((i + 1)::text, 4, '0'))) else '{}'::jsonb end
+insert into public.customers (id, business_id, first_name, status)
+select ('0e500000-0000-0000-0000-0000000c' || lpad(i::text, 4, '0'))::uuid, '0e500000-0000-0000-0000-0000000000a1', 'Chain ' || i, 'active'
   from generate_series(1, 13) i;
+select pg_temp.chain(('0e500000-0000-0000-0000-0000000c' || lpad(i::text, 4, '0'))::uuid, ('0e500000-0000-0000-0000-0000000c' || lpad((i + 1)::text, 4, '0'))::uuid)
+  from generate_series(1, 12) i;
 insert into public.contact_consents (business_id, customer_id, channel, purpose, status, source)
 values ('0e500000-0000-0000-0000-0000000000a1', '0e500000-0000-0000-0000-0000000c0001', 'sms', 'transactional', 'opted_out', 'inbound_sms_keyword');
 select pg_temp.check((select count(*) = 1 from public.contact_consents where customer_id = '0e500000-0000-0000-0000-0000000c0013')
                      and not exists (select 1 from public.contact_consents c join public.customers x on x.id = c.customer_id
                                       where x.id::text like '0e500000-0000-0000-0000-0000000c%' and x.status = 'archived'),
                      'a STOP for the start of a chain of 12 merges lands on the customer at its end, never on an archived record');
-insert into public.customers (id, business_id, first_name, status, metadata) values
-  ('0e500000-0000-0000-0000-0000000d0001', '0e500000-0000-0000-0000-0000000000a1', 'Loop A', 'archived', '{"merged_into": "0e500000-0000-0000-0000-0000000d0002"}'),
-  ('0e500000-0000-0000-0000-0000000d0002', '0e500000-0000-0000-0000-0000000000a1', 'Loop B', 'archived', '{"merged_into": "0e500000-0000-0000-0000-0000000d0001"}');
+insert into public.customers (id, business_id, first_name) values
+  ('0e500000-0000-0000-0000-0000000d0001', '0e500000-0000-0000-0000-0000000000a1', 'Loop A'),
+  ('0e500000-0000-0000-0000-0000000d0002', '0e500000-0000-0000-0000-0000000000a1', 'Loop B');
+select pg_temp.chain('0e500000-0000-0000-0000-0000000d0001', '0e500000-0000-0000-0000-0000000d0002'),
+       pg_temp.chain('0e500000-0000-0000-0000-0000000d0002', '0e500000-0000-0000-0000-0000000d0001');
 create function pg_temp.try_insert() returns text language plpgsql as $$
 begin
   insert into public.contact_consents (business_id, customer_id, channel, purpose, status, source)
@@ -396,12 +406,20 @@ select public.zella_handle_inbound_sms_keyword('0e500000-0000-0000-0000-00000000
 select pg_temp.check((select count(*) = 2 from public.contact_consents where customer_id = '0e500000-0000-0000-0000-000000001901' and source = 'inbound_sms_keyword' and status = 'opted_out')
                      and (select do_not_sms from public.customers where id = '0e500000-0000-0000-0000-000000001901'),
                      'after a member planted merged_at "x", the server STOP still records both opt-outs and sets do_not_sms (NN-8)');
+-- a value already stored (from before this file, or a bad server write): written as the merge writes, the one path
+-- the customer key trigger lets through (ruling on #728, option A), so these cases still prove the readers are safe
+create function pg_temp.stored(p_cust uuid, p_sql text) returns void language plpgsql as $$
+begin
+  perform set_config('zella.customer_merge', p_cust::text, true);
+  execute p_sql;
+  perform set_config('zella.customer_merge', '', true);
+end $$;
 -- 20. a bad merge time already stored (a row from before this file, or written around the guard) never breaks a write
 --     or a read: every reader and the guard parse it with zella_evidence_time, which gives NULL for anything that is not
 --     an ISO time with its offset, and never throws. That row then counts as an ordinary row
 update public.contact_consents set evidence = coalesce(evidence, '{}'::jsonb) || '{"merged_at": "x", "carried_by_merge": "x"}'::jsonb
  where id = (select id from planted19);
-update public.customers set metadata = coalesce(metadata, '{}'::jsonb) || '{"merged_at": "not a time"}'::jsonb where id = '0e500000-0000-0000-0000-000000001901';
+select pg_temp.stored('0e500000-0000-0000-0000-000000001901', $q$update public.customers set metadata = coalesce(metadata, '{}'::jsonb) || '{"merged_at": "not a time"}'::jsonb where id = '0e500000-0000-0000-0000-000000001901'$q$);
 select pg_temp.check(public.zella_consent_latest('0e500000-0000-0000-0000-0000000000a1', '0e500000-0000-0000-0000-000000001901', public.zella_digits('+15555550861'), null, 'sms', 'transactional') = 'opted_out'
                      and not pg_temp.can('0e500000-0000-0000-0000-000000001901', 'sms'),
                      'consent reads (zella_consent_latest, zella_can_contact) with a bad stored merged_at do not error and still read the opt-out');
@@ -438,11 +456,10 @@ select pg_temp.check((select count(*) = 1 from public.contact_consents where cus
                      and (select not (evidence ? 'carried_by_merge') from public.contact_consents where id = (select id from planted22))
                      and coalesce(current_setting('zella.consent_merge', true), '') = '',
                      'the merge''s carried opt-out keeps carried_by_merge; the merge clears its signal, so a member''s insert after it in the same transaction is stripped');
--- 23. reserved customer-metadata keys, the same class (ruling on #728; NN-8, SEC-13): members can write
---     customers.metadata (the table grants them update and row security checks membership only), so a STAFF member can
---     plant merged_into "x" on an archived record. Its merge chain read cast that to uuid, so every consent write for
---     that customer failed, a STOP included. Now zella_evidence_uuid reads it: a bad value means "not merged" for that
---     step, never an error
+-- 23. a bad merged_into on customers.metadata, the same class (ruling on #728; NN-8, SEC-13): one already stored on an
+--     archived record (before this file, members could write it: the table grants them update). The merge chain read
+--     cast it to uuid, so every consent write for that customer failed, a STOP included. Now zella_evidence_uuid reads
+--     it: a bad value means "not merged" for that step, never an error (case 25: a member can no longer write it)
 create function pg_temp.member_write(p_user uuid, p_sql text) returns void language plpgsql as $$
 begin
   perform set_config('request.jwt.claims', json_build_object('sub', p_user, 'role', 'authenticated', 'aal', 'aal2')::text, true);
@@ -455,17 +472,17 @@ insert into public.customers (id, business_id, first_name, phone) values
   ('0e500000-0000-0000-0000-000000002301', '0e500000-0000-0000-0000-0000000000a1', 'C23', '+15555550866'),
   ('0e500000-0000-0000-0000-000000002401', '0e500000-0000-0000-0000-0000000000a1', 'K24', '+15555550867'),
   ('0e500000-0000-0000-0000-000000002402', '0e500000-0000-0000-0000-0000000000a1', 'D24', '+15555550868');
-select pg_temp.member_write('0e500000-0000-0000-0000-0000000000e2',
+select pg_temp.stored('0e500000-0000-0000-0000-000000002301',
   $q$update public.customers set status = 'archived', metadata = coalesce(metadata, '{}'::jsonb) || '{"merged_into": "x", "merged_at": "x"}'::jsonb
       where id = '0e500000-0000-0000-0000-000000002301'$q$);
 select public.zella_handle_inbound_sms_keyword('0e500000-0000-0000-0000-0000000000a1', '+15555550866', 'STOP');
 select pg_temp.check((select count(*) = 2 from public.contact_consents where customer_id = '0e500000-0000-0000-0000-000000002301' and source = 'inbound_sms_keyword' and status = 'opted_out')
                      and (select do_not_sms from public.customers where id = '0e500000-0000-0000-0000-000000002301'),
-                     'after a member planted merged_into "x" on an archived record, a STOP for it still records both opt-outs and sets do_not_sms (a bad merged_into reads as not merged)');
--- 24. and a merge still works: the kept record carries a planted merged_into "x"; the merge moves the dropped record's
+                     'with a bad merged_into "x" stored on an archived record, a STOP for it still records both opt-outs and sets do_not_sms (a bad merged_into reads as not merged)');
+-- 24. and a merge still works: the kept record carries a stored merged_into "x"; the merge moves the dropped record's
 --     rows to it, and a later write with the dropped record's id follows the real merged_into to the kept one, whose
 --     bad key reads as not merged
-select pg_temp.member_write('0e500000-0000-0000-0000-0000000000e2',
+select pg_temp.stored('0e500000-0000-0000-0000-000000002401',
   $q$update public.customers set metadata = coalesce(metadata, '{}'::jsonb) || '{"merged_into": "x"}'::jsonb where id = '0e500000-0000-0000-0000-000000002401'$q$);
 select pg_temp.consent('0e500000-0000-0000-0000-000000002402', 'sms', 'opted_out', now() - interval '3 days');
 select pg_temp.merge('0e500000-0000-0000-0000-000000002401', '0e500000-0000-0000-0000-000000002402');
@@ -475,12 +492,61 @@ select pg_temp.check((select status = 'archived' from public.customers where id 
                      and not exists (select 1 from public.contact_consents where customer_id = '0e500000-0000-0000-0000-000000002402')
                      and (select count(*) = 1 from public.contact_consents where customer_id = '0e500000-0000-0000-0000-000000002401' and channel = 'call' and keyword = 'STOP')
                      and not pg_temp.can('0e500000-0000-0000-0000-000000002401', 'sms'),
-                     'a merge into a record with a planted merged_into "x" still works, and a STOP with the dropped id lands on the kept record');
+                     'a merge into a record with a stored merged_into "x" still works, and a STOP with the dropped id lands on the kept record');
 select pg_temp.check(public.zella_evidence_uuid('{"merged_into": "0e500000-0000-0000-0000-000000002401"}', 'merged_into') = '0e500000-0000-0000-0000-000000002401'
                      and public.zella_evidence_uuid('{"merged_into": "x"}', 'merged_into') is null
                      and public.zella_evidence_uuid('{"merged_into": 5}', 'merged_into') is null
                      and public.zella_evidence_uuid('"x"', 'merged_into') is null
                      and public.zella_evidence_uuid(null, 'merged_into') is null,
                      'zella_evidence_uuid reads a uuid and gives NULL, never an error, for anything else');
+-- 25. merged_into and merged_at on customers.metadata are reserved (ruling on #728, option A; NN-8, TEN-3): only the
+--     merge writes them. A member's own write (here a direct table update, which the grants allow) can't set them, nor
+--     archive or unarchive a record that carries merged_into. A member points C25 at K25, a VALID id of another customer,
+--     and archives it: the keys are not taken, so a STOP for C25's number lands on C25, not on K25
+insert into public.customers (id, business_id, first_name, phone) values
+  ('0e500000-0000-0000-0000-000000002501', '0e500000-0000-0000-0000-0000000000a1', 'C25', '+15555550869'),
+  ('0e500000-0000-0000-0000-000000002502', '0e500000-0000-0000-0000-0000000000a1', 'K25', '+15555550870'),
+  ('0e500000-0000-0000-0000-000000002601', '0e500000-0000-0000-0000-0000000000a1', 'K26', '+15555550871'),
+  ('0e500000-0000-0000-0000-000000002602', '0e500000-0000-0000-0000-0000000000a1', 'D26', '+15555550872');
+select pg_temp.member_write('0e500000-0000-0000-0000-0000000000e2',
+  $q$update public.customers set status = 'archived', metadata = coalesce(metadata, '{}'::jsonb)
+        || '{"merged_into": "0e500000-0000-0000-0000-000000002502", "merged_at": "2026-12-01T00:00:00+00:00", "note": "kept"}'::jsonb
+      where id = '0e500000-0000-0000-0000-000000002501'$q$);
+select set_config('request.jwt.claims', '', true);
+select public.zella_handle_inbound_sms_keyword('0e500000-0000-0000-0000-0000000000a1', '+15555550869', 'STOP');
+select pg_temp.check((select not (metadata ? 'merged_into') and not (metadata ? 'merged_at') and metadata ->> 'note' = 'kept' from public.customers where id = '0e500000-0000-0000-0000-000000002501')
+                     and (select count(*) = 2 from public.contact_consents where customer_id = '0e500000-0000-0000-0000-000000002501' and source = 'inbound_sms_keyword')
+                     and not exists (select 1 from public.contact_consents where customer_id = '0e500000-0000-0000-0000-000000002502'),
+                     'a member can''t point a record at another customer (merged_into, merged_at not taken, other metadata kept): the STOP lands on the real customer');
+-- 26. a real merge still sets both keys; update_customer with a metadata that leaves them out keeps them; a member
+--     can't unarchive the merged-away record (CUSTOMER_MERGED, nothing changes)
+select pg_temp.merge('0e500000-0000-0000-0000-000000002601', '0e500000-0000-0000-0000-000000002602');
+select set_config('request.jwt.claims', '', true);
+select pg_temp.check((select status = 'archived' and public.zella_evidence_uuid(metadata, 'merged_into') = '0e500000-0000-0000-0000-000000002601'
+                             and public.zella_evidence_time(metadata, 'merged_at') is not null from public.customers where id = '0e500000-0000-0000-0000-000000002602'),
+                     'a real merge still sets merged_into and merged_at on the dropped record');
+create temp table keys26 as select metadata -> 'merged_into' mi, metadata -> 'merged_at' ma from public.customers where id = '0e500000-0000-0000-0000-000000002602';
+select pg_temp.member_write('0e500000-0000-0000-0000-0000000000e2',
+  $q$select public.update_customer('0e500000-0000-0000-0000-0000000000a1', '0e500000-0000-0000-0000-000000002602', p_metadata => '{"note": "replaced"}'::jsonb)$q$);
+select pg_temp.check((select c.metadata -> 'merged_into' = k.mi and c.metadata -> 'merged_at' = k.ma and c.metadata ->> 'note' = 'replaced' and c.status = 'archived'
+                        from public.customers c, keys26 k where c.id = '0e500000-0000-0000-0000-000000002602'),
+                     'update_customer with a metadata that leaves out merged_into and merged_at keeps them (the rest is replaced)');
+do $$ begin
+  perform pg_temp.member_write('0e500000-0000-0000-0000-0000000000e2',
+    $q$update public.customers set status = 'active' where id = '0e500000-0000-0000-0000-000000002602'$q$);
+  raise exception 'UNARCHIVED';
+exception when raise_exception then
+  if sqlerrm <> 'CUSTOMER_MERGED' then raise exception 'FAILED: a member unarchived a merged-away record (%)', sqlerrm; end if;
+end $$;
+select set_config('request.jwt.claims', '', true);
+select pg_temp.check((select status = 'archived' from public.customers where id = '0e500000-0000-0000-0000-000000002602'),
+                     'a member can''t unarchive a merged-away record: CUSTOMER_MERGED, it stays archived');
+-- 27. an insert with planted keys has them stripped (other metadata kept)
+select pg_temp.member_write('0e500000-0000-0000-0000-0000000000e2',
+  $q$insert into public.customers (id, business_id, first_name, metadata) values ('0e500000-0000-0000-0000-000000002701', '0e500000-0000-0000-0000-0000000000a1', 'C27',
+       '{"merged_into": "0e500000-0000-0000-0000-000000002502", "merged_at": "2026-12-01T00:00:00+00:00", "note": "kept"}')$q$);
+select set_config('request.jwt.claims', '', true);
+select pg_temp.check((select not (metadata ? 'merged_into') and not (metadata ? 'merged_at') and metadata ->> 'note' = 'kept' from public.customers where id = '0e500000-0000-0000-0000-000000002701'),
+                     'a customer inserted with merged_into and merged_at has them stripped; other metadata kept');
 select 'ALL PASSED';
 rollback;

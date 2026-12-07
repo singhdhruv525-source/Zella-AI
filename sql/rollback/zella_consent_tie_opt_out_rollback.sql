@@ -30,7 +30,7 @@ declare
 begin
   -- the customer merge's edit uses zella_consent_latest: roll that back first
   if to_regprocedure('public.zella_merge_customers(uuid,uuid,uuid)') is not null
-     and md5(pg_get_functiondef(to_regprocedure('public.zella_merge_customers(uuid,uuid,uuid)'))) = '4ba1ba15666eb6bd4c78695dbf4a5665' then
+     and md5(pg_get_functiondef(to_regprocedure('public.zella_merge_customers(uuid,uuid,uuid)'))) = '4ea1b1c8e84614c25bd379e12b65d4f2' then
     raise exception 'ROLLBACK_DRIFT: roll back sql/zella_merge_keeps_opt_out.sql first (it uses zella_consent_latest). Nothing was changed.';
   end if;
   for r in select * from jsonb_array_elements(v) loop

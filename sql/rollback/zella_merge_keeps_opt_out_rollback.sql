@@ -3,8 +3,9 @@
 -- zella_receive_inbound_email and the customer-structure lock's writers (zella_record_email_event, zella_move_open_work,
 -- zella_offboard_member, zella_recover_orphaned_work, zella_rebalance_assignments, zella_queue_lead_reactivation,
 -- zella_erase_customer, zella_resolve_duplicate); the consent write
--- guard and the flag carry triggers, their functions, zella_customer_lock_final, zella_customer_resolve_merged and
--- zella_customer_merged_away are dropped.
+-- guard, the flag carry and the customer key (zella_customer_merge_keys) triggers, their functions,
+-- zella_customer_lock_final, zella_customer_resolve_merged and zella_customer_merged_away are dropped. Customers' merged_into
+-- and merged_at stay as they are (written by merges; the merge's own write is restored with its function).
 -- Opt-out rows a merge carried or redirected meanwhile stay: they are the business's consent records.
 -- After it, a merge can again leave an opted-out customer contactable (the gap that file closed), and merges in one
 -- business can overlap again (that file's per-business merge lock goes with the edit).
@@ -23,7 +24,7 @@ do $$
 declare
   s constant text := 'public.zella_merge_customers(uuid,uuid,uuid)';
   v_from constant text := '08ab5747bb24046eb2e7af03bd623a72';
-  v_to constant text := '4ba1ba15666eb6bd4c78695dbf4a5665';
+  v_to constant text := '4ea1b1c8e84614c25bd379e12b65d4f2';
   cur text; a record; v_extra_applied boolean; v_extra_absent boolean; r jsonb; ra record;
   -- the functions this file edits besides the merge (the three writers that reach the kept customer, and the
   -- customer-structure lock's writers): from (production's, or another built file's) and to (this file's)
@@ -64,6 +65,9 @@ begin
     and md5(coalesce(pg_get_functiondef(to_regprocedure('public.zella_consent_customer_guard()')), '')) = '5c19c4db8b90a3f08a3845828313db7f'
     and md5(coalesce(pg_get_functiondef(to_regprocedure('public.zella_merged_flag_carry()')), '')) = '99432d37e2b25b383033656bdda27f9d'
     and md5(coalesce(pg_get_functiondef(to_regprocedure('public.zella_customer_merged_away(jsonb)')), '')) = 'b0f57b352c81b941fbf303c2055db101'
+    and md5(coalesce(pg_get_functiondef(to_regprocedure('public.zella_customer_merge_keys()')), '')) = 'ac1d5e652732dbe58af713546161b17c'
+    and exists (select 1 from pg_trigger where tgrelid = 'public.customers'::regclass and tgname = 'zella_customer_merge_keys' and tgenabled = 'O'
+                  and pg_get_triggerdef(oid) = 'CREATE TRIGGER zella_customer_merge_keys BEFORE INSERT OR UPDATE ON public.customers FOR EACH ROW EXECUTE FUNCTION zella_customer_merge_keys()')
     and exists (select 1 from pg_trigger where tgrelid = 'public.contact_consents'::regclass and tgname = 'zella_consent_customer_guard' and tgenabled = 'O'
                   and pg_get_triggerdef(oid) = 'CREATE TRIGGER zella_consent_customer_guard BEFORE INSERT OR UPDATE OF customer_id ON public.contact_consents FOR EACH ROW EXECUTE FUNCTION zella_consent_customer_guard()')
     and exists (select 1 from pg_trigger where tgrelid = 'public.customers'::regclass and tgname = 'zella_merged_flag_carry' and tgenabled = 'O'
@@ -71,15 +75,17 @@ begin
   v_extra_absent := n_w_original = jsonb_array_length(w) and to_regprocedure('public.zella_customer_resolve_merged(uuid,uuid)') is null
     and to_regprocedure('public.zella_customer_lock_final(uuid,uuid)') is null
     and to_regprocedure('public.zella_consent_customer_guard()') is null and to_regprocedure('public.zella_merged_flag_carry()') is null
-    and to_regprocedure('public.zella_customer_merged_away(jsonb)') is null
-    and not exists (select 1 from pg_trigger where tgname in ('zella_consent_customer_guard', 'zella_merged_flag_carry')
+    and to_regprocedure('public.zella_customer_merged_away(jsonb)') is null and to_regprocedure('public.zella_customer_merge_keys()') is null
+    and not exists (select 1 from pg_trigger where tgname in ('zella_consent_customer_guard', 'zella_merged_flag_carry', 'zella_customer_merge_keys')
                       and tgrelid in ('public.contact_consents'::regclass, 'public.customers'::regclass));
   if cur = v_from and a.definition is null and v_extra_absent then return; end if;   -- already rolled back
   if not (cur = v_to and a.definition is not null and md5(a.definition) = a.definition_md5 and a.definition_md5 = v_from and v_extra_applied) then
-    raise exception 'ROLLBACK_DRIFT: % or its archived original, or the consent guard, the lock helper or flag carry, is not what zella_merge_keeps_opt_out.sql made or found. Nothing was changed.', s;
+    raise exception 'ROLLBACK_DRIFT: % or its archived original, or the consent guard, the lock helper, the flag carry or the customer key trigger, is not what zella_merge_keeps_opt_out.sql made or found. Nothing was changed.', s;
   end if;
   drop trigger zella_consent_customer_guard on public.contact_consents;
   drop trigger zella_merged_flag_carry on public.customers;
+  drop trigger zella_customer_merge_keys on public.customers;
+  drop function public.zella_customer_merge_keys();
   drop function public.zella_consent_customer_guard();
   drop function public.zella_merged_flag_carry();
   for r in select * from jsonb_array_elements(w) loop

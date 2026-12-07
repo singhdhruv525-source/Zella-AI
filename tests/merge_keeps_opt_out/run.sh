@@ -38,7 +38,7 @@ after=$(fp "$DB")
 [ "$(err "$DB" "$M")" = "" ] && [ "$(fp "$DB")" = "$after" ] && ok "applies twice; the second run changes nothing (DB-2)" || bad "second apply"
 [ "$(q "$DB" "$acl")" = "$before_acl" ] && [ "${before_acl%% *}" = 12 ] && ok "grants, owner, security definer and settings of all 12 functions this file edits unchanged" \
   || bad "grants changed: $(diff <(tr ' ' '\n' <<< "$before_acl") <(tr ' ' '\n' <<< "$(q "$DB" "$acl")") | grep '^[<>]' | head -2)"
-[ "$(q "$DB" "select bool_or(has_function_privilege(r, p, 'execute')) from unnest(array['anon', 'authenticated', 'service_role']) r, unnest(array['public.zella_consent_customer_guard()', 'public.zella_merged_flag_carry()', 'public.zella_customer_resolve_merged(uuid,uuid)', 'public.zella_customer_lock_final(uuid,uuid)', 'public.zella_customer_merged_away(jsonb)']) p")" = f ] \
+[ "$(q "$DB" "select bool_or(has_function_privilege(r, p, 'execute')) from unnest(array['anon', 'authenticated', 'service_role']) r, unnest(array['public.zella_consent_customer_guard()', 'public.zella_merged_flag_carry()', 'public.zella_customer_resolve_merged(uuid,uuid)', 'public.zella_customer_lock_final(uuid,uuid)', 'public.zella_customer_merged_away(jsonb)', 'public.zella_customer_merge_keys()']) p")" = f ] \
   && ok "the consent write guard, the flag carry and the merge helpers are callable by nobody (server only)" || bad "trigger function grants"
 # the customer-structure lock (backend review on #728): every function that writes more than one customer row in one
 # transaction takes the business's merge lock in shared mode before its first customer write, and

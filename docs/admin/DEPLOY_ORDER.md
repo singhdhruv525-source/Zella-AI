@@ -1280,10 +1280,10 @@ the definitions of every function it edits before (its archive keeps them too) a
    files applied after this one refuses (`VERSION_MISMATCH`, changing nothing; tested for the resolution note, erasure
    hold and qualification files, the three that apply on production today).
 2. Apply at read committed. Verify: `select md5(pg_get_functiondef('public.zella_merge_customers(uuid,uuid,uuid)'::regprocedure))`
-   gives 4ba1ba15666eb6bd4c78695dbf4a5665; `zella_record_consent` ee24be23d3c8283965d95b85d43d6fb7,
+   gives 4ea1b1c8e84614c25bd379e12b65d4f2; `zella_record_consent` ee24be23d3c8283965d95b85d43d6fb7,
    `zella_set_contact_preferences` 332357c1782f9ca72de984891b04a4b0, `zella_receive_inbound_email`
    932cfbf936e7b423c334ecd16f5efd34 (3ecb45212ec9bb6f6f82882cd7a6c18a after `sql/zella_inbound_email_sender.sql`), `zella_customer_lock_final` a7a389b915b6686b52f2a32eb81b66b2,
-   `zella_consent_customer_guard` 5c19c4db8b90a3f08a3845828313db7f, `zella_customer_resolve_merged`
+   `zella_consent_customer_guard` 5c19c4db8b90a3f08a3845828313db7f, `zella_customer_merge_keys` ac1d5e652732dbe58af713546161b17c, `zella_customer_resolve_merged`
    a58d0ae7c6afa04f55380c963eb8f32f, `zella_merged_flag_carry` 99432d37e2b25b383033656bdda27f9d; the
    customer-structure lock's writers: `zella_record_email_event` 55dc1c7d8fddb9cb8c7e699b1289acc2,
    `zella_move_open_work` e06ec349f033a7f05aee8c2d8f453abb, `zella_offboard_member` e1ef183fc6c4a7698c067908f067df4a,
@@ -1306,7 +1306,12 @@ the definitions of every function it edits before (its archive keeps them too) a
    `merged_into` (ruling on #728): every reader, the merge chain, the lock follow, the flag carry, the merged-away test
    and the merge's own refusal, reads it with `zella_evidence_uuid` (89a958a9; NULL, "not merged", for anything but an
    id, never an error), so a member who wrote `merged_into: "x"` (the table lets members write metadata) can't make a STOP
-   or a merge fail
+   or a merge fail. And both keys are reserved (ruling on #728, option A): the new trigger `zella_customer_merge_keys`
+   (before insert or update on customers, server only) keeps them as they were on every write but the merge's own (an
+   update), strips them (an insert), and refuses to move a record with `merged_into` into or out of 'archived'
+   (`CUSTOMER_MERGED`); `update_customer` and an erase keep them. The merge marks its archiving write with the
+   transaction-local setting `zella.customer_merge`. Members writing customers columns directly is a logged follow-up
+   (ARC-2); grants are unchanged
    (`consent_carried`); never a phone number, address or message (`DB-13`, `PRV-7`).
 3. Rollback if needed: `sql/rollback/run.sh sql/rollback/zella_merge_keeps_opt_out_rollback.sql ...` (exact; refuses
    `ROLLBACK_DRIFT` on change, dropping the consent write guard and the flag carry triggers and the helpers it adds), before the tie

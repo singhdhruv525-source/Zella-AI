@@ -43,3 +43,25 @@ if ! grep -qi "deadlock" "$o1" "$o2" && grep -q "^erased$" "$o1" && grep -q "ERR
   echo "PASS an erase against a merge of that customer: no deadlock, the erase completes and the merge is refused (MERGE_ALREADY_MERGED); the kept customer is untouched"
 else echo "FAIL erase against a merge: $(grep -hi "deadlock\|error" "$o1" "$o2" | head -1) erase=$(tail -1 "$o1")"; fi
 rm -f "$o1" "$o2"
+# erasing a merged-away record keeps its merged_into and merged_at (ruling on #728, option A): they are not personal
+# data and keep the merge chain whole, so a later write with that id still reaches the kept customer
+K2=0e550000-0000-0000-0000-000000000021; D2=0e550000-0000-0000-0000-000000000022
+"${P[@]}" -v ON_ERROR_STOP=1 > /dev/null <<SQL || echo "FAIL erase keys fixtures"
+insert into public.customers (id, business_id, first_name, phone) values ('$K2', '$B', 'K2', '+15555550933'), ('$D2', '$B', 'D2', '+15555550934');
+SQL
+o1=$(mktemp)
+"${P[@]}" > "$o1" 2>&1 <<SQL
+$(as_owner)
+select public.zella_merge_customers('$B', '$K2', '$D2') is not null;
+commit;
+create temp table k2 as select metadata -> 'merged_into' mi, metadata -> 'merged_at' ma from public.customers where id = '$D2';
+$(as_owner)
+select public.zella_erase_customer('$B', '$D2');
+commit;
+select (select c.metadata -> 'merged_into' = k.mi and c.metadata -> 'merged_at' = k.ma and k.mi = to_jsonb('$K2'::text) and c.first_name = 'Deleted' and c.status = 'archived'
+          from public.customers c, k2 k where c.id = '$D2');
+SQL
+if ! grep -qi error "$o1" && grep -q "^erased$" "$o1" && [ "$(tail -1 "$o1")" = t ]; then
+  echo "PASS erasing a merged-away record keeps its merged_into and merged_at (the chain stays whole)"
+else echo "FAIL erase of a merged-away record: $(grep -m1 -i error "$o1") last=$(tail -1 "$o1")"; fi
+rm -f "$o1"
