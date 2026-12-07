@@ -1101,6 +1101,29 @@ select pg_temp.check((select string_agg(n || ':' || public.zella_form_detail_blo
                         from unnest(array['+15555550985', '+15555550987', '+15555550989', '+15555550991', '+15555550993']) n)
                        = '+15555550985:true,+15555550987:false,+15555550989:true,+15555550991:true,+15555550993:false',
                      'zella_form_detail_blocked applies the rule on its own: an opt-in a merge brought in dated after it never counts, one dated before it does; a future-dated opt-in waits; an opt-out wins a tie; a later opt-in counts');
+-- a bad merge time already stored (planted before #728's guard strips reserved evidence keys, or written around it)
+-- never breaks the form's readings (the tenant specialist's probe on #728; NN-8, SEC-13): every copy reads it through
+-- zella_evidence_time, NULL for a bad value, never an error, so the row counts as an ordinary row. Number only, then a
+-- whole form confirmed onto a customer whose own later call opt-in carries the bad value: the opt-in counts, the
+-- callback follows
+insert into public.contact_consents (business_id, phone_digits, channel, purpose, status, source, recorded_at, evidence) values
+  ('0f100000-0000-0000-0000-0000000000a1', public.zella_digits('+15555550997'), 'call', 'transactional', 'opted_out', 'staff', now() - interval '3 days', '{}'),
+  ('0f100000-0000-0000-0000-0000000000a1', public.zella_digits('+15555550997'), 'call', 'transactional', 'opted_in', 'staff', now() - interval '1 day', '{}');
+update public.contact_consents set evidence = '{"merged_at": "x"}' where phone_digits = public.zella_digits('+15555550997') and status = 'opted_in';
+select pg_temp.check(public.zella_form_detail_blocked('0f100000-0000-0000-0000-0000000000a1', 'call', 'transactional', public.zella_digits('+15555550997'), null) = false,
+                     'zella_form_detail_blocked reads a bad stored merged_at as no merge time, never an error: the later opt-in counts');
+insert into public.customers (id, business_id, first_name, last_name, phone, email) values
+  ('0f100000-0000-0000-0000-0000000001cf', '0f100000-0000-0000-0000-0000000000a3', 'Gate', 'Bad', '+15555550998', 'yf@gate.test');
+insert into public.contact_consents (business_id, customer_id, channel, purpose, status, source, recorded_at) values
+  ('0f100000-0000-0000-0000-0000000000a3', '0f100000-0000-0000-0000-0000000001cf', 'call', 'transactional', 'opted_out', 'staff', now() - interval '3 days'),
+  ('0f100000-0000-0000-0000-0000000000a3', '0f100000-0000-0000-0000-0000000001cf', 'call', 'transactional', 'opted_in', 'staff', now() - interval '1 day');
+update public.contact_consents set evidence = '{"merged_at": "not a time"}' where customer_id = '0f100000-0000-0000-0000-0000000001cf' and status = 'opted_in';
+insert into got values ('yf', pg_temp.webo2('yf', 'Gate Bad', '+15555550999', 'yf@gate.test'));
+update got set v = v || jsonb_build_object('lead', (select s.customer_id from public.lead_submissions s where s.id = (v ->> 'submission_id')::uuid)) where k = 'yf';
+insert into got values ('yfr', to_jsonb(pg_temp.resolve_o(pg_temp.lead_of('yf'), 'merge')));
+select pg_temp.check((select v #>> '{}' from got where k = 'yfr') = 'ok'
+                     and exists (select 1 from public.callbacks where customer_id = '0f100000-0000-0000-0000-0000000001cf'),
+                     'a form confirmed onto a customer whose later call opt-in carries a bad merged_at: no error, the opt-in counts, the callback follows');
 -- a held lead keeps none of the typed details (CodeAnt P3 on #726; owner, D-248 "saved the lead without their contact
 -- details"): no phone or email in its metadata, no held callback, and its idempotency key is a keyed hash (D-249),
 -- never the number; the same held details again within 10 minutes still reuse the lead. Website and Meta

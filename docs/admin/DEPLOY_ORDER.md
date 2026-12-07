@@ -1351,6 +1351,11 @@ be called, so we have not called them." (D-255). It needs the owner's approval
    `zella_consent_latest` with the same rule. Its callback gate reads the customer the same way (call, service). Whichever of #726 and #728 merges second replaces both copies with
    `zella_consent_latest` in a follow-up file (new md5s, tests rerun). Until then `tests/form_lead_match/behavior.sql`
    checks the copy against `zella_can_contact`, and against `zella_consent_latest` when #728's file is applied.
+   Every copy reads the merge time with the server-only `zella_evidence_time` (4be8b3fa9720cedf95afbadd48ab86ee; NULL
+   for a bad value, never an error), which this file creates, the same text #728's tie files create (md5-pinned; an
+   existing one that differs stops the file). So a bad stored `merged_at` (one a member or a form planted before #728's
+   guard strips reserved keys) never breaks a form's consent check or its callback gate (the tenant specialist's probe
+   on #728; NN-8, SEC-13). The rollback drops it only once no function uses it.
 
 ## Dispatch destination (tenant isolation finding F-05; owner, 5 Dec 2026)
 
