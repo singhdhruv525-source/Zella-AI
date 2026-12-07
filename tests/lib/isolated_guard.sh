@@ -191,12 +191,20 @@ zella_own_db_drop() { # host port name: drops it only while it is the very datab
 # keeps them as they are.
 if [[ "$(declare -F -p zella_on_exit_cleanup 2> /dev/null)" != "declare -fr "* ]]; then
 # Inside these functions no tool can be replaced by a function the script defines (the backend specialist on #288):
-# psql is called by the path found when the handler is installed (ZELLA_PSQL_PATH, readonly; in another process, the
-# path search there), the other tools through command or builtin.
-zella_psql_path() { builtin printf '%s' "${ZELLA_PSQL_PATH:-$(builtin type -P psql)}"; }
+# psql is called by the path of the installation's own psql (pg_config --bindir), fixed when the handler is installed
+# (ZELLA_PSQL_PATH, made readonly then; a value already in the environment is ignored); the other tools go through
+# command or builtin, and nothing is made while a function named builtin or command exists (zella_own_guard).
+zella_psql_path() {
+  if [[ "$(declare -p ZELLA_PSQL_PATH 2> /dev/null)" == "declare -r"* ]]; then builtin printf '%s' "$ZELLA_PSQL_PATH"; return 0; fi
+  local b; b=$(command pg_config --bindir 2> /dev/null)
+  if [ -n "$b" ] && [ -x "$b/psql" ]; then builtin printf '%s' "$b/psql"; else builtin type -P psql; fi
+}
 zella_proc_start() { local s; s=$(command cat "/proc/$1/stat" 2> /dev/null) || return 1; s=${s##*) }; builtin set -- $s; builtin printf '%s' "${20}"; }   # field 22
 zella_own_guard() {
   local o
+  if declare -F builtin > /dev/null 2>&1 || declare -F command > /dev/null 2>&1; then
+    echo "REFUSED: a function named builtin or command would take over this run's exit handler; nothing is made or recorded" >&2; return 1
+  fi
   if [ "${ZELLA_CLEANUP_PID:-}" = "$$" ]; then
     [ "$(builtin trap -p EXIT)" = "trap -- 'zella_on_exit_cleanup' EXIT" ] \
       || { builtin echo "REFUSED: this run's exit handler (zella_install_cleanup_trap) is no longer the EXIT trap; nothing is made or recorded" >&2; return 1; }
@@ -257,8 +265,8 @@ zella_install_cleanup_trap() { # [extra cleanup command]
       builtin echo "FAIL cleanup: an EXIT trap is already set ($cur); pass its command as zella_install_cleanup_trap's extra so both run" >&2; builtin exit 1
     fi
   fi
-  if [ -z "${ZELLA_PSQL_PATH:-}" ]; then
-    ZELLA_PSQL_PATH=$(builtin type -P psql) && [ -n "$ZELLA_PSQL_PATH" ] || { builtin echo "FAIL cleanup: psql not found" >&2; builtin exit 1; }
+  if [[ "$(declare -p ZELLA_PSQL_PATH 2> /dev/null)" != "declare -r"* ]]; then
+    ZELLA_PSQL_PATH=$(zella_psql_path) && [ -n "$ZELLA_PSQL_PATH" ] || { builtin echo "FAIL cleanup: psql not found" >&2; builtin exit 1; }
     builtin readonly ZELLA_PSQL_PATH
   fi
   if [ -z "${ZELLA_OWN_DBS:-}" ] || [ ! -f "$ZELLA_OWN_DBS" ] || [ -e "$ZELLA_OWN_DBS.owner" ]; then
@@ -280,10 +288,10 @@ zella_on_exit_cleanup() {
   # specialists on #288); but never for more than ZELLA_JOB_WAIT seconds (30 by default, at most 30): the jobs still
   # running then are stopped (TERM), named in a FAIL line, and the cleanup still runs
   w=${ZELLA_JOB_WAIT:-30}; [[ "$w" =~ ^[0-9]+$ ]] && [ "$w" -le 30 ] || w=30
-  local until=$((SECONDS + w))
+  local until=$(( $(command date +%s) + w ))
   while :; do
     left=""; for j in $(builtin jobs -p); do builtin kill -0 "$j" 2> /dev/null && left="$left $j"; done
-    [ -n "$left" ] && [ $SECONDS -lt $until ] || break
+    [ -n "$left" ] && [ "$(command date +%s)" -lt "$until" ] || break
     command sleep 0.2
   done
   if [ -n "$left" ]; then

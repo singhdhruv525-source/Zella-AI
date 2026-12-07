@@ -6,6 +6,7 @@
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"; REAL_REPO="$(cd "$HERE/../.." && pwd)"
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
+export TMPDIR=$T   # every list, owner file and temporary file the cases make lands here and goes with it
 mkdir -p "$T/bin"
 cat > "$T/bin/psql" <<'EOF'
 #!/usr/bin/env bash
@@ -140,7 +141,7 @@ own_trap_scan() { # root: prints the offending scripts' paths
     if grep -qE '(^|[;&|({[:space:]])(\.|source)[[:space:]]+[^;&|]*build_live\.sh' <<< "$body" \
        || grep -qE '(^|[;&|({[:space:]])(function[[:space:]]+(zella_on_exit_cleanup|zella_own_db_cleanup|zella_own_guard|zella_install_cleanup_trap)([[:space:](]|$)|(zella_on_exit_cleanup|zella_own_db_cleanup|zella_own_guard|zella_install_cleanup_trap)[[:space:]]*\(\))' <<< "$body" \
        || { grep -qE 'zella_install_cleanup_trap|zella_live_copy' <<< "$body" \
-            && grep -qE '(^|[;&|({[:space:]])(function[[:space:]]+(psql|grep|rm|cut|wait|exit)([[:space:](]|$)|(psql|grep|rm|cut|wait|exit)[[:space:]]*\(\))' <<< "$body"; }; then
+            && grep -qE '(^|[;&|({[:space:]])(function[[:space:]]+(psql|grep|rm|cut|wait|exit|builtin|command)([[:space:](]|$)|(psql|grep|rm|cut|wait|exit|builtin|command)[[:space:]]*\(\))' <<< "$body"; }; then
       printf '%s ' "$rel"; continue
     fi
     grep -qE 'ZELLA_OWN_DBS|zella_own_db_|zella_install_cleanup_trap|zella_live_copy' <<< "$body" || continue
@@ -235,6 +236,12 @@ echo "step #2"; trap 'rm -f x' EXIT
 ### m9_psql_function.sh
 zella_install_cleanup_trap
 psql() { :; }
+### m10_builtin_function.sh
+zella_install_cleanup_trap
+builtin() { :; }
+### m11_command_function.sh
+zella_install_cleanup_trap
+function command { :; }
 ### good_heredoc.sh
 zella_install_cleanup_trap
 cat > notes.txt <<'EOF'
@@ -266,8 +273,8 @@ FIXTURES
 printf '%s\n' 'trap '"'"'rm -f "$OIDF"'"'"' EXIT' 'record() { zella_own_db_track h p "$1"; }' 'trap '"'"'zella_own_db_cleanup h p'"'"' EXIT' > "$FXD/tests/lib/build_live.sh"
 want="$( (cd "$FXD" && ls tests/a/* tests/lib/*) | grep -vxE 'tests/a/good(_heredoc)?\.sh' | sort | tr '\n' ' ')"
 got=$(own_trap_scan "$FXD")
-[ "$got" = "$want" ] && [ "$(ls "$FXD/tests/a" | wc -l)" = 26 ] \
-  && ok "the scan refuses all 24 fixtures (any trap form or signal, trap -, a function or an if, an inline comment, a # inside quotes, the helper after exit 0 or after the create, a redefinition, a psql function, sourcing build_live.sh, a build_live.sh cleanup trap, a drop by name); the helper first passes, and so does a heredoc that mentions trap" \
+[ "$got" = "$want" ] && [ "$(ls "$FXD/tests/a" | wc -l)" = 28 ] \
+  && ok "the scan refuses all 26 fixtures (a builtin or command function, any trap form or signal, trap -, a function or an if, an inline comment, a # inside quotes, the helper after exit 0 or after the create, a redefinition, a psql function, sourcing build_live.sh, a build_live.sh cleanup trap, a drop by name); the helper first passes, and so does a heredoc that mentions trap" \
   || bad "fixture scan: got [$got] want [$want]"
 
 # build_live's copy leaves no gap between its create and its record (the specialists on #288): until_record is the
@@ -357,6 +364,20 @@ exit 0" "$G" 2>&1; }
 : > "$STUB_LOG"; out2=$(STUB_LOOKUP='12345|f' hscript 'grep() { return 1; }; cut() { :; }; rm() { :; }'); n2=$(grep -c 'drop database "zchdb"' "$STUB_LOG")
 [ "$n1" = 1 ] && [ "$n2" = 1 ] && ok "a psql, grep, cut or rm function in the script doesn't stop the cleanup: it still looks the database up and drops it" \
   || bad "tool functions: psql [$n1 $out] grep [$n2 $out2]"
+
+# a function named builtin or command would take over the handler's own calls (the backend specialist on #288): with
+# either defined, nothing is made
+: > "$STUB_LOG"; out=$(hscript 'builtin() { :; }
+zella_own_db_create "$ZPG_HOST" "$ZPG_PORT" zgbuiltin'); out2=$(hscript 'command() { :; }
+zella_own_db_create "$ZPG_HOST" "$ZPG_PORT" zgcommand')
+[[ "$out" == *REFUSED* ]] && [[ "$out2" == *REFUSED* ]] && ! grep -qE 'create database "zg(builtin|command)"' "$STUB_LOG" \
+  && ok "with a builtin or command function defined, zella_own_db_create refuses and nothing is created" || bad "builtin/command functions: [$out] [$out2]"
+# psql comes from pg_config --bindir at install; a ZELLA_PSQL_PATH already in the environment is ignored
+: > "$STUB_LOG"; out=$(ZELLA_PSQL_PATH=/bin/true hscript ':'); n1=$(grep -c "datname = 'zchdb'" "$STUB_LOG")
+[ "$n1" = 1 ] && ok "a ZELLA_PSQL_PATH in the environment is ignored: the cleanup uses the psql of pg_config --bindir" || bad "ZELLA_PSQL_PATH from the environment: [$out] $n1"
+# the job wait's deadline is wall-clock time (date +%s), never SECONDS, which the script can change
+grep -q 'until=$(( $(command date +%s) + w ))' "$G" && ! sed -n '/^zella_on_exit_cleanup() {/,/^}/p' "$G" | grep -q SECONDS \
+  && ok "the handler's job wait uses date +%s for its deadline, not SECONDS" || bad "job wait deadline uses SECONDS"
 
 # the list's owner is a PID with its start time: a reused PID (alive, another start time) owns nothing
 printf 'x 1\n' > "$T/ownr"; echo "$$ 1" > "$T/ownr.owner"

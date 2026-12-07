@@ -17,7 +17,7 @@ OTHER=zbltest_${RUN}_other; MINE=zbltest_${RUN}_tpl; COPY=zbltest_${RUN}_copy; U
 OWN=zbltest_${RUN}_own; THEIRS=zbltest_${RUN}_theirs; FLAGONLY=zbltest_${RUN}_flagonly
 zella_own_db_absent "$ZPG_HOST" "$ZPG_PORT" $OTHER $MINE $COPY $UNUSED $OWN $THEIRS $FLAGONLY || exit 1
 # a cleanup that fails (a database or template it made is left) fails the test (conduct 19 and 39, NN-11)
-zella_install_cleanup_trap
+zella_install_cleanup_trap 'rm -rf "${LOCKS:-}" "${LOCKS2:-}" "${LOCKS3:-}"'   # this test's own lock folders, on any exit
 export ZPG_RUN_ID="zbltest-$RUN"   # this run's owner id: the templates it builds are recorded as its own
 H=("$ZPG_HOST" "$ZPG_PORT")
 # another run's database under this run's name survives (CodeAnt P2 on #288): a second run given this run's id refuses
@@ -165,6 +165,7 @@ LOCKS3=$(mktemp -d)
 ( for i in $(seq 1 3000); do "${P[@]}" -c "drop database if exists $MINE" > /dev/null 2>&1; [ -f "$LOCKS3/done" ] && exit 0; sleep 0.2; done ) &
 dropper=$!
 out=$(export ZELLA_OWN_DBS; ZPG_TEMPLATE=$MINE "$REPO/tests/lib/build_live.sh" $COPY 2>&1); rc=$?; zella_own_db_track "${H[@]}" $MINE; zella_own_db_track "${H[@]}" $COPY; touch "$LOCKS3/done"; kill $dropper 2>/dev/null; wait $dropper 2>/dev/null; rm -rf "$LOCKS3"
+rm -rf "$LOCKS3"
 [ $rc -eq 0 ] && [ "$("${P[@]}" -c "select datistemplate::text || shobj_description(oid, 'pg_database') from pg_database where datname = '$MINE'")" = "true$inputs owner=$ZPG_RUN_ID oid=$("${P[@]}" -c "select oid from pg_database where datname = '$MINE'")" ] \
   && [ -z "$("${P[@]}" -c "select datname from pg_database where datname ~ '^zb$(printf '%s' "$MINE" | md5sum | cut -c1-8)_[no][0-9a-f]{8}$'")" ] \
   && echo "PASS build_live: a rebuild keeps the live template marked; a concurrent direct drop never removes it, and no working copy is left" \
