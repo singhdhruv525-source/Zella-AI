@@ -15,8 +15,28 @@
 # PSW_STATE=727 runs every check, the per-business sweeps included, on production's state since 7 Dec 2026: #678, #725 and
 # #727 (sql/zella_contact_key.sql, sql/zella_sms_stop_line.sql, with a fake vault secret), whose list payment_stop_tables
 # and its row already exist; the rollback must then keep #727's list and row (owner decision D-258; reviews of #735).
-REPO="$(cd "$(dirname "$0")/../.." && pwd)"; DB=${DB:-zr12_paywrites}
+REPO="$(cd "$(dirname "$0")/../.." && pwd)"; DB=${DB:-zr12_paywrites_$$}
+# the database: a run-unique name by default; one that already exists is refused, never rebuilt (QA-1; a fixed default
+# once let a run rebuild another's database). Only the very database this run made (its OID) is dropped on exit, as in
+# tests/security/run.sh (MADE, dropmade)
+export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}
+. "$REPO/tests/lib/isolated_guard.sh"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB" || exit 1
+PSQLD=(psql -X -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtA -d postgres)
+dboid() { "${PSQLD[@]}" -c "select oid from pg_database where datname = '$1'"; }
+o=$(dboid "$DB") || { echo "FAIL could not check whether $DB exists"; exit 1; }
+[ -z "$o" ] || { echo "REFUSED: $DB already exists; this suite builds only a database it creates (default zr12_paywrites_<pid>)" >&2; exit 1; }
+declare -A MADE=()
+dropmade() { local o rec=${MADE[$1]:-}
+  [[ "$rec" =~ ^[0-9]+$ ]] || { echo "FAIL cleanup: $1 has no recorded OID; drop it by this exact name if it is this run's"; return 1; }
+  o=$(dboid "$1") || { echo "FAIL cleanup: $1 could not be checked; drop it by this exact name"; return 1; }
+  if [ -n "$o" ] && [ "$o" = "$rec" ]; then
+    "${PSQLD[@]}" -c "drop database if exists \"$1\" with (force)" > /dev/null 2>&1 || { echo "FAIL cleanup: $1 could not be dropped; drop it by this exact name"; return 1; }
+    o=$(dboid "$1"); [ -z "$o" ] || { echo "FAIL cleanup: $1 could not be confirmed gone; drop it by this exact name"; return 1; }
+  fi
+  unset "MADE[$1]"; }
+trap 'rc=$?; for d in "${!MADE[@]}"; do dropmade "$d" || rc=1; done; exit $rc' EXIT
 . "$REPO/tests/lib/aiphone_fixtures.sh" zella_invite_email_gate zella_payment_stop
+o=$(dboid "$DB"); [[ "$o" =~ ^[0-9]+$ ]] && MADE[$DB]=$o || { echo "FAIL $DB was built but its OID could not be read; drop it by this exact name"; exit 1; }
 F="$REPO/sql/zella_payment_stop_writes.sql"; RB="$REPO/sql/rollback/zella_payment_stop_writes_rollback.sql"
 ROW727="zella_sms_stop_line_days:false:written by the server, or a record of another write"
 if [ "${PSW_STATE:-}" = 727 ]; then   # applied after live switches (main's live switches doesn't take #727's version yet)
