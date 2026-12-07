@@ -1405,7 +1405,11 @@ Sources:
   (TEN-6), audited,
   but never records the business's opt-in or makes its callback (owner, D-246). Opt-out still wins when the only record is archived: a phone or email whose
   archived customer opted out, or whose latest consent is an opt-out, makes a held lead with no phone or email, no
-  review and no contact (`NN-8`).
+  review and no contact (`NN-8`). Every opt-out check of a typed detail (`zella_form_detail_blocked`) gets both typed
+  details, so the call after a merge into the phone's customer is still blocked by a do-not-call on the email's
+  customer. Two submissions with the same details at once are serialized per business and details
+  (`zella_form_submission_lock`, a transaction-scoped advisory lock, its key never stored), so they make one lead and
+  one recorded duplicate.
 
 ### 13.3 Outgoing call configuration (per business)
 

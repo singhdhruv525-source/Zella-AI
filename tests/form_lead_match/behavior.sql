@@ -447,6 +447,62 @@ update got set v = v || jsonb_build_object('lead', (select s.customer_id from pu
 select pg_temp.resolve_o(pg_temp.lead_of('o6'), 'merge');
 select pg_temp.check(not exists (select 1 from public.contact_consents where email_lower = 'arcmail@o.example' and status = 'opted_in'),
                      'a current customer''s phone with an email whose archived customer opted out: merged, no opt-in for that email');
+-- the phone matches customer A, the email matches customer B who said don't call, and staff merge the lead into A: the
+-- call the form asked for is checked against both typed details, so B's do-not-call blocks it (CodeAnt P1 on #726). A
+-- website lead with no form consent, and a Meta lead
+insert into public.customers (id, business_id, first_name, last_name, phone, email, do_not_call) values
+  ('0f100000-0000-0000-0000-0000000002b1', '0f100000-0000-0000-0000-0000000000a3', 'Abe', 'Phone', '+15555550883', null, false),
+  ('0f100000-0000-0000-0000-0000000002b2', '0f100000-0000-0000-0000-0000000000a3', 'Bea', 'Mail', null, 'bea@o.example', true),
+  ('0f100000-0000-0000-0000-0000000002b3', '0f100000-0000-0000-0000-0000000000a3', 'Abi', 'Phone', '+15555550884', null, false),
+  ('0f100000-0000-0000-0000-0000000002b4', '0f100000-0000-0000-0000-0000000000a3', 'Ben', 'Mail', null, 'ben@o.example', true);
+insert into public.meta_connections (business_id, page_id, call_consent_confirmed) values ('0f100000-0000-0000-0000-0000000000a3', 'pg-formlead-o', false);
+create function pg_temp.resolve_into(p_lead uuid, p_keep uuid) returns text language plpgsql as $$
+begin
+  perform set_config('request.jwt.claims', json_build_object('sub', '0f100000-0000-0000-0000-0000000000e4', 'role', 'authenticated', 'aal', 'aal2')::text, true);
+  execute 'set local role authenticated';
+  perform public.zella_resolve_duplicate((select id from public.duplicate_reviews where incoming ->> 'duplicate_customer_id' = p_lead::text and customer_id = p_keep), 'merge');
+  execute 'reset role';
+  return 'ok';
+exception when others then
+  execute 'reset role';
+  return sqlerrm;
+end $$;
+create function pg_temp.meta_o(p_k text, p_name text, p_phone text, p_email text) returns jsonb language plpgsql as $$
+declare v uuid;
+begin
+  insert into public.meta_events (event_key, kind, page_id, business_id, payload)
+  values ('lead:' || p_k, 'lead', 'pg-formlead-o', '0f100000-0000-0000-0000-0000000000a3', jsonb_build_object('leadgen_id', p_k, 'form_id', '992'))
+  returning id into v;
+  return public.zella_meta_capture_lead(v, jsonb_build_array(jsonb_build_object('name', 'full_name', 'values', jsonb_build_array(p_name)),
+           jsonb_build_object('name', 'phone_number', 'values', jsonb_build_array(p_phone)),
+           jsonb_build_object('name', 'email', 'values', jsonb_build_array(p_email)),
+           jsonb_build_object('name', 'consent_to_contact', 'values', jsonb_build_array('yes'))), 'Spring');
+end $$;
+insert into got values ('ab1', public.zella_capture_web_lead('formleadtestkeyO', 'callback_request', 'Abe Phone', '+15555550883', 'bea@o.example', 'Please call',
+                                                              '{}'::jsonb, false, null, 'ip-ab1', null, 'website'));
+update got set v = v || jsonb_build_object('lead', (select s.customer_id from public.lead_submissions s where s.id = (v ->> 'submission_id')::uuid)) where k = 'ab1';
+insert into got values ('ab1r', to_jsonb(pg_temp.resolve_into(pg_temp.lead_of('ab1'), '0f100000-0000-0000-0000-0000000002b1')));
+select pg_temp.check((select l.metadata -> 'form_consent' is null and l.metadata -> 'form_lead' -> 'callback' is not null from public.customers l where l.id = pg_temp.lead_of('ab1'))
+                     and (select v #>> '{}' from got where k = 'ab1r') = 'ok'
+                     and (select metadata ->> 'merged_into' from public.customers where id = pg_temp.lead_of('ab1')) = '0f100000-0000-0000-0000-0000000002b1',
+                     'a website lead with A''s phone and B''s email, no form consent, merged into A');
+select pg_temp.check(not exists (select 1 from public.callbacks where customer_id = '0f100000-0000-0000-0000-0000000002b1'
+                                    or public.zella_digits(contact_number) = public.zella_digits('+15555550883'))
+                     and not exists (select 1 from public.crm_tasks where customer_id = '0f100000-0000-0000-0000-0000000002b1' and kind = 'follow_up')
+                     and (select metadata -> 'form_lead' -> 'callback_done' ->> 'skipped' = 'do_not_contact' from public.customers where id = pg_temp.lead_of('ab1')),
+                     'website, no form consent: B''s do-not-call on the typed email blocks the call after a merge into A (no callback, no task, the reason kept)');
+insert into got values ('ab2', pg_temp.meta_o('91000ab2', 'Abi Phone', '+15555550884', 'ben@o.example'));
+update got set v = v || jsonb_build_object('lead', v ->> 'customer_id') where k = 'ab2';
+insert into got values ('ab2r', to_jsonb(pg_temp.resolve_into(pg_temp.lead_of('ab2'), '0f100000-0000-0000-0000-0000000002b3')));
+select pg_temp.check((select l.metadata -> 'form_lead' -> 'callback' is not null from public.customers l where l.id = pg_temp.lead_of('ab2'))
+                     and (select v #>> '{}' from got where k = 'ab2r') = 'ok'
+                     and (select metadata ->> 'merged_into' from public.customers where id = pg_temp.lead_of('ab2')) = '0f100000-0000-0000-0000-0000000002b3',
+                     'a Meta lead with A''s phone and B''s email, merged into A');
+select pg_temp.check(not exists (select 1 from public.callbacks where customer_id = '0f100000-0000-0000-0000-0000000002b3'
+                                    or public.zella_digits(contact_number) = public.zella_digits('+15555550884'))
+                     and not exists (select 1 from public.crm_tasks where customer_id = '0f100000-0000-0000-0000-0000000002b3' and kind = 'follow_up')
+                     and (select metadata -> 'form_lead' -> 'callback_done' ->> 'skipped' = 'do_not_contact' from public.customers where id = pg_temp.lead_of('ab2')),
+                     'Meta: B''s do-not-call on the typed email blocks the call after a merge into A (no callback, no task, the reason kept)');
 
 -- a refused callback (here zella_create_callback made to refuse, in this rolled-back transaction only) leaves the review
 -- resolved, no callback, and its error code on the lead and in the audit (OBS-1)

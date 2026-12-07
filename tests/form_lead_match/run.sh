@@ -4,7 +4,8 @@
 #   - the behavior file (behavior.sql) fails on production as it is (the finding is real) and passes after the file;
 #   - read committed only; applies twice; grants and owners of the two capture functions unchanged; the new functions
 #     callable by nobody but the database owner;
-#   - two sessions submitting the same details at once make one lead (the second is a duplicate);
+#   - two sessions submitting the same details at once make one lead (the second is a duplicate), on the website and
+#     Meta forms; the same details in another business are not held up;
 #   - a changed function stops the file and the rollback, changing nothing;
 #   - the rollback restores production's structure exactly, twice; the finding is back; the file applies again;
 #   - with #678 (sql/zella_message_caller_match.sql, which changes zella_resolve_duplicate) before or after it, both
@@ -40,7 +41,7 @@ after=$(fp "$DB")
 [ "$(err "$DB" "$M")" = "" ] && [ "$(fp "$DB")" = "$after" ] && ok "applies twice; the second run changes nothing (DB-2)" || bad "second apply"
 [ "$(q "$DB" "$acl")" = "$before_acl" ] && ok "grants and owners of the two capture functions unchanged" || bad "grants changed: $(q "$DB" "$acl")"
 [ "$(q "$DB" "select bool_or(has_function_privilege(r, f, 'execute')) from unnest(array['anon', 'authenticated', 'service_role']) r,
-        unnest(array['public.zella_form_lead_review(uuid,text,text,text,text,text,text,jsonb,jsonb)', 'public.zella_form_consent_confirm_trg()', 'public.zella_form_detail_blocked(uuid,text,text,text,text)', 'public.zella_form_recent_submission(uuid,text,text,text)']) f")" = f ] \
+        unnest(array['public.zella_form_lead_review(uuid,text,text,text,text,text,text,jsonb,jsonb)', 'public.zella_form_consent_confirm_trg()', 'public.zella_form_detail_blocked(uuid,text,text,text,text)', 'public.zella_form_recent_submission(uuid,text,text,text)', 'public.zella_form_submission_lock(uuid,text,text)']) f")" = f ] \
   && ok "the new functions are callable by nobody but the database owner" || bad "new function grants"
 case "$(behavior "$DB")" in "ALL PASSED") ok "behavior: $("${P[@]}" -d "$DB" -f "$HERE/behavior.sql" 2>&1 | grep -c '^PASS ') checks pass";; *) bad "behavior: $(behavior "$DB")";; esac
 # CodeAnt P1 on #726: with the file applied, neither capture function asks any customer matcher, and they call
@@ -80,6 +81,39 @@ q "$DB" "delete from public.crm_tasks where business_id = '${Z}a1'; delete from 
   delete from public.followup_tasks where business_id = '${Z}a1'; delete from public.customers where business_id = '${Z}a1';
   delete from public.website_forms where business_id = '${Z}a1'; delete from public.businesses where id = '${Z}a1'" > /dev/null
 [ "$(fp "$DB")" = "$after" ] || bad "the race's rows weren't cleaned up"
+
+# two Meta attempts with the same new details at once (CodeAnt P2 on #726): the recent-submission check and the lead
+# are serialized per business and typed details, so one lead and one recorded duplicate. The same details in another
+# business are not held up by it
+q "$DB" "insert into public.businesses (id, name, timezone, is_active, onboarding_status) values ('${Z}b1', 'Meta Race', 'UTC', true, 'active'), ('${Z}b2', 'Meta Other', 'UTC', true, 'active');
+  insert into public.meta_connections (business_id, page_id, call_consent_confirmed) values ('${Z}b1', 'pg-flm-race1', false), ('${Z}b2', 'pg-flm-race2', false)" > /dev/null
+msub() {  # $1 business suffix, $2 page, $3 event key
+  echo "with e as (insert into public.meta_events (event_key, kind, page_id, business_id, payload) values ('lead:$3', 'lead', '$2', '${Z}$1', jsonb_build_object('leadgen_id', '$3', 'form_id', '993')) returning id)
+        select public.zella_meta_capture_lead((select id from e), '[{\"name\": \"full_name\", \"values\": [\"Rae Race\"]}, {\"name\": \"phone_number\", \"values\": [\"+15555550885\"]}, {\"name\": \"email\", \"values\": [\"rae@race.example\"]}]'::jsonb, 'Spring') ->> 'result'"
+}
+mo=$(mktemp)
+( "${P[@]}" -d "$DB" -c "begin" -c "$(msub b1 pg-flm-race1 race-m1)" -c "select pg_sleep(2)" -c "commit" > /dev/null 2>&1 ) &
+sleep 0.5
+"${P[@]}" -d "$DB" -c "$(msub b1 pg-flm-race1 race-m2)" > "$mo" 2>&1
+wait
+[ "$(q "$DB" "select count(*) || ':' || (select count(*) from public.lead_submissions where business_id = '${Z}b1' and status = 'duplicate')
+        || ':' || (select count(*) from public.lead_submissions where business_id = '${Z}b1' and status = 'accepted') from public.customers where business_id = '${Z}b1'")" = "1:1:1" ] \
+  && ok "two Meta attempts with the same details at once make one lead; the second is recorded as a duplicate" \
+  || bad "Meta race: $(q "$DB" "select count(*) from public.customers where business_id = '${Z}b1'") leads, second: $(tail -1 "$mo")"
+( "${P[@]}" -d "$DB" -c "begin" -c "$(msub b1 pg-flm-race1 race-m3)" -c "select pg_sleep(3)" -c "commit" > /dev/null 2>&1 ) &
+sleep 0.5
+t0=$(date +%s%N); "${P[@]}" -d "$DB" -c "$(msub b2 pg-flm-race2 race-m4)" > "$mo" 2>&1; t1=$(date +%s%N)
+wait
+[ $(( (t1 - t0) / 1000000 )) -lt 1500 ] && [ "$(q "$DB" "select count(*) from public.customers where business_id = '${Z}b2'")" = 1 ] \
+  && ok "the same details in another business are not held up: its lead is made at once ($(( (t1 - t0) / 1000000 )) ms)" \
+  || bad "another business waited $(( (t1 - t0) / 1000000 )) ms: $(tail -1 "$mo")"
+rm -f "$mo"
+q "$DB" "delete from public.crm_tasks where business_id in ('${Z}b1', '${Z}b2'); delete from public.staff_notifications where business_id in ('${Z}b1', '${Z}b2');
+  delete from public.callbacks where business_id in ('${Z}b1', '${Z}b2'); delete from public.contact_consents where business_id in ('${Z}b1', '${Z}b2');
+  delete from public.lead_submissions where business_id in ('${Z}b1', '${Z}b2'); delete from public.followup_tasks where business_id in ('${Z}b1', '${Z}b2');
+  delete from public.customers where business_id in ('${Z}b1', '${Z}b2'); delete from public.meta_events where business_id in ('${Z}b1', '${Z}b2');
+  delete from public.meta_connections where business_id in ('${Z}b1', '${Z}b2'); delete from public.businesses where id in ('${Z}b1', '${Z}b2')" > /dev/null
+[ "$(fp "$DB")" = "$after" ] || bad "the Meta race's rows weren't cleaned up: $(q "$DB" "select 1")"
 
 # drift: a changed capture function stops the file and the rollback, changing nothing
 def=$("${P[@]}" -d "$DB" -c "select pg_get_functiondef($WEB)")
