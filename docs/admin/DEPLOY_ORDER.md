@@ -869,12 +869,15 @@ the From address. Each step needs the owner's approval on its own, with a backup
 `DEC-1`):
 
 1. Read only, before applying: `select md5(pg_get_functiondef('public.zella_receive_inbound_email(text,jsonb)'::regprocedure));`
-   must be `1f3faa7e6a9fe868b8fd87c4cf22c880`. Any other value: stop and report (the file refuses anyway).
+   must be `1f3faa7e6a9fe868b8fd87c4cf22c880`. Any other value: stop and report (the file refuses anyway). If
+   `sql/zella_merge_keeps_opt_out.sql` (#728) is already applied, the value is its `932cfbf936e7b423c334ecd16f5efd34`
+   and this file refuses: roll #728's file back first (its rollback), apply this file, then apply #728's file again
+   (it accepts this file's version). Apply this file before #728's when both go out.
 2. Apply `sql/zella_inbound_email_sender.sql`. Verify: the same query returns `6a50df0218c690b415494d843fbacdcc`.
    No workflow, edge function or web change goes with it. Inbound email is switched off today, so no live email is
    affected until it is switched on.
 3. Rollback if needed: `sql/rollback/run.sh sql/rollback/zella_inbound_email_sender_rollback.sql ...` (refuses if the
-   function changed since; brings back the loose From parse).
+   function changed since; brings back the loose From parse). With #728's file applied, roll that back first.
 
 ## Checkout that never reached Stripe (owner decision D-121, 5 Dec 2026)
 
@@ -1276,8 +1279,9 @@ an opt-out on either record as the kept record's latest state. It needs the owne
    28a7d3336270539af0bf2b08262b1ad2, `zella_merged_flag_carry` c91d6f5123b4f5805a8d9831396097e2.
 3. Rollback if needed: `sql/rollback/run.sh sql/rollback/zella_merge_keeps_opt_out_rollback.sql ...` (exact; refuses
    `ROLLBACK_DRIFT` on change, dropping the consent write guard and the flag carry triggers and the helpers it adds), before the tie
-   rule's rollback (which refuses while this is applied). Opt-out rows a
-   merge carried meanwhile stay.
+   rule's rollback (which refuses while this is applied), and before
+   `sql/rollback/zella_inbound_email_sender_rollback.sql` if that file is applied too (it refuses while this file's edit
+   of `zella_receive_inbound_email` is there). Opt-out rows a merge carried meanwhile stay.
 4. Postgres 17: the md5s were built on the isolated Postgres 16; apply once on an isolated 17 copy before the deploy
    window (never production).
 
