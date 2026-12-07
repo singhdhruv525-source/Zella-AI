@@ -21,11 +21,14 @@
 --     in one business never overlap, and two resolutions of one pair queue: the second finds its review already
 --     resolved (ALREADY_RESOLVED), in either direction (tested). Merge(K, D) against merge(D, K): the second waits,
 --     then is refused (KEEP_ARCHIVED or MERGE_ALREADY_MERGED; tested).
---   - Shared, before any customer row, by every function that writes more than one customer row in one transaction:
---     zella_record_email_event (bounce and complaint suppress every customer with the address), zella_move_open_work,
---     zella_offboard_member, zella_recover_orphaned_work (each business it changes, in business id order),
---     zella_rebalance_assignments (each row's business) and zella_queue_lead_reactivation (each automation's business).
---     None of them runs beside a merge of its business, so none holds one customer while a merge holds the next. An
+--   - Shared, as soon as the business is known and before the first write of any kind, on any table (backend review on
+--     #728), by every function that writes more than one customer row in one transaction: zella_record_email_event
+--     (before its event row; bounce and complaint suppress every customer with the address), zella_move_open_work,
+--     zella_offboard_member, and, for every business they change, all taken first in business id order:
+--     zella_recover_orphaned_work, zella_rebalance_assignments and zella_queue_lead_reactivation (each then changes
+--     only the businesses it locked; another one is picked up on its next run). None of them runs beside a merge of
+--     its business, so none holds any row a merge moves while waiting for that merge (tested: a bounce, orphan
+--     recovery and rebalancing, each during a merge, no deadlock). An
 --     email complaint against a merge of two records with that address: no deadlock, the kept customer is suppressed
 --     (tested; before, the complaint could be the deadlock's victim, NN-8). Each of them also skips merged-away
 --     records, through one shared test, zella_customer_merged_away (ARC-7; owner ruling), so none waits for a
@@ -344,7 +347,8 @@ begin
   end loop;
 end $$;
 -- the customer-structure lock (backend review on #728; NN-8): the merge lock above, per business, is also taken in
--- shared mode, before any customer row, by every function that writes more than one customer row in one transaction,
+-- shared mode, before the first write of any kind, by every function that writes more than one customer row in one
+-- transaction,
 -- so none of them holds one customer while waiting for another that a merge holds (and a merge never starts while one
 -- runs). zella_resolve_duplicate takes it exclusive before it locks its review row, so two resolutions of one pair
 -- queue and the second finds its review already resolved. Exact text edits of production's versions (and #678's
@@ -352,17 +356,14 @@ end $$;
 do $$
 declare
   v constant jsonb := jsonb_build_array(
-    jsonb_build_object('sig', 'public.zella_record_email_event(text,jsonb,text)', 'pairs', '[["4b8ce14641635b9b92e39863625eecb1", "e136427c61b37ad86b6daa652d4264b1"]]'::jsonb, 'edits', jsonb_build_array(
-      jsonb_build_array($o$      for v_cust in
-        update public.customers c set do_not_email = true, email_suppressed_at = now(), email_suppressed_reason = 'bounced'$o$,
-        $n$      perform pg_catalog.pg_advisory_xact_lock_shared(pg_catalog.hashtextextended('zella_merge|' || v_msg.business_id::text, 0));   -- zella_merge_keeps_opt_out: the customer-structure lock, shared, before any customer row
-      for v_cust in
-        update public.customers c set do_not_email = true, email_suppressed_at = now(), email_suppressed_reason = 'bounced'$n$),
-      jsonb_build_array($o$      for v_cust in
-        update public.customers c set do_not_email = true, email_suppressed_at = now(), email_suppressed_reason = 'complained'$o$,
-        $n$      perform pg_catalog.pg_advisory_xact_lock_shared(pg_catalog.hashtextextended('zella_merge|' || v_msg.business_id::text, 0));   -- zella_merge_keeps_opt_out: the customer-structure lock, shared, before any customer row
-      for v_cust in
-        update public.customers c set do_not_email = true, email_suppressed_at = now(), email_suppressed_reason = 'complained'$n$),
+    jsonb_build_object('sig', 'public.zella_record_email_event(text,jsonb,text)', 'pairs', '[["4b8ce14641635b9b92e39863625eecb1", "55dc1c7d8fddb9cb8c7e699b1289acc2"]]'::jsonb, 'edits', jsonb_build_array(
+      jsonb_build_array($o$  v_to := coalesce(v_to, lower(v_msg.to_email));$o$,
+        $n$  v_to := coalesce(v_to, lower(v_msg.to_email));
+  -- zella_merge_keeps_opt_out: the customer-structure lock, shared, as soon as the business is known and before the
+  -- first write of any kind (the event row, the message, then the customers)
+  if v_msg.business_id is not null then
+    perform pg_catalog.pg_advisory_xact_lock_shared(pg_catalog.hashtextextended('zella_merge|' || v_msg.business_id::text, 0));
+  end if;$n$),
       jsonb_build_array($o$         where c.business_id = v_msg.business_id and lower(c.email) = v_to and not coalesce(c.do_not_email, false)$o$,
         $n$         -- zella_merge_keeps_opt_out: never a merged-away record (zella_customer_merged_away); one that still has the
          -- address suppresses the customer at the end of its merge chain instead, so the kept customer is suppressed
@@ -385,33 +386,192 @@ declare
       jsonb_build_array($o$    update public.customers set assigned_to = null where business_id = p_business_id and assigned_to = p_user_id;$o$,
         $n$    update public.customers set assigned_to = null where business_id = p_business_id and assigned_to = p_user_id
        and not public.zella_customer_merged_away(metadata);   -- zella_merge_keeps_opt_out: never a merged-away record$n$))),
-    jsonb_build_object('sig', 'public.zella_recover_orphaned_work()', 'pairs', '[["171c8479138ae45bfa9b562722cf7635", "22e393cc5da4bedf8afd911104334c5d"]]'::jsonb, 'edits', jsonb_build_array(
-      jsonb_build_array($o$declare a int; b int; c int; d int; e int;$o$, $n$declare a int; b int; c int; d int; e int; v_biz uuid[]; v_b uuid;$n$),
-      jsonb_build_array($o$  update public.customers x set assigned_to = null
-   where x.assigned_to is not null and not exists (select 1 from public.business_members m where m.business_id = x.business_id and m.user_id = x.assigned_to and m.status = 'active');$o$,
-        $n$  -- zella_merge_keeps_opt_out: the customer-structure lock, shared, of each business it changes, in business id order,
-  -- before any customer row; only those businesses' rows change (a later one is picked up on the next run), never a
-  -- merged-away record
-  select coalesce(array_agg(distinct x.business_id order by x.business_id), '{}') into v_biz from public.customers x
-   where x.assigned_to is not null and not public.zella_customer_merged_away(x.metadata)
+    jsonb_build_object('sig', 'public.zella_recover_orphaned_work()', 'pairs', '[["171c8479138ae45bfa9b562722cf7635", "7c6cb93cca222ec94a77b0db1b2efb51"]]'::jsonb, 'edits', jsonb_build_array(
+      jsonb_build_array($o$declare a int; b int; c int; d int; e int;
+begin
+  update public.followup_tasks set status = 'pending', updated_at = now()
+   where status = 'in_progress' and claimed_at < now() - interval '30 minutes' and attempts < max_attempts;
+  get diagnostics a = row_count;
+  update public.followup_tasks set status = 'failed', outcome = 'stuck', completed_at = now(), updated_at = now()
+   where status = 'in_progress' and claimed_at < now() - interval '30 minutes' and attempts >= max_attempts;
+  get diagnostics b = row_count;
+  update public.customers x set assigned_to = null
+   where x.assigned_to is not null and not exists (select 1 from public.business_members m where m.business_id = x.business_id and m.user_id = x.assigned_to and m.status = 'active');
+  get diagnostics c = row_count;
+  update public.callbacks x set assigned_to = null
+   where x.assigned_to is not null and x.status not in ('completed','done','reached','cancelled','failed')
      and not exists (select 1 from public.business_members m where m.business_id = x.business_id and m.user_id = x.assigned_to and m.status = 'active');
+  get diagnostics d = row_count;
+  update public.customer_requests x set assigned_to = null
+   where x.assigned_to is not null and x.status not in ('resolved','closed','cancelled')
+     and not exists (select 1 from public.business_members m where m.business_id = x.business_id and m.user_id = x.assigned_to and m.status = 'active');
+  get diagnostics e = row_count;
+  if a + b > 0 then
+    perform public.zella_platform_alert('stuck_followups', 'Follow up tasks were stuck', (a + b) || ' tasks were claimed but never finished and were reset or failed.', 'warning', null, 'stuck_followups');
+  end if;
+  return a + b + c + d + e;
+end $o$,
+        $n$declare a int; b int; c int; d int; e int; v_biz uuid[]; v_b uuid;
+begin
+  -- zella_merge_keeps_opt_out: the customer-structure lock, shared, of every business it changes, in business id order,
+  -- before the first write of any kind; only those businesses' rows change (another one is picked up on the next
+  -- run), and never a merged-away record (zella_customer_merged_away)
+  select coalesce(array_agg(distinct q.business_id order by q.business_id), '{}') into v_biz from (
+    select f.business_id from public.followup_tasks f where f.status = 'in_progress' and f.claimed_at < now() - interval '30 minutes'
+    union select x.business_id from public.customers x
+     where x.assigned_to is not null and not public.zella_customer_merged_away(x.metadata)
+       and not exists (select 1 from public.business_members m where m.business_id = x.business_id and m.user_id = x.assigned_to and m.status = 'active')
+    union select x.business_id from public.callbacks x
+     where x.assigned_to is not null and x.status not in ('completed','done','reached','cancelled','failed')
+       and not exists (select 1 from public.business_members m where m.business_id = x.business_id and m.user_id = x.assigned_to and m.status = 'active')
+    union select x.business_id from public.customer_requests x
+     where x.assigned_to is not null and x.status not in ('resolved','closed','cancelled')
+       and not exists (select 1 from public.business_members m where m.business_id = x.business_id and m.user_id = x.assigned_to and m.status = 'active')) q;
   foreach v_b in array v_biz loop
     perform pg_catalog.pg_advisory_xact_lock_shared(pg_catalog.hashtextextended('zella_merge|' || v_b::text, 0));
   end loop;
+  update public.followup_tasks set status = 'pending', updated_at = now()
+   where status = 'in_progress' and claimed_at < now() - interval '30 minutes' and attempts < max_attempts and business_id = any (v_biz);
+  get diagnostics a = row_count;
+  update public.followup_tasks set status = 'failed', outcome = 'stuck', completed_at = now(), updated_at = now()
+   where status = 'in_progress' and claimed_at < now() - interval '30 minutes' and attempts >= max_attempts and business_id = any (v_biz);
+  get diagnostics b = row_count;
   update public.customers x set assigned_to = null
-   where x.assigned_to is not null and not exists (select 1 from public.business_members m where m.business_id = x.business_id and m.user_id = x.assigned_to and m.status = 'active')
-     and x.business_id = any (v_biz) and not public.zella_customer_merged_away(x.metadata);   -- never a merged-away record$n$))),
-    jsonb_build_object('sig', 'public.zella_rebalance_assignments()', 'pairs', '[["8e51bd0ca8d789bea6342eb92976d42f", "df786c0f3194107f8d014e7852f9ca13"]]'::jsonb, 'edits', jsonb_build_array(
-      jsonb_build_array($o$    if w.kind = 'lead' then update public.customers set assigned_to = v_user, updated_at = now() where id = w.id;$o$,
-        $n$    if w.kind = 'lead' then perform pg_catalog.pg_advisory_xact_lock_shared(pg_catalog.hashtextextended('zella_merge|' || w.business_id::text, 0));   -- zella_merge_keeps_opt_out: the customer-structure lock, shared
-      update public.customers set assigned_to = v_user, updated_at = now() where id = w.id and not public.zella_customer_merged_away(metadata);$n$, 2),
-      jsonb_build_array($o$     where c.lead_stage in ('new', 'contacted', 'qualified', 'quote_sent')$o$,
-        $n$     where c.lead_stage in ('new', 'contacted', 'qualified', 'quote_sent') and not public.zella_customer_merged_away(c.metadata)   -- zella_merge_keeps_opt_out$n$),
-      jsonb_build_array($o$      c.assigned_to is null and c.lead_stage in ('new', 'contacted', 'qualified', 'quote_sent')$o$,
-        $n$      c.assigned_to is null and c.lead_stage in ('new', 'contacted', 'qualified', 'quote_sent') and not public.zella_customer_merged_away(c.metadata)   -- zella_merge_keeps_opt_out$n$))),
-    jsonb_build_object('sig', 'public.zella_queue_lead_reactivation(integer)', 'pairs', '[["59e6ca6fcdb86322a33fc5105e25f602", "bace4c9e744b9037606690f409422c11"], ["055ed70e25443b1030e3546885cbbaef", "bde174660d09a5482320e84e1c85e3ea"]]'::jsonb, 'edits', jsonb_build_array(
-      jsonb_build_array($o$    if v_tz is null then continue; end if;$o$, $n$    if v_tz is null then continue; end if;
-    perform pg_catalog.pg_advisory_xact_lock_shared(pg_catalog.hashtextextended('zella_merge|' || v_auto.business_id::text, 0));   -- zella_merge_keeps_opt_out: the customer-structure lock, shared, before any customer row$n$),
+   where x.assigned_to is not null and x.business_id = any (v_biz) and not public.zella_customer_merged_away(x.metadata) and not exists (select 1 from public.business_members m where m.business_id = x.business_id and m.user_id = x.assigned_to and m.status = 'active');
+  get diagnostics c = row_count;
+  update public.callbacks x set assigned_to = null
+   where x.assigned_to is not null and x.business_id = any (v_biz) and x.status not in ('completed','done','reached','cancelled','failed')
+     and not exists (select 1 from public.business_members m where m.business_id = x.business_id and m.user_id = x.assigned_to and m.status = 'active');
+  get diagnostics d = row_count;
+  update public.customer_requests x set assigned_to = null
+   where x.assigned_to is not null and x.business_id = any (v_biz) and x.status not in ('resolved','closed','cancelled')
+     and not exists (select 1 from public.business_members m where m.business_id = x.business_id and m.user_id = x.assigned_to and m.status = 'active');
+  get diagnostics e = row_count;
+  if a + b > 0 then
+    perform public.zella_platform_alert('stuck_followups', 'Follow up tasks were stuck', (a + b) || ' tasks were claimed but never finished and were reset or failed.', 'warning', null, 'stuck_followups');
+  end if;
+  return a + b + c + d + e;
+end $n$))),
+    jsonb_build_object('sig', 'public.zella_rebalance_assignments()', 'pairs', '[["8e51bd0ca8d789bea6342eb92976d42f", "743c3313c8b84730160305658191946b"]]'::jsonb, 'edits', jsonb_build_array(
+      jsonb_build_array($o$declare w record; v_user uuid; v_moved integer := 0;
+begin
+  for w in
+    select 'lead' kind, c.id, c.business_id, c.assigned_to from public.customers c
+      join public.business_members m on m.business_id = c.business_id and m.user_id = c.assigned_to
+     where c.lead_stage in ('new', 'contacted', 'qualified', 'quote_sent')
+       and (m.status <> 'active' or not m.accepts_work or (m.away_until is not null and m.away_until > now()))
+    union all
+    select 'callback', b.id, b.business_id, b.assigned_to from public.callbacks b
+      join public.business_members m on m.business_id = b.business_id and m.user_id = b.assigned_to
+     where b.status not in ('completed', 'cancelled')
+       and (m.status <> 'active' or not m.accepts_work or (m.away_until is not null and m.away_until > now()))
+    limit 200
+  loop
+    v_user := public.zella_pick_assignee(w.business_id, w.assigned_to);
+    if v_user is null then continue; end if;
+    if w.kind = 'lead' then update public.customers set assigned_to = v_user, updated_at = now() where id = w.id;
+    else update public.callbacks set assigned_to = v_user, updated_at = now() where id = w.id; end if;
+    perform public.zella_mark_assigned(w.business_id, v_user);
+    perform public.zella_notify(w.business_id, 'work_reassigned', 'Work moved to you', case w.kind when 'lead' then 'A lead was reassigned to you because its owner is away.' else 'A callback was reassigned to you because its owner is away.' end, 'info', case w.kind when 'lead' then 'customers' else 'callbacks' end, w.id, v_user);
+    v_moved := v_moved + 1;
+  end loop;
+
+  for w in
+    select 'lead' kind, c.id, c.business_id from public.customers c left join public.assignment_rules a on a.business_id = c.business_id
+     where coalesce(a.mode, 'round_robin') <> 'off' and
+      c.assigned_to is null and c.lead_stage in ('new', 'contacted', 'qualified', 'quote_sent')
+    union all
+    select 'callback', b.id, b.business_id from public.callbacks b left join public.assignment_rules a on a.business_id = b.business_id
+     where coalesce(a.mode, 'round_robin') <> 'off' and
+      b.assigned_to is null and b.status not in ('completed', 'cancelled')
+    limit 200
+  loop
+    v_user := public.zella_pick_assignee(w.business_id);
+    if v_user is null then continue; end if;
+    if w.kind = 'lead' then update public.customers set assigned_to = v_user, updated_at = now() where id = w.id;
+    else update public.callbacks set assigned_to = v_user, updated_at = now() where id = w.id; end if;
+    perform public.zella_mark_assigned(w.business_id, v_user);
+    v_moved := v_moved + 1;
+  end loop;
+  return v_moved;
+end $o$,
+        $n$declare w record; v_user uuid; v_moved integer := 0; v_biz uuid[]; v_b uuid;
+begin
+  -- zella_merge_keeps_opt_out: the customer-structure lock, shared, of every business the two loops below change, in
+  -- business id order, before the first write of any kind; the loops change only those businesses (another one is
+  -- picked up on the next run) and never a merged-away record (zella_customer_merged_away)
+  select coalesce(array_agg(distinct q.business_id order by q.business_id), '{}') into v_biz from (
+    (select c.business_id from public.customers c
+       join public.business_members m on m.business_id = c.business_id and m.user_id = c.assigned_to
+      where c.lead_stage in ('new', 'contacted', 'qualified', 'quote_sent') and not public.zella_customer_merged_away(c.metadata)
+        and (m.status <> 'active' or not m.accepts_work or (m.away_until is not null and m.away_until > now())) limit 200)
+    union all
+    (select b.business_id from public.callbacks b
+       join public.business_members m on m.business_id = b.business_id and m.user_id = b.assigned_to
+      where b.status not in ('completed', 'cancelled')
+        and (m.status <> 'active' or not m.accepts_work or (m.away_until is not null and m.away_until > now())) limit 200)
+    union all
+    (select c.business_id from public.customers c left join public.assignment_rules a on a.business_id = c.business_id
+      where coalesce(a.mode, 'round_robin') <> 'off' and c.assigned_to is null and c.lead_stage in ('new', 'contacted', 'qualified', 'quote_sent')
+        and not public.zella_customer_merged_away(c.metadata) limit 200)
+    union all
+    (select b.business_id from public.callbacks b left join public.assignment_rules a on a.business_id = b.business_id
+      where coalesce(a.mode, 'round_robin') <> 'off' and b.assigned_to is null and b.status not in ('completed', 'cancelled') limit 200)) q;
+  foreach v_b in array v_biz loop
+    perform pg_catalog.pg_advisory_xact_lock_shared(pg_catalog.hashtextextended('zella_merge|' || v_b::text, 0));
+  end loop;
+  for w in
+    select 'lead' kind, c.id, c.business_id, c.assigned_to from public.customers c
+      join public.business_members m on m.business_id = c.business_id and m.user_id = c.assigned_to
+     where c.lead_stage in ('new', 'contacted', 'qualified', 'quote_sent') and not public.zella_customer_merged_away(c.metadata) and c.business_id = any (v_biz)
+       and (m.status <> 'active' or not m.accepts_work or (m.away_until is not null and m.away_until > now()))
+    union all
+    select 'callback', b.id, b.business_id, b.assigned_to from public.callbacks b
+      join public.business_members m on m.business_id = b.business_id and m.user_id = b.assigned_to
+     where b.status not in ('completed', 'cancelled') and b.business_id = any (v_biz)
+       and (m.status <> 'active' or not m.accepts_work or (m.away_until is not null and m.away_until > now()))
+    limit 200
+  loop
+    v_user := public.zella_pick_assignee(w.business_id, w.assigned_to);
+    if v_user is null then continue; end if;
+    if w.kind = 'lead' then update public.customers set assigned_to = v_user, updated_at = now() where id = w.id and not public.zella_customer_merged_away(metadata);
+    else update public.callbacks set assigned_to = v_user, updated_at = now() where id = w.id; end if;
+    perform public.zella_mark_assigned(w.business_id, v_user);
+    perform public.zella_notify(w.business_id, 'work_reassigned', 'Work moved to you', case w.kind when 'lead' then 'A lead was reassigned to you because its owner is away.' else 'A callback was reassigned to you because its owner is away.' end, 'info', case w.kind when 'lead' then 'customers' else 'callbacks' end, w.id, v_user);
+    v_moved := v_moved + 1;
+  end loop;
+
+  for w in
+    select 'lead' kind, c.id, c.business_id from public.customers c left join public.assignment_rules a on a.business_id = c.business_id
+     where coalesce(a.mode, 'round_robin') <> 'off' and
+      c.assigned_to is null and c.lead_stage in ('new', 'contacted', 'qualified', 'quote_sent') and not public.zella_customer_merged_away(c.metadata) and c.business_id = any (v_biz)
+    union all
+    select 'callback', b.id, b.business_id from public.callbacks b left join public.assignment_rules a on a.business_id = b.business_id
+     where coalesce(a.mode, 'round_robin') <> 'off' and
+      b.assigned_to is null and b.status not in ('completed', 'cancelled') and b.business_id = any (v_biz)
+    limit 200
+  loop
+    v_user := public.zella_pick_assignee(w.business_id);
+    if v_user is null then continue; end if;
+    if w.kind = 'lead' then update public.customers set assigned_to = v_user, updated_at = now() where id = w.id and not public.zella_customer_merged_away(metadata);
+    else update public.callbacks set assigned_to = v_user, updated_at = now() where id = w.id; end if;
+    perform public.zella_mark_assigned(w.business_id, v_user);
+    v_moved := v_moved + 1;
+  end loop;
+  return v_moved;
+end $n$))),
+    jsonb_build_object('sig', 'public.zella_queue_lead_reactivation(integer)', 'pairs', '[["59e6ca6fcdb86322a33fc5105e25f602", "09142670596d56333881b4705907dc64"], ["055ed70e25443b1030e3546885cbbaef", "b0da62344e97184dc56ab435ae5a507a"]]'::jsonb, 'edits', jsonb_build_array(
+      jsonb_build_array($o$declare c record; v_auto record; n integer := 0; v_tz text; v_days integer;$o$,
+        $n$declare c record; v_auto record; n integer := 0; v_tz text; v_days integer; v_biz uuid[]; v_b uuid;$n$),
+      jsonb_build_array($o$  for v_auto in select * from public.automations a where a.trigger_type = 'lead_reactivation' and a.status = 'active' loop$o$,
+        $n$  -- zella_merge_keeps_opt_out: the customer-structure lock, shared, of every business with an active reactivation
+  -- automation, in business id order, before the first write of any kind; the loop takes only those businesses
+  select coalesce(array_agg(distinct a.business_id order by a.business_id), '{}') into v_biz from public.automations a
+   where a.trigger_type = 'lead_reactivation' and a.status = 'active';
+  foreach v_b in array v_biz loop
+    perform pg_catalog.pg_advisory_xact_lock_shared(pg_catalog.hashtextextended('zella_merge|' || v_b::text, 0));
+  end loop;
+  for v_auto in select * from public.automations a where a.trigger_type = 'lead_reactivation' and a.status = 'active' and a.business_id = any (v_biz) loop$n$),
       jsonb_build_array($o$              where x.business_id = v_auto.business_id and not coalesce(x.do_not_contact, false)$o$,
         $n$              where x.business_id = v_auto.business_id and not public.zella_customer_merged_away(x.metadata) and not coalesce(x.do_not_contact, false)$n$),
       jsonb_build_array($o$      update public.customers set reactivate_after = null where id = c.id and reactivate_after is not null;$o$,

@@ -462,3 +462,73 @@ SQL
 }
 cmp 1 "'c1@race.example'" " (the kept customer has it too)"
 cmp 2 "'other22@race.example'" " (the kept customer has another address)"
+# 23. an email bounce for the dropped record's message during a merge (backend review on #728, probe p1b; NN-8): the
+#     bounce marks the message failed before it suppresses the customers, so it takes the customer-structure lock
+#     before its first write. Before, it held the message row the merge moves and waited for the lock: a deadlock in
+#     which the bounce died and the kept customer stayed unsuppressed. Now: no deadlock, the kept customer is suppressed
+K23=0e540000-0000-0000-0000-000000000231; D23=0e540000-0000-0000-0000-000000000232
+"${P[@]}" -v ON_ERROR_STOP=1 > /dev/null <<SQL || echo "FAIL bounce fixtures"
+insert into public.customers (id, business_id, first_name, email, created_at) values ('$D23', '$B', 'D23', 'b23@race.example', now());
+insert into public.customers (id, business_id, first_name, email, created_at) values ('$K23', '$B', 'K23', 'b23@race.example', now() - interval '1 day');
+insert into public.email_messages (business_id, customer_id, direction, status, to_email, external_message_id) values ('$B', '$D23', 'outbound', 'sent', 'b23@race.example', 'ext-race-23');
+SQL
+o1=$(mktemp); o2=$(mktemp)
+( "${P[@]}" -c "begin" -c "select 1 from public.customers where id = '$K23' for no key update" -c "select pg_sleep(1.5)" -c "commit" > /dev/null 2>&1 ) &
+mergeo "$K23" "$D23" 0.3 0 > "$o1" &
+( "${P[@]}" -c "select pg_sleep(0.6)" -c "select public.zella_record_email_event('test-secret', '{\"type\": \"email.bounced\", \"data\": {\"email_id\": \"ext-race-23\", \"to\": [\"b23@race.example\"], \"bounce\": {\"type\": \"permanent\"}}}'::jsonb, 'evt-race-23')" > "$o2" 2>&1 ) &
+wait
+if ! grep -qi "deadlock\|error" "$o1" "$o2" && [ "$("${P[@]}" -c "select do_not_email and email_suppressed_reason = 'bounced' from public.customers where id = '$K23'")" = t ] \
+   && [ "$("${P[@]}" -c "select status from public.customers where id = '$D23'")" = archived ]; then
+  echo "PASS an email bounce for the dropped record's message during a merge: no deadlock, the merge commits and the kept customer is suppressed (bounced)"
+else echo "FAIL bounce during a merge: $(grep -hi "deadlock\|error" "$o1" "$o2" | head -1) kept=$("${P[@]}" -c "select do_not_email || ':' || coalesce(email_suppressed_reason, '-') from public.customers where id = '$K23'")"; fi
+rm -f "$o1" "$o2"
+# 24. zella_recover_orphaned_work during a merge: it resets a stuck task of the dropped record before it changes any
+#     customer, so it takes the lock of every business it changes before its first write. Before, it held that task
+#     (which the merge moves) and waited for the lock: a deadlock. Now: no deadlock, the task moves to the kept
+#     customer and is reset
+U24=0e540000-0000-0000-0000-0000000000e4; K24=0e540000-0000-0000-0000-000000000241; D24=0e540000-0000-0000-0000-000000000242
+O24=0e540000-0000-0000-0000-000000000243; T24=0e540000-0000-0000-0000-000000000244
+"${P[@]}" -v ON_ERROR_STOP=1 > /dev/null <<SQL || echo "FAIL recover fixtures"
+insert into auth.users (id, email, email_confirmed_at) values ('$U24', 'gone24@race.test', now());
+insert into public.profiles (id) values ('$U24') on conflict do nothing;
+insert into public.business_members (business_id, user_id, role, status) values ('$B', '$U24', 'staff', 'suspended');
+insert into public.customers (id, business_id, first_name) values ('$K24', '$B', 'K24'), ('$D24', '$B', 'D24');
+insert into public.customers (id, business_id, first_name, assigned_to) values ('$O24', '$B', 'O24', '$U24');
+insert into public.followup_tasks (id, business_id, customer_id, kind, channel, due_at, status, claimed_at, attempts, max_attempts)
+values ('$T24', '$B', '$D24', 'lead_reactivation', 'sms', now(), 'in_progress', now() - interval '1 hour', 0, 3);
+SQL
+o1=$(mktemp); o2=$(mktemp)
+( "${P[@]}" -c "begin" -c "select 1 from public.customers where id = '$K24' for no key update" -c "select pg_sleep(1.5)" -c "commit" > /dev/null 2>&1 ) &
+mergeo "$K24" "$D24" 0.2 0 > "$o1" &
+( "${P[@]}" -c "select pg_sleep(0.5)" -c "select public.zella_recover_orphaned_work() >= 0" > "$o2" 2>&1 ) &
+wait
+if ! grep -qi "deadlock\|error" "$o1" "$o2" && [ "$("${P[@]}" -c "select customer_id = '$K24' and status = 'pending' from public.followup_tasks where id = '$T24'")" = t ] \
+   && [ "$("${P[@]}" -c "select assigned_to is null from public.customers where id = '$O24'")" = t ]; then
+  echo "PASS orphaned work recovery during a merge: no deadlock, the stuck task moves to the kept customer and is reset"
+else echo "FAIL recovery during a merge: $(grep -hi "deadlock\|error" "$o1" "$o2" | head -1)"; fi
+rm -f "$o1" "$o2"
+# 25. zella_rebalance_assignments during a merge: it reassigns the dropped record's callback (an away member's) and then
+#     a new lead of the same business, so it takes the lock of every business it changes, in business id order,
+#     before its first write. Before, it held that callback (which the merge moves) and waited for the lock: a
+#     deadlock. Now: no deadlock, the callback moves to the kept customer and both are reassigned
+U25=0e540000-0000-0000-0000-0000000000e5; K25=0e540000-0000-0000-0000-000000000251; D25=0e540000-0000-0000-0000-000000000252
+L25=0e540000-0000-0000-0000-000000000253; C25=0e540000-0000-0000-0000-000000000254
+"${P[@]}" -v ON_ERROR_STOP=1 > /dev/null <<SQL || echo "FAIL rebalance fixtures"
+insert into auth.users (id, email, email_confirmed_at) values ('$U25', 'away25@race.test', now());
+insert into public.profiles (id) values ('$U25') on conflict do nothing;
+insert into public.business_members (business_id, user_id, role, status, accepts_work) values ('$B', '$U25', 'staff', 'active', false);
+insert into public.customers (id, business_id, first_name) values ('$K25', '$B', 'K25'), ('$D25', '$B', 'D25');
+insert into public.customers (id, business_id, first_name, lead_stage) values ('$L25', '$B', 'L25', 'new');
+insert into public.callbacks (id, business_id, customer_id, assigned_to, status) values ('$C25', '$B', '$D25', '$U25', 'new');
+update public.customers set assigned_to = null where id = '$L25';   -- a new lead is assigned on insert; this one waits for rebalancing
+SQL
+o1=$(mktemp); o2=$(mktemp)
+( "${P[@]}" -c "begin" -c "select 1 from public.customers where id = '$K25' for no key update" -c "select pg_sleep(1.5)" -c "commit" > /dev/null 2>&1 ) &
+mergeo "$K25" "$D25" 0.2 0 > "$o1" &
+( "${P[@]}" -c "select pg_sleep(0.5)" -c "select public.zella_rebalance_assignments() >= 0" > "$o2" 2>&1 ) &
+wait
+if ! grep -qi "deadlock\|error" "$o1" "$o2" && [ "$("${P[@]}" -c "select customer_id = '$K25' and assigned_to is distinct from '$U25' and assigned_to is not null from public.callbacks where id = '$C25'")" = t ] \
+   && [ "$("${P[@]}" -c "select assigned_to is not null from public.customers where id = '$L25'")" = t ]; then
+  echo "PASS rebalancing during a merge: no deadlock, the dropped record's callback moves to the kept customer, and the callback and the new lead are reassigned"
+else echo "FAIL rebalancing during a merge: $(grep -hi "deadlock\|error" "$o1" "$o2" | head -1) cb=$("${P[@]}" -c "select customer_id || ':' || coalesce(assigned_to::text, '-') from public.callbacks where id = '$C25'")"; fi
+rm -f "$o1" "$o2"

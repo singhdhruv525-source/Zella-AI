@@ -1285,11 +1285,11 @@ the definitions of every function it edits before (its archive keeps them too) a
    932cfbf936e7b423c334ecd16f5efd34 (3ecb45212ec9bb6f6f82882cd7a6c18a after `sql/zella_inbound_email_sender.sql`), `zella_customer_lock_final` 731114ac61433dd47bda4accb6449937,
    `zella_consent_customer_guard` 0fc2601ceb17dadd841fcb211b0e2016, `zella_customer_resolve_merged`
    28a7d3336270539af0bf2b08262b1ad2, `zella_merged_flag_carry` c63806d13c9022b6053cfadfb946b434; the
-   customer-structure lock's writers: `zella_record_email_event` e136427c61b37ad86b6daa652d4264b1,
+   customer-structure lock's writers: `zella_record_email_event` 55dc1c7d8fddb9cb8c7e699b1289acc2,
    `zella_move_open_work` e06ec349f033a7f05aee8c2d8f453abb, `zella_offboard_member` e1ef183fc6c4a7698c067908f067df4a,
-   `zella_recover_orphaned_work` 22e393cc5da4bedf8afd911104334c5d, `zella_rebalance_assignments`
-   df786c0f3194107f8d014e7852f9ca13, `zella_queue_lead_reactivation` bace4c9e744b9037606690f409422c11
-   (bde174660d09a5482320e84e1c85e3ea after `sql/zella_contact_window.sql`), the shared test
+   `zella_recover_orphaned_work` 7c6cb93cca222ec94a77b0db1b2efb51, `zella_rebalance_assignments`
+   743c3313c8b84730160305658191946b, `zella_queue_lead_reactivation` 09142670596d56333881b4705907dc64
+   (b0da62344e97184dc56ab435ae5a507a after `sql/zella_contact_window.sql`), the shared test
    `zella_customer_merged_away` d35b1e937b26f9c5f1d88e6068ea86a9, `zella_erase_customer` 2b9208caea05cf2ea99f9141dc5975ff
    on production's version (after the erase chain, the one the file lists for that chain's version; for example
    2b9208caea05cf2ea99f9141dc5975ff after all five), `zella_resolve_duplicate`
@@ -1311,11 +1311,12 @@ the definitions of every function it edits before (its archive keeps them too) a
    (`hashtextextended('zella_merge|' || business_id, 0)`), held to commit. `zella_merge_customers` takes it exclusive
    after its role check and before any row lock, and `zella_resolve_duplicate` (through which the app merges) takes it
    exclusive before it locks its review row, for a member who may edit that business. Every function that writes more
-   than one customer row in one transaction takes it shared before any customer row: `zella_record_email_event`
-   (bounce and complaint), `zella_move_open_work`, `zella_offboard_member`, `zella_recover_orphaned_work` (each
-   business it changes, in business id order), `zella_rebalance_assignments` (each row's business) and
-   `zella_queue_lead_reactivation` (each automation's business); `zella_erase_customer` takes it shared before its
-   first write. Each multi-row writer also skips merged-away records, through one shared test,
+   than one customer row in one transaction takes it shared as soon as the business is known and before its first
+   write of any kind, on any table: `zella_record_email_event` (bounce and complaint, before its event row),
+   `zella_move_open_work`, `zella_offboard_member`, and `zella_recover_orphaned_work`, `zella_rebalance_assignments`
+   and `zella_queue_lead_reactivation`, which take it for every business they change first, in business id order, and
+   then change only those businesses (another one is picked up on the next run); `zella_erase_customer` takes it
+   shared before its first write. Each multi-row writer also skips merged-away records, through one shared test,
    `zella_customer_merged_away` (owner ruling), so it never meets a flag carry from such a record; an email
    suppression for an address a merged-away record still holds suppresses the customer at the end of its merge chain
    instead. After it: merges in one business run one at a time, and never beside one of those writers or an erase; a
@@ -1325,7 +1326,8 @@ the definitions of every function it edits before (its archive keeps them too) a
    merge(K, D) against merge(D, K) (the second is refused, `KEEP_ARCHIVED` or `MERGE_ALREADY_MERGED`); an email
    complaint against a merge of two records with that address (the kept customer is suppressed); a complaint for an
    address a merged-away record holds (the kept customer is suppressed); an erase against a merge of that customer (the
-   erase completes, the merge is refused); a lead move against a flag carry (the flag reaches the kept customer). The
+   erase completes, the merge is refused); a lead move against a flag carry (the flag reaches the kept customer); a
+   bounce, orphan recovery and rebalancing, each during a merge (the bounce suppresses the kept customer). The
    merge's table loop no longer records a table as skipped on a deadlock, a lock timeout or a cancel: the merge fails
    whole and changes nothing (tested). Not covered (a follow-up the owner logged): a transaction holding foreign-key
    key share locks on several customers at once (for example inserting tasks or messages for many customers) can

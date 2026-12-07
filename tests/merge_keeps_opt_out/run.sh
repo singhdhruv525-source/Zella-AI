@@ -20,7 +20,9 @@ q() { "${P[@]}" -d "$1" -c "$2" 2>&1 | tail -1; }
 fp() { "${P[@]}" -d "$1" -f "$REPO/sql/live/fingerprint.sql" | md5sum; }
 behavior() { "${P[@]}" -d "$1" -f "$HERE/behavior.sql" 2>&1 | grep -E '^ALL PASSED$|FAILED|ERROR' | head -1; }
 F="'public.zella_merge_customers(uuid,uuid,uuid)'::regprocedure"
-acl="select coalesce(proacl::text, '') || ':' || proowner::regrole::text from pg_proc where oid = $F"
+# every existing function this file edits: grants, owner, security definer and settings must stay as they were
+EDITED="'public.zella_merge_customers(uuid,uuid,uuid)', 'public.zella_record_consent(uuid,text,text,text,uuid,text,text,text,text,jsonb)', 'public.zella_set_contact_preferences(uuid,uuid,text,boolean,boolean,boolean)', 'public.zella_receive_inbound_email(text,jsonb)', 'public.zella_record_email_event(text,jsonb,text)', 'public.zella_move_open_work(uuid,uuid,uuid)', 'public.zella_offboard_member(uuid,uuid,uuid)', 'public.zella_recover_orphaned_work()', 'public.zella_rebalance_assignments()', 'public.zella_queue_lead_reactivation(integer)', 'public.zella_erase_customer(uuid,uuid)', 'public.zella_resolve_duplicate(uuid,text)'"
+acl="select count(*) || ' ' || string_agg(p || '=' || coalesce(x.proacl::text, '') || ':' || x.proowner::regrole::text || ':' || x.prosecdef || ':' || coalesce(array_to_string(x.proconfig, ','), ''), ' ' order by p) from unnest(array[$EDITED]) p join pg_proc x on x.oid = p::regprocedure"
 "$REPO/tests/lib/build_live.sh" "$DB" > /dev/null || { echo "FAIL build"; exit 1; }
 # it uses zella_consent_latest, from sql/zella_consent_tie_opt_out.sql: before that, it refuses and changes nothing
 p0=$(fp "$DB")
@@ -34,7 +36,8 @@ case "$(behavior "$DB")" in *FAILED*) ok "the behavior fails on production as it
 [ "$(err "$DB" "$M")" = "" ] && ok "applies on production's state" || bad "apply"
 after=$(fp "$DB")
 [ "$(err "$DB" "$M")" = "" ] && [ "$(fp "$DB")" = "$after" ] && ok "applies twice; the second run changes nothing (DB-2)" || bad "second apply"
-[ "$(q "$DB" "$acl")" = "$before_acl" ] && ok "grants and owner of zella_merge_customers unchanged" || bad "grants changed"
+[ "$(q "$DB" "$acl")" = "$before_acl" ] && [ "${before_acl%% *}" = 12 ] && ok "grants, owner, security definer and settings of all 12 functions this file edits unchanged" \
+  || bad "grants changed: $(diff <(tr ' ' '\n' <<< "$before_acl") <(tr ' ' '\n' <<< "$(q "$DB" "$acl")") | grep '^[<>]' | head -2)"
 [ "$(q "$DB" "select bool_or(has_function_privilege(r, p, 'execute')) from unnest(array['anon', 'authenticated', 'service_role']) r, unnest(array['public.zella_consent_customer_guard()', 'public.zella_merged_flag_carry()', 'public.zella_customer_resolve_merged(uuid,uuid)', 'public.zella_customer_lock_final(uuid,uuid)', 'public.zella_customer_merged_away(jsonb)']) p")" = f ] \
   && ok "the consent write guard, the flag carry and the merge helpers are callable by nobody (server only)" || bad "trigger function grants"
 # the customer-structure lock (backend review on #728): every function that writes more than one customer row in one
@@ -42,11 +45,13 @@ after=$(fp "$DB")
 # zella_resolve_duplicate takes it exclusive before it locks its review row
 writers="'public.zella_record_email_event(text,jsonb,text)', 'public.zella_move_open_work(uuid,uuid,uuid)', 'public.zella_offboard_member(uuid,uuid,uuid)', 'public.zella_recover_orphaned_work()', 'public.zella_rebalance_assignments()', 'public.zella_queue_lead_reactivation(integer)'"
 lockpos="position('pg_advisory_xact_lock_shared(pg_catalog.hashtextextended(''zella_merge|''' in d)"
-missing=$(q "$DB" "select coalesce(string_agg(p, ', ' order by p), '') from unnest(array[$writers]) p, lateral (select pg_get_functiondef(p::regprocedure) d) x where not ($lockpos between 1 and position('update public.customers' in d)) or position('public.zella_customer_merged_away(' in d) = 0")
-ed=$(q "$DB" "select $lockpos between 1 and position('zella_approval_ok(' in d) from (select pg_get_functiondef('public.zella_erase_customer(uuid,uuid)'::regprocedure) d) x")
+# the first write of any kind, on any table (an insert, update or delete, or a performed function call)
+firstwrite="regexp_instr(d, '(update|insert[[:space:]]+into|delete[[:space:]]+from)[[:space:]]+public[.]|perform[[:space:]]+public[.]', 1, 1, 0, 'i')"
+missing=$(q "$DB" "select coalesce(string_agg(p, ', ' order by p), '') from unnest(array[$writers]) p, lateral (select pg_get_functiondef(p::regprocedure) d) x where not ($lockpos between 1 and $firstwrite) or position('public.zella_customer_merged_away(' in d) = 0")
+ed=$(q "$DB" "select $lockpos between 1 and least(position('zella_approval_ok(' in d), $firstwrite) from (select pg_get_functiondef('public.zella_erase_customer(uuid,uuid)'::regprocedure) d) x")
 rd=$(q "$DB" "select position('pg_advisory_xact_lock(pg_catalog.hashtextextended(''zella_merge|''' in d) between 1 and position('from public.duplicate_reviews where id = p_review_id for update' in d) from (select pg_get_functiondef('public.zella_resolve_duplicate(uuid,text)'::regprocedure) d) x")
 [ -z "$missing" ] && [ "$rd" = t ] && [ "$ed" = t ] \
-  && ok "every multi-row customer writer takes the customer-structure lock shared before its first customer write and skips merged-away records (zella_customer_merged_away); an erase takes it shared before its first write; resolving a duplicate takes it exclusive before its review row" \
+  && ok "every multi-row customer writer takes the customer-structure lock shared before its first write of any kind and skips merged-away records (zella_customer_merged_away); an erase takes it shared before its first write; resolving a duplicate takes it exclusive before its review row" \
   || bad "customer-structure lock missing in: [$missing] resolve_duplicate: $rd erase: $ed"
 q "$DB" "alter table public.contact_consents disable trigger zella_consent_customer_guard" > /dev/null
 d=$(fp "$DB")
@@ -129,7 +134,7 @@ WD="${DB}_cw"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$WD" || exit 1
 "${P[@]}" -d postgres -c "drop database if exists \"$WD\" with (force)" > /dev/null 2>&1
 if "$REPO/tests/lib/build_live.sh" "$WD" > /dev/null && safety "$WD" && [ "$(err "$WD" "$CW")" = "" ]; then
   w0=$(fp "$WD")
-  [ "$(err "$WD" "$M")" = "" ] && [ "$(q "$WD" "select md5(pg_get_functiondef($QLR))")" = bde174660d09a5482320e84e1c85e3ea ] && [ "$(err "$WD" "$M")" = "" ] \
+  [ "$(err "$WD" "$M")" = "" ] && [ "$(q "$WD" "select md5(pg_get_functiondef($QLR))")" = b0da62344e97184dc56ab435ae5a507a ] && [ "$(err "$WD" "$M")" = "" ] \
     && [ "$(err "$WD" "$R")" = "" ] && [ "$(fp "$WD")" = "$w0" ] && [ "$(q "$WD" "select md5(pg_get_functiondef($QLR))")" = 055ed70e25443b1030e3546885cbbaef ] \
     && ok "after sql/zella_contact_window.sql: applies (twice) on its zella_queue_lead_reactivation, and the rollback puts that version back exactly" || bad "with contact window first: $(err "$WD" "$M")"
   "${P[@]}" -d postgres -c "drop database if exists \"$WD\" with (force)" > /dev/null 2>&1
