@@ -340,5 +340,28 @@ create temp table got17 as select public.zella_claim_callbacks(50) as v;
 select pg_temp.check((select status = 'cancelled' and outcome = 'do_not_contact' from public.callbacks where id = '0e500000-0000-0000-0000-000000001703')
                      and not exists (select 1 from got17, jsonb_array_elements(got17.v) x where x ->> 'callback_id' = '0e500000-0000-0000-0000-000000001703'),
                      'a callback to the number is not claimable once a future-dated call opt-in the merge brought in has had its time: cancelled as do-not-contact');
+-- 18. a third customer of the same business shares the dropped record's phone and holds a future-dated opt-in on it
+--     (CodeAnt P1 on #728): the kept customer reads that number's rows too, so the merge marks it as well (fail-safe:
+--     that customer's own future opt-in is then ignored too, NN-8), and audits it as consent_shared_marked. Once its
+--     time has come the kept customer stays opted out. A row on the same digits in another business is never touched
+insert into public.customers (id, business_id, first_name, phone) values
+  ('0e500000-0000-0000-0000-000000001801', '0e500000-0000-0000-0000-0000000000a1', 'K18', null),
+  ('0e500000-0000-0000-0000-000000001802', '0e500000-0000-0000-0000-0000000000a1', 'D18', '+15555550853'),
+  ('0e500000-0000-0000-0000-000000001803', '0e500000-0000-0000-0000-0000000000a1', 'T18', '+15555550853'),
+  ('0e500000-0000-0000-0000-000000001804', '0e500000-0000-0000-0000-0000000000a2', 'X18', '+15555550853');
+insert into public.contact_consents (id, business_id, customer_id, phone_digits, channel, purpose, status, source, recorded_at) values
+  ('0e500000-0000-0000-0000-00000000c181', '0e500000-0000-0000-0000-0000000000a1', '0e500000-0000-0000-0000-000000001802', public.zella_digits('+15555550853'), 'sms', 'transactional', 'opted_out', 'staff', now() - interval '2 days'),
+  ('0e500000-0000-0000-0000-00000000c182', '0e500000-0000-0000-0000-0000000000a1', '0e500000-0000-0000-0000-000000001803', public.zella_digits('+15555550853'), 'sms', 'transactional', 'opted_in', 'staff', now() + interval '30 days'),
+  ('0e500000-0000-0000-0000-00000000c183', '0e500000-0000-0000-0000-0000000000a2', '0e500000-0000-0000-0000-000000001804', public.zella_digits('+15555550853'), 'sms', 'transactional', 'opted_in', 'staff', now() + interval '30 days');
+select pg_temp.merge('0e500000-0000-0000-0000-000000001801', '0e500000-0000-0000-0000-000000001802');
+update public.contact_consents set recorded_at = clock_timestamp() where id = '0e500000-0000-0000-0000-00000000c182';
+select pg_temp.check(not pg_temp.can('0e500000-0000-0000-0000-000000001801', 'sms')
+                     and (select evidence ? 'merged_at' from public.contact_consents where id = '0e500000-0000-0000-0000-00000000c182'),
+                     'a third customer''s future-dated opt-in on the shared phone is marked by the merge: once its time comes the kept customer stays opted out');
+select pg_temp.check((select a.new_data -> 'consent_shared_marked' = '["0e500000-0000-0000-0000-00000000c182"]'::jsonb from public.audit_logs a
+                       where a.action = 'customer.merged' and a.entity_id = '0e500000-0000-0000-0000-000000001801' and a.new_data ? 'merged_from'),
+                     'the merge''s audit lists the third customer''s marked row as consent_shared_marked, by id');
+select pg_temp.check((select not (evidence ? 'merged_at') and recorded_at > now() + interval '29 days' from public.contact_consents where id = '0e500000-0000-0000-0000-00000000c183'),
+                     'a row on the same digits in another business is never touched');
 select 'ALL PASSED';
 rollback;

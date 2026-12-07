@@ -11,8 +11,11 @@
 --   the kept record, with the number and address it has now, does not already read as opted out, one opt-out row is
 --   added for the kept customer ('system', evidence carried_by_merge and the record it came from), dated at the merge
 --   time. The dropped record's moved rows carry that merge time in their evidence (merged_at; the first merge's, along a
---   chain), and so does every other opt-in dated after the merge that the kept record now reads (its own, and its
---   number's and address's or the dropped record's): the one consent rule never counts such an opt-in, so a
+--   chain), and so does every other opt-in dated after the merge that the kept record now reads: its own, and every row
+--   in this business on its number or address or the dropped record's, whoever's. A third customer sharing that number
+--   or address then has its own future-dated opt-in ignored too: a fail-safe (NN-8), listed in the audit as
+--   consent_shared_marked (CodeAnt P1 on #728); another business's rows are never touched. The one consent rule never
+--   counts such an opt-in, so a
 --   future-dated opt-in can't undo the opt-out once its time comes, while a consent recorded after the merge (a START)
 --   counts as usual (CodeAnt P2 on #728, owner ruling, option B). The customer.merged audit record lists those consent
 --   rows and the carried opt-outs by id only, never a phone number, address or message (DB-13, PRV-7; tenant review).
@@ -105,9 +108,9 @@ do $$
 declare
   s constant text := 'public.zella_merge_customers(uuid,uuid,uuid)';
   v_from constant text := '08ab5747bb24046eb2e7af03bd623a72';
-  v_to constant text := 'ee5661584030e3f854b6abb2a01ab73e';
+  v_to constant text := 'cb697a21a71e25f1c168a9783bc45278';
   o1 constant text := $o$declare k public.customers; d public.customers; t record; v_moved integer := 0; v_skipped text[] := '{}'; v_n integer;$o$;
-  n1 constant text := $n$declare k public.customers; d public.customers; t record; v_moved integer := 0; v_skipped text[] := '{}'; v_n integer; v_outs jsonb; v_kp text; v_km text; v_at timestamptz; v_cm jsonb; v_ck jsonb; v_cd jsonb; v_cc jsonb;$n$;
+  n1 constant text := $n$declare k public.customers; d public.customers; t record; v_moved integer := 0; v_skipped text[] := '{}'; v_n integer; v_outs jsonb; v_kp text; v_km text; v_at timestamptz; v_cm jsonb; v_ck jsonb; v_cd jsonb; v_cs jsonb; v_cc jsonb;$n$;
   o3 constant text := $o$  select * into d from public.customers where id = p_drop and business_id = p_business_id for update;$o$;
   n3 constant text := $n$  -- zella_merge_keeps_opt_out: a record already merged away (or archived) can't be merged again
   -- (MERGE_ALREADY_MERGED; CodeAnt P2 on #728): checked before this merge waits for it, and again once it is locked, so
@@ -131,9 +134,10 @@ declare
   o6 constant text := $o$  values (p_business_id, auth.uid(), 'customer.merged', 'customer', p_keep, jsonb_build_object('merged_from', p_drop, 'rows_moved', v_moved, 'tables_skipped', to_jsonb(v_skipped)));$o$;
   n6 constant text := $n$  values (p_business_id, auth.uid(), 'customer.merged', 'customer', p_keep, jsonb_build_object('merged_from', p_drop, 'rows_moved', v_moved, 'tables_skipped', to_jsonb(v_skipped))
           -- zella_merge_keeps_opt_out (DB-13; tenant review on #728): the consent rows this merge gave a merge time, by id
-          -- (moved from the dropped record, the kept record's own, number- or address-only), and the opt-outs it
+          -- (moved from the dropped record, the kept record's own, number- or address-only, another customer's sharing the
+          -- number or address), and the opt-outs it
           -- carried; ids only, never a phone number, an address or a message (PRV-7)
-          || jsonb_build_object('consent_moved_marked', v_cm, 'consent_kept_marked', v_ck, 'consent_detail_marked', v_cd, 'consent_carried', v_cc));$n$;
+          || jsonb_build_object('consent_moved_marked', v_cm, 'consent_kept_marked', v_ck, 'consent_detail_marked', v_cd, 'consent_shared_marked', v_cs, 'consent_carried', v_cc));$n$;
   o7 constant text := $o$jsonb_build_object('merged_into', p_keep, 'merged_at', now())$o$;
   n7 constant text := $n$jsonb_build_object('merged_into', p_keep, 'merged_at', v_at)$n$;   -- zella_merge_keeps_opt_out: the one merge time (option B)
   o2 constant text := $o$  update public.contact_consents set customer_id = p_keep, evidence = coalesce(evidence, '{}'::jsonb) || jsonb_build_object('merged_from', p_drop)
@@ -159,18 +163,21 @@ declare
      where business_id = p_business_id and customer_id = p_drop
     returning id, (evidence ->> 'merged_at')::timestamptz = v_at as marked_now)
   select coalesce(jsonb_agg(mv.id order by mv.id) filter (where mv.marked_now), '[]'::jsonb) into v_cm from mv;
-  -- and every other opt-in dated after the merge that the kept record now reads (its own, and its number's and address's
-  -- or the dropped record's) is marked the same way: it only ever makes contact less likely (NN-8)
+  -- and every other opt-in dated after the merge that the kept record now reads is marked the same way: its own, and
+  -- every row in this business on its number or address or the dropped record's, whoever's (a third customer sharing
+  -- the number included: that customer's own future opt-in is then ignored too, a fail-safe, audited; CodeAnt P1 on
+  -- #728). Never another business's. It only ever makes contact less likely (NN-8)
   with mk as (
     update public.contact_consents x set evidence = coalesce(x.evidence, '{}'::jsonb) || jsonb_build_object('merged_at', v_at, 'merge_of', p_drop)
      where x.business_id = p_business_id and x.status = 'opted_in' and x.recorded_at > v_at
        and not (coalesce(x.evidence, '{}'::jsonb) ? 'merged_at')
        and (x.customer_id = p_keep
-            or (x.customer_id is null and (x.phone_digits in (public.zella_digits(k.phone), public.zella_digits(d.phone))
-                                           or x.email_lower in (lower(k.email), lower(d.email)))))
+            or x.phone_digits in (public.zella_digits(k.phone), public.zella_digits(d.phone))
+            or x.email_lower in (lower(k.email), lower(d.email)))
     returning x.id, x.customer_id)
-  select coalesce(jsonb_agg(mk.id order by mk.id) filter (where mk.customer_id is not null), '[]'::jsonb),
-         coalesce(jsonb_agg(mk.id order by mk.id) filter (where mk.customer_id is null), '[]'::jsonb) into v_ck, v_cd from mk;
+  select coalesce(jsonb_agg(mk.id order by mk.id) filter (where mk.customer_id = p_keep), '[]'::jsonb),
+         coalesce(jsonb_agg(mk.id order by mk.id) filter (where mk.customer_id is null), '[]'::jsonb),
+         coalesce(jsonb_agg(mk.id order by mk.id) filter (where mk.customer_id <> p_keep), '[]'::jsonb) into v_ck, v_cd, v_cs from mk;
   -- an opt-out on either stays the kept record's latest state: unless the kept record, with the number and address it
   -- has now (its own, or the dropped record's it took over above), already reads as opted out, one opt-out row on it,
   -- dated at the merge time
