@@ -639,5 +639,16 @@ select pg_temp.check(public.zella_sms_code_before_stop('See you at 3pm' || E'\r\
                        = 'See you at 3pm' || E'\r\n' || 'Your confirmation code is ABCDEF. Reply STOP to opt out.'
                      and right(public.zella_sms_fit(repeat('w', 1650) || E'\r\n' || 'Reply STOP to opt out.' || E'\r\n' || 'Bella Salon'), 26) = '... Reply STOP to opt out.',
                      'the code sentence keeps a CRLF before the line, and the fit keeps the line whole after a CRLF');
+-- a body with only lone CR line ends gets the line after a lone CR; a fitted text never keeps a stray CR or LF just
+-- before the three dots (the coordinator's nits on #727)
+select pg_temp.check(public.zella_sms_add_stop_line('Thanks' || E'\r' || 'See you at 3', 'en-US') = 'Thanks' || E'\r' || 'See you at 3' || E'\r' || 'Reply STOP to opt out.'
+                     and public.zella_sms_add_stop_line('Gracias' || E'\r' || 'Hasta pronto', 'es-US') = 'Gracias' || E'\r' || 'Hasta pronto' || E'\r' || 'Responda STOP para cancelar.'
+                     and public.zella_sms_add_stop_line('A' || E'\r\n' || 'B' || E'\r' || 'C', 'en-US') = 'A' || E'\r\n' || 'B' || E'\r' || 'C' || E'\r\n' || 'Reply STOP to opt out.',
+                     'the added line uses the body''s own line end: CRLF first, then a lone CR, then LF');
+select pg_temp.check((select length(f) <= 1600 and right(f, 26) = '... Reply STOP to opt out.' and f !~ '[\r\n]\.\.\. Reply STOP'
+                        from (select public.zella_sms_fit(repeat('w', 1573) || E'\r\n' || repeat('v', 100) || '. Reply STOP to opt out.') as f) y)
+                     and (select f !~ '[\r\n]\.\.\. Reply STOP'
+                        from (select public.zella_sms_fit(repeat('w', 1573) || E'\n' || repeat('v', 100) || '. Reply STOP to opt out.') as f) y),
+                     'a fitted text never keeps a CR or LF right before the three dots');
 select 'ALL PASSED';
 rollback;

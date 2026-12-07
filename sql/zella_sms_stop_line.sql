@@ -208,14 +208,14 @@ begin
      or exists (select 1 from pg_trigger g where g.tgrelid = 'public.sms_messages'::regclass and g.tgname = 'zella_sms_stop_line_release'
                   and md5(replace(pg_get_triggerdef(g.oid), 'EXECUTE FUNCTION public.', 'EXECUTE FUNCTION ')) is distinct from 'ed8829153b1153f06a2b5f12bdce1f65')
      or (to_regprocedure('public.zella_sms_stop_line_at(text,text)') is not null and md5(pg_get_functiondef(to_regprocedure('public.zella_sms_stop_line_at(text,text)'))) <> '70b45e143b2fcec537693fb2092542e5')
-     or (to_regprocedure('public.zella_sms_add_stop_line(text,text)') is not null and md5(pg_get_functiondef(to_regprocedure('public.zella_sms_add_stop_line(text,text)'))) <> 'fe7b809be43b65e9b3746ec9ed26b96e')
+     or (to_regprocedure('public.zella_sms_add_stop_line(text,text)') is not null and md5(pg_get_functiondef(to_regprocedure('public.zella_sms_add_stop_line(text,text)'))) <> '87c62bc8b15e85df639ba4917bb958ab')
      or (to_regprocedure('public.zella_sms_stop_last(text)') is not null and md5(pg_get_functiondef(to_regprocedure('public.zella_sms_stop_last(text)'))) <> 'f7d03b1cb04747d7439acc18dfe39558')
      or (to_regprocedure('public.zella_sms_code_before_stop(text)') is not null and md5(pg_get_functiondef(to_regprocedure('public.zella_sms_code_before_stop(text)'))) <> 'fee9b5d4e5e4dde9f10391c69a2ccda1')
      -- the phrase detection an earlier build of this file made (test copies only) is not this file's (D-250)
      or to_regprocedure('public.zella_sms_stop_at(text,boolean)') is not null
      or (to_regprocedure('public.zella_sms_has_stop_line(text,text)') is not null and md5(pg_get_functiondef(to_regprocedure('public.zella_sms_has_stop_line(text,text)'))) <> 'd6735ef3fc4df60c417764d8a27357fc')
      or (to_regprocedure('public.zella_sms_stop_line(text)') is not null and md5(pg_get_functiondef(to_regprocedure('public.zella_sms_stop_line(text)'))) <> '9c6de7c9ba3f4b088729f0fa3eb4455d')
-     or (to_regprocedure('public.zella_sms_fit(text)') is not null and md5(pg_get_functiondef(to_regprocedure('public.zella_sms_fit(text)'))) <> '86deba12518c4bf8734b6eff798be44d') then
+     or (to_regprocedure('public.zella_sms_fit(text)') is not null and md5(pg_get_functiondef(to_regprocedure('public.zella_sms_fit(text)'))) <> '6c377f609802f067968291fc11cd8b1d') then
     raise exception 'VERSION_MISMATCH: a stop line helper (zella_sms_has_stop_line, zella_sms_stop_line, zella_sms_fit or another) is not this file''s';
   end if;
   -- the day table, when there, must be exactly this file's: columns (types, not null, defaults), constraints, indexes, no
@@ -289,8 +289,10 @@ create or replace function public.zella_sms_add_stop_line(p_body text, p_locale 
 language sql immutable set search_path = '' as $f$
   select case when coalesce(rtrim(p_body, E' \t\r\n'), '') = '' then btrim(public.zella_sms_stop_line(p_locale))
               when rtrim(p_body, E' \t\r\n') ~ '[.!?]$' then rtrim(p_body, E' \t\r\n') || ' ' || btrim(public.zella_sms_stop_line(p_locale))
-              -- on its own line, in the body's own line-end style: CRLF when the body uses it, LF otherwise
-              else rtrim(p_body, E' \t\r\n') || case when strpos(p_body, E'\r\n') > 0 then E'\r\n' else E'\n' end
+              -- on its own line, in the body's own line-end style: CRLF when the body uses it, else a lone CR when it
+              -- uses that, else LF (the coordinator on #727)
+              else rtrim(p_body, E' \t\r\n') || case when strpos(p_body, E'\r\n') > 0 then E'\r\n'
+                                                      when strpos(p_body, E'\r') > 0 then E'\r' else E'\n' end
                    || btrim(public.zella_sms_stop_line(p_locale)) end
 $f$;
 -- the inbox's day key for a business and a number: the shared keyed hash (zella_contact_key, owner D-249) of the
@@ -326,7 +328,8 @@ begin
     v_before := rtrim(left(v_before, length(v_before) - 33), E' \t\r\n');
   end if;
   v_keep := ' ' || v_code || v_instr;
-  return left(v_before || substr(p_body, v_pos + length(v_instr)), 1597 - length(v_keep)) || '...' || v_keep;
+  -- a cut that lands on a line end leaves no stray CR or LF before the three dots (the coordinator on #727)
+  return rtrim(left(v_before || substr(p_body, v_pos + length(v_instr)), 1597 - length(v_keep)), E'\r\n') || '...' || v_keep;
 end $f$;
 -- a booking's confirmation code sentence moved to sit right before the text's last exact line (D-250; CodeAnt P2 on
 -- #727; zella_prepare_sms places it before the first literal " Reply STOP" only, else at the end, where the fit could
