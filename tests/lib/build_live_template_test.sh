@@ -168,4 +168,38 @@ out=$(ZPG_TEMPLATE=$MINE "$REPO/tests/lib/build_live.sh" $COPY 2>&1); rc=$?; zel
   && [ -z "$("${P[@]}" -c "select datname from pg_database where datname ~ '^zb$(printf '%s' "$MINE" | md5sum | cut -c1-8)_[no][0-9]+$'")" ] \
   && echo "PASS build_live: a rebuild keeps the live template marked; a concurrent direct drop never removes it, and no working copy is left" \
   || { echo "FAIL build_live: the template was dropped during its rebuild or left unmarked (exit $rc: $(tail -2 <<< "$out"))"; fails=$((fails + 1)); }
+# CodeAnt P2 on #288 (the coordinator's ruling): the generic cleanup never clears a template's mark or force-drops it.
+# A template it tracked goes to zella_drop_own_template (ownership, the build lock, open connections); only plain
+# databases it made are dropped directly. Another run copying this run's template (connected to it, as a run with
+# ZPG_TEMPLATE set to it does) keeps it: still there, still marked, and the cleanup says so and fails
+CLN=zbltest_${RUN}_cln
+zella_own_db_absent "${H[@]}" $CLN || exit 1
+mktpl $CLN "$ZPG_RUN_ID"
+cl_list=$(mktemp); echo "$CLN $("${P[@]}" -c "select oid from pg_database where datname = '$CLN'")" > "$cl_list"
+( psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -d $CLN -c "select pg_sleep(4)" > /dev/null 2>&1 ) & copier=$!; sleep 1
+out=$(ZELLA_OWN_DBS=$cl_list; cp "$cl_list" "$cl_list.keep"; zella_own_db_cleanup "$ZPG_HOST" "$ZPG_PORT" 2>&1); rc=$?
+alive=$(kill -0 $copier 2>/dev/null && echo yes || echo no); wait $copier 2>/dev/null
+[ $rc -ne 0 ] && [ "$alive" = yes ] && grep -q "$CLN" <<< "$out" \
+  && [ "$("${P[@]}" -c "select datistemplate from pg_database where datname = '$CLN'")" = t ] \
+  && echo "PASS cleanup: a template another run is copying is kept, still marked, and reported" \
+  || { echo "FAIL cleanup touched a template in use (exit $rc, copier alive $alive: $out)"; fails=$((fails + 1)); }
+# with no one using it, the same cleanup hands it to zella_drop_own_template, which drops it (this run's own)
+out=$(ZELLA_OWN_DBS=$cl_list.keep; zella_own_db_cleanup "$ZPG_HOST" "$ZPG_PORT" 2>&1); rc=$?
+[ $rc -eq 0 ] && [ "$("${P[@]}" -c "select count(*) from pg_database where datname = '$CLN'")" = 0 ] \
+  && echo "PASS cleanup: this run's own idle template is dropped through zella_drop_own_template" \
+  || { echo "FAIL cleanup did not drop this run's own idle template (exit $rc: $out)"; fails=$((fails + 1)); }
+rm -f "$cl_list" "$cl_list.keep"
+# a drop that fails after the mark was cleared (a connection arriving in between; here a stand-in psql refuses the
+# drop) never leaves the template unmarked: it is marked again
+FD=zbltest_${RUN}_faildrop
+zella_own_db_absent "${H[@]}" $FD || exit 1
+mktpl $FD "$ZPG_RUN_ID"
+REALPSQL=$(command -v psql)   # resolved before the stand-in is put first on PATH
+out=$(PATH="$REPO/tests/lib/fixtures/psql_drop_fails:$PATH" ZBLT_REAL_PSQL=$REALPSQL ZBLT_FAILDROP=$FD ZPG_TEMPLATE=$FD zella_drop_own_template "$ZPG_HOST" "$ZPG_PORT" $FD 2>&1); rc=$?
+[ $rc -ne 0 ] && [ "$("${P[@]}" -c "select datistemplate from pg_database where datname = '$FD'")" = t ] \
+  && echo "PASS zella_drop_own_template: a failed drop leaves the template marked" \
+  || { echo "FAIL a failed drop left the template unmarked (exit $rc: $out)"; fails=$((fails + 1)); }
+ZPG_TEMPLATE=$FD zella_drop_own_template "$ZPG_HOST" "$ZPG_PORT" $FD > /dev/null 2>&1 || "${P[@]}" -c "alter database $FD is_template false" -c "drop database if exists $FD" > /dev/null
+# another run's template this test made stays out of this run's cleanup: dropped here as that run would
+ZPG_RUN_ID="zbltest-other-$RUN" ZPG_TEMPLATE=$THEIRS zella_drop_own_template "$ZPG_HOST" "$ZPG_PORT" $THEIRS > /dev/null 2>&1
 [ "$fails" = 0 ]
