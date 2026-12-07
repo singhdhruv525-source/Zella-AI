@@ -795,13 +795,70 @@ most often needed:
   costs) and D-79 (approvers include both owners). Gaps in the built code, where the partner still has fewer rights than
   the owner, are listed in the audit of that day (to be closed by code changes, not here). **Equal rights (owner, same day):** the partner gets exactly the same platform rights as the owner everywhere. Two-person rules still need both owners (never the same owner twice), nobody approves their own request, sensitive actions keep their second confirmation and audit (`SEC-18`), and the "keep at least one owner" protection counts both. Being built in a separate pull request (`claude/partner-equal-owner`); not live yet. Removing or demoting either owner needs both owners: one asks, the other confirms, and the requester can never confirm; the system always keeps at least one owner. Nobody approves their own retention purge run (owner, same day). A data deletion (purge) run needs one approval from the other owner: one owner asks, the other approves, never the asker; a non-owner admin's request still needs an owner's approval (owner, same day).
 - **D-81, emergencies with passing calls off (owner, 4 Dec 2026):** when a business has switched off "pass calls to a
-  person", an emergency does not override it and no call is transferred. The AI tells the caller to call emergency services, records the emergency (`report_emergency`), and alerts the business at once with an **email from Zella Voice** and the **pop-up in the app and the CRM, never a text** (owner, 4 Dec 2026, changed later the same day). Only emergencies change: other urgent alerts keep today's behaviour, including texts from the Zella Voice platform number to staff who turned text alerts on. Built: the pop-up (`staff_notifications`, read every 20 seconds); being built: the emergency alert email (`claude/emergency-alert-email`, sent only while email is live, `ARC-8`); push to the phone is not built (D-40 open) (REQ-VOX-04b). The emergency alert email (owner, 4 Dec 2026) always goes to the business's owners and admins and cannot be turned off (other optional emails keep their settings). It says "Emergency reported on a call at <time, business time zone>" with a link to the call and no caller details. A basic form already exists (template N1 through `platform_emails`); the improved version is being built on `claude/emergency-alert-email`.
+  person", an emergency does not override it and no call is transferred. The AI tells the caller to call emergency services, records the emergency (`report_emergency`), and alerts the business at once with an **email from Zella Voice** and the **pop-up in the app and the CRM, never a text** (owner, 4 Dec 2026, changed later the same day). Only emergencies change: other urgent alerts keep today's behaviour, including texts from the Zella Voice platform number to staff who turned text alerts on. Built: the pop-up (`staff_notifications`, read every 20 seconds); built, not applied: the emergency alert email (`sql/zella_emergency_alert_email.sql`, #248, sent only while email is live, `ARC-8`); push to the phone is not built (D-40 open) (REQ-VOX-04b). The emergency alert email (owner, 4 Dec 2026) always goes to the business's owners and admins and cannot be turned off (other optional emails keep their settings). It says "Emergency reported on a call at <time, business time zone>" with a link to the call and no caller details. A basic form already exists (template N1 through `platform_emails`); the improved version is built, not applied (`sql/zella_emergency_alert_email.sql`, #248).
 - **D-82, phone design with UXKIN (owner, 4 Dec 2026):** "Everything related to phone design should be handled by
   uxkin plugin." Every phone (small screen, 360 px) design decision starts from real app references in the UXKIN tools
   (`find_ui_references`, `get_journey`), and the pull request names the references used. References are studied as
   patterns only, never copied: no other product's branding, icons or copy. Adds to `UX-21` and `UX-24`; the design
   tokens and the rulebook still apply. Recorded in `docs/ARCHITECTURE.md` (D-82, §23.1f, REQ-MOB-18) and
   `docs/DESIGN_SYSTEM.md` (Phone navigation). A matching rulebook line is the owner's call.
+- **D-83, emergencies outside transfer hours (owner, 4 Dec 2026):** when a business has passing calls to a person
+  switched on but it is outside its transfer hours (closed) and a caller reports an emergency, the AI still tries to
+  pass the call to the business's on-call person. If nobody answers, the business is alerted by the emergency alert
+  email (a business can't turn it off; while `email_live` is off it is only a dry run, so the pop-up and the callback are the alert), the pop-up in the app and the CRM, and one callback. When passing calls is off, an emergency is
+  never transferred (D-81, unchanged). This is how the receptionist handles emergencies under `AI-4` and `AI-20`.
+  Recorded in `docs/ARCHITECTURE.md` (D-83, §23.1f) and `docs/PRODUCT.md` (Reports emergencies).
+- **D-84, business data exports (owner, 4 Dec 2026):** a business exporting its own data gets everything, including
+  in sensitive industries: call summaries and call notes always, and transcripts and call recordings only if its plan
+  includes transcripts and call recording (left out when it does not). Zella Voice staff can never open or see that
+  content. Every export is recorded in the audit log (`PRV-3`). Replaces the earlier rule that sensitive industries'
+  exports leave out transcripts and summaries. The export worker is not changed yet: it still leaves out sensitive
+  industries' transcripts and call summaries, and recording links (`sql/zella_business_export.sql`). Recorded in `docs/ARCHITECTURE.md`
+  (D-84, §23.1f) and `docs/PRODUCT.md` (Settings, Data lifecycle).
+- **D-85, plan costs in admin (owner, 4 Dec 2026):** plan-save records that hold prices and Zella Voice costs are
+  visible on the Zella Voice admin side only to the two Zella Voice owners. Extends D-72. Recorded in
+  `docs/ARCHITECTURE.md` (D-85, §23.1f).
+- **D-86, billing history in a business (owner, 4 Dec 2026):** every billing audit record (refunds, disputes, plan
+  changes) is hidden from a business's staff and viewers. Owners, admins and managers see them (`TEN-9`). Recorded in
+  `docs/ARCHITECTURE.md` (D-86, §23.1f, §27 permission matrix).
+- **D-87, Google review profiles (owner, 4 Dec 2026):** the Google sign-in that lets an owner prove they own their
+  Google Business Profile is to be built now, as its own pull request, with a plan first for the owner's approval.
+  Reviews stay off (`reviews_live`) until it is done. Recorded in `docs/ARCHITECTURE.md` (D-87, §23.1f).
+- **D-88, business export delivery (owner, 4 Dec 2026):** a Zella Voice owner may approve that a business export
+  runs, but sees only who asked and when, and can never open or download the file. Only the business's own owner who
+  asked gets it, sent to their email as a secure, expiring download link. When it has been mailed, they see a pop-up in
+  the app: "Your export has been mailed." Every step is audited. Only the business owner can ask for a data export;
+  admins and other roles can't (owner, same day). Replaces today's flow, where the approving Zella Voice owner can
+  download the file. Not built yet. The
+  approval step was removed later (D-175, 5 Dec 2026): an owner's own export runs at once after the business owner confirms with a fresh two step code, and the Zella Voice owners are told; a cancelled business's final export needs no code (D-176, D-196). Recorded in `docs/ARCHITECTURE.md` (D-88, §23.1f) and
+  `docs/PRODUCT.md` (Settings, Data lifecycle).
+- **D-89, reusing a released phone number (owner, 4 Dec 2026):** a phone number that was released can be given to a
+  different business only with a Zella Voice owner's approval, through the approved number move (an owner's approval
+  plus the 24 hour hold). Giving it back to the same business needs no approval. Recorded in `docs/ARCHITECTURE.md`
+  (D-89, §23.1f).
+- **D-90, Google profile sign-in details (owner, 4 Dec 2026):** only the business owner connects Google. The person
+  signing in must be an owner or manager of the Google Business Profile, and the profile must be verified by Google.
+  One Google profile per business for now, one per location when Locations ships. On disconnect, approved but
+  unposted replies wait and post only if the owner reconnects the same profile. The broader Google permission ("manage
+  your Business Profile") is accepted, but the code only reads the profile and reviews and posts approved replies.
+  Adds to D-87. Recorded in `docs/ARCHITECTURE.md` (D-90, §23.1f).
+- **D-91, who assigns work (owner, 4 Dec 2026):** staff can never assign or claim any record or job, ordinary or
+  private. Only managers, admins and owners assign work. Staff can still work on, update and close what is assigned to
+  them personally, not their team's (owner, 6 Dec 2026, D-231) (`TEN-9`). Recorded in `docs/ARCHITECTURE.md` (D-91,
+  D-231, §23.1f, §27 permission matrix).
+- **D-92, export download link (owner, 4 Dec 2026):** the export email gives the business owner a one-click download
+  link with no extra sign-in. The link opens a Zella Voice page with one "Download your export" button, so mail
+  scanners can't download it. It is valid 7 days, for one business and one export, and stored only as a hash. The
+  stored copy of the email has the link removed, so Zella Voice staff can never use it. Each download is audited.
+  Refines D-88. Recorded in `docs/ARCHITECTURE.md` (D-92, §23.1f).
+- **D-93, email-promised business actions (owner, 4 Dec 2026):** the business owner and admins may use three
+  email-promised actions: end a Zella Voice support access grant; stop a phone number move any time until Zella Voice
+  completes it (trying again needs the business's new consent); ask Zella Voice to resubmit a failed texting
+  registration (the team resubmits by hand). Impersonation is not built now. Recorded in `docs/ARCHITECTURE.md`
+  (D-93, §23.1f, §27) by #273, the plan for these actions.
+- **D-94, costs hidden from businesses (owner, 5 Dec 2026):** business owners never see Zella Voice's costs or
+  profit. Plan-save records holding them are hidden from every member of the business, owners included. Owners see
+  their own plan and price in Billing. Extends D-72 and D-85. Recorded in `docs/ARCHITECTURE.md` (D-94, §23.1f).
 - **D-96, AI model name shown to admins only (owner, 5 Dec 2026):** the AI model name may be shown only to
   Zella Voice platform admins. Today that is AI and phone > Receptionists ("Platform receptionist") and Security and
   abuse ("AI second opinion"). It is never shown in the business CRM, the business app, or to callers or customers, including
@@ -813,11 +870,16 @@ most often needed:
   columns and, for calls, the recording link and sensitive-industry transcripts and summaries). The two n8n fallback
   model values (`n8n/src/knowledge-draft-plan.js`, `n8n/src/review-draft-plan.js`) were removed by #717, and the
   database fallbacks by `sql/zella_model_defaults.sql` (G-4).
-- **D-128, messages from callers not recognized by caller ID (owner, 5 Dec 2026):** such a message is linked to an
-  existing customer only when the caller gives that customer's number and at least one more matching detail (full name,
-  a booking confirmation code, or a booking's date, time or service). The caller says them; the AI never reads details
-  out or says which was wrong. The database checks the match, never the model. Otherwise the message becomes a new,
-  separate contact labeled with what the caller said, for staff to link. Not built yet: its own pull request.
+- **D-128, phone messages from callers not recognized by caller ID (owner, 5 Dec 2026):** linked to an existing
+  customer only with that customer's number and at least one more matching detail, checked by the database; the caller
+  says them and the AI never reads details out or says which was wrong. Answers the same day: 1a recognized callers
+  giving their own number are linked as before; 2a full first and last name, ignoring case, accents and spaces; 3a a
+  booking's time counts only with its date; 4a only bookings not cancelled, upcoming or from the last 90 days; 5a no
+  match: a new lead (source "phone message") flagged in duplicate review, with the number given kept in its notes, the
+  review and the callback, never its phone field; 6a database matching first, name only, no tool change; the booking
+  fields of take_message are a later step that needs the owner's approval and the AI evaluation set. A matching booking
+  confirmation code is the key proof and counts as a detail once that field exists. Built: name only,
+  `sql/zella_message_caller_match.sql` (built, not applied).
 - **Calls, cancellation, first number, data (owner, 4 Dec 2026; `docs/ARCHITECTURE.md` §23.1f):** the longest AI call
   is 10 minutes, then a transfer or a message (replaces 20 minutes; REQ-BIL-24). Cancelling keeps service to the end of
   the paid period, no refund for the rest (REQ-BIL-44; the price list's "promptly" is replaced). A self signed-up
@@ -901,6 +963,14 @@ most often needed:
 - **Dispatch destination (tenant isolation finding F-05; owner, 5 Dec 2026, D-166, D-167):** an outgoing text or email goes only to the verified customer it names, of the same business, or with no customer to an active member of that business (team alerts, owner emails). A table guard on `sms_messages` and `email_messages` (`sql/zella_dispatch_destination.sql`, built, not applied), not a change to `zella_log_outbound_sms` or `zella_log_outbound_email`, so the md5 chains of `zella_texting_sender.sql`, `zella_texting_range_guard.sql` and `zella_business_email_send.sql` apply in either order with it. A refusal is `DESTINATION_MISMATCH`; the worker records it on its item like any failed database call (a reminder is tried again in 10 minutes, then failed with a notice to the business; a follow-up task is retried up to its attempts, then failed; an owner email is marked failed). No growing delay or dead letter queue here. A retry under an existing dedupe key, by insert or by update, is bound to that row's customer and destination (no update may point a stored message elsewhere, change its direction, or move an outgoing one to another business); deleting a customer turns their still-queued messages into blocked (reason customer_deleted), never sent; only the foreign key's own cleanup (a deleted customer) may clear a message's customer. A row moving to queued (sendable) is always checked, so an old mismatched row is never sent again; it is never rewritten either. The file refuses to apply (`QUEUED_MISMATCH`) while an old queued row would not pass, and waits at most 10 s for each table lock (`LOCK_BUSY`). Opt-out is untouched and still wins (NN-8).
 - **Stuck call deletions (owner decision D-118, 5 Dec 2026):** Only the Zella Voice owners, the owner and the partner (D-80), put a stuck Vapi call deletion back in the queue: one that stopped after 10 attempts (a dead letter, with an alert) or one a legal hold left in flight. It needs a fresh two step code, is refused while the business is on a legal hold, and is audited (`zella_provider_deletion_retry`, `sql/zella_legal_hold_deletions.sql`; ARC-4, AUT-5, SEC-18).
 - **Refused cross-business requests are recorded (tenant isolation finding F-13, 5 Dec 2026):** one convention for every same-business guard: raise `TENANT_MISMATCH: <reason>` with errcode 23514 (no other SQLSTATE). The record survives the refusal only outside the refused work: an entry function catches the refusal in a subtransaction and calls `zella_record_tenant_mismatch(jsonb)`, or the adapter posts the refusal to it in a new request. One grouped urgent alert `tenant_mismatch`. IDs only in the log; a member's error never names the other business. Built, not applied (`sql/zella_tenant_mismatch_log.sql`).
+- **A callback belongs to the right customer (owner-approved fix, 6 Dec 2026; D-128):** `sql/zella_callback_customer.sql`
+  is built, not applied. A request on a number never merges into another customer's live callback (one live callback
+  per business, number, reason and customer), the receptionist never picks a customer from a number the caller only
+  says (emergency and transfer included), and a callback never links to another business's customer or appointment.
+  An unknown caller's callbacks combine only when the same caller ID shows them, or the number is one staff typed in
+  (owner, 6 Dec 2026). Two live callbacks of one customer that a customer merge or the end-of-call link would make
+  collide are combined (never closing one being dialed). The viewer fix for
+  Add callback ships with `sql/zella_callback_scheduling_edit.sql`, not this file (`ARC-7`; main, 6 Dec 2026).
 - **Callback call links (tenant isolation finding F-01; owner approved the full fix, 5 Dec 2026):** a callback can link only to a call of its own business. A composite foreign key `callbacks (business_id, call_id) -> calls (business_id, id)` is the boundary, and a table trigger (not a change to `zella_create_callback`, so the md5 chains of `zella_contact_window.sql` and `zella_tool_policy_shared.sql` stay intact) refuses any other call on every write with `TENANT_MISMATCH`. Before applying, the read only check in `docs/admin/DEPLOY_ORDER.md` ("Callback call links") must answer 0 and 0; otherwise the file stops (`REVIEW_NEEDED`) and a person reviews the rows, never rewritten. A refused write is not yet recorded anywhere (tenant isolation audit group REC). Built in `sql/zella_callback_call_tenant_fk.sql` (built, not applied).
 - **Billing email wording (owner, 4 Dec 2026, merging PR #168):** the detailed wording stays: "we will charge your Visa
   ending 4242 $299.00 on Feb 1, 2027" (card, amount and date; `billingEmails_test.ts`). With auto-debit off
@@ -1445,7 +1515,7 @@ most often needed:
 - **Whole business export (Lane B, SET-DL-EXPORT, 16 Nov 2026):** an admin requests, a Zella Voice owner other than the
   requester approves, downloadable for 7 days through signed links that end with it, by the requester or an owner.
   Never in an export: secret tables and columns, recording links, and transcripts in sensitive industries. Default,
-  owner can change.
+  owner can change. (Transcripts and recordings replaced by D-84, and who gets the download by D-88, 4 Dec 2026.)
 
 - **Export worker limit (Lane B, 16 Nov 2026; changed in review 19 Nov 2026):** each worker run has about 2 minutes. A run
   that runs out pauses the job (zella_export_pause): it saves where it stopped, page by page, and isn't counted as a try,
@@ -1558,15 +1628,23 @@ most often needed:
   purchase with no work started (was 14 days). Recorded in `docs/PAYMENTS_ARCHITECTURE.md` (the `pack_purchases` row).
   Not built yet: refund eligibility in `sql/zella_stripe_refunds.sql` still uses 14 days.
 
-- **D-129, reminder emails retry like follow-up emails (owner, 5 Dec 2026):** "whatever CodeAnt is finding, fix it"
-  (CodeAnt issue #334). A reminder email the provider refuses for a rate limit (429) is recorded as "Rate limited (429);
+- **D-129, reminder emails and texts retry like follow ups (owner, 5 Dec 2026):** "whatever CodeAnt is finding, fix it"
+  (CodeAnt issue #334). A reminder email or text the provider refuses for a rate limit (429) is recorded as "Rate limited (429);
   trying again later." and waits 30 minutes before its next try; no answer is recorded as "No answer from the provider
-  (timed out); trying again later."; any other refusal keeps its wording and the usual 10 minute wait. (The platform provider's 429 only: a business's
-  Gmail or Outlook mailbox answering 429 is its daily limit, and the email goes out at once through the fallback,
-  `zella_business_email_mailbox_refused`, CodeAnt on #672.) Built in
-  `n8n/src/email-after-send.js` and `sql/zella_reminder_retry_wait.sql` (the work envelope's `zella_complete_reminder` with a wait in minutes,
-  1 to 60), built, not applied; after `sql/zella_envelope_reminders.sql`, the file goes first, then the Email Sender workflow (`docs/admin/DEPLOY_ORDER.md`).
-  Text reminders are not changed.
+  (timed out); trying again later."; any other refusal keeps its wording and the usual 10 minute wait. (The platform
+  provider's 429 only: a business's Gmail or Outlook mailbox answering 429 is its daily limit, and the email goes out at
+  once through the fallback, `zella_business_email_mailbox_refused`, CodeAnt on #672.) Built in
+  `n8n/src/email-after-send.js`, `n8n/src/sms-after-send.js` and `sql/zella_reminder_retry_wait.sql` (the work envelope's
+  `zella_complete_reminder` with a wait in minutes, 1 to 60), built, not applied; after `sql/zella_envelope_reminders.sql`, the
+  file goes first, then the Email Sender and SMS Sender workflows (`docs/admin/DEPLOY_ORDER.md`). Extended to text
+  reminders the same day (main session, relaying the owner's standing "fix what CodeAnt finds"), so reminder texts match
+  follow-up texts. A reminder text that gets no answer from Telnyx (the request timed out) is held as `unknown` in the
+  database (`zella_hold_reminder`, `sql/zella_reminder_unknown.sql`; the stuck-work sweep and the claim leave it alone),
+  never retried, no message update, one urgent `reminder_unknown` alert naming it; a Zella Voice admin reconciles it
+  (`zella_reminder_reconcile`: sent, or due again with the lost attempt's log row freed), and the messaging overview
+  counts it (ARC-4, OBS-4; senior review); CodeAnt on #677, main's
+  rulings 6 Dec 2026: the durable fix, expand only, no reconciliation worker; a staff screen to resolve it needs a
+  mock-up first, D-227).
 Waiting on the owner:
 
 - whether suspended businesses keep read-only access (L-5);
@@ -1583,6 +1661,15 @@ Waiting on the owner:
 - an Anthropic key for knowledge drafting, when the budget allows;
 - for pay before go live, once Stripe is live: whether a business on a trial goes live on its confirmed saved card
   trial setup (REQ-BIL-12) instead of a first payment.
+
+**Checkout that never reached Stripe (owner decision D-121, 5 Dec 2026, option B).** A "preparing" checkout that
+billing-api refused before Stripe (a consent mismatch, a stopped request) held the business's plan
+(`CHECKOUT_IN_PROGRESS` in the plan step) until the owner started a checkout again. Fixed in its own billing pull
+request: `sql/zella_checkout_never_sent.sql` (release and an hourly-age sweep, server only), billing-api releases on
+those refusals (only the checkout its own request reserved, and only when no other request of the business still holds
+it: billing_checkout_holds, CodeAnt on #604; when the start itself refuses, another request's
+preparing checkout is left to the sweep, CodeAnt on #604), the billing worker sweeps each run. Anything that may have reached Stripe keeps the hold. Built, not
+applied or deployed.
 
 ## 6. Lessons learnt (don't repeat these)
 

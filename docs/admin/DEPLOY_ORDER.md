@@ -876,10 +876,52 @@ the From address. Each step needs the owner's approval on its own, with a backup
 3. Rollback if needed: `sql/rollback/run.sh sql/rollback/zella_inbound_email_sender_rollback.sql ...` (refuses if the
    function changed since; brings back the loose From parse).
 
+## Checkout that never reached Stripe (owner decision D-121, 5 Dec 2026)
+
+1. `sql/zella_checkout_never_sent.sql` (needs only `billing_checkouts` and `billing_outbox`, both applied). It adds two
+   server-only functions plus the hold and unhold pair, and the server-only table `billing_checkout_holds`; it changes
+   no existing function; it runs only at read committed and takes the billing chain lock
+   (`zella_billing_chain`), so it never overlaps a step of the billing chain above. It builds one unique index on
+   `billing_checkouts (business_id, id)` for the holds' composite key; that blocks checkout writes while it builds (the
+   table is small), so apply it outside a burst of checkouts. The index is marked as this file's; when the same index
+   is already there (made before), it is used as it is, left unmarked and kept by the rollback.
+2. Deploy `billing-api` and the billing worker (`billing-worker`, which runs `_shared/billingWorker.ts`). Either order
+   is safe: before step 1 their calls to the new functions fail softly and nothing is released.
+
+Rollback: billing-api and the billing worker first, then `sql/rollback/zella_checkout_never_sent_rollback.sql` (drops
+the five functions, the holds table and the index if this file made it; every checkout, command and audit row stays as
+it is).
+
+## Phone messages from callers not recognized by caller ID (owner decision D-128, 5 Dec 2026)
+
+`sql/zella_message_caller_match.sql` is built, not applied. It changes two blocks of `zella_ai_voice` (the message
+action's match and its callback), one block of `zella_resolve_duplicate` (the review's tasks close on every path) and
+adds the server only function `zella_message_customer`. No edge function, workflow, web or voice
+assistant change goes with it: the `take_message` tool keeps its fields. Each step needs the owner's approval on its
+own, with a backup before and proof after (`NN-4`, `DEC-1`):
+
+1. Read only, before applying: `select md5(pg_get_functiondef('public.zella_ai_voice(text,uuid,text,jsonb)'::regprocedure));`
+   must be `923639e65151324cdeb431e26367fea1` (production), `d1b0fa83bce646e586692ad4d95a442b` (after
+   `sql/zella_tool_policy_shared.sql`) or `1e2176ba3a7f0d4f1b6fcadeba49e341` (after `sql/zella_emergency_alert_email.sql`),
+   and `select md5(pg_get_functiondef('public.zella_resolve_duplicate(uuid,text)'::regprocedure));` must be
+   `4fb68a46448421454f1c1b4482f3b4e1` (production).
+   Any other value: stop and report (the file refuses anyway). If those two files are to be applied, apply them first.
+2. Apply `sql/zella_message_caller_match.sql`. Verify: the same query returns `fa8c14221eccf54a589ad2b1e43dce8f`,
+   `6a0e0618bb735d5b4645b212e7261f1f` or `b91f68de5f1669bb2678902c9db448a3` respectively, and
+   `select md5(pg_get_functiondef('public.zella_message_customer(uuid,text,text,text)'::regprocedure));` returns
+   `a5303149351791ef979a5895888dbe67`, and `zella_resolve_duplicate`'s returns `da85e9e8c0192121b255377403b98609`.
+3. Rollback if needed: `sql/rollback/run.sh sql/rollback/zella_message_caller_match_rollback.sql ...` (refuses if any
+   function changed since; brings back linking by the number alone). Leads and duplicate reviews it created stay for
+   staff to resolve.
+4. Later, a separate approved step (D-128 6a): `take_message` gets fields for a booking confirmation code, date, time
+   and service; a matching confirmation code then counts as a detail. It changes the live assistant's tool, so it needs
+   the AI evaluation set first (`AI-15`).
+
 ## Reminder email retry wait (D-129)
 
-`sql/zella_reminder_retry_wait.sql` is built, not applied. It goes with one Email Sender workflow change
-(`n8n/workflows/zella-email-sender.json`, node `After send` only). Each step needs the owner's approval on its own, with
+`sql/zella_reminder_retry_wait.sql` is built, not applied. It goes with two workflow changes, node `After send`
+only in each: the Email Sender (`n8n/workflows/zella-email-sender.json`) and the SMS Sender
+(`n8n/workflows/zella-sms-sender.json`). Each step needs the owner's approval on its own, with
 a backup before and proof after (`NN-4`, `DEC-1`):
 
 1. After `sql/zella_envelope_reminders.sql` (the work envelope for reminders; this file builds on its completion,
@@ -891,8 +933,34 @@ a backup before and proof after (`NN-4`, `DEC-1`):
    `zella_complete_reminder(uuid,uuid,text,boolean,text,integer)` is `25b476c429805101d0a146629cbc4e73`. Nothing calls the
    new version yet, so nothing changes for anyone.
 3. Then update the Email Sender workflow's `After send` node from the repository (only that node; credentials,
-   webhook ids and published state kept, `AUT-7`). From then on a 429 is worded as a rate limit and waits 30 minutes.
-4. Rollback if needed, in reverse: the workflow's `After send` node first, then
+   webhook ids and published state kept, `AUT-7`). From then on a reminder email's 429 is worded as a rate limit and
+   waits 30 minutes.
+4. Before the SMS Sender, apply `sql/zella_reminder_unknown.sql` (after `sql/zella_envelope_reminders.sql`; read
+   committed, schema change lock). Verify: `select md5(pg_get_functiondef('public.zella_hold_reminder(uuid,uuid,text,text)'::regprocedure));`
+   is `4e79415c5342acb84ab4b112f45b7a6d`, `zella_reminder_reconcile(uuid,boolean,text)`'s is `87d1fed406bbe36449f643aa1652fef5`,
+   `zella_admin_messaging_overview(timestamptz,timestamptz)`'s is `b9f11dc598915131f450eaaa2fc7a02a` (from production's
+   `c845850aab5be0ca467bfb44a9a1eb76`), `appointment_reminders_status_check` lists `'unknown'`, and
+   `select pg_get_indexdef('public.appointment_reminders_one_live_idx'::regclass);` ends with
+   `ARRAY['pending'::text, 'sending'::text, 'unknown'::text]))` (an unknown reminder keeps its slot, so no replan adds a
+   second reminder beside it). `zella_claim_reminders` (production's `dc0b1d2d...`, `sql/zella_reminder_times.sql`'s
+   `cbe05693...` or `sql/zella_contact_window.sql`'s `f43db5ae...`, archived first) gains one check. Apply order: the only
+   pending files that replace this claim are `zella_reminder_times` and `zella_contact_window`, both before
+   `zella_envelope_reminders` in `docs/admin/deploy-order.txt`, so this file meets one of those three versions; a file
+   applied after it that replaces the claim would refuse on its own version check, never silently drop this one. The
+   check: a reminder on a channel its automation no longer sends with is skipped
+   (`channel_changed`), through the new server-only `zella_reminder_channel_stale(uuid)` (md5
+   `8095280e7ac228c5bd82bc62aa09a3c1`). Rebuilding that index blocks reminder writes for the moment it takes (the table is
+   small); apply outside the reminder burst.
+5. Then, as its own step, the SMS Sender workflow from the repository: its `After send` node, the `Send via Telnyx`
+   node's error output (now on), the new node `Provider answered` and the `Finish reminder` node (it now also passes
+   the envelope to `zella_hold_reminder`) (credentials, webhook ids and published state kept, `AUT-7`). From then on a
+   reminder text's 429 is worded as a rate limit and waits 30 minutes, and a Telnyx request that gets no answer holds
+   the reminder as `unknown` in the database: no message update, never retried, never freed by the stuck-work sweep,
+   and one urgent `reminder_unknown` alert naming it (ARC-4). Until the booking screen has an approved line for
+   `unknown` (D-227), do not deploy this step: the screen would read "Not sent" for a text that may have gone out.
+6. Rollback if needed, in reverse: both workflows' changed nodes first (the SMS Sender's error output and its new
+   node too), then `sql/rollback/zella_reminder_unknown_rollback.sql` (refuses while a reminder is `unknown`: resolve
+   those first), then
    `sql/rollback/run.sh sql/rollback/zella_reminder_retry_wait_rollback.sql ...` (refuses if either function changed
    since; restores the envelope's five argument version exactly and drops the new one).
 
@@ -1066,6 +1134,63 @@ before and proof after (`NN-4`, `DEC-1`):
    anything it added changed since; drops the trigger, its function, the foreign key, its index and the calls unique index).
 
 Tests: `tests/callback_call_tenant_fk/run.sh`, `tests/security/callback_call_link_test.sql` (in `tests/security/run.sh`).
+
+## A callback belongs to the right customer (owner-approved fix, 6 Dec 2026; D-128)
+
+`sql/zella_callback_customer.sql` is built, not applied. It changes no row when applied; afterwards its trigger
+`zella_callback_combine` combines two live callbacks of one customer when a customer merge or the end-of-call link
+would make them collide. Each step needs the owner's approval (`NN-4`).
+
+1. Order: this file comes after `sql/zella_contact_window.sql`, `sql/zella_tool_policy_shared.sql` (#235),
+   `sql/zella_emergency_alert_email.sql` and `sql/zella_message_caller_match.sql` (#678), for whichever of them go in;
+   it accepts their versions of `zella_create_callback` and `zella_ai_voice`, and each of them refuses with
+   `VERSION_MISMATCH` if it comes later (tested). **#678 is required first:** without it, `zella_ai_voice`'s message
+   path still picks a customer from a number the caller says, so this file refuses (`VERSION_MISMATCH`, tested;
+   CodeAnt P1 on #725).
+   **Postgres 17 check, not yet done (must be, before the owner's deploy window):** the guards compare exact text built
+   on the isolated Postgres 16: the new index's `pg_get_indexdef` (`NULLS NOT DISTINCT`) and the functions' md5s.
+   Production runs 17. If 17 prints any of them differently, the file refuses (`VERSION_MISMATCH`, safe, but it blocks
+   the deploy). Apply it once on an isolated Postgres 17 copy (never production); if a string differs, add 17's to the
+   guard in a reviewed change. Open PRs that change the same functions (#278, #292): the guards list
+   main's versions only (conduct 20); whichever of them and this PR merges later adds the others' versions to its own
+   guard, in that PR (owner, 6 Dec 2026).
+   **#678 (merged first, so this file does it):** #678's message path undoes any merge into a callback with no customer
+   (`v_cust is null and cb.created_at <> now()`). This file lets that check keep exactly the owner's case: the existing
+   callback is `not contact_unverified` and this call's caller ID is the number (the same unknown caller ID), compared
+   null-safely so a withheld caller ID keeps the check strict. Tested:
+   two messages from one unknown caller ID, in two transactions, make one callback with the second message. With this
+   file applied, #678's cases 16 and 16b change as the owner decided: the earlier callback keeps its words, and the new
+   lead (16) or the said number (16b) gets a callback of its own instead of none.
+   **Viewers (`TEN-9`):** the viewer fix for Add callback ships with `sql/zella_callback_scheduling_edit.sql` (main's,
+   built), not this file (one implementation, `ARC-7`; main, 6 Dec 2026). This file doesn't touch
+   `zella_staff_create_callback` or `zella_call_schedule_callback`, so the two apply in either order (tested).
+2. Apply it at a quiet hour (read committed; it takes the schema change lock; building the new index blocks callback
+   writes, the receptionist's included, until it finishes, so the voice path waits: `SCL-4`). Check the size first,
+   read only: `select count(*) from public.callbacks;`.
+   Verify: `select indexrelid::regclass from pg_index where indrelid = 'public.callbacks'::regclass and indisunique;`
+   lists `callbacks_one_live_customer_idx`, not `callbacks_one_live_idx`.
+3. Rollback if needed: `sql/rollback/run.sh sql/rollback/zella_callback_customer_rollback.sql ...`. It refuses with
+   `CALLBACKS_SPLIT` while two customers have live callbacks on one number and reason (the old index can't hold them):
+   a person closes or merges one first. It refuses with `ROLLBACK_DRIFT` if either function changed since.
+4. The one-time backfill (owner decision, 6 Dec 2026; a data change, `DB-5`): only with the owner's approval at deploy,
+   right after step 2 in the same quiet-hour window (it builds a unique index on callbacks (business_id, id), which
+   blocks callback writes until it finishes), and after a backup of the rows it touches (the read-only query in the
+   file's header).
+   Apply `sql/zella_callback_customer_backfill.sql` (read committed; the schema change lock; it holds callback writes
+   while it marks). It marks `contact_unverified` on live callbacks with no customer whose number isn't their own call's
+   caller ID (a number the caller only said, no call, or another business's call; made before the fix), and records each one
+   (with its business) in
+   `zella_callback_unverified_backfill`, which it lists in the failed payment stop's `payment_stop_tables` as not guarded
+   (it applies before or after #676's `sql/zella_payment_stop_writes.sql`; tested both ways). Nothing else changes. Verify: `select count(*) from
+   public.zella_callback_unverified_backfill;` equals the backup's row count. Rollback: run
+   `sql/rollback/zella_callback_customer_backfill_rollback.sql` before step 3's rollback (that one refuses while the
+   record exists); it turns back exactly the recorded rows, and refuses with `BACKFILL_CONFLICT` if one would then share
+   its number and reason with another live callback of an unknown caller.
+5. Never re-run the pre-baseline bootstrap files `sql/zella_run_all.sql` or `sql/zella_workflows.sql` after this file:
+   they would bring the old index back, and a second customer's callback on a shared number would fail. If it happens,
+   running this file again drops the old index (tested).
+
+Tests: `tests/callback_customer/run.sh` (isolated Postgres only).
 
 ## Record suggestion stays in its business (tenant isolation finding F-03, Sev1; owner, 5 Dec 2026, D-169)
 
