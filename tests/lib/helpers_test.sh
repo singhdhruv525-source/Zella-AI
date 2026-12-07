@@ -12,9 +12,16 @@ cat > "$T/bin/psql" <<'EOF'
 echo "$*" >> "$STUB_LOG"
 [ -n "${STUB_FAIL:-}" ] && [[ "$*" == *"$STUB_FAIL"* ]] && { echo "ERROR: stub refused" >&2; exit 1; }
 [[ "$*" == *inet_server_addr* ]] && echo /var/lib/postgresql/zella-sec/data
+# a scripted answer per query kind, one line each time (the template checks, CodeAnt P2s on #288)
+if [ -n "${STUB_ROWS:-}" ] && [[ "$*" == *shobj_description* ]]; then head -1 "$STUB_ROWS"; sed -i 1d "$STUB_ROWS"; fi
+[ -n "${STUB_CONNS:-}" ] && [[ "$*" == *pg_stat_activity* ]] && echo "$STUB_CONNS"
 exit 0
 EOF
 chmod +x "$T/bin/psql"
+# zella_trusted_psql finds psql through pg_config: point it at the stub too, so nothing reaches a server
+printf '#!/usr/bin/env bash
+[ "$1" = --bindir ] && echo "%s"
+' "$T/bin" > "$T/bin/pg_config"; chmod +x "$T/bin/pg_config"
 export PATH="$T/bin:$PATH" STUB_LOG="$T/log" ZPG_HOST=/var/lib/postgresql/zella-sec ZPG_PORT=55433
 fails=0; ok() { echo "PASS $*"; }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }
 
@@ -45,4 +52,45 @@ mkdir -p "$T/repo/sql/baseline" "$T/repo/tests/calls"; printf '#!/usr/bin/env ba
 ! grep -q "ztenantbizorphan\|ztenantbizrb" "$REAL_REPO/tests/tenant_business_id/run.sh" \
   && ok "tests/tenant_business_id names its scratch databases after DB" || bad "tenant_business_id has fixed scratch database names"
 
-echo "$((4 - fails)) passed, $fails failed"; [ "$fails" = 0 ]
+# restore.sh records the new database's OID only when the lookup succeeds and gives a number (CodeAnt P2 on #288): a
+# failed or empty lookup stops it with a FAIL line, nothing recorded
+for c in fail empty; do
+  : > "$STUB_LOG"; : > "$T/oid"
+  if [ $c = fail ]; then f="select oid from pg_database"; else f=__never__; fi
+  out=$(STUB_FAIL="$f" ZRESTORE_OID_FILE="$T/oid" "$REAL_REPO/sql/baseline/restore.sh" zc5stub 2>&1); code=$?
+  [ "$code" != 0 ] && [ ! -s "$T/oid" ] && [[ "$out" == *"FAIL"* ]] && ! grep -q "00_supabase_stubs\|-d zc5stub" "$STUB_LOG" \
+    && ok "restore.sh stops when the new database's OID lookup is $c (nothing recorded, nothing restored)" || bad "restore.sh with an OID lookup that is $c: exit $code; oid file [$(cat "$T/oid")]; $out"
+done
+
+# zella_own_db_cleanup tells a failed lookup from no row (CodeAnt P2 on #288): it fails and keeps its list, so nothing
+# this run made is forgotten
+printf 'zc5own 12345\n' > "$T/own"; : > "$STUB_LOG"
+out=$(ZELLA_OWN_DBS="$T/own" STUB_FAIL="select oid || '|'" bash -c '. "$0"; zella_own_db_cleanup "$ZPG_HOST" "$ZPG_PORT"' "$REAL_REPO/tests/lib/isolated_guard.sh" 2>&1); code=$?
+[ "$code" != 0 ] && [ -s "$T/own" ] && [[ "$out" == *FAIL* ]] && ! grep -q "drop database" "$STUB_LOG" \
+  && ok "a failed lookup in the cleanup fails it and keeps the list (nothing dropped, nothing forgotten)" || bad "cleanup lookup failure: exit $code; list [$(cat "$T/own" 2>/dev/null)]; $out"
+
+# zella_drop_own_template checks the template again once it holds its lock (CodeAnt P2 on #288): if its OID or comment
+# changed meanwhile (another database under that name), it is refused and never unmarked or dropped
+printf '123|abcdef012345 owner=run1 oid=123\n999|abcdef012345 owner=run1 oid=999\n' > "$T/rows"; : > "$STUB_LOG"
+out=$(STUB_ROWS="$T/rows" STUB_CONNS=0 ZPG_LOCK_DIR="$T/locks" ZPG_TEMPLATE=zc5tpl ZPG_RUN_ID=run1 bash -c '. "$0"; zella_drop_own_template "$ZPG_HOST" "$ZPG_PORT" zc5tpl' "$REAL_REPO/tests/lib/isolated_guard.sh" 2>&1); code=$?
+[ "$code" != 0 ] && [[ "$out" == *REFUSED* ]] && ! grep -q "is_template false\|drop database" "$STUB_LOG" \
+  && ok "a template whose OID changed while its lock was taken is refused, never unmarked or dropped" || bad "template recheck: exit $code; $out; $(grep -m1 'is_template false\|drop database' "$STUB_LOG")"
+# and the same template, unchanged, is still dropped (the check passes on the same OID and comment)
+printf '123|abcdef012345 owner=run1 oid=123\n123|abcdef012345 owner=run1 oid=123\n' > "$T/rows"; : > "$STUB_LOG"
+out=$(STUB_ROWS="$T/rows" STUB_CONNS=0 ZPG_LOCK_DIR="$T/locks" ZPG_TEMPLATE=zc5tpl ZPG_RUN_ID=run1 bash -c '. "$0"; zella_drop_own_template "$ZPG_HOST" "$ZPG_PORT" zc5tpl' "$REAL_REPO/tests/lib/isolated_guard.sh" 2>&1); code=$?
+[ "$code" = 0 ] && grep -q "is_template false" "$STUB_LOG" && grep -q "drop database" "$STUB_LOG" \
+  && ok "an unchanged template is still unmarked and dropped after the recheck" || bad "template recheck, unchanged: exit $code; $out"
+
+# every script that keeps its own database list and calls build_live.sh exports the list first (CodeAnt P2 on #288),
+# so build_live records what it builds there and never drops an existing database that isn't on it
+unexp=""
+for f in $(grep -rl 'build_live.sh' "$REAL_REPO/tests" "$REAL_REPO/sql" --include=*.sh); do
+  grep -qE '^[[:space:]]*(export )?ZELLA_OWN_DBS=|; ZELLA_OWN_DBS=' "$f" || continue
+  b=$(grep -nE '"\$REPO/tests/lib/build_live.sh"|tests/lib/build_live.sh"? ' "$f" | grep -vE '^[0-9]+:[[:space:]]*(#|echo )' | head -1 | cut -d: -f1)   # a call, not a comment or a message
+  e=$(grep -nE 'export ZELLA_OWN_DBS' "$f" | head -1 | cut -d: -f1)
+  [ -n "$b" ] || continue
+  [ -n "$e" ] && [ "$e" -le "$b" ] || unexp="$unexp ${f#$REAL_REPO/}"
+done
+[ -z "$unexp" ] && ok "every script with its own database list exports it before it calls build_live.sh" || bad "ZELLA_OWN_DBS not exported before build_live.sh in:$unexp"
+
+echo "$((10 - fails)) passed, $fails failed"; [ "$fails" = 0 ]

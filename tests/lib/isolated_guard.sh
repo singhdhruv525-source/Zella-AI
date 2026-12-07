@@ -88,6 +88,11 @@ zella_drop_own_template() { # host port name
   mkdir -p "$locks" || return 1
   exec {fd}> "$locks/$db.lock" || return 1
   if ! flock -n "$fd"; then exec {fd}>&-; echo "REFUSED: '$db' is being built or copied by another run (its lock is held)" >&2; return 1; fi
+  # the same database, owner and stamp, read again now that the lock is held (CodeAnt P2 on #288): a template replaced
+  # or re-stamped between the first check and the lock is refused, never unmarked or dropped
+  local row2
+  row2=$(psql -h "$host" -p "$port" -U postgres -d postgres -qtAX -c "select oid || '|' || coalesce(shobj_description(oid, 'pg_database'), '') from pg_database where datname = '$db'") || row2=""
+  if [ "$row2" != "$row" ]; then exec {fd}>&-; echo "REFUSED: '$db' changed while its lock was taken (OID or owner now '${row2:-unreadable}'); left as it is" >&2; return 1; fi
   # only client sessions count (a background worker, such as autovacuum, never blocks the drop), and one that is closing
   # is waited for briefly: up to 5 checks, 200 ms apart (the coordinator on #288)
   local tries=0 conns
@@ -162,10 +167,13 @@ zella_own_db_drop() { # host port name: drops it only while it is the very datab
   psql -h "$host" -p "$port" -U postgres -d postgres -qtAX -c "set client_min_messages = warning" -c "drop database \"$d\" with (force)" > /dev/null
 }
 zella_own_db_cleanup() { # host port: drops each recorded database whose name still has a recorded OID; nothing else
-  local host=$1 port=$2 d row oid tpl rc=0
+  local host=$1 port=$2 d row oid tpl rc=0 keep=0
   [ -n "$ZELLA_OWN_DBS" ] && [ -f "$ZELLA_OWN_DBS" ] || return 0
   while read -r d; do
-    row=$(psql -h "$host" -p "$port" -U postgres -d postgres -qtAX -c "select oid || '|' || case when datistemplate then 't' else 'f' end from pg_database where datname = '$d'")
+    # a failed lookup is not "gone" (CodeAnt P2 on #288): the cleanup fails and keeps its list, so nothing is forgotten
+    if ! row=$(psql -h "$host" -p "$port" -U postgres -d postgres -qtAX -c "select oid || '|' || case when datistemplate then 't' else 'f' end from pg_database where datname = '$d'"); then
+      echo "FAIL cleanup: whether '$d' exists could not be read; the list $ZELLA_OWN_DBS is kept" >&2; rc=1; keep=1; continue
+    fi
     [ -n "$row" ] || continue
     oid=${row%%|*}; tpl=${row#*|}
     grep -qx "$d $oid" "$ZELLA_OWN_DBS" || { echo "NOTE cleanup: '$d' is not the database this run made (OID $oid); left as it is" >&2; continue; }
@@ -178,5 +186,5 @@ zella_own_db_cleanup() { # host port: drops each recorded database whose name st
       -c "drop database \"$d\" with (force)" > /dev/null 2>&1 \
       || { echo "FAIL cleanup: '$d' could not be dropped; drop it by this exact name" >&2; rc=1; }
   done < <(cut -d' ' -f1 "$ZELLA_OWN_DBS" | sort -u)
-  rm -f "$ZELLA_OWN_DBS"; return $rc
+  [ $keep = 1 ] || rm -f "$ZELLA_OWN_DBS"; return $rc
 }

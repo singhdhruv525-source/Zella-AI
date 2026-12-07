@@ -20,7 +20,7 @@ exec {run_lock}> "$LOCKS/$DB.run.lock" && flock "$run_lock" || { echo "FAIL coul
 [[ "$(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -d postgres -c "select shobj_description(oid, 'pg_database') from pg_database where datname = '$DB'")" =~ ^[0-9a-f]{12}( |$) ]] \
   && { echo "FAIL ZTI_DB $DB is a template of other tests; choose another name"; exit 1; }
 # dropped only while it is the very database this run built (its OID; CodeAnt P2 on #288, conduct 19), also on an early stop
-ZELLA_OWN_DBS=$(mktemp)
+export ZELLA_OWN_DBS; ZELLA_OWN_DBS=$(mktemp)   # exported, so build_live.sh records what it builds in it (CodeAnt P2 on #288)
 trap 'zella_own_db_cleanup "$ZPG_HOST" "$ZPG_PORT" > /dev/null 2>&1' EXIT
 "$REPO/tests/lib/build_live.sh" "$DB" > /dev/null || { echo "FAIL build"; exit 1; }
 zella_own_db_track "$ZPG_HOST" "$ZPG_PORT" "$DB" || { echo "FAIL could not record $DB as this run's"; exit 1; }

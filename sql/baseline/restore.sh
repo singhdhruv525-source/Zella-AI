@@ -13,8 +13,13 @@ B="$(cd "$(dirname "$0")" && pwd)"
 PSQL=(psql -h "$H" -p "$P" -U postgres -v ON_ERROR_STOP=1 -q -X)   # an array: each value stays one argument
 psql -h "$H" -p "$P" -U postgres -qX -c "drop database if exists \"$DB\"" -c "create database \"$DB\"" >/dev/null || exit 1
 # the new database's OID, for a caller that must prove later it made it (tests/lib/build_live.sh; #288): "<name> <oid>"
+# The lookup is captured on its own and must succeed with a number (CodeAnt P2 on #288): a failed or empty one stops the
+# restore, nothing recorded, and names the database to drop by hand
 if [ -n "${ZRESTORE_OID_FILE:-}" ]; then
-  echo "$DB $("$(zella_trusted_psql)" -h "$H" -p "$P" -U postgres -qtAX -c "select oid from pg_database where datname = '$DB'")" >> "$ZRESTORE_OID_FILE" || exit 1
+  oid=$("$(zella_trusted_psql)" -h "$H" -p "$P" -U postgres -qtAX -c "select oid from pg_database where datname = '$DB'") \
+    || { echo "FAIL restore: the OID of $DB could not be read; if it exists, drop it by this exact name" >&2; exit 1; }
+  [[ "$oid" =~ ^[0-9]+$ ]] || { echo "FAIL restore: the OID of $DB is not a number ('$oid'); if it exists, drop it by this exact name" >&2; exit 1; }
+  echo "$DB $oid" >> "$ZRESTORE_OID_FILE" || exit 1
 fi
 sed "s/current_database_placeholder/\"$DB\"/" "$B/00_supabase_stubs.sql" | "${PSQL[@]}" -d "$DB" || { echo "FAILED at stubs"; exit 1; }
 run() { # file
