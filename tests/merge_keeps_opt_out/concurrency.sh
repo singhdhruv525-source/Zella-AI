@@ -7,6 +7,8 @@ B=0e540000-0000-0000-0000-0000000000a1; O=0e540000-0000-0000-0000-0000000000e1
 K1=0e540000-0000-0000-0000-000000000011; D1=0e540000-0000-0000-0000-000000000012
 K2=0e540000-0000-0000-0000-000000000021; D2=0e540000-0000-0000-0000-000000000022; C3=0e540000-0000-0000-0000-000000000031
 K4=0e540000-0000-0000-0000-000000000041; D4=0e540000-0000-0000-0000-000000000042
+K5=0e540000-0000-0000-0000-000000000051; D5=0e540000-0000-0000-0000-000000000052
+K6=0e540000-0000-0000-0000-000000000061; D6=0e540000-0000-0000-0000-000000000062
 "${P[@]}" -v ON_ERROR_STOP=1 > /dev/null <<SQL || { echo "FAIL concurrency fixtures"; exit 0; }
 insert into public.businesses (id, name, timezone, is_active, onboarding_status) values ('$B', 'Race', 'UTC', true, 'active');
 insert into auth.users (id, email, email_confirmed_at) values ('$O', 'owner@race.test', now());
@@ -15,7 +17,12 @@ insert into public.business_members (business_id, user_id, role, status) values 
 insert into public.customers (id, business_id, first_name, phone) values
   ('$K1', '$B', 'K1', '+15555550861'), ('$D1', '$B', 'D1', '+15555550862'),
   ('$K2', '$B', 'K2', '+15555550863'), ('$D2', '$B', 'D2', '+15555550864'), ('$C3', '$B', 'C3', '+15555550865'),
-  ('$K4', '$B', 'K4', '+15555550866'), ('$D4', '$B', 'D4', '+15555550867');
+  ('$K4', '$B', 'K4', '+15555550866'), ('$D4', '$B', 'D4', '+15555550867'),
+  ('$K5', '$B', 'K5', '+15555550868'), ('$D5', '$B', 'D5', '+15555550869'),
+  ('$K6', '$B', 'K6', '+15555550870'), ('$D6', '$B', 'D6', '+15555550871');
+-- K5 texted STOP earlier (its consent row and do-not-text); K6 has do-not-text set by staff
+select public.zella_record_consent('$B', 'sms', 'opted_out', 'inbound_sms_keyword', '$K5', null, null, 'transactional', 'STOP', '{}'::jsonb);
+update public.customers set do_not_sms = true where id = '$K6';
 SQL
 merge() {  # $1 keep, $2 drop, $3 seconds to wait first, $4 seconds to hold the transaction open after
   "${P[@]}" > /dev/null 2>&1 <<SQL
@@ -43,8 +50,9 @@ can() { "${P[@]}" -c "select public.zella_can_contact('$B', '$1', 'sms', 'transa
 merge "$K1" "$D1" 0 2 & stop "$D1" 0.7 0 & wait
 [ "$(can "$K1")" = f ] && [ "$("${P[@]}" -c "select count(*) from public.contact_consents where customer_id = '$D1'")" = 0 ] \
   && [ "$("${P[@]}" -c "select do_not_sms from public.customers where id = '$K1'")" = t ] \
-  && [ -n "$("${P[@]}" -c "select 1 from public.audit_logs where business_id = '$B' and action = 'customer.merged_flag_carried' and entity_id = '$K1' limit 1")" ] \
-  && echo "PASS a STOP for the dropped customer that waited on the merge lands on the kept customer, which reads opted out and gets do-not-text (audited)" \
+  && [ -n "$("${P[@]}" -c "select 1 from public.contact_consents where customer_id = '$K1' and evidence ->> 'redirected_from_merged' = '$D1' limit 1")" ] \
+  && [ "$("${P[@]}" -c "select do_not_sms from public.customers where id = '$D1'")" = f ] \
+  && echo "PASS a STOP for the dropped customer that waited on the merge lands on the kept customer (the row records the id it came from), which reads opted out and gets do-not-text directly" \
   || echo "FAIL waited STOP: can=$(can "$K1") on_dropped=$("${P[@]}" -c "select count(*) from public.contact_consents where customer_id = '$D1'") do_not_sms=$("${P[@]}" -c "select do_not_sms from public.customers where id = '$K1'")"
 # 2. the other order: the STOP holds the dropped customer; the merge waits on it, then carries it
 stop "$D2" 0 2 & merge "$K2" "$D2" 0.7 0 & wait
@@ -102,3 +110,40 @@ if ! grep -qi "deadlock\|error" "$o1" "$o2" && [ "$(can "$K4")" = f ] \
   echo "PASS a STOP that set its flag while a merge waited for the customer: no deadlock, the kept customer reads opted out with do-not-text"
 else echo "FAIL STOP during a waiting merge: $(grep -hi "deadlock\|error" "$o1" "$o2" | head -1) can=$(can "$K4")"; fi
 rm -f "$o1" "$o2"
+# 5. a START with the dropped customer's old id while a merge holds its lock (CodeAnt P2 on #728): the START is
+#    resolved after the merge wait, so its consent row and its flag clear both reach the kept customer, which can be
+#    texted again
+start() {  # $1 customer, $2 seconds to wait first (a START by text)
+  "${P[@]}" 2>&1 <<SQL
+select pg_sleep($2);
+begin;
+select public.zella_record_consent('$B', 'sms', 'opted_in', 'inbound_sms_keyword', '$1', null, null, 'transactional', 'START', '{}'::jsonb) is not null;
+commit;
+SQL
+}
+o1=$(mktemp)
+merge "$K5" "$D5" 0 2 & start "$D5" 0.7 > "$o1" & wait
+if ! grep -qi "deadlock\|error" "$o1" && [ "$("${P[@]}" -c "select do_not_sms from public.customers where id = '$K5'")" = f ] && [ "$(can "$K5")" = t ] \
+   && [ "$("${P[@]}" -c "select count(*) from public.contact_consents where customer_id = '$D5'")" = 0 ]; then
+  echo "PASS a START with the old id while a merge holds its lock clears the kept customer's do-not-text, and it can be texted again"
+else echo "FAIL START during a merge: $(grep -hi "deadlock\|error" "$o1" | head -1) do_not_sms=$("${P[@]}" -c "select do_not_sms from public.customers where id = '$K5'") can=$(can "$K5")"; fi
+rm -f "$o1"
+# 6. staff clear do-not-text with the dropped customer's old id while a merge holds its lock: resolved after the merge
+#    wait, the kept customer's flag is cleared and it can be texted again
+prefs() {  # $1 customer, $2 seconds to wait first (staff clear do-not-text)
+  "${P[@]}" 2>&1 <<SQL
+select pg_sleep($2);
+begin;
+select set_config('request.jwt.claims', '{"sub": "$O", "role": "authenticated", "aal": "aal2"}', true);
+set local role authenticated;
+select public.zella_set_contact_preferences('$B', '$1', null, false, null, null) is not null;
+reset role;
+commit;
+SQL
+}
+o1=$(mktemp)
+merge "$K6" "$D6" 0 2 & prefs "$D6" 0.7 > "$o1" & wait
+if ! grep -qi "deadlock\|error" "$o1" && [ "$("${P[@]}" -c "select do_not_sms from public.customers where id = '$K6'")" = f ] && [ "$(can "$K6")" = t ]; then
+  echo "PASS staff clear do-not-text with the old id while a merge holds its lock: the kept customer's flag is cleared, and it can be texted again"
+else echo "FAIL staff clear during a merge: $(grep -hi "deadlock\|error" "$o1" | head -1) do_not_sms=$("${P[@]}" -c "select do_not_sms from public.customers where id = '$K6'") can=$(can "$K6")"; fi
+rm -f "$o1"

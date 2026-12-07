@@ -208,5 +208,16 @@ select pg_temp.check(pg_temp.try_other() = 'TENANT_MISMATCH'
                      'another business can''t record consent with this business''s merged-away id (TENANT_MISMATCH), nothing written');
 select pg_temp.check(not exists (select 1 from public.contact_consents where business_id = '0e500000-0000-0000-0000-0000000000a2'),
                      'another business is untouched');
+-- 11. a do-not-contact flag set straight on a merged-away record (a writer holding an old id, such as an email bounce) is
+--     carried to the kept customer and audited; never cleared there
+insert into public.customers (id, business_id, first_name, email) values
+  ('0e500000-0000-0000-0000-0000000f0001', '0e500000-0000-0000-0000-0000000000a1', 'KeepG', 'keepg@mergekeep.test'),
+  ('0e500000-0000-0000-0000-0000000f0002', '0e500000-0000-0000-0000-0000000000a1', 'DropG', 'dropg@mergekeep.test');
+select pg_temp.merge('0e500000-0000-0000-0000-0000000f0001', '0e500000-0000-0000-0000-0000000f0002');
+update public.customers set do_not_email = true where id = '0e500000-0000-0000-0000-0000000f0002';
+select pg_temp.check((select do_not_email from public.customers where id = '0e500000-0000-0000-0000-0000000f0001')
+                     and exists (select 1 from public.audit_logs where business_id = '0e500000-0000-0000-0000-0000000000a1'
+                                   and action = 'customer.merged_flag_carried' and entity_id = '0e500000-0000-0000-0000-0000000f0001'),
+                     'a flag set on a merged-away record with its old id is carried to the kept customer, audited');
 select 'ALL PASSED';
 rollback;

@@ -11,6 +11,10 @@
 --   the kept record, with the number and address it has now, does not already read as opted out, one opt-out row is
 --   added for the kept customer ('system', evidence carried_by_merge and the record it came from), dated after every row
 --   that reading looks at (now, or a millisecond after a future-dated row). Nothing else changes.
+-- A START with an old id during an in-flight merge is resolved after the merge wait: zella_record_consent flags the
+--   customer its consent row landed on (the consent write guard's choice), and zella_set_contact_preferences finds the
+--   customer through zella_customer_lock_final, so a do-not-contact flag set or cleared with a merged-away id reaches
+--   the kept customer, even while the merge is still running (CodeAnt P2 on #728).
 -- NEEDS: sql/zella_consent_tie_opt_out.sql first (zella_consent_latest); before it, VERSION_MISMATCH naming it.
 -- VERSION GUARD (DB-3; main's versions only, conduct 20): zella_merge_customers production's (08ab5747), edited by exact
 --   text and checked against its result; anything else VERSION_MISMATCH, nothing changes. Original archived.
@@ -100,25 +104,29 @@ end $$;
 -- late opt-out always lands on the kept record. The merge's own moves and carried rows meet a current customer and pass.
 -- It waits for the merge with a key share lock that it releases at once, follows the chain to its end (any length; a
 -- cycle is refused), then locks only that customer FOR NO KEY UPDATE, the strongest lock the writer will need (its
--- do-not-contact flag update), so no lock is upgraded later while a merge waits (CodeAnt P1 on #728)
+-- do-not-contact flag update), so no lock is upgraded later while a merge waits (CodeAnt P1 on #728). That wait,
+-- follow and lock is one shared helper, zella_customer_lock_final, which every writer of a consent row or a
+-- do-not-contact flag for a given customer id uses (ARC-7; CodeAnt P2 on #728)
 do $$ begin
   if (to_regprocedure('public.zella_consent_customer_guard()') is not null
-      and md5(pg_get_functiondef(to_regprocedure('public.zella_consent_customer_guard()'))) <> 'f269bd8038c2dbe470dce9b1ffadb60a')
+      and md5(pg_get_functiondef(to_regprocedure('public.zella_consent_customer_guard()'))) <> '0fc2601ceb17dadd841fcb211b0e2016')
      or (to_regprocedure('public.zella_customer_resolve_merged(uuid,uuid)') is not null
       and md5(pg_get_functiondef(to_regprocedure('public.zella_customer_resolve_merged(uuid,uuid)'))) <> '28a7d3336270539af0bf2b08262b1ad2')
+     or (to_regprocedure('public.zella_customer_lock_final(uuid,uuid)') is not null
+      and md5(pg_get_functiondef(to_regprocedure('public.zella_customer_lock_final(uuid,uuid)'))) <> '731114ac61433dd47bda4accb6449937')
      or (to_regprocedure('public.zella_merged_flag_carry()') is not null
       and md5(pg_get_functiondef(to_regprocedure('public.zella_merged_flag_carry()'))) <> 'c91d6f5123b4f5805a8d9831396097e2')
      or exists (select 1 from pg_trigger where tgrelid = 'public.contact_consents'::regclass and tgname = 'zella_consent_customer_guard'
                   and pg_get_triggerdef(oid) <> 'CREATE TRIGGER zella_consent_customer_guard BEFORE INSERT OR UPDATE OF customer_id ON public.contact_consents FOR EACH ROW EXECUTE FUNCTION zella_consent_customer_guard()')
      or exists (select 1 from pg_trigger where tgrelid = 'public.customers'::regclass and tgname = 'zella_merged_flag_carry'
                   and pg_get_triggerdef(oid) <> 'CREATE TRIGGER zella_merged_flag_carry AFTER UPDATE OF do_not_contact, do_not_sms, do_not_call, do_not_email ON public.customers FOR EACH ROW EXECUTE FUNCTION zella_merged_flag_carry()') then
-    raise exception 'VERSION_MISMATCH: zella_customer_resolve_merged, zella_consent_customer_guard or zella_merged_flag_carry is not this file''s';
+    raise exception 'VERSION_MISMATCH: zella_customer_resolve_merged, zella_customer_lock_final, zella_consent_customer_guard or zella_merged_flag_carry is not this file''s';
   end if;
 end $$;
 -- one place that follows a merged-away customer to the one it was merged into, to the end of the chain, within the
--- business (ARC-7): the consent write guard, zella_record_consent and zella_set_contact_preferences all use it, so a
--- consent row and its do-not-contact flag always reach the same customer (CodeAnt P2 on #728). A cycle, or a chain
--- that leaves the business (only possible by hand), is refused
+-- business (ARC-7); zella_customer_lock_final uses it after the merge wait, so a consent row and its do-not-contact
+-- flag always reach the same customer (CodeAnt P2 on #728). A cycle, or a chain that leaves the business (only
+-- possible by hand), is refused
 create or replace function public.zella_customer_resolve_merged(p_business_id uuid, p_customer_id uuid) returns uuid
 language plpgsql stable security definer set search_path = '' as $f$
 declare v uuid := p_customer_id; c record; v_seen uuid[] := '{}'; v_next uuid;
@@ -139,30 +147,41 @@ begin
 end $f$;
 revoke all on function public.zella_customer_resolve_merged(uuid, uuid) from public, anon, authenticated, service_role;
 
-create or replace function public.zella_consent_customer_guard() returns trigger
+-- the customer a write for p_customer_id must reach, locked (CodeAnt P1 and P2 on #728; NN-8). Server only: the consent
+-- write guard, zella_record_consent (through that guard) and zella_set_contact_preferences use it, never a caller
+--   1. waits for a merge in progress on the customer (its FOR UPDATE), holding nothing after: the lock is taken in a
+--      subtransaction that ends at once
+--   2. follows merged_into to the end of the chain, within the business (zella_customer_resolve_merged)
+--   3. locks only that final customer FOR NO KEY UPDATE, the strongest lock a writer needs (a do-not-contact flag
+--      update), so there is no later upgrade while a merge waits; two writers for one customer queue
+--   4. merged away while this waited: follows again
+-- A customer not in the business comes back as given and nothing is locked (the caller refuses or its foreign key does)
+create or replace function public.zella_customer_lock_final(p_business_id uuid, p_customer_id uuid) returns uuid
 language plpgsql security definer set search_path = '' as $f$
-declare c record; v_target uuid;
+declare c record; v uuid := p_customer_id;
 begin
-  if new.customer_id is null then return new; end if;
-  v_target := new.customer_id;
+  if v is null then return null; end if;
   loop
-    -- 1. wait for a merge in progress on this customer (its FOR UPDATE), holding nothing after: the lock is taken in a
-    --    subtransaction that ends at once
     begin
-      perform 1 from public.customers x where x.id = v_target and x.business_id = new.business_id for key share;
-      raise exception 'ZELLA_CONSENT_WAITED';
+      perform 1 from public.customers x where x.id = v and x.business_id = p_business_id for key share;
+      raise exception 'ZELLA_MERGE_WAITED';
     exception when raise_exception then
-      if sqlerrm <> 'ZELLA_CONSENT_WAITED' then raise; end if;
+      if sqlerrm <> 'ZELLA_MERGE_WAITED' then raise; end if;
     end;
-    -- 2. follow merged_into to the end of the chain, within the business; a cycle (only possible by hand) is refused,
-    --    so the row is never stored on a record merged away (CodeAnt P2 on #728)
-    v_target := public.zella_customer_resolve_merged(new.business_id, v_target);
-    -- 3. lock the final customer only, with the strongest lock the writer will need (a do-not-contact flag update), so
-    --    there is no later upgrade while a merge waits (CodeAnt P1 on #728); two writers for one customer queue
-    select x.id, x.status, x.metadata into c from public.customers x where x.id = v_target and x.business_id = new.business_id for no key update;
-    -- merged away while this waited: follow again
+    v := public.zella_customer_resolve_merged(p_business_id, v);
+    select x.id, x.status, x.metadata into c from public.customers x where x.id = v and x.business_id = p_business_id for no key update;
     exit when c.id is null or c.status is distinct from 'archived' or not (coalesce(c.metadata, '{}'::jsonb) ? 'merged_into');
   end loop;
+  return v;
+end $f$;
+revoke all on function public.zella_customer_lock_final(uuid, uuid) from public, anon, authenticated, service_role;
+
+create or replace function public.zella_consent_customer_guard() returns trigger
+language plpgsql security definer set search_path = '' as $f$
+declare v_target uuid;
+begin
+  if new.customer_id is null then return new; end if;
+  v_target := public.zella_customer_lock_final(new.business_id, new.customer_id);
   if v_target is distinct from new.customer_id then
     new.evidence := coalesce(new.evidence, '{}'::jsonb) || jsonb_build_object('redirected_from_merged', new.customer_id);
     new.customer_id := v_target;
@@ -172,18 +191,19 @@ end $f$;
 revoke all on function public.zella_consent_customer_guard() from public, anon, authenticated, service_role;
 
 -- zella_record_consent and zella_set_contact_preferences write a consent row and a do-not-contact flag for one
--- customer: given a merged-away customer's id, both now reach the kept customer, not only the row (exact text edits,
+-- customer: given a merged-away customer's id, both now reach the kept customer, not only the row, also while the merge
+-- is still running. zella_record_consent flags the customer its insert returns (the guard's choice after the merge
+-- wait); zella_set_contact_preferences finds its customer through zella_customer_lock_final (exact text edits,
 -- production's versions only, originals archived; CodeAnt P2 on #728)
 do $$
 declare
   v constant jsonb := jsonb_build_array(
-    jsonb_build_object('sig', 'public.zella_record_consent(uuid,text,text,text,uuid,text,text,text,text,jsonb)', 'from', '4044d26f09c28639deeffa61a4449beb', 'to', 'eb5c3f32fa8b1d615b80742acf0935ee',
-      'old', $o$  insert into public.contact_consents (business_id, customer_id, phone_digits, email_lower, channel, purpose, status, source, keyword, evidence, recorded_by)$o$,
-      'new', $n$  v_cust := public.zella_customer_resolve_merged(p_business_id, v_cust);   -- zella_merge_keeps_opt_out: a merged-away id means its kept customer, for the row and the flag
-  insert into public.contact_consents (business_id, customer_id, phone_digits, email_lower, channel, purpose, status, source, keyword, evidence, recorded_by)$n$),
-    jsonb_build_object('sig', 'public.zella_set_contact_preferences(uuid,uuid,text,boolean,boolean,boolean)', 'from', '9f241bc9f8f1e3ed6c89479e1e701e56', 'to', '76d9515d95d463db008e3fee0e58dc49',
+    jsonb_build_object('sig', 'public.zella_record_consent(uuid,text,text,text,uuid,text,text,text,text,jsonb)', 'from', '4044d26f09c28639deeffa61a4449beb', 'to', 'ee24be23d3c8283965d95b85d43d6fb7',
+      'old', $o$  returning id into v_id;$o$,
+      'new', $n$  returning id, customer_id into v_id, v_cust;   -- zella_merge_keeps_opt_out: the customer the row landed on after any merge wait (a merged-away id means its kept customer), so the flag below reaches the same customer$n$),
+    jsonb_build_object('sig', 'public.zella_set_contact_preferences(uuid,uuid,text,boolean,boolean,boolean)', 'from', '9f241bc9f8f1e3ed6c89479e1e701e56', 'to', '96a7115e15999ecbdc673f2a63c14a10',
       'old', $o$  select * into c from public.customers where id = p_customer_id and business_id = p_business_id;$o$,
-      'new', $n$  select * into c from public.customers where id = public.zella_customer_resolve_merged(p_business_id, p_customer_id) and business_id = p_business_id;   -- zella_merge_keeps_opt_out: a merged-away id means its kept customer$n$));
+      'new', $n$  select * into c from public.customers where id = (select public.zella_customer_lock_final(p_business_id, p_customer_id)) and business_id = p_business_id;   -- zella_merge_keeps_opt_out: waits for a merge in progress; a merged-away id means its kept customer, locked$n$));
   r jsonb; s text; d text; v_new text;
 begin
   for r in select * from jsonb_array_elements(v) loop
