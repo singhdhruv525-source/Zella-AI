@@ -68,6 +68,13 @@ Each step needs its own approval. None of them turns a switch on or changes a se
 too. They stack in one order, each step with its own approval (`NN-4`, `DEC-1`):
 
 1. `sql/zella_admin_access_safety.sql`, then `sql/zella_live_switches.sql` (Admin safety steps 1 and 2 above).
+   #727 (`sql/zella_contact_key.sql`, `sql/zella_sms_stop_line.sql`, "Every text says how to stop" below) deploys
+   before this order (owner decision D-258, 7 Dec 2026). Live switches accepts #727's `zella_prepare_sms` as well as
+   production's, as exact pairs: production's `8d7704f5` becomes `d4d29b8c`, #727's `a5e0c67e` becomes `4724dbb5`,
+   which is exactly what #727 makes of live switches' version, so both orders end in the same function (stop line and
+   message only both hold) and the files above it see one version. Its rollback puts back the version it found
+   (archived, md5 checked against its pair) and refuses (`ROLLBACK_DRIFT`) when #727 was applied on top of it; #727's
+   rollback refuses while live switches sits on top. Tests: `tests/live_switches/after_stop_line.sh`.
 2. `sql/zella_customer_timezone.sql`, `sql/zella_reminder_times.sql`, `sql/zella_usage_month.sql` (PR #168), if not
    applied yet.
 3. `sql/zella_contact_window.sql`. Before step 1 it refuses (`VERSION_MISMATCH`, "apply sql/zella_live_switches.sql
@@ -1308,7 +1315,9 @@ functions' definitions before (its archive keeps them too) and proof after.
    version, `zella_live_switches.sql`'s, `zella_contact_window.sql`'s or `zella_texting_sender.sql`'s (and so
    `zella_texting_range_guard.sql`'s, which leaves it as it is), so it goes after all of them (tested on each). Those
    files guard `zella_prepare_sms` against the versions before them only: applied after this file they refuse
-   (`VERSION_MISMATCH`, changing nothing). Any file that replaces `zella_prepare_sms` and merges after this one adds
+   (`VERSION_MISMATCH`, changing nothing). Owner decision D-258 (7 Dec 2026): this file deploys first, and each of them
+   is rebuilt to accept its result, in its own pull request; `sql/zella_live_switches.sql` already does (`a5e0c67e` to
+   `4724dbb5`, Messaging safety order step 1). Any file that replaces `zella_prepare_sms` and merges after this one adds
    this file's result versions to its own guard (`a5e0c67e3eb9bcaa1ad88f13380860f0` on production's,
    `4724dbb5adca331d7074fdfdd2b59f17`, `57a87a76d551898afe5d6c8c6ade47e0`, `b99cfa39e0e6d52c9ce7103d8734fb15` on the
    three files' in that order) and keeps the fit (conduct 20). It edits `zella_log_outbound_sms` once (its 1600-character cut

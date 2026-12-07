@@ -1,0 +1,82 @@
+#!/usr/bin/env bash
+# sql/zella_live_switches.sql on top of #727 (owner decision D-258, 7 Dec 2026): on ISOLATED copies of production's
+# database (tests/lib/build_live.sh) with what production has since 7 Dec 2026 (#678 sql/zella_message_caller_match.sql
+# and #725 sql/zella_callback_customer.sql) and #727 (sql/zella_contact_key.sql, sql/zella_sms_stop_line.sql), which
+# deploys next, never production (QA-1). Made up data and a fake vault secret (SEC-4); nothing is sent (NN-3). Checks:
+#   - #727's zella_prepare_sms (a5e0c67e) is accepted: the file applies, twice, and gives 4724dbb5, the same function as
+#     the other order (this file first, then #727); the stop line survives (tests/sms_stop_line/behavior.sql passes) and
+#     message only still refuses a text before anything else (reason message_only);
+#   - #727's rollback refuses while this file sits on top (ROLLBACK_DRIFT), changing nothing;
+#   - the rollback puts #727's zella_prepare_sms back exactly (md5 and the structure fingerprint), twice; the file applies
+#     again to the same state; then #727's own rollback works;
+#   - drift in the archived original stops the rollback (ROLLBACK_DRIFT), changing nothing.
+#   ZTEST_DB (default zls727_$$) and ZPG_TEMPLATE (default zlive) choose the names; every database made here is dropped.
+set -u
+REPO="$(cd "$(dirname "$0")/../.." && pwd)"
+export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}
+DB=${ZTEST_DB:-zls727_$$}
+. "$REPO/tests/lib/isolated_guard.sh"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB" || exit 1
+P=(psql -X -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1)
+F="$REPO/sql/zella_live_switches.sql"; RB="$REPO/sql/rollback/zella_live_switches_rollback.sql"
+SL="$REPO/sql/zella_sms_stop_line.sql"; SLR="$REPO/sql/rollback/zella_sms_stop_line_rollback.sql"
+passes=0; fails=0; ok() { echo "PASS $*"; passes=$((passes + 1)); }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }
+made=()
+cleanup() { for d in "${made[@]}"; do "${P[@]}" -d postgres -c "drop database if exists \"$d\" with (force)" > /dev/null 2>&1; done; }
+trap cleanup EXIT
+err() { "${P[@]}" -d "$1" -f "$2" 2>&1 | sed -nE 's/^.*ERROR: +([A-Z_]+):.*/\1/p; t; s/^.*ERROR: .*/ERROR/p' | head -1; }
+q() { "${P[@]}" -d "$1" -c "set client_min_messages = warning" -c "$2" 2>&1 | tail -1; }
+fp() { "${P[@]}" -d "$1" -f "$REPO/sql/live/fingerprint.sql" | md5sum; }
+# the structure without live_switch_requests, which the rollback keeps on purpose (a rollback never deletes requests)
+fpk() { "${P[@]}" -d "$1" -c "begin" -c "drop table if exists public.live_switch_requests" -f "$REPO/sql/live/fingerprint.sql" -c "rollback" | md5sum; }
+PSQ="select md5(pg_get_functiondef('public.zella_prepare_sms(uuid,uuid,text,jsonb,text)'::regprocedure))"
+# production since 7 Dec 2026 (#678, then #725; both safe to run twice, so this also holds once sql/MANIFEST lists them)
+fresh() {
+  zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$1" || exit 1; made+=("$1")
+  "$REPO/tests/lib/build_live.sh" "$1" > /dev/null || { bad "build $1"; return 1; }
+  for f in zella_message_caller_match zella_callback_customer zella_admin_access_safety; do
+    [ -z "$(err "$1" "$REPO/sql/$f.sql")" ] || { bad "$f on $1: $(err "$1" "$REPO/sql/$f.sql")"; return 1; }
+  done
+  q "$1" "insert into vault.secrets (name, secret) values ('zella_contact_hash_key', 'test-secret-contact-key')" > /dev/null
+  [ -z "$(err "$1" "$REPO/sql/zella_contact_key.sql")" ] || { bad "contact key on $1"; return 1; }
+}
+behavior() { q "$1" "delete from vault.secrets where name = 'zella_contact_hash_key'" > /dev/null   # behavior.sql brings its own
+  local out; out=$("${P[@]}" -d "$1" -f "$REPO/tests/sms_stop_line/behavior.sql" 2>&1)
+  q "$1" "insert into vault.secrets (name, secret) values ('zella_contact_hash_key', 'test-secret-contact-key')" > /dev/null
+  echo "$out" | grep -qx 'ALL PASSED' && echo "ALL PASSED $(echo "$out" | grep -c '^PASS ')" || echo "$out" | grep -m1 -E 'FAILED|ERROR'; }
+message_only() {   # a business in message only: a text is refused first, with reason message_only (then rolled back)
+  q "$1" "begin;
+    insert into public.businesses (id, name, timezone) values ('c8270000-0000-0000-0000-0000000000a1', 'Message Only Test Salon', 'UTC');
+    insert into public.customers (id, business_id, first_name, phone) values ('c8270000-0000-0000-0000-0000000000c1', 'c8270000-0000-0000-0000-0000000000a1', 'Pat', '+15555550101');
+    insert into public.business_message_only (business_id, reason, set_by) values ('c8270000-0000-0000-0000-0000000000a1', 'test', 'c8270000-0000-0000-0000-0000000000e1');
+    select public.zella_prepare_sms('c8270000-0000-0000-0000-0000000000a1', 'c8270000-0000-0000-0000-0000000000c1', 'appointment_reminder', '{}'::jsonb, null) ->> 'reason';
+    rollback"; }
+
+# the other order (this file, then #727) gives the function this file must give on top of #727
+O="${DB}_o"; fresh "$O" && {
+  [ -z "$(err "$O" "$F")" ] && [ -z "$(err "$O" "$SL")" ] && [ "$(q "$O" "$PSQ")" = 4724dbb5adca331d7074fdfdd2b59f17 ] \
+    && ok "the other order (this file, then #727) gives zella_prepare_sms 4724dbb5" || bad "other order: $(q "$O" "$PSQ")"
+  "${P[@]}" -d postgres -c "drop database if exists \"$O\" with (force)" > /dev/null
+}
+
+fresh "$DB" || exit 1
+[ -z "$(err "$DB" "$SL")" ] && [ "$(q "$DB" "$PSQ")" = a5e0c67e3eb9bcaa1ad88f13380860f0 ] && ok "#727 applied: zella_prepare_sms is a5e0c67e" || { bad "#727: $(q "$DB" "$PSQ")"; exit 1; }
+B=$(fpk "$DB")
+[ -z "$(err "$DB" "$F")" ] && [ "$(q "$DB" "$PSQ")" = 4724dbb5adca331d7074fdfdd2b59f17 ] \
+  && ok "on #727 the file applies and gives 4724dbb5 (#727's version with only the message only check added)" || bad "apply on #727: $(err "$DB" "$F") $(q "$DB" "$PSQ")"
+A=$(fp "$DB")
+[ -z "$(err "$DB" "$F")" ] && [ "$(fp "$DB")" = "$A" ] && ok "applies twice, same state" || bad "second apply"
+case "$(behavior "$DB")" in "ALL PASSED"*) ok "the stop line survives: tests/sms_stop_line/behavior.sql $(behavior "$DB")";; *) bad "stop line behavior: $(behavior "$DB")";; esac
+[ "$(message_only "$DB")" = message_only ] && ok "message only still refuses a text first (reason message_only)" || bad "message only: $(message_only "$DB")"
+[ "$(err "$DB" "$SLR")" = ROLLBACK_DRIFT ] && [ "$(fp "$DB")" = "$A" ] && ok "#727's rollback refuses while this file sits on top (ROLLBACK_DRIFT), changing nothing" || bad "#727 rollback under this file: $(err "$DB" "$SLR")"
+# drift in the archived original stops the rollback, changing nothing
+q "$DB" "update public.zella_function_archive set definition = definition || ' ' where migration = 'zella_live_switches' and signature = 'public.zella_prepare_sms(uuid,uuid,text,jsonb,text)'" > /dev/null
+[ "$(err "$DB" "$RB")" = ROLLBACK_DRIFT ] && [ "$(q "$DB" "$PSQ")" = 4724dbb5adca331d7074fdfdd2b59f17 ] && ok "a drifted archive stops the rollback (ROLLBACK_DRIFT), changing nothing" || bad "drifted archive: $(err "$DB" "$RB")"
+q "$DB" "update public.zella_function_archive set definition = left(definition, length(definition) - 1) where migration = 'zella_live_switches' and signature = 'public.zella_prepare_sms(uuid,uuid,text,jsonb,text)'" > /dev/null
+[ "$(err "$DB" "$RB")" = "" ] && [ "$(q "$DB" "$PSQ")" = a5e0c67e3eb9bcaa1ad88f13380860f0 ] && [ "$(fpk "$DB")" = "$B" ] \
+  && ok "the rollback puts #727's zella_prepare_sms back exactly (a5e0c67e; structure fingerprint, live_switch_requests kept by design)" || bad "rollback: $(err "$DB" "$RB") $(q "$DB" "$PSQ")"
+[ "$(err "$DB" "$RB")" = "" ] && [ "$(fpk "$DB")" = "$B" ] && ok "the rollback runs twice" || bad "second rollback"
+[ -z "$(err "$DB" "$F")" ] && [ "$(fp "$DB")" = "$A" ] && [ "$(q "$DB" "$PSQ")" = 4724dbb5adca331d7074fdfdd2b59f17 ] && ok "applies again after the rollback, same state" || bad "re-apply"
+[ "$(err "$DB" "$RB")" = "" ] && [ "$(err "$DB" "$SLR")" = "" ] && [ "$(q "$DB" "$PSQ")" = 8d7704f5f3400e7242fe00caede48b90 ] \
+  && ok "newest first: this rollback, then #727's, gives production's zella_prepare_sms (8d7704f5)" || bad "full undo: $(q "$DB" "$PSQ")"
+
+echo "$passes passed, $fails failed"; [ "$fails" = 0 ]
