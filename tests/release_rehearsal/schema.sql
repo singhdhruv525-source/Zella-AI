@@ -111,9 +111,10 @@ select replace(replace(x, E'\\', E'\\\\'), E'\n', E'\\n') from (
   select 't|' || t.tgrelid::regclass::text || '.' || t.tgname || '|' || pg_get_triggerdef(t.oid) || '|' || t.tgenabled::text
     from pg_trigger t join pg_class c on c.oid = t.tgrelid join ns on ns.oid = c.relnamespace where not t.tgisinternal
   union all
-  -- internal triggers (a foreign key's checks): their names carry OIDs, so each is named by its table, its constraint,
+  -- internal triggers (a foreign key's checks): their names carry OIDs, so each is named by its table, its constraint
+  -- (after the constraint's own table, so a kept table's foreign key triggers on the table it references are its own),
   -- its function and its type; the enabled state is what DISABLE TRIGGER ALL changes (TEN-5, NN-6)
-  select 'T|' || t.tgrelid::regclass::text || '|' || coalesce(k.conname, '') || '|' || t.tgfoid::regproc::text || '|type=' || t.tgtype
+  select 'T|' || t.tgrelid::regclass::text || '|' || coalesce(k.conrelid::regclass::text || '.' || k.conname, '') || '|' || t.tgfoid::regproc::text || '|type=' || t.tgtype
          || '|' || t.tgenabled::text
     from pg_trigger t join pg_class c on c.oid = t.tgrelid join ns on ns.oid = c.relnamespace
     left join pg_constraint k on k.oid = t.tgconstraint where t.tgisinternal

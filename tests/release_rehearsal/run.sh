@@ -446,7 +446,8 @@ fi
 : > "$TMP/known"   # items a rollback already left behind, so an earlier file is not blamed for them again
 [ -f "$TMP/partial" ] && sort -u "$TMP/partial" -o "$TMP/known"   # and what a failed apply left (reported above)
 # what a rollback keeps on purpose, declared in the order file ("keeps:", with its reason; DB-4: a rollback never deletes
-# data): a table (with its columns, constraints, indexes, policies, triggers and the sequences it owns) or one column,
+# data): a table (with its columns, constraints, indexes, policies, triggers, its foreign keys' internal triggers on
+# either table, the comments on it and its parts, and the sequences it owns) or one column (with its comment),
 # public schema. Only those items are left out of the comparisons, and each is reported (KEPT); everything else must be
 # exact. A file's keeps apply to its own rollback's comparison only (CodeAnt P2 on #284: a newer file's keep never hides
 # an older file's leftover); the items it did keep then go to the known items, so an older file is not blamed for them,
@@ -455,10 +456,12 @@ fi
 add_keeps() { # file: its patterns to $TMP/keep_pat.<file> and to the whole run's $TMP/keep_pat
   local o t c
   for o in ${KEEPS[$1]//,/ }; do
-    if [[ "$o" == *.* ]]; then t=${o%%.*}; c=${o#*.}; echo "^> c\|public\.$t\.$c\|"
+    if [[ "$o" == *.* ]]; then t=${o%%.*}; c=${o#*.}; printf '%s\n' "^> c\|public\.$t\.$c\|" "^> m\|column $c of table (public\.)?$t\|"
     else t=$o; printf '%s\n' "^> r\|public\.$t\|" "^> c\|public\.$t\." "^> k\|(public\.)?$t\." \
       "^> i\|.* ON public\.$t USING " "^> p\|public\.$t\." "^> t\|(public\.)?$t\." \
-      "^> r\|[^|]*\|S\|.*\|owned_by=(public\.)?$t\.[^|]*$" "^> s\|.*\|owned_by=(public\.)?$t\.[^|]*$"
+      "^> r\|[^|]*\|S\|.*\|owned_by=(public\.)?$t\.[^|]*$" "^> s\|.*\|owned_by=(public\.)?$t\.[^|]*$" \
+      "^> T\|(public\.)?$t\|" "^> T\|[^|]*\|(public\.)?$t\." \
+      "^> m\|table (public\.)?$t\|" "^> m\|[a-z]+ .* (of|on) table (public\.)?$t\|"
     fi
   done > "$TMP/keep_pat.$1"
   cat "$TMP/keep_pat.$1" >> "$TMP/keep_pat"

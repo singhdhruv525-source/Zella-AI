@@ -472,6 +472,14 @@ if [ "$CODE" = 1 ] && has "PASS zrrfx_seq_moved: rollback exact" && has "FAIL se
   ok "rows: rollbacks that leave a sequence's last value or is_called changed are reported at the second apply, naming each sequence"
 else bad "rows: a sequence left changed by its rollback passed (exit $CODE)"; show seq_rollback; fi
 cleaned "sequence rollback"
+# a table a rollback keeps on purpose keeps its foreign key's internal triggers (on its own table and on the one it
+# references) and the comments on it, its column and its constraint: found on the full rehearsal of #288, where ten
+# kept tables were reported as inexact rollbacks for exactly these lines
+rehearse kept_fk
+if [ "$CODE" = 0 ] && has "KEPT zrrfx_kept_fk:" && has "PASS zrrfx_kept_fk: rollback exact" && has "PASS schema after the rollback matches"; then
+  ok "keeps: a kept table's foreign key triggers and comments are kept with it, and the rollback is exact"
+else bad "keeps: a kept table's foreign key triggers or comments were reported (exit $CODE)"; show kept_fk; fi
+cleaned "kept foreign key"
 # the Supabase roles' comments (a lines): never changed by a test (they are server wide, conduct 19), so the read is
 # checked read only: each role's line carries the md5 of its comment, or nothing when it has none
 ROLEC=$(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -d postgres -f "$HERE/schema.sql" 2>/dev/null | grep -E '^a\|[a-z_]+\|super=' | sed -E 's/^a\|([a-z_]+)\|.*\|comment=([0-9a-f]*)$/\1=\2/' | LC_ALL=C sort | tr '\n' ' ')
