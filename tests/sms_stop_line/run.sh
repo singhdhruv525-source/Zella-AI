@@ -205,6 +205,18 @@ V="${DB}_ck"; fresh "$V" && {
   "${P[@]}" -d postgres -c "drop database if exists \"$V\" with (force)" > /dev/null
 }
 
+# production's zella_prepare_sms is zella_message_gate_no_plan.sql's (8d7704f5); the state before that file (zella_caller_
+# verification.sql's 038dad2c) is refused on purpose, changing nothing (CodeAnt P1 on #727, coordinator's ruling)
+V="${DB}_cv"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$V" || exit 1; made+=("$V")
+if "$REPO/tests/lib/build_live.sh" "$V" --until zella_message_gate_no_plan > /dev/null 2>&1; then
+  [ -z "$(err "$V" "$H")" ] || bad "helper apply on $V"
+  cv=$(q "$V" "select md5(pg_get_functiondef('public.zella_prepare_sms(uuid,uuid,text,jsonb,text)'::regprocedure))"); d=$(fp "$V")
+  [ "$cv" = 038dad2c92525376fbeaf5e4964766a0 ] && [ "$(err "$V" "$M")" = "VERSION_MISMATCH" ] && [ "$(fp "$V")" = "$d" ] \
+    && ok "on zella_caller_verification.sql's zella_prepare_sms (038dad2c, before message_gate) the file refuses (VERSION_MISMATCH), changing nothing" \
+    || bad "caller verification state: md5 $cv, $(err "$V" "$M")"
+else bad "build of the state before zella_message_gate_no_plan"; fi
+"${P[@]}" -d postgres -c "drop database if exists \"$V\" with (force)" > /dev/null
+
 # the failed payment stop (#676) in either order: its list keeps its rows and this table's; the rollback removes only its own.
 # This file edits zella_prepare_sms, so it always comes after zella_live_switches.sql (whose guard knows only the versions
 # before it); "this file first" puts it before the payment stop itself

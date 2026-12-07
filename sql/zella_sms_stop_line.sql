@@ -81,6 +81,9 @@ insert into zella_sms_stop_versions values
   -- the text actually sent: zella_prepare_sms fills the variables and the code sentence after the template is read, so
   -- its rendered body is fitted too (the coordinator on #727). Production's version, sql/zella_live_switches.sql's,
   -- sql/zella_contact_window.sql's or sql/zella_texting_sender.sql's (all earlier in docs/admin/deploy-order.txt)
+  -- production's current version is 8d7704f5 (sql/zella_message_gate_no_plan.sql's, applied 29 Nov 2026, the last
+  -- file in sql/MANIFEST); sql/zella_caller_verification.sql's 038dad2c, the version before it, is refused on purpose
+  -- (VERSION_MISMATCH; CodeAnt P1 on #727, coordinator's ruling, conduct 20): roll message_gate forward first
   ('public.zella_prepare_sms(uuid,uuid,text,jsonb,text)',
    array['8d7704f5f3400e7242fe00caede48b90', 'd4d29b8c4ae326b01873024e20180de1', 'b2189a1192db5b1148e99993408e9c6f', '9e02db2e835824ad6748e66d8293de95'],
    array['16d73dae2565be7c21b4b624215c6e3b', '21655e11b9589cf16376fbdbbc3f9303', '455109317fffc8238ad9165d2c609c67', '10c58fa1807f35d56db4dd1d1385bc8b'],
