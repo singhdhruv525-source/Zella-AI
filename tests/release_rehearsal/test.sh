@@ -496,9 +496,9 @@ cleaned "kept table weakened"
 # Done exactly, the rollback is exact; with an extra grant, or not declared, it is reported; a malformed, unknown or
 # meaningless declaration fails the order check before any database is made
 rehearse kept_rename --keep-going
-if [ "$CODE" = 1 ] && has "PASS zrrfx_kr_ok: rollback exact" && has "RENAMED zrrfx_kr_ok:" && has "FAIL zrrfx_kr_extra: rollback not exact (1 items" \
+if [ "$CODE" = 1 ] && has "PASS zrrfx_kr_ok: rollback exact" && has "RENAMED zrrfx_kr_ok:" && has "FAIL zrrfx_kr_extra: rollback not exact (" \
    && has "anon=r/postgres" && has "FAIL zrrfx_kr_undeclared: rollback not exact" && has "k|zrrkrc_grand.zrrkrc_grand_c_owner_fkey|FOREIGN KEY (c_owner) REFERENCES zrrkrc_child(archived_owner_id)"; then
-  ok "keeps: a declared rename done exactly is exact; with an extra grant, or undeclared, it is reported"
+  ok "keeps: a declared rename done exactly is exact (named by indexes, constraints, foreign keys, a policy, a trigger, a generated column, a sequence); with an extra grant, or undeclared, it is reported"
 else bad "keeps: a declared or undeclared rename was not judged as ruled (exit $CODE)"; show kept_rename; fi
 cleaned "kept rename"
 rehearse kept_rename_bad
@@ -507,6 +507,30 @@ if [ "$CODE" = 1 ] && has "FAIL order: zrrfx_krb_a: unknown or malformed declara
    && has "FAIL order: zrrfx_krb_e: unknown or malformed declaration" && ! grep -q "^created database " "$OUT"; then
   ok "keeps: malformed, unknown or meaningless rename declarations fail the order check, nothing created (5 of 5)"
 else bad "keeps: a bad rename declaration was accepted (exit $CODE)"; show kept_rename_bad; fi
+# the tenant specialist's probe R1 on #284: a declared rename onto a column that exists after the apply (here after
+# the rollback dropped it), or of a column that isn't there, is refused against the after-apply snapshot; the dropped
+# kept column is reported as missing. And kept lines gone after a rollback (a policy, an index, a grant) are reported
+rehearse kept_rename_onto --keep-going
+if [ "$CODE" = 1 ] && has "FAIL zrrfx_kro: declared rename zrrkro_t.secret -> note: after the apply zrrkro_t already has a column note" \
+   && has "FAIL zrrfx_krm: declared rename zrrkrm_t.nothere -> other: after the apply zrrkrm_t has no column nothere" \
+   && has "FAIL zrrfx_kro: rollback not exact" && has "    missing c|public.zrrkro_t.secret|" && ! has "RENAMED zrrfx_kro:"; then
+  ok "keeps: a rename onto an existing column, or of a missing one, is refused; the dropped kept column is reported"
+else bad "keeps: a rename onto an existing column passed (exit $CODE)"; show kept_rename_onto; fi
+cleaned "kept rename onto a column"
+rehearse kept_dropped --keep-going
+if [ "$CODE" = 1 ] && has "FAIL zrrfx_kd: rollback not exact" && has "    missing p|public.zrrkd_t.zrrkd_own|" && has "    missing i|public.zrrkd_t_owner_idx|" \
+   && has "    missing r|public.zrrkd_t|"; then
+  ok "keeps: a kept table's policy, index and grant dropped by its rollback are each reported as missing"
+else bad "keeps: kept lines dropped by a rollback passed (exit $CODE)"; show kept_dropped; fi
+cleaned "kept lines dropped"
+# the backend specialist's kfx variant on #284: a kept table whose apply adds its foreign key and policy behind an
+# existence guard, and whose rollback drops both: the key, its internal triggers and the policy are reported missing
+rehearse kept_dropped_fk --keep-going
+if [ "$CODE" = 1 ] && has "FAIL zrrfx_kdf_b: rollback not exact" && has "    missing k|zrrkdf_child.zrrkdf_child_parent_fkey|" \
+   && has '    missing T|zrrkdf_parent|zrrkdf_child.zrrkdf_child_parent_fkey|"RI_FKey_noaction_del"' && has "    missing p|public.zrrkdf_child.zrrkdf_own|"; then
+  ok "keeps: a kept table's foreign key and policy dropped by its rollback are reported, even when the apply re-adds them behind a guard"
+else bad "keeps: a dropped kept foreign key or policy passed (exit $CODE)"; show kept_dropped_fk; fi
+cleaned "kept foreign key dropped"
 # the Supabase roles' comments (a lines): never changed by a test (they are server wide, conduct 19), so the read is
 # checked read only: each role's line carries the md5 of its comment, or nothing when it has none
 ROLEC=$(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -d postgres -f "$HERE/schema.sql" 2>/dev/null | grep -E '^a\|[a-z_]+\|super=' | sed -E 's/^a\|([a-z_]+)\|.*\|comment=([0-9a-f]*)$/\1=\2/' | LC_ALL=C sort | tr '\n' ' ')

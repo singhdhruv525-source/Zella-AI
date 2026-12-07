@@ -13,11 +13,13 @@
 #   <file>  keeps: <table>[.<column>], ...; <reason>
 #                                              its rollback keeps these on purpose (DB-4: a rollback never deletes
 #                                              data), as its header says. They must stay exactly as the file's apply
-#                                              left them; the rehearsal prints them (KEPT) and reports any change.
+#                                              left them; the rehearsal prints them (KEPT) and reports any change, and
+#                                              any kept line that is gone (missing).
 #   <file>  keeps: <tables>; rename: <table>.<old> -> <new>[, ...]; <reason>
 #                                              the rollback also renames a column of a kept table on purpose: the
 #                                              kept tables are then expected exactly as applied with only that rename
-#                                              (the column, its indexes and constraints, foreign keys naming it). Any
+#                                              (the column, its indexes and constraints, foreign keys naming it). The
+#                                              old column must exist after the apply and the new name must not. Any
 #                                              other "<word>:" declaration, or a malformed rename, fails the run.
 #
 # How this order was made (5 Dec 2026): the order of each file's first commit, constrained by every order written in
