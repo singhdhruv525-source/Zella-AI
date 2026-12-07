@@ -97,8 +97,10 @@ q "$DB" "delete from public.crm_tasks where business_id = '${Z}a1'; delete from 
 # two Meta attempts with the same new details at once (CodeAnt P2 on #726): the recent-submission check and the lead
 # are serialized per business and typed details, so one lead and one recorded duplicate. The same details in another
 # business are not held up by it
-q "$DB" "insert into public.businesses (id, name, timezone, is_active, onboarding_status) values ('${Z}b1', 'Meta Race', 'UTC', true, 'active'), ('${Z}b2', 'Meta Other', 'UTC', true, 'active');
-  insert into public.meta_connections (business_id, page_id, call_consent_confirmed) values ('${Z}b1', 'pg-flm-race1', false), ('${Z}b2', 'pg-flm-race2', false)" > /dev/null
+q "$DB" "insert into public.businesses (id, name, timezone, is_active, onboarding_status) values ('${Z}b1', 'Meta Race', 'UTC', true, 'active'), ('${Z}b2', 'Meta Other', 'UTC', true, 'active'),
+    ('${Z}b3', 'Meta Phone', 'UTC', true, 'active'), ('${Z}b4', 'Meta Mail', 'UTC', true, 'active');
+  insert into public.meta_connections (business_id, page_id, call_consent_confirmed) values ('${Z}b1', 'pg-flm-race1', false), ('${Z}b2', 'pg-flm-race2', false),
+    ('${Z}b3', 'pg-flm-race3', false), ('${Z}b4', 'pg-flm-race4', false)" > /dev/null
 msub() {  # $1 business suffix, $2 page, $3 event key
   echo "with e as (insert into public.meta_events (event_key, kind, page_id, business_id, payload) values ('lead:$3', 'lead', '$2', '${Z}$1', jsonb_build_object('leadgen_id', '$3', 'form_id', '993')) returning id)
         select public.zella_meta_capture_lead((select id from e), '[{\"name\": \"full_name\", \"values\": [\"Rae Race\"]}, {\"name\": \"phone_number\", \"values\": [\"+15555550885\"]}, {\"name\": \"email\", \"values\": [\"rae@race.example\"]}]'::jsonb, 'Spring') ->> 'result'"
@@ -119,12 +121,32 @@ wait
 [ $(( (t1 - t0) / 1000000 )) -lt 1500 ] && [ "$(q "$DB" "select count(*) from public.customers where business_id = '${Z}b2'")" = 1 ] \
   && ok "the same details in another business are not held up: its lead is made at once ($(( (t1 - t0) / 1000000 )) ms)" \
   || bad "another business waited $(( (t1 - t0) / 1000000 )) ms: $(tail -1 "$mo")"
+# the recent-submission check matches on either detail, so the lock is per detail (phone first, then email): the same
+# phone with a different or no email, or the same email with another phone, at once, is one lead and one duplicate
+msub2() {  # $1 business suffix, $2 page, $3 event key, $4 phone, $5 email (may be empty)
+  local f="[{\"name\": \"full_name\", \"values\": [\"Rae Race\"]}, {\"name\": \"phone_number\", \"values\": [\"$4\"]}"
+  [ -n "$5" ] && f="$f, {\"name\": \"email\", \"values\": [\"$5\"]}"
+  echo "with e as (insert into public.meta_events (event_key, kind, page_id, business_id, payload) values ('lead:$3', 'lead', '$2', '${Z}$1', jsonb_build_object('leadgen_id', '$3', 'form_id', '993')) returning id)
+        select public.zella_meta_capture_lead((select id from e), '$f]'::jsonb, 'Spring') ->> 'result'"
+}
+pair() {  # $1 business suffix, $2 page, $3 first phone, $4 first email, $5 second phone, $6 second email, $7 case
+  ( "${P[@]}" -d "$DB" -c "begin" -c "$(msub2 "$1" "$2" "race-$1-a" "$3" "$4")" -c "select pg_sleep(2)" -c "commit" > /dev/null 2>&1 ) &
+  sleep 0.5
+  "${P[@]}" -d "$DB" -c "$(msub2 "$1" "$2" "race-$1-b" "$5" "$6")" > "$mo" 2>&1
+  wait
+  [ "$(q "$DB" "select count(*) || ':' || (select count(*) from public.lead_submissions where business_id = '${Z}$1' and status = 'duplicate')
+          || ':' || (select count(*) from public.lead_submissions where business_id = '${Z}$1' and status = 'accepted') from public.customers where business_id = '${Z}$1'")" = "1:1:1" ] \
+    && ok "$7 at once make one lead; the second is recorded as a duplicate" \
+    || bad "$7: $(q "$DB" "select count(*) from public.customers where business_id = '${Z}$1'") leads, second: $(tail -1 "$mo")"
+}
+pair b3 pg-flm-race3 +15555550891 ray@race.example +15555550891 "" "two Meta attempts with the same phone (one with an email, one without)"
+pair b4 pg-flm-race4 +15555550892 roy@race.example +15555550893 roy@race.example "two Meta attempts with the same email and different phones"
 rm -f "$mo"
-q "$DB" "delete from public.crm_tasks where business_id in ('${Z}b1', '${Z}b2'); delete from public.staff_notifications where business_id in ('${Z}b1', '${Z}b2');
-  delete from public.callbacks where business_id in ('${Z}b1', '${Z}b2'); delete from public.contact_consents where business_id in ('${Z}b1', '${Z}b2');
-  delete from public.lead_submissions where business_id in ('${Z}b1', '${Z}b2'); delete from public.followup_tasks where business_id in ('${Z}b1', '${Z}b2');
-  delete from public.customers where business_id in ('${Z}b1', '${Z}b2'); delete from public.meta_events where business_id in ('${Z}b1', '${Z}b2');
-  delete from public.meta_connections where business_id in ('${Z}b1', '${Z}b2'); delete from public.businesses where id in ('${Z}b1', '${Z}b2')" > /dev/null
+q "$DB" "delete from public.crm_tasks where business_id in ('${Z}b1', '${Z}b2', '${Z}b3', '${Z}b4'); delete from public.staff_notifications where business_id in ('${Z}b1', '${Z}b2', '${Z}b3', '${Z}b4');
+  delete from public.callbacks where business_id in ('${Z}b1', '${Z}b2', '${Z}b3', '${Z}b4'); delete from public.contact_consents where business_id in ('${Z}b1', '${Z}b2', '${Z}b3', '${Z}b4');
+  delete from public.lead_submissions where business_id in ('${Z}b1', '${Z}b2', '${Z}b3', '${Z}b4'); delete from public.followup_tasks where business_id in ('${Z}b1', '${Z}b2', '${Z}b3', '${Z}b4');
+  delete from public.customers where business_id in ('${Z}b1', '${Z}b2', '${Z}b3', '${Z}b4'); delete from public.meta_events where business_id in ('${Z}b1', '${Z}b2', '${Z}b3', '${Z}b4');
+  delete from public.meta_connections where business_id in ('${Z}b1', '${Z}b2', '${Z}b3', '${Z}b4'); delete from public.businesses where id in ('${Z}b1', '${Z}b2', '${Z}b3', '${Z}b4')" > /dev/null
 [ "$(fp "$DB")" = "$after" ] || bad "the Meta race's rows weren't cleaned up: $(q "$DB" "select 1")"
 
 # drift: a changed capture function stops the file and the rollback, changing nothing

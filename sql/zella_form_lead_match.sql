@@ -15,7 +15,7 @@
 --   2. zella_capture_web_lead and zella_meta_capture_lead (exact text edits): they ask zella_form_lead_review first. A
 --      matched submission records no consent and gets no automatic call, text or callback until staff link it or keep it
 --      separate (owner); it is recorded against the new lead. Two submissions with the same details at once are
---      serialized per business and typed details (zella_form_submission_lock), so they make one lead and one duplicate.
+--      serialized per business and typed detail (zella_form_submission_lock), so they make one lead and one duplicate.
 --   3. Trigger zella_form_consent_confirm on duplicate_reviews: when a member who is staff or above in the business
 --      (the review's resolver, never request input) resolves a form lead's review, its consent takes effect then, once,
 --      under the business's authority (owner, D-243): merged, on the customer it was merged with (with the typed phone or
@@ -198,7 +198,7 @@ begin
     raise exception 'VERSION_MISMATCH: zella_form_recent_submission is not this file''s';
   end if;
   if to_regprocedure('public.zella_form_submission_lock(uuid,text,text)') is not null
-     and md5(pg_get_functiondef(to_regprocedure('public.zella_form_submission_lock(uuid,text,text)'))) <> 'e2865466c3f0c18631cc7b2bf99f9a22' then
+     and md5(pg_get_functiondef(to_regprocedure('public.zella_form_submission_lock(uuid,text,text)'))) <> 'bc0ce0919ec19a03bbf49518c430bee8' then
     raise exception 'VERSION_MISMATCH: zella_form_submission_lock is not this file''s';
   end if;
   if to_regprocedure('public.zella_form_detail_blocked(uuid,text,text,text,text)') is not null
@@ -231,16 +231,21 @@ $f$;
 revoke all on function public.zella_form_recent_submission(uuid, text, text, text) from public, anon, authenticated, service_role;
 
 -- two submissions with the same details at once (CodeAnt P2 on #726): the recent-submission check is a read before a
--- write, so both could pass it and make two leads. One transaction-scoped advisory lock per business and typed details,
--- taken before that check and held to commit, through lead creation, by the website and Meta forms alike. Its key is a
--- hash of the business id and the normalized details, used only as a lock key and never stored. Other businesses, and
--- other details, never wait on it
+-- write, so both could pass it and make two leads. It matches on either typed detail, so the lock is per detail: one
+-- transaction-scoped advisory lock for the typed phone, then one for the typed email (always in that order, so two
+-- submissions never deadlock), taken before that check and held to commit, through lead creation, by the website and
+-- Meta forms alike. Each key is a hash of the business id, the kind of detail and its normalized value, used only as
+-- a lock key and never stored. Other businesses, and other details, never wait on it
 create or replace function public.zella_form_submission_lock(p_business_id uuid, p_digits text, p_email text)
 returns void
 language plpgsql volatile security definer set search_path = '' as $f$
 begin
-  perform pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('zella_form_submission|' || p_business_id::text || '|'
-    || coalesce(nullif(btrim(p_digits), ''), '') || '|' || coalesce(lower(nullif(btrim(p_email), '')), ''), 0));
+  if nullif(btrim(p_digits), '') is not null then
+    perform pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('zella_form_submission|' || p_business_id::text || '|phone|' || btrim(p_digits), 0));
+  end if;
+  if nullif(btrim(p_email), '') is not null then
+    perform pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('zella_form_submission|' || p_business_id::text || '|email|' || lower(btrim(p_email)), 0));
+  end if;
 end $f$;
 revoke all on function public.zella_form_submission_lock(uuid, text, text) from public, anon, authenticated, service_role;
 

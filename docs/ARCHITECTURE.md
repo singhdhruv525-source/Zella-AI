@@ -1407,9 +1407,9 @@ Sources:
   archived customer opted out, or whose latest consent is an opt-out, makes a held lead with no phone or email, no
   review and no contact (`NN-8`). Every opt-out check of a typed detail (`zella_form_detail_blocked`) gets both typed
   details, so the call after a merge into the phone's customer is still blocked by a do-not-call on the email's
-  customer. Two submissions with the same details at once are serialized per business and details
-  (`zella_form_submission_lock`, a transaction-scoped advisory lock, its key never stored), so they make one lead and
-  one recorded duplicate. A form lead's idempotency key is a keyed HMAC of the typed phone and email
+  customer. Two submissions sharing a typed phone or email at once are serialized per business and detail
+  (`zella_form_submission_lock`, one transaction-scoped advisory lock per detail, phone first, its keys never stored),
+  so they make one lead and one recorded duplicate. A form lead's idempotency key is a keyed HMAC of the typed phone and email
   (`zella_contact_key`, `sql/zella_contact_key.sql`, shared with #727; its secret only in the vault, owner D-249); with
   no secret, a random token and no dedupe.
 
