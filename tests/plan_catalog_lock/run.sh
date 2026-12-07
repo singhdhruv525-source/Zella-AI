@@ -8,8 +8,13 @@
 set -u
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}
-DB=${ZT_DB:-zella_pobe}
-. "$REPO/tests/lib/isolated_guard.sh"; zella_require_not_template "$DB" "${DB}_sg" || exit 1   # never the template build_live.sh copies
+. "$REPO/tests/lib/isolated_guard.sh"; RID=$(zella_run_id)
+DB=${ZT_DB:-zpcatlock_$RID}; DB2=${DB}_sg_$RID   # run-unique (ZT_DB may be given; its second database always is)
+zella_require_not_template "$DB" "$DB2" || exit 1   # never the template build_live.sh copies
+# its databases are its own (CodeAnt P2 and the tenant specialist on #288; conduct 19, QA-1): run-unique names, each
+# recorded by OID when made (build_live.sh records into the exported list, and refuses to build over a database not in
+# it) and dropped only while it is that very database (tests/lib/isolated_guard.sh zella_own_db_*); KEEP=1 keeps them
+export ZELLA_OWN_DBS; ZELLA_OWN_DBS=$(mktemp); trap '[ -n "${KEEP:-}" ] || zella_own_db_cleanup "$ZPG_HOST" "$ZPG_PORT" || { echo "FAIL cleanup: a database this run made is still there (see above)"; exit 1; }' EXIT
 "$REPO/tests/lib/build_live.sh" $DB || exit 1
 P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1 -d $DB)
 q() { "${P[@]}" -c "$1"; }
@@ -249,11 +254,7 @@ out=$("${P[@]}" -f "$RB" 2>&1); echo "$out" | grep -q ROLLBACK_WOULD_LOSE_DATA &
   && ok "the rollback refuses while plan versions record their price list version" || bad "rollback with data: $out"
 
 # ---- deploy order: sql/zella_stripe_plan_guard.sql after this file, on a fresh copy
-DB2=${DB}_sg
 "$REPO/tests/lib/build_live.sh" $DB2 > /dev/null || exit 1
-# its databases are its own (CodeAnt P2 on #288; conduct 19, QA-1): each is recorded by OID when made and dropped only
-# while it is that very database (tests/lib/isolated_guard.sh zella_own_db_*); KEEP=1 keeps them
-ZELLA_OWN_DBS=$(mktemp); zella_own_db_track "$ZPG_HOST" "$ZPG_PORT" "$DB2" || exit 1
 P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1 -d $DB2)
 for f in zella_admin_plans_page zella_pricing_v11 zella_offers_owner_only zella_plan_discount_rule zella_plan_catalog_lock; do
   "${P[@]}" -f "$REPO/sql/$f.sql" > /dev/null 2>&1 || bad "stripe guard setup: $f.sql"
@@ -283,7 +284,6 @@ NOVA='{"tier": "nova", "billing_interval": "yearly", "languages": ["en"], "trial
   && ok "a business not paying through Stripe still saves a catalog plan" || bad "local save: $(as 3 "select public.zella_admin_plan_save('$BN', '$NOVA', '{}', 'lock-key-sg4')")"
 for i in 1 2; do out=$("${P[@]}" -f "$SGRB" 2>&1) || bad "stripe guard rollback $i: $(echo "$out" | grep -m1 ERROR)"; done
 [ "$(bodies)" = "$CL_BODIES" ] && ok "its rollback (twice) gives this file's two functions back exactly" || bad "stripe guard rollback: $(bodies)"
-[ -n "${KEEP:-}" ] || zella_own_db_drop "$ZPG_HOST" "$ZPG_PORT" "$DB2" || { echo "FAIL cleanup: $DB2 could not be dropped (see above)"; exit 1; }
 
 echo "$passes passed, $fails failed"
 [ "$fails" = 0 ]

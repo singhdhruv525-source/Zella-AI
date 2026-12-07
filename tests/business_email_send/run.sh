@@ -16,11 +16,12 @@ set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"; REPO="$(cd "$HERE/../.." && pwd)"
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}; DB=zbizemailsend; DB2=zbizemailsend_cv
 . "$REPO/tests/lib/isolated_guard.sh"
-DB2=${DB}_cv_$(zella_run_id)   # the old-version copy: a run-unique name, made here, never dropped by name
+RID=$(zella_run_id); DB=zbizemailsend_$RID; DB2=${DB}_cv   # run-unique names, made here, never dropped by name
 zella_require_not_template "$DB" "$DB2" || exit 1
-# its databases are its own (CodeAnt P2 on #288; conduct 19, QA-1): each is recorded by OID when made and dropped only
-# while it is that very database (tests/lib/isolated_guard.sh zella_own_db_*); KEEP=1 keeps them
-ZELLA_OWN_DBS=$(mktemp); trap '[ -n "${KEEP:-}" ] || zella_own_db_cleanup "$ZPG_HOST" "$ZPG_PORT" || { echo "FAIL cleanup: a database this run made is still there (see above)"; exit 1; }' EXIT
+# its databases are its own (CodeAnt P2 and the tenant specialist on #288; conduct 19, QA-1): run-unique names, each
+# recorded by OID when made (build_live.sh records into the exported list, and refuses to build over a database not in
+# it) and dropped only while it is that very database (tests/lib/isolated_guard.sh zella_own_db_*); KEEP=1 keeps them
+export ZELLA_OWN_DBS; ZELLA_OWN_DBS=$(mktemp); trap '[ -n "${KEEP:-}" ] || zella_own_db_cleanup "$ZPG_HOST" "$ZPG_PORT" || { echo "FAIL cleanup: a database this run made is still there (see above)"; exit 1; }' EXIT
 zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB" || exit 1; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB2" || exit 1
 if [ "$DB" = "${ZPG_TEMPLATE:-zlive}" ]; then echo "run.sh: DB must differ from ZPG_TEMPLATE" >&2; exit 1; fi
 P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1)

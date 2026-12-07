@@ -14,11 +14,13 @@
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"; REPO="$(cd "$HERE/../.." && pwd)"
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}; DB=zemailbuttons
-. "$REPO/tests/lib/isolated_guard.sh"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB" || exit 1
+. "$REPO/tests/lib/isolated_guard.sh"; RID=$(zella_run_id); DB=zemailbuttons_$RID   # run-unique
+zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB" || exit 1
 zella_require_not_template "$DB" || exit 1
-# its databases are its own (CodeAnt P2 on #288; conduct 19, QA-1): each is recorded by OID when made and dropped only
-# while it is that very database (tests/lib/isolated_guard.sh zella_own_db_*); KEEP=1 keeps them
-ZELLA_OWN_DBS=$(mktemp); trap '[ -n "${KEEP:-}" ] || zella_own_db_cleanup "$ZPG_HOST" "$ZPG_PORT" || { echo "FAIL cleanup: a database this run made is still there (see above)"; exit 1; }' EXIT
+# its databases are its own (CodeAnt P2 and the tenant specialist on #288; conduct 19, QA-1): run-unique names, each
+# recorded by OID when made (build_live.sh records into the exported list, and refuses to build over a database not in
+# it) and dropped only while it is that very database (tests/lib/isolated_guard.sh zella_own_db_*); KEEP=1 keeps them
+export ZELLA_OWN_DBS; ZELLA_OWN_DBS=$(mktemp); trap '[ -n "${KEEP:-}" ] || zella_own_db_cleanup "$ZPG_HOST" "$ZPG_PORT" || { echo "FAIL cleanup: a database this run made is still there (see above)"; exit 1; }' EXIT
 if [ "$DB" = "${ZPG_TEMPLATE:-zlive}" ]; then echo "run.sh: DB must differ from ZPG_TEMPLATE" >&2; exit 1; fi
 P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1)
 MIG="$REPO/sql/zella_email_action_buttons.sql"; RB="$REPO/sql/rollback/zella_email_action_buttons_rollback.sql"
@@ -120,7 +122,7 @@ echo "$out" | grep -q IN_USE && ok "the send file's rollback refuses while the b
 
 # the send file's old version (5477af..., its edit on the 18 Nov zella_prepare_email 169dc4af..., before
 # sql/zella_message_gate_no_plan.sql) is no longer accepted: this file was rebuilt on production's, and nothing changes
-DB2=${DB}_cv_$(zella_run_id); zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB2" || exit 1
+DB2=${DB}_cv; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB2" || exit 1
 zella_own_db_copy "$ZPG_HOST" "$ZPG_PORT" "$DB2" zbase || exit 1
 q2() { "${P[@]}" -d "$DB2" -c "set client_min_messages = warning" "$@"; }
 q2 -f "$REPO/tests/business_email/prod_prepare_email.sql" > /dev/null

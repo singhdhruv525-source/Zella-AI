@@ -61,9 +61,22 @@ apply_files() { # db, then files in order until $UNTIL
     out=$("${P[@]}" -d "$db" -f "$REPO/sql/$f.sql" 2>&1) || { echo "build_live: $f failed: $(echo "$out" | grep -m1 ERROR)" >&2; return 1; }
   done
 }
-drop() { # a target checked above (never a template)
-  "${P[@]}" -d postgres -c "select pg_terminate_backend(pid) from pg_stat_activity where datname = '$1' and pid <> pg_backend_pid()" > /dev/null
-  "${P[@]}" -d postgres -c "drop database if exists \"$1\"" > /dev/null 2>&1; }
+# the target (never a template, checked above) is built only where no database is, or over one the caller proves it
+# made: its name and OID recorded in the caller's own list (ZELLA_OWN_DBS, exported; tests/lib/isolated_guard.sh
+# zella_own_db_*). Any other database under that name is refused, never dropped (CodeAnt and the tenant specialist on
+# #288; conduct 19, QA-1). A target this script makes is recorded in that list when the caller keeps one
+drop() { # target
+  local cur; cur=$("${P[@]}" -d postgres -c "select oid from pg_database where datname = '$1'") \
+    || { echo "build_live: could not check whether $1 exists; nothing was dropped" >&2; exit 1; }
+  [ -n "$cur" ] || return 0
+  if [ -z "${ZELLA_OWN_DBS:-}" ] || [ ! -f "$ZELLA_OWN_DBS" ] || ! grep -qx "$1 $cur" "$ZELLA_OWN_DBS"; then
+    echo "build_live: refused: database $1 already exists and is not recorded as the caller's own (ZELLA_OWN_DBS); it is left as it is" >&2; exit 1
+  fi
+  "${P[@]}" -d postgres -c "set client_min_messages = warning" -c "drop database \"$1\" with (force)" > /dev/null \
+    || { echo "build_live: could not drop the caller's own $1" >&2; exit 1; }; }
+record() { # target: in the caller's list, when it keeps one
+  [ -n "${ZELLA_OWN_DBS:-}" ] && [ -f "$ZELLA_OWN_DBS" ] || return 0
+  zella_own_db_track "$ZPG_HOST" "$ZPG_PORT" "$1" || { echo "build_live: could not record $1 as the caller's" >&2; exit 1; }; }
 dbid() { "${P[@]}" -d postgres -c "select oid from pg_database where datname = '$1'"; }
 dropown() { # name oid: one of this run's own swap databases, dropped only while it is the very database this run made
   # (its OID, recorded when it was made or moved aside; CodeAnt P2 on #288, conduct 19): a template through
@@ -79,9 +92,17 @@ dropown() { # name oid: one of this run's own swap databases, dropped only while
     "${P[@]}" -d postgres -c "set client_min_messages = warning" -c "drop database \"$1\" with (force)" > /dev/null
   fi; }
 
+OIDF=$(mktemp) || exit 1   # restore.sh writes "<name> <oid>" here the moment it creates a database
+trap 'rm -f "$OIDF"' EXIT
 if [ -n "$UNTIL" ]; then   # a past state is built fresh each time
   drop "$DB"
-  "$REPO/sql/baseline/restore.sh" "$DB" > /dev/null 2>&1 || { echo "build_live: restore failed" >&2; exit 1; }
+  # recorded in the caller's list as soon as it exists, so a build stopped part way leaves nothing the caller can't drop
+  until_record() { local rc=$? o; o=$(sed -n "s/^$DB //p" "$OIDF" | tail -1)
+    if [ -n "$o" ] && [ -n "${ZELLA_OWN_DBS:-}" ] && [ -f "$ZELLA_OWN_DBS" ] && [ "$(dbid "$DB")" = "$o" ]; then echo "$DB $o" >> "$ZELLA_OWN_DBS"; fi
+    rm -f "$OIDF"; exit $rc; }
+  trap until_record EXIT; trap 'exit 143' TERM INT HUP
+  ZRESTORE_OID_FILE=$OIDF "$REPO/sql/baseline/restore.sh" "$DB" > /dev/null 2>&1; rcr=$?
+  [ $rcr = 0 ] || { echo "build_live: restore failed" >&2; exit 1; }
   apply_files "$DB" || exit 1
   exit 0
 fi
@@ -101,13 +122,32 @@ if [ "$have" != "$inputs" ]; then
   [[ "$BRID" =~ ^[0-9a-f]{8}$ ]] || { echo "build_live: ZBL_RUN_ID must be 8 hex characters" >&2; exit 1; }
   h=$(printf '%s' "$TPL" | md5sum | cut -c1-8); NEWT="zb${h}_n${BRID}"; OLDT="zb${h}_o${BRID}"
   zella_own_db_absent "$ZPG_HOST" "$ZPG_PORT" "$NEWT" "$OLDT" || { echo "build_live: refused: a swap name already exists; nothing was made or dropped" >&2; exit 1; }
-  "$REPO/sql/baseline/restore.sh" "$NEWT" > /dev/null 2>&1; rcr=$?
-  NEWT_OID=$(dbid "$NEWT") || NEWT_OID=""
+  # on any exit (an error, a signal), this build's working databases go by their recorded OIDs (the backend specialist
+  # on #288): the new one is dropped; an old template moved aside is put back under its name if the swap didn't finish,
+  # else dropped. A cleanup that fails is reported and fails the build
+  NEWT_OID=""; OLDT_OID=""
+  swap_cleanup() {
+    local rc=$? bad=0 cur
+    # killed while restore.sh was still loading it: its OID was written the moment it was created
+    [ -n "$NEWT_OID" ] || NEWT_OID=$(sed -n "s/^$NEWT //p" "$OIDF" 2> /dev/null | tail -1)
+    rm -f "$OIDF"
+    if [ -n "$NEWT_OID" ] && [ "$(dbid "$NEWT")" = "$NEWT_OID" ]; then dropown "$NEWT" "$NEWT_OID" || bad=1; fi
+    if [ -n "$OLDT_OID" ] && [ "$(dbid "$OLDT")" = "$OLDT_OID" ]; then
+      if [ -z "$(dbid "$TPL")" ]; then
+        "${P[@]}" -d postgres -c "alter database \"$OLDT\" rename to \"$TPL\"" > /dev/null && echo "build_live: the old $TPL was put back" >&2 || bad=1
+      else dropown "$OLDT" "$OLDT_OID" || bad=1; fi
+    fi
+    [ $bad = 0 ] || { echo "build_live: FAIL cleanup: a working database of this build is left (see above); drop it with zella_drop_own_template" >&2; [ $rc = 0 ] && rc=1; }
+    exit $rc
+  }
+  trap swap_cleanup EXIT; trap 'exit 143' TERM INT HUP
+  ZRESTORE_OID_FILE=$OIDF "$REPO/sql/baseline/restore.sh" "$NEWT" > /dev/null 2>&1; rcr=$?
+  NEWT_OID=$(sed -n "s/^$NEWT //p" "$OIDF" | tail -1)
+  [[ "$NEWT_OID" =~ ^[0-9]+$ ]] || NEWT_OID=""
   [ $rcr = 0 ] && [[ "$NEWT_OID" =~ ^[0-9]+$ ]] || { [[ "$NEWT_OID" =~ ^[0-9]+$ ]] && dropown "$NEWT" "$NEWT_OID"; echo "build_live: restore failed" >&2; exit 1; }
   apply_files "$NEWT" || { dropown "$NEWT" "$NEWT_OID"; exit 1; }
   "${P[@]}" -d postgres -c "comment on database \"$NEWT\" is '$inputs'" -c "alter database \"$NEWT\" is_template true" > /dev/null \
     || { dropown "$NEWT" "$NEWT_OID"; echo "build_live: could not stamp $NEWT" >&2; exit 1; }
-  OLDT_OID=""
   if [ -n "$("${P[@]}" -d postgres -c "select 1 from pg_database where datname = '$TPL'")" ]; then
     OLDT_OID=$(dbid "$TPL") || OLDT_OID=""
     "${P[@]}" -d postgres -c "select pg_terminate_backend(pid) from pg_stat_activity where datname = '$TPL' and pid <> pg_backend_pid()" > /dev/null
@@ -131,3 +171,4 @@ fi
 "${P[@]}" -d postgres -c "select pg_terminate_backend(pid) from pg_stat_activity where datname = '$TPL' and pid <> pg_backend_pid()" > /dev/null
 drop "$DB"
 "${P[@]}" -d postgres -c "create database \"$DB\" template $TPL" > /dev/null || { echo "build_live: copy failed" >&2; exit 1; }
+record "$DB"

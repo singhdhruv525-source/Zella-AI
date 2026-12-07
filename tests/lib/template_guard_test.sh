@@ -40,8 +40,15 @@ check() { # label, sentinel or -, command...
      && { [ "$sent" = - ] || alive "$sent"; }; then ok "$label: refused before touching anything"
   else bad "$label: exit $rc, $(grep -m1 -E 'REFUSED|ERROR|PASS' <<< "$out")"; fi
 }
-check "live_switches: its second database" ${T}_ls_mail env DB=${T}_ls ZPG_TEMPLATE=${T}_ls_mail bash "$REPO/tests/live_switches/run.sh"
-check "plan_catalog_lock: its second database" ${T}_pcl_sg env ZT_DB=${T}_pcl ZPG_TEMPLATE=${T}_pcl_sg bash "$REPO/tests/plan_catalog_lock/run.sh"
+# live_switches and plan_catalog_lock: their second database had a fixed name (<db>_mail, <db>_sg) that a template could
+# share; since #288's ownership round it is run-unique, and every database they make is recorded and dropped only by its
+# OID. Checked in the scripts themselves: running them with ZPG_TEMPLATE set to such a name would only build a template
+for s in live_switches:_mail_ plan_catalog_lock:_sg_; do
+  f="$REPO/tests/${s%%:*}/run.sh"; suf=${s#*:}
+  if grep -q "DB2=\${DB}${suf}\$RID" "$f" && grep -q 'export ZELLA_OWN_DBS' "$f" && grep -q 'zella_own_db_cleanup' "$f" && ! grep -qiE 'drop database' "$f"; then
+    ok "${s%%:*}: its second database is run-unique, made and dropped only as this run's own"
+  else bad "${s%%:*}: a fixed second database name, or a drop by name, is back"; fi
+done
 check "no_card_details: its drift copy" ${T}_ncd_x env DB=${T}_ncd ZPG_TEMPLATE=${T}_ncd_x bash "$REPO/tests/no_card_details/run.sh"
 check "no_card_details: its ai_dates copy" ${T}_ncd_d env DB=${T}_ncd ZPG_TEMPLATE=${T}_ncd_d bash "$REPO/tests/no_card_details/run.sh"
 # its only database is the template itself: build_live.sh would return at once and the suite would migrate the template
@@ -57,7 +64,7 @@ check "admin_plans_page (no guard of its own): the template as its database" ${T
 # the old name would only build a stray template under it
 for s in business_email_send email_action_buttons; do
   f="$REPO/tests/$s/run.sh"
-  if grep -q '_cv_$(zella_run_id)' "$f" && grep -q 'zella_own_db_copy "$ZPG_HOST" "$ZPG_PORT"' "$f" && grep -q 'zella_own_db_cleanup' "$f" \
+  if grep -q 'RID=$(zella_run_id)' "$f" && grep -q 'zella_own_db_copy "$ZPG_HOST" "$ZPG_PORT"' "$f" && grep -q 'zella_own_db_cleanup' "$f" \
      && ! grep -qiE 'drop database' "$f"; then ok "$s: its old base copy is run-unique, made and dropped only as this run's own"
   else bad "$s: a fixed copy name, or a drop by name, is back"; fi
 done

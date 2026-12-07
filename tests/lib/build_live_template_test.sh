@@ -164,9 +164,9 @@ zella_own_db_create "${H[@]}" $MINE "comment on database $MINE is 'stale0000000'
 LOCKS3=$(mktemp -d)
 ( for i in $(seq 1 3000); do "${P[@]}" -c "drop database if exists $MINE" > /dev/null 2>&1; [ -f "$LOCKS3/done" ] && exit 0; sleep 0.2; done ) &
 dropper=$!
-out=$(ZPG_TEMPLATE=$MINE "$REPO/tests/lib/build_live.sh" $COPY 2>&1); rc=$?; zella_own_db_track "${H[@]}" $MINE; zella_own_db_track "${H[@]}" $COPY; touch "$LOCKS3/done"; kill $dropper 2>/dev/null; wait $dropper 2>/dev/null; rm -rf "$LOCKS3"
+out=$(export ZELLA_OWN_DBS; ZPG_TEMPLATE=$MINE "$REPO/tests/lib/build_live.sh" $COPY 2>&1); rc=$?; zella_own_db_track "${H[@]}" $MINE; zella_own_db_track "${H[@]}" $COPY; touch "$LOCKS3/done"; kill $dropper 2>/dev/null; wait $dropper 2>/dev/null; rm -rf "$LOCKS3"
 [ $rc -eq 0 ] && [ "$("${P[@]}" -c "select datistemplate::text || shobj_description(oid, 'pg_database') from pg_database where datname = '$MINE'")" = "true$inputs owner=$ZPG_RUN_ID oid=$("${P[@]}" -c "select oid from pg_database where datname = '$MINE'")" ] \
-  && [ -z "$("${P[@]}" -c "select datname from pg_database where datname ~ '^zb$(printf '%s' "$MINE" | md5sum | cut -c1-8)_[no][0-9]+$'")" ] \
+  && [ -z "$("${P[@]}" -c "select datname from pg_database where datname ~ '^zb$(printf '%s' "$MINE" | md5sum | cut -c1-8)_[no][0-9a-f]{8}$'")" ] \
   && echo "PASS build_live: a rebuild keeps the live template marked; a concurrent direct drop never removes it, and no working copy is left" \
   || { echo "FAIL build_live: the template was dropped during its rebuild or left unmarked (exit $rc: $(tail -2 <<< "$out"))"; fails=$((fails + 1)); }
 # CodeAnt P2 on #288 (the coordinator's ruling): the generic cleanup never clears a template's mark or force-drops it.
@@ -242,6 +242,35 @@ out=$(ZBL_RUN_ID=$SRID ZPG_BUILD_TEMPLATE=1 ZPG_TEMPLATE=$SW2 "$REPO/tests/lib/b
   && [ "$("${P[@]}" -c "select count(*) from pg_database where datname = '$SW2'")" = 0 ] \
   && echo "PASS build_live: a swap name that already exists makes the build refuse cleanly; that database is untouched" \
   || { echo "FAIL build_live: an existing swap name was used or dropped (exit $rc: $(tail -2 <<< "$out"))"; fails=$((fails + 1)); }
+# build_live never builds over a database it can't prove the caller made (the tenant specialist on #288; conduct 19):
+# another run's database under the target name survives and the build refuses; the caller's own (its name and OID in
+# its exported list) is rebuilt and recorded again
+TGT=zbltest_${RUN}_target
+zella_own_db_create "${H[@]}" $TGT "comment on database $TGT is 'another run''s'" || { echo "FAIL setup"; exit 1; }
+out=$(ZELLA_OWN_DBS= ZPG_TEMPLATE=$MINE "$REPO/tests/lib/build_live.sh" $TGT 2>&1); rc=$?
+[ $rc -ne 0 ] && grep -q "already exists and is not recorded as the caller's own" <<< "$out" \
+  && [ "$("${P[@]}" -c "select shobj_description(oid, 'pg_database') from pg_database where datname = '$TGT'")" = "another run's" ] \
+  && echo "PASS build_live: an existing database under the target name survives, and the build refuses" \
+  || { echo "FAIL build_live: built over a database it can't prove is the caller's (exit $rc: $(tail -1 <<< "$out"))"; fails=$((fails + 1)); }
+old=$("${P[@]}" -c "select oid from pg_database where datname = '$TGT'")
+out=$(export ZELLA_OWN_DBS; ZPG_TEMPLATE=$MINE "$REPO/tests/lib/build_live.sh" $TGT 2>&1); rc=$?
+new=$("${P[@]}" -c "select oid from pg_database where datname = '$TGT'")
+[ $rc -eq 0 ] && [ -n "$new" ] && [ "$new" != "$old" ] && grep -qx "$TGT $new" "$ZELLA_OWN_DBS" \
+  && echo "PASS build_live: the caller's own database (recorded name and OID) is rebuilt, and the new one recorded" \
+  || { echo "FAIL build_live: the caller's own database was not rebuilt and recorded (exit $rc: $(tail -1 <<< "$out"))"; fails=$((fails + 1)); }
+# a rebuild stopped part way (TERM while its working database is being loaded) leaves no working database behind (the
+# backend specialist on #288): the EXIT trap drops it by the OID restore.sh recorded when it made it
+KT=zbltest_${RUN}_killed; KH=$(printf '%s' "$KT" | md5sum | cut -c1-8); KRID=${RUN}
+zella_own_db_absent "${H[@]}" $KT || exit 1
+( ZBL_RUN_ID=$KRID ZPG_BUILD_TEMPLATE=1 ZPG_TEMPLATE=$KT exec "$REPO/tests/lib/build_live.sh" $KT > /dev/null 2>&1 ) & kp=$!
+for i in $(seq 1 300); do [ -n "$("${P[@]}" -c "select 1 from pg_database where datname = 'zb${KH}_n${KRID}'")" ] && break; sleep 0.1; done
+seen=$("${P[@]}" -c "select count(*) from pg_database where datname = 'zb${KH}_n${KRID}'")
+kill -TERM $kp 2>/dev/null; wait $kp 2>/dev/null
+[ -n "$("${P[@]}" -c "select 1 from pg_database where datname = '$KT'")" ] && zella_own_db_track "${H[@]}" $KT
+left=$("${P[@]}" -c "select count(*) from pg_database where datname ~ '^zb${KH}_[no]${KRID}$'")
+[ "$seen" = 1 ] && [ "$left" = 0 ] \
+  && echo "PASS build_live: a rebuild stopped part way leaves no working database behind" \
+  || { echo "FAIL build_live: a stopped rebuild left its working database (seen $seen, left $left)"; fails=$((fails + 1)); }
 # no swap database is left by any rebuild above (the old template moved aside is dropped, whatever its stamp)
 left=$(for t in $MINE $SW; do hh=$(printf '%s' "$t" | md5sum | cut -c1-8); "${P[@]}" -c "select datname from pg_database where datname ~ '^zb${hh}_[no][0-9a-f]{8}$'"; done | tr '\n' ' ')
 [ -z "${left// /}" ] && echo "PASS build_live: no swap database is left after a rebuild" || { echo "FAIL build_live: swap databases left: $left"; fails=$((fails + 1)); }

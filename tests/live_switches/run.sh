@@ -14,10 +14,15 @@
 set -uo pipefail
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}
-DB=${DB:-zella_fixc}
+. "$REPO/tests/lib/isolated_guard.sh"; RID=$(zella_run_id)
+DB=${DB:-zlswitch_$RID}; DB2=${DB}_mail_$RID   # run-unique (DB may be given; its second database always is)
 # never the shared template: build_live.sh would hand it back as it is, and this suite would change it (review 6182355085)
 if [ "$DB" = "${ZPG_TEMPLATE:-zlive}" ]; then echo "run.sh: DB must differ from ZPG_TEMPLATE" >&2; exit 1; fi
-. "$REPO/tests/lib/isolated_guard.sh"; zella_require_not_template "$DB" "${DB}_mail" || exit 1   # its second database too
+zella_require_not_template "$DB" "$DB2" || exit 1
+# its databases are its own (CodeAnt P2 and the tenant specialist on #288; conduct 19, QA-1): run-unique names, each
+# recorded by OID when made (build_live.sh records into the exported list, and refuses to build over a database not in
+# it) and dropped only while it is that very database (tests/lib/isolated_guard.sh zella_own_db_*); KEEP=1 keeps them
+export ZELLA_OWN_DBS; ZELLA_OWN_DBS=$(mktemp); trap '[ -n "${KEEP:-}" ] || zella_own_db_cleanup "$ZPG_HOST" "$ZPG_PORT" || { echo "FAIL cleanup: a database this run made is still there (see above)"; exit 1; }' EXIT
 "$REPO/tests/lib/build_live.sh" "$DB" || exit 1
 P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1 -d "$DB")
 F="$REPO/sql/zella_live_switches.sql"; RB="$REPO/sql/rollback/zella_live_switches_rollback.sql"
@@ -305,11 +310,7 @@ q "do \$\$ begin execute (select d from public._ls_keep); end \$\$; drop table p
 
 # in deploy order: zella_prepare_email as sql/zella_business_email_send.sql and sql/zella_email_action_buttons.sql
 # leave it (ee7dbc4c...) gets the same message only check (4e9eeb46...); the rollback gives it back exactly
-DB2=${DB}_mail
 "$REPO/tests/lib/build_live.sh" "$DB2" > /dev/null || exit 1
-# its databases are its own (CodeAnt P2 on #288; conduct 19, QA-1): each is recorded by OID when made and dropped only
-# while it is that very database (tests/lib/isolated_guard.sh zella_own_db_*); KEEP=1 keeps them
-ZELLA_OWN_DBS=$(mktemp); zella_own_db_track "$ZPG_HOST" "$ZPG_PORT" "$DB2" || exit 1
 P2=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1 -d "$DB2")
 PE=public.zella_prepare_email\(uuid,uuid,text,jsonb,text\)
 pe() { "${P2[@]}" -c "select md5(pg_get_functiondef('$PE'::regprocedure))"; }
@@ -321,7 +322,6 @@ for i in 1 2; do "${P2[@]}" -c "set client_min_messages = warning" -f "$F" > /de
 [ "$(pe)" = 4e9eeb46d66f80238c3f1c20481fc066 ] && ok "applies twice on the email buttons' zella_prepare_email (deploy order)" || bad "email order: version $(pe)"
 for i in 1 2; do "${P2[@]}" -c "set client_min_messages = warning" -f "$RB" > /dev/null 2>&1 || bad "email order: rollback $i"; done
 [ "$(pe)" = ee7dbc4c20c663f4d72c8abfaecca8de ] && ok "and its rollback (twice) gives that version back exactly" || bad "email order: rollback version $(pe)"
-[ -n "${KEEP:-}" ] || zella_own_db_drop "$ZPG_HOST" "$ZPG_PORT" "$DB2" || { echo "FAIL cleanup: $DB2 could not be dropped (see above)"; exit 1; }
 
 # one schema change at a time: the file and its rollback run only at read committed and take the schema change lock first,
 # so a rollback can't overwrite a version contact window or texting sender committed meanwhile (CodeAnt review of #288)
