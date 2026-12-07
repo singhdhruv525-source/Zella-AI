@@ -5,7 +5,8 @@
 #   - read committed only; applies twice; grants and owners of the two capture functions unchanged; the new functions
 #     callable by nobody but the database owner;
 #   - two sessions submitting the same details at once make one lead (the second is a duplicate), on the website and
-#     Meta forms; the same details in another business are not held up;
+#     Meta forms, also when they share only the phone or only the email, new or on file (one lead, one review); the
+#     same details in another business are not held up;
 #   - a changed function stops the file and the rollback, changing nothing;
 #   - the rollback restores production's structure exactly, twice; the finding is back; the file applies again;
 #   - with #678 (sql/zella_message_caller_match.sql, which changes zella_resolve_duplicate) before or after it, both
@@ -98,9 +99,13 @@ q "$DB" "delete from public.crm_tasks where business_id = '${Z}a1'; delete from 
 # are serialized per business and typed details, so one lead and one recorded duplicate. The same details in another
 # business are not held up by it
 q "$DB" "insert into public.businesses (id, name, timezone, is_active, onboarding_status) values ('${Z}b1', 'Meta Race', 'UTC', true, 'active'), ('${Z}b2', 'Meta Other', 'UTC', true, 'active'),
-    ('${Z}b3', 'Meta Phone', 'UTC', true, 'active'), ('${Z}b4', 'Meta Mail', 'UTC', true, 'active');
+    ('${Z}b3', 'Meta Phone', 'UTC', true, 'active'), ('${Z}b4', 'Meta Mail', 'UTC', true, 'active'),
+    ('${Z}b5', 'Meta Phone On File', 'UTC', true, 'active'), ('${Z}b6', 'Meta Mail On File', 'UTC', true, 'active');
+  insert into public.customers (id, business_id, first_name, phone, email) values ('${Z}d5', '${Z}b5', 'Phone On File', '+15555550897', null),
+    ('${Z}d6', '${Z}b6', 'Mail On File', null, 'onfile@race.example');
+  select vault.create_secret('test-contact-hash-key', 'zella_contact_hash_key');
   insert into public.meta_connections (business_id, page_id, call_consent_confirmed) values ('${Z}b1', 'pg-flm-race1', false), ('${Z}b2', 'pg-flm-race2', false),
-    ('${Z}b3', 'pg-flm-race3', false), ('${Z}b4', 'pg-flm-race4', false)" > /dev/null
+    ('${Z}b3', 'pg-flm-race3', false), ('${Z}b4', 'pg-flm-race4', false), ('${Z}b5', 'pg-flm-race5', false), ('${Z}b6', 'pg-flm-race6', false)" > /dev/null
 msub() {  # $1 business suffix, $2 page, $3 event key
   echo "with e as (insert into public.meta_events (event_key, kind, page_id, business_id, payload) values ('lead:$3', 'lead', '$2', '${Z}$1', jsonb_build_object('leadgen_id', '$3', 'form_id', '993')) returning id)
         select public.zella_meta_capture_lead((select id from e), '[{\"name\": \"full_name\", \"values\": [\"Rae Race\"]}, {\"name\": \"phone_number\", \"values\": [\"+15555550885\"]}, {\"name\": \"email\", \"values\": [\"rae@race.example\"]}]'::jsonb, 'Spring') ->> 'result'"
@@ -141,12 +146,28 @@ pair() {  # $1 business suffix, $2 page, $3 first phone, $4 first email, $5 seco
 }
 pair b3 pg-flm-race3 +15555550891 ray@race.example +15555550891 "" "two Meta attempts with the same phone (one with an email, one without)"
 pair b4 pg-flm-race4 +15555550892 roy@race.example +15555550893 roy@race.example "two Meta attempts with the same email and different phones"
+# details on file: the leads are review leads (no phone or email of their own), found again by the keyed hash of either
+# detail; at once, one lead, one review and one duplicate
+pairf() {  # as pair, $8 the customer on file
+  ( "${P[@]}" -d "$DB" -c "begin" -c "$(msub2 "$1" "$2" "race-$1-a" "$3" "$4")" -c "select pg_sleep(2)" -c "commit" > /dev/null 2>&1 ) &
+  sleep 0.5
+  "${P[@]}" -d "$DB" -c "$(msub2 "$1" "$2" "race-$1-b" "$5" "$6")" > "$mo" 2>&1
+  wait
+  [ "$(q "$DB" "select count(*) || ':' || (select count(*) from public.duplicate_reviews where business_id = '${Z}$1')
+          || ':' || (select count(*) from public.lead_submissions where business_id = '${Z}$1' and status = 'duplicate') from public.customers where business_id = '${Z}$1' and id <> '$8'")" = "1:1:1" ] \
+    && ok "$7 at once make one lead and one review; the second is recorded as a duplicate" \
+    || bad "$7: $(q "$DB" "select count(*) from public.customers where business_id = '${Z}$1' and id <> '$8'") leads, second: $(tail -1 "$mo")"
+}
+pairf b5 pg-flm-race5 +15555550897 a@race.example +15555550897 b@race.example "two Meta attempts with a phone on file and different emails" "${Z}d5"
+pairf b6 pg-flm-race6 +15555550898 onfile@race.example +15555550899 onfile@race.example "two Meta attempts with an email on file and different phones" "${Z}d6"
 rm -f "$mo"
-q "$DB" "delete from public.crm_tasks where business_id in ('${Z}b1', '${Z}b2', '${Z}b3', '${Z}b4'); delete from public.staff_notifications where business_id in ('${Z}b1', '${Z}b2', '${Z}b3', '${Z}b4');
-  delete from public.callbacks where business_id in ('${Z}b1', '${Z}b2', '${Z}b3', '${Z}b4'); delete from public.contact_consents where business_id in ('${Z}b1', '${Z}b2', '${Z}b3', '${Z}b4');
-  delete from public.lead_submissions where business_id in ('${Z}b1', '${Z}b2', '${Z}b3', '${Z}b4'); delete from public.followup_tasks where business_id in ('${Z}b1', '${Z}b2', '${Z}b3', '${Z}b4');
-  delete from public.customers where business_id in ('${Z}b1', '${Z}b2', '${Z}b3', '${Z}b4'); delete from public.meta_events where business_id in ('${Z}b1', '${Z}b2', '${Z}b3', '${Z}b4');
-  delete from public.meta_connections where business_id in ('${Z}b1', '${Z}b2', '${Z}b3', '${Z}b4'); delete from public.businesses where id in ('${Z}b1', '${Z}b2', '${Z}b3', '${Z}b4')" > /dev/null
+q "$DB" "delete from public.duplicate_reviews where business_id in ('${Z}b5', '${Z}b6'); delete from public.audit_logs where business_id in ('${Z}b5', '${Z}b6');
+  delete from public.crm_tasks where business_id in ('${Z}b1', '${Z}b2', '${Z}b3', '${Z}b4', '${Z}b5', '${Z}b6'); delete from public.staff_notifications where business_id in ('${Z}b1', '${Z}b2', '${Z}b3', '${Z}b4', '${Z}b5', '${Z}b6');
+  delete from public.callbacks where business_id in ('${Z}b1', '${Z}b2', '${Z}b3', '${Z}b4', '${Z}b5', '${Z}b6'); delete from public.contact_consents where business_id in ('${Z}b1', '${Z}b2', '${Z}b3', '${Z}b4', '${Z}b5', '${Z}b6');
+  delete from public.lead_submissions where business_id in ('${Z}b1', '${Z}b2', '${Z}b3', '${Z}b4', '${Z}b5', '${Z}b6'); delete from public.followup_tasks where business_id in ('${Z}b1', '${Z}b2', '${Z}b3', '${Z}b4', '${Z}b5', '${Z}b6');
+  delete from public.customers where business_id in ('${Z}b1', '${Z}b2', '${Z}b3', '${Z}b4', '${Z}b5', '${Z}b6'); delete from public.meta_events where business_id in ('${Z}b1', '${Z}b2', '${Z}b3', '${Z}b4', '${Z}b5', '${Z}b6');
+  delete from public.meta_connections where business_id in ('${Z}b1', '${Z}b2', '${Z}b3', '${Z}b4', '${Z}b5', '${Z}b6');
+  delete from vault.secrets where name = 'zella_contact_hash_key'; delete from public.businesses where id in ('${Z}b1', '${Z}b2', '${Z}b3', '${Z}b4', '${Z}b5', '${Z}b6')" > /dev/null
 [ "$(fp "$DB")" = "$after" ] || bad "the Meta race's rows weren't cleaned up: $(q "$DB" "select 1")"
 
 # drift: a changed capture function stops the file and the rollback, changing nothing

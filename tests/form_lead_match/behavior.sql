@@ -1047,5 +1047,24 @@ select pg_temp.check(pg_temp.lead_of('k3') is not null and pg_temp.lead_of('k3b'
                      and pg_temp.key_of('k3') ~ '^[0-9a-f]{64}$' and pg_temp.key_of('k3b') ~ '^[0-9a-f]{64}$' and pg_temp.key_of('k3') <> pg_temp.key_of('k3b')
                      and pg_temp.key_of('k3') <> md5('0f100000-0000-0000-0000-0000000000a1|' || public.zella_digits('+15555550887') || '|nosecret@example.com'),
                      'with no secret each lead gets a random token and is not deduplicated: the same details twice make two leads');
+-- a review or held lead keeps no phone or email, so a retry is found by one keyed hash per detail (CodeAnt P2 on #726;
+-- D-249): a Meta form with a phone on file twice, with different emails, is one lead and one review; with an email on
+-- file twice, with different phones, the same. The secret is back (the case above removed it)
+select vault.create_secret('test-contact-hash-key', 'zella_contact_hash_key');
+insert into public.customers (id, business_id, first_name, last_name, phone, email) values
+  ('0f100000-0000-0000-0000-0000000002d1', '0f100000-0000-0000-0000-0000000000a3', 'Lia', 'File', '+15555550894', null),
+  ('0f100000-0000-0000-0000-0000000002d2', '0f100000-0000-0000-0000-0000000000a3', 'Mia', 'File', null, 'mia@o.example');
+insert into got values ('dp1', pg_temp.meta_o('91000dp1', 'Lia Two', '+15555550894', 'one@o.example'));
+insert into got values ('dp2', pg_temp.meta_o('91000dp2', 'Lia Two', '+15555550894', 'two@o.example'));
+select pg_temp.check((select count(*) = 1 from public.duplicate_reviews where customer_id = '0f100000-0000-0000-0000-0000000002d1')
+                     and (select v ->> 'result' from got where k = 'dp2') = 'duplicate'
+                     and (select count(*) = 1 from public.customers c where c.business_id = '0f100000-0000-0000-0000-0000000000a3' and c.first_name = 'Lia' and c.last_name = 'Two'),
+                     'Meta: the same phone on file twice with different emails is one lead and one review; the second is a duplicate');
+insert into got values ('de1', pg_temp.meta_o('91000de1', 'Mia Two', '+15555550895', 'mia@o.example'));
+insert into got values ('de2', pg_temp.meta_o('91000de2', 'Mia Two', '+15555550896', 'mia@o.example'));
+select pg_temp.check((select count(*) = 1 from public.duplicate_reviews where customer_id = '0f100000-0000-0000-0000-0000000002d2')
+                     and (select v ->> 'result' from got where k = 'de2') = 'duplicate'
+                     and (select count(*) = 1 from public.customers c where c.business_id = '0f100000-0000-0000-0000-0000000000a3' and c.first_name = 'Mia' and c.last_name = 'Two'),
+                     'Meta: the same email on file twice with different phones is one lead and one review; the second is a duplicate');
 select 'ALL PASSED';
 rollback;

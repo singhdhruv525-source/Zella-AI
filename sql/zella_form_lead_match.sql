@@ -186,7 +186,7 @@ begin
     end if;
   end loop;
   if (to_regprocedure('public.zella_form_lead_review(uuid,text,text,text,text,text,text,jsonb,jsonb)') is not null
-      and md5(pg_get_functiondef(to_regprocedure('public.zella_form_lead_review(uuid,text,text,text,text,text,text,jsonb,jsonb)'))) <> 'bd33c1be59dacafe42293db3476d7835')
+      and md5(pg_get_functiondef(to_regprocedure('public.zella_form_lead_review(uuid,text,text,text,text,text,text,jsonb,jsonb)'))) <> '889a5a581346db889e3563b0cbb0e9ae')
      or (to_regprocedure('public.zella_form_consent_confirm_trg()') is not null
       and md5(pg_get_functiondef(to_regprocedure('public.zella_form_consent_confirm_trg()'))) <> 'ceda164f56f139b8bf940a54eb626b5c')
      or exists (select 1 from pg_trigger where tgrelid = 'public.duplicate_reviews'::regclass and tgname = 'zella_form_consent_confirm'
@@ -194,7 +194,7 @@ begin
     raise exception 'VERSION_MISMATCH: zella_form_lead_review or zella_form_consent_confirm is not this file''s';
   end if;
   if to_regprocedure('public.zella_form_recent_submission(uuid,text,text,text)') is not null
-     and md5(pg_get_functiondef(to_regprocedure('public.zella_form_recent_submission(uuid,text,text,text)'))) <> 'b38cdd67ff42488475cfa8ff0b487456' then
+     and md5(pg_get_functiondef(to_regprocedure('public.zella_form_recent_submission(uuid,text,text,text)'))) <> '062091b2df00128b15c4dc644da0cac1' then
     raise exception 'VERSION_MISMATCH: zella_form_recent_submission is not this file''s';
   end if;
   if to_regprocedure('public.zella_form_submission_lock(uuid,text,text)') is not null
@@ -216,16 +216,24 @@ create unique index if not exists customers_form_lead_key_idx on public.customer
   where ((metadata -> 'form_lead') ? 'key');
 
 -- a form submission repeating one accepted in the last 10 minutes, in this business, for this kind of form, with the
--- same phone or email (on the customer it made or matched): a retry. One rule for the website and Meta forms, run
--- before any customer match (CodeAnt P2 on #726). A review lead keeps no phone or email, so its retries are caught by
--- its key instead (zella_form_lead_review)
+-- same phone or email: a retry. One rule for the website and Meta forms, run before any customer match, inside the
+-- per-detail locks (zella_form_submission_lock; CodeAnt P2 on #726). Matched on the customer it made or matched (its
+-- phone or email), or, for a review or held lead (which keeps no phone or email), on its keyed hash of either detail
+-- (zella_contact_key, owner D-249; CodeAnt P2 on #726). With no key secret there is no hash and no such match (fails
+-- safe: a second lead, never a wrong one)
 create or replace function public.zella_form_recent_submission(p_business_id uuid, p_kind text, p_digits text, p_email text)
 returns uuid
 language sql stable security definer set search_path = '' as $f$
+  with k as (
+    select case when nullif(btrim(p_digits), '') is not null then public.zella_contact_key(p_business_id, 'phone:' || btrim(p_digits)) end as phone_key,
+           case when nullif(btrim(p_email), '') is not null then public.zella_contact_key(p_business_id, 'email:' || lower(btrim(p_email))) end as email_key)
   select s.customer_id from public.lead_submissions s
     join public.customers c on c.id = s.customer_id and c.business_id = s.business_id
+    cross join k
    where s.business_id = p_business_id and s.kind = p_kind and s.status = 'accepted' and s.created_at > now() - interval '10 minutes'
-     and ((p_digits is not null and public.zella_digits(c.phone) = p_digits) or (p_email is not null and lower(c.email) = p_email))
+     and ((p_digits is not null and public.zella_digits(c.phone) = p_digits) or (p_email is not null and lower(c.email) = p_email)
+          or (k.phone_key is not null and (c.metadata -> 'form_lead') ->> 'phone_key' = k.phone_key)
+          or (k.email_key is not null and (c.metadata -> 'form_lead') ->> 'email_key' = k.email_key))
    order by s.created_at desc limit 1
 $f$;
 revoke all on function public.zella_form_recent_submission(uuid, text, text, text) from public, anon, authenticated, service_role;
@@ -285,7 +293,7 @@ language plpgsql volatile security definer set search_path = '' as $f$
 declare
   v_digits text := public.zella_digits(p_phone);
   v_email text := lower(nullif(btrim(coalesce(p_email, '')), ''));
-  v_new uuid; v_first text; v_last text; v_given text; v_held boolean := false; v_key text;
+  v_new uuid; v_first text; v_last text; v_given text; v_held boolean := false; v_key text; v_phone_key text; v_email_key text;
 begin
   -- a customer on file (not archived: staff can't merge into an archived record) with the typed phone or email
   if not exists (select 1 from public.customers c where c.business_id = p_business_id and c.status is distinct from 'archived'
@@ -314,6 +322,10 @@ begin
   else
     v_key := encode(extensions.gen_random_bytes(32), 'hex');
   end if;
+  -- one keyed hash per typed detail, so a retry with only the phone or only the email the same is found
+  -- (zella_form_recent_submission; CodeAnt P2 on #726); with no secret, random tokens that match nothing
+  v_phone_key := case when v_digits is not null then coalesce(public.zella_contact_key(p_business_id, 'phone:' || v_digits), encode(extensions.gen_random_bytes(32), 'hex')) end;
+  v_email_key := case when v_email is not null then coalesce(public.zella_contact_key(p_business_id, 'email:' || v_email), encode(extensions.gen_random_bytes(32), 'hex')) end;
 
   v_first := nullif(split_part(btrim(coalesce(p_name, '')), ' ', 1), '');
   v_last := nullif(btrim(substr(btrim(coalesce(p_name, '')), length(coalesce(v_first, '')) + 1)), '');
@@ -329,7 +341,8 @@ begin
           -- a held lead keeps none of the typed details: not in its notes, metadata or a callback (owner, D-248: "saved
           -- the lead without their contact details"; CodeAnt P3 on #726)
           jsonb_build_object('form_lead', jsonb_build_object('phone_digits', case when not v_held then v_digits end,
-                                                             'email', case when not v_held then v_email end, 'at', now(), 'held', v_held, 'key', v_key))
+                                                             'email', case when not v_held then v_email end, 'at', now(), 'held', v_held, 'key', v_key,
+                                                             'phone_key', v_phone_key, 'email_key', v_email_key))
           || case when jsonb_array_length(coalesce(p_consent, '[]'::jsonb)) > 0 and not v_held then   -- a held lead keeps none
                jsonb_build_object('form_consent', jsonb_build_object('status', 'pending', 'channels', p_consent, 'phone', left(btrim(p_phone), 40),
                                   'email', v_email, 'evidence', coalesce(p_evidence, '{}'::jsonb)))
