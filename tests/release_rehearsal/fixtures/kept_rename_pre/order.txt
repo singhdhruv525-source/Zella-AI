@@ -1,0 +1,5 @@
+# Fixture (CodeAnt on #284): tables that exist before the files, kept by a later file whose rollback renames one of
+# their columns on purpose (declared). Done exactly it passes; with an extra grant to anon it is reported
+zrrfx_krp_base
+zrrfx_krp_ok      keeps: zrrkrp_a; rename: zrrkrp_a.owner_id -> archived_owner_id; a rollback never deletes data (DB-4)
+zrrfx_krp_extra   keeps: zrrkrp_b; rename: zrrkrp_b.owner_id -> archived_owner_id; a rollback never deletes data (DB-4)
