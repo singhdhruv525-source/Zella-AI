@@ -359,15 +359,15 @@ V="${DB}_drop"; fresh "$V" && withkey "$V" && {
     && [ "$(err "$V" "$R")" = "" ] && hdr "$R" '^drop' | grep -v phone_key | runeach "$V" && [ "$(q "$V" "select count(*) from pg_class where relname in $IDX")" = 1 ] && [ -n "$(q "$V" "select to_regclass('public.customers_form_lead_phone_key_idx')")" ] \
     && ok "an unmarked index with this file's definition is reused, and the rollback leaves it in place (it drops only this change's)" || bad "unmarked index: $(err "$V" "$M") $(err "$V" "$R")"
   "${P[@]}" -d postgres -c "drop database if exists \"$V\" with (force)" > /dev/null; }
-# lock timeouts: while a session holds a lock on customers, the file stops after about 5 seconds; the rollback takes no
+# lock timeouts: while a session holds a lock on customers, the file stops after about 2 seconds; the rollback takes no
 # lock on customers (it completes while a session writes there) and waits at most 1 second for duplicate_reviews'
 # (its trigger); each stops changing nothing
 V="${DB}_lt"; fresh "$V" && withkey "$V" && {
   d=$(fp "$V")
   ( "${P[@]}" -d "$V" -c "begin" -c "lock table public.customers in row exclusive mode" -c "select pg_sleep(9)" -c "commit" > /dev/null 2>&1 ) &
-  sleep 0.5; t0=$(date +%s); out=$("${P[@]}" -d "$V" -f "$M" 2>&1); t1=$(date +%s); wait
-  grep -q "lock timeout" <<< "$out" && [ $((t1 - t0)) -le 8 ] && [ "$(fp "$V")" = "$d" ] \
-    && ok "while a session holds customers, the file stops on its 5-second lock timeout ($((t1 - t0)) s), changing nothing" || bad "file lock timeout: $((t1 - t0)) s $(grep -m1 ERROR <<< "$out")"
+  sleep 0.5; t0=$(date +%s%N); out=$("${P[@]}" -d "$V" -f "$M" 2>&1); t1=$(date +%s%N); wait
+  grep -q "lock timeout" <<< "$out" && [ $(( (t1 - t0) / 1000000 )) -le 3500 ] && [ "$(fp "$V")" = "$d" ] \
+    && ok "while a session holds customers, the file stops on its 2-second lock timeout ($(( (t1 - t0) / 1000000 )) ms), changing nothing" || bad "file lock timeout: $(( (t1 - t0) / 1000000 )) ms $(grep -m1 ERROR <<< "$out")"
   [ "$(err "$V" "$M")" = "" ] || bad "apply after the lock timeout"
   d=$(fp "$V")
   ( "${P[@]}" -d "$V" -c "begin" -c "select count(*) from public.duplicate_reviews" -c "select pg_sleep(6)" -c "commit" > /dev/null 2>&1 ) &
@@ -410,7 +410,7 @@ else echo "NOTE not run: the behavior with #728's files applied (sql/zella_conse
 
 # sql/zella_merge_ledger.sql's unique key on customers (the backend specialist on #728; REL-1, SCL-4): an index the owner
 # prebuilt CONCURRENTLY is taken over with no second build; an index under that name that isn't exactly the key stops
-# the file (VERSION_MISMATCH); a lock it can't get within 5 seconds stops it (lock_timeout); each changes nothing.
+# the file (VERSION_MISMATCH); a lock it can't get within 2 seconds stops it (lock_timeout); each changes nothing.
 # Without a prebuilt index it builds the key itself (every other copy here)
 KL="$REPO/sql/zella_merge_ledger.sql"; KLR="$REPO/sql/rollback/zella_merge_ledger_rollback.sql"
 KV="${DB}_lk"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$KV" || exit 1
@@ -427,9 +427,9 @@ if "${REPO}/tests/lib/build_live.sh" "$KV" > /dev/null; then
     && ok "an index under the key's name that isn't a valid unique (business_id, id) index stops the ledger file (VERSION_MISMATCH), changing nothing" || bad "wrong key index: $(err "$KV" "$KL")"
   "${P[@]}" -d "$KV" -c "drop index public.customers_business_id_id_key" > /dev/null; kd=$(fp "$KV")
   ( "${P[@]}" -d "$KV" -c "begin" -c "select count(*) from public.customers" -c "select pg_sleep(8)" -c "commit" > /dev/null 2>&1 ) &
-  sleep 1; ks=$(date +%s); ke=$("${P[@]}" -d "$KV" -f "$KL" 2>&1 | grep -m1 -o 'lock timeout'); kt=$(( $(date +%s) - ks )); wait
-  [ "$ke" = "lock timeout" ] && [ "$kt" -le 7 ] && [ "$(fp "$KV")" = "$kd" ] \
-    && ok "while a session holds customers, the ledger file stops after its 5 second lock timeout ($kt s), changing nothing" || bad "key lock timeout: [$ke] ${kt}s"
+  sleep 1; ks=$(date +%s%N); ke=$("${P[@]}" -d "$KV" -f "$KL" 2>&1 | grep -m1 -o 'lock timeout'); kt=$(( ($(date +%s%N) - ks) / 1000000 )); wait
+  [ "$ke" = "lock timeout" ] && [ "$kt" -le 3500 ] && [ "$(fp "$KV")" = "$kd" ] \
+    && ok "while a session holds customers, the ledger file stops after its 2 second lock timeout ($kt ms), changing nothing" || bad "key lock timeout: [$ke] ${kt} ms"
 else bad "build of the key copy"; fi
 "${P[@]}" -d postgres -c "drop database if exists \"$KV\" with (force)" > /dev/null
 

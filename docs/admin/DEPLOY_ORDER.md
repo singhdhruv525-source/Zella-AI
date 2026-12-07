@@ -1313,10 +1313,10 @@ be called, so we have not called them." (D-255). It needs the owner's approval
    `drop index concurrently if exists public.customers_form_lead_phone_key_idx;`
    `drop index concurrently if exists public.customers_form_lead_email_key_idx;`
    Without this step the file builds any missing index itself, inside its transaction: writes to customers are
-   blocked while it waits for its lock (at most 5 seconds, then it stops, changing nothing), and then while it builds
+   blocked while it waits for its lock (at most 2 seconds, then it stops, changing nothing; AI-12, REL-1), and then while it builds
    the indexes, until it commits (79 ms for the whole file on an isolated copy with 50,000 customers; longer on a
    bigger table).
-2. Apply: `psql ... -f sql/zella_form_lead_match.sql` at read committed. It waits at most 5 seconds for any lock
+2. Apply: `psql ... -f sql/zella_form_lead_match.sql` at read committed. It waits at most 2 seconds for any lock
    (`lock_timeout`), then stops with "canceling statement due to lock timeout", changing nothing: run it again at a
    quieter moment. Verify: a test submission is not needed;
    `select md5(pg_get_functiondef('public.zella_capture_web_lead(text,text,text,text,text,text,jsonb,boolean,text,text,text,text)'::regprocedure))`
@@ -1358,7 +1358,7 @@ be called, so we have not called them." (D-255). It needs the owner's approval
    counts, which is right: no merge has stamped one. Its key on customers is prebuilt CONCURRENTLY by the owner first
    and taken over (`create unique index concurrently if not exists customers_business_id_id_key on public.customers
    (business_id, id);`; a failed build is dropped with `drop index concurrently if exists
-   public.customers_business_id_id_key;` and built again), and the file waits at most 5 seconds for its lock on customers
+   public.customers_business_id_id_key;` and built again), and the file waits at most 2 seconds for its lock on customers (if it times out it changed nothing: retry at a quiet moment)
    (REL-1, SCL-4; the full step is in #728's section of this file). A bad or forged stored `merged_at` never breaks a form's consent
    check or its callback gate, and never makes an opt-in not count. The shared file's rollback comes last and refuses
    while this file is applied (`HELPER_IN_USE`); both apply orders with #728, and the rollbacks in both orders, were run

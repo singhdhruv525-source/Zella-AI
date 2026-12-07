@@ -41,8 +41,9 @@
 -- VERSION GUARD (DB-3; main's versions only, conduct 20): zella_capture_web_lead production's (9135680d), zella_meta_
 --   capture_lead production's (aaa1ee96), each edited by exact text and checked against its result; the new function and
 --   trigger absent or this file's. Anything else: VERSION_MISMATCH, nothing changes. Originals in zella_function_archive.
--- LOCK: read committed only (ISOLATION_REQUIRED), then the zella_schema_change lock, then lock_timeout 5s: it waits at
---   most 5 seconds for any lock (customers included), then stops, changing nothing. Safe to run twice (DB-2).
+-- LOCK: read committed only (ISOLATION_REQUIRED), then the zella_schema_change lock, then lock_timeout 2s: it waits at
+--   most 2 seconds for any lock (customers, the voice path, included; AI-12, REL-1), then stops, changing nothing;
+--   retry at a quiet moment. Safe to run twice (DB-2).
 -- INDEXES (backend review on #726; SCL-1, DB-15): three partial indexes on customers, only form leads holding the key in
 --   each: customers_form_lead_key_idx (unique, the idempotency key), customers_form_lead_phone_key_idx and
 --   customers_form_lead_email_key_idx (each typed detail's keyed hash), so zella_form_lead_release_keys finds every key
@@ -63,7 +64,7 @@
 --   select indexrelid::regclass, indisvalid and indisready, obj_description(indexrelid, 'pg_class') from pg_index where indexrelid::regclass::text like 'customers_form_lead_%';
 --   This file reuses each one only if its definition is exactly this file's (VERSION_MISMATCH otherwise) and it is
 --   valid (INDEX_INVALID otherwise: drop it concurrently and build it again). One this file has to build itself
---   blocks writes to customers while the file waits for its lock (at most 5 seconds) and then while it builds the
+--   blocks writes to customers while the file waits for its lock (at most 2 seconds) and then while it builds the
 --   index, until the file commits; the file marks it too. The rollback never drops an index: it runs first and
 --   names the marked ones, and the owner then removes them with DROP INDEX CONCURRENTLY (its header). Never the
 --   other way round: zella_form_lead_review's ON CONFLICT needs the key index while this file's functions are live. If the indexes were prebuilt but this file is not going to be applied (zella_form_lead_release_keys
@@ -109,8 +110,9 @@ do $$ begin
 end $$;
 
 
--- production's customers table: wait at most 5 seconds for a lock on it, then stop, changing nothing (NN-4)
-set local lock_timeout = '5s';
+-- production's customers table, the voice path: wait at most 2 seconds for a lock on it, then stop, changing nothing
+-- (AI-12, REL-1, NN-4); retry at a quiet moment
+set local lock_timeout = '2s';
 
 create temp table zella_form_lead_versions (sig text primary key, froms text[] not null, tos text[] not null, edits jsonb not null) on commit drop;
 insert into zella_form_lead_versions values
@@ -342,7 +344,7 @@ begin
 end $$;
 
 -- the three indexes: each one absent is built here, in this transaction (it blocks writes to customers while it builds
--- and until the file commits; the 5-second lock timeout above bounds only the wait for the lock), and marked as this
+-- and until the file commits; the 2-second lock timeout above bounds only the wait for the lock), and marked as this
 -- change's with a comment, like the DEPLOY_ORDER prebuild step's, so the rollback names them for the owner's
 -- concurrent drop step after it. One already there (checked above: exactly this definition, valid) is reused
 -- as it is
