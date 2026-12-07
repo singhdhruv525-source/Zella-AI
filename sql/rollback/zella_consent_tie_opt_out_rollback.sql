@@ -2,12 +2,16 @@
 -- zella_admin_contact_lookup go back to the definitions that file found (from zella_function_archive), and so does
 -- zella_claim_callbacks when that file edited it (production's or contact window's version), and
 -- zella_consent_latest is dropped (sql/rollback/zella_merge_keeps_opt_out_rollback.sql first: the merge uses it; refused,
--- ROLLBACK_DRIFT naming them, while any function's source still mentions it, whatever its version, or anything depends
--- on it). The source check is case-insensitive and whole-word (\mzella_consent_latest\M), so a space before the bracket,
--- a quoted identifier and upper case are all found; a mention only in a comment is refused too (fail safe: remove or
--- roll back that function first). Dependants the catalog records (a BEGIN ATOMIC function, a view) are refused by name
--- from pg_depend, never left to a raw error. Known limit: a call built at run time from fragments of the name (dynamic
--- SQL such as 'zella_consent' || '_latest') is not found by either check. After it, a tie
+-- ROLLBACK_DRIFT naming them, while any function's source still calls it, whatever its version, or anything depends on
+-- it). The source check removes -- and /* */ comments first (a mention only in a comment is no call: #726's confirm
+-- trigger has one, and this rollback must not need #726's undo, NN-10; the coordinator's ruling on #728), then matches
+-- case-insensitively as a whole word (\mzella_consent_latest\M), so a space before the bracket, a quoted identifier and
+-- upper case are all found, and so is a mention inside a string literal (format() or execute text; fail safe).
+-- Dependants the catalog records (a BEGIN ATOMIC function, a view) are refused by name from pg_depend, never left to a
+-- raw error. Known limits: a call built at run time from fragments of the name (dynamic SQL such as 'zella_consent' ||
+-- '_latest'); and a comment marker inside a string literal (such as '--' or '/*' in quotes), which the stripping takes
+-- as a comment start and so can hide a real call after it on the same line (or, for '/*', up to the next */). After
+-- it, a tie
 -- between an opt-in and an opt-out is again left to chance in those lookups (the gap that file closed).
 -- zella_evidence_time, zella_merge_marker_time and the merge ledger belong to sql/zella_merge_ledger.sql (shared with
 -- #726) and stay; its own rollback, run after this one, removes them.
@@ -41,7 +45,7 @@ begin
   select string_agg(c, ', ' order by c) into v_callers from (
     select p.oid::regprocedure::text c
       from pg_catalog.pg_proc p
-     where p.prosrc ~* '\mzella_consent_latest\M'
+     where regexp_replace(p.prosrc, '--[^\n]*|/\*([^*]|\*+[^*/])*\*+/', ' ', 'g') ~* '\mzella_consent_latest\M'
        and p.oid <> coalesce(to_regprocedure(h), 0)
        and p.oid not in (select to_regprocedure(x ->> 'sig') from jsonb_array_elements(v) x where to_regprocedure(x ->> 'sig') is not null)
        and p.oid <> coalesce(to_regprocedure(cs), 0)
@@ -79,7 +83,7 @@ begin
     raise exception 'ROLLBACK_DRIFT: zella_claim_callbacks was not restored to the version the file found';
   end if;
   select string_agg(c, ', ' order by c) into v_callers from (
-    select p.oid::regprocedure::text c from pg_catalog.pg_proc p where p.prosrc ~* '\mzella_consent_latest\M' and p.oid <> to_regprocedure(h)
+    select p.oid::regprocedure::text c from pg_catalog.pg_proc p where regexp_replace(p.prosrc, '--[^\n]*|/\*([^*]|\*+[^*/])*\*+/', ' ', 'g') ~* '\mzella_consent_latest\M' and p.oid <> to_regprocedure(h)
     union
     select pg_catalog.pg_describe_object(d.classid, d.objid, d.objsubid) from pg_catalog.pg_depend d
      where d.refclassid = 'pg_catalog.pg_proc'::regclass and d.refobjid = to_regprocedure(h) and d.deptype in ('n', 'a')) x;

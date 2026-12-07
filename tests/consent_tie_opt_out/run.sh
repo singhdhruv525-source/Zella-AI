@@ -138,15 +138,18 @@ s7=$(q "$DB2" "$state6"); "${P[@]}" -d "$DB2" -c "drop function public.zt_uses_c
   && [ "$(q "$DB2" "select md5(pg_get_functiondef('public.zella_merge_customers(uuid,uuid,uuid)'::regprocedure))")" = 9b47e868a406369c17e50877fb7e96aa ] \
   && ok "the rollback refuses while any function still calls zella_consent_latest (a merge changed by hand, another function), and changes nothing" \
   || bad "rollback with a caller of zella_consent_latest left: [$(grep -m1 -E 'ERROR|ROLLBACK' <<< "$o6")] [$(grep -m1 -E 'ERROR|ROLLBACK' <<< "$o7")] [$s6] [$s7]"
-# any spelling of a call, and any mention (both specialists on #728, B1): a space before the bracket, a quoted
-# identifier, upper case and a comment-only mention are all refused (case-insensitive, whole word, on every function's
-# source; a comment-only mention fails safe), and a BEGIN ATOMIC function that uses it (no source text; a dependency)
-# makes the rollback refuse with ROLLBACK_DRIFT instead of a raw error. Each changes nothing
+# any spelling of a call (both specialists on #728, B1): a space before the bracket, a quoted identifier, upper case and
+# a real call on the line after a comment are all refused, and so is a name inside a string literal (format() or
+# execute text: fail safe) (case-insensitive, whole word, on every function's source
+# with its comments removed), and a BEGIN ATOMIC function that uses it (no source text; a dependency) makes the
+# rollback refuse with ROLLBACK_DRIFT instead of a raw error. Each changes nothing
 B1=(
   "zt_cl_space|create function public.zt_cl_space() returns bigint language sql as \$f\$ select count(*) from public.zella_consent_latest (null, null, null, null, null, null) \$f\$"
   "zt_cl_quoted|create function public.zt_cl_quoted() returns bigint language sql as \$f\$ select count(*) from public.\"zella_consent_latest\"(null, null, null, null, null, null) \$f\$"
   "zt_cl_upper|create function public.zt_cl_upper() returns bigint language sql as \$f\$ SELECT COUNT(*) FROM PUBLIC.ZELLA_CONSENT_LATEST(NULL, NULL, NULL, NULL, NULL, NULL) \$f\$"
-  "zt_cl_comment|create function public.zt_cl_comment() returns integer language sql as \$f\$ select 1 /* zella_consent_latest is mentioned here, never called */ \$f\$"
+  "zt_cl_after_comment|create function public.zt_cl_after_comment() returns bigint language plpgsql as \$f\$ begin -- a note first
+  return (select count(*) from public.zella_consent_latest(null, null, null, null, null, null)); end \$f\$"
+  "zt_cl_string|create function public.zt_cl_string() returns bigint language plpgsql as \$f\$ declare n bigint; begin execute format('select count(*) from public.%I(null, null, null, null, null, null)', 'zella_consent_latest') into n; return n; end \$f\$"
   "zt_cl_atomic|create function public.zt_cl_atomic() returns bigint language sql begin atomic select count(*) from public.zella_consent_latest(null::uuid, null::uuid, null::text, null::text, null::text, null::text); end"
 )
 for c in "${B1[@]}"; do
@@ -159,6 +162,32 @@ for c in "${B1[@]}"; do
   [[ "$o8" == *ROLLBACK_DRIFT*"$n"* ]] && [ "$s9" = "$s8" ] && ok "the rollback refuses while $n mentions or depends on zella_consent_latest (ROLLBACK_DRIFT), and changes nothing" \
     || bad "rollback with $n: [$(grep -m1 -E 'ERROR|ROLLBACK' <<< "$o8")] [$s8] [$s9]"
 done
+# a mention only in a comment is no call (the coordinator's ruling on #728; NN-10, undo in one step): on a copy with
+# only the ledger and this file, the rollback goes ahead and the helper is gone; the function with the comment stays
+DBC="${DB}_cm"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DBC" || exit 1
+if blive "$DBC" > /dev/null && [ "$(err "$DBC" "$REPO/sql/zella_merge_ledger.sql")" = "" ] && [ "$(err "$DBC" "$M")" = "" ]; then
+  "${P[@]}" -d "$DBC" -c "create function public.zt_cl_comment() returns integer language sql as \$f\$ select 1 /* zella_consent_latest is mentioned here */ -- and zella_consent_latest here
+ \$f\$" > /dev/null
+  oc=$("${P[@]}" -d "$DBC" -f "$R" 2>&1)
+  ! grep -q ERROR <<< "$oc" && [ "$(q "$DBC" "select to_regprocedure('public.zella_consent_latest(uuid,uuid,text,text,text,text)') is null and to_regprocedure('public.zt_cl_comment()') is not null")" = t ] \
+    && ok "a mention only in a comment doesn't stop the rollback: the helper is dropped, the function with the comment stays" \
+    || bad "comment-only mention: $(grep -m1 ERROR <<< "$oc")"
+else bad "copy for the comment-only case"; fi
+dropmade "$DBC"
+# with #726's form lead file applied (now on main), whose confirm trigger mentions the helper only in comments: this
+# file's rollback runs without rolling #726 back first (NN-10), and #726's behavior still passes afterwards
+DBF="${DB}_fl"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DBF" || exit 1
+FL="$REPO/sql/zella_form_lead_match.sql"
+if blive "$DBF" > /dev/null && [ "$(err "$DBF" "$REPO/sql/zella_contact_key.sql")" = "" ] && [ "$(err "$DBF" "$REPO/sql/zella_merge_ledger.sql")" = "" ] \
+   && [ "$(err "$DBF" "$FL")" = "" ] && [ "$(err "$DBF" "$M")" = "" ]; then
+  trg=$(q "$DBF" "select (p.prosrc ~* '\\mzella_consent_latest\\M') || ' ' || (regexp_replace(p.prosrc, '--[^\\n]*|/\\*([^*]|\\*+[^*/])*\\*+/', ' ', 'g') ~* '\\mzella_consent_latest\\M') from pg_proc p where p.oid = 'public.zella_form_consent_confirm_trg()'::regprocedure")
+  of=$("${P[@]}" -d "$DBF" -f "$R" 2>&1)
+  fb=$("${P[@]}" -d "$DBF" -f "$REPO/tests/form_lead_match/behavior.sql" 2>&1 | grep -E '^ALL PASSED$|FAILED|ERROR' | head -1)
+  [ "$trg" = "true false" ] && ! grep -q ERROR <<< "$of" && [ "$(q "$DBF" "select to_regprocedure('public.zella_consent_latest(uuid,uuid,text,text,text,text)') is null")" = t ] && [ "$fb" = "ALL PASSED" ] \
+    && ok "with #726's form file applied (its confirm trigger mentions the helper only in comments, never calls it), this rollback runs without rolling #726 back, and #726's behavior still passes" \
+    || bad "rollback with #726 applied: trigger [$trg] rollback [$(grep -m1 ERROR <<< "$of")] behavior [$fb]"
+else bad "copy with #726's form file"; fi
+dropmade "$DBF"
 loose=$(q "$DB2" "select coalesce(string_agg(distinct p.proname, ' '), '') from pg_proc p, regexp_matches(pg_get_functiondef(p.oid), '(\\w+\\.)?recorded_at desc(,\\s*\\((\\w+\\.)?status = ''opted_out''\\) desc)?', 'g') m
   where p.pronamespace = 'public'::regnamespace and p.prosrc ilike '%contact_consents%' and m[2] is null")
 [ -z "$loose" ] && ok "every latest-consent lookup orders an opt-out first at the same moment (zella_can_contact, the claim, unsubscribe, admin lookup, merge)" || bad "lookups without the tie rule: $loose"
