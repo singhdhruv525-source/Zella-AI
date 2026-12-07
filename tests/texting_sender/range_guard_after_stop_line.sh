@@ -16,6 +16,8 @@
 #     texting_range_paused) while another range goes; the dispatch boundary still blocks another number; a live text
 #     over 1600 characters is logged at 1600 with its stop line kept whole.
 #   ZTEST_DB (default zrg727_$$) and ZPG_TEMPLATE (default zlive) choose the names; every database made here is dropped.
+# Base: tests/lib/build_live.sh --until zella_message_caller_match, production's state before #678, whether sql/MANIFEST
+# lists #678, #725 and #727 yet (#729) or not; the files after it are applied here, in the order each check names.
 set -u
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}
@@ -37,7 +39,7 @@ s() { echo "$REPO/sql/$1.sql"; }
 LOQ="select left(md5(pg_get_functiondef('public.zella_log_outbound_sms(uuid,uuid,text,text,text,text,text,jsonb)'::regprocedure)), 8)"
 secret() { q "insert into vault.secrets (name, secret) values ('zella_contact_hash_key', 'test-secret-contact-key')" > /dev/null; }
 chain() { for f in "$@"; do e=$(err "$(s "$f")"); [ -z "$e" ] || { echo "$f:$e"; return; }; done; }
-fresh() { "${P[@]}" -d postgres -c "drop database if exists \"$DB\" with (force)" > /dev/null 2>&1; "$REPO/tests/lib/build_live.sh" "$DB" > /dev/null || { bad "build"; finish; }; secret; }
+fresh() { "${P[@]}" -d postgres -c "drop database if exists \"$DB\" with (force)" > /dev/null 2>&1; "$REPO/tests/lib/build_live.sh" "$DB" --until zella_message_caller_match > /dev/null || { bad "build"; finish; }; secret; }
 MSO="zella_admin_access_safety zella_live_switches zella_customer_timezone zella_reminder_times zella_usage_month zella_contact_window zella_texting_registration zella_texting_sender"
 
 zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB" || exit 1; made+=("$DB")
