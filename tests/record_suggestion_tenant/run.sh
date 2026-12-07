@@ -13,7 +13,7 @@ md5s() { "${P[@]}" -d "$DB" -c "select md5(pg_get_functiondef('public.zella_appo
 # it builds the same database more than once (tests/lib/build_live.sh): its own list, exported before the first build, so
 # build_live records each build and takes over its own database the next time (CodeAnt P1 on #288; conduct 19)
 export ZELLA_OWN_DBS; ZELLA_OWN_DBS=$(mktemp)
-trap 'rm -f "$ZELLA_OWN_DBS"' EXIT
+trap '[ -n "${KEEP:-}" ] || zella_own_db_cleanup "$ZPG_HOST" "$ZPG_PORT" || { echo "FAIL cleanup: a database this run made is still there (see above)"; exit 1; }' EXIT
 "$REPO/tests/lib/build_live.sh" "$DB" > /dev/null || { echo "FAIL build"; exit 1; }
 before=$(md5s)
 "${P[@]}" -d "$DB" -f "$HERE/cases.sql" > /dev/null 2>&1 && bad "the cases pass before the file (they must fail first)" || ok "the cases fail before the file (F-03 is open)"

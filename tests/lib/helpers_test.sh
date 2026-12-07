@@ -152,4 +152,31 @@ PY
 )
 [ -z "$multi" ] && ok "every script that builds the same database more than once exports its own list before its first build" || bad "multi-build scripts without an exported list first: $multi"
 
-echo "$((15 - fails)) passed, $fails failed"; [ "$fails" = 0 ]
+# every script that exports its own list drops the databases on it at exit, by their recorded OIDs
+# (zella_own_db_cleanup, from its EXIT trap; the coordinator on #288): a trap that only deletes the list leaves the run's
+# databases behind
+leave=$(python3 - "$REAL_REPO" <<'PY'
+import os, re, sys
+root = sys.argv[1]; bad = []
+for d in ('tests', 'sql'):
+    for dp, _, fs in os.walk(os.path.join(root, d)):
+        for f in fs:
+            if not f.endswith('.sh') or f in ('helpers_test.sh', 'isolated_guard.sh'): continue
+            p = os.path.join(dp, f); L = [l for l in open(p, errors='replace').read().split('\n') if not l.lstrip().startswith('#')]
+            if not any(re.search(r'export ZELLA_OWN_DBS', l) for l in L): continue
+            body = '\n'.join(L)
+            # a trap's quoted body may span lines; an unquoted one names a function
+            traps = [m.group(0) for m in re.finditer(r"(?ms)(?:^|;)\s*trap\s+.*?\s+EXIT\b", body)]
+            def runs_cleanup(t):
+                if 'zella_own_db_cleanup' in t: return True
+                m = re.match(r"[;\s]*trap\s+'?\s*([a-z_0-9]+)", t)
+                if not m: return False
+                fn = re.search(r'(?ms)^\s*' + m.group(1) + r'\(\)\s*\{(.*?)^\}|^\s*' + m.group(1) + r'\(\)\s*\{([^\n]*)\}', body)
+                return bool(fn) and 'zella_own_db_cleanup' in (fn.group(1) or fn.group(2) or '')
+            if not traps or not any(runs_cleanup(t) for t in traps): bad.append(os.path.relpath(p, root))
+print(' '.join(sorted(bad)))
+PY
+)
+[ -z "$leave" ] && ok "every script with its own list drops its recorded databases at exit (zella_own_db_cleanup)" || bad "scripts that leave their databases behind at exit: $leave"
+
+echo "$((16 - fails)) passed, $fails failed"; [ "$fails" = 0 ]

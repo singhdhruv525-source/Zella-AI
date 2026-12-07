@@ -23,7 +23,7 @@ drop() { "${P[@]}" -d postgres -c "drop database if exists \"$DB\"" > /dev/null;
 # it builds the same database more than once (tests/lib/build_live.sh): its own list, exported before the first build, so
 # build_live records each build and takes over its own database the next time (CodeAnt P1 on #288; conduct 19)
 export ZELLA_OWN_DBS; ZELLA_OWN_DBS=$(mktemp)
-trap 'rm -f "$ZELLA_OWN_DBS"' EXIT
+trap '[ -n "${KEEP:-}" ] || zella_own_db_cleanup "$ZPG_HOST" "$ZPG_PORT" || { echo "FAIL cleanup: a database this run made is still there (see above)"; exit 1; }' EXIT
 "$REPO/tests/lib/build_live.sh" "$DB" > /dev/null || { echo "FAIL build"; exit 1; }
 before=$(state)
 # an outgoing row that would not pass, written before the file: counted, never changed
@@ -111,12 +111,13 @@ drop
 "$REPO/tests/lib/build_live.sh" "$DB" > /dev/null || { echo "FAIL build"; exit 1; }
 apply "$M" > /dev/null && chain && out=$(apply "$HERE/chain_cases.sql") && ok "before the texting sender chain: $(echo "$out" | grep -o 'PASS .*')" || bad "under the texting chain: $out"
 drop
-# the business's own email address (sql/zella_business_email.sql, then sql/zella_business_email_send.sql), both orders.
-# That file's guard accepts only the 18 Nov 2026 zella_prepare_email, which the production copy no longer has, so this
-# part runs on the schema baseline with that version (tests/business_email/prod_prepare_email.sql), as its own test does.
+# the business's own email address (sql/zella_business_email.sql, then sql/zella_business_email_send.sql), both orders,
+# on a production copy (tests/lib/build_live.sh): the send file accepts only production's zella_prepare_email
+# (4e6e89a8..., since sql/zella_message_gate_no_plan.sql), as its own test builds it (tests/business_email_send/run.sh).
+# The schema baseline with the 18 Nov fixture (169dc4af...) is no longer production's and is refused
 EMAIL=(zella_business_email zella_business_email_send)
 email() { for m in "${EMAIL[@]}"; do apply "$REPO/sql/$m.sql" > /dev/null || { echo "email: $m failed"; return 1; }; done; }
-base() { "$REPO/sql/baseline/restore.sh" "$DB" > /dev/null 2>&1 && apply "$REPO/tests/business_email/prod_prepare_email.sql" > /dev/null || { echo "FAIL baseline"; exit 1; }; }
+base() { "$REPO/tests/lib/build_live.sh" "$DB" > /dev/null || { echo "FAIL build"; exit 1; }; }
 base; email && apply "$M" > /dev/null && out=$(apply "$HERE/chain_cases.sql") && ok "after the business email send files: $(echo "$out" | grep -o 'PASS .*')" || bad "on the email files: $out"
 drop
 base; apply "$M" > /dev/null && email && out=$(apply "$HERE/chain_cases.sql") && ok "before the business email send files: $(echo "$out" | grep -o 'PASS .*')" || bad "under the email files: $out"

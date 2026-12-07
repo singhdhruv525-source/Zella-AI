@@ -3,6 +3,10 @@
 # (the psql command array, without -d), REPO, DB, ZPG_HOST, ZPG_PORT, the guard already run for DB, and RB (the rollback
 # file) before rollback is called. Never production (QA-1). Test people only.
 #   zella_zbase_copy                 (re)creates DB from zbase; exits the calling script on a problem
+#   zella_live_copy                  builds DB as a production copy (tests/lib/build_live.sh), under a name that must not
+#                                    exist yet (a run-unique one), its OID recorded in this run's own list
+#                                    (ZELLA_OWN_DBS, exported) and the database dropped at exit by that OID only (KEEP=1
+#                                    keeps it); exits the calling script on a problem
 #   q <sql>, apply <file>            run on DB (warnings hidden); apply prints psql's output
 #   rollback                         runs RB through sql/rollback/run.sh
 #   md5of <regprocedure>             md5 of that function's definition
@@ -13,6 +17,12 @@ zella_zbase_copy() {
     "$REPO/sql/baseline/restore.sh" zbase > /dev/null 2>&1 || { echo "could not restore sql/baseline into zbase"; exit 1; }
   fi
   "${P[@]}" -d postgres -c "set client_min_messages = warning" -c "drop database if exists $DB" -c "create database $DB template zbase" > /dev/null || exit 1
+}
+zella_live_copy() {
+  export ZELLA_OWN_DBS; [ -n "${ZELLA_OWN_DBS:-}" ] || ZELLA_OWN_DBS=$(mktemp)
+  trap '[ -n "${KEEP:-}" ] || zella_own_db_cleanup "$ZPG_HOST" "$ZPG_PORT" || { echo "FAIL cleanup: a database this run made is still there (see above)"; exit 1; }' EXIT
+  zella_own_db_absent "$ZPG_HOST" "$ZPG_PORT" "$DB" || exit 1
+  "$REPO/tests/lib/build_live.sh" "$DB" > /dev/null || { echo "could not build a production copy into $DB"; exit 1; }
 }
 q() { "${P[@]}" -d "$DB" -c "set client_min_messages = warning" -c "$1"; }
 apply() { "${P[@]}" -d "$DB" -c "set client_min_messages = warning" -f "$1" 2>&1; }
