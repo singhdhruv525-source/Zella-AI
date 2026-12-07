@@ -14,6 +14,8 @@
 #     seconds without waiting for it (its trigger is replaced, never dropped); with a writer holding it, the file and the
 #     rollback each stop within the 5 second lock timeout, changing nothing.
 #   ZTEST_DB (default zls727_$$) and ZPG_TEMPLATE (default zlive) choose the names; every database made here is dropped.
+# Base: tests/lib/build_live.sh --until zella_message_caller_match, production's state before #678, whether sql/MANIFEST
+# lists #678, #725 and #727 yet (#729) or not; the files after it are applied here, in the order each check names.
 set -u
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}
@@ -35,7 +37,7 @@ PSQ="select md5(pg_get_functiondef('public.zella_prepare_sms(uuid,uuid,text,json
 # production since 7 Dec 2026 (#678, then #725; both safe to run twice, so this also holds once sql/MANIFEST lists them)
 fresh() {
   zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$1" || exit 1; made+=("$1")
-  "$REPO/tests/lib/build_live.sh" "$1" > /dev/null || { bad "build $1"; return 1; }
+  "$REPO/tests/lib/build_live.sh" "$1" --until zella_message_caller_match > /dev/null || { bad "build $1"; return 1; }
   for f in zella_message_caller_match zella_callback_customer zella_admin_access_safety; do
     [ -z "$(err "$1" "$REPO/sql/$f.sql")" ] || { bad "$f on $1: $(err "$1" "$REPO/sql/$f.sql")"; return 1; }
   done
