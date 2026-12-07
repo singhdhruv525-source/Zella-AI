@@ -44,6 +44,15 @@ q "$DB" "alter table public.contact_consents enable trigger zella_consent_custom
 [ "$(err "$DB" "$REPO/sql/rollback/zella_consent_tie_opt_out_rollback.sql")" = "ROLLBACK_DRIFT" ] && [ "$(fp "$DB")" = "$after" ] \
   && ok "the tie rule's rollback refuses while this file is applied (roll this back first), changing nothing" || bad "rollback order"
 case "$(behavior "$DB")" in "ALL PASSED") ok "behavior: $("${P[@]}" -d "$DB" -f "$HERE/behavior.sql" 2>&1 | grep -c '^PASS ') checks pass";; *) bad "behavior: $(behavior "$DB")";; esac
+# a changed zella_consent_latest (the reading the merge relies on) stops the file, changing nothing (CodeAnt P2 on #728)
+CL="'public.zella_consent_latest(uuid,uuid,text,text,text,text)'::regprocedure"
+cldef=$("${P[@]}" -d "$DB" -c "select pg_get_functiondef($CL)")
+q "$DB" "do \$\$ begin execute regexp_replace(pg_get_functiondef($CL), 'select', 'select /* drift */', ''); end \$\$" > /dev/null
+d=$(fp "$DB")
+[ "$("${P[@]}" -d "$DB" -f "$M" 2>&1 | sed -nE 's/^.*ERROR: +//p' | head -1)" = "VERSION_MISMATCH: zella_consent_latest is not sql/zella_consent_tie_opt_out.sql's version" ] && [ "$(fp "$DB")" = "$d" ] \
+  && ok "a changed zella_consent_latest stops the file (VERSION_MISMATCH), changing nothing" || bad "consent_latest drift: $("${P[@]}" -d "$DB" -f "$M" 2>&1 | grep -m1 ERROR)"
+printf '%s;\n' "$cldef" | "${P[@]}" -d "$DB" -f - > /dev/null
+[ "$(fp "$DB")" = "$after" ] || bad "could not restore zella_consent_latest"
 def=$("${P[@]}" -d "$DB" -c "select pg_get_functiondef($F)")
 q "$DB" "do \$\$ begin execute regexp_replace(pg_get_functiondef($F), 'begin', 'begin perform 1;'); end \$\$" > /dev/null
 drift=$(fp "$DB")

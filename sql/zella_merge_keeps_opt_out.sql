@@ -11,6 +11,8 @@
 --   the kept record, with the number and address it has now, does not already read as opted out, one opt-out row is
 --   added for the kept customer ('system', evidence carried_by_merge and the record it came from), dated after every row
 --   that reading looks at (now, or a millisecond after a future-dated row). Nothing else changes.
+--   The merge also marks its dropped record with a transaction advisory lock before any row lock, so the flag carry
+--   (below) never waits for the kept customer while this merge waits for the dropped record (CodeAnt P2 on #728).
 -- A START with an old id during an in-flight merge is resolved after the merge wait: zella_record_consent flags the
 --   customer its consent row landed on (the consent write guard's choice), and zella_set_contact_preferences waits
 --   through zella_customer_lock_final and then reads the customer in a statement of its own (as the merge left it,
@@ -37,9 +39,15 @@ do $$
 declare
   s constant text := 'public.zella_merge_customers(uuid,uuid,uuid)';
   v_from constant text := '08ab5747bb24046eb2e7af03bd623a72';
-  v_to constant text := '999a576b84eae4f5f20cc8415cb98d16';
+  v_to constant text := 'c7209a3512bcf6fda9cdf60dc09ed6f1';
   o1 constant text := $o$declare k public.customers; d public.customers; t record; v_moved integer := 0; v_skipped text[] := '{}'; v_n integer;$o$;
   n1 constant text := $n$declare k public.customers; d public.customers; t record; v_moved integer := 0; v_skipped text[] := '{}'; v_n integer; v_outs jsonb; v_kp text; v_km text;$n$;
+  o3 constant text := $o$  select * into k from public.customers where id = p_keep and business_id = p_business_id for update;$o$;
+  n3 constant text := $n$  -- zella_merge_keeps_opt_out: this merge's mark on the dropped record, before any row lock (CodeAnt P2 on #728): a
+  -- session that holds that record and sets its flag sees it and leaves the flag for this merge to read, never waiting
+  -- for the kept customer this merge holds (zella_merged_flag_carry)
+  perform pg_advisory_xact_lock(hashtextextended('zella_merge_drop|' || p_drop::text, 0));
+  select * into k from public.customers where id = p_keep and business_id = p_business_id for update;$n$;
   o2 constant text := $o$  update public.contact_consents set customer_id = p_keep, evidence = coalesce(evidence, '{}'::jsonb) || jsonb_build_object('merged_from', p_drop)
    where business_id = p_business_id and customer_id = p_drop;$o$;
   n2 constant text := $n$  -- zella_merge_keeps_opt_out (D-247, NN-8): each record's effective latest state per channel and purpose before they
@@ -80,6 +88,9 @@ begin
   if to_regprocedure('public.zella_consent_latest(uuid,uuid,text,text,text,text)') is null then
     raise exception 'VERSION_MISMATCH: apply sql/zella_consent_tie_opt_out.sql first (zella_consent_latest is missing)';
   end if;
+  if md5(pg_get_functiondef('public.zella_consent_latest(uuid,uuid,text,text,text,text)'::regprocedure)) <> '59b215f9aa6f063788fa8e041fa8ee90' then
+    raise exception 'VERSION_MISMATCH: zella_consent_latest is not sql/zella_consent_tie_opt_out.sql''s version';
+  end if;
   d := pg_get_functiondef(s::regprocedure);
   if md5(d) = v_to then
     if not exists (select 1 from public.zella_function_archive a where a.migration = 'zella_merge_keeps_opt_out' and a.signature = s
@@ -89,10 +100,11 @@ begin
     return;   -- already applied
   end if;
   if md5(d) <> v_from then raise exception 'VERSION_MISMATCH: % is not a version this file was written for (%)', s, md5(d); end if;
-  if (length(d) - length(replace(d, o1, ''))) / length(o1) <> 1 or (length(d) - length(replace(d, o2, ''))) / length(o2) <> 1 then
+  if (length(d) - length(replace(d, o1, ''))) / length(o1) <> 1 or (length(d) - length(replace(d, o2, ''))) / length(o2) <> 1
+     or (length(d) - length(replace(d, o3, ''))) / length(o3) <> 1 then
     raise exception 'VERSION_MISMATCH: % does not hold the text this file edits exactly once', s;
   end if;
-  v_new := replace(replace(d, o1, n1), o2, n2);
+  v_new := replace(replace(replace(d, o1, n1), o2, n2), o3, n3);
   if md5(v_new) <> v_to then raise exception 'VERSION_MISMATCH: % did not edit to this file''s version (%)', s, md5(v_new); end if;
   insert into public.zella_function_archive (migration, signature, definition, definition_md5)
   values ('zella_merge_keeps_opt_out', s, d, md5(d)) on conflict (migration, signature) do nothing;
@@ -117,7 +129,7 @@ do $$ begin
      or (to_regprocedure('public.zella_customer_lock_final(uuid,uuid)') is not null
       and md5(pg_get_functiondef(to_regprocedure('public.zella_customer_lock_final(uuid,uuid)'))) <> '731114ac61433dd47bda4accb6449937')
      or (to_regprocedure('public.zella_merged_flag_carry()') is not null
-      and md5(pg_get_functiondef(to_regprocedure('public.zella_merged_flag_carry()'))) <> 'c91d6f5123b4f5805a8d9831396097e2')
+      and md5(pg_get_functiondef(to_regprocedure('public.zella_merged_flag_carry()'))) <> 'd9c640eea9b0fedddc18725b8c5002e6')
      or exists (select 1 from pg_trigger where tgrelid = 'public.contact_consents'::regclass and tgname = 'zella_consent_customer_guard'
                   and pg_get_triggerdef(oid) <> 'CREATE TRIGGER zella_consent_customer_guard BEFORE INSERT OR UPDATE OF customer_id ON public.contact_consents FOR EACH ROW EXECUTE FUNCTION zella_consent_customer_guard()')
      or exists (select 1 from pg_trigger where tgrelid = 'public.customers'::regclass and tgname = 'zella_merged_flag_carry'
@@ -256,31 +268,57 @@ end $$;
 drop trigger if exists zella_consent_customer_guard on public.contact_consents;
 create trigger zella_consent_customer_guard before insert or update of customer_id on public.contact_consents
   for each row execute function public.zella_consent_customer_guard();
--- and a do-not-contact flag set on a customer since merged away (zella_record_consent sets it on the customer it found,
--- after its STOP) is carried to the customer it was merged into, in the same business, audited; never cleared
+-- and a do-not-contact flag set on a customer since merged away (a writer holding its old id) is carried to the customer
+-- at the end of its merge chain, in the same business, audited; never cleared. It sets that customer directly, never
+-- through the records in between (one may already have the flag; CodeAnt P2 on #728).
+-- Lock order (CodeAnt P2 on #728): a merge locks the kept customer, then the dropped one. This trigger holds the record
+-- it fires on, so it never waits for the final customer while a merge of this record may wait for it: it takes the
+-- final customer's lock only if it is free (SKIP LOCKED). If it isn't, and a merge of this record is in progress (the
+-- merge's mark, an advisory lock it takes before any row lock), the flag is left for that merge: it waits for this
+-- record, reads its flags under its own locks after this transaction ends and keeps them on the kept customer (OR), so
+-- the opt-out still arrives (NN-8). With no merge of this record in progress, holding the mark (shared) keeps one from
+-- starting, and nothing that holds the final customer waits for this record, so waiting is safe
 create or replace function public.zella_merged_flag_carry() returns trigger
 language plpgsql security definer set search_path = '' as $f$
-declare v_keep uuid;
+declare v_final uuid; c record;
 begin
   if new.status is distinct from 'archived' or not (coalesce(new.metadata, '{}'::jsonb) ? 'merged_into') then return null; end if;
   if not ((coalesce(new.do_not_contact, false) and not coalesce(old.do_not_contact, false)) or (coalesce(new.do_not_sms, false) and not coalesce(old.do_not_sms, false))
           or (coalesce(new.do_not_call, false) and not coalesce(old.do_not_call, false)) or (coalesce(new.do_not_email, false) and not coalesce(old.do_not_email, false))) then
     return null;
   end if;
+  v_final := public.zella_customer_resolve_merged(new.business_id, new.id);
+  loop
+    if v_final is null or v_final = new.id or not exists (select 1 from public.customers x where x.id = v_final and x.business_id = new.business_id) then
+      return null;
+    end if;
+    c := null;
+    select x.id, x.status, x.metadata into c from public.customers x where x.id = v_final and x.business_id = new.business_id for no key update skip locked;
+    if c.id is null then
+      if not pg_try_advisory_xact_lock_shared(hashtextextended('zella_merge_drop|' || new.id::text, 0)) then
+        insert into public.audit_logs (business_id, user_id, action, entity_type, entity_id, new_data)
+        values (new.business_id, auth.uid(), 'customer.merged_flag_left_to_merge', 'customer', new.id,
+                jsonb_build_object('final', v_final, 'do_not_contact', new.do_not_contact, 'do_not_sms', new.do_not_sms,
+                                   'do_not_call', new.do_not_call, 'do_not_email', new.do_not_email));
+        return null;
+      end if;
+      select x.id, x.status, x.metadata into c from public.customers x where x.id = v_final and x.business_id = new.business_id for no key update;
+    end if;
+    -- merged away while this waited: on to the end of its chain
+    exit when c.id is null or c.status is distinct from 'archived' or not (coalesce(c.metadata, '{}'::jsonb) ? 'merged_into');
+    v_final := public.zella_customer_resolve_merged(new.business_id, v_final);
+  end loop;
   update public.customers k set
       do_not_contact = coalesce(k.do_not_contact, false) or coalesce(new.do_not_contact, false),
       do_not_sms = coalesce(k.do_not_sms, false) or coalesce(new.do_not_sms, false),
       do_not_call = coalesce(k.do_not_call, false) or coalesce(new.do_not_call, false),
       do_not_email = coalesce(k.do_not_email, false) or coalesce(new.do_not_email, false),
       updated_at = now()
-   where k.id = (new.metadata ->> 'merged_into')::uuid and k.business_id = new.business_id
-  returning k.id into v_keep;
-  if v_keep is not null then
-    insert into public.audit_logs (business_id, user_id, action, entity_type, entity_id, new_data)
-    values (new.business_id, auth.uid(), 'customer.merged_flag_carried', 'customer', v_keep,
-            jsonb_build_object('from', new.id, 'do_not_contact', new.do_not_contact, 'do_not_sms', new.do_not_sms,
-                               'do_not_call', new.do_not_call, 'do_not_email', new.do_not_email));
-  end if;
+   where k.id = v_final and k.business_id = new.business_id;
+  insert into public.audit_logs (business_id, user_id, action, entity_type, entity_id, new_data)
+  values (new.business_id, auth.uid(), 'customer.merged_flag_carried', 'customer', v_final,
+          jsonb_build_object('from', new.id, 'do_not_contact', new.do_not_contact, 'do_not_sms', new.do_not_sms,
+                             'do_not_call', new.do_not_call, 'do_not_email', new.do_not_email));
   return null;
 end $f$;
 revoke all on function public.zella_merged_flag_carry() from public, anon, authenticated, service_role;

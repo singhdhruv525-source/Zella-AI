@@ -11,6 +11,8 @@ K5=0e540000-0000-0000-0000-000000000051; D5=0e540000-0000-0000-0000-000000000052
 K6=0e540000-0000-0000-0000-000000000061; D6=0e540000-0000-0000-0000-000000000062
 K7=0e540000-0000-0000-0000-000000000071; D7=0e540000-0000-0000-0000-000000000072
 K8=0e540000-0000-0000-0000-000000000081; D8=0e540000-0000-0000-0000-000000000082
+K9=0e540000-0000-0000-0000-000000000091; D9=0e540000-0000-0000-0000-000000000092
+KA=0e540000-0000-0000-0000-0000000000a1; DA=0e540000-0000-0000-0000-0000000000a2
 "${P[@]}" -v ON_ERROR_STOP=1 > /dev/null <<SQL || { echo "FAIL concurrency fixtures"; exit 0; }
 insert into public.businesses (id, name, timezone, is_active, onboarding_status) values ('$B', 'Race', 'UTC', true, 'active');
 insert into auth.users (id, email, email_confirmed_at) values ('$O', 'owner@race.test', now());
@@ -22,7 +24,9 @@ insert into public.customers (id, business_id, first_name, phone) values
   ('$K4', '$B', 'K4', '+15555550866'), ('$D4', '$B', 'D4', '+15555550867'),
   ('$K5', '$B', 'K5', '+15555550868'), ('$D5', '$B', 'D5', '+15555550869'),
   ('$K6', '$B', 'K6', '+15555550870'), ('$D6', '$B', 'D6', '+15555550871'),
-  ('$K8', '$B', 'K8', null), ('$D8', '$B', 'D8', '+15555550872');
+  ('$K8', '$B', 'K8', null), ('$D8', '$B', 'D8', '+15555550872'),
+  ('$K9', '$B', 'K9', '+15555550873'), ('$D9', '$B', 'D9', '+15555550874'),
+  ('$KA', '$B', 'KA', '+15555550875'), ('$DA', '$B', 'DA', '+15555550876');
 -- K7 has no email; D7's email is the one that writes in to unsubscribe
 insert into public.customers (id, business_id, first_name, email) values ('$K7', '$B', 'K7', null), ('$D7', '$B', 'D7', 'd7@race.example');
 update public.businesses set inbound_email_token = '0e54000000000000000000000000abcd' where id = '$B';
@@ -190,3 +194,33 @@ if ! grep -qi "deadlock\|error" "$o1" && [ "$("${P[@]}" -c "select do_not_email 
   echo "PASS an unsubscribe email from the dropped customer's address while a merge holds its lock suppresses the kept customer's email (when and why), not the archived one"
 else echo "FAIL unsubscribe during a merge: $(grep -hi "deadlock\|error" "$o1" | head -1) out=$(tail -1 "$o1") kept=$("${P[@]}" -c "select do_not_email || ':' || coalesce(email_suppressed_reason, '-') from public.customers where id = '$K7'") dropped=$("${P[@]}" -c "select coalesce(email_suppressed_reason, '-') from public.customers where id = '$D7'")"; fi
 rm -f "$o1"
+# 9 and 10. lock order (CodeAnt P2 on #728): a merge locks the kept customer, then the dropped one. A session that
+#    already holds the dropped record and then sets its flag must never wait for the kept customer while the merge waits
+#    for it (a deadlock, one of them aborted). And the opt-out still reaches the kept customer once the merge commits
+#    (NN-8). Case 9: the dropped record was merged in before and is merged again (its flag write is carried); case 10: a
+#    first merge (the merge reads the flag itself)
+holdflag() {  # $1 customer: hold its row, then set do-not-text 1.5 s later
+  "${P[@]}" 2>&1 <<SQL
+begin;
+update public.customers set notes = coalesce(notes, '') where id = '$1';
+select pg_sleep(1.5);
+update public.customers set do_not_sms = true where id = '$1';
+commit;
+SQL
+}
+"${P[@]}" > /dev/null 2>&1 <<SQL
+begin;
+select set_config('request.jwt.claims', '{"sub": "$O", "role": "authenticated", "aal": "aal2"}', true);
+set local role authenticated;
+select public.zella_merge_customers('$B', '$K9', '$D9');
+commit;
+SQL
+for c in "9 $K9 $D9 merged-in-before" "10 $KA $DA first-merge"; do
+  set -- $c
+  o1=$(mktemp); o2=$(mktemp)
+  holdflag "$3" > "$o1" & mergeout "$2" "$3" 0.5 > "$o2" & wait
+  if ! grep -qi "deadlock\|error" "$o1" "$o2" && [ "$("${P[@]}" -c "select do_not_sms from public.customers where id = '$2'")" = t ] && [ "$(can "$2")" = f ]; then
+    echo "PASS $4: a flag set on the dropped record by a session holding it, while a merge waits for it, never deadlocks, and reaches the kept customer once the merge commits"
+  else echo "FAIL $4 lock order: $(grep -hi "deadlock\|error" "$o1" "$o2" | head -1) do_not_sms=$("${P[@]}" -c "select do_not_sms from public.customers where id = '$2'")"; fi
+  rm -f "$o1" "$o2"
+done

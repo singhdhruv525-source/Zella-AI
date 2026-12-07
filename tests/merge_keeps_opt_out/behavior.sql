@@ -219,5 +219,20 @@ select pg_temp.check((select do_not_email from public.customers where id = '0e50
                      and exists (select 1 from public.audit_logs where business_id = '0e500000-0000-0000-0000-0000000000a1'
                                    and action = 'customer.merged_flag_carried' and entity_id = '0e500000-0000-0000-0000-0000000f0001'),
                      'a flag set on a merged-away record with its old id is carried to the kept customer, audited');
+-- 12. a chain D -> M -> K (CodeAnt P2 on #728): M already has do-not-text and K's was cleared since; a flag set straight on
+--     D reaches K, the customer at the end of the chain, not only M
+insert into public.customers (id, business_id, first_name, phone) values
+  ('0e500000-0000-0000-0000-0000000f0011', '0e500000-0000-0000-0000-0000000000a1', 'KeepH', '+15555550891'),
+  ('0e500000-0000-0000-0000-0000000f0012', '0e500000-0000-0000-0000-0000000000a1', 'MidH', '+15555550892'),
+  ('0e500000-0000-0000-0000-0000000f0013', '0e500000-0000-0000-0000-0000000000a1', 'DropH', '+15555550893');
+select pg_temp.merge('0e500000-0000-0000-0000-0000000f0012', '0e500000-0000-0000-0000-0000000f0013');
+update public.customers set do_not_sms = true where id = '0e500000-0000-0000-0000-0000000f0012';
+select pg_temp.merge('0e500000-0000-0000-0000-0000000f0011', '0e500000-0000-0000-0000-0000000f0012');
+update public.customers set do_not_sms = false where id = '0e500000-0000-0000-0000-0000000f0011';
+update public.customers set do_not_sms = true where id = '0e500000-0000-0000-0000-0000000f0013';
+select pg_temp.check((select do_not_sms from public.customers where id = '0e500000-0000-0000-0000-0000000f0011')
+                     and exists (select 1 from public.audit_logs where action = 'customer.merged_flag_carried' and entity_id = '0e500000-0000-0000-0000-0000000f0011'
+                                   and new_data ->> 'from' = '0e500000-0000-0000-0000-0000000f0013'),
+                     'a flag set on D in a chain D -> M -> K, with M already flagged and K cleared, reaches K (audited)');
 select 'ALL PASSED';
 rollback;
