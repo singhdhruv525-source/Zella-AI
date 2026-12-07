@@ -1,14 +1,14 @@
 -- Rollback of sql/zella_form_lead_match.sql: exact. zella_capture_web_lead and zella_meta_capture_lead go back to the
 -- definitions that file found (from zella_function_archive); the trigger zella_form_consent_confirm and the functions
--- zella_form_lead_review, zella_form_consent_confirm_trg, zella_form_detail_blocked, zella_form_recent_submission and
--- zella_form_submission_lock are dropped. Leads, duplicate reviews, tasks and consents
+-- zella_form_lead_review, zella_form_consent_confirm_trg, zella_form_detail_blocked, zella_form_recent_submission,
+-- zella_form_submission_lock and zella_form_lead_release_keys are dropped. Leads, duplicate reviews, tasks and consents
 -- made meanwhile stay: they are the business's records (a lead's pending form consent stays as evidence on it).
 -- The key helper zella_contact_key (sql/zella_contact_key.sql, D-249) is not this file's: it stays; roll it back after
 -- this, with its own rollback.
 -- After it, a form with a phone or email on file writes onto that customer again (the gap that file closed).
 -- Refuses (ROLLBACK_DRIFT), changing nothing, unless every object it restores or drops is exactly that file's version
 -- (applied) or exactly what it found (already rolled back): the two capture functions and their archived originals,
--- the five new functions (definition, and no grant beyond their owner), the trigger (definition, enabled) and the leads' key index (definition). A missing,
+-- the six new functions (definition, and no grant beyond their owner), the trigger (definition, enabled) and the leads' key index (definition). A missing,
 -- drifted or mixed state is drift. After restoring it checks the result is exactly what the file found. Read committed only (ISOLATION_REQUIRED), under the zella_schema_change lock. Safe to
 -- run twice. Run with sql/rollback/run.sh, with the owner's approval.
 begin;
@@ -26,10 +26,11 @@ declare
     jsonb_build_array('public.zella_capture_web_lead(text,text,text,text,text,text,jsonb,boolean,text,text,text,text)', '9135680d4ed9bf46b4651320caf7b106', '20787b3ca4924e8291cee900b6430721'),
     jsonb_build_array('public.zella_meta_capture_lead(uuid,jsonb,text)', 'aaa1ee963b439f35899042b924081109', '599d64103b98e6e32e82ec7d07a07e75'));
   news constant jsonb := jsonb_build_array(
-    jsonb_build_array('public.zella_form_lead_review(uuid,text,text,text,text,text,text,jsonb,jsonb)', '889a5a581346db889e3563b0cbb0e9ae'),
-    jsonb_build_array('public.zella_form_consent_confirm_trg()', 'ceda164f56f139b8bf940a54eb626b5c'),
+    jsonb_build_array('public.zella_form_lead_review(uuid,text,text,text,text,text,text,jsonb,jsonb)', '1e51da9fcb4cb03e47714d5b5602cefa'),
+    jsonb_build_array('public.zella_form_consent_confirm_trg()', 'e5f9c24ebaaf2fed5ef088a09fcdde21'),
     jsonb_build_array('public.zella_form_detail_blocked(uuid,text,text,text,text)', '8d02ffb2b32dcfb6abd1ecb35bbaaa86'),
     jsonb_build_array('public.zella_form_recent_submission(uuid,text,text,text)', '062091b2df00128b15c4dc644da0cac1'),
+    jsonb_build_array('public.zella_form_lead_release_keys(uuid,uuid,text[])', 'c79e3b4c3b4c00e8a2e333f2eedcffaf'),
     jsonb_build_array('public.zella_form_submission_lock(uuid,text,text)', 'bc0ce0919ec19a03bbf49518c430bee8'));
   keyidx constant text := 'CREATE UNIQUE INDEX customers_form_lead_key_idx ON public.customers USING btree (business_id, (((metadata -> ''form_lead''::text) ->> ''key''::text))) WHERE ((metadata -> ''form_lead''::text) ? ''key''::text)';
   f jsonb; cur text; a record; st text[] := '{}';
@@ -76,6 +77,7 @@ begin
   execute 'drop function public.zella_form_detail_blocked(uuid, text, text, text, text)';
   execute 'drop function public.zella_form_recent_submission(uuid, text, text, text)';
   execute 'drop function public.zella_form_submission_lock(uuid, text, text)';
+  execute 'drop function public.zella_form_lead_release_keys(uuid, uuid, text[])';
   execute 'drop index public.customers_form_lead_key_idx';   -- the leads keep their key in metadata; only the index goes
   -- the result must be exactly what the file found; anything else undoes this whole rollback
   for f in select * from jsonb_array_elements(fns) loop

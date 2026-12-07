@@ -1412,7 +1412,9 @@ Sources:
   so they make one lead and one recorded duplicate. A form lead's idempotency key is a keyed HMAC of the typed phone and email
   (`zella_contact_key`, `sql/zella_contact_key.sql`, shared with #727; its secret only in the vault, owner D-249); with
   no secret, a random token and no dedupe. A review or held lead also keeps one keyed hash per typed detail, so a retry
-  that repeats only the phone or only the email within 10 minutes is the same lead.
+  that repeats only the phone or only the email within 10 minutes is the same lead. The hashes are released together
+  (`zella_form_lead_release_keys`) after the window, when a later submission with the same details arrives, or when
+  the review is merged or dismissed; a scheduled purge for leads with neither is a follow-up.
 
 ### 13.3 Outgoing call configuration (per business)
 

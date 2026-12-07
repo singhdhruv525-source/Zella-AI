@@ -36,6 +36,9 @@
 -- NEEDS: sql/zella_contact_key.sql first, exactly (the form leads' key helper, owner D-249, identical in #727), and its
 --   vault secret 'zella_contact_hash_key' entered by the owner; before the helper, VERSION_MISMATCH naming it. With no
 --   secret, every form lead gets a random token and is never deduplicated (fails safe).
+-- KNOWN GAP (follow-up, owner): a form lead's keyed hashes are released when a later submission with the same details
+--   comes after its 10-minute window, or when its review is merged or dismissed; with neither, they stay. No
+--   database-scheduled purge touches leads, submissions or form data yet, so none is changed here.
 -- VERIFY: tests/form_lead_match/run.sh (isolated Postgres only).
 -- ROLLBACK: sql/rollback/zella_form_lead_match_rollback.sql (exact: both functions back from the archive, the trigger
 --   and the new functions dropped; leads, reviews and consents made meanwhile stay, they are the business's records).
@@ -186,9 +189,9 @@ begin
     end if;
   end loop;
   if (to_regprocedure('public.zella_form_lead_review(uuid,text,text,text,text,text,text,jsonb,jsonb)') is not null
-      and md5(pg_get_functiondef(to_regprocedure('public.zella_form_lead_review(uuid,text,text,text,text,text,text,jsonb,jsonb)'))) <> '889a5a581346db889e3563b0cbb0e9ae')
+      and md5(pg_get_functiondef(to_regprocedure('public.zella_form_lead_review(uuid,text,text,text,text,text,text,jsonb,jsonb)'))) <> '1e51da9fcb4cb03e47714d5b5602cefa')
      or (to_regprocedure('public.zella_form_consent_confirm_trg()') is not null
-      and md5(pg_get_functiondef(to_regprocedure('public.zella_form_consent_confirm_trg()'))) <> 'ceda164f56f139b8bf940a54eb626b5c')
+      and md5(pg_get_functiondef(to_regprocedure('public.zella_form_consent_confirm_trg()'))) <> 'e5f9c24ebaaf2fed5ef088a09fcdde21')
      or exists (select 1 from pg_trigger where tgrelid = 'public.duplicate_reviews'::regclass and tgname = 'zella_form_consent_confirm'
                   and pg_get_triggerdef(oid) <> 'CREATE TRIGGER zella_form_consent_confirm AFTER UPDATE OF status ON public.duplicate_reviews FOR EACH ROW EXECUTE FUNCTION zella_form_consent_confirm_trg()') then
     raise exception 'VERSION_MISMATCH: zella_form_lead_review or zella_form_consent_confirm is not this file''s';
@@ -196,6 +199,10 @@ begin
   if to_regprocedure('public.zella_form_recent_submission(uuid,text,text,text)') is not null
      and md5(pg_get_functiondef(to_regprocedure('public.zella_form_recent_submission(uuid,text,text,text)'))) <> '062091b2df00128b15c4dc644da0cac1' then
     raise exception 'VERSION_MISMATCH: zella_form_recent_submission is not this file''s';
+  end if;
+  if to_regprocedure('public.zella_form_lead_release_keys(uuid,uuid,text[])') is not null
+     and md5(pg_get_functiondef(to_regprocedure('public.zella_form_lead_release_keys(uuid,uuid,text[])'))) <> 'c79e3b4c3b4c00e8a2e333f2eedcffaf' then
+    raise exception 'VERSION_MISMATCH: zella_form_lead_release_keys is not this file''s';
   end if;
   if to_regprocedure('public.zella_form_submission_lock(uuid,text,text)') is not null
      and md5(pg_get_functiondef(to_regprocedure('public.zella_form_submission_lock(uuid,text,text)'))) <> 'bc0ce0919ec19a03bbf49518c430bee8' then
@@ -285,6 +292,24 @@ language sql stable security definer set search_path = '' as $f$
 $f$;
 revoke all on function public.zella_form_detail_blocked(uuid, text, text, text, text) from public, anon, authenticated, service_role;
 
+-- a form lead keeps its keyed hashes (key, phone_key, email_key) only while they are needed (PRV-1, D-248): one release
+-- step for all three (ARC-7). Given p_lead, that lead's, at once (its review was merged or dismissed). Given p_keys,
+-- every lead of the business past its 10-minute window that holds any of them (a later submission with the same
+-- details). Server only. Not yet done: a lead with no later submission keeps its hashes until one comes; there is no
+-- database-scheduled purge of leads, submissions or form data to clear expired ones in, and this file adds none
+-- (a follow-up, ARC-5)
+create or replace function public.zella_form_lead_release_keys(p_business_id uuid, p_lead uuid, p_keys text[])
+returns void
+language sql volatile security definer set search_path = '' as $f$
+  update public.customers c set metadata = jsonb_set(c.metadata, '{form_lead}', (c.metadata -> 'form_lead') - 'key' - 'phone_key' - 'email_key')
+   where c.business_id = p_business_id and (c.metadata -> 'form_lead') ?| array['key', 'phone_key', 'email_key']
+     and ((p_lead is not null and c.id = p_lead)
+          or (p_lead is null and c.created_at <= now() - interval '10 minutes'
+              and ((c.metadata -> 'form_lead') ->> 'key' = any (p_keys) or (c.metadata -> 'form_lead') ->> 'phone_key' = any (p_keys)
+                   or (c.metadata -> 'form_lead') ->> 'email_key' = any (p_keys))));
+$f$;
+revoke all on function public.zella_form_lead_release_keys(uuid, uuid, text[]) from public, anon, authenticated, service_role;
+
 -- 1. a submission whose typed phone or email is on file: a new lead for staff, never a change to that customer
 create or replace function public.zella_form_lead_review(p_business_id uuid, p_source text, p_name text, p_phone text, p_email text,
   p_default_name text, p_label text, p_consent jsonb, p_evidence jsonb)
@@ -314,18 +339,13 @@ begin
   -- D-249): the same details in the same business give the same key, another business a different one, and it can't
   -- be reversed by guessing numbers. Never the number itself, never an unkeyed hash. With no secret it is NULL: the
   -- lead gets a random token instead, so it is never deduplicated (it fails safe: a second lead, never a merged one)
-  v_key := public.zella_contact_key(p_business_id, coalesce(v_digits, '') || '|' || coalesce(v_email, ''));
-  if v_key is not null then
-    update public.customers set metadata = metadata #- '{form_lead,key}'
-     where business_id = p_business_id and (metadata -> 'form_lead') ? 'key' and (metadata -> 'form_lead') ->> 'key' = v_key   -- the key index
-       and created_at <= now() - interval '10 minutes';
-  else
-    v_key := encode(extensions.gen_random_bytes(32), 'hex');
-  end if;
+  v_key := coalesce(public.zella_contact_key(p_business_id, coalesce(v_digits, '') || '|' || coalesce(v_email, '')), encode(extensions.gen_random_bytes(32), 'hex'));
   -- one keyed hash per typed detail, so a retry with only the phone or only the email the same is found
   -- (zella_form_recent_submission; CodeAnt P2 on #726); with no secret, random tokens that match nothing
   v_phone_key := case when v_digits is not null then coalesce(public.zella_contact_key(p_business_id, 'phone:' || v_digits), encode(extensions.gen_random_bytes(32), 'hex')) end;
   v_email_key := case when v_email is not null then coalesce(public.zella_contact_key(p_business_id, 'email:' || v_email), encode(extensions.gen_random_bytes(32), 'hex')) end;
+  -- leads past their 10-minute window with any of these keys give them up (zella_form_lead_release_keys)
+  perform public.zella_form_lead_release_keys(p_business_id, null, array_remove(array[v_key, v_phone_key, v_email_key], null));
 
   v_first := nullif(split_part(btrim(coalesce(p_name, '')), ' ', 1), '');
   v_last := nullif(btrim(substr(btrim(coalesce(p_name, '')), length(coalesce(v_first, '')) + 1)), '');
@@ -415,6 +435,12 @@ begin
     else
       raise exception 'NOT_ALLOWED';
     end if;
+  end if;
+  -- merged or dismissed: the lead's keyed hashes are no longer needed (PRV-1; zella_form_lead_release_keys). A retry
+  -- after a merge is found by the customer it became; a kept-separate lead keeps them through its 10-minute window, so
+  -- a retry still reuses it (owner ruling on #726, option a)
+  if new.status in ('merged', 'dismissed') then
+    perform public.zella_form_lead_release_keys(new.business_id, v_lead, null);
   end if;
   -- merged: the lead's other open reviews can't be merged any more, so they close with this one, audited (CodeAnt P2 on
   -- #726; #678 does the same in zella_resolve_duplicate, so it works in either order). Each closes through this trigger

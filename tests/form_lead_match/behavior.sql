@@ -1066,5 +1066,31 @@ select pg_temp.check((select count(*) = 1 from public.duplicate_reviews where cu
                      and (select v ->> 'result' from got where k = 'de2') = 'duplicate'
                      and (select count(*) = 1 from public.customers c where c.business_id = '0f100000-0000-0000-0000-0000000000a3' and c.first_name = 'Mia' and c.last_name = 'Two'),
                      'Meta: the same email on file twice with different phones is one lead and one review; the second is a duplicate');
+-- the keyed hashes are kept only as long as they are needed (PRV-1, D-248; owner ruling on #726): a lead's key,
+-- phone_key and email_key are released after the 10-minute window, when a later submission with either detail comes in,
+-- and as soon as its review is resolved; within the window the retry still matches (above)
+insert into public.customers (id, business_id, first_name, last_name, phone, email) values
+  ('0f100000-0000-0000-0000-0000000002e1', '0f100000-0000-0000-0000-0000000000a3', 'Ola', 'File', '+15555550901', null),
+  ('0f100000-0000-0000-0000-0000000002e2', '0f100000-0000-0000-0000-0000000000a3', 'Pat', 'File', '+15555550902', null);
+create function pg_temp.has_keys(p_lead uuid) returns boolean language sql as $$
+  select (c.metadata -> 'form_lead') ?| array['key', 'phone_key', 'email_key'] from public.customers c where c.id = p_lead;
+$$;
+insert into got values ('rw1', pg_temp.meta_o('91000rw1', 'Ola Two', '+15555550901', 'ola1@o.example'));
+update got set v = v || jsonb_build_object('lead', v ->> 'customer_id') where k = 'rw1';
+select pg_temp.check(pg_temp.has_keys(pg_temp.lead_of('rw1')), 'a review lead keeps its keyed hashes during the window');
+update public.customers set created_at = created_at - interval '11 minutes' where id = pg_temp.lead_of('rw1');
+update public.lead_submissions set created_at = created_at - interval '11 minutes' where customer_id = pg_temp.lead_of('rw1');
+insert into got values ('rw2', pg_temp.meta_o('91000rw2', 'Ola Two', '+15555550901', 'ola2@o.example'));
+update got set v = v || jsonb_build_object('lead', v ->> 'customer_id') where k = 'rw2';
+select pg_temp.check(pg_temp.lead_of('rw2') <> pg_temp.lead_of('rw1') and not pg_temp.has_keys(pg_temp.lead_of('rw1'))
+                     and pg_temp.has_keys(pg_temp.lead_of('rw2')),
+                     'after the 10-minute window a later submission with the same phone releases the first lead''s key, phone_key and email_key (and makes its own lead)');
+insert into got values ('rv1', pg_temp.meta_o('91000rv1', 'Pat Two', '+15555550902', 'pat@o.example'));
+update got set v = v || jsonb_build_object('lead', v ->> 'customer_id') where k = 'rv1';
+insert into got values ('rv1r', to_jsonb(pg_temp.resolve_into(pg_temp.lead_of('rv1'), '0f100000-0000-0000-0000-0000000002e2')));
+select pg_temp.check((select v #>> '{}' from got where k = 'rv1r') = 'ok' and not pg_temp.has_keys(pg_temp.lead_of('rv1')),
+                     'once its review is merged, within the window, a lead keeps no key, phone_key or email_key');
+select pg_temp.check(pg_temp.has_keys(pg_temp.lead_of('m1')),
+                     'a lead kept separate keeps its keyed hashes through its window, so a retry still reuses it (option a)');
 select 'ALL PASSED';
 rollback;
