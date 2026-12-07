@@ -30,7 +30,7 @@ declare
 begin
   -- the customer merge's edit uses zella_consent_latest: roll that back first
   if to_regprocedure('public.zella_merge_customers(uuid,uuid,uuid)') is not null
-     and md5(pg_get_functiondef(to_regprocedure('public.zella_merge_customers(uuid,uuid,uuid)'))) = '23d663f354c708f244df87cea5697549' then
+     and md5(pg_get_functiondef(to_regprocedure('public.zella_merge_customers(uuid,uuid,uuid)'))) = '4ba1ba15666eb6bd4c78695dbf4a5665' then
     raise exception 'ROLLBACK_DRIFT: roll back sql/zella_merge_keeps_opt_out.sql first (it uses zella_consent_latest). Nothing was changed.';
   end if;
   for r in select * from jsonb_array_elements(v) loop
@@ -66,6 +66,18 @@ begin
       raise exception 'ROLLBACK_DRIFT: % was not restored to the version the file found', r ->> 'sig';
     end if;
   end loop;
+end $$;
+-- zella_evidence_uuid (the safe reader of customers.metadata's merged_into; only that file creates it): dropped once no
+-- function uses it (sql/zella_merge_keeps_opt_out.sql's rollback comes first)
+do $$ begin
+  if to_regprocedure('public.zella_evidence_uuid(jsonb,text)') is null then return; end if;
+  if md5(pg_get_functiondef(to_regprocedure('public.zella_evidence_uuid(jsonb,text)'))) <> '89a958a990a398060903a33883097f1d' then
+    raise exception 'ROLLBACK_DRIFT: zella_evidence_uuid is not the version that file made. Nothing was changed.';
+  end if;
+  if not exists (select 1 from pg_catalog.pg_proc p where p.oid <> 'public.zella_evidence_uuid(jsonb,text)'::regprocedure
+                   and p.prosrc like '%zella_evidence_uuid(%') then
+    drop function public.zella_evidence_uuid(jsonb, text);
+  end if;
 end $$;
 -- zella_evidence_time, the shared safe reader of a time in evidence (sql/zella_consent_tie_opt_out.sql,
 -- sql/zella_consent_tie_callbacks.sql and #726's sql/zella_form_lead_match.sql each create the same one): dropped once

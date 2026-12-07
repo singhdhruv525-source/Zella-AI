@@ -15,6 +15,8 @@
 --   read fail). Nothing else changes. The same rule is in zella_merge_customers
 --   (sql/zella_merge_keeps_opt_out.sql), zella_claim_callbacks (sql/zella_consent_tie_callbacks.sql, after the
 --   messaging safety order) and #726's form lead functions; tests/consent_tie_opt_out/run.sh checks every function.
+-- zella_evidence_uuid (89a958a9; the same for an id, customers.metadata's merged_into) is created here only; its
+--   rollback drops it once no function uses it.
 -- zella_evidence_time (4be8b3fa) is created here, in sql/zella_consent_tie_callbacks.sql and in #726's
 --   sql/zella_form_lead_match.sql, the same text: an existing one that differs stops the file (VERSION_MISMATCH); each
 --   rollback drops it only once no function uses it.
@@ -62,6 +64,21 @@ begin
   end;
 end $f$;
 revoke all on function public.zella_evidence_time(jsonb, text) from public, anon, authenticated, service_role;
+-- the same for an id (ruling on #728): merged_into and merged_at on customers.metadata are written only by the merge.
+-- A value that is not a uuid reads as NULL ("not merged" for that step), never an error. Server only
+do $$ begin
+  if to_regprocedure('public.zella_evidence_uuid(jsonb,text)') is not null
+     and md5(pg_get_functiondef(to_regprocedure('public.zella_evidence_uuid(jsonb,text)'))) <> '89a958a990a398060903a33883097f1d' then
+    raise exception 'VERSION_MISMATCH: zella_evidence_uuid is not this file''s';
+  end if;
+end $$;
+create or replace function public.zella_evidence_uuid(p_evidence jsonb, p_key text) returns uuid
+language sql immutable set search_path = '' as $f$
+  select case when jsonb_typeof(p_evidence -> p_key) = 'string'
+               and (p_evidence ->> p_key) ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+              then (p_evidence ->> p_key)::uuid end
+$f$;
+revoke all on function public.zella_evidence_uuid(jsonb, text) from public, anon, authenticated, service_role;
 
 do $$
 declare

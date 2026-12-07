@@ -109,11 +109,11 @@ early=$(q "$DB2" "select coalesce(string_agg(p.proname, ' ' order by p.proname),
 # value a member planted made every later consent write and read fail; they all read it through zella_evidence_time,
 # which gives NULL for a bad value, never an error
 cast=$(q "$DB2" "select coalesce(string_agg(p.proname, ' ' order by p.proname), '') from pg_proc p
-  where p.pronamespace = 'public'::regnamespace and p.proname <> 'zella_evidence_time'
-    and pg_get_functiondef(p.oid) ~ '->>\s*''(merged_at|merge_of|carried_by_merge|received_at|redirected_from_merged)''\)?\s*::'")
-[ -z "$cast" ] && ok "no function casts a reserved evidence key (merged_at and the rest) itself; they read it through zella_evidence_time" || bad "functions that cast a reserved evidence key: $cast"
-[ "$(q "$DB2" "select bool_or(has_function_privilege(r, 'public.zella_evidence_time(jsonb,text)', 'execute')) from unnest(array['anon', 'authenticated', 'service_role']) r")" = f ] \
-  && ok "zella_evidence_time is callable by nobody (server only)" || bad "zella_evidence_time grants"
+  where p.pronamespace = 'public'::regnamespace and p.proname not in ('zella_evidence_time', 'zella_evidence_uuid')
+    and pg_get_functiondef(p.oid) ~ '->>\s*''(merged_at|merge_of|carried_by_merge|received_at|redirected_from_merged|merged_into)''\)?\s*::'")
+[ -z "$cast" ] && ok "no function casts a reserved evidence or metadata key (merged_at, merged_into and the rest) itself; they read it through zella_evidence_time or zella_evidence_uuid" || bad "functions that cast a reserved evidence key: $cast"
+[ "$(q "$DB2" "select bool_or(has_function_privilege(r, p, 'execute')) from unnest(array['anon', 'authenticated', 'service_role']) r, unnest(array['public.zella_evidence_time(jsonb,text)', 'public.zella_evidence_uuid(jsonb,text)']) p")" = f ] \
+  && ok "zella_evidence_time and zella_evidence_uuid are callable by nobody (server only)" || bad "zella_evidence_time or zella_evidence_uuid grants"
 # and on production's state too, with only this file and the merge file (backend review on #728): the rule can't wait
 # for the messaging safety order, so production's zella_claim_callbacks carries it as well
 DB3="${DB}_prod"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB3" || exit 1
