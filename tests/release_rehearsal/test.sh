@@ -9,7 +9,20 @@ HERE="$(cd "$(dirname "$0")" && pwd)"; REPO="$(cd "$HERE/../.." && pwd)"
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}
 . "$REPO/tests/lib/isolated_guard.sh"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" zrrtest || exit 1
 passes=0; fails=0; ok() { echo "PASS $*"; passes=$((passes + 1)); }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }
-OUT=$(mktemp); trap 'rm -f "$OUT"' EXIT
+OUT=$(mktemp); OWNED=$(mktemp); trap 'rm -f "$OUT" "$OWNED"' EXIT
+# this run's own scratch databases (the tenant specialist on #288; conduct 19, QA-1): run-unique names, refused if they
+# already exist, recorded by OID when made, and dropped only while they are that very database
+TID=$(printf '%s' "$$:$RANDOM:$(date +%s%N)" | md5sum | cut -c1-8)
+own_make() { # name: made here, never over an existing database
+  local P0=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -d postgres)
+  [ -z "$("${P0[@]}" -c "select 1 from pg_database where datname = '$1'")" ] || { echo "REFUSED: $1 already exists; this test never uses or drops it" >&2; return 1; }
+  "${P0[@]}" -c "create database \"$1\"" > /dev/null || return 1
+  echo "$1 $("${P0[@]}" -c "select oid from pg_database where datname = '$1'")" >> "$OWNED"; }
+own_drop() { # name: only the very database own_make recorded
+  local P0=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -d postgres) o
+  o=$("${P0[@]}" -c "select oid from pg_database where datname = '$1'"); [ -n "$o" ] || return 0
+  grep -qx "$1 $o" "$OWNED" || { echo "NOTE $1 is not this run's (OID $o); left as it is"; return 0; }
+  "${P0[@]}" -c "drop database \"$1\" with (force)" > /dev/null; }
 
 rehearse() { # case, then extra arguments; leaves the output in $OUT and the exit code in $CODE
   local fx="$HERE/fixtures/$1"; shift
@@ -266,15 +279,15 @@ done
 # prefix) is refused before any test, and is left as it was
 PS=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -d postgres)
 first=$(basename "$(ls "$REPO"/tests/security/*_test.sql | head -1)" _test.sql)
-sfrom="zrrtest_sf$$"; spre="zt$$_"   # this run's own names, created here, never dropped first
-"${PS[@]}" -c "create database $sfrom" -c "create database $spre$first" > /dev/null || bad "security suite: could not create this test's databases"
+sfrom="zrrtest_sf$TID"; spre="zt${TID}_"   # this run's own names, created here, never dropped first
+own_make $sfrom && own_make "$spre$first" || bad "security suite: could not create this test's databases"
 "${PS[@]}" -d "$spre$first" -c "create table zrrtest_other_run (x int)" > /dev/null
 out4=$(ZSEC_FROM=$sfrom ZSEC_PREFIX=$spre "$REPO/tests/security/run.sh" 2>&1); c4=$?
 if [ "$c4" != 0 ] && grep -q "REFUSED: $spre$first already exists" <<< "$out4" && ! grep -q "^PASS\|^FAIL" <<< "$out4" \
    && [ "$("${PS[@]}" -d "$spre$first" -c "select count(*) from pg_tables where tablename = 'zrrtest_other_run'")" = 1 ]; then
   ok "security suite: a copy target that already exists is refused, never dropped"
 else bad "security suite: an existing copy target was not refused or was dropped (exit $c4): $(head -3 <<< "$out4")"; fi
-"${PS[@]}" -c "drop database if exists $sfrom" -c "drop database if exists $spre$first" > /dev/null
+own_drop $sfrom; own_drop "$spre$first"
 
 # 23. CodeAnt P1 on #284: rows are compared by their values too, not only their number (DB-2)
 rehearse value_rerun
@@ -307,10 +320,10 @@ if [ "$CODE" = 1 ] && has "FAIL zrrfx_types: rollback not exact" && has "y|publi
 else bad "snapshot: leftover types passed (exit $CODE)"; show type_leftover; fi
 cleaned "type leftover"
 # the snapshot's line for each kind, read on a scratch database of this run's own: what a definition change would alter
-tdb="zrrtest_ty$$"; psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -d postgres -c "create database $tdb" > /dev/null
+tdb="zrrtest_ty$TID"; own_make $tdb
 psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -d "$tdb" -c "create domain public.zd as text not null default 'x' check (value <> ''); create type public.zp as (a int, b text); create type public.zr as range (subtype = int4)" > /dev/null
 ty=$(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -d "$tdb" -f "$HERE/schema.sql" | grep '^y|')
-psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -d postgres -c "drop database $tdb" > /dev/null
+own_drop $tdb
 if grep -q "^y|public.zd|domain|owner=postgres|acl=|base=text|notnull=true|default='x'::text|" <<< "$ty" && grep -q "^y|public.zp|composite|owner=postgres|acl=|attributes=a integer,b text$" <<< "$ty" \
    && grep -q "^y|public.zr|range|owner=postgres|acl=|subtype=integer|" <<< "$ty" && grep -q "^y|public.zr_multirange|multirange|.*|range=zr$" <<< "$ty"; then
   ok "snapshot: domain (base, not null, default), composite (attributes), range (subtype) and multirange lines"
@@ -327,13 +340,16 @@ if [ "$c5" != 0 ] && grep -q "FAIL cleanup: database ${rid5}_w could not be drop
 else bad "cleanup: a failed drop was ignored (exit $c5): $(grep -E 'RESULT|cleanup' <<< "$out5" | head -3)"; fi
 [ -n "$rid5" ] && "$REALPSQL" -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -d postgres -c "drop database if exists ${rid5}_w" > /dev/null
 PS=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -d postgres)
-sfrom="zrrtest_sg$$"; spre="zu$$_"; first=$(basename "$(ls "$REPO"/tests/security/*_test.sql | head -1)" _test.sql)
-"${PS[@]}" -c "create database $sfrom" > /dev/null
+sfrom="zrrtest_sg$TID"; spre="zu${TID}_"; first=$(basename "$(ls "$REPO"/tests/security/*_test.sql | head -1)" _test.sql)
+own_make $sfrom
 out6=$(PATH="$HERE/fixtures/drop_shim:$PATH" ZRR_TEST_REAL_PSQL="$REALPSQL" ZRR_TEST_FAILDROP="\"$spre$first\"" ZSEC_FROM=$sfrom ZSEC_PREFIX=$spre "$REPO/tests/security/run.sh" 2>&1); c6=$?
 if [ "$c6" != 0 ] && grep -q "FAIL cleanup: $spre$first could not be dropped" <<< "$out6"; then ok "security suite: a copy it made that can't be dropped is reported and fails the suite"
 else bad "security suite: a failed drop of its copy was ignored (exit $c6): $(grep -E 'cleanup|PASSED|FAILED' <<< "$out6" | head -3)"; fi
-for t in "$REPO"/tests/security/*_test.sql; do "${PS[@]}" -c "drop database if exists $spre$(basename "$t" _test.sql)" > /dev/null; done
-"${PS[@]}" -c "drop database if exists $sfrom" > /dev/null
+# the copies the suite made under this run's unique prefix (none existed before: the prefix is this run's own id); the
+# suite left the one its stand-in refused to drop
+for t in "$REPO"/tests/security/*_test.sql; do d=$spre$(basename "$t" _test.sql)
+  [ -n "$("${PS[@]}" -c "select 1 from pg_database where datname = '$d'")" ] && "${PS[@]}" -c "drop database \"$d\" with (force)" > /dev/null; done
+own_drop $sfrom
 
 # 27. CodeAnt P2 on #288 (the coordinator's root check): each pending file and its rollback take a shared schema lock first
 # (the lock statement itself, not a mention of it); a missing one is a named finding, and the file is still applied
@@ -598,8 +614,11 @@ leftover
 # the same in the security suite itself (tests/security/run.sh): a copy whose OID can't be read when it is made is a
 # cleanup failure that stops the suite, never recorded as its own. Run-unique names (conduct 19); this test drops the
 # copy it caused by its exact name
-SID="zrrsec$(printf '%s' "$$:$RANDOM" | md5sum | cut -c1-6)"; SFROM="${SID}_from"
-psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -d postgres -c "create database \"$SFROM\"" > /dev/null
+SID="zrrsec${TID:0:6}"; SFROM="${SID}_from"
+# nothing under this run's prefix may exist before: the copies matched below are then provably this run's
+[ -z "$(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -d postgres -c "select 1 from pg_database where datname like '${SID}\_%' limit 1")" ] \
+  || { bad "security suite: databases under this run's prefix ${SID}_ already exist; left as they are"; echo; echo "$passes passed, $fails failed"; exit 1; }
+own_make "$SFROM"
 NT=$(ls "$HERE"/../security/*_test.sql | wc -l); echo 0 > "$CNT"
 PATH="$HERE/fixtures/psql_oid_fail:$PATH" ZRR_REAL_PSQL=$REALP ZRR_OID_COUNT=$CNT ZRR_OID_FAIL_FROM=$((NT + 2)) \
   ZSEC_FROM="$SFROM" ZSEC_PREFIX="${SID}_" "$HERE/../security/run.sh" > "$OUT" 2>&1; CODE=$?
