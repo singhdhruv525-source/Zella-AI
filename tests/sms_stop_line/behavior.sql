@@ -304,8 +304,8 @@ update vault.secrets set secret = 'test-secret-contact-key' where name = 'zella_
 select pg_temp.reply('Clave dos.');
 select pg_temp.check((select pg_temp.sent()) @> array['Clave dos. Responda STOP para cancelar.']
                      and not exists (select 1 from pg_proc where oid = 'public.zella_sms_stop_line_release_trg()'::regprocedure
-                                       and prosrc ~ 'zella_sms_stop_line_key|zella_contact_key|decrypted_secrets'),
-                     'a reply that reserved the day and failed releases it even when the secret changed in between (no key read in the release)');
+                                       and prosrc ~ 'zella_contact_key|decrypted_secrets'),
+                     'a reply that reserved the day and failed releases it even when the secret changed in between (released by message, never by key; no direct vault read)');
 -- a day row can only name a message of its own business (TEN-5, coordinator's ruling): the foreign key is
 -- (business_id, message_id) to sms_messages (business_id, id)
 insert into public.sms_messages (id, business_id, direction, status, to_number, message_body) values
@@ -580,5 +580,40 @@ select pg_temp.check((select r ->> 'body' = 'See you at 3pm' || E'\n' || 'Your c
                         from (select public.zella_prepare_sms('05700000-0000-0000-0000-0000000000a1', '05700000-0000-0000-0000-0000000000c1', 'appointment_reminder',
                                 jsonb_build_object('reschedule_line', ' Your confirmation code is ABCDEF.'), 'transactional') as r) z),
                      'prepare_sms: a template with no sentence end gets the line on its own line, and the code stays on that line, before it');
+-- any inbox reply with the exact line that reaches sent or delivered confirms the day (CodeAnt P2 on #727; the
+-- coordinator's ruling): A reserves the day, B also carries the line; A fails and B is sent (or B is sent first, then A
+-- fails): the day is confirmed by B and a later reply C goes without a second line
+insert into public.customers (id, business_id, first_name, phone) values
+  ('05700000-0000-0000-0000-0000000000c7', '05700000-0000-0000-0000-0000000000a1', 'Siete', '+15555550797');
+insert into public.conversations (id, business_id, channel, customer_id) values
+  ('05700000-0000-0000-0000-0000000000d7', '05700000-0000-0000-0000-0000000000a1', 'sms', '05700000-0000-0000-0000-0000000000c7');
+create function pg_temp.reply7(p_text text) returns text language sql as $$
+  select pg_temp.as_user('05700000-0000-0000-0000-0000000000e1', format('select public.zella_inbox_reply(%L, %L)', '05700000-0000-0000-0000-0000000000d7', p_text));
+$$;
+create function pg_temp.mark7(p_prefix text, p_status text) returns void language sql as $$
+  select public.zella_update_outbound_sms((select id from public.sms_messages where conversation_id = '05700000-0000-0000-0000-0000000000d7'
+                                             and message_body like p_prefix || '%'), p_status, case when p_status = 'sent' then 'zz-7-' || p_prefix end, null);
+$$;
+create function pg_temp.body7(p_prefix text) returns text language sql as $$
+  select message_body from public.sms_messages where conversation_id = '05700000-0000-0000-0000-0000000000d7' and message_body like p_prefix || '%';
+$$;
+select pg_temp.reply7('Uno.'), pg_temp.reply7('Dos.');
+select pg_temp.mark7('Uno.', 'failed'), pg_temp.mark7('Dos.', 'sent');
+select pg_temp.reply7('Tres.');
+select pg_temp.check(public.zella_sms_has_stop_line(pg_temp.body7('Uno.'), 'es-US') and public.zella_sms_has_stop_line(pg_temp.body7('Dos.'), 'es-US')
+                     and pg_temp.body7('Tres.') = 'Tres.'
+                     and exists (select 1 from public.zella_sms_stop_line_days d join public.sms_messages m on m.id = d.message_id
+                                  where d.business_id = '05700000-0000-0000-0000-0000000000a1' and d.confirmed_at is not null and m.message_body like 'Dos.%'),
+                     'A reserved the day and failed, B carried the line and was sent: B confirms the day, and C goes without a second line');
+update public.zella_sms_stop_line_days set local_day = local_day - 1
+ where business_id = '05700000-0000-0000-0000-0000000000a1' and number_hash = public.zella_sms_stop_line_key('05700000-0000-0000-0000-0000000000a1', '+15555550797');
+select pg_temp.reply7('Cuatro.'), pg_temp.reply7('Cinco.');
+select pg_temp.mark7('Cinco.', 'sent');
+select pg_temp.mark7('Cuatro.', 'failed');
+select pg_temp.reply7('Seis.');
+select pg_temp.check(pg_temp.body7('Seis.') = 'Seis.'
+                     and exists (select 1 from public.zella_sms_stop_line_days d join public.sms_messages m on m.id = d.message_id
+                                  where d.business_id = '05700000-0000-0000-0000-0000000000a1' and d.confirmed_at is not null and m.message_body like 'Cinco.%'),
+                     'B sent before A failed: the confirmed day stays (A''s failure never deletes it), and C goes without a second line');
 select 'ALL PASSED';
 rollback;

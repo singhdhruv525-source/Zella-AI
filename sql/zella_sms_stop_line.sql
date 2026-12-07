@@ -22,8 +22,9 @@
 --      never gets a second. The stored templates are never rewritten.
 --   4. Typed inbox replies (zella_inbox_reply; owner D-245 (b)): the line is added at most once per business, customer
 --      number and the business's local day (DB-10), in the business's language, and only when the reply lacks it. The
---      day counts as "line given" only once the reply that reserved it, carrying the line, reached sent or delivered
---      (confirmed_at; the coordinator's ruling on #727, COM-7, NN-8): until then every reply carries the line.
+--      day counts as "line given" only once a reply carrying the exact line reached sent or delivered (confirmed_at,
+--      set by the release trigger, which adds or takes over the day's row; a confirmed row is never deleted; the
+--      coordinator's rulings on #727, COM-7, NN-8): until then every reply carries the line.
 --      zella_sms_stop_line_days (one row per business, hashed number and day, its primary key) decides it race-free
 --      (INSERT ... ON CONFLICT DO NOTHING; DB-8). It keeps only what's needed (PRV-4, PRV-5, SCL-3): a keyed hash of the
 --      business id and the number, never the number, and the business's days older than two are purged on its next
@@ -203,7 +204,7 @@ begin
   if (to_regprocedure('public.zella_sms_finish(text,boolean)') is not null and md5(pg_get_functiondef(to_regprocedure('public.zella_sms_finish(text,boolean)'))) <> '3b4a12af20c6181d5fdbcff511d0d4de')
      or (to_regprocedure('public.zella_sms_log_body(text)') is not null and md5(pg_get_functiondef(to_regprocedure('public.zella_sms_log_body(text)'))) <> 'ad22144667a95c5388883ec4084af2fd')
      or (to_regprocedure('public.zella_sms_stop_line_key(uuid,text)') is not null and md5(pg_get_functiondef(to_regprocedure('public.zella_sms_stop_line_key(uuid,text)'))) <> '2250885d191adc68daeb784d0546e75a')
-     or (to_regprocedure('public.zella_sms_stop_line_release_trg()') is not null and md5(pg_get_functiondef(to_regprocedure('public.zella_sms_stop_line_release_trg()'))) <> 'cf6945e08898cc87323912201647171d')
+     or (to_regprocedure('public.zella_sms_stop_line_release_trg()') is not null and md5(pg_get_functiondef(to_regprocedure('public.zella_sms_stop_line_release_trg()'))) <> 'dae6f18068adfba72e3f6de2693fe250')
      or exists (select 1 from pg_trigger g where g.tgrelid = 'public.sms_messages'::regclass and g.tgname = 'zella_sms_stop_line_release'
                   and md5(replace(pg_get_triggerdef(g.oid), 'EXECUTE FUNCTION public.', 'EXECUTE FUNCTION ')) is distinct from 'ed8829153b1153f06a2b5f12bdce1f65')
      or (to_regprocedure('public.zella_sms_stop_line_at(text,text)') is not null and md5(pg_get_functiondef(to_regprocedure('public.zella_sms_stop_line_at(text,text)'))) <> '4a9c00d1893e3ec03c89a8af9835af47')
@@ -435,17 +436,26 @@ revoke all on public.zella_sms_stop_line_days from public, anon, authenticated, 
 -- that is later sent after all may mean a second line that day: the safe side. Matched by business and message only
 create or replace function public.zella_sms_stop_line_release_trg() returns trigger
 language plpgsql security definer set search_path = public as $f$
+declare v_key text; v_day date;
 begin
   if tg_op = 'UPDATE' and old.status is not distinct from new.status then return null; end if;
-  if not (public.zella_sms_has_stop_line(new.message_body, 'en-US') or public.zella_sms_has_stop_line(new.message_body, 'es-US')) then return null; end if;   -- either language's exact line
-  -- only the reply that reserved the day (CodeAnt P2 on #727, ruling (a)), matched by its business and message alone:
-  -- no key is read here (COM-7, coordinator's ruling), so a secret changed since the reply still releases its day.
-  -- Sent or delivered confirms the day; queued waits; any other status (failed, blocked, a dry run, one added later)
-  -- releases a day not yet confirmed (the coordinator's ruling on #727)
   if new.status in ('sent', 'delivered') then
-    update public.zella_sms_stop_line_days d set confirmed_at = now()
-     where d.business_id = new.business_id and d.message_id = new.id and d.confirmed_at is null;
+    -- any inbox reply with the exact line that reached the customer confirms the day (CodeAnt P2 on #727; the
+    -- coordinator's ruling): the business's day for that number, keyed the way the reply keys it (the reply's number
+    -- is this message's to_number; its day, the business's local day it was queued). A missing row is added confirmed
+    -- for this message; an unconfirmed row another reply reserved is taken over and confirmed; a confirmed row stays
+    if not (public.zella_sms_has_stop_line(new.message_body, 'en-US') or public.zella_sms_has_stop_line(new.message_body, 'es-US')) then return null; end if;
+    v_key := public.zella_sms_stop_line_key(new.business_id, new.to_number);
+    if v_key is null then return null; end if;   -- no key configured (D-249): no day is recorded
+    v_day := (new.created_at at time zone coalesce((select b.timezone from public.businesses b where b.id = new.business_id), 'America/New_York'))::date;
+    insert into public.zella_sms_stop_line_days as d (business_id, number_hash, local_day, message_id, confirmed_at)
+    values (new.business_id, v_key, v_day, new.id, now())
+    on conflict (business_id, number_hash, local_day) do update set message_id = excluded.message_id, confirmed_at = excluded.confirmed_at
+     where d.confirmed_at is null;
   elsif new.status <> 'queued' then
+    -- any other status (failed, blocked, a dry run, one added later) releases only an unconfirmed row this message owns,
+    -- matched by business and message alone: no key is read (a changed secret still releases it), and a confirmed day
+    -- is never deleted
     delete from public.zella_sms_stop_line_days d
      where d.business_id = new.business_id and d.message_id = new.id and d.confirmed_at is null;
   end if;

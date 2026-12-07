@@ -46,7 +46,7 @@ declare
     jsonb_build_array('public.zella_sms_finish(text,boolean)', '3b4a12af20c6181d5fdbcff511d0d4de'),
     jsonb_build_array('public.zella_sms_log_body(text)', 'ad22144667a95c5388883ec4084af2fd'),
     jsonb_build_array('public.zella_sms_stop_line_key(uuid,text)', '2250885d191adc68daeb784d0546e75a'),
-    jsonb_build_array('public.zella_sms_stop_line_release_trg()', 'cf6945e08898cc87323912201647171d'),
+    jsonb_build_array('public.zella_sms_stop_line_release_trg()', 'dae6f18068adfba72e3f6de2693fe250'),
     jsonb_build_array('public.zella_sms_stop_line_at(text,text)', '4a9c00d1893e3ec03c89a8af9835af47'),
     jsonb_build_array('public.zella_sms_add_stop_line(text,text)', '74c2db9ecec1d753a1d666a1dfca6dd1'),
     jsonb_build_array('public.zella_sms_stop_last(text)', 'f7d03b1cb04747d7439acc18dfe39558'),

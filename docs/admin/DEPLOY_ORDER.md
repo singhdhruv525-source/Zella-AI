@@ -1265,7 +1265,7 @@ ruling on #727). A missing line is added after a space, or on its own line when 
 a text template is still saved without it (saves are never refused for it, and the admin functions' earlier
 marketing-only `SMS_NEEDS_STOP` refusal is gone), a text without the exact line is sent and previewed with it added,
 one that has it never gets a second, and a typed inbox reply carries the line once a day per number, counted only once
-that reply was sent or delivered: until then every reply carries it (the day row names the reply that reserved it, and
+a reply with the line was sent or delivered: until then every reply carries it (the day row names the reply that reserved it, and
 only that reply failing releases the day). The outbound log refuses a customer text
 without the exact line (`SMS_NEEDS_STOP`). It needs the owner's approval (`NN-4`), with a backup of the eight
 functions' definitions before (its archive keeps them too) and proof after.
