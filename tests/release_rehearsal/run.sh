@@ -444,8 +444,9 @@ fi
 : > "$TMP/known"   # items a rollback already left behind, so an earlier file is not blamed for them again
 [ -f "$TMP/partial" ] && sort -u "$TMP/partial" -o "$TMP/known"   # and what a failed apply left (reported above)
 # what a rollback keeps on purpose, declared in the order file ("keeps:", with its reason; DB-4: a rollback never deletes
-# data): a table (with its columns, constraints, indexes, policies, triggers, its foreign keys' internal triggers on
-# either table, the comments on it and its parts, and the sequences it owns) or one column (with its comment),
+# data): a table (with its columns, constraints, indexes, policies, its enabled triggers, its foreign keys' enabled
+# internal triggers on either table, the comments on it and its parts, and the sequences it owns) or one column (with
+# its comment), each exactly as that file's apply left it (a kept item the rollback changed is reported),
 # public schema. Only those items are left out of the comparisons, and each is reported (KEPT); everything else must be
 # exact. A file's keeps apply to its own rollback's comparison only (CodeAnt P2 on #284: a newer file's keep never hides
 # an older file's leftover); the items it did keep then go to the known items, so an older file is not blamed for them,
@@ -456,9 +457,9 @@ add_keeps() { # file: its patterns to $TMP/keep_pat.<file> and to the whole run'
   for o in ${KEEPS[$1]//,/ }; do
     if [[ "$o" == *.* ]]; then t=${o%%.*}; c=${o#*.}; printf '%s\n' "^> c\|public\.$t\.$c\|" "^> m\|column $c of table (public\.)?$t\|"
     else t=$o; printf '%s\n' "^> r\|public\.$t\|" "^> c\|public\.$t\." "^> k\|(public\.)?$t\." \
-      "^> i\|.* ON public\.$t USING " "^> p\|public\.$t\." "^> t\|(public\.)?$t\." \
+      "^> i\|.* ON public\.$t USING " "^> p\|public\.$t\." "^> t\|(public\.)?$t\..*\|O$" \
       "^> r\|[^|]*\|S\|.*\|owned_by=(public\.)?$t\.[^|]*$" "^> s\|.*\|owned_by=(public\.)?$t\.[^|]*$" \
-      "^> T\|(public\.)?$t\|" "^> T\|[^|]*\|(public\.)?$t\." \
+      "^> T\|(public\.)?$t\|.*\|O$" "^> T\|[^|]*\|(public\.)?$t\..*\|O$" \
       "^> m\|table (public\.)?$t\|" "^> m\|[a-z]+ .* (of|on) table (public\.)?$t\|"
     fi
   done > "$TMP/keep_pat.$1"
@@ -487,6 +488,15 @@ for (( i = ${#APPLIED[@]} - 1; i >= 0; i-- )); do
   diff "$TMP/before.$n" "$TMP/rolled.$n" | grep -E '^[<>] ' | sort > "$TMP/now"
   if [ -s "$TMP/keep_pat.$n" ]; then   # this file's own keeps only
     grep -E -f "$TMP/keep_pat.$n" "$TMP/now" > "$TMP/kept"; grep -v -E -f "$TMP/keep_pat.$n" "$TMP/now" > "$TMP/now2"; mv "$TMP/now2" "$TMP/now"
+    # a kept item is kept exactly as this file's apply left it (the coordinator's ruling on #284; TEN-5, NN-6, NN-11):
+    # any kept line that is not in the snapshot right after the apply (a trigger or foreign key check turned off, row
+    # security off, a grant added, a policy loosened, a comment changed) is the rollback's change, and is reported
+    sed 's/^> //' "$TMP/kept" | sort -u > "$TMP/keptl"; sort -u "$TMP/after.$n" > "$TMP/afterl"
+    comm -23 "$TMP/keptl" "$TMP/afterl" | sed 's/^/> /' > "$TMP/keptbad"
+    if [ -s "$TMP/keptbad" ]; then
+      grep -v -x -F -f "$TMP/keptbad" "$TMP/kept" > "$TMP/kept2"; mv "$TMP/kept2" "$TMP/kept"
+      sort "$TMP/now" "$TMP/keptbad" -o "$TMP/now"
+    fi
     sort -u "$TMP/known" "$TMP/kept" -o "$TMP/known"
   fi
   comm -23 "$TMP/now" "$TMP/known" | sed -e 's/^< /    - /' -e 's/^> /    + /' | cut -c1-240 > "$TMP/d"

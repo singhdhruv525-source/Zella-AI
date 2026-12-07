@@ -480,6 +480,18 @@ if [ "$CODE" = 0 ] && has "KEPT zrrfx_kept_fk:" && has "PASS zrrfx_kept_fk: roll
   ok "keeps: a kept table's foreign key triggers and comments are kept with it, and the rollback is exact"
 else bad "keeps: a kept table's foreign key triggers or comments were reported (exit $CODE)"; show kept_fk; fi
 cleaned "kept foreign key"
+# a kept table is kept exactly as the apply left it (the coordinator's ruling on #284; TEN-5, NN-6, NN-11): a rollback
+# that turns its foreign key checks off (on the kept child and its parent), leaves its user trigger disabled, turns row
+# security off, grants it to anon or loosens its policy is reported, even where the apply turns them on again on every
+# run; kept_fk above stays exact
+rehearse kept_weakened --keep-going
+kw_missed=""
+for n in zrrfx_kw_fk zrrfx_kw_trg zrrfx_kw_rls zrrfx_kw_grant zrrfx_kw_policy; do has "FAIL $n: rollback not exact" || kw_missed="$kw_missed $n"; done
+if [ "$CODE" = 1 ] && [ -z "$kw_missed" ] && has '"RI_FKey_check_ins"|type=5|D' && has '"RI_FKey_noaction_del"|type=9|D' && has "suppress_redundant_updates_trigger()|D" \
+   && has "r|public.zrrfx_kwrls|r|owner=postgres|rls=false|" && has "anon=r/postgres" && has "zrrfx_kw_own|PERMISSIVE|authenticated|SELECT|true|"; then
+  ok "keeps: a kept table weakened by its rollback (foreign key checks or a trigger off, row security off, a grant, a policy) is reported, 5 of 5"
+else bad "keeps: a weakened kept table passed (exit $CODE):$kw_missed"; show kept_weakened; fi
+cleaned "kept table weakened"
 # the Supabase roles' comments (a lines): never changed by a test (they are server wide, conduct 19), so the read is
 # checked read only: each role's line carries the md5 of its comment, or nothing when it has none
 ROLEC=$(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -d postgres -f "$HERE/schema.sql" 2>/dev/null | grep -E '^a\|[a-z_]+\|super=' | sed -E 's/^a\|([a-z_]+)\|.*\|comment=([0-9a-f]*)$/\1=\2/' | LC_ALL=C sort | tr '\n' ' ')
