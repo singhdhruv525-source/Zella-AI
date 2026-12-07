@@ -38,6 +38,16 @@ begin
   if p_ok is not true then raise exception 'FAILED: %', p_name; end if;
   return 'PASS ' || p_name;
 end $$;
+-- a merge time on a consent row counts only when the merge ledger confirms it (sql/zella_merge_ledger.sql; #728's
+-- ruling): a fixture that stands for a row a merge stamped writes that merge into the ledger (two placeholder records
+-- of the business, merged at that time) and returns the marker the merge leaves (merged_at, merge_of)
+create function pg_temp.mark(p_business uuid, p_at timestamptz) returns jsonb language plpgsql as $$
+declare d uuid := gen_random_uuid(); k uuid := gen_random_uuid();
+begin
+  insert into public.customers (id, business_id, first_name) values (d, p_business, 'Ledger fixture'), (k, p_business, 'Ledger fixture');
+  insert into public.zella_customer_merges (business_id, dropped_id, kept_id, merged_at) values (p_business, d, k, p_at);
+  return jsonb_build_object('merged_at', p_at, 'merge_of', d);
+end $$;
 create temp table snap as select id, md5(c::text) h from public.customers c
  where id in ('0f100000-0000-0000-0000-0000000000c1', '0f100000-0000-0000-0000-0000000000c3', '0f100000-0000-0000-0000-0000000000c4', '0f100000-0000-0000-0000-0000000000c9');
 create temp table got (k text primary key, v jsonb);
@@ -930,7 +940,7 @@ select cust, '0f100000-0000-0000-0000-0000000000a1', 'Matrix', k, phone, mail fr
 insert into public.contact_consents (business_id, customer_id, phone_digits, email_lower, channel, purpose, status, source, recorded_at, evidence)
 select '0f100000-0000-0000-0000-0000000000a1', case when r ->> 0 = 'c' then mx.cust end, case when r ->> 0 = 'p' then public.zella_digits(mx.phone) end,
        case when r ->> 0 = 'e' then mx.mail end, 'sms', 'marketing', r ->> 1, 'staff', now() + coalesce(r ->> 2, '1 day')::interval,
-       case when r ->> 3 is not null then jsonb_build_object('merged_at', now() + (r ->> 3)::interval) else '{}'::jsonb end
+       case when r ->> 3 is not null then pg_temp.mark('0f100000-0000-0000-0000-0000000000a1', now() + (r ->> 3)::interval) else '{}'::jsonb end
   from mx, jsonb_array_elements(mx.rows) with ordinality as e(r, n) order by mx.k, e.n;
 insert into got select k, pg_temp.web(k, 'Matrix ' || k, '+1555555' || (8900 + row_number() over (order by k))::text, mail, true) from mx;
 update got set v = v || jsonb_build_object('lead', (select s.customer_id from public.lead_submissions s where s.id = (v ->> 'submission_id')::uuid)) where k like 'x_';
@@ -1074,7 +1084,7 @@ select '0f100000-0000-0000-0000-0000000000a3', case when r ->> 0 = 'c' then gx.c
        case when r ->> 0 = 'p' then public.zella_digits(gx.phone)
             when r ->> 0 in ('t', 'm') then public.zella_digits('+1555555' || (8870 + (select count(*) from gx g2 where g2.k <= gx.k))::text) end,
        'call', case when r ->> 0 = 'm' then 'marketing' else 'transactional' end, r ->> 1, 'staff', '2026-12-06 12:00:00+00'::timestamptz + (r ->> 2)::interval,
-       case when r ->> 3 is not null then jsonb_build_object('merged_at', '2026-12-06 12:00:00+00'::timestamptz + (r ->> 3)::interval) else '{}'::jsonb end
+       case when r ->> 3 is not null then pg_temp.mark('0f100000-0000-0000-0000-0000000000a3', '2026-12-06 12:00:00+00'::timestamptz + (r ->> 3)::interval) else '{}'::jsonb end
   from gx, jsonb_array_elements(gx.rows) with ordinality as e(r, n) order by gx.k, e.n;
 -- yg: a marketing call opt-out recorded on the customer through the API (the server, as a STOP or a staff entry does)
 select public.zella_record_consent('0f100000-0000-0000-0000-0000000000a3', 'call', 'opted_out', 'staff', '0f100000-0000-0000-0000-0000000001e1', null, null, 'marketing', null, '{}'::jsonb);
@@ -1104,9 +1114,9 @@ select pg_temp.check((select string_agg(k || ':' || called, ',' order by k) from
 -- no customer holds these numbers
 insert into public.contact_consents (business_id, phone_digits, channel, purpose, status, source, recorded_at, evidence) values
   ('0f100000-0000-0000-0000-0000000000a1', public.zella_digits('+15555550985'), 'call', 'transactional', 'opted_out', 'staff', now() - interval '3 days', '{}'),
-  ('0f100000-0000-0000-0000-0000000000a1', public.zella_digits('+15555550985'), 'call', 'transactional', 'opted_in', 'staff', now() - interval '1 hour', jsonb_build_object('merged_at', now() - interval '2 hours')),
+  ('0f100000-0000-0000-0000-0000000000a1', public.zella_digits('+15555550985'), 'call', 'transactional', 'opted_in', 'staff', now() - interval '1 hour', pg_temp.mark('0f100000-0000-0000-0000-0000000000a1', now() - interval '2 hours')),
   ('0f100000-0000-0000-0000-0000000000a1', public.zella_digits('+15555550987'), 'call', 'transactional', 'opted_out', 'staff', now() - interval '3 days', '{}'),
-  ('0f100000-0000-0000-0000-0000000000a1', public.zella_digits('+15555550987'), 'call', 'transactional', 'opted_in', 'staff', now() - interval '1 hour', jsonb_build_object('merged_at', now() - interval '30 minutes')),
+  ('0f100000-0000-0000-0000-0000000000a1', public.zella_digits('+15555550987'), 'call', 'transactional', 'opted_in', 'staff', now() - interval '1 hour', pg_temp.mark('0f100000-0000-0000-0000-0000000000a1', now() - interval '30 minutes')),
   ('0f100000-0000-0000-0000-0000000000a1', public.zella_digits('+15555550989'), 'call', 'transactional', 'opted_out', 'staff', now() - interval '3 days', '{}'),
   ('0f100000-0000-0000-0000-0000000000a1', public.zella_digits('+15555550989'), 'call', 'transactional', 'opted_in', 'staff', now() + interval '30 days', '{}'),
   ('0f100000-0000-0000-0000-0000000000a1', public.zella_digits('+15555550991'), 'call', 'transactional', 'opted_in', 'staff', now() - interval '1 day', '{}'),
@@ -1117,6 +1127,14 @@ select pg_temp.check((select string_agg(n || ':' || public.zella_form_detail_blo
                         from unnest(array['+15555550985', '+15555550987', '+15555550989', '+15555550991', '+15555550993']) n)
                        = '+15555550985:true,+15555550987:false,+15555550989:true,+15555550991:true,+15555550993:false',
                      'zella_form_detail_blocked applies the rule on its own: an opt-in a merge brought in dated after it never counts, one dated before it does; a future-dated opt-in waits; an opt-out wins a tie; a later opt-in counts');
+-- a merge time the ledger doesn't confirm (forged, or written around #728's guard: a valid time and a merge_of naming
+-- no ledger merge) never counts: the opt-in is an ordinary row, so the later opt-in counts (#728's ruling)
+insert into public.contact_consents (business_id, phone_digits, channel, purpose, status, source, recorded_at, evidence) values
+  ('0f100000-0000-0000-0000-0000000000a1', public.zella_digits('+15555550959'), 'call', 'transactional', 'opted_out', 'staff', now() - interval '3 days', '{}'),
+  ('0f100000-0000-0000-0000-0000000000a1', public.zella_digits('+15555550959'), 'call', 'transactional', 'opted_in', 'staff', now() - interval '1 day',
+   jsonb_build_object('merged_at', now() - interval '2 days', 'merge_of', gen_random_uuid()));
+select pg_temp.check(public.zella_form_detail_blocked('0f100000-0000-0000-0000-0000000000a1', 'call', 'transactional', public.zella_digits('+15555550959'), null) = false,
+                     'a forged merge time (a valid time, no ledger merge) never counts: the later opt-in counts as an ordinary row');
 -- a bad merge time already stored (planted before #728's guard strips reserved evidence keys, or written around it)
 -- never breaks the form's readings (the tenant specialist's probe on #728; NN-8, SEC-13): every copy reads it through
 -- zella_evidence_time, NULL for a bad value, never an error, so the row counts as an ordinary row. Number only, then a

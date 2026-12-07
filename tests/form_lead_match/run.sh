@@ -32,7 +32,8 @@ err() { "${P[@]}" -d "$1" -f "$2" 2>&1 | sed -nE 's/^.*ERROR: +([A-Z_]+):.*/\1/p
 q() { "${P[@]}" -d "$1" -c "$2" 2>&1 | tail -1; }
 fp() { "${P[@]}" -d "$1" -f "$REPO/sql/live/fingerprint.sql" | md5sum; }
 behavior() { "${P[@]}" -d "$1" -f "$HERE/behavior.sql" 2>&1 | grep -E '^ALL PASSED$|FAILED|ERROR' | head -1; }
-fresh() { zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$1" || exit 1; made+=("$1"); "$REPO/tests/lib/build_live.sh" "$1" > /dev/null || { bad "build $1"; return 1; }; }
+fresh() { zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$1" || exit 1; made+=("$1"); "$REPO/tests/lib/build_live.sh" "$1" > /dev/null || { bad "build $1"; return 1; }
+  [ "$(err "$1" "$REPO/sql/zella_merge_ledger.sql")" = "" ] || { bad "apply sql/zella_merge_ledger.sql on $1"; return 1; }; }
 withkey() { [ "$(err "$1" "$CK")" = "" ] || { bad "apply sql/zella_contact_key.sql on $1"; return 1; }; }
 WEB="'public.zella_capture_web_lead(text,text,text,text,text,text,jsonb,boolean,text,text,text,text)'::regprocedure"
 META="'public.zella_meta_capture_lead(uuid,jsonb,text)'::regprocedure"

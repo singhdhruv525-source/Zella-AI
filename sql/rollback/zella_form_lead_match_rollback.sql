@@ -44,8 +44,8 @@ declare
     jsonb_build_array('public.zella_meta_capture_lead(uuid,jsonb,text)', 'aaa1ee963b439f35899042b924081109', '82fa32924455dc28216ebdf70ecf6f08'));
   news constant jsonb := jsonb_build_array(
     jsonb_build_array('public.zella_form_lead_review(uuid,text,text,text,text,text,text,jsonb,jsonb,boolean)', '138f1cd0b7959482e4ed23a4b6d128e1'),
-    jsonb_build_array('public.zella_form_consent_confirm_trg()', '33b9a5a4016ef55d0b9683c53e3e5612'),
-    jsonb_build_array('public.zella_form_detail_blocked(uuid,text,text,text,text)', '584913f9e7f552831a50c72cb81581af'),
+    jsonb_build_array('public.zella_form_consent_confirm_trg()', 'f548c944a80e63333b5d63f5079f0b8d'),
+    jsonb_build_array('public.zella_form_detail_blocked(uuid,text,text,text,text)', '175907b4df951c63cdbdf522488a4908'),
     jsonb_build_array('public.zella_form_recent_submission(uuid,text,text,text)', '062091b2df00128b15c4dc644da0cac1'),
     jsonb_build_array('public.zella_form_lead_release_keys(uuid,uuid,text[])', 'd849b769a2e97d516e24c389f8dfd012'),
     jsonb_build_array('public.zella_form_submission_lock(uuid,text,text)', 'bc0ce0919ec19a03bbf49518c430bee8'),
@@ -117,19 +117,6 @@ begin
   end if;
   if v_marked is not null then
     raise notice 'NEXT_STEP: drop these indexes with DROP INDEX CONCURRENTLY, one at a time (this file''s header): %', v_marked;
-  end if;
-end $$;
--- zella_evidence_time, the shared safe reader of a time in evidence (this file and #728's
--- sql/zella_consent_tie_opt_out.sql and sql/zella_consent_tie_callbacks.sql each create the same one): dropped once
--- no function uses it any more, so the rollback is exact in every order (another file still applied keeps it)
-do $$ begin
-  if to_regprocedure('public.zella_evidence_time(jsonb,text)') is null then return; end if;
-  if md5(pg_get_functiondef(to_regprocedure('public.zella_evidence_time(jsonb,text)'))) <> '4be8b3fa9720cedf95afbadd48ab86ee' then
-    raise exception 'ROLLBACK_DRIFT: zella_evidence_time is not the version these files made. Nothing was changed.';
-  end if;
-  if not exists (select 1 from pg_catalog.pg_proc p where p.oid <> 'public.zella_evidence_time(jsonb,text)'::regprocedure
-                   and p.prosrc like '%zella_evidence_time(%') then
-    drop function public.zella_evidence_time(jsonb, text);
   end if;
 end $$;
 commit;

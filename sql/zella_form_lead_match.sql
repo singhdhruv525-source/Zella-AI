@@ -94,32 +94,20 @@ do $$ begin
 end $$;
 select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
 
--- the one safe reader of a time in consent evidence or customer metadata (ARC-7; the tenant specialist's probe on #728:
--- NN-8, SEC-13, TEN-3). merged_at, merge_of, carried_by_merge, received_at and redirected_from_merged are reserved: only
--- the merge and the consent write guard write them, the guard strips them from any other insert. A value that is not
--- an ISO time with its offset (as jsonb writes a timestamptz) reads as NULL, never an error, so a bad stored value can
--- neither break a write nor a read. Immutable: with its offset given, the result does not depend on the time zone or
--- date style. Server only (every reader is security definer). The same function, md5-pinned, as #728's
--- sql/zella_consent_tie_opt_out.sql and sql/zella_consent_tie_callbacks.sql create (whichever goes first)
+-- sql/zella_merge_ledger.sql first (shared with #728, carried here byte for byte): zella_evidence_time, the merge ledger
+-- and zella_merge_marker_time, exactly that file's. Every copy of the consent rule below reads a row's merge time only
+-- through zella_merge_marker_time, so it counts only when the ledger confirms that merge (#728's ruling, ARC-7); with
+-- #726 alone the ledger is empty, so no merge time counts, which is right: no merge has stamped one
 do $$ begin
-  if to_regprocedure('public.zella_evidence_time(jsonb,text)') is not null
-     and md5(pg_get_functiondef(to_regprocedure('public.zella_evidence_time(jsonb,text)'))) <> '4be8b3fa9720cedf95afbadd48ab86ee' then
-    raise exception 'VERSION_MISMATCH: zella_evidence_time is not this file''s';
+  if to_regprocedure('public.zella_evidence_time(jsonb,text)') is null
+     or md5(pg_get_functiondef(to_regprocedure('public.zella_evidence_time(jsonb,text)'))) <> '4be8b3fa9720cedf95afbadd48ab86ee'
+     or to_regprocedure('public.zella_merge_marker_time(uuid,jsonb)') is null
+     or md5(pg_get_functiondef(to_regprocedure('public.zella_merge_marker_time(uuid,jsonb)'))) <> 'f4a0da9805b015bd84fa1830e4cd8f78'
+     or to_regclass('public.zella_customer_merges') is null then
+    raise exception 'VERSION_MISMATCH: apply sql/zella_merge_ledger.sql first';
   end if;
 end $$;
-create or replace function public.zella_evidence_time(p_evidence jsonb, p_key text) returns timestamptz
-language plpgsql immutable set search_path = '' as $f$
-declare v text;
-begin
-  if jsonb_typeof(p_evidence) is distinct from 'object' or jsonb_typeof(p_evidence -> p_key) is distinct from 'string' then return null; end if;
-  v := p_evidence ->> p_key;
-  if v !~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}[T ][0-9]{2}:[0-9]{2}:[0-9]{2}([.][0-9]{1,6})?(Z|[+-][0-9]{2}(:?[0-9]{2}(:?[0-9]{2})?)?)$' then return null; end if;
-  begin
-    return v::timestamptz;
-  exception when data_exception then return null;
-  end;
-end $f$;
-revoke all on function public.zella_evidence_time(jsonb, text) from public, anon, authenticated, service_role;
+
 
 -- production's customers table: wait at most 5 seconds for a lock on it, then stop, changing nothing (NN-4)
 set local lock_timeout = '5s';
@@ -314,7 +302,7 @@ begin
   if (to_regprocedure('public.zella_form_lead_review(uuid,text,text,text,text,text,text,jsonb,jsonb,boolean)') is not null
       and md5(pg_get_functiondef(to_regprocedure('public.zella_form_lead_review(uuid,text,text,text,text,text,text,jsonb,jsonb,boolean)'))) <> '138f1cd0b7959482e4ed23a4b6d128e1')
      or (to_regprocedure('public.zella_form_consent_confirm_trg()') is not null
-      and md5(pg_get_functiondef(to_regprocedure('public.zella_form_consent_confirm_trg()'))) <> '33b9a5a4016ef55d0b9683c53e3e5612')
+      and md5(pg_get_functiondef(to_regprocedure('public.zella_form_consent_confirm_trg()'))) <> 'f548c944a80e63333b5d63f5079f0b8d')
      or exists (select 1 from pg_trigger where tgrelid = 'public.duplicate_reviews'::regclass and tgname = 'zella_form_consent_confirm'
                   and pg_get_triggerdef(oid) <> 'CREATE TRIGGER zella_form_consent_confirm AFTER UPDATE OF status ON public.duplicate_reviews FOR EACH ROW EXECUTE FUNCTION zella_form_consent_confirm_trg()') then
     raise exception 'VERSION_MISMATCH: zella_form_lead_review or zella_form_consent_confirm is not this file''s';
@@ -332,7 +320,7 @@ begin
     raise exception 'VERSION_MISMATCH: zella_form_submission_lock is not this file''s';
   end if;
   if to_regprocedure('public.zella_form_detail_blocked(uuid,text,text,text,text)') is not null
-     and md5(pg_get_functiondef(to_regprocedure('public.zella_form_detail_blocked(uuid,text,text,text,text)'))) <> '584913f9e7f552831a50c72cb81581af' then
+     and md5(pg_get_functiondef(to_regprocedure('public.zella_form_detail_blocked(uuid,text,text,text,text)'))) <> '175907b4df951c63cdbdf522488a4908' then
     raise exception 'VERSION_MISMATCH: zella_form_detail_blocked is not this file''s';
   end if;
   if to_regprocedure('public.zella_form_not_called_note(text)') is not null
@@ -435,7 +423,7 @@ language sql stable security definer set search_path = '' as $f$
                       and ((p_digits is not null and k.phone_digits = p_digits)
                            or (p_email is not null and k.email_lower = p_email)
                            or k.customer_id in (select h.id from holders h))
-                      and (k.status = 'opted_out' or (k.recorded_at <= clock_timestamp() and not coalesce(k.recorded_at > public.zella_evidence_time(k.evidence, 'merged_at'), false)))   -- a future-dated opt-in waits for its time
+                      and (k.status = 'opted_out' or (k.recorded_at <= clock_timestamp() and not coalesce(k.recorded_at > public.zella_merge_marker_time(k.business_id, k.evidence), false)))   -- a future-dated opt-in waits for its time
                     order by k.recorded_at desc, (k.status = 'opted_out') desc limit 1), false)
 $f$;
 revoke all on function public.zella_form_detail_blocked(uuid, text, text, text, text) from public, anon, authenticated, service_role;
@@ -715,7 +703,7 @@ begin
            and (k.customer_id = t.id
                 or (public.zella_digits(t.phone) is not null and k.phone_digits = public.zella_digits(t.phone))
                 or (t.email is not null and k.email_lower = lower(t.email)))
-           and (k.status = 'opted_out' or (k.recorded_at <= clock_timestamp() and not coalesce(k.recorded_at > public.zella_evidence_time(k.evidence, 'merged_at'), false)))   -- a future-dated opt-in waits for its time
+           and (k.status = 'opted_out' or (k.recorded_at <= clock_timestamp() and not coalesce(k.recorded_at > public.zella_merge_marker_time(k.business_id, k.evidence), false)))   -- a future-dated opt-in waits for its time
          order by k.recorded_at desc, (k.status = 'opted_out') desc limit 1;
         if v_latest = 'opted_out' then v_why := 'opted_out'; end if;
       end if;
@@ -756,7 +744,7 @@ begin
                        and (k.customer_id = t.id
                             or (public.zella_digits(t.phone) is not null and k.phone_digits = public.zella_digits(t.phone))
                             or (t.email is not null and k.email_lower = lower(t.email)))
-                       and (k.status = 'opted_out' or (k.recorded_at <= clock_timestamp() and not coalesce(k.recorded_at > public.zella_evidence_time(k.evidence, 'merged_at'), false)))
+                       and (k.status = 'opted_out' or (k.recorded_at <= clock_timestamp() and not coalesce(k.recorded_at > public.zella_merge_marker_time(k.business_id, k.evidence), false)))
                      order by k.recorded_at desc, (k.status = 'opted_out') desc limit 1), false)
        -- both details the person typed, as every caller of zella_form_detail_blocked passes them: the phone may match the
        -- customer it was merged into while the email matches another who said don't call (CodeAnt P1 on #726). It reads

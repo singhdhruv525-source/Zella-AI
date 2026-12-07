@@ -1351,11 +1351,14 @@ be called, so we have not called them." (D-255). It needs the owner's approval
    `zella_consent_latest` with the same rule. Its callback gate reads the customer the same way (call, service). Whichever of #726 and #728 merges second replaces both copies with
    `zella_consent_latest` in a follow-up file (new md5s, tests rerun). Until then `tests/form_lead_match/behavior.sql`
    checks the copy against `zella_can_contact`, and against `zella_consent_latest` when #728's file is applied.
-   Every copy reads the merge time with the server-only `zella_evidence_time` (4be8b3fa9720cedf95afbadd48ab86ee; NULL
-   for a bad value, never an error), which this file creates, the same text #728's tie files create (md5-pinned; an
-   existing one that differs stops the file). So a bad stored `merged_at` (one a member or a form planted before #728's
-   guard strips reserved keys) never breaks a form's consent check or its callback gate (the tenant specialist's probe
-   on #728; NN-8, SEC-13). The rollback drops it only once no function uses it.
+   Every copy reads a row's merge time only through `zella_merge_marker_time` (f4a0da9805b015bd84fa1830e4cd8f78): it
+   counts only when the merge ledger `zella_customer_merges` confirms that merge (#728's ruling; ARC-7, NN-8). Both come
+   from `sql/zella_merge_ledger.sql`, shared byte for byte with #728 and applied first (this file refuses without it:
+   `VERSION_MISMATCH: apply sql/zella_merge_ledger.sql first`). With #726 alone the ledger is empty, so no merge time
+   counts, which is right: no merge has stamped one. A bad or forged stored `merged_at` never breaks a form's consent
+   check or its callback gate, and never makes an opt-in not count. The shared file's rollback comes last and refuses
+   while this file is applied (`HELPER_IN_USE`); both apply orders with #728, and the rollbacks in both orders, were run
+   on isolated copies and restore production's structure exactly (with the leads' concurrent index drops).
    The callback gate reads the typed phone's call consent rows only through `zella_form_detail_blocked` (service
    purpose; ARC-7): consent rows are purpose-scoped, so a marketing call consent row alone doesn't block the callback.
    The do-not flags are global by design (NN-8, fail safe): `zella_record_consent` sets `do_not_call` for any call

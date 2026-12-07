@@ -1429,9 +1429,9 @@ Sources:
   its own partial index on customers (`customers_form_lead_key_idx`, unique; `customers_form_lead_phone_key_idx`;
   `customers_form_lead_email_key_idx`; `SCL-1`, `DB-15`), never a scan of customers; on production they are prebuilt
   CONCURRENTLY as an owner-approved step before the file (`docs/admin/DEPLOY_ORDER.md`). Every copy of the consent
-  rule reads a merge time with the server-only `zella_evidence_time` (NULL for a bad value, never an error; the same
-  function #728's tie files create), so a bad stored `merged_at` can't break a form's consent check or its callback gate
-  (the tenant specialist's probe on #728; `NN-8`, `SEC-13`).
+  rule reads a merge time only through the server-only `zella_merge_marker_time` (`sql/zella_merge_ledger.sql`, shared
+  with #728): it counts only when the merge ledger confirms that merge, so a bad or forged stored `merged_at` neither
+  breaks a form's consent check or callback gate nor makes an opt-in not count (`NN-8`, `SEC-13`, `ARC-7`).
 
 ### 13.3 Outgoing call configuration (per business)
 
