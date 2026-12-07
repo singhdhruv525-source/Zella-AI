@@ -333,15 +333,21 @@ security() { # out [where]: the suite on copies of $WORK; the failing test names
              done)
   printf '%s' "$runner" > "$1.runner"
   while IFS= read -r l; do [ -n "$l" ] && fail "security suite on $2: the suite itself failed: ${l#FAIL }"; done <<< "$runner"
-  # a test whose database could not be copied or restored never ran: a failure of its own on every run, never a name in
-  # the failed list (failing on the base too, it would read as "already fails on production" and be ignored)
+  # a test whose database could not be copied or restored never ran: a harness error that fails the rehearsal with
+  # nothing compared (the tenant specialist's advisory on #284), never a name in the failed list (failing on the base
+  # too, it would read as "already fails on production"), and never a result
   local nr
   nr=$(grep -E '^FAIL (copy [^ ]+ for |restore for )' "$1" | sed -E 's/^FAIL (restore for |copy [^ ]+ for )([a-z0-9_]+).*/\2/' | sort -u)
   for t in $nr; do fail "security suite on $2: $t did not run (its database copy failed)"; done
-  if [ -n "$nr" ]; then grep -vxF -f <(printf '%s\n' $nr) "$1.failed" > "$1.failed.tmp"; mv "$1.failed.tmp" "$1.failed"; fi
+  if [ -n "$nr" ]; then
+    grep -vxF -f <(printf '%s\n' $nr) "$1.failed" > "$1.failed.tmp"; mv "$1.failed.tmp" "$1.failed"
+    echo "no result: the setup of $(echo $nr | sed 's/ /, /g') failed (copy or restore), a harness error; nothing is compared" > "$1.noresult"
+    fail "security suite on $2: $(cat "$1.noresult")"
+  fi
   # a suite refused part way (its guard, a name, the server) stopped before its last test, even after earlier PASS and
   # FAIL lines: its result is incomplete, a failure of its own, never a list of failures to compare (CodeAnt P1 on #284)
-  if grep -q '^REFUSED' "$1" && grep -q -E '^(PASS|FAIL) ' "$1"; then
+  if [ -f "$1.noresult" ]; then :   # reported above
+  elif grep -q '^REFUSED' "$1" && grep -q -E '^(PASS|FAIL) ' "$1"; then
     echo "refused part way: $(grep -m1 '^REFUSED' "$1"); the tests after it never ran" > "$1.noresult"
     fail "security suite on $2: $(cat "$1.noresult")"
   elif [ $rc -ne 0 ] && [ ! -s "$1.failed" ] && [ -z "$nr" ] && [ -z "$runner" ]; then
