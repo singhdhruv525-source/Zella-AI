@@ -36,32 +36,30 @@
 --   each: customers_form_lead_key_idx (unique, the idempotency key), customers_form_lead_phone_key_idx and
 --   customers_form_lead_email_key_idx (each typed detail's keyed hash), so zella_form_lead_release_keys finds every key
 --   through its own index. An index this file builds blocks writes to customers while it builds, so on production they
---   are prebuilt first, CONCURRENTLY (no write is blocked), as their own owner-approved step (NN-4), one statement at a
---   time, outside a transaction:
+--   are prebuilt first, CONCURRENTLY (no write is blocked), as their own owner-approved step (NN-4), in one psql
+--   session, one statement at a time, outside a transaction. For each index: note whether it is there, build it if
+--   not, and mark it as this change's (a comment) only if this step built it (one already there stays unmarked):
+--   select set_config('zella.prebuild_customers_form_lead_key_idx', coalesce(to_regclass('public.customers_form_lead_key_idx')::oid::text, 'absent'), false);
 --   create unique index concurrently if not exists customers_form_lead_key_idx on public.customers (business_id, ((metadata -> 'form_lead') ->> 'key')) where ((metadata -> 'form_lead') ? 'key');
---   comment on index public.customers_form_lead_key_idx is 'zella_form_lead_match';
+--   do $m$ begin if current_setting('zella.prebuild_customers_form_lead_key_idx', true) is null then raise exception 'PREBUILD_UNCHECKED: run the check before customers_form_lead_key_idx in this session first'; elsif current_setting('zella.prebuild_customers_form_lead_key_idx') <> 'absent' then raise notice 'customers_form_lead_key_idx was there before this step: not marked'; else comment on index public.customers_form_lead_key_idx is 'zella_form_lead_match'; end if; end $m$;
+--   select set_config('zella.prebuild_customers_form_lead_phone_key_idx', coalesce(to_regclass('public.customers_form_lead_phone_key_idx')::oid::text, 'absent'), false);
 --   create index concurrently if not exists customers_form_lead_phone_key_idx on public.customers (business_id, ((metadata -> 'form_lead') ->> 'phone_key')) where ((metadata -> 'form_lead') ? 'phone_key');
---   comment on index public.customers_form_lead_phone_key_idx is 'zella_form_lead_match';
+--   do $m$ begin if current_setting('zella.prebuild_customers_form_lead_phone_key_idx', true) is null then raise exception 'PREBUILD_UNCHECKED: run the check before customers_form_lead_phone_key_idx in this session first'; elsif current_setting('zella.prebuild_customers_form_lead_phone_key_idx') <> 'absent' then raise notice 'customers_form_lead_phone_key_idx was there before this step: not marked'; else comment on index public.customers_form_lead_phone_key_idx is 'zella_form_lead_match'; end if; end $m$;
+--   select set_config('zella.prebuild_customers_form_lead_email_key_idx', coalesce(to_regclass('public.customers_form_lead_email_key_idx')::oid::text, 'absent'), false);
 --   create index concurrently if not exists customers_form_lead_email_key_idx on public.customers (business_id, ((metadata -> 'form_lead') ->> 'email_key')) where ((metadata -> 'form_lead') ? 'email_key');
---   comment on index public.customers_form_lead_email_key_idx is 'zella_form_lead_match';
+--   do $m$ begin if current_setting('zella.prebuild_customers_form_lead_email_key_idx', true) is null then raise exception 'PREBUILD_UNCHECKED: run the check before customers_form_lead_email_key_idx in this session first'; elsif current_setting('zella.prebuild_customers_form_lead_email_key_idx') <> 'absent' then raise notice 'customers_form_lead_email_key_idx was there before this step: not marked'; else comment on index public.customers_form_lead_email_key_idx is 'zella_form_lead_match'; end if; end $m$;
 --   then check all three are valid (a failed concurrent build leaves an invalid index under the same name):
---   select indexrelid::regclass, indisvalid and indisready from pg_index where indexrelid::regclass::text like 'customers_form_lead_%';
+--   select indexrelid::regclass, indisvalid and indisready, obj_description(indexrelid, 'pg_class') from pg_index where indexrelid::regclass::text like 'customers_form_lead_%';
 --   This file reuses each one only if its definition is exactly this file's (VERSION_MISMATCH otherwise) and it is
---   valid (INDEX_INVALID otherwise: drop it concurrently and build it again). The comment marks it as this change's, so
---   the rollback drops it; an index with the same definition and no mark is reused and left in place by the rollback.
---   If the indexes were prebuilt but this file is not going to be applied (zella_form_lead_release_keys absent), drop
---   them the same way, one at a time:
+--   valid (INDEX_INVALID otherwise: drop it concurrently and build it again). One this file has to build itself
+--   blocks writes to customers while the file waits for its lock (at most 5 seconds) and then while it builds the
+--   index, until the file commits; the file marks it too. The rollback never drops an index: it refuses
+--   (INDEXES_PRESENT) while a marked one is there, and the owner removes them with DROP INDEX CONCURRENTLY first (its
+--   header). If the indexes were prebuilt but this file is not going to be applied (zella_form_lead_release_keys
+--   absent), drop the marked ones the same way, one at a time:
 --   drop index concurrently if exists public.customers_form_lead_key_idx;
 --   drop index concurrently if exists public.customers_form_lead_phone_key_idx;
 --   drop index concurrently if exists public.customers_form_lead_email_key_idx;
--- WHO CAN DO WHAT AFTER: unchanged; both capture functions stay service role only; the new functions are callable by
---   nobody but the database owner.
--- NEEDS: sql/zella_contact_key.sql first, exactly (the form leads' key helper, owner D-249, identical in #727), and its
---   vault secret 'zella_contact_hash_key' entered by the owner; before the helper, VERSION_MISMATCH naming it. With no
---   secret, every form lead gets a random token and is never deduplicated (fails safe).
--- KNOWN GAP (follow-up, owner): a form lead's keyed hashes are released when a later submission with the same details
---   comes after its 10-minute window, or when its review is merged or dismissed; with neither, they stay. No
---   database-scheduled purge touches leads, submissions or form data yet, so none is changed here.
 -- VERIFY: tests/form_lead_match/run.sh (isolated Postgres only).
 -- ROLLBACK: sql/rollback/zella_form_lead_match_rollback.sql (exact: both functions back from the archive, the trigger
 --   and the new functions dropped; leads, reviews and consents made meanwhile stay, they are the business's records).
@@ -267,10 +265,11 @@ begin
   end loop;
 end $$;
 
--- the three indexes: each one absent is built here, in this transaction (it blocks writes to customers while it builds;
--- the 5-second lock timeout above bounds only the wait for the lock), and marked as this change's with a comment, so
--- the rollback drops only indexes this file or the DEPLOY_ORDER prebuild step made. One already there (checked above:
--- exactly this definition, valid) is reused as it is
+-- the three indexes: each one absent is built here, in this transaction (it blocks writes to customers while it builds
+-- and until the file commits; the 5-second lock timeout above bounds only the wait for the lock), and marked as this
+-- change's with a comment, like the DEPLOY_ORDER prebuild step's, so the owner's concurrent drop step before the
+-- rollback knows which are this change's. One already there (checked above: exactly this definition, valid) is reused
+-- as it is
 do $$
 declare ix record;
 begin
