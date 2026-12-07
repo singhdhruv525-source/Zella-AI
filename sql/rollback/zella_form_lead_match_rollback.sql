@@ -8,8 +8,12 @@
 -- After it, a form with a phone or email on file writes onto that customer again (the gap that file closed).
 -- Refuses (ROLLBACK_DRIFT), changing nothing, unless every object it restores or drops is exactly that file's version
 -- (applied) or exactly what it found (already rolled back): the two capture functions and their archived originals,
--- the six new functions (definition, and no grant beyond their owner), the trigger (definition, enabled) and the leads' key index (definition). A missing,
--- drifted or mixed state is drift. After restoring it checks the result is exactly what the file found. Read committed only (ISOLATION_REQUIRED), under the zella_schema_change lock. Safe to
+-- the six new functions (definition, and no grant beyond their owner), the trigger (definition, enabled) and the leads'
+-- three indexes (key, phone key, email key). An index is dropped only when it is this change's: exactly its definition,
+-- valid, and marked by that file or the DEPLOY_ORDER prebuild step (comment 'zella_form_lead_match'); one with the same
+-- definition and no mark is someone else's and stays. A missing, drifted or mixed state is drift. Dropping an index
+-- takes a brief exclusive lock on customers: it waits at most 5 seconds for it (lock_timeout), then stops, changing
+-- nothing. After restoring it checks the result is exactly what the file found. Read committed only (ISOLATION_REQUIRED), under the zella_schema_change lock. Safe to
 -- run twice. Run with sql/rollback/run.sh, with the owner's approval.
 begin;
 do $$ begin
@@ -18,6 +22,7 @@ do $$ begin
   end if;
 end $$;
 select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
+set local lock_timeout = '5s';
 
 do $$
 declare
@@ -30,10 +35,13 @@ declare
     jsonb_build_array('public.zella_form_consent_confirm_trg()', 'e5f9c24ebaaf2fed5ef088a09fcdde21'),
     jsonb_build_array('public.zella_form_detail_blocked(uuid,text,text,text,text)', '8d02ffb2b32dcfb6abd1ecb35bbaaa86'),
     jsonb_build_array('public.zella_form_recent_submission(uuid,text,text,text)', '062091b2df00128b15c4dc644da0cac1'),
-    jsonb_build_array('public.zella_form_lead_release_keys(uuid,uuid,text[])', 'c79e3b4c3b4c00e8a2e333f2eedcffaf'),
+    jsonb_build_array('public.zella_form_lead_release_keys(uuid,uuid,text[])', 'd849b769a2e97d516e24c389f8dfd012'),
     jsonb_build_array('public.zella_form_submission_lock(uuid,text,text)', 'bc0ce0919ec19a03bbf49518c430bee8'));
-  keyidx constant text := 'CREATE UNIQUE INDEX customers_form_lead_key_idx ON public.customers USING btree (business_id, (((metadata -> ''form_lead''::text) ->> ''key''::text))) WHERE ((metadata -> ''form_lead''::text) ? ''key''::text)';
-  f jsonb; cur text; a record; st text[] := '{}';
+  idx constant jsonb := jsonb_build_array(
+    jsonb_build_array('customers_form_lead_key_idx', 'CREATE UNIQUE INDEX customers_form_lead_key_idx ON public.customers USING btree (business_id, (((metadata -> ''form_lead''::text) ->> ''key''::text))) WHERE ((metadata -> ''form_lead''::text) ? ''key''::text)'),
+    jsonb_build_array('customers_form_lead_phone_key_idx', 'CREATE INDEX customers_form_lead_phone_key_idx ON public.customers USING btree (business_id, (((metadata -> ''form_lead''::text) ->> ''phone_key''::text))) WHERE ((metadata -> ''form_lead''::text) ? ''phone_key''::text)'),
+    jsonb_build_array('customers_form_lead_email_key_idx', 'CREATE INDEX customers_form_lead_email_key_idx ON public.customers USING btree (business_id, (((metadata -> ''form_lead''::text) ->> ''email_key''::text))) WHERE ((metadata -> ''form_lead''::text) ? ''email_key''::text)'));
+  f jsonb; cur text; a record; st text[] := '{}'; v_ours text[] := '{}'; v_reg regclass;
 begin
   -- every object this rollback restores or drops must be either that file's version ('applied') or what it found
   -- ('original'); all applied: roll back; all original: already rolled back, nothing to do; drifted, missing or a mix:
@@ -57,10 +65,19 @@ begin
   end loop;
   st := st || case when not exists (select 1 from pg_trigger where tgrelid = 'public.duplicate_reviews'::regclass and tgname = 'zella_form_consent_confirm') then 'original:trigger'
                    when (select pg_get_triggerdef(oid) = trg and tgenabled = 'O' from pg_trigger where tgrelid = 'public.duplicate_reviews'::regclass and tgname = 'zella_form_consent_confirm') then 'applied:trigger'
-                   else 'drift:trigger' end
-           || case when to_regclass('public.customers_form_lead_key_idx') is null then 'original:key_index'
-                   when pg_get_indexdef(to_regclass('public.customers_form_lead_key_idx')) = keyidx then 'applied:key_index'
-                   else 'drift:key_index' end;
+                   else 'drift:trigger' end;
+  -- each index: absent ('original'), this change's (exact, valid, marked: 'applied', dropped below), the same
+  -- definition with no mark (someone else's: neither, it stays), or anything else (drift)
+  for f in select * from jsonb_array_elements(idx) loop
+    v_reg := to_regclass('public.' || (f ->> 0));
+    if v_reg is null then st := st || ('original:' || (f ->> 0));
+    elsif pg_get_indexdef(v_reg) = f ->> 1 and (select i.indisvalid and i.indisready from pg_index i where i.indexrelid = v_reg) then
+      if obj_description(v_reg, 'pg_class') is not distinct from 'zella_form_lead_match' then
+        st := st || ('applied:' || (f ->> 0)); v_ours := v_ours || (f ->> 0);
+      end if;
+    else st := st || ('drift:' || (f ->> 0));
+    end if;
+  end loop;
   if exists (select 1 from unnest(st) x where x like 'drift:%')
      or (exists (select 1 from unnest(st) x where x like 'applied:%') and exists (select 1 from unnest(st) x where x like 'original:%')) then
     raise exception 'ROLLBACK_DRIFT: the schema is neither what zella_form_lead_match.sql made nor what it found (%). Nothing was changed.', array_to_string(st, ', ');
@@ -78,7 +95,10 @@ begin
   execute 'drop function public.zella_form_recent_submission(uuid, text, text, text)';
   execute 'drop function public.zella_form_submission_lock(uuid, text, text)';
   execute 'drop function public.zella_form_lead_release_keys(uuid, uuid, text[])';
-  execute 'drop index public.customers_form_lead_key_idx';   -- the leads keep their key in metadata; only the index goes
+  -- the leads keep their keys in metadata; only this change's indexes go
+  for f in select * from jsonb_array_elements(to_jsonb(v_ours)) loop
+    execute format('drop index public.%I', f #>> '{}');
+  end loop;
   -- the result must be exactly what the file found; anything else undoes this whole rollback
   for f in select * from jsonb_array_elements(fns) loop
     if md5(pg_get_functiondef((f ->> 0)::regprocedure)) <> f ->> 1 then
@@ -87,7 +107,7 @@ begin
   end loop;
   if exists (select 1 from jsonb_array_elements(news) n where to_regprocedure(n ->> 0) is not null)
      or exists (select 1 from pg_trigger where tgrelid = 'public.duplicate_reviews'::regclass and tgname = 'zella_form_consent_confirm')
-     or to_regclass('public.customers_form_lead_key_idx') is not null then
+     or exists (select 1 from unnest(v_ours) n where to_regclass('public.' || n) is not null) then
     raise exception 'ROLLBACK_DRIFT: the result is not the structure the file found';
   end if;
 end $$;

@@ -4,6 +4,10 @@
 #   - the behavior file (behavior.sql) fails on production as it is (the finding is real) and passes after the file;
 #   - read committed only; applies twice; grants and owners of the two capture functions unchanged; the new functions
 #     callable by nobody but the database owner;
+#   - the key release uses an index for each keyed hash on 50,000 customers (no sequential scan);
+#   - the header's prebuild (CONCURRENTLY) and drop statements; the file reuses a prebuilt index, refuses another
+#     definition or an invalid one, and the rollback drops only this change's (marked) indexes; the 5-second lock
+#     timeout stops the file and the rollback while customers is busy, changing nothing;
 #   - two sessions submitting the same details at once make one lead (the second is a duplicate), on the website and
 #     Meta forms, also when they share only the phone or only the email, new or on file (one lead, one review); the
 #     same details in another business are not held up;
@@ -73,6 +77,34 @@ callers=$(q "$DB" "select string_agg(p.proname, ',' order by p.proname) from pg_
 [ "$callers" = "zella_capture_web_lead,zella_meta_capture_lead" ] \
   && [ "$(q "$DB" "select position('v_channel := case when p_channel in (''website'',''website_chat'') then p_channel else ''website'' end' in pg_get_functiondef('public.zella_capture_web_lead(text,text,text,text,text,text,jsonb,boolean,text,text,text,text)'::regprocedure)) > 0")" = t ] \
   && ok "only the website and Meta capture functions make form leads, the website one only as 'website' or 'website_chat'" || bad "form lead makers: $callers"
+
+# the key release on a business with 50,000 customers (backend review on #726; SCL-1, DB-15): each typed detail's keyed
+# hash is found through its own index (the key, phone key and email key indexes), never a sequential scan of
+# customers. The real function runs under auto_explain (its plan is printed as a notice); only leads past their
+# 10-minute window that hold one of the keys give them up
+X=0f200000-0000-0000-0000-0000000000f9
+q "$DB" "insert into public.businesses (id, name, timezone, is_active, onboarding_status) values ('$X', 'Scale', 'UTC', true, 'active');
+  insert into public.customers (business_id, first_name, status, created_at, metadata)
+  select '$X', 'Lead ' || g, 'active', now() - interval '1 hour',
+         case when g % 50 = 0 then jsonb_build_object('form_lead', jsonb_build_object('key', md5('k' || g), 'phone_key', md5('p' || g), 'email_key', md5('e' || g))) else '{}'::jsonb end
+    from generate_series(1, 50000) g;
+  update public.customers set created_at = now() where business_id = '$X' and metadata -> 'form_lead' ->> 'key' = md5('k150');
+  analyze public.customers" > /dev/null
+plan=$("${P[@]}" -d "$DB" 2>&1 <<SQL
+load 'auto_explain';
+set auto_explain.log_min_duration = 0;
+set auto_explain.log_nested_statements = on;
+set auto_explain.log_level = notice;
+select public.zella_form_lead_release_keys('$X', null, array[md5('k100'), md5('p200'), md5('e300'), md5('k150')]);
+SQL
+)
+released=$(q "$DB" "select string_agg(first_name, ',' order by first_name) from public.customers where business_id = '$X' and first_name in ('Lead 100', 'Lead 150', 'Lead 200', 'Lead 300', 'Lead 400') and not ((metadata -> 'form_lead') ? 'key')")
+if grep -q "customers_form_lead_key_idx" <<< "$plan" && grep -q "customers_form_lead_phone_key_idx" <<< "$plan" && grep -q "customers_form_lead_email_key_idx" <<< "$plan" \
+   && ! grep -q "Seq Scan on customers" <<< "$plan" && [ "$released" = "Lead 100,Lead 200,Lead 300" ]; then
+  ok "the key release on 50,000 customers uses the key, phone key and email key indexes (no sequential scan), releasing only the old leads holding a key"
+else bad "key release at scale: released=$released seq=$(grep -c 'Seq Scan on customers' <<< "$plan") indexes=$(grep -o 'customers_form_lead_[a-z_]*idx' <<< "$plan" | sort -u | tr '\n' ' ')"; fi
+q "$DB" "delete from public.customers where business_id = '$X'; delete from public.businesses where id = '$X'" > /dev/null
+[ "$(fp "$DB")" = "$after" ] || bad "the scale check's rows weren't cleaned up"
 
 # two sessions submitting the same matched details at once: one lead, the second a duplicate
 Z=0f200000-0000-0000-0000-0000000000
@@ -196,7 +228,8 @@ rb_drift "create table public.zz_flm_archive as select * from public.zella_funct
          "insert into public.zella_function_archive select * from public.zz_flm_archive where signature like 'public.zella_meta%'; drop table public.zz_flm_archive" "a missing archived original"
 
 rb_drift "drop index public.customers_form_lead_key_idx" \
-         "create unique index customers_form_lead_key_idx on public.customers (business_id, ((metadata -> 'form_lead') ->> 'key')) where ((metadata -> 'form_lead') ? 'key')" "a missing key index"
+         "create unique index customers_form_lead_key_idx on public.customers (business_id, ((metadata -> 'form_lead') ->> 'key')) where ((metadata -> 'form_lead') ? 'key');
+          comment on index public.customers_form_lead_key_idx is 'zella_form_lead_match'" "a missing key index"
 
 # the rollback: exact, twice; the finding is back; the file applies again
 [ "$(err "$DB" "$R")" = "" ] && [ "$(err "$DB" "$R")" = "" ] && [ "$(fp "$DB")" = "$before" ] && [ "$(q "$DB" "$acl")" = "$before_acl" ] \
@@ -225,5 +258,57 @@ for order in before after; do
     && ok "with #725 (and the files it comes after) applied $order this file, both apply and the behavior passes" || bad "#725 $order: [$e0] [$e1] [$e2] $(behavior "$V")"
   "${P[@]}" -d postgres -c "drop database if exists \"$V\" with (force)" > /dev/null
 done
+
+# the three indexes on production's customers (backend review on #726; NN-4, SCL-1, DB-15). The prebuild and drop
+# statements are read from the file's header, exactly as the owner runs them (one at a time, outside a transaction)
+hdr() { sed -nE "s/^--   ((create (unique )?index concurrently|comment on index|drop index concurrently) .*)$/\1/p" "$M" | grep -E "$1"; }
+runeach() { local line; while IFS= read -r line; do "${P[@]}" -d "$1" -c "$line" > /dev/null || return 1; done; }
+IDX="('customers_form_lead_key_idx', 'customers_form_lead_phone_key_idx', 'customers_form_lead_email_key_idx')"
+ours="select count(*) from pg_index i where i.indexrelid::regclass::text in $IDX and i.indisvalid and i.indisready and obj_description(i.indexrelid, 'pg_class') = 'zella_form_lead_match'"
+oids="select string_agg(indexrelid::text, ',' order by indexrelid::regclass::text) from pg_index where indexrelid::regclass::text in $IDX"
+[ "$(hdr '^(create|comment)' | wc -l)" = 6 ] && [ "$(hdr '^drop' | wc -l)" = 3 ] || bad "the file's header lacks the prebuild or drop statements"
+# prebuilt CONCURRENTLY, then the file: it reuses them (same indexes), and its rollback drops them (they carry the mark)
+V="${DB}_pre"; fresh "$V" && withkey "$V" && {
+  v0=$(fp "$V")
+  hdr '^(create|comment)' | runeach "$V" && [ "$(q "$V" "$ours")" = 3 ] && ok "the header's prebuild statements build the three indexes concurrently, valid and marked" || bad "prebuild: $(q "$V" "$ours")"
+  d=$(fp "$V")
+  [ "$(err "$V" "$R")" = "ROLLBACK_DRIFT" ] && [ "$(fp "$V")" = "$d" ] && ok "with only the prebuilt indexes, the rollback refuses (ROLLBACK_DRIFT), changing nothing" || bad "rollback after prebuild only: $(err "$V" "$R")"
+  o=$(q "$V" "$oids")
+  [ "$(err "$V" "$M")" = "" ] && [ "$(q "$V" "$oids")" = "$o" ] && [ "$(fp "$V")" = "$after" ] && ok "after the prebuild the file applies and reuses the three indexes as they are" || bad "apply after prebuild: $(err "$V" "$M")"
+  [ "$(err "$V" "$R")" = "" ] && [ "$(fp "$V")" = "$v0" ] && [ "$(q "$V" "select count(*) from pg_class where relname in $IDX")" = 0 ] \
+    && ok "the rollback drops the prebuilt indexes too (this change's mark), back to the structure before the prebuild" || bad "rollback after prebuild: $(err "$V" "$R")"
+  "${P[@]}" -d postgres -c "drop database if exists \"$V\" with (force)" > /dev/null; }
+# prebuilt but the file is not going to be applied: the header's drop statements remove them, concurrently
+V="${DB}_drop"; fresh "$V" && withkey "$V" && {
+  v0=$(fp "$V")
+  hdr '^(create|comment)' | runeach "$V" && hdr '^drop' | runeach "$V" && [ "$(fp "$V")" = "$v0" ] && [ "$(q "$V" "select count(*) from pg_class where relname in $IDX")" = 0 ] \
+    && ok "the header's drop statements remove the prebuilt indexes concurrently when the file is not applied" || bad "drop after prebuild"
+  # an index under this file's name with another definition stops the file; an invalid one too (a failed concurrent
+  # build); nothing changes
+  q "$V" "create index customers_form_lead_phone_key_idx on public.customers (business_id)" > /dev/null; d=$(fp "$V")
+  [ "$(err "$V" "$M")" = "VERSION_MISMATCH" ] && [ "$(fp "$V")" = "$d" ] && ok "an index under this file's name with another definition stops the file (VERSION_MISMATCH), changing nothing" || bad "other index definition: $(err "$V" "$M")"
+  q "$V" "drop index public.customers_form_lead_phone_key_idx; create index customers_form_lead_phone_key_idx on public.customers (business_id, ((metadata -> 'form_lead') ->> 'phone_key')) where ((metadata -> 'form_lead') ? 'phone_key');
+          update pg_index set indisvalid = false where indexrelid = 'public.customers_form_lead_phone_key_idx'::regclass" > /dev/null; d=$(fp "$V")
+  [ "$(err "$V" "$M")" = "INDEX_INVALID" ] && [ "$(fp "$V")" = "$d" ] && ok "an invalid index under this file's name (a failed concurrent build) stops the file (INDEX_INVALID), changing nothing" || bad "invalid index: $(err "$V" "$M")"
+  # the same definition with no mark is not this change's: the file reuses it and the rollback leaves it in place
+  q "$V" "update pg_index set indisvalid = true where indexrelid = 'public.customers_form_lead_phone_key_idx'::regclass" > /dev/null
+  [ "$(err "$V" "$M")" = "" ] && [ -z "$(q "$V" "select obj_description('public.customers_form_lead_phone_key_idx'::regclass, 'pg_class')")" ] \
+    && [ "$(err "$V" "$R")" = "" ] && [ "$(q "$V" "select count(*) from pg_class where relname in $IDX")" = 1 ] && [ -n "$(q "$V" "select to_regclass('public.customers_form_lead_phone_key_idx')")" ] \
+    && ok "an unmarked index with this file's definition is reused, and the rollback leaves it in place (it drops only this change's)" || bad "unmarked index: $(err "$V" "$M") $(err "$V" "$R")"
+  "${P[@]}" -d postgres -c "drop database if exists \"$V\" with (force)" > /dev/null; }
+# lock_timeout 5s: while a session holds a lock on customers, the file and the rollback stop after about 5 seconds,
+# changing nothing
+V="${DB}_lt"; fresh "$V" && withkey "$V" && {
+  d=$(fp "$V")
+  ( "${P[@]}" -d "$V" -c "begin" -c "lock table public.customers in row exclusive mode" -c "select pg_sleep(9)" -c "commit" > /dev/null 2>&1 ) &
+  sleep 0.5; t0=$(date +%s); out=$("${P[@]}" -d "$V" -f "$M" 2>&1); t1=$(date +%s); wait
+  grep -q "lock timeout" <<< "$out" && [ $((t1 - t0)) -le 8 ] && [ "$(fp "$V")" = "$d" ] \
+    && ok "while a session holds customers, the file stops on its 5-second lock timeout ($((t1 - t0)) s), changing nothing" || bad "file lock timeout: $((t1 - t0)) s $(grep -m1 ERROR <<< "$out")"
+  [ "$(err "$V" "$M")" = "" ] || bad "apply after the lock timeout"; d=$(fp "$V")
+  ( "${P[@]}" -d "$V" -c "begin" -c "select count(*) from public.customers" -c "select pg_sleep(9)" -c "commit" > /dev/null 2>&1 ) &
+  sleep 0.5; t0=$(date +%s); out=$("${P[@]}" -d "$V" -f "$R" 2>&1); t1=$(date +%s); wait
+  grep -q "lock timeout" <<< "$out" && [ $((t1 - t0)) -le 8 ] && [ "$(fp "$V")" = "$d" ] \
+    && ok "while a session reads customers, the rollback stops on its 5-second lock timeout ($((t1 - t0)) s), changing nothing" || bad "rollback lock timeout: $((t1 - t0)) s $(grep -m1 ERROR <<< "$out")"
+  "${P[@]}" -d postgres -c "drop database if exists \"$V\" with (force)" > /dev/null; }
 
 echo "$passes passed, $fails failed"; [ "$fails" = 0 ]

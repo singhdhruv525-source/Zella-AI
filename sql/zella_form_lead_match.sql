@@ -30,7 +30,30 @@
 -- VERSION GUARD (DB-3; main's versions only, conduct 20): zella_capture_web_lead production's (9135680d), zella_meta_
 --   capture_lead production's (aaa1ee96), each edited by exact text and checked against its result; the new function and
 --   trigger absent or this file's. Anything else: VERSION_MISMATCH, nothing changes. Originals in zella_function_archive.
--- LOCK: read committed only (ISOLATION_REQUIRED), then the zella_schema_change lock. Safe to run twice (DB-2).
+-- LOCK: read committed only (ISOLATION_REQUIRED), then the zella_schema_change lock, then lock_timeout 5s: it waits at
+--   most 5 seconds for any lock (customers included), then stops, changing nothing. Safe to run twice (DB-2).
+-- INDEXES (backend review on #726; SCL-1, DB-15): three partial indexes on customers, only form leads holding the key in
+--   each: customers_form_lead_key_idx (unique, the idempotency key), customers_form_lead_phone_key_idx and
+--   customers_form_lead_email_key_idx (each typed detail's keyed hash), so zella_form_lead_release_keys finds every key
+--   through its own index. An index this file builds blocks writes to customers while it builds, so on production they
+--   are prebuilt first, CONCURRENTLY (no write is blocked), as their own owner-approved step (NN-4), one statement at a
+--   time, outside a transaction:
+--   create unique index concurrently if not exists customers_form_lead_key_idx on public.customers (business_id, ((metadata -> 'form_lead') ->> 'key')) where ((metadata -> 'form_lead') ? 'key');
+--   comment on index public.customers_form_lead_key_idx is 'zella_form_lead_match';
+--   create index concurrently if not exists customers_form_lead_phone_key_idx on public.customers (business_id, ((metadata -> 'form_lead') ->> 'phone_key')) where ((metadata -> 'form_lead') ? 'phone_key');
+--   comment on index public.customers_form_lead_phone_key_idx is 'zella_form_lead_match';
+--   create index concurrently if not exists customers_form_lead_email_key_idx on public.customers (business_id, ((metadata -> 'form_lead') ->> 'email_key')) where ((metadata -> 'form_lead') ? 'email_key');
+--   comment on index public.customers_form_lead_email_key_idx is 'zella_form_lead_match';
+--   then check all three are valid (a failed concurrent build leaves an invalid index under the same name):
+--   select indexrelid::regclass, indisvalid and indisready from pg_index where indexrelid::regclass::text like 'customers_form_lead_%';
+--   This file reuses each one only if its definition is exactly this file's (VERSION_MISMATCH otherwise) and it is
+--   valid (INDEX_INVALID otherwise: drop it concurrently and build it again). The comment marks it as this change's, so
+--   the rollback drops it; an index with the same definition and no mark is reused and left in place by the rollback.
+--   If the indexes were prebuilt but this file is not going to be applied (zella_form_lead_release_keys absent), drop
+--   them the same way, one at a time:
+--   drop index concurrently if exists public.customers_form_lead_key_idx;
+--   drop index concurrently if exists public.customers_form_lead_phone_key_idx;
+--   drop index concurrently if exists public.customers_form_lead_email_key_idx;
 -- WHO CAN DO WHAT AFTER: unchanged; both capture functions stay service role only; the new functions are callable by
 --   nobody but the database owner.
 -- NEEDS: sql/zella_contact_key.sql first, exactly (the form leads' key helper, owner D-249, identical in #727), and its
@@ -49,6 +72,8 @@ do $$ begin
   end if;
 end $$;
 select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
+-- production's customers table: wait at most 5 seconds for a lock on it, then stop, changing nothing (NN-4)
+set local lock_timeout = '5s';
 
 create temp table zella_form_lead_versions (sig text primary key, froms text[] not null, tos text[] not null, edits jsonb not null) on commit drop;
 insert into zella_form_lead_versions values
@@ -161,8 +186,24 @@ begin$x0$),
      where id = v_cust and business_id = e.business_id;
   elsif v_review is null then   -- a lead under review: staff were told by zella_form_lead_review$y3$)));
 
+-- the form leads' indexes on customers (DB-8, DB-15, SCL-1): the idempotency key (unique per business), and one per
+-- typed detail's keyed hash, so zella_form_lead_release_keys finds each key through its own index, never a scan of
+-- customers. Partial: only form leads holding that key are in each. name, the exact definition Postgres prints, and
+-- the statement that builds it here when it is absent (the DEPLOY_ORDER prebuild step runs the same with CONCURRENTLY)
+create temp table zella_form_lead_indexes (name text primary key, def text not null, ddl text not null) on commit drop;
+insert into zella_form_lead_indexes values
+  ('customers_form_lead_key_idx',
+   'CREATE UNIQUE INDEX customers_form_lead_key_idx ON public.customers USING btree (business_id, (((metadata -> ''form_lead''::text) ->> ''key''::text))) WHERE ((metadata -> ''form_lead''::text) ? ''key''::text)',
+   $i$create unique index customers_form_lead_key_idx on public.customers (business_id, ((metadata -> 'form_lead') ->> 'key')) where ((metadata -> 'form_lead') ? 'key')$i$),
+  ('customers_form_lead_phone_key_idx',
+   'CREATE INDEX customers_form_lead_phone_key_idx ON public.customers USING btree (business_id, (((metadata -> ''form_lead''::text) ->> ''phone_key''::text))) WHERE ((metadata -> ''form_lead''::text) ? ''phone_key''::text)',
+   $i$create index customers_form_lead_phone_key_idx on public.customers (business_id, ((metadata -> 'form_lead') ->> 'phone_key')) where ((metadata -> 'form_lead') ? 'phone_key')$i$),
+  ('customers_form_lead_email_key_idx',
+   'CREATE INDEX customers_form_lead_email_key_idx ON public.customers USING btree (business_id, (((metadata -> ''form_lead''::text) ->> ''email_key''::text))) WHERE ((metadata -> ''form_lead''::text) ? ''email_key''::text)',
+   $i$create index customers_form_lead_email_key_idx on public.customers (business_id, ((metadata -> 'form_lead') ->> 'email_key')) where ((metadata -> 'form_lead') ? 'email_key')$i$);
+
 do $$
-declare r record; d text;
+declare r record; d text; ix record;
 begin
   if to_regclass('public.zella_function_archive') is null or to_regprocedure('public.zella_record_consent(uuid,text,text,text,uuid,text,text,text,text,jsonb)') is null
      or to_regprocedure('public.zella_create_task(uuid,uuid,text,text,text,text,timestamp with time zone,uuid,text,uuid)') is null
@@ -201,7 +242,7 @@ begin
     raise exception 'VERSION_MISMATCH: zella_form_recent_submission is not this file''s';
   end if;
   if to_regprocedure('public.zella_form_lead_release_keys(uuid,uuid,text[])') is not null
-     and md5(pg_get_functiondef(to_regprocedure('public.zella_form_lead_release_keys(uuid,uuid,text[])'))) <> 'c79e3b4c3b4c00e8a2e333f2eedcffaf' then
+     and md5(pg_get_functiondef(to_regprocedure('public.zella_form_lead_release_keys(uuid,uuid,text[])'))) <> 'd849b769a2e97d516e24c389f8dfd012' then
     raise exception 'VERSION_MISMATCH: zella_form_lead_release_keys is not this file''s';
   end if;
   if to_regprocedure('public.zella_form_submission_lock(uuid,text,text)') is not null
@@ -212,15 +253,34 @@ begin
      and md5(pg_get_functiondef(to_regprocedure('public.zella_form_detail_blocked(uuid,text,text,text,text)'))) <> '8d02ffb2b32dcfb6abd1ecb35bbaaa86' then
     raise exception 'VERSION_MISMATCH: zella_form_detail_blocked is not this file''s';
   end if;
-  if to_regclass('public.customers_form_lead_key_idx') is not null
-     and pg_get_indexdef(to_regclass('public.customers_form_lead_key_idx')) <> 'CREATE UNIQUE INDEX customers_form_lead_key_idx ON public.customers USING btree (business_id, (((metadata -> ''form_lead''::text) ->> ''key''::text))) WHERE ((metadata -> ''form_lead''::text) ? ''key''::text)' then
-    raise exception 'VERSION_MISMATCH: customers_form_lead_key_idx is not this file''s index';
-  end if;
+  -- the form leads' three indexes: absent, or exactly this file's definition and valid (one prebuilt CONCURRENTLY by
+  -- the owner-approved step in docs/admin/DEPLOY_ORDER.md is reused; a failed concurrent build leaves an invalid one)
+  for ix in select * from zella_form_lead_indexes order by name loop
+    if to_regclass('public.' || ix.name) is not null then
+      if pg_get_indexdef(to_regclass('public.' || ix.name)) <> ix.def then
+        raise exception 'VERSION_MISMATCH: % is not this file''s index', ix.name;
+      end if;
+      if not (select i.indisvalid and i.indisready from pg_index i where i.indexrelid = to_regclass('public.' || ix.name)) then
+        raise exception 'INDEX_INVALID: % is not valid (a failed concurrent build): drop it concurrently and build it again (docs/admin/DEPLOY_ORDER.md). Nothing was changed.', ix.name;
+      end if;
+    end if;
+  end loop;
 end $$;
 
--- the form leads' idempotency key: unique per business among form leads (DB-8); only rows holding a key are in it
-create unique index if not exists customers_form_lead_key_idx on public.customers (business_id, ((metadata -> 'form_lead') ->> 'key'))
-  where ((metadata -> 'form_lead') ? 'key');
+-- the three indexes: each one absent is built here, in this transaction (it blocks writes to customers while it builds;
+-- the 5-second lock timeout above bounds only the wait for the lock), and marked as this change's with a comment, so
+-- the rollback drops only indexes this file or the DEPLOY_ORDER prebuild step made. One already there (checked above:
+-- exactly this definition, valid) is reused as it is
+do $$
+declare ix record;
+begin
+  for ix in select * from zella_form_lead_indexes order by name loop
+    if to_regclass('public.' || ix.name) is null then
+      execute ix.ddl;
+      execute format('comment on index public.%I is %L', ix.name, 'zella_form_lead_match');
+    end if;
+  end loop;
+end $$;
 
 -- a form submission repeating one accepted in the last 10 minutes, in this business, for this kind of form, with the
 -- same phone or email: a retry. One rule for the website and Meta forms, run before any customer match, inside the
@@ -301,12 +361,31 @@ revoke all on function public.zella_form_detail_blocked(uuid, text, text, text, 
 create or replace function public.zella_form_lead_release_keys(p_business_id uuid, p_lead uuid, p_keys text[])
 returns void
 language sql volatile security definer set search_path = '' as $f$
+  -- each key is looked up through its own index (customers_form_lead_key_idx, _phone_key_idx, _email_key_idx; SCL-1,
+  -- DB-15): one branch per key, each naming its index's condition, never one scan with the keys ORed together. The
+  -- leads found are locked in id order, so two releases at once never deadlock, then their keys are removed
+  with hit as (
+    select p_lead as id where p_lead is not null
+    union
+    select x.id from public.customers x
+     where p_lead is null and x.business_id = p_business_id and (x.metadata -> 'form_lead') ? 'key'
+       and (x.metadata -> 'form_lead') ->> 'key' = any (p_keys) and x.created_at <= now() - interval '10 minutes'
+    union
+    select x.id from public.customers x
+     where p_lead is null and x.business_id = p_business_id and (x.metadata -> 'form_lead') ? 'phone_key'
+       and (x.metadata -> 'form_lead') ->> 'phone_key' = any (p_keys) and x.created_at <= now() - interval '10 minutes'
+    union
+    select x.id from public.customers x
+     where p_lead is null and x.business_id = p_business_id and (x.metadata -> 'form_lead') ? 'email_key'
+       and (x.metadata -> 'form_lead') ->> 'email_key' = any (p_keys) and x.created_at <= now() - interval '10 minutes'
+  ), locked as (
+    select c.id from public.customers c join hit h on h.id = c.id
+     where c.business_id = p_business_id and (c.metadata -> 'form_lead') ?| array['key', 'phone_key', 'email_key']
+     order by c.id for update of c
+  )
   update public.customers c set metadata = jsonb_set(c.metadata, '{form_lead}', (c.metadata -> 'form_lead') - 'key' - 'phone_key' - 'email_key')
-   where c.business_id = p_business_id and (c.metadata -> 'form_lead') ?| array['key', 'phone_key', 'email_key']
-     and ((p_lead is not null and c.id = p_lead)
-          or (p_lead is null and c.created_at <= now() - interval '10 minutes'
-              and ((c.metadata -> 'form_lead') ->> 'key' = any (p_keys) or (c.metadata -> 'form_lead') ->> 'phone_key' = any (p_keys)
-                   or (c.metadata -> 'form_lead') ->> 'email_key' = any (p_keys))));
+    from locked l
+   where c.id = l.id and c.business_id = p_business_id and (c.metadata -> 'form_lead') ?| array['key', 'phone_key', 'email_key'];
 $f$;
 revoke all on function public.zella_form_lead_release_keys(uuid, uuid, text[]) from public, anon, authenticated, service_role;
 
