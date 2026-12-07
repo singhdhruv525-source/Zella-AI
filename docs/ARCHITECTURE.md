@@ -3837,6 +3837,14 @@ The full log, with every decision from D-1, is `docs/DECISIONS.md`.
 | D-216 | While paused, the owner's billing page shows the plans; the owner chooses one and pays, and service resumes on the chosen plan (the Pay to resume checkout, D-217; the other way back is D-153). | §17, `BIL-8` |
 | D-217 | A paused business resumes through a prepaid checkout on its billing page, not by paying an invoice: Core, Nova, Apex and Custom plus add-ons, with a running total; paying resumes service at once on the chosen plan, a downgrade included (an exception to D-160 while paused); payment emails link straight to the billing page; a standalone pack purchase stays refused (D-210). Updates D-210 and D-216; designed by payments lead 2 as its own pull request after the payment-stop series. | §17, `BIL-6`, `BIL-8` |
 | D-218 | With automatic payment off (and not paused), from 7 days before renewal the billing page offers the same prepaid checkout as D-217 and Zella Voice emails a link to it; paying before the renewal date keeps service running on the chosen plan. There is no separate plan bill. Updates D-138; changes D-137, D-143, D-144 and D-214. | §17, `BIL-6` |
+
+### 23.1h Decided by the owner (6 and 7 Dec 2026)
+
+D-219 to D-248 were decided on 6 Dec 2026, D-249 to D-253 on 7 Dec 2026. The full text of each is in
+`docs/DECISIONS.md`.
+
+| ID | Decision | Applied in |
+|---|---|---|
 | D-219 | When the owner pays to resume, the earlier failed charge is cancelled in the same step, so nobody is ever charged twice. | §17, `BIL-3` |
 | D-220 | A bill marked uncollectible comes back through the same Pay to resume checkout, with Contact support as a link; Stripe is set never to mark bills uncollectible (they stay past due). Updates D-202. | §17, `BIL-6` |
 | D-221 | No sidebar; all navigation on top: the CRM too, after MA6 (REQ-ADM-23) did it for the admin (reconfirmed 6 Dec 2026). Clarified by D-226: no second sidebar inside pages; each app keeps its main menu. | §18, `UX-15` |
@@ -3853,13 +3861,6 @@ The full log, with every decision from D-1, is `docs/DECISIONS.md`.
 | D-232 | Late details for a customer who has already been erased are thrown away automatically; nothing comes back (refines D-139; #690, #696). | §20, `PRV-5` |
 | D-233 | Applied unless the owner objects: Zella Voice never keeps the port-out PIN readable; it emails the business owner the steps and the owner gives the PIN to the new carrier (refines D-98; #280). | §10.10, `COM-11` |
 | D-234 | Applied unless the owner objects: after a number move is stopped, consent for a new move counts only if given after the stop (refines D-93; #273). | §18.5a, `COM-11` |
-
-### 23.1h Decided by the owner (6 and 7 Dec 2026)
-
-The full text of each is in `docs/DECISIONS.md`.
-
-| ID | Decision | Applied in |
-|---|---|---|
 | D-235 | Two customers sharing one phone each get their own callback (#725). | §6.7 callbacks, `TEN-5` |
 | D-236 | An unknown caller's messages and callbacks merge only when the same caller ID shows them (#725). | §6.7 callbacks, `TEN-4` |
 | D-237 | A website or Meta lead form matching an existing customer by typed phone or email makes a new lead and a duplicate review; consent only on the new lead (#726). | §13.2, `COM-14` |

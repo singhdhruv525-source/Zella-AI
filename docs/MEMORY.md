@@ -560,7 +560,7 @@ most often needed:
   `sql/zella_erase_customer_lost_reason.sql`, stacked on PR #680, not applied. The same file makes `zella_set_lead_stage`
   refuse an erased customer (`CUSTOMER_ERASED`, found by review), so marking it lost again can't write a new reason
   back. Other free text erasure still leaves (listed in that pull request) waits for the owner's answer.
-- **5 to 6 Dec 2026, D-164 to D-234 (`docs/DECISIONS.md`, `docs/ARCHITECTURE.md` §23.1g):** the design rule is the current
+- **5 to 6 Dec 2026, D-164 to D-234 (`docs/DECISIONS.md`, `docs/ARCHITECTURE.md` §23.1g for 5 Dec, §23.1h for 6 Dec):** the design rule is the current
   `docs/DESIGN_SYSTEM.md` and mock-ups use the app's real components and shell; the CRM is designed per industry,
   approved as 28 mock-ups, after the admin dashboard; callbacks can't link to another business's call (composite
   key plus a writer check, built in #710, not applied); tenant isolation in every request, automation, job and webhook, tested
