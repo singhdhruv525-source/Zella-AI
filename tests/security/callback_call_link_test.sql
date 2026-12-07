@@ -54,9 +54,12 @@ begin
   v_b := public.zella_create_callback('cf000000-0000-0000-0000-00000000000b', '+15555550103', 'requested', 'normal', 'B with its own call',
     null, null, 'cf000000-0000-0000-0000-0000000000b1', null, 'system', null);
   assert (select call_id from public.callbacks where id = v_b) = 'cf000000-0000-0000-0000-0000000000b1', 'B''s callback keeps B''s call';
-  -- the upsert branch: a second request for B's open callback with no call reuses it and keeps B's call
+  -- the upsert branch: a second request for B's open callback with no call reuses it and keeps B's call. It comes from
+  -- staff: since #725 (sql/zella_callback_customer.sql, applied 7 Dec 2026, owner's answers of 6 Dec 2026) a request
+  -- with no call that staff didn't enter stays a callback of its own, while a number staff typed in still merges, so this
+  -- reaches the upsert branch before and after #725
   v_again := public.zella_create_callback('cf000000-0000-0000-0000-00000000000b', '+15555550103', 'requested', 'normal', null,
-    null, null, null, null, 'system', null);
+    null, null, null, null, 'staff', null);
   assert v_again = v_b and (select call_id from public.callbacks where id = v_b) = 'cf000000-0000-0000-0000-0000000000b1',
     'the reused open callback keeps its call';
 end $$;
