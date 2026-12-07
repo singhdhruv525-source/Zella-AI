@@ -9,7 +9,8 @@
 #     production's structure exactly, twice; the file applies again;
 #   - every version it accepts (main's only, conduct 20): on sql/zella_contact_window.sql, sql/zella_tool_policy_shared.sql
 #     (on production and on contact_window) and sql/zella_emergency_alert_email.sql the file applies and the behavior
-#     passes; each of those files coming after it refuses (VERSION_MISMATCH) and changes nothing.
+#     passes; contact window and the emergency alert email coming after it refuse (VERSION_MISMATCH) and change
+#     nothing, while tool policy, rebuilt on top of it (owner decision D-258), applies after it and the fix stays.
 #   ZTEST_DB (default zcb_cust_$$) and ZPG_TEMPLATE (default zlive) choose the names; every database made here is dropped.
 set -u
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"; HERE="$REPO/tests/callback_customer"
@@ -381,7 +382,8 @@ V="${DB}_se"; fresh "$V" bare && {
   [ -z "$r" ] && [ "$vw" = "NOT_ALLOWED,NOT_ALLOWED" ] && [ "$(behavior "$V")" = "ALL PASSED" ] \
     && ok "main's viewer fix (zella_callback_scheduling_edit.sql) applies after this file; viewers are refused on both callback functions" || bad "scheduling_edit after: chain [$r] viewer [$vw]"
   "${P[@]}" -d postgres -c "drop database if exists \"$V\" with (force)" > /dev/null; }
-# the other order: each of those files coming after this one refuses and changes nothing
+# the other order: contact window and the emergency alert email coming after this one refuse and change nothing; tool
+# policy, rebuilt on top of this file (D-258), applies and keeps the fix
 for f in zella_contact_window zella_tool_policy_shared zella_emergency_alert_email; do
   n=$((n + 1)); V="${DB}_v$n"; fresh "$V" se || continue
   pre=(); [ $f = zella_contact_window ] && for x in $CWPRE; do pre+=("$(s $x)"); done
@@ -390,8 +392,15 @@ for f in zella_contact_window zella_tool_policy_shared zella_emergency_alert_ema
   r=$(chain "$V" "${pre[@]}" "$M"); [ -z "$r" ] || bad "order check for $f: $r"
   snap=$(fp "$V")
   e=$(err "$V" "$(s $f)")
+  if [ $f = zella_tool_policy_shared ]; then   # rebuilt on top of this file (owner decision D-258): applies, and the fix stays
+    two=$(q "$V" "select left(md5(pg_get_functiondef('public.zella_ai_voice(text,uuid,text,jsonb)'::regprocedure)), 8) || '/' ||
+                         left(md5(pg_get_functiondef('public.zella_create_callback(uuid,text,text,text,text,timestamp with time zone,uuid,uuid,uuid,text,text)'::regprocedure)), 8)")
+    [ -z "$e" ] && [ "$two" = 45d405b3/9285ad0b ] && [ "$(behavior "$V")" = "ALL PASSED" ] \
+      && ok "$f after this file applies (D-258): zella_ai_voice 45d405b3 and zella_create_callback 9285ad0b, the same as this file on $f's, and the fix stays" || bad "$f after this file: [$e] $two"
+  else
   [ "$e" = "VERSION_MISMATCH" ] && [ "$(fp "$V")" = "$snap" ] && [ "$(behavior "$V")" = "ALL PASSED" ] \
     && ok "$f after this file refuses (VERSION_MISMATCH) and the fix stays" || bad "$f after this file: [$e]"
+  fi
   "${P[@]}" -d postgres -c "drop database if exists \"$V\" with (force)" > /dev/null
 done
 

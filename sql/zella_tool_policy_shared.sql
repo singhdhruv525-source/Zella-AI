@@ -40,6 +40,12 @@
 --      ('connected', 'failed') instead of writing 'attempted' over it.
 -- VERSION GUARD (DB-3): every changed function must be a version this file was written for (md5s below) or this
 -- file's; the helper absent or this file's. Otherwise VERSION_MISMATCH and nothing changes. All are archived first.
+-- Owner decision D-258 (7 Dec 2026): production now has #678 (sql/zella_message_caller_match.sql) and #725
+-- (sql/zella_callback_customer.sql), so zella_ai_voice may be cf2dacc9 and zella_create_callback da0bf254 (or 3a3e563f,
+-- #725's on contact window's). Exact pairs: each becomes exactly what #678 and #725 make of this file's own versions
+-- (zella_ai_voice 45d405b3; zella_create_callback 9285ad0b, 8786da22, the md5s #725 lists), checked after the edit, so
+-- the caller match, the emergency's caller ID customer and the callback key stay. Their rollbacks refuse while this
+-- file sits on top.
 -- SAFE TO RUN TWICE (DB-2). WHO CAN DO WHAT AFTER: unchanged; server only (the voice webhooks and the Brain).
 -- VERIFY: select public.zella_tool_refusal(<business>, 'report_emergency');  -- null for every business
 -- TESTS: tests/tool_policy_shared/run.sh (isolated local test database only).
@@ -50,18 +56,26 @@
 begin;
 
 do $$
-declare f record; h text;
+declare f record; h text; i integer;
 begin
   if to_regclass('public.zella_function_archive') is null or to_regprocedure('public.zella_setup_disabled_tools(uuid)') is null
      or to_regprocedure('public.zella_capability_on(uuid,text)') is null then
     raise exception 'VERSION_MISMATCH: something this file needs is missing';
   end if;
+  -- exact pairs (owner decision D-258, 7 Dec 2026): the n-th version found becomes the n-th result. zella_ai_voice:
+  -- production's before #678, or production's now (#678's sql/zella_message_caller_match.sql, then #725's
+  -- sql/zella_callback_customer.sql, cf2dacc9), which becomes exactly what #678 and #725 make of this file's own
+  -- version (45d405b3, the md5 #725 lists for it), so the caller match and the emergency's caller ID customer stay
   for f in select * from (values
-      ('public.zella_ai_tool(text,uuid,text,jsonb,text)', '292cb59edd14074f69b90a74572ac16b', '37fffd49bbc55c118fd5afd38aa9d464'),
-      ('public.zella_ai_voice(text,uuid,text,jsonb)', '923639e65151324cdeb431e26367fea1', 'd1b0fa83bce646e586692ad4d95a442b')) v(sig, prod, mine) loop
+      ('public.zella_ai_tool(text,uuid,text,jsonb,text)', array['292cb59edd14074f69b90a74572ac16b'], array['37fffd49bbc55c118fd5afd38aa9d464']),
+      ('public.zella_ai_voice(text,uuid,text,jsonb)', array['923639e65151324cdeb431e26367fea1', 'cf2dacc9d7958f11191ad1307821428c'],
+       array['d1b0fa83bce646e586692ad4d95a442b', '45d405b31af1e3115ab2bbabd7ca8296'])) v(sig, prod, mine) loop
     h := md5(pg_get_functiondef(to_regprocedure(f.sig)));
-    if h is null or h not in (f.prod, f.mine) then raise exception 'VERSION_MISMATCH: % is not a version this file was written for (%)', f.sig, h; end if;
-    if h = f.prod then
+    if h is null or not (h = any (f.prod) or h = any (f.mine)) then raise exception 'VERSION_MISMATCH: % is not a version this file was written for (%)', f.sig, h; end if;
+    if h = any (f.prod) then
+      if exists (select 1 from public.zella_function_archive a where a.migration = 'zella_tool_policy_shared' and a.signature = f.sig and a.definition_md5 <> h) then
+        raise exception 'VERSION_MISMATCH: zella_function_archive holds another version of % for this file; nothing changed', f.sig;
+      end if;
       insert into public.zella_function_archive (migration, signature, definition, definition_md5)
       values ('zella_tool_policy_shared', f.sig, pg_get_functiondef(to_regprocedure(f.sig)), h) on conflict (migration, signature) do nothing;
     end if;
@@ -111,7 +125,7 @@ revoke all on function public.zella_emergencies_always_on() from public, anon;
 grant execute on function public.zella_emergencies_always_on() to authenticated, service_role;
 
 do $$
-declare d text;
+declare d text; v_voice text;
 begin
   d := pg_get_functiondef('public.zella_ai_tool(text,uuid,text,jsonb,text)'::regprocedure);
   if md5(d) <> '37fffd49bbc55c118fd5afd38aa9d464' then
@@ -185,7 +199,10 @@ $old$, $new$    if v_prev is not null then
 $new$);
   end if;
   d := pg_get_functiondef('public.zella_ai_voice(text,uuid,text,jsonb)'::regprocedure);
-  if md5(d) <> 'd1b0fa83bce646e586692ad4d95a442b' then
+  -- the result this version must become (exact pairs, checked below)
+  v_voice := case md5(d) when '923639e65151324cdeb431e26367fea1' then 'd1b0fa83bce646e586692ad4d95a442b'
+                         when 'cf2dacc9d7958f11191ad1307821428c' then '45d405b31af1e3115ab2bbabd7ca8296' else md5(d) end;
+  if md5(d) not in ('d1b0fa83bce646e586692ad4d95a442b', '45d405b31af1e3115ab2bbabd7ca8296') then
     if (length(d) - length(replace(d, $old$  if p_action = 'rules' then
 $old$, ''))) / length($old$  if p_action = 'rules' then
 $old$) <> 1 then
@@ -265,7 +282,7 @@ $new$);
     execute d;
   end if;
   if md5(pg_get_functiondef('public.zella_ai_tool(text,uuid,text,jsonb,text)'::regprocedure)) <> '37fffd49bbc55c118fd5afd38aa9d464'
-     or md5(pg_get_functiondef('public.zella_ai_voice(text,uuid,text,jsonb)'::regprocedure)) <> 'd1b0fa83bce646e586692ad4d95a442b' then
+     or md5(pg_get_functiondef('public.zella_ai_voice(text,uuid,text,jsonb)'::regprocedure)) <> v_voice then
     raise exception 'PATCH_FAILED: zella_ai_tool or zella_ai_voice is not this file''s version';
   end if;
 end $$;
@@ -305,16 +322,24 @@ end $$;
 -- transfer, or the calls trigger when the call is marked for a person); the request is added as a note. Production's
 -- version or the one of sql/zella_contact_window.sql (built, not applied; apply that file first, it refuses after this).
 do $$
-declare s constant text := 'public.zella_create_callback(uuid,text,text,text,text,timestamp with time zone,uuid,uuid,uuid,text,text)'; d text; h text;
+declare s constant text := 'public.zella_create_callback(uuid,text,text,text,text,timestamp with time zone,uuid,uuid,uuid,text,text)'; d text; h text; i integer;
+  -- exact pairs, the n-th found becomes the n-th result: production's, contact window's, and (owner decision D-258) #725's
+  -- on each (sql/zella_callback_customer.sql, applied 7 Dec 2026), which become #725's md5s for this file on them
+  found constant text[] := array['f9221c13455723bc762b3f20587c5f17', 'd64861c5e50e9318f02336baebd4c7e8', 'da0bf254779526bd621399be81e823ed', '3a3e563f928e427288c628068d48d32d'];
+  mine constant text[] := array['0e45263acc10c0b8fbbee012f15d9f5f', 'dc595ffe39f620c988125a160e835403', '9285ad0b3f7c8b23739b5e597fdc54fc', '8786da222d317e0da57ee11fd81ede69'];
   o constant text := $o$  do update set summary = coalesce(excluded.summary, callbacks.summary), priority = case when excluded.priority = 'urgent' or callbacks.priority = 'urgent' then 'urgent' when excluded.priority = 'high' or callbacks.priority = 'high' then 'high' else 'normal' end,
                 call_id = coalesce(excluded.call_id, callbacks.call_id), updated_at = now()
 $o$;
 begin
   if to_regprocedure(s) is null then raise exception 'VERSION_MISMATCH: % is missing', s; end if;
   d := pg_get_functiondef(s::regprocedure); h := md5(d);
-  if h in ('0e45263acc10c0b8fbbee012f15d9f5f', 'dc595ffe39f620c988125a160e835403') then return; end if;   -- already this file's
-  if h not in ('f9221c13455723bc762b3f20587c5f17', 'd64861c5e50e9318f02336baebd4c7e8') then
+  if h = any (mine) then return; end if;   -- already this file's
+  i := array_position(found, h);
+  if i is null then
     raise exception 'VERSION_MISMATCH: % is not a version this file was written for (%)', s, h;
+  end if;
+  if exists (select 1 from public.zella_function_archive a where a.migration = 'zella_tool_policy_shared' and a.signature = s and a.definition_md5 <> h) then
+    raise exception 'VERSION_MISMATCH: zella_function_archive holds another version of % for this file; nothing changed', s;
   end if;
   if (length(d) - length(replace(d, o, ''))) / length(o) <> 1 then
     raise exception 'VERSION_MISMATCH: % does not have the part this file changes exactly once', s;
@@ -331,7 +356,7 @@ begin
                             then left(coalesce(callbacks.note || ' ', '') || 'The caller also asked for a person.', 1000) else callbacks.note end,
                 updated_at = now()
 $n$);
-  if md5(pg_get_functiondef(s::regprocedure)) not in ('0e45263acc10c0b8fbbee012f15d9f5f', 'dc595ffe39f620c988125a160e835403') then
+  if md5(pg_get_functiondef(s::regprocedure)) <> mine[i] then
     raise exception 'PATCH_FAILED: % is not this file''s version', s;
   end if;
 end $$;
