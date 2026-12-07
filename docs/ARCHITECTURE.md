@@ -3384,7 +3384,7 @@ the list by `zella_admin_setup_resume`). Prerequisites and deploy order: SCHEMA_
 | Alerts | grouped, actionable, routed to an external pager for Sev1 (calls not answered, data exposure, wrong messages at scale) |
 | Environments | local isolated DB; hosted **staging** (Supabase + workers + test numbers); production. Each has its own credentials. |
 | Test fixtures from production (UI-35, owner 16 Nov 2026) | Production **configuration**, never customer data, may be copied into test fixtures, read only, through an allowlist of tables and columns (industries, modules, presets, platform templates, settings keys). Anything not on the allowlist is never copied; no secrets, no business rows. |
-| CI | every pull request runs lint, build, unit tests, function checks, worker tests, database security suite and the migration apply/rollback rehearsal |
+| CI | every pull request runs lint, build, unit tests, function checks, worker tests, database security suite and the migration apply/rollback rehearsal (`tests/release_rehearsal/run.sh`). Today the repository has no CI workflow and no CI database: these run on the isolated test server, before a pull request and before a release |
 | Migrations | one file per change, idempotent, version-guarded, with rollback; a migration ledger table written by each migration |
 | Deploys | owner-approved, one at a time; verify the deployed version equals the reviewed source; smoke test after |
 | Kill switches | per channel, per business, per automation, platform-wide |
@@ -3976,6 +3976,15 @@ Zella Voice is built in phases. Each phase follows the same safety pattern:
   baseline plus `sql/MANIFEST` (every applied file, in production's order), and `tests/lib/live_check.sh` compares it
   with production's read-only fingerprint (`sql/live/production.fingerprint`); `--until <file>` gives the state just
   before one migration, for its apply and rollback rehearsal;
+- before a release, every pending migration together (QA-5): `tests/release_rehearsal/run.sh` reads the deploy order
+  from `docs/admin/deploy-order.txt` (every pending file exactly once; applied files are in `sql/MANIFEST`, files from
+  before the baseline in `docs/admin/before-baseline.txt`), builds production on its own isolated databases, applies
+  each file in a read committed transaction and again (DB-2) (a file must be one transaction itself, begin first and
+  commit last, or it is refused unapplied; a failed apply must leave nothing behind, compared on every column of every row, clock and identity columns included, or nothing more is applied), runs the security suite on the result against the same
+  suite on production, adds one fake owner admin to its own copy (a rollback may refuse on purpose without one; printed
+  as SEED), rolls everything back newest first checking the schema after each rollback against the state
+  before that file (DB-4; only what a rollback keeps on purpose, declared in the order file, is left out), and applies
+  everything again; it names the file, the step and the error (`docs/admin/DEPLOY_ORDER.md`, "Release rehearsal");
 - run in staging in **dry-run** mode;
 - moved to production only with owner approval;
 - switched on for **one pilot business** first, with its kill switch ready;
