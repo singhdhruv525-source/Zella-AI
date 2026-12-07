@@ -870,21 +870,24 @@ tests:
   never sent: expected (never an old email, NN-3), recorded on each row, not a fault. Both this file and
   `zella_email_emergency_ack`, and both rollbacks, take the `zella_schema_change` lock first (CodeAnt on #288).
 
-**Result on `claude/pending-migration-conflicts` with #284 and main 59e971bb (6 Dec 2026, `--keep-going`): FAILED, 132
-of 136 files apply** (533 checks passed, 4 failed; 138 pending, 2 skipped with their reason: `zella_stripe_plan_guard`,
-superseded by `zella_plan_step_guard`, never applied, and `zella_voice_model_list`, which needs the owner's platform
-setting `voice_llm_vapi_models`). Every applied file runs twice, rolls back exactly and applies again to the same state;
-the schema after every rollback equals the start; no security test that passes on production fails after the pending
-files (35 checks passed). `zella_email_texting_registration` now applies (main has #277's fix). The 4 that still fail
-are in the table below.
+**Result on `claude/pending-migration-conflicts` with #284 (074b7bd9) and main 5be84de0 (7 Dec 2026, `--keep-going`):
+FAILED, 147 of 153 files apply** (593 checks passed, 6 failed; 155 pending, 2 skipped with their reason:
+`zella_stripe_plan_guard`, superseded by `zella_plan_step_guard`, never applied, and `zella_voice_model_list`, which
+needs the owner's platform setting `voice_llm_vapi_models`). Every applied file runs twice, rolls back exactly (with
+the declared keeps, which now include a kept table's foreign key triggers and comments) and applies again to the same
+state; the schema after every rollback equals the start; no security test that passes on production fails after the
+pending files (52 checks passed). 213 lock findings are listed apart (a tracked follow-up). The 6 that still fail are in
+the table below.
 
-Still failing at apply (4), each waiting for its own pull request:
+Still failing at apply (6), each waiting for its own pull request or decision:
 
 | File | Cause |
 |---|---|
 | `zella_money_dates` | it replaces `zella_billing_email_sweep` and the other billing functions from production's versions, so it refuses after the billing chain (section "Billing chain": it must be rebuilt on their versions, left for later) |
 | `zella_email_industry_updates`, `zella_email_safety_lines` | need `sql/zella_admin_industries.sql` (claude/industries-backend), not on main |
 | `zella_email_read_only` | needs `sql/zella_billing_read_only.sql` (claude/business-manage-backend), not on main |
+| `zella_payment_stop_writes` | refuses until each table with a business's rows that main added since is listed as guarded or not (its own guard: "decide whether these tables are guarded first"; 42 tables), a decision for the failed payment stop's pull request |
+| `zella_brand_name_full` | refuses the `zella_capture_lead` version an earlier pending file leaves (`0d7e7c8b`): its guard must add that version (its own pull request) |
 
 The security suite (`tests/security/run.sh`) is written for `sql/baseline` plus its own `MIGRATIONS` list, not for
 production as `sql/MANIFEST` rebuilds it, and 10 of its tests already fail on production's own state with no pending
