@@ -870,7 +870,7 @@ the From address. Each step needs the owner's approval on its own, with a backup
 
 1. Read only, before applying: `select md5(pg_get_functiondef('public.zella_receive_inbound_email(text,jsonb)'::regprocedure));`
    must be `1f3faa7e6a9fe868b8fd87c4cf22c880`. Any other value: stop and report (the file refuses anyway). If
-   `sql/zella_merge_keeps_opt_out.sql` (#728) is already applied, the value is its `932cfbf936e7b423c334ecd16f5efd34`
+   `sql/zella_merge_keeps_opt_out.sql` (#728) is already applied, the value is its `acfa29914d10ac61f4bda3bfb8cd5f21`
    and this file refuses: roll #728's file back first (its rollback), apply this file, then apply #728's file again
    (it accepts this file's version). Apply this file before #728's when both go out.
 2. Apply `sql/zella_inbound_email_sender.sql`. Verify: the same query returns `6a50df0218c690b415494d843fbacdcc`.
@@ -1280,9 +1280,10 @@ the definitions of every function it edits before (its archive keeps them too) a
    files applied after this one refuses (`VERSION_MISMATCH`, changing nothing; tested for the resolution note, erasure
    hold and qualification files, the three that apply on production today).
 2. Apply at read committed. Verify: `select md5(pg_get_functiondef('public.zella_merge_customers(uuid,uuid,uuid)'::regprocedure))`
-   gives 4ea1b1c8e84614c25bd379e12b65d4f2; `zella_record_consent` ee24be23d3c8283965d95b85d43d6fb7,
-   `zella_set_contact_preferences` 332357c1782f9ca72de984891b04a4b0, `zella_receive_inbound_email`
-   932cfbf936e7b423c334ecd16f5efd34 (3ecb45212ec9bb6f6f82882cd7a6c18a after `sql/zella_inbound_email_sender.sql`), `zella_customer_lock_final` a7a389b915b6686b52f2a32eb81b66b2,
+   gives 4ea1b1c8e84614c25bd379e12b65d4f2; `zella_record_consent` bbf0cc40d0cd1b06da0370bc31c3a38c,
+   `zella_set_contact_preferences` 25a6580c1364d3b84a484e1f6490b464, `zella_handle_inbound_sms_keyword`
+   c74d488c6228a44c39bf593851810f3f (production's 8edd6d1e only), `zella_receive_inbound_email`
+   acfa29914d10ac61f4bda3bfb8cd5f21 (dbadd571114e05e76bb6dcb08c351f0f after `sql/zella_inbound_email_sender.sql`), `zella_customer_lock_final` a7a389b915b6686b52f2a32eb81b66b2,
    `zella_consent_customer_guard` 5c19c4db8b90a3f08a3845828313db7f, `zella_customer_merge_keys` ac1d5e652732dbe58af713546161b17c, `zella_customer_resolve_merged`
    a58d0ae7c6afa04f55380c963eb8f32f, `zella_merged_flag_carry` 99432d37e2b25b383033656bdda27f9d; the
    customer-structure lock's writers: `zella_record_email_event` 55dc1c7d8fddb9cb8c7e699b1289acc2,
@@ -1310,7 +1311,10 @@ the definitions of every function it edits before (its archive keeps them too) a
    (before insert or update on customers, server only) keeps them as they were on every write but the merge's own (an
    update), strips them (an insert), and refuses to move a record with `merged_into` into or out of 'archived'
    (`CUSTOMER_MERGED`); `update_customer` and an erase keep them. The merge marks its archiving write with the
-   transaction-local setting `zella.customer_merge`. Members writing customers columns directly is a logged follow-up
+   transaction-local setting `zella.customer_merge`. Every consent write that finds its customer by phone or email
+   (`zella_record_consent` with no customer given, the keyword handler, `zella_receive_inbound_email`) and
+   `zella_set_contact_preferences` take the business's customer-structure lock in shared mode before they find or lock
+   the customer, so a STOP during a merge waits for it (CodeAnt P1 on #728) Members writing customers columns directly is a logged follow-up
    (ARC-2); grants are unchanged
    (`consent_carried`); never a phone number, address or message (`DB-13`, `PRV-7`).
 3. Rollback if needed: `sql/rollback/run.sh sql/rollback/zella_merge_keeps_opt_out_rollback.sql ...` (exact; refuses

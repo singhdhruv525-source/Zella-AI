@@ -21,7 +21,7 @@ fp() { "${P[@]}" -d "$1" -f "$REPO/sql/live/fingerprint.sql" | md5sum; }
 behavior() { "${P[@]}" -d "$1" -f "$HERE/behavior.sql" 2>&1 | grep -E '^ALL PASSED$|FAILED|ERROR' | head -1; }
 F="'public.zella_merge_customers(uuid,uuid,uuid)'::regprocedure"
 # every existing function this file edits: grants, owner, security definer and settings must stay as they were
-EDITED="'public.zella_merge_customers(uuid,uuid,uuid)', 'public.zella_record_consent(uuid,text,text,text,uuid,text,text,text,text,jsonb)', 'public.zella_set_contact_preferences(uuid,uuid,text,boolean,boolean,boolean)', 'public.zella_receive_inbound_email(text,jsonb)', 'public.zella_record_email_event(text,jsonb,text)', 'public.zella_move_open_work(uuid,uuid,uuid)', 'public.zella_offboard_member(uuid,uuid,uuid)', 'public.zella_recover_orphaned_work()', 'public.zella_rebalance_assignments()', 'public.zella_queue_lead_reactivation(integer)', 'public.zella_erase_customer(uuid,uuid)', 'public.zella_resolve_duplicate(uuid,text)'"
+EDITED="'public.zella_merge_customers(uuid,uuid,uuid)', 'public.zella_record_consent(uuid,text,text,text,uuid,text,text,text,text,jsonb)', 'public.zella_handle_inbound_sms_keyword(uuid,text,text)', 'public.zella_set_contact_preferences(uuid,uuid,text,boolean,boolean,boolean)', 'public.zella_receive_inbound_email(text,jsonb)', 'public.zella_record_email_event(text,jsonb,text)', 'public.zella_move_open_work(uuid,uuid,uuid)', 'public.zella_offboard_member(uuid,uuid,uuid)', 'public.zella_recover_orphaned_work()', 'public.zella_rebalance_assignments()', 'public.zella_queue_lead_reactivation(integer)', 'public.zella_erase_customer(uuid,uuid)', 'public.zella_resolve_duplicate(uuid,text)'"
 acl="select count(*) || ' ' || string_agg(p || '=' || coalesce(x.proacl::text, '') || ':' || x.proowner::regrole::text || ':' || x.prosecdef || ':' || coalesce(array_to_string(x.proconfig, ','), ''), ' ' order by p) from unnest(array[$EDITED]) p join pg_proc x on x.oid = p::regprocedure"
 "$REPO/tests/lib/build_live.sh" "$DB" > /dev/null || { echo "FAIL build"; exit 1; }
 # it uses zella_consent_latest, from sql/zella_consent_tie_opt_out.sql: before that, it refuses and changes nothing
@@ -36,7 +36,7 @@ case "$(behavior "$DB")" in *FAILED*) ok "the behavior fails on production as it
 [ "$(err "$DB" "$M")" = "" ] && ok "applies on production's state" || bad "apply"
 after=$(fp "$DB")
 [ "$(err "$DB" "$M")" = "" ] && [ "$(fp "$DB")" = "$after" ] && ok "applies twice; the second run changes nothing (DB-2)" || bad "second apply"
-[ "$(q "$DB" "$acl")" = "$before_acl" ] && [ "${before_acl%% *}" = 12 ] && ok "grants, owner, security definer and settings of all 12 functions this file edits unchanged" \
+[ "$(q "$DB" "$acl")" = "$before_acl" ] && [ "${before_acl%% *}" = 13 ] && ok "grants, owner, security definer and settings of all 13 functions this file edits unchanged" \
   || bad "grants changed: $(diff <(tr ' ' '\n' <<< "$before_acl") <(tr ' ' '\n' <<< "$(q "$DB" "$acl")") | grep '^[<>]' | head -2)"
 [ "$(q "$DB" "select bool_or(has_function_privilege(r, p, 'execute')) from unnest(array['anon', 'authenticated', 'service_role']) r, unnest(array['public.zella_consent_customer_guard()', 'public.zella_merged_flag_carry()', 'public.zella_customer_resolve_merged(uuid,uuid)', 'public.zella_customer_lock_final(uuid,uuid)', 'public.zella_customer_merged_away(jsonb)', 'public.zella_customer_merge_keys()']) p")" = f ] \
   && ok "the consent write guard, the flag carry and the merge helpers are callable by nobody (server only)" || bad "trigger function grants"
@@ -53,6 +53,16 @@ rd=$(q "$DB" "select position('pg_advisory_xact_lock(pg_catalog.hashtextextended
 # and in every function that takes the business lock, shared or exclusive, it comes before the first row lock (FOR
 # UPDATE, NO KEY UPDATE, SHARE or KEY SHARE), so none holds a customer while it waits for the lock (CodeAnt P1 on #728)
 locked="$writers, 'public.zella_merge_customers(uuid,uuid,uuid)', 'public.zella_resolve_duplicate(uuid,text)', 'public.zella_erase_customer(uuid,uuid)'"
+# every consent write that finds its customer by phone or email (CodeAnt P1 on #728): the business's customer-structure
+# lock, shared, comes before it finds the customer (zella_match_customer, a phone or email lookup) and before any row
+# lock, customer lock or write, so it waits for a merge in progress holding nothing
+idw="'public.zella_record_consent(uuid,text,text,text,uuid,text,text,text,text,jsonb)', 'public.zella_handle_inbound_sms_keyword(uuid,text,text)', 'public.zella_receive_inbound_email(text,jsonb)', 'public.zella_set_contact_preferences(uuid,uuid,text,boolean,boolean,boolean)'"
+idfirst=$(q "$DB" "select coalesce(string_agg(p, ', ' order by p), '') from unnest(array[$idw]) p, lateral (select pg_get_functiondef(p::regprocedure) d) x,
+  lateral (select position('pg_advisory_xact_lock_shared(pg_catalog.hashtextextended(''zella_merge|''' in d) lk,
+                  regexp_instr(d, 'zella_match_customer\\(|zella_digits\\(phone\\) = v_digits|lower\\((c\\.)?email\\) = |zella_customer_lock_final\\(|insert[[:space:]]+into[[:space:]]+public[.]|update[[:space:]]+public[.]|[[:<:]]for[[:space:]]+(update|no[[:space:]]+key[[:space:]]+update|share|key[[:space:]]+share)[[:>:]]', 1, 1, 0, 'i') fw) y
+  where y.lk = 0 or (y.fw > 0 and y.fw < y.lk)")
+[ -z "$idfirst" ] && ok "every consent write that finds its customer by phone or email takes the customer-structure lock (shared) before it finds the customer and before any lock or write" \
+  || bad "the customer-structure lock comes after a customer lookup, lock or write in: $idfirst"
 rowfirst=$(q "$DB" "select coalesce(string_agg(p, ', ' order by p), '') from unnest(array[$locked]) p, lateral (select pg_get_functiondef(p::regprocedure) d) x,
   lateral (select regexp_instr(d, 'pg_advisory_xact_lock(_shared)?\\(pg_catalog\\.hashtextextended\\(''zella_merge\\|', 1, 1, 0, 'i') lk,
                   regexp_instr(d, '[[:<:]]for[[:space:]]+(update|no[[:space:]]+key[[:space:]]+update|share|key[[:space:]]+share)[[:>:]]', 1, 1, 0, 'i') rl) y
@@ -102,7 +112,7 @@ SD="${DB}_snd"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$SD" || exit 1
 if "$REPO/tests/lib/build_live.sh" "$SD" > /dev/null && [ "$(err "$SD" "$REPO/sql/zella_consent_tie_opt_out.sql")" = "" ]; then
   [ "$(err "$SD" "$SND")" = "" ] || bad "apply sql/zella_inbound_email_sender.sql"
   s0=$(fp "$SD")
-  [ "$(err "$SD" "$M")" = "" ] && [ "$(q "$SD" "select md5(pg_get_functiondef($IE))")" = 3ecb45212ec9bb6f6f82882cd7a6c18a ] && [ "$(err "$SD" "$M")" = "" ] \
+  [ "$(err "$SD" "$M")" = "" ] && [ "$(q "$SD" "select md5(pg_get_functiondef($IE))")" = dbadd571114e05e76bb6dcb08c351f0f ] && [ "$(err "$SD" "$M")" = "" ] \
     && [ "$(err "$SD" "$R")" = "" ] && [ "$(fp "$SD")" = "$s0" ] && [ "$(q "$SD" "select md5(pg_get_functiondef($IE))")" = 6a50df0218c690b415494d843fbacdcc ] \
     && ok "after sql/zella_inbound_email_sender.sql: applies (twice) on its version, and the rollback puts that version back exactly" || bad "with the sender file first"
   "${P[@]}" -d postgres -c "drop database if exists \"$SD\" with (force)" > /dev/null 2>&1

@@ -1,5 +1,5 @@
 -- Rollback of sql/zella_merge_keeps_opt_out.sql: exact. zella_merge_customers goes back to the definition that file found
--- (from zella_function_archive), and so do zella_record_consent, zella_set_contact_preferences,
+-- (from zella_function_archive), and so do zella_record_consent, zella_handle_inbound_sms_keyword, zella_set_contact_preferences,
 -- zella_receive_inbound_email and the customer-structure lock's writers (zella_record_email_event, zella_move_open_work,
 -- zella_offboard_member, zella_recover_orphaned_work, zella_rebalance_assignments, zella_queue_lead_reactivation,
 -- zella_erase_customer, zella_resolve_duplicate); the consent write
@@ -29,9 +29,10 @@ declare
   -- the functions this file edits besides the merge (the three writers that reach the kept customer, and the
   -- customer-structure lock's writers): from (production's, or another built file's) and to (this file's)
   w constant jsonb := '[
-    {"sig": "public.zella_record_consent(uuid,text,text,text,uuid,text,text,text,text,jsonb)", "pairs": [["4044d26f09c28639deeffa61a4449beb", "ee24be23d3c8283965d95b85d43d6fb7"]]},
-    {"sig": "public.zella_set_contact_preferences(uuid,uuid,text,boolean,boolean,boolean)", "pairs": [["9f241bc9f8f1e3ed6c89479e1e701e56", "332357c1782f9ca72de984891b04a4b0"]]},
-    {"sig": "public.zella_receive_inbound_email(text,jsonb)", "pairs": [["1f3faa7e6a9fe868b8fd87c4cf22c880", "932cfbf936e7b423c334ecd16f5efd34"], ["6a50df0218c690b415494d843fbacdcc", "3ecb45212ec9bb6f6f82882cd7a6c18a"]]},
+    {"sig": "public.zella_record_consent(uuid,text,text,text,uuid,text,text,text,text,jsonb)", "pairs": [["4044d26f09c28639deeffa61a4449beb", "bbf0cc40d0cd1b06da0370bc31c3a38c"]]},
+    {"sig": "public.zella_handle_inbound_sms_keyword(uuid,text,text)", "pairs": [["8edd6d1e4963e5c3e1bbb7474b543e00", "c74d488c6228a44c39bf593851810f3f"]]},
+    {"sig": "public.zella_set_contact_preferences(uuid,uuid,text,boolean,boolean,boolean)", "pairs": [["9f241bc9f8f1e3ed6c89479e1e701e56", "25a6580c1364d3b84a484e1f6490b464"]]},
+    {"sig": "public.zella_receive_inbound_email(text,jsonb)", "pairs": [["1f3faa7e6a9fe868b8fd87c4cf22c880", "acfa29914d10ac61f4bda3bfb8cd5f21"], ["6a50df0218c690b415494d843fbacdcc", "dbadd571114e05e76bb6dcb08c351f0f"]]},
     {"sig": "public.zella_record_email_event(text,jsonb,text)", "pairs": [["4b8ce14641635b9b92e39863625eecb1", "55dc1c7d8fddb9cb8c7e699b1289acc2"]]},
     {"sig": "public.zella_move_open_work(uuid,uuid,uuid)", "pairs": [["6ff540dd9e9e0154de84011d0036ac83", "e06ec349f033a7f05aee8c2d8f453abb"]]},
     {"sig": "public.zella_offboard_member(uuid,uuid,uuid)", "pairs": [["65c78ec745b471a153ce7d00e2dba5f4", "e1ef183fc6c4a7698c067908f067df4a"]]},

@@ -659,3 +659,28 @@ if ! grep -qi "deadlock\|error" "$o1" "$o2" && [ "$("${P[@]}" -c "select status 
   echo "PASS a backdated write from a transaction that began before the merge is re-dated after the merge wait (by design), its own date kept as received_at"
 else echo "FAIL raced backdated write: $(grep -hi "deadlock\|error" "$o1" "$o2" | head -1) $("${P[@]}" -c "select recorded_at || ' ' || coalesce(evidence::text, '') from public.contact_consents where customer_id = '$K31' and source = 'import'")"; fi
 rm -f "$o1" "$o2"
+# 32. a STOP from the dropped record's number while a merge runs, when a THIRD, older customer shares that number
+#     (CodeAnt P1 on #728): the keyword handler found its customer by the number (the oldest, the third one), so it never
+#     waited for the merge and committed after the merge had read the records' consent, outside it. Now every consent
+#     write that finds its customer by phone or email takes the business's customer-structure lock, shared, first: the
+#     STOP waits for the merge (which holds it exclusive), then lands on the number's live customer (the third one,
+#     the dropped record's number now gone), both opt-outs recorded, its do-not-text set, nothing on the archived record
+T32=0e540000-0000-0000-0000-000000000323; K32=0e540000-0000-0000-0000-000000000321; D32=0e540000-0000-0000-0000-000000000322
+"${P[@]}" -v ON_ERROR_STOP=1 > /dev/null <<SQL || echo "FAIL third shared number fixtures"
+insert into public.customers (id, business_id, first_name, phone, created_at) values ('$T32', '$B', 'T32', '+15555550997', now() - interval '30 days');
+insert into public.customers (id, business_id, first_name, phone) values ('$D32', '$B', 'D32', '+15555550997'), ('$K32', '$B', 'K32', '+15555550998');
+SQL
+o1=$(mktemp); o2=$(mktemp)
+( mergeo "$K32" "$D32" 0.2 1.5; "${P[@]}" -c "select 'MERGE_DONE ' || extract(epoch from clock_timestamp())" ) > "$o1" 2>&1 &
+( "${P[@]}" -c "select pg_sleep(0.6)" -c "select public.zella_handle_inbound_sms_keyword('$B', '+15555550997', 'STOP') ->> 'action'" -c "select 'STOP_DONE ' || extract(epoch from clock_timestamp())" > "$o2" 2>&1 ) &
+wait
+md=$(sed -n 's/^MERGE_DONE //p' "$o1"); sd=$(sed -n 's/^STOP_DONE //p' "$o2")
+if ! grep -qi "deadlock\|error" "$o1" "$o2" && grep -q "^opted_out$" "$o2" && [ -n "$md" ] && [ -n "$sd" ] \
+   && [ "$(awk -v a="$sd" -v b="$md" 'BEGIN { print (a + 0.05 >= b) ? "t" : "f" }')" = t ] \
+   && [ "$("${P[@]}" -c "select status from public.customers where id = '$D32'")" = archived ] \
+   && [ "$("${P[@]}" -c "select count(*) from public.contact_consents where customer_id = '$T32' and keyword = 'STOP' and status = 'opted_out'")" = 2 ] \
+   && [ "$("${P[@]}" -c "select do_not_sms from public.customers where id = '$T32'")" = t ] \
+   && [ "$("${P[@]}" -c "select count(*) from public.contact_consents where customer_id = '$D32'")" = 0 ]; then
+  echo "PASS a STOP from the dropped number while a merge runs, a third older customer sharing it: it waits for the merge, then lands on that number's live customer, both opt-outs recorded"
+else echo "FAIL STOP with a third customer on the number during a merge: $(grep -hi "deadlock\|error" "$o1" "$o2" | head -1) stop_done=$sd merge_done=$md t32=$("${P[@]}" -c "select count(*) from public.contact_consents where customer_id = '$T32'")"; fi
+rm -f "$o1" "$o2"

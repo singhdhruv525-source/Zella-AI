@@ -68,6 +68,14 @@
 --   a live drop (only a merge sets merged_into, and no other merge runs), whose holder waits for nothing the merge
 --   holds. So no deadlock includes a merge and one of these writers, and none of their opt-outs is a merge's deadlock
 --   victim (NN-8). Tested: the two-session and four-session cases in tests/merge_keeps_opt_out/concurrency.sh.
+--   Every consent write that finds its customer by phone or email takes this lock in shared mode before it finds the
+--   customer (CodeAnt P1 on #728; NN-8): zella_record_consent when no customer is given, the keyword handler
+--   (zella_handle_inbound_sms_keyword, which logs the message against the customer it matched) and
+--   zella_receive_inbound_email (which matches the sender's address) at their start, and zella_set_contact_preferences
+--   before its customer lock. A STOP during a merge then waits for it and finds the customer as the merge left it:
+--   before, with a third, older customer on the dropped record's number, it landed on that customer outside the merge.
+--   None of them holds a customer lock before the lock (checked statically; concurrency case 32). Writes given their
+--   customer (the form captures, a staff consent) keep the merge wait of the consent guard, as before.
 --   Not covered (a follow-up the owner logged): a transaction that holds foreign-key key share locks on several
 --   customers at once (for example inserting tasks or messages for many customers) can still deadlock with a merge
 --   that holds one of them; such a writer takes no customer-structure lock.
@@ -412,10 +420,19 @@ revoke all on function public.zella_consent_customer_guard() from public, anon, 
 do $$
 declare
   v constant jsonb := jsonb_build_array(
-    jsonb_build_object('sig', 'public.zella_record_consent(uuid,text,text,text,uuid,text,text,text,text,jsonb)', 'pairs', '[["4044d26f09c28639deeffa61a4449beb", "ee24be23d3c8283965d95b85d43d6fb7"]]'::jsonb,
-      'old', $o$  returning id into v_id;$o$,
-      'new', $n$  returning id, customer_id into v_id, v_cust;   -- zella_merge_keeps_opt_out: the customer the row landed on after any merge wait (a merged-away id means its kept customer), so the flag below reaches the same customer$n$),
-    jsonb_build_object('sig', 'public.zella_set_contact_preferences(uuid,uuid,text,boolean,boolean,boolean)', 'pairs', '[["9f241bc9f8f1e3ed6c89479e1e701e56", "332357c1782f9ca72de984891b04a4b0"]]'::jsonb,
+    jsonb_build_object('sig', 'public.zella_record_consent(uuid,text,text,text,uuid,text,text,text,text,jsonb)', 'pairs', '[["4044d26f09c28639deeffa61a4449beb", "bbf0cc40d0cd1b06da0370bc31c3a38c"]]'::jsonb,
+      'edits', jsonb_build_array(
+        jsonb_build_array($o$  if v_cust is null and v_digits is not null then$o$,
+          $n$  -- zella_merge_keeps_opt_out (CodeAnt P1 on #728; NN-8): a write that finds its customer by phone or email takes the
+  -- business's customer-structure lock in shared mode first, so it waits for a merge in progress (which holds it
+  -- exclusive) and then finds the customer as the merge left it; it holds no customer lock before it
+  if v_cust is null and (v_digits is not null or p_email is not null) then
+    perform pg_catalog.pg_advisory_xact_lock_shared(pg_catalog.hashtextextended('zella_merge|' || p_business_id::text, 0));
+  end if;
+  if v_cust is null and v_digits is not null then$n$),
+        jsonb_build_array($o$  returning id into v_id;$o$,
+          $n$  returning id, customer_id into v_id, v_cust;   -- zella_merge_keeps_opt_out: the customer the row landed on after any merge wait (a merged-away id means its kept customer), so the flag below reaches the same customer$n$))),
+    jsonb_build_object('sig', 'public.zella_set_contact_preferences(uuid,uuid,text,boolean,boolean,boolean)', 'pairs', '[["9f241bc9f8f1e3ed6c89479e1e701e56", "25a6580c1364d3b84a484e1f6490b464"]]'::jsonb,
       'old', $o$declare c record;
 begin
   if not public.zella_has_role(p_business_id, array['owner','admin','manager','staff']) then raise exception 'NOT_ALLOWED'; end if;
@@ -425,15 +442,34 @@ begin
   if not public.zella_has_role(p_business_id, array['owner','admin','manager','staff']) then raise exception 'NOT_ALLOWED'; end if;
   -- zella_merge_keeps_opt_out: wait for a merge in progress (a merged-away id means its kept customer, locked), then read
   -- the customer in a statement of its own, so it is read as the merge left it (its phone and email included)
+  perform pg_catalog.pg_advisory_xact_lock_shared(pg_catalog.hashtextextended('zella_merge|' || p_business_id::text, 0));   -- the customer-structure lock, shared, before any customer lock (CodeAnt P1 on #728)
   v_cust := public.zella_customer_lock_final(p_business_id, p_customer_id);
   select * into c from public.customers where id = v_cust and business_id = p_business_id;$n$),
     -- production's receiver, or main's sql/zella_inbound_email_sender.sql's (6a50df02) when that file is applied first
     jsonb_build_object('sig', 'public.zella_receive_inbound_email(text,jsonb)',
-      'pairs', '[["1f3faa7e6a9fe868b8fd87c4cf22c880", "932cfbf936e7b423c334ecd16f5efd34"], ["6a50df0218c690b415494d843fbacdcc", "3ecb45212ec9bb6f6f82882cd7a6c18a"]]'::jsonb,
-      'old', $o$      update public.customers set do_not_email = true, email_suppressed_at = now(), email_suppressed_reason = 'unsubscribed'$o$,
-      'new', $n$      v_cust := public.zella_customer_lock_final(v_biz, v_cust);   -- zella_merge_keeps_opt_out: after any merge wait, the kept customer
-      update public.customers set do_not_email = true, email_suppressed_at = now(), email_suppressed_reason = 'unsubscribed'$n$));
-  r jsonb; s text; d text; v_new text;
+      'pairs', '[["1f3faa7e6a9fe868b8fd87c4cf22c880", "acfa29914d10ac61f4bda3bfb8cd5f21"], ["6a50df0218c690b415494d843fbacdcc", "dbadd571114e05e76bb6dcb08c351f0f"]]'::jsonb,
+      'edits', jsonb_build_array(
+        jsonb_build_array($o$  if v_biz is null then return jsonb_build_object('result', 'no_business'); end if;$o$,
+          $n$  if v_biz is null then return jsonb_build_object('result', 'no_business'); end if;
+  -- zella_merge_keeps_opt_out (CodeAnt P1 on #728; NN-8): it finds its customer by the sender's address and writes rows
+  -- that reference it, so it takes the business's customer-structure lock in shared mode first, before any customer
+  -- read or lock: a merge in progress finishes first
+  perform pg_catalog.pg_advisory_xact_lock_shared(pg_catalog.hashtextextended('zella_merge|' || v_biz::text, 0));$n$),
+        jsonb_build_array($o$      update public.customers set do_not_email = true, email_suppressed_at = now(), email_suppressed_reason = 'unsubscribed'$o$,
+          $n$      v_cust := public.zella_customer_lock_final(v_biz, v_cust);   -- zella_merge_keeps_opt_out: after any merge wait, the kept customer
+      update public.customers set do_not_email = true, email_suppressed_at = now(), email_suppressed_reason = 'unsubscribed'$n$))),
+    -- production's keyword handler (STOP, START): it finds its customer by the number and logs the message against it
+    -- (a key lock on that customer) before it records the consent, so it takes the lock first (CodeAnt P1 on #728)
+    jsonb_build_object('sig', 'public.zella_handle_inbound_sms_keyword(uuid,text,text)', 'pairs', '[["8edd6d1e4963e5c3e1bbb7474b543e00", "c74d488c6228a44c39bf593851810f3f"]]'::jsonb,
+      'edits', jsonb_build_array(
+        jsonb_build_array($o$begin
+  select m.customer_id into v_cust from public.zella_match_customer(p_business_id, p_from, null) m where m.certainty = 'exact' limit 1;$o$,
+          $n$begin
+  -- zella_merge_keeps_opt_out (CodeAnt P1 on #728; NN-8): the customer-structure lock, shared, before it finds the
+  -- customer by the number and before any customer lock, so a STOP during a merge waits for it and lands as it left it
+  perform pg_catalog.pg_advisory_xact_lock_shared(pg_catalog.hashtextextended('zella_merge|' || p_business_id::text, 0));
+  select m.customer_id into v_cust from public.zella_match_customer(p_business_id, p_from, null) m where m.certainty = 'exact' limit 1;$n$))));
+  r jsonb; e jsonb; s text; d text; v_new text;
 begin
   for r in select * from jsonb_array_elements(v) loop
     s := r ->> 'sig';
@@ -453,10 +489,13 @@ begin
   for r in select * from jsonb_array_elements(v) loop
     s := r ->> 'sig'; d := pg_get_functiondef(s::regprocedure);
     if exists (select 1 from jsonb_array_elements(r -> 'pairs') p where p ->> 1 = md5(d)) then continue; end if;
-    if (length(d) - length(replace(d, r ->> 'old', ''))) / length(r ->> 'old') <> 1 then
-      raise exception 'VERSION_MISMATCH: % does not hold the text this file edits exactly once', s;
-    end if;
-    v_new := replace(d, r ->> 'old', r ->> 'new');
+    v_new := d;
+    for e in select * from jsonb_array_elements(coalesce(r -> 'edits', jsonb_build_array(jsonb_build_array(r ->> 'old', r ->> 'new')))) loop
+      if (length(v_new) - length(replace(v_new, e ->> 0, ''))) / length(e ->> 0) <> 1 then
+        raise exception 'VERSION_MISMATCH: % does not hold the text this file edits exactly once', s;
+      end if;
+      v_new := replace(v_new, e ->> 0, e ->> 1);
+    end loop;
     if md5(v_new) is distinct from (select p ->> 1 from jsonb_array_elements(r -> 'pairs') p where p ->> 0 = md5(d)) then raise exception 'VERSION_MISMATCH: % did not edit to this file''s version (%)', s, md5(v_new); end if;
     insert into public.zella_function_archive (migration, signature, definition, definition_md5)
     values ('zella_merge_keeps_opt_out', s, d, md5(d)) on conflict (migration, signature) do nothing;
