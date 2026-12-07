@@ -50,7 +50,11 @@ if [ -n "$FROM" ]; then
     [ -z "$(dboid "$n")" ] || { echo "REFUSED: $n already exists; this suite copies only into databases it creates (use a prefix of your own)" >&2; exit 1; }
   done
 fi
+# every test is counted, and the run ends with a completion marker naming how many it went through out of how many
+# there are (CodeAnt P2 on #284): a suite that stops part way prints no marker, so a caller never mistakes it for a result
+SEC_TOTAL=$(ls "$HERE"/*_test.sql | wc -l); SEC_RAN=0
 for t in "$HERE"/*_test.sql; do
+  SEC_RAN=$((SEC_RAN + 1))
   name=$(basename "$t" _test.sql); db="$PREFIX$name"
   if [ -n "$FROM" ]; then
     zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$db" || exit 1
@@ -75,4 +79,5 @@ for t in "$HERE"/*_test.sql; do
   [ -x "$HERE/${name}_concurrency.sh" ] && { "$HERE/${name}_concurrency.sh" "$db" || fail "$name concurrency"; }
   [ -n "$FROM" ] && dropmade "$db"
 done
+echo "SECURITY SUITE COMPLETE: ran=$SEC_RAN of=$SEC_TOTAL"
 echo; [ $FAILS = 0 ] && echo "ALL PASSED" || { echo "$FAILS FAILED"; exit 1; }
