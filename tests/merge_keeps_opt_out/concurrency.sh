@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Two sessions, a merge and a consent write at the same time (CodeAnt P1 on #728; NN-8). Run by run.sh on an ISOLATED
+# Two or more sessions at once: a merge and a consent write, and merges that meet (CodeAnt P1 on #728, backend review; NN-8). Run by run.sh on an ISOLATED
 # database that already has the D-247 files applied ($1). Made up data (SEC-4). Prints PASS/FAIL lines.
 set -u
 DB="$1"; P=(psql -X -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -d "$DB")
@@ -14,6 +14,8 @@ K8=0e540000-0000-0000-0000-000000000081; D8=0e540000-0000-0000-0000-000000000082
 K9=0e540000-0000-0000-0000-000000000091; D9=0e540000-0000-0000-0000-000000000092
 KA=0e540000-0000-0000-0000-0000000000a1; DA=0e540000-0000-0000-0000-0000000000a2
 KB=0e540000-0000-0000-0000-0000000000b1; DB2=0e540000-0000-0000-0000-0000000000b2; XB=0e540000-0000-0000-0000-0000000000b3
+KC=0e540000-0000-0000-0000-0000000000c1; DC=0e540000-0000-0000-0000-0000000000c2; KC2=0e540000-0000-0000-0000-0000000000c3
+KE=0e540000-0000-0000-0000-0000000000e1; DE=0e540000-0000-0000-0000-0000000000e2
 "${P[@]}" -v ON_ERROR_STOP=1 > /dev/null <<SQL || { echo "FAIL concurrency fixtures"; exit 0; }
 insert into public.businesses (id, name, timezone, is_active, onboarding_status) values ('$B', 'Race', 'UTC', true, 'active');
 insert into auth.users (id, email, email_confirmed_at) values ('$O', 'owner@race.test', now());
@@ -28,7 +30,9 @@ insert into public.customers (id, business_id, first_name, phone) values
   ('$K8', '$B', 'K8', null), ('$D8', '$B', 'D8', '+15555550872'),
   ('$K9', '$B', 'K9', '+15555550873'), ('$D9', '$B', 'D9', '+15555550874'),
   ('$KA', '$B', 'KA', '+15555550875'), ('$DA', '$B', 'DA', '+15555550876'),
-  ('$KB', '$B', 'KB', '+15555550877'), ('$DB2', '$B', 'DB', '+15555550878'), ('$XB', '$B', 'XB', '+15555550879');
+  ('$KB', '$B', 'KB', '+15555550877'), ('$DB2', '$B', 'DB', '+15555550878'), ('$XB', '$B', 'XB', '+15555550879'),
+  ('$KC', '$B', 'KC', '+15555550880'), ('$DC', '$B', 'DC', '+15555550881'), ('$KC2', '$B', 'KC2', '+15555550882'),
+  ('$KE', '$B', 'KE', '+15555550883'), ('$DE', '$B', 'DE', '+15555550884');
 -- K7 has no email; D7's email is the one that writes in to unsubscribe
 insert into public.customers (id, business_id, first_name, email) values ('$K7', '$B', 'K7', null), ('$D7', '$B', 'D7', 'd7@race.example');
 update public.businesses set inbound_email_token = '0e54000000000000000000000000abcd' where id = '$B';
@@ -242,4 +246,76 @@ if ! grep -qi "deadlock\|error" "$o1" && [ "$("${P[@]}" -c "select do_not_sms fr
    && [ "$("${P[@]}" -c "select (metadata ->> 'merged_into') = '$KB' from public.customers where id = '$XB'")" = t ]; then
   echo "PASS a carry from a merged-away record waits for a merge that holds its kept customer: no deadlock, and the flag lands after that merge commits"
 else echo "FAIL carry behind a merge: $(grep -hi "deadlock\|error" "$o1" | head -1) do_not_sms=$("${P[@]}" -c "select do_not_sms from public.customers where id = '$KB'")"; fi
+rm -f "$o1"
+# 12. four sessions (backend review on #728): M2 merge(KC2, DC) holds both; C, a direct do-not-text write on DC, queues on
+#     DC; M1 merge(KC, DC) starts while DC is still live and queues; M5 merge(KC2, KC) queues. Without one merge at a
+#     time per business, when M2 commits C's carry waits on KC2, M5 holds KC2 and waits on KC, M1 holds KC and waits on
+#     DC, which C holds: a deadlock whose victim can be the opt-out (NN-8). With the per-business merge lock: no
+#     deadlock, C's flag reaches the end of DC's chain, M1 is refused (MERGE_ALREADY_MERGED) and M5 merges KC into KC2
+mergeo() {  # $1 keep, $2 drop, $3 seconds to wait first, $4 seconds to hold the transaction open after
+  "${P[@]}" 2>&1 <<SQL
+select pg_sleep($3);
+begin;
+select set_config('request.jwt.claims', '{"sub": "$O", "role": "authenticated", "aal": "aal2"}', true);
+set local role authenticated;
+select public.zella_merge_customers('$B', '$1', '$2') is not null;
+reset role;
+select pg_sleep($4);
+commit;
+SQL
+}
+o1=$(mktemp); o2=$(mktemp); o3=$(mktemp); o4=$(mktemp)
+mergeo "$KC2" "$DC" 0 3 > "$o1" &
+( "${P[@]}" -c "select pg_sleep(0.5)" -c "update public.customers set do_not_sms = true where id = '$DC'" > "$o2" 2>&1 ) &
+mergeo "$KC" "$DC" 1 0 > "$o3" &
+mergeo "$KC2" "$KC" 1.5 0 > "$o4" &
+wait
+if ! grep -qi "deadlock" "$o1" "$o2" "$o3" "$o4" && ! grep -qi "error" "$o1" "$o2" "$o4" && grep -q "ERROR:  MERGE_ALREADY_MERGED" "$o3" \
+   && [ "$("${P[@]}" -c "select do_not_sms from public.customers where id = '$KC2'")" = t ] && [ "$(can "$KC2")" = f ] \
+   && [ "$("${P[@]}" -c "select (metadata ->> 'merged_into') = '$KC2' from public.customers where id = '$KC'")" = t ]; then
+  echo "PASS four sessions (two merges sharing a kept customer, a third merge of it, and a flag write on the dropped record): no deadlock, the flag reaches the end of the chain, the stale merge is refused (MERGE_ALREADY_MERGED)"
+else echo "FAIL four-session lock cycle: $(grep -hi "deadlock\|error" "$o1" "$o2" "$o3" "$o4" | head -1) do_not_sms=$("${P[@]}" -c "select do_not_sms from public.customers where id = '$KC2'")"; fi
+rm -f "$o1" "$o2" "$o3" "$o4"
+# 13. merge(KE, DE) and merge(DE, KE) at the same moment: a session holds both records, so each merge would take its
+#     kept record as soon as it is free and then wait for the other's. One merge at a time per business: no deadlock,
+#     one merge commits and the other is refused (KEEP_ARCHIVED or MERGE_ALREADY_MERGED)
+o1=$(mktemp); o2=$(mktemp); o3=$(mktemp)
+( "${P[@]}" -c "begin" -c "select id from public.customers where id in ('$KE', '$DE') for key share" -c "select pg_sleep(1.5)" -c "commit" > "$o1" 2>&1 ) &
+mergeo "$KE" "$DE" 0.3 0 > "$o2" &
+mergeo "$DE" "$KE" 0.6 0 > "$o3" &
+wait
+n_ok=$(grep -c "^t$" "$o2" "$o3" | awk -F: '{s += $2} END {print s}')
+if ! grep -qi "deadlock\|error" "$o1" && ! grep -qi "deadlock" "$o2" "$o3" && [ "$n_ok" = 1 ] && grep -qE "ERROR:  (KEEP_ARCHIVED|MERGE_ALREADY_MERGED)" "$o2" "$o3" \
+   && [ "$("${P[@]}" -c "select count(*) from public.customers where id in ('$KE', '$DE') and status = 'archived'")" = 1 ]; then
+  echo "PASS merge(K, D) and merge(D, K) at once: no deadlock, one merge commits and the other is refused"
+else echo "FAIL merge(K, D) against merge(D, K): $(grep -hi "deadlock\|error" "$o1" "$o2" "$o3" | head -1) merged=$n_ok"; fi
+rm -f "$o1" "$o2" "$o3"
+# 14. the merge lock is per business: while a merge in this business holds it, a merge in another business runs at once
+#     (it would time out after 500 ms if it waited)
+B2=0e540000-0000-0000-0000-0000000000f1; KF=0e540000-0000-0000-0000-0000000000f2; DF=0e540000-0000-0000-0000-0000000000f3
+KG=0e540000-0000-0000-0000-0000000000f4; DG=0e540000-0000-0000-0000-0000000000f5
+"${P[@]}" -v ON_ERROR_STOP=1 > /dev/null <<SQL || echo "FAIL second business fixtures"
+insert into public.businesses (id, name, timezone, is_active, onboarding_status) values ('$B2', 'Race two', 'UTC', true, 'active');
+insert into public.business_members (business_id, user_id, role, status) values ('$B2', '$O', 'owner', 'active');
+insert into public.customers (id, business_id, first_name, phone) values
+  ('$KF', '$B2', 'KF', '+15555550885'), ('$DF', '$B2', 'DF', '+15555550886'),
+  ('$KG', '$B', 'KG', '+15555550887'), ('$DG', '$B', 'DG', '+15555550888');
+SQL
+o1=$(mktemp)
+merge "$KG" "$DG" 0 2 &
+"${P[@]}" > "$o1" 2>&1 <<SQL &
+select pg_sleep(0.7);
+begin;
+set local lock_timeout = '500ms';
+select set_config('request.jwt.claims', '{"sub": "$O", "role": "authenticated", "aal": "aal2"}', true);
+set local role authenticated;
+select public.zella_merge_customers('$B2', '$KF', '$DF') is not null;
+reset role;
+commit;
+SQL
+wait
+if ! grep -qi "error" "$o1" && [ "$("${P[@]}" -c "select (metadata ->> 'merged_into') = '$KF' from public.customers where id = '$DF'")" = t ] \
+   && [ "$("${P[@]}" -c "select (metadata ->> 'merged_into') = '$KG' from public.customers where id = '$DG'")" = t ]; then
+  echo "PASS the merge lock is per business: a merge in another business runs while one here holds the lock"
+else echo "FAIL per-business merge lock: $(grep -hi "error" "$o1" | head -1)"; fi
 rm -f "$o1"

@@ -14,24 +14,31 @@
 --   The merge also refuses a dropped record that is already merged away or archived (MERGE_ALREADY_MERGED, a stable
 --   code the app translates, DB-12), checked before it waits for that record and again once it holds it; an archived
 --   kept record is still refused (KEEP_ARCHIVED).
--- LOCK ORDER (CodeAnt P2 on #728): no path holds one customer's row lock while waiting for another's in the opposite
---   order to a merge, so a deadlock between them can't form. Every path that takes customer row locks:
---   - zella_merge_customers: locks keep, then drop. It waits for drop only when drop is live (checked unlocked after
---     keep is locked; re-checked once drop is locked), so it never holds keep while waiting for an archived record. A
---     record can only become archived by a merge of it, which needs its keep locked first: one archived while this
---     merge holds keep was merged into a live customer other than this keep, so its chain does not end at this keep.
---   - zella_merged_flag_carry: fires only on an archived record (it holds that row) and waits for the customer at the
---     end of its chain. The only waits for an archived row while holding another customer would be a merge with that
---     row as drop (refused above) or as keep (refused as KEEP_ARCHIVED, and a merge locks keep first, holding no
---     customer yet). So nothing it waits for waits for its row.
+-- ONE MERGE AT A TIME PER BUSINESS (backend review on #728): after its role check and before any row lock,
+--   zella_merge_customers takes a transaction advisory lock for its business,
+--   pg_advisory_xact_lock(hashtextextended('zella_merge|' || p_business_id::text, 0)), held to commit. Merges in one
+--   business never overlap; merges in different businesses never share a customer (every lock is by business_id).
+-- LOCK ORDER: so no wait-for cycle between customer row locks can form. Every path that takes customer row locks:
+--   - zella_merge_customers: waits for the business's merge lock holding no customer (the API calls it as its own
+--     statement; zella_resolve_duplicate holds only its review row first). Then it locks keep, then drop. Only a
+--     merge sets merged_into, and no other merge runs, so the drop it saw live (MERGE_ALREADY_MERGED otherwise, checked
+--     before it waits and again once it holds it) stays live while it holds keep and waits for drop. An archived keep
+--     is refused (KEEP_ARCHIVED) once it holds it, holding nothing else then.
+--   - zella_merged_flag_carry: fires only on a merged-away record (it holds that row) and waits for the live customer
+--     at the end of its chain. It holds at most that one customer, and only ever waits on a merge or a writer.
 --   - zella_consent_customer_guard and zella_customer_lock_final: wait for the given customer with a key share lock
 --     released at once (a subtransaction), then lock only the final customer. They hold at most that one customer.
 --   - zella_record_consent: one customer through the guard, then its flag on the same customer.
 --   - zella_set_contact_preferences: zella_customer_lock_final, then updates and consent rows on that same customer.
 --   - zella_receive_inbound_email: a key share on the matched customer (its conversation and message rows), then
 --     zella_record_consent and zella_customer_lock_final, which end on that customer when it is live, or on the end of
---     its chain when archived (no merge waits for an archived record while holding a customer, above).
---   - a direct flag write: one row; on an archived row it is the carry above.
+--     its chain when it was merged away.
+--   - a direct flag write: one row; on a merged-away row it is the carry above.
+--   So every session but the one merge holds at most one customer, and the only ones that wait while holding one hold
+--   a merged-away record and wait for a live one. The one merge waits only for keep (holding no customer) or for a
+--   live drop, whose holder waits for nothing a merge holds. No cycle can form, and an opt-out is never a deadlock's
+--   victim (NN-8). The same lock also removes the deadlock between merge(K, D) and merge(D, K): the second waits for
+--   the first and is then refused (KEEP_ARCHIVED or MERGE_ALREADY_MERGED).
 -- A START with an old id during an in-flight merge is resolved after the merge wait: zella_record_consent flags the
 --   customer its consent row landed on (the consent write guard's choice), and zella_set_contact_preferences waits
 --   through zella_customer_lock_final and then reads the customer in a statement of its own (as the merge left it,
@@ -58,7 +65,7 @@ do $$
 declare
   s constant text := 'public.zella_merge_customers(uuid,uuid,uuid)';
   v_from constant text := '08ab5747bb24046eb2e7af03bd623a72';
-  v_to constant text := 'eaa329e6cdb65264eee2215a15c3c44b';
+  v_to constant text := '8ae898332920a7c2bad51997daabbd70';
   o1 constant text := $o$declare k public.customers; d public.customers; t record; v_moved integer := 0; v_skipped text[] := '{}'; v_n integer;$o$;
   n1 constant text := $n$declare k public.customers; d public.customers; t record; v_moved integer := 0; v_skipped text[] := '{}'; v_n integer; v_outs jsonb; v_kp text; v_km text;$n$;
   o3 constant text := $o$  select * into d from public.customers where id = p_drop and business_id = p_business_id for update;$o$;
@@ -71,6 +78,11 @@ declare
   end if;
   select * into d from public.customers where id = p_drop and business_id = p_business_id for update;
   if d.status = 'archived' or coalesce(d.metadata, '{}'::jsonb) ? 'merged_into' then raise exception 'MERGE_ALREADY_MERGED'; end if;$n$;
+  o4 constant text := $o$  select * into k from public.customers where id = p_keep and business_id = p_business_id for update;$o$;
+  n4 constant text := $n$  -- zella_merge_keeps_opt_out: one merge at a time per business, taken before any row lock and held to commit, so
+  -- merges never overlap and no lock cycle with the flag carry or a consent writer can form (the lock order note above)
+  perform pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('zella_merge|' || p_business_id::text, 0));
+  select * into k from public.customers where id = p_keep and business_id = p_business_id for update;$n$;
   o2 constant text := $o$  update public.contact_consents set customer_id = p_keep, evidence = coalesce(evidence, '{}'::jsonb) || jsonb_build_object('merged_from', p_drop)
    where business_id = p_business_id and customer_id = p_drop;$o$;
   n2 constant text := $n$  -- zella_merge_keeps_opt_out (D-247, NN-8): each record's effective latest state per channel and purpose before they
@@ -124,10 +136,10 @@ begin
   end if;
   if md5(d) <> v_from then raise exception 'VERSION_MISMATCH: % is not a version this file was written for (%)', s, md5(d); end if;
   if (length(d) - length(replace(d, o1, ''))) / length(o1) <> 1 or (length(d) - length(replace(d, o2, ''))) / length(o2) <> 1
-     or (length(d) - length(replace(d, o3, ''))) / length(o3) <> 1 then
+     or (length(d) - length(replace(d, o3, ''))) / length(o3) <> 1 or (length(d) - length(replace(d, o4, ''))) / length(o4) <> 1 then
     raise exception 'VERSION_MISMATCH: % does not hold the text this file edits exactly once', s;
   end if;
-  v_new := replace(replace(replace(d, o1, n1), o2, n2), o3, n3);
+  v_new := replace(replace(replace(replace(d, o1, n1), o2, n2), o3, n3), o4, n4);
   if md5(v_new) <> v_to then raise exception 'VERSION_MISMATCH: % did not edit to this file''s version (%)', s, md5(v_new); end if;
   insert into public.zella_function_archive (migration, signature, definition, definition_md5)
   values ('zella_merge_keeps_opt_out', s, d, md5(d)) on conflict (migration, signature) do nothing;
@@ -294,9 +306,9 @@ create trigger zella_consent_customer_guard before insert or update of customer_
 -- and a do-not-contact flag set on a customer since merged away (a writer holding its old id) is carried to the customer
 -- at the end of its merge chain, in the same business, audited; never cleared. It sets that customer directly, never
 -- through the records in between (one may already have the flag; CodeAnt P2 on #728).
--- It waits for that customer's lock, so the flag always arrives (NN-8). That wait can't deadlock: it fires only on an
--- archived record, and no merge waits for an archived record while holding a customer (MERGE_ALREADY_MERGED,
--- KEEP_ARCHIVED; the lock order note at the top of this file)
+-- It waits for that customer's lock, so the flag always arrives (NN-8). That wait can't deadlock: it holds only a
+-- merged-away record, merges in one business run one at a time, and the one merge never waits for a merged-away
+-- record while holding a customer (MERGE_ALREADY_MERGED, KEEP_ARCHIVED; the lock order note at the top of this file)
 create or replace function public.zella_merged_flag_carry() returns trigger
 language plpgsql security definer set search_path = '' as $f$
 declare v_final uuid; c record;

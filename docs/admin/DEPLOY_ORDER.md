@@ -1272,7 +1272,7 @@ an opt-out on either record as the kept record's latest state. It needs the owne
    (built, the From parse) before it if both are going out; this file accepts that file's version (6a50df02) as well as
    production's, while that file applied after this one refuses (`VERSION_MISMATCH`, changing nothing).
 2. Apply at read committed. Verify: `select md5(pg_get_functiondef('public.zella_merge_customers(uuid,uuid,uuid)'::regprocedure))`
-   gives eaa329e6cdb65264eee2215a15c3c44b; `zella_record_consent` ee24be23d3c8283965d95b85d43d6fb7,
+   gives 8ae898332920a7c2bad51997daabbd70; `zella_record_consent` ee24be23d3c8283965d95b85d43d6fb7,
    `zella_set_contact_preferences` 332357c1782f9ca72de984891b04a4b0, `zella_receive_inbound_email`
    932cfbf936e7b423c334ecd16f5efd34 (3ecb45212ec9bb6f6f82882cd7a6c18a after `sql/zella_inbound_email_sender.sql`), `zella_customer_lock_final` 731114ac61433dd47bda4accb6449937,
    `zella_consent_customer_guard` 0fc2601ceb17dadd841fcb211b0e2016, `zella_customer_resolve_merged`
@@ -1287,6 +1287,13 @@ an opt-out on either record as the kept record's latest state. It needs the owne
 5. After it, merging a record that is already merged away (or archived) is refused with `MERGE_ALREADY_MERGED`. The
    app shows its general "That didn't work" message with that code until a translation is added (screen work, not in
    this pull request).
+6. After it, merges in one business run one at a time: each takes a transaction advisory lock for its business
+   (`hashtextextended('zella_merge|' || business_id, 0)`) after its role check and before any row lock, held to commit
+   (backend review on #728). A merge that starts while another runs in the same business waits for it, then goes on;
+   nothing is shown to the user. Merges in different businesses never wait for each other. This is what keeps the flag
+   carry and the consent writers out of a lock cycle with two merges, so an opt-out is never a deadlock's victim
+   (`NN-8`); a merge of the same two records the other way round now waits and is then refused (`KEEP_ARCHIVED` or
+   `MERGE_ALREADY_MERGED`) instead of failing on a deadlock. The rollback removes the lock with the rest of the edit.
 
 ### An opt-out wins a tie (D-247, same decision)
 

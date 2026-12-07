@@ -4,7 +4,8 @@
 -- guard and the flag carry triggers, their functions, zella_customer_lock_final and zella_customer_resolve_merged are
 -- dropped.
 -- Opt-out rows a merge carried or redirected meanwhile stay: they are the business's consent records.
--- After it, a merge can again leave an opted-out customer contactable (the gap that file closed).
+-- After it, a merge can again leave an opted-out customer contactable (the gap that file closed), and merges in one
+-- business can overlap again (that file's per-business merge lock goes with the edit).
 -- Refuses (ROLLBACK_DRIFT), changing nothing, unless the function and its archived original are exactly that file's
 -- (applied) or the function is exactly what it found with no archive row (already rolled back). Checks the result.
 -- Read committed only (ISOLATION_REQUIRED), under the zella_schema_change lock. Safe to run twice. Run with
@@ -20,7 +21,7 @@ do $$
 declare
   s constant text := 'public.zella_merge_customers(uuid,uuid,uuid)';
   v_from constant text := '08ab5747bb24046eb2e7af03bd623a72';
-  v_to constant text := 'eaa329e6cdb65264eee2215a15c3c44b';
+  v_to constant text := '8ae898332920a7c2bad51997daabbd70';
   cur text; a record; v_extra_applied boolean; v_extra_absent boolean; r jsonb; ra record;
   -- the three writers this file edits so a merged-away id reaches the kept customer: from (production's) and to (this file's)
   w constant jsonb := '[
