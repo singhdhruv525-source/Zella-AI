@@ -240,7 +240,7 @@ begin
     end if;
   end loop;
   if (to_regprocedure('public.zella_form_lead_review(uuid,text,text,text,text,text,text,jsonb,jsonb)') is not null
-      and md5(pg_get_functiondef(to_regprocedure('public.zella_form_lead_review(uuid,text,text,text,text,text,text,jsonb,jsonb)'))) <> '1e51da9fcb4cb03e47714d5b5602cefa')
+      and md5(pg_get_functiondef(to_regprocedure('public.zella_form_lead_review(uuid,text,text,text,text,text,text,jsonb,jsonb)'))) <> '012eeff0b135ec37db6f7fcd9d6f19a4')
      or (to_regprocedure('public.zella_form_consent_confirm_trg()') is not null
       and md5(pg_get_functiondef(to_regprocedure('public.zella_form_consent_confirm_trg()'))) <> '98a9a74869b47fc10384b48f35dd531c')
      or exists (select 1 from pg_trigger where tgrelid = 'public.duplicate_reviews'::regclass and tgname = 'zella_form_consent_confirm'
@@ -450,9 +450,10 @@ begin
             then ' This person previously asked not to be contacted. Please review before contacting them.'
             else ' This may be an existing customer. Please see the duplicate review.' end,
           -- a held lead keeps none of the typed details: not in its notes, metadata or a callback (owner, D-248: "saved
-          -- the lead without their contact details"; CodeAnt P3 on #726)
-          jsonb_build_object('form_lead', jsonb_build_object('phone_digits', case when not v_held then v_digits end,
-                                                             'email', case when not v_held then v_email end, 'at', now(), 'held', v_held, 'key', v_key,
+          -- the lead without their contact details"; CodeAnt P3 on #726). No lead keeps the raw typed phone or email in
+          -- its form_lead metadata: nothing reads them there (PRV-1, D-248; CodeAnt P2 on #726). A review lead keeps them
+          -- only where a rule needs them: its notes, the duplicate review, the pending form consent and the held callback
+          jsonb_build_object('form_lead', jsonb_build_object('at', now(), 'held', v_held, 'key', v_key,
                                                              'phone_key', v_phone_key, 'email_key', v_email_key))
           || case when jsonb_array_length(coalesce(p_consent, '[]'::jsonb)) > 0 and not v_held then   -- a held lead keeps none
                jsonb_build_object('form_consent', jsonb_build_object('status', 'pending', 'channels', p_consent, 'phone', left(btrim(p_phone), 40),

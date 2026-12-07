@@ -335,7 +335,7 @@ select pg_temp.check(position('zella_admin_can' in pg_get_functiondef('public.ze
                      'the confirm trigger has no support admin branch (no supported resolver reaches one)');
 --    another business's lead named in a review records nothing
 insert into public.customers (id, business_id, first_name, metadata) values ('0f100000-0000-0000-0000-0000000000cb', '0f100000-0000-0000-0000-0000000000a2', 'Other lead',
-  '{"form_lead": {"phone_digits": null, "email": "eve@example.com"}, "form_consent": {"status": "pending", "channels": [{"channel": "email", "purpose": "marketing"}], "email": "eve@example.com", "evidence": {}}}');
+  '{"form_lead": {}, "form_consent": {"status": "pending", "channels": [{"channel": "email", "purpose": "marketing"}], "email": "eve@example.com", "evidence": {}}}');
 insert into public.duplicate_reviews (id, business_id, customer_id, incoming) values ('0f100000-0000-0000-0000-0000000000d9', '0f100000-0000-0000-0000-0000000000a1', '0f100000-0000-0000-0000-0000000000c1',
   '{"duplicate_customer_id": "0f100000-0000-0000-0000-0000000000cb"}');
 update public.duplicate_reviews set status = 'kept_separate', resolved_by = '0f100000-0000-0000-0000-0000000000e1', resolved_at = now() where id = '0f100000-0000-0000-0000-0000000000d9';
@@ -1148,5 +1148,11 @@ select pg_temp.check((select v #>> '{}' from got where k = 'dm1r') = 'ok'
                      and (select v ->> 'result' from got where k = 'dm2') = 'duplicate'
                      and (select v ->> 'customer_id' from got where k = 'dm2') = '0f100000-0000-0000-0000-0000000002f4',
                      'after a merge the lead keeps no keyed hash, and a retry within the window matches the customer it was merged into');
+-- the raw typed phone and email are not kept in a lead's form_lead metadata (CodeAnt P2 on #726; PRV-1, D-248): nothing
+-- reads them there. The typed details stay only where a rule needs them: the lead's notes, the duplicate review, the
+-- pending form consent and the held callback the call gate reads (the gate blocking on both typed details is checked
+-- above, ab1 and ab2)
+select pg_temp.check((select count(*) > 10 and bool_and(not ((metadata -> 'form_lead') ?| array['phone_digits', 'email'])) from public.customers where metadata ? 'form_lead'),
+                     'no form lead keeps the raw typed phone or email in its form_lead metadata');
 select 'ALL PASSED';
 rollback;

@@ -42,7 +42,7 @@ declare
     jsonb_build_array('public.zella_capture_web_lead(text,text,text,text,text,text,jsonb,boolean,text,text,text,text)', '9135680d4ed9bf46b4651320caf7b106', '20787b3ca4924e8291cee900b6430721'),
     jsonb_build_array('public.zella_meta_capture_lead(uuid,jsonb,text)', 'aaa1ee963b439f35899042b924081109', '599d64103b98e6e32e82ec7d07a07e75'));
   news constant jsonb := jsonb_build_array(
-    jsonb_build_array('public.zella_form_lead_review(uuid,text,text,text,text,text,text,jsonb,jsonb)', '1e51da9fcb4cb03e47714d5b5602cefa'),
+    jsonb_build_array('public.zella_form_lead_review(uuid,text,text,text,text,text,text,jsonb,jsonb)', '012eeff0b135ec37db6f7fcd9d6f19a4'),
     jsonb_build_array('public.zella_form_consent_confirm_trg()', '98a9a74869b47fc10384b48f35dd531c'),
     jsonb_build_array('public.zella_form_detail_blocked(uuid,text,text,text,text)', '207f365c241c67ec6e9f179a3c905917'),
     jsonb_build_array('public.zella_form_recent_submission(uuid,text,text,text)', '062091b2df00128b15c4dc644da0cac1'),
