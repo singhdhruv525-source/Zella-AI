@@ -178,6 +178,16 @@ declare
   v_to constant text := '9b47e868a406369c17e50877fb7e96aa';
   o1 constant text := $o$declare k public.customers; d public.customers; t record; v_moved integer := 0; v_skipped text[] := '{}'; v_n integer;$o$;
   n1 constant text := $n$declare k public.customers; d public.customers; t record; v_moved integer := 0; v_skipped text[] := '{}'; v_n integer; v_outs jsonb; v_kp text; v_km text; v_at timestamptz; v_cm jsonb; v_ck jsonb; v_cd jsonb; v_cs jsonb; v_cc jsonb;$n$;
+  -- the edits below are written in the order the built function runs them (CodeAnt P1 on #728): the original takes
+  -- the kept customer's row lock (o4) before the dropped one's (o3), so the built function runs: 1. the per-business
+  -- merge advisory lock (n4), 2. the kept customer FOR UPDATE (n4), 3. the dropped record checks and its FOR UPDATE
+  -- (n3). No row lock comes before the advisory lock. The two texts don't overlap, so the replace order below doesn't
+  -- matter, and the result is pinned (v_to)
+  o4 constant text := $o$  select * into k from public.customers where id = p_keep and business_id = p_business_id for update;$o$;
+  n4 constant text := $n$  -- zella_merge_keeps_opt_out: one merge at a time per business, taken before any row lock and held to commit, so
+  -- merges never overlap and no lock cycle with the flag carry or a consent writer can form (the lock order note above)
+  perform pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('zella_merge|' || p_business_id::text, 0));
+  select * into k from public.customers where id = p_keep and business_id = p_business_id for update;$n$;
   o3 constant text := $o$  select * into d from public.customers where id = p_drop and business_id = p_business_id for update;$o$;
   n3 constant text := $n$  -- zella_merge_keeps_opt_out: a record already merged away (or archived) can't be merged again
   -- (MERGE_ALREADY_MERGED; CodeAnt P2 on #728): checked before this merge waits for it, and again once it is locked, so
@@ -188,11 +198,6 @@ declare
   end if;
   select * into d from public.customers where id = p_drop and business_id = p_business_id for update;
   if d.status = 'archived' or exists (select 1 from public.zella_customer_merges m where m.business_id = p_business_id and m.dropped_id = d.id) then raise exception 'MERGE_ALREADY_MERGED'; end if;$n$;
-  o4 constant text := $o$  select * into k from public.customers where id = p_keep and business_id = p_business_id for update;$o$;
-  n4 constant text := $n$  -- zella_merge_keeps_opt_out: one merge at a time per business, taken before any row lock and held to commit, so
-  -- merges never overlap and no lock cycle with the flag carry or a consent writer can form (the lock order note above)
-  perform pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('zella_merge|' || p_business_id::text, 0));
-  select * into k from public.customers where id = p_keep and business_id = p_business_id for update;$n$;
   o5 constant text := $o$    exception when others then v_skipped := v_skipped || t.table_name;$o$;
   n5 constant text := $n$    -- zella_merge_keeps_opt_out: a deadlock, a lock timeout or a cancel is never swallowed as a skipped table; the merge
     -- fails whole and changes nothing (backend review on #728)
