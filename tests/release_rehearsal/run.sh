@@ -27,7 +27,10 @@
 #             guards a rollback, that admin approves it through the file's own function just before it runs (SEED)
 #   rollback  newest first, each sql/rollback/<file>_rollback.sql through sql/rollback/run.sh; afterwards the schema must
 #             equal the snapshot taken just before that file's apply (tests/release_rehearsal/schema.sql: functions with
-#             their md5, tables, columns, constraints, indexes, policies, triggers, views, grants, scheduled jobs),
+#             their md5, tables, columns, constraints, indexes, policies, triggers, views, grants, scheduled jobs,
+#             and every catalog property a rollback could change unseen: partition keys, every type's owner and grants,
+#             comments, rules, event triggers, publications, statistics, extensions, settings, internal (foreign key)
+#             triggers, aggregates, built-in grants, large objects and more; see its header),
 #             except only the tables or columns the order file says the rollback keeps on purpose (keeps:, shown as
 #             KEPT with the reason), and of those only what the rollback leaves behind: a kept table whose row
 #             security, grants or columns changed is still reported; a second run of the rollback must succeed and
@@ -291,7 +294,7 @@ valdiff() { # start applied end again: tables the rollbacks restored exactly (sa
 differs() { # expected actual: prints up to 8 differing items, "-" only in the expected state, "+" only now
   diff "$1" "$2" | grep -E '^[<>] ' | sed -e 's/^< /    - /' -e 's/^> /    + /' | cut -c1-240 > "$TMP/d"
   [ -s "$TMP/d" ] || return 1
-  head -8 "$TMP/d"; local n; n=$(wc -l < "$TMP/d"); [ "$n" -gt 8 ] && echo "    ... $((n - 8)) more"
+  head -20 "$TMP/d"; local n; n=$(wc -l < "$TMP/d"); [ "$n" -gt 20 ] && echo "    ... $((n - 20)) more"
   return 0
 }
 
@@ -488,7 +491,7 @@ for (( i = ${#APPLIED[@]} - 1; i >= 0; i-- )); do
   comm -23 "$TMP/now" "$TMP/known" | sed -e 's/^< /    - /' -e 's/^> /    + /' | cut -c1-240 > "$TMP/d"
   if [ -s "$TMP/d" ]; then
     fail "$n: rollback not exact ($(wc -l < "$TMP/d") items; - as before the apply, + as after the rollback):"
-    head -8 "$TMP/d"; [ "$(wc -l < "$TMP/d")" -gt 8 ] && echo "    ... $(( $(wc -l < "$TMP/d") - 8 )) more"
+    head -20 "$TMP/d"; [ "$(wc -l < "$TMP/d")" -gt 20 ] && echo "    ... $(( $(wc -l < "$TMP/d") - 20 )) more"
     sort -u "$TMP/known" "$TMP/now" -o "$TMP/known"; RB_OK=0
   else pass "$n: rollback exact"; fi
   if ! rollback_file "$rb" "$TMP/rb2.$n"; then fail "$n: second run of the rollback: $(err "$TMP/rb2.$n")"
@@ -504,7 +507,7 @@ diff "$TMP/start" "$TMP/end" | grep -E '^[<>] ' | unkept | sed -e 's/^< /    - /
 [ -s "$TMP/keep_pat" ] && kept_note=" (except what the rollbacks keep on purpose, KEPT above)" || kept_note=""
 if [ -s "$TMP/d" ]; then
   fail "schema after the rollback differs from the state before the first apply$kept_note:"; RB_OK=0
-  head -8 "$TMP/d"; [ "$(wc -l < "$TMP/d")" -gt 8 ] && echo "    ... $(( $(wc -l < "$TMP/d") - 8 )) more"
+  head -20 "$TMP/d"; [ "$(wc -l < "$TMP/d")" -gt 20 ] && echo "    ... $(( $(wc -l < "$TMP/d") - 20 )) more"
 else pass "schema after the rollback matches the state before the first apply$kept_note"; fi
 
 # ---- apply again after the rollback -------------------------------------------------------------------------------

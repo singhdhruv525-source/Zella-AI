@@ -311,8 +311,8 @@ tdb="zrrtest_ty$$"; psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -d post
 psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -d "$tdb" -c "create domain public.zd as text not null default 'x' check (value <> ''); create type public.zp as (a int, b text); create type public.zr as range (subtype = int4)" > /dev/null
 ty=$(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -d "$tdb" -f "$HERE/schema.sql" | grep '^y|')
 psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -d postgres -c "drop database $tdb" > /dev/null
-if grep -q "^y|public.zd|domain|owner=postgres|base=text|notnull=true|default='x'::text|" <<< "$ty" && grep -q "^y|public.zp|composite|owner=postgres|attributes=a integer,b text$" <<< "$ty" \
-   && grep -q "^y|public.zr|range|owner=postgres|subtype=integer|" <<< "$ty" && grep -q "^y|public.zr_multirange|multirange|.*|range=zr$" <<< "$ty"; then
+if grep -q "^y|public.zd|domain|owner=postgres|acl=|base=text|notnull=true|default='x'::text|" <<< "$ty" && grep -q "^y|public.zp|composite|owner=postgres|acl=|attributes=a integer,b text$" <<< "$ty" \
+   && grep -q "^y|public.zr|range|owner=postgres|acl=|subtype=integer|" <<< "$ty" && grep -q "^y|public.zr_multirange|multirange|.*|range=zr$" <<< "$ty"; then
   ok "snapshot: domain (base, not null, default), composite (attributes), range (subtype) and multirange lines"
 else bad "snapshot: type lines missing or incomplete: $ty"; fi
 
@@ -415,6 +415,70 @@ if [ "$CODE" = 1 ] && has "FAIL zrrfx_part_attach: rollback not exact" && has "i
   ok "schema: a partition left attached by a rollback is reported, with its parent and bound"
 else bad "schema: a partition left attached passed (exit $CODE)"; show partition_left; fi
 cleaned "partition left"
+# catalog properties a rollback could change unseen (CodeAnt P2s on #284 and the coordinator's audit): a partition key
+# and strategy, an enum's owner and grants, a domain's grants, a comment, a column's storage and statistics target, a
+# rule, a publication's tables, an event trigger's state, an extended statistics object, a collation, the index a table
+# is clustered on and a database setting. Each file's rollback does nothing, so each must fail the exact comparison
+rehearse catalog_drift --keep-going
+cat_missed=""
+for n in zrrfx_cat_partkey zrrfx_cat_enum_owner zrrfx_cat_enum_grant zrrfx_cat_domain_grant zrrfx_cat_comment zrrfx_cat_column \
+         zrrfx_cat_rule zrrfx_cat_pub zrrfx_cat_evt zrrfx_cat_stat zrrfx_cat_coll zrrfx_cat_cluster zrrfx_cat_dbset; do
+  has "FAIL $n: rollback not exact" || cat_missed="$cat_missed $n"
+done
+if [ "$CODE" = 1 ] && [ -z "$cat_missed" ] && has "partkey=LIST (id)" && has "e|zrrfx_mood|owner=anon|"; then
+  ok "schema: 13 catalog changes a rollback leaves (partition key, enum owner and grant, domain grant and more) are each reported"
+else bad "schema: catalog changes left by a rollback passed unseen (exit $CODE):$cat_missed"; show catalog_drift; fi
+cleaned "catalog drift"
+# the next round (the coordinator, after the backend specialist's review of #284): all triggers disabled (the
+# foreign key checks too), an aggregate, an unnamed scheduled job moved to another user and database, a materialized
+# view populated, a grant on a built-in function, TOAST options, a comment on the run's own database, a large object
+# grant, foreign data wrapper, server and foreign table options; and the tenant specialist's negative cases: a policy
+# loosened, a table grant, a column grant, a function EXECUTE grant. Every change stays inside the run's own database
+rehearse catalog_drift2 --keep-going
+cat_missed=""
+for n in zrrfx_cat2_trigall zrrfx_cat2_agg zrrfx_cat2_cron zrrfx_cat2_mv zrrfx_cat2_catacl zrrfx_cat2_toast zrrfx_cat2_dbcomment \
+         zrrfx_cat2_lo zrrfx_cat2_fdwopts zrrfx_cat2_policy zrrfx_cat2_tgrant zrrfx_cat2_cgrant zrrfx_cat2_fgrant; do
+  has "FAIL $n: rollback not exact" || cat_missed="$cat_missed $n"
+done
+if [ "$CODE" = 1 ] && [ -z "$cat_missed" ] && has "zrrfx_child2_parent_id_fkey" && has "A|zrrfx_sum(integer)|owner=postgres|" && has "j|id:1|"; then
+  ok "schema: 13 more changes a rollback leaves (disabled foreign key triggers, an aggregate, a job, grants and options) are each reported"
+else bad "schema: changes left by a rollback passed unseen (exit $CODE):$cat_missed"; show catalog_drift2; fi
+# one fixture per property (the coordinator's checklist on #284), each alone in its file, so no other read can report it:
+# a window function's definition; a scheduled job's user alone, its database alone, and a job with no name (named by its
+# id); a large object's owner; a wrapper's, a server's and a foreign table's options, each alone; the run's own
+# database marked as a template
+cat_missed=""
+for n in zrrfx_cat2_window zrrfx_cat2_cron_user zrrfx_cat2_cron_db zrrfx_cat2_cron_noname zrrfx_cat2_loowner \
+         zrrfx_cat2_fdwopt zrrfx_cat2_srvopt zrrfx_cat2_ftopt zrrfx_cat2_dbtemplate; do
+  has "FAIL $n: rollback not exact" || cat_missed="$cat_missed $n"
+done
+if [ "$CODE" = 1 ] && [ -z "$cat_missed" ] && has "f|zrrfx_win()|" && has "j|zrrfx_named|" && has "|user=anon|" && has "|database=zrrother" \
+   && has "j|id:1|5 * * * *|" && has "L|4242424|owner=anon|" && has "options=zrr_w2=1,zrr_w=1" && has "template=true"; then
+  ok "schema: 9 single-property changes a rollback leaves (a window function, a job's user, database and unnamed schedule, a large object's owner, each kind of foreign option, the template flag) are each reported"
+else bad "schema: single-property changes left by a rollback passed unseen (exit $CODE):$cat_missed"; show catalog_drift2; fi
+cleaned "catalog drift 2"
+# allowed connections (datallowconn, on the D line): Postgres refuses to turn them off for the database a session is
+# connected to, so a file applied to the run's own database can't leave them off; the apply fails and is reported
+rehearse db_noconn --keep-going
+if [ "$CODE" = 1 ] && has "FAIL zrrfx_noconn: apply" && has "cannot disallow connections for current database" && ! has "RESULT: PASSED"; then
+  ok "schema: a file that tries to turn off connections to its own database fails at its apply (Postgres refuses it)"
+else bad "schema: turning off connections to the run's database was not reported (exit $CODE)"; show db_noconn; fi
+cleaned "database without connections"
+# a sequence's last value and its is_called left changed by rollbacks that do nothing: the schema is the same, so the
+# second apply's row comparison (seq: lines) reports each sequence the first apply moved and the second did not
+rehearse seq_rollback --keep-going
+if [ "$CODE" = 1 ] && has "PASS zrrfx_seq_moved: rollback exact" && has "FAIL second apply (after the rollback) changed other row counts than the first" \
+   && has "seq:public.zrrfx_seqhost_id_seq|+500|+0" && has "seq:public.zrrfx_seqhost_n_seq|+1|+0"; then
+  ok "rows: rollbacks that leave a sequence's last value or is_called changed are reported at the second apply, naming each sequence"
+else bad "rows: a sequence left changed by its rollback passed (exit $CODE)"; show seq_rollback; fi
+cleaned "sequence rollback"
+# the Supabase roles' comments (a lines): never changed by a test (they are server wide, conduct 19), so the read is
+# checked read only: each role's line carries the md5 of its comment, or nothing when it has none
+ROLEC=$(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -d postgres -f "$HERE/schema.sql" 2>/dev/null | grep -E '^a\|[a-z_]+\|super=' | sed -E 's/^a\|([a-z_]+)\|.*\|comment=([0-9a-f]*)$/\1=\2/' | LC_ALL=C sort | tr '\n' ' ')
+WANTC=$(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -d postgres -c "select string_agg(rolname || '=' || coalesce(md5(shobj_description(oid, 'pg_authid')), ''), ' ' order by rolname) || ' '
+  from pg_roles where rolname in ('anon', 'authenticated', 'service_role', 'authenticator', 'supabase_auth_admin')")
+[ -n "$WANTC" ] && [ "$ROLEC" = "$WANTC" ] && ok "schema: each Supabase role's line carries its comment (read only: $(echo "$WANTC" | wc -w) roles)" \
+  || bad "schema: the role comment read [$ROLEC] is not [$WANTC]"
 # a database whose OID can't be read is never taken as gone or as this run's (CodeAnt P2 on #284): a lookup that fails
 # when the run records its database, or when it cleans up, is a cleanup failure that fails the run, and the database is
 # left for a person to drop by its exact name. Here a stand-in psql fails those lookups
