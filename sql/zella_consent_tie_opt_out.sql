@@ -10,15 +10,20 @@
 --   merge also uses (ARC-7). In it an opt-in dated in the future does not count until its time, while an opt-out always
 --   counts (owner ruling on #728, option c), and an opt-in whose evidence carries a merge time (merged_at, written by
 --   the merge) and that is dated after it never counts (option B). zella_admin_contact_lookup reads the rows' evidence
---   for that. Nothing else changes. The same rule is in zella_merge_customers
+--   for that. Every reader parses that merge time with the new server-only zella_evidence_time (NULL for a bad value,
+--   never an error; the tenant specialist's probe on #728: a value a member planted made every later consent write and
+--   read fail). Nothing else changes. The same rule is in zella_merge_customers
 --   (sql/zella_merge_keeps_opt_out.sql), zella_claim_callbacks (sql/zella_consent_tie_callbacks.sql, after the
 --   messaging safety order) and #726's form lead functions; tests/consent_tie_opt_out/run.sh checks every function.
+-- zella_evidence_time (4be8b3fa) is created here, in sql/zella_consent_tie_callbacks.sql and in #726's
+--   sql/zella_form_lead_match.sql, the same text: an existing one that differs stops the file (VERSION_MISMATCH); each
+--   rollback drops it only once no function uses it.
 -- VERSION GUARD (DB-3; main's versions only, conduct 20): production's zella_can_contact (db66f83d),
 --   zella_unsubscribe_email (90e42430) and zella_admin_contact_lookup (35ca7417), each edited by exact text and checked
 --   against its result; anything else VERSION_MISMATCH, nothing changes. Originals in zella_function_archive. Also
 --   zella_claim_callbacks' number read (backend review on #728), so the rule holds in every deploy order: production's
 --   version (f461b104) or contact window's (a02b3cdd), exact pairs, the latter to sql/zella_consent_tie_callbacks.sql's
---   own result (6a24490f), which that file then accepts as done; live switches' version alone is refused. Live switches
+--   own result (f1b9556e), which that file then accepts as done; live switches' version alone is refused. Live switches
 --   and contact window refuse after this file, so when they go out they go first.
 -- LOCK: read committed only (ISOLATION_REQUIRED), then the zella_schema_change lock. Safe to run twice (DB-2).
 -- WHO CAN DO WHAT AFTER: unchanged (grants and owners kept).
@@ -32,6 +37,32 @@ do $$ begin
 end $$;
 select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
 
+-- the one safe reader of a time in consent evidence or customer metadata (ARC-7; the tenant specialist's probe on #728:
+-- NN-8, SEC-13, TEN-3). merged_at, merge_of, carried_by_merge, received_at and redirected_from_merged are reserved: only
+-- the merge and the consent write guard write them, the guard strips them from any other insert. A value that is not
+-- an ISO time with its offset (as jsonb writes a timestamptz) reads as NULL, never an error, so a bad stored value can
+-- neither break a write nor a read. Immutable: with its offset given, the result does not depend on the time zone or
+-- date style. Server only (every reader is security definer)
+do $$ begin
+  if to_regprocedure('public.zella_evidence_time(jsonb,text)') is not null
+     and md5(pg_get_functiondef(to_regprocedure('public.zella_evidence_time(jsonb,text)'))) <> '4be8b3fa9720cedf95afbadd48ab86ee' then
+    raise exception 'VERSION_MISMATCH: zella_evidence_time is not this file''s';
+  end if;
+end $$;
+create or replace function public.zella_evidence_time(p_evidence jsonb, p_key text) returns timestamptz
+language plpgsql immutable set search_path = '' as $f$
+declare v text;
+begin
+  if jsonb_typeof(p_evidence) is distinct from 'object' or jsonb_typeof(p_evidence -> p_key) is distinct from 'string' then return null; end if;
+  v := p_evidence ->> p_key;
+  if v !~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}[T ][0-9]{2}:[0-9]{2}:[0-9]{2}([.][0-9]{1,6})?(Z|[+-][0-9]{2}(:?[0-9]{2}(:?[0-9]{2})?)?)$' then return null; end if;
+  begin
+    return v::timestamptz;
+  exception when data_exception then return null;
+  end;
+end $f$;
+revoke all on function public.zella_evidence_time(jsonb, text) from public, anon, authenticated, service_role;
+
 do $$
 declare
   v constant jsonb := jsonb_build_array(
@@ -42,22 +73,22 @@ declare
    order by recorded_at desc limit 1;$o$,
         $n$  -- zella_consent_tie_opt_out (D-247): the one effective-consent rule, shared with the customer merge; an opt-out wins a tie
   v_latest := public.zella_consent_latest(p_business_id, c.id, v_digits, v_mail, p_channel, p_purpose);$n$, 1))),
-    jsonb_build_object('sig', 'public.zella_unsubscribe_email(text)', 'from', '90e424307e1e33acfe9b83c478531325', 'to', '17c458b5ef803eddad2e3a86ef1beef6',
+    jsonb_build_object('sig', 'public.zella_unsubscribe_email(text)', 'from', '90e424307e1e33acfe9b83c478531325', 'to', 'f73379ddabf34694c629420dc4adf8ea',
       'edits', jsonb_build_array(jsonb_build_array($o$order by c.recorded_at desc limit 1$o$,
-        $n$and (c.status = 'opted_out' or (c.recorded_at <= clock_timestamp() and not (c.evidence ? 'merged_at' and c.recorded_at > (c.evidence ->> 'merged_at')::timestamptz))) order by c.recorded_at desc, (c.status = 'opted_out') desc limit 1$n$, 2))),
-    jsonb_build_object('sig', 'public.zella_admin_contact_lookup(uuid,text,text)', 'from', '35ca7417017d5cc8cd74761ebe7ad328', 'to', '8972e436bb17d21d00b1b42de0b5a810',
+        $n$and (c.status = 'opted_out' or (c.recorded_at <= clock_timestamp() and not coalesce(c.recorded_at > public.zella_evidence_time(c.evidence, 'merged_at'), false))) order by c.recorded_at desc, (c.status = 'opted_out') desc limit 1$n$, 2))),
+    jsonb_build_object('sig', 'public.zella_admin_contact_lookup(uuid,text,text)', 'from', '35ca7417017d5cc8cd74761ebe7ad328', 'to', '34ba14bcbb7c7d1e86e4833d1d0132f5',
       'edits', jsonb_build_array(jsonb_build_array($o$           k.channel, k.purpose, k.status, k.source, k.recorded_at,$o$,
         $n$           k.channel, k.purpose, k.status, k.source, k.recorded_at, k.evidence,$n$, 1),
         jsonb_build_array($o$     where (a.ident, a.channel) in (select ident, channel from allcons where hit)
      order by a.ident, a.channel, a.purpose, a.recorded_at desc),$o$,
         $n$     where (a.ident, a.channel) in (select ident, channel from allcons where hit)
-       and (a.status = 'opted_out' or (a.recorded_at <= clock_timestamp() and not (a.evidence ? 'merged_at' and a.recorded_at > (a.evidence ->> 'merged_at')::timestamptz)))   -- a future-dated opt-in waits for its time (#728, c); one a merge brought in dated after it never counts (#728, B)
+       and (a.status = 'opted_out' or (a.recorded_at <= clock_timestamp() and not coalesce(a.recorded_at > public.zella_evidence_time(a.evidence, 'merged_at'), false)))   -- a future-dated opt-in waits for its time (#728, c); one a merge brought in dated after it never counts (#728, B)
      order by a.ident, a.channel, a.purpose, a.recorded_at desc, (a.status = 'opted_out') desc),   -- an opt-out wins a tie (D-247)$n$, 1))));
   r jsonb; e jsonb; s text; d text; v_new text; n integer;
 begin
   if to_regclass('public.zella_function_archive') is null then raise exception 'VERSION_MISMATCH: zella_function_archive is missing'; end if;
   if to_regprocedure('public.zella_consent_latest(uuid,uuid,text,text,text,text)') is not null
-     and md5(pg_get_functiondef(to_regprocedure('public.zella_consent_latest(uuid,uuid,text,text,text,text)'))) <> '18951f9b41df320f5759dfa24921cb6b' then
+     and md5(pg_get_functiondef(to_regprocedure('public.zella_consent_latest(uuid,uuid,text,text,text,text)'))) <> 'c29657f275129b3d238afd1d70d35ac8' then
     raise exception 'VERSION_MISMATCH: zella_consent_latest is not this file''s';
   end if;
   -- check everything first, change nothing until every function is a version this file knows
@@ -100,9 +131,9 @@ end $$;
 do $$
 declare
   s constant text := 'public.zella_claim_callbacks(integer)';
-  pairs constant jsonb := '[["f461b104451734eb97ab673d9dcce9e0", "22353ecd47ae56d72c264a0293f10a54"], ["a02b3cdd66649320c5037a3447eddec9", "6a24490f5b1f2b7368b6ba2ff66889d6"]]';
+  pairs constant jsonb := '[["f461b104451734eb97ab673d9dcce9e0", "163a04dbbda7f71c63c3607fd64e7088"], ["a02b3cdd66649320c5037a3447eddec9", "f1b9556ec049ae036a542832cc621f2a"]]';
   o constant text := $o$order by k.recorded_at desc limit 1), false);$o$;
-  n constant text := $n$and k.purpose = 'transactional' and (k.status = 'opted_out' or (k.recorded_at <= clock_timestamp() and not (k.evidence ? 'merged_at' and k.recorded_at > (k.evidence ->> 'merged_at')::timestamptz)))
+  n constant text := $n$and k.purpose = 'transactional' and (k.status = 'opted_out' or (k.recorded_at <= clock_timestamp() and not coalesce(k.recorded_at > public.zella_evidence_time(k.evidence, 'merged_at'), false)))
                                 order by k.recorded_at desc, (k.status = 'opted_out') desc limit 1), false);   -- zella_consent_tie_callbacks (D-247; #728, c): an opt-out wins a tie, a future-dated opt-in waits for its time$n$;
   d text; v_new text; v_to text;
 begin
@@ -146,7 +177,7 @@ language sql volatile security definer set search_path = '' as $f$
   select k.status from public.contact_consents k
    where k.business_id = p_business_id and k.channel = p_channel and k.purpose = p_purpose
      and (k.customer_id = p_customer_id or (p_digits is not null and k.phone_digits = p_digits) or (p_email is not null and k.email_lower = p_email))
-     and (k.status = 'opted_out' or (k.recorded_at <= clock_timestamp() and not (k.evidence ? 'merged_at' and k.recorded_at > (k.evidence ->> 'merged_at')::timestamptz)))
+     and (k.status = 'opted_out' or (k.recorded_at <= clock_timestamp() and not coalesce(k.recorded_at > public.zella_evidence_time(k.evidence, 'merged_at'), false)))
    order by k.recorded_at desc, (k.status = 'opted_out') desc limit 1
 $f$;
 revoke all on function public.zella_consent_latest(uuid, uuid, text, text, text, text) from public, anon, authenticated, service_role;

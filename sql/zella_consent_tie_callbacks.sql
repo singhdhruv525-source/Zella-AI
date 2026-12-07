@@ -5,7 +5,8 @@
 -- WHAT (one exact text edit): that lookup orders `recorded_at desc, (status = 'opted_out') desc`, and an opt-in dated in
 --   the future counts only once its time has come while an opt-out always counts (owner ruling on #728, option c), and
 --   it never counts an opt-in a customer merge brought in dated after that merge (owner ruling on #728, option B).
---   It reads service-call consent only (purpose 'transactional'), as zella_can_contact does for a customer's callback, so
+--   It reads that merge time through zella_evidence_time (NULL for a bad value, never an error; created here too, the
+--   same text as sql/zella_consent_tie_opt_out.sql's, md5-pinned). It reads service-call consent only (purpose 'transactional'), as zella_can_contact does for a customer's callback, so
 --   a marketing opt-in never outranks a service opt-out (CodeAnt P1 on #728). Nothing else changes.
 -- sql/zella_consent_tie_opt_out.sql now makes the same edit itself (on production's or contact window's version), so the
 --   rule holds in every deploy order; when it already did, this file changes nothing (backend review on #728).
@@ -26,13 +27,39 @@ do $$ begin
 end $$;
 select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
 
+-- the one safe reader of a time in consent evidence or customer metadata (ARC-7; the tenant specialist's probe on #728:
+-- NN-8, SEC-13, TEN-3). merged_at, merge_of, carried_by_merge, received_at and redirected_from_merged are reserved: only
+-- the merge and the consent write guard write them, the guard strips them from any other insert. A value that is not
+-- an ISO time with its offset (as jsonb writes a timestamptz) reads as NULL, never an error, so a bad stored value can
+-- neither break a write nor a read. Immutable: with its offset given, the result does not depend on the time zone or
+-- date style. Server only (every reader is security definer)
+do $$ begin
+  if to_regprocedure('public.zella_evidence_time(jsonb,text)') is not null
+     and md5(pg_get_functiondef(to_regprocedure('public.zella_evidence_time(jsonb,text)'))) <> '4be8b3fa9720cedf95afbadd48ab86ee' then
+    raise exception 'VERSION_MISMATCH: zella_evidence_time is not this file''s';
+  end if;
+end $$;
+create or replace function public.zella_evidence_time(p_evidence jsonb, p_key text) returns timestamptz
+language plpgsql immutable set search_path = '' as $f$
+declare v text;
+begin
+  if jsonb_typeof(p_evidence) is distinct from 'object' or jsonb_typeof(p_evidence -> p_key) is distinct from 'string' then return null; end if;
+  v := p_evidence ->> p_key;
+  if v !~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}[T ][0-9]{2}:[0-9]{2}:[0-9]{2}([.][0-9]{1,6})?(Z|[+-][0-9]{2}(:?[0-9]{2}(:?[0-9]{2})?)?)$' then return null; end if;
+  begin
+    return v::timestamptz;
+  exception when data_exception then return null;
+  end;
+end $f$;
+revoke all on function public.zella_evidence_time(jsonb, text) from public, anon, authenticated, service_role;
+
 do $$
 declare
   s constant text := 'public.zella_claim_callbacks(integer)';
   v_from constant text := 'a02b3cdd66649320c5037a3447eddec9';
-  v_to constant text := '6a24490f5b1f2b7368b6ba2ff66889d6';
+  v_to constant text := 'f1b9556ec049ae036a542832cc621f2a';
   o constant text := $o$order by k.recorded_at desc limit 1), false);$o$;
-  n constant text := $n$and k.purpose = 'transactional' and (k.status = 'opted_out' or (k.recorded_at <= clock_timestamp() and not (k.evidence ? 'merged_at' and k.recorded_at > (k.evidence ->> 'merged_at')::timestamptz)))
+  n constant text := $n$and k.purpose = 'transactional' and (k.status = 'opted_out' or (k.recorded_at <= clock_timestamp() and not coalesce(k.recorded_at > public.zella_evidence_time(k.evidence, 'merged_at'), false)))
                                 order by k.recorded_at desc, (k.status = 'opted_out') desc limit 1), false);   -- zella_consent_tie_callbacks (D-247; #728, c): an opt-out wins a tie, a future-dated opt-in waits for its time$n$;
   d text; v_new text;
 begin
@@ -48,7 +75,7 @@ begin
     return;   -- already applied
   end if;
   -- sql/zella_consent_tie_opt_out.sql already gave production's version the same rule: nothing to do here
-  if md5(d) = '22353ecd47ae56d72c264a0293f10a54' and exists (select 1 from public.zella_function_archive a where a.migration = 'zella_consent_tie_opt_out'
+  if md5(d) = '163a04dbbda7f71c63c3607fd64e7088' and exists (select 1 from public.zella_function_archive a where a.migration = 'zella_consent_tie_opt_out'
        and a.signature = s and md5(a.definition) = a.definition_md5 and a.definition_md5 = 'f461b104451734eb97ab673d9dcce9e0') then
     return;
   end if;

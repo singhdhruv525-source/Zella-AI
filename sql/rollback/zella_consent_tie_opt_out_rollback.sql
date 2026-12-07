@@ -3,6 +3,8 @@
 -- zella_claim_callbacks when that file edited it (production's or contact window's version), and
 -- zella_consent_latest is dropped (sql/rollback/zella_merge_keeps_opt_out_rollback.sql first: the merge uses it). After it, a tie
 -- between an opt-in and an opt-out is again left to chance in those lookups (the gap that file closed).
+-- zella_evidence_time (the shared safe reader of a merge time) is dropped only once no function uses it (another of
+-- the files that create it still applied keeps it), so this is exact in every order.
 -- Refuses (ROLLBACK_DRIFT), changing nothing, unless every function and its archived original are exactly that file's
 -- (applied), or every function is exactly what it found with no archive row (already rolled back). Checks the result.
 -- Read committed only (ISOLATION_REQUIRED), under the zella_schema_change lock. Safe to run twice. Run with
@@ -18,17 +20,17 @@ do $$
 declare
   v constant jsonb := '[
     {"sig": "public.zella_can_contact(uuid,uuid,text,text)", "from": "db66f83dd854c97d30c5ee08b6b310db", "to": "afa07dc5f588757d45e9e7dfccae6f4b"},
-    {"sig": "public.zella_unsubscribe_email(text)", "from": "90e424307e1e33acfe9b83c478531325", "to": "17c458b5ef803eddad2e3a86ef1beef6"},
-    {"sig": "public.zella_admin_contact_lookup(uuid,text,text)", "from": "35ca7417017d5cc8cd74761ebe7ad328", "to": "8972e436bb17d21d00b1b42de0b5a810"}]';
+    {"sig": "public.zella_unsubscribe_email(text)", "from": "90e424307e1e33acfe9b83c478531325", "to": "f73379ddabf34694c629420dc4adf8ea"},
+    {"sig": "public.zella_admin_contact_lookup(uuid,text,text)", "from": "35ca7417017d5cc8cd74761ebe7ad328", "to": "34ba14bcbb7c7d1e86e4833d1d0132f5"}]';
   r jsonb; s text; cur text; a record; n_applied integer := 0; n_original integer := 0; ca record;
   cs constant text := 'public.zella_claim_callbacks(integer)';
-  cpairs constant jsonb := '[["f461b104451734eb97ab673d9dcce9e0", "22353ecd47ae56d72c264a0293f10a54"], ["a02b3cdd66649320c5037a3447eddec9", "6a24490f5b1f2b7368b6ba2ff66889d6"]]';
+  cpairs constant jsonb := '[["f461b104451734eb97ab673d9dcce9e0", "163a04dbbda7f71c63c3607fd64e7088"], ["a02b3cdd66649320c5037a3447eddec9", "f1b9556ec049ae036a542832cc621f2a"]]';
   h constant text := 'public.zella_consent_latest(uuid,uuid,text,text,text,text)';
-  v_helper constant text := '18951f9b41df320f5759dfa24921cb6b';
+  v_helper constant text := 'c29657f275129b3d238afd1d70d35ac8';
 begin
   -- the customer merge's edit uses zella_consent_latest: roll that back first
   if to_regprocedure('public.zella_merge_customers(uuid,uuid,uuid)') is not null
-     and md5(pg_get_functiondef(to_regprocedure('public.zella_merge_customers(uuid,uuid,uuid)'))) = 'cb697a21a71e25f1c168a9783bc45278' then
+     and md5(pg_get_functiondef(to_regprocedure('public.zella_merge_customers(uuid,uuid,uuid)'))) = '23d663f354c708f244df87cea5697549' then
     raise exception 'ROLLBACK_DRIFT: roll back sql/zella_merge_keeps_opt_out.sql first (it uses zella_consent_latest). Nothing was changed.';
   end if;
   for r in select * from jsonb_array_elements(v) loop
@@ -64,5 +66,18 @@ begin
       raise exception 'ROLLBACK_DRIFT: % was not restored to the version the file found', r ->> 'sig';
     end if;
   end loop;
+end $$;
+-- zella_evidence_time, the shared safe reader of a time in evidence (sql/zella_consent_tie_opt_out.sql,
+-- sql/zella_consent_tie_callbacks.sql and #726's sql/zella_form_lead_match.sql each create the same one): dropped once
+-- no function uses it any more, so the rollback is exact in every order (another file still applied keeps it)
+do $$ begin
+  if to_regprocedure('public.zella_evidence_time(jsonb,text)') is null then return; end if;
+  if md5(pg_get_functiondef(to_regprocedure('public.zella_evidence_time(jsonb,text)'))) <> '4be8b3fa9720cedf95afbadd48ab86ee' then
+    raise exception 'ROLLBACK_DRIFT: zella_evidence_time is not the version these files made. Nothing was changed.';
+  end if;
+  if not exists (select 1 from pg_catalog.pg_proc p where p.oid <> 'public.zella_evidence_time(jsonb,text)'::regprocedure
+                   and p.prosrc like '%zella_evidence_time(%') then
+    drop function public.zella_evidence_time(jsonb, text);
+  end if;
 end $$;
 commit;

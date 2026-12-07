@@ -1280,10 +1280,10 @@ the definitions of every function it edits before (its archive keeps them too) a
    files applied after this one refuses (`VERSION_MISMATCH`, changing nothing; tested for the resolution note, erasure
    hold and qualification files, the three that apply on production today).
 2. Apply at read committed. Verify: `select md5(pg_get_functiondef('public.zella_merge_customers(uuid,uuid,uuid)'::regprocedure))`
-   gives cb697a21a71e25f1c168a9783bc45278; `zella_record_consent` ee24be23d3c8283965d95b85d43d6fb7,
+   gives 23d663f354c708f244df87cea5697549; `zella_record_consent` ee24be23d3c8283965d95b85d43d6fb7,
    `zella_set_contact_preferences` 332357c1782f9ca72de984891b04a4b0, `zella_receive_inbound_email`
    932cfbf936e7b423c334ecd16f5efd34 (3ecb45212ec9bb6f6f82882cd7a6c18a after `sql/zella_inbound_email_sender.sql`), `zella_customer_lock_final` 731114ac61433dd47bda4accb6449937,
-   `zella_consent_customer_guard` 25e663b52626e300752b2b71715a5f5f, `zella_customer_resolve_merged`
+   `zella_consent_customer_guard` 0803b2427a9209af05b5a40815e748a9, `zella_customer_resolve_merged`
    28a7d3336270539af0bf2b08262b1ad2, `zella_merged_flag_carry` c63806d13c9022b6053cfadfb946b434; the
    customer-structure lock's writers: `zella_record_email_event` 55dc1c7d8fddb9cb8c7e699b1289acc2,
    `zella_move_open_work` e06ec349f033a7f05aee8c2d8f453abb, `zella_offboard_member` e1ef183fc6c4a7698c067908f067df4a,
@@ -1297,7 +1297,12 @@ the definitions of every function it edits before (its archive keeps them too) a
    After it, each merge's `customer.merged` audit record also lists, by id only, the consent rows the merge gave a
    merge time (`consent_moved_marked`, `consent_kept_marked`, `consent_detail_marked`, `consent_shared_marked`: another
    customer of the business sharing the number or address, whose own future-dated opt-in is then ignored too, a
-   fail-safe) and the opt-outs it carried
+   fail-safe) and the opt-outs it carried. Reserved evidence keys (the tenant specialist's probe on #728; NN-8,
+   SEC-13): `merged_at`, `merge_of`, `carried_by_merge`, `received_at` and `redirected_from_merged` are written only by
+   the merge and the consent write guard; the guard strips them from every other consent insert (a member's evidence
+   through `zella_record_consent` included). The merge's carried opt-outs keep theirs through a transaction-local
+   setting only the merge sets and clears around that insert. Every reader parses them with `zella_evidence_time`
+   (NULL for a bad value, never an error), so a planted value can't make a STOP fail
    (`consent_carried`); never a phone number, address or message (`DB-13`, `PRV-7`).
 3. Rollback if needed: `sql/rollback/run.sh sql/rollback/zella_merge_keeps_opt_out_rollback.sql ...` (exact; refuses
    `ROLLBACK_DRIFT` on change, dropping the consent write guard and the flag carry triggers and the helpers it adds), before the tie
@@ -1349,19 +1354,22 @@ functions' definitions before (the archive keeps them too) and proof after.
 
 1. `sql/zella_consent_tie_opt_out.sql`: `zella_can_contact`, `zella_unsubscribe_email` and `zella_admin_contact_lookup`,
    production's versions only (db66f83d, 90e42430, 35ca7417); no other built file changes them. It adds the server-only
+   `zella_evidence_time` (4be8b3fa9720cedf95afbadd48ab86ee; the one safe reader of a merge time in evidence: NULL for a
+   bad value, never an error; `sql/zella_consent_tie_callbacks.sql` and #726's `sql/zella_form_lead_match.sql` create the
+   same one, md5-pinned; each rollback drops it only once no function uses it) and the server-only
    `zella_consent_latest` (one effective-consent rule, used by `zella_can_contact` and the customer merge; an opt-in dated in the future doesn't count until its time, an opt-out always counts, owner ruling on #728 option c). Apply it
    before `sql/zella_merge_keeps_opt_out.sql`. Verify the md5s: afa07dc5f588757d45e9e7dfccae6f4b,
-   17c458b5ef803eddad2e3a86ef1beef6, 8972e436bb17d21d00b1b42de0b5a810, and `zella_consent_latest`
-   18951f9b41df320f5759dfa24921cb6b. It also gives `zella_claim_callbacks`' number read the same rule (backend review
+   f73379ddabf34694c629420dc4adf8ea, 34ba14bcbb7c7d1e86e4833d1d0132f5, and `zella_consent_latest`
+   c29657f275129b3d238afd1d70d35ac8. It also gives `zella_claim_callbacks`' number read the same rule (backend review
    on #728), so the rule holds before the messaging safety order too: production's version becomes
-   22353ecd47ae56d72c264a0293f10a54, contact window's becomes 6a24490f5b1f2b7368b6ba2ff66889d6 (the callbacks file's
+   163a04dbbda7f71c63c3607fd64e7088, contact window's becomes f1b9556ec049ae036a542832cc621f2a (the callbacks file's
    own result). If `sql/zella_live_switches.sql` and `sql/zella_contact_window.sql` are going out, apply them first:
    they change `zella_claim_callbacks` from production's version only and refuse after this file; on live switches'
    version alone this file refuses, naming contact window.
 2. `sql/zella_consent_tie_callbacks.sql`: `zella_claim_callbacks`, only after the messaging safety order's step 3
    (`sql/zella_contact_window.sql`, version a02b3cdd). Before that it refuses (`VERSION_MISMATCH`, naming the file to
    apply first) and changes nothing, so live switches and contact window still meet production's version. Verify:
-   6a24490f5b1f2b7368b6ba2ff66889d6. When `sql/zella_consent_tie_opt_out.sql` already made that edit, it changes nothing,
+   f1b9556ec049ae036a542832cc621f2a. When `sql/zella_consent_tie_opt_out.sql` already made that edit, it changes nothing,
    and so does its rollback (that file's rollback restores it). Its rollback comes before contact window's (which
    refuses while it is applied).
 3. Rollbacks: `sql/rollback/zella_consent_tie_callbacks_rollback.sql` and

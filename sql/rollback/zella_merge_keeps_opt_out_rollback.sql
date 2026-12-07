@@ -23,7 +23,7 @@ do $$
 declare
   s constant text := 'public.zella_merge_customers(uuid,uuid,uuid)';
   v_from constant text := '08ab5747bb24046eb2e7af03bd623a72';
-  v_to constant text := 'cb697a21a71e25f1c168a9783bc45278';
+  v_to constant text := '23d663f354c708f244df87cea5697549';
   cur text; a record; v_extra_applied boolean; v_extra_absent boolean; r jsonb; ra record;
   -- the functions this file edits besides the merge (the three writers that reach the kept customer, and the
   -- customer-structure lock's writers): from (production's, or another built file's) and to (this file's)
@@ -61,7 +61,7 @@ begin
   v_extra_applied := n_w_applied = jsonb_array_length(w)
     and md5(coalesce(pg_get_functiondef(to_regprocedure('public.zella_customer_resolve_merged(uuid,uuid)')), '')) = '28a7d3336270539af0bf2b08262b1ad2'
     and md5(coalesce(pg_get_functiondef(to_regprocedure('public.zella_customer_lock_final(uuid,uuid)')), '')) = '731114ac61433dd47bda4accb6449937'
-    and md5(coalesce(pg_get_functiondef(to_regprocedure('public.zella_consent_customer_guard()')), '')) = '25e663b52626e300752b2b71715a5f5f'
+    and md5(coalesce(pg_get_functiondef(to_regprocedure('public.zella_consent_customer_guard()')), '')) = '0803b2427a9209af05b5a40815e748a9'
     and md5(coalesce(pg_get_functiondef(to_regprocedure('public.zella_merged_flag_carry()')), '')) = 'c63806d13c9022b6053cfadfb946b434'
     and md5(coalesce(pg_get_functiondef(to_regprocedure('public.zella_customer_merged_away(jsonb)')), '')) = 'd35b1e937b26f9c5f1d88e6068ea86a9'
     and exists (select 1 from pg_trigger where tgrelid = 'public.contact_consents'::regclass and tgname = 'zella_consent_customer_guard' and tgenabled = 'O'

@@ -635,3 +635,27 @@ if ! grep -qi error "$o1" && [ -n "$("${P[@]}" -c "select 1 from public.contact_
   echo "PASS a backdated write with the kept record's own id after the merge keeps its own date (it didn't race the merge)"
 else echo "FAIL backdated write with the kept id after the merge: $(grep -m1 -i error "$o1") $("${P[@]}" -c "select recorded_at || ' ' || coalesce(evidence::text, '') from public.contact_consents where customer_id = '$K30' and source = 'import'")"; fi
 rm -f "$o1"
+# 31. the other side of cases 27 and 30 (the backend specialist on #728): a write with its own older date, from a
+#     transaction that began BEFORE the merge and that lands after it, did race the merge, so the guard re-dates it to
+#     the end of its wait (by design: it can't tell an explicit backdate from a stamp taken before the wait), keeping
+#     the date it gave as received_at. Here an import with the kept record's own id
+K31=0e540000-0000-0000-0000-000000000311; D31=0e540000-0000-0000-0000-000000000312
+"${P[@]}" -v ON_ERROR_STOP=1 > /dev/null <<SQL || echo "FAIL raced backdated fixtures"
+insert into public.customers (id, business_id, first_name, phone) values ('$D31', '$B', 'D31', '+15555550995'), ('$K31', '$B', 'K31', '+15555550996');
+select public.zella_record_consent('$B', 'sms', 'opted_out', 'inbound_sms_keyword', '$D31', null, null, 'transactional', 'STOP', '{}'::jsonb);
+select pg_sleep(0.05);
+select public.zella_record_consent('$B', 'sms', 'opted_in', 'inbound_sms_keyword', '$K31', null, null, 'transactional', 'START', '{}'::jsonb);
+SQL
+o1=$(mktemp); o2=$(mktemp)
+( "${P[@]}" -c "begin" -c "select now()" -c "select pg_sleep(1.2)" \
+    -c "insert into public.contact_consents (business_id, customer_id, channel, purpose, status, source, recorded_at) values ('$B', '$K31', 'email', 'marketing', 'opted_in', 'import', '2026-11-01 09:00:00+00')" \
+    -c "commit" > "$o2" 2>&1 ) &
+mergeo "$K31" "$D31" 0.3 0 > "$o1" &
+wait
+if ! grep -qi "deadlock\|error" "$o1" "$o2" && [ "$("${P[@]}" -c "select status from public.customers where id = '$D31'")" = archived ] \
+   && [ "$("${P[@]}" -c "select count(*) from public.contact_consents where customer_id = '$K31' and source = 'import'
+          and public.zella_evidence_time(evidence, 'received_at') = '2026-11-01 09:00:00+00'
+          and recorded_at > (select recorded_at from public.contact_consents where customer_id = '$K31' and evidence -> 'carried_by_merge' = 'true'::jsonb)")" = 1 ]; then
+  echo "PASS a backdated write from a transaction that began before the merge is re-dated after the merge wait (by design), its own date kept as received_at"
+else echo "FAIL raced backdated write: $(grep -hi "deadlock\|error" "$o1" "$o2" | head -1) $("${P[@]}" -c "select recorded_at || ' ' || coalesce(evidence::text, '') from public.contact_consents where customer_id = '$K31' and source = 'import'")"; fi
+rm -f "$o1" "$o2"

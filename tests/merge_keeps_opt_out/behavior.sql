@@ -363,5 +363,80 @@ select pg_temp.check((select a.new_data -> 'consent_shared_marked' = '["0e500000
                      'the merge''s audit lists the third customer''s marked row as consent_shared_marked, by id');
 select pg_temp.check((select not (evidence ? 'merged_at') and recorded_at > now() + interval '29 days' from public.contact_consents where id = '0e500000-0000-0000-0000-00000000c183'),
                      'a row on the same digits in another business is never touched');
+-- 19. reserved evidence keys (the tenant specialist's probe on #728; NN-8, SEC-13, TEN-3): merged_at, merge_of,
+--     carried_by_merge, received_at and redirected_from_merged are written only by the merge and the consent write
+--     guard. A STAFF member who records an opt-out with evidence {"merged_at": "x"} (and the other reserved keys) gets
+--     them stripped; any other evidence is kept. Before, every later consent insert for that customer failed in the
+--     guard's cast, the server STOP included, so the opt-out was lost (0 rows, do_not_sms false)
+insert into auth.users (id, email, email_confirmed_at) values ('0e500000-0000-0000-0000-0000000000e2', 'staff@mergekeep.test', now());
+insert into public.profiles (id) values ('0e500000-0000-0000-0000-0000000000e2') on conflict do nothing;
+insert into public.business_members (business_id, user_id, role, status) values
+  ('0e500000-0000-0000-0000-0000000000a1', '0e500000-0000-0000-0000-0000000000e2', 'staff', 'active');
+create function pg_temp.member_consent(p_user uuid, p_cust uuid, p_status text, p_evidence jsonb) returns uuid language plpgsql as $$
+declare v uuid;
+begin
+  perform set_config('request.jwt.claims', json_build_object('sub', p_user, 'role', 'authenticated', 'aal', 'aal2')::text, true);
+  execute 'set local role authenticated';
+  v := public.zella_record_consent('0e500000-0000-0000-0000-0000000000a1', 'sms', p_status, 'staff', p_cust, null, null, 'transactional', null, p_evidence);
+  execute 'reset role';
+  perform set_config('request.jwt.claims', '', true);
+  return v;
+end $$;
+insert into public.customers (id, business_id, first_name, phone) values
+  ('0e500000-0000-0000-0000-000000001901', '0e500000-0000-0000-0000-0000000000a1', 'C19', '+15555550861'),
+  ('0e500000-0000-0000-0000-000000002101', '0e500000-0000-0000-0000-0000000000a1', 'C21', '+15555550863'),
+  ('0e500000-0000-0000-0000-000000002201', '0e500000-0000-0000-0000-0000000000a1', 'K22', '+15555550864'),
+  ('0e500000-0000-0000-0000-000000002202', '0e500000-0000-0000-0000-0000000000a1', 'D22', '+15555550865');
+create temp table planted19 as select pg_temp.member_consent('0e500000-0000-0000-0000-0000000000e2', '0e500000-0000-0000-0000-000000001901', 'opted_out',
+  '{"merged_at": "x", "merge_of": "x", "carried_by_merge": true, "received_at": "x", "redirected_from_merged": "x", "note": "kept"}'::jsonb) as id;
+select pg_temp.check((select not (evidence ?| array['merged_at', 'merge_of', 'carried_by_merge', 'received_at', 'redirected_from_merged']) and evidence ->> 'note' = 'kept'
+                        from public.contact_consents where id = (select id from planted19)),
+                     'a member''s reserved evidence keys (merged_at, merge_of, carried_by_merge, received_at, redirected_from_merged) are stripped on insert; other evidence is kept');
+select public.zella_handle_inbound_sms_keyword('0e500000-0000-0000-0000-0000000000a1', '+15555550861', 'STOP');
+select pg_temp.check((select count(*) = 2 from public.contact_consents where customer_id = '0e500000-0000-0000-0000-000000001901' and source = 'inbound_sms_keyword' and status = 'opted_out')
+                     and (select do_not_sms from public.customers where id = '0e500000-0000-0000-0000-000000001901'),
+                     'after a member planted merged_at "x", the server STOP still records both opt-outs and sets do_not_sms (NN-8)');
+-- 20. a bad merge time already stored (a row from before this file, or written around the guard) never breaks a write
+--     or a read: every reader and the guard parse it with zella_evidence_time, which gives NULL for anything that is not
+--     an ISO time with its offset, and never throws. That row then counts as an ordinary row
+update public.contact_consents set evidence = coalesce(evidence, '{}'::jsonb) || '{"merged_at": "x", "carried_by_merge": "x"}'::jsonb
+ where id = (select id from planted19);
+update public.customers set metadata = coalesce(metadata, '{}'::jsonb) || '{"merged_at": "not a time"}'::jsonb where id = '0e500000-0000-0000-0000-000000001901';
+select pg_temp.check(public.zella_consent_latest('0e500000-0000-0000-0000-0000000000a1', '0e500000-0000-0000-0000-000000001901', public.zella_digits('+15555550861'), null, 'sms', 'transactional') = 'opted_out'
+                     and not pg_temp.can('0e500000-0000-0000-0000-000000001901', 'sms'),
+                     'consent reads (zella_consent_latest, zella_can_contact) with a bad stored merged_at do not error and still read the opt-out');
+select public.zella_handle_inbound_sms_keyword('0e500000-0000-0000-0000-0000000000a1', '+15555550861', 'STOP');
+select pg_temp.check((select count(*) = 4 from public.contact_consents where customer_id = '0e500000-0000-0000-0000-000000001901' and source = 'inbound_sms_keyword' and status = 'opted_out'),
+                     'a STOP for a customer with a bad stored merged_at (on a consent row and on the customer) still records');
+select pg_temp.check(public.zella_evidence_time('{"merged_at": "2026-12-06T12:00:00.5+00:00"}', 'merged_at') = '2026-12-06 12:00:00.5+00'
+                     and public.zella_evidence_time('{"merged_at": "2026-12-06T12:00:00Z"}', 'merged_at') = '2026-12-06 12:00:00+00'
+                     and public.zella_evidence_time('{"merged_at": "x"}', 'merged_at') is null
+                     and public.zella_evidence_time('{"merged_at": "2026-13-45T99:00:00+00:00"}', 'merged_at') is null
+                     and public.zella_evidence_time('{"merged_at": "2026-12-06 12:00:00"}', 'merged_at') is null
+                     and public.zella_evidence_time('{"merged_at": "infinity"}', 'merged_at') is null
+                     and public.zella_evidence_time('{"merged_at": 5}', 'merged_at') is null
+                     and public.zella_evidence_time('"x"', 'merged_at') is null
+                     and public.zella_evidence_time(null, 'merged_at') is null,
+                     'zella_evidence_time reads an ISO time with its offset and gives NULL, never an error, for anything else');
+-- 21. a member plants a real-looking merge time on an opt-in: stripped, so it can't make the opt-in count as one a
+--     merge brought in (which the rule never counts) and so suppress it
+insert into public.contact_consents (business_id, customer_id, channel, purpose, status, source, recorded_at)
+values ('0e500000-0000-0000-0000-0000000000a1', '0e500000-0000-0000-0000-000000002101', 'sms', 'transactional', 'opted_out', 'staff', now() - interval '2 days');
+create temp table planted21 as select pg_temp.member_consent('0e500000-0000-0000-0000-0000000000e1', '0e500000-0000-0000-0000-000000002101', 'opted_in',
+  jsonb_build_object('merged_at', now() - interval '1 hour', 'merge_of', '0e500000-0000-0000-0000-000000002101')) as id;
+select pg_temp.check((select not (evidence ? 'merged_at') and not (evidence ? 'merge_of') from public.contact_consents where id = (select id from planted21))
+                     and pg_temp.can('0e500000-0000-0000-0000-000000002101', 'sms'),
+                     'a real-looking merged_at a member plants on an opt-in is stripped: the opt-in counts (it can''t be suppressed)');
+-- 22. the merge's own carried opt-out keeps its carried_by_merge (the merge alone sets the transaction-local signal,
+--     and clears it before it returns), so a member's insert later in the same transaction is stripped again
+select pg_temp.consent('0e500000-0000-0000-0000-000000002202', 'sms', 'opted_out', now() - interval '3 days'),
+       pg_temp.consent('0e500000-0000-0000-0000-000000002201', 'sms', 'opted_in', now() - interval '1 day');
+select pg_temp.merge('0e500000-0000-0000-0000-000000002201', '0e500000-0000-0000-0000-000000002202');
+create temp table planted22 as select pg_temp.member_consent('0e500000-0000-0000-0000-0000000000e2', '0e500000-0000-0000-0000-000000002201', 'opted_out',
+  '{"carried_by_merge": true}'::jsonb) as id;
+select pg_temp.check((select count(*) = 1 from public.contact_consents where customer_id = '0e500000-0000-0000-0000-000000002201' and evidence ? 'carried_by_merge')
+                     and (select not (evidence ? 'carried_by_merge') from public.contact_consents where id = (select id from planted22))
+                     and coalesce(current_setting('zella.consent_merge', true), '') = '',
+                     'the merge''s carried opt-out keeps carried_by_merge; the merge clears its signal, so a member''s insert after it in the same transaction is stripped');
 select 'ALL PASSED';
 rollback;
