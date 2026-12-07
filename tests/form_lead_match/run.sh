@@ -383,4 +383,29 @@ V="${DB}_lt"; fresh "$V" && withkey "$V" && {
     && ok "while a session writes to customers, the rollback completes at once ($ms ms; it takes no lock on customers), exact" || bad "rollback beside a customers write: [$e] $ms ms"
   "${P[@]}" -d postgres -c "drop database if exists \"$V\" with (force)" > /dev/null; }
 
+# it needs sql/zella_merge_ledger.sql (shared with #728): without it, with the key helper there, it refuses, naming
+# that file, and changes nothing
+V="${DB}_nl"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$V" || exit 1; made+=("$V")
+if "$REPO/tests/lib/build_live.sh" "$V" > /dev/null && [ "$(err "$V" "$CK")" = "" ]; then
+  d=$(fp "$V")
+  [ "$("${P[@]}" -d "$V" -f "$M" 2>&1 | sed -nE 's/^.*ERROR: +//p' | head -1)" = "VERSION_MISMATCH: apply sql/zella_merge_ledger.sql first" ] && [ "$(fp "$V")" = "$d" ] \
+    && ok "before sql/zella_merge_ledger.sql it refuses, naming that file, changing nothing" || bad "ledger dependency guard: $("${P[@]}" -d "$V" -f "$M" 2>&1 | grep -m1 ERROR)"
+else bad "build of the copy without the ledger file"; fi
+"${P[@]}" -d postgres -c "drop database if exists \"$V\" with (force)" > /dev/null
+
+# with #728 applied too, as production will end up (its consent write guard, merge ledger writes and tie rule), in both
+# orders, the behavior passes: this file's readings and #728's agree. Only when #728's files are in this tree; otherwise
+# a NOTE says it was not run
+T7="$REPO/sql/zella_consent_tie_opt_out.sql"; G7="$REPO/sql/zella_merge_keeps_opt_out.sql"
+if [ -f "$T7" ] && [ -f "$G7" ]; then
+  for order in "this file first" "#728 first"; do
+    V="${DB}_w$( [ "$order" = "this file first" ] && echo 1 || echo 2)"; fresh "$V" || continue
+    if [ "$order" = "this file first" ]; then fs=("$CK" "$M" "$T7" "$G7"); else fs=("$T7" "$G7" "$CK" "$M"); fi
+    r=""; for f in "${fs[@]}"; do e=$(err "$V" "$f"); [ -n "$e" ] && r="$r $(basename "$f"):$e"; done
+    [ -z "$r" ] && [ "$(behavior "$V")" = "ALL PASSED" ] && ok "with #728's files applied ($order), everything applies and the behavior passes" \
+      || bad "with #728 ($order): [$r] $(behavior "$V")"
+    "${P[@]}" -d postgres -c "drop database if exists \"$V\" with (force)" > /dev/null
+  done
+else echo "NOTE not run: the behavior with #728's files applied (sql/zella_consent_tie_opt_out.sql and sql/zella_merge_keeps_opt_out.sql are not in this tree)"; fi
+
 echo "$passes passed, $fails failed"; [ "$fails" = 0 ]

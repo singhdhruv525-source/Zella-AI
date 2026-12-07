@@ -40,14 +40,22 @@ begin
 end $$;
 -- a merge time on a consent row counts only when the merge ledger confirms it (sql/zella_merge_ledger.sql; #728's
 -- ruling): a fixture that stands for a row a merge stamped writes that merge into the ledger (two placeholder records
--- of the business, merged at that time) and returns the marker the merge leaves (merged_at, merge_of)
+-- of the business, merged at that time) and returns the marker the merge leaves (merged_at, merge_of). The marker is
+-- held under a neutral key at insert and moved into place by pg_temp.restamp right after, with an update of the
+-- evidence, the way the merge itself stamps rows: with #728 applied its consent write guard strips reserved keys from
+-- every insert, and a merge never stamps a row by inserting it, so these fixtures hold the same markers either way
 create function pg_temp.mark(p_business uuid, p_at timestamptz) returns jsonb language plpgsql as $$
 declare d uuid := gen_random_uuid(); k uuid := gen_random_uuid();
 begin
   insert into public.customers (id, business_id, first_name) values (d, p_business, 'Ledger fixture'), (k, p_business, 'Ledger fixture');
   insert into public.zella_customer_merges (business_id, dropped_id, kept_id, merged_at) values (p_business, d, k, p_at);
-  return jsonb_build_object('merged_at', p_at, 'merge_of', d);
+  return jsonb_build_object('zfx_marker', jsonb_build_object('merged_at', p_at, 'merge_of', d));
 end $$;
+create function pg_temp.restamp() returns integer language sql as $$
+  with u as (update public.contact_consents set evidence = (evidence - 'zfx_marker') || (evidence -> 'zfx_marker')
+              where evidence ? 'zfx_marker' returning 1)
+  select count(*)::integer from u
+$$;
 create temp table snap as select id, md5(c::text) h from public.customers c
  where id in ('0f100000-0000-0000-0000-0000000000c1', '0f100000-0000-0000-0000-0000000000c3', '0f100000-0000-0000-0000-0000000000c4', '0f100000-0000-0000-0000-0000000000c9');
 create temp table got (k text primary key, v jsonb);
@@ -942,6 +950,7 @@ select '0f100000-0000-0000-0000-0000000000a1', case when r ->> 0 = 'c' then mx.c
        case when r ->> 0 = 'e' then mx.mail end, 'sms', 'marketing', r ->> 1, 'staff', now() + coalesce(r ->> 2, '1 day')::interval,
        case when r ->> 3 is not null then pg_temp.mark('0f100000-0000-0000-0000-0000000000a1', now() + (r ->> 3)::interval) else '{}'::jsonb end
   from mx, jsonb_array_elements(mx.rows) with ordinality as e(r, n) order by mx.k, e.n;
+select pg_temp.restamp();
 insert into got select k, pg_temp.web(k, 'Matrix ' || k, '+1555555' || (8900 + row_number() over (order by k))::text, mail, true) from mx;
 update got set v = v || jsonb_build_object('lead', (select s.customer_id from public.lead_submissions s where s.id = (v ->> 'submission_id')::uuid)) where k like 'x_';
 select pg_temp.resolve((select id from public.duplicate_reviews where incoming ->> 'duplicate_customer_id' = pg_temp.lead_of(k)::text), 'merge', '0f100000-0000-0000-0000-0000000000e1') from mx;
@@ -1086,6 +1095,7 @@ select '0f100000-0000-0000-0000-0000000000a3', case when r ->> 0 = 'c' then gx.c
        'call', case when r ->> 0 = 'm' then 'marketing' else 'transactional' end, r ->> 1, 'staff', '2026-12-06 12:00:00+00'::timestamptz + (r ->> 2)::interval,
        case when r ->> 3 is not null then pg_temp.mark('0f100000-0000-0000-0000-0000000000a3', '2026-12-06 12:00:00+00'::timestamptz + (r ->> 3)::interval) else '{}'::jsonb end
   from gx, jsonb_array_elements(gx.rows) with ordinality as e(r, n) order by gx.k, e.n;
+select pg_temp.restamp();
 -- yg: a marketing call opt-out recorded on the customer through the API (the server, as a STOP or a staff entry does)
 select public.zella_record_consent('0f100000-0000-0000-0000-0000000000a3', 'call', 'opted_out', 'staff', '0f100000-0000-0000-0000-0000000001e1', null, null, 'marketing', null, '{}'::jsonb);
 select pg_temp.check((select do_not_call from public.customers where id = '0f100000-0000-0000-0000-0000000001e1'),
@@ -1123,6 +1133,7 @@ insert into public.contact_consents (business_id, phone_digits, channel, purpose
   ('0f100000-0000-0000-0000-0000000000a1', public.zella_digits('+15555550991'), 'call', 'transactional', 'opted_out', 'staff', now() - interval '1 day', '{}'),
   ('0f100000-0000-0000-0000-0000000000a1', public.zella_digits('+15555550993'), 'call', 'transactional', 'opted_out', 'staff', now() - interval '3 days', '{}'),
   ('0f100000-0000-0000-0000-0000000000a1', public.zella_digits('+15555550993'), 'call', 'transactional', 'opted_in', 'staff', now() - interval '1 day', '{}');
+select pg_temp.restamp();
 select pg_temp.check((select string_agg(n || ':' || public.zella_form_detail_blocked('0f100000-0000-0000-0000-0000000000a1', 'call', 'transactional', public.zella_digits(n), null), ',' order by n)
                         from unnest(array['+15555550985', '+15555550987', '+15555550989', '+15555550991', '+15555550993']) n)
                        = '+15555550985:true,+15555550987:false,+15555550989:true,+15555550991:true,+15555550993:false',
@@ -1132,7 +1143,8 @@ select pg_temp.check((select string_agg(n || ':' || public.zella_form_detail_blo
 insert into public.contact_consents (business_id, phone_digits, channel, purpose, status, source, recorded_at, evidence) values
   ('0f100000-0000-0000-0000-0000000000a1', public.zella_digits('+15555550959'), 'call', 'transactional', 'opted_out', 'staff', now() - interval '3 days', '{}'),
   ('0f100000-0000-0000-0000-0000000000a1', public.zella_digits('+15555550959'), 'call', 'transactional', 'opted_in', 'staff', now() - interval '1 day',
-   jsonb_build_object('merged_at', now() - interval '2 days', 'merge_of', gen_random_uuid()));
+   jsonb_build_object('zfx_marker', jsonb_build_object('merged_at', now() - interval '2 days', 'merge_of', gen_random_uuid())));
+select pg_temp.restamp();   -- stored as a forged one would be: around the guard, never confirmed by the ledger
 select pg_temp.check(public.zella_form_detail_blocked('0f100000-0000-0000-0000-0000000000a1', 'call', 'transactional', public.zella_digits('+15555550959'), null) = false,
                      'a forged merge time (a valid time, no ledger merge) never counts: the later opt-in counts as an ordinary row');
 -- a bad merge time already stored (planted before #728's guard strips reserved evidence keys, or written around it)
