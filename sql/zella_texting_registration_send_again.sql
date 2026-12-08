@@ -75,9 +75,23 @@ comment on column public.texting_registrations.fix_note is 'What the business sa
 -- exposure; tenant isolation review of #276). Members keep reading every other column of their own row (main's row
 -- policy, unchanged); the two new columns are left out of their SELECT grant. A later migration that adds a column must
 -- grant it to authenticated itself when members should read it.
+-- The table's grants as they were are kept first (raw relacl and every column's attacl, in zella_migration_values), so
+-- the rollback gives them back exactly, every role and privilege in its order (DB-4, NN-10; backend review of #276: a
+-- rollback that re-granted a fixed list took service_role's TRUNCATE, REFERENCES and TRIGGER). Kept once: running the
+-- file again keeps the first record.
 do $$
 declare cols text;
 begin
+  if to_regclass('public.zella_migration_values') is null then
+    raise exception 'VERSION_MISMATCH: zella_migration_values is missing (sql/zella_privacy_retention.sql, applied on production)';
+  end if;
+  insert into public.zella_migration_values (migration, key, value)
+  select 'zella_texting_registration_send_again', 'texting_registrations_acl',
+         jsonb_build_object('relacl', c.relacl::text,
+           'attacl', coalesce((select jsonb_object_agg(a.attname, a.attacl::text) from pg_attribute a
+                                where a.attrelid = c.oid and a.attnum > 0 and not a.attisdropped and a.attacl is not null), '{}'::jsonb))
+    from pg_class c where c.oid = 'public.texting_registrations'::regclass
+  on conflict (migration, key) do nothing;
   select string_agg(quote_ident(column_name::text), ', ' order by ordinal_position) into cols
     from information_schema.columns where table_schema = 'public' and table_name = 'texting_registrations'
      and column_name not in ('fix_note', 'fix_requested_by');

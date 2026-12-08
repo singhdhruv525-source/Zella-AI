@@ -37,14 +37,44 @@ end $$;
 drop function if exists public.zella_texting_registration_send_again(uuid, text);
 drop function if exists public.zella_texting_registration_fix_request(uuid);
 -- members' read back to main's table wide SELECT (a table revoke clears this file's column grants)
-do $$ begin
-  if to_regclass('public.texting_registrations') is not null then
-    -- in sql/zella_texting_registration.sql's order, so the table's grants read exactly as before
-    revoke select on public.texting_registrations from authenticated;
-    revoke all on public.texting_registrations from service_role;
-    grant select on public.texting_registrations to authenticated;
-    grant select, insert, update, delete on public.texting_registrations to service_role;
+-- the table's grants exactly as the file found them (raw relacl and each column's attacl, kept by the file): every role
+-- but the owner loses what it holds now, then gets back what it held, in the order it held it, so the ACL reads exactly
+-- as before; service_role keeps every privilege it had (backend review of #276, DB-4)
+do $$
+declare v jsonb; x record; c record; tbl regclass;
+begin
+  tbl := to_regclass('public.texting_registrations');
+  if tbl is null then return; end if;
+  if to_regclass('public.zella_migration_values') is not null then
+    select value into v from public.zella_migration_values where migration = 'zella_texting_registration_send_again' and key = 'texting_registrations_acl';
   end if;
+  if v is null then
+    if exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'texting_registrations' and column_name = 'fix_requested_at') then
+      raise exception 'ROLLBACK_ARCHIVE_MISSING: the grants texting_registrations had before sql/zella_texting_registration_send_again.sql are not recorded';
+    end if;
+    return;   -- the file isn't applied: nothing to give back
+  end if;
+  for x in select distinct a.grantee from pg_class k, aclexplode(k.relacl) a where k.oid = tbl and a.grantee <> k.relowner loop
+    execute format('revoke all on public.texting_registrations from %s', case when x.grantee = 0 then 'public' else quote_ident(x.grantee::regrole::text) end);
+  end loop;
+  for c in select distinct a.attname, g.grantee from pg_attribute a, aclexplode(a.attacl) g
+            where a.attrelid = tbl and a.attnum > 0 and not a.attisdropped and a.attacl is not null loop
+    execute format('revoke all (%I) on public.texting_registrations from %s', c.attname, case when c.grantee = 0 then 'public' else quote_ident(c.grantee::regrole::text) end);
+  end loop;
+  for x in select a.grantee, a.privilege_type, a.is_grantable from pg_class k, aclexplode((v ->> 'relacl')::aclitem[]) with ordinality a
+            where k.oid = tbl and a.grantee <> k.relowner order by ordinality loop
+    execute format('grant %s on public.texting_registrations to %s%s', x.privilege_type,
+                   case when x.grantee = 0 then 'public' else quote_ident(x.grantee::regrole::text) end, case when x.is_grantable then ' with grant option' else '' end);
+  end loop;
+  for c in select e.key as col, a.grantee, a.privilege_type, a.is_grantable from jsonb_each_text(v -> 'attacl') e, aclexplode(e.value::aclitem[]) with ordinality a
+            order by e.key, ordinality loop
+    execute format('grant %s (%I) on public.texting_registrations to %s%s', c.privilege_type, c.col,
+                   case when c.grantee = 0 then 'public' else quote_ident(c.grantee::regrole::text) end, case when c.is_grantable then ' with grant option' else '' end);
+  end loop;
+  if (select relacl::text from pg_class where oid = tbl) is distinct from (v ->> 'relacl') then
+    raise exception 'ROLLBACK_DRIFT: texting_registrations'' grants did not come back exactly';
+  end if;
+  delete from public.zella_migration_values where migration = 'zella_texting_registration_send_again' and key = 'texting_registrations_acl';
 end $$;
 alter table if exists public.texting_registrations drop constraint if exists texting_registrations_fix_note;
 alter table if exists public.texting_registrations drop column if exists fix_note;

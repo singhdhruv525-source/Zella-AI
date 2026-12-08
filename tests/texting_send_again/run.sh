@@ -103,6 +103,19 @@ t0=$(date +%s); PGOPTIONS="-c statement_timeout=60s" apply $M; t1=$(date +%s)   
 echo "rollback;" >&"${HOLD[1]}"; echo '\q' >&"${HOLD[1]}"; wait "$HOLD_PID" 2> /dev/null
 [ "$held/$w" = "held/held" ] && grep -q 'lock timeout' "$ZLOG/apply_$M" && [ $((t1 - t0)) -lt 30 ] && [ "$(snapshot)" = "$S0" ] \
   && ok "a table busy in another session: the file stops at its lock timeout and changes nothing" || bad "lock timeout: $held/$w $(apply_err $M)"
+# ---- the rollback gives the table's grants back exactly (backend review of #276, DB-4): Supabase gives service_role
+# every privilege by default (sql/baseline/10_table_grants.sql), so the table is seeded that way; raw relacl and every
+# column's attacl are compared before the apply and after the rollback
+q "grant all on public.texting_registrations to service_role" > /dev/null
+ACL="select c.relacl::text || ' | ' || coalesce((select string_agg(a.attname || '=' || a.attacl::text, ',' order by a.attnum) from pg_attribute a
+       where a.attrelid = c.oid and a.attnum > 0 and not a.attisdropped and a.attacl is not null), '-') from pg_class c where c.oid = 'public.texting_registrations'::regclass"
+ACL0=$(q "$ACL")
+apply $M || bad "apply for the grants check: $(apply_err $M)"
+[ "$(q "$ACL")" != "$ACL0" ] && ok "the file changes the members' read of the table (the check can see a change)" || bad "acl unchanged by the apply"
+rollback $M || bad "rollback for the grants check: $(rollback_err $M)"
+ACL1=$(q "$ACL")
+[ "$ACL1" = "$ACL0" ] && ok "the rollback gives back the table's grants exactly, service_role's full set included ($ACL0)" || bad "grants: before [$ACL0] after [$ACL1]"
+[ "$(q "select count(*) from public.zella_migration_values where migration = '$M'")" = 0 ] && ok "and its record of them is removed" || bad "acl record kept"
 apply_cycle $M
 
 # ---- who may ask (D-93, §27)
