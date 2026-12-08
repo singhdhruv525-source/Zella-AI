@@ -45,7 +45,7 @@ select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
 do $$
 declare s text; t text;
   owned constant jsonb := '{
-    "public.zella_admin_number_assign(uuid,uuid,text,text,text,uuid,text)": "4280db00cf3e9f18baa9007f9a7234bb",
+    "public.zella_admin_number_assign(uuid,uuid,text,text,text,uuid,text)": "c5a4de0985896fbb42c553b1ba2f7c16",
     "public.zella_number_move_guard_trg()": "5032651f2f7c80bbdad8987d59cacc36",
     "public.zella_number_capacity_lock_trg()": "d5267540c849e1f78d448016242c401a"
   }';
