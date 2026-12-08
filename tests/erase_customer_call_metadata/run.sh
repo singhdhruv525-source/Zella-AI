@@ -4,8 +4,10 @@
 # zella_erase_customer and on main's pending #215, #223 and both. The flow (flow.sql) fails before this file (QA-3) and
 # passes after it; #686's flow (tests/erase_customer_everything/flow.sql) still passes. The rollback restores every
 # changed function exactly (definition, owner, grants). late.sql and late_race.sh check D-232 (late details for an
-# erased customer are thrown away). With calls erased, the rollback refuses (ROLLBACK_BLOCKED); rollback_race.sh: a
-# rollback during an erasure waits for it and then refuses. Run-unique database and
+# erased customer are thrown away), with the erased customer's row taking no new personal detail. link_race.sh (erasure
+# first): a report for an unlinked call, a lead form and a callback request from the customer's number bring nothing
+# back. With calls or customers erased, the rollback refuses (ROLLBACK_BLOCKED); rollback_race.sh: a rollback during an
+# erasure waits for it and then refuses. The "after #728" cases start from #728's versions (#686's as_728.sql). Run-unique database and
 # template names, claimed for the whole run (#740's name claim, inline); only what the run made is dropped, by its OID.
 # claim_test.sh: the run when its name claim session is lost.
 set -uo pipefail
@@ -208,27 +210,39 @@ pass=0; fail=0
 ok() { pass=$((pass + 1)); echo "ok   $*"; }
 bad() { fail=$((fail + 1)); echo "FAIL $*"; }
 q() { "${P[@]}" -d "$DB" "$@"; }
-FNS="'zella_erase_customer', 'zella_erase_customer_records', 'zella_reconcile_call', 'zella_record_call_result', 'zella_record_call_status', 'zella_record_inbound_call'"
+FNS="'zella_erase_customer', 'zella_erase_customer_records', 'zella_erased_customer_row_guard', 'zella_reconcile_call', 'zella_record_call_result', 'zella_record_call_status', 'zella_record_inbound_call'"
 # a fingerprint that could not be read fails the run (never two empty reads compared as equal)
 snapshot() { q -c "select pg_get_functiondef(p.oid), p.proowner, p.proacl from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname in ($FNS) order by p.proname" \
   || zclaim_fail "the functions' fingerprint could not be read"; }
 md5s() { q -c "select string_agg(md5(pg_get_functiondef(p.oid)), ' ' order by p.proname) from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname in ($FNS)" \
   || zclaim_fail "the functions' md5s could not be read"; }
 # this file's versions of the provider's late writers (the D-232 fence), in name order
-LATE_FNS="5c1dd2c5d4b24c8f13aee8c7afec9cf6 c04ea71c946470da8a9bc709a4bf7088 4b9b7bacbf9dd67a289a5b889fba3811 91756805fb56d94e0d57f8657d77bc4a"
+# (after the row guard, 06fdfebae78fa20940d6a49ce9456dca, which sorts before them)
+LATE_FNS="06fdfebae78fa20940d6a49ce9456dca 5c1dd2c5d4b24c8f13aee8c7afec9cf6 c04ea71c946470da8a9bc709a4bf7088 4b9b7bacbf9dd67a289a5b889fba3811 97b7cf92e71d29f87b4396c9232ac46b"
 
 # label | files of main's pending versions | md5 of zella_erase_customer and zella_erase_customer_records after this file
 # (then the three late writers, $LATE_FNS)
+# ("+728": zella_erase_customer and zella_receive_inbound_email made #728's versions first, by #728's own edits,
+# tests/erase_customer_everything/as_728.sql, then #686)
 cases=(
-  "production|                                                                                      |f405039f5f81f9911f4fb69498429c76 0184108cd86c06e9a09b049ebafd76c9 $LATE_FNS"
-  "with #215|sql/zella_erase_customer_resolution_note.sql                                           |d9c6da61a1709ebe3f02eb32c096d806 0184108cd86c06e9a09b049ebafd76c9 $LATE_FNS"
-  "with #223|sql/zella_customer_erasure_hold.sql                                                    |5438933cde6b212d82071f8b294247d8 0184108cd86c06e9a09b049ebafd76c9 $LATE_FNS"
-  "with #215 and #223|sql/zella_erase_customer_resolution_note.sql sql/zella_customer_erasure_hold.sql|9cfb0157b8bad9df6c06f427bdd926cd 0184108cd86c06e9a09b049ebafd76c9 $LATE_FNS"
+  "production|                                                                                      |4897a9642fe7f31498602ce9081ae84f 0184108cd86c06e9a09b049ebafd76c9 $LATE_FNS"
+  "with #215|sql/zella_erase_customer_resolution_note.sql                                           |68d8430c5ae02ca854091747063ee719 0184108cd86c06e9a09b049ebafd76c9 $LATE_FNS"
+  "with #223|sql/zella_customer_erasure_hold.sql                                                    |7a979a8562de6629cb51330a63f7e58a 0184108cd86c06e9a09b049ebafd76c9 $LATE_FNS"
+  "with #215 and #223|sql/zella_erase_customer_resolution_note.sql sql/zella_customer_erasure_hold.sql|0bb61f0be7e5e1dd13023d36e9647336 0184108cd86c06e9a09b049ebafd76c9 $LATE_FNS"
+  "production, after #728|+728                                                                       |5ce4801f6093be6eee191d6f3df6481e 0184108cd86c06e9a09b049ebafd76c9 $LATE_FNS"
+  "with #215 and #223, after #728|sql/zella_erase_customer_resolution_note.sql sql/zella_customer_erasure_hold.sql +728|df01f0a37a48a2ec1ab54a8f52942bbf 0184108cd86c06e9a09b049ebafd76c9 $LATE_FNS"
 )
 for c in "${cases[@]}"; do
   IFS='|' read -r label pre want <<< "$c"; want=$(echo $want)
   { zclaim_check; zclaim_build > /dev/null; } || { bad "$label: build"; continue; }
-  for f in $pre $STACK; do q -f "$REPO/$f" > /dev/null || bad "$label: setup $f"; done
+  # #728's versions come after #684's files (the two it stacks on) and before #686's
+  for f in $pre $STACK; do
+    case "$f" in
+      +728) continue ;;
+      sql/zella_erase_customer_everything.sql) [[ " $pre " == *" +728 "* ]] && { q -f "$REPO/tests/erase_customer_everything/as_728.sql" > /dev/null || bad "$label: #728's versions"; } ;;
+    esac
+    q -f "$REPO/$f" > /dev/null || bad "$label: setup $f"
+  done
   before=$(snapshot)
   out=$(q -f "$FLOW" 2>&1)
   [[ $? -ne 0 && "$out" == *'TEST_FAIL'* ]] && ok "$label: without the file the flow fails" || bad "$label: flow before the file: $out"
@@ -251,11 +265,33 @@ done
 out=$(bash "$REPO/tests/erase_customer_call_metadata/rollback_race.sh" "$DB" 2>&1); [ "$out" = RB_RACE_OK ] && ok "a rollback that comes while an erasure holds its customer waits for it, then refuses (ROLLBACK_BLOCKED)" || bad "rollback race: $out"
 out=$(bash "$REPO/tests/erase_customer_call_metadata/late_race.sh" "$DB" 2>&1); [ "$out" = RACE_OK ] && ok "a report arriving during the erasure waits for it and writes nothing (D-232)" || bad "late race: $out"
 out=$(bash "$REPO/tests/erase_customer_call_metadata/callback_race.sh" "$DB" 2>&1); [ "$out" = RACE_OK ] && ok "a callback result arriving during the erasure waits for it and writes nothing; the callback is closed (D-232)" || bad "callback race: $out"
+# erasure first: a report for a call not yet linked to anyone, a lead form and a callback request, each from the
+# customer's number while the erasure runs (link_race.sh): nothing about the customer comes back
+out=$(bash "$REPO/tests/erase_customer_call_metadata/link_race.sh" "$DB" call 2>&1); [ "$out" = LINK_RACE_OK ] && ok "a report for an unlinked call from the customer's number during the erasure waits, then records the call unlinked: no link, last contact, callback or lead" || bad "link race (call): $out"
+out=$(bash "$REPO/tests/erase_customer_call_metadata/link_race.sh" "$DB" lead 2>&1); [ "$out" = LINK_RACE_OK ] && ok "a lead form matching the customer during the erasure waits, then is refused (CUSTOMER_ERASED); its note never reaches the erased row" || bad "link race (lead): $out"
+out=$(bash "$REPO/tests/erase_customer_call_metadata/link_race.sh" "$DB" callback 2>&1); [ "$out" = LINK_RACE_OK ] && ok "a callback request matching the customer during the erasure waits, then is refused (CUSTOMER_ERASED); nothing kept" || bad "link race (callback): $out"
 # calls were erased under the file (the races above): the rollback refuses, since it would put back the late writers
 # that ignore the erased mark, and a late report could write the caller's details back (CodeAnt on #690); nothing changes
 before=$(snapshot); n=$(q -c "select count(*) from public.calls where metadata ->> 'erased' = 'true'")
 out=$(q -f "$RB" 2>&1); [[ "$out" == *"ROLLBACK_BLOCKED: $n erased call(s)"* && "$n" -gt 0 && "$(snapshot)" == "$before" ]] \
   && ok "with $n erased call(s), the rollback refuses (ROLLBACK_BLOCKED, naming the count), nothing changes" || bad "rollback while erased calls exist ($n): $(grep -m1 -E 'ERROR|ROLLBACK' <<< "$out")"
+
+# an erased customer with no call: the rollback still refuses (the row guard keeps a lead form's note off the erased row;
+# the count is the server's 'customer_erased' audit records), nothing changes
+{ zclaim_check; zclaim_build > /dev/null; } && for f in $STACK sql/zella_erase_customer_call_metadata.sql; do q -f "$REPO/$f" > /dev/null; done || bad "build for the callless erasure"
+q > /dev/null <<'SQL' || bad "callless erasure setup"
+do $$ declare biz uuid; o uuid := gen_random_uuid(); t uuid; begin
+  insert into auth.users (id, email, email_confirmed_at) values (o, 'cm-nocall-' || o || '@example.com', now());
+  insert into public.businesses (name, industry_id, is_active) select 'No call erasure', id, true from public.industries limit 1 returning id into biz;
+  insert into public.business_members (business_id, user_id, role, status) values (biz, o, 'owner', 'active');
+  insert into public.customers (business_id, first_name, phone) values (biz, 'NOCALLSECRET', '+15555550188') returning id into t;
+  perform set_config('request.jwt.claims', json_build_object('sub', o, 'role', 'authenticated', 'aal', 'aal1')::text, true);
+  perform public.zella_erase_customer(biz, t);
+end $$;
+SQL
+before=$(snapshot); out=$(q -f "$RB" 2>&1)
+[[ "$out" == *"ROLLBACK_BLOCKED: 0 erased call(s) and 1 erased customer(s)"* && "$(snapshot)" == "$before" ]] \
+  && ok "with an erased customer and no erased call, the rollback refuses (ROLLBACK_BLOCKED), nothing changes" || bad "rollback with an erased customer only: $(grep -m1 -E 'ERROR|ROLLBACK' <<< "$out")"
 
 # guards: without the files it stacks on, on an unknown version and outside read committed, nothing changes
 { zclaim_check; zclaim_build > /dev/null; } || bad "build for the order check"

@@ -24,11 +24,18 @@
 --      so no transcript, summary, recording, number, callback or lead comes back), a status event
 --      (zella_record_call_status) and reconciliation (zella_reconcile_call). The report and status writers read the
 --      call under its row lock, which the erasure also takes, so a report that arrives while the erasure runs waits for
---      it and is then thrown away; a worker that claimed the call before the erasure is stopped the same way.
+--      it and is then thrown away; a worker that claimed the call before the erasure is stopped the same way. The report
+--      takes the call's customer FOR KEY SHARE before the call's row lock (the erasure's order since #686 locks the
+--      customer before its first write), so a report and an erasure never deadlock.
+--      A call not yet linked to anyone (found by review: a report from the customer's number during the erasure linked
+--      the call and wrote its transcript, summary, recording and number, and last_contacted_at): the customer the report
+--      matches by the caller's number is waited for (zella_customer_erased, #686) and dropped when erased. The call is
+--      recorded unlinked, and no callback, lead or last contact is made for them.
 --      Production's versions only: zella_record_inbound_call 0433ab15543896cf928ce57e09803140 ->
---      91756805fb56d94e0d57f8657d77bc4a, zella_record_call_status c4ac79f28fbb18da79ac49839f278236 ->
+--      97b7cf92e71d29f87b4396c9232ac46b, zella_record_call_status c4ac79f28fbb18da79ac49839f278236 ->
 --      4b9b7bacbf9dd67a289a5b889fba3811, zella_reconcile_call 3ce8361c504180cd05c1def66c7914a1 ->
---      5c1dd2c5d4b24c8f13aee8c7afec9cf6. Replacing a function takes no table lock; lock_timeout 5s bounds any wait (AI-12).
+--      5c1dd2c5d4b24c8f13aee8c7afec9cf6. Replacing a function takes no table lock; every lock waits at most 2 seconds
+--      (lock_timeout, AI-12).
 --   4. Callbacks (D-232): the erasure closes the customer's open callbacks, and those made from their calls, exactly as
 --      production's do-not-contact trigger does (status 'cancelled', outcome 'do_not_contact', auto_call off), because
 --      that trigger does not fire for a customer who was already do not contact. So none is dialed or worked again. A
@@ -40,20 +47,32 @@
 --      belong to the callback's business: defence in depth, tenant review). Nothing is written for it, not even
 --      an attempt row: the callback is already closed, and an attempt adds nothing the business needs.
 --      zella_record_call_result: production's ee730b23207e031ccd62063f63a579d2 -> c04ea71c946470da8a9bc709a4bf7088.
+--   5. The lead and callback paths (D-232; found by review). A lead form or call that matched the customer while the
+--      erasure ran used to append its note to the erased customer's row (zella_capture_lead's exact match updates
+--      customers.notes after waiting for the erasure's row lock). New trigger zella_erased_customer_row_guard (before
+--      update on customers): an erased customer's row (its 'customer_erased' audit record, #686) takes no new name,
+--      number, email, address, note, company, birth date, tag, qualification answer, lost reason, metadata or last
+--      contact time (CUSTOMER_ERASED); opt-out flags and statuses still change (NN-8). A callback, task or duplicate
+--      review that links them is refused by #686's zella_erased_customer_link_guard.
 --   Nothing else changes.
 -- VERSION GUARD (DB-3): both functions must be #686's versions (or this file's); otherwise VERSION_MISMATCH and nothing
 -- changes. zella_erase_customer_records c63e4a461987dc90c41edd5f0e09f75f -> 0184108cd86c06e9a09b049ebafd76c9;
--- zella_erase_customer (#686 on production, #215, #223, both):
---   362cee7b72d23a4a4a094d8b3a4eb5bc -> f405039f5f81f9911f4fb69498429c76, 60431401cbf06b4109a480359f58a202 -> d9c6da61a1709ebe3f02eb32c096d806,
---   01aa3a222348d4e00bb29e853151bb37 -> 5438933cde6b212d82071f8b294247d8, 90914265f389d48ccfe63932befee835 -> 9cfb0157b8bad9df6c06f427bdd926cd.
+-- zella_erase_customer (#686 on production, #215, #223, both; then each of those after #728):
+--   739c8cb28ece4783e2048bf53dc67b2b -> 4897a9642fe7f31498602ce9081ae84f, 68810614a965fd3270d863e66170431f -> 68d8430c5ae02ca854091747063ee719,
+--   93b5948fd34fcdf9bb288c5038f629a3 -> 7a979a8562de6629cb51330a63f7e58a, 972a3f6cad165091985dcca399d6e217 -> 0bb61f0be7e5e1dd13023d36e9647336,
+--   9dac5579d80c192714ec0284a8985207 -> 5ce4801f6093be6eee191d6f3df6481e, 40f24df75c483ade4edc19b9d1e17b71 -> e55ef589f14140ba3b67c22a073e23e1,
+--   dbbba4c11318d0391333a0b27d52ba75 -> fe2c4d20930387a10fbf34634e7a06ea, 12710692940f06df240ac99b6936c802 -> df01f0a37a48a2ec1ab54a8f52942bbf.
+--   This file's edit and #728's commute. If #728 is applied after this file, #728 must also accept (old -> what its
+--   edits make): 4897a964 -> 5ce4801f, 68d8430c -> e55ef589, 7a979a85 -> fe2c4d20, 0bb61f0b -> df01f0a3 (full md5s
+--   above). zella_erased_customer_row_guard absent or this file's (06fdfebae78fa20940d6a49ce9456dca).
 -- ORDER: right after sql/zella_erase_customer_everything.sql (PR #686). Runs at read committed only, after the schema
 -- change lock. SAFE TO RUN TWICE (DB-2).
 -- WHO CAN DO WHAT AFTER: unchanged (owners and admins of the business erase; everyone else refused).
 -- VERIFY: select md5(pg_get_functiondef('public.zella_erase_customer_records(uuid,uuid)'::regprocedure));  -- 0184108c...
 -- TESTS: tests/erase_customer_call_metadata/run.sh (isolated local test database only).
--- ROLLBACK (DB-4, NN-10): sql/rollback/zella_erase_customer_call_metadata_rollback.sql restores all six functions exactly;
--- run it before #686's rollback. It refuses (ROLLBACK_BLOCKED, naming the count, nothing changed) while any erased call
--- exists: the restored late writers would ignore the mark, so a late report could write deleted details back. Roll
+-- ROLLBACK (DB-4, NN-10): sql/rollback/zella_erase_customer_call_metadata_rollback.sql restores all six functions exactly
+-- and drops the row guard; run it before #686's rollback. It refuses (ROLLBACK_BLOCKED, naming the counts, nothing
+-- changed) while any erased call or erased customer exists: the restored late writers would ignore the mark, so a late report could write deleted details back. Roll
 -- forward instead (chosen over leaving a fence: the fence is those writers). DEPLOY: database only, with the owner's
 -- approval (NN-4).
 -- Rules: PRV-5, BIL-3, BIL-4, COM-13, TEN-3, AI-12, DB-1 to DB-4, QA-3. Owner decisions: D-139, D-232.
@@ -64,6 +83,9 @@ do $$ begin   -- read committed only: a statement after the lock below sees what
   end if;
 end $$;
 select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
+-- every lock from here waits at most 2 seconds (AI-12): CREATE TRIGGER below locks customers, which the voice path
+-- reads; on a timeout nothing changes, run it again
+set local lock_timeout = '2s';
 
 do $$
 declare d text; v text;
@@ -77,7 +99,7 @@ begin
   -- check public.zella_erase_customer(uuid,uuid)
   if to_regprocedure('public.zella_erase_customer(uuid,uuid)') is null then raise exception 'VERSION_MISMATCH: public.zella_erase_customer(uuid,uuid) is missing'; end if;
   v := md5(pg_get_functiondef('public.zella_erase_customer(uuid,uuid)'::regprocedure));
-  if not (jsonb_build_object('362cee7b72d23a4a4a094d8b3a4eb5bc', 'f405039f5f81f9911f4fb69498429c76', '60431401cbf06b4109a480359f58a202', 'd9c6da61a1709ebe3f02eb32c096d806', '01aa3a222348d4e00bb29e853151bb37', '5438933cde6b212d82071f8b294247d8', '90914265f389d48ccfe63932befee835', '9cfb0157b8bad9df6c06f427bdd926cd') ? v or exists (select 1 from jsonb_each_text(jsonb_build_object('362cee7b72d23a4a4a094d8b3a4eb5bc', 'f405039f5f81f9911f4fb69498429c76', '60431401cbf06b4109a480359f58a202', 'd9c6da61a1709ebe3f02eb32c096d806', '01aa3a222348d4e00bb29e853151bb37', '5438933cde6b212d82071f8b294247d8', '90914265f389d48ccfe63932befee835', '9cfb0157b8bad9df6c06f427bdd926cd')) k where k.value = v)) then
+  if not (jsonb_build_object('739c8cb28ece4783e2048bf53dc67b2b', '4897a9642fe7f31498602ce9081ae84f', '68810614a965fd3270d863e66170431f', '68d8430c5ae02ca854091747063ee719', '93b5948fd34fcdf9bb288c5038f629a3', '7a979a8562de6629cb51330a63f7e58a', '972a3f6cad165091985dcca399d6e217', '0bb61f0be7e5e1dd13023d36e9647336', '9dac5579d80c192714ec0284a8985207', '5ce4801f6093be6eee191d6f3df6481e', '40f24df75c483ade4edc19b9d1e17b71', 'e55ef589f14140ba3b67c22a073e23e1', 'dbbba4c11318d0391333a0b27d52ba75', 'fe2c4d20930387a10fbf34634e7a06ea', '12710692940f06df240ac99b6936c802', 'df01f0a37a48a2ec1ab54a8f52942bbf') ? v or exists (select 1 from jsonb_each_text(jsonb_build_object('739c8cb28ece4783e2048bf53dc67b2b', '4897a9642fe7f31498602ce9081ae84f', '68810614a965fd3270d863e66170431f', '68d8430c5ae02ca854091747063ee719', '93b5948fd34fcdf9bb288c5038f629a3', '7a979a8562de6629cb51330a63f7e58a', '972a3f6cad165091985dcca399d6e217', '0bb61f0be7e5e1dd13023d36e9647336', '9dac5579d80c192714ec0284a8985207', '5ce4801f6093be6eee191d6f3df6481e', '40f24df75c483ade4edc19b9d1e17b71', 'e55ef589f14140ba3b67c22a073e23e1', 'dbbba4c11318d0391333a0b27d52ba75', 'fe2c4d20930387a10fbf34634e7a06ea', '12710692940f06df240ac99b6936c802', 'df01f0a37a48a2ec1ab54a8f52942bbf')) k where k.value = v)) then
     raise exception 'VERSION_MISMATCH: public.zella_erase_customer(uuid,uuid) is not a version this file was written for';
   end if;
   -- change public.zella_erase_customer_records(uuid,uuid) (skipped when it is already this file's version)
@@ -149,12 +171,12 @@ begin
   end if;
   -- change public.zella_erase_customer(uuid,uuid) (skipped when it is already this file's version)
   d := pg_get_functiondef('public.zella_erase_customer(uuid,uuid)'::regprocedure); v := md5(d);
-  if jsonb_build_object('362cee7b72d23a4a4a094d8b3a4eb5bc', 'f405039f5f81f9911f4fb69498429c76', '60431401cbf06b4109a480359f58a202', 'd9c6da61a1709ebe3f02eb32c096d806', '01aa3a222348d4e00bb29e853151bb37', '5438933cde6b212d82071f8b294247d8', '90914265f389d48ccfe63932befee835', '9cfb0157b8bad9df6c06f427bdd926cd') ? v then
+  if jsonb_build_object('739c8cb28ece4783e2048bf53dc67b2b', '4897a9642fe7f31498602ce9081ae84f', '68810614a965fd3270d863e66170431f', '68d8430c5ae02ca854091747063ee719', '93b5948fd34fcdf9bb288c5038f629a3', '7a979a8562de6629cb51330a63f7e58a', '972a3f6cad165091985dcca399d6e217', '0bb61f0be7e5e1dd13023d36e9647336', '9dac5579d80c192714ec0284a8985207', '5ce4801f6093be6eee191d6f3df6481e', '40f24df75c483ade4edc19b9d1e17b71', 'e55ef589f14140ba3b67c22a073e23e1', 'dbbba4c11318d0391333a0b27d52ba75', 'fe2c4d20930387a10fbf34634e7a06ea', '12710692940f06df240ac99b6936c802', 'df01f0a37a48a2ec1ab54a8f52942bbf') ? v then
     if (length(d) - length(replace(d, $o$recording_url = null, summary = null, from_number = null$o$, ''))) / length($o$recording_url = null, summary = null, from_number = null$o$) <> 1 then raise exception 'VERSION_MISMATCH: public.zella_erase_customer(uuid,uuid) block not found once'; end if;
     d := replace(d, $o$recording_url = null, summary = null, from_number = null$o$, $n$recording_url = null, summary = '[removed]', from_number = null$n$);
-    if md5(d) <> jsonb_build_object('362cee7b72d23a4a4a094d8b3a4eb5bc', 'f405039f5f81f9911f4fb69498429c76', '60431401cbf06b4109a480359f58a202', 'd9c6da61a1709ebe3f02eb32c096d806', '01aa3a222348d4e00bb29e853151bb37', '5438933cde6b212d82071f8b294247d8', '90914265f389d48ccfe63932befee835', '9cfb0157b8bad9df6c06f427bdd926cd') ->> v then raise exception 'VERSION_MISMATCH: unexpected new public.zella_erase_customer(uuid,uuid) definition'; end if;
+    if md5(d) <> jsonb_build_object('739c8cb28ece4783e2048bf53dc67b2b', '4897a9642fe7f31498602ce9081ae84f', '68810614a965fd3270d863e66170431f', '68d8430c5ae02ca854091747063ee719', '93b5948fd34fcdf9bb288c5038f629a3', '7a979a8562de6629cb51330a63f7e58a', '972a3f6cad165091985dcca399d6e217', '0bb61f0be7e5e1dd13023d36e9647336', '9dac5579d80c192714ec0284a8985207', '5ce4801f6093be6eee191d6f3df6481e', '40f24df75c483ade4edc19b9d1e17b71', 'e55ef589f14140ba3b67c22a073e23e1', 'dbbba4c11318d0391333a0b27d52ba75', 'fe2c4d20930387a10fbf34634e7a06ea', '12710692940f06df240ac99b6936c802', 'df01f0a37a48a2ec1ab54a8f52942bbf') ->> v then raise exception 'VERSION_MISMATCH: unexpected new public.zella_erase_customer(uuid,uuid) definition'; end if;
     execute d;
-    if md5(pg_get_functiondef('public.zella_erase_customer(uuid,uuid)'::regprocedure)) <> jsonb_build_object('362cee7b72d23a4a4a094d8b3a4eb5bc', 'f405039f5f81f9911f4fb69498429c76', '60431401cbf06b4109a480359f58a202', 'd9c6da61a1709ebe3f02eb32c096d806', '01aa3a222348d4e00bb29e853151bb37', '5438933cde6b212d82071f8b294247d8', '90914265f389d48ccfe63932befee835', '9cfb0157b8bad9df6c06f427bdd926cd') ->> v then raise exception 'VERSION_MISMATCH: stored public.zella_erase_customer(uuid,uuid) differs'; end if;
+    if md5(pg_get_functiondef('public.zella_erase_customer(uuid,uuid)'::regprocedure)) <> jsonb_build_object('739c8cb28ece4783e2048bf53dc67b2b', '4897a9642fe7f31498602ce9081ae84f', '68810614a965fd3270d863e66170431f', '68d8430c5ae02ca854091747063ee719', '93b5948fd34fcdf9bb288c5038f629a3', '7a979a8562de6629cb51330a63f7e58a', '972a3f6cad165091985dcca399d6e217', '0bb61f0be7e5e1dd13023d36e9647336', '9dac5579d80c192714ec0284a8985207', '5ce4801f6093be6eee191d6f3df6481e', '40f24df75c483ade4edc19b9d1e17b71', 'e55ef589f14140ba3b67c22a073e23e1', 'dbbba4c11318d0391333a0b27d52ba75', 'fe2c4d20930387a10fbf34634e7a06ea', '12710692940f06df240ac99b6936c802', 'df01f0a37a48a2ec1ab54a8f52942bbf') ->> v then raise exception 'VERSION_MISMATCH: stored public.zella_erase_customer(uuid,uuid) differs'; end if;
   end if;
 end $$;
 
@@ -162,18 +184,129 @@ end $$;
 -- 'ignored' for a call the erasure marked (metadata.erased): the end-of-call report (zella_record_inbound_call), a
 -- status event (zella_record_call_status), reconciliation (zella_reconcile_call) and a callback result for a callback
 -- made from a marked call (zella_record_call_result). These are voice-path functions:
--- replacing them takes no table lock; the lock timeout bounds any wait (AI-12).
-set local lock_timeout = '5s';
+-- replacing them takes no table lock.
 do $$
 declare p record; d text; v text; f regprocedure;
 begin
   for p in select * from (values
-    ('public.zella_record_inbound_call(text,text,text,text,timestamp with time zone,timestamp with time zone,integer,text,text,text,text,boolean)', '0433ab15543896cf928ce57e09803140', '91756805fb56d94e0d57f8657d77bc4a', $o$  select * into c from public.calls where external_call_id = p_provider_call_id for update;
-  if found and c.outcome_at is not null and c.ended_at is not null then return 'ignored'; end if;$o$, $n$  select * into c from public.calls where external_call_id = p_provider_call_id for update;
+    ('public.zella_record_inbound_call(text,text,text,text,timestamp with time zone,timestamp with time zone,integer,text,text,text,text,boolean)', '0433ab15543896cf928ce57e09803140', '97b7cf92e71d29f87b4396c9232ac46b', $o$  v_booked boolean := false; v_msg boolean := false; v_cb boolean := false; v_lead jsonb;
+begin
+  if nullif(p_provider_call_id, '') is null then return 'ignored'; end if;
+  select * into c from public.calls where external_call_id = p_provider_call_id for update;
+  if found and c.outcome_at is not null and c.ended_at is not null then return 'ignored'; end if;
+  v_biz := c.business_id;
+  if v_biz is null then v_biz := public.zella_business_for_number(p_called_number, p_vapi_phone_number_id, null); end if;
+  if v_biz is null then return 'unknown_business'; end if;
+  if not found then
+    insert into public.calls (business_id, direction, status, from_number, to_number, external_call_id, started_at, ai_handled)
+    values (v_biz, 'inbound', 'answered', v_phone, left(p_called_number, 30), p_provider_call_id, coalesce(p_started_at, now() - make_interval(secs => v_secs)), true)
+    on conflict (external_call_id) where external_call_id is not null do nothing -- zella_one_call_row
+    returning * into c;
+    if c.id is null then select * into c from public.calls where external_call_id = p_provider_call_id for update; end if;
+  end if;
+  v_phone := coalesce(v_phone, c.from_number);
+
+  v_cust := c.customer_id;
+  if v_cust is null and public.zella_digits(v_phone) is not null then
+    begin select m.customer_id into v_cust from public.zella_match_customer(v_biz, v_phone, null) m where m.certainty = 'exact' limit 1;
+    exception when others then v_cust := null; end;
+  end if;
+
+  v_msg := exists (select 1 from public.call_messages where call_id = c.id);
+  v_cb := exists (select 1 from public.callbacks where call_id = c.id);
+  v_booked := v_cust is not null and exists (select 1 from public.appointments a where a.customer_id = v_cust and a.business_id = v_biz
+                 and a.created_at between coalesce(c.started_at, now() - interval '3 hours') - interval '1 minute' and coalesce(p_ended_at, now()) + interval '3 minutes' and a.status <> 'cancelled');
+
+  if coalesce(p_wants_callback, false) and not v_cb and public.zella_digits(v_phone) is not null then
+    perform public.zella_create_callback(v_biz, v_phone, 'requested', 'normal', left(coalesce(nullif(trim(p_summary), ''), 'Caller asked for a call back.'), 500), null, v_cust, c.id, null, 'phone_assistant', null);
+    v_cb := true;
+  end if;
+
+  if c.outcome is null then
+    v_out := case
+      when v_booked then 'booked'
+      when v_msg then 'left_message'
+      when v_cb or c.needs_human then 'callback_needed'
+      when v_secs < 6 then 'other'
+      when nullif(trim(p_summary), '') is not null then 'resolved'
+      else 'other' end;
+    v_note := case v_out when 'booked' then 'Booked during the call.' when 'left_message' then 'The caller left a message.' when 'callback_needed' then 'Needs a call back.'
+                         when 'resolved' then 'Handled on the call.' else case when v_secs < 6 then 'Caller hung up quickly.' else 'No summary was returned.' end end;
+  end if;
+
+  if v_cust is null and v_out in ('booked', 'left_message', 'callback_needed') and public.zella_digits(v_phone) is not null then
+    v_lead := public.zella_capture_lead(v_biz, null, null, v_phone, null, 'phone_call', left(p_summary, 500), null);
+    v_cust := nullif(v_lead ->> 'customer_id', '')::uuid;
+    /* zella_ai_caller_fixes_callback */
+    if v_cust is not null then
+      update public.callbacks set customer_id = v_cust where call_id = c.id and customer_id is null;
+      update public.call_messages set customer_id = v_cust where call_id = c.id and customer_id is null;
+    end if;
+  end if;$o$, $n$  v_booked boolean := false; v_msg boolean := false; v_cb boolean := false; v_lead jsonb; v_erased boolean := false;
+begin
+  if nullif(p_provider_call_id, '') is null then return 'ignored'; end if;
+  -- D-232: the call's customer first, under a key share lock (zella_customer_erased), then the call under its row lock:
+  -- an erasure locks the customer row before its first write and then the customer's calls, so a report takes them in
+  -- the same order and the two never deadlock; a report that comes during an erasure waits for it
+  perform public.zella_customer_erased(k.customer_id) from public.calls k
+   where k.external_call_id = p_provider_call_id and k.customer_id is not null;
+  select * into c from public.calls where external_call_id = p_provider_call_id for update;
   -- D-232: a late report for a call of an erased customer is thrown away (the erasure marked the call; the row lock
   -- above waits for an erasure in progress, so nothing is written back and no callback or lead is made)
   if found and c.metadata ->> 'erased' = 'true' then return 'ignored'; end if;
-  if found and c.outcome_at is not null and c.ended_at is not null then return 'ignored'; end if;$n$),
+  if found and c.outcome_at is not null and c.ended_at is not null then return 'ignored'; end if;
+  v_biz := c.business_id;
+  if v_biz is null then v_biz := public.zella_business_for_number(p_called_number, p_vapi_phone_number_id, null); end if;
+  if v_biz is null then return 'unknown_business'; end if;
+  if not found then
+    insert into public.calls (business_id, direction, status, from_number, to_number, external_call_id, started_at, ai_handled)
+    values (v_biz, 'inbound', 'answered', v_phone, left(p_called_number, 30), p_provider_call_id, coalesce(p_started_at, now() - make_interval(secs => v_secs)), true)
+    on conflict (external_call_id) where external_call_id is not null do nothing -- zella_one_call_row
+    returning * into c;
+    if c.id is null then select * into c from public.calls where external_call_id = p_provider_call_id for update; end if;
+  end if;
+  v_phone := coalesce(v_phone, c.from_number);
+
+  v_cust := c.customer_id;
+  if v_cust is null and public.zella_digits(v_phone) is not null then
+    begin select m.customer_id into v_cust from public.zella_match_customer(v_biz, v_phone, null) m where m.certainty = 'exact' limit 1;
+    exception when others then v_cust := null; end;
+  end if;
+  -- D-232: a customer matched by the caller's number is waited for (an erasure under way holds the row) and dropped when
+  -- erased: the call is recorded unlinked, and no callback, lead or last contact is made for them
+  if v_cust is not null and c.customer_id is null and public.zella_customer_erased(v_cust) then v_cust := null; v_erased := true; end if;
+
+  v_msg := exists (select 1 from public.call_messages where call_id = c.id);
+  v_cb := exists (select 1 from public.callbacks where call_id = c.id);
+  v_booked := v_cust is not null and exists (select 1 from public.appointments a where a.customer_id = v_cust and a.business_id = v_biz
+                 and a.created_at between coalesce(c.started_at, now() - interval '3 hours') - interval '1 minute' and coalesce(p_ended_at, now()) + interval '3 minutes' and a.status <> 'cancelled');
+
+  if coalesce(p_wants_callback, false) and not v_cb and not v_erased and public.zella_digits(v_phone) is not null then
+    perform public.zella_create_callback(v_biz, v_phone, 'requested', 'normal', left(coalesce(nullif(trim(p_summary), ''), 'Caller asked for a call back.'), 500), null, v_cust, c.id, null, 'phone_assistant', null);
+    v_cb := true;
+  end if;
+
+  if c.outcome is null then
+    v_out := case
+      when v_booked then 'booked'
+      when v_msg then 'left_message'
+      when v_cb or c.needs_human then 'callback_needed'
+      when v_secs < 6 then 'other'
+      when nullif(trim(p_summary), '') is not null then 'resolved'
+      else 'other' end;
+    v_note := case v_out when 'booked' then 'Booked during the call.' when 'left_message' then 'The caller left a message.' when 'callback_needed' then 'Needs a call back.'
+                         when 'resolved' then 'Handled on the call.' else case when v_secs < 6 then 'Caller hung up quickly.' else 'No summary was returned.' end end;
+  end if;
+
+  if v_cust is null and not v_erased and v_out in ('booked', 'left_message', 'callback_needed') and public.zella_digits(v_phone) is not null then
+    v_lead := public.zella_capture_lead(v_biz, null, null, v_phone, null, 'phone_call', left(p_summary, 500), null);
+    v_cust := nullif(v_lead ->> 'customer_id', '')::uuid;
+    /* zella_ai_caller_fixes_callback */
+    if v_cust is not null then
+      update public.callbacks set customer_id = v_cust where call_id = c.id and customer_id is null;
+      update public.call_messages set customer_id = v_cust where call_id = c.id and customer_id is null;
+    end if;
+  end if;$n$),
     ('public.zella_record_call_status(text,text,text,text,text,text,timestamp with time zone,text)', 'c4ac79f28fbb18da79ac49839f278236', '4b9b7bacbf9dd67a289a5b889fba3811', $o$  v_cur := coalesce((c.metadata ->> 'provider_status_rank')::integer, 0);$o$, $n$  -- D-232: a late status event for a call of an erased customer is thrown away (the erasure marked the call; the
   -- row lock above waits for an erasure in progress)
   if c.metadata ->> 'erased' = 'true' then return 'ignored'; end if;
@@ -207,4 +340,50 @@ begin
     if md5(pg_get_functiondef(f)) <> p.to_md5 then raise exception 'VERSION_MISMATCH: stored % differs', p.sig; end if;
   end loop;
 end $$;
+
+-- D-232, the lead path (found by review): an erased customer's row takes no new personal detail
+-- (zella_erased_customer_row_guard); the function: absent or exactly this file's version
+do $$ begin
+  if to_regprocedure('public.zella_erased_customer_row_guard()') is not null
+     and md5(pg_get_functiondef(to_regprocedure('public.zella_erased_customer_row_guard()'))) <> '06fdfebae78fa20940d6a49ce9456dca' then
+    raise exception 'VERSION_MISMATCH: public.zella_erased_customer_row_guard() exists with another definition';
+  end if;
+end $$;
+create or replace function public.zella_erased_customer_row_guard()
+ returns trigger
+ language plpgsql
+ security definer
+ set search_path to ''
+as $function$
+-- D-232: an erased customer's row takes no new personal detail, whoever writes it (a lead form or a call that matched
+-- them while the erasure ran, a staff edit afterwards): a name, number, email, address, note, company, birth date, tag,
+-- qualification answer, lost reason, metadata or last contact time set on it is refused with CUSTOMER_ERASED. Opt-out
+-- flags and statuses still change (NN-8). A BEFORE UPDATE trigger runs after the row lock, so an update that waited for
+-- an erasure sees its 'customer_erased' audit record here. The erasure's own update passes (its record comes after it).
+begin
+  if (new.first_name is distinct from old.first_name and new.first_name is distinct from 'Deleted')
+     or (new.last_name is distinct from old.last_name and new.last_name is not null)
+     or (new.email is distinct from old.email and new.email is not null)
+     or (new.phone is distinct from old.phone and new.phone is not null)
+     or (new.company_name is distinct from old.company_name and new.company_name is not null)
+     or (new.notes is distinct from old.notes and new.notes is not null)
+     or (new.address is distinct from old.address and new.address is not null)
+     or (new.date_of_birth is distinct from old.date_of_birth and new.date_of_birth is not null)
+     or (new.lost_reason is distinct from old.lost_reason and new.lost_reason is not null)
+     or (new.tags is distinct from old.tags and coalesce(cardinality(new.tags), 0) > 0)
+     or (new.qualification is distinct from old.qualification and coalesce(new.qualification, '{}'::jsonb) <> '{}'::jsonb)
+     or (new.metadata is distinct from old.metadata and coalesce(new.metadata, '{}'::jsonb) <> '{}'::jsonb)
+     or (new.last_contacted_at is distinct from old.last_contacted_at and new.last_contacted_at is not null) then
+    if exists (select 1 from public.audit_logs a where a.entity_type = 'customer' and a.entity_id = old.id
+                and a.action = 'customer_erased' and a.business_id = old.business_id) then
+      raise exception 'CUSTOMER_ERASED';
+    end if;
+  end if;
+  return new;
+end
+$function$;
+revoke all on function public.zella_erased_customer_row_guard() from public, anon, authenticated, service_role;
+drop trigger if exists zella_erased_customer_row_guard on public.customers;
+create trigger zella_erased_customer_row_guard before update on public.customers
+  for each row execute function public.zella_erased_customer_row_guard();
 commit;
