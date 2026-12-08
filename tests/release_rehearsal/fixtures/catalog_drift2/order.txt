@@ -1,0 +1,25 @@
+# Fixture: more rollbacks that leave catalog properties changed (the coordinator's round on #284): each change
+# file's rollback does nothing, so its change must show in the exact-schema comparison
+zrrfx_cat2_base
+zrrfx_cat2_trigall
+zrrfx_cat2_agg
+zrrfx_cat2_cron
+zrrfx_cat2_mv
+zrrfx_cat2_catacl
+zrrfx_cat2_toast
+zrrfx_cat2_dbcomment
+zrrfx_cat2_lo
+zrrfx_cat2_fdwopts
+zrrfx_cat2_policy
+zrrfx_cat2_tgrant
+zrrfx_cat2_cgrant
+zrrfx_cat2_fgrant
+zrrfx_cat2_window
+zrrfx_cat2_cron_user
+zrrfx_cat2_cron_db
+zrrfx_cat2_cron_noname
+zrrfx_cat2_loowner
+zrrfx_cat2_fdwopt
+zrrfx_cat2_srvopt
+zrrfx_cat2_ftopt
+zrrfx_cat2_dbtemplate

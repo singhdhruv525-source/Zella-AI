@@ -14,7 +14,9 @@
 -- first. zella_number_order_request is production's version (sql/zella_number_orders.sql, applied).
 -- Version guard (DB-3, DB-7): each function must be the version written against (md5 of pg_get_functiondef) or this
 -- file's; each is archived in zella_function_archive first, changed by one exact text replacement and checked after;
--- otherwise VERSION_MISMATCH and nothing changes. Read committed only, under the zella_schema_change lock. Safe to run
+-- otherwise VERSION_MISMATCH and nothing changes. A re-run with this file's version in place checks that the archived
+-- original is exactly the paired one (its stored md5 and the md5 of its text); an archive row left with the earlier
+-- version in place is refused, never overwritten. Read committed only, under the zella_schema_change lock. Safe to run
 -- twice (DB-2).
 -- Verify: tests/number_orders_off/run.sh;
 --   select md5(pg_get_functiondef('public.zella_number_order_claim(uuid,uuid)'::regprocedure)); (b3cb2cc0c6de32875069f5d5db8ba2ec)
@@ -28,7 +30,7 @@ do $$ begin   -- read committed only: a statement after the lock below sees what
 end $$;
 select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
 do $$
-declare f record; d text; h text;
+declare f record; d text; h text; a record;
 begin
   if to_regclass('public.zella_function_archive') is null then raise exception 'VERSION_MISMATCH: zella_function_archive is missing'; end if;
   for f in select * from (values
@@ -47,9 +49,20 @@ begin
        null, null)) v(sig, old_md5, new_md5, o1, n1, o2, n2) loop
     if to_regprocedure(f.sig) is null then raise exception 'VERSION_MISMATCH: % is missing', f.sig; end if;
     d := pg_get_functiondef(f.sig::regprocedure); h := md5(d);
-    continue when h = f.new_md5;
+    select definition, definition_md5 into a from public.zella_function_archive
+     where migration = 'zella_number_order_requests_off' and signature = f.sig;
+    if h = f.new_md5 then
+      -- already this file's: a re-run changes nothing, and only while the archived original is exactly the paired one
+      -- (its stored md5 and the md5 of its text), so the rollback can still restore it
+      if not found or a.definition_md5 is distinct from f.old_md5 or md5(a.definition) is distinct from f.old_md5 then
+        raise exception 'VERSION_MISMATCH: % is this file''s version, but its archived original is missing or is not %', f.sig, f.old_md5;
+      end if;
+      continue;
+    end if;
     if h <> f.old_md5 then raise exception 'VERSION_MISMATCH: % is not a version this file was written for (md5 %)', f.sig, h; end if;
-    delete from public.zella_function_archive where migration = 'zella_number_order_requests_off' and signature = f.sig;
+    if found then   -- an archive row with the earlier version in place: never overwritten, never trusted
+      raise exception 'VERSION_MISMATCH: an archived copy of % from this file is already there, but the function is not this file''s version', f.sig;
+    end if;
     insert into public.zella_function_archive (migration, signature, definition, definition_md5)
       values ('zella_number_order_requests_off', f.sig, d, h);
     d := replace(d, f.o1, f.n1);
