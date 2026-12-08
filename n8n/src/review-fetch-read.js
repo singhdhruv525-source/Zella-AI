@@ -7,15 +7,16 @@
 // checks the same (zella_review_ingest_for).
 // Paging (CodeAnt and backend review of #270): newest first, at most 4 pages of 50. The fetch ends at the last page, at a
 // page that reaches reviews already read (updated at or before the plan's seen_until), at a token seen before in this
-// fetch or one that can't be used, or at the fourth page; the next fetch starts from the newest again. A call that
-// failed or timed out (the node goes on with the error) is a failed fetch.
+// fetch or one that can't be used, or at the fourth page. Stopped at the fourth page with more left, it hands where it
+// stopped (p_next_page) to the database, which on a regular fetch carries on from there at once, so nothing is skipped
+// (owner P3 on #270). A call that failed or timed out (the node goes on with the error) is a failed fetch.
 const plan = $('Plan fetch').item.json;
 const MAX_PAGES = 4;
 let state = null;
 try { state = $('Reviews page').item.json; } catch (e) { state = null; }
 const status = Number($json.statusCode);
 const record = (fields) => ({ json: { record: { p_business_id: plan.business_id, p_claim: plan.claim, ...fields } } });
-const failed = (code) => record({ p_status_code: code, p_items: null });
+const failed = (code) => record({ p_status_code: code, p_items: null, p_next_page: null });
 if (!(status >= 200 && status < 300)) return failed(Number.isFinite(status) ? status : null);
 if (!state || !plan.claim || state.claim !== plan.claim || !Array.isArray(state.items)) return failed(null);
 const b = $json.body && typeof $json.body === 'object' && !Array.isArray($json.body) ? $json.body : {};
@@ -43,4 +44,4 @@ if (next && !reachedKnown && pages < MAX_PAGES) {
   return { json: { record: null, claim: plan.claim, next_url: plan.base_url + '&pageToken=' + encodeURIComponent(next), access_token: state.access_token,
     pages, items, seen: seen.concat([next]) } };
 }
-return record({ p_status_code: status, p_items: items });
+return record({ p_status_code: status, p_items: items, p_next_page: next && !reachedKnown ? next : null });

@@ -125,9 +125,15 @@ Cloud client the owner creates; select it on "Get fetch token" and "Get post tok
 reply on Google" carry no credential. A refused sign-in (`invalid_grant` at the token exchange, or a 401 from the
 Business Profile API itself) is reported with the sign-in the token is from, and the owner is asked to connect again. Remove the old Google OAuth2 credential from the live workflow when the source
 change is written back (`AUT-7`), and Zella Voice's Google account as manager from businesses' profiles once none need
-it. The Anthropic key stays on "Ask AI". Each fetch starts from the newest reviews and pages back ("Reviews page" to "More
-reviews") only until it meets reviews already read, at most 4 pages of 50 (the backfill when a profile is first linked);
-2 locations a run. A page is kept only for its own claim and only reviews that name its location. A key or token that
+it. The Anthropic key stays on "Ask AI". Reviews are checked every hour: the owner decided new reviews are picked up when
+they arrive, through Google's Business Profile notifications (NEW_REVIEW, UPDATED_REVIEW pushed to Zella Voice); that is
+decided, not built (it needs Google Cloud set up, its own build; the handler calls `zella_review_fetch_now`), and the
+hourly check stays as the safety net. Each fetch starts from the newest reviews and pages back ("Reviews page" to "More
+reviews") only until it meets reviews already read, at most 4 pages of 50 (the backfill when a profile is first linked; a
+regular fetch that stops early carries on at once; a review Google lists late with an older update time can be missed);
+2 locations a run, so the worst fetch branch is 190 s of the run's 300 s (the fetch branch only; a post cut off by the
+cap is never posted twice). Just before the final check the review is read again on Google ("Get review on Google"):
+one that already has a reply is never posted over. A page is kept only for its own claim and only reviews that name its location. A key or token that
 can't be had is recorded for the reply as a failed attempt ("Record no key", "Record not sent"; failed after 5); a refused
 sign-in gives the claim back ("Release reply"). Google's v4 review endpoints, paging included, are untested against the
 real API.

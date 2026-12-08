@@ -1945,7 +1945,12 @@ turned on only by the owner, one business first. Each step needs the owner's app
    the database would not give ("Record no key") or a token Google's endpoint would not give ("Record not sent") is
    recorded as a failed attempt (`zella_review_post_not_sent`, failed after 5 with the owners told). Each fetch starts
    from the newest reviews and pages back only until it meets reviews already read, at most 4 pages of 50 (also the
-   backfill when a profile is first linked), 2 locations a run so the worst fetch fits the 300 s run; a page is kept only
+   backfill when a profile is first linked; a regular fetch that stops early carries on at once, so nothing is skipped),
+   2 locations a run so the worst fetch branch (190 s) fits the 300 s run; that covers the fetch branch only, and the post
+   path is safe at the cap (a reply past the final check is failed after 15 minutes, never posted twice). Just before
+   the final check the review is read again on Google, and one that already has a reply is never posted over. Reviews
+   are checked every hour, the safety net: picking them up when they arrive (Google's review notifications, owner
+   decision) is decided, not built. A page is kept only
    for the fetch's own claim, and only reviews that name its location (`zella_review_ingest_for`) (CodeAnt, tenant and
    backend review of #270). It needs step 2's file, so
    this workflow never goes live before that file is applied.
