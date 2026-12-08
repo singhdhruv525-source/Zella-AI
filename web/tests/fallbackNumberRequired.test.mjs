@@ -11,7 +11,7 @@ const source = readFileSync(new URL("../src/admin/adminOps.jsx", import.meta.url
 const start = source.indexOf("const ERRORS = {");
 const end = source.indexOf("export async function rpc(");
 const context = vm.createContext({});
-vm.runInContext(`${source.slice(start, end).replaceAll("export ", "")}; this.friendlyError = friendlyError;`, context);
+vm.runInContext(`${source.slice(start, end).replaceAll("export ", "")}; this.friendlyError = friendlyError; this.ERRORS = ERRORS;`, context);
 
 test("FALLBACK_NUMBER_REQUIRED reads as words, never the code", () => {
   const words = context.friendlyError({ message: "FALLBACK_NUMBER_REQUIRED" });
@@ -28,4 +28,19 @@ test("the routing dialog's message never both says nothing was saved and that it
   assert.match(shown, /couldn't confirm whether it was saved/);
   assert.doesNotMatch(shown, /Nothing was saved|Nothing was changed/);
   assert.equal((shown.match(/saved/g) ?? []).length, 1);
+});
+
+// CodeAnt nitpick on #681 (5238a5ac): the same contradiction on the neighbouring codes. Every message in ERRORS can reach
+// a guarded dialog (GuardConfirm shows friendlyError plus failureNote, src/ui/ConfirmPopup.jsx), which already says
+// whether it was saved: no message there may also say "Nothing was saved".
+test("no message the routing dialog can show says 'Nothing was saved'", () => {
+  const codes = Object.keys(context.ERRORS);
+  assert.ok(codes.includes("INVALID_TRANSFER_NUMBER") && codes.includes("INVALID_FALLBACK_NUMBER"));
+  for (const code of codes) {
+    for (const status of [undefined, 400, 500]) {
+      const thrown = Object.assign(new Error(code), status ? { status } : {});
+      const shown = `${context.friendlyError(thrown)} ${failureNote(thrown)}`;
+      assert.doesNotMatch(shown, /Nothing was saved/, `${code} (${status}): ${shown}`);
+    }
+  }
 });
