@@ -34,10 +34,14 @@ PQ=("${PS[@]}" -d postgres)
 dboid() { "${PQ[@]}" -c "select oid from pg_database where datname = '$1'"; }
 lookup() { local o; o=$(dboid "$1") || { echo "REFUSED: could not check whether database $1 exists; nothing was dropped or made"; exit 1; }
   printf -v "$2" '%s' "$o"; }
-ZLKERR=$(mktemp)
+# every temporary file of this run is in one directory of its own, removed on every exit (CodeAnt nitpick on #267)
+TMPD=$(mktemp -d) || { echo "REFUSED: could not make a temporary directory"; exit 1; }
+tmpf() { mktemp "$TMPD/f.XXXXXX"; }
+ZLKERR=$(tmpf)
+trap 'rm -rf "$TMPD"' EXIT
 coproc ZLK { exec "${PQ[@]}" 2> "$ZLKERR"; }
 ZLK_PID=$ZLK_PID
-trap 'kill "$ZLK_PID" 2> /dev/null; rm -f "$ZLKERR"' EXIT   # until the full cleanup below
+trap 'kill "$ZLK_PID" 2> /dev/null; rm -rf "$TMPD"' EXIT   # until the full cleanup below
 zlock() { local got=""
   { echo "select pg_try_advisory_lock(hashtextextended('zella_test_db:' || '$1', 0));" >&"${ZLK[1]}"; } 2> /dev/null
   read -r -t 10 got <&"${ZLK[0]}" 2> /dev/null
@@ -58,7 +62,7 @@ zdrop() {   # $1 a database this run made: dropped only when its OID is the one 
 cleanup() { local rc=$? c=0 d
   for d in $DB $FRESH $MM $MAIL; do zdrop "$d" || c=1; done
   if [ "$TPL_NEW" = 1 ]; then zdrop "$ZPG_TEMPLATE" || c=1; fi
-  kill "$ZLK_PID" 2> /dev/null; rm -f "$ZLKERR"; [ "$c" = 0 ] || exit 1; exit "$rc"; }
+  kill "$ZLK_PID" 2> /dev/null; rm -rf "$TMPD"; [ "$c" = 0 ] || exit 1; exit "$rc"; }
 trap cleanup EXIT
 fails=0; n=0; ok() { n=$((n + 1)); echo "PASS $*"; }; bad() { fails=$((fails + 1)); echo "FAIL $*"; }
 check() { if [ "$2" = "$3" ]; then ok "$1"; else bad "$1: wanted [$3], got [$2]"; fi; }
@@ -100,7 +104,7 @@ blocked() { local until=$((SECONDS + 60)) n
   return 1; }
 # the worker's claims of replies: each comes with its own token, which only the claim's answer gives; cp claims, keeps
 # each token by review (external id) for claim(), and prints the claimed external ids in order
-CLAIMS=$(mktemp)
+CLAIMS=$(tmpf)
 cp() { local out; out=$(svc "select coalesce(string_agg((e ->> 'external_id') || '=' || coalesce(e ->> 'claim', '-'), ',' order by e ->> 'external_id'), '') from jsonb_array_elements(public.zella_review_claim_posts(10)) e")
   echo "$out" | tr ',' '\n' | grep '=' >> "$CLAIMS"; echo "$out" | sed 's/=[^,]*//g'; }
 live() { q "insert into public.platform_settings (key, value) values ('reviews_live', '$1'::jsonb) on conflict (key) do update set value = excluded.value" > /dev/null; }
@@ -122,7 +126,7 @@ md5s() { "${PS[@]}" -d "$1" -c "select string_agg(regexp_replace(s, '^public\.',
 NEW_FNS="zella_google_profile_can_connect zella_google_profile_owner_ok zella_google_profile_connection_save zella_google_profile_candidates_save
 zella_google_profile_candidates zella_google_profile_link zella_google_profile_disconnect zella_google_profile_revoke_result
 zella_google_profile_credentials zella_google_profile_refused zella_google_profile_expire_waiting zella_google_profile_status
-zella_admin_google_profile_unlink zella_google_profile_mask_email zella_google_profile_usable zella_review_post_begin zella_google_profile_connect_check zella_review_post_release zella_review_post_result_for"
+zella_admin_google_profile_unlink zella_google_profile_mask_email zella_google_profile_usable zella_review_post_begin zella_google_profile_connect_check zella_review_post_release zella_review_post_result_for zella_review_ingest_for"
 
 # ------------------------------------------------------------------ the file's own guards (copies of production)
 build $MM
@@ -303,7 +307,7 @@ has "an expired choice can't be linked" "$(link $OA $C503)" "CANDIDATE_EXPIRED"
 # lock: the pick is read again after the lock and refused, never linked under the new account (CodeAnt P2 on #267)
 HZ=$(signin $OA $A)
 hold_start "do \$\$ begin perform public.zella_google_profile_connection_save('$OA', '$A', 'sub-z', 'owner.a@example.com', '$SCOPE', 'test-refresh-token-z', '$HZ'); end \$\$"
-CAPP="zgprof_pick_$R"; OUTF=$(mktemp)
+CAPP="zgprof_pick_$R"; OUTF=$(tmpf)
 PGAPPNAME=$CAPP link $OA $C500 > "$OUTF" 2>&1 &
 BG=$!
 blocked $CAPP && ok "the pick waits for the newer sign-in's business lock" || bad "the pick never waited for the lock"
@@ -342,7 +346,7 @@ CF=$(svc "select string_agg((e ->> 'location_id') || '=' || coalesce(e ->> 'clai
 check "only A and B are fetched, never C's old link" "$(echo "$CF" | sed 's/=[^,]*//g')" "500,600"
 CFA=$(echo "$CF" | tr ',' '\n' | sed -n 's/^500=//p'); CFB=$(echo "$CF" | tr ',' '\n' | sed -n 's/^600=//p')
 # the token goes only to the worker holding the claim it names (CodeAnt P2 on #267): each fetch comes with its claim
-check "each fetch comes with its own claim, kept only as its hash" "$(q "select coalesce(fetch_claim_hash = encode(sha256(convert_to('$CFA', 'UTF8')), 'hex'), false) || ':' || ('$CFA' <> '$CFB') from public.review_sources where business_id = '$A'")" "true:true"
+check "each fetch comes with its own claim, kept only as a hash of it and the location it was made for" "$(q "select coalesce(fetch_claim_hash = encode(sha256(convert_to('$CFA:500', 'UTF8')), 'hex'), false) || ':' || ('$CFA' <> '$CFB') from public.review_sources where business_id = '$A'")" "true:true"
 # a claim names one business's row, never the batch (tenant review of #267, TEN-13): A and B were claimed in one batch
 has "business B's token is refused for A's claim when both are claimed in one batch" "$(svc "select public.zella_google_profile_credentials('$B', '$CFA')::text")" "NOT_ALLOWED"
 check "and B's own claim gets B's token" "$(svc "select public.zella_google_profile_credentials('$B', '$CFB') ->> 'refresh_token'")" "test-refresh-token-b1"
@@ -359,11 +363,38 @@ SIA=$(svc "select public.zella_google_profile_credentials('$A', '$CFA') ->> 'sig
 check "the worker is told which sign-in the token is from" "$SIA" "$(q "select sign_in_id from public.google_profile_connections where business_id = '$A'")"
 has "never to a business without a claim" "$(svc "select public.zella_google_profile_credentials('$C', '$CFA')::text")" "NOT_ALLOWED"
 has "never to signed-in people" "$(as $OA "select public.zella_google_profile_credentials('$A', '$CFA')::text")" "permission denied"
+# a fetch started for one profile that finishes after the owner linked another is refused: its claim is bound to the
+# location it was made for, so its reviews are never filed under the new profile (CodeAnt nitpick on #267). The relink
+# is held open in a second session until the late result is seen waiting for the link's row lock, then committed
+BITEMS='[{"account_id":"200","location_id":"600","title":"Shop B","google_verified":true,"google_role":"OWNER"},{"account_id":"200","location_id":"601","title":"Shop B2","google_verified":true,"google_role":"OWNER"}]'
+cands $OB $B "$BITEMS" sub-b > /dev/null
+hold_start "do \$\$ begin perform set_config('request.jwt.claims', json_build_object('sub', '$OB', 'role', 'authenticated', 'aal', 'aal2')::text, true);
+   set local role authenticated; perform public.zella_google_profile_link('$(cid $B 601)'); reset role; end \$\$"
+CAPP="zgprof_fetch_$R"; OUTF=$(tmpf)
+PGAPPNAME=$CAPP svc "select public.zella_review_ingest_for('$B', '$CFB', 200, '[{\"external_id\":\"gb1\",\"rating\":5}]'::jsonb)::text" > "$OUTF" 2>&1 &
+BGF=$!
+blocked $CAPP && ok "a fetch's late result waits for the relink in progress" || bad "the late result never waited for the relink's lock"
+hold_end commit; wait $BGF
+has "a fetch made for the profile linked before is refused once the other profile is linked" "$(cat "$OUTF")" '"reason": "not_claimed"'
+check "none of its reviews came in, under either profile" "$(q "select count(*) from public.reviews where business_id = '$B'")" "0"
+check "the relink stands" "$(q "select location_id from public.review_sources where business_id = '$B'")" "601"
+# B back on its own profile, its fetch claimed again as before
+cands $OB $B "$BITEMS" sub-b > /dev/null; link $OB "$(cid $B 600)" > /dev/null
+CFB=$(svc "select string_agg(e ->> 'claim', ',') from jsonb_array_elements(public.zella_review_claim_fetch(10)) e where e ->> 'location_id' = '600'")
+check "B is linked to its own profile again, with a new claim" "$(q "select location_id from public.review_sources where business_id = '$B'"):$([ -n "$CFB" ] && echo claimed)" "600:claimed"
+# the old call without a claim can't bring reviews in for anyone (CodeAnt nitpick on #267)
+check "reviews never come in without the fetch claim they were fetched under" \
+  "$(svc "select public.zella_review_ingest('$A', 200, '[{\"external_id\":\"gax\",\"rating\":5}]'::jsonb) ->> 'reason'"):$(q "select count(*) from public.reviews where external_id = 'gax'")" "claim_required:0"
+has "a result needs a claim" "$(svc "select public.zella_review_ingest_for('$A', null, 200, '[]'::jsonb)::text")" "BAD_REQUEST"
+check "never for a claim the worker doesn't hold" "$(svc "select public.zella_review_ingest_for('$A', gen_random_uuid(), 200, '[]'::jsonb) ->> 'reason'")" "not_claimed"
+has "never for signed-in people" "$(as $OA "select public.zella_review_ingest_for('$A', '$CFA', 200, '[]'::jsonb)::text")" "permission denied"
 check "ingest keeps the location for new reviews" \
-  "$(svc "select public.zella_review_ingest('$A', 200, '[{\"external_id\":\"ga2\",\"rating\":5},{\"external_id\":\"ga3\",\"rating\":4},{\"external_id\":\"ga4\",\"rating\":2}]'::jsonb) ->> 'new'")" "3"
+  "$(svc "select public.zella_review_ingest_for('$A', '$CFA', 200, '[{\"external_id\":\"ga2\",\"rating\":5},{\"external_id\":\"ga3\",\"rating\":4},{\"external_id\":\"ga4\",\"rating\":2}]'::jsonb) ->> 'new'")" "3"
 has "once its fetch is reported, A's worker no longer gets the token" "$(svc "select public.zella_google_profile_credentials('$A', '$CFA')::text")" "NOT_ALLOWED"
 check "with A's location" "$(q "select string_agg(google_location_id, ',' order by external_id) from public.reviews where external_id in ('ga2', 'ga3', 'ga4')")" "500,500,500"
-check "an old typed-in link can't ingest" "$(svc "select public.zella_review_ingest('$C', 200, '[{\"external_id\":\"gc2\",\"rating\":5}]'::jsonb) ->> 'reason'")" "not_verified"
+# even holding a claim (made here directly; the worker is never given one for it)
+KC=$(q "select gen_random_uuid()"); q "update public.review_sources set claimed_at = now(), fetch_claim_hash = encode(sha256(convert_to('$KC:' || location_id, 'UTF8')), 'hex') where business_id = '$C'" > /dev/null
+check "an old typed-in link can't ingest" "$(svc "select public.zella_review_ingest_for('$C', '$KC', 200, '[{\"external_id\":\"gc2\",\"rating\":5}]'::jsonb) ->> 'reason'")" "not_verified"
 check "nothing came in for C" "$(q "select count(*) from public.reviews where business_id = '$C'")" "1"
 check "a reply approved before the apply is never posted, even to the profile linked now: its origin is unknown (D-90.3)" \
   "$(svc "select public.zella_review_claim_posts(10)::text")" "[]"
@@ -371,6 +402,25 @@ check "linking did not mark it as for another profile; it waits" \
   "$(q "select status || ':' || coalesce(post_error, '-') from public.reviews where external_id = 'ga1'")" "approved:-"
 GA2=$(q "select id from public.reviews where external_id = 'ga2'"); GA3=$(q "select id from public.reviews where external_id = 'ga3'"); GA4=$(q "select id from public.reviews where external_id = 'ga4'")
 check "approving says it will post" "$(as $MA "select public.zella_review_decide('$GA2', 'approve', 'Thanks so much')")" "will_post"
+# five failed fetches in a row stop the link ("error": nothing is fetched or posted until the owner links a profile
+# again). An approved reply then waits as for a disconnected link, from the fifth failure, and after the wait is marked
+# google_disconnected; never left approved for ever, neither posted nor marked (CodeAnt on #267, D-90.3). Tried in
+# transactions that are undone
+check "a link stopped after five failed fetches is not usable: its approved reply waits, and is marked after the wait" \
+  "$(q "do \$\$ declare w text; begin perform set_config('request.jwt.claims', '{\"role\":\"service_role\"}', true);
+        update public.review_sources set status = 'error', consecutive_failures = 5, waiting_since = now() - interval '8 days' where business_id = '$A';
+        w := coalesce(public.zella_google_profile_usable('$A'), 'none') || ':' || public.zella_google_profile_expire_waiting();
+        raise exception 'R=%', w || ':' || (select status || ':' || coalesce(post_error, '-') from public.reviews where id = '$GA2'); end \$\$" 2>&1 | sed -n 's/.*R=//p')" \
+  "none:2:failed:google_disconnected"
+check "the fifth failed fetch stops the link and starts the wait; nothing is posted meanwhile" \
+  "$(q "do \$\$ declare k uuid := gen_random_uuid(); v jsonb; begin perform set_config('request.jwt.claims', '{\"role\":\"service_role\"}', true);
+        update public.review_sources set consecutive_failures = 4, claimed_at = now(), fetch_claim_hash = encode(sha256(convert_to(k::text || ':' || location_id, 'UTF8')), 'hex') where business_id = '$A';
+        v := public.zella_review_ingest_for('$A', k, 503, null);
+        raise exception 'R=%', (v ->> 'reason') || ':' || (select status || ':' || (waiting_since = now()) from public.review_sources where business_id = '$A')
+          || ':' || coalesce((select string_agg(e ->> 'external_id', ',') from jsonb_array_elements(public.zella_review_claim_posts(10)) e), 'none')
+          || ':' || (select public.zella_google_profile_status('$A') ->> 'waiting'
+                       from (select set_config('request.jwt.claims', json_build_object('sub', '$OA', 'role', 'authenticated', 'aal', 'aal2')::text, true)) x); end \$\$" 2>&1 | sed -n 's/.*R=//p')" \
+  "fetch_failed:error:true:none:2"
 # the page promises a post only for a review from the profile linked and connected now (CodeAnt P2 on #271)
 GA1=$(q "select id from public.reviews where external_id = 'ga1'")
 check "the list says which reviews came from the profile linked now" \
@@ -458,7 +508,7 @@ check "a reply past its final check with no result is never claimed again; after
 cands $OA $A "$ITEMS" > /dev/null; C503B=$(cid $A 503)
 hold_start "do \$\$ begin perform set_config('request.jwt.claims', json_build_object('sub', '$OA', 'role', 'authenticated', 'aal', 'aal2')::text, true);
    set local role authenticated; perform public.zella_google_profile_link('$C503B'); reset role; end \$\$"
-CAPP="zgprof_check_$R"; OUTF=$(mktemp)
+CAPP="zgprof_check_$R"; OUTF=$(tmpf)
 PGAPPNAME=$CAPP pb $GA3 '' " ->> 'go'" > "$OUTF" 2>&1 &
 BGL=$!
 blocked $CAPP && W=1 || W=0
@@ -519,7 +569,7 @@ HP=$(signin $OA $A)   # another one whose state was used up just before the disc
 # and uses it up; one issued after the disconnect took that lock waits for it and starts after it
 HI=$(nh "inflight-$R")
 hold_start "do \$\$ begin perform public.zella_oauth_state_issue('$HI', '$OA', '$A', 'google_profile', 300); end \$\$"
-CAPP="zgprof_disc_$R"; OUTF=$(mktemp)
+CAPP="zgprof_disc_$R"; OUTF=$(tmpf)
 PGAPPNAME=$CAPP svc "select public.zella_google_profile_disconnect('$OA', '$A') ->> 'token'" > "$OUTF" 2>&1 &
 BGI=$!
 blocked $CAPP && ok "the disconnect waits for the sign-in state being issued" || bad "the disconnect never waited for the state's lock"
@@ -648,16 +698,25 @@ A_SIG="public.zella_review_claim_fetch(integer)"; FMD5() { q "select md5(pg_get_
 ARC=$(q "select definition_md5 from public.zella_function_archive where migration = 'zella_google_profile_sign_in' and signature = '$A_SIG'")
 q "update public.zella_function_archive set definition = definition || ' ' where migration = 'zella_google_profile_sign_in' and signature = '$A_SIG'" > /dev/null
 out=$(rollback $DB); has "a changed archive text is refused" "$out" "ROLLBACK_DRIFT"
-check "and nothing changes" "$(FMD5)" "8f6a8af9ce56a44be6444aee1a227a5b"
+check "and nothing changes" "$(FMD5)" "575820b56bcda446b1b9729629a087f1"
 q "update public.zella_function_archive set definition = left(definition, length(definition) - 1) where migration = 'zella_google_profile_sign_in' and signature = '$A_SIG'" > /dev/null
 q "update public.zella_function_archive set definition = definition || ' ', definition_md5 = md5(definition || ' ') where migration = 'zella_google_profile_sign_in' and signature = '$A_SIG'" > /dev/null
 out=$(rollback $DB); has "an archive row of an original this version was not made from is refused" "$out" "ROLLBACK_DRIFT"
-check "and nothing changes" "$(FMD5)" "8f6a8af9ce56a44be6444aee1a227a5b"
+check "and nothing changes" "$(FMD5)" "575820b56bcda446b1b9729629a087f1"
 q "update public.zella_function_archive set definition = left(definition, length(definition) - 1), definition_md5 = '$ARC' where migration = 'zella_google_profile_sign_in' and signature = '$A_SIG'" > /dev/null
 q "alter table public.zella_function_archive rename to zella_function_archive_held" > /dev/null
 q "create table public.zella_function_archive as select * from public.zella_function_archive_held where signature <> '$A_SIG'" > /dev/null
 out=$(rollback $DB); has "a missing archived original is refused" "$out" "ROLLBACK_ARCHIVE_MISSING"
-check "and nothing changes" "$(FMD5)" "8f6a8af9ce56a44be6444aee1a227a5b"
+check "and nothing changes" "$(FMD5)" "575820b56bcda446b1b9729629a087f1"
+q "drop table public.zella_function_archive" > /dev/null; q "alter table public.zella_function_archive_held rename to zella_function_archive" > /dev/null
+# a missing archived original of a function changed since is refused too: neither this file's version nor an original it
+# was made from, never taken for "already back" (CodeAnt on #267)
+q "alter table public.zella_function_archive rename to zella_function_archive_held" > /dev/null
+q "create table public.zella_function_archive as select * from public.zella_function_archive_held where signature <> '$A_SIG'" > /dev/null
+q "alter function $A_SIG set work_mem = '64kB'" > /dev/null
+out=$(rollback $DB); has "a missing archived original of a function that changed since is refused" "$out" "ROLLBACK_DRIFT"
+check "and nothing changes" "$(q "select count(*) from pg_proc where proname = 'zella_google_profile_link'")" "1"
+q "alter function $A_SIG reset work_mem" > /dev/null
 q "drop table public.zella_function_archive" > /dev/null; q "alter table public.zella_function_archive_held rename to zella_function_archive" > /dev/null
 check "the archive is whole again" "$(q "select count(*) || ':' || bool_and(md5(definition) = definition_md5) from public.zella_function_archive where migration = 'zella_google_profile_sign_in'")" "10:true"
 out=$(rollback $DB) && ok "rolls back" || bad "rollback: $out"
@@ -677,6 +736,9 @@ build $FRESH
 out=$(apply $FRESH); [ -z "$(echo "$out" | grep ERROR)" ] && ok "applies on a fresh copy" || bad "fresh apply: $out"
 out=$(rollback $FRESH) && ok "rolls back on the fresh copy" || bad "fresh rollback: $out"
 check "production's fingerprint exactly, when nobody connected" "$(fp $FRESH)" "$PROD_FP"
+# safe to run twice even after it dropped the tables (CodeAnt nitpick on #267)
+out=$(rollback $FRESH) && ok "rolls back again on the fresh copy, its tables already gone" || bad "second fresh rollback: $out"
+check "still production's fingerprint" "$(fp $FRESH)" "$PROD_FP"
 
 # the mailbox version of the sign-in state function (sql/zella_business_email_mailbox.sql, built, not applied: its own
 # prerequisites don't apply on production's copy, so its one edit is made here exactly as that file makes it, and the

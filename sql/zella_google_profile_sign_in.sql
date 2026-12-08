@@ -21,9 +21,14 @@
 --     (LOCATION_LINKED_ELSEWHERE, answered, not raised, so its audit row and the team's alert are kept) (TEN-5, TEN-10).
 --   * The worker (n8n Review Replies) fetches, posts and gets a token only for a verified link whose connection is
 --     connected, and posts a reply only to the location its review came from (reviews.google_location_id) (TEN-13).
---   * Approved replies wait while Google is disconnected and post if the same profile is linked again; linking a
---     different profile marks them "other_profile" at once; after google_reply_wait_days (7, owner decision) they are
---     marked "google_disconnected" by the daily job; the approved words stay (D-90.3, AUT-4).
+--     A fetch's reviews are recorded only under the claim it was made with, for the location it was made for
+--     (zella_review_ingest_for; zella_review_ingest no longer records anything): a fetch that finishes after the owner
+--     linked another profile changes nothing (CodeAnt nitpick on #267).
+--   * Five failed fetches in a row stop the link ("error"): nothing is fetched or posted for it until the owner links a
+--     profile again, and its approved replies wait from then, as for a disconnected link (CodeAnt on #267).
+--   * Approved replies wait while Google is disconnected or the link is stopped, and post if the same profile is linked
+--     again; linking a different profile marks them "other_profile" at once; after google_reply_wait_days (7, owner
+--     decision) they are marked "google_disconnected" by the daily job; the approved words stay (D-90.3, AUT-4).
 --   * Old Google reviews keep an unknown origin: the old typed-in link can have changed since they came in, so the file
 --     never guesses their location. An approved reply on one never posts; after the wait it is marked
 --     "google_disconnected" (D-90.3, owner, 5 Dec 2026).
@@ -70,12 +75,12 @@ begin
   end if;
   for r in select * from (values
       ('public.zella_oauth_state_issue(text,uuid,uuid,text,integer)', array['26d8f9711f20f6cef0b889c5848cac16', '3c293bb1bf7ccf7dcd378e079467d1f0', '7e97f7aa8692087f41a58189db1b1801', '9383a831f71d847afa51975aeebde197']),
-      ('public.zella_review_claim_fetch(integer)',          array['dacc5e7c8b016b864e17ebbb33099704', '8f6a8af9ce56a44be6444aee1a227a5b']),
+      ('public.zella_review_claim_fetch(integer)',          array['dacc5e7c8b016b864e17ebbb33099704', '575820b56bcda446b1b9729629a087f1']),
       ('public.zella_review_claim_posts(integer)',          array['80818e861c1ade88bfd03d448946d2bd', '2083111e530b35cdefda3edf66b48a2a']),
       ('public.zella_review_work_waiting()',                array['2324e46734388b42d264c2b15b7d6478', '25117bfa52396f0ef0e3e67eebc2de77']),
       ('public.zella_reviews_list(uuid,text)',              array['e2786339cb0558569995b908ed0984e8', '9ffb157a6e96d5fd06d5764af51ada1f']),
       ('public.zella_review_decide(uuid,text,text)',        array['3abc7388988bc67c6cec125d4bee4d86', '98977cad95f940dd14dac9499efbff34']),
-      ('public.zella_review_ingest(uuid,integer,jsonb)',    array['6a30e27a2bca2377eb3964298ae91109', 'd6c326d6fd0e44cc4116cf9a2d3fdd59']),
+      ('public.zella_review_ingest(uuid,integer,jsonb)',    array['6a30e27a2bca2377eb3964298ae91109', 'df98a4bf8ecb5bd80561cdf696978667']),
       ('public.zella_review_source_save(uuid,text,text,boolean)', array['66f5340d37049e59141bd049b417f0c9', '8f8344fd3be999bef6fc47bcb45424bd']),
       ('public.zella_run_scheduled_job(text)',              array['d18b6abe08cff38711d23510e9597434', '11f98c25c79c4358e48068d89bb5c64a']),
       ('public.zella_run_schedule_group(text)',             array['da0cd70442d60d9879d36205d50c5d96', '76930df8564d05d7cbb59d45511629e9', 'd8d204d694f2626f2ad393affcff3ac7', '4e1f925fbc5a1cc791a06dc276b558ed'])) t(sig, ok) loop
@@ -228,7 +233,7 @@ end $$;
 create unique index if not exists review_sources_google_location_uq on public.review_sources (provider, location_id) where verification = 'google_sign_in';
 create index if not exists review_sources_connection_idx on public.review_sources (connection_id) where connection_id is not null;
 
--- the location each Google review came from: set by zella_review_ingest from now on. Existing reviews are never filled
+-- the location each Google review came from: set by zella_review_ingest_for from now on. Existing reviews are never filled
 -- from their business's old typed-in link: it can have been changed since they came in, and a review keeps only
 -- Google's review id, so their origin is unknown. An approved reply on one is never posted; after the wait it ends
 -- "google_disconnected" (D-90.3, owner, 5 Dec 2026).
@@ -249,12 +254,15 @@ language sql stable security definer set search_path = public as $fn$
     where m.business_id = p_business_id and m.user_id = p_user_id and m.status = 'active' and m.role = 'owner')
 $fn$;
 
--- the location a business may use now: a verified link whose connection is connected; null otherwise
+-- the location a business may use now: an active, verified link whose connection is connected; null otherwise. A link
+-- stopped after five failed fetches in a row ("error") is not usable: nothing is fetched or posted for it until the owner
+-- links a profile again, so its approved replies wait and are marked after the wait, like a disconnected link's (CodeAnt
+-- on #267, D-90.3)
 create or replace function public.zella_google_profile_usable(p_business_id uuid) returns text
 language sql stable security definer set search_path = public as $fn$
   select s.location_id from public.review_sources s
     join public.google_profile_connections c on c.business_id = s.business_id and c.id = s.connection_id and c.status = 'connected'
-   where s.business_id = p_business_id and s.verification = 'google_sign_in'
+   where s.business_id = p_business_id and s.verification = 'google_sign_in' and s.status = 'active'
 $fn$;
 
 create or replace function public.zella_google_profile_can_connect(p_business_id uuid) returns boolean
@@ -483,7 +491,8 @@ begin
 end $fn$;
 
 -- server only (n8n Review Replies): the token, only to the worker holding the claim it names (CodeAnt P2 on #267): the
--- fetch claim of the business's link (zella_review_claim_fetch's "claim") or the post claim of one of its replies
+-- fetch claim of the business's link (zella_review_claim_fetch's "claim", only for the location it was made for) or the
+-- post claim of one of its replies
 -- (zella_review_claim_posts' "claim"), still current; with the sign-in it is from (the worker names it if Google refuses
 -- the token)
 create or replace function public.zella_google_profile_credentials(p_business_id uuid, p_claim uuid) returns jsonb
@@ -494,7 +503,7 @@ begin
   select c.vault_secret_name, c.sign_in_id into v_name, v_sign_in from public.review_sources s
     join public.google_profile_connections c on c.business_id = s.business_id and c.id = s.connection_id and c.status = 'connected'
    where p_claim is not null and s.business_id = p_business_id and s.verification = 'google_sign_in' and s.status = 'active'
-     and ((s.fetch_claim_hash = encode(sha256(convert_to(p_claim::text, 'UTF8')), 'hex') and s.claimed_at > now() - interval '10 minutes')
+     and ((s.fetch_claim_hash = encode(sha256(convert_to(p_claim::text || ':' || s.location_id, 'UTF8')), 'hex') and s.claimed_at > now() - interval '10 minutes')
           or exists (select 1 from public.reviews r where r.business_id = s.business_id and r.provider = 'google' and r.status = 'posting'
                        and r.post_claim_hash = encode(sha256(convert_to(p_claim::text, 'UTF8')), 'hex') and r.post_claimed_at > now() - interval '15 minutes' and r.google_location_id = s.location_id));
   if v_name is not null then select d.decrypted_secret into v_token from vault.decrypted_secrets d where d.name = v_name limit 1; end if;
@@ -572,6 +581,74 @@ begin
     return 'not_claimed';
   end if;
   return public.zella_review_post_result(p_review_id, p_status_code);
+end $fn$;
+
+-- server only (n8n Review Replies): a fetch's result, recorded only for the fetch claim it was made under
+-- (zella_review_claim_fetch's "claim"), still current and for the location linked now: the claim is kept as a hash of
+-- the claim and the location it was made for, so a fetch started for one profile and finishing after the owner linked
+-- another (or whose claim timed out and was taken again) changes nothing (not_claimed), and its reviews are never filed
+-- under the new location, where replies would go (CodeAnt nitpick on #267, TEN-13). The relink holds the link's row, so
+-- a late result waits for it and then sees the new location. Five failed fetches in a row stop the link ("error") and
+-- start the wait for its approved replies (D-90.3). zella_review_ingest, which names no claim, no longer records anything.
+create or replace function public.zella_review_ingest_for(p_business_id uuid, p_claim uuid, p_status_code integer, p_items jsonb) returns jsonb
+language plpgsql security definer set search_path = public as $fn$
+declare s public.review_sources; it jsonb; v_new integer := 0; v_seen integer := 0; v_rating integer; v_ext text; v_ins boolean;
+begin
+  if p_business_id is null or p_claim is null then raise exception 'BAD_REQUEST'; end if;
+  select * into s from public.review_sources where business_id = p_business_id for update;
+  if s.business_id is null then return jsonb_build_object('ok', false, 'reason', 'no_source'); end if;
+  -- the claim this worker holds, unexpired, made for the location linked now; otherwise nothing changes (another
+  -- worker's claim stays as it is)
+  if s.claimed_at is null or s.claimed_at <= now() - interval '10 minutes'
+     or s.fetch_claim_hash is distinct from encode(sha256(convert_to(p_claim::text || ':' || s.location_id, 'UTF8')), 'hex') then
+    return jsonb_build_object('ok', false, 'reason', 'not_claimed');
+  end if;
+  -- only a verified, connected, active link brings reviews in (D-87)
+  if public.zella_google_profile_usable(p_business_id) is distinct from s.location_id then
+    update public.review_sources set claimed_at = null, updated_at = now() where business_id = p_business_id;
+    return jsonb_build_object('ok', false, 'reason', 'not_verified');
+  end if;
+  if coalesce(p_status_code, 0) not between 200 and 299 or jsonb_typeof(p_items) is distinct from 'array' then
+    -- the fifth failure in a row stops the link: approved replies wait from now, as for a disconnected link (D-90.3)
+    update public.review_sources set claimed_at = null, consecutive_failures = consecutive_failures + 1,
+           last_error = left('Google answered ' || coalesce(p_status_code::text, 'nothing'), 200),
+           status = case when consecutive_failures + 1 >= 5 then 'error' else status end,
+           waiting_since = case when consecutive_failures + 1 >= 5 then coalesce(waiting_since, now()) else waiting_since end,
+           next_fetch_at = now() + least(interval '6 hours', interval '15 minutes' * power(2, least(consecutive_failures, 4))), updated_at = now()
+     where business_id = p_business_id;
+    if s.consecutive_failures + 1 = 5 then
+      begin
+        perform public.zella_notify_owners(p_business_id, 'reviews_disconnected', 'Google reviews stopped syncing',
+          'Zella Voice could not read your Google reviews 5 times in a row, so it stopped checking them. Open Reviews and connect Google again. Approved replies wait until then.', 'warning', 'reviews');
+      exception when others then null; end;
+    end if;
+    return jsonb_build_object('ok', false, 'reason', 'fetch_failed');
+  end if;
+  for it in select * from jsonb_array_elements(p_items) limit 200 loop
+    v_ext := left(nullif(trim(coalesce(it ->> 'external_id', '')), ''), 300);
+    v_rating := case when (it ->> 'rating') ~ '^[1-5]$' then (it ->> 'rating')::integer end;
+    continue when v_ext is null or v_rating is null;
+    v_seen := v_seen + 1;
+    insert into public.reviews (business_id, provider, external_id, site, author_name, rating, body, reviewed_at, existing_reply, status, google_location_id)
+    values (p_business_id, 'google', v_ext, 'Google', nullif(left(trim(coalesce(it ->> 'author_name', '')), 120), ''), v_rating,
+            nullif(left(trim(coalesce(it ->> 'body', '')), 5000), ''),
+            coalesce(case when (it ->> 'reviewed_at') ~ '^\d{4}-\d{2}-\d{2}T' then (it ->> 'reviewed_at')::timestamptz end, now()),
+            nullif(left(trim(coalesce(it ->> 'existing_reply', '')), 4096), ''),
+            case when nullif(trim(coalesce(it ->> 'existing_reply', '')), '') is not null then 'replied_elsewhere' else 'drafted' end,
+            s.location_id)
+    on conflict (business_id, provider, external_id) do update
+       set body = excluded.body, rating = excluded.rating, author_name = excluded.author_name, existing_reply = excluded.existing_reply,
+           status = case when excluded.existing_reply is not null and public.reviews.status in ('drafted', 'failed') then 'replied_elsewhere' else public.reviews.status end,
+           updated_at = now()
+     where public.reviews.body is distinct from excluded.body or public.reviews.rating is distinct from excluded.rating
+        or public.reviews.existing_reply is distinct from excluded.existing_reply
+    returning (xmax = 0) into v_ins;
+    if coalesce(v_ins, false) then v_new := v_new + 1; end if;
+    v_ins := null;
+  end loop;
+  update public.review_sources set claimed_at = null, consecutive_failures = 0, last_error = null, status = 'active', last_fetched_at = now(),
+         next_fetch_at = now() + interval '6 hours', updated_at = now() where business_id = p_business_id;
+  return jsonb_build_object('ok', true, 'seen', v_seen, 'new', v_new);
 end $fn$;
 
 -- server only: Google refused the token, or the profile is gone or no longer verified. p_sign_in: the sign-in whose
@@ -717,21 +794,22 @@ revoke all on function public.zella_google_profile_mask_email(text), public.zell
   public.zella_google_profile_expire_waiting(), public.zella_google_profile_status(uuid),
   public.zella_admin_google_profile_unlink(uuid, text), public.zella_review_post_begin(uuid, uuid, uuid),
   public.zella_google_profile_connect_check(uuid), public.zella_review_post_release(uuid, uuid),
-  public.zella_review_post_result_for(uuid, uuid, integer) from public, anon, authenticated;
+  public.zella_review_post_result_for(uuid, uuid, integer), public.zella_review_ingest_for(uuid, uuid, integer, jsonb) from public, anon, authenticated;
 grant execute on function public.zella_google_profile_can_connect(uuid), public.zella_google_profile_connect_check(uuid), public.zella_google_profile_candidates(uuid),
   public.zella_google_profile_link(uuid), public.zella_google_profile_status(uuid), public.zella_admin_google_profile_unlink(uuid, text) to authenticated;
 grant execute on function public.zella_google_profile_connection_save(uuid, uuid, text, text, text, text, text), public.zella_google_profile_candidates(uuid),
   public.zella_google_profile_candidates_save(uuid, uuid, jsonb, text), public.zella_google_profile_disconnect(uuid, uuid),
   public.zella_google_profile_revoke_result(uuid, boolean), public.zella_google_profile_credentials(uuid, uuid),
   public.zella_google_profile_refused(uuid, text, uuid), public.zella_google_profile_expire_waiting(), public.zella_review_post_begin(uuid, uuid, uuid),
-  public.zella_review_post_release(uuid, uuid), public.zella_review_post_result_for(uuid, uuid, integer) to service_role;
+  public.zella_review_post_release(uuid, uuid), public.zella_review_post_result_for(uuid, uuid, integer),
+  public.zella_review_ingest_for(uuid, uuid, integer, jsonb) to service_role;
 
 -- ---------------------------------------------------------------- 5. the review functions (archived, then replaced)
 do $m$
 declare r record; d text;
 begin
   for r in select * from (values
-  ('public.zella_review_claim_fetch(integer)', 'dacc5e7c8b016b864e17ebbb33099704', '8f6a8af9ce56a44be6444aee1a227a5b', $d$
+  ('public.zella_review_claim_fetch(integer)', 'dacc5e7c8b016b864e17ebbb33099704', '575820b56bcda446b1b9729629a087f1', $d$
 CREATE OR REPLACE FUNCTION public.zella_review_claim_fetch(p_limit integer DEFAULT 10)
  RETURNS jsonb
  LANGUAGE plpgsql
@@ -749,7 +827,7 @@ begin
                                 and b.suspended_at is null and b.cancelled_at is null
                               order by x.next_fetch_at limit least(greatest(coalesce(p_limit, 10), 1), 25) for update of x skip locked),
   c as (
-    update public.review_sources s set claimed_at = now(), fetch_claim_hash = encode(sha256(convert_to(p.tok::text, 'UTF8')), 'hex')
+    update public.review_sources s set claimed_at = now(), fetch_claim_hash = encode(sha256(convert_to(p.tok::text || ':' || s.location_id, 'UTF8')), 'hex')
       from p where s.business_id = p.business_id
     returning s.business_id, s.account_id, s.location_id, p.tok)
   select coalesce(jsonb_agg(jsonb_build_object('business_id', business_id, 'account_id', account_id, 'location_id', location_id, 'claim', tok)), '[]'::jsonb) into v from c;
@@ -875,61 +953,17 @@ begin
   raise exception 'INVALID_ACTION';
 end $function$
 $d$),
-  ('public.zella_review_ingest(uuid,integer,jsonb)', '6a30e27a2bca2377eb3964298ae91109', 'd6c326d6fd0e44cc4116cf9a2d3fdd59', $d$
+  ('public.zella_review_ingest(uuid,integer,jsonb)', '6a30e27a2bca2377eb3964298ae91109', 'df98a4bf8ecb5bd80561cdf696978667', $d$
 CREATE OR REPLACE FUNCTION public.zella_review_ingest(p_business_id uuid, p_status_code integer, p_items jsonb)
  RETURNS jsonb
  LANGUAGE plpgsql
  SECURITY DEFINER
  SET search_path TO 'public'
 AS $function$
-declare s public.review_sources; it jsonb; v_new integer := 0; v_seen integer := 0; v_rating integer; v_ext text; v_ins boolean;
 begin
-  select * into s from public.review_sources where business_id = p_business_id for update;
-  if s.business_id is null then return jsonb_build_object('ok', false, 'reason', 'no_source'); end if;
-  -- only a verified, connected link brings reviews in (D-87)
-  if public.zella_google_profile_usable(p_business_id) is distinct from s.location_id then
-    update public.review_sources set claimed_at = null, updated_at = now() where business_id = p_business_id;
-    return jsonb_build_object('ok', false, 'reason', 'not_verified');
-  end if;
-  if coalesce(p_status_code, 0) not between 200 and 299 or jsonb_typeof(p_items) <> 'array' then
-    update public.review_sources set claimed_at = null, consecutive_failures = consecutive_failures + 1,
-           last_error = left('Google answered ' || coalesce(p_status_code::text, 'nothing'), 200),
-           status = case when consecutive_failures + 1 >= 5 then 'error' else status end,
-           next_fetch_at = now() + least(interval '6 hours', interval '15 minutes' * power(2, least(consecutive_failures, 4))), updated_at = now()
-     where business_id = p_business_id;
-    if s.consecutive_failures + 1 = 5 then
-      begin
-        perform public.zella_notify_owners(p_business_id, 'reviews_disconnected', 'Google reviews stopped syncing',
-          'Zella Voice could not read your Google reviews 5 times in a row. Open Reviews and connect Google again if it asks you to.', 'warning', 'reviews');
-      exception when others then null; end;
-    end if;
-    return jsonb_build_object('ok', false, 'reason', 'fetch_failed');
-  end if;
-  for it in select * from jsonb_array_elements(p_items) limit 200 loop
-    v_ext := left(nullif(trim(coalesce(it ->> 'external_id', '')), ''), 300);
-    v_rating := case when (it ->> 'rating') ~ '^[1-5]$' then (it ->> 'rating')::integer end;
-    continue when v_ext is null or v_rating is null;
-    v_seen := v_seen + 1;
-    insert into public.reviews (business_id, provider, external_id, site, author_name, rating, body, reviewed_at, existing_reply, status, google_location_id)
-    values (p_business_id, 'google', v_ext, 'Google', nullif(left(trim(coalesce(it ->> 'author_name', '')), 120), ''), v_rating,
-            nullif(left(trim(coalesce(it ->> 'body', '')), 5000), ''),
-            coalesce(case when (it ->> 'reviewed_at') ~ '^\d{4}-\d{2}-\d{2}T' then (it ->> 'reviewed_at')::timestamptz end, now()),
-            nullif(left(trim(coalesce(it ->> 'existing_reply', '')), 4096), ''),
-            case when nullif(trim(coalesce(it ->> 'existing_reply', '')), '') is not null then 'replied_elsewhere' else 'drafted' end,
-            s.location_id)
-    on conflict (business_id, provider, external_id) do update
-       set body = excluded.body, rating = excluded.rating, author_name = excluded.author_name, existing_reply = excluded.existing_reply,
-           status = case when excluded.existing_reply is not null and public.reviews.status in ('drafted', 'failed') then 'replied_elsewhere' else public.reviews.status end,
-           updated_at = now()
-     where public.reviews.body is distinct from excluded.body or public.reviews.rating is distinct from excluded.rating
-        or public.reviews.existing_reply is distinct from excluded.existing_reply
-    returning (xmax = 0) into v_ins;
-    if coalesce(v_ins, false) then v_new := v_new + 1; end if;
-    v_ins := null;
-  end loop;
-  update public.review_sources set claimed_at = null, consecutive_failures = 0, last_error = null, status = 'active', last_fetched_at = now(),
-         next_fetch_at = now() + interval '6 hours', updated_at = now() where business_id = p_business_id;
-  return jsonb_build_object('ok', true, 'seen', v_seen, 'new', v_new);
+  -- a fetch's reviews come in only with the claim it was made under, for the location linked now:
+  -- zella_review_ingest_for (CodeAnt nitpick on #267)
+  return jsonb_build_object('ok', false, 'reason', 'claim_required');
 end $function$
 $d$),
   ('public.zella_review_source_save(uuid,text,text,boolean)', '66f5340d37049e59141bd049b417f0c9', '8f8344fd3be999bef6fc47bcb45424bd', $d$
