@@ -845,7 +845,9 @@ most often needed:
   covered: the database owner locking the move's row first, or switching the trigger off (direct database access can
   bypass any trigger). The file also needs `sql/zella_number_orders.sql`'s `zella_number_assign_guard` enabled and as
   applied, which refuses a number with an open release order (`NUMBER_RELEASE_OPEN`). A per-business lock stops two adds passing the
-  plan limit together (`sql/zella_admin_number_assign.sql`). The edge sends the reason whole (it used to cut it to
+  plan limit together (`sql/zella_admin_number_assign.sql`). A release request takes the number's lock too (a trigger on
+  `number_orders`), so one made while an assign of that number is open waits and is refused (`RELEASE_IN_USE`; CodeAnt
+  Major on #607): every check that two writers of one number make must sit under the same lock. The edge sends the reason whole (it used to cut it to
   300 characters, so an admin got success while the audit log kept words they never wrote); the database refuses a
   longer one, and the admin reads "The reason is longer than 300 characters. Shorten it and try again. Nothing was
   changed." The voice provider's number ID and the label are not cut either (a cut ID is a wrong ID): the database

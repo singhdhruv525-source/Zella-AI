@@ -32,7 +32,9 @@ await() { q "$(loop_until "$1" "$2")" > /dev/null 2>&1; }   # 0 once the conditi
 F="$REPO/sql/zella_admin_number_assign.sql"; RB="$REPO/sql/rollback/zella_admin_number_assign_rollback.sql"
 SIG='zella_admin_number_assign(uuid,uuid,text,text,text,uuid,text,text,text)'
 mine() { q "select (to_regprocedure('public.$SIG') is not null)::text || '/' || (select count(*) from pg_trigger where tgrelid = 'public.business_phone_numbers'::regclass and tgname in ('zella_number_move_guard', 'zella_number_capacity_lock'))"; }
-fp() { q "select md5(string_agg(md5(pg_get_functiondef(p.oid)), ',' order by p.proname)) from pg_proc p where proname in ('zella_admin_number_assign', 'zella_number_move_guard_trg', 'zella_number_capacity_lock_trg')"; }
+fp() { q "select md5(string_agg(md5(pg_get_functiondef(p.oid)), ',' order by p.proname)) from pg_proc p where proname in ('zella_admin_number_assign', 'zella_number_move_guard_trg', 'zella_number_capacity_lock_trg', 'zella_number_release_order_lock_trg')"; }
+# the release order lock (CodeAnt Major on #607): its function and its trigger on number_orders
+rlk() { q "select (to_regprocedure('public.zella_number_release_order_lock_trg()') is not null)::text || '/' || (select count(*) from pg_trigger where tgrelid = 'public.number_orders'::regclass and tgname = 'zella_number_release_order_lock' and tgenabled = 'O')"; }
 assign() { srv "select public.zella_admin_number_assign('$1', '$2', '$3', ${4:-null}, ${5:-null}, ${6:-null}, ${7:-"'The business asked'"})${8:-->> 'id'}"; }
 MEM=${U}8
 q "insert into auth.users (id, email, invited_at) values ('$MEM', 'member@aiphone.test', now());
@@ -138,7 +140,7 @@ during "row exclusive" RowExclusiveLock "${P[@]}" -f "$F"
 timedout && [ "$(mine)" = "false/0" ] \
   && ok "while a write holds business_phone_numbers, the file stops with a lock timeout after $took ms (2 to 4 s), creating nothing" \
   || bad "the file under a held write lock: exit $arc, $took ms, $(mine): $(grep -m1 -E 'ERROR|lock' <<< "$out")"
-"${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(mine)" = "true/2" ] && ok "applies (the function and two triggers)" || { bad "apply: $("${P[@]}" -f "$F" 2>&1 | grep -m1 ERROR)"; finish; exit 1; }
+"${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(mine)" = "true/2" ] && [ "$(rlk)" = "true/1" ] && ok "applies (the function and two triggers, and the release order lock)" || { bad "apply: $("${P[@]}" -f "$F" 2>&1 | grep -m1 ERROR)"; finish; exit 1; }
 M1=$(fp)
 "${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(fp)" = "$M1" ] && [ "$(mine)" = "true/2" ] && ok "applies again (idempotent)" || bad "second apply"
 during "access share" AccessShareLock "${P[@]}" -f "$F"
@@ -262,6 +264,43 @@ q "delete from public.business_phone_numbers where e164 = '+15125550604'; update
 rm -f "$LA" "$CERR"
 REL=$(srv "select public.zella_number_order_request('${U}3', 'release', '+15125550603', null, null, 'Release test', '$(cat /proc/sys/kernel/random/uuid)') ->> 'id'")
 [ "$(assign "${U}3" "$A" +15125550603)" = NUMBER_RELEASE_OPEN ] && ok "a number with an open release order is refused" || bad "release open"
+# CodeAnt Major on #607 (sql/zella_admin_number_assign.sql:216): a release request checks that the number isn't one of
+# ours without the number's lock, so one made while an assign of that number was still open passed, and both
+# committed: the number assigned with an open release order. A release order now takes the number's lock and looks
+# again (zella_number_release_order_lock, before insert on number_orders), so it waits for the assign and is refused
+# (RELEASE_IN_USE). Synchronized on the lock itself: the assign holds the number's lock (pg_locks) and commits only
+# once the release request is seen waiting for that same lock (RACE_TIMEOUT after 10 seconds)
+RR="+15125550620"; RAPP="zr169_ra_$ZSFX"; RQAPP="zr169_rq_$ZSFX"; LRA=$(mktemp); LRQ=$(mktemp)
+numlk="l.locktype = 'advisory' and l.objsubid = 1 and l.database = (select oid from pg_database where datname = current_database())
+    and l.classid = ((hashtextextended('zella_number:' || '$RR', 0) >> 32) & 4294967295)::oid
+    and l.objid = (hashtextextended('zella_number:' || '$RR', 0) & 4294967295)::oid"
+( PGAPPNAME=$RAPP "${P[@]}" -c "begin" -c "set local role service_role" \
+    -c "select public.zella_admin_number_assign('${U}3', '$A', '$RR', null, null, null, 'The business asked') ->> 'id'" -c "reset role" \
+    -c "$(loop_until "exists (select 1 from pg_locks l join pg_stat_activity a on a.pid = l.pid where a.datname = current_database() and a.application_name = '$RQAPP' and not l.granted and $numlk)" "the release request never waited for the number")" \
+    -c "commit" > "$LRA" 2>&1; echo "rc $?" >> "$LRA" ) & ra=$!
+RQ=""
+await "exists (select 1 from pg_locks l join pg_stat_activity a on a.pid = l.pid where a.datname = current_database() and a.application_name = '$RAPP' and l.granted and $numlk)" "the assign never held the number" \
+  && RQ=$(PGAPPNAME=$RQAPP srv "select public.zella_number_order_request('${U}3', 'release', '$RR', null, null, 'Release race test', '$(cat /proc/sys/kernel/random/uuid)') ->> 'id'")
+wait $ra
+grep -qx 'rc 0' "$LRA" && [ "$RQ" = RELEASE_IN_USE ] && [ "$(q "select count(*) from public.business_phone_numbers where e164 = '$RR' and business_id = '$A'")" = 1 ] \
+  && [ "$(q "select count(*) from public.number_orders where e164 = '$RR'")" = 0 ] \
+  && ok "a release request made while an assign of that number is open waits for it, then is refused (RELEASE_IN_USE): no open release on an assigned number" \
+  || bad "release during an assign: assign [$(tr '\n' ' ' < "$LRA")], request [$RQ], assigned $(q "select count(*) from public.business_phone_numbers where e164 = '$RR'"), orders $(q "select count(*) from public.number_orders where e164 = '$RR'")"
+# the other order: a release request that holds the number's lock first is waited for by the assign, which then sees
+# the open release (NUMBER_RELEASE_OPEN, as before)
+q "delete from public.business_phone_numbers where e164 = '$RR'" > /dev/null
+( PGAPPNAME=$RQAPP "${P[@]}" -c "begin" -c "set local role service_role" \
+    -c "select public.zella_number_order_request('${U}3', 'release', '$RR', null, null, 'Release race test two', '$(cat /proc/sys/kernel/random/uuid)') ->> 'status'" -c "reset role" \
+    -c "$(loop_until "exists (select 1 from pg_locks l join pg_stat_activity a on a.pid = l.pid where a.datname = current_database() and a.application_name = '$RAPP' and not l.granted and $numlk)" "the assign never waited for the number")" \
+    -c "commit" > "$LRQ" 2>&1; echo "rc $?" >> "$LRQ" ) & rq=$!
+RA=""
+await "exists (select 1 from pg_locks l join pg_stat_activity a on a.pid = l.pid where a.datname = current_database() and a.application_name = '$RQAPP' and l.granted and $numlk)" "the release request never held the number" \
+  && RA=$(PGAPPNAME=$RAPP assign "${U}3" "$A" "$RR")
+wait $rq
+grep -qx 'rc 0' "$LRQ" && [ "$RA" = NUMBER_RELEASE_OPEN ] && [ "$(q "select count(*) from public.business_phone_numbers where e164 = '$RR'")" = 0 ] \
+  && ok "an assign made while a release request of that number is open waits for it, then is refused (NUMBER_RELEASE_OPEN)" \
+  || bad "assign during a release request: request [$(tr '\n' ' ' < "$LRQ")], assign [$RA]"
+rm -f "$LRA" "$LRQ"
 
 # the guard: a direct write can't move a number any more
 [[ "$(q "update public.business_phone_numbers set business_id = '$B' where id = '$NS'" 2>&1)" == *NUMBER_MOVE_REQUIRED* ]] && [ "$(q "select business_id from public.business_phone_numbers where id = '$NS'")" = "$S" ] \
@@ -375,7 +414,7 @@ timedout && [ "$(mine)" = "true/2" ] && [ "$(q "$TD")" = "$T0" ] \
   && ok "while a write holds business_phone_numbers, the rollback stops with a lock timeout after $took ms (2 to 4 s), changing nothing" \
   || bad "the rollback under a held write lock: exit $arc, $took ms, $(mine): $(grep -m1 -E 'ERROR|lock' <<< "$out")"
 ROWS=$(q "select count(*) from public.business_phone_numbers"); AUD=$(q "select count(*) from public.audit_logs where action = 'telephony.number_assigned'")
-"${P[@]}" -f "$RB" > /dev/null 2>&1 && [ "$(mine)" = "false/0" ] && ok "rollback removes the function and both triggers" || bad "rollback: $("${P[@]}" -f "$RB" 2>&1 | grep -m1 ERROR)"
+"${P[@]}" -f "$RB" > /dev/null 2>&1 && [ "$(mine)" = "false/0" ] && [ "$(rlk)" = "false/0" ] && ok "rollback removes the function and both triggers, and the release order lock" || bad "rollback: $("${P[@]}" -f "$RB" 2>&1 | grep -m1 ERROR)"
 "${P[@]}" -f "$RB" > /dev/null 2>&1 && [ "$(mine)" = "false/0" ] && ok "rollback runs twice" || bad "second rollback"
 [ "$(q "select count(*) from public.business_phone_numbers")" = "$ROWS" ] && [ "$(q "select count(*) from public.audit_logs where action = 'telephony.number_assigned'")" = "$AUD" ] \
   && ok "rollback keeps every number and audit row" || bad "rollback rows"

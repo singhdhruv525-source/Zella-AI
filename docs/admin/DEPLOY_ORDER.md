@@ -1126,6 +1126,9 @@ select count(*) from public.business_members m
    `zella_admin_number_assign(uuid,uuid,text,text,text,uuid,text,text,text)` (the request's IP address and user agent
    last, both optional, kept in the audit row) and refuses a reason under 3 characters (`REASON_REQUIRED`). Approval
    needed (`NN-4`).
+   It also adds a trigger on `number_orders` (`zella_number_release_order_lock`): an open release order takes the
+   number's lock and looks again, so a release request made while an assign of that number is open waits and is
+   refused (`RELEASE_IN_USE`; CodeAnt Major on #607); the rollback drops it with the rest.
 2. Deploy `owner-provision-business` (`settings.ts` `number_assign` calls the function and passes the request's IP
    address and user agent). Deployed before step 1, Assign a
    number answers that it needs the database update and changes nothing (it never falls back to a direct write).

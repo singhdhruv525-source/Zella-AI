@@ -33,6 +33,12 @@
 --   3. Trigger zella_number_capacity_lock (before insert or update of status, business_id): an active number added,
 --      switched on or moved in first takes a lock on the receiving business until commit, so two changes at once can't
 --      both pass the plan limit (zella_phone_capacity_trg runs after it: trigger names sort in that order).
+--   4. Trigger zella_number_release_order_lock (before insert on number_orders; CodeAnt Major on #607): an open release
+--      order takes the number's lock (the same as the assign and zella_number_assign_guard) and checks again that the
+--      number isn't one of ours (RELEASE_IN_USE, as zella_number_order_request says). The request checks that without
+--      the lock, so one made while an assign of that number was open passed and both committed, leaving the number
+--      assigned with an open release order; now it waits for the assign and is refused. The other order was already
+--      safe: an assign waits for a release request holding the lock, then sees it (NUMBER_RELEASE_OPEN).
 -- Who can do what after it: telephony.manage admins assign and edit through the edge; only the owner or the partner
 -- complete a number move; signed in and signed out callers can't run the function (SEC-7).
 -- Dependencies: sql/zella_number_orders.sql (applied), sql/zella_number_moves.sql, sql/zella_phone_routing_identity.sql
@@ -46,7 +52,7 @@
 -- re-run never waits behind a reader (CREATE OR REPLACE TRIGGER). The rollback's drops wait at most 2 seconds too.
 -- Deploy: this file first, then owner-provision-business (its number_assign calls the function and answers that it needs
 -- the update until it is applied; it never falls back to a direct write). Verify: tests/admin_number_assign/run.sh.
--- Rollback: sql/rollback/zella_admin_number_assign_rollback.sql (drops the two triggers and three functions; keeps every
+-- Rollback: sql/rollback/zella_admin_number_assign_rollback.sql (drops the three triggers and four functions; keeps every
 -- number and audit row; deploy the previous edge function first). Needs the owner's approval before production (NN-4).
 begin;
 do $$ begin   -- read committed only: a statement after the lock below sees what the session before it committed
@@ -60,7 +66,8 @@ declare s text; t text;
   owned constant jsonb := '{
     "public.zella_admin_number_assign(uuid,uuid,text,text,text,uuid,text,text,text)": "4a287ef28b95ca174d76eb210c353547",
     "public.zella_number_move_guard_trg()": "016602efff006100429ab9107e01f585",
-    "public.zella_number_capacity_lock_trg()": "d5267540c849e1f78d448016242c401a"
+    "public.zella_number_capacity_lock_trg()": "d5267540c849e1f78d448016242c401a",
+    "public.zella_number_release_order_lock_trg()": "9a3247ba841e713182be6c712e28e06a"
   }';
 begin
   if to_regclass('public.business_phone_numbers') is null or to_regclass('public.number_orders') is null or to_regclass('public.number_moves') is null
@@ -123,6 +130,10 @@ begin
       raise exception 'VERSION_MISMATCH: a different % trigger already exists', s;
     end if;
   end loop;
+  if exists (select 1 from pg_trigger where tgrelid = 'public.number_orders'::regclass and tgname = 'zella_number_release_order_lock'
+               and (tgenabled <> 'O' or md5(pg_get_triggerdef(oid)) <> 'c67fd18adab27814dbece50b29035d31')) then
+    raise exception 'VERSION_MISMATCH: a different zella_number_release_order_lock trigger already exists';
+  end if;
 end $$;
 
 -- An active number added, switched on or moved in waits for a per-business lock first (this trigger's name sorts before
@@ -235,7 +246,22 @@ begin
   return jsonb_build_object('id', a.id, 'business_id', a.business_id, 'e164', a.e164, 'status', a.status, 'before', v_before, 'after', v_after);
 end $$;
 
-revoke all on function public.zella_number_move_guard_trg(), public.zella_number_capacity_lock_trg() from public, anon, authenticated;
+-- An open release order takes the number's lock and looks again (CodeAnt Major on #607): see item 4 of the header.
+-- number_orders is not read on the call path; its trigger is replaced in place all the same (create or replace).
+create or replace function public.zella_number_release_order_lock_trg()
+returns trigger language plpgsql security definer set search_path = public as $$
+begin
+  if new.kind = 'release' and new.status in ('requested', 'approved', 'placing', 'needs_check') then
+    perform pg_advisory_xact_lock(hashtextextended('zella_number:' || new.e164, 0));
+    -- its own statement after the lock: sees an assign that committed while this waited (read committed)
+    if exists (select 1 from public.business_phone_numbers where e164 = new.e164) then raise exception 'RELEASE_IN_USE'; end if;
+  end if;
+  return new;
+end $$;
+create or replace trigger zella_number_release_order_lock before insert on public.number_orders
+  for each row execute function public.zella_number_release_order_lock_trg();
+
+revoke all on function public.zella_number_move_guard_trg(), public.zella_number_capacity_lock_trg(), public.zella_number_release_order_lock_trg() from public, anon, authenticated;
 revoke all on function public.zella_admin_number_assign(uuid, uuid, text, text, text, uuid, text, text, text) from public, anon, authenticated;
 grant execute on function public.zella_admin_number_assign(uuid, uuid, text, text, text, uuid, text, text, text) to service_role;
 
