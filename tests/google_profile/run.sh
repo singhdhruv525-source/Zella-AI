@@ -712,7 +712,7 @@ has "never for signed-in people" "$(as $OA "select public.zella_review_post_not_
 # posted over. Ours (the approved words, from an earlier try whose answer was lost) is recorded as posted; anyone else's
 # (the owner answered on Google) as replied elsewhere, with their words. Only for the worker's own claim, before the
 # final check. Tried in a transaction that is undone
-check "a reply already on Google is never posted over: ours is posted, the owner's is replied elsewhere" \
+check "a review that already has a reply on Google is not posted: ours is posted, the owner's is replied elsewhere" \
   "$(q "do \$\$ declare c jsonb; k3 uuid; k4 uuid; z3 uuid; z4 uuid; r text; begin perform set_config('request.jwt.claims', '{\"role\":\"service_role\"}', true);
         insert into public.reviews (business_id, provider, external_id, rating, body, status, reply, decided_at, google_location_id)
         values ('$A', 'google', 'gz3', 5, 'Fine', 'approved', 'Thanks', now(), '500') returning id into z3;

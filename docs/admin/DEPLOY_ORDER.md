@@ -1908,8 +1908,9 @@ turned on only by the owner, one business first. Each step needs the owner's app
    marked "not posted" after 7 days unless the owner links the same profile), and whether `reviews_live` is on (it
    must be off). Also confirm read only that the ten functions the file changes have the md5s in its header.
 2. Apply `sql/zella_google_profile_sign_in.sql` in its place in `docs/admin/deploy-order.txt`: only after
-   `sql/zella_business_email_mailbox.sql` and `sql/zella_business_clock.sql` are applied (steps 5 and 6 say why; their
-   version guards accept only the versions from before this file). Read committed; it takes the schema change lock. Verify:
+   `sql/zella_business_email_mailbox.sql`, `sql/zella_business_clock.sql` and #682's `sql/zella_payment_stop_sends.sql`
+   are applied (steps 5 and 6 say why; their version guards accept only the versions from before this file). Read
+   committed; it takes the schema change lock. Verify:
    `select count(*) from public.zella_function_archive where migration = 'zella_google_profile_sign_in';` is 10, and
    `select count(*) from public.review_sources where verification = 'google_sign_in';` is 0.
    Until the Reviews page update ships, the old "enter the two numbers" form answers with an error and saves nothing.

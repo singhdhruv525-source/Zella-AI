@@ -649,7 +649,7 @@ begin
 end $fn$;
 
 -- server only (n8n Review Replies): just before posting, the worker read the review again on Google and it already has a
--- reply (owner P3 on #270), so ours is never posted over it. Only for the worker's own claim, before the final check.
+-- reply (owner P3 on #270), so the review is not posted. Only for the worker's own claim, before the final check.
 -- The reply Google shows is ours (the approved words, from an earlier try whose answer was lost): recorded as posted.
 -- Anyone else's (the owner answered on Google): replied_elsewhere, with their words kept, as the fetch records it.
 -- One past the final check may be at Google from this try: 'sent', nothing changes.
