@@ -50,18 +50,29 @@ for n in "${EXTRA[@]}"; do
 done
 export ZELLA_NAME_CLAIMED="$ZELLA_NAME_CLAIMED ${EXTRA[*]}"
 TPL_NEW=$ZCLAIM_TPL_NEW
-declare -A MADE=()   # the extra databases this run made, by OID (the database and the template: the library's record)
+# The extra databases' OIDs go to the run's OID record ($ZCLAIM_OIDS: "<name> <oid>" lines, the last one of a name
+# counts), the record tests/lib/build_live.sh writes each claimed database to the moment it has made it. So an extra
+# that build_live.sh made is dropped at exit even when the run stops before its own lookup (reviews of #292: the extras
+# were recorded only by that lookup). The run's own lookups are made under the claim, as zclaim_record does: the claim
+# session is seen holding the names before and after, else nothing is recorded and the run fails. A drop writes
+# "<name> -" (nothing of this run's under the name any more).
+xrec() { local n o r=""; while read -r n o; do [ "$n" = "$1" ] && r=$o; done < "$ZCLAIM_OIDS"; [[ "$r" =~ ^[0-9]+$ ]] && echo "$r"; return 0; }
 mark() { local o
   if [ "$1" = "$DB_MAIN" ] || [ "$1" = "$ZPG_TEMPLATE" ]; then zclaim_record; return 0; fi
-  o=$(dboid "$1") || { echo "FAIL $1: its OID could not be read; if this run made it, drop it by this exact name"; exit 1; }
-  if [ -n "$o" ]; then MADE[$1]=$o; else unset "MADE[$1]"; fi; }
-dropmade() { local rec n0
-  if [ "$1" = "$DB_MAIN" ]; then rec=$ZCLAIM_DB_OID; else rec=${MADE[$1]:-}; unset "MADE[$1]"; fi
-  [[ "$rec" =~ ^[0-9]+$ ]] || return 0
-  n0=$(wc -l < "$ZCLAIM_FAILS"); zclaim_drop "$1" "$rec" 1
-  [ "$1" = "$DB_MAIN" ] && ZCLAIM_DB_OID=""
+  zclaim_alive || { zclaim_fail "the session holding this run's name claims has ended; $1 is not recorded as this run's"; exit 1; }
+  o=$(dboid "$1") || { echo "FAIL $1: its OID could not be read; the exit cleanup drops it if this run made it"; exit 1; }
+  zclaim_alive || { zclaim_fail "the session holding this run's name claims ended during the lookup; $1 is not recorded as this run's"; exit 1; }
+  [ -z "$o" ] || echo "$1 $o" >> "$ZCLAIM_OIDS"; }
+dropmade() { local rec n0 alive=0
+  if [ "$1" = "$DB_MAIN" ]; then rec=$ZCLAIM_DB_OID; else rec=$(xrec "$1"); fi
+  zclaim_alive && alive=1
+  # no OID recorded (a run that stopped right after making it): looked up by name only while the claim is held, as the
+  # library does for the database; the name didn't exist when this run claimed it
+  [[ "$rec" =~ ^[0-9]+$ ]] || [ "$alive" = 1 ] || return 0
+  n0=$(wc -l < "$ZCLAIM_FAILS"); zclaim_drop "$1" "$rec" "$alive"
+  if [ "$1" = "$DB_MAIN" ]; then ZCLAIM_DB_OID=""; else echo "$1 -" >> "$ZCLAIM_OIDS"; fi
   [ "$(wc -l < "$ZCLAIM_FAILS")" = "$n0" ]; }
-zclaim_on_exit() { local d r=0; for d in "${!MADE[@]}"; do dropmade "$d" || r=1; done; rm -f "${FPFAIL:-}"; return $r; }
+zclaim_on_exit() { local d r=0; for d in "${EXTRA[@]}"; do dropmade "$d" || r=1; done; rm -f "${FPFAIL:-}"; return $r; }
 DB_MAIN=$DB
 FPFAIL=$(mktemp)
 finish() { [ -s "$FPFAIL" ] && bad "the structure fingerprint could not be read ($(sort -u "$FPFAIL" | head -3 | tr '\n' ' ')); every check comparing fingerprints is void"
