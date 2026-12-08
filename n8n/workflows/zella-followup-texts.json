@@ -28,7 +28,7 @@
     {
       "parameters": {
         "method": "POST",
-        "url": "https://pffqxlumqhjdbzvvoszm.supabase.co/rest/v1/rpc/zella_claim_followup_texts",
+        "url": "https://pffqxlumqhjdbzvvoszm.supabase.co/rest/v1/rpc/zella_claim_followup_texts_enveloped",
         "authentication": "genericCredentialType",
         "genericAuthType": "httpCustomAuth",
         "sendBody": true,
@@ -56,7 +56,7 @@
     {
       "parameters": {
         "mode": "runOnceForEachItem",
-        "jsCode": "// Zella Voice - Follow-up Texts: turn one claimed follow-up task into a \"prepare this text\" request.\n// Reactivation is marketing, so it needs the person's opt-in. The others follow up on something\n// the person asked for. Anything unknown is skipped with a visible reason, never dropped silently.\nconst t = $json;\nconst skip = (reason) => ({ json: { task_id: t.task_id, finish: { rpc: 'zella_skip_followup_task', body: { p_task_id: t.task_id, p_reason: reason } } } });\n\nconst kinds = {\n  no_show_follow_up: { key: 'no_show_follow_up', purpose: 'transactional' },\n  post_appointment_follow_up: { key: 'post_appointment_follow_up', purpose: 'transactional' },\n  quote_follow_up: { key: 'quote_follow_up', purpose: 'transactional' },\n  lead_reactivation: { key: 'lead_reactivation', purpose: 'marketing' },\n  // \"You might also need\" (sql/zella_cross_sell.sql): marketing, so only to people who opted in.\n  cross_sell: { key: 'cross_sell', purpose: 'marketing' },\n  welcome_new_customer: { key: 'welcome_new_customer', purpose: 'transactional' },\n  feedback_request: { key: 'feedback_request', purpose: 'transactional' },\n  cancellation_confirmation: { key: 'cancellation_confirmation', purpose: 'transactional' },\n  record_status_update: { key: 'record_status_update', purpose: 'transactional' },\n  service_due: { key: 'service_due', purpose: 'transactional' },\n  no_response_follow_up: { key: 'no_response_follow_up', purpose: 'transactional' },\n  reschedule_confirmation: { key: 'reschedule_confirmation', purpose: 'transactional' },\n  booking_follow_up: { key: 'booking_follow_up', purpose: 'transactional' },\n  service_completed: { key: 'service_completed', purpose: 'transactional' },\n  lead_follow_up: { key: 'lead_follow_up', purpose: 'transactional' },\n  lead_final_follow_up: { key: 'lead_final_follow_up', purpose: 'transactional' },\n  // Replies to a customer's own text (C, R, HELP). The database queues these when the text arrives.\n  reply_confirmed: { key: 'reply_confirmed', purpose: 'transactional' },\n  reply_reschedule: { key: 'reply_reschedule', purpose: 'transactional' },\n  reply_help: { key: 'reply_help', purpose: 'transactional' },\n  reply_after_hours: { key: 'reply_after_hours', purpose: 'transactional' },\n  // A time freed by a cancellation, offered to the next person on the waitlist (with a private Book this time button).\n  waitlist_offer: { key: 'waitlist_offer', purpose: 'transactional' },\n};\n// A callback that ran out of tries leaves a text task behind. The message depends on why the callback existed.\nconst byReason = { missed_call: 'missed_call_follow_up', new_lead: 'lead_acknowledgement' };\nlet k = kinds[t.kind];\nif (t.kind === 'callback_sms') {\n  const key = byReason[t.callback_reason];\n  if (!key) return skip('unknown_callback_reason:' + String(t.callback_reason).slice(0, 30));\n  k = { key, purpose: 'transactional' };\n}\nif (t.channel !== 'sms') return skip('channel_not_supported_yet:' + t.channel);\nif (!k) return skip('unknown_followup_kind:' + t.kind);\n\n// Only the waitlist offer has details to fill in: the offered time and the private link.\nlet vars = {};\n// Messages that carry their own details (a status line, a service name). Only plain short text is passed on.\nif (t.vars && typeof t.vars === 'object') {\n  for (const [key, val] of Object.entries(t.vars)) if (typeof val === 'string') vars[key] = val.slice(0, 300);\n}\nif (t.kind === 'waitlist_offer') {\n  const tz = (t.business && t.business.timezone) || 'America/New_York';\n  const start = new Date(t.offer && t.offer.start);\n  if (isNaN(start.getTime())) return skip('offer_has_no_time');\n  vars = {\n    ...vars,\n    date: start.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', timeZone: tz }),\n    // the business's zone is named when the customer's own zone is known and different (audit row 37, COM-3)\n    time: start.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', timeZone: tz, ...(t.customer && t.customer.timezone && t.customer.timezone !== tz ? { timeZoneName: 'short' } : {}) }),\n    offer_line: typeof t.offer.line === 'string' ? t.offer.line : '',\n  };\n}\n\nreturn {\n  json: {\n    task_id: t.task_id,\n    business_id: t.business.id,\n    customer_id: t.customer.id,\n    template_key: k.key,\n    prepare: { p_business_id: t.business.id, p_customer_id: t.customer.id, p_template_key: k.key, p_vars: vars, p_purpose: k.purpose },\n    finish: null,\n  },\n};\n"
+        "jsCode": "// Zella Voice - Follow-up Texts: turn one claimed follow-up task into a \"prepare this text\" request.\n// Reactivation is marketing, so it needs the person's opt-in. The others follow up on something\n// the person asked for. Anything unknown is skipped with a visible reason, never dropped silently.\nconst t = $json;\n// The work envelope from zella_claim_followup_texts_enveloped (F-06, TEN-13): every finish carries the business and\n// the claim token, added by the Finish follow-up node. No envelope: an empty one, so the database refuses the finish.\nconst env = t.envelope && typeof t.envelope === 'object' ? { p_business_id: t.envelope.business_id ?? null, p_claim_token: t.envelope.claim_token ?? null } : {};\nconst skip = (reason) => ({ json: { task_id: t.task_id, envelope: env, finish: { rpc: 'zella_skip_followup_task', body: { p_task_id: t.task_id, p_reason: reason } } } });\n\nconst kinds = {\n  no_show_follow_up: { key: 'no_show_follow_up', purpose: 'transactional' },\n  post_appointment_follow_up: { key: 'post_appointment_follow_up', purpose: 'transactional' },\n  quote_follow_up: { key: 'quote_follow_up', purpose: 'transactional' },\n  lead_reactivation: { key: 'lead_reactivation', purpose: 'marketing' },\n  // \"You might also need\" (sql/zella_cross_sell.sql): marketing, so only to people who opted in.\n  cross_sell: { key: 'cross_sell', purpose: 'marketing' },\n  welcome_new_customer: { key: 'welcome_new_customer', purpose: 'transactional' },\n  feedback_request: { key: 'feedback_request', purpose: 'transactional' },\n  cancellation_confirmation: { key: 'cancellation_confirmation', purpose: 'transactional' },\n  record_status_update: { key: 'record_status_update', purpose: 'transactional' },\n  service_due: { key: 'service_due', purpose: 'transactional' },\n  no_response_follow_up: { key: 'no_response_follow_up', purpose: 'transactional' },\n  reschedule_confirmation: { key: 'reschedule_confirmation', purpose: 'transactional' },\n  booking_follow_up: { key: 'booking_follow_up', purpose: 'transactional' },\n  service_completed: { key: 'service_completed', purpose: 'transactional' },\n  lead_follow_up: { key: 'lead_follow_up', purpose: 'transactional' },\n  lead_final_follow_up: { key: 'lead_final_follow_up', purpose: 'transactional' },\n  // Replies to a customer's own text (C, R, HELP). The database queues these when the text arrives.\n  reply_confirmed: { key: 'reply_confirmed', purpose: 'transactional' },\n  reply_reschedule: { key: 'reply_reschedule', purpose: 'transactional' },\n  reply_help: { key: 'reply_help', purpose: 'transactional' },\n  reply_after_hours: { key: 'reply_after_hours', purpose: 'transactional' },\n  // A time freed by a cancellation, offered to the next person on the waitlist (with a private Book this time button).\n  waitlist_offer: { key: 'waitlist_offer', purpose: 'transactional' },\n};\n// A callback that ran out of tries leaves a text task behind. The message depends on why the callback existed.\nconst byReason = { missed_call: 'missed_call_follow_up', new_lead: 'lead_acknowledgement' };\nlet k = kinds[t.kind];\nif (t.kind === 'callback_sms') {\n  const key = byReason[t.callback_reason];\n  if (!key) return skip('unknown_callback_reason:' + String(t.callback_reason).slice(0, 30));\n  k = { key, purpose: 'transactional' };\n}\nif (t.channel !== 'sms') return skip('channel_not_supported_yet:' + t.channel);\nif (!k) return skip('unknown_followup_kind:' + t.kind);\n\n// Only the waitlist offer has details to fill in: the offered time and the private link.\nlet vars = {};\n// Messages that carry their own details (a status line, a service name). Only plain short text is passed on.\nif (t.vars && typeof t.vars === 'object') {\n  for (const [key, val] of Object.entries(t.vars)) if (typeof val === 'string') vars[key] = val.slice(0, 300);\n}\nif (t.kind === 'waitlist_offer') {\n  const tz = (t.business && t.business.timezone) || 'America/New_York';\n  const start = new Date(t.offer && t.offer.start);\n  if (isNaN(start.getTime())) return skip('offer_has_no_time');\n  vars = {\n    ...vars,\n    date: start.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', timeZone: tz }),\n    // the business's zone is named when the customer's own zone is known and different (audit row 37, COM-3)\n    time: start.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', timeZone: tz, ...(t.customer && t.customer.timezone && t.customer.timezone !== tz ? { timeZoneName: 'short' } : {}) }),\n    offer_line: typeof t.offer.line === 'string' ? t.offer.line : '',\n  };\n}\n\nreturn {\n  json: {\n    task_id: t.task_id,\n    envelope: env,\n    business_id: t.business.id,\n    customer_id: t.customer.id,\n    template_key: k.key,\n    prepare: { p_business_id: t.business.id, p_customer_id: t.customer.id, p_template_key: k.key, p_vars: vars, p_purpose: k.purpose },\n    finish: null,\n  },\n};\n"
       },
       "id": "ae2f98a0-99fe-4855-8311-26233e9c1364",
       "name": "Plan",
@@ -138,7 +138,7 @@
     {
       "parameters": {
         "mode": "runOnceForEachItem",
-        "jsCode": "// Zella Voice - Follow-up Texts: read the answer from \"prepare\" and decide what happens to this task.\nconst plan = $('Plan').item.json;\nconst status = Number($json.statusCode);\nconst b = $json.body && typeof $json.body === 'object' ? $json.body : {};\nconst skip = (reason) => ({ json: { task_id: plan.task_id, finish: { rpc: 'zella_skip_followup_task', body: { p_task_id: plan.task_id, p_reason: reason } } } });\nconst fail = (reason) => ({ json: { task_id: plan.task_id, finish: { rpc: 'zella_complete_followup_task', body: { p_task_id: plan.task_id, p_outcome: 'failed', p_notes: reason, p_retry_in_minutes: 15 } } } });\n\nif (!(status >= 200 && status < 300)) return fail('The database call zella_prepare_sms returned ' + status + '.');\nif (b.allowed !== true) return skip(String(b.reason || 'not_allowed').slice(0, 60));\nif (b.live === true && !b.from) return fail('sender_number_not_set');\n\nreturn {\n  json: {\n    task_id: plan.task_id,\n    live: b.live === true,\n    from: b.from || null,\n    to: b.to,\n    text: b.body,\n    finish: null,\n    log: {\n      p_business_id: plan.business_id,\n      p_customer_id: plan.customer_id,\n      p_to: b.to,\n      p_from: b.from || '',\n      p_body: b.body,\n      p_dedupe_key: 'task:' + plan.task_id,\n      p_status: b.live === true ? 'queued' : 'dry_run',\n      p_meta: { task_id: plan.task_id, template_id: b.template_id, template_version: b.template_version, dry_run: b.live !== true },\n    },\n  },\n};\n"
+        "jsCode": "// Zella Voice - Follow-up Texts: read the answer from \"prepare\" and decide what happens to this task.\nconst plan = $('Plan').item.json;\nconst status = Number($json.statusCode);\nconst b = $json.body && typeof $json.body === 'object' ? $json.body : {};\nconst skip = (reason) => ({ json: { task_id: plan.task_id, finish: { rpc: 'zella_skip_followup_task', body: { p_task_id: plan.task_id, p_reason: reason } } } });\nconst fail = (reason) => ({ json: { task_id: plan.task_id, finish: { rpc: 'zella_complete_followup_task', body: { p_task_id: plan.task_id, p_outcome: 'failed', p_notes: reason, p_retry_in_minutes: 15 } } } });\n\nif (!(status >= 200 && status < 300)) return fail('The database call zella_prepare_sms returned ' + status + '.');\nif (b.allowed !== true) return skip(String(b.reason || 'not_allowed').slice(0, 60));\nif (b.live === true && !b.from) return fail('sender_number_not_set');\n\n// what is logged and sent (sms-decide-result.js, shared with sms-decide.js)\nconst ids = { task_id: plan.task_id };\nconst dedupeKey = 'task:' + plan.task_id;\nreturn {\n  json: {\n    ...ids,\n    live: b.live === true,\n    from: b.from || null,\n    to: b.to,\n    text: b.body,\n    finish: null,\n    log: {\n      p_business_id: plan.business_id,\n      p_customer_id: plan.customer_id,\n      p_to: b.to,\n      p_from: b.from || '',\n      p_body: b.body,\n      p_dedupe_key: dedupeKey,\n      p_status: b.live === true ? 'queued' : 'dry_run',\n      // the work envelope's claim token (F-06, TEN-13) rides in this call only: the database checks it to hold or skip\n      // this claimed item at the dispatch boundary and removes it before anything is stored (owner ruling on #736)\n      p_meta: { ...ids, template_id: b.template_id, template_version: b.template_version, dry_run: b.live !== true,\n        ...(plan.envelope && plan.envelope.p_claim_token ? { claim_token: plan.envelope.p_claim_token } : {}) },\n    },\n  },\n};\n"
       },
       "id": "a26b9b74-779f-41b0-8b15-7fe84ca0f28e",
       "name": "Decide",
@@ -363,7 +363,7 @@
         "genericAuthType": "httpCustomAuth",
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={{ JSON.stringify($json.finish.body) }}",
+        "jsonBody": "={{ JSON.stringify(Object.assign({}, $json.finish.body, [\"zella_complete_followup_task\",\"zella_skip_followup_task\"].includes($json.finish.rpc) ? $('Plan').item.json.envelope : {})) }}",
         "options": {
           "response": {
             "response": {
@@ -389,6 +389,85 @@
           "name": "Zella Supabase service role"
         }
       }
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "// Zella Voice - every queue that has moved to the work envelope (SMS Sender, Email Sender, Follow-up Texts): read every\n// finish answer once the finishes ran (OBS-1, AUT-4). CLAIM_LOST (a stale, replayed or replaced claim; the database\n// changed nothing) is counted and stops there: no retry, no alert per item. A refused finish (TENANT_MISMATCH above all)\n// never stops the run: with executionOrder v1 this box runs once per branch that reaches Finish, so a throw here would\n// stop the branches still to come and leave their items claimed. Instead it hands one urgent platform alert to the next\n// step (AUT-9, OBS-2). Only error codes are named, never details (SEC-14, PRV-7).\nconst items = $input.all();\nconst counts = {};\nconst refused = [];\nfor (const item of items) {\n  const status = Number(item.json.statusCode);\n  const b = item.json.body;\n  if (status >= 200 && status < 300) {\n    const k = b === 'CLAIM_LOST' ? 'claim_lost'\n      : (typeof b === 'string' && /^[a-z_]{1,30}$/.test(b) ? b\n      : (b && typeof b === 'object' && 'requeued' in b ? (b.ok === true ? 'paced' : 'not_paced') : 'unknown'));   // zella_business_email_paced\n    counts[k] = (counts[k] || 0) + 1;\n    continue;\n  }\n  const m = b && typeof b === 'object' && typeof b.message === 'string' ? b.message.match(/^([A-Z][A-Z_]{2,40})(:|$)/) : null;\n  refused.push(m ? m[1] : 'database error ' + (status || 'no answer'));\n}\nconst codes = [...new Set(refused)];\nconst wf = 'Zella Voice - Follow-up Texts';\nconst alert = refused.length ? {\n  p_kind: 'workflow_failed',\n  p_title: 'Automation finish refused: ' + wf,\n  p_severity: 'urgent',\n  p_detail: 'The database refused ' + refused.length + ' of ' + items.length + ' finishes (' + codes.join(', ') + '). Nothing changed for those items. Check the work envelope.',\n  p_dedupe_key: wf + '|finish refused',\n  p_meta: { workflow: wf, refused: codes },\n} : null;\nreturn [{ json: { outcome: refused.length ? 'refused' : 'ok', finished: items.length, counts, refused: codes, alert } }];\n"
+      },
+      "id": "5c86c223-ab6b-4757-8297-f2748511f507",
+      "name": "Check finish",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3600,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "355bc7b0-dcb2-4005-801e-fc23c253d018",
+              "leftValue": "={{ !!$json.alert }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "3fb8f015-4454-4759-84e6-f805cd31db86",
+      "name": "Finish refused",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        3840,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://pffqxlumqhjdbzvvoszm.supabase.co/rest/v1/rpc/zella_platform_alert",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpCustomAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.alert) }}",
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "id": "f0b0e4fd-c393-4c09-813b-c54bb2e19c7c",
+      "name": "Raise refusal alert",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        4080,
+        100
+      ],
+      "credentials": {
+        "httpCustomAuth": {
+          "id": "",
+          "name": "Zella Supabase service role"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "onError": "continueRegularOutput"
     }
   ],
   "connections": {
@@ -566,6 +645,40 @@
           }
         ]
       ]
+    },
+    "Finish follow-up": {
+      "main": [
+        [
+          {
+            "node": "Check finish",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check finish": {
+      "main": [
+        [
+          {
+            "node": "Finish refused",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Finish refused": {
+      "main": [
+        [
+          {
+            "node": "Raise refusal alert",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        []
+      ]
     }
   },
   "active": false,
@@ -573,7 +686,10 @@
     "executionOrder": "v1",
     "executionTimeout": 300,
     "errorWorkflow": "4faaad69-b218-457c-86b2-974fd4ad915f",
-    "saveDataSuccessExecution": "none"
+    "saveDataSuccessExecution": "none",
+    "saveDataErrorExecution": "none",
+    "saveManualExecutions": false,
+    "saveExecutionProgress": false
   },
   "pinData": {},
   "meta": {
