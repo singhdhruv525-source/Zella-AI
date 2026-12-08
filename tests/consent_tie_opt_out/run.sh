@@ -12,7 +12,9 @@ export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-
 RID=$(printf '%s' "$$:$RANDOM:$(date +%s%N)" | md5sum | cut -c1-8)   # run-unique default names
 DB=${ZTEST_DB:-zcto_$RID}; DB2="${DB}_cw"
 . "$REPO/tests/lib/isolated_guard.sh"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB" || exit 1
-zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB2" || exit 1
+# every name this run derives from DB, checked before anything is built (CodeAnt on #728): a long ZTEST_DB whose
+# longest derived name passes the guard's limit is refused here, never part way through the suite
+for n in "$DB2" "${DB}_cm" "${DB}_fl" "${DB}_prod" "${DB}_ord" "${DB}_lk"; do zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$n" || exit 1; done
 P=(psql -X -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1)
 M="$REPO/sql/zella_consent_tie_opt_out.sql"; R="$REPO/sql/rollback/zella_consent_tie_opt_out_rollback.sql"
 MC="$REPO/sql/zella_consent_tie_callbacks.sql"; RC="$REPO/sql/rollback/zella_consent_tie_callbacks_rollback.sql"

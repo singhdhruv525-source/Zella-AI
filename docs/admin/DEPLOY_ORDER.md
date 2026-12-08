@@ -1524,7 +1524,9 @@ needs the owner's approval on its own, with a backup before and proof after (`NN
 
 ## A customer merge never undoes an opt-out (owner decision D-247, 6 Dec 2026)
 
-`sql/zella_merge_keeps_opt_out.sql` is built, not applied. It changes no row when applied; afterwards every merge keeps
+`sql/zella_merge_keeps_opt_out.sql` is built, not applied. When applied it changes no customer or consent row, but it
+fills the merge ledger (`zella_customer_merges`) with one row per earlier merge that still stands, read from the
+`customer.merged` audit records (CodeAnt on #728); afterwards every merge keeps
 an opt-out on either record as the kept record's latest state. It needs the owner's approval (`NN-4`), with a backup of
 the definitions of every function it edits before (its archive keeps them too) and proof after.
 
@@ -1582,8 +1584,12 @@ the definitions of every function it edits before (its archive keeps them too) a
    ledger merge of the record its `merge_of` names at exactly that time (else the opt-in counts normally); the merge
    always writes its own marker on the rows it moves.
    Before applying, the owner runs this read-only check on production (the backend specialist on #728; NN-8):
-   `select count(*) from public.customers where metadata ? 'merged_into' and status <> 'archived';` A record counted
-   there was merged away and later un-archived (by a member, through `update_customer`): this file never links it in
+   `select count(*) from public.customers c where c.status <> 'archived' and exists (select 1 from public.audit_logs a
+   where a.action = 'customer.merged' and a.entity_type = 'customer' and a.business_id = c.business_id
+   and a.new_data ->> 'merged_from' = c.id::text);` It counts records a merge dropped (their `customer.merged` audit
+   record names them) that are no longer archived. It never goes by `metadata.merged_into` alone, which a member can
+   also write (CodeAnt on #728). A record counted there was merged away and later un-archived (by a member, through
+   `update_customer`): this file never links it in
    the ledger (the backfill takes a merge only while its dropped record is still archived and names that very kept
    record), so writes for it stay on it. A count above 0 is reported to the owner before the deploy, with those ids.
    It creates triggers on customers (the voice path), so it and its rollback wait at most 2 seconds for any lock
