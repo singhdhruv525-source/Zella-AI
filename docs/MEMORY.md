@@ -570,12 +570,21 @@ most often needed:
 
 - **D-139, erasing a customer erases everything about them (owner, 5 Dec 2026):** when a customer asks to be deleted,
   everything about them is erased within 30 days (`PRV-5`), including what staff, callers, the AI and the system wrote.
-  Kept: the opt-out record (`contact_consents`, `NN-8`), a minimal "deletion done" record (`data_rights_requests`
+  Kept: the consent and opt-out records (`contact_consents` untouched, opt-ins included with their number, email and
+  evidence, `NN-8`; retention basis for counsel), a minimal "deletion done" record (`data_rights_requests`
   without the requester's name, contact or note; whether a law needs them is a question for counsel), and money records
   (amounts kept for taxes, descriptions and names removed). Built in `sql/zella_erase_customer_everything.sql`, stacked
   on #684, not applied. Review fixes (6 Dec 2026): it also clears call failure reasons, free text callback outcomes and
   callback attempt errors, locks the customer row first (a booking made during the erasure is erased too), and a
   fulfilled erasure request no longer takes a note. What it can't erase is listed in `docs/admin/DEPLOY_ORDER.md`.
+  Review fixes (8 Dec 2026, D-232): the erased customer row is marked (`metadata.erased`); a new message or Meta reply on
+  their conversation is refused (`CUSTOMER_ERASED`, trigger `zella_erased_customer_guard`); a Meta reply a worker
+  claimed before the erasure is cancelled, and the Meta Sender now takes its token per reply from
+  `zella_meta_send_token` (none for an erased customer's reply; the workflow change ships with the file); its report
+  (`zella_meta_record_send`) never queues such a reply again. The rollback refuses while any customer erased this way
+  exists (`ROLLBACK_BLOCKED`). Left open: a token handed out just before an erasure can still be used for that one send.
+  Lesson: under `set -u`, bash unsets a coprocess's `_PID` variable when it ends; keep the process id under a name of
+  your own (the inline name claim in `tests/erase_customer_everything/run.sh`, `claim_test.sh`).
 - **D-135, erasure clears the lost reason (owner, 5 Dec 2026):** erasing a customer (`PRV-5`) also clears
   `customers.lost_reason`, the free text staff write when a lead is marked lost (`zella_set_lead_stage`). Built in
   `sql/zella_erase_customer_lost_reason.sql`, stacked on PR #680, not applied. The same file makes `zella_set_lead_stage`

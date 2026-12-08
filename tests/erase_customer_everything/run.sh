@@ -4,7 +4,11 @@
 # on main's pending #215, #223, both). The flow (flow.sql) fails before this file (QA-3) and passes after it: nothing
 # about the target is left in any table the erasure covers, and every row of another customer and another business is
 # unchanged. The rollback restores zella_erase_customer and zella_fulfil_data_rights_request exactly (definition,
-# owner, grants) and drops the new function. race.sh books an appointment while the erasure runs (two sessions).
+# owner, grants) and drops the new functions and triggers. race.sh books an appointment while the erasure runs (two
+# sessions). late.sql (D-232) fails before the file and passes after: a late message or Meta reply on an erased
+# customer's conversation is refused. meta_race.sh: a Meta reply a worker claimed before the erasure gets no token after
+# it (the workflow's own call, synchronized on pg_locks). With customers erased, the rollback refuses (ROLLBACK_BLOCKED).
+# claim_test.sh: the run when its name claim session is lost.
 # Run-unique database and template names, claimed for the whole run; only what the run made is dropped, by its OID.
 set -uo pipefail
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -18,6 +22,9 @@ DB=${ZER_DB:-zer_erase_ev_$$_$RANDOM}; ZPG_TEMPLATE=${ZPG_TEMPLATE:-zer_erase_ev
 ZCLAIM_REPO=$REPO
 . "$ZCLAIM_REPO/tests/lib/isolated_guard.sh"
 ZCLAIM_READY=0; ZCLAIM_DB=""; ZCLAIM_TPL=""; ZCLAIM_TPL_NEW=0; ZCLAIM_DB_OID=""; ZCLAIM_TPL_OID=""; ZCLAIM_BACKEND=""; ZCLAIM_STATUS=""
+# the claim session's process id, kept under a name of our own: bash unsets a coprocess's own ZCLAIM_LK_PID once the
+# coprocess has ended, and under set -u reading it then stops the script, even inside its cleanup (CodeAnt on #686)
+ZCLAIM_SESSION_PID=""
 ZCLAIM_FAILS=""; ZCLAIM_ERR=/dev/null   # made by zclaim_init
 # the claims a session (pid) holds among the given quoted names: one row per name held, as tests/lib/build_live.sh checks
 zclaim_held_sql() { local pid=$1; shift; local IFS=,
@@ -25,7 +32,9 @@ zclaim_held_sql() { local pid=$1; shift; local IFS=,
     join pg_locks l on l.locktype = 'advisory' and l.granted and l.pid = $pid and l.objsubid = 1
      and l.classid = ((x.k >> 32) & 4294967295)::oid and l.objid = (x.k & 4294967295)::oid"; }
 zclaim_psql() { psql -X -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1 -d postgres "$@"; }
-zclaim_fail() { [ -z "$ZCLAIM_FAILS" ] || echo "$*" >> "$ZCLAIM_FAILS"; echo "FAIL $*"; }
+# to stderr: a failure found inside a call whose output is discarded (zclaim_build > /dev/null), or in the exit trap
+# that call's exit runs, is still shown
+zclaim_fail() { [ -z "$ZCLAIM_FAILS" ] || echo "$*" >> "$ZCLAIM_FAILS"; echo "FAIL $*" >&2; }
 zclaim_oid() { zclaim_psql -c "select oid from pg_database where datname = '$1'"; }   # fails when the lookup failed
 zclaim_ask() {   # one statement on the claim session; prints its one-line answer, or fails when the session didn't answer
   local got=""
@@ -33,7 +42,7 @@ zclaim_ask() {   # one statement on the claim session; prints its one-line answe
   read -r -t 10 got <&"${ZCLAIM_LK[0]}" 2> /dev/null || return 1
   printf '%s' "$got"; }
 zclaim_alive() {   # the claim session answers and still holds both names
-  [ -n "$ZCLAIM_BACKEND" ] && kill -0 "$ZCLAIM_LK_PID" 2> /dev/null || return 1
+  [ -n "$ZCLAIM_BACKEND" ] && [ -n "$ZCLAIM_SESSION_PID" ] && kill -0 "$ZCLAIM_SESSION_PID" 2> /dev/null || return 1
   [ "$(zclaim_ask "select count(*) from ($(zclaim_held_sql "pg_backend_pid()" "'$ZCLAIM_DB'" "'$ZCLAIM_TPL'")) h;")" = 2 ]
 }
 zclaim_check() {
@@ -53,7 +62,7 @@ zclaim_init() {   # database, template
   ZCLAIM_FAILS=$(mktemp); ZCLAIM_ERR=$(mktemp)
   trap zclaim_cleanup EXIT
   coproc ZCLAIM_LK { exec psql -X -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -d postgres 2> "$ZCLAIM_ERR"; }
-  ZCLAIM_LK_PID=$ZCLAIM_LK_PID
+  ZCLAIM_SESSION_PID=${ZCLAIM_LK_PID:-}   # read at once; it can already be gone if the coprocess ended
   ZCLAIM_BACKEND=$(zclaim_ask "select pg_backend_pid();") && [[ "$ZCLAIM_BACKEND" =~ ^[0-9]+$ ]] \
     || { ZCLAIM_BACKEND=""; echo "REFUSED: could not open the claim session to the test server ($ZPG_HOST port $ZPG_PORT): $(head -3 "$ZCLAIM_ERR")"; exit 1; }
   for n in "$ZCLAIM_DB" "$ZCLAIM_TPL"; do
@@ -97,7 +106,7 @@ zclaim_cleanup() {
     [ "$ZCLAIM_TPL_NEW" = 1 ] && zclaim_drop "$ZCLAIM_TPL" "$ZCLAIM_TPL_OID" "$alive"
   fi
   declare -F zclaim_on_exit > /dev/null && { zclaim_on_exit || zclaim_fail "the run's own cleanup failed"; }
-  kill "${ZCLAIM_LK_PID:-}" 2> /dev/null
+  [ -z "$ZCLAIM_SESSION_PID" ] || kill "$ZCLAIM_SESSION_PID" 2> /dev/null
   [ -n "$ZCLAIM_FAILS" ] && [ -s "$ZCLAIM_FAILS" ] && rc=1
   [ -n "$ZCLAIM_FAILS" ] && rm -f "$ZCLAIM_FAILS" "$ZCLAIM_ERR"
   exit "$rc"; }
@@ -111,18 +120,23 @@ ok() { pass=$((pass + 1)); echo "ok   $*"; }
 bad() { fail=$((fail + 1)); echo "FAIL $*"; }
 q() { "${P[@]}" -d "$DB" "$@"; }
 # a fingerprint that could not be read fails the run (never two empty reads compared as equal)
-snapshot() { q -c "select pg_get_functiondef(oid), proowner, proacl from pg_proc where oid in ('public.zella_erase_customer(uuid,uuid)'::regprocedure, 'public.zella_fulfil_data_rights_request(uuid,text)'::regprocedure) order by oid" \
+snapshot() { q -c "select pg_get_functiondef(oid), proowner, proacl from pg_proc where oid in ('public.zella_erase_customer(uuid,uuid)'::regprocedure, 'public.zella_fulfil_data_rights_request(uuid,text)'::regprocedure,
+                     'public.zella_meta_record_send(uuid,boolean,text,text,boolean,boolean)'::regprocedure) order by oid" \
   || zclaim_fail "the functions' fingerprint could not be read"; }
-helper() { q -c "select to_regprocedure('public.zella_erase_customer_records(uuid,uuid)') is not null"; }
+# any of the file's new objects present: the helper, the D-232 guard, its two triggers, the Meta send token
+helper() { q -c "select to_regprocedure('public.zella_erase_customer_records(uuid,uuid)') is not null or to_regprocedure('public.zella_conversation_erased(uuid)') is not null
+                   or to_regprocedure('public.zella_erased_customer_guard()') is not null or to_regprocedure('public.zella_meta_send_token(uuid)') is not null
+                   or exists (select 1 from pg_trigger where tgname = 'zella_erased_customer_guard')"; }
+LATE="$REPO/tests/erase_customer_everything/late.sql"
 fmd5() { q -c "select md5(pg_get_functiondef('public.zella_erase_customer(uuid,uuid)'::regprocedure))"; }
 
 # label, files applied first (main's pending versions, then PR #680's and #684's files), md5 expected after this file
 Q="sql/zella_erase_customer_qualification.sql sql/zella_erase_customer_lost_reason.sql"
 cases=(
-  "production|$Q                                                                                          |4c2171c8f9aeb3ed2d061b77330a9c4b"
-  "with #215|sql/zella_erase_customer_resolution_note.sql $Q                                               |d8df360673f0f71891abb644f8978822"
-  "with #223|sql/zella_customer_erasure_hold.sql $Q                                                        |b4583db643d9b12ffc44d8707043adcc"
-  "with #215 and #223|sql/zella_erase_customer_resolution_note.sql sql/zella_customer_erasure_hold.sql $Q   |defe88289f27f44721f2f5ab531d6d70"
+  "production|$Q                                                                                          |362cee7b72d23a4a4a094d8b3a4eb5bc"
+  "with #215|sql/zella_erase_customer_resolution_note.sql $Q                                               |60431401cbf06b4109a480359f58a202"
+  "with #223|sql/zella_customer_erasure_hold.sql $Q                                                        |01aa3a222348d4e00bb29e853151bb37"
+  "with #215 and #223|sql/zella_erase_customer_resolution_note.sql sql/zella_customer_erasure_hold.sql $Q   |90914265f389d48ccfe63932befee835"
 )
 for c in "${cases[@]}"; do
   IFS='|' read -r label pre want <<< "$c"; want=${want// /}
@@ -131,12 +145,18 @@ for c in "${cases[@]}"; do
   before=$(snapshot)
   out=$(q -f "$FLOW" 2>&1)
   [[ $? -ne 0 && "$out" == *'TEST_FAIL'* ]] && ok "$label: without the file the erasure leaves data behind" || bad "$label: flow before the file: $out"
+  out=$(q -f "$LATE" 2>&1)
+  [[ $? -ne 0 && "$out" == *'TEST_FAIL'* ]] && ok "$label: without the file a late message is written to an erased customer's conversation" || bad "$label: late writes before the file: $out"
   q -f "$MIG" > /dev/null && q -f "$MIG" > /dev/null && ok "$label: applies, and again" || bad "$label: apply"
   [ "$(fmd5)" = "$want" ] && ok "$label: new version $want" || bad "$label: md5 $(fmd5)"
   [ "$(q -c "select md5(pg_get_functiondef('public.zella_erase_customer_records(uuid,uuid)'::regprocedure))")" = c63e4a461987dc90c41edd5f0e09f75f ] && ok "$label: zella_erase_customer_records at c63e4a46" || bad "$label: helper md5"
   [ "$(q -c "select bool_or(has_function_privilege(r, 'public.zella_erase_customer_records(uuid,uuid)', 'execute')) from unnest(array['anon', 'authenticated', 'service_role']) r")" = f ] && ok "$label: nobody but its owner can call zella_erase_customer_records" || bad "$label: helper grants"
   [ "$(q -c "select md5(pg_get_functiondef('public.zella_fulfil_data_rights_request(uuid,text)'::regprocedure))")" = 1c641c8d8181871e4cbf6755f1c378c0 ] && ok "$label: zella_fulfil_data_rights_request at 1c641c8d" || bad "$label: fulfil md5"
   out=$(q -f "$FLOW" 2>&1) && ok "$label: nothing about the customer left in any covered table, other customer and other business untouched, wrong roles refused" || bad "$label: flow: $out"
+  out=$(q -f "$LATE" 2>&1) && ok "$label: a late message or Meta reply on the erased customer's conversation is refused (CUSTOMER_ERASED), another customer's still written" || bad "$label: late writes: $out"
+  [ "$(q -c "select md5(pg_get_functiondef('public.zella_meta_record_send(uuid,boolean,text,text,boolean,boolean)'::regprocedure))")" = 80c578ebe51f115fe37042140eaf88fc ] && ok "$label: zella_meta_record_send at 80c578eb" || bad "$label: record_send md5"
+  [ "$(q -c "select bool_or(has_function_privilege(r, 'public.zella_conversation_erased(uuid)', 'execute') or has_function_privilege(r, 'public.zella_erased_customer_guard()', 'execute')) from unnest(array['anon', 'authenticated', 'service_role']) r")|$(q -c "select has_function_privilege('anon', 'public.zella_meta_send_token(uuid)', 'execute') or has_function_privilege('authenticated', 'public.zella_meta_send_token(uuid)', 'execute')")|$(q -c "select has_function_privilege('service_role', 'public.zella_meta_send_token(uuid)', 'execute')")" = "f|f|t" ] \
+    && ok "$label: the guard helpers have no grants; the Meta send token is the server's only" || bad "$label: new grants"
   q -f "$RB" > /dev/null && q -f "$RB" > /dev/null && ok "$label: rolls back, and again" || bad "$label: rollback"
   [ "$(snapshot)" = "$before" ] && [ "$(helper)" = f ] && ok "$label: rollback restores definition, owner and grants exactly and drops the new function" || bad "$label: rollback drift"
   [ "$(q -c "select md5(pg_get_functiondef('public.zella_fulfil_data_rights_request(uuid,text)'::regprocedure))")" = ba75daeee40c586aa63d36f6a0ed57a6 ] && ok "$label: rollback restores production's zella_fulfil_data_rights_request" || bad "$label: fulfil rollback"
@@ -146,6 +166,12 @@ done
 # an appointment booked while the erasure runs is erased too: the erasure waits for it (race.sh)
 zclaim_build > /dev/null && for f in $Q; do q -f "$REPO/$f" > /dev/null; done && q -f "$MIG" > /dev/null || bad "build for the race"
 out=$(bash "$REPO/tests/erase_customer_everything/race.sh" "$DB" 2>&1); [ "$out" = RACE_OK ] && ok "an appointment booked during the erasure is erased too (the customer row is locked first)" || bad "race: $out"
+# a Meta reply a worker claimed before the erasure is never sent after it (meta_race.sh: the workflow's own call, waiting on the locks)
+out=$(bash "$REPO/tests/erase_customer_everything/meta_race.sh" "$DB" 2>&1); [ "$out" = META_RACE_OK ] && ok "a Meta reply claimed before the erasure gets no token after it and is cancelled, never queued again" || bad "meta race: $out"
+# customers were erased under the file: the rollback refuses (its guards keep late details out, D-232), nothing changes
+before=$(snapshot); n=$(q -c "select count(*) from public.customers where metadata ->> 'erased' = 'true'")
+out=$(q -f "$RB" 2>&1); [[ "$out" == *"ROLLBACK_BLOCKED: $n customer(s) were erased"* && "$n" -gt 0 && "$(snapshot)" == "$before" && "$(helper)" == t ]] \
+  && ok "with $n customer(s) erased under the file, the rollback refuses (ROLLBACK_BLOCKED, naming the count), nothing changes" || bad "rollback while erased: $out"
 
 # without PR #680's and #684's files first (production's version as it is), this file refuses and changes nothing
 zclaim_build > /dev/null || bad "build for the order check"
