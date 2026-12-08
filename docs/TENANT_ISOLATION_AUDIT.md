@@ -257,7 +257,7 @@ Deletion and export run as audited platform functions with a named permission (`
 
 | ID | Status | Group | Pull request |
 |---|---|---|---|
-| F-01 | fix in review | G1 | #710 (`claude/callback-call-tenant-fk`) |
+| F-01 | fix merged, not applied: #737 (merged 8 Dec 2026) rebuilt the fix (`sql/zella_callback_call_tenant_fk.sql`, first built in #710) on top of #725; it is not applied on production yet, so the proof still reports F-01 as a known failure | G1 | #737 (`claude/rebuild-callback-call-tenant-fk-725`); first built in #710 |
 | F-02 | fixed on production 7 Dec 2026: `sql/zella_callback_customer.sql` (#725, applied) makes `zella_create_callback` refuse another business's appointment (`TENANT_MISMATCH`); proof F-02 passes on the full sql/MANIFEST and is no longer a known failure | G3 (moved from G1: same parent key) | #725 (merged, applied) |
 | F-03 | fix in review | G2 | #711 (`claude/tenant-record-suggestion`) |
 | F-04, F-09, F-15, F-16 | fix being built | G3 | |
@@ -284,7 +284,7 @@ The three business suite (`TEN-15`) is `tests/tenant_isolation/suite.sh` (from #
 
 | Group | Findings | Can run in parallel with | Note |
 |---|---|---|---|
-| G1 Callback links | F-01 | all | PR #710. F-02 moved to G3. |
+| G1 Callback links | F-01 | all | PR #710, rebuilt in PR #737 (merged 8 Dec 2026, not applied). F-02 moved to G3. |
 | G2 Record suggestion | F-03 | all | Sev1, first. PR #711. |
 | G3 Server writer link checks | F-02, F-04, F-09, F-15, F-16 and the other unguarded writers of section 2 | G1, G2, G5, G6 | Same pattern as G1 per table. |
 | G4 Work envelope | F-06 | G1, G2, G3 | Needs a design note first (changes every worker's complete call). |
