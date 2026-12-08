@@ -10,7 +10,9 @@
 -- the file's guards keep late details for them out (D-232: a message or Meta reply on their conversation, a row linked
 -- to them, a claimed Meta reply sent after the erasure). Rolling back would put the unguarded writers back while those
 -- customers exist, so deleted personal data could come back. Roll forward instead. Chosen over leaving a fence in place:
--- a partial rollback would leave objects no file owns.
+-- a partial rollback would leave objects no file owns. The count includes customers erased before the file (production's
+-- erasure writes the same record), so this rollback may be unavailable from the day the file is applied: check the count
+-- read-only before deploying (docs/admin/DEPLOY_ORDER.md).
 -- LOCKS: every lock waits at most 2 seconds (AI-12); on a timeout nothing changes, run it again. The customers table is
 -- locked in exclusive mode first, for the whole (short) transaction: plain reads go on, but row locks on customers wait,
 -- among them the foreign key checks of writers that link a customer (calls on the voice path among them), so run it at
@@ -134,7 +136,7 @@ begin
     raise exception 'ROLLBACK_DRIFT: unexpected public.zella_customer_erased(uuid) definition';
   end if;
   if to_regprocedure('public.zella_erased_customer_link_guard()') is not null
-     and md5(pg_get_functiondef(to_regprocedure('public.zella_erased_customer_link_guard()'))) <> 'c6b9428fc5eaf003c89a36bcb80650e0' then
+     and md5(pg_get_functiondef(to_regprocedure('public.zella_erased_customer_link_guard()'))) <> '7785935bceb1a106b93a402a9d4a4f26' then
     raise exception 'ROLLBACK_DRIFT: unexpected public.zella_erased_customer_link_guard() definition';
   end if;
   if to_regprocedure('public.zella_erased_customer_guard()') is not null
@@ -182,10 +184,8 @@ end $$;
 set local client_min_messages = warning;
 drop trigger if exists zella_erased_customer_guard on public.conversation_messages;
 drop trigger if exists zella_erased_customer_guard on public.meta_outbox;
+-- the voice path's tables last (each drop keeps its table lock until the commit)
 drop trigger if exists zella_erased_customer_link_guard on public.appointments;
-drop trigger if exists zella_erased_customer_link_guard on public.call_messages;
-drop trigger if exists zella_erased_customer_link_guard on public.callbacks;
-drop trigger if exists zella_erased_customer_link_guard on public.calls;
 drop trigger if exists zella_erased_customer_link_guard on public.conversations;
 drop trigger if exists zella_erased_customer_link_guard on public.crm_records;
 drop trigger if exists zella_erased_customer_link_guard on public.crm_tasks;
@@ -204,6 +204,9 @@ drop trigger if exists zella_erased_customer_link_guard on public.recurring_plan
 drop trigger if exists zella_erased_customer_link_guard on public.sms_messages;
 drop trigger if exists zella_erased_customer_link_guard on public.spam_incidents;
 drop trigger if exists zella_erased_customer_link_guard on public.waitlist_entries;
+drop trigger if exists zella_erased_customer_link_guard on public.call_messages;
+drop trigger if exists zella_erased_customer_link_guard on public.callbacks;
+drop trigger if exists zella_erased_customer_link_guard on public.calls;
 drop function if exists public.zella_erased_customer_guard();
 drop function if exists public.zella_erased_customer_link_guard();
 drop function if exists public.zella_meta_send_token(uuid);

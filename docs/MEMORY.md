@@ -595,6 +595,13 @@ most often needed:
   `zella_receive_inbound_email` too: the two files' edits commute, the file accepts #728's versions, and the order
   chosen is #728 first. Lesson: a mark that guards erased data must live where only the server can write it; check the
   table's grants and policies before trusting a column as a fence.
+  Third review (8 Dec 2026): the link guard now returns at once for another business's customer, so the tenant check
+  answers as for a live customer (it used to say CUSTOMER_ERASED, telling another business that a customer was erased);
+  the voice path's tables get their triggers last (each keeps its lock to the commit); the rollback's count includes
+  customers erased before the file, so DEPLOY_ORDER gives a read-only count to run before deploying. Lock order is the
+  customer, then their rows; a writer that takes them the other way round can deadlock with an erasure (PostgreSQL ends
+  one, nothing half done is kept): #690 moves the voice-path writers to the customer first. The suites use main's
+  `tests/lib/name_claim.sh`.
   Lesson: under `set -u`, bash unsets a coprocess's `_PID` variable when it ends; keep the process id under a name of
   your own (the inline name claim in `tests/erase_customer_everything/run.sh`, `claim_test.sh`).
 - **D-135, erasure clears the lost reason (owner, 5 Dec 2026):** erasing a customer (`PRV-5`) also clears

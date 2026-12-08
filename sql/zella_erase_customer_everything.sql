@@ -35,7 +35,10 @@
 --      before its first write (found by review: it used to clear messages, calls, callbacks, appointments, tasks and
 --      requests before the lock). So every row that named the customer before is committed and erased too, and a row
 --      that names the customer while the erasure runs (an appointment booked, a call, message or task linked) waits for
---      it and is then refused: see 8.
+--      it and is then refused: see 8. Lock order: the customer, then their rows. A writer that locks one of the
+--      customer's rows first and the customer later can deadlock with an erasure (PostgreSQL then ends one of the two;
+--      nothing half done is kept). The voice-path writers that do this take the customer first
+--      (sql/zella_erase_customer_call_metadata.sql); any other such writer is a follow-up, never a data leak.
 --   6. Also cleared (found by review): calls.failure_reason becomes '[removed]' (the text can hold what the caller said;
 --      the marker keeps failed-call counts true), a callback outcome that is not one of the codes the database writes
 --      (a fixed list in the function) becomes '[removed]' (zella_stop_callbacks_for stores its p_reason there and
@@ -66,6 +69,10 @@
 --        sms_messages, spam_incidents and waitlist_entries. Not on contact_consents or email_unsubscribe_tokens (an
 --        opt-out is always recorded, NN-8) or data_rights_requests (the request record is kept, D-139). A row already
 --        linked keeps its link (an update that leaves customer_id as it is passes).
+--      The link guard returns at once for a customer of another business: the tenant checks (zz_tenant_links) answer
+--      that exactly as for a live customer, so another business never learns whether a customer was erased.
+--      Its triggers are made with the voice path's tables (call_messages, callbacks, calls) last, and the rollback drops
+--      them last too: each trigger keeps its table lock until the commit, so those tables are held only at the end.
 --      An inbound email that replies to an erased customer's conversation (zella_receive_inbound_email's In-Reply-To
 --      lookup) starts a new conversation, as a stranger's email does, instead of being refused whole (found by review:
 --      the webhook failed). One exact text change.
@@ -90,7 +97,7 @@
 -- (fdc05765913a274029e84f0498b9aa21 -> 80c578ebe51f115fe37042140eaf88fc) or this file's; zella_receive_inbound_email
 -- one of the four below or this file's; zella_conversation_erased (f5d1c21b3e06066ed30955662f81940b), zella_customer_erased
 -- (a26330aad53481e351ded44dd99ff0fb), zella_erased_customer_guard (1b73e0f517fa38103f6b362087017413), zella_erased_customer_link_guard
--- (c6b9428fc5eaf003c89a36bcb80650e0) and zella_meta_send_token (e3302a77e0cb66d5af86a45064a8c626) absent or this file's.
+-- (7785935bceb1a106b93a402a9d4a4f26) and zella_meta_send_token (e3302a77e0cb66d5af86a45064a8c626) absent or this file's.
 -- Otherwise VERSION_MISMATCH and nothing changes. zella_erase_customer:
 --   #684 on production's version            10a0c8c72a742121f30d39cdeede5c35 -> 739c8cb28ece4783e2048bf53dc67b2b
 --   #684 with #215                          2970037ddd43de9697b76db73e8f5d44 -> 68810614a965fd3270d863e66170431f
@@ -369,7 +376,7 @@ begin
     raise exception 'VERSION_MISMATCH: public.zella_customer_erased(uuid) exists with another definition';
   end if;
   if to_regprocedure('public.zella_erased_customer_link_guard()') is not null
-     and md5(pg_get_functiondef(to_regprocedure('public.zella_erased_customer_link_guard()'))) <> 'c6b9428fc5eaf003c89a36bcb80650e0' then
+     and md5(pg_get_functiondef(to_regprocedure('public.zella_erased_customer_link_guard()'))) <> '7785935bceb1a106b93a402a9d4a4f26' then
     raise exception 'VERSION_MISMATCH: public.zella_erased_customer_link_guard() exists with another definition';
   end if;
   if to_regprocedure('public.zella_receive_inbound_email(text,jsonb)') is null
@@ -465,6 +472,10 @@ as $function$
 begin
   if new.customer_id is null then return new; end if;
   if tg_op = 'UPDATE' and new.customer_id is not distinct from old.customer_id then return new; end if;
+  -- another business's customer: answered by the tenant checks (zz_tenant_links), exactly as for a live customer, so
+  -- whether another business's customer was erased is never told
+  if not exists (select 1 from public.customers x where x.id = new.customer_id
+                  and x.business_id = (to_jsonb(new) ->> 'business_id')::uuid) then return new; end if;
   if public.zella_customer_erased(new.customer_id) then raise exception 'CUSTOMER_ERASED'; end if;
   return new;
 end
@@ -567,18 +578,11 @@ create trigger zella_erased_customer_guard before insert on public.conversation_
 drop trigger if exists zella_erased_customer_guard on public.meta_outbox;
 create trigger zella_erased_customer_guard before insert on public.meta_outbox
   for each row execute function public.zella_erased_customer_guard();
--- every table whose customer_id links a customer the erasure clears (see 8 in the header)
+-- every table whose customer_id links a customer the erasure clears (see 8 in the header). The voice path's tables
+-- (call_messages, callbacks, calls) come last: CREATE TRIGGER keeps its lock on a table until the commit, so taking
+-- them last keeps calls and callbacks held only for the last moments of the file, not while the other tables wait
 drop trigger if exists zella_erased_customer_link_guard on public.appointments;
 create trigger zella_erased_customer_link_guard before insert or update of customer_id on public.appointments
-  for each row execute function public.zella_erased_customer_link_guard();
-drop trigger if exists zella_erased_customer_link_guard on public.call_messages;
-create trigger zella_erased_customer_link_guard before insert or update of customer_id on public.call_messages
-  for each row execute function public.zella_erased_customer_link_guard();
-drop trigger if exists zella_erased_customer_link_guard on public.callbacks;
-create trigger zella_erased_customer_link_guard before insert or update of customer_id on public.callbacks
-  for each row execute function public.zella_erased_customer_link_guard();
-drop trigger if exists zella_erased_customer_link_guard on public.calls;
-create trigger zella_erased_customer_link_guard before insert or update of customer_id on public.calls
   for each row execute function public.zella_erased_customer_link_guard();
 drop trigger if exists zella_erased_customer_link_guard on public.conversations;
 create trigger zella_erased_customer_link_guard before insert or update of customer_id on public.conversations
@@ -633,5 +637,14 @@ create trigger zella_erased_customer_link_guard before insert or update of custo
   for each row execute function public.zella_erased_customer_link_guard();
 drop trigger if exists zella_erased_customer_link_guard on public.waitlist_entries;
 create trigger zella_erased_customer_link_guard before insert or update of customer_id on public.waitlist_entries
+  for each row execute function public.zella_erased_customer_link_guard();
+drop trigger if exists zella_erased_customer_link_guard on public.call_messages;
+create trigger zella_erased_customer_link_guard before insert or update of customer_id on public.call_messages
+  for each row execute function public.zella_erased_customer_link_guard();
+drop trigger if exists zella_erased_customer_link_guard on public.callbacks;
+create trigger zella_erased_customer_link_guard before insert or update of customer_id on public.callbacks
+  for each row execute function public.zella_erased_customer_link_guard();
+drop trigger if exists zella_erased_customer_link_guard on public.calls;
+create trigger zella_erased_customer_link_guard before insert or update of customer_id on public.calls
   for each row execute function public.zella_erased_customer_link_guard();
 commit;

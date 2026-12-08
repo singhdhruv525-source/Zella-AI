@@ -760,7 +760,12 @@ Rollback: first put the Meta Sender workflow back (its "Get token" step on `zell
 drops `zella_erase_customer_records` and the D-232 guards). It refuses (`ROLLBACK_BLOCKED`, naming the count, nothing
 changed) while any erased customer exists (a `customer_erased` audit record): only step 5's guards keep their late
 details out, so roll forward instead. It locks `customers` in exclusive mode for its short transaction (at most 2
-seconds' wait): foreign key checks of writers that link a customer wait meanwhile, so run it at a quiet time. Then `sql/rollback/zella_erase_customer_lost_reason_rollback.sql` (it restores step 3's
+seconds' wait): foreign key checks of writers that link a customer wait meanwhile, so run it at a quiet time.
+The count includes customers erased before step 5 (production's erasure writes the same record), so the rollback may be
+unavailable from the day step 5 is applied. Before deploying, check it read-only:
+`select count(distinct entity_id) from public.audit_logs where entity_type = 'customer' and action = 'customer_erased';`
+More than 0 means the rollbacks of steps 5, 6 and 9 are refused from the start: deploy only if rolling forward is
+acceptable. Then `sql/rollback/zella_erase_customer_lost_reason_rollback.sql` (it restores step 3's
 version and production's `zella_set_lead_stage`), then
 `sql/rollback/zella_erase_customer_qualification_rollback.sql`, before any rollback of #223, #215 or
 `sql/zella_privacy_retention.sql`. It restores the function exactly, so erasures fail again; customers erased in
