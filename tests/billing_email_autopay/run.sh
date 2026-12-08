@@ -23,8 +23,22 @@ for n in "$ZT_DB" "$ZPG_TEMPLATE"; do
   [[ "$n" =~ ^[a-z0-9_]+$ ]] || { echo "REFUSED: database name $n (lower case letters, digits and _ only)"; exit 1; }
 done
 [ "$ZT_DB" != "$ZPG_TEMPLATE" ] || { echo "REFUSED: the target and the template must differ"; exit 1; }
+# The names are claimed before they are checked, and held for the whole run (CodeAnt on #687): a session advisory lock
+# per name, in one psql session kept open beside this run. A second run with the same ZT_DB (or the same new template)
+# refuses at once, so two runs can never both pass the "doesn't exist" check and then rebuild, and so drop, each
+# other's database. The session, and with it the lock, ends when this run does.
+coproc ZLK { exec "${PQ[@]}" 2> /dev/null; }
+ZLK_PID=$ZLK_PID
+zlock() {   # $1 a database name: t when this run now holds it, anything else when another run does
+  echo "select pg_try_advisory_lock(hashtextextended('zella_test_db:' || '$1', 0));" >&"${ZLK[1]}"
+  local got=""; read -r -t 10 got <&"${ZLK[0]}"; [ "$got" = t ]; }
+zlock "$ZT_DB" || { echo "REFUSED: another run is using the name $ZT_DB (set ZT_DB to a new name)"; exit 1; }
 [ -z "$(dboid "$ZT_DB")" ] || { echo "REFUSED: database $ZT_DB already exists; this run uses only a database it makes (set ZT_DB to a new name)"; exit 1; }
-declare -A ZOWN=(); ZTPL_NEW=0; [ -z "$(dboid "$ZPG_TEMPLATE")" ] && ZTPL_NEW=1
+declare -A ZOWN=(); ZTPL_NEW=0
+if [ -z "$(dboid "$ZPG_TEMPLATE")" ]; then
+  zlock "$ZPG_TEMPLATE" || { echo "REFUSED: another run is making the template $ZPG_TEMPLATE (set ZPG_TEMPLATE to a new name)"; exit 1; }
+  [ -z "$(dboid "$ZPG_TEMPLATE")" ] && ZTPL_NEW=1
+fi
 zdrop() {   # $1 a database this run made, $2 its OID as made ('' = not recorded: nothing is dropped)
   local o; o=$(dboid "$1") || { echo "cleanup: $1 could not be checked; it is kept" >&2; return 0; }
   [ -n "$o" ] || return 0
@@ -32,7 +46,7 @@ zdrop() {   # $1 a database this run made, $2 its OID as made ('' = not recorded
   if [ "$o" = "$2" ]; then "${PQ[@]}" -c "drop database \"$1\" with (force)" > /dev/null || echo "cleanup: could not drop $1" >&2
   else echo "cleanup: $1 is not the database this run made (OID $o, made $2); it is kept" >&2; fi
 }
-zcleanup() { rm -rf "$ZLOG"; zdrop "$ZT_DB" "${ZOWN[$ZT_DB]:-}"; [ "$ZTPL_NEW" = 1 ] && zdrop "$ZPG_TEMPLATE" "${ZOWN[$ZPG_TEMPLATE]:-}"; return 0; }
+zcleanup() { rm -rf "$ZLOG"; zdrop "$ZT_DB" "${ZOWN[$ZT_DB]:-}"; [ "$ZTPL_NEW" = 1 ] && zdrop "$ZPG_TEMPLATE" "${ZOWN[$ZPG_TEMPLATE]:-}"; kill "$ZLK_PID" 2> /dev/null; return 0; }
 trap zcleanup EXIT
 zella_after_build() {   # called by loc_build right after build_live made the database (and the template, when new)
   ZOWN[$ZT_DB]=$(dboid "$ZT_DB"); [ "$ZTPL_NEW" = 1 ] && ZOWN[$ZPG_TEMPLATE]=$(dboid "$ZPG_TEMPLATE"); return 0; }
