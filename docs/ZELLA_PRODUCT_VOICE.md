@@ -1,14 +1,14 @@
 # Zella Voice: product voice and microcopy conventions
 
-How Zella Voice talks inside the product: the business app (CRM, `/app`), the Zella admin dashboard (`/`) and the
+How Zella Voice talks inside the product: the business app (CRM, `/app`), the Zella Voice admin dashboard (`/`) and the
 public pages (reschedule, waitlist, status, unsubscribe). Marketing copy is out of scope.
 
 ## Voice
 
-Zella sounds like a calm, capable office manager who has done this for years:
+Zella Voice sounds like a calm, capable office manager who has done this for years:
 
 - **Clear before clever.** The shortest wording that is fully correct wins.
-- **Plain English.** "Text message", not "SMS payload". "Couldn't reach Zella", not "Network error".
+- **Plain English.** "Text message", not "SMS payload". "Couldn't reach Zella Voice", not "Network error".
 - **Honest about state.** Never say something happened unless the system knows it happened ("Sent" is not
   "Delivered"; "Queued" is not "Sent"; a retry is "queued", not "sent").
 - **Calm with problems.** Say what happened, what it means and what to do next. No blame, no alarm, no "Oops".
@@ -34,6 +34,8 @@ provider error codes).
 - **Sentence case** for navigation, page titles, section headings, buttons, tabs, filters, column headers, badges
   and labels: "Calls & messages", "Sending failed", "Retry sending", "Needs a person".
 - **Proper nouns keep their capitals:** Zella Voice, Google Calendar, Vapi, Telnyx, Resend, Stripe, ElevenLabs.
+- **The brand is always "Zella Voice" in full**, in running sentences too: "Couldn't reach Zella Voice", never
+  "Couldn't reach Zella", "Zella" alone or "Zella AI" (`NN-12`, `BRD-1`).
 - **Feature names:** "AI Receptionist" is the name of the module in navigation; in running text it is "your AI
   receptionist".
 - Acronyms stay in capitals inside labels: AI, SMS, CRM, ID, URL, MFA.
@@ -67,8 +69,8 @@ refused is reported as a refusal (`changed()` in `BusinessShared.jsx`), never as
 
 **Errors** answer three questions: what happened, whether anything was saved, what to do next.
 - Known server codes map to sentences (`CODES` in `BusinessShared.jsx`, `ERRORS` in `admin/adminOps.jsx`).
-- Network failures: "Couldn't reach Zella. Check your internet connection and try again."
-- An unknown code is never shown alone: "That didn't work (code X). Try again, or contact Zella support if it keeps
+- Network failures: "Couldn't reach Zella Voice. Check your internet connection and try again."
+- An unknown code is never shown alone: "That didn't work (code X). Try again, or contact Zella Voice support if it keeps
   happening."
 - Never show SQL, stack traces, provider credentials or internal IDs to business users.
 

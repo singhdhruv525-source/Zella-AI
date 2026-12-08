@@ -22,7 +22,10 @@
 -- Who can do what after it: only the server (service_role and security definer functions) runs both functions and
 -- reads the table; signed in people, business members included, and signed out callers can't (SEC-7). The table has
 -- row security on and no policies (TEN-2).
--- Dependencies: sql/zella_live_switches.sql and sql/zella_platform_approvers.sql (built, not applied: apply those first).
+-- Dependencies: sql/zella_live_switches.sql and sql/zella_platform_approvers.sql (built, not applied: apply those first),
+-- and production's one subscription row per business (subscriptions_business_id_key, UNIQUE (business_id), valid), which
+-- the check reads: the payment stop depends on that rule. The file refuses to install without it, but checks only then,
+-- so never drop that key while any payment stop part is applied.
 -- Version guard (DB-3): both functions absent or exactly this file's version, otherwise VERSION_MISMATCH and nothing
 -- changes. Nothing existing is replaced. Read committed only, under the zella_schema_change lock. Safe to run twice.
 -- Verify: tests/payment_stop/run.sh; select value from platform_settings where key = 'payment_stop_live'; (false).
@@ -46,6 +49,16 @@ begin
      or to_regclass('public.subscriptions') is null then
     raise exception 'VERSION_MISMATCH: apply sql/zella_live_switches.sql and sql/zella_platform_approvers.sql first';
   end if;
+  -- the check reads the business's one subscription row: production keeps one per business
+  -- (subscriptions_business_id_key, UNIQUE (business_id)). Without that unique key a business could hold several and
+  -- the check would read one of them at random, so the file refuses to install (CodeAnt on #671)
+  -- the index must be valid and ready: one left invalid by a failed concurrent build enforces nothing (tenant pass)
+  if not exists (select 1 from pg_index i where i.indrelid = 'public.subscriptions'::regclass and i.indisunique
+                   and i.indisvalid and i.indisready and i.indnkeyatts = 1 and i.indpred is null and i.indexprs is null
+                   and i.indkey[0] = (select a.attnum from pg_attribute a where a.attrelid = 'public.subscriptions'::regclass
+                                       and a.attname = 'business_id' and not a.attisdropped)) then
+    raise exception 'VERSION_MISMATCH: public.subscriptions must keep one row per business (UNIQUE (business_id))';
+  end if;
   for f in select key as sig, value #>> '{}' as want from jsonb_each(owned) loop
     if to_regprocedure(f.sig) is not null and md5(pg_get_functiondef(f.sig::regprocedure)) <> f.want then
       raise exception 'VERSION_MISMATCH: % exists and is not this file''s version', f.sig;
@@ -53,20 +66,60 @@ begin
   end loop;
 end $$;
 
--- 1. the switch, off; an existing value (the owners' choice) is never changed. On the first install (no catalog row
--- yet) any value already there, on or off, was not made by this file: the file stops, changing nothing, rather than
--- make an unapproved value an enforced stop or adopt a setting the rollback would then delete (CodeAnt on #671). A
--- re-run keeps the owners' value.
+-- 1. the switch, off; an existing value (the owners' choice) is never changed. A first install is told from a re-run by
+-- this file's own functions: absent means a first install, and then any catalog row or setting for payment_stop_live
+-- already there, on or off, was not made by this file. The file stops, changing nothing, rather than adopt an
+-- unapproved switch as on, or leave the rollback to delete a row or a setting this file didn't make (CodeAnt on
+-- #671). On a re-run (this file's functions installed, checked against the md5s above) a setting without its catalog
+-- row is refused too; otherwise the owners' value is kept.
 do $$ begin
-  if not exists (select 1 from public.live_switch_catalog where key = 'payment_stop_live')
-     and exists (select 1 from public.platform_settings where key = 'payment_stop_live') then
-    raise exception 'SWITCH_PRESET: payment_stop_live is already set before this file adds the switch; remove it first';
+  if (to_regprocedure('public.zella_payment_stop(uuid)') is null
+      and (exists (select 1 from public.live_switch_catalog where key = 'payment_stop_live')
+           or exists (select 1 from public.platform_settings where key = 'payment_stop_live')))
+     or (not exists (select 1 from public.live_switch_catalog where key = 'payment_stop_live')
+         and exists (select 1 from public.platform_settings where key = 'payment_stop_live')) then
+    raise exception 'SWITCH_PRESET: payment_stop_live is already listed or set before this file adds the switch; remove it first';
   end if;
 end $$;
 insert into public.live_switch_catalog (key, sort) values ('payment_stop_live', 190) on conflict (key) do nothing;
 insert into public.platform_settings (key, value) values ('payment_stop_live', 'false'::jsonb) on conflict (key) do nothing;
 
--- 3. the record (before the functions that write it)
+-- 3. the record (before the functions that write it). A payment_stop_events already there is this file's only when its
+-- whole definition (columns with type, not null and default; constraints; indexes; triggers, as one md5) and its
+-- security metadata (owner, grants, row security on and not forced, no policy, this file's comment; one md5) are this
+-- file's; any other table of that name is refused, never adopted (CodeAnt on
+-- #671), so its comment, row security and grants are never changed and the rollback never drops it.
+do $$
+declare t regclass := to_regclass('public.payment_stop_events'); v_shape text; v_sec text; v_path text := current_setting('search_path');
+begin
+  if t is not null then
+    perform set_config('search_path', 'public', true);   -- the definitions below print names the same way wherever it runs
+    select md5(string_agg(x, ',' order by x)) into v_shape from (
+      select a.attname || format_type(a.atttypid, a.atttypmod) || a.attnotnull || coalesce(pg_get_expr(d.adbin, d.adrelid), '') x
+        from pg_attribute a left join pg_attrdef d on d.adrelid = a.attrelid and d.adnum = a.attnum
+       where a.attrelid = t and a.attnum > 0 and not a.attisdropped
+      union all select pg_get_constraintdef(c.oid) from pg_constraint c where c.conrelid = t
+      union all select pg_get_indexdef(i.indexrelid) from pg_index i where i.indrelid = t
+      union all select g.tgname::text from pg_trigger g where g.tgrelid = t and not g.tgisinternal) s;
+    -- and its security metadata as one md5 too: owned by the role running this file, its grants to anyone but the owner
+    -- (read through aclexplode, so the owner's own privilege letters, which differ between Postgres 16 and 17, don't
+    -- count), row security and its force flag, policies and comment (CodeAnt on #671)
+    select md5((c.relowner = (select oid from pg_roles where rolname = current_user))::text || '|'
+               || coalesce((select string_agg(case when a.grantee = 0 then 'PUBLIC' else pg_get_userbyid(a.grantee) end || ':'
+                                              || a.privilege_type || ':' || a.is_grantable, ','
+                                              order by case when a.grantee = 0 then 'PUBLIC' else pg_get_userbyid(a.grantee) end, a.privilege_type)
+                              from aclexplode(c.relacl) a where a.grantee <> c.relowner), '') || '|' || c.relrowsecurity || '|' || c.relforcerowsecurity || '|'
+               || coalesce(obj_description(c.oid, 'pg_class'), '') || '|'
+               || coalesce((select string_agg(p.polname || p.polpermissive::text || p.polcmd::text || coalesce(pg_get_expr(p.polqual, p.polrelid), '')
+                                              || coalesce(pg_get_expr(p.polwithcheck, p.polrelid), ''), ',' order by p.polname)
+                              from pg_policy p where p.polrelid = c.oid), ''))
+      into v_sec from pg_class c where c.oid = t;
+    perform set_config('search_path', v_path, true);
+    if v_shape is distinct from '577b7cfcdcd19fecb560ff4e764e9bf5' or v_sec is distinct from '934792b99198f83e3ebd0f66d648d9c8' then
+      raise exception 'VERSION_MISMATCH: a different payment_stop_events already exists';
+    end if;
+  end if;
+end $$;
 create table if not exists public.payment_stop_events (
   business_id uuid primary key references public.businesses (id) on delete cascade,
   reason text not null check (reason in ('past_due', 'paused_nonpayment')),
@@ -77,8 +130,6 @@ create table if not exists public.payment_stop_events (
   last_at timestamptz not null default now(),
   ended_at timestamptz
 );
--- the stop being over is recorded, not left to look current (CodeAnt on #671): set by the first check after it ended
-alter table public.payment_stop_events add column if not exists ended_at timestamptz;
 comment on table public.payment_stop_events is
   'Zella Voice failed payment stop: one row per business for its latest stop; ended_at set by the first check after it ended (null while it lasts); dry_run while payment_stop_live is off (sql/zella_payment_stop.sql)';
 alter table public.payment_stop_events enable row level security;

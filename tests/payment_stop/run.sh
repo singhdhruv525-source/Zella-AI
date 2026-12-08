@@ -35,6 +35,20 @@ q "insert into auth.users (id, email, invited_at) values ('$MEM', 'member@aiphon
 [ "$(fns)" = 0 ] && [ "$(setting)" = none ] && ok "before: no switch, no check, nothing records a stop" || bad "before"
 [[ "$("${P[@]}" -c "set default_transaction_isolation = 'repeatable read'" -f "$F" 2>&1)" == *ISOLATION_REQUIRED* ]] && [ "$(fns)" = 0 ] \
   && ok "refuses to run at repeatable read, changing nothing" || bad "isolation"
+# CodeAnt on #671 (P1, 6 Dec, 1f9de13b): the check reads the business's one subscription; production holds one row per
+# business (subscriptions_business_id_key). A second subscription for the business is refused by the schema, and the
+# file refuses to install where that unique key is gone, so it never picks one of several at random
+[[ "$(q "insert into public.subscriptions (business_id, status) values ('$A', 'cancelled')" 2>&1)" == *subscriptions_business_id_key* ]] \
+  && ok "a business can't hold an old cancelled subscription beside its current one (one row per business)" || bad "second subscription accepted"
+q "alter table public.subscriptions drop constraint subscriptions_business_id_key" > /dev/null || bad "drop unique seed"
+[[ "$("${P[@]}" -f "$F" 2>&1)" == *VERSION_MISMATCH*subscriptions* ]] && [ "$(fns)" = 0 ] && [ "$(setting)" = none ] \
+  && ok "the file refuses to install where subscriptions no longer has one row per business, changing nothing" || bad "installed without the unique key: $(fns)"
+q "alter table public.subscriptions add constraint subscriptions_business_id_key unique (business_id)" > /dev/null || bad "unique put back"
+# tenant pass on #671: an invalid unique index (as a failed concurrent build leaves) enforces nothing and is refused too
+q "update pg_index set indisvalid = false where indexrelid = 'public.subscriptions_business_id_key'::regclass" > /dev/null || bad "invalid seed"
+[[ "$("${P[@]}" -f "$F" 2>&1)" == *VERSION_MISMATCH*subscriptions* ]] && [ "$(fns)" = 0 ] \
+  && ok "an invalid unique index on subscriptions is refused too" || bad "installed over an invalid unique index: $(fns)"
+q "update pg_index set indisvalid = true where indexrelid = 'public.subscriptions_business_id_key'::regclass" > /dev/null || bad "valid put back"
 # CodeAnt on #671 (P1): a payment_stop_live already set true before the switch exists (never approved by two owners)
 # stops the first install, changing nothing, instead of becoming an enforced stop
 q "insert into public.platform_settings (key, value) values ('payment_stop_live', 'true'::jsonb)" > /dev/null || bad "preset seed"
@@ -46,7 +60,44 @@ q "update public.platform_settings set value = 'false'::jsonb where key = 'payme
 [[ "$("${P[@]}" -f "$F" 2>&1)" == *SWITCH_PRESET* ]] && [ "$(fns)" = 0 ] && [ "$(setting)" = false ] \
   && [ "$(q "select count(*) from public.live_switch_catalog where key = 'payment_stop_live'")" = 0 ] \
   && ok "a payment_stop_live already false before the first install stops it too, changing nothing" || bad "preset false accepted: $(fns)"
+# CodeAnt on #671 (P1, 6 Dec): a catalog row already there before the first install (this file's functions absent) is
+# not this file's: refused, changing nothing, whether its setting is on or missing, so nothing adopts an unapproved
+# switch and the rollback never deletes a catalog row this file didn't make
+q "insert into public.platform_settings (key, value) values ('payment_stop_live', 'true'::jsonb) on conflict (key) do update set value = excluded.value;
+   insert into public.live_switch_catalog (key, sort) values ('payment_stop_live', 5)" > /dev/null || bad "catalog preset seed"
+[[ "$("${P[@]}" -f "$F" 2>&1)" == *SWITCH_PRESET* ]] && [ "$(fns)" = 0 ] && [ "$(setting)" = true ] \
+  && [ "$(q "select sort from public.live_switch_catalog where key = 'payment_stop_live'")" = 5 ] \
+  && ok "a catalog row and an on setting already there before the first install stop it, changing nothing" || bad "catalog preset (on) accepted: $(fns)"
 q "delete from public.platform_settings where key = 'payment_stop_live'" > /dev/null
+[[ "$("${P[@]}" -f "$F" 2>&1)" == *SWITCH_PRESET* ]] && [ "$(fns)" = 0 ] && [ "$(setting)" = none ] \
+  && ok "a catalog row alone already there before the first install stops it too, changing nothing" || bad "catalog preset (no setting) accepted: $(fns)"
+q "delete from public.live_switch_catalog where key = 'payment_stop_live'" > /dev/null
+q "delete from public.platform_settings where key = 'payment_stop_live'" > /dev/null
+# CodeAnt on #671 (P2, 6 Dec): a payment_stop_events table that isn't this file's whole definition is refused, never
+# adopted (its comment, row security and grants would be changed, and the rollback might drop it)
+q "create table public.payment_stop_events (business_id uuid primary key, note text)" > /dev/null || bad "foreign table seed"
+[[ "$("${P[@]}" -f "$F" 2>&1)" == *VERSION_MISMATCH*payment_stop_events* ]] && [ "$(fns)" = 0 ] && [ "$(setting)" = none ] \
+  && [ "$(q "select count(*) from information_schema.columns where table_schema = 'public' and table_name = 'payment_stop_events' and column_name = 'note'")" = 1 ] \
+  && ok "a different payment_stop_events already there is refused, changing nothing" || bad "foreign table adopted: $(fns)"
+q "drop table public.payment_stop_events" > /dev/null
+# CodeAnt on #671 (P2, 6 Dec, ad0b39b6): the same columns but different security metadata (a grant, a comment, forced
+# row security, a policy) is not this file's table either: refused, its grants and comment left as they were
+EV="create table public.payment_stop_events (business_id uuid primary key references public.businesses (id) on delete cascade,
+  reason text not null check (reason in ('past_due', 'paused_nonpayment')), stop_since timestamptz not null,
+  mode text not null check (mode in ('dry_run', 'stopped')), counts jsonb not null default '{}'::jsonb,
+  first_at timestamptz not null default now(), last_at timestamptz not null default now(), ended_at timestamptz);
+  alter table public.payment_stop_events enable row level security;
+  revoke all on table public.payment_stop_events from public, anon, authenticated, service_role;
+  grant select on table public.payment_stop_events to service_role"
+for extra in "grant select on table public.payment_stop_events to authenticated" \
+             "comment on table public.payment_stop_events is 'someone else''s table'" \
+             "alter table public.payment_stop_events force row level security" \
+             "create policy zpl2_read on public.payment_stop_events for select to service_role using (true)"; do
+  q "$EV; $extra" > /dev/null || bad "same shape seed: $extra"
+  [[ "$("${P[@]}" -f "$F" 2>&1)" == *VERSION_MISMATCH*payment_stop_events* ]] && [ "$(fns)" = 0 ] || bad "same shape, other security adopted: $extra"
+  q "drop table public.payment_stop_events" > /dev/null
+done
+[ "$(fns)" = 0 ] && ok "a table with this file's columns but another grant, comment, forced row security or policy is refused" || bad "security metadata"
 "${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(fns)" = 2 ] && ok "applies" || { bad "apply: $("${P[@]}" -f "$F" 2>&1 | grep -m1 ERROR)"; finish; exit 1; }
 M1=$(mds)
 "${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(mds)" = "$M1" ] && [ "$(q "select count(*) from public.live_switch_catalog where key = 'payment_stop_live'")" = 1 ] \
@@ -133,6 +184,34 @@ srv "select public.zella_live_switch_off('${U}1', 'payment_stop_live', null, 'OF
 "${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(mds)" = "$M1" ] && [ "$(setting)" = false ] && [ "$(q "select count(*) from public.payment_stop_events")" = 2 ] \
   && ok "applies again after the rollback, the records kept" || bad "reapply"
 q "delete from public.payment_stop_events" > /dev/null
+# CodeAnt on #671 (P2, 6 Dec, f25e8503): a record written while the rollback runs (not yet committed when it looks) is
+# never dropped with the table: the rollback locks the table before deciding it is empty, waits, and then keeps it
+( "${P[@]}" -c "begin" -c "insert into public.payment_stop_events (business_id, reason, stop_since, mode) values ('$A', 'past_due', now(), 'dry_run')" \
+    -c "select pg_sleep(3)" -c "commit" > /dev/null 2>&1 ) &
+HOLD=$!
+for i in 1 2 3 4 5 6 7 8 9 10; do
+  [ "$(q "select count(*) from pg_stat_activity where datname = current_database() and query like '%pg_sleep(3)%' and pid <> pg_backend_pid()")" = 1 ] && break
+  sleep 0.2
+done
+"${P[@]}" -f "$RB" > /dev/null 2>&1
+wait $HOLD
+[ "$(fns)" = 0 ] && [ "$(q "select count(*) from public.payment_stop_events" 2>&1)" = 1 ] \
+  && ok "a record written while the rollback runs is kept: the rollback locks the table before deciding it is empty" || bad "record dropped with the table: $(q "select to_regclass('public.payment_stop_events')")"
+"${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(fns)" = 2 ] || bad "reapply after the race"
+q "delete from public.payment_stop_events" > /dev/null
+# CodeAnt on #671 (P2, 6 Dec, ad0b39b6): an empty table whose grants changed is kept too
+q "grant select on table public.payment_stop_events to authenticated" > /dev/null
+"${P[@]}" -f "$RB" > /dev/null 2>&1 && [ "$(fns)" = 0 ] && [ "$(q "select to_regclass('public.payment_stop_events') is not null")" = t ] \
+  && ok "rollback keeps an empty table whose grants are no longer this file's" || bad "rb dropped a regranted table"
+q "revoke select on table public.payment_stop_events from authenticated" > /dev/null
+"${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(fns)" = 2 ] || bad "reapply after regrant"
+# CodeAnt on #671 (P2, 6 Dec): an empty table that is no longer this file's definition is kept, never dropped
+q "alter table public.payment_stop_events add column zpl2_extra text" > /dev/null
+"${P[@]}" -f "$RB" > /dev/null 2>&1 && [ "$(fns)" = 0 ] && [ "$(q "select to_regclass('public.payment_stop_events') is not null")" = t ] \
+  && ok "rollback keeps an empty table that isn't this file's definition (it never drops what it didn't make)" || bad "rb dropped a changed table"
+[[ "$("${P[@]}" -f "$F" 2>&1)" == *VERSION_MISMATCH*payment_stop_events* ]] && [ "$(fns)" = 0 ] && ok "and applying over it is refused" || bad "changed table adopted"
+q "alter table public.payment_stop_events drop column zpl2_extra" > /dev/null
+"${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(fns)" = 2 ] || bad "reapply over own table"
 "${P[@]}" -f "$RB" > /dev/null 2>&1 && [ "$(q "select to_regclass('public.payment_stop_events') is null")" = t ] && ok "rollback with no records drops the table too" || bad "rb empty"
 "${P[@]}" -f "$F" > /dev/null 2>&1 || bad "reapply 2"
 q "do \$\$ begin execute replace(pg_get_functiondef('public.zella_payment_stop(uuid)'::regprocedure), 'begin', 'begin  '); end \$\$" > /dev/null
