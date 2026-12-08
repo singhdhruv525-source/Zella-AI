@@ -1205,7 +1205,7 @@ This number was never given to a decision. _(Not used; none)_
 
 ### D-232
 
-**Late details for an erased customer are thrown away.** Late details for a customer who has already been erased (from late writers such as a provider report arriving after the erasure) are thrown away automatically; nothing about that customer comes back. The owner chose this. Refines D-139. _(6 Dec 2026; Decided; rules: PRV-5, NN-11; [#686](https://github.com/singhdhruv525-source/Zella-AI/pull/686) (open), [#690](https://github.com/singhdhruv525-source/Zella-AI/pull/690) (open), [#696](https://github.com/singhdhruv525-source/Zella-AI/pull/696) (open), [#698](https://github.com/singhdhruv525-source/Zella-AI/pull/698) (open))_
+**Late details for an erased customer are thrown away.** Late details for a customer who has already been erased (from late writers such as a provider report arriving after the erasure) are thrown away automatically; nothing about that customer comes back. The owner chose this. Refines D-139. How it is built (#690): a call that was not yet linked to anyone and whose report arrives while the customer is being erased is kept as an unknown caller's call: its transcript, summary, recording and number stay on the call, but it is never linked to the erased customer, and no callback, lead or last-contact time is made for them. The owner may choose to drop those details too. _(6 Dec 2026; Decided; rules: PRV-5, NN-11; [#686](https://github.com/singhdhruv525-source/Zella-AI/pull/686) (open), [#690](https://github.com/singhdhruv525-source/Zella-AI/pull/690) (open), [#696](https://github.com/singhdhruv525-source/Zella-AI/pull/696) (open), [#698](https://github.com/singhdhruv525-source/Zella-AI/pull/698) (open))_
 
 ### D-233
 
