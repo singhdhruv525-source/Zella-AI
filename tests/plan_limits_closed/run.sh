@@ -68,8 +68,13 @@ hold() { # table, lock mode: a holder session keeps it in an open transaction un
     kill -0 $HP 2> /dev/null || return 1
   done; return 1; }
 HW=""; HP=""; HF=""
-# safe when hold failed part way (CodeAnt nitpick on 96709d79): under set -u an unset HW used to abort the suite
-unhold() { if [ -n "${HW:-}" ]; then echo "commit;" >&"$HW"; exec {HW}>&-; fi
+# safe when hold failed part way (CodeAnt nitpick on 96709d79): under set -u an unset HW used to abort the suite.
+# A holder that has died gets nothing (reviewer P3 on #288): a write to a fifo nobody reads raises SIGPIPE, which would
+# end the suite (exit 141) before its cleanup. Written only while the holder runs, and from a subshell, so a holder that
+# dies between the check and the write ends only that subshell (tests/plan_limits_closed/unhold_test.sh)
+unhold() { if [ -n "${HW:-}" ]; then
+    if [ -n "${HP:-}" ] && kill -0 "$HP" 2> /dev/null; then ( echo "commit;" >&"$HW" ) 2> /dev/null; fi
+    exec {HW}>&-; fi
   [ -z "${HP:-}" ] || wait "$HP" 2> /dev/null; [ -z "${HF:-}" ] || rm -f "$HF"; HW=""; HP=""; HF=""; }
 lockrun() { # file: "<milliseconds>|<its first ERROR line>|<t once seen waiting on a lock>"
   local o t0 t1 p w=f i; o=$(mktemp); t0=$(date +%s%N)
