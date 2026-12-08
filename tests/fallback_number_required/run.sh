@@ -10,9 +10,10 @@
 # only); a business in setup and a non-default receptionist are not checked; the DEPLOY_ORDER verify query lists live
 # businesses with no valid number; rollback, twice, applies again; drift refused both ways; settings moved onto a live
 # default receptionist while another session registers their number as a Zella Voice number wait and are refused.
-# Cleanup drops a database only by the OID this run recorded, in one step (tests/fallback_number_required/
-# cleanup_test.sh): a database dropped and made again under the name meanwhile is never dropped; a drop that fails
-# fails the run.
+# Cleanup drops a database only by the OID this run recorded, in one step (tests/fallback_number_required/zdrop.sh,
+# checked by cleanup_test.sh): a database dropped and made again under the name meanwhile is never dropped, and fails the
+# run; a drop that fails fails the run; and nothing is dropped, and the run fails, once the session holding the run's
+# name claims has ended.
 # Isolated server only (tests/lib/aiphone_fixtures.sh); never production (QA-1). Made up data only.
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"; ZSFX=${ZSFX:-$$_$RANDOM}; DB=${DB:-zr12_fallback_$ZSFX}
 [[ "$ZSFX" =~ ^[a-z0-9_]+$ ]] || { echo "REFUSED: ZSFX $ZSFX (lower case letters, digits and _ only)"; exit 1; }
@@ -42,6 +43,9 @@ ZLKERR=$(mktemp)
 coproc ZLK { exec "${PQ[@]}" 2> "$ZLKERR"; }
 ZLK_PID=$ZLK_PID
 trap 'kill "$ZLK_PID" 2> /dev/null; rm -f "$ZLKERR"' EXIT   # until the full cleanup below
+ZLK_BACKEND=""
+{ echo "select pg_backend_pid();" >&"${ZLK[1]}"; } 2> /dev/null; read -r -t 10 ZLK_BACKEND <&"${ZLK[0]}" 2> /dev/null
+[[ "$ZLK_BACKEND" =~ ^[0-9]+$ ]] || { echo "REFUSED: could not open the lock session to the test server ($ZPG_HOST port $ZPG_PORT): $(head -3 "$ZLKERR")"; exit 1; }
 zlock() {   # $1 a database name: 0 when this run now holds it; 1 when another run does; 2 when the server did not answer
   local got=""
   { echo "select pg_try_advisory_lock(hashtextextended('zella_test_db:' || '$1', 0));" >&"${ZLK[1]}"; } 2> /dev/null
@@ -61,34 +65,25 @@ TPL_NEW=0; lookup "$ZPG_TEMPLATE" have; [ -z "$have" ] && TPL_NEW=1
 # claimed, never these
 export ZELLA_NAME_CLAIMED="$DB $ZPG_TEMPLATE"
 OWN_OID=""; TPL_OID=""
-# $1 a database this run made, $2 its OID as made ('' = not recorded: nothing is dropped). The OID check and the drop are
-# one step (CodeAnt on #681: a database dropped and made again under the name between a separate check and the drop
-# would be dropped instead). In one transaction the database is renamed to a name only this run uses (with its OID in
-# it) and its OID checked; the rename holds the database's lock until commit, and another OID rolls the rename back, so
-# that database is kept. Only the renamed one is then dropped; its sessions are ended by OID first, and a template is
-# unmarked. A database of this run's left behind (no answer, or the drop failed) returns 1, and fails the run.
-zdrop() {
-  local o tmp="zdrop_${2}_$ZSFX" out try
-  o=$(dboid "$1") || { echo "FAIL cleanup: $1 could not be checked; drop it by this exact name if this run made it"; return 1; }
-  [ -n "$o" ] || return 0
-  [ -n "$2" ] || { echo "cleanup: $1 has no recorded OID from this run; it is kept" >&2; return 0; }
-  for try in 1 2 3 4 5; do
-    "${PQ[@]}" -c "select pg_terminate_backend(pid) from pg_stat_activity where datid = $2 and pid <> pg_backend_pid()" > /dev/null 2>&1
-    out=$("${PQ[@]}" -c "do \$z\$ begin
-        execute format('alter database %I rename to %I', '$1', '$tmp');
-        if (select oid from pg_database where datname = '$tmp') is distinct from $2 then raise exception 'ZDROP_NOT_OURS'; end if;
-        execute format('alter database %I is_template false', '$tmp');
-      end \$z\$" 2>&1) && break
-    [[ "$out" == *ZDROP_NOT_OURS* ]] && { echo "cleanup: $1 is not the database this run made (made $2); it is kept" >&2; return 0; }
-    [[ "$out" == *"does not exist"* ]] && [ -z "$(dboid "$1")" ] && return 0   # gone meanwhile
-    out="rename: $out"
-  done
-  [[ "$out" == rename:* ]] && { echo "FAIL cleanup: could not drop $1 (made by this run, OID $2): ${out#rename: }"; return 1; }
-  "${PQ[@]}" -c "drop database \"$tmp\" with (force)" > /dev/null 2>&1
-  [ "$("${PQ[@]}" -c "select count(*) from pg_database where oid = $2")" = 0 ] \
-    || { echo "FAIL cleanup: could not drop $1 (made by this run, OID $2, now named $tmp); drop it by that name"; return 1; }
+# zdrop: the OID check and the drop are one step (rename, check, drop); a database left behind, or one under the name
+# that isn't this run's, returns 1 and fails the run (CodeAnt on #681). Shared with cleanup_test.sh.
+. "$REPO/tests/fallback_number_required/zdrop.sh"
+# the claim session is still running and still holds both names (CodeAnt on #681): checked before anything is dropped,
+# so a run whose claim has ended (another run may now own the names) drops nothing. Its backend is recorded when it
+# opens; the look is a separate session, so a session that has stopped answering is seen too
+zalive() {
+  kill -0 "$ZLK_PID" 2> /dev/null || return 1
+  [ "$("${PQ[@]}" -c "/* zalive */ select count(*) from (values ('$DB'), ('$ZPG_TEMPLATE')) v(n)
+      cross join lateral (select hashtextextended('zella_test_db:' || v.n, 0) k) x
+      join pg_locks l on l.locktype = 'advisory' and l.granted and l.pid = $ZLK_BACKEND and l.objsubid = 1
+       and l.classid = ((x.k >> 32) & 4294967295)::oid and l.objid = (x.k & 4294967295)::oid" 2> /dev/null)" = 2 ]
 }
+ZDEAD_SAID=0
 dropall() { local r=0
+  if ! zalive; then
+    [ "$ZDEAD_SAID" = 1 ] || echo "FAIL cleanup: the session holding this run's name claims has ended, so nothing is dropped; kept, drop by hand if this run made them: $DB (OID ${OWN_OID:-not recorded})$([ "$TPL_NEW" = 1 ] && echo ", $ZPG_TEMPLATE (OID ${TPL_OID:-not recorded})")"
+    ZDEAD_SAID=1; return 1
+  fi
   # a build that failed after making the database or the template exited before the fixtures' hook: the names are
   # this run's (claimed, and absent when it started), so what is under them now is recorded (CodeAnt on #283)
   [ -n "$OWN_OID" ] || [ "${BUILT:-0}" = 1 ] || zella_after_build
