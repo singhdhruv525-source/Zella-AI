@@ -832,7 +832,10 @@ Each step needs its own approval (`NN-4`); none turns `number_orders_enabled` on
 
 Rollback: the previous web build, the previous edge function, then
 `sql/rollback/zella_number_order_requests_off_rollback.sql` (before `zella_number_order_approvers_rollback.sql`).
-Requests recorded while ordering was off stay as orders waiting for an owner; nothing is bought.
+Requests recorded while ordering was off stay as orders waiting for an owner; nothing is bought. The rollback runs an
+archived function only when it is exactly the paired original (its stored md5 and the md5 of its text): a missing
+archive row stops it with `ROLLBACK_ARCHIVE_MISSING`, any other text with `ROLLBACK_DRIFT`. Its line in
+`docs/admin/deploy-order.txt` is after `zella_number_order_approvers`.
 
 ## Offer code attempts (CodeRabbit finding, PR #219; 4 Dec 2026)
 

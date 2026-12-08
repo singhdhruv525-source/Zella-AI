@@ -206,3 +206,4 @@ zella_brand_name_full
 zella_offer_code_attempts   # #261 (SEC-12): needs only production's zella_offer_check_code and zella_offer_claim, which no pending file replaces
 zella_money_dates
 zella_checkout_never_sent   # D-121 (#604): needs only billing_checkouts and billing_outbox (applied); last, so its new holds table changes no earlier file's table checks
+zella_number_order_requests_off   # #401 (#169 R1, owner A1 and A4): after zella_number_order_approvers, whose zella_number_order_claim it changes (md5 a1a43457...); zella_number_order_request is production's; zella_business_addons accepts either version
