@@ -13,6 +13,12 @@
 --     (zella_business_month, sql/zella_usage_month.sql, owner decision T5; that file's line is kept as it is).
 --   zella_phone_capacity_trg: also runs when business_id changes (an active number moved to another business is counted
 --     there). Refusal codes are unchanged (TEAM_LIMIT_REACHED, PHONE_NUMBER_LIMIT_REACHED).
+--   zella_phone_capacity_trg and zella_team_capacity_trg (production's 3cfa845d, archived first) take a per-business
+--     transaction advisory lock (zella_plan_numbers|<business>, zella_plan_seats|<business>) before they count, so two
+--     adds at the same moment can't both take the last seat or number (CodeAnt on #288); the count runs after the lock,
+--     in its own statement, so it sees an add that committed meanwhile (read committed, as every caller runs). One lock
+--     each, taken last in the insert; nothing else takes these locks, so they can't deadlock. Neither table is on the
+--     voice path (AI-12).
 --   zella_plan_limit_state(business) (new, read only; a member of that business or an admin with billing.view): what is
 --     enforced, so screens never show a number that isn't: { status: plan | shared_plan | no_plan, plan_version,
 --     team_seats: { limit, used }, phone_numbers: { limit, used }, languages: { limit, allowed } }. With no_plan, the
@@ -39,7 +45,8 @@ do $$
 declare s text; d text;
   known constant jsonb := '{
     "public.zella_entitlement_allows(uuid,text,numeric)": ["07da4511fcc637e856e9ba3ac1835937", "a205b26bbf20bd19a315aa75773114dc"],
-    "public.zella_phone_capacity_trg()": ["af9b2976f9d865cc43f84f71df349d81", "67edf31ddc3fba7f23bdd8e32aca42bd"],
+    "public.zella_phone_capacity_trg()": ["af9b2976f9d865cc43f84f71df349d81", "f68cdceb46e3e92ee5dbe2f63d95f133"],
+    "public.zella_team_capacity_trg()": ["3cfa845dc9e75f1bc7ad6dd6b30dfe03", "1cbbd21fe24280aa25df38fabbe59f95"],
     "public.zella_language_plan_info(uuid)": ["c5efd6a0c146d9a95355cea3338ddd1e", "7307826cf5a789171541815e319d73b8"],
     "public.zella_language_allowance(uuid)": ["9af7cabc1b5d46c9bee041f89d718732", "6a61958954a932bd61eb0bc506a804bf"],
     "public.zella_business_language_plan(uuid)": ["199aa9a1b62fb2ef519e04e1b6547ac4", "4eb32357c9ce4356d05fb8b7174c8921"]
@@ -100,9 +107,31 @@ create or replace function public.zella_phone_capacity_trg()
 as $function$
 begin
   -- also when an active number is moved to another business: it is counted there /* zella_plan_limits_closed */
-  if new.status = 'active' and (tg_op = 'INSERT' or old.status is distinct from 'active' or old.business_id is distinct from new.business_id)
-     and not public.zella_entitlement_allows(new.business_id, 'phone_numbers', 1) then
-    raise exception 'PHONE_NUMBER_LIMIT_REACHED';
+  if new.status = 'active' and (tg_op = 'INSERT' or old.status is distinct from 'active' or old.business_id is distinct from new.business_id) then
+    -- one add at a time per business (CodeAnt on #288): two adds at the same moment can't both see the last number free.
+    -- The count below runs after this lock, in its own statement, so it sees an add that committed while this waited
+    perform pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('zella_plan_numbers|' || new.business_id::text, 0));
+    if not public.zella_entitlement_allows(new.business_id, 'phone_numbers', 1) then
+      raise exception 'PHONE_NUMBER_LIMIT_REACHED';
+    end if;
+  end if;
+  return new;
+end $function$;
+
+create or replace function public.zella_team_capacity_trg()
+ returns trigger
+ language plpgsql
+ security definer
+ set search_path to 'public'
+as $function$
+begin
+  if new.role <> 'owner' then
+    -- one invitation at a time per business (CodeAnt on #288) /* zella_plan_limits_closed */: two at the same moment
+    -- can't both see the last seat free. The count below runs after this lock, so it sees one that committed meanwhile
+    perform pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('zella_plan_seats|' || new.business_id::text, 0));
+    if not public.zella_entitlement_allows(new.business_id, 'team_members', 1) then
+      raise exception 'TEAM_LIMIT_REACHED';
+    end if;
   end if;
   return new;
 end $function$;
@@ -197,7 +226,8 @@ create trigger zella_phone_capacity_trg before insert or update of status, busin
 do $$
 declare s text; known constant jsonb := '{
     "public.zella_entitlement_allows(uuid,text,numeric)": "a205b26bbf20bd19a315aa75773114dc",
-    "public.zella_phone_capacity_trg()": "67edf31ddc3fba7f23bdd8e32aca42bd",
+    "public.zella_phone_capacity_trg()": "f68cdceb46e3e92ee5dbe2f63d95f133",
+    "public.zella_team_capacity_trg()": "1cbbd21fe24280aa25df38fabbe59f95",
     "public.zella_language_plan_info(uuid)": "7307826cf5a789171541815e319d73b8",
     "public.zella_language_allowance(uuid)": "6a61958954a932bd61eb0bc506a804bf",
     "public.zella_business_language_plan(uuid)": "4eb32357c9ce4356d05fb8b7174c8921",

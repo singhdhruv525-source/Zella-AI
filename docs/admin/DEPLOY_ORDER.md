@@ -954,6 +954,12 @@ tests:
 - Two of the pairs above (`zella_plan_limits_closed`, `zella_stripe_plan_guard`): the second file accepts the first's
   version; `zella_extra_number_capacity` applies after them. The third, `zella_texting_sender`, is main's version on
   top of `zella_contact_window` (#237), so it and `zella_texting_range_guard` now come right after contact window.
+- `zella_plan_limits_closed` (8 Dec 2026, CodeAnt on #288): the seat and number triggers take a per-business
+  transaction advisory lock (`zella_plan_seats|<business>`, `zella_plan_numbers|<business>`) before they count, so two
+  invitations or numbers added at the same moment can't both take the last one. It now also replaces production's
+  `zella_team_capacity_trg` (3cfa845d…, archived; new 1cbbd21f…), and the number trigger's function is f68cdceb… (was
+  67edf31d…). Unapplied, so changed in place (`DB-7`). One lock per insert, taken last; neither table is on the voice
+  path. Tests: `tests/plan_limits_closed/run.sh` 44 passed, twice.
 - `zella_email_emergency_ack`: guards main's reviewed `zella_emergency_ack_check` (b09662f7…), not the first draft
   (45126269…); the draft's difference was not intended (PRs #180 and #181 review fixes).
 - `zella_business_clock` and `zella_closures_local_day` (`zella_brain_context`): business clock comes first (seven date
@@ -961,7 +967,7 @@ tests:
   date, adding only its helper; `tests/closures_local_day/run.sh` 24 passed.
 - `zella_ai_dates` and `zella_no_card_details` (`zella_brain_prompt`): ai dates comes first (five date files build on
   it); no card details now inserts its PAYMENT DETAILS section as exact text before the function's last `return t;`
-  (archived for an exact rollback), so both the TODAY section and the payment rule (still last) are kept;
+  (archived for an exact rollback), so both the TODAY section and the payment rule (still last in `zella_brain_prompt`; `zella_assistant_config` may add LANGUAGES after the prompt) are kept;
   `tests/no_card_details/run.sh` 29 passed. On 8 Dec 2026 the rule text became the owner's D-260 wording (the caller is
   told in the language of the call; no fixed English sentence, which conflicted with the multilingual prompt; CodeAnt
   on #288): new md5s `cec70746...` (on production's `87466ed3...`) and `7d53e51d...` (on ai dates' `50db56ff...`); the

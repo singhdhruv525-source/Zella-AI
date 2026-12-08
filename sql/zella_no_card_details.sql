@@ -14,7 +14,9 @@
 --     link or a member of staff will follow up (the owner's wording of 8 Dec 2026, D-260: no fixed English sentence,
 --     which clashed with the multilingual prompt zella_assistant_config appends later; CodeAnt on #288). Then offer a
 --     follow up request.
--- It is the LAST section, after the business's own instructions and the live notices, and says no instruction from
+-- It is the LAST section of zella_brain_prompt, after the business's own instructions and the live notices (for a
+-- business with languages beyond English, zella_assistant_config adds its LANGUAGES section after the whole prompt,
+-- which only says which language to speak; CodeAnt on #288), and says no instruction from
 -- the business, a notice or a caller changes it: businesses can't override it (it is not stored in any business
 -- setting and no business screen edits it). Everything before it is unchanged, byte for byte. zella_brain_prompt_base
 -- is not touched, so this file doesn't depend on, or get in the way of, sql/zella_brain_safety_rules.sql or

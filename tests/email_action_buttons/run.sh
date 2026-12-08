@@ -114,8 +114,16 @@ fi
 # the rollback takes the schema change lock and checks zella_prepare_email under it (CodeAnt on #288): started while
 # another file holds the lock and changes the function (as sql/zella_live_switches.sql does), it waits, then refuses
 # (ROLLBACK_DRIFT) and the other file's version stays, never overwritten by a version read before the lock
-cur=$(md5of "$PREP")
-{ "${P[@]}" -d "$DB" > /dev/null 2>&1 <<SQL
+# Each step waits on the real lock state, never on timing (CodeAnt on #288, the pattern of #722): the holder is seen
+# holding the schema change lock, then the rollback is seen waiting for it (a lock not granted, in pg_locks), each in
+# this database under this run's own application names; either not seen within 10 s fails the check
+cur=$(md5of "$PREP"); LAPP="zeab_${RID}"
+lockseen() { # application name, granted (t or f): t once that session holds (t) or waits for (f) a lock, here
+  local i; for i in $(seq 1 100); do
+    [ "$(q "select pg_stat_clear_snapshot(); select count(*) > 0 from pg_locks l join pg_stat_activity a on a.pid = l.pid
+           where a.datname = current_database() and a.application_name = '$1' and l.locktype = 'advisory' and l.granted = $2" | tail -1)" = t ] && { echo t; return; }
+    sleep 0.1; done; echo f; }
+{ PGAPPNAME="${LAPP}_hold" "${P[@]}" -d "$DB" > /dev/null 2>&1 <<SQL
 begin;
 select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
 do \$x\$ begin execute replace(pg_get_functiondef('$PREP'::regprocedure), 'AS \$function\$', 'AS \$function\$ '); end \$x\$;
@@ -123,13 +131,15 @@ select pg_sleep(3);
 commit;
 SQL
 } & hold=$!
-sleep 1
-out=$("$REPO/sql/rollback/run.sh" "$RB" -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d "$DB" -q 2>&1); wait $hold
+held=$(lockseen "${LAPP}_hold" true)
+RBO=$(mktemp); ( PGAPPNAME="${LAPP}_rb" "$REPO/sql/rollback/run.sh" "$RB" -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d "$DB" -q > "$RBO" 2>&1 ) & rbp=$!
+waited=$(lockseen "${LAPP}_rb" false)
+wait $rbp; wait $hold; out=$(cat "$RBO"); rm -f "$RBO"
 changed=$(md5of "$PREP")
 q "do \$x\$ begin execute replace(pg_get_functiondef('$PREP'::regprocedure), 'AS \$function\$ ', 'AS \$function\$'); end \$x\$" > /dev/null
-[[ "$out" == *ROLLBACK_DRIFT* ]] && [ "$changed" != "$cur" ] && [ "$changed" != "$SEND" ] && [ "$(md5of "$PREP")" = "$cur" ] \
-  && ok "a rollback started while another file holds the schema change lock waits, sees the changed zella_prepare_email and refuses; the other version stays" \
-  || bad "rollback race: [$(grep -m1 -E 'ERROR|ROLLBACK' <<< "$out")] cur $cur changed $changed"
+[ "$held" = t ] && [ "$waited" = t ] && [[ "$out" == *ROLLBACK_DRIFT* ]] && [ "$changed" != "$cur" ] && [ "$changed" != "$SEND" ] && [ "$(md5of "$PREP")" = "$cur" ] \
+  && ok "a rollback started while another file holds the schema change lock waits (seen in pg_locks), sees the changed zella_prepare_email and refuses; the other version stays" \
+  || bad "rollback race: holder held the lock $held, rollback waited $waited, [$(grep -m1 -E 'ERROR|ROLLBACK' <<< "$out")] cur $cur changed $changed"
 
 # the rollback
 for i in 1 2; do out=$("$REPO/sql/rollback/run.sh" "$RB" -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d "$DB" -q 2>&1) || bad "rollback (run $i): $out"; done

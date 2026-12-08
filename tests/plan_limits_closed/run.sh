@@ -19,7 +19,7 @@ q() { "${P[@]}" -c "$1"; }
 e() { "${P[@]}" -c "$1" 2>&1 | sed -E 's/^ERROR: +([A-Za-z_]+).*/\1/' | grep -v '^\(DETAIL\|HINT\|CONTEXT\|LINE\|PL/\)' | grep . | head -1; }
 fails=0; ok() { echo "PASS $*"; }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }
 F="$REPO/sql/zella_plan_limits_closed.sql"; RB="$REPO/sql/rollback/zella_plan_limits_closed_rollback.sql"
-SIGS="'public.zella_entitlement_allows(uuid,text,numeric)','public.zella_phone_capacity_trg()','public.zella_language_plan_info(uuid)','public.zella_language_allowance(uuid)','public.zella_business_language_plan(uuid)'"
+SIGS="'public.zella_entitlement_allows(uuid,text,numeric)','public.zella_phone_capacity_trg()','public.zella_team_capacity_trg()','public.zella_language_plan_info(uuid)','public.zella_language_allowance(uuid)','public.zella_business_language_plan(uuid)'"
 fp() { q "select md5(string_agg(md5(pg_get_functiondef(s::regprocedure)), ',' order by s)) || ':' || (select pg_get_triggerdef(oid) from pg_trigger where tgname = 'zella_phone_capacity_trg') || ':' || (to_regprocedure('public.zella_plan_limit_state(uuid)') is not null) from unnest(array[$SIGS]) s"; }
 PROD=$(fp)
 out=$("${P[@]}" -f "$F" 2>&1); [[ "$out" == *VERSION_MISMATCH*zella_usage_month* ]] && [ "$(fp)" = "$PROD" ] \
@@ -35,7 +35,7 @@ NEW=$(fp)
   && ok "the usage shown (zella_plan_limit_state) counts the same month as the limit enforced: the business's own (zella_business_month; CodeAnt on #288)" \
   || bad "zella_plan_limit_state and zella_entitlement_allows count different months"
 "${P[@]}" -f "$F" > /dev/null && [ "$(fp)" = "$NEW" ] && ok "applies again (no change)" || bad "second apply"
-"${P[@]}" -f "$RB" > /dev/null && [ "$(fp)" = "$ORIG" ] && ok "rollback restores the five functions and the trigger exactly, and drops the new read" || bad "rollback: $(fp)"
+"${P[@]}" -f "$RB" > /dev/null && [ "$(fp)" = "$ORIG" ] && ok "rollback restores the six functions and the trigger exactly, and drops the new read" || bad "rollback: $(fp)"
 "${P[@]}" -f "$RB" > /dev/null && [ "$(fp)" = "$ORIG" ] && ok "rollback runs twice" || bad "second rollback"
 [ "$(q "select count(*) from public.zella_function_archive where migration = 'zella_plan_limits_closed'")" = 0 ] && ok "rollback clears its archive rows" || bad "archive left"
 "${P[@]}" -f "$F" > /dev/null && [ "$(fp)" = "$NEW" ] && ok "applies again after the rollback" || bad "re-apply"
@@ -67,6 +67,39 @@ q "insert into public.business_members (business_id, user_id, role, status) valu
 [ "$(inv "$BC" staff s5)" = ok ] && ok "cross-tenant: C (5 seats, 4 members) isn't counted with A's members" || bad "C invite: $(inv "$BC" staff s5)"
 [ "$(inv "$BD" staff s6)" = ok ] && ok "seats: a shared plan subscription keeps its shared plan's limit" || bad "D invite: $(inv "$BD" staff s6)"
 [ "$(inv "$BX" staff s7)" = ok ] && ok "seats: a shared plan without a seats value sets no limit (as before)" || bad "X invite: $(inv "$BX" staff s7)"
+
+# ---- concurrent adds (CodeAnt on #288): two adds at the same moment for the last seat or number. The first holds its
+# insert open (pg_sleep) while the second arrives; the second must wait for it (seen waiting on a lock in pg_locks,
+# never on timing) and then be refused, so the business never ends above its saved plan's limit
+RID="zplc_$$_$RANDOM"
+waiting() { # application_name: t once that session waits on a lock it was not granted, in this database
+  local i; for i in $(seq 1 100); do
+    [ "$(q "select pg_stat_clear_snapshot(); select count(*) > 0 from pg_locks l join pg_stat_activity a on a.pid = l.pid
+           where not l.granted and a.datname = current_database() and a.application_name = '$1'" | tail -1)" = t ] && { echo t; return; }
+    sleep 0.1; done; echo f; }
+sleeping() { # application_name: t once that session is in pg_sleep, in this database
+  local i; for i in $(seq 1 100); do
+    [ "$(q "select pg_stat_clear_snapshot(); select count(*) > 0 from pg_stat_activity where datname = current_database() and application_name = '$1' and query like '%pg_sleep%'" | tail -1)" = t ] && { echo t; return; }
+    sleep 0.1; done; echo f; }
+race() { # label, first statement, second statement, refusal code, count query, limit
+  local o1 o2 w s; o1=$(mktemp); o2=$(mktemp)
+  PGAPPNAME="${RID}_$1_a" "${P[@]}" -c "begin" -c "$2" -c "select pg_sleep(4)" -c "commit" > "$o1" 2>&1 & local p1=$!
+  s=$(sleeping "${RID}_$1_a")
+  PGAPPNAME="${RID}_$1_b" "${P[@]}" -c "$3" > "$o2" 2>&1 & local p2=$!
+  w=$(waiting "${RID}_$1_b"); wait $p1; wait $p2
+  local got; got=$(sed -nE 's/^.*ERROR: +([A-Z_]+).*/\1/p' "$o2" | head -1); rm -f "$o1" "$o2"
+  [ "$s" = t ] && [ "$w" = t ] && [ "$got" = "$4" ] && [ "$(q "$5")" -le "$6" ] \
+    && ok "$1: two adds at the same moment for the last one: the second waits for the first (seen in pg_locks) and is refused ($4); $(q "$5") of $6 used" \
+    || bad "$1 race: first in its insert $s, second waited $w, second got [${got:-ok}], used $(q "$5") of $6"
+}
+BR=$(mk 'Limits Race'); plan "$BR" 2 1 "'en'"
+q "insert into public.business_members (business_id, user_id, role, status) values ('$BR','${U}7','owner','active')" > /dev/null
+race seats "insert into public.business_invitations (business_id, email, owner_name, invited_by, role) values ('$BR', 'r1@limits.test', 'Fake Person', '${U}1', 'staff')" \
+     "insert into public.business_invitations (business_id, email, owner_name, invited_by, role) values ('$BR', 'r2@limits.test', 'Fake Person', '${U}1', 'staff')" \
+     TEAM_LIMIT_REACHED "select (public.zella_usage_counts('$BR', m.month_start, m.month_end) ->> 'team_members') from public.zella_business_month('$BR', now()) m" 2
+race numbers "insert into public.business_phone_numbers (business_id, e164, status) values ('$BR', '+15555550181', 'active')" \
+     "insert into public.business_phone_numbers (business_id, e164, status) values ('$BR', '+15555550182', 'active')" \
+     PHONE_NUMBER_LIMIT_REACHED "select count(*) from public.business_phone_numbers where business_id = '$BR' and status = 'active'" 1
 
 # ---- phone numbers
 num() { e "insert into public.business_phone_numbers (business_id, e164, status) values ('$1', '$2', '$3') returning 'ok'"; }
