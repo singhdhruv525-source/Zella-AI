@@ -142,6 +142,16 @@ begin
      or exists (select 1 from public.meta_events e join before_rows b on b.id = e.id where b.who = 'target' and e.status = 'pending') then
     raise exception 'TEST_FAIL: a pending alert or event about the erased customer would still be sent or processed';
   end if;
+  -- a worker that still held a rejected event reports a passing failure after the erasure: the event stays rejected and
+  -- is never put back for another claim (zella_complete_event acts only on an event still processing; CodeAnt on #696)
+  if exists (select 1 from public.automation_events e join before_rows b on b.id = e.id
+              where b.who = 'target' and b.tied and e.status = 'rejected'
+                and public.zella_complete_event(e.id, false, 'rate_limited', 'try again') is distinct from 'ignored')
+     or exists (select 1 from public.automation_events e join before_rows b on b.id = e.id
+                 where b.who = 'target' and b.tied and e.status in ('received', 'processing'))
+     or not exists (select 1 from public.automation_events e join before_rows b on b.id = e.id where b.who = 'target' and e.status = 'rejected') then
+    raise exception 'TEST_FAIL: a late completion put a rejected event about the erased customer back for another claim';
+  end if;
   if not exists (select 1 from public.automation_events e join before_rows b on b.id = e.id where b.who = 'target' and b.tied
                    and e.payload ->> 'customer_id' = target::text and e.payload ->> 'status' = '[removed]' and e.payload ->> 'text' = '[removed]') then
     raise exception 'TEST_FAIL: the event lost its ids or kept its words';
