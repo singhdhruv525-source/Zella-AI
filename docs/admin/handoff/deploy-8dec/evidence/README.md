@@ -38,9 +38,15 @@ functions and every privilege on new public tables; the isolated copy the cards 
 Card 08's three functions are `{postgres=X,service_role=X}` (the card expected postgres only), and card 09's
 `auto_reload_cap_overrides` gives `service_role` `arwdDxtm` (the file grants select only). No tenant exposure: the
 service role is already the server's full-access role. Follow-up: `sql/zella_service_role_default_grants.sql` (#744, its own
-pull request and approval).
+pull request and approval). Until #744 is applied, those grants stay: `service_role` can still write
+`auto_reload_cap_overrides` directly, bypassing the setter only a Zella Voice owner may use (`zella_admin_set_auto_reload_cap_max`) and its
+audit, and call card 08's three functions directly. No code does today (no edge function, worker or page names the
+table; it is written only by that setter); #744 revokes exactly these grants (CodeAnt on #745, card 09).
 
-Card 07's "What changes" says a refusal is kept for investigation. That needs callers: on production nothing records into it yet: its only callers are the pending work envelope files (`zella_envelope_reminders`, `zella_envelope_followup_texts`), and no edge function or workflow posts to `zella_record_tenant_mismatch`. The card is kept as written (the record of what was approved); the living documents say this (CodeAnt on #745).
+Card 07's "What changes" says a refusal is kept for investigation. That needs callers: on production nothing records into it yet: its only callers are the pending work envelope files (`zella_envelope_reminders`, `zella_envelope_followup_texts`), and no edge function or workflow posts to `zella_record_tenant_mismatch`. The card is kept as written (the record of what was approved); the living documents say this (CodeAnt on #745). It also says
+Zella Voice security staff read the record: today only `service_role` may read `tenant_mismatches` (select), and no
+admin screen or read function shows it, so staff can read it only through the database until an admin read is built
+(CodeAnt nitpick on #745, card 07).
 
 ## Not recorded here
 
