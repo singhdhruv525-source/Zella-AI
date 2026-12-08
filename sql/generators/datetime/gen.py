@@ -193,6 +193,28 @@ def edit(text, edits, sig):
     return text
 
 
+def lock_block(kind, spec):
+    """read committed, then the zella_schema_change lock, right after begin (docs/admin/DEPLOY_ORDER.md, "One schema
+    change at a time"; sql/rollback/validate.py --lock), then, for a file that locks a table the voice and call path
+    uses (spec.LOCK_TIMEOUT_TABLES), at most 2 seconds of waiting for any lock (AI-12, REL-1)"""
+    what = 'file' if kind == 'apply' else 'rollback'
+    out = ['-- one schema change at a time (docs/admin/DEPLOY_ORDER.md, "One schema change at a time")',
+           'do $$ begin',
+           "  if current_setting('transaction_isolation') <> 'read committed' then",
+           f"    raise exception 'ISOLATION_REQUIRED: run this {what} at read committed, not %', current_setting('transaction_isolation');",
+           '  end if;',
+           'end $$;',
+           "select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));"]
+    names = getattr(spec, 'LOCK_TIMEOUT_TABLES', [])
+    if names:
+        t = names[0] if len(names) == 1 else ', '.join(names[:-1]) + ' and ' + names[-1]
+        verb, it = ('carries', 'it') if len(names) == 1 else ('carry', 'them')
+        out += [f'-- {t} {verb} the voice and call path: wait at most 2 seconds for a lock on {it}, then stop, changing',
+                '-- nothing (AI-12, REL-1); run it again at a quiet moment',
+                "set local lock_timeout = '2s';"]
+    return '\n'.join(out)
+
+
 def body(d):
     return d if d.endswith(';') else d + ';'
 
@@ -258,7 +280,7 @@ begin
   end if;
 end $$;
 """
-    parts = [spec.HEADER.strip('\n'), 'begin;', '', guard, spec.ADDED.strip('\n'), '']
+    parts = [spec.HEADER.strip('\n'), 'begin;', lock_block('apply', spec), '', guard, spec.ADDED.strip('\n'), '']
     for s, _ in spec.REPLACED:
         parts += [f'-- ---- replaced: public.{s.split("public.", 1)[-1]}', body(afters[s]), '']
     parts += [spec.AFTER.strip('\n'), '', 'commit;', '']
@@ -303,7 +325,7 @@ begin
   end if;
 end $$;
 """ if spec.REPLACED or spec.ADDED_SIGS else ''
-    rparts = [spec.ROLLBACK_HEADER.strip('\n'), 'begin;', '', spec.ROLLBACK_FIRST.strip('\n'), rguard]
+    rparts = [spec.ROLLBACK_HEADER.strip('\n'), 'begin;', lock_block('rollback', spec), '', spec.ROLLBACK_FIRST.strip('\n'), rguard]
     for s, _ in spec.REPLACED:
         rparts += [f'-- ---- restored: public.{s.split("public.", 1)[-1]}', body(befores[s]), '']
     rparts += [spec.ROLLBACK.strip('\n'), '', 'commit;', '']

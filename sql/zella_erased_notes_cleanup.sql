@@ -62,6 +62,13 @@
 -- Rules: PRV-4, PRV-5, PRV-7, TEN-1, TEN-5, TEN-6, SEC-5, SEC-6, SEC-7, SEC-9, SEC-18, DB-1 to DB-4, DB-8, DB-12, DB-13,
 -- NN-4, NN-10.
 begin;
+-- one schema change at a time (docs/admin/DEPLOY_ORDER.md, "One schema change at a time")
+do $$ begin
+  if current_setting('transaction_isolation') <> 'read committed' then
+    raise exception 'ISOLATION_REQUIRED: run this file at read committed, not %', current_setting('transaction_isolation');
+  end if;
+end $$;
+select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
 
 do $$
 declare

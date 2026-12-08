@@ -10,6 +10,16 @@
 -- Main locations made by the migration hold nothing but the business's own name, so they are dropped with the table.
 -- Safe to run twice.
 begin;
+-- one schema change at a time (docs/admin/DEPLOY_ORDER.md, "One schema change at a time")
+do $$ begin
+  if current_setting('transaction_isolation') <> 'read committed' then
+    raise exception 'ISOLATION_REQUIRED: run this rollback at read committed, not %', current_setting('transaction_isolation');
+  end if;
+end $$;
+select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
+-- businesses, business_members, business_phone_numbers, appointments, callbacks and calls carry the voice and call path: wait at most 2 seconds for a lock on them, then stop, changing
+-- nothing (AI-12, REL-1); run it again at a quiet moment
+set local lock_timeout = '2s';
 
 do $$
 declare f record; t text; v boolean;

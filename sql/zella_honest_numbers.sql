@@ -17,6 +17,13 @@
 -- Verify: select public.zella_admin_voice_overview(null, null) ->> 'answer_rate_reason' as a signed in admin.
 -- Rollback: sql/rollback/zella_honest_numbers_rollback.sql. Tests: tests/honest_numbers/run.sh.
 begin;
+-- one schema change at a time (docs/admin/DEPLOY_ORDER.md, "One schema change at a time")
+do $$ begin
+  if current_setting('transaction_isolation') <> 'read committed' then
+    raise exception 'ISOLATION_REQUIRED: run this file at read committed, not %', current_setting('transaction_isolation');
+  end if;
+end $$;
+select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
 
 do $$
 declare s text; d text; r jsonb; v_bad text;

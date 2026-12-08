@@ -20,6 +20,13 @@
 -- Needs sql/zella_partner_equal_owner.sql. Verify: tests/partner_equal_owner/pending.sh.
 -- Rollback: sql/rollback/zella_partner_equal_owner_pending_rollback.sql.
 begin;
+-- one schema change at a time (docs/admin/DEPLOY_ORDER.md, "One schema change at a time")
+do $$ begin
+  if current_setting('transaction_isolation') <> 'read committed' then
+    raise exception 'ISOLATION_REQUIRED: run this file at read committed, not %', current_setting('transaction_isolation');
+  end if;
+end $$;
+select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
 
 do $$
 begin

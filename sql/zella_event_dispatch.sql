@@ -55,6 +55,13 @@
 -- REQ-AUT-ISO-04, PRN-4, PRN-6, PRN-10, ARC-5, ARC-8, ARC-9 (pg_net, 5 second timeout, never waited for), NN-3, NN-4,
 -- NN-10, DB-1, DB-2, DB-3, DB-4, DB-7, DB-9, DB-14, QA-1.
 begin;
+-- one schema change at a time (docs/admin/DEPLOY_ORDER.md, "One schema change at a time")
+do $$ begin
+  if current_setting('transaction_isolation') <> 'read committed' then
+    raise exception 'ISOLATION_REQUIRED: run this file at read committed, not %', current_setting('transaction_isolation');
+  end if;
+end $$;
+select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
 -- give up after 5 seconds instead of queueing behind (and in front of) saves on the eight tables; nothing changes then
 set local lock_timeout = '5s';
 

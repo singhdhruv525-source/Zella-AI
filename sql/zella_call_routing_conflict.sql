@@ -58,6 +58,13 @@
 -- Rules: NN-1, NN-4, NN-10, NN-11, TEN-3, TEN-4, TEN-11, TEN-12, SEC-5, SEC-9, PRV-7, OBS-2, INC-2, DB-1, DB-2, DB-3,
 -- DB-4, DB-7, DB-14, QA-1.
 begin;
+-- one schema change at a time (docs/admin/DEPLOY_ORDER.md, "One schema change at a time")
+do $$ begin
+  if current_setting('transaction_isolation') <> 'read committed' then
+    raise exception 'ISOLATION_REQUIRED: run this file at read committed, not %', current_setting('transaction_isolation');
+  end if;
+end $$;
+select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
 
 do $$
 declare s constant text := 'public.zella_business_for_number(text,text,uuid)'; h text;

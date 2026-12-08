@@ -6,6 +6,13 @@
 -- Safe to run twice. The Verification screen then reads through the edge actions documents_queue and document_review
 -- again.
 begin;
+-- one schema change at a time (docs/admin/DEPLOY_ORDER.md, "One schema change at a time")
+do $$ begin
+  if current_setting('transaction_isolation') <> 'read committed' then
+    raise exception 'ISOLATION_REQUIRED: run this rollback at read committed, not %', current_setting('transaction_isolation');
+  end if;
+end $$;
+select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
 do $$
 declare s text; known constant jsonb := '{
   "public.zella_admin_documents_page(jsonb)": "f594edb6f48bd4812d7a54ec7bc6b95e",

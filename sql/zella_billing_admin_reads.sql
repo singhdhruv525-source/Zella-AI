@@ -19,6 +19,13 @@
 -- Version guard (DB-3): the new functions absent or this file's. Safe to run twice. Verify: tests/billing_admin_reads/run.sh.
 -- Rollback: sql/rollback/zella_billing_admin_reads_rollback.sql (exact). Needs the owner's approval (NN-4).
 begin;
+-- one schema change at a time (docs/admin/DEPLOY_ORDER.md, "One schema change at a time")
+do $$ begin
+  if current_setting('transaction_isolation') <> 'read committed' then
+    raise exception 'ISOLATION_REQUIRED: run this file at read committed, not %', current_setting('transaction_isolation');
+  end if;
+end $$;
+select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
 
 do $$
 declare s text;

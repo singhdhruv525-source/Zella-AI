@@ -3,6 +3,13 @@
 -- plans, offers, subscriptions and audit rows stay as they are (DB-4). Safe to run twice. The Plans page then reads
 -- through the edge actions plans_list and business_plans_list again.
 begin;
+-- one schema change at a time (docs/admin/DEPLOY_ORDER.md, "One schema change at a time")
+do $$ begin
+  if current_setting('transaction_isolation') <> 'read committed' then
+    raise exception 'ISOLATION_REQUIRED: run this rollback at read committed, not %', current_setting('transaction_isolation');
+  end if;
+end $$;
+select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
 do $$
 declare s text; known constant jsonb := '{
   "public.zella_admin_plans_page(jsonb)": "2a8cb5af336f389d61503bc0f665905b",

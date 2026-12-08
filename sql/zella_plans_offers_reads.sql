@@ -26,6 +26,13 @@
 -- Verify: tests/plans_offers_reads/run.sh. Rollback: sql/rollback/zella_plans_offers_reads_rollback.sql.
 -- Needs the owner's approval before it is applied to production (NN-4).
 begin;
+-- one schema change at a time (docs/admin/DEPLOY_ORDER.md, "One schema change at a time")
+do $$ begin
+  if current_setting('transaction_isolation') <> 'read committed' then
+    raise exception 'ISOLATION_REQUIRED: run this file at read committed, not %', current_setting('transaction_isolation');
+  end if;
+end $$;
+select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
 
 create or replace function pg_temp.zella_plans_offers_reads_swap(p_sig text, p_md5 text, p_old text, p_new text) returns void
 language plpgsql as $$

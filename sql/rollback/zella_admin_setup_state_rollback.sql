@@ -2,6 +2,13 @@
 -- version (otherwise ROLLBACK_DRIFT and nothing changes). The function only reads, so no data is touched. Safe to run
 -- twice. The Setup builder then reads through the edge action setup_load again.
 begin;
+-- one schema change at a time (docs/admin/DEPLOY_ORDER.md, "One schema change at a time")
+do $$ begin
+  if current_setting('transaction_isolation') <> 'read committed' then
+    raise exception 'ISOLATION_REQUIRED: run this rollback at read committed, not %', current_setting('transaction_isolation');
+  end if;
+end $$;
+select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
 do $$
 declare s text; known constant jsonb := '{
   "public.zella_admin_setup_state(uuid)": "79b7543c6844aa81db97abb6d56bad5e",

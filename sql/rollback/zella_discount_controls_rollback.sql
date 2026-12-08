@@ -4,6 +4,16 @@
 -- support functions and the two code columns. Refuses (ROLLBACK_WOULD_LOSE_DATA) while a code is turned off, so that
 -- record isn't lost (DB-4), and (ROLLBACK_DRIFT) if a changed function is neither version. Audit rows stay. Safe to run twice.
 begin;
+-- one schema change at a time (docs/admin/DEPLOY_ORDER.md, "One schema change at a time")
+do $$ begin
+  if current_setting('transaction_isolation') <> 'read committed' then
+    raise exception 'ISOLATION_REQUIRED: run this rollback at read committed, not %', current_setting('transaction_isolation');
+  end if;
+end $$;
+select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
+-- offers carries the voice and call path: wait at most 2 seconds for a lock on it, then stop, changing
+-- nothing (AI-12, REL-1); run it again at a quiet moment
+set local lock_timeout = '2s';
 
 do $$
 declare s text; d text; v_has boolean := false;

@@ -3,6 +3,13 @@
 -- one that writes the saves itself), then run this, then sql/rollback/zella_setup_actor_rollback.sql. Refuses
 -- (ROLLBACK_DRIFT) if a function isn't exactly the migration's version, changing nothing. Safe to run twice.
 begin;
+-- one schema change at a time (docs/admin/DEPLOY_ORDER.md, "One schema change at a time")
+do $$ begin
+  if current_setting('transaction_isolation') <> 'read committed' then
+    raise exception 'ISOLATION_REQUIRED: run this rollback at read committed, not %', current_setting('transaction_isolation');
+  end if;
+end $$;
+select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
 
 do $$
 declare s text; known constant jsonb := '{

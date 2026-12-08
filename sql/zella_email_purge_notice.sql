@@ -21,6 +21,13 @@
 -- Rollback: sql/rollback/zella_email_purge_notice_rollback.sql (exact; refused while any notice row exists, finished ones included).
 -- Needs the owner's approval before production (NN-4). Nothing is sent from here.
 begin;
+-- one schema change at a time (docs/admin/DEPLOY_ORDER.md, "One schema change at a time")
+do $$ begin
+  if current_setting('transaction_isolation') <> 'read committed' then
+    raise exception 'ISOLATION_REQUIRED: run this file at read committed, not %', current_setting('transaction_isolation');
+  end if;
+end $$;
+select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
 
 do $$
 declare s text;

@@ -1,6 +1,13 @@
 -- Undoes sql/zella_admin_industry_reads.sql: drops its three read only functions, only if each is exactly that file's
 -- version (otherwise ROLLBACK_DRIFT and nothing changes). It also drops its one index, audit_logs_business_status_idx. Nothing else is touched. Safe to run twice.
 begin;
+-- one schema change at a time (docs/admin/DEPLOY_ORDER.md, "One schema change at a time")
+do $$ begin
+  if current_setting('transaction_isolation') <> 'read committed' then
+    raise exception 'ISOLATION_REQUIRED: run this rollback at read committed, not %', current_setting('transaction_isolation');
+  end if;
+end $$;
+select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
 do $$
 declare s text; known constant jsonb := '{
   "public.zella_admin_attention_by_business()": "a11dc6259471f65cd1d67e3969ebc4f5",

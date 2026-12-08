@@ -4,6 +4,13 @@
 -- owner's choice is never thrown away. It locks industries first, so a save can't commit between the check and the drop.
 -- Safe to run twice.
 begin;
+-- one schema change at a time (docs/admin/DEPLOY_ORDER.md, "One schema change at a time")
+do $$ begin
+  if current_setting('transaction_isolation') <> 'read committed' then
+    raise exception 'ISOLATION_REQUIRED: run this rollback at read committed, not %', current_setting('transaction_isolation');
+  end if;
+end $$;
+select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
 do $$
 declare s text; known constant jsonb := '{
   "public.zella_industry_identity_valid(jsonb)": "68c3b977a2037ab9aa4a060ae3238810",

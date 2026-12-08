@@ -5,6 +5,16 @@
 -- functions, the table (only rows with nothing set up are left in it), the mailbox index on email_messages and the
 -- two settings this file added (only if it added them) go. Safe to run twice.
 begin;
+-- one schema change at a time (docs/admin/DEPLOY_ORDER.md, "One schema change at a time")
+do $$ begin
+  if current_setting('transaction_isolation') <> 'read committed' then
+    raise exception 'ISOLATION_REQUIRED: run this rollback at read committed, not %', current_setting('transaction_isolation');
+  end if;
+end $$;
+select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
+-- email_messages carries the voice and call path: wait at most 2 seconds for a lock on it, then stop, changing
+-- nothing (AI-12, REL-1); run it again at a quiet moment
+set local lock_timeout = '2s';
 do $$
 declare f record;
   mine constant jsonb := '{

@@ -3,6 +3,13 @@
 -- neither that file's version nor production's, and changes nothing then. Claims, payments and events are never touched
 -- (DB-4). Safe to run twice.
 begin;
+-- one schema change at a time (docs/admin/DEPLOY_ORDER.md, "One schema change at a time")
+do $$ begin
+  if current_setting('transaction_isolation') <> 'read committed' then
+    raise exception 'ISOLATION_REQUIRED: run this rollback at read committed, not %', current_setting('transaction_isolation');
+  end if;
+end $$;
+select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
 
 do $$
 declare d text; v_md5 text := md5(pg_get_functiondef('public.zella_offer_on_payment()'::regprocedure));

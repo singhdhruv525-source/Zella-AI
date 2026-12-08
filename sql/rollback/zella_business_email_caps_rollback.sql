@@ -6,6 +6,13 @@
 -- mailbox whose type was not known keeps a null type, which the old rules read as their default cap. The n8n
 -- Email Sender and Follow up Emails must not be on a version that calls zella_business_email_paced. Safe to run twice.
 begin;
+-- one schema change at a time (docs/admin/DEPLOY_ORDER.md, "One schema change at a time")
+do $$ begin
+  if current_setting('transaction_isolation') <> 'read committed' then
+    raise exception 'ISOLATION_REQUIRED: run this rollback at read committed, not %', current_setting('transaction_isolation');
+  end if;
+end $$;
+select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
 do $$
 declare f record; d text;
   mine constant jsonb := '{
