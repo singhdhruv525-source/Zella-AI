@@ -75,8 +75,8 @@ too. They stack in one order, each step with its own approval (`NN-4`, `DEC-1`).
    message only both hold) and the files above it see one version. Its rollback puts back the version it found
    (archived, md5 checked against its pair) and refuses (`ROLLBACK_DRIFT`) when #727 was applied on top of it; #727's
    rollback refuses while live switches sits on top. Tests: `tests/live_switches/after_stop_line.sh`.
-   With #727 first, the steps after this one need their rebuilt files (owner decision D-258; CodeAnt on #730): before
-   #731, #732 and #736 merge, main's `sql/zella_contact_window.sql` accepts only live switches' `d4d29b8c` and refuses
+   With #727 first, the steps after this one need their rebuilt files (owner decision D-258; CodeAnt on #730; #731, #732
+   and #736 are merged since 8 Dec 2026, so this is history): before #731, #732 and #736 merged, main's `sql/zella_contact_window.sql` accepts only live switches' `d4d29b8c` and refuses
    `4724dbb5` (`VERSION_MISMATCH`, nothing changed), and main's `sql/zella_texting_sender.sql` and
    `sql/zella_texting_range_guard.sql` likewise refuse #727's versions. So merge #730, #731 (contact window), #732 (texting sender) and #736 (range guard) before applying
    any of steps 1 to 4, and apply them in this order: live switches, PR #168's files, contact window, then the texting
@@ -1708,9 +1708,9 @@ it (it was absent), with one row, `zella_sms_stop_line_days`, not guarded, and g
 **For the owner before texting goes live (`CST-1`, `BIL-9`):** a read-only count at 18:58:09 UTC found 31 active text
 templates, 10 of them (all transactional) without the exact stop line, so the send adds it; 2 of those 10 go from one
 segment to two. Nothing was rewritten.
-**Refuse until rebuilt (D-258):** `sql/zella_contact_window.sql` refuses with `VERSION_MISMATCH` on top of #727 until
-its rebuild (#731) lands; `sql/zella_live_switches.sql`'s rebuild (#730) is merged and applies on top of #727. `sql/zella_texting_sender.sql`'s rebuild
-(#732) is merged, not applied.
+**Rebuilt (D-258):** `sql/zella_contact_window.sql`'s rebuild (#731) is merged. On production it still refuses with
+`VERSION_MISMATCH` until `sql/zella_live_switches.sql` is applied first (messaging safety order). Live switches' rebuild
+(#730) is merged and applies on top of #727. `sql/zella_texting_sender.sql`'s rebuild (#732) is merged, not applied.
 
 0. Owner step before applying (owner decision D-249, 7 Dec 2026): the inbox's once-a-day record keeps a keyed hash of
    the business and the number, keyed with one vault secret, `zella_contact_hash_key`, shared with #726's held lead key.
