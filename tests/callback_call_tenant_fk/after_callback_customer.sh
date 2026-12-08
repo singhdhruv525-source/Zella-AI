@@ -84,6 +84,22 @@ wait $rp; IFS='|' read -r E MS < "$RBO"; rm -f "$RBO"; wait $hp
   || bad "rollback under a reader: [$E] ${MS} ms, voice reads up to ${VMAX} ms"
 [ -z "$(rb)" ] && [ "$(fp)" = "$B" ] && ok "when quiet, the rollback is exact" || bad "rollback when quiet: $(rb)"
 [ -z "$(err "$F")" ] && [ "$(fp)" = "$A" ] || bad "re-apply after the lock case"
+# once the rollback holds calls and callbacks, reads of them queue behind it until it ends (NOWAIT only covers taking
+# the lock): a drop that then has to wait (here another session holds a lock on the guard function for 8 s) stops it
+# within its short lock timeout, so the voice path's reads are held well under 800 ms, never the 8 s (CodeAnt on #737)
+"${P[@]}" -d "$DB" -c "begin" -c "comment on function public.zella_callback_call_guard() is 'held by the test'" -c "select pg_sleep(8)" -c "rollback" > /dev/null 2>&1 & hp=$!
+for _ in $(seq 1 50); do [ "$(q "select count(*) from pg_stat_activity where datname = current_database() and query = 'select pg_sleep(8)'")" -gt 0 ] && break; sleep 0.1; done
+RBO=$(mktemp); ( t0=$(date +%s%N); e=$(rb); echo "$e|$(( ($(date +%s%N) - t0) / 1000000 ))" > "$RBO" ) & rp=$!
+for _ in $(seq 1 50); do [ "$(q "select count(*) from pg_locks l where l.relation = 'public.calls'::regclass and l.mode = 'AccessExclusiveLock' and l.granted")" -gt 0 ] && break; sleep 0.02; done
+VMAX=0
+for _ in 1 2 3; do
+  t0=$(date +%s%N); "${P[@]}" -d "$DB" -c "set statement_timeout = '3s'" -c "select (select count(*) from public.calls) + (select count(*) from public.callbacks)" > /dev/null 2>&1 || VMAX=99999
+  v=$(( ($(date +%s%N) - t0) / 1000000 )); [ "$v" -gt "$VMAX" ] && VMAX=$v; sleep 0.2
+done
+wait $rp; IFS='|' read -r E MS < "$RBO"; rm -f "$RBO"; wait $hp
+[ "$E" = LOCK_BUSY ] && [ "$MS" -lt 2000 ] && [ "$VMAX" -lt 800 ] && [ "$(fp)" = "$A" ] \
+  && ok "a drop that has to wait once the rollback holds calls and callbacks: it stops (LOCK_BUSY) in ${MS} ms, nothing changed, and voice reads queued behind it took at most ${VMAX} ms" \
+  || bad "rollback waiting while it holds calls and callbacks: [$E] ${MS} ms, voice reads up to ${VMAX} ms"
 
 # the other versions it can meet, built from main's files in the earlier orders (the same md5s #731 and #733 give)
 n=0; MSO="zella_admin_access_safety zella_live_switches zella_customer_timezone zella_reminder_times zella_usage_month"

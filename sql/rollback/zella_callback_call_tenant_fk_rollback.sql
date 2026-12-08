@@ -4,7 +4,8 @@
 -- can again be linked to another business's call (the F-01 gap is back).
 -- Refuses (ROLLBACK_DRIFT) and changes nothing when one of them differs from what the file adds, or when something
 -- added later depends on calls_business_id_id_key. Takes calls and callbacks without waiting (NOWAIT, retried for up to
--- 10 s); if they stay busy it stops with LOCK_BUSY, changing nothing. Safe to run twice. Run with sql/rollback/run.sh, with the owner's
+-- 10 s); if they stay busy it stops with LOCK_BUSY, changing nothing. Once it holds them, reads of them wait for it to
+-- end, so any other lock it needs is waited for at most 300 ms (else LOCK_BUSY, nothing changed). Safe to run twice. Run with sql/rollback/run.sh, with the owner's
 -- approval (NN-4).
 begin;
 -- one schema change at a time (docs/admin/DEPLOY_ORDER.md, "One schema change at a time"): read committed, then the
@@ -58,10 +59,19 @@ do $$ begin
   end if;
 end $$;
 
-drop trigger if exists zz_tenant_call_link on public.callbacks;
-drop function if exists public.zella_callback_call_guard();
-alter table public.callbacks drop constraint if exists callbacks_business_call_fkey;
-drop index if exists public.callbacks_business_call_idx;
-drop index if exists public.calls_business_id_id_key;
+-- from here calls and callbacks are held, so the voice path's reads of them queue behind this transaction until it
+-- ends (NOWAIT covers only taking those locks): every other lock it still needs (the guard function, the indexes) is
+-- waited for at most 300 ms, and if one is busy it stops with LOCK_BUSY, changing nothing, rather than hold those
+-- reads behind it (CodeAnt on #737; AI-12, SCL-4)
+set local lock_timeout = '300ms';
+do $$ begin
+  drop trigger if exists zz_tenant_call_link on public.callbacks;
+  drop function if exists public.zella_callback_call_guard();
+  alter table public.callbacks drop constraint if exists callbacks_business_call_fkey;
+  drop index if exists public.callbacks_business_call_idx;
+  drop index if exists public.calls_business_id_id_key;
+exception when lock_not_available then
+  raise exception 'LOCK_BUSY: an object this rollback drops stayed busy. Nothing was changed; run this rollback again, outside busy calling hours.';
+end $$;
 
 commit;

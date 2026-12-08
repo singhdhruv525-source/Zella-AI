@@ -1250,8 +1250,10 @@ Each step needs the owner's approval on its own, with a backup before and proof 
 3. Rollback if needed: `sql/rollback/run.sh sql/rollback/zella_callback_call_tenant_fk_rollback.sql ...` (refuses if
    anything it added changed since; drops the trigger, its function, the foreign key, its index and the calls unique index).
    It takes `calls` and `callbacks` without waiting (NOWAIT, retried every 0.1 s for up to 10 s, holding nothing in
-   between), so it never holds the voice path's reads; if they stay busy it stops with `LOCK_BUSY`, changing nothing:
-   run it again when calls are quiet.
+   between), so it never queues behind a reader; if they stay busy it stops with `LOCK_BUSY`, changing nothing: run it
+   again when calls are quiet. Once it holds them, reads of `calls` and `callbacks` (the voice path's included) wait
+   until it ends: its drops are catalog changes that take milliseconds, and any other lock they need is waited for at
+   most 300 ms (`lock_timeout`), else it stops with `LOCK_BUSY`, changing nothing.
 
 Tests: `tests/callback_call_tenant_fk/run.sh`, `tests/security/callback_call_link_test.sql` (in `tests/security/run.sh`).
 
