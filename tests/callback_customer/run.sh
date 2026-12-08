@@ -9,7 +9,9 @@
 #     production's structure exactly, twice; the file applies again;
 #   - every version it accepts (main's only, conduct 20): on sql/zella_contact_window.sql, sql/zella_tool_policy_shared.sql
 #     (on production and on contact_window) and sql/zella_emergency_alert_email.sql the file applies and the behavior
-#     passes; each of those files coming after it refuses (VERSION_MISMATCH) and changes nothing.
+#     passes; each of those files coming after it refuses (VERSION_MISMATCH) and changes nothing, unless it was rebuilt
+#     on top of this file (owner decision D-258): then it applies, gives exactly this file's md5s on its versions, and the
+#     behavior still passes (AFTER_OK, below).
 #   ZTEST_DB (default zcb_cust_<run id>) and ZPG_TEMPLATE (default zlive) choose the names; every database this run made
 #   is dropped by its recorded OID (zella_own_db_drop and the exit handler), never by name (QA-1).
 set -u
@@ -20,6 +22,9 @@ P=(psql -X -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1)
 M="$REPO/sql/zella_callback_customer.sql"; R="$REPO/sql/rollback/zella_callback_customer_rollback.sql"
 fails=0; passes=0; ok() { echo "PASS $*"; passes=$((passes + 1)); }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }
 zella_install_cleanup_trap   # makes and exports this run's own list; every database below is recorded in it by build_live
+# every name this run will make (the longest suffix is _n678), checked before anything is built: a name too long or one
+# that already exists (it may be another run's) stops the suite here, never halfway, and is never dropped
+zella_own_db_absent "$ZPG_HOST" "$ZPG_PORT" "$DB" "${DB}_n678" "${DB}_nd" "${DB}_ps1" "${DB}_ps2" "${DB}_se" "${DB}_v1" "${DB}_v2" "${DB}_v3" "${DB}_v4" "${DB}_v5" "${DB}_v6" "${DB}_v7" "${DB}_v8" || exit 1
 err() { "${P[@]}" -d "$1" -f "$2" 2>&1 | sed -nE 's/^.*ERROR: +([A-Z_]+):.*/\1/p; t; s/^.*ERROR: .*/ERROR/p' | head -1; }   # first error code of a file run (ERROR for one without a code), empty if none
 q() { "${P[@]}" -d "$1" -c "$2" 2>&1 | tail -1; }
 fp() { "${P[@]}" -d "$1" -f "$REPO/sql/live/fingerprint.sql" | md5sum; }
@@ -382,7 +387,19 @@ V="${DB}_se"; fresh "$V" bare && {
   [ -z "$r" ] && [ "$vw" = "NOT_ALLOWED,NOT_ALLOWED" ] && [ "$(behavior "$V")" = "ALL PASSED" ] \
     && ok "main's viewer fix (zella_callback_scheduling_edit.sql) applies after this file; viewers are refused on both callback functions" || bad "scheduling_edit after: chain [$r] viewer [$vw]"
   zella_own_db_drop "$ZPG_HOST" "$ZPG_PORT" "$V" || bad "drop of this run's $V"; }
-# the other order: each of those files coming after this one refuses and changes nothing
+# the other order: each of those files coming after this one refuses and changes nothing, unless it was rebuilt on top
+# of this file (owner decision D-258). Then it applies, gives exactly the md5s in AFTER_OK (this file's md5s on that
+# file's versions, from this file's own lists) and the fix stays. A file counts as rebuilt when its text names the
+# version of this file's it now accepts (REBUILT_FROM): contact window #731, tool policy #733, the emergency alert email
+# #734. One block for all three, so the three pull requests merge in any order and each passes on its own
+declare -A AFTER_OK REBUILT_FROM SIGS=([zella_create_callback]='public.zella_create_callback(uuid,text,text,text,text,timestamp with time zone,uuid,uuid,uuid,text,text)'
+                                      [zella_ai_voice]='public.zella_ai_voice(text,uuid,text,jsonb)')
+REBUILT_FROM[zella_contact_window]=da0bf254779526bd621399be81e823ed
+AFTER_OK[zella_contact_window]="zella_create_callback=3a3e563f928e427288c628068d48d32d"
+REBUILT_FROM[zella_tool_policy_shared]=cf2dacc9d7958f11191ad1307821428c
+AFTER_OK[zella_tool_policy_shared]="zella_ai_voice=45d405b31af1e3115ab2bbabd7ca8296 zella_create_callback=9285ad0b3f7c8b23739b5e597fdc54fc"
+REBUILT_FROM[zella_emergency_alert_email]=45d405b31af1e3115ab2bbabd7ca8296
+AFTER_OK[zella_emergency_alert_email]="zella_ai_voice=84dc18a8196ec588cd2b9141eda69f60"
 for f in zella_contact_window zella_tool_policy_shared zella_emergency_alert_email; do
   n=$((n + 1)); V="${DB}_v$n"; fresh "$V" se || continue
   pre=(); [ $f = zella_contact_window ] && for x in $CWPRE; do pre+=("$(s $x)"); done
@@ -391,8 +408,14 @@ for f in zella_contact_window zella_tool_policy_shared zella_emergency_alert_ema
   r=$(chain "$V" "${pre[@]}" "$M"); [ -z "$r" ] || bad "order check for $f: $r"
   snap=$(fp "$V")
   e=$(err "$V" "$(s $f)")
-  [ "$e" = "VERSION_MISMATCH" ] && [ "$(fp "$V")" = "$snap" ] && [ "$(behavior "$V")" = "ALL PASSED" ] \
-    && ok "$f after this file refuses (VERSION_MISMATCH) and the fix stays" || bad "$f after this file: [$e]"
+  if grep -q "${REBUILT_FROM[$f]}" "$(s $f)"; then
+    got=""; for x in ${AFTER_OK[$f]}; do got+="${x%%=*}=$(q "$V" "select md5(pg_get_functiondef('${SIGS[${x%%=*}]}'::regprocedure))") "; done
+    [ -z "$e" ] && [ "${got% }" = "${AFTER_OK[$f]}" ] && [ "$(behavior "$V")" = "ALL PASSED" ] \
+      && ok "$f after this file applies (D-258): ${AFTER_OK[$f]}, and the fix stays" || bad "$f after this file: [$e] ${got% }"
+  else
+    [ "$e" = "VERSION_MISMATCH" ] && [ "$(fp "$V")" = "$snap" ] && [ "$(behavior "$V")" = "ALL PASSED" ] \
+      && ok "$f after this file refuses (VERSION_MISMATCH) and the fix stays" || bad "$f after this file: [$e]"
+  fi
   zella_own_db_drop "$ZPG_HOST" "$ZPG_PORT" "$V" || bad "drop of this run's $V"
 done
 
