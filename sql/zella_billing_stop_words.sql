@@ -53,6 +53,13 @@ select pg_advisory_xact_lock(hashtextextended('zella_billing_chain', 0));   -- t
 -- claimed in the last 10 minutes (the sender's run is far shorter): turn the zella_platform_emails job off first, then
 -- apply once its last sends have finished (DEPLOY_ORDER). An older claim is held as before (it never reached the
 -- provider, or it did and held only means it is never sent again, NN-11).
+-- Backend review on #699 (P2): the check and the hold below must see the same outbox. platform_emails is locked first
+-- (SHARE ROW EXCLUSIVE): it waits for a claim the sender has not committed yet, so the check then sees that claim, and
+-- no new claim can start until this file commits (the claim's update waits; it then finds the D5s held). Only the
+-- sender, the queue function and admin actions write platform_emails; the call path only reads it, which this lock
+-- doesn't block. It waits 2 seconds at most (AI-12): then the file stops with "lock timeout", nothing changed.
+set local lock_timeout = '2s';
+lock table public.platform_emails in share row exclusive mode;
 do $$ begin
   if exists (select 1 from public.platform_emails where code = 'D5' and status = 'sending' and claimed_at > now() - interval '10 minutes') then
     raise exception 'D5_IN_FLIGHT: a D5 email was claimed by the email sender in the last 10 minutes and may be on its way; turn the zella_platform_emails job off, wait for its sends to finish, then apply';

@@ -81,6 +81,71 @@ evt evt_b1 invoice.payment_failed "$(inv in_Ab1 open subscription_cycle 109900 0
 [[ "$(note "$BA" payment_failed)" == *"is not paused"* ]] && ok "before: the failed payment notice says the receptionist is not paused" || bad "before notice $(note "$BA" payment_failed)"
 reset
 [ -f "$F" ] || { bad "sql/zella_billing_stop_words.sql does not exist yet"; loc_done; exit 1; }
+# Backend review on #699 (P2): the D5_IN_FLIGHT check must not be check-then-act. The email sender's claim
+# (zella_claim_platform_emails) in a transaction still open when the file runs: the file waits for it (2 seconds at most,
+# AI-12) and then refuses D5_IN_FLIGHT, or gives up with a lock timeout, changing nothing; it never holds a D5 the sender
+# claimed after its check. While the file holds its lock, a new claim waits and then goes through cleanly. Lock waits are
+# read from pg_locks after pg_stat_clear_snapshot(), for this run's own application names only; no sleeps.
+LK_DIR=$(mktemp -d); LK_FD=""; LK_PID=""; LK_N=0; LK_FIFO=""
+lk_begin() {   # application name, statements: a transaction that stays open until lk_end (output in $LK_FIFO.out)
+  LK_N=$((LK_N + 1)); LK_FIFO="$LK_DIR/$LK_N"; mkfifo "$LK_FIFO" || { bad "no FIFO for $1"; return 1; }
+  PGAPPNAME=$1 "${P[@]}" -f "$LK_FIFO" > "$LK_FIFO.out" 2>&1 & LK_PID=$!
+  exec {LK_FD}> "$LK_FIFO"; ( printf '%s\n' "$2" >&"$LK_FD" ) 2> /dev/null; }
+lk_end() {   # commit or rollback the open transaction; its session's exit status
+  local rc=0; [ -n "$LK_FD" ] || return 0
+  ( printf '%s;\n' "${1:-commit}" >&"$LK_FD" ) 2> /dev/null; exec {LK_FD}>&-; LK_FD=""
+  wait "$LK_PID" 2> /dev/null || rc=$?; LK_PID=""; return $rc; }
+lk_seen() {   # application name, a condition on pg_locks l: t once a session of that name has such a lock (20 s at most)
+  local w="select 1 from pg_locks l join pg_stat_activity a on a.pid = l.pid where a.application_name = '$1' and ($2)"
+  "${P[@]}" -c "do \$\$ declare t0 timestamptz := clock_timestamp(); begin
+      loop perform pg_stat_clear_snapshot(); exit when exists ($w) or clock_timestamp() > t0 + interval '20 seconds'; end loop; end \$\$" \
+    -c "select pg_stat_clear_snapshot()" -c "select exists ($w)" | tail -1; }
+lk_kill() { q "select count(pg_terminate_backend(pid)) from pg_stat_activity where application_name in ($(printf "'%s'," "$@" | sed 's/,$//'))" > /dev/null; }
+RC_APP=zbsw_claim_$DB; RF_APP=zbsw_file_$DB; RN_APP=zbsw_next_$DB; PEREL="l.relation = 'public.platform_emails'::regclass"
+ESET() { q "select coalesce((select value::text from public.platform_settings where key = 'email_live'), 'none') || '|' || coalesce((select value::text from public.platform_settings where key = 'email_live_on_at'), 'none')"; }
+ELIVE0=$(ESET)
+q "insert into public.platform_settings (key, value) values ('email_live', 'true') on conflict (key) do update set value = excluded.value" > /dev/null
+q "insert into public.platform_emails (business_id, code, dedupe_key, to_email, subject, html, text_body, mandatory, status, next_attempt_at)
+   values ('$BA', 'D5', 'email:D5:race1:20261201:u1', 'owner@example.com', 'Subject', '<p>x</p>', 'x', true, 'queued', now() - interval '1 minute')" > /dev/null
+RST() { q "select status || '/' || attempts || '/' || coalesce(claim_token::text, 'none') from public.platform_emails where dedupe_key = 'email:D5:race1:20261201:u1'"; }
+FPR=$(fp)
+# 1. the sender claims the D5 (open); the file waits for it; the claim commits; the file refuses D5_IN_FLIGHT
+lk_begin "$RC_APP" "begin; select count(*) from public.zella_claim_platform_emails(20);"
+CLAIMED=$(lk_seen "$RC_APP" "l.granted and $PEREL and l.mode = 'RowExclusiveLock'")
+PGAPPNAME=$RF_APP timeout 20 "${P[@]}" -f "$F" > "$LK_DIR/file1.out" 2>&1 & FP_PID=$!
+WAITED=$(lk_seen "$RF_APP" "not l.granted")
+CRC=0; lk_end commit || CRC=$?; FRC=0; wait "$FP_PID" || FRC=$?
+R1=$(RST)
+[ "$CLAIMED/$WAITED/$CRC" = "t/t/0" ] && grep -q D5_IN_FLIGHT "$LK_DIR/file1.out" && [ "$FRC" != 0 ] && [ "$(fp)" = "$FPR" ] && [[ "$R1" == sending/1/* ]] && [ "$R1" != "sending/1/none" ] \
+  && ok "the sender claims a D5 while the file runs: the file waits for the claim, then refuses D5_IN_FLIGHT; the claimed D5 is not held (review P2)" \
+  || bad "race 1: claim held $CLAIMED, file waited $WAITED, claim exit $CRC, file exit $FRC: $(grep -m1 -E 'ERROR|D5_' "$LK_DIR/file1.out"); row $R1"
+# 2. the claim stays open: the file gives up with a lock timeout within about 2 seconds, changing nothing (AI-12)
+q "update public.platform_emails set status = 'queued', attempts = 0, claimed_at = null, claim_token = null, next_attempt_at = now() - interval '1 minute' where dedupe_key = 'email:D5:race1:20261201:u1'" > /dev/null
+lk_begin "$RC_APP" "begin; select count(*) from public.zella_claim_platform_emails(20);"
+CLAIMED=$(lk_seen "$RC_APP" "l.granted and $PEREL and l.mode = 'RowExclusiveLock'")
+T0=$SECONDS; FRC=0; PGAPPNAME=$RF_APP timeout 20 "${P[@]}" -f "$F" > "$LK_DIR/file2.out" 2>&1 || FRC=$?; T2=$((SECONDS - T0))
+lk_kill "$RF_APP"; CRC=0; lk_end rollback || CRC=$?
+[ "$CLAIMED" = t ] && grep -q "lock timeout" "$LK_DIR/file2.out" && [ "$T2" -le 4 ] && [ "$(fp)" = "$FPR" ] && [ "$(RST)" = "queued/0/none" ] \
+  && ok "a claim left open: the file gives up with a lock timeout within 4 seconds, changing nothing (AI-12)" \
+  || bad "race 2: claim held $CLAIMED, file exit $FRC after ${T2}s: $(grep -m1 ERROR "$LK_DIR/file2.out"); row $(RST)"
+# 3. while the file holds its lock (its transaction left open here), a new claim waits on the table, then goes through
+# once the file's transaction ends (rolled back here, so nothing changes)
+lk_begin "$RF_APP" "$(sed '/^commit;$/d' "$F")"
+HELD=$(lk_seen "$RF_APP" "l.granted and $PEREL and l.mode = 'ShareRowExclusiveLock'")
+PGAPPNAME=$RN_APP "${P[@]}" -c "select count(*) from public.zella_claim_platform_emails(20)" > "$LK_DIR/next.out" 2>&1 & NP=$!
+NWAIT=$(lk_seen "$RN_APP" "not l.granted and $PEREL")
+FRC=0; lk_end rollback || FRC=$?; NRC=0; wait "$NP" || NRC=$?
+[ "$HELD/$NWAIT/$NRC" = "t/t/0" ] && [ "$(fp)" = "$FPR" ] && [[ "$(RST)" == sending/1/* ]] \
+  && ok "while the file holds platform_emails, a new claim waits for it and then goes through cleanly" \
+  || bad "race 3: file holds $HELD, claim waited $NWAIT, claim exit $NRC: $(head -2 "$LK_DIR/next.out"); row $(RST)"
+lk_kill "$RC_APP" "$RF_APP" "$RN_APP"
+q "delete from public.platform_emails where dedupe_key = 'email:D5:race1:20261201:u1'" > /dev/null
+q "delete from public.platform_settings where key in ('email_live', 'email_live_on_at')" > /dev/null
+for kv in "email_live:${ELIVE0%%|*}" "email_live_on_at:${ELIVE0#*|}"; do
+  [ "${kv#*:}" = none ] || q "insert into public.platform_settings (key, value) values ('${kv%%:*}', \$v\$${kv#*:}\$v\$::jsonb)" > /dev/null
+done
+[ "$(ESET)" = "$ELIVE0" ] || bad "the email switch settings were not put back: $(ESET), was $ELIVE0"
+rm -rf "${LK_DIR:?}"
 # CodeAnt on #699 (round 6): a D5 queued before the change (pending, or claimed) must not be sent after it
 q "insert into public.billing_email_intents (business_id, code, dedupe_key, data) values ('$BA', 'D5', 'email:D5:old1:20261201', '{}'::jsonb), ('$BB', 'D6', 'email:D6:keep1:20261201', '{}'::jsonb)" > /dev/null
 q "insert into public.billing_email_intents (business_id, code, dedupe_key, data, status, claimed_at) values ('$BA', 'D5', 'email:D5:old2:20261201', '{}'::jsonb, 'claimed', now() - interval '1 hour')" > /dev/null

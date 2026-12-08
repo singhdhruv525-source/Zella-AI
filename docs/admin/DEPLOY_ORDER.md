@@ -421,10 +421,18 @@ after (`NN-4`, `DEC-1`). Where two files change the same function, the later one
    business, becomes held with error `RETIRED:D5` (an earlier error is kept after a `|`). Before applying, run this read-only count and show it to the owner
    with the apply request; the owner approves the data change explicitly:
    `select status, count(*), count(distinct business_id) from public.billing_email_intents where code = 'D5' and status in ('pending', 'claimed') group by status;`
-   **Turn the platform email sender off first** (`update cron.job set active = false where jobname =
-   'zella_platform_emails';`), then apply once its last sends have finished: the file refuses `D5_IN_FLIGHT`, changing
-   nothing, while any D5 copy was claimed by the sender in the last 10 minutes (CodeAnt P1 on #699). Turn it back on
-   after the apply only if it was on before.
+   **Turn the platform email sender off first.** Three things wake it, and all three must be stopped:
+   1. the safety-net job: `update cron.job set active = false where jobname = 'zella_platform_emails';`;
+   2. the `zella_kick_platform_emails` triggers on `platform_emails` and `staff_notifications`, which wake the sender
+      as soon as a row is added. They are created switched off; check with
+      `select tgrelid::regclass, tgenabled from pg_trigger where tgname = 'zella_kick_platform_emails';` (`D` means off).
+      Any that is on: `alter table public.<table> disable trigger zella_kick_platform_emails;`;
+   3. a direct call to the `platform-emails` edge function: nobody calls it by hand during the apply.
+   Then apply once its last sends have finished. The file refuses `D5_IN_FLIGHT`, changing nothing, while any D5 copy
+   was claimed by the sender in the last 10 minutes (CodeAnt P1 on #699). It first locks `platform_emails` (2 seconds
+   at most), so a claim the sender has not committed yet is waited for and then seen. While the file runs, a new claim
+   waits for it and then finds the D5s held (backend review on #699). A "lock timeout" means a send was still running:
+   nothing changed, so wait and apply again. Turn each one back on after the apply only if it was on before.
    It also holds every D5 copy already in the platform outbox (queued or sending); count those too:
    `select status, count(*), count(distinct business_id) from public.platform_emails where code = 'D5' and status in ('queued', 'sending') group by status;`
    The rollback puts the intents back to pending (a claimed one comes back as pending, not claimed) and the outbox
