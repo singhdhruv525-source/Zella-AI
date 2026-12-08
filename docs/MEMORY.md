@@ -1929,7 +1929,7 @@ Waiting on the owner:
 - ask after the pull requests close (8 Dec 2026): what happens to a customer email when a mailbox reaches its daily cap
   (D-263 removed the Zella Voice fallback); whether opt-in consent records are kept after a customer erasure (counsel
   and owner); the admin mock-ups (approval pending) and whether the admin team page moves into Settings (D-263, not
-  decided); whether D-264's 24 hours also covers D-92's emailed export link (#692 asks); G-45's scope; #726's
+  decided); whether D-264's 24 hours also covers D-92's emailed export link (to ask after the PRs close); G-45's scope; #726's
   10-minute repeat form question; the deploy plan's decision cards D1 to D6; and the rest of HANDOFF's "Owner
   questions";
 
