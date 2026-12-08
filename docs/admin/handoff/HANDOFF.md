@@ -196,7 +196,7 @@ Only what the sections above don't already say.
   D-266, one dedicated deploy agent planned the deploy (done; nothing touched production; its 12 problems are in
   `FOLLOWUPS.md`, "Deploy plan, 8 Dec 2026"); D-267, Google reviews: only the 200 most recent at first connection (built in
   #270, open, not live); D-268, new reviews picked up when they arrive through Google Business Profile notifications
-  (not built, a new build item; until then #270's poll moves from every 6 hours to every hour, kept as a safety net).
+  (not built, a new build item; until then #270 polls every hour, open and not live, kept as a safety net).
 - **Coordinator calls (not owner decisions):** under D-232, every late writer to an erased customer refuses or ignores
   the write (built in #686 to #700); under D-264, "deleted at once" is first in line on the export worker's next run,
   and the 24 hours is the link's life, not the export's.

@@ -4501,7 +4501,7 @@ D-259 is in §23.1h. D-264 (exports holding an erased customer deleted at once; 
 | D-265 | Start building the lock sweep now (the `zella_schema_change` lock in every pending file the rehearsal flags), not after the open pull requests close. | branch `claude/lock-sweep` (being built; not pushed yet), `DB-3`, `REL-5` |
 | D-266 | One dedicated deploy agent plans the deploy of every pending file; done 8 Dec 2026 on the isolated database only, nothing touched production. | `docs/admin/handoff/FOLLOWUPS.md`, `NN-4`, `DEC-1` |
 | D-267 | Google reviews: at first connection only the 200 most recent are imported (older ones never). Each fetch starts from the newest and stops at ones already read, at most 4 pages of 50 (#270, open, not live). | §39 (Google Business Profile), D-87, D-90 |
-| D-268 | New Google reviews are picked up when they arrive: Google Business Profile notifications (Pub/Sub `NEW_REVIEW`, `UPDATED_REVIEW`) pushed to Zella Voice. Not built (a new build item). Until then #270's safety poll moves from every 6 hours to every hour (open), and the hourly poll stays as a safety net. | §39 (Google Business Profile), D-267 |
+| D-268 | New Google reviews are picked up when they arrive: Google Business Profile notifications (Pub/Sub `NEW_REVIEW`, `UPDATED_REVIEW`) pushed to Zella Voice. Decided, not built (a new build item). Until then #270 polls every hour (open, not live), and the hourly poll stays as a safety net. | §39 (Google Business Profile), D-267 |
 
 Coordinator calls under existing decisions (8 Dec 2026, not owner decisions): under D-232, every late writer to an
 erased customer refuses or ignores the write (workflow finish, the relationship, recurring and charge writers, the Meta

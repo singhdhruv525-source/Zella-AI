@@ -330,8 +330,8 @@ inactive, except `zella_usage_thresholds` and `zella_billing_reconcile` (checked
      `business_id`), the `AI-12` lock timeout standard, D-92's link life under D-264 (owner to confirm), and the
      others listed in FOLLOWUPS.
   9. **New Google reviews when they arrive** (D-268): Google Business Profile notifications (Pub/Sub `NEW_REVIEW`,
-     `UPDATED_REVIEW`) pushed to Zella Voice. Not built; a new build item. Until then #270's safety poll moves from
-     every 6 hours to every hour (on #270, open), and it stays hourly as a safety net afterwards.
+     `UPDATED_REVIEW`) pushed to Zella Voice. Decided, not built; a new build item. Until then #270 polls every hour
+     (on #270, open, not live), and the hourly poll stays as a safety net afterwards.
 
 - **The pending migrations don't all apply together (release rehearsal, 5 Dec 2026):** `tests/release_rehearsal/run.sh`
   on origin/main (812766f6) applies 107 of the 125 pending files in deploy order (`docs/admin/deploy-order.txt`), each
@@ -789,7 +789,7 @@ most often needed:
   deploy agent plans the deploy: done, a plan only, nothing touched production), D-267 (Google reviews: only the 200
   most recent at first connection, older ones never; built in #270, open, not live) and D-268 (new Google reviews
   picked up when they arrive, through Google Business Profile notifications pushed to Zella Voice; not built, a new
-  build item; until then #270's poll moves from every 6 hours to every hour, and the hourly poll stays as a safety
+  build item; until then #270 polls every hour (open, not live), and the hourly poll stays as a safety
   net). D-214 addendum (8 Dec 2026, no new number; the owner's final word): keep a pay-early line in the Auto pay off
   dialog, "You can pay for your next month from 7 days before your renewal date." (D-138, D-218); #702 ships only
   together with or after #703's early prepaid checkout, so the line never shows before that checkout works. It
