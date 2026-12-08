@@ -504,11 +504,14 @@ end $fn$;
 -- connected link (D-90.3, TEN-13). A claim that can no longer go goes back to approved, its attempt given back.
 -- p_claim: the claim the worker holds (zella_review_claim_posts' "claim"), so a worker whose claim timed out and was
 -- taken again never goes (CodeAnt on #267)
-create or replace function public.zella_review_post_begin(p_review_id uuid, p_claim timestamptz) returns jsonb
+-- p_sign_in: the sign-in the worker's access token is from (zella_google_profile_credentials' "sign_in"); a token from
+-- a sign-in the owner has since replaced (reconnected and relinked while the worker exchanged it) never posts: it is
+-- compared with the connection's sign-in under the same lock (CodeAnt P2 on #270), and the claim is given back
+create or replace function public.zella_review_post_begin(p_review_id uuid, p_claim timestamptz, p_sign_in uuid) returns jsonb
 language plpgsql security definer set search_path = public as $fn$
 declare v_biz uuid; v_conn public.google_profile_connections; v_rev public.reviews;
 begin
-  if p_review_id is null or p_claim is null then raise exception 'BAD_REQUEST'; end if;
+  if p_review_id is null or p_claim is null or p_sign_in is null then raise exception 'BAD_REQUEST'; end if;
   select x.business_id into v_biz from public.reviews x where x.id = p_review_id;
   if v_biz is null then return jsonb_build_object('go', false, 'reason', 'not_claimed'); end if;
   select * into v_conn from public.google_profile_connections where business_id = v_biz for share;
@@ -524,6 +527,11 @@ begin
     update public.reviews set status = 'approved', post_attempts = greatest(post_attempts - 1, 0), post_claimed_at = null, updated_at = now()
      where id = v_rev.id;
     return jsonb_build_object('go', false, 'reason', 'not_linked');
+  end if;
+  if v_conn.sign_in_id is distinct from p_sign_in then
+    update public.reviews set status = 'approved', post_attempts = greatest(post_attempts - 1, 0), post_claimed_at = null, updated_at = now()
+     where id = v_rev.id;
+    return jsonb_build_object('go', false, 'reason', 'stale_sign_in');
   end if;
   update public.reviews set post_sending_at = now(), updated_at = now() where id = v_rev.id;
   return jsonb_build_object('go', true);
@@ -702,7 +710,7 @@ revoke all on function public.zella_google_profile_mask_email(text), public.zell
   public.zella_google_profile_disconnect(uuid, uuid), public.zella_google_profile_revoke_result(uuid, boolean),
   public.zella_google_profile_credentials(uuid, timestamptz), public.zella_google_profile_refused(uuid, text, uuid),
   public.zella_google_profile_expire_waiting(), public.zella_google_profile_status(uuid),
-  public.zella_admin_google_profile_unlink(uuid, text), public.zella_review_post_begin(uuid, timestamptz),
+  public.zella_admin_google_profile_unlink(uuid, text), public.zella_review_post_begin(uuid, timestamptz, uuid),
   public.zella_google_profile_connect_check(uuid), public.zella_review_post_release(uuid, timestamptz),
   public.zella_review_post_result_for(uuid, timestamptz, integer) from public, anon, authenticated;
 grant execute on function public.zella_google_profile_can_connect(uuid), public.zella_google_profile_connect_check(uuid), public.zella_google_profile_candidates(uuid),
@@ -710,7 +718,7 @@ grant execute on function public.zella_google_profile_can_connect(uuid), public.
 grant execute on function public.zella_google_profile_connection_save(uuid, uuid, text, text, text, text, text), public.zella_google_profile_candidates(uuid),
   public.zella_google_profile_candidates_save(uuid, uuid, jsonb, text), public.zella_google_profile_disconnect(uuid, uuid),
   public.zella_google_profile_revoke_result(uuid, boolean), public.zella_google_profile_credentials(uuid, timestamptz),
-  public.zella_google_profile_refused(uuid, text, uuid), public.zella_google_profile_expire_waiting(), public.zella_review_post_begin(uuid, timestamptz),
+  public.zella_google_profile_refused(uuid, text, uuid), public.zella_google_profile_expire_waiting(), public.zella_review_post_begin(uuid, timestamptz, uuid),
   public.zella_review_post_release(uuid, timestamptz), public.zella_review_post_result_for(uuid, timestamptz, integer) to service_role;
 
 -- ---------------------------------------------------------------- 5. the review functions (archived, then replaced)

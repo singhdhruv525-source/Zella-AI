@@ -95,7 +95,7 @@ begin
     public.zella_google_profile_disconnect(uuid, uuid), public.zella_google_profile_revoke_result(uuid, boolean),
     public.zella_google_profile_credentials(uuid, timestamptz), public.zella_review_post_result_for(uuid, timestamptz, integer), public.zella_google_profile_refused(uuid, text, uuid), public.zella_google_profile_expire_waiting(),
     public.zella_google_profile_status(uuid), public.zella_admin_google_profile_unlink(uuid, text), public.zella_google_profile_usable(uuid),
-    public.zella_google_profile_owner_ok(uuid, uuid), public.zella_google_profile_mask_email(text), public.zella_review_post_begin(uuid, timestamptz), public.zella_google_profile_connect_check(uuid), public.zella_review_post_release(uuid, timestamptz);
+    public.zella_google_profile_owner_ok(uuid, uuid), public.zella_google_profile_mask_email(text), public.zella_review_post_begin(uuid, timestamptz, uuid), public.zella_google_profile_connect_check(uuid), public.zella_review_post_release(uuid, timestamptz);
 
   -- data: removed only when nobody ever connected
   v_used := to_regclass('public.google_profile_connections') is not null and exists (select 1 from public.google_profile_connections);
