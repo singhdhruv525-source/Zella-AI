@@ -85,7 +85,7 @@
 --         -- 362cee7b72d23a4a4a094d8b3a4eb5bc on production's version with #680 and #684
 --         select md5(pg_get_functiondef('public.zella_fulfil_data_rights_request(uuid,text)'::regprocedure));
 --         -- 1c641c8d8181871e4cbf6755f1c378c0
--- TESTS: tests/erase_customer_everything/run.sh (with late.sql, race.sh, meta_race.sh), claim_test.sh (isolated local
+-- TESTS: tests/erase_customer_everything/run.sh (with late.sql, race.sh, meta_race.sh, rollback_race.sh), claim_test.sh (isolated local
 -- test database only).
 -- ROLLBACK (DB-4, NN-10): sql/rollback/zella_erase_customer_everything_rollback.sql restores #684's version and
 -- production's zella_fulfil_data_rights_request and zella_meta_record_send exactly and drops the new functions and the
@@ -423,7 +423,6 @@ end $$;
 -- the guard on the two tables: CREATE TRIGGER waits for writers of the table, and a pending lock would hold every
 -- later reader up behind it, so it waits at most 5 seconds (AI-12); on a timeout nothing changes, run it again
 set local lock_timeout = '5s';
-set local client_min_messages = warning;
 drop trigger if exists zella_erased_customer_guard on public.conversation_messages;
 create trigger zella_erased_customer_guard before insert on public.conversation_messages
   for each row execute function public.zella_erased_customer_guard();
