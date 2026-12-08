@@ -21,7 +21,8 @@
 --     this file never switches it off again. Without pg_cron no job is made.
 -- Who can do what after it: only the server (service_role, and the job) runs the function; signed in people (platform
 -- admins and business members) and signed out callers can't (SEC-7).
--- Dependencies: sql/zella_number_orders.sql (applied).
+-- Dependencies: sql/zella_number_orders.sql (applied); sql/zella_number_order_approvers.sql (built, not applied), whose
+-- zella_number_orders_list this file extends with decided_by (below).
 -- Version guard (DB-3): the function absent or exactly this file's version, otherwise VERSION_MISMATCH and nothing
 -- changes. Nothing existing is replaced. Read committed only, under the zella_schema_change lock. Safe to run twice.
 -- Verify: tests/number_release_expiry/run.sh; select jobname, schedule, active from cron.job where jobname =
@@ -86,6 +87,39 @@ end $$;
 
 revoke all on function public.zella_number_release_expire_due(integer) from public, anon, authenticated;
 grant execute on function public.zella_number_release_expire_due(integer) to service_role;
+
+-- zella_number_orders_list also returns the order's decider (decided_by): a request this job closed has none, a person's
+-- cancel always names who (CodeAnt on #603: the page must not infer "no decider" from a missing email). One exact text
+-- replacement on sql/zella_number_order_approvers.sql's version (c25a1977...), archived first with its md5; a re-run with
+-- this version in place checks the archived original is exactly the paired one; an archive row left with the earlier
+-- version in place is refused, never overwritten.
+do $$
+declare s constant text := 'public.zella_number_orders_list(uuid,integer)';
+  v_from constant text := 'c25a1977dc4dad1a8457a033e24baa96';
+  v_to constant text := '6c634bd1c8fd92df3b647317ce0a022e';
+  d text; h text; a record;
+begin
+  if to_regclass('public.zella_function_archive') is null or to_regprocedure(s) is null then
+    raise exception 'VERSION_MISMATCH: % or zella_function_archive is missing (apply sql/zella_number_order_approvers.sql first)', s;
+  end if;
+  d := pg_get_functiondef(s::regprocedure); h := md5(d);
+  select definition, definition_md5 into a from public.zella_function_archive where migration = 'zella_number_release_expiry' and signature = s;
+  if h = v_to then
+    if not found or a.definition_md5 is distinct from v_from or md5(a.definition) is distinct from v_from then
+      raise exception 'VERSION_MISMATCH: % is this file''s version, but its archived original is missing or is not %', s, v_from;
+    end if;
+    return;
+  end if;
+  if h <> v_from then raise exception 'VERSION_MISMATCH: % is not a version this file was written for (md5 %)', s, h; end if;
+  if found then
+    raise exception 'VERSION_MISMATCH: an archived copy of % from this file is already there, but the function is not this file''s version', s;
+  end if;
+  insert into public.zella_function_archive (migration, signature, definition, definition_md5) values ('zella_number_release_expiry', s, d, h);
+  execute replace(d, $o$'decided_by_email', du.email,$o$, $n$'decided_by', o.decided_by, 'decided_by_email', du.email,$n$);
+  if md5(pg_get_functiondef(s::regprocedure)) <> v_to then
+    raise exception 'VERSION_MISMATCH: % did not change as this file expects (md5 %)', s, md5(pg_get_functiondef(s::regprocedure));
+  end if;
+end $$;
 
 -- the timed job, created switched OFF (the owner's switch). An existing job is left as it is, so a re-run never undoes
 -- the owner's switch. (cron.job is named only inside the inner block, which runs only when pg_cron is there.)

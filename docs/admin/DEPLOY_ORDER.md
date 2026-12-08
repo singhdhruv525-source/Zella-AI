@@ -1046,15 +1046,20 @@ database refuses one over 300 characters (`REASON_LENGTH`) rather than saving it
 
 ## Release requests expire while ordering is off (D-114; #169 rebuild R3)
 
-1. `sql/zella_number_release_expiry.sql` (needs only `sql/zella_number_orders.sql`, applied). It adds one function and
-   the job `zella_number_release_expiry`, created switched off. Approval needed (`NN-4`).
+1. `sql/zella_number_release_expiry.sql`, after `sql/zella_number_order_approvers.sql` (its line in
+   `docs/admin/deploy-order.txt` is after #602's). It adds one function and the job `zella_number_release_expiry`,
+   created switched off, and adds `decided_by` to `zella_number_orders_list` (one guarded text replacement of
+   that file's version, `c25a1977…` to `6c634bd1…`, archived first), so the page can tell a request no person decided.
+   Approval needed (`NN-4`).
 2. The web build that shows "Expired" and "The number is still active." (the same build as R1 and R2 is fine).
 3. Switching the job on is a separate owner approval (`cron.alter_job(job_id, active := true)`), one change on its own.
    Before it, count what it would close, read only: `select count(*) from number_orders where kind = 'release' and
    status = 'requested' and created_at <= now() - interval '7 days';` (it closes nothing while `number_orders_enabled` is on; a run holds that row `FOR SHARE`, so a switch-on waits for a run in progress, at most one batch of 100).
 
 Rollback: switch the job off, then `sql/rollback/zella_number_release_expiry_rollback.sql` (it removes the job and the
-function). Requests it closed stay cancelled.
+function, and puts `zella_number_orders_list` back from the archive: only an archived text that is exactly the paired
+original runs, `ROLLBACK_ARCHIVE_MISSING` for a missing row, `ROLLBACK_DRIFT` for any other). Requests it closed stay
+cancelled.
 
 ## Owner invitation acceptance (CodeRabbit finding, PR #218; 4 Dec 2026)
 
