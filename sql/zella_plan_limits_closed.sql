@@ -16,8 +16,13 @@
 --   zella_phone_capacity_trg and zella_team_capacity_trg (production's 3cfa845d, archived first) take a per-business
 --     transaction advisory lock (zella_plan_numbers|<business>, zella_plan_seats|<business>) before they count, so two
 --     adds at the same moment can't both take the last seat or number (CodeAnt on #288); the count runs after the lock,
---     in its own statement, so it sees an add that committed meanwhile (read committed, as every caller runs). Neither
---     table is on the voice path (AI-12).
+--     in its own statement, so it sees an add that committed meanwhile (read committed, as every caller runs).
+--   Lock waits (AI-12; the reviews of 10bdb5e5): business_phone_numbers is read on every inbound call
+--     (zella_business_for_number), so its triggers are replaced in place (create or replace trigger: share row
+--     exclusive, which a call's read never waits for), never dropped and made again (a drop takes access exclusive);
+--     the invitation trigger the same way. Every table lock this file takes waits at most 2 seconds (lock_timeout): a
+--     busy table fails the file and changes nothing, rather than queueing calls behind it. The rollback has the same
+--     limit (its drop of the two statement triggers takes access exclusive for at most that long).
 --   zella_plan_seats_stmt_trg and zella_plan_numbers_stmt_trg (new): one lock per statement, before any row's business
 --     lock (zella_plan_seats, zella_plan_numbers; on business_invitations before insert, on business_phone_numbers
 --     before insert or update of status, business_id), held to the end of the transaction. A statement that adds rows
@@ -26,7 +31,8 @@
 --     (CodeAnt nitpick on #288). Every business lock of these two kinds is now taken under its table's statement lock,
 --     so they are always taken one transaction at a time. The trade-off, accepted (8 Dec 2026): adds of seats or numbers
 --     queue across all businesses for the length of an earlier such transaction. These are low-volume admin writes
---     (invitations, number activations and moves), never on the call path, so the wait is short and rare. Nothing else
+--     (invitations, number activations and moves); a call only reads business_phone_numbers, and a read never waits for
+--     these advisory locks, so the wait is short and rare. Nothing else
 --     takes these locks.
 --   zella_plan_limit_state(business) (new, read only; a member of that business or an admin with billing.view): what is
 --     enforced, so screens never show a number that isn't: { status: plan | shared_plan | no_plan, plan_version,
@@ -236,8 +242,10 @@ end $$;
 revoke all on function public.zella_plan_limit_state(uuid) from public, anon;
 grant execute on function public.zella_plan_limit_state(uuid) to authenticated, service_role;
 
-drop trigger if exists zella_phone_capacity_trg on public.business_phone_numbers;
-create trigger zella_phone_capacity_trg before insert or update of status, business_id on public.business_phone_numbers
+-- business_phone_numbers is read on every inbound call: each table lock below waits at most 2 seconds, and the triggers
+-- are replaced in place, never dropped (see the header; AI-12)
+set local lock_timeout = '2s';
+create or replace trigger zella_phone_capacity_trg before insert or update of status, business_id on public.business_phone_numbers
   for each row execute function public.zella_phone_capacity_trg();
 
 -- one lock per statement before any row's business lock (CodeAnt nitpick on #288): see the header
@@ -261,11 +269,9 @@ begin
 end $function$;
 revoke all on function public.zella_plan_seats_stmt_trg() from public, anon, authenticated;
 revoke all on function public.zella_plan_numbers_stmt_trg() from public, anon, authenticated;
-drop trigger if exists zella_team_capacity_stmt_trg on public.business_invitations;
-create trigger zella_team_capacity_stmt_trg before insert on public.business_invitations
+create or replace trigger zella_team_capacity_stmt_trg before insert on public.business_invitations
   for each statement execute function public.zella_plan_seats_stmt_trg();
-drop trigger if exists zella_phone_capacity_stmt_trg on public.business_phone_numbers;
-create trigger zella_phone_capacity_stmt_trg before insert or update of status, business_id on public.business_phone_numbers
+create or replace trigger zella_phone_capacity_stmt_trg before insert or update of status, business_id on public.business_phone_numbers
   for each statement execute function public.zella_plan_numbers_stmt_trg();
 
 do $$

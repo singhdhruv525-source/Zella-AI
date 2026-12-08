@@ -12,6 +12,9 @@ do $$ begin
   end if;
 end $$;
 select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
+-- business_phone_numbers is read on every inbound call (zella_business_for_number): every table lock below waits at
+-- most 2 seconds, then the rollback fails and changes nothing (AI-12); the phone trigger is replaced in place
+set local lock_timeout = '2s';
 
 do $$
 declare s text; d text;
@@ -53,8 +56,7 @@ begin
   drop trigger if exists zella_phone_capacity_stmt_trg on public.business_phone_numbers;
   drop function if exists public.zella_plan_seats_stmt_trg();
   drop function if exists public.zella_plan_numbers_stmt_trg();
-  drop trigger if exists zella_phone_capacity_trg on public.business_phone_numbers;
-  create trigger zella_phone_capacity_trg before insert or update of status on public.business_phone_numbers
+  create or replace trigger zella_phone_capacity_trg before insert or update of status on public.business_phone_numbers
     for each row execute function public.zella_phone_capacity_trg();
   delete from public.zella_function_archive where migration = 'zella_plan_limits_closed';
 end $$;

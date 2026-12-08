@@ -28,6 +28,13 @@ out=$(ZT_DB=$BAD ZT_NO_FAKE=1 timeout 300 bash "$REPO/tests/extra_line_money_rul
 [ $rc != 0 ] && [[ "$out" == *"REFUSED: '$BAD' is not a test database name"* && "$out" != *build_live* ]] && [ -z "$(named)" ] \
   && ok "a ZT_DB that isn't a test name is refused before anything is built" || bad "bad ZT_DB (rc $rc): $(echo "$out" | head -2)"
 
+# the fake Stripe flow (fake_flow_test.ts) runs only on a database whose name starts with zxrules: any other ZT_DB is
+# refused up front, before anything is built, unless the fake flow is off (ZT_NO_FAKE=1; the reviews of 10bdb5e5)
+OTHER="zxrn_${R}_other"
+out=$(ZT_DB=$OTHER timeout 300 bash "$REPO/tests/extra_line_money_rules/run.sh" 2>&1); rc=$?
+[ $rc != 0 ] && [[ "$out" == *"REFUSED: the fake Stripe flow runs only on a database named zxrules"* ]] && [ -z "$(named)" ] \
+  && ok "a ZT_DB the fake Stripe flow won't take is refused before anything is built" || bad "ZT_DB without zxrules (rc $rc): $(echo "$out" | grep -m2 -E 'REFUSED|FAIL')"
+
 out=$(ZT_DB=$LONG ZT_NO_FAKE=1 timeout 1800 bash "$REPO/tests/extra_line_money_rules/run.sh" 2>&1); rc=$?
 if left=$(named); then
   for n in $left; do zella_own_db_track "$ZPG_HOST" "$ZPG_PORT" "$n" || bad "$n, left by the suite, could not be recorded by its OID"; done

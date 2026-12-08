@@ -980,13 +980,17 @@ tests:
   transaction advisory lock (`zella_plan_seats|<business>`, `zella_plan_numbers|<business>`) before they count, so two
   invitations or numbers added at the same moment can't both take the last one. It now also replaces production's
   `zella_team_capacity_trg` (3cfa845d…, archived; new 1cbbd21f…), and the number trigger's function is f68cdceb… (was
-  67edf31d…). Unapplied, so changed in place (`DB-7`). Neither table is on the voice path. Since the CodeAnt nitpick on
+  67edf31d…). Unapplied, so changed in place (`DB-7`). `business_phone_numbers` is read on every inbound call
+  (`zella_business_for_number`), so since the reviews of 10bdb5e5 (AI-12) the file and its rollback wait at most 2
+  seconds for a table lock (`set local lock_timeout = '2s'`), then fail and change nothing, and the triggers are
+  replaced in place (`create or replace trigger`, share row exclusive, which a call's read never waits for); only the
+  rollback's drop of the two statement triggers takes access exclusive, for at most those 2 seconds. Since the CodeAnt nitpick on
   #288 (8 Dec 2026), one lock per statement comes first (`zella_plan_seats`, `zella_plan_numbers`: new statement triggers
   `zella_team_capacity_stmt_trg` and `zella_phone_capacity_stmt_trg`, functions 607e690d… and b848c28a…, dropped by the
   rollback): a bulk add across several businesses took their locks in row order, so two with opposite row orders could
   deadlock. The trade-off, accepted (8 Dec 2026): adds of seats or numbers now queue across all businesses for the
   length of an earlier such transaction. These are low-volume admin writes (invitations, number activations and
-  moves), never on the call path. The file and its rollback also run at read committed only and take the `zella_schema_change` lock first. Tests: `tests/plan_limits_closed/run.sh` 46 passed, twice (with two lock-synced bulk adds in opposite row order, which deadlocked before); `tests/business_addons/run.sh` now applies `zella_usage_month` before it (125 passed, twice).
+  moves); a call only reads the numbers table and never waits for these advisory locks. The file and its rollback also run at read committed only and take the `zella_schema_change` lock first. Tests: `tests/plan_limits_closed/run.sh` 50 passed, twice (with two lock-synced bulk adds in opposite row order, which deadlocked before, and four lock waits); `tests/business_addons/run.sh` now applies `zella_usage_month` before it (125 passed, twice).
 - `zella_email_emergency_ack`: guards main's reviewed `zella_emergency_ack_check` (b09662f7…), not the first draft
   (45126269…); the draft's difference was not intended (PRs #180 and #181 review fixes).
 - `zella_business_clock` and `zella_closures_local_day` (`zella_brain_context`): business clock comes first (seven date

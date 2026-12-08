@@ -16,6 +16,11 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 for n in "$ZDB" "$CP"; do
   [[ "$n" =~ ^z[a-z0-9_]{1,40}$ ]] || { echo "REFUSED: '$n' is not a test database name (z, then lower case letters, digits and _, at most 41 characters; set ZT_DB to one)" >&2; exit 1; }
 done
+# the fake Stripe flow at the end (fake_flow_test.ts) runs only on a database whose name starts with zxrules: any other
+# name is refused here, before anything is built, rather than after the whole suite (the reviews of 10bdb5e5)
+if [ -z "${ZT_NO_FAKE:-}" ] && [[ "$ZDB" != zxrules* ]]; then
+  echo "REFUSED: the fake Stripe flow runs only on a database named zxrules...; set ZT_DB to one, or ZT_NO_FAKE=1 to leave the flow out" >&2; exit 1
+fi
 loc_build "$ZDB"
 BEFORE=${ZT_BEFORE:-0}
 R=zella_extra_line_money_rules; C=zella_extra_number_capacity

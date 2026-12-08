@@ -10,10 +10,20 @@
 set -u
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}
-DB=${ZT_DB:-zella_plansbe}
+# Test databases (the reviews of 10bdb5e5): run-unique names by default, for the database and the template build_live
+# keeps (never the shared zlive, which this suite would otherwise copy from while it migrates its own database). The
+# names, the isolation check, the claim held for the whole run, the OIDs and the cleanup are tests/lib/name_claim.sh's:
+# a database that already exists is refused, a name another run holds is refused, and only what this run made is
+# dropped, by its OID (KEEP=1 keeps them); a template passed in ZPG_TEMPLATE that already exists is used, never rebuilt.
+ZSFX="$$_$RANDOM"; DB=${ZT_DB:-zplc_run_$ZSFX}
+export ZPG_TEMPLATE=${ZPG_TEMPLATE:-zplc_tpl_$ZSFX}
 # never the template build_live.sh copies from: this suite migrates its database (CodeAnt on #288)
 . "$REPO/tests/lib/isolated_guard.sh"; zella_require_not_template "$DB" || exit 1
-"$REPO/tests/lib/build_live.sh" $DB || exit 1
+. "$REPO/tests/lib/name_claim.sh"
+zclaim_init "$DB" "$ZPG_TEMPLATE"
+zclaim_build || { echo "FAIL build"; exit 1; }   # what it made is dropped by its recorded OID
+[ -n "$ZCLAIM_DB_OID" ] || { echo "FAIL the database's OID was not recorded; $DB is kept"; exit 1; }
+[ "$ZCLAIM_TPL_NEW" = 0 ] || [ -n "$ZCLAIM_TPL_OID" ] || { echo "FAIL the template's OID was not recorded; $ZPG_TEMPLATE is kept (drop it by hand)"; exit 1; }
 P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1 -d $DB)
 q() { "${P[@]}" -c "$1"; }
 e() { "${P[@]}" -c "$1" 2>&1 | sed -E 's/^ERROR: +([A-Za-z_]+).*/\1/' | grep -v '^\(DETAIL\|HINT\|CONTEXT\|LINE\|PL/\)' | grep . | head -1; }
@@ -41,6 +51,54 @@ NEW=$(fp)
 "${P[@]}" -f "$RB" > /dev/null && [ "$(fp)" = "$ORIG" ] && ok "rollback runs twice" || bad "second rollback"
 [ "$(q "select count(*) from public.zella_function_archive where migration = 'zella_plan_limits_closed'")" = 0 ] && ok "rollback clears its archive rows" || bad "archive left"
 "${P[@]}" -f "$F" > /dev/null && [ "$(fp)" = "$NEW" ] && ok "applies again after the rollback" || bad "re-apply"
+
+# ---- lock waits (AI-12, the reviews of 10bdb5e5): business_phone_numbers is read on every inbound call
+# (zella_business_for_number), so the file and its rollback wait at most 2 seconds (lock_timeout) for a table lock, then
+# fail and change nothing, rather than queue behind a busy table and hold every call behind themselves. A holder session
+# keeps a lock open in a transaction; the file is seen waiting in pg_locks (after pg_stat_clear_snapshot(), by its
+# run-unique application_name), then fails on its lock timeout. Synced on locks, never on sleeps
+LKAPP="zplc_lk_$$_$RANDOM"
+hold() { # table, lock mode: a holder session keeps it in an open transaction until unhold (fed through a fifo: the
+  # claim library keeps the run's one coprocess); seen holding it in pg_locks before this returns
+  HF=$(mktemp -u); mkfifo "$HF" || return 1
+  PGAPPNAME=${LKAPP}_h "${P[@]}" < "$HF" > /dev/null 2>&1 & HP=$!
+  exec {HW}> "$HF"; echo "begin; lock table public.$1 in $2 mode;" >&$HW
+  local i; for i in $(seq 1 3000); do
+    [ "$(q "select pg_stat_clear_snapshot(); select count(*) > 0 from pg_locks l join pg_stat_activity a on a.pid = l.pid where l.granted and l.relation = 'public.$1'::regclass and a.application_name = '${LKAPP}_h'" | tail -1)" = t ] && return 0
+    kill -0 $HP 2> /dev/null || return 1
+  done; return 1; }
+unhold() { echo "commit;" >&$HW; exec {HW}>&-; wait "$HP" 2> /dev/null; rm -f "$HF"; }
+lockrun() { # file: "<milliseconds>|<its first ERROR line>|<t once seen waiting on a lock>"
+  local o t0 t1 p w=f i; o=$(mktemp); t0=$(date +%s%N)
+  PGAPPNAME=${LKAPP}_f timeout 20 "${P[@]}" -f "$1" > "$o" 2>&1 & p=$!
+  for i in $(seq 1 3000); do
+    [ "$(q "select pg_stat_clear_snapshot(); select count(*) > 0 from pg_locks l join pg_stat_activity a on a.pid = l.pid where not l.granted and a.application_name = '${LKAPP}_f'" | tail -1)" = t ] && { w=t; break; }
+    kill -0 $p 2> /dev/null || break
+  done
+  wait $p; t1=$(date +%s%N)
+  echo "$(( (t1 - t0) / 1000000 ))|$(grep -m1 ERROR "$o")|$w"; rm -f "$o"; }
+timed_out() { # lockrun's answer: waited, then failed on its lock timeout after about 2 seconds (not before 1.9, well before 20)
+  local ms=${1%%|*} rest=${1#*|}; [[ "${rest##*|}" = t && "$rest" == *"lock timeout"* ]] && [ "$ms" -ge 1900 ] && [ "$ms" -lt 10000 ]; }
+"${P[@]}" -f "$RB" > /dev/null && [ "$(fp)" = "$ORIG" ] || bad "lock waits: could not roll back first"
+hold business_phone_numbers 'row exclusive' || bad "lock waits: no holder on business_phone_numbers"
+r=$(lockrun "$F"); unhold
+timed_out "$r" && [ "$(fp)" = "$ORIG" ] && ok "a busy business_phone_numbers: the file waits, gives up after about 2 s on its lock timeout, changes nothing (${r%%|*} ms)" \
+  || bad "file, busy business_phone_numbers: $r; $( [ "$(fp)" = "$ORIG" ] && echo unchanged || echo CHANGED)"
+hold business_invitations 'row exclusive' || bad "lock waits: no holder on business_invitations"
+r=$(lockrun "$F"); unhold
+timed_out "$r" && [ "$(fp)" = "$ORIG" ] && ok "a busy business_invitations: the file gives up after about 2 s on its lock timeout, changes nothing (${r%%|*} ms)" \
+  || bad "file, busy business_invitations: $r; $( [ "$(fp)" = "$ORIG" ] && echo unchanged || echo CHANGED)"
+"${P[@]}" -f "$F" > /dev/null && [ "$(fp)" = "$NEW" ] || bad "lock waits: could not apply"
+hold business_phone_numbers 'row exclusive' || bad "lock waits: no holder on business_phone_numbers"
+r=$(lockrun "$RB"); unhold
+timed_out "$r" && [ "$(fp)" = "$NEW" ] && ok "a busy business_phone_numbers: the rollback gives up after about 2 s on its lock timeout, changes nothing (${r%%|*} ms)" \
+  || bad "rollback, busy business_phone_numbers: $r; $( [ "$(fp)" = "$NEW" ] && echo unchanged || echo CHANGED)"
+# a call reading the table (access share) never makes a run of the file wait: its triggers are replaced in place
+# (create or replace trigger, share row exclusive), never dropped (access exclusive)
+hold business_phone_numbers 'access share' || bad "lock waits: no reader on business_phone_numbers"
+r=$(lockrun "$F"); unhold
+[[ "$r" == *"||f" ]] && [ "$(fp)" = "$NEW" ] && ok "a call reading business_phone_numbers never makes the file wait: it runs again at once (${r%%|*} ms)" \
+  || bad "file, reader on business_phone_numbers: $r"
 
 # businesses (fake): A plan of its own (2 seats, 1 number, Spanish only), NO subscription; B no plan, no subscription;
 # C plan of its own (5 seats, 2 numbers, English and Spanish), no subscription; D a shared plan subscription (2 languages)
@@ -192,4 +250,4 @@ SB=$(st "${U}7" "$BB")
 q "create or replace function public.zella_phone_capacity_trg() returns trigger language plpgsql as \$\$ begin return new; end \$\$" > /dev/null
 [ "$("${P[@]}" -f "$F" 2>&1 | grep -c VERSION_MISMATCH)" -ge 1 ] && ok "apply refuses a changed function (VERSION_MISMATCH)" || bad "apply drift"
 [ "$("${P[@]}" -f "$RB" 2>&1 | grep -c ROLLBACK_DRIFT)" -ge 1 ] && ok "rollback refuses a changed function (ROLLBACK_DRIFT)" || bad "rollback drift"
-echo "$fails failed"; [ $fails -eq 0 ]
+echo "$fails failed"; ZCLAIM_STATUS=$([ $fails -eq 0 ] && echo 0 || echo 1); exit "$ZCLAIM_STATUS"
