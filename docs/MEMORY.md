@@ -820,7 +820,8 @@ most often needed:
   meets what was read carries on at once from where it stopped; a review Google lists late with an older update time can
   still be missed (accepted), and with Google's offset-style page tokens a review deleted in the part already read during
   a sweep can shift one unread review past the token (read when next updated). A page token Google refuses twice before a
-  sweep completes counts as a failed fetch. Before posting, the review is read again on Google and one with a reply is
+  sweep completes counts as a failed fetch, and only a completed sweep resets the failure count, so a refused resume
+  under a backlog that never completes still reaches the 5-failure stop and the owners are told. Before posting, the review is read again on Google and one with a reply is
   not posted; a reply the owner makes in the few seconds before our post can still be posted over (Google has no
   conditional post).
 - **Migration order (owner, 4 Dec 2026):** billing migrations stack as sign-up payment (`zella_stripe_owner_pay`)

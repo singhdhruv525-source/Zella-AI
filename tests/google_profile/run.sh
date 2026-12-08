@@ -582,6 +582,21 @@ check "a page token refused again before a sweep completes counts as a failure" 
         v2 := public.zella_review_ingest_for('$A', k, 400, null, null);
         raise exception 'R=%', (v1 ->> 'reason') || ':' || (v2 ->> 'reason') || ':' || (select consecutive_failures || ':' || coalesce(fetch_resume_token, '-')
           from public.review_sources where business_id = '$A'); end \$\$" 2>&1 | sed -n 's/.*R=//p')" "restart:fetch_failed:1:-"
+# a backlog over 4 pages with a resume token Google always refuses: each fresh sweep stops early and stores a token, each
+# resume is refused. Only a completed sweep resets the failure count, so this reaches the 5-failure stop and the owners
+# are told, never repeating every 15 minutes uncounted (backend review of #270). Tried in a transaction that is undone
+check "a resume token Google always refuses, under a backlog that never completes, reaches the 5-failure stop" \
+  "$(q "do \$\$ declare k uuid; begin perform set_config('request.jwt.claims', '{\"role\":\"service_role\"}', true);
+        update public.review_sources set status = 'active', fetch_seen_until = '2026-11-01T00:00:00Z', fetch_resume_token = null, fetch_resume_mark = null,
+               fetch_restarted_at = null, consecutive_failures = 0, last_error = null where business_id = '$A';
+        for i in 1..6 loop
+          k := gen_random_uuid(); update public.review_sources set claimed_at = now(), fetch_claim_hash = encode(sha256(convert_to(k::text || ':' || location_id, 'UTF8')), 'hex') where business_id = '$A';
+          perform public.zella_review_ingest_for('$A', k, 200, '[]'::jsonb, 'resume-' || i);
+          k := gen_random_uuid(); update public.review_sources set claimed_at = now(), fetch_claim_hash = encode(sha256(convert_to(k::text || ':' || location_id, 'UTF8')), 'hex') where business_id = '$A';
+          perform public.zella_review_ingest_for('$A', k, 400, null, null);
+        end loop;
+        raise exception 'R=%', (select status || ':' || consecutive_failures from public.review_sources where business_id = '$A')
+          || ':' || (select count(*) from public.staff_notifications where business_id = '$A' and kind = 'reviews_disconnected'); end \$\$" 2>&1 | sed -n 's/.*R=//p')" "error:5:1"
 check "a sweep that completes forgets the refusal" \
   "$(q "do \$\$ declare k uuid; begin perform set_config('request.jwt.claims', '{\"role\":\"service_role\"}', true);
         update public.review_sources set fetch_seen_until = '2026-11-01T00:00:00Z', fetch_resume_token = null, fetch_restarted_at = now() where business_id = '$A';
