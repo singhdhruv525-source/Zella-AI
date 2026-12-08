@@ -384,8 +384,10 @@ Every case is written first and seen failing (QA-3).
   `business_ai_model_history`, the recommendations history, `ai_model_usage` with `ai_model_usage_keys`, and
   `ai_model_rates` stay with every row, their row security and their grants (no one but the server and the two owners
   reads them, as before the rollback). Each is declared in `docs/admin/deploy-order.txt` as `keeps:` for that file, and
-  the rehearsal checks they come back exactly as the apply left them (QA-5). Removing them needs the owner's approval
-  under a retention procedure, as its own change (DB-5, PRV-4), never a rollback. A later re-apply reuses the kept
+  the release rehearsal (`tests/release_rehearsal/run.sh`) reports a kept table whose columns, row security or grants
+  the rollback changed; of their data it compares only row counts, and only between the rollback's first and second
+  run (QA-5). That the rows themselves are kept is each file's own test suite's check, not the rehearsal's. Removing
+  them needs the owner's approval under a retention procedure, as its own change (DB-5, PRV-4), never a rollback. A later re-apply reuses the kept
   tables when they match (or refuses with `VERSION_MISMATCH`). The edge and web changes roll back by deploying the
   previous reviewed version.
 
