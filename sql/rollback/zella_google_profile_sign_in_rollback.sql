@@ -32,8 +32,8 @@ begin
   -- every changed function is this file's version or already the original, before anything changes
   for r in select * from (values
       ('public.zella_oauth_state_issue(text,uuid,uuid,text,integer)', array['7e97f7aa8692087f41a58189db1b1801', '9383a831f71d847afa51975aeebde197'], ''::text),
-      ('public.zella_review_claim_fetch(integer)',          array['ad4e1564a9ed6456ff9b929ca7a58037'], ''),
-      ('public.zella_review_claim_posts(integer)',          array['ff5aa09d82018fcd86c660480a75c64e'], ''),
+      ('public.zella_review_claim_fetch(integer)',          array['57ed826173edc95321207f0e865cf294'], ''),
+      ('public.zella_review_claim_posts(integer)',          array['d89bd03a841877de6464d1c89116d806'], ''),
       ('public.zella_review_work_waiting()',                array['25117bfa52396f0ef0e3e67eebc2de77'], ''),
       ('public.zella_reviews_list(uuid,text)',              array['9ffb157a6e96d5fd06d5764af51ada1f'], ''),
       ('public.zella_review_decide(uuid,text,text)',        array['98977cad95f940dd14dac9499efbff34'], ''),
@@ -84,7 +84,7 @@ begin
   drop function if exists public.zella_google_profile_can_connect(uuid), public.zella_google_profile_connection_save(uuid, uuid, text, text, text, text, text),
     public.zella_google_profile_candidates(uuid), public.zella_google_profile_candidates_save(uuid, uuid, jsonb, text), public.zella_google_profile_link(uuid),
     public.zella_google_profile_disconnect(uuid, uuid), public.zella_google_profile_revoke_result(uuid, boolean),
-    public.zella_google_profile_credentials(uuid), public.zella_google_profile_refused(uuid, text, uuid), public.zella_google_profile_expire_waiting(),
+    public.zella_google_profile_credentials(uuid, timestamptz), public.zella_review_post_result_for(uuid, timestamptz, integer), public.zella_google_profile_refused(uuid, text, uuid), public.zella_google_profile_expire_waiting(),
     public.zella_google_profile_status(uuid), public.zella_admin_google_profile_unlink(uuid, text), public.zella_google_profile_usable(uuid),
     public.zella_google_profile_owner_ok(uuid, uuid), public.zella_google_profile_mask_email(text), public.zella_review_post_begin(uuid, timestamptz), public.zella_google_profile_connect_check(uuid), public.zella_review_post_release(uuid, timestamptz);
 
