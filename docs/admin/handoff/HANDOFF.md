@@ -29,7 +29,7 @@ This file is for whoever takes over the open pull requests from here. Read `CLAU
    database a run-unique name, drop only what you made, and never use a suite's shared default database
    name. A shared test database was clobbered on 7 Dec that way.
 
-## State of the open pull requests (8 Dec 2026, main = 70fab6a0; heads as of this push)
+## State of the open pull requests (8 Dec 2026, main = 65fc773f; heads as of this push)
 
 | PR | Head | Where it stands | Merge order |
 |---|---|---|---|
@@ -52,6 +52,7 @@ needs the owner's approval to deploy (`NN-4`). The owner closed #739 without mer
 At 10:40:59 the owner merged #731 (the contact window rebuild, D-258; main `70fab6a0`): `sql/zella_contact_window.sql`
 now applies on top of #727 and #725 and is built, **not applied**; it needs the owner's approval to deploy (`NN-4`),
 in the messaging safety order (after `sql/zella_live_switches.sql`).
+The owner also merged #290 (Architecture: every background path verifies its business; main `65fc773f`), docs only, no migration.
 Closed without merging on 8 Dec: #724 (CodeAnt's automatic code changes).
 
 Applied on production on 7 Dec (owner approved each card): #678 (`zella_message_caller_match`, with an

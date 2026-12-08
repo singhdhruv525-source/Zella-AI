@@ -737,7 +737,8 @@ most often needed:
   closed #739 without merging it (D-260's wording and its test improvements are in #288, D-259's entry in #729). At
   10:40:59 the owner merged #731 (the contact window rebuild, D-258; main `70fab6a0`): `sql/zella_contact_window.sql`
   applies on top of #727 and #725, built, not applied, only with the owner's approval (`NN-4`), in the messaging
-  safety order after `sql/zella_live_switches.sql`.
+  safety order after `sql/zella_live_switches.sql`. The owner also merged #290 (Architecture: every background path
+  verifies its business; main `65fc773f`), docs only, no migration.
 - **One rule stops a Stripe-billed plan (D-63, D-123, D-137; G-02, G-24; built, not applied):**
   `sql/zella_check_renewals_stripe.sql` takes Stripe subscriptions out of the old daily `zella_check_renewals`; from then
   on their status changes only through Stripe's events, and service stops only through `zella_payment_stop`. Except:
