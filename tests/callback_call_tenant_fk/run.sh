@@ -6,14 +6,27 @@
 # rollback (twice) restores production's structure exactly; drift is refused (VERSION_MISMATCH, ROLLBACK_DRIFT); both
 # files need read committed and take the schema change lock; and the file applies on top of the pending files that
 # change zella_create_callback (sql/zella_contact_window.sql, then sql/zella_tool_policy_shared.sql).
-#   tests/callback_call_tenant_fk/run.sh
+#   [ZTEST_DB=<name>] tests/callback_call_tenant_fk/run.sh   (a name that already exists is refused, never dropped)
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"; REPO="$(cd "$HERE/../.." && pwd)"
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433} ZPG_TEMPLATE=${ZPG_TEMPLATE:-zcb_live_tpl}
-DB=zcb_fk_$$
+DB=${ZTEST_DB:-zcb_fk_$$}
 . "$REPO/tests/lib/isolated_guard.sh"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB" || exit 1
 P=(psql -X -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d "$DB" -qtAX -v ON_ERROR_STOP=1)
-trap 'psql -X -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d postgres -qc "drop database if exists $DB" > /dev/null 2>&1' EXIT
+PD=(psql -X -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d postgres -qtAX -v ON_ERROR_STOP=1)
+# the database this run makes (ZTEST_DB, default zcb_fk_<pid>) is recorded by its OID each time it is built, and only
+# that very database is dropped (the MADE/dropmade pattern of tests/security/run.sh): a name that already exists is
+# refused, never dropped or rebuilt (build_live.sh drops its target first). Each build takes the name with create
+# database, which fails when it exists
+dboid() { "${PD[@]}" -c "select oid from pg_database where datname = '$1'"; }
+MADE=""
+dropmade() { local o rec=$MADE; MADE=""; [[ "$rec" =~ ^[0-9]+$ ]] || return 0
+  o=$(dboid "$DB") || { echo "FAIL cleanup: $DB could not be checked; drop it by this exact name if it is this run's"; return 1; }
+  [ "$o" = "$rec" ] || return 0   # gone, or another database of that name since: never dropped
+  "${PD[@]}" -c "drop database if exists \"$DB\" with (force)" > /dev/null 2>&1 && [ -z "$(dboid "$DB")" ] \
+    || { echo "FAIL cleanup: $DB could not be dropped; drop it by this exact name"; return 1; }; }
+trap 'rc=$?; dropmade || rc=1; exit $rc' EXIT
+[ -z "$(dboid "$DB")" ] || { echo "REFUSED: $DB already exists; this suite uses only a database it creates: set ZTEST_DB to a new name" >&2; exit 1; }
 F="$REPO/sql/zella_callback_call_tenant_fk.sql"; RB="$REPO/sql/rollback/zella_callback_call_tenant_fk_rollback.sql"
 T="$REPO/tests/security/callback_call_link_test.sql"
 passes=0; fails=0
@@ -21,7 +34,15 @@ ok() { echo "PASS $*"; passes=$((passes + 1)); }; bad() { echo "FAIL $*"; fails=
 rollback() { "$REPO/sql/rollback/run.sh" "$RB" -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d "$DB" -q; }
 fp() { "${P[@]}" -f "$REPO/sql/live/fingerprint.sql" | md5sum | cut -c1-32; }
 err() { sed -nE 's/^.*ERROR: +([A-Z_]+):.*/\1/p' | head -1; }
-build() { "$REPO/tests/lib/build_live.sh" "$DB" --until zella_callback_call_tenant_fk > /dev/null || { echo "FAIL build"; exit 1; }; }
+# production's state before #678: the same with main's sql/MANIFEST and with #729's (which lists #678, #725 and #727),
+# so main's earlier files apply in their own order below; after_callback_customer.sh covers #725's versions
+build() { dropmade || exit 1
+  [ -z "$(dboid "$DB")" ] && "${PD[@]}" -c "create database \"$DB\"" > /dev/null 2>&1 \
+    || { echo "REFUSED: $DB already exists (or could not be made); this suite uses only a database it creates" >&2; exit 1; }
+  MADE=$(dboid "$DB"); "$REPO/tests/lib/build_live.sh" "$DB" --until zella_message_caller_match > /dev/null; local rc=$?
+  MADE=$(dboid "$DB") || { echo "FAIL $DB: its OID could not be read; drop it by this exact name"; exit 1; }
+  [ $rc = 0 ] || { echo "FAIL build"; exit 1; }; }
+cbmd5() { "${P[@]}" -c "select md5(pg_get_functiondef($CB))"; }
 CB="'public.zella_create_callback(uuid,text,text,text,text,timestamp with time zone,uuid,uuid,uuid,text,text)'::regprocedure"
 # the read only pre-apply check of docs/admin/DEPLOY_ORDER.md, "Callback call links", taken from the doc itself
 CHECK=$(awk '/^ *<!-- callback-call-links-check -->$/ {f = 1; next} f && /^ *```sql$/ {g = 1; next} g && /^ *```$/ {exit} g' "$REPO/docs/admin/DEPLOY_ORDER.md")
@@ -118,17 +139,17 @@ done
 for f in zella_customer_timezone zella_reminder_times zella_usage_month zella_admin_access_safety zella_live_switches zella_contact_window; do
   "${P[@]}" -f "$REPO/sql/$f.sql" > /dev/null 2>&1 || { bad "apply sql/$f.sql"; break; }
 done
-"${P[@]}" -f "$F" > /dev/null 2>&1 && "${P[@]}" -f "$T" > /dev/null 2>&1 && rollback > /dev/null 2>&1 \
-  && ok "applies, passes and rolls back on sql/zella_contact_window.sql's zella_create_callback ($("${P[@]}" -c "select md5(pg_get_functiondef($CB))"))" || bad "on contact window"
+[ "$(cbmd5)" = d64861c5e50e9318f02336baebd4c7e8 ] && "${P[@]}" -f "$F" > /dev/null 2>&1 && "${P[@]}" -f "$T" > /dev/null 2>&1 && rollback > /dev/null 2>&1 \
+  && ok "applies, passes and rolls back on sql/zella_contact_window.sql's zella_create_callback (d64861c5)" || bad "on contact window ($(cbmd5))"
 "${P[@]}" -f "$REPO/sql/zella_tool_policy_shared.sql" > /dev/null 2>&1 || bad "apply sql/zella_tool_policy_shared.sql"
-"${P[@]}" -f "$F" > /dev/null 2>&1 && "${P[@]}" -f "$T" > /dev/null 2>&1 \
-  && ok "applies and passes on sql/zella_tool_policy_shared.sql's zella_create_callback ($("${P[@]}" -c "select md5(pg_get_functiondef($CB))"))" || bad "on tool policy shared"
+[ "$(cbmd5)" = dc595ffe39f620c988125a160e835403 ] && "${P[@]}" -f "$F" > /dev/null 2>&1 && "${P[@]}" -f "$T" > /dev/null 2>&1 \
+  && ok "applies and passes on sql/zella_tool_policy_shared.sql's zella_create_callback over contact window's (dc595ffe)" || bad "on tool policy shared ($(cbmd5))"
 build
 "${P[@]}" -f "$REPO/sql/zella_tool_policy_shared.sql" > /dev/null 2>&1 || bad "apply sql/zella_tool_policy_shared.sql on production"
-"${P[@]}" -f "$F" > /dev/null 2>&1 && "${P[@]}" -f "$T" > /dev/null 2>&1 \
-  && ok "applies and passes on sql/zella_tool_policy_shared.sql over production's ($("${P[@]}" -c "select md5(pg_get_functiondef($CB))"))" || bad "on tool policy shared over production"
+[ "$(cbmd5)" = 0e45263acc10c0b8fbbee012f15d9f5f ] && "${P[@]}" -f "$F" > /dev/null 2>&1 && "${P[@]}" -f "$T" > /dev/null 2>&1 \
+  && ok "applies and passes on sql/zella_tool_policy_shared.sql over production's (0e45263a)" || bad "on tool policy shared over production ($(cbmd5))"
 build
-"${P[@]}" -f "$F" > /dev/null 2>&1 && "${P[@]}" -f "$REPO/sql/zella_tool_policy_shared.sql" > /dev/null 2>&1 && "${P[@]}" -f "$T" > /dev/null 2>&1 \
-  && ok "sql/zella_tool_policy_shared.sql still applies after this file, and the test passes" || bad "tool policy shared after this file"
+"${P[@]}" -f "$F" > /dev/null 2>&1 && "${P[@]}" -f "$REPO/sql/zella_tool_policy_shared.sql" > /dev/null 2>&1 && [ "$(cbmd5)" = 0e45263acc10c0b8fbbee012f15d9f5f ] && "${P[@]}" -f "$T" > /dev/null 2>&1 \
+  && ok "sql/zella_tool_policy_shared.sql still applies after this file (0e45263a), and the test passes" || bad "tool policy shared after this file"
 
 echo; echo "$passes passed, $fails failed"; [ $fails = 0 ]
