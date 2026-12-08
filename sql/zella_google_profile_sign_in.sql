@@ -575,6 +575,23 @@ begin
   return 'released';
 end $fn$;
 
+-- server only (n8n Review Replies): the worker could not get an access token for its claim (Google's token endpoint
+-- failed; not a refused sign-in, which is reported and released) and sent nothing. Only for its own claim, not past the
+-- final check: the attempt counts, as zella_review_post_result records a failed post (approved for a retry, or failed
+-- after 5 with the owners told), so the reply never stays in "posting" to be claimed again every 15 minutes, and a
+-- failure that lasts ends (CodeAnt on #270). One past the final check may be at Google: 'sent', nothing changes.
+create or replace function public.zella_review_post_not_sent(p_review_id uuid, p_claim uuid, p_status_code integer) returns text
+language plpgsql security definer set search_path = public as $fn$
+declare r public.reviews;
+begin
+  if p_review_id is null or p_claim is null then raise exception 'BAD_REQUEST'; end if;
+  select * into r from public.reviews where id = p_review_id for update;
+  if r.id is null or r.status is distinct from 'posting' or r.post_claim_hash is distinct from encode(sha256(convert_to(p_claim::text, 'UTF8')), 'hex') then return 'not_claimed'; end if;
+  if r.post_sending_at is not null and r.post_sending_at >= r.post_claimed_at then return 'sent'; end if;
+  -- never a success: nothing reached Google
+  return public.zella_review_post_result(p_review_id, case when p_status_code between 200 and 299 then null else p_status_code end);
+end $fn$;
+
 -- server only (n8n Review Replies): Google's answer for a reply, recorded only for the claim that passed the final check
 -- (CodeAnt P2 on #267): a worker whose claim was lost (taken again, or failed with no answer) changes nothing. Then
 -- zella_review_post_result records it as before (posted, or approved for a retry, or failed after 5 attempts).
@@ -809,7 +826,8 @@ revoke all on function public.zella_google_profile_mask_email(text), public.zell
   public.zella_google_profile_expire_waiting(), public.zella_google_profile_status(uuid),
   public.zella_admin_google_profile_unlink(uuid, text), public.zella_review_post_begin(uuid, uuid, uuid),
   public.zella_google_profile_connect_check(uuid), public.zella_review_post_release(uuid, uuid),
-  public.zella_review_post_result_for(uuid, uuid, integer), public.zella_review_ingest_for(uuid, uuid, integer, jsonb, text) from public, anon, authenticated;
+  public.zella_review_post_result_for(uuid, uuid, integer), public.zella_review_ingest_for(uuid, uuid, integer, jsonb, text),
+  public.zella_review_post_not_sent(uuid, uuid, integer) from public, anon, authenticated;
 grant execute on function public.zella_google_profile_can_connect(uuid), public.zella_google_profile_connect_check(uuid), public.zella_google_profile_candidates(uuid),
   public.zella_google_profile_link(uuid), public.zella_google_profile_status(uuid), public.zella_admin_google_profile_unlink(uuid, text) to authenticated;
 grant execute on function public.zella_google_profile_connection_save(uuid, uuid, text, text, text, text, text), public.zella_google_profile_candidates(uuid),
@@ -817,7 +835,7 @@ grant execute on function public.zella_google_profile_connection_save(uuid, uuid
   public.zella_google_profile_revoke_result(uuid, boolean), public.zella_google_profile_credentials(uuid, uuid),
   public.zella_google_profile_refused(uuid, text, uuid), public.zella_google_profile_expire_waiting(), public.zella_review_post_begin(uuid, uuid, uuid),
   public.zella_review_post_release(uuid, uuid), public.zella_review_post_result_for(uuid, uuid, integer),
-  public.zella_review_ingest_for(uuid, uuid, integer, jsonb, text) to service_role;
+  public.zella_review_ingest_for(uuid, uuid, integer, jsonb, text), public.zella_review_post_not_sent(uuid, uuid, integer) to service_role;
 
 -- ---------------------------------------------------------------- 5. the review functions (archived, then replaced)
 do $m$
