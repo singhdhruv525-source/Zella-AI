@@ -1817,8 +1817,8 @@ before texting goes live: **required, pending** (open owner question; CodeAnt on
 **What an operator does now: nothing for steps 0, 0b, 3 and 5.** They are kept below as the record of the 7 Dec 2026
 apply, not as instructions (0b was skipped). Step 1's order still binds the files that go on top, and step 4 (the
 rollback, its own approval) and step 6 still apply. **Step 2's recount is required and pending:** it must be run, read
-only, and its number shown to the owner before texting goes live (an open owner question; the 7 Dec count is a lower
-bound; CodeAnt on #729).
+only, and its number shown to the owner before texting goes live (an open owner question; the 7 Dec count is not
+exact; CodeAnt on #729).
 
 0. **Done 7 Dec 2026 (cards 727-0a and 727-0b); the record, not to run now.** Owner step before applying (owner decision D-249, 7 Dec 2026): the inbox's once-a-day record keeps a keyed hash of
    the business and the number, keyed with one vault secret, `zella_contact_hash_key`, shared with #726's held lead key.
@@ -1900,7 +1900,10 @@ bound; CodeAnt on #729).
    A GSM-7 accented letter such as `é` keeps the 160 limit; letters outside GSM-7, such as `á`, make a text use
    70-character segments. (The earlier query, used on 7 Dec, treated every
    letter outside printable ASCII as 70-character text and counted trailing spaces and line ends the send trims, so its
-   count is not exact; CodeAnt on #729.) Show the owner the number before go-live. (The
+   count is not exact; CodeAnt on #729.) The count is an estimate even so: it measures each template's own text before
+   its placeholders (a name, a date, the confirmation code sentence) are filled in and before the 1600-character cut, so
+   a text sent from a template can be longer or shorter than the template. Show the owner the number before go-live,
+   as an estimate. (The
    isolated copy holds no text templates, so there is no count from tests; the earlier seed-file figure was made under
    the old detection and is withdrawn.)
 3. **Done 7 Dec 2026 (card 727-1); the record, not to run now.** Apply at read committed. Verify: `select public.zella_sms_has_stop_line('Reply STOP to opt out.', 'en-US') and not
