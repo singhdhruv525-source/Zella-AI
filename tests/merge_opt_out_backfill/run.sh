@@ -4,7 +4,7 @@
 # data (SEC-4); nothing is sent (NN-3). Merges are made before sql/zella_merge_keeps_opt_out.sql with production's own
 # zella_merge_customers (fixture.sql: S1 to S7 and X). Checks:
 #   - the read-only sizing check (sql/checks/merge_opt_out_backfill_count.sql) runs in a read-only transaction, has no
-#     writing statement, and gives what the backfill then does (6 earlier merges, 1 opt-in to mark, 3 opt-outs to carry,
+#     writing statement, and gives what the backfill then does (10 earlier merges, 2 opt-ins to mark, 6 opt-outs to carry,
 #     2 businesses);
 #   - before sql/zella_merge_keeps_opt_out.sql the file refuses (VERSION_MISMATCH), changing nothing; outside read
 #     committed it refuses (ISOLATION_REQUIRED);
@@ -12,10 +12,15 @@
 #   - the file: S1, S2 and S6 read as opted out, each by one carried row on the kept customer in its own business, dated
 #     at its merge; S3 (a START after the merge), S4 (no opt-out) and S7 (the known limit: an opt-out on the dropped
 #     record's number only) stay opted in; S5's future-dated moved opt-in is marked with its merge (the ledger confirms
-#     it); the planted row X in business A naming business B's record is untouched; structure unchanged;
+#     it); T and V (one customer absorbing two records, the backend review of bba58d3e): carried at each merge, the
+#     kept state at the second merge including the first carry, and moved rows judged only at their own merge (V's
+#     future-dated opt-in marked); the planted row X in business A naming business B's record is untouched; structure
+#     unchanged;
 #   - it runs twice (same rows); a merge made after #728 (S8, its own carry) gets nothing more;
 #   - the rollback gives back every consent row exactly (content, all columns), twice; the file applies again to the same
-#     rows; a carried row or a mark changed since stops the rollback (ROLLBACK_DRIFT), changing nothing;
+#     rows; a carried row or a mark changed since, or a marked row a later merge moved, stops the rollback
+#     (ROLLBACK_DRIFT), changing nothing; a marked row's merged_from in capitals is the same record (zella_evidence_uuid,
+#     as the apply reads it), and the rollback takes its mark off exactly;
 #   - a business's customer-structure lock held elsewhere: the file stops within its 2 second lock timeout, nothing
 #     changed;
 #   - the keys reserved to this file (the tenant specialist's probe on #728): a member's consent with backfill,
@@ -69,11 +74,11 @@ for f in zella_merge_ledger zella_consent_tie_opt_out; do [ -z "$(err "$REPO/sql
 # the read-only sizing check, on production's state (before any #728 merge file)
 if grep -v '^[[:space:]]*--' "$CNT" | grep -qiwE 'insert|update|delete|create|alter|drop|grant|revoke|truncate|perform|call|copy|lock|set'; then bad "the sizing check holds a writing statement"; fi
 c=$("${P[@]}" -d "$DB" -c "begin read only" -f "$CNT" -c "rollback" 2>&1)
-[ "$c" = "6|1|3|2" ] && ok "the sizing check (read only, no writing statement): 6 earlier merges, 1 opt-in to mark, 3 opt-outs to carry, 2 businesses" || bad "sizing check: [$c]"
+[ "$c" = "10|2|6|2" ] && ok "the sizing check (read only, no writing statement): 10 earlier merges, 2 opt-ins to mark, 6 opt-outs to carry, 2 businesses" || bad "sizing check: [$c]"
 # before #728's merge file: refused, nothing changed
 C=$(q "$ROWS"); [ "$(err "$F")" = VERSION_MISMATCH ] && [ "$(q "$ROWS")" = "$C" ] && ok "before sql/zella_merge_keeps_opt_out.sql it refuses (VERSION_MISMATCH), nothing changed" || bad "dependency guard: $(err "$F")"
 [ -z "$(err "$REPO/sql/zella_merge_keeps_opt_out.sql")" ] || { bad "#728's merge file"; finish; }
-t "the bug, after #728's merge file alone: S1, S2 and S6 read as opted in (a merge made before it undid their opt-out)" "$ST" "11=opted_in 21=opted_in 31=opted_in 41=opted_in 51=opted_out 61=opted_in 71=opted_in"
+t "the bug, after #728's merge file alone: S1, S2 and S6 read as opted in (a merge made before it undid their opt-out)" "$ST" "11=opted_in 21=opted_in 31=opted_in 41=opted_in 51=opted_out 61=opted_in 71=opted_in c1=opted_in d1=opted_in"
 # the keys reserved to this file: a member's evidence never keeps them (the consent write guard strips them)
 member() { "${P[@]}" -d "$DB" -c "select set_config('request.jwt.claims', json_build_object('sub', '${X}$1', 'role', 'authenticated', 'aal', 'aal2')::text, false)" \
     -c "set role authenticated" -c "select public.zella_record_consent('${X}$2', 'email', 'opted_in', 'staff', '${X}$3', null, null, 'marketing', null, '$4'::jsonb)" > /dev/null 2>&1; }
@@ -91,11 +96,14 @@ C0=$(q "$ROWS"); F0=$(fp)
 [ "$(err "$F" -c 'set default_transaction_isolation = serializable')" = ISOLATION_REQUIRED ] && [ "$(q "$ROWS")" = "$C0" ] && ok "refuses outside read committed (ISOLATION_REQUIRED), nothing changed" || bad "isolation guard"
 
 [ -z "$(err "$F")" ] || { bad "apply: $(err "$F")"; finish; }
-t "after the file: S1, S2 and S6 opted out; S3 (a START after the merge), S4 (no opt-out) and S7 (the known limit) still opted in; S5 opted out" "$ST" "11=opted_out 21=opted_out 31=opted_in 41=opted_in 51=opted_out 61=opted_out 71=opted_in"
-t "one carried row each for S1 (from the dropped record), S2 (from the kept record) and S6, on the kept customer, in its own business, dated at its merge, 'system'" \
-  "select string_agg(right(c.customer_id::text, 2) || ':' || right(c.business_id::text, 2) || ':' || right(c.evidence ->> 'from', 2) || ':' || (c.recorded_at = m.merged_at) || ':' || c.source || ':' || (c.evidence -> 'carried_by_merge')::text, ' ' order by c.customer_id)
+t "after the file: S1, S2, S6, T and V opted out; S3 (a START after the merge), S4 (no opt-out) and S7 (the known limit) still opted in; S5 opted out" "$ST" "11=opted_out 21=opted_out 31=opted_in 41=opted_in 51=opted_out 61=opted_out 71=opted_in c1=opted_out d1=opted_out"
+t "one carried row each for S1 (from the dropped record), S2 (from the kept record), S6 and V, two for T (from DC2 at the first merge, then from KC1 at the second), on the kept customer, in its own business, dated at its merge, 'system'" \
+  "select string_agg(right(c.customer_id::text, 2) || ':' || right(c.business_id::text, 2) || ':' || right(c.evidence ->> 'from', 2) || ':' || (c.recorded_at = m.merged_at) || ':' || c.source || ':' || (c.evidence -> 'carried_by_merge')::text, ' ' order by c.customer_id, c.evidence ->> 'from')
      from public.contact_consents c join public.zella_customer_merges m on m.business_id = c.business_id and m.dropped_id::text = c.evidence ->> 'backfill_merge'
-    where c.evidence ->> 'backfill' = 'zella_merge_opt_out_backfill'" "11:a1:12:true:system:true 21:a1:21:true:system:true 61:a2:62:true:system:true"
+    where c.evidence ->> 'backfill' = 'zella_merge_opt_out_backfill'" "11:a1:12:true:system:true 21:a1:21:true:system:true 61:a2:62:true:system:true c1:a1:c1:true:system:true c1:a1:c2:true:system:true d1:a1:d2:true:system:true"
+t "V: DD3's opt-in dated tomorrow is marked with its merge (it never counts), and nothing more is carried at that merge" \
+  "select count(*) filter (where c.evidence -> 'backfill_mark' ->> 'merge_of' = '${X}d3' and c.status = 'opted_in') || ':' || count(*) filter (where c.evidence ->> 'backfill_merge' = '${X}d3')
+     from public.contact_consents c where c.customer_id = '${X}d1'" "1:0"
 t "S5: the future-dated moved opt-in is marked with its merge, and the merge ledger confirms the mark (it never counts)" \
   "select count(*) || ':' || bool_and(public.zella_merge_marker_time(c.business_id, c.evidence) is not null) || ':' || bool_and(c.evidence -> 'backfill_mark' -> 'merged_at' = c.evidence -> 'merged_at')
      from public.contact_consents c where c.evidence ? 'backfill_mark' and c.customer_id = '${X}51'" "1:true:true"
@@ -119,6 +127,19 @@ q "update public.contact_consents set evidence = jsonb_set(evidence, '{merged_at
 D=$(q "$ROWS"); [ "$(err "$RB")" = ROLLBACK_DRIFT ] && [ "$(q "$ROWS")" = "$D" ] && ok "a mark with another merge time since stops the rollback (ROLLBACK_DRIFT), nothing changed" || bad "changed mark: $(err "$RB")"
 q "update public.contact_consents set evidence = jsonb_set(evidence, '{merged_at}', evidence -> 'backfill_mark' -> 'merged_at') where evidence ? 'backfill_mark'" > /dev/null
 [ "$(q "$ROWS")" = "$C1" ] && [ -z "$(err "$RB")" ] && [ "$(q "$ROWS")" = "$C0" ] && ok "with both put back, the rollback runs, exactly" || bad "rollback after the drift cases: $(err "$RB")"
+# merged_from is read with zella_evidence_uuid on both sides, as the apply matched it (tenant review of bba58d3e): S5's
+# row with its merged_from in capitals is marked, and the rollback takes the mark off exactly (as text it read as drift)
+MF="update public.contact_consents set evidence = jsonb_set(evidence, '{merged_from}', to_jsonb(%s(evidence ->> 'merged_from'))) where customer_id = '${X}51' and evidence ? 'merged_from'"
+q "$(printf "$MF" upper)" > /dev/null; CU=$(q "$ROWS")
+[ -z "$(err "$F")" ] && [ "$(q "select count(*) from public.contact_consents where customer_id = '${X}51' and evidence ? 'backfill_mark' and evidence ->> 'merged_from' ~ '[A-F]'")" = 1 ] \
+  && [ -z "$(err "$RB")" ] && [ "$(q "$ROWS")" = "$CU" ] && ok "a marked row whose merged_from is in capitals: marked, and the rollback takes the mark off exactly" || bad "capitals: $(err "$RB")"
+q "$(printf "$MF" lower)" > /dev/null; [ "$(q "$ROWS")" = "$C0" ] || bad "capitals put back"
+# a later merge moved the marked row (merged_from names another record): still refused, nothing changed
+[ -z "$(err "$F")" ] || bad "apply before the moved-row case: $(err "$F")"
+q "update public.contact_consents set evidence = jsonb_set(evidence, '{merged_from}', '\"${X}98\"') where evidence ? 'backfill_mark'" > /dev/null
+D=$(q "$ROWS"); [ "$(err "$RB")" = ROLLBACK_DRIFT ] && [ "$(q "$ROWS")" = "$D" ] && ok "a marked row a later merge moved (merged_from names another record) stops the rollback (ROLLBACK_DRIFT), nothing changed" || bad "moved mark: $(err "$RB")"
+q "update public.contact_consents set evidence = jsonb_set(evidence, '{merged_from}', evidence -> 'backfill_mark' -> 'merge_of') where evidence ? 'backfill_mark'" > /dev/null
+[ "$(q "$ROWS")" = "$C1" ] && [ -z "$(err "$RB")" ] && [ "$(q "$ROWS")" = "$C0" ] || bad "rollback after the moved-row case: $(err "$RB")"
 
 # a business's customer-structure lock held elsewhere (a merge running): the file waits at most 2 seconds, then stops
 "${P[@]}" -d "$DB" -c "begin" -c "select pg_advisory_xact_lock(hashtextextended('zella_merge|${X}a2', 0))" -c "select pg_sleep(6)" -c "commit" > /dev/null 2>&1 & hp=$!
@@ -143,8 +164,8 @@ p3=$(plant a1 41 '{"backfill": "zella_merge_opt_out_backfill", "backfill_merge":
 PL="select string_agg(evidence::text, ' ' order by evidence ->> 'note') from public.contact_consents where id in ('$p1', '$p2', '$p3')"
 PB=$(q "$PL"); OURS="select count(*) from public.contact_consents c where (c.evidence ->> 'backfill' = 'zella_merge_opt_out_backfill' and c.evidence ->> 'backfill_merge' <> 'x') or c.evidence -> 'backfill_mark' ? 'merge_of'"
 e=$(err "$RB")
-[ -z "$e" ] && [ "$(q "$PL")" = "$PB" ] && [ "$(q "$OURS")" = 0 ] && [ "$(q "select count(*) from public.contact_consents")" = "$(( $(echo "$C2" | cut -d: -f1) - 3 + 3 ))" ] \
-  && ok "with other rows holding its keys ({\"backfill_mark\": 1}, {\"backfill_mark\": {}}, a tag naming no merge), the rollback runs, removes exactly its 3 rows and 1 mark, and leaves those rows exactly as they were" \
+[ -z "$e" ] && [ "$(q "$PL")" = "$PB" ] && [ "$(q "$OURS")" = 0 ] && [ "$(q "select count(*) from public.contact_consents")" = "$(( $(echo "$C2" | cut -d: -f1) - 6 + 3 ))" ] \
+  && ok "with other rows holding its keys ({\"backfill_mark\": 1}, {\"backfill_mark\": {}}, a tag naming no merge), the rollback runs, removes exactly its 6 rows and 2 marks, and leaves those rows exactly as they were" \
   || bad "rollback beside other rows with its keys: [$e] planted before [$PB] after [$(q "$PL")] ours left $(q "$OURS")"
 [ "$(err "$F")" = PRECONDITION ] && ok "and with them there, the file refuses to run again (PRECONDITION)" || bad "re-apply beside them: $(err "$F")"
 finish

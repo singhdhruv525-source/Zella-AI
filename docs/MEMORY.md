@@ -1853,6 +1853,15 @@ applied or deployed.
   the whole chat found more rules missing (`docs/OWNER_DECISIONS_AUDIT.md`). Write every decision into the docs when it
   is made (`AGT-9`).
 
+- **A one-time data change must replay merges in order, and be timed at production's size (8 Dec 2026):** the first
+  merge backfill for #728 (D-261) judged each earlier merge alone, so a customer that absorbed two records lost the
+  first merge's opt-out at the second (it read a row the second merge moved as a later choice, and left out its own
+  earlier carry), and it scanned every moved row once per merge while holding every merged business's lock: 5 min 05 s
+  for 2,000 merges and 48,000 consent rows on the isolated copy. Rebuilt: each merge sees the earlier carries and
+  judges a moved row only at its own merge; the moved rows are read once into an indexed temporary table; only the
+  businesses with work are locked: 1.2 s for the same rows (`NN-8`, `AI-12`). Test chains of merges into one record,
+  and time any file that holds a voice-path lock at the sizing counts.
+
 ## 7. Where to look
 
 | Need | Document |

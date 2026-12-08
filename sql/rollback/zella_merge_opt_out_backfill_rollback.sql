@@ -22,7 +22,8 @@ select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
 do $$
 declare b record; v_bad integer;
 begin
-  if to_regclass('public.zella_customer_merges') is null or to_regprocedure('public.zella_evidence_time(jsonb,text)') is null then
+  if to_regclass('public.zella_customer_merges') is null or to_regprocedure('public.zella_evidence_time(jsonb,text)') is null
+     or to_regprocedure('public.zella_evidence_uuid(jsonb,text)') is null then
     raise exception 'ROLLBACK_DRIFT: the merge ledger is missing (roll this file back before sql/zella_merge_ledger.sql); nothing changed';
   end if;
   -- this file's rows only (the tenant specialist's probe on #728): matched to the merge ledger in their own business. Any
@@ -57,7 +58,8 @@ begin
     raise exception 'ROLLBACK_DRIFT: % opt-out row(s) this file added changed since (moved or re-marked); nothing changed', v_bad;
   end if;
   -- a marked row must still be as this file left it: its merge time and merge the ones it wrote, the record it was moved
-  -- from that merge's (a later merge that moved it again changes these), and no added-row key
+  -- from that merge's (a later merge that moved it again changes these; read with zella_evidence_uuid, as the apply
+  -- matched it, so a merged_from in another letter case is the same record), and no added-row key
   select count(*) into v_bad from public.contact_consents c
    where jsonb_typeof(c.evidence) = 'object' and (jsonb_typeof(c.evidence -> 'backfill_mark') = 'object'
             and exists (select 1 from public.zella_customer_merges m
@@ -65,7 +67,7 @@ begin
                            and m.merged_at = public.zella_evidence_time(c.evidence -> 'backfill_mark', 'merged_at')))
      and (c.evidence -> 'merged_at' is distinct from c.evidence -> 'backfill_mark' -> 'merged_at'
           or c.evidence -> 'merge_of' is distinct from c.evidence -> 'backfill_mark' -> 'merge_of'
-          or c.evidence ->> 'merged_from' is distinct from c.evidence -> 'backfill_mark' ->> 'merge_of'
+          or public.zella_evidence_uuid(c.evidence, 'merged_from') is distinct from public.zella_evidence_uuid(c.evidence -> 'backfill_mark', 'merge_of')
           or c.evidence ?| array['backfill', 'backfill_merge']);
   if v_bad > 0 then
     raise exception 'ROLLBACK_DRIFT: % marked row(s) carry another merge time than this file wrote; nothing changed', v_bad;
