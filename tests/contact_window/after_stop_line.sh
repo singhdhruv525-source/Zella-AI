@@ -153,6 +153,9 @@ case "$(behavior "$REPO/tests/callback_customer/behavior.sql")" in "ALL PASSED"*
   *) bad "callback behavior: $(behavior "$REPO/tests/callback_customer/behavior.sql")";; esac
 BZ=e1000000-0000-0000-0000-00000000000; K=e2000000-0000-0000-0000-0000000000
 ZONES="array['Etc/GMT+12','Etc/GMT+11','Etc/GMT+10','Etc/GMT+9','Etc/GMT+8','Etc/GMT+7','Etc/GMT+6','Etc/GMT+5','Etc/GMT+4','Etc/GMT+3','Etc/GMT+2','Etc/GMT+1','Etc/GMT','Etc/GMT-1','Etc/GMT-2','Etc/GMT-3','Etc/GMT-4','Etc/GMT-5','Etc/GMT-6','Etc/GMT-7','Etc/GMT-8','Etc/GMT-9','Etc/GMT-10','Etc/GMT-11','Etc/GMT-12','Etc/GMT-13','Etc/GMT-14']"
+# the zones are picked by the hour now; the checks below run within minutes, and the hours leave room: a day zone (10 to
+# 16) stays inside every window (they close at 19:00 or later), a night zone (22 to 5) outside every one (they open at 7:00
+# or later), so an hour passing between the pick and a check changes no answer
 DAY=$(q "select z from unnest($ZONES) z where extract(hour from now() at time zone z) between 10 and 16 limit 1")
 NIGHT=$(q "select z from unnest($ZONES) z where extract(hour from now() at time zone z) in (22, 23, 0, 1, 2, 3, 4, 5) limit 1")
 [ -n "$DAY" ] && [ -n "$NIGHT" ] || { bad "no day or night zone"; finish; }
@@ -177,7 +180,12 @@ t "contact hours: a marketing text at night on the business's clock is refused w
 t "a daytime text, opted in, is prepared in test mode with the exact stop line added once (#727)" \
   "select (p ->> 'allowed') || '/' || (p ->> 'live') || '/' || (p ->> 'body' like '% Reply STOP to opt out.') || '/' || ((length(p ->> 'body') - length(replace(p ->> 'body', 'Reply STOP', ''))) / 10)
      from (select $(ps 61 lead_reactivation marketing) p) x" "true/false/true/1"
-AT="((now() at time zone '$NIGHT')::date + time '03:00') at time zone '$NIGHT'"
+# 3 a.m. today on the night zone's clock, worked out once and used as a fixed literal by the call and by its check, so
+# midnight passing on that clock between the two (separate psql calls) can't move the requested time (CodeAnt, #731)
+ATS=$(q "select ((now() at time zone '$NIGHT')::date + time '03:00') at time zone '$NIGHT'")
+AT="'$ATS'::timestamptz"
+[ -n "$ATS" ] && [ "$(q "select $AT::text || '/' || to_char($AT at time zone '$NIGHT', 'HH24:MI:SS.US')")" = "$ATS/03:00:00.000000" ] \
+  || { bad "3 a.m. on $NIGHT's clock did not read back exactly: [$ATS]"; finish; }
 cbid=$(q "select public.zella_create_callback('${BZ}7', '+15555550199', 'other', 'normal', 'test', $AT, null, null, null, 'staff', null)")
 t "a callback asked for at 3 a.m. on the business's clock is due at its next calling time (the contact window in #725's zella_create_callback)" \
   "select (b.due_at = public.zella_contact_window('call', b.business_id, b.customer_id, $AT)) || '/' || (extract(hour from b.due_at at time zone '$NIGHT') between 8 and 20)
