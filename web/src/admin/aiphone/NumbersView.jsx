@@ -233,7 +233,7 @@ function NumberDialog({ dialog, onClose, done }) {
           done(`${formatPhone(e164)} is assigned.`);
         }}>
         <Field label="Number, with its country code" icon="call"><input value={assign.e164} onChange={(e) => setAssign({ ...assign, e164: e.target.value })} placeholder="+15555550100" /></Field>
-        <BusinessPicker value={assign.businessId} onChange={(v) => setAssign({ ...assign, businessId: v })} />
+        <BusinessPicker value={assign.businessId} onChange={(v) => setAssign({ ...assign, businessId: v })} onlyAvailable />
         <Field label="Voice provider's number ID (optional)" icon="link"><input value={assign.vapi} onChange={(e) => setAssign({ ...assign, vapi: e.target.value })} maxLength={100} /></Field>
         <Field label="Label (optional)" icon="sell"><input value={assign.label} onChange={(e) => setAssign({ ...assign, label: e.target.value })} maxLength={60} placeholder="Front desk" /></Field>
       </GuardConfirm>
