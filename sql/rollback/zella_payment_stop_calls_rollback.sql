@@ -42,7 +42,7 @@ set local lock_timeout = '2s';
 do $$
 declare a record; v_cur text; v_def text; v_md5 text; v_found boolean; v_any boolean;
   mine constant jsonb := jsonb_build_object('public.zella_call_gate(uuid)', '91549aa5a536820f8bc3cd4e1090551a',
-                                            'public.zella_assistant_for_call(text,text,text)', '3881e8b3aa4f4ea4e6318b4e493deb22');
+                                            'public.zella_assistant_for_call(text,text,text)', 'ebf1f0cc50ded706b12581b05fb966cd');
   -- production's versions (sql/zella_call_limits.sql), the only archived texts this rollback runs
   orig constant jsonb := jsonb_build_object('public.zella_call_gate(uuid)', '90a0a69e06ec14294b9eb83a4dd1da34',
                                             'public.zella_assistant_for_call(text,text,text)', '03ee44c36607ca56782820a30bffee82');

@@ -6,30 +6,27 @@
 # Checks: the race, run in the order zella_invite_staff counts (hour, then day) against the server step, deadlocks before
 # the file (the bug) and finishes both after it; read committed only; applies, twice; exact rollback, twice; drift
 # refused by the file and the rollback; behavior unchanged (limits, switch, re-dating). Isolated server only (QA-1).
-REPO="$(cd "$(dirname "$0")/../.." && pwd)"; DB=${DB:-zr8_resendlock_$$_$RANDOM}
-# Test databases (handoff rule 8, tenant review on #722): a run-unique name by default; a database that already exists
-# is refused, never rebuilt; on exit this run drops only the database it made, checked by its OID.
+REPO="$(cd "$(dirname "$0")/../.." && pwd)"; ZSFX="$$_$RANDOM"; DB=${DB:-zr8_resendlock_$ZSFX}
+# Test databases (handoff rule 8, tenant review on #722): run-unique names by default, the database and the template
+# build_live keeps (never the shared zlive). The names, the isolation check, the claim held for the whole run, the OIDs
+# and the cleanup are tests/lib/name_claim.sh's (#740): a database that already exists is refused, a name another run
+# holds is refused, only what this run made is dropped, and a lost claim session, a failed drop or a failed fingerprint
+# fails the run.
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}
-PQ=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1 -d postgres)
-dboid() { "${PQ[@]}" -c "select oid from pg_database where datname = '$1'"; }
-[[ "$DB" =~ ^[a-z0-9_]+$ ]] || { echo "REFUSED: database name $DB (lower case letters, digits and _ only)"; exit 1; }
-[ -z "$(dboid "$DB")" ] || { echo "REFUSED: database $DB already exists; this run uses only a database it makes (set DB to a new name)"; exit 1; }
-OWN_OID=""; ZLOG1=""; ZLOG2=""
-cleanup() {   # drops this run's database only: the one that did not exist before it, with the OID it got when made
-  local o; rm -f "$ZLOG1" "$ZLOG2"
-  o=$(dboid "$DB") || { echo "cleanup: $DB could not be checked; it is kept" >&2; return 0; }
-  [ -n "$o" ] || return 0
-  [ -n "$OWN_OID" ] || { echo "cleanup: $DB has no recorded OID from this run; it is kept" >&2; return 0; }
-  if [ "$o" = "$OWN_OID" ]; then "${PQ[@]}" -c "drop database \"$DB\" with (force)" > /dev/null || echo "cleanup: could not drop $DB" >&2
-  else echo "cleanup: $DB is not the database this run made (OID $o, made $OWN_OID); it is kept" >&2; fi
-}
-trap cleanup EXIT
-zella_after_build() { OWN_OID=$(dboid "$DB"); }   # called by the fixtures right after build_live made the database
+export ZPG_TEMPLATE=${ZPG_TEMPLATE:-zr8_resendlock_tpl_$ZSFX}
+. "$REPO/tests/lib/name_claim.sh"
+zclaim_init "$DB" "$ZPG_TEMPLATE"
+ZLOG1=""; ZLOG2=""
+zclaim_on_exit() { rm -f "$ZLOG1" "$ZLOG2"; }
+zella_after_build() { zclaim_record; }   # called by the fixtures right after build_live made the database
+zclaim_check   # the claim session still holds the names, right before the fixtures build
 . "$REPO/tests/lib/aiphone_fixtures.sh" zella_invite_email_gate
-[ -n "$OWN_OID" ] || { echo "FAIL the database's OID was not recorded"; exit 1; }
+[ -n "$ZCLAIM_DB_OID" ] || { echo "FAIL the database's OID was not recorded"; exit 1; }
+[ "$ZCLAIM_TPL_NEW" = 0 ] || [ -n "$ZCLAIM_TPL_OID" ] || { echo "FAIL the template's OID was not recorded"; exit 1; }
 F="$REPO/sql/zella_resend_lock_order.sql"; RB="$REPO/sql/rollback/zella_resend_lock_order_rollback.sql"
 K=auth_invite_emails_live; SIG="'public.zella_staff_invite_resend(uuid,uuid,jsonb)'::regprocedure"
-md5f() { q "select md5(pg_get_functiondef($SIG))"; }
+md5f() { local o; o=$(q "select md5(pg_get_functiondef($SIG))") && [[ "$o" =~ ^[0-9a-f]{32}$ ]] \
+  || { zclaim_fail "the function's fingerprint could not be read"; o="unreadable_$RANDOM$RANDOM"; }; echo "$o"; }
 MAIN=$(md5f)
 ACL="select array_to_string(proacl, ',') from pg_proc where oid = $SIG"
 MAIN_ACL=$(q "$ACL")
