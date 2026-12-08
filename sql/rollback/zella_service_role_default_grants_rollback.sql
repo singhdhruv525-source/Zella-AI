@@ -26,7 +26,7 @@ declare
                                   '4f212ddbbd84ed4cf6c923a84843f47e'];
   tbl constant regclass := to_regclass('public.auto_reload_cap_overrides');
   sr oid := (select oid from pg_roles where rolname = 'service_role');
-  rec jsonb; fn_back text[]; t_back text[]; t_want text[];
+  rec jsonb; fn_back text[]; t_back text[]; t_want text[]; fn_go text[]; t_go text[]; t_go_want text[];
   f regprocedure; i int; n int; held text[]; others int;
 begin
   if to_regclass('public.zella_migration_values') is null then return; end if;
@@ -38,6 +38,13 @@ begin
   end if;
   select coalesce(array_agg(x), '{}') into fn_back from jsonb_array_elements_text(rec -> 'functions') x;
   select coalesce(array_agg(x order by x), '{}') into t_back from jsonb_array_elements_text(rec -> 'table') x;
+  -- what of it was held WITH GRANT OPTION, given back with it (CodeAnt nitpick on #744); a record without these keys
+  -- had none
+  select coalesce(array_agg(x), '{}') into fn_go from jsonb_array_elements_text(coalesce(rec -> 'functions_grantable', '[]')) x;
+  select coalesce(array_agg(x order by x), '{}') into t_go from jsonb_array_elements_text(coalesce(rec -> 'table_grantable', '[]')) x;
+  if not (fn_go <@ fn_back) or not (t_go <@ t_back) then
+    raise exception 'ROLLBACK_DRIFT: the record of what the file revoked is not one it writes (%)', rec;
+  end if;
   if not (fn_back <@ fns) or not (t_back <@ array['DELETE','INSERT','MAINTAIN','REFERENCES','TRIGGER','TRUNCATE','UPDATE']) then
     raise exception 'ROLLBACK_DRIFT: the record of what the file revoked is not one it writes (%)', rec;
   end if;
@@ -71,10 +78,14 @@ begin
   end if;
 
   foreach f in array fn_back::regprocedure[] loop
-    execute format('grant execute on function %s to service_role', f);
+    execute format('grant execute on function %s to service_role%s', f,
+                   case when f = any (fn_go::regprocedure[]) then ' with grant option' else '' end);
   end loop;
   if t_back <> '{}' then
     execute format('grant %s on table public.auto_reload_cap_overrides to service_role', array_to_string(t_back, ', '));
+  end if;
+  if t_go <> '{}' then
+    execute format('grant %s on table public.auto_reload_cap_overrides to service_role with grant option', array_to_string(t_go, ', '));
   end if;
   delete from public.zella_migration_values where migration = 'zella_service_role_default_grants';
 
@@ -85,8 +96,16 @@ begin
   if held is distinct from t_want
      or (select count(*) from pg_proc p, aclexplode(p.proacl) a
           where p.oid = any (fn_back::regprocedure[]::oid[]) and a.grantee = sr and a.privilege_type = 'EXECUTE')
-        <> coalesce(array_length(fn_back, 1), 0) then
+        <> coalesce(array_length(fn_back, 1), 0)
+     or (select count(*) from pg_proc p, aclexplode(p.proacl) a
+          where p.oid = any (fn_back::regprocedure[]::oid[]) and a.grantee = sr and a.privilege_type = 'EXECUTE' and a.is_grantable)
+        <> coalesce(array_length(fn_go, 1), 0) then
     raise exception 'ROLLBACK_DRIFT: the grants did not return to what the file found';
+  end if;
+  select coalesce(array_agg(a.privilege_type order by a.privilege_type), '{}') into t_go_want
+    from pg_class c, aclexplode(c.relacl) a where c.oid = tbl and a.grantee = sr and a.is_grantable and a.privilege_type = any (t_back);
+  if t_go_want is distinct from t_go then
+    raise exception 'ROLLBACK_DRIFT: the grant options did not return to what the file found';
   end if;
 end $undo$;
 commit;

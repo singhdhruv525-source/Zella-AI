@@ -1972,7 +1972,7 @@ time after cards 08 and 09; nothing else depends on it, and no function body, ta
 3. Read only, after: each function `{postgres=X/postgres}`, the table `{postgres=arwdDxtm/postgres,service_role=r/postgres}`,
    the md5s unchanged.
 4. Rollback if needed: `sql/rollback/run.sh sql/rollback/zella_service_role_default_grants_rollback.sql ...` grants back
-   exactly what the file recorded (refuses with `ROLLBACK_DRIFT` if the grants or a function changed since).
+   exactly what the file recorded, WITH GRANT OPTION where the right had it (refuses with `ROLLBACK_DRIFT` if the grants or a function changed since).
 
 Tests: `tests/service_role_default_grants/run.sh` (its fixture grants `service_role` first, as production has it).
 Checked once by hand on a throwaway Postgres 17 cluster too (8 Dec 2026), where the table privileges include maintain:

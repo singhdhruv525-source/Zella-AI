@@ -103,7 +103,10 @@ q "revoke update (reason) on public.auto_reload_cap_overrides from service_role"
 
 # apply, twice
 out=$(mig) && ok "applies" || bad "apply: $out"
-[ "$(rec)" = '{"table": ["DELETE", "INSERT", "REFERENCES", "TRIGGER", "TRUNCATE", "UPDATE"], "functions": ["public.zella_sms_destination(text)", "public.zella_dispatch_destination_ok(uuid,uuid,text,text)", "public.zella_dispatch_destination_guard()"]}' ] \
+# the table rights depend on the server: MAINTAIN exists from PostgreSQL 17, and the file revokes it there too
+# (CodeAnt nitpick on #744: a fixed list fails on 17)
+maint=$([ "$(q "select current_setting('server_version_num')::int >= 170000")" = t ] && echo ', "MAINTAIN"')
+[ "$(rec)" = "{\"table\": [\"DELETE\", \"INSERT\", \"REFERENCES\", \"TRIGGER\", \"TRUNCATE\", \"UPDATE\"$maint], \"functions\": [\"public.zella_sms_destination(text)\", \"public.zella_dispatch_destination_ok(uuid,uuid,text,text)\", \"public.zella_dispatch_destination_guard()\"], \"table_grantable\": [], \"functions_grantable\": []}" ] \
   && ok "it records exactly what it revoked" || bad "record: $(rec)"
 after_acl=$(acl)
 want_after='public.zella_dispatch_destination_guard() postgres {postgres=X/postgres} | public.zella_dispatch_destination_ok(uuid,uuid,text,text) postgres {postgres=X/postgres} | public.zella_sms_destination(text) postgres {postgres=X/postgres}'
@@ -148,5 +151,15 @@ out=$(rollback); [ $? -ne 0 ] && echo "$out" | grep -q 'ROLLBACK_DRIFT: public.a
   && ok "the rollback refuses a column grant on the table (ROLLBACK_DRIFT)" || bad "rollback over a column grant: $out"
 q "revoke update (reason) on public.auto_reload_cap_overrides from service_role" > /dev/null
 out=$(rollback) && [ "$(acl)" = "$before_acl" ] && ok "with the drift undone the rollback restores production's grants" || bad "final rollback: $out"
+# CodeAnt nitpick on #744: a right service_role held WITH GRANT OPTION comes back with it. One function's EXECUTE and
+# the table's DELETE are held with the option; the file records them, and the rollback gives back exactly that ACL
+q "grant execute on function public.zella_sms_destination(text) to service_role with grant option;
+   grant delete on table public.auto_reload_cap_overrides to service_role with grant option" > /dev/null || bad "grant option fixture"
+go_acl=$(acl)
+echo "$go_acl" | grep -q 'zella_sms_destination(text) postgres {postgres=X/postgres,service_role=X\*/postgres}' && echo "$go_acl" | tail -1 | grep -q 'service_role=[a-zA-Z]*d\*' \
+  || bad "grant option fixture: $go_acl"
+out=$(mig) && [ "$(acl)" = "$after_acl" ] && echo "$(rec)" | grep -q '"table_grantable": \["DELETE"\], "functions_grantable": \["public.zella_sms_destination(text)"\]' \
+  && ok "with grant options held, it revokes as before and records which rights had them" || bad "apply with grant options: $out $(rec)"
+out=$(rollback) && [ "$(acl)" = "$go_acl" ] && ok "the rollback gives the rights back WITH GRANT OPTION where they had it (ACL exact)" || bad "rollback with grant options: $out $(acl)"
 
 echo; [ $fails = 0 ] && echo "ALL PASSED" || { echo "$fails FAILED"; exit 1; }

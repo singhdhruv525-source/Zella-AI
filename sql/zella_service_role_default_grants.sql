@@ -28,7 +28,8 @@
 -- Anything else stops with VERSION_MISMATCH and nothing changes. After the revoke it checks the result (a grant made
 -- by another role would survive a revoke) and stops with VERSION_MISMATCH, changing nothing, if service_role still
 -- holds any of it.
--- WHAT IT RECORDS: exactly what it revoked, in zella_migration_values (migration 'zella_service_role_default_grants',
+-- WHAT IT RECORDS: exactly what it revoked, and which of it service_role held WITH GRANT OPTION (functions_grantable,
+-- table_grantable; CodeAnt nitpick on #744), in zella_migration_values (migration 'zella_service_role_default_grants',
 -- key 'revoked'), which is all the rollback grants back. Where there is nothing to revoke (a database without
 -- production's default privileges, such as the isolated copy) it changes and records nothing.
 -- LOCK: read committed only (ISOLATION_REQUIRED), then the schema change lock hashtextextended('zella_schema_change', 0).
@@ -69,6 +70,7 @@ declare
   t_pre text[]; t_post constant text[] := array['SELECT'];
   f regprocedure; i int; held text[]; others int;
   fn_with text[] := '{}'; t_held text[]; t_revoke text[] := '{}';
+  fn_go text[] := '{}'; t_go text[] := '{}';   -- what of it service_role held WITH GRANT OPTION (CodeAnt nitpick on #744)
   done_before boolean;
 begin
   select array_agg(x order by x) into t_pre from unnest(extra || array['SELECT']) x;
@@ -90,6 +92,9 @@ begin
         (select proacl from pg_proc where oid = f);
     end if;
     if held is not null then fn_with := fn_with || fns[i]; end if;
+    if exists (select 1 from pg_proc p, aclexplode(p.proacl) a where p.oid = f and a.grantee = sr and a.is_grantable) then
+      fn_go := fn_go || fns[i];
+    end if;
   end loop;
   select array_agg(a.privilege_type order by a.privilege_type) filter (where a.grantee = sr),
          count(*) filter (where a.grantee not in (c.relowner, sr))
@@ -106,6 +111,9 @@ begin
       from pg_attribute a where a.attrelid = tbl and a.attnum > 0 and a.attacl is not null);
   end if;
   if t_held = t_pre then t_revoke := extra; end if;
+  select coalesce(array_agg(a.privilege_type order by a.privilege_type), '{}') into t_go
+    from pg_class c, aclexplode(c.relacl) a
+   where c.oid = tbl and a.grantee = sr and a.is_grantable and a.privilege_type = any (t_revoke);
   done_before := exists (select 1 from public.zella_migration_values
                           where migration = 'zella_service_role_default_grants' and key = 'revoked');
   if done_before then
@@ -123,7 +131,8 @@ begin
     execute format('revoke %s on table public.auto_reload_cap_overrides from service_role', array_to_string(t_revoke, ', '));
   end if;
   insert into public.zella_migration_values (migration, key, value)
-    values ('zella_service_role_default_grants', 'revoked', jsonb_build_object('functions', to_jsonb(fn_with), 'table', to_jsonb(t_revoke)));
+    values ('zella_service_role_default_grants', 'revoked', jsonb_build_object('functions', to_jsonb(fn_with), 'table', to_jsonb(t_revoke),
+                                                                   'functions_grantable', to_jsonb(fn_go), 'table_grantable', to_jsonb(t_go)));
 
   -- the result, checked: a grant another role made survives a revoke, so nothing counts until this holds
   for i in 1 .. array_length(fns, 1) loop
