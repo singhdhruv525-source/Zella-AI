@@ -200,6 +200,18 @@ alter table public.google_profile_connections add column if not exists last_disc
 alter table public.google_profile_connections enable row level security;
 revoke all on public.google_profile_connections from public, anon, authenticated;
 grant all on public.google_profile_connections to service_role;
+-- a connection deleted with its business (account deletion and business purge cascade it) takes its Vault refresh
+-- token with it: never a token left in Vault with nothing naming it (CodeAnt on #267). Disconnect already deletes it
+create or replace function public.zella_google_profile_connection_gone() returns trigger
+language plpgsql security definer set search_path = '' as $$
+begin
+  if old.vault_secret_name is not null then delete from vault.secrets where name = old.vault_secret_name; end if;
+  return null;
+end $$;
+revoke all on function public.zella_google_profile_connection_gone() from public, anon, authenticated, service_role;
+drop trigger if exists zella_google_profile_connection_gone on public.google_profile_connections;
+create trigger zella_google_profile_connection_gone after delete on public.google_profile_connections
+  for each row execute function public.zella_google_profile_connection_gone();
 
 create table if not exists public.google_profile_candidates (
   id uuid primary key default gen_random_uuid(),
