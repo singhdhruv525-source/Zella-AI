@@ -396,7 +396,7 @@ flowchart TB
   trg -.-> log["Shared refusal log tenant_mismatches<br/>(built, not applied; today a refusal<br/>rolls back and nothing is kept, F-13)"]
 ```
 
-The table below lists each requirement and how it is checked. Composite keys are required but not yet the rule in practice: 4 tenant links have them and 119 use a single column key; the first audit fix (F-01, callbacks to calls) is built, not applied. Three uuid[] link columns still accept another business's IDs (F-10): `table_combinations.table_ids`, `recurring_plans.resource_ids`, and `appointments.table_ids` when the business is not in table mode; `appointments.resource_ids` and `appointments.crew_staff_ids` refuse them (`zella_resource_guard`).
+The table below lists each requirement and how it is checked. Composite keys are required but not yet the rule in practice: the tenant isolation audit (`docs/TENANT_ISOLATION_AUDIT.md`, F-10) found most tenant links use a single column key, and only a few have the composite key; the first audit fix (F-01, callbacks to calls) is built, not applied. Three uuid[] link columns still accept another business's IDs (F-10): `table_combinations.table_ids`, `recurring_plans.resource_ids`, and `appointments.table_ids` when the business is not in table mode; `appointments.resource_ids` and `appointments.crew_staff_ids` refuse them (`zella_resource_guard`).
 
 **Ownership model.** Every table is exactly one of:
 
@@ -802,7 +802,7 @@ flowchart LR
   gate -- no --> no(["Not accepted: fix and run again"])
 ```
 
-Isolation is not accepted today: the suite has 4 test files, and the audit's proof file (`tests/tenant_isolation/proof_test.sql`) still records known failures for the open findings. The scenario diagrams for each automation are in `docs/TENANT_ISOLATION_AUDIT.md`, not repeated here.
+Isolation is not accepted today: the suite (`tests/tenant_isolation/suite/`) covers only some paths so far, and the audit's proof file (`tests/tenant_isolation/proof_test.sql`) still records known failures for the open findings. The scenario diagrams for each automation are in `docs/TENANT_ISOLATION_AUDIT.md`, not repeated here.
 
 Three isolated test businesses (A, B, C), each with an owner, admin, manager, staff and viewer:
 
