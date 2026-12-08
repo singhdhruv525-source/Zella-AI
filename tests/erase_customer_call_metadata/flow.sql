@@ -114,12 +114,16 @@ begin
     if r.metadata::text ~ '(TARGETSECRET|5555550100|target@example)' then raise exception 'TEST_FAIL: personal data left in calls.metadata: %', r.metadata; end if;
     if exists (select 1 from jsonb_object_keys(r.metadata) k where k not in ('ended_reason', 'awaiting_report', 'ai_failure_handled', 'spam', 'is_spam', 'ended_at_source',
                                                                              'reconcile_attempts', 'reconcile_claimed_at', 'reconcile_status',
-                                                                             'provider_status_rank')) then
+                                                                             'provider_status_rank', 'erased')) then
       raise exception 'TEST_FAIL: an unexpected key was kept: %', r.metadata;
     end if;
   end loop;
-  if (select metadata from public.calls where id = spam_call) <> '{"spam": "true", "ended_reason": "customer-ended-call"}'::jsonb
-     or (select metadata from public.calls where id = billed_call) <> '{"ended_at_source": "report", "awaiting_report": "false", "ai_failure_handled": true}'::jsonb then
+  -- every erased call is marked, so a late report or status event for it is thrown away (D-232; tests/.../late.sql)
+  if exists (select 1 from public.calls where customer_id = target and metadata ->> 'erased' is distinct from 'true') then
+    raise exception 'TEST_FAIL: an erased call is not marked erased';
+  end if;
+  if (select metadata from public.calls where id = spam_call) <> '{"spam": "true", "ended_reason": "customer-ended-call", "erased": true}'::jsonb
+     or (select metadata from public.calls where id = billed_call) <> '{"ended_at_source": "report", "awaiting_report": "false", "ai_failure_handled": true, "erased": true}'::jsonb then
     raise exception 'TEST_FAIL: a key the call triggers read was lost';
   end if;
   if (select to_jsonb(c) from public.calls c where id = n_call) is distinct from n_before
