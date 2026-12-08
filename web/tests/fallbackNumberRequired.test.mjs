@@ -11,7 +11,7 @@ const source = readFileSync(new URL("../src/admin/adminOps.jsx", import.meta.url
 const start = source.indexOf("const ERRORS = {");
 const end = source.indexOf("export async function rpc(");
 const context = vm.createContext({});
-vm.runInContext(`${source.slice(start, end).replaceAll("export ", "")}; this.friendlyError = friendlyError; this.ERRORS = ERRORS;`, context);
+vm.runInContext(`${source.slice(start, end).replaceAll("export ", "")}; this.friendlyError = friendlyError; this.ERRORS = ERRORS; this.guardErrorText = typeof guardErrorText === "function" ? guardErrorText : undefined;`, context);
 
 test("FALLBACK_NUMBER_REQUIRED reads as words, never the code", () => {
   const words = context.friendlyError({ message: "FALLBACK_NUMBER_REQUIRED" });
@@ -43,4 +43,30 @@ test("no message the routing dialog can show says 'Nothing was saved'", () => {
       assert.doesNotMatch(shown, /Nothing was saved/, `${code} (${status}): ${shown}`);
     }
   }
+});
+
+// CodeAnt-style follow-up on #681: NO_CHANGE is the server's own refusal (raise exception 'NO_CHANGE', nothing written),
+// so the dialog must not follow "Nothing changed." with "We couldn't confirm whether it was saved". No message the
+// guarded dialog shows (guardErrorText, used by GuardConfirm) may both state an outcome and say it couldn't confirm one,
+// whether the error comes straight from the server or as rpc() throws it.
+const OUTCOME = /Nothing (was )?(saved|changed)|already|didn't change/i;
+test("no guarded dialog message both claims an outcome and says it couldn't confirm it", () => {
+  assert.equal(typeof context.guardErrorText, "function", "guardErrorText is what GuardConfirm shows");
+  for (const code of Object.keys(context.ERRORS)) {
+    for (const status of [undefined, 400, 500]) {
+      const raw = Object.assign(new Error(code), status ? { status } : {});
+      const thrown = Object.assign(new Error(context.friendlyError({ message: code })), { serverCode: code }, status ? { status } : {});   // as rpc() throws it
+      for (const e of [raw, thrown]) {
+        const shown = context.guardErrorText(e, failureNote);
+        if (/couldn't confirm/i.test(shown)) assert.doesNotMatch(shown, OUTCOME, `${code} (${status}): ${shown}`);
+        assert.doesNotMatch(shown, /Nothing was saved/, `${code} (${status}): ${shown}`);
+      }
+    }
+  }
+  assert.equal(context.guardErrorText(Object.assign(new Error("Nothing changed."), { serverCode: "NO_CHANGE" }), failureNote), "Nothing changed.");
+  assert.equal(context.guardErrorText(new Error("NO_CHANGE"), failureNote), "Nothing changed.");
+  // a failure the page can't be sure of still says so
+  assert.match(context.guardErrorText(new Error("Failed to fetch"), failureNote), /couldn't confirm whether it was saved/);
+  const handled = Object.assign(new Error("Asked for A. Not asked yet: B."), { handled: true });
+  assert.equal(context.guardErrorText(handled, failureNote), "Asked for A. Not asked yet: B.");
 });

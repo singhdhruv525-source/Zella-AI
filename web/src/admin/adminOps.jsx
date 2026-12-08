@@ -60,9 +60,24 @@ export function friendlyError(error) {
   return raw || "That didn't work. Check your connection and try again.";
 }
 
+// Codes the server raises only when it has written nothing and says so itself (raise exception 'NO_CHANGE': the
+// transaction is rolled back): their words already state the outcome, so a guarded dialog adds no "couldn't confirm"
+// note after them (CodeAnt follow-up on #681)
+const CONFIRMED_NO_WRITE = new Set(["NO_CHANGE"]);
+const serverCode = (e) => e?.serverCode ?? String(e?.message ?? e ?? "").split(":")[0].trim();
+// What a guarded dialog (GuardConfirm) shows for a failure: the words, then whether it was saved (note = failureNote),
+// unless the server confirmed nothing was written; a caller that already knows what happened sets `handled`
+export function guardErrorText(e, note) {
+  if (e?.handled) return e.message;
+  const words = friendlyError(e);
+  return CONFIRMED_NO_WRITE.has(serverCode(e)) ? words : `${words} ${note(e)}`;
+}
+
 export async function rpc(name, args = {}) {
   const { data, error } = await supabase.rpc(name, args);
-  if (error) { const e = new Error(friendlyError(error)); e.code = error.code ?? ""; throw e; }   // the code stays for callers that check it
+  if (error) {   // the codes stay for callers that check them: the database's (code) and the server's own (serverCode)
+    const e = new Error(friendlyError(error)); e.code = error.code ?? ""; e.serverCode = String(error.message ?? "").split(":")[0].trim(); throw e;
+  }
   return data;
 }
 
