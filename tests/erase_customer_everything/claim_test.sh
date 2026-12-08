@@ -5,7 +5,7 @@
 # were left behind). The claim session (run.sh's coprocess) is ended while run.sh runs; run.sh must say the claim was
 # lost, fail, never stop on an unbound variable, and name any database it had to keep (#740's claim drops only by an
 # OID recorded under a live claim).
-# run.sh's name claim is the inline copy of #740's tests/lib/name_claim.sh (efdd987f), kept identical to it.
+# run.sh's name claim is #740's tests/lib/name_claim.sh (the library, on main), no longer an inline copy.
 # Isolated server only (QA-1). Made-up names unique to this run; it drops only databases under those names.
 set -uo pipefail
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"

@@ -774,7 +774,18 @@ customer erasure, and every erasure request, fails with a not-null violation and
    Its rollback refuses (`ROLLBACK_BLOCKED`, naming the counts, nothing changed) while any erased call or erased
    customer exists: it would put back the late writers that ignore the erased mark and drop the row guard, so a late
    report or lead form could write deleted details back. Roll forward instead. It locks `customers` in exclusive mode
-   for the check, first, for its short transaction (plain reads go on; `lock_timeout` 2s).
+   for the check, first, for its short transaction (plain reads go on; `lock_timeout` 2s). Its erased-customer count
+   includes customers erased before step 5, so it may be unavailable from the day it is applied (step 5's read-only
+   count tells).
+   Third review (8 Dec 2026): the lock order is the customer, then their rows. `zella_record_call_status`
+   (`c4ac79f2` -> `b4f4b35d`), `zella_record_call_result` (`ee730b23` -> `2f701810`) and
+   `zella_record_callback_attempt` (production's `c80bef3b` -> `df4d1efd`, after `zella_brand_name_full` `3144d213` ->
+   `a3684419`, after `zella_contact_window` `27cd1c73` -> `6f57d470`) now take the customer before their call or
+   callback row; taken the other way round they deadlocked with an erasure. `zella_record_callback_attempt` also gives
+   an erased customer's callback no late attempt. Left as a follow-up: a writer outside these files that locks one of a
+   customer's rows first and the customer later (for example an inbound email replying to an old thread while its
+   sender is being erased) can still meet an erasure in a deadlock; PostgreSQL then ends one of the two and nothing half
+   done is kept.
 
 7. `sql/zella_erase_customer_export_copies.sql` (D-139 follow-up 2), right after step 6: for exports of the business
    made after the customer existed, a ready export ends now (no new download link; a link issued before works until its own expiry, at most 24 hours after it was made (D-264), unless `sql/zella_export_file_purge.sql` deletes the files first) ; an export being made finishes, and is
@@ -810,7 +821,12 @@ or erased customer exists), then `sql/rollback/zella_erase_customer_everything_r
 drops `zella_erase_customer_records` and the D-232 guards). It refuses (`ROLLBACK_BLOCKED`, naming the count, nothing
 changed) while any erased customer exists (a `customer_erased` audit record): only step 5's guards keep their late
 details out, so roll forward instead. It locks `customers` in exclusive mode for its short transaction (at most 2
-seconds' wait): foreign key checks of writers that link a customer wait meanwhile, so run it at a quiet time. Then `sql/rollback/zella_erase_customer_lost_reason_rollback.sql` (it restores step 3's
+seconds' wait): foreign key checks of writers that link a customer wait meanwhile, so run it at a quiet time.
+The count includes customers erased before step 5 (production's erasure writes the same record), so the rollback may be
+unavailable from the day step 5 is applied. Before deploying, check it read-only:
+`select count(distinct entity_id) from public.audit_logs where entity_type = 'customer' and action = 'customer_erased';`
+More than 0 means the rollbacks of steps 5, 6 and 9 are refused from the start: deploy only if rolling forward is
+acceptable. Then `sql/rollback/zella_erase_customer_lost_reason_rollback.sql` (it restores step 3's
 version and production's `zella_set_lead_stage`), then
 `sql/rollback/zella_erase_customer_qualification_rollback.sql`, before any rollback of #223, #215 or
 `sql/zella_privacy_retention.sql`. It restores the function exactly, so erasures fail again; customers erased in
@@ -1369,6 +1385,28 @@ with it. Each step needs the owner's approval on its own, with a backup before a
 4. Rollback if needed: `sql/rollback/run.sh sql/rollback/zella_brand_name_full_rollback.sql ...` (refuses if a function
    changed since; restores every archived body exactly and removes the archive rows).
 
+
+## Texting registration: "Send it again" (owner decision D-93, 4 Dec 2026)
+
+`sql/zella_texting_registration_send_again.sql` lets an owner or admin ask Zella Voice to send the business's texting
+registration again after the carriers ask for a change (M10 "Fix the registration"). The team resubmits by hand; no
+provider is called. Each step needs the owner's approval (`NN-4`):
+
+1. Needs `sql/zella_texting_registration.sql` applied first.
+2. Apply `sql/zella_texting_registration_send_again.sql` (read committed; it takes the schema change lock). Verify:
+   `select count(*) from public.texting_registrations where fix_requested_at is not null;` is 0.
+3. Deploy the web app (the Texting registration card on Messaging setup). It reads only the columns it shows: from step 2
+   members can't read the request's note or who asked (owners and admins read them through
+   `zella_texting_registration_fix_request`), and the card asks `zella_texting_customer_state` whether the business
+   has an active number and texting is switched on, so the web app goes after the file.
+4. Rollback if needed: the web app first, then `sql/rollback/zella_texting_registration_send_again_rollback.sql`
+   (exact, the table's grants included: the file keeps its raw ACL in `zella_migration_values` and the rollback gives
+   every role back what it held, in order; refused once a business has asked: roll forward).
+5. Operations: a `texting_registration_send_again` alert means a business asked. Check its details, resubmit by hand in
+   the carrier provider's dashboard (a live step the owner approves), then record `submitted` with the audited admin
+   function.
+
+It sets a 5 second lock timeout for its table lock (AI-12): if the table is busy it refuses, and is run again.
 ## Refused cross-business requests are recorded (tenant isolation finding F-13, group REC; 5 Dec 2026)
 
 `sql/zella_tenant_mismatch_log.sql` is built, not applied. It adds new objects only: the append only table
