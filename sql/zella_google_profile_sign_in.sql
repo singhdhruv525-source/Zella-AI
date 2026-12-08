@@ -63,6 +63,9 @@ do $$ begin
   end if;
 end $$;
 select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
+-- then each lock it needs on production's tables is waited for at most 2 seconds: held elsewhere, the file stops with
+-- nothing changed and is run again, never a queue of the app's reads behind its waiting lock (reviewer P3 on #267)
+set local lock_timeout = '2s';
 
 -- each changed function is either an original it was made from or this file's version paired with it, and its archive
 -- row must agree (backend review of #267, as #291): this file's version only with its paired original archived whole

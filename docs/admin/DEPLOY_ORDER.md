@@ -1979,7 +1979,9 @@ turned on only by the owner, one business first. Each step needs the owner's app
    against writes (reads go on; a row lock would lock nothing while `reviews_live` has no row) and the connections
    table first, so neither can change under it: turning `reviews_live` on or inserting it, or a sign-in saving its
    connection, waits for it (CodeAnt on #267). A connection deleted with its business (account deletion, business
-   purge) takes its Vault refresh token with it (trigger `zella_google_profile_connection_gone`; the rollback drops it). An owner alert for an old link that failed at the apply is sent again by
+   purge) takes its Vault refresh token with it (trigger `zella_google_profile_connection_gone`; the rollback drops it).
+   The file and its rollback wait at most 2 seconds for each lock they need (`lock_timeout`, after the schema change
+   lock): a lock held elsewhere stops them with nothing changed; run them again once it is gone. An owner alert for an old link that failed at the apply is sent again by
    a re-run of the file (its audit row says `owner_told`).
 4. Edge function `google-profile` (PR 2), after step 2. Owner-only live steps first, never done by an agent (`NN-3`):
    the Google Cloud OAuth client for this feature (its own client), with the exact redirect URI
