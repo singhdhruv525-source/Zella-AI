@@ -35,7 +35,8 @@
 -- VERIFY: the md5s in the guard below, and
 --         select tgname from pg_trigger where tgrelid = 'auth.mfa_factors'::regclass and tgname like 'zella_admin_mfa_%';
 -- TESTS: tests/admin_mfa_enrollment/run.sh (isolated local test database only).
--- ROLLBACK (DB-4, NN-10): sql/rollback/zella_admin_mfa_enrollment_rollback.sql drops what this file adds, refusing
+-- ROLLBACK (DB-4, NN-10): sql/rollback/zella_admin_mfa_enrollment_rollback.sql, only after a Zella Voice owner approved it
+-- (owner decision D-119, sql/zella_rollback_approvals.sql), drops what this file adds, refusing
 -- if any of it changed since. Roll the web app and the edge function back first.
 -- DEPLOY: database first, then owner-provision-business, then the web app, each with the owner's approval (NN-4).
 -- Rules: ACC-01, ACC-19, ACC-30, SEC-5, SEC-7, SEC-17, TEN-2, DB-1 to DB-4, DB-12, QA-1.

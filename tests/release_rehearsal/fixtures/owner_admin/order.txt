@@ -1,0 +1,4 @@
+# Fixture: a rollback that refuses unless an active admin holds the owner role (as sql/zella_partner_equal_owner.sql's
+# does), on a copy with no data: the rehearsal adds one fake owner admin to its own copy before the rollbacks
+zrrfx_admins
+zrrfx_owner_rule
