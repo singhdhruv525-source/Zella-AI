@@ -1599,6 +1599,8 @@ most often needed:
   Its cleanup now uses the shared inline name claim: it drops a database only while it still holds the claim on the
   name and only when the name has the OID it recorded; a database replaced under the name is kept and fails the run,
   and a stale template passed in `ZPG_TEMPLATE` is refused, never rebuilt (8 Dec 2026, CodeAnt on #283).
+  The export's manifest (`left_out`, written by the `business-export` worker) names the platform only columns too,
+  deployed after the file (8 Dec 2026, CodeAnt nitpick on #283).
   Order: apply it before `sql/zella_erase_customer_export_copies.sql` (pull request #692), which changes
   `zella_export_rows` again and accepts this file's version, while this file accepts only production's; #692's
   rollback runs before this file's.
