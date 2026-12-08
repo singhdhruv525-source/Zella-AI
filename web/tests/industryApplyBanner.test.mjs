@@ -42,6 +42,8 @@ const rules = (css) => [...css.replace(/\/\*[\s\S]*?\*\//g, "").matchAll(/([^{}]
   return { selectors, body };
 });
 const declares = (body, prop) => new RegExp(`(^|;)\\s*${prop}\\s*:`).test(body);
+// sets a top margin: margin-top, or the margin shorthand (its first value is the top one, whatever the count of values)
+const setsTopMargin = (body) => declares(body, "margin-top") || declares(body, "margin");
 
 // Review P3s (#674): no dead or duplicate rules once the note is a .banner-info.
 test("no page rule repeats what the shared banner already gives the note", () => {
@@ -49,8 +51,8 @@ test("no page rule repeats what the shared banner already gives the note", () =>
   assert.ok(page.length > 5, "IndustryConfiguration.css parsed into rules");
   // .banner-info strong already sets the info colour and weight 600
   assert.deepEqual(page.filter((r) => r.selectors.includes(".ic-apply strong")), []);
-  // .banner-info details (margin-top 4px) outweighs .ic-apply-more, so its own margin-top, anywhere in its block, never applied
-  assert.deepEqual(page.filter((r) => r.selectors.includes(".ic-apply-more") && declares(r.body, "margin-top")), []);
+  // .banner-info details (margin-top 4px) outweighs .ic-apply-more, so its own top margin (margin-top or the margin shorthand), anywhere in its block, never applied
+  assert.deepEqual(page.filter((r) => r.selectors.includes(".ic-apply-more") && setsTopMargin(r.body)), []);
   assert.ok(page.some((r) => r.selectors.includes(".ic-apply-more[open] p")), ".ic-apply-more[open] p stays");
 });
 
