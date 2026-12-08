@@ -1,9 +1,13 @@
 -- Zella Voice: undo sql/zella_payment_stop_calls.sql exactly (#169 rebuild R12c): zella_call_gate and
 -- zella_assistant_for_call come back from zella_function_archive (production's sql/zella_call_limits.sql versions); each
--- must be exactly this file's version first, otherwise ROLLBACK_DRIFT and nothing changes (also when the archived copies are missing while this file's versions are installed, and when one archived copy is missing while the other is there) (for example after a rebuilt
+-- must be exactly this file's version first, otherwise ROLLBACK_DRIFT and nothing changes (for example after a rebuilt
 -- sql/zella_money_dates.sql: roll that back first). The outcome check on assistant_deliveries is put back as
 -- sql/zella_call_limits.sql left it (NOT VALID when calls were recorded as forwarded_payment or closed_payment, so call
--- history is kept). No row is changed. Safe to run twice. Read committed only, under the zella_schema_change lock.
+-- history is kept). No row is changed. Safe to run twice.
+-- An archived text runs only when it is the paired original, whole: its stored md5 and the md5 of its definition both
+-- production's (90a0a69e for zella_call_gate, 03ee44c3 for zella_assistant_for_call), otherwise ROLLBACK_DRIFT. This
+-- file's version installed with its archived original gone: ROLLBACK_ARCHIVE_MISSING; one archived copy missing while
+-- the other is there: refused as well. Every check runs before anything is restored or deleted. Read committed only, under the zella_schema_change lock.
 -- Refuses while payment_stop_live is on (ROLLBACK_SWITCH_ON) or a request to turn it on waits
 -- (ROLLBACK_REQUEST_WAITING), under the switch's own lock (CodeAnt on #676). Verify: tests/payment_stop_calls/run.sh.
 begin;
@@ -28,37 +32,47 @@ do $$ begin
   end if;
 end $$;
 do $$
-declare a record;
+declare a record; v_cur text; v_def text; v_md5 text; v_found boolean; v_any boolean;
   mine constant jsonb := jsonb_build_object('public.zella_call_gate(uuid)', '91549aa5a536820f8bc3cd4e1090551a',
                                             'public.zella_assistant_for_call(text,text,text)', 'dbc9b0f423d1c82c358b1a3b69c2d2f0');
+  -- production's versions (sql/zella_call_limits.sql), the only archived texts this rollback runs
+  orig constant jsonb := jsonb_build_object('public.zella_call_gate(uuid)', '90a0a69e06ec14294b9eb83a4dd1da34',
+                                            'public.zella_assistant_for_call(text,text,text)', '03ee44c36607ca56782820a30bffee82');
 begin
-  -- this file's version still installed with its archived copy missing: refuse, never return quietly with R12c's
-  -- functions in place (the pattern CodeAnt found on #682); already rolled back (production's versions) passes
-  for a in select key as sig, value #>> '{}' as md from jsonb_each(mine) loop
-    if to_regprocedure(a.sig) is not null and md5(pg_get_functiondef(to_regprocedure(a.sig))) = a.md
-       and (to_regclass('public.zella_function_archive') is null
-            or not exists (select 1 from public.zella_function_archive where migration = 'zella_payment_stop_calls' and signature = a.sig)) then
-      raise exception 'ROLLBACK_DRIFT: the archived % is missing; nothing was changed', a.sig;
-    end if;
-  end loop;
-  if to_regclass('public.zella_function_archive') is null
-     or not exists (select 1 from public.zella_function_archive where migration = 'zella_payment_stop_calls') then
-    return;
-  end if;
-  -- a rollback that has started needs both archived copies: one missing (even with its function drifted) refuses
-  -- before anything is restored or deleted, never leaving a mixed installation (CodeAnt on #679)
+  v_any := to_regclass('public.zella_function_archive') is not null
+           and exists (select 1 from public.zella_function_archive where migration = 'zella_payment_stop_calls');
+  -- every check before anything is restored or deleted, so a refusal never leaves a mixed installation (CodeAnt on #679)
   for a in select key as sig from jsonb_each(mine) loop
-    if not exists (select 1 from public.zella_function_archive where migration = 'zella_payment_stop_calls' and signature = a.sig) then
-      raise exception 'ROLLBACK_DRIFT: the archived % is missing; nothing was changed', a.sig;
+    v_cur := case when to_regprocedure(a.sig) is null then null else md5(pg_get_functiondef(to_regprocedure(a.sig))) end;
+    v_found := false;
+    if v_any then
+      select true, f.definition, f.definition_md5 into v_found, v_def, v_md5 from public.zella_function_archive f
+       where f.migration = 'zella_payment_stop_calls' and f.signature = a.sig;
+      v_found := coalesce(v_found, false);
+    end if;
+    if not v_found then
+      -- nothing archived at all and production's version installed: already rolled back
+      if not v_any and v_cur is not distinct from orig ->> a.sig then continue; end if;
+      -- this file's version installed and its archived original gone (the pattern CodeAnt found on #682)
+      if v_cur is not distinct from mine ->> a.sig then
+        raise exception 'ROLLBACK_ARCHIVE_MISSING: the archived % is missing; nothing was changed', a.sig;
+      end if;
+      raise exception 'ROLLBACK_DRIFT: the archived % is missing and it is not the version sql/zella_payment_stop_calls.sql installed; nothing was changed', a.sig;
+    end if;
+    if v_cur is distinct from mine ->> a.sig then
+      raise exception 'ROLLBACK_DRIFT: % is not the version sql/zella_payment_stop_calls.sql installed', a.sig;
+    end if;
+    -- only the paired original, whole, is run: its stored md5 and the md5 of its definition both production's
+    if v_md5 is distinct from orig ->> a.sig or md5(v_def) is distinct from orig ->> a.sig then
+      raise exception 'ROLLBACK_DRIFT: the archived % is not production''s version, whole; nothing was changed', a.sig;
     end if;
   end loop;
-  for a in select signature from public.zella_function_archive where migration = 'zella_payment_stop_calls' loop
-    if to_regprocedure(a.signature) is null or md5(pg_get_functiondef(to_regprocedure(a.signature))) <> mine ->> a.signature then
-      raise exception 'ROLLBACK_DRIFT: % is not the version sql/zella_payment_stop_calls.sql installed', a.signature;
-    end if;
-  end loop;
-  for a in select definition from public.zella_function_archive where migration = 'zella_payment_stop_calls' loop
+  if not v_any then return; end if;
+  for a in select signature, definition from public.zella_function_archive where migration = 'zella_payment_stop_calls' loop
     execute a.definition;
+    if md5(pg_get_functiondef(to_regprocedure(a.signature))) <> orig ->> a.signature then
+      raise exception 'ROLLBACK_DRIFT: the restored % is not production''s version', a.signature;
+    end if;
   end loop;
   delete from public.zella_function_archive where migration = 'zella_payment_stop_calls';
   alter table public.assistant_deliveries drop constraint if exists assistant_deliveries_outcome_check;
