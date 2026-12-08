@@ -1138,8 +1138,8 @@ writeFileSync(join(out, 'zella-spam-response.json'), JSON.stringify(spamResponse
 // (zella_google_profile_credentials), exchanges it for an access token with Zella Voice's own Google client (Custom Auth
 // credential "Zella Voice Google profile client": client_id and client_secret in the body), and sends that token in the
 // Google box's header; the Google boxes ship with NO credential. A refused sign-in (invalid_grant at the token
-// exchange, or a 401 from the Business Profile API with that fresh token) is reported (zella_google_profile_refused, with
-// the sign-in the token is from), which stops further claims and asks the owner to reconnect; a claimed reply is
+// exchange, or a 401 from the Business Profile API with that fresh token, including the review read again just before posting) is reported
+// (zella_google_profile_refused, with the sign-in the token is from), which stops further claims and asks the owner to reconnect; a claimed reply is
 // given back with its attempt returned (zella_review_post_release), and a reply Google answered with a 401 is recorded as the attempt it was. Because a token passes through these runs, the workflow keeps no execution data.
 // The AI box ships with no credential either (Anthropic key).
 const googleBox = (name, pos, method, urlExpr, extra = {}) => node(name, 'n8n-nodes-base.httpRequest', 4.2, pos, {
@@ -1240,6 +1240,11 @@ return { json: { claim: $('Plan fetch').item.json.claim, url: $('Plan fetch').it
   ifBool('Review clear', [1540, 460], "={{ $json.state === 'clear' }}"),
   ifBool('Review replied', [1560, 800], "={{ $json.state === 'replied' }}"),
   rpcNode('Record found reply', [1680, 760], 'zella_review_post_found_reply', "={{ JSON.stringify({ p_review_id: $('Plan post').item.json.review_id, p_claim: $('Plan post').item.json.claim, p_name: $json.name, p_existing_reply: $json.existing_reply }) }}", { full: true }),
+  // a 401 when the review is read again, with the access token just minted: a refused sign-in, as for every other
+  // Business Profile 401 (reported "unauthorized", the owner asked to connect again), and the claim given back with its
+  // attempt returned: nothing was sent (CodeAnt on #270)
+  ifBool('Review unauthorized', [1600, 900], '={{ $json.status === 401 }}'),
+  rpcNode('Report review unauthorized', [1680, 960], 'zella_google_profile_refused', "={{ JSON.stringify({ p_business_id: $('Plan post').item.json.business_id, p_reason: 'unauthorized', p_sign_in: $('Plan post token').item.json.sign_in }) }}", { full: true }),
   rpcNode('Record review not read', [1680, 880], 'zella_review_post_not_sent', "={{ JSON.stringify({ p_review_id: $('Plan post').item.json.review_id, p_claim: $('Plan post').item.json.claim, p_stage: 'review', p_status_code: $json.status }) }}", { full: true }),
   rpcNode('Final check', [1560, 480], 'zella_review_post_begin', "={{ JSON.stringify({ p_review_id: $('Plan post').item.json.review_id, p_claim: $('Plan post').item.json.claim, p_sign_in: $('Plan post token').item.json.sign_in }) }}", { full: true }),
   ifBool('Final check ok', [1620, 540], '={{ $json.statusCode === 200 && $json.body?.go === true }}'),
@@ -1283,7 +1288,9 @@ return { json: { claim: $('Plan fetch').item.json.claim, url: $('Plan fetch').it
   'Get review on Google': { main: [[link('Check review')]] },
   'Check review': { main: [[link('Review clear')]] },
   'Review clear': { main: [[link('Final check')], [link('Review replied')]] },
-  'Review replied': { main: [[link('Record found reply')], [link('Record review not read')]] },
+  'Review replied': { main: [[link('Record found reply')], [link('Review unauthorized')]] },
+  'Review unauthorized': { main: [[link('Report review unauthorized')], [link('Record review not read')]] },
+  'Report review unauthorized': { main: [[link('Release reply')]] },
   'Final check': { main: [[link('Final check ok')]] },
   'Final check ok': { main: [[link('Post reply on Google')], []] },
   'Post sign-in refused': { main: [[link('Report post refused')], [link('Record not sent')]] },

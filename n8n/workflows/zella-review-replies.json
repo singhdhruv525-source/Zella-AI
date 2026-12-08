@@ -1300,6 +1300,74 @@
     },
     {
       "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "e60182d8-ede5-4096-8f04-9d925496295a",
+              "leftValue": "={{ $json.status === 401 }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "65a9a94e-a64b-4189-8a4d-24c94ef66428",
+      "name": "Review unauthorized",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        1600,
+        900
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://pffqxlumqhjdbzvvoszm.supabase.co/rest/v1/rpc/zella_google_profile_refused",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpCustomAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ p_business_id: $('Plan post').item.json.business_id, p_reason: 'unauthorized', p_sign_in: $('Plan post token').item.json.sign_in }) }}",
+        "options": {
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true,
+              "responseFormat": "json"
+            }
+          },
+          "timeout": 30000
+        }
+      },
+      "id": "3fdb431f-468b-4578-81a3-3d3687e2a43c",
+      "name": "Report review unauthorized",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1680,
+        960
+      ],
+      "credentials": {
+        "httpCustomAuth": {
+          "id": "",
+          "name": "Zella Supabase service role"
+        }
+      }
+    },
+    {
+      "parameters": {
         "method": "POST",
         "url": "https://pffqxlumqhjdbzvvoszm.supabase.co/rest/v1/rpc/zella_review_post_not_sent",
         "authentication": "genericCredentialType",
@@ -2000,7 +2068,36 @@
         ],
         [
           {
+            "node": "Review unauthorized",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Review unauthorized": {
+      "main": [
+        [
+          {
+            "node": "Report review unauthorized",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
             "node": "Record review not read",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Report review unauthorized": {
+      "main": [
+        [
+          {
+            "node": "Release reply",
             "type": "main",
             "index": 0
           }

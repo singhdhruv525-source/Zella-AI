@@ -1970,9 +1970,11 @@ turned on only by the owner, one business first. Each step needs the owner's app
    access token is from; only its go posts. The key is asked for with the item's own claim token, and the result is saved
    only for that claim (`zella_review_post_result_for`). Before the final check nothing reaches the result call: a key
    the database would not give ("Record no key") or a token Google's endpoint would not give ("Record not sent") is
-   recorded as a failed attempt (`zella_review_post_not_sent`, failed after 5 with the owners told). Each fetch starts
+   recorded as a failed attempt (`zella_review_post_not_sent`, failed after 5 with the owners told). A 401 when the
+   review is read again just before the final check is a refused sign-in, as every other Business Profile 401: reported
+   ("Report review unauthorized") and the claim given back ("Release reply"), never a failed read (CodeAnt on #270). Each fetch starts
    from the newest reviews and pages back only until it meets reviews already read, at most 4 pages of 50 (also the
-   backfill when a profile is first linked; a regular fetch that stops early carries on at once, so nothing is skipped),
+   backfill when a profile is first linked, which takes the 200 most recently updated reviews and stops there, D-267; a regular fetch that stops early carries on at once, so nothing is skipped),
    2 locations a run so the worst fetch branch (190 s) fits the 300 s run; that covers the fetch branch only, and the post
    path is safe at the cap (a reply past the final check is failed after 15 minutes, never posted twice). Just before
    the final check the review is read again on Google, and one that already has a reply is not posted (a reply made in

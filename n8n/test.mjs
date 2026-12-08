@@ -2410,7 +2410,10 @@ test('reviews: every Google call uses the business\'s own token; no shared Googl
   // back to be claimed again every minute; it ends after 5 with the owners told (backend review of #270)
   assert.ok(n('Record no key').parameters.url.endsWith('/rpc/zella_review_post_not_sent'));
   assert.equal(n('Record no key').parameters.jsonBody, "={{ JSON.stringify({ p_review_id: $('Plan post').item.json.review_id, p_claim: $('Plan post').item.json.claim, p_stage: 'key', p_status_code: Number.isInteger($('Get post key').item.json.statusCode) ? $('Get post key').item.json.statusCode : null }) }}");
-  assert.ok(!Object.values(w.connections).some((v) => v.main.some((b) => (b || []).some((c) => c.node === 'Release reply')) && v !== w.connections['Report post refused']), 'only a refused sign-in gives a claim back');
+  // only a refused sign-in gives a claim back: at the token exchange, or a 401 when the review is read again before the
+  // final check (CodeAnt on #270)
+  assert.deepEqual(Object.entries(w.connections).filter(([, v]) => v.main.some((b) => (b || []).some((c) => c.node === 'Release reply'))).map(([k]) => k).sort(),
+    ['Report post refused', 'Report review unauthorized'], 'only a refused sign-in gives a claim back');
   for (const from of ['Post key ok', 'Post sign-in refused', 'Final check ok', 'Report post refused']) {
     for (const branch of w.connections[from].main) assert.ok(!(branch || []).some((c) => c.node === 'Read result'), from + ' never records a result before the final check');
   }
@@ -3186,7 +3189,16 @@ test('reviews: the review is read again just before posting; one that already ha
   assert.equal(n('Review clear').parameters.conditions.conditions[0].leftValue, "={{ $json.state === 'clear' }}");
   assert.deepEqual(next('Review clear'), ['Final check']); assert.deepEqual(next('Review clear', 1), ['Review replied']);
   assert.equal(n('Review replied').parameters.conditions.conditions[0].leftValue, "={{ $json.state === 'replied' }}");
-  assert.deepEqual(next('Review replied'), ['Record found reply']); assert.deepEqual(next('Review replied', 1), ['Record review not read']);
+  assert.deepEqual(next('Review replied'), ['Record found reply']); assert.deepEqual(next('Review replied', 1), ['Review unauthorized']);
+  // a 401 when the review is read again (CodeAnt on #270): like every other Business Profile 401 with a fresh token, a
+  // refused sign-in. It is reported ("unauthorized", the owner asked to connect again) and the claim given back with its
+  // attempt returned (nothing was sent); never counted as a failed read. Any other failed read is recorded as before
+  assert.equal(n('Review unauthorized').parameters.conditions.conditions[0].leftValue, '={{ $json.status === 401 }}');
+  assert.deepEqual(next('Review unauthorized'), ['Report review unauthorized']); assert.deepEqual(next('Review unauthorized', 1), ['Record review not read']);
+  assert.ok(n('Report review unauthorized').parameters.url.endsWith('/rpc/zella_google_profile_refused'));
+  assert.equal(n('Report review unauthorized').parameters.jsonBody, "={{ JSON.stringify({ p_business_id: $('Plan post').item.json.business_id, p_reason: 'unauthorized', p_sign_in: $('Plan post token').item.json.sign_in }) }}");
+  assert.deepEqual(next('Report review unauthorized'), ['Release reply']);
+  assert.equal(chk({ statusCode: 401, body: { error: { status: 'UNAUTHENTICATED' } } }).status, 401);
   assert.ok(n('Record found reply').parameters.url.endsWith('/rpc/zella_review_post_found_reply'));
   assert.equal(n('Record found reply').parameters.jsonBody, "={{ JSON.stringify({ p_review_id: $('Plan post').item.json.review_id, p_claim: $('Plan post').item.json.claim, p_name: $json.name, p_existing_reply: $json.existing_reply }) }}");
   assert.ok(n('Record review not read').parameters.url.endsWith('/rpc/zella_review_post_not_sent'));
