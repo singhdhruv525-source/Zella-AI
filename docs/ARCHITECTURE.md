@@ -317,6 +317,32 @@ Each workspace uses the same Zella Voice features; its data and configuration be
 
 ### 6.3 Who may act: identity and authorization
 
+```mermaid
+flowchart TD
+  r(["Request touches business data"]) --> k{"Who is acting?"}
+  k -- "signed in person" --> m{"Active member of the business<br/>that owns the row (from the session)?"}
+  m -- no --> x["Refused"]
+  m -- yes --> role{"Role allows it?"}
+  role -- no --> x
+  role -- yes --> ok(["Allowed; row security<br/>still checks the result"])
+  k -- "inbound call" --> c["Verified called number or<br/>Vapi assistant or phone number ID"]
+  k -- "provider webhook" --> w["Signature over raw bytes,<br/>timestamp and replay check"] -.-> pid["Verified provider identifier<br/>(required: the event gateway and the<br/>text keyword handler don't bind it yet, F-07)"]
+  k -- "customer link" --> t["Signed token: one business,<br/>one record, one action"]
+  k -. "background worker" .-> e["Work envelope re-verified by the database (6.9):<br/>reminders and follow-up texts,<br/>built, not applied; other queues<br/>complete by item ID (F-06)"]
+  k -- "Zella Voice staff" --> p["Platform permission and MFA,<br/>through an audited admin function"]
+  t & e --> one["Bound to exactly one business;<br/>never a member's role"]
+  c & pid --> mq{"Mapped to exactly one business?"}
+  mq -- yes --> one
+  one --> n{"Action inside that<br/>context's narrow scope?"}
+  n -- no --> x
+  n -- yes --> ok
+  p --> au["Audit record"] --> ok
+  mq -. "no: unmapped or ambiguous" .-> q["Required: quarantined and alerted (TEN-12).<br/>Today there is no quarantine: unmapped email is dropped<br/>and unknown numbers are refused (F-11); the call<br/>conflict fix is built, not applied (F-08)"]
+  k -. "public API caller: not planned (23.1a)" .-> api["Hashed per business key<br/>and its scopes (36)"]
+```
+
+Dashed parts are not live today: the public API is not planned; the worker envelope, provider-identifier binding for events and texts, and quarantine are built but not applied or still open (findings F-06, F-07, F-08 and F-11 in `docs/TENANT_ISOLATION_AUDIT.md`). The rule stays: a business ID sent by a browser, a request body or an AI tool argument must never pick the business (`TEN-4`).
+
 Every access is checked **in the database**, against the business that owns the data:
 1. the authenticated identity;
 2. for signed-in users, an **active** membership in that business and the role's permissions;
@@ -346,6 +372,31 @@ Every access is checked **in the database**, against the business that owns the 
   time.
 
 ### 6.4 Database-level isolation
+
+```mermaid
+flowchart TB
+  req(["RPC from the app,<br/>an edge function or a worker"]) --> fn
+  read(["Direct read from the app<br/>(no function involved)"]) --> rls
+  subgraph DB["Postgres: the rules engine and the data"]
+    fn["SECURITY DEFINER function:<br/>pinned search_path, first statement<br/>authorizes the caller against the row's business<br/>(it runs as the owner, so row security<br/>does not do this check for it)"]
+    rls["Row security on every table:<br/>membership policy on tenant tables,<br/>two step sign in policy zella_mfa_required<br/>(most tables; the 60-table gap fix is built, not applied)"]
+    fk["Composite foreign keys (business_id, id)<br/>required on every link (TEN-5); most tenant<br/>links use a single column key today (audit F-10)"]
+    trg["Guard triggers as a backstop:<br/>refuse with a stable code,<br/>for example TENANT_MISMATCH"]
+    tbl[("Tenant owned tables:<br/>business_id NOT NULL,<br/>unique rules include business_id")]
+    plat[("Platform owned tables:<br/>no business_id, platform writes only")]
+    mix[("Mixed tables:<br/>scope column with a check constraint")]
+  end
+  fn -- "after its own check" --> tbl
+  rls --> tbl
+  rls --> plat
+  rls --> mix
+  fn -.-> fk -.-> tbl
+  fn --> trg --> tbl
+  first["First audit fix (F-01): callbacks (business_id, call_id)<br/>to calls (business_id, id) and zz_tenant_call_link<br/>(built, not applied)"] -.- fk
+  trg -.-> log["Shared refusal log tenant_mismatches<br/>(built, not applied; today a refusal<br/>rolls back and nothing is kept, F-13)"]
+```
+
+The table below lists each requirement and how it is checked. Composite keys are required but not yet the rule in practice: the tenant isolation audit (`docs/TENANT_ISOLATION_AUDIT.md`, F-10) found most tenant links use a single column key, and only a few have the composite key; the first audit fix (F-01, callbacks to calls) is built, not applied. Three uuid[] link columns still accept another business's IDs (F-10): `table_combinations.table_ids`, `recurring_plans.resource_ids`, and `appointments.table_ids` when the business is not in table mode; `appointments.resource_ids` and `appointments.crew_staff_ids` refuse them (`zella_resource_guard`).
 
 **Ownership model.** Every table is exactly one of:
 
@@ -509,6 +560,26 @@ caller hears that assistant's greeting, though every tool and record is still re
 
 ### 6.8 Appointment isolation and double-booking protection
 
+```mermaid
+flowchart TD
+  b(["Booking request: AI tool, staff or customer link"]) --> lock["Per business booking lock<br/>(zella_booking_lock)"]
+  lock --> chk["Re-check hours, holidays, external busy times,<br/>buffers and active bookings of the same<br/>staff member or resource in this business"]
+  chk --> cap{"Exclusive or shared?"}
+  cap -- "exclusive (capacity 1)" --> g1["Guard triggers zella_appointment_conflict_guard<br/>and zella_resource_guard (live)"]
+  cap -- "shared (capacity above 1)" --> g2["Units in use stay within capacity<br/>(zella_resource_free; restaurant tables:<br/>zella_tables_free)"]
+  g1 -- overlap --> taken(["SLOT_TAKEN, with alternatives"])
+  g2 -- "over capacity" --> taken
+  g1 -- free --> ins["Insert the appointment<br/>(inside the same transaction)"]
+  g2 -- free --> ins
+  ins -. "built, not applied" .-> res["Reservation rows with exclusion constraints<br/>per business and staff member or exclusive<br/>resource, written by zella_reservation_sync"]
+  res -. "overlap: the whole booking rolls back" .-> taken
+  res -. "no overlap" .-> commit
+  ins -- "today, without reservations" --> commit["Commit"]
+  commit --> done(["Booked"])
+```
+
+Every check is scoped to `business_id`, so different businesses never conflict. Gap (F-10): `appointments.table_ids` is checked to be the business's own only in table mode, and `recurring_plans.resource_ids` and `table_combinations.table_ids` are not checked; `appointments.resource_ids` and `crew_staff_ids` are (`zella_resource_guard`). The exclusion constraints (`sql/zella_location_reservations.sql`) add a database guarantee underneath the live triggers once applied: the reservation rows are written in the same transaction as the appointment, before it commits, so an overlap returns `SLOT_TAKEN` and nothing is booked (REQ-APT-ISO-03).
+
 **Rule A: different businesses never conflict.** Business A, B and C may each book 10:00 AM. There is no global
 appointment uniqueness anywhere in Zella Voice.
 
@@ -531,17 +602,48 @@ The booking check considers:
 
 | ID | Requirement |
 |---|---|
-| REQ-APT-ISO-01 | Each appointment reserves one or more resources through a reservation table: `appointment_resources (business_id, appointment_id, resource_id, period tstzrange, status)`. |
-| REQ-APT-ISO-02 | Database-level guarantee: an **exclusion constraint** on reservations, `EXCLUDE USING gist (business_id WITH =, resource_id WITH =, period WITH &&) WHERE (status is active)` (needs `btree_gist`). Capacity resources use a counted check inside the booking transaction under a per-resource advisory lock. |
-| REQ-APT-ISO-03 | Bookings run in one transaction: lock → re-check availability (hours, holidays, external busy times) → insert reservation → insert appointment. An exclusion violation returns `slot_taken` with alternatives. |
+| REQ-APT-ISO-01 | Each appointment reserves one or more resources through a reservation table: `resource_reservations (business_id, appointment_id, staff_id or resource_id, period tstzrange, active)` (built in `sql/zella_location_reservations.sql`, not applied; §7.2). |
+| REQ-APT-ISO-02 | Database-level guarantee: an **exclusion constraint** on reservations, `EXCLUDE USING gist (business_id WITH =, resource_id WITH =, period WITH &&) WHERE (active AND exclusive AND NOT overlap_allowed AND resource_id IS NOT NULL)`, and the same for `staff_id` (`sql/zella_location_reservations.sql`; needs `btree_gist`). Two exceptions are not covered by the constraints: shared resources (capacity above 1) and book-anyway reservations (`overlap_allowed`, `sql/zella_location_book_anyway.sql`). For shared resources, capacity uses a counted check inside the booking transaction under the per-business booking lock (`zella_booking_lock`). |
+| REQ-APT-ISO-03 | Bookings run in one transaction: lock → re-check availability (hours, holidays, external busy times) → insert the appointment → its reservation rows, written in the same transaction by the appointment's `AFTER INSERT` trigger `zella_reservation_sync` (`sql/zella_location_reservations.sql`, built, not applied). What matters is one transaction, not which row comes first: an exclusion violation rolls back the appointment too and returns `slot_taken` with alternatives, so nothing is booked. The diagram above shows this order. |
 | REQ-APT-ISO-04 | Idempotent booking: the same request key returns the same appointment. |
 | REQ-APT-ISO-05 | Support: independent calendars per business; multiple staff and resources; configurable durations and buffers; business working hours; time-zone-aware scheduling; cancellation and rescheduling that release and re-reserve atomically. |
 | REQ-APT-ISO-06 | A staff override of a resource conflict is **not allowed by default**. If ever enabled, it is a separate business setting with a reason and an audit record [D-35]. |
 | REQ-APT-ISO-07 | **Several bookings at the same time are normal.** Each staff member, chair, room, technician and restaurant table is its own resource; two stylists or two tables at 10:00 never conflict. "Any available staff member" picks a free resource at booking time. |
-| REQ-APT-ISO-08 | **Capacity.** A resource with capacity 1 is exclusive (exclusion constraint). A resource with capacity > 1 is shared: a stylist who overlaps 2 clients, a class with 12 spots, a dining area taking 40 covers. Each reservation uses `units` (people or guests); the database refuses a reservation when the units in use at any moment would exceed capacity, under a per-resource transaction lock so simultaneous bookings queue instead of overbooking. |
+| REQ-APT-ISO-08 | **Capacity.** A resource with capacity 1 is exclusive (exclusion constraint). A resource with capacity > 1 is shared: a stylist who overlaps 2 clients, a class with 12 spots, a dining area taking 40 covers. Each reservation uses `units` (people or guests); the database refuses a reservation when the units in use at any moment would exceed capacity, under the per-business booking lock (`zella_booking_lock`) so simultaneous bookings queue instead of overbooking. |
 | REQ-APT-ISO-09 | **Restaurants.** Two booking modes per location: **table mode** (tables with minimum and maximum seats; a party is seated at a table that fits, or at a **table combination** such as T1 + T2 for 8, which reserves every table in it) and **covers mode** (a dining area with a covers capacity per time slot; each booking uses its party size). Turn time is the booking's duration. Party size is stored on the appointment. |
 
 ### 6.9 Automation and n8n isolation
+
+```mermaid
+sequenceDiagram
+  autonumber
+  participant N as n8n worker (service role)
+  participant DB as Postgres (rules engine)
+  participant P as Provider
+  N->>DB: enveloped claim (batch limit, SKIP LOCKED)
+  DB-->>N: items with an envelope: business_id, work_item_id, kind, subject_id, idempotency_key, claim_token, claim_expires_at
+  Note over DB: stores only the sha256 of the token, the claim expires after 15 minutes
+  alt the channel's live switch is off
+    Note over N,DB: no provider is contacted, the result is a dry run
+  else the live switch is on
+    N->>DB: last database step before the provider: zella_log_outbound_sms or zella_log_outbound_email
+    Note over DB: the dispatch boundary: the destination must be the one the database returned (F-05 guard, built, not applied), and the consent row lock (REQ-AUT-06) is not built yet
+    DB-->>N: logged, or refused (nothing sent)
+    N->>P: send to the destination the database returned
+    P-->>N: result
+  end
+  N->>DB: complete (business_id, item, claim_token, result or dry run)
+  alt the item is another business's
+    DB-->>N: TENANT_MISMATCH, nothing changes
+    N->>DB: last step raises one urgent platform alert
+  else the token does not match, or a newer claim took over
+    DB-->>N: CLAIM_LOST, nothing changes
+  else the token matches
+    DB-->>N: done
+  end
+```
+
+Built for appointment reminders (`sql/zella_envelope_reminders.sql`) and follow-up texts (`sql/zella_envelope_followup_texts.sql`), both not applied (the table below); a TENANT_MISMATCH is not yet written to the shared refusal log (F-13). Every other queue still uses its old claim and completes by item ID alone (F-06 open). The scenario diagrams of the tenant isolation audit are in `docs/TENANT_ISOLATION_AUDIT.md`.
 
 n8n never runs an automation without a verified tenant context. Every execution carries a **work envelope**:
 
@@ -631,6 +733,25 @@ These must never happen:
 
 ### 6.10 Storage, recordings and sensitive information
 
+```mermaid
+flowchart LR
+  u(["Member asks for a file"]) --> f["Server checks the caller against<br/>the business UUID at the start of the path"]
+  f -- refused --> x["Refused"]
+  f -- allowed --> s["Short-lived server-signed URL"] --> dl(["Download"])
+  subgraph PRIV["Private buckets: paths start with the business UUID"]
+    r["recordings (call recording off<br/>until legal review, D-27)"]
+    d["documents"]
+    k["knowledge"]
+  end
+  subgraph PUB["Public bucket: nothing sensitive"]
+    logo["logos"]
+  end
+  s --> PRIV
+  pol["Storage policies check membership<br/>against the path's business UUID"] --- PRIV
+```
+
+Record files have a storage test today (`tests/security/record_files_test.sql`); the recordings, documents and knowledge buckets are the required design and are not yet covered by the suite.
+
 ```text
 <business_uuid>/recordings/…
 <business_uuid>/documents/…
@@ -670,6 +791,20 @@ A business customizes permitted defaults without ever changing another business'
 
 ### 6.12 Cross-tenant security tests (required before production)
 
+```mermaid
+flowchart LR
+  s["tests/tenant_isolation/suite.sh"] --> iso[("Isolated copy of production's structure,<br/>never production")]
+  iso --> fx["suite/fixture.sql: Businesses A, B and C,<br/>each with an owner, admin, manager, staff member<br/>and viewer, one customer, call, appointment and number"]
+  fx --> t["One test file per audit fix<br/>(its header names the migrations it needs)"]
+  t --> c1["Cross-business access: rejected"]
+  t --> c2["Each business's own work: still allowed"]
+  c1 & c2 --> gate{"All pass in CI and staging?"}
+  gate -- yes --> ok(["Isolation accepted (6.13, TEN-15)"])
+  gate -- no --> no(["Not accepted: fix and run again"])
+```
+
+Isolation is not accepted today: the suite (`tests/tenant_isolation/suite/`) covers only some paths so far, and the audit's proof file (`tests/tenant_isolation/proof_test.sql`) still records known failures for the open findings. The scenario diagrams for each automation are in `docs/TENANT_ISOLATION_AUDIT.md`, not repeated here.
+
 Three isolated test businesses (A, B, C), each with an owner, admin, manager, staff and viewer:
 
 | Test | Expected |
@@ -706,7 +841,7 @@ This section is the required design. Tenant isolation is **accepted only when** 
 two things: cross-business access is rejected, and legitimate independent operations still work.
 
 **Status against this design (audit of 5 Dec 2026, `docs/TENANT_ISOLATION_AUDIT.md`).** Production's structure does
-not yet meet §6.4 and §6.9 in full: 4 tenant links use composite foreign keys and 119 use a single column key, 135
+not yet meet §6.4 and §6.9 in full: most tenant links use a single column key instead of a composite one, many
 links have no database guard, and work items are completed by ID without a claim token or envelope. The audit lists
 every finding (1 Sev1, 8 Sev2, 14 Sev3), a diagram of each scenario as built, the fix groups, and the proof cases
 (`tests/tenant_isolation/run.sh`, isolated Postgres only, known failures until each group lands).
@@ -764,6 +899,29 @@ flowchart LR
 ```
 
 ### 7.2 Core entities (target)
+
+```mermaid
+erDiagram
+  businesses ||--o{ business_members : "has"
+  businesses ||--o{ locations : "has"
+  businesses ||--o{ phone_numbers : "owns"
+  locations ||--o{ phone_numbers : "has its own"
+  businesses ||--o{ customers : "has"
+  businesses ||--o{ contact_consents : "records"
+  customers |o--o{ contact_consents : "may give (or by address only)"
+  businesses ||--o{ calls : "receives and makes"
+  calls ||--o{ callbacks : "may create"
+  callbacks ||--o{ call_attempts : "tries"
+  customers ||--o{ appointments : "books"
+  appointments ||--o{ resource_reservations : "reserves"
+  customers ||--o{ conversations : "has"
+  conversations ||--o{ messages : "holds"
+  businesses ||--o{ work_items : "queues"
+  businesses ||--o{ usage_ledger : "meters"
+  businesses |o--o{ audit_logs : "audited in (null for platform actions and deleted businesses)"
+```
+
+Every link stays inside one business: each child row carries `business_id` and links through composite keys (`TEN-5`). This is the target model; `resource_reservations` is built, not applied.
 
 | Entity | Key fields | Notes |
 |---|---|---|
@@ -862,6 +1020,19 @@ stateDiagram-v2
 ```
 
 ### 8.3 Waking workers (dispatcher)
+
+```mermaid
+flowchart LR
+  ins["New row in one of the<br/>eight queue tables"] -. "zella_kick_dispatch trigger:<br/>built, not applied, created off" .-> kick["At most one kick<br/>every 2 seconds"]
+  job["zella_dispatch scheduled job,<br/>once a minute (safety net):<br/>switched off in production"] -. "only once the owner switches it on" .-> disp
+  kick --> disp["zella_dispatch_n8n()"]
+  disp --> sw{"Master switch<br/>n8n_dispatch_enabled on?"}
+  sw -- no --> idle(["No wake up"])
+  sw -- yes --> due{"This queue has due work?"}
+  due -- no --> idle
+  due -- yes --> wh["Call that queue's n8n webhook"] --> wk["Worker claims, acts and reports (8.2)"]
+  bo["Back off: 8 seconds after a call,<br/>15 minutes for a queue whose count doesn't fall"] -.- disp
+```
 
 - **REQ-AUT-10** Workers are woken when work is due (on insert of due work, and once a minute as a safety net). The
   database calls the worker webhook only if that queue has due work.
@@ -1065,6 +1236,31 @@ opt-out cannot stop is one already past the dispatch boundary when it arrived (R
     refused on save; the line is added at send time and in the preview.
 
 ### 9.5 Honest status model
+
+```mermaid
+stateDiagram-v2
+  state "Provider accepted" as accepted
+  state "No answer or busy" as noanswer
+  state "Voicemail or machine" as machine
+  state "Not sent (test mode)" as testmode
+  [*] --> Scheduled
+  Scheduled --> Queued: due
+  Queued --> Attempting: claimed
+  Attempting --> accepted: provider took it
+  Attempting --> Failed: provider refused
+  Attempting --> Unknown: result lost
+  Unknown --> accepted: reconciled
+  Unknown --> Failed: reconciled as not done
+  accepted --> Delivered: delivery receipt (text or email)
+  accepted --> Failed: provider reports a delivery failure or bounce
+  accepted --> Ringing: call
+  Ringing --> Answered: picked up by a person or a machine
+  Ringing --> noanswer: not picked up
+  Answered --> machine: provider classified a machine
+  Scheduled --> Cancelled: no longer needed (reason)
+  Attempting --> Skipped: a rule said no (reason)
+  Attempting --> testmode: live switch off
+```
 
 | Status | Meaning | Proof required |
 |---|---|---|
@@ -1709,6 +1905,26 @@ timeline (customer messages) or in notifications (internal messages), with an ad
 
 ### 14.2 Inbound replies
 
+```mermaid
+flowchart TD
+  in(["Customer text or email arrives"]) --> v["Verify the provider and map the receiving<br/>number or address"]
+  v --> shared{"A text to the shared<br/>Zella Voice number?"}
+  shared -- "yes, STOP" --> all["Opted out of texts from every business that texted<br/>them from it in the last 90 days, with an alert<br/>(D-178, REQ-COM-ISO-07; built, not applied)"]
+  shared -- "yes, anything else" --> q
+  shared -- no --> mq{"Mapped to exactly one business?<br/>(texts: built, not applied, F-07)"}
+  mq -. "no: unmapped or ambiguous" .-> q["Quarantined with a platform alert: for texts built,<br/>not applied (zella_texting_inbound.sql);<br/>today unmapped email is dropped (F-11)"]
+  mq -- yes --> ch{"Channel"}
+  ch -- text --> kw{"STOP, START or HELP?"}
+  kw -- STOP --> o["Opted out of this business's texts at once"]
+  kw -- START --> st["Opted back in"]
+  kw -- HELP --> h["Help text sent<br/>(dry run while texting is off)"]
+  kw -- "anything else" --> inbox["CRM inbox; related sequences pause"]
+  ch -- email --> from{"From is exactly one readable<br/>mailbox? (built, not applied)"}
+  from -- no --> ign["Ignored"]
+  from -- yes --> inbox
+  inbox --> staff["Staff reply: a service message, sent at once<br/>(dry run while that channel is off)"]
+```
+
 - **REQ-MSG-20** SMS replies: STOP and its variants opt out, START opts in, HELP sends help. Any other reply goes to
   the CRM inbox and pauses related sequences.
 - **REQ-MSG-21** Email replies arrive through the inbound email domain into the inbox, signed and rate-limited.
@@ -2143,6 +2359,22 @@ stateDiagram-v2
 | REQ-CHK-04 | Check-in cancels pending reminders for that appointment. |
 
 ### 15.3 Waitlist
+
+```mermaid
+flowchart TD
+  j(["Customer joins by phone (AI), link or staff,<br/>with preferences"]) --> e["Waitlist entry"]
+  f(["A slot frees up"]) --> rank["Rank matching entries (rule open, D-29)"]
+  e --> rank
+  rank --> off["Offer to one entry, with an expiry<br/>(service message: suppression, contact hours<br/>and the channel's live switch apply)"]
+  off --> acc{"Accepted before it expires?"}
+  acc -- no --> nxt["Offer the next entry"] --> off
+  acc -- yes --> lock["Booking lock: re-check availability,<br/>external busy times included"]
+  lock -- free --> booked(["Booked"])
+  lock -- taken --> sorry(["Told politely it is taken"])
+  gone(["Slot booked by staff or busy elsewhere"]) --> wd["Open offers withdrawn at once"]
+```
+
+Required design. Broadcast mode ("first to accept") is optional and uses the same booking lock.
 
 | ID | Requirement |
 |---|---|
@@ -2691,6 +2923,19 @@ owner and the partner only (O3).
 
 ### 17.6 Alerts, limits and auto-reload
 
+```mermaid
+flowchart TD
+  thr(["Owner chose auto reload (D-44): minutes left<br/>fall to the owner's threshold (REQ-BIL-23)"]) --> cap{"Within the monthly<br/>spending limit?"}
+  cap -- yes --> pack["The chosen pack is bought,<br/>charged and receipted<br/>(only once payments are switched on)"]
+  cap -- no --> fb
+  m(["Owner chose stop or pay as you go (D-44):<br/>minutes reach 100%"]) --> ch{"Which?"}
+  ch -- stop --> fb["New calls go to the fallback number"]
+  fb --> fin["A call already in progress is never cut (BIL-5);<br/>its minutes after the stop are not charged"]
+  ch -- "pay as you go" --> pg{"Within the monthly<br/>spending limit?"}
+  pg -- yes --> pay["The AI keeps answering; each minute is billed<br/>at the business's rate at the end of the cycle"]
+  pg -- no --> fb
+```
+
 | ID | Requirement |
 |---|---|
 | REQ-BIL-21 | **Alerts at 80% and 100%** of minutes, texts and emails, in the app and by email to the business owner. |
@@ -2707,6 +2952,28 @@ owner and the partner only (O3).
 | REQ-BIL-27 | **Discounts:** every plan-fee discount, Custom included, needs the approval of an approver (either of the two Zella Voice owners or an admin an owner chose, `approvals.decide`, never for their own request; owner, 4 Dec 2026, D-79; the built code recognises the partner only once `sql/zella_platform_approvers.sql` is applied, a gap, D-80); replaces "approval above 10%". One at a time, and at most one per business per year. Offers and discounts are created, changed, approved and applied only by a Zella Voice owner (`BIL-1`); any billing admin can pause, end or archive one. The database refuses a second pending or confirmed redemption within 12 months (`one_per_year`). *Built, not applied: `sql/zella_offers_owner_only.sql`.* |
 
 ### 17.8 Billing rules
+
+```mermaid
+stateDiagram-v2
+  state "Service on" as on
+  state "Service stopped" as stopped
+  state "Cancelling (to the end of the paid period)" as cancelling
+  [*] --> on: plan paid
+  on --> stopped: plan payment fails
+  stopped --> on: automatic payment turned back on and the card charged for the current plan (D-153)
+  stopped --> on: Pay to resume checkout paid (D-217)
+  on --> cancelling: owner cancels
+  cancelling --> Cancelled: end of the paid period
+  note right of stopped
+    The AI receptionist, automations, texts, emails
+    and add-ons stop. Calls go to the fallback number
+    (D-76). Paying to resume cancels the earlier failed
+    charge (D-219). An uncollectible bill comes back
+    through the same checkout (D-220).
+  end note
+```
+
+As decided by the owner on 5 and 6 Dec 2026 (D-76, D-153, D-217, D-219, D-220; `docs/DECISIONS.md`). REQ-BIL-33 below still describes the earlier rule until the decision log (#723) and the payments architecture v2 (#689) update it. Payments are not live yet.
 
 | ID | Requirement |
 |---|---|
@@ -2772,6 +3039,18 @@ approval to switch payments on.
 ## 18. Web application
 
 ### 18.1 Surfaces and routing
+
+```mermaid
+flowchart LR
+  pub["zellavoice.com:<br/>public website, no sign in"]
+  crm["app.zellavoice.com/app:<br/>business CRM, session and membership"]
+  adm["admin.zellavoice.com:<br/>platform admin, session, platform permission and MFA"]
+  cust["Customer pages (reschedule, waitlist,<br/>unsubscribe, continue plan, status):<br/>signed token or none, no CRM or admin code"]
+  crm --> api["RPCs for reads and writes;<br/>row security protected reads;<br/>no direct writes to server-only tables"]
+  adm --> api
+  cust --> api
+  api --> db[("Postgres")]
+```
 
 | Surface | Host / path | Users | Auth |
 |---|---|---|---|
@@ -3043,6 +3322,24 @@ fails shows "Not available", never no badge. The platform Overview's Refresh als
 on the Businesses desk.
 
 ### 18.5a Guarded admin changes (owner decisions C2, D2, E4, AA1, AA2, AA12 to AA14, 2 Dec 2026)
+
+```mermaid
+flowchart TD
+  subgraph ON["Turn a live switch on (AA2, AA13)"]
+    a1["An owner asks, or another admin<br/>with platform.configure"] --> a2["The other owner says yes<br/>(both owners when another admin asked);<br/>nobody approves their own request"]
+    a2 --> a3{"Both yeses still count?"}
+    a3 -- no --> half["Half approved: nothing changes"]
+    a3 -- yes --> on1["Switch on, audited"]
+  end
+  subgraph OFF["Turn a live switch off (AA12)"]
+    own["An owner decides to stop it"] --> b1["An owner alone: typed OFF and a reason"]
+    b2["Another admin asks to stop"] --> alert["Urgent platform alert to the owners"]
+    alert --> b1
+    b1 --> off1["Switch off at once, audited;<br/>a waiting request to turn it on is cancelled"]
+  end
+  on1 --> live(["The channel acts in the real world"])
+  off1 --> dry(["Dry run: records what would have happened"])
+```
 
 Built and tested on an isolated copy, **not applied** (docs/SCHEMA_STATUS.md). The database decides each rule; the
 admin screens only ask (NN-6). Writes the API roles (`service_role`, `authenticated`, `anon`, `authenticator`) send
@@ -3316,6 +3613,19 @@ the list by `zella_admin_setup_resume`). Prerequisites and deploy order: SCHEMA_
 
 ## 19. Integrations
 
+```mermaid
+flowchart LR
+  db["Postgres rules engine"] --> ad["One adapter per provider<br/>(edge function or n8n worker)"]
+  ad --> sw{"That provider's live switch on?"}
+  sw -- no --> dry["Dry run recorded"]
+  sw -- yes --> pcall["Provider call with a timeout;<br/>credentials from Vault or the<br/>worker credential store"]
+  pcall --> outc["One shared module maps the result<br/>to a Zella Voice outcome"] --> db
+  hook["Provider webhook"] --> sig["Signature over raw bytes,<br/>timestamp and replay check"] --> mp{"Mapped to exactly<br/>one business?"}
+  mp -- yes --> db
+  mp -. "no: unmapped or ambiguous" .-> qr["Required: quarantined and alerted (TEN-12);<br/>no quarantine exists yet (F-11)"]
+  hc["Health check per provider"] -.- ad
+```
+
 **REQ-INT-01 Provider adapter contract:** one adapter per provider with:
 - a switch, with dry-run behaviour when off;
 - credentials in Vault or the worker credential store, never in code or logs;
@@ -3379,6 +3689,20 @@ the list by `zella_admin_setup_resume`). Prerequisites and deploy order: SCHEMA_
 ---
 
 ## 21. Reliability, observability, delivery
+
+```mermaid
+flowchart LR
+  br["Branch"] --> pr["Pull request"] --> ci["CI: lint, build, unit tests, function checks,<br/>worker tests, database security suite,<br/>migration apply and rollback rehearsal"]
+  ci --> rv["CodeAnt AI review of the latest head (D-122)"]
+  rv --> mg{"Owner merges"}
+  mg --> ap{"Owner approves this deploy,<br/>one change at a time (NN-4)"}
+  ap -- no --> hold(["Stays in the repository"])
+  ap -- yes --> bk["Back up"] --> dep["Deploy only what changed;<br/>deployed version equals the reviewed source"]
+  dep --> smoke["Harmless real request;<br/>evidence recorded"]
+  smoke -- fails --> rb["Rollback"]
+```
+
+The required delivery path (rulebook Part 18).
 
 | Topic | Requirement |
 |---|---|

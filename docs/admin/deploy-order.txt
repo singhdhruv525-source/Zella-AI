@@ -149,6 +149,7 @@ zella_owner_dates
 zella_date_cosmetics
 zella_invitation_resend_authorization
 zella_invite_email_gate
+zella_resend_lock_order   # #722: right after zella_invite_email_gate, whose zella_staff_invite_resend (md5 315b080e) it accepts; no later pending file replaces that function
 zella_display_timezone
 zella_ownership_transfer
 zella_support_access
