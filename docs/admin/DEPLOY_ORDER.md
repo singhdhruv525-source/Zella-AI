@@ -1939,7 +1939,10 @@ turned on only by the owner, one business first. Each step needs the owner's app
    The old Review Replies workflow's `zella_review_ingest` then records nothing (`claim_required`); the n8n pull request
    switches it to `zella_review_ingest_for`, which names the fetch claim. `reviews_live` is off, so nothing is fetched meanwhile.
 3. Rollback if needed: `sql/rollback/zella_google_profile_sign_in_rollback.sql` (refuses while `reviews_live` is on or
-   if a function changed since; keeps connections and links once anyone connected).
+   if a function changed since; keeps connections and links once anyone connected). It locks the `reviews_live` row and
+   the connections table first, so neither can change under it: turning `reviews_live` on, or a sign-in saving its
+   connection, waits for it (CodeAnt on #267). An owner alert for an old link that failed at the apply is sent again by
+   a re-run of the file (its audit row says `owner_told`).
 4. `sql/zella_business_email_mailbox.sql` (built, not applied) also edits `zella_oauth_state_issue`. Its version guard
    accepts only production's version (`26d8f971…`), so it is applied before this file: applied after, it would stop
    with `VERSION_MISMATCH` on this file's version (`7e97f7aa…`). This file accepts both production's version and the

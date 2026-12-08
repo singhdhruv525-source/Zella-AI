@@ -810,7 +810,14 @@ most often needed:
   (`google_reply_wait_days`, the owner's number, not a recommendation); the broader "manage your Business Profile"
   permission is accepted, code limited to reading and approved replies (§39); the Google user must be an owner or
   manager of a Google-verified profile. Built in four draft PRs, one at a time: database first
-  (`sql/zella_google_profile_sign_in.sql`).
+  (`sql/zella_google_profile_sign_in.sql`). The 7 days run from the later of the disconnect and the reply's approval
+  (CodeAnt on #267, 8 Dec 2026): a reply approved during a long disconnect waits its own 7 days, never failed at the
+  next daily run; replies approved before the disconnect keep the owner's 7 days from the disconnect exactly. Flag to
+  the owner if the literal "7 days after the disconnect" was meant for every reply.
+- **Lesson (CodeAnt on #267, 8 Dec 2026):** a rollback that checks a live switch or "nobody used it" must lock what it
+  read to commit (the switch's row `for update`, the table in share row exclusive mode) before deciding; a lock some
+  other step happens to take (here `alter table oauth_states`) is not a fence. A notification swallowed after its audit
+  row is written is lost: record whether it went (`owner_told`), and let a re-run retry only the ones that did not.
 - **Google reviews picked up when they arrive (owner decision relayed 8 Dec 2026):** event based, through Google's
   Business Profile notifications (NEW_REVIEW, UPDATED_REVIEW pushed to Zella Voice). **Decided, not built**: it needs
   Google Cloud set up and is its own build, not #270. Until then, and as the safety net afterwards, the hourly poll
