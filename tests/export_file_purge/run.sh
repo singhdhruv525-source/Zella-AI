@@ -134,8 +134,8 @@ q -c "update public.platform_settings set value = 'true' where key = 'export_fil
 out=$(q -f "$RB" 2>&1); [[ "$out" == *ROLLBACK_DRIFT* && "$(added)" = 7 ]] && ok "the rollback refuses while the switch is on" || bad "rollback while on: $out"
 q -c "update public.platform_settings set value = 'false' where key = 'export_file_purge_live'" > /dev/null
 q -f "$RB" > /dev/null && q -f "$RB" > /dev/null && [ "$(added)" = 0 ] && ok "rolls back everything it added, and again" || bad "rollback"
-[ "$(q -c "select md5(pg_get_functiondef('public.zella_erase_customer_records(uuid,uuid)'::regprocedure))")" = b98a64272fe24582fb6e2dc9e5e36d7d ] \
-  && ok "the rollback restores zella_erase_customer_records exactly (D-139 follow up 4's b98a6427)" || bad "records after the rollback"
+[ "$(q -c "select md5(pg_get_functiondef('public.zella_erase_customer_records(uuid,uuid)'::regprocedure))")" = 669aea980d97099aa8dbad174aff1e61 ] \
+  && ok "the rollback restores zella_erase_customer_records exactly (D-139 follow up 4's 669aea98)" || bad "records after the rollback"
 q -f "$MIG" > /dev/null && [ "$(md5s)" = "$WANT" ] && ok "applies again after the rollback" || bad "reapply"
 q -f "$RB" > /dev/null
 q -c "create function public.zella_export_files_purge_claim(p_limit integer default 20) returns jsonb language sql as \$f\$ select '{}'::jsonb \$f\$" > /dev/null

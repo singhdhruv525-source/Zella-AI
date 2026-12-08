@@ -47,15 +47,15 @@
 --   The worker is the business-export edge function (purge.ts), on its existing timed job, which is off.
 -- VERSION GUARD (DB-3): each new function and the table must be absent or exactly this file's version; the functions it
 -- uses (zella_setting, zella_retention_on_hold, zella_platform_alert) and the business_export_jobs table must exist;
--- zella_erase_customer_records must be D-139 follow up 4's version b98a64272fe24582fb6e2dc9e5e36d7d
--- (-> b601f9827a7345c0d82452cf6b179b64) or this file's (ORDER: right after sql/zella_erase_customer_other_refs.sql).
+-- zella_erase_customer_records must be D-139 follow up 4's version 669aea980d97099aa8dbad174aff1e61
+-- (-> f785de115fe38c96957b55c1c64d3684) or this file's (ORDER: right after sql/zella_erase_customer_other_refs.sql).
 -- Otherwise VERSION_MISMATCH and nothing changes. Runs at read committed only, after the schema change lock.
 -- SAFE TO RUN TWICE (DB-2).
 -- WHO CAN DO WHAT AFTER: only the server (service_role) claims, dispatches and reports; nobody else can read the queue.
 -- VERIFY: select public.zella_export_files_purge_claim(1);   -- {"live": false, ...} until the owner turns it on
 -- TESTS: tests/export_file_purge/run.sh (isolated database only); web/supabase/functions/business-export/purge_test.ts.
 -- ROLLBACK (DB-4, NN-10): sql/rollback/zella_export_file_purge_rollback.sql restores zella_erase_customer_records
--- exactly (b601f982 -> b98a6427, ROLLBACK_DRIFT otherwise), then drops the functions, the trigger, the setting
+-- exactly (f785de11 -> 669aea98, ROLLBACK_DRIFT otherwise), then drops the functions, the trigger, the setting
 -- and the queue (queue rows only; files already deleted stay deleted). DEPLOY: database, then the edge function; each with the
 -- owner's approval (NN-4); the switch stays off until the owner turns it on.
 -- Rules: PRV-4, PRV-5, ARC-4, ARC-8, SCL-2, AUT-2, AUT-5, TEN-1, TEN-2, SEC-7, DB-1 to DB-4, DB-12, DB-13, QA-3.
@@ -258,11 +258,11 @@ grant execute on function public.zella_export_files_purge_claim(integer), public
   public.zella_export_files_purge_dispatch(uuid, uuid) to service_role;
 
 -- D-264 (owner, 8 Dec 2026): the customer erasure queues the exports it ends at the front of this queue, at once
--- (zella_erase_customer_records, D-139 follow up 4's version b98a64272fe24582fb6e2dc9e5e36d7d -> b601f9827a7345c0d82452cf6b179b64, or this file's).
+-- (zella_erase_customer_records, D-139 follow up 4's version 669aea980d97099aa8dbad174aff1e61 -> f785de115fe38c96957b55c1c64d3684, or this file's).
 do $zdo$
 declare
   f constant regprocedure := to_regprocedure('public.zella_erase_customer_records(uuid,uuid)');
-  known constant jsonb := jsonb_build_object('b98a64272fe24582fb6e2dc9e5e36d7d', 'b601f9827a7345c0d82452cf6b179b64');
+  known constant jsonb := jsonb_build_object('669aea980d97099aa8dbad174aff1e61', 'f785de115fe38c96957b55c1c64d3684');
   d text; v text;
 begin
   if f is null then raise exception 'VERSION_MISMATCH: public.zella_erase_customer_records(uuid,uuid) is missing'; end if;

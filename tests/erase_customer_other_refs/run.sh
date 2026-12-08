@@ -116,22 +116,22 @@ pass=0; fail=0
 ok() { pass=$((pass + 1)); echo "ok   $*"; }
 bad() { fail=$((fail + 1)); echo "FAIL $*"; }
 q() { "${P[@]}" -d "$DB" "$@"; }
-snapshot() { q -c "select pg_get_functiondef(p.oid), p.proowner, p.proacl from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname in ('zella_erase_customer', 'zella_erase_customer_records', 'zella_relationship_save', 'zella_create_charge', 'zella_recurring_save', 'zella_refuse_erased_customer') order by p.proname" \
+snapshot() { q -c "select pg_get_functiondef(p.oid), p.proowner, p.proacl from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname in ('zella_erase_customer', 'zella_erase_customer_records', 'zella_relationship_save', 'zella_create_charge', 'zella_recurring_save', 'zella_consent_record', 'zella_recurring_generate', 'zella_refuse_erased_customer') order by p.proname" \
   || zclaim_fail "the functions' fingerprint could not be read"; }
 md5s() { q -c "select string_agg(md5(pg_get_functiondef(p.oid)), ' ' order by p.proname) from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname in ('zella_erase_customer', 'zella_erase_customer_records')" \
   || zclaim_fail "the functions' md5s could not be read"; }
 
 # the late writers (D-232): zella_create_charge, zella_recurring_save, zella_relationship_save and the helper, by name
-writers() { q -c "select string_agg(md5(pg_get_functiondef(p.oid)), ' ' order by p.proname) from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname in ('zella_create_charge', 'zella_recurring_save', 'zella_relationship_save', 'zella_refuse_erased_customer')" \
+writers() { q -c "select string_agg(md5(pg_get_functiondef(p.oid)), ' ' order by p.proname) from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname in ('zella_consent_record', 'zella_create_charge', 'zella_recurring_generate', 'zella_recurring_save', 'zella_relationship_save', 'zella_refuse_erased_customer')" \
   || zclaim_fail "the writers' md5s could not be read"; }
-WRITERS_AFTER="fd5428a3a409e6fc776f605428c58e13 870e5bcf42307ad620c5657ede7d1f36 a676d2e574633fd259d8eb937e307187 1f3a81840854be44ced785a500a4289f"
+WRITERS_AFTER="b3b0f282d6d78ecfc5551bfb9076b571 fd5428a3a409e6fc776f605428c58e13 351e8a982c1608b9e24e2acdfb45a682 870e5bcf42307ad620c5657ede7d1f36 a676d2e574633fd259d8eb937e307187 1f3a81840854be44ced785a500a4289f"
 
 # label | files of main's pending versions | md5 of zella_erase_customer and zella_erase_customer_records after this file
 cases=(
-  "production||704a152750ececb04364918742c95251 b98a64272fe24582fb6e2dc9e5e36d7d"
-  "with #215|sql/zella_erase_customer_resolution_note.sql|811c8de1ef96c7b01077a48a82045509 b98a64272fe24582fb6e2dc9e5e36d7d"
-  "with #223|sql/zella_customer_erasure_hold.sql|9e8a9bd6c1bb548f0859724a1db4df6b b98a64272fe24582fb6e2dc9e5e36d7d"
-  "with #215 and #223|sql/zella_erase_customer_resolution_note.sql sql/zella_customer_erasure_hold.sql|41ab209f4af6abee44c36c3f4004ff95 b98a64272fe24582fb6e2dc9e5e36d7d"
+  "production||f405039f5f81f9911f4fb69498429c76 669aea980d97099aa8dbad174aff1e61"
+  "with #215|sql/zella_erase_customer_resolution_note.sql|d9c6da61a1709ebe3f02eb32c096d806 669aea980d97099aa8dbad174aff1e61"
+  "with #223|sql/zella_customer_erasure_hold.sql|5438933cde6b212d82071f8b294247d8 669aea980d97099aa8dbad174aff1e61"
+  "with #215 and #223|sql/zella_erase_customer_resolution_note.sql sql/zella_customer_erasure_hold.sql|9cfb0157b8bad9df6c06f427bdd926cd 669aea980d97099aa8dbad174aff1e61"
 )
 for c in "${cases[@]}"; do
   IFS='|' read -r label pre want <<< "$c"; want=$(echo $want)
@@ -173,7 +173,8 @@ zclaim_build > /dev/null && for f in $STACK; do q -f "$REPO/$f" > /dev/null; don
 q -f "$REPO/tests/erase_customer_other_refs/business_clock_relationship_save.sql" > /dev/null || bad "business clock's zella_relationship_save"
 before=$(snapshot)
 q -f "$MIG" > /dev/null && [ "$(q -c "select md5(pg_get_functiondef('public.zella_relationship_save(uuid,uuid,uuid,uuid,uuid,text,text[],date,text,timestamp with time zone)'::regprocedure))")" = c573452586a4037e8cede04d1aeebdcb ] \
-  && ok "business clock's zella_relationship_save is fenced too (8cc28909 -> c5734525)" || bad "business clock's version"
+  && [ "$(q -c "select md5(pg_get_functiondef('public.zella_consent_record(uuid,uuid,uuid,text,text,uuid,text,date,text)'::regprocedure))")" = 0ed39fc2dd516700e2ca24dd97ccf8d8 ] \
+  && ok "business clock's zella_relationship_save and zella_consent_record are fenced too (8cc28909 -> c5734525, 00674587 -> 0ed39fc2)" || bad "business clock's versions"
 q -f "$RB" > /dev/null && [ "$(snapshot)" = "$before" ] && ok "its rollback restores business clock's version exactly" || bad "business clock's rollback"
 q -f "$MIG" > /dev/null || bad "reapply for the writer rollback guard"
 q -c "create or replace function public.zella_recurring_save(p_business_id uuid, p_id uuid, p_plan jsonb) returns uuid language sql as \$f\$ select null::uuid \$f\$" > /dev/null

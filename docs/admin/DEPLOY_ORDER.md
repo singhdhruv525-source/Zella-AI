@@ -715,12 +715,21 @@ customer erasure, and every erasure request, fails with a not-null violation and
    also clears `customers.lost_reason`, and `zella_set_lead_stage` refuses an erased customer (`CUSTOMER_ERASED`). It
    accepts only step 3's versions and refuses (`VERSION_MISMATCH`) before it.
 5. `sql/zella_erase_customer_everything.sql` (owner decision D-139), right after step 4, at read committed: erasure
-   clears everything about the customer in 47 tables (`zella_erase_customer_records`). Keeps the opt-out record,
-   the request record and money amounts. It accepts only step 4's versions and refuses (`VERSION_MISMATCH`) before it.
+   clears everything about the customer in 47 tables (`zella_erase_customer_records`). Keeps the consent and opt-out
+   records (`contact_consents`, opt-ins included), the request record and money amounts. It accepts only step 4's versions and refuses (`VERSION_MISMATCH`) before it.
    It also changes `zella_fulfil_data_rights_request` so a fulfilled erasure keeps no note (production's version
    `ba75daee` only). In `docs/admin/deploy-order.txt` it is the last line, after `zella_payment_stop_writes`, whose
    trigger lets an erasure through while a business is stopped for payment (it allows writes made inside
    `zella_erase_customer`).
+   Late details are refused (D-232): the erased customer row is marked (`metadata.erased`); a new message or Meta reply
+   on their conversation is refused (`CUSTOMER_ERASED`); a Meta reply claimed for sending is cancelled. Its triggers
+   wait at most 5 seconds for their tables (`lock_timeout`): on a timeout nothing changed, run it again. Verify:
+   `select md5(pg_get_functiondef('public.zella_meta_record_send(uuid,boolean,text,text,boolean,boolean)'::regprocedure));`
+   is `80c578ebe51f115fe37042140eaf88fc`.
+5a. Then, with the owner's approval, deploy the Meta Sender workflow (`n8n/workflows/zella-meta-sender.json`): its
+   "Get token" step calls `zella_meta_send_token` with the reply's id, so an erased customer's reply gets no token and
+   is never sent. Until it is deployed, a reply claimed just before an erasure can still be sent (its report then
+   cancels it).
 6. `sql/zella_erase_customer_call_metadata.sql` (D-139 follow-up 1), right after step 5: erasure clears
    `calls.metadata` except the keys the call triggers read (`ended_reason`, `awaiting_report`, `ai_failure_handled`,
    `spam`, `is_spam`, `ended_at_source`, and the reconciliation keys), so billing sees the same call; a call still
@@ -736,6 +745,9 @@ customer erasure, and every erasure request, fails with a not-null violation and
    not contact), clears a callback made from their call that has no customer key, and changes
    `zella_record_call_result` (production's version only) so a late callback result writes nothing (only for a
    callback whose marked call belongs to the callback's own business).
+   Its rollback refuses (`ROLLBACK_BLOCKED`, naming the count, nothing changed) while any erased call exists: it would
+   put back the late writers that ignore the erased mark, so a late report could write deleted details back. Roll
+   forward instead. It locks `customers` in exclusive mode for the check (plain reads go on; `lock_timeout` 5s).
 
 7. `sql/zella_erase_customer_export_copies.sql` (D-139 follow-up 2), right after step 6: for exports of the business
    made after the customer existed, a ready export ends now (no new download link; a link issued before works until its own expiry, at most 24 hours after it was made (D-264), unless `sql/zella_export_file_purge.sql` deletes the files first) ; an export being made finishes, and is
@@ -754,8 +766,9 @@ customer erasure, and every erasure request, fails with a not-null violation and
 9. `sql/zella_erase_customer_other_refs.sql` (D-139 follow-up 4), right after step 8: other customers' links to the
    erased customer end, without changing their own data. An approval loses its approver, also one given through a relationship naming them. An appointment, charge or
    plan loses its link to the erased customer's record. A relationship naming the erased customer is revoked
-   (`related_customer_id` is NOT NULL, so it can't be emptied). The late writers `zella_relationship_save`,
-   `zella_create_charge` and `zella_recurring_save` then refuse the erased customer, or a record of theirs, with
+   (`related_customer_id` is NOT NULL, so it can't be emptied). The customer's recurring plans end (`is_active` false)
+   and `zella_recurring_generate` skips any plan of an erased customer. The late writers `zella_relationship_save`,
+   `zella_create_charge`, `zella_recurring_save` and `zella_consent_record` then refuse the erased customer, or a record of theirs, with
    `CUSTOMER_ERASED`, also when they were waiting for the erasure (D-232). Apply `sql/zella_business_clock.sql` before
    this step: its guard accepts only production's `zella_relationship_save`.
 
@@ -767,10 +780,13 @@ customer erasure, and every erasure request, fails with a not-null violation and
     `go`; a hold placed after that raises an urgent alert. A deleted business's exports are purged too. The switch `export_file_purge_live` is added off; the owner turns it on, one step at a time
     (NN-3). Until then the worker only reads how many exports are due. Rollback: refused while the switch is on.
     Owner decision D-264 (8 Dec 2026): an export that includes an erased customer has its files deleted at once. This
-    file also changes `zella_erase_customer_records` (guard `b98a6427` -> `b601f982`, so it goes right after step 9):
+    file also changes `zella_erase_customer_records` (guard `669aea98` -> `f785de11`, so it goes right after step 9):
     while the switch is on, the erasure puts the exports it ends at the front of the queue, and the claim hands them out
     first, on the worker's next run. **Turning `export_file_purge_live` on needs the owner's approval card** (NN-3,
     ARC-8), like every live switch; it also starts the routine deletion of every expired and failed export's files.
+    How soon: the purge runs on each run of the `business-export` worker's timed call, which the owner creates (off
+    until then; nothing in this repository sets its interval). Set it to every 5 minutes: then an erased customer's
+    export files are deleted within one interval (at most about 5 minutes) of the erasure, first in that run's batch.
 
 Not erased by steps 5 to 10 (follow-ups for the owner):
 
@@ -779,7 +795,8 @@ Not erased by steps 5 to 10 (follow-ups for the owner):
 - `calls.metadata`: cleared by step 6 except the keys the call triggers read.
 - Rows with no customer key: handled by step 8 when they carry one of the customer's ids. Left, never guessed at: rows that carry only a number, email or words (for example an event with only the caller's number), Meta lead events (no sender id), `reviews` (public reviews), and the platform's own `platform_alerts` and `platform_emails`.
 - Other customers' rows that point to this customer: handled by step 9. `customer_consents.given_by_customer_id` (NOT NULL) is kept: a consent the erased person gave for someone else (for example a parent for a child) stays valid and points at the erased, empty customer row. Owner decision (5 Dec 2026): kept, because it points at an emptied customer row that holds no personal data, and revoking another customer's consent would harm that customer.
-- Kept on purpose, owner to confirm: `contact_consents` with its `evidence` (NN-8), and `spam_list_entries` (a blocked number stays blocked).
+- Kept on purpose, owner to confirm: `contact_consents` untouched, opt-in records as well as opt-outs, with their number, email and `evidence` (NN-8; whether the opt-in records need keeping after an erasure is for counsel), and `spam_list_entries` (a blocked number stays blocked).
+- Left open (D-232): a Meta token handed out just before an erasure began can still be used for that one send moments after it commits (the send is outside the database).
 - Question for counsel: whether a law needs the requester's name and contact kept on `data_rights_requests`. They are cleared now (D-139).
 
 Provider copies (D-139): design note for the owner, not built. Each provider needs its own deletion queue entry (like
@@ -805,13 +822,15 @@ Question for counsel (also above): whether a law needs the requester's name and 
 `data_rights_requests`. D-139 clears them.
 
 Rollback: turn `export_file_purge_live` off and run `sql/rollback/zella_export_file_purge_rollback.sql` first (redeploy
-the edge function without `purge.ts` before or with it), then
+the edge function without `purge.ts` before or with it), then put the Meta Sender workflow back (its "Get token" step on `zella_meta_token`), then
 `sql/rollback/zella_erase_customer_other_refs_rollback.sql`, then
 `sql/rollback/zella_erase_customer_unkeyed_copies_rollback.sql`, then
 `sql/rollback/zella_erase_customer_export_copies_rollback.sql`, then
-`sql/rollback/zella_erase_customer_call_metadata_rollback.sql`, then
-`sql/rollback/zella_erase_customer_everything_rollback.sql` (it restores step 4's version and drops
-`zella_erase_customer_records`), then `sql/rollback/zella_erase_customer_lost_reason_rollback.sql` (it restores step 3's
+`sql/rollback/zella_erase_customer_call_metadata_rollback.sql` (it refuses, `ROLLBACK_BLOCKED`, while any erased call
+exists), then `sql/rollback/zella_erase_customer_everything_rollback.sql` (it restores step 4's version and production's
+`zella_fulfil_data_rights_request` and `zella_meta_record_send`, and drops `zella_erase_customer_records` and the D-232
+guard). It refuses (`ROLLBACK_BLOCKED`, naming the count, nothing changed) while any customer erased under step 5
+exists: only step 5's guards keep their late details out, so roll forward instead. Then `sql/rollback/zella_erase_customer_lost_reason_rollback.sql` (it restores step 3's
 version and production's `zella_set_lead_stage`), then
 `sql/rollback/zella_erase_customer_qualification_rollback.sql`, before any rollback of #223, #215 or
 `sql/zella_privacy_retention.sql`. It restores the function exactly, so erasures fail again; customers erased in
