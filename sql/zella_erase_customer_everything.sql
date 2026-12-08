@@ -423,6 +423,7 @@ end $$;
 -- the guard on the two tables: CREATE TRIGGER waits for writers of the table, and a pending lock would hold every
 -- later reader up behind it, so it waits at most 5 seconds (AI-12); on a timeout nothing changes, run it again
 set local lock_timeout = '5s';
+set local client_min_messages = warning;
 drop trigger if exists zella_erased_customer_guard on public.conversation_messages;
 create trigger zella_erased_customer_guard before insert on public.conversation_messages
   for each row execute function public.zella_erased_customer_guard();

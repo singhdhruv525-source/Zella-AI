@@ -9,8 +9,9 @@
 -- message or Meta reply on their conversation, a claimed Meta reply sent after the erasure). Rolling back would put the
 -- unguarded writers back while those customers exist, so deleted personal data could come back. Roll forward instead.
 -- Chosen over leaving a fence in place: a partial rollback would leave objects no file owns. The customers table is
--- share locked for the check (at most 5 seconds' wait, AI-12), so no erasure can mark a customer between the check and
--- the rollback.
+-- locked in exclusive mode for the check (plain reads go on; at most 5 seconds' wait, AI-12): an erasure locks its
+-- customer row first, so one already running finishes before the check and is counted, and one that starts later waits
+-- and then finds this file's functions gone, so it fails and marks nobody.
 -- ORDER: first put the Meta Sender workflow back on zella_meta_token (n8n/workflows/zella-meta-sender.json before this
 -- pull request), since this drops zella_meta_send_token; then this file; then
 -- sql/rollback/zella_erase_customer_lost_reason_rollback.sql. With the owner's approval (NN-4, NN-10). Rules: DB-4, NN-10.
@@ -24,8 +25,8 @@ select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
 -- every lock below waits at most 5 seconds (AI-12): dropping a trigger locks its table, and a pending lock would hold
 -- every later reader up behind it; on a timeout nothing changes, run it again
 set local lock_timeout = '5s';
--- no customer erased under the file (see above); the share lock keeps an erasure from marking one before the commit
-lock table public.customers in share mode;
+-- no customer erased under the file (see above); the lock keeps an erasure from marking one before the commit
+lock table public.customers in exclusive mode;
 do $$
 declare n bigint;
 begin
