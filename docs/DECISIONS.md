@@ -285,7 +285,7 @@ Not found (no record anywhere).
 | [D-265](#d-265) | 8 Dec 2026 | Decided (being built) | Start building the lock sweep now, before the open pull requests close | branch `claude/lock-sweep`: being built; not pushed yet (not on the remote, checked 8 Dec 2026), no pull request |
 | [D-266](#d-266) | 8 Dec 2026 | Decided (done: a plan only, nothing touched production) | One dedicated deploy agent plans the deploy of every pending file | the deploy plan of 8 Dec 2026 (cards P17, 0, 01 to 13, D1 to D6); not in the repository yet |
 | [D-267](#d-267) | 8 Dec 2026 | Decided (built on an open pull request, not live) | Google reviews: only the 200 most recent are imported at first connection | [#270](https://github.com/singhdhruv525-source/Zella-AI/pull/270) (open) |
-| [D-268](#d-268) | 8 Dec 2026 | Decided (not built) | New Google reviews are picked up when they arrive (event based, Google Business Profile notifications); an hourly poll stays as a safety net | event based: not built (new build item); the hourly poll: on #270 (open, not live) |
+| [D-268](#d-268) | 8 Dec 2026 | Decided (not built) | New Google reviews are picked up when they arrive (event based, Google Business Profile notifications); an hourly poll stays as a safety net | event based: not built (new build item); the hourly poll: built on #267 (merged into #270's branch) and #270, both open, not live |
 
 ## Each decision
 
@@ -1379,7 +1379,7 @@ Not decided: whether the admin team page moves into Settings (the owner skipped 
 
 ### D-268
 
-**New Google reviews are picked up when they arrive.** The owner, on 8 Dec 2026 (relayed by the coordinator): new reviews come in event based. The intended build is Google Business Profile notifications: Google pushes `NEW_REVIEW` and `UPDATED_REVIEW` (through Pub/Sub) to Zella Voice. The event based build is decided, not built; a new build item. Until it is built, #270 polls every hour (moved from every 6 hours at d358caad, 15:06 UTC on 8 Dec 2026; #270 open, not live), and the hourly poll stays as a safety net after the event based build. Adds to D-267. Reviews stay off (`reviews_live`). _(8 Dec 2026; Decided (event based not built; the hourly poll on #270, open, not live); rules: ARC-8, NN-3; [#270](https://github.com/singhdhruv525-source/Zella-AI/pull/270) (open, the poll))_
+**New Google reviews are picked up when they arrive.** The owner, on 8 Dec 2026 (relayed by the coordinator): new reviews come in event based. The intended build is Google Business Profile notifications: Google pushes `NEW_REVIEW` and `UPDATED_REVIEW` (through Pub/Sub) to Zella Voice. The event based build is decided, not built; a new build item. Until it is built, Zella Voice polls every hour, built on #267 (merged into #270's branch) and #270 (moved from every 6 hours at d358caad on #270, 15:06 UTC on 8 Dec 2026; both open, not live), and the hourly poll stays as a safety net after the event based build. Adds to D-267. Reviews stay off (`reviews_live`). _(8 Dec 2026; Decided (event based not built; the hourly poll on #267 and #270, open, not live); rules: ARC-8, NN-3; [#270](https://github.com/singhdhruv525-source/Zella-AI/pull/270) (open, the poll))_
 
 ## Needs a number or conflicts
 
