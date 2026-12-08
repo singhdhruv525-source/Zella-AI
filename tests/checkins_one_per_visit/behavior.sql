@@ -233,4 +233,84 @@ do $$ begin
     'an approved non-visit draft carrying the review link is skipped while review requests are off';
 end $$;
 select 'PASS an approved non-visit draft carrying the review link is skipped while review requests are off';
+-- 12. the review link changed while a review-request draft waited (CodeAnt nitpicks on #285): the draft's text carries
+-- the old link, but it was made as a review request, so it stays one when approved, and with review requests off it is
+-- skipped, never sent as a plain update. 13. the same with the link removed
+select public.zella_industry_act('c1000000-0000-0000-0000-000000000010', '{"message":"Your repair is done. Rate us: {review_link}","mode":"draft"}',
+  'c1000000-0000-0000-0000-000000000018', 'c1000000-0000-0000-0000-000000000018', 'your repair', 'completed', null);
+select public.zella_industry_act('c1000000-0000-0000-0000-000000000010', '{"message":"Your quote is done. Rate us: {review_link}","mode":"draft"}',
+  'c1000000-0000-0000-0000-000000000018', 'c1000000-0000-0000-0000-000000000018', 'your quote', 'completed', null);
+update public.businesses set setup_data = jsonb_set(setup_data, '{review_link}', '"https://reviews.example/checkins-a-new"')
+ where id = 'c1000000-0000-0000-0000-000000000010';
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"c1000000-0000-0000-0000-000000000001","role":"authenticated","aal":"aal2"}', true);
+select public.zella_decide_draft((select id from public.message_drafts where customer_id = 'c1000000-0000-0000-0000-000000000018'
+                                   and status = 'pending' and body like '%repair is done%'), true, null);
+reset role;
+update public.businesses set setup_data = setup_data - 'review_link' where id = 'c1000000-0000-0000-0000-000000000010';
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"c1000000-0000-0000-0000-000000000001","role":"authenticated","aal":"aal2"}', true);
+select public.zella_decide_draft((select id from public.message_drafts where customer_id = 'c1000000-0000-0000-0000-000000000018'
+                                   and status = 'pending' and body like '%quote is done%'), true, null);
+reset role;
+do $$ begin
+  assert (select status || '/' || outcome || '/' || (vars ->> 'review') from public.followup_tasks
+           where customer_id = 'c1000000-0000-0000-0000-000000000018' and kind = 'record_status_update' and vars ->> 'status_line' like '%repair is done%')
+         = 'skipped/policy/true',
+    'a review-request draft approved after the review link changed is still a review request (skipped while they are off)';
+  assert (select status || '/' || outcome || '/' || (vars ->> 'review') from public.followup_tasks
+           where customer_id = 'c1000000-0000-0000-0000-000000000018' and kind = 'record_status_update' and vars ->> 'status_line' like '%quote is done%')
+         = 'skipped/policy/true',
+    'a review-request draft approved after the review link was removed is still a review request (skipped while they are off)';
+end $$;
+select 'PASS a review-request draft stays one when the review link changes or is removed before it is approved';
+
+-- 14. a work order's "service completed" check-in names the booking linked to the work order (CodeAnt on #285): a
+-- later check-in for that booking is held back, even after the customer window (check_in_hours) has passed
+insert into public.customers (id, business_id, first_name, phone) values
+  ('c1000000-0000-0000-0000-000000000041', 'c1000000-0000-0000-0000-000000000010', 'Wo', '+15555550141');
+insert into public.crm_record_types (business_id, key, singular, plural, statuses) values
+  ('c1000000-0000-0000-0000-000000000010', 'work_orders', 'Work order', 'Work orders', '["open", "completed"]');
+insert into public.crm_records (id, business_id, type_key, title, status, customer_id) values
+  ('c1000000-0000-0000-0000-000000000042', 'c1000000-0000-0000-0000-000000000010', 'work_orders', 'Boiler service', 'open', 'c1000000-0000-0000-0000-000000000041');
+insert into public.appointments (id, business_id, customer_id, title, start_time, end_time, status) values
+  ('c1000000-0000-0000-0000-000000000043', 'c1000000-0000-0000-0000-000000000010', 'c1000000-0000-0000-0000-000000000041', 'Boiler visit',
+   now() - interval '9 days', now() - interval '9 days' + interval '1 hour', 'completed');
+-- the booking is for the work order (appointments.record_id, set directly: zella_set_appointment_record's checks are
+-- not what is tested here)
+alter table public.appointments disable trigger user;
+update public.appointments set record_id = 'c1000000-0000-0000-0000-000000000042' where id = 'c1000000-0000-0000-0000-000000000043';
+alter table public.appointments enable trigger user;
+update public.crm_records set status = 'completed' where id = 'c1000000-0000-0000-0000-000000000042';
+do $$ begin
+  assert (select appointment_id from public.followup_tasks where customer_id = 'c1000000-0000-0000-0000-000000000041' and kind = 'service_completed')
+         = 'c1000000-0000-0000-0000-000000000043',
+    'the work order''s service completed check-in names the booking linked to the work order';
+end $$;
+-- the customer window has passed since (it was queued 8 days ago)
+update public.followup_tasks set created_at = now() - interval '8 days', status = 'done'
+ where customer_id = 'c1000000-0000-0000-0000-000000000041' and kind = 'service_completed';
+insert into public.followup_tasks (id, business_id, customer_id, appointment_id, kind, channel, due_at)
+values ('c1000000-0000-0000-0000-000000000044', 'c1000000-0000-0000-0000-000000000010', 'c1000000-0000-0000-0000-000000000041',
+        'c1000000-0000-0000-0000-000000000043', 'feedback_request', 'sms', now());
+do $$ begin
+  assert (select status || '/' || outcome from public.followup_tasks where id = 'c1000000-0000-0000-0000-000000000044') = 'skipped/policy',
+    'a later check-in for the work order''s booking is held back once the service completed check-in went';
+end $$;
+select 'PASS a work order''s service completed check-in names its booking, and that booking gets no second check-in';
+
+-- 15. Zella Voice's admin retry check says no when the visit has had another check-in since (CodeAnt nitpick on #285):
+-- the screen doesn't offer Retry that the database would then refuse (section 9's failed check-in, 039)
+insert into public.sms_messages (id, business_id, direction, status, metadata) values
+  ('c1000000-0000-0000-0000-000000000045', 'c1000000-0000-0000-0000-000000000010', 'outbound', 'failed',
+   jsonb_build_object('task_id', 'c1000000-0000-0000-0000-000000000039'));
+do $$ declare r jsonb := public.zella_admin_message_retry_check('sms', 'c1000000-0000-0000-0000-000000000045'); begin
+  assert r ->> 'ok' = 'false' and r ->> 'why' = 'They already had a check in after their visit.',
+    'the retry check refuses a failed check-in whose visit had another check-in since: ' || r::text;
+end $$;
+update public.followup_tasks set status = 'cancelled' where id = 'c1000000-0000-0000-0000-00000000003a';
+do $$ declare r jsonb := public.zella_admin_message_retry_check('sms', 'c1000000-0000-0000-0000-000000000045'); begin
+  assert r ->> 'ok' = 'true', 'with the other check-in cancelled, the failed one can be retried: ' || r::text;
+end $$;
+select 'PASS the admin retry check refuses a failed check-in whose visit had another check-in since, and allows it otherwise';
 rollback;
