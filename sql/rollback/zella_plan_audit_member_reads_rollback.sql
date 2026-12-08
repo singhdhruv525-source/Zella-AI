@@ -2,7 +2,8 @@
 -- zella_audit_billing_roles. This reopens the exposure: every active member of a business, staff and viewers included,
 -- can again read its plan save rows (prices and, on older rows, Zella Voice's costs) and every other billing row.
 -- Changes no audit rows. Safe to run twice. Refuses, changing nothing: ROLLBACK_DRIFT on a changed policy, a changed or
--- missing security log, an archived text that isn't production's (stored md5 and text md5 both 7a694e75), or an archive
+-- missing security log, an archived text that isn't production's (stored md5 and text md5 both 7a694e75; checked
+-- whenever the row is there, even with the security log already production's), or an archive
 -- row under this file's name for another function (kept); ROLLBACK_ARCHIVE_MISSING when the security log is this
 -- file's version but its archive row is gone. It deletes only its own archive row.
 -- It also puts zella_security_log back exactly as production had it (from zella_function_archive), so it lists plan
@@ -42,6 +43,12 @@ begin
   end if;
   select definition, definition_md5 into d, dm from public.zella_function_archive
    where migration = 'zella_plan_audit_member_reads' and signature = sig;
+  -- an archive row that is there is checked whatever the security log's current version (CodeAnt nitpick on #257):
+  -- with the function already production's, a row that isn't exactly the paired original would otherwise be deleted
+  -- unchecked, and the policies dropped
+  if found and (dm is distinct from prod or d is null or md5(d) is distinct from prod) then
+    raise exception 'ROLLBACK_DRIFT: the archived zella_security_log is not production''s version (md5 %); nothing changed', prod;
+  end if;
   cur := md5(pg_get_functiondef(to_regprocedure(sig)));   -- null when the function is gone
   if cur is distinct from prod then
     if cur is distinct from mine then
@@ -49,9 +56,6 @@ begin
     end if;
     if d is null then
       raise exception 'ROLLBACK_ARCHIVE_MISSING: zella_security_log is this file''s version but no archived version of it from zella_plan_audit_member_reads is there; nothing changed';
-    end if;
-    if dm is distinct from prod or md5(d) is distinct from prod then
-      raise exception 'ROLLBACK_DRIFT: the archived zella_security_log is not production''s version (md5 %); nothing changed', prod;
     end if;
   end if;
   drop policy if exists zella_audit_hide_plan_saves on public.audit_logs;

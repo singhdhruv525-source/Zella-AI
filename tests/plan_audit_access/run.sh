@@ -42,13 +42,14 @@ zlock() {   # $1 a database name: 0 when this run now holds it; 1 when another r
 claimed() { case $1 in 0) return 0;; 1) echo "REFUSED: another run is using the name $2 (set $3 to a new name)";; esac; exit 1; }
 rc=0; zlock "$DB" || rc=$?; claimed $rc "$DB" DB
 absent "$DB" || { echo "REFUSED: database $DB already exists; this run uses only a database it makes (set DB to a new name)"; exit 1; }
-TPL_NEW=0
-if absent "$ZPG_TEMPLATE"; then
-  rc=0; zlock "$ZPG_TEMPLATE" || rc=$?; claimed $rc "$ZPG_TEMPLATE" ZPG_TEMPLATE
-  absent "$ZPG_TEMPLATE" && TPL_NEW=1
-fi
-# the names this run holds: tests/lib/build_live.sh (#740) refuses a name another run has claimed, never these
-export ZELLA_NAME_CLAIMED="$DB$([ "$TPL_NEW" = 1 ] && echo " $ZPG_TEMPLATE")"
+# the template name is claimed whether or not it exists (CodeAnt nitpick on #257): a template another run has just made
+# exists, and that run drops it at its end, so seeing it is no reason to skip the claim. While another run holds it,
+# this run refuses. Only after the claim is "made by this run" decided, by whether it exists now.
+rc=0; zlock "$ZPG_TEMPLATE" || rc=$?; claimed $rc "$ZPG_TEMPLATE" ZPG_TEMPLATE
+TPL_NEW=0; absent "$ZPG_TEMPLATE" && TPL_NEW=1
+# the names this run holds, the template always: tests/lib/build_live.sh (#740) refuses a name another run has claimed,
+# never these
+export ZELLA_NAME_CLAIMED="$DB $ZPG_TEMPLATE"
 OWN_OID=""; TPL_OID=""
 zdrop() {   # $1 a database this run made, $2 its OID as made ('' = not recorded: nothing is dropped)
   local o; o=$(dboid "$1") || { echo "cleanup: $1 could not be checked; it is kept" >&2; return 0; }
@@ -64,7 +65,10 @@ trap cleanup EXIT
 # (a failed lookup records nothing, so nothing is dropped; the checks below then fail the run)
 zella_after_build() { OWN_OID=$(dboid "$DB") || OWN_OID=""
   if [ "$TPL_NEW" = 1 ]; then TPL_OID=$(dboid "$ZPG_TEMPLATE") || TPL_OID=""; fi; return 0; }
-bash "$REPO/tests/lib/build_live.sh" "$DB" > /dev/null || { echo "FAIL build"; exit 1; }
+# a build that fails may already have made the database or the template: they are recorded by OID before the run
+# stops, so the cleanup drops them (CodeAnt nitpick on #257). Only names this run claimed and found absent are
+# recorded (the template only when TPL_NEW), so nothing of another run's is ever dropped.
+bash "$REPO/tests/lib/build_live.sh" "$DB" > /dev/null || { zella_after_build; echo "FAIL build"; exit 1; }
 zella_after_build
 [ -n "$OWN_OID" ] || { echo "FAIL the database's OID was not recorded; $DB is kept"; exit 1; }
 # a template this run made but couldn't record would be left behind by a passing run (#740)
@@ -209,6 +213,19 @@ elif [[ "$out" == *ROLLBACK_DRIFT* ]] && [ -z "$("${P[@]}" -c "select to_regproc
 else sfail "missing security log: $out"; fi
 "${P[@]}" -c "drop function if exists $SL; alter function public.ztest_hidden_log(uuid,integer,timestamp with time zone) rename to zella_security_log" > /dev/null
 [ "$(state)" = "$after" ] || fail "could not restore the security log after the missing function check"
+# the security log already back to production's text (as after a half-done manual repair) while the policies and the
+# archive row are still there: the archive row is checked all the same (CodeAnt nitpick on #257). One that isn't exactly
+# the paired original (its stored md5 or its text not production's) is refused, nothing dropped or deleted
+saved=$("${P[@]}" -c "select pg_get_functiondef('$SL'::regprocedure)")
+"${P[@]}" -c "do \$\$ begin execute (select definition from $AT $AW); end \$\$" > /dev/null
+[ "$("${P[@]}" -c "select md5(pg_get_functiondef('$SL'::regprocedure))")" = 7a694e75d6baed82cb8760f094db0419 ] || fail "could not put production's security log back"
+"${P[@]}" -c "update $AT set definition = definition || ' ' $AW" > /dev/null; drift=$(state)
+refuses ROLLBACK_DRIFT "an altered archived text while the security log is already production's"
+"${P[@]}" -c "update $AT set definition = left(definition, length(definition) - 1), definition_md5 = md5('x') $AW" > /dev/null; drift=$(state)
+refuses ROLLBACK_DRIFT "an archive row with another stored md5 while the security log is already production's"
+"${P[@]}" -c "update $AT set definition_md5 = md5(definition) $AW" > /dev/null
+"${P[@]}" -c "$saved" > /dev/null
+[ "$(state)" = "$after" ] || fail "could not restore after the production's security log check"
 
 rollback > /dev/null; rollback > /dev/null
 [ "$(state)" = "$before" ] && [ "$(rows)" = "$rows_before" ] || fail "the rollback did not restore the policies exactly"
