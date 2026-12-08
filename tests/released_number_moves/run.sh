@@ -126,6 +126,29 @@ skey=$("${P[@]}" -c "set client_min_messages = warning" -c "begin; set local rol
   commit;" 2>&1 | code)
 [ "$skey" = NUMBER_RELEASED_ELSEWHERE ] && [ "$(owner_of "$EK")" = "$A/paused" ] && ok "the server key can't delete a number and insert it for another business either" || bad "service role delete and insert: $skey $(owner_of "$EK")"
 
+# A released number's voice provider phone ID routes calls too: production's zella_business_for_number matches on it
+# alone and prefers it (tenant review of #266, P1). Released with Maple, it can't go to Birch with another number, on a
+# new row or as the first voice link of one of Birch's rows; Maple can take it back.
+EV=+15125550215; VID=vapi-test-rel-a
+q "insert into public.business_phone_numbers (business_id, e164, vapi_phone_number_id, label, status) values ('$A', '$EV', '$VID', 'Voice', 'paused')" > /dev/null
+q "delete from public.business_phone_numbers where e164 = '$EV'" > /dev/null
+vid_new=$("${P[@]}" -c "set client_min_messages = warning" -c "begin; set local role service_role;
+  insert into public.business_phone_numbers (business_id, e164, vapi_phone_number_id, status) values ('$B', '+15125550299', '$VID', 'active') returning business_id;
+  select coalesce(public.zella_business_for_number(null, '$VID', null)::text, 'none');
+  rollback;" 2>&1 | code)
+[ "$vid_new" = NUMBER_RELEASED_ELSEWHERE ] && [ "$(q "select count(*) from public.business_phone_numbers where vapi_phone_number_id = '$VID'")" = 0 ] \
+  && ok "a released voice provider phone ID can't come back for another business on a new number" || bad "released phone ID on a new row: $vid_new"
+EL=+15125550216
+NL=$(q "insert into public.business_phone_numbers (business_id, e164, label, status) values ('$B', '$EL', 'No voice yet', 'paused') returning id")
+vid_link=$("${P[@]}" -c "set client_min_messages = warning" -c "begin; set local role service_role;
+  update public.business_phone_numbers set vapi_phone_number_id = '$VID' where id = '$NL' returning business_id;
+  rollback;" 2>&1 | code)
+[ "$vid_link" = NUMBER_RELEASED_ELSEWHERE ] && [ "$(q "select coalesce(vapi_phone_number_id, 'none') from public.business_phone_numbers where id = '$NL'")" = none ] \
+  && ok "nor as the first voice link of another business's number" || bad "released phone ID as a first link: $vid_link"
+vid_back=$(srv "insert into public.business_phone_numbers (business_id, e164, vapi_phone_number_id, label, status) values ('$A', '+15125550217', '$VID', 'Voice', 'paused') returning business_id")
+[ "$vid_back" = "$A" ] && ok "Maple can take its released phone ID back" || bad "phone ID back to Maple: $vid_back"
+q "delete from public.business_phone_numbers where id = '$NL'" > /dev/null
+
 # TRUNCATE removes every row without the row trigger (CodeAnt on #263: service_role holds TRUNCATE on the table); the
 # numbers it removes are recorded the same way, whoever runs it. Here the database owner empties it (with CASCADE, as
 # the table is referenced): the server key is refused that here only because it can't truncate number_moves
@@ -273,11 +296,29 @@ out=$("$REPO/sql/rollback/run.sh" "$RB" -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgre
 [[ "$out" == *ROLLBACK_DRIFT* ]] && [ "$(q "select md5(pg_get_functiondef('public.zella_released_number_guard()'::regprocedure))")" = "$fdrift" ] && ok "the rollback refuses a drifted function (ROLLBACK_DRIFT), nothing changed" || bad "rollback drift: $out"
 q "drop function public.zella_released_number_guard() cascade" > /dev/null 2>&1
 "${P[@]}" -f "$MIG" > /dev/null 2>&1 && [ "$(fp)" = "$after" ] && ok "applies again over the removed drift" || bad "reapply after drift: $(fp)"
+KEPT="select (select count(*) from public.released_phone_numbers) || '/' || (select count(*) from public.released_phone_ids) || '/' ||
+       (select md5(string_agg(e164 || business_id::text || released_at::text, ',' order by e164)) from public.released_phone_numbers) || '/' ||
+       (select md5(string_agg(vapi_phone_number_id || business_id::text || released_at::text, ',' order by vapi_phone_number_id)) from public.released_phone_ids)"
+kept=$(q "$KEPT")
 rollback && rollback && ok "the rollback runs twice" || bad "rollback"
-[ "$(fp)" = "$before" ] && ok "the rollback leaves the table's triggers as before and removes the table" || bad "after rollback: $(fp)"
+trg() { q "select coalesce(string_agg(tgname || ':' || md5(pg_get_triggerdef(oid)), ',' order by tgname), '') from pg_trigger where tgrelid = 'public.business_phone_numbers'::regclass and not tgisinternal"; }
+[ "${before%|*}" = "$(trg)" ] && ok "the rollback leaves the table's triggers as before" || bad "triggers after rollback: $(trg)"
+# release history is a record (DB-4, backend review of #266): both tables stay, with every record, still server only
+[ "$(q "$KEPT")" = "$kept" ] && [[ "$kept" != 0/0/* ]] \
+  && [ "$(q "select count(*) from pg_class where oid in ('public.released_phone_numbers'::regclass, 'public.released_phone_ids'::regclass) and relrowsecurity and relacl is not null and array_to_string(relacl, ',') !~ '(anon|authenticated|service_role)='")" = 2 ] \
+  && ok "the rollback keeps both released tables with every record, row security on and nothing granted" || bad "kept tables: $kept -> $(q "$KEPT")"
 NB3=$(q "select id from public.business_phone_numbers where e164 = '$EA'")
 [ "$(gap "$NB3" "$EA" "$A")" = "$A" ] && ok "after the rollback the gap is back" || bad "gap after rollback: $(gap "$NB3" "$EA" "$A")"
-# the rollback never drops a released_phone_numbers table it didn't create (CodeAnt, PR #266)
+# applied again over the kept tables, their records count again: the number Birch released can't go to Maple
+read -r RE RB_ < <(q "select e164 || ' ' || business_id from public.released_phone_numbers order by e164 limit 1")
+OTHER=$([ "$RB_" = "$A" ] && echo "$B" || echo "$A")
+"${P[@]}" -f "$MIG" > /dev/null 2>&1 && [ "$(fp)" = "$after" ] && [ "$(q "$KEPT")" = "$kept" ] \
+  && [ "$("${P[@]}" -c "set client_min_messages = warning" -c "begin; set local role service_role;
+        insert into public.business_phone_numbers (business_id, e164, status) values ('$OTHER', '$RE', 'paused') returning business_id; rollback;" 2>&1 | code)" = NUMBER_RELEASED_ELSEWHERE ] \
+  && ok "applied again, the file reuses the kept tables: a number released before the rollback is still refused to another business" || bad "reapply over kept tables: $(fp) $(q "$KEPT")"
+rollback
+# the migration and the rollback never take over a released table that isn't this file's (CodeAnt, PR #266)
+q "drop table public.released_phone_numbers, public.released_phone_ids" > /dev/null
 q "create table public.released_phone_numbers (e164 text primary key, note text); insert into public.released_phone_numbers values ('+15555550199', 'kept')" > /dev/null
 out=$("$REPO/sql/rollback/run.sh" "$RB" -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d "$DB" -q 2>&1)
 [[ "$out" == *ROLLBACK_DRIFT* ]] && [ "$(q "select note from public.released_phone_numbers")" = "kept" ] && ok "the rollback refuses a released_phone_numbers table that isn't this file's, and keeps it" || bad "foreign table: $out"

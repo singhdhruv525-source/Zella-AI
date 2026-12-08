@@ -873,7 +873,10 @@ most often needed:
   plus the 24 hour hold). Giving it back to the same business needs no approval. Recorded in `docs/ARCHITECTURE.md`
   (D-89, §23.1f). Built in `sql/zella_released_number_moves.sql` (built, not applied): assign it back to the business
   it left, then move it. It covers numbers released after it is applied; a number released before then has no record
-  of its business, so the database can't enforce this for it (see DEPLOY_ORDER, Released numbers).
+  of its business, so the database can't enforce this for it (see DEPLOY_ORDER, Released numbers). Its voice provider
+  phone ID is recorded and refused for other businesses the same way (calls are routed by it alone; tenant review, 8
+  Dec 2026). A number removed together with its whole business is not recorded and is free at once (by design; the
+  owner is asked whether to change it).
 - **D-90, Google profile sign-in details (owner, 4 Dec 2026):** only the business owner connects Google. The person
   signing in must be an owner or manager of the Google Business Profile, and the profile must be verified by Google.
   One Google profile per business for now, one per location when Locations ships. On disconnect, approved but
