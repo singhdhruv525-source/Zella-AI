@@ -103,6 +103,19 @@ Deno.test("automatic payment not known (Stripe's update recorded no mode) with a
   }
 });
 
+Deno.test("automatic payment not known and no card on file: C1 uses the neutral words too, not the pay-it-yourself fallback (CodeAnt design nitpick on #687)", () => {
+  const f = { invoice: "ZV 1", total: "$299.00", date: "Jan 1, 2027", period: "Jan 1 to Jan 31, 2027", lines: [] };
+  // the brand is rendered with a no-break space (Zella\u00a0Voice), as the other checks here match it with \s
+  const neutral = /You can see how this invoice is paid, or pay it, in Zella\sVoice under Settings > Billing\./;
+  for (const d of [{ hasCard: false, autoPayUnknown: true }, { hasCard: true, card: "4242", cardBrand: "Visa", autoPayUnknown: true }]) {
+    const t = render("C1", { ...f, ...d }).text;
+    assert(neutral.test(t) && !/You can pay it in Zella\sVoice|Automatic payment is on|We'll charge/.test(t), `C1 (card ${d.hasCard}): ${t}`);
+  }
+  // a mode that is known keeps its own words: off, or no card with no mode reported, is the pay-it-yourself line
+  assert(/You can pay it in Zella\sVoice, under Settings > Billing\./.test(render("C1", { ...f, hasCard: false }).text));
+  assert(/You can pay it in Zella\sVoice, under Settings > Billing\./.test(render("C1", { ...f, hasCard: true, card: "4242", cardBrand: "Visa", autoPayOn: false }).text));
+});
+
 Deno.test("C1 links this invoice's own PDF when Stripe gave one, and offers no PDF link otherwise", () => {
   const f = { hasCard: true, card: "4242", cardBrand: "Visa", invoice: "ZV 1", total: "$299.00", date: "Jan 1, 2027", period: "Jan 1 to Jan 31, 2027", lines: [] };
   assert(render("C1", { ...f, pdfUrl: "https://pay.stripe.com/invoice/x/pdf" }).text.includes("Invoice PDF: https://pay.stripe.com/invoice/x/pdf"));

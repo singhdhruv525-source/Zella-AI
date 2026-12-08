@@ -715,8 +715,11 @@ export const EMAILS = [
 
   e("C1", "billing_c", "Your invoice", "an invoice is issued", M, (d) => ({
     tone: "info", icon: "doc", label: "Invoice", subject: `Invoice ${d.invoice}: ${d.total}`, headline: `Your invoice: ${d.total}`, sub: `Issued ${d.date}`,
-    summary: { text: (has(d, "autoPayOn") && d.autoPayOn === false) || !d.hasCard ? "You can pay it in Zella Voice, under Settings > Billing."
-      : autoPayUnknown(d) ? "You can see how this invoice is paid, or pay it, in Zella Voice under Settings > Billing." : `Automatic payment is on, so there's nothing to do. We'll charge your ${cardText(d)}.`,
+    // automatic payment not known: the neutral words whether or not a card is on file (checked before the no-card
+    // fallback, CodeAnt design nitpick on #687)
+    summary: { text: has(d, "autoPayOn") && d.autoPayOn === false ? "You can pay it in Zella Voice, under Settings > Billing."
+      : autoPayUnknown(d) ? "You can see how this invoice is paid, or pay it, in Zella Voice under Settings > Billing."
+      : !d.hasCard ? "You can pay it in Zella Voice, under Settings > Billing." : `Automatic payment is on, so there's nothing to do. We'll charge your ${cardText(d)}.`,
       tiles: [["Total", d.total, null, true], ["Period", d.period]] },
     blocks: [{ t: "receipt", title: "Invoice", ref: d.invoice, lines: d.lines.map(([k, v]) => [k, v]), total: ["Total", d.total], note: "Amounts in US dollars. The invoice PDF is Stripe's, our payment provider's." }],
     // the PDF link is this invoice's own, from Stripe; without one there is no PDF link (never a generic page under its name)

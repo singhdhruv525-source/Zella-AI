@@ -418,7 +418,9 @@ after (`NN-4`, `DEC-1`). Where two files change the same function, the later one
    `VERSION_MISMATCH: ... apply sql/zella_billing_email_fixes.sql first`, before step 3 with
    `VERSION_MISMATCH: ... does not record collection_method yet (apply sql/zella_stripe_owner_pay.sql first)` (CodeAnt on
    #687). A subscription whose applied update recorded no mode (one applied before step 3) gets neutral words in A2,
-   A3, B1 and C1 (`autoPayUnknown`), never a card charge. It takes the chain lock. Its rollback goes first in the chain's rollback (email fixes' rollback refuses while it is applied).
+   A3, B1 and C1 (`autoPayUnknown`), never a card charge. It adds the trigger `zella_billing_mode_new_subscription` on
+   `subscriptions` (function md5 `a432439e7988d0081119cc4638d99a0f`): a new Stripe subscription on a row starts with no
+   recorded mode. It takes the chain lock. Its rollback goes first in the chain's rollback (email fixes' rollback refuses while it is applied).
 
 `sql/zella_email_must.sql` (after step 1) already builds on step 1's `zella_billing_usage_email_trg`. Then the
 `billing-api` edge function and the web app, as in `docs/PAYMENTS_ARCHITECTURE.md` (apply order, review 5).
