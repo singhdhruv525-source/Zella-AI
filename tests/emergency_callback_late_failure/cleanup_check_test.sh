@@ -69,10 +69,11 @@ REAL_PSQL=$(command -v psql); export ZT_FLAGS="$WRAP"
 NAMES_RE=$(printf '%s|' "${NAMES[@]}"); NAMES_RE=${NAMES_RE%|}
 cat > "$WRAP/psql" <<WRAPEOF
 #!/usr/bin/env bash
-# the first lookup after the run's own cleanup drop of ${DB}_w (with force; build_live's drop has none) fails; every
-# other call is the real psql. Each database made under this test's names is recorded by its OID right after.
-if [[ "\$*" == *"drop database if exists \\"${DB}_w\\" with (force)"* ]]; then "$REAL_PSQL" "\$@"; rc=\$?; touch "\$ZT_FLAGS/dropped"; exit \$rc; fi
-if [[ "\$*" == *"select oid from pg_database where datname"* ]] && [ -e "\$ZT_FLAGS/dropped" ] && [ ! -e "\$ZT_FLAGS/failed" ]; then
+# the lookup that proves the run's own drop of ${DB}_w worked (tests/lib/name_claim.sh drops it under its tombstone
+# name, ${DB}_w_zd..., then looks its OID up) fails, once; every other call is the real psql. Each database made under
+# this test's names is recorded by its OID right after.
+if [[ "\$*" == *"drop database \\"${DB}_w_zd"* ]]; then "$REAL_PSQL" "\$@"; rc=\$?; touch "\$ZT_FLAGS/dropped"; exit \$rc; fi
+if [[ "\$*" == *"select count(*) from pg_database where oid ="* ]] && [ -e "\$ZT_FLAGS/dropped" ] && [ ! -e "\$ZT_FLAGS/failed" ]; then
   touch "\$ZT_FLAGS/failed"; echo "psql: error: connection lost (simulated by cleanup_check_test.sh)" >&2; exit 2
 fi
 "$REAL_PSQL" "\$@"; rc=\$?
@@ -85,7 +86,7 @@ WRAPEOF
 chmod +x "$WRAP/psql"
 out=$(ZTEST_DB=$DB ZPG_TEMPLATE=$TPL PATH="$WRAP:$PATH" timeout 900 bash "$REPO/tests/emergency_callback_late_failure/run.sh" 2>&1); rc=$?
 [ -e "$WRAP/failed" ] && ok "the lookup right after the drop did fail" || bad "the simulated failure never happened"
-[ $rc != 0 ] && [[ "$out" == *"FAIL cleanup: ${DB}_w could not be checked after the drop"* ]] \
+[ $rc != 0 ] && [[ "$out" == *"FAIL cleanup: ${DB}_w (OID "*"could not be checked after the drop"* ]] \
   && ok "the run says it could not check the drop, and fails" || bad "a drop it couldn't check passed (rc $rc): $(echo "$out" | grep -m3 -E 'FAIL|passed,')"
 [ -n "$(recorded "${DB}_w")" ] && [ -n "$(recorded "$TPL")" ] && ok "every database the run made under this test's names was recorded by its OID" || bad "not recorded: $(tr '\n' ' ' < "$MADE")"
 echo "$passes passed, $fails failed"; [ "$fails" = 0 ]
