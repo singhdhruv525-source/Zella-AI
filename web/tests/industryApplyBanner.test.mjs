@@ -29,17 +29,39 @@ test("the note's paragraph keeps no top margin: the reset outweighs the shared .
   assert.doesNotMatch(local, /^\.ic-apply p\s*\{/m);
 });
 
+// CSS rules as { selectors, body }: comments removed, every innermost "selector { declarations }" block (inside @media
+// too), the selector list split on top-level commas only (commas inside :is() stay with their selector).
+const rules = (css) => [...css.replace(/\/\*[\s\S]*?\*\//g, "").matchAll(/([^{}]+)\{([^{}]*)\}/g)].map(([, sel, body]) => {
+  const selectors = []; let depth = 0, cur = "";
+  for (const ch of sel.trim()) {
+    if (ch === "," && depth === 0) { selectors.push(cur.trim()); cur = ""; continue; }
+    if (ch === "(") depth++; else if (ch === ")") depth--;
+    cur += ch;
+  }
+  selectors.push(cur.trim());
+  return { selectors, body };
+});
+const declares = (body, prop) => new RegExp(`(^|;)\\s*${prop}\\s*:`).test(body);
+
 // Review P3s (#674): no dead or duplicate rules once the note is a .banner-info.
 test("no page rule repeats what the shared banner already gives the note", () => {
+  const page = rules(local);
+  assert.ok(page.length > 5, "IndustryConfiguration.css parsed into rules");
   // .banner-info strong already sets the info colour and weight 600
-  assert.doesNotMatch(local, /^\.ic-apply strong\s*\{/m);
-  // .banner-info details (margin-top 4px) outweighs .ic-apply-more, so its own margin-top never applied
-  assert.doesNotMatch(local, /^\.ic-apply-more\s*\{\s*margin-top/m);
-  assert.match(local, /^\.ic-apply-more\[open\] p\s*\{/m);
+  assert.deepEqual(page.filter((r) => r.selectors.includes(".ic-apply strong")), []);
+  // .banner-info details (margin-top 4px) outweighs .ic-apply-more, so its own margin-top, anywhere in its block, never applied
+  assert.deepEqual(page.filter((r) => r.selectors.includes(".ic-apply-more") && declares(r.body, "margin-top")), []);
+  assert.ok(page.some((r) => r.selectors.includes(".ic-apply-more[open] p")), ".ic-apply-more[open] p stays");
 });
 
-test("the admin polish lists the note only as .banner-info, not again as .ic-apply", () => {
-  for (const line of polish.split("\n").filter((l) => l.includes(".banner-info"))) {
-    assert.doesNotMatch(line, /\.ic-apply\b(?!-)/, line);
-  }
+test("the admin polish styles the note only as .banner-info, never again as .ic-apply", () => {
+  const all = rules(polish);
+  assert.ok(all.some((r) => r.selectors.some((x) => x.includes(".banner-info"))), "admin-polish.css parsed into rules");
+  // every selector, with each :is() list opened up; only the icon rule (.ic-apply .ic-apply-icon) may name the class
+  const items = all.flatMap((r) => r.selectors).flatMap((x) => {
+    const m = x.match(/:is\(([^()]*)\)/);
+    return m ? m[1].split(",").map((i) => x.replace(m[0], i.trim())) : [x];
+  });
+  const named = items.filter((x) => /\.ic-apply(?![-\w])/.test(x) && !/\.ic-apply\s+\.ic-apply-icon$/.test(x));
+  assert.deepEqual(named, []);
 });
