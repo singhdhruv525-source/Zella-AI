@@ -120,8 +120,10 @@ if [ "$LS_ON_727" = yes ]; then
   L=${MAIN}_l; fresh "$L"
   r=$(chain zella_live_switches); [ -z "$r" ] && [ -z "$(err "$SL")" ] || { bad "live switches, then #727: $r $(err "$SL")"; finish; }
   r=$(chain $PRE); [ -z "$r" ] || { bad "prerequisites (#727 on top): $r"; finish; }
-  LB=$(q "$LIST")
-  [ -z "$(err "$F")" ] && [ -z "$(rb "$RB")" ] && [ "$(q "$LIST")" = "$LB" ] || bad "#727 on top: apply and rollback: $(err "$F") $(q "$LIST")"
+  LB=$(q "$LIST"); LF=$(fp)
+  # this file's apply and rollback leave the structure exactly as before it, as on the main copy (tenant review on #738)
+  [ -z "$(err "$F")" ] && [ -z "$(rb "$RB")" ] && [ "$(q "$LIST")" = "$LB" ] && [ "$(fp)" = "$LF" ] \
+    || bad "#727 on top: apply and rollback: $(err "$F") $(q "$LIST") (structure $( [ "$(fp)" = "$LF" ] && echo exact || echo changed))"
 fi
 e=$(rb "$SLR"); [ -z "$e" ] && [ "$(q "$HAS")" = f ] && ok "#727's own rollback runs after this file's apply and rollback, and the list it made goes with it" || bad "#727's rollback after this file's apply and rollback: [$e] has=$(q "$HAS")"
 [ -z "$(err "$SL")" ] || bad "#727 again"
