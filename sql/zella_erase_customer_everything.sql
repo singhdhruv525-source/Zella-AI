@@ -31,9 +31,11 @@
 --      (zella_record_file_cleanup) deletes the stored objects.
 --   4. zella_erase_customer calls it just before clearing the customer row, after its role, approval and legal hold
 --      checks. Nothing else in zella_erase_customer changes.
---   5. It locks the customer row first (FOR UPDATE), so a row that names the customer while the erasure runs (an
---      appointment booked, a call or message linked) waits for the erasure through its foreign key's key share lock,
---      and every row committed before is erased too (found by review).
+--   5. zella_erase_customer locks the customer row (FOR UPDATE) right after its role, approval and legal hold checks,
+--      before its first write (found by review: it used to clear messages, calls, callbacks, appointments, tasks and
+--      requests before the lock). So every row that named the customer before is committed and erased too, and a row
+--      that names the customer while the erasure runs (an appointment booked, a call, message or task linked) waits for
+--      it and is then refused: see 8.
 --   6. Also cleared (found by review): calls.failure_reason becomes '[removed]' (the text can hold what the caller said;
 --      the marker keeps failed-call counts true), a callback outcome that is not one of the codes the database writes
 --      (a fixed list in the function) becomes '[removed]' (zella_stop_callbacks_for stores its p_reason there and
@@ -41,14 +43,32 @@
 --      from zella_record_consent) and meta_outbox.last_error (the provider's error text) become null.
 --   7. zella_fulfil_data_rights_request no longer writes p_note back on a fulfilled erasure: for kind 'erase' the
 --      request's note stays null, so the record kept is minimal (D-139). Export requests keep their note as before.
---   8. Late details for an erased customer are refused (owner decision D-232; CodeAnt on #686). zella_erase_customer
---      marks the customer row (metadata {"erased": true}, the only key it keeps) and cancels a Meta reply a worker has
---      already claimed (status 'sending' -> 'cancelled', last_error 'erased'). New server internal
---      zella_conversation_erased(conversation) (no grants) share locks the conversation and says whether its customer
---      is marked; the erasure updates that conversation in the same transaction, so a caller that comes during an
---      erasure waits for it and then sees the mark. A new trigger, zella_erased_customer_guard, refuses a new message
---      (conversation_messages) or Meta reply (meta_outbox) on a marked customer's conversation with CUSTOMER_ERASED,
---      whoever writes it.
+--   8. Late details for an erased customer are refused (owner decision D-232; CodeAnt on #686). The mark is the
+--      erasure's own 'customer_erased' audit record (zella_erase_customer writes it; audit_logs is read-only to members,
+--      so no member can set or clear it; the marker zella_set_lead_stage already reads). It used to be customers.metadata
+--      {"erased": true}, which any active non-viewer member can change (found by review: a staff member cleared it, and
+--      a late message and the rollback then went through), so the customer's metadata is now left empty, as #684 left
+--      it. zella_erase_customer also cancels a Meta reply a worker has already claimed (status 'sending' -> 'cancelled',
+--      last_error 'erased'). New server internals (no grants):
+--      - zella_customer_erased(customer) takes the customer row FOR KEY SHARE, so it waits for an erasure under way
+--        (which holds it FOR UPDATE), then looks for the audit record;
+--      - zella_conversation_erased(conversation) share locks the conversation and says whether its customer has the
+--        record; the erasure updates that conversation in the same transaction, so a caller that comes during an
+--        erasure waits for it and then sees the record.
+--      Two triggers refuse with CUSTOMER_ERASED, whoever writes (the app, a workflow, a function):
+--      - zella_erased_customer_guard: a new message (conversation_messages) or Meta reply (meta_outbox) on an erased
+--        customer's conversation;
+--      - zella_erased_customer_link_guard (before insert, or an update of customer_id): a row that links an erased
+--        customer, after waiting for an erasure under way (found by review: an appointment booked during an erasure was
+--        kept after it). On appointments, call_messages, callbacks, calls, conversations, crm_records, crm_tasks,
+--        customer_charges, customer_consents, customer_pending_changes, customer_relationships, customer_requests,
+--        duplicate_reviews, email_messages, followup_tasks, message_drafts, meta_contacts, quotes, recurring_plans,
+--        sms_messages, spam_incidents and waitlist_entries. Not on contact_consents or email_unsubscribe_tokens (an
+--        opt-out is always recorded, NN-8) or data_rights_requests (the request record is kept, D-139). A row already
+--        linked keeps its link (an update that leaves customer_id as it is passes).
+--      An inbound email that replies to an erased customer's conversation (zella_receive_inbound_email's In-Reply-To
+--      lookup) starts a new conversation, as a stranger's email does, instead of being refused whole (found by review:
+--      the webhook failed). One exact text change.
 --   9. The Meta Sender (n8n/workflows/zella-meta-sender.json) gets its token from the new zella_meta_send_token(reply)
 --      (server only) instead of zella_meta_token(page): the token only while the reply is still 'sending' and its
 --      customer is not marked; for a marked customer it cancels the reply ('erased') and gives none, so nothing is sent.
@@ -63,38 +83,55 @@
 -- triggers read it), provider copies (Vapi is queued already; Telnyx, the email provider, Meta, calendars), audit logs,
 -- notifications, event payloads, other customers' rows that name this customer, backups.
 -- VERSION GUARD (DB-3): zella_erase_customer must be one of PR #684's versions (sql/zella_erase_customer_lost_reason.sql),
--- found by md5, or this file's matching version; zella_erase_customer_records must be absent or this file's version
--- (c63e4a461987dc90c41edd5f0e09f75f); zella_fulfil_data_rights_request must be production's version
--- (ba75daeee40c586aa63d36f6a0ed57a6 -> 1c641c8d8181871e4cbf6755f1c378c0) or this file's; zella_meta_record_send
--- production's (fdc05765913a274029e84f0498b9aa21 -> 80c578ebe51f115fe37042140eaf88fc) or this file's;
--- zella_conversation_erased (87ba612d399cb0a83029630b17a5795a), zella_erased_customer_guard
--- (1b73e0f517fa38103f6b362087017413) and zella_meta_send_token (e3302a77e0cb66d5af86a45064a8c626) absent or this file's.
--- Otherwise VERSION_MISMATCH and nothing changes:
---   #684 on production's version            10a0c8c72a742121f30d39cdeede5c35 -> 362cee7b72d23a4a4a094d8b3a4eb5bc
---   #684 with #215                          2970037ddd43de9697b76db73e8f5d44 -> 60431401cbf06b4109a480359f58a202
---   #684 with #223                          580c04d202388b9e9f4e1b01f8e0730c -> 01aa3a222348d4e00bb29e853151bb37
---   #684 with #215 and #223                 6448460379d947aa784efe481b965caa -> 90914265f389d48ccfe63932befee835
--- ORDER: right after sql/zella_erase_customer_lost_reason.sql (PR #684).
+-- or one of those after #728 (sql/zella_merge_keeps_opt_out.sql), found by md5, or this file's matching version;
+-- zella_erase_customer_records must be absent or this file's version (c63e4a461987dc90c41edd5f0e09f75f);
+-- zella_fulfil_data_rights_request must be production's version (ba75daeee40c586aa63d36f6a0ed57a6 ->
+-- 1c641c8d8181871e4cbf6755f1c378c0) or this file's; zella_meta_record_send production's
+-- (fdc05765913a274029e84f0498b9aa21 -> 80c578ebe51f115fe37042140eaf88fc) or this file's; zella_receive_inbound_email
+-- one of the four below or this file's; zella_conversation_erased (f5d1c21b3e06066ed30955662f81940b), zella_customer_erased
+-- (a26330aad53481e351ded44dd99ff0fb), zella_erased_customer_guard (1b73e0f517fa38103f6b362087017413), zella_erased_customer_link_guard
+-- (c6b9428fc5eaf003c89a36bcb80650e0) and zella_meta_send_token (e3302a77e0cb66d5af86a45064a8c626) absent or this file's.
+-- Otherwise VERSION_MISMATCH and nothing changes. zella_erase_customer:
+--   #684 on production's version            10a0c8c72a742121f30d39cdeede5c35 -> 739c8cb28ece4783e2048bf53dc67b2b
+--   #684 with #215                          2970037ddd43de9697b76db73e8f5d44 -> 68810614a965fd3270d863e66170431f
+--   #684 with #223                          580c04d202388b9e9f4e1b01f8e0730c -> 93b5948fd34fcdf9bb288c5038f629a3
+--   #684 with #215 and #223                 6448460379d947aa784efe481b965caa -> 972a3f6cad165091985dcca399d6e217
+--   each of those after #728                200f4bc1b16c31dba0101a8eda00f6b0 -> 9dac5579d80c192714ec0284a8985207
+--                                           518480900aeb90306250cd9e569e0ce4 -> 40f24df75c483ade4edc19b9d1e17b71
+--                                           bcdbfecaa2d47d0e899a3b8f6335cdfa -> dbbba4c11318d0391333a0b27d52ba75
+--                                           173b9f8328dd2509098020c691c4ba22 -> 12710692940f06df240ac99b6936c802
+-- zella_receive_inbound_email:
+--   production's                            1f3faa7e6a9fe868b8fd87c4cf22c880 -> d973c3497143a789fb12f26b3c9de270
+--   after sql/zella_inbound_email_sender.sql 6a50df0218c690b415494d843fbacdcc -> d9ab498e48124d06b0f899c1959e1459
+--   each of those after #728                acfa29914d10ac61f4bda3bfb8cd5f21 -> e57768c05626257a21cc961a2cf7db2b
+--                                           dbadd571114e05e76bb6dcb08c351f0f -> a9e56fe215d8ddda76723dc4382a93c6
+-- #728 AND THIS FILE: this file's edits and #728's commute (#728 then this file gives exactly the version this file then
+-- #728 gives), and #728's customer-structure lock stays before this file's customer row lock in both orders (the merge
+-- takes that lock, then customer rows), so an erasure never deadlocks with a merge. The order chosen is #728 first (it
+-- accepts #684's versions today); if #728 goes after this file instead, it must also accept this file's versions above
+-- (docs/admin/DEPLOY_ORDER.md lists them).
+-- ORDER: right after sql/zella_erase_customer_lost_reason.sql (PR #684), and after #728 when #728 is applied.
 -- SAFE TO RUN TWICE (DB-2): a second run finds the functions at this file's versions and changes nothing.
 -- WHO CAN DO WHAT AFTER: unchanged. Business owners and admins erase a customer of their own business (with a second
 -- person's approval where the business has two); managers, staff, viewers and other businesses are refused. Nobody can
 -- call zella_erase_customer_records, zella_conversation_erased or zella_erased_customer_guard directly;
 -- zella_meta_send_token is the server's only (service_role), as zella_meta_token is. Anyone who adds a message or a Meta
--- reply to an erased customer's conversation is refused (CUSTOMER_ERASED).
+-- reply to an erased customer's conversation, or links a row to an erased customer, is refused (CUSTOMER_ERASED).
 -- VERIFY: select md5(pg_get_functiondef('public.zella_erase_customer(uuid,uuid)'::regprocedure));
---         -- 362cee7b72d23a4a4a094d8b3a4eb5bc on production's version with #680 and #684
+--         -- 739c8cb28ece4783e2048bf53dc67b2b on production's version with #680 and #684
 --         select md5(pg_get_functiondef('public.zella_fulfil_data_rights_request(uuid,text)'::regprocedure));
 --         -- 1c641c8d8181871e4cbf6755f1c378c0
--- TESTS: tests/erase_customer_everything/run.sh (with late.sql, race.sh, meta_race.sh), claim_test.sh (isolated local
+-- TESTS: tests/erase_customer_everything/run.sh (with late.sql, race.sh, meta_race.sh, rollback_race.sh), claim_test.sh (isolated local
 -- test database only).
--- ROLLBACK (DB-4, NN-10): sql/rollback/zella_erase_customer_everything_rollback.sql restores #684's version and
--- production's zella_fulfil_data_rights_request and zella_meta_record_send exactly and drops the new functions and the
--- triggers; run it before #684's rollback. It refuses (ROLLBACK_BLOCKED, naming the count) while any customer erased
--- under this file exists: their late details are kept out only by this file's guards (D-232). Roll forward instead.
+-- ROLLBACK (DB-4, NN-10): sql/rollback/zella_erase_customer_everything_rollback.sql restores #684's version (or #728's),
+-- production's zella_fulfil_data_rights_request and zella_meta_record_send and the zella_receive_inbound_email it found
+-- exactly, and drops the new functions and the triggers; run it before #684's rollback. It refuses (ROLLBACK_BLOCKED,
+-- naming the count) while any erased customer exists (a 'customer_erased' audit record): their late details are kept
+-- out only by this file's guards (D-232). Roll forward instead.
 -- DEPLOY (with the owner's approval, NN-4): this file first, then the Meta Sender workflow (its "Get token" step calls
 -- zella_meta_send_token). Until the workflow is deployed, a reply claimed before an erasure is still refused by
--- zella_meta_record_send's report but not before its send. Undo in the reverse order. The trigger and its table locks
--- wait at most 5 seconds (lock_timeout, AI-12).
+-- zella_meta_record_send's report but not before its send. Undo in the reverse order. Every lock waits at most 2 seconds
+-- (lock_timeout, AI-12): the triggers lock their tables, some of them on the call path.
 -- Rules: PRV-2, PRV-4, PRV-5, NN-3, NN-8, TEN-1, TEN-3, TEN-7, SEC-5, SEC-7, AI-12, DB-1 to DB-4, DB-7, DB-11, QA-3.
 -- Owner decisions: D-139, D-232.
 begin;
@@ -104,6 +141,9 @@ do $$ begin   -- read committed only: a statement after the lock below sees what
   end if;
 end $$;
 select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
+-- every lock from here waits at most 2 seconds (AI-12): CREATE TRIGGER locks its table, and a pending lock would hold
+-- every later reader up behind it; on a timeout nothing changes, run it again
+set local lock_timeout = '2s';
 
 -- both functions checked before anything changes
 do $$
@@ -115,7 +155,9 @@ begin
   if f is null then raise exception 'VERSION_MISMATCH: public.zella_erase_customer(uuid,uuid) is missing'; end if;
   v := md5(pg_get_functiondef(f));
   if v not in ('10a0c8c72a742121f30d39cdeede5c35', '2970037ddd43de9697b76db73e8f5d44', '580c04d202388b9e9f4e1b01f8e0730c', '6448460379d947aa784efe481b965caa',
-               '362cee7b72d23a4a4a094d8b3a4eb5bc', '60431401cbf06b4109a480359f58a202', '01aa3a222348d4e00bb29e853151bb37', '90914265f389d48ccfe63932befee835') then
+               '200f4bc1b16c31dba0101a8eda00f6b0', '518480900aeb90306250cd9e569e0ce4', 'bcdbfecaa2d47d0e899a3b8f6335cdfa', '173b9f8328dd2509098020c691c4ba22',
+               '739c8cb28ece4783e2048bf53dc67b2b', '68810614a965fd3270d863e66170431f', '93b5948fd34fcdf9bb288c5038f629a3', '972a3f6cad165091985dcca399d6e217',
+               '9dac5579d80c192714ec0284a8985207', '40f24df75c483ade4edc19b9d1e17b71', 'dbbba4c11318d0391333a0b27d52ba75', '12710692940f06df240ac99b6936c802') then
     raise exception 'VERSION_MISMATCH: public.zella_erase_customer(uuid,uuid) is not a version this file was written for (apply sql/zella_erase_customer_lost_reason.sql first)';
   end if;
   if h is not null and md5(pg_get_functiondef(h)) <> 'c63e4a461987dc90c41edd5f0e09f75f' then
@@ -237,9 +279,19 @@ $function$;
 
 revoke all on function public.zella_erase_customer_records(uuid, uuid) from public, anon, authenticated, service_role;
 
+-- zella_erase_customer: two exact text changes. The customer row is locked right after the approval check, before the
+-- first write (5); then the records helper, the claimed Meta reply and the customer row (D-139, D-232). The customer's
+-- metadata is cleared as before (the mark is the 'customer_erased' audit record the function already writes)
 do $$
 declare
   f constant regprocedure := to_regprocedure('public.zella_erase_customer(uuid,uuid)');
+  old_lock constant text := $o$  if not public.zella_approval_ok(p_business_id, 'erase_customer', p_customer_id) then raise exception 'APPROVAL_REQUIRED'; end if;
+$o$;
+  new_lock constant text := $n$  if not public.zella_approval_ok(p_business_id, 'erase_customer', p_customer_id) then raise exception 'APPROVAL_REQUIRED'; end if;
+  -- zella_erase_customer_everything (D-139, D-232): the customer row is locked before the first write, so a row that
+  -- names the customer while the erasure runs waits for it and is then refused (zella_erased_customer_link_guard)
+  perform 1 from public.customers where id = p_customer_id and business_id = p_business_id for update;
+$n$;
   old_text constant text := $o$  update public.customers set first_name = 'Deleted',$o$;
   new_text constant text := $n$  -- zella_erase_customer_everything (D-139): everything else about the customer, in every table
   perform public.zella_erase_customer_records(p_business_id, p_customer_id);
@@ -248,27 +300,29 @@ declare
    where business_id = p_business_id and status = 'sending'
      and conversation_id in (select id from public.conversations where customer_id = p_customer_id and business_id = p_business_id);
   update public.customers set first_name = 'Deleted',$n$;
-  -- the customer row keeps one mark, metadata {"erased": true}: late writers refuse a marked customer (D-232)
-  old_mark constant text := $o$metadata = '{}'::jsonb, qualification = '{}'::jsonb,$o$;
-  new_mark constant text := $n$metadata = '{"erased": true}'::jsonb, qualification = '{}'::jsonb,$n$;
+  -- #684's versions, then each of them after #728 -> this file's
   known constant jsonb := jsonb_build_object(
-    '10a0c8c72a742121f30d39cdeede5c35', '362cee7b72d23a4a4a094d8b3a4eb5bc',
-    '2970037ddd43de9697b76db73e8f5d44', '60431401cbf06b4109a480359f58a202',
-    '580c04d202388b9e9f4e1b01f8e0730c', '01aa3a222348d4e00bb29e853151bb37',
-    '6448460379d947aa784efe481b965caa', '90914265f389d48ccfe63932befee835');
+    '10a0c8c72a742121f30d39cdeede5c35', '739c8cb28ece4783e2048bf53dc67b2b',
+    '2970037ddd43de9697b76db73e8f5d44', '68810614a965fd3270d863e66170431f',
+    '580c04d202388b9e9f4e1b01f8e0730c', '93b5948fd34fcdf9bb288c5038f629a3',
+    '6448460379d947aa784efe481b965caa', '972a3f6cad165091985dcca399d6e217',
+    '200f4bc1b16c31dba0101a8eda00f6b0', '9dac5579d80c192714ec0284a8985207',
+    '518480900aeb90306250cd9e569e0ce4', '40f24df75c483ade4edc19b9d1e17b71',
+    'bcdbfecaa2d47d0e899a3b8f6335cdfa', 'dbbba4c11318d0391333a0b27d52ba75',
+    '173b9f8328dd2509098020c691c4ba22', '12710692940f06df240ac99b6936c802');
   d text := pg_get_functiondef(f); v text := md5(d);
 begin
   if md5(pg_get_functiondef('public.zella_erase_customer_records(uuid,uuid)'::regprocedure)) <> 'c63e4a461987dc90c41edd5f0e09f75f' then
     raise exception 'VERSION_MISMATCH: unexpected zella_erase_customer_records definition';
   end if;
   if exists (select 1 from jsonb_each_text(known) k where k.value = v) then return; end if;   -- already applied
+  if (length(d) - length(replace(d, old_lock, ''))) / length(old_lock) <> 1 then
+    raise exception 'VERSION_MISMATCH: the approval check was not found exactly once';
+  end if;
   if (length(d) - length(replace(d, old_text, ''))) / length(old_text) <> 1 then
     raise exception 'VERSION_MISMATCH: the customers update was not found exactly once';
   end if;
-  if (length(d) - length(replace(d, old_mark, ''))) / length(old_mark) <> 1 then
-    raise exception 'VERSION_MISMATCH: the customers metadata reset was not found exactly once';
-  end if;
-  d := replace(replace(d, old_text, new_text), old_mark, new_mark);
+  d := replace(replace(d, old_lock, new_lock), old_text, new_text);
   if md5(d) is distinct from known ->> v then raise exception 'VERSION_MISMATCH: unexpected patched zella_erase_customer definition (%)', md5(d); end if;
   execute d;
   if md5(pg_get_functiondef(f)) <> known ->> v then raise exception 'VERSION_MISMATCH: the stored definition differs after the change'; end if;
@@ -301,13 +355,28 @@ begin
 end $$;
 
 -- ---- late writers refuse an erased customer (D-232) -------------------------------------------------------------
--- the new functions: absent or exactly this file's versions; zella_meta_record_send production's or this file's
+-- the new functions: absent or exactly this file's versions; zella_meta_record_send and zella_receive_inbound_email one
+-- of the versions this file was written for, or this file's
 do $$
 declare v text;
 begin
   if to_regprocedure('public.zella_conversation_erased(uuid)') is not null
-     and md5(pg_get_functiondef(to_regprocedure('public.zella_conversation_erased(uuid)'))) <> '87ba612d399cb0a83029630b17a5795a' then
+     and md5(pg_get_functiondef(to_regprocedure('public.zella_conversation_erased(uuid)'))) <> 'f5d1c21b3e06066ed30955662f81940b' then
     raise exception 'VERSION_MISMATCH: public.zella_conversation_erased(uuid) exists with another definition';
+  end if;
+  if to_regprocedure('public.zella_customer_erased(uuid)') is not null
+     and md5(pg_get_functiondef(to_regprocedure('public.zella_customer_erased(uuid)'))) <> 'a26330aad53481e351ded44dd99ff0fb' then
+    raise exception 'VERSION_MISMATCH: public.zella_customer_erased(uuid) exists with another definition';
+  end if;
+  if to_regprocedure('public.zella_erased_customer_link_guard()') is not null
+     and md5(pg_get_functiondef(to_regprocedure('public.zella_erased_customer_link_guard()'))) <> 'c6b9428fc5eaf003c89a36bcb80650e0' then
+    raise exception 'VERSION_MISMATCH: public.zella_erased_customer_link_guard() exists with another definition';
+  end if;
+  if to_regprocedure('public.zella_receive_inbound_email(text,jsonb)') is null
+     or md5(pg_get_functiondef('public.zella_receive_inbound_email(text,jsonb)'::regprocedure)) not in (
+       '1f3faa7e6a9fe868b8fd87c4cf22c880', '6a50df0218c690b415494d843fbacdcc', 'acfa29914d10ac61f4bda3bfb8cd5f21', 'dbadd571114e05e76bb6dcb08c351f0f',
+       'd973c3497143a789fb12f26b3c9de270', 'd9ab498e48124d06b0f899c1959e1459', 'e57768c05626257a21cc961a2cf7db2b', 'a9e56fe215d8ddda76723dc4382a93c6') then
+    raise exception 'VERSION_MISMATCH: public.zella_receive_inbound_email(text,jsonb) is missing or not a version this file was written for';
   end if;
   if to_regprocedure('public.zella_erased_customer_guard()') is not null
      and md5(pg_get_functiondef(to_regprocedure('public.zella_erased_customer_guard()'))) <> '1b73e0f517fa38103f6b362087017413' then
@@ -326,21 +395,44 @@ begin
   end if;
 end $$;
 
+create or replace function public.zella_customer_erased(p_customer_id uuid)
+ returns boolean
+ language plpgsql
+ set search_path to ''
+as $function$
+-- D-232: true when the customer was erased: zella_erase_customer's own 'customer_erased' audit record, which only the
+-- server writes (members can't write audit_logs, so they can't set or clear it). The customer row is taken FOR KEY SHARE
+-- first: an erasure under way holds it FOR UPDATE until it commits, so a caller that comes meanwhile waits for it and
+-- then sees the record (read committed: the check is a statement of its own, after the wait). Server internal: no grants.
+declare v_business uuid;
+begin
+  if p_customer_id is null then return false; end if;
+  select business_id into v_business from public.customers where id = p_customer_id for key share;
+  if not found then return false; end if;
+  return exists (select 1 from public.audit_logs a where a.entity_type = 'customer' and a.entity_id = p_customer_id
+                  and a.action = 'customer_erased' and a.business_id = v_business);
+end
+$function$;
+revoke all on function public.zella_customer_erased(uuid) from public, anon, authenticated, service_role;
+
 create or replace function public.zella_conversation_erased(p_conversation_id uuid)
  returns boolean
  language plpgsql
  set search_path to ''
 as $function$
--- D-232: true when the conversation's customer was erased (zella_erase_customer marks the customer row with
--- metadata {"erased": true}). The conversation row is share locked first: the erasure updates it in the same
--- transaction that marks the customer, so a caller that comes while an erasure runs waits for it and then sees the
--- mark, and an erasure that comes after waits for the caller. Server internal: no grants.
-declare v_customer uuid;
+-- D-232: true when the conversation's customer was erased (the erasure's 'customer_erased' audit record, which only the
+-- server writes). The conversation row is share locked first: the erasure updates it in the same transaction that
+-- writes the record, so a caller that comes while an erasure runs waits for it and then sees the record (a statement of
+-- its own, after the wait), and an erasure that comes after waits for the caller. The customer row is not locked here:
+-- the erasure holds it before the conversation, so waiting for it while holding the conversation could deadlock.
+-- Server internal: no grants.
+declare v_customer uuid; v_business uuid;
 begin
   if p_conversation_id is null then return false; end if;
-  select customer_id into v_customer from public.conversations where id = p_conversation_id for share;
+  select customer_id, business_id into v_customer, v_business from public.conversations where id = p_conversation_id for share;
   if v_customer is null then return false; end if;
-  return exists (select 1 from public.customers where id = v_customer and metadata ->> 'erased' = 'true');
+  return exists (select 1 from public.audit_logs a where a.entity_type = 'customer' and a.entity_id = v_customer
+                  and a.action = 'customer_erased' and a.business_id = v_business);
 end
 $function$;
 revoke all on function public.zella_conversation_erased(uuid) from public, anon, authenticated, service_role;
@@ -359,6 +451,54 @@ begin
 end
 $function$;
 revoke all on function public.zella_erased_customer_guard() from public, anon, authenticated, service_role;
+
+create or replace function public.zella_erased_customer_link_guard()
+ returns trigger
+ language plpgsql
+ security definer
+ set search_path to ''
+as $function$
+-- D-232: no row links an erased customer: a new row naming one, or a row moved to one, is refused with CUSTOMER_ERASED,
+-- whoever writes it. zella_customer_erased waits for an erasure under way first (the customer row), so a row written
+-- while the customer is being erased is refused once the erasure commits, never kept after it. A row already linked
+-- keeps its link (an update that leaves customer_id as it is passes).
+begin
+  if new.customer_id is null then return new; end if;
+  if tg_op = 'UPDATE' and new.customer_id is not distinct from old.customer_id then return new; end if;
+  if public.zella_customer_erased(new.customer_id) then raise exception 'CUSTOMER_ERASED'; end if;
+  return new;
+end
+$function$;
+revoke all on function public.zella_erased_customer_link_guard() from public, anon, authenticated, service_role;
+
+-- zella_receive_inbound_email: a reply to an erased customer's conversation starts a new conversation instead of being
+-- refused whole (one exact text change; #728's edits of this function commute with it)
+do $$
+declare
+  f constant regprocedure := to_regprocedure('public.zella_receive_inbound_email(text,jsonb)');
+  old_text constant text := $o$  v_conv := v_prev;
+$o$;
+  new_text constant text := $n$  -- zella_erase_customer_everything (D-232): a reply to an erased customer's conversation is never attached to it; it
+  -- starts a new conversation, as a stranger's email does
+  if v_prev is not null and public.zella_conversation_erased(v_prev) then v_prev := null; end if;
+  v_conv := v_prev;
+$n$;
+  known constant jsonb := jsonb_build_object(
+    '1f3faa7e6a9fe868b8fd87c4cf22c880', 'd973c3497143a789fb12f26b3c9de270',
+    '6a50df0218c690b415494d843fbacdcc', 'd9ab498e48124d06b0f899c1959e1459',
+    'acfa29914d10ac61f4bda3bfb8cd5f21', 'e57768c05626257a21cc961a2cf7db2b',
+    'dbadd571114e05e76bb6dcb08c351f0f', 'a9e56fe215d8ddda76723dc4382a93c6');
+  d text := pg_get_functiondef(f); v text := md5(d);
+begin
+  if exists (select 1 from jsonb_each_text(known) k where k.value = v) then return; end if;   -- already applied
+  if (length(d) - length(replace(d, old_text, ''))) / length(old_text) <> 1 then
+    raise exception 'VERSION_MISMATCH: the conversation choice in zella_receive_inbound_email was not found exactly once';
+  end if;
+  d := replace(d, old_text, new_text);
+  if md5(d) is distinct from known ->> v then raise exception 'VERSION_MISMATCH: unexpected patched zella_receive_inbound_email definition (%)', md5(d); end if;
+  execute d;
+  if md5(pg_get_functiondef(f)) <> known ->> v then raise exception 'VERSION_MISMATCH: the stored zella_receive_inbound_email differs after the change'; end if;
+end $$;
 
 create or replace function public.zella_meta_send_token(p_id uuid)
  returns text
@@ -420,14 +560,78 @@ begin
   execute d;
 end $$;
 
--- the guard on the two tables: CREATE TRIGGER waits for writers of the table, and a pending lock would hold every
--- later reader up behind it, so it waits at most 5 seconds (AI-12); on a timeout nothing changes, run it again
-set local lock_timeout = '5s';
-set local client_min_messages = warning;
+-- the guards: CREATE TRIGGER waits for writers of its table (at most 2 seconds, set above)
 drop trigger if exists zella_erased_customer_guard on public.conversation_messages;
 create trigger zella_erased_customer_guard before insert on public.conversation_messages
   for each row execute function public.zella_erased_customer_guard();
 drop trigger if exists zella_erased_customer_guard on public.meta_outbox;
 create trigger zella_erased_customer_guard before insert on public.meta_outbox
   for each row execute function public.zella_erased_customer_guard();
+-- every table whose customer_id links a customer the erasure clears (see 8 in the header)
+drop trigger if exists zella_erased_customer_link_guard on public.appointments;
+create trigger zella_erased_customer_link_guard before insert or update of customer_id on public.appointments
+  for each row execute function public.zella_erased_customer_link_guard();
+drop trigger if exists zella_erased_customer_link_guard on public.call_messages;
+create trigger zella_erased_customer_link_guard before insert or update of customer_id on public.call_messages
+  for each row execute function public.zella_erased_customer_link_guard();
+drop trigger if exists zella_erased_customer_link_guard on public.callbacks;
+create trigger zella_erased_customer_link_guard before insert or update of customer_id on public.callbacks
+  for each row execute function public.zella_erased_customer_link_guard();
+drop trigger if exists zella_erased_customer_link_guard on public.calls;
+create trigger zella_erased_customer_link_guard before insert or update of customer_id on public.calls
+  for each row execute function public.zella_erased_customer_link_guard();
+drop trigger if exists zella_erased_customer_link_guard on public.conversations;
+create trigger zella_erased_customer_link_guard before insert or update of customer_id on public.conversations
+  for each row execute function public.zella_erased_customer_link_guard();
+drop trigger if exists zella_erased_customer_link_guard on public.crm_records;
+create trigger zella_erased_customer_link_guard before insert or update of customer_id on public.crm_records
+  for each row execute function public.zella_erased_customer_link_guard();
+drop trigger if exists zella_erased_customer_link_guard on public.crm_tasks;
+create trigger zella_erased_customer_link_guard before insert or update of customer_id on public.crm_tasks
+  for each row execute function public.zella_erased_customer_link_guard();
+drop trigger if exists zella_erased_customer_link_guard on public.customer_charges;
+create trigger zella_erased_customer_link_guard before insert or update of customer_id on public.customer_charges
+  for each row execute function public.zella_erased_customer_link_guard();
+drop trigger if exists zella_erased_customer_link_guard on public.customer_consents;
+create trigger zella_erased_customer_link_guard before insert or update of customer_id on public.customer_consents
+  for each row execute function public.zella_erased_customer_link_guard();
+drop trigger if exists zella_erased_customer_link_guard on public.customer_pending_changes;
+create trigger zella_erased_customer_link_guard before insert or update of customer_id on public.customer_pending_changes
+  for each row execute function public.zella_erased_customer_link_guard();
+drop trigger if exists zella_erased_customer_link_guard on public.customer_relationships;
+create trigger zella_erased_customer_link_guard before insert or update of customer_id on public.customer_relationships
+  for each row execute function public.zella_erased_customer_link_guard();
+drop trigger if exists zella_erased_customer_link_guard on public.customer_requests;
+create trigger zella_erased_customer_link_guard before insert or update of customer_id on public.customer_requests
+  for each row execute function public.zella_erased_customer_link_guard();
+drop trigger if exists zella_erased_customer_link_guard on public.duplicate_reviews;
+create trigger zella_erased_customer_link_guard before insert or update of customer_id on public.duplicate_reviews
+  for each row execute function public.zella_erased_customer_link_guard();
+drop trigger if exists zella_erased_customer_link_guard on public.email_messages;
+create trigger zella_erased_customer_link_guard before insert or update of customer_id on public.email_messages
+  for each row execute function public.zella_erased_customer_link_guard();
+drop trigger if exists zella_erased_customer_link_guard on public.followup_tasks;
+create trigger zella_erased_customer_link_guard before insert or update of customer_id on public.followup_tasks
+  for each row execute function public.zella_erased_customer_link_guard();
+drop trigger if exists zella_erased_customer_link_guard on public.message_drafts;
+create trigger zella_erased_customer_link_guard before insert or update of customer_id on public.message_drafts
+  for each row execute function public.zella_erased_customer_link_guard();
+drop trigger if exists zella_erased_customer_link_guard on public.meta_contacts;
+create trigger zella_erased_customer_link_guard before insert or update of customer_id on public.meta_contacts
+  for each row execute function public.zella_erased_customer_link_guard();
+drop trigger if exists zella_erased_customer_link_guard on public.quotes;
+create trigger zella_erased_customer_link_guard before insert or update of customer_id on public.quotes
+  for each row execute function public.zella_erased_customer_link_guard();
+drop trigger if exists zella_erased_customer_link_guard on public.recurring_plans;
+create trigger zella_erased_customer_link_guard before insert or update of customer_id on public.recurring_plans
+  for each row execute function public.zella_erased_customer_link_guard();
+drop trigger if exists zella_erased_customer_link_guard on public.sms_messages;
+create trigger zella_erased_customer_link_guard before insert or update of customer_id on public.sms_messages
+  for each row execute function public.zella_erased_customer_link_guard();
+drop trigger if exists zella_erased_customer_link_guard on public.spam_incidents;
+create trigger zella_erased_customer_link_guard before insert or update of customer_id on public.spam_incidents
+  for each row execute function public.zella_erased_customer_link_guard();
+drop trigger if exists zella_erased_customer_link_guard on public.waitlist_entries;
+create trigger zella_erased_customer_link_guard before insert or update of customer_id on public.waitlist_entries
+  for each row execute function public.zella_erased_customer_link_guard();
 commit;

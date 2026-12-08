@@ -3,7 +3,8 @@
 -- nothing: no transcript, summary, recording or number back on the call, no callback, no lead, no new customer. The
 -- erasure closes the customer's open callbacks (cancelled, do_not_contact), so none is dialed again, and a late result
 -- for one (zella_record_call_result) writes nothing. A neighbour's call and callback still get theirs (the checks are
--- only for erased customers). Isolated test database only (QA-1); fake values.
+-- only for erased customers). The erased customer's row takes no new personal detail (zella_erased_customer_row_guard),
+-- while opt-out flags still change (NN-8). Isolated test database only (QA-1); fake values.
 begin;
 do $$
 declare
@@ -116,6 +117,26 @@ begin
   if (select transcript from public.calls where id = n_call) is distinct from 'NEIGHBOURSECRET transcript'
      or (select (metadata ->> 'provider_status_rank')::integer from public.calls where id = n_call) is distinct from 5 then
     raise exception 'TEST_FAIL: a call of a customer who was not erased lost its report or status: %', (select to_jsonb(c) from public.calls c where id = n_call);
+  end if;
+
+  -- the erased customer's row takes no new personal detail (zella_erased_customer_row_guard; the lead path: a lead form
+  -- that matched them appends a note), whoever writes it; an opt-out flag still changes (NN-8); the neighbour's row does
+  foreach res in array array[
+    'notes = ''TARGETSECRET late note''', 'first_name = ''TARGETSECRET''', 'phone = ''+15555550110''', 'email = ''targetsecret@example.com''',
+    'qualification = ''{"budget": "TARGETSECRET"}''', 'metadata = ''{"erased": false}''', 'last_contacted_at = now()', 'tags = ''{TARGETSECRET}''']
+  loop
+    begin
+      execute format('update public.customers set %s where id = %L', res, target);
+      res := 'written: ' || res;
+    exception when others then res := sqlerrm;
+    end;
+    if res is distinct from 'CUSTOMER_ERASED' then raise exception 'TEST_FAIL: a late detail on the erased customer''s row: %', res; end if;
+  end loop;
+  update public.customers set do_not_call = true, do_not_sms = true where id = target;
+  update public.customers set notes = 'NEIGHBOURSECRET note', last_contacted_at = now() where id = neighbour;
+  if (select notes from public.customers where id = neighbour) is distinct from 'NEIGHBOURSECRET note'
+     or (select notes from public.customers where id = target) is not null then
+    raise exception 'TEST_FAIL: the row guard took the wrong row';
   end if;
 end $$;
 rollback;
