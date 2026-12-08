@@ -214,6 +214,15 @@ Deno.test("finish: signed in but the list couldn't be saved: says the sign-in wa
     assertEquals([body.ok, body.saved], [false, true]);
     assert(calls.some((c) => c.url.endsWith("connection_save")));
   }));
+// CodeAnt nitpick on #268: a disconnect while the list was being read leaves no connection (the list's save answers
+// NOT_CONNECTED), so the answer never says the sign-in was saved
+Deno.test("finish: disconnected while the list was read: never says the sign-in was saved", mock(
+  (c) => c.url.endsWith("candidates_save") ? j({ message: "NOT_CONNECTED" }, 400) : null, async (calls) => {
+    const r = await post({ action: "finish", code: "CODE", state: await state() });
+    const body = await r.json();
+    assertEquals([r.status, body.ok, body.error, body.saved], [400, false, "not_connected", false]);
+    assert(calls.some((c) => c.url.endsWith("connection_save")));
+  }));
 Deno.test("finish: no profiles on that Google account is an empty list, not an error", mock(
   (c) => c.url.includes("mybusinessaccountmanagement") ? j({}) : c.url.endsWith("candidates_save") ? j([]) : null, async (calls) => {
     const r = await post({ action: "finish", code: "CODE", state: await state() });
