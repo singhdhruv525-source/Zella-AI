@@ -1921,4 +1921,8 @@ turned on only by the owner, one business first. Each step needs the owner's app
 5. In `docs/admin/deploy-order.txt` this file comes after `sql/zella_business_email_mailbox.sql` and
    `sql/zella_business_clock.sql`. The business clock replaces `zella_run_schedule_group`; this file accepts that version
    too (`d8d204d6…`, which becomes `4e1f925f…`) as well as production's (`da0cd704…` to `76930df8…`), and the rollback
-   restores whichever it found, each only from its paired original.
+   restores whichever it found, each only from its paired original. `sql/zella_payment_stop_sends.sql` (#682) changes
+   `zella_review_claim_posts` too and accepts only production's version, so it goes before this file, as in the order;
+   this file accepts its version (`cf902679…`, which becomes `5e45ee97…`, keeping #682's payment stop and this file's
+   claim token and verified link), and the rollback restores it exactly. Tested by `tests/google_profile/run.sh`, which
+   makes #682's change on its copy first (`tests/google_profile/sends_682_claim_posts.sql`).

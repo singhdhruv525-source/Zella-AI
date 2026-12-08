@@ -45,7 +45,8 @@
 --     can revoke it at Google; a failed revoke is audited and alerted.
 -- Changed in place (each archived in zella_function_archive first, and only from production's version, DB-3):
 --   zella_oauth_state_issue (production's 26d8f971..., or sql/zella_business_email_mailbox.sql's 3c293bb1..., which is
---   built, not applied), zella_review_claim_fetch, zella_review_claim_posts, zella_review_work_waiting,
+--   built, not applied), zella_review_claim_fetch, zella_review_claim_posts (production's 80818e86..., or
+--   sql/zella_payment_stop_sends.sql's cf902679... (#682, earlier in the order), whose changes are kept), zella_review_work_waiting,
 --   zella_reviews_list, zella_review_decide, zella_review_ingest, zella_review_source_save, zella_run_scheduled_job and
 --   zella_run_schedule_group (the daily job zella_google_profile_expire_waiting added to both lists).
 -- Production md5s: taken from a copy built by tests/lib/build_live.sh, which matched production's fingerprint
@@ -114,7 +115,7 @@ begin
   for r in select * from (values
       ('public.zella_oauth_state_issue(text,uuid,uuid,text,integer)', array['26d8f9711f20f6cef0b889c5848cac16', '3c293bb1bf7ccf7dcd378e079467d1f0'], array['7e97f7aa8692087f41a58189db1b1801', '9383a831f71d847afa51975aeebde197']),
       ('public.zella_review_claim_fetch(integer)', array['dacc5e7c8b016b864e17ebbb33099704'], array['0c2bc4c3d33e269a256e59d559d0640c']),
-      ('public.zella_review_claim_posts(integer)', array['80818e861c1ade88bfd03d448946d2bd'], array['2083111e530b35cdefda3edf66b48a2a']),
+      ('public.zella_review_claim_posts(integer)', array['80818e861c1ade88bfd03d448946d2bd', 'cf902679ce839cffc5ea888b39aa769f'], array['2083111e530b35cdefda3edf66b48a2a', '5e45ee97ac2b0990b5be47a3f36a65e0']),
       ('public.zella_review_work_waiting()', array['2324e46734388b42d264c2b15b7d6478'], array['25117bfa52396f0ef0e3e67eebc2de77']),
       ('public.zella_reviews_list(uuid,text)', array['e2786339cb0558569995b908ed0984e8'], array['9ffb157a6e96d5fd06d5764af51ada1f']),
       ('public.zella_review_decide(uuid,text,text)', array['3abc7388988bc67c6cec125d4bee4d86'], array['98977cad95f940dd14dac9499efbff34']),
@@ -258,6 +259,10 @@ alter table public.review_sources add column if not exists fetch_seen_until time
 -- completed sweep, a failed one and every link
 alter table public.review_sources add column if not exists fetch_resume_token text;
 alter table public.review_sources add column if not exists fetch_resume_mark timestamptz;
+-- when Google last refused the page token a fetch carried on from: once, it starts again from the newest; again before a
+-- sweep completes, it counts as a failed fetch, so a token Google keeps refusing never loops uncounted (backend review
+-- of #270). Cleared by a completed sweep and every link
+alter table public.review_sources add column if not exists fetch_restarted_at timestamptz;
 do $$ begin
   if not exists (select 1 from pg_constraint where conname = 'review_sources_verification_check' and conrelid = 'public.review_sources'::regclass) then
     alter table public.review_sources add constraint review_sources_verification_check check (verification in ('unverified', 'google_sign_in'));
@@ -473,7 +478,7 @@ begin
     values (c.business_id, 'google', c.account_id, c.location_id, 'active', v_uid, 'google_sign_in', v_conn.id, now(), c.title, null, now())
     on conflict (business_id) do update set provider = 'google', account_id = excluded.account_id, location_id = excluded.location_id, status = 'active',
       verification = 'google_sign_in', connection_id = excluded.connection_id, verified_at = now(), location_title = excluded.location_title,
-      waiting_since = null, last_error = null, consecutive_failures = 0, claimed_at = null, fetch_seen_until = null, fetch_resume_token = null, fetch_resume_mark = null, next_fetch_at = now(), updated_at = now();
+      waiting_since = null, last_error = null, consecutive_failures = 0, claimed_at = null, fetch_seen_until = null, fetch_resume_token = null, fetch_resume_mark = null, fetch_restarted_at = null, next_fetch_at = now(), updated_at = now();
   exception when unique_violation then
     raise exception 'LOCATION_LINKED_ELSEWHERE';
   end;
@@ -654,7 +659,7 @@ end $fn$;
 -- is written ('wrong_review'; tenant review of #270, TEN-13).
 create or replace function public.zella_review_post_found_reply(p_review_id uuid, p_claim uuid, p_name text, p_existing_reply text) returns text
 language plpgsql security definer set search_path = public as $fn$
-declare r public.reviews; v text := nullif(left(trim(coalesce(p_existing_reply, '')), 4096), ''); v_account text;
+declare r public.reviews; v text := nullif(left(btrim(coalesce(p_existing_reply, ''), e' \t\r\n'), 4096), ''); v_account text;
 begin
   if p_review_id is null or p_claim is null or v is null then raise exception 'BAD_REQUEST'; end if;
   select * into r from public.reviews where id = p_review_id for update;
@@ -665,8 +670,10 @@ begin
      or p_name is distinct from ('accounts/' || v_account || '/locations/' || r.google_location_id || '/reviews/' || r.external_id) then
     return 'wrong_review';
   end if;
-  if v = trim(coalesce(r.reply, '')) then
-    update public.reviews set status = 'posted', posted_at = now(), post_error = null, existing_reply = v, post_claimed_at = null, updated_at = now() where id = r.id;
+  -- ours when the words match with line endings and runs of spaces made one space on both sides (Google may give our
+  -- reply back with other line endings or spacing), so our own lost post is never taken for the owner's
+  if regexp_replace(v, '\s+', ' ', 'g') = btrim(regexp_replace(coalesce(r.reply, ''), '\s+', ' ', 'g')) then
+    update public.reviews set status = 'posted', posted_at = now(), post_error = null, existing_reply = r.reply, post_claimed_at = null, updated_at = now() where id = r.id;
     return 'posted';
   end if;
   update public.reviews set status = 'replied_elsewhere', existing_reply = v, post_claimed_at = null, updated_at = now() where id = r.id;
@@ -721,7 +728,9 @@ end $fn$;
 -- and the fetch is due again at once, carrying on from the token (zella_review_claim_fetch's resume_token); when the
 -- sweep meets what was read, fetch_seen_until becomes the newest of the whole sweep (owner P3 on #270). A first link's
 -- backfill ends at its 4 pages. A review Google lists late with an older update time can still be missed: accepted.
--- A 4xx while carrying on (Google's token expired) starts again from the newest, not counted as a failure. The poll is
+-- A 4xx while carrying on (Google's token expired) starts again from the newest, not counted as a failure; a second one
+-- before a sweep completes is a failure. With Google's offset-style page tokens, a review deleted in the part already
+-- read while a sweep is under way can shift one unread review past the token; it is read when next updated. The poll is
 -- hourly, the safety net under Google's push notifications (decided, not built): a fetch is due again within the hour.
 create or replace function public.zella_review_ingest_for(p_business_id uuid, p_claim uuid, p_status_code integer, p_items jsonb, p_next_page text) returns jsonb
 language plpgsql security definer set search_path = public as $fn$
@@ -743,9 +752,11 @@ begin
     update public.review_sources set claimed_at = null, updated_at = now() where business_id = p_business_id;
     return jsonb_build_object('ok', false, 'reason', 'not_verified');
   end if;
-  if s.fetch_resume_token is not null and coalesce(p_status_code, 0) between 400 and 499 then
-    -- the page token it carried on from has expired: start again from the newest at once, not a failure
-    update public.review_sources set claimed_at = null, fetch_resume_token = null, fetch_resume_mark = null, next_fetch_at = now(), updated_at = now()
+  if s.fetch_resume_token is not null and coalesce(p_status_code, 0) between 400 and 499 and s.fetch_restarted_at is null then
+    -- the page token it carried on from has expired: start again from the newest at once, not a failure. A second
+    -- refusal before a sweep completes goes on below as a failure (fetch_restarted_at)
+    update public.review_sources set claimed_at = null, fetch_resume_token = null, fetch_resume_mark = null, fetch_restarted_at = now(),
+           next_fetch_at = now(), updated_at = now()
      where business_id = p_business_id;
     return jsonb_build_object('ok', false, 'reason', 'restart');
   end if;
@@ -805,6 +816,7 @@ begin
   else
     update public.review_sources set claimed_at = null, consecutive_failures = 0, last_error = null, status = 'active', last_fetched_at = now(),
            fetch_seen_until = greatest(fetch_seen_until, fetch_resume_mark, v_newest), fetch_resume_token = null, fetch_resume_mark = null,
+           fetch_restarted_at = null,
            next_fetch_at = now() + interval '1 hour', updated_at = now() where business_id = p_business_id;
   end if;
   return jsonb_build_object('ok', true, 'seen', v_seen, 'new', v_new, 'wrong_location', v_wrong);
@@ -968,9 +980,12 @@ grant execute on function public.zella_google_profile_connection_save(uuid, uuid
 
 -- ---------------------------------------------------------------- 5. the review functions (archived, then replaced)
 do $m$
-declare r record; d text;
+declare r record; d text; v_sig text; v_bases text[]; v_mines text[];
 begin
-  for r in select * from (values
+  -- each starting version of a function with the version this file makes of it (two for zella_review_claim_posts:
+  -- production's, and #682's)
+  create temporary table zgp_defs (sig text, base text, mine text, def text) on commit drop;
+  insert into zgp_defs select * from (values
   ('public.zella_review_claim_fetch(integer)', 'dacc5e7c8b016b864e17ebbb33099704', '0c2bc4c3d33e269a256e59d559d0640c', $d$
 CREATE OR REPLACE FUNCTION public.zella_review_claim_fetch(p_limit integer DEFAULT 10)
  RETURNS jsonb
@@ -1019,6 +1034,53 @@ begin
                                                   and s.location_id = x.google_location_id
                      join public.google_profile_connections g on g.business_id = s.business_id and g.id = s.connection_id and g.status = 'connected'
                      where x.provider = 'google' and ((x.status = 'approved' and x.post_attempts < 5) or (x.status = 'posting' and x.post_claimed_at < now() - interval '15 minutes'
+                                                                                                  and (x.post_sending_at is null or x.post_sending_at < x.post_claimed_at)))
+                     order by x.decided_at limit least(greatest(coalesce(p_limit, 10), 1), 25) for update of x skip locked),
+  c as (
+    update public.reviews r set status = 'posting', post_claimed_at = now(), post_claim_hash = encode(sha256(convert_to(p.tok::text, 'UTF8')), 'hex'), post_attempts = post_attempts + 1, updated_at = now()
+      from p where r.id = p.id
+    returning r.id, r.business_id, r.external_id, r.reply, p.tok)
+  select coalesce(jsonb_agg(jsonb_build_object('review_id', c.id, 'business_id', c.business_id, 'account_id', s.account_id, 'location_id', s.location_id, 'external_id', c.external_id, 'reply', c.reply, 'claim', c.tok)), '[]'::jsonb) into v
+    from c join public.review_sources s on s.business_id = c.business_id;
+  return v;
+end $function$
+$d$),
+  -- #682's version (sql/zella_payment_stop_sends.sql, before this file in docs/admin/deploy-order.txt): the same, with
+  -- #682's two changes kept exactly (a stopped business's approved replies skipped, its claims refused)
+  ('public.zella_review_claim_posts(integer)', 'cf902679ce839cffc5ea888b39aa769f', '5e45ee97ac2b0990b5be47a3f36a65e0', $d$
+CREATE OR REPLACE FUNCTION public.zella_review_claim_posts(p_limit integer DEFAULT 10)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+declare v jsonb;
+begin
+  if not coalesce(public.zella_setting('reviews_live', 'false'::jsonb) = 'true'::jsonb, false) then return '[]'::jsonb; end if;
+  -- a reply past its final check whose answer never came back may be on Google: it is never claimed again (no second
+  -- public reply, ARC-4); after 15 minutes it is failed for the owner to check on Google (CodeAnt P2 on #267)
+  update public.reviews set status = 'failed', post_claimed_at = null, updated_at = now(),
+         post_error = 'No answer came back from Google. Check the reply on Google before you try again.'
+   where provider = 'google' and status = 'posting' and post_sending_at is not null and post_sending_at >= post_claimed_at
+     and post_claimed_at < now() - interval '15 minutes';
+  -- zella_payment_stop_sends (D-209 (d)): a stopped business's approved reply is skipped with the reason, its text kept
+  -- (it stays skipped after payment; the owner approves it again). Fair batches (SCL-2): the 200 oldest approved replies
+  -- the claim could post (an active source, as below), one stop check per business among them, only the stopped ones
+  -- skipped; the others are claimed, so a stopped business's replies are always reached
+  with cand as (select y.id, y.business_id from public.reviews y
+                 where y.provider = 'google' and y.status = 'approved'
+                   and exists (select 1 from public.review_sources s where s.business_id = y.business_id and s.status = 'active')
+                 order by y.decided_at limit 200),
+       stopped as (select d.business_id from (select distinct cand.business_id from cand) d
+                    where coalesce((public.zella_payment_stop_note(d.business_id, 'automations') ->> 'enforced')::boolean, false))
+  update public.reviews x set status = 'skipped', post_error = 'payment_stopped', updated_at = now()
+    from cand where x.id = cand.id and cand.business_id in (select stopped.business_id from stopped);
+  -- a reply goes only to the verified, connected location its review came from (D-87, D-90.3)
+  with p as (select x.id, gen_random_uuid() as tok from public.reviews x
+                     join public.review_sources s on s.business_id = x.business_id and s.status = 'active' and s.verification = 'google_sign_in'
+                                                  and s.location_id = x.google_location_id
+                     join public.google_profile_connections g on g.business_id = s.business_id and g.id = s.connection_id and g.status = 'connected'
+                     where x.provider = 'google' and not coalesce((public.zella_payment_stop(x.business_id) ->> 'enforced')::boolean, false) and ((x.status = 'approved' and x.post_attempts < 5) or (x.status = 'posting' and x.post_claimed_at < now() - interval '15 minutes'
                                                                                                   and (x.post_sending_at is null or x.post_sending_at < x.post_claimed_at)))
                      order by x.decided_at limit least(greatest(coalesce(p_limit, 10), 1), 25) for update of x skip locked),
   c as (
@@ -1141,13 +1203,17 @@ begin
   raise exception 'USE_GOOGLE_SIGN_IN';
 end $function$
 $d$)
-  ) t(sig, base, mine, def) loop
-    if pg_temp.zgp_archive(r.sig, array[r.base], array[r.mine], true) then continue; end if;
+  ) t(sig, base, mine, def);
+  for v_sig in select distinct sig from zgp_defs order by sig loop
+    select array_agg(base order by base), array_agg(mine order by base) into v_bases, v_mines from zgp_defs where sig = v_sig;
+    if pg_temp.zgp_archive(v_sig, v_bases, v_mines, true) then continue; end if;
+    select * into r from zgp_defs where sig = v_sig and base = md5(pg_get_functiondef(v_sig::regprocedure));
     execute r.def;
     if md5(pg_get_functiondef(r.sig::regprocedure)) <> r.mine then
       raise exception 'VERSION_MISMATCH: % did not come out as this file''s version (md5 %)', r.sig, md5(pg_get_functiondef(r.sig::regprocedure));
     end if;
   end loop;
+  drop table zgp_defs;
 end $m$;
 revoke execute on function public.zella_review_source_save(uuid, text, text, boolean) from authenticated;
 

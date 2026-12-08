@@ -40,6 +40,7 @@ begin
       ('public.zella_oauth_state_issue(text,uuid,uuid,text,integer)', '9383a831f71d847afa51975aeebde197', '3c293bb1bf7ccf7dcd378e079467d1f0'),
       ('public.zella_review_claim_fetch(integer)',          '0c2bc4c3d33e269a256e59d559d0640c', 'dacc5e7c8b016b864e17ebbb33099704'),
       ('public.zella_review_claim_posts(integer)',          '2083111e530b35cdefda3edf66b48a2a', '80818e861c1ade88bfd03d448946d2bd'),
+      ('public.zella_review_claim_posts(integer)',          '5e45ee97ac2b0990b5be47a3f36a65e0', 'cf902679ce839cffc5ea888b39aa769f'),
       ('public.zella_review_work_waiting()',                '25117bfa52396f0ef0e3e67eebc2de77', '2324e46734388b42d264c2b15b7d6478'),
       ('public.zella_reviews_list(uuid,text)',              '9ffb157a6e96d5fd06d5764af51ada1f', 'e2786339cb0558569995b908ed0984e8'),
       ('public.zella_review_decide(uuid,text,text)',        '98977cad95f940dd14dac9499efbff34', '3abc7388988bc67c6cec125d4bee4d86'),
@@ -125,7 +126,8 @@ begin
     alter table public.review_sources drop column if exists verification, drop column if exists connection_id, drop column if exists verified_at,
       drop column if exists location_title, drop column if exists waiting_since, drop column if exists fetch_claim_hash,
       drop column if exists fetch_seen_until,
-      drop column if exists fetch_resume_token, drop column if exists fetch_resume_mark;
+      drop column if exists fetch_resume_token, drop column if exists fetch_resume_mark,
+      drop column if exists fetch_restarted_at;
     alter table public.reviews drop constraint if exists reviews_google_location_id_check;
     alter table public.reviews drop column if exists google_location_id, drop column if exists post_sending_at, drop column if exists post_claim_hash;
     drop table if exists public.google_profile_candidates;
