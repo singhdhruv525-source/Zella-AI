@@ -168,10 +168,13 @@ Deno.test("finish: without the Business Profile scope nothing is saved", mock(
     assert(!calls.some((c) => c.url.endsWith("connection_save")));
   }));
 // an ID token for another client, or not from Google, is refused before anything is saved (coordinator hardening of #268)
-for (const [claims, error] of [[{ aud: "other-client" }, "wrong_audience"], [{ iss: "https://evil.example.com" }, "wrong_issuer"]] as const) {
+// the claims are typed loosely and laid over the good ones with Object.assign, so the override type checks on every
+// Deno this repository runs (2.5.6 refused a spread that always overwrites a literal key, TS2783)
+const BAD_ID: [Record<string, unknown>, string][] = [[{ aud: "other-client" }, "wrong_audience"], [{ iss: "https://evil.example.com" }, "wrong_issuer"]];
+for (const [claims, error] of BAD_ID) {
   Deno.test(`finish: an ID token with ${error.replace("_", " ")} is refused, nothing saved`, mock(
     (c) => c.url === "https://oauth2.googleapis.com/token"
-      ? j({ ...TOKEN, id_token: idToken({ iss: "https://accounts.google.com", aud: "gp-client", sub: "1234567890", ...claims }) }) : null, async (calls) => {
+      ? j({ ...TOKEN, id_token: idToken(Object.assign({ iss: "https://accounts.google.com", aud: "gp-client", sub: "1234567890" }, claims)) }) : null, async (calls) => {
       const r = await post({ action: "finish", code: "CODE", state: await state() });
       assertEquals([r.status, (await r.json()).error], [400, error]);
       assert(!calls.some((c) => c.url.endsWith("connection_save")));
