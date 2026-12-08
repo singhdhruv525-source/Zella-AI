@@ -277,12 +277,12 @@ inactive, except `zella_usage_thresholds` and `zella_billing_reconcile` (checked
 
 ## 4. Open problems
 
-- **The build list (owner, 8 Dec 2026):** close the open pull requests first (#731, #728, #738, #288, #739, #729; their
+- **The build list (owner, 8 Dec 2026):** close the open pull requests first (#731, #728, #288, #739, #729; their
   state and merge order are in `docs/admin/handoff/HANDOFF.md`). Then, grouped in HANDOFF's "Build list": 1. deploy
   blockers, 2. held features, 3. screen work (mock-up first, D-227), 4. small fix pull requests, 5. owner questions,
   6. about 55 older open pull requests to triage (61 open on 8 Dec). `docs/admin/handoff/FOLLOWUPS.md` is the
   detailed log behind every item; HANDOFF only groups it. Decided on 8 Dec: D-259 (a merged-away customer read only;
-  mock-up shown on 8 Dec, owner approval pending, built after the pull requests close), D-260 (card details in the caller's language, #739) and
+  mock-up shown on 8 Dec, owner approval pending, built after the pull requests close), D-260 (card details in the caller's language; the wording lands in #288, CodeAnt on #288, and #739 keeps only its test improvements) and
   D-261 (the one-time backfill for merges made before #728, in #728).
 
 - **The pending migrations don't all apply together (release rehearsal, 5 Dec 2026):** `tests/release_rehearsal/run.sh`
@@ -701,6 +701,10 @@ most often needed:
   rollback order check); a small fix pull request is needed. Lessons: a test must never default to a shared
   database name (a shared test database was clobbered on 7 Dec); a rebuild's archive check must verify the archived
   text against its checksum and the exact pair.
+- **8 Dec 2026, more merges (no migration to apply):** the owner merged #738 (the payment stop writes test order,
+  `ff4377cb`: `tests/payment_stop_writes/after_stop_line.sh` gives 25 passed, 0 failed on main again), #721
+  (architecture diagrams, `14eb1e14`), #674 (the duplicate-customer info banner) and #722 (the resend lock order
+  test), and closed #724 (CodeAnt's automatic code changes) without merging it.
 - **One rule stops a Stripe-billed plan (D-63, D-123, D-137; G-02, G-24; built, not applied):**
   `sql/zella_check_renewals_stripe.sql` takes Stripe subscriptions out of the old daily `zella_check_renewals`; from then
   on their status changes only through Stripe's events, and service stops only through `zella_payment_stop`. Except:

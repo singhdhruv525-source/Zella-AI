@@ -29,19 +29,22 @@ This file is for whoever takes over the open pull requests from here. Read `CLAU
    database a run-unique name, drop only what you made, and never use a suite's shared default database
    name. A shared test database was clobbered on 7 Dec that way.
 
-## State of the open pull requests (8 Dec 2026, main = 985b426e; heads as of this push)
+## State of the open pull requests (8 Dec 2026, main = 9b193dc3; heads as of this push)
 
 | PR | Head | Where it stands | Merge order |
 |---|---|---|---|
-| #731 contact window rebuild (D-258) | 25f72848 | Every review thread fixed or answered and resolved; both specialists passed. Waiting on CodeAnt's full review of this head (its last commit is a SCHEMA_STATUS count). | Next. Before #728 and #729. |
-| #728 merge keeps opt-out (NN-8) | bba58d3e | CodeAnt's four threads fixed or answered; the one-time backfill for merges made before it (D-261) added, with the tenant review's reserved-key fix (its keys stripped from members' evidence, PRECONDITION on other rows holding them, rollback limited to its own rows). Tenant specialist passed the previous head. Needs both specialists on this head, then CodeAnt. | After #731; main is merged in once #731 merges. Deployed only after #730 and #731 (its tie file refuses on production's version); the backfill on its own card. |
-| #738 payment stop writes test order (the known bug on main) | d473ad4e | The tenant review's points and CodeAnt's thread fixed (the order follows what live switches accepts; the `_l` copy structure-exact; the order test on its own template); suite 25 passed, 0 failed, twice. Needs both specialists on this head, then CodeAnt. | Any time. |
-| #288 test safety | dedd191b | Being fixed: its three deleted `dropmade_test.sh` files still check four `_db_test.sh` files that define `dropmade` (`tests/live_switches/after_stop_line_db_test.sh`, `tests/payment_stop_writes/after_stop_line_db_test.sh`, `tests/texting_sender/range_guard_after_stop_line_db_test.sh`, `tests/texting_sender/run_db_test.sh`); they move to the shared helper instead (`QA-2`). Then both specialists, then CodeAnt. | Before #739. |
-| #739 card details wording (D-260) | 56679381 | Being fixed. Then both specialists, then CodeAnt. | After #288. |
+| #731 contact window rebuild (D-258) | 043e519f | Every review thread fixed or answered and resolved; both specialists passed. CodeAnt's full review of 25f72848 left one nitpick (the requested 3 a.m. re-read in two calls could move across midnight), fixed in 043e519f (worked out once, as a fixed time); waiting on CodeAnt's review of that head. | Next. Before #728 and #729. |
+| #728 merge keeps opt-out (NN-8) | d6e1ba41 | CodeAnt's four threads fixed or answered; the one-time backfill for merges made before it (D-261) added, with the tenant review's reserved-key fix. The tenant specialist passed bba58d3e on 8 Dec (two notes, not blocking; the rollback now reads `merged_from` as the apply does). The backend specialist failed bba58d3e (a customer that absorbed two records lost an opt-out; the run time grew with the square of the work while every merged business's lock was held; 13 more frozen files; the known limits called fail-safe): all fixed in d6e1ba41 (2,000 merges: 5 min 05 s before, 1.2 s after). Needs both specialists on this head, then CodeAnt. | After #731; main is merged in once #731 merges. Deployed only after #730 and #731 (its tie file refuses on production's version); the backfill on its own card. |
+| #288 test safety | dedd191b | Being fixed: CodeAnt's full review of dedd191b (the card-details sentence against the caller's language, so D-260's wording lands here; an email queued in the switch-on's own transaction; three nitpicks). Then both specialists, then CodeAnt. | Before #739. |
+| #739 card details wording (D-260) | 56679381 | D-260's wording now lands in #288 (CodeAnt's thread there). #739 is to be rebuilt on top of #288 with only its test improvements (run-unique names, `run_db_test.sh`, the `DB_x` check). Then both specialists, then CodeAnt. | After #288. |
 | #729 deploy record and docs (this branch) | latest on `claude/deploy-record-725` | The backend and tenant reviews' points fixed. Needs both specialists, then CodeAnt. | After #731; main is merged in once #731 merges. |
 
 Merged and **not applied** on production: #726, #284, #732, #737, #733, #734, #730, #736, #735. #733 and #734
 can't be deployed until the AI evaluation set exists (`AI-15`, `AI-16`).
+
+Merged on 8 Dec by the owner (no migration to apply): #738 (the payment stop writes test order; `ff4377cb`), #721
+(architecture diagrams; `14eb1e14`), #674 (the duplicate-customer info banner) and #722 (the resend lock order test).
+Closed without merging on 8 Dec: #724 (CodeAnt's automatic code changes).
 
 Applied on production on 7 Dec (owner approved each card): #678 (`zella_message_caller_match`, with an
 exact-text fix), #725 (`zella_callback_customer`; backfill skipped, D-257), the vault secret
@@ -50,7 +53,8 @@ exact-text fix), #725 (`zella_callback_customer`; backfill skipped, D-257), the 
 ## Owner decisions on 8 Dec 2026
 
 1. **Card-details wording: D-260.** The receptionist tells the caller in the language of the call, not in a fixed
-   English sentence (the approved rule text is in D-260). In #739.
+   English sentence (the approved rule text is in D-260). In #288 (CodeAnt on #288); #739 keeps only its test
+   improvements.
 2. **Merged customers on the profile screen: D-259.** A merged-away customer is to be read only, with a note and an
    Open link to the kept customer. The mock-up was shown on 8 Dec; the owner's approval is pending. Build after the
    open pull requests close (screen work, below).
@@ -58,10 +62,10 @@ exact-text fix), #725 (`zella_callback_customer`; backfill skipped, D-257), the 
    (`sql/zella_merge_opt_out_backfill.sql`, in #728); applied only on its own deploy card, after the read-only sizing
    check (`sql/checks/merge_opt_out_backfill_count.sql`) and a backup.
 
-## Known bug on main
+## Known bug on main (fixed)
 
 `tests/payment_stop_writes/after_stop_line.sh` fails 2 checks on main since #730 merged (#727's rollback was expected
-right after this file's, but live switches now sits on top). Fixed in #738.
+right after this file's, but live switches now sits on top). Fixed by #738, merged 8 Dec: 25 passed, 0 failed on main.
 
 ## Follow-ups
 
