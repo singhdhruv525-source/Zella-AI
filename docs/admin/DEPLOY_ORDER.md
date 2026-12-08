@@ -1007,9 +1007,17 @@ first. R12a's keeps `payment_stop_events` when it has rows.
    of one, is still installed (roll those back first, each with an owner's approval).
 ## Check-ins: at most 1 per visit (owner decision PL7, 5 Dec 2026, D-104)
 
-`sql/zella_checkins_one_per_visit.sql` is built, not applied. It changes five functions, adds one trigger (a retried check-in is checked too) and rewrites no row
-(`DB-5`). It depends only on production (md5 checked), so it can go at any time. Each step needs the owner's approval
-(`NN-4`):
+`sql/zella_checkins_one_per_visit.sql` is built, not applied. It changes seven functions, adds one trigger (a retried
+check-in is checked too), two server-only helpers (`zella_is_visit_checkin`, `zella_checkin_visit_taken`: one rule for
+the trigger and Zella Voice's admin retry check) and one empty column (`message_drafts.review_request`, a draft's own
+mark that it asks for a review), and rewrites no row (`DB-5`). It depends only on production (md5 checked), except
+`zella_admin_message_retry_check`, which it accepts as production has it or as `sql/zella_brand_name_full.sql` leaves
+it (that file is earlier in the order; applied after this one it refuses, `VERSION_MISMATCH`, and its rollback
+refuses while this file is applied: roll this one back first). CodeAnt on #285 (8 Dec 2026): a work order's or job's
+"service completed" check-in now names the booking linked to it (`appointments.record_id`), so that booking gets no
+second check-in after the customer window; a draft made from a message with the review link keeps its review mark
+when the link changes or is removed before approval; and the admin retry check says "They already had a check in
+after their visit." instead of offering a retry the trigger refuses. Each step needs the owner's approval (`NN-4`):
 
 1. Read only, before applying: how many businesses saved "a check-in after every visit". It returns one count and
    nothing else:
@@ -1027,16 +1035,19 @@ first. R12a's keeps `payment_stop_events` when it has rows.
    'in_progress', 'done') and (f.kind in ('feedback_request', 'post_appointment_follow_up', 'service_completed') or
    (f.kind = 'record_status_update' and coalesce(f.vars ->> 'record_title', '') = 'your visit' and not
    coalesce((f.vars ->> 'review')::boolean, false)))));` is 0. The file locks `followup_tasks` against writes (reads go
-   on) while it checks and changes the rule, so new messages wait for that part only. It waits at most 2 seconds for
+   on) while it checks and changes the rule, so new messages wait for that part only. Adding the column takes an
+   access exclusive lock on `message_drafts` under the same 2 second wait. It waits at most 2 seconds for
    that lock (`lock_timeout`), since appointment triggers write `followup_tasks` for the AI receptionist's bookings
    (AI-12), and the check for queued check-ins under it stops after 2 seconds (`statement_timeout`): if it stops with
    either timeout, nothing changed; run it again a little later. Its retry trigger is made with `CREATE OR REPLACE
    TRIGGER` under that same lock, so a re-run never takes an access exclusive lock or waits behind a reader.
 2. Apply `sql/zella_checkins_one_per_visit.sql`. Verify: the md5s in the file's VERIFY line, and
    `select public.zella_message_policy_for(id) ->> 'after_visit' from public.businesses limit 5;` reads `one`.
-3. Rollback if needed: `sql/rollback/zella_checkins_one_per_visit_rollback.sql` (refuses if any of the five functions or the trigger
-   changed since, `ROLLBACK_DRIFT`; runs each archived original only when its stored md5 and text md5 are production's,
-   `ROLLBACK_ARCHIVE_MISSING` without its row). It runs and deletes only the archive rows of its five functions; an
+3. Rollback if needed: `sql/rollback/zella_checkins_one_per_visit_rollback.sql` (refuses if any of the seven functions,
+   the two helpers or the trigger changed since, `ROLLBACK_DRIFT`; runs each archived original only when its stored md5 and text md5 are production's,
+   `ROLLBACK_ARCHIVE_MISSING` without its row; the retry check comes back as the version this file edited, production's
+   or `sql/zella_brand_name_full.sql`'s). It runs and deletes only the archive rows of its seven functions, then drops
+   the trigger, the helpers and the column (drafts' review marks go with it); an
    archive row under the file's name for any other function makes it refuse (`ROLLBACK_DRIFT`) and is kept. Its
    `DROP TRIGGER` takes an access exclusive lock on `followup_tasks` and waits at most 2 seconds for it (`lock_timeout`,
    AI-12): if it stops with a lock timeout, nothing changed; run it again a little later.

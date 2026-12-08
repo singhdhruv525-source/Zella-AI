@@ -811,7 +811,14 @@ most often needed:
   2026, tenant and backend reviews). Its test checks each timeout to within 2 to 4 seconds, with the lock holder
   synchronized on `pg_locks` (it accepted up to 15 before, so a longer timeout passed), and refuses a stale template passed in
   `ZPG_TEMPLATE` instead of letting `tests/lib/build_live.sh` rebuild it; its database names use the shared inline
-  claim (`tests/checkins_one_per_visit/claim_test.sh`; 8 Dec 2026, CodeAnt nitpicks).
+  claim, now `tests/lib/name_claim.sh` from main (`tests/checkins_one_per_visit/claim_test.sh`; 8 Dec 2026, CodeAnt
+  nitpicks). Then (8 Dec 2026, CodeAnt on #285): a work order's or job's "service completed" check-in names the booking
+  linked to it (`appointments.record_id`; before, it had no visit, so a later check-in for that booking went once the
+  customer window ended); a draft made from a message with the review link carries its own mark
+  (`message_drafts.review_request`), so a link changed or removed before approval no longer turns a review request
+  into a plain update that skips the review-request setting; and Zella Voice's admin retry check refuses a failed
+  check-in whose visit had another one since ("They already had a check in after their visit."), through the same
+  helpers as the trigger.
 - **Rollbacks, legal hold, booking codes, Google profiles (owner, 4 Dec 2026):** rollbacks stay exact (`NN-10`, `DB-4`
   unchanged); #217, #216, #206 and #208 closed by the owner. A legal hold always wins over provider recording deletion: a
   hold stops queued deletions at once and a deletion already in progress at the provider raises a team alert for a

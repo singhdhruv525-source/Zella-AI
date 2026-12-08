@@ -209,6 +209,7 @@ zella_checkout_never_sent   # D-121 (#604): needs only billing_checkouts and bil
 zella_phone_routing_identity   # #263 (TEN-11): needs only production's business_phone_numbers; no pending file replaces its trigger or function. Before zella_released_number_moves (#266), whose version check needs it
 zella_released_number_moves  keeps: released_phone_numbers, released_phone_ids; release history is a record (DB-4): the rollback removes only the triggers and functions, and the file reuses the kept tables when applied again   # 266 (D-89): right after zella_phone_routing_identity (its version check needs that guard)
 zella_texting_registration_send_again   # D-93 (#276): after zella_texting_registration (its table); its column grant lists every column then present
-# D-104 (#285): needs only production's five message policy functions (zella_message_courtesy, zella_writing_cleanup);
-# no pending file replaces any of them
+# D-104 (#285): needs production's message policy, draft and record status functions (zella_message_courtesy,
+# zella_writing_cleanup, zella_review_sql_fixes), which no pending file replaces, and zella_admin_message_retry_check as
+# production has it or as zella_brand_name_full (above) leaves it
 zella_checkins_one_per_visit
