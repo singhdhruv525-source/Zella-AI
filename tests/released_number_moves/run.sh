@@ -9,14 +9,76 @@
 #   - nobody but the database owner sees or writes the released numbers, signed-in members of either business included;
 #   - wrong roles are refused: members can't add numbers, a read only admin can't release, the preparer can't approve;
 #   - a number removed with its whole business is not recorded, and a business's records go with it;
+#   - the server key can't delete or TRUNCATE a number and insert it for another business; TRUNCATE ... CASCADE of
+#     businesses still works;
+#   - races, synchronized on locks: a release in progress (read committed and repeatable read), and the other order,
+#     where the assignment holds the number's lock first (refused as in use, no deadlock);
 #   - drift is refused by the migration and the rollback; the rollback runs twice and leaves the table's triggers as
 #     before; the gap is back after it; the migration applies again.
 set -uo pipefail
-REPO="$(cd "$(dirname "$0")/../.." && pwd)"; DB="zrel_$$"
-. "$REPO/tests/lib/isolated_guard.sh"; zella_require_isolated "${ZPG_HOST:-/var/lib/postgresql/zella-sec}" "${ZPG_PORT:-55433}" "$DB" || exit 1
-cleanup() { psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -d postgres -c "drop database if exists $DB" > /dev/null 2>&1; }
+REPO="$(cd "$(dirname "$0")/../.." && pwd)"
+export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}
+# Test databases (the name claim of tests/resend_lock_order/run.sh, #740): run-unique names by default, for the database
+# and the template build_live keeps (never the shared zlive); a database that already exists is refused, never rebuilt;
+# on exit this run drops only what it made, each checked by the OID recorded right after the build: the database, and
+# the template only when this run made it (a template passed in ZPG_TEMPLATE that already existed is used, never dropped).
+ZSFX="$$_$RANDOM"; DB=${DB:-zrel_$ZSFX}
+export ZPG_TEMPLATE=${ZPG_TEMPLATE:-zrel_tpl_$ZSFX}
+. "$REPO/tests/lib/isolated_guard.sh"
+for n in "$DB" "$ZPG_TEMPLATE"; do zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$n" || exit 1; done
+[ "$DB" != "$ZPG_TEMPLATE" ] || { echo "REFUSED: the database and the template must differ"; exit 1; }
+PQ=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1 -d postgres)
+# $1 a database name: prints its OID, or nothing when there is no such database; fails when the lookup itself failed
+dboid() { "${PQ[@]}" -c "select oid from pg_database where datname = '$1'"; }
+lookup() {   # $1 a name, $2 the variable to set: its OID or ''; a failed lookup refuses the run, nothing dropped or made
+  local o; o=$(dboid "$1") || { echo "REFUSED: could not check whether database $1 exists ($ZPG_HOST port $ZPG_PORT); nothing was dropped or made"; exit 1; }
+  printf -v "$2" '%s' "$o"; }
+# The names are claimed before they are checked, and held for the whole run: a session advisory lock per name, in one
+# psql session kept open beside this run. A second run with the same name refuses at once, so two runs can never both
+# pass the "doesn't exist" check below and then drop each other's database. Only an explicit "f" from the server means
+# another run holds a name; no answer is reported as that, with psql's own message.
+ZLKERR=$(mktemp)
+coproc ZLK { exec "${PQ[@]}" 2> "$ZLKERR"; }
+ZLK_PID=$ZLK_PID
+trap 'kill "$ZLK_PID" 2> /dev/null; rm -f "$ZLKERR"' EXIT   # until the full cleanup below
+zlock() {   # $1 a database name: 0 when this run now holds it; 1 when another run does; 2 when the server did not answer
+  local got=""
+  { echo "select pg_try_advisory_lock(hashtextextended('zella_test_db:' || '$1', 0));" >&"${ZLK[1]}"; } 2> /dev/null
+  read -r -t 10 got <&"${ZLK[0]}" 2> /dev/null
+  case "$got" in t) return 0;; f) return 1;; esac
+  echo "REFUSED: could not open the lock session to the test server ($ZPG_HOST port $ZPG_PORT)$(kill -0 "$ZLK_PID" 2> /dev/null || echo '; it has stopped'): $(head -3 "$ZLKERR")"
+  return 2; }
+claimed() { case $1 in 0) return 0;; 1) echo "REFUSED: another run is using the name $2 (set $3 to a new name)";; esac; exit 1; }
+zlock "$DB"; claimed $? "$DB" DB
+lookup "$DB" have; [ -z "$have" ] || { echo "REFUSED: database $DB already exists; this run uses only a database it makes (set DB to a new name)"; exit 1; }
+TPL_NEW=0
+lookup "$ZPG_TEMPLATE" have
+if [ -z "$have" ]; then
+  zlock "$ZPG_TEMPLATE"; claimed $? "$ZPG_TEMPLATE" ZPG_TEMPLATE
+  lookup "$ZPG_TEMPLATE" have; [ -z "$have" ] && TPL_NEW=1
+fi
+# the names this run holds: build_live refuses a name another run has claimed (#740), never these
+export ZELLA_NAME_CLAIMED="$DB$([ "$TPL_NEW" = 1 ] && echo " $ZPG_TEMPLATE")"
+OWN_OID=""; TPL_OID=""
+zdrop() {   # $1 a database this run made, $2 its OID as made ('' = not recorded: nothing is dropped)
+  local o; o=$(dboid "$1") || { echo "cleanup: $1 could not be checked; it is kept" >&2; return 0; }
+  [ -n "$o" ] || return 0
+  [ -n "$2" ] || { echo "cleanup: $1 has no recorded OID from this run; it is kept" >&2; return 0; }
+  if [ "$o" = "$2" ]; then
+    "${PQ[@]}" -c "comment on database \"$1\" is null" > /dev/null 2>&1   # unmark a template before it is dropped
+    "${PQ[@]}" -c "drop database \"$1\" with (force)" > /dev/null || echo "cleanup: could not drop $1" >&2
+  else echo "cleanup: $1 is not the database this run made (OID $o, made $2); it is kept" >&2; fi
+}
+cleanup() { zdrop "$DB" "$OWN_OID"; [ "$TPL_NEW" = 1 ] && zdrop "$ZPG_TEMPLATE" "$TPL_OID"
+  kill "$ZLK_PID" 2> /dev/null; rm -f "$ZLKERR"; return 0; }
 trap cleanup EXIT
+# called right after build_live made the database (and the template, when this run made it); a failed lookup records
+# nothing, so nothing is dropped, and the checks below then fail the run
+zella_after_build() { OWN_OID=$(dboid "$DB") || OWN_OID=""
+  if [ "$TPL_NEW" = 1 ]; then TPL_OID=$(dboid "$ZPG_TEMPLATE") || TPL_OID=""; fi; return 0; }
 . "$REPO/tests/lib/aiphone_fixtures.sh" zella_number_moves zella_phone_routing_identity
+[ -n "$OWN_OID" ] || { echo "FAIL the database's OID was not recorded; $DB is kept"; exit 1; }
+[ "$TPL_NEW" = 0 ] || [ -n "$TPL_OID" ] || { echo "FAIL the template's OID was not recorded; $ZPG_TEMPLATE is kept (drop it by hand)"; exit 1; }
 MIG="$REPO/sql/zella_released_number_moves.sql"; RB="$REPO/sql/rollback/zella_released_number_moves_rollback.sql"
 # the error code of a failed command, else its last output line
 code() { awk '/^ERROR:/ { sub(/^ERROR: +/, ""); sub(/[^A-Z_].*/, ""); print; f = 1; exit } { last = $0 } END { if (!f) print last }'; }
@@ -64,29 +126,86 @@ skey=$("${P[@]}" -c "set client_min_messages = warning" -c "begin; set local rol
   commit;" 2>&1 | code)
 [ "$skey" = NUMBER_RELEASED_ELSEWHERE ] && [ "$(owner_of "$EK")" = "$A/paused" ] && ok "the server key can't delete a number and insert it for another business either" || bad "service role delete and insert: $skey $(owner_of "$EK")"
 
+# TRUNCATE removes every row without the row trigger (CodeAnt on #263: service_role holds TRUNCATE on the table); the
+# numbers it removes are recorded the same way, whoever runs it. Here the database owner empties it (with CASCADE, as
+# the table is referenced): the server key is refused that here only because it can't truncate number_moves
+# (sql/zella_number_moves.sql), and production's own grants are not this test's to rely on. Then the server key inserts
+# the number for another business: refused.
+ET=+15125550213
+q "insert into public.business_phone_numbers (business_id, e164, label, status) values ('$A', '$ET', 'Trunc', 'paused')" > /dev/null
+trc=$("${P[@]}" -c "set client_min_messages = warning" -c "begin;
+  truncate public.business_phone_numbers cascade;
+  set local role service_role;
+  insert into public.business_phone_numbers (business_id, e164, status) values ('$B', '$ET', 'active') returning business_id;
+  rollback;" 2>&1 | code)
+[ "$trc" = NUMBER_RELEASED_ELSEWHERE ] && [ "$(owner_of "$ET")" = "$A/paused" ] \
+  && ok "the server key can't empty the table (TRUNCATE) and insert a number for another business either" || bad "truncate and insert: $trc $(owner_of "$ET")"
+# emptying businesses together with their numbers (TRUNCATE ... CASCADE, as some test fixtures do) still works, and
+# records nothing: the records go with their businesses
+ctr=$("${P[@]}" -c "set client_min_messages = warning" -c "begin" -c "truncate public.businesses cascade" \
+  -c "select (select count(*) from public.business_phone_numbers) || '/' || (select count(*) from public.released_phone_numbers)" -c "rollback" 2>&1 | tail -1)
+[ "$ctr" = "0/0" ] && ok "TRUNCATE of businesses with CASCADE still works and leaves no record" || bad "truncate cascade: $ctr"
+
+# The races below are synchronized on the locks themselves, never on timing (no fixed sleeps): each session waits until
+# the other holds, or waits for, a lock, read from pg_locks after pg_stat_clear_snapshot(), limited to this run's
+# database and run-unique application names; a wait longer than 10 seconds fails the check (RACE_TIMEOUT).
+RID="$$_$RANDOM"; DAPP="zrel_rel_$RID"; IAPP="zrel_asg_$RID"; L1=$(mktemp); L2=$(mktemp)
+trap 'rm -f "$L1" "$L2"; cleanup' EXIT
+# SQL: loop until session $1 has a lock it waits for ("waits") or holds an advisory lock ("holds")
+until_sql() { local c="not l.granted"; [ "$2" = holds ] && c="l.granted and l.locktype = 'advisory'"
+  echo "do \$\$ declare n integer := 0; begin loop perform pg_stat_clear_snapshot();
+    exit when exists (select 1 from pg_locks l join pg_stat_activity a on a.pid = l.pid
+                       where a.datname = current_database() and a.application_name = '$1' and $c);
+    n := n + 1; if n > 200 then raise exception 'RACE_TIMEOUT: % never % a lock', '$1', '$2'; end if;
+    perform pg_sleep(0.05); end loop; end \$\$"; }
+# the same from this script, up to 10 seconds
+lockwait() { local n=0 c="not l.granted"; [ "$2" = holds ] && c="l.granted and l.locktype = 'advisory'"
+  [ "$2" = sleeping ] && c="a.wait_event = 'PgSleep'"
+  until [ "$(q "select count(*) from (select pg_stat_clear_snapshot()) s, pg_locks l join pg_stat_activity a on a.pid = l.pid
+               where a.datname = current_database() and a.application_name = '$1' and $c")" -gt 0 ]; do
+    n=$((n + 1)); [ $n -gt 200 ] && { echo "RACE_TIMEOUT waiting for $1 ($2)"; return 1; }; sleep 0.05; done; }
+
 # a release still in progress when another business is given the number: the assignment waits for it and is refused
-# (CodeAnt, PR #266)
+# (CodeAnt, PR #266). The release holds the number's lock and commits only once the assignment waits for it.
 ER=+15125550210
 NR=$(q "insert into public.business_phone_numbers (business_id, e164, label, status) values ('$A', '$ER', 'Race', 'paused') returning id")
-"${P[@]}" -c "begin; delete from public.business_phone_numbers where id = '$NR'; select pg_sleep(3); commit;" > /dev/null 2>&1 & rel=$!
-holding() { for _ in $(seq 1 100); do [ "$(q "select count(*) from pg_stat_activity where datname = current_database() and state = 'active' and query like '%pg_sleep%' and pid <> pg_backend_pid()")" = "1" ] && return 0; sleep 0.05; done; return 1; }
-holding || bad "the release never started"
-raced=$(assign "$B" "$ER"); wait $rel
-[ "$raced" = "NUMBER_RELEASED_ELSEWHERE" ] && [ "$(owner_of "$ER")" = "none" ] && ok "a number being released meanwhile is still refused to another business" || bad "release race: $raced $(owner_of "$ER")"
+( PGAPPNAME=$DAPP "${P[@]}" -c "begin" -c "delete from public.business_phone_numbers where id = '$NR'" -c "$(until_sql "$IAPP" waits)" \
+    -c "commit" > "$L1" 2>&1; echo "rc $?" >> "$L1" ) & rel=$!
+if lockwait "$DAPP" holds; then raced=$(PGAPPNAME=$IAPP assign "$B" "$ER"); else raced=none; fi
+wait $rel
+[ "$raced" = "NUMBER_RELEASED_ELSEWHERE" ] && [ "$(owner_of "$ER")" = "none" ] && grep -qx 'rc 0' "$L1" \
+  && ok "a number being released meanwhile is still refused to another business" || bad "release race: $raced $(owner_of "$ER") $(cat "$L1")"
 
-# the same race with the assignment at repeatable read, its snapshot taken before the release committed: the record is
-# not in that snapshot, so the assignment must fail rather than go through (CodeAnt, PR #266 P2)
+# the same race with the assignment at repeatable read, its snapshot taken before the release: the record is not in
+# that snapshot, so the assignment must fail rather than go through (CodeAnt, PR #266 P2)
 ER2=+15125550211
 NR2=$(q "insert into public.business_phone_numbers (business_id, e164, label, status) values ('$A', '$ER2', 'Race', 'paused') returning id")
-OUT2=$(mktemp)
-"${P[@]}" -c "set client_min_messages = warning" -c "begin isolation level repeatable read" -c "set local role service_role" \
-  -c "select count(*) from public.business_phone_numbers" -c "select pg_sleep(2)" \
-  -c "insert into public.business_phone_numbers (business_id, e164, label, status) values ('$B', '$ER2', 'Main', 'active') returning business_id" \
-  -c "commit" > "$OUT2" 2>&1 & asg=$!
-sleep 0.5
-"${P[@]}" -c "begin" -c "delete from public.business_phone_numbers where id = '$NR2'" -c "select pg_sleep(3)" -c "commit" > /dev/null 2>&1
-wait $asg; rr=$(grep -m1 -oE "ERROR: +[A-Za-z_ ]+" "$OUT2" | sed -E 's/ERROR: +//'); rm -f "$OUT2"
-[ "$(owner_of "$ER2")" = "none" ] && [ -n "$rr" ] && ok "at repeatable read, an assignment whose snapshot predates the release is refused too ($rr)" || bad "repeatable read race: $(owner_of "$ER2") ${rr:-no error}"
+( PGAPPNAME=$IAPP "${P[@]}" -c "set client_min_messages = warning" -c "begin isolation level repeatable read" \
+    -c "select count(*) from public.business_phone_numbers" -c "$(until_sql "$DAPP" holds)" -c "set local role service_role" \
+    -c "insert into public.business_phone_numbers (business_id, e164, label, status) values ('$B', '$ER2', 'Main', 'active') returning business_id" \
+    -c "commit" > "$L2" 2>&1 ) & asg=$!
+lockwait "$IAPP" sleeping && PGAPPNAME=$DAPP "${P[@]}" -c "begin" -c "delete from public.business_phone_numbers where id = '$NR2'" \
+  -c "$(until_sql "$IAPP" waits)" -c "commit" > "$L1" 2>&1
+wait $asg; rr=$(grep -m1 -oE "ERROR: +[A-Za-z_ ]+" "$L2" | sed -E 's/ERROR: +//')
+[ "$(owner_of "$ER2")" = "none" ] && [[ "$rr" == "could not serialize access"* ]] && ok "at repeatable read, an assignment whose snapshot predates the release is refused too ($rr)" || bad "repeatable read race: $(owner_of "$ER2") ${rr:-no error} $(cat "$L1")"
+
+# the other order (CodeAnt P2 on #266): the assignment holds the number's lock first, as its guard takes it before the
+# insert's unique check; the release then locks the row and waits for that lock in its trigger. The assignment's
+# unique check meets a row that is only locked, not deleted, so it is refused at once (the number is in use), never a
+# deadlock; then the release finishes and records Maple.
+ER3=+15125550214
+NR3=$(q "insert into public.business_phone_numbers (business_id, e164, label, status) values ('$A', '$ER3', 'Race', 'paused') returning id")
+( PGAPPNAME=$IAPP "${P[@]}" -c "set client_min_messages = warning" -c "begin" \
+    -c "select pg_advisory_xact_lock(hashtextextended('zella_phone_number:' || '$ER3', 0))" -c "$(until_sql "$DAPP" waits)" \
+    -c "set local role service_role" \
+    -c "insert into public.business_phone_numbers (business_id, e164, label, status) values ('$B', '$ER3', 'Main', 'active') returning business_id" \
+    -c "commit" > "$L2" 2>&1 ) & asg=$!
+lockwait "$IAPP" holds && { PGAPPNAME=$DAPP "${P[@]}" -c "begin" -c "delete from public.business_phone_numbers where id = '$NR3'" -c "commit" > "$L1" 2>&1; echo "rc $?" >> "$L1"; }
+wait $asg
+[ "$(owner_of "$ER3")" = "none" ] && grep -q 'duplicate key value violates unique constraint' "$L2" && ! grep -q 'deadlock' "$L1" "$L2" \
+  && grep -qx 'rc 0' "$L1" && [ "$(q "select business_id from public.released_phone_numbers where e164 = '$ER3'")" = "$A" ] \
+  && ok "the assignment holding the number's lock first: refused as in use, no deadlock, the release finishes and records Maple" \
+  || bad "inverse race: $(owner_of "$ER3") / $(tr '\n' ' ' < "$L2") / $(tr '\n' ' ' < "$L1")"
 
 # released, then back to the same business: allowed, as today
 [ "$(release "$NA")" = "true" ] && ok "platform operations releases Maple's paused number" || bad "release A"

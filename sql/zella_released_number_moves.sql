@@ -8,7 +8,9 @@
 --   1. released_phone_numbers: one row per released number (e164), the business it last belonged to and when.
 --      Tenant owned (business_id, removed with the business), server only: row security on, no policies, nothing
 --      granted. Filled by a BEFORE DELETE trigger on business_phone_numbers (zella_released_number_record), so every
---      release path is covered; a number removed with its whole business is not recorded. Both triggers take a per
+--      release path is covered; a number removed with its whole business is not recorded. A TRUNCATE skips row
+--      triggers, so a BEFORE TRUNCATE trigger (zella_released_number_record_all) records every number it removes the
+--      same way (CodeAnt on #263: the server key may truncate the table). Both triggers take a per
 --      number transaction lock first, so an assignment made while a release of that number is still in progress waits
 --      for it and then sees its record (CodeAnt, PR #266). The guard checks by writing (insert on conflict), so a
 --      repeatable read or serializable assignment whose snapshot predates the release fails with a serialization
@@ -25,8 +27,8 @@
 -- NEEDS: sql/zella_phone_routing_identity.sql, enabled and exactly its version (a number's e164 can't be changed in
 -- place and its business can't be changed directly, so the record can't be dodged by editing another row). Apply before deploying owner-provision-business (it answers the refusal with a 409).
 -- VERSION GUARD (DB-3): the table, functions and triggers must be absent or exactly this file's (functions record
--- a361bfcc6fe74c383b39a6ffa33c2abb, guard fe7017c90fb070bb4732c7b3254511a5; triggers b373e7b0b13c59af929671b83013111b,
--- c0ce3bd9dba53e992438ecf11c01c964);
+-- a361bfcc6fe74c383b39a6ffa33c2abb, guard fe7017c90fb070bb4732c7b3254511a5, record_all 68a159df11d7dc092173a2ced0423b11;
+-- triggers b373e7b0b13c59af929671b83013111b, c0ce3bd9dba53e992438ecf11c01c964, b220002d44716a044438ce26f09af230);
 -- otherwise VERSION_MISMATCH. Safe to run twice (DB-2). Run at read committed under the zella_schema_change lock.
 -- VERIFY: tests/released_number_moves/run.sh on an isolated database.
 -- ROLLBACK: sql/rollback/zella_released_number_moves_rollback.sql (drops the triggers, functions and the table).
@@ -49,11 +51,13 @@ begin
                       and tgenabled = 'O' and md5(pg_get_triggerdef(oid)) = '3538d8f46f5ea4b559fa3412d6cdbf7d') then
     raise exception 'VERSION_MISMATCH: apply sql/zella_phone_routing_identity.sql first (its guard must be enabled and unchanged)';
   end if;
-  for r in select * from (values ('public.zella_released_number_record()', 'a361bfcc6fe74c383b39a6ffa33c2abb'), ('public.zella_released_number_guard()', 'fe7017c90fb070bb4732c7b3254511a5')) v(sig, want) loop
+  for r in select * from (values ('public.zella_released_number_record()', 'a361bfcc6fe74c383b39a6ffa33c2abb'), ('public.zella_released_number_guard()', 'fe7017c90fb070bb4732c7b3254511a5'),
+                                 ('public.zella_released_number_record_all()', '68a159df11d7dc092173a2ced0423b11')) v(sig, want) loop
     f := to_regprocedure(r.sig);
     if f is not null and md5(pg_get_functiondef(f)) <> r.want then raise exception 'VERSION_MISMATCH: % is not this file''s version', r.sig; end if;
   end loop;
-  for r in select * from (values ('zella_released_number_record', 'b373e7b0b13c59af929671b83013111b'), ('zella_released_number_guard', 'c0ce3bd9dba53e992438ecf11c01c964')) v(tg, want) loop
+  for r in select * from (values ('zella_released_number_record', 'b373e7b0b13c59af929671b83013111b'), ('zella_released_number_guard', 'c0ce3bd9dba53e992438ecf11c01c964'),
+                                 ('zella_released_number_record_all', 'b220002d44716a044438ce26f09af230')) v(tg, want) loop
     if exists (select 1 from pg_trigger where tgrelid = 'public.business_phone_numbers'::regclass and tgname = r.tg
                  and (tgenabled <> 'O' or md5(pg_get_triggerdef(oid)) <> r.want)) then
       raise exception 'VERSION_MISMATCH: the % trigger is not this file''s version', r.tg;
@@ -109,7 +113,18 @@ begin
   delete from public.released_phone_numbers where e164 = new.e164;   -- back with the business it left (or never released), as today
   return new;
 end $$;
-revoke all on function public.zella_released_number_record(), public.zella_released_number_guard() from public, anon, authenticated, service_role;
+create or replace function public.zella_released_number_record_all() returns trigger
+language plpgsql security definer set search_path = '' as $$
+begin
+  -- TRUNCATE removes every number without the row trigger above: record each one the same way (CodeAnt on #263). The
+  -- table's exclusive lock already makes any assignment wait until this commits
+  insert into public.released_phone_numbers (e164, business_id, released_at)
+  select n.e164, n.business_id, now() from public.business_phone_numbers n
+   where exists (select 1 from public.businesses b where b.id = n.business_id)
+  on conflict (e164) do update set business_id = excluded.business_id, released_at = excluded.released_at;
+  return null;
+end $$;
+revoke all on function public.zella_released_number_record(), public.zella_released_number_record_all(), public.zella_released_number_guard() from public, anon, authenticated, service_role;
 
 do $$ begin
   if not exists (select 1 from pg_trigger where tgrelid = 'public.business_phone_numbers'::regclass and tgname = 'zella_released_number_record') then
@@ -119,6 +134,10 @@ do $$ begin
   if not exists (select 1 from pg_trigger where tgrelid = 'public.business_phone_numbers'::regclass and tgname = 'zella_released_number_guard') then
     create trigger zella_released_number_guard before insert on public.business_phone_numbers
       for each row execute function public.zella_released_number_guard();
+  end if;
+  if not exists (select 1 from pg_trigger where tgrelid = 'public.business_phone_numbers'::regclass and tgname = 'zella_released_number_record_all') then
+    create trigger zella_released_number_record_all before truncate on public.business_phone_numbers
+      for each statement execute function public.zella_released_number_record_all();
   end if;
 end $$;
 commit;

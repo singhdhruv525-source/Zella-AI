@@ -1,0 +1,3 @@
+# Fixture: one file without the lock (a lock finding) and one real failure (not safe to run twice): counted apart
+zrrfx_nolock
+zrrfx_once2
