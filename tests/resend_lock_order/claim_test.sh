@@ -68,7 +68,7 @@ TPLX=zr8_claimt_tplx_$ZSFX; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$TPL
 "${PQ[@]}" -c "create database $TPLX" > /dev/null || bad "could not make $TPLX"; XOID=$(dboid "$TPLX")
 coproc HOLDX { exec "${PQ[@]}"; }
 echo "select pg_try_advisory_lock(hashtextextended('zella_test_db:' || '$TPLX', 0));" >&"${HOLDX[1]}"
-gotx=""; read -r -t 10 gotx <&"${HOLDX[0]}"; [ "$gotx" = t ] || bad "could not take the claim on $TPLX: $gotx"
+gotx=""; read -r -t 60 gotx <&"${HOLDX[0]}"; [ "$gotx" = t ] || bad "could not take the claim on $TPLX: $gotx"
 for t in resend_lock_order offer_code_attempts; do
   out=$(DB=$GONE ZPG_TEMPLATE=$TPLX bash "$REPO/tests/$t/run.sh" 2>&1); rc=$?
   [ $rc != 0 ] && [[ "$out" == *"REFUSED: another run is using the name $TPLX"* ]] && [ "$(dboid "$TPLX")" = "$XOID" ] && [ -z "$(dboid "$GONE")" ] \
@@ -79,20 +79,22 @@ kill "$HOLDX_PID" 2> /dev/null; wait "$HOLDX_PID" 2> /dev/null
 [ "$(dboid "$TPLX")" = "$XOID" ] && "${PQ[@]}" -c "drop database $TPLX with (force)" > /dev/null
 
 # a bare build_live.sh on a claimed name: the claim held in a session of this test, as run.sh holds it
-coproc HOLD { exec "${PQ[@]}"; }
+HAPP="zclaim_$$_$RANDOM"   # a run-unique application_name, as tests/lib/name_claim.sh's claim session has
+coproc HOLD { PGAPPNAME=$HAPP exec "${PQ[@]}"; }
 echo "select pg_try_advisory_lock(hashtextextended('zella_test_db:' || '$GONE', 0)), pg_try_advisory_lock(hashtextextended('zella_test_db:' || '$TPL', 0));" >&"${HOLD[1]}"
-read -r -t 10 got <&"${HOLD[0]}"; [ "$got" = "t|t" ] || bad "could not take the claims: $got"
+read -r -t 60 got <&"${HOLD[0]}"; [ "$got" = "t|t" ] || bad "could not take the claims: $got"
 out=$(ZPG_TEMPLATE=$TPL bash "$REPO/tests/lib/build_live.sh" "$GONE" 2>&1); rc=$?
 [ $rc != 0 ] && [[ "$out" == *"$GONE is claimed by a running test"* ]] && [ -z "$(dboid "$GONE")" ] \
   && ok "a bare build_live refuses a claimed target and makes nothing" || bad "claimed target (rc $rc): $out"
 out=$(ZPG_TEMPLATE=$TPL bash "$REPO/tests/lib/build_live.sh" "$DB" 2>&1); rc=$?
 [ $rc != 0 ] && [[ "$out" == *"$TPL is claimed by a running test"* ]] && [ "$(dboid "$DB")" = "$OID" ] && [ -z "$(dboid "$TPL")" ] \
   && ok "a bare build_live refuses a claimed template, and leaves its target as it was" || bad "claimed template (rc $rc): $out"
-# the claiming run's own build names what it holds and the claim session's process (ZELLA_NAME_CLAIM_PID): the check is
+# the claiming run's own build names what it holds and the claim session's process and application_name
+# (ZELLA_NAME_CLAIM_PID, ZELLA_NAME_CLAIM_APP): the check is
 # skipped for exactly those names, once that live session is seen holding them (a third name, not claimed, is checked
 # as usual: here the run is stopped by the claimed template before anything is dropped)
-echo "select pg_backend_pid();" >&"${HOLD[1]}"; HPID=""; read -r -t 10 HPID <&"${HOLD[0]}"
-out=$(ZELLA_NAME_CLAIMED="$GONE" ZELLA_NAME_CLAIM_PID=$HPID ZPG_TEMPLATE=$TPL bash "$REPO/tests/lib/build_live.sh" "$GONE" 2>&1); rc=$?
+echo "select pg_backend_pid();" >&"${HOLD[1]}"; HPID=""; read -r -t 60 HPID <&"${HOLD[0]}"
+out=$(ZELLA_NAME_CLAIMED="$GONE" ZELLA_NAME_CLAIM_PID=$HPID ZELLA_NAME_CLAIM_APP=$HAPP ZPG_TEMPLATE=$TPL bash "$REPO/tests/lib/build_live.sh" "$GONE" 2>&1); rc=$?
 [ $rc != 0 ] && [[ "$out" == *"$TPL is claimed"* && "$out" != *"$GONE"* ]] && [ -z "$(dboid "$GONE")" ] \
   && ok "ZELLA_NAME_CLAIMED with the live claim session skips only the names given" || bad "own names (rc $rc): $out"
 # the variables alone prove nothing (CodeAnt on #740): a name listed without a claim session, or with a session that
@@ -101,7 +103,7 @@ out=$(ZELLA_NAME_CLAIMED="$GONE $TPL" ZPG_TEMPLATE=$TPL bash "$REPO/tests/lib/bu
 [ $rc != 0 ] && [[ "$out" == *"without a claim session"* ]] && [ -z "$(dboid "$GONE")$(dboid "$TPL")" ] \
   && ok "build_live refuses names listed in ZELLA_NAME_CLAIMED with no claim session" || bad "no claim session (rc $rc): $out"
 NPID=$("${PQ[@]}" -c "select pg_backend_pid()")
-out=$(ZELLA_NAME_CLAIMED="$GONE $TPL" ZELLA_NAME_CLAIM_PID=$NPID ZPG_TEMPLATE=$TPL bash "$REPO/tests/lib/build_live.sh" "$GONE" 2>&1); rc=$?
+out=$(ZELLA_NAME_CLAIMED="$GONE $TPL" ZELLA_NAME_CLAIM_PID=$NPID ZELLA_NAME_CLAIM_APP=$HAPP ZPG_TEMPLATE=$TPL bash "$REPO/tests/lib/build_live.sh" "$GONE" 2>&1); rc=$?
 [ $rc != 0 ] && [[ "$out" == *"is not held by a live session"* ]] && [ -z "$(dboid "$GONE")$(dboid "$TPL")" ] \
   && ok "build_live refuses names whose listed claim session doesn't hold them (a dead or wrong session), and makes nothing" || bad "wrong claim session (rc $rc): $out"
 kill "$HOLD_PID" 2> /dev/null; wait "$HOLD_PID" 2> /dev/null
@@ -144,7 +146,7 @@ for t in offer_code_attempts resend_lock_order; do
   out=$(ZTEST_COPYFAIL=$GONE DB=$GONE ZPG_TEMPLATE=$TPL PATH="$WRAP/cf:$PATH" timeout 1200 bash "$REPO/tests/$t/run.sh" 2>&1); rc=$?
   [ $rc != 0 ] && [[ "$out" == *"copy failed"* ]] && [ -z "$(dboid "$GONE")$(dboid "$TPL")" ] \
     && ok "$t: a build that fails after making the template: the run fails and the template it made is dropped" \
-    || bad "$t failed build (rc $rc): $(echo "$out" | grep -m3 -E 'FAIL|copy|cleanup'); left: '$(dboid "$GONE")' '$(dboid "$TPL")'"
+    || bad "$t failed build (rc $rc): $(echo "$out" | grep -m1 -E 'REFUSED|build_live' || echo 'no REFUSED or build_live line'); $(echo "$out" | grep -m3 -E 'FAIL|copy|cleanup'); left: '$(dboid "$GONE")' '$(dboid "$TPL")'"
 done
 
 echo "$passes passed, $fails failed"; [ $fails = 0 ]

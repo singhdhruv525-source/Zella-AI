@@ -12,7 +12,17 @@
 #      in template that is current is used as it is and kept;
 #   4. a drop whose follow-up lookup fails is never read as "dropped": the run fails;
 #   5. the claim session's psql exits and Bash unsets ZCLAIM_LK_PID (and ZCLAIM_LK): under set -u the check and the
-#      cleanup still run, report the lost session, fail the run and drop what has a recorded OID (#686).
+#      cleanup still run, report the lost session, fail the run and drop what has a recorded OID (#686);
+#   6. just before cleanup drops the run's database, another process (one that ignores claims) drops it and makes a new
+#      one under the same name: the new one is kept (the OID check and the drop are one step: a rename to a tombstone
+#      name, checked by OID in one transaction, then a drop of the tombstone only; #681's pattern), and the run fails;
+#   7. a session still connected to the run's database ("being accessed by other users") doesn't stop its drop;
+#   8. the run made and recorded its template, then its claim session died, and another live run claimed that
+#      template (it is current, so that run uses it): this run's cleanup keeps it and fails (the tenant review on #740);
+#   9. the run's claim session died before it built anything, and another run claimed the name and made it: this run's
+#      zclaim_record records nothing (the other run's OID is never taken as this run's), and cleanup keeps it;
+#  10. a claim session matched by process ID only: build_live.sh also matches its run-unique application_name, so a
+#      reused process ID that holds the name for another session is refused.
 # Isolated server only (QA-1); made-up names unique to this run; it drops only databases under those names.
 set -uo pipefail
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -28,11 +38,14 @@ fpr() { "${PQ[@]}" -c "select shobj_description(oid, 'pg_database') from pg_data
 passes=0; fails=0; ok() { echo "PASS $*"; passes=$((passes + 1)); }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }
 for n in "${NAMES[@]}"; do [ -z "$(dboid "$n")" ] || { echo "REFUSED: $n already exists"; exit 1; }; done
 W=$(mktemp -d)
-clear() { local n; for n in "${NAMES[@]}"; do   # what a case left under this run's names, so one case never sets up the next
+clear() { local n; for n in "${NAMES[@]}" $("${PQ[@]}" -c "select datname from pg_database where datname like '${N}\_%\_zd%'"); do   # what a case left under this run's names, so one case never sets up the next
     [ -n "$(dboid "$n")" ] || continue
     "${PQ[@]}" -c "comment on database \"$n\" is null" -c "drop database \"$n\" with (force)" > /dev/null || echo "cleanup: could not drop $n" >&2
   done; }
-trap 'clear; rm -rf "$W"' EXIT
+HOLDER=zholder_$ZSFX   # the application_name of the sessions that stand in for another run
+unhold() { "${PQ[@]}" -c "select pg_terminate_backend(pid) from pg_stat_activity where application_name = '$HOLDER'" > /dev/null 2>&1
+  local i; for i in $(seq 1 100); do [ "$("${PQ[@]}" -c "select count(*) from pg_stat_activity where application_name = '$HOLDER'")" = 0 ] && return 0; sleep 0.1; done; }
+trap 'unhold; clear; rm -rf "$W"' EXIT
 # runs a script body after sourcing the library under set -u, as a suite does; prints its output, then "rc=<status>"
 lib() { printf 'set -u\n. %q\n%s\n' "$REPO/tests/lib/name_claim.sh" "$1" > "$W/s.sh"; local out rc
   out=$(timeout 900 bash "$W/s.sh" 2>&1); rc=$?; printf '%s\nrc=%s\n' "$out" "$rc"; }
@@ -92,8 +105,8 @@ clear
 # 4. the lookup after a drop fails: never read as "dropped"
 mkdir -p "$W/df"; cat > "$W/df/psql" <<EOF
 #!/usr/bin/env bash
-if [[ "\$*" == *"drop database \"${N}_a\""* ]]; then touch "$W/dropped"; fi
-if [ -e "$W/dropped" ] && [[ "\$*" == *"select oid from pg_database where datname = '${N}_a'"* ]]; then
+if [[ "\$*" == *"drop database \"${N}_a"* ]]; then touch "$W/dropped"; fi
+if [ -e "$W/dropped" ] && { [[ "\$*" == *"select oid from pg_database where datname = '${N}_a'"* ]] || [[ "\$*" == *"from pg_database where oid ="* ]]; }; then
   echo "psql: error: connection to server failed (simulated by name_claim_test.sh)" >&2; exit 2; fi
 exec "$REAL_PSQL" "\$@"
 EOF
@@ -116,5 +129,74 @@ echo AFTER_CHECK")
 [[ "$out" == *REAPED* && "$out" == *"has ended"* && "$out" != *"unbound variable"* && "$out" != *AFTER_CHECK* && "$out" != *"rc=0"* ]] && [ -z "$(dboid "${N}_b")" ] \
   && ok "5. the claim psql exited and Bash unset ZCLAIM_LK_PID: under set -u the run reports the lost session, fails, and drops its recorded database" \
   || bad "5. coprocess gone under set -u: $(echo "$out" | grep -m4 -E 'unbound|REAPED|ended|FAIL|rc='); ${N}_b '$(dboid "${N}_b")'"
+
+clear
+# 6. the database is dropped and made again under the run's name just before cleanup drops it
+mkdir -p "$W/sw"; cat > "$W/sw/psql" <<PSQLEOF
+#!/usr/bin/env bash
+if [ ! -e "$W/swapped" ] && [[ "\$*" == *"${N}_b"* ]] && [[ "\$*" == *"drop database"* || "\$*" == *"rename to"* ]]; then
+  touch "$W/swapped"
+  "$REAL_PSQL" -X -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -d postgres -c 'drop database "${N}_b" with (force)' -c 'create database "${N}_b"' > /dev/null
+  "$REAL_PSQL" -X -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -d postgres -c "select oid from pg_database where datname = '${N}_b'" > "$W/other_oid"
+fi
+exec "$REAL_PSQL" "\$@"
+PSQLEOF
+chmod +x "$W/sw/psql"
+out=$(PATH="$W/sw:$PATH" lib "zclaim_init ${N}_b ${N}_te
+zclaim_psql -c 'create database ${N}_b' > /dev/null && zclaim_record
+ZCLAIM_STATUS=0")
+other=$(cat "$W/other_oid" 2> /dev/null)
+[ -e "$W/swapped" ] && [ -n "$other" ] && [ "$(dboid "${N}_b")" = "$other" ] && [[ "$out" == *"is not the database this run made"* && "$out" != *"rc=0"* ]] \
+  && ok "6. a database made again under the run's name just before its drop is kept (OID $other), and the run fails" \
+  || bad "6. swap before the drop: made again as '$other', now '$(dboid "${N}_b")'; $(echo "$out" | grep -m3 -E 'FAIL|cleanup|rc=')"
+clear
+# 7. a session still connected to the run's database
+out=$(lib "zclaim_init ${N}_b ${N}_te
+zclaim_psql -c 'create database ${N}_b' > /dev/null && zclaim_record
+( \"$REAL_PSQL\" -X -h \"\$ZPG_HOST\" -p \"\$ZPG_PORT\" -U postgres -qtAX -d ${N}_b -c 'select pg_sleep(60)' > /dev/null 2>&1 & )
+for i in \$(seq 1 50); do [ \"\$(zclaim_psql -c \"select count(*) from pg_stat_activity where datname = '${N}_b'\")\" = 1 ] && { echo CONNECTED; break; }; sleep 0.1; done
+ZCLAIM_STATUS=0")
+[[ "$out" == *CONNECTED* && "$out" == *"rc=0"* ]] && [ -z "$(dboid "${N}_b")" ] && [ -z "$("${PQ[@]}" -c "select datname from pg_database where datname like '${N}\_%\_zd%'")" ] \
+  && ok "7. a session still connected to the run's database doesn't stop its drop; nothing is left, no tombstone either" \
+  || bad "7. connected session: $(echo "$out" | grep -m3 -E 'CONNECTED|FAIL|cleanup|rc='); left '$(dboid "${N}_b")'"
+clear
+# the claim session of the script ends; it waits until its server process is gone (the claims with it)
+DIE='B=$ZCLAIM_BACKEND; kill "$ZCLAIM_LK_PID"; wait "$ZCLAIM_LK_PID" 2> /dev/null
+for i in $(seq 1 100); do [ "$(zclaim_psql -c "select count(*) from pg_stat_activity where pid = $B")" = 0 ] && break; sleep 0.1; done'
+# another run: a session that claims $1 (and with $2 = make, makes it), then stays; the script waits for it
+other() { printf '%s\n' "( PGAPPNAME=$HOLDER \"$REAL_PSQL\" -X -h \"\$ZPG_HOST\" -p \"\$ZPG_PORT\" -U postgres -qtAX -d postgres -v ON_ERROR_STOP=1 -c \"select pg_advisory_lock(hashtextextended('zella_test_db:' || '$1', 0))\" $([ "${2:-}" = make ] && echo "-c 'create database $1'") -c 'select pg_sleep(120)' > /dev/null 2>&1 & )
+for i in \$(seq 1 100); do [ \"\$(zclaim_psql -c \"select count(*) from pg_locks l join pg_stat_activity a on a.pid = l.pid where l.locktype = 'advisory' and l.granted and a.application_name = '$HOLDER'\")\" = 1 ] $([ "${2:-}" = make ] && echo '&& [ -n "$(zclaim_oid '"$1"')" ]') && { echo OTHER_RUN_HOLDS_IT; break; }; sleep 0.1; done"; }
+# 8. this run made and recorded its template, its claim session died, another run claimed the template
+out=$(lib "zclaim_init ${N}_a ${N}_tb
+zclaim_psql -c 'create database ${N}_tb' > /dev/null && zclaim_record
+$DIE
+$(other "${N}_tb")
+ZCLAIM_STATUS=0")
+TBO=$(dboid "${N}_tb")
+[[ "$out" == *OTHER_RUN_HOLDS_IT* && "$out" == *"is claimed by another run now"* && "$out" != *"rc=0"* ]] && [ -n "$TBO" ] \
+  && ok "8. a template this run made and recorded, claimed by another run after this run's claim session died: kept, and the run fails" \
+  || bad "8. dead session, template claimed by another run: '${N}_tb' is '$TBO'; $(echo "$out" | grep -m3 -E 'OTHER|FAIL|cleanup|rc=')"
+unhold; clear
+# 9. this run's claim session died before any build; another run claimed the name and made it
+out=$(lib "zclaim_init ${N}_b ${N}_te
+$DIE
+$(other "${N}_b" make)
+zclaim_record
+echo \"RECORD: [\$(cat \"\$ZCLAIM_OIDS\")]\"
+ZCLAIM_STATUS=0")
+BO=$(dboid "${N}_b")
+[[ "$out" == *OTHER_RUN_HOLDS_IT* && "$out" == *"RECORD: []"* && "$out" != *"rc=0"* ]] && [ -n "$BO" ] \
+  && ok "9. after this run's claim session died, another run's database under the name is never recorded as this run's, and it is kept" \
+  || bad "9. dead session, name made by another run: '${N}_b' is '$BO'; $(echo "$out" | grep -m3 -E 'OTHER|RECORD|FAIL|cleanup|rc=')"
+unhold; clear
+# 10. a session with the claim session's process ID but not its application_name (a reused process ID): refused
+coproc OTHER10 { PGAPPNAME=$HOLDER exec "${PQ[@]}"; }
+echo "select pg_try_advisory_lock(hashtextextended('zella_test_db:' || '${N}_a', 0)), pg_backend_pid();" >&"${OTHER10[1]}"
+got=""; read -r -t 30 got <&"${OTHER10[0]}"
+out=$(ZELLA_NAME_CLAIMED="${N}_a" ZELLA_NAME_CLAIM_PID=${got#t|} ZELLA_NAME_CLAIM_APP=zclaim_1_2_3_4 ZPG_TEMPLATE=${N}_ta timeout 300 bash "$REPO/tests/lib/build_live.sh" ${N}_a --until zz_no_such_file_$ZSFX 2>&1); rc=$?
+[[ "$got" == t\|* ]] && [ $rc != 0 ] && [[ "$out" == *"is not held by a live session"* ]] && [ -z "$(dboid "${N}_a")" ] \
+  && ok "10. the claim session's process ID with another application_name (a reused process ID) is refused by build_live.sh, making nothing" \
+  || bad "10. process ID only (rc $rc, held '$got'): $(echo "$out" | head -2)"
+kill "${OTHER10_PID:-}" 2> /dev/null; unhold
 
 echo "$passes passed, $fails failed"; [ "$fails" = 0 ]

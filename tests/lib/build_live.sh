@@ -26,15 +26,17 @@ for n in $(printf '%s\n' "$DB" "$TPL" | sort -u); do
 done
 # a name a running test has claimed (a session advisory lock on 'zella_test_db:<name>', tests/lib/name_claim.sh) is
 # never dropped or built here, unless this build is that test's own: it passes the names it holds in ZELLA_NAME_CLAIMED
-# (space separated) and its claim session's server process in ZELLA_NAME_CLAIM_PID, and that live session must really
-# hold each such name (the variables alone prove nothing: a claim session that has died has let the name go, and
-# another run may own it now; CodeAnt on #740). Checked after the file locks above; a name nobody claimed is built as
+# (space separated), its claim session's server process in ZELLA_NAME_CLAIM_PID and that session's run-unique
+# application_name in ZELLA_NAME_CLAIM_APP, and that live session, matched by both, must really hold each such name
+# (the variables alone prove nothing: a claim session that has died has let the name go, another run may own it now,
+# and its process ID may be reused; CodeAnt and the backend review on #740). A claimed name, the template included, is
+# refused at once here; before #740 a build naming another build's template waited on its lock file instead. Checked after the file locks above; a name nobody claimed is built as
 # before. A check that can't run refuses.
 . "$REPO/tests/lib/name_claim.sh"
 for n in $(printf '%s\n' "$DB" "$TPL" | sort -u); do
   case " ${ZELLA_NAME_CLAIMED:-} " in *" $n "*)
-    [[ "${ZELLA_NAME_CLAIM_PID:-}" =~ ^[0-9]+$ ]] || { echo "build_live: $n is listed in ZELLA_NAME_CLAIMED without a claim session (ZELLA_NAME_CLAIM_PID); use tests/lib/name_claim.sh" >&2; exit 1; }
-    held=$("${P[@]}" -d postgres -c "select count(*) from ($(zclaim_held_sql "$ZELLA_NAME_CLAIM_PID" "'$n'")) h") \
+    [[ "${ZELLA_NAME_CLAIM_PID:-}" =~ ^[0-9]+$ && "${ZELLA_NAME_CLAIM_APP:-}" =~ ^zclaim_[0-9_]+$ ]] || { echo "build_live: $n is listed in ZELLA_NAME_CLAIMED without a claim session (ZELLA_NAME_CLAIM_PID and ZELLA_NAME_CLAIM_APP); use tests/lib/name_claim.sh" >&2; exit 1; }
+    held=$("${P[@]}" -d postgres -c "select count(*) from ($(zclaim_held_sql "$ZELLA_NAME_CLAIM_PID" "$ZELLA_NAME_CLAIM_APP" "'$n'")) h") \
       || { echo "build_live: could not check this run's claim on $n" >&2; exit 1; }
     [ "$held" = 1 ] || { echo "build_live: this run's claim on $n is not held by a live session (process $ZELLA_NAME_CLAIM_PID); nothing is built" >&2; exit 1; }
     continue;; esac
