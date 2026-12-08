@@ -1222,8 +1222,12 @@ completions, which this file only wraps (tested both ways in `tests/envelope_fol
 (`TEN-5`): a composite foreign key `callbacks (business_id, call_id) -> calls (business_id, id)` and a table trigger
 that refuses any other call with `TENANT_MISMATCH`. It changes no function, so it does not depend on the order of
 `sql/zella_contact_window.sql` or `sql/zella_tool_policy_shared.sql` (its version check accepts `zella_create_callback`
-as production has it or as either of them leaves it). Each step needs the owner's approval on its own, with a backup
-before and proof after (`NN-4`, `DEC-1`):
+as production has it or as either of them leaves it). Production has #725 (`sql/zella_callback_call_tenant_fk.sql`
+refused its `zella_create_callback`), so its check also takes #725's version on each of those, as exact pairs (owner
+decision D-258, found by the #729 backend review): `da0bf254` (production now), `3a3e563f` (#731), `9285ad0b` (#733)
+and `8786da22` (both). The file never changes that function, so each stays as found (checked at the end), and the
+files that change it (#731, #733) apply before or after it. Tests: `tests/callback_call_tenant_fk/after_callback_customer.sh`.
+Each step needs the owner's approval on its own, with a backup before and proof after (`NN-4`, `DEC-1`):
 
 1. Read only, before applying: run the check below. It answers two numbers: callbacks linked to another business's
    call, and callbacks linked to a call that does not exist. Both must be 0. Any other answer: stop and show the owner
@@ -1253,6 +1257,11 @@ before and proof after (`NN-4`, `DEC-1`):
    conname = 'callbacks_business_call_fkey';` returns `true`.
 3. Rollback if needed: `sql/rollback/run.sh sql/rollback/zella_callback_call_tenant_fk_rollback.sql ...` (refuses if
    anything it added changed since; drops the trigger, its function, the foreign key, its index and the calls unique index).
+   It takes `calls` and `callbacks` without waiting (NOWAIT, retried every 0.1 s for up to 10 s, holding nothing in
+   between), so it never queues behind a reader; if they stay busy it stops with `LOCK_BUSY`, changing nothing: run it
+   again when calls are quiet. Once it holds them, reads of `calls` and `callbacks` (the voice path's included) wait
+   until it ends: its drops are catalog changes that take milliseconds, and any other lock they need is waited for at
+   most 300 ms (`lock_timeout`), else it stops with `LOCK_BUSY`, changing nothing.
 
 Tests: `tests/callback_call_tenant_fk/run.sh`, `tests/security/callback_call_link_test.sql` (in `tests/security/run.sh`).
 
