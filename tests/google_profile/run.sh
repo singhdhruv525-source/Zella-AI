@@ -810,6 +810,13 @@ WS_A=$(q "select waiting_since from public.review_sources where business_id = '$
 q "update public.review_sources set waiting_since = now() - interval '8 days' where business_id = '$A'" > /dev/null
 check "a reply approved after a long disconnect is not marked at once" "$(exp)" "0"
 check "it waits 7 days from its approval" "$(q "select status from public.reviews where id = '$GA4'")" "approved"
+# and the other half (backend review of #267): a reply approved long ago, before a recent disconnect, waits 7 days from
+# the disconnect, never marked for its old approval (approved 9 days ago, disconnected 3 days ago)
+DA4=$(q "select decided_at from public.reviews where id = '$GA4'")
+q "update public.review_sources set waiting_since = now() - interval '3 days' where business_id = '$A'; update public.reviews set decided_at = now() - interval '9 days' where id = '$GA4'" > /dev/null
+check "a reply approved before a recent disconnect is not marked for its old approval" "$(exp)" "0"
+check "it waits 7 days from the disconnect" "$(q "select status from public.reviews where id = '$GA4'")" "approved"
+q "update public.reviews set decided_at = '$DA4' where id = '$GA4'" > /dev/null
 q "update public.review_sources set waiting_since = '$WS_A' where business_id = '$A'" > /dev/null
 q "update public.reviews set decided_at = now() - interval '8 days' where external_id = 'ga1'" > /dev/null
 check "a reply of unknown origin is marked once it has waited 7 days" "$(exp)" "1"
