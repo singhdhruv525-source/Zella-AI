@@ -3449,6 +3449,15 @@ applied the checks run in this order, so every rule holds at once:
 Message only, a missing sender and an opt-out each stop the contact on their own; whichever is checked first only
 names the reason. Tests: `tests/messaging_safety_order/run.sh`.
 
+Contact window on top of #727 and #725 (owner decision D-258, 7 Dec 2026): #725 (`sql/zella_callback_customer.sql`) is
+applied and #727 (`sql/zella_sms_stop_line.sql`) deploys before the messaging safety order, so contact window also
+accepts #727's `zella_prepare_sms` with live switches' check (`4724dbb5`) and #725's `zella_create_callback`
+(`da0bf254`). On those it makes its own change by exact edits (the marketing window; the calling window and the words
+"Zella Voice") and checks the result: `57a87a76` and `3a3e563f`, exactly what #727 and #725 make of contact window's
+own versions, so the stop line and the callback key stay whichever came first. Its rollback puts the archived version
+back (md5 checked against its pair); #727's, #725's and live switches' rollbacks refuse while it sits on top. Tests:
+`tests/contact_window/after_stop_line.sh`.
+
 ### 18.5c Two owners (owner decision D-80, 4 Dec 2026)
 
 Zella Voice has two owners, the owner and the partner, with exactly the same platform rights. Built and tested on
