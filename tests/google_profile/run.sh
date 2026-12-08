@@ -371,7 +371,7 @@ cands $OB $B "$BITEMS" sub-b > /dev/null
 hold_start "do \$\$ begin perform set_config('request.jwt.claims', json_build_object('sub', '$OB', 'role', 'authenticated', 'aal', 'aal2')::text, true);
    set local role authenticated; perform public.zella_google_profile_link('$(cid $B 601)'); reset role; end \$\$"
 CAPP="zgprof_fetch_$R"; OUTF=$(tmpf)
-PGAPPNAME=$CAPP svc "select public.zella_review_ingest_for('$B', '$CFB', 200, '[{\"external_id\":\"gb1\",\"rating\":5}]'::jsonb)::text" > "$OUTF" 2>&1 &
+PGAPPNAME=$CAPP svc "select public.zella_review_ingest_for('$B', '$CFB', 200, '[{\"external_id\":\"gb1\",\"rating\":5}]'::jsonb, null)::text" > "$OUTF" 2>&1 &
 BGF=$!
 blocked $CAPP && ok "a fetch's late result waits for the relink in progress" || bad "the late result never waited for the relink's lock"
 hold_end commit; wait $BGF
@@ -385,16 +385,36 @@ check "B is linked to its own profile again, with a new claim" "$(q "select loca
 # the old call without a claim can't bring reviews in for anyone (CodeAnt nitpick on #267)
 check "reviews never come in without the fetch claim they were fetched under" \
   "$(svc "select public.zella_review_ingest('$A', 200, '[{\"external_id\":\"gax\",\"rating\":5}]'::jsonb) ->> 'reason'"):$(q "select count(*) from public.reviews where external_id = 'gax'")" "claim_required:0"
-has "a result needs a claim" "$(svc "select public.zella_review_ingest_for('$A', null, 200, '[]'::jsonb)::text")" "BAD_REQUEST"
-check "never for a claim the worker doesn't hold" "$(svc "select public.zella_review_ingest_for('$A', gen_random_uuid(), 200, '[]'::jsonb) ->> 'reason'")" "not_claimed"
-has "never for signed-in people" "$(as $OA "select public.zella_review_ingest_for('$A', '$CFA', 200, '[]'::jsonb)::text")" "permission denied"
+has "a result needs a claim" "$(svc "select public.zella_review_ingest_for('$A', null, 200, '[]'::jsonb, null)::text")" "BAD_REQUEST"
+check "never for a claim the worker doesn't hold" "$(svc "select public.zella_review_ingest_for('$A', gen_random_uuid(), 200, '[]'::jsonb, null) ->> 'reason'")" "not_claimed"
+has "never for signed-in people" "$(as $OA "select public.zella_review_ingest_for('$A', '$CFA', 200, '[]'::jsonb, null)::text")" "permission denied"
 check "ingest keeps the location for new reviews" \
-  "$(svc "select public.zella_review_ingest_for('$A', '$CFA', 200, '[{\"external_id\":\"ga2\",\"rating\":5},{\"external_id\":\"ga3\",\"rating\":4},{\"external_id\":\"ga4\",\"rating\":2}]'::jsonb) ->> 'new'")" "3"
+  "$(svc "select public.zella_review_ingest_for('$A', '$CFA', 200, '[{\"external_id\":\"ga2\",\"rating\":5},{\"external_id\":\"ga3\",\"rating\":4},{\"external_id\":\"ga4\",\"rating\":2}]'::jsonb, null) ->> 'new'")" "3"
 has "once its fetch is reported, A's worker no longer gets the token" "$(svc "select public.zella_google_profile_credentials('$A', '$CFA')::text")" "NOT_ALLOWED"
+# paging (CodeAnt on #270): the worker reads up to 4 pages of 50 per fetch; where it stopped is kept for the next fetch,
+# which is due within the hour and carries on from there. Tried in transactions that are undone
+check "a fetch that stopped with pages left keeps where it stopped; the next fetch is due within the hour and starts there" \
+  "$(q "do \$\$ declare k uuid := gen_random_uuid(); v jsonb; c jsonb; w text; begin perform set_config('request.jwt.claims', '{\"role\":\"service_role\"}', true);
+        update public.review_sources set claimed_at = now(), fetch_claim_hash = encode(sha256(convert_to(k::text || ':' || location_id, 'UTF8')), 'hex') where business_id = '$A';
+        v := public.zella_review_ingest_for('$A', k, 200, '[]'::jsonb, 'next-page-1');
+        w := (v ->> 'ok') || ':' || (select coalesce(fetch_page_token, '-') || ':' || (next_fetch_at = now() + interval '1 hour') from public.review_sources where business_id = '$A');
+        update public.review_sources set next_fetch_at = now() where business_id = '$A';
+        c := public.zella_review_claim_fetch(10);
+        raise exception 'R=%', w || ':' || coalesce((select e ->> 'page_token' from jsonb_array_elements(c) e where e ->> 'business_id' = '$A'), 'none'); end \$\$" 2>&1 | sed -n 's/.*R=//p')" \
+  "true:next-page-1:true:next-page-1"
+check "the last page, a failed fetch and a token that can't be kept each start the next fetch from the newest again" \
+  "$(q "do \$\$ declare k uuid; r text := ''; t record; begin perform set_config('request.jwt.claims', '{\"role\":\"service_role\"}', true);
+        for t in select * from (values (200, '[]'::jsonb, null::text), (503, null, 'next-page-2'), (200, '[]'::jsonb, e'bad\\ntoken'), (200, '[]'::jsonb, repeat('a', 2049))) x(st, it, nx) loop
+          k := gen_random_uuid();
+          update public.review_sources set fetch_page_token = 'kept', claimed_at = now(), fetch_claim_hash = encode(sha256(convert_to(k::text || ':' || location_id, 'UTF8')), 'hex') where business_id = '$A';
+          perform public.zella_review_ingest_for('$A', k, t.st, t.it, t.nx);
+          r := r || (select coalesce(fetch_page_token, '-') from public.review_sources where business_id = '$A') || ',';
+        end loop;
+        raise exception 'R=%', r; end \$\$" 2>&1 | sed -n 's/.*R=//p')" "-,-,-,-,"
 check "with A's location" "$(q "select string_agg(google_location_id, ',' order by external_id) from public.reviews where external_id in ('ga2', 'ga3', 'ga4')")" "500,500,500"
 # even holding a claim (made here directly; the worker is never given one for it)
 KC=$(q "select gen_random_uuid()"); q "update public.review_sources set claimed_at = now(), fetch_claim_hash = encode(sha256(convert_to('$KC:' || location_id, 'UTF8')), 'hex') where business_id = '$C'" > /dev/null
-check "an old typed-in link can't ingest" "$(svc "select public.zella_review_ingest_for('$C', '$KC', 200, '[{\"external_id\":\"gc2\",\"rating\":5}]'::jsonb) ->> 'reason'")" "not_verified"
+check "an old typed-in link can't ingest" "$(svc "select public.zella_review_ingest_for('$C', '$KC', 200, '[{\"external_id\":\"gc2\",\"rating\":5}]'::jsonb, null) ->> 'reason'")" "not_verified"
 check "nothing came in for C" "$(q "select count(*) from public.reviews where business_id = '$C'")" "1"
 check "a reply approved before the apply is never posted, even to the profile linked now: its origin is unknown (D-90.3)" \
   "$(svc "select public.zella_review_claim_posts(10)::text")" "[]"
@@ -415,7 +435,7 @@ check "a link stopped after five failed fetches is not usable: its approved repl
 check "the fifth failed fetch stops the link and starts the wait; nothing is posted meanwhile" \
   "$(q "do \$\$ declare k uuid := gen_random_uuid(); v jsonb; begin perform set_config('request.jwt.claims', '{\"role\":\"service_role\"}', true);
         update public.review_sources set consecutive_failures = 4, claimed_at = now(), fetch_claim_hash = encode(sha256(convert_to(k::text || ':' || location_id, 'UTF8')), 'hex') where business_id = '$A';
-        v := public.zella_review_ingest_for('$A', k, 503, null);
+        v := public.zella_review_ingest_for('$A', k, 503, null, null);
         raise exception 'R=%', (v ->> 'reason') || ':' || (select status || ':' || (waiting_since = now()) from public.review_sources where business_id = '$A')
           || ':' || coalesce((select string_agg(e ->> 'external_id', ',') from jsonb_array_elements(public.zella_review_claim_posts(10)) e), 'none')
           || ':' || (select public.zella_google_profile_status('$A') ->> 'waiting'
@@ -449,7 +469,9 @@ save $OA $A sub-a owner.a@example.com "$SCOPE" test-refresh-token-a2 > /dev/null
 check "signing in again needs the profile picked again" "$(q "select verification from public.review_sources where business_id = '$A'")" "unverified"
 check "the Vault secret holds the new token" "$(q "select secret from vault.secrets where name = 'google_profile_$A'")" "test-refresh-token-a2"
 cands $OA $A "$ITEMS" > /dev/null
+q "update public.review_sources set fetch_page_token = 'from-before' where business_id = '$A'" > /dev/null
 link $OA "$(cid $A 500)" > /dev/null
+check "linking again starts the next fetch from the newest reviews" "$(q "select coalesce(fetch_page_token, '-') from public.review_sources where business_id = '$A'")" "-"
 # Google's late refusal of the token from before reconnecting says nothing about the new one (CodeAnt on #267)
 check "a refusal for the earlier sign-in's token changes nothing" "$(svc "select public.zella_google_profile_refused('$A', 'invalid_grant', '$SIA')")" "stale"
 check "the new connection stays connected" "$(q "select status from public.google_profile_connections where business_id = '$A'")" "connected"
@@ -698,16 +720,16 @@ A_SIG="public.zella_review_claim_fetch(integer)"; FMD5() { q "select md5(pg_get_
 ARC=$(q "select definition_md5 from public.zella_function_archive where migration = 'zella_google_profile_sign_in' and signature = '$A_SIG'")
 q "update public.zella_function_archive set definition = definition || ' ' where migration = 'zella_google_profile_sign_in' and signature = '$A_SIG'" > /dev/null
 out=$(rollback $DB); has "a changed archive text is refused" "$out" "ROLLBACK_DRIFT"
-check "and nothing changes" "$(FMD5)" "575820b56bcda446b1b9729629a087f1"
+check "and nothing changes" "$(FMD5)" "da5aedc7d8d4c172d728f34123abfdc4"
 q "update public.zella_function_archive set definition = left(definition, length(definition) - 1) where migration = 'zella_google_profile_sign_in' and signature = '$A_SIG'" > /dev/null
 q "update public.zella_function_archive set definition = definition || ' ', definition_md5 = md5(definition || ' ') where migration = 'zella_google_profile_sign_in' and signature = '$A_SIG'" > /dev/null
 out=$(rollback $DB); has "an archive row of an original this version was not made from is refused" "$out" "ROLLBACK_DRIFT"
-check "and nothing changes" "$(FMD5)" "575820b56bcda446b1b9729629a087f1"
+check "and nothing changes" "$(FMD5)" "da5aedc7d8d4c172d728f34123abfdc4"
 q "update public.zella_function_archive set definition = left(definition, length(definition) - 1), definition_md5 = '$ARC' where migration = 'zella_google_profile_sign_in' and signature = '$A_SIG'" > /dev/null
 q "alter table public.zella_function_archive rename to zella_function_archive_held" > /dev/null
 q "create table public.zella_function_archive as select * from public.zella_function_archive_held where signature <> '$A_SIG'" > /dev/null
 out=$(rollback $DB); has "a missing archived original is refused" "$out" "ROLLBACK_ARCHIVE_MISSING"
-check "and nothing changes" "$(FMD5)" "575820b56bcda446b1b9729629a087f1"
+check "and nothing changes" "$(FMD5)" "da5aedc7d8d4c172d728f34123abfdc4"
 q "drop table public.zella_function_archive" > /dev/null; q "alter table public.zella_function_archive_held rename to zella_function_archive" > /dev/null
 # a missing archived original of a function changed since is refused too: neither this file's version nor an original it
 # was made from, never taken for "already back" (CodeAnt on #267)
