@@ -1,0 +1,7 @@
+# Fixture: rename declarations the order file must refuse before any database is made: malformed, of a table not kept,
+# of a column kept alone, a rename to the same name, and an unknown declaration
+zrrfx_krb_a      keeps: zrrkrx_t; rename: zrrkrx_t.a; a rollback never deletes data (DB-4)
+zrrfx_krb_b      keeps: zrrkrx_t; rename: zrrkrx_other.a -> b; a rollback never deletes data (DB-4)
+zrrfx_krb_c      keeps: zrrkrx_t.a; rename: zrrkrx_t.a -> b; a rollback never deletes data (DB-4)
+zrrfx_krb_d      keeps: zrrkrx_t; rename: zrrkrx_t.a -> a; a rollback never deletes data (DB-4)
+zrrfx_krb_e      keeps: zrrkrx_t; renames: zrrkrx_t.a -> b; a rollback never deletes data (DB-4)
