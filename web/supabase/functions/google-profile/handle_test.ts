@@ -81,6 +81,25 @@ Deno.test("start: a state for this person and business, then Google's address wi
   assertEquals(q.get("code_challenge"), await pkceChallenge(await pkceVerifier(SECRET, s.n)));
   assertEquals([s.b, s.u, s.k], [B, U, "gprofile"]);
 }));
+Deno.test("start: the signed state never outlives the database's sign-in state, across a second boundary", async () => {
+  // the database's state expires 300 seconds after it is issued, by the clock when it is issued; the signed state's exp
+  // must come from a time taken before that, never from a later clock reading rounded down (CodeAnt on #268). Here the
+  // clock reads x.999 when the state is issued and has passed x+1 when the answer comes back
+  const realNow = Date.now; let clock = 1_700_000_000_999, dbExpiry = 0;
+  Date.now = () => clock;
+  try {
+    await mock((c) => {
+      if (!c.url.endsWith("/rpc/zella_oauth_state_issue")) return null;
+      dbExpiry = clock / 1000 + JSON.parse(c.body).p_seconds; clock += 3; return j(true);
+    }, async () => {
+      const body = await (await post({ action: "start", business_id: B })).json();
+      const s = JSON.parse(atob(new URL(body.url).searchParams.get("state")!.split(".")[0].replace(/-/g, "+").replace(/_/g, "/")));
+      assert(dbExpiry > 0, "the state was issued");
+      assert(s.exp <= dbExpiry, `signed exp ${s.exp} is after the database's expiry ${dbExpiry}`);
+      assertEquals(s.exp, 1_700_000_000 + 300);
+    })();
+  } finally { Date.now = realNow; }
+});
 Deno.test("start: without the Google client set up, nothing starts", mock(() => null, async (calls) => {
   Deno.env.delete("GOOGLE_PROFILE_CLIENT_SECRET");
   try {
@@ -205,6 +224,23 @@ Deno.test("finish: signed in but Google's list failed: says the sign-in was save
     assertEquals([r.status, body.error, body.saved], [502, "google_list_unavailable", true]);
     assert(!calls.some((c) => c.url.endsWith("candidates_save")));
   }));
+// CodeAnt on #268 (677514a1): a success answer from Google that isn't a JSON object (cut off, an HTML page, an array, a
+// bare value) is a failed list, never an empty one: the list is not saved (it would wipe the saved candidates)
+for (const [label, where, bad] of [
+  ["the accounts page is not JSON", "mybusinessaccountmanagement", () => new Response("<html>oops</html>", { status: 200 })],
+  ["the accounts page is cut off", "mybusinessaccountmanagement", () => new Response('{"accounts": [', { status: 200 })],
+  ["the accounts page is an array", "mybusinessaccountmanagement", () => j([])],
+  ["a locations page is not JSON", "mybusinessbusinessinformation", () => new Response("", { status: 200 })],
+  ["a locations page is a bare value", "mybusinessbusinessinformation", () => j(null)],
+] as const) {
+  Deno.test(`finish: ${label}: says the sign-in was saved and the list was not, and saves no list`, mock(
+    (c) => c.url.includes(where) ? bad() : null, async (calls) => {
+      const r = await post({ action: "finish", code: "CODE", state: await state() });
+      const body = await r.json();
+      assertEquals([r.status, body.error, body.saved], [502, "google_list_unavailable", true]);
+      assert(!calls.some((c) => c.url.endsWith("candidates_save")));
+    }));
+}
 // CodeAnt on #271: the connection is saved before the list; when only the list's save fails, the answer says the
 // sign in was saved, so the page never says "nothing was changed"
 Deno.test("finish: signed in but the list couldn't be saved: says the sign-in was saved", mock(
@@ -212,6 +248,15 @@ Deno.test("finish: signed in but the list couldn't be saved: says the sign-in wa
     const r = await post({ action: "finish", code: "CODE", state: await state() });
     const body = await r.json();
     assertEquals([body.ok, body.saved], [false, true]);
+    assert(calls.some((c) => c.url.endsWith("connection_save")));
+  }));
+// CodeAnt nitpick on #268: a disconnect while the list was being read leaves no connection (the list's save answers
+// NOT_CONNECTED), so the answer never says the sign-in was saved
+Deno.test("finish: disconnected while the list was read: never says the sign-in was saved", mock(
+  (c) => c.url.endsWith("candidates_save") ? j({ message: "NOT_CONNECTED" }, 400) : null, async (calls) => {
+    const r = await post({ action: "finish", code: "CODE", state: await state() });
+    const body = await r.json();
+    assertEquals([r.status, body.ok, body.error, body.saved], [400, false, "not_connected", false]);
     assert(calls.some((c) => c.url.endsWith("connection_save")));
   }));
 Deno.test("finish: no profiles on that Google account is an empty list, not an error", mock(

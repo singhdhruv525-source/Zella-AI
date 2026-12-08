@@ -1,7 +1,7 @@
 -- Undoes sql/zella_google_profile_sign_in.sql exactly. Run with sql/rollback/run.sh, with the owner's approval.
 --   * Refuses (REVIEWS_LIVE) while reviews_live is on: the restored functions would read and post with Zella Voice's
---     old shared Google login. Turn it off first. The switch's row and the connections table are locked to commit first,
---     so the switch can't be turned on, nor a connection saved, while it runs.
+--     old shared Google login. Turn it off first. The settings table (against writes) and the connections table are
+--     locked to commit first, so the switch can't be turned on or inserted, nor a connection saved, while it runs.
 --   * Each changed function goes back to its archived original, byte for byte: zella_oauth_state_issue (production's or
 --     the mailbox file's version, whichever it was), zella_review_claim_fetch, _claim_posts, _work_waiting,
 --     zella_reviews_list, zella_review_decide, zella_review_ingest, zella_review_source_save (and its grant to signed-in
@@ -9,7 +9,8 @@
 --     file's version nor the original, for example when another migration changed it since: roll that one back first.
 --   * oauth_states: Google profile sign-ins (short lived, never customer data) are deleted and the provider check is
 --     put back exactly as it was.
---   * The new functions are dropped (zella_review_ingest_for among them).
+--   * The new functions are dropped (zella_review_ingest_for among them), with the trigger that removes a deleted
+--     connection's Vault token.
 --   * Data: when nobody ever connected Google (no google_profile_connections row), every new table, column, constraint,
 --     index and the google_reply_wait_days setting are removed, so the schema is production's again. Once anyone
 --     connected, the connections (and their Vault secrets), the links' new columns and the reviews' locations are kept
@@ -23,15 +24,20 @@ do $$ begin
   end if;
 end $$;
 select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
+-- then each lock it needs on production's tables is waited for at most 2 seconds: held elsewhere, the file stops with
+-- nothing changed and is run again, never a queue of the app's reads behind its waiting lock (reviewer P3 on #267)
+set local lock_timeout = '2s';
 
 do $rb$
 declare r record; d text; v_orig text; v_md5 text; v_def jsonb; v_used boolean := false; v_have boolean;
 begin
-  -- held to commit (CodeAnt on #267): the switch's row, so reviews_live can't be turned on between this check and the
-  -- commit (a switch being turned on finishes first, and is then seen); and the connections table, so no sign-in saves a
+  -- held to commit (CodeAnt on #267): the settings table against writes (a row lock would lock nothing while
+  -- reviews_live has no row, and an insert of it on would then commit after this check), so reviews_live can't be
+  -- turned on or inserted between this check and the commit (a write in progress finishes first, and is then seen;
+  -- reads go on); and the connections table, so no sign-in saves a
   -- connection after "nobody connected" is decided below and has it dropped with its Vault token left behind (one
   -- saving now finishes first and is seen; a later one waits, then fails with the dropped table, its Vault secret undone)
-  perform 1 from public.platform_settings where key = 'reviews_live' for update;
+  lock table public.platform_settings in share row exclusive mode;
   if to_regclass('public.google_profile_connections') is not null then
     execute 'lock table public.google_profile_connections in share row exclusive mode';
   end if;
@@ -108,7 +114,11 @@ begin
     comment on table public.oauth_states is 'Calendar sign ins started by calendar-connect: single use, short lived, server only';
   end if;
 
-  -- the new functions
+  -- the new functions (and the trigger that removes a deleted connection's Vault token)
+  if to_regclass('public.google_profile_connections') is not null then
+    execute 'drop trigger if exists zella_google_profile_connection_gone on public.google_profile_connections';
+  end if;
+  drop function if exists public.zella_google_profile_connection_gone();
   drop function if exists public.zella_google_profile_can_connect(uuid), public.zella_google_profile_connection_save(uuid, uuid, text, text, text, text, text),
     public.zella_google_profile_candidates(uuid), public.zella_google_profile_candidates_save(uuid, uuid, jsonb, text), public.zella_google_profile_link(uuid),
     public.zella_google_profile_disconnect(uuid, uuid), public.zella_google_profile_revoke_result(uuid, boolean),

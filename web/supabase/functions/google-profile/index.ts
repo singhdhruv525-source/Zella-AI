@@ -73,14 +73,19 @@ async function db(base: string, key: string, auth: string, name: string, body: u
 const failed = (e: string) => json({ ok: false, error: e }, STATUS[e] ?? 400);
 
 // One Google call, only to an allowed address (D-90.4). { status: 0 } when it timed out or couldn't be reached.
-async function google(url: string, init: RequestInit): Promise<{ status: number; body: Record<string, unknown> }> {
+// object: whether the answer was a JSON object; body is {} when it wasn't (CodeAnt on #268: a caller that reads a list
+// from it must treat that as a failure, never as an empty list)
+async function google(url: string, init: RequestInit): Promise<{ status: number; body: Record<string, unknown>; object: boolean }> {
   if (!allowedGoogleUrl(url)) throw new Error("google address not allowed");
   try {
     const r = await fetch(url, { ...init, signal: AbortSignal.timeout(T) });
-    const b = await r.json().catch(() => ({}));
-    return { status: r.status, body: b && typeof b === "object" && !Array.isArray(b) ? b : {} };
-  } catch (error) { console.error("google", new URL(url).hostname, error instanceof Error ? error.name : "unknown"); return { status: 0, body: {} }; }
+    const b = await r.json().catch(() => null);
+    const object = !!b && typeof b === "object" && !Array.isArray(b);
+    return { status: r.status, body: object ? b : {}, object };
+  } catch (error) { console.error("google", new URL(url).hostname, error instanceof Error ? error.name : "unknown"); return { status: 0, body: {}, object: false }; }
 }
+// a page of a list: a success answer that is a JSON object (anything else is a failed read, not an empty page)
+const listPage = (p: { status: number; object: boolean }) => p.status >= 200 && p.status <= 299 && p.object;
 
 const client = () => ({ id: env("GOOGLE_PROFILE_CLIENT_ID"), secret: env("GOOGLE_PROFILE_CLIENT_SECRET") });
 const redirect = () => env("GOOGLE_PROFILE_REDIRECT_URL") || `${env("SUPABASE_URL")}/functions/v1/google-profile`;
@@ -92,7 +97,7 @@ const listLength = (body: unknown, key: string) => {
 };
 // The person's own accounts and each account's locations, with their own access token, every page (CodeAnt on #268) up
 // to MAX_ACCOUNTS accounts and MAX_LOCATIONS locations. complete: false when a limit, or a page token we won't follow,
-// left something out. null when Google failed.
+// left something out. null when Google failed, or answered a page with something that isn't a JSON object.
 async function listProfiles(accessToken: string): Promise<{ list: Candidate[]; complete: boolean } | null> {
   const headers = { Authorization: `Bearer ${accessToken}` };
   const accounts: ReturnType<typeof parseAccounts> = [];
@@ -106,7 +111,7 @@ async function listProfiles(accessToken: string): Promise<{ list: Candidate[]; c
   for (;;) {
     pages++;
     const a = await google(accountsUrl(token), { headers });
-    if (a.status < 200 || a.status > 299) return null;
+    if (!listPage(a)) return null;
     const got = parseAccounts(a.body), room = MAX_ACCOUNTS - accounts.length;
     if (Math.max(got.length, listLength(a.body, "accounts")) > room) complete = false;
     accounts.push(...got.slice(0, room));
@@ -125,7 +130,7 @@ async function listProfiles(accessToken: string): Promise<{ list: Candidate[]; c
       if (pages >= MAX_PAGES) { complete = false; break; }
       pages++;
       const l = await google(locationsUrl(acc.id, page), { headers });
-      if (l.status < 200 || l.status > 299) return null;
+      if (!listPage(l)) return null;
       const got = parseLocations(acc.id, acc.role, l.body);
       if (Math.max(got.length, listLength(l.body, "locations")) > MAX_LOCATIONS - out.length) complete = false;
       out.push(...got.slice(0, MAX_LOCATIONS - out.length));
@@ -191,9 +196,11 @@ export const handle = withCors(async (req: Request): Promise<Response> => {
     const c = client();
     if (!c.id || !c.secret) return json({ ok: false, error: "provider_not_configured" }, 503);
     const n = newNonce();
+    // read before the state is issued: the signed state's exp then never outlives the database's (CodeAnt on #268)
+    const started = Date.now() / 1000;
     const issued = await asServer("zella_oauth_state_issue", { p_nonce_hash: await nonceHash(n), p_user_id: who.id, p_business_id: biz, p_provider: STATE_PROVIDER, p_seconds: STATE_SECONDS });
     if (!issued.ok || issued.value !== true) return failed("try_again");
-    const state = await signProfileState(secret, { b: biz, u: who.id, n });
+    const state = await signProfileState(secret, { b: biz, u: who.id, n }, started);
     return json({ ok: true, url: authorizeUrl(c.id, redirect(), state, await pkceChallenge(await pkceVerifier(secret, n))) }, 200);
   }
 
@@ -224,8 +231,9 @@ export const handle = withCors(async (req: Request): Promise<Response> => {
     if (found === null) return json({ ok: false, error: "google_list_unavailable", saved: true }, 502);
     // with the Google account that fetched it: a late list from an earlier sign-in is refused (STALE_SIGN_IN)
     const list = await asServer("zella_google_profile_candidates_save", { p_user_id: s.u, p_business_id: s.b, p_items: found.list, p_google_subject: id.subject });
-    // the connection is already saved: say so, so the page never says nothing changed
-    if (!list.ok) return json({ ok: false, error: list.error, saved: true }, STATUS[list.error] ?? 400);
+    // the connection is already saved: say so, so the page never says nothing changed; unless a disconnect while the
+    // list was read removed it (not_connected), when it is not (CodeAnt nitpick on #268)
+    if (!list.ok) return json({ ok: false, error: list.error, saved: list.error !== "not_connected" }, STATUS[list.error] ?? 400);
     return json({ ok: true, business_id: s.b, candidates: list.value, complete: found.complete }, 200);
   }
 

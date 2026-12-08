@@ -29,11 +29,14 @@ PQ=("${PS[@]}" -d postgres)
 # Test database names claimed for the whole run, dropped only by the OIDs this run recorded: the shared name claim
 # (tests/lib/name_claim.sh, #740), which owns the EXIT trap
 . "$REPO/tests/lib/name_claim.sh"
-# every temporary file of this run is in one directory of its own, removed on every exit (CodeAnt nitpick on #267)
-TMPD=$(mktemp -d) || { echo "REFUSED: could not make a temporary directory"; exit 1; }
+# every temporary file of this run is in one directory of its own, removed on every exit (CodeAnt nitpick on #267). It
+# is made only once zclaim_init has installed the exit trap: a run refused before that leaves nothing behind (CodeAnt
+# nitpick on #267; tests/google_profile/harness_test.sh)
+TMPD=""
 tmpf() { mktemp "$TMPD/f.XXXXXX"; }
-zclaim_on_exit() { rm -rf "$TMPD"; }
+zclaim_on_exit() { [ -z "$TMPD" ] || rm -rf "$TMPD"; }
 zclaim_init "$DB" "$ZPG_TEMPLATE"
+TMPD=$(mktemp -d) || { echo "REFUSED: could not make a temporary directory"; exit 1; }
 fails=0; n=0; ok() { n=$((n + 1)); echo "PASS $*"; }; bad() { fails=$((fails + 1)); echo "FAIL $*"; }
 check() { if [ "$2" = "$3" ]; then ok "$1"; else bad "$1: wanted [$3], got [$2]"; fi; }
 has() { if [[ "$2" == *"$3"* ]]; then ok "$1"; else bad "$1: wanted [$3] in [$2]"; fi; }
@@ -79,6 +82,7 @@ blocked() { local until=$((SECONDS + 60)) n
     n=$(q "select pg_stat_clear_snapshot(); select count(*) from pg_locks l join pg_stat_activity a using (pid)
             where a.application_name = '$1' and a.datname = current_database() and not l.granted" | tail -1)
     [ "${n:-0}" -ge 1 ] && return 0
+    sleep 0.05   # a short pause between looks: not a psql session back to back for 60 seconds (CodeAnt nitpick on #267)
   done
   return 1; }
 # as blocked, but also ends (1) at once when the process given has already finished without waiting: a statement that
@@ -89,6 +93,7 @@ blocked_or_done() { local until=$((SECONDS + 60)) n
             where a.application_name = '$1' and a.datname = current_database() and not l.granted" | tail -1)
     [ "${n:-0}" -ge 1 ] && return 0
     kill -0 "$2" 2> /dev/null || return 1
+    sleep 0.05   # as in blocked
   done
   return 1; }
 # the worker's claims of replies: each comes with its own token, which only the claim's answer gives; cp claims, keeps
@@ -113,7 +118,7 @@ md5s() { "${PS[@]}" -d "$1" -c "select string_agg(regexp_replace(s, '^public\.',
   from unnest(array['public.zella_oauth_state_issue(text,uuid,uuid,text,integer)', 'public.zella_review_claim_fetch(integer)', 'public.zella_review_claim_posts(integer)',
    'public.zella_review_decide(uuid,text,text)', 'public.zella_review_ingest(uuid,integer,jsonb)', 'public.zella_review_source_save(uuid,text,text,boolean)',
    'public.zella_review_work_waiting()', 'public.zella_reviews_list(uuid,text)', 'public.zella_run_scheduled_job(text)', 'public.zella_run_schedule_group(text)']) s"; }
-NEW_FNS="zella_google_profile_can_connect zella_google_profile_owner_ok zella_google_profile_connection_save zella_google_profile_candidates_save
+NEW_FNS="zella_google_profile_connection_gone zella_google_profile_can_connect zella_google_profile_owner_ok zella_google_profile_connection_save zella_google_profile_candidates_save
 zella_google_profile_candidates zella_google_profile_link zella_google_profile_disconnect zella_google_profile_revoke_result
 zella_google_profile_credentials zella_google_profile_refused zella_google_profile_expire_waiting zella_google_profile_status
 zella_admin_google_profile_unlink zella_google_profile_mask_email zella_google_profile_usable zella_review_post_begin zella_google_profile_connect_check zella_review_post_release zella_review_post_result_for zella_review_ingest_for zella_review_post_not_sent zella_review_fetch_now zella_review_post_found_reply"
@@ -124,6 +129,12 @@ PROD_FP=$(fp $MM)
 check "the copy is production's version of every function this file changes" "$(md5s $MM)" "$PROD_MD5S"
 out=$(PGOPTIONS='-c default_transaction_isolation=repeatable\ read' "${PS[@]}" -d $MM -f "$F" 2>&1)
 has "the file runs only at read committed" "$out" "ISOLATION_REQUIRED"
+# a lock it needs held elsewhere stops the file after 2 seconds (lock_timeout, reviewer P3 on #267): never a long queue
+# behind it on production's tables. A second session holds oauth_states (whose check the file changes); nothing changes
+hold_start "lock table public.oauth_states in share mode"
+out=$(timeout 30 "${PS[@]}" -d $MM -f "$F" 2>&1); has "a lock held elsewhere stops the file (lock_timeout)" "$out" "lock timeout"
+hold_end rollback
+check "and nothing changes" "$(md5s $MM):$("${PS[@]}" -d $MM -c "select coalesce(to_regclass('public.google_profile_connections')::text, 'none')")" "$PROD_MD5S:none"
 # an archive row of this file that is already there but isn't the function's current version is refused at apply, never
 # kept by "on conflict do nothing" (backend review of #267, as #291)
 "${PS[@]}" -d $MM -c "insert into public.zella_function_archive (migration, signature, definition, definition_md5) values ('zella_google_profile_sign_in', 'public.zella_review_claim_fetch(integer)', 'stale', md5('stale'))" > /dev/null
@@ -914,18 +925,38 @@ check "the list says which Google reviews have an unknown origin" \
 q "delete from public.reviews where business_id = '$A' and external_id = 'gnull'" > /dev/null
 live false
 
+# deleting a business (the account deletion and business purge paths) cascades its connection row: its Vault refresh
+# token goes with it, never left behind with nothing naming it (CodeAnt on #267). A throwaway business with a test token
+G1=$(q "insert into public.businesses (name, industry_id) select 'Shop G', id from public.industries limit 1 returning id" | head -1)
+q "do \$\$ begin perform vault.create_secret('test-refresh-token-g1', 'google_profile_$G1', 'test');
+  insert into public.google_profile_connections (business_id, google_subject_hash, google_email, vault_secret_name, scopes, status, connected_by)
+  values ('$G1', encode(sha256(convert_to('sub-g1', 'UTF8')), 'hex'), 'owner.g1@example.com', 'google_profile_$G1', '$SCOPE', 'connected', '$OA'); end \$\$" > /dev/null
+check "the throwaway business has a connection and its Vault token" \
+  "$(q "select (select count(*) from public.google_profile_connections where business_id = '$G1') || ':' || (select count(*) from vault.secrets where name = 'google_profile_$G1')")" "1:1"
+q "delete from public.businesses where id = '$G1'" > /dev/null
+check "deleting the business removes its connection and its Vault token" \
+  "$(q "select (select count(*) from public.google_profile_connections where business_id = '$G1') || ':' || (select count(*) from vault.secrets where name = 'google_profile_$G1')")" "0:0"
+check "the other connections' Vault tokens are kept" \
+  "$(q "select count(*) from public.google_profile_connections c join vault.secrets s on s.name = c.vault_secret_name")" \
+  "$(q "select count(*) from public.google_profile_connections where vault_secret_name is not null")"
+
 # ------------------------------------------------------------------ grants and row security
 check "every new function is security definer with a fixed search_path" \
   "$(q "select count(*) from pg_proc where pronamespace = 'public'::regnamespace and proname = any (string_to_array('$(echo $NEW_FNS | tr ' ' ',')', ',')) and prosecdef and proconfig::text like '%search_path%'")" \
   "$(echo $NEW_FNS | wc -w)"
 check "anonymous callers can run none of them" \
   "$(q "select count(*) from pg_proc where pronamespace = 'public'::regnamespace and proname = any (string_to_array('$(echo $NEW_FNS | tr ' ' ',')', ',')) and has_function_privilege('anon', oid, 'execute')")" "0"
-check "signed-in people can run only the five page functions" \
+check "signed-in people can run only the six page functions" \
   "$(q "select string_agg(proname, ',' order by proname) from pg_proc where pronamespace = 'public'::regnamespace and proname = any (string_to_array('$(echo $NEW_FNS | tr ' ' ',')', ',')) and has_function_privilege('authenticated', oid, 'execute')")" \
   "zella_admin_google_profile_unlink,zella_google_profile_can_connect,zella_google_profile_candidates,zella_google_profile_connect_check,zella_google_profile_link,zella_google_profile_status"
 check "both new tables have row security on and no browser access" \
   "$(q "select string_agg(relname || ':' || relrowsecurity || ':' || has_table_privilege('authenticated', oid, 'select') || ':' || has_table_privilege('anon', oid, 'select'), ',' order by relname) from pg_class where relname in ('google_profile_connections', 'google_profile_candidates') and relnamespace = 'public'::regnamespace")" \
   "google_profile_candidates:true:false:false,google_profile_connections:true:false:false"
+check "and browser roles can't insert, update or delete in either (CodeAnt nitpick on #267)" \
+  "$(q "select string_agg(relname || ':' || has_table_privilege('authenticated', oid, 'insert') || has_table_privilege('authenticated', oid, 'update') || has_table_privilege('authenticated', oid, 'delete')
+     || ':' || has_table_privilege('anon', oid, 'insert') || has_table_privilege('anon', oid, 'update') || has_table_privilege('anon', oid, 'delete'), ',' order by relname)
+     from pg_class where relname in ('google_profile_connections', 'google_profile_candidates') and relnamespace = 'public'::regnamespace")" \
+  "google_profile_candidates:falsefalsefalse:falsefalsefalse,google_profile_connections:falsefalsefalse:falsefalsefalse"
 
 check "both new tables carry the two-step sign-in policy, like every table with row security" \
   "$(q "select string_agg(tablename || ':' || permissive || ':' || qual, ',' order by tablename) from pg_policies where policyname = 'zella_mfa_required' and tablename in ('google_profile_connections', 'google_profile_candidates')")" \
@@ -938,7 +969,12 @@ check "and it is in the daily group" "$(q "select (public.zella_run_schedule_gro
 # ------------------------------------------------------------------ rollback
 live true; out=$(rollback $DB); has "the rollback refuses while reviews_live is on" "$out" "REVIEWS_LIVE"
 check "and changes nothing" "$(q "select count(*) from pg_proc where proname = 'zella_google_profile_link'")" "1"
+# a lock it needs held elsewhere stops the rollback after 2 seconds (lock_timeout, reviewer P3 on #267), nothing changed
 live false
+hold_start "lock table public.platform_settings in share mode"
+out=$(timeout 30 "$REPO/sql/rollback/run.sh" "$RB" -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d $DB -q 2>&1); has "a lock held elsewhere stops the rollback (lock_timeout)" "$out" "lock timeout"
+hold_end rollback
+check "and changes nothing" "$(q "select count(*) from pg_proc where proname = 'zella_google_profile_link'")" "1"
 # reviews_live turned on while the rollback runs (CodeAnt on #267): the rollback locks the switch's row before it reads
 # it, so a switch being turned on finishes first and the rollback then refuses. Here the switch is held on, not yet
 # committed, in a second session until the rollback is seen waiting for its row, then committed
@@ -949,6 +985,18 @@ BGR=$!
 blocked_or_done $RAPP $BGR && W=1 || W=0
 hold_end commit; wait $BGR
 check "the rollback waits for reviews_live being turned on, then refuses" "$W:$(grep -c REVIEWS_LIVE "$OUTF")" "1:1"
+check "and changes nothing" "$(q "select count(*) from pg_proc where proname = 'zella_google_profile_link'")" "1"
+# the same when the switch has no row yet (CodeAnt on #267): a row lock locks nothing that isn't there, so the rollback
+# locks the settings table against writes instead. A second session inserts reviews_live on, not yet committed, until
+# the rollback is seen waiting, then commits: the rollback must wait for it and refuse
+q "delete from public.platform_settings where key = 'reviews_live'" > /dev/null
+hold_start "insert into public.platform_settings (key, value) values ('reviews_live', 'true'::jsonb)"
+RAPP="zgprof_rb_live_new_$R"; OUTF=$(tmpf)
+PGAPPNAME=$RAPP rollback $DB > "$OUTF" 2>&1 &
+BGR=$!
+blocked_or_done $RAPP $BGR && W=1 || W=0
+hold_end commit; wait $BGR
+check "with no reviews_live row, the rollback waits for one being inserted on, then refuses" "$W:$(grep -c REVIEWS_LIVE "$OUTF")" "1:1"
 check "and changes nothing" "$(q "select count(*) from pg_proc where proname = 'zella_google_profile_link'")" "1"
 live false
 # the archived originals are run only when they are exactly the version each current function was made from (rollback

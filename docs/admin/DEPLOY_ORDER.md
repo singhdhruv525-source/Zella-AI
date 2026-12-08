@@ -806,6 +806,20 @@ owner's approval (`NN-4`).
    rollbacks (both refuse with `ROLLBACK_DRIFT` while this file is applied). It runs the archived text only when it is
    exactly the paired original (`ROLLBACK_ARCHIVE_MISSING` when there is none). Callbacks merged meanwhile stay as
    they are.
+3. Then `sql/zella_emergency_callback_late_failure.sql` (owner decision D-108; at read committed, schema change lock).
+   It builds on step 1's `zella_create_callback` and production's `zella_calls_to_callbacks` and refuses any other
+   version (`VERSION_MISMATCH`). From then on an emergency call's one callback keeps its "EMERGENCY - " words and
+   urgency when the transfer failure is reported late, and a failed transfer no longer cancels a callback. An
+   emergency that gives another number keeps its own callback to that number in either order, and the shared writer
+   refuses a call of another business (`TENANT_MISMATCH`). When a callback lands on another live callback with the
+   same business, number, reason and customer, the words it brings in its note are added to that callback's note once;
+   past 1,000 characters the note loses its oldest words (marked "… "), never the newest.
+   Verify: `zella_calls_to_callbacks()` md5 `0c55bd05c3063df786fc7606814b6faa`, `zella_create_callback` md5
+   `0c1142fb262d5883b2b7545d9766ec3f` (from step 1's `b4101afb`), or `5f43e8e3122f1e88f58bd4f3d1d92bd4` (from
+   `2390e0c9`, contact window's).
+   Rollback: `sql/rollback/zella_emergency_callback_late_failure_rollback.sql`, **before** step 2 (step 2 refuses with
+   `ROLLBACK_DRIFT` while this file is applied); it runs the archived texts only when they are exactly the paired
+   originals (`ROLLBACK_ARCHIVE_MISSING` when one is missing). No callback row changes either way.
 
 ## Invitation resend authorization (pull request #239)
 
@@ -1961,9 +1975,13 @@ turned on only by the owner, one business first. Each step needs the owner's app
    The old Review Replies workflow's `zella_review_ingest` then records nothing (`claim_required`); the n8n pull request
    switches it to `zella_review_ingest_for`, which names the fetch claim. `reviews_live` is off, so nothing is fetched meanwhile.
 3. Rollback if needed: `sql/rollback/zella_google_profile_sign_in_rollback.sql` (refuses while `reviews_live` is on or
-   if a function changed since; keeps connections and links once anyone connected). It locks the `reviews_live` row and
-   the connections table first, so neither can change under it: turning `reviews_live` on, or a sign-in saving its
-   connection, waits for it (CodeAnt on #267). An owner alert for an old link that failed at the apply is sent again by
+   if a function changed since; keeps connections and links once anyone connected). It locks `platform_settings`
+   against writes (reads go on; a row lock would lock nothing while `reviews_live` has no row) and the connections
+   table first, so neither can change under it: turning `reviews_live` on or inserting it, or a sign-in saving its
+   connection, waits for it (CodeAnt on #267). A connection deleted with its business (account deletion, business
+   purge) takes its Vault refresh token with it (trigger `zella_google_profile_connection_gone`; the rollback drops it).
+   The file and its rollback wait at most 2 seconds for each lock they need (`lock_timeout`, after the schema change
+   lock): a lock held elsewhere stops them with nothing changed; run them again once it is gone. An owner alert for an old link that failed at the apply is sent again by
    a re-run of the file (its audit row says `owner_told`).
 4. Edge function `google-profile` (PR 2), after step 2. Owner-only live steps first, never done by an agent (`NN-3`):
    the Google Cloud OAuth client for this feature (its own client), with the exact redirect URI

@@ -38,12 +38,19 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 // k: "gprofile" marks this kind of sign-in, so a calendar or mailbox state can never finish it, nor the other way round
 export type ProfileState = { k: "gprofile"; b: string; u: string; n: string; exp: number };
+// a state this function signs is under 350 characters; a longer one is refused before its signature is computed (CodeAnt
+// nitpick on #268)
+export const MAX_STATE_LENGTH = 512;
+// now: when the sign-in started, read BEFORE the database's state is issued (index.ts), so exp, rounded down, is never
+// later than the database's expiry, which is counted from the issue (CodeAnt on #268)
 export async function signProfileState(secret: string, s: { b: string; u: string; n: string }, now = Date.now() / 1000): Promise<string> {
   const body = b64url(enc.encode(JSON.stringify({ k: "gprofile", b: s.b, u: s.u, n: s.n, exp: Math.floor(now) + STATE_SECONDS })));
   return `${body}.${await hmac(secret, body)}`;
 }
 export async function verifyProfileState(secret: string, token: string, now = Date.now() / 1000): Promise<ProfileState | null> {
-  const [body, sig, extra] = String(token ?? "").split(".");
+  const t = String(token ?? "");
+  if (t.length > MAX_STATE_LENGTH) return null;
+  const [body, sig, extra] = t.split(".");
   if (!body || !sig || extra !== undefined || !same(sig, await hmac(secret, body))) return null;
   try {
     const s = JSON.parse(new TextDecoder().decode(fromB64url(body)));
