@@ -987,8 +987,9 @@ turns the stop on.
    changes nothing, so run it again when calls are quiet; the rollback does the same. It replaces `zella_call_gate` and `zella_assistant_for_call`
    from production's `sql/zella_call_limits.sql` versions only (`VERSION_MISMATCH` otherwise) and comes before
    `sql/zella_money_dates.sql` (see the billing chain notes). No edge function deploy is needed: voice-rules already
-   dials `forward_number` and plays the closed message. Verify: `select public.zella_call_gate(<business>) ->>
-   'payment_stopped';` answers.
+   dials `forward_number` and plays the closed message. Forwarding and closing happen only while `payment_stop_live` is
+   on; with it off (as applied), calls carry on unchanged and are only counted as a dry run. Verify: `select
+   public.zella_call_gate(<business>) ->> 'payment_stopped';` answers.
 4. `sql/zella_payment_stop_automations.sql` (R12d), after step 1, `sql/zella_live_switches.sql` and
    `sql/zella_platform_approvers.sql`. It changes `zella_message_only` (live switches' version) and, by one exact text
    each, the switch controls `zella_live_switch_ask_stop` and `zella_live_switch_request_on` (approvers' versions, so
@@ -1020,7 +1021,10 @@ turns the stop on.
 Rollback, newest part first; `sql/rollback/zella_payment_stop_rollback.sql` last (it refuses with `ROLLBACK_IN_USE` while a
 later part still asks the check). Every part's rollback refuses while the switch is on (`ROLLBACK_SWITCH_ON`) or a
 request to turn it on waits (`ROLLBACK_REQUEST_WAITING`), under the switch's own lock: an owner turns the switch off
-first. R12a's keeps `payment_stop_events` when it has rows.
+first. R12a's keeps `payment_stop_events` when it has rows. R12d's and the sends file's rollbacks refuse
+`ROLLBACK_ARCHIVE_MISSING` when an archived original (or `zella_function_archive` itself) is missing while the file's
+version is installed, and `ROLLBACK_DRIFT` when an archived copy was changed; both files refuse `VERSION_MISMATCH` on
+an archive row that doesn't match, so the rollback can always put the original back.
 
 ## Undoing a security rule needs an owner's approval (owner decision D-119, 5 Dec 2026)
 

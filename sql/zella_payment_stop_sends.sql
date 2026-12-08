@@ -39,6 +39,36 @@ do $$ begin   -- read committed only: a statement after the lock below sees what
   end if;
 end $$;
 select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
+-- backend review of #682 (P3): an archive row already there is checked, never skipped with "on conflict do nothing" (as
+-- #267 and #291 do). The live version is archived only when no row is there, or the row is exactly it (its stored md5 and
+-- the md5 of its text both the live version's); this file's version installed is accepted only with its whole archived
+-- original, so the rollback can always put it back. Otherwise VERSION_MISMATCH and nothing changes. Answers 'mine'
+-- (this file's version), 'live' (archived) or 'other' (the caller refuses). Session only (pg_temp), dropped before commit.
+create function pg_temp.zpss_archive(p_sig text, p_from text, p_to text) returns text
+language plpgsql as $fn$
+declare v_def text; v_cur text; a_txt text; a_md5 text; v_have boolean;
+begin
+  v_def := pg_get_functiondef(p_sig::regprocedure); v_cur := md5(v_def);
+  select md5(definition), definition_md5 into a_txt, a_md5 from public.zella_function_archive
+   where migration = 'zella_payment_stop_sends' and signature = p_sig;
+  v_have := found;
+  if v_cur = p_to then
+    if not v_have or a_txt is distinct from p_from or a_md5 is distinct from p_from then
+      raise exception 'VERSION_MISMATCH: % is this file''s version, but its archived original is missing or not the version it was made from (stored md5 %, text md5 %), so the rollback could not put it back. Ask the owner before changing the archive row (migration zella_payment_stop_sends)', p_sig, a_md5, a_txt;
+    end if;
+    return 'mine';
+  elsif v_cur = p_from then
+    if v_have and (a_txt is distinct from v_cur or a_md5 is distinct from v_cur) then
+      raise exception 'VERSION_MISMATCH: an archive row of % is already there and is not its live version (stored md5 %, text md5 %). Ask the owner before clearing it (migration zella_payment_stop_sends)', p_sig, a_md5, a_txt;
+    end if;
+    if not v_have then
+      insert into public.zella_function_archive (migration, signature, definition, definition_md5)
+      values ('zella_payment_stop_sends', p_sig, v_def, v_cur);
+    end if;
+    return 'live';
+  end if;
+  return 'other';
+end $fn$;
 do $x$
 declare d text; c jsonb; v_new text;
   -- each function: [the live version this file was written for, this file's]
@@ -84,7 +114,7 @@ $o$,
   -- zella_payment_stop_sends (D-209 (d)): never told "queued" for something that will not go while stopped (NN-11)
   if coalesce((public.zella_payment_stop_note(p_business_id, 'writes') ->> 'enforced')::boolean, false) then raise exception 'PAYMENT_REQUIRED'; end if;
 $n$));
-  v_sig text; v_from text; v_to text; v_def text;
+  v_sig text; v_from text; v_to text;
 begin
   if to_regclass('public.zella_function_archive') is null or to_regprocedure('public.zella_payment_stop_note(uuid,text)') is null
      or to_regprocedure('public.zella_payment_stop(uuid)') is null then
@@ -93,12 +123,8 @@ begin
   -- every function first: the live version (archived once) or this file's, else nothing changes
   for v_sig, v_from, v_to in select distinct x ->> 'sig', x ->> 'from', x ->> 'to' from jsonb_array_elements(changes) x loop
     if to_regprocedure(v_sig) is null then raise exception 'VERSION_MISMATCH: % is missing', v_sig; end if;
-    v_def := pg_get_functiondef(v_sig::regprocedure);
-    if md5(v_def) = v_from then
-      insert into public.zella_function_archive (migration, signature, definition, definition_md5)
-      values ('zella_payment_stop_sends', v_sig, v_def, md5(v_def)) on conflict (migration, signature) do nothing;
-    elsif md5(v_def) <> v_to then
-      raise exception 'VERSION_MISMATCH: % is not the version this file was written for (%)', v_sig, md5(v_def);
+    if pg_temp.zpss_archive(v_sig, v_from, v_to) = 'other' then
+      raise exception 'VERSION_MISMATCH: % is not the version this file was written for (%)', v_sig, md5(pg_get_functiondef(v_sig::regprocedure));
     end if;
   end loop;
   -- then each exact text change, on the live version only (a repeat finds this file's version and changes nothing)
@@ -117,4 +143,5 @@ begin
     end if;
   end loop;
 end $x$;
+drop function pg_temp.zpss_archive(text, text, text);
 commit;

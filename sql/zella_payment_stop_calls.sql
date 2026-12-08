@@ -10,15 +10,15 @@
 -- counted in payment_stop_events (area calls, a dry run) and the gate reports what it would do (payment_would).
 -- Replaced (each archived first; production's version from sql/zella_call_limits.sql, or this file's, else
 -- VERSION_MISMATCH and nothing changes, DB-3):
---   zella_call_gate(business)   adds payment_stopped, payment_enforced and payment_would; a payment stop decides
---                               forward or closed (reason payment_stopped, or no_number_to_forward_to). The number is
+--   zella_call_gate(business)   adds payment_stopped, payment_enforced and payment_would; while payment_stop_live is on,
+--                               a payment stop decides forward or closed (reason payment_stopped, or no_number_to_forward_to). The number is
 --                               the same as today: the receptionist's fallback number, E.164, never a line that rings
 --                               back into Zella Voice. Still STABLE: it only reads.
---   zella_assistant_for_call    records each call to a stopped business (zella_payment_stop_note, calls); a payment stop
---                               answers forward (forward_number) or closed (reason payment_stopped), records the call as
+--   zella_assistant_for_call    records each call to a stopped business (zella_payment_stop_note, calls); only while
+--                               payment_stop_live is on, a payment stop answers forward (forward_number) or closed (reason payment_stopped), records the call as
 --                               forwarded_payment or closed_payment, raises the alert when closed, and never sends the
---                               minutes reminder or the allowance alert (they would be untrue, NN-11). Everything else
---                               is unchanged.
+--                               minutes reminder or the allowance alert (they would be untrue, NN-11). With the switch
+--                               off the call carries on unchanged. Everything else is unchanged.
 --   assistant_deliveries outcome check: adds forwarded_payment and closed_payment (expand only).
 -- Apply order (engineering order from the main session, 5 Dec 2026): this file is applied before
 -- sql/zella_money_dates.sql, which also replaces zella_call_gate. That file is blocked and must be rebuilt anyway; when it

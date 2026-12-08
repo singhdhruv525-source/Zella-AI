@@ -10,7 +10,10 @@
 # R12a's rollback refuses while it's used; rollback restores live switches' version exactly (language, volatility,
 # grants), twice; applies again; drift refused both ways. The live switch controls (CodeAnt on #682): a business paused
 # only by the payment stop can't be asked back to full service (ALREADY_ON) and can still be asked into message only, not
-# counted; both controls archived, restored exactly, an archived copy changed or missing refused, drift refused both ways.
+# counted; both controls archived, restored exactly, an archived copy changed (ROLLBACK_DRIFT) or missing
+# (ROLLBACK_ARCHIVE_MISSING, also with zella_function_archive itself gone) refused, drift refused both ways. The apply
+# checks an archive row already there (backend review of #682, P3): one that isn't the live version, or this file's
+# version installed without its whole archived original, is refused VERSION_MISMATCH, changing nothing.
 # Isolated server only (tests/lib/aiphone_fixtures.sh); never production (QA-1). No provider is called. Made up data only.
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}
@@ -284,12 +287,30 @@ switch false
   && [ "$(q "select to_regprocedure('public.zella_payment_stop_state(uuid)') is null")" = t ] && [ "$(ctl)" = "$CTL0" ] && [ "$(ARC)" = 0 ] \
   && ok "rollback restores live switches' version exactly (stable, server only) and the two switch controls exactly, and drops the state read" || bad "rb $(mo) $(ctl)"
 "${P[@]}" -f "$RB" > /dev/null 2>&1 && [ "$(mo)" = "$LS" ] && ok "rollback twice" || bad "rb twice"
+# backend review of #682 (P3): the apply checks an archive row already there, never "on conflict do nothing": a row that
+# is not the live version it would archive (its text changed, stored md5 kept) is refused, changing nothing, so the
+# rollback could never run a text the file didn't archive (as #267 and #291 do)
+q "insert into public.zella_function_archive (migration, signature, definition, definition_md5)
+   select 'zella_payment_stop_automations', 'public.zella_message_only(uuid)', replace(pg_get_functiondef('public.zella_message_only(uuid)'::regprocedure), 'AS \$function\$', 'AS \$function\$ '), '$LS'" > /dev/null
+[[ "$("${P[@]}" -f "$F" 2>&1)" == *VERSION_MISMATCH*archive* ]] && [ "$(mo)" = "$LS" ] && [ "$(ctl)" = "$CTL0" ] && [ "$(ARC)" = 1 ] \
+  && [ "$(q "select to_regprocedure('public.zella_payment_stop_state(uuid)') is null")" = t ] \
+  && ok "apply refuses an archive row of zella_message_only that is not its live version, changing nothing" || bad "apply stray archive: $(mo) $(ARC)"
+q "delete from public.zella_function_archive where migration = 'zella_payment_stop_automations'" > /dev/null
+q "insert into public.zella_function_archive (migration, signature, definition, definition_md5)
+   select 'zella_payment_stop_automations', 'public.zella_live_switch_ask_stop(uuid,text,uuid,text)', pg_get_functiondef('public.zella_live_switch_ask_stop(uuid,text,uuid,text)'::regprocedure), 'f00f00f00f00f00f00f00f00f00f00f0'" > /dev/null
+[[ "$("${P[@]}" -f "$F" 2>&1)" == *VERSION_MISMATCH*archive* ]] && [ "$(mo)" = "$LS" ] && [ "$(ctl)" = "$CTL0" ] && [ "$(ARC)" = 1 ] \
+  && ok "apply refuses an archive row of a switch control whose stored md5 is not its live version, changing nothing" || bad "apply stray control archive: $(ctl) $(ARC)"
+q "delete from public.zella_function_archive where migration = 'zella_payment_stop_automations'" > /dev/null
 "${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(mo)" = "$M1" ] && ok "applies again" || bad "reapply"
 # CodeAnt on #682 (P2): the archived zella_message_only missing while this file's version is installed: the rollback
 # refuses, changing nothing (it never drops the state read and leaves R12d's message_only behind)
 q "update public.zella_function_archive set migration = 'zpl2_hidden' where migration = 'zella_payment_stop_automations'" > /dev/null
-[[ "$("${P[@]}" -f "$RB" 2>&1)" == *ROLLBACK_DRIFT*archived* ]] && [ "$(mo)" = "$M1" ] && [ "$(q "select to_regprocedure('public.zella_payment_stop_state(uuid)') is not null")" = t ] \
-  && ok "rollback refuses when the archived zella_message_only is missing, changing nothing" || bad "rb archive missing: $(mo)"
+[[ "$("${P[@]}" -f "$RB" 2>&1)" == *ROLLBACK_ARCHIVE_MISSING*archived* ]] && [ "$(mo)" = "$M1" ] && [ "$(q "select to_regprocedure('public.zella_payment_stop_state(uuid)') is not null")" = t ] \
+  && ok "rollback refuses ROLLBACK_ARCHIVE_MISSING when the archived zella_message_only is missing, changing nothing" || bad "rb archive missing: $(mo)"
+# backend review of #682 (P3): a re-run of the file with its archived originals gone refuses too (the rollback could not
+# put them back), changing nothing
+[[ "$("${P[@]}" -f "$F" 2>&1)" == *VERSION_MISMATCH*archive* ]] && [ "$(mo)" = "$M1" ] && [ "$(ctl)" = "$CTL1" ] && [ "$(ARC)" = 0 ] \
+  && ok "apply again refuses while this file's version is installed and its archived original is missing, changing nothing" || bad "reapply archive missing: $(ARC)"
 q "update public.zella_function_archive set migration = 'zella_payment_stop_automations' where migration = 'zpl2_hidden'" > /dev/null
 # the archive pair check: an archived switch control runs only when its stored md5 and the md5 of its definition are
 # both the version this file was written for; a changed definition (its stored md5 kept), or one missing while this
@@ -297,11 +318,20 @@ q "update public.zella_function_archive set migration = 'zella_payment_stop_auto
 q "update public.zella_function_archive set definition = replace(definition, 'begin', 'begin  ') where migration = 'zella_payment_stop_automations' and signature = 'public.zella_live_switch_request_on(uuid,text,uuid,text)'" > /dev/null
 [[ "$("${P[@]}" -f "$RB" 2>&1)" == *ROLLBACK_DRIFT*archived* ]] && [ "$(mo)" = "$M1" ] && [ "$(ctl)" = "$CTL1" ] && [ "$(ARC)" = 3 ] \
   && ok "rollback refuses a changed archived switch control (stored md5 kept), changing nothing" || bad "rb archive changed: $(mo) $(ctl) $(ARC)"
+[[ "$("${P[@]}" -f "$F" 2>&1)" == *VERSION_MISMATCH*archive* ]] && [ "$(mo)" = "$M1" ] && [ "$(ctl)" = "$CTL1" ] && [ "$(ARC)" = 3 ] \
+  && ok "apply again refuses a changed archived switch control, changing nothing" || bad "reapply archive changed: $(ARC)"
 q "update public.zella_function_archive set definition = replace(definition, 'begin  ', 'begin') where migration = 'zella_payment_stop_automations' and signature = 'public.zella_live_switch_request_on(uuid,text,uuid,text)'" > /dev/null
 q "update public.zella_function_archive set migration = 'zpl2_hidden' where migration = 'zella_payment_stop_automations' and signature = 'public.zella_live_switch_ask_stop(uuid,text,uuid,text)'" > /dev/null
-[[ "$("${P[@]}" -f "$RB" 2>&1)" == *ROLLBACK_DRIFT*archived* ]] && [ "$(mo)" = "$M1" ] && [ "$(ctl)" = "$CTL1" ] \
-  && ok "rollback refuses a missing archived switch control, changing nothing" || bad "rb control missing: $(mo) $(ctl)"
+[[ "$("${P[@]}" -f "$RB" 2>&1)" == *ROLLBACK_ARCHIVE_MISSING*archived* ]] && [ "$(mo)" = "$M1" ] && [ "$(ctl)" = "$CTL1" ] \
+  && ok "rollback refuses ROLLBACK_ARCHIVE_MISSING for a missing archived switch control, changing nothing" || bad "rb control missing: $(mo) $(ctl)"
 q "update public.zella_function_archive set migration = 'zella_payment_stop_automations' where migration = 'zpl2_hidden'" > /dev/null
+# the archive table itself gone while this file's versions are installed: ROLLBACK_ARCHIVE_MISSING, changing nothing
+q "alter table public.zella_function_archive rename to zella_function_archive_zph12" > /dev/null
+[[ "$("${P[@]}" -f "$RB" 2>&1)" == *ROLLBACK_ARCHIVE_MISSING* ]] && [ "$(mo)" = "$M1" ] && [ "$(ctl)" = "$CTL1" ] \
+  && [ "$(q "select to_regprocedure('public.zella_payment_stop_state(uuid)') is not null")" = t ] \
+  && ok "rollback refuses ROLLBACK_ARCHIVE_MISSING when zella_function_archive itself is missing, changing nothing" || bad "rb archive table missing: $(mo)"
+q "alter table public.zella_function_archive_zph12 rename to zella_function_archive" > /dev/null
+[ "$(ARC)" = 3 ] && "${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(mo)" = "$M1" ] && [ "$(ctl)" = "$CTL1" ] && ok "with its archive whole again, apply again changes nothing" || bad "reapply whole: $(ARC)"
 q "do \$\$ begin execute replace(pg_get_functiondef('public.zella_live_switch_ask_stop(uuid,text,uuid,text)'::regprocedure), 'begin', 'begin  '); end \$\$" > /dev/null
 [[ "$("${P[@]}" -f "$RB" 2>&1)" == *ROLLBACK_DRIFT* ]] && [ "$(mo)" = "$M1" ] && [ "$(ARC)" = 3 ] && ok "rollback refuses a changed switch control, changing nothing" || bad "rb control drift: $(mo) $(ARC)"
 [[ "$("${P[@]}" -f "$F" 2>&1)" == *VERSION_MISMATCH* ]] && ok "apply refuses a changed switch control" || bad "apply control drift"

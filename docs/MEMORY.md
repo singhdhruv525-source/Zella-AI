@@ -769,8 +769,9 @@ most often needed:
 - **R12c (5 Dec 2026; built, not applied; its `assistant_deliveries` check change and its rollback's wait 2 seconds at
   most, `lock_timeout`, `AI-12`, CodeAnt on #679: every call writes that table, so an ALTER queued behind a call would
   hold up every call after it):** `sql/zella_payment_stop_calls.sql` changes `zella_call_gate` and
-  `zella_assistant_for_call`: a stopped business's calls are forwarded to its own fallback number (D-76), else closed
-  with the urgent alert `payment_stop_no_number` (D-126). Applied before `sql/zella_money_dates.sql`, whose rebuild must
+  `zella_assistant_for_call`: while `payment_stop_live` is on, a stopped business's calls are forwarded to its own
+  fallback number (D-76), else closed with the urgent alert `payment_stop_no_number` (D-126); with it off, calls carry on
+  unchanged and are only counted as a dry run. Applied before `sql/zella_money_dates.sql`, whose rebuild must
   accept R12c's gate (engineering order from the main session, not an owner decision).
 - **R12d (5 Dec 2026; built, not applied):** option C (main session, engineering): `zella_message_only` also says yes
   during an enforced payment stop, so the five message only functions pause automations; skips read `message_only`, and
@@ -779,6 +780,11 @@ most often needed:
   controls (`zella_live_switch_ask_stop`, `zella_live_switch_request_on`) ask the stored message only state, never the
   payment stop (CodeAnt on #682, 8 Dec 2026): a business paused only by the stop can't be "returned to full service"
   by an approval that changes nothing, and an admin can still put it in message only.
+  Archive rows (backend review of #682, 8 Dec 2026): R12d and the sends file check an archive row already there instead
+  of `on conflict do nothing` (the #267 and #291 pattern), so a re-run refuses `VERSION_MISMATCH` when a row isn't the
+  live version, or when this file's version is installed without its whole archived original. Their rollbacks report a
+  missing copy (or a missing `zella_function_archive`) as `ROLLBACK_ARCHIVE_MISSING` and a changed one as
+  `ROLLBACK_DRIFT`. Lesson: an archive insert that skips on conflict never proves the rollback can put the original back.
 - **R12e (5 Dec 2026; built, not applied):** the CRM banner (only while the stop is enforced), Pay now for owners only;
   admins read "An owner can pay on the Billing page" (main session, 5 Dec 2026: TEN-9, the pay page is the owner's; not
   a new decision). One urgent notification per active owner and admin per stop, from the job `zella_payment_stop_notify`
