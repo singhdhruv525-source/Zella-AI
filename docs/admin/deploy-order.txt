@@ -205,4 +205,7 @@ zella_preset_field_privacy
 zella_brand_name_full
 zella_offer_code_attempts   # #261 (SEC-12): needs only production's zella_offer_check_code and zella_offer_claim, which no pending file replaces
 zella_money_dates
-zella_checkout_never_sent   # D-121 (#604): needs only billing_checkouts and billing_outbox (applied); last, so its new holds table changes no earlier file's table checks
+zella_checkout_never_sent   # D-121 (#604): needs only billing_checkouts and billing_outbox (applied); after every file whose table checks its new holds table could change; each file after it checks only its own tables and functions
+# D-96 (#283): needs only production (zella_business_export's zella_export_rows, 4adac748); no pending file replaces
+# that function (zella_business_staff_notes changes zella_export_tables only)
+zella_export_no_model

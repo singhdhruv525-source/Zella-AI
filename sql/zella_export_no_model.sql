@@ -27,7 +27,8 @@
 -- VERSION_MISMATCH and nothing changes. Production's zella_export_rows is archived in zella_function_archive first.
 -- Read committed and the zella_schema_change lock before the check (docs/admin/DEPLOY_ORDER.md). While an export is running
 -- or is paused with copies it refuses (EXPORT_RUNNING: that export copied some tables under the old rule); a claim waits
--- for it. Safe to run twice.
+-- for it. While a ready export made by the old exporter can still be downloaded it refuses (EXPORT_READY). A re-run
+-- checks that the archive holds production's exporter, whole. Safe to run twice.
 -- No table, row or grant of an existing object changes.
 -- VERIFY: tests/export_no_model/run.sh; select md5(pg_get_functiondef('public.zella_export_rows(uuid,uuid,text,text,integer)'::regprocedure));
 -- ROLLBACK: sql/rollback/zella_export_no_model_rollback.sql (restores the archived exporter exactly, drops the new
@@ -64,18 +65,34 @@ begin
     values ('zella_export_no_model', 'public.zella_export_rows(uuid,uuid,text,text,integer)', d, md5(d))
     on conflict (migration, signature) do nothing;
   end if;
+  -- the archive must hold the paired original, whole (its stored md5 and the md5 of its text both production's
+  -- 4adac748), whether this run wrote it or a run before did (a re-run): otherwise the rollback could not put it back
+  if not exists (select 1 from public.zella_function_archive
+                  where migration = 'zella_export_no_model' and signature = 'public.zella_export_rows(uuid,uuid,text,text,integer)'
+                    and definition_md5 = '4adac74824a52691f0c50d87b4109dbb' and md5(definition) = '4adac74824a52691f0c50d87b4109dbb') then
+    raise exception 'VERSION_MISMATCH: the archived zella_export_rows is missing or is not production''s version; nothing changed';
+  end if;
 end $$;
 
 -- an export already running, or paused (out of time: back to approved with its progress), keeps the tables it copied
 -- under the old rule, and its next claim reads those copies, so none may hold copies while the rule changes: the table
 -- lock makes a claim wait for this file, and such an export stops it (EXPORT_RUNNING; DEPLOY_ORDER step 1). An
--- approved export that copied nothing yet doesn't (CodeAnt, PR #283).
+-- approved export that copied nothing yet doesn't (CodeAnt, PR #283). A ready export made by the old exporter can still
+-- be downloaded until its 7 days end (export_download checks only ready and expires_at), so while the exporter is still
+-- production's, a ready export not yet expired stops it too (EXPORT_READY): the file is applied once every such export
+-- has expired, and nothing made under the old rule can be downloaded after it (CodeAnt, PR #283). The links a download
+-- signs last no longer than its export. Once this file's exporter is in place, a ready export was made under the new
+-- rule, so a re-run doesn't wait for it.
 lock table public.business_export_jobs in share row exclusive mode;
 do $$ begin
   if exists (select 1 from public.business_export_jobs j where j.status = 'running'
                or (j.status = 'approved' and (j.progress <> '{}'::jsonb
                    or exists (select 1 from public.business_export_tables t where t.job_id = j.id)))) then
     raise exception 'EXPORT_RUNNING: an export is running or paused with copies taken under the old rule; apply this file once it has ended (nothing changed)';
+  end if;
+  if md5(pg_get_functiondef('public.zella_export_rows(uuid,uuid,text,text,integer)'::regprocedure)) = '4adac74824a52691f0c50d87b4109dbb'
+     and exists (select 1 from public.business_export_jobs j where j.status = 'ready' and j.expires_at > now()) then
+    raise exception 'EXPORT_READY: an export made under the old rule can still be downloaded; apply this file once it has expired (nothing changed)';
   end if;
 end $$;
 

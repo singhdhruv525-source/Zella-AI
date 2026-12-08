@@ -1574,7 +1574,10 @@ most often needed:
   `assistant_deliveries.problems` and `agent_config_versions.sync_error`; and for tables added later, any column named
   model, ai_model, ai_provider, `*_ai_model`, `*_ai_provider`, voice_model, stt_model, tts_model or with llm as a word
   (a business's own model column, such as car_model, stays). The stored rows don't change. The file refuses while an
-  export is running or paused with copies taken under the old rule (`EXPORT_RUNNING`).
+  export is running or paused with copies taken under the old rule (`EXPORT_RUNNING`), and while a ready export the old
+  exporter made can still be downloaded (`EXPORT_READY`; its 7 days end it), so no export made under the old rule can be
+  downloaded after the apply; the rollback refuses a running or paused export too, and runs the archived exporter only
+  when it is production's, whole (8 Dec 2026, CodeAnt).
   Still open for D-96 (not fixed here): members can read `agent_config_versions.sync_error` (the table) and, through
   `zella_assistant_delivery_status`, `assistant_deliveries.problems`; that text can quote the voice model setting when the
   receptionist can't be served. Closed by `sql/zella_receptionist_problem_privacy.sql` (D-107, pull request #291).
