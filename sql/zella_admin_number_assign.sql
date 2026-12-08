@@ -5,7 +5,7 @@
 -- nothing in the database stopped a direct write (the server key, a future action, a hand-written update) from moving a
 -- number to another business. Number moves (sql/zella_number_moves.sql, AA14: consent, the owner or the partner
 -- approves, a 24 hour hold) are the only way a number changes business.
---   1. zella_admin_number_assign(actor, business, e164, vapi id, label, number id, reason): server only (the edge
+--   1. zella_admin_number_assign(actor, business, e164, vapi id, label, number id, reason, ip, user agent): server only (the edge
 --      action number_assign, which checked the admin's session; the database checks the admin again: telephony.manage,
 --      NOT_ALLOWED). A new number is added active to the business (the plan limit and the open-release guard still
 --      apply: PHONE_NUMBER_LIMIT_REACHED, NUMBER_RELEASE_OPEN). With a number id, an edit of that number within its
@@ -18,7 +18,9 @@
 --      and seen (BUSINESS_CLOSED). Lock order: the business row, the number's lock, the number's row, the capacity lock.
 --      Audit telephony.number_assigned on that business (before and after, the reason) in the same transaction.
 --      Every text is trimmed only, never cut: a reason over 300 characters, a voice provider number ID over 100 or a
---      label over 60 is refused. Codes: NOT_ALLOWED, INVALID_NUMBER, NOT_FOUND, BUSINESS_CLOSED, REASON_TOO_LONG,
+--      label over 60 is refused, and so is a reason under 3 characters (REASON_REQUIRED). The audit row keeps the
+--      request's IP address and user agent, which the edge passes (p_ip, p_user_agent; an address that isn't one is left
+--      out). Codes: NOT_ALLOWED, INVALID_NUMBER, NOT_FOUND, BUSINESS_CLOSED, REASON_REQUIRED, REASON_TOO_LONG,
 --      PHONE_ID_TOO_LONG, LABEL_TOO_LONG, ALREADY_ASSIGNED,
 --      NUMBER_MOVE_REQUIRED, NUMBER_IN_USE, PHONE_ROUTING_ID_IMMUTABLE, and the triggers' codes. Answer { id, business_id, e164, status, before, after }.
 --   2. Trigger zella_number_move_guard (before update of business_id on business_phone_numbers): a number changes
@@ -55,7 +57,7 @@ select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
 do $$
 declare s text; t text;
   owned constant jsonb := '{
-    "public.zella_admin_number_assign(uuid,uuid,text,text,text,uuid,text)": "65a8282745138735a9dc1140ce9764f2",
+    "public.zella_admin_number_assign(uuid,uuid,text,text,text,uuid,text,text,text)": "d2187c806f8c79e51a662db5dbfdd860",
     "public.zella_number_move_guard_trg()": "016602efff006100429ab9107e01f585",
     "public.zella_number_capacity_lock_trg()": "d5267540c849e1f78d448016242c401a"
   }';
@@ -92,6 +94,19 @@ begin
       raise exception 'VERSION_MISMATCH: apply sql/zella_phone_routing_identity.sql and sql/zella_released_number_moves.sql first, and keep the assign guard of sql/zella_number_orders.sql as applied (the % trigger must be enabled and their version)', s;
     end if;
   end loop;
+  -- the plan limit itself is zella_phone_capacity_trg's (this file's capacity lock only makes two changes to one business
+  -- wait for each other, so both are counted): its function and trigger, enabled and exactly one of the known pairs,
+  -- production's (counts a number switched on) or sql/zella_plan_limits_closed.sql's (also a number moved in), on main or
+  -- as #288 rebuilds it (its own per-business lock added; the trigger the same), which deploy-order.txt applies before
+  -- this file; a missing, disabled or other version stops this file (CodeAnt on #607)
+  if not exists (select 1 from pg_trigger g where g.tgrelid = 'public.business_phone_numbers'::regclass and g.tgname = 'zella_phone_capacity_trg'
+                   and g.tgenabled = 'O' and to_regprocedure('public.zella_phone_capacity_trg()') is not null
+                   and (md5(pg_get_functiondef('public.zella_phone_capacity_trg()'::regprocedure)), md5(pg_get_triggerdef(g.oid))) in
+                       (('af9b2976f9d865cc43f84f71df349d81', '83d473033e7b686646d40eb5f6065854'),
+                        ('67edf31ddc3fba7f23bdd8e32aca42bd', 'dc124c3ee8d1faaefded91e2e6358cf0'),
+                        ('f68cdceb46e3e92ee5dbe2f63d95f133', 'dc124c3ee8d1faaefded91e2e6358cf0'))) then
+    raise exception 'VERSION_MISMATCH: the plan limit trigger zella_phone_capacity_trg must be enabled and production''s version or sql/zella_plan_limits_closed.sql''s';
+  end if;
   for s in select jsonb_object_keys(owned) loop
     if to_regprocedure(s) is not null and md5(pg_get_functiondef(to_regprocedure(s))) <> owned ->> s then
       raise exception 'VERSION_MISMATCH: a different % already exists', s;
@@ -153,15 +168,20 @@ create or replace trigger zella_number_move_guard before update of business_id o
   for each row execute function public.zella_number_move_guard_trg();
 
 create or replace function public.zella_admin_number_assign(p_actor uuid, p_business uuid, p_e164 text, p_vapi_id text, p_label text,
-                                                            p_number uuid, p_reason text)
+                                                            p_number uuid, p_reason text, p_ip text default null, p_user_agent text default null)
 returns jsonb language plpgsql security definer set search_path = public as $$
 declare v_e text; b public.businesses; n public.business_phone_numbers; a public.business_phone_numbers;
   v_reason text := nullif(btrim(coalesce(p_reason, '')), '');
   v_vapi text := nullif(btrim(coalesce(p_vapi_id, '')), ''); v_label text := nullif(btrim(coalesce(p_label, '')), '');
-  v_before jsonb; v_after jsonb;
+  v_before jsonb; v_after jsonb; v_ip inet;
 begin
   if p_actor is null or not coalesce(public.zella_actor_can(p_actor, 'telephony.manage'), false) then raise exception 'NOT_ALLOWED'; end if;
+  -- a reason of at least 3 characters, as the other privileged number actions ask (CodeAnt nitpick on #607)
+  if length(coalesce(v_reason, '')) < 3 then raise exception 'REASON_REQUIRED'; end if;
   if length(coalesce(v_reason, '')) > 300 then raise exception 'REASON_TOO_LONG'; end if;
+  -- the request's origin for the audit row, as the edge's own audit rows keep it (CodeAnt nitpick on #607): an address
+  -- that isn't one is left out, never refused
+  begin v_ip := nullif(btrim(coalesce(p_ip, '')), '')::inet; exception when others then v_ip := null; end;
   -- refused, never cut short: a cut voice ID would be a wrong ID (CodeAnt on #607)
   if length(coalesce(v_vapi, '')) > 100 then raise exception 'PHONE_ID_TOO_LONG'; end if;
   if length(coalesce(v_label, '')) > 60 then raise exception 'LABEL_TOO_LONG'; end if;
@@ -204,13 +224,14 @@ begin
   v_before := case when n.id is null then null else jsonb_build_object('e164', n.e164, 'vapi_phone_number_id', n.vapi_phone_number_id,
                 'label', n.label, 'status', n.status) end;
   v_after := jsonb_build_object('e164', a.e164, 'vapi_phone_number_id', a.vapi_phone_number_id, 'label', a.label, 'status', a.status);
-  insert into public.audit_logs (business_id, user_id, action, entity_type, entity_id, old_data, new_data)
-  values (p_business, p_actor, 'telephony.number_assigned', 'phone_number', a.id, v_before, v_after || jsonb_build_object('reason', v_reason));
+  insert into public.audit_logs (business_id, user_id, action, entity_type, entity_id, old_data, new_data, ip_address, user_agent)
+  values (p_business, p_actor, 'telephony.number_assigned', 'phone_number', a.id, v_before, v_after || jsonb_build_object('reason', v_reason),
+          v_ip, left(nullif(btrim(coalesce(p_user_agent, '')), ''), 300));
   return jsonb_build_object('id', a.id, 'business_id', a.business_id, 'e164', a.e164, 'status', a.status, 'before', v_before, 'after', v_after);
 end $$;
 
 revoke all on function public.zella_number_move_guard_trg(), public.zella_number_capacity_lock_trg() from public, anon, authenticated;
-revoke all on function public.zella_admin_number_assign(uuid, uuid, text, text, text, uuid, text) from public, anon, authenticated;
-grant execute on function public.zella_admin_number_assign(uuid, uuid, text, text, text, uuid, text) to service_role;
+revoke all on function public.zella_admin_number_assign(uuid, uuid, text, text, text, uuid, text, text, text) from public, anon, authenticated;
+grant execute on function public.zella_admin_number_assign(uuid, uuid, text, text, text, uuid, text, text, text) to service_role;
 
 commit;

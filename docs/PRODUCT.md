@@ -459,7 +459,7 @@ Each page needs a named permission, the same one the server checks for its data.
 only the pages they can use. Every admin action is written to the audit log.
 
 **The menu has ten sections** (admin dashboard review, 29 Nov 2026; `web/src/navigation/adminSections.js`): Overview;
-Businesses (Businesses, Verification); Industries (Industry configuration, Modules & features); Plans & offers (Plans
+Businesses (Businesses, Verification); Industries (Industry configuration, Modules & features); Plans and offers (Plans
 & subscriptions, Offers & promotions); AI and phone (one page, AI and phone, which replaced AI receptionists and Voice
 & numbers; their old addresses open its matching view); Messaging; Operations (Platform operations, Automations,
 Integrations); Support; Security (Security & abuse, Users & access, Audit logs); Settings. A section opens the first
@@ -642,7 +642,8 @@ them (wrapping across the groups), Home and End go to the ends, and Up and Down 
   includes 1 language. Move the business to a plan with Spanish first."), and with `businesses.manage` the main
   language, the other languages and the greeting, saved within the plan and audited (`receptionist.languages_changed`);
   the voice list below reloads after a save (built, not applied: `sql/zella_admin_languages.sql`). **Phone & integrations:** the numbers card with "Assign a number" for
-  `telephony.manage`, the fallback number as the card's last row ("Fallback number: Not set" when empty), and honest
+  `telephony.manage` (a reason of at least 3 characters, kept in the audit log with the request's IP address and user
+  agent; `sql/zella_admin_number_assign.sql`, built, not applied), the fallback number as the card's last row ("Fallback number: Not set" when empty), and honest
   wording for the connection records (UI-08). Its **Connections** card reads the one definition (§9.1 Connected,
   answering and live, `zella_business_connections`): business switched on, phone number, voice connection, AI receptionist, answering calls
   (last call answered), calendar, lead sources and connections needing attention, with Live or what is missing; email

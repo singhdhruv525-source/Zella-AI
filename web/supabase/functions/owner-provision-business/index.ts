@@ -3343,7 +3343,8 @@ if (import.meta.main) Deno.serve(withCors(async (req: Request) => {
       failed_events_list: () => failedEventsList(adminClient, fields),
     };
 
-    const extra = settingsHandlers(adminClient, fields, { userId: user.id, role, platformOwner: owner, aal, mfa: hasMfa },
+    const reqCtx = requestContext(req, user.id);   // the request's origin, for the database's own audit rows (number_assign)
+    const extra = settingsHandlers(adminClient, fields, { userId: user.id, role, platformOwner: owner, aal, mfa: hasMfa, ip: reqCtx.ip, userAgent: reqCtx.userAgent },
       { text, bool, obj, requireId, validTimezone, InputError, EMAIL_RE, UUID_RE,
         draftAges: (a: SupabaseClient, rows: { id: string; name: unknown; created_at: unknown; updated_at: unknown }[]) => draftAges(a, rows, Date.now(), { everyDraft: true }) });
     const onboarding = onboardingHandlers(adminClient, fields, user.id, {

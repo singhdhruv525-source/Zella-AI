@@ -15,7 +15,7 @@ select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
 do $$
 declare s text;
   owned constant jsonb := '{
-    "public.zella_admin_number_assign(uuid,uuid,text,text,text,uuid,text)": "65a8282745138735a9dc1140ce9764f2",
+    "public.zella_admin_number_assign(uuid,uuid,text,text,text,uuid,text,text,text)": "d2187c806f8c79e51a662db5dbfdd860",
     "public.zella_number_move_guard_trg()": "016602efff006100429ab9107e01f585",
     "public.zella_number_capacity_lock_trg()": "d5267540c849e1f78d448016242c401a"
   }';
@@ -43,7 +43,7 @@ end $$;
 set local lock_timeout = '2s';
 drop trigger if exists zella_number_move_guard on public.business_phone_numbers;
 drop trigger if exists zella_number_capacity_lock on public.business_phone_numbers;
-drop function if exists public.zella_admin_number_assign(uuid, uuid, text, text, text, uuid, text);
+drop function if exists public.zella_admin_number_assign(uuid, uuid, text, text, text, uuid, text, text, text);
 drop function if exists public.zella_number_move_guard_trg();
 drop function if exists public.zella_number_capacity_lock_trg();
 commit;

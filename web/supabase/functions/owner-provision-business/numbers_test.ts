@@ -30,7 +30,7 @@ Deno.test("number_assign asks the database, naming the admin it verified, and ne
   const d = db({ data: OK });
   const r = await run(d, { businessId: "business-a", e164: "+1 (512) 555-0201", vapiPhoneNumberId: "vapi-1", label: "Main", reason: "The business asked" });
   assertEquals(d.rpcs, [["zella_admin_number_assign", { p_actor: "signed-in-admin", p_business: "business-a", p_e164: "+15125550201",
-    p_vapi_id: "vapi-1", p_label: "Main", p_number: null, p_reason: "The business asked" }]]);
+    p_vapi_id: "vapi-1", p_label: "Main", p_number: null, p_reason: "The business asked", p_ip: null, p_user_agent: null }]]);
   assertEquals(d.tables, []);
   assertEquals([r.id, r.business_id], ["number-1", "business-a"]);
 });
@@ -39,6 +39,21 @@ Deno.test("an edit passes the number id; the database keeps it in its own busine
   const d = db({ data: OK });
   await run(d, { id: "number-1", businessId: "business-a", e164: "+15125550201", label: "Main" });
   assertEquals(d.rpcs[0][1].p_number, "number-1");
+});
+
+Deno.test("an id that isn't text is refused, never sent as a new number (CodeAnt on #607)", async () => {
+  for (const id of [42, { id: "number-1" }, ["number-1"], true]) {
+    const d = db({ data: OK });
+    const e = await assertRejects(() => run(d, { id, businessId: "business-a", e164: "+15125550201", reason: "The business asked" }), InputError) as InputError;
+    assertEquals(e.status, 400, String(id)); assertEquals(d.rpcs, [], `id ${JSON.stringify(id)} reached the database`);
+  }
+});
+
+Deno.test("the request's IP address and user agent go to the database's audit row (CodeAnt nitpick on #607)", async () => {
+  const d = db({ data: OK });
+  await settingsHandlers(d.admin, { businessId: "business-a", e164: "+15125550201", reason: "The business asked" },
+    { ...ctx, ip: "203.0.113.7", userAgent: "Test browser" }, kit).handlers.number_assign();
+  assertEquals([d.rpcs[0][1].p_ip, d.rpcs[0][1].p_user_agent], ["203.0.113.7", "Test browser"]);
 });
 
 Deno.test("another business's number is a number move: 409 with words that say so, nothing written", async () => {
@@ -52,7 +67,8 @@ Deno.test("the database's refusals keep their words and status", async () => {
   for (const [code, words, status] of [["NOT_ALLOWED", "telephony.manage", 403], ["PHONE_NUMBER_LIMIT_REACHED", "plan doesn't include another", 409],
     ["NUMBER_RELEASE_OPEN", "open release order", 409], ["ALREADY_ASSIGNED", "already has this number", 409], ["NUMBER_IN_USE", "already assigned", 409],
     ["BUSINESS_CLOSED", "canceled", 409], ["NOT_FOUND", "not found", 404], ["INVALID_NUMBER", "country code", 400],
-    ["PHONE_ROUTING_ID_IMMUTABLE", "can't be changed", 409], ["NUMBER_RELEASED_ELSEWHERE", "number move", 409]] as [string, string, number][]) {
+    ["PHONE_ROUTING_ID_IMMUTABLE", "can't be changed", 409], ["NUMBER_RELEASED_ELSEWHERE", "number move", 409],
+    ["REASON_REQUIRED", "Give a reason", 400]] as [string, string, number][]) {
     const e = await assertRejects(() => run(db({ error: { message: code } }), { businessId: "business-a", e164: "+15125550201" }), InputError) as InputError;
     assert(e.message.includes(words), `${code}: ${e.message}`); assertEquals(e.status, status, code);
   }

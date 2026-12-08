@@ -858,7 +858,13 @@ most often needed:
   behind a reader (backend review of #607). The assign locks the business's row FOR SHARE before checking it: a
   cancellation updates `cancelled_at` (a FOR NO KEY UPDATE row lock, which FOR KEY SHARE wouldn't wait for), so one in
   flight is waited for and then refused as `BUSINESS_CLOSED`. Lock order: business row, number lock, number row,
-  capacity lock (CodeAnt on #607). The lock test waits on the exact per-business lock, not any advisory lock: the number's own lock
+  capacity lock (CodeAnt on #607). The capacity lock only makes two changes to one business wait for each other; the plan
+  limit itself is `zella_phone_capacity_trg`'s, so the file's version guard now requires that trigger enabled and one of
+  its known versions (production's, `sql/zella_plan_limits_closed.sql`'s on main, or #288's rebuild, which
+  deploy-order.txt applies first), `VERSION_MISMATCH` otherwise. The assign also refuses a reason under 3 characters
+  (`REASON_REQUIRED`, "Give a reason (kept in the audit log). Nothing was changed.") and keeps the request's IP address
+  and user agent in its audit row (`p_ip`, `p_user_agent`; an address that isn't one is left out); the edge refuses an
+  `id` that isn't text with a 400 (8 Dec 2026, CodeAnt on #607). The lock test waits on the exact per-business lock, not any advisory lock: the number's own lock
   (`zella_number_assign_guard`) comes first, so the old wait could let the second add start too soon (8 Dec 2026,
   CodeAnt nitpicks). The numbers page is AI and phone's Numbers view; Voice & numbers is gone (AP1).
 - **D-82, phone design with UXKIN (owner, 4 Dec 2026):** "Everything related to phone design should be handled by

@@ -1119,9 +1119,15 @@ select count(*) from public.business_members m
    business change made by the server key or a signed-in session outside a database function, and keeps a number and its saved voice id from changing in place, which
    this file's edit now follows too (`PHONE_ROUTING_ID_IMMUTABLE`); #266 records every release, so a number deleted and
    inserted again for another business is refused. The file also checks that `sql/zella_number_orders.sql`'s
-   `zella_number_assign_guard` (applied) is enabled and its version, as the assign relies on it for `NUMBER_RELEASE_OPEN`
-   (`VERSION_MISMATCH` otherwise). Approval needed (`NN-4`).
-2. Deploy `owner-provision-business` (`settings.ts` `number_assign` calls the function). Deployed before step 1, Assign a
+   `zella_number_assign_guard` (applied) is enabled and its version, as the assign relies on it for `NUMBER_RELEASE_OPEN`,
+   and that the plan limit trigger `zella_phone_capacity_trg` is enabled and production's version,
+   `sql/zella_plan_limits_closed.sql`'s or #288's (`VERSION_MISMATCH` otherwise): this file's capacity lock only makes
+   two changes to one business wait for each other, the limit is that trigger's. The function is now
+   `zella_admin_number_assign(uuid,uuid,text,text,text,uuid,text,text,text)` (the request's IP address and user agent
+   last, both optional, kept in the audit row) and refuses a reason under 3 characters (`REASON_REQUIRED`). Approval
+   needed (`NN-4`).
+2. Deploy `owner-provision-business` (`settings.ts` `number_assign` calls the function and passes the request's IP
+   address and user agent). Deployed before step 1, Assign a
    number answers that it needs the database update and changes nothing (it never falls back to a direct write).
 
 No web change. Rollback: the previous edge function first, then `sql/rollback/zella_admin_number_assign_rollback.sql`.

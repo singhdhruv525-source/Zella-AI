@@ -67,6 +67,7 @@ export const NUMBER_ASSIGN_ERRORS: Record<string, [string, number]> = {
   PHONE_ID_RELEASED_ELSEWHERE: ["This voice line ID belongs to a number another business released. To use it for a different business, give that number back to that business, then use a number move approved by a Zella Voice owner.", 409],
   NUMBER_RELEASED_ELSEWHERE: ["This number was released from another business. To give it to a different business, assign it back to that business, then use a number move approved by a Zella Voice owner.", 409],
   BUSINESS_CLOSED: ["This business is canceled, so it can't get a number.", 409],
+  REASON_REQUIRED: ["Give a reason (kept in the audit log). Nothing was changed.", 400],
   REASON_TOO_LONG: ["The reason is longer than 300 characters. Shorten it and try again. Nothing was changed.", 400],
   PHONE_ID_TOO_LONG: ["The voice provider's number ID is longer than 100 characters. Check it and try again. Nothing was changed.", 400],
   LABEL_TOO_LONG: ["The label is longer than 60 characters. Shorten it and try again. Nothing was changed.", 400],
@@ -195,7 +196,7 @@ export function ownerInviteChecks(invites: { status: string }[]) {
   return { owner_invited, owner_invite_saved: !owner_invited && invites.some((i) => i.status === "pending") };
 }
 
-export function settingsHandlers(admin: SupabaseClient, fields: Json, ctx: { userId: string; role: string; platformOwner: boolean; aal: string; mfa: boolean }, k: Kit) {
+export function settingsHandlers(admin: SupabaseClient, fields: Json, ctx: { userId: string; role: string; platformOwner: boolean; aal: string; mfa: boolean; ip?: string | null; userAgent?: string | null }, k: Kit) {
   // either Zella Voice owner (the owner role or the partner, D-80): index.ts asks the database once (owner_flag.ts)
   const isOwner = ctx.platformOwner === true;
   const page = Math.max(0, Math.min(1000, Number(fields.page) || 0));
@@ -539,6 +540,8 @@ export function settingsHandlers(admin: SupabaseClient, fields: Json, ctx: { use
       const whole = (v: unknown) => typeof v === "string" ? v.trim() : "";
       const e164 = whole(fields.e164).replace(/[\s()-]/g, "");
       if (!/^\+[1-9]\d{7,14}$/.test(e164)) throw new k.InputError("Enter the number with its country code, like +15551234567");
+      // an id that isn't text is refused, never read as "no id" (CodeAnt on #607): that would add a new number
+      if (fields.id !== undefined && fields.id !== null && typeof fields.id !== "string") throw new k.InputError("That number isn't valid. Reload the list and try again.");
       const id = whole(fields.id);
       // the database refuses a reason over 300 characters (REASON_TOO_LONG), a voice ID over 100 (PHONE_ID_TOO_LONG) and a
       // label over 60 (LABEL_TOO_LONG); a reason cut here would put words the admin never wrote in the audit log
@@ -546,6 +549,8 @@ export function settingsHandlers(admin: SupabaseClient, fields: Json, ctx: { use
       const { data, error } = await admin.rpc("zella_admin_number_assign", {
         p_actor: ctx.userId, p_business: businessId, p_e164: e164, p_vapi_id: whole(fields.vapiPhoneNumberId) || null,
         p_label: whole(fields.label) || null, p_number: id ? k.requireId(id, "number") : null, p_reason: reason || null,
+        // the request's origin for the database's audit row (CodeAnt nitpick on #607)
+        p_ip: ctx.ip ?? null, p_user_agent: ctx.userAgent ?? null,
       });
       if (error) {
         const m = String(error.message ?? "");

@@ -30,7 +30,7 @@ loop_until() {   # SQL: loop until $1 holds, with no sleep (the snapshot cleared
     if clock_timestamp() > t then raise exception 'RACE_TIMEOUT: $2'; end if; end loop; end \$\$"; }
 await() { q "$(loop_until "$1" "$2")" > /dev/null 2>&1; }   # 0 once the condition holds, 1 after 10 seconds without it
 F="$REPO/sql/zella_admin_number_assign.sql"; RB="$REPO/sql/rollback/zella_admin_number_assign_rollback.sql"
-SIG='zella_admin_number_assign(uuid,uuid,text,text,text,uuid,text)'
+SIG='zella_admin_number_assign(uuid,uuid,text,text,text,uuid,text,text,text)'
 mine() { q "select (to_regprocedure('public.$SIG') is not null)::text || '/' || (select count(*) from pg_trigger where tgrelid = 'public.business_phone_numbers'::regclass and tgname in ('zella_number_move_guard', 'zella_number_capacity_lock'))"; }
 fp() { q "select md5(string_agg(md5(pg_get_functiondef(p.oid)), ',' order by p.proname)) from pg_proc p where proname in ('zella_admin_number_assign', 'zella_number_move_guard_trg', 'zella_number_capacity_lock_trg')"; }
 assign() { srv "select public.zella_admin_number_assign('$1', '$2', '$3', ${4:-null}, ${5:-null}, ${6:-null}, ${7:-"'The business asked'"})${8:-->> 'id'}"; }
@@ -50,7 +50,9 @@ q "update public.business_phone_numbers set business_id = '$S' where id = '$NS'"
 # refuse a direct server-key move and a delete and insert for another business, which this file's guard doesn't cover
 # and the open-release guard of sql/zella_number_orders.sql (zella_number_assign_guard), which the assign relies on for
 # NUMBER_RELEASE_OPEN (CodeAnt on #607, the file's line 62): disabled, or (below) another version, it is refused too
-for t in zella_phone_routing_identity_guard zella_released_number_guard zella_released_number_record_all zella_number_assign_guard; do
+# and the plan limit's own trigger (zella_phone_capacity_trg): this file's capacity lock only makes two adds wait for
+# each other; the limit itself is that trigger's, so a missing, disabled or other version stops the file (CodeAnt on #607)
+for t in zella_phone_routing_identity_guard zella_released_number_guard zella_released_number_record_all zella_number_assign_guard zella_phone_capacity_trg; do
   q "alter table public.business_phone_numbers disable trigger $t" > /dev/null
   out=$("${P[@]}" -f "$F" 2>&1)
   q "alter table public.business_phone_numbers enable trigger $t" > /dev/null
@@ -62,6 +64,26 @@ out=$("${P[@]}" -f "$F" 2>&1)
 printf '%s;\n' "$G0" | "${P[@]}" -f - > /dev/null
 [[ "$out" == *VERSION_MISMATCH* ]] && [ "$(mine)" = "false/0" ] && [ "$(q "select pg_get_functiondef('public.zella_number_assign_guard()'::regprocedure)")" = "$G0" ] \
   && ok "refuses while zella_number_assign_guard is another version (VERSION_MISMATCH), nothing created" || bad "assign guard version: $(grep -m1 ERROR <<< "$out")"
+C0=$(q "select pg_get_functiondef('public.zella_phone_capacity_trg()'::regprocedure)")
+q "do \$\$ begin execute replace(pg_get_functiondef('public.zella_phone_capacity_trg()'::regprocedure), 'begin', 'begin  '); end \$\$" > /dev/null
+out=$("${P[@]}" -f "$F" 2>&1)
+printf '%s;\n' "$C0" | "${P[@]}" -f - > /dev/null
+[[ "$out" == *VERSION_MISMATCH* ]] && [ "$(mine)" = "false/0" ] && [ "$(q "select pg_get_functiondef('public.zella_phone_capacity_trg()'::regprocedure)")" = "$C0" ] \
+  && ok "refuses while zella_phone_capacity_trg is another version (VERSION_MISMATCH), nothing created" || bad "capacity trigger version: $(grep -m1 ERROR <<< "$out")"
+# #288's version of the plan limit trigger (sql/zella_plan_limits_closed.sql rebuilt there, applied before this file by
+# deploy-order.txt) is accepted: the file applies on it, and the rollback, then production's trigger put back as it was
+CT0=$(q "select pg_get_triggerdef(oid) from pg_trigger where tgrelid = 'public.business_phone_numbers'::regclass and tgname = 'zella_phone_capacity_trg'")
+"${P[@]}" -f "$REPO/tests/admin_number_assign/fixtures/capacity_trg_288.sql" > /dev/null 2>&1
+c288=$(q "select md5(pg_get_functiondef('public.zella_phone_capacity_trg()'::regprocedure)) || '/' || md5(pg_get_triggerdef(oid)) from pg_trigger where tgrelid = 'public.business_phone_numbers'::regclass and tgname = 'zella_phone_capacity_trg'")
+out=$("${P[@]}" -f "$F" 2>&1); r288=$(mine)
+"${P[@]}" -f "$RB" > /dev/null 2>&1
+printf '%s;\n' "$C0" | "${P[@]}" -f - > /dev/null
+q "drop trigger zella_phone_capacity_trg on public.business_phone_numbers; $CT0" > /dev/null
+[ "$c288" = f68cdceb46e3e92ee5dbe2f63d95f133/dc124c3ee8d1faaefded91e2e6358cf0 ] && [ "$r288" = true/2 ] && [ "$(mine)" = false/0 ] \
+  && [ "$(q "select pg_get_functiondef('public.zella_phone_capacity_trg()'::regprocedure)")" = "$C0" ] \
+  && [ "$(q "select pg_get_triggerdef(oid) from pg_trigger where tgrelid = 'public.business_phone_numbers'::regclass and tgname = 'zella_phone_capacity_trg'")" = "$CT0" ] \
+  && ok "applies on #288's zella_phone_capacity_trg (f68cdceb), which deploy-order.txt applies first; production's put back" \
+  || bad "#288's capacity trigger: [$c288] [$r288] $(grep -m1 ERROR <<< "$out")"
 # a trigger of this file's name that is defined differently (or switched off) is refused, never dropped and replaced
 # (CodeAnt nitpick on #607): the file checks each trigger's definition first, as its rollback does
 q "create function public.zr607_other_trg() returns trigger language plpgsql as \$\$ begin return new; end \$\$" > /dev/null
@@ -125,6 +147,12 @@ during "access share" AccessShareLock "${P[@]}" -f "$F"
 [ "$(assign "${U}3" "$A" 5550601)" = INVALID_NUMBER ] && ok "a number without its country code is refused" || bad "invalid"
 [ "$(assign "${U}3" ca000000-0000-0000-0000-0000000000ff +15125550601)" = NOT_FOUND ] && ok "an unknown business is NOT_FOUND" || bad "unknown business"
 [ "$(assign "${U}3" "$A" +15125550601 null null null "'$(printf 'x%.0s' $(seq 301))'")" = REASON_TOO_LONG ] && ok "a reason over 300 characters is refused" || bad "long reason"
+# a blank or one- or two-character reason is refused, as the other privileged number actions refuse it (CodeAnt nitpick
+# on #607): the audit row always says why
+for r in null "''" "'  '" "'ok'"; do
+  [ "$(assign "${U}3" "$A" +15125550601 null null null "$r")" = REASON_REQUIRED ] && [ "$(q "select count(*) from public.business_phone_numbers where e164 = '+15125550601'")" = 0 ] \
+    && ok "a reason of $r is refused (REASON_REQUIRED), nothing added" || bad "short reason $r: $(assign "${U}3" "$A" +15125550601 null null null "$r")"
+done
 # a voice provider number ID over 100 characters or a label over 60 is refused, never cut short: a cut ID would be a
 # wrong ID (CodeAnt on #607); nothing is added
 V101=$(printf 'v%.0s' $(seq 101)); L61=$(printf 'l%.0s' $(seq 61)); V100=${V101:1}; L60=${L61:1}
@@ -149,6 +177,15 @@ N1=$(assign "${U}3" "$A" "+1 (512) 555-0601" "'vapi-new'" "'Front desk'")
   && ok "a new number is added active to the business, written as +E.164" || bad "new: $N1"
 [ "$(q "select count(*) from public.audit_logs where action = 'telephony.number_assigned' and entity_id = '$N1' and business_id = '$A' and user_id = '${U}3'
        and old_data is null and new_data ->> 'e164' = '+15125550601' and new_data ->> 'reason' = 'The business asked'")" = 1 ] && ok "audited once on that business, in the same transaction" || bad "audit new"
+# the request's IP address and user agent, passed by the edge, are on the audit row, as the edge's own audit rows have
+# them (CodeAnt nitpick on #607); an address that isn't one is left out, never refused
+N2=$(srv "select public.zella_admin_number_assign('${U}3', '$A', '+15125550602', null, null, null, 'The business asked', '203.0.113.7', 'Test browser') ->> 'id'")
+[[ "$N2" =~ ^[0-9a-f-]{36}$ ]] && [ "$(q "select host(ip_address) || '/' || user_agent from public.audit_logs where action = 'telephony.number_assigned' and entity_id = '$N2'")" = "203.0.113.7/Test browser" ] \
+  && ok "the audit row keeps the request's IP address and user agent" || bad "audit origin: $N2 / $(q "select ip_address || '/' || user_agent from public.audit_logs where action = 'telephony.number_assigned' and entity_id = '$N2'" 2>&1)"
+N3=$(srv "select public.zella_admin_number_assign('${U}3', '$A', '+15125550603', null, null, null, 'The business asked', 'not an address', 'Test browser') ->> 'id'")
+[[ "$N3" =~ ^[0-9a-f-]{36}$ ]] && [ "$(q "select coalesce(host(ip_address), '-') || '/' || user_agent from public.audit_logs where action = 'telephony.number_assigned' and entity_id = '$N3'")" = "-/Test browser" ] \
+  && ok "an IP address that isn't one is left out of the audit row, and the number is still added" || bad "bad address: $N3"
+q "delete from public.business_phone_numbers where e164 in ('+15125550602', '+15125550603')" > /dev/null
 [ "$(assign "${U}3" "$A" +15125550601)" = ALREADY_ASSIGNED ] && ok "a number the business already has is ALREADY_ASSIGNED" || bad "already"
 [ "$(assign "${U}3" "$B" +15125550601)" = NUMBER_MOVE_REQUIRED ] && ok "another business's number (by number) needs a number move" || bad "move by e164"
 [ "$(assign "${U}3" "$B" +15125550601 null null "'$N1'")" = NUMBER_MOVE_REQUIRED ] && [ "$(q "select business_id from public.business_phone_numbers where id = '$N1'")" = "$A" ] \
