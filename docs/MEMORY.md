@@ -53,6 +53,28 @@ history.
   function body it wasn't written for) and has an exact rollback in `sql/rollback/` that deletes no data.
 - **No model IDs** in commits, PR text, code comments or docs.
 - **Brand:** always "Zella Voice", in full (`NN-12`).
+- **Build with the whole team** (owner, 7 Dec 2026, D-258: "make sure whenever you build you work with your whole
+  team"). The lead coordinates five roles and is the only one who posts `@codeant-ai: review`:
+  1. **Builder / fixer:** builds, and fixes every finding at the root, test first.
+  2. **Tenant isolation specialist:** read-only review of every new head (`TEN-*`, `NN-8`, cross-business cases,
+     test changes only ever add checks).
+  3. **Senior backend specialist:** read-only review of every new head (run twice, exact version guards, exact
+     rollback, locks and the voice path, both apply orders, merge-tree).
+  4. **Docs agent:** records every owner decision and status change in `docs/DECISIONS.md`, `ARCHITECTURE`,
+     `SCHEMA_STATUS`, `DEPLOY_ORDER` and this file, in the same pull request.
+  5. **Deploy agent** (owner, 7 Dec 2026: "make one dedicated agent to deploy"): one card per production step;
+     the owner approves that exact card; the agent backs up, scans the file for `\u` escapes, applies, verifies
+     every created function's md5 and records the evidence.
+- **Closing a pull request (Dec 2026 practice):** both specialists pass the head, then CodeAnt reviews it; it goes
+  to the owner only with **zero** CodeAnt findings (nitpicks included) on the current head, no unresolved thread,
+  base `main` and a clean `git merge-tree`. The owner merges. After every merge, every other open pull request is
+  checked for conflicts and has main merged in (merge commit, never rebase or force-push).
+- **Keep this file current:** after every merge or owner decision, this file gets a line in the same docs pull
+  request, and "is MEMORY.md current?" is part of the check before anything goes to the owner (owner, 8 Dec 2026,
+  after it lapsed on 7 and 8 Dec).
+- **Test databases:** run-unique names only; never a suite's shared default name; drop only what you made.
+- **Handoff:** the state of open work, the owner's open questions and the follow-up log are in
+  `docs/admin/handoff/` (`HANDOFF.md`, `FOLLOWUPS.md`, and the 7 Dec deploy cards and evidence in `deploy-7dec/`).
 
 ## 2. Accounts and environment
 
