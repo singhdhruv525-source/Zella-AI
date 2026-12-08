@@ -30,6 +30,10 @@ done
 [ "$DB" != "$ZPG_TEMPLATE" ] || { echo "REFUSED: the database and the template must differ"; exit 1; }
 zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$ZPG_TEMPLATE" || exit 1
 dboid() { "${P[@]}" -d postgres -c "select oid from pg_database where datname = '$1'"; }
+# a lookup that fails (psql's exit status) refuses the run, before anything is dropped or made; its empty answer is never
+# read as "no such database" (#740: build_live would then drop and rebuild a database that exists)
+absent() { local o; o=$(dboid "$1") || { echo "REFUSED: could not check whether database $1 exists; nothing was dropped or made"; exit 1; }
+  [ -z "$o" ]; }
 # The name is claimed before it is checked, and held for the whole run (CodeAnt on #687, the same gap here): a session
 # advisory lock per name, in one psql session kept open beside this run. A second run with the same name (or the same
 # new template) refuses at once, so two runs can never both pass the "doesn't exist" check and then rebuild, and so
@@ -40,11 +44,11 @@ zlock() {   # $1 a database name: t when this run now holds it, anything else wh
   echo "select pg_try_advisory_lock(hashtextextended('zella_test_db:' || '$1', 0));" >&"${ZLK[1]}"
   local got=""; read -r -t 10 got <&"${ZLK[0]}"; [ "$got" = t ]; }
 zlock "$DB" || { echo "REFUSED: another run is using the name $DB (set DB to a new name)"; exit 1; }
-[ -z "$(dboid "$DB")" ] || { echo "REFUSED: database $DB already exists; this run uses only a database it makes (set DB to a new name)"; exit 1; }
+absent "$DB" || { echo "REFUSED: database $DB already exists; this run uses only a database it makes (set DB to a new name)"; exit 1; }
 OWN_OID=""; TPL_OID=""; TPL_NEW=0
-if [ -z "$(dboid "$ZPG_TEMPLATE")" ]; then
+if absent "$ZPG_TEMPLATE"; then
   zlock "$ZPG_TEMPLATE" || { echo "REFUSED: another run is making the template $ZPG_TEMPLATE (set ZPG_TEMPLATE to a new name)"; exit 1; }
-  [ -z "$(dboid "$ZPG_TEMPLATE")" ] && TPL_NEW=1
+  absent "$ZPG_TEMPLATE" && TPL_NEW=1
 fi
 zdrop() {   # $1 a database this run made, $2 its OID as made ('' = not recorded: nothing is dropped)
   local o; o=$(dboid "$1") || { echo "cleanup: $1 could not be checked; it is kept" >&2; return 0; }
@@ -59,9 +63,13 @@ trap cleanup EXIT
 export ZELLA_NAME_CLAIMED="$DB$([ "$TPL_NEW" = 1 ] && echo " $ZPG_TEMPLATE")"
 "$REPO/tests/lib/build_live.sh" "$DB"; brc=$?
 # recorded whether or not the build finished, so a build that stops part way leaves nothing of this run behind
-OWN_OID=$(dboid "$DB"); [ "$TPL_NEW" = 1 ] && TPL_OID=$(dboid "$ZPG_TEMPLATE")
+# (a failed lookup records nothing, so nothing is dropped; the checks below then fail the run)
+OWN_OID=$(dboid "$DB") || OWN_OID=""
+if [ "$TPL_NEW" = 1 ]; then TPL_OID=$(dboid "$ZPG_TEMPLATE") || TPL_OID=""; fi
 [ "$brc" = 0 ] || { echo "FAIL build"; exit 1; }
-[ -n "$OWN_OID" ] || { echo "FAIL the database's OID was not recorded"; exit 1; }
+[ -n "$OWN_OID" ] || { echo "FAIL the database's OID was not recorded; $DB is kept"; exit 1; }
+# a template this run made but couldn't record would be left behind by a passing run (#740)
+[ "$TPL_NEW" = 0 ] || [ -n "$TPL_OID" ] || { echo "FAIL the template's OID was not recorded; $ZPG_TEMPLATE is kept (drop it by hand)"; exit 1; }
 fails=0; ok() { echo "PASS $*"; }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }
 q() { "${P[@]}" -d "$DB" -c "$1"; }
 FNS="'public.zella_offer_check_code(uuid,text)'::regprocedure, 'public.zella_offer_claim(uuid,uuid,text,text)'::regprocedure"

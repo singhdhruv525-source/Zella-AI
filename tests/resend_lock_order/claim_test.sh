@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # The test database name claim of tests/resend_lock_order/run.sh and tests/lib/build_live.sh (CodeAnt on #740).
-# Checks: a lookup that fails is never read as "no such database": run.sh refuses and an existing database of that name
+# Checks: a lookup that fails is never read as "no such database": run.sh (and tests/offer_code_attempts/run.sh, which
+# holds the same claim) refuses and an existing database of that name
 # keeps its OID (the Major: build_live used to drop and rebuild it); the same for a name that doesn't exist (nothing is
 # made); a bare build_live.sh refuses a target or a template another session has claimed, and makes nothing; with the
 # name in ZELLA_NAME_CLAIMED (the claiming run's own build) the check is skipped. Isolated server only (QA-1); it drops
@@ -39,6 +40,12 @@ out=$(DB=$DB ZPG_TEMPLATE=$TPL failing bash "$REPO/tests/resend_lock_order/run.s
 out=$(DB=$GONE ZPG_TEMPLATE=$TPL failing bash "$REPO/tests/resend_lock_order/run.sh" 2>&1); rc=$?
 [ $rc != 0 ] && [[ "$out" == *"REFUSED: could not check"* ]] && [ -z "$(dboid "$GONE")$(dboid "$TPL")" ] \
   && ok "a failed lookup on a new name refuses too, and makes nothing" || bad "new name (rc $rc): $(echo "$out" | head -3)"
+
+# the same for tests/offer_code_attempts/run.sh (#261, on main), which holds the same claim
+out=$(DB=$DB ZPG_TEMPLATE=$TPL failing bash "$REPO/tests/offer_code_attempts/run.sh" 2>&1); rc=$?
+[ $rc != 0 ] && [[ "$out" == *"REFUSED: could not check whether database $DB exists"* ]] && [ -e "$ZTEST_FAILED_ONCE" ] \
+  && [ "$(dboid "$DB")" = "$OID" ] && [ -z "$(dboid "$TPL")" ] \
+  && ok "offer code attempts: a failed lookup refuses the run, and $DB keeps its OID" || bad "offer code attempts failed lookup (rc $rc): $(echo "$out" | head -3)"
 
 # a bare build_live.sh on a claimed name: the claim held in a session of this test, as run.sh holds it
 coproc HOLD { exec "${PQ[@]}"; }
