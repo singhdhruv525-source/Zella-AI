@@ -8,6 +8,21 @@ turned on 29 Nov 2026). Where a fact needs a production read to be sure, the row
 
 Rules: `BIL-5`, `BIL-8`, `BIL-9`, `COM-4`, `CST-2`, `BIZ-7`, `NN-6`, `NN-11`, `AGT-5`.
 
+**Update, 8 Dec 2026.** The owner decided four of the questions in section 7 on 5 Dec 2026, and two of them are now in
+production. Each item below keeps the agreed target apart from what production does today:
+
+| Item | Owner decision (agreed target) | Built | In production |
+|---|---|---|---|
+| Calls at the same time from the plan (PL3, section 4 row 1) | D-105: Core 2, Nova 5, Apex 10; Custom set per business, 20 until a Zella Voice owner sets it; other tiers keep 10 until the price list v11 is applied | Yes: `sql/zella_calls_at_same_time.sql`, #287 (merged 6 Dec) | **Applied 8 Dec 2026** (deploy card 10, version 20261208191640). Production's plans are still `base` or `pro`, so every business still gets 10 until `zella_pricing_v11.sql` is applied |
+| Auto-reload cap from the plan (PL4, section 4 row 4) | D-106: $100 Core, $300 Nova, $600 Apex; only a Zella Voice owner raises it for one business, audited; saved higher limits are not rewritten | Yes: `sql/zella_auto_reload_cap_max.sql`, #289 (merged 6 Dec) | **Applied 8 Dec 2026** (deploy card 09, version 20261208191503). Until v11 is applied, `base` and `pro` keep the platform's $100,000 maximum. Follow-up: production's default privileges gave `service_role` write rights on `auto_reload_cap_overrides`; a small revoke file is listed in the deploy log |
+| At most 2 call attempts per sequence (PL2, section 4 row 2) | D-103: for every business, now; saved values above 2 become 2, backed up, audited (data change approved) | Yes: `sql/zella_call_attempts_cap.sql`, #286 (merged) | **No.** The deploy plan holds it for the owner's go-ahead on the apply, because it changes saved data. Until then callbacks still default to 3 |
+| At most 1 check-in per visit (PL7, section 4 row 3) | D-104: the "after every visit" choice is removed; a saved value stays but has no effect | In #285 (open) | No |
+| Plan limits with or without a subscription (section 4 row 6) | already the design (`BIL-8`) | `sql/zella_plan_limits_closed.sql`, `sql/zella_extra_number_capacity.sql` on main; #288 (open) makes them apply in deploy order | No |
+| Contact ceiling (PL1) | D-38 is partly decided: D-103 and D-104 set two values; unprompted messages per day is still open | the two values above | see above |
+
+PL5 (AI cost caps) and PL6 (limits the price list doesn't state) are still open. Sections 2 to 7 below are the 5 Dec
+audit, corrected where these changes made them wrong; the corrections say "8 Dec".
+
 Price list source: the owner's Pricing v11 and Add-ons v3 are kept outside the repository. Their in-repository copy is
 `docs/ARCHITECTURE.md` §17.0 and §17.3 (with the owner's later decisions), and the catalog rows in
 `sql/zella_pricing_v11.sql` (`pricing_plan_limits`, `pricing_addon_plans`). The catalog matches §17.0 value for value
@@ -21,13 +36,16 @@ Price list source: the owner's Pricing v11 and Add-ons v3 are kept outside the r
   Production's `business_plans.tier` still accepts only `base` and `pro`, so **a Core, Nova, Apex or Custom plan can't
   even be saved in production today.**
 - **Only three limits act in production today:** texts and emails at 100% (messages switch on since 29 Nov 2026),
-  calls at the same time (but from a platform number of 10, not from the plan), and languages. Seats and numbers are
+  calls at the same time, and languages. Calls at the same time is read from the plan since 8 Dec 2026 (D-105), but
+  production's plans are all `base` or `pro`, so it is still 10 for everyone until v11 is applied. Seats and numbers are
   checked only for a business with a subscription, and no subscription exists while payments are off.
 - **Most plan limits are not built anywhere:** texts per day, automation runs, CRM contacts, custom fields, knowledge
   words, AI voices, callbacks, lead-call sequences, AI messaging, AI drafts, and the platform contact ceiling.
 - **Four places disagree with the price list or the rulebook** (section 4). The most important: Core businesses can take
   10 calls at the same time instead of 2, and a missed-call callback is tried **3 times** by default, where `COM-4`
-  says at most 2.
+  says at most 2. **8 Dec:** all four now have an owner decision (D-103 to D-106). Two are fixed in production code
+  (D-105, D-106), and they take effect for real plans once v11 is applied. The callback cap is built, not applied. The
+  check-in cap is in an open pull request.
 - **The 80% and 100% warnings are built and applied** (in the app). The email copy waits for the email outbox, which is
   not applied, and `email_live`, which is off.
 
@@ -43,7 +61,7 @@ production. "On" means its switch is on (or it needs no switch). "Tested" names 
 | AI minutes | 200 / 600 / 1,750 / 4,000 | Yes: metered per call into balances; at 100% new calls go to the fallback number, a live call never cut (`zella_billing_allowances.sql`, `zella_usage_enforcement.sql`, `zella_call_limits.sql`) | Yes (all three in MANIFEST) | **No**: `usage_enforcement.calls` is off | `tests/billing`, `tests/usage_enforcement`, `tests/security_fixes/call_limits.sh` | **Switch.** Also an **apply**: plan values only become Core/Nova/Apex numbers once `zella_pricing_v11.sql` and #227's guard are applied. Outbound minutes ("attempts wait", §17.1) are not gated: **build** |
 | Calls | not a separate limit in v11 (minutes cover it) | n/a | n/a | n/a | n/a | none; BIL-8's "calls" is covered by minutes |
 | Callbacks per period | not in the price list | No | No | No | No | **Build**, after the owner sets values (`BIZ-7`). Without a value, the contact ceiling applies (row below) |
-| Call attempts per sequence | not in the price list; `COM-4` default at most 2 | Part: `max_attempts` per automation, 1 to 3 (`zella_crm_controls` logic, in the baseline); callbacks default **3** (`zella_create_callback`, `callbacks.max_attempts default 3`) | Yes | Yes | `tests/contact_window` covers timing, not the cap | **Build:** cap at the ceiling (2 by default). **Disagrees with `COM-4`** (section 4) |
+| Call attempts per sequence | not in the price list; `COM-4` default at most 2; D-103: at most 2 for every business | Part: `max_attempts` per automation, 1 to 3 (`zella_crm_controls` logic, in the baseline); callbacks default **3** (`zella_create_callback`, `callbacks.max_attempts default 3`). **8 Dec:** the cap at 2 is built (`zella_call_attempts_cap.sql`, #286, merged) | The old rule yes; the cap **no** | Yes | `tests/contact_window` covers timing; #286 has its own suite | **Apply** `zella_call_attempts_cap.sql` (held for the owner's go-ahead: it changes saved data). **Disagrees with `COM-4`** until then (section 4) |
 | Lead-call sequences | not in the price list (AI call-back on Apex and Custom only, off until counsel, L1) | No plan count | No | No | No | **Build** after the owner sets values; AI call-back stays off (L1) |
 | Texts a month | 400 / 800 / 1,750 / 3,500 | Yes: balances, 5% reserve for reminders, stop at 105% (`zella_message_gate`) | Yes | **Yes** (messages switch on 29 Nov 2026) | `tests/usage_enforcement`, `tests/message_gate_no_plan` | **Apply** v11 for the Core/Nova/Apex values. Text overage ($0.05) is in the catalog; nothing charges it: **build** (needs payments) |
 | Texts a day | 100 / 300 / 750 / contract | No ("Not built yet", `PRICING_BUILD.md` §5) | No | No | No | **Build** in `zella_message_gate`, counting the business's day in its time zone |
@@ -55,7 +73,7 @@ production. "On" means its switch is on (or it needs no switch). "Tested" names 
 | Locations | 1 / 1 / 3 / 5 (up to 10); extra $39 (Nova up to 2, Apex no limit), Custom $20 | Yes: `zella_location_allowance`, `LOCATION_LIMIT_REACHED`, downgrade refused below count (`zella_location_lifecycle.sql`) | **No** (locations files not applied; the plan column `business_plans.locations` exists and nothing reads it) | No (locations pilot switch) | `tests/location_lifecycle`, `tests/locations` | **Apply** the locations chain, then the pilot **switch** |
 | Languages | English, Spanish or both on every plan, no charge | Yes: which languages, from the plan (`zella_plan_languages.sql`; closed by `zella_plan_limits_closed.sql`) | Yes (closing file not applied) | Yes | `tests/admin_languages`, `tests/plan_limits_closed` | **Apply** the closing file (without it, no plan and no subscription allows any count) |
 | AI voices (premium) | 2 / 6 / 12 / 12 + brand voice | No (catalog value only) | No | No | No | **Build** in the voice choice save |
-| Calls at the same time | 2 / 5 / 10 / 20; extra call line $25 (not sold until enforced) | Part: counted per business under a lock; limit from `businesses.voice_max_concurrent_calls`, else platform setting 10 (`zella_call_limits.sql`) | Yes | Yes (applies whatever the switch) | `tests/security_fixes/call_limits.sh` | **Build:** read the plan's `concurrent_calls` (plus extra lines). Nothing writes the per-business column. **Disagrees with the price list** (section 4) |
+| Calls at the same time | 2 / 5 / 10 / 20; extra call line $25 (not sold until enforced) | Yes (8 Dec): counted per business under a lock; the limit comes from the plan's `concurrent_calls` for Core, Nova and Apex, a Zella Voice owner's value for Custom (else 20), and for any other tier the old rule: `businesses.voice_max_concurrent_calls`, else platform setting 10 (`zella_calls_at_same_time.sql`, #287, D-105). Extra call lines are not counted | **Yes, 8 Dec 2026** (card 10) | Yes (applies whatever the switch) | `tests/security_fixes/call_limits.sh`, #287's suite | **Apply** v11 so real plans exist; until then every production business is `base` or `pro` and still gets 10 |
 | Longest call | 10 minutes every plan | Part: platform setting `voice_max_call_seconds`, default 600 | Yes | Yes | `tests/vapi` (config) | Per plan not needed while every plan is 10. **Production value not read here**; `zella_billing_allowances.sql`'s header still calls it the "20-minute call cap" (stale comment). Confirm the live value |
 | Automation runs a month | 1,000 / 2,500 / 6,000 / contract | No | No | No | No | **Build** at automation dispatch prepare (skip with a reason, `AUT-4`) |
 | Automations included | 10 / 12 / 15 / all; packs and singles (Core 2 packs or 4 singles) | Part: catalog and add-on rules (`zella_business_addons.sql`); not linked to automation presets | No | No | `tests/business_addons` | **Apply**, then **build** the preset link (`PRICING_BUILD.md` §6 item 4) |
@@ -64,7 +82,7 @@ production. "On" means its switch is on (or it needs no switch). "Tested" names 
 | Knowledge size | 5,000 / 20,000 / 50,000 words / contract | No | No | No | No | **Build** in knowledge publish |
 | Minute packs a month | Core up to 2 (500 min); Nova 1,500; Apex 3,000 | Part: enforced when chosen in setup (`zella_business_addons.sql`); `zella_admin_pack_grant` has no monthly limit | No | No | `tests/business_addons`, `tests/pack_grant` | **Apply**, then **build** the grant and purchase checks (team decision 4 Dec 2026) |
 | Rollover | minutes only, 20%: 40 / 120 / 350 | Yes (`zella_billing_allowances.sql`); downgrade cap fix `zella_rollover_minutes_cap.sql`; packs 90 days `zella_pack_90_days.sql`; onboarding packs #230 | Part: base rollover yes; the two fixes not applied | Yes | `tests/rollover_minutes`, `tests/pack_90_days` | **Apply** the two fixes and merge #230 |
-| Default spend cap on extra usage | $100 / $300 / $600 / contract | Part: catalog value; auto-reload cap saved by the owner up to **$100,000** with no link to the plan (`zella_auto_reload_save`) | Part | No (reloads need payments) | `tests/billing` | **Build:** "at or below the plan's limit" (REQ-BIL-23) is not checked. Disagrees (section 4) |
+| Default spend cap on extra usage | $100 / $300 / $600 / contract | Yes (8 Dec): `zella_auto_reload_save` refuses a cap above the plan's (`CAP_ABOVE_PLAN`): Core, Nova and Apex from the price list, a Zella Voice owner's value for one business, else the platform's $100,000 (`zella_auto_reload_cap_max.sql`, #289, D-106) | **Yes, 8 Dec 2026** (card 09) | No (reloads need payments) | `tests/billing`, #289's suite | **Apply** v11 so real plans exist; until then `base` and `pro` keep the $100,000 maximum. A grant follow-up for `auto_reload_cap_overrides` is listed in the deploy log |
 | Overage rates | $0.40 a minute (Custom $0.30), $0.05 a text, $0.003 an email | Part: minutes pay as you go per business (`overage_cents_per_minute`); text and email rates in the catalog only | Part | No (payments off) | `tests/pricing_v11` | **Build** text and email overage; **switch** with payments |
 | Trial | 5 days, 20 minutes, 5 texts, 5 emails | Yes (`billing_rules` defaults); approver-only on #227 | Part | n/a | `tests/billing`, #227 `tests/plan_step_guard` | **Merge and apply** #227 |
 | Premium features (integrations, reports, spam level, recordings) | per plan (§17.0) | Part: catalog availability only | No | No | `tests/pricing_v11` | **Build** the feature flags read from the plan; per-add-on sellable switch not built |
@@ -100,11 +118,11 @@ production. "On" means its switch is on (or it needs no switch). "Tested" names 
 
 | Part of the ceiling | Default (`COM-4`) | Built | Applied | Note |
 |---|---|---|---|---|
-| The ceiling itself (owner-set, no plan can raise it) | owner sets values (D-38, open) | **No** | No | No setting, table or function holds it (`PLANS_BACKEND_MAP.md` §5: "missing"). `business_plans.contact_limits` exists as free JSON; `zella_plan_limits` reads it and returns its keys with the plan's limits, but **no claim, gate or send path enforces it** |
-| Call attempts per sequence | at most 2 | Part, and **too high**: callbacks default to 3; automations allow 1 to 3 | Yes | **Breaks `COM-4`** until a cap exists |
+| The ceiling itself (owner-set, no plan can raise it) | owner sets values (D-38, partly decided: D-103, D-104) | **No** | No | No setting, table or function holds it (`PLANS_BACKEND_MAP.md` §5: "missing"). `business_plans.contact_limits` exists as free JSON; `zella_plan_limits` reads it and returns its keys with the plan's limits, but **no claim, gate or send path enforces it** |
+| Call attempts per sequence | at most 2 (D-103) | Part, and **too high**: callbacks default to 3; automations allow 1 to 3. **8 Dec:** the cap is built (#286), not applied | The old rule yes; the cap no | **Breaks `COM-4`** until the cap is applied |
 | One message after each attempt | at most 1 | Part (one follow-up text per attempt in the callback flow) | Yes | Not enforced as a cap |
 | Unprompted messages per customer per day per business | 1 | **No** | No | Nothing counts unprompted messages per customer per day |
-| After-visit check-ins per visit | 1 | Part: `after_visit` = `one` or `all` per business (`zella_message_courtesy.sql`) | Yes | **A business can choose `all`, which goes above the ceiling.** `COM-4` says no plan can raise it; a business setting shouldn't either |
+| After-visit check-ins per visit | 1 (D-104) | Part: `after_visit` = `one` or `all` per business (`zella_message_courtesy.sql`). **8 Dec:** removing `all` is in #285 (open) | Yes | **A business can choose `all`, which goes above the ceiling,** until #285 is merged and applied |
 | Replies never capped | never capped | Yes (replies skip caps) | Yes | OK |
 
 Kind: **build** (one platform setting, read by the claims and `zella_message_gate`; effective limit = the lower of
@@ -133,10 +151,10 @@ on. Every AI switch is off today, so nothing is spending without a cap right now
 
 | # | Topic | Price list or rule | Code | Effect | Fix kind |
 |---|---|---|---|---|---|
-| 1 | Calls at the same time | Core 2, Nova 5, Apex 10, Custom 20 | every business gets the platform's 10 unless someone sets a per-business column; nothing sets it from the plan | Core and Nova get more than they pay for; Custom gets half; the "extra call line" add-on can't work | **Build** |
-| 2 | Call attempts per sequence | `COM-4`: at most 2 | callbacks default 3; automations allow 3 | a customer can get 3 call attempts, above the ceiling | **Build** (and an owner decision on D-38) |
-| 3 | After-visit check-ins | `COM-4`: 1 per visit | a business can set `all` | above the ceiling | **Build** (refuse `all`, or cap it) |
-| 4 | Spend cap | default $100 / $300 / $600; the owner's cap at or below the plan's | auto-reload cap accepted up to $100,000, no plan link | a business could set far more than its plan allows once payments are on | **Build** |
+| 1 | Calls at the same time | Core 2, Nova 5, Apex 10, Custom 20 | **8 Dec:** read from the plan (D-105, #287, applied 8 Dec); other tiers keep the old 10 | none once v11 is applied; today every production plan is `base` or `pro`, so still 10. Extra call lines are not counted yet | **Apply** v11 |
+| 2 | Call attempts per sequence | `COM-4`: at most 2 | callbacks default 3; automations allow 3. **8 Dec:** the cap at 2 is built (D-103, #286, merged), not applied | a customer can get 3 call attempts, above the ceiling, until the cap is applied | **Apply** (held for the owner's go-ahead on its data change) |
+| 3 | After-visit check-ins | `COM-4`: 1 per visit | a business can set `all`. **8 Dec:** D-104 removes the choice; built in #285 (open) | above the ceiling until #285 is merged and applied | **Merge and apply** #285 |
+| 4 | Spend cap | default $100 / $300 / $600; the owner's cap at or below the plan's | **8 Dec:** the save refuses a cap above the plan's (D-106, #289, applied 8 Dec); other tiers keep $100,000 | none once v11 is applied | **Apply** v11 |
 | 5 | Plan tiers in production | Core, Nova, Apex, Custom | production accepts only `base`, `pro` | no real plan can be saved | **Apply** v11, then #227 |
 | 6 | Seats and numbers without a subscription | the plan's numbers apply (`BIL-8` once plans exist) | production checks only with a subscription | no limit in practice today | **Apply** `zella_plan_limits_closed.sql` |
 | 7 | Longest call comment | 10 minutes | a header comment says "20-minute call cap" | doc drift only; confirm the live setting | **Doc fix** and a read-only check |
@@ -158,8 +176,18 @@ Listed 5 Dec 2026 with `gh api repos/.../pulls?state=open` (REST); #230 and #237
 | #254 `claude/contact-window-test-clock` | draft | test only |
 | #169 `claude/business-manage-ui` | open | shows "N of M numbers" and "N of M seats"; reads the limits |
 
-No open PR builds texts per day, automation runs, CRM contacts, custom fields, knowledge size, AI voices, concurrent
-calls from the plan, the contact ceiling or the AI cost caps.
+**8 Dec 2026, built since:**
+
+| PR | State | What it does for limits |
+|---|---|---|
+| #286 | merged; not applied | at most 2 call attempts per sequence (D-103) |
+| #285 | open | at most 1 check-in per visit (D-104) |
+| #287 | merged; applied 8 Dec 2026 (card 10) | calls at the same time from the plan (D-105) |
+| #289 | merged; applied 8 Dec 2026 (card 09) | auto-reload cap from the plan (D-106) |
+| #288 | open | makes `zella_plan_limits_closed.sql`, `zella_extra_number_capacity.sql` and `zella_stripe_plan_guard.sql` apply in deploy order |
+
+No open PR builds texts per day, automation runs, CRM contacts, custom fields, knowledge size, AI voices, the
+unprompted-messages part of the contact ceiling or the AI cost caps.
 
 ---
 
@@ -169,32 +197,38 @@ calls from the plan, the contact ceiling or the AI cost caps.
    `zella_plan_limits_closed.sql`, `zella_business_addons.sql`, `zella_extra_number_capacity.sql`, the locations chain,
    `zella_rollover_minutes_cap.sql`, `zella_pack_90_days.sql`, the email outbox. `docs/admin/DEPLOY_ORDER.md` sets the
    order.
-2. **Build, small PRs:** (a) calls at the same time from the plan; (b) the contact ceiling with its defaults, capping
-   attempts at 2 and check-ins at 1; (c) texts per day; (d) the plan's highest spending limit and the auto-reload cap
-   under it; (e) AI cost caps per business and platform-wide with 80% alerts; (f) automation runs, CRM contacts,
-   custom fields, knowledge words, AI voices.
+2. **Build, small PRs:** (a) calls at the same time from the plan (**done 8 Dec**: #287, applied); (b) the contact
+   ceiling with its defaults, capping attempts at 2 (**built**: #286, not applied) and check-ins at 1 (**#285, open**),
+   and unprompted messages per day once D-38 is settled; (c) texts per day; (d) the auto-reload cap under the plan's
+   (**done 8 Dec**: #289, applied; the plan's highest overall spending limit, REQ-BIL-01, is still not built);
+   (e) AI cost caps per business and platform-wide with 80% alerts; (f) automation runs, CRM contacts, custom fields,
+   knowledge words, AI voices.
 3. **Switch** (owner, one at a time): `usage_enforcement.calls` (after a fallback number is set for every live
    business and a staging call), then email, then payments.
 
 ## 7. Decisions for the owner
 
-**PL1. Contact ceiling values (D-38).**
+**8 Dec 2026:** PL2, PL3, PL4 and PL7 are decided (D-103, D-105, D-106 and D-104, all 5 Dec 2026, each as recommended
+below). PL1 is partly decided: D-103 and D-104 set two of its values; unprompted messages per day is still open (D-38).
+PL5 and PL6 are still open. The options are kept below as they were asked.
+
+**PL1. Contact ceiling values (D-38). Partly decided (D-103, D-104); unprompted messages per day still open.**
 - A: keep `COM-4`'s defaults as the ceiling: 2 attempts, 1 message after each, 1 unprompted message a day, 1 check-in
   a visit.
 - B: set other numbers.
 - **Recommended: A.** They are already the written rule; we only need to enforce them.
 
-**PL2. Missed-call callbacks tried 3 times today.**
+**PL2. Missed-call callbacks tried 3 times today. Decided: A (D-103).**
 - A: cap at 2 now, for every business.
 - B: wait until the ceiling is built.
 - **Recommended: A,** as part of the ceiling build (it is the rule already).
 
-**PL3. Calls at the same time.**
+**PL3. Calls at the same time. Decided: A (D-105); Custom 20 until a Zella Voice owner sets it.**
 - A: take it from the plan (Core 2, Nova 5, Apex 10, Custom 20).
 - B: keep 10 for everyone until extra call lines are sold.
 - **Recommended: A.** Customers get what they pay for, and the extra call line can be sold.
 
-**PL4. Highest spending limit per plan.**
+**PL4. Highest spending limit per plan. Decided: A (D-106); only a Zella Voice owner raises it for one business.**
 - A: the price list's default spend cap is also the highest (Core $100, Nova $300, Apex $600).
 - B: a separate, higher maximum per plan.
 - **Recommended: A** until a business asks for more; Custom by contract.
@@ -209,7 +243,7 @@ calls from the plan, the contact ceiling or the AI cost caps.
 - B: add them to the next price list version.
 - **Recommended: A** for now; the ceiling and cost caps already protect customers and margin.
 
-**PL7. Business setting "check-ins after every visit" (`all`).**
+**PL7. Business setting "check-ins after every visit" (`all`). Decided: A (D-104).**
 - A: remove the choice.
 - B: keep it but cap it at the ceiling.
 - **Recommended: A.** Simpler, and it matches `COM-4`.
