@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { supabase } from "../supabase";
 import { Banner, Card, Confirm, Facts, LinkRows, Loading, Pill, useAsync, when } from "./SettingsKit";
-import { canSendAgain, registrationLoadProblem, registrationView, sendAgainError, sentAgainMessage } from "../textingRegistration.js";
+import { canSendAgain, registrationLoadProblem, registrationView, requestOpenMessage, sendAgainError, sentAgainMessage } from "../textingRegistration.js";
 
 // Settings > SMS, email and messages > Messaging setup: the business's texting registration (US 10DLC, owner decision D1)
 // with what the carriers said and "Send it again" for owners and admins (M10 "Fix the registration", owner decision
@@ -45,7 +45,7 @@ export default function TextingRegistrationCard({ w, onGo }) {
               <>
                 <div className="zs-texting-said" role="note"><strong>What the carriers said</strong><span>{v.carriersSaid || "Zella Voice has the details. Ask support."}</span><small>{when(row.rejected_at)}</small></div>
                 {v.requestOpen ? (
-                  <Banner tone="info">You asked Zella Voice to send it again on {when(row.fix_requested_at)}. The team will resubmit it to the carriers. The result shows here.</Banner>
+                  <Banner tone="info">{requestOpenMessage(when(row.fix_requested_at))}</Banner>
                 ) : may ? (
                   <>
                     <ol className="zs-texting-steps">

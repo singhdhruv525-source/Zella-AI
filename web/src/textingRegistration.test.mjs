@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { canSendAgain, registrationLoadProblem, registrationView, sendAgainError, sentAgainMessage } from "./textingRegistration.js";
+import { canSendAgain, registrationLoadProblem, registrationView, requestOpenMessage, sendAgainError, sentAgainMessage } from "./textingRegistration.js";
 
 // M10 "Fix the registration" (D-93): the business sees what the carriers said and taps "Send it again"; the Zella Voice
 // team resubmits by hand. Never say it was resubmitted or approved unless Zella Voice recorded it.
@@ -61,4 +61,18 @@ test("a request is open only for the rejection it names, whatever the times", ()
   assert.equal(view({ rejected_at: "2026-12-05T10:00:00.5+00:00", fix_requested_at: "2026-12-05T10:00:01Z", fix_requested_for: "2026-12-05T09:00:00Z" }), false,
     "a newer rejection, even with an older time than the request, is not answered");
   assert.equal(view({ rejected_at: "2026-12-05T10:00:00Z", fix_requested_at: null, fix_requested_for: null }), false);
+});
+
+// every member sees the open request, and it may have been another owner or admin who asked (CodeAnt P3 on #276): the
+// words never say "You asked"
+test("an open request names who may ask, never 'You'", () => {
+  const m = requestOpenMessage("5 Dec 2026, 10:00");
+  assert.equal(m, "An owner or admin asked Zella Voice to send it again on 5 Dec 2026, 10:00. The team will resubmit it to the carriers. The result shows here.");
+  assert.doesNotMatch(m, /\bYou\b/);
+});
+test("the card shows the open request through requestOpenMessage", async () => {
+  const { readFileSync } = await import("node:fs");
+  const card = readFileSync(new URL("./settings/TextingRegistrationCard.jsx", import.meta.url), "utf8");
+  assert.match(card, /requestOpenMessage\(when\(row\.fix_requested_at\)\)/);
+  assert.doesNotMatch(card, /You asked/);
 });

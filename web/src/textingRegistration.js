@@ -27,6 +27,11 @@ export function registrationView(row) {
   return { status, label, carriersSaid: row.rejection_reason ?? null, requestOpen };
 }
 
+// an open request, as every member of the business sees it: any owner or admin may have asked, so never "You asked"
+// (CodeAnt P3 on #276); `when` is the request's time already in words
+export const requestOpenMessage = (when) =>
+  `An owner or admin asked Zella Voice to send it again on ${when}. The team will resubmit it to the carriers. The result shows here.`;
+
 // the answer of zella_texting_registration_send_again: changed true means this request reached Zella Voice
 export function sentAgainMessage(result) {
   if (!result || typeof result.changed !== "boolean") throw new Error("Zella Voice didn't confirm your request. Refresh to see whether it arrived.");

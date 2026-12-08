@@ -54,7 +54,7 @@ function rejected() {
     k.check(`${width}: the server recorded the request from this person; the status is still rejected (NN-11)`,
       k.sql(`select r.status || '/' || u.email from public.texting_registrations r join auth.users u on u.id = r.fix_requested_by where r.business_id = '${BIZ}'`) === `rejected/${who}`);
     k.check(`${width}: the page never says resubmitted or approved`, !/resubmitted|registration is approved/i.test(await p.innerText("body")));
-    k.check(`${width}: the button is gone while the request is open`, !(await p.isVisible("button:has-text('Send it again')")) && await p.isVisible("text=You asked Zella Voice to send it again"));
+    k.check(`${width}: the button is gone while the request is open`, !(await p.isVisible("button:has-text('Send it again')")) && await p.isVisible("text=An owner or admin asked Zella Voice to send it again"));
     k.check(`${width}: no page errors`, p.errors.length === 0, p.errors.join(" | "));
     await ctx.close();
 
