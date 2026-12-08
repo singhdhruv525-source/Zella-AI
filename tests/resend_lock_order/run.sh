@@ -6,34 +6,57 @@
 # Checks: the race, run in the order zella_invite_staff counts (hour, then day) against the server step, deadlocks before
 # the file (the bug) and finishes both after it; read committed only; applies, twice; exact rollback, twice; drift
 # refused by the file and the rollback; behavior unchanged (limits, switch, re-dating). Isolated server only (QA-1).
-REPO="$(cd "$(dirname "$0")/../.." && pwd)"; DB=${DB:-zr8_resendlock_$$_$RANDOM}
-# Test databases (handoff rule 8, tenant review on #722): a run-unique name by default; a database that already exists
-# is refused, never rebuilt; on exit this run drops only the database it made, checked by its OID.
+REPO="$(cd "$(dirname "$0")/../.." && pwd)"; ZSFX="$$_$RANDOM"; DB=${DB:-zr8_resendlock_$ZSFX}
+# Test databases (handoff rule 8, tenant review on #722): run-unique names by default, the database and the template
+# build_live keeps (never the shared zlive); a database that already exists is refused, never rebuilt; on exit this run
+# drops only what it made, each checked by its OID: the database, and the template only when this run made it (a
+# template passed in ZPG_TEMPLATE that already existed is used, never dropped).
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}
+export ZPG_TEMPLATE=${ZPG_TEMPLATE:-zr8_resendlock_tpl_$ZSFX}
 PQ=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1 -d postgres)
 dboid() { "${PQ[@]}" -c "select oid from pg_database where datname = '$1'"; }
-[[ "$DB" =~ ^[a-z0-9_]+$ ]] || { echo "REFUSED: database name $DB (lower case letters, digits and _ only)"; exit 1; }
-# The name is claimed before it is checked, and held for the whole run (CodeAnt on #687, the same gap here): a session
-# advisory lock on it, in one psql session kept open beside this run. A second run with the same name refuses at once,
-# so two runs can never both pass the "doesn't exist" check below and then rebuild, and so drop, each other's database.
-# The session, and with it the lock, ends when this run does.
-coproc ZLK { exec "${PQ[@]}" 2> /dev/null; }
+for n in "$DB" "$ZPG_TEMPLATE"; do
+  [[ "$n" =~ ^[a-z0-9_]+$ ]] || { echo "REFUSED: database name $n (lower case letters, digits and _ only)"; exit 1; }
+done
+[ "$DB" != "$ZPG_TEMPLATE" ] || { echo "REFUSED: the database and the template must differ"; exit 1; }
+# The names are claimed before they are checked, and held for the whole run (CodeAnt on #687, the same gap here): a
+# session advisory lock per name, in one psql session kept open beside this run. A second run with the same name
+# refuses at once, so two runs can never both pass the "doesn't exist" check below and then rebuild, and so drop, each
+# other's database. The session, and with it the locks, ends when this run does. Only an explicit "f" from the server
+# means another run holds a name; no answer (the session could not be opened, or stopped) is reported as that, with
+# psql's own message (backend review of #740).
+ZLKERR=$(mktemp)
+coproc ZLK { exec "${PQ[@]}" 2> "$ZLKERR"; }
 ZLK_PID=$ZLK_PID
-echo "select pg_try_advisory_lock(hashtextextended('zella_test_db:' || '$DB', 0));" >&"${ZLK[1]}"
-ZGOT=""; read -r -t 10 ZGOT <&"${ZLK[0]}"
-[ "$ZGOT" = t ] || { echo "REFUSED: another run is using the name $DB (set DB to a new name)"; exit 1; }
+trap 'kill "$ZLK_PID" 2> /dev/null; rm -f "$ZLKERR"' EXIT   # until the full cleanup below
+zlock() {   # $1 a database name: 0 when this run now holds it; 1 when another run does; 2 when the server did not answer
+  local got=""
+  { echo "select pg_try_advisory_lock(hashtextextended('zella_test_db:' || '$1', 0));" >&"${ZLK[1]}"; } 2> /dev/null
+  read -r -t 10 got <&"${ZLK[0]}" 2> /dev/null
+  case "$got" in t) return 0;; f) return 1;; esac
+  echo "REFUSED: could not open the lock session to the test server ($ZPG_HOST port $ZPG_PORT)$(kill -0 "$ZLK_PID" 2> /dev/null || echo '; it has stopped'): $(head -3 "$ZLKERR")"
+  return 2; }
+claimed() { case $1 in 0) return 0;; 1) echo "REFUSED: another run is using the name $2 (set $3 to a new name)";; esac; exit 1; }
+zlock "$DB"; claimed $? "$DB" DB
 [ -z "$(dboid "$DB")" ] || { echo "REFUSED: database $DB already exists; this run uses only a database it makes (set DB to a new name)"; exit 1; }
-OWN_OID=""; ZLOG1=""; ZLOG2=""
-cleanup() {   # drops this run's database only: the one that did not exist before it, with the OID it got when made
-  local o; rm -f "$ZLOG1" "$ZLOG2"
-  o=$(dboid "$DB") || { echo "cleanup: $DB could not be checked; it is kept" >&2; return 0; }
+TPL_NEW=0
+if [ -z "$(dboid "$ZPG_TEMPLATE")" ]; then
+  zlock "$ZPG_TEMPLATE"; claimed $? "$ZPG_TEMPLATE" ZPG_TEMPLATE
+  [ -z "$(dboid "$ZPG_TEMPLATE")" ] && TPL_NEW=1
+fi
+OWN_OID=""; TPL_OID=""; ZLOG1=""; ZLOG2=""
+zdrop() {   # $1 a database this run made, $2 its OID as made ('' = not recorded: nothing is dropped)
+  local o; o=$(dboid "$1") || { echo "cleanup: $1 could not be checked; it is kept" >&2; return 0; }
   [ -n "$o" ] || return 0
-  [ -n "$OWN_OID" ] || { echo "cleanup: $DB has no recorded OID from this run; it is kept" >&2; return 0; }
-  if [ "$o" = "$OWN_OID" ]; then "${PQ[@]}" -c "drop database \"$DB\" with (force)" > /dev/null || echo "cleanup: could not drop $DB" >&2
-  else echo "cleanup: $DB is not the database this run made (OID $o, made $OWN_OID); it is kept" >&2; fi
+  [ -n "$2" ] || { echo "cleanup: $1 has no recorded OID from this run; it is kept" >&2; return 0; }
+  if [ "$o" = "$2" ]; then "${PQ[@]}" -c "drop database \"$1\" with (force)" > /dev/null || echo "cleanup: could not drop $1" >&2
+  else echo "cleanup: $1 is not the database this run made (OID $o, made $2); it is kept" >&2; fi
 }
-trap 'cleanup; kill "$ZLK_PID" 2> /dev/null' EXIT
-zella_after_build() { OWN_OID=$(dboid "$DB"); }   # called by the fixtures right after build_live made the database
+cleanup() { rm -f "$ZLOG1" "$ZLOG2"; zdrop "$DB" "$OWN_OID"; [ "$TPL_NEW" = 1 ] && zdrop "$ZPG_TEMPLATE" "$TPL_OID"
+  kill "$ZLK_PID" 2> /dev/null; rm -f "$ZLKERR"; return 0; }
+trap cleanup EXIT
+# called by the fixtures right after build_live made the database (and the template, when this run made it)
+zella_after_build() { OWN_OID=$(dboid "$DB"); [ "$TPL_NEW" = 1 ] && TPL_OID=$(dboid "$ZPG_TEMPLATE"); return 0; }
 . "$REPO/tests/lib/aiphone_fixtures.sh" zella_invite_email_gate
 [ -n "$OWN_OID" ] || { echo "FAIL the database's OID was not recorded"; exit 1; }
 F="$REPO/sql/zella_resend_lock_order.sql"; RB="$REPO/sql/rollback/zella_resend_lock_order_rollback.sql"
