@@ -45,9 +45,10 @@ begin
   return 'PASS ' || p_name;
 end $$;
 -- live callbacks on a number and reason
--- sql/zella_one_callback_per_transfer.sql (D-95) applied: one callback per call for a refused or failed transfer
+-- sql/zella_one_callback_per_transfer.sql (D-95) applied: one callback per call for a refused or failed transfer.
+-- Read from zella_create_callback itself (one of that file's two versions), never from an archive row
 create function pg_temp.d95() returns boolean language sql as $$
-  select exists (select 1 from public.zella_function_archive where migration = 'zella_one_callback_per_transfer');
+  select md5(pg_get_functiondef('public.zella_create_callback(uuid,text,text,text,text,timestamp with time zone,uuid,uuid,uuid,text,text)'::regprocedure)) in ('67d49acaae910f121e2ccb8c531abb93', '7b6c855809636fe72eae27217fb7ad35');
 $$;
 create function pg_temp.live(p_number text, p_reason text) returns table (id uuid, customer_id uuid, summary text, priority text, call_id uuid)
 language sql as $$
@@ -112,7 +113,8 @@ insert into said values ('same-id-1', pg_temp.voice('cbcust-unknown2', 'transfer
 -- (with sql/zella_one_callback_per_transfer.sql applied, D-95: the calls trigger's 'transfer_failed' and the action's
 -- 'needs_human' of one call are one callback, so the reason may be either; still exactly one, with both asks)
 select pg_temp.check(case when not pg_temp.d95() then (select count(*) = 1 from pg_temp.live('+15555550698', 'needs_human'))
-                          else (select count(*) = 1 and bool_and(c.note like '%First ask%' and c.note like '%Second ask%')
+                          else (select count(*) = 1 and bool_and(c.note like '%First ask%' and c.note like '%Second ask%'
+                                                                 and public.zella_digits(c.contact_number) = public.zella_digits('+15555550698'))
                                   from public.callbacks c join public.calls k on k.id = c.call_id
                                  where k.external_call_id = 'cbcust-unknown2' and c.reason in ('needs_human', 'transfer_failed')
                                    and c.status not in ('completed', 'cancelled', 'needs_review')) end,

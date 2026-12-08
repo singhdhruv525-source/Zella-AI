@@ -18,7 +18,10 @@
 #   - the file applies again after the rollback; it and its rollback refuse a version they were not written for
 #     (production's now, without #235);
 #   - on contact window's function (#725 and #235 on it: 8786da22) the file gives 7b6c8558, the behavior cases pass,
-#     and the rollback gives 8786da22 back exactly.
+#     and the rollback gives 8786da22 back exactly;
+#   - without this file #235's test runs main's exact checks (it passes, and a mutation deleting a1's callback fails it);
+#   - production's order (#678, #725, the live switches chain, #731's contact window, #235, this file): 3a3e563f,
+#     8786da22, 7b6c8558; reported NOT RUN while main's contact window file can't apply on production's function.
 # Test databases (handoff rule 8): run-unique names by default (ZTEST_DB, plus _w and _c; the template ZPG_TEMPLATE). Each name
 # is claimed for the whole run with a session advisory lock (a second run with the same name refuses at once), every
 # database this run makes is recorded by its OID right after it is made, and only those are dropped; a name that
@@ -103,6 +106,14 @@ P0=$(fp)
 [ "$(err "$F")" = VERSION_MISMATCH ] && [ "$(fp)" = "$P0" ] && [ "$(err "$RB")" = ROLLBACK_DRIFT ] && [ "$(fp)" = "$P0" ] \
   && ok "without #235 the file refuses (VERSION_MISMATCH) and so does the rollback (ROLLBACK_DRIFT), nothing changed" || bad "without #235: $(err "$F") / $(err "$RB")"
 r=$(chain zella_tool_policy_shared); [ -z "$r" ] && [ "$(md)" = 9285ad0b3f7c8b23739b5e597fdc54fc ] && ok "with #235: 9285ad0b, the version this file is written for" || { bad "#235: [$r] $(md)"; finish; }
+# #235's own test without this file runs main's exact checks (QA-2, backend review of #278): it passes as is, and fails
+# when call a1's needs_human callback is deleted before its check (a mutation main's test catches)
+TP="$REPO/tests/tool_policy_shared/test.sql"; MUT=$(mktemp)
+awk '/the call.s one hand over callback may carry either/ && !d { print "  delete from public.callbacks where call_id = (select id from public.calls where external_call_id = '"'"'zt-call-a1'"'"') and reason = '"'"'needs_human'"'"';"; d = 1 } { print }' "$TP" > "$MUT"
+o1=$("${P[@]}" -d "$DB" -f "$TP" 2>&1); r1=$?; o2=$("${P[@]}" -d "$DB" -f "$MUT" 2>&1); r2=$?; rm -f "$MUT"
+[ $r1 = 0 ] && echo "$o1" | grep -q '^PASS one tool policy' && [ $r2 != 0 ] && echo "$o2" | grep -q 'no high priority callback for the transfer' \
+  && ok "without this file #235's test runs main's checks: passes, and fails when a1's needs_human callback is deleted (mutation)" \
+  || bad "#235's test without this file: rc $r1 / mutated rc $r2: $(echo "$o2" | grep -m1 ERROR)"
 [[ "$(beh)" =~ ^[0-9]+\ passed,\ [1-9][0-9]*\ failed,\ exit\ [1-9] ]] && ok "without the file the behavior test fails ($(beh))" || bad "the behavior test passed without the file: $(beh)"
 B=$(fp)
 [[ "$("${P[@]}" -d "$DB" -c "set default_transaction_isolation = 'repeatable read'" -f "$F" 2>&1)" == *ISOLATION_REQUIRED* ]] \
@@ -183,4 +194,24 @@ q "delete from public.zella_function_archive where $AW;
 [ -z "$(err "$RB")" ] && [ "$(fp)" = "$B" ] && ok "the rollback runs twice" || bad "second rollback: $(err "$RB")"
 [[ "$(beh)" =~ ^[0-9]+\ passed,\ [1-9][0-9]*\ failed,\ exit\ [1-9] ]] && ok "after the rollback the behavior test fails again" || bad "behavior after the rollback: $(beh)"
 [ -z "$(err "$F")" ] && [ "$(fp)" = "$A" ] && ok "applies again after the rollback, same state" || bad "re-apply: $(err "$F")"
+
+# production's order (docs/admin/deploy-order.txt): production now (#678, #725), the live switches chain, contact window
+# (3a3e563f), #235 (8786da22), this file (7b6c8558). Main's sql/zella_contact_window.sql does not accept production's
+# zella_create_callback (da0bf254) until #731 merges; until then this path is reported NOT RUN, never passed.
+# ZCONTACT_WINDOW_FILE runs it with another contact window file (for example #731's) before that.
+CWF=${ZCONTACT_WINDOW_FILE:-$REPO/sql/zella_contact_window.sql}
+dropmade "$MAIN" || bad "cleanup of $MAIN"; fresh "${MAIN}_w"
+r=$(chain zella_message_caller_match zella_callback_customer ${CW% zella_contact_window})
+[ -z "$r" ] || { bad "production order, before contact window: $r"; finish; }
+e=$(err "$CWF")
+if [ "$e" = VERSION_MISMATCH ] && [ -z "${ZCONTACT_WINDOW_FILE:-}" ]; then
+  echo "NOT RUN production order: main's sql/zella_contact_window.sql does not accept production's zella_create_callback yet (#731); set ZCONTACT_WINDOW_FILE to #731's file, or rerun once it merges"
+elif [ -n "$e" ] || [ "$(md)" != 3a3e563f928e427288c628068d48d32d ]; then bad "production order: contact window: [$e] $(md)"
+else
+  r=$(chain zella_tool_policy_shared); W=$(fp)
+  [ -z "$r" ] && [ "$(md)" = 8786da222d317e0da57ee11fd81ede69 ] && [ -z "$(err "$F")" ] && [ "$(md)" = 7b6c855809636fe72eae27217fb7ad35 ] \
+    && [ "$(beh)" = "18 passed, 0 failed, exit 0" ] && ok "production order: 3a3e563f, then #235 8786da22, then this file 7b6c8558; every behavior case passes" \
+    || bad "production order: [$r] $(md) $(beh)"
+  [ -z "$(err "$RB")" ] && [ "$(md)" = 8786da222d317e0da57ee11fd81ede69 ] && [ "$(fp)" = "$W" ] && ok "production order: the rollback gives 8786da22 back exactly" || bad "production order rollback: $(err "$RB") $(md)"
+fi
 finish
