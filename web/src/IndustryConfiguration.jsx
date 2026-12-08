@@ -517,7 +517,7 @@ export default function IndustryConfiguration() {
               )}
 
               {selected.businessCount > 0 && (
-                <div className="ic-apply" role="note">
+                <div className="banner-info ic-apply" role="note">
                   <Icon name="info" className="ic-apply-icon" />
                   <div>
                     <p>
