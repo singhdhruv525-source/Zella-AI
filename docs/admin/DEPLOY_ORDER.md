@@ -734,7 +734,8 @@ customer erasure, and every erasure request, fails with a not-null violation and
    It also closes the erased customer's open callbacks, and those made from their calls (`cancelled`,
    `do_not_contact`, as production's do-not-contact trigger does, which doesn't fire for a customer who was already do
    not contact), clears a callback made from their call that has no customer key, and changes
-   `zella_record_call_result` (production's version only) so a late callback result writes nothing.
+   `zella_record_call_result` (production's version only) so a late callback result writes nothing (only for a
+   callback whose marked call belongs to the callback's own business).
 
 7. `sql/zella_erase_customer_export_copies.sql` (D-139 follow-up 2), right after step 6: for exports of the business
    made after the customer existed, a ready export ends now (no new download link; a link issued before works until its own expiry, at most 7 days, unless `sql/zella_export_file_purge.sql` deletes the files) ; an export being made finishes, and is

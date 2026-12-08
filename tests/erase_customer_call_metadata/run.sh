@@ -86,8 +86,11 @@ zclaim_drop() {   # name, recorded OID, may look up by name (1 when this run cla
   elif [ "$o" != "$2" ]; then
     zclaim_fail "cleanup: $1 is not the database this run made (OID $o, made $2); it is kept"; return
   fi
-  zclaim_psql -c "drop database \"$1\" with (force)" > /dev/null 2>&1 && [ -z "$(zclaim_oid "$1")" ] \
-    || zclaim_fail "cleanup: $1 could not be dropped; drop it by this exact name"; }
+  zclaim_psql -c "drop database \"$1\" with (force)" > /dev/null 2>&1 \
+    || { zclaim_fail "cleanup: $1 could not be dropped; drop it by this exact name"; return; }
+  # gone only when the lookup itself succeeded and found nothing: a failed lookup never reads as "dropped"
+  o=$(zclaim_oid "$1") || { zclaim_fail "cleanup: $1 could not be checked after the drop; check it by this exact name"; return; }
+  [ -z "$o" ] || zclaim_fail "cleanup: $1 is still there after the drop; drop it by this exact name"; }
 zclaim_cleanup() {
   local rc=${ZCLAIM_STATUS:-$?} alive=0
   [ "$ZCLAIM_READY" = 1 ] && zclaim_alive && alive=1
@@ -120,7 +123,7 @@ snapshot() { q -c "select pg_get_functiondef(p.oid), p.proowner, p.proacl from p
 md5s() { q -c "select string_agg(md5(pg_get_functiondef(p.oid)), ' ' order by p.proname) from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname in ($FNS)" \
   || zclaim_fail "the functions' md5s could not be read"; }
 # this file's versions of the provider's late writers (the D-232 fence), in name order
-LATE_FNS="5c1dd2c5d4b24c8f13aee8c7afec9cf6 4678cdb8a0ee79d25ffa55c8e79c65e1 4b9b7bacbf9dd67a289a5b889fba3811 91756805fb56d94e0d57f8657d77bc4a"
+LATE_FNS="5c1dd2c5d4b24c8f13aee8c7afec9cf6 c04ea71c946470da8a9bc709a4bf7088 4b9b7bacbf9dd67a289a5b889fba3811 91756805fb56d94e0d57f8657d77bc4a"
 
 # label | files of main's pending versions | md5 of zella_erase_customer and zella_erase_customer_records after this file
 # (then the three late writers, $LATE_FNS)

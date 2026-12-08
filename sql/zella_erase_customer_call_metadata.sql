@@ -36,9 +36,10 @@
 --      attempts' notes and errors (zella_erase_customer clears those only by customer). The result of a callback call
 --      (zella_record_call_result) writes nothing for such a callback: it reads the callback under its row lock, which the
 --      erasure takes too, so a result arriving during the erasure waits and then finds it closed ('ignored'); and it
---      returns 'ignored' for a callback made from a marked call whatever its status. Nothing is written for it, not even
+--      returns 'ignored' for a callback made from a marked call of its own business whatever its status (the call must
+--      belong to the callback's business: defence in depth, tenant review). Nothing is written for it, not even
 --      an attempt row: the callback is already closed, and an attempt adds nothing the business needs.
---      zella_record_call_result: production's ee730b23207e031ccd62063f63a579d2 -> 4678cdb8a0ee79d25ffa55c8e79c65e1.
+--      zella_record_call_result: production's ee730b23207e031ccd62063f63a579d2 -> c04ea71c946470da8a9bc709a4bf7088.
 --   Nothing else changes.
 -- VERSION GUARD (DB-3): both functions must be #686's versions (or this file's); otherwise VERSION_MISMATCH and nothing
 -- changes. zella_erase_customer_records c63e4a461987dc90c41edd5f0e09f75f -> 0184108cd86c06e9a09b049ebafd76c9;
@@ -178,14 +179,14 @@ begin
   -- D-232: an erased customer's call is never reconciled; a worker that read the call before the erasure is stopped
   -- by zella_record_inbound_call's own check under the row lock
   if c.metadata ->> 'erased' = 'true' then return 'ignored'; end if;$n$),
-    ('public.zella_record_call_result(text,uuid,text,text,text)', 'ee730b23207e031ccd62063f63a579d2', '4678cdb8a0ee79d25ffa55c8e79c65e1', $o$    select status into v_status from public.callbacks where id = p_id for update;
+    ('public.zella_record_call_result(text,uuid,text,text,text)', 'ee730b23207e031ccd62063f63a579d2', 'c04ea71c946470da8a9bc709a4bf7088', $o$    select status into v_status from public.callbacks where id = p_id for update;
     if v_status is null then return 'not_found'; end if;
     if v_status <> 'in_progress' then return 'ignored'; end if;$o$, $n$    select status into v_status from public.callbacks where id = p_id for update;
     if v_status is null then return 'not_found'; end if;
     -- D-232: nothing is written for an erased customer's callback. The erasure closes the customer's open callbacks
     -- under this row lock, so a result that arrives while it runs waits and then finds the callback closed; and a
     -- callback made from a call the erasure marked is ignored whatever its status.
-    if exists (select 1 from public.callbacks b join public.calls k on k.id = b.call_id
+    if exists (select 1 from public.callbacks b join public.calls k on k.id = b.call_id and k.business_id = b.business_id
                 where b.id = p_id and k.metadata ->> 'erased' = 'true') then return 'ignored'; end if;
     if v_status <> 'in_progress' then return 'ignored'; end if;$n$)
   ) t(sig, from_md5, to_md5, old_text, new_text) loop
