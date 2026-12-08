@@ -8,7 +8,7 @@
 set -uo pipefail
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"; SUITE=${1:-$REPO/tests/security_fixes/receptionist_problem_privacy.sh}
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}
-ZSFX="$$_$RANDOM"; DB=zrecerr_h_$ZSFX; TPL=zrecerr_htpl_$ZSFX
+ZSFX=${ZSFX:-$$_$RANDOM}; [[ "$ZSFX" =~ ^[a-z0-9_]+$ ]] || { echo "REFUSED: ZSFX $ZSFX"; exit 1; }; DB=zrecerr_h_$ZSFX; TPL=zrecerr_htpl_$ZSFX
 . "$REPO/tests/lib/isolated_guard.sh"
 for n in "$DB" "$TPL"; do zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$n" || exit 1; done
 PQ=(psql -X -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1 -d postgres)
