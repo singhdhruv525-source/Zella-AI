@@ -13,6 +13,8 @@ validate.py --lock <file>        a migration or a rollback (the release rehearsa
                                  (so a snapshot is never taken before the lock wait), and then the shared schema lock:
                                  select pg_advisory_xact_lock(hashtextextended('<name>', 0)) (or a DO block whose first
                                  statement performs it), <name> one of LOCKS below. Nothing else may come before them.
+                                 A file that also takes a chain's lock takes zella_schema_change before it (one order
+                                 for every file, so two files never deadlock on each other's lock).
 """
 import re
 import sys
@@ -122,6 +124,13 @@ if mode == '--lock':
         if not seen_iso:
             if is_iso(f): seen_iso = True; continue
             sys.exit('refused: the read committed check (exactly its documented form) does not come first after BEGIN: ' + re.sub(r'\s+', ' ', f)[:80])
-        if is_lock(f): sys.exit(0)
+        if is_lock(f):
+            # one lock order for every file (no two files ever wait on each other's lock): a file that takes the
+            # general lock and a chain's takes zella_schema_change first (#742; auto reload cap max and check renewals
+            # stripe once took them in opposite orders)
+            names = [re.search(r"'(" + '|'.join(LOCKS) + r")'", s).group(1) for s in full[k + 1:] if is_lock(s)]
+            if 'zella_schema_change' in names and names[0] != 'zella_schema_change':
+                sys.exit('refused: lock order: zella_schema_change must come before ' + names[0] + ' (one order for every file)')
+            sys.exit(0)
         sys.exit('refused: the statement after the read committed check is not a shared schema lock (' + ', '.join(LOCKS) + '): ' + re.sub(r'\s+', ' ', f)[:80])
     sys.exit('refused: no statement after BEGIN')

@@ -7,14 +7,15 @@
 -- it (DB-4). No saved auto reload setting is touched; the audit rows stay. Safe to run twice. Run it with
 -- sql/rollback/run.sh.
 begin;
--- one schema change at a time (docs/admin/DEPLOY_ORDER.md, "One schema change at a time"), billing chain lock first
+-- one schema change at a time (docs/admin/DEPLOY_ORDER.md, "One schema change at a time"), schema change lock first,
+-- then the billing chain lock (the one order for every file)
 do $$ begin
   if current_setting('transaction_isolation') <> 'read committed' then
     raise exception 'ISOLATION_REQUIRED: run this file at read committed, not %', current_setting('transaction_isolation');
   end if;
 end $$;
-select pg_advisory_xact_lock(hashtextextended('zella_billing_chain', 0));
 select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
+select pg_advisory_xact_lock(hashtextextended('zella_billing_chain', 0));
 do $$
 declare f record;
 begin

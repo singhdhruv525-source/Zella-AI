@@ -410,6 +410,18 @@ r3=$(python3 "$REPO/sql/rollback/validate.py" --lock "$VT/plain.sql" 2>&1); c3=$
 [ $c1 -ne 0 ] && [ $c2 -ne 0 ] && [ $c3 -eq 0 ] \
   && ok "lock: a declaration with an initializer (:= or DEFAULT) before the lock is refused; plain declarations pass" \
   || bad "lock: initializers before the lock (exit $c1 $c2 $c3: $r1 | $r2 | $r3)"
+# one lock order for every file (#742): the general lock before a chain's, so two files never deadlock
+SC="select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));"
+BC="select pg_advisory_xact_lock(hashtextextended('zella_billing_chain', 0));"
+printf '%s\n%s\n%s\n%s\n' "$hdr" "$SC" "$BC" "commit;" > "$VT/order_ok.sql"
+printf '%s\n%s\n%s\n%s\n' "$hdr" "$BC" "$SC" "commit;" > "$VT/order_bad.sql"
+printf '%s\n%s\n%s\n' "$hdr" "$BC" "commit;" > "$VT/chain_only.sql"
+r4=$(python3 "$REPO/sql/rollback/validate.py" --lock "$VT/order_ok.sql" 2>&1); c4=$?
+r5=$(python3 "$REPO/sql/rollback/validate.py" --lock "$VT/order_bad.sql" 2>&1); c5=$?
+r6=$(python3 "$REPO/sql/rollback/validate.py" --lock "$VT/chain_only.sql" 2>&1); c6=$?
+[ $c4 -eq 0 ] && [ $c5 -ne 0 ] && [[ "$r5" == *"lock order"* ]] && [ $c6 -eq 0 ] \
+  && ok "lock: the billing chain lock before the schema change lock is refused (lock order); the other order and a chain lock alone pass" \
+  || bad "lock: lock order (exit $c4 $c5 $c6: $r4 | $r5 | $r6)"
 rm -rf "$VT"
 
 # 29. CodeAnt P2 on #284: a sequence's state is compared too: a file that takes a sequence value on every run is not safe to
