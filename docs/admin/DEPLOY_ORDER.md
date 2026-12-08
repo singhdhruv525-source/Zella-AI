@@ -1939,3 +1939,27 @@ Each step needs the owner's approval on its own, with a backup before and proof 
 
 Tests: `tests/dispatch_destination/run.sh`, `tests/tenant_isolation/suite/dispatch_destination_test.sql`
 (`tests/tenant_isolation/suite.sh`), `tests/security/dispatch_destination_test.sql` (in `tests/security/run.sh`).
+
+## Service role grants after the 8 Dec 2026 deploy (cards 08 and 09)
+
+`sql/zella_service_role_default_grants.sql` is built, not applied. On production, Supabase's default privileges gave
+`service_role` EXECUTE on the three dispatch destination functions (`zella_sms_destination`,
+`zella_dispatch_destination_ok`, `zella_dispatch_destination_guard`) and every privilege on `auto_reload_cap_overrides`
+when cards 08 and 09 created them; the files meant postgres only for the functions and select only for the table (the
+isolated copy the cards were rehearsed on has no such default). The file revokes those grants and nothing else
+(`SEC-7`). No tenant exposure today: `service_role` is the server's full-access role. Its own approval (`NN-4`), at any
+time after cards 08 and 09; nothing else depends on it, and no function body, table or row changes.
+
+1. Read only, before: each function's md5 and grants, and the table's grants (the queries in the file's VERIFY header).
+   Expected: `0b8f40ab`, `7cbefabb`, `4f212ddb`, each `{postgres=X/postgres,service_role=X/postgres}`; the table
+   `{postgres=arwdDxtm/postgres,service_role=arwdDxtm/postgres}`. Anything else: stop (the file would refuse with
+   `VERSION_MISMATCH` and change nothing).
+2. Apply the file. It records exactly what it revoked in `zella_migration_values`.
+3. Read only, after: each function `{postgres=X/postgres}`, the table `{postgres=arwdDxtm/postgres,service_role=r/postgres}`,
+   the md5s unchanged.
+4. Rollback if needed: `sql/rollback/run.sh sql/rollback/zella_service_role_default_grants_rollback.sql ...` grants back
+   exactly what the file recorded (refuses with `ROLLBACK_DRIFT` if the grants or a function changed since).
+
+Tests: `tests/service_role_default_grants/run.sh` (its fixture grants `service_role` first, as production has it).
+Checked once by hand on a throwaway Postgres 17 cluster too (8 Dec 2026), where the table privileges include maintain:
+apply, second apply, exact rollback twice, apply again.
