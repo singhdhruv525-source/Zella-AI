@@ -56,7 +56,7 @@
     {
       "parameters": {
         "mode": "runOnceForEachItem",
-        "jsCode": "// Zella Voice - Review Replies: the Google Business Profile address for one connected location. Only numeric ids chosen by\n// the business's owner ever reach the URL. Reviews are read newest-first, 50 at a time (every 6 hours).\nconst s = $json || {};\nconst ok = (v) => typeof v === 'string' && /^[0-9]{1,30}$/.test(v);\nif (!ok(s.account_id) || !ok(s.location_id) || typeof s.business_id !== 'string') return { json: { skip: true } };\n// the claim the database gave for this fetch: the key request names it, and the database hands the token only for it\nconst claim = typeof s.claim === 'string' && s.claim ? s.claim : null;\nreturn { json: { skip: false, business_id: s.business_id, claim,\n  url: 'https://mybusiness.googleapis.com/v4/accounts/' + s.account_id + '/locations/' + s.location_id + '/reviews?pageSize=50&orderBy=updateTime%20desc' } };\n"
+        "jsCode": "// Zella Voice - Review Replies: the Google Business Profile address for one connected location. Only numeric ids chosen by\n// the business's owner ever reach the URL. Reviews are read newest-first, 50 a page, up to 4 pages a fetch (CodeAnt on\n// #270); the fetch starts where the last one stopped (the claim's page_token, Google's own nextPageToken, sent encoded),\n// or from the newest when there is none or it can't be used.\nconst s = $json || {};\nconst ok = (v) => typeof v === 'string' && /^[0-9]{1,30}$/.test(v);\nif (!ok(s.account_id) || !ok(s.location_id) || typeof s.business_id !== 'string') return { json: { skip: true } };\n// the claim the database gave for this fetch: the key request names it, and the database hands the token only for it\nconst claim = typeof s.claim === 'string' && s.claim ? s.claim : null;\nconst base_url = 'https://mybusiness.googleapis.com/v4/accounts/' + s.account_id + '/locations/' + s.location_id + '/reviews?pageSize=50&orderBy=updateTime%20desc';\nconst tok = typeof s.page_token === 'string' && s.page_token.length >= 1 && s.page_token.length <= 2048 && !/[\\u0000-\\u001f\\u007f]/.test(s.page_token) ? s.page_token : null;\nreturn { json: { skip: false, business_id: s.business_id, claim, base_url, url: tok ? base_url + '&pageToken=' + encodeURIComponent(tok) : base_url } };\n"
       },
       "id": "ba562446-3e20-451f-8791-3aa3a19d6da5",
       "name": "Plan fetch",
@@ -354,8 +354,22 @@
     },
     {
       "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "if ($json.next_url) return { json: { ...$json, url: $json.next_url } };\nreturn { json: { claim: $('Plan fetch').item.json.claim, url: $('Plan fetch').item.json.url, access_token: $json.access_token, pages: 0, items: [], seen: [] } };"
+      },
+      "id": "64f8d40c-60b0-49fb-84f9-9eac1d3f44c1",
+      "name": "Reviews page",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1560,
+        -160
+      ]
+    },
+    {
+      "parameters": {
         "method": "GET",
-        "url": "={{ $('Plan fetch').item.json.url }}",
+        "url": "={{ $json.url }}",
         "authentication": "none",
         "sendHeaders": true,
         "headerParameters": {
@@ -457,7 +471,7 @@
     {
       "parameters": {
         "mode": "runOnceForEachItem",
-        "jsCode": "// Zella Voice - Review Replies: keep only what the database stores from Google's answer (who, stars, text, when, any reply\n// already there). Anything unexpected is dropped; a failed request is reported as a failure.\nconst plan = $('Plan fetch').item.json;\nconst status = Number($json.statusCode);\nconst b = $json.body && typeof $json.body === 'object' && !Array.isArray($json.body) ? $json.body : {};\nconst STARS = { ONE: 1, TWO: 2, THREE: 3, FOUR: 4, FIVE: 5 };\nconst str = (v, n) => (typeof v === 'string' ? v.slice(0, n) : null);\nconst items = (Array.isArray(b.reviews) ? b.reviews : []).slice(0, 200).map((r) => {\n  const o = r && typeof r === 'object' ? r : {};\n  return {\n    external_id: str(o.reviewId, 300),\n    author_name: str(o.reviewer && o.reviewer.displayName, 120),\n    rating: STARS[o.starRating] || null,\n    body: str(o.comment, 5000),\n    reviewed_at: str(o.createTime, 40),\n    existing_reply: str(o.reviewReply && o.reviewReply.comment, 4096),\n  };\n}).filter((x) => x.external_id && /^[A-Za-z0-9_-]+$/.test(x.external_id) && x.rating);\nreturn { json: { record: { p_business_id: plan.business_id, p_status_code: Number.isFinite(status) ? status : null, p_items: status >= 200 && status < 300 ? items : null } } };\n"
+        "jsCode": "// Zella Voice - Review Replies: keep only what the database stores from Google's answer (who, stars, text, when, any reply\n// already there). Anything unexpected is dropped; a failed request is reported as a failure.\n// Paging (CodeAnt on #270): up to 4 pages of 50 a fetch. While Google names a next page and fewer than 4 were read, the\n// next page's address goes back to \"Reviews page\"; then the reviews read so far go to the database with where this\n// fetch stopped (p_next_page, Google's nextPageToken), and the next fetch carries on from there. A token seen before or\n// one that can't be used ends the fetch (the next one starts from the newest). A failed page reports the failure and\n// keeps nothing from this run, for this claim only (zella_review_ingest_for).\nconst plan = $('Plan fetch').item.json;\nconst MAX_PAGES = 4;\nlet state = null;\ntry { state = $('Reviews page').item.json; } catch (e) { state = null; }\n// only the state of this fetch's own claim\nif (!state || state.claim !== plan.claim || !Array.isArray(state.items)) state = { pages: 0, items: [], seen: [] };\nconst status = Number($json.statusCode);\nconst b = $json.body && typeof $json.body === 'object' && !Array.isArray($json.body) ? $json.body : {};\nconst STARS = { ONE: 1, TWO: 2, THREE: 3, FOUR: 4, FIVE: 5 };\nconst str = (v, n) => (typeof v === 'string' ? v.slice(0, n) : null);\nconst record = (fields) => ({ json: { record: { p_business_id: plan.business_id, p_claim: plan.claim, ...fields } } });\nif (!(status >= 200 && status < 300)) return record({ p_status_code: Number.isFinite(status) ? status : null, p_items: null, p_next_page: null });\nconst items = state.items.concat((Array.isArray(b.reviews) ? b.reviews : []).slice(0, 50).map((r) => {\n  const o = r && typeof r === 'object' ? r : {};\n  return {\n    external_id: str(o.reviewId, 300),\n    author_name: str(o.reviewer && o.reviewer.displayName, 120),\n    rating: STARS[o.starRating] || null,\n    body: str(o.comment, 5000),\n    reviewed_at: str(o.createTime, 40),\n    existing_reply: str(o.reviewReply && o.reviewReply.comment, 4096),\n  };\n}).filter((x) => x.external_id && /^[A-Za-z0-9_-]+$/.test(x.external_id) && x.rating)).slice(0, 200);\nconst pages = (Number(state.pages) || 0) + 1;\nconst seen = Array.isArray(state.seen) ? state.seen : [];\nconst t = b.nextPageToken;\nconst next = typeof t === 'string' && t.length >= 1 && t.length <= 2048 && !/[\\u0000-\\u001f\\u007f]/.test(t) && !seen.includes(t) ? t : null;\nif (next && pages < MAX_PAGES) {\n  return { json: { record: null, claim: plan.claim, next_url: plan.base_url + '&pageToken=' + encodeURIComponent(next), access_token: state.access_token,\n    pages, items, seen: seen.concat([next]) } };\n}\nreturn record({ p_status_code: status, p_items: items, p_next_page: next });\n"
       },
       "id": "3b28a7f7-126c-422e-8281-3457a8ef88a4",
       "name": "Read reviews",
@@ -470,8 +484,41 @@
     },
     {
       "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "fd8b2c2b-69b3-46db-8aec-90ad6ba4a304",
+              "leftValue": "={{ !!$json.next_url }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "5aef53b7-0616-419f-8ca6-6dda5c98a591",
+      "name": "More reviews",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        2040,
+        -160
+      ]
+    },
+    {
+      "parameters": {
         "method": "POST",
-        "url": "https://pffqxlumqhjdbzvvoszm.supabase.co/rest/v1/rpc/zella_review_ingest",
+        "url": "https://pffqxlumqhjdbzvvoszm.supabase.co/rest/v1/rpc/zella_review_ingest_for",
         "authentication": "genericCredentialType",
         "genericAuthType": "httpCustomAuth",
         "sendBody": true,
@@ -1029,6 +1076,41 @@
     {
       "parameters": {
         "method": "POST",
+        "url": "https://pffqxlumqhjdbzvvoszm.supabase.co/rest/v1/rpc/zella_review_post_not_sent",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpCustomAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ p_review_id: $('Plan post').item.json.review_id, p_claim: $('Plan post').item.json.claim, p_status_code: Number.isInteger($('Get post token').item.json.statusCode) ? $('Get post token').item.json.statusCode : null }) }}",
+        "options": {
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true,
+              "responseFormat": "json"
+            }
+          },
+          "timeout": 30000
+        }
+      },
+      "id": "b376b4ed-9b2e-4c35-8d34-4f98beedc531",
+      "name": "Record not sent",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1800,
+        840
+      ],
+      "credentials": {
+        "httpCustomAuth": {
+          "id": "",
+          "name": "Zella Supabase service role"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "POST",
         "url": "https://pffqxlumqhjdbzvvoszm.supabase.co/rest/v1/rpc/zella_review_post_begin",
         "authentication": "genericCredentialType",
         "genericAuthType": "httpCustomAuth",
@@ -1371,7 +1453,7 @@
       "main": [
         [
           {
-            "node": "Get Google reviews",
+            "node": "Reviews page",
             "type": "main",
             "index": 0
           }
@@ -1379,6 +1461,17 @@
         [
           {
             "node": "Fetch sign-in refused",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Reviews page": {
+      "main": [
+        [
+          {
+            "node": "Get Google reviews",
             "type": "main",
             "index": 0
           }
@@ -1434,6 +1527,24 @@
     },
     "Read reviews": {
       "main": [
+        [
+          {
+            "node": "More reviews",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "More reviews": {
+      "main": [
+        [
+          {
+            "node": "Reviews page",
+            "type": "main",
+            "index": 0
+          }
+        ],
         [
           {
             "node": "Save reviews",
@@ -1566,7 +1677,7 @@
         ],
         [
           {
-            "node": "Read result",
+            "node": "Release reply",
             "type": "main",
             "index": 0
           }
@@ -1647,7 +1758,7 @@
         ],
         [
           {
-            "node": "Read result",
+            "node": "Record not sent",
             "type": "main",
             "index": 0
           }

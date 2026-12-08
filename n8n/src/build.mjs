@@ -1177,10 +1177,17 @@ const reviewReplies = wf('Zella Voice - Review Replies', [
   code('Plan fetch', [480, 0], 'review-fetch-plan.js'),
   ifBool('Can fetch', [720, 0], '={{ !$json.skip }}'),
   ...profileSignIn('fetch', 'Plan fetch', -100),
-  googleBox('Get Google reviews', [1680, -100], 'GET', "={{ $('Plan fetch').item.json.url }}"),
+  // page by page (CodeAnt on #270): the first page from the plan, with the access token just read; each next one from
+  // "Read reviews", up to 4 a fetch (review-fetch-read.js), as Calendar Sync's "Pull page" does
+  node('Reviews page', 'n8n-nodes-base.code', 2, [1560, -160], { mode: 'runOnceForEachItem', jsCode: `if ($json.next_url) return { json: { ...$json, url: $json.next_url } };
+return { json: { claim: $('Plan fetch').item.json.claim, url: $('Plan fetch').item.json.url, access_token: $json.access_token, pages: 0, items: [], seen: [] } };` }),
+  googleBox('Get Google reviews', [1680, -100], 'GET', '={{ $json.url }}'),
   ...profileUnauthorized('fetch', 'Reviews unauthorized', -100),
   code('Read reviews', [1920, -100], 'review-fetch-read.js'),
-  rpcNode('Save reviews', [2160, -100], 'zella_review_ingest', '={{ JSON.stringify($json.record) }}', { full: true }),
+  ifBool('More reviews', [2040, -160], '={{ !!$json.next_url }}'),
+  // only for the claim this fetch was made under, for the location it was made for (CodeAnt nitpick on #267), with
+  // where it stopped for the next fetch (CodeAnt on #270)
+  rpcNode('Save reviews', [2160, -100], 'zella_review_ingest_for', '={{ JSON.stringify($json.record) }}', { full: true }),
   rpcNode('Claim drafts', [240, 300], 'zella_review_claim_ai', '={{ JSON.stringify({ p_limit: 5 }) }}'),
   code('Draft plan', [480, 300], 'review-draft-plan.js'),
   ifBool('Has request', [720, 300], '={{ !!$json.request }}'),
@@ -1198,6 +1205,10 @@ const reviewReplies = wf('Zella Voice - Review Replies', [
   ...profileSignIn('post', 'Plan post', 600),
   // the claim goes back with its attempt returned: nothing was sent to Google (also when the refusal was stale)
   rpcNode('Release reply', [1920, 720], 'zella_review_post_release', "={{ JSON.stringify({ p_review_id: $('Plan post').item.json.review_id, p_claim: $('Plan post').item.json.claim }) }}", { full: true }),
+  // Google's token endpoint would not give an access token (not a refused sign-in): nothing was sent, so the attempt is
+  // recorded as failed for this claim (retried, failed after 5 with the owners told), never left in "posting" to be
+  // claimed again every 15 minutes; the result call needs the final check and would refuse it (CodeAnt on #270)
+  rpcNode('Record not sent', [1800, 840], 'zella_review_post_not_sent', "={{ JSON.stringify({ p_review_id: $('Plan post').item.json.review_id, p_claim: $('Plan post').item.json.claim, p_status_code: Number.isInteger($('Get post token').item.json.statusCode) ? $('Get post token').item.json.statusCode : null }) }}", { full: true }),
   // the dispatch boundary (ARC-4, D-90): the database's last word just before Google, for this claim and the sign-in the
   // access token is from (a token minted before a reconnect and relink never posts). Only its go posts; a refused check
   // has already put the reply back to approved, and a failed one leaves an unsent claim that times out
@@ -1219,11 +1230,13 @@ const reviewReplies = wf('Zella Voice - Review Replies', [
   'Fetch key ok': { main: [[link('Get fetch token')], [link('Read reviews')]] },
   'Get fetch token': { main: [[link('Read fetch token')]] },
   'Read fetch token': { main: [[link('Fetch token ok')]] },
-  'Fetch token ok': { main: [[link('Get Google reviews')], [link('Fetch sign-in refused')]] },
+  'Fetch token ok': { main: [[link('Reviews page')], [link('Fetch sign-in refused')]] },
+  'Reviews page': { main: [[link('Get Google reviews')]] },
   'Fetch sign-in refused': { main: [[link('Report fetch refused')], [link('Read reviews')]] },
   'Get Google reviews': { main: [[link('Reviews unauthorized')]] },
   'Reviews unauthorized': { main: [[link('Report fetch unauthorized')], [link('Read reviews')]] },
-  'Read reviews': { main: [[link('Save reviews')]] },
+  'Read reviews': { main: [[link('More reviews')]] },
+  'More reviews': { main: [[link('Reviews page')], [link('Save reviews')]] },
   'Claim drafts': { main: [[link('Draft plan')]] },
   'Draft plan': { main: [[link('Has request')]] },
   'Has request': { main: [[link('Ask AI')], []] },
@@ -1234,13 +1247,14 @@ const reviewReplies = wf('Zella Voice - Review Replies', [
   'Can post': { main: [[link('Get post key')], []] },
   'Get post key': { main: [[link('Plan post token')]] },
   'Plan post token': { main: [[link('Post key ok')]] },
-  'Post key ok': { main: [[link('Get post token')], [link('Read result')]] },
+  // a key the database would not give (claim lost, link changed, reviews_live off): back to approved, not claimed again
+  'Post key ok': { main: [[link('Get post token')], [link('Release reply')]] },
   'Get post token': { main: [[link('Read post token')]] },
   'Read post token': { main: [[link('Post token ok')]] },
   'Post token ok': { main: [[link('Final check')], [link('Post sign-in refused')]] },
   'Final check': { main: [[link('Final check ok')]] },
   'Final check ok': { main: [[link('Post reply on Google')], []] },
-  'Post sign-in refused': { main: [[link('Report post refused')], [link('Read result')]] },
+  'Post sign-in refused': { main: [[link('Report post refused')], [link('Record not sent')]] },
   'Report post refused': { main: [[link('Release reply')]] },
   'Post reply on Google': { main: [[link('Reply unauthorized')]] },
   'Reply unauthorized': { main: [[link('Report post unauthorized'), link('Read result')], [link('Read result')]] },
