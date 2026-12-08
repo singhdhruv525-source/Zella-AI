@@ -6,7 +6,7 @@
 # The drop at the end (CodeAnt nitpick on #687, tests/billing_email_autopay/run.sh:50): run.sh drops a database only
 # while its claim is held and only when the name still has the OID this run recorded, and any drop that fails, or a
 # name it had to keep, fails the run: a database this run made that can't be dropped is never passed over in silence.
-# The claim functions (tests/billing_email_autopay/name_claim_copy.sh, #740's tests/lib/name_claim.sh copied) are
+# The claim functions (#740's tests/lib/name_claim.sh, the shared library run.sh sources) are
 # also checked on their own: a database replaced under the name is kept and fails the run, one with the recorded OID
 # is dropped, and a lookup that fails after the drop is a failure, never "dropped".
 # Isolated server only (QA-1). Made-up names, unique to this run; it drops only databases under those names.
@@ -83,7 +83,7 @@ named=1; for n in $left; do [[ "$out" == *"cleanup: $n "*"it is kept"* || "$out"
   || bad "lost claim: killed '$killed', rc '$rc', left:$left; $(grep -m2 -E 'unbound|claims|cleanup' <<< "$out")"
 
 # ---- the claim functions on their own: replaced, matching, and a lookup that fails after the drop
-CL="$REPO/tests/billing_email_autopay/name_claim_copy.sh"
+CL="$REPO/tests/lib/name_claim.sh"
 if [ -f "$CL" ]; then
   unit() {   # $1 case: replaced | match | lookup_fails; prints the exit code and the output
     REPO=$REPO bash -c '. "$1"; zclaim_init "$2" "$3"; "${@:5}" -c "create database \"$2\"" > /dev/null; zclaim_record
@@ -105,6 +105,6 @@ if [ -f "$CL" ]; then
     && ok "claim: a lookup that fails after the drop is a failure, never read as dropped" || bad "lookup fails: $out"
   [ -z "$(dboid "$UTPL")" ] && ok "claim: the template name, never made, is left alone" || bad "unit template: $(dboid "$UTPL")"
 else
-  bad "tests/billing_email_autopay/name_claim_copy.sh does not exist yet (the claim and drop of #740, copied)"
+  bad "tests/lib/name_claim.sh does not exist (the claim and drop of #740)"
 fi
 echo "$passes passed, $fails failed"; [ "$fails" = 0 ]

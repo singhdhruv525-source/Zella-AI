@@ -24,13 +24,12 @@ set -u
 # drop a database that replaced it): in one transaction with the name's claim and the OID check it is renamed to a
 # tombstone name, then that is dropped, and a lookup that itself succeeded must find the OID gone. A drop that fails, a
 # name it had to keep, or a lost claim session fails the run, whatever its checks said.
-# name_claim_copy.sh is exactly #740's tests/lib/name_claim.sh as of 7fc94bd1 (the copy the other suites inline; it
-# never expands the coprocess variables bare, so set -u can't stop the cleanup once the coprocess has ended). Once #740
-# merges this sources tests/lib/name_claim.sh instead and the copy is deleted.
+# The claim and the drop are the shared library tests/lib/name_claim.sh (#740, on main); it never expands the coprocess
+# variables bare, so set -u can't stop the cleanup once the coprocess has ended.
 ZSFX="$$_$RANDOM"
 export ZPG_TEMPLATE=${ZPG_TEMPLATE:-zpb_bill_tpl_$ZSFX}; ZT_DB=${ZT_DB:-zpb_email_autopay_$ZSFX}
 . "$(dirname "$0")/../locations/lib.sh"
-. "$REPO/tests/billing_email_autopay/name_claim_copy.sh"
+. "$REPO/tests/lib/name_claim.sh"
 zclaim_on_exit() { rm -rf "$ZLOG"; }   # the locations library's own cleanup (the claim library owns the EXIT trap)
 zclaim_init "$ZT_DB" "$ZPG_TEMPLATE"
 zella_after_build() { zclaim_record; }   # called by loc_build right after build_live made the database (and the template, when new)
