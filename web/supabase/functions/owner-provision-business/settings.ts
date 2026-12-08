@@ -535,6 +535,8 @@ export function settingsHandlers(admin: SupabaseClient, fields: Json, ctx: { use
       if (res.error) {
         const m = String((res.error as { message?: string }).message ?? "");
         if (m.includes("PHONE_ROUTING_ID_IMMUTABLE")) throw identityLocked();   // changed by someone else meanwhile
+        // D-89, sql/zella_released_number_moves.sql: a released number goes to another business only through a move
+        if (m.includes("NUMBER_RELEASED_ELSEWHERE")) throw new k.InputError("This number was released from another business. To give it to a different business, assign it back to that business, then use a number move approved by a Zella Voice owner.", 409);
         if (m.includes("PHONE_NUMBER_LIMIT_REACHED")) throw new k.InputError("That business's plan doesn't include another phone number", 409);
         if (m.includes("duplicate")) throw new k.InputError("This number is already assigned", 409);
         // sql/zella_number_orders.sql: a number with an open release order can't be given to a business
