@@ -802,8 +802,10 @@ customer erasure, and every erasure request, fails with a not-null violation and
    (`related_customer_id` is NOT NULL, so it can't be emptied). The customer's recurring plans end (`is_active` false)
    and `zella_recurring_generate` skips any plan of an erased customer. The late writers `zella_relationship_save`,
    `zella_create_charge`, `zella_recurring_save` and `zella_consent_record` then refuse the erased customer, or a record of theirs, with
-   `CUSTOMER_ERASED`, also when they were waiting for the erasure (D-232). Apply `sql/zella_business_clock.sql` before
-   this step: its guard accepts only production's `zella_relationship_save`.
+   `CUSTOMER_ERASED`, also when they were waiting for the erasure (D-232). The other writers of those families, `zella_charge_payment_write` (the money path behind `zella_record_charge_payment` and the payment webhooks), `zella_set_charge_status`, `zella_relationship_revoke` and `zella_consent_revoke`, take the customer before their row lock (the erasure's order) and then throw an erased customer's free text away while the action still happens: a payment is still recorded (the money moved; D-139 keeps amounts for taxes) without its note, a status still changes and a relationship or consent can still be revoked (it ends a permission; NN-8) without its reason (found by review). Apply
+   `sql/zella_business_clock.sql` before this step: its guard accepts only production's `zella_relationship_save`. Its
+   rollback restores all ten functions it changes and refuses (`ROLLBACK_BLOCKED`, naming the count, nothing changed)
+   while any erased customer exists: roll forward instead.
 
 Not erased by steps 5 to 9 (follow-ups for the owner):
 
@@ -839,7 +841,8 @@ Question for counsel (also above): whether a law needs the requester's name and 
 `data_rights_requests`. D-139 clears them.
 
 Rollback: first put the Meta Sender workflow back (its "Get token" step on `zella_meta_token`), then
-`sql/rollback/zella_erase_customer_other_refs_rollback.sql`, then
+`sql/rollback/zella_erase_customer_other_refs_rollback.sql` (it refuses, `ROLLBACK_BLOCKED`, while any erased customer
+exists), then
 `sql/rollback/zella_erase_customer_unkeyed_copies_rollback.sql`, then
 `sql/rollback/zella_erase_customer_export_copies_rollback.sql` (it refuses, `ROLLBACK_BLOCKED`, while an export an
 erasure marked is still being made; and before #283's rollback when #283 went first), then
