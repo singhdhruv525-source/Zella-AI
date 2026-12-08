@@ -580,7 +580,10 @@ most often needed:
   sync failed, or when the last call couldn't be served and none has been served since (`zella_assistant_delivery_status`:
   the flag and when, never the reason; when it doesn't load, the versions list decides). Only owners, admins and managers open the receptionist editor that shows it; staff and viewers don't see the editor or the apology. Recorded in `docs/ARCHITECTURE.md` (D-107,
   §23.1f). Known, not changed here: a call that can't be served (`not_ready`) tells the owners "The Zella Voice team has
-  been told what to fix", but that path raises no platform alert; the team sees it on the admin pages only.
+  been told what to fix", but that path raises no platform alert; the team sees it on the admin pages only. The page
+  compares the problem's and the last served call's times to the microsecond (the database's precision), so a call
+  served within the same millisecond after the problem clears the apology. The rollback runs its archived definition
+  only when it is production's version exactly, and refuses a missing function or archive row (8 Dec 2026, CodeAnt).
 - **D-135, erasure clears the lost reason (owner, 5 Dec 2026):** erasing a customer (`PRV-5`) also clears
   `customers.lost_reason`, the free text staff write when a lead is marked lost (`zella_set_lead_stage`). Built in
   `sql/zella_erase_customer_lost_reason.sql`, stacked on PR #680, not applied. The same file makes `zella_set_lead_stage`

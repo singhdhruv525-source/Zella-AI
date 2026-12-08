@@ -11,7 +11,17 @@ export const RECEPTIONIST_PROBLEM = "Sorry, Zella Voice has a technical issue wi
 export function receptionistProblem(versions, status = null) {
   const published = (versions ?? []).find((v) => v.status === "published");
   if (published?.sync_status === "failed" || status?.version?.sync_status === "failed") return RECEPTIONIST_PROBLEM;
-  const problemAt = Date.parse(status?.last_problem?.at ?? "");
-  const servedAt = Date.parse(status?.last_served_at ?? "");
+  const problemAt = microseconds(status?.last_problem?.at);
+  const servedAt = microseconds(status?.last_served_at);
   return Number.isFinite(problemAt) && !(servedAt > problemAt) ? RECEPTIONIST_PROBLEM : null;
+}
+
+// A database time to microseconds since 1970 (NaN when unreadable). The database sends microseconds and Date.parse keeps
+// only milliseconds, so a call served less than a millisecond after the problem would compare equal (CodeAnt on #291).
+// Below 2^53 for any date before the year 287396, so the sum is exact.
+function microseconds(at) {
+  const m = /^([^.]+?)(?:\.(\d+))?([Zz]|[+-]\d{2}(?::?\d{2})?)?$/.exec(typeof at === "string" ? at.trim() : "");
+  if (!m) return NaN;
+  const ms = Date.parse(m[1] + (m[3] ?? ""));
+  return Number.isFinite(ms) ? ms * 1000 + Number((m[2] ?? "").slice(0, 6).padEnd(6, "0")) : NaN;
 }

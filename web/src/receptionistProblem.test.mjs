@@ -61,3 +61,19 @@ test("a call served after the last problem, or no problem at all: no apology fro
   // the status never overrules a failed published version the list shows
   assert.equal(receptionistProblem([{ id: "2", status: "published", sync_status: "failed" }], { version: { sync_status: "live" } }), RECEPTIONIST_PROBLEM);
 });
+// CodeAnt nitpick on #291: the database sends microseconds, and Date.parse keeps only milliseconds, so a call served
+// 1 to 999 microseconds after the problem compared equal and the apology stayed after the receptionist recovered.
+test("a call served microseconds after the problem clears the apology; the same instant or earlier keeps it", () => {
+  const at = "2026-12-05T10:00:00.123456+00:00";
+  assert.equal(receptionistProblem([], { last_problem: { at }, last_served_at: "2026-12-05T10:00:00.123457+00:00" }), null);
+  assert.equal(receptionistProblem([], { last_problem: { at }, last_served_at: "2026-12-05T10:00:00.1235+00:00" }), null);
+  assert.equal(receptionistProblem([], { last_problem: { at }, last_served_at: at }), RECEPTIONIST_PROBLEM);
+  assert.equal(receptionistProblem([], { last_problem: { at }, last_served_at: "2026-12-05T10:00:00.123455+00:00" }), RECEPTIONIST_PROBLEM);
+  // the same instant written in another offset compares equal; a later one in another offset is later
+  assert.equal(receptionistProblem([], { last_problem: { at }, last_served_at: "2026-12-05T11:00:00.123456+01:00" }), RECEPTIONIST_PROBLEM);
+  assert.equal(receptionistProblem([], { last_problem: { at }, last_served_at: "2026-12-05T11:00:00.123457+01:00" }), null);
+  // whole seconds, and an unreadable served time (the problem stands)
+  assert.equal(receptionistProblem([], { last_problem: { at: "2026-12-05T10:00:00Z" }, last_served_at: "2026-12-05T10:00:00.000001Z" }), null);
+  assert.equal(receptionistProblem([], { last_problem: { at }, last_served_at: "not a time" }), RECEPTIONIST_PROBLEM);
+  assert.equal(receptionistProblem([], { last_problem: { at: "not a time" }, last_served_at: null }), null);
+});

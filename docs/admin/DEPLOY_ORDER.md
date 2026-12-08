@@ -1204,7 +1204,10 @@ backup before and proof after (`NN-4`, `DEC-1`).
    `select has_column_privilege('authenticated', 'public.agent_config_versions', 'sync_error', 'select');` gives false.
 
 Rollback: `sql/rollback/zella_receptionist_problem_privacy_rollback.sql` restores the function and the table wide
-SELECT exactly and refuses (`ROLLBACK_DRIFT`) if the function changed since. No rows change either way.
+SELECT exactly. It refuses, changing nothing, with `ROLLBACK_DRIFT` if the function changed since or is gone, or if the
+archived text isn't production's version exactly (stored md5 and text md5 both `ce9f2dd6`), and with
+`ROLLBACK_ARCHIVE_MISSING` if the function is this file's version but its archive row is gone. No rows change either
+way. Its place in `docs/admin/deploy-order.txt`: after `zella_checkout_never_sent` (it needs only production).
 
 ## Brand name in full in staff notices (BRD-1)
 

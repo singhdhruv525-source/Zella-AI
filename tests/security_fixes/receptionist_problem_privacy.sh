@@ -8,21 +8,70 @@
 # read sync_error but still read every other column; staff likewise; another business's owner sees no row and is refused
 # the status; the status gives members the flag without the reason, server code both; rollback (twice, through
 # sql/rollback/run.sh) restores the function, its grants and the table's grants exactly; the file refuses a changed
-# function, a changed column list and a non read committed transaction; the rollback refuses a changed function.
+# function, a changed column list and a non read committed transaction; the rollback refuses a changed function; the
+# archive pairing: the rollback and a re-run refuse an archive row whose stored md5 or text isn't production's, the
+# rollback refuses a missing archive row (ROLLBACK_ARCHIVE_MISSING) and a missing function (never recreating it).
 set -uo pipefail
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}
-DB=${ZTEST_DB:-zrecerr_t_$$}   # one database per run, created here and dropped at the end by this exact name
+# Test databases (as tests/resend_lock_order/run.sh, #740): run-unique names by default, the database and the template
+# build_live keeps (never the shared zlive); a database that already exists is refused, never rebuilt; on exit this run
+# drops only what it made, each checked by its OID: the database, and the template only when this run made it (a
+# template passed in ZPG_TEMPLATE that already existed is used, never dropped).
+ZSFX="$$_$RANDOM"; DB=${ZTEST_DB:-zrecerr_t_$ZSFX}
+export ZPG_TEMPLATE=${ZPG_TEMPLATE:-zrecerr_tpl_$ZSFX}
 . "$REPO/tests/lib/isolated_guard.sh"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB" || exit 1
-psql -X -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d postgres -qc "create database $DB" > /dev/null 2>&1 \
-  || { echo "REFUSED: database $DB already exists (or could not be created); this test only uses a database it creates itself" >&2; exit 1; }
-trap 'psql -X -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d postgres -qc "drop database if exists $DB" > /dev/null 2>&1' EXIT
+PQ=(psql -X -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1 -d postgres)
+dboid() { "${PQ[@]}" -c "select oid from pg_database where datname = '$1'"; }
+for n in "$DB" "$ZPG_TEMPLATE"; do
+  [[ "$n" =~ ^[a-z0-9_]+$ ]] || { echo "REFUSED: database name $n (lower case letters, digits and _ only)"; exit 1; }
+done
+[ "$DB" != "$ZPG_TEMPLATE" ] || { echo "REFUSED: the database and the template must differ"; exit 1; }
+# The names are claimed before they are checked, and held for the whole run: a session advisory lock per name, in one
+# psql session kept open beside this run. A second run with the same name refuses at once, so two runs can never both
+# pass the "doesn't exist" check below and then rebuild, and so drop, each other's database. The session, and with it
+# the locks, ends when this run does. Only an explicit "f" from the server means another run holds a name; no answer
+# (the session could not be opened, or stopped) is reported as that, with psql's own message.
+ZLKERR=$(mktemp)
+coproc ZLK { exec "${PQ[@]}" 2> "$ZLKERR"; }
+ZLK_PID=$ZLK_PID
+trap 'kill "$ZLK_PID" 2> /dev/null; rm -f "$ZLKERR"' EXIT   # until the full cleanup below
+zlock() {   # $1 a database name: 0 when this run now holds it; 1 when another run does; 2 when the server did not answer
+  local got=""
+  { echo "select pg_try_advisory_lock(hashtextextended('zella_test_db:' || '$1', 0));" >&"${ZLK[1]}"; } 2> /dev/null
+  read -r -t 10 got <&"${ZLK[0]}" 2> /dev/null
+  case "$got" in t) return 0;; f) return 1;; esac
+  echo "REFUSED: could not open the lock session to the test server ($ZPG_HOST port $ZPG_PORT)$(kill -0 "$ZLK_PID" 2> /dev/null || echo '; it has stopped'): $(head -3 "$ZLKERR")"
+  return 2; }
+claimed() { case $1 in 0) return 0;; 1) echo "REFUSED: another run is using the name $2 (set $3 to a new name)";; esac; exit 1; }
+zlock "$DB"; claimed $? "$DB" ZTEST_DB
+[ -z "$(dboid "$DB")" ] || { echo "REFUSED: database $DB already exists; this test only uses a database it makes (set ZTEST_DB to a new name)"; exit 1; }
+TPL_NEW=0
+if [ -z "$(dboid "$ZPG_TEMPLATE")" ]; then
+  zlock "$ZPG_TEMPLATE"; claimed $? "$ZPG_TEMPLATE" ZPG_TEMPLATE
+  [ -z "$(dboid "$ZPG_TEMPLATE")" ] && TPL_NEW=1
+fi
+OWN_OID=""; TPL_OID=""
+zdrop() {   # $1 a database this run made, $2 its OID as made ('' = not recorded: nothing is dropped)
+  local o; o=$(dboid "$1") || { echo "cleanup: $1 could not be checked; it is kept" >&2; return 0; }
+  [ -n "$o" ] || return 0
+  [ -n "$2" ] || { echo "cleanup: $1 has no recorded OID from this run; it is kept" >&2; return 0; }
+  if [ "$o" = "$2" ]; then "${PQ[@]}" -c "drop database \"$1\" with (force)" > /dev/null || echo "cleanup: could not drop $1" >&2
+  else echo "cleanup: $1 is not the database this run made (OID $o, made $2); it is kept" >&2; fi
+}
+cleanup() { zdrop "$DB" "$OWN_OID"; [ "$TPL_NEW" = 1 ] && zdrop "$ZPG_TEMPLATE" "$TPL_OID"
+  kill "$ZLK_PID" 2> /dev/null; rm -f "$ZLKERR"; return 0; }
+trap cleanup EXIT
+# right after build_live made the database (and the template, when this run made it), as the fixtures' hook does
+zella_after_build() { OWN_OID=$(dboid "$DB"); [ "$TPL_NEW" = 1 ] && TPL_OID=$(dboid "$ZPG_TEMPLATE"); return 0; }
 bash "$REPO/tests/lib/build_live.sh" "$DB" || { echo "FAIL build"; exit 1; }
+zella_after_build
+[ -n "$OWN_OID" ] || { echo "FAIL the database's OID was not recorded"; exit 1; }
 P=(psql -X -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d "$DB" -qtAX -v ON_ERROR_STOP=1)
 apply() { "${P[@]}" -f "$REPO/sql/zella_receptionist_problem_privacy.sql" 2>&1; }
 rollback() { "$REPO/sql/rollback/run.sh" "$REPO/sql/rollback/zella_receptionist_problem_privacy_rollback.sql" \
   -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d "$DB" -q 2>&1; }
-fails=0; ok() { echo "PASS $*"; }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }
+fails=0; passes=0; ok() { echo "PASS $*"; passes=$((passes + 1)); }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }
 as() { local c
   case "$1" in
     service) c="set local request.jwt.claims = '{\"role\":\"service_role\"}'; set local role service_role;";;
@@ -90,7 +139,7 @@ members() {
 echo "== before the file (the gap: these member cases must fail)"
 BEFORE=$(state); red=$(members before); echo "$red"
 n=$(echo "$red" | grep -c '^FAIL'); [ "$n" -ge 5 ] && ok "before: $n member cases fail without the file" || bad "before: only $n cases fail without the file"
-fails=0   # the red run is expected to fail; count from here
+fails=0; passes=0   # the red run is expected to fail; count from here
 
 out=$(PGOPTIONS='-c default_transaction_isolation=serializable' apply)
 [[ "$out" == *ISOLATION_REQUIRED* ]] && [ "$(state)" = "$BEFORE" ] && ok "refuses outside read committed, nothing changed" || bad "isolation"
@@ -122,4 +171,32 @@ out=$(apply) && [ "$(state)" = "$AFTER" ] && ok "applies again after the rollbac
 [ "$("${P[@]}" -c "select count(*) from public.agent_config_versions")" = 3 ] && [ "$("${P[@]}" -c "select count(*) from public.assistant_deliveries where business_id in ('$B1', '$B2')")" = 2 ] \
   && ok "no row changed or removed" || bad "rows"
 
-echo; [ $fails = 0 ] && echo "ALL PASSED" || { echo "$fails FAILED"; exit 1; }
+
+# The archive pairing (CodeAnt nitpick and the rollback hardening, as #687's and #722's rollbacks): the rollback runs an
+# archived definition only when its stored md5 and the md5 of its text are both production's version; a missing archive
+# row is ROLLBACK_ARCHIVE_MISSING; a missing function is ROLLBACK_DRIFT (it never recreates the function, which would
+# come back with the default PUBLIC EXECUTE grant). A re-run of the file checks the same pairing. Nothing changes.
+zq() { "${P[@]}" -c "$1" > /dev/null || bad "test step failed: $1"; }
+AT=public.zella_function_archive; AW="where migration = 'zella_receptionist_problem_privacy'"; AR="$AT $AW"
+zq "update $AT set definition_md5 = md5('x') $AW"
+out=$(rollback); [[ "$out" == *ROLLBACK_DRIFT* ]] && [ "$(state)" = "$AFTER" ] && ok "rollback refuses an archive row whose stored md5 isn't production's, nothing changed" || bad "archive md5: $out"
+out=$(apply); [[ "$out" == *VERSION_MISMATCH* ]] && [ "$(state)" = "$AFTER" ] && ok "a re-run refuses an archive row whose stored md5 isn't production's, nothing changed" || bad "re-run archive md5: $out"
+zq "update $AT set definition_md5 = md5(definition) $AW"
+zq "update $AT set definition = definition || ' ' $AW"
+out=$(rollback); [[ "$out" == *ROLLBACK_DRIFT* ]] && [ "$(state)" = "$AFTER" ] && ok "rollback refuses an archived text that isn't production's, nothing changed" || bad "archive text: $out"
+out=$(apply); [[ "$out" == *VERSION_MISMATCH* ]] && [ "$(state)" = "$AFTER" ] && ok "a re-run refuses an archived text that isn't production's, nothing changed" || bad "re-run archive text: $out"
+zq "update $AT set definition = left(definition, length(definition) - 1) $AW"
+SAVED=$("${P[@]}" -c "select count(*) from $AR"); "${P[@]}" -c "create table zz_arch as select * from $AR; delete from $AR" > /dev/null
+out=$(rollback); [[ "$out" == *ROLLBACK_ARCHIVE_MISSING* ]] && [ "$(state)" = "$AFTER" ] && ok "rollback with this file's version but no archive row: ROLLBACK_ARCHIVE_MISSING, nothing changed" || bad "archive missing: $out"
+"${P[@]}" -c "insert into public.zella_function_archive select * from zz_arch; drop table zz_arch" > /dev/null
+[ "$SAVED" = 1 ] && [ "$(state)" = "$AFTER" ] || bad "could not restore the archive row"
+"${P[@]}" -c "alter function public.zella_assistant_delivery_status(uuid) rename to zz_hidden_status" > /dev/null
+out=$(rollback)
+[[ "$out" == *ROLLBACK_DRIFT* ]] && [ -z "$("${P[@]}" -c "select to_regprocedure('public.zella_assistant_delivery_status(uuid)')")" ] \
+  && ok "rollback refuses when the function is gone, and doesn't recreate it" || bad "function gone: $out"
+"${P[@]}" -c "drop function if exists public.zella_assistant_delivery_status(uuid); alter function public.zz_hidden_status(uuid) rename to zella_assistant_delivery_status" > /dev/null
+[ "$(state)" = "$AFTER" ] && ok "after the refusals the applied state is exactly as before" || { bad "state after refusals"; diff <(echo "$AFTER") <(state); }
+out=$(rollback) && [ "$(state)" = "$BEFORE" ] && ok "the paired archive still rolls back exactly" || bad "final rollback: $out"
+
+echo; echo "$passes passed, $fails failed"
+[ $fails = 0 ] && echo "ALL PASSED" || { echo "$fails FAILED"; exit 1; }

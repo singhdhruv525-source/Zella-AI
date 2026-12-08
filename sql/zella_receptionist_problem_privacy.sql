@@ -18,7 +18,9 @@
 -- is never silently left unreadable (COLUMNS_CHANGED: update this file's list first). The table's grants must be the
 -- table wide SELECT (before) or this file's column grants (after); anything else stops it.
 -- LOCK: the project's schema change lock hashtextextended('zella_schema_change', 0), taken before any check, at read
--- committed only; the rollback takes the same lock. The old definition is kept in zella_function_archive.
+-- committed only; the rollback takes the same lock. The old definition is kept in zella_function_archive. A re-run
+-- accepts only that exact pair (this file's md5 installed, the archive row whole: its stored md5 and the md5 of its
+-- text both production's); anything else stops it.
 -- NOTE FOR LATER MIGRATIONS: a new column on agent_config_versions needs its own "grant select (col) ... to
 -- authenticated" when members should read it.
 -- VERIFY: select md5(pg_get_functiondef('public.zella_assistant_delivery_status(uuid)'::regprocedure));  -- 2964a23d...
@@ -45,6 +47,7 @@ declare
   current_def text;
   current_md5 text;
   archived_md5 text;
+  archived_stored_md5 text;
   new_def text;
   table_select boolean;
   column_selects text[];
@@ -74,9 +77,11 @@ begin
 
   current_def := pg_get_functiondef(to_regprocedure(sig));
   current_md5 := md5(current_def);
-  select md5(definition) into archived_md5 from public.zella_function_archive
+  select md5(definition), definition_md5 into archived_md5, archived_stored_md5 from public.zella_function_archive
    where migration = 'zella_receptionist_problem_privacy' and signature = sig;
-  if archived_md5 = old_md5 and current_md5 = new_md5 then
+  -- a re-run accepts only the exact pair: this file's version installed over production's, whose archive row is whole
+  -- (its stored md5 and the md5 of its text both production's), so the rollback can still put it back
+  if archived_md5 = old_md5 and archived_stored_md5 = old_md5 and current_md5 = new_md5 then
     null;   -- already applied: the grants below are set again, which changes nothing
   elsif archived_md5 is null and current_md5 = old_md5 then
     new_def := replace(replace(current_def,
@@ -90,6 +95,8 @@ begin
     insert into public.zella_function_archive (migration, signature, definition, definition_md5)
       values ('zella_receptionist_problem_privacy', sig, current_def, current_md5);
     execute new_def;
+  elsif archived_md5 is not null and current_md5 = new_md5 then
+    raise exception 'VERSION_MISMATCH: the archived % is not production''s version (stored md5 %, text md5 %), so the rollback could not put it back. Ask the owner before changing the archive row (migration zella_receptionist_problem_privacy)', sig, archived_stored_md5, archived_md5;
   elsif archived_md5 is not null then
     raise exception 'VERSION_MISMATCH: % was replaced after this file archived it (md5 %), so the check is not installed. Ask the owner before clearing the archive row (migration zella_receptionist_problem_privacy)', sig, current_md5;
   else

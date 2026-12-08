@@ -205,3 +205,6 @@ zella_preset_field_privacy
 zella_brand_name_full
 zella_money_dates
 zella_checkout_never_sent   # D-121 (#604): needs only billing_checkouts and billing_outbox (applied); last, so its new holds table changes no earlier file's table checks
+# D-107 (#291): needs only production (zella_delivery_evidence's zella_assistant_delivery_status, ce9f2dd6); no pending
+# file replaces that function, grants on agent_config_versions or adds a column to it (its column list check)
+zella_receptionist_problem_privacy
