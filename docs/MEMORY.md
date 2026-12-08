@@ -1425,13 +1425,17 @@ most often needed:
   entries or a fix (open decision, listed in that pull request). It is the first GitHub Actions workflow in the
   repository. Making it a required check is a branch protection setting only the owner changes.
   Limits a reviewer should know: a commit's date is set by whoever commits, so a backdated new commit only warns (the
-  warning is still shown on the pull request); and the check that decides runs the base branch's copy of
-  `scripts/check-model-names.mjs`, read from the base commit, so a pull request can't pass by changing the checker (only
-  the pull request that adds it runs its own, with a warning; CodeAnt nitpick on #279). The workflow file itself is
-  the pull request's, as for every `pull_request` workflow, so its first step fails the job ("workflow changed: needs
-  owner review") when the pull request changes `.github/workflows/model-names.yml` from the base branch's (CodeAnt
-  round 3). A workflow can't fully protect itself (a pull request could delete that step too), so this only holds
-  once branch protection on `main` requires this check: the owner sets that, and a change to the workflow is then
+  warning is still shown on the pull request); and the workflow runs on `pull_request_target`, so GitHub runs the
+  base branch's copy of the workflow and the job runs the base branch's `scripts/check-model-names.mjs` (CodeAnt
+  round 5 on #279: on `pull_request` a pull request's own copy of the workflow runs, so it could delete the check's
+  steps and still pass). That event runs with the base repository's token, so the pull request is data only: the base
+  is checked out as the code that runs (`base/`), the pull request's head into its own folder (`pr/`), and nothing
+  from `pr/` is installed or run (no npm, no tests, no script of its own); the base checker reads `git diff
+  base...head` there; neither checkout keeps credentials and the token is read only (`contents: read`). The checker's
+  own tests run locally and in review, not in this job. With no checker on the base branch the job fails, never
+  running the pull request's. The pull request that adds the workflow (#279) gets no run of its own, since its base
+  has none yet. The check still holds only once branch protection on `main` requires it: the owner sets that, and a
+  change to the workflow is then
   merged only after the owner reviews it. A name split over two added lines is found for GPT too ("GPT-" at the end of
   one line), and the claude.ai and claude.com mask is anchored on the host, so a host such as notclaude.com is checked.
   Each commit message is read whole, the body is checked whole, and added lines next to each other in a file are

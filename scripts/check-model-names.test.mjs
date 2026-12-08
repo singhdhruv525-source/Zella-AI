@@ -319,14 +319,33 @@ test("the URL mask covers claude.ai and claude.com hosts only, never a host that
   assert.deepEqual(words(`(claude.com/${path})`), []);
 });
 
-// CodeAnt round 3 on #279 (model-names.yml): a pull request can edit the workflow itself. The job fails closed when the
-// workflow file differs from the base branch's ("workflow changed: needs owner review"); branch protection must
-// require this check (docs), since a workflow can't fully protect itself
-test("the workflow fails closed when the pull request changes it", async () => {
+// CodeAnt round 5 on #279 (model-names.yml): a pull request could delete or rewrite the guard step while keeping the
+// job, since a pull_request workflow runs the pull request's own copy. The check runs on pull_request_target, so GitHub
+// runs the base branch's workflow; the base is checked out as the code that runs, the pull request's head only as data
+// in its own folder (never installed, never run: no npm, no node --test of its files, no script of its own), and the
+// base branch's checker reads `git diff base...head` there. Read only: contents: read, no credentials kept.
+test("the workflow runs the base branch's copy and only reads the pull request's files", async () => {
   const { readFileSync } = await import("node:fs");
   const yml = readFileSync(new URL("../.github/workflows/model-names.yml", import.meta.url), "utf8");
-  const guard = yml.indexOf('git diff --quiet "$BASE_SHA" -- .github/workflows/model-names.yml');
-  assert.ok(guard > 0, "the job compares its own workflow file with the base branch's");
-  assert.match(yml.slice(guard, guard + 400), /workflow changed: needs owner review[\s\S]*exit 1/);
-  assert.ok(guard < yml.indexOf("name: Test the check"), "before anything of the pull request's runs");
+  const code = yml.split("\n").filter((l) => !/^\s*#/.test(l)).join("\n");   // comments aside
+  assert.match(code, /^on:\n  pull_request_target:\n    types: \[opened, synchronize, reopened, edited\]$/m);
+  assert.doesNotMatch(code, /^  pull_request:/m, "no pull_request trigger (it runs the pull request's own workflow)");
+  assert.match(code, /^permissions:\n  contents: read$/m);
+  assert.doesNotMatch(code, /write/, "no write permission anywhere");
+  // two checkouts: the base (the code that runs), then the head as data in its own folder; neither keeps credentials
+  const checkouts = code.split("- uses: actions/checkout@").slice(1);
+  assert.equal(checkouts.length, 2);
+  assert.match(checkouts[0], /ref: \$\{\{ github\.event\.pull_request\.base\.sha \}\}/);
+  assert.match(checkouts[0], /path: base\b/);
+  assert.match(checkouts[1], /ref: \$\{\{ github\.event\.pull_request\.head\.sha \}\}/);
+  assert.match(checkouts[1], /path: pr\b/);
+  for (const c of checkouts) assert.match(c, /persist-credentials: false/);
+  // nothing of the pull request's is run: no install, no test run, no script from pr/
+  assert.doesNotMatch(code, /npm |npx |yarn |pnpm |node --test|bash pr\/|sh pr\/|\.\/pr\/|node pr\//);
+  assert.doesNotMatch(code, /cp pr\/|pr\/scripts/);
+  // the base branch's checker, by its path in base/, run against the pull request's diff in pr/
+  assert.match(code, /working-directory: pr\n/);
+  assert.match(code, /node "\$GITHUB_WORKSPACE\/base\/scripts\/check-model-names\.mjs" --base "\$BASE_SHA"/);
+  // untrusted text only through the environment, never put into the script
+  assert.doesNotMatch(code, /run: \|[\s\S]*\$\{\{ github\.event\.pull_request\.(title|body)/);
 });

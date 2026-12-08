@@ -1,10 +1,20 @@
 # REL-11: no AI model names in commits, code, docs or pull requests.
 # Checks only what the pull request adds: added lines, its commit messages and its title and body.
 # The script and its rules are in scripts/check-model-names.mjs. Read only: no secrets, no writes.
+#
+# Why pull_request_target (CodeAnt round 5 on #279): on pull_request GitHub runs the pull request's own copy of this
+# file, so a pull request could delete the check's steps and still pass. On pull_request_target GitHub runs the base
+# branch's copy, which a pull request can't change. That event also runs with the base repository's token, so the
+# pull request is treated as data only: the base branch is checked out as the code that runs, the pull request's head
+# only into its own folder (pr/), and nothing from pr/ is installed or run (no npm, no tests, no script of its own).
+# The base branch's checker reads `git diff base...head` in pr/. Neither checkout keeps credentials; the token is
+# read only (contents: read). The checker's own tests run in local and pull request testing, never here.
+# Branch protection must require this check (docs/MEMORY.md); the pull request that adds this file runs no check of
+# its own, since its base has no workflow yet.
 name: Model names (REL-11)
 
 on:
-  pull_request:
+  pull_request_target:
     types: [opened, synchronize, reopened, edited]
 
 permissions:
@@ -19,43 +29,29 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
+      # the code that runs: the base branch's, at the pull request's base commit
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          path: base
+          persist-credentials: false
+      # the pull request's head, as data only: read by git, never run
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           ref: ${{ github.event.pull_request.head.sha }}
+          path: pr
           fetch-depth: 0
           persist-credentials: false
-      # Fail closed when this pull request changes this workflow (CodeAnt round 3 on #279): a pull request could
-      # otherwise replace the steps below. A workflow can't fully protect itself, so branch protection must require
-      # this check; a change to this file is then merged only after the owner reviews it.
-      - name: This workflow is the base branch's
-        env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
-        run: |
-          if git cat-file -e "$BASE_SHA:.github/workflows/model-names.yml" 2> /dev/null; then
-            if ! git diff --quiet "$BASE_SHA" -- .github/workflows/model-names.yml; then
-              echo "::error::workflow changed: needs owner review (.github/workflows/model-names.yml differs from the base branch)"
-              exit 1
-            fi
-          else
-            echo "::warning::The base branch has no model names workflow yet; this pull request adds it."
-          fi
-      - name: Test the check (this pull request's version of it)
-        run: node --test scripts/check-model-names.test.mjs
-      # The check that decides runs the base branch's script, read from the base commit, never the pull request's: a
-      # pull request can't pass by changing the checker (CodeAnt nitpick on #279). Only while the base has no checker
-      # yet (the pull request that adds it) is the pull request's own used, and the log says so.
       - name: Check added lines, commit messages, title and body
+        working-directory: pr
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           PR_TITLE: ${{ github.event.pull_request.title }}
           PR_BODY: ${{ github.event.pull_request.body }}
         run: |
-          checker="$RUNNER_TEMP/check-model-names.mjs"
-          if git cat-file -e "$BASE_SHA:scripts/check-model-names.mjs" 2> /dev/null; then
-            git show "$BASE_SHA:scripts/check-model-names.mjs" > "$checker"
-            echo "Running the base branch's checker ($BASE_SHA)."
-          else
-            cp scripts/check-model-names.mjs "$checker"
-            echo "::warning::The base branch has no checker yet; running this pull request's own."
+          if [ ! -f "$GITHUB_WORKSPACE/base/scripts/check-model-names.mjs" ]; then
+            echo "::error::The base branch has no checker (scripts/check-model-names.mjs); nothing of the pull request's is run in its place."
+            exit 1
           fi
-          node "$checker"
+          git cat-file -e "$BASE_SHA^{commit}" || { echo "::error::The base commit is not in the fetched history."; exit 1; }
+          node "$GITHUB_WORKSPACE/base/scripts/check-model-names.mjs" --base "$BASE_SHA"
