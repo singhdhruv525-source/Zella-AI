@@ -539,7 +539,18 @@ Deno.test("export_download: only the requester or an owner, only while ready, li
   assertEquals((r.links as unknown[]).length, 2);
   const [bucket, paths, secs] = signedWith[0] as [string, string[], number];
   assertEquals([bucket, paths], ["business-exports", [`${A}/manifest.json`, `${A}/tables/calls.json`]]);
-  assertEquals(secs > 3 * 86_400 - 60 && secs <= 3 * 86_400, true);
+  // D-264 (owner, 8 Dec 2026): a link works for 24 hours after it is made, even when the export is kept longer
+  assertEquals(secs, 24 * 3_600);
+  assertEquals(typeof r.linksExpireAt, "string");
+  const linkLife = Date.parse(String(r.linksExpireAt)) - Date.now();
+  assertEquals(linkLife > 24 * 3_600_000 - 60_000 && linkLife <= 24 * 3_600_000, true);
+  // an export with less than 24 hours left: its links end with it
+  signedWith.length = 0;
+  const soon = new Date(Date.now() + 2 * 3_600_000).toISOString();
+  const r2 = await lifecycleHandlers(mk({ ...job, expires_at: soon }), { id: A }, kit, "admin-1", "support_admin").handlers.export_download() as Record<string, unknown>;
+  const secs2 = (signedWith[0] as [string, string[], number])[2];
+  assertEquals(secs2 > 2 * 3_600 - 60 && secs2 <= 2 * 3_600, true);
+  assertEquals(r2.linksExpireAt, soon);
   assertEquals(await lifecycleHandlers(mk(job), { id: A }, kit, "owner-9", "zella_owner").handlers.export_download().then(() => "ok"), "ok");
   assertEquals(((await assertRejects(() => lifecycleHandlers(mk(job), { id: A }, kit, "someone", "super_admin").handlers.export_download(), InputError)) as InputError).status, 403);
   assertEquals(((await assertRejects(() => lifecycleHandlers(mk({ ...job, status: "running" }), { id: A }, kit, "admin-1").handlers.export_download(), InputError)) as InputError).status, 409);
