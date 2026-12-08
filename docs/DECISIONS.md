@@ -4,7 +4,7 @@ The single source for every owner decision (D-1 onward). Each decision is record
 builds it (`docs/ARCHITECTURE.md` decisions table and §23, `docs/MEMORY.md`, `docs/PRODUCT.md` where behavior
 changes), and as a row here. A decision whose pull request is closed unmerged is not lost: it stays in this log.
 
-Last checked: 7 Dec 2026 for D-235 to D-258 (except D-258's 8 Dec 2026 addendum, the owner's confirmation that it covers #736 and #737, which has not had that check yet), 6 Dec 2026 for D-219 to D-234, and 5 Dec 2026 for D-1 to D-218 (except D-214's 8 Dec 2026 addendum, the owner's final word on the pay-early line, which has not had that check yet), against main, every remote branch and the owner's own messages. D-259 to D-263 and D-265 to D-268 were recorded on 8 Dec 2026, the day the owner decided them, and have not had that check yet; D-264 is recorded on #692. Main writes one-digit
+Last checked: 7 Dec 2026 for D-235 to D-258 (except D-258's 8 Dec 2026 addendum, the owner's confirmation that it covers #736 and #737, which has not had that check yet), 6 Dec 2026 for D-219 to D-234, and 5 Dec 2026 for D-1 to D-218 (except the 8 Dec 2026 addenda to D-214, the owner's final word on the pay-early line, and to D-218, the owner's reaffirmation, which have not had that check yet), against main, every remote branch and the owner's own messages. D-259 to D-263 and D-265 to D-268 were recorded on 8 Dec 2026, the day the owner decided them, and have not had that check yet; D-264 is recorded on #692. Main writes one-digit
 numbers as D-01 to D-09; they are the same decisions as D-1 to D-9 here.
 
 **How to add one:** take the next free number (check this file and every open branch first), add a row and a
@@ -236,7 +236,7 @@ Not found (no record anywhere).
 | [D-215](#d-215) | 5 Dec 2026 | Decided | Social and review replies count as customer messages while paused | not built yet |
 | [D-216](#d-216) | 5 Dec 2026 | Decided (updated by D-217) | Choosing a plan to resume while paused | not built yet |
 | [D-217](#d-217) | 5 Dec 2026 | Decided | A paused business resumes through a prepaid checkout | its own PR after the payment-stop series; not built yet |
-| [D-218](#d-218) | 5 Dec 2026 | Decided | The early bill is the same prepaid checkout | not built; payments PR |
+| [D-218](#d-218) | 5 Dec 2026 | Decided (reaffirmed 8 Dec 2026: #703 to be rebuilt to match, mock-up first) | The early bill is the same prepaid checkout | not built; #703 (open) built a separate Stripe invoice and is to be rebuilt |
 | [D-219](#d-219) | 6 Dec 2026 | Decided | Paying to resume cancels the earlier failed charge | not built; payments PR |
 | [D-220](#d-220) | 6 Dec 2026 | Decided | An uncollectible bill comes back through Pay to resume | not built; payments PR |
 | [D-221](#d-221) | 6 Dec 2026 | Decided (clarified by D-226) | No sidebar; all navigation on top | TopTabs shell built for admin pages (REQ-ADM-23); CRM after the admin dashboard (D-148) |
@@ -1145,7 +1145,7 @@ This number was never given to a decision. _(Not used; none)_
 
 **No early-bill promise in the Auto pay off dialog yet.** The Auto pay off dialog drops "Your bill is ready to pay 7 days before your renewal date" until the early bill (D-138) is built. Changed by D-218: what waits to be built is the early prepaid checkout, so the dialog names no early bill until that checkout exists. _(5 Dec 2026; Decided (changed by D-218); rules: NN-11, BIZ-5, UX-2; [#702](https://github.com/singhdhruv525-source/Zella-AI/pull/702) (open))_
 
-**8 Dec 2026 addendum (the owner's final word).** The owner, on 8 Dec 2026: keep a pay-early line in the Auto pay off dialog, worded "You can pay for your next month from 7 days before your renewal date." (D-138, D-218). #702 ships only together with or after #703's early prepaid checkout, so the line never shows before that checkout works. This replaces, the same day, the owner's earlier 8 Dec go-ahead to drop the sentence now in #702 without a separate mock-up, which does not stand. Not live. _(8 Dec 2026; addendum to D-214, no new number; rules: NN-11, UX-2; [#702](https://github.com/singhdhruv525-source/Zella-AI/pull/702) (open), #703 (open))_
+**8 Dec 2026 addendum (the owner's final word).** The owner, on 8 Dec 2026: keep a pay-early line in the Auto pay off dialog, worded "You can pay for your next month from 7 days before your renewal date." (D-138, D-218). #702 ships only together with or after #703's early prepaid checkout (#703 rebuilt to match D-218, see its 8 Dec addendum), so the line never shows before that checkout works. This replaces, the same day, the owner's earlier 8 Dec go-ahead to drop the sentence now in #702 without a separate mock-up, which does not stand. Not live. _(8 Dec 2026; addendum to D-214, no new number; rules: NN-11, UX-2; [#702](https://github.com/singhdhruv525-source/Zella-AI/pull/702) (open), #703 (open))_
 
 ### D-215
 
@@ -1162,6 +1162,8 @@ This number was never given to a decision. _(Not used; none)_
 ### D-218
 
 **The early bill is the same prepaid checkout.** With automatic payment off (and the business not paused), from 7 days before renewal the billing page offers the same prepaid checkout as D-217 (plans including Custom, plus add-ons, with a running total), and Zella Voice emails a link to it. Paying before the renewal date keeps service running on the chosen plan. There is no separate plan bill. Updates D-138. Changes D-137 (unpaid now means the checkout was not completed by the renewal date), D-143 (no early bill to void; the plan is chosen inside the checkout), D-144 (the early payment is the checkout) and D-214 (the dialog names no early bill until the checkout is built). _(5 Dec 2026; Decided; rules: BIL-6, BIL-8, NN-9; not built; payments PR)_
+
+**8 Dec 2026 addendum (the owner reaffirms D-218).** The owner, on 8 Dec 2026: with automatic payment off, paying early uses the same prepaid checkout as Pay to resume (D-217): a "Pay for next month" button on the Billing page from 7 days before renewal, plus an emailed link to it. The owner chose this over the separate Stripe invoice that #703 built. #703 is to be rebuilt to match, and its Billing page button needs a mock-up first (D-227). #702's pay-early line (D-214's 8 Dec addendum) still ships only together with or after that rebuilt #703. Not built. _(8 Dec 2026; addendum to D-218, no new number; rules: NN-11, BIZ-5, D-227; [#703](https://github.com/singhdhruv525-source/Zella-AI/pull/703) (open, to be rebuilt), [#702](https://github.com/singhdhruv525-source/Zella-AI/pull/702) (open))_
 
 ### D-219
 

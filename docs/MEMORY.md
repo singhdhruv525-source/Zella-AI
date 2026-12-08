@@ -332,6 +332,10 @@ inactive, except `zella_usage_thresholds` and `zella_billing_reconcile` (checked
   9. **New Google reviews when they arrive** (D-268): Google Business Profile notifications (Pub/Sub `NEW_REVIEW`,
      `UPDATED_REVIEW`) pushed to Zella Voice. Decided, not built; a new build item. Until then an hourly poll, built on
      #267 (merged into #270's branch) and #270, both open, not live, and the hourly poll stays as a safety net afterwards.
+  10. **Pay early with Auto pay off through the prepaid checkout** (D-218, reaffirmed 8 Dec): rebuild #703 so paying
+     early uses the same prepaid checkout as Pay to resume (D-217), a "Pay for next month" button on the Billing page
+     from 7 days before renewal plus an emailed link, not the separate Stripe invoice #703 built; the button needs a
+     mock-up first (D-227). #702's pay-early line ships only with or after the rebuilt #703.
 
 - **The pending migrations don't all apply together (release rehearsal, 5 Dec 2026):** `tests/release_rehearsal/run.sh`
   on origin/main (812766f6) applies 107 of the 125 pending files in deploy order (`docs/admin/deploy-order.txt`), each
@@ -792,9 +796,13 @@ most often needed:
   build item; until then an hourly poll, built on #267 (merged into #270's branch) and #270, both open, not live, and the hourly poll stays as a safety
   net). D-214 addendum (8 Dec 2026, no new number; the owner's final word): keep a pay-early line in the Auto pay off
   dialog, "You can pay for your next month from 7 days before your renewal date." (D-138, D-218); #702 ships only
-  together with or after #703's early prepaid checkout, so the line never shows before that checkout works. It
+  together with or after #703's early prepaid checkout (#703 rebuilt to match D-218, see its 8 Dec addendum), so the line never shows before that checkout works. It
   replaces, the same day, the owner's earlier go-ahead to drop the sentence now in #702, which does not stand. Not
-  live. D-264 (an erasure deletes, at once, every export that
+  live. D-218 addendum (8 Dec 2026, no new number): the owner reaffirmed D-218: with Auto pay off, paying early uses
+  the same prepaid checkout as Pay to resume (D-217), a "Pay for next month" button on the Billing page from 7 days
+  before renewal plus an emailed link, chosen over the separate Stripe invoice #703 built; #703 is to be rebuilt to
+  match, its button mock-up first (D-227), and #702's pay-early line ships only with or after the rebuilt #703. Not
+  built. D-264 (an erasure deletes, at once, every export that
   contains the customer; a download link lasts 24 hours from when it is made; the export is kept 7 days; D-92's emailed link stays valid for 7 days until the owner confirms whether D-264 covers it) is decided
   and recorded in #692; #700 builds the deletion. Coordinator calls under existing decisions, not owner decisions:
   under D-232 every late writer to an erased customer refuses or ignores the write (workflow finish, the
