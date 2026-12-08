@@ -16,7 +16,8 @@
 -- VERSION GUARD (DB-3): production's md5 ce9f2dd63654effb69ef7eb8f1a31621 (zella_delivery_evidence), new md5
 -- 2964a23d5e746469b376dcd29cf3f73f; the table's 13 columns are checked by name and order, so a column added later
 -- is never silently left unreadable (COLUMNS_CHANGED: update this file's list first). The table's grants must be the
--- table wide SELECT (before) or this file's column grants (after); anything else stops it.
+-- table wide SELECT (before) or this file's column grants (after), and no other privilege on the table or any column
+-- for authenticated, anon or PUBLIC (a single write grant is enough to stop it); anything else stops it.
 -- LOCK: the project's schema change lock hashtextextended('zella_schema_change', 0), taken before any check, at read
 -- committed only; the rollback takes the same lock. The old definition is kept in zella_function_archive. A re-run
 -- accepts only that exact pair (this file's md5 installed, the archive row whole: its stored md5 and the md5 of its
@@ -70,9 +71,17 @@ begin
   if not ((table_select and column_selects = '{}') or (not table_select and column_selects = array_remove(cols, 'sync_error'))) then
     raise exception 'VERSION_MISMATCH: agent_config_versions grants to authenticated are not the ones this file was written for';
   end if;
-  if has_table_privilege('authenticated', 'public.agent_config_versions', 'INSERT, UPDATE, DELETE, TRUNCATE')
-     or has_table_privilege('anon', 'public.agent_config_versions', 'SELECT') then
-    raise exception 'VERSION_MISMATCH: agent_config_versions has grants this file was not written for';
+  -- any other privilege at all refuses: one write privilege is enough (INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES or
+  -- TRIGGER), on the table or on any one column, to authenticated, anon or PUBLIC (grantee 0); and anon or PUBLIC may
+  -- not even read a column (CodeAnt nitpick on #291: has_table_privilege doesn't see column grants)
+  if exists (select 1 from aclexplode((select relacl from pg_class where oid = 'public.agent_config_versions'::regclass)) a
+              where a.grantee in ('authenticated'::regrole::oid, 'anon'::regrole::oid, 0)
+                and not (a.grantee = 'authenticated'::regrole::oid and a.privilege_type = 'SELECT'))
+     or exists (select 1 from pg_attribute t, aclexplode(t.attacl) x
+                 where t.attrelid = 'public.agent_config_versions'::regclass and t.attnum > 0 and not t.attisdropped
+                   and x.grantee in ('authenticated'::regrole::oid, 'anon'::regrole::oid, 0)
+                   and not (x.grantee = 'authenticated'::regrole::oid and x.privilege_type = 'SELECT')) then
+    raise exception 'VERSION_MISMATCH: agent_config_versions grants authenticated, anon or PUBLIC a privilege this file was not written for';
   end if;
 
   current_def := pg_get_functiondef(to_regprocedure(sig));

@@ -578,12 +578,18 @@ most often needed:
   A later migration that adds a column to `agent_config_versions` must grant it to `authenticated` itself when members
   should read it (the file refuses to run over a changed column list). The page shows the apology when the published version's
   sync failed, or when the last call couldn't be served and none has been served since (`zella_assistant_delivery_status`:
-  the flag and when, never the reason; when it doesn't load, the versions list decides). Only owners, admins and managers open the receptionist editor that shows it; staff and viewers don't see the editor or the apology. Recorded in `docs/ARCHITECTURE.md` (D-107,
+  the flag and when, never the reason). When that status loads it decides alone, so a failed version the separately
+  read versions list still shows after its replacement went live brings no false apology; when it doesn't load, a failed
+  published version in the list still shows the apology, and anything else shows "Couldn't check whether calls can use
+  your receptionist. Try again." rather than nothing (8 Dec 2026, CodeAnt nitpicks). Only owners, admins and managers open the receptionist editor that shows it; staff and viewers don't see the editor or the apology. Recorded in `docs/ARCHITECTURE.md` (D-107,
   §23.1f). Known, not changed here: a call that can't be served (`not_ready`) tells the owners "The Zella Voice team has
   been told what to fix", but that path raises no platform alert; the team sees it on the admin pages only. The page
   compares the problem's and the last served call's times to the microsecond (the database's precision), so a call
   served within the same millisecond after the problem clears the apology. The rollback runs its archived definition
   only when it is production's version exactly, and refuses a missing function or archive row (8 Dec 2026, CodeAnt).
+  The file also refuses any privilege on `agent_config_versions` besides the expected SELECT for `authenticated`: one
+  write grant on the table or on a single column, or any grant to `anon` or PUBLIC, stops it (its earlier
+  `has_table_privilege` check didn't see column grants; 8 Dec 2026, CodeAnt nitpick).
 - **D-135, erasure clears the lost reason (owner, 5 Dec 2026):** erasing a customer (`PRV-5`) also clears
   `customers.lost_reason`, the free text staff write when a lead is marked lost (`zella_set_lead_stage`). Built in
   `sql/zella_erase_customer_lost_reason.sql`, stacked on PR #680, not applied. The same file makes `zella_set_lead_stage`

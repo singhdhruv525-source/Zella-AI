@@ -1227,6 +1227,9 @@ backup before and proof after (`NN-4`, `DEC-1`).
    `select md5(pg_get_functiondef('public.zella_assistant_delivery_status(uuid)'::regprocedure));` gives
    `2964a23d5e746469b376dcd29cf3f73f`, and
    `select has_column_privilege('authenticated', 'public.agent_config_versions', 'sync_error', 'select');` gives false.
+   It refuses with `VERSION_MISMATCH`, changing nothing, when `agent_config_versions` has any privilege besides the
+   table wide SELECT for `authenticated` (or, on a re-run, its column grants): one write grant on the table or one
+   column, or any grant to `anon` or PUBLIC, is enough.
 
 Rollback: `sql/rollback/zella_receptionist_problem_privacy_rollback.sql` restores the function and the table wide
 SELECT exactly. It refuses, changing nothing, with `ROLLBACK_DRIFT` if the function changed since or is gone, or if the

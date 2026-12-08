@@ -266,7 +266,8 @@ export function ReceptionistEditor({ workspace, agent, onNotice, stacked }) {
       supabase.rpc("zella_agent_config_current", { p_agent_id: agent.id }),
       supabase.from("agent_config_versions").select("id, version, status, sync_status, created_at, config")
         .eq("agent_id", agent.id).order("version", { ascending: false }).limit(20),
-      // the flag and when (never the reason, D-107) for the apology; if it doesn't load, the versions list decides
+      // the flag and when (never the reason, D-107): it decides the apology when it loads; if it doesn't, the versions list
+      // is the fallback and anything short of a failed published version says "couldn't check" (receptionistProblem.js)
       supabase.rpc("zella_assistant_delivery_status", { p_business_id: workspace.id }),
     ]);
     const list = orThrow(versions);

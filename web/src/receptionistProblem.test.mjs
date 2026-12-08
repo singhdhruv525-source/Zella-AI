@@ -4,29 +4,54 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { RECEPTIONIST_PROBLEM, receptionistProblem } from "./receptionistProblem.js";
+import { RECEPTIONIST_PROBLEM, RECEPTIONIST_UNCHECKED, receptionistProblem } from "./receptionistProblem.js";
 
 const TECHNICAL = "model setting missing: provider rejected the request";
 
-test("the published version failed: the business sees the apology", () => {
+const OK = { version: { sync_status: "live" }, last_problem: null, last_served_at: "2026-12-05T10:05:00Z" };
+
+test("the status didn't load and the list's published version failed: the business sees the apology", () => {
   const versions = [
     { id: "2", status: "published", sync_status: "failed", sync_error: TECHNICAL },
     { id: "1", status: "superseded", sync_status: "live" },
   ];
   assert.equal(receptionistProblem(versions), RECEPTIONIST_PROBLEM);
+  assert.equal(receptionistProblem(versions, null), RECEPTIONIST_PROBLEM);
 });
 
-test("the published version is live, waiting or not used yet: no apology", () => {
+test("the status loaded and the published version is live, waiting or not used yet: no apology", () => {
   for (const sync_status of ["live", "pending", "none"]) {
-    assert.equal(receptionistProblem([{ id: "1", status: "published", sync_status }]), null, sync_status);
+    assert.equal(receptionistProblem([{ id: "1", status: "published", sync_status }], { ...OK, version: { sync_status } }), null, sync_status);
   }
+  assert.equal(receptionistProblem([{ id: "1", status: "superseded", sync_status: "failed" }], OK), null);
+  assert.equal(receptionistProblem([], { version: null, last_problem: null, last_served_at: null }), null);
 });
 
-test("only an earlier version failed, or nothing is published: no apology", () => {
-  assert.equal(receptionistProblem([{ id: "1", status: "superseded", sync_status: "failed" }]), null);
-  assert.equal(receptionistProblem([{ id: "1", status: "draft", sync_status: "none" }]), null);
-  assert.equal(receptionistProblem([]), null);
-  assert.equal(receptionistProblem(undefined), null);
+// CodeAnt nitpick on #291: with the status unread, an older failed published version the 20-row list leaves out (or a
+// call that couldn't be served, which the list never shows) made the apology disappear. Now it is never silence.
+test("the status didn't load and the list shows no failure: the \"couldn't check\" line, never nothing", () => {
+  const draftsOnly = Array.from({ length: 20 }, (_, i) => ({ id: `d${i}`, status: "draft", sync_status: "none" }));
+  assert.equal(receptionistProblem(draftsOnly, null), RECEPTIONIST_UNCHECKED);
+  for (const sync_status of ["live", "pending", "none"]) {
+    assert.equal(receptionistProblem([{ id: "1", status: "published", sync_status }]), RECEPTIONIST_UNCHECKED, sync_status);
+  }
+  assert.equal(receptionistProblem([{ id: "1", status: "superseded", sync_status: "failed" }]), RECEPTIONIST_UNCHECKED);
+  assert.equal(receptionistProblem([]), RECEPTIONIST_UNCHECKED);
+  assert.equal(receptionistProblem(undefined), RECEPTIONIST_UNCHECKED);
+});
+
+test("the \"couldn't check\" line is plain: no technical text, no exclamation mark, no claim of a problem", () => {
+  assert.equal(RECEPTIONIST_UNCHECKED, "Couldn't check whether calls can use your receptionist. Try again.");
+  assert.ok(!RECEPTIONIST_UNCHECKED.includes("!"));
+  assert.ok(!RECEPTIONIST_UNCHECKED.includes(TECHNICAL));
+});
+
+// CodeAnt nitpick on #291: the list and the status are read separately, so the list can still show a failed version
+// after the status saw its replacement go live. A status that loaded decides alone: no false apology.
+test("a status that loaded decides: a failed version the list still shows never brings a false apology", () => {
+  const stale = [{ id: "2", status: "published", sync_status: "failed" }, { id: "1", status: "superseded", sync_status: "live" }];
+  assert.equal(receptionistProblem(stale, OK), null);
+  assert.equal(receptionistProblem([{ id: "1", status: "published", sync_status: "live" }], { version: { sync_status: "failed" } }), RECEPTIONIST_PROBLEM);
 });
 
 test("the apology is plain: brand in full, no technical text, no exclamation mark (BRD-1, BRD-2)", () => {
@@ -45,7 +70,7 @@ test("business pages never ask for or show the technical reason (UX-3: the serve
 
 // CodeAnt (PR #291): the versions list holds only the 20 newest, and a call can fail (not_ready) with no version
 // published, so the database's member-safe status (zella_assistant_delivery_status: the flag and when, never the
-// reason) decides too. Staff can't read the status; then the versions list decides alone.
+// reason) decides when it loads; the versions list is only the fallback.
 test("the database's status shows the apology the versions list can't", () => {
   const draftsOnly = Array.from({ length: 20 }, (_, i) => ({ id: `d${i}`, status: "draft", sync_status: "none" }));
   // the failed published version is older than the 20 newest drafts
@@ -57,9 +82,6 @@ test("the database's status shows the apology the versions list can't", () => {
 test("a call served after the last problem, or no problem at all: no apology from the status", () => {
   assert.equal(receptionistProblem([], { version: { sync_status: "live" }, last_problem: { at: "2026-12-05T10:00:00Z" }, last_served_at: "2026-12-05T10:05:00Z" }), null);
   assert.equal(receptionistProblem([], { version: { sync_status: "live" }, last_problem: null, last_served_at: "2026-12-05T10:05:00Z" }), null);
-  assert.equal(receptionistProblem([], null), null);
-  // the status never overrules a failed published version the list shows
-  assert.equal(receptionistProblem([{ id: "2", status: "published", sync_status: "failed" }], { version: { sync_status: "live" } }), RECEPTIONIST_PROBLEM);
 });
 // CodeAnt nitpick on #291: the database sends microseconds, and Date.parse keeps only milliseconds, so a call served
 // 1 to 999 microseconds after the problem compared equal and the apology stayed after the receptionist recovered.

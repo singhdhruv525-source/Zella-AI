@@ -4,16 +4,27 @@
 // (sql/zella_receptionist_problem_privacy.sql).
 export const RECEPTIONIST_PROBLEM = "Sorry, Zella Voice has a technical issue with your receptionist. We're working to fix it as soon as possible.";
 
-// The apology when the version calls use now (the published one) couldn't be used, or when the last call couldn't be
-// served and none has been served since; otherwise null. `status` is zella_assistant_delivery_status (the flag and when,
-// never the reason); without it (it didn't load) the versions list decides. Only owners, admins and managers open the
-// receptionist editor that shows it (MANAGE in BusinessReceptionist.jsx); staff and viewers never load either.
+// Said instead when the status couldn't be read and the versions list doesn't show a failure: never silence, since the
+// list holds only the 20 newest versions and never says whether a call couldn't be served (CodeAnt nitpick on #291).
+export const RECEPTIONIST_UNCHECKED = "Couldn't check whether calls can use your receptionist. Try again.";
+
+// What the Versions panel says about the receptionist: the apology, the "couldn't check" line, or null (nothing wrong).
+// `status` is zella_assistant_delivery_status (the flag and when, never the reason), or null when it didn't load.
+// When it loaded it decides alone (CodeAnt nitpick on #291): it reads the version calls use now and the last delivery in
+// one call, so a failed version the list (read separately) still shows after its replacement went live never brings a
+// false apology. The apology then shows when that version couldn't be used, or when the last call couldn't be served and
+// none has been served since. When the status didn't load, the list is the fallback: its published version failed, the
+// apology; anything else, the "couldn't check" line. Only owners, admins and managers open the receptionist editor that
+// shows it (MANAGE in BusinessReceptionist.jsx); staff and viewers never load either.
 export function receptionistProblem(versions, status = null) {
+  if (status) {
+    if (status.version?.sync_status === "failed") return RECEPTIONIST_PROBLEM;
+    const problemAt = microseconds(status.last_problem?.at);
+    const servedAt = microseconds(status.last_served_at);
+    return Number.isFinite(problemAt) && !(servedAt > problemAt) ? RECEPTIONIST_PROBLEM : null;
+  }
   const published = (versions ?? []).find((v) => v.status === "published");
-  if (published?.sync_status === "failed" || status?.version?.sync_status === "failed") return RECEPTIONIST_PROBLEM;
-  const problemAt = microseconds(status?.last_problem?.at);
-  const servedAt = microseconds(status?.last_served_at);
-  return Number.isFinite(problemAt) && !(servedAt > problemAt) ? RECEPTIONIST_PROBLEM : null;
+  return published?.sync_status === "failed" ? RECEPTIONIST_PROBLEM : RECEPTIONIST_UNCHECKED;
 }
 
 // A database time to microseconds since 1970 (NaN when unreadable). The database sends microseconds and Date.parse keeps

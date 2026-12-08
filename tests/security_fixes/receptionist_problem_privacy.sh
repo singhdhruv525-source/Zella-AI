@@ -10,7 +10,8 @@
 # sql/rollback/run.sh) restores the function, its grants and the table's grants exactly; the file refuses a changed
 # function, a changed column list and a non read committed transaction; the rollback refuses a changed function; the
 # archive pairing: the rollback and a re-run refuse an archive row whose stored md5 or text isn't production's, the
-# rollback refuses a missing archive row (ROLLBACK_ARCHIVE_MISSING) and a missing function (never recreating it).
+# rollback refuses a missing archive row (ROLLBACK_ARCHIVE_MISSING) and a missing function (never recreating it); one
+# unexpected privilege planted alone (a write on the table or one column, any grant to anon or PUBLIC) stops the file.
 set -uo pipefail
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}
@@ -22,7 +23,13 @@ ZSFX="$$_$RANDOM"; DB=${ZTEST_DB:-zrecerr_t_$ZSFX}
 export ZPG_TEMPLATE=${ZPG_TEMPLATE:-zrecerr_tpl_$ZSFX}
 . "$REPO/tests/lib/isolated_guard.sh"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB" || exit 1
 PQ=(psql -X -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1 -d postgres)
+# $1 a database name: prints its OID, or nothing when there is no such database; fails when the lookup itself failed
+# (CodeAnt on #740: an empty answer from a failed query read as "doesn't exist", and build_live then dropped the database
+# that did)
 dboid() { "${PQ[@]}" -c "select oid from pg_database where datname = '$1'"; }
+lookup() {   # $1 a name, $2 the variable to set: its OID or ''; a failed lookup refuses the run, nothing dropped or made
+  local o; o=$(dboid "$1") || { echo "REFUSED: could not check whether database $1 exists ($ZPG_HOST port $ZPG_PORT); nothing was dropped or made"; exit 1; }
+  printf -v "$2" '%s' "$o"; }
 for n in "$DB" "$ZPG_TEMPLATE"; do
   [[ "$n" =~ ^[a-z0-9_]+$ ]] || { echo "REFUSED: database name $n (lower case letters, digits and _ only)"; exit 1; }
 done
@@ -45,12 +52,15 @@ zlock() {   # $1 a database name: 0 when this run now holds it; 1 when another r
   return 2; }
 claimed() { case $1 in 0) return 0;; 1) echo "REFUSED: another run is using the name $2 (set $3 to a new name)";; esac; exit 1; }
 zlock "$DB"; claimed $? "$DB" ZTEST_DB
-[ -z "$(dboid "$DB")" ] || { echo "REFUSED: database $DB already exists; this test only uses a database it makes (set ZTEST_DB to a new name)"; exit 1; }
+lookup "$DB" have; [ -z "$have" ] || { echo "REFUSED: database $DB already exists; this test only uses a database it makes (set ZTEST_DB to a new name)"; exit 1; }
 TPL_NEW=0
-if [ -z "$(dboid "$ZPG_TEMPLATE")" ]; then
+lookup "$ZPG_TEMPLATE" have
+if [ -z "$have" ]; then
   zlock "$ZPG_TEMPLATE"; claimed $? "$ZPG_TEMPLATE" ZPG_TEMPLATE
-  [ -z "$(dboid "$ZPG_TEMPLATE")" ] && TPL_NEW=1
+  lookup "$ZPG_TEMPLATE" have; [ -z "$have" ] && TPL_NEW=1
 fi
+# the names this run holds: build_live refuses a name another run has claimed, never these
+export ZELLA_NAME_CLAIMED="$DB$([ "$TPL_NEW" = 1 ] && echo " $ZPG_TEMPLATE")"
 OWN_OID=""; TPL_OID=""
 zdrop() {   # $1 a database this run made, $2 its OID as made ('' = not recorded: nothing is dropped)
   local o; o=$(dboid "$1") || { echo "cleanup: $1 could not be checked; it is kept" >&2; return 0; }
@@ -62,11 +72,15 @@ zdrop() {   # $1 a database this run made, $2 its OID as made ('' = not recorded
 cleanup() { zdrop "$DB" "$OWN_OID"; [ "$TPL_NEW" = 1 ] && zdrop "$ZPG_TEMPLATE" "$TPL_OID"
   kill "$ZLK_PID" 2> /dev/null; rm -f "$ZLKERR"; return 0; }
 trap cleanup EXIT
-# right after build_live made the database (and the template, when this run made it), as the fixtures' hook does
-zella_after_build() { OWN_OID=$(dboid "$DB"); [ "$TPL_NEW" = 1 ] && TPL_OID=$(dboid "$ZPG_TEMPLATE"); return 0; }
+# right after build_live made the database (and the template, when this run made it), as the fixtures' hook does (a
+# failed lookup records nothing, so nothing is dropped; the checks below then fail the run)
+zella_after_build() { OWN_OID=$(dboid "$DB") || OWN_OID=""
+  if [ "$TPL_NEW" = 1 ]; then TPL_OID=$(dboid "$ZPG_TEMPLATE") || TPL_OID=""; fi; return 0; }
 bash "$REPO/tests/lib/build_live.sh" "$DB" || { echo "FAIL build"; exit 1; }
 zella_after_build
-[ -n "$OWN_OID" ] || { echo "FAIL the database's OID was not recorded"; exit 1; }
+[ -n "$OWN_OID" ] || { echo "FAIL the database's OID was not recorded; $DB is kept"; exit 1; }
+# a template this run made but couldn't record would be left behind by a passing run (CodeAnt nitpick on #740)
+[ "$TPL_NEW" = 0 ] || [ -n "$TPL_OID" ] || { echo "FAIL the template's OID was not recorded; $ZPG_TEMPLATE is kept (drop it by hand)"; exit 1; }
 P=(psql -X -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d "$DB" -qtAX -v ON_ERROR_STOP=1)
 apply() { "${P[@]}" -f "$REPO/sql/zella_receptionist_problem_privacy.sql" 2>&1; }
 rollback() { "$REPO/sql/rollback/run.sh" "$REPO/sql/rollback/zella_receptionist_problem_privacy_rollback.sql" \
@@ -199,6 +213,20 @@ out=$(rollback)
 "${P[@]}" -c "drop function if exists public.zella_assistant_delivery_status(uuid); alter function public.zz_hidden_status(uuid) rename to zella_assistant_delivery_status" > /dev/null
 [ "$(state)" = "$AFTER" ] && ok "after the refusals the applied state is exactly as before" || { bad "state after refusals"; diff <(echo "$AFTER") <(state); }
 out=$(rollback) && [ "$(state)" = "$BEFORE" ] && ok "the paired archive still rolls back exactly" || bad "final rollback: $out"
+
+# One unexpected privilege is enough to stop the file (CodeAnt nitpick on #291): a single write grant, on the table or on
+# one column, to authenticated, and any grant to anon or PUBLIC. Each is planted alone on production's state, the file
+# must refuse with VERSION_MISMATCH and change nothing, and the grant is then taken back. has_table_privilege, which the
+# file used before, doesn't see column grants, so the column cases applied over them.
+plant() {   # $1 a grant, $2 its revoke, $3 what it is
+  local S; zq "$1"; S=$(state); out=$(apply)
+  [[ "$out" == *VERSION_MISMATCH* ]] && [ "$(state)" = "$S" ] && ok "refuses with $3 planted, nothing changed" || bad "$3 planted: ${out:-applied}"
+  zq "$2"; }
+plant "grant insert (config) on public.agent_config_versions to authenticated" "revoke insert (config) on public.agent_config_versions from authenticated" "one column INSERT for authenticated"
+plant "grant update (sync_error) on public.agent_config_versions to authenticated" "revoke update (sync_error) on public.agent_config_versions from authenticated" "one column UPDATE for authenticated"
+plant "grant update on public.agent_config_versions to authenticated" "revoke update on public.agent_config_versions from authenticated" "a table UPDATE for authenticated alone"
+plant "grant select (id) on public.agent_config_versions to anon" "revoke select (id) on public.agent_config_versions from anon" "one column SELECT for anon"
+plant "grant trigger on public.agent_config_versions to public" "revoke trigger on public.agent_config_versions from public" "a TRIGGER grant to PUBLIC"
 
 echo; echo "$passes passed, $fails failed"
 [ $fails = 0 ] && echo "ALL PASSED" || { echo "$fails FAILED"; exit 1; }
