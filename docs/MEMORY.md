@@ -1939,6 +1939,14 @@ applied or deployed.
   `ZELLA_NAME_CLAIMED` without a claim session, which `build_live.sh` now refuses). Open pull requests with their own
   claim copy switch to the library once #740 is on main (the list is in #740's description).
 
+- **A rule change must recheck the work already handed out (8 Dec 2026):** the claim marks a call `in_progress` and
+  the Outbound Calls workflow dials it with no second check, so #728's tie files would have left calls claimed under the
+  old consent lookup to be dialed or retried after the fix (CodeAnt on #728). Both files now lock the queue tables for
+  at most 2 seconds and cancel or requeue every `in_progress` call the new rule refuses. A check right before the Vapi
+  request, in the workflow itself, would close the last seconds-wide window; it is written down for the owner
+  (`docs/admin/DEPLOY_ORDER.md`, #728), not made. And a test that searches a function's text must strip its comments
+  first, or a comment that names the call passes it (CodeAnt on #728).
+
 - **A one-time data change must replay merges in order, and be timed at production's size (8 Dec 2026):** the first
   merge backfill for #728 (D-261) judged each earlier merge alone, so a customer that absorbed two records lost the
   first merge's opt-out at the second (it read a row the second merge moved as a later choice, and left out its own

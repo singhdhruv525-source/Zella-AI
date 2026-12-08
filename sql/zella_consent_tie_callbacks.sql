@@ -22,7 +22,9 @@
 -- LOCK: read committed only (ISOLATION_REQUIRED), then the zella_schema_change lock. Safe to run twice (DB-2).
 -- WHO CAN DO WHAT AFTER: unchanged (service role only).
 -- VERIFY: tests/consent_tie_opt_out/run.sh (isolated Postgres only).
--- ROLLBACK: sql/rollback/zella_consent_tie_callbacks_rollback.sql (exact).
+-- IN FLIGHT: callbacks to a caller not in the CRM that the claim handed to the workflow before this file ('in_progress')
+--   and that the new rule refuses are cancelled (do_not_contact), under a 2 second lock wait (CodeAnt on #728; below).
+-- ROLLBACK: sql/rollback/zella_consent_tie_callbacks_rollback.sql (exact; the cancelled callbacks stay cancelled, NN-8).
 begin;
 do $$ begin
   if current_setting('transaction_isolation') <> 'read committed' then
@@ -81,4 +83,21 @@ begin
   values ('zella_consent_tie_callbacks', s, d, md5(d)) on conflict (migration, signature) do nothing;
   execute v_new;
 end $$;
+-- Calls claimed before this file (CodeAnt on #728): the claim hands a call to the Outbound Calls workflow as
+-- 'in_progress', and the workflow dials it with no second check, so a call the old lookup let through could still be
+-- dialed, or retried, after this file. Each one the new rule refuses is checked again here, in this transaction:
+-- a callback to a caller not in the CRM whose STOP now wins is cancelled, as the claim now does (do_not_contact).
+-- Claims wait for this: the tables are locked against row locks and writes (reads go on) until commit, waiting at most 2
+-- seconds for the lock (AI-12; past it the file stops, changing nothing, and is run again), so nothing is claimed under
+-- the old lookup in between. A call the workflow read in the seconds before this commit may still be dialed once:
+-- apply while calls_live is off (docs/admin/DEPLOY_ORDER.md). Not undone by the rollback: an opt-out stays honoured
+-- (NN-8). A re-run checks again and changes nothing more.
+set local lock_timeout = '2s';
+lock table public.callbacks in exclusive mode;
+update public.callbacks c set status = 'cancelled', outcome = 'do_not_contact', completed_at = now(), updated_at = now()
+ where c.status = 'in_progress' and c.auto_call and c.customer_id is null
+   and coalesce((select k.status = 'opted_out' from public.contact_consents k
+                   where k.business_id = c.business_id and k.channel = 'call' and k.phone_digits = public.zella_digits(c.contact_number)
+                     and k.purpose = 'transactional' and (k.status = 'opted_out' or (k.recorded_at <= clock_timestamp() and not coalesce(k.recorded_at > public.zella_merge_marker_time(k.business_id, k.evidence), false)))
+                   order by k.recorded_at desc, (k.status = 'opted_out') desc limit 1), false);
 commit;

@@ -31,7 +31,10 @@
 -- LOCK: read committed only (ISOLATION_REQUIRED), then the zella_schema_change lock. Safe to run twice (DB-2).
 -- WHO CAN DO WHAT AFTER: unchanged (grants and owners kept).
 -- VERIFY: tests/consent_tie_opt_out/run.sh (isolated Postgres only).
--- ROLLBACK: sql/rollback/zella_consent_tie_opt_out_rollback.sql (exact).
+-- IN FLIGHT: calls the claims handed to the workflow before this file ('in_progress') that the new rule refuses: a
+--   callback is cancelled (do_not_contact), a follow-up call goes back to the queue (CodeAnt on #728; below), under a 2
+--   second lock wait.
+-- ROLLBACK: sql/rollback/zella_consent_tie_opt_out_rollback.sql (exact; the rechecked calls stay as they are, NN-8).
 begin;
 do $$ begin
   if current_setting('transaction_isolation') <> 'read committed' then
@@ -199,4 +202,29 @@ language sql volatile security definer set search_path = '' as $f$
    order by k.recorded_at desc, (k.status = 'opted_out') desc limit 1
 $f$;
 revoke all on function public.zella_consent_latest(uuid, uuid, text, text, text, text) from public, anon, authenticated, service_role;
+-- Calls claimed before this file (CodeAnt on #728): the claim hands a call to the Outbound Calls workflow as
+-- 'in_progress', and the workflow dials it with no second check, so a call the old lookup let through could still be
+-- dialed, or retried, after this file. Each one the new rule refuses is checked again here, in this transaction:
+-- a callback whose customer zella_can_contact now refuses (or with do-not-contact), or to a caller not in the CRM whose
+-- STOP now wins, is cancelled, as the claim now does (do_not_contact); a follow-up call whose customer can't now be
+-- called goes back to the queue with its attempt given back (as zella_release_call does), so the claim routes it by its
+-- own rules: a text or an email when those are allowed, else skipped.
+-- Claims wait for this: the tables are locked against row locks and writes (reads go on) until commit, waiting at most 2
+-- seconds for the lock (AI-12; past it the file stops, changing nothing, and is run again), so nothing is claimed under
+-- the old lookup in between. A call the workflow read in the seconds before this commit may still be dialed once:
+-- apply while calls_live is off (docs/admin/DEPLOY_ORDER.md). Not undone by the rollback: an opt-out stays honoured
+-- (NN-8). A re-run checks again and changes nothing more.
+set local lock_timeout = '2s';
+lock table public.callbacks, public.followup_tasks in exclusive mode;
+update public.callbacks c set status = 'cancelled', outcome = 'do_not_contact', completed_at = now(), updated_at = now()
+ where c.status = 'in_progress' and c.auto_call
+   and case when c.customer_id is null then coalesce((select k.status = 'opted_out' from public.contact_consents k
+                       where k.business_id = c.business_id and k.channel = 'call' and k.phone_digits = public.zella_digits(c.contact_number)
+                         and k.purpose = 'transactional' and (k.status = 'opted_out' or (k.recorded_at <= clock_timestamp() and not coalesce(k.recorded_at > public.zella_merge_marker_time(k.business_id, k.evidence), false)))
+                       order by k.recorded_at desc, (k.status = 'opted_out') desc limit 1), false)
+            else exists (select 1 from public.customers x where x.id = c.customer_id
+                          and (coalesce(x.do_not_contact, false) or not public.zella_can_contact(c.business_id, x.id, 'call', 'transactional'))) end;
+update public.followup_tasks t set status = 'pending', attempts = greatest(0, t.attempts - 1), due_at = now(), outcome_notes = 'consent_recheck', updated_at = now()
+ where t.status = 'in_progress' and t.channel = 'call' and t.customer_id is not null
+   and not public.zella_can_contact(t.business_id, t.customer_id, 'call', case when t.kind = 'lead_reactivation' then 'marketing' else 'transactional' end);
 commit;

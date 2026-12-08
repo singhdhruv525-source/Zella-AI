@@ -1872,6 +1872,20 @@ functions' definitions before (the archive keeps them too) and proof after.
    31f7d8005535f2fdec7291af6dd30fe1. When `sql/zella_consent_tie_opt_out.sql` already made that edit, it changes nothing,
    and so does its rollback (that file's rollback restores it). Its rollback comes before contact window's (which
    refuses while it is applied).
+   **Calls already claimed (CodeAnt on #728):** the claim hands a call to n8n's Outbound Calls workflow as
+   `in_progress`, and the workflow dials it with no second check. So both tie files check those rows again before they
+   commit, with the new rule: a callback it refuses is cancelled (`do_not_contact`, as the claim now does), and (tie
+   file only, since it also changes `zella_can_contact`) a follow-up call whose customer can't now be called goes back to
+   the queue with its attempt given back, so the claim routes it by its own rules. While they do, `callbacks` (and, for
+   the tie file, `followup_tasks`) are locked against row locks and writes, reads going on, so nothing is claimed under
+   the old lookup in between; each waits at most 2 seconds for that lock (`AI-12`) and otherwise stops, changing
+   nothing: run it again. The rollbacks leave those rows as they are (`NN-8`). **Apply both while `calls_live` is off**
+   (it is off on production): a call the workflow read in the seconds before the commit could still be dialed once.
+   **For the owner (not done; no live n8n change was made):** closing that last window for good needs a check in the
+   workflow itself, a database call right before the Vapi request that confirms the call is still `in_progress` and
+   still allowed; today it calls `zella_mark_call_placed` only after Vapi accepts. Tested on the isolated Postgres 16
+   (`tests/consent_tie_opt_out/run.sh`: calls in progress before each file, the cancelled and requeued rows, opted-in
+   calls untouched, and the 2 second lock wait on each table).
 3. Rollbacks: `sql/rollback/zella_consent_tie_callbacks_rollback.sql` and
    `sql/rollback/zella_consent_tie_opt_out_rollback.sql` (exact; refuse `ROLLBACK_DRIFT` on change). The callbacks
    rollback run again after both, on production's version (f461b104) or contact window's (a02b3cdd) with no archive
