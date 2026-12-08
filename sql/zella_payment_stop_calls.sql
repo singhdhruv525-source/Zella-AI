@@ -25,7 +25,7 @@
 -- is rebuilt it must accept this file's zella_call_gate and keep the payment stop. Each apply needs the owner's approval.
 -- Who can do what after it: no grant changes (same signatures); both functions stay server only.
 -- Dependencies: sql/zella_payment_stop.sql (R12a), sql/zella_call_limits.sql (applied). Read committed only, under the
--- zella_schema_change lock. Safe to run twice. Gives up after a 5 second wait for assistant_deliveries (lock_timeout,
+-- zella_schema_change lock. Safe to run twice. Gives up after a 2 second wait for assistant_deliveries (lock_timeout,
 -- AI-12), changing nothing.
 -- Verify: tests/payment_stop_calls/run.sh. Rollback: sql/rollback/zella_payment_stop_calls_rollback.sql.
 -- Needs the owner's approval before it is applied to production (NN-4); deploy nothing else with it (voice-rules
@@ -68,12 +68,12 @@ end $$;
 
 -- AI-12: zella_assistant_for_call inserts into assistant_deliveries on every call, and changing its check takes ACCESS
 -- EXCLUSIVE on the table. Queued behind a call's open transaction, an ALTER with no limit would hold up every later call
--- behind it, so it waits 5 seconds at most: then the file stops with "lock timeout" and its whole transaction rolls
+-- behind it, so it waits 2 seconds at most: then the file stops with "lock timeout" and its whole transaction rolls
 -- back, nothing changed (run it again when calls are quiet). The check is added NOT VALID (no scan) and then validated.
 -- The file is one transaction (QA-5), so the validation still scans under the lock the drop took: a short scan of a
 -- wider check every existing row already meets (the check this replaces is narrower). The timeout is set here, after the
 -- advisory locks above, so waiting for another schema change is unchanged.
-set local lock_timeout = '5s';
+set local lock_timeout = '2s';
 alter table public.assistant_deliveries drop constraint if exists assistant_deliveries_outcome_check;
 alter table public.assistant_deliveries add constraint assistant_deliveries_outcome_check
   check (outcome in ('served', 'not_ready', 'unknown_number', 'forwarded_usage', 'closed_usage', 'over_call_limit',
