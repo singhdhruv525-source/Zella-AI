@@ -14,7 +14,8 @@
 #     production now (where #725 changed its cases 16 and 16b by the owner's decision), with the same checks passing;
 #   - on contact window's zella_create_callback with #725 (3a3e563f; contact window built before #678 and #725) the file
 #     gives 8786da22, #725's md5 for this file on contact window's, and rolls back to 3a3e563f exactly.
-#   ZTEST_DB (default ztp678_$$) and ZPG_TEMPLATE (default zlive) choose the names; every database made here is dropped.
+#   ZTEST_DB (default ztp678_$$) and ZPG_TEMPLATE (default zlive) choose the names; every database made here is dropped,
+#   and only those (by OID): a ZTEST_DB, or a name derived from it, that already exists is refused up front.
 # Base: tests/lib/build_live.sh --until zella_message_caller_match, production's state before #678, whether sql/MANIFEST
 # lists #678, #725 and #727 yet (#729) or not; the files after it are applied here, in the order each check names.
 set -u
@@ -31,25 +32,36 @@ F="$REPO/sql/zella_tool_policy_shared.sql"; RB="$REPO/sql/rollback/zella_tool_po
 CBR="$REPO/sql/rollback/zella_callback_customer_rollback.sql"; MCR="$REPO/sql/rollback/zella_message_caller_match_rollback.sql"
 passes=0; fails=0; ok() { echo "PASS $*"; passes=$((passes + 1)); }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }
 # every database this run makes is recorded by its OID once it exists, and only that very database is dropped (the
-# MADE/dropmade pattern of tests/security/run.sh): a name that already exists is refused, never reused
+# MADE/dropmade pattern of tests/security/run.sh): a name that already exists is refused, never reused. Each name is
+# taken with create database (which fails when it exists) before it is built, so a build that stops part way leaves
+# nothing unrecorded (CodeAnt on #733)
 declare -A MADE=()
 dboid() { "${P[@]}" -d postgres -c "select oid from pg_database where datname = '$1'"; }
 fresh_name() { zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$1" || exit 1
-  [ -z "$(dboid "$1")" ] || { echo "REFUSED: $1 already exists; this suite uses only databases it creates" >&2; exit 1; }; }
-mark() { local o; o=$(dboid "$1"); [[ "$o" =~ ^[0-9]+$ ]] || { echo "FAIL $1 was made but its OID could not be read; drop it by this exact name"; exit 1; }; MADE[$1]=$o; }
+  [ -z "$(dboid "$1")" ] || { echo "REFUSED: $1 already exists; this suite uses only databases it creates: set ZTEST_DB to a new name" >&2; exit 1; }; }
+mark() { local o; o=$(dboid "$1") || { echo "FAIL $1: its OID could not be read; if this run made it, drop it by this exact name"; exit 1; }
+  if [ -n "$o" ]; then MADE[$1]=$o; else unset "MADE[$1]"; fi; }
+claim() { fresh_name "$1"; "${P[@]}" -d postgres -c "create database \"$1\"" > /dev/null 2>&1 \
+    || { echo "REFUSED: $1 could not be made (it may exist now); this suite uses only databases it creates" >&2; exit 1; }
+  mark "$1"; }
 clone() { fresh_name "$2"; "${P[@]}" -d postgres -c "create database \"$2\" template \"$1\"" > /dev/null 2>&1 || return 1; mark "$2"; }
-dropmade() { local o; o=$(dboid "$1")
-  [ -n "${MADE[$1]:-}" ] && [ "$o" = "${MADE[$1]}" ] && "${P[@]}" -d postgres -c "drop database if exists \"$1\" with (force)" > /dev/null 2>&1
-  unset "MADE[$1]"; }
-cleanup() { for d in "${!MADE[@]}"; do dropmade "$d"; done; }
-trap cleanup EXIT
+dropmade() { local o rec=${MADE[$1]:-}; unset "MADE[$1]"; [[ "$rec" =~ ^[0-9]+$ ]] || return 0
+  o=$(dboid "$1") || { echo "FAIL cleanup: $1 could not be checked; drop it by this exact name if it is this run's"; return 1; }
+  [ "$o" = "$rec" ] || return 0   # gone, or another database of that name since: never dropped
+  "${P[@]}" -d postgres -c "drop database if exists \"$1\" with (force)" > /dev/null 2>&1 && [ -z "$(dboid "$1")" ] \
+    || { echo "FAIL cleanup: $1 could not be dropped; drop it by this exact name"; return 1; }; }
+trap 'rc=$?; for d in "${!MADE[@]}"; do dropmade "$d" || rc=1; done; exit $rc' EXIT
+# every name this run will make, checked before anything is built: a name too long or one that already exists stops
+# the suite here, never halfway
+for n in "$DB" "${DB}_c" "${DB}_w"; do fresh_name "$n"; done
 finish() { echo "$passes passed, $fails failed"; [ "$fails" = 0 ]; exit; }
 err() { "${P[@]}" -d "$DB" -f "$1" 2>&1 | sed -nE 's/^.*ERROR: +([A-Z_]+):.*/\1/p; t; s/^.*ERROR: .*/ERROR/p' | head -1; }
 q() { "${P[@]}" -d "$DB" -c "set client_min_messages = warning" -c "$1" 2>&1 | tail -1; }
 fp() { "${P[@]}" -d "$DB" -f "$REPO/sql/live/fingerprint.sql" | md5sum; }
 s() { echo "$REPO/sql/$1.sql"; }
 chain() { for f in "$@"; do e=$(err "$(s "$f")"); [ -z "$e" ] || { echo "$f:$e"; return; }; done; }
-fresh() { fresh_name "$1"; DB=$1; "$REPO/tests/lib/build_live.sh" "$DB" --until zella_message_caller_match > /dev/null || { bad "build $1"; finish; }; mark "$DB"; }
+fresh() { claim "$1"; DB=$1; "$REPO/tests/lib/build_live.sh" "$DB" --until zella_message_caller_match > /dev/null; local rc=$?
+  mark "$DB"; [ $rc = 0 ] || { bad "build $1"; finish; }; }
 SIG_AV='public.zella_ai_voice(text,uuid,text,jsonb)'
 SIG_CC='public.zella_create_callback(uuid,text,text,text,text,timestamp with time zone,uuid,uuid,uuid,text,text)'
 TWO="select left(md5(pg_get_functiondef('$SIG_AV'::regprocedure)), 8) || '/' || left(md5(pg_get_functiondef('$SIG_CC'::regprocedure)), 8)"
@@ -111,7 +123,7 @@ if ! clone "$MAIN" "$C"; then bad "#725 behavior: the copy $C could not be made 
 [ -z "$(err "$(s zella_callback_scheduling_edit)")" ] || bad "callback scheduling edit on the copy"
 case "$(beh "$REPO/tests/callback_customer/behavior.sql")" in "ALL PASSED"*) ok "#725's callback key holds: tests/callback_customer/behavior.sql $(beh "$REPO/tests/callback_customer/behavior.sql") (on a copy with main's callback scheduling edit, which it also checks)";;
   *) bad "#725 behavior: $(beh "$REPO/tests/callback_customer/behavior.sql")";; esac
-DB=$MAIN; dropmade "$C"; fi
+DB=$MAIN; dropmade "$C" || bad "cleanup of $C"; fi
 
 # contact window's zella_create_callback with #725 on it (contact window applied before #678 and #725)
 fresh "${MAIN}_w"
