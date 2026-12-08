@@ -87,6 +87,11 @@ applied; checked against the SQL on 8 Dec 2026): nothing stops at once.
 - The older daily `zella_apply_payment_policy` job marks a subscription still `past_due` after `payment_grace_days`
   (7 when not set) as `grace_period`. It suspends the business after `payment_suspend_after_days` (14 when not set)
   only if `payment_auto_suspend` is set on (off when not set).
+- The sweep picks only `status = 'past_due'`, while the older job runs whether or not payments are live. So a
+  subscription the older job has already moved to `grace_period` (for example while `payments_live` is still off) is
+  never paused by the sweep once payments go live. It stays `grace_period`, which `zella_current_subscription` counts as
+  current, so its calls are still answered. R12a's check (`zella_payment_stop`, `sql/zella_payment_stop.sql`, built,
+  not applied) already treats `grace_period` as stopped, with the reason `past_due`.
 - The call gate (`zella_call_gate`) treats a `paused_nonpayment` subscription as inactive. It stops the call only while
   `usage_enforcement.calls` is on, which it is not (`docs/MEMORY.md`: calls off, messages on). Then it forwards to the
   default receptionist's fallback number, or ends the call politely when there is no number to forward to.
