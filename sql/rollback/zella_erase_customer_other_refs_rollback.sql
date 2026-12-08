@@ -9,7 +9,9 @@
 -- late charge, plan, relationship, consent, payment note or revoke reason off them (D-232). Rolling back would put the
 -- unfenced writers back while they exist. Roll forward instead. The customers table is locked in exclusive mode first,
 -- for the short transaction (every lock waits at most 2 seconds, AI-12): an erasure locks its customer row before its
--- first write, so one under way finishes and is counted, and one that starts later waits for the rollback.
+-- first write, so one under way finishes and is counted, and one that starts later waits for the rollback. The count
+-- includes customers erased before the file, so this rollback may be unavailable from the day it is applied: check the
+-- count read-only before deploying (docs/admin/DEPLOY_ORDER.md, step 5).
 -- Rules: DB-4, NN-10, AI-12, D-232.
 begin;
 do $$ begin   -- read committed only: a statement after the lock below sees what the session before it committed

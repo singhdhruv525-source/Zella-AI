@@ -816,7 +816,9 @@ customer erasure, and every erasure request, fails with a not-null violation and
    `CUSTOMER_ERASED`, also when they were waiting for the erasure (D-232). The other writers of those families, `zella_charge_payment_write` (the money path behind `zella_record_charge_payment` and the payment webhooks), `zella_set_charge_status`, `zella_relationship_revoke` and `zella_consent_revoke`, take the customer before their row lock (the erasure's order) and then throw an erased customer's free text away while the action still happens: a payment is still recorded (the money moved; D-139 keeps amounts for taxes) without its note, a status still changes and a relationship or consent can still be revoked (it ends a permission; NN-8) without its reason (found by review). Apply
    `sql/zella_business_clock.sql` before this step: its guard accepts only production's `zella_relationship_save`. Its
    rollback restores all ten functions it changes and refuses (`ROLLBACK_BLOCKED`, naming the count, nothing changed)
-   while any erased customer exists: roll forward instead.
+   while any erased customer exists: roll forward instead. The count includes customers erased before step 5, so it
+   may be unavailable from the day it is applied (step 5's read-only count tells). Every writer this step fences takes
+   the customer before any row of theirs (checked on the third review), so none deadlocks with an erasure.
 
 Not erased by steps 5 to 9 (follow-ups for the owner):
 
