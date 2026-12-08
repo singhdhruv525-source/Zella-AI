@@ -9,8 +9,8 @@
 --   1. A ready export ends now: status expired, expires_at now, so no new download link is issued and it leaves the
 --      admin page (which offers a new export). A link issued before is a signed storage URL: it can't be revoked and
 --      works until its own expiry (at most 24 hours after it was made, owner decision D-264, 8 Dec 2026), unless the
---      export's files are deleted first (sql/zella_export_file_purge.sql, PR #700, which deletes them at once, behind
---      export_file_purge_live, off; D-264). Audited as export.ended_for_erasure.
+--      export's files are deleted first (sql/zella_export_file_purge.sql, PR #700, which deletes them first, on the
+--      export file purge worker's next timed run, behind export_file_purge_live, off; D-264). Audited as export.ended_for_erasure.
 --   2. An export being made (approved or running with copies taken) is left to finish (owner decision D-230, 6 Dec
 --      2026: the task already under way goes first; the erasure never stops or restarts it). It is marked (audit export.erasure_pending),
 --      and the new trigger zella_export_erasure_end (before update of status on business_export_jobs) ends it the moment

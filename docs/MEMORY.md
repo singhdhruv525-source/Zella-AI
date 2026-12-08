@@ -287,7 +287,17 @@ inactive, except `zella_usage_thresholds` and `zella_billing_reconcile` (checked
   erased row; a new trigger, `zella_erased_customer_row_guard`, refuses new personal details on an erased row (opt-out
   flags still change, `NN-8`). The rollback also refuses while any erased customer exists. Locks wait at most 2
   seconds. Lesson: a fence that checks a mark must take the lock the erasure holds first, in the erasure's order (the
-  report now takes the customer before the call), or it either misses the erasure or deadlocks with it. Also found: nothing deleted
+  report now takes the customer before the call), or it either misses the erasure or deadlocks with it.
+  Third review (8 Dec 2026): `zella_record_call_status`, `zella_record_call_result` and `zella_record_callback_attempt`
+  took their call or callback row first and the customer later (a callback or follow-up text made inside), and
+  deadlocked with an erasure (reproduced 2 of 2). They take the customer first now; `deadlock_race.sh` holds the
+  erasure just after its customer lock and runs the real writer. D-232's text now says a call reported during an
+  erasure keeps its words as an unknown caller's call.
+  Also found: nothing deletes
+  the files of an expired business export in the `business-exports` bucket.
+  Also found: nothing deletes
+  the files of an expired business export in the `business-exports` bucket. D-139 follow-ups 1 to 4 are built as stacked
+  Also found: nothing deleted
   the files of an expired business export in the `business-exports` bucket; `sql/zella_export_file_purge.sql` and the
   `business-export` worker's `purge.ts` now do, behind `export_file_purge_live` (off), built, not applied. D-139 follow-ups 1 to 4 are built as stacked
   pull requests (call metadata, export copies, copies without a customer key, other customers' links); provider copies
@@ -630,6 +640,13 @@ most often needed:
   `zella_receive_inbound_email` too: the two files' edits commute, the file accepts #728's versions, and the order
   chosen is #728 first. Lesson: a mark that guards erased data must live where only the server can write it; check the
   table's grants and policies before trusting a column as a fence.
+  Third review (8 Dec 2026): the link guard now returns at once for another business's customer, so the tenant check
+  answers as for a live customer (it used to say CUSTOMER_ERASED, telling another business that a customer was erased);
+  the voice path's tables get their triggers last (each keeps its lock to the commit); the rollback's count includes
+  customers erased before the file, so DEPLOY_ORDER gives a read-only count to run before deploying. Lock order is the
+  customer, then their rows; a writer that takes them the other way round can deadlock with an erasure (PostgreSQL ends
+  one, nothing half done is kept): #690 moves the voice-path writers to the customer first. The suites use main's
+  `tests/lib/name_claim.sh`.
   Lesson: under `set -u`, bash unsets a coprocess's `_PID` variable when it ends; keep the process id under a name of
   your own (the inline name claim in `tests/erase_customer_everything/run.sh`, `claim_test.sh`).
 - **D-135, erasure clears the lost reason (owner, 5 Dec 2026):** erasing a customer (`PRV-5`) also clears
@@ -983,6 +1000,42 @@ most often needed:
   columns and, for calls, the recording link and sensitive-industry transcripts and summaries). The two n8n fallback
   model values (`n8n/src/knowledge-draft-plan.js`, `n8n/src/review-draft-plan.js`) were removed by #717, and the
   database fallbacks by `sql/zella_model_defaults.sql` (G-4).
+- **#169 rebuild, D-112 to D-117 (owner, 5 Dec 2026; `docs/admin/PR169_REBUILD_PLAN.md`):** #169 is rebuilt on `main` as
+  small pull requests and then closed by the owner. **D-112:** no read only stage; a failed plan payment stops every
+  automation and the AI receptionist at once (D-63 stands); the business can still sign in, and the app and CRM show a
+  clear alert and notification that its calls are not being handled and that it should pay, with a way to pay. While
+  unpaid it can look at its data and pay, and can't add or change anything until it has paid (built as R12).
+  **D-113:** `auth_invite_emails_live` is a normal live switch (two people on, one off), covers every invitation email
+  (staff and owner), is added switched off; switching it on right after the apply is a separate owner approval.
+  **D-114:** a release request expires on its own only while `number_orders_enabled` is off. **D-115:** admin role
+  changes cover admin, manager, staff and viewer only; owner changes wait for ownership transfer (G4); superseded
+  for the admin path by D-173 (up to Manager only), with D-181 and D-183 (never an existing Admin). **D-116:** the
+  admin plan change is rebuilt too (R11), to the 4 Dec catalog-plan decision, coordinated with #227. **D-117:**
+  overlapping closed periods are refused by one shared database rule; D-163 removed the admin page, so it applies in
+  the business app only (D-157 sets the cases); closed days (R9) are built last.
+- **Failed payment stop, D-123 to D-125 and D-76 (owner, 5 Dec 2026; R12):** a past_due plan subscription counts as
+  stopped at once through one database check (call gate, automation claims, write guard) (D-123); callers are
+  forwarded to the business's own number (D-76 decided); members' writes to every business data table are refused,
+  while opt-outs and consent, paying and billing, sign-in, two-step setup and the person's own profile stay allowed
+  (D-124); all of it behind the live switch `payment_stop_live`, off by default, recording a dry run only while off,
+  turned on with the two-owner approval (D-125). **D-126:** a fallback (forwarding) number is mandatory when a
+  business is created, so a stopped business always has one; no new caller-facing behavior for a missing number; if it
+  is missing anyway, the call gate keeps ending the call politely and raises a platform alert (R12c). **D-131:** the
+  database enforces the fallback number: a live business always has a valid one, replaced but never cleared, creation
+  refuses a business without one; checked on write (no constraint that would fail on existing businesses), with a
+  read-only query in DEPLOY_ORDER listing businesses missing one before the apply (own pull request after R12c).
+  Refined by D-228 (6 Dec 2026): a draft owner invitation during setup is allowed without one; sending the owner
+  invitation, any owner invitation on a live business, and going live are refused without a valid fallback number.
+  **D-132:** while stopped, marking notifications read, support tickets, data requests, exports and cancel or delete
+  requests stay allowed; invitations are refused; removing or deactivating a member stays allowed (R12b).
+  Added to the plan on 8 Dec 2026 (CodeAnt on #296): the one check honors D-154's goodwill grace period once its grant
+  is built (its own pull request; a grant in force is not stopped, an expired one still unpaid is stopped at once);
+  `payment_stop_live` is not turned on while any live business lacks a verified fallback number (D-131's list empty in
+  production, or the owner accepts named exceptions in writing); on screens that write, only the refused actions are
+  disabled and every action R12b allows stays usable. Corrected on 8 Dec 2026 (CodeAnt nitpick on #296), checked
+  against the SQL: production has no immediate stop. A failed charge sets `past_due` and calls are still answered; the
+  sweep marks `paused_nonpayment` after 5 days by default, only while `payments_live` is on; the call gate stops a
+  paused business's calls only while `usage_enforcement.calls` is on (plan item 10 and section 5).
 - **D-127, returning a released number at the plan limit (owner, 5 Dec 2026):** a number assigned back to the business
   it left still counts against that business's plan number limit and is refused when the limit is full; an admin
   pauses another of its numbers or raises the plan first. No exemption is built.
@@ -1923,6 +1976,10 @@ applied or deployed.
   merging.
 - **Production's text sort order differs from the test database.** Use `collate "C"` when comparing ordered lists or
   hashes between them.
+- **An empty read through row security is not "none" (CodeAnt on #276).** The Texting registration card read
+  `business_phone_numbers` itself and said "no active number" when row security (`zella_mfa_required`) had hidden the
+  rows. When the screen states a fact from a read, ask a members' server function that answers it, and show
+  "couldn't check" when the answer can't be read.
 
 - **A business could not be deleted at all before zella_draft_delete.sql.** The privileged audit trigger wrote a row
   pointing at the business being deleted, which failed the audit foreign key. Test any delete path on a business
@@ -1932,6 +1989,36 @@ applied or deployed.
   change a business's languages, the docs said owners could, and the app was built that way, against the owner's rule. An audit of
   the whole chat found more rules missing (`docs/OWNER_DECISIONS_AUDIT.md`). Write every decision into the docs when it
   is made (`AGT-9`).
+- **An empty answer is not "no such database" (8 Dec 2026, CodeAnt on #740).** A test read a failed `psql` lookup's
+  empty output as "the database doesn't exist", and `build_live.sh` then dropped and rebuilt a database that did. Check
+  psql's exit status on every lookup a drop depends on, and refuse when it failed. A test that claims its database names
+  (a session advisory lock on `zella_test_db:<name>`) passes them to `build_live.sh` in `ZELLA_NAME_CLAIMED`; any other
+  `build_live.sh` run refuses a claimed name.
+- **One claim library, not a copy per suite (8 Dec 2026, #740).** Every pull request carried its own copy of the name
+  claim, and CodeAnt kept finding edge cases in each: a template seen as existing and not claimed; a claim session
+  that died while its run went on; a template left behind by a build that failed after making it. A suite now uses
+  `tests/lib/name_claim.sh` (`zclaim_init`, `zclaim_build` or `zclaim_check` plus `zclaim_record`, `zclaim_fail`; the
+  usage is at its top). It runs the isolation check before any connection, claims both names whether or not they
+  exist, and checks the claim session before every build and at cleanup. It drops only what the run made, by OID,
+  or by name only while it still holds a claim it took before the name existed. It fails the run on a lost session, a
+  failed drop or a failed fingerprint. `build_live.sh` skips its claim check for a name only when the claim session
+  named in `ZELLA_NAME_CLAIM_PID` and `ZELLA_NAME_CLAIM_APP` (its process ID and its run-unique application_name, so
+  a reused process ID never passes) is seen alive and holding it in `pg_locks`, so `ZELLA_NAME_CLAIMED` alone is
+  refused. Any other `build_live.sh` naming a claimed name, the template included, is refused at once; before #740 a
+  build naming another build's template waited on its lock file instead.
+  Also: `build_live.sh` writes each claimed database's OID to the run's record (`ZELLA_NAME_CLAIM_OIDS`) as soon as it
+  makes it, so a build that stops part way leaves nothing behind; `zclaim_record` records only while the claim session
+  is seen holding both names before and after its lookup; a template passed in that already exists is never rebuilt (a
+  stale one is refused, by the library and by `build_live.sh` through `ZELLA_NAME_KEEP_TEMPLATE`). A drop is one step
+  with its checks (#681's pattern): in one transaction the name's claim is taken (or seen held by the run's own live
+  claim session), the database renamed to a tombstone name and its OID checked; a database another run has claimed
+  since (even with this run's OID: a template that run is using) or made again under the name is kept and the run
+  fails; only the tombstone is dropped, and the drop counts only when a lookup that succeeded finds that OID gone.
+  The library never expands the coprocess variables Bash unsets when the claim psql exits, so `set -u` can't abort the
+  cleanup (#686). Tests: `tests/lib/name_claim_test.sh`. On main, `tests/phone_routing_identity`,
+  `tests/released_number_moves` and `tests/business_number_moves` use the library (their own claim copies set
+  `ZELLA_NAME_CLAIMED` without a claim session, which `build_live.sh` now refuses). Open pull requests with their own
+  claim copy switch to the library once #740 is on main (the list is in #740's description).
 
 ## 7. Where to look
 

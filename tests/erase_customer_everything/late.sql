@@ -104,6 +104,26 @@ begin
   select count(*) into n from public.crm_tasks where business_id = biz and customer_id = other;
   if n <> 1 then raise exception 'TEST_FAIL the neighbour''s task was moved or not written (%)', n; end if;
 
+  -- another business linking this business's customer gets the tenant check's answer, the same for the erased customer
+  -- as for a live one: whether another business's customer was erased is never told (TEN-1)
+  declare b2 uuid; e_live text; e_erased text;
+  begin
+    insert into public.businesses (name, industry_id, is_active) select 'Late writes other business', id, true from public.industries limit 1 returning id into b2;
+    begin
+      insert into public.appointments (business_id, customer_id, title, start_time, end_time) values (b2, other, 'x', now() + interval '1 day', now() + interval '1 day 1 hour');
+      e_live := 'written';
+    exception when others then e_live := sqlerrm;
+    end;
+    begin
+      insert into public.appointments (business_id, customer_id, title, start_time, end_time) values (b2, target, 'x', now() + interval '1 day', now() + interval '1 day 1 hour');
+      e_erased := 'written';
+    exception when others then e_erased := sqlerrm;
+    end;
+    if e_live = 'written' or e_erased is distinct from e_live then
+      raise exception 'TEST_FAIL another business linking a customer: live %, erased %', e_live, e_erased;
+    end if;
+  end;
+
   -- zella_meta_send_token checks the conversation itself (defence in depth: the erasure already cancels a claimed
   -- reply, so this one is put back to 'sending' directly): no token, and the reply is cancelled and marked
   update public.meta_outbox set status = 'sending' where id = ob;
