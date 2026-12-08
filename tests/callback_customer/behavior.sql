@@ -45,6 +45,11 @@ begin
   return 'PASS ' || p_name;
 end $$;
 -- live callbacks on a number and reason
+-- sql/zella_one_callback_per_transfer.sql (D-95) applied: one callback per call for a refused or failed transfer.
+-- Read from zella_create_callback itself (one of that file's two versions), never from an archive row
+create function pg_temp.d95() returns boolean language sql as $$
+  select md5(pg_get_functiondef('public.zella_create_callback(uuid,text,text,text,text,timestamp with time zone,uuid,uuid,uuid,text,text)'::regprocedure)) in ('b4101afb7bd7287d40e8f73e877719b4', '2390e0c9ea43b34471c738d53e7aa705');
+$$;
 create function pg_temp.live(p_number text, p_reason text) returns table (id uuid, customer_id uuid, summary text, priority text, call_id uuid)
 language sql as $$
   select c.id, c.customer_id, c.summary, c.priority, c.call_id from public.callbacks c
@@ -105,12 +110,27 @@ select pg_temp.check((select count(*) = 1 and bool_and(customer_id is null and s
 --     the same unknown caller ID asking twice for a person, with the number it shows: one callback
 insert into said values ('same-id-1', pg_temp.voice('cbcust-unknown2', 'transfer', '{"phone": "+15555550698", "reason": "First ask"}')),
                         ('same-id-2', pg_temp.voice('cbcust-unknown2', 'transfer', '{"phone": "+15555550698", "reason": "Second ask"}'));
-select pg_temp.check((select count(*) = 1 from pg_temp.live('+15555550698', 'needs_human')),
+-- (with sql/zella_one_callback_per_transfer.sql applied, D-95: the calls trigger's 'transfer_failed' and the action's
+-- 'needs_human' of one call are one callback, so the reason may be either; still exactly one, with both asks)
+select pg_temp.check(case when not pg_temp.d95() then (select count(*) = 1 from pg_temp.live('+15555550698', 'needs_human'))
+                          else (select count(*) = 1 and bool_and(c.note like '%First ask%' and c.note like '%Second ask%'
+                                                                 and public.zella_digits(c.contact_number) = public.zella_digits('+15555550698'))
+                                  from public.callbacks c join public.calls k on k.id = c.call_id
+                                 where k.external_call_id = 'cbcust-unknown2' and c.reason in ('needs_human', 'transfer_failed')
+                                   and c.status not in ('completed', 'cancelled', 'needs_review')) end,
                      'an unknown caller asking twice from the same caller ID is one callback');
 --     two different callers saying the same unknown number: two callbacks, neither rewrites the other
 insert into said values ('two-ids-1', pg_temp.voice('cbcust-unknown', 'transfer', '{"phone": "+15555550693", "reason": "Caller one"}')),
                         ('two-ids-2', pg_temp.voice('cbcust-unknown3', 'transfer', '{"phone": "+15555550693", "reason": "Caller two"}'));
-select pg_temp.check((select count(*) = 2 and count(distinct summary) = 2 from pg_temp.live('+15555550693', 'needs_human')),
+-- (with D-95's file each call keeps its own one callback, on its caller ID; the number said and the words are in its
+-- note, never on the other caller's callback)
+select pg_temp.check(case when not pg_temp.d95() then (select count(*) = 2 and count(distinct summary) = 2 from pg_temp.live('+15555550693', 'needs_human'))
+                          else (select count(*) = 2 and count(distinct c.id) = 2
+                                       and bool_and(c.note like '%+15555550693%' and (c.note like '%Caller one%') = (k.external_call_id = 'cbcust-unknown')
+                                                    and (c.note like '%Caller two%') = (k.external_call_id = 'cbcust-unknown3'))
+                                  from public.callbacks c join public.calls k on k.id = c.call_id
+                                 where k.external_call_id in ('cbcust-unknown', 'cbcust-unknown3') and c.reason in ('needs_human', 'transfer_failed')
+                                   and c.status not in ('completed', 'cancelled', 'needs_review')) end,
                      'two callers saying the same unknown number get a callback each');
 --     a number staff typed in is trusted (owner, 6 Dec 2026): staff adding it twice is one callback, and a later call
 --     from that number by an unknown caller combines into it
