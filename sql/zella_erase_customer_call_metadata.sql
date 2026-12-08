@@ -44,15 +44,18 @@
 -- VERSION GUARD (DB-3): both functions must be #686's versions (or this file's); otherwise VERSION_MISMATCH and nothing
 -- changes. zella_erase_customer_records c63e4a461987dc90c41edd5f0e09f75f -> 0184108cd86c06e9a09b049ebafd76c9;
 -- zella_erase_customer (#686 on production, #215, #223, both):
---   4c2171c8f9aeb3ed2d061b77330a9c4b -> 704a152750ececb04364918742c95251, d8df360673f0f71891abb644f8978822 -> 811c8de1ef96c7b01077a48a82045509,
---   b4583db643d9b12ffc44d8707043adcc -> 9e8a9bd6c1bb548f0859724a1db4df6b, defe88289f27f44721f2f5ab531d6d70 -> 41ab209f4af6abee44c36c3f4004ff95.
+--   362cee7b72d23a4a4a094d8b3a4eb5bc -> f405039f5f81f9911f4fb69498429c76, 60431401cbf06b4109a480359f58a202 -> d9c6da61a1709ebe3f02eb32c096d806,
+--   01aa3a222348d4e00bb29e853151bb37 -> 5438933cde6b212d82071f8b294247d8, 90914265f389d48ccfe63932befee835 -> 9cfb0157b8bad9df6c06f427bdd926cd.
 -- ORDER: right after sql/zella_erase_customer_everything.sql (PR #686). Runs at read committed only, after the schema
 -- change lock. SAFE TO RUN TWICE (DB-2).
 -- WHO CAN DO WHAT AFTER: unchanged (owners and admins of the business erase; everyone else refused).
 -- VERIFY: select md5(pg_get_functiondef('public.zella_erase_customer_records(uuid,uuid)'::regprocedure));  -- 0184108c...
 -- TESTS: tests/erase_customer_call_metadata/run.sh (isolated local test database only).
 -- ROLLBACK (DB-4, NN-10): sql/rollback/zella_erase_customer_call_metadata_rollback.sql restores all six functions exactly;
--- run it before #686's rollback. DEPLOY: database only, with the owner's approval (NN-4).
+-- run it before #686's rollback. It refuses (ROLLBACK_BLOCKED, naming the count, nothing changed) while any erased call
+-- exists: the restored late writers would ignore the mark, so a late report could write deleted details back. Roll
+-- forward instead (chosen over leaving a fence: the fence is those writers). DEPLOY: database only, with the owner's
+-- approval (NN-4).
 -- Rules: PRV-5, BIL-3, BIL-4, COM-13, TEN-3, AI-12, DB-1 to DB-4, QA-3. Owner decisions: D-139, D-232.
 begin;
 do $$ begin   -- read committed only: a statement after the lock below sees what the session before it committed
@@ -74,7 +77,7 @@ begin
   -- check public.zella_erase_customer(uuid,uuid)
   if to_regprocedure('public.zella_erase_customer(uuid,uuid)') is null then raise exception 'VERSION_MISMATCH: public.zella_erase_customer(uuid,uuid) is missing'; end if;
   v := md5(pg_get_functiondef('public.zella_erase_customer(uuid,uuid)'::regprocedure));
-  if not (jsonb_build_object('4c2171c8f9aeb3ed2d061b77330a9c4b', '704a152750ececb04364918742c95251', 'd8df360673f0f71891abb644f8978822', '811c8de1ef96c7b01077a48a82045509', 'b4583db643d9b12ffc44d8707043adcc', '9e8a9bd6c1bb548f0859724a1db4df6b', 'defe88289f27f44721f2f5ab531d6d70', '41ab209f4af6abee44c36c3f4004ff95') ? v or exists (select 1 from jsonb_each_text(jsonb_build_object('4c2171c8f9aeb3ed2d061b77330a9c4b', '704a152750ececb04364918742c95251', 'd8df360673f0f71891abb644f8978822', '811c8de1ef96c7b01077a48a82045509', 'b4583db643d9b12ffc44d8707043adcc', '9e8a9bd6c1bb548f0859724a1db4df6b', 'defe88289f27f44721f2f5ab531d6d70', '41ab209f4af6abee44c36c3f4004ff95')) k where k.value = v)) then
+  if not (jsonb_build_object('362cee7b72d23a4a4a094d8b3a4eb5bc', 'f405039f5f81f9911f4fb69498429c76', '60431401cbf06b4109a480359f58a202', 'd9c6da61a1709ebe3f02eb32c096d806', '01aa3a222348d4e00bb29e853151bb37', '5438933cde6b212d82071f8b294247d8', '90914265f389d48ccfe63932befee835', '9cfb0157b8bad9df6c06f427bdd926cd') ? v or exists (select 1 from jsonb_each_text(jsonb_build_object('362cee7b72d23a4a4a094d8b3a4eb5bc', 'f405039f5f81f9911f4fb69498429c76', '60431401cbf06b4109a480359f58a202', 'd9c6da61a1709ebe3f02eb32c096d806', '01aa3a222348d4e00bb29e853151bb37', '5438933cde6b212d82071f8b294247d8', '90914265f389d48ccfe63932befee835', '9cfb0157b8bad9df6c06f427bdd926cd')) k where k.value = v)) then
     raise exception 'VERSION_MISMATCH: public.zella_erase_customer(uuid,uuid) is not a version this file was written for';
   end if;
   -- change public.zella_erase_customer_records(uuid,uuid) (skipped when it is already this file's version)
@@ -146,12 +149,12 @@ begin
   end if;
   -- change public.zella_erase_customer(uuid,uuid) (skipped when it is already this file's version)
   d := pg_get_functiondef('public.zella_erase_customer(uuid,uuid)'::regprocedure); v := md5(d);
-  if jsonb_build_object('4c2171c8f9aeb3ed2d061b77330a9c4b', '704a152750ececb04364918742c95251', 'd8df360673f0f71891abb644f8978822', '811c8de1ef96c7b01077a48a82045509', 'b4583db643d9b12ffc44d8707043adcc', '9e8a9bd6c1bb548f0859724a1db4df6b', 'defe88289f27f44721f2f5ab531d6d70', '41ab209f4af6abee44c36c3f4004ff95') ? v then
+  if jsonb_build_object('362cee7b72d23a4a4a094d8b3a4eb5bc', 'f405039f5f81f9911f4fb69498429c76', '60431401cbf06b4109a480359f58a202', 'd9c6da61a1709ebe3f02eb32c096d806', '01aa3a222348d4e00bb29e853151bb37', '5438933cde6b212d82071f8b294247d8', '90914265f389d48ccfe63932befee835', '9cfb0157b8bad9df6c06f427bdd926cd') ? v then
     if (length(d) - length(replace(d, $o$recording_url = null, summary = null, from_number = null$o$, ''))) / length($o$recording_url = null, summary = null, from_number = null$o$) <> 1 then raise exception 'VERSION_MISMATCH: public.zella_erase_customer(uuid,uuid) block not found once'; end if;
     d := replace(d, $o$recording_url = null, summary = null, from_number = null$o$, $n$recording_url = null, summary = '[removed]', from_number = null$n$);
-    if md5(d) <> jsonb_build_object('4c2171c8f9aeb3ed2d061b77330a9c4b', '704a152750ececb04364918742c95251', 'd8df360673f0f71891abb644f8978822', '811c8de1ef96c7b01077a48a82045509', 'b4583db643d9b12ffc44d8707043adcc', '9e8a9bd6c1bb548f0859724a1db4df6b', 'defe88289f27f44721f2f5ab531d6d70', '41ab209f4af6abee44c36c3f4004ff95') ->> v then raise exception 'VERSION_MISMATCH: unexpected new public.zella_erase_customer(uuid,uuid) definition'; end if;
+    if md5(d) <> jsonb_build_object('362cee7b72d23a4a4a094d8b3a4eb5bc', 'f405039f5f81f9911f4fb69498429c76', '60431401cbf06b4109a480359f58a202', 'd9c6da61a1709ebe3f02eb32c096d806', '01aa3a222348d4e00bb29e853151bb37', '5438933cde6b212d82071f8b294247d8', '90914265f389d48ccfe63932befee835', '9cfb0157b8bad9df6c06f427bdd926cd') ->> v then raise exception 'VERSION_MISMATCH: unexpected new public.zella_erase_customer(uuid,uuid) definition'; end if;
     execute d;
-    if md5(pg_get_functiondef('public.zella_erase_customer(uuid,uuid)'::regprocedure)) <> jsonb_build_object('4c2171c8f9aeb3ed2d061b77330a9c4b', '704a152750ececb04364918742c95251', 'd8df360673f0f71891abb644f8978822', '811c8de1ef96c7b01077a48a82045509', 'b4583db643d9b12ffc44d8707043adcc', '9e8a9bd6c1bb548f0859724a1db4df6b', 'defe88289f27f44721f2f5ab531d6d70', '41ab209f4af6abee44c36c3f4004ff95') ->> v then raise exception 'VERSION_MISMATCH: stored public.zella_erase_customer(uuid,uuid) differs'; end if;
+    if md5(pg_get_functiondef('public.zella_erase_customer(uuid,uuid)'::regprocedure)) <> jsonb_build_object('362cee7b72d23a4a4a094d8b3a4eb5bc', 'f405039f5f81f9911f4fb69498429c76', '60431401cbf06b4109a480359f58a202', 'd9c6da61a1709ebe3f02eb32c096d806', '01aa3a222348d4e00bb29e853151bb37', '5438933cde6b212d82071f8b294247d8', '90914265f389d48ccfe63932befee835', '9cfb0157b8bad9df6c06f427bdd926cd') ->> v then raise exception 'VERSION_MISMATCH: stored public.zella_erase_customer(uuid,uuid) differs'; end if;
   end if;
 end $$;
 
