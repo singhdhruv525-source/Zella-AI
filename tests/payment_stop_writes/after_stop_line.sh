@@ -7,7 +7,9 @@
 # the invitation email gate, R12a). Never production (QA-1). Made up data (SEC-4); nothing is sent (NN-3). Checks:
 #   - over #727's list the file applies, twice: #727's row kept exactly, this file's rows added, the guard on its tables;
 #   - its rollback (twice) removes only the rows it added and keeps #727's list and row: the structure and the list are
-#     exactly as before it; then #727's own rollback runs (it found its list and row as it made them);
+#     exactly as before it; while live switches sits on top of #727 (main's since #730), #727's rollback refuses
+#     (ROLLBACK_DRIFT), changing nothing; with #727 on top (live switches, then #727), after this file's apply and
+#     rollback #727's own rollback runs (it found its list and row as it made them);
 #   - the file applies again after its rollback, same state;
 #   - a row in the list for one of this file's tables with other values stops the file (VERSION_MISMATCH), nothing changed;
 #   - the other order (this file makes the list, then #727 adds its row): rolled back newest first, the list goes with
@@ -21,6 +23,8 @@
 #     applied after this file, running the file again lists it; once the ledger is rolled back, running the file again
 #     removes that row (this file's, its table gone), and a row for a missing table that this file didn't add still
 #     stops it.
+#   ZPSW_LIVE_SWITCHES (default sql/zella_live_switches.sql) names the live switches file, for
+#   tests/payment_stop_writes/ls_order_test.sh only.
 #   ZTEST_DB (default zpsw727_$$) and ZPG_TEMPLATE (default zlive) choose the names; every database made here is dropped,
 #   and only those (by OID): a ZTEST_DB, or a name derived from it, that already exists is refused up front.
 #   Not supported: two runs at once with the same ZTEST_DB. The default names are run-unique (<pid>), so this only
@@ -39,7 +43,7 @@ SUFFIX_MAX=3; MAIN=$DB   # every derived name is MAIN plus one suffix, never a s
 . "$REPO/tests/lib/isolated_guard.sh"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB" || exit 1
 P=(psql -X -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1)
 F="$REPO/sql/zella_payment_stop_writes.sql"; RB="$REPO/sql/rollback/zella_payment_stop_writes_rollback.sql"
-SL="$REPO/sql/zella_sms_stop_line.sql"; SLR="$REPO/sql/rollback/zella_sms_stop_line_rollback.sql"; LS="$REPO/sql/zella_live_switches.sql"
+SL="$REPO/sql/zella_sms_stop_line.sql"; SLR="$REPO/sql/rollback/zella_sms_stop_line_rollback.sql"; LS="${ZPSW_LIVE_SWITCHES:-$REPO/sql/zella_live_switches.sql}"
 passes=0; fails=0; ok() { echo "PASS $*"; passes=$((passes + 1)); }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }
 # every database this run makes is recorded by its OID once it exists, and only that very database is dropped (the
 # MADE/dropmade pattern of tests/security/run.sh): a name that already exists is refused, never dropped or rebuilt
@@ -61,7 +65,7 @@ dropmade() { local o rec=${MADE[$1]:-}; [[ "$rec" =~ ^[0-9]+$ ]] || { unset "MAD
 trap 'rc=$?; for d in "${!MADE[@]}"; do dropmade "$d" || rc=1; done; exit $rc' EXIT
 # every name this run will make, checked before anything is built: a name too long or one that already exists stops
 # the suite here, never halfway
-for n in "$MAIN" "${MAIN}_o" "${MAIN}_o2" "${MAIN}_w" "${MAIN}_g" "${MAIN}_g2"; do
+for n in "$MAIN" "${MAIN}_l" "${MAIN}_o" "${MAIN}_o2" "${MAIN}_w" "${MAIN}_g" "${MAIN}_g2"; do
   zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$n" || exit 1
   [ -z "$(dboid "$n")" ] || { echo "REFUSED: $n already exists; this suite uses only databases it creates: set ZTEST_DB to a new name" >&2; exit 1; }
 done
@@ -85,8 +89,14 @@ PRE="zella_platform_approvers zella_invite_email_gate zella_payment_stop"
 # production's order: #727 (it makes the list), then live switches and the rest, then this file
 fresh "$DB"
 [ -z "$(err "$SL")" ] || { bad "#727"; finish; }
-if [ -n "$(err "$LS")" ]; then   # main's live switches before #731's rebuild: live switches first, then #727 (same functions)
-  [ -z "$(rb "$SLR")" ] && [ -z "$(err "$LS")" ] && [ -z "$(err "$SL")" ] || { bad "live switches and #727"; finish; }
+# the order is chosen on what this tree's live switches file is written to accept, never on whether its apply happened to
+# fail (CodeAnt on #738): since #730 it takes #727's zella_prepare_sms (a5e0c67e) as an exact pair, so in production's
+# order it must apply on top of #727, and any failure there fails the suite (tests/payment_stop_writes/ls_order_test.sh).
+# Only a file written before #730 (no a5e0c67e) goes the other way: live switches first, then #727 (same functions)
+if grep -q a5e0c67e3eb9bcaa1ad88f13380860f0 "$LS"; then
+  LS_ON_727=yes; e=$(err "$LS"); [ -z "$e" ] || { bad "live switches on top of #727 (production's order): $e"; finish; }
+else
+  LS_ON_727=no; [ -z "$(rb "$SLR")" ] && [ -z "$(err "$LS")" ] && [ -z "$(err "$SL")" ] || { bad "live switches and #727"; finish; }
 fi
 r=$(chain $PRE); [ -z "$r" ] || { bad "prerequisites: $r"; finish; }
 [ "$(q "$ROW727")" = "false:written by the server, or a record of another write" ] && [ "$(q "$LIST" | cut -d: -f1)" = 1 ] \
@@ -102,8 +112,22 @@ A=$(fp); AL=$(q "$LIST")
 [ -z "$(rb "$RB")" ] && [ "$(fp)" = "$B" ] && [ "$(q "$LIST")" = "$BL" ] && ok "its rollback runs twice" || bad "second rollback: $(rb "$RB")"
 [ -z "$(err "$F")" ] && [ "$(fp)" = "$A" ] && [ "$(q "$LIST")" = "$AL" ] && ok "applies again after its rollback, same state" || bad "re-apply: $(err "$F")"
 [ -z "$(rb "$RB")" ] || bad "rollback before #727's"
-e=$(rb "$SLR"); [ -z "$e" ] && [ "$(q "$HAS")" = f ] && ok "then #727's own rollback runs, and the list it made goes with it" || bad "#727's rollback after this file's apply and rollback: [$e] has=$(q "$HAS")"
+if [ "$LS_ON_727" = yes ]; then
+  # live switches (main's since #730) sits on top of #727 here: #727's rollback refuses (newest first), changing nothing
+  e=$(rb "$SLR"); [ "$e" = ROLLBACK_DRIFT ] && [ "$(fp)" = "$B" ] && [ "$(q "$LIST")" = "$BL" ] \
+    && ok "with live switches on top of #727, #727's rollback refuses (ROLLBACK_DRIFT), changing nothing" || bad "#727's rollback under live switches: [$e]"
+  # #727's own rollback after this file's apply and rollback, on a copy where #727 is on top (live switches, then #727)
+  L=${MAIN}_l; fresh "$L"
+  r=$(chain zella_live_switches); [ -z "$r" ] && [ -z "$(err "$SL")" ] || { bad "live switches, then #727: $r $(err "$SL")"; finish; }
+  r=$(chain $PRE); [ -z "$r" ] || { bad "prerequisites (#727 on top): $r"; finish; }
+  LB=$(q "$LIST"); LF=$(fp)
+  # this file's apply and rollback leave the structure exactly as before it, as on the main copy (tenant review on #738)
+  [ -z "$(err "$F")" ] && [ -z "$(rb "$RB")" ] && [ "$(q "$LIST")" = "$LB" ] && [ "$(fp)" = "$LF" ] \
+    || bad "#727 on top: apply and rollback: $(err "$F") $(q "$LIST") (structure $( [ "$(fp)" = "$LF" ] && echo exact || echo changed))"
+fi
+e=$(rb "$SLR"); [ -z "$e" ] && [ "$(q "$HAS")" = f ] && ok "#727's own rollback runs after this file's apply and rollback, and the list it made goes with it" || bad "#727's rollback after this file's apply and rollback: [$e] has=$(q "$HAS")"
 [ -z "$(err "$SL")" ] || bad "#727 again"
+if [ "$LS_ON_727" = yes ]; then dropmade "$L" || bad "cleanup of $L"; DB=$MAIN; fi
 # a row for one of this file's tables with other values: refused, nothing changed
 q "insert into public.payment_stop_tables (table_name, guarded, why) values ('customers', false, 'paying and billing')" > /dev/null
 X=$(fp); XL=$(q "$LIST")
