@@ -125,7 +125,10 @@ Cloud client the owner creates; select it on "Get fetch token" and "Get post tok
 reply on Google" carry no credential. A refused sign-in (`invalid_grant` at the token exchange, or a 401 from the
 Business Profile API itself) is reported with the sign-in the token is from, and the owner is asked to connect again. Remove the old Google OAuth2 credential from the live workflow when the source
 change is written back (`AUT-7`), and Zella Voice's Google account as manager from businesses' profiles once none need
-it. The Anthropic key stays on "Ask AI". Google's v4 review endpoints are untested against the real API.
+it. The Anthropic key stays on "Ask AI". A fetch reads up to 4 pages of 50 reviews ("Reviews page" to "More reviews");
+where it stopped is saved and the next fetch, within the hour, carries on from there. A token Google's endpoint would not
+give is recorded for the reply as a failed attempt ("Record not sent", failed after 5); a key the database would not
+give goes back ("Release reply"). Google's v4 review endpoints, paging included, are untested against the real API.
 Tests: `tests/features/run.sh` (staging only, 69 checks).
 
 ## Event based dispatch (`sql/zella_event_dispatch.sql`). Built 26 Nov 2026, not applied; each step needs approval

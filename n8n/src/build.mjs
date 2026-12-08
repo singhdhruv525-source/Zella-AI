@@ -1127,7 +1127,8 @@ const spamResponse = wf('Zella Voice - Spam Response', [
 });
 writeFileSync(join(out, 'zella-spam-response.json'), JSON.stringify(spamResponse, null, 2) + '\n');
 
-// Review replies: (1) read each connected Google Business Profile location's reviews every 6 hours, (2) AI rewrites of
+// Review replies: (1) read each connected Google Business Profile location's reviews every 6 hours (up to 4 pages of 50
+// a fetch; a fetch that stopped with pages left is followed within the hour from where it stopped), (2) AI rewrites of
 // the standard reply draft (only when review_ai_live is on), (3) post the replies an owner approved. Started by the
 // dispatcher only when something is waiting (nothing is claimed until reviews_live / review_ai_live are on).
 // Google (D-87, D-90; sql/zella_google_profile_sign_in.sql): each business's OWN Google sign-in, never a shared Zella

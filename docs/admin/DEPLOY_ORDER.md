@@ -1941,7 +1941,11 @@ turned on only by the owner, one business first. Each step needs the owner's app
    owner turns on `reviews_live`. Each reply passes the database's final check ("Final check",
    `zella_review_post_begin`, ARC-4) just before "Post reply on Google", naming its own claim token and the sign-in its
    access token is from; only its go posts. The key is asked for with the item's own claim token, and the result is saved
-   only for that claim (`zella_review_post_result_for`). It needs step 2's file, so
+   only for that claim (`zella_review_post_result_for`). Before the final check nothing reaches the result call: a key
+   the database would not give goes back ("Release reply"), and a token Google's endpoint would not give is recorded as
+   a failed attempt (`zella_review_post_not_sent`, failed after 5). Reviews are read up to 4 pages of 50 a fetch and
+   saved only for the fetch's own claim (`zella_review_ingest_for`), with where the fetch stopped, so the next one
+   carries on (CodeAnt on #270). It needs step 2's file, so
    this workflow never goes live before that file is applied.
 8. `sql/zella_review_post_result_brand.sql` (any time; independent of the steps above): the alert after 5 failed reply
    posts says "Zella Voice" in full. Guarded on production's `zella_review_post_result` (`1d925f2b…`); rollback
