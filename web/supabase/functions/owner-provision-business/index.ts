@@ -2861,12 +2861,18 @@ const SEND_LEASE_MS = 7 * 60 * 1000;
 // sql/zella_fallback_number_required.sql is applied there is no such check, and the row is written directly.
 async function giveBackResendClaim(admin: SupabaseClient, id: string, status: string, updatedAt: string | null, lease: string) {
   if (status === "sent" && updatedAt) {
-    const { error } = await admin.rpc("zella_owner_invitation_give_back", { p_invitation: id, p_lease: lease, p_updated_at: updatedAt });
-    if (!error) return;
-    const notInstalled = (error as { code?: string }).code === "PGRST202" || /Could not find the function|does not exist/.test(String(error.message ?? ""));
-    if (!notInstalled) throw error;
+    const { data, error } = await admin.rpc("zella_owner_invitation_give_back", { p_invitation: id, p_lease: lease, p_updated_at: updatedAt });
+    if (!error && data === true) return;
+    if (error) {
+      const notInstalled = (error as { code?: string }).code === "PGRST202" || /Could not find the function|does not exist/.test(String(error.message ?? ""));
+      if (!notInstalled) throw error;
+    }
+    // false (backend review of #681): the server gave nothing back (an old sent invitation with no account linked, or
+    // a lease that isn't this request's any more). The direct write below still applies only under this request's
+    // lease, and the D-228 trigger still checks it; it is never left pending after the lease without a word
   }
-  await moveOwnerInvitation(admin, id, { status, updated_at: updatedAt }, lease);
+  const moved = await moveOwnerInvitation(admin, id, { status, updated_at: updatedAt }, lease);
+  if (!moved) console.error("Resend claim not given back: the lease is no longer this request's", { id });
 }
 
 export async function invitationResend(admin: SupabaseClient, fields: Json, actorId: string) {

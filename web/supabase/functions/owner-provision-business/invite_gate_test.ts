@@ -16,7 +16,7 @@ const BIZ = "3e000000-0000-0000-0000-00000000b000";
 
 // A fake service client. Every query chain records its table and filters; answers come from `rows`. The switch is OFF:
 // the gate answers { live: false } to anyone who asks it.
-function fakeAdmin(rows: { business?: unknown; invitation?: unknown; gates?: boolean[]; updates?: boolean; fallback?: string; dbFallback?: string | null | "missing"; dbFallbackSeq?: (string | null)[]; sentGuard?: boolean } = {}) {
+function fakeAdmin(rows: { business?: unknown; invitation?: unknown; gates?: boolean[]; updates?: boolean; fallback?: string; dbFallback?: string | null | "missing"; dbFallbackSeq?: (string | null)[]; sentGuard?: boolean; giveBack?: boolean } = {}) {
   let asked = 0; let fbAsked = 0;
   const log: string[] = [];
   const query = (table: string) => {
@@ -59,7 +59,7 @@ function fakeAdmin(rows: { business?: unknown; invitation?: unknown; gates?: boo
         if (rows.dbFallback === "missing") return Promise.resolve({ data: null, error: { code: "PGRST202", message: "Could not find the function public.zella_fallback_number" } });
         return Promise.resolve({ data: rows.dbFallback === undefined ? (rows.fallback ?? null) : rows.dbFallback, error: null });
       }
-      if (name === "zella_owner_invitation_give_back") { log.push(`giveback:${JSON.stringify(args)}`); return Promise.resolve({ data: true, error: null }); }
+      if (name === "zella_owner_invitation_give_back") { log.push(`giveback:${JSON.stringify(args)}`); return Promise.resolve({ data: rows.giveBack ?? true, error: null }); }
       if (name === "zella_admin_access_set") return Promise.resolve({ data: { reason: null }, error: null });
       return Promise.resolve({ data: true, error: null });
     },
@@ -261,4 +261,23 @@ Deno.test("D-228: Resend of a sent invitation: emails switched off after the cla
   assertEquals([r.emailsOff, r.invitationStatus], [true, "sent"]);
   assertEquals(log.filter((l) => l.startsWith("email:")), []);
   assertEquals(log.filter((l) => l.startsWith("giveback:")).length, 1, log.join(", "));
+});
+
+// Backend review of #681 (48322359, P3): the server answers false when it gives nothing back (an old sent invitation
+// with no account linked, or a lease that isn't this request's any more). The claim is then given back with the
+// direct write, only while the lease is still this request's (the trigger still checks it), never left pending.
+Deno.test("D-228: Resend: the server gives nothing back: the direct write gives the claim back, under the lease", async () => {
+  const { admin, log } = fakeAdmin({
+    business: { id: BIZ, name: "Glow", cancelled_at: null, setup_data: {} }, updates: true, giveBack: false,
+    invitation: { id: "inv-1", email: "owner@example.com", owner_name: "Pat", status: "sent", invited_at: "2026-11-20T10:00:00.000Z", updated_at: SENT_AT },
+    gates: [true, true], fallback: "+15550103000", dbFallbackSeq: ["+15550103000", null],
+  });
+  Deno.env.set("ZELLA_APP_URL", "https://app.example.com");
+  let err: unknown = null;
+  try { await invitationResend(admin, { businessId: BIZ }, OWNER); } catch (e) { err = e; }
+  assertEquals([(err as Error)?.message, (err as { status?: number })?.status], [FALLBACK_AT_SEND_RESEND, 409]);
+  assertEquals(log.filter((l) => l.startsWith("email:")), []);
+  const gb = log.findIndex((l) => l.startsWith("giveback:"));
+  assert(gb >= 0, log.join(", "));
+  assertEquals(log.slice(gb + 1).filter((l) => l.startsWith("update:business_invitations")), [`update:business_invitations:{"status":"sent","updated_at":"${SENT_AT}"}`]);
 });
