@@ -54,7 +54,8 @@ for n in "$DB" "${DB}_o" "${DB}_l"; do
   zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$n" || exit 1
   [ -z "$(dboid "$n")" ] || { echo "REFUSED: $n already exists; this suite uses only databases it creates: set ZTEST_DB to a new name" >&2; exit 1; }
 done
-err() { "${P[@]}" -d "$1" -f "$2" 2>&1 | sed -nE 's/^.*ERROR: +([A-Z_]+):.*/\1/p; t; s/^.*ERROR: .*/ERROR/p' | head -1; }
+# the first error of a file run: its stable code, LOCK_TIMEOUT for Postgres's lock timeout, else ERROR; empty if none
+err() { "${P[@]}" -d "$1" -f "$2" 2>&1 | sed -nE 's/^.*ERROR: +([A-Z_]+):.*/\1/p; t; s/^.*ERROR: +canceling statement due to lock timeout.*/LOCK_TIMEOUT/p; t; s/^.*ERROR: .*/ERROR/p' | head -1; }
 q() { "${P[@]}" -d "$1" -c "set client_min_messages = warning" -c "$2" 2>&1 | tail -1; }
 fp() { "${P[@]}" -d "$1" -f "$REPO/sql/live/fingerprint.sql" | md5sum; }
 # the structure without live_switch_requests, which the rollback keeps on purpose (a rollback never deletes requests)
@@ -128,7 +129,7 @@ L="${DB}_l"; fresh "$L" && {
   held "$L" "select count(*) from public.platform_settings" "$F" && [ -z "$E" ] && [ "$MS" -lt 5000 ] && [ "$(fp "$L")" = "$LA" ] \
     && ok "with a reader holding platform_settings, the file applies again in ${MS} ms without waiting for it" || bad "apply under a reader: [$E] ${MS} ms"
   wait
-  held "$L" "update public.platform_settings set updated_at = updated_at where key = 'sms_live'" "$F" && [ -n "$E" ] && [ "$MS" -lt 7000 ] && [ "$(fp "$L")" = "$LA" ] \
+  held "$L" "update public.platform_settings set updated_at = updated_at where key = 'sms_live'" "$F" && [ "$E" = LOCK_TIMEOUT ] && [ "$MS" -ge 4500 ] && [ "$MS" -lt 6500 ] && [ "$(fp "$L")" = "$LA" ] \
     && ok "with a writer holding platform_settings, the file stops in ${MS} ms (lock timeout), nothing changed" || bad "apply under a writer: [$E] ${MS} ms"
   wait
   # the rollback's drop trigger needs ACCESS EXCLUSIVE on platform_settings: behind an open reader it waits at most 300 ms
@@ -139,7 +140,7 @@ L="${DB}_l"; fresh "$L" && {
     for _ in $(seq 1 50); do [ "$(q "$L" "select count(*) from pg_locks l where l.relation = 'public.platform_settings'::regclass and not l.granted")" -gt 0 ] && break; sleep 0.02; done
     t0=$(date +%s%N); VR=$("${P[@]}" -d "$L" -c "set statement_timeout = '2s'" -c "select count(*) from public.platform_settings where key = 'sms_live'" 2>&1 | tail -1); VMS=$(( ($(date +%s%N) - t0) / 1000000 ))
     wait $!; IFS='|' read -r E MS < "$RBO"; rm -f "$RBO"; }
-  [ $H = 1 ] && [ -n "$E" ] && [ "$MS" -lt 1500 ] && [ "$VMS" -lt 800 ] && [[ "$VR" =~ ^[0-9]+$ ]] && [ "$(fp "$L")" = "$LA" ] \
+  [ $H = 1 ] && [ "$E" = LOCK_TIMEOUT ] && [ "$MS" -lt 1500 ] && [ "$VMS" -lt 800 ] && [[ "$VR" =~ ^[0-9]+$ ]] && [ "$(fp "$L")" = "$LA" ] \
     && ok "with a reader holding platform_settings, the rollback stops in ${MS} ms (300 ms lock timeout), nothing changed, and a voice read queued behind it finished in ${VMS} ms" \
     || bad "rollback under a reader: [$E] ${MS} ms, voice read [$VR] ${VMS} ms"
   wait
