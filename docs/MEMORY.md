@@ -1970,6 +1970,10 @@ applied or deployed.
   `tests/lib/helpers_test.sh` checks that a script building the same name more than once keeps a list; #740's two claim
   tests tripped it with repeated refusal cases on one name, so each such case now has a run-unique name of its own (no
   exception added to the check).
+  A claim suite never makes its database before `build_live.sh` does: since #288, `build_live.sh` refuses to build over
+  a database the caller didn't record in `ZELLA_OWN_DBS`, so `tests/one_callback_per_transfer/run.sh` (#278, which did)
+  now lets `build_live.sh` make each name and records its OID right after. Its drops call the library's `zclaim_drop`
+  directly; a suite has no drop helper of its own (`helpers_test.sh`).
 - **A per-row business lock deadlocks a bulk add (8 Dec 2026, CodeAnt nitpick on #288).** The seat and number triggers
   of `sql/zella_plan_limits_closed.sql` locked each row's business as the row was reached, so two statements adding
   rows for the same two businesses in opposite orders could each hold one and wait for the other. One lock per
