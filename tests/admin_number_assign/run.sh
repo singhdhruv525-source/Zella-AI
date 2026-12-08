@@ -228,6 +228,17 @@ q "insert into public.business_phone_numbers (business_id, e164, vapi_phone_numb
 q "update public.businesses set cancelled_at = now() where id = '$C'" > /dev/null
 [ "$(assign "${U}3" "$C" +15125550602)" = BUSINESS_CLOSED ] && ok "a cancelled business gets no number" || bad "closed"
 q "update public.businesses set cancelled_at = null where id = '$C'" > /dev/null
+# a suspended business gets no number either (CodeAnt Major on #607, thread 4847784303): zella_business_for_number never
+# routes a suspended business's number, and zella_register_phone_number refuses it the same way (BUSINESS_NOT_AVAILABLE);
+# nor is a number it already has edited
+q "insert into public.business_phone_numbers (business_id, e164, label, status) values ('$C', '+15125550605', 'Front desk', 'paused');
+   update public.businesses set suspended_at = now() where id = '$C'" > /dev/null
+[ "$(assign "${U}3" "$C" +15125550606)" = BUSINESS_NOT_AVAILABLE ] && [ "$(q "select count(*) from public.business_phone_numbers where e164 = '+15125550606'")" = 0 ] \
+  && ok "a suspended business gets no number (BUSINESS_NOT_AVAILABLE, as registration), nothing written" || bad "suspended: $(assign "${U}3" "$C" +15125550606)"
+[ "$(assign "${U}3" "$C" +15125550605 null "'New label'" "(select id from public.business_phone_numbers where e164 = '+15125550605')")" = BUSINESS_NOT_AVAILABLE ] \
+  && [ "$(q "select label from public.business_phone_numbers where e164 = '+15125550605'")" = "Front desk" ] \
+  && ok "a suspended business's number isn't edited either (BUSINESS_NOT_AVAILABLE)" || bad "suspended edit"
+q "update public.businesses set suspended_at = null where id = '$C'; delete from public.business_phone_numbers where e164 = '+15125550605'" > /dev/null
 # The business's row is locked before its status is checked (CodeAnt on #607): a cancellation that commits while an
 # assign runs must never leave a closed business with a new active number. A cancellation (an update of cancelled_at,
 # which takes the row's FOR NO KEY UPDATE lock) is held open; an assign for that business starts and, synchronized on

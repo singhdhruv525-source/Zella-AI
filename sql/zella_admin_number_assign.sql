@@ -15,12 +15,13 @@
 --      here: NUMBER_MOVE_REQUIRED. A number the business already has is ALREADY_ASSIGNED. It holds the number (the same
 --      advisory lock as zella_number_assign_guard and the order claim), so two changes to one number run one at a time.
 --      It locks the business's row (FOR SHARE) before checking it, so a cancellation that commits meanwhile is waited for
---      and seen (BUSINESS_CLOSED). Lock order: the business row, the number's lock, the number's row, the capacity lock.
+--      and seen (BUSINESS_CLOSED). A suspended business is refused as zella_register_phone_number refuses it
+--      (BUSINESS_NOT_AVAILABLE; its numbers are never routed; CodeAnt Major on #607). Lock order: the business row, the number's lock, the number's row, the capacity lock.
 --      Audit telephony.number_assigned on that business (before and after, the reason) in the same transaction.
 --      Every text is trimmed only, never cut: a reason over 300 characters, a voice provider number ID over 100 or a
 --      label over 60 is refused, and so is a reason under 3 characters (REASON_REQUIRED). The audit row keeps the
 --      request's IP address and user agent, which the edge passes (p_ip, p_user_agent; an address that isn't one is left
---      out). Codes: NOT_ALLOWED, INVALID_NUMBER, NOT_FOUND, BUSINESS_CLOSED, REASON_REQUIRED, REASON_TOO_LONG,
+--      out). Codes: NOT_ALLOWED, INVALID_NUMBER, NOT_FOUND, BUSINESS_CLOSED, BUSINESS_NOT_AVAILABLE, REASON_REQUIRED, REASON_TOO_LONG,
 --      PHONE_ID_TOO_LONG, LABEL_TOO_LONG, ALREADY_ASSIGNED,
 --      NUMBER_MOVE_REQUIRED, NUMBER_IN_USE, PHONE_ROUTING_ID_IMMUTABLE, and the triggers' codes. Answer { id, business_id, e164, status, before, after }.
 --   2. Trigger zella_number_move_guard (before update of business_id on business_phone_numbers): a number changes
@@ -57,7 +58,7 @@ select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
 do $$
 declare s text; t text;
   owned constant jsonb := '{
-    "public.zella_admin_number_assign(uuid,uuid,text,text,text,uuid,text,text,text)": "d2187c806f8c79e51a662db5dbfdd860",
+    "public.zella_admin_number_assign(uuid,uuid,text,text,text,uuid,text,text,text)": "4a287ef28b95ca174d76eb210c353547",
     "public.zella_number_move_guard_trg()": "016602efff006100429ab9107e01f585",
     "public.zella_number_capacity_lock_trg()": "d5267540c849e1f78d448016242c401a"
   }';
@@ -194,6 +195,10 @@ begin
   select * into b from public.businesses where id = p_business for share;
   if b.id is null then raise exception 'NOT_FOUND'; end if;
   if b.cancelled_at is not null then raise exception 'BUSINESS_CLOSED'; end if;
+  -- a suspended business is refused as zella_register_phone_number refuses it (BUSINESS_NOT_AVAILABLE): its numbers are
+  -- never routed (zella_business_for_number), so a new or edited one would be an active number that answers nothing
+  -- (CodeAnt Major on #607). Read under the same FOR SHARE, so a suspension in flight is waited for, as a cancellation
+  if b.suspended_at is not null then raise exception 'BUSINESS_NOT_AVAILABLE'; end if;
   -- the same lock as zella_number_assign_guard and the order claim, for this number
   perform pg_advisory_xact_lock(hashtextextended('zella_number:' || v_e, 0));
   if p_number is not null then
