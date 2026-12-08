@@ -1076,11 +1076,15 @@ select count(*) from public.business_members m
 
 1. `sql/zella_admin_number_assign.sql`, after `sql/zella_number_moves.sql`, and after `sql/zella_phone_routing_identity.sql`
    (#263) and `sql/zella_released_number_moves.sql` (#266) once those are approved (owner decision, 6 Dec 2026, one
-   implementation per concern, `ARC-7`). This file refuses a direct write that changes a number's business; #263 also
-   refuses one made by the server key or a signed-in session outside a database function (so an approved move is only
-   finished by `zella_number_move_complete`), and keeps a number and its saved voice id from changing in place, which
+   implementation per concern, `ARC-7`). This file refuses a direct write that changes a number's business: only
+   `zella_number_move_complete` passes its guard (the move's row locked by the same transaction, the number moved
+   paused), so a direct update by the server key or by the database owner is refused, also after the move's hold. It
+   can't stop the database owner locking the move's row first or switching the trigger off. #263 also refuses a
+   business change made by the server key or a signed-in session outside a database function, and keeps a number and its saved voice id from changing in place, which
    this file's edit now follows too (`PHONE_ROUTING_ID_IMMUTABLE`); #266 records every release, so a number deleted and
-   inserted again for another business is refused. Approval needed (`NN-4`).
+   inserted again for another business is refused. The file also checks that `sql/zella_number_orders.sql`'s
+   `zella_number_assign_guard` (applied) is enabled and its version, as the assign relies on it for `NUMBER_RELEASE_OPEN`
+   (`VERSION_MISMATCH` otherwise). Approval needed (`NN-4`).
 2. Deploy `owner-provision-business` (`settings.ts` `number_assign` calls the function). Deployed before step 1, Assign a
    number answers that it needs the database update and changes nothing (it never falls back to a direct write).
 

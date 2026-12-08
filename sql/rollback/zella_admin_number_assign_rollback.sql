@@ -16,7 +16,7 @@ do $$
 declare s text;
   owned constant jsonb := '{
     "public.zella_admin_number_assign(uuid,uuid,text,text,text,uuid,text)": "65a8282745138735a9dc1140ce9764f2",
-    "public.zella_number_move_guard_trg()": "5032651f2f7c80bbdad8987d59cacc36",
+    "public.zella_number_move_guard_trg()": "016602efff006100429ab9107e01f585",
     "public.zella_number_capacity_lock_trg()": "d5267540c849e1f78d448016242c401a"
   }';
   trg constant jsonb := '{

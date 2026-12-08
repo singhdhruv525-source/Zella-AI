@@ -837,8 +837,14 @@ most often needed:
 - **D-81, emergencies with passing calls off (owner, 4 Dec 2026):** when a business has switched off "pass calls to a
   person", an emergency does not override it and no call is transferred. The AI tells the caller to call emergency services, records the emergency (`report_emergency`), and alerts the business at once with an **email from Zella Voice** and the **pop-up in the app and the CRM, never a text** (owner, 4 Dec 2026, changed later the same day). Only emergencies change: other urgent alerts keep today's behaviour, including texts from the Zella Voice platform number to staff who turned text alerts on. Built: the pop-up (`staff_notifications`, read every 20 seconds); built, not applied: the emergency alert email (`sql/zella_emergency_alert_email.sql`, #248, sent only while email is live, `ARC-8`); push to the phone is not built (D-40 open) (REQ-VOX-04b). The emergency alert email (owner, 4 Dec 2026) always goes to the business's owners and admins and cannot be turned off (other optional emails keep their settings). It says "Emergency reported on a call at <time, business time zone>" with a link to the call and no caller details. A basic form already exists (template N1 through `platform_emails`); the improved version is built, not applied (`sql/zella_emergency_alert_email.sql`, #248).
 - **Assigning a number is a database rule (#169 rebuild R4, built, not applied):** `zella_admin_number_assign` checks
-  the admin, adds or edits within the business and audits in one transaction; only an approved number move after its
-  hold changes a number's business (trigger `zella_number_move_guard`); a per-business lock stops two adds passing the
+  the admin, adds or edits within the business and audits in one transaction. A number changes business only as an
+  approved number move after its hold, finished by `zella_number_move_complete` (trigger `zella_number_move_guard`):
+  the guard asks for the move's row locked by the same transaction and the number moved paused, so a direct update is
+  refused, by the server key and by the database owner too, also after the hold (CodeAnt on #607, 8 Dec 2026: before,
+  a direct owner update after the hold moved the number without completing, pausing or auditing the move). Not
+  covered: the database owner locking the move's row first, or switching the trigger off (direct database access can
+  bypass any trigger). The file also needs `sql/zella_number_orders.sql`'s `zella_number_assign_guard` enabled and as
+  applied, which refuses a number with an open release order (`NUMBER_RELEASE_OPEN`). A per-business lock stops two adds passing the
   plan limit together (`sql/zella_admin_number_assign.sql`). The edge sends the reason whole (it used to cut it to
   300 characters, so an admin got success while the audit log kept words they never wrote); the database refuses a
   longer one, and the admin reads "The reason is longer than 300 characters. Shorten it and try again. Nothing was

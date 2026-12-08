@@ -5,72 +5,30 @@
 # read; applies, twice; the assign (wrong roles, signed in and signed out refused; bad number; unknown or cancelled
 # business; a new number added active and audited on its business; an edit in its own business; another business's
 # number refused as a number move, by id or by number; already assigned; the plan limit; an open release); the guard (a
-# direct move refused; an approved number move after its hold still completes); the per-business lock (a second add
+# direct move refused, by the server key and by the database owner, also after an approved move's hold; an approved
+# number move after its hold still completes through zella_number_move_complete); the assign guard of
+# sql/zella_number_orders.sql required, enabled and as applied; the per-business lock (a second add
 # waits for the first and then sees the limit); rollback exact and twice, keeping every row; drift refused.
 # Isolated server only (tests/lib/aiphone_fixtures.sh); never production (QA-1). Made up data only (SEC-4).
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}
-# Test databases (the name claim of tests/resend_lock_order/run.sh, #740): run-unique names by default, for the database
-# and the template build_live keeps (never the shared zlive); a database that already exists is refused, never rebuilt;
-# on exit this run drops only what it made, each checked by the OID recorded right after the build: the database, and
-# the template only when this run made it (a template passed in ZPG_TEMPLATE that already existed is used, never dropped).
+# Test databases: run-unique names by default, for the database and the template build_live keeps (never the shared
+# zlive), claimed for the whole run by tests/lib/name_claim.sh (#740; this suite's own copy of the claim is gone): a
+# database that already exists is refused; a name another run holds is refused, the template's whether or not it
+# exists; only what this run made is dropped, its OID checked and the drop done in one step; a template passed in
+# ZPG_TEMPLATE that already existed is used, never rebuilt or dropped.
 ZSFX="$$_$RANDOM"; DB=${DB:-zr169_numberassign_$ZSFX}
 export ZPG_TEMPLATE=${ZPG_TEMPLATE:-zr169_numberassign_tpl_$ZSFX}
-. "$REPO/tests/lib/isolated_guard.sh"
-for n in "$DB" "$ZPG_TEMPLATE"; do zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$n" || exit 1; done
-[ "$DB" != "$ZPG_TEMPLATE" ] || { echo "REFUSED: the database and the template must differ"; exit 1; }
-PQ=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1 -d postgres)
-# $1 a database name: prints its OID, or nothing when there is no such database; fails when the lookup itself failed
-dboid() { "${PQ[@]}" -c "select oid from pg_database where datname = '$1'"; }
-lookup() {   # $1 a name, $2 the variable to set: its OID or ''; a failed lookup refuses the run, nothing dropped or made
-  local o; o=$(dboid "$1") || { echo "REFUSED: could not check whether database $1 exists ($ZPG_HOST port $ZPG_PORT); nothing was dropped or made"; exit 1; }
-  printf -v "$2" '%s' "$o"; }
-# The names are claimed before they are checked, and held for the whole run: a session advisory lock per name, in one
-# psql session kept open beside this run. A second run with the same name refuses at once, so two runs can never both
-# pass the "doesn't exist" check below and then drop each other's database. Only an explicit "f" from the server means
-# another run holds a name; no answer is reported as that, with psql's own message.
-ZLKERR=$(mktemp)
-coproc ZLK { exec "${PQ[@]}" 2> "$ZLKERR"; }
-ZLK_PID=$ZLK_PID
-trap 'kill "$ZLK_PID" 2> /dev/null; rm -f "$ZLKERR"' EXIT   # until the full cleanup below
-zlock() {   # $1 a database name: 0 when this run now holds it; 1 when another run does; 2 when the server did not answer
-  local got=""
-  { echo "select pg_try_advisory_lock(hashtextextended('zella_test_db:' || '$1', 0));" >&"${ZLK[1]}"; } 2> /dev/null
-  read -r -t 10 got <&"${ZLK[0]}" 2> /dev/null
-  case "$got" in t) return 0;; f) return 1;; esac
-  echo "REFUSED: could not open the lock session to the test server ($ZPG_HOST port $ZPG_PORT)$(kill -0 "$ZLK_PID" 2> /dev/null || echo '; it has stopped'): $(head -3 "$ZLKERR")"
-  return 2; }
-claimed() { case $1 in 0) return 0;; 1) echo "REFUSED: another run is using the name $2 (set $3 to a new name)";; esac; exit 1; }
-zlock "$DB"; claimed $? "$DB" DB
-lookup "$DB" have; [ -z "$have" ] || { echo "REFUSED: database $DB already exists; this run uses only a database it makes (set DB to a new name)"; exit 1; }
-TPL_NEW=0
-lookup "$ZPG_TEMPLATE" have
-if [ -z "$have" ]; then
-  zlock "$ZPG_TEMPLATE"; claimed $? "$ZPG_TEMPLATE" ZPG_TEMPLATE
-  lookup "$ZPG_TEMPLATE" have; [ -z "$have" ] && TPL_NEW=1
-fi
-# the names this run holds: build_live refuses a name another run has claimed (#740), never these
-export ZELLA_NAME_CLAIMED="$DB$([ "$TPL_NEW" = 1 ] && echo " $ZPG_TEMPLATE")"
-OWN_OID=""; TPL_OID=""
-zdrop() {   # $1 a database this run made, $2 its OID as made ('' = not recorded: nothing is dropped)
-  local o; o=$(dboid "$1") || { echo "cleanup: $1 could not be checked; it is kept" >&2; return 0; }
-  [ -n "$o" ] || return 0
-  [ -n "$2" ] || { echo "cleanup: $1 has no recorded OID from this run; it is kept" >&2; return 0; }
-  if [ "$o" = "$2" ]; then
-    "${PQ[@]}" -c "comment on database \"$1\" is null" > /dev/null 2>&1   # unmark a template before it is dropped
-    "${PQ[@]}" -c "drop database \"$1\" with (force)" > /dev/null || echo "cleanup: could not drop $1" >&2
-  else echo "cleanup: $1 is not the database this run made (OID $o, made $2); it is kept" >&2; fi
-}
-cleanup() { zdrop "$DB" "$OWN_OID"; [ "$TPL_NEW" = 1 ] && zdrop "$ZPG_TEMPLATE" "$TPL_OID"
-  kill "$ZLK_PID" 2> /dev/null; rm -f "$ZLKERR"; return 0; }
-trap cleanup EXIT
-# called right after build_live made the database (and the template, when this run made it); a failed lookup records
-# nothing, so nothing is dropped, and the checks below then fail the run
-zella_after_build() { OWN_OID=$(dboid "$DB") || OWN_OID=""
-  if [ "$TPL_NEW" = 1 ]; then TPL_OID=$(dboid "$ZPG_TEMPLATE") || TPL_OID=""; fi; return 0; }
+. "$REPO/tests/lib/name_claim.sh"
+zclaim_init "$DB" "$ZPG_TEMPLATE"
+zella_after_build() { zclaim_record; }   # called by the fixtures right after build_live made the database
+zclaim_check   # the claim session still holds the names, right before the fixtures build
 . "$REPO/tests/lib/aiphone_fixtures.sh" zella_number_moves zella_phone_routing_identity zella_released_number_moves
-[ -n "$OWN_OID" ] || { echo "FAIL the database's OID was not recorded; $DB is kept"; exit 1; }
-[ "$TPL_NEW" = 0 ] || [ -n "$TPL_OID" ] || { echo "FAIL the template's OID was not recorded; $ZPG_TEMPLATE is kept (drop it by hand)"; exit 1; }
+[ -n "$ZCLAIM_DB_OID" ] || { echo "FAIL the database's OID was not recorded; $DB is kept"; exit 1; }
+loop_until() {   # SQL: loop until $1 holds, with no sleep (the snapshot cleared each time); up to 10 seconds
+  echo "do \$\$ declare t timestamptz := clock_timestamp() + interval '10 seconds'; begin loop perform pg_stat_clear_snapshot(); exit when $1;
+    if clock_timestamp() > t then raise exception 'RACE_TIMEOUT: $2'; end if; end loop; end \$\$"; }
+await() { q "$(loop_until "$1" "$2")" > /dev/null 2>&1; }   # 0 once the condition holds, 1 after 10 seconds without it
 F="$REPO/sql/zella_admin_number_assign.sql"; RB="$REPO/sql/rollback/zella_admin_number_assign_rollback.sql"
 SIG='zella_admin_number_assign(uuid,uuid,text,text,text,uuid,text)'
 mine() { q "select (to_regprocedure('public.$SIG') is not null)::text || '/' || (select count(*) from pg_trigger where tgrelid = 'public.business_phone_numbers'::regclass and tgname in ('zella_number_move_guard', 'zella_number_capacity_lock'))"; }
@@ -90,12 +48,20 @@ q "update public.business_phone_numbers set business_id = '$S' where id = '$NS'"
   && ok "refuses to run at repeatable read, changing nothing" || bad "isolation"
 # it needs #263's routing guard and #266's release record, enabled and exactly their versions (CodeAnt P2 on #607): those
 # refuse a direct server-key move and a delete and insert for another business, which this file's guard doesn't cover
-for t in zella_phone_routing_identity_guard zella_released_number_guard zella_released_number_record_all; do
+# and the open-release guard of sql/zella_number_orders.sql (zella_number_assign_guard), which the assign relies on for
+# NUMBER_RELEASE_OPEN (CodeAnt on #607, the file's line 62): disabled, or (below) another version, it is refused too
+for t in zella_phone_routing_identity_guard zella_released_number_guard zella_released_number_record_all zella_number_assign_guard; do
   q "alter table public.business_phone_numbers disable trigger $t" > /dev/null
   out=$("${P[@]}" -f "$F" 2>&1)
   q "alter table public.business_phone_numbers enable trigger $t" > /dev/null
   [[ "$out" == *VERSION_MISMATCH* ]] && [ "$(mine)" = "false/0" ] && ok "refuses while $t is disabled (VERSION_MISMATCH), nothing created" || bad "prerequisite $t: $out"
 done
+G0=$(q "select pg_get_functiondef('public.zella_number_assign_guard()'::regprocedure)")
+q "do \$\$ begin execute replace(pg_get_functiondef('public.zella_number_assign_guard()'::regprocedure), 'begin', 'begin  '); end \$\$" > /dev/null
+out=$("${P[@]}" -f "$F" 2>&1)
+printf '%s;\n' "$G0" | "${P[@]}" -f - > /dev/null
+[[ "$out" == *VERSION_MISMATCH* ]] && [ "$(mine)" = "false/0" ] && [ "$(q "select pg_get_functiondef('public.zella_number_assign_guard()'::regprocedure)")" = "$G0" ] \
+  && ok "refuses while zella_number_assign_guard is another version (VERSION_MISMATCH), nothing created" || bad "assign guard version: $(grep -m1 ERROR <<< "$out")"
 # a trigger of this file's name that is defined differently (or switched off) is refused, never dropped and replaced
 # (CodeAnt nitpick on #607): the file checks each trigger's definition first, as its rollback does
 q "create function public.zr607_other_trg() returns trigger language plpgsql as \$\$ begin return new; end \$\$" > /dev/null
@@ -229,11 +195,8 @@ echo "begin; update public.businesses set cancelled_at = now() where id = '$C'; 
 cgot=""; read -r -t 30 cgot <&"$CAN_OUT" || true
 ( PGAPPNAME=$AAPP srv "select public.zella_admin_number_assign('${U}3', '$C', '+15125550604', null, null, null, 'The business asked') ->> 'id'" > "$LA" 2>&1 ) & ax=$!
 waited=0
-for n in $(seq 200); do
-  [ "$(q "select count(*) from (select pg_stat_clear_snapshot()) s, pg_stat_activity a, pg_stat_activity c
-         where a.datname = current_database() and a.application_name = '$AAPP' and c.application_name = '$CAPP' and c.pid = any(pg_blocking_pids(a.pid))")" = 1 ] && { waited=1; break; }
-  sleep 0.05
-done
+await "exists (select 1 from pg_stat_activity a, pg_stat_activity c where a.datname = current_database() and a.application_name = '$AAPP'
+         and c.application_name = '$CAPP' and c.pid = any(pg_blocking_pids(a.pid)))" "the assign never waited for the cancellation" && waited=1
 echo "commit;" >&"$CAN_IN"; exec {CAN_IN}>&-; wait "$CAN_PID_" 2> /dev/null; wait "$ax"
 [ "$cgot" = held ] && [ "$waited" = 1 ] && [ "$(cat "$LA")" = BUSINESS_CLOSED ] \
   && [ "$(q "select count(*) from public.business_phone_numbers where e164 = '+15125550604'")" = 0 ] \
@@ -261,6 +224,17 @@ dm=$(srv "update public.business_phone_numbers set business_id = '$B' where id =
 [[ "$dm" == *MOVE_REQUIRED* ]] && [ "$(q "select business_id from public.business_phone_numbers where id = '$NS'")" = "$S" ] \
   && [ "$(q "select status from public.number_moves where id = '$MV'")" = approved ] \
   && ok "an approved move after its hold doesn't let the server key move the number directly; the move stays approved" || bad "direct move with an approved move: $dm"
+# nor the database owner (postgres, as in the SQL editor), whom #263 lets through (CodeAnt on #607, the file's line 132):
+# with the hold over, a direct update moved the number without pausing it or completing and auditing the move. Only
+# zella_number_move_complete, which locks the move in its own transaction and moves the number paused, passes; a direct
+# update is refused whether or not it pauses the number
+NS0=$(q "select business_id || '/' || status from public.business_phone_numbers where id = '$NS'")
+for set in "business_id = '$B'" "business_id = '$B', status = 'paused'"; do
+  dm=$(q "update public.business_phone_numbers set $set where id = '$NS'" 2>&1)
+  [[ "$dm" == *NUMBER_MOVE_REQUIRED* ]] && [ "$(q "select business_id || '/' || status from public.business_phone_numbers where id = '$NS'")" = "$NS0" ] && [ "${NS0%%/*}" = "$S" ] \
+    && [ "$(q "select status from public.number_moves where id = '$MV'")" = approved ] \
+    && ok "an approved move after its hold doesn't let the database owner move the number directly ($set); the move stays approved" || bad "direct owner move ($set): $dm"
+done
 [ "$(srv "select public.zella_number_move_complete('${U}1', '$MV') ->> 'status'")" = completed ] && [ "$(q "select business_id || '/' || status from public.business_phone_numbers where id = '$NS'")" = "$B/paused" ] \
   && ok "an approved number move after its hold still moves the number (paused at the new business)" || bad "move completes"
 [[ "$(q "update public.business_phone_numbers set business_id = '$S' where id = '$NS'" 2>&1)" == *NUMBER_MOVE_REQUIRED* ]] && ok "a completed move doesn't open the door for another direct move" || bad "after move"
@@ -278,18 +252,15 @@ q "with p as (insert into public.plans (name, slug, limits) values ('Test one mo
 # before it, so "any advisory lock held" could let the second add start before the first held A's lock, and the second
 # could then take A's lock first.
 RID="$$_$RANDOM"; XAPP="zr169_x_$RID"; YAPP="zr169_y_$RID"; LX=$(mktemp); LY=$(mktemp)
-trap 'rm -f "$LX" "$LY"; cleanup' EXIT
-loop_until() {   # SQL: loop until $1 holds; up to 10 seconds
-  echo "do \$\$ declare n integer := 0; begin loop perform pg_stat_clear_snapshot(); exit when $1;
-    n := n + 1; if n > 200 then raise exception 'RACE_TIMEOUT: $2'; end if; perform pg_sleep(0.05); end loop; end \$\$"; }
+zclaim_on_exit() { rm -f "$LX" "$LY"; }   # tests/lib/name_claim.sh owns the EXIT trap and runs this at exit
 # A's capacity lock, as pg_locks shows a bigint advisory lock: its high and low 32 bits, objsubid 1, in this database
 capa="l.locktype = 'advisory' and l.objsubid = 1 and l.database = (select oid from pg_database where datname = current_database())
     and l.classid = ((hashtextextended('zella_phone_capacity:' || '$A', 0) >> 32) & 4294967295)::oid
     and l.objid = (hashtextextended('zella_phone_capacity:' || '$A', 0) & 4294967295)::oid"
 ywaits="exists (select 1 from pg_locks l join pg_stat_activity a on a.pid = l.pid where a.datname = current_database() and a.application_name = '$YAPP' and not l.granted and $capa)"
-xholds() { local n=0; until [ "$(q "select count(*) from (select pg_stat_clear_snapshot()) s, pg_locks l join pg_stat_activity a on a.pid = l.pid
-    where a.datname = current_database() and a.application_name = '$XAPP' and l.granted and $capa")" -gt 0 ]; do
-    n=$((n + 1)); [ $n -gt 200 ] && { echo "RACE_TIMEOUT: the first add never held A's capacity lock"; return 1; }; sleep 0.05; done; }
+xholds() { await "exists (select 1 from pg_locks l join pg_stat_activity a on a.pid = l.pid
+    where a.datname = current_database() and a.application_name = '$XAPP' and l.granted and $capa)" "the first add never held the capacity lock of A" \
+    || { echo "RACE_TIMEOUT: the first add never held A's capacity lock"; return 1; }; }
 ( PGAPPNAME=$XAPP "${P[@]}" -c "begin" -c "insert into public.business_phone_numbers (business_id, e164, status) values ('$A', '+15125550610', 'active')" \
     -c "$(loop_until "$ywaits" "the second add never waited")" -c "commit" > "$LX" 2>&1; echo "rc $?" >> "$LX" ) & x=$!
 SECOND=""   # set even when the wait times out, so the check below counts a FAIL (set -u)

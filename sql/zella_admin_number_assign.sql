@@ -22,8 +22,11 @@
 --      PHONE_ID_TOO_LONG, LABEL_TOO_LONG, ALREADY_ASSIGNED,
 --      NUMBER_MOVE_REQUIRED, NUMBER_IN_USE, PHONE_ROUTING_ID_IMMUTABLE, and the triggers' codes. Answer { id, business_id, e164, status, before, after }.
 --   2. Trigger zella_number_move_guard (before update of business_id on business_phone_numbers): a number changes
---      business only as an approved number move whose hold has ended, from the business it is leaving to the one named
---      (zella_number_move_complete is that path); anything else is NUMBER_MOVE_REQUIRED, also with the server key.
+--      business only as an approved number move whose hold has ended, from the business it is leaving to the one named,
+--      finished by zella_number_move_complete: the move's row locked by the same transaction, and the number moved
+--      paused. Anything else is NUMBER_MOVE_REQUIRED, with the server key and for a direct update by the database owner
+--      too, also after the hold has ended. Not covered: the database owner locking the move's row first, or switching
+--      the trigger off (direct database access can bypass any trigger).
 --   3. Trigger zella_number_capacity_lock (before insert or update of status, business_id): an active number added,
 --      switched on or moved in first takes a lock on the receiving business until commit, so two changes at once can't
 --      both pass the plan limit (zella_phone_capacity_trg runs after it: trigger names sort in that order).
@@ -53,7 +56,7 @@ do $$
 declare s text; t text;
   owned constant jsonb := '{
     "public.zella_admin_number_assign(uuid,uuid,text,text,text,uuid,text)": "65a8282745138735a9dc1140ce9764f2",
-    "public.zella_number_move_guard_trg()": "5032651f2f7c80bbdad8987d59cacc36",
+    "public.zella_number_move_guard_trg()": "016602efff006100429ab9107e01f585",
     "public.zella_number_capacity_lock_trg()": "d5267540c849e1f78d448016242c401a"
   }';
 begin
@@ -64,24 +67,29 @@ begin
   -- #263 and #266, enabled and exactly their versions (owner decision 6 Dec 2026, ARC-7; CodeAnt P2 on #607): #263 refuses a
   -- business change by the server key or a signed-in session outside a database function, so an approved move is only
   -- finished by zella_number_move_complete; #266 records every release, so a delete and insert for another business is
-  -- refused. This file's guard covers neither, so it never runs without them.
+  -- refused. This file's guard covers neither, so it never runs without them. And the assign guard of
+  -- sql/zella_number_orders.sql (zella_number_assign_guard, applied), enabled and exactly its version: the assign relies
+  -- on it to refuse a number with an open release order (NUMBER_RELEASE_OPEN), so a missing, disabled or changed one
+  -- stops this file (CodeAnt on #607).
   for s, t in select * from jsonb_each_text('{
       "public.zella_phone_routing_identity_guard()": "c65bb7d1ee170217a6c6a45e946dcc06",
       "public.zella_released_number_record()": "8cae8b01a021f90f4c590c608384f9f0",
       "public.zella_released_number_guard()": "cd6e3cdc901f1cc704d376b08e24c759",
-      "public.zella_released_number_record_all()": "693a25c99e5ce702467f2ca4d4f3c8a1"}') loop
+      "public.zella_released_number_record_all()": "693a25c99e5ce702467f2ca4d4f3c8a1",
+      "public.zella_number_assign_guard()": "d7a31838b195ac243da4247adb4caca1"}') loop
     if to_regprocedure(s) is null or md5(pg_get_functiondef(to_regprocedure(s))) <> t then
-      raise exception 'VERSION_MISMATCH: apply sql/zella_phone_routing_identity.sql and sql/zella_released_number_moves.sql first (% must be their version)', s;
+      raise exception 'VERSION_MISMATCH: apply sql/zella_phone_routing_identity.sql and sql/zella_released_number_moves.sql first, and keep the assign guard of sql/zella_number_orders.sql as applied (% must be their version)', s;
     end if;
   end loop;
   for s, t in select * from jsonb_each_text('{
       "zella_phone_routing_identity_guard": "3538d8f46f5ea4b559fa3412d6cdbf7d",
       "zella_released_number_record": "b373e7b0b13c59af929671b83013111b",
       "zella_released_number_guard": "e1bf404269ea044f000a0c873dee4959",
-      "zella_released_number_record_all": "b220002d44716a044438ce26f09af230"}') loop
+      "zella_released_number_record_all": "b220002d44716a044438ce26f09af230",
+      "zella_number_assign_guard": "ff7ffb9dbcaed99b37ab3e8b054dc6b2"}') loop
     if not exists (select 1 from pg_trigger where tgrelid = 'public.business_phone_numbers'::regclass and tgname = s
                      and tgenabled = 'O' and md5(pg_get_triggerdef(oid)) = t) then
-      raise exception 'VERSION_MISMATCH: apply sql/zella_phone_routing_identity.sql and sql/zella_released_number_moves.sql first (the % trigger must be enabled and their version)', s;
+      raise exception 'VERSION_MISMATCH: apply sql/zella_phone_routing_identity.sql and sql/zella_released_number_moves.sql first, and keep the assign guard of sql/zella_number_orders.sql as applied (the % trigger must be enabled and their version)', s;
     end if;
   end loop;
   for s in select jsonb_object_keys(owned) loop
@@ -119,14 +127,21 @@ set local lock_timeout = '2s';
 create or replace trigger zella_number_capacity_lock before insert or update of status, business_id on public.business_phone_numbers
   for each row execute function public.zella_number_capacity_lock_trg();
 
--- A number changes business only as an approved number move whose hold has ended (zella_number_move_complete).
+-- A number changes business only as an approved number move whose hold has ended, finished by
+-- zella_number_move_complete: that function locks the move's row (FOR UPDATE) in its own transaction and then moves the
+-- number paused. The guard asks for both: the move's row locked by this very transaction (its xmax is this
+-- transaction's id) and the number paused. So a direct update, the database owner's too (#263 lets the owner through),
+-- is refused even once the hold has ended (CodeAnt on #607). What it can't stop: a session that first locks the move's
+-- row itself and then moves the number paused, or that switches the trigger off; only the owner's direct database
+-- access can do either, and the supported path stays zella_number_move_complete.
 create or replace function public.zella_number_move_guard_trg()
 returns trigger language plpgsql security definer set search_path = public as $$
 begin
   if new.business_id is not distinct from old.business_id then return new; end if;
-  if not exists (select 1 from public.number_moves m
+  if new.status is distinct from 'paused' or not exists (select 1 from public.number_moves m
                   where m.phone_number_id = new.id and m.status = 'approved' and m.hold_until <= now()
-                    and m.from_business = old.business_id and m.to_business = new.business_id) then
+                    and m.from_business = old.business_id and m.to_business = new.business_id
+                    and m.xmax = pg_current_xact_id()::xid) then
     raise exception 'NUMBER_MOVE_REQUIRED';
   end if;
   return new;
