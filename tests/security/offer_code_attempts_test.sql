@@ -93,9 +93,17 @@ select pg_temp.check(pg_temp.raises($q$select public.zella_offer_claim('0c000000
 select pg_temp.as_user('0c000000-0000-0000-0000-000000000004');
 select pg_temp.check(pg_temp.raises($q$select public.zella_offer_check_code('0c000000-0000-0000-0000-0000000000a1', 'OCA-SPRING')$q$, 'NOT_ALLOWED'),
                      'staff can''t preview (NOT_ALLOWED)');
+-- (business A's offer events counted first, as the database owner: the refused claim adds none, review on #261)
+reset role;
+select count(*) as oca_a_events from public.offer_events where business_id = '0c000000-0000-0000-0000-0000000000a1' \gset
+set local role authenticated;
 select pg_temp.as_user('0c000000-0000-0000-0000-000000000003');
 select pg_temp.check(pg_temp.raises($q$select public.zella_offer_claim('0c000000-0000-0000-0000-0000000000a1', null, 'OCA-SPRING', 'oca-key-x-2')$q$, 'OWNER_ONLY'),
                      'another business''s owner can''t claim for this one (OWNER_ONLY)');
+reset role;
+select pg_temp.check((select count(*) from public.offer_events where business_id = '0c000000-0000-0000-0000-0000000000a1') = :oca_a_events,
+                     'the refused claim by another business''s owner added no offer event for this business');
+set local role authenticated;
 
 -- 7. the window rolls: an hour later the business can try again
 reset role;

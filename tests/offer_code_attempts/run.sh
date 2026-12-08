@@ -14,26 +14,52 @@
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"; REPO="$(cd "$HERE/../.." && pwd)"
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}
-DB=${DB:-zoca_$$_$RANDOM}
+ZSFX="$$_$RANDOM"; DB=${DB:-zoca_$ZSFX}
+# the template build_live keeps: run-unique by default (never the shared zlive); one given in ZPG_TEMPLATE that already
+# existed is used, never dropped (review on #261)
+export ZPG_TEMPLATE=${ZPG_TEMPLATE:-zoca_tpl_$ZSFX}
 . "$REPO/tests/lib/isolated_guard.sh"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB" || exit 1
 P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1)
 MIG="$REPO/sql/zella_offer_code_attempts.sql"; RB="$REPO/sql/rollback/zella_offer_code_attempts_rollback.sql"
-# Test databases (handoff rule 8): a run-unique name; an existing database is refused (build_live would rebuild it); on
-# exit only the database this run made is dropped, checked by the OID it had right after it was made.
-[[ "$DB" =~ ^[a-z0-9_]+$ ]] || { echo "REFUSED: database name $DB (lower case letters, digits and _ only)"; exit 1; }
+# Test databases (handoff rule 8): run-unique names (the database and the template); an existing database is refused
+# (build_live would rebuild it); on exit only what this run made is dropped, each checked by the OID it had right after
+# it was made: the database, and the template only when this run made it (a template that already existed is kept).
+for n in "$DB" "$ZPG_TEMPLATE"; do
+  [[ "$n" =~ ^[a-z0-9_]+$ ]] || { echo "REFUSED: database name $n (lower case letters, digits and _ only)"; exit 1; }
+done
+[ "$DB" != "$ZPG_TEMPLATE" ] || { echo "REFUSED: the database and the template must differ"; exit 1; }
+zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$ZPG_TEMPLATE" || exit 1
 dboid() { "${P[@]}" -d postgres -c "select oid from pg_database where datname = '$1'"; }
+# The name is claimed before it is checked, and held for the whole run (CodeAnt on #687, the same gap here): a session
+# advisory lock per name, in one psql session kept open beside this run. A second run with the same name (or the same
+# new template) refuses at once, so two runs can never both pass the "doesn't exist" check and then rebuild, and so
+# drop, each other's database. The session, and with it the lock, ends when this run does.
+coproc ZLK { exec "${P[@]}" -d postgres 2> /dev/null; }
+ZLK_PID=$ZLK_PID
+zlock() {   # $1 a database name: t when this run now holds it, anything else when another run does
+  echo "select pg_try_advisory_lock(hashtextextended('zella_test_db:' || '$1', 0));" >&"${ZLK[1]}"
+  local got=""; read -r -t 10 got <&"${ZLK[0]}"; [ "$got" = t ]; }
+zlock "$DB" || { echo "REFUSED: another run is using the name $DB (set DB to a new name)"; exit 1; }
 [ -z "$(dboid "$DB")" ] || { echo "REFUSED: database $DB already exists; this run uses only a database it makes (set DB to a new name)"; exit 1; }
-OWN_OID=""
-cleanup() {
-  local o; o=$(dboid "$DB") || { echo "cleanup: $DB could not be checked; it is kept" >&2; return 0; }
+OWN_OID=""; TPL_OID=""; TPL_NEW=0
+if [ -z "$(dboid "$ZPG_TEMPLATE")" ]; then
+  zlock "$ZPG_TEMPLATE" || { echo "REFUSED: another run is making the template $ZPG_TEMPLATE (set ZPG_TEMPLATE to a new name)"; exit 1; }
+  [ -z "$(dboid "$ZPG_TEMPLATE")" ] && TPL_NEW=1
+fi
+zdrop() {   # $1 a database this run made, $2 its OID as made ('' = not recorded: nothing is dropped)
+  local o; o=$(dboid "$1") || { echo "cleanup: $1 could not be checked; it is kept" >&2; return 0; }
   [ -n "$o" ] || return 0
-  [ -n "$OWN_OID" ] || { echo "cleanup: $DB has no recorded OID from this run; it is kept" >&2; return 0; }
-  if [ "$o" = "$OWN_OID" ]; then "${P[@]}" -d postgres -c "drop database \"$DB\" with (force)" > /dev/null || echo "cleanup: could not drop $DB" >&2
-  else echo "cleanup: $DB is not the database this run made (OID $o, made $OWN_OID); it is kept" >&2; fi
+  [ -n "$2" ] || { echo "cleanup: $1 has no recorded OID from this run; it is kept" >&2; return 0; }
+  if [ "$o" = "$2" ]; then "${P[@]}" -d postgres -c "drop database \"$1\" with (force)" > /dev/null || echo "cleanup: could not drop $1" >&2
+  else echo "cleanup: $1 is not the database this run made (OID $o, made $2); it is kept" >&2; fi
 }
+cleanup() { zdrop "$DB" "$OWN_OID"; [ "$TPL_NEW" = 1 ] && zdrop "$ZPG_TEMPLATE" "$TPL_OID"; kill "$ZLK_PID" 2> /dev/null; return 0; }
 trap cleanup EXIT
-"$REPO/tests/lib/build_live.sh" "$DB" || { echo "FAIL build"; exit 1; }
-OWN_OID=$(dboid "$DB"); [ -n "$OWN_OID" ] || { echo "FAIL the database's OID was not recorded"; exit 1; }
+"$REPO/tests/lib/build_live.sh" "$DB"; brc=$?
+# recorded whether or not the build finished, so a build that stops part way leaves nothing of this run behind
+OWN_OID=$(dboid "$DB"); [ "$TPL_NEW" = 1 ] && TPL_OID=$(dboid "$ZPG_TEMPLATE")
+[ "$brc" = 0 ] || { echo "FAIL build"; exit 1; }
+[ -n "$OWN_OID" ] || { echo "FAIL the database's OID was not recorded"; exit 1; }
 fails=0; ok() { echo "PASS $*"; }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }
 q() { "${P[@]}" -d "$DB" -c "$1"; }
 FNS="'public.zella_offer_check_code(uuid,text)'::regprocedure, 'public.zella_offer_claim(uuid,uuid,text,text)'::regprocedure"
@@ -83,7 +109,7 @@ h=$(q "select string_agg(r, ',') from unnest(array['public', 'anon', 'authentica
 out=$(behavior); code=$?
 echo "$out" | grep -o 'PASS .*' | sed 's/^/  /'
 n=$(echo "$out" | grep -c '^PASS ')
-[ $code -eq 0 ] && [ "$n" = "19" ] && ok "after: behavior test passes ($n checks)" || { bad "after: behavior ($n checks)"; echo "$out" | grep -m2 -E 'ERROR|FAILED'; }
+[ $code -eq 0 ] && [ "$n" = "20" ] && ok "after: behavior test passes ($n checks)" || { bad "after: behavior ($n checks)"; echo "$out" | grep -m2 -E 'ERROR|FAILED'; }
 
 n=$(race); [ "$n" = "10|not_found|too_many_attempts|0|0" ] && ok "after: two previews at once record at most 10 rejections (the second waits and is refused)" || bad "after race: $n"
 
