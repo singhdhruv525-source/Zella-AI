@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+# Fixture: a psql that refuses one DROP DATABASE (any argument holding "drop database" and ZRR_TEST_FAILDROP), so a
+# cleanup that ignores a failed drop is seen. Everything else goes to the real psql (ZRR_TEST_REAL_PSQL).
+for a in "$@"; do
+  case "$a" in *"drop database"*) [[ "$a" == *"$ZRR_TEST_FAILDROP"* ]] && { echo "ERROR:  fixture shim refuses this drop" >&2; exit 1; };; esac
+done
+exec "$ZRR_TEST_REAL_PSQL" "$@"

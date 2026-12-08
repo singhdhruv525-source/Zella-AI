@@ -120,12 +120,27 @@ calendar, messaging status, navigation, no-show rebook, spam protection):
 n8n (done 2026-10-28, all unpublished): Follow-up Texts and Follow-up Emails send `cross_sell`; "Zella Voice - Review Replies"
 (`CrWVtn3AHmVYtPox`) created and tested with pinned data. **Replaced (D-87, D-90, 4 Dec 2026):** no shared Google login.
 Each business's own sign-in (`sql/zella_google_profile_sign_in.sql`): the worker gets that business's token for its claim
-only and exchanges it with the Custom Auth credential "Zella Google profile client" (client id and secret of the Google
+only and exchanges it with the Custom Auth credential "Zella Voice Google profile client" (client id and secret of the Google
 Cloud client the owner creates; select it on "Get fetch token" and "Get post token"). "Get Google reviews" and "Post
 reply on Google" carry no credential. A refused sign-in (`invalid_grant` at the token exchange, or a 401 from the
-Business Profile API itself) is reported with the sign-in the token is from, and the owner is asked to connect again. Remove the old Google OAuth2 credential from the live workflow when the source
+Business Profile API itself, also when the review is read again just before posting, where the reply's claim is given back) is
+reported with the sign-in the token is from, and the owner is asked to connect again. Remove the old Google OAuth2 credential from the live workflow when the source
 change is written back (`AUT-7`), and Zella Voice's Google account as manager from businesses' profiles once none need
-it. The Anthropic key stays on "Ask AI". Google's v4 review endpoints are untested against the real API.
+it. The Anthropic key stays on "Ask AI". Reviews are checked every hour: the owner decided new reviews are picked up when
+they arrive, through Google's Business Profile notifications (NEW_REVIEW, UPDATED_REVIEW pushed to Zella Voice); that is
+decided, not built (it needs Google Cloud set up, its own build; the handler calls `zella_review_fetch_now` and must find
+the business from the verified link's unique `(provider, location_id)`, never from anything in the payload), and the
+hourly check stays as the safety net. Each fetch starts from the newest reviews and pages back ("Reviews page" to "More
+reviews") only until it meets reviews already read, at most 4 pages of 50 (the backfill when a profile is first linked: the 200 most recently updated reviews, D-267; a
+regular fetch that stops early carries on at once; a review Google lists late with an older update time can be missed);
+2 locations a run, so the worst fetch branch is 190 s of the run's 300 s (the fetch branch only; a post cut off by the
+cap is never posted twice). Just before the final check the review is read again on Google ("Get review on Google"):
+one that already has a reply is not posted; a reply the owner makes in the few seconds before our post can still be
+posted over (Google has no conditional post). With Google's offset-style page tokens, a review deleted in the part already
+read during a sweep can shift one unread review past the token (read when next updated). A page is kept only for its own claim and only reviews that name its location. A key or token that
+can't be had is recorded for the reply as a failed attempt ("Record no key", "Record not sent"; failed after 5); a refused
+sign-in gives the claim back ("Release reply"). Google's v4 review endpoints, paging included, are untested against the
+real API.
 Tests: `tests/features/run.sh` (staging only, 69 checks).
 
 ## Event based dispatch (`sql/zella_event_dispatch.sql`). Built 26 Nov 2026, not applied; each step needs approval

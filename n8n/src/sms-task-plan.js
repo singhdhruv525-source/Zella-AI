@@ -2,26 +2,13 @@
 // Reactivation is marketing, so it needs the person's opt-in. The others follow up on something
 // the person asked for. Anything unknown is skipped with a visible reason, never dropped silently.
 const t = $json;
-const skip = (reason) => ({ json: { task_id: t.task_id, finish: { rpc: 'zella_skip_followup_task', body: { p_task_id: t.task_id, p_reason: reason } } } });
+// The work envelope from zella_claim_followup_texts_enveloped (F-06, TEN-13): every finish carries the business and
+// the claim token, added by the Finish follow-up node. No envelope: an empty one, so the database refuses the finish.
+const env = t.envelope && typeof t.envelope === 'object' ? { p_business_id: t.envelope.business_id ?? null, p_claim_token: t.envelope.claim_token ?? null } : {};
+const skip = (reason) => ({ json: { task_id: t.task_id, envelope: env, finish: { rpc: 'zella_skip_followup_task', body: { p_task_id: t.task_id, p_reason: reason } } } });
 
 const kinds = {
-  no_show_follow_up: { key: 'no_show_follow_up', purpose: 'transactional' },
-  post_appointment_follow_up: { key: 'post_appointment_follow_up', purpose: 'transactional' },
-  quote_follow_up: { key: 'quote_follow_up', purpose: 'transactional' },
-  lead_reactivation: { key: 'lead_reactivation', purpose: 'marketing' },
-  // "You might also need" (sql/zella_cross_sell.sql): marketing, so only to people who opted in.
-  cross_sell: { key: 'cross_sell', purpose: 'marketing' },
-  welcome_new_customer: { key: 'welcome_new_customer', purpose: 'transactional' },
-  feedback_request: { key: 'feedback_request', purpose: 'transactional' },
-  cancellation_confirmation: { key: 'cancellation_confirmation', purpose: 'transactional' },
-  record_status_update: { key: 'record_status_update', purpose: 'transactional' },
-  service_due: { key: 'service_due', purpose: 'transactional' },
-  no_response_follow_up: { key: 'no_response_follow_up', purpose: 'transactional' },
-  reschedule_confirmation: { key: 'reschedule_confirmation', purpose: 'transactional' },
-  booking_follow_up: { key: 'booking_follow_up', purpose: 'transactional' },
-  service_completed: { key: 'service_completed', purpose: 'transactional' },
-  lead_follow_up: { key: 'lead_follow_up', purpose: 'transactional' },
-  lead_final_follow_up: { key: 'lead_final_follow_up', purpose: 'transactional' },
+__FOLLOWUP_KINDS__
   // Replies to a customer's own text (C, R, HELP). The database queues these when the text arrives.
   reply_confirmed: { key: 'reply_confirmed', purpose: 'transactional' },
   reply_reschedule: { key: 'reply_reschedule', purpose: 'transactional' },
@@ -63,6 +50,7 @@ if (t.kind === 'waitlist_offer') {
 return {
   json: {
     task_id: t.task_id,
+    envelope: env,
     business_id: t.business.id,
     customer_id: t.customer.id,
     template_key: k.key,

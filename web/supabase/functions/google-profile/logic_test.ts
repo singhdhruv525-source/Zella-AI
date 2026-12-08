@@ -3,7 +3,7 @@
 import { assert, assertEquals, assertNotEquals } from "jsr:@std/assert@1";
 import {
   accountsUrl, allowedGoogleUrl, authorizeUrl, BUSINESS_SCOPE, dbError, googleIdentity, hasBusinessScope, locationsUrl, parseAccounts,
-  parseLocations, pkceChallenge, pkceVerifier, signProfileState, STATE_SECONDS, tokenForm, verifyProfileState,
+  MAX_STATE_LENGTH, parseLocations, pkceChallenge, pkceVerifier, signProfileState, STATE_SECONDS, tokenForm, verifyProfileState,
 } from "./logic.ts";
 
 const SECRET = "local-link-secret-test-only-0123456789abcdef";
@@ -54,12 +54,29 @@ Deno.test("the granted scope must include the Business Profile scope", () => {
   assert(!hasBusinessScope(undefined));
 });
 Deno.test("the Google account id and email from the ID token", () => {
-  const tok = (c: unknown) => `h.${enc(c)}.s`;
-  assertEquals(googleIdentity(tok({ sub: "1234567890", email: "owner@example.com" })), { subject: "1234567890", email: "owner@example.com" });
-  assertEquals(googleIdentity(tok({ sub: "1234567890" })), { subject: "1234567890", email: null });
-  assertEquals(googleIdentity(tok({ email: "owner@example.com" })), null);
-  assertEquals(googleIdentity(tok({ sub: "bad sub with spaces" })), null);
-  assertEquals(googleIdentity("not a token"), null);
+  const tok = (c: object) => `h.${enc({ iss: "https://accounts.google.com", aud: "gp-client", ...c })}.s`;
+  assertEquals(googleIdentity(tok({ sub: "1234567890", email: "owner@example.com" }), "gp-client"), { subject: "1234567890", email: "owner@example.com" });
+  assertEquals(googleIdentity(tok({ sub: "1234567890" }), "gp-client"), { subject: "1234567890", email: null });
+  assertEquals(googleIdentity(tok({ email: "owner@example.com" }), "gp-client"), { error: "no_google_account" });
+  assertEquals(googleIdentity(tok({ sub: "bad sub with spaces" }), "gp-client"), { error: "no_google_account" });
+  assertEquals(googleIdentity("not a token", "gp-client"), { error: "no_google_account" });
+});
+// the ID token must be for Zella Voice's own client, from Google (coordinator hardening of #268): its aud is the client
+// id and its iss Google's sign-in, either spelling Google uses; anything else is refused with a short name
+Deno.test("the ID token must name Zella Voice's client (aud) and Google (iss)", () => {
+  const tok = (c: object) => `h.${enc({ sub: "1234567890", ...c })}.s`;
+  for (const iss of ["accounts.google.com", "https://accounts.google.com"]) {
+    assertEquals(googleIdentity(tok({ iss, aud: "gp-client" }), "gp-client"), { subject: "1234567890", email: null }, iss);
+  }
+  assertEquals(googleIdentity(tok({ iss: "accounts.google.com", aud: ["gp-client"] }), "gp-client"), { subject: "1234567890", email: null });
+  for (const aud of ["other-client", "", undefined, ["gp-client", "other-client"], ["other-client"], 1, "gp-client "]) {
+    assertEquals(googleIdentity(tok({ iss: "accounts.google.com", aud }), "gp-client"), { error: "wrong_audience" }, JSON.stringify(aud));
+  }
+  for (const iss of ["https://evil.example.com", "accounts.google.com.evil", "http://accounts.google.com", "", undefined]) {
+    assertEquals(googleIdentity(tok({ iss, aud: "gp-client" }), "gp-client"), { error: "wrong_issuer" }, String(iss));
+  }
+  // with no client id configured nothing matches
+  assertEquals(googleIdentity(tok({ iss: "accounts.google.com", aud: "" }), ""), { error: "wrong_audience" });
 });
 Deno.test("only Google's sign-in and Business Profile read addresses are allowed (D-90.4)", () => {
   assert(allowedGoogleUrl(accountsUrl()));
@@ -106,4 +123,18 @@ Deno.test("database refusals become short names; anything else is try_again", ()
   assertEquals(dbError({ message: "BUSINESS_NOT_ACTIVE" }), "business_not_active");
   assertEquals(dbError({ message: "relation \"x\" does not exist" }), "try_again");
   assertEquals(dbError(null), "try_again");
+});
+
+Deno.test("state: one over the size limit is refused before its signature is computed, even when correctly signed", async () => {
+  // a correctly signed state padded with an extra field: its size alone refuses it (CodeAnt nitpick on #268)
+  const body = enc({ k: "gprofile", b: B, u: U, n: N, exp: 2000, pad: "x".repeat(4000) });
+  const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(SECRET), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  const sig = btoa(String.fromCharCode(...new Uint8Array(await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(body)))))
+    .replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  const real = crypto.subtle.sign; let signs = 0;
+  crypto.subtle.sign = ((...a: Parameters<typeof real>) => { signs++; return real.apply(crypto.subtle, a); }) as typeof real;
+  try { assertEquals(await verifyProfileState(SECRET, `${body}.${sig}`, 1000), null); } finally { crypto.subtle.sign = real; }
+  assertEquals(signs, 0);
+  // an ordinary state is well under the limit
+  assert((await signProfileState(SECRET, { b: B, u: U, n: "n".repeat(64) }, 1e10)).length <= MAX_STATE_LENGTH);
 });

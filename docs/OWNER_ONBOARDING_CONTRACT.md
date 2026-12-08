@@ -68,7 +68,7 @@ current one is `current`, later ones are `locked`. Completing a step that is alr
 | `business` | name, legal name, industry, phone, email, website, address, time zone, description |
 | `hours_services` | opening hours, services, whether bookings are taken |
 | `team` | team members (name, title, email, phone) |
-| `receptionist_phone` | receptionist name, greeting, language, voice, where calls are transferred, fallback number, phone setup and numbers |
+| `receptionist_phone` | receptionist name, greeting, language (to retire, D-253: language follows the customer, D-251), voice, where calls are transferred, fallback number, phone setup and numbers |
 
 Section `status`: `to_review` (not answered yet), `looks_right`, `change_requested` (the owner sent a note; waiting for
 Zella Voice), `updated` (the details changed after the owner said Looks right, or Zella Voice marked the change done:
@@ -218,6 +218,7 @@ Read only. The whole journey for one business, with what every screen needs. Err
 ```
 
 Notes:
+- The `language` and `languages` fields above are to retire (D-253): language follows the customer (D-251).
 - The `plan.current` example shows the built per-business plan (tier `base`). After `sql/zella_pricing_v11.sql` the tier
   is `core`, `nova`, `apex` or `custom` with the price list's values (owner, 4 Dec 2026; `docs/ARCHITECTURE.md` §17.0),
   and `trial_enabled` is on only when an approver turned a trial on (D-79).

@@ -87,3 +87,143 @@ Deno.test("documents queue: an optional business filter narrows the list and the
     assertEquals(out.totals.pending_review, 1);
   }
 });
+
+// Industry records editor saves (CodeRabbit PRs #225 and #250; PRV-3): a private field stays private, and a save based
+// on a copy someone else changed meanwhile is refused instead of overwriting it.
+Deno.test("industry record type saves keep private fields private and refuse a save over someone else's change", async () => {
+  const type = (key: string, fields: unknown[]) => ({ key, singular: "Item", plural: "Items", fields, statuses: [{ key: "open", label: "Open" }] });
+  const field = (key: string, flags = {}) => ({ key, label: "Detail", type: "text", ...flags });
+  const stamp = "2026-11-01T00:00:00.123456+00:00";
+  const stored = [type("items", [field("one", { sensitive: true }), field("two", { sensitive: true }), field("plain")])];
+  const run = async (mode: string, types: unknown[], extra: Record<string, unknown> = {}) => {
+    const copy = mode.includes("copy");
+    const row = { key: copy ? "other" : "test", match: copy ? [] : ["test"], config: { types: stored }, updated_at: stamp };
+    const writes: { config: { types: { fields: unknown[] }[] }; updated_at?: string }[] = [];
+    const filters: unknown[][] = [];
+    const copies: { p_key: string; p_match: string[]; p_general_updated_at: string | null }[] = [];
+    const admin = {
+      from: (table: string) => ({
+        select: () => ({
+          eq: () => ({ maybeSingle: async () => ({ data: { id: "industry", name: "Test", slug: "test" }, error: null }) }),
+          order: async () => ({ data: [row], error: null }),
+          like: async () => ({ data: mode === "copy, someone else made it" ? [{ key: "test", match: ["test"] }] : [], error: null }),
+          then: (resolve: (v: unknown) => unknown) => resolve({ data: table === "industries" ? [] : [row], error: null }),
+        }),
+        update: (values: typeof writes[number]) => {
+          const q = {
+            eq: (...a: unknown[]) => (filters.push(a), q),
+            select: async () => {
+              if (mode === "update, someone else saved") return { data: [], error: null };
+              if (mode === "update, database refuses") return { data: null, error: { message: "PRIVATE_FIELD_STAYS_PRIVATE" } };
+              writes.push(values); return { data: [{ key: row.key }], error: null };
+            },
+          };
+          return q;
+        },
+        // a first copy is never a plain insert: it goes through zella_industry_preset_copy (CodeAnt, PR #264)
+        insert: () => { throw new Error("a first copy must use zella_industry_preset_copy"); },
+      }),
+      rpc: async (fn: string, args: { p_key: string; p_match: string[]; p_config: typeof writes[number]["config"]; p_general_updated_at: string | null }) => {
+        if (fn !== "zella_industry_preset_copy") throw new Error(`unexpected rpc ${fn}`);
+        copies.push(args);
+        // two first saves at once picked the same free key: the second hits the primary key
+        if (mode === "copy, same key at once") return { data: null, error: { code: "23505", message: "duplicate key value violates unique constraint" } };
+        // the general set was saved between this save's read and its copy: the database says so under its lock
+        if (mode === "copy, general saved at once" || args.p_general_updated_at !== row.updated_at) return { data: "GENERAL_CHANGED", error: null };
+        writes.push({ config: args.p_config }); return { data: "ok", error: null };
+      },
+    } as unknown as SupabaseClient;
+    const handlers = platformHandlers(admin, { industryId: "industry", types, ...extra }, kit).handlers;
+    return { call: handlers.industry_records_save, get: handlers.industry_records_get, writes, filters, copies };
+  };
+  // the editor sends the flag it has; an older editor sends none: either way the stored private fields stay private,
+  // and a new private field is kept
+  const sent = [type("items", [field("one"), field("two", { sensitive: false }), field("plain"), field("three", { sensitive: true })]),
+    type("other_items", [field("one")])];
+  const expected = [
+    ["one", "two"].map((k) => field(k, { sensitive: true })).concat([field("plain"), field("three", { sensitive: true })]),
+    [field("one")],
+  ];
+  for (const mode of ["update", "copy"]) {
+    const { call, writes, filters } = await run(mode, sent);
+    assertEquals((await call() as { created: boolean }).created, mode === "copy");
+    assertEquals(writes.length, 1);
+    assertEquals(writes[0].config.types.map((t) => t.fields), expected);
+    if (mode === "update") {
+      // written only over the copy this save read, with a newer time
+      assertEquals(filters, [["key", "test"], ["updated_at", stamp]]);
+      assertEquals(Date.parse(writes[0].updated_at!) > Date.parse(stamp), true);
+    }
+  }
+  // a flag that isn't true or false is refused before anything is written
+  {
+    const { call, writes } = await run("update", [type("items", [field("one", { sensitive: "yes" })])]);
+    assertEquals((await assertRejects(call, InputError)).status, 400);
+    assertEquals(writes, []);
+  }
+  // someone else saved in between, or made the industry's own set first, or the database refused: 409, nothing written
+  for (const mode of ["update, someone else saved", "copy, someone else made it", "update, database refuses"]) {
+    const { call, writes } = await run(mode, sent);
+    assertEquals((await assertRejects(call, InputError)).status, 409);
+    assertEquals(writes, []);
+  }
+  // the first copy is checked and written in one step by the database, against the general set's version this save
+  // read (or the one the editor loaded): a save of the general set in between is the same 409 (CodeAnt, PR #264)
+  {
+    const { call, copies } = await run("copy", sent);
+    await call();
+    assertEquals(copies.map((c) => [c.p_key, c.p_match, c.p_general_updated_at]), [["test", ["test"], stamp]]);
+  }
+  {
+    const { call, writes } = await run("copy, general saved at once", sent);
+    assertEquals((await assertRejects(call, InputError)).status, 409);
+    assertEquals(writes, []);
+  }
+  // two first saves at once that pick the same key: the second is the same 409, never a 500 (CodeAnt, PR #264)
+  {
+    const { call, writes } = await run("copy, same key at once", sent);
+    assertEquals((await assertRejects(call, InputError)).status, 409);
+    assertEquals(writes, []);
+  }
+  // the editor sends the version it loaded: a page loaded before someone else's save is refused even though this save
+  // reads the newer row, and a page that loaded the general set is refused once the industry has its own set
+  // (CodeAnt, PR #264)
+  for (const [mode, updatedAt] of [["update", "2026-10-01T00:00:00+00:00"], ["update", null], ["copy", stamp]] as const) {
+    const { call, writes } = await run(mode, sent, { updatedAt });
+    assertEquals((await assertRejects(call, InputError)).status, 409, `${mode} ${updatedAt}`);
+    assertEquals(writes, []);
+  }
+  for (const [mode, updatedAt] of [["update", stamp], ["copy", null]] as const) {
+    const { call, writes } = await run(mode, sent, { updatedAt });
+    await call();
+    assertEquals(writes.length, 1, `${mode} ${updatedAt}`);
+  }
+  // a version that isn't a time or null is refused before anything is written
+  {
+    const { call, writes } = await run("update", sent, { updatedAt: 5 });
+    assertEquals((await assertRejects(call, InputError)).status, 400);
+    assertEquals(writes, []);
+  }
+  // an industry on the general set: the editor also sends the general set's version, so a page loaded before someone
+  // changed the general set never copies the old types into the industry's own set (CodeAnt, PR #264)
+  {
+    const { call, writes } = await run("copy", sent, { updatedAt: null, generalUpdatedAt: "2026-10-01T00:00:00+00:00" });
+    assertEquals((await assertRejects(call, InputError)).status, 409);
+    assertEquals(writes, []);
+  }
+  {
+    const { call, writes } = await run("copy", sent, { updatedAt: null, generalUpdatedAt: stamp });
+    await call();
+    assertEquals(writes.length, 1);
+  }
+  {
+    const { call, writes } = await run("copy", sent, { updatedAt: null, generalUpdatedAt: "soon" });
+    assertEquals((await assertRejects(call, InputError)).status, 400);
+    assertEquals(writes, []);
+  }
+  // the editor gets that version from industry_records_get: the general set's time while the industry uses it, else null
+  for (const mode of ["copy", "update"]) {
+    const { get } = await run(mode, sent);
+    assertEquals((await get() as { generalUpdatedAt: string | null }).generalUpdatedAt, mode === "copy" ? stamp : null, mode);
+  }
+});

@@ -29,9 +29,17 @@
 -- zella_claim_callbacks, zella_claim_followup_calls) get one added check each; nothing else in them changes. Each is
 -- archived first (zella_function_archive) and must be production's version (md5 read from the isolated copy of
 -- production on 2 Dec 2026) or already this file's, otherwise VERSION_MISMATCH. No switch changes when this file runs.
+-- zella_prepare_sms may also be #727's (sql/zella_sms_stop_line.sql, which deploys first, owner decision D-258,
+-- 7 Dec 2026): exact pairs, production's 8d7704f5 becomes d4d29b8c and #727's a5e0c67e becomes 4724dbb5, which is
+-- exactly what #727 makes of this file's version, so both orders end in the same function; each result is checked
+-- after the edit. #727's rollback refuses while this file sits on top (roll this one back first).
 -- Needs sql/zella_admin_access_safety.sql (zella_actor_is_approver). Verify: tests/live_switches/run.sh.
 -- Rollback: sql/rollback/zella_live_switches_rollback.sql. Safe to run twice.
 begin;
+-- platform_settings is read on the voice path (zella_vapi_authenticate, zella_assistant_for_call, zella_call_config):
+-- every lock below waits at most 5 seconds; when the table is busy the file fails, changing nothing, and is run again
+-- when quiet (SCL-4, REL-3; the backend review of #730, as sql/zella_sms_stop_line.sql does)
+set local lock_timeout = '5s';
 
 do $$
 declare
@@ -132,8 +140,8 @@ begin
   end if;
   return new;
 end $$;
-drop trigger if exists zella_live_switch_guard on public.platform_settings;
-create trigger zella_live_switch_guard before insert or update or delete on public.platform_settings
+-- replaced in place (SHARE ROW EXCLUSIVE: readers of platform_settings never wait), never dropped and made again
+create or replace trigger zella_live_switch_guard before insert or update or delete on public.platform_settings
   for each row execute function public.zella_live_switch_guard();
 
 -- one lock per switch (or per business's full service), taken before anything about it is read: switching off,
@@ -304,29 +312,32 @@ end $$;
 
 -- 2: the message only check in five existing functions (one added check each)
 do $$
-declare f record; d text; n integer;
+declare f record; d text; n integer; i integer;
 begin
   for f in select * from (values
-      ('public.zella_setup_disabled_tools(uuid)', '6db5d471c7e40da81df91ba87cbc1996', 'df490dd97f8bd4259f861f43e55602ff',
+      ('public.zella_setup_disabled_tools(uuid)', array['6db5d471c7e40da81df91ba87cbc1996'], array['df490dd97f8bd4259f861f43e55602ff'],
        $a$    union all select 'cancel_appointment' where r.j ->> 'can_cancel' = 'false') x;$a$,
        $b$    union all select 'cancel_appointment' where r.j ->> 'can_cancel' = 'false'
     union select m from (values ('check_availability'), ('book_appointment'), ('reschedule_appointment'), ('cancel_appointment'), ('update_caller'), ('request_follow_up')) v(m)
      where public.zella_message_only(p_business_id)) x;   /* zella_live_switches: message only */$b$),
-      ('public.zella_prepare_sms(uuid,uuid,text,jsonb,text)', '8d7704f5f3400e7242fe00caede48b90', 'd4d29b8c4ae326b01873024e20180de1',
+      -- production's, or #727's (sql/zella_sms_stop_line.sql on production's, a5e0c67e; owner decision D-258): the same one
+      -- check added to either, so the result on #727's is exactly #727's on this file's (4724dbb5), whichever came first
+      ('public.zella_prepare_sms(uuid,uuid,text,jsonb,text)', array['8d7704f5f3400e7242fe00caede48b90', 'a5e0c67e3eb9bcaa1ad88f13380860f0'],
+       array['d4d29b8c4ae326b01873024e20180de1', '4724dbb5adca331d7074fdfdd2b59f17'],
        $a$  if not (public.zella_message_gate(p_business_id, 'sms', p_template_key) ->> 'allow')::boolean then$a$,
        $b$  if public.zella_message_only(p_business_id) then return jsonb_build_object('allowed', false, 'reason', 'message_only', 'live', v_live); end if;   /* zella_live_switches */
   if not (public.zella_message_gate(p_business_id, 'sms', p_template_key) ->> 'allow')::boolean then$b$),
-      ('public.zella_prepare_email(uuid,uuid,text,jsonb,text)', '4e6e89a857b1e3ce073808b3dc4cab32', '7e84a439c90b9ef1733638854c756d6f',
+      ('public.zella_prepare_email(uuid,uuid,text,jsonb,text)', array['4e6e89a857b1e3ce073808b3dc4cab32'], array['7e84a439c90b9ef1733638854c756d6f'],
        $a$  if not (public.zella_message_gate(p_business_id, 'email', p_template_key) ->> 'allow')::boolean then$a$,
        $b$  if public.zella_message_only(p_business_id) then return jsonb_build_object('allowed', false, 'reason', 'message_only', 'live', v_live); end if;   /* zella_live_switches */
   if not (public.zella_message_gate(p_business_id, 'email', p_template_key) ->> 'allow')::boolean then$b$),
-      ('public.zella_claim_callbacks(integer)', 'f461b104451734eb97ab673d9dcce9e0', '0852ba59a692af5bcaf267f21e2655ed',
+      ('public.zella_claim_callbacks(integer)', array['f461b104451734eb97ab673d9dcce9e0'], array['0852ba59a692af5bcaf267f21e2655ed'],
        $a$    v_next := public.zella_next_call_time(now(), v_biz.tz);$a$,
        $b$    if public.zella_message_only(v_cb.business_id) then   /* zella_live_switches: a person calls back (after do not call) */
       update public.callbacks set status = 'needs_review', outcome = 'message_only', updated_at = now() where id = v_cb.id; continue;
     end if;
     v_next := public.zella_next_call_time(now(), v_biz.tz);$b$),
-      ('public.zella_claim_followup_calls(integer,text[])', 'd9c7b21d02cc49765aadeea1a54a2a4d', '7fb3dfcf27bb757119632a36cc8a5a4e',
+      ('public.zella_claim_followup_calls(integer,text[])', array['d9c7b21d02cc49765aadeea1a54a2a4d'], array['7fb3dfcf27bb757119632a36cc8a5a4e'],
        $a$    if v_cust.id is null or not public.zella_can_contact(v_task.business_id, v_task.customer_id, 'call', v_purpose)$a$,
        $b$    if public.zella_message_only(v_task.business_id) then   /* zella_live_switches */
       update public.followup_tasks set status = 'skipped', outcome = 'message_only', completed_at = now(), updated_at = now() where id = v_task.id;
@@ -336,13 +347,20 @@ begin
     ) x(sig, md5_before, md5_after, anchor, replacement) loop
     if to_regprocedure(f.sig) is null then raise exception 'VERSION_MISMATCH: % is missing', f.sig; end if;
     d := pg_get_functiondef(f.sig::regprocedure);
-    if md5(d) = f.md5_after then continue; end if;   -- already this file's version
-    if md5(d) <> f.md5_before then raise exception 'VERSION_MISMATCH: % is not the version this file was written for', f.sig; end if;
+    if md5(d) = any (f.md5_after) then continue; end if;   -- already this file's version
+    i := array_position(f.md5_before, md5(d));   -- exact pairs: the n-th version accepted becomes the n-th result
+    if i is null then raise exception 'VERSION_MISMATCH: % is not the version this file was written for', f.sig; end if;
     n := (length(d) - length(replace(d, f.anchor, ''))) / length(f.anchor);
     if n <> 1 then raise exception 'VERSION_MISMATCH: % has its anchor % times, expected once', f.sig, n; end if;
+    if exists (select 1 from public.zella_function_archive a where a.migration = 'zella_live_switches' and a.signature = f.sig and a.definition_md5 <> md5(d)) then
+      raise exception 'VERSION_MISMATCH: zella_function_archive holds another version of % for this file; nothing changed', f.sig;
+    end if;
     insert into public.zella_function_archive (migration, signature, definition, definition_md5)
     values ('zella_live_switches', f.sig, d, md5(d)) on conflict (migration, signature) do nothing;
     execute replace(d, f.anchor, f.replacement);
+    if md5(pg_get_functiondef(f.sig::regprocedure)) <> f.md5_after[i] then
+      raise exception 'VERSION_MISMATCH: % did not become this file''s version; nothing changed', f.sig;
+    end if;
   end loop;
 end $$;
 

@@ -22,6 +22,9 @@ export const GOOGLE = {
   info: "https://mybusinessbusinessinformation.googleapis.com/v1",
 } as const;
 export const MAX_ACCOUNTS = 10, MAX_LOCATIONS = 100;
+// at most this many list requests to Google per sign-in, accounts and locations together (CodeAnt P2 on #268): pages with
+// a next token but nothing usable can never make the function call Google without end
+export const MAX_PAGES = 30;
 
 const enc = new TextEncoder();
 const b64url = (b: Uint8Array) => btoa(String.fromCharCode(...b)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
@@ -35,12 +38,19 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 // k: "gprofile" marks this kind of sign-in, so a calendar or mailbox state can never finish it, nor the other way round
 export type ProfileState = { k: "gprofile"; b: string; u: string; n: string; exp: number };
+// a state this function signs is under 350 characters; a longer one is refused before its signature is computed (CodeAnt
+// nitpick on #268)
+export const MAX_STATE_LENGTH = 512;
+// now: when the sign-in started, read BEFORE the database's state is issued (index.ts), so exp, rounded down, is never
+// later than the database's expiry, which is counted from the issue (CodeAnt on #268)
 export async function signProfileState(secret: string, s: { b: string; u: string; n: string }, now = Date.now() / 1000): Promise<string> {
   const body = b64url(enc.encode(JSON.stringify({ k: "gprofile", b: s.b, u: s.u, n: s.n, exp: Math.floor(now) + STATE_SECONDS })));
   return `${body}.${await hmac(secret, body)}`;
 }
 export async function verifyProfileState(secret: string, token: string, now = Date.now() / 1000): Promise<ProfileState | null> {
-  const [body, sig, extra] = String(token ?? "").split(".");
+  const t = String(token ?? "");
+  if (t.length > MAX_STATE_LENGTH) return null;
+  const [body, sig, extra] = t.split(".");
   if (!body || !sig || extra !== undefined || !same(sig, await hmac(secret, body))) return null;
   try {
     const s = JSON.parse(new TextDecoder().decode(fromB64url(body)));
@@ -72,22 +82,42 @@ export function hasBusinessScope(scope: unknown): boolean {
 
 // Google's account id ("sub") and email from the ID token the token endpoint returned over TLS (OpenID Connect: a token
 // received directly from the provider's token endpoint needs no signature check)
-export function googleIdentity(idToken: unknown): { subject: string; email: string | null } | null {
-  if (typeof idToken !== "string" || idToken.length > 16_000) return null;
-  try {
-    const c = JSON.parse(new TextDecoder().decode(fromB64url(idToken.split(".")[1] ?? "")));
-    if (!c || typeof c.sub !== "string" || !/^[A-Za-z0-9_.-]{1,255}$/.test(c.sub)) return null;
-    const email = typeof c.email === "string" && /^[^@\s]{1,200}@[^@\s]{1,118}$/.test(c.email) ? c.email : null;
-    return { subject: c.sub, email };
-  } catch { return null; }
+// The ID token comes straight from Google's token endpoint over TLS, in answer to this function's own code exchange, so
+// its signature is not checked here; its claims still must say it is Google's (iss, either spelling Google uses) and
+// for Zella Voice's own client (aud, the client id; a list only when it names that client alone). Anything else is
+// refused with a short name, before anything is saved (coordinator hardening of #268).
+const GOOGLE_ISSUERS = ["accounts.google.com", "https://accounts.google.com"];
+export function googleIdentity(idToken: unknown, clientId: string): { subject: string; email: string | null } | { error: string } {
+  const none = { error: "no_google_account" };
+  if (typeof idToken !== "string" || idToken.length > 16_000) return none;
+  let c: Record<string, unknown>;
+  try { c = JSON.parse(new TextDecoder().decode(fromB64url(idToken.split(".")[1] ?? ""))); } catch { return none; }
+  if (!c || typeof c !== "object") return none;
+  const aud = Array.isArray(c.aud) && c.aud.length === 1 ? c.aud[0] : c.aud;
+  if (typeof clientId !== "string" || !clientId || typeof aud !== "string" || aud !== clientId) return { error: "wrong_audience" };
+  if (typeof c.iss !== "string" || !GOOGLE_ISSUERS.includes(c.iss)) return { error: "wrong_issuer" };
+  if (typeof c.sub !== "string" || !/^[A-Za-z0-9_.-]{1,255}$/.test(c.sub)) return none;
+  const email = typeof c.email === "string" && /^[^@\s]{1,200}@[^@\s]{1,118}$/.test(c.email) ? c.email : null;
+  return { subject: c.sub, email };
 }
 
 // The only Google addresses this function calls (D-90.4): sign-in, revoke, and listing the person's accounts and an
 // account's locations. Anything else is refused before a request is made.
-export function accountsUrl(): string { return `${GOOGLE.accounts}?pageSize=20`; }
-export function locationsUrl(accountId: string): string {
+// Both lists come in pages (CodeAnt on #268): pageToken is Google's nextPageToken, checked with nextPage first
+export function accountsUrl(pageToken?: string): string {
+  return `${GOOGLE.accounts}?${new URLSearchParams({ pageSize: "20", ...(pageToken ? { pageToken } : {}) })}`;
+}
+export function locationsUrl(accountId: string, pageToken?: string): string {
   if (!/^[0-9]{1,30}$/.test(accountId)) throw new Error("bad account id");
-  return `${GOOGLE.info}/accounts/${accountId}/locations?${new URLSearchParams({ readMask: "name,title,storefrontAddress,metadata", pageSize: "100" })}`;
+  return `${GOOGLE.info}/accounts/${accountId}/locations?${new URLSearchParams({ readMask: "name,title,storefrontAddress,metadata", pageSize: "100", ...(pageToken ? { pageToken } : {}) })}`;
+}
+// Google's nextPageToken: "none" when there is no next page, "bad" when there is one we won't follow
+export function nextPage(body: unknown): { token: string } | "none" | "bad" {
+  const t = body && typeof body === "object" ? (body as { nextPageToken?: unknown }).nextPageToken : undefined;
+  if (t === undefined || t === null || t === "") return "none";
+  // opaque (CodeAnt P2 on #268): any text is followed, sent encoded by URLSearchParams; only control characters or a
+  // token over 2048 characters are refused
+  return typeof t === "string" && t.length <= 2048 && !/[\u0000-\u001f\u007f]/.test(t) ? { token: t } : "bad";
 }
 export function allowedGoogleUrl(url: string): boolean {
   let u: URL;

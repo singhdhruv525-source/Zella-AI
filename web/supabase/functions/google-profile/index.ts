@@ -26,7 +26,8 @@ import { asObject, readJsonLimited } from "../_shared/body.ts";
 import { withCors } from "../_shared/cors.ts";
 import { checkLimits, idKey, type Limit, TOO_MANY_ATTEMPTS } from "../_shared/rate_limit.ts";
 import {
-  accountsUrl, allowedGoogleUrl, authorizeUrl, type Candidate, dbError, GOOGLE, googleIdentity, hasBusinessScope, locationsUrl, newNonce, nonceHash,
+  accountsUrl, allowedGoogleUrl, authorizeUrl, type Candidate, dbError, GOOGLE, googleIdentity, hasBusinessScope, locationsUrl, MAX_ACCOUNTS, MAX_LOCATIONS,
+  MAX_PAGES, newNonce, nextPage, nonceHash,
   parseAccounts, parseLocations, pkceChallenge, pkceVerifier, problem, signProfileState, STATE_PROVIDER, STATE_SECONDS, tokenForm, verifyProfileState,
 } from "./logic.ts";
 
@@ -34,7 +35,7 @@ const json = (body: unknown, status: number) => new Response(JSON.stringify(body
 const env = (k: string) => Deno.env.get(k) ?? "";
 const T = 10_000;   // BE-3: every outside call has a time limit
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const STATUS: Record<string, number> = { not_allowed: 403, two_step_required: 403, linked_elsewhere: 409, try_again: 502 };
+const STATUS: Record<string, number> = { not_allowed: 403, two_step_required: 403, business_not_active: 403, linked_elsewhere: 409, try_again: 502 };
 
 // SEC-12: per person, then per business once the database has said the person may act for it
 export const USER_LIMIT = { max: 20, seconds: 60 }, BUSINESS_LIMIT = { max: 30, seconds: 60 };
@@ -72,31 +73,76 @@ async function db(base: string, key: string, auth: string, name: string, body: u
 const failed = (e: string) => json({ ok: false, error: e }, STATUS[e] ?? 400);
 
 // One Google call, only to an allowed address (D-90.4). { status: 0 } when it timed out or couldn't be reached.
-async function google(url: string, init: RequestInit): Promise<{ status: number; body: Record<string, unknown> }> {
+// object: whether the answer was a JSON object; body is {} when it wasn't (CodeAnt on #268: a caller that reads a list
+// from it must treat that as a failure, never as an empty list)
+async function google(url: string, init: RequestInit): Promise<{ status: number; body: Record<string, unknown>; object: boolean }> {
   if (!allowedGoogleUrl(url)) throw new Error("google address not allowed");
   try {
     const r = await fetch(url, { ...init, signal: AbortSignal.timeout(T) });
-    const b = await r.json().catch(() => ({}));
-    return { status: r.status, body: b && typeof b === "object" && !Array.isArray(b) ? b : {} };
-  } catch (error) { console.error("google", new URL(url).hostname, error instanceof Error ? error.name : "unknown"); return { status: 0, body: {} }; }
+    const b = await r.json().catch(() => null);
+    const object = !!b && typeof b === "object" && !Array.isArray(b);
+    return { status: r.status, body: object ? b : {}, object };
+  } catch (error) { console.error("google", new URL(url).hostname, error instanceof Error ? error.name : "unknown"); return { status: 0, body: {}, object: false }; }
 }
+// a page of a list: a success answer that is a JSON object (anything else is a failed read, not an empty page)
+const listPage = (p: { status: number; object: boolean }) => p.status >= 200 && p.status <= 299 && p.object;
 
 const client = () => ({ id: env("GOOGLE_PROFILE_CLIENT_ID"), secret: env("GOOGLE_PROFILE_CLIENT_SECRET") });
 const redirect = () => env("GOOGLE_PROFILE_REDIRECT_URL") || `${env("SUPABASE_URL")}/functions/v1/google-profile`;
 
-// The person's own accounts and each account's locations, with their own access token. null when Google failed.
-async function listProfiles(accessToken: string): Promise<Candidate[] | null> {
+// how many entries Google sent in a page (valid or not), so a limit that cut some off is never missed
+const listLength = (body: unknown, key: string) => {
+  const v = body && typeof body === "object" ? (body as Record<string, unknown>)[key] : null;
+  return Array.isArray(v) ? v.length : 0;
+};
+// The person's own accounts and each account's locations, with their own access token, every page (CodeAnt on #268) up
+// to MAX_ACCOUNTS accounts and MAX_LOCATIONS locations. complete: false when a limit, or a page token we won't follow,
+// left something out. null when Google failed, or answered a page with something that isn't a JSON object.
+async function listProfiles(accessToken: string): Promise<{ list: Candidate[]; complete: boolean } | null> {
   const headers = { Authorization: `Bearer ${accessToken}` };
-  const a = await google(accountsUrl(), { headers });
-  if (a.status < 200 || a.status > 299) return null;
-  const out: Candidate[] = [];
-  for (const acc of parseAccounts(a.body)) {
-    const l = await google(locationsUrl(acc.id), { headers });
-    if (l.status < 200 || l.status > 299) return null;
-    out.push(...parseLocations(acc.id, acc.role, l.body).slice(0, 100 - out.length));
-    if (out.length >= 100) break;
+  const accounts: ReturnType<typeof parseAccounts> = [];
+  let complete = true, token: string | undefined, pages = 0;
+  const seen = new Set<string>();
+  // a page past the limit, or a token Google already sent for this list, is not followed: the list is not complete
+  const follow = (next: { token: string }, list: Set<string>) => {
+    if (pages >= MAX_PAGES || list.has(next.token)) { complete = false; return false; }
+    list.add(next.token); return true;
+  };
+  for (;;) {
+    pages++;
+    const a = await google(accountsUrl(token), { headers });
+    if (!listPage(a)) return null;
+    const got = parseAccounts(a.body), room = MAX_ACCOUNTS - accounts.length;
+    if (Math.max(got.length, listLength(a.body, "accounts")) > room) complete = false;
+    accounts.push(...got.slice(0, room));
+    const next = nextPage(a.body);
+    if (next === "none") break;
+    if (next === "bad" || accounts.length >= MAX_ACCOUNTS) { complete = false; break; }
+    if (!follow(next, seen)) break;
+    token = next.token;
   }
-  return out;
+  const out: Candidate[] = [];
+  for (const acc of accounts) {
+    let page: string | undefined;
+    const seenHere = new Set<string>();
+    for (;;) {
+      if (out.length >= MAX_LOCATIONS) { complete = false; break; }
+      if (pages >= MAX_PAGES) { complete = false; break; }
+      pages++;
+      const l = await google(locationsUrl(acc.id, page), { headers });
+      if (!listPage(l)) return null;
+      const got = parseLocations(acc.id, acc.role, l.body);
+      if (Math.max(got.length, listLength(l.body, "locations")) > MAX_LOCATIONS - out.length) complete = false;
+      out.push(...got.slice(0, MAX_LOCATIONS - out.length));
+      const next = nextPage(l.body);
+      if (next === "none") break;
+      if (next === "bad") { complete = false; break; }
+      if (!follow(next, seenHere)) break;
+      page = next.token;
+    }
+    if ((out.length >= MAX_LOCATIONS || pages >= MAX_PAGES) && !complete) break;
+  }
+  return { list: out, complete };
 }
 
 export const handle = withCors(async (req: Request): Promise<Response> => {
@@ -135,14 +181,13 @@ export const handle = withCors(async (req: Request): Promise<Response> => {
   if (mine) return mine;
   const asPerson = (name: string, b: unknown) => db(base, anon, who.auth, name, b);
   const business = (b: string) => limit(base, server, [`google-profile:business:${idKey(b)}`, BUSINESS_LIMIT.max, BUSINESS_LIMIT.seconds]);
+  // the database says why not (asked as the person, so the two-step sign-in counts): the two-step sign-in is named only
+  // to the owner of an active business; anything unknown is refused
   const mayConnect = async (b: string): Promise<Response | null> => {
-    const can = await asPerson("zella_google_profile_can_connect", { p_business_id: b });
-    if (!can.ok) return failed(can.error);
-    if (can.value === true) return null;
-    // a no can be the two-step sign-in the owner set up and hasn't used yet: say so, so they know what to do
-    const twoStep = await asPerson("zella_mfa_satisfied", {});
-    if (!twoStep.ok) return failed(twoStep.error);
-    return failed(twoStep.value === true ? "not_allowed" : "two_step_required");
+    const why = await asPerson("zella_google_profile_connect_check", { p_business_id: b });
+    if (!why.ok) return failed(why.error);
+    if (why.value === "ok") return null;
+    return failed(["two_step_required", "business_not_active"].includes(String(why.value)) ? String(why.value) : "not_allowed");
   };
 
   if (action === "start") {
@@ -151,9 +196,11 @@ export const handle = withCors(async (req: Request): Promise<Response> => {
     const c = client();
     if (!c.id || !c.secret) return json({ ok: false, error: "provider_not_configured" }, 503);
     const n = newNonce();
+    // read before the state is issued: the signed state's exp then never outlives the database's (CodeAnt on #268)
+    const started = Date.now() / 1000;
     const issued = await asServer("zella_oauth_state_issue", { p_nonce_hash: await nonceHash(n), p_user_id: who.id, p_business_id: biz, p_provider: STATE_PROVIDER, p_seconds: STATE_SECONDS });
     if (!issued.ok || issued.value !== true) return failed("try_again");
-    const state = await signProfileState(secret, { b: biz, u: who.id, n });
+    const state = await signProfileState(secret, { b: biz, u: who.id, n }, started);
     return json({ ok: true, url: authorizeUrl(c.id, redirect(), state, await pkceChallenge(await pkceVerifier(secret, n))) }, 200);
   }
 
@@ -175,18 +222,19 @@ export const handle = withCors(async (req: Request): Promise<Response> => {
     if (t.status < 200 || t.status > 299) return json({ ok: false, error: problem(t.body.error ?? "token_exchange_failed") }, 400);
     if (typeof t.body.refresh_token !== "string" || typeof t.body.access_token !== "string") return json({ ok: false, error: "no_refresh_token" }, 400);
     if (!hasBusinessScope(t.body.scope)) return json({ ok: false, error: "scope_missing" }, 400);
-    const id = googleIdentity(t.body.id_token);
-    if (!id) return json({ ok: false, error: "no_google_account" }, 400);
+    const id = googleIdentity(t.body.id_token, c.id);
+    if ("error" in id) return json({ ok: false, error: id.error }, 400);
     const saved = await asServer("zella_google_profile_connection_save", { p_user_id: s.u, p_business_id: s.b, p_google_subject: id.subject,
       p_google_email: id.email, p_scopes: t.body.scope, p_refresh_token: t.body.refresh_token, p_nonce_hash: await nonceHash(s.n) });
     if (!saved.ok) return failed(saved.error);
     const found = await listProfiles(t.body.access_token);
     if (found === null) return json({ ok: false, error: "google_list_unavailable", saved: true }, 502);
     // with the Google account that fetched it: a late list from an earlier sign-in is refused (STALE_SIGN_IN)
-    const list = await asServer("zella_google_profile_candidates_save", { p_user_id: s.u, p_business_id: s.b, p_items: found, p_google_subject: id.subject });
-    // the connection is already saved: say so, so the page never says nothing changed
-    if (!list.ok) return json({ ok: false, error: list.error, saved: true }, STATUS[list.error] ?? 400);
-    return json({ ok: true, business_id: s.b, candidates: list.value }, 200);
+    const list = await asServer("zella_google_profile_candidates_save", { p_user_id: s.u, p_business_id: s.b, p_items: found.list, p_google_subject: id.subject });
+    // the connection is already saved: say so, so the page never says nothing changed; unless a disconnect while the
+    // list was read removed it (not_connected), when it is not (CodeAnt nitpick on #268)
+    if (!list.ok) return json({ ok: false, error: list.error, saved: list.error !== "not_connected" }, STATUS[list.error] ?? 400);
+    return json({ ok: true, business_id: s.b, candidates: list.value, complete: found.complete }, 200);
   }
 
   if (action === "candidates") {

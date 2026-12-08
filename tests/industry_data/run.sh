@@ -7,7 +7,8 @@
 # industry's seeded safety lines are exactly the text the receptionist's prompt has for it today (the CASE, through
 # this database's own presets); a new industry starts sensitive with no booking model and no defaults, and turning the
 # flag off changes the answer; a bad booking model is refused; an edit made after the first apply survives a rerun;
-# rollback (twice) restores the function exactly and removes the columns; applies again; the rollback refuses a
+# the rollback refuses while an industry outside the old slug list is sensitive (also one saved as it starts) and
+# refuses an archived definition that isn't production's; rollback (twice) restores the function exactly and removes the columns; applies again; the rollback refuses a
 # changed function; a changed function stops the file.
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"; REPO="$(cd "$HERE/../.." && pwd)"
@@ -60,6 +61,29 @@ q "insert into public.businesses (id, name, industry_id, onboarding_status) valu
 [ "$(q "select public.zella_sensitive_industry('9d000000-0000-0000-0000-000000000098')")" = f ] && ok "an industry that existed before the migration keeps today's answer" || bad "old industry"
 v=$(q "update public.industries set booking_model = 'teleport' where slug = 'test-clinic'" 2>&1); [[ "$v" == *industries_booking_model_check* ]] && ok "a booking model outside the list is refused" || bad "bad booking $v"
 
+# the rollback brings back the slug list, which can't see a sensitive industry outside it (here the new Test Clinic):
+# its staff would read transcripts again (#207, PRV-3). The rollback refuses and changes nothing.
+arch() { q "select count(*) from public.zella_function_archive where migration = 'zella_industry_data'"; }
+configured=$(fp)
+out=$("${P[@]}" -d $DB -f "$REPO/sql/rollback/zella_industry_data_rollback.sql" 2>&1); rc=$?
+[ "$rc" != 0 ] && [[ "$out" == *ROLLBACK_BLOCKED*test-clinic* ]] && [ "$(fp)" = "$configured" ] && [ "$(cols)" = 4 ] && [ "$(arch)" = 1 ] \
+  && [ "$(q "select public.zella_sensitive_industry('9d000000-0000-0000-0000-000000000097')")" = t ] \
+  && ok "the rollback refuses while an industry outside the old list is sensitive, and changes nothing" || bad "privacy guard: rc $rc $out"
+q "update public.industries set sensitive = false where slug = 'test-clinic'" > /dev/null
+# the same, when the classification is being saved while the rollback starts: it waits for it and still refuses
+"${P[@]}" -d $DB -c "begin; update public.industries set sensitive = true where slug = 'test-telehealth'; select pg_sleep(3); commit;" > /dev/null 2>&1 &
+pid=$!; sleep 1
+out=$("${P[@]}" -d $DB -f "$REPO/sql/rollback/zella_industry_data_rollback.sql" 2>&1); rc=$?
+wait $pid
+[ "$rc" != 0 ] && [[ "$out" == *ROLLBACK_BLOCKED*test-telehealth* ]] && [ "$(cols)" = 4 ] \
+  && [ "$(q "select sensitive from public.industries where slug = 'test-telehealth'")" = t ] \
+  && ok "a classification saved while the rollback starts is waited for, kept, and refuses the rollback" || bad "concurrent classification: rc $rc $out cols $(cols)"
+q "update public.industries set sensitive = false where slug = 'test-telehealth'" > /dev/null
+# a stored old definition that isn't production's is never run
+q "update public.zella_function_archive set definition = definition || ' ' where migration = 'zella_industry_data'" > /dev/null
+out=$("${P[@]}" -d $DB -f "$REPO/sql/rollback/zella_industry_data_rollback.sql" 2>&1)
+[[ "$out" == *ROLLBACK_DRIFT* ]] && [ "$(fp)" = "$configured" ] && [ "$(cols)" = 4 ] && ok "the rollback refuses an archived definition that isn't production's" || bad "archive drift: $out"
+q "update public.zella_function_archive set definition = rtrim(definition, ' ') where migration = 'zella_industry_data'" > /dev/null
 "${P[@]}" -d $DB -f "$REPO/sql/rollback/zella_industry_data_rollback.sql" > /dev/null 2>&1 && "${P[@]}" -d $DB -f "$REPO/sql/rollback/zella_industry_data_rollback.sql" > /dev/null 2>&1 && ok "rollback runs twice" || bad "rollback"
 [ "$(fp)" = "$before" ] && [ "$(cols)" = 0 ] && ok "rollback restores the function and its grants exactly and removes the four columns" || bad "after rollback: $(fp) cols $(cols)"
 v=$(q "select string_agg(b.id || '=' || public.zella_sensitive_industry(b.id), ',' order by b.id) from public.businesses b where b.id <> '9d000000-0000-0000-0000-000000000097'")

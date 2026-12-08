@@ -75,7 +75,8 @@ reports. Every decision (who may connect, which locations may be linked, uniquen
 - `finish`: Google returns to the app; the app passes the code and state to the edge function with the same person's
   session. The function checks the signature, then `zella_oauth_state_consume` (same person, business, provider,
   unexpired, unused). Only then does it exchange the code (with the verifier), check the granted scope, and read the
-  Google account's id and email from the ID token.
+  Google account's id and email from the ID token, only when it names Zella Voice's own client (`aud`) and Google
+  (`iss`); otherwise nothing is saved (`wrong_audience`, `wrong_issuer`; hardening of #268, 8 Dec 2026).
 - Request size and rate limits per person and per business (`SEC-12`); every Google call has a 10 second limit and a
   plain failure answer (`BE-3`, `ARC-9`); Google's error text never reaches the page (`SEC-14`).
 
@@ -147,6 +148,9 @@ same location, so:
 - Connected to a **different** profile: in the same transaction as the link, every waiting reply for the old location
   becomes `failed` with reason `other_profile` and shows "Not posted: a different Google profile was connected". It is
   never sent to the new profile.
+- Reviews stopped syncing (five failed fetches in a row put the link in `error`; added in review of #267): nothing is
+  fetched or posted for that link until the owner connects Google and picks the profile again. Approved replies wait
+  from the fifth failure, as for a disconnect, and the 7 day wait below applies to them too.
 - Still waiting **7 days** after the disconnect (owner decision; kept in the setting `google_reply_wait_days`): a daily
   database job (`ARC-5`) marks it `failed` with reason `google_disconnected`; it shows "Not posted: Google was
   disconnected". Both stay in the review's history with the approved words; nothing is deleted (`AUT-4`).
@@ -176,7 +180,7 @@ production baseline, not from #212's text.
 | new setting | `google_reply_wait_days` = 7 |
 | `review_sources` new columns | `verification` (`unverified` default, or `google_sign_in`), `connection_id` (composite FK `(business_id, connection_id)`), `verified_at`, `location_title`; check: `google_sign_in` needs a connection; partial unique index on `(provider, location_id) where verification = 'google_sign_in'` |
 | functions replaced | `zella_review_claim_fetch`, `zella_review_claim_posts`, `zella_review_work_waiting`, `zella_reviews_list`, `zella_review_decide`, `zella_review_ingest`, `zella_review_source_save` (each archived in `zella_function_archive` first) |
-| new functions | `zella_google_profile_can_connect`, `_connection_save`, `_candidates_save`, `_candidates`, `_link`, `_disconnect`, `_revoke_result`, `_credentials`, `_refused`, `_status`, `_expire_waiting` (daily job); grants: the person-facing ones to `authenticated` with role checks inside, the rest `service_role` only (`SEC-6`, `SEC-7`) |
+| new functions | `zella_google_profile_can_connect`, `_connection_save`, `_candidates_save`, `_candidates`, `_link`, `_disconnect`, `_revoke_result`, `_credentials`, `_refused`, `_status`, `_expire_waiting` (daily job), `zella_review_ingest_for` (a fetch's reviews, only under the claim it was made with and for the location it was made for; added in review of #267, `zella_review_ingest` then records nothing; it keeps only reviews that name the claimed location, and the newest update time read (`review_sources.fetch_seen_until`): each fetch starts from the newest reviews and pages back only until it meets reviews already read, up to 4 pages of 50, which is also the backfill when a profile is first linked; backend and tenant review of #270; a regular fetch that fills its 4 pages first carries on at once from where it stopped (`fetch_resume_token`), so nothing is skipped; the poll is hourly, the safety net under Google's review notifications, which the owner decided (8 Dec 2026) and are not built; their handler must find the business from the verified link's unique `(provider, location_id)`, never from the payload; `zella_review_post_not_sent` (a worker that could not get the key or an access token for its post claim sent nothing: the attempt counts, approved for a retry or failed after 5, CodeAnt and backend review on #270); grants: the person-facing ones to `authenticated` with role checks inside, the rest `service_role` only (`SEC-6`, `SEC-7`) |
 | indexes | on every new FK and on the claim filter (`DB-15`) |
 
 **Rollback, `sql/rollback/zella_google_profile_sign_in_rollback.sql`, exact and idempotent (`NN-10`, `DB-4`):**

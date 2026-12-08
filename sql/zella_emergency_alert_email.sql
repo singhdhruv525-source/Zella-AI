@@ -30,7 +30,10 @@
 --   claim (VERSION_MISMATCH); apply it before this file, or roll this back first.
 -- Who can do what after it: members of a business read their own calls' alert state; everything else is server only.
 -- Version guard (DB-3): every replaced function must be a version this file was written against or this file's own,
---   else VERSION_MISMATCH and nothing changes. Safe to run twice (DB-2).
+--   else VERSION_MISMATCH and nothing changes. Safe to run twice (DB-2). Exact pairs, each result checked after the
+--   edit. Owner decision D-258 (7 Dec 2026): production has #678 and #725, so zella_ai_voice may also be #235's with them
+--   (45d405b3); it becomes 84dc18a8, exactly what #678 and #725 make of this file's own version (#725's list). #678's,
+--   #725's and #235's rollbacks refuse while this file sits on top.
 -- Verify: tests/emergency_alert_email/run.sh. Rollback: sql/rollback/zella_emergency_alert_email_rollback.sql (exact).
 -- Needs the owner's approval before production (NN-4). Nothing is sent by this file.
 begin;
@@ -85,7 +88,7 @@ grant execute on function public.zella_call_alert_email(uuid) to authenticated, 
 
 do $$
 declare
-  f record; d text; v_new text;
+  f record; d text; v_new text; k integer;
   -- (signature, versions written against, this file's versions, [old text, new text] pairs)
   v_voice_old constant text := $q$    perform public.zella_notify_owners(v_biz, 'emergency_call', 'Emergency call', left(coalesce(v_cname, 'A caller') || ': ' || v_msg, 300), 'urgent', 'calls');$q$;
   v_voice_new constant text := $q$    -- the notification names its call, so the emergency email links to it (zella_emergency_alert_email)
@@ -101,14 +104,22 @@ begin
     raise exception 'VERSION_MISMATCH: something this file needs is missing';
   end if;
   for f in select * from (values
-      ('public.zella_ai_voice(text,uuid,text,jsonb)', array['d1b0fa83bce646e586692ad4d95a442b'], array['1e2176ba3a7f0d4f1b6fcadeba49e341'], array[v_voice_old, v_voice_new]),
+      -- exact pairs (owner decision D-258, 7 Dec 2026): #235's on production's before #678, or #235's with #678 and #725
+      -- (production now, 45d405b3), which becomes exactly what #678 and #725 make of this file's own version (84dc18a8,
+      -- the md5 #725 lists for it), so the caller match and the emergency's caller ID customer stay
+      ('public.zella_ai_voice(text,uuid,text,jsonb)', array['d1b0fa83bce646e586692ad4d95a442b', '45d405b31af1e3115ab2bbabd7ca8296'],
+       array['1e2176ba3a7f0d4f1b6fcadeba49e341', '84dc18a8196ec588cd2b9141eda69f60'], array[v_voice_old, v_voice_new]),
       ('public.zella_claim_notification_emails(integer)', array['3c9d72b6d43cb3e4fb44cc90d6c7714f', '6be0e9f364b62a9f1057c588d0cdd566'],
        array['664bb90d45239496daa337f69442cb4e', '63175688b3275ae6aeb5fa321e2915f4'], array[v_pref_old, v_pref_new, v_item_old, v_item_new])) t(sig, olds, mine, pairs) loop
     if to_regprocedure(f.sig) is null then raise exception 'VERSION_MISMATCH: % is missing (apply sql/zella_tool_policy_shared.sql first)', f.sig; end if;
     d := pg_get_functiondef(to_regprocedure(f.sig));
     if md5(d) = any (f.mine) then continue; end if;   -- already this file's version
-    if not md5(d) = any (f.olds) then
+    k := array_position(f.olds, md5(d));   -- exact pairs: the k-th version found becomes the k-th result
+    if k is null then
       raise exception 'VERSION_MISMATCH: % is not a version this file was written for (apply sql/zella_tool_policy_shared.sql first)', f.sig;
+    end if;
+    if exists (select 1 from public.zella_function_archive a where a.migration = 'zella_emergency_alert_email' and a.signature = f.sig and a.definition_md5 <> md5(d)) then
+      raise exception 'VERSION_MISMATCH: zella_function_archive holds another version of % for this file; nothing changed', f.sig;
     end if;
     insert into public.zella_function_archive (migration, signature, definition, definition_md5)
     values ('zella_emergency_alert_email', f.sig, d, md5(d)) on conflict (migration, signature) do nothing;
@@ -120,6 +131,9 @@ begin
       v_new := replace(v_new, f.pairs[i], f.pairs[i + 1]);
     end loop;
     execute v_new;
+    if md5(pg_get_functiondef(to_regprocedure(f.sig))) <> f.mine[k] then
+      raise exception 'VERSION_MISMATCH: % did not become this file''s version; nothing changed', f.sig;
+    end if;
   end loop;
 end $$;
 

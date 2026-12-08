@@ -1,0 +1,3 @@
+# Fixture: a rollback that moves a default privilege to another role
+zrrfx_dacl_a
+zrrfx_dacl_swap

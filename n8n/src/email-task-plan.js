@@ -5,23 +5,7 @@ const t = $json;
 const skip = (reason) => ({ json: { task_id: t.task_id, finish: { rpc: 'zella_skip_followup_task', body: { p_task_id: t.task_id, p_reason: reason } } } });
 
 const kinds = {
-  no_show_follow_up: { key: 'no_show_follow_up', purpose: 'transactional' },
-  post_appointment_follow_up: { key: 'post_appointment_follow_up', purpose: 'transactional' },
-  quote_follow_up: { key: 'quote_follow_up', purpose: 'transactional' },
-  lead_reactivation: { key: 'lead_reactivation', purpose: 'marketing' },
-  // "You might also need" (sql/zella_cross_sell.sql): marketing, so only to people who opted in.
-  cross_sell: { key: 'cross_sell', purpose: 'marketing' },
-  welcome_new_customer: { key: 'welcome_new_customer', purpose: 'transactional' },
-  feedback_request: { key: 'feedback_request', purpose: 'transactional' },
-  cancellation_confirmation: { key: 'cancellation_confirmation', purpose: 'transactional' },
-  record_status_update: { key: 'record_status_update', purpose: 'transactional' },
-  service_due: { key: 'service_due', purpose: 'transactional' },
-  no_response_follow_up: { key: 'no_response_follow_up', purpose: 'transactional' },
-  reschedule_confirmation: { key: 'reschedule_confirmation', purpose: 'transactional' },
-  booking_follow_up: { key: 'booking_follow_up', purpose: 'transactional' },
-  service_completed: { key: 'service_completed', purpose: 'transactional' },
-  lead_follow_up: { key: 'lead_follow_up', purpose: 'transactional' },
-  lead_final_follow_up: { key: 'lead_final_follow_up', purpose: 'transactional' },
+__FOLLOWUP_KINDS__
 };
 // A callback that ran out of tries leaves a task behind. The message depends on why the callback existed.
 const byReason = { missed_call: 'missed_call_follow_up', new_lead: 'lead_acknowledgement' };

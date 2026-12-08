@@ -1,7 +1,7 @@
 // google-profile with Auth, the database and Google mocked: nothing reaches a real provider. Fake keys only (SEC-4).
 import { assert, assertEquals } from "jsr:@std/assert@1";
 import { handle } from "./index.ts";
-import { allowedGoogleUrl, nonceHash, pkceChallenge, pkceVerifier, signProfileState } from "./logic.ts";
+import { allowedGoogleUrl, MAX_PAGES, nonceHash, pkceChallenge, pkceVerifier, signProfileState } from "./logic.ts";
 
 const SECRET = "local-link-secret-test-only-0123456789abcdef";
 for (const [k, v] of Object.entries({ SUPABASE_URL: "http://db.test", ZELLA_SERVER_SECRET_KEY: "server-key", SUPABASE_ANON_KEY: "anon-key",
@@ -14,7 +14,7 @@ const realFetch = globalThis.fetch;
 const j = (b: unknown, s = 200) => new Response(JSON.stringify(b), { status: s });
 const idToken = (c: unknown) => `h.${btoa(JSON.stringify(c)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "")}.s`;
 const TOKEN = { access_token: "test-access-token", refresh_token: "test-refresh-token", scope: "openid email https://www.googleapis.com/auth/business.manage",
-  id_token: idToken({ sub: "1234567890", email: "owner@example.com" }) };
+  id_token: idToken({ iss: "https://accounts.google.com", aud: "gp-client", sub: "1234567890", email: "owner@example.com" }) };
 const LIST = [{ id: CAND, title: "Shop A", address_line: "1 Main St", can_link: true, reason: null }];
 
 function mock(route: (c: Call) => Response | null, fn: (calls: Call[]) => Promise<void>, limiter: (c: Call) => Response = () => j(true)) {
@@ -31,7 +31,7 @@ function mock(route: (c: Call) => Response | null, fn: (calls: Call[]) => Promis
 }
 function base(c: Call): Response {
   if (c.url.endsWith("/auth/v1/user")) return j({ id: U });
-  if (c.url.endsWith("/rpc/zella_google_profile_can_connect")) return j(true);
+  if (c.url.endsWith("/rpc/zella_google_profile_connect_check")) return j("ok");
   if (c.url.endsWith("/rpc/zella_mfa_satisfied")) return j(true);
   if (c.url.endsWith("/rpc/zella_oauth_state_issue") || c.url.endsWith("/rpc/zella_oauth_state_consume")) return j(true);
   if (c.url.endsWith("/rpc/zella_google_profile_connection_save")) return j({ connection_id: "e0000000-0000-4000-8000-000000000001" });
@@ -59,10 +59,10 @@ Deno.test("start: a sign-in is required", mock(() => null, async (calls) => {
   assertEquals(calls.length, 0);
 }));
 Deno.test("start: the database is asked as the person (their own token), and a no stops before any state", mock(
-  (c) => c.url.endsWith("can_connect") ? j(false) : null, async (calls) => {
+  (c) => c.url.endsWith("connect_check") ? j("not_allowed") : null, async (calls) => {
     const r = await post({ action: "start", business_id: B, user_id: OTHER });
     assertEquals([r.status, (await r.json()).error], [403, "not_allowed"]);
-    const ask = calls.find((c) => c.url.endsWith("can_connect"))!;
+    const ask = calls.find((c) => c.url.endsWith("connect_check"))!;
     assertEquals([ask.headers.Authorization, ask.headers.apikey, JSON.parse(ask.body)], ["Bearer user-jwt", "anon-key", { p_business_id: B }]);
     assert(!calls.some((c) => c.url.endsWith("state_issue")));
   }));
@@ -81,6 +81,25 @@ Deno.test("start: a state for this person and business, then Google's address wi
   assertEquals(q.get("code_challenge"), await pkceChallenge(await pkceVerifier(SECRET, s.n)));
   assertEquals([s.b, s.u, s.k], [B, U, "gprofile"]);
 }));
+Deno.test("start: the signed state never outlives the database's sign-in state, across a second boundary", async () => {
+  // the database's state expires 300 seconds after it is issued, by the clock when it is issued; the signed state's exp
+  // must come from a time taken before that, never from a later clock reading rounded down (CodeAnt on #268). Here the
+  // clock reads x.999 when the state is issued and has passed x+1 when the answer comes back
+  const realNow = Date.now; let clock = 1_700_000_000_999, dbExpiry = 0;
+  Date.now = () => clock;
+  try {
+    await mock((c) => {
+      if (!c.url.endsWith("/rpc/zella_oauth_state_issue")) return null;
+      dbExpiry = clock / 1000 + JSON.parse(c.body).p_seconds; clock += 3; return j(true);
+    }, async () => {
+      const body = await (await post({ action: "start", business_id: B })).json();
+      const s = JSON.parse(atob(new URL(body.url).searchParams.get("state")!.split(".")[0].replace(/-/g, "+").replace(/_/g, "/")));
+      assert(dbExpiry > 0, "the state was issued");
+      assert(s.exp <= dbExpiry, `signed exp ${s.exp} is after the database's expiry ${dbExpiry}`);
+      assertEquals(s.exp, 1_700_000_000 + 300);
+    })();
+  } finally { Date.now = realNow; }
+});
 Deno.test("start: without the Google client set up, nothing starts", mock(() => null, async (calls) => {
   Deno.env.delete("GOOGLE_PROFILE_CLIENT_SECRET");
   try {
@@ -129,7 +148,7 @@ Deno.test("finish: only the person who started can finish", mock(() => null, asy
   assert(!calls.some((c) => c.url.endsWith("state_consume")));
 }));
 Deno.test("finish: asked again as the person (role or two-step sign-in may have changed) before the state is used", mock(
-  (c) => c.url.endsWith("can_connect") ? j(false) : null, async (calls) => {
+  (c) => c.url.endsWith("connect_check") ? j("not_allowed") : null, async (calls) => {
     const r = await post({ action: "finish", code: "CODE", state: await state() });
     assertEquals([r.status, (await r.json()).error], [403, "not_allowed"]);
     assert(!calls.some((c) => c.url.endsWith("state_consume") || c.url.includes("googleapis")));
@@ -167,6 +186,19 @@ Deno.test("finish: without the Business Profile scope nothing is saved", mock(
     assertEquals([r.status, (await r.json()).error], [400, "scope_missing"]);
     assert(!calls.some((c) => c.url.endsWith("connection_save")));
   }));
+// an ID token for another client, or not from Google, is refused before anything is saved (coordinator hardening of #268)
+// the claims are typed loosely and laid over the good ones with Object.assign, so the override type checks on every
+// Deno this repository runs (2.5.6 refused a spread that always overwrites a literal key, TS2783)
+const BAD_ID: [Record<string, unknown>, string][] = [[{ aud: "other-client" }, "wrong_audience"], [{ iss: "https://evil.example.com" }, "wrong_issuer"]];
+for (const [claims, error] of BAD_ID) {
+  Deno.test(`finish: an ID token with ${error.replace("_", " ")} is refused, nothing saved`, mock(
+    (c) => c.url === "https://oauth2.googleapis.com/token"
+      ? j({ ...TOKEN, id_token: idToken(Object.assign({ iss: "https://accounts.google.com", aud: "gp-client", sub: "1234567890" }, claims)) }) : null, async (calls) => {
+      const r = await post({ action: "finish", code: "CODE", state: await state() });
+      assertEquals([r.status, (await r.json()).error], [400, error]);
+      assert(!calls.some((c) => c.url.endsWith("connection_save")));
+    }));
+}
 Deno.test("finish: no refresh token, nothing saved", mock(
   (c) => c.url === "https://oauth2.googleapis.com/token" ? j({ ...TOKEN, refresh_token: undefined }) : null, async (calls) => {
     const r = await post({ action: "finish", code: "CODE", state: await state() });
@@ -192,6 +224,23 @@ Deno.test("finish: signed in but Google's list failed: says the sign-in was save
     assertEquals([r.status, body.error, body.saved], [502, "google_list_unavailable", true]);
     assert(!calls.some((c) => c.url.endsWith("candidates_save")));
   }));
+// CodeAnt on #268 (677514a1): a success answer from Google that isn't a JSON object (cut off, an HTML page, an array, a
+// bare value) is a failed list, never an empty one: the list is not saved (it would wipe the saved candidates)
+for (const [label, where, bad] of [
+  ["the accounts page is not JSON", "mybusinessaccountmanagement", () => new Response("<html>oops</html>", { status: 200 })],
+  ["the accounts page is cut off", "mybusinessaccountmanagement", () => new Response('{"accounts": [', { status: 200 })],
+  ["the accounts page is an array", "mybusinessaccountmanagement", () => j([])],
+  ["a locations page is not JSON", "mybusinessbusinessinformation", () => new Response("", { status: 200 })],
+  ["a locations page is a bare value", "mybusinessbusinessinformation", () => j(null)],
+] as const) {
+  Deno.test(`finish: ${label}: says the sign-in was saved and the list was not, and saves no list`, mock(
+    (c) => c.url.includes(where) ? bad() : null, async (calls) => {
+      const r = await post({ action: "finish", code: "CODE", state: await state() });
+      const body = await r.json();
+      assertEquals([r.status, body.error, body.saved], [502, "google_list_unavailable", true]);
+      assert(!calls.some((c) => c.url.endsWith("candidates_save")));
+    }));
+}
 // CodeAnt on #271: the connection is saved before the list; when only the list's save fails, the answer says the
 // sign in was saved, so the page never says "nothing was changed"
 Deno.test("finish: signed in but the list couldn't be saved: says the sign-in was saved", mock(
@@ -201,12 +250,106 @@ Deno.test("finish: signed in but the list couldn't be saved: says the sign-in wa
     assertEquals([body.ok, body.saved], [false, true]);
     assert(calls.some((c) => c.url.endsWith("connection_save")));
   }));
+// CodeAnt nitpick on #268: a disconnect while the list was being read leaves no connection (the list's save answers
+// NOT_CONNECTED), so the answer never says the sign-in was saved
+Deno.test("finish: disconnected while the list was read: never says the sign-in was saved", mock(
+  (c) => c.url.endsWith("candidates_save") ? j({ message: "NOT_CONNECTED" }, 400) : null, async (calls) => {
+    const r = await post({ action: "finish", code: "CODE", state: await state() });
+    const body = await r.json();
+    assertEquals([r.status, body.ok, body.error, body.saved], [400, false, "not_connected", false]);
+    assert(calls.some((c) => c.url.endsWith("connection_save")));
+  }));
 Deno.test("finish: no profiles on that Google account is an empty list, not an error", mock(
   (c) => c.url.includes("mybusinessaccountmanagement") ? j({}) : c.url.endsWith("candidates_save") ? j([]) : null, async (calls) => {
     const r = await post({ action: "finish", code: "CODE", state: await state() });
     assertEquals([r.status, (await r.json()).candidates], [200, []]);
     assertEquals(JSON.parse(calls.find((c) => c.url.endsWith("candidates_save"))!.body).p_items, []);
   }));
+// CodeAnt P2 on #268: Google's account and location lists come in pages; every page is read, up to 10 accounts and 100
+// locations, and the answer says whether the choices are complete
+const ACC = "https://mybusinessaccountmanagement.googleapis.com/v1/accounts", LOC = "https://mybusinessbusinessinformation.googleapis.com/v1/accounts/";
+const loc = (id: number) => ({ name: `locations/${id}`, title: `Shop ${id}`, metadata: { hasVoiceOfMerchant: true } });
+Deno.test("finish: every page of accounts and locations is read", mock((c) => {
+  const u = new URL(c.url), page = u.searchParams.get("pageToken");
+  if (c.url.startsWith(ACC)) return page === "acc-2" ? j({ accounts: [{ name: "accounts/222", role: "OWNER" }] }) : j({ accounts: [{ name: "accounts/111", role: "OWNER" }], nextPageToken: "acc-2" });
+  if (c.url.startsWith(LOC + "111/")) return page === "loc-2" ? j({ locations: [loc(502)] }) : j({ locations: [loc(501)], nextPageToken: "loc-2" });
+  if (c.url.startsWith(LOC + "222/")) return j({ locations: [loc(601)] });
+  return null;
+}, async (calls) => {
+  const r = await post({ action: "finish", code: "CODE", state: await state() });
+  const body = await r.json();
+  assertEquals([r.status, body.ok, body.complete], [200, true, true]);
+  const items = JSON.parse(calls.find((c) => c.url.endsWith("candidates_save"))!.body).p_items;
+  assertEquals(items.map((i: { account_id: string; location_id: string }) => `${i.account_id}/${i.location_id}`), ["111/501", "111/502", "222/601"]);
+  assert(calls.filter((c) => c.url.includes("googleapis.com/v1")).every((c) => allowedGoogleUrl(c.url)));
+}));
+Deno.test("finish: past 100 locations the list stops, and the answer says it is not complete", mock((c) => {
+  const u = new URL(c.url), page = Number(u.searchParams.get("pageToken") ?? "0");
+  if (c.url.startsWith(ACC)) return j({ accounts: [{ name: "accounts/111", role: "OWNER" }] });
+  if (c.url.startsWith(LOC + "111/")) return j({ locations: Array.from({ length: 60 }, (_, i) => loc(1000 + page * 60 + i)), nextPageToken: String(page + 1) });
+  return null;
+}, async (calls) => {
+  const r = await post({ action: "finish", code: "CODE", state: await state() });
+  const body = await r.json();
+  assertEquals([r.status, body.complete], [200, false]);
+  assertEquals(JSON.parse(calls.find((c) => c.url.endsWith("candidates_save"))!.body).p_items.length, 100);
+  assertEquals(calls.filter((c) => c.url.startsWith(LOC)).length, 2);
+}));
+Deno.test("finish: more than 10 accounts on one page: the first 10 are read, and the answer says it is not complete", mock((c) => {
+  if (c.url.startsWith(ACC)) return j({ accounts: Array.from({ length: 15 }, (_, i) => ({ name: `accounts/${300 + i}`, role: "OWNER" })) });
+  if (c.url.startsWith(LOC)) return j({ locations: [] });
+  return null;
+}, async (calls) => {
+  const r = await post({ action: "finish", code: "CODE", state: await state() });
+  assertEquals((await r.json()).complete, false);
+  assertEquals(calls.filter((c) => c.url.startsWith(LOC)).length, 10);
+}));
+// CodeAnt P2 on #268 (6 Dec 12:12): Google's page tokens are opaque, so any token is followed, sent encoded; a token
+// with control characters or too long is not, and the list says it is not complete
+Deno.test("finish: an opaque page token is followed, sent encoded, never changing the address", mock((c) => {
+  const page = new URL(c.url).searchParams.get("pageToken");
+  if (c.url.startsWith(ACC)) return page === "../../x?y/z+=" ? j({ accounts: [{ name: "accounts/222", role: "OWNER" }] }) : j({ accounts: [{ name: "accounts/111", role: "OWNER" }], nextPageToken: "../../x?y/z+=" });
+  if (c.url.startsWith(LOC)) return j({ locations: [] });
+  return null;
+}, async (calls) => {
+  const r = await post({ action: "finish", code: "CODE", state: await state() });
+  assertEquals((await r.json()).complete, true);
+  const acc = calls.filter((c) => c.url.startsWith(ACC));
+  assertEquals(acc.length, 2);
+  assert(acc.every((c) => allowedGoogleUrl(c.url) && new URL(c.url).pathname === "/v1/accounts"));
+  assertEquals(calls.filter((c) => c.url.startsWith(LOC)).length, 2);
+}));
+Deno.test("finish: a page token with a control character is never followed, and the list says it is not complete", mock((c) => {
+  if (c.url.startsWith(ACC)) return j({ accounts: [{ name: "accounts/111", role: "OWNER" }], nextPageToken: "abc\ndef" });
+  if (c.url.startsWith(LOC)) return j({ locations: [] });
+  return null;
+}, async (calls) => {
+  const r = await post({ action: "finish", code: "CODE", state: await state() });
+  assertEquals((await r.json()).complete, false);
+  assertEquals(calls.filter((c) => c.url.startsWith(ACC)).length, 1);
+}));
+// pages with a next token but nothing usable never make the function call Google without end: at most MAX_PAGES list
+// requests per sign-in, and a token Google already sent stops that list; either way the list says it is not complete
+Deno.test("finish: empty pages with new tokens stop at the page limit, and the list says it is not complete", mock((c) => {
+  const page = Number(new URL(c.url).searchParams.get("pageToken") ?? "0");
+  if (c.url.startsWith(ACC)) return j({ accounts: [], nextPageToken: `p${page + 1}`.slice(1) });
+  return null;
+}, async (calls) => {
+  const r = await post({ action: "finish", code: "CODE", state: await state() });
+  assertEquals((await r.json()).complete, false);
+  assertEquals(calls.filter((c) => c.url.includes("googleapis.com/v1")).length, MAX_PAGES);
+}));
+Deno.test("finish: a page token Google sent before stops that list, and the list says it is not complete", mock((c) => {
+  const page = new URL(c.url).searchParams.get("pageToken");
+  if (c.url.startsWith(ACC)) return j({ accounts: page ? [] : [{ name: "accounts/111", role: "OWNER" }], nextPageToken: "same" });
+  if (c.url.startsWith(LOC)) return j({ locations: [], nextPageToken: "again" });
+  return null;
+}, async (calls) => {
+  const r = await post({ action: "finish", code: "CODE", state: await state() });
+  assertEquals((await r.json()).complete, false);
+  assertEquals(calls.filter((c) => c.url.startsWith(ACC)).length, 2);
+  assertEquals(calls.filter((c) => c.url.startsWith(LOC)).length, 2);
+}));
 // CodeAnt P1 on #267: the save names the sign-in it is for, so one still finishing when the owner disconnected is refused
 Deno.test("finish: a sign-in a disconnect replaced is refused as an expired sign in", mock(
   (c) => c.url.endsWith("connection_save") ? j({ code: "P0001", message: "STALE_SIGN_IN" }, 400) : null, async (calls) => {
@@ -214,27 +357,39 @@ Deno.test("finish: a sign-in a disconnect replaced is refused as an expired sign
     assertEquals([r.status, (await r.json()).error], [400, "link_expired"]);
     assert(!calls.some((c) => c.url.includes("mybusiness")));
   }));
-// CodeAnt P2 on #268: an owner who set up the two-step sign-in and hasn't used it this session is told so, not "not allowed"
+// CodeAnt P2 on #268 (both rounds): the database says why (zella_google_profile_connect_check, asked as the person), so
+// the two-step sign-in is named only to the owner of an active business; other refusals keep their own answer
 Deno.test("start: an owner without the two-step sign-in they set up is told to use it", mock(
-  (c) => c.url.endsWith("can_connect") ? j(false) : c.url.endsWith("/rpc/zella_mfa_satisfied") ? j(false) : null, async (calls) => {
+  (c) => c.url.endsWith("connect_check") ? j("two_step_required") : null, async (calls) => {
     const r = await post({ action: "start", business_id: B });
     assertEquals([r.status, (await r.json()).error], [403, "two_step_required"]);
-    assertEquals(calls.find((c) => rpcName(c) === "zella_mfa_satisfied")!.headers.Authorization, "Bearer user-jwt");
-    assert(!calls.some((c) => c.url.endsWith("state_issue")));
+    assertEquals(calls.find((c) => rpcName(c) === "zella_google_profile_connect_check")!.headers.Authorization, "Bearer user-jwt");
+    assert(!calls.some((c) => c.url.endsWith("state_issue") || rpcName(c) === "zella_mfa_satisfied"));
   }));
 Deno.test("finish: the same before the state is used", mock(
-  (c) => c.url.endsWith("can_connect") ? j(false) : c.url.endsWith("/rpc/zella_mfa_satisfied") ? j(false) : null, async (calls) => {
+  (c) => c.url.endsWith("connect_check") ? j("two_step_required") : null, async (calls) => {
     const r = await post({ action: "finish", code: "CODE", state: await state() });
     assertEquals([r.status, (await r.json()).error], [403, "two_step_required"]);
     assert(!calls.some((c) => c.url.endsWith("state_consume") || c.url.includes("googleapis")));
   }));
-Deno.test("start: with the two-step sign-in done, a no is not_allowed", mock(
-  (c) => c.url.endsWith("can_connect") ? j(false) : null, async () => {
+Deno.test("start: someone who isn't the owner is not_allowed, never told about the two-step sign-in", mock(
+  (c) => c.url.endsWith("connect_check") ? j("not_allowed") : null, async () => {
     const r = await post({ action: "start", business_id: B });
     assertEquals([r.status, (await r.json()).error], [403, "not_allowed"]);
   }));
-Deno.test("start: the two-step check unanswered is try_again, never not_allowed", mock(
-  (c) => c.url.endsWith("can_connect") ? j(false) : c.url.endsWith("/rpc/zella_mfa_satisfied") ? j({ message: "boom" }, 500) : null, async () => {
+Deno.test("start: a paused or closed business says so", mock(
+  (c) => c.url.endsWith("connect_check") ? j("business_not_active") : null, async (calls) => {
+    const r = await post({ action: "start", business_id: B });
+    assertEquals([r.status, (await r.json()).error], [403, "business_not_active"]);
+    assert(!calls.some((c) => c.url.endsWith("state_issue")));
+  }));
+Deno.test("start: an unknown answer is refused (fails closed); an unanswered check is try_again", mock(
+  (c) => c.url.endsWith("connect_check") ? j("maybe") : null, async () => {
+    const r = await post({ action: "start", business_id: B });
+    assertEquals([r.status, (await r.json()).error], [403, "not_allowed"]);
+  }));
+Deno.test("start: the check unanswered is try_again, never not_allowed", mock(
+  (c) => c.url.endsWith("connect_check") ? j({ message: "boom" }, 500) : null, async () => {
     const r = await post({ action: "start", business_id: B });
     assertEquals([r.status, (await r.json()).error], [502, "try_again"]);
   }));
