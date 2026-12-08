@@ -1578,6 +1578,8 @@ most often needed:
   exporter made can still be downloaded (`EXPORT_READY`; its 7 days end it), so no export made under the old rule can be
   downloaded after the apply; the rollback refuses a running or paused export too, and runs the archived exporter only
   when it is production's, whole (8 Dec 2026, CodeAnt).
+  The test claims its template name whether or not it exists, records and drops the databases a failed build made,
+  and fails when it can't drop a database it made (`tests/export_no_model/claim_test.sh`; 8 Dec 2026, CodeAnt nitpick).
   Still open for D-96 (not fixed here): members can read `agent_config_versions.sync_error` (the table) and, through
   `zella_assistant_delivery_status`, `assistant_deliveries.problems`; that text can quote the voice model setting when the
   receptionist can't be served. Closed by `sql/zella_receptionist_problem_privacy.sql` (D-107, pull request #291).

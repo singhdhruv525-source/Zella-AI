@@ -12,7 +12,9 @@
 # still be downloaded (EXPORT_READY) and a changed exporter; the rollback refuses a running export and a missing
 # exporter, keeping the archived original; the rollback runs twice, restores the exporter exactly (and the model comes
 # back into the export, as before), refuses drift; the archive pairing (a stored md5 or text that isn't production's,
-# a missing row) stops the rollback and a re-run; the file applies again after it.
+# a missing row) stops the rollback and a re-run; the file applies again after it. The template name is claimed whether
+# or not it exists; a failed build's databases are recorded and dropped; a database this run made but could not drop
+# fails the run (tests/export_no_model/claim_test.sh checks all three, CodeAnt nitpick on #283).
 set -uo pipefail
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}
@@ -53,30 +55,38 @@ zlock() {   # $1 a database name: 0 when this run now holds it; 1 when another r
 claimed() { case $1 in 0) return 0;; 1) echo "REFUSED: another run is using the name $2 (set $3 to a new name)";; esac; exit 1; }
 zlock "$DB"; claimed $? "$DB" DB
 lookup "$DB" have; [ -z "$have" ] || { echo "REFUSED: database $DB already exists; this run uses only a database it makes (set DB to a new name)"; exit 1; }
-TPL_NEW=0
-lookup "$ZPG_TEMPLATE" have
-if [ -z "$have" ]; then
-  zlock "$ZPG_TEMPLATE"; claimed $? "$ZPG_TEMPLATE" ZPG_TEMPLATE
-  lookup "$ZPG_TEMPLATE" have; [ -z "$have" ] && TPL_NEW=1
-fi
-# the names this run holds: build_live refuses a name another run has claimed, never these
-export ZELLA_NAME_CLAIMED="$DB$([ "$TPL_NEW" = 1 ] && echo " $ZPG_TEMPLATE")"
+# the template name is claimed whether or not it exists (CodeAnt nitpick on #283, as #257 and #278): a template another
+# run has just made exists, and that run drops it at its end, so seeing it is no reason to skip the claim. While another
+# run holds it, this run refuses. Only after the claim is "made by this run" decided, by whether it exists now.
+zlock "$ZPG_TEMPLATE"; claimed $? "$ZPG_TEMPLATE" ZPG_TEMPLATE
+TPL_NEW=0; lookup "$ZPG_TEMPLATE" have; [ -z "$have" ] && TPL_NEW=1
+# the names this run holds, the template always: build_live refuses a name another run has claimed, never these
+export ZELLA_NAME_CLAIMED="$DB $ZPG_TEMPLATE"
 OWN_OID=""; TPL_OID=""
-zdrop() {   # $1 a database this run made, $2 its OID as made ('' = not recorded: nothing is dropped)
-  local o; o=$(dboid "$1") || { echo "cleanup: $1 could not be checked; it is kept" >&2; return 0; }
+# $1 a database this run made, $2 its OID as made ('' = not recorded: nothing is dropped). Returns 1 when a database
+# this run made is left behind: it could not be checked, or the drop failed (a failed drop used to warn only, and the
+# run still passed). A template is unmarked first, as a marked one can't be dropped.
+zdrop() {
+  local o; o=$(dboid "$1") || { echo "FAIL cleanup: $1 could not be checked; drop it by this exact name if this run made it"; return 1; }
   [ -n "$o" ] || return 0
   [ -n "$2" ] || { echo "cleanup: $1 has no recorded OID from this run; it is kept" >&2; return 0; }
-  if [ "$o" = "$2" ]; then "${PQ[@]}" -c "drop database \"$1\" with (force)" > /dev/null || echo "cleanup: could not drop $1" >&2
-  else echo "cleanup: $1 is not the database this run made (OID $o, made $2); it is kept" >&2; fi
+  [ "$o" = "$2" ] || { echo "cleanup: $1 is not the database this run made (OID $o, made $2); it is kept" >&2; return 0; }
+  "${PQ[@]}" -c "alter database \"$1\" is_template false" -c "drop database \"$1\" with (force)" > /dev/null 2>&1 && [ -z "$(dboid "$1")" ] \
+    || { echo "FAIL cleanup: could not drop $1 (made by this run, OID $2); drop it by this exact name"; return 1; }
 }
-cleanup() { zdrop "$DB" "$OWN_OID"; [ "$TPL_NEW" = 1 ] && zdrop "$ZPG_TEMPLATE" "$TPL_OID"
-  kill "$ZLK_PID" 2> /dev/null; rm -f "$ZLKERR"; return 0; }
+dropall() { local r=0; zdrop "$DB" "$OWN_OID" || r=1; OWN_OID=""
+  if [ "$TPL_NEW" = 1 ]; then zdrop "$ZPG_TEMPLATE" "$TPL_OID" || r=1; TPL_OID=""; fi; return $r; }
+# on any exit: what is left is dropped, and a database of this run's left behind turns the exit status into a failure
+cleanup() { local rc=$?; dropall || rc=1; kill "$ZLK_PID" 2> /dev/null; rm -f "$ZLKERR"; exit $rc; }
 trap cleanup EXIT
 # right after build_live made the database (and the template, when this run made it), as the fixtures' hook does (a
 # failed lookup records nothing, so nothing is dropped; the checks below then fail the run)
 zella_after_build() { OWN_OID=$(dboid "$DB") || OWN_OID=""
   if [ "$TPL_NEW" = 1 ]; then TPL_OID=$(dboid "$ZPG_TEMPLATE") || TPL_OID=""; fi; return 0; }
-"$REPO/tests/lib/build_live.sh" "$DB" || { echo "FAIL build"; exit 1; }
+# a build that fails may already have made the database or the template: they are recorded by OID before the run stops,
+# so the cleanup drops them (CodeAnt nitpick on #283). Only names this run claimed and found absent are recorded (the
+# template only when TPL_NEW), so nothing of another run's is ever dropped.
+"$REPO/tests/lib/build_live.sh" "$DB" || { zella_after_build; echo "FAIL build"; exit 1; }
 zella_after_build
 [ -n "$OWN_OID" ] || { echo "FAIL the database's OID was not recorded; $DB is kept"; exit 1; }
 # a template this run made but couldn't record would be left behind by a passing run (CodeAnt nitpick on #740)
@@ -271,5 +281,7 @@ q "alter function public.zella_export_rows_aside(uuid,uuid,text,text,integer) re
 q "create or replace function public.zella_export_rows(p_id uuid, p_token uuid, p_table text, p_after text, p_limit integer) returns jsonb language sql security definer set search_path = public as \$f\$ select null::jsonb \$f\$" > /dev/null
 out=$("${P[@]}" -f "$F" 2>&1); [[ "$out" == *VERSION_MISMATCH* ]] && ok "a changed exporter stops the file" || bad "drift: $out"
 out=$("${RBRUN[@]}" 2>&1); [[ "$out" == *ROLLBACK_DRIFT* ]] && [ -n "$(q "select to_regprocedure('public.zella_export_platform_only(text)')")" ] && ok "and stops the rollback, changing nothing" || bad "rollback drift: $out"
+# the run's own databases are dropped before the summary, so a drop that fails is counted
+dropall || bad "cleanup: a database this run made could not be dropped"
 echo; echo "$passes passed, $fails failed"
 [ $fails -eq 0 ] && echo "ALL PASSED" || { echo "$fails FAILED"; exit 1; }
