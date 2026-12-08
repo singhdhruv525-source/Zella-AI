@@ -35,7 +35,8 @@
 -- sql/zella_extra_line_money_rules.sql's on it (e6430626, step 3a); before it, VERSION_MISMATCH (CodeAnt on #687). No
 -- later chain file changes zella_billing_email_common.
 -- Version guard (DB-3): zella_billing_email_common must be email fixes' version (archived first) or this file's,
--- otherwise VERSION_MISMATCH and nothing changes. Read committed only, under the billing chain lock. Safe to run twice.
+-- otherwise VERSION_MISMATCH and nothing changes. Read committed only, under the schema change lock and then the billing
+-- chain lock (one lock order, PR #742). Safe to run twice.
 -- Verify: tests/billing_email_autopay/run.sh. Rollback: sql/rollback/zella_billing_email_autopay_rollback.sql (exact).
 -- Needs the owner's approval before it is applied to production (NN-4).
 begin;
@@ -44,6 +45,8 @@ do $$ begin   -- read committed only: a statement after the lock below sees what
     raise exception 'ISOLATION_REQUIRED: run this file at read committed, not %', current_setting('transaction_isolation');
   end if;
 end $$;
+-- one lock order for every file (PR #742): the schema change lock first, then the billing chain lock
+select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
 select pg_advisory_xact_lock(hashtextextended('zella_billing_chain', 0));   -- the billing chain lock (docs/admin/DEPLOY_ORDER.md)
 
 do $$
@@ -124,19 +127,17 @@ begin
   return new;
 end $$;
 revoke all on function public.zella_billing_mode_new_subscription() from public, anon, authenticated;
--- CREATE TRIGGER takes SHARE ROW EXCLUSIVE on subscriptions: it waits for a Stripe webhook's open update and, queued,
--- holds up every later write. On a second run DROP TRIGGER takes ACCESS EXCLUSIVE, which also holds up every read, and
--- the call gate reads subscriptions on every call (sql/zella_call_limits.sql); DROP TRIGGER IF EXISTS with no trigger
--- keeps no lock. Wait at most 5 seconds for either, never queue for long behind a webhook's update (AI-12, backend
--- review on #687); on a timeout nothing changes, run it again
-set local lock_timeout = '5s';
-drop trigger if exists zella_billing_mode_new_subscription on public.subscriptions;
-create trigger zella_billing_mode_new_subscription before update of external_subscription_id on public.subscriptions
+-- CREATE OR REPLACE TRIGGER, first run or second: SHARE ROW EXCLUSIVE on subscriptions, never ACCESS EXCLUSIVE (no
+-- DROP TRIGGER), so the call gate's reads of subscriptions on every call (sql/zella_call_limits.sql) never wait behind
+-- it. It still waits for a Stripe webhook's open update and, queued, holds up later writes: at most 2 seconds, the
+-- value of the other call-path files (AI-12, backend review on #687); on a timeout nothing changes, run it again
+set local lock_timeout = '2s';
+create or replace trigger zella_billing_mode_new_subscription before update of external_subscription_id on public.subscriptions
   for each row execute function public.zella_billing_mode_new_subscription();
 -- every billing email asks whether the subscription's customer.subscription.updated was applied: an index of exactly
 -- those events (applied, no error), so the question reads a few rows, never the whole, growing billing_events table
 -- (CodeAnt on #687). Built in this transaction, so the webhook's writes to billing_events wait for it (a share lock,
--- at most 5 seconds to get it, above); the partial index holds only applied subscription updates
+-- at most 2 seconds to get it, above); the partial index holds only applied subscription updates
 create index if not exists billing_events_subscription_reported_idx on public.billing_events (ordering_key)
   where pipeline = 'stripe_v2' and type = 'customer.subscription.updated' and status = 'processed' and error is null;
 commit;

@@ -5,20 +5,23 @@
 -- and its function (refused, ROLLBACK_DRIFT, if that function is not the file's version). A collection_method the
 -- trigger removed is not put back: it was a replaced Stripe subscription's, and the next customer.subscription.updated
 -- records the current one's.
--- Read committed only, under the billing chain lock. Safe to run twice.
+-- Read committed only, under the schema change lock and then the billing chain lock (one lock order, PR #742). Safe to
+-- run twice.
 begin;
 do $$ begin
   if current_setting('transaction_isolation') <> 'read committed' then
     raise exception 'ISOLATION_REQUIRED: run this file at read committed, not %', current_setting('transaction_isolation');
   end if;
 end $$;
+-- one lock order for every file (PR #742): the schema change lock first, then the billing chain lock
+select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
 select pg_advisory_xact_lock(hashtextextended('zella_billing_chain', 0));   -- the billing chain lock (docs/admin/DEPLOY_ORDER.md)
--- DROP TRIGGER takes ACCESS EXCLUSIVE on subscriptions (CREATE TRIGGER takes only SHARE ROW EXCLUSIVE), which blocks
--- every read, and the call gate reads subscriptions on every call; DROP INDEX takes ACCESS EXCLUSIVE on billing_events
--- (sql/zella_call_limits.sql): wait at most 5 seconds for any lock from here, never queue for long behind a Stripe
--- webhook's update and hold every reader up behind this rollback (AI-12, backend review on #687); on a timeout nothing
--- changes, run it again
-set local lock_timeout = '5s';
+-- DROP TRIGGER takes ACCESS EXCLUSIVE on subscriptions, which blocks every read, and the call gate reads subscriptions
+-- on every call (sql/zella_call_limits.sql); DROP INDEX takes ACCESS EXCLUSIVE on billing_events. Wait at most 2 seconds
+-- for any lock from here (the value of the other call-path files), never queue for long behind a Stripe webhook's
+-- update and hold every reader up behind this rollback (AI-12, backend review on #687); on a timeout nothing changes,
+-- run it again
+set local lock_timeout = '2s';
 
 do $$
 declare d text; arch_def text; arch_md5 text;

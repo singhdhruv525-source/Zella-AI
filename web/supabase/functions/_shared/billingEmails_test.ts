@@ -118,6 +118,17 @@ Deno.test("automatic payment not known: A2, A3 and B1 never say the plan will co
   }
 });
 
+Deno.test("automatic payment not known: B1's subject, headline and tiles never promise a renewal (NN-11, tenant review on #687)", () => {
+  const f = { amount: "$299.00", renewDate: "Feb 1, 2027", plan: "Apex" };
+  const m = render("B1", { ...f, hasCard: true, card: "4242", cardBrand: "Visa", autoPayUnknown: true });
+  assert(!/renew/i.test(m.subject), `B1 subject: ${m.subject}`);
+  assert(!/renew/i.test(m.text), `B1 text: ${m.text}`);
+  assert(/next billing date/i.test(m.subject) && /Feb 1, 2027/.test(m.subject), `B1 subject says the date: ${m.subject}`);
+  // a known mode keeps its renewal words
+  assert(/renews on Feb 1, 2027/.test(render("B1", { ...f, hasCard: true, card: "4242", cardBrand: "Visa" }).subject));
+  assert(/renews on Feb 1, 2027/.test(render("B1", { ...f, hasCard: true, card: "4242", cardBrand: "Visa", autoPayOn: false }).subject));
+});
+
 Deno.test("automatic payment not known and no card on file: C1 uses the neutral words too, not the pay-it-yourself fallback (CodeAnt design nitpick on #687)", () => {
   const f = { invoice: "ZV 1", total: "$299.00", date: "Jan 1, 2027", period: "Jan 1 to Jan 31, 2027", lines: [] };
   // the brand is rendered with a no-break space (Zella\u00a0Voice), as the other checks here match it with \s

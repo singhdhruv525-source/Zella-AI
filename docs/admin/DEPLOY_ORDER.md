@@ -422,8 +422,10 @@ after (`NN-4`, `DEC-1`). Where two files change the same function, the later one
    `subscriptions` (function md5 `a432439e7988d0081119cc4638d99a0f`): a new Stripe subscription on a row starts with no
    recorded mode. It adds the partial index `billing_events_subscription_reported_idx`, so each email's "reported"
    lookup reads only applied subscription updates (building it holds webhook writes to `billing_events` briefly). It
-   takes the chain lock. It and its rollback wait at most 5 seconds for the trigger's lock on
-   `subscriptions` (`lock_timeout`): on `lock timeout` nothing changed; run it again when no webhook is mid-update. Its rollback goes first in the chain's rollback (email fixes' rollback refuses while it is applied).
+   takes the schema change lock and then the chain lock (one lock order, PR #742). It creates the trigger with CREATE OR
+   REPLACE TRIGGER (never ACCESS EXCLUSIVE, so the call gate's reads of `subscriptions` never wait behind it); the
+   rollback's DROP TRIGGER does take ACCESS EXCLUSIVE. Both wait at most 2 seconds for their locks (`lock_timeout`, as
+   the other call-path files): on `lock timeout` nothing changed; run it again when no webhook is mid-update. Its rollback goes first in the chain's rollback (email fixes' rollback refuses while it is applied).
 
 `sql/zella_email_must.sql` (after step 1) already builds on step 1's `zella_billing_usage_email_trg`. Then the
 `billing-api` edge function and the web app, as in `docs/PAYMENTS_ARCHITECTURE.md` (apply order, review 5).

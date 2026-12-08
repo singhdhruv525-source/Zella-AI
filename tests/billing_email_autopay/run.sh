@@ -261,32 +261,73 @@ q "$TDEF" > /dev/null
 [ "$(q "select md5(pg_get_functiondef($TF))")" = "$T1" ] && "${P[@]}" -f "$RB" > /dev/null 2>&1 && [ "$(snapshot)" = "$BEFORE" ] \
   && ok "(set up) this file's trigger function back; the rollback then restores the state before exactly" || bad "restore after trigger drift"
 
-# ---- the trigger DDL waits at most 5 seconds for subscriptions (AI-12, backend review on #687): DROP TRIGGER takes
-# ACCESS EXCLUSIVE on subscriptions, and one queued behind a Stripe webhook's open update would block every read of
-# subscriptions behind it (the call gate reads it on every call, sql/zella_call_limits.sql); CREATE TRIGGER takes SHARE
-# ROW EXCLUSIVE, which waits for that update too and, queued, blocks every later write. With a
-# session holding an update on a subscriptions row, the rollback and the file each fail with a lock timeout, at once,
-# changing nothing
 "${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(md)" = "$M1" ] || bad "(set up) apply before the lock check: $(md)"
-LK_APP=zab_hold_$ZSFX; LK_RUN=zab_ddl_$ZSFX; SL=$(snapshot)
-PGAPPNAME=$LK_APP "${P[@]}" -c "begin; update public.subscriptions set updated_at = updated_at where business_id = '$BA'; select pg_sleep(60); commit" > /dev/null 2>&1 & LK_PID=$!
-held=0
-for _ in $(seq 1 100); do
-  [ "$(q "select pg_stat_clear_snapshot(); select count(*) from pg_locks l join pg_stat_activity a on a.pid = l.pid
-          where a.application_name = '$LK_APP' and l.granted and l.relation = 'public.subscriptions'::regclass and l.mode = 'RowExclusiveLock'" | tail -1)" = 1 ] && { held=1; break; }
-  sleep 0.1
-done
-lk_try() {   # file: its output, run with a 20 second cap (the holder sleeps 60); prints the seconds it took last
-  local t0=$SECONDS out; out=$(PGAPPNAME=$LK_RUN timeout 20 "${P[@]}" -f "$1" 2>&1); echo "$out"; echo "took $((SECONDS - t0))"; }
-OUTR=$(lk_try "$RB"); OUTA=$(lk_try "$F")
-alive=0; kill -0 "$LK_PID" 2> /dev/null && alive=1
-[ "$held" = 1 ] && [ "$alive" = 1 ] && [[ "$OUTR" == *"lock timeout"* ]] && [[ "$OUTA" == *"lock timeout"* ]] \
-  && [[ "$(tail -1 <<< "$OUTR")" =~ ^took\ ([0-9]|1[0-2])$ ]] && [[ "$(tail -1 <<< "$OUTA")" =~ ^took\ ([0-9]|1[0-2])$ ]] \
+# ---- lock tests, synchronized on the locks themselves and never on time: no sleep anywhere. A controller session (fed
+# through a FIFO) holds an advisory lock; the session under test is blocked on it with no timer; each wait is one SQL loop
+# over pg_locks (pg_stat_clear_snapshot on every look; run-unique application names), at most 10 seconds
+LK_K=$(( (RANDOM << 15) | RANDOM )); CTL_APP=zab_ctl_$ZSFX; LK_APP=zab_hold_$ZSFX; LK_RUN=zab_ddl_$ZSFX; RD_APP=zab_read_$ZSFX
+LOCKS_OF() { echo "select 1 from pg_locks l join pg_stat_activity a on a.pid = l.pid where a.datname = current_database() and a.application_name = '$1' and $2"; }
+waitfor() {   # SQL condition, what is awaited: one statement that loops, no sleep, at most 10 seconds
+  q "do \$w\$ declare t0 timestamptz := clock_timestamp(); begin loop perform pg_stat_clear_snapshot(); exit when exists ($1);
+       if clock_timestamp() > t0 + interval '10 seconds' then raise exception 'WAIT_TIMEOUT'; end if; end loop; end \$w\$" > /dev/null 2>&1; }
+ms() { date +%s%3N; }
+ctl_start() { LK_FIFO=$(mktemp -u); mkfifo "$LK_FIFO"; PGAPPNAME=$CTL_APP "${P[@]}" < "$LK_FIFO" > /dev/null 2>&1 & CTL_PID=$!; exec {LK_FD}> "$LK_FIFO"; }
+ctl() { echo "$1" >&"$LK_FD"; }
+ctl_stop() { exec {LK_FD}>&-; wait "$CTL_PID" 2> /dev/null; rm -f "$LK_FIFO"; }
+
+# ---- one lock order (PR #742): the file and its rollback take zella_schema_change first, then zella_billing_chain. With
+# the schema change lock held elsewhere, each of them waits for it before taking anything else, then goes on
+order() { grep -o "pg_advisory_xact_lock(hashtextextended('zella_[a-z_]*'" "$1" | grep -o "zella_[a-z_]*" | tr '\n' ' '; }
+[ "$(order "$F")" = "zella_schema_change zella_billing_chain " ] && [ "$(order "$RB")" = "zella_schema_change zella_billing_chain " ] \
+  && python3 "$REPO/sql/rollback/validate.py" --lock "$F" && python3 "$REPO/sql/rollback/validate.py" --lock "$RB" \
+  && ok "the file and its rollback take zella_schema_change, then zella_billing_chain (one lock order)" || bad "lock order: file '$(order "$F")', rollback '$(order "$RB")'"
+ctl_start; ctl "select pg_advisory_lock(hashtextextended('zella_schema_change', 0));"
+waitfor "$(LOCKS_OF "$CTL_APP" "l.locktype = 'advisory' and l.granted")"; SC_HELD=$?
+sc_try() {   # file, expected md5 after it: it must wait on the schema change lock, holding no lock of its own, then finish
+  local out=$(mktemp) w held
+  ( PGAPPNAME=$LK_RUN timeout 60 "${P[@]}" -f "$1" > "$out" 2>&1; echo "rc $?" >> "$out" ) & local pid=$!
+  waitfor "$(LOCKS_OF "$LK_RUN" "l.locktype = 'advisory' and not l.granted")"; w=$?
+  held=$(q "select pg_stat_clear_snapshot(); select count(*) from pg_locks l join pg_stat_activity a on a.pid = l.pid where a.application_name = '$LK_RUN' and l.locktype = 'advisory' and l.granted" | tail -1)
+  ctl "select pg_advisory_unlock(hashtextextended('zella_schema_change', 0));"; wait "$pid"
+  ctl "select pg_advisory_lock(hashtextextended('zella_schema_change', 0));"
+  [ "$w" = 0 ] && [ "$held" = 0 ] && grep -qx 'rc 0' "$out" && [ "$(md)" = "$2" ]; local r=$?
+  [ $r = 0 ] || echo "waited $w, held $held, $(grep -m1 -E 'ERROR|rc' "$out"), $(md)"; rm -f "$out"; return $r; }
+OUT=""; OUT2=""; OUT=$(sc_try "$RB" "$M0") && OUT2=$(sc_try "$F" "$M1") && [ "$SC_HELD" = 0 ] \
+  && ok "with the schema change lock held elsewhere, the rollback and the file each wait for it first, then run" || bad "schema change lock: held $SC_HELD; $OUT $OUT2"
+ctl "select pg_advisory_unlock_all();"; ctl_stop
+
+# ---- the trigger DDL waits at most 2 seconds for subscriptions (AI-12, backend review on #687; the value of the other
+# call-path files): the call gate reads subscriptions on every call (sql/zella_call_limits.sql). The file uses CREATE OR
+# REPLACE TRIGGER (SHARE ROW EXCLUSIVE, never ACCESS EXCLUSIVE), so while it waits behind a webhook's open update the
+# call gate's reads go on; the rollback's DROP TRIGGER takes ACCESS EXCLUSIVE, at most 2 seconds. With a session holding
+# an update on a subscriptions row: the file and the rollback each fail with a lock timeout after 2 to 4 seconds,
+# changing nothing, and a read of subscriptions during the file's wait goes through at once
+"${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(md)|$(q "$TRG")" = "$M1|1" ] || bad "(set up) the file applied before the lock wait: $(md) $(q "$TRG")"
+SL=$(snapshot)
+ctl_start; ctl "select pg_advisory_lock($LK_K);"
+waitfor "$(LOCKS_OF "$CTL_APP" "l.locktype = 'advisory' and l.granted")"
+PGAPPNAME=$LK_APP "${P[@]}" -c "begin; update public.subscriptions set updated_at = updated_at where business_id = '$BA'; select pg_advisory_xact_lock_shared($LK_K); commit" > /dev/null 2>&1 & LK_PID=$!
+waitfor "$(LOCKS_OF "$LK_APP" "l.locktype = 'advisory' and not l.granted")" \
+  && waitfor "$(LOCKS_OF "$LK_APP" "l.relation = 'public.subscriptions'::regclass and l.mode = 'RowExclusiveLock' and l.granted")"; HELD=$?
+lk_try() {   # file: its output, then "took <ms>" (a 20 second cap; the holder waits for the controller, not a timer)
+  local t0 out; t0=$(ms); out=$(PGAPPNAME=$LK_RUN timeout 20 "${P[@]}" -f "$1" 2>&1); echo "$out"; echo "took $(( $(ms) - t0 ))"; }
+in_window() { local t; t=$(tail -1 <<< "$1" | grep -o '[0-9]*$'); [ -n "$t" ] && [ "$t" -ge 1900 ] && [ "$t" -le 4000 ]; }
+OUTR=$(lk_try "$RB")
+# the file, in the background: while it waits on subscriptions, a read of subscriptions (as the call gate makes) must not
+# wait behind it
+AO=$(mktemp); ( lk_try "$F" > "$AO" ) & APID=$!
+waitfor "$(LOCKS_OF "$LK_RUN" "l.relation = 'public.subscriptions'::regclass and not l.granted")"; AW=$?
+RD=$(PGAPPNAME=$RD_APP "${P[@]}" -c "set lock_timeout = '1s'" -c "select count(*) from public.subscriptions" 2>&1)
+wait "$APID"; OUTA=$(cat "$AO"); rm -f "$AO"
+HOLDING=$(q "select pg_stat_clear_snapshot(); select count(*) from pg_stat_activity where application_name = '$LK_APP'" | tail -1)
+[ "$HELD" = 0 ] && [ "$HOLDING" = 1 ] && [[ "$OUTR" == *"lock timeout"* ]] && [[ "$OUTA" == *"lock timeout"* ]] && in_window "$OUTR" && in_window "$OUTA" \
   && [ "$(md)|$(q "$TRG")" = "$M1|1" ] && [ "$(snapshot)" = "$SL" ] \
-  && ok "with an update held on subscriptions, the rollback and the file each fail with a lock timeout within seconds, changing nothing (AI-12)" \
-  || bad "lock wait: held $held, holder alive $alive; rollback: $(grep -m1 -E 'ERROR|took' <<< "$OUTR") $(tail -1 <<< "$OUTR"); file: $(grep -m1 -E 'ERROR|took' <<< "$OUTA") $(tail -1 <<< "$OUTA"); $(md) $(q "$TRG")"
-q "select count(pg_terminate_backend(pid)) from pg_stat_activity where application_name in ('$LK_APP', '$LK_RUN')" > /dev/null
-wait "$LK_PID" 2> /dev/null
+  && ok "with an update held on subscriptions, the rollback and the file each fail with a lock timeout after 2 to 4 seconds, changing nothing (AI-12)" \
+  || bad "lock wait: held $HELD, holder there $HOLDING; rollback: $(grep -m1 ERROR <<< "$OUTR") $(tail -1 <<< "$OUTR"); file: $(grep -m1 ERROR <<< "$OUTA") $(tail -1 <<< "$OUTA"); $(md) $(q "$TRG")"
+[ "$AW" = 0 ] && [[ "$RD" =~ ^[0-9]+$ ]] && ok "while the file waits behind that update, a read of subscriptions goes through (the call gate never waits for it)" \
+  || bad "read during the file's wait: file seen waiting $AW; read: $RD"
+ctl "select pg_advisory_unlock($LK_K);"; wait "$LK_PID" 2> /dev/null; ctl_stop
+q "select count(pg_terminate_backend(pid)) from pg_stat_activity where application_name in ('$LK_APP', '$LK_RUN', '$RD_APP')" > /dev/null
 "${P[@]}" -f "$RB" > /dev/null 2>&1 && [ "$(snapshot)" = "$BEFORE" ] && "${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(md)|$(q "$TRG")" = "$M1|1" ] \
   && ok "once the update ends, the rollback restores the state before exactly and the file applies again" || bad "after the lock check: $(md) $(q "$TRG")"
 loc_done

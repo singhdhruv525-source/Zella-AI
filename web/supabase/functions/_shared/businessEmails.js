@@ -691,13 +691,15 @@ export const EMAILS = [
     button: ["View receipt", has(d, "documentUrl") ? d.documentUrl : L(d, INVOICES)], footer: BILL_FOOT })),
 
   e("B1", "billing_b", "Your plan renews soon", "3 days before each renewal (yearly plans also 7 days before)", M, (d) => ({
-    tone: "info", icon: "cal", label: "Renewal", subject: `Your plan renews on ${d.renewDate}`, headline: "Your plan renews soon",
+    // automatic payment not known: the label, subject, headline and tile name the next billing date, never a renewal (NN-11)
+    tone: "info", icon: "cal", label: autoPayUnknown(d) ? "Billing" : "Renewal", subject: autoPayUnknown(d) ? `Your next billing date is ${d.renewDate}` : `Your plan renews on ${d.renewDate}`,
+    headline: autoPayUnknown(d) ? "Your next billing date is soon" : "Your plan renews soon",
     // one of three (BILLING_EMAILS B1): auto-debit off, the invoice; a card known, the charge; none known, payment needed
     summary: { text: has(d, "autoPayOn") && d.autoPayOn === false ? `On ${d.renewDate} we will email your invoice for about ${d.amount} plus any pay as you go minutes.`
       : autoPayUnknown(d) ? `Your next billing date is ${d.renewDate}: about ${d.amount} plus any pay as you go minutes. You can see how you pay in Zella Voice, under Settings > Billing.`
       : d.hasCard ? `On ${d.renewDate} we will charge your ${cardText(d)} about ${d.amount} plus any pay as you go minutes. Nothing to do.`
       : `Add a card or update yours before ${d.renewDate} so your plan renews without a break. It will be about ${d.amount} plus any pay as you go minutes.`,
-      tiles: [["Plan", d.plan], ["About", d.amount, null, true], ["Renews", d.renewDate]] },
+      tiles: [["Plan", d.plan], ["About", d.amount, null, true], [autoPayUnknown(d) ? "Next billing date" : "Renews", d.renewDate]] },
     button: (has(d, "autoPayOn") && d.autoPayOn === false) || autoPayUnknown(d) || d.hasCard ? ["Billing settings", L(d, BILLING)] : ["Add a card", L(d, INVOICES)], footer: BILL_FOOT })),
   e("B2", "billing_b", "Card expiring soon", "30 days before the saved card expires", M, (d) => ({
     tone: "heads", icon: "card", label: "Card", subject: "Your card expires before your next renewal", headline: "Time for a new card",
