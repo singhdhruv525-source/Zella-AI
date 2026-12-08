@@ -71,6 +71,10 @@ beh() { local out; out=$("${P[@]}" -d "$DB" -f "$1" 2>&1)
     || echo "$(echo "$out" | grep -c '^PASS ') passed, then: $(echo "$out" | grep -m1 -oE 'FAILED: .*|ERROR: .*')"; }
 
 MAIN=${DB}; fresh "$MAIN"
+# production's zella_ai_voice and zella_create_callback before #678 and #725 (923639e6, f9221c13): kept as text for the
+# exact pair checks below
+b64() { "${P[@]}" -d "$DB" -c "select translate(encode(convert_to(pg_get_functiondef('$1'::regprocedure), 'UTF8'), 'base64'), E'\n', '')"; }
+AV0=$(b64 "$SIG_AV"); CC0=$(b64 "$SIG_CC")
 r=$(chain zella_message_caller_match zella_callback_customer); [ -z "$r" ] || { bad "production since 7 Dec 2026: $r"; finish; }
 [ "$(q "$TWO")" = cf2dacc9/da0bf254 ] && ok "production now (#678, #725): zella_ai_voice cf2dacc9, zella_create_callback da0bf254" || { bad "base: $(q "$TWO")"; finish; }
 M678=$(beh "$REPO/tests/message_caller_match/behavior.sql")
@@ -110,6 +114,23 @@ for sig in 'public.zella_ai_tool(text,uuid,text,jsonb,text)' "$SIG_AV" 'public.z
   [ "$e1" = VERSION_MISMATCH ] && [ "$e2" = VERSION_MISMATCH ] && [ "$f1" = "$f0" ] && [ "$g1" = "$g0" ] && [ -z "$(err "$F")" ] && [ "$(fp)" = "$A" ] \
     && ok "a re-run with the archived original of ${sig%%(*} missing, or altered, stops (VERSION_MISMATCH), nothing changed" \
     || bad "re-run, archive of ${sig%%(*}: missing [$e1] altered [$e2]"
+done
+# exact pairs on a re-run (backend review of #733): an archived original that is whole but is the other version this
+# file accepts (production's before #678 for zella_ai_voice 45d405b3, before #725 for zella_create_callback 9285ad0b)
+# stops it (VERSION_MISMATCH), nothing changed, as the rollback would refuse it
+for x in "$SIG_AV|$AV0|923639e6" "$SIG_CC|$CC0|f9221c13"; do
+  IFS='|' read -r sig b v <<< "$x"
+  w="migration = 'zella_tool_policy_shared' and signature = '$sig'"
+  q "update public.zella_function_archive set migration = 'zz_hidden' where $w;
+     insert into public.zella_function_archive (migration, signature, definition, definition_md5)
+     select 'zella_tool_policy_shared', '$sig', t, md5(t) from (select convert_from(decode('$b', 'base64'), 'UTF8') t) x" > /dev/null
+  got=$(q "select left(definition_md5, 8) || '/' || (md5(definition) = definition_md5) from public.zella_function_archive where $w"); f0=$(fp)
+  e=$(err "$F"); f1=$(fp)
+  q "delete from public.zella_function_archive where $w;
+     update public.zella_function_archive set migration = 'zella_tool_policy_shared' where migration = 'zz_hidden' and signature = '$sig'" > /dev/null
+  [ "$got" = "$v/true" ] && [ "$e" = VERSION_MISMATCH ] && [ "$f1" = "$f0" ] && [ -z "$(err "$F")" ] && [ "$(fp)" = "$A" ] \
+    && ok "a re-run with ${sig%%(*}'s archive holding the other accepted original ($v, whole) stops (VERSION_MISMATCH), nothing changed" \
+    || bad "re-run, ${sig%%(*} archive $got: [$e]"
 done
 
 # behavior on top of #678 and #725

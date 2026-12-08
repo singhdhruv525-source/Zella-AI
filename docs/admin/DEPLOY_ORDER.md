@@ -662,7 +662,7 @@ step 2 (AI-15).
    `9285ad0b` (`3a3e563f`, contact window's with #725, becomes `8786da22`), exactly the md5s #725 lists for this file
    under it, each checked after the edit. #678's and #725's rollbacks refuse while it sits on top; its own rollback
    puts back the version it found (archive md5 checked against its pair); a re-run over its own versions refuses
-   (`VERSION_MISMATCH`) when an archived original is missing or changed. It runs only at read committed, under the
+   (`VERSION_MISMATCH`) when an archived original is missing, changed or not the exact pair of the version found. It runs only at read committed, under the
    schema change lock. Contact window can go after this file only with #731 merged: #731's rebuilt
    `sql/zella_contact_window.sql` accepts `9285ad0b` and gives `8786da22`, the same text as this file on contact window's;
    main's contact window before #731 refuses `9285ad0b` (`VERSION_MISMATCH`). So merge #731 before applying contact

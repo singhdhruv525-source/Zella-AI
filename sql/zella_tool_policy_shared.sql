@@ -40,7 +40,8 @@
 --      ('connected', 'failed') instead of writing 'attempted' over it.
 -- VERSION GUARD (DB-3): every changed function must be a version this file was written for (md5s below) or this
 -- file's; the helper absent or this file's. Otherwise VERSION_MISMATCH and nothing changes. All are archived first; on
--- a re-run, a function already this file's needs its archived original there and whole, else VERSION_MISMATCH.
+-- a re-run, a function already this file's needs its archived original there, whole and its exact pair, else
+-- VERSION_MISMATCH.
 -- Owner decision D-258 (7 Dec 2026): production now has #678 (sql/zella_message_caller_match.sql) and #725
 -- (sql/zella_callback_customer.sql), so zella_ai_voice may be cf2dacc9 and zella_create_callback da0bf254 (or 3a3e563f,
 -- #725's on contact window's). Exact pairs: each becomes exactly what #678 and #725 make of this file's own versions
@@ -83,11 +84,11 @@ begin
        array['d1b0fa83bce646e586692ad4d95a442b', '45d405b31af1e3115ab2bbabd7ca8296'])) v(sig, prod, mine) loop
     h := md5(pg_get_functiondef(to_regprocedure(f.sig)));
     if h is null or not (h = any (f.prod) or h = any (f.mine)) then raise exception 'VERSION_MISMATCH: % is not a version this file was written for (%)', f.sig, h; end if;
-    -- already this file's (a re-run): its archived original must be there and whole (its text matches its checksum, one
-    -- of the versions this file was written for), or the rollback would refuse later; otherwise nothing changes (CodeAnt
-    -- on #733)
+    -- already this file's (a re-run): its archived original must be there and whole (its text matches its checksum) and
+    -- be the exact pair of the version found (the n-th result's n-th original, as the rollback requires), or the
+    -- rollback would refuse later; otherwise nothing changes (CodeAnt and the backend review of #733)
     if h = any (f.mine) and not exists (select 1 from public.zella_function_archive a where a.migration = 'zella_tool_policy_shared'
-         and a.signature = f.sig and md5(a.definition) = a.definition_md5 and a.definition_md5 = any (f.prod)) then
+         and a.signature = f.sig and md5(a.definition) = a.definition_md5 and a.definition_md5 = f.prod[array_position(f.mine, h)]) then
       raise exception 'VERSION_MISMATCH: % is this file''s version but its archived original is missing or changed; nothing changed', f.sig;
     end if;
     if h = any (f.prod) then
@@ -321,9 +322,11 @@ begin
   if to_regprocedure(s) is null then raise exception 'VERSION_MISMATCH: % is missing', s; end if;
   d := pg_get_functiondef(s::regprocedure); h := md5(d);
   if h in ('494efa7f173dd1bbb8598aa7fa09c76c', '0ea3527d90777272974bb2d83ec7eec6') then   -- already this file's
-    -- a re-run: its archived original must be there and whole, as above (CodeAnt on #733)
+    -- a re-run: its archived original must be there, whole and its exact pair, as above (production's fdf4a4da became
+    -- 494efa7f; sql/zella_transfer_numbers_us.sql's 9d3e7323 became 0ea3527d)
     if not exists (select 1 from public.zella_function_archive a where a.migration = 'zella_tool_policy_shared' and a.signature = s
-                     and md5(a.definition) = a.definition_md5 and a.definition_md5 in ('fdf4a4dabb2e55b1d82237c6be2deb9f', '9d3e7323b6afb696564d1fbad550ed9d')) then
+                     and md5(a.definition) = a.definition_md5
+                     and a.definition_md5 = case h when '494efa7f173dd1bbb8598aa7fa09c76c' then 'fdf4a4dabb2e55b1d82237c6be2deb9f' else '9d3e7323b6afb696564d1fbad550ed9d' end) then
       raise exception 'VERSION_MISMATCH: % is this file''s version but its archived original is missing or changed; nothing changed', s;
     end if;
     return;
@@ -365,9 +368,9 @@ begin
   if to_regprocedure(s) is null then raise exception 'VERSION_MISMATCH: % is missing', s; end if;
   d := pg_get_functiondef(s::regprocedure); h := md5(d);
   if h = any (mine) then   -- already this file's
-    -- a re-run: its archived original must be there and whole, as above (CodeAnt on #733)
+    -- a re-run: its archived original must be there, whole and its exact pair (found[n] for mine[n]), as above
     if not exists (select 1 from public.zella_function_archive a where a.migration = 'zella_tool_policy_shared' and a.signature = s
-                     and md5(a.definition) = a.definition_md5 and a.definition_md5 = any (found)) then
+                     and md5(a.definition) = a.definition_md5 and a.definition_md5 = found[array_position(mine, h)]) then
       raise exception 'VERSION_MISMATCH: % is this file''s version but its archived original is missing or changed; nothing changed', s;
     end if;
     return;
