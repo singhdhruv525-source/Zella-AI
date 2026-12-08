@@ -22,6 +22,9 @@ export const GOOGLE = {
   info: "https://mybusinessbusinessinformation.googleapis.com/v1",
 } as const;
 export const MAX_ACCOUNTS = 10, MAX_LOCATIONS = 100;
+// at most this many list requests to Google per sign-in, accounts and locations together (CodeAnt P2 on #268): pages with
+// a next token but nothing usable can never make the function call Google without end
+export const MAX_PAGES = 30;
 
 const enc = new TextEncoder();
 const b64url = (b: Uint8Array) => btoa(String.fromCharCode(...b)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
@@ -96,7 +99,9 @@ export function locationsUrl(accountId: string, pageToken?: string): string {
 export function nextPage(body: unknown): { token: string } | "none" | "bad" {
   const t = body && typeof body === "object" ? (body as { nextPageToken?: unknown }).nextPageToken : undefined;
   if (t === undefined || t === null || t === "") return "none";
-  return typeof t === "string" && /^[A-Za-z0-9_\-.=~+]{1,512}$/.test(t) ? { token: t } : "bad";
+  // opaque (CodeAnt P2 on #268): any text is followed, sent encoded by URLSearchParams; only control characters or a
+  // token over 2048 characters are refused
+  return typeof t === "string" && t.length <= 2048 && !/[\u0000-\u001f\u007f]/.test(t) ? { token: t } : "bad";
 }
 export function allowedGoogleUrl(url: string): boolean {
   let u: URL;

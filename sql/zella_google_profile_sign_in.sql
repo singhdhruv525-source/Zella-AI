@@ -70,15 +70,15 @@ begin
   end if;
   for r in select * from (values
       ('public.zella_oauth_state_issue(text,uuid,uuid,text,integer)', array['26d8f9711f20f6cef0b889c5848cac16', '3c293bb1bf7ccf7dcd378e079467d1f0', '7e97f7aa8692087f41a58189db1b1801', '9383a831f71d847afa51975aeebde197']),
-      ('public.zella_review_claim_fetch(integer)',          array['dacc5e7c8b016b864e17ebbb33099704', 'ad4e1564a9ed6456ff9b929ca7a58037']),
-      ('public.zella_review_claim_posts(integer)',          array['80818e861c1ade88bfd03d448946d2bd', 'ff5aa09d82018fcd86c660480a75c64e']),
+      ('public.zella_review_claim_fetch(integer)',          array['dacc5e7c8b016b864e17ebbb33099704', '57ed826173edc95321207f0e865cf294']),
+      ('public.zella_review_claim_posts(integer)',          array['80818e861c1ade88bfd03d448946d2bd', 'd89bd03a841877de6464d1c89116d806']),
       ('public.zella_review_work_waiting()',                array['2324e46734388b42d264c2b15b7d6478', '25117bfa52396f0ef0e3e67eebc2de77']),
       ('public.zella_reviews_list(uuid,text)',              array['e2786339cb0558569995b908ed0984e8', '9ffb157a6e96d5fd06d5764af51ada1f']),
       ('public.zella_review_decide(uuid,text,text)',        array['3abc7388988bc67c6cec125d4bee4d86', '98977cad95f940dd14dac9499efbff34']),
       ('public.zella_review_ingest(uuid,integer,jsonb)',    array['6a30e27a2bca2377eb3964298ae91109', 'd6c326d6fd0e44cc4116cf9a2d3fdd59']),
       ('public.zella_review_source_save(uuid,text,text,boolean)', array['66f5340d37049e59141bd049b417f0c9', '8f8344fd3be999bef6fc47bcb45424bd']),
       ('public.zella_run_scheduled_job(text)',              array['d18b6abe08cff38711d23510e9597434', '11f98c25c79c4358e48068d89bb5c64a']),
-      ('public.zella_run_schedule_group(text)',             array['da0cd70442d60d9879d36205d50c5d96', '76930df8564d05d7cbb59d45511629e9'])) t(sig, ok) loop
+      ('public.zella_run_schedule_group(text)',             array['da0cd70442d60d9879d36205d50c5d96', '76930df8564d05d7cbb59d45511629e9', 'd8d204d694f2626f2ad393affcff3ac7', '4e1f925fbc5a1cc791a06dc276b558ed'])) t(sig, ok) loop
     if to_regprocedure(r.sig) is null then raise exception 'VERSION_MISMATCH: % is missing', r.sig; end if;
     v := md5(pg_get_functiondef(r.sig::regprocedure));
     if not (v = any (r.ok)) then raise exception 'VERSION_MISMATCH: % is not a version this file was written for (md5 %)', r.sig, v; end if;
@@ -477,19 +477,21 @@ begin
   return 'recorded';
 end $fn$;
 
--- server only (n8n Review Replies): the token, only for a business whose fetch or post the worker holds right now, with
--- the sign-in it is from (the worker names it if Google refuses the token)
-create or replace function public.zella_google_profile_credentials(p_business_id uuid) returns jsonb
+-- server only (n8n Review Replies): the token, only to the worker holding the claim it names (CodeAnt P2 on #267): the
+-- fetch claim of the business's link (zella_review_claim_fetch's "claim") or the post claim of one of its replies
+-- (zella_review_claim_posts' "claim"), still current; with the sign-in it is from (the worker names it if Google refuses
+-- the token)
+create or replace function public.zella_google_profile_credentials(p_business_id uuid, p_claim timestamptz) returns jsonb
 language plpgsql stable security definer set search_path = public as $fn$
 declare v_name text; v_token text; v_sign_in uuid;
 begin
   if not coalesce(public.zella_setting('reviews_live', 'false'::jsonb) = 'true'::jsonb, false) then raise exception 'NOT_ALLOWED'; end if;
   select c.vault_secret_name, c.sign_in_id into v_name, v_sign_in from public.review_sources s
     join public.google_profile_connections c on c.business_id = s.business_id and c.id = s.connection_id and c.status = 'connected'
-   where s.business_id = p_business_id and s.verification = 'google_sign_in' and s.status = 'active'
-     and ((s.claimed_at > now() - interval '10 minutes')
+   where p_claim is not null and s.business_id = p_business_id and s.verification = 'google_sign_in' and s.status = 'active'
+     and ((s.claimed_at = p_claim and s.claimed_at > now() - interval '10 minutes')
           or exists (select 1 from public.reviews r where r.business_id = s.business_id and r.provider = 'google' and r.status = 'posting'
-                       and r.post_claimed_at > now() - interval '15 minutes' and r.google_location_id = s.location_id));
+                       and r.post_claimed_at = p_claim and r.post_claimed_at > now() - interval '15 minutes' and r.google_location_id = s.location_id));
   if v_name is not null then select d.decrypted_secret into v_token from vault.decrypted_secrets d where d.name = v_name limit 1; end if;
   if v_token is null then raise exception 'NOT_ALLOWED'; end if;
   return jsonb_build_object('refresh_token', v_token, 'sign_in', v_sign_in);
@@ -541,6 +543,22 @@ begin
   update public.reviews set status = 'approved', post_attempts = greatest(post_attempts - 1, 0), post_claimed_at = null, updated_at = now()
    where id = r.id;
   return 'released';
+end $fn$;
+
+-- server only (n8n Review Replies): Google's answer for a reply, recorded only for the claim that passed the final check
+-- (CodeAnt P2 on #267): a worker whose claim was lost (taken again, or failed with no answer) changes nothing. Then
+-- zella_review_post_result records it as before (posted, or approved for a retry, or failed after 5 attempts).
+create or replace function public.zella_review_post_result_for(p_review_id uuid, p_claim timestamptz, p_status_code integer) returns text
+language plpgsql security definer set search_path = public as $fn$
+declare r public.reviews;
+begin
+  if p_review_id is null or p_claim is null then raise exception 'BAD_REQUEST'; end if;
+  select * into r from public.reviews where id = p_review_id for update;
+  if r.id is null or r.status is distinct from 'posting' or r.post_claimed_at is distinct from p_claim
+     or r.post_sending_at is null or r.post_sending_at < r.post_claimed_at then
+    return 'not_claimed';
+  end if;
+  return public.zella_review_post_result(p_review_id, p_status_code);
 end $fn$;
 
 -- server only: Google refused the token, or the profile is gone or no longer verified. p_sign_in: the sign-in whose
@@ -682,24 +700,25 @@ revoke all on function public.zella_google_profile_mask_email(text), public.zell
   public.zella_google_profile_connection_save(uuid, uuid, text, text, text, text, text), public.zella_google_profile_candidates(uuid),
   public.zella_google_profile_candidates_save(uuid, uuid, jsonb, text), public.zella_google_profile_link(uuid),
   public.zella_google_profile_disconnect(uuid, uuid), public.zella_google_profile_revoke_result(uuid, boolean),
-  public.zella_google_profile_credentials(uuid), public.zella_google_profile_refused(uuid, text, uuid),
+  public.zella_google_profile_credentials(uuid, timestamptz), public.zella_google_profile_refused(uuid, text, uuid),
   public.zella_google_profile_expire_waiting(), public.zella_google_profile_status(uuid),
   public.zella_admin_google_profile_unlink(uuid, text), public.zella_review_post_begin(uuid, timestamptz),
-  public.zella_google_profile_connect_check(uuid), public.zella_review_post_release(uuid, timestamptz) from public, anon, authenticated;
+  public.zella_google_profile_connect_check(uuid), public.zella_review_post_release(uuid, timestamptz),
+  public.zella_review_post_result_for(uuid, timestamptz, integer) from public, anon, authenticated;
 grant execute on function public.zella_google_profile_can_connect(uuid), public.zella_google_profile_connect_check(uuid), public.zella_google_profile_candidates(uuid),
   public.zella_google_profile_link(uuid), public.zella_google_profile_status(uuid), public.zella_admin_google_profile_unlink(uuid, text) to authenticated;
 grant execute on function public.zella_google_profile_connection_save(uuid, uuid, text, text, text, text, text), public.zella_google_profile_candidates(uuid),
   public.zella_google_profile_candidates_save(uuid, uuid, jsonb, text), public.zella_google_profile_disconnect(uuid, uuid),
-  public.zella_google_profile_revoke_result(uuid, boolean), public.zella_google_profile_credentials(uuid),
+  public.zella_google_profile_revoke_result(uuid, boolean), public.zella_google_profile_credentials(uuid, timestamptz),
   public.zella_google_profile_refused(uuid, text, uuid), public.zella_google_profile_expire_waiting(), public.zella_review_post_begin(uuid, timestamptz),
-  public.zella_review_post_release(uuid, timestamptz) to service_role;
+  public.zella_review_post_release(uuid, timestamptz), public.zella_review_post_result_for(uuid, timestamptz, integer) to service_role;
 
 -- ---------------------------------------------------------------- 5. the review functions (archived, then replaced)
 do $m$
 declare r record; d text;
 begin
   for r in select * from (values
-  ('public.zella_review_claim_fetch(integer)', 'dacc5e7c8b016b864e17ebbb33099704', 'ad4e1564a9ed6456ff9b929ca7a58037', $d$
+  ('public.zella_review_claim_fetch(integer)', 'dacc5e7c8b016b864e17ebbb33099704', '57ed826173edc95321207f0e865cf294', $d$
 CREATE OR REPLACE FUNCTION public.zella_review_claim_fetch(p_limit integer DEFAULT 10)
  RETURNS jsonb
  LANGUAGE plpgsql
@@ -718,12 +737,12 @@ begin
                                 and (x.claimed_at is null or x.claimed_at < now() - interval '10 minutes')
                                 and b.suspended_at is null and b.cancelled_at is null
                               order by x.next_fetch_at limit least(greatest(coalesce(p_limit, 10), 1), 25) for update of x skip locked)
-    returning s.business_id, s.account_id, s.location_id)
-  select coalesce(jsonb_agg(jsonb_build_object('business_id', business_id, 'account_id', account_id, 'location_id', location_id)), '[]'::jsonb) into v from c;
+    returning s.business_id, s.account_id, s.location_id, s.claimed_at)
+  select coalesce(jsonb_agg(jsonb_build_object('business_id', business_id, 'account_id', account_id, 'location_id', location_id, 'claim', claimed_at)), '[]'::jsonb) into v from c;
   return v;
 end $function$
 $d$),
-  ('public.zella_review_claim_posts(integer)', '80818e861c1ade88bfd03d448946d2bd', 'ff5aa09d82018fcd86c660480a75c64e', $d$
+  ('public.zella_review_claim_posts(integer)', '80818e861c1ade88bfd03d448946d2bd', 'd89bd03a841877de6464d1c89116d806', $d$
 CREATE OR REPLACE FUNCTION public.zella_review_claim_posts(p_limit integer DEFAULT 10)
  RETURNS jsonb
  LANGUAGE plpgsql
@@ -733,6 +752,12 @@ AS $function$
 declare v jsonb;
 begin
   if not coalesce(public.zella_setting('reviews_live', 'false'::jsonb) = 'true'::jsonb, false) then return '[]'::jsonb; end if;
+  -- a reply past its final check whose answer never came back may be on Google: it is never claimed again (no second
+  -- public reply, ARC-4); after 15 minutes it is failed for the owner to check on Google (CodeAnt P2 on #267)
+  update public.reviews set status = 'failed', post_claimed_at = null, updated_at = now(),
+         post_error = 'No answer came back from Google. Check the reply on Google before you try again.'
+   where provider = 'google' and status = 'posting' and post_sending_at is not null and post_sending_at >= post_claimed_at
+     and post_claimed_at < now() - interval '15 minutes';
   -- a reply goes only to the verified, connected location its review came from (D-87, D-90.3)
   with c as (
     update public.reviews r set status = 'posting', post_claimed_at = now(), post_attempts = post_attempts + 1, updated_at = now()
@@ -740,7 +765,8 @@ begin
                      join public.review_sources s on s.business_id = x.business_id and s.status = 'active' and s.verification = 'google_sign_in'
                                                   and s.location_id = x.google_location_id
                      join public.google_profile_connections g on g.business_id = s.business_id and g.id = s.connection_id and g.status = 'connected'
-                     where x.provider = 'google' and ((x.status = 'approved' and x.post_attempts < 5) or (x.status = 'posting' and x.post_claimed_at < now() - interval '15 minutes'))
+                     where x.provider = 'google' and ((x.status = 'approved' and x.post_attempts < 5) or (x.status = 'posting' and x.post_claimed_at < now() - interval '15 minutes'
+                                                                                                  and (x.post_sending_at is null or x.post_sending_at < x.post_claimed_at)))
                      order by x.decided_at limit least(greatest(coalesce(p_limit, 10), 1), 25) for update of x skip locked)
     returning r.id, r.business_id, r.external_id, r.reply, r.post_claimed_at)
   select coalesce(jsonb_agg(jsonb_build_object('review_id', c.id, 'business_id', c.business_id, 'account_id', s.account_id, 'location_id', s.location_id, 'external_id', c.external_id, 'reply', c.reply, 'claim', c.post_claimed_at)), '[]'::jsonb) into v
@@ -919,24 +945,28 @@ revoke execute on function public.zella_review_source_save(uuid, text, text, boo
 
 -- ---------------------------------------------------------------- 6. the daily job (ARC-5)
 do $$
-declare r record; d text; n integer;
+declare r record; d text; n integer; k integer;
 begin
+  -- each function from one of the versions it may be found in, paired with what this file makes of it: production's, or
+  -- for the schedule group also sql/zella_business_clock.sql's (pending, earlier in docs/admin/deploy-order.txt), which
+  -- keeps the anchor
   for r in select * from (values
-    ('public.zella_run_scheduled_job(text)', 'd18b6abe08cff38711d23510e9597434', '11f98c25c79c4358e48068d89bb5c64a',
+    ('public.zella_run_scheduled_job(text)', array['d18b6abe08cff38711d23510e9597434'], array['11f98c25c79c4358e48068d89bb5c64a'],
      $a$'zella_retention_auto_run', 'zella_business_deletion_purge_due', $a$,
      $e$'zella_retention_auto_run', 'zella_business_deletion_purge_due', 'zella_google_profile_expire_waiting', $e$),
-    ('public.zella_run_schedule_group(text)', 'da0cd70442d60d9879d36205d50c5d96', '76930df8564d05d7cbb59d45511629e9',
+    ('public.zella_run_schedule_group(text)', array['da0cd70442d60d9879d36205d50c5d96', 'd8d204d694f2626f2ad393affcff3ac7'], array['76930df8564d05d7cbb59d45511629e9', '4e1f925fbc5a1cc791a06dc276b558ed'],
      $a$'zella_retention_auto_run', 'zella_business_deletion_purge_due']$a$,
      $e$'zella_retention_auto_run', 'zella_business_deletion_purge_due', 'zella_google_profile_expire_waiting']$e$)) t(sig, base, mine, anchor, entry) loop
     d := pg_get_functiondef(r.sig::regprocedure);
-    if md5(d) = r.mine then continue; end if;
-    if md5(d) <> r.base then raise exception 'VERSION_MISMATCH: % is not a version this file was written for', r.sig; end if;
+    if md5(d) = any (r.mine) then continue; end if;
+    k := array_position(r.base, md5(d));
+    if k is null then raise exception 'VERSION_MISMATCH: % is not a version this file was written for', r.sig; end if;
     n := (length(d) - length(replace(d, r.anchor, ''))) / length(r.anchor);
     if n <> 1 then raise exception 'VERSION_MISMATCH: % anchor found % times', r.sig, n; end if;
     insert into public.zella_function_archive (migration, signature, definition, definition_md5)
     values ('zella_google_profile_sign_in', r.sig, d, md5(d)) on conflict (migration, signature) do nothing;
     execute replace(d, r.anchor, r.entry);
-    if md5(pg_get_functiondef(r.sig::regprocedure)) <> r.mine then
+    if md5(pg_get_functiondef(r.sig::regprocedure)) <> r.mine[k] then
       raise exception 'VERSION_MISMATCH: % did not come out as this file''s version (md5 %)', r.sig, md5(pg_get_functiondef(r.sig::regprocedure));
     end if;
   end loop;

@@ -1,7 +1,7 @@
 // google-profile with Auth, the database and Google mocked: nothing reaches a real provider. Fake keys only (SEC-4).
 import { assert, assertEquals } from "jsr:@std/assert@1";
 import { handle } from "./index.ts";
-import { allowedGoogleUrl, nonceHash, pkceChallenge, pkceVerifier, signProfileState } from "./logic.ts";
+import { allowedGoogleUrl, MAX_PAGES, nonceHash, pkceChallenge, pkceVerifier, signProfileState } from "./logic.ts";
 
 const SECRET = "local-link-secret-test-only-0123456789abcdef";
 for (const [k, v] of Object.entries({ SUPABASE_URL: "http://db.test", ZELLA_SERVER_SECRET_KEY: "server-key", SUPABASE_ANON_KEY: "anon-key",
@@ -246,13 +246,51 @@ Deno.test("finish: more than 10 accounts on one page: the first 10 are read, and
   assertEquals((await r.json()).complete, false);
   assertEquals(calls.filter((c) => c.url.startsWith(LOC)).length, 10);
 }));
-Deno.test("finish: a page token Google shouldn't send is never followed, and the list says it is not complete", mock((c) => {
-  if (c.url.startsWith(ACC)) return j({ accounts: [{ name: "accounts/111", role: "OWNER" }], nextPageToken: "../../x?y" });
+// CodeAnt P2 on #268 (6 Dec 12:12): Google's page tokens are opaque, so any token is followed, sent encoded; a token
+// with control characters or too long is not, and the list says it is not complete
+Deno.test("finish: an opaque page token is followed, sent encoded, never changing the address", mock((c) => {
+  const page = new URL(c.url).searchParams.get("pageToken");
+  if (c.url.startsWith(ACC)) return page === "../../x?y/z+=" ? j({ accounts: [{ name: "accounts/222", role: "OWNER" }] }) : j({ accounts: [{ name: "accounts/111", role: "OWNER" }], nextPageToken: "../../x?y/z+=" });
+  if (c.url.startsWith(LOC)) return j({ locations: [] });
+  return null;
+}, async (calls) => {
+  const r = await post({ action: "finish", code: "CODE", state: await state() });
+  assertEquals((await r.json()).complete, true);
+  const acc = calls.filter((c) => c.url.startsWith(ACC));
+  assertEquals(acc.length, 2);
+  assert(acc.every((c) => allowedGoogleUrl(c.url) && new URL(c.url).pathname === "/v1/accounts"));
+  assertEquals(calls.filter((c) => c.url.startsWith(LOC)).length, 2);
+}));
+Deno.test("finish: a page token with a control character is never followed, and the list says it is not complete", mock((c) => {
+  if (c.url.startsWith(ACC)) return j({ accounts: [{ name: "accounts/111", role: "OWNER" }], nextPageToken: "abc\ndef" });
+  if (c.url.startsWith(LOC)) return j({ locations: [] });
   return null;
 }, async (calls) => {
   const r = await post({ action: "finish", code: "CODE", state: await state() });
   assertEquals((await r.json()).complete, false);
   assertEquals(calls.filter((c) => c.url.startsWith(ACC)).length, 1);
+}));
+// pages with a next token but nothing usable never make the function call Google without end: at most MAX_PAGES list
+// requests per sign-in, and a token Google already sent stops that list; either way the list says it is not complete
+Deno.test("finish: empty pages with new tokens stop at the page limit, and the list says it is not complete", mock((c) => {
+  const page = Number(new URL(c.url).searchParams.get("pageToken") ?? "0");
+  if (c.url.startsWith(ACC)) return j({ accounts: [], nextPageToken: `p${page + 1}`.slice(1) });
+  return null;
+}, async (calls) => {
+  const r = await post({ action: "finish", code: "CODE", state: await state() });
+  assertEquals((await r.json()).complete, false);
+  assertEquals(calls.filter((c) => c.url.includes("googleapis.com/v1")).length, MAX_PAGES);
+}));
+Deno.test("finish: a page token Google sent before stops that list, and the list says it is not complete", mock((c) => {
+  const page = new URL(c.url).searchParams.get("pageToken");
+  if (c.url.startsWith(ACC)) return j({ accounts: page ? [] : [{ name: "accounts/111", role: "OWNER" }], nextPageToken: "same" });
+  if (c.url.startsWith(LOC)) return j({ locations: [], nextPageToken: "again" });
+  return null;
+}, async (calls) => {
+  const r = await post({ action: "finish", code: "CODE", state: await state() });
+  assertEquals((await r.json()).complete, false);
+  assertEquals(calls.filter((c) => c.url.startsWith(ACC)).length, 2);
+  assertEquals(calls.filter((c) => c.url.startsWith(LOC)).length, 2);
 }));
 // CodeAnt P1 on #267: the save names the sign-in it is for, so one still finishing when the owner disconnected is refused
 Deno.test("finish: a sign-in a disconnect replaced is refused as an expired sign in", mock(
