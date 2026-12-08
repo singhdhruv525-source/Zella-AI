@@ -57,8 +57,10 @@ month() { q "select to_char(month_start at time zone 'UTC', 'YYYY-MM-DD HH24:MI'
 # the entitlements of a business without a subscription count its own month (now)
 for n in 1 2; do
   S=$(q "select date_trunc('month', now() at time zone b.timezone) at time zone b.timezone from public.businesses b where b.id = '${B}$n'")
-  q "insert into public.sms_messages (business_id, direction, status, created_at) values
-     ('${B}$n', 'outbound', 'sent', timestamptz '$S' + interval '1 hour'), ('${B}$n', 'outbound', 'sent', timestamptz '$S' - interval '1 hour')" > /dev/null
+  # to the business's own customer (the dispatch destination rule, applied 8 Dec 2026)
+  q "with c as (insert into public.customers (business_id, first_name, phone) values ('${B}$n', 'Casey', '+155505502$n' || '0') returning id, business_id, phone)
+     insert into public.sms_messages (business_id, customer_id, to_number, direction, status, created_at)
+     select c.business_id, c.id, c.phone, 'outbound', 'sent', timestamptz '$S' + v.d from c, (values (interval '1 hour'), (interval '-1 hour')) v(d)" > /dev/null
   t "business $n: the period is its own month" "select (public.zella_business_entitlements_internal('${B}$n') #>> '{period,from}')::timestamptz = timestamptz '$S'" t
   t "business $n: a text an hour after its month began counts, one an hour before doesn't" "select public.zella_business_entitlements_internal('${B}$n') #>> '{usage,sms_messages}'" 1
 done

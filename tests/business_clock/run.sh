@@ -153,22 +153,24 @@ t "knowledge gap report: not on a Tuesday 08:00" "set ztest.now = '2027-01-19 14
 t "knowledge gap report at Monday 14:00Z and 16:00Z: Chicago, then Los Angeles" \
   "set ztest.now = '2027-01-18 14:00+00'; select public.zella_send_gap_reports(); set ztest.now = '2027-01-18 16:00+00'; select public.zella_send_gap_reports(); $NOTE 'knowledge_report'" 123
 # owner notices: 08:00 local
-q "insert into public.sms_messages (business_id, direction, status, created_at) select ('${B}' || n)::uuid, 'outbound', 'failed', timestamp '2027-01-11 12:00' at time zone (array['America/New_York','America/Chicago','America/Los_Angeles'])[n] from generate_series(1, 3) n" > /dev/null
+# each failed text went to its business's own customer (the dispatch destination rule, applied 8 Dec 2026)
+q "insert into public.customers (business_id, first_name, phone) select ('${B}' || n)::uuid, 'Casey', '+1555055' || lpad((100 + n)::text, 4, '0') from generate_series(1, 3) n" > /dev/null
+q "insert into public.sms_messages (business_id, customer_id, to_number, direction, status, created_at) select c.business_id, c.id, c.phone, 'outbound', 'failed', timestamp '2027-01-11 12:00' at time zone (array['America/New_York','America/Chicago','America/Los_Angeles'])[n] from generate_series(1, 3) n join public.customers c on c.business_id = ('${B}' || n)::uuid and c.phone like '+1555055%'" > /dev/null
 t "failed messages notice (zella_notify_message_failures) at 13:00Z: New York's 08:00 only (was 23:00 EST)" "set ztest.now = '2027-01-12 13:00+00'; select public.zella_notify_message_failures(); $NOTE 'messages_failed'" 1
 t "failed messages notice at 03:00Z (the old daily 04:00 UTC run would be 23:00 EST): nobody" "set ztest.now = '2027-01-13 04:00+00'; select public.zella_notify_message_failures(); $NOTE 'messages_failed'" 1
 t "failed messages notice at 14:00Z and 16:00Z: Chicago, then Los Angeles" \
   "set ztest.now = '2027-01-12 14:00+00'; select public.zella_notify_message_failures(); set ztest.now = '2027-01-12 16:00+00'; select public.zella_notify_message_failures(); $NOTE 'messages_failed'" 123
 # fall back: the 08:00 runs on 6 and 7 Nov 2027 are 25 hours apart; a failure at 08:30 EDT on the 6th is in the 7th's notice
 q "delete from public.staff_notifications where business_id = '${B}1' and kind = 'messages_failed';
-   insert into public.sms_messages (business_id, direction, status, created_at) values
-     ('${B}1', 'outbound', 'failed', timestamptz '2027-11-06 12:30+00'), ('${B}1', 'outbound', 'failed', timestamptz '2027-11-06 11:30+00')" > /dev/null
+   insert into public.sms_messages (business_id, customer_id, to_number, direction, status, created_at) select c.business_id, c.id, c.phone, 'outbound', 'failed', v.t
+     from public.customers c, (values (timestamptz '2027-11-06 12:30+00'), (timestamptz '2027-11-06 11:30+00')) v(t) where c.business_id = '${B}1' and c.phone like '+1555055%'" > /dev/null
 t "failed messages notice, fall-back week: 08:00 EST on 7 Nov counts from 08:00 EDT on the 6th (25 hours): the 08:30 EDT failure is in, the 07:30 EDT one was the 6th's" \
   "set ztest.now = '2027-11-07 13:00+00'; select public.zella_notify_message_failures(); select title from public.staff_notifications where business_id = '${B}1' and kind = 'messages_failed'" "1 message could not be sent"
 # the same in a fall-back week already past on the real clock (1 Nov 2026): every bound of the scan follows the
 # business's clock, so the check holds whatever the real date is
 q "delete from public.staff_notifications where business_id = '${B}1' and kind = 'messages_failed';
-   insert into public.sms_messages (business_id, direction, status, created_at) values
-     ('${B}1', 'outbound', 'failed', timestamptz '2026-10-31 12:30+00'), ('${B}1', 'outbound', 'failed', timestamptz '2026-10-31 11:30+00')" > /dev/null
+   insert into public.sms_messages (business_id, customer_id, to_number, direction, status, created_at) select c.business_id, c.id, c.phone, 'outbound', 'failed', v.t
+     from public.customers c, (values (timestamptz '2026-10-31 12:30+00'), (timestamptz '2026-10-31 11:30+00')) v(t) where c.business_id = '${B}1' and c.phone like '+1555055%'" > /dev/null
 t "failed messages notice, fall-back week of 2026 (before the real date): 08:00 EST on 1 Nov counts the 08:30 EDT failure of 31 Oct" \
   "set ztest.now = '2026-11-01 13:00+00'; select public.zella_notify_message_failures(); select title from public.staff_notifications where business_id = '${B}1' and kind = 'messages_failed'" "1 message could not be sent"
 q "update public.businesses set onboarding_status = 'business_info', created_at = now() - interval '10 days' where id in ('${B}1','${B}2','${B}3')" > /dev/null

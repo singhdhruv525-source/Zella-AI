@@ -272,7 +272,8 @@ q "$DB" "insert into public.businesses (id, name, timezone, is_active, onboardin
     ('${X}f4', '${X}a1', null, '${X}d1', 'after_hours', 'completed', '+15555550684', 'Done already', now(), 'ai'),
     ('${X}f5', '${X}a1', null, null, 'other', 'scheduled', '+15555550685', 'No call', now(), 'staff'),
     ('${X}f6', '${X}a2', null, '${X}d4', 'needs_human', 'scheduled', '+15555550686', 'Another business, said number', now(), 'ai'),
-    ('${X}f7', '${X}a1', null, '${X}d4', 'requested', 'scheduled', '+15555550679', 'Linked to another business''s call', now(), 'ai'),
+    -- no row linked to another business's call: since 8 Dec 2026 (sql/zella_callback_call_tenant_fk.sql, card 03) the
+    -- database refuses one, and production had none; the test never loosens the key to make one
     -- a withheld caller whose number is digitless too: no digits never verify each other (CodeAnt P2 on #725)
     ('${X}f9', '${X}a1', null, '${X}d5', 'missed_call', 'scheduled', 'anonymous', 'Withheld, no digits', now(), 'system')" > /dev/null
 owner_call="select public.zella_create_callback('${X}a1', '+15555550681', 'needs_human', 'high', 'The number''s real owner', null, null, '${X}d3', null, 'system')"
@@ -284,9 +285,9 @@ before_rows=$(q "$DB" "$rows_hash"); before_flags=$(q "$DB" "$flags")
 [ "$("${P[@]}" -d "$DB" -c 'set default_transaction_isolation = serializable' -f "$BF" 2>&1 | sed -nE 's/^.*ERROR: +([A-Z_]+):.*/\1/p' | head -1)" = "ISOLATION_REQUIRED" ] \
   && [ "$(q "$DB" "$flags")" = "$before_flags" ] && ok "the backfill refuses outside read committed, changing nothing" || bad "backfill isolation"
 [ "$(err "$DB" "$BF")" = "" ] && [ "$(err "$DB" "$BF")" = "" ] && ok "the backfill applies, and again (DB-2)" || bad "backfill apply"
-[ "$(q "$DB" "$flags")" = "f1=true,f2=false,f3=false,f4=false,f5=false,f6=true,f7=true,f9=true" ] \
-  && [ "$(q "$DB" "select string_agg(right(callback_id::text, 2) || '@' || right(business_id::text, 2), ',' order by callback_id) from public.zella_callback_unverified_backfill")" = "f1@a1,f6@a2,f7@a1,f9@a1" ] \
-  && ok "it marks only live callbacks with no customer whose number isn't their own call's caller ID (a said number, no call, or another business's call), never a number staff typed in, and records each once" || bad "backfill marks: $(q "$DB" "$flags")"
+[ "$(q "$DB" "$flags")" = "f1=true,f2=false,f3=false,f4=false,f5=false,f6=true,f9=true" ] \
+  && [ "$(q "$DB" "select string_agg(right(callback_id::text, 2) || '@' || right(business_id::text, 2), ',' order by callback_id) from public.zella_callback_unverified_backfill")" = "f1@a1,f6@a2,f9@a1" ] \
+  && ok "it marks only live callbacks with no customer whose number isn't their own call's caller ID (a said number or no call), never a number staff typed in, and records each once" || bad "backfill marks: $(q "$DB" "$flags")"
 [ "$(q "$DB" "$rows_hash")" = "$before_rows" ] && ok "it changes nothing else on any callback" || bad "backfill changed other columns"
 [ "$(q "$DB" "select has_table_privilege('service_role', 'public.zella_callback_unverified_backfill', 'select') or has_table_privilege('authenticated', 'public.zella_callback_unverified_backfill', 'select')
         or not (select relrowsecurity from pg_class where oid = 'public.zella_callback_unverified_backfill'::regclass)")" = f ] \
@@ -327,7 +328,7 @@ lf=$(q "$DB" "$flags")
   && ok "the backfill rollback refuses when a marked callback, since linked to a customer, would collide with that customer's live callback (BACKFILL_CONFLICT), changing nothing" || bad "linked backfill conflict: $(err "$DB" "$BR")"
 q "$DB" "delete from public.callbacks where id = '${X}f8'; update public.callbacks set customer_id = null where id = '${X}f1'" > /dev/null
 [ "$(err "$DB" "$BR")" = "" ] && [ "$(err "$DB" "$BR")" = "" ] && [ "$(q "$DB" "$flags" | sed -E 's/,?[0-9a-f]{2}=false$//')" != "" ] \
-  && [ "$(q "$DB" "select string_agg(right(id::text, 2) || '=' || contact_unverified, ',' order by id) from public.callbacks where id::text like '${X}f%'")" = "f1=false,f2=false,f3=false,f4=false,f5=false,f6=false,f7=false,f9=false" ] \
+  && [ "$(q "$DB" "select string_agg(right(id::text, 2) || '=' || contact_unverified, ',' order by id) from public.callbacks where id::text like '${X}f%'")" = "f1=false,f2=false,f3=false,f4=false,f5=false,f6=false,f9=false" ] \
   && [ "$(q "$DB" "select to_regclass('public.zella_callback_unverified_backfill') is null and to_regclass('public.payment_stop_tables') is null and to_regclass('public.callbacks_business_id_id_key') is null")" = t ] \
   && ok "the backfill rollback, run twice, turns back exactly the rows it marked and drops its record (and the payment stop list it made)" || bad "backfill rollback: $(q "$DB" "$flags")"
 # an index callbacks_business_id_id_key the backfill didn't make (made before it) stays after the backfill's rollback

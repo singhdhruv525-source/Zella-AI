@@ -237,7 +237,9 @@ T=$(render M10 "$BA"); grep -q "The business name does not match the tax record.
 # ---- M11: the per-business texting pause (AA33): comms.manage pauses, only the owner or the partner switches it back on
 CU=$(q "insert into public.customers (business_id, first_name, phone) values ('$BA', 'Casey', '+15555550150') returning id" | head -1)
 TK=$(q "insert into public.followup_tasks (business_id, customer_id, kind, channel, due_at, status) values ('$BA', '$CU', 'missed_call', 'sms', now(), 'in_progress') returning id" | head -1)
-logsms() { local m='{}'; [ -n "${4:-}" ] && m=$4; srv "select public.zella_log_outbound_sms('$1', null, '+15555550150', '+15555550199', 'Hello', '$2', '${3:-queued}', \$j\$$m\$j\$::jsonb) ->> 'duplicate'"; }
+# each text to its business's own customer with that number (the dispatch destination rule, applied 8 Dec 2026)
+CUB=$(q "insert into public.customers (business_id, first_name, phone) values ('$BB', 'Casey', '+15555550150') returning id" | head -1)
+logsms() { local m='{}' c="$CU"; [ -n "${4:-}" ] && m=$4; [ "$1" = "$BB" ] && c="$CUB"; srv "select public.zella_log_outbound_sms('$1', '$c', '+15555550150', '+15555550199', 'Hello', '$2', '${3:-queued}', \$j\$$m\$j\$::jsonb) ->> 'duplicate'"; }
 [ "$(as "${U}01" "select public.zella_admin_texting_pause('$BA', 'Owner tries to pause')" aal2)/$(as "${U}08" "select public.zella_admin_texting_pause('$BA', 'No comms permission')" aal2)/$(n M11)" = "NOT_ALLOWED/NOT_ALLOWED/0" ] \
   && ok "M11: a business owner, or an admin without comms.manage, can't pause; nothing is queued" || bad "M11 role"
 q "insert into public.platform_role_permissions (role, permission) values ('platform_operations', 'comms.manage')" > /dev/null
@@ -249,6 +251,10 @@ dated M11 "$BA" since "$(AMDATE Chicago)"
 [ "$(logsms "$BA" pause-test-1 queued "{\"task_id\":\"$TK\"}")/$(q "select count(*) from public.sms_messages where metadata ->> 'dedupe_key' = 'pause-test-1'")/$(q "select status || ':' || outcome from public.followup_tasks where id = '$TK'")" = "true/0/pending:held: texting_paused" ] \
   && ok "M11: at the dispatch boundary a paused business's live text is not logged or sent; its task is held for later" || bad "M11 boundary $(q "select status || ':' || coalesce(outcome,'') from public.followup_tasks where id = '$TK'")"
 [ "$(logsms "$BA" pause-test-2 dry_run)/$(logsms "$BB" pause-test-3)" = "false/false" ] && ok "M11: a dry run, and another business's text, are not held" || bad "M11 others"
+# a team alert goes to an active member's own number
+q "insert into auth.users (id, email, invited_at) values ('${U}77', 'team77@locations.test', now());
+   insert into public.profiles (id, phone) values ('${U}77', '+15555550151') on conflict (id) do update set phone = excluded.phone" > /dev/null
+member "$BA" "${U}77" staff > /dev/null
 q "insert into public.sms_messages (business_id, direction, status, to_number, message_body, metadata) values ('$BA', 'outbound', 'queued', '+15555550151', 'Team alert', '{\"dedupe_key\":\"staffsms:t1\",\"staff_alert\":\"true\"}')" > /dev/null
 [ "$(q "select count(*) from public.sms_messages where metadata ->> 'dedupe_key' = 'staffsms:t1'")" = 1 ] && ok "M11: texts to the business's own team still go" || bad "M11 team"
 [ "$(as "${U}09" "select public.zella_admin_texting_unpause('$PZ', 'Carrier cleared it')" aal2)/$(as "${U}08" "select public.zella_admin_texting_unpause('$PZ', 'Carrier cleared it')" aal2)" = "APPROVER_REQUIRED/APPROVER_REQUIRED" ] \
