@@ -800,9 +800,10 @@ most often needed:
 - **Wording pending in an open pull request (#270, not merged):** the Reviews page's reasons a reply was not posted
   become "Zella Voice couldn't use this business's Google sign-in to post it." and "Google didn't give Zella Voice
   access to post it (it answered <code>)." (`sql/zella_google_profile_sign_in.sql` on #270; not applied).
-- **Pull request status at 14:43 UTC, 8 Dec 2026:** open: #729 (`a602f51c`, the deploy record; this docs work is built
-  on it), #728 (`8b5e04f9`), #288 (`1d6a84b7`), #692 (`97470136`), #700 (`bddac95f`), #686 (`72c5ec55`), #270
-  (`e4ca477e`); 47 pull requests open in all. HANDOFF's heads table is #729's to keep current.
+- **Pull request status, a snapshot as of 8 Dec 2026 14:43 UTC (see GitHub for current heads):** open: #729
+  (`a602f51c`, the deploy record; this docs work is built on it), #728 (`8b5e04f9`), #288 (`1d6a84b7`), #692
+  (`97470136`), #700 (`bddac95f`), #686 (`72c5ec55`), #270 (`e4ca477e`); 47 pull requests open in all. HANDOFF's
+  heads table is a dated snapshot too.
 - **One rule stops a Stripe-billed plan (D-63, D-123, D-137; G-02, G-24; built, not applied):**
   `sql/zella_check_renewals_stripe.sql` takes Stripe subscriptions out of the old daily `zella_check_renewals`; from then
   on their status changes only through Stripe's events, and service stops only through `zella_payment_stop`. Except:
