@@ -69,8 +69,13 @@ reader doesn't belong to. Billing emails, the notices (N1, N2), S4 and S8 carry 
 `web/tests/emailLinks.test.mjs` collects every link from every email, the notification links (`appPath`) and the
 app links the edge functions build, and checks each against the app's own route table.
 
-Waiting for the owner's decision: the business app has no Locations page, so the buttons of P1, P3, P5, P7, P8 and
-P10 still point at `/settings/locations`. The test lists them by name and fails if the list changes.
+Out of this change's scope: the business app has no Locations page yet (owner, 6 Dec 2026: the screen team builds one,
+and the location emails then link to it), so the buttons of P1, P3, P5, P7, P8 and P10 still point at
+`/settings/locations`, which opens the admin dashboard. Those six links are broken until then. The test lists them by
+name and fails if the list changes.
+
+M14 (support acting as a team member) is not built and nothing sends it. Its "End it now" button opens Settings >
+Security > Audit history, where #274 adds the control that ends support access; a test fails if any code sends M14.
 
 
 ## Every email (109)
