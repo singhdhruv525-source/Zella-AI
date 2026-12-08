@@ -6,6 +6,9 @@
 -- it on waits (ROLLBACK_REQUEST_WAITING), under the switch's own lock, so the switch never reports enforcement this part
 -- no longer gives. Read committed only, under the zella_schema_change lock and then the zella_billing_chain lock. Safe
 -- to run twice. Verify: tests/payment_stop_renewal/run.sh.
+-- An archived text runs only when it is the paired original, whole (its stored md5 and the md5 of its definition both
+-- the version it was made from), otherwise ROLLBACK_DRIFT; this file's version installed with its archived original gone
+-- is ROLLBACK_ARCHIVE_MISSING. Every check runs before anything is restored or deleted.
 begin;
 do $$ begin
   if current_setting('transaction_isolation') <> 'read committed' then
@@ -43,8 +46,13 @@ begin
     d := md5(pg_get_functiondef(s::regprocedure));
     select * into a from public.zella_function_archive where migration = 'zella_payment_stop_packs' and signature = s;
     if made -> s ? d then
-      if a.signature is null or a.definition_md5 <> made -> s ->> d then
-        raise exception 'ROLLBACK_DRIFT: the archived % is missing or not the version it was made from', s;
+      -- only the paired original, whole, is run: its stored md5 and the md5 of its definition both the version this
+      -- file's result was made from
+      if a.signature is null then
+        raise exception 'ROLLBACK_ARCHIVE_MISSING: the archived % is missing; nothing was changed', s;
+      end if;
+      if a.definition_md5 is distinct from made -> s ->> d or md5(a.definition) is distinct from made -> s ->> d then
+        raise exception 'ROLLBACK_DRIFT: the archived % is not the version it was made from, whole', s;
       end if;
     elsif not exists (select 1 from jsonb_each_text(made -> s) x where x.value = d) then
       -- neither this file's result nor an accepted version: someone changed it

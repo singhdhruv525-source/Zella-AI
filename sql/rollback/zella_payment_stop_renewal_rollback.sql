@@ -5,6 +5,9 @@
 -- the wider check stays with those records. Notices and notifications already made stay. Each function must be there and be this
 -- file's version (or already the earlier one), otherwise ROLLBACK_DRIFT and nothing changes. Safe to run twice. Read
 -- committed only, under the zella_schema_change lock and then the zella_billing_chain lock.
+-- An archived text runs only when it is the paired original, whole (its stored md5 and the md5 of its definition both
+-- the version it was made from), otherwise ROLLBACK_DRIFT; this file's version installed with its archived original gone
+-- is ROLLBACK_ARCHIVE_MISSING. Every check runs before anything is restored or deleted.
 -- Refuses while payment_stop_live is on (ROLLBACK_SWITCH_ON) or a request to turn it on waits
 -- (ROLLBACK_REQUEST_WAITING), under the switch's own lock (CodeAnt on #676). Verify: tests/payment_stop_renewal/run.sh.
 begin;
@@ -30,7 +33,7 @@ do $$ begin
   end if;
 end $$;
 do $$
-declare s text; d text;
+declare s text; d text; a public.zella_function_archive;
   known constant jsonb := '{
     "public.zella_payment_stop(uuid)": ["adab91fd1a350efda09b86933f21437d", "699b943a413a4783e8f48f276e889137"],
     "public.zella_payment_stop_notify_due(integer)": ["b87469d5717dcb1d1265743fb8e05b95", "58caf63d258fa7e1e82cfab78257e709"],
@@ -48,16 +51,23 @@ begin
       raise exception 'ROLLBACK_DRIFT: % is not the version sql/zella_payment_stop_renewal.sql made', s;
     end if;
   end loop;
-  -- this file's version installed with its archived copy missing: refuse before changing anything (the pattern CodeAnt
-  -- found on #682)
+  -- this file's version installed: its archived copy must be there (else ROLLBACK_ARCHIVE_MISSING, the pattern CodeAnt
+  -- found on #682) and be the paired original, whole: its stored md5 and the md5 of its definition both the earlier
+  -- version (else ROLLBACK_DRIFT). Every check before anything is restored or deleted.
   for s in select jsonb_object_keys(known) loop
-    if to_regprocedure(s) is not null and md5(pg_get_functiondef(s::regprocedure)) = known -> s ->> 1
-       and not exists (select 1 from public.zella_function_archive where migration = 'zella_payment_stop_renewal' and signature = s) then
-      raise exception 'ROLLBACK_DRIFT: the archived % is missing; nothing was changed', s;
+    if md5(pg_get_functiondef(s::regprocedure)) = known -> s ->> 1 then
+      a := null;
+      select * into a from public.zella_function_archive where migration = 'zella_payment_stop_renewal' and signature = s;
+      if a.signature is null then
+        raise exception 'ROLLBACK_ARCHIVE_MISSING: the archived % is missing; nothing was changed', s;
+      end if;
+      if a.definition_md5 is distinct from known -> s ->> 0 or md5(a.definition) is distinct from known -> s ->> 0 then
+        raise exception 'ROLLBACK_DRIFT: the archived % is not the earlier version, whole; nothing was changed', s;
+      end if;
     end if;
   end loop;
   for s in select jsonb_object_keys(known) loop
-    if to_regprocedure(s) is not null and md5(pg_get_functiondef(s::regprocedure)) = known -> s ->> 1 then
+    if md5(pg_get_functiondef(s::regprocedure)) = known -> s ->> 1 then
       execute (select definition from public.zella_function_archive where migration = 'zella_payment_stop_renewal' and signature = s);
       if md5(pg_get_functiondef(s::regprocedure)) <> known -> s ->> 0 then
         raise exception 'ROLLBACK_DRIFT: the archived % is not the earlier version', s;

@@ -18,8 +18,107 @@
 # PAYMENT_REQUIRED (nothing left behind) and auto reload buys nothing (counted); a repeat of an earlier purchase answers it; another business unaffected; switch off a counted dry run;
 # paying ends it; grants unchanged; exact rollback, twice; drift refused both ways.
 # Isolated server only (tests/lib/aiphone_fixtures.sh); never production (QA-1). No provider is called. Made up data only.
-REPO="$(cd "$(dirname "$0")/../.." && pwd)"; DB=${DB:-zpb_stop_renewal}
-export ZPG_TEMPLATE=${ZPG_TEMPLATE:-zpb_live_tpl}
+REPO="$(cd "$(dirname "$0")/../.." && pwd)"
+export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}
+# Run-unique database and template names, claimed for the whole run; only what the run made is dropped, by its OID.
+DB=${DB:-zpb_stop_renewal_$$_$RANDOM}; ZPG_TEMPLATE=${ZPG_TEMPLATE:-zpb_stop_renewal_tpl_$$_$RANDOM}
+# Test database names claimed for the whole run (handoff rule 8). Inline copy of #740's tests/lib/name_claim.sh (not
+# merged yet; switch to ". tests/lib/name_claim.sh" once it is): the isolation check first; the database and template
+# names claimed with a session advisory lock whether or not they exist; a failed lookup refuses; the OIDs recorded
+# after every build, a failed one included; only what this run made is dropped, by its OID; a failed drop or fingerprint
+# fails the run. ZELLA_NAME_CLAIMED and ZELLA_NAME_CLAIM_PID are exported for tests/lib/build_live.sh.
+ZCLAIM_REPO=$REPO
+. "$ZCLAIM_REPO/tests/lib/isolated_guard.sh"
+ZCLAIM_READY=0; ZCLAIM_DB=""; ZCLAIM_TPL=""; ZCLAIM_TPL_NEW=0; ZCLAIM_DB_OID=""; ZCLAIM_TPL_OID=""; ZCLAIM_BACKEND=""; ZCLAIM_STATUS=""
+ZCLAIM_FAILS=""; ZCLAIM_ERR=/dev/null   # made by zclaim_init
+# the claims a session (pid) holds among the given quoted names: one row per name held, as tests/lib/build_live.sh checks
+zclaim_held_sql() { local pid=$1; shift; local IFS=,
+  echo "select v.n from (values ($(printf '%s' "$*" | sed 's/,/), (/g'))) v(n) cross join lateral (select hashtextextended('zella_test_db:' || v.n, 0) k) x
+    join pg_locks l on l.locktype = 'advisory' and l.granted and l.pid = $pid and l.objsubid = 1
+     and l.classid = ((x.k >> 32) & 4294967295)::oid and l.objid = (x.k & 4294967295)::oid"; }
+zclaim_psql() { psql -X -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1 -d postgres "$@"; }
+zclaim_fail() { [ -z "$ZCLAIM_FAILS" ] || echo "$*" >> "$ZCLAIM_FAILS"; echo "FAIL $*"; }
+zclaim_oid() { zclaim_psql -c "select oid from pg_database where datname = '$1'"; }   # fails when the lookup failed
+zclaim_ask() {   # one statement on the claim session; prints its one-line answer, or fails when the session didn't answer
+  local got=""
+  { echo "$1" >&"${ZCLAIM_LK[1]}"; } 2> /dev/null || return 1
+  read -r -t 10 got <&"${ZCLAIM_LK[0]}" 2> /dev/null || return 1
+  printf '%s' "$got"; }
+zclaim_alive() {   # the claim session answers and still holds both names
+  [ -n "$ZCLAIM_BACKEND" ] && kill -0 "$ZCLAIM_LK_PID" 2> /dev/null || return 1
+  [ "$(zclaim_ask "select count(*) from ($(zclaim_held_sql "pg_backend_pid()" "'$ZCLAIM_DB'" "'$ZCLAIM_TPL'")) h;")" = 2 ]
+}
+zclaim_check() {
+  zclaim_alive && return 0
+  unset ZELLA_NAME_CLAIMED ZELLA_NAME_CLAIM_PID
+  zclaim_fail "the session holding this run's name claims has ended; nothing more is built (another run may now own $ZCLAIM_DB)"
+  exit 1; }
+zclaim_init() {   # database, template
+  ZCLAIM_DB=$1; ZCLAIM_TPL=$2
+  local n o
+  for n in "$ZCLAIM_DB" "$ZCLAIM_TPL"; do
+    [[ "$n" =~ ^z[a-z0-9_]{1,40}$ ]] || { echo "REFUSED: database name '$n' (z, then lower case letters, digits and _)"; exit 1; }
+  done
+  [ "$ZCLAIM_DB" != "$ZCLAIM_TPL" ] || { echo "REFUSED: the database and the template must differ"; exit 1; }
+  # the isolated test server only, before any connection of this run (CodeAnt on #740)
+  for n in "$ZCLAIM_DB" "$ZCLAIM_TPL"; do zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$n" || exit 1; done
+  ZCLAIM_FAILS=$(mktemp); ZCLAIM_ERR=$(mktemp)
+  trap zclaim_cleanup EXIT
+  coproc ZCLAIM_LK { exec psql -X -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -d postgres 2> "$ZCLAIM_ERR"; }
+  ZCLAIM_LK_PID=$ZCLAIM_LK_PID
+  ZCLAIM_BACKEND=$(zclaim_ask "select pg_backend_pid();") && [[ "$ZCLAIM_BACKEND" =~ ^[0-9]+$ ]] \
+    || { ZCLAIM_BACKEND=""; echo "REFUSED: could not open the claim session to the test server ($ZPG_HOST port $ZPG_PORT): $(head -3 "$ZCLAIM_ERR")"; exit 1; }
+  for n in "$ZCLAIM_DB" "$ZCLAIM_TPL"; do
+    o=$(zclaim_ask "select pg_try_advisory_lock(hashtextextended('zella_test_db:' || '$n', 0));") \
+      || { echo "REFUSED: the claim session stopped answering while claiming $n: $(head -3 "$ZCLAIM_ERR")"; exit 1; }
+    [ "$o" = t ] || { echo "REFUSED: another run is using the name $n (choose another name)"; exit 1; }
+  done
+  o=$(zclaim_oid "$ZCLAIM_DB") || { echo "REFUSED: could not check whether database $ZCLAIM_DB exists; nothing was dropped or made"; exit 1; }
+  [ -z "$o" ] || { echo "REFUSED: database $ZCLAIM_DB already exists; this run uses only a database it makes (choose another name)"; exit 1; }
+  o=$(zclaim_oid "$ZCLAIM_TPL") || { echo "REFUSED: could not check whether database $ZCLAIM_TPL exists; nothing was dropped or made"; exit 1; }
+  ZCLAIM_TPL_NEW=0; [ -z "$o" ] && ZCLAIM_TPL_NEW=1
+  export ZELLA_NAME_CLAIMED="$ZCLAIM_DB $ZCLAIM_TPL" ZELLA_NAME_CLAIM_PID=$ZCLAIM_BACKEND
+  ZCLAIM_READY=1   # both names held and checked: from here on, cleanup drops what this run makes
+}
+zclaim_record() {   # the OIDs of what this run made, as they are now (a failed lookup records nothing)
+  local o
+  o=$(zclaim_oid "$ZCLAIM_DB") && ZCLAIM_DB_OID=$o
+  if [ "$ZCLAIM_TPL_NEW" = 1 ]; then o=$(zclaim_oid "$ZCLAIM_TPL") && ZCLAIM_TPL_OID=$o; fi
+  return 0; }
+zclaim_build() {   # build_live.sh for this run's database; its result, with the OIDs recorded either way
+  zclaim_check
+  ZPG_TEMPLATE=$ZCLAIM_TPL "$ZCLAIM_REPO/tests/lib/build_live.sh" "$ZCLAIM_DB" "$@"; local rc=$?
+  zclaim_record
+  return $rc; }
+zclaim_drop() {   # name, recorded OID, may look up by name (1 when this run claimed it before it existed)
+  local o; o=$(zclaim_oid "$1") || { zclaim_fail "cleanup: $1 could not be checked; it is kept"; return; }
+  [ -n "$o" ] || return 0
+  if [ -z "$2" ]; then
+    [ "$3" = 1 ] || { zclaim_fail "cleanup: $1 has no recorded OID from this run; it is kept"; return; }
+  elif [ "$o" != "$2" ]; then
+    zclaim_fail "cleanup: $1 is not the database this run made (OID $o, made $2); it is kept"; return
+  fi
+  zclaim_psql -c "drop database \"$1\" with (force)" > /dev/null 2>&1 \
+    || { zclaim_fail "cleanup: $1 could not be dropped; drop it by this exact name"; return; }
+  # gone only when the lookup itself succeeded and found nothing: a failed lookup never reads as "dropped"
+  o=$(zclaim_oid "$1") || { zclaim_fail "cleanup: $1 could not be checked after the drop; check it by this exact name"; return; }
+  [ -z "$o" ] || zclaim_fail "cleanup: $1 is still there after the drop; drop it by this exact name"; }
+zclaim_cleanup() {
+  local rc=${ZCLAIM_STATUS:-$?} alive=0
+  [ "$ZCLAIM_READY" = 1 ] && zclaim_alive && alive=1
+  if [ "$ZCLAIM_READY" = 1 ] && [ "${KEEP:-}" != 1 ]; then
+    [ "$alive" = 1 ] || zclaim_fail "the session holding this run's name claims ended before cleanup; only databases with a recorded OID are dropped"
+    zclaim_drop "$ZCLAIM_DB" "$ZCLAIM_DB_OID" "$alive"
+    [ "$ZCLAIM_TPL_NEW" = 1 ] && zclaim_drop "$ZCLAIM_TPL" "$ZCLAIM_TPL_OID" "$alive"
+  fi
+  declare -F zclaim_on_exit > /dev/null && { zclaim_on_exit || zclaim_fail "the run's own cleanup failed"; }
+  kill "${ZCLAIM_LK_PID:-}" 2> /dev/null
+  [ -n "$ZCLAIM_FAILS" ] && [ -s "$ZCLAIM_FAILS" ] && rc=1
+  [ -n "$ZCLAIM_FAILS" ] && rm -f "$ZCLAIM_FAILS" "$ZCLAIM_ERR"
+  exit "$rc"; }
+zclaim_init "$DB" "$ZPG_TEMPLATE"; export ZPG_TEMPLATE
+zclaim_check
+zella_after_build() { zclaim_record; }   # tests/lib/aiphone_fixtures.sh builds it; its OIDs are recorded at once
 # the billing chain to sql/zella_stripe_owner_pay.sql first: only its customer.subscription.updated handler records Stripe's
 # collection_method, which this file reads (CodeAnt on #691); then the payment stop files R12a, R12d and R12e
 . "$REPO/tests/lib/aiphone_fixtures.sh" zella_admin_plans_page zella_pricing_v11 zella_locations zella_location_reservations zella_location_pilot zella_location_lifecycle \
@@ -306,6 +405,18 @@ switch false
 "${P[@]}" -f "$PRB" > /dev/null 2>&1 && [ "$(pfp)" = "$PFP0" ] && ok "packs rollback restores both functions exactly (DB-4)" || bad "packs rollback exact"
 "${P[@]}" -f "$PRB" > /dev/null 2>&1 && [ "$(pfp)" = "$PFP0" ] && ok "packs rollback again changes nothing" || bad "packs rollback twice"
 "${P[@]}" -f "$PF" > /dev/null 2>&1 && [ "$(pfp)" = "$PFP1" ] && ok "packs applies again after the rollback" || bad "packs reapply"
+# an archived text runs only when it is the paired original, whole (its stored md5 and the md5 of its definition both
+# the version it was made from); a changed archived definition is refused, and a missing one is ROLLBACK_ARCHIVE_MISSING
+PARC() { q "select string_agg(signature || md5(definition), ',' order by signature) from public.zella_function_archive where migration = 'zella_payment_stop_packs'"; }
+q "update public.zella_function_archive set definition = definition || ' ' where migration = 'zella_payment_stop_packs' and signature = 'public.zella_billing_maybe_reload(uuid,text)'" > /dev/null
+PA=$(PARC)
+[[ "$("${P[@]}" -f "$PRB" 2>&1)" == *ROLLBACK_DRIFT*archived* ]] && [ "$(pfp)" = "$PFP1" ] && [ "$(PARC)" = "$PA" ] \
+  && ok "packs rollback refuses an archived definition that is not the version it was made from, changing nothing" || bad "packs changed archive: $(pfp)"
+q "update public.zella_function_archive set definition = left(definition, length(definition) - 1) where migration = 'zella_payment_stop_packs' and signature = 'public.zella_billing_maybe_reload(uuid,text)'" > /dev/null
+q "update public.zella_function_archive set migration = 'zpl2_hidden' where migration = 'zella_payment_stop_packs' and signature = 'public.zella_owner_pack_buy(uuid,text,text)'" > /dev/null
+[[ "$("${P[@]}" -f "$PRB" 2>&1)" == *ROLLBACK_ARCHIVE_MISSING* ]] && [ "$(q "select md5(pg_get_functiondef('public.zella_billing_maybe_reload(uuid,text)'::regprocedure))")" = "${PFP1:32:32}" ] \
+  && ok "packs rollback refuses when an archived original is missing (ROLLBACK_ARCHIVE_MISSING), changing nothing" || bad "packs archive missing"
+q "update public.zella_function_archive set migration = 'zella_payment_stop_packs' where migration = 'zpl2_hidden'" > /dev/null
 q "do \$\$ begin execute replace(pg_get_functiondef('public.zella_owner_pack_buy(uuid,text,text)'::regprocedure), 'begin', 'begin  '); end \$\$" > /dev/null
 PFD=$(pfp)
 [[ "$("${P[@]}" -f "$PRB" 2>&1)" == *ROLLBACK_DRIFT* ]] && [ "$(pfp)" = "$PFD" ] && ok "packs rollback refuses a changed function, changing nothing" || bad "packs drift rollback"
@@ -333,8 +444,21 @@ q "delete from public.payment_stop_events where reason = 'renewal_unpaid'" > /de
 # pattern CodeAnt found on #682)
 q "update public.zella_function_archive set migration = 'zpl2_hidden' where migration = 'zella_payment_stop_renewal'" > /dev/null
 FPH=$(fp)
-[[ "$("${P[@]}" -f "$RB" 2>&1)" == *ROLLBACK_DRIFT*archived* ]] && [ "$(fp)" = "$FPH" ] && ok "rollback refuses when the archived functions are missing, changing nothing" || bad "rb archive missing"
+[[ "$("${P[@]}" -f "$RB" 2>&1)" == *ROLLBACK_ARCHIVE_MISSING* ]] && [ "$(fp)" = "$FPH" ] && ok "rollback refuses when the archived functions are missing (ROLLBACK_ARCHIVE_MISSING), changing nothing" || bad "rb archive missing"
 q "update public.zella_function_archive set migration = 'zella_payment_stop_renewal' where migration = 'zpl2_hidden'" > /dev/null
+# an archived text runs only when it is the paired original, whole: a changed archived definition, or a changed stored
+# md5, is refused before anything is restored or deleted
+RARC() { q "select string_agg(signature || md5(definition) || definition_md5, ',' order by signature) from public.zella_function_archive where migration = 'zella_payment_stop_renewal'"; }
+q "update public.zella_function_archive set definition = definition || ' ' where migration = 'zella_payment_stop_renewal' and signature = 'public.zella_payment_stop_notify_due(integer)'" > /dev/null
+FPT=$(fp); RA=$(RARC)
+[[ "$("${P[@]}" -f "$RB" 2>&1)" == *ROLLBACK_DRIFT*archived* ]] && [ "$(fp)" = "$FPT" ] && [ "$(RARC)" = "$RA" ] \
+  && ok "rollback refuses an archived definition that is not the earlier version, whole, changing nothing" || bad "rb changed archived definition"
+q "update public.zella_function_archive set definition = left(definition, length(definition) - 1) where migration = 'zella_payment_stop_renewal' and signature = 'public.zella_payment_stop_notify_due(integer)'" > /dev/null
+q "update public.zella_function_archive set definition_md5 = md5('another') where migration = 'zella_payment_stop_renewal' and signature = 'public.zella_payment_stop(uuid)'" > /dev/null
+FPT=$(fp); RA=$(RARC)
+[[ "$("${P[@]}" -f "$RB" 2>&1)" == *ROLLBACK_DRIFT*archived* ]] && [ "$(fp)" = "$FPT" ] && [ "$(RARC)" = "$RA" ] \
+  && ok "rollback refuses an archived copy whose stored md5 is not the earlier version, changing nothing" || bad "rb changed archived md5"
+q "update public.zella_function_archive set definition_md5 = md5(definition) where migration = 'zella_payment_stop_renewal' and signature = 'public.zella_payment_stop(uuid)'" > /dev/null
 # CodeAnt on #691 (P2): one of the three functions missing: the rollback refuses before restoring the others or
 # deleting the archive that holds the copy needed to recover it
 q "alter function public.zella_payment_stop_state(uuid) rename to zpl2_hidden_state" > /dev/null
@@ -349,6 +473,6 @@ q "do \$\$ begin execute replace(pg_get_functiondef('public.zella_payment_stop(u
 FPD=$(fp)
 [[ "$("${P[@]}" -f "$F" 2>&1)" == *VERSION_MISMATCH* ]] && [ "$(fp)" = "$FPD" ] && ok "apply refuses a changed function, changing nothing (DB-3)" || bad "drift apply"
 [[ "$("${P[@]}" -f "$RB" 2>&1)" == *ROLLBACK_DRIFT* ]] && [ "$(fp)" = "$FPD" ] && ok "rollback refuses a changed function, changing nothing" || bad "drift rollback"
-"${P[@]}" -d postgres -c "select pg_terminate_backend(pid) from pg_stat_activity where datname = '$DB' and pid <> pg_backend_pid()" > /dev/null
-"${P[@]}" -d postgres -c "drop database if exists \"$DB\"" > /dev/null 2>&1
-finish
+# the database and template go in the name claim's cleanup, by OID
+finish; ZCLAIM_STATUS=$?
+exit "$ZCLAIM_STATUS"
