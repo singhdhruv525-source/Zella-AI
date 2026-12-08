@@ -1,0 +1,60 @@
+#!/usr/bin/env bash
+# The test database name claim of tests/resend_lock_order/run.sh and tests/lib/build_live.sh (CodeAnt on #740).
+# Checks: a lookup that fails is never read as "no such database": run.sh refuses and an existing database of that name
+# keeps its OID (the Major: build_live used to drop and rebuild it); the same for a name that doesn't exist (nothing is
+# made); a bare build_live.sh refuses a target or a template another session has claimed, and makes nothing; with the
+# name in ZELLA_NAME_CLAIMED (the claiming run's own build) the check is skipped. Isolated server only (QA-1); it drops
+# only the database it made, by its OID.
+set -uo pipefail
+REPO="$(cd "$(dirname "$0")/../.." && pwd)"
+export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}
+ZSFX="$$_$RANDOM"; DB=zr8_claimt_$ZSFX; GONE=zr8_claimt_none_$ZSFX; TPL=zr8_claimt_tpl_$ZSFX
+. "$REPO/tests/lib/isolated_guard.sh"
+for n in "$DB" "$GONE" "$TPL"; do zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$n" || exit 1; done
+PQ=(psql -X -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1 -d postgres)
+dboid() { "${PQ[@]}" -c "select oid from pg_database where datname = '$1'"; }
+passes=0; fails=0; ok() { echo "PASS $*"; passes=$((passes + 1)); }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }
+# a psql that fails the first database lookup ("select oid from pg_database ...") of a run, as a dropped connection
+# would, and runs every other call (the lock session, build_live, the rest) as the real psql
+REAL_PSQL=$(command -v psql); WRAP=$(mktemp -d); export ZTEST_FAILED_ONCE="$WRAP/failed"
+cat > "$WRAP/psql" <<WRAPEOF
+#!/usr/bin/env bash
+if [[ "\$*" == *"select oid from pg_database where datname"* ]] && [ ! -e "\$ZTEST_FAILED_ONCE" ]; then
+  touch "\$ZTEST_FAILED_ONCE"; echo "psql: error: connection to server failed (simulated by claim_test.sh)" >&2; exit 2
+fi
+exec "$REAL_PSQL" "\$@"
+WRAPEOF
+chmod +x "$WRAP/psql"
+failing() { rm -f "$ZTEST_FAILED_ONCE"; PATH="$WRAP:$PATH" "$@"; }
+[ -z "$(dboid "$DB")$(dboid "$GONE")$(dboid "$TPL")" ] || { echo "REFUSED: a test name already exists"; exit 1; }
+"${PQ[@]}" -c "create database $DB" > /dev/null || { echo "FAIL could not make $DB"; exit 1; }
+OID=$(dboid "$DB")
+trap 'rm -rf "$WRAP"; [ -n "$OID" ] && [ "$(dboid "$DB")" = "$OID" ] && "${PQ[@]}" -c "drop database $DB with (force)" > /dev/null' EXIT
+
+out=$(DB=$DB ZPG_TEMPLATE=$TPL failing bash "$REPO/tests/resend_lock_order/run.sh" 2>&1); rc=$?
+[ $rc != 0 ] && [[ "$out" == *"REFUSED: could not check whether database $DB exists"* ]] && ok "a failed lookup refuses the run" || bad "failed lookup (rc $rc): $(echo "$out" | head -3)"
+[ "$(dboid "$DB")" = "$OID" ] && ok "the existing database $DB keeps its OID: nothing dropped or rebuilt" || bad "$DB was replaced or dropped ($(dboid "$DB"), was $OID)"
+[ -e "$ZTEST_FAILED_ONCE" ] && ok "the simulated failure did happen" || bad "the lookup was never failed"
+[ -z "$(dboid "$TPL")" ] && ok "no template was made" || bad "a template was made"
+out=$(DB=$GONE ZPG_TEMPLATE=$TPL failing bash "$REPO/tests/resend_lock_order/run.sh" 2>&1); rc=$?
+[ $rc != 0 ] && [[ "$out" == *"REFUSED: could not check"* ]] && [ -z "$(dboid "$GONE")$(dboid "$TPL")" ] \
+  && ok "a failed lookup on a new name refuses too, and makes nothing" || bad "new name (rc $rc): $(echo "$out" | head -3)"
+
+# a bare build_live.sh on a claimed name: the claim held in a session of this test, as run.sh holds it
+coproc HOLD { exec "${PQ[@]}"; }
+echo "select pg_try_advisory_lock(hashtextextended('zella_test_db:' || '$GONE', 0)), pg_try_advisory_lock(hashtextextended('zella_test_db:' || '$TPL', 0));" >&"${HOLD[1]}"
+read -r -t 10 got <&"${HOLD[0]}"; [ "$got" = "t|t" ] || bad "could not take the claims: $got"
+out=$(ZPG_TEMPLATE=$TPL bash "$REPO/tests/lib/build_live.sh" "$GONE" 2>&1); rc=$?
+[ $rc != 0 ] && [[ "$out" == *"$GONE is claimed by a running test"* ]] && [ -z "$(dboid "$GONE")" ] \
+  && ok "a bare build_live refuses a claimed target and makes nothing" || bad "claimed target (rc $rc): $out"
+out=$(ZPG_TEMPLATE=$TPL bash "$REPO/tests/lib/build_live.sh" "$DB" 2>&1); rc=$?
+[ $rc != 0 ] && [[ "$out" == *"$TPL is claimed by a running test"* ]] && [ "$(dboid "$DB")" = "$OID" ] && [ -z "$(dboid "$TPL")" ] \
+  && ok "a bare build_live refuses a claimed template, and leaves its target as it was" || bad "claimed template (rc $rc): $out"
+# the claiming run's own build names what it holds: the check is skipped for exactly those names (a third name, not
+# claimed, is checked as usual: here the run is stopped by the claimed template before anything is dropped)
+out=$(ZELLA_NAME_CLAIMED="$GONE" ZPG_TEMPLATE=$TPL bash "$REPO/tests/lib/build_live.sh" "$GONE" 2>&1); rc=$?
+[ $rc != 0 ] && [[ "$out" == *"$TPL is claimed"* && "$out" != *"$GONE is claimed"* ]] && [ -z "$(dboid "$GONE")" ] \
+  && ok "ZELLA_NAME_CLAIMED skips only the names given" || bad "own names (rc $rc): $out"
+kill "$HOLD_PID" 2> /dev/null; wait "$HOLD_PID" 2> /dev/null
+
+echo "$passes passed, $fails failed"; [ $fails = 0 ]

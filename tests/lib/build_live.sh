@@ -24,6 +24,16 @@ LOCKS=${ZPG_LOCK_DIR:-/tmp/zella-build-live-locks}; mkdir -p "$LOCKS" || exit 1
 for n in $(printf '%s\n' "$DB" "$TPL" | sort -u); do
   exec {fd}> "$LOCKS/$n.lock" && flock "$fd" || { echo "build_live: could not lock $n" >&2; exit 1; }
 done
+# a name a running test has claimed (a session advisory lock on 'zella_test_db:<name>', as tests/resend_lock_order/run.sh
+# holds for its whole run) is never dropped or built here, unless this build is that test's own: it passes the names it
+# holds in ZELLA_NAME_CLAIMED (space separated). Checked after the file locks above; a name nobody claimed is built as
+# before. A check that can't run refuses (CodeAnt on #740).
+for n in $(printf '%s\n' "$DB" "$TPL" | sort -u); do
+  case " ${ZELLA_NAME_CLAIMED:-} " in *" $n "*) continue;; esac
+  free=$("${P[@]}" -d postgres -c "select case when pg_try_advisory_lock(k) then pg_advisory_unlock(k) else false end from (select hashtextextended('zella_test_db:' || '$n', 0) as k) x") \
+    || { echo "build_live: could not check whether a running test claimed $n" >&2; exit 1; }
+  [ "$free" = t ] || { echo "build_live: $n is claimed by a running test; choose another name" >&2; exit 1; }
+done
 # a target is dropped before it is built: never one that is another test's template (marked with its inputs below)
 if [ "$DB" != "$TPL" ] && [[ "$("${P[@]}" -d postgres -c "select shobj_description(oid, 'pg_database') from pg_database where datname = '$DB'")" =~ ^[0-9a-f]{12}$ ]]; then
   echo "build_live: $DB is a template of other tests; choose another target database" >&2; exit 1

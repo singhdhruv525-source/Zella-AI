@@ -1851,6 +1851,11 @@ applied or deployed.
   change a business's languages, the docs said owners could, and the app was built that way, against the owner's rule. An audit of
   the whole chat found more rules missing (`docs/OWNER_DECISIONS_AUDIT.md`). Write every decision into the docs when it
   is made (`AGT-9`).
+- **An empty answer is not "no such database" (8 Dec 2026, CodeAnt on #740).** A test read a failed `psql` lookup's
+  empty output as "the database doesn't exist", and `build_live.sh` then dropped and rebuilt a database that did. Check
+  psql's exit status on every lookup a drop depends on, and refuse when it failed. A test that claims its database names
+  (a session advisory lock on `zella_test_db:<name>`) passes them to `build_live.sh` in `ZELLA_NAME_CLAIMED`; any other
+  `build_live.sh` run refuses a claimed name.
 
 ## 7. Where to look
 
