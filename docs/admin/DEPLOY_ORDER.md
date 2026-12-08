@@ -688,7 +688,11 @@ step 2 (AI-15).
 ## Emergency alert email (owner decisions, 4 Dec 2026; branch `claude/emergency-alert-email`)
 
 Needs #235 first: `sql/zella_tool_policy_shared.sql` must be applied (the file refuses otherwise), and #235 must be
-merged before this pull request. Its own approval (`NN-4`):
+merged before this pull request. Its own approval (`NN-4`). Production has #678 and #725 (D-256), so this file is
+rebuilt on top of them (owner decision D-258, 7 Dec 2026): `zella_ai_voice` `45d405b3` (#235's with #678 and #725)
+becomes `84dc18a8`, exactly the md5 #725 lists for this file under it, checked after the edit; its rollback puts back
+the archived version it was made from, and #678's, #725's and #235's rollbacks refuse while it sits on top. Tests:
+`tests/emergency_alert_email/after_caller_match.sh`.
 
 1. Deploy the `platform-emails` edge function with the new N2 email (it still writes every other notification as N1).
    Until step 2 the claim names no N2, so emergencies keep going out as N1 and nothing changes. The worker writes N1
