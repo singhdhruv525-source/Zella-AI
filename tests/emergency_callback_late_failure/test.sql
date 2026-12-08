@@ -36,7 +36,7 @@ begin
 end $$;
 
 do $$
-declare r jsonb; v_call uuid; before_b text; before_bb text; v_err text;
+declare r jsonb; v_call uuid; before_b text; before_bb text; v_err text; i integer;
 begin
   -- 1. the owner's case: an emergency (urgent "EMERGENCY - " needs_human callback of the call, by the system), the
   --    assistant starts the transfer, and the provider reports it failed later
@@ -166,6 +166,35 @@ begin
        and b.reason = 'transfer_failed' and coalesce(b.summary, '') not like 'EMERGENCY - %')
     and (select count(*) = 2 from public.callbacks b where b.call_id = v_call),
     pg_temp.zt_seen('zt-em-10w'));
+
+  -- 11. the emergency's own callback to the number given meets another live callback with the same key (business,
+  --     number, reason, customer: an earlier call of the same customer asked for a person at that number). The insert
+  --     lands on it (on conflict), and the transfer's words this file collected for the emergency's note must be kept
+  --     there, once, never dropped (CodeAnt nitpick on #292: the conflict's update ignored excluded.note)
+  insert into public.customers (id, business_id, first_name, phone)
+  values ('f6000000-0000-0000-0000-0000000000e1', 'f4000000-0000-0000-0000-0000000000ea', 'Dana', '+15555550195');
+  insert into public.calls (business_id, direction, status, external_call_id, from_number, customer_id)
+  values ('f4000000-0000-0000-0000-0000000000ea', 'inbound', 'answered', 'zt-em-11y', '+15555550195', 'f6000000-0000-0000-0000-0000000000e1') returning id into v_call;
+  perform public.zella_create_callback('f4000000-0000-0000-0000-0000000000ea', '+15555550195', 'needs_human', 'high', 'Wants to talk about the invoice.', null,
+    'f6000000-0000-0000-0000-0000000000e1', v_call, null, 'phone_assistant', null);
+  insert into public.calls (business_id, direction, status, external_call_id, from_number)
+  values ('f4000000-0000-0000-0000-0000000000ea', 'inbound', 'answered', 'zt-em-11', '+15555550194') returning id into v_call;
+  perform public.zella_create_callback('f4000000-0000-0000-0000-0000000000ea', '+15555550194', 'transfer_failed', 'urgent', 'The transfer did not connect.', null, null, v_call, null, 'system', null);
+  for i in 1 .. 2 loop   -- the emergency reported twice: its words are added once
+    perform public.zella_create_callback('f4000000-0000-0000-0000-0000000000ea', '+15555550195', 'needs_human', 'urgent', 'EMERGENCY - Basement flooding', null,
+      'f6000000-0000-0000-0000-0000000000e1', v_call, null, 'phone_assistant', null);
+  end loop;
+  perform pg_temp.zt_check('an emergency that lands on another live callback of the same key keeps the transfer''s words in its note',
+    (select count(*) = 1 from public.callbacks b where b.business_id = 'f4000000-0000-0000-0000-0000000000ea' and b.customer_id = 'f6000000-0000-0000-0000-0000000000e1'
+       and b.reason = 'needs_human' and b.status not in ('completed', 'cancelled', 'needs_review') and b.priority = 'urgent'
+       and b.summary like 'EMERGENCY - Basement flooding%' and position('Also: The transfer did not connect.' in coalesce(b.note, '')) > 0),
+    (select coalesce(string_agg(b.reason || '/' || b.priority || '/' || coalesce(b.summary, '-') || '/' || coalesce(b.note, '-'), ' | '), 'none')
+       from public.callbacks b where b.customer_id = 'f6000000-0000-0000-0000-0000000000e1'));
+  perform pg_temp.zt_check('and reported twice, the transfer''s words are in the note once',
+    (select (length(b.note) - length(replace(b.note, 'Also: The transfer did not connect.', ''))) / length('Also: The transfer did not connect.') = 1
+       from public.callbacks b where b.customer_id = 'f6000000-0000-0000-0000-0000000000e1' and b.reason = 'needs_human'
+        and b.status not in ('completed', 'cancelled', 'needs_review')),
+    (select coalesce(string_agg(coalesce(b.note, '-'), ' | '), 'none') from public.callbacks b where b.customer_id = 'f6000000-0000-0000-0000-0000000000e1'));
 
   -- 8. another business: B's emergency with a late failure gets its own one callback; nothing of A's changes (TEN-7)
   select string_agg(id || reason || priority || coalesce(summary, '') || coalesce(note, '') || status, ',' order by id) into before_b

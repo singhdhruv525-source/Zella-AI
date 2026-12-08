@@ -811,9 +811,10 @@ owner's approval (`NN-4`).
    version (`VERSION_MISMATCH`). From then on an emergency call's one callback keeps its "EMERGENCY - " words and
    urgency when the transfer failure is reported late, and a failed transfer no longer cancels a callback. An
    emergency that gives another number keeps its own callback to that number in either order, and the shared writer
-   refuses a call of another business (`TENANT_MISMATCH`).
+   refuses a call of another business (`TENANT_MISMATCH`). When a callback lands on another live callback with the
+   same business, number, reason and customer, the words it brings in its note are added to that callback's note once.
    Verify: `zella_calls_to_callbacks()` md5 `0c55bd05c3063df786fc7606814b6faa`, `zella_create_callback` md5
-   `35dbcd8d36606ecb7ccf7ec5f325bc98` (from step 1's `b4101afb`), or `fa3054575a0d86e22cc3822ce401863b` (from
+   `0fb0d04b201ed605591059f003db0c5d` (from step 1's `b4101afb`), or `ed5bf7b7bfd7cd9c2ab466e9745ab66f` (from
    `2390e0c9`, contact window's).
    Rollback: `sql/rollback/zella_emergency_callback_late_failure_rollback.sql`, **before** step 2 (step 2 refuses with
    `ROLLBACK_DRIFT` while this file is applied); it runs the archived texts only when they are exactly the paired

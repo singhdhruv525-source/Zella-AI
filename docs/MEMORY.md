@@ -1040,8 +1040,10 @@ most often needed:
   came first on the caller ID, the emergency still gets its own callback to the number it gave, with the transfer's
   words in its note, and the caller ID's callback stays as it is (CodeAnt on #292, 8 Dec 2026). The shared writer also
   refuses a call of another business (`TENANT_MISMATCH`, TEN-7), as it refuses another business's customer or
-  appointment. Callbacks cancelled before the file stay as they are. Tests `tests/emergency_callback_late_failure/run.sh`
-  (19 cases) and `stale_template_test.sh` (a stale passed-in template is refused, never rebuilt).
+  appointment. When a callback lands on another live callback with the same business, number, reason and customer,
+  the note it brings (the transfer's words collected for an emergency's own callback) is added to that callback's note
+  once instead of being dropped (CodeAnt nitpick on #292, 8 Dec 2026). Callbacks cancelled before the file stay as
+  they are. Tests `tests/emergency_callback_late_failure/run.sh` (21 cases) and `stale_template_test.sh` (a stale passed-in template is refused, never rebuilt).
 - **PR #184 merged onto main's Locations screens (owner, 4 Dec 2026):** where both built the same fix, main's stays
   (`closeMoveWords`, the pilot read's `unknown`, the preview key and clash choice, the team save words). Kept from #184
   because main lacked them: a lost close reply read again and reported once closed (`closedAfterUnknown`), a lost reply

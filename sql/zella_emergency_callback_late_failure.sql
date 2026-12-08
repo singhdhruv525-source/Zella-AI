@@ -24,12 +24,15 @@
 --      on #292).
 --   3. zella_create_callback refuses a call that isn't the business's (TENANT_MISMATCH), as it refuses another
 --      business's customer or appointment (TEN-5, TEN-7; CodeAnt on #292).
+--   4. On the live-callback key's conflict (#725: the same business, number, reason and customer), the note the insert
+--      brings (the transfer's words collected for an emergency's own callback, or the moved-time note) is added to the
+--      kept callback's note once, never dropped; a full note is shortened first (CodeAnt nitpick on #292).
 --      Nothing else of the merge changes; a different call or business is never merged.
 -- No row is deleted or rewritten; callbacks cancelled before this file stay as they are.
 -- VERSION GUARD (DB-3), exact pairs: zella_calls_to_callbacks must be production's d806852d3bbdfa0a6e8e99e80ac7f370 (new
 -- 0c55bd05c3063df786fc7606814b6faa), and zella_create_callback zella_one_callback_per_transfer.sql's on #725's key:
--- b4101afb7bd7287d40e8f73e877719b4 (new 35dbcd8d36606ecb7ccf7ec5f325bc98) or, on sql/zella_contact_window.sql's,
--- 2390e0c9ea43b34471c738d53e7aa705 (new fa3054575a0d86e22cc3822ce401863b). Otherwise VERSION_MISMATCH and nothing
+-- b4101afb7bd7287d40e8f73e877719b4 (new 0fb0d04b201ed605591059f003db0c5d) or, on sql/zella_contact_window.sql's,
+-- 2390e0c9ea43b34471c738d53e7aa705 (new ed5bf7b7bfd7cd9c2ab466e9745ab66f). Otherwise VERSION_MISMATCH and nothing
 -- changes. The versions replaced are archived first (zella_function_archive, migration
 -- 'zella_emergency_callback_late_failure'); a re-run on this file's versions checks that both archived originals are
 -- the paired ones, whole, or stops with VERSION_MISMATCH.
@@ -64,7 +67,7 @@ declare
   -- zella_create_callback: the versions this file is written for (#278's, on #235 with #725's callback key, on
   -- production's function and on contact window's) and, at the same place, what each becomes (exact pairs)
   s_from constant text[] := array['b4101afb7bd7287d40e8f73e877719b4', '2390e0c9ea43b34471c738d53e7aa705'];
-  s_to constant text[] := array['35dbcd8d36606ecb7ccf7ec5f325bc98', 'fa3054575a0d86e22cc3822ce401863b'];
+  s_to constant text[] := array['0fb0d04b201ed605591059f003db0c5d', 'ed5bf7b7bfd7cd9c2ab466e9745ab66f'];
   t1 constant text := $o$  -- connected: a person took the call; failed: the urgent transfer_failed callback below replaces this one
   if coalesce(v_row ->> 'transfer_status', '') in ('connected', 'failed') and coalesce(v_old ->> 'transfer_status', '') not in ('connected', 'failed') then$o$;
   t1n constant text := $n$  -- connected: a person took the call. A failed transfer no longer cancels it (zella_emergency_callback_late_failure,
@@ -128,6 +131,19 @@ $o$;
     raise exception using errcode = '23514', message = 'TENANT_MISMATCH: the call is not one of this business''s';
   end if;
 $n$;
+  -- the live-callback key's conflict (#725: business, number, reason, customer): the note the insert brings (the words
+  -- collected above for an emergency's own callback, or the moved-time note) is added to the kept callback's note, once,
+  -- never dropped; a full note is shortened first so the new words always fit (CodeAnt nitpick on #292)
+  s7 constant text := $o$                note = case when callbacks.summary like 'EMERGENCY - %' and coalesce(excluded.summary, '') not like 'EMERGENCY - %'
+                             and position('The caller also asked for a person.' in coalesce(callbacks.note, '')) = 0
+                            then left(coalesce(callbacks.note || ' ', '') || 'The caller also asked for a person.', 1000) else callbacks.note end,
+$o$;
+  s7n constant text := $n$                note = (select case when nullif(trim(coalesce(excluded.note, '')), '') is null or position(excluded.note in coalesce(m.n, '')) > 0 then m.n
+                                    else left(coalesce(left(m.n, greatest(0, 999 - length(excluded.note))) || ' ', '') || excluded.note, 1000) end
+                          from (select case when callbacks.summary like 'EMERGENCY - %' and coalesce(excluded.summary, '') not like 'EMERGENCY - %'
+                             and position('The caller also asked for a person.' in coalesce(callbacks.note, '')) = 0
+                            then left(coalesce(callbacks.note || ' ', '') || 'The caller also asked for a person.', 1000) else callbacks.note end as n) m),   -- zella_emergency_callback_late_failure: excluded.note kept
+$n$;
   td text; th text; sd text; sh text; i integer; ta record; sa record;
 begin
   if to_regclass('public.zella_function_archive') is null or to_regprocedure(t) is null or to_regprocedure(s) is null then
@@ -160,13 +176,14 @@ begin
      or (length(sd) - length(replace(sd, s3, ''))) / length(s3) <> 1
      or (length(sd) - length(replace(sd, s4, ''))) / length(s4) <> 1
      or (length(sd) - length(replace(sd, s5, ''))) / length(s5) <> 1
-     or (length(sd) - length(replace(sd, s6, ''))) / length(s6) <> 1 then
+     or (length(sd) - length(replace(sd, s6, ''))) / length(s6) <> 1
+     or (length(sd) - length(replace(sd, s7, ''))) / length(s7) <> 1 then
     raise exception 'VERSION_MISMATCH: the parts this file changes are not there exactly once';
   end if;
   insert into public.zella_function_archive (migration, signature, definition, definition_md5) values
     ('zella_emergency_callback_late_failure', t, td, th), ('zella_emergency_callback_late_failure', s, sd, sh);
   execute replace(td, t1, t1n);
-  execute replace(replace(replace(replace(replace(replace(sd, s1, s1n), s2, s2n), s3, s3n), s4, s4n), s5, s5n), s6, s6n);
+  execute replace(replace(replace(replace(replace(replace(replace(sd, s1, s1n), s2, s2n), s3, s3n), s4, s4n), s5, s5n), s6, s6n), s7, s7n);
   if md5(pg_get_functiondef(t::regprocedure)) is distinct from t_new or md5(pg_get_functiondef(s::regprocedure)) is distinct from s_to[i] then
     raise exception 'PATCH_FAILED: the patched functions are not this file''s versions (%, %)',
       md5(pg_get_functiondef(t::regprocedure)), md5(pg_get_functiondef(s::regprocedure));
