@@ -81,11 +81,13 @@ state() { "${P[@]}" -c "select string_agg(polname || '|' || polcmd::text || '|' 
   coalesce(pg_get_expr(polqual, polrelid), '') || '|' || coalesce(pg_get_expr(polwithcheck, polrelid), ''), E'\n' order by polname)
   || (select relrowsecurity::text || relforcerowsecurity::text || coalesce(relacl::text, '') from pg_class where oid = 'public.audit_logs'::regclass)
   || '|' || (select md5(pg_get_functiondef(p.oid)) || coalesce(p.proacl::text, '') || p.proowner::regrole::text from pg_proc p where p.oid = '$SL'::regprocedure)
-  || '|' || (select count(*) from public.zella_function_archive where migration = 'zella_plan_audit_member_reads')
+  || '|' || (select count(*) || ':' || md5(coalesce(string_agg(signature || '|' || coalesce(definition_md5, '') || '|' || coalesce(md5(definition), ''), ',' order by signature), ''))
+                from public.zella_function_archive where migration = 'zella_plan_audit_member_reads')   -- the rows' content too (CodeAnt nitpick on #257)
   from pg_policy where polrelid = 'public.audit_logs'::regclass"; }
 # drift helper: the security log with one harmless change in its body, or back to a saved definition
 sl_change() { "${P[@]}" -c "do \$\$ begin execute replace(pg_get_functiondef('$SL'::regprocedure), 'least(greatest(p_limit,1),200)', 'least(greatest(p_limit,1),199)'); end \$\$" > /dev/null; }
-rows() { "${P[@]}" -c "select count(*) || ':' || md5(coalesce(string_agg(id::text || action || coalesce(old_data::text, '') || coalesce(new_data::text, ''), ',' order by id), '')) from public.audit_logs"; }
+# every column of every audit row (CodeAnt nitpick on #257: business_id and entity_type too)
+rows() { "${P[@]}" -c "select count(*) || ':' || md5(coalesce(string_agg(row_to_json(a)::text, ',' order by a.id), '')) from public.audit_logs a"; }
 rollback() { "$REPO/sql/rollback/run.sh" "$RB" -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d "$DB" -q; }
 pass=0; ok() { echo "PASS $1"; pass=$((pass + 1)); }
 fail() { echo "FAIL $1"; exit 1; }
@@ -162,6 +164,19 @@ ok "the file applies twice with the same result"
 "${P[@]}" -f "$HERE/cases.sql" > /dev/null
 [ "$(rows)" = "$rows_before" ] || fail "audit rows changed"
 ok "cases: no member reads plan save rows; staff and viewers read no billing row, owners, admins and managers read their own business's; automation history still reads; the other business sees only its own; server code keeps every snapshot"
+
+# the checks' own fingerprints see what they guard (CodeAnt nitpicks on #257): state() changes when an archived
+# definition changes with the row count the same, and rows() when any audit column changes (business_id, entity_type)
+AWH="where migration = 'zella_plan_audit_member_reads'"
+s0=$(state); "${P[@]}" -c "update public.zella_function_archive set definition = definition || ' ' $AWH" > /dev/null; s1=$(state)
+"${P[@]}" -c "update public.zella_function_archive set definition = left(definition, length(definition) - 1) $AWH" > /dev/null
+[ "$s1" != "$s0" ] && [ "$(state)" = "$s0" ] && ok "state() sees an archived definition changed with the same row count" || fail "state() missed a changed archived definition"
+ZB=$("${P[@]}" -c "insert into public.businesses (id, name) values (gen_random_uuid(), 'Test Helper Check') returning id" | head -1)
+ZA=$("${P[@]}" -c "insert into public.audit_logs (action, entity_type) values ('ztest.helper_check', 'one') returning id" | head -1)
+r0=$(rows); "${P[@]}" -c "update public.audit_logs set entity_type = 'two' where id = '$ZA'" > /dev/null; r1=$(rows)
+"${P[@]}" -c "update public.audit_logs set entity_type = 'one', business_id = '$ZB' where id = '$ZA'" > /dev/null; r2=$(rows)
+"${P[@]}" -c "delete from public.audit_logs where id = '$ZA'; delete from public.businesses where id = '$ZB'" > /dev/null
+[ "$r1" != "$r0" ] && [ "$r2" != "$r0" ] && [ "$(rows)" = "$rows_before" ] && ok "rows() sees a changed entity_type and a changed business_id" || fail "rows() missed a changed audit column ($r0 / $r1 / $r2)"
 
 "${P[@]}" -c "alter policy zella_audit_hide_plan_saves on public.audit_logs using (true)" > /dev/null
 drift=$(state)
