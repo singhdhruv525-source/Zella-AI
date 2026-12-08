@@ -325,6 +325,22 @@ TD=$(q "$TRG")
 [[ "$("${P[@]}" -f "$F" 2>&1)" == *VERSION_MISMATCH* ]] && [ "$(q "$TRG")" = "$TD" ] && ok "apply refuses a changed trigger, changing nothing" || bad "trigger drift apply"
 q "drop trigger zella_fallback_number_guard on public.ai_agent_configs" > /dev/null
 "${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(q "$TRG")" = "$TB" ] && ok "with the changed trigger gone, the file puts its own back" || bad "trigger drift repair"
+# a trigger of the file's switched to disabled, replica only or always (CodeAnt round 3 on #681): pg_get_triggerdef
+# doesn't show tgenabled, so its text alone passed. Only enabled as made ('O') is the file's; anything else is refused
+# by the rollback (ROLLBACK_DRIFT) and by the apply (VERSION_MISMATCH), changing nothing
+TE="select string_agg(tgrelid::regclass::text || '=' || tgenabled, ',' order by tgrelid::regclass::text) from pg_trigger where tgname = 'zella_fallback_number_guard'"
+TEB=$(q "$TE")
+for m in "disable" "enable replica" "enable always"; do
+  q "alter table public.businesses $m trigger zella_fallback_number_guard" > /dev/null
+  TED=$(q "$TE")
+  [[ "$("${P[@]}" -f "$RB" 2>&1)" == *ROLLBACK_DRIFT* ]] && [ "$(q "$TE")" = "$TED" ] && [ "$(fns)" = 3 ] \
+    && ok "rollback refuses the businesses trigger after '$m', changing nothing" || bad "rollback over '$m': $(q "$TE") fns $(fns)"
+  [[ "$("${P[@]}" -f "$F" 2>&1)" == *VERSION_MISMATCH* ]] && [ "$(q "$TE")" = "$TED" ] \
+    && ok "apply refuses the businesses trigger after '$m', changing nothing" || bad "apply over '$m': $(q "$TE")"
+  q "alter table public.businesses enable trigger zella_fallback_number_guard" > /dev/null
+  [ "$(fns)" = 3 ] || "${P[@]}" -f "$F" > /dev/null 2>&1   # a red run's rollback went through: put the file back
+done
+[ "$(q "$TE")" = "$TEB" ] && [ "$(q "$TRG")" = "$TB" ] && ok "enabled again, the triggers are the file's" || bad "triggers after the tgenabled checks: $(q "$TE")"
 
 # rollback
 [[ "$("${P[@]}" -c "set default_transaction_isolation = 'repeatable read'" -f "$RB" 2>&1)" == *ISOLATION_REQUIRED* ]] && [ "$(fns)" = 3 ] && ok "rollback refuses repeatable read" || bad "rb iso"

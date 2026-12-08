@@ -66,11 +66,15 @@ export function friendlyError(error) {
 const CONFIRMED_NO_WRITE = new Set(["NO_CHANGE"]);
 const serverCode = (e) => e?.serverCode ?? String(e?.message ?? e ?? "").split(":")[0].trim();
 // What a guarded dialog (GuardConfirm) shows for a failure: the words, then whether it was saved (note = failureNote),
-// unless the server confirmed nothing was written; a caller that already knows what happened sets `handled`
+// unless the server confirmed nothing was written; a caller that already knows what happened sets `handled`.
+// A refusal named by one of the server's own codes (ERRORS: each is a raised exception, which rolls the change back) is
+// a confirmed no write whatever status came with it, so it says "Nothing was changed." and never gets the generic
+// "couldn't confirm" note (CodeAnt round 3 on #681); only an answer without a known code stays uncertain.
 export function guardErrorText(e, note) {
   if (e?.handled) return e.message;
-  const words = friendlyError(e);
-  return CONFIRMED_NO_WRITE.has(serverCode(e)) ? words : `${words} ${note(e)}`;
+  const words = friendlyError(e), code = serverCode(e);
+  if (CONFIRMED_NO_WRITE.has(code)) return words;
+  return Object.hasOwn(ERRORS, code) ? `${words} Nothing was changed.` : `${words} ${note(e)}`;
 }
 
 // The error rpc() throws: the words, with the database's code (code), the server's own (serverCode) and the HTTP status

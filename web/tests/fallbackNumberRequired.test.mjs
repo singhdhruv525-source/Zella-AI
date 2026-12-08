@@ -91,10 +91,29 @@ test("a refusal the server answered with a 4xx reads as definite in the guarded 
   for (const code of ["INVALID_FALLBACK_NUMBER", "TRANSFER_NUMBER_NOT_ALLOWED", "NOT_ALLOWED"]) {
     assert.match(context.guardErrorText(context.rpcError({ message: code }, 400), failureNote), /Nothing was changed\.$/, code);
   }
-  // unknown outcomes stay unknown, and only a 4xx is kept on the error
+  // only a 4xx is kept on the error; an answer without a known code stays unknown whatever its status. A known code is
+  // definite whatever its status (CodeAnt round 3: the next test), so it is no longer asserted uncertain here
   for (const status of [500, 503]) assert.equal(context.rpcError({ message: "X" }, status).status, undefined);
   for (const status of [500, 503, 0, undefined]) {
-    assert.match(context.guardErrorText(context.rpcError({ message: "FALLBACK_NUMBER_REQUIRED" }, status), failureNote), /couldn't confirm whether it was saved/, String(status));
+    assert.match(context.guardErrorText(context.rpcError({ message: "something broke" }, status), failureNote), /couldn't confirm whether it was saved/, String(status));
   }
   assert.match(source, /const \{ data, error, status \} = await supabase\.rpc\(name, args\);\s*if \(error\) throw rpcError\(error, status\);/);
+});
+
+// CodeAnt round 3 on #681 (adminOps.jsx:34, repeated): the dialog must be unambiguous. A refusal the server named with
+// one of its own codes (ERRORS) is a confirmed no write (the raised exception rolled the change back), whatever status
+// came with it, so the dialog says "Nothing was changed." and never appends the generic "couldn't confirm" note. Only an
+// answer without a known code (no answer, a lost connection, an unknown error) stays uncertain.
+test("a refusal with a known code never gets the generic couldn't confirm note, whatever its status", () => {
+  for (const status of [undefined, 500, 502, 503]) {
+    for (const code of ["FALLBACK_NUMBER_REQUIRED", "INVALID_FALLBACK_NUMBER", "NOT_ALLOWED"]) {
+      const thrown = context.rpcError({ message: code }, status);
+      const shown = context.guardErrorText(thrown, failureNote);
+      assert.equal(shown, `${context.friendlyError({ message: code })} Nothing was changed.`, `${code} (${status})`);
+      assert.doesNotMatch(shown, /couldn't confirm/, `${code} (${status})`);
+    }
+  }
+  // no known code: still uncertain, said once
+  assert.match(context.guardErrorText(context.rpcError({ message: "something broke" }, 500), failureNote), /couldn't confirm whether it was saved/);
+  assert.match(context.guardErrorText(new Error("Failed to fetch"), failureNote), /couldn't confirm whether it was saved/);
 });

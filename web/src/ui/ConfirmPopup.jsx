@@ -106,8 +106,9 @@ export function ConfirmPopup({
 
 // A guarded change (owner decisions R1, R2, D2): a reason unless it is optional, the word to type (any case), a new
 // authenticator code when the server asks for one, then the same change once more. The action waits until it is filled in.
-// A failure says "Nothing was changed" only when the server refused it (failureNote), and a server code that itself
-// confirms nothing was written (NO_CHANGE) gets no note (guardErrorText); a caller that already knows what
+// A failure says "Nothing was changed" only when the server refused it: a 4xx (failureNote) or one of its own codes,
+// whatever the status; a server code that itself confirms nothing was written (NO_CHANGE) gets no note (guardErrorText);
+// only an answer without a known code says it couldn't confirm. A caller that already knows what
 // happened (part of a change went through) throws an error with `handled: true`, and its words are shown as they are.
 export function GuardConfirm({ tone = "", reasonLabel = "Reason", reasonRequired = true, word = "", ...rest }) {
   return (

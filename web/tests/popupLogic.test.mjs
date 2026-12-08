@@ -185,12 +185,14 @@ test("a guarded change says Nothing was changed only for a server refusal, and f
   const { readFileSync } = await import("node:fs");
   const confirm = readFileSync(new URL("../src/ui/ConfirmPopup.jsx", import.meta.url), "utf8");
   // the words are composed by guardErrorText (adminOps.jsx): handled errors as they are, otherwise the words and
-  // failureNote, except a server code that itself confirms nothing was written (NO_CHANGE; behaviour checked in
-  // tests/fallbackNumberRequired.test.mjs)
+  // failureNote, except a server code that itself confirms nothing was written (NO_CHANGE) or any other known server
+  // code (a confirmed refusal; behaviour checked in tests/fallbackNumberRequired.test.mjs)
   assert.match(confirm, /errorText=\{\(e\) => guardErrorText\(e, failureNote\)\}/);
   const ops = readFileSync(new URL("../src/admin/adminOps.jsx", import.meta.url), "utf8");
   assert.match(ops, /if \(e\?\.handled\) return e\.message;/);
-  assert.match(ops, /return CONFIRMED_NO_WRITE\.has\(serverCode\(e\)\) \? words : `\$\{words\} \$\{note\(e\)\}`;/);
+  // a known server code is a confirmed no write: "Nothing was changed." whatever its status (CodeAnt round 3 on #681)
+  assert.match(ops, /if \(CONFIRMED_NO_WRITE\.has\(code\)\) return words;/);
+  assert.match(ops, /return Object\.hasOwn\(ERRORS, code\) \? `\$\{words\} Nothing was changed\.` : `\$\{words\} \$\{note\(e\)\}`;/);
   assert.match(ops, /const CONFIRMED_NO_WRITE = new Set\(\["NO_CHANGE"\]\);/);
   assert.doesNotMatch(confirm, /\} Nothing was changed\.`/, "no fixed Nothing was changed after any failure");
   assert.match(confirm, /if \(askingCode && !busy\) codeRef\.current\?\.focus\(\);/);

@@ -957,9 +957,10 @@ most often needed:
 - **D-127, returning a released number at the plan limit (owner, 5 Dec 2026):** a number assigned back to the business
   it left still counts against that business's plan number limit and is refused when the limit is full; an admin
   pauses another of its numbers or raises the plan first. No exemption is built.
-- **Fallback number enforced (D-126, D-131, owner, 5 Dec 2026):** a fallback (forwarding) number is mandatory when a
-  business is created and the database enforces it (`sql/zella_fallback_number_required.sql`, built, not applied): no
-  owner invitation sent and no going live without a valid one (D-228, owner, 6 Dec 2026, option A: the wizard's draft
+- **Fallback number enforced (D-126, D-131, owner, 5 Dec 2026):** a fallback (forwarding) number is mandatory for a
+  business, and the database enforces it at the steps that matter (`sql/zella_fallback_number_required.sql`, built, not
+  applied): a draft business can be created and saved during setup without one, but no owner invitation is sent and
+  the business can't go live without a valid one (D-228, owner, 6 Dec 2026, option A: the wizard's draft
   owner invitation during setup is allowed; Resend checks the number before anything is emailed); a live business's number can be replaced, never cleared;
   checked on write only, with a read only verify query in DEPLOY_ORDER listing live businesses missing one. Marking an
   owner invitation sent (or reopening it for Resend) also takes its fallback number's lock and reads it again, so that

@@ -298,7 +298,8 @@ declare t record;
 begin
   for t in select key as tbl, value #>> '{}' as want from jsonb_each(trg) loop
     if exists (select 1 from pg_trigger g where g.tgrelid = to_regclass('public.' || t.tbl) and g.tgname = 'zella_fallback_number_guard'
-                 and md5(pg_get_triggerdef(g.oid)) <> t.want) then
+                 and (md5(pg_get_triggerdef(g.oid)) <> t.want or g.tgenabled <> 'O')) then
+      -- tgenabled too: pg_get_triggerdef doesn't show a trigger disabled, replica only or always (CodeAnt round 3)
       raise exception 'VERSION_MISMATCH: the zella_fallback_number_guard trigger on public.% exists and is not this file''s', t.tbl;
     end if;
   end loop;
