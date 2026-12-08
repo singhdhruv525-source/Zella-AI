@@ -1,12 +1,14 @@
 #!/usr/bin/env bash
 # sql/zella_checkins_one_per_visit.sql (D-104) on an isolated copy of production's schema before it (never production):
 # the behavior checks fail without the file and pass with it (applied twice); two check-ins for one visit written at
-# the same moment leave the second held back; the rollback (twice) restores the five
+# the same moment leave the second held back (it waits on the first's lock, seen in pg_locks); the apply waits at most 5
+# seconds for its lock on followup_tasks; the rollback (twice) restores the five
 # functions, their grants and production's structure exactly; both files refuse a function that drifted, and a retry
 # trigger that changed (also with the file's function absent); both refuse an archive that isn't production's version
 # whole (ROLLBACK_DRIFT, ROLLBACK_ARCHIVE_MISSING, VERSION_MISMATCH); the file refuses check-ins queued before it with no
 # visit or beside another for their visit (CHECKINS_QUEUED); both refuse to run outside read committed and take the
-# schema change lock; the file applies again after the rollback.
+# schema change lock; the rollback refuses an archive row under its name for another function; the file applies again
+# after the rollback.
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"; REPO="$(cd "$HERE/../.." && pwd)"
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}
@@ -91,6 +93,26 @@ echo "PASS the behavior checks fail without the migration (an owner can still ch
 before=$(fp); before_fns=$(fns)
 if out=$(PGOPTIONS='-c default_transaction_isolation=repeatable\ read' "${P[@]}" -f "$F" 2>&1); then echo "FAIL the file ran outside read committed"; exit 1; fi
 [[ "$out" == *ISOLATION_REQUIRED* ]] && [ "$(fns)" = "$before_fns" ] || { echo "FAIL expected ISOLATION_REQUIRED and no change, got: $out"; exit 1; }
+# the apply waits at most 5 seconds for its lock on followup_tasks (backend review of #285: appointment triggers write
+# it for the AI receptionist's bookings, AI-12): while another session holds a write lock on it, the apply stops with a
+# lock timeout well before that session ends, and changes nothing
+HOLDAPP="zr_checkin_hold_$ZSFX"
+PGAPPNAME=$HOLDAPP "${P[@]}" -c "begin" -c "lock table public.followup_tasks in row exclusive mode" -c "select pg_sleep(60)" -c "commit" > /dev/null 2>&1 &
+hold=$!
+seen=0
+for _ in $(seq 100); do
+  [ "$("${P[@]}" -c "select pg_stat_clear_snapshot()" -c "select count(*) from pg_stat_activity where datname = current_database() and application_name = '$HOLDAPP' and wait_event = 'PgSleep'" | tail -1)" = 1 ] && { seen=1; break; }
+  sleep 0.1
+done
+[ "$seen" = 1 ] || { echo "FAIL the session holding followup_tasks never started"; kill "$hold" 2> /dev/null || true; exit 1; }
+t0=$(date +%s)
+if out=$("${P[@]}" -f "$F" 2>&1); then echo "FAIL the file applied while another session held a write lock on followup_tasks"; exit 1; fi
+took=$(( $(date +%s) - t0 ))
+"${P[@]}" -c "select pg_terminate_backend(pid) from pg_stat_activity where datname = current_database() and application_name = '$HOLDAPP'" > /dev/null
+wait "$hold" || true
+[[ "$out" == *"lock timeout"* ]] && [ "$took" -le 15 ] && [ "$(fns)" = "$before_fns" ] \
+  || { echo "FAIL expected a lock timeout within 15 seconds and nothing changed, got ($took s): $out"; exit 1; }
+echo "PASS the apply waits at most 5 seconds for its lock on followup_tasks (lock timeout after $took s), changing nothing"
 "${P[@]}" -f "$F" > /dev/null; after_fns=$(fns); "${P[@]}" -f "$F" > /dev/null
 [ "$(fns)" = "$after_fns" ] && [ "$after_fns" != "$before_fns" ] || { echo "FAIL the first apply changed nothing or a second apply changed the functions"; exit 1; }
 echo "PASS refuses outside read committed; applies, and a second run changes nothing"
@@ -109,9 +131,21 @@ checkin() { # id, kind
     values ('$1', 'c2000000-0000-0000-0000-000000000010', 'c2000000-0000-0000-0000-000000000011',
             'c2000000-0000-0000-0000-000000000012', '$2', 'sms', now());"; }
 # run-unique application names, every look limited to this run's database, and the activity snapshot cleared before
-# each look (each psql call is its own session too), so two runs at once never see each other's sessions
-S1APP="zr_checkin_s1_$ZSFX"
-{ echo "begin;"; checkin c2000000-0000-0000-0000-000000000031 feedback_request; echo "select pg_sleep(2); commit;"; } | PGAPPNAME=$S1APP "${P[@]}" -f - > /dev/null &
+# each look (each psql call is its own session too), so two runs at once never see each other's sessions. Synchronized
+# on the lock itself, never on timing (backend review of #285): session 1 writes its check-in, then commits only once
+# pg_locks shows session 2 waiting for a lock it can't get (the customer lock); if that is never seen within 10 seconds
+# session 1 stops with RACE_TIMEOUT and the check fails
+S1APP="zr_checkin_s1_$ZSFX"; S2APP="zr_checkin_s2_$ZSFX"; S1ERR=$(mktemp)
+{ echo "begin;"; checkin c2000000-0000-0000-0000-000000000031 feedback_request
+  echo "do \$\$ declare n integer := 0; begin
+          loop
+            perform pg_stat_clear_snapshot();
+            exit when exists (select 1 from pg_locks l join pg_stat_activity a on a.pid = l.pid
+                               where a.datname = current_database() and a.application_name = '$S2APP' and not l.granted);
+            n := n + 1; if n > 200 then raise exception 'RACE_TIMEOUT: session 2 never waited on a lock'; end if;
+            perform pg_sleep(0.05);
+          end loop; end \$\$;"
+  echo "commit;"; } | PGAPPNAME=$S1APP "${P[@]}" -f - > /dev/null 2> "$S1ERR" &
 first=$!
 # the second starts only once the first holds the lock: its insert is done and it is sleeping inside its transaction
 seen=0
@@ -120,8 +154,10 @@ for _ in $(seq 100); do
   sleep 0.1
 done
 [ "$seen" = 1 ] || { echo "FAIL the first session never reached its sleep"; wait "$first" || true; exit 1; }
-checkin c2000000-0000-0000-0000-000000000032 post_appointment_follow_up | "${P[@]}" -f - > /dev/null
-wait "$first"
+checkin c2000000-0000-0000-0000-000000000032 post_appointment_follow_up | PGAPPNAME=$S2APP "${P[@]}" -f - > /dev/null
+s1rc=0; wait "$first" || s1rc=$?
+s1err=$(cat "$S1ERR"); rm -f "$S1ERR"
+[ "$s1rc" = 0 ] || { echo "FAIL session 1 never saw session 2 wait on the lock (pg_locks): $s1err"; exit 1; }
 got=$("${P[@]}" -c "select string_agg(kind || '=' || status, ',' order by id) from public.followup_tasks where business_id = 'c2000000-0000-0000-0000-000000000010'
   and kind in ('feedback_request', 'post_appointment_follow_up')")
 "${P[@]}" -c "delete from public.followup_tasks where business_id = 'c2000000-0000-0000-0000-000000000010';
@@ -130,7 +166,7 @@ got=$("${P[@]}" -c "select string_agg(kind || '=' || status, ',' order by id) fr
   delete from public.businesses where id = 'c2000000-0000-0000-0000-000000000010'" > /dev/null
 [ "$got" = "feedback_request=pending,post_appointment_follow_up=skipped" ] \
   || { echo "FAIL two check-ins for one visit at the same moment: expected the second held back, got $got"; exit 1; }
-echo "PASS two check-ins for one visit at the same moment: the second waits for the first and is held back"
+echo "PASS two check-ins for one visit at the same moment: the second waits for the first's lock (seen in pg_locks) and is held back"
 rollback > /dev/null; rollback > /dev/null
 [ "$(fns)" = "$before_fns" ] || { echo "FAIL the rollback did not restore the five functions and their grants exactly"; exit 1; }
 [ "$(fp)" = "$before" ] || { echo "FAIL the rollback did not restore production's structure exactly"; exit 1; }
@@ -194,6 +230,17 @@ for step in "update public.zella_function_archive set definition_md5 = md5('x') 
   [ "$(arch)" = "$arch0" ] || { echo "FAIL could not put the archive row back: $(arch) / $arch0"; exit 1; }
 done
 echo "PASS the rollback (ROLLBACK_DRIFT, ROLLBACK_ARCHIVE_MISSING) and a re-run (VERSION_MISMATCH) refuse an archive that isn't production's version whole, and change nothing"
+# an archive row under this file's name for another function (backend review of #285): the rollback runs and deletes only
+# the five rows it checked, so it refuses (ROLLBACK_DRIFT), runs nothing and keeps that row
+"${P[@]}" -c "insert into public.zella_function_archive (migration, signature, definition, definition_md5)
+  select 'zella_checkins_one_per_visit', 'public.zr_other()', d, md5(d) from (select \$d\$create or replace function public.zr_other() returns int language sql as 'select 1'\$d\$ as d) x" > /dev/null
+a1=$(arch)
+if out=$(rollback 2>&1); then echo "FAIL the rollback ran with another function's archive row under its name"; exit 1; fi
+[[ "$out" == *ROLLBACK_DRIFT* ]] && [ "$(fns)" = "$after_fns" ] && [ "$(arch)" = "$a1" ] && [ -z "$("${P[@]}" -c "select to_regprocedure('public.zr_other()')")" ] \
+  || { echo "FAIL expected ROLLBACK_DRIFT, nothing run and the row kept, got: $out / $(arch)"; exit 1; }
+"${P[@]}" -c "delete from public.zella_function_archive where migration = 'zella_checkins_one_per_visit' and signature = 'public.zr_other()'; drop function if exists public.zr_other()" > /dev/null
+[ "$(arch)" = "$arch0" ] || { echo "FAIL could not remove the other archive row"; exit 1; }
+echo "PASS the rollback refuses an archive row under its name for another function (ROLLBACK_DRIFT): it runs nothing and keeps the row"
 
 # rolled back: a trigger named zella_checkin_retry that isn't this file's, with this file's function absent (CodeAnt P2
 # on #285): the migration refuses (VERSION_MISMATCH) and the rollback refuses (ROLLBACK_DRIFT); neither replaces or

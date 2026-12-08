@@ -24,6 +24,11 @@
 --                             same "your visit" title, so it counts as the visit's check-in (CodeAnt P1 on #285); a
 --                             draft whose text carries the business's review link is marked review, as the automation
 --                             marks it outside draft mode, so it stays a review request, never a check-in (CodeAnt P2).
+--                             This holds for any approved draft, a visit's or not: a draft about something else (an
+--                             order, a record) whose text carries the review link is now a review request too, so
+--                             while the business has review requests off it is skipped when approved ('Review
+--                             requests are off for this business.'), as the automation's own message is; before this
+--                             file it went as a plain status update whatever review_request said.
 --   zella_checkin_retry (new trigger, BEFORE UPDATE of status on followup_tasks, failed to pending): a retried check-in
 --                             whose visit had another check-in since is refused (NOT_RETRYABLE, nothing changes).
 --                             A trigger or function of that name that differs from this file's is refused
@@ -48,8 +53,9 @@
 --   zella_industry_act e820cf619836e772b6e47d0c50a4c88f, zella_decide_draft 1d91a90d2f7c4db94c314b42ddc4fe90,
 --   zella_checkin_retry_trg db50b52e5c825d5a7a986c1e0f60b9dd.
 -- TESTS: tests/checkins_one_per_visit/run.sh. ROLLBACK: sql/rollback/zella_checkins_one_per_visit_rollback.sql.
+-- LOCKS: share row exclusive on followup_tasks until commit, waiting at most 5 seconds for it (lock_timeout).
 -- Needs the owner's approval before it is applied to production (NN-4). Changes what customers receive once texting is
--- live: fewer check-in texts, never more.
+-- live: fewer check-in texts, and no review-link draft while review requests are off; never more.
 begin;
 -- one schema change at a time (docs/admin/DEPLOY_ORDER.md, "One schema change at a time")
 do $$ begin
@@ -145,6 +151,10 @@ end $$;
 -- they have gone or a person has ended them (docs/admin/DEPLOY_ORDER.md, "Check-ins: at most 1 per visit"). The table is locked
 -- against writes (reads go on) until this file commits, so no check-in is queued under the old rule in between. Only
 -- the run that changes the rule checks this; a re-run, with this file's rule already in force, never waits.
+-- The lock waits at most 5 seconds (backend review of #285): it conflicts with every write to followup_tasks, which the
+-- appointment triggers make for the AI receptionist's bookings (AI-12), so a long wait behind a busy transaction would
+-- hold those bookings up. Past 5 seconds the file stops (lock timeout), changes nothing, and is run again later.
+set local lock_timeout = '5s';
 lock table public.followup_tasks in share row exclusive mode;
 do $$ begin
   if coalesce(current_setting('zella_checkins_one_per_visit.changed', true), '') = 'on' and exists (select 1 from public.followup_tasks t

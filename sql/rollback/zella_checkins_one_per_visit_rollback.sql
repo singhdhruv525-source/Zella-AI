@@ -4,7 +4,9 @@
 -- checked whether or not the function is there). Each function must be production's version already or exactly the
 -- migration's, with its archived original paired and whole (stored md5 and text md5 both production's), otherwise
 -- ROLLBACK_DRIFT (ROLLBACK_ARCHIVE_MISSING when the archive row is gone) and nothing changes; a missing function is
--- never made again. No row is touched (none was rewritten); grants are kept (same signatures).
+-- never made again. Only the archive rows of those five signatures are run and deleted; an archive row under this
+-- file's name for any other function is refused (ROLLBACK_DRIFT) and kept. No row is touched (none was rewritten);
+-- grants are kept (same signatures).
 -- Safe to run twice: once rolled back, it finds nothing to do. Run it with sql/rollback/run.sh.
 begin;
 -- one schema change at a time (docs/admin/DEPLOY_ORDER.md, "One schema change at a time")
@@ -69,10 +71,18 @@ begin
     end if;
   end loop;
   if to_regclass('public.zella_function_archive') is null then return; end if;
-  for a in select definition from public.zella_function_archive where migration = 'zella_checkins_one_per_visit' loop
+  -- only the five rows checked above are run and deleted (backend review of #285): a row under this file's name for any
+  -- other signature is not this file's, so the rollback refuses (ROLLBACK_DRIFT) and keeps it, and runs nothing
+  if exists (select 1 from public.zella_function_archive where migration = 'zella_checkins_one_per_visit'
+              and not (signature = any (array(select jsonb_object_keys(mine))))) then
+    raise exception 'ROLLBACK_DRIFT: zella_function_archive has a row under zella_checkins_one_per_visit for a function this rollback does not restore; nothing changed';
+  end if;
+  for a in select definition from public.zella_function_archive where migration = 'zella_checkins_one_per_visit'
+            and signature = any (array(select jsonb_object_keys(mine))) loop
     execute a.definition;
   end loop;
-  delete from public.zella_function_archive where migration = 'zella_checkins_one_per_visit';
+  delete from public.zella_function_archive where migration = 'zella_checkins_one_per_visit'
+   and signature = any (array(select jsonb_object_keys(mine)));
 end $$;
 drop trigger if exists zella_checkin_retry on public.followup_tasks;
 drop function if exists public.zella_checkin_retry_trg();

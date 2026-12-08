@@ -794,7 +794,9 @@ most often needed:
   visit's check-ins are further apart than its `check_in_hours`, or written at the same moment (a lock per
   customer, `DB-8`). An industry "after a visit" automation's check-in now carries its visit, so it counts too, also when a person approves it as a draft; a failed check-in can't be retried once its visit had another one.
   An approved draft that asks for a review (its text carries the business's review link) stays a review request, as
-  outside draft mode, and never counts as the visit's check-in. Check-ins queued before the file with no visit, or beside
+  outside draft mode, and never counts as the visit's check-in. This holds for a draft about something other than a
+  visit too: approved while the business has review requests off, it is skipped ("Review requests are off for this
+  business."), where before it went as a plain status update (backend review, 8 Dec 2026). Check-ins queued before the file with no visit, or beside
   another for their visit, stop it (`CHECKINS_QUEUED`) until they have gone or a person ended them (8 Dec 2026,
   CodeAnt). Saved values are not rewritten (`DB-5`); they have no
   effect. Built in `sql/zella_checkins_one_per_visit.sql` (branch `claude/checkins-at-most-1-per-visit`), not applied;

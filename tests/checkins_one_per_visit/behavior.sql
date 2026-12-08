@@ -210,4 +210,27 @@ do $$ begin
     'an approved review-request draft is marked review and is not held back by the visit''s check-in';
 end $$;
 select 'PASS an approved draft asking for a review stays a review request and is never counted as the visit''s check-in';
+
+-- 11. a draft about something other than a visit (its entity is not a booking) whose text carries the review link is a
+-- review request too, so with review requests off it is skipped when approved, as the automation's own message is
+-- (backend review of #285: before this file such a draft went as a plain status update, whatever review_request said)
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"c1000000-0000-0000-0000-000000000001","role":"authenticated","aal":"aal2"}', true);
+select public.zella_set_message_policy('c1000000-0000-0000-0000-000000000010', '{"review_request":"off"}');
+reset role;
+select public.zella_industry_act('c1000000-0000-0000-0000-000000000010', '{"message":"Your order is ready. Rate us: {review_link}","mode":"draft"}',
+  'c1000000-0000-0000-0000-000000000018', 'c1000000-0000-0000-0000-000000000018', 'your order', 'completed', null);
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"c1000000-0000-0000-0000-000000000001","role":"authenticated","aal":"aal2"}', true);
+select public.zella_decide_draft((select id from public.message_drafts where customer_id = 'c1000000-0000-0000-0000-000000000018'
+                                   and status = 'pending' and body like '%order is ready%'), true, null);
+reset role;
+do $$ begin
+  assert (select coalesce(appointment_id::text, 'none') || '/' || status || '/' || outcome || '/' || (vars ->> 'review') || '/' || outcome_notes
+            from public.followup_tasks
+           where customer_id = 'c1000000-0000-0000-0000-000000000018' and kind = 'record_status_update' and vars ->> 'status_line' like '%order is ready%')
+         = 'none/skipped/policy/true/Review requests are off for this business.',
+    'an approved non-visit draft carrying the review link is skipped while review requests are off';
+end $$;
+select 'PASS an approved non-visit draft carrying the review link is skipped while review requests are off';
 rollback;
