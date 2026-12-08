@@ -808,6 +808,20 @@ owner's approval (`NN-4`).
    rollbacks (both refuse with `ROLLBACK_DRIFT` while this file is applied). It runs the archived text only when it is
    exactly the paired original (`ROLLBACK_ARCHIVE_MISSING` when there is none). Callbacks merged meanwhile stay as
    they are.
+3. Then `sql/zella_emergency_callback_late_failure.sql` (owner decision D-108; at read committed, schema change lock).
+   It builds on step 1's `zella_create_callback` and production's `zella_calls_to_callbacks` and refuses any other
+   version (`VERSION_MISMATCH`). From then on an emergency call's one callback keeps its "EMERGENCY - " words and
+   urgency when the transfer failure is reported late, and a failed transfer no longer cancels a callback. An
+   emergency that gives another number keeps its own callback to that number in either order, and the shared writer
+   refuses a call of another business (`TENANT_MISMATCH`). When a callback lands on another live callback with the
+   same business, number, reason and customer, the words it brings in its note are added to that callback's note once;
+   past 1,000 characters the note loses its oldest words (marked "… "), never the newest.
+   Verify: `zella_calls_to_callbacks()` md5 `0c55bd05c3063df786fc7606814b6faa`, `zella_create_callback` md5
+   `0c1142fb262d5883b2b7545d9766ec3f` (from step 1's `b4101afb`), or `5f43e8e3122f1e88f58bd4f3d1d92bd4` (from
+   `2390e0c9`, contact window's).
+   Rollback: `sql/rollback/zella_emergency_callback_late_failure_rollback.sql`, **before** step 2 (step 2 refuses with
+   `ROLLBACK_DRIFT` while this file is applied); it runs the archived texts only when they are exactly the paired
+   originals (`ROLLBACK_ARCHIVE_MISSING` when one is missing). No callback row changes either way.
 
 ## Invitation resend authorization (pull request #239)
 
@@ -1004,14 +1018,36 @@ turns the stop on.
    archived first), so no invitation email goes out while the business is stopped: **apply
    `sql/zella_invite_email_gate.sql` first** (otherwise `VERSION_MISMATCH`, nothing changes).
 3. `sql/zella_payment_stop_calls.sql` (R12c), after step 1 (in `docs/admin/deploy-order.txt` right after
-   `zella_payment_stop_writes`). Its change of the outcome check on `assistant_deliveries` (written on every call) waits
+   `zella_calls_at_same_time`, applied to production on 8 Dec 2026, card 10). Its change of the outcome check on `assistant_deliveries` (written on every call) waits
    2 seconds at most for that table (`lock_timeout`, `AI-12`): when calls are busy it stops with "lock timeout" and
    changes nothing, so run it again when calls are quiet; the rollback does the same. It replaces `zella_call_gate` and `zella_assistant_for_call`
-   from production's `sql/zella_call_limits.sql` versions only (`VERSION_MISMATCH` otherwise) and comes before
+   from production's versions only (`VERSION_MISMATCH` otherwise): `sql/zella_call_limits.sql`'s, and for
+   `zella_assistant_for_call` also card 10's `c53f11fc` (`sql/zella_calls_at_same_time.sql`), on which it makes card
+   10's exact change in its own version (`86d2f66d`), so the plan-based limit on calls at the same time is kept; the
+   rollback gives back the version it replaced. Verify after the apply: `select md5(pg_get_functiondef(
+   'public.zella_assistant_for_call(text,text,text)'::regprocedure));` gives `86d2f66d46f0626718765e594c87ff5c` on
+   today's production and comes before
    `sql/zella_money_dates.sql` (see the billing chain notes). No edge function deploy is needed: voice-rules already
    dials `forward_number` and plays the closed message. Forwarding and closing happen only while `payment_stop_live` is
    on; with it off (as applied), calls carry on unchanged and are only counted as a dry run. Verify: `select
-   public.zella_call_gate(<business>) ->> 'payment_stopped';` answers.
+   public.zella_call_gate(<business>) ->> 'payment_stopped';` answers. The file adds the outcome check NOT VALID and
+   never scans it (each file is one transaction, `QA-5`; the reviewer's P1 on #679).
+   Right after it, `sql/zella_payment_stop_calls_validate.sql` (same approval): the scan of that check, in a
+   transaction of its own (VALIDATE takes SHARE UPDATE EXCLUSIVE, so calls go on writing `assistant_deliveries` while
+   it runs); `VERSION_MISMATCH` unless the check is exactly step 3's; it waits 2 seconds at most (`lock_timeout`), and
+   if it stops, run it again (until then new rows are checked all the same). Verify: `select convalidated from
+   pg_constraint where conname = 'assistant_deliveries_outcome_check';` gives `t`. Rollback:
+   `sql/rollback/zella_payment_stop_calls_validate_rollback.sql` (the check back NOT VALID, same definition), before
+   step 3's rollback.
+   Then `sql/zella_delivery_summary_outcomes.sql` (CodeAnt round 3 on #679; its own approval): the AI agents page's
+   7 day summary (`zella_admin_agent_deliveries_summary`) also counts closed_usage, over_call_limit, forwarded_payment
+   and closed_payment calls (four new columns at the end). It only counts, so it needs nothing of step 3, but it is
+   listed after it. A new column changes the result type, so the function is dropped and made again in one
+   transaction with its grants put back exactly (read before, checked after); `VERSION_MISMATCH` unless the function is
+   the applied file's `39670a0a` or this file's `ad61819d`. Deploy the edge (`owner-provision-business`) and the web
+   build after it; both work without it (the extra counts are left out). Rollback:
+   `sql/rollback/zella_delivery_summary_outcomes_rollback.sql` (the archived definition and grants, exactly), before
+   step 3's rollback.
 4. `sql/zella_payment_stop_automations.sql` (R12d), after step 1, `sql/zella_live_switches.sql` and
    `sql/zella_platform_approvers.sql`. It changes `zella_message_only` (live switches' version) and, by one exact text
    each, the switch controls `zella_live_switch_ask_stop` and `zella_live_switch_request_on` (approvers' versions, so

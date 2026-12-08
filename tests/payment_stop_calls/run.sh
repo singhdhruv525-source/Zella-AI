@@ -94,7 +94,8 @@ q "insert into public.platform_settings (key, value) values ('vapi_server_url', 
    insert into public.ai_agent_configs (agent_id, business_id, system_prompt, escalation_rules, knowledge_base, appointment_rules)
      select id, '$D', 'You are the receptionist of Dogwood Test Salon. Help callers book and take messages.', '{\"transfer_enabled\": false, \"fallback_number\": \"+15125550997\"}', '{}', '{}' from a;
    insert into public.subscriptions (business_id, status, past_due_since) values ('$D', 'active', null)" > /dev/null || bad "business D"
-q "do \$\$ declare v uuid; errs jsonb; base jsonb; ag uuid := (select id from public.ai_agents where business_id = '$D'); begin
+# the publish error itself is reported (CodeAnt on #679: this used to run `select 1` and report 1)
+PUBERR=$(q "do \$\$ declare v uuid; errs jsonb; base jsonb; ag uuid := (select id from public.ai_agents where business_id = '$D'); begin
      perform set_config('request.jwt.claims', '{\"sub\":\"$DO_U\",\"role\":\"authenticated\",\"aal\":\"aal1\"}', true);
      set local role authenticated;
      select jsonb_build_object('system_prompt', c.system_prompt, 'escalation_rules', c.escalation_rules, 'knowledge_base', c.knowledge_base, 'appointment_rules', c.appointment_rules)
@@ -103,7 +104,7 @@ q "do \$\$ declare v uuid; errs jsonb; base jsonb; ag uuid := (select id from pu
      errs := public.zella_validate_agent_config(v);
      if jsonb_array_length(coalesce(errs, '[]')) > 0 then raise exception 'not valid: %', errs; end if;
      perform public.zella_publish_agent_config(v);
-   end \$\$" > /dev/null || bad "publish D's assistant: $(q "select 1" 2>&1)"
+   end \$\$" 2>&1 > /dev/null) || bad "publish D's assistant: $(echo "$PUBERR" | grep -m1 ERROR || echo "$PUBERR")"
 # D's answer without the version and the delivery's own call id: what a call gets
 dans() { python3 -I -c "import json,sys; d=json.loads(sys.argv[1]); print(json.dumps({k: d.get(k) for k in ('ok', 'outcome', 'version_id', 'config_hash', 'assistant')}, sort_keys=True))" "$1"; }
 enforce false
@@ -120,6 +121,47 @@ switch false
 M1=$(fp)
 "${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(fp)" = "$M1" ] && [ "$(q "select count(*) from public.zella_function_archive where migration = 'zella_payment_stop_calls'")" = 2 ] && ok "applies again; production's two versions archived once" || bad "twice"
 
+# Reviewer's P1 on #679 (16031281): the release rehearsal applies each pending file as one transaction
+# (sql/rollback/validate.py --migration), so the outcome check's scan is a pending file of its own,
+# sql/zella_payment_stop_calls_validate.sql, listed right after this one in docs/admin/deploy-order.txt. This file
+# adds the check NOT VALID in its one transaction (ACCESS EXCLUSIVE, 2 seconds at most); the validate file scans it in
+# its own (SHARE UPDATE EXCLUSIVE, which a call's insert never waits for), version-guarded, with an exact rollback
+VF="$REPO/sql/zella_payment_stop_calls_validate.sql"; VRB="$REPO/sql/rollback/zella_payment_stop_calls_validate_rollback.sql"
+VSHAPE=""
+for x in "--migration $F" "--migration $VF" "--lock $F" "--lock $VF" "$RB" "$VRB" "--lock $RB" "--lock $VRB"; do
+  # shellcheck disable=SC2086 # the mode and the file are two words on purpose
+  python3 -I "$REPO/sql/rollback/validate.py" $x > /dev/null 2>&1 || VSHAPE="$VSHAPE [$x]"
+done
+[ -z "$VSHAPE" ] && ! grep -qi 'validate constraint' "$F" \
+  && ok "each file and each rollback is one transaction, the lock first (validate.py); this file never scans the check" || bad "shape:$VSHAPE; validate in the main file: $(grep -ci 'validate constraint' "$F")"
+NEXT=$(grep -v '^\s*#' "$REPO/docs/admin/deploy-order.txt" | awk 'NF {print $1}' | grep -A1 -x 'zella_payment_stop_calls' | tail -1)
+[ "$NEXT" = zella_payment_stop_calls_validate ] && ok "deploy order: the validate file comes right after this one" || bad "deploy order: after zella_payment_stop_calls comes '$NEXT'"
+CKF=$(CK)
+[[ "$CKF" == *" NOT VALID false" ]] && ok "after this file the check is added, NOT VALID (no scan under its lock)" || bad "after the file: $CKF"
+CKVAL="${CKF% NOT VALID false} true"
+[[ "$("${P[@]}" -c "set default_transaction_isolation = 'repeatable read'" -f "$VF" 2>&1)" == *ISOLATION_REQUIRED* ]] && [ "$(CK)" = "$CKF" ] \
+  && ok "the validate file refuses repeatable read, changing nothing" || bad "validate isolation: $(CK)"
+# a call's insert held open: the scan doesn't wait for it, and it doesn't wait for the scan
+LK_HOLD=zpc_vhold_$ZCLAIM_DB; LK_RUN=zpc_vrun_$ZCLAIM_DB; ND0=$(ND)
+lk_begin "$LK_HOLD" "insert into public.assistant_deliveries (business_id, provider_call_id, outcome) values ('$B', 'call-validate-held', 'served');"
+[ "$(lk_seen "$LK_HOLD" "l.relation = 'public.assistant_deliveries'::regclass and l.mode = 'RowExclusiveLock' and l.granted")" = t ] || bad "(set up) the held insert's lock"
+OUTV=$(lk_try "$VF"); lk_end rollback
+! grep -q ERROR <<< "$OUTV" && lk_quick "$OUTV" && [ "$(CK)" = "$CKVAL" ] && [ "$(ND)" = "$ND0" ] \
+  && ok "the validate file scans the check while a call's insert is held open, without waiting; the check ends validated" || bad "validate with a call held: $(grep -m1 ERROR <<< "$OUTV"); $(tail -1 <<< "$OUTV"); $(CK)"
+"${P[@]}" -f "$VF" > /dev/null 2>&1 && [ "$(CK)" = "$CKVAL" ] && [ "$(fp)" = "$M1" ] && ok "the validate file runs again, changing nothing" || bad "validate twice: $(CK)"
+# the validate file's rollback drops and adds the check (ACCESS EXCLUSIVE): with a call's insert held open it gives up
+# with a lock timeout within about 2 seconds, changing nothing (the reviewer's P3 on e432fb5a; AI-12)
+lk_begin "$LK_HOLD" "insert into public.assistant_deliveries (business_id, provider_call_id, outcome) values ('$B', 'call-validate-rb-held', 'served');"
+[ "$(lk_seen "$LK_HOLD" "l.relation = 'public.assistant_deliveries'::regclass and l.mode = 'RowExclusiveLock' and l.granted")" = t ] || bad "(set up) the held insert's lock, before the validate rollback"
+OUTVR=$(lk_try "$VRB"); lk_end rollback
+grep -q 'lock timeout' <<< "$OUTVR" && lk_quick "$OUTVR" && [ "$(CK)" = "$CKVAL" ] && [ "$(ND)" = "$ND0" ] \
+  && ok "with a call's insert held open the validate rollback gives up (lock timeout) within seconds, changing nothing" || bad "validate rollback with a call held: $(grep -m1 ERROR <<< "$OUTVR"); $(tail -1 <<< "$OUTVR"); $(CK)"
+"${P[@]}" -f "$VRB" > /dev/null 2>&1 && [ "$(CK)" = "$CKF" ] && "${P[@]}" -f "$VRB" > /dev/null 2>&1 && [ "$(CK)" = "$CKF" ] && [ "$(fp)" = "$M1" ] \
+  && ok "its rollback puts the check back NOT VALID exactly, twice, nothing else changed" || bad "validate rollback: $(CK)"
+"${P[@]}" -f "$RB" > /dev/null 2>&1 && [ "$(CK)" = "$CKP" ] || bad "(set up) the main rollback before the validate file's guards: $(CK)"
+[[ "$("${P[@]}" -f "$VF" 2>&1)" == *VERSION_MISMATCH* ]] && [ "$(CK)" = "$CKP" ] && [[ "$("${P[@]}" -f "$VRB" 2>&1)" == *ROLLBACK_DRIFT* ]] && [ "$(CK)" = "$CKP" ] \
+  && ok "without this file's check the validate file refuses (VERSION_MISMATCH) and its rollback refuses (ROLLBACK_DRIFT), changing nothing" || bad "validate guards: $(CK)"
+"${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(fp)|$(CK)|$(ARCH)" = "$M1|$CKF|2" ] || bad "(set up) the file applied again after the validate checks: $(fp) $(CK)"
 # AI-12 (CodeAnt on #679): every call inserts into assistant_deliveries, and the file's and the rollback's change of its
 # check take ACCESS EXCLUSIVE on it. With a call's insert held open, each gives up with a lock timeout within 4 seconds
 # (never queued, holding up every later call behind it), changing nothing
@@ -204,8 +246,8 @@ NNC=$(python3 -I -c "import json,sys; print(json.load(open(sys.argv[1]))['alert_
   && ok "the alert and its catalog label say paused for payment" || bad "alert wording: $(q "select title || ' | ' || detail from public.platform_alerts where business_id = '$A' and kind = 'payment_stop_no_number'"); catalog: $NNC"
 # CodeAnt on #679: once a day per business, also after the first alert was resolved the same day
 q "select public.zella_resolve_platform_alerts('payment_stop_no_number', '$A', null, 'seen')" > /dev/null
-call +15125550201 call-nonum-3 > /dev/null
-[ "$(q "select count(*) from public.platform_alerts where business_id = '$A' and kind = 'payment_stop_no_number'")/$(q "select count(*) from public.platform_alerts where business_id = '$A' and kind = 'payment_stop_no_number' and status <> 'resolved'")" = "1/0" ] \
+N3=$(call +15125550201 call-nonum-3)   # its answer is checked too (CodeAnt round 5 on #679): still closed, no number
+[ "$(js outcome "$N3")" = closed ] && [ "$(q "select count(*) from public.platform_alerts where business_id = '$A' and kind = 'payment_stop_no_number'")/$(q "select count(*) from public.platform_alerts where business_id = '$A' and kind = 'payment_stop_no_number' and status <> 'resolved'")" = "1/0" ] \
   && ok "after the alert is resolved, more calls that day raise no second alert (once a day per business)" || bad "resolved then again: $(q "select count(*) from public.platform_alerts where business_id = '$A' and kind = 'payment_stop_no_number'")"
 fallback "$A" "+15125550201"
 [ "$(js outcome "$(call +15125550201 call-loop-1)")" = closed ] && ok "a number that rings back into Zella Voice is never forwarded to" || bad "loop"
@@ -242,6 +284,33 @@ lk_end commit; RQRC=0; wait "$RQP" || RQRC=$?
   || bad "expired while waiting: held $RQH, waited $RQW, exit $RQRC, $(grep -m1 ERROR "$LK_DIR/rq.out") $(fp)"
 q "update public.live_switch_requests set status = 'expired' where reason = 'f8 expiring request'" > /dev/null
 "${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(fp)" = "$M1" ] || bad "(set up) apply again after the expired-request check"
+# CodeAnt round 5 on #679 (disputed with this test): a switch-on request takes the switch's lock first
+# (zella_live_switch_request_on starts with zella_live_switch_lock('payment_stop_live', null), the lock the rollback
+# holds to its commit), so one that arrives while the rollback runs waits for it, then runs after the commit and sees
+# the rolled back state; it can never insert between the rollback's check and its commit. Here a second session holds
+# the switch's row FOR UPDATE, so the rollback, already holding the switch's lock, waits on the row (FOR SHARE); a
+# third session then starts a request the way request_on does (the switch's lock, then the requests table, then its
+# row) and is seen waiting on the advisory lock; the row is released; the rollback commits, then the request, which
+# reads production's zella_call_gate inside its own transaction
+RC_ROW=zpc_rcrow_$ZCLAIM_DB; RC_RB=zpc_rcrb_$ZCLAIM_DB; RC_RQ=zpc_rcrq_$ZCLAIM_DB
+lk_begin "$RC_ROW" "select 1 from public.platform_settings where key = 'payment_stop_live' for update;"
+RCH=$(lk_seen "$RC_ROW" "l.granted and l.locktype = 'transactionid'")
+PGAPPNAME=$RC_RB "${P[@]}" -f "$RB" > "$LK_DIR/rc_rb.out" 2>&1 & RCB=$!
+RCW=$(lk_seen "$RC_RB" "not l.granted and l.locktype in ('tuple', 'transactionid')")
+# the request is zella_live_switch_request_on itself (the reviewer's P3 on 152aef6e: end to end, not its steps
+# replayed), by the fixture's Zella Voice owner, as the server calls it
+PGAPPNAME=$RC_RQ "${P[@]}" -c "begin" -c "set local role service_role" \
+  -c "select 'req:' || public.zella_live_switch_request_on('${U}1', 'payment_stop_live', null, 'f8 request during rollback')" \
+  -c "select 'saw:' || md5(pg_get_functiondef('public.zella_call_gate(uuid)'::regprocedure))" -c "commit" > "$LK_DIR/rc_rq.out" 2>&1 & RCQ=$!
+RCQW=$(lk_seen "$RC_RQ" "not l.granted and l.locktype = 'advisory'")
+lk_end commit; RCBRC=0; wait "$RCB" || RCBRC=$?; RCQRC=0; wait "$RCQ" || RCQRC=$?
+RCSAW=$(sed -n 's/^saw://p' "$LK_DIR/rc_rq.out"); RCREQ=$(sed -n 's/^req://p' "$LK_DIR/rc_rq.out")
+[ "$RCH/$RCW/$RCQW/$RCBRC/$RCQRC" = "t/t/t/0/0" ] && [ "$(fp)" = "$PROD" ] && [ "$RCSAW" = "${PROD%%,*}" ] \
+  && [ -n "$RCREQ" ] && [ "$(q "select status || '/' || requested_by from public.live_switch_requests where id = '$RCREQ'")" = "requested/${U}1" ] \
+  && ok "a switch-on request that arrives during the rollback waits for its commit, then sees the rolled back functions" \
+  || bad "request during rollback: row $RCH, rollback waited $RCW, request waited $RCQW, exits $RCBRC/$RCQRC, saw $RCSAW, $(grep -m1 ERROR "$LK_DIR/rc_rb.out") $(grep -m1 ERROR "$LK_DIR/rc_rq.out") $(fp)"
+q "update public.live_switch_requests set status = 'expired' where reason = 'f8 request during rollback'" > /dev/null
+"${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(fp)" = "$M1" ] || bad "(set up) apply again after the request-during-rollback check"
 "${P[@]}" -f "$RB" > /dev/null 2>&1 && [ "$(fp)" = "$PROD" ] && ok "rollback restores production's two functions exactly" || bad "rb $(fp)"
 [ "$(q "select convalidated from pg_constraint where conname = 'assistant_deliveries_outcome_check'")" = f ] && [ "$(q "select count(*) from public.assistant_deliveries where outcome like '%_payment'")" -ge 3 ] \
   && ok "the call history is kept (the outcome check is back, not valid for those rows)" || bad "rb check"
@@ -258,6 +327,52 @@ STR=$("${P[@]}" -f "$RB" 2>&1)
 q "drop table if exists public.zpc_stray_ran" > /dev/null
 q "delete from public.zella_function_archive where migration = 'zella_payment_stop_calls' and signature = 'public.zpc_stray()'" > /dev/null
 "${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(fp)" = "$M1" ] && [ "$(ARCH)" = 2 ] || bad "(set up) back to the applied file after the stray row check: $(fp) $(ARCH)"
+# CodeAnt nitpick on #679: the rollback reads the switch's row FOR SHARE, so a direct UPDATE that would turn the stop on
+# after its check waits for the rollback to end. The rollback is held inside its 2 second wait (another session holds
+# zella_function_archive), past its switch check; an UPDATE of the switch's row (to the same value) is then seen waiting
+# on that row in pg_locks, until the rollback stops on its lock timeout, changing nothing. Synced on pg_locks, never on
+# sleeps
+SR_HOLD=zpc_srhold_$ZCLAIM_DB; SR_RUN=zpc_srrun_$ZCLAIM_DB; SR_UPD=zpc_srupd_$ZCLAIM_DB
+lk_begin "$SR_HOLD" "lock table public.zella_function_archive in access exclusive mode;"
+SRH=$(lk_seen "$SR_HOLD" "l.granted and l.relation = 'public.zella_function_archive'::regclass and l.mode = 'AccessExclusiveLock'")
+PGAPPNAME=$SR_RUN "${P[@]}" -f "$RB" > "$LK_DIR/sr.out" 2>&1 & SRP=$!
+SRW=$(lk_seen "$SR_RUN" "not l.granted and l.relation = 'public.zella_function_archive'::regclass")
+PGAPPNAME=$SR_UPD timeout 20 "${P[@]}" -c "update public.platform_settings set value = value where key = 'payment_stop_live'" > "$LK_DIR/su.out" 2>&1 & SUP=$!
+SRU=$(lk_seen "$SR_UPD" "not l.granted and l.locktype = 'transactionid'")
+# the holder stays until the rollback stops on its 2 second lock timeout (nothing changed); only then is it released
+SRRC=0; wait "$SRP" 2> /dev/null || SRRC=$?; lk_end rollback; wait "$SUP" 2> /dev/null
+[ "$SRH/$SRW/$SRU" = "t/t/t" ] && [ "$SRRC" != 0 ] && grep -q 'lock timeout' "$LK_DIR/sr.out" && [ "$(fp)" = "$M1" ] \
+  && ok "while the rollback runs, an update of the switch's row waits for it (the row is read FOR SHARE)" \
+  || bad "switch row during the rollback: held $SRH, rollback waited $SRW, update waited $SRU, exit $SRRC, $(grep -m1 ERROR "$LK_DIR/sr.out") $(fp)"
+"${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(fp)" = "$M1" ] || bad "(set up) the file applied after the switch row check: $(fp)"
+# 8 Dec 2026: production's zella_assistant_for_call is card 10's (sql/zella_calls_at_same_time.sql applied, c53f11fc:
+# calls at the same time from the plan, D-105). The file accepts it and makes card 10's exact change in its own version
+# (86d2f66d), so the plan-based limit is kept; the rollback gives back c53f11fc, never 03ee44c3
+P10="90a0a69e06ec14294b9eb83a4dd1da34,c53f11fc73208b85bde7d9bc35ae0b87"; M10="91549aa5a536820f8bc3cd4e1090551a,86d2f66d46f0626718765e594c87ff5c"
+AFD="select pg_get_functiondef('public.zella_assistant_for_call(text,text,text)'::regprocedure)"
+"${P[@]}" -f "$RB" > /dev/null 2>&1 && e=$("${P[@]}" -f "$REPO/sql/zella_calls_at_same_time.sql" 2>&1 | grep -m1 ERROR)
+[ "$(fp)" = "$P10" ] && ok "(set up) card 10 on production's version: c53f11fc" || bad "card 10 set up: $(fp) $e"
+"${P[@]}" -f "$F" > /dev/null 2>&1; e=$("${P[@]}" -f "$F" 2>&1 | grep -m1 ERROR)
+[ "$(fp)" = "$M10" ] && [ "$(q "$AFD" | grep -c 'zella_concurrent_call_limit(v_biz)')" = 1 ] && [ "$(q "$AFD" | grep -c 'voice_max_concurrent_calls')" = 0 ] \
+  && [ "$(q "$AFD" | grep -c 'zella_payment_stop_note')" -ge 1 ] && [ "$(q "select definition_md5 from public.zella_function_archive where migration = 'zella_payment_stop_calls' and signature = 'public.zella_assistant_for_call(text,text,text)'")" = c53f11fc73208b85bde7d9bc35ae0b87 ] \
+  && ok "applies on card 10's version, twice: 86d2f66d, the limit from the plan kept, the payment stop added, c53f11fc archived" \
+  || bad "apply on card 10: $(fp) $e"
+# the archived original must be the one this version replaced: 03ee44c3 (production's before card 10, whole) put in its
+# place is refused, changing nothing
+q "insert into public.zella_function_archive (migration, signature, definition, definition_md5)
+   select 'zpc_c53_saved', signature, definition, definition_md5 from public.zella_function_archive
+    where migration = 'zella_payment_stop_calls' and signature = 'public.zella_assistant_for_call(text,text,text)'" > /dev/null
+q "update public.zella_function_archive t set definition = o.definition, definition_md5 = o.definition_md5 from public.zella_function_archive o
+    where t.migration = 'zella_payment_stop_calls' and t.signature = 'public.zella_assistant_for_call(text,text,text)'
+      and o.migration = 'zella_calls_at_same_time' and o.signature = t.signature and o.definition_md5 = '03ee44c36607ca56782820a30bffee82'" > /dev/null
+[[ "$("${P[@]}" -f "$RB" 2>&1)" == *ROLLBACK_DRIFT* ]] && [ "$(fp)" = "$M10" ] && ok "rollback refuses 03ee44c3 as the original of 86d2f66d, changing nothing" || bad "mispaired archive: $(fp)"
+q "update public.zella_function_archive t set definition = o.definition, definition_md5 = o.definition_md5 from public.zella_function_archive o
+    where t.migration = 'zella_payment_stop_calls' and t.signature = 'public.zella_assistant_for_call(text,text,text)'
+      and o.migration = 'zpc_c53_saved' and o.signature = t.signature; delete from public.zella_function_archive where migration = 'zpc_c53_saved'" > /dev/null
+"${P[@]}" -f "$RB" > /dev/null 2>&1 && [ "$(fp)" = "$P10" ] && [ "$(ARCH)" = 0 ] && "${P[@]}" -f "$RB" > /dev/null 2>&1 && [ "$(fp)" = "$P10" ] \
+  && ok "rollback on card 10's version gives back c53f11fc exactly, twice" || bad "rb on card 10: $(fp) $(ARCH)"
+"${P[@]}" -f "$REPO/sql/rollback/zella_calls_at_same_time_rollback.sql" > /dev/null 2>&1 && [ "$(fp)" = "$PROD" ] \
+  && "${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(fp)" = "$M1" ] || bad "(set up) back to production's version before card 10 and the file: $(fp)"
 # an archived text runs only when it is the paired original, whole: its stored md5 and the md5 of its definition both
 # production's. A changed archived definition, or a changed stored md5, is refused before anything is restored or
 # deleted (ROLLBACK_DRIFT), changing nothing
