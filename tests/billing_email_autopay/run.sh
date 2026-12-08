@@ -19,13 +19,14 @@ set -u
 # Both names, the database and the template, are claimed before they are checked and held for the whole run, whether
 # or not they exist (CodeAnt on #687, as on #278 and #740): a session advisory lock on 'zella_test_db:<name>' in one
 # psql session kept open beside this run (a coproc), so a second run with the same names refuses at once
-# (tests/billing_email_autopay/claim_test.sh). At the end, under that lock, each database this run made is looked up
-# again immediately before its DROP and dropped only while the name still has the OID this run recorded when it was
-# made (CodeAnt nitpick on #687, run.sh:50: a check and a later drop by name could otherwise drop a database that
-# replaced it); the drop must succeed and a lookup that itself succeeded must find the name gone. A drop that fails, a
+# (tests/billing_email_autopay/claim_test.sh). At the end, each database this run made is dropped only by the OID it
+# recorded under a live claim (CodeAnt nitpick on #687, run.sh:50: a check and a later drop by name could otherwise
+# drop a database that replaced it): in one transaction with the name's claim and the OID check it is renamed to a
+# tombstone name, then that is dropped, and a lookup that itself succeeded must find the OID gone. A drop that fails, a
 # name it had to keep, or a lost claim session fails the run, whatever its checks said.
-# The claim and the drop are #740's tests/lib/name_claim.sh, copied in name_claim_copy.sh until #740 merges; then this
-# sources tests/lib/name_claim.sh instead.
+# name_claim_copy.sh is exactly #740's tests/lib/name_claim.sh as of fabcdf5f (the copy the other suites inline; it
+# never expands the coprocess variables bare, so set -u can't stop the cleanup once the coprocess has ended). Once #740
+# merges this sources tests/lib/name_claim.sh instead and the copy is deleted.
 ZSFX="$$_$RANDOM"
 export ZPG_TEMPLATE=${ZPG_TEMPLATE:-zpb_bill_tpl_$ZSFX}; ZT_DB=${ZT_DB:-zpb_email_autopay_$ZSFX}
 . "$(dirname "$0")/../locations/lib.sh"
