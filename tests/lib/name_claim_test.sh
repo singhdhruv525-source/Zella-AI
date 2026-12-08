@@ -34,7 +34,7 @@ set -uo pipefail
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}
 ZSFX="$$_$RANDOM"; N=zncl_$ZSFX
-NAMES=("${N}_a" "${N}_b" "${N}_c" "${N}_ta" "${N}_tb" "${N}_tc" "${N}_td" "${N}_te")
+NAMES=("${N}_a" "${N}_b" "${N}_c" "${N}_f" "${N}_ta" "${N}_tb" "${N}_tc" "${N}_td" "${N}_te")
 . "$REPO/tests/lib/isolated_guard.sh"
 for n in "${NAMES[@]}"; do zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$n" || exit 1; done
 REAL_PSQL=$(command -v psql)
@@ -114,8 +114,9 @@ echo INIT_PASSED; ZCLAIM_STATUS=0")
 [[ "$out" == *"REFUSED: the template ${N}_tc is stale"* && "$out" != *INIT_PASSED* ]] && [ "$(dboid "${N}_tc")" = "$TOID" ] && [ "$(fpr "${N}_tc")" = 000000000000 ] \
   && ok "3. a stale template passed in: the run refuses before any build; the template keeps its OID and fingerprint" \
   || bad "3. stale template, run: $(echo "$out" | grep -m3 -E 'REFUSED|INIT|rc=')"
-out=$(ZELLA_NAME_KEEP_TEMPLATE=${N}_tc ZPG_TEMPLATE=${N}_tc timeout 900 bash "$REPO/tests/lib/build_live.sh" ${N}_a 2>&1); rc=$?
-[ $rc != 0 ] && [[ "$out" == *"${N}_tc is stale"* ]] && [ "$(dboid "${N}_tc")" = "$TOID" ] && [ "$(fpr "${N}_tc")" = 000000000000 ] && [ -z "$(dboid "${N}_a")" ] \
+# a target of its own (${N}_f): each case that builds directly uses its own name (tests/lib/helpers_test.sh)
+out=$(ZELLA_NAME_KEEP_TEMPLATE=${N}_tc ZPG_TEMPLATE=${N}_tc timeout 900 bash "$REPO/tests/lib/build_live.sh" ${N}_f 2>&1); rc=$?
+[ $rc != 0 ] && [[ "$out" == *"${N}_tc is stale"* ]] && [ "$(dboid "${N}_tc")" = "$TOID" ] && [ "$(fpr "${N}_tc")" = 000000000000 ] && [ -z "$(dboid "${N}_f")" ] \
   && ok "3. build_live.sh refuses to rebuild a stale template the run must keep (ZELLA_NAME_KEEP_TEMPLATE), making nothing" \
   || bad "3. build_live with a kept stale template (rc $rc): $(echo "$out" | head -2); template $(dboid "${N}_tc") (was $TOID), '$(fpr "${N}_tc")'"
 clear

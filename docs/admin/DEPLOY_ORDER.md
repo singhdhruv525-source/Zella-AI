@@ -962,7 +962,9 @@ tests:
   #288 (8 Dec 2026), one lock per statement comes first (`zella_plan_seats`, `zella_plan_numbers`: new statement triggers
   `zella_team_capacity_stmt_trg` and `zella_phone_capacity_stmt_trg`, functions 607e690d… and b848c28a…, dropped by the
   rollback): a bulk add across several businesses took their locks in row order, so two with opposite row orders could
-  deadlock; adds of seats or numbers now wait for each other across businesses until the earlier transaction ends. The file and its rollback also run at read committed only and take the `zella_schema_change` lock first. Tests: `tests/plan_limits_closed/run.sh` 46 passed, twice (with two lock-synced bulk adds in opposite row order, which deadlocked before); `tests/business_addons/run.sh` now applies `zella_usage_month` before it (125 passed, twice).
+  deadlock. The trade-off, accepted (8 Dec 2026): adds of seats or numbers now queue across all businesses for the
+  length of an earlier such transaction. These are low-volume admin writes (invitations, number activations and
+  moves), never on the call path. The file and its rollback also run at read committed only and take the `zella_schema_change` lock first. Tests: `tests/plan_limits_closed/run.sh` 46 passed, twice (with two lock-synced bulk adds in opposite row order, which deadlocked before); `tests/business_addons/run.sh` now applies `zella_usage_month` before it (125 passed, twice).
 - `zella_email_emergency_ack`: guards main's reviewed `zella_emergency_ack_check` (b09662f7…), not the first draft
   (45126269…); the draft's difference was not intended (PRs #180 and #181 review fixes).
 - `zella_business_clock` and `zella_closures_local_day` (`zella_brain_context`): business clock comes first (seven date

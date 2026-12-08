@@ -1952,13 +1952,14 @@ applied or deployed.
   several databases, or builds one more than once, uses `zella_install_cleanup_trap` and the `zella_own_db_*` helpers of
   `tests/lib/isolated_guard.sh`. Never both in one script: each owns the EXIT trap. A test that injects a psql fault
   into `build_live.sh` must point `pg_config --bindir` at its stand-in; one first on `PATH` reaches only `restore.sh`.
-  Open: `tests/lib/helpers_test.sh`'s check that a script building the same name more than once keeps a list flags
-  #740's `tests/lib/name_claim_test.sh` and `tests/resend_lock_order/claim_test.sh` (their repeated builds are refusal
-  cases); the owner decides between a named exception and reworking those tests.
+  `tests/lib/helpers_test.sh` checks that a script building the same name more than once keeps a list; #740's two claim
+  tests tripped it with repeated refusal cases on one name, so each such case now has a run-unique name of its own (no
+  exception added to the check).
 - **A per-row business lock deadlocks a bulk add (8 Dec 2026, CodeAnt nitpick on #288).** The seat and number triggers
   of `sql/zella_plan_limits_closed.sql` locked each row's business as the row was reached, so two statements adding
   rows for the same two businesses in opposite orders could each hold one and wait for the other. One lock per
-  statement (`zella_plan_seats`, `zella_plan_numbers`) now comes first. Lock-order bugs need a lock-synced test: a holder
+  statement (`zella_plan_seats`, `zella_plan_numbers`) now comes first; adds then queue across businesses, accepted
+  for these low-volume admin writes. Lock-order bugs need a lock-synced test: a holder
   session takes the contended lock, both statements are seen waiting in `pg_locks`, then the holder ends.
 
 ## 7. Where to look

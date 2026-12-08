@@ -9,7 +9,14 @@ set -u
 export ZPG_TEMPLATE=${ZPG_TEMPLATE:-zxrules_live}
 HERE="$(cd "$(dirname "$0")" && pwd)"
 . "$HERE/../locations/lib.sh"
-loc_build ${ZT_DB:-zxrules}
+# the drift copy's name (below): run-unique always, and short enough whatever ZT_DB's length (CodeAnt on #288): a test
+# name has at most 41 characters (zella_require_isolated), so ZT_DB is cut to 26 before "_drift_" and the 8 character run
+# id. Both names are checked before anything is built, as tests/plan_catalog_lock/run.sh does
+. "$REPO/tests/lib/isolated_guard.sh"; ZDB=${ZT_DB:-zxrules}; CP=${ZDB:0:26}_drift_$(zella_run_id)
+for n in "$ZDB" "$CP"; do
+  [[ "$n" =~ ^z[a-z0-9_]{1,40}$ ]] || { echo "REFUSED: '$n' is not a test database name (z, then lower case letters, digits and _, at most 41 characters; set ZT_DB to one)" >&2; exit 1; }
+done
+loc_build "$ZDB"
 BEFORE=${ZT_BEFORE:-0}
 R=zella_extra_line_money_rules; C=zella_extra_number_capacity
 loc_people
@@ -351,8 +358,8 @@ if [ "$BEFORE" != 1 ]; then
   # a function someone changed by hand: both files and both rollbacks refuse, and change nothing (DB-3)
   # a copy of this run's own (CodeAnt P2 on #288; conduct 19): a run-unique name, refused if it exists, dropped only by
   # its recorded OID (tests/lib/isolated_guard.sh)
-  . "$REPO/tests/lib/isolated_guard.sh"
-  PG0=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1); CP=${DB}_drift_$(zella_run_id)
+  # (CP, its name, is set and checked at the top)
+  PG0=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1)
   # an early exit still drops the copy, by its recorded OID; tests/locations/lib.sh's own EXIT cleanup (its log folder)
   # is chained as the extra, so it still runs (the specialists on #288)
   zella_install_cleanup_trap 'rm -rf "$ZLOG"'

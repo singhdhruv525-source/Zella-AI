@@ -24,8 +24,10 @@
 --     for several businesses takes their business locks in row order; without it, two such statements with the rows in
 --     opposite orders could each hold one business and wait for the other, and PostgreSQL aborts one with a deadlock
 --     (CodeAnt nitpick on #288). Every business lock of these two kinds is now taken under its table's statement lock,
---     so they are always taken one transaction at a time. The cost: adds of seats or numbers wait for each other across
---     businesses until the earlier transaction ends (both are short, and rare). Nothing else takes these locks.
+--     so they are always taken one transaction at a time. The trade-off, accepted (8 Dec 2026): adds of seats or numbers
+--     queue across all businesses for the length of an earlier such transaction. These are low-volume admin writes
+--     (invitations, number activations and moves), never on the call path, so the wait is short and rare. Nothing else
+--     takes these locks.
 --   zella_plan_limit_state(business) (new, read only; a member of that business or an admin with billing.view): what is
 --     enforced, so screens never show a number that isn't: { status: plan | shared_plan | no_plan, plan_version,
 --     team_seats: { limit, used }, phone_numbers: { limit, used }, languages: { limit, allowed } }. With no_plan, the

@@ -10,8 +10,11 @@ set -uo pipefail
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}
 ZSFX="$$_$RANDOM"; DB=zr8_claimt_$ZSFX; GONE=zr8_claimt_none_$ZSFX; TPL=zr8_claimt_tpl_$ZSFX
+# a name of its own for each direct build_live.sh case below that never makes anything (tests/lib/helpers_test.sh: a
+# script builds a name once): G2 is held by this test's claim session, G3 and G4 by nobody
+G2=zr8_claimt_n2_$ZSFX; G3=zr8_claimt_n3_$ZSFX; G4=zr8_claimt_n4_$ZSFX
 . "$REPO/tests/lib/isolated_guard.sh"
-for n in "$DB" "$GONE" "$TPL"; do zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$n" || exit 1; done
+for n in "$DB" "$GONE" "$TPL" "$G2" "$G3" "$G4"; do zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$n" || exit 1; done
 PQ=(psql -X -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1 -d postgres)
 dboid() { "${PQ[@]}" -c "select oid from pg_database where datname = '$1'"; }
 passes=0; fails=0; ok() { echo "PASS $*"; passes=$((passes + 1)); }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }
@@ -27,7 +30,7 @@ exec "$REAL_PSQL" "\$@"
 WRAPEOF
 chmod +x "$WRAP/psql"
 failing() { rm -f "$ZTEST_FAILED_ONCE"; PATH="$WRAP:$PATH" "$@"; }
-[ -z "$(dboid "$DB")$(dboid "$GONE")$(dboid "$TPL")" ] || { echo "REFUSED: a test name already exists"; exit 1; }
+[ -z "$(dboid "$DB")$(dboid "$GONE")$(dboid "$TPL")$(dboid "$G2")$(dboid "$G3")$(dboid "$G4")" ] || { echo "REFUSED: a test name already exists"; exit 1; }
 "${PQ[@]}" -c "create database $DB" > /dev/null || { echo "FAIL could not make $DB"; exit 1; }
 OID=$(dboid "$DB")
 trap 'rm -rf "$WRAP"; [ -n "$OID" ] && [ "$(dboid "$DB")" = "$OID" ] && "${PQ[@]}" -c "drop database $DB with (force)" > /dev/null' EXIT
@@ -81,8 +84,8 @@ kill "$HOLDX_PID" 2> /dev/null; wait "$HOLDX_PID" 2> /dev/null
 # a bare build_live.sh on a claimed name: the claim held in a session of this test, as run.sh holds it
 HAPP="zclaim_$$_$RANDOM"   # a run-unique application_name, as tests/lib/name_claim.sh's claim session has
 coproc HOLD { PGAPPNAME=$HAPP exec "${PQ[@]}"; }
-echo "select pg_try_advisory_lock(hashtextextended('zella_test_db:' || '$GONE', 0)), pg_try_advisory_lock(hashtextextended('zella_test_db:' || '$TPL', 0));" >&"${HOLD[1]}"
-read -r -t 60 got <&"${HOLD[0]}"; [ "$got" = "t|t" ] || bad "could not take the claims: $got"
+echo "select pg_try_advisory_lock(hashtextextended('zella_test_db:' || '$GONE', 0)), pg_try_advisory_lock(hashtextextended('zella_test_db:' || '$TPL', 0)), pg_try_advisory_lock(hashtextextended('zella_test_db:' || '$G2', 0));" >&"${HOLD[1]}"
+read -r -t 60 got <&"${HOLD[0]}"; [ "$got" = "t|t|t" ] || bad "could not take the claims: $got"
 out=$(ZPG_TEMPLATE=$TPL bash "$REPO/tests/lib/build_live.sh" "$GONE" 2>&1); rc=$?
 [ $rc != 0 ] && [[ "$out" == *"$GONE is claimed by a running test"* ]] && [ -z "$(dboid "$GONE")" ] \
   && ok "a bare build_live refuses a claimed target and makes nothing" || bad "claimed target (rc $rc): $out"
@@ -94,17 +97,17 @@ out=$(ZPG_TEMPLATE=$TPL bash "$REPO/tests/lib/build_live.sh" "$DB" 2>&1); rc=$?
 # skipped for exactly those names, once that live session is seen holding them (a third name, not claimed, is checked
 # as usual: here the run is stopped by the claimed template before anything is dropped)
 echo "select pg_backend_pid();" >&"${HOLD[1]}"; HPID=""; read -r -t 60 HPID <&"${HOLD[0]}"
-out=$(ZELLA_NAME_CLAIMED="$GONE" ZELLA_NAME_CLAIM_PID=$HPID ZELLA_NAME_CLAIM_APP=$HAPP ZPG_TEMPLATE=$TPL bash "$REPO/tests/lib/build_live.sh" "$GONE" 2>&1); rc=$?
-[ $rc != 0 ] && [[ "$out" == *"$TPL is claimed"* && "$out" != *"$GONE"* ]] && [ -z "$(dboid "$GONE")" ] \
+out=$(ZELLA_NAME_CLAIMED="$G2" ZELLA_NAME_CLAIM_PID=$HPID ZELLA_NAME_CLAIM_APP=$HAPP ZPG_TEMPLATE=$TPL bash "$REPO/tests/lib/build_live.sh" "$G2" 2>&1); rc=$?
+[ $rc != 0 ] && [[ "$out" == *"$TPL is claimed"* && "$out" != *"$G2"* ]] && [ -z "$(dboid "$G2")" ] \
   && ok "ZELLA_NAME_CLAIMED with the live claim session skips only the names given" || bad "own names (rc $rc): $out"
 # the variables alone prove nothing (CodeAnt on #740): a name listed without a claim session, or with a session that
 # doesn't hold it (here this test's own psql, which holds nothing), is refused and nothing is made
-out=$(ZELLA_NAME_CLAIMED="$GONE $TPL" ZPG_TEMPLATE=$TPL bash "$REPO/tests/lib/build_live.sh" "$GONE" 2>&1); rc=$?
-[ $rc != 0 ] && [[ "$out" == *"without a claim session"* ]] && [ -z "$(dboid "$GONE")$(dboid "$TPL")" ] \
+out=$(ZELLA_NAME_CLAIMED="$G3 $TPL" ZPG_TEMPLATE=$TPL bash "$REPO/tests/lib/build_live.sh" "$G3" 2>&1); rc=$?
+[ $rc != 0 ] && [[ "$out" == *"without a claim session"* ]] && [ -z "$(dboid "$G3")$(dboid "$TPL")" ] \
   && ok "build_live refuses names listed in ZELLA_NAME_CLAIMED with no claim session" || bad "no claim session (rc $rc): $out"
 NPID=$("${PQ[@]}" -c "select pg_backend_pid()")
-out=$(ZELLA_NAME_CLAIMED="$GONE $TPL" ZELLA_NAME_CLAIM_PID=$NPID ZELLA_NAME_CLAIM_APP=$HAPP ZPG_TEMPLATE=$TPL bash "$REPO/tests/lib/build_live.sh" "$GONE" 2>&1); rc=$?
-[ $rc != 0 ] && [[ "$out" == *"is not held by a live session"* ]] && [ -z "$(dboid "$GONE")$(dboid "$TPL")" ] \
+out=$(ZELLA_NAME_CLAIMED="$G4 $TPL" ZELLA_NAME_CLAIM_PID=$NPID ZELLA_NAME_CLAIM_APP=$HAPP ZPG_TEMPLATE=$TPL bash "$REPO/tests/lib/build_live.sh" "$G4" 2>&1); rc=$?
+[ $rc != 0 ] && [[ "$out" == *"is not held by a live session"* ]] && [ -z "$(dboid "$G4")$(dboid "$TPL")" ] \
   && ok "build_live refuses names whose listed claim session doesn't hold them (a dead or wrong session), and makes nothing" || bad "wrong claim session (rc $rc): $out"
 kill "$HOLD_PID" 2> /dev/null; wait "$HOLD_PID" 2> /dev/null
 
