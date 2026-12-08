@@ -25,16 +25,19 @@ done
 [ "$ZT_DB" != "$ZPG_TEMPLATE" ] || { echo "REFUSED: the target and the template must differ"; exit 1; }
 [ -z "$(dboid "$ZT_DB")" ] || { echo "REFUSED: database $ZT_DB already exists; this run uses only a database it makes (set ZT_DB to a new name)"; exit 1; }
 declare -A ZOWN=(); ZTPL_NEW=0; [ -z "$(dboid "$ZPG_TEMPLATE")" ] && ZTPL_NEW=1
-zdrop() {   # $1 a database this run made, $2 its OID as made ('' = the build stopped before it was recorded)
+zdrop() {   # $1 a database this run made, $2 its OID as made ('' = not recorded: nothing is dropped)
   local o; o=$(dboid "$1") || { echo "cleanup: $1 could not be checked; it is kept" >&2; return 0; }
   [ -n "$o" ] || return 0
-  if [ -z "$2" ] || [ "$o" = "$2" ]; then "${PQ[@]}" -c "drop database \"$1\" with (force)" > /dev/null || echo "cleanup: could not drop $1" >&2
+  [ -n "$2" ] || { echo "cleanup: $1 has no recorded OID from this run; it is kept" >&2; return 0; }
+  if [ "$o" = "$2" ]; then "${PQ[@]}" -c "drop database \"$1\" with (force)" > /dev/null || echo "cleanup: could not drop $1" >&2
   else echo "cleanup: $1 is not the database this run made (OID $o, made $2); it is kept" >&2; fi
 }
 zcleanup() { rm -rf "$ZLOG"; zdrop "$ZT_DB" "${ZOWN[$ZT_DB]:-}"; [ "$ZTPL_NEW" = 1 ] && zdrop "$ZPG_TEMPLATE" "${ZOWN[$ZPG_TEMPLATE]:-}"; return 0; }
 trap zcleanup EXIT
+zella_after_build() {   # called by loc_build right after build_live made the database (and the template, when new)
+  ZOWN[$ZT_DB]=$(dboid "$ZT_DB"); [ "$ZTPL_NEW" = 1 ] && ZOWN[$ZPG_TEMPLATE]=$(dboid "$ZPG_TEMPLATE"); return 0; }
 loc_build "$ZT_DB"
-ZOWN[$ZT_DB]=$(dboid "$ZT_DB"); [ "$ZTPL_NEW" = 1 ] && ZOWN[$ZPG_TEMPLATE]=$(dboid "$ZPG_TEMPLATE")
+[ -n "${ZOWN[$ZT_DB]:-}" ] || { echo "FAIL the database's OID was not recorded"; exit 1; }
 loc_people
 BA=$(mkbiz 'Test Invoice Salon' 'America/Los_Angeles'); BB=$(mkbiz 'Test Card Salon' 'America/Denver')
 BC=$(mkbiz 'Test Unreported Salon' 'America/Chicago'); BN=$(mkbiz 'Test No Stripe Salon' 'America/Chicago')
