@@ -657,6 +657,20 @@ most often needed:
   owner), `sql/zella_contact_key.sql` (727-0b) and `sql/zella_sms_stop_line.sql` (727-1; the index prebuild 727-0c
   skipped). Live switches, contact window, texting sender, #235 and the emergency alert email now refuse until their
   rebuild pull requests land (D-258). Lesson: scan a file for `\u` escapes before applying it through the tool.
+- **7 to 8 Dec 2026 merges (none applied on production):** #726 (form leads) and #284 (release rehearsal) merged
+  7 Dec; the D-258 rebuilds merged 8 Dec: #732 texting sender, #737 callback call tenant fix (F-01, `TEN-5`), #733
+  tool policy, #734 emergency alert email, #730 live switches, #736 texting range guard, #735 payment stop writes.
+  The owner confirmed on 8 Dec 2026 that D-258 also covers #736 and #737 (found after the decision). #733 and #734
+  can't be deployed until the AI evaluation set exists (`AI-15`, `AI-16`). Still open: #731 contact window (merge
+  before #728 and #729), #728 merge keeps opt-out (deploys only after #730 and #731: its tie file refuses on
+  production's version until then), #288 test safety, #729 this deploy record. Waiting on the owner: the
+  card-details receptionist wording (`sql/zella_no_card_details.sql`, a fixed English quote that conflicts with
+  speaking the caller's language; D-227 approval needed) and whether a merged customer's profile screen should be
+  read only (`web/src/BusinessProfile.jsx` saves all four contact flags, which re-asserts opt-outs on the kept
+  customer). Found on main: `tests/payment_stop_writes/after_stop_line.sh` fails 2 checks since #730 merged (its
+  rollback order check); a small fix pull request is needed. Lessons: a test must never default to a shared
+  database name (a shared test database was clobbered on 7 Dec); a rebuild's archive check must verify the archived
+  text against its checksum and the exact pair.
 - **One rule stops a Stripe-billed plan (D-63, D-123, D-137; G-02, G-24; built, not applied):**
   `sql/zella_check_renewals_stripe.sql` takes Stripe subscriptions out of the old daily `zella_check_renewals`; from then
   on their status changes only through Stripe's events, and service stops only through `zella_payment_stop`. Except:
