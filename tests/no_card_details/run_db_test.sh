@@ -27,7 +27,10 @@ out=$(DB=$PRE bash "$SUITE" 2>&1); rc=$?
   || bad "existing DB: rc $rc, kept: $(same "$PRE" && echo yes || echo no), $(grep -m2 -E 'REFUSED|FAIL' <<< "$out")"
 N=${PRE}d; mk "${N}_x" || { bad "the marker database ${N}_x could not be made"; exit 1; }
 out=$(DB=$N bash "$SUITE" 2>&1); rc=$?
+# refused up front: before the template is chosen or any database is made (no "template:" line, no check run), so
+# its own DB never exists; the suite prints "made: <name>" as it makes each database, and none is printed
 [ $rc -ne 0 ] && [[ "$out" == *"${N}_x already exists"* ]] && same "${N}_x" && [ -z "$(dboid "$N")" ] \
-  && ok "DB_x already there: the suite stops at it, keeps it (same OID, its rows) and drops only its own DB" \
-  || bad "existing ${N}_x: rc $rc, kept: $(same "${N}_x" && echo yes || echo no), own DB left: $(dboid "$N"), $(grep -m2 -E 'REFUSED|FAIL' <<< "$out")"
+  && ! grep -qE '^(PASS|template:|made:)' <<< "$out" \
+  && ok "DB_x already there: refused up front, no database made and nothing run, that database kept (same OID, its rows)" \
+  || bad "existing ${N}_x: rc $rc, kept: $(same "${N}_x" && echo yes || echo no), own DB left: $(dboid "$N"), made or run: $(grep -m3 -E '^(PASS|template:|made:)' <<< "$out" | tr '\n' ' ')"
 echo "$pass passed, $fail failed"; [ "$fail" = 0 ]

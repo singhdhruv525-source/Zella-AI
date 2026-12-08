@@ -28,13 +28,19 @@ DRAFT_MD5=291dd344249d98c486c88edde1327297   # the earlier draft of this file, w
 OLD_SENTENCE="Please don''t share card or bank details with me. The business will send you a secure payment link, or a member of staff will follow up with you."
 NEW_RULE="- If a caller starts to give card or bank details, stop them politely straight away. In the language you are speaking with them, tell them not to share card or bank details with you, and that the business will send them a secure payment link or a member of staff will follow up."
 fails=0; ok() { echo "PASS $*"; }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }
+# every name this run will make (DB and the derived DB_x), checked before anything is chosen or made: one that already
+# exists stops the suite here, never halfway (it may be another run's, so it is neither used nor dropped)
+for n in "$DB" "${DB}_x"; do
+  [ -z "$("${P[@]}" -d postgres -c "select oid from pg_database where datname = '$n'")" ] \
+    || { echo "REFUSED: database $n already exists; this run uses only databases it makes (set DB to a new name)" >&2; exit 1; }
+done
 
 . "$REPO/tests/lib/pick_template.sh"; zella_pick_template
 # this run's own databases: name -> OID recorded when made; dropped only while the name still has that OID
 declare -A OWN=(); WORK=""
 dboid() { "${P[@]}" -d postgres -c "select oid from pg_database where datname = '$1'"; }
 mkdb() { [ -z "$(dboid "$1")" ] || { echo "REFUSED: database $1 already exists; this run uses only databases it makes (set DB to a new name)" >&2; exit 1; }
-  "${P[@]}" -d postgres -c "create database $1 template $TEMPLATE" > /dev/null || exit 1; OWN[$1]=$(dboid "$1"); }
+  "${P[@]}" -d postgres -c "create database $1 template $TEMPLATE" > /dev/null || exit 1; OWN[$1]=$(dboid "$1"); echo "made: $1"; }
 dropown() { local o rec=${OWN[$1]:-}; [[ "$rec" =~ ^[0-9]+$ ]] || return 0
   o=$(dboid "$1") || { echo "FAIL cleanup: $1 could not be checked; it is kept" >&2; return 1; }
   [ "$o" = "$rec" ] || { unset "OWN[$1]"; return 0; }   # gone, or not the database this run made: left as it is
