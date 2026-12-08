@@ -19,7 +19,8 @@
 #   - with #726's merge ledger (sql/zella_merge_ledger.sql) applied, its table zella_customer_merges is in the list (not
 #     guarded: only zella_merge_customers writes it, a record of another write) and the rollback removes that row only;
 #     applied after this file, running the file again lists it.
-#   ZTEST_DB (default zpsw727_$$) and ZPG_TEMPLATE (default zlive) choose the names; every database made here is dropped.
+#   ZTEST_DB (default zpsw727_$$) and ZPG_TEMPLATE (default zlive) choose the names; every database made here is dropped,
+#   and only those (by OID): a ZTEST_DB, or a name derived from it, that already exists is refused up front.
 # Base: tests/lib/build_live.sh --until zella_message_caller_match, production's state before #678, whether sql/MANIFEST
 # lists #678, #725 and #727 yet (#729) or not; the files after it are applied here, in the order each check names.
 set -u
@@ -35,9 +36,29 @@ P=(psql -X -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1)
 F="$REPO/sql/zella_payment_stop_writes.sql"; RB="$REPO/sql/rollback/zella_payment_stop_writes_rollback.sql"
 SL="$REPO/sql/zella_sms_stop_line.sql"; SLR="$REPO/sql/rollback/zella_sms_stop_line_rollback.sql"; LS="$REPO/sql/zella_live_switches.sql"
 passes=0; fails=0; ok() { echo "PASS $*"; passes=$((passes + 1)); }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }
-made=()
-cleanup() { for d in "${made[@]}"; do "${P[@]}" -d postgres -c "drop database if exists \"$d\" with (force)" > /dev/null 2>&1; done; }
-trap cleanup EXIT
+# every database this run makes is recorded by its OID once it exists, and only that very database is dropped (the
+# MADE/dropmade pattern of tests/security/run.sh): a name that already exists is refused, never dropped or rebuilt
+# (CodeAnt on #735). Each name is taken with create database, which fails when it exists, before it is built
+declare -A MADE=()
+dboid() { "${P[@]}" -d postgres -c "select oid from pg_database where datname = '$1'"; }
+mark() { local o; o=$(dboid "$1") || { echo "FAIL $1: its OID could not be read; if this run made it, drop it by this exact name"; exit 1; }
+  if [ -n "$o" ]; then MADE[$1]=$o; else unset "MADE[$1]"; fi; }
+claim() { zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$1" || exit 1
+  [ -z "$(dboid "$1")" ] && "${P[@]}" -d postgres -c "create database \"$1\"" > /dev/null 2>&1 \
+    || { echo "REFUSED: $1 already exists (or could not be made); this suite uses only databases it creates: set ZTEST_DB to a new name" >&2; exit 1; }
+  mark "$1"; }
+dropmade() { local o rec=${MADE[$1]:-}; unset "MADE[$1]"; [[ "$rec" =~ ^[0-9]+$ ]] || return 0
+  o=$(dboid "$1") || { echo "FAIL cleanup: $1 could not be checked; drop it by this exact name if it is this run's"; return 1; }
+  [ "$o" = "$rec" ] || return 0   # gone, or another database of that name since: never dropped
+  "${P[@]}" -d postgres -c "drop database if exists \"$1\" with (force)" > /dev/null 2>&1 && [ -z "$(dboid "$1")" ] \
+    || { echo "FAIL cleanup: $1 could not be dropped; drop it by this exact name"; return 1; }; }
+trap 'rc=$?; for d in "${!MADE[@]}"; do dropmade "$d" || rc=1; done; exit $rc' EXIT
+# every name this run will make, checked before anything is built: a name too long or one that already exists stops
+# the suite here, never halfway
+for n in "$MAIN" "${MAIN}_o" "${MAIN}_o2" "${MAIN}_w" "${MAIN}_g" "${MAIN}_g2"; do
+  zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$n" || exit 1
+  [ -z "$(dboid "$n")" ] || { echo "REFUSED: $n already exists; this suite uses only databases it creates: set ZTEST_DB to a new name" >&2; exit 1; }
+done
 finish() { echo "$passes passed, $fails failed"; [ "$fails" = 0 ]; exit; }
 err() { "${P[@]}" -d "$DB" -f "$1" 2>&1 | sed -nE 's/^.*ERROR: +([A-Z_]+):.*/\1/p; t; s/^.*ERROR: .*/ERROR/p' | head -1; }
 rb() { "$REPO/sql/rollback/run.sh" "$1" -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d "$DB" -q 2>&1 | sed -nE 's/^.*ERROR: +([A-Z_]+):.*/\1/p; t; s/^.*ERROR: .*/ERROR/p' | head -1; }
@@ -48,7 +69,8 @@ chain() { for f in "$@"; do e=$(err "$(s "$f")"); [ -z "$e" ] || { echo "$f:$e";
 LIST="select count(*) || ':' || coalesce(md5(string_agg(table_name || ':' || guarded || ':' || why, ',' order by table_name)), '') from public.payment_stop_tables"
 ROW727="select coalesce((select guarded || ':' || why from public.payment_stop_tables where table_name = 'zella_sms_stop_line_days'), 'none')"
 HAS="select to_regclass('public.payment_stop_tables') is not null"
-fresh() { zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$1" || exit 1; made+=("$1"); DB=$1; "$REPO/tests/lib/build_live.sh" "$DB" --until zella_message_caller_match > /dev/null || { bad "build $1"; finish; }
+fresh() { claim "$1"; DB=$1; "$REPO/tests/lib/build_live.sh" "$DB" --until zella_message_caller_match > /dev/null; local rc=$?
+  mark "$DB"; [ $rc = 0 ] || { bad "build $1"; finish; }
   r=$(chain zella_message_caller_match zella_callback_customer zella_admin_access_safety); [ -z "$r" ] || { bad "base: $r"; finish; }
   q "insert into vault.secrets (name, secret) values ('zella_contact_hash_key', 'test-secret-contact-key')" > /dev/null
   [ -z "$(err "$(s zella_contact_key)")" ] || { bad "contact key"; finish; }; }
