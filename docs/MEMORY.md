@@ -277,7 +277,7 @@ inactive, except `zella_usage_thresholds` and `zella_billing_reconcile` (checked
 
 ## 4. Open problems
 
-- **The build list (owner, 8 Dec 2026):** close the open pull requests first (#731, #728, #288, #729; #739 was superseded by #288 and #729 and closed without merging; their
+- **The build list (owner, 8 Dec 2026):** close the open pull requests first (#728, #288, #729; #731 merged on 8 Dec; #739 was superseded by #288 and #729 and closed without merging; their
   state and merge order are in `docs/admin/handoff/HANDOFF.md`). Then, grouped in HANDOFF's "Build list": 1. deploy
   blockers, 2. held features, 3. screen work (mock-up first, D-227), 4. small fix pull requests, 5. owner questions,
   6. about 55 older open pull requests to triage (61 open on 8 Dec). `docs/admin/handoff/FOLLOWUPS.md` is the
@@ -722,7 +722,10 @@ most often needed:
   #724 (CodeAnt's automatic code changes, "CodeAnt AI: Made Changes to the file") without merging it. At 10:26 the
   owner merged #261 (Offer code previews and claims share one attempt limit, replacing #219; main `b1726f64`), which
   adds `sql/zella_offer_code_attempts.sql`: built, not applied, only with the owner's approval (`NN-4`). The owner
-  closed #739 without merging it (D-260's wording and its test improvements are in #288, D-259's entry in #729).
+  closed #739 without merging it (D-260's wording and its test improvements are in #288, D-259's entry in #729). At
+  10:40:59 the owner merged #731 (the contact window rebuild, D-258; main `70fab6a0`): `sql/zella_contact_window.sql`
+  applies on top of #727 and #725, built, not applied, only with the owner's approval (`NN-4`), in the messaging
+  safety order after `sql/zella_live_switches.sql`.
 - **One rule stops a Stripe-billed plan (D-63, D-123, D-137; G-02, G-24; built, not applied):**
   `sql/zella_check_renewals_stripe.sql` takes Stripe subscriptions out of the old daily `zella_check_renewals`; from then
   on their status changes only through Stripe's events, and service stops only through `zella_payment_stop`. Except:

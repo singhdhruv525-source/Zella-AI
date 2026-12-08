@@ -65,7 +65,7 @@ Each step needs its own approval. None of them turns a switch on or changes a se
 `sql/zella_live_switches.sql` (message only, `ARC-8`, `NN-3`) and `sql/zella_contact_window.sql` (contact hours,
 `COM-3`) both change `zella_prepare_sms`, `zella_claim_callbacks` and `zella_claim_followup_calls`;
 `sql/zella_texting_sender.sql` (each business's own number, owner decision D1, `COM-11`) changes `zella_prepare_sms`
-too. They stack in one order, each step with its own approval (`NN-4`, `DEC-1`). **Stale base:** `sql/zella_contact_window.sql` refuses with `VERSION_MISMATCH` on top of #727 until its rebuild (#731, open) lands (D-258). The rebuilds of `sql/zella_live_switches.sql` (#730), `sql/zella_texting_sender.sql` (#732) and `sql/zella_texting_range_guard.sql` (#736) are merged, not applied.
+too. They stack in one order, each step with its own approval (`NN-4`, `DEC-1`). **Rebuilt (D-258):** the rebuilds of `sql/zella_live_switches.sql` (#730), `sql/zella_contact_window.sql` (#731, merged 8 Dec 2026), `sql/zella_texting_sender.sql` (#732) and `sql/zella_texting_range_guard.sql` (#736) are merged and apply on top of #727; none is applied.
 
 1. `sql/zella_admin_access_safety.sql`, then `sql/zella_live_switches.sql` (Admin safety steps 1 and 2 above).
    #727 (`sql/zella_contact_key.sql`, `sql/zella_sms_stop_line.sql`, "Every text says how to stop" below) deploys
@@ -1439,12 +1439,16 @@ and its rollback compare against (`fa5a7602`).
 `zella_callback_combine` combines two live callbacks of one customer when a customer merge or the end-of-call link
 would make them collide. Each step needs the owner's approval (`NN-4`).
 
-1. Order: this file comes after `sql/zella_contact_window.sql`, `sql/zella_tool_policy_shared.sql` (#235),
-   `sql/zella_emergency_alert_email.sql` and `sql/zella_message_caller_match.sql` (#678), for whichever of them go in;
-   it accepts their versions of `zella_create_callback` and `zella_ai_voice`, and each of them refuses with
-   `VERSION_MISMATCH` if it comes later (tested). This file is applied (D-256), so `sql/zella_contact_window.sql` is
-   rebuilt to go on top of it (owner decision D-258): its `zella_create_callback` `da0bf254` becomes `3a3e563f`, and
-   this file's rollback refuses while contact window sits on top. **#678 is required first:** without it, `zella_ai_voice`'s message
+1. Order. **Now (since the 7 Dec 2026 apply, D-256, D-258):** this file is applied, and the files that change the same
+   functions go on top of it: `sql/zella_contact_window.sql` (#731), `sql/zella_tool_policy_shared.sql` (#733) and
+   `sql/zella_emergency_alert_email.sql` (#734) were rebuilt to accept the definitions it left (`zella_create_callback`
+   `da0bf254`, `zella_ai_voice` `cf2dacc9`; see the note above and each file's section). Contact window's
+   `zella_create_callback` `da0bf254` becomes `3a3e563f`, and this file's rollback refuses while contact window sits on
+   top. **As planned before the apply (overtaken):** this file was to come after `sql/zella_contact_window.sql`,
+   `sql/zella_tool_policy_shared.sql` (#235), `sql/zella_emergency_alert_email.sql` and
+   `sql/zella_message_caller_match.sql` (#678), for whichever of them went in; it accepts their versions of
+   `zella_create_callback` and `zella_ai_voice`, and their versions from before the rebuilds refuse with
+   `VERSION_MISMATCH` if they come later (tested). **#678 is required first:** without it, `zella_ai_voice`'s message
    path still picks a customer from a number the caller says, so this file refuses (`VERSION_MISMATCH`, tested;
    CodeAnt P1 on #725).
    **Postgres 17 check: overtaken by the 7 Dec 2026 apply.** The guards and the index text (`fa5a7602`) passed on
