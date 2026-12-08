@@ -11,7 +11,8 @@
 --      can't finish without one;
 --   2. a business can't become live (onboarding_status 'active', inserted or changed to it) without one;
 --   3. on a live business, the default receptionist's fallback number can be replaced by another valid number but never
---      cleared or made invalid, and that receptionist's settings can't be deleted while it holds the number;
+--      cleared or made invalid, that receptionist's settings can't be deleted while it holds the number, and a first
+--      settings row can't bring an invalid one;
 --   4. on a live business, the default receptionist can't be switched, unset or deleted so that the default left has no
 --      valid number (checked when the change commits, so swapping the default in two updates works; review of #681);
 --   5. what makes the number valid can't change under a live business either (CodeAnt on #681): its forwarding line
@@ -37,7 +38,8 @@
 --                                            the lease is the invitation's (server only; backend review of #681)
 -- Who can do what after it: no grant changes; both functions are server only (SEC-7).
 -- Dependencies: sql/zella_call_limits.sql (applied: zella_strict_e164, zella_business_for_number).
--- Version guard (DB-3): both functions absent or exactly this file's version, otherwise VERSION_MISMATCH and nothing
+-- Version guard (DB-3): the functions and the five triggers absent or exactly this file's version, otherwise
+-- VERSION_MISMATCH and nothing
 -- changes. Nothing existing is replaced. Read committed only, under the zella_schema_change lock. Safe to run twice.
 -- Verify: tests/fallback_number_required/run.sh. Rollback: sql/rollback/zella_fallback_number_required_rollback.sql.
 -- Needs the owner's approval before it is applied to production (NN-4).
@@ -52,7 +54,7 @@ do $$
 declare f record;
   owned constant jsonb := '{
     "public.zella_fallback_number(uuid,text)": "f83ffe2c7e5cba586e15d5a4a50ee22f",
-    "public.zella_fallback_number_guard()": "ea320be71045c9663ae4aebeeee83c70",
+    "public.zella_fallback_number_guard()": "0915534c532efcf247bad579f6763e76",
     "public.zella_owner_invitation_give_back(uuid,timestamptz,timestamptz)": "5ef531c015fbe104674062ed1e430f1d"
   }';
 begin
@@ -198,6 +200,21 @@ begin
   end if;
   -- ai_agent_configs: only the default receptionist of a live business. Settings moved to another receptionist
   -- (agent_id changed) count as removed from the old one and saved on the new one (CodeAnt on #681)
+  -- A first settings row (INSERT; CodeAnt on #681, adc4005b): as an update from no number, a number it brings must be
+  -- valid; one without a number (its other settings) is saved, as a missing number never blocks other edits
+  if tg_op = 'INSERT' then
+    select ag.business_id, ag.is_default into v_business, v_default from public.ai_agents ag where ag.id = new.agent_id;
+    if not coalesce(v_default, false) or coalesce(new.escalation_rules ->> 'fallback_number', '') = '' then return new; end if;
+    perform pg_advisory_xact_lock(hashtextextended('zella_fallback:' || v_business, 0));
+    if exists (select 1 from public.businesses b where b.id = v_business and b.onboarding_status = 'active') then
+      v_new := public.zella_strict_e164(new.escalation_rules ->> 'fallback_number');
+      if v_new is not null then perform pg_advisory_xact_lock(hashtextextended('zella_fallback_number:' || v_new, 0)); end if;
+      if public.zella_fallback_number(v_business, new.escalation_rules ->> 'fallback_number') is null then
+        raise exception 'FALLBACK_NUMBER_REQUIRED' using detail = 'A live business''s fallback number must be valid.';
+      end if;
+    end if;
+    return new;
+  end if;
   if tg_op = 'UPDATE' and new.agent_id is distinct from old.agent_id then
     select ag.business_id, ag.is_default into v_business, v_default from public.ai_agents ag where ag.id = new.agent_id;
     if coalesce(v_default, false) then
@@ -267,6 +284,26 @@ end $$;
 revoke all on function public.zella_owner_invitation_give_back(uuid, timestamptz, timestamptz) from public, anon, authenticated;
 grant execute on function public.zella_owner_invitation_give_back(uuid, timestamptz, timestamptz) to service_role;
 
+-- the five triggers: absent, or exactly this file's (CodeAnt on #681): a trigger of the same name that was changed
+-- since (another event set or function) is never replaced silently
+do $$
+declare t record;
+  trg constant jsonb := '{
+    "business_invitations": "321f413387152192cd748d2f9d229d23",
+    "businesses": "819d02295b803c2b58957240e38a6b73",
+    "business_phone_numbers": "2ab1ea446c19aa7d9df81b426502ee67",
+    "ai_agents": "255b4be89e7cf83f50ad24e3a40b3eb8",
+    "ai_agent_configs": "6a670d1dc02700c4da30cfce0d61629e"
+  }';
+begin
+  for t in select key as tbl, value #>> '{}' as want from jsonb_each(trg) loop
+    if exists (select 1 from pg_trigger g where g.tgrelid = to_regclass('public.' || t.tbl) and g.tgname = 'zella_fallback_number_guard'
+                 and md5(pg_get_triggerdef(g.oid)) <> t.want) then
+      raise exception 'VERSION_MISMATCH: the zella_fallback_number_guard trigger on public.% exists and is not this file''s', t.tbl;
+    end if;
+  end loop;
+end $$;
+
 -- AI-12: business_phone_numbers and ai_agent_configs (and the other three) are read on the call path, so the trigger DDL
 -- never queues behind a long transaction: it waits at most 2 seconds for each table's lock, then the file stops and
 -- nothing changes (run it again). CREATE OR REPLACE where PostgreSQL allows it; a constraint trigger can't be replaced
@@ -278,7 +315,7 @@ create or replace trigger zella_fallback_number_guard before insert or update of
   for each row execute function public.zella_fallback_number_guard();
 create or replace trigger zella_fallback_number_guard before insert or update of e164, status on public.business_phone_numbers
   for each row execute function public.zella_fallback_number_guard();
-create or replace trigger zella_fallback_number_guard before update of escalation_rules, agent_id or delete on public.ai_agent_configs
+create or replace trigger zella_fallback_number_guard before insert or update of escalation_rules, agent_id or delete on public.ai_agent_configs
   for each row execute function public.zella_fallback_number_guard();
 -- last (backend review of #681): a constraint trigger can't be replaced, so it is dropped and made again, which takes
 -- ai_agents' exclusive lock; done after every other table's lock is held, it holds that lock only for this moment

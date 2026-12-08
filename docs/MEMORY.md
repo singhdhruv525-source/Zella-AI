@@ -970,7 +970,7 @@ most often needed:
   CodeAnt on #681). A change in the moment between that check and the email can't be caught; the business still can't
   go live without a valid number. Settings moved onto a live business's default receptionist take the number's lock too (after
   the business's, then read the number again), so a registration of that number in progress is waited for and the move
-  is refused; the guard's md5 is now `ea320be71045c9663ae4aebeeee83c70` (backend review of #681: Resend gives a claim on a sent invitation back as sent through the server only `zella_owner_invitation_give_back`, which the guard lets through for that one row, since every other write to sent is checked; the trigger DDL waits at most 2 seconds for its locks, AI-12). The admin message for `FALLBACK_NUMBER_REQUIRED`
+  is refused; the guard's md5 is now `0915534c532efcf247bad579f6763e76` (backend review of #681: Resend gives a claim on a sent invitation back as sent through the server only `zella_owner_invitation_give_back`, which the guard lets through for that one row, since every other write to sent is checked; the trigger DDL waits at most 2 seconds for its locks, AI-12). The admin message for `FALLBACK_NUMBER_REQUIRED`
   no longer says "Nothing was saved.": the routing dialog adds its own line about whether the change was saved, and the
   two contradicted each other (8 Dec 2026, CodeAnt).
 - **D-128, phone messages from callers not recognized by caller ID (owner, 5 Dec 2026):** linked to an existing

@@ -40,6 +40,8 @@ agent() { q "with a as (insert into public.ai_agents (business_id, name, is_defa
               insert into public.ai_agent_configs (agent_id, business_id, escalation_rules) select id, '$1', '$3'::jsonb from a returning agent_id"; }
 setfb() { q "update public.ai_agent_configs set escalation_rules = escalation_rules || '{\"fallback_number\": $2}'::jsonb where agent_id = '$1'" 2>&1 | sed -E 's/^ERROR: +([A-Z_]+).*/\1/' | grep -v '^DETAIL' | head -1; }
 fb() { q "select escalation_rules ->> 'fallback_number' from public.ai_agent_configs where agent_id = '$1'"; }
+# the error code a statement stops with, or nothing (defined before its first use: CodeAnt round on #681, adc4005b)
+inv() { q "$1" 2>&1 | sed -nE 's/^.*ERROR: +([A-Z_]+).*/\1/p' | head -1; }
 invite() { q "insert into public.business_invitations (business_id, email, owner_name, invited_by, role) values ('$1', '$2', 'Test Person', '${U}1', '$3')" 2>&1 | sed -E 's/^ERROR: +([A-Z_]+).*/\1/' | grep -v '^DETAIL' | head -1; }
 live() { q "update public.businesses set onboarding_status = 'active' where id = '$1'" 2>&1 | sed -E 's/^ERROR: +([A-Z_]+).*/\1/' | grep -v '^DETAIL' | head -1; }
 VERIFY="$(sed -n '/^-- fallback-verify-start/,/^-- fallback-verify-end/p' "$REPO/docs/admin/DEPLOY_ORDER.md" | grep -v '^--')"
@@ -67,10 +69,19 @@ PINS=$(sed -n '/fallback-md5-start/,/fallback-md5-end/p' "$REPO/docs/admin/DEPLO
 r=""; while read -r fn want; do [ -n "$fn" ] && r="$r$fn=$([ "$(q "select md5(pg_get_functiondef('$fn'::regprocedure))")" = "$want" ] && echo ok || echo WRONG) "; done <<< "$PINS"
 [ "$r" = "public.zella_fallback_number(uuid,text)=ok public.zella_fallback_number_guard()=ok public.zella_owner_invitation_give_back(uuid,timestamptz,timestamptz)=ok " ] \
   && ok "the DEPLOY_ORDER verify step pins all three functions, each as applied" || bad "DEPLOY_ORDER pins: '$r'"
+# settings saved for the first time on a live business's default receptionist (CodeAnt on #681, adc4005b): a live
+# default with no settings row can't get an invalid fallback number by an insert; an insert without one (its other
+# settings) is allowed, as an unchanged missing number never blocks other edits; a valid one is allowed
+[ "$(inv "insert into public.ai_agent_configs (agent_id, business_id, escalation_rules) values ('$GM', '$NM', '{\"fallback_number\": \"+15125550201\"}')")" = FALLBACK_NUMBER_REQUIRED ] \
+  && [ "$(inv "insert into public.ai_agent_configs (agent_id, business_id, escalation_rules) values ('$GM', '$NM', '{\"fallback_number\": \"not a number\"}')")" = FALLBACK_NUMBER_REQUIRED ] \
+  && ok "a first settings row for a live default receptionist can't bring an invalid fallback number (a Zella Voice number, or not a number)" || bad "insert invalid on a live default"
+[ "$(q "begin; insert into public.ai_agent_configs (agent_id, business_id, escalation_rules) values ('$GM', '$NM', '{\"fallback_number\": \"+15125550975\"}') returning agent_id; rollback;" 2>&1 | head -1)" = "$GM" ] \
+  && [ "$(q "begin; insert into public.ai_agent_configs (agent_id, business_id, escalation_rules) values ('$GM', '$NM', '{}') returning agent_id; rollback;" 2>&1 | head -1)" = "$GM" ] \
+  && ok "a valid number, or no number (other settings), is saved" || bad "insert valid or none on a live default"
+[ "$(q "select count(*) from public.ai_agent_configs where agent_id = '$GM'")" = 0 ] || bad "fixture: the move race default must keep no settings"
 
 # 1. creation can't finish without the number (owner decision, option A, 6 Dec 2026): the wizard's Owner step saves a
 # draft owner invitation before Phone & integrations, so a draft during setup is allowed; sending it is not
-inv() { q "$1" 2>&1 | sed -nE 's/^.*ERROR: +([A-Z_]+).*/\1/p' | head -1; }
 claim() { inv "update public.business_invitations set status = 'sent', updated_at = now() where email = '$1'"; }
 st() { q "select status from public.business_invitations where email = '$1'"; }
 [ "$(invite "$S" owner1@aiphone.test owner)" = "" ] && [ "$(st owner1@aiphone.test)" = pending ] && ok "the wizard's draft owner invitation saves during setup without a number" || bad "draft"
@@ -305,6 +316,15 @@ for t in business_phone_numbers ai_agent_configs; do
   r=$(lockwait $t "$RB" "access share"); [[ "$r" == "lock timeout|"* ]] && [ "${r#*|}" -lt 10 ] && [ "$(q "$TRG")" = "$TB" ] \
     && ok "rollback with $t busy in another session: stops at its 2 second lock timeout, changing nothing" || bad "rollback lock wait on $t: $r"
 done
+
+# a trigger of the file's changed after the apply (another event set, CodeAnt on #681, adc4005b): the rollback refuses
+# rather than drop it, and the apply refuses rather than replace it; nothing changes either way
+q "create or replace trigger zella_fallback_number_guard before update of escalation_rules on public.ai_agent_configs for each row execute function public.zella_fallback_number_guard()" > /dev/null
+TD=$(q "$TRG")
+[[ "$("${P[@]}" -f "$RB" 2>&1)" == *ROLLBACK_DRIFT* ]] && [ "$(q "$TRG")" = "$TD" ] && [ "$(fns)" = 3 ] && ok "rollback refuses a changed trigger, changing nothing" || bad "trigger drift rollback"
+[[ "$("${P[@]}" -f "$F" 2>&1)" == *VERSION_MISMATCH* ]] && [ "$(q "$TRG")" = "$TD" ] && ok "apply refuses a changed trigger, changing nothing" || bad "trigger drift apply"
+q "drop trigger zella_fallback_number_guard on public.ai_agent_configs" > /dev/null
+"${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(q "$TRG")" = "$TB" ] && ok "with the changed trigger gone, the file puts its own back" || bad "trigger drift repair"
 
 # rollback
 [[ "$("${P[@]}" -c "set default_transaction_isolation = 'repeatable read'" -f "$RB" 2>&1)" == *ISOLATION_REQUIRED* ]] && [ "$(fns)" = 3 ] && ok "rollback refuses repeatable read" || bad "rb iso"

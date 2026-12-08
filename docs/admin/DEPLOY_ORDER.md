@@ -279,10 +279,11 @@ select b.id, b.name from public.businesses b
    `select md5(pg_get_functiondef('<function>'::regprocedure));` gives, for each of the three functions:
    <!-- fallback-md5-start -->
    - `public.zella_fallback_number(uuid,text)`: `f83ffe2c7e5cba586e15d5a4a50ee22f`
-   - `public.zella_fallback_number_guard()`: `ea320be71045c9663ae4aebeeee83c70`
+   - `public.zella_fallback_number_guard()`: `0915534c532efcf247bad579f6763e76`
    - `public.zella_owner_invitation_give_back(uuid,timestamptz,timestamptz)`: `5ef531c015fbe104674062ed1e430f1d`
    <!-- fallback-md5-end -->
-   The trigger DDL waits at most 2 seconds for each table's lock (AI-12): if a busy table stops it, nothing changed; run
+   The file and its rollback refuse (`VERSION_MISMATCH`, `ROLLBACK_DRIFT`) a `zella_fallback_number_guard` trigger that
+   was changed since, rather than replace or drop it. The trigger DDL waits at most 2 seconds for each table's lock (AI-12): if a busy table stops it, nothing changed; run
    it again. `tests/fallback_number_required/run.sh` checks these pins against what it applied.
 
 Rollback: `sql/rollback/zella_fallback_number_required_rollback.sql` (drops the five triggers and three functions, waiting at most 2 seconds for each lock; no row

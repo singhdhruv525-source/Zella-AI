@@ -13,13 +13,32 @@ do $$
 declare f record;
   owned constant jsonb := '{
     "public.zella_fallback_number(uuid,text)": "f83ffe2c7e5cba586e15d5a4a50ee22f",
-    "public.zella_fallback_number_guard()": "ea320be71045c9663ae4aebeeee83c70",
+    "public.zella_fallback_number_guard()": "0915534c532efcf247bad579f6763e76",
     "public.zella_owner_invitation_give_back(uuid,timestamptz,timestamptz)": "5ef531c015fbe104674062ed1e430f1d"
   }';
 begin
   for f in select key as sig, value #>> '{}' as want from jsonb_each(owned) loop
     if to_regprocedure(f.sig) is not null and md5(pg_get_functiondef(to_regprocedure(f.sig))) <> f.want then
       raise exception 'ROLLBACK_DRIFT: % is not the version sql/zella_fallback_number_required.sql installed', f.sig;
+    end if;
+  end loop;
+end $$;
+-- the five triggers: absent, or exactly this file's (CodeAnt on #681): a trigger of the same name that was changed
+-- since (another event set or function) is never dropped silently
+do $$
+declare t record;
+  trg constant jsonb := '{
+    "business_invitations": "321f413387152192cd748d2f9d229d23",
+    "businesses": "819d02295b803c2b58957240e38a6b73",
+    "business_phone_numbers": "2ab1ea446c19aa7d9df81b426502ee67",
+    "ai_agents": "255b4be89e7cf83f50ad24e3a40b3eb8",
+    "ai_agent_configs": "6a670d1dc02700c4da30cfce0d61629e"
+  }';
+begin
+  for t in select key as tbl, value #>> '{}' as want from jsonb_each(trg) loop
+    if exists (select 1 from pg_trigger g where g.tgrelid = to_regclass('public.' || t.tbl) and g.tgname = 'zella_fallback_number_guard'
+                 and md5(pg_get_triggerdef(g.oid)) <> t.want) then
+      raise exception 'ROLLBACK_DRIFT: the zella_fallback_number_guard trigger on public.% is not the one sql/zella_fallback_number_required.sql made', t.tbl;
     end if;
   end loop;
 end $$;
