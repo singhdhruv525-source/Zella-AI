@@ -811,6 +811,13 @@ most often needed:
   permission is accepted, code limited to reading and approved replies (§39); the Google user must be an owner or
   manager of a Google-verified profile. Built in four draft PRs, one at a time: database first
   (`sql/zella_google_profile_sign_in.sql`).
+- **Google reviews picked up when they arrive (owner decision relayed 8 Dec 2026):** event based, through Google's
+  Business Profile notifications (NEW_REVIEW, UPDATED_REVIEW pushed to Zella Voice). **Decided, not built**: it needs
+  Google Cloud set up and is its own build, not #270. Until then, and as the safety net afterwards, the hourly poll
+  (`zella_review_ingest_for` sets the next fetch an hour on; built on open PRs #267 and #270, off) picks them up;
+  `zella_review_fetch_now` (server only) is ready for the push handler. A regular fetch that fills its 4 pages before it
+  meets what was read carries on at once from where it stopped; a review Google lists late with an older update time can
+  still be missed (accepted).
 - **Migration order (owner, 4 Dec 2026):** billing migrations stack as sign-up payment (`zella_stripe_owner_pay`)
   first, then the rollover cap, the 90-day packs and the onboarding 90-day packs (#230); PR #233 implements it. Billing
   email chain: the email fixes first, then the sign-up payment file on top; `zella_money_dates` goes last and waits for
