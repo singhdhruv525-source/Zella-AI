@@ -479,9 +479,10 @@ select pg_temp.check((select count(*) = 1 from a16)
                      'the merge''s audit record lists the consent rows it marked (moved, the kept record''s own, number or address only) and the opt-out it carried, by id');
 select pg_temp.check((select new_data::text !~ '(5555550841|5555550842|d16@mergekeep|15555550841|15555550842)' from a16),
                      'and holds no phone number or email address');
--- 17. a callback to a caller's number, claimed on production's zella_claim_callbacks with the tie file (backend review
---     on #728): the dropped record stopped calls on that number and had a future-dated call opt-in on it; the merge moved
---     and marked it. Once its time has passed it still never counts: the callback is cancelled, not dialed
+-- 17. a callback to a caller's number, claimed on contact window's zella_claim_callbacks with the tie file's edit (the
+--     messaging safety base, ruling on #728; backend review on #728): the dropped record stopped calls on that number
+--     and had a future-dated call opt-in on it; the merge moved and marked it. Once its time has passed it still never
+--     counts: the callback is cancelled, not dialed
 insert into public.customers (id, business_id, first_name, phone) values
   ('0e500000-0000-0000-0000-000000001701', '0e500000-0000-0000-0000-0000000000a1', 'K17', null),
   ('0e500000-0000-0000-0000-000000001702', '0e500000-0000-0000-0000-0000000000a1', 'D17', '+15555550851');

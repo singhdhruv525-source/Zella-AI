@@ -101,7 +101,7 @@ case "$(behavior "$DB" behavior.sql)" in *FAILED*) ok "after the rollback the fi
 
 # --- sql/zella_consent_tie_callbacks.sql after the messaging safety order (docs/admin/DEPLOY_ORDER.md steps 1 to 3)
 blive "$DB2" > /dev/null && [ "$(err "$DB2" "$REPO/sql/zella_merge_ledger.sql")" = "" ] || { echo "FAIL build"; exit 1; }
-for f in zella_customer_timezone zella_reminder_times zella_usage_month zella_admin_access_safety zella_live_switches; do
+for f in zella_admin_access_safety zella_live_switches zella_customer_timezone zella_reminder_times zella_usage_month; do
   [ "$(err "$DB2" "$REPO/sql/$f.sql")" = "" ] || bad "apply sql/$f.sql"
 done
 [ "$(msg "$DB2" "$MC")" = "VERSION_MISMATCH: apply sql/zella_contact_window.sql first" ] && ok "on live switches' zella_claim_callbacks it refuses, naming contact window" || bad "callbacks file before contact window: $(msg "$DB2" "$MC")"
@@ -268,7 +268,7 @@ for f in behavior.sql callbacks.sql; do case "$(behavior "$DB2" $f)" in "ALL PAS
 CL="'public.zella_claim_callbacks(integer)'::regprocedure"; cl() { q "$1" "select md5(pg_get_functiondef($CL))"; }
 DB4="${DB}_ord"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB4" || exit 1
 fresh4() { dropmade "$DB4"; blive "$DB4" > /dev/null && [ "$(err "$DB4" "$REPO/sql/zella_merge_ledger.sql")" = "" ]; }
-safety4() { local f; for f in zella_customer_timezone zella_reminder_times zella_usage_month zella_admin_access_safety zella_live_switches $1; do [ "$(err "$DB4" "$REPO/sql/$f.sql")" = "" ] || return 1; done; }
+safety4() { local f; for f in zella_admin_access_safety zella_live_switches zella_customer_timezone zella_reminder_times zella_usage_month $1; do [ "$(err "$DB4" "$REPO/sql/$f.sql")" = "" ] || return 1; done; }
 NAMED="VERSION_MISMATCH: apply sql/zella_live_switches.sql (#730), then sql/zella_contact_window.sql (#731) first (zella_claim_callbacks is production's or live switches' version)"
 # production's version: refused, nothing changes; live switches and contact window then apply as on production
 fresh4; o0=$(fp "$DB4")
