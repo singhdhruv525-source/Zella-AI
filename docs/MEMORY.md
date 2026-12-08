@@ -787,7 +787,7 @@ most often needed:
 - **8 Dec 2026, owner decisions recorded in the docs pull request on top of #729 (`claude/docs-decisions-8dec`):**
   D-265 (start building the lock sweep now; `claude/lock-sweep` being built, not pushed yet), D-266 (one dedicated
   deploy agent plans the deploy: done, a plan only, nothing touched production), D-267 (Google reviews: only the 200
-  most recent at first connection, older ones never; built in #270, open, not live) and D-268 (new Google reviews
+  most recently updated at first connection, others never; built in #270, open, not live) and D-268 (new Google reviews
   picked up when they arrive, through Google Business Profile notifications pushed to Zella Voice; not built, a new
   build item; until then an hourly poll, built on #267 (merged into #270's branch) and #270, both open, not live, and the hourly poll stays as a safety
   net). D-214 addendum (8 Dec 2026, no new number; the owner's final word): keep a pay-early line in the Auto pay off
@@ -795,7 +795,7 @@ most often needed:
   together with or after #703's early prepaid checkout, so the line never shows before that checkout works. It
   replaces, the same day, the owner's earlier go-ahead to drop the sentence now in #702, which does not stand. Not
   live. D-264 (an erasure deletes, at once, every export that
-  contains the customer; a download link lasts 24 hours from when it is made; the export is kept 7 days) is decided
+  contains the customer; a download link lasts 24 hours from when it is made; the export is kept 7 days; D-92's emailed link stays valid for 7 days until the owner confirms whether D-264 covers it) is decided
   and recorded in #692; #700 builds the deletion. Coordinator calls under existing decisions, not owner decisions:
   under D-232 every late writer to an erased customer refuses or ignores the write (workflow finish, the
   relationship, recurring and charge writers, the Meta outbox, conversation messages; being built in #686 to #700);

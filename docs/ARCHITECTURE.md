@@ -4512,7 +4512,7 @@ D-219 to D-248 were decided on 6 Dec 2026, D-249 to D-258 on 7 Dec 2026. The ful
 
 ### 23.1j Decided by the owner (8 Dec 2026)
 
-D-259 is in §23.1h. D-264 (exports holding an erased customer deleted at once; 24 hour export links) is recorded on
+D-259 is in §23.1h. D-264 (exports holding an erased customer deleted at once; 24 hour download links, while D-92's emailed link stays valid for 7 days until the owner confirms whether D-264 covers it) is recorded on
 #692 and #700, not here. The full text of each is in `docs/DECISIONS.md`.
 
 | ID | Decision | Applied in |
@@ -4523,7 +4523,7 @@ D-259 is in §23.1h. D-264 (exports holding an erased customer deleted at once; 
 | D-263 | Admin settings answers: turning on automatic data deletion needs both owners; a legal document needs a second approver; plan prices change only through the owner's price list (removed from Settings); industry configuration and Modules stay in the main menu; no automatic grace, only a manual grant on the business's request with a reason, both owners alerted when a non-owner grants it; messages to businesses come from Zella Voice, messages to customers from the business's own number and email; customer email: "Don't send until connected"; a text without an approved number is skipped with one notice to the owner; changing Zella Voice's own sender needs both owners. Not built. | §14 (email sending), REQ-COM-ISO-06, §17 (billing), §39 (legal documents), `ARC-8`, `NN-4` |
 | D-265 | Start building the lock sweep now (the `zella_schema_change` lock in every pending file the rehearsal flags), not after the open pull requests close. | branch `claude/lock-sweep` (being built; not pushed yet), `DB-3`, `REL-5` |
 | D-266 | One dedicated deploy agent plans the deploy of every pending file; done 8 Dec 2026 on the isolated database only, nothing touched production. | `docs/admin/handoff/FOLLOWUPS.md`, `NN-4`, `DEC-1` |
-| D-267 | Google reviews: at first connection only the 200 most recent are imported (older ones never). Each fetch starts from the newest and stops at ones already read, at most 4 pages of 50 (#270, open, not live). | §39 (Google Business Profile), D-87, D-90 |
+| D-267 | Google reviews: at first connection only the 200 most recently updated are imported (others never). Each fetch asks Google for reviews by `updateTime`, newest first, and stops at ones already read, at most 4 pages of 50, so an old review edited recently can take a place from a newer one (#270, open, not live). | §39 (Google Business Profile), D-87, D-90 |
 | D-268 | New Google reviews are picked up when they arrive: Google Business Profile notifications (Pub/Sub `NEW_REVIEW`, `UPDATED_REVIEW`) pushed to Zella Voice. Decided, not built (a new build item). Until then an hourly poll, built on #267 (merged into #270's branch) and #270, both open, not live, and the hourly poll stays as a safety net. | §39 (Google Business Profile), D-267 |
 
 Coordinator calls under existing decisions (8 Dec 2026, not owner decisions): under D-232, every late writer to an

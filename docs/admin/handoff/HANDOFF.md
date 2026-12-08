@@ -191,10 +191,10 @@ Only what the sections above don't already say.
   (`NN-4`). #282 at 13:30 UTC (main `8fdb43cc`): docs only, the plan for choosing the AI model per business
   (`docs/admin/BUSINESS_MODEL_CHOICE_PLAN.md`), nothing built.
 - **Owner decisions:** D-264 (exports holding an erased customer deleted at once; 24 hour download links; the export
-  kept 7 days), recorded in #692 and built in #692 and #700; D-265, start building the lock sweep now (the
+  kept 7 days; D-92's emailed link stays valid for 7 days until the owner confirms whether D-264 covers it), recorded in #692 and built in #692 and #700; D-265, start building the lock sweep now (the
   `claude/lock-sweep` is being built; not pushed yet), which moves that one item out of "close the open pull requests first";
   D-266, one dedicated deploy agent planned the deploy (done; nothing touched production; its 12 problems are in
-  `FOLLOWUPS.md`, "Deploy plan, 8 Dec 2026"); D-267, Google reviews: only the 200 most recent at first connection (built in
+  `FOLLOWUPS.md`, "Deploy plan, 8 Dec 2026"); D-267, Google reviews: only the 200 most recently updated at first connection (built in
   #270, open, not live); D-268, new reviews picked up when they arrive through Google Business Profile notifications
   (not built, a new build item; until then an hourly poll, built on #267 (merged into #270's branch) and #270, both open and not live, kept as a safety net).
 - **Coordinator calls (not owner decisions):** under D-232, every late writer to an erased customer refuses or ignores
