@@ -16,11 +16,12 @@ functions and all privileges on new public tables; the isolated copy does not re
 grants were wrong for card 08 (the three dispatch destination functions) and card 09 (the `auto_reload_cap_overrides`
 table). `sql/zella_service_role_default_grants.sql` (#744, not merged or applied) revokes them. The fingerprint does not cover
 grants (as #729 recorded for `zella_admin_template_create`).
-`sql/live/production.fingerprint` is **not yet refreshed** in this change: it waits for the owner's read-only run of
-`sql/live/fingerprint.sql` on production. An isolated build of the baseline plus `sql/MANIFEST`, with #729's four 7 Dec
-lines in their place, gives 256 groups and 5,066 items; the same build stopped before card 01 matches #729's 7 Dec
-capture exactly (4,951 items). `docs/BACKEND_SCHEMA.md` is regenerated from this change's `sql/MANIFEST` (without
-#729's lines until #729 merges).
+`sql/live/production.fingerprint` is the read-only capture after `zella_merge_ledger` (8 Dec 2026, run by the owner):
+256 groups, 5,066 items. It equals, line for line, an isolated build of the baseline plus `sql/MANIFEST` with #729's
+four 7 Dec lines in their place (md5 of the 256 lines `69b1b1f3`); the same build stopped before card 01 matches #729's
+7 Dec capture exactly (4,951 items). So `tests/lib/live_check.sh` passes once #729's lines are in `sql/MANIFEST`; until
+then it fails, as main's manifest lacks the 7 Dec files. `docs/BACKEND_SCHEMA.md` is regenerated from this change's
+`sql/MANIFEST` (without #729's lines until #729 merges).
 
 **Update 2026-12-05: the work envelope for reminders (built, not applied).** `sql/zella_envelope_reminders.sql` adds
 `claim_token_hash`, `claimed_at` and `claim_expires_at` to `appointment_reminders`, the claim

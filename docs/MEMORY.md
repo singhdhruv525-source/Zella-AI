@@ -84,8 +84,8 @@ checked read only afterwards and now in `sql/MANIFEST`: `zella_rollback_approval
 changed (`vapi_deletion_live` and the rest stay off). **Held:** 02b, the n8n Event Router update (production's router is
 inactive, last updated 26 Nov 2026), so the shared-number STOP rule is not called yet; and 04c,
 `zella_owner_invitation_acceptance` (production's `zella_accept_my_invitations` is `13e7b4a7`, not the `d7649fe0` the
-file accepts; it needs a reviewed rebuild). `sql/live/production.fingerprint` still holds the 30 Nov capture on main
-until #729 and the owner's read-only capture after this deploy land.
+file accepts; it needs a reviewed rebuild). `sql/live/production.fingerprint` is the owner's read-only capture after
+`zella_merge_ledger` (256 groups, 5,066 items), equal to the isolated build in production's order.
 
 **Database (checked read only 28 Nov 2026 against Supabase's migration log and the SQL editor applies recorded below):** every migration on `main` is applied; `docs/SCHEMA_STATUS.md` rows that said built, not applied were updated the same day. On 28 Nov 2026, with the owner's
 approval, `sql/zella_voice_samples.sql` and `sql/zella_admin_mfa.sql` were applied and the `voice-sample` edge function
@@ -273,8 +273,8 @@ inactive, except `zella_usage_thresholds` and `zella_billing_reconcile` (checked
   the shared-number STOP, waits for the owner (production's router is inactive); (2) card 04c,
   `sql/zella_owner_invitation_acceptance.sql`, needs a reviewed pull request that rebuilds its guard on production's
   `zella_accept_my_invitations` (`13e7b4a7`); (3) `sql/zella_service_role_default_grants.sql` (#744, not merged or applied)
-  revokes the `service_role` grants production's default privileges added on cards 08 and 09; (4) the read-only
-  fingerprint capture after the deploy, and #729's four 7 Dec lines in `sql/MANIFEST`, still need to land.
+  revokes the `service_role` grants production's default privileges added on cards 08 and 09; (4) #729's four 7 Dec lines in
+  `sql/MANIFEST` still need to land (until then `tests/lib/live_check.sh` fails on the new fingerprint).
 
 - **The pending migrations don't all apply together (release rehearsal, 5 Dec 2026):** `tests/release_rehearsal/run.sh`
   on origin/main (812766f6) applies 107 of the 125 pending files in deploy order (`docs/admin/deploy-order.txt`), each
