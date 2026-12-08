@@ -183,23 +183,25 @@ team process, rebuild on main, or ask the owner to close it. Never close one wit
 
 Only what the sections above don't already say.
 
-- **Merged:** #263 at 13:16 UTC (main `ed98e82d`), with #266 folded in, so #266 is now on main and can be closed as
-  folded into #263. `sql/zella_phone_routing_identity.sql` and `sql/zella_released_number_moves.sql` are built, **not
+- **Merged:** #263 at 13:16 UTC (main `ed98e82d`), with #266 in it (#266 is already closed: it merged into #263's
+  branch at 12:31 UTC on 8 Dec). `sql/zella_phone_routing_identity.sql` and `sql/zella_released_number_moves.sql` are built, **not
   applied**, in `docs/admin/deploy-order.txt`, not in `sql/MANIFEST`; deploying them needs the owner's approval
   (`NN-4`). #282 at 13:30 UTC (main `8fdb43cc`): docs only, the plan for choosing the AI model per business
-  (`docs/admin/BUSINESS_MODEL_CHOICE_PLAN.md`), nothing built. Read "#263 (open)" above as merged.
+  (`docs/admin/BUSINESS_MODEL_CHOICE_PLAN.md`), nothing built.
 - **Owner decisions:** D-264 (exports holding an erased customer deleted at once; 24 hour download links; the export
   kept 7 days), recorded in #692 and built in #692 and #700; D-265, start building the lock sweep now (the
-  coordinator started `claude/lock-sweep`), which moves that one item out of "close the open pull requests first";
+  `claude/lock-sweep` is being built; not pushed yet), which moves that one item out of "close the open pull requests first";
   D-266, one dedicated deploy agent planned the deploy (done; nothing touched production; its 12 problems are in
-  `FOLLOWUPS.md`, "Deploy plan, 8 Dec 2026"); D-267, Google reviews: only the 200 most recent at first connection, then
-  new ones every hour (built in #270, open, not live).
+  `FOLLOWUPS.md`, "Deploy plan, 8 Dec 2026"); D-267, Google reviews: only the 200 most recent at first connection (built in
+  #270, open, not live); D-268, new reviews picked up when they arrive through Google Business Profile notifications
+  (not built, a new build item; until then #270's poll moves from every 6 hours to every hour, kept as a safety net).
 - **Coordinator calls (not owner decisions):** under D-232, every late writer to an erased customer refuses or ignores
   the write (built in #686 to #700); under D-264, "deleted at once" is first in line on the export worker's next run,
   and the 24 hours is the link's life, not the export's.
 - **Build list additions:** the owner notice for skipped customer texts (D-263; not built); D-263's change to
   production's `zella_prepare_email` before `email_live` (also in `docs/GO_LIVE.md`); the deploy plan's problems
-  (FOLLOWUPS). `MEMORY.md` §4 has the build list in order.
+  (FOLLOWUPS); D-268's event based Google reviews (Google Business Profile notifications; not built). `MEMORY.md` §4
+  has the build list in order.
 - **Owner questions, to ask after the pull requests close:** what happens to customer email at a mailbox's daily cap;
   whether opt-in consent records are kept after an erasure (counsel and owner); the admin mock-ups and whether the
   admin team page moves into Settings; whether D-264's 24 hours covers D-92's emailed link; the deploy plan's decision

@@ -308,8 +308,8 @@ inactive, except `zella_usage_thresholds` and `zella_billing_reconcile` (checked
 
 - **The build list, as of 8 Dec 2026 afternoon (recorded by the docs agent; `docs/admin/handoff/HANDOFF.md` groups it,
   `docs/admin/handoff/FOLLOWUPS.md` has the detail):**
-  1. **The lock sweep (in progress, D-265):** the owner said "start building" on 8 Dec; the coordinator started the
-     branch `claude/lock-sweep`. It adds the `zella_schema_change` lock to the 112 pending files the rehearsal flags,
+  1. **The lock sweep (in progress, D-265):** the owner said "start building" on 8 Dec; the branch `claude/lock-sweep`
+     is being built (not pushed yet: not on the remote, checked 8 Dec). It adds the `zella_schema_change` lock to the 112 pending files the rehearsal flags,
      and is where the `AI-12` lock timeout value gets one standard (FOLLOWUPS).
   2. **Deploy blockers** (before any production deploy of the pending files; the deploy plan of 8 Dec, D-266): the
      Postgres 17 check (card P17, not run); `zella_brand_name_full` against `zella_ai_dates` and `zella_owner_dates`
@@ -329,6 +329,9 @@ inactive, except `zella_usage_thresholds` and `zella_billing_reconcile` (checked
   8. **Small fixes:** `zella_assistant_for_call` (its live-call count joins calls by `external_call_id` alone; add
      `business_id`), the `AI-12` lock timeout standard, D-92's link life under D-264 (owner to confirm), and the
      others listed in FOLLOWUPS.
+  9. **New Google reviews when they arrive** (D-268): Google Business Profile notifications (Pub/Sub `NEW_REVIEW`,
+     `UPDATED_REVIEW`) pushed to Zella Voice. Not built; a new build item. Until then #270's safety poll moves from
+     every 6 hours to every hour (on #270, open), and it stays hourly as a safety net afterwards.
 
 - **The pending migrations don't all apply together (release rehearsal, 5 Dec 2026):** `tests/release_rehearsal/run.sh`
   on origin/main (812766f6) applies 107 of the 125 pending files in deploy order (`docs/admin/deploy-order.txt`), each
@@ -782,9 +785,12 @@ most often needed:
   (`NN-4`). At 13:30 UTC the owner merged #282 (the plan for choosing the AI model per business,
   `docs/admin/BUSINESS_MODEL_CHOICE_PLAN.md`; main `8fdb43cc`), a plan document only, no migration.
 - **8 Dec 2026, owner decisions recorded in the docs pull request on top of #729 (`claude/docs-decisions-8dec`):**
-  D-265 (start building the lock sweep now), D-266 (one dedicated deploy agent plans the deploy: done, a plan only,
-  nothing touched production) and D-267 (Google reviews: only the 200 most recent at first connection, older ones
-  never; new ones every hour; built in #270, open, not live). D-264 (an erasure deletes, at once, every export that
+  D-265 (start building the lock sweep now; `claude/lock-sweep` being built, not pushed yet), D-266 (one dedicated
+  deploy agent plans the deploy: done, a plan only, nothing touched production), D-267 (Google reviews: only the 200
+  most recent at first connection, older ones never; built in #270, open, not live) and D-268 (new Google reviews
+  picked up when they arrive, through Google Business Profile notifications pushed to Zella Voice; not built, a new
+  build item; until then #270's poll moves from every 6 hours to every hour, and the hourly poll stays as a safety
+  net). D-264 (an erasure deletes, at once, every export that
   contains the customer; a download link lasts 24 hours from when it is made; the export is kept 7 days) is decided
   and recorded in #692; #700 builds the deletion. Coordinator calls under existing decisions, not owner decisions:
   under D-232 every late writer to an erased customer refuses or ignores the write (workflow finish, the

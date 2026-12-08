@@ -282,9 +282,10 @@ Not found (no record anywhere).
 | [D-261](#d-261) | 8 Dec 2026 | Decided | Merges made before #728 get the same opt-out carry, through a one-time backfill applied only with the owner's approval | [#728](https://github.com/singhdhruv525-source/Zella-AI/pull/728) (open), `sql/zella_merge_opt_out_backfill.sql` (built, not applied) |
 | [D-262](#d-262) | 8 Dec 2026 | Decided (not started; after the open pull requests close) | Screen work: the admin dashboard settings reviewed first, then the whole build team reviews and redesigns the CRM and dashboard screens | screen work in HANDOFF's build list, mock-ups first (D-227) |
 | [D-263](#d-263) | 8 Dec 2026 | Decided (not built; grace mapping to confirm) | The owner's answers on the admin dashboard settings review: two-owner deletion switch, two-person legal publishing, prices only through the owner's price list, two menus stay, grace only on request, sender identity | admin settings rebuild, after the mock-ups are approved (D-262) |
-| [D-265](#d-265) | 8 Dec 2026 | Decided (being built) | Start building the lock sweep now, before the open pull requests close | branch `claude/lock-sweep` (started by the coordinator 8 Dec 2026; no pull request yet when this was written) |
+| [D-265](#d-265) | 8 Dec 2026 | Decided (being built) | Start building the lock sweep now, before the open pull requests close | branch `claude/lock-sweep`: being built; not pushed yet (not on the remote, checked 8 Dec 2026), no pull request |
 | [D-266](#d-266) | 8 Dec 2026 | Decided (done: a plan only, nothing touched production) | One dedicated deploy agent plans the deploy of every pending file | the deploy plan of 8 Dec 2026 (cards P17, 0, 01 to 13, D1 to D6); not in the repository yet |
-| [D-267](#d-267) | 8 Dec 2026 | Decided (built on an open pull request, not live) | Google reviews: only the 200 most recent are imported at first connection; new ones are picked up every hour | [#270](https://github.com/singhdhruv525-source/Zella-AI/pull/270) (open) |
+| [D-267](#d-267) | 8 Dec 2026 | Decided (built on an open pull request, not live) | Google reviews: only the 200 most recent are imported at first connection | [#270](https://github.com/singhdhruv525-source/Zella-AI/pull/270) (open) |
+| [D-268](#d-268) | 8 Dec 2026 | Decided (not built) | New Google reviews are picked up when they arrive (event based, Google Business Profile notifications); an hourly poll stays as a safety net | not built (new build item); #270's poll moving from 6 hours to 1 hour (open) |
 
 ## Each decision
 
@@ -1364,7 +1365,7 @@ Not decided: whether the admin team page moves into Settings (the owner skipped 
 
 ### D-265
 
-**Start building the lock sweep now.** The owner, on 8 Dec 2026: "start building" the lock sweep. The lock sweep adds the `zella_schema_change` lock to every pending file whose apply or rollback the release rehearsal flags (HANDOFF build list 1; 112 of the 157 pending files on 8 Dec 2026, by the deploy plan's count). It starts now instead of after the open pull requests close, so this one item no longer waits for the "close the open pull requests first" order of the 8 Dec build list (HANDOFF). The coordinator started the branch `claude/lock-sweep`. Changing a pending file this way is allowed because none of them is applied (`DB-7` covers applied files only); each still goes through the whole team and is applied only on its own deploy card (`NN-4`). Being built; not applied. _(8 Dec 2026; Decided (being built); rules: DB-3, DB-7, REL-5, NN-4; branch `claude/lock-sweep`)_
+**Start building the lock sweep now.** The owner, on 8 Dec 2026: "start building" the lock sweep. The lock sweep adds the `zella_schema_change` lock to every pending file whose apply or rollback the release rehearsal flags (HANDOFF build list 1; 112 of the 157 pending files on 8 Dec 2026, by the deploy plan's count). It starts now instead of after the open pull requests close, so this one item no longer waits for the "close the open pull requests first" order of the 8 Dec build list (HANDOFF). The branch `claude/lock-sweep` is being built; not pushed yet (not on the remote, checked 8 Dec 2026). Changing a pending file this way is allowed because none of them is applied (`DB-7` covers applied files only); each still goes through the whole team and is applied only on its own deploy card (`NN-4`). Being built; not applied. _(8 Dec 2026; Decided (being built); rules: DB-3, DB-7, REL-5, NN-4; branch `claude/lock-sweep`)_
 
 ### D-266
 
@@ -1372,7 +1373,11 @@ Not decided: whether the admin team page moves into Settings (the owner skipped 
 
 ### D-267
 
-**Google reviews: the 200 most recent at first connection, then new ones every hour.** The owner, on 8 Dec 2026 (relayed by the coordinator): when a business first connects its Google profile, Zella Voice imports only the 200 most recent reviews, and older ones are never imported. After that, new reviews are picked up every hour. Built in #270 (open, not merged, not live): each fetch starts from the newest reviews and stops at ones already read, with at most 4 pages of 50 (`n8n/src/review-fetch-read.js`, `MAX_PAGES = 4`; `pageSize=50`, newest first, in `n8n/src/review-fetch-plan.js`). The hourly schedule itself is not confirmed in #270's files. Adds to D-87 and D-90. Reviews stay off (`reviews_live`). _(8 Dec 2026; Decided; rules: ARC-8, NN-3; [#270](https://github.com/singhdhruv525-source/Zella-AI/pull/270) (open))_
+**Google reviews: only the 200 most recent at first connection.** The owner, on 8 Dec 2026 (relayed by the coordinator): when a business first connects its Google profile, Zella Voice imports only the 200 most recent reviews, and older ones are never imported. Built in #270 (open, not merged, not live): each fetch starts from the newest reviews and stops at ones already read, with at most 4 pages of 50 (`n8n/src/review-fetch-read.js`, `MAX_PAGES = 4`; `pageSize=50`, newest first, in `n8n/src/review-fetch-plan.js`). How new reviews are picked up after that is D-268. Adds to D-87 and D-90. Reviews stay off (`reviews_live`). _(8 Dec 2026; Decided; rules: ARC-8, NN-3; [#270](https://github.com/singhdhruv525-source/Zella-AI/pull/270) (open))_
+
+### D-268
+
+**New Google reviews are picked up when they arrive.** The owner, on 8 Dec 2026 (relayed by the coordinator): new reviews come in event based. The intended build is Google Business Profile notifications: Google pushes `NEW_REVIEW` and `UPDATED_REVIEW` (through Pub/Sub) to Zella Voice. Not built yet; a new build item. Until it is built, #270's safety poll changes from every 6 hours (what #270 fetches today) to every hour (being changed on #270, open); the hourly poll stays as a safety net after the event based build. Adds to D-267. Reviews stay off (`reviews_live`). _(8 Dec 2026; Decided (not built); rules: ARC-8, NN-3; [#270](https://github.com/singhdhruv525-source/Zella-AI/pull/270) (open, the poll))_
 
 ## Needs a number or conflicts
 
