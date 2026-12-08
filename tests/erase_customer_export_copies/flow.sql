@@ -8,7 +8,7 @@ do $$
 declare
   owner_id constant uuid := gen_random_uuid(); staff_id constant uuid := gen_random_uuid();
   biz uuid; other_biz uuid; target uuid; neighbour uuid; elsewhere uuid;
-  j_ready uuid; j_running uuid; j_old uuid; j_other uuid; j_other_running uuid; o_before jsonb; or_before jsonb; old_before jsonb;
+  j_ready uuid; j_lapsed uuid; j_running uuid; j_old uuid; j_other uuid; j_other_running uuid; o_before jsonb; or_before jsonb; old_before jsonb;
   run_before jsonb; tok uuid;
 begin
   insert into public.businesses (name, industry_id, is_active) select 'Export copies test', id, true from public.industries limit 1 returning id into biz;
@@ -23,6 +23,10 @@ begin
   insert into public.customers (business_id, first_name, phone) values (other_biz, 'OTHERSECRET', '+15555550102') returning id into elsewhere;
   insert into public.business_export_jobs (requested_by, request_reason, business_id, business_name, status, finished_at, expires_at, manifest_path)
     values (owner_id, 'Test export', biz, 'Export copies test', 'ready', now() - interval '1 hour', now() + interval '6 days', 'ready/manifest.json') returning id into j_ready;
+  -- a ready export whose 7 days have just run out: the claim hasn't marked it expired yet, so its files are still stored
+  -- (CodeAnt on #692: it must be ended and audited too, so #700's purge finds it)
+  insert into public.business_export_jobs (requested_by, request_reason, business_id, business_name, status, finished_at, expires_at, manifest_path)
+    values (owner_id, 'Test export', biz, 'Export copies test', 'ready', now() - interval '1 hour', now() - interval '1 minute', 'lapsed/manifest.json') returning id into j_lapsed;
   insert into public.business_export_jobs (requested_by, request_reason, business_id, business_name, status, attempts, claim_token, claimed_at, started_at, progress)
     values (owner_id, 'Test export', biz, 'Export copies test', 'running', 1, gen_random_uuid(), now(), now(), '{"done": ["customers"]}') returning id into j_running;
   insert into public.business_export_tables (job_id, table_name, row_count) values (j_running, 'customers', 2);
@@ -57,6 +61,10 @@ begin
 
   if not exists (select 1 from public.business_export_jobs where id = j_ready and status = 'expired' and expires_at <= now()) then
     raise exception 'TEST_FAIL: a ready export that holds the customer can still issue download links';
+  end if;
+  if not exists (select 1 from public.business_export_jobs where id = j_lapsed and status = 'expired' and expires_at <= now())
+     or (select count(*) from public.audit_logs where business_id = biz and action = 'export.ended_for_erasure' and entity_id = j_lapsed) <> 1 then
+    raise exception 'TEST_FAIL: a ready export past its download window was not ended and audited: %', (select status from public.business_export_jobs where id = j_lapsed);
   end if;
   -- the export being made goes on untouched: same status, claim, progress and copies
   if (select to_jsonb(j) from public.business_export_jobs j where id = j_running) is distinct from run_before
