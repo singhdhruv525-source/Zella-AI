@@ -1596,6 +1596,12 @@ most often needed:
   when it is production's, whole (8 Dec 2026, CodeAnt).
   The test claims its template name whether or not it exists, records and drops the databases a failed build made,
   and fails when it can't drop a database it made (`tests/export_no_model/claim_test.sh`; 8 Dec 2026, CodeAnt nitpick).
+  Its cleanup now uses the shared inline name claim: it drops a database only while it still holds the claim on the
+  name and only when the name has the OID it recorded; a database replaced under the name is kept and fails the run,
+  and a stale template passed in `ZPG_TEMPLATE` is refused, never rebuilt (8 Dec 2026, CodeAnt on #283).
+  Order: apply it before `sql/zella_erase_customer_export_copies.sql` (pull request #692), which changes
+  `zella_export_rows` again and accepts this file's version, while this file accepts only production's; #692's
+  rollback runs before this file's.
   Still open for D-96 (not fixed here): members can read `agent_config_versions.sync_error` (the table) and, through
   `zella_assistant_delivery_status`, `assistant_deliveries.problems`; that text can quote the voice model setting when the
   receptionist can't be served. Closed by `sql/zella_receptionist_problem_privacy.sql` (D-107, pull request #291).

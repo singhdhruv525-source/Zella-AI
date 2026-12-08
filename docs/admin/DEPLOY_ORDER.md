@@ -1900,9 +1900,12 @@ Tests: `tests/dispatch_destination/run.sh`, `tests/tenant_isolation/suite/dispat
 
 `sql/zella_export_no_model.sql` changes only what a whole business export carries: `call_insights.model`,
 `assistant_deliveries.problems` and `agent_config_versions.sync_error` are left out (`zella_export_platform_only`).
-It needs `sql/zella_business_export.sql` (applied) and is independent of every other pending file; it can go before or
-after `sql/zella_business_staff_notes.sql` (that file changes `zella_export_tables()`, this one `zella_export_rows`).
-One approval (`NN-4`):
+It needs `sql/zella_business_export.sql` (applied) and is independent of every other file pending on `main`; it can go
+before or after `sql/zella_business_staff_notes.sql` (that file changes `zella_export_tables()`, this one
+`zella_export_rows`). **It must be applied before `sql/zella_erase_customer_export_copies.sql` (pull request #692, not
+merged yet)**, which changes `zella_export_rows` again: #692 accepts production's version or this file's, while this
+file accepts only production's and refuses #692's (`VERSION_MISMATCH`). For the same reason #692's rollback runs before
+this file's, which refuses #692's version (`ROLLBACK_DRIFT`). One approval (`NN-4`):
 
 1. Before: no export is running or paused with copies (`select count(*) from public.business_export_jobs j where
    j.status = 'running' or (j.status = 'approved' and (j.progress <> '{}' or exists (select 1 from
@@ -1918,5 +1921,5 @@ One approval (`NN-4`):
 3. Rollback if needed: `sql/rollback/zella_export_no_model_rollback.sql` (restores production's exporter from
    `zella_function_archive`, md5 `4adac74824a52691f0c50d87b4109dbb`, only when the archive row is that version whole:
    `ROLLBACK_DRIFT` otherwise, `ROLLBACK_ARCHIVE_MISSING` without it). Like the file, it refuses with `EXPORT_RUNNING`
-   while an export is running or paused with copies. Run it before
+   while an export is running or paused with copies. Run it after #692's rollback, when #692 is applied, and before
    `sql/rollback/zella_business_export_rollback.sql`, which refuses a changed exporter (`ROLLBACK_DRIFT`).

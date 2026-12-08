@@ -5,7 +5,12 @@
 #     drops and makes nothing (it used to see the template as already there, skip the claim, and build from it);
 #   - a build that makes the database and the template and then fails leaves neither behind: run.sh records both by OID
 #     (they are its own: it claimed both names) and drops them on exit (it used to exit before recording them, so its
-#     cleanup kept both).
+#     cleanup kept both);
+#   - a database the run made but could not drop fails the run;
+#   - a database replaced under the run's name before its cleanup is kept and fails the run (CodeAnt on #283, run.sh:75;
+#     it used to be kept with the run still passing), and at the DROP itself the run still holds the claim on the name,
+#     so no run that claims names first can replace it in the window between the OID check and the DROP;
+#   - a stale template passed in ZPG_TEMPLATE is refused before any build and left exactly as it was (as #292).
 # Isolated server only (QA-1). Made-up names, unique to this run; it drops only databases under those names.
 set -uo pipefail
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -69,8 +74,70 @@ exec "$REAL_PSQL" "\$@"
 WRAPEOF
 chmod +x "$WRAP/psql"
 out=$(DB=$DB3 ZPG_TEMPLATE=$TPL3 PATH="$WRAP:$PATH" timeout 900 bash "$REPO/tests/export_no_model/run.sh" 2>&1); rc=$?
-[ $rc != 0 ] && [[ "$out" == *"FAIL cleanup: could not drop $DB3"* ]] && [[ "$out" != *"ALL PASSED"* ]] \
+[ $rc != 0 ] && [[ "$out" == *"FAIL cleanup: $DB3 could not be dropped"* ]] && [[ "$out" != *"ALL PASSED"* ]] \
   && ok "a database the run made but could not drop: the run fails (rc $rc)" || bad "a failed drop (rc $rc): $(echo "$out" | grep -E 'cleanup|passed,|ALL PASSED' | head -3)"
 [ -z "$(dboid "$TPL3")" ] && ok "and the template it made is still dropped" || bad "the template $TPL3 was left behind"
+
+# 4. a database replaced under the run's name before its cleanup checks it (CodeAnt on #283, run.sh:75): the cleanup
+#    finds another OID under the name, keeps that database and fails the run (it used to keep it and still pass). The
+#    wrapper replaces the database just before the run's third lookup of it, its cleanup check (the first two are the
+#    claim's "does it exist" and the OID recorded after the build).
+DB4=zenm_cl_d_$ZSFX; TPL4=zenm_cl_tpld_$ZSFX; DB5=zenm_cl_e_$ZSFX; TPL5=zenm_cl_tple_$ZSFX; DB6=zenm_cl_f_$ZSFX; TPL6=zenm_cl_tplf_$ZSFX
+NAMES4=("$DB4" "$TPL4" "$DB5" "$TPL5" "$DB6" "$TPL6")
+for n in "${NAMES4[@]}"; do zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$n" || exit 1; [ -z "$(dboid "$n")" ] || { echo "REFUSED: $n already exists"; exit 1; }; done
+cleanup4() { local n; for n in "${NAMES4[@]}"; do [ -n "$(dboid "$n")" ] || continue
+  "${PQ[@]}" -c "comment on database \"$n\" is null" -c "alter database \"$n\" is_template false" -c "drop database \"$n\" with (force)" > /dev/null || echo "cleanup: could not drop $n" >&2; done; }
+trap 'cleanup; cleanup3; cleanup4' EXIT
+COUNT=$WRAP/lookups; : > "$COUNT"
+cat > "$WRAP/psql" <<WRAPEOF
+#!/usr/bin/env bash
+if [[ "\$*" == *"select oid from pg_database where datname = '$DB4'"* ]]; then
+  echo x >> "$COUNT"
+  if [ "\$(wc -l < "$COUNT")" = 3 ]; then
+    "$REAL_PSQL" -X -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1 -d postgres -c 'drop database "$DB4" with (force)' -c 'create database "$DB4"' > /dev/null || exit 3
+    "$REAL_PSQL" -X -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -d postgres -c "select oid from pg_database where datname = '$DB4'" > "$WRAP/replaced_oid"
+  fi
+fi
+exec "$REAL_PSQL" "\$@"
+WRAPEOF
+chmod +x "$WRAP/psql"
+out=$(DB=$DB4 ZPG_TEMPLATE=$TPL4 PATH="$WRAP:$PATH" timeout 900 bash "$REPO/tests/export_no_model/run.sh" 2>&1); rc=$?
+ROID=$(cat "$WRAP/replaced_oid" 2> /dev/null)
+[ -n "$ROID" ] && [ $rc != 0 ] && [[ "$out" == *"$DB4 is not the database this run made"* ]] && [[ "$out" != *"ALL PASSED"* ]] \
+  && ok "a database replaced under the run's name: the cleanup keeps it and the run fails (rc $rc)" \
+  || bad "replaced database (replaced '$ROID', rc $rc): $(echo "$out" | grep -E 'cleanup|passed,|ALL PASSED|FAIL' | head -3)"
+[ -n "$ROID" ] && [ "$(dboid "$DB4")" = "$ROID" ] && ok "and the replacement is still there, the same database (OID $ROID)" || bad "the replacement $DB4 is '$(dboid "$DB4")' (was '$ROID')"
+[ -z "$(dboid "$TPL4")" ] && ok "and the template it made is still dropped" || bad "the template $TPL4 was left behind"
+
+# 5. the window between the cleanup's OID check and its DROP: the run still holds its claim on the name when it drops
+#    it, so a run that claims the name before making a database under it (every test harness here, and build_live
+#    through ZELLA_NAME_CLAIMED) cannot replace the database in that window. The wrapper stands in for such a run at the
+#    moment of the DROP: it asks for the claim on the name and replaces the database only if it gets it.
+cat > "$WRAP/psql" <<WRAPEOF
+#!/usr/bin/env bash
+if [[ "\$*" == *'drop database "$DB5" with'* ]]; then
+  got=\$("$REAL_PSQL" -X -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -d postgres -c "select pg_try_advisory_lock(hashtextextended('zella_test_db:' || '$DB5', 0))")
+  echo "\$got" > "$WRAP/window_claim"
+  if [ "\$got" = t ]; then "$REAL_PSQL" -X -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -d postgres -c 'drop database "$DB5" with (force)' -c 'create database "$DB5"' > /dev/null; fi
+fi
+exec "$REAL_PSQL" "\$@"
+WRAPEOF
+chmod +x "$WRAP/psql"
+out=$(DB=$DB5 ZPG_TEMPLATE=$TPL5 PATH="$WRAP:$PATH" timeout 900 bash "$REPO/tests/export_no_model/run.sh" 2>&1); rc=$?
+WC=$(cat "$WRAP/window_claim" 2> /dev/null)
+[ "$WC" = f ] && [ $rc = 0 ] && [[ "$out" == *"ALL PASSED"* ]] && [ -z "$(dboid "$DB5")" ] && [ -z "$(dboid "$TPL5")" ] \
+  && ok "at the DROP the run still holds the claim on its name: no other run can replace it there; the run passes and drops what it made" \
+  || bad "the claim at the DROP is '$WC' (t = not held), rc $rc, left '$(dboid "$DB5")' '$(dboid "$TPL5")': $(echo "$out" | grep -E 'cleanup|passed,|FAIL' | head -3)"
+
+# 6. a template passed in ZPG_TEMPLATE that already exists but is stale (its build fingerprint, the comment
+#    tests/lib/build_live.sh writes, is not the current inputs'): build_live would drop and rebuild it, so run.sh refuses
+#    it before any build and leaves it exactly as it was (CodeAnt nitpick on #285, the same harness)
+rm -f "$WRAP/psql"
+"${PQ[@]}" -c "create database \"$TPL6\"" -c "comment on database \"$TPL6\" is '000000000000'" > /dev/null || { echo "FAIL could not make $TPL6"; exit 1; }
+T6=$(dboid "$TPL6")
+out=$(DB=$DB6 ZPG_TEMPLATE=$TPL6 timeout 900 bash "$REPO/tests/export_no_model/run.sh" 2>&1); rc=$?
+[ $rc != 0 ] && [[ "$out" == *"REFUSED: the template $TPL6 is stale"* ]] && ok "a stale passed-in template: run.sh refuses" || bad "stale template (rc $rc): $(echo "$out" | head -2)"
+[ "$(dboid "$TPL6")" = "$T6" ] && [ "$("${PQ[@]}" -c "select shobj_description(oid, 'pg_database') from pg_database where datname = '$TPL6'")" = 000000000000 ] && [ -z "$(dboid "$DB6")" ] \
+  && ok "and leaves it exactly as it was (same OID, same fingerprint), making nothing" || bad "the template is '$(dboid "$TPL6")' (was $T6), $DB6 is '$(dboid "$DB6")'"
 
 echo "$passes passed, $fails failed"; [ "$fails" = 0 ]
