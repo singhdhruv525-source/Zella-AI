@@ -1,7 +1,7 @@
 -- Exact rollback of sql/zella_support_access_admin_end.sql: zella_support_access_close goes back to the version of
 -- sql/zella_support_access.sql (owners of the business and the opener only), and zella_support_access_list to that
 -- file's version (the 50 newest grants only). Grants, audit rows and closes already made are kept. Refuses
--- (ROLLBACK_DRIFT) a close or list function neither file made; the list's md5 is checked after the restore. Safe to run
+-- (ROLLBACK_DRIFT) a close or list function neither file made; both md5s are checked after the restore. Safe to run
 -- twice.
 begin;
 -- one schema change at a time (docs/admin/DEPLOY_ORDER.md, "One schema change at a time"): read committed, then the
@@ -65,6 +65,9 @@ end $$;
 do $$ begin
   if md5(pg_get_functiondef('public.zella_support_access_list(uuid)'::regprocedure)) <> '0197b510efe95e4da168773ecc62603c' then
     raise exception 'ROLLBACK_DRIFT: zella_support_access_list did not come back exactly';
+  end if;
+  if md5(pg_get_functiondef('public.zella_support_access_close(uuid,text)'::regprocedure)) <> '1f112ec512d282404da599ea39f82bba' then
+    raise exception 'ROLLBACK_DRIFT: zella_support_access_close did not come back exactly';
   end if;
 end $$;
 commit;

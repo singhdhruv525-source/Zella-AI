@@ -135,7 +135,7 @@ Applied in order, each with the md5 guard (the text runs only if its md5 matches
 | owner-provision-business | deployed by the owner with the Supabase CLI (`--use-api`, from main at 25a88b6; verify_jwt off as before) | version 13 → **14**, active; a request with no sign-in gets 401 "Please sign in first" |
 
 What changes for callers now:
-- **Nothing for any existing number.** No Vapi number was changed, and production has 0 numbers registered in Zella.
+- **Nothing for any existing number.** No Vapi number was changed, and production has 0 numbers registered in Zella Voice.
 - voice-rules answers `assistant-request` only for numbers switched to per-call delivery.
 - Tool calls now include order lookup v2, which needs a connected store; 0 stores are connected.
 

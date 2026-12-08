@@ -90,12 +90,14 @@ test("the route table was read from the app's source", () => {
   assert.ok(links.length > 150, `found ${links.length} links`);
 });
 
-// Links with no page to point at yet, waiting for the owner's decision (not a pass): the business app has no Locations
-// page, so the location emails' buttons (finish setting up, resume, choose what happens to a held number) have nowhere
-// real to open. When the owner decides, fix the link and remove it here; the test fails if one is fixed and still listed.
+// Out of this pull request's scope, and not a pass: the six location emails. The business app has no Locations page
+// yet (owner, 6 Dec 2026: the screen team builds one, and these emails then link to it), so their buttons (finish
+// setting up, resume, choose what happens to a held number) still point at the admin path /settings/locations, which is
+// broken. They are listed by name so the gap stays visible; the test fails if one is fixed and still listed, or if any
+// other email gets a broken link.
 const WAITING_FOR_OWNER = { "/settings/locations": ["P1", "P3", "P5", "P7", "P8", "P10"] };
 
-test("every link in every email opens a real page of the app", () => {
+test("every link in every email opens a real page of the app, except the six location emails (no Locations page yet)", () => {
   const bad = new Map();
   for (const [where, path] of links) {
     const why = noPage(path);
@@ -160,4 +162,19 @@ test("the setup journey's documents email (S4) is sent with its business id", ()
   const src = SRC("supabase/functions/owner-provision-business/lifecycle.ts");
   const call = src.slice(src.indexOf('renderEmail("S4"'), src.indexOf("{ strict: true }", src.indexOf('renderEmail("S4"')));
   assert.match(call, /businessId/);
+});
+
+// M14 (support acting as a team member) is not built: nothing sends it (C5, SUP-2). Its "End it now" button opens
+// Settings > Security > Audit history, where #274 adds the control that ends support access. Until that control is on
+// the page, no code may send M14, so no one can follow a button that does not do what it says (CodeAnt review of #272).
+test("M14 is sent by nothing yet, and its button opens Audit history", () => {
+  const r = renderEmail("M14", { ...SAMPLE, appUrl: APP, businessId: BIZ });
+  const href = [...r.html.matchAll(/<a [^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/g)].find((m) => /End it now/.test(m[2]))?.[1];
+  assert.equal(href?.replace(/&amp;/g, "&").slice(APP.length).replace(/[?#].*$/, ""), "/app/settings/security/audit");
+  const senders = [];
+  for (const f of walk(FUNCS)) {
+    if (!/\.(ts|js|mjs)$/.test(f) || f.endsWith("_shared/businessEmails.js") || /_test\.ts$/.test(f)) continue;
+    if (/["'`]M14["'`]/.test(readFileSync(f, "utf8"))) senders.push(f.slice(FUNCS.length));
+  }
+  assert.deepEqual(senders, []);
 });
