@@ -1880,8 +1880,14 @@ applied or deployed.
   exist, and checks the claim session before every build and at cleanup. It drops only what the run made, by OID,
   or by name only while it still holds a claim it took before the name existed. It fails the run on a lost session, a
   failed drop or a failed fingerprint. `build_live.sh` skips its claim check for a name only when the claim session
-  named in `ZELLA_NAME_CLAIM_PID` is seen holding it, so `ZELLA_NAME_CLAIMED` alone is refused: suites with their own
-  claim copy (#278, #257, #292, #687 and others) switch to the library once #740 is on main.
+  named in `ZELLA_NAME_CLAIM_PID` is seen alive and holding it in `pg_locks`, so `ZELLA_NAME_CLAIMED` alone is refused.
+  Also: `build_live.sh` writes each claimed database's OID to the run's record (`ZELLA_NAME_CLAIM_OIDS`) as soon as it
+  makes it, so a build that stops part way leaves nothing behind; a template passed in that already exists is never
+  rebuilt (a stale one is refused, by the library and by `build_live.sh` through `ZELLA_NAME_KEEP_TEMPLATE`); a drop
+  counts only when a lookup that succeeded finds the name gone; and the library never expands the coprocess variables
+  Bash unsets when the claim psql exits, so `set -u` can't abort the cleanup (#686). Tests:
+  `tests/lib/name_claim_test.sh`. Suites with their own claim copy (#278, #257, #292, #687 and others) switch to the
+  library once #740 is on main.
 
 ## 7. Where to look
 
