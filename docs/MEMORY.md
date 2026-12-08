@@ -628,7 +628,11 @@ most often needed:
   only, not decided: a general "already running, continue or cancel?" pop-up (needs a mock-up first); staff work only
   on items assigned to them personally (D-231); late details for an erased customer are thrown away (D-232); the
   port-out PIN is never kept readable and the owner hands it to the new carrier, and number move consent counts only
-  after the stop (D-233, D-234, both applied unless the owner objects).
+  after the stop (D-233, D-234, both applied unless the owner objects). D-234 is built in place in
+  `sql/zella_business_number_moves.sql` (merged, not applied; #273, 8 Dec 2026): consent recorded for the stop's own
+  minute is now refused too, since the admin form records minutes and it may predate the stop; and after a stop a
+  consent time ahead of now is refused (`CONSENT_IN_FUTURE`, backend review of #273, 8 Dec 2026), so an admin can't
+  type "the next minute" right after a stop.
 - **6 to 7 Dec 2026, D-235 to D-255 (`docs/DECISIONS.md`, `docs/ARCHITECTURE.md` §23.1h, `docs/PRODUCT.md` §20):**
   customers sharing a phone each get their own callback, and an unknown caller's requests combine only on the same
   caller ID or a number staff typed in (D-235, D-236, D-239; #725), with a one-time backfill of old callbacks only on
@@ -806,7 +810,27 @@ most often needed:
   (`google_reply_wait_days`, the owner's number, not a recommendation); the broader "manage your Business Profile"
   permission is accepted, code limited to reading and approved replies (§39); the Google user must be an owner or
   manager of a Google-verified profile. Built in four draft PRs, one at a time: database first
-  (`sql/zella_google_profile_sign_in.sql`).
+  (`sql/zella_google_profile_sign_in.sql`). The 7 days run from the later of the disconnect and the reply's approval
+  (CodeAnt on #267, 8 Dec 2026): a reply approved during a long disconnect waits its own 7 days, never failed at the
+  next daily run; replies approved before the disconnect keep the owner's 7 days from the disconnect exactly. Flag to
+  the owner if the literal "7 days after the disconnect" was meant for every reply.
+- **Lesson (CodeAnt on #267, 8 Dec 2026):** a rollback that checks a live switch or "nobody used it" must lock what it
+  read to commit (the switch's row `for update`, the table in share row exclusive mode) before deciding; a lock some
+  other step happens to take (here `alter table oauth_states`) is not a fence. A notification swallowed after its audit
+  row is written is lost: record whether it went (`owner_told`), and let a re-run retry only the ones that did not.
+- **Google reviews picked up when they arrive (owner decision relayed 8 Dec 2026):** event based, through Google's
+  Business Profile notifications (NEW_REVIEW, UPDATED_REVIEW pushed to Zella Voice). **Decided, not built**: it needs
+  Google Cloud set up and is its own build, not #270. Until then, and as the safety net afterwards, the hourly poll
+  (`zella_review_ingest_for` sets the next fetch an hour on; built on open PRs #267 and #270, off) picks them up;
+  `zella_review_fetch_now` (server only) is ready for the push handler, which must find the business from the verified
+  link's unique `(provider, location_id)`, never from anything in the notification's payload (tenant review of #270). A regular fetch that fills its 4 pages before it
+  meets what was read carries on at once from where it stopped; a review Google lists late with an older update time can
+  still be missed (accepted), and with Google's offset-style page tokens a review deleted in the part already read during
+  a sweep can shift one unread review past the token (read when next updated). A page token Google refuses twice before a
+  sweep completes counts as a failed fetch, and only a completed sweep resets the failure count, so a refused resume
+  under a backlog that never completes still reaches the 5-failure stop and the owners are told. Before posting, the review is read again on Google and one with a reply is
+  not posted; a reply the owner makes in the few seconds before our post can still be posted over (Google has no
+  conditional post).
 - **Migration order (owner, 4 Dec 2026):** billing migrations stack as sign-up payment (`zella_stripe_owner_pay`)
   first, then the rollover cap, the 90-day packs and the onboarding 90-day packs (#230); PR #233 implements it. Billing
   email chain: the email fixes first, then the sign-up payment file on top; `zella_money_dates` goes last and waits for
@@ -878,7 +902,15 @@ most often needed:
 - **D-89, reusing a released phone number (owner, 4 Dec 2026):** a phone number that was released can be given to a
   different business only with a Zella Voice owner's approval, through the approved number move (an owner's approval
   plus the 24 hour hold). Giving it back to the same business needs no approval. Recorded in `docs/ARCHITECTURE.md`
-  (D-89, §23.1f).
+  (D-89, §23.1f). Built in `sql/zella_released_number_moves.sql` (built, not applied): assign it back to the business
+  it left, then move it. It covers numbers released after it is applied; a number released before then has no record
+  of its business, so the database can't enforce this for it (see DEPLOY_ORDER, Released numbers). Its voice provider
+  phone ID is recorded and refused for other businesses the same way (calls are routed by it alone; tenant review, 8
+  Dec 2026). A number removed together with its whole business is not recorded and is free at once (by design; the
+  owner is asked whether to change it).
+  On 8 Dec 2026 #266 was folded into #263 (`claude/phone-routing-identity`): #263's update-only guard left the
+  delete-and-insert path open (CodeAnt Critical), which #266's release record and insert guard close, so both ship as
+  one pull request. A released voice line ID now has its own refusal, `PHONE_ID_RELEASED_ELSEWHERE`.
 - **D-90, Google profile sign-in details (owner, 4 Dec 2026):** only the business owner connects Google. The person
   signing in must be an owner or manager of the Google Business Profile, and the profile must be verified by Google.
   One Google profile per business for now, one per location when Locations ships. On disconnect, approved but
@@ -913,6 +945,45 @@ most often needed:
   columns and, for calls, the recording link and sensitive-industry transcripts and summaries). The two n8n fallback
   model values (`n8n/src/knowledge-draft-plan.js`, `n8n/src/review-draft-plan.js`) were removed by #717, and the
   database fallbacks by `sql/zella_model_defaults.sql` (G-4).
+- **#169 rebuild, D-112 to D-117 (owner, 5 Dec 2026; `docs/admin/PR169_REBUILD_PLAN.md`):** #169 is rebuilt on `main` as
+  small pull requests and then closed by the owner. **D-112:** no read only stage; a failed plan payment stops every
+  automation and the AI receptionist at once (D-63 stands); the business can still sign in, and the app and CRM show a
+  clear alert and notification that its calls are not being handled and that it should pay, with a way to pay. While
+  unpaid it can look at its data and pay, and can't add or change anything until it has paid (built as R12).
+  **D-113:** `auth_invite_emails_live` is a normal live switch (two people on, one off), covers every invitation email
+  (staff and owner), is added switched off; switching it on right after the apply is a separate owner approval.
+  **D-114:** a release request expires on its own only while `number_orders_enabled` is off. **D-115:** admin role
+  changes cover admin, manager, staff and viewer only; owner changes wait for ownership transfer (G4); superseded
+  for the admin path by D-173 (up to Manager only), with D-181 and D-183 (never an existing Admin). **D-116:** the
+  admin plan change is rebuilt too (R11), to the 4 Dec catalog-plan decision, coordinated with #227. **D-117:**
+  overlapping closed periods are refused by one shared database rule; D-163 removed the admin page, so it applies in
+  the business app only (D-157 sets the cases); closed days (R9) are built last.
+- **Failed payment stop, D-123 to D-125 and D-76 (owner, 5 Dec 2026; R12):** a past_due plan subscription counts as
+  stopped at once through one database check (call gate, automation claims, write guard) (D-123); callers are
+  forwarded to the business's own number (D-76 decided); members' writes to every business data table are refused,
+  while opt-outs and consent, paying and billing, sign-in, two-step setup and the person's own profile stay allowed
+  (D-124); all of it behind the live switch `payment_stop_live`, off by default, recording a dry run only while off,
+  turned on with the two-owner approval (D-125). **D-126:** a fallback (forwarding) number is mandatory when a
+  business is created, so a stopped business always has one; no new caller-facing behavior for a missing number; if it
+  is missing anyway, the call gate keeps ending the call politely and raises a platform alert (R12c). **D-131:** the
+  database enforces the fallback number: a live business always has a valid one, replaced but never cleared, creation
+  refuses a business without one; checked on write (no constraint that would fail on existing businesses), with a
+  read-only query in DEPLOY_ORDER listing businesses missing one before the apply (own pull request after R12c).
+  Refined by D-228 (6 Dec 2026): a draft owner invitation during setup is allowed without one; sending the owner
+  invitation, any owner invitation on a live business, and going live are refused without a valid fallback number.
+  **D-132:** while stopped, marking notifications read, support tickets, data requests, exports and cancel or delete
+  requests stay allowed; invitations are refused; removing or deactivating a member stays allowed (R12b).
+  Added to the plan on 8 Dec 2026 (CodeAnt on #296): the one check honors D-154's goodwill grace period once its grant
+  is built (its own pull request; a grant in force is not stopped, an expired one still unpaid is stopped at once);
+  `payment_stop_live` is not turned on while any live business lacks a verified fallback number (D-131's list empty in
+  production, or the owner accepts named exceptions in writing); on screens that write, only the refused actions are
+  disabled and every action R12b allows stays usable. Corrected on 8 Dec 2026 (CodeAnt nitpick on #296), checked
+  against the SQL: production has no immediate stop. A failed charge sets `past_due` and calls are still answered; the
+  sweep marks `paused_nonpayment` after 5 days by default, only while `payments_live` is on; the call gate stops a
+  paused business's calls only while `usage_enforcement.calls` is on (plan item 10 and section 5).
+- **D-127, returning a released number at the plan limit (owner, 5 Dec 2026):** a number assigned back to the business
+  it left still counts against that business's plan number limit and is refused when the limit is full; an admin
+  pauses another of its numbers or raises the plan first. No exemption is built.
 - **D-128, phone messages from callers not recognized by caller ID (owner, 5 Dec 2026):** linked to an existing
   customer only with that customer's number and at least one more matching detail, checked by the database; the caller
   says them and the AI never reads details out or says which was wrong. Answers the same day: 1a recognized callers
@@ -1032,6 +1103,7 @@ most often needed:
 - **Billing email wording (owner, 4 Dec 2026, merging PR #168):** the detailed wording stays: "we will charge your Visa
   ending 4242 $299.00 on Feb 1, 2027" (card, amount and date; `billingEmails_test.ts`). With auto-debit off
   (send_invoice) A2, A3, B1 and C1 say an invoice is emailed and never promise a card charge (`docs/BILLING_EMAILS.md`).
+- **Calendar events verified first (owner decision D-120, 5 Dec 2026; replaces CodeRabbit PR #251):** before Calendar Sync updates or deletes a Google or Outlook event, it reads the event back from the business's own connected calendar and checks it is the same event with Zella Voice's marker for that booking. If it can't be verified, nothing changes and the item fails visibly (`calendar_event_not_verified`); an event already gone finishes a delete and refuses an update. The change or delete is then sent with `If-Match` and the version verified, so an event changed after the check is refused by the provider (412) and tried again, never overwritten; an event the reconciliation lookup finds is patched inside the connected calendar too, with `If-Match` at the version the lookup read (a create carries no precondition) (CodeAnt on #605). Built in `n8n/src/calendar-sync-verify.js` (built, not deployed; the live workflow is not changed).
 - **Record suggestion stays in its business (tenant isolation finding F-03, Sev1; owner, 5 Dec 2026, D-169):** a member could point a booking's suggested record at another business's record and read its title in the "needs a record" list. Once `sql/zella_record_suggestion_tenant.sql` is applied (built, not applied; production is still open to F-03 until then), only the database sets the suggestion; a column revoke could not do it because signed in users hold table wide UPDATE and INSERT on `appointments`. The three business suite starts here: `tests/tenant_isolation/suite.sh`, one `suite/<group>_test.sql` per fix group, each naming its migrations in an `-- applies:` header line.
 - **Calendar link guard (owner, 4 Dec 2026; replaces CodeRabbit PR #210):** a database check, not column by column permissions, so the Locations work's `appointments.location_id` keeps working: members can't set an appointment's calendar event id or change its id or business. The live calendar workflow is not changed in this work. Built in `sql/zella_calendar_link_guard.sql` (built, not applied).
 - **No old emails at switch-on (owner, 4 Dec 2026, option A "Don't send old ones"):** when `email_live` is turned on,
@@ -1849,6 +1921,10 @@ applied or deployed.
   merging.
 - **Production's text sort order differs from the test database.** Use `collate "C"` when comparing ordered lists or
   hashes between them.
+- **An empty read through row security is not "none" (CodeAnt on #276).** The Texting registration card read
+  `business_phone_numbers` itself and said "no active number" when row security (`zella_mfa_required`) had hidden the
+  rows. When the screen states a fact from a read, ask a members' server function that answers it, and show
+  "couldn't check" when the answer can't be read.
 
 - **A business could not be deleted at all before zella_draft_delete.sql.** The privileged audit trigger wrote a row
   pointing at the business being deleted, which failed the audit foreign key. Test any delete path on a business
@@ -1858,6 +1934,36 @@ applied or deployed.
   change a business's languages, the docs said owners could, and the app was built that way, against the owner's rule. An audit of
   the whole chat found more rules missing (`docs/OWNER_DECISIONS_AUDIT.md`). Write every decision into the docs when it
   is made (`AGT-9`).
+- **An empty answer is not "no such database" (8 Dec 2026, CodeAnt on #740).** A test read a failed `psql` lookup's
+  empty output as "the database doesn't exist", and `build_live.sh` then dropped and rebuilt a database that did. Check
+  psql's exit status on every lookup a drop depends on, and refuse when it failed. A test that claims its database names
+  (a session advisory lock on `zella_test_db:<name>`) passes them to `build_live.sh` in `ZELLA_NAME_CLAIMED`; any other
+  `build_live.sh` run refuses a claimed name.
+- **One claim library, not a copy per suite (8 Dec 2026, #740).** Every pull request carried its own copy of the name
+  claim, and CodeAnt kept finding edge cases in each: a template seen as existing and not claimed; a claim session
+  that died while its run went on; a template left behind by a build that failed after making it. A suite now uses
+  `tests/lib/name_claim.sh` (`zclaim_init`, `zclaim_build` or `zclaim_check` plus `zclaim_record`, `zclaim_fail`; the
+  usage is at its top). It runs the isolation check before any connection, claims both names whether or not they
+  exist, and checks the claim session before every build and at cleanup. It drops only what the run made, by OID,
+  or by name only while it still holds a claim it took before the name existed. It fails the run on a lost session, a
+  failed drop or a failed fingerprint. `build_live.sh` skips its claim check for a name only when the claim session
+  named in `ZELLA_NAME_CLAIM_PID` and `ZELLA_NAME_CLAIM_APP` (its process ID and its run-unique application_name, so
+  a reused process ID never passes) is seen alive and holding it in `pg_locks`, so `ZELLA_NAME_CLAIMED` alone is
+  refused. Any other `build_live.sh` naming a claimed name, the template included, is refused at once; before #740 a
+  build naming another build's template waited on its lock file instead.
+  Also: `build_live.sh` writes each claimed database's OID to the run's record (`ZELLA_NAME_CLAIM_OIDS`) as soon as it
+  makes it, so a build that stops part way leaves nothing behind; `zclaim_record` records only while the claim session
+  is seen holding both names before and after its lookup; a template passed in that already exists is never rebuilt (a
+  stale one is refused, by the library and by `build_live.sh` through `ZELLA_NAME_KEEP_TEMPLATE`). A drop is one step
+  with its checks (#681's pattern): in one transaction the name's claim is taken (or seen held by the run's own live
+  claim session), the database renamed to a tombstone name and its OID checked; a database another run has claimed
+  since (even with this run's OID: a template that run is using) or made again under the name is kept and the run
+  fails; only the tombstone is dropped, and the drop counts only when a lookup that succeeded finds that OID gone.
+  The library never expands the coprocess variables Bash unsets when the claim psql exits, so `set -u` can't abort the
+  cleanup (#686). Tests: `tests/lib/name_claim_test.sh`. On main, `tests/phone_routing_identity`,
+  `tests/released_number_moves` and `tests/business_number_moves` use the library (their own claim copies set
+  `ZELLA_NAME_CLAIMED` without a claim session, which `build_live.sh` now refuses). Open pull requests with their own
+  claim copy switch to the library once #740 is on main (the list is in #740's description).
 
 ## 7. Where to look
 

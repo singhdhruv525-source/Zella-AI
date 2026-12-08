@@ -1006,6 +1006,48 @@ first. R12a's keeps `payment_stop_events` when it has rows.
 3. Rollback of this file: `sql/rollback/zella_rollback_approvals_rollback.sql`. It refuses while a guarded file, or any part
    of one, is still installed (roll those back first, each with an owner's approval).
 
+## Phone routing identity (CodeRabbit finding, PR #243; 4 Dec 2026)
+
+Each step needs the owner's approval (`NN-4`).
+
+1. Apply `sql/zella_phone_routing_identity.sql` at read committed. Verify:
+   `select tgname from pg_trigger where tgname = 'zella_phone_routing_identity_guard';` returns one row.
+2. Deploy `owner-provision-business` (its `number_assign` refuses the same edits first, in plain words). Before this
+   step the deployed function still works; an edit the database refuses comes back as an error without the plain words.
+3. Rollback if needed: deploy the previous `owner-provision-business`, then run
+   `sql/rollback/zella_phone_routing_identity_rollback.sql` through `sql/rollback/run.sh`. Roll back
+   `sql/zella_released_number_moves.sql` (#266) first: this rollback refuses (`ROLLBACK_DRIFT`) while any of its triggers
+   or functions is installed.
+
+## Released numbers (owner decision D-89, 4 Dec 2026)
+
+`sql/zella_released_number_moves.sql` needs `sql/zella_phone_routing_identity.sql` applied first (it stops with
+VERSION_MISMATCH otherwise). Apply it at read committed, then deploy `owner-provision-business` (it answers the
+refusal with a plain 409). Each step needs the owner's approval (`NN-4`).
+
+- Verify: `select tgname from pg_trigger where tgname like 'zella_released_number_%';` returns three rows (the
+  release record, the TRUNCATE record and the assignment guard).
+- A released number then goes to a different business only through a number move: assign it back to the business it
+  left, then prepare the move. If that business is at its plan's number limit, assigning it back is refused: pause
+  another of its numbers or raise its plan first (D-127). `sql/zella_number_moves.sql` (built, not applied) must be applied for that path; until
+  it is, a released number can only go back to the business it left.
+- The voice provider phone ID of a released number is recorded too and is refused for any other business, on a new
+  number or as the first voice link of an existing one: calls are routed by that ID alone. That refusal has its own code,
+  `PHONE_ID_RELEASED_ELSEWHERE`, and its own words on the admin page ("This voice line ID belongs to a number another
+  business released..."), since the number on that row may never have been released.
+- Known behavior, by design: a number removed together with its whole business is not recorded, so it is free at once,
+  and whoever is given it next receives the removed business's callers. The owner decides whether that should change.
+- Numbers released before the apply are not recorded (the release audit rows don't reliably say which business a
+  number left), so the database can't stop one of them going straight to another business. The owner decides how
+  those are handled.
+- Rollback: deploy the previous `owner-provision-business`, then run
+  `sql/rollback/zella_released_number_moves_rollback.sql` through `sql/rollback/run.sh`, before rolling back the
+  routing identity file (whose rollback refuses while this file's triggers or functions remain). It refuses
+  (`ROLLBACK_DRIFT`) while `sql/zella_admin_number_assign.sql` (#607) has a trigger or function installed, so roll that
+  back first. It removes the triggers
+  and functions only: `released_phone_numbers` and `released_phone_ids` stay with every record (DB-4, declared
+  `keeps:` in `docs/admin/deploy-order.txt`), still server only, and are used again if the file is applied again.
+
 ## Owner invitation acceptance (CodeRabbit finding, PR #218; 4 Dec 2026)
 
 `sql/zella_owner_invitation_acceptance.sql` replaces one function, `zella_accept_my_invitations()`. It needs nothing
@@ -1232,6 +1274,28 @@ with it. Each step needs the owner's approval on its own, with a backup before a
 4. Rollback if needed: `sql/rollback/run.sh sql/rollback/zella_brand_name_full_rollback.sql ...` (refuses if a function
    changed since; restores every archived body exactly and removes the archive rows).
 
+
+## Texting registration: "Send it again" (owner decision D-93, 4 Dec 2026)
+
+`sql/zella_texting_registration_send_again.sql` lets an owner or admin ask Zella Voice to send the business's texting
+registration again after the carriers ask for a change (M10 "Fix the registration"). The team resubmits by hand; no
+provider is called. Each step needs the owner's approval (`NN-4`):
+
+1. Needs `sql/zella_texting_registration.sql` applied first.
+2. Apply `sql/zella_texting_registration_send_again.sql` (read committed; it takes the schema change lock). Verify:
+   `select count(*) from public.texting_registrations where fix_requested_at is not null;` is 0.
+3. Deploy the web app (the Texting registration card on Messaging setup). It reads only the columns it shows: from step 2
+   members can't read the request's note or who asked (owners and admins read them through
+   `zella_texting_registration_fix_request`), and the card asks `zella_texting_customer_state` whether the business
+   has an active number and texting is switched on, so the web app goes after the file.
+4. Rollback if needed: the web app first, then `sql/rollback/zella_texting_registration_send_again_rollback.sql`
+   (exact, the table's grants included: the file keeps its raw ACL in `zella_migration_values` and the rollback gives
+   every role back what it held, in order; refused once a business has asked: roll forward).
+5. Operations: a `texting_registration_send_again` alert means a business asked. Check its details, resubmit by hand in
+   the carrier provider's dashboard (a live step the owner approves), then record `submitted` with the audited admin
+   function.
+
+It sets a 5 second lock timeout for its table lock (AI-12): if the table is busy it refuses, and is run again.
 ## Refused cross-business requests are recorded (tenant isolation finding F-13, group REC; 5 Dec 2026)
 
 `sql/zella_tenant_mismatch_log.sql` is built, not applied. It adds new objects only: the append only table
@@ -1494,11 +1558,13 @@ the owner's approval (`NN-4`):
    `15bad7b4802312397485e53d1ae23b36`, the old version archived). Applied after this file, the M8 file refuses.
 2. Apply `sql/zella_business_number_moves.sql` (read committed; it takes the schema change lock). Verify:
    `select md5(pg_get_functiondef('public.zella_number_move_prepare(uuid,uuid,uuid,text,timestamp with time zone,text)'::regprocedure));`
-   is `9f0f4947233cd6f0a726b47f093e3455`, and `select count(*) from public.number_moves where stopped_at is not null;` is 0.
+   is `4d7f021fdbd1f47066300e8941098dfb`, and `select count(*) from public.number_moves where stopped_at is not null;` is 0.
 3. Deploy `owner-provision-business` (the admin's words for `CONSENT_BEFORE_STOP`) and the web app (the move card on
    Phone numbers).
 4. Rollback if needed: the web app and the function first, then `sql/rollback/zella_business_number_moves_rollback.sql`
-   (exact; refused once a business has stopped a move: roll forward; it puts M8's trigger function back as archived).
+   (exact; refused once a business has stopped a move: roll forward; it puts M8's trigger function back as archived,
+   only when the archive row is the pair this file made, whole: its stored md5 and the md5 of its text both
+   `b44d9626b5121b205e43232d6f5b4a0a`; otherwise `ROLLBACK_DRIFT`, or `ROLLBACK_ARCHIVE_MISSING` without the row).
    Roll this file back before `sql/zella_number_moves.sql` and before `sql/zella_email_number_moves.sql`.
 
 ## Voice model list from settings (owner order, 5 Dec 2026; `REL-11`, `AI-19`)
@@ -1863,12 +1929,20 @@ turned on only by the owner, one business first. Each step needs the owner's app
    whose typed-in location another business also typed in, approved Google replies not yet posted (they wait and are
    marked "not posted" after 7 days unless the owner links the same profile), and whether `reviews_live` is on (it
    must be off). Also confirm read only that the ten functions the file changes have the md5s in its header.
-2. Apply `sql/zella_google_profile_sign_in.sql` (read committed; it takes the schema change lock). Verify:
+2. Apply `sql/zella_google_profile_sign_in.sql` in its place in `docs/admin/deploy-order.txt`: only after
+   `sql/zella_business_email_mailbox.sql`, `sql/zella_business_clock.sql` and #682's `sql/zella_payment_stop_sends.sql`
+   are applied (steps 5 and 6 say why; their version guards accept only the versions from before this file). Read
+   committed; it takes the schema change lock. Verify:
    `select count(*) from public.zella_function_archive where migration = 'zella_google_profile_sign_in';` is 10, and
    `select count(*) from public.review_sources where verification = 'google_sign_in';` is 0.
    Until the Reviews page update ships, the old "enter the two numbers" form answers with an error and saves nothing.
+   The old Review Replies workflow's `zella_review_ingest` then records nothing (`claim_required`); the n8n pull request
+   switches it to `zella_review_ingest_for`, which names the fetch claim. `reviews_live` is off, so nothing is fetched meanwhile.
 3. Rollback if needed: `sql/rollback/zella_google_profile_sign_in_rollback.sql` (refuses while `reviews_live` is on or
-   if a function changed since; keeps connections and links once anyone connected).
+   if a function changed since; keeps connections and links once anyone connected). It locks the `reviews_live` row and
+   the connections table first, so neither can change under it: turning `reviews_live` on, or a sign-in saving its
+   connection, waits for it (CodeAnt on #267). An owner alert for an old link that failed at the apply is sent again by
+   a re-run of the file (its audit row says `owner_told`).
 4. Edge function `google-profile` (PR 2), after step 2. Owner-only live steps first, never done by an agent (`NN-3`):
    the Google Cloud OAuth client for this feature (its own client), with the exact redirect URI
    `<project>/functions/v1/google-profile` for each environment; the Business Profile APIs enabled and Google's API
@@ -1877,10 +1951,16 @@ turned on only by the owner, one business first. Each step needs the owner's app
    it also uses the existing `ZELLA_LINK_SECRET` and `ZELLA_APP_URL`). Deploy only `google-profile`. Without the client
    it answers `provider_not_configured` and starts nothing. It only signs in and lists the owner's own profiles; it
    never reads reviews or posts replies.
-5. `sql/zella_business_email_mailbox.sql` (built, not applied) also edits `zella_oauth_state_issue`. This file accepts
-   either order's version; the mailbox file accepts only production's, so if this file goes first, the mailbox file's
-   guard needs this file's version (`7e97f7aa…`) and its provider list needs `google_profile` before it is applied.
-5. In `docs/admin/deploy-order.txt` this file comes after `sql/zella_business_email_mailbox.sql` and
-   `sql/zella_business_clock.sql`. The business clock replaces `zella_run_schedule_group`; this file accepts that version
-   too (`d8d204d6…`, which becomes `4e1f925f…`) as well as production's (`da0cd704…` to `76930df8…`), and the rollback
-   restores whichever it found, each only from its paired original.
+5. `sql/zella_business_email_mailbox.sql` (built, not applied) also edits `zella_oauth_state_issue`. Its version guard
+   accepts only production's version (`26d8f971…`), so it is applied before this file: applied after, it would stop
+   with `VERSION_MISMATCH` on this file's version (`7e97f7aa…`). This file accepts both production's version and the
+   mailbox file's (`3c293bb1…`, which becomes `9383a831…`).
+6. In `docs/admin/deploy-order.txt` this file comes after `sql/zella_business_email_mailbox.sql` and
+   `sql/zella_business_clock.sql`, for the same reason. The business clock replaces `zella_run_schedule_group`, and its
+   guard accepts only production's version (`da0cd704…`) or its own (`d8d204d6…`), never this file's (`76930df8…`).
+   This file accepts both production's version and the clock's (`d8d204d6…`, which becomes `4e1f925f…`), and the
+   rollback restores whichever it found, each only from its paired original. `sql/zella_payment_stop_sends.sql` (#682) changes
+   `zella_review_claim_posts` too and accepts only production's version, so it goes before this file, as in the order;
+   this file accepts its version (`cf902679…`, which becomes `5e45ee97…`, keeping #682's payment stop and this file's
+   claim token and verified link), and the rollback restores it exactly. Tested by `tests/google_profile/run.sh`, which
+   makes #682's change on its copy first (`tests/google_profile/sends_682_claim_posts.sql`).
