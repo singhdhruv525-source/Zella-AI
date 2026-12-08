@@ -79,6 +79,12 @@
 -- before the plan gate; in zella_claim_callbacks it sends a due callback to a person after the business and do not
 -- contact checks and before the window; in zella_claim_followup_calls it skips a due call before the consent check.
 -- The rollback puts live switches' version of the three back (md5 checked). Tests: tests/messaging_safety_order/run.sh.
+-- On top of #727 and #725 (owner decision D-258, 7 Dec 2026; both go first): zella_prepare_sms may be #727's with live
+-- switches' check (4724dbb5) and zella_create_callback #725's (da0bf254). This file then makes its own change on them by
+-- exact edits, archives the version it found, and checks the result: 57a87a76 and 3a3e563f, exactly what #727 and #725
+-- make of this file's own versions, so the stop line and the callback key stay. #727's version on production's
+-- (a5e0c67e, live switches not applied) is refused ("apply sql/zella_live_switches.sql first"). The rollback puts the
+-- archived version back (md5 checked against its pair). Tests: tests/contact_window/after_stop_line.sh.
 -- Verify: select public.zella_contact_window('service', <business>, <customer>, now());
 -- Needs the owner's approval before it is applied to production (NN-4). Rollback:
 -- sql/rollback/zella_contact_window_rollback.sql. Tests: tests/contact_window/run.sh.
@@ -188,6 +194,16 @@ declare s text;
     "public.zella_contact_window(text,uuid,uuid,timestamp with time zone,uuid,time without time zone,time without time zone)": "4f90f61f7b64b1423e7500e6cf5a68ec",
     "public.zella_contact_no_time(uuid,uuid,uuid,text)": "67a6b77a3f5aef1dc5432597d89016d9"
 }';
+  -- owner decision D-258 (7 Dec 2026): #727 (sql/zella_sms_stop_line.sql) and #725 (sql/zella_callback_customer.sql) come
+  -- first, so two functions may also be their version; each becomes exactly what that file makes of this file's own
+  -- version (exact pairs, found then result; the edits are below, the result is checked). zella_create_callback may also
+  -- be #235's (sql/zella_tool_policy_shared.sql) with #725, 9285ad0b: it becomes 8786da22, the same text as #235 applied
+  -- after this file (the specialists' review of #731)
+  rebuilt constant jsonb := '{
+    "public.zella_prepare_sms(uuid,uuid,text,jsonb,text)": ["4724dbb5adca331d7074fdfdd2b59f17", "57a87a76d551898afe5d6c8c6ade47e0"],
+    "public.zella_create_callback(uuid,text,text,text,text,timestamp with time zone,uuid,uuid,uuid,text,text)": ["da0bf254779526bd621399be81e823ed", "3a3e563f928e427288c628068d48d32d",
+                                                                                                                "9285ad0b3f7c8b23739b5e597fdc54fc", "8786da222d317e0da57ee11fd81ede69"]
+}';
   -- production's versions of the three functions sql/zella_live_switches.sql changes first (messaging safety order)
   production constant jsonb := '{
     "public.zella_prepare_sms(uuid,uuid,text,jsonb,text)": "8d7704f5f3400e7242fe00caede48b90",
@@ -212,15 +228,83 @@ begin
   if not (md5(pg_get_functiondef('public.zella_reminder_plan(timestamptz,timestamptz,numeric[],text,text)'::regprocedure)) in ('e0eec9bdb4461fac32b7ddc8772fa966', 'a9697681c08869ea6cca517d1fbb4ba0')) then
     raise exception 'VERSION_MISMATCH: zella_reminder_plan is not the version this file was written against';
   end if;
+  -- to_regprocedure, not a cast: a missing zella_prepare_sms reaches the loop below and its VERSION_MISMATCH, never
+  -- Postgres's own error (CodeAnt nitpick on #731)
+  if md5(pg_get_functiondef(to_regprocedure('public.zella_prepare_sms(uuid,uuid,text,jsonb,text)'))) = 'a5e0c67e3eb9bcaa1ad88f13380860f0' then
+    raise exception 'VERSION_MISMATCH: zella_prepare_sms is #727''s on production''s version (apply sql/zella_live_switches.sql first)';
+  end if;
   for s in select jsonb_object_keys(replaced) loop
     if to_regprocedure(s) is null then raise exception 'VERSION_MISMATCH: % is missing', s; end if;
-    if not (md5(pg_get_functiondef(to_regprocedure(s))) in (replaced -> s ->> 0, replaced -> s ->> 1)) then
+    if not (md5(pg_get_functiondef(to_regprocedure(s))) in (replaced -> s ->> 0, replaced -> s ->> 1)
+            or md5(pg_get_functiondef(to_regprocedure(s))) in (select jsonb_array_elements_text(coalesce(rebuilt -> s, '[]'::jsonb)))) then
       raise exception 'VERSION_MISMATCH: % is not the version this file was written against', s;
     end if;
   end loop;
   for s in select jsonb_object_keys(added) loop
     if to_regprocedure(s) is not null and md5(pg_get_functiondef(to_regprocedure(s))) <> added ->> s then
       raise exception 'VERSION_MISMATCH: a different % already exists', s;
+    end if;
+  end loop;
+end $$;
+
+-- owner decision D-258: on #727's zella_prepare_sms (with live switches' check, 4724dbb5) and #725's zella_create_callback
+-- (da0bf254) this file's change is made by exact edits (the same change as its full versions below: the marketing window
+-- in the one, the calling window and the words "Zella Voice" in the other), so the stop line and the callback key stay.
+-- The version found is archived for the rollback; the result is kept aside and put in place after the full versions
+-- below, then checked (57a87a76, 3a3e563f), all in this one transaction. Already this file's: kept as it is.
+create temp table zella_contact_window_keep (sig text primary key, def text not null, want text not null) on commit drop;
+do $$
+declare r record; d text; e jsonb; i integer;
+begin
+  for r in select * from (values
+      ('public.zella_prepare_sms(uuid,uuid,text,jsonb,text)', array['4724dbb5adca331d7074fdfdd2b59f17'], array['57a87a76d551898afe5d6c8c6ade47e0'],
+       jsonb_build_array(
+       jsonb_build_array($o1$  if v_purpose = 'marketing' then
+    v_hour := extract(hour from (now() at time zone coalesce(b.timezone, 'America/New_York')));
+    if v_hour < 8 or v_hour >= 21 then
+      return jsonb_build_object('allowed', false, 'reason', 'quiet_hours', 'live', v_live);
+    end if;
+$o1$::text, $n1$  /* zella_contact_window: marketing goes 09:00-19:00 on the business's clock, the customer's night check on top (COM-3);
+     outside it the text is moved by zella_skip_followup_task, never dropped */
+  if v_purpose = 'marketing' and public.zella_contact_next('marketing', p_business_id, p_customer_id, now()) is null then   /* AA26 */
+    return jsonb_build_object('allowed', false, 'reason', 'no_allowed_time', 'live', v_live);
+  end if;
+  if v_purpose = 'marketing' and public.zella_contact_window('marketing', p_business_id, p_customer_id, now()) > now() then
+    return jsonb_build_object('allowed', false, 'reason', 'outside_contact_hours', 'live', v_live,
+      'retry_at', public.zella_contact_window('marketing', p_business_id, p_customer_id, now()));
+$n1$::text))),
+      -- #725's (da0bf254), or #235's with #725 (9285ad0b): the same edits on either (exact pairs)
+      ('public.zella_create_callback(uuid,text,text,text,text,timestamp with time zone,uuid,uuid,uuid,text,text)', array['da0bf254779526bd621399be81e823ed', '9285ad0b3f7c8b23739b5e597fdc54fc'],
+       array['3a3e563f928e427288c628068d48d32d', '8786da222d317e0da57ee11fd81ede69'],
+       jsonb_build_array(
+       jsonb_build_array($o2$  -- Zella calls back by itself only when the business switched that on.
+$o2$::text, $n2$  -- Zella Voice calls back by itself only when the business switched that on.
+$n2$::text),
+       jsonb_build_array($o3$  v_due := public.zella_next_call_time(coalesce(p_preferred_at, now() + make_interval(mins => v_first)), v_tz);
+$o3$::text, $n3$  v_due := /* zella_contact_window */ public.zella_contact_window('call', p_business_id, v_cust, coalesce(p_preferred_at, now() + make_interval(mins => v_first)));
+$n3$::text)))
+    ) v(sig, found, result, edits) loop
+    d := pg_get_functiondef(r.sig::regprocedure);
+    i := array_position(r.found, md5(d));
+    if md5(d) = any (r.result) then
+      insert into zella_contact_window_keep values (r.sig, d, md5(d));
+    elsif i is not null then
+      -- an archived copy must be exactly the version found: its stored checksum and the checksum of its own text (a copy
+      -- whose text was changed under a matching checksum would be kept, and the rollback would restore it; CodeAnt on #731)
+      if exists (select 1 from public.zella_function_archive a where a.migration = 'zella_contact_window' and a.signature = r.sig
+                   and (a.definition_md5 <> md5(d) or md5(a.definition) <> a.definition_md5)) then
+        raise exception 'VERSION_MISMATCH: zella_function_archive holds another version of % for this file; nothing changed', r.sig;
+      end if;
+      insert into public.zella_function_archive (migration, signature, definition, definition_md5)
+      values ('zella_contact_window', r.sig, d, md5(d)) on conflict (migration, signature) do nothing;
+      for e in select * from jsonb_array_elements(r.edits) loop
+        if (length(d) - length(replace(d, e ->> 0, ''))) / length(e ->> 0) <> 1 then
+          raise exception 'VERSION_MISMATCH: % does not have a part this file changes exactly once', r.sig;
+        end if;
+        d := replace(d, e ->> 0, e ->> 1);
+      end loop;
+      if md5(d) <> r.result[i] then raise exception 'VERSION_MISMATCH: % would not become this file''s version; nothing changed', r.sig; end if;
+      insert into zella_contact_window_keep values (r.sig, d, r.result[i]);
     end if;
   end loop;
 end $$;
@@ -1502,6 +1586,17 @@ declare s text;
 begin
   for s in select unnest(array['public.zella_subject_time_zone(uuid,uuid)', 'public.zella_contact_class(text,text)', 'public.zella_contact_next(text,uuid,uuid,timestamp with time zone,uuid,time without time zone,time without time zone)', 'public.zella_contact_window(text,uuid,uuid,timestamp with time zone,uuid,time without time zone,time without time zone)', 'public.zella_contact_no_time(uuid,uuid,uuid,text)', 'public.zella_reminder_plan(timestamp with time zone,timestamp with time zone,numeric[],text,text)']) loop
     execute format('revoke all on function %s from public, anon, authenticated', s::regprocedure);
+  end loop;
+end $$;
+
+do $$   -- owner decision D-258: the two versions kept aside above go in place of the full versions, checked
+declare r record;
+begin
+  for r in select * from zella_contact_window_keep loop
+    execute r.def;
+    if md5(pg_get_functiondef(r.sig::regprocedure)) <> r.want then
+      raise exception 'VERSION_MISMATCH: % did not become this file''s version; nothing changed', r.sig;
+    end if;
   end loop;
 end $$;
 
