@@ -109,5 +109,7 @@ stop_holder
 [ -n "$o3" ] && ok "a database whose name another run claimed after this run's claim session ended is kept (OID $o3)" || bad "$DB3 was dropped from under the run now holding its name$(tail_of "$out" $rc)"
 [ $rc != 0 ] && [[ "$out" == *"FAIL cleanup: $DB3 is claimed by another run now"* ]] && ok "and the run fails (rc $rc), naming it" \
   || bad "a lost claim must fail the run$(tail_of "$out" $rc)"
+# the template this run made: its claim went with the session, and no other run took it, so it is still dropped
+[ -z "$t3" ] && ok "and the template the run made is still dropped (OID checked in the same step)" || bad "the template $TPL3 was left behind (OID $t3)$(tail_of "$out" $rc)"
 
 echo "$passes passed, $fails failed"; [ "$fails" = 0 ]

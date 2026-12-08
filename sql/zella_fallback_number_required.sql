@@ -33,6 +33,8 @@
 -- business is created in setup and then switched to live, which is checked (CodeAnt on #681).
 --   zella_fallback_number(business, value)   the business's valid fallback number, or null (server only)
 --   zella_fallback_number_guard()            trigger function for the five checks (five triggers)
+--   zella_owner_invitation_give_back(id, lease, at)   gives Resend's claim back as sent at its old time, only while
+--                                            the lease is the invitation's (server only; backend review of #681)
 -- Who can do what after it: no grant changes; both functions are server only (SEC-7).
 -- Dependencies: sql/zella_call_limits.sql (applied: zella_strict_e164, zella_business_for_number).
 -- Version guard (DB-3): both functions absent or exactly this file's version, otherwise VERSION_MISMATCH and nothing
@@ -50,7 +52,8 @@ do $$
 declare f record;
   owned constant jsonb := '{
     "public.zella_fallback_number(uuid,text)": "f83ffe2c7e5cba586e15d5a4a50ee22f",
-    "public.zella_fallback_number_guard()": "30c37cf6a7a102b69ddc39d4006abe54"
+    "public.zella_fallback_number_guard()": "f4fd1cfe7875707891ea5abf4248fd26",
+    "public.zella_owner_invitation_give_back(uuid,timestamptz,timestamptz)": "b9d249f3a6a20e84eb705ea33a44ad21"
   }';
 begin
   if to_regprocedure('public.zella_strict_e164(text)') is null or to_regprocedure('public.zella_business_for_number(text,text,uuid)') is null then
@@ -86,7 +89,7 @@ grant execute on function public.zella_fallback_number(uuid, text) to service_ro
 
 create or replace function public.zella_fallback_number_guard() returns trigger
 language plpgsql security definer set search_path = public as $$
-declare v_business uuid; v_default boolean; v_number text; v_new text; v_moved boolean;
+declare v_business uuid; v_default boolean; v_number text; v_new text; v_moved boolean; v_giveback boolean := false;
 begin
   -- every check takes a per business lock first (and, where a number is the input, a per number lock), so two writes
   -- that each pass alone can't both commit: the second waits and then checks what the first committed (CodeAnt on #681)
@@ -98,7 +101,15 @@ begin
     -- An invitation moved to another business is checked as if written there (CodeAnt on #681): the destination is the
     -- business it reaches.
     v_moved := tg_op = 'INSERT' or old.business_id is distinct from new.business_id;
-    if new.role = 'owner' and (
+    -- Resend's claim given back (backend review of #681): an invitation that was sent, reopened by Resend (pending, with a
+    -- send lease) and not emailed goes back to sent at its old time. Only through zella_owner_invitation_give_back,
+    -- which marks this one row for this one statement, and only when nothing about the send changes: it emails nothing
+    v_giveback := tg_op = 'UPDATE' and not v_moved and old.role = 'owner' and new.role = 'owner'
+      and old.status = 'pending' and new.status = 'sent' and old.updated_at > now() and new.updated_at < old.updated_at
+      and new.invited_at is not distinct from old.invited_at and new.auth_user_id is not distinct from old.auth_user_id
+      and new.expires_at is not distinct from old.expires_at
+      and coalesce(current_setting('zella.owner_invitation_give_back', true), '') = new.id::text;
+    if new.role = 'owner' and not v_giveback and (
          (new.status = 'sent' and (v_moved or old.status is distinct from 'sent' or old.role is distinct from 'owner'))
       or (tg_op = 'UPDATE' and old.status = 'sent' and new.status = 'pending' and new.updated_at > now())
       or (new.status in ('pending', 'sent')
@@ -231,19 +242,38 @@ begin
 end $$;
 revoke all on function public.zella_fallback_number_guard() from public, anon, authenticated, service_role;
 
-drop trigger if exists zella_fallback_number_guard on public.business_invitations;
-create trigger zella_fallback_number_guard before insert or update of status, role, business_id on public.business_invitations
+-- Resend's claim given back as sent (backend review of #681): server only. Restores the invitation Resend reopened
+-- (pending, with the send lease p_lease) to sent at p_updated_at, its time before the claim, only while that lease is
+-- still the invitation's; the marker the guard reads covers this one row for this one statement and is cleared at once.
+-- True when it was given back; false when the lease isn't the invitation's any more (another request, or a cancel).
+create or replace function public.zella_owner_invitation_give_back(p_invitation uuid, p_lease timestamptz, p_updated_at timestamptz)
+returns boolean language plpgsql security definer set search_path = public as $$
+declare n integer;
+begin
+  if p_updated_at is null or p_lease is null or p_updated_at >= p_lease then raise exception 'BAD_GIVE_BACK'; end if;
+  perform set_config('zella.owner_invitation_give_back', p_invitation::text, true);
+  update public.business_invitations set status = 'sent', updated_at = p_updated_at
+   where id = p_invitation and role = 'owner' and status = 'pending' and updated_at = p_lease;
+  get diagnostics n = row_count;
+  perform set_config('zella.owner_invitation_give_back', '', true);
+  return n > 0;
+end $$;
+revoke all on function public.zella_owner_invitation_give_back(uuid, timestamptz, timestamptz) from public, anon, authenticated;
+grant execute on function public.zella_owner_invitation_give_back(uuid, timestamptz, timestamptz) to service_role;
+
+-- AI-12: business_phone_numbers and ai_agent_configs (and the other three) are read on the call path, so the trigger DDL
+-- never queues behind a long transaction: it waits at most 2 seconds for each table's lock, then the file stops and
+-- nothing changes (run it again). CREATE OR REPLACE where PostgreSQL allows it; a constraint trigger can't be replaced
+set local lock_timeout = '2s';
+create or replace trigger zella_fallback_number_guard before insert or update of status, role, business_id on public.business_invitations
   for each row execute function public.zella_fallback_number_guard();
-drop trigger if exists zella_fallback_number_guard on public.businesses;
-create trigger zella_fallback_number_guard before insert or update of onboarding_status, setup_data on public.businesses
+create or replace trigger zella_fallback_number_guard before insert or update of onboarding_status, setup_data on public.businesses
   for each row execute function public.zella_fallback_number_guard();
-drop trigger if exists zella_fallback_number_guard on public.business_phone_numbers;
-create trigger zella_fallback_number_guard before insert or update of e164, status on public.business_phone_numbers
+create or replace trigger zella_fallback_number_guard before insert or update of e164, status on public.business_phone_numbers
   for each row execute function public.zella_fallback_number_guard();
 drop trigger if exists zella_fallback_number_guard on public.ai_agents;
 create constraint trigger zella_fallback_number_guard after insert or update of is_default, business_id or delete on public.ai_agents
   deferrable initially deferred for each row execute function public.zella_fallback_number_guard();
-drop trigger if exists zella_fallback_number_guard on public.ai_agent_configs;
-create trigger zella_fallback_number_guard before update of escalation_rules, agent_id or delete on public.ai_agent_configs
+create or replace trigger zella_fallback_number_guard before update of escalation_rules, agent_id or delete on public.ai_agent_configs
   for each row execute function public.zella_fallback_number_guard();
 commit;

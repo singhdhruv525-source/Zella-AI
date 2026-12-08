@@ -9,7 +9,9 @@
 # while they hold the number; a live business that has no number today still saves its other settings (checked on write
 # only); a business in setup and a non-default receptionist are not checked; the DEPLOY_ORDER verify query lists live
 # businesses with no valid number; rollback, twice, applies again; drift refused both ways; settings moved onto a live
-# default receptionist while another session registers their number as a Zella Voice number wait and are refused.
+# default receptionist while another session registers their number as a Zella Voice number wait and are refused;
+# Resend's claim on a sent invitation is given back as sent only through zella_owner_invitation_give_back (a plain write
+# back to sent is checked); the trigger DDL of the file and its rollback stops at a 2 second lock timeout (AI-12).
 # Test databases: tests/lib/name_claim.sh (#740, on main), the one shared claim: run-unique names, both claimed for the
 # whole run, an existing database refused; at exit only what this run made is dropped, each by its recorded OID in one
 # step (rename, check, drop: a database made again under the name is kept and fails the run), a failed drop fails the
@@ -33,7 +35,7 @@ appwait() {   # $1 application name, $2 wait event: up to 10 seconds
   local n=0; until [ "$("${P[@]}" -c "select pg_stat_clear_snapshot()" -c "select count(*) from pg_stat_activity where datname = current_database() and application_name = '$1' and wait_event = '$2'" | tail -1)" = 1 ]; do
     n=$((n + 1)); [ $n -gt 200 ] && { echo "TIMEOUT waiting for $1 $2"; return 1; }; sleep 0.05; done; }
 F="$REPO/sql/zella_fallback_number_required.sql"; RB="$REPO/sql/rollback/zella_fallback_number_required_rollback.sql"
-fns() { q "select count(*) from pg_proc where proname in ('zella_fallback_number', 'zella_fallback_number_guard')"; }
+fns() { q "select count(*) from pg_proc where proname in ('zella_fallback_number', 'zella_fallback_number_guard', 'zella_owner_invitation_give_back')"; }
 agent() { q "with a as (insert into public.ai_agents (business_id, name, is_default, agent_type) values ('$1', 'Receptionist', $2, 'receptionist') returning id)
               insert into public.ai_agent_configs (agent_id, business_id, escalation_rules) select id, '$1', '$3'::jsonb from a returning agent_id"; }
 setfb() { q "update public.ai_agent_configs set escalation_rules = escalation_rules || '{\"fallback_number\": $2}'::jsonb where agent_id = '$1'" 2>&1 | sed -E 's/^ERROR: +([A-Z_]+).*/\1/' | grep -v '^DETAIL' | head -1; }
@@ -57,7 +59,7 @@ GMS=$(agent "$NM" false '{"fallback_number": "+15125550979"}' | head -1)
 [ "$(invite "$S" owner0@aiphone.test owner)" = "" ] && [ "$(setfb "$GA" null)" = "" ] && ok "before: an owner invitation without a number and clearing a live number both pass (the gap)" || bad "before"
 setfb "$GA" '"+15125550999"' > /dev/null; q "delete from public.business_invitations where email = 'owner0@aiphone.test'" > /dev/null
 [[ "$("${P[@]}" -c "set default_transaction_isolation = 'repeatable read'" -f "$F" 2>&1)" == *ISOLATION_REQUIRED* ]] && [ "$(fns)" = 0 ] && ok "refuses repeatable read, changing nothing" || bad "isolation"
-"${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(fns)" = 2 ] && ok "applies" || { bad "apply: $("${P[@]}" -f "$F" 2>&1 | grep -m1 ERROR)"; finish; exit 1; }
+"${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(fns)" = 3 ] && ok "applies" || { bad "apply: $("${P[@]}" -f "$F" 2>&1 | grep -m1 ERROR)"; finish; exit 1; }
 "${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(q "select count(*) from pg_trigger where tgname = 'zella_fallback_number_guard'")" = 5 ] && ok "applies again (five triggers)" || bad "twice"
 
 # 1. creation can't finish without the number (owner decision, option A, 6 Dec 2026): the wizard's Owner step saves a
@@ -84,6 +86,35 @@ setfb "$GS" null > /dev/null
   && [ "$(st owner1@aiphone.test)" = sent ] && ok "Resend's reopen (a send lease) is refused without a number" || bad "resend reopen"
 [ "$(inv "update public.business_invitations set status = 'pending', updated_at = now() - interval '1 minute' where email = 'owner1@aiphone.test'")" = "" ] \
   && ok "a claim given back (no email went out) is never refused" || bad "unclaim"
+setfb "$GS" '"(512) 555-0996"' > /dev/null
+# Resend's give-back from a sent invitation (backend review of #681, P2): Resend reopened it (sent to pending, with a
+# send lease) while the number was valid; the number then stopped being valid before the email, and the give-back must
+# restore 'sent' at its old time. A plain write back to sent is refused like any move to sent, so the server gives it
+# back with zella_owner_invitation_give_back (server only): exactly that claim, only while the lease is the one given
+[ "$(claim owner1@aiphone.test)" = "" ] && [ "$(st owner1@aiphone.test)" = sent ] || bad "fixture: a sent owner invitation"
+IID=$(q "select id from public.business_invitations where email = 'owner1@aiphone.test'")
+T0=$(q "select updated_at from public.business_invitations where id = '$IID'")
+LEASE=$(q "update public.business_invitations set status = 'pending', updated_at = now() + interval '7 minutes' where id = '$IID' returning updated_at" | head -1)
+[ -n "$LEASE" ] && [ "$(st owner1@aiphone.test)" = pending ] || bad "fixture: Resend's reopen"
+setfb "$GS" null > /dev/null
+[ "$(inv "update public.business_invitations set status = 'sent', updated_at = '$T0' where id = '$IID'")" = FALLBACK_NUMBER_REQUIRED ] && [ "$(st owner1@aiphone.test)" = pending ] \
+  && ok "(the review's case) a plain write back to sent is refused once the number is gone" || bad "plain give-back"
+gb() { srv "select public.zella_owner_invitation_give_back('$IID', '$1', '$2')"; }
+WRONG=$(q "select '$LEASE'::timestamptz + interval '1 second'")
+[ "$(gb "$WRONG" "$T0")" = f ] && [ "$(st owner1@aiphone.test)" = pending ] && ok "a give-back that doesn't name the open lease changes nothing" || bad "give-back, wrong lease: $(gb "$WRONG" "$T0")"
+[ "$(gb "$LEASE" "$LEASE")" = BAD_GIVE_BACK ] && ok "a give-back must go back to a time before the lease" || bad "give-back time: $(gb "$LEASE" "$LEASE")"
+[ "$(gb "$LEASE" "$T0")" = t ] && [ "$(q "select status || '|' || (updated_at = '$T0'::timestamptz)::text from public.business_invitations where id = '$IID'")" = "sent|true" ] \
+  && ok "the server gives Resend's claim back: sent, at its old time, though the number is gone" || bad "give-back: $(gb "$LEASE" "$T0") $(st owner1@aiphone.test)"
+[ "$(inv "update public.business_invitations set status = 'pending', updated_at = now() + interval '7 minutes' where id = '$IID'")" = FALLBACK_NUMBER_REQUIRED ] && ok "and a new reopen is refused" || bad "reopen after give-back"
+# no way past the check: with a lease open (Resend's reopen), a give-back that doesn't match changes nothing, and a
+# write to sent after it in the same transaction (Finish setup's claim of that invitation) is still refused
+setfb "$GS" '"(512) 555-0996"' > /dev/null
+q "update public.business_invitations set status = 'pending', updated_at = now() + interval '7 minutes' where id = '$IID'" > /dev/null
+setfb "$GS" null > /dev/null
+[ "$(inv "begin; select public.zella_owner_invitation_give_back('$IID', now() + interval '1 hour', now() - interval '1 day'); update public.business_invitations set status = 'sent', updated_at = now() where id = '$IID'; commit;")" = FALLBACK_NUMBER_REQUIRED ] \
+  && [ "$(st owner1@aiphone.test)" = pending ] && ok "it is no way past the check: Finish setup's claim in the same transaction is still refused" || bad "marker leak: $(st owner1@aiphone.test)"
+q "update public.business_invitations set status = 'pending', updated_at = now() - interval '1 minute' where id = '$IID'" > /dev/null
+[ "$("${P[@]}" -c "set role authenticated" -c "select public.zella_owner_invitation_give_back('$IID', now(), now())" 2>&1 | grep -c 'permission denied')" = 1 ] && ok "signed in people can't run it (server only)" || bad "give-back grant"
 setfb "$GS" '"(512) 555-0996"' > /dev/null
 # 2. going live
 setfb "$GS" null > /dev/null
@@ -231,14 +262,34 @@ wait $bgp
 [ "$(q "select count(*) from public.business_phone_numbers where e164 = '+15125550980' and status = 'active'")" = 1 ] && ok "the registration itself (a business in setup) went through" || bad "registration"
 q "delete from public.business_phone_numbers where e164 = '+15125550980'; delete from public.business_invitations where email = 'ownerrace@aiphone.test'" > /dev/null
 
+# AI-12 (backend review of #681, P2): business_phone_numbers and ai_agent_configs are read on the call path, so the file
+# and its rollback wait at most 2 seconds for their trigger DDL's lock, then refuse and change nothing. A real second
+# session holds a lock on each while the file runs: a write in progress (row exclusive, which CREATE TRIGGER waits for)
+# for the apply, a read (access share, which DROP TRIGGER waits for) for the rollback
+lockwait() {   # $1 table, $2 file, $3 lock mode: the file's error with the table held, and how long it took
+  local app="zr12_lk_${ZSFX}_$RANDOM" t0 t1 out
+  PGAPPNAME=$app "${P[@]}" -c "begin" -c "lock table public.$1 in $3 mode" -c "select pg_sleep(20)" -c "commit" > /dev/null 2>&1 & local hp=$!
+  appwait "$app" PgSleep || echo "NOHOLD"
+  t0=$(date +%s); out=$(PGOPTIONS="-c statement_timeout=15s" "${P[@]}" -f "$2" 2>&1); t1=$(date +%s)
+  "${P[@]}" -c "select pg_terminate_backend(pid) from pg_stat_activity where application_name = '$app'" > /dev/null; wait $hp 2> /dev/null
+  echo "$(echo "$out" | grep -o -m1 'lock timeout')|$((t1 - t0))"; }
+TRG="select count(*) || ':' || string_agg(md5(pg_get_triggerdef(oid)), ',' order by tgrelid::regclass::text) from pg_trigger where tgname = 'zella_fallback_number_guard'"
+TB=$(q "$TRG")
+for t in business_phone_numbers ai_agent_configs; do
+  r=$(lockwait $t "$F" "row exclusive"); [[ "$r" == "lock timeout|"* ]] && [ "${r#*|}" -lt 10 ] && [ "$(q "$TRG")" = "$TB" ] \
+    && ok "apply with $t busy in another session: stops at its 2 second lock timeout, changing nothing" || bad "apply lock wait on $t: $r"
+  r=$(lockwait $t "$RB" "access share"); [[ "$r" == "lock timeout|"* ]] && [ "${r#*|}" -lt 10 ] && [ "$(q "$TRG")" = "$TB" ] \
+    && ok "rollback with $t busy in another session: stops at its 2 second lock timeout, changing nothing" || bad "rollback lock wait on $t: $r"
+done
+
 # rollback
-[[ "$("${P[@]}" -c "set default_transaction_isolation = 'repeatable read'" -f "$RB" 2>&1)" == *ISOLATION_REQUIRED* ]] && [ "$(fns)" = 2 ] && ok "rollback refuses repeatable read" || bad "rb iso"
+[[ "$("${P[@]}" -c "set default_transaction_isolation = 'repeatable read'" -f "$RB" 2>&1)" == *ISOLATION_REQUIRED* ]] && [ "$(fns)" = 3 ] && ok "rollback refuses repeatable read" || bad "rb iso"
 "${P[@]}" -f "$RB" > /dev/null 2>&1 && [ "$(fns)" = 0 ] && [ "$(q "select count(*) from pg_trigger where tgname = 'zella_fallback_number_guard'")" = 0 ] && [ "$(setfb "$GA" null)" = "" ] && ok "rollback removes the checks (no row changed)" || bad "rb"
 "${P[@]}" -f "$RB" > /dev/null 2>&1 && ok "rollback twice" || bad "rb twice"
 setfb "$GA" '"+15125550999"' > /dev/null
-"${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(fns)" = 2 ] && ok "applies again" || bad "reapply"
+"${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(fns)" = 3 ] && ok "applies again" || bad "reapply"
 q "do \$\$ begin execute replace(pg_get_functiondef('public.zella_fallback_number_guard()'::regprocedure), 'begin', 'begin  '); end \$\$" > /dev/null
 [[ "$("${P[@]}" -f "$F" 2>&1)" == *VERSION_MISMATCH* ]] && ok "apply refuses a changed function" || bad "drift apply"
-[[ "$("${P[@]}" -f "$RB" 2>&1)" == *ROLLBACK_DRIFT* ]] && [ "$(fns)" = 2 ] && ok "rollback refuses a changed function, changing nothing" || bad "drift rb"
+[[ "$("${P[@]}" -f "$RB" 2>&1)" == *ROLLBACK_DRIFT* ]] && [ "$(fns)" = 3 ] && ok "rollback refuses a changed function, changing nothing" || bad "drift rb"
 # the run's own databases are dropped before the summary, so a drop that fails is counted
 finish   # the library drops what this run made at exit, and a failed drop fails the run

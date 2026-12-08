@@ -276,10 +276,11 @@ select b.id, b.name from public.businesses b
    `FALLBACK_NUMBER_REQUIRED` for every writer (an owner invitation moved to another business is checked there, and
    sending one, or moving settings onto a live business's default receptionist, waits for a registration of its number in
    progress). Verify: `select md5(pg_get_functiondef('public.zella_fallback_number_guard()'::regprocedure));` gives
-   `30c37cf6a7a102b69ddc39d4006abe54`, and `select count(*) from pg_trigger where tgname =
-   'zella_fallback_number_guard';` gives 5.
+   `f4fd1cfe7875707891ea5abf4248fd26`, and `select count(*) from pg_trigger where tgname =
+   'zella_fallback_number_guard';` gives 5. The trigger DDL waits at most 2 seconds for each table's lock (AI-12): if a
+   busy table stops it, nothing changed; run it again.
 
-Rollback: `sql/rollback/zella_fallback_number_required_rollback.sql` (drops the five triggers and two functions; no row
+Rollback: `sql/rollback/zella_fallback_number_required_rollback.sql` (drops the five triggers and three functions, waiting at most 2 seconds for each lock; no row
 changes).
 
 ## Rollback

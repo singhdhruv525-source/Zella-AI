@@ -2855,6 +2855,20 @@ async function businessUndoCancel(admin: SupabaseClient, fields: Json) {
 // start meanwhile, and no deadline drops a send that is still under way. A run that is stopped part way frees the
 // invitation when the lease ends.
 const SEND_LEASE_MS = 7 * 60 * 1000;
+// Resend's claim given back, only while the lease is still this request's. An invitation that was sent goes back to sent
+// at its old time through the server (zella_owner_invitation_give_back): the D-228 trigger checks every other write to
+// sent, and once the fallback number is gone it would refuse this one too (backend review of #681). Before
+// sql/zella_fallback_number_required.sql is applied there is no such check, and the row is written directly.
+async function giveBackResendClaim(admin: SupabaseClient, id: string, status: string, updatedAt: string | null, lease: string) {
+  if (status === "sent" && updatedAt) {
+    const { error } = await admin.rpc("zella_owner_invitation_give_back", { p_invitation: id, p_lease: lease, p_updated_at: updatedAt });
+    if (!error) return;
+    const notInstalled = (error as { code?: string }).code === "PGRST202" || /Could not find the function|does not exist/.test(String(error.message ?? ""));
+    if (!notInstalled) throw error;
+  }
+  await moveOwnerInvitation(admin, id, { status, updated_at: updatedAt }, lease);
+}
+
 export async function invitationResend(admin: SupabaseClient, fields: Json, actorId: string) {
   const businessId = requireId(fields.businessId);
   const business = await getBusiness(admin, businessId);
@@ -2908,7 +2922,7 @@ export async function invitationResend(admin: SupabaseClient, fields: Json, acto
   // still this request's) and nothing is emailed. Off after this point can't recall an email Auth already has.
   const last = await askEmailGate(() => inviteEmailGate(admin, invitation.id, actorId));
   if (last !== "live") {
-    await moveOwnerInvitation(admin, invitation.id, { status: invitation.status, updated_at: inv.updated_at ?? null }, lease);
+    await giveBackResendClaim(admin, invitation.id, invitation.status, inv.updated_at ?? null, lease);
     if (last === "unknown") throw new InputError(EMAIL_SWITCH_UNKNOWN, 503);
     return withBefore({ businessId, email: invitation.email, invitationStatus: invitation.status, emailsOff: true }, { status: invitation.status });
   }
@@ -2921,11 +2935,11 @@ export async function invitationResend(admin: SupabaseClient, fields: Json, acto
   try { fallbackNow = await savedFallbackNumber(admin, business); }
   catch (e) {
     console.error("Fallback number check failed", e);
-    await moveOwnerInvitation(admin, invitation.id, { status: invitation.status, updated_at: inv.updated_at ?? null }, lease);
+    await giveBackResendClaim(admin, invitation.id, invitation.status, inv.updated_at ?? null, lease).catch((g) => console.error("Resend claim not given back", g));
     throw new InputError(FALLBACK_CHECK_FAILED_RESEND, 503);
   }
   if (!fallbackNow) {
-    await moveOwnerInvitation(admin, invitation.id, { status: invitation.status, updated_at: inv.updated_at ?? null }, lease);
+    await giveBackResendClaim(admin, invitation.id, invitation.status, inv.updated_at ?? null, lease).catch((g) => console.error("Resend claim not given back", g));
     throw new InputError(FALLBACK_AT_SEND_RESEND, 409);
   }
 
