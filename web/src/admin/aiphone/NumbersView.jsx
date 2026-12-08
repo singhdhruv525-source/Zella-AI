@@ -58,7 +58,7 @@ export default function NumbersView({ ctx }) {
       </div>
       <Chips label="Show numbers" items={numberChips(o, ordersChipCount(orders.data, moves.data))} value={chip} onChange={(k) => { setChip(k); setOffset(0); setPicked(null); }} />
       <NotBuilt title="Texting registration is per business, covering every number it has.">Its status isn&apos;t on this server yet, so it isn&apos;t shown here. Texts stay off for a business until it is approved.</NotBuilt>
-      {chip === "orders" ? <OrdersAndMoves ctx={ctx} moves={moves} onOrders={orders.reload} /> : (
+      {chip === "orders" ? <OrdersAndMoves ctx={ctx} moves={moves} orders={orders} /> : (
         <div className={`ap-ld ap-core${row ? " open" : ""}`}>
           <div className="ap-lcol">
             <label className="ap-inp"><span className="ap-sr">Search numbers</span>
@@ -269,14 +269,14 @@ function NumberDialog({ dialog, onClose, done }) {
 const MOVE_WORD = { prepared: ["Waiting for approval", "amb"], approved: ["Approved, in the 24 hour hold", "grey"], completed: ["Done", "ok"], rejected: ["Rejected", "grey"], cancelled: ["Canceled", "grey"] };
 
 // moves: NumbersView's one read of number_moves_list, so the chip above counts the rows listed here
-function OrdersAndMoves({ ctx, moves, onOrders }) {
+function OrdersAndMoves({ ctx, moves, orders }) {
   const [dialog, setDialog] = useState(null);
   const moveWords = moveDialogWords(dialog);
   const done = (t) => { ctx.say(t); moves.reload(); ctx.refreshToday(); };
   const who = { approver: Boolean(ctx.viewer), email: ctx.me?.email ?? "" };
   return (
     <>
-      <ProviderOrders me={ctx.me} say={(t) => { ctx.say(t); ctx.refreshToday(); onOrders(); }} errors={false} />
+      <ProviderOrders me={ctx.me} read={orders} say={(t) => { ctx.say(t); ctx.refreshToday(); }} errors={false} />
       <div className="ap-card">
         <h3>Number moves</h3>
         <p className="ap-muted">Any admin prepares a move with the business&apos;s consent. Either Zella Voice owner approves, then it waits 24 hours before it can be completed.</p>

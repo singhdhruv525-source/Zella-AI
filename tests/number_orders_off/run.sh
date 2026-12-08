@@ -4,72 +4,27 @@
 # ordering is on, and the database itself refuses to place any order while number_orders_enabled is off (ARC-8).
 # Checks: before, the database places an order with the switch off (the gap); refuses repeatable read; applies, again;
 # a request while off; approving is only a decision; the claim is refused (ORDERS_OFF) with nothing changed; the claim
-# works once switched on, for the owner or the partner who approved (D-80); rollback restores both functions exactly;
+# works once switched on, for the owner or the partner who approved (D-80); a claim and a switch off at the same moment
+# take turns on the switch's row, both ways round (CodeAnt on #401); rollback restores both functions exactly;
 # drift is refused both ways. Isolated server only (tests/lib/aiphone_fixtures.sh); never production (QA-1). No
 # provider is called. Made up data only (SEC-4).
+set -uo pipefail
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}
-# Test databases (the name claim of tests/resend_lock_order/run.sh, #740): run-unique names by default, for the database
-# and the template build_live keeps (never the shared zlive); a database that already exists is refused, never rebuilt;
-# on exit this run drops only what it made, each checked by the OID recorded right after the build: the database, and
-# the template only when this run made it (a template passed in ZPG_TEMPLATE that already existed is used, never dropped).
+# Test databases: run-unique names by default, for the database and the template build_live keeps (never the shared
+# zlive). The names, the isolation check, the claim held for the whole run, the OIDs and the cleanup are
+# tests/lib/name_claim.sh's (#740; this suite's own copy of the claim is gone): a database that already exists is
+# refused; a name another run holds is refused; only what this run made is dropped, by its OID; a template passed in
+# ZPG_TEMPLATE that already existed is used, never rebuilt or dropped.
 ZSFX="$$_$RANDOM"; DB=${DB:-zr169_ordersoff_$ZSFX}
 export ZPG_TEMPLATE=${ZPG_TEMPLATE:-zr169_ordersoff_tpl_$ZSFX}
-. "$REPO/tests/lib/isolated_guard.sh"
-for n in "$DB" "$ZPG_TEMPLATE"; do zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$n" || exit 1; done
-[ "$DB" != "$ZPG_TEMPLATE" ] || { echo "REFUSED: the database and the template must differ"; exit 1; }
-PQ=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1 -d postgres)
-# $1 a database name: prints its OID, or nothing when there is no such database; fails when the lookup itself failed
-dboid() { "${PQ[@]}" -c "select oid from pg_database where datname = '$1'"; }
-lookup() {   # $1 a name, $2 the variable to set: its OID or ''; a failed lookup refuses the run, nothing dropped or made
-  local o; o=$(dboid "$1") || { echo "REFUSED: could not check whether database $1 exists ($ZPG_HOST port $ZPG_PORT); nothing was dropped or made"; exit 1; }
-  printf -v "$2" '%s' "$o"; }
-# The names are claimed before they are checked, and held for the whole run: a session advisory lock per name, in one
-# psql session kept open beside this run. A second run with the same name refuses at once, so two runs can never both
-# pass the "doesn't exist" check below and then drop each other's database. Only an explicit "f" from the server means
-# another run holds a name; no answer is reported as that, with psql's own message.
-ZLKERR=$(mktemp)
-coproc ZLK { exec "${PQ[@]}" 2> "$ZLKERR"; }
-ZLK_PID=$ZLK_PID
-trap 'kill "$ZLK_PID" 2> /dev/null; rm -f "$ZLKERR"' EXIT   # until the full cleanup below
-zlock() {   # $1 a database name: 0 when this run now holds it; 1 when another run does; 2 when the server did not answer
-  local got=""
-  { echo "select pg_try_advisory_lock(hashtextextended('zella_test_db:' || '$1', 0));" >&"${ZLK[1]}"; } 2> /dev/null
-  read -r -t 10 got <&"${ZLK[0]}" 2> /dev/null
-  case "$got" in t) return 0;; f) return 1;; esac
-  echo "REFUSED: could not open the lock session to the test server ($ZPG_HOST port $ZPG_PORT)$(kill -0 "$ZLK_PID" 2> /dev/null || echo '; it has stopped'): $(head -3 "$ZLKERR")"
-  return 2; }
-claimed() { case $1 in 0) return 0;; 1) echo "REFUSED: another run is using the name $2 (set $3 to a new name)";; esac; exit 1; }
-zlock "$DB"; claimed $? "$DB" DB
-lookup "$DB" have; [ -z "$have" ] || { echo "REFUSED: database $DB already exists; this run uses only a database it makes (set DB to a new name)"; exit 1; }
-TPL_NEW=0
-lookup "$ZPG_TEMPLATE" have
-if [ -z "$have" ]; then
-  zlock "$ZPG_TEMPLATE"; claimed $? "$ZPG_TEMPLATE" ZPG_TEMPLATE
-  lookup "$ZPG_TEMPLATE" have; [ -z "$have" ] && TPL_NEW=1
-fi
-# the names this run holds: build_live refuses a name another run has claimed (#740), never these
-export ZELLA_NAME_CLAIMED="$DB$([ "$TPL_NEW" = 1 ] && echo " $ZPG_TEMPLATE")"
-OWN_OID=""; TPL_OID=""
-zdrop() {   # $1 a database this run made, $2 its OID as made ('' = not recorded: nothing is dropped)
-  local o; o=$(dboid "$1") || { echo "cleanup: $1 could not be checked; it is kept" >&2; return 0; }
-  [ -n "$o" ] || return 0
-  [ -n "$2" ] || { echo "cleanup: $1 has no recorded OID from this run; it is kept" >&2; return 0; }
-  if [ "$o" = "$2" ]; then
-    "${PQ[@]}" -c "comment on database \"$1\" is null" > /dev/null 2>&1   # unmark a template before it is dropped
-    "${PQ[@]}" -c "drop database \"$1\" with (force)" > /dev/null || echo "cleanup: could not drop $1" >&2
-  else echo "cleanup: $1 is not the database this run made (OID $o, made $2); it is kept" >&2; fi
-}
-cleanup() { zdrop "$DB" "$OWN_OID"; [ "$TPL_NEW" = 1 ] && zdrop "$ZPG_TEMPLATE" "$TPL_OID"
-  kill "$ZLK_PID" 2> /dev/null; rm -f "$ZLKERR"; return 0; }
-trap cleanup EXIT
-# called right after build_live made the database (and the template, when this run made it); a failed lookup records
-# nothing, so nothing is dropped, and the checks below then fail the run
-zella_after_build() { OWN_OID=$(dboid "$DB") || OWN_OID=""
-  if [ "$TPL_NEW" = 1 ]; then TPL_OID=$(dboid "$ZPG_TEMPLATE") || TPL_OID=""; fi; return 0; }
+. "$REPO/tests/lib/name_claim.sh"
+zclaim_init "$DB" "$ZPG_TEMPLATE"
+zella_after_build() { zclaim_record; }   # called by the fixtures right after build_live made the database
+zclaim_check   # the claim session still holds the names, right before the fixtures build
 . "$REPO/tests/lib/aiphone_fixtures.sh" zella_number_order_approvers
-[ -n "$OWN_OID" ] || { echo "FAIL the database's OID was not recorded; $DB is kept"; exit 1; }
-[ "$TPL_NEW" = 0 ] || [ -n "$TPL_OID" ] || { echo "FAIL the template's OID was not recorded; $ZPG_TEMPLATE is kept (drop it by hand)"; exit 1; }
+[ -n "$ZCLAIM_DB_OID" ] || { echo "FAIL the database's OID was not recorded; $DB is kept"; exit 1; }
+[ "$ZCLAIM_TPL_NEW" = 0 ] || [ -n "$ZCLAIM_TPL_OID" ] || { echo "FAIL the template's OID was not recorded; $ZPG_TEMPLATE is kept (drop it by hand)"; exit 1; }
 F="$REPO/sql/zella_number_order_requests_off.sql"; RB="$REPO/sql/rollback/zella_number_order_requests_off_rollback.sql"
 md() { q "select md5(pg_get_functiondef('public.$1'::regprocedure))"; }
 REQ='zella_number_order_request(uuid,text,text,uuid,text,text,uuid)'; CLM='zella_number_order_claim(uuid,uuid)'
@@ -110,10 +65,57 @@ switch true
 [ "$(srv "select public.zella_number_order_claim('${U}1', '$AID')")" = NOT_APPROVED ] && ok "once on, only the approver places it (the owner can't take over the partner's)" || bad "claim other"
 [ "$(srv "select public.zella_number_order_claim('${U}2', '$AID') ->> 'status'")" = placing ] && ok "once switched on, the partner who approved places it as before" || bad "claim on"
 srv "select public.zella_number_order_finish('${U}2', '$AID', 'failed', null, null, null, 'test only')" > /dev/null
+
+# the race (CodeAnt on #401): a claim and a switch off at the same moment. The claim holds the switch's row (FOR SHARE)
+# until it commits, and zella_live_switch_off updates that row, so one waits for the other: an off in progress is never
+# read as on, and an off never commits between the claim's read and its placing. Two sessions, each held open through
+# a fifo; the waiting one is seen in pg_locks (not granted), never guessed with a sleep.
+RAPP="zr401race_$ZSFX"
+RW=""; RP=""; RF=""
+rhold() {   # opens a session running $1 inside a transaction left open; returns once $1 has finished
+  RF=$(mktemp -u); mkfifo "$RF" || { RF=""; return 1; }   # the session's own advisory lock marks the end of $1
+  # (matched by its key: zella_live_switch_off takes an advisory lock of its own)
+  PGAPPNAME=${RAPP}_h "${P[@]}" < "$RF" > /dev/null 2>&1 & RP=$!
+  exec {RW}> "$RF"; printf '%s\n' "begin;" "$1" "select pg_advisory_lock(hashtext('$RAPP'));" >&$RW
+  local i; for i in $(seq 1 3000); do
+    [ "$(q "select pg_stat_clear_snapshot(); select count(*) from pg_locks where locktype = 'advisory' and granted and objsubid = 1 and objid::bigint = (hashtext('$RAPP')::bigint & 4294967295) and pid in (select pid from pg_stat_activity where application_name = '${RAPP}_h')" | tail -1)" = 1 ] && return 0
+    kill -0 "$RP" 2> /dev/null || return 1; sleep 0.01
+  done; return 1; }
+runhold() {   # commits the held transaction and ends the session; written only while it runs, and from a subshell, so a
+  # session that has died raises SIGPIPE in that subshell only, never in the suite (as #288's unhold)
+  if [ -n "$RW" ]; then ( kill -0 "$RP" 2> /dev/null && printf '%s\n' "commit;" '\q' >&$RW ) 2> /dev/null; exec {RW}>&-; RW=""; fi
+  [ -n "$RP" ] && wait "$RP" 2> /dev/null; RP=""; [ -n "$RF" ] && rm -f "$RF"; RF=""; }
+waits() {   # true once a session named $1 waits for a lock (not granted); false if it finished first
+  local i; for i in $(seq 1 1000); do
+    [ "$(q "select pg_stat_clear_snapshot(); select count(*) > 0 from pg_locks l join pg_stat_activity a on a.pid = l.pid where not l.granted and a.application_name = '$1'" | tail -1)" = t ] && return 0
+    kill -0 "$2" 2> /dev/null || return 1; sleep 0.01
+  done; return 1; }
+zclaim_on_exit() { runhold; }   # a held session left by a failed step ends at exit (the library owns the trap)
+approved() { local id; id=$(req "$1" "$(key)" | jq -r .id); srv "select public.zella_number_order_decide('${U}1', '$id', true, 'Approved for the race')" > /dev/null; echo "$id"; }
+OUT=$(mktemp)
+# 1. the off starts first: its row is set false and not yet committed; a claim then must wait, and is refused
+switch true; R1ID=$(approved +15125550904)
+rhold "select public.zella_live_switch_off('${U}1', 'number_orders_enabled', null, 'OFF', 'Race test, switching off');" || bad "race 1: the switch off session did not start"
+PGAPPNAME=${RAPP}_c srv "select public.zella_number_order_claim('${U}1', '$R1ID') ->> 'status'" > "$OUT" & CP=$!
+waits "${RAPP}_c" "$CP" && ok "race 1: a claim waits for a switch off in progress (it never reads it as still on)" || bad "race 1: the claim did not wait (it returned $(cat "$OUT"))"
+runhold; wait "$CP"
+[ "$(cat "$OUT")" = ORDERS_OFF ] && [ "$(q "select status from public.number_orders where id = '$R1ID'")" = approved ] \
+  && ok "race 1: once the off commits, the claim is refused (ORDERS_OFF) and the order stays approved" || bad "race 1: claim gave $(cat "$OUT"), order $(q "select status from public.number_orders where id = '$R1ID'")"
+# 2. the claim starts first and is not yet committed: the off waits for it, then commits; the order was placed before it
+switch true; R2ID=$(approved +15125550905)
+rhold "set role service_role; select public.zella_number_order_claim('${U}1', '$R2ID');" || bad "race 2: the claim session did not start"
+PGAPPNAME=${RAPP}_o q "select public.zella_live_switch_off('${U}1', 'number_orders_enabled', null, 'OFF', 'Race test, switching off') ->> 'changed'" > "$OUT" 2>&1 & OP=$!
+waits "${RAPP}_o" "$OP" && ok "race 2: a switch off waits for a claim in progress, so it can't commit between the claim's read and its placing" || bad "race 2: the switch off did not wait (it returned $(cat "$OUT"))"
+runhold; wait "$OP"
+[ "$(cat "$OUT")" = true ] && [ "$(q "select status from public.number_orders where id = '$R2ID'")" = placing ] \
+  && [ "$(q "select value::text from public.platform_settings where key = 'number_orders_enabled'")" = false ] \
+  && ok "race 2: the claim committed first (placing, before the off), then the off committed" || bad "race 2: off gave $(cat "$OUT"), order $(q "select status from public.number_orders where id = '$R2ID'")"
+srv "select public.zella_number_order_finish('${U}1', '$R2ID', 'failed', null, null, null, 'test only')" > /dev/null
+rm -f "$OUT"
 switch false
 
 "${P[@]}" -f "$RB" > /dev/null 2>&1 && [ "$(md "$REQ")$(md "$CLM")" = "$R0$C0" ] && ok "rollback restores both functions exactly" || bad "rollback: $("${P[@]}" -f "$RB" 2>&1 | grep -m1 ERROR)"
-[ "$(q "select count(*) from public.number_orders")" = 3 ] && [ "$(q "select count(*) from public.zella_function_archive where migration = 'zella_number_order_requests_off'")" = 0 ] && ok "rollback keeps every order and clears its archive rows" || bad "rollback rows"
+[ "$(q "select count(*) from public.number_orders")" = 5 ] && [ "$(q "select count(*) from public.zella_function_archive where migration = 'zella_number_order_requests_off'")" = 0 ] && ok "rollback keeps every order and clears its archive rows" || bad "rollback rows"
 "${P[@]}" -f "$RB" > /dev/null 2>&1 && [ "$(md "$REQ")$(md "$CLM")" = "$R0$C0" ] && ok "rollback runs twice" || bad "second rollback"
 "${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(md "$REQ")$(md "$CLM")" = "$R1$C1" ] && ok "applies again after the rollback" || bad "re-apply"
 # the archived original runs only when it is exactly the paired one (rollback hardening): the forward re-run and the
