@@ -29,14 +29,13 @@ This file is for whoever takes over the open pull requests from here. Read `CLAU
    database a run-unique name, drop only what you made, and never use a suite's shared default database
    name. A shared test database was clobbered on 7 Dec that way.
 
-## State of the open pull requests (8 Dec 2026, main = 9b193dc3; heads as of this push)
+## State of the open pull requests (8 Dec 2026, main = b1726f64; heads as of this push)
 
 | PR | Head | Where it stands | Merge order |
 |---|---|---|---|
 | #731 contact window rebuild (D-258) | 61a8a39c | Every review thread fixed or answered and resolved. CodeAnt's test nitpicks fixed (the 3 a.m. time worked out once, 043e519f; due after the time asked for and still ahead, e2337472; a 24 hour step, 19912edc; the retry time is the window's next opening, 9e2f2a3c), main merged in, and the backend review's P3 fixed (19:00 itself fails the retry time check, 61a8a39c). Needs both specialists on this head, then CodeAnt. | Next. Before #728 and #729. |
-| #728 merge keeps opt-out (NN-8) | d6e1ba41 | CodeAnt's four threads fixed or answered; the one-time backfill for merges made before it (D-261) added, with the tenant review's reserved-key fix. The tenant specialist passed bba58d3e on 8 Dec (two notes, not blocking; the rollback now reads `merged_from` as the apply does). The backend specialist failed bba58d3e (a customer that absorbed two records lost an opt-out; the run time grew with the square of the work while every merged business's lock was held; 13 more frozen files; the known limits called fail-safe): all fixed in d6e1ba41 (2,000 merges: 5 min 05 s before, 1.2 s after). Needs both specialists on this head, then CodeAnt. | After #731; main is merged in once #731 merges. Deployed only after #730 and #731 (its tie file refuses on production's version); the backfill on its own card. |
-| #288 test safety | af8233aa | CodeAnt's full review of dedd191b fixed: D-260's card-details wording (thread 4832050870), an email queued in the switch-on's own transaction held (thread 4834876328), and the three nitpicks; both threads replied to and resolved. Needs both specialists on this head, then CodeAnt. | After #729 (#288's DEPLOY_ORDER: without #729 the release rehearsal stops); #739 is superseded, nothing waits on it. |
-| #739 card details wording (D-260) | 56679381 | Superseded: D-260's wording and its test improvements are in #288, and D-259's entry is in #729. To be closed by the owner without merging. | Close, don't merge. |
+| #728 merge keeps opt-out (NN-8) | cf1acb5c | CodeAnt's four threads fixed or answered; the one-time backfill for merges made before it (D-261), with the tenant review's reserved-key fix. Tenant specialist passed bba58d3e (two notes, fixed). Backend: bba58d3e's findings (two absorbed records, quadratic run time, 13 more frozen files, fail-open wording) fixed in d6e1ba41 and confirmed; d6e1ba41's new P2 (the rollback compared the ledger key as text: 28.1 s holding the business locks) fixed in cf1acb5c (0.8 s). Needs both specialists on this head, then CodeAnt. | After #731; main is merged in once #731 merges. Deployed only after #730 and #731 (its tie file refuses on production's version); the backfill on its own card. |
+| #288 test safety | af8233aa | CodeAnt's full review of dedd191b fixed: D-260's card-details wording (thread 4832050870), an email queued in the switch-on's own transaction held (thread 4834876328), and the three nitpicks; both threads replied to and resolved. Needs both specialists on this head, then CodeAnt. | After #729 (#288's DEPLOY_ORDER: without #729 the release rehearsal stops); #739 closed, nothing waits on it. |
 | #729 deploy record and docs (this branch) | latest on `claude/deploy-record-725` | The backend and tenant reviews' points fixed. Needs both specialists, then CodeAnt. | After #731; main is merged in once #731 merges. |
 
 Merged and **not applied** on production: #726, #284, #732, #737, #733, #734, #730, #736, #735. #733 and #734
@@ -47,7 +46,10 @@ main since #730; `ff4377cb`), #721 (docs: architecture diagrams for every sectio
 (web: the industry page's info box uses the shared info banner rule), none with a migration; and #722 (Send again
 counts the invitation limits in Invite's order, so the two can't deadlock), which adds
 `sql/zella_resend_lock_order.sql`: built, **not applied**, in `docs/admin/deploy-order.txt` right after
-`zella_invite_email_gate`, not in `sql/MANIFEST`; it needs the owner's approval to deploy (`NN-4`).
+`zella_invite_email_gate`, not in `sql/MANIFEST`; it needs the owner's approval to deploy (`NN-4`). At 10:26 the owner
+merged #261 (Offer code previews and claims share one attempt limit, replacing #219; main `b1726f64`), which adds
+`sql/zella_offer_code_attempts.sql`: built, **not applied**, in `docs/admin/deploy-order.txt`, not in `sql/MANIFEST`; it
+needs the owner's approval to deploy (`NN-4`). The owner closed #739 without merging it (superseded by #288 and #729).
 Closed without merging on 8 Dec: #724 (CodeAnt's automatic code changes).
 
 Applied on production on 7 Dec (owner approved each card): #678 (`zella_message_caller_match`, with an
@@ -57,8 +59,8 @@ exact-text fix), #725 (`zella_callback_customer`; backfill skipped, D-257), the 
 ## Owner decisions on 8 Dec 2026
 
 1. **Card-details wording: D-260.** The receptionist tells the caller in the language of the call, not in a fixed
-   English sentence (the approved rule text is in D-260). In #288 (CodeAnt on #288); #739 is superseded and is to be
-   closed without merging.
+   English sentence (the approved rule text is in D-260). In #288 (CodeAnt on #288); #739 was superseded and closed
+   without merging.
 2. **Merged customers on the profile screen: D-259.** A merged-away customer is to be read only, with a note and an
    Open link to the kept customer. The mock-up was shown on 8 Dec; the owner's approval is pending. Build after the
    open pull requests close (screen work, below).
