@@ -65,7 +65,7 @@ Each step needs its own approval. None of them turns a switch on or changes a se
 `sql/zella_live_switches.sql` (message only, `ARC-8`, `NN-3`) and `sql/zella_contact_window.sql` (contact hours,
 `COM-3`) both change `zella_prepare_sms`, `zella_claim_callbacks` and `zella_claim_followup_calls`;
 `sql/zella_texting_sender.sql` (each business's own number, owner decision D1, `COM-11`) changes `zella_prepare_sms`
-too. They stack in one order, each step with its own approval (`NN-4`, `DEC-1`). **Stale base:** each of the three refuses with `VERSION_MISMATCH` on top of #727 until its rebuild lands (D-258).
+too. They stack in one order, each step with its own approval (`NN-4`, `DEC-1`). **Stale base:** `sql/zella_live_switches.sql` and `sql/zella_contact_window.sql` each refuse with `VERSION_MISMATCH` on top of #727 until its rebuild lands (D-258); `sql/zella_texting_sender.sql`'s rebuild (#732) is merged, not applied.
 
 1. `sql/zella_admin_access_safety.sql`, then `sql/zella_live_switches.sql` (Admin safety steps 1 and 2 above).
 2. `sql/zella_customer_timezone.sql`, `sql/zella_reminder_times.sql`, `sql/zella_usage_month.sql` (PR #168), if not
@@ -78,6 +78,14 @@ too. They stack in one order, each step with its own approval (`NN-4`, `DEC-1`).
    with "apply sql/zella_contact_window.sql first". Its `zella_prepare_sms` is contact window's with only the sender
    changed, so message only, opt-out, do not contact, the contact window and the dry run with the texting switch off
    all still hold. Then the rest of the texting list (range guard, inbound) in its own order.
+   With #727 applied first (owner decision D-258, 7 Dec 2026) the sender file also accepts #727's versions, as exact
+   pairs: `zella_prepare_sms` `57a87a76` (#727's on contact window's) becomes `b99cfa39` and `zella_log_outbound_sms`
+   `e33b6272` (#727's on production's) becomes `e0da1b39`, exactly what #727 makes of the sender's own versions, so the
+   stop line and the log's 1600-character fit stay. It archives the version it found and makes its change by exact
+   edits, the result checked; its rollback puts that archived version back (md5 checked against its pair), and #727's
+   rollback refuses while it sits on top. Tests: `tests/texting_sender/after_stop_line.sh`. Not rebuilt yet:
+   `sql/zella_texting_range_guard.sql` accepts only the sender's `d4822732` log, so on top of #727 it refuses
+   (`VERSION_MISMATCH`, changing nothing) until it is rebuilt the same way.
 5. The files on top of contact window, in their own order: `sql/zella_business_clock.sql`, then `sql/zella_ai_dates.sql`
    and the rest of the date and time zone list. None of them changes `zella_prepare_sms`, so step 4 and step 5 don't
    depend on each other.
@@ -237,8 +245,8 @@ run before the one it needs (`VERSION_MISMATCH`). The sender file needs `sql/zel
 `sql/zella_contact_window.sql` first (Messaging safety order, above). Before step 2, record the registration of every business that may
 text (`zella_admin_set_texting_registration`): from step 2 on, a business without an own active number and an
 approved registration has its customer texts skipped with the reason. Rollback newest first; the rollbacks refuse out
-of order. Details: `docs/admin/TEXTING_SENDER.md`. **Stale base:** `sql/zella_texting_sender.sql` refuses with
-`VERSION_MISMATCH` on top of #727 until its rebuild lands (D-258).
+of order. Details: `docs/admin/TEXTING_SENDER.md`. **Rebuilt on top of #727 (D-258): merged, not applied** (#732, merged
+8 Dec 2026); it needs the owner's approval like every step above.
 
 ## STOP to the shared texting number (owner decision D-178, 5 Dec 2026)
 
@@ -1231,16 +1239,20 @@ completions, which this file only wraps (tested both ways in `tests/envelope_fol
 
 ## Callback call links (tenant isolation finding F-01; owner approved the full fix, 5 Dec 2026)
 
-**Stale base (refuses with `VERSION_MISMATCH` on top of #725).** 7 Dec 2026, found after D-258 and treated as covered by it by the lead, pending the owner's confirmation: zella_texting_range_guard.sql (rebuild PR #736, open) and zella_callback_call_tenant_fk.sql (rebuild PR #737, open). This is the F-01 tenant fix
-(`TEN-5`). Its guard (lines 63 and 64) accepts `zella_create_callback` only as `f9221c13`, `d64861c5`, `0e45263a` or
-`dc595ffe`; production's is `da0bf254` since #725 (7 Dec 2026), so it refuses until it is rebuilt on top of #725.
+**Rebuilt on top of #725: merged, not applied** (#737, merged 8 Dec 2026). 7 Dec 2026, found after D-258 and treated as covered by it by the lead, pending the owner's confirmation: zella_texting_range_guard.sql (rebuild PR #736, open) and zella_callback_call_tenant_fk.sql (rebuild PR #737, merged, not applied). This is the F-01 tenant fix
+(`TEN-5`). Before the rebuild its guard accepted `zella_create_callback` only as `f9221c13`, `d64861c5`, `0e45263a` or
+`dc595ffe`, and production's is `da0bf254` since #725 (7 Dec 2026); the merged file also accepts #725's versions (below).
 
-`sql/zella_callback_call_tenant_fk.sql` is built, not applied. A callback can link only to a call of its own business
+`sql/zella_callback_call_tenant_fk.sql` is merged (#737), not applied. A callback can link only to a call of its own business
 (`TEN-5`): a composite foreign key `callbacks (business_id, call_id) -> calls (business_id, id)` and a table trigger
 that refuses any other call with `TENANT_MISMATCH`. It changes no function, so it does not depend on the order of
 `sql/zella_contact_window.sql` or `sql/zella_tool_policy_shared.sql` (its version check accepts `zella_create_callback`
-as production has it or as either of them leaves it). Each step needs the owner's approval on its own, with a backup
-before and proof after (`NN-4`, `DEC-1`):
+as production has it or as either of them leaves it). Production has #725 (`sql/zella_callback_call_tenant_fk.sql`
+refused its `zella_create_callback`), so its check also takes #725's version on each of those, as exact pairs (owner
+decision D-258, found by the #729 backend review): `da0bf254` (production now), `3a3e563f` (#731), `9285ad0b` (#733)
+and `8786da22` (both). The file never changes that function, so each stays as found (checked at the end), and the
+files that change it (#731, #733) apply before or after it. Tests: `tests/callback_call_tenant_fk/after_callback_customer.sh`.
+Each step needs the owner's approval on its own, with a backup before and proof after (`NN-4`, `DEC-1`):
 
 1. Read only, before applying: run the check below. It answers two numbers: callbacks linked to another business's
    call, and callbacks linked to a call that does not exist. Both must be 0. Any other answer: stop and show the owner
@@ -1270,6 +1282,11 @@ before and proof after (`NN-4`, `DEC-1`):
    conname = 'callbacks_business_call_fkey';` returns `true`.
 3. Rollback if needed: `sql/rollback/run.sh sql/rollback/zella_callback_call_tenant_fk_rollback.sql ...` (refuses if
    anything it added changed since; drops the trigger, its function, the foreign key, its index and the calls unique index).
+   It takes `calls` and `callbacks` without waiting (NOWAIT, retried every 0.1 s for up to 10 s, holding nothing in
+   between), so it never queues behind a reader; if they stay busy it stops with `LOCK_BUSY`, changing nothing: run it
+   again when calls are quiet. Once it holds them, reads of `calls` and `callbacks` (the voice path's included) wait
+   until it ends: its drops are catalog changes that take milliseconds, and any other lock they need is waited for at
+   most 300 ms (`lock_timeout`), else it stops with `LOCK_BUSY`, changing nothing.
 
 Tests: `tests/callback_call_tenant_fk/run.sh`, `tests/security/callback_call_link_test.sql` (in `tests/security/run.sh`).
 
@@ -1551,8 +1568,9 @@ it (it was absent), with one row, `zella_sms_stop_line_days`, not guarded, and g
 **For the owner before texting goes live (`CST-1`, `BIL-9`):** a read-only count at 18:58:09 UTC found 31 active text
 templates, 10 of them (all transactional) without the exact stop line, so the send adds it; 2 of those 10 go from one
 segment to two. Nothing was rewritten.
-**Refuse until rebuilt (D-258):** `sql/zella_live_switches.sql`, `sql/zella_contact_window.sql` and
-`sql/zella_texting_sender.sql` refuse with `VERSION_MISMATCH` on top of #727 until their rebuild pull requests land.
+**Refuse until rebuilt (D-258):** `sql/zella_live_switches.sql` and `sql/zella_contact_window.sql` refuse with
+`VERSION_MISMATCH` on top of #727 until their rebuild pull requests land. `sql/zella_texting_sender.sql`'s rebuild
+(#732) is merged, not applied.
 
 0. Owner step before applying (owner decision D-249, 7 Dec 2026): the inbox's once-a-day record keeps a keyed hash of
    the business and the number, keyed with one vault secret, `zella_contact_hash_key`, shared with #726's held lead key.
