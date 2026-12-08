@@ -5,7 +5,7 @@ const r = $json || {};
 const num = (v) => typeof v === 'string' && /^[0-9]{1,30}$/.test(v);
 if (!r.review_id || typeof r.business_id !== 'string' || !r.business_id || !num(r.account_id) || !num(r.location_id) || typeof r.external_id !== 'string' || !/^[A-Za-z0-9_-]{1,300}$/.test(r.external_id)
     || typeof r.reply !== 'string' || r.reply.length < 2 || r.reply.length > 4000 || typeof r.claim !== 'string' || !r.claim) return { json: { skip: true, review_id: r.review_id || null } };
-// review_url: the review itself, read again just before posting, so a reply already on Google is never posted over
+// review_url: the review itself, read again just before posting, so a review that already has a reply is not posted
 // review_name: Google's name of that review, which its answer must carry (tenant review of #270)
 const review_name = 'accounts/' + r.account_id + '/locations/' + r.location_id + '/reviews/' + r.external_id;
 const review_url = 'https://mybusiness.googleapis.com/v4/' + review_name;

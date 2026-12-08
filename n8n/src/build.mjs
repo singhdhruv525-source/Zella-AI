@@ -1231,7 +1231,8 @@ return { json: { claim: $('Plan fetch').item.json.claim, url: $('Plan fetch').it
   // access token is from (a token minted before a reconnect and relink never posts). Only its go posts; a refused check
   // has already put the reply back to approved, and a failed one leaves an unsent claim that times out
   // the review read again just before the final check, with the same token (owner P3 on #270): one that already has a
-  // reply is never posted over; one that can't be read is not posted this time
+  // reply is not posted; one that can't be read is not posted this time (a reply made in the seconds before our post
+  // can still be posted over: Google has no conditional post)
   { ...withLimit(googleBox('Get review on Google', [1500, 420], 'GET', "={{ $('Plan post').item.json.review_url }}",
       { headerParameters: { parameters: [{ name: 'Authorization', value: "=Bearer {{ $('Read post token').item.json.access_token }}" }] } }), 15000),
     onError: 'continueRegularOutput' },

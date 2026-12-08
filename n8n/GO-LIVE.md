@@ -134,7 +134,9 @@ reviews") only until it meets reviews already read, at most 4 pages of 50 (the b
 regular fetch that stops early carries on at once; a review Google lists late with an older update time can be missed);
 2 locations a run, so the worst fetch branch is 190 s of the run's 300 s (the fetch branch only; a post cut off by the
 cap is never posted twice). Just before the final check the review is read again on Google ("Get review on Google"):
-one that already has a reply is never posted over. A page is kept only for its own claim and only reviews that name its location. A key or token that
+one that already has a reply is not posted; a reply the owner makes in the few seconds before our post can still be
+posted over (Google has no conditional post). With Google's offset-style page tokens, a review deleted in the part already
+read during a sweep can shift one unread review past the token (read when next updated). A page is kept only for its own claim and only reviews that name its location. A key or token that
 can't be had is recorded for the reply as a failed attempt ("Record no key", "Record not sent"; failed after 5); a refused
 sign-in gives the claim back ("Release reply"). Google's v4 review endpoints, paging included, are untested against the
 real API.

@@ -3157,9 +3157,9 @@ test('reviews: the worst fetch fits the run with room to spare; a timeout is a f
 });
 // owner P3 on #270: Google may not change a review's update time when the owner replies there, so the fetch can't be
 // trusted to know. Just before the final check the worker reads that one review again with the same token: one that
-// already has a reply is never posted over (ours: recorded as posted; anyone else's: replied elsewhere, with their words);
+// already has a reply is not posted (ours: recorded as posted; anyone else's: replied elsewhere, with their words);
 // a review that can't be read is not posted this time (a failed attempt). Only a review with no reply goes on
-test('reviews: the review is read again just before posting; one that already has a reply is never posted over', () => {
+test('reviews: the review is read again just before posting; one that already has a reply is not posted', () => {
   // Google's answer must name the planned review of the planned location (tenant review of #270): otherwise it may be
   // another review's (item pairing gone wrong), so nothing is taken from it and it is not posted this time
   const RN = 'accounts/1/locations/2/reviews/AbC_1-x';
