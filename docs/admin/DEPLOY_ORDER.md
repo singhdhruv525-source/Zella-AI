@@ -1016,10 +1016,23 @@ first. R12a's keeps `payment_stop_events` when it has rows.
    `select count(*) from public.businesses where setup_data -> 'message_policy' ->> 'after_visit' = 'all';`
    Their saved value is kept as it is and has no effect after step 2: those businesses get one check-in per visit, like
    every other business. Proposed: tell each of them (the owner or support, not an automatic message) before step 2.
+   Also read only: check-ins queued before the file that it can't tie to their visit, or that sit beside another
+   check-in for their visit. The file refuses with `CHECKINS_QUEUED` while any is pending (nothing changes); apply it
+   once they have gone, or once a person has ended them with the owner's approval:
+   `select count(*) from public.followup_tasks t where t.status = 'pending' and t.customer_id is not null and (t.kind in
+   ('feedback_request', 'post_appointment_follow_up', 'service_completed') or (t.kind = 'record_status_update' and
+   coalesce(t.vars ->> 'record_title', '') = 'your visit' and not coalesce((t.vars ->> 'review')::boolean, false))) and
+   (t.appointment_id is null or exists (select 1 from public.followup_tasks f where f.business_id = t.business_id and
+   f.customer_id = t.customer_id and f.appointment_id = t.appointment_id and f.id <> t.id and f.status in ('pending',
+   'in_progress', 'done') and (f.kind in ('feedback_request', 'post_appointment_follow_up', 'service_completed') or
+   (f.kind = 'record_status_update' and coalesce(f.vars ->> 'record_title', '') = 'your visit' and not
+   coalesce((f.vars ->> 'review')::boolean, false)))));` is 0. The file locks `followup_tasks` against writes (reads go
+   on) while it checks and changes the rule, so new messages wait for that part only.
 2. Apply `sql/zella_checkins_one_per_visit.sql`. Verify: the md5s in the file's VERIFY line, and
    `select public.zella_message_policy_for(id) ->> 'after_visit' from public.businesses limit 5;` reads `one`.
 3. Rollback if needed: `sql/rollback/zella_checkins_one_per_visit_rollback.sql` (refuses if any of the five functions or the trigger
-   changed since, `ROLLBACK_DRIFT`).
+   changed since, `ROLLBACK_DRIFT`; runs each archived original only when its stored md5 and text md5 are production's,
+   `ROLLBACK_ARCHIVE_MISSING` without its row).
 
 ## Owner invitation acceptance (CodeRabbit finding, PR #218; 4 Dec 2026)
 

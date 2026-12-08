@@ -21,24 +21,32 @@
 --                             that visit passed once the window ended (CodeAnt P1 on #285). Other automations are
 --                             unchanged (their entity is a record, never a booking).
 --   zella_decide_draft        the same automation in draft mode: the approved draft is queued with that visit and the
---                             same "your visit" title, so it counts as the visit's check-in (CodeAnt P1 on #285).
+--                             same "your visit" title, so it counts as the visit's check-in (CodeAnt P1 on #285); a
+--                             draft whose text carries the business's review link is marked review, as the automation
+--                             marks it outside draft mode, so it stays a review request, never a check-in (CodeAnt P2).
 --   zella_checkin_retry (new trigger, BEFORE UPDATE of status on followup_tasks, failed to pending): a retried check-in
 --                             whose visit had another check-in since is refused (NOT_RETRYABLE, nothing changes).
 --                             A trigger or function of that name that differs from this file's is refused
---                             (VERSION_MISMATCH), never replaced.
+--                             (VERSION_MISMATCH), never replaced; the trigger is checked whether or not the function
+--                             is there (CodeAnt P2).
+-- QUEUED BEFORE: a check-in already pending with no visit, or beside another check-in for its visit, stops the file
+--   (CHECKINS_QUEUED; the old rule checked it only when it was written). Only the run that changes the rule checks it.
 -- DATA: none rewritten (DB-5). A business that saved 'all' keeps that value in businesses.setup_data.message_policy;
---   it no longer has any effect. The read only count is in docs/admin/DEPLOY_ORDER.md ("Contact ceiling").
+--   it no longer has any effect. The read only count is in docs/admin/DEPLOY_ORDER.md ("Check-ins: at most 1 per visit").
 -- WHO CAN DO WHAT AFTER: unchanged. Owners and admins of the business change its message policy (without 'all');
 --   members read it; the trigger runs for every path that queues a customer message.
 -- VERSION GUARD (DB-3): each function must be production's version (md5 of pg_get_functiondef below: from
 --   sql/zella_message_courtesy.sql, the trigger's reason as sql/zella_writing_cleanup.sql words it)
 --   or already this file's, else VERSION_MISMATCH and nothing changes. The production versions are kept in
---   zella_function_archive for the rollback. Safe to run twice (DB-2).
+--   zella_function_archive for the rollback; a re-run checks each archive row is production's version, whole (stored
+--   md5 and text md5). Safe to run twice (DB-2).
 -- VERIFY: select oid::regprocedure, md5(pg_get_functiondef(oid)) from pg_proc where proname in
---   ('zella_set_message_policy', 'zella_message_policy_for', 'zella_message_policy_trg', 'zella_industry_act');
+--   ('zella_set_message_policy', 'zella_message_policy_for', 'zella_message_policy_trg', 'zella_industry_act',
+--   'zella_decide_draft', 'zella_checkin_retry_trg');
 --   expected after it: zella_set_message_policy 40f96c7d75ab54dfadfbe4fa12adad40, zella_message_policy_for
 --   7d18a3a1bf6afe61bb55a30cf6adcffa, zella_message_policy_trg caa9a0d8645599515d3955600369e130,
---   zella_industry_act e820cf619836e772b6e47d0c50a4c88f.
+--   zella_industry_act e820cf619836e772b6e47d0c50a4c88f, zella_decide_draft 1d91a90d2f7c4db94c314b42ddc4fe90,
+--   zella_checkin_retry_trg db50b52e5c825d5a7a986c1e0f60b9dd.
 -- TESTS: tests/checkins_one_per_visit/run.sh. ROLLBACK: sql/rollback/zella_checkins_one_per_visit_rollback.sql.
 -- Needs the owner's approval before it is applied to production (NN-4). Changes what customers receive once texting is
 -- live: fewer check-in texts, never more.
@@ -87,22 +95,34 @@ begin
           (select ap.id from public.appointments ap where ap.id = p_entity and ap.business_id = p_biz and ap.customer_id = p_cust),   /* zella_checkins_one_per_visit: the visit, when the entity is this customer's booking in this business (COM-4, TEN-5) */
           interval '0');$n$,
      null, null),
-    ('public.zella_decide_draft(uuid,boolean,text)', '7b92fc3ca810755ab48ffe626cbaf2e2', '61d986701c23dd0d24014371202c63f8',
+    ('public.zella_decide_draft(uuid,boolean,text)', '7b92fc3ca810755ab48ffe626cbaf2e2', '1d91a90d2f7c4db94c314b42ddc4fe90',
      $o$declare d public.message_drafts; v_body text; v_id uuid;$o$,
-     $n$declare d public.message_drafts; v_body text; v_id uuid; v_visit uuid;$n$,
+     $n$declare d public.message_drafts; v_body text; v_id uuid; v_visit uuid; v_review boolean;$n$,
      $o$    v_id := public.zella_queue_customer_message(d.business_id, d.customer_id, 'record_status_update',
               jsonb_build_object('status_line', v_body, 'status', 'draft', 'record_title', ''), interval '0', null, interval '0');
 $o$,
      $n$    -- zella_checkins_one_per_visit (COM-4): an after-visit draft, whose entity is this customer's booking, is that visit's check-in
     v_visit := (select ap.id from public.appointments ap where ap.id = d.entity_id and ap.business_id = d.business_id and ap.customer_id = d.customer_id);
+    -- a draft that asks for a review stays a review request, as the automation marks it when it isn't a draft (its text
+    -- carries the business's review link, which is how the automation's {review_link} is written): never a check-in
+    v_review := coalesce((select position(b.setup_data ->> 'review_link' in v_body) > 0 from public.businesses b
+                           where b.id = d.business_id and nullif(b.setup_data ->> 'review_link', '') is not null), false);
     v_id := public.zella_queue_customer_message(d.business_id, d.customer_id, 'record_status_update',
-              jsonb_build_object('status_line', v_body, 'status', 'draft', 'record_title', case when v_visit is not null then 'your visit' else '' end), interval '0', v_visit, interval '0');
+              jsonb_build_object('status_line', v_body, 'status', 'draft', 'record_title', case when v_visit is not null then 'your visit' else '' end, 'review', v_review), interval '0', v_visit, interval '0');
 $n$)
   ) v(sig, source_md5, target_md5, old_text, new_text, old_text2, new_text2)
   loop
     if to_regprocedure(r.sig) is null then raise exception 'VERSION_MISMATCH: % is missing', r.sig; end if;
     d := pg_get_functiondef(r.sig::regprocedure);
-    if md5(d) = r.target_md5 then continue; end if;
+    if md5(d) = r.target_md5 then
+      -- a re-run: the archived original must be the paired one, whole (its stored md5 and the md5 of its text both
+      -- production's), or the rollback could not put it back
+      if not exists (select 1 from public.zella_function_archive a where a.migration = 'zella_checkins_one_per_visit' and a.signature = r.sig
+                       and a.definition_md5 = r.source_md5 and md5(a.definition) = r.source_md5) then
+        raise exception 'VERSION_MISMATCH: % is this file''s version but its archived original is missing or changed', r.sig;
+      end if;
+      continue;
+    end if;
     n := replace(d, r.old_text, r.new_text);
     if r.old_text2 is not null then n := replace(n, r.old_text2, r.new_text2); end if;
     if md5(d) <> r.source_md5 or md5(n) <> r.target_md5 then
@@ -110,8 +130,35 @@ $n$)
     end if;
     insert into public.zella_function_archive (migration, signature, definition, definition_md5)
     values ('zella_checkins_one_per_visit', r.sig, d, md5(d)) on conflict (migration, signature) do nothing;
+    if not exists (select 1 from public.zella_function_archive a where a.migration = 'zella_checkins_one_per_visit' and a.signature = r.sig
+                     and a.definition_md5 = r.source_md5 and md5(a.definition) = r.source_md5) then
+      raise exception 'VERSION_MISMATCH: the archive already holds another version of %', r.sig;
+    end if;
     execute n;
+    perform set_config('zella_checkins_one_per_visit.changed', 'on', true);   -- this run changes the rule (until commit)
   end loop;
+end $$;
+-- Check-ins already queued (pending) before this file were checked by the old rule only when they were written, and
+-- nothing checks them again when they are sent (CodeAnt P2 on #285): one with no visit (an industry automation's, which
+-- had none before this file) can never be tied to its visit, and one whose visit already has another check-in would go
+-- as a second. While any such check-in is pending the file refuses (CHECKINS_QUEUED; nothing changes): apply it once
+-- they have gone or a person has ended them (docs/admin/DEPLOY_ORDER.md, "Check-ins: at most 1 per visit"). The table is locked
+-- against writes (reads go on) until this file commits, so no check-in is queued under the old rule in between. Only
+-- the run that changes the rule checks this; a re-run, with this file's rule already in force, never waits.
+lock table public.followup_tasks in share row exclusive mode;
+do $$ begin
+  if coalesce(current_setting('zella_checkins_one_per_visit.changed', true), '') = 'on' and exists (select 1 from public.followup_tasks t
+              where t.status = 'pending' and t.customer_id is not null
+                and (t.kind in ('feedback_request', 'post_appointment_follow_up', 'service_completed')
+                     or (t.kind = 'record_status_update' and coalesce(t.vars ->> 'record_title', '') = 'your visit' and not coalesce((t.vars ->> 'review')::boolean, false)))
+                and (t.appointment_id is null
+                     or exists (select 1 from public.followup_tasks f
+                                 where f.business_id = t.business_id and f.customer_id = t.customer_id and f.appointment_id = t.appointment_id
+                                   and f.id <> t.id and f.status in ('pending', 'in_progress', 'done')
+                                   and (f.kind in ('feedback_request', 'post_appointment_follow_up', 'service_completed')
+                                        or (f.kind = 'record_status_update' and coalesce(f.vars ->> 'record_title', '') = 'your visit' and not coalesce((f.vars ->> 'review')::boolean, false)))))) then
+    raise exception 'CHECKINS_QUEUED: a check-in queued before this file is pending with no visit, or beside another check-in for its visit; apply this file once it has gone or a person has ended it (nothing changed)';
+  end if;
 end $$;
 -- A failed check-in put back to pending (zella_admin_message_retry) passes no insert trigger, so it is checked here: when
 -- its visit has had another check-in since (pending, in progress or done), the retry is refused and nothing changes
@@ -124,14 +171,14 @@ begin
   if f is not null and md5(pg_get_functiondef(f)) <> 'db50b52e5c825d5a7a986c1e0f60b9dd' then
     raise exception 'VERSION_MISMATCH: zella_checkin_retry_trg exists and is not this file''s version';
   end if;
-  if f is not null then
-    -- the trigger too (CodeAnt P2 on #285): replaced only when it is exactly this file's, attached once, and switched on
-    if exists (select 1 from pg_trigger t where t.tgfoid = f and not (t.tgrelid = 'public.followup_tasks'::regclass and t.tgname = 'zella_checkin_retry'))
-       or coalesce((select replace(pg_get_triggerdef(t.oid), 'EXECUTE FUNCTION public.', 'EXECUTE FUNCTION ') || '|' || t.tgenabled::text
-                      from pg_trigger t where t.tgrelid = 'public.followup_tasks'::regclass and t.tgname = 'zella_checkin_retry'),
-                   want_trigger) <> want_trigger then
-      raise exception 'VERSION_MISMATCH: the zella_checkin_retry trigger has changed since zella_checkins_one_per_visit';
-    end if;
+  -- the trigger too (CodeAnt P2 on #285), checked whether or not the function is there: a trigger of that name on
+  -- followup_tasks is replaced only when it is exactly this file's (so it calls this file's function) and switched on,
+  -- and this file's function is attached nowhere else
+  if coalesce((select replace(pg_get_triggerdef(t.oid), 'EXECUTE FUNCTION public.', 'EXECUTE FUNCTION ') || '|' || t.tgenabled::text
+                 from pg_trigger t where t.tgrelid = 'public.followup_tasks'::regclass and t.tgname = 'zella_checkin_retry'),
+              want_trigger) <> want_trigger
+     or (f is not null and exists (select 1 from pg_trigger t where t.tgfoid = f and not (t.tgrelid = 'public.followup_tasks'::regclass and t.tgname = 'zella_checkin_retry'))) then
+    raise exception 'VERSION_MISMATCH: the zella_checkin_retry trigger has changed since zella_checkins_one_per_visit';
   end if;
 end $$;
 create or replace function public.zella_checkin_retry_trg() returns trigger

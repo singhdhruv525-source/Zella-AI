@@ -190,4 +190,24 @@ do $$ begin
   update public.followup_tasks set status = 'pending' where id = 'c1000000-0000-0000-0000-000000000038' and false;   -- no-op
 end $$;
 select 'PASS a failed check-in can''t be retried once the visit had another check-in';
+
+-- 10. an approved draft that asks for a review stays a review request (CodeAnt P2 on #285): its text carries the
+-- business's review link, so it is marked review, as the automation marks it outside draft mode, and the visit's one
+-- check-in never holds it back (the visit above already had its check-in)
+update public.businesses set setup_data = jsonb_set(setup_data, '{review_link}', '"https://reviews.example/checkins-a"')
+ where id = 'c1000000-0000-0000-0000-000000000010';
+select public.zella_industry_act('c1000000-0000-0000-0000-000000000010', '{"message":"Tell us how it went: {review_link}","mode":"draft"}',
+  'c1000000-0000-0000-0000-000000000018', 'c1000000-0000-0000-0000-000000000019', 'your visit', 'completed', null);
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"c1000000-0000-0000-0000-000000000001","role":"authenticated","aal":"aal2"}', true);
+select public.zella_decide_draft((select id from public.message_drafts where customer_id = 'c1000000-0000-0000-0000-000000000018'
+                                   and status = 'pending' and body like '%reviews.example%'), true, null);
+reset role;
+do $$ begin
+  assert (select appointment_id || '/' || status || '/' || (vars ->> 'review') from public.followup_tasks
+           where customer_id = 'c1000000-0000-0000-0000-000000000018' and kind = 'record_status_update' and vars ->> 'status_line' like '%reviews.example%')
+         = 'c1000000-0000-0000-0000-000000000019/pending/true',
+    'an approved review-request draft is marked review and is not held back by the visit''s check-in';
+end $$;
+select 'PASS an approved draft asking for a review stays a review request and is never counted as the visit''s check-in';
 rollback;
