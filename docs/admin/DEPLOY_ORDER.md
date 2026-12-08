@@ -1069,7 +1069,9 @@ after their visit." instead of offering a retry the trigger refuses. Each step n
    the two helpers or the trigger changed since, `ROLLBACK_DRIFT`; runs each archived original only when its stored md5 and text md5 are production's,
    `ROLLBACK_ARCHIVE_MISSING` without its row; the retry check comes back as the version this file edited, production's
    or `sql/zella_brand_name_full.sql`'s). It runs and deletes only the archive rows of its seven functions, then drops
-   the trigger, the helpers and the column (drafts' review marks go with it); an
+   the trigger, the helpers and the column, the column only when this file created it (recorded in
+   `zella_function_archive`; one already there is kept). The drafts' review marks are lost with the column: drafts
+   still pending then are judged by production's `zella_decide_draft` again; an
    archive row under the file's name for any other function makes it refuse (`ROLLBACK_DRIFT`) and is kept. Its
    `DROP TRIGGER` takes an access exclusive lock on `followup_tasks` and waits at most 2 seconds for it (`lock_timeout`,
    AI-12): if it stops with a lock timeout, nothing changed; run it again a little later.

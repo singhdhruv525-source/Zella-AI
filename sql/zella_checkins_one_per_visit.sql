@@ -41,7 +41,8 @@
 --                             visit.') when the retry trigger would refuse, so the Messaging page doesn't offer it (CodeAnt
 --                             on #285). Production's version or sql/zella_brand_name_full.sql's, each paired with its result.
 --   zella_is_visit_checkin, zella_checkin_visit_taken (new, server only): one rule for the trigger and the retry check.
---   message_drafts.review_request (new, empty boolean; NULL on drafts made before this file).
+--   message_drafts.review_request (new, empty boolean; NULL on drafts made before this file; recorded as made by this
+--                             file, so the rollback drops it only then, and the drafts' marks go with it).
 --   zella_checkin_retry (new trigger, BEFORE UPDATE of status on followup_tasks, failed to pending): a retried check-in
 --                             whose visit had another check-in since is refused (NOT_RETRYABLE, nothing changes).
 --                             A trigger or function of that name that differs from this file's is refused
@@ -196,8 +197,23 @@ lock table public.followup_tasks in share row exclusive mode;
 -- a draft's own mark that it asks for a review (CodeAnt nitpicks on #285): zella_industry_act sets it when it makes a
 -- draft from a message with {review_link}; zella_decide_draft reads it, so a link changed or removed while the draft
 -- waits never turns a review request into a plain update. NULL on drafts made before this file (zella_decide_draft
--- then checks the text for the current link, as before). A new, empty column (DB-6); same 2 second lock wait (AI-12)
-alter table public.message_drafts add column if not exists review_request boolean;
+-- then checks the text for the current link, as before). A new, empty column (DB-6); same 2 second lock wait (AI-12).
+-- Recorded when this file creates it, so the rollback drops only the column this file made (review of bb880ca0, as
+-- sql/zella_sms_stop_line.sql records its key); a boolean one already there is used and kept; another type stops the
+-- file (VERSION_MISMATCH), changing nothing
+do $$
+declare v_type text := (select format_type(a.atttypid, a.atttypmod) from pg_attribute a
+                         where a.attrelid = 'public.message_drafts'::regclass and a.attname = 'review_request' and not a.attisdropped);
+begin
+  if v_type is null then
+    alter table public.message_drafts add column review_request boolean;
+    insert into public.zella_function_archive (migration, signature, definition, definition_md5)
+    values ('zella_checkins_one_per_visit', 'created: column message_drafts.review_request', 'created by this migration', md5('created'))
+    on conflict (migration, signature) do nothing;
+  elsif v_type <> 'boolean' then
+    raise exception 'VERSION_MISMATCH: message_drafts.review_request exists and is %, not boolean', v_type;
+  end if;
+end $$;
 -- the scan runs while writes to followup_tasks wait, so it has a time limit of its own (backend review of #285): past 2
 -- seconds the file stops and changes nothing
 set local statement_timeout = '2s';

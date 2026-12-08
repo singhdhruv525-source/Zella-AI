@@ -315,4 +315,22 @@ rollback > /dev/null
 rollback > /dev/null; rollback > /dev/null
 [ "$(rcmd5)" = 1c96546827e051508638022a1a65234c ] || { echo "FAIL the rollback did not give sql/zella_brand_name_full.sql's retry check back: $(rcmd5)"; exit 1; }
 echo "PASS on sql/zella_brand_name_full.sql's retry check, the file applies (twice) to its pinned result, the behavior checks pass, and the rollback (twice) gives that version back"
+# the column message_drafts.review_request (review of bb880ca0): the rollback drops it only when this file created it.
+# One that was already there (a boolean) is used and kept by the rollback; one of another type stops the file
+# (VERSION_MISMATCH), changing nothing
+colt() { "${P[@]}" -c "select coalesce((select format_type(atttypid, atttypmod) from pg_attribute where attrelid = 'public.message_drafts'::regclass and attname = 'review_request' and not attisdropped), 'none')"; }
+[ "$(colt)" = none ] || { echo "FAIL message_drafts.review_request is there before this check (the rollback above should have dropped the one the file made)"; exit 1; }
+"${P[@]}" -c "alter table public.message_drafts add column review_request boolean" > /dev/null
+"${P[@]}" -f "$F" > /dev/null || { echo "FAIL the file refused a review_request column that was already there"; exit 1; }
+rollback > /dev/null; rollback > /dev/null
+[ "$(colt)" = boolean ] || { echo "FAIL the rollback dropped a review_request column this file did not create ($(colt))"; exit 1; }
+"${P[@]}" -c "alter table public.message_drafts drop column review_request; alter table public.message_drafts add column review_request text" > /dev/null
+cd0=$(fp)
+if out=$("${P[@]}" -f "$F" 2>&1); then echo "FAIL the file applied over a review_request column of another type"; exit 1; fi
+[[ "$out" == *VERSION_MISMATCH* ]] && [ "$(fp)" = "$cd0" ] || { echo "FAIL expected VERSION_MISMATCH and no change for a text review_request column, got: $out"; exit 1; }
+"${P[@]}" -c "alter table public.message_drafts drop column review_request" > /dev/null
+"${P[@]}" -f "$F" > /dev/null && [ "$(colt)" = boolean ] || { echo "FAIL the file did not add the column"; exit 1; }
+rollback > /dev/null
+[ "$(colt)" = none ] || { echo "FAIL the rollback kept the review_request column this file created"; exit 1; }
+echo "PASS the rollback drops message_drafts.review_request only when the file created it; a boolean one already there is kept, one of another type stops the file"
 ZCLAIM_STATUS=0

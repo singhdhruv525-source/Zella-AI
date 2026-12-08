@@ -818,7 +818,8 @@ most often needed:
   (`message_drafts.review_request`), so a link changed or removed before approval no longer turns a review request
   into a plain update that skips the review-request setting; and Zella Voice's admin retry check refuses a failed
   check-in whose visit had another one since ("They already had a check in after their visit."), through the same
-  helpers as the trigger.
+  helpers as the trigger. The rollback drops the column only when the file created it (recorded in the archive, as
+  #727 does for its key); the drafts' marks are lost on rollback.
 - **Rollbacks, legal hold, booking codes, Google profiles (owner, 4 Dec 2026):** rollbacks stay exact (`NN-10`, `DB-4`
   unchanged); #217, #216, #206 and #208 closed by the owner. A legal hold always wins over provider recording deletion: a
   hold stops queued deletions at once and a deletion already in progress at the provider raises a team alert for a

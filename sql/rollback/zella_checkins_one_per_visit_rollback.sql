@@ -5,7 +5,8 @@
 -- zella_admin_message_retry_check (production's version or sql/zella_brand_name_full.sql's, whichever this file
 -- edited); the retry trigger is dropped (only when it, its definition and its function are exactly this file's,
 -- checked whether or not the function is there), then the two helpers (zella_is_visit_checkin,
--- zella_checkin_visit_taken, only when exactly this file's) and the column message_drafts.review_request it added. Each function must be production's version already or exactly the
+-- zella_checkin_visit_taken, only when exactly this file's) and the column message_drafts.review_request when this
+-- file created it (recorded; one already there is kept). The drafts' review marks are lost with the column. Each function must be production's version already or exactly the
 -- migration's, with its archived original paired and whole (stored md5 and text md5 both production's), otherwise
 -- ROLLBACK_DRIFT (ROLLBACK_ARCHIVE_MISSING when the archive row is gone) and nothing changes; a missing function is
 -- never made again. Only the archive rows of those seven signatures are run and deleted; an archive row under this
@@ -110,7 +111,7 @@ begin
   -- only the seven rows checked above are run and deleted (backend review of #285): a row under this file's name for any
   -- other signature is not this file's, so the rollback refuses (ROLLBACK_DRIFT) and keeps it, and runs nothing
   if exists (select 1 from public.zella_function_archive where migration = 'zella_checkins_one_per_visit'
-              and not (signature = any (array(select jsonb_object_keys(mine)) || rc))) then
+              and not (signature = any (array(select jsonb_object_keys(mine)) || rc || 'created: column message_drafts.review_request'::text))) then
     raise exception 'ROLLBACK_DRIFT: zella_function_archive has a row under zella_checkins_one_per_visit for a function this rollback does not restore; nothing changed';
   end if;
   for a in select definition from public.zella_function_archive where migration = 'zella_checkins_one_per_visit'
@@ -127,6 +128,15 @@ drop trigger if exists zella_checkin_retry on public.followup_tasks;
 drop function if exists public.zella_checkin_retry_trg();
 drop function if exists public.zella_checkin_visit_taken(uuid, uuid, uuid, uuid);
 drop function if exists public.zella_is_visit_checkin(text, jsonb);
--- the column this file added (the same 2 second lock wait)
-alter table public.message_drafts drop column if exists review_request;
+-- the column, only when this file created it (its record in zella_function_archive; review of bb880ca0): one that was
+-- there before is kept. The drafts' review marks go with it (production's zella_decide_draft never reads them). The same
+-- 2 second lock wait
+do $$ begin
+  if to_regclass('public.zella_function_archive') is not null and exists (select 1 from public.zella_function_archive
+       where migration = 'zella_checkins_one_per_visit' and signature = 'created: column message_drafts.review_request') then
+    alter table public.message_drafts drop column if exists review_request;
+    delete from public.zella_function_archive where migration = 'zella_checkins_one_per_visit'
+       and signature = 'created: column message_drafts.review_request';
+  end if;
+end $$;
 commit;
