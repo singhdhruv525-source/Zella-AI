@@ -313,3 +313,21 @@
 @media (max-width: 600px) {
   .zs-btn.zs-move-action { align-self: stretch; width: 100%; }
 }
+/* Texting registration (M10 "Fix the registration", D-93): the carriers' words, the steps, one action (D-82) */
+.zs-texting-reg { display: flex; flex-direction: column; align-items: flex-start; gap: var(--zella-space-3); }
+.zs-texting-said { display: flex; flex-direction: column; gap: var(--zella-space-1); align-self: stretch; padding: var(--zella-space-3); border-left: 3px solid var(--zs-warning); border-radius: var(--zs-radius-sm); background: var(--zs-warning-bg); }
+.zs-texting-said strong { font-size: 13.5px; }
+.zs-texting-said span { font-size: 13.5px; overflow-wrap: anywhere; }
+.zs-texting-said small { color: var(--zs-muted); font-size: 12.5px; }
+.zs-texting-reg .zs-rows { align-self: stretch; }
+.zs-texting-action { min-height: 44px; }
+@media (max-width: 600px) {
+  .zs-texting-action { align-self: stretch; width: 100%; }
+}
+.zs-texting-steps { display: flex; flex-direction: column; gap: var(--zella-space-2); margin: 0; padding-left: var(--zella-space-5); }
+.zs-texting-steps li { display: list-item; padding-left: var(--zella-space-1); }   /* keeps the <ol> numbers (CodeAnt on #276) */
+.zs-texting-steps li::marker { color: var(--zs-muted); font-weight: 600; font-size: 13.5px; }
+.zs-texting-steps li > strong, .zs-texting-steps li > span { display: block; }
+.zs-texting-steps li > span { margin-top: 2px; }
+.zs-texting-steps strong { font-size: 13.5px; }
+.zs-texting-steps span { color: var(--zs-muted); font-size: 13px; }
