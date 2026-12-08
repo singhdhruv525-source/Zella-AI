@@ -96,10 +96,10 @@ begin
    where jsonb_typeof(c.evidence) = 'object' and c.evidence ?| array['backfill', 'backfill_mark', 'backfill_merge']
      and not (c.evidence ->> 'backfill' = 'zella_merge_opt_out_backfill' and not (c.evidence ? 'backfill_mark')
               and exists (select 1 from public.zella_customer_merges m
-                           where m.business_id = c.business_id and m.dropped_id::text = c.evidence ->> 'backfill_merge'))
+                           where m.business_id = c.business_id and m.dropped_id = public.zella_evidence_uuid(c.evidence, 'backfill_merge')))
      and not (jsonb_typeof(c.evidence -> 'backfill_mark') = 'object' and not (c.evidence ?| array['backfill', 'backfill_merge'])
               and exists (select 1 from public.zella_customer_merges m
-                           where m.business_id = c.business_id and m.dropped_id::text = c.evidence -> 'backfill_mark' ->> 'merge_of'
+                           where m.business_id = c.business_id and m.dropped_id = public.zella_evidence_uuid(c.evidence -> 'backfill_mark', 'merge_of')
                              and m.merged_at = public.zella_evidence_time(c.evidence -> 'backfill_mark', 'merged_at')));
   if v_n > 0 then
     raise exception 'PRECONDITION: % consent row(s) already hold backfill, backfill_mark or backfill_merge and are not this file''s; nothing changed (report them to the owner)', v_n;

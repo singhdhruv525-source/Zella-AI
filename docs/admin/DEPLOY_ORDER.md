@@ -1682,6 +1682,10 @@ own deploy card, only with the owner's approval of that card (`NN-4`), and never
    Exact: it deletes only the rows the file added and takes off only the marks it wrote, each matched to the ledger as
    above; it refuses (`ROLLBACK_DRIFT`), changing nothing, if one of those rows changed since (a later merge moved or
    re-marked it; the record a row was moved from is read with `zella_evidence_uuid`, as the apply reads it). A row holding one of the file's keys that matches no ledger merge is never touched and never stops it.
+   It holds the same business locks while it runs: its rows are matched once, each by the ledger's primary key, into a
+   temporary table dropped at commit. Measured on the isolated copy (8 Dec 2026), 2,000 merges and 991 carried rows:
+   0.8 s (d6e1ba41's rollback, which compared the ledger key as text, took 28.1 s), with the same rows as before the
+   apply.
 7. Known limits. Each one fails open: it misses an opt-out, and the person can be contacted again (`NN-8`, `NN-11`):
    an opt-out on the dropped record's number or address alone is missed where production's merge cleared that detail
    and the kept customer doesn't hold it; the kept record's own opt-in dated after the merge counts as a later choice
