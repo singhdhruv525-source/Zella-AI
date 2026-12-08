@@ -780,6 +780,11 @@ most often needed:
   controls (`zella_live_switch_ask_stop`, `zella_live_switch_request_on`) ask the stored message only state, never the
   payment stop (CodeAnt on #682, 8 Dec 2026): a business paused only by the stop can't be "returned to full service"
   by an approval that changes nothing, and an admin can still put it in message only.
+  Archive rows (backend review of #682, 8 Dec 2026): R12d and the sends file check an archive row already there instead
+  of `on conflict do nothing` (the #267 and #291 pattern), so a re-run refuses `VERSION_MISMATCH` when a row isn't the
+  live version, or when this file's version is installed without its whole archived original. Their rollbacks report a
+  missing copy (or a missing `zella_function_archive`) as `ROLLBACK_ARCHIVE_MISSING` and a changed one as
+  `ROLLBACK_DRIFT`. Lesson: an archive insert that skips on conflict never proves the rollback can put the original back.
 - **Callbacks: at most 2 attempts (owner, 5 Dec 2026, PL2, D-103):** every business, now (`COM-4`). Missed-call and
   new-lead callbacks offer 1 or 2 tries (web, `owner-provision-business`, the database); a 3 from an industry default or
   an older app is saved as 2; `callbacks.max_attempts` defaults to 2 and is kept at 2 or less by a trigger (also when a

@@ -36,8 +36,38 @@ do $$ begin   -- read committed only: a statement after the lock below sees what
   end if;
 end $$;
 select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
+-- backend review of #682 (P3): an archive row already there is checked, never skipped with "on conflict do nothing" (as
+-- #267 and #291 do). The live version is archived only when no row is there, or the row is exactly it (its stored md5 and
+-- the md5 of its text both the live version's); this file's version installed is accepted only with its whole archived
+-- original, so the rollback can always put it back. Otherwise VERSION_MISMATCH and nothing changes. Answers 'mine'
+-- (this file's version), 'live' (archived) or 'other' (the caller refuses). Session only (pg_temp), dropped before commit.
+create function pg_temp.zpsa_archive(p_sig text, p_from text, p_to text) returns text
+language plpgsql as $fn$
+declare v_def text; v_cur text; a_txt text; a_md5 text; v_have boolean;
+begin
+  v_def := pg_get_functiondef(p_sig::regprocedure); v_cur := md5(v_def);
+  select md5(definition), definition_md5 into a_txt, a_md5 from public.zella_function_archive
+   where migration = 'zella_payment_stop_automations' and signature = p_sig;
+  v_have := found;
+  if v_cur = p_to then
+    if not v_have or a_txt is distinct from p_from or a_md5 is distinct from p_from then
+      raise exception 'VERSION_MISMATCH: % is this file''s version, but its archived original is missing or not the version it was made from (stored md5 %, text md5 %), so the rollback could not put it back. Ask the owner before changing the archive row (migration zella_payment_stop_automations)', p_sig, a_md5, a_txt;
+    end if;
+    return 'mine';
+  elsif v_cur = p_from then
+    if v_have and (a_txt is distinct from v_cur or a_md5 is distinct from v_cur) then
+      raise exception 'VERSION_MISMATCH: an archive row of % is already there and is not its live version (stored md5 %, text md5 %). Ask the owner before clearing it (migration zella_payment_stop_automations)', p_sig, a_md5, a_txt;
+    end if;
+    if not v_have then
+      insert into public.zella_function_archive (migration, signature, definition, definition_md5)
+      values ('zella_payment_stop_automations', p_sig, v_def, v_cur);
+    end if;
+    return 'live';
+  end if;
+  return 'other';
+end $fn$;
 do $$
-declare s text; d text;
+declare s text;
   r12a constant jsonb := '{"public.zella_payment_stop(uuid)": "adab91fd1a350efda09b86933f21437d",
                            "public.zella_payment_stop_note(uuid,text)": "72b0acfbc261b987e0bea44ff338b020"}';
 begin
@@ -49,11 +79,7 @@ begin
   if to_regclass('public.zella_function_archive') is null or to_regprocedure('public.zella_message_only(uuid)') is null then
     raise exception 'VERSION_MISMATCH: apply sql/zella_live_switches.sql first';
   end if;
-  d := pg_get_functiondef('public.zella_message_only(uuid)'::regprocedure);
-  if md5(d) = '176ea134ef1067b01619d89c5ff4decd' then
-    insert into public.zella_function_archive (migration, signature, definition, definition_md5)
-    values ('zella_payment_stop_automations', 'public.zella_message_only(uuid)', d, md5(d)) on conflict (migration, signature) do nothing;
-  elsif md5(d) <> '77e1311e44c7ddda984c0480a48880f7' then
+  if pg_temp.zpsa_archive('public.zella_message_only(uuid)', '176ea134ef1067b01619d89c5ff4decd', '77e1311e44c7ddda984c0480a48880f7') = 'other' then
     raise exception 'VERSION_MISMATCH: public.zella_message_only(uuid) is not sql/zella_live_switches.sql''s version or this file''s';
   end if;
   if to_regprocedure('public.zella_payment_stop_state(uuid)') is not null
@@ -114,12 +140,8 @@ begin
   for c in select x from jsonb_array_elements(changes) x loop
     v_sig := c ->> 'sig'; v_from := c ->> 'from'; v_to := c ->> 'to';
     if to_regprocedure(v_sig) is null then raise exception 'VERSION_MISMATCH: % is missing (apply sql/zella_platform_approvers.sql first)', v_sig; end if;
-    d := pg_get_functiondef(v_sig::regprocedure);
-    if md5(d) = v_from then
-      insert into public.zella_function_archive (migration, signature, definition, definition_md5)
-      values ('zella_payment_stop_automations', v_sig, d, md5(d)) on conflict (migration, signature) do nothing;
-    elsif md5(d) <> v_to then
-      raise exception 'VERSION_MISMATCH: % is not the version this file was written for (%)', v_sig, md5(d);
+    if pg_temp.zpsa_archive(v_sig, v_from, v_to) = 'other' then
+      raise exception 'VERSION_MISMATCH: % is not the version this file was written for (%)', v_sig, md5(pg_get_functiondef(v_sig::regprocedure));
     end if;
   end loop;
   -- then each exact text change, on the live version only (a repeat finds this file's version and changes nothing)
@@ -136,4 +158,5 @@ begin
     end if;
   end loop;
 end $x$;
+drop function pg_temp.zpsa_archive(text, text, text);
 commit;
