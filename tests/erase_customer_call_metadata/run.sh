@@ -30,15 +30,16 @@ pass=0; fail=0
 ok() { pass=$((pass + 1)); echo "ok   $*"; }
 bad() { fail=$((fail + 1)); echo "FAIL $*"; }
 q() { "${P[@]}" -d "$DB" "$@"; }
-FNS="'zella_erase_customer', 'zella_erase_customer_records', 'zella_erased_customer_row_guard', 'zella_reconcile_call', 'zella_record_call_result', 'zella_record_call_status', 'zella_record_inbound_call'"
+FNS="'zella_erase_customer', 'zella_erase_customer_records', 'zella_erased_customer_row_guard', 'zella_reconcile_call', 'zella_record_call_result', 'zella_record_call_status', 'zella_record_callback_attempt', 'zella_record_inbound_call'"
 # a fingerprint that could not be read fails the run (never two empty reads compared as equal)
 snapshot() { q -c "select pg_get_functiondef(p.oid), p.proowner, p.proacl from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname in ($FNS) order by p.proname" \
   || zclaim_fail "the functions' fingerprint could not be read"; }
 md5s() { q -c "select string_agg(md5(pg_get_functiondef(p.oid)), ' ' order by p.proname) from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname in ($FNS)" \
   || zclaim_fail "the functions' md5s could not be read"; }
 # this file's versions of the provider's late writers (the D-232 fence), in name order
-# (after the row guard, 06fdfebae78fa20940d6a49ce9456dca, which sorts before them)
-LATE_FNS="06fdfebae78fa20940d6a49ce9456dca 5c1dd2c5d4b24c8f13aee8c7afec9cf6 2f7018102c0a774db771a2d8d8251b77 b4f4b35d733edf59bdb26d46c3ede5b2 97b7cf92e71d29f87b4396c9232ac46b"
+# (after the row guard, 06fdfebae78fa20940d6a49ce9456dca, which sorts before them; zella_record_callback_attempt's
+# production version df4d1efd included, so the rollback's exact restore of it is checked too: CodeAnt nitpick)
+LATE_FNS="06fdfebae78fa20940d6a49ce9456dca 5c1dd2c5d4b24c8f13aee8c7afec9cf6 2f7018102c0a774db771a2d8d8251b77 b4f4b35d733edf59bdb26d46c3ede5b2 df4d1efd7ac9fdabe8b44c46567c81aa 97b7cf92e71d29f87b4396c9232ac46b"
 
 # label | files of main's pending versions | md5 of zella_erase_customer and zella_erase_customer_records after this file
 # (then the three late writers, $LATE_FNS)
