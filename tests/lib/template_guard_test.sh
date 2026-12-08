@@ -50,7 +50,8 @@ check() { # label, sentinel or -, command...
 # OID. Checked in the scripts themselves: running them with ZPG_TEMPLATE set to such a name would only build a template
 for s in live_switches:_mail_ plan_catalog_lock:_sg_; do
   f="$REPO/tests/${s%%:*}/run.sh"; suf=${s#*:}
-  if grep -q "DB2=\${DB}${suf}\$RID" "$f" && grep -q 'export ZELLA_OWN_DBS' "$f" && helper_cmd "$f" && ! grep -qiE 'drop database' "$f"; then
+  # (plan_catalog_lock cuts DB to 29 characters first, so the name always fits; CodeAnt on #288)
+  if grep -qE "DB2=\\\$\\{DB(:0:[0-9]+)?\\}${suf}\\\$RID" "$f" && grep -q 'export ZELLA_OWN_DBS' "$f" && helper_cmd "$f" && ! grep -qiE 'drop database' "$f"; then
     ok "${s%%:*}: its second database is run-unique, made and dropped only as this run's own"
   else bad "${s%%:*}: a fixed second database name, or a drop by name, is back"; fi
 done

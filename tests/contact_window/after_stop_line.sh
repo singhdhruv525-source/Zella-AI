@@ -39,30 +39,16 @@ SL="$REPO/sql/zella_sms_stop_line.sql"; SLR="$REPO/sql/rollback/zella_sms_stop_l
 LS="$REPO/sql/zella_live_switches.sql"; LSR="$REPO/sql/rollback/zella_live_switches_rollback.sql"
 CBR="$REPO/sql/rollback/zella_callback_customer_rollback.sql"
 passes=0; fails=0; ok() { echo "PASS $*"; passes=$((passes + 1)); }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }
-# every database this run makes is recorded by its OID once it exists, and only that very database is dropped (the
-# MADE/dropmade pattern of tests/security/run.sh; CodeAnt on #731): a name that already exists is refused, never reused.
-# Each name is taken with create database (which fails when it exists) before it is built, and its record goes only once
-# it is really dropped, so a failed drop is tried again on exit (CodeAnt on #736, the same pattern). Temporary files go
-# in one directory removed on exit, whatever ends the run (CodeAnt nitpick on #731). Two runs at once with the same
-# ZTEST_DB are not supported (the default is run-unique).
-declare -A MADE=()
+# every database this run makes is recorded by its OID in this run's own list (tests/lib/isolated_guard.sh, #288): a name
+# that already exists is refused, never dropped or rebuilt; one is dropped only while it is the very database this run
+# recorded (zella_own_db_drop), and whatever is left is dropped at exit by the handler zella_install_cleanup_trap
+# installs (build_live.sh records each build in the list itself). Temporary files go in one directory, removed on exit
+# by that same handler. Two runs at once with the same ZTEST_DB are not supported (the default is run-unique).
 TMPD=$(mktemp -d) || exit 1
+zella_install_cleanup_trap 'rm -rf "$TMPD"'
 dboid() { "${P[@]}" -d postgres -c "select oid from pg_database where datname = '$1'"; }
-fresh_name() { zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$1" || exit 1
-  [ -z "$(dboid "$1")" ] || { echo "REFUSED: $1 already exists; this suite uses only databases it creates: set ZTEST_DB to a new name" >&2; exit 1; }; }
-mark() { local o; o=$(dboid "$1") || { echo "FAIL $1: its OID could not be read; if this run made it, drop it by this exact name"; exit 1; }
-  if [ -n "$o" ]; then MADE[$1]=$o; else unset "MADE[$1]"; fi; }
-claim() { fresh_name "$1"; "${P[@]}" -d postgres -c "create database \"$1\"" > /dev/null 2>&1 \
-    || { echo "REFUSED: $1 could not be made (it may exist now); this suite uses only databases it creates" >&2; exit 1; }
-  mark "$1"; }
-clone() { fresh_name "$2"; "${P[@]}" -d postgres -c "create database \"$2\" template \"$1\"" > /dev/null 2>&1 || return 1; mark "$2"; }
-dropmade() { local o rec=${MADE[$1]:-}; [[ "$rec" =~ ^[0-9]+$ ]] || { unset "MADE[$1]"; return 0; }
-  o=$(dboid "$1") || { echo "FAIL cleanup: $1 could not be checked; drop it by this exact name if it is this run's"; return 1; }
-  [ "$o" = "$rec" ] || { unset "MADE[$1]"; return 0; }   # gone, or another database of that name since: never dropped
-  "${P[@]}" -d postgres -c "drop database if exists \"$1\" with (force)" > /dev/null 2>&1 && [ -z "$(dboid "$1")" ] \
-    || { echo "FAIL cleanup: $1 could not be dropped; drop it by this exact name"; return 1; }
-  unset "MADE[$1]"; }   # the record goes only once the database is gone, so a failed drop is tried again
-trap 'rc=$?; rm -rf "$TMPD"; for d in "${!MADE[@]}"; do dropmade "$d" || rc=1; done; exit $rc' EXIT
+fresh_name() { zella_own_db_absent "$ZPG_HOST" "$ZPG_PORT" "$1" || { echo "REFUSED: $1 already exists (or could not be checked); this suite uses only databases it creates: set ZTEST_DB to a new name" >&2; exit 1; }; }
+clone() { zella_own_db_copy "$ZPG_HOST" "$ZPG_PORT" "$2" "$1"; }
 # every name this run will make, checked before anything is built: a name too long or one that already exists stops
 # the suite here, never halfway
 for n in "$DB" "${DB}_m" "${DB}_u" "${DB}_tp1" "${DB}_tp2" "${DB}_old"; do fresh_name "$n"; done
@@ -80,8 +66,8 @@ behavior() {   # $1 behavior file: ALL PASSED and its PASS count, or the first f
   nosecret; local out; out=$("${P[@]}" -d "$DB" -f "$1" 2>&1); secret
   echo "$out" | grep -qx 'ALL PASSED' && echo "ALL PASSED ($(echo "$out" | grep -c '^PASS ') checks)" || echo "$out" | grep -m1 -E 'FAILED|ERROR'; }
 
-claim "$DB"
-"$REPO/tests/lib/build_live.sh" "$DB" --until zella_message_caller_match > /dev/null; rc=$?; mark "$DB"; [ $rc = 0 ] || { bad "build"; finish; }
+fresh_name "$DB"
+"$REPO/tests/lib/build_live.sh" "$DB" --until zella_message_caller_match > /dev/null; rc=$?; [ $rc = 0 ] || { bad "build"; finish; }
 # production since 7 Dec 2026 (#678, then #725; both safe to run twice, so this also holds once sql/MANIFEST lists them)
 for f in zella_message_caller_match zella_callback_customer zella_admin_access_safety; do
   [ -z "$(err "$REPO/sql/$f.sql")" ] || { bad "$f: $(err "$REPO/sql/$f.sql")"; finish; }
@@ -125,7 +111,7 @@ M="${DB}_m"
 if ! clone "$DB" "$M"; then bad "missing prepare: the copy $M could not be made (the check did not run)"; else
   o=$DB; DB=$M; q "drop function public.zella_prepare_sms(uuid,uuid,text,jsonb,text)" > /dev/null; M0=$(fp)
   [ "$(err "$F")" = VERSION_MISMATCH ] && [ "$(fp)" = "$M0" ] && ok "with zella_prepare_sms missing the file stops (VERSION_MISMATCH), nothing changed" || bad "missing prepare: [$(err "$F")]"
-  DB=$o; dropmade "$M" || bad "cleanup of $M"
+  DB=$o; zella_own_db_drop "$ZPG_HOST" "$ZPG_PORT" "$M" || bad "cleanup of $M"
 fi
 U="${DB}_u"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$U" || exit 1
 if ! clone "$DB" "$U"; then bad "full undo: the copy $U could not be made (the check did not run)"; else
@@ -141,7 +127,7 @@ if ! clone "$DB" "$U"; then bad "full undo: the copy $U could not be made (the c
   [ -z "$(err "$u2")" ] && [ -z "$(err "$CBR")" ] \
     && [ "$(q "$TWO")" = 8d7704f5/f9221c13 ] && ok "newest first (this file, then $order backwards, then #725): production's two functions (8d7704f5, f9221c13)" \
     || bad "full undo: $(q "$TWO")"
-  DB=$o; dropmade "$U" || bad "cleanup of $U"
+  DB=$o; zella_own_db_drop "$ZPG_HOST" "$ZPG_PORT" "$U" || bad "cleanup of $U"
 fi
 
 # behavior on the full stack; #725's behavior file also checks the viewer fix for Add callback, so main's built
@@ -205,8 +191,8 @@ t "a callback asked for at 3 a.m. on the business's clock is due at its next cal
 CCQ="select pg_get_functiondef('$SIG_CC'::regprocedure)"
 MSO="zella_admin_access_safety zella_live_switches zella_customer_timezone zella_reminder_times zella_usage_month"
 chain() { for f in "$@"; do e=$(err "$REPO/sql/$f.sql"); [ -z "$e" ] || { echo "$f:$e"; return; }; done; }
-fresh2() { claim "$1"; DB=$1; "$REPO/tests/lib/build_live.sh" "$DB" --until zella_message_caller_match > /dev/null; local rc=$?
-  mark "$DB"; [ $rc = 0 ] || { bad "build $1"; finish; }; }
+fresh2() { fresh_name "$1"; DB=$1; "$REPO/tests/lib/build_live.sh" "$DB" --until zella_message_caller_match > /dev/null; local rc=$?
+  [ $rc = 0 ] || { bad "build $1"; finish; }; }
 # tool policy first (its version with #725, 9285ad0b), then this file; and this file first, then tool policy (with #725 after
 # both). Built from main's files: tool policy before #678 and #725 (the md5s #725 lists for them)
 fresh2 "${MAIN:=$DB}_tp1"
