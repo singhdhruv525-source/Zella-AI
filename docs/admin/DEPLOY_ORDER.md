@@ -716,14 +716,26 @@ customer erasure, and every erasure request, fails with a not-null violation and
    accepts only step 3's versions and refuses (`VERSION_MISMATCH`) before it.
 5. `sql/zella_erase_customer_everything.sql` (owner decision D-139), right after step 4, at read committed: erasure
    clears everything about the customer in 47 tables (`zella_erase_customer_records`). Keeps the consent and opt-out
-   records (`contact_consents`, opt-ins included), the request record and money amounts. It accepts only step 4's versions and refuses (`VERSION_MISMATCH`) before it.
+   records (`contact_consents`, opt-ins included), the request record and money amounts. It accepts only step 4's
+   versions, or those versions after #728 (`sql/zella_merge_keeps_opt_out.sql`), and refuses (`VERSION_MISMATCH`)
+   before it. With #728: apply #728 first (it accepts step 4's versions today); the two files' edits of
+   `zella_erase_customer` and `zella_receive_inbound_email` commute, and #728's merge lock stays before this file's
+   customer row lock. If #728 is applied after this file instead, #728 must also accept these versions (old -> what
+   #728's own edits make of them): `zella_erase_customer` `739c8cb28ece4783e2048bf53dc67b2b` ->
+   `9dac5579d80c192714ec0284a8985207`, `68810614a965fd3270d863e66170431f` -> `40f24df75c483ade4edc19b9d1e17b71`,
+   `93b5948fd34fcdf9bb288c5038f629a3` -> `dbbba4c11318d0391333a0b27d52ba75`, `972a3f6cad165091985dcca399d6e217` ->
+   `12710692940f06df240ac99b6936c802`; `zella_receive_inbound_email` `d973c3497143a789fb12f26b3c9de270` ->
+   `e57768c05626257a21cc961a2cf7db2b`, `d9ab498e48124d06b0f899c1959e1459` -> `a9e56fe215d8ddda76723dc4382a93c6`
+   (and step 6's versions, listed there).
    It also changes `zella_fulfil_data_rights_request` so a fulfilled erasure keeps no note (production's version
    `ba75daee` only). In `docs/admin/deploy-order.txt` it is the last line, after `zella_payment_stop_writes`, whose
    trigger lets an erasure through while a business is stopped for payment (it allows writes made inside
    `zella_erase_customer`).
-   Late details are refused (D-232): the erased customer row is marked (`metadata.erased`); a new message or Meta reply
-   on their conversation is refused (`CUSTOMER_ERASED`); a Meta reply claimed for sending is cancelled. Its triggers
-   wait at most 5 seconds for their tables (`lock_timeout`): on a timeout nothing changed, run it again. Verify:
+   Late details are refused (D-232): the mark is the erasure's own `customer_erased` audit record (server-only); a new
+   message or Meta reply on their conversation, or a row on one of 22 tables that links them, is refused
+   (`CUSTOMER_ERASED`); a Meta reply claimed for sending is cancelled; an inbound email replying to their thread starts a
+   new conversation. The customer row is locked before the erasure's first write. Its triggers wait at most 2 seconds
+   for their tables (`lock_timeout`): on a timeout nothing changed, run it again. Verify:
    `select md5(pg_get_functiondef('public.zella_meta_record_send(uuid,boolean,text,text,boolean,boolean)'::regprocedure));`
    is `80c578ebe51f115fe37042140eaf88fc`.
 5a. Then, with the owner's approval, deploy the Meta Sender workflow (`n8n/workflows/zella-meta-sender.json`): its
@@ -763,9 +775,11 @@ Not erased by steps 5 and 6 (follow-ups for the owner):
 Rollback: first put the Meta Sender workflow back (its "Get token" step on `zella_meta_token`), then
 `sql/rollback/zella_erase_customer_call_metadata_rollback.sql` (it refuses, `ROLLBACK_BLOCKED`, while any erased call
 exists), then `sql/rollback/zella_erase_customer_everything_rollback.sql` (it restores step 4's version and production's
-`zella_fulfil_data_rights_request` and `zella_meta_record_send`, and drops `zella_erase_customer_records` and the D-232
-guard). It refuses (`ROLLBACK_BLOCKED`, naming the count, nothing changed) while any customer erased under step 5
-exists: only step 5's guards keep their late details out, so roll forward instead. Then `sql/rollback/zella_erase_customer_lost_reason_rollback.sql` (it restores step 3's
+`zella_fulfil_data_rights_request` and `zella_meta_record_send` and the `zella_receive_inbound_email` it found, and
+drops `zella_erase_customer_records` and the D-232 guards). It refuses (`ROLLBACK_BLOCKED`, naming the count, nothing
+changed) while any erased customer exists (a `customer_erased` audit record): only step 5's guards keep their late
+details out, so roll forward instead. It locks `customers` in exclusive mode for its short transaction (at most 2
+seconds' wait): foreign key checks of writers that link a customer wait meanwhile, so run it at a quiet time. Then `sql/rollback/zella_erase_customer_lost_reason_rollback.sql` (it restores step 3's
 version and production's `zella_set_lead_stage`), then
 `sql/rollback/zella_erase_customer_qualification_rollback.sql`, before any rollback of #223, #215 or
 `sql/zella_privacy_retention.sql`. It restores the function exactly, so erasures fail again; customers erased in

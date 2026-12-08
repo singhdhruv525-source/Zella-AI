@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Zella Voice: the rollback of sql/zella_erase_customer_everything.sql never runs while an erasure that will mark its
-# customer is in flight (D-232; the rollback's ROLLBACK_BLOCKED check). Usage: rollback_race.sh <db>, on a database
-# built with the file applied and no customer erased under it yet (isolated test server only, QA-1; called by run.sh
+# customer (its 'customer_erased' audit record) is in flight (D-232; the rollback's ROLLBACK_BLOCKED check). Usage: rollback_race.sh <db>, on a database
+# built with the file applied and no customer erased yet (isolated test server only, QA-1; called by run.sh
 # after its guard). Fake values only (SEC-4).
 # Session E, the owner, erases a customer. A trigger this test adds holds E inside zella_erase_customer_records (at its
 # meta_contacts update, a table only that function touches, after it has locked the customer row: row share on
@@ -20,7 +20,7 @@ ELOG=$(mktemp); RLOG=$(mktemp)
 TRG="zr_rb_race_hold_$$_$RANDOM"
 cleanup() { "${P[@]}" -c "drop trigger if exists $TRG on public.meta_contacts" -c "drop function if exists public.$TRG()" > /dev/null 2>&1; rm -f "$ELOG" "$RLOG"; }
 trap cleanup EXIT
-[ "$("${P[@]}" -c "select count(*) from public.customers where metadata ->> 'erased' = 'true'")" = 0 ] || { echo "RB_RACE_FAIL a customer was already erased under the file"; exit 1; }
+[ "$("${P[@]}" -c "select count(*) from public.audit_logs where entity_type = 'customer' and action = 'customer_erased'")" = 0 ] || { echo "RB_RACE_FAIL a customer was already erased"; exit 1; }
 ids=$("${P[@]}" <<'SQL'
 with i as (select id from public.industries limit 1),
      b as (insert into public.businesses (name, industry_id, is_active) select 'Rollback race test', id, true from i returning id),
@@ -68,7 +68,7 @@ PGAPPNAME=$RAPP "${P[@]}" -f "$REPO/sql/rollback/zella_erase_customer_everything
 PGAPPNAME=${RAPP}_done "${P[@]}" -c "select pg_sleep(1)" > /dev/null &
 wait "$epid"
 wait
-marked=$("${P[@]}" -c "select count(*) from public.customers where id = '$cust' and metadata ->> 'erased' = 'true'")
+marked=$("${P[@]}" -c "select count(*) from public.audit_logs where entity_type = 'customer' and action = 'customer_erased' and entity_id = '$cust'")
 guard=$("${P[@]}" -c "select to_regprocedure('public.zella_conversation_erased(uuid)') is not null")
 if [ "$rrc" = 0 ] && [ "$marked" = 1 ]; then echo "RB_RACE_FAIL the rollback ran while the erasure marked its customer (guard left: $guard)"
 elif ! grep -qx 'e 0' "$ELOG"; then echo "RB_RACE_FAIL the erasure: $(grep -m1 ERROR "$ELOG")"

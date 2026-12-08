@@ -580,14 +580,26 @@ most often needed:
   without the requester's name, contact or note; whether a law needs them is a question for counsel), and money records
   (amounts kept for taxes, descriptions and names removed). Built in `sql/zella_erase_customer_everything.sql`, stacked
   on #684, not applied. Review fixes (6 Dec 2026): it also clears call failure reasons, free text callback outcomes and
-  callback attempt errors, locks the customer row first (a booking made during the erasure is erased too), and a
+  callback attempt errors, locks the customer row (a booking made during the erasure is erased too), and a
   fulfilled erasure request no longer takes a note. What it can't erase is listed in `docs/admin/DEPLOY_ORDER.md`.
-  Review fixes (8 Dec 2026, D-232): the erased customer row is marked (`metadata.erased`); a new message or Meta reply on
-  their conversation is refused (`CUSTOMER_ERASED`, trigger `zella_erased_customer_guard`); a Meta reply a worker
-  claimed before the erasure is cancelled, and the Meta Sender now takes its token per reply from
-  `zella_meta_send_token` (none for an erased customer's reply; the workflow change ships with the file); its report
-  (`zella_meta_record_send`) never queues such a reply again. The rollback refuses while any customer erased this way
-  exists (`ROLLBACK_BLOCKED`). Left open: a token handed out just before an erasure can still be used for that one send.
+  Review fixes (8 Dec 2026, D-232): a new message or Meta reply on an erased customer's conversation is refused
+  (`CUSTOMER_ERASED`, trigger `zella_erased_customer_guard`); a Meta reply a worker claimed before the erasure is
+  cancelled, and the Meta Sender now takes its token per reply from `zella_meta_send_token` (none for an erased
+  customer's reply; the workflow change ships with the file); its report (`zella_meta_record_send`) never queues such a
+  reply again. The rollback refuses while any erased customer exists (`ROLLBACK_BLOCKED`). Left open: a token handed
+  out just before an erasure can still be used for that one send.
+  Second review (8 Dec 2026): the mark is now the erasure's own `customer_erased` audit record, server-only (it was
+  `customers.metadata.erased`, which any active non-viewer member can change: a staff member cleared it and a late
+  message and the rollback went through). The customer row is locked before the erasure's first write (it used to be
+  locked only after messages, calls, callbacks, appointments, tasks and requests were cleared, so a booking committed
+  meanwhile kept its description). A new trigger, `zella_erased_customer_link_guard`, on the 22 tables whose
+  `customer_id` links a customer, refuses a row that links an erased customer after waiting for an erasure under way (a
+  booking made during an erasure was kept after it); not on `contact_consents`, `email_unsubscribe_tokens` (`NN-8`) or
+  `data_rights_requests`. An inbound email replying to an erased customer's thread starts a new conversation instead of
+  failing the webhook. Every lock waits at most 2 seconds. #728 (merge keeps opt-out) edits `zella_erase_customer` and
+  `zella_receive_inbound_email` too: the two files' edits commute, the file accepts #728's versions, and the order
+  chosen is #728 first. Lesson: a mark that guards erased data must live where only the server can write it; check the
+  table's grants and policies before trusting a column as a fence.
   Lesson: under `set -u`, bash unsets a coprocess's `_PID` variable when it ends; keep the process id under a name of
   your own (the inline name claim in `tests/erase_customer_everything/run.sh`, `claim_test.sh`).
 - **D-135, erasure clears the lost reason (owner, 5 Dec 2026):** erasing a customer (`PRV-5`) also clears

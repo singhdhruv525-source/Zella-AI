@@ -3,7 +3,9 @@
 # Usage: race.sh <db>, on a database already built with sql/zella_erase_customer_everything.sql applied (isolated test
 # server only, QA-1; called by run.sh after its guard). Session A books an appointment for the customer and keeps its
 # transaction open; session B erases the customer meanwhile. The erasure locks the customer row first, so it waits for
-# A's commit and then clears that appointment's title and notes. Prints "RACE_OK" or "RACE_FAIL <row>". Fake values (SEC-4).
+# A's commit and then clears that appointment's title, description and notes. The description is cleared by
+# zella_erase_customer itself, before its records helper: before the review fix, the customer row was locked only in
+# that helper, so the description of a booking committed meanwhile was kept (the lock now comes before the first write). Prints "RACE_OK" or "RACE_FAIL <row>". Fake values (SEC-4).
 # Synchronized on the locks themselves, never on timing: A holds its booking open until B is seen waiting on a lock in
 # pg_locks (the activity snapshot cleared before every look), or until B's erasure has committed (without the row lock
 # B never waits, which is the bug this test catches). B starts only once A is in that loop. Each look is limited to this
@@ -26,8 +28,8 @@ SQL
 read -r biz cust owner <<< "$ids"
 [ -n "${owner:-}" ] || { echo "RACE_FAIL setup"; exit 1; }
 # A: book, then keep the transaction open until B waits on a lock or B's erasure has committed
-( PGAPPNAME=$AAPP "${P[@]}" -c "begin" -c "insert into public.appointments (business_id, customer_id, title, internal_notes, start_time, end_time)
-    values ('$biz', '$cust', 'RACESECRET booked', 'RACESECRET notes', now() + interval '1 day', now() + interval '1 day 1 hour')" \
+( PGAPPNAME=$AAPP "${P[@]}" -c "begin" -c "insert into public.appointments (business_id, customer_id, title, description, internal_notes, start_time, end_time)
+    values ('$biz', '$cust', 'RACESECRET booked', 'RACESECRET description', 'RACESECRET notes', now() + interval '1 day', now() + interval '1 day 1 hour')" \
   -c "do \$\$ declare n integer := 0; begin
         loop
           perform pg_stat_clear_snapshot();   -- else this transaction keeps its first view of pg_locks and pg_stat_activity
@@ -47,5 +49,5 @@ PGAPPNAME=$BAPP "${P[@]}" -c "begin; select set_config('request.jwt.claims', jso
   set local role authenticated; select public.zella_erase_customer('$biz', '$cust'); commit;" > /dev/null || { wait "$apid"; echo "RACE_FAIL erasure"; exit 1; }
 wait "$apid"
 grep -qx 'a 0' "$ALOG" || { echo "RACE_FAIL session A: $(cat "$ALOG")"; exit 1; }
-row=$("${P[@]}" -c "select title || ' | ' || coalesce(internal_notes, '') from public.appointments where customer_id = '$cust'")
+row=$("${P[@]}" -c "select title || ' | ' || coalesce(description, '') || ' | ' || coalesce(internal_notes, '') from public.appointments where customer_id = '$cust'")
 [[ -n "$row" && "$row" != *RACESECRET* ]] && echo RACE_OK || echo "RACE_FAIL $row"
