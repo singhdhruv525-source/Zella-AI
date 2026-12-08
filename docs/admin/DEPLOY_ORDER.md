@@ -1648,9 +1648,10 @@ the definitions of every function it edits before (its archive keeps them too) a
    nothing (`DB-2`; tested twice).
 4. Postgres 17: the md5s were built on the isolated Postgres 16; apply once on an isolated 17 copy before the deploy
    window (never production).
-5. After it, merging a record that is already merged away (or archived) is refused with `MERGE_ALREADY_MERGED`. The
-   app shows its general "That didn't work" message with that code until a translation is added (screen work, not in
-   this pull request).
+5. After it, a merge whose dropped record is already merged away (or archived) is refused with `MERGE_ALREADY_MERGED`;
+   a merge whose kept record is archived is still refused with `KEEP_ARCHIVED`, as before (production's check, from
+   `sql/zella_review_sql_fixes.sql`). The app shows its general "That didn't work" message with `MERGE_ALREADY_MERGED`
+   until a translation is added (screen work, not in this pull request).
 6. The customer-structure lock (backend review on #728; `NN-8`): one transaction advisory lock per business
    (`hashtextextended('zella_merge|' || business_id, 0)`), held to commit. `zella_merge_customers` takes it exclusive
    after its role check and before any row lock, and `zella_resolve_duplicate` (through which the app merges) takes it
