@@ -170,6 +170,8 @@ write it (decision D2, option A).
     `business_id` (the call or `assistant_deliveries` row, or the claimed work item), never a value the worker
     reports.
   - Calls: written when the end-of-call report is recorded, with the model from `assistant_deliveries`.
+    `assistant_deliveries.business_id` can be null on `main`: a delivery with no business writes no usage row; it is
+    quarantined and alerted (TEN-12), never assigned to a business by guesswork.
   - Jobs: the worker reports the provider's token counts in the completion call it already makes. The database first
     checks the envelope (the claimed item, its business and the claim token) against the stored item, then writes
     the row with the item's business; a mismatch is refused with `TENANT_MISMATCH` and writes nothing. The worker
@@ -254,11 +256,14 @@ the rollback restores it exactly (DB-4), the pattern `sql/zella_model_defaults.s
   sent to the voice provider carries the model, as today; it never reaches the business.
 - **Audit records need care.** `audit_logs` is readable by business members for rows that carry their `business_id`
   (`09_policies.sql`, "business members can view audit logs", plus a `select` grant to `authenticated`). An audit
-  row with the business id and a model name would leak it. Recommended (decision D7, option A): the audit row
-  (`platform.business_model_set`, `_cleared`, `_paused`, `_resumed`) is written with **no** `business_id` column
-  value and the business id inside its data, so only platform admins read it; the tenant-owned
-  `business_ai_model_history` (4.2) carries `business_id` for TEN-1 and is server only. This reads TEN-1 ("including
-  logs") narrowly, so the owner decides.
+  row with the business id and a model name would leak it. Recommended (decision D7, option B): the audit row
+  (`platform.business_model_set`, `_cleared`, `_paused`, `_resumed`) keeps its `business_id` (TEN-1: "No exceptions,
+  including logs"), and a restrictive SELECT policy on `audit_logs` for `authenticated` hides every `platform.business_model_*`
+  row from every member of the business, owners included, so only platform admins (server side) read it. This is the
+  pattern #257 uses for billing rows (`zella_audit_billing_roles`, `zella_audit_hide_plan_saves`: restrictive, so no
+  permissive policy can widen it). The tenant-owned `business_ai_model_history` (4.2) carries `business_id` too and
+  is server only. Tests: an owner, admin, manager, staff and viewer of the business each read none of these rows, and
+  the rows keep their `business_id`.
 - The AI receptionist never says which model it runs on. Its prompt never contains the model name (SEC-23).
 - Tests check all of this (§11).
 
@@ -354,7 +359,7 @@ Every case is written first and seen failing (QA-3).
 | Area | Cases |
 |---|---|
 | Cross-business | a usage report naming B's item under A's envelope is refused (`TENANT_MISMATCH`) and writes no usage row or key; the same source counted for A and for B never collides, and a retried report counts once; owner sets a model for A: B's jobs still use the platform value; B's members can't read A's choice; a claim batch with items of A and B gives each its own model; a request body naming another business id is checked against the row and refused |
-| Members can't see it | every role of A (owner to viewer) through `authenticated`: no select on the new tables; no execute on the new functions; no model name in `audit_logs` rows they can read; `zella_call_insights_list` and other member reads return no model |
+| Members can't see it | every role of A (owner to viewer) through `authenticated`: no select on the new tables; no execute on the new functions; no model name in `audit_logs` rows they can read (the `platform.business_model_*` rows keep their `business_id` and the restrictive policy hides them from every role, D7); `zella_call_insights_list` and other member reads return no model |
 | Wrong role | read-only admin, admin with `ai.configure`, super admin who is not an owner, no actor, unknown actor: `APPROVER_REQUIRED`; the owner and the partner pass; a former partner is refused; set without a fresh code is refused at the edge |
 | Wrong plan | Core, `base`, `pro`, no plan, shared subscription only: `PLAN_BELOW_MIN`; Nova, Apex, Custom: allowed; a downgrade saved for next period: still used until then, paused after; upgrade again: stays paused until resumed; a business below Nova with a saved choice still appears in the list as paused, and Clear works for it |
 | AI job claims | a call summary claimed, timed out and claimed again under another model: the first claim's late completion answers `CLAIM_LOST` and records no result and no usage; the second records its result with the model stamped at its claim; another business's item answers `TENANT_MISMATCH`; with a claim held, the old item-id-only completion and a direct `service_role` update of the claim columns are both refused |
@@ -437,7 +442,7 @@ Plain words, options, and my recommendation. Nothing in this list is decided unt
 | D4 | **Price effect** of a chosen model. | Open. Possible shapes: no charge; a monthly add-on per job; passing on the cost above the platform default. | **Owner to decide** (BIL-1, BIZ-7). Suggest deciding after 30 days of the cost numbers in §4.5. |
 | D5 | Who can **see** the Models list? | A. Only the two owners. B. All admins see the models; only owners see cost. | **A** for now. Fewer eyes on cost and on which business runs what. |
 | D6 | Old tiers (`base`, `pro`), businesses with no plan, a free trial. | A. Not eligible; a trial counts as the plan it is on. B. Treat `pro` like Nova. | **A.** Fails closed (SEC-9); old tiers are test data. |
-| D7 | Audit record without leaking the model name to the business. | A. Audit row without the business id column (id inside its data), plus a private history table with the business id. B. Add a "platform only" flag to `audit_logs` and narrow the business policy. | **A.** Smaller change. It reads TEN-1 narrowly, which is why you decide. |
+| D7 | Audit record without leaking the model name to the business. | A. Audit row without the business id column (id inside its data), plus a private history table with the business id. B. Keep the business id on the audit row and hide `platform.business_model_*` rows from every member with a restrictive SELECT policy on `audit_logs` (the pattern #257 uses, `zella_audit_billing_roles`), plus the private history table. | **B.** A would be an exception to TEN-1 ("No exceptions, including logs"); B needs none, and reuses a reviewed pattern. |
 | D8 | A kill switch for business models. | A. Yes: a live switch, off at first, both owners to turn it on, either owner to turn it off. B. No switch. | **A** (ARC-8, INC-1). |
 | D9 | Screen shape for the six settings, which are five controls (phone calls is one provider and model pair). | A. Phone calls dropdown in front of the name; the other four open per row. B. Five dropdown columns. C. One page per business. | **A.** Matches your ask and fits a phone. |
 | D10 | Does the business learn anything? | A. Nothing. B. A neutral line, "Your receptionist uses a setup chosen by Zella Voice," with no name. | **A.** Your privacy rule; nothing to explain. |
@@ -461,7 +466,8 @@ still needs the other owner's approval. The plan follows that and sends the othe
    fell back to a written model name when the item had none (AI-19). Fixed on `main` by #717: each now sends nothing
    when the model is missing. The call summary workflow is still not produced by `n8n/src/build.mjs` (AUT-6).
 4. `audit_logs` rows with a `business_id` are readable by that business's members, so any admin audit row that holds
-   private platform detail with a business id is visible to the business.
+   private platform detail with a business id is visible to the business, unless a restrictive SELECT policy hides it
+   (as #257 does for billing rows; D7 recommends the same for model changes).
 5. Outbound calls use a stored provider assistant, not one built per call.
 6. `voice_pricing` stores rates as `numeric` with one rate for all AI models, not integer minor units per model
    (DB-11); the new rates table does not copy that.
