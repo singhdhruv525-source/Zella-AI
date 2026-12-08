@@ -18,14 +18,14 @@ Rule: the AI receptionist may only use knowledge with status **ready**. Any edit
 3. Notify the owner (email/SMS via n8n) with a link to CRM → Knowledge. Mark nothing as answered yourself.
 4. The owner writes the answer in the CRM → it goes to "processing" → flow 1 makes it ready.
 
-## 3. Zella drafts the answer (so the owner only checks and submits)
+## 3. Zella Voice drafts the answer (so the owner only checks and submits)
 n8n, every 2 minutes:
 1. POST `zella_claim_gaps_for_suggestion` (service role) → open questions without a draft (3 tries max each).
 2. For each: gather ONLY this business's own information — its ready knowledge (`zella_ready_knowledge`), its website pages / services / policies if connected. Never use general internet knowledge as a business fact (prices, insurance accepted, opening hours, guarantees must come from the business).
 3. Ask the model to write a short, customer-ready answer from that material, naming the source (e.g. "your website /services"). Use confidence:
    - `high` — the material states the answer directly
    - `low` — partly inferred; the CRM shows "Check the facts"
-   - `none` — not in the material; send no answer (the CRM says Zella couldn't find it and the owner writes it)
+   - `none` — not in the material; send no answer (the CRM says Zella Voice couldn't find it and the owner writes it)
 4. POST `zella_set_gap_suggestion` with `p_gap_id`, `p_answer`, `p_title`, `p_kind`, `p_source`, `p_confidence`.
 
 The draft is only a suggestion. It is never used by the AI until the owner presses Submit; then flow 1 checks and publishes it.

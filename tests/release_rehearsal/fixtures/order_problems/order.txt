@@ -1,0 +1,7 @@
+# Fixture: a broken deploy order. zrrfx_two is pending but missing.
+zrrfx_one
+zrrfx_one     keeps: zrrfx_table
+zrrfx_done
+zrrfx_ghost
+zrrfx_old
+zrrfx_three   skip:

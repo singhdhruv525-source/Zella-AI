@@ -1,4 +1,4 @@
-# Zella automation checklist (338 items)
+# Zella Voice automation checklist (338 items)
 
 Item numbers and names come from the Zella AI Complete Automation Guide. Status is honest and conservative: nothing has run against a real provider yet.
 

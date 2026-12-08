@@ -37,7 +37,7 @@ How this was checked:
 | Escalation triggers (asks for a person, upset, unknown answer, emergency…) | `escalation_rules.triggers` | only "emergency" (`zella_ai_voice`); the prompt always transfers on request, upset or "can't help" | partly | **D5** (now fixed in zella_escalation_rules.sql, pending) |
 | Transfer to (owner, manager, team member, phone number) + phone | `escalation_rules.transfer_to` | `zella_transfer_destination` uses `transfer_to.phone` only | yes, when a phone is typed | **D4** when no phone is typed |
 | Restrictions ("don't discuss…"), booking notes | `knowledge_base.restrictions`, `appointment_rules.notes` | **nothing** | no | **D7** (now fixed in zella_escalation_rules.sql, pending; delivery to Vapi is K3) |
-| **Phone & integrations**: number choice, area code, forwarding | `setup_data.integrations.phone` | Zella team (admin Voice & numbers); not automatic | n/a | OK (admin task by design) |
+| **Phone & integrations**: number choice, area code, forwarding | `setup_data.integrations.phone` | Zella Voice team (admin Voice & numbers); not automatic | n/a | OK (admin task by design) |
 | Call transfer number | `setup_data.integrations.transfer_number` | **nothing**. Transfers read `escalation_rules.transfer_number` | no | **D4** |
 | Calendar, email provider, lead sources | `setup_data.integrations` | admin view; calendar now has its own connection (pending migration 16) | n/a | OK (intent only) |
 | **Spam protection** | `spam_settings` | voice screening, SMS and email checks | yes | OK |

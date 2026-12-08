@@ -31,11 +31,30 @@
 -- Who can do what after it: the server runs the check and the log; platform admins read and lift as above; nobody
 -- else reads or writes either table.
 -- Guarded: zella_log_outbound_sms must be sql/zella_texting_sender.sql's version (archived for the rollback) or this
--- file's; new functions absent or this file's. Otherwise VERSION_MISMATCH and nothing changes. Safe to run twice.
+-- file's; new functions absent or this file's. Owner decision D-258 (7 Dec 2026): #727 (sql/zella_sms_stop_line.sql)
+-- goes first, so it may also be #727's on the sender's (e0da1b39); exact pairs, it becomes 4e198fda, exactly what #727's
+-- edit makes of this file's own version (made by exact edits, checked), so the log keeps the stop line whole. #727 is
+-- applied and lists only this file's earlier versions, so on this file's own version (2c1420a6) it refuses: #727 first.
+-- The work envelope (owner ruling on #736, Option A; TEN-13, F-06): the follow-up and reminder workers put the claim
+-- token in p_meta; zella_log_outbound_sms removes it before anything is stored, logged or returned, and
+-- zella_text_item_finish (the sender's 0b4ae294, archived, becomes 540b2de1) holds or skips an enveloped item only with
+-- its token (CLAIM_LOST otherwise, nothing changed), and any item only when it is the text's customer's (the log passes
+-- its own p_customer_id; review of #736); the service role loses execute on it (only the log calls it).
+-- Otherwise VERSION_MISMATCH and nothing changes. Safe to run twice.
 -- Needs the owner's approval before it is applied, after sql/zella_texting_sender.sql.
 -- Verify: select count(*) from public.sms_range_holds where status = 'held';
 -- Rollback: sql/rollback/zella_texting_range_guard_rollback.sql. Tests: tests/texting_sender/run.sh.
 begin;
+-- one schema change at a time (docs/admin/DEPLOY_ORDER.md, "One schema change at a time"), as the texting sender does:
+-- read committed, then the project's schema change lock, before the version check; every lock after it waits at most
+-- 5 seconds, so a busy table makes the file fail, changing nothing, to be run again when quiet (reviews of #736)
+do $$ begin
+  if current_setting('transaction_isolation') <> 'read committed' then
+    raise exception 'ISOLATION_REQUIRED: run this file at read committed, not %', current_setting('transaction_isolation');
+  end if;
+end $$;
+select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
+set local lock_timeout = '5s';
 
 do $$
 declare f record; d text;
@@ -46,12 +65,50 @@ begin
     raise exception 'VERSION_MISMATCH: something this file needs is missing (apply sql/zella_texting_sender.sql first)';
   end if;
   d := pg_get_functiondef('public.zella_log_outbound_sms(uuid,uuid,text,text,text,text,text,jsonb)'::regprocedure);
-  if md5(d) = 'd4822732a8572cb7b921278f3398c90f' then        -- sql/zella_texting_sender.sql's version: archive it
+  -- exact pairs (owner decision D-258, 7 Dec 2026): sql/zella_texting_sender.sql's version d4822732 becomes 2c1420a6, and
+  -- #727's on it (sql/zella_sms_stop_line.sql, e0da1b39) becomes 4e198fda, exactly what #727's edit makes of this file's own
+  -- version, so the log's stop line fit stays; either found version is archived for the rollback
+  if md5(d) in ('d4822732a8572cb7b921278f3398c90f', 'e0da1b39d78d6334df92c52c1cdb7467') then
+    -- an archived copy already there must be exactly the version found: its stored checksum and that of its own text
+    -- (CodeAnt on #736; as #731, #732 and #733 check)
+    if exists (select 1 from public.zella_function_archive a where a.migration = 'zella_texting_range_guard'
+                 and a.signature = 'public.zella_log_outbound_sms(uuid,uuid,text,text,text,text,text,jsonb)'
+                 and (a.definition_md5 <> md5(d) or md5(a.definition) <> a.definition_md5)) then
+      raise exception 'VERSION_MISMATCH: zella_function_archive holds another version of zella_log_outbound_sms for this file; nothing changed';
+    end if;
     insert into public.zella_function_archive (migration, signature, definition, definition_md5)
     values ('zella_texting_range_guard', 'public.zella_log_outbound_sms(uuid,uuid,text,text,text,text,text,jsonb)', d, md5(d))
     on conflict (migration, signature) do nothing;
-  elsif md5(d) <> '38ed4d6c3e7392c555172d4cfcc7f5e0' then
+  elsif md5(d) not in ('2c1420a632b7aa6dfbfcf8377bb789fb', '4e198fda7b1958308d41b112b535013d') then
     raise exception 'VERSION_MISMATCH: zella_log_outbound_sms is not a version this file was written for';
+  -- already this file's (a re-run): its archived original must be there, whole and the exact pair of the version found
+  -- (2c1420a6 from d4822732, 4e198fda from e0da1b39), as the rollback requires; otherwise nothing changes
+  elsif not exists (select 1 from public.zella_function_archive a where a.migration = 'zella_texting_range_guard'
+                      and a.signature = 'public.zella_log_outbound_sms(uuid,uuid,text,text,text,text,text,jsonb)'
+                      and md5(a.definition) = a.definition_md5
+                      and a.definition_md5 = case md5(d) when '2c1420a632b7aa6dfbfcf8377bb789fb' then 'd4822732a8572cb7b921278f3398c90f'
+                                                         else 'e0da1b39d78d6334df92c52c1cdb7467' end) then
+    raise exception 'VERSION_MISMATCH: zella_log_outbound_sms is this file''s version but its archived original is missing or changed; nothing changed';
+  end if;
+  -- the work envelope (owner ruling on #736, Option A): zella_text_item_finish, sql/zella_texting_sender.sql's version
+  -- 0b4ae294 (archived for the rollback), becomes 540b2de1; already that: kept; anything else: VERSION_MISMATCH
+  d := pg_get_functiondef('public.zella_text_item_finish(uuid,jsonb,boolean,text)'::regprocedure);
+  if md5(d) = '0b4ae2948a8595d31741dc8d467c844e' then
+    if exists (select 1 from public.zella_function_archive a where a.migration = 'zella_texting_range_guard'
+                 and a.signature = 'public.zella_text_item_finish(uuid,jsonb,boolean,text)'
+                 and (a.definition_md5 <> md5(d) or md5(a.definition) <> a.definition_md5)) then
+      raise exception 'VERSION_MISMATCH: zella_function_archive holds another version of zella_text_item_finish for this file; nothing changed';
+    end if;
+    insert into public.zella_function_archive (migration, signature, definition, definition_md5)
+    values ('zella_texting_range_guard', 'public.zella_text_item_finish(uuid,jsonb,boolean,text)', d, md5(d))
+    on conflict (migration, signature) do nothing;
+  elsif md5(d) <> '540b2de14627f7695588a478ce825bee' then
+    raise exception 'VERSION_MISMATCH: zella_text_item_finish is not a version this file was written for';
+  -- already this file's: its archived original (the sender's 0b4ae294) must be there and whole, as above
+  elsif not exists (select 1 from public.zella_function_archive a where a.migration = 'zella_texting_range_guard'
+                      and a.signature = 'public.zella_text_item_finish(uuid,jsonb,boolean,text)'
+                      and md5(a.definition) = a.definition_md5 and a.definition_md5 = '0b4ae2948a8595d31741dc8d467c844e') then
+    raise exception 'VERSION_MISMATCH: zella_text_item_finish is this file''s version but its archived original is missing or changed; nothing changed';
   end if;
   for f in select * from (values
       ('public.zella_sms_range(text)', '460b52e9a7ce4ae7b2713070bd14b670'),
@@ -62,6 +119,51 @@ begin
       raise exception 'VERSION_MISMATCH: a different % already exists', f.sig;
     end if;
   end loop;
+end $$;
+
+-- owner decision D-258: on #727's version (e0da1b39) this file's change is made by exact edits (the same change as its
+-- full version below: the range check after the sender check), kept aside and put in place after the full version, then
+-- checked (4e198fda), all in this one transaction; already this file's result on #727's: kept as it is
+create temp table zella_texting_range_guard_keep (sig text primary key, def text not null, want text not null) on commit drop;
+do $$
+declare s constant text := 'public.zella_log_outbound_sms(uuid,uuid,text,text,text,text,text,jsonb)'; d text; e jsonb;
+  edits constant jsonb := jsonb_build_array(
+         jsonb_build_array($o1$declare r public.sms_messages; v_sender jsonb; v_why text;
+$o1$::text, $n1$declare r public.sms_messages; v_sender jsonb; v_why text; v_guard jsonb;
+  /* zella_texting_range_guard: the work envelope's claim token rides in p_meta for zella_text_item_finish only, never stored */
+  v_meta jsonb := coalesce(p_meta, '{}'::jsonb) - 'claim_token';
+$n1$::text),
+         jsonb_build_array($o3$          coalesce(p_meta, '{}'::jsonb) || jsonb_build_object('dedupe_key', p_dedupe_key))
+$o3$::text, $n3$          v_meta || jsonb_build_object('dedupe_key', p_dedupe_key))
+$n3$::text),
+         jsonb_build_array($o4$        perform public.zella_text_item_finish(p_business_id, p_meta, false, v_why);
+$o4$::text, $n4$        perform public.zella_text_item_finish(p_business_id, p_meta || jsonb_build_object('customer_id', p_customer_id), false, v_why);
+$n4$::text),
+         jsonb_build_array($o2$      end if;
+    end if;
+$o2$::text, $n2$      end if;
+      /* zella_texting_range_guard: a paused number range holds the text (D8) */
+      v_guard := public.zella_sms_range_check(p_to);
+      if (v_guard ->> 'held')::boolean then
+        perform public.zella_text_item_finish(p_business_id, p_meta || jsonb_build_object('customer_id', p_customer_id), true, 'texting_range_paused');
+        return jsonb_build_object('id', null, 'duplicate', true, 'status', 'held', 'held', true, 'reason', 'texting_range_paused');
+      end if;
+    end if;
+$n2$::text));
+begin
+  d := pg_get_functiondef(s::regprocedure);
+  if md5(d) = '4e198fda7b1958308d41b112b535013d' then
+    insert into zella_texting_range_guard_keep values (s, d, md5(d));
+  elsif md5(d) = 'e0da1b39d78d6334df92c52c1cdb7467' then
+    for e in select * from jsonb_array_elements(edits) loop
+      if (length(d) - length(replace(d, e ->> 0, ''))) / length(e ->> 0) <> 1 then
+        raise exception 'VERSION_MISMATCH: % does not have a part this file changes exactly once', s;
+      end if;
+      d := replace(d, e ->> 0, e ->> 1);
+    end loop;
+    if md5(d) <> '4e198fda7b1958308d41b112b535013d' then raise exception 'VERSION_MISMATCH: % would not become this file''s version; nothing changed', s; end if;
+    insert into zella_texting_range_guard_keep values (s, d, md5(d));
+  end if;
 end $$;
 
 create table if not exists public.sms_range_counters (
@@ -135,6 +237,66 @@ begin
   return jsonb_build_object('held', false, 'range', v_range, 'texts', v_n + 1);
 end $function$;
 
+-- finish one claimed text item of this business (sql/zella_texting_sender.sql's, with the work envelope; owner ruling on
+-- #736, Option A; TEN-13, F-06): an item claimed with an envelope is held or skipped only with its claim token (from
+-- p_meta, where the n8n worker puts it), checked as its enveloped completion checks it (zella_complete_followup_task,
+-- zella_complete_reminder); the claim is cleared first, as the table's owner, then the item is finished. No token or a
+-- wrong one: CLAIM_LOST, nothing changed (the log still holds or refuses the text, so nothing is sent). An item claimed
+-- without an envelope is finished as before. Only an item of p_business_id and of the text's customer (p_meta's
+-- customer_id, set by the log from its p_customer_id), in its claimed state, is ever touched.
+create or replace function public.zella_text_item_finish(p_business_id uuid, p_meta jsonb, p_hold boolean, p_reason text) returns text
+language plpgsql security definer set search_path to 'public' as $function$
+declare
+  v_uuid constant text := '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$';
+  v_reason text := coalesce(nullif(trim(p_reason), ''), 'skipped');
+  v_token text := p_meta ->> 'claim_token';
+  -- the text's customer, which the log adds to p_meta from its own p_customer_id (over any the worker sent): an item is
+  -- touched only when it is that customer's, so a right token never holds or skips an item through an unrelated text
+  -- of the same business (tenant hardening, review of #736; TEN-13); no customer: no item
+  v_customer uuid := case when coalesce(p_meta ->> 'customer_id', '') ~ v_uuid then (p_meta ->> 'customer_id')::uuid end;
+  v_id uuid; v_hash text;
+begin
+  if coalesce(p_meta ->> 'reminder_id', '') ~ v_uuid then
+    v_id := (p_meta ->> 'reminder_id')::uuid;
+    select to_jsonb(a) ->> 'claim_token_hash' into v_hash from appointment_reminders a
+     where a.id = v_id and a.business_id = p_business_id and a.customer_id = v_customer and a.status = 'sending' for update;
+    if not found then return 'none'; end if;
+    if v_hash is not null then
+      if v_token is null or v_hash <> encode(sha256(convert_to(v_token, 'UTF8')), 'hex') then return 'CLAIM_LOST'; end if;
+      execute 'update public.appointment_reminders set claim_token_hash = null where id = $1' using v_id;
+    end if;
+    if p_hold then
+      update appointment_reminders set status = 'pending', due_at = now() + interval '15 minutes', attempts = greatest(attempts - 1, 0),
+             error = left('held: ' || v_reason, 300)
+       where id = v_id and business_id = p_business_id and customer_id = v_customer and status = 'sending';
+    else
+      update appointment_reminders set status = 'skipped', error = left(v_reason, 300)
+       where id = v_id and business_id = p_business_id and customer_id = v_customer and status = 'sending';
+    end if;
+  elsif coalesce(p_meta ->> 'task_id', '') ~ v_uuid then
+    v_id := (p_meta ->> 'task_id')::uuid;
+    select to_jsonb(t) ->> 'claim_token_hash' into v_hash from followup_tasks t
+     where t.id = v_id and t.business_id = p_business_id and t.customer_id = v_customer and t.status = 'in_progress' for update;
+    if not found then return 'none'; end if;
+    if v_hash is not null then
+      if v_token is null or v_hash <> encode(sha256(convert_to(v_token, 'UTF8')), 'hex') then return 'CLAIM_LOST'; end if;
+      execute 'update public.followup_tasks set claim_token_hash = null, claim_expires_at = null where id = $1' using v_id;
+    end if;
+    if p_hold then
+      update followup_tasks set status = 'pending', due_at = now() + interval '15 minutes', attempts = greatest(attempts - 1, 0),
+             outcome = left('held: ' || v_reason, 100), claimed_at = null, updated_at = now()
+       where id = v_id and business_id = p_business_id and customer_id = v_customer and status = 'in_progress';
+    else
+      update followup_tasks set status = 'skipped', outcome = left(v_reason, 100), completed_at = now(), updated_at = now()
+       where id = v_id and business_id = p_business_id and customer_id = v_customer and status = 'in_progress';
+    end if;
+  else
+    return 'none';
+  end if;
+  if not found then return 'none'; end if;
+  return case when p_hold then 'held' else 'skipped' end;
+end $function$;
+
 CREATE OR REPLACE FUNCTION public.zella_log_outbound_sms(p_business_id uuid, p_customer_id uuid, p_to text, p_from text, p_body text, p_dedupe_key text, p_status text DEFAULT 'queued'::text, p_meta jsonb DEFAULT '{}'::jsonb)
  RETURNS jsonb
  LANGUAGE plpgsql
@@ -142,6 +304,8 @@ CREATE OR REPLACE FUNCTION public.zella_log_outbound_sms(p_business_id uuid, p_c
  SET search_path TO 'public'
 AS $function$
 declare r public.sms_messages; v_sender jsonb; v_why text; v_guard jsonb;
+  /* zella_texting_range_guard: the work envelope's claim token rides in p_meta for zella_text_item_finish only, never stored */
+  v_meta jsonb := coalesce(p_meta, '{}'::jsonb) - 'claim_token';
 begin
   if p_dedupe_key is null or length(p_dedupe_key) < 8 then raise exception 'INVALID_DEDUPE_KEY'; end if;
   if p_status not in ('queued', 'dry_run', 'blocked') then raise exception 'INVALID_STATUS'; end if;
@@ -159,13 +323,13 @@ begin
       v_sender := public.zella_text_sender(p_business_id);
       v_why := coalesce(v_sender ->> 'reason', case when p_from is distinct from v_sender ->> 'from' then 'sender_not_business_number' end);
       if v_why is not null then
-        perform public.zella_text_item_finish(p_business_id, p_meta, false, v_why);
+        perform public.zella_text_item_finish(p_business_id, p_meta || jsonb_build_object('customer_id', p_customer_id), false, v_why);
         return jsonb_build_object('id', null, 'duplicate', true, 'status', 'blocked', 'reason', v_why);
       end if;
       /* zella_texting_range_guard: a paused number range holds the text (D8) */
       v_guard := public.zella_sms_range_check(p_to);
       if (v_guard ->> 'held')::boolean then
-        perform public.zella_text_item_finish(p_business_id, p_meta, true, 'texting_range_paused');
+        perform public.zella_text_item_finish(p_business_id, p_meta || jsonb_build_object('customer_id', p_customer_id), true, 'texting_range_paused');
         return jsonb_build_object('id', null, 'duplicate', true, 'status', 'held', 'held', true, 'reason', 'texting_range_paused');
       end if;
     end if;
@@ -173,7 +337,7 @@ begin
   end if;
   insert into public.sms_messages (business_id, customer_id, direction, status, from_number, to_number, message_body, metadata)
   values (p_business_id, p_customer_id, 'outbound', p_status, nullif(p_from, ''), p_to, left(p_body, 1600),
-          coalesce(p_meta, '{}'::jsonb) || jsonb_build_object('dedupe_key', p_dedupe_key))
+          v_meta || jsonb_build_object('dedupe_key', p_dedupe_key))
   on conflict (business_id, (metadata ->> 'dedupe_key')) where metadata ->> 'dedupe_key' is not null do nothing
   returning * into r;
   if r.id is not null then return jsonb_build_object('id', r.id, 'duplicate', false, 'status', r.status); end if;
@@ -228,6 +392,9 @@ end $function$;
 revoke all on function public.zella_sms_range(text) from public, anon, authenticated;
 revoke all on function public.zella_sms_range_check(text) from public, anon, authenticated;
 revoke all on function public.zella_log_outbound_sms(uuid, uuid, text, text, text, text, text, jsonb) from public, anon, authenticated;
+-- server only through the log (owner ruling on #736): no worker, edge function or app calls it directly (repository
+-- searched, 7 Dec 2026), so the service role loses it too; the rollback grants it back
+revoke all on function public.zella_text_item_finish(uuid, jsonb, boolean, text) from public, anon, authenticated, service_role;
 revoke all on function public.zella_admin_sms_range_holds(text, integer, integer) from public, anon;
 revoke all on function public.zella_admin_lift_sms_range_hold(uuid, text) from public, anon;
 grant execute on function public.zella_sms_range(text) to service_role;
@@ -235,5 +402,19 @@ grant execute on function public.zella_sms_range_check(text) to service_role;
 grant execute on function public.zella_log_outbound_sms(uuid, uuid, text, text, text, text, text, jsonb) to service_role;
 grant execute on function public.zella_admin_sms_range_holds(text, integer, integer) to authenticated, service_role;
 grant execute on function public.zella_admin_lift_sms_range_hold(uuid, text) to authenticated, service_role;
+
+do $$   -- owner decision D-258: the version kept aside above goes in place of the full version, checked (grants are kept)
+declare r record;
+begin
+  if md5(pg_get_functiondef('public.zella_text_item_finish(uuid,jsonb,boolean,text)'::regprocedure)) <> '540b2de14627f7695588a478ce825bee' then
+    raise exception 'VERSION_MISMATCH: zella_text_item_finish did not become this file''s version; nothing changed';
+  end if;
+  for r in select * from zella_texting_range_guard_keep loop
+    execute r.def;
+    if md5(pg_get_functiondef(r.sig::regprocedure)) <> r.want then
+      raise exception 'VERSION_MISMATCH: % did not become this file''s version; nothing changed', r.sig;
+    end if;
+  end loop;
+end $$;
 
 commit;
