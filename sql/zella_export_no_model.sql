@@ -91,7 +91,9 @@ do $$ begin
     raise exception 'EXPORT_RUNNING: an export is running or paused with copies taken under the old rule; apply this file once it has ended (nothing changed)';
   end if;
   if md5(pg_get_functiondef('public.zella_export_rows(uuid,uuid,text,text,integer)'::regprocedure)) = '4adac74824a52691f0c50d87b4109dbb'
-     and exists (select 1 from public.business_export_jobs j where j.status = 'ready' and j.expires_at > now()) then
+     -- the clock now, after the locks above: now() is the time the transaction began, and an export that expired while
+     -- this file waited for the schema change or jobs lock can no longer be downloaded (CodeAnt nitpick on #283)
+     and exists (select 1 from public.business_export_jobs j where j.status = 'ready' and j.expires_at > clock_timestamp()) then
     raise exception 'EXPORT_READY: an export made under the old rule can still be downloaded; apply this file once it has expired (nothing changed)';
   end if;
 end $$;
