@@ -69,8 +69,11 @@ begin
   -- #727's on it (sql/zella_sms_stop_line.sql, e0da1b39) becomes 4e198fda, exactly what #727's edit makes of this file's own
   -- version, so the log's stop line fit stays; either found version is archived for the rollback
   if md5(d) in ('d4822732a8572cb7b921278f3398c90f', 'e0da1b39d78d6334df92c52c1cdb7467') then
+    -- an archived copy already there must be exactly the version found: its stored checksum and that of its own text
+    -- (CodeAnt on #736; as #731, #732 and #733 check)
     if exists (select 1 from public.zella_function_archive a where a.migration = 'zella_texting_range_guard'
-                 and a.signature = 'public.zella_log_outbound_sms(uuid,uuid,text,text,text,text,text,jsonb)' and a.definition_md5 <> md5(d)) then
+                 and a.signature = 'public.zella_log_outbound_sms(uuid,uuid,text,text,text,text,text,jsonb)'
+                 and (a.definition_md5 <> md5(d) or md5(a.definition) <> a.definition_md5)) then
       raise exception 'VERSION_MISMATCH: zella_function_archive holds another version of zella_log_outbound_sms for this file; nothing changed';
     end if;
     insert into public.zella_function_archive (migration, signature, definition, definition_md5)
@@ -78,13 +81,22 @@ begin
     on conflict (migration, signature) do nothing;
   elsif md5(d) not in ('2c1420a632b7aa6dfbfcf8377bb789fb', '4e198fda7b1958308d41b112b535013d') then
     raise exception 'VERSION_MISMATCH: zella_log_outbound_sms is not a version this file was written for';
+  -- already this file's (a re-run): its archived original must be there, whole and the exact pair of the version found
+  -- (2c1420a6 from d4822732, 4e198fda from e0da1b39), as the rollback requires; otherwise nothing changes
+  elsif not exists (select 1 from public.zella_function_archive a where a.migration = 'zella_texting_range_guard'
+                      and a.signature = 'public.zella_log_outbound_sms(uuid,uuid,text,text,text,text,text,jsonb)'
+                      and md5(a.definition) = a.definition_md5
+                      and a.definition_md5 = case md5(d) when '2c1420a632b7aa6dfbfcf8377bb789fb' then 'd4822732a8572cb7b921278f3398c90f'
+                                                         else 'e0da1b39d78d6334df92c52c1cdb7467' end) then
+    raise exception 'VERSION_MISMATCH: zella_log_outbound_sms is this file''s version but its archived original is missing or changed; nothing changed';
   end if;
   -- the work envelope (owner ruling on #736, Option A): zella_text_item_finish, sql/zella_texting_sender.sql's version
   -- 0b4ae294 (archived for the rollback), becomes 540b2de1; already that: kept; anything else: VERSION_MISMATCH
   d := pg_get_functiondef('public.zella_text_item_finish(uuid,jsonb,boolean,text)'::regprocedure);
   if md5(d) = '0b4ae2948a8595d31741dc8d467c844e' then
     if exists (select 1 from public.zella_function_archive a where a.migration = 'zella_texting_range_guard'
-                 and a.signature = 'public.zella_text_item_finish(uuid,jsonb,boolean,text)' and a.definition_md5 <> md5(d)) then
+                 and a.signature = 'public.zella_text_item_finish(uuid,jsonb,boolean,text)'
+                 and (a.definition_md5 <> md5(d) or md5(a.definition) <> a.definition_md5)) then
       raise exception 'VERSION_MISMATCH: zella_function_archive holds another version of zella_text_item_finish for this file; nothing changed';
     end if;
     insert into public.zella_function_archive (migration, signature, definition, definition_md5)
@@ -92,6 +104,11 @@ begin
     on conflict (migration, signature) do nothing;
   elsif md5(d) <> '540b2de14627f7695588a478ce825bee' then
     raise exception 'VERSION_MISMATCH: zella_text_item_finish is not a version this file was written for';
+  -- already this file's: its archived original (the sender's 0b4ae294) must be there and whole, as above
+  elsif not exists (select 1 from public.zella_function_archive a where a.migration = 'zella_texting_range_guard'
+                      and a.signature = 'public.zella_text_item_finish(uuid,jsonb,boolean,text)'
+                      and md5(a.definition) = a.definition_md5 and a.definition_md5 = '0b4ae2948a8595d31741dc8d467c844e') then
+    raise exception 'VERSION_MISMATCH: zella_text_item_finish is this file''s version but its archived original is missing or changed; nothing changed';
   end if;
   for f in select * from (values
       ('public.zella_sms_range(text)', '460b52e9a7ce4ae7b2713070bd14b670'),

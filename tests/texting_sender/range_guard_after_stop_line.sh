@@ -105,7 +105,33 @@ q "update public.zella_function_archive set definition = left(definition, length
 FIQ="select left(md5(pg_get_functiondef(p)), 8) || '/' || has_function_privilege('service_role', p, 'execute') from (select 'public.zella_text_item_finish(uuid,jsonb,boolean,text)'::regprocedure p) x"
 t "the rollback puts the sender's zella_text_item_finish back (0b4ae294) with its service role grant" "$FIQ" "0b4ae294/true"
 [ -z "$(err "$RB")" ] && [ "$(fp)" = "$B" ] && ok "the rollback runs twice" || bad "second rollback: $(err "$RB")"
+# an archived copy whose text no longer matches its checksum, before the file is applied: it stops (VERSION_MISMATCH),
+# nothing changed, rather than keep a copy the rollback could not restore (CodeAnt on #736)
+for sig in 'public.zella_log_outbound_sms(uuid,uuid,text,text,text,text,text,jsonb)' 'public.zella_text_item_finish(uuid,jsonb,boolean,text)'; do
+  q "insert into public.zella_function_archive (migration, signature, definition, definition_md5)
+     values ('zella_texting_range_guard', '$sig', pg_get_functiondef('$sig'::regprocedure) || ' ', md5(pg_get_functiondef('$sig'::regprocedure)))" > /dev/null
+  e=$(err "$F"); q "delete from public.zella_function_archive where migration = 'zella_texting_range_guard'" > /dev/null
+  [ "$e" = VERSION_MISMATCH ] && [ "$(fp)" = "$B" ] \
+    && ok "an archived ${sig%%(*} whose text no longer matches its checksum stops the file (VERSION_MISMATCH), nothing changed" || bad "tampered archive of ${sig%%(*}: [$e]"
+done
 [ -z "$(err "$F")" ] && [ "$(fp)" = "$A" ] && ok "applies again after the rollback, same state" || bad "re-apply: $(err "$F")"
+# a re-run over this file's own versions: the archived original must be whole and the exact pair of the version found,
+# else VERSION_MISMATCH, nothing changed (CodeAnt on #736; as #731, #732 and #733 check)
+for sig in 'public.zella_log_outbound_sms(uuid,uuid,text,text,text,text,text,jsonb)' 'public.zella_text_item_finish(uuid,jsonb,boolean,text)'; do
+  w="migration = 'zella_texting_range_guard' and signature = '$sig'"
+  q "update public.zella_function_archive set definition = definition || ' ' where $w" > /dev/null
+  e1=$(err "$F"); f1=$(fp)
+  q "update public.zella_function_archive set definition = left(definition, length(definition) - 1) where $w" > /dev/null
+  q "update public.zella_function_archive set migration = 'zz_hidden' where $w;
+     insert into public.zella_function_archive (migration, signature, definition, definition_md5)
+     select 'zella_texting_range_guard', '$sig', t, md5(t) from (select pg_get_functiondef('public.zella_sms_range(text)'::regprocedure) t) x" > /dev/null
+  e2=$(err "$F"); f2=$(fp)
+  q "delete from public.zella_function_archive where $w;
+     update public.zella_function_archive set migration = 'zella_texting_range_guard' where migration = 'zz_hidden' and signature = '$sig'" > /dev/null
+  [ "$e1" = VERSION_MISMATCH ] && [ "$e2" = VERSION_MISMATCH ] && [ "$f1" = "$A" ] && [ "$f2" = "$A" ] && [ -z "$(err "$F")" ] && [ "$(fp)" = "$A" ] \
+    && ok "a re-run with the archived ${sig%%(*} altered, or whole but not its pair, stops (VERSION_MISMATCH), nothing changed" \
+    || bad "re-run, archive of ${sig%%(*}: altered [$e1] not its pair [$e2]"
+done
 t "applied: zella_text_item_finish is this file's 540b2de1, not callable by the service role" "$FIQ" "540b2de1/false"
 I=${DB}_i; claim "$I" "$DB"; o=$DB; DB=$I
 r=$(chain zella_shared_number_stop zella_texting_inbound); [ -z "$r" ] && ok "the inbound file (with the shared number stop it needs) still applies on top" || bad "inbound on top: $r"
