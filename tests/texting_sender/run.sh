@@ -28,13 +28,33 @@
 set -uo pipefail
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}
-DB=${DB:-zella_fixb}
+# the database: a run-unique name by default (it used to be zella_fixb, a name other work uses). One that already exists
+# is refused, never rebuilt (build_live.sh drops its target first); each build takes the name with create database and
+# records its OID, and only that very database is dropped, at each rebuild and on exit (the MADE/dropmade pattern of
+# tests/security/run.sh; as CodeAnt found on #732)
+DB=${DB:-ztsrun_$$}
+. "$REPO/tests/lib/isolated_guard.sh"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB" || exit 1
 P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1 -d "$DB")
+PD=(psql -X -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1 -d postgres)
+dboid() { "${PD[@]}" -c "select oid from pg_database where datname = '$DB'"; }
+MADE=""
+dropmade() { local o rec=$MADE; MADE=""; [[ "$rec" =~ ^[0-9]+$ ]] || return 0
+  o=$(dboid) || { echo "FAIL cleanup: $DB could not be checked; drop it by this exact name if it is this run's"; return 1; }
+  [ "$o" = "$rec" ] || return 0   # gone, or another database of that name since: never dropped
+  "${PD[@]}" -c "drop database if exists \"$DB\" with (force)" > /dev/null 2>&1 && [ -z "$(dboid)" ] \
+    || { echo "FAIL cleanup: $DB could not be dropped; drop it by this exact name"; return 1; }; }
+trap 'rc=$?; dropmade || rc=1; exit $rc' EXIT
+[ -z "$(dboid)" ] || { echo "REFUSED: $DB already exists; this suite uses only a database it creates: set DB to a new name" >&2; exit 1; }
 # production, then the messaging safety order under the sender file: live switches, then contact window (each with what it needs),
 # then the shared number STOP rule that zella_texting_inbound.sql calls
 CHAIN=(zella_customer_timezone zella_reminder_times zella_usage_month zella_admin_access_safety zella_live_switches zella_contact_window zella_shared_number_stop)
 build() {
-  "$REPO/tests/lib/build_live.sh" "$DB" || exit 1
+  dropmade || exit 1
+  [ -z "$(dboid)" ] && "${PD[@]}" -c "create database \"$DB\"" > /dev/null 2>&1 \
+    || { echo "REFUSED: $DB already exists (or could not be made); this suite uses only a database it creates" >&2; exit 1; }
+  MADE=$(dboid); "$REPO/tests/lib/build_live.sh" "$DB"; local rc=$?
+  MADE=$(dboid) || { echo "FAIL $DB: its OID could not be read; drop it by this exact name"; exit 1; }
+  [ $rc = 0 ] || exit 1
   "${P[@]}" -f "$REPO/sql/zella_texting_registration.sql" > /dev/null 2>&1 || { echo "build: zella_texting_registration failed"; exit 1; }
   [ "${1:-}" = production ] && return 0
   for m in "${CHAIN[@]}"; do "${P[@]}" -f "$REPO/sql/$m.sql" > /dev/null 2>&1 || { echo "build: $m failed"; exit 1; }; done

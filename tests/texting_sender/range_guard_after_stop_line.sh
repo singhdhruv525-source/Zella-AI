@@ -25,7 +25,8 @@
 #   - behavior: the stop line survives (tests/sms_stop_line/behavior.sql); a burst to one range is held (status held,
 #     texting_range_paused) while another range goes; the dispatch boundary still blocks another number; a live text
 #     over 1600 characters is logged at 1600 with its stop line kept whole.
-#   ZTEST_DB (default zrg727_$$) and ZPG_TEMPLATE (default zlive) choose the names; every database made here is dropped.
+#   ZTEST_DB (default zrg727_$$) and ZPG_TEMPLATE (default zlive) choose the names; every database made here is dropped,
+#   and only those (by OID): a ZTEST_DB, or a name derived from it, that already exists is refused up front.
 # Base: tests/lib/build_live.sh --until zella_message_caller_match, production's state before #678, whether sql/MANIFEST
 # lists #678, #725 and #727 yet (#729) or not; the files after it are applied here, in the order each check names.
 set -u
@@ -41,9 +42,29 @@ P=(psql -X -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1)
 F="$REPO/sql/zella_texting_range_guard.sql"; RB="$REPO/sql/rollback/zella_texting_range_guard_rollback.sql"
 SLR="$REPO/sql/rollback/zella_sms_stop_line_rollback.sql"; TSR="$REPO/sql/rollback/zella_texting_sender_rollback.sql"
 passes=0; fails=0; ok() { echo "PASS $*"; passes=$((passes + 1)); }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }
-made=()
-cleanup() { for d in "${made[@]}"; do "${P[@]}" -d postgres -c "drop database if exists \"$d\" with (force)" > /dev/null 2>&1; done; }
-trap cleanup EXIT
+# every database this run makes is recorded by its OID once it exists, and only that very database is dropped (the
+# MADE/dropmade pattern of tests/security/run.sh): a name that already exists is refused, never dropped or rebuilt
+# (as CodeAnt found on #732). Each name is taken with create database, which fails when it exists, before it is built
+declare -A MADE=()
+dboid() { "${P[@]}" -d postgres -c "select oid from pg_database where datname = '$1'"; }
+mark() { local o; o=$(dboid "$1") || { echo "FAIL $1: its OID could not be read; if this run made it, drop it by this exact name"; exit 1; }
+  if [ -n "$o" ]; then MADE[$1]=$o; else unset "MADE[$1]"; fi; }
+claim() { zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$1" || exit 1
+  [ -z "$(dboid "$1")" ] && "${P[@]}" -d postgres -c "create database \"$1\" ${2:+template \"$2\"}" > /dev/null 2>&1 \
+    || { echo "REFUSED: $1 already exists (or could not be made); this suite uses only databases it creates: set ZTEST_DB to a new name" >&2; exit 1; }
+  mark "$1"; }
+dropmade() { local o rec=${MADE[$1]:-}; unset "MADE[$1]"; [[ "$rec" =~ ^[0-9]+$ ]] || return 0
+  o=$(dboid "$1") || { echo "FAIL cleanup: $1 could not be checked; drop it by this exact name if it is this run's"; return 1; }
+  [ "$o" = "$rec" ] || return 0   # gone, or another database of that name since: never dropped
+  "${P[@]}" -d postgres -c "drop database if exists \"$1\" with (force)" > /dev/null 2>&1 && [ -z "$(dboid "$1")" ] \
+    || { echo "FAIL cleanup: $1 could not be dropped; drop it by this exact name"; return 1; }; }
+trap 'rc=$?; for d in "${!MADE[@]}"; do dropmade "$d" || rc=1; done; exit $rc' EXIT
+# every name this run will make, checked before anything is built: a name too long or one that already exists stops
+# the suite here, never halfway
+for n in "$DB" "${DB}_i" "${DB}_e" "${DB}_o"; do
+  zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$n" || exit 1
+  [ -z "$(dboid "$n")" ] || { echo "REFUSED: $n already exists; this suite uses only databases it creates: set ZTEST_DB to a new name" >&2; exit 1; }
+done
 finish() { echo "$passes passed, $fails failed"; [ "$fails" = 0 ]; exit; }
 err() { "${P[@]}" -d "$DB" -f "$1" 2>&1 | sed -nE 's/^.*ERROR: +([A-Z_]+):.*/\1/p; t; s/^.*ERROR: .*/ERROR/p' | head -1; }
 q() { "${P[@]}" -d "$DB" -c "set client_min_messages = warning" -c "$1" 2>&1 | tail -1; }
@@ -54,10 +75,11 @@ NEWLOG=70b72d19; OWNLOG=ccbc3cb0   # this file's log on #727's (e0da1b39) and on
 LOQ="select left(md5(pg_get_functiondef('public.zella_log_outbound_sms(uuid,uuid,text,text,text,text,text,jsonb)'::regprocedure)), 8)"
 secret() { q "insert into vault.secrets (name, secret) values ('zella_contact_hash_key', 'test-secret-contact-key')" > /dev/null; }
 chain() { for f in "$@"; do e=$(err "$(s "$f")"); [ -z "$e" ] || { echo "$f:$e"; return; }; done; }
-fresh() { "${P[@]}" -d postgres -c "drop database if exists \"$DB\" with (force)" > /dev/null 2>&1; "$REPO/tests/lib/build_live.sh" "$DB" --until zella_message_caller_match > /dev/null || { bad "build"; finish; }; secret; }
+# a fresh build of $DB: the copy this run made before (if any) is dropped first, by its OID; the name is then taken anew
+fresh() { dropmade "$DB" || finish; claim "$DB"; "$REPO/tests/lib/build_live.sh" "$DB" --until zella_message_caller_match > /dev/null; local rc=$?
+  mark "$DB"; [ $rc = 0 ] || { bad "build"; finish; }; secret; }
 MSO="zella_admin_access_safety zella_live_switches zella_customer_timezone zella_reminder_times zella_usage_month zella_contact_window zella_texting_registration zella_texting_sender"
 
-zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB" || exit 1; made+=("$DB")
 fresh; r=$(chain zella_message_caller_match zella_callback_customer zella_contact_key zella_sms_stop_line $MSO)
 if [ -z "$r" ]; then order="D-258 order (#678, #725, #727, then the messaging files)"
 else fresh; r=$(chain $MSO zella_message_caller_match zella_callback_customer zella_contact_key zella_sms_stop_line)
@@ -81,8 +103,7 @@ t "the rollback puts the sender's zella_text_item_finish back (0b4ae294) with it
 [ -z "$(err "$RB")" ] && [ "$(fp)" = "$B" ] && ok "the rollback runs twice" || bad "second rollback: $(err "$RB")"
 [ -z "$(err "$F")" ] && [ "$(fp)" = "$A" ] && ok "applies again after the rollback, same state" || bad "re-apply: $(err "$F")"
 t "applied: zella_text_item_finish is this file's bfab7d01, not callable by the service role" "$FIQ" "bfab7d01/false"
-I=${DB}_i; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$I" || exit 1; made+=("$I")
-"${P[@]}" -d postgres -c "create database \"$I\" template \"$DB\"" > /dev/null; o=$DB; DB=$I
+I=${DB}_i; claim "$I" "$DB"; o=$DB; DB=$I
 r=$(chain zella_shared_number_stop zella_texting_inbound); [ -z "$r" ] && ok "the inbound file (with the shared number stop it needs) still applies on top" || bad "inbound on top: $r"
 DB=$o
 
@@ -125,8 +146,7 @@ t "a held text (paused range) of business A naming B's claimed task leaves B's t
 # the work envelope (owner ruling on #736, Option A; TEN-13, F-06): with sql/zella_envelope_reminders.sql and
 # sql/zella_envelope_followup_texts.sql on top, a claimed item named in a refused or held text is finished only with its
 # claim token, which the workers pass in p_meta and the log removes before anything is stored or returned
-E=${o}_e; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$E" || exit 1; made+=("$E")
-"${P[@]}" -d postgres -c "create database \"$E\" template \"$o\"" > /dev/null; DB=$E
+E=${o}_e; claim "$E" "$o"; DB=$E
 r=$(chain zella_envelope_reminders zella_envelope_followup_texts)
 if [ -n "$r" ]; then bad "the work envelope files on top: $r"
 else
@@ -197,7 +217,7 @@ fi
 DB=$o
 
 # the other order: this file first; #727 then refuses on top
-DB=${o}_o; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB" || exit 1; made+=("$DB"); fresh
+DB=${o}_o; fresh
 r=$(chain zella_message_caller_match zella_callback_customer zella_contact_key)
 if [ -n "$(chain $MSO)" ]; then fresh; r=$(chain $MSO zella_message_caller_match zella_callback_customer zella_contact_key); fi
 if [ -n "$r" ] || [ "$(q "$LOQ")" != d4822732 ]; then bad "other order base: [$r] $(q "$LOQ")"
