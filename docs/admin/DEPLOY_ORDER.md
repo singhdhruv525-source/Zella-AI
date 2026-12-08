@@ -745,6 +745,9 @@ customer erasure, and every erasure request, fails with a not-null violation and
    not contact), clears a callback made from their call that has no customer key, and changes
    `zella_record_call_result` (production's version only) so a late callback result writes nothing (only for a
    callback whose marked call belongs to the callback's own business).
+   Its rollback refuses (`ROLLBACK_BLOCKED`, naming the count, nothing changed) while any erased call exists: it would
+   put back the late writers that ignore the erased mark, so a late report could write deleted details back. Roll
+   forward instead. It locks `customers` in exclusive mode for the check (plain reads go on; `lock_timeout` 5s).
 
 Not erased by steps 5 and 6 (follow-ups for the owner):
 

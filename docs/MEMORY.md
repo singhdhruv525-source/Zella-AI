@@ -277,7 +277,10 @@ inactive, except `zella_usage_thresholds` and `zella_billing_reconcile` (checked
   from `sql/zella_erase_customer_everything.sql` on (D-139, built, not applied). Also open: the follow-ups it can't
   erase (provider copies, audit and event payloads, exports; `docs/admin/DEPLOY_ORDER.md`). Found 5 Dec 2026:
   production's erasure turns a short answered call into a missed call with a new callback (it clears the summary the
-  integrity trigger reads); fixed by `sql/zella_erase_customer_call_metadata.sql`, built, not applied.
+  integrity trigger reads); fixed by `sql/zella_erase_customer_call_metadata.sql`, built, not applied. Its rollback
+  refuses (`ROLLBACK_BLOCKED`) while any erased call exists (CodeAnt on #690, 8 Dec 2026): it would put back the late
+  writers that ignore the erased mark, so a late report could write deleted details back. Chosen over leaving a fence
+  in place, since the fence is those writers; roll forward instead.
 - **Work envelope, reminders (tenant isolation F-06, queue 1 of option B, owner 5 Dec 2026):**
   `sql/zella_envelope_reminders.sql` is built, not applied. It needs the owner's approval together with importing the
   rebuilt SMS Sender and Email Sender (`docs/admin/DEPLOY_ORDER.md`, "Work envelope: reminders"). After it, a reminder

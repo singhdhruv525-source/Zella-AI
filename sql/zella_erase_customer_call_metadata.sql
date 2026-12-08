@@ -52,7 +52,10 @@
 -- VERIFY: select md5(pg_get_functiondef('public.zella_erase_customer_records(uuid,uuid)'::regprocedure));  -- 0184108c...
 -- TESTS: tests/erase_customer_call_metadata/run.sh (isolated local test database only).
 -- ROLLBACK (DB-4, NN-10): sql/rollback/zella_erase_customer_call_metadata_rollback.sql restores all six functions exactly;
--- run it before #686's rollback. DEPLOY: database only, with the owner's approval (NN-4).
+-- run it before #686's rollback. It refuses (ROLLBACK_BLOCKED, naming the count, nothing changed) while any erased call
+-- exists: the restored late writers would ignore the mark, so a late report could write deleted details back. Roll
+-- forward instead (chosen over leaving a fence: the fence is those writers). DEPLOY: database only, with the owner's
+-- approval (NN-4).
 -- Rules: PRV-5, BIL-3, BIL-4, COM-13, TEN-3, AI-12, DB-1 to DB-4, QA-3. Owner decisions: D-139, D-232.
 begin;
 do $$ begin   -- read committed only: a statement after the lock below sees what the session before it committed

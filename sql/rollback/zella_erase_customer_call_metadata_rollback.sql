@@ -2,7 +2,15 @@
 -- zella_erase_customer go back to PR #686's versions, and zella_record_inbound_call, zella_record_call_status and
 -- zella_reconcile_call and zella_record_call_result to production's (the D-232 fence), with their owner and grants. No row changes. Refuses
 -- (ROLLBACK_DRIFT) if any changed since; safe to run twice. Run it before #686's rollback, with the owner's approval.
--- Rules: DB-4, NN-10.
+-- REFUSED WHILE AN ERASED CALL EXISTS (ROLLBACK_BLOCKED, naming the count; nothing changes; CodeAnt on #690): the
+-- erasure marks a call (metadata.erased) and only this file's versions of the late writers ignore a marked call. The
+-- production versions this would put back don't, so a late end-of-call report for a call not yet finalised could write
+-- the caller's number, summary, transcript and recording back. Chosen over leaving a minimal fence in place: the fence
+-- is those four writers themselves, so keeping it would be no rollback of them at all, and a half rolled back state
+-- that no file owns is harder to reason about. Roll forward instead. The customers table is locked in exclusive mode for
+-- the check (plain reads go on; every lock waits at most 5 seconds, AI-12): an erasure locks its customer row first,
+-- so one already running finishes and is counted, and one that starts later runs only after the rollback.
+-- Rules: DB-4, NN-10, AI-12, D-232.
 begin;
 do $$ begin   -- read committed only: a statement after the lock below sees what the session before it committed
   if current_setting('transaction_isolation') <> 'read committed' then
@@ -10,6 +18,16 @@ do $$ begin   -- read committed only: a statement after the lock below sees what
   end if;
 end $$;
 select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
+set local lock_timeout = '5s';
+lock table public.customers in exclusive mode;
+do $$
+declare n bigint;
+begin
+  select count(*) into n from public.calls where metadata ->> 'erased' = 'true';
+  if n > 0 then
+    raise exception 'ROLLBACK_BLOCKED: % erased call(s) exist; this file''s late writers are what keep their details from coming back (D-232), so it is not rolled back: roll forward instead', n;
+  end if;
+end $$;
 
 do $$
 declare d text; v text;
