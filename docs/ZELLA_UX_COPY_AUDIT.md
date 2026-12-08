@@ -1,6 +1,6 @@
 # Zella Voice: UX copy audit
 
-Date: 30 October 2026. Branch `voice-reliability`. Scope: the React app in `web/src` (business app, Zella admin
+Date: 30 October 2026. Branch `voice-reliability`. Scope: the React app in `web/src` (business app, Zella Voice admin
 dashboard, public pages). Frontend copy and copy helpers only: no database, permission, routing, billing, AI tool
 or phone changes.
 

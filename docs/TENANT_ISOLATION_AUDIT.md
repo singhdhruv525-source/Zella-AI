@@ -262,7 +262,7 @@ Deletion and export run as audited platform functions with a named permission (`
 | F-03 | fix in review | G2 | #711 (`claude/tenant-record-suggestion`) |
 | F-04, F-09, F-15, F-16 | fix being built | G3 | |
 | F-05 | fix being built | G5 | |
-| F-06 | fix in review: queue 1, appointment reminders (owner option B, one queue at a time); other queues follow | G4 | #713 (`claude/tenant-g4-reminders`) |
+| F-06 | open: queue 1, appointment reminders, merged (#713); queue 2, follow-up texts, in review (#716; until the contract step a text that holds no claim can still be finished by ID alone, because the old completions serve emails and calls); other queues follow (owner option B, one queue at a time) | G4 | #713 (`claude/tenant-g4-reminders`), #716 (`claude/tenant-g4-followup-texts`) |
 | F-07 | fix being built; the shared platform number keeps today's handling (owner, option a) and stays open until `sql/zella_texting_inbound.sql` is applied | G6 | |
 | F-08 | built fix ready for the owner's apply decision (`sql/zella_call_routing_conflict.sql`; its test passed again on 5 Dec 2026, 33 checks) | none | |
 | F-10 | waits for G1 and G3 to settle the pattern | G7 | |

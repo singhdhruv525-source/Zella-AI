@@ -38,7 +38,7 @@ Classes:
 | 8 | `zella_automation_presets_v2.sql` | 7 | A | 15 starter automations (team tasks only) available to install | preset rows |
 | 9 | `zella_receptionist_industry_rules.sql` | 4, 7 | **V** | **Every AI receptionist's instructions change from its next call** (industry safety lines; "no appointments" where scheduling is off) | none |
 | 10 | `zella_readiness.sql` | 4 | A | One read-only function | none |
-| 11 | `zella_appointment_records.sql` | 1 | A/P | Bookings can be linked to the pet, vehicle or property they're for. Zella only suggests, never chooses. "Which pet?" on Today | `appointment_link` set on matching record types and presets |
+| 11 | `zella_appointment_records.sql` | 1 | A/P | Bookings can be linked to the pet, vehicle or property they're for. Zella Voice only suggests, never chooses. "Which pet?" on Today | `appointment_link` set on matching record types and presets |
 | 12 | `zella_record_files.sql` | 1, 3, 5 | A | Private `record-files` bucket and policies. Uploads stay "checking" until the `record-files` function passes them | bucket row |
 | 13 | `zella_ai_caller_fixes.sql` | 4 | **V** | **From the next call, the AI:**<br>• saves text / call / email preferences;<br>• links the live call to the caller;<br>• links callbacks to new leads;<br>• **no longer offers or books times where bookings are off** (e-commerce). | none |
 | 14 | `zella_message_courtesy.sql` | 1 | **M** | Per-industry message policy (`docs/MESSAGING_POLICY_2026-11-05.md`). Messages held back are stored as skipped with the reason. Cancelled or moved bookings withdraw their own pending follow-ups | `industry_message_policy` defaults (28 rows) |

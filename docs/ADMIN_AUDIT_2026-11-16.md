@@ -1,6 +1,6 @@
 # Admin panel audit, 16 Nov 2026
 
-A page by page and end to end check of the Zella Voice platform admin panel (the Zella staff app, not the business
+A page by page and end to end check of the Zella Voice platform admin panel (the Zella Voice staff app, not the business
 CRM), and the inventory of what to build, add, fix, change, remove or verify. Nothing was changed by this audit: it is
 a list of work, each item with its evidence, what to do, how to tell it is done, and whether it needs the owner's
 approval (a production migration, a deploy, a live switch or a provider setup).

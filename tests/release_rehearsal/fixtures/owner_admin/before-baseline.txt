@@ -1,0 +1,1 @@
+# Fixture: no file before the base.

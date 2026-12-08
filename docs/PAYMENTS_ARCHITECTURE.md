@@ -516,6 +516,8 @@ is offered a paid plan instead.
 
 ### 6.3 Renewal and failed payment (`REQ-BIL-33`)
 
+**Changed by the owner, 5 to 6 Dec 2026 (D-76, D-153, D-217 to D-220; `docs/DECISIONS.md`):** while stopped, calls go to the fallback number; there are two ways back, turning automatic payment back on (the card is charged for the current plan straight away; whether this also cancels the earlier failed charge and Stripe's remaining retries, or otherwise prevents a second charge, is unresolved (G-28, D-153 open)) or the Pay to resume checkout on the billing page, which cancels the earlier failed charge in the same step; a bill marked uncollectible comes back through the same checkout. The "pay now" and "current period's invoice paid" recovery steps below describe the earlier flow and are superseded; the payments architecture v2 (#689) redraws this section.
+
 **Stripe retries a failed renewal itself** (Smart Retries, on by default). We set a **custom retry schedule** in the
 Dashboard to match `REQ-BIL-33` (days 2, 3 and 4 after the due date), and "after all retries fail" to **leave the
 subscription past due**, so our rule decides the stop: the one check (`zella_payment_stop`) stops service at once while the plan bill is unpaid (the 5-day pause is retired by `sql/zella_billing_stop_words.sql`). **Owner, 4 Dec 2026 (D-63, `BIL-6`):** everything stops at the first failed plan payment, the AI answering included, and resumes as soon as the current period's invoice is paid (an older period's paid invoice is recorded only); the 5-day rule is retired (`sql/zella_billing_stop_words.sql`; built, not applied). Our worker never charges a renewal itself; it only sends
