@@ -639,12 +639,12 @@ flowchart TD
   N8N["n8n worker claim"] --> ENV{"Envelope verified by the database?<br/>work item, claim token, business"}
   ENV -- no --> REF
   ENV -- yes --> BIND
-  VOX["Voice tool call"] --> CALL{"Call bound to exactly one business:<br/>every verified identifier agrees?"}
+  VOX["Voice tool call"] --> CALL{"Call bound to exactly one business:<br/>called number and Vapi phone ID agree (decided, D-52);<br/>the assistant too (proposed, not decided)?"}
   CALL -- no --> REF
   CALL -- yes --> BIND
   BIND["Trusted business binding<br/>stored record, never the payload"] --> REC{"Every record read or changed<br/>belongs to the bound business?"}
   REC -- no --> REF
-  REC -- yes --> DSP{"Dispatch boundary: the checks for this action type<br/>(business active, unless it is privacy or deletion work),<br/>re-checked in one transaction?"}
+  REC -- yes --> DSP{"Dispatch boundary: the checks for this action type<br/>(business active, unless it is privacy or deletion work;<br/>recording an opt-out never needs an active business, TEN-3),<br/>re-checked in one transaction?"}
   DSP -- no --> REF
   DSP -- yes --> LIVE{"Live switch on?"}
   LIVE -- no --> DRY["Record a dry run"]
