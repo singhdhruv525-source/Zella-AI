@@ -6,12 +6,33 @@
 # Checks: the race, run in the order zella_invite_staff counts (hour, then day) against the server step, deadlocks before
 # the file (the bug) and finishes both after it; read committed only; applies, twice; exact rollback, twice; drift
 # refused by the file and the rollback; behavior unchanged (limits, switch, re-dating). Isolated server only (QA-1).
-REPO="$(cd "$(dirname "$0")/../.." && pwd)"; DB=${DB:-zr8_resendlock}
+REPO="$(cd "$(dirname "$0")/../.." && pwd)"; DB=${DB:-zr8_resendlock_$$_$RANDOM}
+# Test databases (handoff rule 8, tenant review on #722): a run-unique name by default; a database that already exists
+# is refused, never rebuilt; on exit this run drops only the database it made, checked by its OID.
+export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}
+PQ=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1 -d postgres)
+dboid() { "${PQ[@]}" -c "select oid from pg_database where datname = '$1'"; }
+[[ "$DB" =~ ^[a-z0-9_]+$ ]] || { echo "REFUSED: database name $DB (lower case letters, digits and _ only)"; exit 1; }
+[ -z "$(dboid "$DB")" ] || { echo "REFUSED: database $DB already exists; this run uses only a database it makes (set DB to a new name)"; exit 1; }
+OWN_OID=""; ZLOG1=""; ZLOG2=""
+cleanup() {   # drops this run's database only: the one that did not exist before it, with the OID it got when made
+  local o; rm -f "$ZLOG1" "$ZLOG2"
+  o=$(dboid "$DB") || { echo "cleanup: $DB could not be checked; it is kept" >&2; return 0; }
+  [ -n "$o" ] || return 0
+  [ -n "$OWN_OID" ] || OWN_OID=$o   # the build stopped before the OID was recorded; the name was free when this run began
+  if [ "$o" = "$OWN_OID" ]; then "${PQ[@]}" -c "drop database \"$DB\" with (force)" > /dev/null || echo "cleanup: could not drop $DB" >&2
+  else echo "cleanup: $DB is not the database this run made (OID $o, made $OWN_OID); it is kept" >&2; fi
+}
+trap cleanup EXIT
 . "$REPO/tests/lib/aiphone_fixtures.sh" zella_invite_email_gate
+OWN_OID=$(dboid "$DB")
 F="$REPO/sql/zella_resend_lock_order.sql"; RB="$REPO/sql/rollback/zella_resend_lock_order_rollback.sql"
 K=auth_invite_emails_live; SIG="'public.zella_staff_invite_resend(uuid,uuid,jsonb)'::regprocedure"
 md5f() { q "select md5(pg_get_functiondef($SIG))"; }
 MAIN=$(md5f)
+ACL="select array_to_string(proacl, ',') from pg_proc where oid = $SIG"
+MAIN_ACL=$(q "$ACL")
+[ "$MAIN_ACL" = "postgres=X/postgres,service_role=X/postgres" ] && ok "before: the server step is granted to service_role only ($MAIN_ACL)" || bad "main grants $MAIN_ACL"
 [ "$MAIN" = 315b080ec6b9ba43e0ddb1c5b4ebfc0b ] && ok "before: the server step is main's version" || bad "main version $MAIN"
 q "insert into auth.users (id, email) values ('${U}8', 'owner.a@example.com');
    insert into public.business_members (business_id, user_id, role, status) values ('$A', '${U}8', 'owner', 'active')" > /dev/null
@@ -48,7 +69,19 @@ OUT=$(race 1)
   && ok "refuses to run at repeatable read, changing nothing" || bad "isolation"
 "${P[@]}" -f "$F" > /dev/null 2>&1 && NEW=$(md5f) && [ "$NEW" != "$MAIN" ] && ok "applies" || bad "apply: $("${P[@]}" -f "$F" 2>&1 | grep -m1 ERROR)"
 "${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(md5f)" = "$NEW" ] && ok "applies again with no change" || bad "second apply"
-[[ "$(q "select array_to_string(proacl, ',') from pg_proc where oid = $SIG")" != *authenticated* ]] && ok "still server only (grants kept)" || bad "grants"
+[ "$(q "$ACL")" = "$MAIN_ACL" ] && ok "grants exactly as before: service_role only, no anon, public or authenticated" || bad "grants: $(q "$ACL")"
+
+# TEN-7: an owner of business A can't send again an invitation of business B; B's invitation and B's counters stay as they were
+q "insert into auth.users (id, email) values ('${U}9', 'owner.b@example.com');
+   insert into public.business_members (business_id, user_id, role, status) values ('$B', '${U}9', 'owner', 'active')" > /dev/null
+IB=$(q "insert into public.business_invitations (business_id, email, owner_name, role, status, invited_at, expires_at, invited_by)
+        values ('$B', 'staff.b@example.com', 'Test', 'staff', 'failed', now() - interval '1 day', now() + interval '1 day', '${U}9') returning id" | head -1)
+ROWB="select row_to_json(x)::text from public.business_invitations x where id = '$IB'"
+BEFORE_B=$(q "$ROWB"); q "delete from public.rate_limits where key like 'invite:business:$B:%'" > /dev/null
+OUT=$(srv "select public.zella_staff_invite_resend('$IB', '${U}8', '[]')")
+[[ "$OUT" == *NOT_ALLOWED* ]] && [ "$(q "$ROWB")" = "$BEFORE_B" ] \
+  && [ "$(q "select count(*) from public.rate_limits where key like 'invite:business:$B:%'")" = 0 ] \
+  && ok "an owner of A sending again B's invitation: NOT_ALLOWED, B's invitation unchanged, no counter for B" || bad "cross business: $OUT"
 
 OUT=$(race 2)
 [[ "$OUT" != *"deadlock"* ]] && [[ "$OUT" == *"s1 0"* ]] && [[ "$OUT" == *"s2 0"* ]] && [[ "$OUT" == *" ok"* || "$OUT" == *"ok"* ]] \
@@ -65,6 +98,14 @@ q "delete from public.rate_limits where key like 'invite:business:$A:%'" > /dev/
 srv "select public.zella_live_switch_off('${U}1', '$K', null, 'OFF', 'Stop invitation emails')" > /dev/null
 [ "$(srv "select public.zella_staff_invite_resend('$I', '${U}8', '[]')")" = INVITE_EMAILS_OFF ] && ok "the switch still holds it" || bad "switch"
 
+# a tampered archive row is refused (tenant review on #722): a changed definition, or a changed definition_md5
+AW="where migration = 'zella_resend_lock_order' and signature = 'public.zella_staff_invite_resend(uuid,uuid,jsonb)'"
+q "update public.zella_function_archive set definition = replace(definition, 'declare i', 'declare  i') $AW" > /dev/null
+[[ "$("${P[@]}" -f "$RB" 2>&1)" == *ROLLBACK_DRIFT* ]] && [ "$(md5f)" = "$NEW" ] && ok "rollback refuses an archived definition that doesn't match its md5" || bad "tampered definition"
+q "update public.zella_function_archive set definition = replace(definition, 'declare  i', 'declare i') $AW" > /dev/null
+q "update public.zella_function_archive set definition = replace(definition, 'declare i', 'declare  i'), definition_md5 = md5(replace(definition, 'declare i', 'declare  i')) $AW" > /dev/null
+[[ "$("${P[@]}" -f "$RB" 2>&1)" == *ROLLBACK_DRIFT* ]] && [ "$(md5f)" = "$NEW" ] && ok "rollback refuses an archived definition that isn't main's version, even with a matching md5" || bad "tampered archive md5"
+q "update public.zella_function_archive set definition = replace(definition, 'declare  i', 'declare i'), definition_md5 = md5(replace(definition, 'declare  i', 'declare i')) $AW" > /dev/null
 "${P[@]}" -f "$RB" > /dev/null 2>&1 && [ "$(md5f)" = "$MAIN" ] && [ "$(q "select count(*) from public.zella_function_archive where migration = 'zella_resend_lock_order'")" = 0 ] \
   && ok "rollback puts main's version back exactly" || bad "rollback: $("${P[@]}" -f "$RB" 2>&1 | grep -m1 ERROR)"
 "${P[@]}" -f "$RB" > /dev/null 2>&1 && [ "$(md5f)" = "$MAIN" ] && ok "rollback runs twice" || bad "second rollback"
@@ -72,5 +113,4 @@ srv "select public.zella_live_switch_off('${U}1', '$K', null, 'OFF', 'Stop invit
 q "do \$\$ begin execute replace(pg_get_functiondef($SIG), 'declare i', 'declare  i'); end \$\$" > /dev/null
 [[ "$("${P[@]}" -f "$RB" 2>&1)" == *ROLLBACK_DRIFT* ]] && ok "a changed function stops the rollback" || bad "rollback drift"
 [[ "$("${P[@]}" -f "$F" 2>&1)" == *VERSION_MISMATCH* ]] && ok "a changed function stops the file" || bad "file drift"
-rm -f "$ZLOG1" "$ZLOG2"
 finish
