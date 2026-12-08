@@ -4,7 +4,7 @@ The single source for every owner decision (D-1 onward). Each decision is record
 builds it (`docs/ARCHITECTURE.md` decisions table and §23, `docs/MEMORY.md`, `docs/PRODUCT.md` where behavior
 changes), and as a row here. A decision whose pull request is closed unmerged is not lost: it stays in this log.
 
-Last checked: 7 Dec 2026 for D-235 to D-258 (except D-258's 8 Dec 2026 addendum, the owner's confirmation that it covers #736 and #737, which has not had that check yet), 6 Dec 2026 for D-219 to D-234, and 5 Dec 2026 for D-1 to D-218 (except D-214's 8 Dec 2026 addendum, the owner's go-ahead in #702, which has not had that check yet), against main, every remote branch and the owner's own messages. D-259 to D-263 and D-265 to D-268 were recorded on 8 Dec 2026, the day the owner decided them, and have not had that check yet; D-264 is recorded on #692. Main writes one-digit
+Last checked: 7 Dec 2026 for D-235 to D-258 (except D-258's 8 Dec 2026 addendum, the owner's confirmation that it covers #736 and #737, which has not had that check yet), 6 Dec 2026 for D-219 to D-234, and 5 Dec 2026 for D-1 to D-218 (except D-214's 8 Dec 2026 addendum, the owner's final word on the pay-early line, which has not had that check yet), against main, every remote branch and the owner's own messages. D-259 to D-263 and D-265 to D-268 were recorded on 8 Dec 2026, the day the owner decided them, and have not had that check yet; D-264 is recorded on #692. Main writes one-digit
 numbers as D-01 to D-09; they are the same decisions as D-1 to D-9 here.
 
 **How to add one:** take the next free number (check this file and every open branch first), add a row and a
@@ -232,7 +232,7 @@ Not found (no record anywhere).
 | [D-211](#d-211) | 5 Dec 2026 | Decided | An invitation sent before the pause can still be accepted | not built yet |
 | [D-212](#d-212) | 5 Dec 2026 | Decided | Cancelling invitations and disconnecting integrations while paused | not built yet |
 | [D-213](#d-213) | 5 Dec 2026 | Decided | The owner can change the fallback number while paused | not built yet |
-| [D-214](#d-214) | 5 Dec 2026 | Decided (changed by D-218; 8 Dec 2026 addendum: applied in #702, not live) | No early-bill promise in the Auto pay off dialog yet | [#702](https://github.com/singhdhruv525-source/Zella-AI/pull/702) (open) |
+| [D-214](#d-214) | 5 Dec 2026 | Decided (changed by D-218; 8 Dec 2026 addendum: keep a pay-early line; #702 ships only with or after #703) | No early-bill promise in the Auto pay off dialog yet | [#702](https://github.com/singhdhruv525-source/Zella-AI/pull/702) (open) |
 | [D-215](#d-215) | 5 Dec 2026 | Decided | Social and review replies count as customer messages while paused | not built yet |
 | [D-216](#d-216) | 5 Dec 2026 | Decided (updated by D-217) | Choosing a plan to resume while paused | not built yet |
 | [D-217](#d-217) | 5 Dec 2026 | Decided | A paused business resumes through a prepaid checkout | its own PR after the payment-stop series; not built yet |
@@ -1145,7 +1145,7 @@ This number was never given to a decision. _(Not used; none)_
 
 **No early-bill promise in the Auto pay off dialog yet.** The Auto pay off dialog drops "Your bill is ready to pay 7 days before your renewal date" until the early bill (D-138) is built. Changed by D-218: what waits to be built is the early prepaid checkout, so the dialog names no early bill until that checkout exists. _(5 Dec 2026; Decided (changed by D-218); rules: NN-11, BIZ-5, UX-2; [#702](https://github.com/singhdhruv525-source/Zella-AI/pull/702) (open))_
 
-**8 Dec 2026 addendum (the owner's go-ahead).** The owner, on 8 Dec 2026: apply D-214 now in #702, without a separate mock-up. The Auto pay off dialog drops "Your bill is ready to pay 7 days before your renewal date." and the related line "Your bill will be ready to pay 7 days before then." It now reads: "If it isn't paid by your renewal date, your AI receptionist and automations pause until it is. While they're paused, calls go to your own phone." Built in #702 (open, not merged), not live. _(8 Dec 2026; addendum to D-214, no new number; rules: NN-11, UX-2; [#702](https://github.com/singhdhruv525-source/Zella-AI/pull/702) (open))_
+**8 Dec 2026 addendum (the owner's final word).** The owner, on 8 Dec 2026: keep a pay-early line in the Auto pay off dialog, worded "You can pay for your next month from 7 days before your renewal date." (D-138, D-218). #702 ships only together with or after #703's early prepaid checkout, so the line never shows before that checkout works. This replaces, the same day, the owner's earlier 8 Dec go-ahead to drop the sentence now in #702 without a separate mock-up, which does not stand. Not live. _(8 Dec 2026; addendum to D-214, no new number; rules: NN-11, UX-2; [#702](https://github.com/singhdhruv525-source/Zella-AI/pull/702) (open), #703 (open))_
 
 ### D-215
 
