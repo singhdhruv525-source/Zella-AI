@@ -69,8 +69,13 @@ reader doesn't belong to. Billing emails, the notices (N1, N2), S4 and S8 carry 
 `web/tests/emailLinks.test.mjs` collects every link from every email, the notification links (`appPath`) and the
 app links the edge functions build, and checks each against the app's own route table.
 
-Waiting for the owner's decision: the business app has no Locations page, so the buttons of P1, P3, P5, P7, P8 and
-P10 still point at `/settings/locations`. The test lists them by name and fails if the list changes.
+Out of this change's scope: the business app has no Locations page yet (owner, 6 Dec 2026: the screen team builds one,
+and the location emails then link to it), so the buttons of P1, P3, P5, P7, P8 and P10 still point at
+`/settings/locations`, which opens the admin dashboard. Those six links are broken until then. The test lists them by
+name and fails if the list changes.
+
+M14 (support acting as a team member) is not built and nothing sends it. Its "End it now" button opens Settings >
+Security > Audit history, where #274 adds the control that ends support access; a test fails if any code sends M14.
 
 
 ## Every email (109)
@@ -172,7 +177,7 @@ the postal address once it is set (AA30).
 
 | Code | Email | Sent when | Can be switched off |
 |---|---|---|---|
-| M1 | Account read only (waiting) | an invoice is 3 days unpaid and the account becomes read only | No, always sent |
+| M1 | ~~Account read only (waiting)~~ **Retired (D-112):** there is no read only stage; a business whose plan is unpaid is paused for payment at once (D-63, D-112), and R10 of the #169 rebuild retires `zella_email_read_only.sql` | ~~an invoice is 3 days unpaid and the account becomes read only~~ never | n/a |
 | M2 | Message only | Zella Voice switches the receptionist to taking messages only | No, always sent |
 | M3 | Back to full service | message only ends | No, always sent |
 | M4 | Account suspended | Zella Voice suspends the business (policy, a disputed payment, misuse) | No, always sent |
@@ -205,7 +210,7 @@ commits below into a scratch folder (never into this branch). Nothing is sent wh
 
 | Code | Event (source) | File | To | Key |
 |---|---|---|---|---|
-| M1 | the computed read only stage, 3 days unpaid (`zella_billing_read_only.sql`, claude/business-manage-backend `ed54cc14`) | `zella_email_read_only.sql`: the sweep `zella_email_read_only_sweep`, every 15 minutes, at most 200 a run, Stripe only, until the pause; audited `billing.read_only_started` | owners (billing rule) | `email:M1:<subscription>:<past due since>` |
+| M1 | **Retired (D-112), see above.** Was: the computed read only stage, 3 days unpaid (`zella_billing_read_only.sql`, claude/business-manage-backend `ed54cc14`) | `zella_email_read_only.sql`: the sweep `zella_email_read_only_sweep`, every 15 minutes, at most 200 a run, Stripe only, until the pause; audited `billing.read_only_started` | owners (billing rule) | `email:M1:<subscription>:<past due since>` |
 | M6 | first alert for an emergency not acknowledged in 15 minutes (`zella_emergency_ack.sql`, claude/aiphone-backend `e5720ad8`) | `zella_email_emergency_ack.sql` | owners | `email:M6:<call>` |
 | M8 | a number move approved, 24 hour hold (`zella_number_moves.sql`, claude/aiphone-backend `e5720ad8`) | `zella_email_number_moves.sql` | the losing business's owners; never the receiving business. Its "Stop the move" button opens Phone numbers, where owners and admins stop it until it is completed (D-93, `zella_business_number_moves.sql`) | `email:M8:<move>` |
 | M9 | texting registration approved (main's `zella_texting_registration.sql`, from claude/fix-texting-sender, PR #174) | `zella_email_texting_registration.sql`; not queued without an own active number (D1) | owners and admins | `email:M9:<business>:<approved at>` |

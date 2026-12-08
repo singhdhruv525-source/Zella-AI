@@ -1,0 +1,16 @@
+# Fixture: rollbacks that leave catalog properties changed (CodeAnt P2s on #284 and the coordinator's audit): each
+# change file's rollback does nothing, so its change must show in the exact-schema comparison
+zrrfx_cat_base
+zrrfx_cat_partkey
+zrrfx_cat_enum_owner
+zrrfx_cat_enum_grant
+zrrfx_cat_domain_grant
+zrrfx_cat_comment
+zrrfx_cat_column
+zrrfx_cat_rule
+zrrfx_cat_pub
+zrrfx_cat_evt
+zrrfx_cat_stat
+zrrfx_cat_coll
+zrrfx_cat_cluster
+zrrfx_cat_dbset

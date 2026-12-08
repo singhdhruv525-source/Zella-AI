@@ -9,13 +9,68 @@
 # submission the request is no longer open, and a later rejection allows a new one; two step sign in once set up
 # (SEC-17); nothing calls a provider; the rollback refuses once a request is recorded.
 # Isolated server only (QA-1); fake businesses and people (SEC-4).
-#   tests/texting_send_again/run.sh       (template ZPG_TEMPLATE, default ztsa_live)
+#   tests/texting_send_again/run.sh       (DB and ZPG_TEMPLATE: run-unique names by default)
 set -u
-export ZPG_TEMPLATE=${ZPG_TEMPLATE:-ztsa_live}
+ZSFX="$$_$RANDOM"; DB=${DB:-${ZT_DB:-ztsa_run_$ZSFX}}
+export ZPG_TEMPLATE=${ZPG_TEMPLATE:-ztsa_tpl_$ZSFX}
 . "$(dirname "$0")/../locations/lib.sh"
 M=zella_texting_registration_send_again
-
-loc_build ${ZT_DB:-ztsa_run}
+# Test databases (the name claim of tests/resend_lock_order/run.sh, #740): run-unique names, the isolation check before
+# anything connects, a claim on both names held for the whole run, the database refused if it already exists, and on
+# exit only what this run made is dropped, each by the OID recorded right after the build (also after a failed build).
+PQ=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1 -d postgres)
+for n in "$DB" "$ZPG_TEMPLATE"; do
+  [[ "$n" =~ ^[a-z0-9_]+$ ]] || { echo "REFUSED: database name $n (lower case letters, digits and _ only)"; exit 1; }
+done
+[ "$DB" != "$ZPG_TEMPLATE" ] || { echo "REFUSED: the database and the template must differ"; exit 1; }
+. "$REPO/tests/lib/isolated_guard.sh"
+for n in "$DB" "$ZPG_TEMPLATE"; do zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$n" || exit 1; done
+dboid() { "${PQ[@]}" -c "select oid from pg_database where datname = '$1'"; }
+lookup() {   # $1 a name, $2 the variable to set: its OID or ''; a failed lookup refuses the run, nothing dropped or made
+  local o; o=$(dboid "$1") || { echo "REFUSED: could not check whether database $1 exists ($ZPG_HOST port $ZPG_PORT); nothing was dropped or made"; exit 1; }
+  printf -v "$2" '%s' "$o"; }
+ZLKERR=$(mktemp)
+coproc ZLK { exec "${PQ[@]}" 2> "$ZLKERR"; }
+ZLK_PID=$ZLK_PID
+trap 'kill "$ZLK_PID" 2> /dev/null; rm -f "$ZLKERR"; rm -rf "$ZLOG"' EXIT   # until the full cleanup below
+zlock() {   # $1 a database name: 0 when this run now holds it; 1 when another run does; 2 when the server did not answer
+  local got=""
+  { echo "select pg_try_advisory_lock(hashtextextended('zella_test_db:' || '$1', 0));" >&"${ZLK[1]}"; } 2> /dev/null
+  read -r -t 10 got <&"${ZLK[0]}" 2> /dev/null
+  case "$got" in t) return 0;; f) return 1;; esac
+  echo "REFUSED: could not open the lock session to the test server ($ZPG_HOST port $ZPG_PORT)$(kill -0 "$ZLK_PID" 2> /dev/null || echo '; it has stopped'): $(head -3 "$ZLKERR")"
+  return 2; }
+claimed() { case $1 in 0) return 0;; 1) echo "REFUSED: another run is using the name $2 (set $3 to a new name)";; esac; exit 1; }
+zlock "$DB"; claimed $? "$DB" DB
+lookup "$DB" have; [ -z "$have" ] || { echo "REFUSED: database $DB already exists; this run uses only a database it makes (set DB to a new name)"; exit 1; }
+zlock "$ZPG_TEMPLATE"; claimed $? "$ZPG_TEMPLATE" ZPG_TEMPLATE   # claimed whether or not it exists
+TPL_NEW=0; lookup "$ZPG_TEMPLATE" have; [ -z "$have" ] && TPL_NEW=1
+export ZELLA_NAME_CLAIMED="$DB $ZPG_TEMPLATE"
+OWN_OID=""; TPL_OID=""
+zdrop() {   # $1 a database this run made, $2 its OID as made ('' = not recorded: nothing is dropped); a failed drop fails
+  local o; o=$(dboid "$1") || { echo "FAIL cleanup: $1 could not be checked; it is kept" >&2; return 1; }
+  [ -n "$o" ] || return 0
+  [ -n "$2" ] || { echo "FAIL cleanup: $1 has no recorded OID from this run; it is kept" >&2; return 1; }
+  if [ "$o" = "$2" ]; then
+    "${PQ[@]}" -c "comment on database \"$1\" is null" > /dev/null 2>&1   # unmark a template before it is dropped
+    "${PQ[@]}" -c "drop database \"$1\" with (force)" > /dev/null || { echo "FAIL cleanup: could not drop $1" >&2; return 1; }
+  else echo "FAIL cleanup: $1 is not the database this run made (OID $o, made $2); it is kept" >&2; return 1; fi
+}
+cleanup() { local rc=$? c=0; zdrop "$DB" "$OWN_OID" || c=1; if [ "$TPL_NEW" = 1 ]; then zdrop "$ZPG_TEMPLATE" "$TPL_OID" || c=1; fi
+  kill "$ZLK_PID" 2> /dev/null; rm -f "$ZLKERR"; rm -rf "$ZLOG"; [ "$c" = 0 ] || exit 1; exit "$rc"; }
+trap cleanup EXIT
+zella_after_build() { OWN_OID=$(dboid "$DB") || OWN_OID=""
+  if [ "$TPL_NEW" = 1 ]; then TPL_OID=$(dboid "$ZPG_TEMPLATE") || TPL_OID=""; fi; return 0; }
+# loc_build, with the OIDs recorded right after the build, whether or not it passed
+"$REPO/tests/lib/build_live.sh" "$DB"; built=$?
+zella_after_build
+[ "$built" = 0 ] || { echo "FAIL build"; exit 1; }
+[ -n "$OWN_OID" ] || { echo "FAIL the database's OID was not recorded; $DB is kept"; exit 1; }
+[ "$TPL_NEW" = 0 ] || [ -n "$TPL_OID" ] || { echo "FAIL the template's OID was not recorded; $ZPG_TEMPLATE is kept (drop it by hand)"; exit 1; }
+P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1 -d "$DB")
+for f in zella_admin_plans_page zella_pricing_v11 zella_admin_access_safety zella_live_switches zella_platform_approvers; do
+  "${P[@]}" -f "$REPO/sql/$f.sql" > /dev/null 2>&1 || { echo "FAIL $f.sql (needed first)"; exit 1; }
+done
 loc_people
 q "insert into public.platform_role_permissions (role, permission) values ('platform_operations', 'comms.manage')" > /dev/null
 BA=$(mkbiz 'Test Acme Salons' 'America/Chicago'); BB=$(mkbiz 'Test Other Diner' 'America/Denver')
@@ -34,6 +89,20 @@ reg "$BB" submitted > /dev/null; reg "$BB" rejected "'Website does not match the
 # ---- read committed only, then the standard cycle
 e=$("${P[@]}" -c "set default_transaction_isolation = 'repeatable read'" -f "$REPO/sql/$M.sql" 2>&1 | grep -m1 -o 'ISOLATION_REQUIRED')
 [ "$e" = ISOLATION_REQUIRED ] && ok "refuses to run at repeatable read" || bad "isolation: $e"
+# ---- a busy table: the file waits at most its lock timeout, then refuses and changes nothing (AI-12). A real second
+# session holds a read lock on the table (as a text being prepared would) until the apply has been refused
+APP="ztsa_hold_$ZSFX"
+coproc HOLD { exec env PGAPPNAME="$APP" "${P[@]}" 2>&1; }
+echo "begin; lock table public.texting_registrations in access share mode; select 'held';" >&"${HOLD[1]}"
+read -r -t 30 held <&"${HOLD[0]}" || held=""
+S0=$(snapshot)
+w=$( { "${P[@]}" -c "select 1" > /dev/null; for i in $(seq 1 300); do
+  n=$(q "select pg_stat_clear_snapshot(); select count(*) from pg_locks l join pg_stat_activity a using (pid) where a.application_name = '$APP' and a.datname = current_database() and l.relation = 'public.texting_registrations'::regclass and l.granted" | tail -1)
+  [ "$n" = 1 ] && { echo held; break; }; done; } )
+t0=$(date +%s); PGOPTIONS="-c statement_timeout=60s" apply $M; t1=$(date +%s)   # a file without its own timeout fails here, never hangs
+echo "rollback;" >&"${HOLD[1]}"; echo '\q' >&"${HOLD[1]}"; wait "$HOLD_PID" 2> /dev/null
+[ "$held/$w" = "held/held" ] && grep -q 'lock timeout' "$ZLOG/apply_$M" && [ $((t1 - t0)) -lt 30 ] && [ "$(snapshot)" = "$S0" ] \
+  && ok "a table busy in another session: the file stops at its lock timeout and changes nothing" || bad "lock timeout: $held/$w $(apply_err $M)"
 apply_cycle $M
 
 # ---- who may ask (D-93, §27)
@@ -108,4 +177,4 @@ q "update public.texting_registrations set rejected_at = fix_requested_at - inte
 
 # ---- the rollback keeps the record
 rollback $M; [ "$(rollback_err $M)" = ROLLBACK_BLOCKED ] && ok "the rollback refuses once a request is recorded (roll forward)" || bad "rollback blocked: $(rollback_err $M)"
-loc_done
+loc_done || exit 1

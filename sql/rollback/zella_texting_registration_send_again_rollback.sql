@@ -12,6 +12,9 @@ do $$ begin
   end if;
 end $$;
 select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
+-- texting_registrations is read when a text is prepared (zella_text_sender): never queue its table lock behind a long
+-- transaction (AI-12); a busy table refuses, and the file is run again
+set local lock_timeout = '5s';
 do $$
 declare asked boolean := false;
 begin
