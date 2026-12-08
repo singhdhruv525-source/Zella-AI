@@ -1,0 +1,5 @@
+# Fixture: a clean deploy order
+zrrfx_alpha
+zrrfx_beta    # replaces alpha's function
+zrrfx_log     keeps: zrrfx_log, zrrfx_items.checked_at; a rollback never deletes data (DB-4)
+zrrfx_gamma   skip: needs a provider number that a fixture cannot have

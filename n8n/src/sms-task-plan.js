@@ -2,7 +2,10 @@
 // Reactivation is marketing, so it needs the person's opt-in. The others follow up on something
 // the person asked for. Anything unknown is skipped with a visible reason, never dropped silently.
 const t = $json;
-const skip = (reason) => ({ json: { task_id: t.task_id, finish: { rpc: 'zella_skip_followup_task', body: { p_task_id: t.task_id, p_reason: reason } } } });
+// The work envelope from zella_claim_followup_texts_enveloped (F-06, TEN-13): every finish carries the business and
+// the claim token, added by the Finish follow-up node. No envelope: an empty one, so the database refuses the finish.
+const env = t.envelope && typeof t.envelope === 'object' ? { p_business_id: t.envelope.business_id ?? null, p_claim_token: t.envelope.claim_token ?? null } : {};
+const skip = (reason) => ({ json: { task_id: t.task_id, envelope: env, finish: { rpc: 'zella_skip_followup_task', body: { p_task_id: t.task_id, p_reason: reason } } } });
 
 const kinds = {
 __FOLLOWUP_KINDS__
@@ -47,6 +50,7 @@ if (t.kind === 'waitlist_offer') {
 return {
   json: {
     task_id: t.task_id,
+    envelope: env,
     business_id: t.business.id,
     customer_id: t.customer.id,
     template_key: k.key,
