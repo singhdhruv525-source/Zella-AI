@@ -805,6 +805,10 @@ most often needed:
   CodeAnt). Saved values are not rewritten (`DB-5`); they have no
   effect. Built in `sql/zella_checkins_one_per_visit.sql` (branch `claude/checkins-at-most-1-per-visit`), not applied;
   the read only count of businesses that saved "all" is in `docs/admin/DEPLOY_ORDER.md`.
+  Its test checks the 5 second lock timeout to within 5 to 7 seconds, with the lock holder synchronized on
+  `pg_locks` (it accepted up to 15 before, so a longer timeout passed), and refuses a stale template passed in
+  `ZPG_TEMPLATE` instead of letting `tests/lib/build_live.sh` rebuild it; its database names use the shared inline
+  claim (`tests/checkins_one_per_visit/claim_test.sh`; 8 Dec 2026, CodeAnt nitpicks).
 - **Rollbacks, legal hold, booking codes, Google profiles (owner, 4 Dec 2026):** rollbacks stay exact (`NN-10`, `DB-4`
   unchanged); #217, #216, #206 and #208 closed by the owner. A legal hold always wins over provider recording deletion: a
   hold stops queued deletions at once and a deletion already in progress at the provider raises a team alert for a
