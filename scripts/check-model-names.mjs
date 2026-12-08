@@ -207,7 +207,9 @@ function main(argv) {
   const inCi = process.env.GITHUB_ACTIONS === "true";
   const say = (level, msg) => console.log(inCi ? `::${level}::${msg.replace(/%/g, "%25")}` : `${level}: ${msg}`);
 
-  const lines = checkAddedLines(git(["-c", "core.quotePath=false", "diff", "--unified=2", "--no-color", "--no-ext-diff", `${base}...HEAD`]));
+  // --text and --no-textconv: the pull request's own .gitattributes ("* -diff", a diff driver) or a NUL byte in a file
+  // must never turn its added lines into "Binary files differ" and hide them from the check (reviewer P2 on #279)
+  const lines = checkAddedLines(git(["-c", "core.quotePath=false", "diff", "--text", "--no-textconv", "--unified=2", "--no-color", "--no-ext-diff", `${base}...HEAD`]));
   const commits = readCommits(base);
   const commitResult = checkCommits(commits);
   const prErrors = checkPrText({ title: process.env.PR_TITLE, body: process.env.PR_BODY });

@@ -349,3 +349,38 @@ test("the workflow runs the base branch's copy and only reads the pull request's
   // untrusted text only through the environment, never put into the script
   assert.doesNotMatch(code, /run: \|[\s\S]*\$\{\{ github\.event\.pull_request\.(title|body)/);
 });
+
+// Reviewer P2 on #279 (6efac6c1): the checker runs git diff in the pull request's checkout, so the pull request's own
+// .gitattributes applies. A "* -diff" line, or a NUL byte in a file, made git print "Binary files differ" for every
+// added line and the checker saw nothing. The diff is read with --text and --no-textconv: each case fails the check.
+test("a pull request can't hide added lines from the check with .gitattributes or a NUL byte", async () => {
+  const { mkdtempSync, writeFileSync, rmSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const { execFileSync, spawnSync } = await import("node:child_process");
+  const script = new URL("./check-model-names.mjs", import.meta.url).pathname;
+  const name = "GP" + "T-4o";
+  for (const [label, files] of [
+    ["a .gitattributes line '* -diff'", { ".gitattributes": "* -diff\n", "docs/notes.md": `we use ${name} here\n` }],
+    ["a file with a NUL byte", { "docs/notes.md": `we use ${name} here\n\0\n` }],
+    ["a .gitattributes text conversion", { ".gitattributes": "*.md diff=hide\n", "docs/notes.md": `we use ${name} here\n` }],
+  ]) {
+    const dir = mkdtempSync(join(tmpdir(), "zv-model-names-"));
+    try {
+      const g = (...a) => execFileSync("git", a, { cwd: dir, encoding: "utf8", env: { ...process.env, GIT_CONFIG_NOSYSTEM: "1", HOME: dir,
+        GIT_AUTHOR_NAME: "Test", GIT_AUTHOR_EMAIL: "test@example.com", GIT_COMMITTER_NAME: "Test", GIT_COMMITTER_EMAIL: "test@example.com" } });
+      g("init", "-q", "-b", "main");
+      // a text conversion the checkout's own config defines (as a pull request can't, but a runner might)
+      g("config", "diff.hide.textconv", "true");
+      writeFileSync(join(dir, "README.md"), "base\n");
+      g("add", "-A"); g("commit", "-q", "-m", "base");
+      const base = g("rev-parse", "HEAD").trim();
+      execFileSync("mkdir", ["-p", join(dir, "docs")]);
+      for (const [f, body] of Object.entries(files)) writeFileSync(join(dir, f), body);
+      g("add", "-A"); g("commit", "-q", "-m", "change");
+      const r = spawnSync(process.execPath, [script, "--base", base], { cwd: dir, encoding: "utf8", env: { ...process.env, GITHUB_ACTIONS: "", PR_TITLE: "", PR_BODY: "" } });
+      assert.equal(r.status, 1, `${label}: the check must fail\n${r.stdout}${r.stderr}`);
+      assert.match(r.stdout, /docs\/notes\.md:1:/, `${label}: the added line is reported\n${r.stdout}`);
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+  }
+});

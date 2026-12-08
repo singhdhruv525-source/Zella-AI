@@ -1431,7 +1431,8 @@ most often needed:
   steps and still pass). That event runs with the base repository's token, so the pull request is data only: the base
   is checked out as the code that runs (`base/`), the pull request's head into its own folder (`pr/`), and nothing
   from `pr/` is installed or run (no npm, no tests, no script of its own); the base checker reads `git diff
-  base...head` there; neither checkout keeps credentials and the token is read only (`contents: read`). The checker's
+  base...head` there, read with `--text --no-textconv` so the pull request's own `.gitattributes` (`* -diff`, a diff
+  driver) or a NUL byte can't turn its added lines into "Binary files differ" (reviewer P2 on #279); neither checkout keeps credentials and the token is read only (`contents: read`). The checker's
   own tests run locally and in review, not in this job. With no checker on the base branch the job fails, never
   running the pull request's. The pull request that adds the workflow (#279) gets no run of its own, since its base
   has none yet. The check still holds only once branch protection on `main` requires it: the owner sets that, and a
