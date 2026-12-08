@@ -27,6 +27,9 @@ begin
     raise exception 'VERSION_MISMATCH: trigger zella_private_record_access has changed since zella_private_record_access';
   end if;
 end $$;
+-- crm_records is read and written while calls are handled: wait at most 2 seconds for its lock, then stop, changing
+-- nothing (AI-12); run the file again at a quiet moment
+set local lock_timeout = '2s';
 drop trigger if exists zella_private_record_access on public.crm_records;
 drop function if exists public.zella_private_record_access_trg();
 drop function if exists public.zella_record_private_grants(public.crm_records);

@@ -32,6 +32,7 @@
 --   unchanged. Server code: unchanged.
 -- Version guard (DB-3): both read functions must be production's, and the two new functions either absent or exactly
 --   this file's, else VERSION_MISMATCH and nothing changes. Safe to run twice (DB-2).
+-- Busy table: waits at most 2 seconds for crm_records (AI-12), then stops and changes nothing; run it again.
 -- Verify: tests/private_record_access/run.sh. Rollback: sql/rollback/zella_private_record_access_rollback.sql (exact).
 -- Owner: needs the owner's approval before production (NN-4). Assignments staff made to themselves before it is
 --   applied are kept; a manager should review records with private details that are assigned to staff.
@@ -67,6 +68,11 @@ begin
     raise exception 'VERSION_MISMATCH: trigger zella_private_record_access is not this file''s version';
   end if;
 end $$;
+
+-- crm_records is read and written while calls are handled (bookings link to records): the trigger below needs a lock
+-- that waits for every write in progress on it. Wait at most 2 seconds for it, then stop, changing nothing (AI-12, REL-1);
+-- run the file again at a quiet moment. Set after the schema change lock and the version check, which wait as before.
+set local lock_timeout = '2s';
 
 -- The private details a row gives its assignee access to: (record, always, due). Empty when nobody is assigned or the
 -- row is archived. The record itself counts while assigned; linked records count only while the row is open, with the

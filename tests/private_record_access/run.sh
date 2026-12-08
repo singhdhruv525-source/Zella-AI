@@ -3,15 +3,21 @@
 # test (tests/security/private_record_access_test.sql) fails without the file and passes with it (applied twice); the
 # rollback (twice) restores production's structure exactly; both files refuse a changed function or read rule
 # (VERSION_MISMATCH) and change nothing; the file applies again after the rollback; both take the schema change lock
-# and run only at read committed.
+# and run only at read committed; with crm_records busy in another session (the voice path reads it) the file stops at
+# its 2 second lock timeout and changes nothing (AI-12).
+# Test databases: run-unique names (the database and build_live.sh's template), claimed for the whole run through
+# tests/lib/name_claim.sh (#740): a name another run holds or that already exists is refused, only what this run made is
+# dropped (by OID), and a failed drop or a lost claim session fails the run.
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"; REPO="$(cd "$HERE/../.." && pwd)"
-export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}; DB=zpr_private_access_$$
-. "$REPO/tests/lib/isolated_guard.sh"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB"
+export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}
+ZSFX="$$_$RANDOM"; DB=${ZTEST_DB:-zpra_$ZSFX}; export ZPG_TEMPLATE=${ZPG_TEMPLATE:-zpra_tpl_$ZSFX}
+. "$REPO/tests/lib/name_claim.sh"
+zclaim_init "$DB" "$ZPG_TEMPLATE"
 P=(psql -X -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d "$DB" -qtAX -v ON_ERROR_STOP=1)
 # the state just before this file: production now while it is not in sql/MANIFEST, the state before it once listed
-"$REPO/tests/lib/build_live.sh" "$DB" --until zella_private_record_access
-trap 'psql -X -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d postgres -qc "drop database if exists $DB" > /dev/null 2>&1' EXIT
+zclaim_build --until zella_private_record_access || { echo "FAIL build"; exit 1; }
+[ -n "$ZCLAIM_DB_OID" ] || { echo "FAIL the database's OID was not recorded"; exit 1; }
 T="$REPO/tests/security/private_record_access_test.sql"
 F="$REPO/sql/zella_private_record_access.sql"; RB="$REPO/sql/rollback/zella_private_record_access_rollback.sql"
 N=0; pass() { N=$((N + 1)); echo "PASS $*"; }
@@ -113,13 +119,58 @@ pass "applies again after the rollback"
 LOCK="select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));"
 for f in "$F" "$RB"; do grep -qF "$LOCK" "$f" || { echo "FAIL $(basename "$f") does not take the schema change lock"; exit 1; }; done
 pass "the migration and the rollback take the schema change lock before their version check"
-# a session holding the lock: the migration waits for it (still waiting after 2 s), then runs
+# Lock-synchronized, never by sleeps: a second session (run-unique application_name) holds a lock in an open
+# transaction until it is told to end; the apply runs under its own run-unique name, and pg_locks (read after
+# pg_stat_clear_snapshot()) shows when that session holds its lock and when the apply waits for one.
+q() { "${P[@]}" -c "$1"; }
+hold() {   # $1 the statement taking the lock; the transaction stays open until unhold
+  HAPP="zpra_hold_${ZSFX}_$RANDOM"
+  coproc HOLD { exec env PGAPPNAME="$HAPP" "${P[@]}" 2>&1; }
+  printf 'begin; %s select %s;\n' "$1" "'held'" >&"${HOLD[1]}"
+  local x="" got=""   # the lock statement may print a line of its own (a void result); the session answers "held" once it holds it
+  while read -r -t 30 x <&"${HOLD[0]}"; do got+="$x "; [ "$x" = held ] && return 0; done
+  echo "FAIL the holding session did not take its lock: $got"; exit 1
+}
+unhold() { echo "rollback;" >&"${HOLD[1]}"; echo '\q' >&"${HOLD[1]}"; wait "$HOLD_PID" 2> /dev/null || true; }
+waits() {   # $1 application_name: that session is waiting for a lock now (1) or not (0)
+  q "select pg_stat_clear_snapshot(); select count(*) from pg_locks l join pg_stat_activity a using (pid) where a.application_name = '$1' and not l.granted" | tail -1; }
+until_waits() { local i; for i in $(seq 1 3000); do [ "$(waits "$1")" -ge 1 ] && return 0; kill -0 "$2" 2> /dev/null || return 1; done; return 1; }
+
+# a session holding the schema change lock: the migration waits for it (pg_locks shows it waiting), then applies once
+# the lock is released
 rollback > /dev/null
-"${P[@]}" -c "begin; $LOCK select pg_sleep(3); commit;" > /dev/null & h=$!; sleep 1
-"${P[@]}" -f "$F" > /dev/null & m=$!; sleep 1
-kill -0 $m 2>/dev/null || { echo "FAIL the migration did not wait for the schema change lock"; exit 1; }
-wait $h; wait $m; [ "$(objs)" = "$after_objs" ] || { echo "FAIL the migration did not finish after the lock was released"; exit 1; }
+hold "$LOCK"
+MAPP="zpra_apply_${ZSFX}_$RANDOM"
+PGAPPNAME=$MAPP "${P[@]}" -f "$F" > /dev/null & m=$!
+until_waits "$MAPP" "$m" || { unhold; echo "FAIL the migration did not wait for the schema change lock"; exit 1; }
+[ "$(objs)" = "$before_objs" ] || { unhold; echo "FAIL the migration changed something while it waited for the schema change lock"; exit 1; }
+unhold; wait $m || { echo "FAIL the migration failed after the schema change lock was released"; exit 1; }
+[ "$(objs)" = "$after_objs" ] || { echo "FAIL the migration did not finish after the lock was released"; exit 1; }
 pass "the migration waits while another schema change holds the lock, then applies"
+
+# crm_records busy in another session (a write in progress on it, as a record saved while a call books against it): the
+# file's trigger needs a lock that waits for it, and the file waits at most its 2 second lock timeout, then stops and
+# changes nothing (AI-12); it never queues the writes behind it. A file without its own timeout runs into the 60 s
+# statement timeout given here instead and fails the check (never hangs)
+rollback > /dev/null
+hold "lock table public.crm_records in row exclusive mode;"
+t0=$(date +%s)
+if out=$(PGAPPNAME="zpra_busy_${ZSFX}_$RANDOM" PGOPTIONS="-c statement_timeout=60s" "${P[@]}" -f "$F" 2>&1); then unhold; echo "FAIL the migration applied while crm_records was locked"; exit 1; fi
+t1=$(date +%s); unhold
+[[ "$out" == *"lock timeout"* ]] && [ $((t1 - t0)) -lt 30 ] \
+  || { echo "FAIL the migration did not stop at its own lock timeout on a busy crm_records ($((t1 - t0)) s): $out"; exit 1; }
+[ "$(objs)" = "$before_objs" ] || { echo "FAIL the migration stopped by its lock timeout changed something"; exit 1; }
+"${P[@]}" -f "$F" > /dev/null; [ "$(objs)" = "$after_objs" ] || { echo "FAIL the migration did not apply once crm_records was free"; exit 1; }
+pass "with crm_records busy in another session the migration stops at its 2 second lock timeout, changing nothing (AI-12)"
+# and the rollback the same: with crm_records busy it stops at its own 2 second lock timeout and changes nothing
+hold "lock table public.crm_records in row exclusive mode;"
+t0=$(date +%s)
+if out=$(PGOPTIONS="-c statement_timeout=60s" "$REPO/sql/rollback/run.sh" "$RB" -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d "$DB" -q 2>&1); then unhold; echo "FAIL the rollback ran while crm_records was locked"; exit 1; fi
+t1=$(date +%s); unhold
+[[ "$out" == *"lock timeout"* ]] && [ $((t1 - t0)) -lt 30 ] \
+  || { echo "FAIL the rollback did not stop at its own lock timeout on a busy crm_records ($((t1 - t0)) s): $out"; exit 1; }
+[ "$(objs)" = "$after_objs" ] || { echo "FAIL the rollback stopped by its lock timeout changed something"; exit 1; }
+pass "with crm_records busy in another session the rollback stops at its 2 second lock timeout, changing nothing (AI-12)"
 for f in "$F" "$RB"; do
   if out=$(PGOPTIONS='-c default_transaction_isolation=repeatable\ read' "${P[@]}" -f "$f" 2>&1); then echo "FAIL $(basename "$f") ran at repeatable read"; exit 1; fi
   [[ "$out" == *ISOLATION_REQUIRED* ]] || { echo "FAIL $(basename "$f") at repeatable read: $out"; exit 1; }
@@ -127,3 +178,4 @@ done
 [ "$(objs)" = "$after_objs" ] || { echo "FAIL a refused run changed something"; exit 1; }
 pass "the migration and the rollback refuse to run unless the transaction is read committed (ISOLATION_REQUIRED)"
 echo "ALL PASSED ($N checks)"
+ZCLAIM_STATUS=0
