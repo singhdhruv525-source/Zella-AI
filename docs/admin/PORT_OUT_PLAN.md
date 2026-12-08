@@ -247,6 +247,11 @@ stateDiagram-v2
   requested --> withdrawn: owner withdraws
   verifying --> withdrawn: owner withdraws
   accepted --> received: carrier request arrives
+  requested --> requested: carrier request arrives, kept on this row, urgent alert
+  verifying --> verifying: carrier request arrives, kept on this row, urgent alert
+  verifying --> received: accepted while its carrier request waits
+  requested --> rejecting: carrier request waiting, still not accepted 4 hours before Telnyx's deadline
+  verifying --> rejecting: carrier request waiting, still not accepted 4 hours before Telnyx's deadline
   accepted --> withdrawn: owner withdraws, or 90 days pass
   received_unrequested --> rejecting: always, before the window ends
   received --> checking: checks run, business told at once
@@ -277,8 +282,10 @@ stateDiagram-v2
   carrier_cancelled --> [*]
 ```
 
-- A carrier request that arrives while the CRM request is still `requested` or `verifying` raises an urgent alert:
-  make the verification call now; once accepted it moves to `received`. If it is still not accepted 4 hours before
+- A carrier request that arrives while the CRM request is still `requested` or `verifying` is that request's, never
+  `received_unrequested` (CodeAnt on #280): ingest records the carrier order (Telnyx order id, deadline) on the open
+  row, which keeps its state, and raises an urgent alert: make the verification call now; once accepted it moves
+  straight to `received` (its carrier request is already there) and the checks run. If it is still not accepted 4 hours before
   Telnyx's deadline, it is rejected (D-97, confirmed by the owner 5 Dec 2026) and the owners are told how to request
   properly and that the new company can send it again once accepted.
 - **A rejection waits 7 days (D-102, confirmed by the owner 5 Dec 2026).** `rejected` is not an end: the row stays
@@ -586,11 +593,11 @@ Functions (every privileged one pins `search_path` and checks the caller first, 
 | `zella_port_out_withdraw(request)` | business owner | until a carrier request arrives |
 | `zella_port_out_not_me(request)` | owners and admins of that business | fraud flag, urgent platform alert |
 | `zella_port_out_status(business)` | members of that business (never the PIN or amounts); admins with `telephony.view` | a page at a time (`SCL-1`) |
-| `zella_port_out_ingest(event)` | server only (`SEC-7`) | stores the raw event once in `port_out_raw_events` (a duplicate stops here), then maps the number to its business; matches an accepted request, else `received_unrequested` and a reject action (D-97); quarantines unmapped and, for a carrier order on a number no business owns, records it in `port_out_unowned_orders` and queues its reject (section 6.4, #266 released numbers); alerts the dashboard; stops an open number move (#275); holds a release |
+| `zella_port_out_ingest(event)` | server only (`SEC-7`) | stores the raw event once in `port_out_raw_events` (a duplicate stops here), then maps the number to its business; matches the number's open CRM request: an `accepted` one moves to `received`; a `requested` or `verifying` one keeps its state with the carrier order recorded on it (urgent alert, verify now), moves to `received` once accepted, and is rejected 4 hours before Telnyx's deadline if still not accepted (section 4.3; CodeAnt on #280); only with no open CRM request, `received_unrequested` and a reject action (D-97); quarantines unmapped and, for a carrier order on a number no business owns, records it in `port_out_unowned_orders` and queues its reject (section 6.4, #266 released numbers); alerts the dashboard; stops an open number move (#275); holds a release |
 | `zella_admin_port_out_record_carrier_request(number, telnyx_order, foc, reason)` | `telephony.manage` | while `telnyx_events_live` is off, a person records a request seen in Telnyx's email notice; same path as ingest |
 | `zella_admin_port_out_decide(request, authorize or reject, code, words)` | `telephony.manage`; a reject of a matched request needs a second person | the approver's view includes the unpaid balance as information only (D-100) |
 | `zella_claim_port_out_actions(limit)` / `zella_finish_port_out_action(business, id, token, result)` | server only (worker) | `SKIP LOCKED`, batch limit (`SCL-2`), claim timeout. The claim returns an envelope per item (`TEN-13`): business, item, request, number, idempotency key, claim token and expiry. For "set PIN" it hands out digits only from the vault copy of the item's own `port_out_pins` row, and only when that row's business and number match the item's; otherwise it refuses that item with `TENANT_MISMATCH` and hands out no digits. The finisher checks the business first (`TENANT_MISMATCH`, nothing changes), then the token (`CLAIM_LOST`) |
-| `zella_port_out_reconcile_due(limit)` | server only, database job created off | asks Telnyx for every open order not heard from in 6 hours (`ARC-9`), and on every run also lists Telnyx's open orders (`GET /v2/portouts` with `filter[status]=pending`, section 3) and passes any order it has never seen to `zella_port_out_ingest` as a sanitized event, deduplicated by Telnyx's order id, so an order whose webhook never arrived is still found, matched or rejected under D-97; escalates any request near its 4 business hours (D-99); queues the D-97 rejection for an unmatched request 4 hours before Telnyx's window ends |
+| `zella_port_out_reconcile_due(limit)` | server only, database job created off | asks Telnyx for every open order not heard from in 6 hours (`ARC-9`), and on every run also lists Telnyx's open orders (`GET /v2/portouts` with `filter[status]=pending`, section 3) and passes any order it has never seen to `zella_port_out_ingest` as a sanitized event, deduplicated by Telnyx's order id, so an order whose webhook never arrived is still found, matched or rejected under D-97; escalates any request near its 4 business hours (D-99); queues the D-97 rejection 4 hours before Telnyx's window ends for an unmatched request, or for a carrier request whose CRM request is still not accepted |
 | `zella_port_out_complete(request)` | server only | the number leaves routing, extra line ends, texting registration and location tasks, releases closed, notices queued; if it was the last number, schedules cancellation through the existing path (D-101) |
 | `zella_cancel_due_batch` (new version) | server only | in the same transaction as each cancellation: numbers without an open port-out leave routing and get a `number_releases` row; numbers with one are held (D-102) |
 | `zella_admin_number_release` (new version) | `telephony.manage`, as today | also queues the Telnyx release, so the admin button no longer only deletes our row |
