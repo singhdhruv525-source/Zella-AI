@@ -76,6 +76,36 @@ for b in "$A" "$B"; do
 done
 fallback "$A" "+15125550999"; fallback "$B" "+15125550998"
 q "insert into public.subscriptions (business_id, status, past_due_since) values ('$A', 'past_due', now() - interval '1 hour'), ('$B', 'active', null)" > /dev/null || bad subscriptions
+# Tenant review on #679 (P3): an unaffected business with a published assistant, D, whose calls are served. The test
+# platform settings a ready assistant needs (test values, as tests/assistant/delivery_test.sql sets them), and D's
+# assistant published through the CRM's own path (draft, check, publish) by its owner
+D=ca000000-0000-0000-0000-0000000000e1; DO_U=ca000000-0000-0000-0000-0000000000e9
+q "insert into public.platform_settings (key, value) values ('vapi_server_url', '\"https://example.test/functions/v1/voice-rules\"'), ('vapi_credential_id', '\"cred-test\"'),
+     ('voice_llm_provider', '\"anthropic\"'), ('voice_llm_vapi_models', '[\"test-llm-model\"]'), ('voice_tts_provider', '\"11labs\"'), ('voice_tts_voice_id', '\"testvoice01\"'),
+     ('voice_llm_model', to_jsonb(coalesce((select (regexp_match(prosrc, 'v_vapi_models text\[\] := array\[''([^'']+)'''))[1] from pg_proc where oid = 'public.zella_assistant_config(uuid)'::regprocedure), 'test-llm-model')))
+   on conflict (key) do update set value = excluded.value;
+   insert into public.businesses (id, name, industry_id, onboarding_status, phone, timezone, is_active)
+     values ('$D', 'Dogwood Test Salon', (select id from public.industries where slug = 'beauty-salon'), 'active', '+15125550106', 'America/Chicago', true);
+   insert into public.business_hours (business_id, weekday, opens, closes) select '$D', d, '09:00', '17:00' from generate_series(0, 6) d;
+   insert into public.business_phone_numbers (business_id, e164, label, status, vapi_phone_number_id) values ('$D', '+15125550206', 'Main', 'active', 'vapi-test-d');
+   insert into auth.users (id, email, email_confirmed_at) values ('$DO_U', 'owner@dogwood.test', now());
+   insert into public.business_members (business_id, user_id, role, status) values ('$D', '$DO_U', 'owner', 'active');
+   with a as (insert into public.ai_agents (business_id, name, is_default, agent_type, status) values ('$D', 'Receptionist', true, 'receptionist', 'active') returning id)
+   insert into public.ai_agent_configs (agent_id, business_id, system_prompt, escalation_rules, knowledge_base, appointment_rules)
+     select id, '$D', 'You are the receptionist of Dogwood Test Salon. Help callers book and take messages.', '{\"transfer_enabled\": false, \"fallback_number\": \"+15125550997\"}', '{}', '{}' from a;
+   insert into public.subscriptions (business_id, status, past_due_since) values ('$D', 'active', null)" > /dev/null || bad "business D"
+q "do \$\$ declare v uuid; errs jsonb; base jsonb; ag uuid := (select id from public.ai_agents where business_id = '$D'); begin
+     perform set_config('request.jwt.claims', '{\"sub\":\"$DO_U\",\"role\":\"authenticated\",\"aal\":\"aal1\"}', true);
+     set local role authenticated;
+     select jsonb_build_object('system_prompt', c.system_prompt, 'escalation_rules', c.escalation_rules, 'knowledge_base', c.knowledge_base, 'appointment_rules', c.appointment_rules)
+       into base from public.ai_agent_configs c where c.agent_id = ag;
+     v := public.zella_save_agent_config_draft(ag, base);
+     errs := public.zella_validate_agent_config(v);
+     if jsonb_array_length(coalesce(errs, '[]')) > 0 then raise exception 'not valid: %', errs; end if;
+     perform public.zella_publish_agent_config(v);
+   end \$\$" > /dev/null || bad "publish D's assistant: $(q "select 1" 2>&1)"
+# D's answer without the version and the delivery's own call id: what a call gets
+dans() { python3 -I -c "import json,sys; d=json.loads(sys.argv[1]); print(json.dumps({k: d.get(k) for k in ('ok', 'outcome', 'version_id', 'config_hash', 'assistant')}, sort_keys=True))" "$1"; }
 enforce false
 NOGATE="'action','enforced','would_forward','would_close','usage_status','usage_reason','reason','number'"
 gb() { q "select (select jsonb_object_agg(k, v) from jsonb_each(public.zella_call_gate('$B')) x(k, v) where k in ($NOGATE))::text"; }
@@ -83,6 +113,7 @@ switch true
 [ "$(gate "$A" action)" = answer ] && ok "before: with the switch on, a stopped business's calls are still answered (the gap)" || bad "before $(gate "$A" action)"
 GB=$(gb); CKP=$(CK)   # the outcome check as production has it
 BPRE=$(call +15125550202 call-b-0)   # production's answer for the unaffected business
+DPRE=$(call +15125550206 call-d-0)   # production's answer for D, whose assistant is published (served)
 switch false
 [[ "$("${P[@]}" -c "set default_transaction_isolation = 'repeatable read'" -f "$F" 2>&1)" == *ISOLATION_REQUIRED* ]] && [ "$(fp)" = "$PROD" ] && ok "refuses repeatable read, changing nothing" || bad "isolation"
 "${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(fp)" != "$PROD" ] && ok "applies" || { bad "apply: $("${P[@]}" -f "$F" 2>&1 | grep -m1 ERROR)"; finish; exit 1; }
@@ -121,13 +152,25 @@ enforce true
 [ "$(js outcome "$(call +15125550201 call-on-2)")" = forward ] && ok "the same with usage enforcement on" || bad "enforce on"
 enforce false
 # CodeAnt nitpick on #679: the unaffected business's call gets exactly the answer production gave it before the file
-# (the gate's answer; this fixture's assistant has no published version, so not_ready with the same problems), recorded
-# the same way; not only "not forwarded", so a call closed by mistake fails here too
+# (the gate's answer; with the test voice settings its assistant is ready, though it has no published version, so it is
+# served), recorded the same way; not only "not forwarded", so a call closed by mistake fails here too
 R=$(call +15125550202 call-b-1)
 [ "$(gb)" = "$GB" ] && [ "$(gate "$B" payment_stopped)/$(gate "$B" payment_enforced)/$(gate "$B" action)" = "false/false/answer" ] \
-  && [ "$(js ok "$BPRE")/$(js outcome "$BPRE")" = "False/not_ready" ] && [ "$R" = "$BPRE" ] \
-  && [ "$(q "select outcome from public.assistant_deliveries where provider_call_id = 'call-b-1'")" = not_ready ] \
-  && ok "another business: its call gets exactly production's answer (not_ready, recorded as such), its gate answer unchanged" || bad "B $(gb) vs $GB; before $BPRE; now $R"
+  && [ "$(js ok "$BPRE")/$(js outcome "$BPRE")" = "True/served" ] && [ "$R" = "$BPRE" ] \
+  && [ "$(q "select outcome from public.assistant_deliveries where provider_call_id = 'call-b-1'")" = served ] \
+  && ok "another business: its call gets exactly production's answer (served, recorded as such), its gate answer unchanged" || bad "B $(gb) vs $GB; before $(js outcome "$BPRE"); now $(js outcome "$R"); same answer: $([ "$R" = "$BPRE" ] && echo yes || echo no)"
+# Tenant review on #679 (P3): a business with a published assistant is served exactly as before the file (the same
+# version, assistant and config hash), recorded as served, its gate answering; neither unaffected business has a payment
+# stop record or any platform alert
+R=$(call +15125550206 call-d-1)
+[ "$(js ok "$DPRE")/$(js outcome "$DPRE")" = "True/served" ] && [ "$(dans "$R")" = "$(dans "$DPRE")" ] \
+  && [ "$(q "select outcome from public.assistant_deliveries where provider_call_id = 'call-d-1'")" = served ] \
+  && [ "$(gate "$D" payment_stopped)/$(gate "$D" payment_enforced)/$(gate "$D" action)" = "false/false/answer" ] \
+  && ok "a business with a published assistant: served exactly as before the file (same version, assistant and config hash)" \
+  || bad "D before $(js outcome "$DPRE") $(js version_id "$DPRE"); now $(js outcome "$R") $(js version_id "$R"); same answer: $([ "$(dans "$R")" = "$(dans "$DPRE")" ] && echo yes || echo no)"
+[ "$(q "select count(*) from public.payment_stop_events where business_id in ('$B', '$D')")/$(q "select count(*) from public.platform_alerts where business_id in ('$B', '$D')")" = "0/0" ] \
+  && ok "the unaffected businesses have no payment stop record and no platform alert" \
+  || bad "unaffected: events $(q "select count(*) from public.payment_stop_events where business_id in ('$B', '$D')"), alerts $(q "select string_agg(kind, ',') from public.platform_alerts where business_id in ('$B', '$D')")"
 
 # no number to forward to (D-126): the polite end, one urgent alert a day
 fallback "$A" ""
