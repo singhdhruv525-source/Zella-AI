@@ -782,7 +782,13 @@ customer erasure, and every erasure request, fails with a not-null violation and
    A ready export whose 7 days ran out but isn't marked expired yet is ended too. It also changes `zella_export_rows`
    (production's version, or `sql/zella_export_no_model.sql`'s, #283): a table copy takes the business's export copy
    lock, shared, so it waits for an erasure in progress. Apply #283 before this step: #283's own guard accepts only
-   production's `zella_export_rows` and refuses this file's.
+   production's `zella_export_rows` and refuses this file's (#283, then this step, gives `zella_export_rows`
+   `b70d20cf0b4e69e054c6c666cede5abe`; tested). Roll back in the reverse order: this step's rollback before #283's
+   (`sql/rollback/zella_export_no_model_rollback.sql`). Its rollback refuses (`ROLLBACK_BLOCKED`, naming the count,
+   nothing changed) while an export an erasure marked is still being made: only this step's trigger ends it when it
+   finishes, so without it the export would finish ready for 7 days with the customer in it. Wait for it to finish,
+   then run the rollback again. It locks `business_export_jobs` in exclusive mode for its short transaction (at most 2
+   seconds' wait).
 
 Not erased by steps 5 to 7 (follow-ups for the owner):
 
@@ -796,7 +802,8 @@ Not erased by steps 5 to 7 (follow-ups for the owner):
 - Question for counsel: whether a law needs the requester's name and contact kept on `data_rights_requests`. They are cleared now (D-139).
 
 Rollback: first put the Meta Sender workflow back (its "Get token" step on `zella_meta_token`), then
-`sql/rollback/zella_erase_customer_export_copies_rollback.sql`, then
+`sql/rollback/zella_erase_customer_export_copies_rollback.sql` (it refuses, `ROLLBACK_BLOCKED`, while an export an
+erasure marked is still being made; and before #283's rollback when #283 went first), then
 `sql/rollback/zella_erase_customer_call_metadata_rollback.sql` (it refuses, `ROLLBACK_BLOCKED`, while any erased call
 or erased customer exists), then `sql/rollback/zella_erase_customer_everything_rollback.sql` (it restores step 4's version and production's
 `zella_fulfil_data_rights_request` and `zella_meta_record_send` and the `zella_receive_inbound_email` it found, and

@@ -289,6 +289,11 @@ inactive, except `zella_usage_thresholds` and `zella_billing_reconcile` (checked
   seconds. Lesson: a fence that checks a mark must take the lock the erasure holds first, in the erasure's order (the
   report now takes the customer before the call), or it either misses the erasure or deadlocks with it. Also found: nothing deletes
   the files of an expired business export in the `business-exports` bucket.
+  Erasure and business exports (#692, second review, 8 Dec 2026): the rollback of
+  `sql/zella_erase_customer_export_copies.sql` dropped the trigger that ends an export an erasure marked while it was
+  being made, so that export then finished ready for 7 days with the customer in it; it now refuses
+  (`ROLLBACK_BLOCKED`) while such an export is still being made. Roll it back before #283's rollback when #283 went
+  first (tested: #283 then #692 gives `zella_export_rows` `b70d20cf`).
 - **Work envelope, reminders (tenant isolation F-06, queue 1 of option B, owner 5 Dec 2026):**
   `sql/zella_envelope_reminders.sql` is built, not applied. It needs the owner's approval together with importing the
   rebuilt SMS Sender and Email Sender (`docs/admin/DEPLOY_ORDER.md`, "Work envelope: reminders"). After it, a reminder
