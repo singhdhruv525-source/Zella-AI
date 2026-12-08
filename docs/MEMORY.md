@@ -277,12 +277,12 @@ inactive, except `zella_usage_thresholds` and `zella_billing_reconcile` (checked
 
 ## 4. Open problems
 
-- **The build list (owner, 8 Dec 2026):** close the open pull requests first (#731, #728, #288, #739, #729; their
+- **The build list (owner, 8 Dec 2026):** close the open pull requests first (#731, #728, #288, #729; #739 is superseded by #288 and #729 and is to be closed by the owner without merging; their
   state and merge order are in `docs/admin/handoff/HANDOFF.md`). Then, grouped in HANDOFF's "Build list": 1. deploy
   blockers, 2. held features, 3. screen work (mock-up first, D-227), 4. small fix pull requests, 5. owner questions,
   6. about 55 older open pull requests to triage (61 open on 8 Dec). `docs/admin/handoff/FOLLOWUPS.md` is the
   detailed log behind every item; HANDOFF only groups it. Decided on 8 Dec: D-259 (a merged-away customer read only;
-  mock-up shown on 8 Dec, owner approval pending, built after the pull requests close), D-260 (card details in the caller's language; the wording lands in #288, CodeAnt on #288, and #739 keeps only its test improvements) and
+  mock-up shown on 8 Dec, owner approval pending, built after the pull requests close), D-260 (card details in the caller's language; the wording lands in #288, CodeAnt on #288; #739 is superseded) and
   D-261 (the one-time backfill for merges made before #728, in #728), and D-262 (screen work: the admin dashboard
   settings first, reviewed now, read only, by a settings specialist with mock-ups for approval; then, after every open
   pull request closes, the whole build team of five reviews and redesigns the CRM and dashboard screens, following
@@ -663,6 +663,14 @@ most often needed:
   on items assigned to them personally (D-231); late details for an erased customer are thrown away (D-232); the
   port-out PIN is never kept readable and the owner hands it to the new carrier, and number move consent counts only
   after the stop (D-233, D-234, both applied unless the owner objects).
+- **8 Dec 2026, D-259 and D-260 (`docs/DECISIONS.md`):** a merged-away customer is read only on the profile screen,
+  with a note "This customer was merged into <kept customer name>" and an Open link to the kept customer; fields
+  disabled or shown as text, Save hidden; staff make changes on the kept customer (D-259; not built; mock-up at 1440
+  and 390 made 8 Dec 2026, waiting for the owner's approval, D-227). Why: `web/src/BusinessProfile.jsx` saves all four
+  contact flags on every save, so saving a merged-away customer re-asserts its opt-outs on the kept customer and
+  unticking one is refused. The card details rule tells the caller in the language of the call, in the owner's
+  approved words, instead of a fixed English sentence (D-260); `sql/zella_no_card_details.sql` was changed in place
+  because it is not applied anywhere (`DB-7`), new md5 `cec707461fa93e47403eb675bf923884`, built, not applied.
 - **6 to 7 Dec 2026, D-235 to D-255 (`docs/DECISIONS.md`, `docs/ARCHITECTURE.md` §23.1h, with #727's stop line rows in §23.1i, `docs/PRODUCT.md` §20):**
   customers sharing a phone each get their own callback, and an unknown caller's requests combine only on the same
   caller ID or a number staff typed in (D-235, D-236, D-239; #725), with a one-time backfill of old callbacks only on
@@ -705,10 +713,12 @@ most often needed:
   rollback order check); a small fix pull request is needed. Lessons: a test must never default to a shared
   database name (a shared test database was clobbered on 7 Dec); a rebuild's archive check must verify the archived
   text against its checksum and the exact pair.
-- **8 Dec 2026, more merges (no migration to apply):** the owner merged #738 (the payment stop writes test order,
-  `ff4377cb`: `tests/payment_stop_writes/after_stop_line.sh` gives 25 passed, 0 failed on main again), #721
-  (architecture diagrams, `14eb1e14`), #674 (the duplicate-customer info banner) and #722 (the resend lock order
-  test), and closed #724 (CodeAnt's automatic code changes) without merging it.
+- **8 Dec 2026, more merges:** the owner merged #738 (the payment stop writes test order, `ff4377cb`:
+  `tests/payment_stop_writes/after_stop_line.sh` gives 25 passed, 0 failed on main again), #721 (architecture
+  diagrams, `14eb1e14`) and #674 (the duplicate-customer info banner), none with a migration, and #722 (Send again and
+  Invite in the same lock order), which adds `sql/zella_resend_lock_order.sql`: built, not applied, deployed right
+  after `zella_invite_email_gate` (`docs/admin/deploy-order.txt`), only with the owner's approval (`NN-4`). The owner
+  closed #724 (CodeAnt's automatic code changes) without merging it.
 - **One rule stops a Stripe-billed plan (D-63, D-123, D-137; G-02, G-24; built, not applied):**
   `sql/zella_check_renewals_stripe.sql` takes Stripe subscriptions out of the old daily `zella_check_renewals`; from then
   on their status changes only through Stripe's events, and service stops only through `zella_payment_stop`. Except:
@@ -1769,7 +1779,8 @@ Waiting on the owner:
 - the trademark check for "Zella Voice";
 - an Anthropic key for knowledge drafting, when the budget allows;
 - for pay before go live, once Stripe is live: whether a business on a trial goes live on its confirmed saved card
-  trial setup (REQ-BIL-12) instead of a first payment.
+  trial setup (REQ-BIL-12) instead of a first payment;
+- the mock-up of a merged-away customer's read only profile (D-259, 8 Dec 2026) before it is built (approval pending);
 
 **Checkout that never reached Stripe (owner decision D-121, 5 Dec 2026, option B).** A "preparing" checkout that
 billing-api refused before Stripe (a consent mismatch, a stopped request) held the business's plan
