@@ -9,7 +9,8 @@
 -- file's version installed with its archived original gone: ROLLBACK_ARCHIVE_MISSING; one archived copy missing while
 -- the other is there: refused as well. Every check runs before anything is restored or deleted. Read committed only, under the zella_schema_change lock.
 -- Refuses while payment_stop_live is on (ROLLBACK_SWITCH_ON) or a request to turn it on waits
--- (ROLLBACK_REQUEST_WAITING), under the switch's own lock (CodeAnt on #676). Verify: tests/payment_stop_calls/run.sh.
+-- (ROLLBACK_REQUEST_WAITING), under the switch's own lock (CodeAnt on #676). Gives up after a 2 second wait for
+-- assistant_deliveries (lock_timeout, AI-12), changing nothing. Verify: tests/payment_stop_calls/run.sh.
 begin;
 do $$ begin
   if current_setting('transaction_isolation') <> 'read committed' then
@@ -31,10 +32,14 @@ do $$ begin
     raise exception 'ROLLBACK_REQUEST_WAITING: a request to turn payment_stop_live on is waiting; cancel it first';
   end if;
 end $$;
+-- AI-12: the check below is changed under ACCESS EXCLUSIVE on assistant_deliveries, which every call writes: a wait
+-- longer than 2 seconds stops the rollback with "lock timeout", nothing changed (run it again when calls are quiet). Set
+-- after the advisory locks, so waiting for another schema change is unchanged.
+set local lock_timeout = '2s';
 do $$
 declare a record; v_cur text; v_def text; v_md5 text; v_found boolean; v_any boolean;
   mine constant jsonb := jsonb_build_object('public.zella_call_gate(uuid)', '91549aa5a536820f8bc3cd4e1090551a',
-                                            'public.zella_assistant_for_call(text,text,text)', 'dbc9b0f423d1c82c358b1a3b69c2d2f0');
+                                            'public.zella_assistant_for_call(text,text,text)', '3881e8b3aa4f4ea4e6318b4e493deb22');
   -- production's versions (sql/zella_call_limits.sql), the only archived texts this rollback runs
   orig constant jsonb := jsonb_build_object('public.zella_call_gate(uuid)', '90a0a69e06ec14294b9eb83a4dd1da34',
                                             'public.zella_assistant_for_call(text,text,text)', '03ee44c36607ca56782820a30bffee82');
@@ -75,13 +80,13 @@ begin
     end if;
   end loop;
   delete from public.zella_function_archive where migration = 'zella_payment_stop_calls';
+  -- added NOT VALID (no scan), then validated only when no call was recorded with an outcome this file added (else it
+  -- stays NOT VALID, so call history is kept); in this one transaction the scan runs under the lock the drop took
   alter table public.assistant_deliveries drop constraint if exists assistant_deliveries_outcome_check;
-  if exists (select 1 from public.assistant_deliveries where outcome in ('forwarded_payment', 'closed_payment')) then
-    alter table public.assistant_deliveries add constraint assistant_deliveries_outcome_check
-      check (outcome in ('served', 'not_ready', 'unknown_number', 'forwarded_usage', 'closed_usage', 'over_call_limit')) not valid;
-  else
-    alter table public.assistant_deliveries add constraint assistant_deliveries_outcome_check
-      check (outcome in ('served', 'not_ready', 'unknown_number', 'forwarded_usage', 'closed_usage', 'over_call_limit'));
+  alter table public.assistant_deliveries add constraint assistant_deliveries_outcome_check
+    check (outcome in ('served', 'not_ready', 'unknown_number', 'forwarded_usage', 'closed_usage', 'over_call_limit')) not valid;
+  if not exists (select 1 from public.assistant_deliveries where outcome in ('forwarded_payment', 'closed_payment')) then
+    alter table public.assistant_deliveries validate constraint assistant_deliveries_outcome_check;
   end if;
 end $$;
 commit;

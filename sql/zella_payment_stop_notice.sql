@@ -26,7 +26,8 @@
 -- (sql/zella_payment_stop_automations.sql, R12d). Apply after both and after D-131 (sql/zella_fallback_number_required.sql),
 -- so "forwarded to your own phone" is always true. Version guard (DB-3): the function absent or exactly this file's
 -- version, else VERSION_MISMATCH and nothing changes. Nothing existing is replaced. Read committed only, under the
--- zella_schema_change lock. Safe to run twice.
+-- zella_schema_change lock. Safe to run twice. Gives up after a 2 second wait for subscriptions or businesses
+-- (lock_timeout, AI-12), changing nothing.
 -- Verify: tests/payment_stop_notice/run.sh; select jobname, schedule, active from cron.job where jobname =
 -- 'zella_payment_stop_notify'; (active false). Rollback: sql/rollback/zella_payment_stop_notice_rollback.sql.
 -- Needs the owner's approval before it is applied to production (NN-4).
@@ -52,6 +53,10 @@ begin
   end if;
 end $$;
 
+-- AI-12: every call reads subscriptions (zella_payment_stop, R12c) and businesses; the index build (SHARE on
+-- subscriptions) and the record's foreign key (SHARE ROW EXCLUSIVE on businesses) give up after 2 seconds rather than
+-- queue behind a payment update and hold up the writes behind them; nothing is changed then, and the file is run again
+set local lock_timeout = '2s';
 create table if not exists public.payment_stop_notices (
   business_id uuid not null references public.businesses (id) on delete cascade,
   stop_since timestamptz not null,

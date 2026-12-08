@@ -2,7 +2,8 @@
 -- the function zella_payment_stop_notify_due and the index subscriptions_payment_stop_idx are removed. The record
 -- payment_stop_notices is dropped only when empty; one with rows is kept (DB-4), and the notifications already made stay
 -- in each person's list. The function must be exactly this file's version first, otherwise ROLLBACK_DRIFT and nothing
--- changes. Safe to run twice. Read committed only, under the zella_schema_change lock.
+-- changes. Safe to run twice. Read committed only, under the zella_schema_change lock. Gives up after a 2 second
+-- wait for subscriptions or businesses (lock_timeout, AI-12), changing nothing.
 -- Refuses while payment_stop_live is on (ROLLBACK_SWITCH_ON) or a request to turn it on waits
 -- (ROLLBACK_REQUEST_WAITING), under the switch's own lock (CodeAnt on #676). Verify: tests/payment_stop_notice/run.sh.
 begin;
@@ -26,6 +27,10 @@ do $$ begin
     raise exception 'ROLLBACK_REQUEST_WAITING: a request to turn payment_stop_live on is waiting; cancel it first';
   end if;
 end $$;
+-- AI-12: the index drop takes ACCESS EXCLUSIVE on subscriptions and dropping the empty record takes it on businesses,
+-- both read by every call (zella_payment_stop, R12c); each gives up after 2 seconds rather than queue in front of every
+-- later call; nothing is changed then, and the rollback is run again
+set local lock_timeout = '2s';
 do $$
 declare v_id bigint;
 begin
