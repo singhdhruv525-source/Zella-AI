@@ -85,6 +85,20 @@ q "insert into public.zella_function_archive (migration, signature, definition, 
   && ok "an archived copy whose text no longer matches its checksum stops the file (VERSION_MISMATCH), changing nothing" || bad "tampered archive: $(err "$F") $(q "$TWO")"
 q "delete from public.zella_function_archive where migration = 'zella_tool_policy_shared'" > /dev/null
 [ -z "$(err "$F")" ] && [ "$(fp)" = "$A" ] && ok "applies again after the rollback, same state" || bad "re-apply: $(err "$F")"
+# a re-run on this file's own versions checks their archived originals too: one missing or altered stops it
+# (VERSION_MISMATCH), changing nothing, rather than succeeding with a rollback that would then refuse (CodeAnt on #733)
+for sig in 'public.zella_ai_tool(text,uuid,text,jsonb,text)' "$SIG_AV" 'public.zella_transfer_destination(text,text,text,text)' "$SIG_CC"; do
+  w="migration = 'zella_tool_policy_shared' and signature = '$sig'"
+  q "update public.zella_function_archive set migration = 'zz_hidden' where $w" > /dev/null; f0=$(fp)
+  e1=$(err "$F"); f1=$(fp)
+  q "update public.zella_function_archive set migration = 'zella_tool_policy_shared' where migration = 'zz_hidden' and signature = '$sig'" > /dev/null
+  q "update public.zella_function_archive set definition = definition || ' ' where $w" > /dev/null; g0=$(fp)
+  e2=$(err "$F"); g1=$(fp)
+  q "update public.zella_function_archive set definition = left(definition, length(definition) - 1) where $w" > /dev/null
+  [ "$e1" = VERSION_MISMATCH ] && [ "$e2" = VERSION_MISMATCH ] && [ "$f1" = "$f0" ] && [ "$g1" = "$g0" ] && [ -z "$(err "$F")" ] && [ "$(fp)" = "$A" ] \
+    && ok "a re-run with the archived original of ${sig%%(*} missing, or altered, stops (VERSION_MISMATCH), nothing changed" \
+    || bad "re-run, archive of ${sig%%(*}: missing [$e1] altered [$e2]"
+done
 
 # behavior on top of #678 and #725
 # test.sql stops at its first failed assert and ends with one PASS line (tests/lib/live_migration_check.sh)
