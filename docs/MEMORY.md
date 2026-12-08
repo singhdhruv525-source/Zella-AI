@@ -718,7 +718,9 @@ most often needed:
   (`sql/zella_message_caller_match.sql`, with an exact-text fix after the apply tool decoded its `\u` escapes), then
   #725 (`sql/zella_callback_customer.sql`; backfill skipped, D-257), then #727's vault secret (card 727-0a, by the
   owner), `sql/zella_contact_key.sql` (727-0b) and `sql/zella_sms_stop_line.sql` (727-1; the index prebuild 727-0c
-  skipped). Live switches, contact window, texting sender, #235 and the emergency alert email now refuse until their
+  skipped). Still pending before texting goes live: the read-only recount of templates the stop line pushes to a second
+  segment (`docs/admin/DEPLOY_ORDER.md` #727 step 2, required; the 7 Dec count of 2 is not exact; an owner question).
+  Live switches, contact window, texting sender, #235 and the emergency alert email now refuse until their
   rebuild pull requests land (D-258). Lesson: scan a file for `\u` escapes before applying it through the tool.
 - **7 to 8 Dec 2026 merges (none applied on production):** #726 (form leads) and #284 (release rehearsal) merged
   7 Dec; the D-258 rebuilds merged 8 Dec: #732 texting sender, #737 callback call tenant fix (F-01, `TEN-5`), #733

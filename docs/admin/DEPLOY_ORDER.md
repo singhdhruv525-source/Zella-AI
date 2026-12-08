@@ -1784,16 +1784,19 @@ it (it was absent), with one row, `zella_sms_stop_line_days`, not guarded, and g
 (`sql/zella_sms_stop_line.sql`, lines 530 to 547); the archive records both as made by this file. Rollback not run.
 **For the owner before texting goes live (`CST-1`, `BIL-9`):** a read-only count at 18:58:09 UTC found 31 active text
 templates, 10 of them (all transactional) without the exact stop line, so the send adds it; 2 of those 10 go from one
-segment to two by that count, a lower bound: its query treated every letter outside printable ASCII as 70-character
+segment to two by that count, which is not exact: its query treated every letter outside printable ASCII as 70-character
 text, so a template with a GSM-7 letter such as `é` (one segment up to 160) that the line pushes past 160, for example
-145 characters plus the line, was left out (CodeAnt on #729). Recount read only with the corrected query in step 2
-before texting goes live. Nothing was rewritten.
+145 characters plus the line, was left out, and it added the line to the body as stored, so a template whose trailing
+spaces or line ends the send trims could be counted when the sent text stays one segment (CodeAnt on #729). Recount read only with the corrected query in step 2
+before texting goes live: **required, pending** (open owner question; CodeAnt on #729). Nothing was rewritten.
 **Rebuilt (D-258):** `sql/zella_contact_window.sql`'s rebuild (#731) is merged. On production it still refuses with
 `VERSION_MISMATCH` until `sql/zella_live_switches.sql` is applied first (messaging safety order). Live switches' rebuild
 (#730) is merged and applies on top of #727. `sql/zella_texting_sender.sql`'s rebuild (#732) is merged, not applied.
-**What an operator does now: nothing for steps 0, 0b, 2, 3 and 5.** They are kept below as the record of the 7 Dec 2026
+**What an operator does now: nothing for steps 0, 0b, 3 and 5.** They are kept below as the record of the 7 Dec 2026
 apply, not as instructions (0b was skipped). Step 1's order still binds the files that go on top, and step 4 (the
-rollback, its own approval) and step 6 still apply.
+rollback, its own approval) and step 6 still apply. **Step 2's recount is required and pending:** it must be run, read
+only, and its number shown to the owner before texting goes live (an open owner question; the 7 Dec count is a lower
+bound; CodeAnt on #729).
 
 0. **Done 7 Dec 2026 (cards 727-0a and 727-0b); the record, not to run now.** Owner step before applying (owner decision D-249, 7 Dec 2026): the inbox's once-a-day record keeps a keyed hash of
    the business and the number, keyed with one vault secret, `zella_contact_hash_key`, shared with #726's held lead key.
@@ -1844,7 +1847,8 @@ rollback, its own approval) and step 6 still apply.
    keeps the stop line, CodeAnt on #727): production's version, `zella_texting_sender.sql`'s or
    `zella_texting_range_guard.sql`'s, so it goes after those two in `docs/admin/deploy-order.txt` (tested on each).
    With the failed payment stop (#676) either order works (tested).
-2. **Done 7 Dec 2026 (the counts in the note above); the record, not to run now.** The estimate calls the runtime rule itself, `zella_sms_has_stop_line(body, locale)` and `zella_sms_stop_line(locale)`,
+2. **Required before texting goes live; pending (open owner question).** The 7 Dec 2026 count (the note above) used the
+   old query and is not exact, so this step is not done until the recount below is run and shown to the owner. The estimate calls the runtime rule itself, `zella_sms_has_stop_line(body, locale)` and `zella_sms_stop_line(locale)`,
    so it matches what is sent exactly (D-250, D-251: any wording but the exact line, English or Spanish, counts as
    missing, such as "Don't reply STOP" or "Reply STOP to stop"; CodeAnt on
    #727). The functions exist only once this file is applied, so run these right after step 3, read only, before
@@ -1853,12 +1857,15 @@ rollback, its own approval) and step 6 still apply.
    = 'active' and not public.zella_sms_has_stop_line(body, locale) group by purpose;`.
    Cost (CST-1, BIL-9): the line adds 23 characters (29 in Spanish), which can push a text from one segment to two.
    Count those, read only (one segment: GSM-7 text up to 160 units, its extension characters `^{}\[~]|€` counting
-   two; any other text up to 70 characters; checked on the isolated server against a stand-in table, where it counts a
-   145-character template with `é` that the old query missed):
+   two; any other text up to 70 characters). The text with the line is `zella_sms_add_stop_line(body, locale)`, the same call
+   the send makes, so the body's trailing spaces and line ends are trimmed as they are when sent (CodeAnt on #729).
+   Checked on the isolated server against a stand-in table: it counts a 145-character template with `é` that the old
+   query missed, and not a 136-character template followed by three spaces and two line ends, which plain
+   concatenation counted (2 before, 1 now):
 
    ```sql
    with t as (
-     select m.body b, m.body || public.zella_sms_stop_line(m.locale) w from public.message_templates m
+     select m.body b, public.zella_sms_add_stop_line(m.body, m.locale) w from public.message_templates m
      where m.channel = 'sms' and m.status = 'active' and not public.zella_sms_has_stop_line(m.body, m.locale))
    select count(*) from t,
      lateral (select x ~ ('^[@£$¥èéùìòÇ' || chr(10) || 'Øø' || chr(13) || 'ÅåΔ_ΦΓΛΩΠΨΣΘΞÆæßÉ !"#¤%&''()*+,./0-9:;<=>?¡A-ZÄÖÑÜ§¿a-zäöñüà^{}\\\[~\]|€-]*$') g,
@@ -1870,7 +1877,8 @@ rollback, its own approval) and step 6 still apply.
 
    A GSM-7 accented letter such as `é` keeps the 160 limit; letters outside GSM-7, such as `á`, make a text use
    70-character segments. (The earlier query, used on 7 Dec, treated every
-   letter outside printable ASCII as 70-character text, so its count is a lower bound; CodeAnt on #729.) Show the owner the number before go-live. (The
+   letter outside printable ASCII as 70-character text and counted trailing spaces and line ends the send trims, so its
+   count is not exact; CodeAnt on #729.) Show the owner the number before go-live. (The
    isolated copy holds no text templates, so there is no count from tests; the earlier seed-file figure was made under
    the old detection and is withdrawn.)
 3. **Done 7 Dec 2026 (card 727-1); the record, not to run now.** Apply at read committed. Verify: `select public.zella_sms_has_stop_line('Reply STOP to opt out.', 'en-US') and not
