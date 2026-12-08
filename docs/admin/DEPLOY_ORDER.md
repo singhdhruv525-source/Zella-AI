@@ -742,12 +742,56 @@ customer erasure, and every erasure request, fails with a not-null violation and
    "Get token" step calls `zella_meta_send_token` with the reply's id, so an erased customer's reply gets no token and
    is never sent. Until it is deployed, a reply claimed just before an erasure can still be sent (its report then
    cancels it).
+6. `sql/zella_erase_customer_call_metadata.sql` (D-139 follow-up 1), right after step 5: erasure clears
+   `calls.metadata` except the keys the call triggers read (`ended_reason`, `awaiting_report`, `ai_failure_handled`,
+   `spam`, `is_spam`, `ended_at_source`, and the reconciliation keys), so billing sees the same call; a call still
+   waiting for its report is closed for reconciliation, so the provider's copy is never written back; and a call's summary becomes `'[removed]'`
+   instead of null, so erasing a short answered call no longer turns it into a missed call with a new callback (that
+   happens with production's erasure today). Late details are thrown away (owner decision D-232): it marks every
+   erased call (`metadata.erased`) and changes three voice-path functions, `zella_record_inbound_call`,
+   `zella_record_call_status` and `zella_reconcile_call` (production's versions only), so a late end-of-call report,
+   status event or reconciliation for a marked call returns `ignored` and writes nothing. Replacing them takes no table
+   lock; its trigger on `customers` does, and the file sets `lock_timeout` 2s (AI-12). Apply it at a quiet time all the
+   same, since these run on every call.
+   It also closes the erased customer's open callbacks, and those made from their calls (`cancelled`,
+   `do_not_contact`, as production's do-not-contact trigger does, which doesn't fire for a customer who was already do
+   not contact), clears a callback made from their call that has no customer key, and changes
+   `zella_record_call_result` (production's version only) so a late callback result writes nothing (only for a
+   callback whose marked call belongs to the callback's own business).
+   Second review (8 Dec 2026): a report for a call not yet linked to anyone, from an erased customer's number during
+   the erasure, used to link the call and write its details and `last_contacted_at`; now the customer it matches is
+   waited for and dropped when erased, and the call is recorded unlinked with no callback, lead or last contact
+   (`zella_record_inbound_call` `0433ab15` -> `97b7cf92e71d29f87b4396c9232ac46b`; it also takes the call's customer
+   before the call's row lock, the erasure's order). A new trigger, `zella_erased_customer_row_guard` on `customers`,
+   refuses a new name, number, email, address, note, company, birth date, tag, qualification answer, lost reason,
+   metadata or last contact time on an erased customer's row (`CUSTOMER_ERASED`; a lead form that matched them during
+   the erasure appended its note), while opt-out flags still change (`NN-8`). Every lock waits at most 2 seconds. It
+   accepts #686's versions of `zella_erase_customer`, and those after #728 (the edits commute). If #728 is applied after
+   this step, #728 must also accept `zella_erase_customer` `4897a9642fe7f31498602ce9081ae84f` ->
+   `5ce4801f6093be6eee191d6f3df6481e`, `68d8430c5ae02ca854091747063ee719` -> `e55ef589f14140ba3b67c22a073e23e1`,
+   `7a979a8562de6629cb51330a63f7e58a` -> `fe2c4d20930387a10fbf34634e7a06ea`, `0bb61f0be7e5e1dd13023d36e9647336` ->
+   `df01f0a37a48a2ec1ab54a8f52942bbf`.
+   Its rollback refuses (`ROLLBACK_BLOCKED`, naming the counts, nothing changed) while any erased call or erased
+   customer exists: it would put back the late writers that ignore the erased mark and drop the row guard, so a late
+   report or lead form could write deleted details back. Roll forward instead. It locks `customers` in exclusive mode
+   for the check, first, for its short transaction (plain reads go on; `lock_timeout` 2s). Its erased-customer count
+   includes customers erased before step 5, so it may be unavailable from the day it is applied (step 5's read-only
+   count tells).
+   Third review (8 Dec 2026): the lock order is the customer, then their rows. `zella_record_call_status`
+   (`c4ac79f2` -> `b4f4b35d`), `zella_record_call_result` (`ee730b23` -> `2f701810`) and
+   `zella_record_callback_attempt` (production's `c80bef3b` -> `df4d1efd`, after `zella_brand_name_full` `3144d213` ->
+   `a3684419`, after `zella_contact_window` `27cd1c73` -> `6f57d470`) now take the customer before their call or
+   callback row; taken the other way round they deadlocked with an erasure. `zella_record_callback_attempt` also gives
+   an erased customer's callback no late attempt. Left as a follow-up: a writer outside these files that locks one of a
+   customer's rows first and the customer later (for example an inbound email replying to an old thread while its
+   sender is being erased) can still meet an erasure in a deadlock; PostgreSQL then ends one of the two and nothing half
+   done is kept.
 
-Not erased by step 5 (follow-ups for the owner):
+Not erased by steps 5 and 6 (follow-ups for the owner):
 
 - Stored files: the customer's record files are marked removed, and the existing clean up (`zella_record_file_cleanup`, the record-files bucket) deletes the objects when it runs. Copies of the customer inside earlier business exports (`business_export_rows` and the `business-exports` bucket) are not touched.
 - Provider copies: Vapi call recordings and transcripts are queued in `provider_deletions` (sent only while `vapi_deletion_live` is on). Not covered: Telnyx (text messages, call records), the email provider (sent emails and their events), Meta (Messenger, Instagram and WhatsApp threads), Google and Microsoft calendar events (the title change is queued for calendar sync; nothing else there is cleared), n8n run data, and database backups (they expire on rotation, PRV-5).
-- Not cleared in this change: `calls.metadata`. The billing and usage triggers on `calls` read it (`zella_billing_call_trg`, `zella_calls_usage_trg`, `zella_call_integrity_trg`), so clearing it could charge a call again or mark it missed. It needs a list of keys that are safe to remove.
+- `calls.metadata`: cleared by step 6 except the keys the call triggers read.
 - Not linked to the customer row by a key, so not cleared: `audit_logs.old_data` and `new_data`, `notifications` and `staff_notifications` text, `automation_events`, `meta_events` and `workflow_executions` payloads, `usage_processing_issues.detail`, and `reviews` (public reviews).
 - Other customers' rows that point to this customer: `customer_relationships.related_customer_id`, `customer_consents.given_by_customer_id`, `record_approvals.approver_customer_id`, and appointments of another customer on this customer's record. They are left as they are.
 - Kept on purpose, owner to confirm: `contact_consents` untouched, opt-in records as well as opt-outs, with their number, email and `evidence` (NN-8; whether the opt-in records need keeping after an erasure is for counsel), and `spam_list_entries` (a blocked number stays blocked).
@@ -756,7 +800,8 @@ Not erased by step 5 (follow-ups for the owner):
 - Question for counsel: whether a law needs the requester's name and contact kept on `data_rights_requests`. They are cleared now (D-139).
 
 Rollback: first put the Meta Sender workflow back (its "Get token" step on `zella_meta_token`), then
-`sql/rollback/zella_erase_customer_everything_rollback.sql` (it restores step 4's version and production's
+`sql/rollback/zella_erase_customer_call_metadata_rollback.sql` (it refuses, `ROLLBACK_BLOCKED`, while any erased call
+or erased customer exists), then `sql/rollback/zella_erase_customer_everything_rollback.sql` (it restores step 4's version and production's
 `zella_fulfil_data_rights_request` and `zella_meta_record_send` and the `zella_receive_inbound_email` it found, and
 drops `zella_erase_customer_records` and the D-232 guards). It refuses (`ROLLBACK_BLOCKED`, naming the count, nothing
 changed) while any erased customer exists (a `customer_erased` audit record): only step 5's guards keep their late
