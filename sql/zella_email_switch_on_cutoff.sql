@@ -13,7 +13,9 @@
 --      in that same transaction (created_at = now(), the transaction's start) is before it. Set to true while already
 --      true: the moment stays.
 --   2. zella_claim_platform_emails (sql/zella_email_delivery.sql, applied; replaced, archived first): as before, and,
---      while email_live is on, a row still queued that was created before email_live_on_at finishes as dry_run with
+--      while email_live is on, a row still queued that was created at or before email_live_on_at (at: a moment seeded
+--      from a switch-on made in the same transaction as the queueing, before this file, equals that row's created_at;
+--      CodeAnt on #288, thread 4834876328) finishes as dry_run with
 --      the reason "Queued before email was switched on" and is never handed out. Rows created after the moment are
 --      claimed as before. Before this file, or while email was never switched on, nothing changes.
 --   3. Installed while email_live is already true: the moment is seeded so that emails queued before the switch-on are
@@ -38,8 +40,8 @@
 -- Dependencies: sql/zella_email_delivery.sql (applied).
 -- With sql/zella_email_emergency_ack.sql (before this file in docs/admin/deploy-order.txt; owner decision D-110,
 --   5 Dec 2026): the claim is changed by two exact edits (the moment email was switched on, and the cutoff step just
---   before the claim), on the applied version (37785b05... to f05db377..., the same claim this file wrote in full) or on
---   that file's version (7d8b8b82... to ff128efe...). That file's withdrawal runs first, so an emergency email (M6)
+--   before the claim), on the applied version (37785b05... to d8d56fab..., the same claim this file wrote in full) or on
+--   that file's version (7d8b8b82... to 560018e2...). That file's withdrawal runs first, so an emergency email (M6)
 --   queued while email was off whose call was acknowledged afterwards ends withdrawn ("the emergency call was
 --   acknowledged") once email is switched on: never a stale alert, never a dry run. On that file's claim the cutoff
 --   also leaves queued an M6 whose call was acknowledged after the withdrawal step read it (as that file's own dry run
@@ -76,10 +78,10 @@ begin
     raise exception 'VERSION_MISMATCH: apply sql/zella_email_delivery.sql first';
   end if;
   d := pg_get_functiondef('public.zella_claim_platform_emails(integer)'::regprocedure);
-  if ('{"37785b054c46bffc72ff418e90846f39": "f05db377b15f10778136364372000f61", "7d8b8b82c46c970be4c654fcb7903d3b": "ff128efe6db708f2ed3c0f55aea486b4"}'::jsonb) ? md5(d) then
+  if ('{"37785b054c46bffc72ff418e90846f39": "d8d56fab80f111a35e8df362c1535d74", "7d8b8b82c46c970be4c654fcb7903d3b": "560018e20d1f11729ecfd80217e098bc"}'::jsonb) ? md5(d) then
     insert into public.zella_function_archive (migration, signature, definition, definition_md5)
     values ('zella_email_switch_on_cutoff', 'public.zella_claim_platform_emails(integer)', d, md5(d)) on conflict (migration, signature) do nothing;
-  elsif not exists (select 1 from jsonb_each_text('{"37785b054c46bffc72ff418e90846f39": "f05db377b15f10778136364372000f61", "7d8b8b82c46c970be4c654fcb7903d3b": "ff128efe6db708f2ed3c0f55aea486b4"}'::jsonb) b where b.value = md5(d)) then
+  elsif not exists (select 1 from jsonb_each_text('{"37785b054c46bffc72ff418e90846f39": "d8d56fab80f111a35e8df362c1535d74", "7d8b8b82c46c970be4c654fcb7903d3b": "560018e20d1f11729ecfd80217e098bc"}'::jsonb) b where b.value = md5(d)) then
     raise exception 'VERSION_MISMATCH: public.zella_claim_platform_emails(integer) is not a version this file was written for';
   end if;
   if to_regprocedure('public.zella_email_live_on_at_trg()') is not null then   -- nested: the definition is read only once it exists
@@ -130,7 +132,7 @@ do $$
 declare
   d text; n integer; e record; v_mine text; v_base text;
   sig constant text := 'public.zella_claim_platform_emails(integer)';
-  bases constant jsonb := '{"37785b054c46bffc72ff418e90846f39": "f05db377b15f10778136364372000f61", "7d8b8b82c46c970be4c654fcb7903d3b": "ff128efe6db708f2ed3c0f55aea486b4"}';
+  bases constant jsonb := '{"37785b054c46bffc72ff418e90846f39": "d8d56fab80f111a35e8df362c1535d74", "7d8b8b82c46c970be4c654fcb7903d3b": "560018e20d1f11729ecfd80217e098bc"}';
 begin
   d := pg_get_functiondef(sig::regprocedure);
   if exists (select 1 from jsonb_each_text(bases) b where b.value = md5(d)) then return; end if;   -- already this file's version
@@ -143,11 +145,12 @@ $a$, $b$declare v_live boolean := coalesce((select value::text = 'true' from pub
         v_on_at timestamptz := (select (value #>> '{}')::timestamptz from public.platform_settings where key = 'email_live_on_at' and jsonb_typeof(value) = 'string');
 $b$),
       ($a$  return query
-$a$, $b$  -- owner decision 4 Dec 2026 ("Don't send old ones"): an email queued before email was switched on is never sent; it
-  -- finishes as a dry run with a plain reason, like the emails the claim finished while email was off
+$a$, $b$  -- owner decision 4 Dec 2026 ("Don't send old ones"): an email queued before email was switched on, or at that very
+  -- moment (in the switch-on's own transaction), is never sent; it finishes as a dry run with a plain reason, like the
+  -- emails the claim finished while email was off
   if v_on_at is not null then
     update public.platform_emails set status = 'dry_run', last_error = 'Queued before email was switched on'
-     where status = 'queued' and created_at < v_on_at;
+     where status = 'queued' and created_at <= v_on_at;
   end if;
   return query
 $b$)) x(anchor, edit) loop
@@ -158,12 +161,12 @@ $b$)) x(anchor, edit) loop
   -- on sql/zella_email_emergency_ack.sql's claim (D-110): like that file's own dry run step, the cutoff leaves queued an
   -- M6 whose call was acknowledged after its withdrawal step read it, so the next run withdraws it, never a dry run
   if v_base = '7d8b8b82c46c970be4c654fcb7903d3b' then
-    n := (length(d) - length(replace(d, $a$     where status = 'queued' and created_at < v_on_at;
-$a$, ''))) / length($a$     where status = 'queued' and created_at < v_on_at;
+    n := (length(d) - length(replace(d, $a$     where status = 'queued' and created_at <= v_on_at;
+$a$, ''))) / length($a$     where status = 'queued' and created_at <= v_on_at;
 $a$);
     if n <> 1 then raise exception 'VERSION_MISMATCH: % has the cutoff % times, expected once', sig, n; end if;
-    d := replace(d, $a$     where status = 'queued' and created_at < v_on_at;
-$a$, $b$     where status = 'queued' and created_at < v_on_at
+    d := replace(d, $a$     where status = 'queued' and created_at <= v_on_at;
+$a$, $b$     where status = 'queued' and created_at <= v_on_at
        and not (code = 'M6' and exists (select 1 from public.calls c
                   where c.id::text = substring(dedupe_key from '^email:M6:([0-9a-f-]{36})') and c.business_id = platform_emails.business_id
                     and (c.escalation_acknowledged_at is not null or c.escalation_resolved_at is not null)));

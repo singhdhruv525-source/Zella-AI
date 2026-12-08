@@ -84,12 +84,13 @@ num() { e "insert into public.business_phone_numbers (business_id, e164, status)
 # ---- usage month (sql/zella_usage_month.sql): A has no subscription, so its usage counts in its own calendar month
 # (Los Angeles), not the server's. 10 minutes recorded at a time inside the server's month but outside A's month
 q "update public.businesses set timezone = 'America/Los_Angeles' where id = '$BA'" > /dev/null
-q "insert into public.usage_records (business_id, usage_type, quantity, unit, period_start, period_end, occurred_at, status, provider_call_id, duration_seconds, billable_seconds, policy)
+# one call, so the record's time and the check read the same now() (the transaction's start): Los Angeles's midnight
+# passing between two calls can't move A's month under the test (CodeAnt nitpick on #288)
+[ "$(q "insert into public.usage_records (business_id, usage_type, quantity, unit, period_start, period_end, occurred_at, status, provider_call_id, duration_seconds, billable_seconds, policy)
    select '$BA', 'ai_call', 10, 'minutes', t, t, t, 'recorded', 'test-call-1', 600, 600, '{}' from (
      select case when u0 < m.month_start then u0 else m.month_end end as t
-       from public.zella_business_month('$BA', now()) m, (select date_trunc('month', now() at time zone 'UTC') at time zone 'UTC' as u0) x) y" > /dev/null \
-  || bad "usage month: test data"
-[ "$(q "select public.zella_entitlement_allows('$BA', 'voice_minutes', 1)")" = t ] \
+       from public.zella_business_month('$BA', now()) m, (select date_trunc('month', now() at time zone 'UTC') at time zone 'UTC' as u0) x) y;
+   select public.zella_entitlement_allows('$BA', 'voice_minutes', 1)")" = t ] \
   && ok "usage month: minutes outside A's own month are not counted against its plan (10 of 10 would refuse one more)" || bad "usage month: $(q "select public.zella_usage_counts('$BA', m.month_start, m.month_end) from public.zella_business_month('$BA', now()) m")"
 # one call, so the record and the check read the same now() (the transaction's start): never a month apart
 [ "$(q "insert into public.usage_records (business_id, usage_type, quantity, unit, period_start, period_end, occurred_at, status, provider_call_id, duration_seconds, billable_seconds, policy)

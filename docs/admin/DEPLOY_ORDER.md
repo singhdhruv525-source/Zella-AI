@@ -937,15 +937,22 @@ tests:
 - `zella_ai_dates` and `zella_no_card_details` (`zella_brain_prompt`): ai dates comes first (five date files build on
   it); no card details now inserts its PAYMENT DETAILS section as exact text before the function's last `return t;`
   (archived for an exact rollback), so both the TODAY section and the payment rule (still last) are kept;
-  `tests/no_card_details/run.sh` 29 passed. Both files also gained the read committed check and the schema change lock.
+  `tests/no_card_details/run.sh` 29 passed. On 8 Dec 2026 the rule text became the owner's D-260 wording (the caller is
+  told in the language of the call; no fixed English sentence, which conflicted with the multilingual prompt; CodeAnt
+  on #288): new md5s `cec70746...` (on production's `87466ed3...`) and `7d53e51d...` (on ai dates' `50db56ff...`); the
+  first draft's `291dd344...` and `dce2e878...` are refused, and the rollback still undoes `291dd344...`;
+  `tests/no_card_details/run.sh` 31 passed, `run_db_test.sh` 3 passed. Both files also gained the read committed check and the schema change lock.
 - `zella_industry_launch_gate`: the three security tests' fixtures launch the industries their businesses use (where
   the gate's column exists), and each test also checks that a business in an industry that is not launched is
   refused (`INDUSTRY_NOT_LAUNCHED`). `call_privacy`, `caller_and_courtesy` and `record_files` also stop at
   `INDUSTRY_NOT_LAUNCHED` after the gate, but they already fail on production's own state.
 
 - `zella_email_switch_on_cutoff` (owner decision **D-110**, 5 Dec 2026): it now makes two exact edits to
-  `zella_claim_platform_emails`, on production's claim (37785b05…, giving f05db377…, the same as before) or on
-  `zella_email_emergency_ack`'s (7d8b8b82…, giving ff128efe…). The emergency file's withdrawal runs first, so an
+  `zella_claim_platform_emails`, on production's claim (37785b05…, giving d8d56fab…) or on
+  `zella_email_emergency_ack`'s (7d8b8b82…, giving 560018e2…). Since 8 Dec 2026 (CodeAnt on #288, thread 4834876328) an
+  email created at the switch-on moment is held too (`created_at <= email_live_on_at`, was `<`): a moment seeded at
+  install from a switch-on made in the same transaction as the queueing equals that email's `created_at`. The file is
+  unapplied, so it changed in place (`DB-7`); the md5s it gives were f05db377… and ff128efe…. The emergency file's withdrawal runs first, so an
   emergency email (M6) queued while email was off whose call was acknowledged afterwards ends withdrawn ("the
   emergency call was acknowledged") once email is switched on: never sent as a stale alert, never a dry run. Every
   other email queued before the switch still finishes as a dry run. An M6 whose call is acknowledged between the

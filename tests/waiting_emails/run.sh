@@ -121,7 +121,7 @@ srv "select count(*) from public.zella_claim_platform_emails(20)" > /dev/null
 CLAIM=public.zella_claim_platform_emails\(integer\)
 cmd5() { q "select md5(pg_get_functiondef('$CLAIM'::regprocedure))"; }
 for i in 1 2; do "${P[@]}" -f "$REPO/sql/zella_email_switch_on_cutoff.sql" > /dev/null 2>&1 || bad "D-110: switch on cutoff apply $i: $("${P[@]}" -f "$REPO/sql/zella_email_switch_on_cutoff.sql" 2>&1 | grep -m1 ERROR)"; done
-[ "$(cmd5)" = ff128efe6db708f2ed3c0f55aea486b4 ] && ok "D-110: the switch on cutoff applies twice on this file's claim (deploy order)" || bad "D-110: claim version $(cmd5)"
+[ "$(cmd5)" = 560018e20d1f11729ecfd80217e098bc ] && ok "D-110: the switch on cutoff applies twice on this file's claim (deploy order)" || bad "D-110: claim version $(cmd5)"
 CY=$(call "$BA" emergency 20); CZ=$(call "$BA" emergency 20)
 for c in "$CY" "$CZ"; do
   srv "select public.zella_queue_platform_email('$BA', 'M6', 'email:M6:$c:${U}01', 'person1@locations.test', 'An emergency call still needs a person', '<p>x</p>', \$t\$$TA6\$t\$, true, '${U}01', '{}')" > /dev/null

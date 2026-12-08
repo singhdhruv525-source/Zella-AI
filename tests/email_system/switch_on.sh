@@ -141,6 +141,20 @@ q "select public.zella_queue_platform_email('$B', 'M2', 'email:M2:afterinstall:$
 C=$(claimed)
 [ "$C" = "email:M2:afterinstall:${U}01" ] && [ "$(st norecord)" = "dry_run|Queued before email was switched on" ] \
   && ok "no recorded switch-on: an email queued after the stale updated_at but before the install is not sent; one after it is" || bad "no record: $C / $(st norecord)"
+# queued and switched on in one transaction BEFORE the file was installed (CodeAnt on #288, thread 4834876328): no
+# trigger saw that switch, so the seeded moment is that transaction's now() (its audit record and updated_at), exactly
+# the email's created_at. An email at the moment is held, not only one before it
+rollback $M || bad "rollback before the tie case: $(rollback_err $M)"
+setlive false
+q "begin;
+   select public.zella_queue_platform_email('$B', 'M2', 'email:M2:tie:${U}01', 'person1@locations.test', 'A notice', '<p>x</p>', 'x', true, '${U}01', '{}');
+   update public.platform_settings set value = 'true'::jsonb, updated_at = now() where key = 'email_live';
+   commit;" > /dev/null
+apply $M || bad "install after the one-transaction switch: $(apply_err $M)"
+C=$(claimed)
+[ "$(q "select ((select value #>> '{}' from public.platform_settings where key = 'email_live_on_at')::timestamptz = created_at)::text from public.platform_emails where dedupe_key = 'email:M2:tie:${U}01'")" = true ] \
+  && [ "$(st tie)" = "dry_run|Queued before email was switched on" ] && [ "$C" = none ] \
+  && ok "an email queued in the transaction that switched email on before the install (created_at equal to the seeded moment) is not sent" || bad "tie at the moment: claimed $C, $(st tie), moment $(since)"
 # the install's moment is read after the schema change lock is taken (CodeAnt on #288): with no recorded switch-on, an
 # email queued while the install waits for the lock (after its transaction began, before the moment) is not sent
 rollback $M || bad "rollback before the lock-wait case: $(rollback_err $M)"
