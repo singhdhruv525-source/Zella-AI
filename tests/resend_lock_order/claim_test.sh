@@ -3,7 +3,7 @@
 # Checks: a lookup that fails is never read as "no such database": run.sh (and tests/offer_code_attempts/run.sh, which
 # holds the same claim) refuses and an existing database of that name
 # keeps its OID (the Major: build_live used to drop and rebuild it); the same for a name that doesn't exist (nothing is
-# made); a bare build_live.sh refuses a target or a template another session has claimed, and makes nothing; with the
+# made); a host that isn't the isolated test server is refused before any connection; a bare build_live.sh refuses a target or a template another session has claimed, and makes nothing; with the
 # name in ZELLA_NAME_CLAIMED (the claiming run's own build) the check is skipped. Isolated server only (QA-1); it drops
 # only the database it made, by its OID.
 set -uo pipefail
@@ -46,6 +46,20 @@ out=$(DB=$DB ZPG_TEMPLATE=$TPL failing bash "$REPO/tests/offer_code_attempts/run
 [ $rc != 0 ] && [[ "$out" == *"REFUSED: could not check whether database $DB exists"* ]] && [ -e "$ZTEST_FAILED_ONCE" ] \
   && [ "$(dboid "$DB")" = "$OID" ] && [ -z "$(dboid "$TPL")" ] \
   && ok "offer code attempts: a failed lookup refuses the run, and $DB keeps its OID" || bad "offer code attempts failed lookup (rc $rc): $(echo "$out" | head -3)"
+
+# a host that isn't the isolated test server is refused before any connection (CodeAnt on #740): every psql call is
+# logged, and none is made, so no claim session and no lookup reach that server
+PLOG="$WRAP/calls"; cat > "$WRAP/psqllog" <<WRAPEOF
+#!/usr/bin/env bash
+echo "\$*" >> "$PLOG"; exec "$REAL_PSQL" "\$@"
+WRAPEOF
+chmod +x "$WRAP/psqllog"; mkdir -p "$WRAP/log"; ln -sf "$WRAP/psqllog" "$WRAP/log/psql"
+for t in resend_lock_order offer_code_attempts; do
+  rm -f "$PLOG"; out=$(ZPG_HOST=db.example.invalid ZPG_PORT=5432 DB=$GONE ZPG_TEMPLATE=$TPL PATH="$WRAP/log:$PATH" bash "$REPO/tests/$t/run.sh" 2>&1); rc=$?
+  [ $rc != 0 ] && [[ "$out" == *"REFUSED: db.example.invalid is not a local socket directory"* ]] && [ ! -s "$PLOG" ] && [ -z "$(dboid "$GONE")$(dboid "$TPL")" ] \
+    && ok "$t: a network host is refused before any connection (no psql call at all), and nothing is made" \
+    || bad "$t network host (rc $rc): $(echo "$out" | head -2) psql calls: $(wc -l < "$PLOG" 2> /dev/null || echo 0)"
+done
 
 # a bare build_live.sh on a claimed name: the claim held in a session of this test, as run.sh holds it
 coproc HOLD { exec "${PQ[@]}"; }

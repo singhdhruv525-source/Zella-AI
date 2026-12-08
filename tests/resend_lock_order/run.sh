@@ -25,6 +25,11 @@ for n in "$DB" "$ZPG_TEMPLATE"; do
   [[ "$n" =~ ^[a-z0-9_]+$ ]] || { echo "REFUSED: database name $n (lower case letters, digits and _ only)"; exit 1; }
 done
 [ "$DB" != "$ZPG_TEMPLATE" ] || { echo "REFUSED: the database and the template must differ"; exit 1; }
+# the isolated test server only, checked before anything connects for the claim below (CodeAnt on #740): a host that
+# isn't a local socket directory is refused before any connection, and a socket that isn't the isolated cluster before
+# the claim session opens (tests/lib/isolated_guard.sh, the check build_live.sh makes)
+. "$REPO/tests/lib/isolated_guard.sh"
+for n in "$DB" "$ZPG_TEMPLATE"; do zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$n" || exit 1; done
 # The names are claimed before they are checked, and held for the whole run (CodeAnt on #687, the same gap here): a
 # session advisory lock per name, in one psql session kept open beside this run. A second run with the same name
 # refuses at once, so two runs can never both pass the "doesn't exist" check below and then rebuild, and so drop, each
