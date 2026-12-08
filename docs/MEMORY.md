@@ -306,6 +306,37 @@ inactive, except `zella_usage_thresholds` and `zella_billing_reconcile` (checked
   it; changing Zella Voice's own sender number or email needs both owners; not decided: whether the admin team page
   moves into Settings; pending: the owner's approval of the admin mock-ups).
 
+- **The build list, as of 8 Dec 2026 afternoon (recorded by the docs agent; `docs/admin/handoff/HANDOFF.md` groups it,
+  `docs/admin/handoff/FOLLOWUPS.md` has the detail):**
+  1. **The lock sweep (in progress, D-265):** the owner said "start building" on 8 Dec; the branch `claude/lock-sweep`
+     is being built (not pushed yet: not on the remote, checked 8 Dec). It adds the `zella_schema_change` lock to the 112 pending files the rehearsal flags,
+     and is where the `AI-12` lock timeout value gets one standard (FOLLOWUPS).
+  2. **Deploy blockers** (before any production deploy of the pending files; the deploy plan of 8 Dec, D-266): the
+     Postgres 17 check (card P17, not run); `zella_brand_name_full` against `zella_ai_dates` and `zella_owner_dates`
+     on `zella_capture_lead` (one must be rebuilt); re-pinning the date group's guards after #288; the suggestion
+     trigger (`sql/zella_record_suggestion_tenant.sql` must let an erasure clear a suggestion); the D-208 per-table
+     classification for `zella_payment_stop_writes`; and the rest of the 12 deploy plan problems in FOLLOWUPS.
+  3. **D-263's change to production's `zella_prepare_email`** before `email_live` is ever switched on (it prepares
+     customer email from Zella Voice's sender today), and the fallback removed from `sql/zella_business_email_send.sql`
+     (not applied) before that file is applied.
+  4. **The owner notice for skipped texts** (D-263): one notice to the owner when customer texts are skipped for want
+     of an approved number. Not built: the skip and its reason are built (`sql/zella_texting_sender.sql`, not applied),
+     no notice exists in the code.
+  5. **The D-259 merged customer view** (read only profile), after the owner approves its mock-up.
+  6. **Admin settings** (D-262, D-263): about 12 small pull requests (A1 to A12 in the settings specialist's review),
+     only after the owner approves the admin mock-ups and the open pull requests close.
+  7. **The CRM redesign** (D-262): the whole team, after every open pull request closes, mock-up first (D-227).
+  8. **Small fixes:** `zella_assistant_for_call` (its live-call count joins calls by `external_call_id` alone; add
+     `business_id`), the `AI-12` lock timeout standard, D-92's link life under D-264 (owner to confirm), and the
+     others listed in FOLLOWUPS.
+  9. **New Google reviews when they arrive** (D-268): Google Business Profile notifications (Pub/Sub `NEW_REVIEW`,
+     `UPDATED_REVIEW`) pushed to Zella Voice. Decided, not built; a new build item. Until then an hourly poll, built on
+     #267 (merged into #270's branch) and #270, both open, not live, and the hourly poll stays as a safety net afterwards.
+  10. **Pay early with Auto pay off through the prepaid checkout** (D-218, reaffirmed 8 Dec): rebuild #703 so paying
+     early uses the same prepaid checkout as Pay to resume (D-217), a "Pay for next month" button on the Billing page
+     from 7 days before renewal plus an emailed link, not the separate Stripe invoice #703 built; the button needs a
+     mock-up first (D-227). #702's pay-early line ships only with or after the rebuilt #703.
+
 - **The pending migrations don't all apply together (release rehearsal, 5 Dec 2026):** `tests/release_rehearsal/run.sh`
   on origin/main (812766f6) applies 107 of the 125 pending files in deploy order (`docs/admin/deploy-order.txt`), each
   run twice, rolled back exactly and applied again. 18 fail at their apply, from 8 causes: `zella_business_email_send`
@@ -757,6 +788,34 @@ most often needed:
   merged and not applied, in `docs/admin/deploy-order.txt` (the guard first); deploying them needs the owner's approval
   (`NN-4`). At 13:30 UTC the owner merged #282 (the plan for choosing the AI model per business,
   `docs/admin/BUSINESS_MODEL_CHOICE_PLAN.md`; main `8fdb43cc`), a plan document only, no migration.
+- **8 Dec 2026, owner decisions recorded in the docs pull request on top of #729 (`claude/docs-decisions-8dec`):**
+  D-265 (start building the lock sweep now; `claude/lock-sweep` being built, not pushed yet), D-266 (one dedicated
+  deploy agent plans the deploy: done, a plan only, nothing touched production), D-267 (Google reviews: only the 200
+  most recently updated at first connection, others never; built in #270, open, not live) and D-268 (new Google reviews
+  picked up when they arrive, through Google Business Profile notifications pushed to Zella Voice; not built, a new
+  build item; until then an hourly poll, built on #267 (merged into #270's branch) and #270, both open, not live, and the hourly poll stays as a safety
+  net). D-214 addendum (8 Dec 2026, no new number; the owner's final word): keep a pay-early line in the Auto pay off
+  dialog, "You can pay for your next month from 7 days before your renewal date." (D-138, D-218); #702 ships only
+  together with or after #703's early prepaid checkout (#703 rebuilt to match D-218, see its 8 Dec addendum), so the line never shows before that checkout works. It
+  replaces, the same day, the owner's earlier go-ahead to drop the sentence now in #702, which does not stand. Not
+  live. D-218 addendum (8 Dec 2026, no new number): the owner reaffirmed D-218: with Auto pay off, paying early uses
+  the same prepaid checkout as Pay to resume (D-217), a "Pay for next month" button on the Billing page from 7 days
+  before renewal plus an emailed link, chosen over the separate Stripe invoice #703 built; #703 is to be rebuilt to
+  match, its button mock-up first (D-227), and #702's pay-early line ships only with or after the rebuilt #703. Not
+  built. D-264 (an erasure deletes, at once, every export that
+  contains the customer; a download link lasts 24 hours from when it is made; the export is kept 7 days; D-92's emailed link stays valid for 7 days until the owner confirms whether D-264 covers it) is decided
+  and recorded in #692; #700 builds the deletion. Coordinator calls under existing decisions, not owner decisions:
+  under D-232 every late writer to an erased customer refuses or ignores the write (workflow finish, the
+  relationship, recurring and charge writers, the Meta outbox, conversation messages; being built in #686 to #700);
+  under D-264 "deleted at once" means first in line on the export worker's next run, not an immediate wake from the
+  database, and the 24 hours is the link's life, not the export's.
+- **Wording pending in an open pull request (#270, not merged):** the Reviews page's reasons a reply was not posted
+  become "Zella Voice couldn't use this business's Google sign-in to post it." and "Google didn't give Zella Voice
+  access to post it (it answered <code>)." (`sql/zella_google_profile_sign_in.sql` on #270; not applied).
+- **Pull request status, a snapshot as of 8 Dec 2026 14:43 UTC (see GitHub for current heads):** open: #729
+  (`a602f51c`, the deploy record; this docs work is built on it), #728 (`8b5e04f9`), #288 (`1d6a84b7`), #692
+  (`97470136`), #700 (`bddac95f`), #686 (`72c5ec55`), #270 (`e4ca477e`); 47 pull requests open in all. HANDOFF's
+  heads table is a dated snapshot too.
 - **One rule stops a Stripe-billed plan (D-63, D-123, D-137; G-02, G-24; built, not applied):**
   `sql/zella_check_renewals_stripe.sql` takes Stripe subscriptions out of the old daily `zella_check_renewals`; from then
   on their status changes only through Stripe's events, and service stops only through `zella_payment_stop`. Except:
@@ -1867,6 +1926,12 @@ Waiting on the owner:
 - for pay before go live, once Stripe is live: whether a business on a trial goes live on its confirmed saved card
   trial setup (REQ-BIL-12) instead of a first payment;
 - the mock-up of a merged-away customer's read only profile (D-259, 8 Dec 2026) before it is built (approval pending);
+- ask after the pull requests close (8 Dec 2026): what happens to a customer email when a mailbox reaches its daily cap
+  (D-263 removed the Zella Voice fallback); whether opt-in consent records are kept after a customer erasure (counsel
+  and owner); the admin mock-ups (approval pending) and whether the admin team page moves into Settings (D-263, not
+  decided); whether D-264's 24 hours also covers D-92's emailed export link (to ask after the PRs close); G-45's scope; #726's
+  10-minute repeat form question; the deploy plan's decision cards D1 to D6; and the rest of HANDOFF's "Owner
+  questions";
 
 **Checkout that never reached Stripe (owner decision D-121, 5 Dec 2026, option B).** A "preparing" checkout that
 billing-api refused before Stripe (a consent mismatch, a stopped request) held the business's plan
@@ -1878,6 +1943,14 @@ preparing checkout is left to the sweep, CodeAnt on #604), the billing worker sw
 applied or deployed.
 
 ## 6. Lessons learnt (don't repeat these)
+
+- **A merge that adds a pending file adds it to the order file in the same pull request (8 Dec 2026):** #726 merged on
+  7 Dec without adding `zella_merge_ledger` and `zella_form_lead_match` to `docs/admin/deploy-order.txt`, and main's
+  `sql/MANIFEST` lacked the two files applied on 7 Dec, so main could not run its own release rehearsal until #729
+  (found by the deploy plan, D-266). Check the order file and MANIFEST before handing a pull request to the owner.
+- **One refusal can hide another (8 Dec 2026):** `zella_brand_name_full`'s clash with the date files on
+  `zella_capture_lead` only showed once #288 let the date files past the business clock refusal. Rerun the rehearsal
+  with the fixing pull requests merged in, not only on main.
 
 - **Rehearse the whole release, not each file (5 Dec 2026):** each migration's own suite builds only the files it needs,
   so two files that edit the same function from production's version both pass alone and refuse each other in a
