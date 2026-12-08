@@ -78,7 +78,7 @@ begin
       ('public.zella_review_ingest(uuid,integer,jsonb)',    array['6a30e27a2bca2377eb3964298ae91109', 'd6c326d6fd0e44cc4116cf9a2d3fdd59']),
       ('public.zella_review_source_save(uuid,text,text,boolean)', array['66f5340d37049e59141bd049b417f0c9', '8f8344fd3be999bef6fc47bcb45424bd']),
       ('public.zella_run_scheduled_job(text)',              array['d18b6abe08cff38711d23510e9597434', '11f98c25c79c4358e48068d89bb5c64a']),
-      ('public.zella_run_schedule_group(text)',             array['da0cd70442d60d9879d36205d50c5d96', '76930df8564d05d7cbb59d45511629e9'])) t(sig, ok) loop
+      ('public.zella_run_schedule_group(text)',             array['da0cd70442d60d9879d36205d50c5d96', '76930df8564d05d7cbb59d45511629e9', 'd8d204d694f2626f2ad393affcff3ac7', '4e1f925fbc5a1cc791a06dc276b558ed'])) t(sig, ok) loop
     if to_regprocedure(r.sig) is null then raise exception 'VERSION_MISMATCH: % is missing', r.sig; end if;
     v := md5(pg_get_functiondef(r.sig::regprocedure));
     if not (v = any (r.ok)) then raise exception 'VERSION_MISMATCH: % is not a version this file was written for (md5 %)', r.sig, v; end if;
@@ -945,24 +945,28 @@ revoke execute on function public.zella_review_source_save(uuid, text, text, boo
 
 -- ---------------------------------------------------------------- 6. the daily job (ARC-5)
 do $$
-declare r record; d text; n integer;
+declare r record; d text; n integer; k integer;
 begin
+  -- each function from one of the versions it may be found in, paired with what this file makes of it: production's, or
+  -- for the schedule group also sql/zella_business_clock.sql's (pending, earlier in docs/admin/deploy-order.txt), which
+  -- keeps the anchor
   for r in select * from (values
-    ('public.zella_run_scheduled_job(text)', 'd18b6abe08cff38711d23510e9597434', '11f98c25c79c4358e48068d89bb5c64a',
+    ('public.zella_run_scheduled_job(text)', array['d18b6abe08cff38711d23510e9597434'], array['11f98c25c79c4358e48068d89bb5c64a'],
      $a$'zella_retention_auto_run', 'zella_business_deletion_purge_due', $a$,
      $e$'zella_retention_auto_run', 'zella_business_deletion_purge_due', 'zella_google_profile_expire_waiting', $e$),
-    ('public.zella_run_schedule_group(text)', 'da0cd70442d60d9879d36205d50c5d96', '76930df8564d05d7cbb59d45511629e9',
+    ('public.zella_run_schedule_group(text)', array['da0cd70442d60d9879d36205d50c5d96', 'd8d204d694f2626f2ad393affcff3ac7'], array['76930df8564d05d7cbb59d45511629e9', '4e1f925fbc5a1cc791a06dc276b558ed'],
      $a$'zella_retention_auto_run', 'zella_business_deletion_purge_due']$a$,
      $e$'zella_retention_auto_run', 'zella_business_deletion_purge_due', 'zella_google_profile_expire_waiting']$e$)) t(sig, base, mine, anchor, entry) loop
     d := pg_get_functiondef(r.sig::regprocedure);
-    if md5(d) = r.mine then continue; end if;
-    if md5(d) <> r.base then raise exception 'VERSION_MISMATCH: % is not a version this file was written for', r.sig; end if;
+    if md5(d) = any (r.mine) then continue; end if;
+    k := array_position(r.base, md5(d));
+    if k is null then raise exception 'VERSION_MISMATCH: % is not a version this file was written for', r.sig; end if;
     n := (length(d) - length(replace(d, r.anchor, ''))) / length(r.anchor);
     if n <> 1 then raise exception 'VERSION_MISMATCH: % anchor found % times', r.sig, n; end if;
     insert into public.zella_function_archive (migration, signature, definition, definition_md5)
     values ('zella_google_profile_sign_in', r.sig, d, md5(d)) on conflict (migration, signature) do nothing;
     execute replace(d, r.anchor, r.entry);
-    if md5(pg_get_functiondef(r.sig::regprocedure)) <> r.mine then
+    if md5(pg_get_functiondef(r.sig::regprocedure)) <> r.mine[k] then
       raise exception 'VERSION_MISMATCH: % did not come out as this file''s version (md5 %)', r.sig, md5(pg_get_functiondef(r.sig::regprocedure));
     end if;
   end loop;

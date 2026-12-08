@@ -29,30 +29,39 @@ begin
   if coalesce(public.zella_setting('reviews_live', 'false'::jsonb) = 'true'::jsonb, false) then
     raise exception 'REVIEWS_LIVE: turn reviews_live off before rolling back sql/zella_google_profile_sign_in.sql';
   end if;
-  -- every changed function is this file's version or already the original, before anything changes
-  for r in select * from (values
-      ('public.zella_oauth_state_issue(text,uuid,uuid,text,integer)', array['7e97f7aa8692087f41a58189db1b1801', '9383a831f71d847afa51975aeebde197'], ''::text),
-      ('public.zella_review_claim_fetch(integer)',          array['57ed826173edc95321207f0e865cf294'], ''),
-      ('public.zella_review_claim_posts(integer)',          array['d89bd03a841877de6464d1c89116d806'], ''),
-      ('public.zella_review_work_waiting()',                array['25117bfa52396f0ef0e3e67eebc2de77'], ''),
-      ('public.zella_reviews_list(uuid,text)',              array['9ffb157a6e96d5fd06d5764af51ada1f'], ''),
-      ('public.zella_review_decide(uuid,text,text)',        array['98977cad95f940dd14dac9499efbff34'], ''),
-      ('public.zella_review_ingest(uuid,integer,jsonb)',    array['d6c326d6fd0e44cc4116cf9a2d3fdd59'], ''),
-      ('public.zella_review_source_save(uuid,text,text,boolean)', array['8f8344fd3be999bef6fc47bcb45424bd'], ''),
-      ('public.zella_run_scheduled_job(text)',              array['11f98c25c79c4358e48068d89bb5c64a'], ''),
-      ('public.zella_run_schedule_group(text)',             array['76930df8564d05d7cbb59d45511629e9'], '')) t(sig, mine, x) loop
+  -- every changed function is this file's version or already the original, before anything changes. Each version this
+  -- file makes is paired with the original it was made from: the archived text is run only when its stored md5 and the
+  -- md5 of its text are both that paired original (ROLLBACK_ARCHIVE_MISSING or ROLLBACK_DRIFT otherwise), and a drifted
+  -- archive row is refused whatever the function's current version. A function that is missing is never recreated.
+  for r in select sig, array_agg(mine) as mine, array_agg(orig) as orig from (values
+      ('public.zella_oauth_state_issue(text,uuid,uuid,text,integer)', '7e97f7aa8692087f41a58189db1b1801', '26d8f9711f20f6cef0b889c5848cac16'),
+      ('public.zella_oauth_state_issue(text,uuid,uuid,text,integer)', '9383a831f71d847afa51975aeebde197', '3c293bb1bf7ccf7dcd378e079467d1f0'),
+      ('public.zella_review_claim_fetch(integer)',          '57ed826173edc95321207f0e865cf294', 'dacc5e7c8b016b864e17ebbb33099704'),
+      ('public.zella_review_claim_posts(integer)',          'd89bd03a841877de6464d1c89116d806', '80818e861c1ade88bfd03d448946d2bd'),
+      ('public.zella_review_work_waiting()',                '25117bfa52396f0ef0e3e67eebc2de77', '2324e46734388b42d264c2b15b7d6478'),
+      ('public.zella_reviews_list(uuid,text)',              '9ffb157a6e96d5fd06d5764af51ada1f', 'e2786339cb0558569995b908ed0984e8'),
+      ('public.zella_review_decide(uuid,text,text)',        '98977cad95f940dd14dac9499efbff34', '3abc7388988bc67c6cec125d4bee4d86'),
+      ('public.zella_review_ingest(uuid,integer,jsonb)',    'd6c326d6fd0e44cc4116cf9a2d3fdd59', '6a30e27a2bca2377eb3964298ae91109'),
+      ('public.zella_review_source_save(uuid,text,text,boolean)', '8f8344fd3be999bef6fc47bcb45424bd', '66f5340d37049e59141bd049b417f0c9'),
+      ('public.zella_run_scheduled_job(text)',              '11f98c25c79c4358e48068d89bb5c64a', 'd18b6abe08cff38711d23510e9597434'),
+      ('public.zella_run_schedule_group(text)',             '76930df8564d05d7cbb59d45511629e9', 'da0cd70442d60d9879d36205d50c5d96'),
+      ('public.zella_run_schedule_group(text)',             '4e1f925fbc5a1cc791a06dc276b558ed', 'd8d204d694f2626f2ad393affcff3ac7')) t(sig, mine, orig)
+      group by sig loop
     if to_regprocedure(r.sig) is null then raise exception 'ROLLBACK_DRIFT: % is missing', r.sig; end if;
     d := pg_get_functiondef(r.sig::regprocedure);
+    select definition, definition_md5 into v_orig, v_md5 from public.zella_function_archive
+     where migration = 'zella_google_profile_sign_in' and signature = r.sig;
+    if v_md5 is not null and (v_orig is null or md5(v_orig) <> v_md5 or not (v_md5 = any (r.orig))) then
+      raise exception 'ROLLBACK_DRIFT: the archived original of % does not match a version this file was made from', r.sig;
+    end if;
     if md5(d) = any (r.mine) then
-      select definition, definition_md5 into v_orig, v_md5 from public.zella_function_archive
-       where migration = 'zella_google_profile_sign_in' and signature = r.sig;
-      if v_orig is null or md5(v_orig) <> v_md5 then raise exception 'ROLLBACK_DRIFT: the archived original of % is missing or does not match', r.sig; end if;
-    elsif not exists (select 1 from public.zella_function_archive where migration = 'zella_google_profile_sign_in' and signature = r.sig)
-          or md5(d) <> (select definition_md5 from public.zella_function_archive where migration = 'zella_google_profile_sign_in' and signature = r.sig) then
-      -- neither this file's version nor its archived original: something else changed it
-      if exists (select 1 from public.zella_function_archive where migration = 'zella_google_profile_sign_in' and signature = r.sig) then
-        raise exception 'ROLLBACK_DRIFT: % is not the version sql/zella_google_profile_sign_in.sql left', r.sig;
+      if v_md5 is null then raise exception 'ROLLBACK_ARCHIVE_MISSING: the archived original of % is missing', r.sig; end if;
+      if v_md5 is distinct from r.orig[array_position(r.mine, md5(d))] then
+        raise exception 'ROLLBACK_DRIFT: the archived original of % is not the one its current version was made from', r.sig;
       end if;
+    elsif v_md5 is not null and md5(d) <> v_md5 then
+      -- neither this file's version nor its archived original: something else changed it
+      raise exception 'ROLLBACK_DRIFT: % is not the version sql/zella_google_profile_sign_in.sql left', r.sig;
     end if;
   end loop;
 

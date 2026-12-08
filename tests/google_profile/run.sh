@@ -579,6 +579,24 @@ check "and it is in the daily group" "$(q "select (public.zella_run_schedule_gro
 live true; out=$(rollback $DB); has "the rollback refuses while reviews_live is on" "$out" "REVIEWS_LIVE"
 check "and changes nothing" "$(q "select count(*) from pg_proc where proname = 'zella_google_profile_link'")" "1"
 live false
+# the archived originals are run only when they are exactly the version each current function was made from (rollback
+# hardening): a changed archive text, an archive row of another original, or a missing one is refused, nothing changed
+A_SIG="public.zella_review_claim_fetch(integer)"; FMD5() { q "select md5(pg_get_functiondef('$A_SIG'::regprocedure))"; }
+ARC=$(q "select definition_md5 from public.zella_function_archive where migration = 'zella_google_profile_sign_in' and signature = '$A_SIG'")
+q "update public.zella_function_archive set definition = definition || ' ' where migration = 'zella_google_profile_sign_in' and signature = '$A_SIG'" > /dev/null
+out=$(rollback $DB); has "a changed archive text is refused" "$out" "ROLLBACK_DRIFT"
+check "and nothing changes" "$(FMD5)" "57ed826173edc95321207f0e865cf294"
+q "update public.zella_function_archive set definition = left(definition, length(definition) - 1) where migration = 'zella_google_profile_sign_in' and signature = '$A_SIG'" > /dev/null
+q "update public.zella_function_archive set definition = definition || ' ', definition_md5 = md5(definition || ' ') where migration = 'zella_google_profile_sign_in' and signature = '$A_SIG'" > /dev/null
+out=$(rollback $DB); has "an archive row of an original this version was not made from is refused" "$out" "ROLLBACK_DRIFT"
+check "and nothing changes" "$(FMD5)" "57ed826173edc95321207f0e865cf294"
+q "update public.zella_function_archive set definition = left(definition, length(definition) - 1), definition_md5 = '$ARC' where migration = 'zella_google_profile_sign_in' and signature = '$A_SIG'" > /dev/null
+q "alter table public.zella_function_archive rename to zella_function_archive_held" > /dev/null
+q "create table public.zella_function_archive as select * from public.zella_function_archive_held where signature <> '$A_SIG'" > /dev/null
+out=$(rollback $DB); has "a missing archived original is refused" "$out" "ROLLBACK_ARCHIVE_MISSING"
+check "and nothing changes" "$(FMD5)" "57ed826173edc95321207f0e865cf294"
+q "drop table public.zella_function_archive" > /dev/null; q "alter table public.zella_function_archive_held rename to zella_function_archive" > /dev/null
+check "the archive is whole again" "$(q "select count(*) || ':' || bool_and(md5(definition) = definition_md5) from public.zella_function_archive where migration = 'zella_google_profile_sign_in'")" "10:true"
 out=$(rollback $DB) && ok "rolls back" || bad "rollback: $out"
 out=$(rollback $DB) && ok "rolls back again (nothing to do)" || bad "second rollback: $out"
 check "every changed function is production's again, byte for byte" "$(md5s $DB)" "$PROD_MD5S"
@@ -605,12 +623,19 @@ build $MAIL
   -c "alter table public.oauth_states add constraint oauth_states_provider_check check (provider in ('google', 'outlook', 'gmail', 'outlook_mail'))" \
   -c "do \$\$ begin execute replace(pg_get_functiondef('public.zella_oauth_state_issue(text,uuid,uuid,text,integer)'::regprocedure),
         \$a\$p_provider not in ('google', 'outlook')\$a\$, \$w\$p_provider not in ('google', 'outlook', 'gmail', 'outlook_mail')\$w\$); end \$\$" > /dev/null
+# sql/zella_business_clock.sql (pending, earlier in docs/admin/deploy-order.txt) replaces the schedule group: its version,
+# made here exactly as that file writes it, is accepted, edited and restored too
+"${PS[@]}" -d $MAIL -c "$(sed -n '/^-- ---- replaced: public.zella_run_schedule_group(text)/,/^end \$function\$;/p' "$REPO/sql/zella_business_clock.sql")" > /dev/null
+SGMD5() { "${PS[@]}" -d $MAIL -c "select md5(pg_get_functiondef('public.zella_run_schedule_group(text)'::regprocedure))"; }
+check "the copy has sql/zella_business_clock.sql's schedule group" "$(SGMD5)" "d8d204d694f2626f2ad393affcff3ac7"
 MAILMD5=$("${PS[@]}" -d $MAIL -c "select md5(pg_get_functiondef('public.zella_oauth_state_issue(text,uuid,uuid,text,integer)'::regprocedure))")
 check "the copy has the mailbox file's version" "$MAILMD5" "3c293bb1bf7ccf7dcd378e079467d1f0"
 out=$(apply $MAIL); [ -z "$(echo "$out" | grep ERROR)" ] && ok "applies over the mailbox version" || bad "mailbox apply: $out"
+check "the daily job is added to the business clock's schedule group" "$(SGMD5)" "4e1f925fbc5a1cc791a06dc276b558ed"
 check "mailbox sign-ins still start" "$("${PS[@]}" -d $MAIL -c "select pg_get_constraintdef(oid) from pg_constraint where conname = 'oauth_states_provider_check'")" \
   "CHECK ((provider = ANY (ARRAY['google'::text, 'outlook'::text, 'gmail'::text, 'outlook_mail'::text, 'google_profile'::text])))"
 out=$(rollback $MAIL) && ok "rolls back over the mailbox version" || bad "mailbox rollback: $out"
+check "the business clock's schedule group comes back exactly" "$(SGMD5)" "d8d204d694f2626f2ad393affcff3ac7"
 check "the mailbox version comes back exactly" "$("${PS[@]}" -d $MAIL -c "select md5(pg_get_functiondef('public.zella_oauth_state_issue(text,uuid,uuid,text,integer)'::regprocedure))")" "$MAILMD5"
 check "with the mailbox providers" "$("${PS[@]}" -d $MAIL -c "select pg_get_constraintdef(oid) from pg_constraint where conname = 'oauth_states_provider_check'")" \
   "CHECK ((provider = ANY (ARRAY['google'::text, 'outlook'::text, 'gmail'::text, 'outlook_mail'::text])))"

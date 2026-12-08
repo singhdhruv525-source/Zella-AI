@@ -95,27 +95,6 @@ q "select 1" > /dev/null
 [ "$(q "select count(*) from pg_trigger where tgname in ('zella_appointment_conflict_guard','zella_resource_guard') and tgenabled = 'O'")" = 2 ] && ok "(the guards are back on after that test)" || bad "guards left off"
 
 # ---- two bookings at the same moment: one wins, one is refused (DB-9 "even concurrently")
-race() { # a b wait|nowait: two sessions write; the first holds its transaction open until the second is seen at the database
-  # wait: the second must be seen waiting on a lock while the first is still open (the two transactions overlap)
-  # nowait: the second must finish while the first is still open (nothing made it wait)
-  local a=$1 b=$2 want=${3:-wait} i p2
-  RACE_OVERLAP=no
-  ( PGAPPNAME=zrace1 "${P[@]}" -c "begin" -c "$a" -c "select pg_sleep(8)" -c "commit" > "$TMPD/r1" 2>&1 ) &
-  local up=no
-  for i in $(seq 100); do [ "$(q "select count(*) from pg_stat_activity where datname = current_database() and application_name = 'zrace1' and query like 'select pg_sleep%'")" = 1 ] && { up=yes; break; }; sleep 0.1; done
-  # a barrier: session 2 starts only once session 1 has written and holds its transaction; otherwise the race isn't run (and fails)
-  if [ "$up" != yes ]; then RACE_SEEN="session 1 never reached its open transaction"; echo "RACE_NOT_RUN" > "$TMPD/r2"; wait; return; fi
-  ( PGAPPNAME=zrace2 "${P[@]}" -c "begin" -c "$b" -c "commit" > "$TMPD/r2" 2>&1 ) & p2=$!
-  for i in $(seq 70); do
-    if [ "$want" = wait ]; then
-      [ "$(q "select count(*) from pg_stat_activity where datname = current_database() and application_name = 'zrace2' and wait_event_type = 'Lock'")" = 1 ] && { RACE_OVERLAP=yes; break; }
-    elif ! kill -0 "$p2" 2> /dev/null; then
-      [ "$(q "select count(*) from pg_stat_activity where datname = current_database() and application_name = 'zrace1' and query like 'select pg_sleep%'")" = 1 ] && RACE_OVERLAP=yes; break
-    fi
-    sleep 0.1
-  done
-  wait
-}
 TMPD=$(mktemp -d)
 race "insert into public.appointments (business_id, title, staff_id, start_time, end_time) values ('$BA', 'Race 1', '$SA2', $T0 + interval '30 hours', $T0 + interval '31 hours')" \
      "insert into public.appointments (business_id, title, staff_id, start_time, end_time) values ('$BA', 'Race 2', '$SA2', $T0 + interval '30 hours 30 minutes', $T0 + interval '31 hours 30 minutes')"
