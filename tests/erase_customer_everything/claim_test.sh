@@ -4,6 +4,7 @@
 # ZCLAIM_LK_PID then stopped the script with "unbound variable", in the middle of its own cleanup, and its databases
 # were left behind). The claim session (run.sh's coprocess) is ended while run.sh runs; run.sh must say the claim was
 # lost, fail, never stop on an unbound variable, and still drop the databases it made (by their recorded OIDs).
+# run.sh's name claim is the inline copy of #740's tests/lib/name_claim.sh (efdd987f), kept identical to it.
 # Isolated server only (QA-1). Made-up names unique to this run; it drops only databases under those names.
 set -uo pipefail
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"

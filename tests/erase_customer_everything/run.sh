@@ -14,35 +14,46 @@ set -uo pipefail
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}
 DB=${ZER_DB:-zer_erase_ev_$$_$RANDOM}; ZPG_TEMPLATE=${ZPG_TEMPLATE:-zer_erase_ev_tpl_$$_$RANDOM}
-# Test database names claimed for the whole run (handoff rule 8). Inline copy of #740's tests/lib/name_claim.sh (not
-# merged yet; switch to ". tests/lib/name_claim.sh" once it is): the isolation check first; the database and template
-# names claimed with a session advisory lock whether or not they exist; a failed lookup refuses; the OIDs recorded
-# after every build, a failed one included; only what this run made is dropped, by its OID; a failed drop or fingerprint
-# fails the run. ZELLA_NAME_CLAIMED and ZELLA_NAME_CLAIM_PID are exported for tests/lib/build_live.sh.
+# Test database names claimed for the whole run (handoff rule 8). Inline copy of #740's tests/lib/name_claim.sh as of
+# efdd987f (not merged yet; switch to ". tests/lib/name_claim.sh" once it is): the isolation check first; the database
+# and template names claimed with a session advisory lock whether or not they exist; a failed lookup refuses; a passed-in
+# template that exists is never rebuilt (a stale one is refused); the OIDs recorded after every build, a failed one
+# included, and as soon as tests/lib/build_live.sh makes them once #740's build_live.sh is on main; only what this run
+# made is dropped, by its OID, and a drop counts only when a successful lookup finds the name gone; a failed drop, a
+# lost claim session or a failed fingerprint fails the run; set -u never aborts the cleanup when Bash has unset the
+# coprocess variables (#686). ZELLA_NAME_CLAIMED, ZELLA_NAME_CLAIM_PID, ZELLA_NAME_CLAIM_OIDS and
+# ZELLA_NAME_KEEP_TEMPLATE are exported for tests/lib/build_live.sh.
 ZCLAIM_REPO=$REPO
 . "$ZCLAIM_REPO/tests/lib/isolated_guard.sh"
 ZCLAIM_READY=0; ZCLAIM_DB=""; ZCLAIM_TPL=""; ZCLAIM_TPL_NEW=0; ZCLAIM_DB_OID=""; ZCLAIM_TPL_OID=""; ZCLAIM_BACKEND=""; ZCLAIM_STATUS=""
-# the claim session's process id, kept under a name of our own: bash unsets a coprocess's own ZCLAIM_LK_PID once the
-# coprocess has ended, and under set -u reading it then stops the script, even inside its cleanup (CodeAnt on #686)
-ZCLAIM_SESSION_PID=""
-ZCLAIM_FAILS=""; ZCLAIM_ERR=/dev/null   # made by zclaim_init
-# the claims a session (pid) holds among the given quoted names: one row per name held, as tests/lib/build_live.sh checks
+ZCLAIM_FAILS=""; ZCLAIM_ERR=/dev/null; ZCLAIM_OIDS=""   # made by zclaim_init (sourcing alone, as build_live.sh does, makes nothing)
+# the claims a live session (pid) holds among the given quoted names: one row per name held, as tests/lib/build_live.sh
+# checks (a granted lock of a session that is still in pg_stat_activity)
 zclaim_held_sql() { local pid=$1; shift; local IFS=,
   echo "select v.n from (values ($(printf '%s' "$*" | sed 's/,/), (/g'))) v(n) cross join lateral (select hashtextextended('zella_test_db:' || v.n, 0) k) x
     join pg_locks l on l.locktype = 'advisory' and l.granted and l.pid = $pid and l.objsubid = 1
-     and l.classid = ((x.k >> 32) & 4294967295)::oid and l.objid = (x.k & 4294967295)::oid"; }
+     and l.classid = ((x.k >> 32) & 4294967295)::oid and l.objid = (x.k & 4294967295)::oid
+     and exists (select 1 from pg_stat_activity a where a.pid = l.pid)"; }
+# the build fingerprint tests/lib/build_live.sh stamps on a template (its comment): the md5 of the schema baseline,
+# sql/MANIFEST and every file it lists, first 12 characters; fails when an input can't be read. build_live.sh uses it too
+zclaim_inputs() {
+  local - f files=("$ZCLAIM_REPO"/sql/baseline/*.sql "$ZCLAIM_REPO/sql/MANIFEST"); set -o pipefail
+  while read -r f; do files+=("$ZCLAIM_REPO/sql/$f.sql"); done < <(sed -e 's/#.*//' -e 's/[[:space:]]//g' "$ZCLAIM_REPO/sql/MANIFEST" | grep -v '^$')
+  cat "${files[@]}" | md5sum | cut -c1-12; }
 zclaim_psql() { psql -X -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1 -d postgres "$@"; }
-# to stderr: a failure found inside a call whose output is discarded (zclaim_build > /dev/null), or in the exit trap
-# that call's exit runs, is still shown
-zclaim_fail() { [ -z "$ZCLAIM_FAILS" ] || echo "$*" >> "$ZCLAIM_FAILS"; echo "FAIL $*" >&2; }
+zclaim_fail() { [ -z "$ZCLAIM_FAILS" ] || echo "$*" >> "$ZCLAIM_FAILS"; echo "FAIL $*"; }
 zclaim_oid() { zclaim_psql -c "select oid from pg_database where datname = '$1'"; }   # fails when the lookup failed
 zclaim_ask() {   # one statement on the claim session; prints its one-line answer, or fails when the session didn't answer
-  local got=""
-  { echo "$1" >&"${ZCLAIM_LK[1]}"; } 2> /dev/null || return 1
-  read -r -t 10 got <&"${ZCLAIM_LK[0]}" 2> /dev/null || return 1
+  # Bash unsets ZCLAIM_LK (and ZCLAIM_LK_PID) once the coprocess has exited: never expanded bare, so set -u can't abort
+  # here (#686). Always called inside $(...): a pipe closed by a dead psql (SIGPIPE) ends only that command
+  # substitution, never the run (Bash closes a coprocess's descriptors in a ( ) subshell, so the write can't go there)
+  local got="" in=${ZCLAIM_LK[1]:-} out=${ZCLAIM_LK[0]:-}
+  [ -n "$in" ] && [ -n "$out" ] || return 1
+  { printf '%s\n' "$1" >&"$in"; } 2> /dev/null || return 1
+  read -r -t 10 got <&"$out" 2> /dev/null || return 1
   printf '%s' "$got"; }
 zclaim_alive() {   # the claim session answers and still holds both names
-  [ -n "$ZCLAIM_BACKEND" ] && [ -n "$ZCLAIM_SESSION_PID" ] && kill -0 "$ZCLAIM_SESSION_PID" 2> /dev/null || return 1
+  [ -n "$ZCLAIM_BACKEND" ] && [ -n "${ZCLAIM_LK_PID:-}" ] && kill -0 "$ZCLAIM_LK_PID" 2> /dev/null || return 1
   [ "$(zclaim_ask "select count(*) from ($(zclaim_held_sql "pg_backend_pid()" "'$ZCLAIM_DB'" "'$ZCLAIM_TPL'")) h;")" = 2 ]
 }
 zclaim_check() {
@@ -59,10 +70,9 @@ zclaim_init() {   # database, template
   [ "$ZCLAIM_DB" != "$ZCLAIM_TPL" ] || { echo "REFUSED: the database and the template must differ"; exit 1; }
   # the isolated test server only, before any connection of this run (CodeAnt on #740)
   for n in "$ZCLAIM_DB" "$ZCLAIM_TPL"; do zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$n" || exit 1; done
-  ZCLAIM_FAILS=$(mktemp); ZCLAIM_ERR=$(mktemp)
+  ZCLAIM_FAILS=$(mktemp); ZCLAIM_ERR=$(mktemp); ZCLAIM_OIDS=$(mktemp)
   trap zclaim_cleanup EXIT
   coproc ZCLAIM_LK { exec psql -X -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -d postgres 2> "$ZCLAIM_ERR"; }
-  ZCLAIM_SESSION_PID=${ZCLAIM_LK_PID:-}   # read at once; it can already be gone if the coprocess ended
   ZCLAIM_BACKEND=$(zclaim_ask "select pg_backend_pid();") && [[ "$ZCLAIM_BACKEND" =~ ^[0-9]+$ ]] \
     || { ZCLAIM_BACKEND=""; echo "REFUSED: could not open the claim session to the test server ($ZPG_HOST port $ZPG_PORT): $(head -3 "$ZCLAIM_ERR")"; exit 1; }
   for n in "$ZCLAIM_DB" "$ZCLAIM_TPL"; do
@@ -74,14 +84,35 @@ zclaim_init() {   # database, template
   [ -z "$o" ] || { echo "REFUSED: database $ZCLAIM_DB already exists; this run uses only a database it makes (choose another name)"; exit 1; }
   o=$(zclaim_oid "$ZCLAIM_TPL") || { echo "REFUSED: could not check whether database $ZCLAIM_TPL exists; nothing was dropped or made"; exit 1; }
   ZCLAIM_TPL_NEW=0; [ -z "$o" ] && ZCLAIM_TPL_NEW=1
-  export ZELLA_NAME_CLAIMED="$ZCLAIM_DB $ZCLAIM_TPL" ZELLA_NAME_CLAIM_PID=$ZCLAIM_BACKEND
+  if [ "$ZCLAIM_TPL_NEW" = 0 ]; then
+    # a template passed in that exists is used as it is, never rebuilt (#292's check; CodeAnt on #740): build_live.sh
+    # drops and rebuilds a template whose fingerprint isn't the current inputs', so a stale one is refused here, before
+    # any build, and left as it is; ZELLA_NAME_KEEP_TEMPLATE makes build_live.sh refuse to rebuild it as well
+    local want have
+    want=$(zclaim_inputs) || { echo "REFUSED: could not compute the build inputs' fingerprint; nothing was dropped or made"; exit 1; }
+    have=$(zclaim_psql -c "select shobj_description(oid, 'pg_database') from pg_database where datname = '$ZCLAIM_TPL'") \
+      || { echo "REFUSED: could not read the fingerprint of the template $ZCLAIM_TPL; nothing was dropped or made"; exit 1; }
+    [ "$have" = "$want" ] || { echo "REFUSED: the template $ZCLAIM_TPL is stale (fingerprint '$have', the inputs are $want); it was passed in, so it is used as it is, never rebuilt: choose a new template name, or drop it yourself"; exit 1; }
+    export ZELLA_NAME_KEEP_TEMPLATE=$ZCLAIM_TPL
+  fi
+  export ZELLA_NAME_CLAIMED="$ZCLAIM_DB $ZCLAIM_TPL" ZELLA_NAME_CLAIM_PID=$ZCLAIM_BACKEND ZELLA_NAME_CLAIM_OIDS=$ZCLAIM_OIDS
   ZCLAIM_READY=1   # both names held and checked: from here on, cleanup drops what this run makes
 }
-zclaim_record() {   # the OIDs of what this run made, as they are now (a failed lookup records nothing)
-  local o
-  o=$(zclaim_oid "$ZCLAIM_DB") && ZCLAIM_DB_OID=$o
-  if [ "$ZCLAIM_TPL_NEW" = 1 ]; then o=$(zclaim_oid "$ZCLAIM_TPL") && ZCLAIM_TPL_OID=$o; fi
+zclaim_note() {   # the OIDs in this run's record (ZCLAIM_OIDS: "<name> <oid>" lines, written by build_live.sh as it makes
+  # each database and by zclaim_record): the last one of each name counts
+  local n o
+  [ -n "$ZCLAIM_OIDS" ] && [ -f "$ZCLAIM_OIDS" ] || return 0
+  while read -r n o; do
+    [[ "$o" =~ ^[0-9]+$ ]] || continue
+    [ "$n" = "$ZCLAIM_DB" ] && ZCLAIM_DB_OID=$o
+    [ "$n" = "$ZCLAIM_TPL" ] && [ "$ZCLAIM_TPL_NEW" = 1 ] && ZCLAIM_TPL_OID=$o
+  done < "$ZCLAIM_OIDS"
   return 0; }
+zclaim_record() {   # the OIDs of what this run made, as they are now (a failed lookup records nothing new)
+  local o
+  o=$(zclaim_oid "$ZCLAIM_DB") && [ -n "$o" ] && echo "$ZCLAIM_DB $o" >> "$ZCLAIM_OIDS"
+  if [ "$ZCLAIM_TPL_NEW" = 1 ]; then o=$(zclaim_oid "$ZCLAIM_TPL") && [ -n "$o" ] && echo "$ZCLAIM_TPL $o" >> "$ZCLAIM_OIDS"; fi
+  zclaim_note; }
 zclaim_build() {   # build_live.sh for this run's database; its result, with the OIDs recorded either way
   zclaim_check
   ZPG_TEMPLATE=$ZCLAIM_TPL "$ZCLAIM_REPO/tests/lib/build_live.sh" "$ZCLAIM_DB" "$@"; local rc=$?
@@ -95,20 +126,24 @@ zclaim_drop() {   # name, recorded OID, may look up by name (1 when this run cla
   elif [ "$o" != "$2" ]; then
     zclaim_fail "cleanup: $1 is not the database this run made (OID $o, made $2); it is kept"; return
   fi
-  zclaim_psql -c "drop database \"$1\" with (force)" > /dev/null 2>&1 && [ -z "$(zclaim_oid "$1")" ] \
-    || zclaim_fail "cleanup: $1 could not be dropped; drop it by this exact name"; }
+  zclaim_psql -c "drop database \"$1\" with (force)" > /dev/null 2>&1 \
+    || { zclaim_fail "cleanup: $1 could not be dropped; drop it by this exact name"; return; }
+  # gone only when the lookup itself succeeded and found nothing: a failed lookup never reads as "dropped"
+  o=$(zclaim_oid "$1") || { zclaim_fail "cleanup: $1 could not be checked after the drop; check it by this exact name"; return; }
+  [ -z "$o" ] || zclaim_fail "cleanup: $1 is still there after the drop; drop it by this exact name"; }
 zclaim_cleanup() {
   local rc=${ZCLAIM_STATUS:-$?} alive=0
   [ "$ZCLAIM_READY" = 1 ] && zclaim_alive && alive=1
+  zclaim_note   # what build_live.sh made, though the script never got to record it (a build that stopped, an exit)
   if [ "$ZCLAIM_READY" = 1 ] && [ "${KEEP:-}" != 1 ]; then
     [ "$alive" = 1 ] || zclaim_fail "the session holding this run's name claims ended before cleanup; only databases with a recorded OID are dropped"
     zclaim_drop "$ZCLAIM_DB" "$ZCLAIM_DB_OID" "$alive"
     [ "$ZCLAIM_TPL_NEW" = 1 ] && zclaim_drop "$ZCLAIM_TPL" "$ZCLAIM_TPL_OID" "$alive"
   fi
   declare -F zclaim_on_exit > /dev/null && { zclaim_on_exit || zclaim_fail "the run's own cleanup failed"; }
-  [ -z "$ZCLAIM_SESSION_PID" ] || kill "$ZCLAIM_SESSION_PID" 2> /dev/null
+  [ -n "${ZCLAIM_LK_PID:-}" ] && kill "$ZCLAIM_LK_PID" 2> /dev/null
   [ -n "$ZCLAIM_FAILS" ] && [ -s "$ZCLAIM_FAILS" ] && rc=1
-  [ -n "$ZCLAIM_FAILS" ] && rm -f "$ZCLAIM_FAILS" "$ZCLAIM_ERR"
+  [ -n "$ZCLAIM_FAILS" ] && rm -f "$ZCLAIM_FAILS" "$ZCLAIM_ERR" "$ZCLAIM_OIDS"
   exit "$rc"; }
 zclaim_init "$DB" "$ZPG_TEMPLATE"
 P=(psql -X -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1)
@@ -140,7 +175,7 @@ cases=(
 )
 for c in "${cases[@]}"; do
   IFS='|' read -r label pre want <<< "$c"; want=${want// /}
-  zclaim_build > /dev/null || { bad "$label: build"; continue; }
+  { zclaim_check; zclaim_build > /dev/null; } || { bad "$label: build"; continue; }
   for f in $pre; do q -f "$REPO/$f" > /dev/null || bad "$label: setup $f"; done
   before=$(snapshot)
   out=$(q -f "$FLOW" 2>&1)
@@ -164,7 +199,7 @@ for c in "${cases[@]}"; do
 done
 
 # an appointment booked while the erasure runs is erased too: the erasure waits for it (race.sh)
-zclaim_build > /dev/null && for f in $Q; do q -f "$REPO/$f" > /dev/null; done && q -f "$MIG" > /dev/null || bad "build for the race"
+{ zclaim_check; zclaim_build > /dev/null; } && for f in $Q; do q -f "$REPO/$f" > /dev/null; done && q -f "$MIG" > /dev/null || bad "build for the race"
 out=$(bash "$REPO/tests/erase_customer_everything/race.sh" "$DB" 2>&1); [ "$out" = RACE_OK ] && ok "an appointment booked during the erasure is erased too (the customer row is locked first)" || bad "race: $out"
 # a Meta reply a worker claimed before the erasure is never sent after it (meta_race.sh: the workflow's own call, waiting on the locks)
 out=$(bash "$REPO/tests/erase_customer_everything/meta_race.sh" "$DB" 2>&1); [ "$out" = META_RACE_OK ] && ok "a Meta reply claimed before the erasure gets no token after it and is cancelled, never queued again" || bad "meta race: $out"
@@ -174,7 +209,7 @@ out=$(q -f "$RB" 2>&1); [[ "$out" == *"ROLLBACK_BLOCKED: $n customer(s) were era
   && ok "with $n customer(s) erased under the file, the rollback refuses (ROLLBACK_BLOCKED, naming the count), nothing changes" || bad "rollback while erased: $out"
 
 # without PR #680's and #684's files first (production's version as it is), this file refuses and changes nothing
-zclaim_build > /dev/null || bad "build for the order check"
+{ zclaim_check; zclaim_build > /dev/null; } || bad "build for the order check"
 before=$(snapshot)
 out=$(q -f "$MIG" 2>&1); [[ "$out" == *VERSION_MISMATCH* && "$(snapshot)" == "$before" && "$(helper)" == f ]] && ok "refused on production's version without PR #680's and #684's files first (VERSION_MISMATCH), nothing changes" || bad "order guard: $out"
 # guards: an unknown version and a wrong isolation level change nothing
