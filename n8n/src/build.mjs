@@ -641,6 +641,11 @@ const microsoftToken = (name, pos, tokenExpr) => node(name, 'n8n-nodes-base.http
   options: { response: { response: { fullResponse: true, neverError: true, responseFormat: 'json' } } },
 }, { credentials: { httpCustomAuth: { id: '', name: 'Zella Microsoft calendar client' } } });
 const googleAuthHeader = { sendHeaders: true, headerParameters: { parameters: [{ name: 'Authorization', value: '=Bearer {{ $json.body.access_token }}' }] } };
+// after a step in between (the D-120 check), the access token is read from the token step itself
+const tokenOkAuthHeader = { sendHeaders: true, headerParameters: { parameters: [{ name: 'Authorization', value: "=Bearer {{ $('Token ok').item.json.body.access_token }}" }] } };
+// a change or delete of a verified event applies only to the version verified (D-120; CodeAnt on #605)
+const verifiedAuthHeader = { sendHeaders: true, headerParameters: { parameters: [{ name: 'Authorization', value: "=Bearer {{ $('Token ok').item.json.body.access_token }}" },
+  { name: 'If-Match', value: "={{ $('Verify event').item.json.etag }}" }] } };
 const calendarSync = wf('Zella Voice - Calendar Sync', [
   runTrigger('calendar-sync'),
   rpcNode('Claim sync items', [240, 100], 'zella_claim_calendar_sync', '={{ JSON.stringify({ p_limit: 10 }) }}'),
@@ -650,6 +655,14 @@ const calendarSync = wf('Zella Voice - Calendar Sync', [
   googleToken('Get Google token', [960, 0], "={{ $('Plan sync').item.json.token_form.refresh_token }}"),
   microsoftToken('Get Microsoft token', [960, -120], "={{ $('Plan sync').item.json.token_form.refresh_token }}"),
   ifBool('Token ok', [1200, 0], '={{ !!$json.body && !!$json.body.access_token }}'),
+  // D-120: a stored event is read back from the connected calendar and verified before it is changed or deleted
+  ifBool('Needs verify', [1320, -60], "={{ !!$('Plan sync').item.json.verify_url }}"),
+  node('Get stored event', 'n8n-nodes-base.httpRequest', 4.2, [1380, -200], {
+    method: 'GET', url: "={{ $('Plan sync').item.json.verify_url }}", authentication: 'none', ...tokenOkAuthHeader,
+    options: { response: { response: { fullResponse: true, neverError: true, responseFormat: 'json' } } },
+  }, { onError: 'continueRegularOutput' }),
+  code('Verify event', [1420, -320], 'calendar-sync-verify.js'),
+  ifBool('Verified', [1430, -440], "={{ $json.verify === 'ok' }}"),
   ifBool('Is delete', [1440, -60], "={{ $('Plan sync').item.json.google.method === 'DELETE' }}"),
   ifBool('Needs lookup', [1500, -200], "={{ !!$('Plan sync').item.json.lookup_url }}"),
   node('Find existing event', 'n8n-nodes-base.httpRequest', 4.2, [1560, -300], {
@@ -659,6 +672,15 @@ const calendarSync = wf('Zella Voice - Calendar Sync', [
   }, { onError: 'continueRegularOutput' }),
   code('Resolve event', [1680, -300], 'calendar-sync-resolve.js'),
   ifBool('Lookup succeeded', [1740, -400], '={{ !!$json.google }}'),
+  // a found event is patched at the version the lookup read (If-Match); a create has no precondition (CodeAnt on #605)
+  ifBool('Reconciled is update', [1770, -360], "={{ $json.google.method === 'PATCH' }}"),
+  node('Reconciled update', 'n8n-nodes-base.httpRequest', 4.2, [1800, -420], {
+    method: 'PATCH', url: '={{ $json.google.url }}', authentication: 'none',
+    sendHeaders: true, headerParameters: { parameters: [{ name: 'Authorization', value: "=Bearer {{ $('Token ok').item.json.body.access_token }}" },
+      { name: 'If-Match', value: '={{ $json.google.etag }}' }] },
+    sendBody: true, specifyBody: 'json', jsonBody: '={{ JSON.stringify($json.google.body) }}',
+    options: { response: { response: { fullResponse: true, neverError: true, responseFormat: 'json' } } },
+  }),
   node('Reconciled call', 'n8n-nodes-base.httpRequest', 4.2, [1800, -300], {
     method: '={{ $json.google.method }}', url: '={{ $json.google.url }}', authentication: 'none',
     sendHeaders: true, headerParameters: { parameters: [{ name: 'Authorization', value: "=Bearer {{ $('Token ok').item.json.body.access_token }}" }] },
@@ -667,13 +689,13 @@ const calendarSync = wf('Zella Voice - Calendar Sync', [
   }),
   node('Google call', 'n8n-nodes-base.httpRequest', 4.2, [1680, -140], {
     method: "={{ $('Plan sync').item.json.google.method }}", url: "={{ $('Plan sync').item.json.google.url }}", authentication: 'none',
-    ...googleAuthHeader,
+    ...verifiedAuthHeader,
     sendBody: true, specifyBody: 'json',
     jsonBody: "={{ JSON.stringify($('Plan sync').item.json.google.body) }}",
     options: { response: { response: { fullResponse: true, neverError: true, responseFormat: 'json' } } },
   }),
   node('Google delete', 'n8n-nodes-base.httpRequest', 4.2, [1680, 20], {
-    method: 'DELETE', url: "={{ $('Plan sync').item.json.google.url }}", authentication: 'none', ...googleAuthHeader,
+    method: 'DELETE', url: "={{ $('Plan sync').item.json.google.url }}", authentication: 'none', ...verifiedAuthHeader,
     options: { response: { response: { fullResponse: true, neverError: true, responseFormat: 'json' } } },
   }),
   code('Read result', [1680, 100], 'calendar-sync-after.js'),
@@ -707,12 +729,18 @@ return { json: { url: $('Plan pull').item.json.url, access_token: $json.body.acc
   'Is Outlook': { main: [[link('Get Microsoft token')], [link('Get Google token')]] },
   'Get Google token': { main: [[link('Token ok')]] },
   'Get Microsoft token': { main: [[link('Token ok')]] },
-  'Token ok': { main: [[link('Is delete')], [link('Read result')]] },
+  'Token ok': { main: [[link('Needs verify')], [link('Read result')]] },
+  'Needs verify': { main: [[link('Get stored event')], [link('Is delete')]] },
+  'Get stored event': { main: [[link('Verify event')]] },
+  'Verify event': { main: [[link('Verified')]] },
+  'Verified': { main: [[link('Is delete')], [link('Read result')]] },
   'Is delete': { main: [[link('Google delete')], [link('Needs lookup')]] },
   'Needs lookup': { main: [[link('Find existing event')], [link('Google call')]] },
   'Find existing event': { main: [[link('Resolve event')]] },
   'Resolve event': { main: [[link('Lookup succeeded')]] },
-  'Lookup succeeded': { main: [[link('Reconciled call')], [link('Read result')]] },
+  'Lookup succeeded': { main: [[link('Reconciled is update')], [link('Read result')]] },
+  'Reconciled is update': { main: [[link('Reconciled update')], [link('Reconciled call')]] },
+  'Reconciled update': { main: [[link('Read result')]] },
   'Reconciled call': { main: [[link('Read result')]] },
   'Google delete': { main: [[link('Read result')]] },
   'Google call': { main: [[link('Read result')]] },
