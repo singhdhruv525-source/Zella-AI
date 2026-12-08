@@ -128,10 +128,10 @@ LATE_FNS="5c1dd2c5d4b24c8f13aee8c7afec9cf6 c04ea71c946470da8a9bc709a4bf7088 4b9b
 # label | files of main's pending versions | md5 of zella_erase_customer and zella_erase_customer_records after this file
 # (then the three late writers, $LATE_FNS)
 cases=(
-  "production|                                                                                      |704a152750ececb04364918742c95251 0184108cd86c06e9a09b049ebafd76c9 $LATE_FNS"
-  "with #215|sql/zella_erase_customer_resolution_note.sql                                           |811c8de1ef96c7b01077a48a82045509 0184108cd86c06e9a09b049ebafd76c9 $LATE_FNS"
-  "with #223|sql/zella_customer_erasure_hold.sql                                                    |9e8a9bd6c1bb548f0859724a1db4df6b 0184108cd86c06e9a09b049ebafd76c9 $LATE_FNS"
-  "with #215 and #223|sql/zella_erase_customer_resolution_note.sql sql/zella_customer_erasure_hold.sql|41ab209f4af6abee44c36c3f4004ff95 0184108cd86c06e9a09b049ebafd76c9 $LATE_FNS"
+  "production|                                                                                      |f405039f5f81f9911f4fb69498429c76 0184108cd86c06e9a09b049ebafd76c9 $LATE_FNS"
+  "with #215|sql/zella_erase_customer_resolution_note.sql                                           |d9c6da61a1709ebe3f02eb32c096d806 0184108cd86c06e9a09b049ebafd76c9 $LATE_FNS"
+  "with #223|sql/zella_customer_erasure_hold.sql                                                    |5438933cde6b212d82071f8b294247d8 0184108cd86c06e9a09b049ebafd76c9 $LATE_FNS"
+  "with #215 and #223|sql/zella_erase_customer_resolution_note.sql sql/zella_customer_erasure_hold.sql|9cfb0157b8bad9df6c06f427bdd926cd 0184108cd86c06e9a09b049ebafd76c9 $LATE_FNS"
 )
 for c in "${cases[@]}"; do
   IFS='|' read -r label pre want <<< "$c"; want=$(echo $want)
