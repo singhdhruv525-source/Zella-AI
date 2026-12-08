@@ -1,0 +1,6 @@
+# Fixture: sequences that exist before the files (a kept table's serial columns, as production's sequences do), two files
+# that change only a sequence's state (its last value; its is_called), and rollbacks that do nothing. The schema is the
+# same after each rollback, so only the second apply's row comparison (run.sh rows(), seq: lines) can report them
+zrrfx_seqbase      keeps: zrrfx_seqhost; a rollback never deletes data (DB-4)
+zrrfx_seq_moved
+zrrfx_seq_called

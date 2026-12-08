@@ -1,0 +1,3 @@
+# Fixture: a file and a rollback that read the schema before taking the shared schema lock, and one that takes it first
+zrrfx_nolock
+zrrfx_locked

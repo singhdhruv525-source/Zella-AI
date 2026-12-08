@@ -82,12 +82,12 @@ html:has(.owner-app) :is(.owner-modal, .bd-confirm, .zs-dialog) .wiz-note::befor
   font-feature-settings: "liga";
   -webkit-font-smoothing: antialiased;
 }
-.owner-app :is(.owner-info-banner, .banner-info, .pp-banner, .or-banner, .ic-apply, .us-fresh) { border-color: var(--zella-border); background: var(--zella-subtle); color: var(--zella-text); }
+.owner-app :is(.owner-info-banner, .banner-info, .pp-banner, .or-banner, .us-fresh) { border-color: var(--zella-border); background: var(--zella-subtle); color: var(--zella-text); }
 html:has(.owner-app) .pp-drawer .pp-banner { border-color: var(--zella-border); background: var(--zella-subtle); color: var(--zella-text); }
 .owner-app :is(.owner-info-banner, .banner-info, .pp-banner, .or-banner, .us-fresh) > .ba-icon,
 .owner-app .ic-apply .ic-apply-icon,
 html:has(.owner-app) .pp-drawer .pp-banner > .ba-icon { color: var(--zella-text-secondary); font-size: 18px; }
-.owner-app :is(.owner-info-banner, .banner-info, .pp-banner, .or-banner, .ic-apply, .us-fresh) :is(strong, p),
+.owner-app :is(.owner-info-banner, .banner-info, .pp-banner, .or-banner, .us-fresh) :is(strong, p),
 html:has(.owner-app) .pp-drawer .pp-banner :is(strong, p) { color: var(--zella-text); }
 .owner-app .owner-info-symbol { background: var(--zella-text-secondary); }
 

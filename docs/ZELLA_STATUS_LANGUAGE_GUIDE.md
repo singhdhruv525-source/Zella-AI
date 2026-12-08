@@ -1,11 +1,11 @@
 # Zella Voice: status language guide
 
-The user-facing words for Zella's system states. Internal values (database `CHECK` constraints, API fields, webhook
+The user-facing words for Zella Voice's system states. Internal values (database `CHECK` constraints, API fields, webhook
 payloads) are never renamed for wording; the label is mapped in `web/src/copy/labels.js` (`humanize`, `callResult`)
 or, where a screen needs a context-specific label, in that screen.
 
 Internal values were read from the live database's `CHECK` constraints on 30 Oct 2026. "Source" says whether the
-state is confirmed by an external system (provider callback), set by Zella itself, or inferred.
+state is confirmed by an external system (provider callback), set by Zella Voice itself, or inferred.
 **Review** marks states whose exact moment of assignment was not verified in code and should be confirmed by
 engineering before the label is relied on for support answers.
 
@@ -33,7 +33,7 @@ end-of-call report). If it can, the label "Answered" is wrong for that case.
 | Value | Label | Meaning |
 |---|---|---|
 | `not_needed` | Not needed | No transfer was requested. |
-| `attempted` | Attempted | Zella tried to transfer; the result isn't known yet. |
+| `attempted` | Attempted | Zella Voice tried to transfer; the result isn't known yet. |
 | `connected` | Connected | The caller was connected to a person. |
 | `failed` | Failed | The transfer was tried and didn't connect. |
 | `no_one_available` | No one available | No authorized number was available (on-call rota or hours). |
@@ -42,13 +42,13 @@ end-of-call report). If it can, the label "Answered" is wrong for that case.
 
 | Value | Label | Meaning | Source |
 |---|---|---|---|
-| `queued` | Queued | Waiting to be handed to the provider. | Zella |
+| `queued` | Queued | Waiting to be handed to the provider. | Zella Voice |
 | `sent` | Sent | Accepted by the provider (Telnyx or Resend). **Not proof of delivery.** | Provider API response |
 | `delivered` | Delivered | The provider reported delivery to the phone or mailbox. | Provider webhook |
 | `failed` | Failed | The provider refused it or reported a delivery failure. | Provider response or webhook |
 | `received` | Received | An incoming message from the customer. | Provider webhook |
-| `dry_run` | Not sent (test mode) | Live sending is off (`sms_live` / `email_live`), so it was recorded but never sent. | Zella |
-| `blocked` | Blocked | Zella refused to send it (opt-out, spam rules or quiet hours). | Zella |
+| `dry_run` | Not sent (test mode) | Live sending is off (`sms_live` / `email_live`), so it was recorded but never sent. | Zella Voice |
+| `blocked` | Blocked | Zella Voice refused to send it (opt-out, spam rules or quiet hours). | Zella Voice |
 
 Rules: never show "Delivered" for `sent`; never show `dry_run` as sent. **Review:** the exact reasons that produce
 `blocked` should be listed so the label can say why ("Not sent: the person opted out").
@@ -62,7 +62,7 @@ Rules: never show "Delivered" for `sent`; never show `dry_run` as sent. **Review
 | `pending` / `queued` | Scheduled (with its due time) | Waiting for its time or for the sender. |
 | `sending` / `in_progress` | Sending | Being sent right now. |
 | `sent` / `done` | Sent / Done | Handed to the provider (reminders) or completed (follow-ups). |
-| `failed` | Sending failed | Zella tried and couldn't send it (after its retries). |
+| `failed` | Sending failed | Zella Voice tried and couldn't send it (after its retries). |
 | `cancelled` | Canceled | No longer needed (for example the appointment was canceled). |
 | `skipped` | Skipped | Deliberately not sent (for example no consent or no contact details). |
 
@@ -139,7 +139,11 @@ The industry's own word replaces "appointment" (Booking, Reservation, Service ca
 - `payments.status`: `pending`, `processing`, `succeeded` Succeeded, `failed`, `refunded` Refunded, `cancelled`.
 - `business_invitations.status`: `pending`, `sent`, `accepted`, `expired`, `failed`, `revoked`.
 - `business_members.status`: `invited`, `active`, `suspended`.
-- Roles: owner Owner, admin Admin, manager Manager, staff Staff.
+- Roles: owner Owner, admin Admin, manager Manager, staff Staff, viewer Viewer.
+- A business whose service is stopped because its plan is unpaid (D-63, D-112): **Paused for payment**; a status
+  badge says "Paused". Never "Suspended", "Stopped", "Locked" or "Read only", and "Past due" only in billing
+  records (the same list as the terms table in `docs/DESIGN_SYSTEM.md`). A business can't pause itself (D-25): "Paused"
+  only ever means paused for payment.
 - `contact_consents.status`: `opted_in` Opted in, `opted_out` Opted out.
 
 ## Review, spam, verification

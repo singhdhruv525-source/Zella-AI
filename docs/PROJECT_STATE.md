@@ -1,4 +1,4 @@
-# Zella AI: where things stand (handoff notes)
+# Zella Voice: where things stand (handoff notes)
 
 > **Superseded on 12 November 2026 by `docs/MEMORY.md`.** Kept for history only; it is out of date.
 
@@ -38,7 +38,7 @@ Last updated: 30 October 2026.
 - Platform voice settings: ElevenLabs voice `burt` with model `eleven_v4_turbo`; Deepgram `nova-2-phonecall`
   (en-US); the assistant's AI model is the one set in `platform_settings` (`voice_llm_model`).
 - Each business can pick its own voice from 15 approved ElevenLabs voices (`voice_tts_choices`). Owners, admins,
-  managers or a Zella admin can change it: business Settings > Receptionist, or Admin > business > AI receptionist
+  managers or a Zella Voice admin can change it: business Settings > Receptionist, or Admin > business > AI receptionist
   (`sql/zella_business_voice.sql`, `web/src/settings/VoicePanel.jsx`).
 - Test assistant "test saloon receptionist" loaded with the generated config; it answers.
 - Auth switched 30 Oct from HMAC to a Bearer token: Vapi kept the HMAC credential and every tool linked to it, but
@@ -79,7 +79,7 @@ Two kinds of email:
    mailboxes `dhruv@zellavoice.com` and `abhishek@zellavoice.com` (both GoDaddy email admins), one mailbox free.
    Aliases (reply "From" the alias): `info@`, `support@` on abhishek@; `billing@`, `hello@` on dhruv@.
    Next: test each address from Gmail, then switch Dhruv's super-admin login from Gmail to `dhruv@zellavoice.com`
-   (Supabase > Authentication > Users > change email; admin rights follow the user id). Zella's automatic emails
+   (Supabase > Authentication > Users > change email; admin rights follow the user id). Zella Voice's automatic emails
    will use reply-to `support@zellavoice.com`.
 2. **Automatic emails (Resend):** workspace "zellavoice", signed up with dhruv@zellavoice.com. Domain
    `zellavoice.com` **verified** 30 Oct (us-east-1, auto-configured through GoDaddy): TXT `resend._domainkey`,
@@ -89,7 +89,7 @@ Two kinds of email:
    - DONE 30 Oct: Supabase custom SMTP set to Resend (`smtp.resend.com`, 465, user `resend`, sender
      `Zella Voice <no-reply@zellavoice.com>` (renamed from Zella AI, owner to change in Supabase)); test magic link to the owner's Gmail arrived in the inbox.
    - Next: owner pastes the branded templates from `docs/EMAIL_TEMPLATES.md`; later set `email_from_address`
-     and reply-to support@ for Zella's own emails.
+     and reply-to support@ for Zella Voice's own emails.
 
    `email_live` stays off until approved.
 
@@ -169,6 +169,6 @@ Tests:
 - Rebrand to "Zella Voice": done 30 Oct in the app (titles, logos, sign-in pages, status page), emails, SMTP sender
   and new receptionists' default name (`sql/zella_rebrand_voice.sql`). Left: the owner function's default
   platform name in `owner-provision-business/settings.ts` is live since the 2026-11-04 deploy
-  of that function. The receptionist's own prompt never named Zella, so calls are unaffected.
+  of that function. The receptionist's own prompt never named Zella Voice, so calls are unaffected.
 - Audit follow-ups M-3, M-4, M-5, L-1 to L-5: see `docs/ZELLA_REMEDIATION_CHECKLIST.md`
   (full audit in `docs/ZELLA_END_TO_END_AUDIT.md`).
