@@ -110,7 +110,7 @@ do $$ begin
     raise exception 'ROLLBACK_DRIFT: zella_evidence_uuid is not the version that file made. Nothing was changed.';
   end if;
   if not exists (select 1 from pg_catalog.pg_proc p where p.oid <> 'public.zella_evidence_uuid(jsonb,text)'::regprocedure
-                   and p.prosrc like '%zella_evidence_uuid(%') then
+                   and p.prosrc ~* '\mzella_evidence_uuid\M') then   -- any case, any spacing (CodeAnt on #728)
     drop function public.zella_evidence_uuid(jsonb, text);
   end if;
 end $$;

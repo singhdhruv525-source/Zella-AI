@@ -313,9 +313,9 @@ select pg_temp.merge('0e500000-0000-0000-0000-0000000f0041', '0e500000-0000-0000
 select pg_temp.member_sql($s$select public.zella_record_consent('0e500000-0000-0000-0000-0000000000a1', 'sms', 'opted_in', 'staff', '0e500000-0000-0000-0000-0000000f0041', null, null, 'transactional', null, '{}'::jsonb)$s$);
 select pg_temp.member_sql($s$select public.zella_set_contact_preferences('0e500000-0000-0000-0000-0000000000a1', '0e500000-0000-0000-0000-0000000f0041', null, false, null, null)$s$);
 select pg_temp.check(not (select do_not_sms from public.customers where id = '0e500000-0000-0000-0000-0000000f0041'), 'staff recorded an opt-in on the kept customer and cleared its do-not-text');
-create temp table snap_12d as select md5(c::text) h from public.customers c where id in ('0e500000-0000-0000-0000-0000000f0041', '0e500000-0000-0000-0000-0000000f0042') order by id;
+create temp table snap_12d as select c.id, md5(c::text) h from public.customers c where id in ('0e500000-0000-0000-0000-0000000f0041', '0e500000-0000-0000-0000-0000000f0042') order by id;
 select pg_temp.check(pg_temp.try_member_sql($s$update public.customers set do_not_email = false where id = '0e500000-0000-0000-0000-0000000f0042'$s$) = 'CUSTOMER_MERGED'
-                     and (select array_agg(h) from snap_12d) = (select array_agg(md5(c::text) order by id) from public.customers c where id in ('0e500000-0000-0000-0000-0000000f0041', '0e500000-0000-0000-0000-0000000f0042')),
+                     and (select array_agg(h order by id) from snap_12d) = (select array_agg(md5(c::text) order by id) from public.customers c where id in ('0e500000-0000-0000-0000-0000000f0041', '0e500000-0000-0000-0000-0000000f0042')),
                      'clearing a flag on the merged-away record is refused (CUSTOMER_MERGED) and changes nothing on either record');
 select pg_temp.member_sql($s$update public.customers set do_not_call = false where id = '0e500000-0000-0000-0000-0000000f0042'$s$);
 select pg_temp.check(not (select do_not_sms from public.customers where id = '0e500000-0000-0000-0000-0000000f0041')
@@ -404,10 +404,10 @@ exception when others then
   execute 'reset role';
   return sqlerrm;
 end $$;
-create temp table remerge_snap as select md5(c::text) h from public.customers c where id in ('0e500000-0000-0000-0000-000000000101', '0e500000-0000-0000-0000-000000000102') order by id;
+create temp table remerge_snap as select c.id, md5(c::text) h from public.customers c where id in ('0e500000-0000-0000-0000-000000000101', '0e500000-0000-0000-0000-000000000102') order by id;
 select pg_temp.check(pg_temp.try_merge('0e500000-0000-0000-0000-000000000101', '0e500000-0000-0000-0000-000000000102') = 'MERGE_ALREADY_MERGED'
                      and pg_temp.try_merge('0e500000-0000-0000-0000-000000000201', '0e500000-0000-0000-0000-000000000102') = 'MERGE_ALREADY_MERGED'
-                     and (select array_agg(h) from remerge_snap) = (select array_agg(md5(c::text) order by id) from public.customers c where id in ('0e500000-0000-0000-0000-000000000101', '0e500000-0000-0000-0000-000000000102')),
+                     and (select array_agg(h order by id) from remerge_snap) = (select array_agg(md5(c::text) order by id) from public.customers c where id in ('0e500000-0000-0000-0000-000000000101', '0e500000-0000-0000-0000-000000000102')),
                      'merging a record already merged away is refused with the stable code MERGE_ALREADY_MERGED (into its kept customer or another), nothing changed');
 select pg_temp.check(pg_temp.try_merge('0e500000-0000-0000-0000-000000000102', '0e500000-0000-0000-0000-000000000201') = 'KEEP_ARCHIVED',
                      'an archived kept record is still refused (KEEP_ARCHIVED)');

@@ -107,6 +107,17 @@ d=$(fp "$DB")
 [ "$(err "$DB" "$R")" = "ROLLBACK_DRIFT" ] && [ "$(fp "$DB")" = "$d" ] && ok "the rollback refuses a missing archived original (ROLLBACK_DRIFT), changing nothing" || bad "missing archive"
 q "$DB" "insert into public.zella_function_archive select * from public.zz_cto; drop table public.zz_cto" > /dev/null
 [ "$(fp "$DB")" = "$after" ] || bad "could not undo the archive case"
+# a PL/pgSQL function that calls zella_evidence_uuid in capitals and with a space before the bracket (CodeAnt on #728):
+# the rollback still sees it and keeps the helper, so the caller keeps working; once the caller is gone the helper goes
+q "$DB" "create function public.zz_upper_caller(e jsonb) returns uuid language plpgsql as \$f\$ begin return PUBLIC.ZELLA_EVIDENCE_UUID (e, 'k'); end \$f\$" > /dev/null
+U1=$(q "$DB" "select gen_random_uuid()")
+e1=$(err "$DB" "$R")
+[ -z "$e1" ] && [ "$(q "$DB" "select public.zz_upper_caller(jsonb_build_object('k', '$U1'))")" = "$U1" ] \
+  && ok "the rollback keeps zella_evidence_uuid while a function calls it in capitals with a space (PUBLIC.ZELLA_EVIDENCE_UUID (...)), and that caller still works" \
+  || bad "uppercase caller: rollback [$e1] caller [$(q "$DB" "select public.zz_upper_caller(jsonb_build_object('k', '$U1'))")]"
+q "$DB" "drop function public.zz_upper_caller(jsonb)" > /dev/null
+[ -z "$(err "$DB" "$R")" ] && [ "$(q "$DB" "select to_regprocedure('public.zella_evidence_uuid(jsonb,text)') is null")" = t ] && [ -z "$(err "$DB" "$M")" ] && [ "$(fp "$DB")" = "$after" ] \
+  || bad "after the uppercase caller: the helper was not dropped once the caller went, or the file did not apply again"
 [ "$(err "$DB" "$R")" = "" ] && [ "$(err "$DB" "$R")" = "" ] && [ "$(fp "$DB")" = "$before" ] && [ "$(acl "$DB" "$F3")" = "$before_acl" ] \
   && ok "the rollback, run twice, restores the structure the file found exactly" || bad "rollback not exact"
 case "$(behavior "$DB" behavior.sql)" in *FAILED*) ok "after the rollback the finding is back";; *) bad "after rollback: $(behavior "$DB" behavior.sql)";; esac
