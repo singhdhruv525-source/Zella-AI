@@ -14,7 +14,8 @@
 #   - zella_prepare_sms's contact window and texting sender versions: apply, behavior, exact rollback;
 #   - the failed payment stop (#676) in either order: its list keeps its rows and this table's, and the rollback removes
 #     only this file's row.
-#   ZTEST_DB (default zsst_$$) and ZPG_TEMPLATE (default zlive) choose the names; every database made here is dropped.
+#   ZTEST_DB (default zsst_$$) and ZPG_TEMPLATE (default zlive) choose the names; every database this run made is dropped by its
+#   recorded OID (zella_own_db_drop and the exit handler), never by name (QA-1).
 set -u
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"; HERE="$REPO/tests/sms_stop_line"
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}
@@ -24,14 +25,13 @@ P=(psql -X -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1)
 M="$REPO/sql/zella_sms_stop_line.sql"; R="$REPO/sql/rollback/zella_sms_stop_line_rollback.sql"
 H="$REPO/sql/zella_contact_key.sql"; HR="$REPO/sql/rollback/zella_contact_key_rollback.sql"
 fails=0; passes=0; ok() { echo "PASS $*"; passes=$((passes + 1)); }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }
-made=()
-cleanup() { for d in "${made[@]}"; do "${P[@]}" -d postgres -c "drop database if exists \"$d\" with (force)" > /dev/null 2>&1; done; }
-trap cleanup EXIT
+zella_install_cleanup_trap   # this run's own list (tests/lib/isolated_guard.sh, #288): build_live records each build in it;
+# a database is dropped only while it is the very one recorded (zella_own_db_drop), and what is left goes at exit
 err() { "${P[@]}" -d "$1" -f "$2" 2>&1 | sed -nE 's/^.*ERROR: +([A-Z_]+):.*/\1/p; t; s/^.*ERROR: .*/ERROR/p' | head -1; }
 q() { "${P[@]}" -d "$1" -c "$2" 2>&1 | tail -1; }
 fp() { "${P[@]}" -d "$1" -f "$REPO/sql/live/fingerprint.sql" | md5sum; }
 behavior() { "${P[@]}" -d "$1" -f "$HERE/behavior.sql" 2>&1 | grep -E '^ALL PASSED$|FAILED|ERROR' | head -1; }
-fresh() { zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$1" || exit 1; made+=("$1"); "$REPO/tests/lib/build_live.sh" "$1" > /dev/null || { bad "build $1"; return 1; }; }
+fresh() { zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$1" || exit 1; "$REPO/tests/lib/build_live.sh" "$1" > /dev/null || { bad "build $1"; return 1; }; }
 chain() { local d=$1; shift; for f in "$@"; do e=$(err "$d" "$f"); [ -z "$e" ] || { echo "$(basename "$f"):$e"; return; }; done; }
 FNS="'public.zella_save_template(uuid,text,text,text,text,text)'::regprocedure, 'public.zella_admin_template_save(uuid,text,text,text)'::regprocedure,
      'public.zella_admin_template_create(text,text,uuid,text,text,text,text)'::regprocedure, 'public.zella_inbox_reply(uuid,text,text)'::regprocedure,
@@ -226,12 +226,12 @@ V="${DB}_ck"; fresh "$V" && {
     && ok "a key that was already there is used and kept by the rollback" || bad "existing key: $(q "$V" "$SK")"
   q "$V" "alter table public.sms_messages drop constraint sms_messages_business_id_id_key; alter table public.sms_messages add constraint sms_messages_business_id_id_key unique (id, business_id)" > /dev/null
   d=$(fp "$V"); [ "$(err "$V" "$M")" = "VERSION_MISMATCH" ] && [ "$(fp "$V")" = "$d" ] && ok "a different key under that name stops the file (VERSION_MISMATCH), changing nothing" || bad "wrong key: $(err "$V" "$M")"
-  "${P[@]}" -d postgres -c "drop database if exists \"$V\" with (force)" > /dev/null
+  zella_own_db_drop "$ZPG_HOST" "$ZPG_PORT" "$V" || bad "drop of this run's $V"
 }
 
 # production's zella_prepare_sms is zella_message_gate_no_plan.sql's (8d7704f5); the state before that file (zella_caller_
 # verification.sql's 038dad2c) is refused on purpose, changing nothing (CodeAnt P1 on #727, coordinator's ruling)
-V="${DB}_cv"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$V" || exit 1; made+=("$V")
+V="${DB}_cv"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$V" || exit 1
 if "$REPO/tests/lib/build_live.sh" "$V" --until zella_message_gate_no_plan > /dev/null 2>&1; then
   [ -z "$(err "$V" "$H")" ] || bad "helper apply on $V"
   cv=$(q "$V" "select md5(pg_get_functiondef('public.zella_prepare_sms(uuid,uuid,text,jsonb,text)'::regprocedure))"); d=$(fp "$V")
@@ -239,7 +239,7 @@ if "$REPO/tests/lib/build_live.sh" "$V" --until zella_message_gate_no_plan > /de
     && ok "on zella_caller_verification.sql's zella_prepare_sms (038dad2c, before message_gate) the file refuses (VERSION_MISMATCH), changing nothing" \
     || bad "caller verification state: md5 $cv, $(err "$V" "$M")"
 else bad "build of the state before zella_message_gate_no_plan"; fi
-"${P[@]}" -d postgres -c "drop database if exists \"$V\" with (force)" > /dev/null
+zella_own_db_drop "$ZPG_HOST" "$ZPG_PORT" "$V" || bad "drop of this run's $V"
 
 # the failed payment stop (#676) in either order: its list keeps its rows and this table's; the rollback removes only its own.
 # This file edits zella_prepare_sms, so it always comes after zella_live_switches.sql (whose guard knows only the versions
@@ -256,7 +256,7 @@ for order in "payment stop first" "this file first"; do
     && ok "$order: both apply, and the payment stop's list holds its rows and this table's" || bad "$order: chain [$r] row [$row] others [$others]"
   [ "$(err "$V" "$R")" = "" ] && [ "$(q "$V" "select count(*) from public.payment_stop_tables")" = "$others" ] \
     && ok "$order: the rollback removes only this file's row; #676's list stays" || bad "$order: rollback with the payment stop: $(err "$V" "$R")"
-  "${P[@]}" -d postgres -c "drop database if exists \"$V\" with (force)" > /dev/null
+  zella_own_db_drop "$ZPG_HOST" "$ZPG_PORT" "$V" || bad "drop of this run's $V"
 done
 
 # what was there before stays after the rollback (CodeAnt P2 on #727; DB-4, NN-10): a payment stop list that already
@@ -276,7 +276,7 @@ V="${DB}_pre"; fresh "$V" && {
     && [ "$(q "$V" "select count(*) || ':' || string_agg(table_name || ':' || guarded || ':' || why, ',') from public.payment_stop_tables")" = "$brow" ] \
     && ok "a payment stop list and its matching row that were there before survive the file and its rollback (twice), exactly" \
     || bad "pre-existing list and row: rollback [$(err "$V" "$R")] rows [$(q "$V" "select count(*) from public.payment_stop_tables")] (was ${brow%%:*})"
-  "${P[@]}" -d postgres -c "drop database if exists \"$V\" with (force)" > /dev/null
+  zella_own_db_drop "$ZPG_HOST" "$ZPG_PORT" "$V" || bad "drop of this run's $V"
 }
 
 # the file on zella_prepare_sms's two other accepted versions (the backend specialist on #727, QA-3), each built in the
@@ -300,7 +300,7 @@ for st in "contact window|cw|$MSO|b2189a1192db5b1148e99993408e9c6f|57a87a76d5518
     [ "$(err "$V" "$R")" = "" ] && [ "$(q "$V" "$PSQ")" = "$from" ] && [ "$(fp "$V")" = "$b" ] \
       && ok "$label: the rollback restores its zella_prepare_sms ($from) and the structure exactly" || bad "$label: rollback: $(err "$V" "$R") $(q "$V" "$PSQ")"
   fi
-  "${P[@]}" -d postgres -c "drop database if exists \"$V\" with (force)" > /dev/null
+  zella_own_db_drop "$ZPG_HOST" "$ZPG_PORT" "$V" || bad "drop of this run's $V"
 done
 
 echo "$passes passed, $fails failed"; [ "$fails" = 0 ]

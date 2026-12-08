@@ -32,23 +32,13 @@ P=(psql -X -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1)
 F="$REPO/sql/zella_callback_call_tenant_fk.sql"; RB="$REPO/sql/rollback/zella_callback_call_tenant_fk_rollback.sql"
 T="$REPO/tests/security/callback_call_link_test.sql"
 passes=0; fails=0; ok() { echo "PASS $*"; passes=$((passes + 1)); }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }
-# every database this run makes is recorded by its OID once it exists, and only that very database is dropped (the
-# MADE/dropmade pattern of tests/security/run.sh): a name that already exists is refused, never dropped or rebuilt
-# (build_live.sh drops its target first). Each name is taken with create database, which fails when it exists
-declare -A MADE=()
+# every database this run makes is recorded by its OID in this run's own list (tests/lib/isolated_guard.sh, #288): a name
+# that already exists is refused, never dropped or rebuilt; one is dropped only while it is the very database this run
+# recorded (zella_own_db_drop), and whatever is left is dropped at exit by the handler zella_install_cleanup_trap
+# installs (build_live.sh records each build in the list itself). Two runs at once with the same ZTEST_DB are not
+# supported (the default is run-unique)
+zella_install_cleanup_trap
 dboid() { "${P[@]}" -d postgres -c "select oid from pg_database where datname = '$1'"; }
-mark() { local o; o=$(dboid "$1") || { echo "FAIL $1: its OID could not be read; if this run made it, drop it by this exact name"; exit 1; }
-  if [ -n "$o" ]; then MADE[$1]=$o; else unset "MADE[$1]"; fi; }
-claim() { zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$1" || exit 1
-  [ -z "$(dboid "$1")" ] && "${P[@]}" -d postgres -c "create database \"$1\" ${2:+template \"$2\"}" > /dev/null 2>&1 \
-    || { echo "REFUSED: $1 already exists (or could not be made); this suite uses only databases it creates: set ZTEST_DB to a new name" >&2; exit 1; }
-  mark "$1"; }
-dropmade() { local o rec=${MADE[$1]:-}; unset "MADE[$1]"; [[ "$rec" =~ ^[0-9]+$ ]] || return 0
-  o=$(dboid "$1") || { echo "FAIL cleanup: $1 could not be checked; drop it by this exact name if it is this run's"; return 1; }
-  [ "$o" = "$rec" ] || return 0   # gone, or another database of that name since: never dropped
-  "${P[@]}" -d postgres -c "drop database if exists \"$1\" with (force)" > /dev/null 2>&1 && [ -z "$(dboid "$1")" ] \
-    || { echo "FAIL cleanup: $1 could not be dropped; drop it by this exact name"; return 1; }; }
-trap 'rc=$?; for d in "${!MADE[@]}"; do dropmade "$d" || rc=1; done; exit $rc' EXIT
 # every name this run will make, checked before anything is built: a name too long or one that already exists stops
 # the suite here, never halfway
 for n in "$DB" "${DB}_c" "${DB}_v1" "${DB}_v2" "${DB}_v3"; do
@@ -62,8 +52,10 @@ q() { "${P[@]}" -d "$DB" -c "set client_min_messages = warning" -c "$1" 2>&1 | t
 fp() { "${P[@]}" -d "$DB" -f "$REPO/sql/live/fingerprint.sql" | md5sum; }
 s() { echo "$REPO/sql/$1.sql"; }
 chain() { for f in "$@"; do e=$(err "$(s "$f")"); [ -z "$e" ] || { echo "$f:$e"; return; }; done; }
-fresh() { claim "$1"; DB=$1
-  "$REPO/tests/lib/build_live.sh" "$DB" --until zella_message_caller_match > /dev/null; local rc=$?; mark "$DB"; [ $rc = 0 ] || { bad "build $1"; finish; }; }
+# a build: the name is checked absent first (zella_own_db_absent); build_live.sh makes it and records it in this run's
+# list, whether the build worked or not, and refuses a name that is not this run's, never dropping it (#288)
+fresh() { zella_own_db_absent "$ZPG_HOST" "$ZPG_PORT" "$1" || exit 1; DB=$1
+  "$REPO/tests/lib/build_live.sh" "$DB" --until zella_message_caller_match > /dev/null; local rc=$?; [ $rc = 0 ] || { bad "build $1"; finish; }; }
 CC="select left(md5(pg_get_functiondef('public.zella_create_callback(uuid,text,text,text,text,timestamp with time zone,uuid,uuid,uuid,text,text)'::regprocedure)), 8)"
 link() { "${P[@]}" -d "$DB" -f "$T" > /dev/null 2>&1 && echo pass || echo fail; }
 proof() { "${P[@]}" -d "$DB" -f "$REPO/tests/tenant_isolation/proof_test.sql" 2>&1 | grep -E '^(PASS|KNOWN FAIL) F-' | sed -E 's/^(PASS|KNOWN FAIL) (F-[0-9]+):.*/\1 \2/'; }
@@ -81,11 +73,11 @@ P1=$(proof)
 diff <(echo "$P0" | grep -v ' F-01$') <(echo "$P1" | grep -v ' F-01$') > /dev/null && [ "$(echo "$P0" | grep ' F-01$')" = "KNOWN FAIL F-01" ] && [ "$(echo "$P1" | grep ' F-01$')" = "PASS F-01" ] \
   && [ "$(echo "$P1" | wc -l)" -ge 19 ] && ok "tenant isolation proof: F-01 goes from KNOWN FAIL to PASS, the other $(( $(echo "$P1" | wc -l) - 1 )) results exactly as before" \
   || bad "tenant isolation proof: before [$(echo $P0)] after [$(echo $P1)]"
-C=${MAIN}_c; claim "$C" "$MAIN"; DB=$C
+C=${MAIN}_c; { zella_own_db_copy "$ZPG_HOST" "$ZPG_PORT" "$C" "$MAIN" || exit 1; }; DB=$C
 [ -z "$(err "$(s zella_callback_scheduling_edit)")" ] || bad "callback scheduling edit on the copy"
 out=$("${P[@]}" -d "$DB" -f "$REPO/tests/callback_customer/behavior.sql" 2>&1)
 echo "$out" | grep -qx 'ALL PASSED' && ok "#725's callback key holds: tests/callback_customer/behavior.sql ALL PASSED ($(echo "$out" | grep -c '^PASS ') checks)" || bad "#725 behavior: $(echo "$out" | grep -m1 -E 'FAILED|ERROR')"
-DB=$MAIN; dropmade "$C" || bad "cleanup of $C"
+DB=$MAIN; zella_own_db_drop "$ZPG_HOST" "$ZPG_PORT" "$C" || bad "cleanup of $C"
 [ -z "$(rb)" ] && [ "$(fp)" = "$B" ] && [ "$(q "$CC")" = da0bf254 ] && ok "the rollback restores the structure exactly" || bad "rollback: $(rb)"
 [ -z "$(rb)" ] && [ "$(fp)" = "$B" ] && ok "the rollback runs twice" || bad "second rollback"
 [ -z "$(err "$F")" ] && [ "$(fp)" = "$A" ] && ok "applies again after the rollback, same state" || bad "re-apply"
@@ -132,6 +124,6 @@ for st in "contact window with #725|3a3e563f|$MSO zella_contact_window zella_mes
   W=$(fp)
   [ -z "$(err "$F")" ] && [ "$(q "$CC")" = "$md" ] && [ "$(link)" = pass ] && ok "$label ($md): applies, the function unchanged, F-01's proof passes" || bad "$label: apply $(err "$F") $(q "$CC") proof $(link)"
   [ -z "$(rb)" ] && [ "$(fp)" = "$W" ] && ok "$label: the rollback restores the structure exactly" || bad "$label: rollback $(rb)"
-  dropmade "$V" || bad "cleanup of $V"
+  zella_own_db_drop "$ZPG_HOST" "$ZPG_PORT" "$V" || bad "cleanup of $V"
 done
 finish
