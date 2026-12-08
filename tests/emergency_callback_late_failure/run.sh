@@ -13,10 +13,15 @@
 #     with a matching stored md5) with ROLLBACK_DRIFT; each changes nothing;
 #   - the rollback, twice, restores the state before exactly; the file and its rollback refuse a changed function;
 #     the file applies again; running zella_voice_assistant.sql again changes nothing (its marker stays).
+#   - production's order (#678, #725, the live switches chain, contact window 3a3e563f, #235 8786da22, #278 7b6c8558):
+#     the file gives 0c55bd05/685c9b8c, its cases and #278's pass, and the rollback gives 7b6c8558 back exactly. NOT RUN
+#     (never passed) until #731 merges, since main's contact window file refuses production's zella_create_callback;
+#     ZCONTACT_WINDOW_FILE runs it with #731's file.
 # Test databases (handoff rule 8): run-unique names by default (ZTEST_DB, plus _w and _c; the template ZPG_TEMPLATE).
 # Each name is claimed for the whole run with a session advisory lock (a second run with the same name refuses at
 # once), every database this run makes is recorded by its OID right after it is made, and only those are dropped; a
-# name that already exists is refused; a template passed in that already existed is used, never dropped.
+# name that already exists is refused; a template passed in that already existed is used, never dropped. A lookup that
+# fails refuses the run (never read as "doesn't exist"), and a template this run made must be recorded (#740).
 set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"; REPO="$(cd "$HERE/../.." && pwd)"
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}
@@ -29,7 +34,11 @@ done
 for n in "$DB" "${DB}_w" "${DB}_c" "$ZPG_TEMPLATE"; do zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$n" || exit 1; done
 P=(psql -X -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1)
 passes=0; fails=0; ok() { echo "PASS $*"; passes=$((passes + 1)); }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }
+# $1 a name: its OID, or nothing when there is no such database; fails when the lookup itself failed (#740: an empty
+# answer from a failed lookup is never read as "doesn't exist")
 dboid() { "${P[@]}" -d postgres -c "select oid from pg_database where datname = '$1'"; }
+absent() { local o; o=$(dboid "$1") || { echo "REFUSED: could not check whether database $1 exists; nothing was dropped or made" >&2; exit 1; }
+  [ -z "$o" ]; }
 
 # the names are claimed before they are checked, for the whole run: a session advisory lock per name, in one psql
 # session kept open beside this run (it ends, and the locks with it, when the run does)
@@ -39,13 +48,15 @@ zlock() { echo "select pg_try_advisory_lock(hashtextextended('zella_test_db:' ||
   local got=""; read -r -t 10 got <&"${ZLK[0]}"; [ "$got" = t ]; }
 for n in "$DB" "${DB}_w" "${DB}_c"; do
   zlock "$n" || { echo "REFUSED: another run is using the name $n (set ZTEST_DB to a new name)" >&2; exit 1; }
-  [ -z "$(dboid "$n")" ] || { echo "REFUSED: $n already exists; this suite uses only databases it makes (set ZTEST_DB to a new name)" >&2; exit 1; }
+  absent "$n" || { echo "REFUSED: $n already exists; this suite uses only databases it makes (set ZTEST_DB to a new name)" >&2; exit 1; }
 done
 TPL_NEW=0
-if [ -z "$(dboid "$ZPG_TEMPLATE")" ]; then
+if absent "$ZPG_TEMPLATE"; then
   zlock "$ZPG_TEMPLATE" || { echo "REFUSED: another run is making the template $ZPG_TEMPLATE (set ZPG_TEMPLATE to a new name)" >&2; exit 1; }
-  [ -z "$(dboid "$ZPG_TEMPLATE")" ] && TPL_NEW=1
+  absent "$ZPG_TEMPLATE" && TPL_NEW=1
 fi
+# the names this run holds: tests/lib/build_live.sh (#740) refuses a name another run has claimed, never these
+export ZELLA_NAME_CLAIMED="$DB ${DB}_w ${DB}_c$([ "$TPL_NEW" = 1 ] && echo " $ZPG_TEMPLATE")"
 declare -A MADE=()
 mark() { local o; o=$(dboid "$1") || { echo "FAIL $1: its OID could not be read; if this run made it, drop it by this exact name"; exit 1; }
   if [ -n "$o" ]; then MADE[$1]=$o; else unset "MADE[$1]"; fi; }
@@ -76,7 +87,9 @@ b64() { q "select translate(encode(convert_to(pg_get_functiondef('$1'::regproced
 fresh() { local rc; "${P[@]}" -d postgres -c "create database \"$1\"" > /dev/null 2>&1 \
     || { echo "REFUSED: $1 could not be made (it may exist now); this suite uses only databases it creates" >&2; exit 1; }
   mark "$1"; DB=$1; "$REPO/tests/lib/build_live.sh" "$DB" --until zella_message_caller_match > /dev/null; rc=$?
-  mark "$DB"; [ "$TPL_NEW" = 1 ] && mark "$ZPG_TEMPLATE"; [ $rc = 0 ] || { bad "build $1"; finish; }; }
+  mark "$DB"; [ "$TPL_NEW" = 1 ] && mark "$ZPG_TEMPLATE"; [ $rc = 0 ] || { bad "build $1"; finish; }
+  # a template this run made must be recorded, or a passing run would leave it behind (#740)
+  [ "$TPL_NEW" = 0 ] || [ -n "${MADE[$ZPG_TEMPLATE]:-}" ] || { bad "the template $ZPG_TEMPLATE was made but not recorded; drop it by this exact name"; finish; }; }
 CW="zella_admin_access_safety zella_live_switches zella_customer_timezone zella_reminder_times zella_usage_month zella_contact_window"
 UNDER="zella_message_caller_match zella_callback_customer zella_tool_policy_shared zella_one_callback_per_transfer"
 
@@ -162,4 +175,23 @@ q "do \$\$ begin execute replace(pg_get_functiondef('$T'::regprocedure), 'begin 
 [ "$(q "select pg_get_functiondef('$T'::regprocedure) like '%zella_transfer_connected_closes_callback%'")" = t ] \
   && "${P[@]}" -d "$DB" -f "$REPO/sql/zella_voice_assistant.sql" > /dev/null 2>&1 && [ "$(md)" = 0c55bd05/8e96878a ] \
   && ok "the voice assistant marker stays; running zella_voice_assistant.sql again changes nothing" || bad "voice assistant re-run: $(md)"
+
+# production's order (docs/admin/deploy-order.txt; review of #292): production now (#678, #725), the live switches
+# chain, contact window (3a3e563f), #235 (8786da22), #278 (7b6c8558), this file (0c55bd05/685c9b8c). Main's
+# sql/zella_contact_window.sql does not accept production's zella_create_callback until #731 merges; until then this path
+# is reported NOT RUN, never passed. ZCONTACT_WINDOW_FILE runs it with another contact window file (#731's) before that.
+CWF=${ZCONTACT_WINDOW_FILE:-$REPO/sql/zella_contact_window.sql}
+dropmade "$MAIN" || bad "cleanup of $MAIN"; fresh "${MAIN}_w"
+r=$(chain zella_message_caller_match zella_callback_customer ${CW% zella_contact_window})
+[ -z "$r" ] || { bad "production order, before contact window: $r"; finish; }
+e=$(err "$CWF")
+if [ "$e" = VERSION_MISMATCH ] && [ -z "${ZCONTACT_WINDOW_FILE:-}" ]; then
+  echo "NOT RUN production order: main's sql/zella_contact_window.sql does not accept production's zella_create_callback yet (#731); set ZCONTACT_WINDOW_FILE to #731's file, or rerun once it merges"
+elif [ -n "$e" ] || [ "$(md)" != d806852d/3a3e563f ]; then bad "production order: contact window: [$e] $(md)"
+else
+  r=$(chain zella_tool_policy_shared); m1=$(md); r2=$(chain zella_one_callback_per_transfer); m2=$(md); W=$(fp)
+  [ -z "$r$r2" ] && [ "$m1/$m2" = d806852d/8786da22/d806852d/7b6c8558 ] && ok "production order: contact window 3a3e563f, #235 8786da22, #278 7b6c8558"     || { bad "production order: [$r] [$r2] $m1 $m2"; finish; }
+  [ -z "$(err "$F")" ] && [ "$(md)" = 0c55bd05/685c9b8c ] && [ "$(beh "$HERE/test.sql")" = "13 passed, 0 failed, exit 0" ]     && [ "$(beh "$REPO/tests/one_callback_per_transfer/test.sql")" = "18 passed, 0 failed, exit 0" ]     && ok "production order: this file gives 0c55bd05/685c9b8c; its cases (13) and #278's (18) pass" || bad "production order apply: $(err "$F") $(md) $(beh "$HERE/test.sql")"
+  [ -z "$(err "$RB")" ] && [ "$(md)" = d806852d/7b6c8558 ] && [ "$(fp)" = "$W" ] && ok "production order: the rollback gives d806852d/7b6c8558 back exactly" || bad "production order rollback: $(err "$RB") $(md)"
+fi
 finish

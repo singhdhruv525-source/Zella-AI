@@ -31,6 +31,9 @@
 -- sql/zella_callback_customer.sql (on production since 7 Dec 2026) under both; docs/admin/deploy-order.txt lists this
 -- file right after #278's, and no later pending file changes either function. Runs at read
 -- committed only, under the schema change lock (docs/admin/DEPLOY_ORDER.md, "One schema change at a time").
+-- LOCKS: as #278's writer; the merge takes the call's open callback with FOR UPDATE. In the rare case that staff relink
+-- that exact callback at the same instant, the zella_callback_combine trigger (#725) can take the same rows in the other
+-- order; Postgres then detects the deadlock and cancels one side, which changes nothing and can be retried.
 -- SAFE TO RUN TWICE (DB-2). WHO CAN DO WHAT AFTER: unchanged; both functions keep their owner and grants (server only).
 -- VERIFY: the two md5s in the constants below (select md5(pg_get_functiondef('public.zella_calls_to_callbacks()'::regprocedure)); ...).
 -- TESTS: tests/emergency_callback_late_failure/run.sh (isolated local test database only).
