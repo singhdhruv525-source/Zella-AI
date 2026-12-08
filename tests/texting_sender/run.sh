@@ -28,13 +28,34 @@
 set -uo pipefail
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}
-DB=${DB:-zella_fixb}
+# the database: a run-unique name by default (it used to be zella_fixb, a name other work uses). One that already exists
+# is refused, never rebuilt (build_live.sh drops its target first); each build takes the name with create database and
+# records its OID, and only that very database is dropped, at each rebuild and on exit (the MADE/dropmade pattern of
+# tests/security/run.sh; as CodeAnt found on #732)
+DB=${DB:-ztsrun_$$}
+. "$REPO/tests/lib/isolated_guard.sh"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB" || exit 1
 P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1 -d "$DB")
+PD=(psql -X -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1 -d postgres)
+dboid() { "${PD[@]}" -c "select oid from pg_database where datname = '$DB'"; }
+MADE=""
+dropmade() { local o rec=$MADE; [[ "$rec" =~ ^[0-9]+$ ]] || { MADE=""; return 0; }
+  o=$(dboid) || { echo "FAIL cleanup: $DB could not be checked; drop it by this exact name if it is this run's"; return 1; }
+  [ "$o" = "$rec" ] || { MADE=""; return 0; }   # gone, or another database of that name since: never dropped
+  "${PD[@]}" -c "drop database if exists \"$DB\" with (force)" > /dev/null 2>&1 && [ -z "$(dboid)" ] \
+    || { echo "FAIL cleanup: $DB could not be dropped; drop it by this exact name"; return 1; }
+  MADE=""; }   # the record goes only once the database is gone, so a failed drop is tried again
+trap 'rc=$?; dropmade || rc=1; exit $rc' EXIT
+[ -z "$(dboid)" ] || { echo "REFUSED: $DB already exists; this suite uses only a database it creates: set DB to a new name" >&2; exit 1; }
 # production, then the messaging safety order under the sender file: live switches, then contact window (each with what it needs),
 # then the shared number STOP rule that zella_texting_inbound.sql calls
 CHAIN=(zella_customer_timezone zella_reminder_times zella_usage_month zella_admin_access_safety zella_live_switches zella_contact_window zella_shared_number_stop)
 build() {
-  "$REPO/tests/lib/build_live.sh" "$DB" || exit 1
+  dropmade || exit 1
+  [ -z "$(dboid)" ] && "${PD[@]}" -c "create database \"$DB\"" > /dev/null 2>&1 \
+    || { echo "REFUSED: $DB already exists (or could not be made); this suite uses only a database it creates" >&2; exit 1; }
+  MADE=$(dboid); "$REPO/tests/lib/build_live.sh" "$DB"; local rc=$?
+  MADE=$(dboid) || { echo "FAIL $DB: its OID could not be read; drop it by this exact name"; exit 1; }
+  [ $rc = 0 ] || exit 1
   "${P[@]}" -f "$REPO/sql/zella_texting_registration.sql" > /dev/null 2>&1 || { echo "build: zella_texting_registration failed"; exit 1; }
   [ "${1:-}" = production ] && return 0
   for m in "${CHAIN[@]}"; do "${P[@]}" -f "$REPO/sql/$m.sql" > /dev/null 2>&1 || { echo "build: $m failed"; exit 1; }; done
@@ -133,12 +154,14 @@ q "update public.business_phone_numbers set status = 'active' where business_id 
 [ "$(q "select count(*) from pg_proc where pronamespace = 'public'::regnamespace and proname = 'zella_prepare_sms' and pg_get_functiondef(oid) like '%sms_from_number%'")" = 0 ] && ok "the shared number is no longer read anywhere in prepare" || bad "prepare still reads sms_from_number"
 
 task() { q "insert into public.followup_tasks (business_id, customer_id, kind, channel, due_at, status, attempts, max_attempts, claimed_at) values ('$1', '$2', 'no_show_follow_up', 'sms', now(), 'in_progress', 1, 3, now()) returning id" | head -1; }
-logq() { q "select public.zella_log_outbound_sms('$1', null, '$2', '$3', 'Hi', '$4', '$5', '$6'::jsonb)"; }
-TB=$(task "$B" "$CB"); r=$(logq "$B" '+15555550111' "$SHARED" "task:$TB" queued "{\"task_id\": \"$TB\"}")
+# log a text for business $1 to $2 from $3, key $4, status $5, meta $6, to customer $7 (none when empty): a worker sends
+# its item's customer, which the range guard's finish checks against the item (tenant hardening, review of #736)
+logq() { local c=null; [ -n "${7:-}" ] && c="'$7'"; q "select public.zella_log_outbound_sms('$1', $c, '$2', '$3', 'Hi', '$4', '$5', '$6'::jsonb)"; }
+TB=$(task "$B" "$CB"); r=$(logq "$B" '+15555550111' "$SHARED" "task:$TB" queued "{\"task_id\": \"$TB\"}" "$CB")
 [ "$(j "->> 'status'")" = blocked ] && [ "$(j "->> 'duplicate'")" = true ] && [ "$(j "->> 'reason'")" = texting_registration_not_approved ] \
   && [ "$(q "select status || ',' || outcome from public.followup_tasks where id = '$TB'")" = "skipped,texting_registration_not_approved" ] \
   && [ "$(q "select count(*) from public.sms_messages where business_id = '$B'")" = 0 ] && ok "dispatch boundary: an unregistered business's live text is not logged or sent; its task is skipped with the reason" || bad "boundary B: $r"
-TA=$(task "$A" "$CA"); r=$(logq "$A" '+15555550110' "$SHARED" "task:$TA" queued "{\"task_id\": \"$TA\"}")
+TA=$(task "$A" "$CA"); r=$(logq "$A" '+15555550110' "$SHARED" "task:$TA" queued "{\"task_id\": \"$TA\"}" "$CA")
 [ "$(j "->> 'reason'")" = sender_not_business_number ] && [ "$(q "select status from public.followup_tasks where id = '$TA'")" = skipped ] && ok "dispatch boundary: a live text from the shared number is refused even for a registered business" || bad "boundary A shared: $r"
 TA=$(task "$A" "$CA"); r=$(logq "$A" '+15555550110' '+15555550101' "task:$TA" queued "{\"task_id\": \"$TA\"}")
 [ "$(j "->> 'status'")" = queued ] && [ "$(j "->> 'duplicate'")" = false ] && [ "$(q "select from_number from public.sms_messages where id = '$(j "->> 'id'")'")" = "+15555550101" ] && ok "a live text from the business's own number is logged to go" || bad "A ok: $r"
@@ -165,7 +188,7 @@ q "update public.texting_registrations set status = 'approved', approved_at = no
 q "update public.followup_tasks set status = 'done' where status = 'in_progress'" > /dev/null
 for i in $(seq -w 1 20); do r=$(logq "$A" "+155577700$i" '+15555550101' "burst:test-$i" queued '{}'); [ "$(j "->> 'status'")" = queued ] || bad "burst text $i: $r"; done
 CR=$(cust "$A" '+15557770099'); TR=$(task "$A" "$CR")
-r=$(logq "$A" '+15557770099' '+15555550101' "task:$TR" queued "{\"task_id\": \"$TR\"}")
+r=$(logq "$A" '+15557770099' '+15555550101' "task:$TR" queued "{\"task_id\": \"$TR\"}" "$CR")
 [ "$(j "->> 'status'")" = held ] && [ "$(j "->> 'duplicate'")" = true ] && [ "$(j "->> 'reason'")" = texting_range_paused ] \
   && [ "$(q "select status || ',' || outcome || ',' || attempts || ',' || (due_at > now() + interval '14 minutes') from public.followup_tasks where id = '$TR'")" = "pending,held: texting_range_paused,0,true" ] \
   && ok "20 texts to one range go; the 21st is held: its task back to pending in 15 minutes, its attempt given back, the reason kept" || bad "21st: $r $(q "select status, outcome, attempts from public.followup_tasks where id = '$TR'")"
@@ -184,7 +207,7 @@ as $OWN "select public.zella_admin_lift_sms_range_hold('$HID', 'Checked: a real 
   && [ "$(q "select status from public.platform_alerts where kind = 'sms_range_paused' and dedupe_key = '+1555777'")" = resolved ] && ok "a person lifts it: recorded, audited, the alert resolved" || bad "lift"
 out=$(as $OWN "select public.zella_admin_lift_sms_range_hold('$HID', 'again')"); [[ "$out" == *NOT_HELD* ]] && ok "a lifted hold can't be lifted again" || bad "relift: $out"
 q "update public.followup_tasks set status = 'in_progress', due_at = now() where id = '$TR'" > /dev/null
-r=$(logq "$A" '+15557770099' '+15555550101' "task:$TR" queued "{\"task_id\": \"$TR\"}"); [ "$(j "->> 'status'")" = queued ] && ok "after the lift the held text goes (only texts after the lift count)" || bad "after lift: $r"
+r=$(logq "$A" '+15557770099' '+15555550101' "task:$TR" queued "{\"task_id\": \"$TR\"}" "$CR"); [ "$(j "->> 'status'")" = queued ] && ok "after the lift the held text goes (only texts after the lift count)" || bad "after lift: $r"
 out=$(as $OWN "select public.zella_sms_range_check('+15557770001')"); [[ "$out" == *"permission denied"* ]] && ok "the range check is server only" || bad "check grant: $out"
 for i in $(seq -w 2 20); do r=$(logq "$A" "+155577701$i" '+15555550101' "postlift:test-$i" queued '{}'); [ "$(j "->> 'status'")" = queued ] || bad "post-lift text $i: $r"; done
 r=$(logq "$A" '+15557770150' '+15555550101' "postlift:test-21" queued '{}')
@@ -228,8 +251,12 @@ out=$("${P[@]}" -c "select public.zella_receive_inbound_sms('abc', '+15555550110
 
 # ---- grants and row security ----
 pq=0; srv=$(q "select string_agg(p.proname, ',' order by p.proname) from pg_proc p where p.pronamespace = 'public'::regnamespace
-          and p.proname in ('zella_text_sender', 'zella_text_item_finish', 'zella_prepare_sms', 'zella_log_outbound_sms', 'zella_sms_range', 'zella_sms_range_check', 'zella_receive_inbound_sms')
+          and p.proname in ('zella_text_sender', 'zella_prepare_sms', 'zella_log_outbound_sms', 'zella_sms_range', 'zella_sms_range_check', 'zella_receive_inbound_sms')
           and (has_function_privilege('authenticated', p.oid, 'execute') or has_function_privilege('anon', p.oid, 'execute') or not has_function_privilege('service_role', p.oid, 'execute'))") || pq=1
+# zella_text_item_finish: only the log calls it; the range guard takes it from the service role too (owner ruling on #736)
+fin=$(q "select has_function_privilege('authenticated', p, 'execute') or has_function_privilege('anon', p, 'execute') or has_function_privilege('service_role', p, 'execute')
+          from (select 'public.zella_text_item_finish(uuid,jsonb,boolean,text)'::regprocedure p) x") || pq=1
+[ "$fin" = f ] || srv="$srv zella_text_item_finish($fin)"
 adm=$(q "select string_agg(p.proname, ',') from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname in ('zella_admin_texting_registrations', 'zella_admin_set_texting_registration', 'zella_admin_sms_range_holds', 'zella_admin_lift_sms_range_hold')
           and (has_function_privilege('anon', p.oid, 'execute') or not has_function_privilege('authenticated', p.oid, 'execute'))") || pq=1
 rls=$(q "select string_agg(relname || ':' || relrowsecurity, ',' order by relname) from pg_class where oid in ('public.texting_registrations'::regclass, 'public.sms_range_counters'::regclass, 'public.sms_range_holds'::regclass)")

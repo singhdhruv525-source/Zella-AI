@@ -17,6 +17,13 @@ trap '"${P[@]}" -d postgres -c "drop database if exists $DB" > /dev/null 2>&1' E
 "${P[@]}" -d "$DB" -f "$REPO/sql/zella_admin_mfa_enrollment.sql"
 "${P[@]}" -d "$DB" -f "$REPO/sql/zella_admin_mfa_enrollment.sql"
 "${P[@]}" -d "$DB" -f "$HERE/guard_test.sql"
+# undoing this security rule needs a Zella Voice owner's approval (owner decision D-119, sql/zella_rollback_approvals.sql;
+# tested in tests/rollback_approvals/run.sh): an owner and one approval before each rollback that runs
+"${P[@]}" -d "$DB" -f "$REPO/sql/zella_rollback_approvals.sql" > /dev/null
+"${P[@]}" -d "$DB" -c "insert into auth.users (id, email, invited_at) values ('c1190000-0000-0000-0000-0000000000f1', 'mfa-owner@example.com', now());
+  insert into public.platform_admins (user_id, role) values ('c1190000-0000-0000-0000-0000000000f1', 'zella_owner')" > /dev/null
+approve() { "${P[@]}" -d "$DB" -c "select public.zella_rollback_approve('c1190000-0000-0000-0000-0000000000f1', 'zella_admin_mfa_enrollment', 'Test rollback')" > /dev/null; }
+approve
 "${P[@]}" -d "$DB" -f "$REPO/sql/rollback/zella_admin_mfa_enrollment_rollback.sql"
 "${P[@]}" -d "$DB" -f "$REPO/sql/rollback/zella_admin_mfa_enrollment_rollback.sql"
 left=$("${P[@]}" -d "$DB" -c "select (select count(*) from pg_trigger where tgname in ('zella_admin_mfa_verify', 'zella_admin_mfa_remove'))
@@ -67,6 +74,7 @@ else
   exit 1
 fi
 rm -rf "$TS_DIR"
+approve
 "${P[@]}" -d "$DB" -f "$REPO/sql/rollback/zella_admin_mfa_enrollment_rollback.sql"
 "${P[@]}" -d "$DB" -f "$REPO/sql/zella_admin_mfa_enrollment.sql"
 echo "PASS admin MFA enrollment guard, rollback and re-apply; a changed permits table (column, forced row security, index, policy, tablespace) stops the rollback"
