@@ -779,7 +779,12 @@ most often needed:
   SHARE, so the switch can't be turned on by a direct update while the rollback runs (CodeAnt on #679). The usage
   outcomes read "Forwarded, plan inactive or minutes unavailable" and "Ended, plan inactive or minutes unavailable": the usage
   gate also sends an inactive subscription there, and the allowance can be unknown (the owner's wording, 8 Dec 2026;
-  "minutes unavailable" since CodeAnt round 5, the coordinator's decision).
+  "minutes unavailable" since CodeAnt round 5, the coordinator's decision). The outcome check is added NOT VALID in that
+  file and scanned by the next pending file, `sql/zella_payment_stop_calls_validate.sql`, one transaction of its own
+  (SHARE UPDATE EXCLUSIVE, so a call is never held up; exact rollback back to NOT VALID). Lesson (the reviewer's P1 on
+  #679, 8 Dec 2026): a step after a file's `commit;` breaks the one-transaction rule the release rehearsal enforces
+  (`sql/rollback/validate.py --migration`); a step that must run outside the file's transaction is a pending file of
+  its own, with its own deploy-order line and rollback.
 - **Callbacks: at most 2 attempts (owner, 5 Dec 2026, PL2, D-103):** every business, now (`COM-4`). Missed-call and
   new-lead callbacks offer 1 or 2 tries (web, `owner-provision-business`, the database); a 3 from an industry default or
   an older app is saved as 2; `callbacks.max_attempts` defaults to 2 and is kept at 2 or less by a trigger (also when a

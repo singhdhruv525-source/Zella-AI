@@ -1030,7 +1030,15 @@ turns the stop on.
    `sql/zella_money_dates.sql` (see the billing chain notes). No edge function deploy is needed: voice-rules already
    dials `forward_number` and plays the closed message. Forwarding and closing happen only while `payment_stop_live` is
    on; with it off (as applied), calls carry on unchanged and are only counted as a dry run. Verify: `select
-   public.zella_call_gate(<business>) ->> 'payment_stopped';` answers.
+   public.zella_call_gate(<business>) ->> 'payment_stopped';` answers. The file adds the outcome check NOT VALID and
+   never scans it (each file is one transaction, `QA-5`; the reviewer's P1 on #679).
+   Right after it, `sql/zella_payment_stop_calls_validate.sql` (same approval): the scan of that check, in a
+   transaction of its own (VALIDATE takes SHARE UPDATE EXCLUSIVE, so calls go on writing `assistant_deliveries` while
+   it runs); `VERSION_MISMATCH` unless the check is exactly step 3's; it waits 2 seconds at most (`lock_timeout`), and
+   if it stops, run it again (until then new rows are checked all the same). Verify: `select convalidated from
+   pg_constraint where conname = 'assistant_deliveries_outcome_check';` gives `t`. Rollback:
+   `sql/rollback/zella_payment_stop_calls_validate_rollback.sql` (the check back NOT VALID, same definition), before
+   step 3's rollback.
    Then `sql/zella_delivery_summary_outcomes.sql` (CodeAnt round 3 on #679; its own approval): the AI agents page's
    7 day summary (`zella_admin_agent_deliveries_summary`) also counts closed_usage, over_call_limit, forwarded_payment
    and closed_payment calls (four new columns at the end). It only counts, so it needs nothing of step 3, but it is

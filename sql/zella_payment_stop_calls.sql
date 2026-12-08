@@ -33,6 +33,7 @@
 -- zella_schema_change lock. Safe to run twice. Gives up after a 2 second wait for assistant_deliveries (lock_timeout,
 -- AI-12), changing nothing.
 -- Verify: tests/payment_stop_calls/run.sh. Rollback: sql/rollback/zella_payment_stop_calls_rollback.sql.
+-- Next: sql/zella_payment_stop_calls_validate.sql (the outcome check's scan, its own transaction; roll it back first).
 -- Needs the owner's approval before it is applied to production (NN-4); deploy nothing else with it (voice-rules
 -- already plays the closed message and dials forward_number).
 begin;
@@ -82,11 +83,12 @@ end $$;
 -- AI-12: zella_assistant_for_call inserts into assistant_deliveries on every call, and changing its check takes ACCESS
 -- EXCLUSIVE on the table. Queued behind a call's open transaction, an ALTER with no limit would hold up every later call
 -- behind it, so it waits 2 seconds at most: then the file stops with "lock timeout" and its whole transaction rolls
--- back, nothing changed (run it again when calls are quiet). The check is added NOT VALID (no scan) under that lock;
--- it is validated after the commit, in its own step at the end of this file (CodeAnt round 5 on #679): VALIDATE takes
--- only SHARE UPDATE EXCLUSIVE, which calls' inserts don't wait for, so the scan never holds up a call (the voice-rules
--- answer has a 4 second budget). Until it runs, new rows are still checked; only old rows are unscanned, and they all
--- meet this wider check. The timeout is set here, after the advisory locks above, so waiting for another schema change
+-- back, nothing changed (run it again when calls are quiet). The check is added NOT VALID (no scan) under that lock,
+-- and this file never scans it (CodeAnt round 5 on #679): the scan is the next pending file,
+-- sql/zella_payment_stop_calls_validate.sql, one transaction of its own (the reviewer's P1 on #679: each file is one
+-- transaction, sql/rollback/validate.py --migration). VALIDATE takes only SHARE UPDATE EXCLUSIVE, which calls' inserts
+-- don't wait for, so the scan never holds up a call (the voice-rules answer has a 4 second budget). Until it runs, new
+-- rows are still checked; only old rows are unscanned, and they all meet this wider check. The timeout is set here, after the advisory locks above, so waiting for another schema change
 -- is unchanged.
 set local lock_timeout = '2s';
 alter table public.assistant_deliveries drop constraint if exists assistant_deliveries_outcome_check;
@@ -304,11 +306,3 @@ begin
   end if;
 end $$;
 commit;
-
--- The outcome check's scan, after the commit and in its own transaction (CodeAnt round 5 on #679): SHARE UPDATE
--- EXCLUSIVE only, so calls go on writing assistant_deliveries while it runs. Waits 2 seconds at most for another
--- schema change or vacuum; if it stops, the check stays NOT VALID (new rows are still checked): run this line again.
--- Safe to run twice.
-set lock_timeout = '2s';
-alter table public.assistant_deliveries validate constraint assistant_deliveries_outcome_check;
-reset lock_timeout;

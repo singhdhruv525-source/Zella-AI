@@ -121,13 +121,40 @@ switch false
 M1=$(fp)
 "${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(fp)" = "$M1" ] && [ "$(q "select count(*) from public.zella_function_archive where migration = 'zella_payment_stop_calls'")" = 2 ] && ok "applies again; production's two versions archived once" || bad "twice"
 
-
-# CodeAnt round 5 on #679: the outcome check is added NOT VALID inside the file's transaction (under ACCESS EXCLUSIVE)
-# and validated only after its commit, in a step of its own (SHARE UPDATE EXCLUSIVE, which calls' inserts never wait
-# for); once applied the check is validated
-LC=$(grep -n '^commit;$' "$F" | tail -1 | cut -d: -f1); LV=$(grep -n 'validate constraint assistant_deliveries_outcome_check' "$F" | cut -d: -f1)
-[ "$(echo "$LV" | wc -l)" = 1 ] && [ -n "$LC" ] && [ -n "$LV" ] && [ "$LV" -gt "$LC" ] && [ "$(q "select convalidated from pg_constraint where conname = 'assistant_deliveries_outcome_check'")" = t ] \
-  && ok "the check's scan runs after the commit, on its own, and the check ends validated" || bad "validate step: commit line $LC, validate line(s) $LV"
+# Reviewer's P1 on #679 (16031281): the release rehearsal applies each pending file as one transaction
+# (sql/rollback/validate.py --migration), so the outcome check's scan is a pending file of its own,
+# sql/zella_payment_stop_calls_validate.sql, listed right after this one in docs/admin/deploy-order.txt. This file
+# adds the check NOT VALID in its one transaction (ACCESS EXCLUSIVE, 2 seconds at most); the validate file scans it in
+# its own (SHARE UPDATE EXCLUSIVE, which a call's insert never waits for), version-guarded, with an exact rollback
+VF="$REPO/sql/zella_payment_stop_calls_validate.sql"; VRB="$REPO/sql/rollback/zella_payment_stop_calls_validate_rollback.sql"
+VSHAPE=""
+for x in "--migration $F" "--migration $VF" "--lock $F" "--lock $VF" "$RB" "$VRB" "--lock $RB" "--lock $VRB"; do
+  # shellcheck disable=SC2086 # the mode and the file are two words on purpose
+  python3 -I "$REPO/sql/rollback/validate.py" $x > /dev/null 2>&1 || VSHAPE="$VSHAPE [$x]"
+done
+[ -z "$VSHAPE" ] && ! grep -qi 'validate constraint' "$F" \
+  && ok "each file and each rollback is one transaction, the lock first (validate.py); this file never scans the check" || bad "shape:$VSHAPE; validate in the main file: $(grep -ci 'validate constraint' "$F")"
+NEXT=$(grep -v '^\s*#' "$REPO/docs/admin/deploy-order.txt" | awk 'NF {print $1}' | grep -A1 -x 'zella_payment_stop_calls' | tail -1)
+[ "$NEXT" = zella_payment_stop_calls_validate ] && ok "deploy order: the validate file comes right after this one" || bad "deploy order: after zella_payment_stop_calls comes '$NEXT'"
+CKF=$(CK)
+[[ "$CKF" == *" NOT VALID false" ]] && ok "after this file the check is added, NOT VALID (no scan under its lock)" || bad "after the file: $CKF"
+CKVAL="${CKF% NOT VALID false} true"
+[[ "$("${P[@]}" -c "set default_transaction_isolation = 'repeatable read'" -f "$VF" 2>&1)" == *ISOLATION_REQUIRED* ]] && [ "$(CK)" = "$CKF" ] \
+  && ok "the validate file refuses repeatable read, changing nothing" || bad "validate isolation: $(CK)"
+# a call's insert held open: the scan doesn't wait for it, and it doesn't wait for the scan
+LK_HOLD=zpc_vhold_$ZCLAIM_DB; LK_RUN=zpc_vrun_$ZCLAIM_DB; ND0=$(ND)
+lk_begin "$LK_HOLD" "insert into public.assistant_deliveries (business_id, provider_call_id, outcome) values ('$B', 'call-validate-held', 'served');"
+[ "$(lk_seen "$LK_HOLD" "l.relation = 'public.assistant_deliveries'::regclass and l.mode = 'RowExclusiveLock' and l.granted")" = t ] || bad "(set up) the held insert's lock"
+OUTV=$(lk_try "$VF"); lk_end rollback
+! grep -q ERROR <<< "$OUTV" && lk_quick "$OUTV" && [ "$(CK)" = "$CKVAL" ] && [ "$(ND)" = "$ND0" ] \
+  && ok "the validate file scans the check while a call's insert is held open, without waiting; the check ends validated" || bad "validate with a call held: $(grep -m1 ERROR <<< "$OUTV"); $(tail -1 <<< "$OUTV"); $(CK)"
+"${P[@]}" -f "$VF" > /dev/null 2>&1 && [ "$(CK)" = "$CKVAL" ] && [ "$(fp)" = "$M1" ] && ok "the validate file runs again, changing nothing" || bad "validate twice: $(CK)"
+"${P[@]}" -f "$VRB" > /dev/null 2>&1 && [ "$(CK)" = "$CKF" ] && "${P[@]}" -f "$VRB" > /dev/null 2>&1 && [ "$(CK)" = "$CKF" ] && [ "$(fp)" = "$M1" ] \
+  && ok "its rollback puts the check back NOT VALID exactly, twice, nothing else changed" || bad "validate rollback: $(CK)"
+"${P[@]}" -f "$RB" > /dev/null 2>&1 && [ "$(CK)" = "$CKP" ] || bad "(set up) the main rollback before the validate file's guards: $(CK)"
+[[ "$("${P[@]}" -f "$VF" 2>&1)" == *VERSION_MISMATCH* ]] && [ "$(CK)" = "$CKP" ] && [[ "$("${P[@]}" -f "$VRB" 2>&1)" == *ROLLBACK_DRIFT* ]] && [ "$(CK)" = "$CKP" ] \
+  && ok "without this file's check the validate file refuses (VERSION_MISMATCH) and its rollback refuses (ROLLBACK_DRIFT), changing nothing" || bad "validate guards: $(CK)"
+"${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(fp)|$(CK)|$(ARCH)" = "$M1|$CKF|2" ] || bad "(set up) the file applied again after the validate checks: $(fp) $(CK)"
 # AI-12 (CodeAnt on #679): every call inserts into assistant_deliveries, and the file's and the rollback's change of its
 # check take ACCESS EXCLUSIVE on it. With a call's insert held open, each gives up with a lock timeout within 4 seconds
 # (never queued, holding up every later call behind it), changing nothing
