@@ -224,33 +224,36 @@ checkin() { # id, kind
     values ('$1', 'c2000000-0000-0000-0000-000000000010', 'c2000000-0000-0000-0000-000000000011',
             'c2000000-0000-0000-0000-000000000012', '$2', 'sms', now());"; }
 # run-unique application names, every look limited to this run's database, and the activity snapshot cleared before
-# each look (each psql call is its own session too), so two runs at once never see each other's sessions. Synchronized
-# on the lock itself, never on timing (backend review of #285): session 1 writes its check-in, then commits only once
-# pg_locks shows session 2 waiting for a lock it can't get (the customer lock); if that is never seen within 10 seconds
-# session 1 stops with RACE_TIMEOUT and the check fails
+# each look, so two runs at once never see each other's sessions. Synchronized on the lock itself, never on timing, and
+# with no sleeps (backend review of #285): session 1 is a psql session that answers only after its check-in's insert
+# has returned, so it holds the customer lock (pg_locks shows its advisory lock granted); session 2 then writes its
+# check-in, and session 1 commits only once pg_locks shows session 2 waiting for an advisory lock it can't get (the
+# customer lock), seen within 10 seconds or RACE_TIMEOUT and the check fails.
 S1APP="zr_checkin_s1_$ZSFX"; S2APP="zr_checkin_s2_$ZSFX"; S1ERR=$(mktemp)
-{ echo "begin;"; checkin c2000000-0000-0000-0000-000000000031 feedback_request
-  echo "do \$\$ declare n integer := 0; begin
-          loop
-            perform pg_stat_clear_snapshot();
-            exit when exists (select 1 from pg_locks l join pg_stat_activity a on a.pid = l.pid
-                               where a.datname = current_database() and a.application_name = '$S2APP' and not l.granted);
-            n := n + 1; if n > 200 then raise exception 'RACE_TIMEOUT: session 2 never waited on a lock'; end if;
-            perform pg_sleep(0.05);
-          end loop; end \$\$;"
-  echo "commit;"; } | PGAPPNAME=$S1APP "${P[@]}" -f - > /dev/null 2> "$S1ERR" &
-first=$!
-# the second starts only once the first holds the lock: its insert is done and it is sleeping inside its transaction
-seen=0
-for _ in $(seq 100); do
-  [ "$("${P[@]}" -c "select pg_stat_clear_snapshot()" -c "select count(*) from pg_stat_activity where datname = current_database() and application_name = '$S1APP' and wait_event = 'PgSleep'" | tail -1)" = 1 ] && { seen=1; break; }
-  sleep 0.1
-done
-[ "$seen" = 1 ] || { echo "FAIL the first session never reached its sleep"; wait "$first" || true; exit 1; }
-checkin c2000000-0000-0000-0000-000000000032 post_appointment_follow_up | PGAPPNAME=$S2APP "${P[@]}" -f - > /dev/null
-s1rc=0; wait "$first" || s1rc=$?
+waiting() { # $1 application name, $2 granted (t/f): that run-unique session's advisory locks in that state
+  "${P[@]}" -c "select pg_stat_clear_snapshot()" -c "select count(*) from pg_locks l join pg_stat_activity a on a.pid = l.pid
+    where a.datname = current_database() and a.application_name = '$1' and l.locktype = 'advisory' and l.granted = $2" | tail -1; }
+coproc S1 { PGAPPNAME=$S1APP exec "${P[@]}" 2> "$S1ERR"; }
+S1_IN=${S1[1]}; S1_OUT=${S1[0]}; S1_PID_=$S1_PID
+{ echo "begin;"; checkin c2000000-0000-0000-0000-000000000031 feedback_request; echo "select 'inserted';"; } >&"$S1_IN"
+got=""; read -r -t 30 got <&"$S1_OUT" || true
+[ "$got" = inserted ] && [ "$(waiting "$S1APP" true)" -ge 1 ] \
+  || { echo "FAIL session 1's check-in did not hold the customer lock ('$got'): $(head -3 "$S1ERR")"; kill "$S1_PID_" 2> /dev/null || true; exit 1; }
+checkin c2000000-0000-0000-0000-000000000032 post_appointment_follow_up | PGAPPNAME=$S2APP "${P[@]}" -f - > /dev/null &
+second=$!
+echo "do \$\$ declare t timestamptz := clock_timestamp() + interval '10 seconds'; begin
+        loop
+          perform pg_stat_clear_snapshot();
+          exit when exists (select 1 from pg_locks l join pg_stat_activity a on a.pid = l.pid
+                             where a.datname = current_database() and a.application_name = '$S2APP' and l.locktype = 'advisory' and not l.granted);
+          if clock_timestamp() > t then raise exception 'RACE_TIMEOUT: session 2 never waited on the customer lock'; end if;
+        end loop; end \$\$;
+      select 'seen';" >&"$S1_IN"
+got=""; read -r -t 30 got <&"$S1_OUT" || true
+if [ "$got" = seen ]; then echo "commit; select 'committed';" >&"$S1_IN"; read -r -t 30 got <&"$S1_OUT" || true; fi
+exec {S1_IN}>&-; wait "$S1_PID_" || true; wait "$second" || true
 s1err=$(cat "$S1ERR"); rm -f "$S1ERR"
-[ "$s1rc" = 0 ] || { echo "FAIL session 1 never saw session 2 wait on the lock (pg_locks): $s1err"; exit 1; }
+[ "$got" = committed ] || { echo "FAIL session 1 never saw session 2 wait on the lock (pg_locks): $s1err"; exit 1; }
 got=$("${P[@]}" -c "select string_agg(kind || '=' || status, ',' order by id) from public.followup_tasks where business_id = 'c2000000-0000-0000-0000-000000000010'
   and kind in ('feedback_request', 'post_appointment_follow_up')")
 "${P[@]}" -c "delete from public.followup_tasks where business_id = 'c2000000-0000-0000-0000-000000000010';
