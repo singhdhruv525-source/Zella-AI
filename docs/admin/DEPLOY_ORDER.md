@@ -1419,10 +1419,14 @@ the definitions of every function it edits before (its archive keeps them too) a
    records (read only on customers; only merges whose dropped record is still archived and names that kept record;
    safe to run again). `zella_customer_resolve_merged`, `zella_customer_lock_final`,
    `zella_customer_merged_away(uuid, uuid)`, the flag carry and the consent guard follow links only from it;
-   the flag carry copies a flag the write leaves set on a merged-away record when it changed from false to true, or
-   when the kept customer has no opt-in for that flag's channel in its business recorded after the latest merge along
-   the chain (do-not-contact always), so a START after the merge is not undone by a write of another flag on the old
-   record (the reviewer on #728; option B), while a flag cleared on the kept customer with no opt-in is set again;
+   the flag carry (coordinator's ruling on #728) copies a flag on a merged-away record to the kept customer when it
+   changes from false to true, or when the write names that column and leaves it true (a re-assert; one trigger per
+   flag, `zella_merged_flag_carry_<flag>`, beside `zella_merged_flag_carry` for changes), in the same business only; a
+   write naming only another flag carries nothing, so a START after the merge stays (option B). Clearing a flag on a
+   merged-away record is refused (`CUSTOMER_MERGED`: change the kept customer), the merge's own write excepted;
+   consent recorded with the old id lands on the kept customer. The app's customer profile saves all four flags on
+   every save, so saving a merged-away record's profile with a flag set re-asserts it (carried), and unticking one is
+   refused;
    `metadata.merged_into` is informational. A consent row's `merged_at` counts only when `zella_merge_marker_time` finds a
    ledger merge of the record its `merge_of` names at exactly that time (else the opt-in counts normally); the merge
    always writes its own marker on the rows it moves.
@@ -1439,7 +1443,7 @@ the definitions of every function it edits before (its archive keeps them too) a
    c74d488c6228a44c39bf593851810f3f (production's 8edd6d1e only), `zella_receive_inbound_email`
    acfa29914d10ac61f4bda3bfb8cd5f21 (dbadd571114e05e76bb6dcb08c351f0f after `sql/zella_inbound_email_sender.sql`), `zella_customer_lock_final` 7290d8abec6de367aceed1b3822c957d,
    `zella_consent_customer_guard` e7580d52c7c7a66f38f66b41c95b36b8, `zella_customer_merge_keys` 5837095ac4d6533ee6109f57a0829762, `zella_customer_resolve_merged`
-   a07d55009ead53e616f250035b325167, `zella_merged_flag_carry` 0b11e03aacabf79d108e34906b6cf7ac; the
+   a07d55009ead53e616f250035b325167, `zella_merged_flag_carry` 71c7b7c715f08e84f3e4ca1097b9084b; the
    customer-structure lock's writers: `zella_record_email_event` abed357581539357eb13af1049829673,
    `zella_move_open_work` 33218b31fba451ff7befada5e176408a, `zella_offboard_member` 921a37106d55c769148c59a595ff0158,
    `zella_recover_orphaned_work` 8f0d13628ee63e3c3f219a87ec5abd4e, `zella_rebalance_assignments`

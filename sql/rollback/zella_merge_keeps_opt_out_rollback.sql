@@ -67,20 +67,27 @@ begin
     and md5(coalesce(pg_get_functiondef(to_regprocedure('public.zella_customer_resolve_merged(uuid,uuid)')), '')) = 'a07d55009ead53e616f250035b325167'
     and md5(coalesce(pg_get_functiondef(to_regprocedure('public.zella_customer_lock_final(uuid,uuid)')), '')) = '7290d8abec6de367aceed1b3822c957d'
     and md5(coalesce(pg_get_functiondef(to_regprocedure('public.zella_consent_customer_guard()')), '')) = 'e7580d52c7c7a66f38f66b41c95b36b8'
-    and md5(coalesce(pg_get_functiondef(to_regprocedure('public.zella_merged_flag_carry()')), '')) = '0b11e03aacabf79d108e34906b6cf7ac'
+    and md5(coalesce(pg_get_functiondef(to_regprocedure('public.zella_merged_flag_carry()')), '')) = '71c7b7c715f08e84f3e4ca1097b9084b'
     and md5(coalesce(pg_get_functiondef(to_regprocedure('public.zella_customer_merged_away(uuid,uuid)')), '')) = 'cd2e1ae360c894ea05cfb028b933e76a'
     and md5(coalesce(pg_get_functiondef(to_regprocedure('public.zella_customer_merge_keys()')), '')) = '5837095ac4d6533ee6109f57a0829762'
     and exists (select 1 from pg_trigger where tgrelid = 'public.customers'::regclass and tgname = 'zella_customer_merge_keys' and tgenabled = 'O'
                   and pg_get_triggerdef(oid) = 'CREATE TRIGGER zella_customer_merge_keys BEFORE INSERT OR UPDATE ON public.customers FOR EACH ROW EXECUTE FUNCTION zella_customer_merge_keys()')
     and exists (select 1 from pg_trigger where tgrelid = 'public.contact_consents'::regclass and tgname = 'zella_consent_customer_guard' and tgenabled = 'O'
                   and pg_get_triggerdef(oid) = 'CREATE TRIGGER zella_consent_customer_guard BEFORE INSERT OR UPDATE OF customer_id ON public.contact_consents FOR EACH ROW EXECUTE FUNCTION zella_consent_customer_guard()')
-    and exists (select 1 from pg_trigger where tgrelid = 'public.customers'::regclass and tgname = 'zella_merged_flag_carry' and tgenabled = 'O'
-                  and pg_get_triggerdef(oid) = 'CREATE TRIGGER zella_merged_flag_carry AFTER UPDATE OF do_not_contact, do_not_sms, do_not_call, do_not_email ON public.customers FOR EACH ROW EXECUTE FUNCTION zella_merged_flag_carry()');
+    -- the flag carry's five triggers, exactly, and no other under that name
+    and (select count(*) from pg_trigger where tgrelid = 'public.customers'::regclass and tgname like 'zella\_merged\_flag\_carry%') = 5
+    and (select count(*) from pg_trigger where tgrelid = 'public.customers'::regclass and tgname like 'zella\_merged\_flag\_carry%' and tgenabled = 'O'
+           and pg_get_triggerdef(oid) = any (array[
+                    'CREATE TRIGGER zella_merged_flag_carry AFTER UPDATE ON public.customers FOR EACH ROW WHEN (((old.do_not_contact IS DISTINCT FROM new.do_not_contact) OR (old.do_not_sms IS DISTINCT FROM new.do_not_sms) OR (old.do_not_call IS DISTINCT FROM new.do_not_call) OR (old.do_not_email IS DISTINCT FROM new.do_not_email))) EXECUTE FUNCTION zella_merged_flag_carry(''changed'')',
+                    'CREATE TRIGGER zella_merged_flag_carry_do_not_call AFTER UPDATE OF do_not_call ON public.customers FOR EACH ROW WHEN ((old.do_not_call AND new.do_not_call)) EXECUTE FUNCTION zella_merged_flag_carry(''do_not_call'')',
+                    'CREATE TRIGGER zella_merged_flag_carry_do_not_contact AFTER UPDATE OF do_not_contact ON public.customers FOR EACH ROW WHEN ((old.do_not_contact AND new.do_not_contact)) EXECUTE FUNCTION zella_merged_flag_carry(''do_not_contact'')',
+                    'CREATE TRIGGER zella_merged_flag_carry_do_not_email AFTER UPDATE OF do_not_email ON public.customers FOR EACH ROW WHEN ((old.do_not_email AND new.do_not_email)) EXECUTE FUNCTION zella_merged_flag_carry(''do_not_email'')',
+                    'CREATE TRIGGER zella_merged_flag_carry_do_not_sms AFTER UPDATE OF do_not_sms ON public.customers FOR EACH ROW WHEN ((old.do_not_sms AND new.do_not_sms)) EXECUTE FUNCTION zella_merged_flag_carry(''do_not_sms'')'])) = 5;
   v_extra_absent := n_w_original = jsonb_array_length(w) and to_regprocedure('public.zella_customer_resolve_merged(uuid,uuid)') is null
     and to_regprocedure('public.zella_customer_lock_final(uuid,uuid)') is null
     and to_regprocedure('public.zella_consent_customer_guard()') is null and to_regprocedure('public.zella_merged_flag_carry()') is null
     and to_regprocedure('public.zella_customer_merged_away(uuid,uuid)') is null and to_regprocedure('public.zella_customer_merge_keys()') is null
-    and not exists (select 1 from pg_trigger where tgname in ('zella_consent_customer_guard', 'zella_merged_flag_carry', 'zella_customer_merge_keys')
+    and not exists (select 1 from pg_trigger where (tgname in ('zella_consent_customer_guard', 'zella_customer_merge_keys') or tgname like 'zella\_merged\_flag\_carry%')
                       and tgrelid in ('public.contact_consents'::regclass, 'public.customers'::regclass));
   if cur = v_from and a.definition is null and v_extra_absent then return; end if;   -- already rolled back
   if not (cur = v_to and a.definition is not null and md5(a.definition) = a.definition_md5 and a.definition_md5 = v_from and v_extra_applied) then
@@ -88,6 +95,10 @@ begin
   end if;
   drop trigger zella_consent_customer_guard on public.contact_consents;
   drop trigger zella_merged_flag_carry on public.customers;
+  drop trigger zella_merged_flag_carry_do_not_contact on public.customers;
+  drop trigger zella_merged_flag_carry_do_not_sms on public.customers;
+  drop trigger zella_merged_flag_carry_do_not_call on public.customers;
+  drop trigger zella_merged_flag_carry_do_not_email on public.customers;
   drop trigger zella_customer_merge_keys on public.customers;
   drop function public.zella_customer_merge_keys();
   drop function public.zella_consent_customer_guard();
