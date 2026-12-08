@@ -155,7 +155,7 @@ the postal address once it is set (AA30).
 
 | Code | Email | Sent when | Can be switched off |
 |---|---|---|---|
-| M1 | Account read only (waiting) | an invoice is 3 days unpaid and the account becomes read only | No, always sent |
+| M1 | ~~Account read only (waiting)~~ **Retired (D-112):** there is no read only stage; a business whose plan is unpaid is paused for payment at once (D-63, D-112), and R10 of the #169 rebuild retires `zella_email_read_only.sql` | ~~an invoice is 3 days unpaid and the account becomes read only~~ never | n/a |
 | M2 | Message only | Zella Voice switches the receptionist to taking messages only | No, always sent |
 | M3 | Back to full service | message only ends | No, always sent |
 | M4 | Account suspended | Zella Voice suspends the business (policy, a disputed payment, misuse) | No, always sent |
@@ -188,10 +188,10 @@ commits below into a scratch folder (never into this branch). Nothing is sent wh
 
 | Code | Event (source) | File | To | Key |
 |---|---|---|---|---|
-| M1 | the computed read only stage, 3 days unpaid (`zella_billing_read_only.sql`, claude/business-manage-backend `ed54cc14`) | `zella_email_read_only.sql`: the sweep `zella_email_read_only_sweep`, every 15 minutes, at most 200 a run, Stripe only, until the pause; audited `billing.read_only_started` | owners (billing rule) | `email:M1:<subscription>:<past due since>` |
+| M1 | **Retired (D-112), see above.** Was: the computed read only stage, 3 days unpaid (`zella_billing_read_only.sql`, claude/business-manage-backend `ed54cc14`) | `zella_email_read_only.sql`: the sweep `zella_email_read_only_sweep`, every 15 minutes, at most 200 a run, Stripe only, until the pause; audited `billing.read_only_started` | owners (billing rule) | `email:M1:<subscription>:<past due since>` |
 | M6 | first alert for an emergency not acknowledged in 15 minutes (`zella_emergency_ack.sql`, claude/aiphone-backend `e5720ad8`) | `zella_email_emergency_ack.sql` | owners | `email:M6:<call>` |
-| M8 | a number move approved, 24 hour hold (`zella_number_moves.sql`, claude/aiphone-backend `e5720ad8`) | `zella_email_number_moves.sql` | the losing business's owners; never the receiving business | `email:M8:<move>` |
-| M9 | texting registration approved (`zella_texting_registration.sql`, claude/fix-texting-sender `00521174`, PR #174) | `zella_email_texting_registration.sql`; not queued without an own active number (D1) | owners and admins | `email:M9:<business>:<approved at>` |
+| M8 | a number move approved, 24 hour hold (`zella_number_moves.sql`, claude/aiphone-backend `e5720ad8`) | `zella_email_number_moves.sql` | the losing business's owners; never the receiving business. Its "Stop the move" button opens Phone numbers, where owners and admins stop it until it is completed (D-93, `zella_business_number_moves.sql`) | `email:M8:<move>` |
+| M9 | texting registration approved (main's `zella_texting_registration.sql`, from claude/fix-texting-sender, PR #174) | `zella_email_texting_registration.sql`; not queued without an own active number (D1) | owners and admins | `email:M9:<business>:<approved at>` |
 | M10 | texting registration rejected (same source) | `zella_email_texting_registration.sql`; what the carriers said, no fix-by date (AA33) | owners | `email:M10:<business>:<rejected at>` |
 | M11 | a per-business texting pause for carrier spam flags (`zella_texting_pause.sql`, this branch, after the registration source, AA33) | `zella_email_texting_pause.sql` | owners | `email:M11:<pause>` |
 | M12 | ownership transfer: code, requested, accepted, cancelled, completed (`zella_ownership_transfer.sql`, this branch, AA31) | the same file | code: the asking owner; completed: owners, the new owner and the old owner (now an admin); the rest: owners and the new owner | `email:M12:<transfer>:<stage>` |
@@ -242,7 +242,9 @@ wording (it now waits for the new owner); M10 without the fix-by date (AA33).
 1. This branch's email stack in its own order, ending with `zella_email_must.sql`.
 2. claude/aiphone-backend: `zella_platform_approvers.sql` (identical on this branch), `zella_emergency_ack.sql`, then
    `zella_email_emergency_ack.sql`; `zella_number_moves.sql`, then `zella_email_number_moves.sql`.
-3. claude/fix-texting-sender: `zella_texting_registration.sql`, then `zella_email_texting_registration.sql`.
+3. Main's `zella_texting_registration.sql` (from claude/fix-texting-sender), then `zella_email_texting_registration.sql`. The
+   email file accepts only main's `zella_admin_set_texting_registration` (`cced591a…`, no submission date for an approval
+   or rejection recorded without a submission); the older `b82b84cf…` is refused with VERSION_MISMATCH.
 4. claude/business-manage-backend: `zella_billing_read_only.sql`, then `zella_email_read_only.sql`.
    After step 3: `zella_texting_pause.sql`, then `zella_email_texting_pause.sql`. Any time after step 1:
    `zella_support_access.sql` and `zella_ownership_transfer.sql` (no other branch needed).
