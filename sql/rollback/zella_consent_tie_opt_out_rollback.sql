@@ -10,7 +10,7 @@
 -- functions known to mention it in comments only, each pinned by signature and source md5: today #726's
 -- zella_form_consent_confirm_trg as released (so this rollback runs without #726's, NN-10); any other version of it is
 -- refused. Dependants the catalog records (a BEGIN ATOMIC function, a view) are refused by name from pg_depend, never
--- left to a raw error. Known limit: a call built at run time from fragments of the name (dynamic SQL such as
+-- left to a raw error; so are those of zella_evidence_uuid, before any change. Known limit: a call built at run time from fragments of the name (dynamic SQL such as
 -- 'zella_consent' || '_latest') is not found. After it, a tie
 -- between an opt-in and an opt-out is again left to chance in those lookups (the gap that file closed).
 -- zella_evidence_time, zella_merge_marker_time and the merge ledger belong to sql/zella_merge_ledger.sql (shared with
@@ -60,6 +60,19 @@ begin
   if v_callers is not null then
     raise exception 'ROLLBACK_DRIFT: these still mention or depend on zella_consent_latest: %. Roll them back first (sql/zella_merge_keeps_opt_out.sql''s rollback for the merge; roll back sql/zella_merge_keeps_opt_out.sql first). Nothing was changed.', v_callers;
   end if;
+  -- zella_evidence_uuid is dropped in the next block: anything the catalog records as depending on it (a view, through
+  -- its pg_rewrite rule, or a BEGIN ATOMIC function, neither of which names it in pg_proc.prosrc) would make that drop
+  -- fail, so it is refused here, by name, before any change (CodeAnt on #728, thread 4841320238)
+  select string_agg(c, ', ' order by c) into v_callers from (
+    select coalesce((select pg_catalog.pg_describe_object('pg_catalog.pg_class'::regclass, rw.ev_class, 0) from pg_catalog.pg_rewrite rw
+                      where d.classid = 'pg_catalog.pg_rewrite'::regclass and rw.oid = d.objid),
+                    pg_catalog.pg_describe_object(d.classid, d.objid, d.objsubid)) c
+      from pg_catalog.pg_depend d
+     where d.refclassid = 'pg_catalog.pg_proc'::regclass and d.refobjid = to_regprocedure('public.zella_evidence_uuid(jsonb,text)')
+       and d.deptype in ('n', 'a')) x;
+  if v_callers is not null then
+    raise exception 'ROLLBACK_DRIFT: these depend on zella_evidence_uuid: %. Remove them first. Nothing was changed.', v_callers;
+  end if;
   for r in select * from jsonb_array_elements(v) loop
     s := r ->> 'sig';
     if to_regprocedure(s) is null then raise exception 'ROLLBACK_DRIFT: % is missing. Nothing was changed.', s; end if;
@@ -103,9 +116,14 @@ begin
   end loop;
 end $$;
 -- zella_evidence_uuid (the safe reader of customers.metadata's merged_into; only that file creates it): dropped once no
--- function uses it (sql/zella_merge_keeps_opt_out.sql's rollback comes first)
+-- function uses it (sql/zella_merge_keeps_opt_out.sql's rollback comes first). A dependant the catalog records (a view,
+-- a BEGIN ATOMIC function) was refused in the block above, before any change; checked again right before the drop
 do $$ begin
   if to_regprocedure('public.zella_evidence_uuid(jsonb,text)') is null then return; end if;
+  if exists (select 1 from pg_catalog.pg_depend d where d.refclassid = 'pg_catalog.pg_proc'::regclass
+               and d.refobjid = 'public.zella_evidence_uuid(jsonb,text)'::regprocedure and d.deptype in ('n', 'a')) then
+    raise exception 'ROLLBACK_DRIFT: something depends on zella_evidence_uuid. Nothing was changed.';
+  end if;
   if md5(pg_get_functiondef(to_regprocedure('public.zella_evidence_uuid(jsonb,text)'))) <> '89a958a990a398060903a33883097f1d' then
     raise exception 'ROLLBACK_DRIFT: zella_evidence_uuid is not the version that file made. Nothing was changed.';
   end if;

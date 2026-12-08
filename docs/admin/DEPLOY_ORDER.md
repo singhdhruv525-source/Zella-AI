@@ -1859,7 +1859,10 @@ functions' definitions before (the archive keeps them too) and proof after.
    naming them, and changes nothing (both specialists on #728). The one exception is an allow-list pinned by signature
    and source md5: #726's `zella_form_consent_confirm_trg` as released (it mentions the helper in comments only), so
    with #726's `sql/zella_form_lead_match.sql` applied this rollback runs on its own, without #726's (tested); a changed
-   version of that trigger is refused. Known limit: a call built at run time from fragments of the name.
+   version of that trigger is refused. Known limit: a call built at run time from fragments of the name. It drops
+   `zella_evidence_uuid` only when no function's source mentions it (otherwise it keeps it, and the caller keeps
+   working); anything the catalog records as depending on it (`pg_depend`: a view, a BEGIN ATOMIC function, which name
+   it in no `prosrc`) is refused by name before any change (`ROLLBACK_DRIFT`, CodeAnt on #728; tested).
    Files that redefine a function this file edits (CodeAnt on #728): `sql/zella_unsubscribe_limit.sql` (applied, in
    `sql/MANIFEST`) checks `zella_unsubscribe_email`'s version and refuses to run again after this file, changing nothing
    (tested). The files from before the schema baseline that redefine `zella_can_contact`, `zella_unsubscribe_email` or

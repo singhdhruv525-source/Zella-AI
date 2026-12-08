@@ -120,6 +120,21 @@ e1=$(err "$DB" "$R")
 q "$DB" "drop function public.zz_upper_caller(jsonb)" > /dev/null
 [ -z "$(err "$DB" "$R")" ] && [ "$(q "$DB" "select to_regprocedure('public.zella_evidence_uuid(jsonb,text)') is null")" = t ] && [ -z "$(err "$DB" "$M")" ] && [ "$(fp "$DB")" = "$after" ] \
   || bad "after the uppercase caller: the helper was not dropped once the caller went, or the file did not apply again"
+# a view and a SQL-standard (BEGIN ATOMIC) function that use zella_evidence_uuid without its name in any pg_proc.prosrc
+# (CodeAnt on #728, thread 4841320238): the catalog records them in pg_depend (the view through its pg_rewrite rule).
+# The rollback refuses before any change (ROLLBACK_DRIFT naming both), never part way through and never with a raw
+# "cannot drop function" error: every function, the helper and the archive rows are as they were; once they go it runs
+q "$DB" "create view public.zz_evidence_view as select public.zella_evidence_uuid('{}'::jsonb, 'k') as u; create function public.zz_atomic_caller(e jsonb) returns uuid language sql begin atomic select public.zella_evidence_uuid(e, 'k'); end" > /dev/null
+planted=$(fp "$DB"); arch=$(q "$DB" "select count(*) || ':' || md5(string_agg(signature || definition_md5, ',' order by signature)) from public.zella_function_archive where migration = 'zella_consent_tie_opt_out'")
+m1=$(msg "$DB" "$R")
+case "$m1" in "ROLLBACK_DRIFT: "*zz_atomic_caller*zz_evidence_view*"Nothing was changed."*) dm=1;; *) dm=0;; esac
+[ "$dm" = 1 ] && [ "$(fp "$DB")" = "$planted" ] \
+  && [ "$(q "$DB" "select count(*) || ':' || md5(string_agg(signature || definition_md5, ',' order by signature)) from public.zella_function_archive where migration = 'zella_consent_tie_opt_out'")" = "$arch" ] \
+  && [ "$(q "$DB" "select to_regprocedure('public.zella_consent_latest(uuid,uuid,text,text,text,text)') is not null and to_regprocedure('public.zella_evidence_uuid(jsonb,text)') is not null")" = t ] \
+  && ok "a view and a BEGIN ATOMIC function that use zella_evidence_uuid (pg_depend, not prosrc): the rollback refuses before any change (ROLLBACK_DRIFT naming both); functions, helper and archive rows unchanged" \
+  || bad "pg_depend dependants of zella_evidence_uuid: rollback said [$m1]"
+q "$DB" "drop view public.zz_evidence_view; drop function public.zz_atomic_caller(jsonb)" > /dev/null
+[ "$(fp "$DB")" = "$after" ] || bad "could not remove the planted view and BEGIN ATOMIC function"
 [ "$(err "$DB" "$R")" = "" ] && [ "$(err "$DB" "$R")" = "" ] && [ "$(fp "$DB")" = "$before" ] && [ "$(acl "$DB" "$F3")" = "$before_acl" ] \
   && ok "the rollback, run twice, restores the structure the file found exactly" || bad "rollback not exact"
 case "$(behavior "$DB" behavior.sql)" in *FAILED*) ok "after the rollback the finding is back";; *) bad "after rollback: $(behavior "$DB" behavior.sql)";; esac
