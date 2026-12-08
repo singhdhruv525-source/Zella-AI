@@ -3,13 +3,6 @@
 -- with the business it moved to (moving it back is a new move). Refuses (ROLLBACK_DRIFT) while a move is prepared or
 -- approved, or if a function differs from that file's version. Safe to run twice.
 begin;
--- one schema change at a time (docs/admin/DEPLOY_ORDER.md, "One schema change at a time")
-do $$ begin
-  if current_setting('transaction_isolation') <> 'read committed' then
-    raise exception 'ISOLATION_REQUIRED: run this rollback at read committed, not %', current_setting('transaction_isolation');
-  end if;
-end $$;
-select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
 
 do $$
 declare

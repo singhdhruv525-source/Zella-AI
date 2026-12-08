@@ -422,6 +422,17 @@ r6=$(python3 "$REPO/sql/rollback/validate.py" --lock "$VT/chain_only.sql" 2>&1);
 [ $c4 -eq 0 ] && [ $c5 -ne 0 ] && [[ "$r5" == *"lock order"* ]] && [ $c6 -eq 0 ] \
   && ok "lock: the billing chain lock before the schema change lock is refused (lock order); the other order and a chain lock alone pass" \
   || bad "lock: lock order (exit $c4 $c5 $c6: $r4 | $r5 | $r6)"
+# CodeAnt on #742: one DO block that takes the billing chain lock and then the schema change lock is the same reversed
+# order; a later statement's locks count too
+printf '%s\n%s\n%s\n' "$hdr" "do \$\$ begin perform pg_advisory_xact_lock(hashtextextended('zella_billing_chain', 0)); perform pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0)); end \$\$;" "commit;" > "$VT/order_do_bad.sql"
+printf '%s\n%s\n%s\n' "$hdr" "do \$\$ begin perform pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0)); perform pg_advisory_xact_lock(hashtextextended('zella_billing_chain', 0)); end \$\$;" "commit;" > "$VT/order_do_ok.sql"
+printf '%s\n%s\n%s\n%s\n' "$hdr" "$BC" "do \$\$ begin perform pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0)); end \$\$;" "commit;" > "$VT/order_later_bad.sql"
+r7=$(python3 "$REPO/sql/rollback/validate.py" --lock "$VT/order_do_bad.sql" 2>&1); c7=$?
+r8=$(python3 "$REPO/sql/rollback/validate.py" --lock "$VT/order_do_ok.sql" 2>&1); c8=$?
+r9=$(python3 "$REPO/sql/rollback/validate.py" --lock "$VT/order_later_bad.sql" 2>&1); c9=$?
+[ $c7 -ne 0 ] && [[ "$r7" == *"lock order"* ]] && [ $c8 -eq 0 ] && [ $c9 -ne 0 ] && [[ "$r9" == *"lock order"* ]] \
+  && ok "lock: the reversed order inside one DO block, or in a later DO block, is refused; schema change first in one block passes" \
+  || bad "lock: lock order inside DO blocks (exit $c7 $c8 $c9: $r7 | $r8 | $r9)"
 rm -rf "$VT"
 
 # 29. CodeAnt P2 on #284: a sequence's state is compared too: a file that takes a sequence value on every run is not safe to

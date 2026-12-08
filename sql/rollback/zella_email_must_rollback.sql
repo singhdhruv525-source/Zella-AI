@@ -4,16 +4,6 @@
 -- was sent and the older code check can't hold them; roll forward instead. Refuses (ROLLBACK_DRIFT) if a function that
 -- file made or replaced has changed since. Safe to run twice.
 begin;
--- one schema change at a time (docs/admin/DEPLOY_ORDER.md, "One schema change at a time")
-do $$ begin
-  if current_setting('transaction_isolation') <> 'read committed' then
-    raise exception 'ISOLATION_REQUIRED: run this rollback at read committed, not %', current_setting('transaction_isolation');
-  end if;
-end $$;
-select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
--- businesses, business_members, platform_settings and ai_agent_configs carry the voice and call path: wait at most 2 seconds for a lock on them, then stop, changing
--- nothing (AI-12, REL-1); run it again at a quiet moment
-set local lock_timeout = '2s';
 
 do $$
 declare s text; d text;

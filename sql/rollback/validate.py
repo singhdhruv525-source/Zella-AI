@@ -128,7 +128,11 @@ if mode == '--lock':
             # one lock order for every file (no two files ever wait on each other's lock): a file that takes the
             # general lock and a chain's takes zella_schema_change first (#742; auto reload cap max and check renewals
             # stripe once took them in opposite orders)
-            names = [re.search(r"'(" + '|'.join(LOCKS) + r")'", s).group(1) for s in full[k + 1:] if is_lock(s)]
+            # every shared lock the transaction takes, in order: each top level select or DO block (all of a DO block's
+            # locks, not only its first: CodeAnt on #742); a create statement only defines a body, it runs none of it
+            take = r"pg_advisory_xact_lock\(\s*(?:pg_catalog\.)?hashtextextended\(\s*'(" + '|'.join(LOCKS) + r")'\s*,\s*0\s*\)\s*\)"
+            names = [m.group(1) for s in full[k + 1:] if re.match(r'(?is)(select|do)\s', s)
+                     for m in re.finditer(r'(?is)' + take, s)]
             if 'zella_schema_change' in names and names[0] != 'zella_schema_change':
                 sys.exit('refused: lock order: zella_schema_change must come before ' + names[0] + ' (one order for every file)')
             sys.exit(0)

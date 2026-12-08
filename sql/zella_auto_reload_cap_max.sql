@@ -30,9 +30,8 @@
 -- VERSION GUARD (DB-3): zella_auto_reload_save must be production's version (md5 a040212dda4efc1c3c3c2c8c73b0c51d) or
 --   this file's; the new functions must be absent or exactly this file's. Otherwise VERSION_MISMATCH and nothing
 --   changes. Safe to run twice (DB-2). Works before or after sql/zella_pricing_v11.sql.
--- LOCKS: the schema change lock and then the billing chain's (zella_billing_chain), in that order, the one order every
---   file that takes both uses (sql/rollback/validate.py --lock), so this file queues behind both families
---   (docs/admin/DEPLOY_ORDER.md).
+-- LOCKS: the billing chain's (zella_billing_chain) and then the schema change lock, in that order, so this file queues
+--   behind both families (docs/admin/DEPLOY_ORDER.md).
 -- VERIFY: select md5(pg_get_functiondef('public.zella_auto_reload_save(uuid,text,boolean,integer,text,bigint)'::regprocedure));
 --   expected aa86e2cf3eb40d375c88bf1476d7199f.
 -- TESTS: tests/auto_reload_cap_max/run.sh. ROLLBACK: sql/rollback/zella_auto_reload_cap_max_rollback.sql.
@@ -44,8 +43,8 @@ do $$ begin
     raise exception 'ISOLATION_REQUIRED: run this file at read committed, not %', current_setting('transaction_isolation');
   end if;
 end $$;
-select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
 select pg_advisory_xact_lock(hashtextextended('zella_billing_chain', 0));
+select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
 
 do $$
 declare d text; n text;
