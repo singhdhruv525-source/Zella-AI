@@ -66,9 +66,11 @@ begin
     'the reused open callback keeps its call';
 end $$;
 
--- the ON CONFLICT DO UPDATE branch: B's existing open callback (no call yet) and A's call id is refused, and the row is
--- unchanged. Both requests come from staff, so this request's key is that callback's: the same request with no call
--- merges into it (checked, then undone), so the one with A's call is the conflict path, refused by the guard
+-- the upsert of B's existing open callback (no call yet) with A's call id is refused, and the row is unchanged. Both
+-- requests come from staff, so this request's key is that callback's: the same request with no call merges into it
+-- (checked, then undone). With A's call the guard's BEFORE INSERT check refuses the proposed row before PostgreSQL looks
+-- for the conflict, so the ON CONFLICT DO UPDATE branch is never reached here; that branch is checked below with the
+-- guard switched off, where the foreign key refuses it (CodeAnt on #737)
 do $$
 declare v_live uuid := (select id from public.callbacks where business_id = 'cf000000-0000-0000-0000-00000000000b' and contact_number = '+15555550121');
   v uuid;
@@ -106,6 +108,14 @@ begin
     raise exception 'Expected the foreign key to refuse B''s callback with A''s call';
   exception when foreign_key_violation then null;
   end;
+  -- the ON CONFLICT DO UPDATE branch itself: with no BEFORE INSERT check in the way, B's upsert with A's call reaches
+  -- the update of B's open callback (call_id from the proposed row) and the foreign key refuses it
+  begin
+    perform public.zella_create_callback('cf000000-0000-0000-0000-00000000000b', '+15555550121', 'requested', 'normal',
+      'upsert with A''s call, guard off', null, null, 'cf000000-0000-0000-0000-0000000000a2', null, 'staff', null);
+    raise exception 'Expected the foreign key to refuse the upsert of B''s callback with A''s call';
+  exception when foreign_key_violation then null;
+  end;
 end $$;
 alter table public.callbacks enable trigger zz_tenant_call_link;
 
@@ -141,4 +151,4 @@ begin
     'anon and authenticated cannot call the guard';
 end $$;
 rollback;
-select 'PASS a callback links only to a call of its own business: B''s callback with A''s call is refused (TENANT_MISMATCH) by the writer, its upsert and direct writes, and the failure report writes none; the foreign key holds without the trigger; the same business and no call still work';
+select 'PASS a callback links only to a call of its own business: B''s callback with A''s call is refused (TENANT_MISMATCH) by the writer, its upsert and direct writes, and the failure report writes none; the foreign key holds without the trigger, the upsert''s update branch included; the same business and no call still work';
