@@ -137,7 +137,9 @@ members() {
 }
 
 echo "== before the file (the gap: these member cases must fail)"
-BEFORE=$(state); red=$(members before); echo "$red"
+# the gap's failures print as EXPECTED, never FAIL, so a search of a passing run's log for ^FAIL finds nothing; the
+# count below is taken from the raw results, as before
+BEFORE=$(state); red=$(members before); echo "$red" | sed -e 's/^FAIL /EXPECTED (before the file): /' -e 's/^PASS /PASS (before the file): /'
 n=$(echo "$red" | grep -c '^FAIL'); [ "$n" -ge 5 ] && ok "before: $n member cases fail without the file" || bad "before: only $n cases fail without the file"
 fails=0; passes=0   # the red run is expected to fail; count from here
 
