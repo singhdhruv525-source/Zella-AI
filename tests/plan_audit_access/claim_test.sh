@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# The test database names of tests/plan_audit_access/run.sh (CodeAnt nitpicks on #257). Checks:
+# The test database names of tests/plan_audit_access/run.sh (CodeAnt nitpicks on #257), which now uses the shared claim
+# (tests/lib/name_claim.sh, #740). Checks:
 #   - the template name is claimed whether or not it exists: while another run holds the claim on a template that
 #     already exists (a run that has just made it and will drop it at its end), run.sh refuses at once, and builds,
 #     drops and makes nothing (it used to see the template as already there, skip the claim, and build from it);
