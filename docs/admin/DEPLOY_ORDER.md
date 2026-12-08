@@ -1015,7 +1015,9 @@ Each step needs the owner's approval (`NN-4`).
 2. Deploy `owner-provision-business` (its `number_assign` refuses the same edits first, in plain words). Before this
    step the deployed function still works; an edit the database refuses comes back as an error without the plain words.
 3. Rollback if needed: deploy the previous `owner-provision-business`, then run
-   `sql/rollback/zella_phone_routing_identity_rollback.sql` through `sql/rollback/run.sh`.
+   `sql/rollback/zella_phone_routing_identity_rollback.sql` through `sql/rollback/run.sh`. Roll back
+   `sql/zella_released_number_moves.sql` (#266) first: this rollback refuses (`ROLLBACK_DRIFT`) while any of its triggers
+   or functions is installed.
 
 ## Released numbers (owner decision D-89, 4 Dec 2026)
 
@@ -1029,12 +1031,18 @@ refusal with a plain 409). Each step needs the owner's approval (`NN-4`).
   left, then prepare the move. If that business is at its plan's number limit, assigning it back is refused: pause
   another of its numbers or raise its plan first (D-127). `sql/zella_number_moves.sql` (built, not applied) must be applied for that path; until
   it is, a released number can only go back to the business it left.
+- The voice provider phone ID of a released number is recorded too and is refused the same way for any other business,
+  on a new number or as the first voice link of an existing one: calls are routed by that ID alone.
+- Known behavior, by design: a number removed together with its whole business is not recorded, so it is free at once,
+  and whoever is given it next receives the removed business's callers. The owner decides whether that should change.
 - Numbers released before the apply are not recorded (the release audit rows don't reliably say which business a
   number left), so the database can't stop one of them going straight to another business. The owner decides how
   those are handled.
 - Rollback: deploy the previous `owner-provision-business`, then run
   `sql/rollback/zella_released_number_moves_rollback.sql` through `sql/rollback/run.sh`, before rolling back the
-  routing identity file. It drops the released number records with their table.
+  routing identity file (whose rollback refuses while this file's triggers or functions remain). It removes the triggers
+  and functions only: `released_phone_numbers` and `released_phone_ids` stay with every record (DB-4, declared
+  `keeps:` in `docs/admin/deploy-order.txt`), still server only, and are used again if the file is applied again.
 
 ## Owner invitation acceptance (CodeRabbit finding, PR #218; 4 Dec 2026)
 

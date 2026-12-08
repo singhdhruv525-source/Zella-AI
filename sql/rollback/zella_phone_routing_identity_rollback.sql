@@ -1,7 +1,9 @@
 -- Undoes sql/zella_phone_routing_identity.sql exactly: drops the trigger and its function. This reopens the finding:
 -- a registered number's E.164 number and saved voice provider ID can again be changed in place, and the server key can
 -- again change a number's business directly. No data changes.
--- Refuses (ROLLBACK_DRIFT) when the function or trigger is not the migration's version. Safe to run twice.
+-- Refuses (ROLLBACK_DRIFT) when the function or trigger is not the migration's version, or while
+-- sql/zella_released_number_moves.sql (#266), which needs this guard, still has a trigger or function installed (roll that
+-- back first). Safe to run twice.
 -- Run with sql/rollback/run.sh. Deploy the previous owner-provision-business first if it was deployed with this.
 begin;
 do $$ begin
@@ -13,6 +15,12 @@ select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
 do $$
 declare f regprocedure := to_regprocedure('public.zella_phone_routing_identity_guard()');
 begin
+  -- newest first: sql/zella_released_number_moves.sql (#266) relies on this guard (a number's e164 can't change in place
+  -- and its business can't change directly), so while any of its triggers or functions remains, this one stays
+  if exists (select 1 from pg_trigger where tgrelid = 'public.business_phone_numbers'::regclass and tgname like 'zella\_released\_number\_%')
+     or exists (select 1 from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public' and p.proname like 'zella\_released\_number\_%') then
+    raise exception 'ROLLBACK_DRIFT: roll back sql/zella_released_number_moves.sql first (its triggers or functions are still installed)';
+  end if;
   if f is not null and md5(pg_get_functiondef(f)) <> 'c65bb7d1ee170217a6c6a45e946dcc06' then
     raise exception 'ROLLBACK_DRIFT: zella_phone_routing_identity_guard() is not the migration''s version';
   end if;
