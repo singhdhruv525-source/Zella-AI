@@ -7,7 +7,9 @@
 # registration needs a change; one open request (asking again changes nothing); audited (DB-13) and a platform alert;
 # the business's members read their own request, another business can't (TEN-2); once Zella Voice records a new
 # submission the request is no longer open, and a later rejection allows a new one; two step sign in once set up
-# (SEC-17); nothing calls a provider; the rollback refuses once a request is recorded.
+# (SEC-17); nothing calls a provider; the rollback refuses once a request is recorded; every member reads whether the
+# business has an active number and texting is switched on (zella_texting_customer_state), never the number, and an
+# unused two step sign in gets MFA_REQUIRED there, never "no number" (CodeAnt review of #276).
 # Isolated server only (QA-1); fake businesses and people (SEC-4).
 #   tests/texting_send_again/run.sh       (DB and ZPG_TEMPLATE: run-unique names by default)
 set -u
@@ -85,6 +87,8 @@ reg "$BB" submitted > /dev/null; reg "$BB" rejected "'Website does not match the
 
 # ---- the gap, before the file
 [ "$(again "${U}01" "$BA" | grep -c 'does not exist')" = 1 ] && ok "before: the business has no way to ask for its registration to be sent again (the gap D-93 closes)" || bad "before"
+[ "$(as "${U}05" "select public.zella_texting_customer_state('$BA')" | grep -c 'does not exist')" = 1 ] \
+  && ok "before: a member can't ask the server whether customer texts can go (the card read business_phone_numbers through row security)" || bad "before: customer state"
 
 # ---- read committed only, then the standard cycle
 e=$("${P[@]}" -c "set default_transaction_isolation = 'repeatable read'" -f "$REPO/sql/$M.sql" 2>&1 | grep -m1 -o 'ISOLATION_REQUIRED')
@@ -179,6 +183,34 @@ q "insert into auth.mfa_factors (id, user_id, factor_type, status) values (gen_r
 [ "$(again "${U}06" "$BB" null changed aal1)/$(again "${U}06" "$BB" null changed aal2)" = "MFA_REQUIRED/true" ] && ok "an owner with two step sign in set up must use it (SEC-17)" || bad "mfa"
 [ "$("${P[@]}" -c "set role anon" -c "select public.zella_texting_registration_send_again('$BA', null)" 2>&1 | grep -c 'permission denied')" = 1 ] && ok "anonymous callers can't run it" || bad "anon"
 ! grep -qiE "http|net\.|pg_net|telnyx|provider_call" "$REPO/sql/$M.sql" && ok "nothing in the file calls a provider (D-93: resubmitted by hand)" || bad "provider"
+
+# ---- what the card says about customer texts (CodeAnt review of #276): any member asks the server whether the
+# business has an active Zella Voice number and whether Zella Voice texting is switched on (sms_live, read as the sender
+# reads it); yes or no only, never the number. Row security hides business_phone_numbers from a member who set up two
+# step sign in and hasn't used it (zella_mfa_required), so an empty read there is not "no number": the server answers
+# MFA_REQUIRED instead, and the card says it couldn't check
+cs() { as "$1" "select public.zella_texting_customer_state('$2') ->> '$3'" "${4:-aal1}"; }
+SMS0=$(q "select value::text from public.platform_settings where key = 'sms_live'")
+q "insert into public.platform_settings (key, value) values ('sms_live', 'false'::jsonb) on conflict (key) do update set value = excluded.value" > /dev/null
+r=""; for u in 01 02 03 04 05; do r="$r$(cs "${U}$u" "$BA" has_active_number)/$(cs "${U}$u" "$BA" texts_live) "; done
+[ "$r" = "false/false false/false false/false false/false false/false " ] && ok "every member of A (owner to viewer) reads: no active number, texting switched off" || bad "customer state, no number: $r"
+for b in "$BA" "$BB" "$BC"; do plan "$b" apex 3 > /dev/null; done   # a number needs a plan that allows it (zella_phone_capacity_trg)
+n=$(q "insert into public.business_phone_numbers (business_id, e164, status) values ('$BA', '+15555550177', 'active'), ('$BC', '+15555550178', 'paused') returning 1" 2>&1 | grep -c '^1$')
+[ "$n/$(cs "${U}05" "$BA" has_active_number)/$(cs "${U}12" "$BC" has_active_number)" = "2/true/false" ] && ok "an active number counts; a paused one doesn't (as zella_text_sender)" || bad "active number: $n/$(cs "${U}05" "$BA" has_active_number)/$(cs "${U}12" "$BC" has_active_number)"
+q "update public.platform_settings set value = 'true'::jsonb where key = 'sms_live'" > /dev/null
+[ "$(cs "${U}04" "$BA" texts_live)" = true ] && ok "texts_live follows the platform switch sms_live" || bad "texts_live on: $(cs "${U}04" "$BA" texts_live)"
+if [ -n "$SMS0" ]; then q "update public.platform_settings set value = '$SMS0'::jsonb where key = 'sms_live'" > /dev/null; else q "delete from public.platform_settings where key = 'sms_live'" > /dev/null; fi
+[ "$(as "${U}05" "select string_agg(k, ',' order by k) from jsonb_object_keys(public.zella_texting_customer_state('$BA')) k")" = "has_active_number,texts_live" ] \
+  && ok "the answer is two yes or no facts, never the number" || bad "customer state keys"
+[ "$(cs "${U}06" "$BA" has_active_number)/$(cs "${U}11" "$BA" has_active_number)/$(cs "${U}09" "$BA" has_active_number)" = "NOT_ALLOWED/NOT_ALLOWED/NOT_ALLOWED" ] \
+  && ok "another business's owner and admin, and someone who isn't a member, can't ask about A (TEN-2)" || bad "customer state refusals"
+[ "$("${P[@]}" -c "set role anon" -c "select public.zella_texting_customer_state('$BA')" 2>&1 | grep -c 'permission denied')" = 1 ] && ok "anonymous callers can't ask" || bad "anon customer state"
+# the trap the card fell into: B's owner set up two step sign in (above) and signed in without it; B has an active number
+n=$(q "insert into public.business_phone_numbers (business_id, e164, status) values ('$BB', '+15555550179', 'active') returning 1" 2>&1 | grep -c '^1$')
+[ "$n" = 1 ] && [ "$(as "${U}06" "select status from public.texting_registrations where business_id = '$BB'")/$(as "${U}06" "select count(*) from public.business_phone_numbers where business_id = '$BB'")" = "rejected/0" ] \
+  && ok "(the trap) at aal1 B's owner reads the registration but no number from the table, though B has one" || bad "trap setup"
+[ "$(cs "${U}06" "$BB" has_active_number aal1)/$(cs "${U}06" "$BB" has_active_number aal2)" = "MFA_REQUIRED/true" ] \
+  && ok "the server never answers 'no number' there: MFA_REQUIRED at aal1, the truth at aal2 (SEC-17)" || bad "customer state mfa: $(cs "${U}06" "$BB" has_active_number aal1)"
 
 # ---- a request that waited behind a rejection is recorded after it (CodeAnt, PR #276): the time is taken once the row
 # lock is held, never the request's start, so it stays open (not hidden as older than the rejection it answers)

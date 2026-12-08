@@ -1286,7 +1286,8 @@ provider is called. Each step needs the owner's approval (`NN-4`):
    `select count(*) from public.texting_registrations where fix_requested_at is not null;` is 0.
 3. Deploy the web app (the Texting registration card on Messaging setup). It reads only the columns it shows: from step 2
    members can't read the request's note or who asked (owners and admins read them through
-   `zella_texting_registration_fix_request`), so the web app goes after the file.
+   `zella_texting_registration_fix_request`), and the card asks `zella_texting_customer_state` whether the business
+   has an active number and texting is switched on, so the web app goes after the file.
 4. Rollback if needed: the web app first, then `sql/rollback/zella_texting_registration_send_again_rollback.sql`
    (exact, the table's grants included: the file keeps its raw ACL in `zella_migration_values` and the rollback gives
    every role back what it held, in order; refused once a business has asked: roll forward).

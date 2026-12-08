@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { canSendAgain, customerTextsFact, registrationLoadProblem, registrationView, requestOpenMessage, sendAgainError, sentAgainMessage, REGISTRATION_INTRO, SEND_AGAIN_CONFIRM } from "./textingRegistration.js";
+import { canSendAgain, customerState, customerTextsFact, registrationLoadProblem, registrationView, requestOpenMessage, sendAgainError, sentAgainMessage, REGISTRATION_INTRO, SEND_AGAIN_CONFIRM } from "./textingRegistration.js";
 
 // M10 "Fix the registration" (D-93): the business sees what the carriers said and taps "Send it again"; the Zella Voice
 // team resubmits by hand. Never say it was resubmitted or approved unless Zella Voice recorded it.
@@ -114,26 +114,69 @@ test("approved without an active number: texts to customers are not sent, never 
   assert.match(t, /aren't sent/i); assert.match(t, /no active Zella Voice number/i); assert.match(t, /skipped/i);
   assert.doesNotMatch(t, /allowed/i);
 });
-test("approved with an active number: sent from it; unknown number: never promised", () => {
-  assert.equal(customerTextsFact("approved", true), "Sent from your own Zella Voice number, within your rules");
-  const u = customerTextsFact("approved", null);
+test("approved with an active number and texting switched on: sent from it; unknown number: never promised", () => {
+  assert.equal(customerTextsFact("approved", true, true), "Sent from your own Zella Voice number, within your rules");
+  const u = customerTextsFact("approved", null, true);
   assert.doesNotMatch(u, /^Sent from your own Zella Voice number, within/); assert.match(u, /only from your own active Zella Voice number/i);
 });
+// CodeAnt review of #276: the platform switch sms_live is off, so nothing is sent today. "Sent from your own Zella Voice
+// number" is said only when the server says texting is switched on (texts_live) AND the business has an active number
+// (NN-11); anything the card couldn't read is "couldn't check", never "no active number" (row security hides the
+// numbers from a member who set up two step sign in and hasn't used it: zella_mfa_required)
+const LIVE = [true, false, null], NUM = [true, false, null];
+test("customer texts read as sent only when texting is switched on and the business has an active number", () => {
+  for (const live of LIVE) for (const n of NUM) {
+    const t = customerTextsFact("approved", n, live);
+    if (live === true && n === true) assert.equal(t, "Sent from your own Zella Voice number, within your rules");
+    else assert.doesNotMatch(t, /^Sent/i, `${n}/${live}: ${t}`);
+  }
+});
+test("while texting is switched off (sms_live), an approved registration says texts aren't sent yet", () => {
+  for (const n of [true, null]) {
+    const t = customerTextsFact("approved", n, false);
+    assert.match(t, /^Not sent yet: Zella Voice hasn't switched texting on\./, t); assert.match(t, /only from your own active Zella Voice number/i, t);
+  }
+  // no number is still the reason given when it is known, switch on or off
+  for (const live of LIVE) assert.match(customerTextsFact("approved", false, live), /no active Zella Voice number/i);
+});
+test("an unread number or switch is 'couldn't check', never 'no active number' and never 'sent'", () => {
+  for (const [n, live] of [[null, null], [null, true], [true, null]]) {
+    const t = customerTextsFact("approved", n, live);
+    assert.doesNotMatch(t, /no active Zella Voice number|^Sent/i, t); assert.match(t, /couldn't check/i, t);
+  }
+});
+test("customerState reads only the server's yes or no; an error or anything else is unknown", () => {
+  assert.deepEqual(customerState({ data: { has_active_number: true, texts_live: false }, error: null }), { hasNumber: true, live: false });
+  assert.deepEqual(customerState({ data: { has_active_number: false, texts_live: true }, error: null }), { hasNumber: false, live: true });
+  const unknown = { hasNumber: null, live: null };
+  assert.deepEqual(customerState({ data: null, error: { code: "P0001", message: "MFA_REQUIRED" } }), unknown);
+  assert.deepEqual(customerState({ data: { has_active_number: false, texts_live: false }, error: { message: "boom" } }), unknown);
+  assert.deepEqual(customerState({ data: null, error: null }), unknown);
+  assert.deepEqual(customerState({ data: [], error: null }), unknown);
+  assert.deepEqual(customerState({ data: { has_active_number: "false", texts_live: 0 }, error: null }), unknown);
+  assert.deepEqual(customerState(undefined), unknown);
+});
+test("the card asks the server, never reads business_phone_numbers through row security", async () => {
+  const { readFileSync } = await import("node:fs");
+  const card = readFileSync(new URL("./settings/TextingRegistrationCard.jsx", import.meta.url), "utf8");
+  assert.doesNotMatch(card, /business_phone_numbers"\)/);
+  assert.match(card, /rpc\("zella_texting_customer_state", \{ p_business: businessId \}\)/);
+  assert.match(card, /customerState\(/);
+  assert.match(card, /customerTextsFact\(v\.status, row\.has_number \?\? null, row\.texts_live \?\? null\)/);
+});
 test("before approval: texts to customers are skipped with the reason kept, sent to no one", () => {
-  for (const st of ["submitted", "rejected", "not_started"]) for (const n of [true, false, null]) {
-    const t = customerTextsFact(st, n);
+  for (const st of ["submitted", "rejected", "not_started"]) for (const n of [true, false, null]) for (const live of [true, false, null]) {
+    const t = customerTextsFact(st, n, live);
     assert.match(t, /aren't sent/i, st); assert.match(t, /skipped/i, st); assert.match(t, /reason is kept/i, st);
   }
 });
 test("no text on the card implies customer texts go somewhere else", async () => {
   const { readFileSync } = await import("node:fs");
-  const all = [REGISTRATION_INTRO, SEND_AGAIN_CONFIRM, ...["approved", "submitted", "rejected", "not_started"].flatMap((st) => [true, false, null].map((n) => customerTextsFact(st, n)))];
+  const all = [REGISTRATION_INTRO, SEND_AGAIN_CONFIRM, ...["approved", "submitted", "rejected", "not_started"].flatMap((st) => [true, false, null].flatMap((n) => [true, false, null].map((live) => customerTextsFact(st, n, live))))];
   for (const t of all) { assert.doesNotMatch(t, REDIRECT, t); }
   assert.match(REGISTRATION_INTRO, /aren't sent to anyone/i); assert.match(SEND_AGAIN_CONFIRM, /aren't sent to anyone/i);
   for (const t of [REGISTRATION_INTRO, SEND_AGAIN_CONFIRM]) assert.match(t, /reason is kept/i, t);
   const card = readFileSync(new URL("./settings/TextingRegistrationCard.jsx", import.meta.url), "utf8");
   assert.doesNotMatch(card, /Allowed, within your rules|"Not yet"/);
-  // the card asks whether the business has an active number, as the sender does
-  assert.match(card, /from\("business_phone_numbers"\)[^;]*\.eq\("status", "active"\)/);
   assert.match(card, /customerTextsFact\(/);
 });

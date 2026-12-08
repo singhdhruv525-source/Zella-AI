@@ -13,9 +13,13 @@
 --      (comms.texting_registration_send_again, with the role); a platform alert (texting_registration_send_again) asks
 --      the Zella Voice team to resubmit. A request is open while the status is rejected and it names that rejection;
 --      a new submission closes it, a later rejection (whatever its time) allows a new one.
+--   3. zella_texting_customer_state(p_business): any active member of the business (two step sign in once set up) reads
+--      whether it has an active Zella Voice number and whether texting is switched on (sms_live), yes or no only, for
+--      the card's "Texts to customers" line (CodeAnt review of #276).
 -- Dependencies: sql/zella_texting_registration.sql (built, not applied). Absent: VERSION_MISMATCH, nothing changes.
 -- Who can do what after it: owners and admins of the business ask; managers, staff, viewers and other businesses get
---   NOT_ALLOWED. Every member of the business reads the request on its own row. Zella Voice's rights are unchanged.
+--   NOT_ALLOWED. Every member of the business reads the request on its own row, and whether the business has an active
+--   number and texting is switched on (never the number). Zella Voice's rights are unchanged.
 -- Version guard (DB-3): the new function absent or this file's; texting_registrations is the one that file made.
 --   Safe to run twice (DB-2).
 -- Verify: tests/texting_send_again/run.sh. Rollback: sql/rollback/zella_texting_registration_send_again_rollback.sql
@@ -50,6 +54,15 @@ begin
   if to_regprocedure('public.zella_texting_rejection_seq_trg()') is not null
      and md5(pg_get_functiondef(to_regprocedure('public.zella_texting_rejection_seq_trg()'))) <> 'd7f368860b03a7fc5871f8ce8d296b0d' then
     raise exception 'VERSION_MISMATCH: public.zella_texting_rejection_seq_trg() exists and is not this file''s version';
+  end if;
+  if to_regprocedure('public.zella_texting_customer_state(uuid)') is not null
+     and md5(pg_get_functiondef(to_regprocedure('public.zella_texting_customer_state(uuid)'))) <> '37b6fef88537929d1905601ebaa5e199' then
+    raise exception 'VERSION_MISMATCH: public.zella_texting_customer_state(uuid) exists and is not this file''s version';
+  end if;
+  -- the functions zella_texting_customer_state calls (applied on production)
+  if to_regprocedure('public.zella_is_member(uuid)') is null or to_regprocedure('public.zella_mfa_satisfied()') is null
+     or to_regprocedure('public.zella_setting(text,jsonb)') is null or to_regclass('public.business_phone_numbers') is null then
+    raise exception 'VERSION_MISMATCH: zella_is_member, zella_mfa_satisfied, zella_setting or business_phone_numbers is missing';
   end if;
   -- members read the table through main's table wide SELECT (sql/zella_texting_registration.sql), or through this file's
   -- column grants once it is applied; anything else is not a state this file was written for
@@ -150,6 +163,25 @@ begin
 end $$;
 revoke all on function public.zella_texting_registration_fix_request(uuid) from public, anon;
 grant execute on function public.zella_texting_registration_fix_request(uuid) to authenticated, service_role;
+
+-- What the Texting registration card says about customer texts (CodeAnt review of #276, NN-11): any active member of
+-- the business asks whether it has an active Zella Voice number (as zella_text_sender picks one) and whether Zella Voice
+-- texting is switched on (the platform switch sms_live, read as zella_prepare_sms reads it). Two yes or no facts, never
+-- the number. The card used to read business_phone_numbers itself, where row security (zella_mfa_required) hides the
+-- rows from a member who set up two step sign in and signed in without it, so it said "no active number" when there
+-- was one; here that person gets MFA_REQUIRED, and the card says it couldn't check.
+create or replace function public.zella_texting_customer_state(p_business uuid) returns jsonb
+language plpgsql stable security definer set search_path = public as $$
+begin
+  if auth.uid() is null then raise exception 'NOT_SIGNED_IN'; end if;
+  if not public.zella_is_member(p_business) then raise exception 'NOT_ALLOWED'; end if;
+  if not public.zella_mfa_satisfied() then raise exception 'MFA_REQUIRED'; end if;
+  return jsonb_build_object(
+    'has_active_number', exists (select 1 from public.business_phone_numbers b where b.business_id = p_business and b.status = 'active'),
+    'texts_live', coalesce(public.zella_setting('sms_live', 'false'::jsonb) = 'true'::jsonb, false));
+end $$;
+revoke all on function public.zella_texting_customer_state(uuid) from public, anon;
+grant execute on function public.zella_texting_customer_state(uuid) to authenticated, service_role;
 
 create or replace function public.zella_texting_registration_send_again(p_business uuid, p_note text default null) returns jsonb
 language plpgsql security definer set search_path = public as $$

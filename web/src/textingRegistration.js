@@ -13,13 +13,25 @@ export const canSendAgain = (role) => role === "owner" || role === "admin";
 // business's own team are separate and still go (CodeAnt on #276).
 export const REGISTRATION_INTRO = "The phone carriers must approve your business before your receptionist can text your customers. Until then, texts to your customers aren't sent to anyone: each one is skipped, and the reason is kept.";
 export const SEND_AGAIN_CONFIRM = "Zella Voice checks your details and resubmits them to the carriers by hand. Until the carriers approve, texts to your customers aren't sent to anyone: each one is skipped, and the reason is kept.";
-// the card's "Texts to customers" line: status is the registration's, hasNumber whether the business has an active
-// Zella Voice number (null when that couldn't be read, so nothing is promised)
-export function customerTextsFact(status, hasNumber) {
+// the card's "Texts to customers" line: status is the registration's; hasNumber whether the business has an active
+// Zella Voice number and live whether Zella Voice texting is switched on (the platform switch sms_live), both from the
+// server (zella_texting_customer_state); null when either couldn't be read, so nothing is promised or denied. Nothing
+// is sent while sms_live is off (CodeAnt review of #276, NN-11), and an unread number is never "no active number": row
+// security hides the numbers from a member who set up two step sign in and hasn't used it (zella_mfa_required)
+export function customerTextsFact(status, hasNumber, live) {
   if (status !== "approved") return "Aren't sent until the carriers approve. Each one is skipped, and the reason is kept.";
-  if (hasNumber === true) return "Sent from your own Zella Voice number, within your rules";
   if (hasNumber === false) return "Aren't sent: your business has no active Zella Voice number. Each one is skipped, and the reason is kept.";
-  return "Sent only from your own active Zella Voice number, within your rules";
+  if (hasNumber === true && live === true) return "Sent from your own Zella Voice number, within your rules";
+  if (live === false) return "Not sent yet: Zella Voice hasn't switched texting on. Once it does, they go only from your own active Zella Voice number, within your rules.";
+  return "Can go only from your own active Zella Voice number, within your rules, and only while Zella Voice texting is switched on. We couldn't check these just now.";
+}
+// the answer of zella_texting_customer_state ({ data, error } from the client): its two yes or no facts, or null for
+// each when the call failed or answered anything else
+export function customerState(answer) {
+  const d = answer && !answer.error ? answer.data : null;
+  const yesNo = (v) => (typeof v === "boolean" ? v : null);
+  if (!d || typeof d !== "object" || Array.isArray(d)) return { hasNumber: null, live: null };
+  return { hasNumber: yesNo(d.has_active_number), live: yesNo(d.texts_live) };
 }
 
 // a database time to microseconds since 1970 (BigInt): JavaScript dates keep only milliseconds, the database keeps

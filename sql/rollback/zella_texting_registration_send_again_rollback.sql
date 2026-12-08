@@ -1,5 +1,5 @@
--- Exact rollback of sql/zella_texting_registration_send_again.sql: drops zella_texting_registration_send_again and
--- zella_texting_registration_fix_request, gives members main's table wide SELECT back, and drops the
+-- Exact rollback of sql/zella_texting_registration_send_again.sql: drops zella_texting_registration_send_again,
+-- zella_texting_registration_fix_request and zella_texting_customer_state, gives members main's table wide SELECT back, and drops the
 -- fix_requested_at, fix_requested_by, fix_requested_for, fix_requested_seq, rejection_seq and fix_note columns with their
 -- check, and the rejection number trigger. The grants come back exactly, each by its own grantor. Refuses (ROLLBACK_BLOCKED) once a business
 -- has asked: those columns are the business's record; roll forward instead. Refuses (ROLLBACK_DRIFT) a function it
@@ -42,11 +42,16 @@ begin
                and md5(pg_get_triggerdef(oid)) <> md5('CREATE TRIGGER zella_texting_rejection_seq BEFORE INSERT OR UPDATE ON public.texting_registrations FOR EACH ROW EXECUTE FUNCTION zella_texting_rejection_seq_trg()')) then
     raise exception 'ROLLBACK_DRIFT: the zella_texting_rejection_seq trigger is not the one this file made';
   end if;
+  if to_regprocedure('public.zella_texting_customer_state(uuid)') is not null
+     and md5(pg_get_functiondef(to_regprocedure('public.zella_texting_customer_state(uuid)'))) <> '37b6fef88537929d1905601ebaa5e199' then
+    raise exception 'ROLLBACK_DRIFT: public.zella_texting_customer_state(uuid) is not the version this file made';
+  end if;
 end $$;
 drop trigger if exists zella_texting_rejection_seq on public.texting_registrations;
 drop function if exists public.zella_texting_rejection_seq_trg();
 drop function if exists public.zella_texting_registration_send_again(uuid, text);
 drop function if exists public.zella_texting_registration_fix_request(uuid);
+drop function if exists public.zella_texting_customer_state(uuid);
 -- members' read back to main's table wide SELECT (a table revoke clears this file's column grants)
 -- the table's grants exactly as the file found them (raw relacl and each column's attacl, kept by the file): every role
 -- but the owner loses what it holds now, then gets back what it held, in the order it held it, so the ACL reads exactly
