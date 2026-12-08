@@ -1,0 +1,3 @@
+# Fixture: a rollback that leaves a table as it was but gives it another owner
+zrrfx_tbl
+zrrfx_tbl2
