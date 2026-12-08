@@ -47,24 +47,27 @@ inv() { q "insert into public.business_invitations (business_id, email, owner_na
 # otherwise keeps the view it read first, backend review of #722), and only then takes the day row. If session 2 never
 # waits within 10 seconds, session 1 stops with RACE_TIMEOUT and the check fails; it never goes on by timing. Session 2 (the server step) starts only once session 1 holds the hour row (it is waiting
 # in its loop). Before the fix session 2 holds the day row and waits for the hour row: a deadlock. Prints each outcome.
+# run-unique application names, and every look limited to this run's database: two runs at once never see each other's
+# sessions (backend review of #722: pg_locks and pg_stat_activity cover the whole server)
+S1APP="zr_race_s1_$$_$RANDOM"; S2APP="zr_race_s2_$$_$RANDOM"
 appwait() {   # $1 application name, $2 wait event type or name; up to 10 seconds
-  local n=0; until [ "$(q "select count(*) from pg_stat_activity where application_name = '$1' and (wait_event_type = '$2' or wait_event = '$2')")" = 1 ]; do
+  local n=0; until [ "$(q "select count(*) from pg_stat_activity where datname = current_database() and application_name = '$1' and (wait_event_type = '$2' or wait_event = '$2')")" = 1 ]; do
     n=$((n + 1)); [ $n -gt 200 ] && { echo "TIMEOUT waiting for $1 $2"; return 1; }; sleep 0.05; done; }
 race() {
   local I; I=$(inv "race$1@example.com")
   q "delete from public.rate_limits where key like 'invite:business:$A:%'" > /dev/null
-  ( PGAPPNAME=zr_race_s1 "${P[@]}" -c "begin" -c "select public.zella_rate_limit('invite:business:$A:h', 20, 3600)" \
+  ( PGAPPNAME=$S1APP "${P[@]}" -c "begin" -c "select public.zella_rate_limit('invite:business:$A:h', 20, 3600)" \
       -c "do \$\$ declare n integer := 0; begin
             loop
               perform pg_stat_clear_snapshot();   -- else this transaction keeps its first view of pg_stat_activity
               exit when exists (select 1 from pg_locks l join pg_stat_activity a on a.pid = l.pid
-                                 where a.application_name = 'zr_race_s2' and not l.granted);
+                                 where a.datname = current_database() and a.application_name = '$S2APP' and not l.granted);
               n := n + 1; if n > 200 then raise exception 'RACE_TIMEOUT: session 2 never waited on a lock'; end if;
               perform pg_sleep(0.05); end loop; end \$\$" \
       -c "select public.zella_rate_limit('invite:business:$A:d', 60, 86400)" -c "commit" > "$ZLOG1" 2>&1; echo "s1 $?" >> "$ZLOG1" ) &
   local S1=$!
-  appwait zr_race_s1 PgSleep || { wait "$S1"; return; }   # session 1 holds the hour row and waits in its loop
-  PGAPPNAME=zr_race_s2 "${P[@]}" -c "set role service_role" -c "select public.zella_staff_invite_resend('$I', '${U}8', '[]')" > "$ZLOG2" 2>&1; echo "s2 $?" >> "$ZLOG2"
+  appwait $S1APP PgSleep || { wait "$S1"; return; }   # session 1 holds the hour row and waits in its loop
+  PGAPPNAME=$S2APP "${P[@]}" -c "set role service_role" -c "select public.zella_staff_invite_resend('$I', '${U}8', '[]')" > "$ZLOG2" 2>&1; echo "s2 $?" >> "$ZLOG2"
   wait "$S1"
   cat "$ZLOG1" "$ZLOG2"
 }
