@@ -958,8 +958,11 @@ tests:
   transaction advisory lock (`zella_plan_seats|<business>`, `zella_plan_numbers|<business>`) before they count, so two
   invitations or numbers added at the same moment can't both take the last one. It now also replaces production's
   `zella_team_capacity_trg` (3cfa845d…, archived; new 1cbbd21f…), and the number trigger's function is f68cdceb… (was
-  67edf31d…). Unapplied, so changed in place (`DB-7`). One lock per insert, taken last; neither table is on the voice
-  path. The file and its rollback also run at read committed only and take the `zella_schema_change` lock first. Tests: `tests/plan_limits_closed/run.sh` 44 passed, twice; `tests/business_addons/run.sh` now applies `zella_usage_month` before it (125 passed, twice).
+  67edf31d…). Unapplied, so changed in place (`DB-7`). Neither table is on the voice path. Since the CodeAnt nitpick on
+  #288 (8 Dec 2026), one lock per statement comes first (`zella_plan_seats`, `zella_plan_numbers`: new statement triggers
+  `zella_team_capacity_stmt_trg` and `zella_phone_capacity_stmt_trg`, functions 607e690d… and b848c28a…, dropped by the
+  rollback): a bulk add across several businesses took their locks in row order, so two with opposite row orders could
+  deadlock; adds of seats or numbers now wait for each other across businesses until the earlier transaction ends. The file and its rollback also run at read committed only and take the `zella_schema_change` lock first. Tests: `tests/plan_limits_closed/run.sh` 46 passed, twice (with two lock-synced bulk adds in opposite row order, which deadlocked before); `tests/business_addons/run.sh` now applies `zella_usage_month` before it (125 passed, twice).
 - `zella_email_emergency_ack`: guards main's reviewed `zella_emergency_ack_check` (b09662f7…), not the first draft
   (45126269…); the draft's difference was not intended (PRs #180 and #181 review fixes).
 - `zella_business_clock` and `zella_closures_local_day` (`zella_brain_context`): business clock comes first (seven date

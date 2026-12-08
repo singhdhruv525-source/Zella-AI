@@ -1,5 +1,6 @@
--- Rollback of sql/zella_plan_limits_closed.sql: drops zella_plan_limit_state, puts the six functions back exactly as archived and the phone trigger
--- back to "insert or update of status". Refuses (ROLLBACK_DRIFT) if a function is neither that file's version nor the
+-- Rollback of sql/zella_plan_limits_closed.sql: drops zella_plan_limit_state and the two per-statement lock triggers
+-- (zella_team_capacity_stmt_trg, zella_phone_capacity_stmt_trg) with their functions, puts the six functions back
+-- exactly as archived and the phone trigger back to "insert or update of status". Refuses (ROLLBACK_DRIFT) if a function is neither that file's version nor the
 -- original, and changes nothing then. No row is touched (DB-4). Safe to run twice. zella_entitlement_allows goes back
 -- to sql/zella_usage_month.sql's version (07da4511...), which that file was applied on.
 begin;
@@ -33,6 +34,14 @@ begin
      and md5(pg_get_functiondef(to_regprocedure('public.zella_plan_limit_state(uuid)'))) <> '64fb7533e21aed5965d5b2e4c369c8e8' then
     raise exception 'ROLLBACK_DRIFT: zella_plan_limit_state is not the version zella_plan_limits_closed.sql made';
   end if;
+  if to_regprocedure('public.zella_plan_seats_stmt_trg()') is not null
+     and md5(pg_get_functiondef(to_regprocedure('public.zella_plan_seats_stmt_trg()'))) <> '607e690d581f8a3576d238c9ac5fd6d1' then
+    raise exception 'ROLLBACK_DRIFT: zella_plan_seats_stmt_trg is not the version zella_plan_limits_closed.sql made';
+  end if;
+  if to_regprocedure('public.zella_plan_numbers_stmt_trg()') is not null
+     and md5(pg_get_functiondef(to_regprocedure('public.zella_plan_numbers_stmt_trg()'))) <> 'b848c28a1316b70ba2f79c793bd7aa26' then
+    raise exception 'ROLLBACK_DRIFT: zella_plan_numbers_stmt_trg is not the version zella_plan_limits_closed.sql made';
+  end if;
   for s in select jsonb_object_keys(known) loop
     if md5(pg_get_functiondef(s::regprocedure)) = known -> s ->> 0 then continue; end if;
     select definition into d from public.zella_function_archive where migration = 'zella_plan_limits_closed' and signature = s and definition_md5 = known -> s ->> 0;
@@ -40,6 +49,10 @@ begin
     execute d;
   end loop;
   drop function if exists public.zella_plan_limit_state(uuid);
+  drop trigger if exists zella_team_capacity_stmt_trg on public.business_invitations;
+  drop trigger if exists zella_phone_capacity_stmt_trg on public.business_phone_numbers;
+  drop function if exists public.zella_plan_seats_stmt_trg();
+  drop function if exists public.zella_plan_numbers_stmt_trg();
   drop trigger if exists zella_phone_capacity_trg on public.business_phone_numbers;
   create trigger zella_phone_capacity_trg before insert or update of status on public.business_phone_numbers
     for each row execute function public.zella_phone_capacity_trg();

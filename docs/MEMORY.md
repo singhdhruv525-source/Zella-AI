@@ -1897,6 +1897,29 @@ applied or deployed.
   `tests/released_number_moves` and `tests/business_number_moves` use the library (their own claim copies set
   `ZELLA_NAME_CLAIMED` without a claim session, which `build_live.sh` now refuses). Open pull requests with their own
   claim copy switch to the library once #740 is on main (the list is in #740's description).
+- **Two test-database libraries, one `build_live.sh` (8 Dec 2026, #288 merged with #740).** `tests/lib/build_live.sh`
+  now keeps both sets of guarantees. From #740: a name in `ZELLA_NAME_CLAIMED` is built only while the claim session
+  (process ID and run-unique application_name) is seen holding it, any other build naming a claimed name is refused,
+  each claimed database's OID goes to `ZELLA_NAME_CLAIM_OIDS` as soon as it has its name (the template once the swap
+  has renamed it into place; a target at the copy, and again at exit from the build's own OID file), a kept template
+  (`ZELLA_NAME_KEEP_TEMPLATE`) is never rebuilt, and an unreadable fingerprint refuses. From #288: a target that is a
+  template is refused, a stale template is rebuilt under a run-unique swap name and renamed into place (marked as a
+  database template), an existing target is dropped only when it is in the caller's `ZELLA_OWN_DBS` list, and every
+  psql call is the installation's own (`pg_config --bindir`). The template's stamp is the first word of its comment, in
+  both `build_live.sh` and `zclaim_init` (a template built with a run id also records `owner=... oid=...`; before the
+  merge `zclaim_init` refused such a current template as stale). Which to use: a suite that builds one database once and
+  wants its names claimed for the whole run uses `tests/lib/name_claim.sh` (it owns the EXIT trap); a suite that makes
+  several databases, or builds one more than once, uses `zella_install_cleanup_trap` and the `zella_own_db_*` helpers of
+  `tests/lib/isolated_guard.sh`. Never both in one script: each owns the EXIT trap. A test that injects a psql fault
+  into `build_live.sh` must point `pg_config --bindir` at its stand-in; one first on `PATH` reaches only `restore.sh`.
+  Open: `tests/lib/helpers_test.sh`'s check that a script building the same name more than once keeps a list flags
+  #740's `tests/lib/name_claim_test.sh` and `tests/resend_lock_order/claim_test.sh` (their repeated builds are refusal
+  cases); the owner decides between a named exception and reworking those tests.
+- **A per-row business lock deadlocks a bulk add (8 Dec 2026, CodeAnt nitpick on #288).** The seat and number triggers
+  of `sql/zella_plan_limits_closed.sql` locked each row's business as the row was reached, so two statements adding
+  rows for the same two businesses in opposite orders could each hold one and wait for the other. One lock per
+  statement (`zella_plan_seats`, `zella_plan_numbers`) now comes first. Lock-order bugs need a lock-synced test: a holder
+  session takes the contended lock, both statements are seen waiting in `pg_locks`, then the holder ends.
 
 ## 7. Where to look
 

@@ -20,7 +20,9 @@ e() { "${P[@]}" -c "$1" 2>&1 | sed -E 's/^ERROR: +([A-Za-z_]+).*/\1/' | grep -v 
 fails=0; ok() { echo "PASS $*"; }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }
 F="$REPO/sql/zella_plan_limits_closed.sql"; RB="$REPO/sql/rollback/zella_plan_limits_closed_rollback.sql"
 SIGS="'public.zella_entitlement_allows(uuid,text,numeric)','public.zella_phone_capacity_trg()','public.zella_team_capacity_trg()','public.zella_language_plan_info(uuid)','public.zella_language_allowance(uuid)','public.zella_business_language_plan(uuid)'"
-fp() { q "select md5(string_agg(md5(pg_get_functiondef(s::regprocedure)), ',' order by s)) || ':' || (select pg_get_triggerdef(oid) from pg_trigger where tgname = 'zella_phone_capacity_trg') || ':' || (to_regprocedure('public.zella_plan_limit_state(uuid)') is not null) from unnest(array[$SIGS]) s"; }
+fp() { q "select md5(string_agg(md5(pg_get_functiondef(s::regprocedure)), ',' order by s)) || ':' || (select pg_get_triggerdef(oid) from pg_trigger where tgname = 'zella_phone_capacity_trg') || ':' || (to_regprocedure('public.zella_plan_limit_state(uuid)') is not null)
+  || ':' || (select coalesce(string_agg(pg_get_triggerdef(oid), ';' order by tgname), '') from pg_trigger where tgname in ('zella_team_capacity_stmt_trg', 'zella_phone_capacity_stmt_trg'))
+  || ':' || coalesce((select string_agg(md5(pg_get_functiondef(oid)), ',' order by proname) from pg_proc where proname in ('zella_plan_seats_stmt_trg', 'zella_plan_numbers_stmt_trg')), '') from unnest(array[$SIGS]) s"; }
 PROD=$(fp)
 out=$("${P[@]}" -f "$F" 2>&1); [[ "$out" == *VERSION_MISMATCH*zella_usage_month* ]] && [ "$(fp)" = "$PROD" ] \
   && ok "refused before sql/zella_usage_month.sql (production's own zella_entitlement_allows), nothing changed" || bad "applied without usage month: $out"
@@ -35,7 +37,7 @@ NEW=$(fp)
   && ok "the usage shown (zella_plan_limit_state) counts the same month as the limit enforced: the business's own (zella_business_month; CodeAnt on #288)" \
   || bad "zella_plan_limit_state and zella_entitlement_allows count different months"
 "${P[@]}" -f "$F" > /dev/null && [ "$(fp)" = "$NEW" ] && ok "applies again (no change)" || bad "second apply"
-"${P[@]}" -f "$RB" > /dev/null && [ "$(fp)" = "$ORIG" ] && ok "rollback restores the six functions and the trigger exactly, and drops the new read" || bad "rollback: $(fp)"
+"${P[@]}" -f "$RB" > /dev/null && [ "$(fp)" = "$ORIG" ] && ok "rollback restores the six functions and the trigger exactly, and drops the new read and the two per-statement lock triggers" || bad "rollback: $(fp)"
 "${P[@]}" -f "$RB" > /dev/null && [ "$(fp)" = "$ORIG" ] && ok "rollback runs twice" || bad "second rollback"
 [ "$(q "select count(*) from public.zella_function_archive where migration = 'zella_plan_limits_closed'")" = 0 ] && ok "rollback clears its archive rows" || bad "archive left"
 "${P[@]}" -f "$F" > /dev/null && [ "$(fp)" = "$NEW" ] && ok "applies again after the rollback" || bad "re-apply"
@@ -100,6 +102,37 @@ race seats "insert into public.business_invitations (business_id, email, owner_n
 race numbers "insert into public.business_phone_numbers (business_id, e164, status) values ('$BR', '+15555550181', 'active')" \
      "insert into public.business_phone_numbers (business_id, e164, status) values ('$BR', '+15555550182', 'active')" \
      PHONE_NUMBER_LIMIT_REACHED "select count(*) from public.business_phone_numbers where business_id = '$BR' and status = 'active'" 1
+
+# ---- two bulk adds across the same two businesses, rows in opposite order (CodeAnt nitpick on #288): each row's
+# trigger locks its business as the row is reached, so without one lock per statement the second statement could hold
+# Y while waiting for X, and the first hold X while waiting for Y: PostgreSQL then aborts one with a deadlock. Synced on
+# locks, never on timing: a holder session takes X's business lock and sleeps; the X-first statement is seen waiting,
+# then the Y-first one is seen waiting, and only then does the holder end. Both must finish (no plan: no limit).
+BL1=$(mk 'Limits Bulk One'); BL2=$(mk 'Limits Bulk Two')
+bulk() { # label, lock name, the X-first statement, the Y-first statement, count query, count expected
+  local o1 o2 oh w1 w2 hs; o1=$(mktemp); o2=$(mktemp); oh=$(mktemp)
+  PGAPPNAME="${RID}_$1_h" "${P[@]}" -c "begin" -c "select pg_advisory_xact_lock(hashtextextended('$2|$BL1', 0))" -c "select pg_sleep(6)" -c "commit" > "$oh" 2>&1 & local ph=$!
+  hs=$(sleeping "${RID}_$1_h")
+  PGAPPNAME="${RID}_$1_x" "${P[@]}" -c "begin" -c "$3" -c "commit" > "$o1" 2>&1 & local p1=$!
+  w1=$(waiting "${RID}_$1_x")
+  PGAPPNAME="${RID}_$1_y" "${P[@]}" -c "begin" -c "$4" -c "commit" > "$o2" 2>&1 & local p2=$!
+  w2=$(waiting "${RID}_$1_y")
+  # both were seen waiting while the holder still held X's lock
+  local held; held=$(q "select pg_stat_clear_snapshot(); select count(*) from pg_stat_activity where datname = current_database() and application_name = '${RID}_$1_h' and query like '%pg_sleep%'" | tail -1)
+  wait $ph; wait $p1; local r1=$?; wait $p2; local r2=$?
+  local err; err=$(grep -h -m1 ERROR "$o1" "$o2" | head -1); rm -f "$o1" "$o2" "$oh"
+  [ "$hs" = t ] && [ "$w1" = t ] && [ "$w2" = t ] && [ "$held" = 1 ] && [ $r1 = 0 ] && [ $r2 = 0 ] && [ -z "$err" ] && [ "$(q "$5")" = "$6" ] \
+    && ok "$1: two bulk adds across the same two businesses in opposite row order both finish, no deadlock ($(q "$5") added)" \
+    || bad "$1 bulk: holder $hs, X-first waited $w1, Y-first waited $w2, still held $held, exits $r1/$r2, error [${err}], added $(q "$5") of $6"
+}
+bulk seats zella_plan_seats \
+  "insert into public.business_invitations (business_id, email, owner_name, invited_by, role) values ('$BL1', 'b1@limits.test', 'Fake Person', '${U}1', 'staff'), ('$BL2', 'b2@limits.test', 'Fake Person', '${U}1', 'staff')" \
+  "insert into public.business_invitations (business_id, email, owner_name, invited_by, role) values ('$BL2', 'b3@limits.test', 'Fake Person', '${U}1', 'staff'), ('$BL1', 'b4@limits.test', 'Fake Person', '${U}1', 'staff')" \
+  "select count(*) from public.business_invitations where business_id in ('$BL1', '$BL2')" 4
+bulk numbers zella_plan_numbers \
+  "insert into public.business_phone_numbers (business_id, e164, status) values ('$BL1', '+15555550191', 'active'), ('$BL2', '+15555550192', 'active')" \
+  "insert into public.business_phone_numbers (business_id, e164, status) values ('$BL2', '+15555550193', 'active'), ('$BL1', '+15555550194', 'active')" \
+  "select count(*) from public.business_phone_numbers where business_id in ('$BL1', '$BL2') and status = 'active'" 4
 
 # ---- phone numbers
 num() { e "insert into public.business_phone_numbers (business_id, e164, status) values ('$1', '$2', '$3') returning 'ok'"; }

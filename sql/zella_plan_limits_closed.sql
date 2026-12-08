@@ -16,9 +16,16 @@
 --   zella_phone_capacity_trg and zella_team_capacity_trg (production's 3cfa845d, archived first) take a per-business
 --     transaction advisory lock (zella_plan_numbers|<business>, zella_plan_seats|<business>) before they count, so two
 --     adds at the same moment can't both take the last seat or number (CodeAnt on #288); the count runs after the lock,
---     in its own statement, so it sees an add that committed meanwhile (read committed, as every caller runs). One lock
---     each, taken last in the insert; nothing else takes these locks, so they can't deadlock. Neither table is on the
---     voice path (AI-12).
+--     in its own statement, so it sees an add that committed meanwhile (read committed, as every caller runs). Neither
+--     table is on the voice path (AI-12).
+--   zella_plan_seats_stmt_trg and zella_plan_numbers_stmt_trg (new): one lock per statement, before any row's business
+--     lock (zella_plan_seats, zella_plan_numbers; on business_invitations before insert, on business_phone_numbers
+--     before insert or update of status, business_id), held to the end of the transaction. A statement that adds rows
+--     for several businesses takes their business locks in row order; without it, two such statements with the rows in
+--     opposite orders could each hold one business and wait for the other, and PostgreSQL aborts one with a deadlock
+--     (CodeAnt nitpick on #288). Every business lock of these two kinds is now taken under its table's statement lock,
+--     so they are always taken one transaction at a time. The cost: adds of seats or numbers wait for each other across
+--     businesses until the earlier transaction ends (both are short, and rare). Nothing else takes these locks.
 --   zella_plan_limit_state(business) (new, read only; a member of that business or an admin with billing.view): what is
 --     enforced, so screens never show a number that isn't: { status: plan | shared_plan | no_plan, plan_version,
 --     team_seats: { limit, used }, phone_numbers: { limit, used }, languages: { limit, allowed } }. With no_plan, the
@@ -231,6 +238,34 @@ drop trigger if exists zella_phone_capacity_trg on public.business_phone_numbers
 create trigger zella_phone_capacity_trg before insert or update of status, business_id on public.business_phone_numbers
   for each row execute function public.zella_phone_capacity_trg();
 
+-- one lock per statement before any row's business lock (CodeAnt nitpick on #288): see the header
+create or replace function public.zella_plan_seats_stmt_trg()
+ returns trigger
+ language plpgsql
+ set search_path to ''
+as $function$
+begin
+  perform pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('zella_plan_seats', 0));
+  return null;
+end $function$;
+create or replace function public.zella_plan_numbers_stmt_trg()
+ returns trigger
+ language plpgsql
+ set search_path to ''
+as $function$
+begin
+  perform pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('zella_plan_numbers', 0));
+  return null;
+end $function$;
+revoke all on function public.zella_plan_seats_stmt_trg() from public, anon, authenticated;
+revoke all on function public.zella_plan_numbers_stmt_trg() from public, anon, authenticated;
+drop trigger if exists zella_team_capacity_stmt_trg on public.business_invitations;
+create trigger zella_team_capacity_stmt_trg before insert on public.business_invitations
+  for each statement execute function public.zella_plan_seats_stmt_trg();
+drop trigger if exists zella_phone_capacity_stmt_trg on public.business_phone_numbers;
+create trigger zella_phone_capacity_stmt_trg before insert or update of status, business_id on public.business_phone_numbers
+  for each statement execute function public.zella_plan_numbers_stmt_trg();
+
 do $$
 declare s text; known constant jsonb := '{
     "public.zella_entitlement_allows(uuid,text,numeric)": "a205b26bbf20bd19a315aa75773114dc",
@@ -239,7 +274,9 @@ declare s text; known constant jsonb := '{
     "public.zella_language_plan_info(uuid)": "7307826cf5a789171541815e319d73b8",
     "public.zella_language_allowance(uuid)": "6a61958954a932bd61eb0bc506a804bf",
     "public.zella_business_language_plan(uuid)": "4eb32357c9ce4356d05fb8b7174c8921",
-    "public.zella_plan_limit_state(uuid)": "64fb7533e21aed5965d5b2e4c369c8e8"
+    "public.zella_plan_limit_state(uuid)": "64fb7533e21aed5965d5b2e4c369c8e8",
+    "public.zella_plan_seats_stmt_trg()": "607e690d581f8a3576d238c9ac5fd6d1",
+    "public.zella_plan_numbers_stmt_trg()": "b848c28a1316b70ba2f79c793bd7aa26"
   }';
 begin
   for s in select jsonb_object_keys(known) loop
