@@ -10,7 +10,7 @@ import { humanize } from "../copy/labels";
 import { Card, Check, Empty } from "./shared";
 import { RUNG_LABELS } from "./readiness";
 import { GROUPS, goLiveRows, goLiveSummary } from "./goLiveReadiness";
-import { numbersSummary, requestsLine } from "./limits";
+import { assignBlockedReason, numbersSummary, requestsLine } from "./limits";
 import { ActionConfirm } from "../ui/ConfirmPopup";
 
 const NOT_AVAILABLE = "This didn't load. Reload the page to try again. If it keeps happening, check Platform operations.";
@@ -129,18 +129,21 @@ export function LimitFacts({ rows }) {
 export function NumbersCard({ numbers, title = "Phone numbers", canAssign, businessId, fallback, limits, onRequest }) {
   if (!numbers) return null;
   const req = limits === undefined ? null : requestsLine(limits);
+  const blocked = limits === undefined ? null : assignBlockedReason(limits);   // the plan is full: say why, don't offer it
   const limitRows = limits !== undefined && (
     <LimitFacts rows={[["Numbers on the plan", numbersSummary(limits)], req && ["Number requests", req]]} />
   );
   const fallbackRow = fallback !== undefined && (
     <li className="op-fallback-row"><div><strong>Fallback number: {fallback || "Not set"}</strong><span>Where calls go when the AI receptionist can't take them</span></div></li>
   );
-  const actions = (onRequest || canAssign) && (
+  const actions = (onRequest || canAssign) && (<>
     <div className="bd-row-actions po-actions">
       {onRequest && <button type="button" className="owner-secondary-button op-small" onClick={onRequest}>Ask to buy a number</button>}
-      {canAssign && <button type="button" className="owner-secondary-button op-small" onClick={() => navigate(`/ai-phone/numbers?assign=${businessId}`)}>Assign a number</button>}
+      {canAssign && <button type="button" className="owner-secondary-button op-small" onClick={() => navigate(`/ai-phone/numbers?assign=${businessId}`)}
+        disabled={Boolean(blocked)} aria-describedby={blocked ? `bd-assign-why-${businessId}` : undefined}>Assign a number</button>}
     </div>
-  );
+    {canAssign && blocked && <p id={`bd-assign-why-${businessId}`} className="bd-limit-detail">{blocked}</p>}
+  </>);
   if (!numbers.available) {
     return <Card title={title} action={actions}>{limitRows}<Empty>{NOT_AVAILABLE}</Empty>{fallbackRow && <ul className="op-list">{fallbackRow}</ul>}</Card>;
   }

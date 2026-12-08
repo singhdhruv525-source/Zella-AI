@@ -20,7 +20,7 @@ declare s text; d text; a record;
     "public.zella_plan_limit_state(uuid)": ["c7049449cbf85097b4f79cf5530d8c99", "a93c7738fe21e599efff25dc025a303c"]
   }';
   owned constant jsonb := '{
-    "public.zella_plan_limit_state_read(uuid)": "6080e8065c3a00bfb678ad27ac0b109f",
+    "public.zella_plan_limit_state_read(uuid)": "e80cfe9581eee045222df9dde85e76a8",
     "public.zella_admin_business_limits(uuid,uuid)": "4628a8bdc42aaf216db528653346aa91"
   }';
 begin

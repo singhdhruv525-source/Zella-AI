@@ -43,7 +43,7 @@ declare s text; d text; a record;
     "public.zella_plan_limit_state(uuid)": ["c7049449cbf85097b4f79cf5530d8c99", "a93c7738fe21e599efff25dc025a303c"]
   }';
   owned constant jsonb := '{
-    "public.zella_plan_limit_state_read(uuid)": "6080e8065c3a00bfb678ad27ac0b109f",
+    "public.zella_plan_limit_state_read(uuid)": "e80cfe9581eee045222df9dde85e76a8",
     "public.zella_admin_business_limits(uuid,uuid)": "4628a8bdc42aaf216db528653346aa91"
   }';
 begin
@@ -88,10 +88,12 @@ begin
   u := public.zella_usage_counts(p_business_id, coalesce(s.current_period_start, date_trunc('month', now())),
                                  coalesce(s.current_period_end, date_trunc('month', now()) + interval '1 month'));
   v_status := case when b.id is not null then 'plan' when s.id is not null then 'shared_plan' else 'no_plan' end;
-  -- the limit the database enforces, or null when none is (never a number that isn't enforced)
-  if v_status <> 'no_plan' and l ->> 'team_members' ~ '^\s*[0-9]{1,9}\s*$' then v_seat := (l ->> 'team_members')::numeric;
+  -- the limit the database enforces, or null when none is (never a number that isn't enforced). A value is read as
+  -- zella_entitlement_allows reads it, decimals included (a shared plan's JSON may say "2.0" or 3.5; CodeAnt on #688),
+  -- and given as the whole number of seats or numbers it lets through (used + 1 <= limit: 3.5 lets 3 through)
+  if v_status <> 'no_plan' and l ->> 'team_members' ~ '^\s*[0-9]{1,9}(\.[0-9]+)?\s*$' then v_seat := floor((l ->> 'team_members')::numeric);
   elsif v_status = 'plan' then v_seat := 0; end if;   -- a saved plan without a value refuses every seat
-  if v_status <> 'no_plan' and l ->> 'phone_numbers' ~ '^\s*[0-9]{1,9}\s*$' then v_num := (l ->> 'phone_numbers')::numeric + public.zella_extra_numbers_paid(p_business_id);
+  if v_status <> 'no_plan' and l ->> 'phone_numbers' ~ '^\s*[0-9]{1,9}(\.[0-9]+)?\s*$' then v_num := floor((l ->> 'phone_numbers')::numeric + public.zella_extra_numbers_paid(p_business_id));
   elsif v_status = 'plan' then v_num := 0; end if;
   return jsonb_build_object('status', v_status, 'plan_version', b.version,
     'team_seats', jsonb_build_object('limit', v_seat, 'used', coalesce((u ->> 'team_members')::int, 0)),
@@ -136,7 +138,7 @@ create index if not exists number_orders_business_open_idx on public.number_orde
 do $$
 declare s text; known constant jsonb := '{
     "public.zella_plan_limit_state(uuid)": "a93c7738fe21e599efff25dc025a303c",
-    "public.zella_plan_limit_state_read(uuid)": "6080e8065c3a00bfb678ad27ac0b109f",
+    "public.zella_plan_limit_state_read(uuid)": "e80cfe9581eee045222df9dde85e76a8",
     "public.zella_admin_business_limits(uuid,uuid)": "4628a8bdc42aaf216db528653346aa91"
   }';
 begin

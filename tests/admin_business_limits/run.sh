@@ -94,6 +94,18 @@ X=$(q "insert into public.billing_extra_lines (business_id, kind, location_id, c
 [ "$(as "${U}06" "select public.zella_plan_limit_state('$BA')")" = NOT_ALLOWED ] && ok "zella_plan_limit_state still refuses another business's owner (TEN-7)" || bad "cross read"
 [ "$(as "${U}01" "select public.zella_plan_limit_state('$BA') ->> 'status'")" = plan ] && ok "zella_plan_limit_state still answers the business's own owner" || bad "own read"
 q "delete from public.billing_extra_lines where id = '$X'" > /dev/null
+# CodeAnt on #688 (65f227c2): a shared plan's limits are JSON and may be written with decimals ("2.0", 3.5);
+# zella_entitlement_allows enforces those (used + 1 <= limit), so the read gives the whole number it lets through
+# (2.0 is 2, 3.5 lets 3 through), never null as if no limit were enforced
+BSH=$(mkbiz 'Test Decimal Salon'); industry "$BSH" beauty-salon
+SHP=$(q "insert into public.plans (name, slug, limits) values ('Test decimal shared', 'test-decimal-shared-$ZSFX', '{\"phone_numbers\": \"2.0\", \"team_members\": 3.5}') returning id" | head -1)
+q "insert into public.subscriptions (business_id, plan_id, status, current_period_start, current_period_end) values ('$BSH', '$SHP', 'active', now() - interval '1 day', now() + interval '29 days')" > /dev/null
+q "insert into public.business_phone_numbers (business_id, e164, status) values ('$BSH', '+15555550184', 'active'), ('$BSH', '+15555550185', 'active')" > /dev/null
+[ "$(lim "${U}08" "$BSH" " ->> 'status'")/$(lim "${U}08" "$BSH" " #>> '{phone_numbers,limit}'")/$(lim "${U}08" "$BSH" " #>> '{team_seats,limit}'")" = shared_plan/2/3 ] \
+  && [ "$(srv "select public.zella_entitlement_allows('$BSH', 'phone_numbers', 1)")" = f ] && [ "$(srv "select public.zella_entitlement_allows('$BSH', 'team_members', 3)")" = t ] \
+  && [ "$(srv "select public.zella_entitlement_allows('$BSH', 'team_members', 4)")" = f ] \
+  && ok "a shared plan's decimal limits are read as the database enforces them (2.0 numbers: 2, full; 3.5 seats: 3)" \
+  || bad "decimal shared plan: $(lim "${U}08" "$BSH")"
 
 # the archived original of zella_plan_limit_state: a forward re-run and the rollback check the pair (stored md5 and
 # md5 of its text), and neither trusts a missing or changed row; a stale row with the earlier version in place is refused

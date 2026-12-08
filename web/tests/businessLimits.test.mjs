@@ -74,3 +74,20 @@ test("the Phone tab's Ask to buy a number reads the answer with requestOutcome",
   const orders = readFileSync(new URL("../src/admin/ProviderOrders.jsx", import.meta.url), "utf8");
   assert.match(orders, /onDone\(requestOutcome\(await callOwnerFunction\("number_order_request"/);
 });
+
+// CodeAnt on #688 (OverviewCards.jsx:141): when the plan is full the database refuses another active number, so the
+// card's "Assign a number" is disabled and says why in plain words (aria-describedby); a read that failed or a plan
+// with no number limit never blocks it (the database still decides)
+test("Assign a number is off when the plan is full, with the reason; never off on a failed read or with no limit", async () => {
+  const { assignBlockedReason, ASSIGN_FULL } = await import("../src/business/limits.js");
+  assert.equal(ASSIGN_FULL, "The plan is full, so a number can't be assigned until the plan allows more.");
+  assert.equal(assignBlockedReason({ ...plan, numbers: { limit: 2, used: 2 } }), ASSIGN_FULL);
+  assert.equal(assignBlockedReason({ ...plan, numbers: { limit: 2, used: 3 } }), ASSIGN_FULL);
+  assert.equal(assignBlockedReason(plan), null);
+  for (const l of [undefined, null, { available: false }, { ...plan, status: "no_plan", numbers: { limit: null, used: 4 } }]) assert.equal(assignBlockedReason(l), null);
+  const cards = readFileSync(new URL("../src/business/OverviewCards.jsx", import.meta.url), "utf8");
+  const numbersCard = cards.slice(cards.indexOf("export function NumbersCard"), cards.indexOf("export function AlertsCard"));
+  assert.match(numbersCard, /const blocked = limits === undefined \? null : assignBlockedReason\(limits\);/);
+  assert.match(numbersCard, /disabled=\{Boolean\(blocked\)\} aria-describedby=\{blocked \? `bd-assign-why-\$\{businessId\}` : undefined\}>Assign a number<\/button>/);
+  assert.match(numbersCard, /\{canAssign && blocked && <p id=\{`bd-assign-why-\$\{businessId\}`\} className="bd-limit-detail">\{blocked\}<\/p>\}/);
+});
