@@ -9,7 +9,8 @@
 --      action number_assign, which checked the admin's session; the database checks the admin again: telephony.manage,
 --      NOT_ALLOWED). A new number is added active to the business (the plan limit and the open-release guard still
 --      apply: PHONE_NUMBER_LIMIT_REACHED, NUMBER_RELEASE_OPEN). With a number id, an edit of that number within its
---      own business: its label, and a first voice provider id; the number and a saved voice id never change in place
+--      own business: its label, and a first voice provider id (a label or voice id left out, or blank, keeps the saved
+--      one); the number and a saved voice id never change in place
 --      (PHONE_ROUTING_ID_IMMUTABLE; sql/zella_phone_routing_identity.sql, #263). A number of another business, by id or by number, is never moved
 --      here: NUMBER_MOVE_REQUIRED. A number the business already has is ALREADY_ASSIGNED. It holds the number (the same
 --      advisory lock as zella_number_assign_guard and the order claim), so two changes to one number run one at a time.
@@ -33,6 +34,8 @@
 -- zella_number_move_complete; #266 refuses a released number or phone ID for another business (delete and insert).
 -- Version guard (DB-3): each new function absent or exactly this file's version, otherwise VERSION_MISMATCH and nothing
 -- changes. Nothing existing is replaced. Read committed only, under the zella_schema_change lock. Safe to run twice.
+-- Lock: its triggers wait at most 2 seconds for business_phone_numbers (lock_timeout, AI-12: inbound calls read it); a
+-- re-run never waits behind a reader (CREATE OR REPLACE TRIGGER). The rollback's drops wait at most 2 seconds too.
 -- Deploy: this file first, then owner-provision-business (its number_assign calls the function and answers that it needs
 -- the update until it is applied; it never falls back to a direct write). Verify: tests/admin_number_assign/run.sh.
 -- Rollback: sql/rollback/zella_admin_number_assign_rollback.sql (drops the two triggers and three functions; keeps every
@@ -47,7 +50,7 @@ select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
 do $$
 declare s text; t text;
   owned constant jsonb := '{
-    "public.zella_admin_number_assign(uuid,uuid,text,text,text,uuid,text)": "1b14ebd0e518de20008e5cf44b5323e1",
+    "public.zella_admin_number_assign(uuid,uuid,text,text,text,uuid,text)": "4548992dc8c4346d4b1586cdb7a74b0e",
     "public.zella_number_move_guard_trg()": "5032651f2f7c80bbdad8987d59cacc36",
     "public.zella_number_capacity_lock_trg()": "d5267540c849e1f78d448016242c401a"
   }';
@@ -106,8 +109,12 @@ begin
   end if;
   return new;
 end $$;
-drop trigger if exists zella_number_capacity_lock on public.business_phone_numbers;
-create trigger zella_number_capacity_lock before insert or update of status, business_id on public.business_phone_numbers
+-- the triggers wait at most 2 seconds for their lock on business_phone_numbers, which zella_business_for_number reads
+-- to route every inbound call (AI-12; the voice path value, as zella_form_lead_match): a lock timeout stops the file and
+-- nothing changes. CREATE OR REPLACE TRIGGER takes share row exclusive, so a re-run never waits behind a reader (DROP
+-- TRIGGER took access exclusive; backend review of #607).
+set local lock_timeout = '2s';
+create or replace trigger zella_number_capacity_lock before insert or update of status, business_id on public.business_phone_numbers
   for each row execute function public.zella_number_capacity_lock_trg();
 
 -- A number changes business only as an approved number move whose hold has ended (zella_number_move_complete).
@@ -122,8 +129,7 @@ begin
   end if;
   return new;
 end $$;
-drop trigger if exists zella_number_move_guard on public.business_phone_numbers;
-create trigger zella_number_move_guard before update of business_id on public.business_phone_numbers
+create or replace trigger zella_number_move_guard before update of business_id on public.business_phone_numbers
   for each row execute function public.zella_number_move_guard_trg();
 
 create or replace function public.zella_admin_number_assign(p_actor uuid, p_business uuid, p_e164 text, p_vapi_id text, p_label text,
@@ -162,11 +168,11 @@ begin
     else
       -- the routing identity never changes in place (sql/zella_phone_routing_identity.sql, #263): an edit keeps the
       -- number and a saved voice provider id, and sets only the label and a first voice link; an id left out keeps the
-      -- saved one (CodeAnt P2 on #607)
+      -- saved one (CodeAnt P2 on #607), and so does a label left out (backend review of #607)
       if v_e <> n.e164 or (n.vapi_phone_number_id is not null and v_vapi is not null and v_vapi <> n.vapi_phone_number_id) then
         raise exception 'PHONE_ROUTING_ID_IMMUTABLE';
       end if;
-      update public.business_phone_numbers set vapi_phone_number_id = coalesce(n.vapi_phone_number_id, v_vapi), label = v_label
+      update public.business_phone_numbers set vapi_phone_number_id = coalesce(n.vapi_phone_number_id, v_vapi), label = coalesce(v_label, n.label)
        where id = n.id and business_id = p_business returning * into a;
     end if;
   exception when unique_violation then raise exception 'NUMBER_IN_USE';

@@ -15,7 +15,7 @@ select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
 do $$
 declare s text;
   owned constant jsonb := '{
-    "public.zella_admin_number_assign(uuid,uuid,text,text,text,uuid,text)": "1b14ebd0e518de20008e5cf44b5323e1",
+    "public.zella_admin_number_assign(uuid,uuid,text,text,text,uuid,text)": "4548992dc8c4346d4b1586cdb7a74b0e",
     "public.zella_number_move_guard_trg()": "5032651f2f7c80bbdad8987d59cacc36",
     "public.zella_number_capacity_lock_trg()": "d5267540c849e1f78d448016242c401a"
   }';
@@ -38,6 +38,9 @@ begin
     end if;
   end loop;
 end $$;
+-- the drops wait at most 2 seconds for their lock on business_phone_numbers, which zella_business_for_number reads to
+-- route every inbound call (AI-12, as the file): a lock timeout stops the rollback and nothing changes
+set local lock_timeout = '2s';
 drop trigger if exists zella_number_move_guard on public.business_phone_numbers;
 drop trigger if exists zella_number_capacity_lock on public.business_phone_numbers;
 drop function if exists public.zella_admin_number_assign(uuid, uuid, text, text, text, uuid, text);

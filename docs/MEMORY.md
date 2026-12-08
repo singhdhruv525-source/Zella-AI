@@ -846,7 +846,10 @@ most often needed:
   refuses an ID over 100 characters (`PHONE_ID_TOO_LONG`, "The voice provider's number ID is longer than 100
   characters. Check it and try again. Nothing was changed.") and a label over 60 (`LABEL_TOO_LONG`, "The label is longer
   than 60 characters. Shorten it and try again. Nothing was changed."), where it used to cut the label with `left(...,
-  60)`; a number is checked whole, never cut to 20 characters first. The lock test waits on the exact per-business lock, not any advisory lock: the number's own lock
+  60)`; a number is checked whole, never cut to 20 characters first. An edit that leaves the label out keeps the saved label, as
+  it keeps the voice ID. The file's triggers and the rollback's drops wait at most 2 seconds for `business_phone_numbers`
+  (`lock_timeout`, AI-12: every inbound call reads it), and a re-run uses `CREATE OR REPLACE TRIGGER`, so it never waits
+  behind a reader (backend review of #607). The lock test waits on the exact per-business lock, not any advisory lock: the number's own lock
   (`zella_number_assign_guard`) comes first, so the old wait could let the second add start too soon (8 Dec 2026,
   CodeAnt nitpicks). The numbers page is AI and phone's Numbers view; Voice & numbers is gone (AP1).
 - **D-82, phone design with UXKIN (owner, 4 Dec 2026):** "Everything related to phone design should be handled by

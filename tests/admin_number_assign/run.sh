@@ -109,9 +109,46 @@ for tg in zella_number_capacity_lock zella_number_move_guard; do
   q "drop trigger $tg on public.business_phone_numbers" > /dev/null
 done
 q "drop function public.zr607_other_trg()" > /dev/null
+# The file and its rollback wait at most 2 seconds for their lock on business_phone_numbers (backend review of #607,
+# AI-12): zella_business_for_number reads it to route every inbound call, so neither may queue behind a long write and
+# then hold up the calls behind it. lock_timeout = 2s, as the other voice path files (zella_form_lead_match, #285). The
+# holder is synchronized on the lock itself, never on timing: it answers only once its LOCK TABLE has returned, and
+# pg_locks (after pg_stat_clear_snapshot(), by its run-unique application name) shows the lock granted. The wait must end
+# with a lock timeout within 2 to 4 seconds, changing nothing; a file with no timeout would wait for the holder, so it is
+# stopped at 10 seconds and that fails too. A re-run of the file never waits behind a reader (CREATE OR REPLACE TRIGGER
+# takes share row exclusive; DROP TRIGGER took access exclusive, which waits for every reader).
+HOLDAPP="zr169_hold_$ZSFX"
+hold() {   # $1 the lock mode, $2 its pg_locks name: a session holding it on business_phone_numbers, seen granted
+  local mode=$1 name=$2 got="" held
+  HOLDERR=$(mktemp)
+  coproc HOLD { PGAPPNAME=$HOLDAPP exec "${P[@]}" 2> "$HOLDERR"; }
+  HOLD_IN=${HOLD[1]}; HOLD_OUT=${HOLD[0]}; HOLD_PID_=$HOLD_PID
+  echo "begin; lock table public.business_phone_numbers in $mode mode; select 'held';" >&"$HOLD_IN"
+  read -r -t 30 got <&"$HOLD_OUT" || true
+  held=$("${P[@]}" -c "select pg_stat_clear_snapshot()" -c "select count(*) from pg_locks l join pg_stat_activity a on a.pid = l.pid
+    where a.datname = current_database() and a.application_name = '$HOLDAPP' and l.locktype = 'relation'
+      and l.relation = 'public.business_phone_numbers'::regclass and l.mode = '$name' and l.granted" | tail -1)
+  [ "$got" = held ] && [ "$held" = 1 ] && return 0
+  bad "the session holding business_phone_numbers never held it ('$got', $held): $(head -3 "$HOLDERR")"; release; return 1; }
+release() { echo "rollback;" >&"$HOLD_IN" 2> /dev/null; exec {HOLD_IN}>&-; wait "$HOLD_PID_" 2> /dev/null; rm -f "$HOLDERR"; }
+during() {   # $1 the lock mode, $2 its pg_locks name, then the command: run while it is held; sets out, arc and took (ms)
+  local mode=$1 name=$2; shift 2; out=""; arc=0; took=0
+  hold "$mode" "$name" || { arc=-1; return 1; }
+  local t0; t0=$(date +%s%N)
+  out=$(timeout 10 "$@" 2>&1) || arc=$?
+  took=$(( ($(date +%s%N) - t0) / 1000000 )); release; }
+timedout() { [ "$arc" != 0 ] && [ "$arc" != -1 ] && [[ "$out" == *"canceling statement due to lock timeout"* ]] && [ "$took" -ge 2000 ] && [ "$took" -le 4000 ]; }
+during "row exclusive" RowExclusiveLock "${P[@]}" -f "$F"
+timedout && [ "$(mine)" = "false/0" ] \
+  && ok "while a write holds business_phone_numbers, the file stops with a lock timeout after $took ms (2 to 4 s), creating nothing" \
+  || bad "the file under a held write lock: exit $arc, $took ms, $(mine): $(grep -m1 -E 'ERROR|lock' <<< "$out")"
 "${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(mine)" = "true/2" ] && ok "applies (the function and two triggers)" || { bad "apply: $("${P[@]}" -f "$F" 2>&1 | grep -m1 ERROR)"; finish; exit 1; }
 M1=$(fp)
 "${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(fp)" = "$M1" ] && [ "$(mine)" = "true/2" ] && ok "applies again (idempotent)" || bad "second apply"
+during "access share" AccessShareLock "${P[@]}" -f "$F"
+[ "$arc" = 0 ] && [ "$took" -lt 2000 ] && [ "$(fp)" = "$M1" ] && [ "$(mine)" = "true/2" ] \
+  && ok "a re-run never waits behind a reader of business_phone_numbers ($took ms), and changes nothing" \
+  || bad "a re-run behind a reader: exit $arc, $took ms: $(grep -m1 -E 'ERROR|lock' <<< "$out")"
 
 # who may assign
 [ "$(assign "${U}4" "$A" +15125550601)" = NOT_ALLOWED ] && ok "support (no telephony.manage) can't" || bad "support"
@@ -157,6 +194,10 @@ N1=$(assign "${U}3" "$A" "+1 (512) 555-0601" "'vapi-new'" "'Front desk'")
 [ "$(assign "${U}3" "$A" +15125550601 null "'Desk'" "'$N1'")" = "$N1" ] \
   && [ "$(q "select label || '/' || vapi_phone_number_id from public.business_phone_numbers where id = '$N1'")" = "Desk/vapi-new" ] \
   && ok "a label edit with the voice provider ID left out keeps the saved ID" || bad "label edit without vapi: $(q "select label || '/' || coalesce(vapi_phone_number_id, 'none') from public.business_phone_numbers where id = '$N1'")"
+# an edit that leaves the label out keeps the saved one too, as the voice provider ID (backend review of #607)
+[ "$(assign "${U}3" "$A" +15125550601 null null "'$N1'")" = "$N1" ] \
+  && [ "$(q "select label || '/' || vapi_phone_number_id from public.business_phone_numbers where id = '$N1'")" = "Desk/vapi-new" ] \
+  && ok "an edit that leaves the label out keeps the saved label" || bad "edit without a label: $(q "select coalesce(label, 'none') from public.business_phone_numbers where id = '$N1'")"
 q "update public.business_phone_numbers set label = 'Main line' where id = '$N1'" > /dev/null
 [ "$(assign "${U}3" "$A" +15125550601 null null "'ca000000-0000-0000-0000-0000000001ff'")" = NOT_FOUND ] && ok "an unknown number id is NOT_FOUND" || bad "unknown number"
 # an edit never changes a number's routing identity (owner decision for #263; CodeAnt on #607: changing e164 while a move
@@ -227,6 +268,7 @@ xholds() { local n=0; until [ "$(q "select count(*) from (select pg_stat_clear_s
     n=$((n + 1)); [ $n -gt 200 ] && { echo "RACE_TIMEOUT: the first add never held A's capacity lock"; return 1; }; sleep 0.05; done; }
 ( PGAPPNAME=$XAPP "${P[@]}" -c "begin" -c "insert into public.business_phone_numbers (business_id, e164, status) values ('$A', '+15125550610', 'active')" \
     -c "$(loop_until "$ywaits" "the second add never waited")" -c "commit" > "$LX" 2>&1; echo "rc $?" >> "$LX" ) & x=$!
+SECOND=""   # set even when the wait times out, so the check below counts a FAIL (set -u)
 xholds && SECOND=$(PGAPPNAME=$YAPP q "insert into public.business_phone_numbers (business_id, e164, status) values ('$A', '+15125550611', 'active')" 2>&1); wait $x
 grep -qx 'rc 0' "$LX" && [[ "$SECOND" == *PHONE_NUMBER_LIMIT_REACHED* ]] \
   && [ "$(q "select count(*) from public.business_phone_numbers where business_id = '$A' and e164 in ('+15125550610', '+15125550611')")" = 1 ] \
@@ -236,6 +278,7 @@ q "delete from public.business_phone_numbers where e164 = '+15125550610'" > /dev
 # limit, so a wait on A's lock would end in a lock timeout (A's add never commits first)
 ( PGAPPNAME=$XAPP "${P[@]}" -c "begin" -c "insert into public.business_phone_numbers (business_id, e164, status) values ('$A', '+15125550612', 'active')" \
     -c "$(loop_until "exists (select 1 from public.business_phone_numbers where e164 = '+15125550613')" "the number of the other business never arrived")" -c "rollback" > "$LX" 2>&1; echo "rc $?" >> "$LX" ) & x=$!
+OTHER=""
 xholds && OTHER=$(PGAPPNAME=$YAPP "${P[@]}" -c "set lock_timeout = '10s'" -c "insert into public.business_phone_numbers (business_id, e164, status) values ('$C', '+15125550613', 'active') returning business_id" 2>&1); wait $x
 [ "$OTHER" = "$C" ] && grep -qx 'rc 0' "$LX" && ok "another business never waits (the lock is per business)" || bad "lock other: $OTHER / $(tr '\n' ' ' < "$LX")"
 
@@ -264,6 +307,10 @@ q "drop trigger zella_number_move_guard on public.business_phone_numbers;
 [[ "$("${P[@]}" -f "$RB" 2>&1)" == *ROLLBACK_DRIFT*zella_number_capacity_lock* ]] && [ "$(mine)" = "true/2" ] && ok "a disabled trigger stops the rollback" || bad "trigger disabled drift"
 q "alter table public.business_phone_numbers enable trigger zella_number_capacity_lock" > /dev/null
 [ "$(q "$TD")" = "$T0" ] && ok "with both triggers as made again, nothing else changed" || bad "trigger restore: $(q "$TD")"
+during "row exclusive" RowExclusiveLock "${P[@]}" -f "$RB"
+timedout && [ "$(mine)" = "true/2" ] && [ "$(q "$TD")" = "$T0" ] \
+  && ok "while a write holds business_phone_numbers, the rollback stops with a lock timeout after $took ms (2 to 4 s), changing nothing" \
+  || bad "the rollback under a held write lock: exit $arc, $took ms, $(mine): $(grep -m1 -E 'ERROR|lock' <<< "$out")"
 ROWS=$(q "select count(*) from public.business_phone_numbers"); AUD=$(q "select count(*) from public.audit_logs where action = 'telephony.number_assigned'")
 "${P[@]}" -f "$RB" > /dev/null 2>&1 && [ "$(mine)" = "false/0" ] && ok "rollback removes the function and both triggers" || bad "rollback: $("${P[@]}" -f "$RB" 2>&1 | grep -m1 ERROR)"
 "${P[@]}" -f "$RB" > /dev/null 2>&1 && [ "$(mine)" = "false/0" ] && ok "rollback runs twice" || bad "second rollback"
