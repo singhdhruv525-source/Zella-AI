@@ -15,6 +15,9 @@ do $$ begin   -- read committed only: a statement after the lock below sees what
   end if;
 end $$;
 select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
+-- CREATE and DROP POLICY on audit_logs take ACCESS EXCLUSIVE: wait at most 2 seconds for it, so a lock held elsewhere
+-- stops this run with nothing changed instead of queueing every read of audit_logs behind it (reviewer P3 on #257)
+set local lock_timeout = '2s';
 do $$
 declare
   want jsonb := jsonb_build_object(

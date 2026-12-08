@@ -864,7 +864,8 @@ before and proof after (`NN-4`, `DEC-1`). The two steps don't depend on each oth
    returns `zella_audit_hide_plan_saves` with `(action <> 'billing.plan_saved'::text)` and `zella_audit_billing_roles`
    with the `starts_with` and `zella_has_role` expression, both `f`; and
    `select md5(pg_get_functiondef('public.zella_security_log(uuid,integer,timestamp with time zone)'::regprocedure));`
-   returns `ac7e2be9c71daec569586269d39a92d3`.
+   returns `ac7e2be9c71daec569586269d39a92d3`. The file and its rollback wait at most 2 seconds for the ACCESS EXCLUSIVE
+   lock on `audit_logs` (`lock_timeout`): a lock held elsewhere stops them with nothing changed; run them again.
 2. Deploy `owner-provision-business`. Verify with a harmless read: signed in as an admin who isn't a Zella Voice
    owner, Audit logs filtered to the action `billing.plan_saved` shows no rows; as a Zella Voice owner it shows them.
 3. Rollback if needed: `sql/rollback/run.sh sql/rollback/zella_plan_audit_member_reads_rollback.sql ...` (reopens the

@@ -42,6 +42,17 @@ pass=0; ok() { echo "PASS $1"; pass=$((pass + 1)); }
 fail() { echo "FAIL $1"; exit 1; }
 soft=0; sfail() { echo "FAIL $1"; soft=$((soft + 1)); }   # the archive pairing checks report every failure, then fail the run
 
+# a lock held elsewhere stops the file or the rollback after 2 seconds (lock_timeout; reviewer P3 on #257): CREATE and
+# DROP POLICY on audit_logs take ACCESS EXCLUSIVE, which would otherwise queue every read of audit_logs behind them. A
+# second session (a run-unique application name) holds an ACCESS SHARE lock on audit_logs; the run is bounded so a
+# missing lock_timeout fails the check instead of hanging; the holder is ended after
+held_run() { local app="zpr_plan_audit_hold_${ZSFX}_$1" out i
+  PGAPPNAME=$app "${P[@]}" -c "begin" -c "lock table public.audit_logs in access share mode" -c "select pg_sleep(60)" -c "commit" > /dev/null 2>&1 &
+  local hp=$!
+  for i in $(seq 1 200); do [ "$("${P[@]}" -c "select count(*) from pg_locks l join pg_stat_activity a using (pid) where a.application_name = '$app' and l.relation = 'public.audit_logs'::regclass and l.granted")" -ge 1 ] && break; sleep 0.05; done
+  out=$(timeout 30 "${@:2}" 2>&1)
+  "${P[@]}" -c "select pg_terminate_backend(pid) from pg_stat_activity where application_name = '$app'" > /dev/null; wait "$hp" 2> /dev/null
+  printf '%s' "$out"; }
 before=$(state); rows_before=$(rows)
 "${P[@]}" -f "$HERE/cases.sql" > /dev/null 2>&1 && fail "the cases passed without the file"
 ok "the cases fail on production's policies (the finding is real: members read plan save rows)"
@@ -53,6 +64,8 @@ for f in "$MIG" "$RB"; do
 done
 [ "$(state)" = "$before" ] || fail "a refused run changed the policies"
 ok "the file and the rollback take the schema change lock and refuse anything but read committed"
+out=$(held_run f "${P[@]}" -f "$MIG")
+[[ "$out" == *"lock timeout"* ]] && [ "$(state)" = "$before" ] && ok "a lock held on audit_logs stops the file after 2 seconds, changing nothing" || fail "file lock_timeout: $out"
 
 # drift 1: the member policy is not production's; drift 2: a different policy already has this file's name
 "${P[@]}" -c "alter policy \"business members can view audit logs\" on public.audit_logs using (business_id is not null)" > /dev/null
@@ -109,6 +122,8 @@ ok "the file refuses an applied security log whose archived original is missing 
 "${P[@]}" -f "$MIG" > /dev/null
 [ "$(state)" = "$after" ] && [ "$after" != "$before" ] || fail "the second run changed something"
 ok "the file applies twice with the same result"
+out=$(held_run r "$REPO/sql/rollback/run.sh" "$RB" -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d "$DB" -q)
+[[ "$out" == *"lock timeout"* ]] && [ "$(state)" = "$after" ] && ok "a lock held on audit_logs stops the rollback after 2 seconds, changing nothing" || fail "rollback lock_timeout: $out"
 
 "${P[@]}" -f "$HERE/cases.sql" > /dev/null
 [ "$(rows)" = "$rows_before" ] || fail "audit rows changed"

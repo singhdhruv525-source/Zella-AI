@@ -21,6 +21,7 @@
 -- GUARD (DB-3): audit_logs must have row security on and the member policy must be production's exact one; each new
 -- policy must be absent or exactly this file's; otherwise VERSION_MISMATCH and nothing changes. Safe to run twice (DB-2).
 -- LOCK: read committed only (ISOLATION_REQUIRED), then the schema change lock hashtextextended('zella_schema_change', 0).
+-- Then lock_timeout 2s: a lock held on audit_logs stops it after 2 seconds, nothing changed; run it again.
 -- VERIFY: select pg_get_expr(polqual, polrelid), polpermissive from pg_policy
 --           where polrelid = 'public.audit_logs'::regclass and polname = 'zella_audit_hide_plan_saves';
 --         returns (action <> 'billing.plan_saved'::text) | f; the same query for zella_audit_billing_roles returns
@@ -35,6 +36,9 @@ do $$ begin   -- read committed only: a statement after the lock below sees what
   end if;
 end $$;
 select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
+-- CREATE and DROP POLICY on audit_logs take ACCESS EXCLUSIVE: wait at most 2 seconds for it, so a lock held elsewhere
+-- stops this run with nothing changed instead of queueing every read of audit_logs behind it (reviewer P3 on #257)
+set local lock_timeout = '2s';
 do $$
 declare
   t constant regclass := to_regclass('public.audit_logs');
