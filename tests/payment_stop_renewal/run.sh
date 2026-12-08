@@ -18,8 +18,9 @@
 # PAYMENT_REQUIRED (nothing left behind) and auto reload buys nothing (counted); a repeat of an earlier purchase answers it; another business unaffected; switch off a counted dry run;
 # paying ends it; grants unchanged; exact rollback, twice; drift refused both ways.
 # AI-12: with a write or a call's read held open on payment_stop_events or subscriptions, the file and its rollback
-# each give up with a lock timeout, changing nothing (lock waits read pg_locks, no sleeps). The packs rollback refuses
-# (ROLLBACK_ARCHIVE_MISSING) when the archive table itself is missing while its functions are installed.
+# each give up with a lock timeout within 2 to 4 seconds, changing nothing (lock waits read pg_locks, no sleeps). Both
+# rollbacks refuse (ROLLBACK_ARCHIVE_MISSING) when the archive table itself is missing while their functions are
+# installed, and succeed without it when nothing of theirs is.
 # Isolated server only (tests/lib/aiphone_fixtures.sh); never production (QA-1). No provider is called. Made up data only.
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}
@@ -192,7 +193,7 @@ lk_kill() {   # this run's own sessions of the given application names
   q "select count(pg_terminate_backend(pid)) from pg_stat_activity where application_name in ($(printf "'%s'," "$@" | sed 's/,$//'))" > /dev/null; }
 lk_try() {   # file: its output, run with a 20 second cap, then the seconds it took
   local t0=$SECONDS out; out=$(PGAPPNAME=$LK_RUN timeout 20 "${P[@]}" -f "$1" 2>&1); echo "$out"; echo "took $((SECONDS - t0))"; }
-lk_quick() { [[ "$(tail -1 <<< "$1")" =~ ^took\ ([0-9]|1[0-2])$ ]]; }   # gave up within 12 seconds (the files wait 5)
+lk_quick() { [[ "$(tail -1 <<< "$1")" =~ ^took\ [0-4]$ ]]; }   # gave up within about 2 to 4 seconds (the files wait 2)
 zclaim_on_exit() { lk_end rollback; rm -rf "$LK_DIR"; return 0; }
 stop() { q "select coalesce(public.zella_payment_stop('$1') ->> '$2', '')"; }
 note() { srv "select public.zella_payment_stop_note('$1', '$2') ->> 'enforced'"; }
@@ -255,7 +256,7 @@ q "$CSU_DEF" > /dev/null || bad "handler put back"
   && ok "refuses to run at repeatable read, changing nothing" || bad "isolation"
 # AI-12 (CodeAnt on #691): the file's ALTER takes ACCESS EXCLUSIVE on payment_stop_events (calls to a stopped business
 # write it) and each CREATE INDEX takes SHARE on subscriptions (Stripe's webhooks write it). With a write held open on
-# either table, the file gives up with a lock timeout within seconds (never queued, holding up every later call or write
+# either table, the file gives up with a lock timeout within 4 seconds (never queued, holding up every later call or write
 # behind it), changing nothing
 LK_RUN=zpr_ddl_$ZCLAIM_DB; LK_EV=zpr_events_$ZCLAIM_DB; LK_SUB=zpr_subs_$ZCLAIM_DB; LK_GATE=zpr_gate_$ZCLAIM_DB
 NARC() { q "select count(*) from public.zella_function_archive where migration = 'zella_payment_stop_renewal'"; }
@@ -267,9 +268,9 @@ lk_case() {   # name, application name, statements held open, relation, lock mod
   [ "$held" = t ] && [[ "$out" == *"lock timeout"* ]] && lk_quick "$out" && [ "$(fp)" = "$7" ] && ok "$1" \
     || bad "lock wait ($1): held $held; $(grep -m1 ERROR <<< "$out") $(tail -1 <<< "$out"); fingerprint $([ "$(fp)" = "$7" ] && echo same || echo changed)"; }
 NA0=$(NARC)
-lk_case "with a write held open on payment_stop_events, the file gives up with a lock timeout within seconds, changing nothing (AI-12)" \
+lk_case "with a write held open on payment_stop_events, the file gives up with a lock timeout within 4 seconds, changing nothing (AI-12)" \
   "$LK_EV" "lock table public.payment_stop_events in row exclusive mode;" public.payment_stop_events RowExclusiveLock "$F" "$FP0"
-lk_case "with a write held open on subscriptions, the file's CREATE INDEX gives up with a lock timeout within seconds, changing nothing (AI-12)" \
+lk_case "with a write held open on subscriptions, the file's CREATE INDEX gives up with a lock timeout within 4 seconds, changing nothing (AI-12)" \
   "$LK_SUB" "update public.subscriptions set updated_at = updated_at where business_id = '$A';" public.subscriptions RowExclusiveLock "$F" "$FP0"
 [ "$(NARC)" = "$NA0" ] || bad "lock waits left archived copies: $(NARC)"
 "${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(fp)" != "$FP0" ] && ok "applies" || { bad "apply: $("${P[@]}" -f "$F" 2>&1 | grep -m1 ERROR)"; finish; exit 1; }
@@ -277,10 +278,10 @@ FP1=$(fp)
 "${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(fp)" = "$FP1" ] && ok "applies again, changing nothing (DB-2)" || bad "second apply"
 # AI-12: the rollback's reason check (ACCESS EXCLUSIVE on payment_stop_events, no renewal_unpaid record yet) and its
 # DROP INDEX (ACCESS EXCLUSIVE on subscriptions, which every call's gate reads through zella_payment_stop) each give up
-# with a lock timeout within seconds while a call's read or a write is held open, changing nothing
-lk_case "with a write held open on payment_stop_events, the rollback gives up with a lock timeout within seconds, changing nothing (AI-12)" \
+# with a lock timeout within 4 seconds while a call's read or a write is held open, changing nothing
+lk_case "with a write held open on payment_stop_events, the rollback gives up with a lock timeout within 4 seconds, changing nothing (AI-12)" \
   "$LK_EV" "lock table public.payment_stop_events in row exclusive mode;" public.payment_stop_events RowExclusiveLock "$RB" "$FP1"
-lk_case "with a call's read of subscriptions held open (the gate's zella_payment_stop), the rollback's DROP INDEX gives up with a lock timeout within seconds, changing nothing (AI-12)" \
+lk_case "with a call's read of subscriptions held open (the gate's zella_payment_stop), the rollback's DROP INDEX gives up with a lock timeout within 4 seconds, changing nothing (AI-12)" \
   "$LK_GATE" "select public.zella_payment_stop('$A') is not null;" public.subscriptions AccessShareLock "$RB" "$FP1"
 
 # ---- the check (D-137)
@@ -544,6 +545,12 @@ switch false
 q "delete from public.payment_stop_events where reason = 'renewal_unpaid'" > /dev/null
 "${P[@]}" -f "$RB" > /dev/null 2>&1 && [ "$(fp)" = "$FP0" ] && ok "rollback restores the state before exactly (DB-4)" || bad "rollback exact"
 "${P[@]}" -f "$RB" > /dev/null 2>&1 && [ "$(fp)" = "$FP0" ] && ok "rollback again changes nothing" || bad "rollback twice"
+# with no archive table and nothing of this file's installed it is already rolled back: it succeeds, changing nothing
+# (never a compile error on the archive's row type)
+q "alter table public.zella_function_archive rename to zpl2_hidden_archive" > /dev/null
+RAM=$("${P[@]}" -f "$RB" 2>&1); RAMRC=$?
+q "alter table public.zpl2_hidden_archive rename to zella_function_archive" > /dev/null
+[ "$RAMRC" = 0 ] && [ "$(fp)" = "$FP0" ] && ok "rollback with no archive table and nothing of its own installed: succeeds, changing nothing" || bad "rb no archive, rolled back: $RAMRC $(grep -m1 ERROR <<< "$RAM")"
 "${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(fp)" = "$FP1" ] && ok "applies again after the rollback" || bad "reapply 2"
 # the archived functions missing while this file's are installed: the rollback refuses before changing anything (the
 # pattern CodeAnt found on #682)
@@ -551,6 +558,13 @@ q "update public.zella_function_archive set migration = 'zpl2_hidden' where migr
 FPH=$(fp)
 [[ "$("${P[@]}" -f "$RB" 2>&1)" == *ROLLBACK_ARCHIVE_MISSING* ]] && [ "$(fp)" = "$FPH" ] && ok "rollback refuses when the archived functions are missing (ROLLBACK_ARCHIVE_MISSING), changing nothing" || bad "rb archive missing"
 q "update public.zella_function_archive set migration = 'zella_payment_stop_renewal' where migration = 'zpl2_hidden'" > /dev/null
+# the archive table itself missing while this file's functions are installed: refused (ROLLBACK_ARCHIVE_MISSING), never
+# a compile error or a quiet success
+q "alter table public.zella_function_archive rename to zpl2_hidden_archive" > /dev/null
+RAM=$("${P[@]}" -f "$RB" 2>&1)
+q "alter table public.zpl2_hidden_archive rename to zella_function_archive" > /dev/null
+[[ "$RAM" == *ROLLBACK_ARCHIVE_MISSING* ]] && [ "$(fp)" = "$FP1" ] \
+  && ok "rollback refuses when the archive table itself is missing while its functions are installed (ROLLBACK_ARCHIVE_MISSING), changing nothing" || bad "rb archive table missing: $(grep -m1 ERROR <<< "$RAM") $(fp)"
 # an archived text runs only when it is the paired original, whole: a changed archived definition, or a changed stored
 # md5, is refused before anything is restored or deleted
 RARC() { q "select string_agg(signature || md5(definition) || definition_md5, ',' order by signature) from public.zella_function_archive where migration = 'zella_payment_stop_renewal'"; }

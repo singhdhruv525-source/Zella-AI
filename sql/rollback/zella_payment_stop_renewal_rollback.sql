@@ -7,9 +7,10 @@
 -- committed only, under the zella_schema_change lock and then the zella_billing_chain lock.
 -- An archived text runs only when it is the paired original, whole (its stored md5 and the md5 of its definition both
 -- the version it was made from), otherwise ROLLBACK_DRIFT; this file's version installed with its archived original gone
--- is ROLLBACK_ARCHIVE_MISSING. Every check runs before anything is restored or deleted.
+-- is ROLLBACK_ARCHIVE_MISSING, also when the archive table itself is missing (with nothing of this file's installed and
+-- no archive table it is already rolled back, and succeeds). Every check runs before anything is restored or deleted.
 -- Refuses while payment_stop_live is on (ROLLBACK_SWITCH_ON) or a request to turn it on waits
--- (ROLLBACK_REQUEST_WAITING), under the switch's own lock (CodeAnt on #676). Gives up after a 5 second wait for
+-- (ROLLBACK_REQUEST_WAITING), under the switch's own lock (CodeAnt on #676). Gives up after a 2 second wait for
 -- payment_stop_events or subscriptions (lock_timeout, AI-12), changing nothing. Verify: tests/payment_stop_renewal/run.sh.
 begin;
 do $$ begin
@@ -35,11 +36,12 @@ do $$ begin
 end $$;
 -- AI-12 (CodeAnt on #691): the reason check below takes ACCESS EXCLUSIVE on payment_stop_events (calls to a stopped
 -- business write it) and each DROP INDEX takes ACCESS EXCLUSIVE on subscriptions (zella_call_gate reads it on every
--- call), so each waits 5 seconds at most: then the rollback stops with "lock timeout", nothing changed, and is run again
+-- call), so each waits 2 seconds at most: then the rollback stops with "lock timeout", nothing changed, and is run again
 -- when calls are quiet. DROP INDEX CONCURRENTLY can't run inside a transaction. Set after the advisory locks.
-set local lock_timeout = '5s';
+set local lock_timeout = '2s';
 do $$
-declare s text; d text; a public.zella_function_archive;
+declare s text; d text; a record;   -- a record, not the archive's row type, so a missing archive table is reported below
+  v_arch boolean := to_regclass('public.zella_function_archive') is not null;
   known constant jsonb := '{
     "public.zella_payment_stop(uuid)": ["adab91fd1a350efda09b86933f21437d", "699b943a413a4783e8f48f276e889137"],
     "public.zella_payment_stop_notify_due(integer)": ["b87469d5717dcb1d1265743fb8e05b95", "58caf63d258fa7e1e82cfab78257e709"],
@@ -58,10 +60,14 @@ begin
     end if;
   end loop;
   -- this file's version installed: its archived copy must be there (else ROLLBACK_ARCHIVE_MISSING, the pattern CodeAnt
-  -- found on #682) and be the paired original, whole: its stored md5 and the md5 of its definition both the earlier
-  -- version (else ROLLBACK_DRIFT). Every check before anything is restored or deleted.
+  -- found on #682, also when the archive table itself is gone) and be the paired original, whole: its stored md5 and the
+  -- md5 of its definition both the earlier version (else ROLLBACK_DRIFT). Every check before anything is restored or
+  -- deleted.
   for s in select jsonb_object_keys(known) loop
     if md5(pg_get_functiondef(s::regprocedure)) = known -> s ->> 1 then
+      if not v_arch then
+        raise exception 'ROLLBACK_ARCHIVE_MISSING: zella_function_archive is missing, so the archived % is too; nothing was changed', s;
+      end if;
       a := null;
       select * into a from public.zella_function_archive where migration = 'zella_payment_stop_renewal' and signature = s;
       if a.signature is null then
@@ -80,7 +86,11 @@ begin
       end if;
     end if;
   end loop;
-  delete from public.zella_function_archive where migration = 'zella_payment_stop_renewal';
+  -- no archive table: every function is already the earlier version (checked above), so there is nothing to restore
+  -- or delete; the reason check and the indexes below are still put back
+  if v_arch then
+    delete from public.zella_function_archive where migration = 'zella_payment_stop_renewal';
+  end if;
   if to_regclass('public.payment_stop_events') is not null
      and not exists (select 1 from public.payment_stop_events where reason = 'renewal_unpaid') then
     alter table public.payment_stop_events drop constraint if exists payment_stop_events_reason_check;

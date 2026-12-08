@@ -1018,7 +1018,7 @@ turns the stop on.
    `sql/zella_extra_line_money_rules.sql` (`e6430626…`) makes it; with any other version it refuses with
    `VERSION_MISMATCH` and changes nothing (CodeAnt on #691), because automatic payment off might never be recorded and
    so would never stop. A later file that changes the handler adds its version here.
-   Its DDL waits 5 seconds at most (`lock_timeout`, `AI-12`): the reason check on `payment_stop_events` (ACCESS
+   Its DDL waits 2 seconds at most (`lock_timeout`, `AI-12`): the reason check on `payment_stop_events` (ACCESS
    EXCLUSIVE; calls to a stopped business write it) and the two indexes on `subscriptions` (SHARE, which blocks Stripe's
    writes; `CONCURRENTLY` can't run in the file's one transaction). When calls or webhooks are busy it stops with "lock
    timeout" and changes nothing: run it again when they are quiet. Its rollback does the same (the reason check, and

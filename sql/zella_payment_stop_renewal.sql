@@ -44,7 +44,7 @@
 -- it (CodeAnt on #691). Version guard (DB-3): each function is exactly the
 -- version those files make (archived first) or this file's, otherwise VERSION_MISMATCH and nothing changes. Read
 -- committed only, under the zella_schema_change lock and then the zella_billing_chain lock. Safe to run twice. Gives up
--- after a 5 second wait for payment_stop_events or subscriptions (lock_timeout, AI-12), changing nothing.
+-- after a 2 second wait for payment_stop_events or subscriptions (lock_timeout, AI-12), changing nothing.
 -- Verify: tests/payment_stop_renewal/run.sh. Rollback: sql/rollback/zella_payment_stop_renewal_rollback.sql (exact; it
 -- goes before R12e's, R12d's and R12a's rollbacks, which refuse while this file is applied).
 -- Needs the owner's approval before it is applied to production (NN-4); payment_stop_live stays off (D-125).
@@ -90,14 +90,14 @@ begin
   end loop;
 end $$;
 
--- AI-12 (CodeAnt on #691): every DDL below waits 5 seconds at most for its table, then the file stops with "lock timeout"
+-- AI-12 (CodeAnt on #691): every DDL below waits 2 seconds at most for its table, then the file stops with "lock timeout"
 -- and its whole transaction rolls back, nothing changed; it gives up harmlessly when calls are busy, so run it again when
 -- they are quiet. The ALTER takes ACCESS EXCLUSIVE on payment_stop_events, which calls to a stopped business write; each
 -- CREATE INDEX takes SHARE on subscriptions, which blocks its writes (Stripe's webhooks) while it waits or builds, and
 -- queued it would hold up every later write. CREATE INDEX CONCURRENTLY can't run inside a transaction, and this file is
 -- one (QA-5), so the timeout is what bounds the wait. Set after the advisory locks, so waiting for another schema change
 -- is unchanged.
-set local lock_timeout = '5s';
+set local lock_timeout = '2s';
 
 -- 2. the record takes the new reason (wider check; kept by the rollback while a record uses it)
 alter table public.payment_stop_events drop constraint if exists payment_stop_events_reason_check;
@@ -142,7 +142,7 @@ begin
     'since', v_since);
 end $$;
 
--- 3. the notice job (each index under the 5 second lock_timeout set above: it gives up rather than queue behind writes)
+-- 3. the notice job (each index under the 2 second lock_timeout set above: it gives up rather than queue behind writes)
 create index if not exists subscriptions_payment_stop_renewal_idx on public.subscriptions (current_period_end)
   where provider = 'stripe' and status in ('active', 'renewal_due') and (metadata ->> 'collection_method') = 'send_invoice';
 -- D-153: the job's third branch reads only auto pay on subscriptions past their period end (Stripe's charge window or
