@@ -238,6 +238,18 @@ done
 [ "$(srv "select public.zella_number_move_complete('${U}1', '$MV') ->> 'status'")" = completed ] && [ "$(q "select business_id || '/' || status from public.business_phone_numbers where id = '$NS'")" = "$B/paused" ] \
   && ok "an approved number move after its hold still moves the number (paused at the new business)" || bad "move completes"
 [[ "$(q "update public.business_phone_numbers set business_id = '$S' where id = '$NS'" 2>&1)" == *NUMBER_MOVE_REQUIRED* ]] && ok "a completed move doesn't open the door for another direct move" || bad "after move"
+# zella_number_move_complete inside a savepoint (a PL/pgSQL exception block) is refused: its lock on the move's row then
+# carries the subtransaction's id, not the transaction's, so the guard's check fails (#607 header; the note above the
+# function in sql/zella_number_moves.sql). The move back stays approved; called plainly, it completes.
+MV2=$(srv "select public.zella_number_move_prepare('${U}3', '$NS', '$S', 'Owner agreed again', now() - interval '1 hour', 'Moving it back') ->> 'id'")
+srv "select public.zella_number_move_decide('${U}2', '$MV2', true, 'Checked consent')" > /dev/null
+q "update public.number_moves set hold_until = now() - interval '1 minute' where id = '$MV2'" > /dev/null
+sp=$(srv "do \$sp\$ begin begin perform public.zella_number_move_complete('${U}1', '$MV2'); exception when others then raise; end; end \$sp\$")
+[[ "$sp" == *NUMBER_MOVE_REQUIRED* ]] && [ "$(q "select status from public.number_moves where id = '$MV2'")" = approved ] \
+  && [ "$(q "select business_id from public.business_phone_numbers where id = '$NS'")" = "$B" ] \
+  && ok "zella_number_move_complete inside a savepoint is refused (NUMBER_MOVE_REQUIRED), the move stays approved" || bad "complete in a savepoint: '$sp'"
+[ "$(srv "select public.zella_number_move_complete('${U}1', '$MV2') ->> 'status'")" = completed ] && [ "$(q "select business_id from public.business_phone_numbers where id = '$NS'")" = "$S" ] \
+  && ok "and called plainly, the same move completes" || bad "complete after the savepoint try"
 
 # the per-business lock: A gets a plan with room for exactly one more active number; while one transaction adds it, a
 # second add for A waits, then sees the first and is refused at the limit (CodeAnt on #607: the check, not only the wait)

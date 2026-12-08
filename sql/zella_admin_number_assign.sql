@@ -133,7 +133,10 @@ create or replace trigger zella_number_capacity_lock before insert or update of 
 -- transaction's id) and the number paused. So a direct update, the database owner's too (#263 lets the owner through),
 -- is refused even once the hold has ended (CodeAnt on #607). What it can't stop: a session that first locks the move's
 -- row itself and then moves the number paused, or that switches the trigger off; only the owner's direct database
--- access can do either, and the supported path stays zella_number_move_complete.
+-- access can do either, and the supported path stays zella_number_move_complete. Two rules follow for that function
+-- (also written above it in sql/zella_number_moves.sql): it must never run inside a savepoint or an exception block (its
+-- row lock would carry the subtransaction's id, so this guard refuses: NUMBER_MOVE_REQUIRED), and it must update the
+-- move's row only after the number (this guard looks for an approved move).
 create or replace function public.zella_number_move_guard_trg()
 returns trigger language plpgsql security definer set search_path = public as $$
 begin
