@@ -31,6 +31,47 @@ PSQLRC="$T/psqlrc" "$REPO/sql/rollback/run.sh" "$T/bad_rollback.sql" -h "$H" -p 
 PSQLRC="$T/psqlrc" "$REPO/sql/rollback/run.sh" "$T/good_rollback.sql" -h "$H" -p "$PT" -U postgres -q -d $DB > /dev/null 2>&1; rc=$?
 [ "$rc" = 0 ] && [ "$(n)" = 5 ] && pass "wrapper: a clean rollback applies and exits 0" || fail "clean rollback: exit $rc, n=$(n)"
 
+# a file that psql and the validator read differently must not run psql commands or split the transaction (#203).
+# Each hides "\! touch" (a shell command) from the validator: inline COPY data, and "a$b$", which psql reads as an
+# identifier while a naive check reads it as the start of a dollar quote.
+mkdir -p "$T/copy" "$T/dollar" "$T/shim"
+cat > "$T/copy/copy_rollback.sql" <<SQL
+begin;
+update t set n = 6;
+create temp table c (s text);
+CoPy c (s) FrOm /* source */
+  StDiN;
+x'
+\.
+\! touch $T/pwned_copy
+-- ';
+commit;
+SQL
+cat > "$T/dollar/dollar_rollback.sql" <<SQL
+begin;
+update t set n = 7;
+select 1 as a\$b\$;
+\! touch $T/pwned_dollar
+-- \$b\$;
+commit;
+SQL
+for c in copy dollar; do
+  out=$("$REPO/sql/rollback/run.sh" "$T/$c/${c}_rollback.sql" -h "$H" -p "$PT" -U postgres -d $DB -q 2>&1); rc=$?
+  [[ "$rc" = 2 && "$out" == refused:* && ! -e "$T/pwned_$c" && "$(n)" = 5 ]] \
+    && pass "wrapper: refuses a $c file that hides a psql command, before running anything" \
+    || fail "$c bypass: exit $rc, shell ran: $([ -e "$T/pwned_$c" ] && echo yes || echo no), n=$(n), output: $out"
+done
+# restricted mode is a second wall: even if the validator missed such a file, psql runs no backslash command
+printf '#!/usr/bin/env bash\ncase "${1:-}" in *validate.py) exit 0;; esac\nexec %s "$@"\n' "$(command -v python3)" > "$T/shim/python3"
+chmod +x "$T/shim/python3"
+for c in copy dollar; do
+  rm -f "$T/pwned_$c"
+  PATH="$T/shim:$PATH" "$REPO/sql/rollback/run.sh" "$T/$c/${c}_rollback.sql" -h "$H" -p "$PT" -U postgres -d $DB -q > /dev/null 2>&1; rc=$?
+  [[ "$rc" != 0 && ! -e "$T/pwned_$c" && "$(n)" = 5 ]] \
+    && pass "wrapper: restricted mode blocks the $c file's shell command even with the validator skipped (exit $rc)" \
+    || fail "restricted mode, $c: exit $rc, shell ran: $([ -e "$T/pwned_$c" ] && echo yes || echo no), n=$(n)"
+done
+
 # nothing on the command line can switch the error settings off: anything but a connection option is refused, unrun
 for bad in "-v ON_ERROR_STOP=0" "--set=ON_ERROR_STOP=0" "-v ON_ERROR_ROLLBACK=on" "-c select_1" "-f $T/good_rollback.sql" "-1"; do
   # shellcheck disable=SC2086

@@ -62,6 +62,8 @@ export const NUMBER_ASSIGN_ERRORS: Record<string, [string, number]> = {
   // the same words as #263's number_assign (sql/zella_phone_routing_identity.sql)
   PHONE_ROUTING_ID_IMMUTABLE: ["A registered number and its saved voice provider ID can't be changed. To use a different number, pause and release this one, then assign the right one.", 409],
   NUMBER_IN_USE: ["This number is already assigned.", 409],
+  // D-89, sql/zella_released_number_moves.sql (#266): a released number goes to another business only through a move
+  NUMBER_RELEASED_ELSEWHERE: ["This number was released from another business. To give it to a different business, assign it back to that business, then use a number move approved by a Zella Voice owner.", 409],
   BUSINESS_CLOSED: ["This business is canceled, so it can't get a number.", 409],
   REASON_TOO_LONG: ["Keep the reason to 300 characters.", 400],
   INVALID_NUMBER: ["Enter the number with its country code, like +15551234567.", 400],

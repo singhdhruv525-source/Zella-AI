@@ -24,7 +24,11 @@
 --      both pass the plan limit (zella_phone_capacity_trg runs after it: trigger names sort in that order).
 -- Who can do what after it: telephony.manage admins assign and edit through the edge; only the owner or the partner
 -- complete a number move; signed in and signed out callers can't run the function (SEC-7).
--- Dependencies: sql/zella_number_orders.sql (applied), sql/zella_number_moves.sql (built, not applied; apply it first).
+-- Dependencies: sql/zella_number_orders.sql (applied), sql/zella_number_moves.sql, sql/zella_phone_routing_identity.sql
+-- (#263) and sql/zella_released_number_moves.sql (#266) (built, not applied; apply them first). #263's and #266's guards
+-- must be enabled and exactly their versions (VERSION_MISMATCH otherwise): #263 refuses a business change by the server
+-- key or a signed-in session outside a database function, so an approved move is only finished by
+-- zella_number_move_complete; #266 refuses a released number or phone ID for another business (delete and insert).
 -- Version guard (DB-3): each new function absent or exactly this file's version, otherwise VERSION_MISMATCH and nothing
 -- changes. Nothing existing is replaced. Read committed only, under the zella_schema_change lock. Safe to run twice.
 -- Deploy: this file first, then owner-provision-business (its number_assign calls the function and answers that it needs
@@ -39,7 +43,7 @@ do $$ begin   -- read committed only: a statement after the lock below sees what
 end $$;
 select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
 do $$
-declare s text;
+declare s text; t text;
   owned constant jsonb := '{
     "public.zella_admin_number_assign(uuid,uuid,text,text,text,uuid,text)": "4280db00cf3e9f18baa9007f9a7234bb",
     "public.zella_number_move_guard_trg()": "5032651f2f7c80bbdad8987d59cacc36",
@@ -50,6 +54,29 @@ begin
      or to_regprocedure('public.zella_actor_can(uuid,text)') is null or to_regprocedure('public.zella_normalize_e164(text)') is null then
     raise exception 'VERSION_MISMATCH: something this file needs is missing (sql/zella_number_orders.sql, sql/zella_number_moves.sql)';
   end if;
+  -- #263 and #266, enabled and exactly their versions (owner decision 6 Dec 2026, ARC-7; CodeAnt P2 on #607): #263 refuses a
+  -- business change by the server key or a signed-in session outside a database function, so an approved move is only
+  -- finished by zella_number_move_complete; #266 records every release, so a delete and insert for another business is
+  -- refused. This file's guard covers neither, so it never runs without them.
+  for s, t in select * from jsonb_each_text('{
+      "public.zella_phone_routing_identity_guard()": "c65bb7d1ee170217a6c6a45e946dcc06",
+      "public.zella_released_number_record()": "8cae8b01a021f90f4c590c608384f9f0",
+      "public.zella_released_number_guard()": "2f6f955022b7bade4d31aaa27524ee10",
+      "public.zella_released_number_record_all()": "693a25c99e5ce702467f2ca4d4f3c8a1"}') loop
+    if to_regprocedure(s) is null or md5(pg_get_functiondef(to_regprocedure(s))) <> t then
+      raise exception 'VERSION_MISMATCH: apply sql/zella_phone_routing_identity.sql and sql/zella_released_number_moves.sql first (% must be their version)', s;
+    end if;
+  end loop;
+  for s, t in select * from jsonb_each_text('{
+      "zella_phone_routing_identity_guard": "3538d8f46f5ea4b559fa3412d6cdbf7d",
+      "zella_released_number_record": "b373e7b0b13c59af929671b83013111b",
+      "zella_released_number_guard": "e1bf404269ea044f000a0c873dee4959",
+      "zella_released_number_record_all": "b220002d44716a044438ce26f09af230"}') loop
+    if not exists (select 1 from pg_trigger where tgrelid = 'public.business_phone_numbers'::regclass and tgname = s
+                     and tgenabled = 'O' and md5(pg_get_triggerdef(oid)) = t) then
+      raise exception 'VERSION_MISMATCH: apply sql/zella_phone_routing_identity.sql and sql/zella_released_number_moves.sql first (the % trigger must be enabled and their version)', s;
+    end if;
+  end loop;
   for s in select jsonb_object_keys(owned) loop
     if to_regprocedure(s) is not null and md5(pg_get_functiondef(to_regprocedure(s))) <> owned ->> s then
       raise exception 'VERSION_MISMATCH: a different % already exists', s;
@@ -119,8 +146,9 @@ begin
       values (p_business, v_e, v_vapi, v_label, 'active') returning * into a;
     else
       -- the routing identity never changes in place (sql/zella_phone_routing_identity.sql, #263): an edit keeps the
-      -- number and a saved voice provider id, and sets only the label and a first voice link
-      if v_e <> n.e164 or (n.vapi_phone_number_id is not null and v_vapi is distinct from n.vapi_phone_number_id) then
+      -- number and a saved voice provider id, and sets only the label and a first voice link; an id left out keeps the
+      -- saved one (CodeAnt P2 on #607)
+      if v_e <> n.e164 or (n.vapi_phone_number_id is not null and v_vapi is not null and v_vapi <> n.vapi_phone_number_id) then
         raise exception 'PHONE_ROUTING_ID_IMMUTABLE';
       end if;
       update public.business_phone_numbers set vapi_phone_number_id = coalesce(n.vapi_phone_number_id, v_vapi), label = v_label
