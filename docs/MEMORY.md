@@ -589,7 +589,13 @@ most often needed:
   only when it is production's version exactly, and refuses a missing function or archive row (8 Dec 2026, CodeAnt).
   The file also refuses any privilege on `agent_config_versions` besides the expected SELECT for `authenticated`: one
   write grant on the table or on a single column, or any grant to `anon` or PUBLIC, stops it (its earlier
-  `has_table_privilege` check didn't see column grants; 8 Dec 2026, CodeAnt nitpick).
+  `has_table_privilege` check didn't see column grants; 8 Dec 2026, CodeAnt nitpick). The rollback, with nothing
+  archived and production's function, now does nothing only when the table's grants are exactly the table wide SELECT
+  with no column grant; a SELECT on `sync_error` alone used to pass for it and left the other columns unreadable, and is
+  now `ROLLBACK_DRIFT`. The Receptionist page reads the status on its own, so the apology still shows when the versions
+  list fails to load (it used to stop the page before the status could show); the wording is unchanged. The test checks
+  every column from the catalog (members read all but `sync_error`, anon none) and fails the run when it can't drop a
+  database it made (8 Dec 2026, CodeAnt).
 - **D-135, erasure clears the lost reason (owner, 5 Dec 2026):** erasing a customer (`PRV-5`) also clears
   `customers.lost_reason`, the free text staff write when a lead is marked lost (`zella_set_lead_stage`). Built in
   `sql/zella_erase_customer_lost_reason.sql`, stacked on PR #680, not applied. The same file makes `zella_set_lead_stage`

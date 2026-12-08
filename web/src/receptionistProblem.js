@@ -27,6 +27,18 @@ export function receptionistProblem(versions, status = null) {
   return published?.sync_status === "failed" ? RECEPTIONIST_PROBLEM : RECEPTIONIST_UNCHECKED;
 }
 
+// What the receptionist editor says about calls, from its two separate reads (CodeAnt on #291: a failed versions read
+// stopped the editor before the status it had read could show). `status` is zella_assistant_delivery_status when it
+// loaded (`statusFailed` when it didn't); `versions` the versions list when it loaded (`versionsFailed` when it didn't).
+// A status that loaded decides alone, whatever happened to the list. When it failed, the list is the fallback, and with
+// both failed it is the "couldn't check" line. Nothing is said while a read it still needs is loading.
+export function editorProblem({ status = null, statusFailed = false, versions = null, versionsFailed = false }) {
+  if (status) return receptionistProblem(null, status);
+  if (!statusFailed) return null;
+  if (versions) return receptionistProblem(versions, null);
+  return versionsFailed ? RECEPTIONIST_UNCHECKED : null;
+}
+
 // A database time to microseconds since 1970 (NaN when unreadable). The database sends microseconds and Date.parse keeps
 // only milliseconds, so a call served less than a millisecond after the problem would compare equal (CodeAnt on #291).
 // Below 2^53 for any date before the year 287396, so the sum is exact.

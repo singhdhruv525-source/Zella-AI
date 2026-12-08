@@ -4,7 +4,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { RECEPTIONIST_PROBLEM, RECEPTIONIST_UNCHECKED, receptionistProblem } from "./receptionistProblem.js";
+import { RECEPTIONIST_PROBLEM, RECEPTIONIST_UNCHECKED, editorProblem, receptionistProblem } from "./receptionistProblem.js";
 
 const TECHNICAL = "model setting missing: provider rejected the request";
 
@@ -98,4 +98,27 @@ test("a call served microseconds after the problem clears the apology; the same 
   assert.equal(receptionistProblem([], { last_problem: { at: "2026-12-05T10:00:00Z" }, last_served_at: "2026-12-05T10:00:00.000001Z" }), null);
   assert.equal(receptionistProblem([], { last_problem: { at }, last_served_at: "not a time" }), RECEPTIONIST_PROBLEM);
   assert.equal(receptionistProblem([], { last_problem: { at: "not a time" }, last_served_at: null }), null);
+});
+
+// CodeAnt on #291: the versions list and the status are read separately, and a failed versions read stopped the editor
+// before the status it had read could show. The editor's notice now comes from both reads, each on its own.
+test("the versions list failed but the status loaded: the status still decides what shows", () => {
+  const failed = { version: { sync_status: "failed" }, last_problem: null, last_served_at: null };
+  assert.equal(editorProblem({ status: failed, versionsFailed: true }), RECEPTIONIST_PROBLEM);
+  assert.equal(editorProblem({ status: OK, versionsFailed: true }), null);
+  const unserved = { version: null, last_problem: { at: "2026-12-05T10:00:00Z" }, last_served_at: null };
+  assert.equal(editorProblem({ status: unserved, versionsFailed: true }), RECEPTIONIST_PROBLEM);
+  // while the versions list is still loading, a status that loaded decides too
+  assert.equal(editorProblem({ status: failed }), RECEPTIONIST_PROBLEM);
+});
+test("the status failed: the versions list is the fallback; both failed, the \"couldn't check\" line", () => {
+  const failedList = [{ id: "2", status: "published", sync_status: "failed" }];
+  assert.equal(editorProblem({ statusFailed: true, versions: failedList }), RECEPTIONIST_PROBLEM);
+  assert.equal(editorProblem({ statusFailed: true, versions: [{ id: "1", status: "published", sync_status: "live" }] }), RECEPTIONIST_UNCHECKED);
+  assert.equal(editorProblem({ statusFailed: true, versionsFailed: true }), RECEPTIONIST_UNCHECKED);
+});
+test("nothing is said while a read it still needs is loading", () => {
+  assert.equal(editorProblem({}), null);
+  assert.equal(editorProblem({ versions: [{ id: "2", status: "published", sync_status: "failed" }] }), null);
+  assert.equal(editorProblem({ statusFailed: true }), null);
 });

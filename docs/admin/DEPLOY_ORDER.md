@@ -1232,8 +1232,10 @@ backup before and proof after (`NN-4`, `DEC-1`).
    column, or any grant to `anon` or PUBLIC, is enough.
 
 Rollback: `sql/rollback/zella_receptionist_problem_privacy_rollback.sql` restores the function and the table wide
-SELECT exactly. It refuses, changing nothing, with `ROLLBACK_DRIFT` if the function changed since or is gone, or if the
-archived text isn't production's version exactly (stored md5 and text md5 both `ce9f2dd6`), and with
+SELECT exactly. It refuses, changing nothing, with `ROLLBACK_DRIFT` if the function changed since or is gone, if the
+archived text isn't production's version exactly (stored md5 and text md5 both `ce9f2dd6`), or if nothing is archived
+and the table's grants to `authenticated` are not exactly the table wide SELECT (a SELECT on `sync_error` alone, for
+example), and with
 `ROLLBACK_ARCHIVE_MISSING` if the function is this file's version but its archive row is gone. No rows change either
 way. Its place in `docs/admin/deploy-order.txt`: after `zella_checkout_never_sent` (it needs only production).
 

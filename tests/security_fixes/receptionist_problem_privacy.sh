@@ -11,7 +11,11 @@
 # function, a changed column list and a non read committed transaction; the rollback refuses a changed function; the
 # archive pairing: the rollback and a re-run refuse an archive row whose stored md5 or text isn't production's, the
 # rollback refuses a missing archive row (ROLLBACK_ARCHIVE_MISSING) and a missing function (never recreating it); one
-# unexpected privilege planted alone (a write on the table or one column, any grant to anon or PUBLIC) stops the file.
+# unexpected privilege planted alone (a write on the table or one column, any grant to anon or PUBLIC) stops the file;
+# the rollback refuses a table whose grants are neither state (only sync_error granted, with the old function and no
+# archive). Every column is checked from the catalog, never a hard-coded list: members read every column but sync_error,
+# anon reads none, and a check with one grant taken away (members) or added (anon) fails. A test database this run made
+# but could not drop fails the run (tests/security_fixes/receptionist_problem_privacy_harness.sh checks it).
 set -uo pipefail
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}
@@ -62,21 +66,29 @@ fi
 # the names this run holds: build_live refuses a name another run has claimed, never these
 export ZELLA_NAME_CLAIMED="$DB$([ "$TPL_NEW" = 1 ] && echo " $ZPG_TEMPLATE")"
 OWN_OID=""; TPL_OID=""
-zdrop() {   # $1 a database this run made, $2 its OID as made ('' = not recorded: nothing is dropped)
-  local o; o=$(dboid "$1") || { echo "cleanup: $1 could not be checked; it is kept" >&2; return 0; }
+# $1 a database this run made, $2 its OID as made ('' = not recorded: nothing is dropped). Returns 1 when a database
+# this run made is left behind: it could not be checked, or the drop failed (CodeAnt nitpick on #291: a failed drop only
+# warned, and the run still passed). A template is unmarked first, as a marked one can't be dropped.
+zdrop() {
+  local o; o=$(dboid "$1") || { echo "FAIL cleanup: $1 could not be checked; drop it by this exact name if this run made it"; return 1; }
   [ -n "$o" ] || return 0
   [ -n "$2" ] || { echo "cleanup: $1 has no recorded OID from this run; it is kept" >&2; return 0; }
-  if [ "$o" = "$2" ]; then "${PQ[@]}" -c "drop database \"$1\" with (force)" > /dev/null || echo "cleanup: could not drop $1" >&2
-  else echo "cleanup: $1 is not the database this run made (OID $o, made $2); it is kept" >&2; fi
+  [ "$o" = "$2" ] || { echo "cleanup: $1 is not the database this run made (OID $o, made $2); it is kept" >&2; return 0; }
+  "${PQ[@]}" -c "alter database \"$1\" is_template false" -c "drop database \"$1\" with (force)" > /dev/null 2>&1 && [ -z "$(dboid "$1")" ] \
+    || { echo "FAIL cleanup: could not drop $1 (made by this run, OID $2); drop it by this exact name"; return 1; }
 }
-cleanup() { zdrop "$DB" "$OWN_OID"; [ "$TPL_NEW" = 1 ] && zdrop "$ZPG_TEMPLATE" "$TPL_OID"
-  kill "$ZLK_PID" 2> /dev/null; rm -f "$ZLKERR"; return 0; }
+dropall() { local r=0; zdrop "$DB" "$OWN_OID" || r=1; OWN_OID=""
+  if [ "$TPL_NEW" = 1 ]; then zdrop "$ZPG_TEMPLATE" "$TPL_OID" || r=1; TPL_OID=""; fi; return $r; }
+# on any exit: what is left is dropped, and a database of this run's left behind turns the exit status into a failure
+cleanup() { local rc=$?; dropall || rc=1; kill "$ZLK_PID" 2> /dev/null; rm -f "$ZLKERR"; exit $rc; }
 trap cleanup EXIT
 # right after build_live made the database (and the template, when this run made it), as the fixtures' hook does (a
 # failed lookup records nothing, so nothing is dropped; the checks below then fail the run)
 zella_after_build() { OWN_OID=$(dboid "$DB") || OWN_OID=""
   if [ "$TPL_NEW" = 1 ]; then TPL_OID=$(dboid "$ZPG_TEMPLATE") || TPL_OID=""; fi; return 0; }
-bash "$REPO/tests/lib/build_live.sh" "$DB" || { echo "FAIL build"; exit 1; }
+# a build that fails may already have made the database or the template: they are recorded by OID before the run stops,
+# so the cleanup drops them (only names this run claimed and found absent)
+bash "$REPO/tests/lib/build_live.sh" "$DB" || { zella_after_build; echo "FAIL build"; exit 1; }
 zella_after_build
 [ -n "$OWN_OID" ] || { echo "FAIL the database's OID was not recorded; $DB is kept"; exit 1; }
 # a template this run made but couldn't record would be left behind by a passing run (CodeAnt nitpick on #740)
@@ -125,6 +137,29 @@ insert into public.assistant_deliveries (business_id, version_id, provider_call_
 SQL
 
 ST="select concat_ws('|', s -> 'version' ->> 'sync_status', coalesce(s -> 'version' ->> 'sync_error', '-'), (s -> 'last_problem' ->> 'at') is not null, coalesce(s -> 'last_problem' ->> 'problems', '-')) from public.zella_assistant_delivery_status('$B1') s"
+# Every column of agent_config_versions, from the catalog (never a hard-coded list, CodeAnt nitpick on #291)
+ACV="attrelid = 'public.agent_config_versions'::regclass and attnum > 0 and not attisdropped"
+# $1 who (a user's id, or anon): "column:r" (read), "column:d" (permission denied) or "column:?" (any other answer) for
+# every column, each read alone, in column order
+colsee() { local c out r=() cols
+  cols=$("${P[@]}" -c "select string_agg(attname, ' ' order by attnum) from pg_attribute where $ACV") || { echo "catalog:?"; return; }
+  for c in $cols; do
+    if out=$(as "$1" "select \"$c\" from public.agent_config_versions limit 1"); then r+=("$c:r")
+    elif [[ "$out" == *"permission denied"* ]]; then r+=("$c:d"); else r+=("$c:?"); fi
+  done; echo "${r[*]}"; }
+# what $2 should see: "members" read every column but sync_error, "anon" none
+colwant() { "${P[@]}" -c "select string_agg(attname || case when '$1' = 'members' and attname <> 'sync_error' then ':r' else ':d' end, ' ' order by attnum) from pg_attribute where $ACV"; }
+# $1 = label; checks every member role and anon against the catalog
+colcheck() { local v want who
+  want=$(colwant members)
+  [[ " $want " == *" sync_error:d "* ]] && [ "$(wc -w <<< "$want")" -ge 13 ] || { bad "$1: the column list could not be read from the catalog: $want"; return; }
+  for who in "owner:$O1" "manager:$M1" "staff:$S1"; do
+    v=$(colsee "${who#*:}")
+    [ "$v" = "$want" ] && ok "$1: ${who%%:*} reads every column but sync_error, each from the catalog ($(wc -w <<< "$want") columns)" || bad "$1: ${who%%:*} columns: $v (want $want)"
+  done
+  want=$(colwant anon); v=$(colsee anon)
+  [ "$v" = "$want" ] && ok "$1: anonymous can read no column at all ($(wc -w <<< "$want") columns, from the catalog)" || bad "$1: anon columns: $v (want $want)"
+}
 # the member cases: each prints PASS or FAIL; $1 = "before" (the gap) or "after"
 members() {
   local v
@@ -148,6 +183,7 @@ members() {
   v=$(as anon "select sync_error from public.agent_config_versions limit 1"); [[ "$v" == *"permission denied"* ]] && ok "$1: anonymous can't read the table" || bad "$1: anon table: $v"
   v=$(as service "$ST")
   [ "$v" = "failed|$TECH1|t|[\"$TECH1\"]" ] && ok "$1: server code (the admin pages) still gets the reason" || bad "$1: service status: $v"
+  colcheck "$1"
 }
 
 echo "== before the file (the gap: these member cases must fail)"
@@ -184,6 +220,18 @@ out=$(rollback) && [ "$(state)" = "$BEFORE" ] && ok "rollback again, no change" 
 [ "$("${P[@]}" -c "select count(*) from public.zella_function_archive where migration = 'zella_receptionist_problem_privacy'")" = 0 ] \
   && ok "rollback leaves no archive row" || bad "archive row left"
 out=$(apply) && [ "$(state)" = "$AFTER" ] && ok "applies again after the rollback" || bad "reapply: $out"
+# the column checks catch one column taken away from members, or one given to anon (CodeAnt nitpicks on #291: members
+# were checked on five columns, anon on sync_error only); each grant is put back, and the state is exactly as before
+mutant() {   # $1 the change, $2 its undo, $3 the role whose check must fail, $4 what it is
+  local out; zq "$1"; out=$(colcheck mutant)
+  grep -q "^FAIL mutant: $3" <<< "$out" && ok "the column check fails with $4" || bad "the column check missed $4: $(grep -m1 "$3" <<< "$out")"
+  zq "$2"; }
+zq() { "${P[@]}" -c "$1" > /dev/null || bad "test step failed: $1"; }
+mutant "revoke select (created_by) on public.agent_config_versions from authenticated" "grant select (created_by) on public.agent_config_versions to authenticated" owner "SELECT on created_by taken from members"
+mutant "revoke select (published_by) on public.agent_config_versions from authenticated" "grant select (published_by) on public.agent_config_versions to authenticated" staff "SELECT on published_by taken from members"
+mutant "grant select (id) on public.agent_config_versions to anon" "revoke select (id) on public.agent_config_versions from anon" anon "SELECT on id given to anon"
+mutant "grant select (agent_id) on public.agent_config_versions to anon" "revoke select (agent_id) on public.agent_config_versions from anon" anon "SELECT on agent_id given to anon"
+[ "$(state)" = "$AFTER" ] && ok "after the column mutations the applied state is exactly as before" || { bad "state after the column mutations"; diff <(echo "$AFTER") <(state); }
 [ "$("${P[@]}" -c "select count(*) from public.agent_config_versions")" = 3 ] && [ "$("${P[@]}" -c "select count(*) from public.assistant_deliveries where business_id in ('$B1', '$B2')")" = 2 ] \
   && ok "no row changed or removed" || bad "rows"
 
@@ -192,7 +240,6 @@ out=$(apply) && [ "$(state)" = "$AFTER" ] && ok "applies again after the rollbac
 # archived definition only when its stored md5 and the md5 of its text are both production's version; a missing archive
 # row is ROLLBACK_ARCHIVE_MISSING; a missing function is ROLLBACK_DRIFT (it never recreates the function, which would
 # come back with the default PUBLIC EXECUTE grant). A re-run of the file checks the same pairing. Nothing changes.
-zq() { "${P[@]}" -c "$1" > /dev/null || bad "test step failed: $1"; }
 AT=public.zella_function_archive; AW="where migration = 'zella_receptionist_problem_privacy'"; AR="$AT $AW"
 zq "update $AT set definition_md5 = md5('x') $AW"
 out=$(rollback); [[ "$out" == *ROLLBACK_DRIFT* ]] && [ "$(state)" = "$AFTER" ] && ok "rollback refuses an archive row whose stored md5 isn't production's, nothing changed" || bad "archive md5: $out"
@@ -213,6 +260,17 @@ out=$(rollback)
 "${P[@]}" -c "drop function if exists public.zella_assistant_delivery_status(uuid); alter function public.zz_hidden_status(uuid) rename to zella_assistant_delivery_status" > /dev/null
 [ "$(state)" = "$AFTER" ] && ok "after the refusals the applied state is exactly as before" || { bad "state after refusals"; diff <(echo "$AFTER") <(state); }
 out=$(rollback) && [ "$(state)" = "$BEFORE" ] && ok "the paired archive still rolls back exactly" || bad "final rollback: $out"
+# no archive and production's function, but the table's grants are neither state: only sync_error granted (CodeAnt on
+# #291: the rollback took a grant on sync_error alone for the table wide grant and exited, the other columns unreadable),
+# or the file's column grants without its function. The rollback refuses, changing nothing.
+grantdrift() {   # $1 the grants to plant over production's, $2 what it is
+  local S out; zq "revoke select on public.agent_config_versions from authenticated"; zq "$1"; S=$(state); out=$(rollback)
+  [[ "$out" == *ROLLBACK_DRIFT* ]] && [ "$(state)" = "$S" ] && ok "rollback refuses $2 with production's function and no archive, nothing changed" || bad "rollback with $2: ${out:-ran}"
+  zq "revoke select on public.agent_config_versions from authenticated"; zq "grant select on public.agent_config_versions to authenticated"; }
+grantdrift "grant select (sync_error) on public.agent_config_versions to authenticated" "a SELECT on sync_error alone"
+grantdrift "grant select (id, business_id, agent_id, version, config, status, validation_errors, sync_status, created_by, published_by, published_at, created_at) on public.agent_config_versions to authenticated" "the file's column grants"
+grantdrift "grant select on public.agent_config_versions to authenticated; grant select (sync_error) on public.agent_config_versions to authenticated" "the table wide SELECT with a column grant beside it"
+[ "$(state)" = "$BEFORE" ] && ok "after the grant drift cases production's state is exactly as before" || { bad "state after the grant drift cases"; diff <(echo "$BEFORE") <(state); }
 
 # One unexpected privilege is enough to stop the file (CodeAnt nitpick on #291): a single write grant, on the table or on
 # one column, to authenticated, and any grant to anon or PUBLIC. Each is planted alone on production's state, the file
@@ -228,5 +286,7 @@ plant "grant update on public.agent_config_versions to authenticated" "revoke up
 plant "grant select (id) on public.agent_config_versions to anon" "revoke select (id) on public.agent_config_versions from anon" "one column SELECT for anon"
 plant "grant trigger on public.agent_config_versions to public" "revoke trigger on public.agent_config_versions from public" "a TRIGGER grant to PUBLIC"
 
+# the run's own databases are dropped before the summary, so a drop that fails is counted (CodeAnt nitpick on #291)
+dropall || bad "cleanup: a database this run made could not be dropped"
 echo; echo "$passes passed, $fails failed"
 [ $fails = 0 ] && echo "ALL PASSED" || { echo "$fails FAILED"; exit 1; }

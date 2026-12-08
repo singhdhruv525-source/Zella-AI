@@ -1,7 +1,8 @@
 -- Undo sql/zella_receptionist_problem_privacy.sql exactly: put back zella_assistant_delivery_status as archived (md5
 -- ce9f2dd63654effb69ef7eb8f1a31621) and the table wide SELECT on agent_config_versions for authenticated. Changes no rows.
 -- This gives members the technical reason again (D-107 undone). Safe to run twice: with nothing archived and the old
--- state in place it does nothing. Refuses, changing nothing: ROLLBACK_DRIFT when the function is gone or is no longer
+-- state in place it does nothing. The old state is production's function with exactly the table wide SELECT for
+-- authenticated and no column grant to it (CodeAnt on #291: a SELECT on sync_error alone used to pass for it). Refuses, changing nothing: ROLLBACK_DRIFT when the function is gone or is no longer
 -- this file's version, or when the archived text is not production's version exactly (its stored md5 and the md5 of its
 -- text must both be ce9f2dd6); ROLLBACK_ARCHIVE_MISSING when the function is this file's version but no archive row is
 -- there to put back.
@@ -18,16 +19,24 @@ declare
   sig constant text := 'public.zella_assistant_delivery_status(uuid)';
   old_md5 constant text := 'ce9f2dd63654effb69ef7eb8f1a31621';
   new_md5 constant text := '2964a23d5e746469b376dcd29cf3f73f';
-  readable constant text := 'id, business_id, agent_id, version, config, status, validation_errors, sync_status, created_by, published_by, published_at, created_at';
   current_md5 text := md5(pg_get_functiondef(to_regprocedure(sig)));   -- null when the function is gone
   prior_def text;
   prior_md5 text;
+  table_select boolean;   -- authenticated holds the table wide SELECT
+  column_selects integer; -- columns on which authenticated holds a SELECT of its own
 begin
+  select exists (select 1 from aclexplode((select relacl from pg_class where oid = 'public.agent_config_versions'::regclass)) a
+                  where a.grantee = 'authenticated'::regrole and a.privilege_type = 'SELECT')
+    into table_select;
+  select count(*) into column_selects
+    from pg_attribute a, aclexplode(a.attacl) x
+   where a.attrelid = 'public.agent_config_versions'::regclass and a.attnum > 0 and not a.attisdropped
+     and x.grantee = 'authenticated'::regrole and x.privilege_type = 'SELECT';
   select definition, definition_md5 into prior_def, prior_md5 from public.zella_function_archive
    where migration = 'zella_receptionist_problem_privacy' and signature = sig;
   if not found then
-    if current_md5 = old_md5 and has_column_privilege('authenticated', 'public.agent_config_versions', 'sync_error', 'select') then
-      return;   -- not applied, or already rolled back
+    if current_md5 = old_md5 and table_select and column_selects = 0 then
+      return;   -- not applied, or already rolled back: production's function and exactly the table wide grant
     end if;
     if current_md5 = new_md5 then
       raise exception 'ROLLBACK_ARCHIVE_MISSING: % is this file''s version but no archived version of it from zella_receptionist_problem_privacy is there; nothing changed', sig;

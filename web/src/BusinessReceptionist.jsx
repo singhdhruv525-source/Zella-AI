@@ -7,7 +7,7 @@ import { PhoneField } from "./formFields";
 import { formatDay, formatTime } from "./businessTime";
 import { useEmergencyPolicy } from "./useEmergencyPolicy.js";
 import { emergencyCheckNotice, handoverEmergencyNote } from "./emergencyPolicy.js";
-import { receptionistProblem } from "./receptionistProblem";
+import { editorProblem } from "./receptionistProblem";
 
 const SETTINGS_DIDNT_LOAD = "Your AI receptionist's settings didn't load. Try again.";
 
@@ -214,10 +214,9 @@ function Editor({ agent, base, onSaved }) {
   );
 }
 
-function Versions({ workspace, versions, status, onRestored }) {
+function Versions({ workspace, versions, apology, onRestored }) {
   const [busy, setBusy] = useState("");
   const [problem, setProblem] = useState("");
-  const apology = receptionistProblem(versions, status);
   async function restore(v) {
     if (!window.confirm(`Bring back version ${v.version}? It's published as a new version.`)) return;
     setBusy(v.id);
@@ -262,34 +261,45 @@ export function ReceptionistEditor({ workspace, agent, onNotice, stacked }) {
   const canManage = MANAGE.includes(workspace.role);
   const { data, error, loading, reload } = useLoad(async () => {
     if (!agent || !canManage) return null;
-    const [current, versions, delivery] = await Promise.all([
+    const [current, versions] = await Promise.all([
       supabase.rpc("zella_agent_config_current", { p_agent_id: agent.id }),
       supabase.from("agent_config_versions").select("id, version, status, sync_status, created_at, config")
         .eq("agent_id", agent.id).order("version", { ascending: false }).limit(20),
-      // the flag and when (never the reason, D-107): it decides the apology when it loads; if it doesn't, the versions list
-      // is the fallback and anything short of a failed published version says "couldn't check" (receptionistProblem.js)
-      supabase.rpc("zella_assistant_delivery_status", { p_business_id: workspace.id }),
     ]);
     const list = orThrow(versions);
     // Start from what is live; if that can't be read, from the latest published version.
     const base = current.error ? (list.find((v) => v.status === "published")?.config ?? null) : current.data;
     if (!base) throw current.error ?? new Error(SETTINGS_DIDNT_LOAD);
-    return { base, versions: list, status: delivery.error ? null : delivery.data };
+    return { base, versions: list };
+  }, [agent?.id, canManage]);
+  // The flag and when (never the reason, D-107), read on its own: it decides the apology when it loads, even when the
+  // versions list didn't (CodeAnt on #291); when it doesn't, the list is the fallback (receptionistProblem.js).
+  const delivery = useLoad(async () => {
+    if (!agent || !canManage) return null;
+    const { data: status, error: statusError } = await supabase.rpc("zella_assistant_delivery_status", { p_business_id: workspace.id });
+    if (statusError || !status) throw statusError ?? new Error("no delivery status");
+    return status;
   }, [agent?.id, canManage, workspace.id]);
+  // useLoad keeps the last data through a reload, so the notice doesn't blink while both are read again
+  const apology = editorProblem({
+    status: delivery.data, statusFailed: Boolean(delivery.error), versions: data?.versions ?? null, versionsFailed: Boolean(error),
+  });
+  const reloadAll = () => { delivery.reload(); return reload(); };
 
   if (!agent) return null;
   if (!canManage) return <p className="ba-muted pad-top">An owner, admin or manager can change what the AI receptionist says.</p>;
   return (
     <>
-      <Notice error={error} onRetry={reload} plain={error === SETTINGS_DIDNT_LOAD} />
+      <Notice error={error} onRetry={reloadAll} plain={error === SETTINGS_DIDNT_LOAD} />
+      {apology && !data && <div className="ba-banner" role="status"><span>{apology}</span></div>}
       {loading && !data && <p className="ba-muted">Loading…</p>}
       {data && (
         <div className={stacked ? "ba-stack-1" : "ba-grid-2"} style={{ marginTop: 16 }}>
           <Editor key={data.versions.find((v) => v.status === "published")?.id ?? "none"} agent={agent} base={data.base} onSaved={(published, version) => {
             if (published) onNotice?.(`Version ${version} published. Rules apply from the next call; wording changes wait for the AI receptionist update.`);
-            reload();
+            reloadAll();
           }} />
-          <Versions workspace={workspace} versions={data.versions} status={data.status} onRestored={(version) => { onNotice?.(`Brought back as version ${version}. Rules apply from the next call; wording changes wait for the AI receptionist update.`); reload(); }} />
+          <Versions workspace={workspace} versions={data.versions} apology={apology} onRestored={(version) => { onNotice?.(`Brought back as version ${version}. Rules apply from the next call; wording changes wait for the AI receptionist update.`); reloadAll(); }} />
         </div>
       )}
     </>
