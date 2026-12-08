@@ -52,8 +52,12 @@ apply() { "${PS[@]}" -d "$1" -f "$F" 2>&1; }
 rollback() { "$REPO/sql/rollback/run.sh" "$RB" -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d "$1" -q 2>&1; }
 fp() { "${PS[@]}" -d "$1" -f "$REPO/sql/live/fingerprint.sql" | md5sum | cut -c1-32; }
 q() { "${PS[@]}" -d $DB -c "$1"; }
-# one statement as a signed in person (AAL, default aal2) or as the server key (svc); prints its text or ERR:<message>
+# one statement as a signed in person (AAL, default aal2) or as the server key (svc); prints its text or ERR:<message>.
+# AAL and the person's id go into SQL text, so only aal1 or aal2 and a UUID are taken; anything else is refused before
+# any SQL runs (ERR:BAD_AAL, ERR:BAD_SUB; CodeAnt on #267)
 as() { local aal=${AAL:-aal2}
+  case "$aal" in aal1|aal2) ;; *) echo "ERR:BAD_AAL"; return 1;; esac
+  [[ "$1" =~ ^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$ ]] || { echo "ERR:BAD_SUB"; return 1; }
   q "do \$\$ declare v text; begin perform set_config('request.jwt.claims', json_build_object('sub', '$1', 'role', 'authenticated', 'aal', '$aal')::text, true);
   set local role authenticated; begin execute \$q\$$2\$q\$ into v; exception when others then v := 'ERR:' || sqlerrm; end; reset role; raise notice 'V=%', v; end \$\$" 2>&1 | sed -n 's/.*V=//p'; }
 svc() { q "do \$\$ declare v text; begin perform set_config('request.jwt.claims', '{\"role\":\"service_role\"}', true);
@@ -211,6 +215,15 @@ for who in $AA $MA $SA $VA $OB $ST $PA; do
   check "not the owner of A ($who): may not connect" "$(as $who "select public.zella_google_profile_can_connect('$A')::text")" "false"
 done
 # an owner who hasn't set up a two step code yet may connect from a plain sign in (CodeAnt nitpick on #267)
+# the harness puts AAL and the person's id into SQL text, so it takes only what they can be (CodeAnt on #267): AAL aal1 or
+# aal2, the id a UUID; anything else is refused before any SQL runs. The probe would create a table as the database
+# owner if it reached the DO block
+PROBE="zgp_aal_probe_$R"
+check "the harness refuses an AAL other than aal1 or aal2" "$(AAL=aal3 as $OA "select 1")" "ERR:BAD_AAL"
+check "and one carrying SQL, before anything runs" \
+  "$(AAL="aal2')::text, true); create table public.$PROBE (); --" as $OA "select 1"):$(q "select coalesce(to_regclass('public.$PROBE')::text, 'none')")" "ERR:BAD_AAL:none"
+q "drop table if exists public.$PROBE" > /dev/null   # made only when the harness let the probe through
+check "the harness refuses a person id that is not a UUID" "$(as "x', 'role', 'service_role" "select 1")" "ERR:BAD_SUB"
 check "an owner with no two step code set up may connect at aal1" "$(AAL=aal1 as $OA "select public.zella_google_profile_can_connect('$A')::text")" "true"
 q "insert into auth.mfa_factors (user_id, status) values ('$OA', 'verified')" > /dev/null
 check "the owner needs the two-step sign-in" "$(AAL=aal1 as $OA "select public.zella_google_profile_can_connect('$A')::text")" "false"
