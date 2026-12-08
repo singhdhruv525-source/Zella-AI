@@ -14,13 +14,26 @@
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"; REPO="$(cd "$HERE/../.." && pwd)"
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}
-DB="zoca_$$"
+DB=${DB:-zoca_$$_$RANDOM}
 . "$REPO/tests/lib/isolated_guard.sh"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB" || exit 1
 P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1)
 MIG="$REPO/sql/zella_offer_code_attempts.sql"; RB="$REPO/sql/rollback/zella_offer_code_attempts_rollback.sql"
-cleanup() { "${P[@]}" -d postgres -c "drop database if exists $DB" > /dev/null 2>&1; }
+# Test databases (handoff rule 8): a run-unique name; an existing database is refused (build_live would rebuild it); on
+# exit only the database this run made is dropped, checked by the OID it had right after it was made.
+[[ "$DB" =~ ^[a-z0-9_]+$ ]] || { echo "REFUSED: database name $DB (lower case letters, digits and _ only)"; exit 1; }
+dboid() { "${P[@]}" -d postgres -c "select oid from pg_database where datname = '$1'"; }
+[ -z "$(dboid "$DB")" ] || { echo "REFUSED: database $DB already exists; this run uses only a database it makes (set DB to a new name)"; exit 1; }
+OWN_OID=""
+cleanup() {
+  local o; o=$(dboid "$DB") || { echo "cleanup: $DB could not be checked; it is kept" >&2; return 0; }
+  [ -n "$o" ] || return 0
+  [ -n "$OWN_OID" ] || { echo "cleanup: $DB has no recorded OID from this run; it is kept" >&2; return 0; }
+  if [ "$o" = "$OWN_OID" ]; then "${P[@]}" -d postgres -c "drop database \"$DB\" with (force)" > /dev/null || echo "cleanup: could not drop $DB" >&2
+  else echo "cleanup: $DB is not the database this run made (OID $o, made $OWN_OID); it is kept" >&2; fi
+}
 trap cleanup EXIT
 "$REPO/tests/lib/build_live.sh" "$DB" || { echo "FAIL build"; exit 1; }
+OWN_OID=$(dboid "$DB"); [ -n "$OWN_OID" ] || { echo "FAIL the database's OID was not recorded"; exit 1; }
 fails=0; ok() { echo "PASS $*"; }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }
 q() { "${P[@]}" -d "$DB" -c "$1"; }
 FNS="'public.zella_offer_check_code(uuid,text)'::regprocedure, 'public.zella_offer_claim(uuid,uuid,text,text)'::regprocedure"

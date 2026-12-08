@@ -1,0 +1,2 @@
+# Fixture: a rollback whose second run adds a row to the table it keeps (a second run must change nothing, data too)
+zrrfx_log  keeps: zrrfx_log; the rollback keeps the log with its rows (DB-4)
