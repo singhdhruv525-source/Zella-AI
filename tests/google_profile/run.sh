@@ -129,6 +129,12 @@ PROD_FP=$(fp $MM)
 check "the copy is production's version of every function this file changes" "$(md5s $MM)" "$PROD_MD5S"
 out=$(PGOPTIONS='-c default_transaction_isolation=repeatable\ read' "${PS[@]}" -d $MM -f "$F" 2>&1)
 has "the file runs only at read committed" "$out" "ISOLATION_REQUIRED"
+# a lock it needs held elsewhere stops the file after 2 seconds (lock_timeout, reviewer P3 on #267): never a long queue
+# behind it on production's tables. A second session holds oauth_states (whose check the file changes); nothing changes
+hold_start "lock table public.oauth_states in share mode"
+out=$(timeout 30 "${PS[@]}" -d $MM -f "$F" 2>&1); has "a lock held elsewhere stops the file (lock_timeout)" "$out" "lock timeout"
+hold_end rollback
+check "and nothing changes" "$(md5s $MM):$("${PS[@]}" -d $MM -c "select coalesce(to_regclass('public.google_profile_connections')::text, 'none')")" "$PROD_MD5S:none"
 # an archive row of this file that is already there but isn't the function's current version is refused at apply, never
 # kept by "on conflict do nothing" (backend review of #267, as #291)
 "${PS[@]}" -d $MM -c "insert into public.zella_function_archive (migration, signature, definition, definition_md5) values ('zella_google_profile_sign_in', 'public.zella_review_claim_fetch(integer)', 'stale', md5('stale'))" > /dev/null
@@ -963,7 +969,12 @@ check "and it is in the daily group" "$(q "select (public.zella_run_schedule_gro
 # ------------------------------------------------------------------ rollback
 live true; out=$(rollback $DB); has "the rollback refuses while reviews_live is on" "$out" "REVIEWS_LIVE"
 check "and changes nothing" "$(q "select count(*) from pg_proc where proname = 'zella_google_profile_link'")" "1"
+# a lock it needs held elsewhere stops the rollback after 2 seconds (lock_timeout, reviewer P3 on #267), nothing changed
 live false
+hold_start "lock table public.platform_settings in share mode"
+out=$(timeout 30 "$REPO/sql/rollback/run.sh" "$RB" -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d $DB -q 2>&1); has "a lock held elsewhere stops the rollback (lock_timeout)" "$out" "lock timeout"
+hold_end rollback
+check "and changes nothing" "$(q "select count(*) from pg_proc where proname = 'zella_google_profile_link'")" "1"
 # reviews_live turned on while the rollback runs (CodeAnt on #267): the rollback locks the switch's row before it reads
 # it, so a switch being turned on finishes first and the rollback then refuses. Here the switch is held on, not yet
 # committed, in a second session until the rollback is seen waiting for its row, then committed

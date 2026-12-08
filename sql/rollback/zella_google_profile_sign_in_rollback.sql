@@ -24,6 +24,9 @@ do $$ begin
   end if;
 end $$;
 select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
+-- then each lock it needs on production's tables is waited for at most 2 seconds: held elsewhere, the file stops with
+-- nothing changed and is run again, never a queue of the app's reads behind its waiting lock (reviewer P3 on #267)
+set local lock_timeout = '2s';
 
 do $rb$
 declare r record; d text; v_orig text; v_md5 text; v_def jsonb; v_used boolean := false; v_have boolean;
