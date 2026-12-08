@@ -493,9 +493,33 @@ q "update public.subscriptions set current_period_start = current_period_end, cu
 [[ "$("${P[@]}" -c "set role authenticated" -c "select public.zella_owner_pack_buy('$BP', 'minutes_100', 'packs-key-0006')" 2>&1)" == *"permission denied"* ]] \
   && [[ "$("${P[@]}" -c "set role authenticated" -c "select public.zella_billing_maybe_reload('$BP', 'minutes')" 2>&1)" == *"permission denied"* ]] \
   && ok "the three argument purchase and auto reload stay server only (SEC-7)" || bad "packs grants"
+# A request to turn the switch on that expires while a rollback waits for its locks no longer blocks it (the rule #679
+# set, c970b775). The rollback's transaction starts, then waits for the schema change lock (held here, seen in pg_locks
+# after pg_stat_clear_snapshot()); a request is made that expires a second later, after that start, and once it has
+# expired (an SQL loop on clock_timestamp(), no sleep) the lock is released. Judged by now() (the transaction's start)
+# it would still be waiting and refuse ROLLBACK_REQUEST_WAITING; by clock_timestamp() it has expired, so the rollback
+# runs. $1 the rollback file, $2 a run-unique tag. Sets RQ to held/waited/exit (run in this shell, never in $(...), so
+# the lock helpers' counters carry on); the output is in $LK_DIR/rq_$2.out.
+expired_request_rollback() {
+  local hold=zph_rqhold_$2_$ZCLAIM_DB run=zph_rqrun_$2_$ZCLAIM_DB h w rc=0 pid
+  lk_begin "$hold" "select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));"
+  h=$(lk_seen "$hold" "l.granted and l.locktype = 'advisory'")
+  PGAPPNAME=$run "${P[@]}" -f "$1" > "$LK_DIR/rq_$2.out" 2>&1 & pid=$!
+  w=$(lk_seen "$run" "not l.granted and l.locktype = 'advisory'")
+  q "insert into public.live_switch_requests (switch_key, reason, requested_by, expires_at)
+     values ('payment_stop_live', 'expiring request $2', '${U}1', clock_timestamp() + interval '1 second')" > /dev/null || bad "request $2"
+  q "do \$\$ begin loop exit when clock_timestamp() > (select expires_at from public.live_switch_requests where reason = 'expiring request $2'); end loop; end \$\$" > /dev/null
+  lk_end commit; wait "$pid" || rc=$?
+  q "update public.live_switch_requests set status = 'expired' where reason = 'expiring request $2'" > /dev/null
+  RQ="$h/$w/$rc"; }
 # rollback
 [[ "$("${P[@]}" -f "$PRB" 2>&1)" == *ROLLBACK_SWITCH_ON* ]] && [ "$(pfp)" = "$PFP1" ] && ok "packs rollback refuses while the stop is switched on, changing nothing" || bad "packs rollback on"
 switch false
+expired_request_rollback "$PRB" packs
+[ "$RQ" = "t/t/0" ] && [ "$(pfp)" = "$PFP0" ] \
+  && ok "packs rollback: a request that expires while it waits for its locks no longer blocks it (clock_timestamp, not the transaction's start)" \
+  || bad "packs expired while waiting: held/waited/exit $RQ, $(grep -m1 ERROR "$LK_DIR/rq_packs.out") $(pfp)"
+"${P[@]}" -f "$PF" > /dev/null 2>&1 && [ "$(pfp)" = "$PFP1" ] || bad "(set up) packs apply again after the expired-request check"
 "${P[@]}" -f "$PRB" > /dev/null 2>&1 && [ "$(pfp)" = "$PFP0" ] && ok "packs rollback restores both functions exactly (DB-4)" || bad "packs rollback exact"
 "${P[@]}" -f "$PRB" > /dev/null 2>&1 && [ "$(pfp)" = "$PFP0" ] && ok "packs rollback again changes nothing" || bad "packs rollback twice"
 "${P[@]}" -f "$PF" > /dev/null 2>&1 && [ "$(pfp)" = "$PFP1" ] && ok "packs applies again after the rollback" || bad "packs reapply"
@@ -538,6 +562,12 @@ switch false
 SW0=$(fp); switch true
 [[ "$("${P[@]}" -f "$RB" 2>&1)" == *ROLLBACK_SWITCH_ON* ]] && [ "$(fp)" = "$SW0" ] && ok "rollback refuses while the stop is switched on, changing nothing" || bad "rollback while on"
 switch false
+FPRQ=$(fp)
+expired_request_rollback "$RB" renewal
+[ "$RQ" = "t/t/0" ] && [ "$(fp)" != "$FPRQ" ] && [ "$(stop "$B2" stopped)" = false ] \
+  && ok "rollback: a request that expires while it waits for its locks no longer blocks it (clock_timestamp, not the transaction's start)" \
+  || bad "expired while waiting: held/waited/exit $RQ, $(grep -m1 ERROR "$LK_DIR/rq_renewal.out")"
+"${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(fp)" = "$FPRQ" ] || bad "(set up) apply again after the expired-request check"
 "${P[@]}" -f "$RB" > /dev/null 2>&1 && [ "$(stop "$B2" stopped)" = false ] && [ "$(q "select count(*) from public.payment_stop_events where reason = 'renewal_unpaid'")" -ge 1 ] \
   && [[ "$(q "select pg_get_constraintdef(oid) from pg_constraint where conname = 'payment_stop_events_reason_check'")" == *renewal_unpaid* ]] \
   && ok "rollback with renewal_unpaid records: the functions go back, the records and the wider check are kept (DB-4)" || bad "rollback with rows"

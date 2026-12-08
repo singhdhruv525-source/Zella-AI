@@ -792,7 +792,10 @@ most often needed:
 - **No packs while paused (owner decision D-210 of 5 Dec 2026, making D-206 a server rule; built, not applied):**
   `sql/zella_payment_stop_packs.sql` makes `zella_owner_pack_buy` refuse `PAYMENT_REQUIRED` and auto reload buy
   nothing while the payment stop is enforced, `renewal_unpaid` included; a dry run while the switch is off. Apply it
-  after R12f; `sql/zella_money_dates.sql`, if still not applied, goes before it.
+  after R12f; `sql/zella_money_dates.sql`, if still not applied, goes before it. The R12f and packs rollbacks judge a
+  waiting request to turn `payment_stop_live` on by `clock_timestamp()`, after their locks, as #679's R12c rollback
+  does (8 Dec 2026): a request that expired while a rollback waited no longer blocks it. R12a, R12b, R12d, the sends
+  file and R12e still use `now()` (each in its own PR).
 - **R12f, the stop on the renewal date (owner decisions D-137, D-136, D-142 of 5 Dec 2026; G-01, G-04; built, not
   applied):** `sql/zella_payment_stop_renewal.sql` makes `zella_payment_stop` also stop a Stripe subscription with
   automatic payment off (`send_invoice`) once its renewal moment passes unpaid (reason `renewal_unpaid`, since the
