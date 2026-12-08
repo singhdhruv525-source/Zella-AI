@@ -149,6 +149,13 @@ OUTV=$(lk_try "$VF"); lk_end rollback
 ! grep -q ERROR <<< "$OUTV" && lk_quick "$OUTV" && [ "$(CK)" = "$CKVAL" ] && [ "$(ND)" = "$ND0" ] \
   && ok "the validate file scans the check while a call's insert is held open, without waiting; the check ends validated" || bad "validate with a call held: $(grep -m1 ERROR <<< "$OUTV"); $(tail -1 <<< "$OUTV"); $(CK)"
 "${P[@]}" -f "$VF" > /dev/null 2>&1 && [ "$(CK)" = "$CKVAL" ] && [ "$(fp)" = "$M1" ] && ok "the validate file runs again, changing nothing" || bad "validate twice: $(CK)"
+# the validate file's rollback drops and adds the check (ACCESS EXCLUSIVE): with a call's insert held open it gives up
+# with a lock timeout within about 2 seconds, changing nothing (the reviewer's P3 on e432fb5a; AI-12)
+lk_begin "$LK_HOLD" "insert into public.assistant_deliveries (business_id, provider_call_id, outcome) values ('$B', 'call-validate-rb-held', 'served');"
+[ "$(lk_seen "$LK_HOLD" "l.relation = 'public.assistant_deliveries'::regclass and l.mode = 'RowExclusiveLock' and l.granted")" = t ] || bad "(set up) the held insert's lock, before the validate rollback"
+OUTVR=$(lk_try "$VRB"); lk_end rollback
+grep -q 'lock timeout' <<< "$OUTVR" && lk_quick "$OUTVR" && [ "$(CK)" = "$CKVAL" ] && [ "$(ND)" = "$ND0" ] \
+  && ok "with a call's insert held open the validate rollback gives up (lock timeout) within seconds, changing nothing" || bad "validate rollback with a call held: $(grep -m1 ERROR <<< "$OUTVR"); $(tail -1 <<< "$OUTVR"); $(CK)"
 "${P[@]}" -f "$VRB" > /dev/null 2>&1 && [ "$(CK)" = "$CKF" ] && "${P[@]}" -f "$VRB" > /dev/null 2>&1 && [ "$(CK)" = "$CKF" ] && [ "$(fp)" = "$M1" ] \
   && ok "its rollback puts the check back NOT VALID exactly, twice, nothing else changed" || bad "validate rollback: $(CK)"
 "${P[@]}" -f "$RB" > /dev/null 2>&1 && [ "$(CK)" = "$CKP" ] || bad "(set up) the main rollback before the validate file's guards: $(CK)"
@@ -290,14 +297,16 @@ lk_begin "$RC_ROW" "select 1 from public.platform_settings where key = 'payment_
 RCH=$(lk_seen "$RC_ROW" "l.granted and l.locktype = 'transactionid'")
 PGAPPNAME=$RC_RB "${P[@]}" -f "$RB" > "$LK_DIR/rc_rb.out" 2>&1 & RCB=$!
 RCW=$(lk_seen "$RC_RB" "not l.granted and l.locktype in ('tuple', 'transactionid')")
-PGAPPNAME=$RC_RQ "${P[@]}" -c "begin" -c "select public.zella_live_switch_lock('payment_stop_live', null)" \
-  -c "lock table public.live_switch_requests in row exclusive mode" \
-  -c "insert into public.live_switch_requests (switch_key, reason, requested_by) values ('payment_stop_live', 'f8 request during rollback', '${U}1')" \
+# the request is zella_live_switch_request_on itself (the reviewer's P3 on 152aef6e: end to end, not its steps
+# replayed), by the fixture's Zella Voice owner, as the server calls it
+PGAPPNAME=$RC_RQ "${P[@]}" -c "begin" -c "set local role service_role" \
+  -c "select 'req:' || public.zella_live_switch_request_on('${U}1', 'payment_stop_live', null, 'f8 request during rollback')" \
   -c "select 'saw:' || md5(pg_get_functiondef('public.zella_call_gate(uuid)'::regprocedure))" -c "commit" > "$LK_DIR/rc_rq.out" 2>&1 & RCQ=$!
 RCQW=$(lk_seen "$RC_RQ" "not l.granted and l.locktype = 'advisory'")
 lk_end commit; RCBRC=0; wait "$RCB" || RCBRC=$?; RCQRC=0; wait "$RCQ" || RCQRC=$?
-RCSAW=$(sed -n 's/^saw://p' "$LK_DIR/rc_rq.out")
+RCSAW=$(sed -n 's/^saw://p' "$LK_DIR/rc_rq.out"); RCREQ=$(sed -n 's/^req://p' "$LK_DIR/rc_rq.out")
 [ "$RCH/$RCW/$RCQW/$RCBRC/$RCQRC" = "t/t/t/0/0" ] && [ "$(fp)" = "$PROD" ] && [ "$RCSAW" = "${PROD%%,*}" ] \
+  && [ -n "$RCREQ" ] && [ "$(q "select status || '/' || requested_by from public.live_switch_requests where id = '$RCREQ'")" = "requested/${U}1" ] \
   && ok "a switch-on request that arrives during the rollback waits for its commit, then sees the rolled back functions" \
   || bad "request during rollback: row $RCH, rollback waited $RCW, request waited $RCQW, exits $RCBRC/$RCQRC, saw $RCSAW, $(grep -m1 ERROR "$LK_DIR/rc_rb.out") $(grep -m1 ERROR "$LK_DIR/rc_rq.out") $(fp)"
 q "update public.live_switch_requests set status = 'expired' where reason = 'f8 request during rollback'" > /dev/null
