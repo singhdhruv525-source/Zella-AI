@@ -9,8 +9,8 @@ set -u
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"; HERE="$REPO/tests/merge_keeps_opt_out"
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}
 RID=$(printf '%s' "$$:$RANDOM:$(date +%s%N)" | md5sum | cut -c1-8)   # run-unique default names
-# ZTEST_DB names this run's databases. Leave it unset for a run-unique name; two runs given the same ZTEST_DB at once
-# are not supported (both can find it absent, and the second build drops the first's copy; CodeAnt on #728)
+# ZTEST_DB names this run's databases. Leave it unset for a run-unique name. Two runs given the same ZTEST_DB at once:
+# the second is refused before it builds anything (blive takes an absent name first; CodeAnt on #728)
 DB=${ZTEST_DB:-zmko_$RID}
 . "$REPO/tests/lib/isolated_guard.sh"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB" || exit 1
 # every database this run makes is checked up front, before any is built: ZTEST_DB plus the longest suffix below must
@@ -37,8 +37,21 @@ blive() { # db [production]: tests/lib/build_live.sh onto it, only when it is ab
   if [ -n "$o" ] && [ "$o" != "${MADE[$1]:-}" ]; then
     echo "REFUSED: $1 already exists and is not a database this run made (OID $o); it is left as it is (use another ZTEST_DB)" >&2; exit 1
   fi
+  # an absent name is taken first with create database, which fails when the name exists, before anything is built: two
+  # runs given the same absent ZTEST_DB can't both pass the check above, the second is refused here and builds nothing
+  # (CodeAnt on #728; tests/merge_keeps_opt_out/blive_test.sh)
+  if [ -z "$o" ]; then
+    "${P[@]}" -d postgres -c "create database \"$1\"" > /dev/null 2>&1 \
+      || { echo "REFUSED: $1 could not be made (another run may have just taken it); it is left as it is (use another ZTEST_DB)" >&2; exit 1; }
+    o=$(dboid "$1"); [[ "$o" =~ ^[0-9]+$ ]] && MADE[$1]=$o
+  fi
   "$REPO/tests/lib/build_live.sh" "$1"; local rc=$?
-  o=$(dboid "$1"); if [[ "$o" =~ ^[0-9]+$ ]]; then MADE[$1]=$o; else unset "MADE[$1]"; fi
+  # build_live.sh drops and remakes the name under its own lock: when it succeeded, the database there is the one it made
+  # for this run (recorded by its new OID); when it failed, one there now may be another run's that took the name in that
+  # gap, so it is never recorded (never dropped by this run) and its name is reported
+  o=$(dboid "$1")
+  if [ $rc = 0 ] && [[ "$o" =~ ^[0-9]+$ ]]; then MADE[$1]=$o
+  else unset "MADE[$1]"; [ -z "$o" ] || echo "NOTE: the build of $1 failed and it is left as it is (it may be another run's); drop it by this exact name if it is this run's" >&2; fi
   [ $rc = 0 ] && [ "${2:-}" != production ] && { zella_messaging_safety_base "$1" || rc=1; }
   return $rc
 }

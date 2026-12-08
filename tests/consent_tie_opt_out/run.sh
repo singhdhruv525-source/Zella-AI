@@ -28,8 +28,21 @@ blive() { # db: tests/lib/build_live.sh onto it, only when it is absent or this 
   if [ -n "$o" ] && [ "$o" != "${MADE[$1]:-}" ]; then
     echo "REFUSED: $1 already exists and is not a database this run made (OID $o); it is left as it is (use another ZTEST_DB)" >&2; exit 1
   fi
+  # an absent name is taken first with create database, which fails when the name exists, before anything is built: two
+  # runs given the same absent ZTEST_DB can't both pass the check above, the second is refused here and builds nothing
+  # (CodeAnt on #728; tests/merge_keeps_opt_out/blive_test.sh)
+  if [ -z "$o" ]; then
+    "${P[@]}" -d postgres -c "create database \"$1\"" > /dev/null 2>&1 \
+      || { echo "REFUSED: $1 could not be made (another run may have just taken it); it is left as it is (use another ZTEST_DB)" >&2; exit 1; }
+    o=$(dboid "$1"); [[ "$o" =~ ^[0-9]+$ ]] && MADE[$1]=$o
+  fi
   "$REPO/tests/lib/build_live.sh" "$1"; local rc=$?
-  o=$(dboid "$1"); if [[ "$o" =~ ^[0-9]+$ ]]; then MADE[$1]=$o; else unset "MADE[$1]"; fi
+  # build_live.sh drops and remakes the name under its own lock: when it succeeded, the database there is the one it made
+  # for this run (recorded by its new OID); when it failed, one there now may be another run's that took the name in that
+  # gap, so it is never recorded (never dropped by this run) and its name is reported
+  o=$(dboid "$1")
+  if [ $rc = 0 ] && [[ "$o" =~ ^[0-9]+$ ]]; then MADE[$1]=$o
+  else unset "MADE[$1]"; [ -z "$o" ] || echo "NOTE: the build of $1 failed and it is left as it is (it may be another run's); drop it by this exact name if it is this run's" >&2; fi
   return $rc
 }
 dropmade() { # db: dropped only while it is the very database this run made (its recorded OID)
