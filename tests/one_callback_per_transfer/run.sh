@@ -54,16 +54,30 @@ for n in "${EXTRA[@]}"; do
 done
 export ZELLA_NAME_CLAIMED="$ZELLA_NAME_CLAIMED ${EXTRA[*]}"
 TPL_NEW=$ZCLAIM_TPL_NEW
-declare -A MADE=()   # the extra databases this run made, by OID (the database and the template: the library's record)
+# The extra databases' OIDs go to the run's OID record ($ZCLAIM_OIDS: "<name> <oid>" lines, the last one of a name
+# counts), the record tests/lib/build_live.sh writes each claimed database to the moment it has made it. So an extra
+# that build_live.sh made is dropped at exit even when the run stops before its own lookup (reviews of #292: the extras
+# were recorded only by that lookup). The run's own lookups are made under the claim, as zclaim_record does: the claim
+# session is seen holding the names before and after, else nothing is recorded and the run fails. A drop writes
+# "<name> -" (nothing of this run's under the name any more).
+xrec() { local n o r=""; while read -r n o; do [ "$n" = "$1" ] && r=$o; done < "$ZCLAIM_OIDS"; [[ "$r" =~ ^[0-9]+$ ]] && echo "$r"; return 0; }
 mark() { local o
   if [ "$1" = "$DB_MAIN" ] || [ "$1" = "$ZPG_TEMPLATE" ]; then zclaim_record; return 0; fi
-  o=$(dboid "$1") || { echo "FAIL $1: its OID could not be read; if this run made it, drop it by this exact name"; exit 1; }
-  if [ -n "$o" ]; then MADE[$1]=$o; else unset "MADE[$1]"; fi; }
-# Drops go straight to the library's zclaim_drop (the OID checked and the drop done in one step), only for a database
-# with a recorded OID; a drop failed when the library recorded a new failure (#288: no drop helper of a suite's own)
+  zclaim_alive || { zclaim_fail "the session holding this run's name claims has ended; $1 is not recorded as this run's"; exit 1; }
+  o=$(dboid "$1") || { echo "FAIL $1: its OID could not be read; the exit cleanup drops it if this run made it"; exit 1; }
+  zclaim_alive || { zclaim_fail "the session holding this run's name claims ended during the lookup; $1 is not recorded as this run's"; exit 1; }
+  [ -z "$o" ] || echo "$1 $o" >> "$ZCLAIM_OIDS"; }
+# Drops go straight to the library's zclaim_drop (#288: no drop helper of a suite's own; the OID checked and the drop
+# done in one step), with the OID from the run's record (#292). An extra with no recorded OID is looked up by name only
+# while the claim is held (its name didn't exist when this run claimed it), else left alone. A drop failed when the
+# library recorded a new failure; after it, "<name> -" goes to the record (nothing of this run's under the name).
 zfails() { wc -l < "$ZCLAIM_FAILS"; }
-zclaim_on_exit() { local d n0 r=0
-  for d in "${!MADE[@]}"; do n0=$(zfails); zclaim_drop "$d" "${MADE[$d]}" 1; [ "$(zfails)" = "$n0" ] || r=1; done
+zclaim_on_exit() { local d rec a n0 r=0
+  for d in "${EXTRA[@]}"; do
+    rec=$(xrec "$d"); a=0; zclaim_alive && a=1
+    [[ "$rec" =~ ^[0-9]+$ ]] || [ "$a" = 1 ] || continue
+    n0=$(zfails); zclaim_drop "$d" "$rec" "$a"; echo "$d -" >> "$ZCLAIM_OIDS"; [ "$(zfails)" = "$n0" ] || r=1
+  done
   rm -f "${FPFAIL:-}"; return $r; }
 DB_MAIN=$DB
 FPFAIL=$(mktemp)
@@ -109,7 +123,7 @@ CC_W=$(b64); W=$(fp)
 [ "$(beh)" = "23 passed, 0 failed, exit 0" ] && ok "every behavior case passes on contact window's version (23)" || bad "behavior on contact window: $(beh)"
 [ -z "$(err "$RB")" ] && [ -z "$(err "$RB")" ] && [ "$(md)" = 8786da222d317e0da57ee11fd81ede69 ] && [ "$(fp)" = "$W" ] \
   && ok "and the rollback, twice, gives 8786da22 back exactly" || bad "rollback on contact window: $(err "$RB") $(md)"
-n0=$(zfails); [ -z "${MADE[${MAIN}_w]:-}" ] || zclaim_drop "${MAIN}_w" "${MADE[${MAIN}_w]}" 1; unset "MADE[${MAIN}_w]"; [ "$(zfails)" = "$n0" ] || bad "cleanup of ${MAIN}_w"
+n0=$(zfails); zclaim_drop "${MAIN}_w" "$(xrec "${MAIN}_w")" 1; echo "${MAIN}_w -" >> "$ZCLAIM_OIDS"; [ "$(zfails)" = "$n0" ] || bad "cleanup of ${MAIN}_w"
 
 fresh "$MAIN"
 r=$(chain zella_message_caller_match zella_callback_customer); [ -z "$r" ] || { bad "production since 7 Dec 2026: $r"; finish; }
@@ -144,7 +158,7 @@ if "${P[@]}" -d postgres -c "create database \"$C\" template \"$MAIN\"" > /dev/n
   r=$(chain zella_callback_scheduling_edit); out=$("${P[@]}" -d "$DB" -f "$REPO/tests/callback_customer/behavior.sql" 2>&1)
   [ -z "$r" ] && echo "$out" | grep -qx 'ALL PASSED' && ok "#725's callback key holds with this file on top: tests/callback_customer/behavior.sql ALL PASSED ($(echo "$out" | grep -c '^PASS ') checks)" \
     || bad "#725 behavior with this file: [$r] $(echo "$out" | grep -m1 -oE 'FAILED: .*|ERROR: .*')"
-  DB=$MAIN; n0=$(zfails); [ -z "${MADE[$C]:-}" ] || zclaim_drop "$C" "${MADE[$C]}" 1; unset "MADE[$C]"; [ "$(zfails)" = "$n0" ] || bad "cleanup of $C"
+  DB=$MAIN; n0=$(zfails); zclaim_drop "$C" "$(xrec "$C")" 1; echo "$C -" >> "$ZCLAIM_OIDS"; [ "$(zfails)" = "$n0" ] || bad "cleanup of $C"
 else bad "#725 behavior: the copy $C could not be made (the check did not run)"; fi
 [ "$(err "$RB235")" = ROLLBACK_DRIFT ] && [ "$(err "$RB725")" = ROLLBACK_DRIFT ] && [ "$(fp)" = "$A" ] \
   && ok "#235's and #725's rollbacks refuse while this file sits on top (ROLLBACK_DRIFT; newest first), nothing changed" || bad "older rollbacks: $(err "$RB235") / $(err "$RB725")"
