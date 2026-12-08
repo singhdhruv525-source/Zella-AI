@@ -1,0 +1,8 @@
+# Fixture: tables each rollback keeps on purpose (declared), whose rollback weakens them: foreign key checks or a user
+# trigger turned off, row security off, a grant to anon, a loosened policy. Keeping a table never hides a change to it
+# after the apply, so each must be reported (TEN-5, NN-6, NN-11)
+zrrfx_kw_fk      keeps: zrrfx_kwparent, zrrfx_kwchild; a rollback never deletes data (DB-4)
+zrrfx_kw_trg      keeps: zrrfx_kwtrg; a rollback never deletes data (DB-4)
+zrrfx_kw_rls      keeps: zrrfx_kwrls; a rollback never deletes data (DB-4)
+zrrfx_kw_grant      keeps: zrrfx_kwgrant; a rollback never deletes data (DB-4)
+zrrfx_kw_policy      keeps: zrrfx_kwpol; a rollback never deletes data (DB-4)

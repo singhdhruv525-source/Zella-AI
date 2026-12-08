@@ -9,9 +9,8 @@ P=(psql -X -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d "$DB" -qtAX -v ON_ERROR_
 "$REPO/tests/lib/build_live.sh" "$DB"
 trap 'psql -X -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d postgres -qc "drop database if exists $DB" > /dev/null 2>&1' EXIT
 F="$REPO/sql/zella_calendar_link_guard.sql"; RB="$REPO/sql/rollback/zella_calendar_link_guard_rollback.sql"
-fp() { "${P[@]}" -f "$REPO/sql/live/fingerprint.sql" | md5sum | cut -c1-32; }
-if "${P[@]}" -f "$HERE/test.sql" > /dev/null 2>&1; then echo "FAIL the test passed without the migration"; exit 1; fi
-echo "PASS the test fails without the migration"
+. "$REPO/tests/lib/live_migration_check.sh"
+zella_expect_test_fails_without
 # the read only check run before applying: a planted event id no sync recorded counts, a synced one doesn't
 "${P[@]}" -c "begin; insert into public.businesses (id, name) values ('0cc00000-0000-0000-0000-0000000000c0', 'Check C');
   insert into public.appointments (id, business_id, title, status, start_time, end_time, external_event_id) values
@@ -23,12 +22,4 @@ echo "PASS the test fails without the migration"
 "${P[@]}" -c "delete from public.calendar_sync_queue where business_id = '0cc00000-0000-0000-0000-0000000000c0';
   delete from public.appointments where business_id = '0cc00000-0000-0000-0000-0000000000c0'; delete from public.businesses where id = '0cc00000-0000-0000-0000-0000000000c0'" > /dev/null
 echo "PASS the pre apply check counts an event id no calendar sync recorded, and not a synced one"
-before=$(fp)
-"${P[@]}" -f "$F"; "${P[@]}" -f "$F"
-"${P[@]}" -f "$HERE/test.sql"
-"$REPO/sql/rollback/run.sh" "$RB" -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d "$DB" -q
-"$REPO/sql/rollback/run.sh" "$RB" -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d "$DB" -q
-[ "$(fp)" = "$before" ] || { echo "FAIL the rollback did not restore production's structure exactly"; exit 1; }
-echo "PASS rollback twice restores production's structure exactly"
-"${P[@]}" -f "$F"
-echo "PASS applies again after the rollback"
+zella_apply_rollback_reapply "$F" "$RB"

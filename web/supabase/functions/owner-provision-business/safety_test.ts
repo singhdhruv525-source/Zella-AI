@@ -167,7 +167,7 @@ Deno.test("the approvers read admits exactly whom the database admits: security.
   assertEquals(other.calls.length, 0);
   // owner decision (4 Dec 2026): the owner and the partner decide live switches and access requests whatever their
   // role, as the database admits them (zella_live_switch_decide, zella_access_decide)
-  assertEquals(APPROVER_ACTIONS, ["platform_approvers", "access_requests_list", "live_switch_decide", "access_request_decide", "provider_deletion_retry"]);
+  assertEquals(APPROVER_ACTIONS, ["platform_approvers", "access_requests_list", "live_switch_decide", "access_request_decide", "rollback_approve", "provider_deletion_retry"]);
   for (const a of ["live_switch_decide", "access_request_decide"]) {
     const d2 = db((fn) => ({ data: fn === "zella_platform_is_approver" }));
     assertEquals(await approverMayAct(d2.admin, a, "partner-without-the-permission"), true);
@@ -227,6 +227,31 @@ Deno.test("the owner change refusals have words", async () => {
     const e = await assertRejects(() => run(d, "admin_owner_change_request", { userId: ID, change: "deactivate", reason: "Leaving now" }) as Promise<unknown>, InputError) as InputError;
     assertEquals(e.message, SAFETY_REFUSALS[code][0], code);
   }
+});
+
+// owner decision D-119 (5 Dec 2026): undoing a security rule (a guarded rollback) needs a Zella Voice owner's approval
+// first, given here with a fresh code; the database decides who is an owner (the owner or the partner, D-80) and audits
+Deno.test("rollback approval: a fresh code, a known guarded rollback and a reason; the database decides who approves", async () => {
+  assertEquals(FRESH_CODE_ACTIONS.includes("rollback_approve"), true);
+  assertEquals(SAFETY_PERMISSIONS.rollback_approve, "security.view");
+  const d = db(() => ({ data: { id: ID, migration: "zella_admin_mfa_enrollment" } }));
+  await assertRejects(() => run(d, "rollback_approve", { migration: "zella_money", reason: "Counsel agreed" }), InputError);
+  await assertRejects(() => run(d, "rollback_approve", { migration: "zella_admin_mfa_enrollment" }), InputError);
+  assertEquals(d.calls, []);
+  await run(d, "rollback_approve", { migration: "zella_admin_mfa_enrollment", reason: "Counsel agreed", p_actor: "someone-else" });
+  assertEquals(d.calls, [["zella_rollback_approve", { p_actor: "signed-in-admin", p_migration: "zella_admin_mfa_enrollment", p_reason: "Counsel agreed" }]]);
+  for (const [code, status] of [["OWNER_REQUIRED", 403], ["ROLLBACK_ALREADY_APPROVED", 409], ["ROLLBACK_NOT_GUARDED", 400]] as const) {
+    const err = await assertRejects(() => run(db(() => ({ error: code })), "rollback_approve", { migration: "zella_platform_approvers", reason: "Counsel agreed" }), InputError);
+    assertEquals((err as InputError).status, status, code);
+  }
+});
+
+// the partner may lack security.view (D-80): approving a rollback reaches the database's owner-only check through the
+// approver path, like the other owner-or-partner actions; nobody else does
+Deno.test("rollback approval: the partner without the permission reaches the database; nobody else does", async () => {
+  assertEquals(APPROVER_ACTIONS.includes("rollback_approve"), true);
+  assertEquals(await approverMayAct(db(() => ({ data: true })).admin, "rollback_approve", "partner"), true);
+  assertEquals(await approverMayAct(db(() => ({ data: false })).admin, "rollback_approve", "an-admin"), false);
 });
 
 // owner decision D-118 (review on #232): the partner may lack security.manage, so retrying a stuck deletion reaches the

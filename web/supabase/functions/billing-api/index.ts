@@ -248,67 +248,117 @@ export async function handle(req: Request): Promise<Response> {
       // the same key and selection, a second tab or a reload gets the same open checkout (one per business, the database
       // decides); the owner's Auto pay choice is kept with it (review M2)
       const startArgs = { p_business_id: business, p_idempotency_key: key, p_packs: packs, p_autopay: autopay, p_consent_hash: consentHashSent };
-      let start = await asOwner(url, anon, jwt, "zella_owner_billing_checkout_start", startArgs) as Record<string, unknown>;
-      // a different selection while a session is open: the database marked that session for expiry; it is expired at
-      // Stripe now (its stored command), and only then does the new selection get its own checkout (one open at a time)
-      if (start?.status === "expiring" && UUID.test(String(start.checkout_id ?? ""))) {
-        for (let i = 0; i < 3; i++) {
-          const next = await rpc("zella_billing_checkout_next_command", { p_checkout_id: start.checkout_id }) as string | null;
-          if (!next || (await sendOutboxNow(rpc, stripe, next)) !== "sent") break;
+      // When the start itself refuses the agreement (CONSENT_MISMATCH), this request reserved nothing: its start rolled
+      // back. A preparing checkout it found belongs to another request that agreed and may be continuing it, so it is
+      // never released here (CodeAnt on #604). A retry with the current figures reuses or replaces it, and
+      // zella_billing_checkout_sweep_preparing frees one left behind after an hour.
+      // this request holds its business first, before the start (which hands the same preparing checkout to concurrent
+      // requests): another request's release then keeps a checkout this one may be continuing (CodeAnt P2 on #604). The
+      // hold ends when this request ends (finally, below), or by itself after 15 minutes; without the migration it is
+      // null and nothing is held (the release still keeps a checkout another request holds)
+      // the owner check first (TEN-3; tenant review on #604): a hold changes the business's state, so it is taken only for
+      // an owner of that business (the start checks again)
+      await asOwner(url, anon, jwt, "zella_owner_billing_access", { p_business_id: business, p_write: true });
+      // a hold that fails (the function is there but errs) never lets the request go on unprotected: the owner tries again
+      // (senior review on #604); before the migration the function is missing, and nothing is held, as before
+      let hold: string | null;
+      try {
+        hold = await rpc("zella_billing_checkout_hold", { p_business_id: business }) as string | null;
+      } catch (e) {
+        if (!/PGRST202|Could not find the function|404/.test(String((e as Error)?.message ?? e))) return refuse("CHECKOUT_NOT_READY", 502);
+        hold = null;
+      }
+      try {
+        let start = await asOwner(url, anon, jwt, "zella_owner_billing_checkout_start", startArgs) as Record<string, unknown>;
+        // a different selection while a session is open: the database marked that session for expiry; it is expired at
+        // Stripe now (its stored command), and only then does the new selection get its own checkout (one open at a time)
+        if (start?.status === "expiring" && UUID.test(String(start.checkout_id ?? ""))) {
+          for (let i = 0; i < 3; i++) {
+            const next = await rpc("zella_billing_checkout_next_command", { p_checkout_id: start.checkout_id }) as string | null;
+            if (!next || (await sendOutboxNow(rpc, stripe, next)) !== "sent") break;
+          }
+          start = await asOwner(url, anon, jwt, "zella_owner_billing_checkout_start", startArgs) as Record<string, unknown>;
+          if (start?.status === "expiring") return refuse("CHECKOUT_NOT_READY", 502);
         }
-        start = await asOwner(url, anon, jwt, "zella_owner_billing_checkout_start", startArgs) as Record<string, unknown>;
-        if (start?.status === "expiring") return refuse("CHECKOUT_NOT_READY", 502);
-      }
-      const checkout = String(start?.checkout_id ?? "");
-      if (!UUID.test(checkout)) return refuse("ERROR", 500);
-      const publishable = await browserKey();   // after the owner check (review 7)
-      if (publishable instanceof Response) return publishable;
-      // the words again, from the database's own figures for THIS checkout, before anything reaches Stripe (Stripe already
-      // taking a payment needs none)
-      if (start.status !== "completed" && !(await consentMatches(consentHashSent, { kind: "plan", todayMinor: start.amount_minor, autopay,
-          renewalMinor: start.renewal_minor, addonsMinor: Number(start.addons_minor ?? 0) }))) return refuse("CONSENT_MISMATCH", 409);
-      if (wantHosted && start.status === "preparing") await rpc("zella_billing_checkout_use_hosted", { p_checkout_id: checkout });
-      // customer, product, prices, session: one after the other, each from the outbox with its stored body and key
-      if (start.status === "preparing") {
-        await rpc("zella_billing_checkout_continue", { p_checkout_id: checkout, p_livemode: stripe.livemode });
-        for (let i = 0; i < 6; i++) {
-          const rows = await rpc("zella_billing_checkout_next_command", { p_checkout_id: checkout }) as string | null;
-          if (!rows) break;
-          const r = await sendOutboxNow(rpc, stripe, rows);
-          if (r !== "sent") break;
+        const checkout = String(start?.checkout_id ?? "");
+        if (!UUID.test(checkout)) return refuse("ERROR", 500);
+        // a checkout refused or stopped before Stripe is released, so it never holds the plan (owner decision D-121): the
+        // database releases it only if nothing that could bill reached Stripe, and a failed release changes nothing here
+        // the hold now names this checkout, so it keeps only the checkout this request uses (senior review on #604)
+        const release = (reason: string) => rpc("zella_billing_checkout_release", { p_checkout_id: checkout, p_reason: reason, p_hold: hold }).catch(() => null);
+        if (hold) {
+          // a bind that fails would leave the hold protecting nothing after a minute: the owner tries again instead. This
+          // request stops before Stripe, so a preparing checkout is released as interrupted with its hold (CodeAnt P2 on
+          // #604); the database still keeps it while another request's live hold names it
+          const bound = await rpc("zella_billing_checkout_hold_bind", { p_hold: hold, p_checkout_id: checkout }).then((v) => v === true, () => false);
+          if (!bound) {
+            if (start.status === "preparing") await release("interrupted");
+            return refuse("CHECKOUT_NOT_READY", 502);
+          }
         }
+        const publishable = await browserKey();   // after the owner check (review 7)
+        if (publishable instanceof Response) {
+          if (start.status === "preparing") await release("interrupted");   // no browser key: nothing went to Stripe (CodeAnt on #604)
+          return publishable;
+        }
+        // the words again, from the database's own figures for THIS checkout, before anything reaches Stripe (Stripe already
+        // taking a payment needs none)
+        if (start.status !== "completed" && !(await consentMatches(consentHashSent, { kind: "plan", todayMinor: start.amount_minor, autopay,
+            renewalMinor: start.renewal_minor, addonsMinor: Number(start.addons_minor ?? 0) }))) {
+          if (start.status === "preparing") await release("consent_mismatch");
+          return refuse("CONSENT_MISMATCH", 409);
+        }
+        // customer, product, prices, session: one after the other, each from the outbox with its stored body and key
+        if (start.status === "preparing") {
+          try {
+            if (wantHosted) await rpc("zella_billing_checkout_use_hosted", { p_checkout_id: checkout });
+            await rpc("zella_billing_checkout_continue", { p_checkout_id: checkout, p_livemode: stripe.livemode });
+            for (let i = 0; i < 6; i++) {
+              const rows = await rpc("zella_billing_checkout_next_command", { p_checkout_id: checkout }) as string | null;
+              if (!rows) break;
+              const r = await sendOutboxNow(rpc, stripe, rows);
+              if (r !== "sent") break;
+            }
+          } catch (e) {
+            await release("interrupted");
+            throw e;
+          }
+        }
+        const { row, session } = await ourSession(rpc, stripe, business, checkout);
+        if (row?.status === "completed" || session?.status === "complete") return reply({ status: "processing" });   // Stripe took it; the webhook confirms
+        if (!session || !OPEN_ISH.has(String(row?.status))) return refuse("CHECKOUT_NOT_READY", 502);
+        if (session.status !== "open") {
+          await applyEvents(rpc, stripe, 20, 4).catch(() => null);   // records the expiry, so the next start opens a new one
+          return refuse("CHECKOUT_EXPIRED", 409);
+        }
+        if (row?.status !== "open") return refuse("CHECKOUT_NOT_READY", 502);
+        // the amount Stripe will take is ours (review 4): a session that differs is never shown
+        if (Number(session.amount_total) !== Number(row.amount_minor) || String(session.currency ?? "").toLowerCase() !== String(row.currency ?? "").toLowerCase()) {
+          console.error("billing api: a checkout session's amount differs from our record");
+          await rpc("zella_platform_alert", { p_kind: "billing_checkout_amount", p_title: "A checkout's amount differs from our record", p_detail: null,
+            p_severity: "urgent", p_business_id: business, p_dedupe_key: `checkout_amount:${checkout}`, p_meta: {} }).catch(() => null);
+          return refuse("CHECKOUT_NOT_READY", 502);
+        }
+        // Stripe.js can't load: an open in page session is expired at Stripe first, so one session at a time; the next
+        // start (a new key) makes a hosted one (owner, 27 Nov 2026)
+        if (wantHosted && session.ui_mode !== "hosted") {
+          await stripe.post(`/v1/checkout/sessions/${session.id}/expire`, {}, `expire:${session.id}`);
+          await applyEvents(rpc, stripe, 20, 4).catch(() => null);
+          return refuse("CHECKOUT_EXPIRED", 409);
+        }
+        // ui_mode hosted: Stripe's own page; the return proves nothing (the server confirms from Stripe's events)
+        if (session.ui_mode === "hosted") {
+          if (typeof session.url !== "string" || !/^https:\/\/checkout\.stripe\.com\//.test(session.url)) return refuse("CHECKOUT_NOT_READY", 502);
+          return reply({ status: "redirect", url: session.url, mode: row.mode, amount_minor: row.amount_minor, currency: row.currency });
+        }
+        // ui_mode custom: Stripe's card fields in our page, with the Checkout Sessions API (owner, 27 Nov 2026)
+        if (session.ui_mode !== "custom" || typeof session.client_secret !== "string") return refuse("CHECKOUT_NOT_READY", 502);
+        return reply({ status: "open", client_secret: session.client_secret, publishable_key: publishable, livemode: stripe.livemode,
+          mode: row.mode, amount_minor: row.amount_minor, currency: row.currency, expires_at: row.expires_at, billing_prefill: await prefill(business) });
+      } finally {
+        // the hold ends with the request, whatever the answer (its release already dropped it, if it released)
+        if (hold) await rpc("zella_billing_checkout_unhold", { p_hold: hold }).catch(() => null);
       }
-      const { row, session } = await ourSession(rpc, stripe, business, checkout);
-      if (row?.status === "completed" || session?.status === "complete") return reply({ status: "processing" });   // Stripe took it; the webhook confirms
-      if (!session || !OPEN_ISH.has(String(row?.status))) return refuse("CHECKOUT_NOT_READY", 502);
-      if (session.status !== "open") {
-        await applyEvents(rpc, stripe, 20, 4).catch(() => null);   // records the expiry, so the next start opens a new one
-        return refuse("CHECKOUT_EXPIRED", 409);
-      }
-      if (row?.status !== "open") return refuse("CHECKOUT_NOT_READY", 502);
-      // the amount Stripe will take is ours (review 4): a session that differs is never shown
-      if (Number(session.amount_total) !== Number(row.amount_minor) || String(session.currency ?? "").toLowerCase() !== String(row.currency ?? "").toLowerCase()) {
-        console.error("billing api: a checkout session's amount differs from our record");
-        await rpc("zella_platform_alert", { p_kind: "billing_checkout_amount", p_title: "A checkout's amount differs from our record", p_detail: null,
-          p_severity: "urgent", p_business_id: business, p_dedupe_key: `checkout_amount:${checkout}`, p_meta: {} }).catch(() => null);
-        return refuse("CHECKOUT_NOT_READY", 502);
-      }
-      // Stripe.js can't load: an open in page session is expired at Stripe first, so one session at a time; the next
-      // start (a new key) makes a hosted one (owner, 27 Nov 2026)
-      if (wantHosted && session.ui_mode !== "hosted") {
-        await stripe.post(`/v1/checkout/sessions/${session.id}/expire`, {}, `expire:${session.id}`);
-        await applyEvents(rpc, stripe, 20, 4).catch(() => null);
-        return refuse("CHECKOUT_EXPIRED", 409);
-      }
-      // ui_mode hosted: Stripe's own page; the return proves nothing (the server confirms from Stripe's events)
-      if (session.ui_mode === "hosted") {
-        if (typeof session.url !== "string" || !/^https:\/\/checkout\.stripe\.com\//.test(session.url)) return refuse("CHECKOUT_NOT_READY", 502);
-        return reply({ status: "redirect", url: session.url, mode: row.mode, amount_minor: row.amount_minor, currency: row.currency });
-      }
-      // ui_mode custom: Stripe's card fields in our page, with the Checkout Sessions API (owner, 27 Nov 2026)
-      if (session.ui_mode !== "custom" || typeof session.client_secret !== "string") return refuse("CHECKOUT_NOT_READY", 502);
-      return reply({ status: "open", client_secret: session.client_secret, publishable_key: publishable, livemode: stripe.livemode,
-        mode: row.mode, amount_minor: row.amount_minor, currency: row.currency, expires_at: row.expires_at, billing_prefill: await prefill(business) });
     }
     if (body.action === "checkout_return") {
       await asOwner(url, anon, jwt, "zella_owner_onboarding_payment_status", { p_business_id: business });   // the owner check first

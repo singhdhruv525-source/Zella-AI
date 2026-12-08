@@ -5,17 +5,13 @@
 # nothing behind; the rollback restores the schema exactly without touching rows; it applies again.
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"; REPO="$(cd "$HERE/../.." && pwd)"
-export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}; DB=ztenantbiz
+export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}; DB=${DB:-ztenantbiz}
 . "$REPO/tests/lib/isolated_guard.sh"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB" || exit 1
-zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" ztenantbizorphan || exit 1
+# scratch copies named after DB, so two runs with different DB never share one (CodeAnt, PR #606)
+ORPH=${DB}orphan; RBDB=${DB}rb
+zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$ORPH" || exit 1; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$RBDB" || exit 1
 P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1)
-LIVE=(zella_platform_roles_fix zella_booking_buffers zella_channel_review zella_escalation_rules zella_knowledge_live zella_order_lookup_v2 zella_config_migration
-  zella_report_schedules zella_knowledge_learning zella_assistant_delivery zella_plan_languages
-  zella_holiday_availability zella_delivery_evidence zella_arrival_windows zella_tables zella_relationships zella_scheduling zella_slots_resource_blocks zella_record_workflows
-  zella_batch1_security zella_batch3_pagination zella_brand_name zella_rollback_security zella_n8n_webhook_auth zella_record_files_purge_retry zella_replace_business_hours
-  zella_order_lookup_reservations zella_review_sql_fixes zella_seating_handoff)
-LIVE_FILES=(); for m in "${LIVE[@]}"; do LIVE_FILES+=("$REPO/sql/$m.sql"); done
-"$REPO/tests/lib/build_full.sh" "$DB" "$REPO/tests/channel/fixture.sql" "${LIVE_FILES[@]}" > /dev/null || exit 1
+. "$REPO/tests/lib/live_state.sh"; zella_build_live_state "$DB" > /dev/null || exit 1
 fails=0; ok() { echo "PASS $*"; }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }
 q() { "${P[@]}" -d $DB -c "$1"; }
 A=ec000000-0000-0000-0000-00000000000a; B=ec000000-0000-0000-0000-00000000000b
@@ -50,13 +46,13 @@ ROWS="select md5(string_agg(t || ':' || n, ',' order by t)) from (select 'ai_age
 schema_before=$(q "$SCHEMA"); policies_before=$(q "$POLICIES"); rows_before=$(q "$ROWS")
 
 # an orphan stops the file and leaves nothing behind (a copy, so the main test database stays clean)
-"${P[@]}" -d postgres -c "drop database if exists ztenantbizorphan" -c "create database ztenantbizorphan template $DB" > /dev/null
-"${P[@]}" -d ztenantbizorphan -c "insert into industry_automation_runs (automation_id, record_id, step) values (gen_random_uuid(), gen_random_uuid(), 'orphan')" > /dev/null
-o_before=$("${P[@]}" -d ztenantbizorphan -c "$SCHEMA")
-out=$("${P[@]}" -d ztenantbizorphan -f "$REPO/sql/zella_tenant_business_id.sql" 2>&1) && bad "an orphan did not stop the file" || {
-  echo "$out" | grep -q ORPHANS && [ "$("${P[@]}" -d ztenantbizorphan -c "$SCHEMA")" = "$o_before" ] && [ "$("${P[@]}" -d ztenantbizorphan -c "select count(*) from industry_automation_runs where step = 'orphan'")" = 1 ] \
+"${P[@]}" -d postgres -c "drop database if exists $ORPH" -c "create database $ORPH template $DB" > /dev/null
+"${P[@]}" -d $ORPH -c "insert into industry_automation_runs (automation_id, record_id, step) values (gen_random_uuid(), gen_random_uuid(), 'orphan')" > /dev/null
+o_before=$("${P[@]}" -d $ORPH -c "$SCHEMA")
+out=$("${P[@]}" -d $ORPH -f "$REPO/sql/zella_tenant_business_id.sql" 2>&1) && bad "an orphan did not stop the file" || {
+  echo "$out" | grep -q ORPHANS && [ "$("${P[@]}" -d $ORPH -c "$SCHEMA")" = "$o_before" ] && [ "$("${P[@]}" -d $ORPH -c "select count(*) from industry_automation_runs where step = 'orphan'")" = 1 ] \
     && ok "an orphan row stops the file (ORPHANS), nothing is changed and the row is kept" || bad "orphan run: $(echo "$out" | grep -m1 ERROR)"; }
-"${P[@]}" -d postgres -c "drop database if exists ztenantbizorphan" > /dev/null
+"${P[@]}" -d postgres -c "drop database if exists $ORPH" > /dev/null
 
 for i in 1 2; do out=$("${P[@]}" -d $DB -f "$REPO/sql/zella_tenant_business_id.sql" 2>&1) || { bad "apply (run $i): $(echo "$out" | grep -m2 -E 'ERROR|CONTEXT' | tr '\n' ' ')"; exit 1; }; done
 ok "applies twice"
@@ -131,12 +127,12 @@ q "drop trigger zzz_test_pause on conversation_messages; drop function pg_temp_s
 
 # the rollback stops when a row has lost its parent (no foreign key on these two tables): business_id is then the
 # row's only link to its business, so it is not dropped (tested on a copy)
-"${P[@]}" -d postgres -c "drop database if exists ztenantbizrb" -c "create database ztenantbizrb template $DB" > /dev/null
-"${P[@]}" -d ztenantbizrb -c "delete from automations where id = 'f1000000-0000-4000-8000-000000000001'" > /dev/null
-out=$("${P[@]}" -d ztenantbizrb -f "$REPO/sql/rollback/zella_tenant_business_id_rollback.sql" 2>&1) && bad "the rollback dropped business_id from a row with no parent" || {
-  echo "$out" | grep -q ORPHANS && [ "$("${P[@]}" -d ztenantbizrb -c "select count(*) from industry_automation_runs where business_id = '$A'")" = 1 ] \
+"${P[@]}" -d postgres -c "drop database if exists $RBDB" -c "create database $RBDB template $DB" > /dev/null
+"${P[@]}" -d $RBDB -c "delete from automations where id = 'f1000000-0000-4000-8000-000000000001'" > /dev/null
+out=$("${P[@]}" -d $RBDB -f "$REPO/sql/rollback/zella_tenant_business_id_rollback.sql" 2>&1) && bad "the rollback dropped business_id from a row with no parent" || {
+  echo "$out" | grep -q ORPHANS && [ "$("${P[@]}" -d $RBDB -c "select count(*) from industry_automation_runs where business_id = '$A'")" = 1 ] \
     && ok "the rollback stops on a row with no parent and keeps its business_id" || bad "rollback orphan: $(echo "$out" | grep -m1 ERROR)"; }
-"${P[@]}" -d postgres -c "drop database if exists ztenantbizrb" > /dev/null
+"${P[@]}" -d postgres -c "drop database if exists $RBDB" > /dev/null
 
 # put the test rows back where they were, then the rollback must restore the schema exactly
 q "update conversations set business_id = '$A' where id = 'c1000000-0000-4000-8000-000000000001'; update ai_agents set business_id = '$A' where id = 'a1000000-0000-4000-8000-000000000001';

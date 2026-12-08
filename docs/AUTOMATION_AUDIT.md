@@ -1,4 +1,4 @@
-# Zella automation engine: Phase 1 audit and gap analysis
+# Zella Voice automation engine: Phase 1 audit and gap analysis
 
 Audited against the live project (`pffqxlumqhjdbzvvoszm`) and the repo on `main`. Nothing here has been run against real providers. No workflow below is marked "tested".
 

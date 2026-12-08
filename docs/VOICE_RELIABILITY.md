@@ -3,14 +3,14 @@
 Making the existing Vapi receptionist correct before tuning or changing providers. Phases 0 to 4 are done
 (branch `voice-reliability`); nothing here has been applied to production or configured in Vapi.
 
-Target: phone call → telephony → Vapi → secure Zella endpoint → Supabase. n8n only for work that doesn't make the
+Target: phone call → telephony → Vapi → secure Zella Voice endpoint → Supabase. n8n only for work that doesn't make the
 caller wait (post-call processing, notifications, follow-ups, outbound, reconciliation).
 
 ## Phase 0: what the live system looked like (2026-10-27)
 
 | Finding | Status | Evidence |
 |---|---|---|
-| No call has ever reached Zella: 0 rows in `calls`, `ai_tool_calls`, `business_phone_numbers`; `vapi_assistant_id`, `vapi_phone_number_id`, `brain_tools_url` empty | CONFIRMED | production, read-only queries |
+| No call has ever reached Zella Voice: 0 rows in `calls`, `ai_tool_calls`, `business_phone_numbers`; `vapi_assistant_id`, `vapi_phone_number_id`, `brain_tools_url` empty | CONFIRMED | production, read-only queries |
 | Booking writers check availability, then write, with no lock and no overlap constraint | CONFIRMED | live `zella_book_appointment`, `zella_hold_slot`, `zella_confirm_requested_appointment`, `zella_reschedule_appointment` |
 | 20 simultaneous bookings of one free slot: **7 to 18 appointments** (varies per run) | CONFIRMED (measured on a staging copy) | `tests/voice-reliability/run_all.sh` |
 | 20 identical in-flight AI booking retries: 1 booked, **19 told "could not be completed"** (unique index on finished tool calls) | CONFIRMED (measured) | same |
@@ -92,7 +92,7 @@ search. Confirmed from the schema:
 | Tool calls | `message.type = tool-calls`, `toolCallList[]` of `{ id, type, function: { name, arguments (string) } }` | Both this and `{ id, name, arguments }` accepted |
 | Tool reply | `{ results: [{ name, toolCallId, result? , error?, message? }] }` (`name` required) | `name` added to every answer (it was missing) |
 | Where tool calls go | first of tool.server.url, assistant.server.url, phoneNumber.server.url, org | Brain tools keep their own n8n URL; `call_rules` uses the assistant URL |
-| Async tools | `async: true` means Vapi does not wait for the answer | Every Zella tool must stay synchronous |
+| Async tools | `async: true` means Vapi does not wait for the answer | Every Zella Voice tool must stay synchronous |
 | Transfer | Transfer tool with no destinations -> `transfer-destination-request` to the server URL. Reply `{ destination: { type: number, number, message? }, message?, error? }`; `error` = "the transfer should not be made" | Refusal uses `error` (now confirmed) |
 | Status update | `status` scheduled, queued, ringing, in-progress, forwarding, ended, not-found, deletion-failed; `endedReason` only when ended; `timestamp` is a number (unit not stated) | ringing to ended recorded; ms assumed, seconds detected |
 | End-of-call report | `endedReason`, `startedAt` / `endedAt` (ISO), `artifact.transcript`, `artifact.recordingUrl`, `analysis.summary` / `structuredData`, `cost`; no duration field | Fixed: these were read from old top-level names, so transcripts and recordings were lost and every callback without `durationSeconds` counted as "no answer" |
@@ -432,7 +432,9 @@ phase 2):
 | `request-start` message: `content`, `contents`, `blocking` | `CreateEndCallToolDtoMessagesItem.d.ts`, `ToolMessageStart.d.ts`, `TextContent.d.ts` | Spoken when the tool starts; `blocking: true`: "the tool call will only trigger after the message is spoken"; `contents` are per language variants | The goodbye, spoken before the call ends |
 | `endCallMessage` | `CreateAssistantDto.d.ts` | "the message that the assistant will say if it ends the call"; the types don't say whether it plays after a hook's endCall | Not set, so the goodbye can't play twice |
 
-**What the assistant gets** (`zella_silence_hooks`, added to the config as `hooks`; nothing else in the config changes):
+**What the assistant gets** (`zella_silence_hooks`, added to the config as `hooks`; nothing else in the config changes).
+The language choices below follow the business's languages, which D-251 (7 Dec 2026) removes: language follows the
+customer. They are to change with the language setting's retirement (D-253):
 
 1. `zella_silence_check`: after half the timeout (30 s) of silence, "Are you still there?" ("¿Sigue ahí?" for a
    Spanish speaking business) once (reset when the caller speaks). `SayHookAction` has no per language variants

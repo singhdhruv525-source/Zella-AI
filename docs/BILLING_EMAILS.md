@@ -242,14 +242,15 @@ is on the business's own clock in American style ("Feb 1, 2027", AA21, AA27); a 
 date, so the email is held for a person, never sent in UTC. D1 gives the bank's own reason (Stripe's decline code in
 plain words, else "Your bank didn't say why.") and a retry date only when Stripe set one; an unfinished bank check sends
 D2. F2 follows the owner's choice at 100%; F3 names the pack's unit and says when Zella Voice added it. Not built:
-coupons. The read only stage after 3 days unpaid is built on claude/business-manage-backend
+coupons. **Superseded (D-112, 5 Dec 2026): there is no read only stage; a business whose plan is unpaid is paused for
+payment at once (D-63), and R10 of the #169 rebuild retires M1 and `sql/zella_email_read_only.sql`.** Was: the read only stage after 3 days unpaid is built on claude/business-manage-backend
 (`sql/zella_billing_read_only.sql`); its email M1 is `sql/zella_email_read_only.sql` (next paragraph).
 
 **Usage at 80% and 100% (sql/zella_email_must.sql, owner decision MA4).** Minutes keep F1 and F2. Texts and emails get
 U1 and U2 (texts) and U3 and U4 (emails) at 80% and 100% (BIL-5, REQ-BIL-21; ARCHITECTURE §28 now says 80% and 100%),
 and M21 at 105%, when the small reserve for reminders is used too and every text or email stops. 80% is optional; 100%
 and 105% are always sent. The other Must emails that touch money are E14 (plan changed by Zella Voice), E15 (discount),
-D5 without a fallback number and M1 (the read only stage). **M1 (sql/zella_email_read_only.sql, built, not applied;
+D5 without a fallback number and M1 (the read only stage, retired by D-112 as above). **M1, superseded (sql/zella_email_read_only.sql, built, not applied, being retired;
 needs sql/zella_billing_read_only.sql from claude/business-manage-backend first):** a database sweep every 15 minutes
 queues it once per unpaid spell, when the source's own read only moment has come (3 days, `read_only_after_days`) and
 the pause (5 days, `pause_after_days`; the owner decided on 4 Dec 2026 that everything stops at the first failed plan payment, `BIL-6`, so the read only stage and this email must change) has not, with the unpaid invoice's number and amount due, the read only day and

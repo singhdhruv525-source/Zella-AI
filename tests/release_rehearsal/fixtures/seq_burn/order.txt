@@ -1,0 +1,2 @@
+# Fixture: a file that uses up a sequence value on every run (not safe to run twice)
+zrrfx_burn
