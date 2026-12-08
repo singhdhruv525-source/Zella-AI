@@ -818,9 +818,15 @@ before and proof after (`NN-4`, `DEC-1`). The two steps don't depend on each oth
    returns `ac7e2be9c71daec569586269d39a92d3`.
 2. Deploy `owner-provision-business`. Verify with a harmless read: signed in as an admin who isn't a Zella Voice
    owner, Audit logs filtered to the action `billing.plan_saved` shows no rows; as a Zella Voice owner it shows them.
-3. Rollback if needed: `sql/rollback/run.sh sql/rollback/zella_plan_audit_member_reads_rollback.sql ...` (refuses if
-   either policy or the security log changed since; reopens the exposure and puts production's security log back
-   exactly), and redeploy the previous `owner-provision-business`.
+3. Rollback if needed: `sql/rollback/run.sh sql/rollback/zella_plan_audit_member_reads_rollback.sql ...` (reopens the
+   exposure and puts production's security log back exactly), and redeploy the previous `owner-provision-business`. It
+   refuses, changing nothing, with `ROLLBACK_DRIFT` if either policy or the security log changed since or the security
+   log is gone, if the archived text isn't production's (stored md5 and text md5 both `7a694e75`), or if an archive row
+   under this file's name belongs to another function (that row is kept); and with `ROLLBACK_ARCHIVE_MISSING` if the
+   security log is this file's version but its archive row is gone. It deletes only its own archive row. The file
+   itself refuses an archive row under its name for another function.
+
+Its place in `docs/admin/deploy-order.txt`: at the end (it needs only production).
 
 ## Release rehearsal (QA-5; 5 Dec 2026)
 

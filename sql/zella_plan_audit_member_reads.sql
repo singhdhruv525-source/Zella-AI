@@ -63,6 +63,12 @@ begin
                and (a.definition_md5 <> '7a694e75d6baed82cb8760f094db0419' or md5(a.definition) <> '7a694e75d6baed82cb8760f094db0419')) then
     raise exception 'VERSION_MISMATCH: the archived zella_security_log is not production''s definition';
   end if;
+  -- this file archives the security log only, and its rollback removes only that row: a row under this file's name for
+  -- any other function is not this file's, so nothing runs over it (CodeAnt P3 on #257)
+  if exists (select 1 from public.zella_function_archive a where a.migration = 'zella_plan_audit_member_reads'
+               and a.signature <> 'public.zella_security_log(uuid,integer,timestamp with time zone)') then
+    raise exception 'VERSION_MISMATCH: zella_function_archive has a row under zella_plan_audit_member_reads for another function; this file archives only zella_security_log';
+  end if;
   if md5(pg_get_functiondef('public.zella_security_log(uuid,integer,timestamp with time zone)'::regprocedure)) = 'ac7e2be9c71daec569586269d39a92d3'
      and not exists (select 1 from public.zella_function_archive a where a.migration = 'zella_plan_audit_member_reads'
                        and a.signature = 'public.zella_security_log(uuid,integer,timestamp with time zone)') then

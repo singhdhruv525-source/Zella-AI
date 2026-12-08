@@ -1,6 +1,10 @@
 -- Rollback of sql/zella_plan_audit_member_reads.sql: drops the two policies it added, zella_audit_hide_plan_saves and
 -- zella_audit_billing_roles. This reopens the exposure: every active member of a business, staff and viewers included,
--- can again read its plan save rows (prices and, on older rows, Zella Voice's costs) and every other billing row. Changes no audit rows. Safe to run twice. Refuses on drift (ROLLBACK_DRIFT).
+-- can again read its plan save rows (prices and, on older rows, Zella Voice's costs) and every other billing row.
+-- Changes no audit rows. Safe to run twice. Refuses, changing nothing: ROLLBACK_DRIFT on a changed policy, a changed or
+-- missing security log, an archived text that isn't production's (stored md5 and text md5 both 7a694e75), or an archive
+-- row under this file's name for another function (kept); ROLLBACK_ARCHIVE_MISSING when the security log is this
+-- file's version but its archive row is gone. It deletes only its own archive row.
 -- It also puts zella_security_log back exactly as production had it (from zella_function_archive), so it lists plan
 -- save rows to owners and admins again. Run with sql/rollback/run.sh.
 begin;
@@ -15,7 +19,10 @@ declare
   want jsonb := jsonb_build_object(
     'zella_audit_hide_plan_saves', '(action <> ''billing.plan_saved''::text)',
     'zella_audit_billing_roles', '((NOT starts_with(action, ''billing.''::text)) OR zella_has_role(business_id, ARRAY[''owner''::text, ''admin''::text, ''manager''::text]))');
-  name text; p record; d text; cur text;
+  name text; p record; d text; dm text; cur text;
+  sig constant text := 'public.zella_security_log(uuid,integer,timestamp with time zone)';
+  prod constant text := '7a694e75d6baed82cb8760f094db0419';   -- production's
+  mine constant text := 'ac7e2be9c71daec569586269d39a92d3';   -- this file's
 begin
   -- check both before dropping either, so a drifted policy changes nothing
   for name in select jsonb_object_keys(want) loop
@@ -25,18 +32,36 @@ begin
       raise exception 'ROLLBACK_DRIFT: % is not the policy sql/zella_plan_audit_member_reads.sql created', name;
     end if;
   end loop;
-  -- the security log: this file's version only (ROLLBACK_DRIFT otherwise), put back exactly from the archive
-  select definition into d from public.zella_function_archive
-   where migration = 'zella_plan_audit_member_reads' and signature = 'public.zella_security_log(uuid,integer,timestamp with time zone)';
-  cur := md5(pg_get_functiondef('public.zella_security_log(uuid,integer,timestamp with time zone)'::regprocedure));
-  if cur <> '7a694e75d6baed82cb8760f094db0419' then
-    if cur <> 'ac7e2be9c71daec569586269d39a92d3' or d is null or md5(d) <> '7a694e75d6baed82cb8760f094db0419' then
-      raise exception 'ROLLBACK_DRIFT: zella_security_log is not the version sql/zella_plan_audit_member_reads.sql made';
+  -- the security log: this file's version only (ROLLBACK_DRIFT otherwise, a missing function included: running the
+  -- archive would recreate it with the default grants), put back exactly from the archive. The archived text runs only
+  -- when its stored md5 and the md5 of its text are both production's (as #687's and #722's rollbacks); this file's
+  -- version with no archive row is ROLLBACK_ARCHIVE_MISSING. A row under this file's name for another function is not
+  -- this file's: refused and kept (CodeAnt P3 on #257). Each refusal changes nothing.
+  if exists (select 1 from public.zella_function_archive where migration = 'zella_plan_audit_member_reads' and signature <> sig) then
+    raise exception 'ROLLBACK_DRIFT: zella_function_archive has a row under zella_plan_audit_member_reads for another function; nothing changed';
+  end if;
+  select definition, definition_md5 into d, dm from public.zella_function_archive
+   where migration = 'zella_plan_audit_member_reads' and signature = sig;
+  cur := md5(pg_get_functiondef(to_regprocedure(sig)));   -- null when the function is gone
+  if cur is distinct from prod then
+    if cur is distinct from mine then
+      raise exception 'ROLLBACK_DRIFT: zella_security_log is not the version sql/zella_plan_audit_member_reads.sql made (md5 %)', coalesce(cur, 'none: it is gone');
+    end if;
+    if d is null then
+      raise exception 'ROLLBACK_ARCHIVE_MISSING: zella_security_log is this file''s version but no archived version of it from zella_plan_audit_member_reads is there; nothing changed';
+    end if;
+    if dm is distinct from prod or md5(d) is distinct from prod then
+      raise exception 'ROLLBACK_DRIFT: the archived zella_security_log is not production''s version (md5 %); nothing changed', prod;
     end if;
   end if;
   drop policy if exists zella_audit_hide_plan_saves on public.audit_logs;
   drop policy if exists zella_audit_billing_roles on public.audit_logs;
-  if cur <> '7a694e75d6baed82cb8760f094db0419' then execute d; end if;
-  delete from public.zella_function_archive where migration = 'zella_plan_audit_member_reads';
+  if cur is distinct from prod then
+    execute d;
+    if md5(pg_get_functiondef(to_regprocedure(sig))) is distinct from prod then
+      raise exception 'ROLLBACK_DRIFT: zella_security_log did not come back exactly';
+    end if;
+  end if;
+  delete from public.zella_function_archive where migration = 'zella_plan_audit_member_reads' and signature = sig;
 end $$;
 commit;

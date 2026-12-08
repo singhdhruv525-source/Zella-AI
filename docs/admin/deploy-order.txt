@@ -205,3 +205,6 @@ zella_preset_field_privacy
 zella_brand_name_full
 zella_money_dates
 zella_checkout_never_sent   # D-121 (#604): needs only billing_checkouts and billing_outbox (applied); last, so its new holds table changes no earlier file's table checks
+# D-72, TEN-9 (#257): needs only production (zella_security_log 7a694e75 from zella_team_screens, the member read policy
+# on audit_logs); no pending file replaces that function or changes audit_logs' policies
+zella_plan_audit_member_reads
