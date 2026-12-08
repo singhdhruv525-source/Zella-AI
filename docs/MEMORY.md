@@ -73,6 +73,20 @@ history.
 **Not launched yet (owner, 15 Nov 2026):** Zella Voice is still being built. The live project holds 4 demo businesses and
 no real customers; tests on it use those demo businesses. Every apply, deploy and live switch still needs the owner's approval.
 
+**8 Dec 2026 production deploy (owner's approval per card; `docs/admin/handoff/deploy-8dec/`):** 15 migrations, each
+checked read only afterwards and now in `sql/MANIFEST`: `zella_rollback_approvals` (card 01), `zella_shared_number_stop`
+(02a), `zella_callback_call_tenant_fk` (03), `zella_callback_scheduling_edit` (04a), `zella_inbound_email_sender` (04b),
+`zella_offer_code_attempts` (04d), `zella_legal_hold_deletions` (05b), `zella_admin_member_role` (06),
+`zella_tenant_mismatch_log` (07), `zella_dispatch_destination` (08), `zella_auto_reload_cap_max` (09),
+`zella_calls_at_same_time` (10), `zella_preset_field_privacy` (11), `zella_checkout_never_sent` (12) and
+`zella_merge_ledger` (13; the index prebuild 13a skipped, `customers` had 2 rows); migration log 20261208180927 to
+20261208192357. Card 05a deployed the `provider-deletions` edge function v7 (v6 before) ahead of 05b. No live switch
+changed (`vapi_deletion_live` and the rest stay off). **Held:** 02b, the n8n Event Router update (production's router is
+inactive, last updated 26 Nov 2026), so the shared-number STOP rule is not called yet; and 04c,
+`zella_owner_invitation_acceptance` (production's `zella_accept_my_invitations` is `13e7b4a7`, not the `d7649fe0` the
+file accepts; it needs a reviewed rebuild). `sql/live/production.fingerprint` still holds the 30 Nov capture on main
+until #729 and the owner's read-only capture after this deploy land.
+
 **Database (checked read only 28 Nov 2026 against Supabase's migration log and the SQL editor applies recorded below):** every migration on `main` is applied; `docs/SCHEMA_STATUS.md` rows that said built, not applied were updated the same day. On 28 Nov 2026, with the owner's
 approval, `sql/zella_voice_samples.sql` and `sql/zella_admin_mfa.sql` were applied and the `voice-sample` edge function
 deployed (details under Open problems). `sql/zella_workflow_alert_email.sql` was dropped on the owner's decision (28 Nov
@@ -254,6 +268,13 @@ test number (a billing action, needs the owner's approval).
 inactive, except `zella_usage_thresholds` and `zella_billing_reconcile` (checked 15 Nov 2026). So the hourly group, and with it the business moments, does not run until `zella_jobs_hourly` is switched on, with approval. `vapi_auth_mode` is `bearer`.
 
 ## 4. Open problems
+
+- **After the 8 Dec 2026 deploy (`docs/admin/handoff/deploy-8dec/`):** (1) card 02b, the n8n Event Router update for
+  the shared-number STOP, waits for the owner (production's router is inactive); (2) card 04c,
+  `sql/zella_owner_invitation_acceptance.sql`, needs a reviewed pull request that rebuilds its guard on production's
+  `zella_accept_my_invitations` (`13e7b4a7`); (3) `sql/zella_service_role_default_grants.sql` (#744, not merged or applied)
+  revokes the `service_role` grants production's default privileges added on cards 08 and 09; (4) the read-only
+  fingerprint capture after the deploy, and #729's four 7 Dec lines in `sql/MANIFEST`, still need to land.
 
 - **The pending migrations don't all apply together (release rehearsal, 5 Dec 2026):** `tests/release_rehearsal/run.sh`
   on origin/main (812766f6) applies 107 of the 125 pending files in deploy order (`docs/admin/deploy-order.txt`), each
@@ -1790,6 +1811,14 @@ preparing checkout is left to the sweep, CodeAnt on #604), the billing worker sw
 applied or deployed.
 
 ## 6. Lessons learnt (don't repeat these)
+
+- **Production's default privileges are not in the isolated copy (8 Dec 2026):** on production, a new function or
+  table in `public` gets `service_role` EXECUTE (functions) or every table privilege (tables) from Supabase's default
+  privileges, unless the file revokes it from `service_role` by name. The isolated copy has no such default, so a card's
+  expected grants can be wrong: on cards 08 (`zella_dispatch_destination`) and 09 (`auto_reload_cap_overrides`) the
+  post-check found `service_role` grants the card did not expect. The fingerprint does not cover grants, so
+  `tests/lib/live_check.sh` can't catch it. In a new migration, revoke from `service_role` explicitly what it must not
+  have; in a test, grant `service_role` first to reproduce production; and in a card, read the grants after the apply.
 
 - **Rehearse the whole release, not each file (5 Dec 2026):** each migration's own suite builds only the files it needs,
   so two files that edit the same function from production's version both pass alone and refuse each other in a

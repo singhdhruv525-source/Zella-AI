@@ -84,7 +84,6 @@ zella_document_second_person
 zella_transfer_numbers_us
 zella_honest_numbers
 # rollback approvals: before the files whose rollbacks it guards (zella_platform_approvers, zella_admin_mfa_enrollment; its DEPLOY line)
-zella_rollback_approvals                 keeps: rollback_approvals; the rollback keeps the approvals table while it has rows (DB-4), and the rehearsal's own approvals are rows
 zella_platform_approvers                 keeps: platform_partner, live_switch_approvals, live_switch_stop_asks; the rollback keeps them with every row, never deletes data (DB-4)
 zella_ai_model_gate                      keeps: ai_model_choices, ai_model_eval_runs, ai_model_change_requests; the rollback keeps them with every row, never deletes data (DB-4)
 zella_locations
@@ -110,12 +109,10 @@ zella_location_numbers
 zella_contact_window
 zella_texting_sender
 zella_texting_range_guard
-zella_shared_number_stop
 zella_texting_inbound
 zella_business_clock
 zella_tool_policy_shared
 zella_caller_lead_match_guard
-zella_callback_call_tenant_fk
 zella_emergency_alert_email
 zella_message_caller_match   # after zella_tool_policy_shared and zella_emergency_alert_email, whose zella_ai_voice it accepts (DEPLOY_ORDER.md, D-128)
 zella_callback_customer   # #725 (merged, D-128): after zella_contact_window, zella_tool_policy_shared, zella_emergency_alert_email and zella_message_caller_match, whose zella_create_callback and zella_ai_voice it accepts
@@ -161,7 +158,6 @@ zella_extra_number_capacity
 zella_setup_actor
 zella_setup_saves
 zella_email_switch_on_cutoff
-zella_callback_scheduling_edit
 zella_erase_customer_resolution_note
 zella_payments_read_access
 zella_customer_erasure_hold
@@ -175,16 +171,11 @@ zella_staff_sms_dry_run
 zella_partner_equal_owner
 zella_partner_equal_owner_pending
 # merged to main 5 Dec 2026 (#256): it needs only production's receiver
-zella_inbound_email_sender
 # merged to main 5 Dec 2026 (#232): it needs only production's retention and legal hold functions
-zella_legal_hold_deletions
-zella_admin_member_role
-zella_tenant_mismatch_log
 zella_record_suggestion_tenant
 zella_voice_model_list                   skip: needs the owner's platform setting voice_llm_vapi_models (the model ids are configuration, never in the repository)
 zella_call_attempts_cap
 zella_envelope_reminders
-zella_dispatch_destination
 # merged to main 6 Dec 2026 (after 59e971bb), each after its prerequisites and before zella_money_dates:
 # erasure: after zella_erased_notes_cleanup (#231); lost_reason right after qualification (its ORDER line)
 zella_erase_customer_qualification
@@ -197,16 +188,16 @@ zella_reminder_unknown   # #677 (merged): after zella_envelope_reminders (its cl
 zella_payment_stop
 zella_payment_stop_writes
 # each needs only production (or works before and after zella_pricing_v11)
-zella_auto_reload_cap_max
-zella_calls_at_same_time
 zella_owner_invitation_acceptance
-zella_preset_field_privacy
 # brand name in full: after zella_transfer_numbers_us, zella_contact_window and zella_business_clock (its ORDER line)
 zella_brand_name_full
-zella_offer_code_attempts   # #261 (SEC-12): needs only production's zella_offer_check_code and zella_offer_claim, which no pending file replaces
 zella_money_dates
-zella_checkout_never_sent   # D-121 (#604): needs only billing_checkouts and billing_outbox (applied); last, so its new holds table changes no earlier file's table checks
 zella_phone_routing_identity   # #263 (TEN-11): needs only production's business_phone_numbers; no pending file replaces its trigger or function. Before zella_released_number_moves (#266), whose version check needs it
 zella_released_number_moves  keeps: released_phone_numbers, released_phone_ids; release history is a record (DB-4): the rollback removes only the triggers and functions, and the file reuses the kept tables when applied again   # 266 (D-89): right after zella_phone_routing_identity (its version check needs that guard)
 zella_texting_registration_send_again   # D-93 (#276): after zella_texting_registration (its table); its column grant lists every column then present
 zella_one_callback_per_transfer   # D-95 (#278): after zella_tool_policy_shared (and #725 zella_callback_customer, applied 7 Dec), whose zella_create_callback it accepts (9285ad0b, 8786da22); no later file changes that function
+# Applied on 8 Dec 2026 and moved to sql/MANIFEST (docs/admin/handoff/deploy-8dec/): zella_rollback_approvals,
+# zella_shared_number_stop, zella_callback_call_tenant_fk, zella_callback_scheduling_edit, zella_inbound_email_sender,
+# zella_offer_code_attempts, zella_legal_hold_deletions, zella_admin_member_role, zella_tenant_mismatch_log,
+# zella_dispatch_destination, zella_auto_reload_cap_max, zella_calls_at_same_time, zella_preset_field_privacy,
+# zella_checkout_never_sent and zella_merge_ledger. zella_owner_invitation_acceptance (card 04c) stays pending: held.

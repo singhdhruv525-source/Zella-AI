@@ -386,7 +386,8 @@ V="${DB}_lt"; fresh "$V" && withkey "$V" && {
 # it needs sql/zella_merge_ledger.sql (shared with #728): without it, with the key helper there, it refuses, naming
 # that file, and changes nothing
 V="${DB}_nl"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$V" || exit 1; made+=("$V")
-if "$REPO/tests/lib/build_live.sh" "$V" > /dev/null && [ "$(err "$V" "$CK")" = "" ]; then
+# the state just before the ledger (applied 8 Dec 2026, sql/MANIFEST), which is what this check is about
+if "$REPO/tests/lib/build_live.sh" "$V" --until zella_merge_ledger > /dev/null && [ "$(err "$V" "$CK")" = "" ]; then
   d=$(fp "$V")
   [ "$("${P[@]}" -d "$V" -f "$M" 2>&1 | sed -nE 's/^.*ERROR: +//p' | head -1)" = "VERSION_MISMATCH: apply sql/zella_merge_ledger.sql first" ] && [ "$(fp "$V")" = "$d" ] \
     && ok "before sql/zella_merge_ledger.sql it refuses, naming that file, changing nothing" || bad "ledger dependency guard: $("${P[@]}" -d "$V" -f "$M" 2>&1 | grep -m1 ERROR)"

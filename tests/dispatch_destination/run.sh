@@ -20,7 +20,7 @@ state() { "${P[@]}" -d "$DB" -c "select coalesce(string_agg(x, ' ' order by x), 
   union all select tgrelid::regclass || ':' || tgname from pg_trigger where tgname = 'zella_dispatch_destination') s"; }
 drop() { "${P[@]}" -d postgres -c "drop database if exists \"$DB\"" > /dev/null; }
 
-"$REPO/tests/lib/build_live.sh" "$DB" > /dev/null || { echo "FAIL build"; exit 1; }
+"$REPO/tests/lib/build_live.sh" "$DB" --until zella_dispatch_destination > /dev/null || { echo "FAIL build"; exit 1; }
 before=$(state)
 # an outgoing row that would not pass, written before the file: counted, never changed
 "${P[@]}" -d "$DB" -c "insert into public.businesses (id, name) values ('7f000000-0000-4000-8000-00000000000a', 'Old A');

@@ -11,7 +11,7 @@ DB=zt6_mismatch_$$   # one database per run, dropped at the end
 . "$REPO/tests/lib/isolated_guard.sh"
 zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB"
 trap 'psql -X -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d postgres -qc "drop database if exists $DB" > /dev/null 2>&1' EXIT
-bash "$REPO/tests/lib/build_live.sh" "$DB" > /dev/null
+bash "$REPO/tests/lib/build_live.sh" "$DB" --until zella_tenant_mismatch_log > /dev/null
 P=(psql -X -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d "$DB" -qtAX -v ON_ERROR_STOP=1 -v ON_ERROR_ROLLBACK=off)
 MIG="$REPO/sql/zella_tenant_mismatch_log.sql"
 RB="$REPO/sql/rollback/zella_tenant_mismatch_log_rollback.sql"

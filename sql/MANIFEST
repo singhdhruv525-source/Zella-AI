@@ -144,3 +144,22 @@ zella_voice_samples
 zella_admin_mfa
 zella_billing_retry_escalation
 zella_message_gate_no_plan
+# 7 Dec 2026: #729 appends zella_message_caller_match, zella_callback_customer, zella_contact_key and
+# zella_sms_stop_line here, before the 8 Dec lines below (production's order). Until #729 merges they are missing.
+# 8 Dec 2026 (owner's approval per card; docs/admin/handoff/deploy-8dec/). Held, not applied: 02b (the n8n Event
+# Router) and 04c (zella_owner_invitation_acceptance). 05a was the provider-deletions edge function (v7), no SQL.
+zella_rollback_approvals                 # log 20261208180927 (card 01)
+zella_shared_number_stop                 # log 20261208181205 (card 02a)
+zella_callback_call_tenant_fk            # log 20261208181946 (card 03)
+zella_callback_scheduling_edit           # log 20261208182039 (card 04a)
+zella_inbound_email_sender               # log 20261208182105 (card 04b)
+zella_offer_code_attempts                # log 20261208182137 (card 04d)
+zella_legal_hold_deletions               # log 20261208184950 (card 05b, after the provider-deletions edge v7)
+zella_admin_member_role                  # log 20261208185125 (card 06)
+zella_tenant_mismatch_log                # log 20261208190956 (card 07)
+zella_dispatch_destination               # log 20261208191217 (card 08; production's grants differ, see SCHEMA_STATUS)
+zella_auto_reload_cap_max                # log 20261208191503 (card 09; production's grants differ, see SCHEMA_STATUS)
+zella_calls_at_same_time                 # log 20261208191640 (card 10)
+zella_preset_field_privacy               # log 20261208191859 (card 11)
+zella_checkout_never_sent                # log 20261208192223 (card 12)
+zella_merge_ledger                       # log 20261208192357 (card 13; 13a, the concurrent index prebuild, skipped)

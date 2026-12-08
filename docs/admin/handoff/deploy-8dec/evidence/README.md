@@ -1,0 +1,53 @@
+# Evidence of the 8 Dec 2026 deploy
+
+`deploy-log.md` is the deploy agent's record of every card it ran on 8 Dec 2026, copied unchanged (md5 `99264aea`): the
+owner's approval of each card, the read-only pre-check, the backup, the apply and the read-only post-check values. The
+cards themselves are in `../cards/` (`00-index.md` first). Each card needed the owner's approval of that card only
+(`NN-4`, `DEC-1`); no card turned a live switch on.
+
+## What was applied, in order
+
+| Card | Change | Migration log | Post-check (read only) |
+|---|---|---|---|
+| 01 | `sql/zella_rollback_approvals.sql` | 20261208180927 | all match |
+| 02a | `sql/zella_shared_number_stop.sql` | 20261208181205 | all match |
+| 03 | `sql/zella_callback_call_tenant_fk.sql` | 20261208181946 | all match |
+| 04a | `sql/zella_callback_scheduling_edit.sql` | 20261208182039 | all match |
+| 04b | `sql/zella_inbound_email_sender.sql` | 20261208182105 | all match |
+| 04d | `sql/zella_offer_code_attempts.sql` | 20261208182137 | all match |
+| 05a | `provider-deletions` edge function v6 to v7 (main's code, `verify_jwt` false as before) | (edge function) | deployed; 10 minutes waited before 05b |
+| 05b | `sql/zella_legal_hold_deletions.sql` | 20261208184950 | all match (the first try timed out on the confirmation prompt and was checked not applied) |
+| 06 | `sql/zella_admin_member_role.sql` | 20261208185125 | all match |
+| 07 | `sql/zella_tenant_mismatch_log.sql` | 20261208190956 | all match (after two confirmation prompt timeouts) |
+| 08 | `sql/zella_dispatch_destination.sql` | 20261208191217 | md5s match; **grants differ** (below) |
+| 09 | `sql/zella_auto_reload_cap_max.sql` | 20261208191503 | md5s match; **table grants differ** (below) |
+| 10 | `sql/zella_calls_at_same_time.sql` | 20261208191640 | all match |
+| 11 | `sql/zella_preset_field_privacy.sql` | 20261208191859 | all match |
+| 12 | `sql/zella_checkout_never_sent.sql` | 20261208192223 | all match |
+| 13 | `sql/zella_merge_ledger.sql` | 20261208192357 | all match (13a, the concurrent index prebuild, skipped: `customers` had 2 rows) |
+
+Each applied file's md5, and its rollback's, are the ones its card names; on origin/main 28eb5a68 all 15 files and their
+rollbacks still have those md5s.
+
+**Held, not applied:** 02b (the n8n Event Router `yBVspRA9h5Xc5hj0`: production's workflow is inactive, last updated
+26 Nov 2026; its update waits for the owner) and 04c (`sql/zella_owner_invitation_acceptance.sql`: production's
+`zella_accept_my_invitations` is md5 `13e7b4a7`, not the `d7649fe0` the file accepts, so it needs a reviewed rebuild).
+
+**Grants differ on cards 08 and 09.** Production's default privileges grant `service_role` EXECUTE on new public
+functions and every privilege on new public tables; the isolated copy the cards were rehearsed on has no such default.
+Card 08's three functions are `{postgres=X,service_role=X}` (the card expected postgres only), and card 09's
+`auto_reload_cap_overrides` gives `service_role` `arwdDxtm` (the file grants select only). No tenant exposure: the
+service role is already the server's full-access role. Follow-up: `sql/zella_service_role_default_grants.sql` (#744, its own
+pull request and approval).
+
+## Not recorded here
+
+- Card P17 (the Postgres 17 check, `../cards/P17-postgres17.md`) ran on isolated clusters only on 8 Dec 2026, before card
+  01: `P17-summary.txt` is its summary, copied unchanged (its logs and dumps stay in the deploy agent's workspace). The
+  deploy record has no separate entry for card 0 (the read-only preflight); each card's own read-only pre-check is in
+  `deploy-log.md`.
+- The backups the record names (for example `backup/05/prod_index_v6.ts`, production's `provider-deletions` v6 code,
+  equal to the repository's `f55534e7`) stay in the deploy agent's workspace and are not copied here. Production's own
+  copies of the replaced function definitions are in `public.zella_function_archive`, which the rollbacks restore from.
+- `../cards/00-index.md` points to `../inventory.md` and to cards D1 to D6, which belong to files not deployed on 8 Dec
+  and are not copied here.

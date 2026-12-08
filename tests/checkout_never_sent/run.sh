@@ -13,7 +13,7 @@ DB=${ZT_DB:-zchecksent_$$_${RANDOM}}; TPL=${ZPG_TEMPLATE:-zlive}
 [ "$DB" != "$TPL" ] || { echo "REFUSED: $DB is the template database" >&2; exit 1; }
 [ "$(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -d postgres -c "select count(*) from pg_database where datname = '$DB'")" = 0 ] \
   || { echo "REFUSED: $DB already exists; this test only uses a database it creates itself" >&2; exit 1; }
-"$REPO/tests/lib/build_live.sh" $DB > /dev/null || exit 1
+"$REPO/tests/lib/build_live.sh" $DB --until zella_checkout_never_sent > /dev/null || exit 1
 P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1 -d $DB)
 q() { "${P[@]}" -c "$1"; }
 code() { "${P[@]}" -f "$1" 2>&1 | sed -nE 's/^.*ERROR: +([A-Z_]+).*/\1/p' | head -1; }

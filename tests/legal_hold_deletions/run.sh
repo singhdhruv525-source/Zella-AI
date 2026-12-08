@@ -18,7 +18,7 @@ cleanup() {
 }
 # set before the database is created (CodeAnt on #232), so a build that stops halfway is cleaned up too
 trap cleanup EXIT
-"$REPO/tests/lib/build_live.sh" "$DB"
+"$REPO/tests/lib/build_live.sh" "$DB" --until zella_legal_hold_deletions
 F="$REPO/sql/zella_legal_hold_deletions.sql"; RB="$REPO/sql/rollback/zella_legal_hold_deletions_rollback.sql"
 fp() { "${P[@]}" -f "$REPO/sql/live/fingerprint.sql" | md5sum | cut -c1-32; }
 if "${P[@]}" -f "$HERE/test.sql" > /dev/null 2>&1; then echo "FAIL the test passed without the migration"; exit 1; fi
