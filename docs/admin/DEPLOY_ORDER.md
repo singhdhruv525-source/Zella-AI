@@ -278,10 +278,14 @@ flagged ("no shared schema lock first") now takes it, exactly as above, unless a
   `sql/zella_checkout_never_sent.sql` does;
 - where the file or rollback locks a table the voice and call path reads or writes (a trigger, index, policy, foreign key
   or column on `businesses`, `calls`, `appointments`, `customers`, `business_phone_numbers`, `platform_settings`,
-  `ai_agent_configs` and the like; 68 of the 200 in 44 files), then `set local lock_timeout = '2s';` (`AI-12`, `REL-1`;
+  `ai_agent_configs` and the like; 66 applies and rollbacks in 44 files), then `set local lock_timeout = '2s';` (`AI-12`, `REL-1`;
   as `sql/zella_merge_ledger.sql`): after the shared lock, so a second schema change still queues for it, but a busy
   table is never waited on longer than 2 seconds while calls queue behind the file. A file that stops with "canceling
   statement due to lock timeout" changed nothing: run it again when calls are quiet.
+  Two rollbacks are left without it on purpose, because their suites prove they are meant to wait:
+  `sql/rollback/zella_locations_rollback.sql` waits for a business being created at the same moment
+  (`tests/locations/run.sh`), and `sql/rollback/zella_platform_approvers_rollback.sql` waits for a switch off's lock
+  (`tests/platform_approvers/run.sh`). Whether they should stop instead while calls are live is an open question (AI-12).
 - Nothing else changed: no function body (each function's md5 after every file in deploy order is the same as before
   the sweep, on isolated builds), no guard, no order. `sql/generators/datetime/gen.py` writes the same lines, so a
   regeneration keeps them.
