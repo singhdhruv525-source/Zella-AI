@@ -268,3 +268,28 @@ test("lines that are not next to each other, or are in different files, are not 
   const two = diff("docs/a.md", 1, [`we used ${C}`]) + diff("docs/b.md", 2, ["Op" + "us here"]);
   assert.equal(checkAddedLines(two).errors.length, 0, "the end of one file and the start of the next are not one name");
 });
+
+// CodeAnt nitpick (PR #279, 8a78994a): a name completed across an added line and an unchanged one next to it (the PR
+// adds "Claude" at the end of a line just above an old line that starts with the family) is found: the diff is read
+// with its context lines, and a name counts when any line it spans was added. A name wholly in unchanged lines isn't
+// the PR's and is not reported.
+function ctxDiff(file, start, rows) {   // rows: [" text"] unchanged, ["+text"] added, in new-file order
+  const added = rows.filter((r) => r[0] === "+").length;
+  const kept = rows.length - added;
+  return [`diff --git a/${file} b/${file}`, "index 1111111..2222222 100644", `--- a/${file}`, `+++ b/${file}`,
+    `@@ -${start},${kept} +${start},${rows.length} @@`, ...rows].join("\n") + "\n";
+}
+test("a name completed across an added line and the unchanged line after it fails, on the line it starts on", () => {
+  const r = checkAddedLines(ctxDiff("docs/a.md", 10, [" intro", `+tuned for ${C}`, " " + "Op" + "us 5 and more"]));
+  assert.equal(r.errors.length, 1, r.errors.join("\n"));
+  assert.match(r.errors[0], /^docs\/a\.md:11: /);
+});
+test("a name completed across an unchanged line and the added line after it fails too", () => {
+  const r = checkAddedLines(ctxDiff("docs/b.md", 3, [` old text ends with ${C}`, "+" + "Op" + "us 5 is new here"]));
+  assert.equal(r.errors.length, 1, r.errors.join("\n"));
+  assert.match(r.errors[0], /^docs\/b\.md:3: /);
+});
+test("a name wholly in unchanged lines is not the pull request's and is not reported", () => {
+  const r = checkAddedLines(ctxDiff("docs/c.md", 1, [` an old ${OPUS} mention`, "+plain new words", " more old text"]));
+  assert.equal(r.errors.length, 0, r.errors.join("\n"));
+});

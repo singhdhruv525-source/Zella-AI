@@ -1425,10 +1425,14 @@ most often needed:
   entries or a fix (open decision, listed in that pull request). It is the first GitHub Actions workflow in the
   repository. Making it a required check is a branch protection setting only the owner changes.
   Limits a reviewer should know: a commit's date is set by whoever commits, so a backdated new commit only warns (the
-  warning is still shown on the pull request); and the workflow runs the pull request's own copy of the check, as every
-  `pull_request` workflow does, so a change to `scripts/check-model-names.mjs` or the workflow is reviewed like code.
+  warning is still shown on the pull request); and the check that decides runs the base branch's copy of
+  `scripts/check-model-names.mjs`, read from the base commit, so a pull request can't pass by changing the checker (only
+  the pull request that adds it runs its own, with a warning; CodeAnt nitpick on #279). The workflow file itself is
+  the pull request's, as for every `pull_request` workflow, so a change to it is reviewed like code.
   Each commit message is read whole, the body is checked whole, and added lines next to each other in a file are
-  checked together, so a name split over two lines still fails.
+  checked together, so a name split over two lines still fails; so is an added line with the unchanged lines next to it
+  (the diff is read with 2 lines of context), so a name the pull request completes against an old line fails too, while
+  a name wholly in unchanged lines isn't reported (CodeAnt nitpick on #279).
   Open for the owner (8 Dec 2026): the co-author trailer that Claude Code sessions are told to add names the model
   family and version, so every new commit with it fails this check (D-186 blocks every new commit with a model name).
   Run against the last 195 commits on main, the check finds 67 such commits after the cutoff. Before this check is

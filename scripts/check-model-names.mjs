@@ -63,6 +63,11 @@ const unquote = (p) => (p.startsWith('"') && p.endsWith('"') ? p.slice(1, -1) : 
 
 // The lines a unified diff adds: [{ file, line, text }] with the line number in the new file.
 export function parseAddedLines(diff) {
+  return parseNewLines(diff).filter((l) => l.added).map(({ file, line, text }) => ({ file, line, text }));
+}
+
+// The new file's lines a unified diff shows, added and unchanged (its context): [{ file, line, text, added }].
+export function parseNewLines(diff) {
   const out = [];
   let file = null;
   let oldLeft = 0;
@@ -74,12 +79,13 @@ export function parseAddedLines(diff) {
       const kind = raw[0];
       const text = raw.slice(1);
       if (kind === "+") {
-        if (file) out.push({ file, line: lineNo, text });
+        if (file) out.push({ file, line: lineNo, text, added: true });
         lineNo++;
         newLeft--;
       } else if (kind === "-") {
         oldLeft--;
       } else {
+        if (file) out.push({ file, line: lineNo, text, added: false });
         lineNo++;
         oldLeft--;
         newLeft--;
@@ -107,19 +113,20 @@ function allowedReason(file, hit, allowed) {
   return entry ? entry.reason : null;
 }
 
-// Runs of added lines that sit next to each other in the same file: [{ file, line, text }], text joined with "\n".
-// A name split over two added lines ("Claude" at the end of one, the family at the start of the next) is one name
-// (CodeAnt on #279), so each run is checked whole.
-function addedRuns(diff) {
+// Runs of the new file's lines that sit next to each other in the same file, added and unchanged (the diff's context):
+// [{ file, line, text, added: [boolean per line] }], text joined with "\n". A name split over two lines ("Claude" at the
+// end of one, the family at the start of the next) is one name, whether both lines were added (CodeAnt on #279) or one
+// was added next to an unchanged one (CodeAnt nitpick on 8a78994a), so each run is checked whole.
+function lineRuns(diff) {
   const runs = [];
-  for (const a of parseAddedLines(diff)) {
+  for (const a of parseNewLines(diff)) {
     const last = runs[runs.length - 1];
-    if (last && last.file === a.file && last.line + last.count === a.line) {
+    if (last && last.file === a.file && last.line + last.added.length === a.line) {
       last.text += "\n" + a.text;
-      last.count++;
-    } else runs.push({ file: a.file, line: a.line, count: 1, text: a.text });
+      last.added.push(a.added);
+    } else runs.push({ file: a.file, line: a.line, text: a.text, added: [a.added] });
   }
-  return runs;
+  return runs.filter((r) => r.added.includes(true));
 }
 
 // Added lines of a diff: errors fail the check; notes are allowed hits a reviewer should still see. Each hit names the
@@ -127,9 +134,12 @@ function addedRuns(diff) {
 export function checkAddedLines(diff, { allowed = ALLOWED_PATHS } = {}) {
   const errors = [];
   const notes = [];
-  for (const run of addedRuns(diff)) {
+  for (const run of lineRuns(diff)) {
     for (const hit of findModelNames(run.text)) {
-      const line = run.line + run.text.slice(0, hit.column - 1).split("\n").length - 1;
+      const first = run.text.slice(0, hit.column - 1).split("\n").length - 1;
+      const last = first + hit.word.split("\n").length - 1;
+      if (!run.added.slice(first, last + 1).includes(true)) continue;   // wholly in unchanged lines: not this PR's
+      const line = run.line + first;
       const word = hit.word.replace(/\s+/g, " ");
       const reason = allowedReason(run.file, hit, allowed);
       if (reason) notes.push(`${run.file}:${line}: "${word}" is allowed in this path (${reason}).`);
@@ -194,7 +204,7 @@ function main(argv) {
   const inCi = process.env.GITHUB_ACTIONS === "true";
   const say = (level, msg) => console.log(inCi ? `::${level}::${msg.replace(/%/g, "%25")}` : `${level}: ${msg}`);
 
-  const lines = checkAddedLines(git(["-c", "core.quotePath=false", "diff", "--unified=0", "--no-color", "--no-ext-diff", `${base}...HEAD`]));
+  const lines = checkAddedLines(git(["-c", "core.quotePath=false", "diff", "--unified=2", "--no-color", "--no-ext-diff", `${base}...HEAD`]));
   const commits = readCommits(base);
   const commitResult = checkCommits(commits);
   const prErrors = checkPrText({ title: process.env.PR_TITLE, body: process.env.PR_BODY });

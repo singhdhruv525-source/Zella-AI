@@ -24,11 +24,23 @@ jobs:
           ref: ${{ github.event.pull_request.head.sha }}
           fetch-depth: 0
           persist-credentials: false
-      - name: Test the check
+      - name: Test the check (this pull request's version of it)
         run: node --test scripts/check-model-names.test.mjs
+      # The check that decides runs the base branch's script, read from the base commit, never the pull request's: a
+      # pull request can't pass by changing the checker (CodeAnt nitpick on #279). Only while the base has no checker
+      # yet (the pull request that adds it) is the pull request's own used, and the log says so.
       - name: Check added lines, commit messages, title and body
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           PR_TITLE: ${{ github.event.pull_request.title }}
           PR_BODY: ${{ github.event.pull_request.body }}
-        run: node scripts/check-model-names.mjs
+        run: |
+          checker="$RUNNER_TEMP/check-model-names.mjs"
+          if git cat-file -e "$BASE_SHA:scripts/check-model-names.mjs" 2> /dev/null; then
+            git show "$BASE_SHA:scripts/check-model-names.mjs" > "$checker"
+            echo "Running the base branch's checker ($BASE_SHA)."
+          else
+            cp scripts/check-model-names.mjs "$checker"
+            echo "::warning::The base branch has no checker yet; running this pull request's own."
+          fi
+          node "$checker"
