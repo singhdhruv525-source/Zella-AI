@@ -144,7 +144,7 @@ Rollback, newest first, each refusing (`ROLLBACK_DRIFT`) and changing nothing wh
 (read committed, then the `zella_schema_change` lock, before their version checks). So contact window's rollback and
 the sender's apply, run at the same moment, go one after the other, and the second refuses on what the first committed;
 contact window is never rolled back under an applied sender. `sql/zella_live_switches.sql` and its rollback do not take
-the lock yet: the open pull request #288 changes them, so they get it there (the lock sweep below leaves them out).
+the lock yet (they are being changed in pull requests #240 and #247).
 
 Rollback step 4 restores #727's `a5e0c67e` from `4724dbb5` only with #730 merged: main's `sql/zella_live_switches.sql`
 before #730 does not apply on top of #727 (`VERSION_MISMATCH`), and its rollback refuses `4724dbb5` (`ROLLBACK_DRIFT`).
