@@ -259,6 +259,9 @@ unless the transaction is read committed (`ISOLATION_REQUIRED`), then takes
 `select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));` before its version check. Two such files
 run at once then queue, and the second checks what the first committed, so nothing slips in between a check and its
 change. The lock is held to the end of the transaction. First used by `sql/zella_callback_scheduling_edit.sql` (#238).
+A file that also takes a chain's own lock (`zella_billing_chain`, `zella_legal_holds`, `zella_pricing_versions`) takes
+`zella_schema_change` first and the chain's second: one order for every file, so two files never wait on each other's
+lock (deadlock). `sql/rollback/validate.py --lock`, and so the release rehearsal, refuses the other order (#742).
 
 The lock orders transactions; it does not decide what the release should be. So one person owns each production change
 from start to finish (`NN-4`): the same person runs the migration or its rollback, never both at once and never
@@ -490,7 +493,7 @@ handler changes nothing. Proof: `tests/billing_migration_order/run.sh`.
 ## Auto reload cap from the plan (owner decision PL4, 5 Dec 2026, D-106)
 
 `sql/zella_auto_reload_cap_max.sql` is built, not applied. It depends only on production (md5 checked), works before
-or after `sql/zella_pricing_v11.sql`, and takes the billing chain's lock, then the schema change lock. Until the price
+or after `sql/zella_pricing_v11.sql`, and takes the schema change lock, then the billing chain's lock. Until the price
 list is applied, production's plans are `base` or `pro`, and those keep today's highest ($100,000), so the file
 changes nothing for saves on its own. It rewrites no saved limit (`DB-5`). Each step needs the owner's approval
 (`NN-4`):

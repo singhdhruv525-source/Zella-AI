@@ -561,9 +561,10 @@ Recommended fix: a new version-guarded SQL file adding the `businesses.manage` c
   seven billing chain files keep their `zella_billing_chain` lock), and set `lock_timeout` to 2 seconds where they lock
   a table the voice and call path uses (`AI-12`; `docs/admin/DEPLOY_ORDER.md`, "Lock sweep"). No function changed. Still
   without the lock, because an open pull request changes them: 10 files of #288 and 2 of #701; each gets it in its own
-  pull request. Still open: `zella_auto_reload_cap_max` takes the billing chain lock then the schema change lock, and
-  `zella_check_renewals_stripe` the other way round, so the two run at the same moment can deadlock (Postgres stops one,
-  changing nothing); one order for both is a follow-up.
+  pull request. One lock order for every file (done in the same pull request, #742): `zella_auto_reload_cap_max` took
+  the billing chain lock before the schema change lock and `zella_check_renewals_stripe` the other way round, so the two
+  run at the same moment could deadlock; now every file that takes both takes `zella_schema_change` first, and
+  `sql/rollback/validate.py --lock` (so the release rehearsal) refuses the other order.
 **Stripe Checkout and plan versions (CodeRabbit on PR #158, 30 Nov 2026; pending owner decision).** A Checkout for plan P can complete after a local save made plan Q, so Stripe bills P while allowances follow Q; and while a business has no subscription row, a plan save and its first checkout completion aren't serialized (the checkout insert doesn't take the `zella_business_plan:` advisory lock). CodeRabbit's automatic fixer started a payment change for this inside the smaller fixes PR; it was left out (wrong place, and a product decision). Before payments go live, choose the rule (refuse or reconcile a completion whose plan is no longer current, or block saves while a checkout is pending) and build it with the Stripe plan guard, guarded and tested, with the owner's approval.
 
 <!-- /coderabbit-ai-generated:v1 -->
