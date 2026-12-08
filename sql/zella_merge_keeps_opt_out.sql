@@ -94,7 +94,9 @@
 --   either id (tenant review on #728; tested); the merge's own move of rows is never re-dated.
 --   The archived record's merged_at is that same merge time, the carried opt-outs' date.
 -- RESERVED EVIDENCE KEYS (the tenant specialist's probe on #728; NN-8, SEC-13, TEN-3): merged_at, merge_of,
---   carried_by_merge, received_at and redirected_from_merged are written only by the merge and the consent write guard.
+--   carried_by_merge, received_at and redirected_from_merged are written only by the merge and the consent write guard,
+--   and backfill, backfill_mark and backfill_merge only by sql/zella_merge_opt_out_backfill.sql (D-261; the tenant
+--   specialist's probe: a member's planted backfill_mark could block or bend that file's rollback).
 --   The guard strips them from every other consent insert (zella_record_consent passes a member's evidence through), so
 --   a member can't fake a merge time to suppress an opt-in, nor plant a bad one: before, {"merged_at": "x"} on one row
 --   made every later consent insert for that customer fail in the guard's cast, the server STOP included. The merge's
@@ -323,7 +325,7 @@ end $$;
 -- do-not-contact flag for a given customer id uses (ARC-7; CodeAnt P2 on #728)
 do $$ begin
   if (to_regprocedure('public.zella_consent_customer_guard()') is not null
-      and md5(pg_get_functiondef(to_regprocedure('public.zella_consent_customer_guard()'))) <> 'e7580d52c7c7a66f38f66b41c95b36b8')
+      and md5(pg_get_functiondef(to_regprocedure('public.zella_consent_customer_guard()'))) <> '30babf8b810c8bf6a20b1f6e2860ff19')
      or (to_regprocedure('public.zella_customer_resolve_merged(uuid,uuid)') is not null
       and md5(pg_get_functiondef(to_regprocedure('public.zella_customer_resolve_merged(uuid,uuid)'))) <> 'a07d55009ead53e616f250035b325167')
      or (to_regprocedure('public.zella_customer_lock_final(uuid,uuid)') is not null
@@ -419,7 +421,8 @@ language plpgsql security definer set search_path = '' as $f$
 declare v_target uuid; v uuid; c record; v_merge_at timestamptz; n integer := 0;
 begin
   -- reserved evidence keys (the tenant specialist's probe on #728; NN-8, SEC-13, TEN-3): merged_at, merge_of,
-  -- carried_by_merge, received_at and redirected_from_merged are written only by the merge and by this guard. Every
+  -- carried_by_merge, received_at and redirected_from_merged are written only by the merge and by this guard, and
+  -- backfill, backfill_mark and backfill_merge only by sql/zella_merge_opt_out_backfill.sql (D-261). Every
   -- other insert, whoever makes it (a member through zella_record_consent, an import, a worker), has them stripped
   -- here, before anything reads them; any other evidence is kept. The merge's own carried opt-outs keep theirs: the
   -- merge alone sets the transaction-local setting zella.consent_merge to the kept customer's id right before that
@@ -428,7 +431,8 @@ begin
   -- platform itself) could, and it is no less trusted than the merge
   if tg_op = 'INSERT' and jsonb_typeof(new.evidence) in ('object', 'array')
      and (new.customer_id is null or current_setting('zella.consent_merge', true) is distinct from new.customer_id::text) then
-    new.evidence := new.evidence - array['merged_at', 'merge_of', 'carried_by_merge', 'received_at', 'redirected_from_merged'];
+    new.evidence := new.evidence - array['merged_at', 'merge_of', 'carried_by_merge', 'received_at', 'redirected_from_merged',
+                                         'backfill', 'backfill_mark', 'backfill_merge'];
   end if;
   if new.customer_id is null then return new; end if;
   v_target := public.zella_customer_lock_final(new.business_id, new.customer_id);

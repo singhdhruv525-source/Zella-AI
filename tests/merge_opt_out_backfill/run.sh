@@ -17,7 +17,12 @@
 #   - the rollback gives back every consent row exactly (content, all columns), twice; the file applies again to the same
 #     rows; a carried row or a mark changed since stops the rollback (ROLLBACK_DRIFT), changing nothing;
 #   - a business's customer-structure lock held elsewhere: the file stops within its 2 second lock timeout, nothing
-#     changed.
+#     changed;
+#   - the keys reserved to this file (the tenant specialist's probe on #728): a member's consent with backfill,
+#     backfill_mark and backfill_merge in its evidence is stored without them; a row already holding one (as before
+#     #728's guard) stops the file (PRECONDITION), nothing changed; with such rows present ({"backfill_mark": 1},
+#     {"backfill_mark": {}}, a backfill tag naming no ledger merge) the rollback still runs, removes exactly this file's
+#     rows and marks, and leaves those rows exactly as they were.
 #   ZTEST_DB (default zmob_<pid>) and ZPG_TEMPLATE (default zlive) choose the names; only databases this run made are
 #   dropped (by OID); a name that already exists is refused up front.
 set -u
@@ -69,6 +74,19 @@ c=$("${P[@]}" -d "$DB" -c "begin read only" -f "$CNT" -c "rollback" 2>&1)
 C=$(q "$ROWS"); [ "$(err "$F")" = VERSION_MISMATCH ] && [ "$(q "$ROWS")" = "$C" ] && ok "before sql/zella_merge_keeps_opt_out.sql it refuses (VERSION_MISMATCH), nothing changed" || bad "dependency guard: $(err "$F")"
 [ -z "$(err "$REPO/sql/zella_merge_keeps_opt_out.sql")" ] || { bad "#728's merge file"; finish; }
 t "the bug, after #728's merge file alone: S1, S2 and S6 read as opted in (a merge made before it undid their opt-out)" "$ST" "11=opted_in 21=opted_in 31=opted_in 41=opted_in 51=opted_out 61=opted_in 71=opted_in"
+# the keys reserved to this file: a member's evidence never keeps them (the consent write guard strips them)
+member() { "${P[@]}" -d "$DB" -c "select set_config('request.jwt.claims', json_build_object('sub', '${X}$1', 'role', 'authenticated', 'aal', 'aal2')::text, false)" \
+    -c "set role authenticated" -c "select public.zella_record_consent('${X}$2', 'email', 'opted_in', 'staff', '${X}$3', null, null, 'marketing', null, '$4'::jsonb)" > /dev/null 2>&1; }
+member e2 a2 61 "{\"backfill_mark\": {}, \"backfill\": \"zella_merge_opt_out_backfill\", \"backfill_merge\": \"${X}62\", \"note\": \"member\"}" || bad "member consent"
+t "a member's consent with backfill, backfill_mark and backfill_merge in its evidence is stored without them" \
+  "select string_agg(evidence::text, ' ') from public.contact_consents where customer_id = '${X}61' and channel = 'email'" '{"note": "member"}'
+# a row that already holds one of them (written before #728's guard; planted here by an update, which the guard
+# doesn't see): the file refuses before anything, nothing changed
+plant() { local id; id=$(q "insert into public.contact_consents (business_id, customer_id, channel, purpose, status, source) values ('${X}$1', '${X}$2', 'email', 'transactional', 'opted_in', 'staff') returning id")
+  q "update public.contact_consents set evidence = '$3'::jsonb where id = '$id'" > /dev/null; echo "$id"; }
+pid=$(plant a2 61 '{"backfill_mark": 1}'); C=$(q "$ROWS")
+[ "$(q "select evidence::text from public.contact_consents where id = '$pid'")" = '{"backfill_mark": 1}' ] && [ "$(err "$F")" = PRECONDITION ] && [ "$(q "$ROWS")" = "$C" ] && ok "a row already holding backfill_mark stops the file (PRECONDITION), nothing changed" || bad "precondition: $(err "$F")"
+q "delete from public.contact_consents where id = '$pid'" > /dev/null
 C0=$(q "$ROWS"); F0=$(fp)
 [ "$(err "$F" -c 'set default_transaction_isolation = serializable')" = ISOLATION_REQUIRED ] && [ "$(q "$ROWS")" = "$C0" ] && ok "refuses outside read committed (ISOLATION_REQUIRED), nothing changed" || bad "isolation guard"
 
@@ -118,4 +136,15 @@ q "insert into public.customers (id, business_id, first_name, status, phone) val
 C2=$(q "$ROWS")
 [ "$(q "select count(*) from public.contact_consents where customer_id = '${X}81' and evidence ->> 'carried_by_merge' = 'true'")" = 1 ] && [ -z "$(err "$F")" ] && [ "$(q "$ROWS")" = "$C2" ] \
   && ok "a merge made after #728's merge file carries its own opt-out; the backfill then adds and marks nothing" || bad "S8: $(err "$F")"
+# rows holding this file's keys that are not its own (as from before #728's guard): the rollback neither stops on them
+# nor touches them, and removes exactly this file's rows and marks
+p1=$(plant a2 61 '{"backfill_mark": 1, "note": "p1"}'); p2=$(plant a2 61 '{"backfill_mark": {}, "note": "p2"}')
+p3=$(plant a1 41 '{"backfill": "zella_merge_opt_out_backfill", "backfill_merge": "x", "note": "p3"}')
+PL="select string_agg(evidence::text, ' ' order by evidence ->> 'note') from public.contact_consents where id in ('$p1', '$p2', '$p3')"
+PB=$(q "$PL"); OURS="select count(*) from public.contact_consents c where (c.evidence ->> 'backfill' = 'zella_merge_opt_out_backfill' and c.evidence ->> 'backfill_merge' <> 'x') or c.evidence -> 'backfill_mark' ? 'merge_of'"
+e=$(err "$RB")
+[ -z "$e" ] && [ "$(q "$PL")" = "$PB" ] && [ "$(q "$OURS")" = 0 ] && [ "$(q "select count(*) from public.contact_consents")" = "$(( $(echo "$C2" | cut -d: -f1) - 3 + 3 ))" ] \
+  && ok "with other rows holding its keys ({\"backfill_mark\": 1}, {\"backfill_mark\": {}}, a tag naming no merge), the rollback runs, removes exactly its 3 rows and 1 mark, and leaves those rows exactly as they were" \
+  || bad "rollback beside other rows with its keys: [$e] planted before [$PB] after [$(q "$PL")] ours left $(q "$OURS")"
+[ "$(err "$F")" = PRECONDITION ] && ok "and with them there, the file refuses to run again (PRECONDITION)" || bad "re-apply beside them: $(err "$F")"
 finish

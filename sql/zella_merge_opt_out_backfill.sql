@@ -37,6 +37,13 @@
 --   customer-structure lock (exclusive) of every business with a merge in the ledger, so no merge or consent writer of
 --   those businesses runs beside it; every lock waits at most 2 seconds (lock_timeout; customers is on the voice path,
 --   AI-12): if one is busy the file fails, changing nothing; retry at a quiet moment.
+-- THIS FILE'S ROWS (the tenant specialist's probe on #728; TEN-3, NN-10): the evidence keys backfill, backfill_mark and
+--   backfill_merge are reserved to this file (the consent write guard strips them from every other insert). A row is
+--   this file's only when it matches the merge ledger in its own business: an added row, backfill =
+--   "zella_merge_opt_out_backfill" and backfill_merge naming a ledger merge's dropped record; a marked row, backfill_mark
+--   naming a ledger merge's dropped record (merge_of) and its exact time (merged_at). PRECONDITION: before anything, any
+--   other row holding one of those keys (written before #728's guard, which can't be told apart) stops the file,
+--   changing nothing, and is reported to the owner.
 -- SAFE TO RUN TWICE (DB-2): a second run marks and adds nothing (tested).
 -- WHO CAN DO WHAT AFTER: unchanged (no grant, function or policy changes).
 -- VERIFY: tests/merge_opt_out_backfill/run.sh (isolated Postgres only). On production, after the apply:
@@ -44,7 +51,8 @@
 --   select count(*) from public.contact_consents where evidence ? 'backfill_mark';
 --   equal the counts the sizing check gave.
 -- ROLLBACK: sql/rollback/zella_merge_opt_out_backfill_rollback.sql (exact: deletes only the rows this file added, and
---   takes off only the marks it wrote; refuses, changing nothing, if any of them changed since).
+--   takes off only the marks it wrote, each matched to the ledger as above; refuses, changing nothing, if any of them
+--   changed since; any other row with those keys is left exactly as it is).
 begin;
 do $$ begin
   if current_setting('transaction_isolation') <> 'read committed' then
@@ -64,11 +72,32 @@ begin
              ('public.zella_merge_customers(uuid,uuid,uuid)', '9b47e868a406369c17e50877fb7e96aa'),
              ('public.zella_consent_latest(uuid,uuid,text,text,text,text)', '5791cc918f23bada18dd2f38f277cd4d'),
              ('public.zella_evidence_uuid(jsonb,text)', '89a958a990a398060903a33883097f1d'),
-             ('public.zella_customer_resolve_merged(uuid,uuid)', 'a07d55009ead53e616f250035b325167')) v(sig, want) loop
+             ('public.zella_customer_resolve_merged(uuid,uuid)', 'a07d55009ead53e616f250035b325167'),
+             ('public.zella_consent_customer_guard()', '30babf8b810c8bf6a20b1f6e2860ff19'),
+             ('public.zella_evidence_time(jsonb,text)', '4be8b3fa9720cedf95afbadd48ab86ee')) v(sig, want) loop
     if to_regprocedure(f.sig) is null or md5(pg_get_functiondef(to_regprocedure(f.sig))) <> f.want then
       raise exception 'VERSION_MISMATCH: apply sql/zella_merge_keeps_opt_out.sql first (% is missing or another version)', f.sig;
     end if;
   end loop;
+end $$;
+
+-- PRECONDITION: every row already holding a key reserved to this file is this file's own (a second run), matched to
+-- the merge ledger in its own business; anything else stops the file, changing nothing
+do $$
+declare v_n integer;
+begin
+  select count(*) into v_n from public.contact_consents c
+   where jsonb_typeof(c.evidence) = 'object' and c.evidence ?| array['backfill', 'backfill_mark', 'backfill_merge']
+     and not (c.evidence ->> 'backfill' = 'zella_merge_opt_out_backfill' and not (c.evidence ? 'backfill_mark')
+              and exists (select 1 from public.zella_customer_merges m
+                           where m.business_id = c.business_id and m.dropped_id::text = c.evidence ->> 'backfill_merge'))
+     and not (jsonb_typeof(c.evidence -> 'backfill_mark') = 'object' and not (c.evidence ?| array['backfill', 'backfill_merge'])
+              and exists (select 1 from public.zella_customer_merges m
+                           where m.business_id = c.business_id and m.dropped_id::text = c.evidence -> 'backfill_mark' ->> 'merge_of'
+                             and m.merged_at = public.zella_evidence_time(c.evidence -> 'backfill_mark', 'merged_at')));
+  if v_n > 0 then
+    raise exception 'PRECONDITION: % consent row(s) already hold backfill, backfill_mark or backfill_merge and are not this file''s; nothing changed (report them to the owner)', v_n;
+  end if;
 end $$;
 
 do $$

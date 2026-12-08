@@ -1554,7 +1554,7 @@ the definitions of every function it edits before (its archive keeps them too) a
    `zella_set_contact_preferences` 25a6580c1364d3b84a484e1f6490b464, `zella_handle_inbound_sms_keyword`
    c74d488c6228a44c39bf593851810f3f (production's 8edd6d1e only), `zella_receive_inbound_email`
    acfa29914d10ac61f4bda3bfb8cd5f21 (dbadd571114e05e76bb6dcb08c351f0f after `sql/zella_inbound_email_sender.sql`), `zella_customer_lock_final` 7290d8abec6de367aceed1b3822c957d,
-   `zella_consent_customer_guard` e7580d52c7c7a66f38f66b41c95b36b8, `zella_customer_merge_keys` 5837095ac4d6533ee6109f57a0829762, `zella_customer_resolve_merged`
+   `zella_consent_customer_guard` 30babf8b810c8bf6a20b1f6e2860ff19, `zella_customer_merge_keys` 5837095ac4d6533ee6109f57a0829762, `zella_customer_resolve_merged`
    a07d55009ead53e616f250035b325167, `zella_merged_flag_carry` 71c7b7c715f08e84f3e4ca1097b9084b; the
    customer-structure lock's writers: `zella_record_email_event` abed357581539357eb13af1049829673,
    `zella_move_open_work` 33218b31fba451ff7befada5e176408a, `zella_offboard_member` 921a37106d55c769148c59a595ff0158,
@@ -1573,7 +1573,8 @@ the definitions of every function it edits before (its archive keeps them too) a
    customer of the business sharing the number or address, whose own future-dated opt-in is then ignored too, a
    fail-safe) and the opt-outs it carried. Reserved evidence keys (the tenant specialist's probe on #728; NN-8,
    SEC-13): `merged_at`, `merge_of`, `carried_by_merge`, `received_at` and `redirected_from_merged` are written only by
-   the merge and the consent write guard; the guard strips them from every other consent insert (a member's evidence
+   the merge and the consent write guard, and `backfill`, `backfill_mark` and `backfill_merge` only by
+   `sql/zella_merge_opt_out_backfill.sql` (D-261); the guard strips them from every other consent insert (a member's evidence
    through `zella_record_consent` included). The merge's carried opt-outs keep theirs through a transaction-local
    setting only the merge sets and clears around that insert. Every reader parses them with `zella_evidence_time`
    (NULL for a bad value, never an error), so a planted value can't make a STOP fail. The same for customers.metadata's
@@ -1659,12 +1660,19 @@ own deploy card, only with the owner's approval of that card (`NN-4`), and never
    customer after the merge, and the kept customer does not already read as opted out, it adds one opt-out on the
    customer at the end of the kept record's chain: source `system`, dated at the merge, evidence `carried_by_merge`,
    `from`, `backfill: "zella_merge_opt_out_backfill"`, `backfill_merge`. Safe to run twice (the second run does nothing).
+   Its keys (`backfill`, `backfill_mark`, `backfill_merge`) are reserved: the consent write guard strips them from every
+   other insert, a member's evidence through `zella_record_consent` included (the tenant specialist's probe on #728).
+   A row is the file's own only when it matches the merge ledger in its business (an added row's `backfill_merge`
+   names a ledger merge's dropped record; a marked row's `backfill_mark` names a ledger merge and its exact time). Any
+   other row already holding one of those keys (written before #728's guard) stops the file first (`PRECONDITION`,
+   with the count), changing nothing: report them to the owner before going on.
 5. Verify: `select count(*) from public.contact_consents where evidence ->> 'backfill' = 'zella_merge_opt_out_backfill'`
    and `... where evidence ? 'backfill_mark'` equal the sizing counts (carries, marks).
 6. Rollback if needed (only with the owner's approval: it takes those opt-outs away again, `NN-8`):
    `sql/rollback/run.sh sql/rollback/zella_merge_opt_out_backfill_rollback.sql ...`, before the merge file's rollback.
-   Exact: it deletes only the rows the file added and takes off only the marks it wrote; it refuses
-   (`ROLLBACK_DRIFT`), changing nothing, if one of those rows changed since (a later merge moved or re-marked it).
+   Exact: it deletes only the rows the file added and takes off only the marks it wrote, each matched to the ledger as
+   above; it refuses (`ROLLBACK_DRIFT`), changing nothing, if one of those rows changed since (a later merge moved or
+   re-marked it). A row holding one of the file's keys that matches no ledger merge is never touched and never stops it.
 7. Known limits (fail-safe kept): an opt-out on the dropped record's number or address alone is missed where
    production's merge cleared that detail and the kept customer doesn't hold it; the kept record's own opt-in dated
    after the merge counts as a later choice (no row has an insert time); a chain of earlier merges whose rows were
@@ -1674,7 +1682,8 @@ Tests: `tests/merge_opt_out_backfill/run.sh` (isolated Postgres only): merges ma
 function; the case the finding names (the dropped record opted out, the kept record opted in later) and its mirror,
 a choice recorded after the merge, a future-dated moved opt-in, another business's merge and a row planted across
 businesses, the number-only limit, a merge made after #728, run twice, the exact rollback twice, drift refusals, a
-held lock, and the sizing check agreeing with the file.
+held lock, the sizing check agreeing with the file, and the reserved keys (a member's are stripped; a row already
+holding one stops the file; other rows with them neither stop nor change under the rollback).
 
 ### An opt-out wins a tie (D-247, same decision)
 
