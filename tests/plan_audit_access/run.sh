@@ -87,7 +87,8 @@ state() { "${P[@]}" -c "select string_agg(polname || '|' || polcmd::text || '|' 
 # drift helper: the security log with one harmless change in its body, or back to a saved definition
 sl_change() { "${P[@]}" -c "do \$\$ begin execute replace(pg_get_functiondef('$SL'::regprocedure), 'least(greatest(p_limit,1),200)', 'least(greatest(p_limit,1),199)'); end \$\$" > /dev/null; }
 # every column of every audit row (CodeAnt nitpick on #257: business_id and entity_type too)
-rows() { "${P[@]}" -c "select count(*) || ':' || md5(coalesce(string_agg(row_to_json(a)::text, ',' order by a.id), '')) from public.audit_logs a"; }
+RQ="select count(*) || ':' || md5(coalesce(string_agg(row_to_json(a)::text, ',' order by a.id), '')) from public.audit_logs a"
+rows() { "${P[@]}" -c "$RQ"; }
 rollback() { "$REPO/sql/rollback/run.sh" "$RB" -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d "$DB" -q; }
 pass=0; ok() { echo "PASS $1"; pass=$((pass + 1)); }
 fail() { echo "FAIL $1"; exit 1; }
@@ -171,11 +172,14 @@ AWH="where migration = 'zella_plan_audit_member_reads'"
 s0=$(state); "${P[@]}" -c "update public.zella_function_archive set definition = definition || ' ' $AWH" > /dev/null; s1=$(state)
 "${P[@]}" -c "update public.zella_function_archive set definition = left(definition, length(definition) - 1) $AWH" > /dev/null
 [ "$s1" != "$s0" ] && [ "$(state)" = "$s0" ] && ok "state() sees an archived definition changed with the same row count" || fail "state() missed a changed archived definition"
-ZB=$("${P[@]}" -c "insert into public.businesses (id, name) values (gen_random_uuid(), 'Test Helper Check') returning id" | head -1)
-ZA=$("${P[@]}" -c "insert into public.audit_logs (action, entity_type) values ('ztest.helper_check', 'one') returning id" | head -1)
-r0=$(rows); "${P[@]}" -c "update public.audit_logs set entity_type = 'two' where id = '$ZA'" > /dev/null; r1=$(rows)
-"${P[@]}" -c "update public.audit_logs set entity_type = 'one', business_id = '$ZB' where id = '$ZA'" > /dev/null; r2=$(rows)
-"${P[@]}" -c "delete from public.audit_logs where id = '$ZA'; delete from public.businesses where id = '$ZB'" > /dev/null
+# rows()'s own query, in one transaction rolled back at the end, so the business and the row it adds leave nothing
+hout=$("${P[@]}" -c "begin" \
+  -c "insert into public.businesses (id, name) values ('cf257000-0000-0000-0000-000000000001', 'Test Helper Check')" \
+  -c "insert into public.audit_logs (id, action, entity_type) values ('cf257000-0000-0000-0000-000000000002', 'ztest.helper_check', 'one')" \
+  -c "$RQ" -c "update public.audit_logs set entity_type = 'two' where id = 'cf257000-0000-0000-0000-000000000002'" -c "$RQ" \
+  -c "update public.audit_logs set entity_type = 'one', business_id = 'cf257000-0000-0000-0000-000000000001' where id = 'cf257000-0000-0000-0000-000000000002'" -c "$RQ" \
+  -c "rollback" 2>&1) || fail "the rows() check could not run: $hout"
+read -r r0 r1 r2 <<< "$(tr '\n' ' ' <<< "$hout")"
 [ "$r1" != "$r0" ] && [ "$r2" != "$r0" ] && [ "$(rows)" = "$rows_before" ] && ok "rows() sees a changed entity_type and a changed business_id" || fail "rows() missed a changed audit column ($r0 / $r1 / $r2)"
 
 "${P[@]}" -c "alter policy zella_audit_hide_plan_saves on public.audit_logs using (true)" > /dev/null
