@@ -32,7 +32,7 @@ export default function ProviderOrders({ me, say = () => {}, errors = true, read
   return (
     <>
       <Panel title="Buy and release numbers" description="An admin asks, a Zella Voice owner who didn't ask approves, and only then are Telnyx or Vapi called. If no one decides within 48 hours, both owners are reminded. Nothing approves itself. Every step is in the audit log."
-        action={manage && o && <span className="ao-actions">
+        action={manage && o && <span className="ao-actions po-actions">
           {/* one Ask to buy a number on the page: the page head's (UX-7, #401 design N2) */}
           <button type="button" className="owner-secondary-button" onClick={() => setDialog({ kind: "release", key: newKey() })}>Ask to release a number</button>
         </span>}>
@@ -50,7 +50,7 @@ export default function ProviderOrders({ me, say = () => {}, errors = true, read
               ["Asked by", (r) => <span title={r.request_reason}>{r.requested_by_email ?? "Unknown"}<br /><span className="op-muted">{r.request_reason}</span></span>],
               ["Decided", (r) => (r.decided_at ? <span title={r.decision_reason ?? ""}>{r.decided_by_email ?? "Unknown"}, {when(r.decided_at)}</span> : "Not yet")],
               ["Provider", (r) => r.error ?? (r.provider_order_id || r.provider_number_id ? [r.provider_order_id, r.vapi_phone_number_id].filter(Boolean).join(", ") : "None")],
-              ["", (r) => { const a = orderActions(r, { you: o.you, owner, manage, blocked }); return (a.approve || a.reject || a.cancel || a.resolve) && <span className="ao-actions">
+              ["", (r) => { const a = orderActions(r, { you: o.you, owner, manage, blocked }); return (a.approve || a.reject || a.cancel || a.resolve) && <span className="ao-actions po-actions">
                 {a.reject && <button type="button" className="owner-secondary-button" disabled={!a.approve} title={a.approve ? undefined : blocked} onClick={() => setDialog({ decide: r, approve: true })}>Approve</button>}
                 {a.reject && <button type="button" className="owner-secondary-button" onClick={() => setDialog({ decide: r, approve: false })}>Reject</button>}
                 {a.cancel && <button type="button" className="owner-secondary-button" onClick={() => setDialog({ cancel: r })}>Cancel</button>}
@@ -137,7 +137,7 @@ export function OrderDialog({ dialog, onClose, onDone }) {
         {buy ? (
           <>
             <label className="owner-field"><span>Area code</span>
-              <span className="ao-actions"><input value={f.areaCode} onChange={set("areaCode")} inputMode="numeric" maxLength={3} placeholder="415" />
+              <span className="ao-actions po-actions"><input value={f.areaCode} onChange={set("areaCode")} inputMode="numeric" maxLength={3} placeholder="415" />
                 <button type="button" className="owner-secondary-button" onClick={search}>Search</button></span></label>
             {searching && <p className="op-muted" role="status">{searching}</p>}
             {found?.length > 0 && <label className="owner-field"><span>Number from the search</span>

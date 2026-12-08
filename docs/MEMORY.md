@@ -838,8 +838,11 @@ most often needed:
   person", an emergency does not override it and no call is transferred. The AI tells the caller to call emergency services, records the emergency (`report_emergency`), and alerts the business at once with an **email from Zella Voice** and the **pop-up in the app and the CRM, never a text** (owner, 4 Dec 2026, changed later the same day). Only emergencies change: other urgent alerts keep today's behaviour, including texts from the Zella Voice platform number to staff who turned text alerts on. Built: the pop-up (`staff_notifications`, read every 20 seconds); built, not applied: the emergency alert email (`sql/zella_emergency_alert_email.sql`, #248, sent only while email is live, `ARC-8`); push to the phone is not built (D-40 open) (REQ-VOX-04b). The emergency alert email (owner, 4 Dec 2026) always goes to the business's owners and admins and cannot be turned off (other optional emails keep their settings). It says "Emergency reported on a call at <time, business time zone>" with a link to the call and no caller details. A basic form already exists (template N1 through `platform_emails`); the improved version is built, not applied (`sql/zella_emergency_alert_email.sql`, #248).
 - **Number requests while ordering is off (owner decisions A1 and A4, 1 Dec 2026; rebuilt from #169 as R1):** asking for
   a number is typed REQUEST, never BUY; a request is recorded while ordering is off and the admin is told nothing is
-  bought until ordering is on and an owner approves; the database refuses to place an order while
-  `number_orders_enabled` is off (`sql/zella_number_order_requests_off.sql`, built, not applied).
+  bought until ordering is on and an owner approves; the database refuses to claim (place) an order while
+  `number_orders_enabled` is off (`sql/zella_number_order_requests_off.sql`, built, not applied). The claim holds the
+  switch's row until it commits, so a claim and a switch off take turns: a claim during an off in progress is refused,
+  and an off never commits between the claim's check and its placing. An order already claimed (Being placed) when the
+  off commits still goes to the provider; the off stops every claim after it (CodeAnt on #401).
 - **D-82, phone design with UXKIN (owner, 4 Dec 2026):** "Everything related to phone design should be handled by
   uxkin plugin." Every phone (small screen, 360 px) design decision starts from real app references in the UXKIN tools
   (`find_ui_references`, `get_journey`), and the pull request names the references used. References are studied as

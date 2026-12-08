@@ -8,6 +8,10 @@
 --   zella_number_order_claim (the step just before a provider is called): refuses ORDERS_OFF while
 --     number_orders_enabled isn't true (a missing setting counts as off, SEC-9), after the owner check and before
 --     anything is read or changed. The owner or the partner who approved still places it (D-80), as before.
+--     The switch's row is read FOR SHARE, held until the claim commits (CodeAnt on #401): zella_live_switch_off locks
+--     that row FOR UPDATE and updates it, so the two take turns. A claim during an off in progress waits and is then
+--     refused; an off during a claim in progress waits for it. An order whose claim committed before the off (status
+--     placing) is already on its way to the provider: the off stops every claim after it, not one already made.
 -- Who can do what after it: unchanged. Both functions are server only (service_role) and check the admin id the edge
 -- passes: telephony.manage asks; the owner or the partner (zella_platform_is_approver) decides and places.
 -- Dependencies: sql/zella_number_order_approvers.sql (built, not applied), whose claim this file changes; apply that
@@ -19,7 +23,7 @@
 -- version in place is refused, never overwritten. Read committed only, under the zella_schema_change lock. Safe to run
 -- twice (DB-2).
 -- Verify: tests/number_orders_off/run.sh;
---   select md5(pg_get_functiondef('public.zella_number_order_claim(uuid,uuid)'::regprocedure)); (b3cb2cc0c6de32875069f5d5db8ba2ec)
+--   select md5(pg_get_functiondef('public.zella_number_order_claim(uuid,uuid)'::regprocedure)); (ff2d0d849b23ec127366d02e034a5901)
 -- Rollback: sql/rollback/zella_number_order_requests_off_rollback.sql (restores both exactly from the archive; keeps every
 -- order and audit row). Needs the owner's approval before it is applied to production (NN-4).
 begin;
@@ -39,10 +43,12 @@ begin
        $n$jsonb_build_object('repeated', true, 'ordering_enabled', coalesce((select value = 'true'::jsonb from public.platform_settings where key = 'number_orders_enabled'), false));$n$,
        $o$jsonb_build_object('repeated', false);$o$,
        $n$jsonb_build_object('repeated', false, 'ordering_enabled', coalesce((select value = 'true'::jsonb from public.platform_settings where key = 'number_orders_enabled'), false));$n$),
-      ('public.zella_number_order_claim(uuid,uuid)', 'a1a434572c60e6295af080c577150026', 'b3cb2cc0c6de32875069f5d5db8ba2ec',
+      ('public.zella_number_order_claim(uuid,uuid)', 'a1a434572c60e6295af080c577150026', 'ff2d0d849b23ec127366d02e034a5901',
        $o$  select * into o from public.number_orders where id = p_id;$o$,
-       $n$  -- owner decision A4: nothing is placed while number ordering is off (ARC-8)
-  if coalesce((select value = 'true'::jsonb from public.platform_settings where key = 'number_orders_enabled'), false) is not true then
+       $n$  -- owner decision A4: nothing is placed while number ordering is off (ARC-8). The switch's row is read FOR SHARE
+  -- and held until this claim commits: zella_live_switch_off locks and updates that row, so a claim during an off in
+  -- progress waits and then reads it off, and an off never commits between this read and the placing (CodeAnt on #401)
+  if coalesce((select value = 'true'::jsonb from public.platform_settings where key = 'number_orders_enabled' for share), false) is not true then
     raise exception 'ORDERS_OFF';
   end if;
   select * into o from public.number_orders where id = p_id;$n$,
@@ -68,7 +74,8 @@ begin
     d := replace(d, f.o1, f.n1);
     if f.o2 is not null then d := replace(d, f.o2, f.n2); end if;
     execute d;
-    if md5(pg_get_functiondef(f.sig::regprocedure)) <> f.new_md5 then raise exception 'PATCH_FAILED: %', f.sig; end if;
+    h := md5(pg_get_functiondef(f.sig::regprocedure));
+    if h <> f.new_md5 then raise exception 'PATCH_FAILED: % (md5 % after the change, not %)', f.sig, h, f.new_md5; end if;
   end loop;
 end $$;
 commit;

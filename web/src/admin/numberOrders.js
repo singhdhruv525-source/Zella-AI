@@ -37,9 +37,14 @@ export function typedNumber(v) {
 }
 
 // What to tell the admin after number_order_request (A4: recorded while ordering is off). Only an answer that names a
-// requested order counts; anything else isn't known to have been recorded (UX-2, NN-11).
+// requested order counts, or a retry with the same key (repeated) that returns the order the first ask saved with a
+// known status, decided since (CodeAnt on #401); anything else isn't known to have been recorded (UX-2, NN-11).
 export function requestOutcome(r) {
-  if (!r?.order || typeof r.order !== "object" || r.order.status !== "requested") {
+  const o = r?.order;
+  if (o && typeof o === "object" && o.repeated === true && o.status !== "requested" && Object.hasOwn(ORDER_STATUS, o.status ?? "")) {
+    return `This request was already saved. Its status is now ${ORDER_STATUS[o.status][0]}.`;
+  }
+  if (!o || typeof o !== "object" || o.status !== "requested") {
     throw new Error("Zella Voice couldn't read the answer, so it isn't known whether the request was saved. Reload the page to check before asking again.");
   }
   if (r.ordering && r.ordering.live === false && r.ordering.message) return r.ordering.message;
