@@ -19,10 +19,18 @@ test("FALLBACK_NUMBER_REQUIRED reads as words, never the code", () => {
   assert.doesNotMatch(words, /FALLBACK_NUMBER_REQUIRED|[—–]/);
 });
 
-// CodeAnt nitpick on #681: the routing dialog (GuardConfirm) adds failureNote to these words. rpc() throws an Error with
-// no HTTP status, so the note is "We couldn't confirm whether it was saved", and the words must not also say "Nothing
-// was saved": the dialog would contradict itself.
-test("the routing dialog's message never both says nothing was saved and that it couldn't confirm it", () => {
+// CodeAnt nitpicks on #681: the routing dialog (GuardConfirm) adds failureNote to these words, and the words never say
+// whether it was saved themselves. The database's refusal is a confirmed no-write: the raised exception rolls the save
+// back, PostgREST answers it with 400 (P0001), and rpc() keeps that status (rpcError), so the dialog says "Nothing was
+// changed." once. Only when no answer came (no status, or a 5xx) does it say it couldn't confirm, never both.
+test("the routing dialog's refusal says once that nothing was changed (the 400 rpc() keeps)", () => {
+  const thrown = context.rpcError({ message: "FALLBACK_NUMBER_REQUIRED", details: "A live business's fallback number must be valid." }, 400);
+  const words = context.friendlyError({ message: "FALLBACK_NUMBER_REQUIRED" });
+  const shown = context.guardErrorText(thrown, failureNote);                                  // as GuardConfirm shows it
+  assert.equal(shown, `${words} Nothing was changed.`);
+  assert.doesNotMatch(shown, /couldn't confirm|Nothing was saved/);
+});
+test("with no answer from the server, the dialog says only that it couldn't confirm", () => {
   const thrown = new Error(context.friendlyError({ message: "FALLBACK_NUMBER_REQUIRED" }));   // as rpc() throws it
   const shown = `${context.friendlyError(thrown)} ${failureNote(thrown)}`;                    // as GuardConfirm shows it
   assert.match(shown, /couldn't confirm whether it was saved/);
