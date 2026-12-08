@@ -13,9 +13,12 @@
 # config carries it; an unknown business still fails as before; the rollback (twice, through sql/rollback/run.sh)
 # restores the function and every business's instructions exactly; it refuses a changed function; applies again.
 #   tests/no_card_details/run.sh      (env ZPG_HOST ZPG_PORT DB TEMPLATE; TEMPLATE defaults to zprod3, else zbase)
+# DB defaults to a run-unique name (HANDOFF rule 8). Every database this run makes (DB and DB_x) must not exist yet
+# (never dropped to make room); its OID is recorded when it is made, and it is dropped only while it is that very
+# database (same name, same OID), at the end or at exit, whatever happens. KEEP=1 keeps them.
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"; REPO="$(cd "$HERE/../.." && pwd)"
-export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}; DB=${DB:-zlr_no_card_details}
+export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}; DB=${DB:-zlr_nocard_$$_$RANDOM}
 . "$REPO/tests/lib/isolated_guard.sh"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB" || exit 1
 zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "${DB}_x" || exit 1
 P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1)
@@ -27,7 +30,19 @@ NEW_RULE="- If a caller starts to give card or bank details, stop them politely 
 fails=0; ok() { echo "PASS $*"; }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }
 
 . "$REPO/tests/lib/pick_template.sh"; zella_pick_template
-mkdb() { "${P[@]}" -d postgres -c "set client_min_messages = warning" -c "drop database if exists $1" -c "create database $1 template $TEMPLATE" > /dev/null || exit 1; }
+# this run's own databases: name -> OID recorded when made; dropped only while the name still has that OID
+declare -A OWN=(); WORK=""
+dboid() { "${P[@]}" -d postgres -c "select oid from pg_database where datname = '$1'"; }
+mkdb() { [ -z "$(dboid "$1")" ] || { echo "REFUSED: database $1 already exists; this run uses only databases it makes (set DB to a new name)" >&2; exit 1; }
+  "${P[@]}" -d postgres -c "create database $1 template $TEMPLATE" > /dev/null || exit 1; OWN[$1]=$(dboid "$1"); }
+dropown() { local o rec=${OWN[$1]:-}; [[ "$rec" =~ ^[0-9]+$ ]] || return 0
+  o=$(dboid "$1") || { echo "FAIL cleanup: $1 could not be checked; it is kept" >&2; return 1; }
+  [ "$o" = "$rec" ] || { unset "OWN[$1]"; return 0; }   # gone, or not the database this run made: left as it is
+  "${P[@]}" -d postgres -c "set client_min_messages = warning" -c "drop database $1 with (force)" > /dev/null && unset "OWN[$1]" \
+    || { echo "FAIL cleanup: $1 could not be dropped" >&2; return 1; }; }
+cleanup() { local rc=$? d; [ -n "$WORK" ] && rm -rf "$WORK"; [ -n "${KEEP:-}" ] && exit $rc
+  for d in "${!OWN[@]}"; do dropown "$d" || rc=1; done; exit $rc; }
+trap cleanup EXIT
 mkdb "$DB"
 q() { "${P[@]}" -d "${2:-$DB}" -c "set client_min_messages = warning" -c "$1"; }
 apply() { "${P[@]}" -d "${2:-$DB}" -c "set client_min_messages = warning" -f "$1" 2>&1; }
@@ -49,7 +64,7 @@ q "insert into public.businesses (id, name, onboarding_status) values ('$B1', 'C
  || { bad "test data"; exit 1; }
 q "insert into public.live_notices (business_id, kind, message, ends_at) values ('$B3', 'closed', 'We are closed this afternoon for a staff event.', now() + interval '1 day')" > /dev/null || { bad "notice"; exit 1; }
 prompt() { q "select public.zella_brain_prompt('$1')"; }
-WORK=$(mktemp -d); trap 'rm -rf "$WORK"' EXIT
+WORK=$(mktemp -d)
 for b in $B1 $B2 $B3; do prompt $b > "$WORK/before_$b"; done
 n=0; for b in $B1 $B2 $B3; do grep -qiE 'PAYMENT DETAILS|bank details|secure payment link' "$WORK/before_$b" && n=$((n + 1)); done
 [ $n = 0 ] && ok "before: no receptionist instructions say anything about card or bank details (the gap)" || bad "before: $n already have it"
@@ -61,7 +76,7 @@ mkdb "${DB}_x"
 q "create or replace function public.zella_brain_prompt(p_business_id uuid) returns text language plpgsql security definer set search_path = public, pg_temp as \$f\$ begin return public.zella_brain_prompt_base(p_business_id); end \$f\$" "${DB}_x" > /dev/null
 d=$(fp "${DB}_x"); out=$(apply "$MIG" "${DB}_x")
 [[ "$out" == *VERSION_MISMATCH* ]] && [ "$(fp "${DB}_x")" = "$d" ] && ok "a changed function stops the file (VERSION_MISMATCH) and nothing changes" || bad "drift: $out"
-"${P[@]}" -d postgres -c "drop database if exists ${DB}_x" > /dev/null
+dropown "${DB}_x" || bad "cleanup of ${DB}_x"
 
 g_before=$(grants)
 out=$(apply "$MIG") && ok "applies" || { bad "applies: $out"; exit 1; }
@@ -113,7 +128,7 @@ q "do \$d\$ begin execute replace(pg_get_functiondef('$SIG'::regprocedure),
 d=$(fp "${DB}_x"); out=$(apply "$MIG" "${DB}_x")
 [ "$d" = "$DRAFT_MD5" ] && [[ "$out" == *VERSION_MISMATCH* ]] && [ "$(fp "${DB}_x")" = "$DRAFT_MD5" ] \
   && ok "the earlier draft with the fixed English sentence ($DRAFT_MD5) is refused (VERSION_MISMATCH) and nothing changes" || bad "draft: $d $out"
-"${P[@]}" -d postgres -c "drop database if exists ${DB}_x" > /dev/null
+dropown "${DB}_x" || bad "cleanup of ${DB}_x"
 
 out=$(rollback) && [ "$(fp)" = "$PROD_MD5" ] && ok "rollback restores the function exactly" || bad "rollback: $out $(fp)"
 out=$(rollback) && [ "$(fp)" = "$PROD_MD5" ] && ok "rollback runs twice" || bad "rollback twice: $out"
@@ -124,5 +139,4 @@ out=$(apply "$MIG") && [ "$(fp)" = "$NEW_MD5" ] && ok "applies again after the r
 q "create or replace function public.zella_brain_prompt(p_business_id uuid) returns text language plpgsql security definer set search_path = public, pg_temp as \$f\$ begin return 'changed'; end \$f\$" > /dev/null
 d=$(fp); out=$(rollback); [[ "$out" == *ROLLBACK_DRIFT* ]] && [ "$(fp)" = "$d" ] && ok "the rollback refuses a changed function (ROLLBACK_DRIFT) and changes nothing" || bad "rollback drift: $out"
 
-[ -n "${KEEP:-}" ] || "${P[@]}" -d postgres -c "drop database if exists $DB" > /dev/null
 echo; [ $fails -eq 0 ] && echo "ALL PASSED" || { echo "$fails FAILED"; exit 1; }
