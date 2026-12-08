@@ -26,7 +26,7 @@
 --   number, true/false, statuses and kinds included: a JSON payload doesn't guarantee what they hold) becomes
 --   '[removed]', including a sender's or recipient's id.
 -- VERSION GUARD (DB-3): zella_erase_customer_records must be follow up 2's version a212e45aabb4b3e7b50ed4c1dae9a4f1
--- (-> 739ccd15d915594b7ccba5f37515e1c4) or this file's; zella_erase_redact_json absent or this file's (4f3a2a6a6824a274e05facbd9ca11ed0).
+-- (-> 20a118e65431ef3fc750ccf5ffe7052f) or this file's; zella_erase_redact_json absent or this file's (4f3a2a6a6824a274e05facbd9ca11ed0).
 -- Otherwise VERSION_MISMATCH and nothing changes.
 -- ORDER: right after sql/zella_erase_customer_export_copies.sql. Runs at read committed only, after the schema change
 -- lock. SAFE TO RUN TWICE (DB-2).
@@ -85,12 +85,12 @@ begin
   -- check public.zella_erase_customer_records(uuid,uuid)
   if to_regprocedure('public.zella_erase_customer_records(uuid,uuid)') is null then raise exception 'VERSION_MISMATCH: public.zella_erase_customer_records(uuid,uuid) is missing'; end if;
   v := md5(pg_get_functiondef('public.zella_erase_customer_records(uuid,uuid)'::regprocedure));
-  if not (jsonb_build_object('a212e45aabb4b3e7b50ed4c1dae9a4f1', '739ccd15d915594b7ccba5f37515e1c4') ? v or exists (select 1 from jsonb_each_text(jsonb_build_object('a212e45aabb4b3e7b50ed4c1dae9a4f1', '739ccd15d915594b7ccba5f37515e1c4')) k where k.value = v)) then
+  if not (jsonb_build_object('a212e45aabb4b3e7b50ed4c1dae9a4f1', '20a118e65431ef3fc750ccf5ffe7052f') ? v or exists (select 1 from jsonb_each_text(jsonb_build_object('a212e45aabb4b3e7b50ed4c1dae9a4f1', '20a118e65431ef3fc750ccf5ffe7052f')) k where k.value = v)) then
     raise exception 'VERSION_MISMATCH: public.zella_erase_customer_records(uuid,uuid) is not a version this file was written for';
   end if;
   -- change public.zella_erase_customer_records(uuid,uuid) (skipped when it is already this file's version)
   d := pg_get_functiondef('public.zella_erase_customer_records(uuid,uuid)'::regprocedure); v := md5(d);
-  if jsonb_build_object('a212e45aabb4b3e7b50ed4c1dae9a4f1', '739ccd15d915594b7ccba5f37515e1c4') ? v then
+  if jsonb_build_object('a212e45aabb4b3e7b50ed4c1dae9a4f1', '20a118e65431ef3fc750ccf5ffe7052f') ? v then
     if (length(d) - length(replace(d, $o$  -- the customer's own rows
 $o$, ''))) / length($o$  -- the customer's own rows
 $o$) <> 1 then raise exception 'VERSION_MISMATCH: public.zella_erase_customer_records(uuid,uuid) block not found once'; end if;
@@ -98,7 +98,7 @@ $o$) <> 1 then raise exception 'VERSION_MISMATCH: public.zella_erase_customer_re
 $o$, $n$  -- copies in tables with no customer key (D-139 follow up 3), done first, while the customer's Meta ids still exist:
   -- only rows that carry one of the customer's ids are touched; a row with no such id is never guessed at
   declare
-    v_all text[]; v_psids text[]; v_events uuid[];
+    v_all text[]; v_ids uuid[]; v_psids text[]; v_events uuid[];
   begin
     v_all := array[p_customer_id::text] || v_calls::text[] || v_convs::text[] || v_appts::text[] || v_records::text[]
       || v_callbacks::text[] || v_charges::text[] || v_spam::text[] || v_emails::text[] || v_plans::text[]
@@ -116,6 +116,8 @@ $o$, $n$  -- copies in tables with no customer key (D-139 follow up 3), done fir
       || array(select id::text from public.automation_runs where customer_id = p_customer_id and business_id = p_business_id)
       || array(select id::text from public.customer_consents where customer_id = p_customer_id and business_id = p_business_id)
       || array(select id::text from public.customer_relationships where customer_id = p_customer_id and business_id = p_business_id);
+    -- the same ids typed, for the uuid columns (staff_notifications.entity_id, audit_logs.entity_id): a typed comparison
+    v_ids := v_all::uuid[];
     select coalesce(array_agg(external_id), '{}') into v_psids from public.meta_contacts where customer_id = p_customer_id and business_id = p_business_id;
     -- staff alerts and the older notifications: words removed; an alert not yet sent is skipped
     -- and the staff texts zella_claim_staff_sms copied from them (sms_messages with no customer id, tied by their
@@ -124,7 +126,7 @@ $o$, $n$  -- copies in tables with no customer key (D-139 follow up 3), done fir
       update public.staff_notifications set title = '[removed]', body = null, delivery_error = null,
              delivery_status = case when delivery_status = 'pending' then 'skipped' else delivery_status end,
              sms_status = case when sms_status = 'pending' then 'skipped' else sms_status end
-       where business_id = p_business_id and entity_id::text = any (v_all)
+       where business_id = p_business_id and entity_id = any (v_ids)
       returning id)
     update public.sms_messages s set message_body = '[removed]', status = case when s.status = 'queued' then 'blocked' else s.status end
       from alerts
@@ -160,14 +162,14 @@ $o$, $n$  -- copies in tables with no customer key (D-139 follow up 3), done fir
     -- (the address and browser go too: on a customer link action they are the customer's own)
     update public.audit_logs set old_data = public.zella_erase_redact_json(old_data), new_data = public.zella_erase_redact_json(new_data),
            ip_address = null, user_agent = null
-     where business_id = p_business_id and entity_id::text = any (v_all);
+     where business_id = p_business_id and entity_id = any (v_ids);
   end;
 
   -- the customer's own rows
 $n$);
-    if md5(d) <> jsonb_build_object('a212e45aabb4b3e7b50ed4c1dae9a4f1', '739ccd15d915594b7ccba5f37515e1c4') ->> v then raise exception 'VERSION_MISMATCH: unexpected new public.zella_erase_customer_records(uuid,uuid) definition'; end if;
+    if md5(d) <> jsonb_build_object('a212e45aabb4b3e7b50ed4c1dae9a4f1', '20a118e65431ef3fc750ccf5ffe7052f') ->> v then raise exception 'VERSION_MISMATCH: unexpected new public.zella_erase_customer_records(uuid,uuid) definition'; end if;
     execute d;
-    if md5(pg_get_functiondef('public.zella_erase_customer_records(uuid,uuid)'::regprocedure)) <> jsonb_build_object('a212e45aabb4b3e7b50ed4c1dae9a4f1', '739ccd15d915594b7ccba5f37515e1c4') ->> v then raise exception 'VERSION_MISMATCH: stored public.zella_erase_customer_records(uuid,uuid) differs'; end if;
+    if md5(pg_get_functiondef('public.zella_erase_customer_records(uuid,uuid)'::regprocedure)) <> jsonb_build_object('a212e45aabb4b3e7b50ed4c1dae9a4f1', '20a118e65431ef3fc750ccf5ffe7052f') ->> v then raise exception 'VERSION_MISMATCH: stored public.zella_erase_customer_records(uuid,uuid) differs'; end if;
   end if;
 end $zdo$;
 commit;
