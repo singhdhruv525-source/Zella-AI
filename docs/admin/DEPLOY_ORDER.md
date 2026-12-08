@@ -1901,7 +1901,10 @@ functions' definitions before (the archive keeps them too) and proof after.
    the queue with its attempt given back, so the claim routes it by its own rules. While they do, `callbacks` (and, for
    the tie file, `followup_tasks`) are locked against row locks and writes, reads going on, so nothing is claimed under
    the old lookup in between; each waits at most 2 seconds for that lock (`AI-12`) and otherwise stops, changing
-   nothing: run it again. The rollbacks leave those rows as they are (`NN-8`). **Apply both while `calls_live` is off**
+   nothing: run it again. The recheck itself stops after 2 seconds (`statement_timeout`), changing nothing. It reads
+   each call's own business only: another business's call to the same number is left alone (`TEN-3`). The rollbacks
+   leave those rows as they are (`NN-8`). `sql/zella_merge_keeps_opt_out.sql` makes its triggers on `customers` and
+   `contact_consents` with `CREATE OR REPLACE TRIGGER`, so a call reading `customers` never waits for it. **Apply both while `calls_live` is off**
    (it is off on production): a call the workflow read in the seconds before the commit could still be dialed once.
    **For the owner (not done; no live n8n change was made):** closing that last window for good needs a check in the
    workflow itself, a database call right before the Vapi request that confirms the call is still `in_progress` and

@@ -132,7 +132,10 @@
 --   and zella_erase_customer in production's version and each version main's erase chain makes (the resolution note,
 --   notes cleanup, erasure hold, qualification and lost reason files, applied first in their order; each of them
 --   refuses after this file).
--- LOCK: read committed only (ISOLATION_REQUIRED), then the zella_schema_change lock. Safe to run twice (DB-2).
+-- LOCK: read committed only (ISOLATION_REQUIRED), then the zella_schema_change lock. Safe to run twice (DB-2). Every
+--   lock waits at most 2 seconds (lock_timeout). Its triggers on customers and contact_consents are made with CREATE OR
+--   REPLACE TRIGGER (share row exclusive), so a call reading customers never waits for the file, on the first run or a
+--   re-run (review of fec5eaa4, AI-12).
 -- WHO CAN DO WHAT AFTER: unchanged (owners, admins and managers merge).
 -- VERIFY: tests/merge_keeps_opt_out/run.sh (isolated Postgres only).
 -- ROLLBACK: sql/rollback/zella_merge_keeps_opt_out_rollback.sql (exact; carried opt-out rows made meanwhile stay: they
@@ -860,8 +863,10 @@ begin
     execute v_new;
   end loop;
 end $$;
-drop trigger if exists zella_consent_customer_guard on public.contact_consents;
-create trigger zella_consent_customer_guard before insert or update of customer_id on public.contact_consents
+-- every trigger here is made with CREATE OR REPLACE TRIGGER (review of fec5eaa4, AI-12): it takes share row exclusive,
+-- which a reader (every call reads customers) never blocks, under the file's 2 second lock_timeout; a drop and create
+-- took access exclusive, which waits for every reader and holds every later one
+create or replace trigger zella_consent_customer_guard before insert or update of customer_id on public.contact_consents
   for each row execute function public.zella_consent_customer_guard();
 -- and a do-not-contact flag written on a customer since merged away (a writer holding its old id) is carried to the
 -- customer at the end of its merge chain, in the same business, audited; never cleared (coordinator's ruling on #728,
@@ -925,22 +930,17 @@ begin
   return null;
 end $f$;
 revoke all on function public.zella_merged_flag_carry() from public, anon, authenticated, service_role;
-drop trigger if exists zella_merged_flag_carry on public.customers;
-create trigger zella_merged_flag_carry after update on public.customers for each row
+create or replace trigger zella_merged_flag_carry after update on public.customers for each row
   when (old.do_not_contact is distinct from new.do_not_contact or old.do_not_sms is distinct from new.do_not_sms
         or old.do_not_call is distinct from new.do_not_call or old.do_not_email is distinct from new.do_not_email)
   execute function public.zella_merged_flag_carry('changed');
-drop trigger if exists zella_merged_flag_carry_do_not_contact on public.customers;
-create trigger zella_merged_flag_carry_do_not_contact after update of do_not_contact on public.customers for each row
+create or replace trigger zella_merged_flag_carry_do_not_contact after update of do_not_contact on public.customers for each row
   when (old.do_not_contact and new.do_not_contact) execute function public.zella_merged_flag_carry('do_not_contact');
-drop trigger if exists zella_merged_flag_carry_do_not_sms on public.customers;
-create trigger zella_merged_flag_carry_do_not_sms after update of do_not_sms on public.customers for each row
+create or replace trigger zella_merged_flag_carry_do_not_sms after update of do_not_sms on public.customers for each row
   when (old.do_not_sms and new.do_not_sms) execute function public.zella_merged_flag_carry('do_not_sms');
-drop trigger if exists zella_merged_flag_carry_do_not_call on public.customers;
-create trigger zella_merged_flag_carry_do_not_call after update of do_not_call on public.customers for each row
+create or replace trigger zella_merged_flag_carry_do_not_call after update of do_not_call on public.customers for each row
   when (old.do_not_call and new.do_not_call) execute function public.zella_merged_flag_carry('do_not_call');
-drop trigger if exists zella_merged_flag_carry_do_not_email on public.customers;
-create trigger zella_merged_flag_carry_do_not_email after update of do_not_email on public.customers for each row
+create or replace trigger zella_merged_flag_carry_do_not_email after update of do_not_email on public.customers for each row
   when (old.do_not_email and new.do_not_email) execute function public.zella_merged_flag_carry('do_not_email');
 
 -- merged_into and merged_at on customers.metadata are reserved (ruling on #728, option A; NN-8, TEN-3): only the
@@ -975,7 +975,6 @@ begin
   return new;
 end $f$;
 revoke all on function public.zella_customer_merge_keys() from public, anon, authenticated, service_role;
-drop trigger if exists zella_customer_merge_keys on public.customers;
-create trigger zella_customer_merge_keys before insert or update on public.customers
+create or replace trigger zella_customer_merge_keys before insert or update on public.customers
   for each row execute function public.zella_customer_merge_keys();
 commit;

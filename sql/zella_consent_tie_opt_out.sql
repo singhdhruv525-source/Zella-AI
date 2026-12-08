@@ -215,7 +215,10 @@ revoke all on function public.zella_consent_latest(uuid, uuid, text, text, text,
 -- apply while calls_live is off (docs/admin/DEPLOY_ORDER.md). Not undone by the rollback: an opt-out stays honoured
 -- (NN-8). A re-run checks again and changes nothing more.
 set local lock_timeout = '2s';
+-- the recheck runs while those writes wait, so it has a time limit of its own (review of fec5eaa4, as #285's queued
+-- scan): past 2 seconds the file stops and changes nothing
 lock table public.callbacks, public.followup_tasks in exclusive mode;
+set local statement_timeout = '2s';
 update public.callbacks c set status = 'cancelled', outcome = 'do_not_contact', completed_at = now(), updated_at = now()
  where c.status = 'in_progress' and c.auto_call
    and case when c.customer_id is null then coalesce((select k.status = 'opted_out' from public.contact_consents k
@@ -227,4 +230,5 @@ update public.callbacks c set status = 'cancelled', outcome = 'do_not_contact', 
 update public.followup_tasks t set status = 'pending', attempts = greatest(0, t.attempts - 1), due_at = now(), outcome_notes = 'consent_recheck', updated_at = now()
  where t.status = 'in_progress' and t.channel = 'call' and t.customer_id is not null
    and not public.zella_can_contact(t.business_id, t.customer_id, 'call', case when t.kind = 'lead_reactivation' then 'marketing' else 'transactional' end);
+set local statement_timeout to default;
 commit;

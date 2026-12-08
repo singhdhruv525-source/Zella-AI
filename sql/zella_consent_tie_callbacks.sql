@@ -93,11 +93,15 @@ end $$;
 -- apply while calls_live is off (docs/admin/DEPLOY_ORDER.md). Not undone by the rollback: an opt-out stays honoured
 -- (NN-8). A re-run checks again and changes nothing more.
 set local lock_timeout = '2s';
+-- the recheck runs while those writes wait, so it has a time limit of its own (review of fec5eaa4, as #285's queued
+-- scan): past 2 seconds the file stops and changes nothing
 lock table public.callbacks in exclusive mode;
+set local statement_timeout = '2s';
 update public.callbacks c set status = 'cancelled', outcome = 'do_not_contact', completed_at = now(), updated_at = now()
  where c.status = 'in_progress' and c.auto_call and c.customer_id is null
    and coalesce((select k.status = 'opted_out' from public.contact_consents k
                    where k.business_id = c.business_id and k.channel = 'call' and k.phone_digits = public.zella_digits(c.contact_number)
                      and k.purpose = 'transactional' and (k.status = 'opted_out' or (k.recorded_at <= clock_timestamp() and not coalesce(k.recorded_at > public.zella_merge_marker_time(k.business_id, k.evidence), false)))
                    order by k.recorded_at desc, (k.status = 'opted_out') desc limit 1), false);
+set local statement_timeout to default;
 commit;
