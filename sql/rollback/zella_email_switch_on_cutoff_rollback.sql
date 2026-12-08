@@ -28,7 +28,7 @@ begin
     raise exception 'ROLLBACK_DRIFT: public.zella_claim_platform_emails(integer) has changed since zella_email_switch_on_cutoff.sql';
   end if;
   if to_regprocedure('public.zella_email_live_on_at_trg()') is not null then   -- nested: the definition is read only once it exists
-    if md5(pg_get_functiondef(to_regprocedure('public.zella_email_live_on_at_trg()'))) <> '573c960c2147879174eb95d73ea3e8d2' then
+    if md5(pg_get_functiondef(to_regprocedure('public.zella_email_live_on_at_trg()'))) <> '86b8aa537b466dc02cc50163d4d5c50f' then
       raise exception 'ROLLBACK_DRIFT: public.zella_email_live_on_at_trg() has changed since zella_email_switch_on_cutoff.sql';
     end if;
   end if;

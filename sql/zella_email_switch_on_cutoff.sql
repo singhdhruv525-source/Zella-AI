@@ -9,7 +9,9 @@
 --   1. zella_email_live_on_at_trg, an AFTER trigger on platform_settings for the email_live row: when email_live
 --      becomes true (inserted true, or changed from anything else to true) it records the moment as the setting
 --      email_live_on_at, in the same transaction as the write that switched it on (the audited switch function,
---      zella_live_switch_decide, or any other path). Set to true while already true: the moment stays.
+--      zella_live_switch_decide, or any other path), read from the clock (clock_timestamp()), so an email queued earlier
+--      in that same transaction (created_at = now(), the transaction's start) is before it. Set to true while already
+--      true: the moment stays.
 --   2. zella_claim_platform_emails (sql/zella_email_delivery.sql, applied; replaced, archived first): as before, and,
 --      while email_live is on, a row still queued that was created before email_live_on_at finishes as dry_run with
 --      the reason "Queued before email was switched on" and is never handed out. Rows created after the moment are
@@ -76,7 +78,7 @@ begin
     raise exception 'VERSION_MISMATCH: public.zella_claim_platform_emails(integer) is not a version this file was written for';
   end if;
   if to_regprocedure('public.zella_email_live_on_at_trg()') is not null then   -- nested: the definition is read only once it exists
-    if md5(pg_get_functiondef(to_regprocedure('public.zella_email_live_on_at_trg()'))) <> '573c960c2147879174eb95d73ea3e8d2' then
+    if md5(pg_get_functiondef(to_regprocedure('public.zella_email_live_on_at_trg()'))) <> '86b8aa537b466dc02cc50163d4d5c50f' then
       raise exception 'VERSION_MISMATCH: public.zella_email_live_on_at_trg() is not the version this file makes';
     end if;
   end if;
@@ -88,7 +90,9 @@ returns trigger language plpgsql security definer set search_path = public as $$
 begin
   if new.key <> 'email_live' or new.value is distinct from 'true'::jsonb then return null; end if;
   if tg_op = 'UPDATE' and old.value is not distinct from 'true'::jsonb then return null; end if;   -- already on: the moment stays
-  insert into public.platform_settings (key, value, updated_at) values ('email_live_on_at', to_jsonb(now()), now())
+  -- the clock, not now(): an email queued earlier in the same transaction has created_at = now(), and must come out
+  -- before the moment (CodeAnt on #288; NN-3)
+  insert into public.platform_settings (key, value, updated_at) values ('email_live_on_at', to_jsonb(clock_timestamp()), now())
   on conflict (key) do update set value = excluded.value, updated_at = excluded.updated_at;
   return null;
 end $$;

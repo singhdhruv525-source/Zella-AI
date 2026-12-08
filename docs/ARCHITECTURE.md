@@ -1914,7 +1914,7 @@ that is still `queued` when `email_live` is turned on (the claim never ran on it
 was not yet due) would have been sent by the first claim after the switch, however old (checked on an isolated copy,
 4 Dec 2026). Owner decision, 4 Dec 2026 ("Don't send old ones", `sql/zella_email_switch_on_cutoff.sql`, built, not
 applied): the moment `email_live` is turned on is recorded (`email_live_on_at`, by a trigger on the setting, in the
-same change as the audited switch), and the claim finishes any row still `queued` that was created before that moment
+same change as the audited switch, read from the clock so an email queued earlier in that change is before it), and the claim finishes any row still `queued` that was created before that moment
 as `dry_run` with the reason "Queued before email was switched on"; it is never handed out. Rows created after the
 moment are sent as before. Installed while email is already on, the moment is the later of the newest audited write
 that changed `email_live`'s value and the row's `updated_at` (each only moves the cutoff later) when such a write is

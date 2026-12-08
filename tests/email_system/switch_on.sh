@@ -60,6 +60,19 @@ sleep 1; setlive true
 [ "$(claimed)/$(st whileoff)" = "none/dry_run|Queued before email was switched on" ] \
   && ok "an email queued while it was off (its try not yet due then) is not sent at the next switch-on" || bad "while off: $(st whileoff)"
 
+# ---- queued and switched on in one transaction (CodeAnt on #288): now() is the same for the queued row and the switch-on,
+# so the moment is read from the clock when email_live is turned on; the email queued first in that transaction is never sent
+setlive false
+q "begin;
+   select public.zella_queue_platform_email('$B', 'M2', 'email:M2:sametxn:${U}01', 'person1@locations.test', 'A notice', '<p>x</p>', 'x', true, '${U}01', '{}');
+   insert into public.platform_settings (key, value, updated_at) values ('email_live', 'true'::jsonb, now())
+     on conflict (key) do update set value = excluded.value, updated_at = excluded.updated_at;
+   commit;" > /dev/null
+C=$(claimed)
+[ "$(q "select ((select value #>> '{}' from public.platform_settings where key = 'email_live_on_at')::timestamptz > created_at)::text from public.platform_emails where dedupe_key = 'email:M2:sametxn:${U}01'")" = true ] \
+  && [ "$(st sametxn)" = "dry_run|Queued before email was switched on" ] && [ "$C" = none ] \
+  && ok "an email queued earlier in the transaction that switches email on is before the moment, and is not sent" || bad "same transaction: claimed $C, $(st sametxn)"
+
 # ---- through the audited switch functions (the owner asks, the partner approves): the moment is recorded there too
 setlive false
 S2=$(since)
