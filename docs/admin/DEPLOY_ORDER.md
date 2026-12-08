@@ -1272,7 +1272,7 @@ backup before and proof after (`NN-4`, `DEC-1`).
    It refuses with `VERSION_MISMATCH`, changing nothing, when `agent_config_versions` has any privilege, on the table
    or any column, for a role other than its owner and `service_role`, besides the table wide SELECT for
    `authenticated` granted by the owner (or, on a re-run, its column grants): one write grant, a grant to `anon`,
-   PUBLIC or any other role, or `authenticated`'s SELECT from another grantor is enough. `service_role`'s grants are
+   PUBLIC or any other role, or `authenticated`'s SELECT from another grantor or with the grant option is enough. `service_role`'s grants are
    never checked or changed.
 
 Rollback: `sql/rollback/zella_receptionist_problem_privacy_rollback.sql` restores the function and the table wide

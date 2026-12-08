@@ -590,7 +590,8 @@ most often needed:
   The file also refuses any privilege on `agent_config_versions`, on the table or on any one column, for any role
   other than the table's owner and `service_role`, besides the expected SELECT for `authenticated` granted by the
   owner: one write grant, a grant to `anon`, PUBLIC or any other role, or `authenticated`'s SELECT from another grantor
-  (which the owner's revoke would leave, `sync_error` with it) stops it. `service_role`'s grants are never checked or
+  (which the owner's revoke would leave, `sync_error` with it) or with the grant option (which the revoke takes away
+  and the rollback couldn't give back exactly) stops it. `service_role`'s grants are never checked or
   narrowed. After its grants it checks that `authenticated` reads every column but `sync_error` (8 Dec 2026, CodeAnt
   nitpicks; the guard first looked only at `authenticated`, `anon` and PUBLIC, and before that used
   `has_table_privilege`, which doesn't see column grants). The rollback requires each state's grants exactly, every
@@ -605,7 +606,8 @@ most often needed:
   whether calls can use your receptionist. Try again." (or the apology, when a freshly read versions list shows the
   published version failed). The wording is unchanged. The test checks every column from the catalog (members read
   all but `sync_error`, anon none) and fails the run when it can't drop a database it made. It claims its database and
-  template names for the whole run (a copy of #740's `tests/lib/name_claim.sh`, until #740 merges), holds
+  template names for the whole run (a copy of #740's `tests/lib/name_claim.sh` at efdd987f, until #740 merges, whose
+  template fingerprint comes from the shared `zclaim_inputs` that #740's `build_live.sh` uses too), holds
   `build_live.sh`'s own locks on both for the whole run, refuses a template passed in whose build fingerprint is stale
   rather than let it be rebuilt, and drops only by recorded OID (`receptionist_problem_privacy_claim.sh`; 8 Dec 2026,
   CodeAnt).

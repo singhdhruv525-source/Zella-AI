@@ -38,7 +38,7 @@ WRAPEOF
 chmod +x "$WRAP/psql"
 out=$(ZTEST_DB=$DB ZPG_TEMPLATE=$TPL PATH="$WRAP:$PATH" timeout 1200 bash "$SUITE" 2>&1); rc=$?
 [[ "$out" == *"passed, 0 failed"* ]] || [[ "$out" == *"FAIL cleanup"* ]] || bad "the suite did not reach its end: $(echo "$out" | grep -m3 -E '^FAIL|REFUSED')"
-[ $rc != 0 ] && [[ "$out" == *"FAIL cleanup: could not drop $DB"* ]] \
+[ $rc != 0 ] && [[ "$out" == *"FAIL cleanup: $DB could not be dropped"* ]] \
   && ok "a database the run made but could not drop: the run fails (rc $rc)" || bad "a failed drop (rc $rc): $(echo "$out" | grep -E 'cleanup|passed,|ALL PASSED' | head -3)"
 [[ "$out" != *"ALL PASSED"* ]] && ok "and never says ALL PASSED" || bad "it said ALL PASSED with $DB left behind"
 there "$DB" && gone "$TPL" && ok "only the database whose drop failed is left (this harness drops it); the template was dropped" \
@@ -58,7 +58,7 @@ exit \$rc
 WRAPEOF
 chmod +x "$WRAP/psql"
 out=$(ZTEST_DB=$DB ZPG_TEMPLATE=$TPL PATH="$WRAP:$PATH" timeout 1200 bash "$SUITE" 2>&1); rc=$?
-[ $rc != 0 ] && [[ "$out" == *"FAIL cleanup: could not check that $DB was dropped"* ]] && [[ "$out" != *"ALL PASSED"* ]] && [ -e "$ZH_DROPPED" ] \
+[ $rc != 0 ] && [[ "$out" == *"FAIL cleanup: $DB could not be checked after the drop"* ]] && [[ "$out" != *"ALL PASSED"* ]] && [ -e "$ZH_DROPPED" ] \
   && ok "a drop whose check afterwards fails: the run fails (rc $rc), never reads the empty answer as dropped" \
   || bad "a failed check after the drop (rc $rc): $(echo "$out" | grep -E 'cleanup|passed,|ALL PASSED' | head -3)"
 gone "$DB" && gone "$TPL" && ok "and the drop itself did happen: nothing is left" || bad "left after the second case: '$(dboid "$DB")' '$(dboid "$TPL")'"

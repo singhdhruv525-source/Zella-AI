@@ -17,9 +17,10 @@
 -- VERSION GUARD (DB-3): production's md5 ce9f2dd63654effb69ef7eb8f1a31621 (zella_delivery_evidence), new md5
 -- 2964a23d5e746469b376dcd29cf3f73f; the table's 13 columns are checked by name and order, so a column added later
 -- is never silently left unreadable (COLUMNS_CHANGED: update this file's list first). The table's grants must be the
--- table wide SELECT (before) or this file's column grants (after), each granted by the table's owner, and no other
--- privilege on the table or any column for any role but the table's owner and service_role (authenticated, anon,
--- PUBLIC and every other role: a single write grant is enough to stop it); anything else stops it. service_role's
+-- table wide SELECT (before) or this file's column grants (after), each granted by the table's owner without the
+-- grant option, and no other privilege on the table or any column for any role but the table's owner and
+-- service_role (authenticated, anon, PUBLIC and every other role: a single write grant is enough to stop it); anything
+-- else stops it. service_role's
 -- grants (Supabase's server role) are never checked, changed or narrowed. After the grants, authenticated must read
 -- every column but sync_error, or the transaction is undone.
 -- LOCK: the project's schema change lock hashtextextended('zella_schema_change', 0), taken before any check, at read
@@ -82,16 +83,18 @@ begin
   -- one write privilege is enough (INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES or TRIGGER), on the table or on any one
   -- column; anon, PUBLIC (grantee 0) and any other role may not even read a column; and authenticated's SELECT must be
   -- granted by the table's owner, since the revoke below, run as the owner, would leave another grantor's SELECT (and
-  -- with it sync_error) in place. service_role's grants are Supabase's server role's: never checked or narrowed here.
+  -- with it sync_error) in place, and without the grant option, which the revoke would take away and the rollback
+  -- could not give back exactly (backend review on #291). service_role's grants are Supabase's server role's: never
+  -- checked or narrowed here.
   select c.relowner into owner_oid from pg_class c where c.oid = 'public.agent_config_versions'::regclass;
   if exists (select 1 from aclexplode((select relacl from pg_class where oid = 'public.agent_config_versions'::regclass)) a
               where a.grantee not in (owner_oid, 'service_role'::regrole::oid)
-                and not (a.grantee = 'authenticated'::regrole::oid and a.privilege_type = 'SELECT' and a.grantor = owner_oid))
+                and not (a.grantee = 'authenticated'::regrole::oid and a.privilege_type = 'SELECT' and a.grantor = owner_oid and not a.is_grantable))
      or exists (select 1 from pg_attribute t, aclexplode(t.attacl) x
                  where t.attrelid = 'public.agent_config_versions'::regclass and t.attnum > 0 and not t.attisdropped
                    and x.grantee not in (owner_oid, 'service_role'::regrole::oid)
-                   and not (x.grantee = 'authenticated'::regrole::oid and x.privilege_type = 'SELECT' and x.grantor = owner_oid)) then
-    raise exception 'VERSION_MISMATCH: agent_config_versions grants a role other than its owner and service_role a privilege this file was not written for (authenticated, anon, PUBLIC or another role), or a SELECT for authenticated not granted by its owner';
+                   and not (x.grantee = 'authenticated'::regrole::oid and x.privilege_type = 'SELECT' and x.grantor = owner_oid and not x.is_grantable)) then
+    raise exception 'VERSION_MISMATCH: agent_config_versions grants a role other than its owner and service_role a privilege this file was not written for (authenticated, anon, PUBLIC or another role), or a SELECT for authenticated not granted by its owner or granted with the grant option';
   end if;
 
   current_def := pg_get_functiondef(to_regprocedure(sig));

@@ -83,7 +83,7 @@ kill "$HOLD_PID" 2> /dev/null; wait "$HOLD_PID" 2> /dev/null; HOLD_PID=""
 # C. a stale template: build_live.sh would drop and rebuild it, so the run refuses
 "${PQ[@]}" -c "comment on database \"$TPL\" is '000000000000'" > /dev/null || bad "C. could not mark the template stale"
 out=$(run); rc=$?
-[ $rc != 0 ] && [[ "$out" == *"REFUSED: template $TPL is stale"* ]] && [[ "$out" != *"ALL PASSED"* ]] \
+[ $rc != 0 ] && [[ "$out" == *"REFUSED: the template $TPL is stale"* ]] && [[ "$out" != *"ALL PASSED"* ]] \
   && ok "C. a stale template passed in: refused (rc $rc)" || bad "C. a stale template (rc $rc): $(echo "$out" | grep -m3 -E '^FAIL|REFUSED|passed,')"
 [ "$(dboid "$TPL")" = "$TPL_OID" ] && [ "$(fpr "$TPL")" = 000000000000 ] && ok "C. and it was never rebuilt (same OID, same stale mark)" || bad "C. the template was rebuilt: OID '$(dboid "$TPL")' (was $TPL_OID), fingerprint '$(fpr "$TPL")'"
 gone "$DB" && ok "C. nothing was built" || bad "C. it built $DB"
