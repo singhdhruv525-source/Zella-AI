@@ -1,7 +1,7 @@
 -- Undoes sql/zella_no_card_details.sql exactly: zella_brain_prompt(uuid) goes back to production's version
 -- (md5(pg_get_functiondef) 87466ed3ae42a7f4767fbcae7de238c0, sql/zella_automation_completion.sql), with its grants.
 -- After it, the receptionist's instructions no longer end with the PAYMENT DETAILS section. No rows change.
--- The function must be exactly the migration's version (291dd344249d98c486c88edde1327297) or already production's,
+-- The function must be exactly the migration's version (cec707461fa93e47403eb675bf923884) or already production's,
 -- otherwise ROLLBACK_DRIFT and nothing changes. Safe to run twice. Run with sql/rollback/run.sh, with the owner's
 -- approval (it changes the live receptionist's instructions).
 begin;
@@ -11,7 +11,7 @@ begin
   if to_regprocedure(s) is null then raise exception 'ROLLBACK_DRIFT: % is missing', s; end if;
   h := md5(pg_get_functiondef(s::regprocedure));
   if h = '87466ed3ae42a7f4767fbcae7de238c0' then return; end if;   -- not applied, or already rolled back
-  if h <> '291dd344249d98c486c88edde1327297' then
+  if h <> 'cec707461fa93e47403eb675bf923884' then
     raise exception 'ROLLBACK_DRIFT: % has changed since this migration (%)', s, h;
   end if;
   execute $def$CREATE OR REPLACE FUNCTION public.zella_brain_prompt(p_business_id uuid)

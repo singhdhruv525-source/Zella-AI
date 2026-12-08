@@ -1812,3 +1812,23 @@ Each step needs the owner's approval on its own, with a backup before and proof 
 
 Tests: `tests/dispatch_destination/run.sh`, `tests/tenant_isolation/suite/dispatch_destination_test.sql`
 (`tests/tenant_isolation/suite.sh`), `tests/security/dispatch_destination_test.sql` (in `tests/security/run.sh`).
+
+## No card or bank details on calls (owner, 27 Nov 2026; wording D-260, 8 Dec 2026)
+
+`sql/zella_no_card_details.sql` (`AI-25`, REQ-VOX-14) changes the live receptionist's instructions, so it needs the
+owner's approval for this change on its own (`NN-4`). Not applied anywhere. On 8 Dec 2026 its rule text was changed in
+place to the owner's approved wording (D-260: the receptionist tells the caller in the language of the call, no fixed
+English sentence); the guard no longer accepts the first draft (291dd344...).
+
+1. With the owner's approval, run the evaluation set (`AI-15`) and read production's
+   `md5(pg_get_functiondef('public.zella_brain_prompt(uuid)'::regprocedure))` read only: it must be
+   `87466ed3ae42a7f4767fbcae7de238c0`, else the file stops with `VERSION_MISMATCH` and nothing changes.
+2. Apply the file. Verify: the same md5 is `cec707461fa93e47403eb675bf923884`. The next call's assistant request
+   carries the rule.
+3. With approval, one test call where the caller starts to read out a card number, in English and in Spanish.
+4. Rollback if needed: `sql/rollback/run.sh sql/rollback/zella_no_card_details_rollback.sql ...` restores
+   `87466ed3...` exactly (refuses with `ROLLBACK_DRIFT` if the function changed since).
+
+Order: `sql/zella_ai_dates.sql` also replaces `zella_brain_prompt` and accepts only production's version, so it refuses
+after this file. Pull request #288 (open) puts `zella_ai_dates` first and changes this file to keep both sections; it
+needs this rule text when it merges. Tests: `tests/no_card_details/run.sh`.

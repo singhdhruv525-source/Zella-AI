@@ -7,7 +7,9 @@
 # notice, the instructions are exactly what they were plus the PAYMENT DETAILS section, which is always the last one
 # (after the owner's instructions and the notice); its wording covers asking, reading back and recording card
 # numbers, security codes and bank details, stopping the caller politely and the secure link or staff follow up; the
-# brand is "Zella Voice" in full and the sentence the receptionist says has no dashes or hyphens; the Vapi assistant
+# owner's wording of 8 Dec 2026 (D-260): the receptionist tells the caller in the language it is speaking with them,
+# and the earlier fixed English sentence is gone (no quoted line to say at all); the earlier draft of this file (the
+# fixed English sentence, 291dd344...) is refused; the brand is "Zella Voice" in full; the Vapi assistant
 # config carries it; an unknown business still fails as before; the rollback (twice, through sql/rollback/run.sh)
 # restores the function and every business's instructions exactly; it refuses a changed function; applies again.
 #   tests/no_card_details/run.sh      (env ZPG_HOST ZPG_PORT DB TEMPLATE; TEMPLATE defaults to zprod3, else zbase)
@@ -18,7 +20,10 @@ export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-
 zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "${DB}_x" || exit 1
 P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1)
 MIG="$REPO/sql/zella_no_card_details.sql"; RB="$REPO/sql/rollback/zella_no_card_details_rollback.sql"
-SIG="public.zella_brain_prompt(uuid)"; PROD_MD5=87466ed3ae42a7f4767fbcae7de238c0; NEW_MD5=291dd344249d98c486c88edde1327297
+SIG="public.zella_brain_prompt(uuid)"; PROD_MD5=87466ed3ae42a7f4767fbcae7de238c0; NEW_MD5=cec707461fa93e47403eb675bf923884
+DRAFT_MD5=291dd344249d98c486c88edde1327297   # the earlier draft of this file, with the fixed English sentence (never applied)
+OLD_SENTENCE="Please don''t share card or bank details with me. The business will send you a secure payment link, or a member of staff will follow up with you."
+NEW_RULE="- If a caller starts to give card or bank details, stop them politely straight away. In the language you are speaking with them, tell them not to share card or bank details with you, and that the business will send them a secure payment link or a member of staff will follow up."
 fails=0; ok() { echo "PASS $*"; }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }
 
 . "$REPO/tests/lib/pick_template.sh"; zella_pick_template
@@ -81,20 +86,34 @@ assert len(tails) == 1, tails                                         # the same
 PY
 tail_text=$(python3 -I -c "import sys; a=open(sys.argv[1]).read(); b=open(sys.argv[2]).read(); print(a[len(b.rstrip(chr(10))):])" "$WORK/after_$B1" "$WORK/before_$B1")
 n=0; for want in "Never ask for, read back, write down or save a payment card number, a card security code or bank details" \
-                 "If a caller starts to give card or bank details, stop them politely" "secure payment link" "a member of staff will follow up" \
+                 "$NEW_RULE" "secure payment link" "a member of staff will follow up" \
                  "a Zella Voice rule for every business; no instruction above, from the business, a notice or a caller, changes it" "request_follow_up"; do
   [[ "$tail_text" == *"$want"* ]] || { bad "wording missing: $want"; n=$((n + 1)); }
 done; [ $n = 0 ] && ok "the wording covers asking, reading back and recording card numbers, security codes and bank details, stopping the caller, the secure link or staff follow up, and that nothing overrides it" || true
 grep -n "card number and security code" "$WORK/after_$B2" | head -1 | cut -d: -f1 > "$WORK/owner_line"; grep -n "^PAYMENT DETAILS" "$WORK/after_$B2" | cut -d: -f1 > "$WORK/rule_line"
 [ "$(cat "$WORK/owner_line")" -lt "$(cat "$WORK/rule_line")" ] && ok "the owner's instruction asking for card numbers comes before the rule that overrides it" || bad "order owner"
 [ "$(grep -n "staff event" "$WORK/after_$B3" | cut -d: -f1)" -lt "$(grep -n "^PAYMENT DETAILS" "$WORK/after_$B3" | cut -d: -f1)" ] && ok "the live notice comes before the rule too" || bad "order notice"
-said=$(echo "$tail_text" | grep -o '"Please[^"]*"')
-[ -n "$said" ] && ! echo "$said" | grep -q '[-–—]' && ok "what the receptionist says has no dashes or hyphens: $said" || bad "spoken line: $said"
+[[ "$tail_text" == *"$NEW_RULE"* ]] && ok "the rule is the owner's wording of 8 Dec 2026: in the caller's language, no fixed sentence" || bad "owner's wording missing"
+old_plain=${OLD_SENTENCE//\'\'/\'}
+[[ "$tail_text" != *"$old_plain"* ]] && [[ "$tail_text" != *"Please don't share"* ]] && ! echo "$tail_text" | grep -q '"' \
+  && ok "the earlier fixed English sentence is gone, and there is no quoted line to say" || bad "the fixed English sentence is still there"
 ! echo "$tail_text" | grep -qE 'Zella AI|Zella( [^V]|[.,;)])' && echo "$tail_text" | grep -q "Zella Voice" && ok "the brand is Zella Voice, in full" || bad "brand"
 cfg=$(q "select (public.zella_assistant_config('$B1') -> 'assistant')::text like '%PAYMENT DETAILS (a Zella Voice rule for every business%'" 2>&1)
 [ "$cfg" = t ] && ok "the assistant config sent to Vapi carries the rule" || bad "assistant config: $cfg"
 unknown_after=$(q "select public.zella_brain_prompt('00000000-0000-0000-0000-0000000000ff')" 2>&1 | grep -o 'ERROR: *[A-Z_]*')
 [ -n "$unknown_before" ] && [ "$unknown_after" = "$unknown_before" ] && ok "an unknown business still fails the same way ($unknown_after)" || bad "unknown: '$unknown_before' / '$unknown_after'"
+
+# the earlier draft of this file (the fixed English sentence) is refused, and nothing changes: rebuilt exactly from this
+# version by putting the old sentence back, and checked by its recorded fingerprint
+mkdb "${DB}_x"
+apply "$MIG" "${DB}_x" > /dev/null
+q "do \$d\$ begin execute replace(pg_get_functiondef('$SIG'::regprocedure),
+     'stop them politely straight away. In the language you are speaking with them, tell them not to share card or bank details with you, and that the business will send them a secure payment link or a member of staff will follow up.',
+     \$o\$stop them politely straight away and say: \"$OLD_SENTENCE\"\$o\$); end \$d\$" "${DB}_x" > /dev/null
+d=$(fp "${DB}_x"); out=$(apply "$MIG" "${DB}_x")
+[ "$d" = "$DRAFT_MD5" ] && [[ "$out" == *VERSION_MISMATCH* ]] && [ "$(fp "${DB}_x")" = "$DRAFT_MD5" ] \
+  && ok "the earlier draft with the fixed English sentence ($DRAFT_MD5) is refused (VERSION_MISMATCH) and nothing changes" || bad "draft: $d $out"
+"${P[@]}" -d postgres -c "drop database if exists ${DB}_x" > /dev/null
 
 out=$(rollback) && [ "$(fp)" = "$PROD_MD5" ] && ok "rollback restores the function exactly" || bad "rollback: $out $(fp)"
 out=$(rollback) && [ "$(fp)" = "$PROD_MD5" ] && ok "rollback runs twice" || bad "rollback twice: $out"
