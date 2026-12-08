@@ -9,12 +9,14 @@ turned on 29 Nov 2026). Where a fact needs a production read to be sure, the row
 Rules: `BIL-5`, `BIL-8`, `BIL-9`, `COM-4`, `CST-2`, `BIZ-7`, `NN-6`, `NN-11`, `AGT-5`.
 
 **Update, 8 Dec 2026.** The owner decided four of the questions in section 7 on 5 Dec 2026, and two of them are now in
-production. Each item below keeps the agreed target apart from what production does today:
+production. Each item below keeps the agreed target apart from what production does today. Source for the 8 Dec
+applies (cards 09 and 10, their versions and post-checks): the deploy record, pull request #745
+(`docs/admin/handoff/deploy-8dec/` and `sql/MANIFEST` there), until it merges (NN-11):
 
 | Item | Owner decision (agreed target) | Built | In production |
 |---|---|---|---|
-| Calls at the same time from the plan (PL3, section 4 row 1) | D-105: Core 2, Nova 5, Apex 10; Custom set per business, 20 until a Zella Voice owner sets it; other tiers keep 10 until the price list v11 is applied | Yes: `sql/zella_calls_at_same_time.sql`, #287 (merged 6 Dec) | **Applied 8 Dec 2026** (deploy card 10, version 20261208191640). Production's plans are still `base` or `pro`, so every business still gets 10 until `zella_pricing_v11.sql` is applied |
-| Auto-reload cap from the plan (PL4, section 4 row 4) | D-106: $100 Core, $300 Nova, $600 Apex; only a Zella Voice owner raises it for one business, audited; saved higher limits are not rewritten | Yes: `sql/zella_auto_reload_cap_max.sql`, #289 (merged 6 Dec) | **Applied 8 Dec 2026** (deploy card 09, version 20261208191503). Until v11 is applied, `base` and `pro` keep the platform's $100,000 maximum. Follow-up: production's default privileges gave `service_role` write rights on `auto_reload_cap_overrides`; a small revoke file is listed in the deploy log |
+| Calls at the same time from the plan (PL3, section 4 row 1) | D-105: Core 2, Nova 5, Apex 10; Custom set per business, 20 until a Zella Voice owner sets it; other tiers keep 10 until the price list v11 is applied | Yes: `sql/zella_calls_at_same_time.sql`, #287 (merged 6 Dec) | **Applied 8 Dec 2026** (deploy card 10, version 20261208191640; #745). Production's plans are still `base` or `pro`, so every business still gets 10 until `zella_pricing_v11.sql` is applied |
+| Auto-reload cap from the plan (PL4, section 4 row 4) | D-106: $100 Core, $300 Nova, $600 Apex; only a Zella Voice owner raises it for one business, audited; saved higher limits are not rewritten | Yes: `sql/zella_auto_reload_cap_max.sql`, #289 (merged 6 Dec) | **Applied 8 Dec 2026** (deploy card 09, version 20261208191503; #745). Until v11 is applied, `base` and `pro` keep the platform's $100,000 maximum. Follow-up: production's default privileges gave `service_role` write rights on `auto_reload_cap_overrides`; a small revoke file is listed in the deploy log |
 | At most 2 call attempts per sequence (PL2, section 4 row 2) | D-103: for every business, now; saved values above 2 become 2, backed up, audited (data change approved) | Yes: `sql/zella_call_attempts_cap.sql`, #286 (merged) | **No.** The deploy plan holds it for the owner's go-ahead on the apply, because it changes saved data. Until then callbacks still default to 3 |
 | At most 1 check-in per visit (PL7, section 4 row 3) | D-104: the "after every visit" choice is removed; a saved value stays but has no effect | In #285 (open) | No |
 | Plan limits with or without a subscription (section 4 row 6) | already the design (`BIL-8`) | `sql/zella_plan_limits_closed.sql`, `sql/zella_extra_number_capacity.sql` on main; #288 (open) makes them apply in deploy order | No |
@@ -182,8 +184,8 @@ Listed 5 Dec 2026 with `gh api repos/.../pulls?state=open` (REST); #230 and #237
 |---|---|---|
 | #286 | merged; not applied | at most 2 call attempts per sequence (D-103) |
 | #285 | open | at most 1 check-in per visit (D-104) |
-| #287 | merged; applied 8 Dec 2026 (card 10) | calls at the same time from the plan (D-105) |
-| #289 | merged; applied 8 Dec 2026 (card 09) | auto-reload cap from the plan (D-106) |
+| #287 | merged; applied 8 Dec 2026 (card 10; record in #745) | calls at the same time from the plan (D-105) |
+| #289 | merged; applied 8 Dec 2026 (card 09; record in #745) | auto-reload cap from the plan (D-106) |
 | #288 | open | makes `zella_plan_limits_closed.sql`, `zella_extra_number_capacity.sql` and `zella_stripe_plan_guard.sql` apply in deploy order |
 
 No open PR builds texts per day, automation runs, CRM contacts, custom fields, knowledge size, AI voices, the
