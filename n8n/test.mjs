@@ -3212,4 +3212,3 @@ test('reviews: the review is read again just before posting; one that already ha
 console.log(`${passed} passed, ${failures.length} failed`);
 for (const f of failures) console.log('  FAIL ' + f);
 process.exit(failures.length ? 1 : 0);
-
