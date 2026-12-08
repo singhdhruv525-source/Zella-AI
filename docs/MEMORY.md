@@ -674,7 +674,11 @@ most often needed:
   only, not decided: a general "already running, continue or cancel?" pop-up (needs a mock-up first); staff work only
   on items assigned to them personally (D-231); late details for an erased customer are thrown away (D-232); the
   port-out PIN is never kept readable and the owner hands it to the new carrier, and number move consent counts only
-  after the stop (D-233, D-234, both applied unless the owner objects).
+  after the stop (D-233, D-234, both applied unless the owner objects). D-234 is built in place in
+  `sql/zella_business_number_moves.sql` (merged, not applied; #273, 8 Dec 2026): consent recorded for the stop's own
+  minute is now refused too, since the admin form records minutes and it may predate the stop; and after a stop a
+  consent time ahead of now is refused (`CONSENT_IN_FUTURE`, backend review of #273, 8 Dec 2026), so an admin can't
+  type "the next minute" right after a stop.
 - **8 Dec 2026, D-259 and D-260 (`docs/DECISIONS.md`):** a merged-away customer is read only on the profile screen,
   with a note "This customer was merged into <kept customer name>" and an Open link to the kept customer; fields
   disabled or shown as text, Save hidden; staff make changes on the kept customer (D-259; not built; mock-up at 1440
@@ -738,7 +742,12 @@ most often needed:
   10:40:59 the owner merged #731 (the contact window rebuild, D-258; main `70fab6a0`): `sql/zella_contact_window.sql`
   applies on top of #727 and #725, built, not applied, only with the owner's approval (`NN-4`), in the messaging
   safety order after `sql/zella_live_switches.sql`. The owner also merged #290 (Architecture: every background path
-  verifies its business; main `65fc773f`), docs only, no migration.
+  verifies its business; main `65fc773f`), docs only, no migration. Later the owner merged #273 (`a58b37e4`:
+  `sql/zella_business_number_moves.sql`, merged and not applied, changed in place, `zella_number_move_prepare` now
+  `4d7f021f`; deploying it needs the owner's approval), #605 (`e2c7d908`: n8n calendar sync verification, no migration;
+  the workflow stays inactive until one real Outlook check on staging) and #272 (`340fc66c`: email link tests and docs,
+  no migration; six location emails documented as broken until the Locations page exists, none sent today). #266 shows
+  as merged only because it was folded into #263's branch; it reaches main with #263.
 - **One rule stops a Stripe-billed plan (D-63, D-123, D-137; G-02, G-24; built, not applied):**
   `sql/zella_check_renewals_stripe.sql` takes Stripe subscriptions out of the old daily `zella_check_renewals`; from then
   on their status changes only through Stripe's events, and service stops only through `zella_payment_stop`. Except:
@@ -1113,6 +1122,7 @@ most often needed:
 - **Billing email wording (owner, 4 Dec 2026, merging PR #168):** the detailed wording stays: "we will charge your Visa
   ending 4242 $299.00 on Feb 1, 2027" (card, amount and date; `billingEmails_test.ts`). With auto-debit off
   (send_invoice) A2, A3, B1 and C1 say an invoice is emailed and never promise a card charge (`docs/BILLING_EMAILS.md`).
+- **Calendar events verified first (owner decision D-120, 5 Dec 2026; replaces CodeRabbit PR #251):** before Calendar Sync updates or deletes a Google or Outlook event, it reads the event back from the business's own connected calendar and checks it is the same event with Zella Voice's marker for that booking. If it can't be verified, nothing changes and the item fails visibly (`calendar_event_not_verified`); an event already gone finishes a delete and refuses an update. The change or delete is then sent with `If-Match` and the version verified, so an event changed after the check is refused by the provider (412) and tried again, never overwritten; an event the reconciliation lookup finds is patched inside the connected calendar too, with `If-Match` at the version the lookup read (a create carries no precondition) (CodeAnt on #605). Built in `n8n/src/calendar-sync-verify.js` (built, not deployed; the live workflow is not changed).
 - **Record suggestion stays in its business (tenant isolation finding F-03, Sev1; owner, 5 Dec 2026, D-169):** a member could point a booking's suggested record at another business's record and read its title in the "needs a record" list. Once `sql/zella_record_suggestion_tenant.sql` is applied (built, not applied; production is still open to F-03 until then), only the database sets the suggestion; a column revoke could not do it because signed in users hold table wide UPDATE and INSERT on `appointments`. The three business suite starts here: `tests/tenant_isolation/suite.sh`, one `suite/<group>_test.sql` per fix group, each naming its migrations in an `-- applies:` header line.
 - **Calendar link guard (owner, 4 Dec 2026; replaces CodeRabbit PR #210):** a database check, not column by column permissions, so the Locations work's `appointments.location_id` keeps working: members can't set an appointment's calendar event id or change its id or business. The live calendar workflow is not changed in this work. Built in `sql/zella_calendar_link_guard.sql` (built, not applied).
 - **No old emails at switch-on (owner, 4 Dec 2026, option A "Don't send old ones"):** when `email_live` is turned on,

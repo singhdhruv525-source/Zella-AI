@@ -29,7 +29,7 @@ This file is for whoever takes over the open pull requests from here. Read `CLAU
    database a run-unique name, drop only what you made, and never use a suite's shared default database
    name. A shared test database was clobbered on 7 Dec that way.
 
-## State of the open pull requests (8 Dec 2026, main = 65fc773f; heads as of this push)
+## State of the open pull requests (8 Dec 2026, main = 340fc66c; heads as of this push)
 
 | PR | Head | Where it stands | Merge order |
 |---|---|---|---|
@@ -53,6 +53,13 @@ At 10:40:59 the owner merged #731 (the contact window rebuild, D-258; main `70fa
 now applies on top of #727 and #725 and is built, **not applied**; it needs the owner's approval to deploy (`NN-4`),
 in the messaging safety order (after `sql/zella_live_switches.sql`).
 The owner also merged #290 (Architecture: every background path verifies its business; main `65fc773f`), docs only, no migration.
+Later on 8 Dec the owner merged #273 (`a58b37e4`): it changes the merged, unapplied `sql/zella_business_number_moves.sql`
+in place (`zella_number_move_prepare` is now md5 `4d7f021f`); still **not applied**, deploying it needs the owner's
+approval (`NN-4`). #605 (`e2c7d908`): n8n calendar sync verification, no migration; the workflow stays inactive and
+needs one real Outlook check on staging before it goes live. #272 (`340fc66c`): email link tests and docs, no
+migration; six location emails are documented as broken until the Locations page exists, and none is sent today.
+#266 shows as merged on GitHub only because its commits were folded into #263's branch (`claude/phone-routing-identity`,
+its base): it is **not** on main, and reaches main with #263 (open).
 Closed without merging on 8 Dec: #724 (CodeAnt's automatic code changes).
 
 Applied on production on 7 Dec (owner approved each card): #678 (`zella_message_caller_match`, with an
