@@ -29,11 +29,14 @@ PQ=("${PS[@]}" -d postgres)
 # Test database names claimed for the whole run, dropped only by the OIDs this run recorded: the shared name claim
 # (tests/lib/name_claim.sh, #740), which owns the EXIT trap
 . "$REPO/tests/lib/name_claim.sh"
-# every temporary file of this run is in one directory of its own, removed on every exit (CodeAnt nitpick on #267)
-TMPD=$(mktemp -d) || { echo "REFUSED: could not make a temporary directory"; exit 1; }
+# every temporary file of this run is in one directory of its own, removed on every exit (CodeAnt nitpick on #267). It
+# is made only once zclaim_init has installed the exit trap: a run refused before that leaves nothing behind (CodeAnt
+# nitpick on #267; tests/google_profile/harness_test.sh)
+TMPD=""
 tmpf() { mktemp "$TMPD/f.XXXXXX"; }
-zclaim_on_exit() { rm -rf "$TMPD"; }
+zclaim_on_exit() { [ -z "$TMPD" ] || rm -rf "$TMPD"; }
 zclaim_init "$DB" "$ZPG_TEMPLATE"
+TMPD=$(mktemp -d) || { echo "REFUSED: could not make a temporary directory"; exit 1; }
 fails=0; n=0; ok() { n=$((n + 1)); echo "PASS $*"; }; bad() { fails=$((fails + 1)); echo "FAIL $*"; }
 check() { if [ "$2" = "$3" ]; then ok "$1"; else bad "$1: wanted [$3], got [$2]"; fi; }
 has() { if [[ "$2" == *"$3"* ]]; then ok "$1"; else bad "$1: wanted [$3] in [$2]"; fi; }

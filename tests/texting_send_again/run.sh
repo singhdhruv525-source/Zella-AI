@@ -17,58 +17,18 @@ ZSFX="$$_$RANDOM"; DB=${DB:-${ZT_DB:-ztsa_run_$ZSFX}}
 export ZPG_TEMPLATE=${ZPG_TEMPLATE:-ztsa_tpl_$ZSFX}
 . "$(dirname "$0")/../locations/lib.sh"
 M=zella_texting_registration_send_again
-# Test databases (the name claim of tests/resend_lock_order/run.sh, #740): run-unique names, the isolation check before
-# anything connects, a claim on both names held for the whole run, the database refused if it already exists, and on
-# exit only what this run made is dropped, each by the OID recorded right after the build (also after a failed build).
-PQ=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1 -d postgres)
-for n in "$DB" "$ZPG_TEMPLATE"; do
-  [[ "$n" =~ ^[a-z0-9_]+$ ]] || { echo "REFUSED: database name $n (lower case letters, digits and _ only)"; exit 1; }
-done
-[ "$DB" != "$ZPG_TEMPLATE" ] || { echo "REFUSED: the database and the template must differ"; exit 1; }
-. "$REPO/tests/lib/isolated_guard.sh"
-for n in "$DB" "$ZPG_TEMPLATE"; do zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$n" || exit 1; done
-dboid() { "${PQ[@]}" -c "select oid from pg_database where datname = '$1'"; }
-lookup() {   # $1 a name, $2 the variable to set: its OID or ''; a failed lookup refuses the run, nothing dropped or made
-  local o; o=$(dboid "$1") || { echo "REFUSED: could not check whether database $1 exists ($ZPG_HOST port $ZPG_PORT); nothing was dropped or made"; exit 1; }
-  printf -v "$2" '%s' "$o"; }
-ZLKERR=$(mktemp)
-coproc ZLK { exec "${PQ[@]}" 2> "$ZLKERR"; }
-ZLK_PID=$ZLK_PID
-trap 'kill "$ZLK_PID" 2> /dev/null; rm -f "$ZLKERR"; rm -rf "$ZLOG"' EXIT   # until the full cleanup below
-zlock() {   # $1 a database name: 0 when this run now holds it; 1 when another run does; 2 when the server did not answer
-  local got=""
-  { echo "select pg_try_advisory_lock(hashtextextended('zella_test_db:' || '$1', 0));" >&"${ZLK[1]}"; } 2> /dev/null
-  read -r -t 10 got <&"${ZLK[0]}" 2> /dev/null
-  case "$got" in t) return 0;; f) return 1;; esac
-  echo "REFUSED: could not open the lock session to the test server ($ZPG_HOST port $ZPG_PORT)$(kill -0 "$ZLK_PID" 2> /dev/null || echo '; it has stopped'): $(head -3 "$ZLKERR")"
-  return 2; }
-claimed() { case $1 in 0) return 0;; 1) echo "REFUSED: another run is using the name $2 (set $3 to a new name)";; esac; exit 1; }
-zlock "$DB"; claimed $? "$DB" DB
-lookup "$DB" have; [ -z "$have" ] || { echo "REFUSED: database $DB already exists; this run uses only a database it makes (set DB to a new name)"; exit 1; }
-zlock "$ZPG_TEMPLATE"; claimed $? "$ZPG_TEMPLATE" ZPG_TEMPLATE   # claimed whether or not it exists
-TPL_NEW=0; lookup "$ZPG_TEMPLATE" have; [ -z "$have" ] && TPL_NEW=1
-export ZELLA_NAME_CLAIMED="$DB $ZPG_TEMPLATE"
-OWN_OID=""; TPL_OID=""
-zdrop() {   # $1 a database this run made, $2 its OID as made ('' = not recorded: nothing is dropped); a failed drop fails
-  local o; o=$(dboid "$1") || { echo "FAIL cleanup: $1 could not be checked; it is kept" >&2; return 1; }
-  [ -n "$o" ] || return 0
-  [ -n "$2" ] || { echo "FAIL cleanup: $1 has no recorded OID from this run; it is kept" >&2; return 1; }
-  if [ "$o" = "$2" ]; then
-    "${PQ[@]}" -c "comment on database \"$1\" is null" > /dev/null 2>&1   # unmark a template before it is dropped
-    "${PQ[@]}" -c "drop database \"$1\" with (force)" > /dev/null || { echo "FAIL cleanup: could not drop $1" >&2; return 1; }
-  else echo "FAIL cleanup: $1 is not the database this run made (OID $o, made $2); it is kept" >&2; return 1; fi
-}
-cleanup() { local rc=$? c=0; zdrop "$DB" "$OWN_OID" || c=1; if [ "$TPL_NEW" = 1 ]; then zdrop "$ZPG_TEMPLATE" "$TPL_OID" || c=1; fi
-  kill "$ZLK_PID" 2> /dev/null; rm -f "$ZLKERR"; rm -rf "$ZLOG"; [ "$c" = 0 ] || exit 1; exit "$rc"; }
-trap cleanup EXIT
-zella_after_build() { OWN_OID=$(dboid "$DB") || OWN_OID=""
-  if [ "$TPL_NEW" = 1 ]; then TPL_OID=$(dboid "$ZPG_TEMPLATE") || TPL_OID=""; fi; return 0; }
-# loc_build, with the OIDs recorded right after the build, whether or not it passed
-"$REPO/tests/lib/build_live.sh" "$DB"; built=$?
-zella_after_build
-[ "$built" = 0 ] || { echo "FAIL build"; exit 1; }
-[ -n "$OWN_OID" ] || { echo "FAIL the database's OID was not recorded; $DB is kept"; exit 1; }
-[ "$TPL_NEW" = 0 ] || [ -n "$TPL_OID" ] || { echo "FAIL the template's OID was not recorded; $ZPG_TEMPLATE is kept (drop it by hand)"; exit 1; }
+# Test databases: the shared name claim (tests/lib/name_claim.sh, #740), which owns the EXIT trap: run-unique names,
+# the isolation check before anything connects, a claim on both names held for the whole run by one session that
+# tests/lib/build_live.sh checks (ZELLA_NAME_CLAIM_PID and ZELLA_NAME_CLAIM_APP), the database refused if it already
+# exists, and on exit only what this run made is dropped, each by the OID recorded at the build (also after a failed
+# build). This suite's own copy of the claim is gone: it set no claim session, so build_live.sh refused it on main.
+. "$REPO/tests/lib/name_claim.sh"
+zclaim_on_exit() { rm -rf "$ZLOG"; }   # tests/locations/lib.sh's own EXIT trap is replaced by the library's
+zclaim_init "$DB" "$ZPG_TEMPLATE"
+# loc_build, with the OIDs recorded at the build, whether or not it passed
+zclaim_build || { echo "FAIL build"; exit 1; }
+[ -n "$ZCLAIM_DB_OID" ] || { echo "FAIL the database's OID was not recorded; $DB is kept"; exit 1; }
+[ "$ZCLAIM_TPL_NEW" = 0 ] || [ -n "$ZCLAIM_TPL_OID" ] || { echo "FAIL the template's OID was not recorded; $ZPG_TEMPLATE is kept (drop it by hand)"; exit 1; }
 P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1 -d "$DB")
 for f in zella_admin_plans_page zella_pricing_v11 zella_admin_access_safety zella_live_switches zella_platform_approvers; do
   "${P[@]}" -f "$REPO/sql/$f.sql" > /dev/null 2>&1 || { echo "FAIL $f.sql (needed first)"; exit 1; }
@@ -234,4 +194,4 @@ q "update public.texting_registrations set rejected_at = fix_requested_at - inte
 
 # ---- the rollback keeps the record
 rollback $M; [ "$(rollback_err $M)" = ROLLBACK_BLOCKED ] && ok "the rollback refuses once a request is recorded (roll forward)" || bad "rollback blocked: $(rollback_err $M)"
-loc_done || exit 1
+loc_done; ZCLAIM_STATUS=$([ "$fails" = 0 ] && echo 0 || echo 1); exit "$ZCLAIM_STATUS"
