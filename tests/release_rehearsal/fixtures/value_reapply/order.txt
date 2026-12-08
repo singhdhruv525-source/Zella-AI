@@ -1,0 +1,2 @@
+# Fixture: a file whose apply after the rollback writes other values than its first apply (the same number of rows)
+zrrfx_rand
