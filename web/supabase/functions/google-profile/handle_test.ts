@@ -81,6 +81,25 @@ Deno.test("start: a state for this person and business, then Google's address wi
   assertEquals(q.get("code_challenge"), await pkceChallenge(await pkceVerifier(SECRET, s.n)));
   assertEquals([s.b, s.u, s.k], [B, U, "gprofile"]);
 }));
+Deno.test("start: the signed state never outlives the database's sign-in state, across a second boundary", async () => {
+  // the database's state expires 300 seconds after it is issued, by the clock when it is issued; the signed state's exp
+  // must come from a time taken before that, never from a later clock reading rounded down (CodeAnt on #268). Here the
+  // clock reads x.999 when the state is issued and has passed x+1 when the answer comes back
+  const realNow = Date.now; let clock = 1_700_000_000_999, dbExpiry = 0;
+  Date.now = () => clock;
+  try {
+    await mock((c) => {
+      if (!c.url.endsWith("/rpc/zella_oauth_state_issue")) return null;
+      dbExpiry = clock / 1000 + JSON.parse(c.body).p_seconds; clock += 3; return j(true);
+    }, async () => {
+      const body = await (await post({ action: "start", business_id: B })).json();
+      const s = JSON.parse(atob(new URL(body.url).searchParams.get("state")!.split(".")[0].replace(/-/g, "+").replace(/_/g, "/")));
+      assert(dbExpiry > 0, "the state was issued");
+      assert(s.exp <= dbExpiry, `signed exp ${s.exp} is after the database's expiry ${dbExpiry}`);
+      assertEquals(s.exp, 1_700_000_000 + 300);
+    })();
+  } finally { Date.now = realNow; }
+});
 Deno.test("start: without the Google client set up, nothing starts", mock(() => null, async (calls) => {
   Deno.env.delete("GOOGLE_PROFILE_CLIENT_SECRET");
   try {

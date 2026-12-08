@@ -191,9 +191,11 @@ export const handle = withCors(async (req: Request): Promise<Response> => {
     const c = client();
     if (!c.id || !c.secret) return json({ ok: false, error: "provider_not_configured" }, 503);
     const n = newNonce();
+    // read before the state is issued: the signed state's exp then never outlives the database's (CodeAnt on #268)
+    const started = Date.now() / 1000;
     const issued = await asServer("zella_oauth_state_issue", { p_nonce_hash: await nonceHash(n), p_user_id: who.id, p_business_id: biz, p_provider: STATE_PROVIDER, p_seconds: STATE_SECONDS });
     if (!issued.ok || issued.value !== true) return failed("try_again");
-    const state = await signProfileState(secret, { b: biz, u: who.id, n });
+    const state = await signProfileState(secret, { b: biz, u: who.id, n }, started);
     return json({ ok: true, url: authorizeUrl(c.id, redirect(), state, await pkceChallenge(await pkceVerifier(secret, n))) }, 200);
   }
 

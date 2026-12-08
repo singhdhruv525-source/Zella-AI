@@ -3,7 +3,7 @@
 import { assert, assertEquals, assertNotEquals } from "jsr:@std/assert@1";
 import {
   accountsUrl, allowedGoogleUrl, authorizeUrl, BUSINESS_SCOPE, dbError, googleIdentity, hasBusinessScope, locationsUrl, parseAccounts,
-  parseLocations, pkceChallenge, pkceVerifier, signProfileState, STATE_SECONDS, tokenForm, verifyProfileState,
+  MAX_STATE_LENGTH, parseLocations, pkceChallenge, pkceVerifier, signProfileState, STATE_SECONDS, tokenForm, verifyProfileState,
 } from "./logic.ts";
 
 const SECRET = "local-link-secret-test-only-0123456789abcdef";
@@ -123,4 +123,18 @@ Deno.test("database refusals become short names; anything else is try_again", ()
   assertEquals(dbError({ message: "BUSINESS_NOT_ACTIVE" }), "business_not_active");
   assertEquals(dbError({ message: "relation \"x\" does not exist" }), "try_again");
   assertEquals(dbError(null), "try_again");
+});
+
+Deno.test("state: one over the size limit is refused before its signature is computed, even when correctly signed", async () => {
+  // a correctly signed state padded with an extra field: its size alone refuses it (CodeAnt nitpick on #268)
+  const body = enc({ k: "gprofile", b: B, u: U, n: N, exp: 2000, pad: "x".repeat(4000) });
+  const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(SECRET), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  const sig = btoa(String.fromCharCode(...new Uint8Array(await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(body)))))
+    .replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  const real = crypto.subtle.sign; let signs = 0;
+  crypto.subtle.sign = ((...a: Parameters<typeof real>) => { signs++; return real.apply(crypto.subtle, a); }) as typeof real;
+  try { assertEquals(await verifyProfileState(SECRET, `${body}.${sig}`, 1000), null); } finally { crypto.subtle.sign = real; }
+  assertEquals(signs, 0);
+  // an ordinary state is well under the limit
+  assert((await signProfileState(SECRET, { b: B, u: U, n: "n".repeat(64) }, 1e10)).length <= MAX_STATE_LENGTH);
 });
