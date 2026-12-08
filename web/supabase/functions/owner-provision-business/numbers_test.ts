@@ -99,3 +99,29 @@ Deno.test("the database's REASON_TOO_LONG reads in plain words, and nothing is w
   assertEquals(e.message, "The reason is longer than 300 characters. Shorten it and try again. Nothing was changed.");
   assertEquals(d.tables, []);
 });
+
+// CodeAnt on #607: the voice provider's number ID was cut to 100 characters and the label to 60 before the database saw
+// them, and a cut ID is a wrong ID; a number was cut to 20 characters before its check, so a longer, invalid entry could
+// become a different valid number. Each goes whole (trimmed only); the database or the number check refuses it.
+Deno.test("an overlong voice ID and label reach the database whole, never cut short", async () => {
+  const vapi = "v".repeat(101), label = "l".repeat(61);
+  const d = db({ data: OK });
+  await run(d, { businessId: "business-a", e164: "+15125550201", vapiPhoneNumberId: ` ${vapi} `, label: ` ${label} `, reason: "The business asked" });
+  assertEquals([d.rpcs[0][1].p_vapi_id, d.rpcs[0][1].p_label], [vapi, label]);
+});
+Deno.test("a number longer than its check allows is refused, never cut into a different number", async () => {
+  const d = db({ data: OK });
+  await assertRejects(() => run(d, { businessId: "business-a", e164: "+1 (512) 555-0201999999" }), InputError);
+  assertEquals(d.rpcs, []);
+});
+Deno.test("the database's PHONE_ID_TOO_LONG and LABEL_TOO_LONG read in plain words, and nothing is written", async () => {
+  for (const [code, words] of [
+    ["PHONE_ID_TOO_LONG", "The voice provider's number ID is longer than 100 characters. Check it and try again. Nothing was changed."],
+    ["LABEL_TOO_LONG", "The label is longer than 60 characters. Shorten it and try again. Nothing was changed."],
+  ]) {
+    const d = db({ error: { message: code } });
+    const e = await assertRejects(() => run(d, { businessId: "business-a", e164: "+15125550201" }), InputError) as InputError;
+    assertEquals([e.status, e.message], [400, words]);
+    assertEquals(d.tables, []);
+  }
+});

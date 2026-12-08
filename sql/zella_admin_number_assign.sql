@@ -14,7 +14,9 @@
 --      here: NUMBER_MOVE_REQUIRED. A number the business already has is ALREADY_ASSIGNED. It holds the number (the same
 --      advisory lock as zella_number_assign_guard and the order claim), so two changes to one number run one at a time.
 --      Audit telephony.number_assigned on that business (before and after, the reason) in the same transaction.
---      Codes: NOT_ALLOWED, INVALID_NUMBER, NOT_FOUND, BUSINESS_CLOSED, REASON_TOO_LONG, ALREADY_ASSIGNED,
+--      Every text is trimmed only, never cut: a reason over 300 characters, a voice provider number ID over 100 or a
+--      label over 60 is refused. Codes: NOT_ALLOWED, INVALID_NUMBER, NOT_FOUND, BUSINESS_CLOSED, REASON_TOO_LONG,
+--      PHONE_ID_TOO_LONG, LABEL_TOO_LONG, ALREADY_ASSIGNED,
 --      NUMBER_MOVE_REQUIRED, NUMBER_IN_USE, PHONE_ROUTING_ID_IMMUTABLE, and the triggers' codes. Answer { id, business_id, e164, status, before, after }.
 --   2. Trigger zella_number_move_guard (before update of business_id on business_phone_numbers): a number changes
 --      business only as an approved number move whose hold has ended, from the business it is leaving to the one named
@@ -45,7 +47,7 @@ select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
 do $$
 declare s text; t text;
   owned constant jsonb := '{
-    "public.zella_admin_number_assign(uuid,uuid,text,text,text,uuid,text)": "c5a4de0985896fbb42c553b1ba2f7c16",
+    "public.zella_admin_number_assign(uuid,uuid,text,text,text,uuid,text)": "1b14ebd0e518de20008e5cf44b5323e1",
     "public.zella_number_move_guard_trg()": "5032651f2f7c80bbdad8987d59cacc36",
     "public.zella_number_capacity_lock_trg()": "d5267540c849e1f78d448016242c401a"
   }';
@@ -129,11 +131,14 @@ create or replace function public.zella_admin_number_assign(p_actor uuid, p_busi
 returns jsonb language plpgsql security definer set search_path = public as $$
 declare v_e text; b public.businesses; n public.business_phone_numbers; a public.business_phone_numbers;
   v_reason text := nullif(btrim(coalesce(p_reason, '')), '');
-  v_vapi text := nullif(btrim(coalesce(p_vapi_id, '')), ''); v_label text := nullif(left(btrim(coalesce(p_label, '')), 60), '');
+  v_vapi text := nullif(btrim(coalesce(p_vapi_id, '')), ''); v_label text := nullif(btrim(coalesce(p_label, '')), '');
   v_before jsonb; v_after jsonb;
 begin
   if p_actor is null or not coalesce(public.zella_actor_can(p_actor, 'telephony.manage'), false) then raise exception 'NOT_ALLOWED'; end if;
   if length(coalesce(v_reason, '')) > 300 then raise exception 'REASON_TOO_LONG'; end if;
+  -- refused, never cut short: a cut voice ID would be a wrong ID (CodeAnt on #607)
+  if length(coalesce(v_vapi, '')) > 100 then raise exception 'PHONE_ID_TOO_LONG'; end if;
+  if length(coalesce(v_label, '')) > 60 then raise exception 'LABEL_TOO_LONG'; end if;
   v_e := public.zella_normalize_e164(p_e164);
   if v_e is null or v_e !~ '^\+[1-9][0-9]{7,14}$' then raise exception 'INVALID_NUMBER'; end if;
   select * into b from public.businesses where id = p_business;

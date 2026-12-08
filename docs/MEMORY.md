@@ -842,7 +842,11 @@ most often needed:
   plan limit together (`sql/zella_admin_number_assign.sql`). The edge sends the reason whole (it used to cut it to
   300 characters, so an admin got success while the audit log kept words they never wrote); the database refuses a
   longer one, and the admin reads "The reason is longer than 300 characters. Shorten it and try again. Nothing was
-  changed." The lock test waits on the exact per-business lock, not any advisory lock: the number's own lock
+  changed." The voice provider's number ID and the label are not cut either (a cut ID is a wrong ID): the database
+  refuses an ID over 100 characters (`PHONE_ID_TOO_LONG`, "The voice provider's number ID is longer than 100
+  characters. Check it and try again. Nothing was changed.") and a label over 60 (`LABEL_TOO_LONG`, "The label is longer
+  than 60 characters. Shorten it and try again. Nothing was changed."), where it used to cut the label with `left(...,
+  60)`; a number is checked whole, never cut to 20 characters first. The lock test waits on the exact per-business lock, not any advisory lock: the number's own lock
   (`zella_number_assign_guard`) comes first, so the old wait could let the second add start too soon (8 Dec 2026,
   CodeAnt nitpicks). The numbers page is AI and phone's Numbers view; Voice & numbers is gone (AP1).
 - **D-82, phone design with UXKIN (owner, 4 Dec 2026):** "Everything related to phone design should be handled by

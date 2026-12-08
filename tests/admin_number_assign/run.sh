@@ -122,6 +122,24 @@ M1=$(fp)
 [ "$(assign "${U}3" "$A" 5550601)" = INVALID_NUMBER ] && ok "a number without its country code is refused" || bad "invalid"
 [ "$(assign "${U}3" ca000000-0000-0000-0000-0000000000ff +15125550601)" = NOT_FOUND ] && ok "an unknown business is NOT_FOUND" || bad "unknown business"
 [ "$(assign "${U}3" "$A" +15125550601 null null null "'$(printf 'x%.0s' $(seq 301))'")" = REASON_TOO_LONG ] && ok "a reason over 300 characters is refused" || bad "long reason"
+# a voice provider number ID over 100 characters or a label over 60 is refused, never cut short: a cut ID would be a
+# wrong ID (CodeAnt on #607); nothing is added
+V101=$(printf 'v%.0s' $(seq 101)); L61=$(printf 'l%.0s' $(seq 61)); V100=${V101:1}; L60=${L61:1}
+[ "$(assign "${U}3" "$A" +15125550620 "'$V101'" "'Desk'")" = PHONE_ID_TOO_LONG ] && [ "$(q "select count(*) from public.business_phone_numbers where e164 = '+15125550620'")" = 0 ] \
+  && ok "a voice provider number ID over 100 characters is refused (PHONE_ID_TOO_LONG), nothing added" || bad "long voice ID: $(assign "${U}3" "$A" +15125550620 "'$V101'" "'Desk'")"
+[ "$(assign "${U}3" "$A" +15125550620 "'vapi-620'" "'$L61'")" = LABEL_TOO_LONG ] && [ "$(q "select count(*) from public.business_phone_numbers where e164 = '+15125550620'")" = 0 ] \
+  && ok "a label over 60 characters is refused (LABEL_TOO_LONG), nothing added" || bad "long label: $(assign "${U}3" "$A" +15125550620 "'vapi-620'" "'$L61'")"
+# exactly 100 and 60 characters, with spaces around them, are kept whole (trimmed only); in a transaction rolled back
+[ "$("${P[@]}" -c "begin" -c "set local role service_role" -c "select (r -> 'after' ->> 'vapi_phone_number_id') = '$V100' and (r -> 'after' ->> 'label') = '$L60'
+      from (select public.zella_admin_number_assign('${U}3', '$A', '+15125550620', '  $V100  ', '  $L60  ', null, 'The business asked') r) s" -c "rollback" 2>&1)" = t ] \
+  && [ "$(q "select count(*) from public.business_phone_numbers where e164 = '+15125550620'")" = 0 ] \
+  && ok "a 100 character voice ID and a 60 character label are kept whole, trimmed only" || bad "voice ID and label at their limits"
+# an edit is held to the same limits: the label is never cut
+q "insert into public.business_phone_numbers (business_id, e164, label, status) values ('$A', '+15125550621', 'Short', 'paused')" > /dev/null
+E621=$(q "select id from public.business_phone_numbers where e164 = '+15125550621'")
+[ "$(assign "${U}3" "$A" +15125550621 null "'$L61'" "'$E621'")" = LABEL_TOO_LONG ] && [ "$(q "select label from public.business_phone_numbers where id = '$E621'")" = Short ] \
+  && ok "an edit with a label over 60 characters is refused, the label kept" || bad "long label edit"
+q "delete from public.business_phone_numbers where id = '$E621'" > /dev/null
 
 N1=$(assign "${U}3" "$A" "+1 (512) 555-0601" "'vapi-new'" "'Front desk'")
 [[ "$N1" =~ ^[0-9a-f-]{36}$ ]] && [ "$(q "select business_id || '/' || e164 || '/' || status || '/' || label from public.business_phone_numbers where id = '$N1'")" = "$A/+15125550601/active/Front desk" ] \

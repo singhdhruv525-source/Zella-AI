@@ -68,6 +68,8 @@ export const NUMBER_ASSIGN_ERRORS: Record<string, [string, number]> = {
   NUMBER_RELEASED_ELSEWHERE: ["This number was released from another business. To give it to a different business, assign it back to that business, then use a number move approved by a Zella Voice owner.", 409],
   BUSINESS_CLOSED: ["This business is canceled, so it can't get a number.", 409],
   REASON_TOO_LONG: ["The reason is longer than 300 characters. Shorten it and try again. Nothing was changed.", 400],
+  PHONE_ID_TOO_LONG: ["The voice provider's number ID is longer than 100 characters. Check it and try again. Nothing was changed.", 400],
+  LABEL_TOO_LONG: ["The label is longer than 60 characters. Shorten it and try again. Nothing was changed.", 400],
   INVALID_NUMBER: ["Enter the number with its country code, like +15551234567.", 400],
   NOT_FOUND: ["Business or number not found.", 404],
 };
@@ -532,15 +534,18 @@ export function settingsHandlers(admin: SupabaseClient, fields: Json, ctx: { use
     // the number and writes its audit row in one transaction. Another business's number is a number move, never this.
     number_assign: async () => {
       const businessId = k.requireId(fields.businessId);
-      const e164 = k.text(fields.e164, 20).replace(/[\s()-]/g, "");
+      // every text goes whole (trimmed only), never cut short (CodeAnt on #607): a cut number could pass the check below
+      // as a different number, and a cut voice ID is a wrong ID; the check and the database refuse what is too long
+      const whole = (v: unknown) => typeof v === "string" ? v.trim() : "";
+      const e164 = whole(fields.e164).replace(/[\s()-]/g, "");
       if (!/^\+[1-9]\d{7,14}$/.test(e164)) throw new k.InputError("Enter the number with its country code, like +15551234567");
-      const id = k.text(fields.id, 64);
-      // the reason goes to the database whole (trimmed only): it refuses one over 300 characters (REASON_TOO_LONG), and
-      // a reason cut short here would put words the admin never wrote in the audit log (CodeAnt nitpick on #607)
-      const reason = typeof fields.reason === "string" ? fields.reason.trim() : "";
+      const id = whole(fields.id);
+      // the database refuses a reason over 300 characters (REASON_TOO_LONG), a voice ID over 100 (PHONE_ID_TOO_LONG) and a
+      // label over 60 (LABEL_TOO_LONG); a reason cut here would put words the admin never wrote in the audit log
+      const reason = whole(fields.reason);
       const { data, error } = await admin.rpc("zella_admin_number_assign", {
-        p_actor: ctx.userId, p_business: businessId, p_e164: e164, p_vapi_id: k.text(fields.vapiPhoneNumberId, 100) || null,
-        p_label: k.text(fields.label, 60) || null, p_number: id ? k.requireId(id, "number") : null, p_reason: reason || null,
+        p_actor: ctx.userId, p_business: businessId, p_e164: e164, p_vapi_id: whole(fields.vapiPhoneNumberId) || null,
+        p_label: whole(fields.label) || null, p_number: id ? k.requireId(id, "number") : null, p_reason: reason || null,
       });
       if (error) {
         const m = String(error.message ?? "");
