@@ -3,6 +3,14 @@
 -- original, and changes nothing then. No row is touched (DB-4). Safe to run twice. zella_entitlement_allows goes back
 -- to sql/zella_usage_month.sql's version (07da4511...), which that file was applied on.
 begin;
+-- read committed only, then the schema change lock, before the version check (one schema change at a time; the release
+-- rehearsal's lock check, backend review of #288)
+do $$ begin
+  if current_setting('transaction_isolation') <> 'read committed' then
+    raise exception 'ISOLATION_REQUIRED: run this file at read committed, not %', current_setting('transaction_isolation');
+  end if;
+end $$;
+select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
 
 do $$
 declare s text; d text;
