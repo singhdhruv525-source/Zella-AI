@@ -1,0 +1,3 @@
+# Fixture: a rollback that leaves a column as it was but turns GENERATED ALWAYS into BY DEFAULT (identity mode)
+zrrfx_idt
+zrrfx_idt2
