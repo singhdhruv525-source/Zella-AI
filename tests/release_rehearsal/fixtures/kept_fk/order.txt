@@ -1,0 +1,4 @@
+# Fixture: a file whose rollback keeps its two tables on purpose (declared), one referencing the other, with comments on
+# a table, a column and a constraint: the foreign key's internal triggers (on both tables) and the comments are the kept
+# tables' own, so the rollback is exact
+zrrfx_kept_fk      keeps: zrrfx_kparent, zrrfx_kchild; a rollback never deletes data (DB-4)
