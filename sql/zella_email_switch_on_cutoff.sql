@@ -63,6 +63,11 @@ end $$;
 -- zella_claim_platform_emails, so each of them and each rollback takes the shared schema change lock before its version
 -- check (CodeAnt P2 on #288)
 select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
+-- platform_settings is read on the voice path (zella_vapi_authenticate, zella_assistant_for_call, zella_call_config;
+-- SCL-4, REL-3; the backend specialist on #288, as sql/zella_live_switches.sql does): every lock below waits at most 5
+-- seconds; when the table is busy the file stops, changing nothing, and is run again when quiet. Its trigger is
+-- replaced in place (create or replace trigger, no drop), so an open reader never makes it wait
+set local lock_timeout = '5s';
 
 do $$
 declare d text;
@@ -97,8 +102,7 @@ begin
   return null;
 end $$;
 revoke all on function public.zella_email_live_on_at_trg() from public, anon, authenticated;
-drop trigger if exists zella_email_live_on_at on public.platform_settings;
-create trigger zella_email_live_on_at after insert or update of value on public.platform_settings
+create or replace trigger zella_email_live_on_at after insert or update of value on public.platform_settings
   for each row when (new.key = 'email_live') execute function public.zella_email_live_on_at_trg();
 -- installed while email is already on (CodeAnt P2s on #288; NN-3, P4): no trigger saw that switch, so the moment is seeded
 -- as the later of the newest audited write that changed email_live's value and the row's updated_at, when such a write

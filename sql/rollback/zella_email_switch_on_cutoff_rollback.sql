@@ -15,6 +15,11 @@ end $$;
 -- zella_claim_platform_emails, so each of them and each rollback takes the shared schema change lock before its version
 -- check (CodeAnt P2 on #288)
 select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
+-- platform_settings is read on the voice path (SCL-4; the backend specialist on #288): dropping the trigger needs ACCESS
+-- EXCLUSIVE on it, and every voice read queues behind that request, so each lock below waits at most 300 ms (as
+-- sql/rollback/zella_live_switches_rollback.sql does): behind an open reader the rollback stops, changing nothing, and
+-- is run again when quiet
+set local lock_timeout = '300ms';
 
 do $$
 declare a text; v_base text;

@@ -172,5 +172,41 @@ for f in sql/zella_email_switch_on_cutoff.sql sql/zella_email_emergency_ack.sql 
     || bad "$(basename "$f") under repeatable read: $(grep -m1 ERROR <<< "$out" || echo ran)"
   python3 "$REPO/sql/rollback/validate.py" --lock "$REPO/$f" > /dev/null 2>&1 && ok "$(basename "$f") has the read committed check, then the shared lock" || bad "$(basename "$f") lock check: $(python3 "$REPO/sql/rollback/validate.py" --lock "$REPO/$f" 2>&1)"
 done
+# ---- platform_settings is read on the voice path (SCL-4; zella_vapi_authenticate, zella_assistant_for_call,
+# zella_call_config; the backend specialist on #288): the file replaces its trigger in place (no drop, so an open
+# reader never makes it wait) and waits at most 5 s for any lock (lock_timeout); the rollback must drop the trigger
+# (ACCESS EXCLUSIVE), so it waits at most 300 ms: behind an open reader it stops, and a voice read queued behind it is
+# not held. Each holder keeps its lock 8 seconds; nothing changes when a run stops
+apply $M > /dev/null 2>&1
+LCK_ERR() { sed -nE 's/^.*ERROR: +([A-Z_]+):.*/\1/p; t; s/^.*ERROR: +canceling statement due to lock timeout.*/LOCK_TIMEOUT/p; t; s/^.*ERROR: .*/ERROR/p' "$1" | head -1; }
+hold() { # statement: run in the background for 8 s, returns once it holds a lock on platform_settings
+  "${P[@]}" -c "begin" -c "$1" -c "select pg_sleep(8)" -c "commit" > /dev/null 2>&1 &
+  for _ in $(seq 1 50); do
+    [ "$(q "select count(*) from pg_locks l join pg_stat_activity a on a.pid = l.pid where l.relation = 'public.platform_settings'::regclass and a.query = 'select pg_sleep(8)'")" -gt 0 ] && return 0
+    sleep 0.1
+  done; return 1; }
+timed() { local t0 o; o=$(mktemp); t0=$(date +%s%N); "${P[@]}" -f "$REPO/$1" > "$o" 2>&1; MS=$(( ($(date +%s%N) - t0) / 1000000 )); E=$(LCK_ERR "$o"); rm -f "$o"; }
+LS=$(snapshot)
+E="not run"; MS=""; hold "select count(*) from public.platform_settings" && timed sql/zella_email_switch_on_cutoff.sql
+[ -z "$E" ] && [ -n "$MS" ] && [ "$MS" -lt 5000 ] && [ "$(snapshot)" = "$LS" ] \
+  && ok "with a reader holding platform_settings, the file applies again in ${MS} ms without waiting for it (its trigger is replaced in place)" || bad "apply under a reader: [$E] ${MS} ms"
+wait
+E="not run"; MS=""; hold "update public.platform_settings set updated_at = updated_at where key = 'email_live'" && timed sql/zella_email_switch_on_cutoff.sql
+[ "$E" = LOCK_TIMEOUT ] && [ "$MS" -ge 4500 ] && [ "$MS" -lt 6500 ] && [ "$(snapshot)" = "$LS" ] \
+  && ok "with a writer holding platform_settings, the file stops in ${MS} ms (5 s lock timeout), nothing changed" || bad "apply under a writer: [$E] ${MS} ms"
+wait
+E=""; MS=""; VR=""; VMS=""; H=0
+if hold "select count(*) from public.platform_settings"; then H=1
+  RBO=$(mktemp); ( timed sql/rollback/zella_email_switch_on_cutoff_rollback.sql; echo "$E|$MS" > "$RBO" ) &
+  for _ in $(seq 1 50); do [ "$(q "select count(*) from pg_locks l where l.relation = 'public.platform_settings'::regclass and not l.granted")" -gt 0 ] && break; sleep 0.02; done
+  t0=$(date +%s%N); VR=$("${P[@]}" -c "set statement_timeout = '2s'" -c "select count(*) from public.platform_settings where key = 'email_live'" 2>&1 | tail -1); VMS=$(( ($(date +%s%N) - t0) / 1000000 ))
+  wait $!; IFS='|' read -r E MS < "$RBO"; rm -f "$RBO"
+fi
+[ $H = 1 ] && [ "$E" = LOCK_TIMEOUT ] && [ -n "$MS" ] && [ "$MS" -lt 1500 ] && [ "$VMS" -lt 800 ] && [[ "$VR" =~ ^[0-9]+$ ]] && [ "$(snapshot)" = "$LS" ] \
+  && ok "with a reader holding platform_settings, the rollback stops in ${MS} ms (300 ms lock timeout), nothing changed, and a voice read queued behind it finished in ${VMS} ms" \
+  || bad "rollback under a reader: [$E] ${MS} ms, voice read [$VR] ${VMS} ms"
+wait
+rollback $M && [ "$(q "select count(*) from pg_trigger where tgname = 'zella_email_live_on_at'")" = 0 ] && ok "with nothing holding it, the rollback then runs" || bad "rollback after the lock cases: $(rollback_err $M)"
+apply $M && ok "and the file applies again" || bad "apply after the lock cases: $(apply_err $M)"
 setlive false
 loc_done
