@@ -27,7 +27,7 @@ import { withCors } from "../_shared/cors.ts";
 import { checkLimits, idKey, type Limit, TOO_MANY_ATTEMPTS } from "../_shared/rate_limit.ts";
 import {
   accountsUrl, allowedGoogleUrl, authorizeUrl, type Candidate, dbError, GOOGLE, googleIdentity, hasBusinessScope, locationsUrl, MAX_ACCOUNTS, MAX_LOCATIONS,
-  newNonce, nextPage, nonceHash,
+  MAX_PAGES, newNonce, nextPage, nonceHash,
   parseAccounts, parseLocations, pkceChallenge, pkceVerifier, problem, signProfileState, STATE_PROVIDER, STATE_SECONDS, tokenForm, verifyProfileState,
 } from "./logic.ts";
 
@@ -96,8 +96,15 @@ const listLength = (body: unknown, key: string) => {
 async function listProfiles(accessToken: string): Promise<{ list: Candidate[]; complete: boolean } | null> {
   const headers = { Authorization: `Bearer ${accessToken}` };
   const accounts: ReturnType<typeof parseAccounts> = [];
-  let complete = true, token: string | undefined;
+  let complete = true, token: string | undefined, pages = 0;
+  const seen = new Set<string>();
+  // a page past the limit, or a token Google already sent for this list, is not followed: the list is not complete
+  const follow = (next: { token: string }, list: Set<string>) => {
+    if (pages >= MAX_PAGES || list.has(next.token)) { complete = false; return false; }
+    list.add(next.token); return true;
+  };
   for (;;) {
+    pages++;
     const a = await google(accountsUrl(token), { headers });
     if (a.status < 200 || a.status > 299) return null;
     const got = parseAccounts(a.body), room = MAX_ACCOUNTS - accounts.length;
@@ -106,13 +113,17 @@ async function listProfiles(accessToken: string): Promise<{ list: Candidate[]; c
     const next = nextPage(a.body);
     if (next === "none") break;
     if (next === "bad" || accounts.length >= MAX_ACCOUNTS) { complete = false; break; }
+    if (!follow(next, seen)) break;
     token = next.token;
   }
   const out: Candidate[] = [];
   for (const acc of accounts) {
     let page: string | undefined;
+    const seenHere = new Set<string>();
     for (;;) {
       if (out.length >= MAX_LOCATIONS) { complete = false; break; }
+      if (pages >= MAX_PAGES) { complete = false; break; }
+      pages++;
       const l = await google(locationsUrl(acc.id, page), { headers });
       if (l.status < 200 || l.status > 299) return null;
       const got = parseLocations(acc.id, acc.role, l.body);
@@ -121,9 +132,10 @@ async function listProfiles(accessToken: string): Promise<{ list: Candidate[]; c
       const next = nextPage(l.body);
       if (next === "none") break;
       if (next === "bad") { complete = false; break; }
+      if (!follow(next, seenHere)) break;
       page = next.token;
     }
-    if (out.length >= MAX_LOCATIONS && !complete) break;
+    if ((out.length >= MAX_LOCATIONS || pages >= MAX_PAGES) && !complete) break;
   }
   return { list: out, complete };
 }
