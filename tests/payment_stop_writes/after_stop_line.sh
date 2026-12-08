@@ -23,6 +23,8 @@
 #     applied after this file, running the file again lists it; once the ledger is rolled back, running the file again
 #     removes that row (this file's, its table gone), and a row for a missing table that this file didn't add still
 #     stops it.
+#   ZPSW_LIVE_SWITCHES (default sql/zella_live_switches.sql) names the live switches file, for
+#   tests/payment_stop_writes/ls_order_test.sh only.
 #   ZTEST_DB (default zpsw727_$$) and ZPG_TEMPLATE (default zlive) choose the names; every database made here is dropped,
 #   and only those (by OID): a ZTEST_DB, or a name derived from it, that already exists is refused up front.
 #   Not supported: two runs at once with the same ZTEST_DB. The default names are run-unique (<pid>), so this only
@@ -41,7 +43,7 @@ SUFFIX_MAX=3; MAIN=$DB   # every derived name is MAIN plus one suffix, never a s
 . "$REPO/tests/lib/isolated_guard.sh"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB" || exit 1
 P=(psql -X -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1)
 F="$REPO/sql/zella_payment_stop_writes.sql"; RB="$REPO/sql/rollback/zella_payment_stop_writes_rollback.sql"
-SL="$REPO/sql/zella_sms_stop_line.sql"; SLR="$REPO/sql/rollback/zella_sms_stop_line_rollback.sql"; LS="$REPO/sql/zella_live_switches.sql"
+SL="$REPO/sql/zella_sms_stop_line.sql"; SLR="$REPO/sql/rollback/zella_sms_stop_line_rollback.sql"; LS="${ZPSW_LIVE_SWITCHES:-$REPO/sql/zella_live_switches.sql}"
 passes=0; fails=0; ok() { echo "PASS $*"; passes=$((passes + 1)); }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }
 # every database this run makes is recorded by its OID once it exists, and only that very database is dropped (the
 # MADE/dropmade pattern of tests/security/run.sh): a name that already exists is refused, never dropped or rebuilt
@@ -87,8 +89,13 @@ PRE="zella_platform_approvers zella_invite_email_gate zella_payment_stop"
 # production's order: #727 (it makes the list), then live switches and the rest, then this file
 fresh "$DB"
 [ -z "$(err "$SL")" ] || { bad "#727"; finish; }
-LS_ON_727=yes   # main's live switches since #730 applies on top of #727 (D-258)
-if [ -n "$(err "$LS")" ]; then   # main's live switches before #730's rebuild: live switches first, then #727 (same functions)
+# the order is chosen on what this tree's live switches file is written to accept, never on whether its apply happened to
+# fail (CodeAnt on #738): since #730 it takes #727's zella_prepare_sms (a5e0c67e) as an exact pair, so in production's
+# order it must apply on top of #727, and any failure there fails the suite (tests/payment_stop_writes/ls_order_test.sh).
+# Only a file written before #730 (no a5e0c67e) goes the other way: live switches first, then #727 (same functions)
+if grep -q a5e0c67e3eb9bcaa1ad88f13380860f0 "$LS"; then
+  LS_ON_727=yes; e=$(err "$LS"); [ -z "$e" ] || { bad "live switches on top of #727 (production's order): $e"; finish; }
+else
   LS_ON_727=no; [ -z "$(rb "$SLR")" ] && [ -z "$(err "$LS")" ] && [ -z "$(err "$SL")" ] || { bad "live switches and #727"; finish; }
 fi
 r=$(chain $PRE); [ -z "$r" ] || { bad "prerequisites: $r"; finish; }
@@ -117,7 +124,8 @@ if [ "$LS_ON_727" = yes ]; then
   [ -z "$(err "$F")" ] && [ -z "$(rb "$RB")" ] && [ "$(q "$LIST")" = "$LB" ] || bad "#727 on top: apply and rollback: $(err "$F") $(q "$LIST")"
 fi
 e=$(rb "$SLR"); [ -z "$e" ] && [ "$(q "$HAS")" = f ] && ok "#727's own rollback runs after this file's apply and rollback, and the list it made goes with it" || bad "#727's rollback after this file's apply and rollback: [$e] has=$(q "$HAS")"
-if [ "$LS_ON_727" = yes ]; then dropmade "$L" || bad "cleanup of $L"; DB=$MAIN; else [ -z "$(err "$SL")" ] || bad "#727 again"; fi
+[ -z "$(err "$SL")" ] || bad "#727 again"
+if [ "$LS_ON_727" = yes ]; then dropmade "$L" || bad "cleanup of $L"; DB=$MAIN; fi
 # a row for one of this file's tables with other values: refused, nothing changed
 q "insert into public.payment_stop_tables (table_name, guarded, why) values ('customers', false, 'paying and billing')" > /dev/null
 X=$(fp); XL=$(q "$LIST")
