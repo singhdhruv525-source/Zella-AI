@@ -10,22 +10,23 @@
 -- counted in payment_stop_events (area calls, a dry run) and the gate reports what it would do (payment_would).
 -- Replaced (each archived first; production's version from sql/zella_call_limits.sql, or this file's, else
 -- VERSION_MISMATCH and nothing changes, DB-3):
---   zella_call_gate(business)   adds payment_stopped, payment_enforced and payment_would; a payment stop decides
---                               forward or closed (reason payment_stopped, or no_number_to_forward_to). The number is
+--   zella_call_gate(business)   adds payment_stopped, payment_enforced and payment_would; while payment_stop_live is on,
+--                               a payment stop decides forward or closed (reason payment_stopped, or no_number_to_forward_to). The number is
 --                               the same as today: the receptionist's fallback number, E.164, never a line that rings
 --                               back into Zella Voice. Still STABLE: it only reads.
---   zella_assistant_for_call    records each call to a stopped business (zella_payment_stop_note, calls); a payment stop
---                               answers forward (forward_number) or closed (reason payment_stopped), records the call as
+--   zella_assistant_for_call    records each call to a stopped business (zella_payment_stop_note, calls); only while
+--                               payment_stop_live is on, a payment stop answers forward (forward_number) or closed (reason payment_stopped), records the call as
 --                               forwarded_payment or closed_payment, raises the alert when closed, and never sends the
---                               minutes reminder or the allowance alert (they would be untrue, NN-11). Everything else
---                               is unchanged.
+--                               minutes reminder or the allowance alert (they would be untrue, NN-11). With the switch
+--                               off the call carries on unchanged. Everything else is unchanged.
 --   assistant_deliveries outcome check: adds forwarded_payment and closed_payment (expand only).
 -- Apply order (engineering order from the main session, 5 Dec 2026): this file is applied before
 -- sql/zella_money_dates.sql, which also replaces zella_call_gate. That file is blocked and must be rebuilt anyway; when it
 -- is rebuilt it must accept this file's zella_call_gate and keep the payment stop. Each apply needs the owner's approval.
 -- Who can do what after it: no grant changes (same signatures); both functions stay server only.
 -- Dependencies: sql/zella_payment_stop.sql (R12a), sql/zella_call_limits.sql (applied). Read committed only, under the
--- zella_schema_change lock. Safe to run twice.
+-- zella_schema_change lock. Safe to run twice. Gives up after a 2 second wait for assistant_deliveries (lock_timeout,
+-- AI-12), changing nothing.
 -- Verify: tests/payment_stop_calls/run.sh. Rollback: sql/rollback/zella_payment_stop_calls_rollback.sql.
 -- Needs the owner's approval before it is applied to production (NN-4); deploy nothing else with it (voice-rules
 -- already plays the closed message and dials forward_number).
@@ -41,7 +42,7 @@ declare s text; d text;
   -- [production's md5, this file's md5]
   known constant jsonb := jsonb_build_object(
     'public.zella_call_gate(uuid)',                    jsonb_build_array('90a0a69e06ec14294b9eb83a4dd1da34', '91549aa5a536820f8bc3cd4e1090551a'),
-    'public.zella_assistant_for_call(text,text,text)', jsonb_build_array('03ee44c36607ca56782820a30bffee82', 'dbc9b0f423d1c82c358b1a3b69c2d2f0'));
+    'public.zella_assistant_for_call(text,text,text)', jsonb_build_array('03ee44c36607ca56782820a30bffee82', '3881e8b3aa4f4ea4e6318b4e493deb22'));
   r12a constant jsonb := '{"public.zella_payment_stop(uuid)": "adab91fd1a350efda09b86933f21437d",
                            "public.zella_payment_stop_note(uuid,text)": "72b0acfbc261b987e0bea44ff338b020"}';
 begin
@@ -65,10 +66,19 @@ begin
   end loop;
 end $$;
 
+-- AI-12: zella_assistant_for_call inserts into assistant_deliveries on every call, and changing its check takes ACCESS
+-- EXCLUSIVE on the table. Queued behind a call's open transaction, an ALTER with no limit would hold up every later call
+-- behind it, so it waits 2 seconds at most: then the file stops with "lock timeout" and its whole transaction rolls
+-- back, nothing changed (run it again when calls are quiet). The check is added NOT VALID (no scan) and then validated.
+-- The file is one transaction (QA-5), so the validation still scans under the lock the drop took: a short scan of a
+-- wider check every existing row already meets (the check this replaces is narrower). The timeout is set here, after the
+-- advisory locks above, so waiting for another schema change is unchanged.
+set local lock_timeout = '2s';
 alter table public.assistant_deliveries drop constraint if exists assistant_deliveries_outcome_check;
 alter table public.assistant_deliveries add constraint assistant_deliveries_outcome_check
   check (outcome in ('served', 'not_ready', 'unknown_number', 'forwarded_usage', 'closed_usage', 'over_call_limit',
-                     'forwarded_payment', 'closed_payment'));
+                     'forwarded_payment', 'closed_payment')) not valid;
+alter table public.assistant_deliveries validate constraint assistant_deliveries_outcome_check;
 
 CREATE OR REPLACE FUNCTION public.zella_call_gate(p_business_id uuid)
  RETURNS jsonb
@@ -243,7 +253,7 @@ begin
    where id = v_version and sync_status <> 'failed';
   insert into assistant_deliveries (business_id, version_id, provider_call_id, outcome, problems)
   values (v_biz, v_version, left(p_provider_call_id, 120), 'not_ready', coalesce(v_cfg -> 'problems', '[]'));
-  -- the owners hear about it once a day at most; the problems are platform settings the Zella team fixes
+  -- the owners hear about it once a day at most; the problems are platform settings the Zella Voice team fixes
   if not exists (select 1 from staff_notifications n where n.business_id = v_biz and n.kind = 'assistant_not_ready' and n.created_at > now() - interval '24 hours') then
     begin
       perform public.zella_notify_owners(v_biz, 'assistant_not_ready', 'A call could not use your receptionist settings',
