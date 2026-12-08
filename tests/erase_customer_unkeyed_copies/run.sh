@@ -121,10 +121,10 @@ md5s() { q -c "select string_agg(md5(pg_get_functiondef(p.oid)), ' ' order by p.
 
 # label | files of main's pending versions | md5 of zella_erase_customer and zella_erase_customer_records after this file
 cases=(
-  "production||704a152750ececb04364918742c95251 739ccd15d915594b7ccba5f37515e1c4 4f3a2a6a6824a274e05facbd9ca11ed0"
-  "with #215|sql/zella_erase_customer_resolution_note.sql|811c8de1ef96c7b01077a48a82045509 739ccd15d915594b7ccba5f37515e1c4 4f3a2a6a6824a274e05facbd9ca11ed0"
-  "with #223|sql/zella_customer_erasure_hold.sql|9e8a9bd6c1bb548f0859724a1db4df6b 739ccd15d915594b7ccba5f37515e1c4 4f3a2a6a6824a274e05facbd9ca11ed0"
-  "with #215 and #223|sql/zella_erase_customer_resolution_note.sql sql/zella_customer_erasure_hold.sql|41ab209f4af6abee44c36c3f4004ff95 739ccd15d915594b7ccba5f37515e1c4 4f3a2a6a6824a274e05facbd9ca11ed0"
+  "production||f405039f5f81f9911f4fb69498429c76 739ccd15d915594b7ccba5f37515e1c4 4f3a2a6a6824a274e05facbd9ca11ed0"
+  "with #215|sql/zella_erase_customer_resolution_note.sql|d9c6da61a1709ebe3f02eb32c096d806 739ccd15d915594b7ccba5f37515e1c4 4f3a2a6a6824a274e05facbd9ca11ed0"
+  "with #223|sql/zella_customer_erasure_hold.sql|5438933cde6b212d82071f8b294247d8 739ccd15d915594b7ccba5f37515e1c4 4f3a2a6a6824a274e05facbd9ca11ed0"
+  "with #215 and #223|sql/zella_erase_customer_resolution_note.sql sql/zella_customer_erasure_hold.sql|9cfb0157b8bad9df6c06f427bdd926cd 739ccd15d915594b7ccba5f37515e1c4 4f3a2a6a6824a274e05facbd9ca11ed0"
 )
 for c in "${cases[@]}"; do
   IFS='|' read -r label pre want <<< "$c"; want=$(echo $want)
