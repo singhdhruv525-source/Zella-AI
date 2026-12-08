@@ -203,6 +203,7 @@ zella_owner_invitation_acceptance
 zella_preset_field_privacy
 # brand name in full: after zella_transfer_numbers_us, zella_contact_window and zella_business_clock (its ORDER line)
 zella_brand_name_full
+zella_offer_code_attempts   # #261 (SEC-12): needs only production's zella_offer_check_code and zella_offer_claim, which no pending file replaces
 zella_money_dates
 zella_checkout_never_sent   # D-121 (#604): needs only billing_checkouts and billing_outbox (applied); after the files whose table checks its new holds table could change; the one file after it (zella_receptionist_problem_privacy) checks only agent_config_versions' columns and grants
 # D-107 (#291): needs only production (zella_delivery_evidence's zella_assistant_delivery_status, ce9f2dd6); no pending
