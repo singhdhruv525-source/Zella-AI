@@ -206,5 +206,9 @@ zella_brand_name_full
 zella_offer_code_attempts   # #261 (SEC-12): needs only production's zella_offer_check_code and zella_offer_claim, which no pending file replaces
 zella_money_dates
 zella_checkout_never_sent   # D-121 (#604): needs only billing_checkouts and billing_outbox (applied); last, so its new holds table changes no earlier file's table checks
+zella_phone_routing_identity   # #263 (TEN-11): needs only production's business_phone_numbers; no pending file replaces its trigger or function. Before zella_released_number_moves (#266), whose version check needs it
+zella_released_number_moves  keeps: released_phone_numbers, released_phone_ids; release history is a record (DB-4): the rollback removes only the triggers and functions, and the file reuses the kept tables when applied again   # 266 (D-89): right after zella_phone_routing_identity (its version check needs that guard)
+zella_texting_registration_send_again   # D-93 (#276): after zella_texting_registration (its table); its column grant lists every column then present
+zella_one_callback_per_transfer   # D-95 (#278): after zella_tool_policy_shared (and #725 zella_callback_customer, applied 7 Dec), whose zella_create_callback it accepts (9285ad0b, 8786da22); no later file changes that function
 zella_number_order_requests_off   # #401 (#169 R1, owner A1 and A4): after zella_number_order_approvers, whose zella_number_order_claim it changes (md5 a1a43457...); zella_number_order_request is production's; zella_business_addons accepts either version
 zella_number_order_cancel_approved   # #602 (#169 R2): a new function only; after zella_number_order_requests_off (its test applies that first) and zella_platform_approvers (zella_platform_is_approver)

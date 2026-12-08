@@ -785,6 +785,28 @@ the archived version it was made from, and #678's, #725's and #235's rollbacks r
 4. Rollback, if needed: `sql/rollback/zella_emergency_alert_email_rollback.sql`, before #235's rollback. The web app
    and the edge function can stay.
 
+## One callback per refused or failed transfer (owner decision D-95, 5 Dec 2026)
+
+Applies after the section above (pull request #235), and after `sql/zella_callback_customer.sql` (#725, applied on
+production 7 Dec 2026): it builds on #235's `zella_create_callback` with #725's callback key and refuses any other
+version (`VERSION_MISMATCH`). Its line in `deploy-order.txt` is after both. **`sql/zella_contact_window.sql` (as rebuilt
+in #731) must be applied before this file:** contact window accepts production's `zella_create_callback` and #235's on
+it, but not this file's `b4101afb`, so once this file is on, contact window would refuse. In the order, production's
+`da0bf254` becomes `3a3e563f` (contact window), then `8786da22` (#235), then `2390e0c9` (this file). Each step needs the
+owner's approval (`NN-4`).
+
+1. Apply `sql/zella_one_callback_per_transfer.sql` after `sql/zella_tool_policy_shared.sql` (at read committed; it
+   takes the schema change lock). From then on a refused or failed transfer leaves one open callback per call, urgent.
+   When the provider reports the failure after an emergency, the emergency's words move to that urgent callback.
+   Existing open pairs of callbacks stay as they are (no data is changed).
+   Verify: `select md5(pg_get_functiondef('public.zella_create_callback(uuid,text,text,text,text,timestamp with time
+   zone,uuid,uuid,uuid,text,text)'::regprocedure));` returns `b4101afb7bd7287d40e8f73e877719b4` (from #235's
+   `9285ad0b`), or `2390e0c9ea43b34471c738d53e7aa705` (from `8786da22`, when `sql/zella_contact_window.sql` came first).
+2. Rollback, if needed: `sql/rollback/zella_one_callback_per_transfer_rollback.sql`, **before** #235's and #725's
+   rollbacks (both refuse with `ROLLBACK_DRIFT` while this file is applied). It runs the archived text only when it is
+   exactly the paired original (`ROLLBACK_ARCHIVE_MISSING` when there is none). Callbacks merged meanwhile stay as
+   they are.
+
 ## Invitation resend authorization (pull request #239)
 
 `sql/zella_invitation_resend_authorization.sql` is built, not applied. Each step needs the owner's approval on its own,
@@ -1029,6 +1051,48 @@ first. R12a's keeps `payment_stop_events` when it has rows.
 3. Rollback of this file: `sql/rollback/zella_rollback_approvals_rollback.sql`. It refuses while a guarded file, or any part
    of one, is still installed (roll those back first, each with an owner's approval).
 
+## Phone routing identity (CodeRabbit finding, PR #243; 4 Dec 2026)
+
+Each step needs the owner's approval (`NN-4`).
+
+1. Apply `sql/zella_phone_routing_identity.sql` at read committed. Verify:
+   `select tgname from pg_trigger where tgname = 'zella_phone_routing_identity_guard';` returns one row.
+2. Deploy `owner-provision-business` (its `number_assign` refuses the same edits first, in plain words). Before this
+   step the deployed function still works; an edit the database refuses comes back as an error without the plain words.
+3. Rollback if needed: deploy the previous `owner-provision-business`, then run
+   `sql/rollback/zella_phone_routing_identity_rollback.sql` through `sql/rollback/run.sh`. Roll back
+   `sql/zella_released_number_moves.sql` (#266) first: this rollback refuses (`ROLLBACK_DRIFT`) while any of its triggers
+   or functions is installed.
+
+## Released numbers (owner decision D-89, 4 Dec 2026)
+
+`sql/zella_released_number_moves.sql` needs `sql/zella_phone_routing_identity.sql` applied first (it stops with
+VERSION_MISMATCH otherwise). Apply it at read committed, then deploy `owner-provision-business` (it answers the
+refusal with a plain 409). Each step needs the owner's approval (`NN-4`).
+
+- Verify: `select tgname from pg_trigger where tgname like 'zella_released_number_%';` returns three rows (the
+  release record, the TRUNCATE record and the assignment guard).
+- A released number then goes to a different business only through a number move: assign it back to the business it
+  left, then prepare the move. If that business is at its plan's number limit, assigning it back is refused: pause
+  another of its numbers or raise its plan first (D-127). `sql/zella_number_moves.sql` (built, not applied) must be applied for that path; until
+  it is, a released number can only go back to the business it left.
+- The voice provider phone ID of a released number is recorded too and is refused for any other business, on a new
+  number or as the first voice link of an existing one: calls are routed by that ID alone. That refusal has its own code,
+  `PHONE_ID_RELEASED_ELSEWHERE`, and its own words on the admin page ("This voice line ID belongs to a number another
+  business released..."), since the number on that row may never have been released.
+- Known behavior, by design: a number removed together with its whole business is not recorded, so it is free at once,
+  and whoever is given it next receives the removed business's callers. The owner decides whether that should change.
+- Numbers released before the apply are not recorded (the release audit rows don't reliably say which business a
+  number left), so the database can't stop one of them going straight to another business. The owner decides how
+  those are handled.
+- Rollback: deploy the previous `owner-provision-business`, then run
+  `sql/rollback/zella_released_number_moves_rollback.sql` through `sql/rollback/run.sh`, before rolling back the
+  routing identity file (whose rollback refuses while this file's triggers or functions remain). It refuses
+  (`ROLLBACK_DRIFT`) while `sql/zella_admin_number_assign.sql` (#607) has a trigger or function installed, so roll that
+  back first. It removes the triggers
+  and functions only: `released_phone_numbers` and `released_phone_ids` stay with every record (DB-4, declared
+  `keeps:` in `docs/admin/deploy-order.txt`), still server only, and are used again if the file is applied again.
+
 ## Cancel an approved number order (owner decision, 3 Dec 2026; #169 rebuild R2)
 
 Each step needs its own approval (`NN-4`).
@@ -1270,6 +1334,28 @@ with it. Each step needs the owner's approval on its own, with a backup before a
 4. Rollback if needed: `sql/rollback/run.sh sql/rollback/zella_brand_name_full_rollback.sql ...` (refuses if a function
    changed since; restores every archived body exactly and removes the archive rows).
 
+
+## Texting registration: "Send it again" (owner decision D-93, 4 Dec 2026)
+
+`sql/zella_texting_registration_send_again.sql` lets an owner or admin ask Zella Voice to send the business's texting
+registration again after the carriers ask for a change (M10 "Fix the registration"). The team resubmits by hand; no
+provider is called. Each step needs the owner's approval (`NN-4`):
+
+1. Needs `sql/zella_texting_registration.sql` applied first.
+2. Apply `sql/zella_texting_registration_send_again.sql` (read committed; it takes the schema change lock). Verify:
+   `select count(*) from public.texting_registrations where fix_requested_at is not null;` is 0.
+3. Deploy the web app (the Texting registration card on Messaging setup). It reads only the columns it shows: from step 2
+   members can't read the request's note or who asked (owners and admins read them through
+   `zella_texting_registration_fix_request`), and the card asks `zella_texting_customer_state` whether the business
+   has an active number and texting is switched on, so the web app goes after the file.
+4. Rollback if needed: the web app first, then `sql/rollback/zella_texting_registration_send_again_rollback.sql`
+   (exact, the table's grants included: the file keeps its raw ACL in `zella_migration_values` and the rollback gives
+   every role back what it held, in order; refused once a business has asked: roll forward).
+5. Operations: a `texting_registration_send_again` alert means a business asked. Check its details, resubmit by hand in
+   the carrier provider's dashboard (a live step the owner approves), then record `submitted` with the audited admin
+   function.
+
+It sets a 5 second lock timeout for its table lock (AI-12): if the table is busy it refuses, and is run again.
 ## Refused cross-business requests are recorded (tenant isolation finding F-13, group REC; 5 Dec 2026)
 
 `sql/zella_tenant_mismatch_log.sql` is built, not applied. It adds new objects only: the append only table
@@ -1532,11 +1618,13 @@ the owner's approval (`NN-4`):
    `15bad7b4802312397485e53d1ae23b36`, the old version archived). Applied after this file, the M8 file refuses.
 2. Apply `sql/zella_business_number_moves.sql` (read committed; it takes the schema change lock). Verify:
    `select md5(pg_get_functiondef('public.zella_number_move_prepare(uuid,uuid,uuid,text,timestamp with time zone,text)'::regprocedure));`
-   is `9f0f4947233cd6f0a726b47f093e3455`, and `select count(*) from public.number_moves where stopped_at is not null;` is 0.
+   is `4d7f021fdbd1f47066300e8941098dfb`, and `select count(*) from public.number_moves where stopped_at is not null;` is 0.
 3. Deploy `owner-provision-business` (the admin's words for `CONSENT_BEFORE_STOP`) and the web app (the move card on
    Phone numbers).
 4. Rollback if needed: the web app and the function first, then `sql/rollback/zella_business_number_moves_rollback.sql`
-   (exact; refused once a business has stopped a move: roll forward; it puts M8's trigger function back as archived).
+   (exact; refused once a business has stopped a move: roll forward; it puts M8's trigger function back as archived,
+   only when the archive row is the pair this file made, whole: its stored md5 and the md5 of its text both
+   `b44d9626b5121b205e43232d6f5b4a0a`; otherwise `ROLLBACK_DRIFT`, or `ROLLBACK_ARCHIVE_MISSING` without the row).
    Roll this file back before `sql/zella_number_moves.sql` and before `sql/zella_email_number_moves.sql`.
 
 ## Voice model list from settings (owner order, 5 Dec 2026; `REL-11`, `AI-19`)

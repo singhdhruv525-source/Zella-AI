@@ -21,8 +21,11 @@ const CANCEL_REASON = { min: 10, max: 300, hint: "10 to 300 characters. Kept in 
 
 const newKey = () => (globalThis.crypto?.randomUUID ? crypto.randomUUID() : `${Date.now().toString(16).padStart(8, "0").slice(-8)}-0000-4000-8000-${Math.random().toString(16).slice(2, 14).padEnd(12, "0")}`);
 
-export default function ProviderOrders({ me, say = () => {}, errors = true }) {
-  const data = useLoad(() => callOwnerFunction("provider_overview"), []);
+// read: the caller's own provider_overview read ({ data, error, reload }), when it shows a count of these orders, so
+// the table and the count come from one answer and one Refresh (CodeAnt on #401, UX-1); else this loads its own
+export default function ProviderOrders({ me, say = () => {}, errors = true, read = null }) {
+  const own = useLoad(() => (read ? Promise.resolve(null) : callOwnerFunction("provider_overview")), [Boolean(read)]);
+  const data = read ?? own;
   const [dialog, setDialog] = useState(null);
   const manage = can(me, "telephony.manage");
   const owner = isPlatformOwner(me);
