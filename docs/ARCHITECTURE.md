@@ -328,7 +328,7 @@ flowchart TD
   k -- "inbound call" --> c["Verified called number or<br/>Vapi assistant or phone number ID"]
   k -- "provider webhook" --> w["Signature over raw bytes,<br/>timestamp and replay check"] -.-> pid["Verified provider identifier<br/>(required: the event gateway and the<br/>text keyword handler don't bind it yet, F-07)"]
   k -- "customer link" --> t["Signed token: one business,<br/>one record, one action"]
-  k -. "background worker" .-> e["Work envelope re-verified by the database (6.9):<br/>reminders only, built, not applied;<br/>other queues complete by item ID (F-06)"]
+  k -. "background worker" .-> e["Work envelope re-verified by the database (6.9):<br/>reminders and follow-up texts,<br/>built, not applied; other queues<br/>complete by item ID (F-06)"]
   k -- "Zella Voice staff" --> p["Platform permission and MFA,<br/>through an audited admin function"]
   t & e --> one["Bound to exactly one business;<br/>never a member's role"]
   c & pid --> mq{"Mapped to exactly one business?"}
@@ -380,7 +380,7 @@ flowchart TB
   subgraph DB["Postgres: the rules engine and the data"]
     fn["SECURITY DEFINER function:<br/>pinned search_path, first statement<br/>authorizes the caller against the row's business<br/>(it runs as the owner, so row security<br/>does not do this check for it)"]
     rls["Row security on every table:<br/>membership policy on tenant tables,<br/>two step sign in policy zella_mfa_required<br/>(most tables; the 60-table gap fix is built, not applied)"]
-    fk["Composite foreign keys (business_id, id)<br/>required on every link (TEN-5); today 4 tenant<br/>links have them and 119 use a single column key"]
+    fk["Composite foreign keys (business_id, id)<br/>required on every link (TEN-5); most tenant<br/>links use a single column key today (audit F-10)"]
     trg["Guard triggers as a backstop:<br/>refuse with a stable code,<br/>for example TENANT_MISMATCH"]
     tbl[("Tenant owned tables:<br/>business_id NOT NULL,<br/>unique rules include business_id")]
     plat[("Platform owned tables:<br/>no business_id, platform writes only")]
@@ -601,8 +601,8 @@ The booking check considers:
 
 | ID | Requirement |
 |---|---|
-| REQ-APT-ISO-01 | Each appointment reserves one or more resources through a reservation table: `appointment_resources (business_id, appointment_id, resource_id, period tstzrange, status)`. |
-| REQ-APT-ISO-02 | Database-level guarantee: an **exclusion constraint** on reservations, `EXCLUDE USING gist (business_id WITH =, resource_id WITH =, period WITH &&) WHERE (status is active)` (needs `btree_gist`). Capacity resources use a counted check inside the booking transaction under a per-resource advisory lock. |
+| REQ-APT-ISO-01 | Each appointment reserves one or more resources through a reservation table: `resource_reservations (business_id, appointment_id, staff_id or resource_id, period tstzrange, active)` (built in `sql/zella_location_reservations.sql`, not applied; §7.2). |
+| REQ-APT-ISO-02 | Database-level guarantee: an **exclusion constraint** on reservations, `EXCLUDE USING gist (business_id WITH =, resource_id WITH =, period WITH &&) WHERE (active)`, and the same for `staff_id` (needs `btree_gist`). Capacity resources use a counted check inside the booking transaction under a per-resource advisory lock. |
 | REQ-APT-ISO-03 | Bookings run in one transaction: lock → re-check availability (hours, holidays, external busy times) → insert the appointment → its reservation rows, written in the same transaction by the appointment's `AFTER INSERT` trigger `zella_reservation_sync` (`sql/zella_location_reservations.sql`, built, not applied). What matters is one transaction, not which row comes first: an exclusion violation rolls back the appointment too and returns `slot_taken` with alternatives, so nothing is booked. The diagram above shows this order. |
 | REQ-APT-ISO-04 | Idempotent booking: the same request key returns the same appointment. |
 | REQ-APT-ISO-05 | Support: independent calendars per business; multiple staff and resources; configurable durations and buffers; business working hours; time-zone-aware scheduling; cancellation and rescheduling that release and re-reserve atomically. |
@@ -642,7 +642,7 @@ sequenceDiagram
   end
 ```
 
-Built only for appointment reminders (`sql/zella_envelope_reminders.sql`), not applied; a TENANT_MISMATCH is not yet written to the shared refusal log (F-13). Every other queue still uses its old claim and completes by item ID alone (F-06 open). The scenario diagrams of the tenant isolation audit are in `docs/TENANT_ISOLATION_AUDIT.md`.
+Built for appointment reminders (`sql/zella_envelope_reminders.sql`) and follow-up texts (`sql/zella_envelope_followup_texts.sql`), both not applied (the table below); a TENANT_MISMATCH is not yet written to the shared refusal log (F-13). Every other queue still uses its old claim and completes by item ID alone (F-06 open). The scenario diagrams of the tenant isolation audit are in `docs/TENANT_ISOLATION_AUDIT.md`.
 
 n8n never runs an automation without a verified tenant context. Every execution carries a **work envelope**:
 
@@ -840,7 +840,7 @@ This section is the required design. Tenant isolation is **accepted only when** 
 two things: cross-business access is rejected, and legitimate independent operations still work.
 
 **Status against this design (audit of 5 Dec 2026, `docs/TENANT_ISOLATION_AUDIT.md`).** Production's structure does
-not yet meet §6.4 and §6.9 in full: 4 tenant links use composite foreign keys and 119 use a single column key, 135
+not yet meet §6.4 and §6.9 in full: most tenant links use a single column key instead of a composite one, many
 links have no database guard, and work items are completed by ID without a claim token or envelope. The audit lists
 every finding (1 Sev1, 8 Sev2, 14 Sev3), a diagram of each scenario as built, the fix groups, and the proof cases
 (`tests/tenant_isolation/run.sh`, isolated Postgres only, known failures until each group lands).
