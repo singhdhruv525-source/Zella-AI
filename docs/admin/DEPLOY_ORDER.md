@@ -247,6 +247,14 @@ checked against its pair). #727's and the sender's rollbacks refuse while it sit
 only the range guard's earlier versions, so applied after the range guard it refuses (`VERSION_MISMATCH`, nothing
 changed): #727 first. `sql/zella_texting_inbound.sql` doesn't change this function and still applies after it.
 Tests: `tests/texting_sender/range_guard_after_stop_line.sh`.
+Rolling back with #727 applied first: the list under "Messaging safety order" runs as written, newest first (inbound,
+range guard, sender, contact window, live switches), and each step puts back #727's versions where it found them: range
+guard `zella_log_outbound_sms` `4e198fda` to `e0da1b39`; sender `zella_prepare_sms` `b99cfa39` to `57a87a76` and the log
+to `e33b6272`; contact window to `4724dbb5`; live switches to `a5e0c67e`. #727 itself is applied in production and is not
+in that list: its own rollback (`sql/rollback/zella_sms_stop_line_rollback.sql`) comes only after all of them, and
+refuses (`ROLLBACK_DRIFT`, nothing changed) while any of them sits on top. Rehearsed end to end on a local merge of main
+with #730, #731, #732 and #736 (isolated server, 8 Dec 2026): every step ran, and #727's rollback, tried right after the
+range guard's, refused as described.
 
 **Work envelope at the dispatch boundary (owner ruling on #736, Option A; `TEN-13`, finding F-06).** With
 `sql/zella_envelope_reminders.sql` and `sql/zella_envelope_followup_texts.sql` applied, a claimed reminder or follow-up
