@@ -4,7 +4,8 @@
 # zella_erase_customer and on main's pending #215, #223 and both. The flow (flow.sql) fails before this file (QA-3) and
 # passes after it; #686's flow (tests/erase_customer_everything/flow.sql) still passes. The rollback restores every
 # changed function exactly (definition, owner, grants). late.sql and late_race.sh check D-232 (late details for an
-# erased customer are thrown away). With calls erased, the rollback refuses (ROLLBACK_BLOCKED). Run-unique database and
+# erased customer are thrown away). With calls erased, the rollback refuses (ROLLBACK_BLOCKED); rollback_race.sh: a
+# rollback during an erasure waits for it and then refuses. Run-unique database and
 # template names, claimed for the whole run (#740's name claim, inline); only what the run made is dropped, by its OID.
 # claim_test.sh: the run when its name claim session is lost.
 set -uo pipefail
@@ -192,6 +193,9 @@ done
 
 # a report that arrives while the erasure runs waits for it and is thrown away (late_race.sh)
 { zclaim_check; zclaim_build > /dev/null; } && for f in $STACK sql/zella_erase_customer_call_metadata.sql; do q -f "$REPO/$f" > /dev/null; done || bad "build for the race"
+# the rollback never runs while an erasure that will mark its customer's calls is in flight (rollback_race.sh): first,
+# while no call is erased under the file yet
+out=$(bash "$REPO/tests/erase_customer_call_metadata/rollback_race.sh" "$DB" 2>&1); [ "$out" = RB_RACE_OK ] && ok "a rollback that comes while an erasure holds its customer waits for it, then refuses (ROLLBACK_BLOCKED)" || bad "rollback race: $out"
 out=$(bash "$REPO/tests/erase_customer_call_metadata/late_race.sh" "$DB" 2>&1); [ "$out" = RACE_OK ] && ok "a report arriving during the erasure waits for it and writes nothing (D-232)" || bad "late race: $out"
 out=$(bash "$REPO/tests/erase_customer_call_metadata/callback_race.sh" "$DB" 2>&1); [ "$out" = RACE_OK ] && ok "a callback result arriving during the erasure waits for it and writes nothing; the callback is closed (D-232)" || bad "callback race: $out"
 # calls were erased under the file (the races above): the rollback refuses, since it would put back the late writers
