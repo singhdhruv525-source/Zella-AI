@@ -570,9 +570,9 @@ most often needed:
 - **Automatic payment in the billing emails (owner decision D-136, 5 Dec 2026; G-05):** auto pay on means Stripe
   charges and retries; off means the business pays the invoice itself. Every billing email takes `autoPayOn` from the
   Stripe subscription's `collection_method` (`sql/zella_billing_email_autopay.sql`), as Stripe last reported it, so C1,
-  B1 and A3 don't promise a card charge to a business with auto pay off. Stripe's events are applied in order per
-  subscription, so an email from a later Stripe event sees the change; B1 from our own job in the seconds before
-  Stripe's event uses the earlier mode. H1 carries the owner's chosen value.
+  B1, A3 and A2 don't promise a card charge to a business with auto pay off. Stripe's events are applied in order per
+  subscription, so an email from a later Stripe event (C1, A2) sees the change; B1 and A3 from our own scheduled sweep in
+  the seconds before Stripe's event use the earlier mode. H1 carries the owner's chosen value.
 - **D-135, erasure clears the lost reason (owner, 5 Dec 2026):** erasing a customer (`PRV-5`) also clears
   `customers.lost_reason`, the free text staff write when a lead is marked lost (`zella_set_lead_stage`). Built in
   `sql/zella_erase_customer_lost_reason.sql`, stacked on PR #680, not applied. The same file makes `zella_set_lead_stage`

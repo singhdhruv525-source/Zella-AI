@@ -11,9 +11,30 @@
 # Rendering of the wordings: _shared/billingEmails_test.ts. Isolated server only (QA-1); fake businesses and cards (SEC-4).
 # No Stripe call; nothing is sent (email_live is never switched on, NN-3).
 set -u
-export ZPG_TEMPLATE=${ZPG_TEMPLATE:-zpb_bill_tpl}
+# Test databases (handoff rule 8, tenant review on #687): run-unique names by default. The target database must not
+# exist (build_live would rebuild it): an existing one is refused. On exit this run drops only what it made, each
+# checked by the OID it got when made; a template given in ZPG_TEMPLATE that already existed is used, never dropped.
+ZSFX="$$_$RANDOM"
+export ZPG_TEMPLATE=${ZPG_TEMPLATE:-zpb_bill_tpl_$ZSFX}; ZT_DB=${ZT_DB:-zpb_email_autopay_$ZSFX}
 . "$(dirname "$0")/../locations/lib.sh"
-loc_build ${ZT_DB:-zpb_email_autopay}
+PQ=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1 -d postgres)
+dboid() { "${PQ[@]}" -c "select oid from pg_database where datname = '$1'"; }
+for n in "$ZT_DB" "$ZPG_TEMPLATE"; do
+  [[ "$n" =~ ^[a-z0-9_]+$ ]] || { echo "REFUSED: database name $n (lower case letters, digits and _ only)"; exit 1; }
+done
+[ "$ZT_DB" != "$ZPG_TEMPLATE" ] || { echo "REFUSED: the target and the template must differ"; exit 1; }
+[ -z "$(dboid "$ZT_DB")" ] || { echo "REFUSED: database $ZT_DB already exists; this run uses only a database it makes (set ZT_DB to a new name)"; exit 1; }
+declare -A ZOWN=(); ZTPL_NEW=0; [ -z "$(dboid "$ZPG_TEMPLATE")" ] && ZTPL_NEW=1
+zdrop() {   # $1 a database this run made, $2 its OID as made ('' = the build stopped before it was recorded)
+  local o; o=$(dboid "$1") || { echo "cleanup: $1 could not be checked; it is kept" >&2; return 0; }
+  [ -n "$o" ] || return 0
+  if [ -z "$2" ] || [ "$o" = "$2" ]; then "${PQ[@]}" -c "drop database \"$1\" with (force)" > /dev/null || echo "cleanup: could not drop $1" >&2
+  else echo "cleanup: $1 is not the database this run made (OID $o, made $2); it is kept" >&2; fi
+}
+zcleanup() { rm -rf "$ZLOG"; zdrop "$ZT_DB" "${ZOWN[$ZT_DB]:-}"; [ "$ZTPL_NEW" = 1 ] && zdrop "$ZPG_TEMPLATE" "${ZOWN[$ZPG_TEMPLATE]:-}"; return 0; }
+trap zcleanup EXIT
+loc_build "$ZT_DB"
+ZOWN[$ZT_DB]=$(dboid "$ZT_DB"); [ "$ZTPL_NEW" = 1 ] && ZOWN[$ZPG_TEMPLATE]=$(dboid "$ZPG_TEMPLATE")
 loc_people
 BA=$(mkbiz 'Test Invoice Salon' 'America/Los_Angeles'); BB=$(mkbiz 'Test Card Salon' 'America/Denver')
 BC=$(mkbiz 'Test Unreported Salon' 'America/Chicago'); BN=$(mkbiz 'Test No Stripe Salon' 'America/Chicago')
@@ -44,6 +65,7 @@ invoice "$BA" in_before
   && ok "before: an auto-pay-off business with a card gets C1 without autoPayOn (it would promise a card charge)" || bad "before: $(fact C1 autoPayOn "$BA")"
 [ -f "$F" ] || { bad "sql/zella_billing_email_autopay.sql does not exist yet"; loc_done; exit 1; }
 BEFORE=$(snapshot); M0=$(md)
+ACL0=$(q "select coalesce(array_to_string(proacl, ','), 'none') from pg_proc where oid = 'public.zella_billing_email_common(uuid)'::regprocedure")
 
 # ---- apply
 [[ "$("${P[@]}" -c "set default_transaction_isolation = 'repeatable read'" -f "$F" 2>&1)" == *ISOLATION_REQUIRED* ]] && [ "$(md)" = "$M0" ] \
@@ -51,6 +73,15 @@ BEFORE=$(snapshot); M0=$(md)
 "${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(md)" != "$M0" ] && ok "applies" || { bad "apply: $("${P[@]}" -f "$F" 2>&1 | grep -m1 ERROR)"; loc_done; exit 1; }
 M1=$(md); AFTER=$(snapshot)
 "${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(md)" = "$M1" ] && [ "$(snapshot)" = "$AFTER" ] && ok "applies again, changing nothing (DB-2)" || bad "second apply"
+
+# ---- server only (TEN-7): grants exactly as before; a signed-in person, even the business's own owner, is refused
+ACL="select coalesce(array_to_string(proacl, ','), 'none') from pg_proc where oid = 'public.zella_billing_email_common(uuid)'::regprocedure"
+[ "$(q "$ACL")" = "$ACL0" ] && [ "$ACL0" = "postgres=X/postgres,service_role=X/postgres" ] \
+  && ok "grants exactly as before: service_role only, no anon, public or authenticated ($ACL0)" || bad "grants: before $ACL0, after $(q "$ACL")"
+member "$BA" "${U}01" owner > /dev/null
+OUT=$(as "${U}01" "select public.zella_billing_email_common('$BA')"); OUTB=$(as "${U}01" "select public.zella_billing_email_common('$BB')")
+[[ "$OUT" == *"permission denied"* ]] && [[ "$OUTB" == *"permission denied"* ]] \
+  && ok "a signed-in person can't call it, for their own business or another's" || bad "authenticated: $OUT / $OUTB"
 
 # ---- C1: the invoice
 invoice "$BA" in_a1; invoice "$BB" in_b1; invoice "$BC" in_c1; invoice "$BN" in_n1
@@ -64,6 +95,20 @@ invoice "$BA" in_a1; invoice "$BB" in_b1; invoice "$BC" in_c1; invoice "$BN" in_
 q "select public.zella_billing_email_sweep()" > /dev/null
 [ "$(fact B1 autoPayOn "$BA")|$(fact B1 autoPayOn "$BB")" = "false|true" ] && ok "B1: renewal notice carries autoPayOn from the subscription (off, on)" \
   || bad "B1 $(fact B1 autoPayOn "$BA")|$(fact B1 autoPayOn "$BB")"
+
+# ---- each email's autoPayOn is its own business's (TEN-7): every C1 and B1 of the three Stripe businesses matches its
+# own subscription, and the two values both occur (no business's mode leaks into another's email)
+[ "$(q "select count(*) filter (where (i.data ->> 'autoPayOn')::boolean is distinct from (coalesce(s.metadata ->> 'collection_method', 'charge_automatically') <> 'send_invoice'))
+            || '|' || count(distinct i.business_id) || '|' || count(distinct i.data ->> 'autoPayOn')
+       from public.billing_email_intents i join public.subscriptions s on s.business_id = i.business_id and s.provider = 'stripe'
+      where i.code in ('C1', 'B1') and i.business_id in ('$BA', '$BB', '$BC') and i.created_at >= (select min(created_at) from public.billing_email_intents where data ? 'autoPayOn')")" = "0|3|2" ] \
+  && ok "every C1 and B1 carries its own business's mode, across 3 businesses with different modes" || bad "cross business: $(q "select business_id, code, data ->> 'autoPayOn' from public.billing_email_intents where code in ('C1','B1')")"
+
+# ---- A2: trial started (made from Stripe's event: the subscription becomes trial after pending_payment)
+q "update public.subscriptions set status = 'pending_payment' where business_id in ('$BA', '$BB')" > /dev/null
+q "update public.subscriptions set status = 'trial', trial_end_at = now() + interval '14 days' where business_id in ('$BA', '$BB')" > /dev/null
+[ "$(fact A2 autoPayOn "$BA")|$(fact A2 autoPayOn "$BB")" = "false|true" ] && ok "A2: trial started carries autoPayOn from the subscription (off, on)" \
+  || bad "A2 $(fact A2 autoPayOn "$BA")|$(fact A2 autoPayOn "$BB")"
 
 # ---- A3: trial ending
 q "update public.subscriptions set status = 'trial' , trial_end_at = now() + interval '2 days' where business_id in ('$BA', '$BB')" > /dev/null
@@ -83,6 +128,19 @@ D1=$(md)
 # put the version before back from this file's archive, then this file's version over it
 q "$(q "select definition from public.zella_function_archive where migration = 'zella_billing_email_autopay' and signature = 'public.zella_billing_email_common(uuid)'")" > /dev/null
 [ "$(md)" = "$M0" ] && "${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(md)" = "$M1" ] && ok "(set up) the archived version and then this file's version back" || bad "restore setup $(md)"
+# a missing archive row is refused with a stable code, changing nothing (backend review on #687)
+q "update public.zella_function_archive set migration = 'zella_billing_email_autopay_hidden' where migration = 'zella_billing_email_autopay'" > /dev/null
+OUT=$("${P[@]}" -f "$RB" 2>&1)
+[[ "$OUT" == *ROLLBACK_ARCHIVE_MISSING* ]] && [ "$(md)" = "$M1" ] && ok "rollback with no archived version: ROLLBACK_ARCHIVE_MISSING, nothing changed" || bad "missing archive: $(grep -m1 ERROR <<< "$OUT")"
+q "update public.zella_function_archive set migration = 'zella_billing_email_autopay' where migration = 'zella_billing_email_autopay_hidden'" > /dev/null
+# a tampered archive row is refused before anything runs (tenant review on #687): an extra statement after the definition
+# would leave the function itself exactly right, so only a check of the archived text before it runs catches it
+AW="where migration = 'zella_billing_email_autopay' and signature = 'public.zella_billing_email_common(uuid)'"
+q "update public.zella_function_archive set definition = definition || '; grant execute on function public.zella_billing_email_common(uuid) to authenticated' $AW" > /dev/null
+[[ "$("${P[@]}" -f "$RB" 2>&1)" == *ROLLBACK_DRIFT* ]] && [ "$(md)" = "$M1" ] && [ "$(q "$ACL")" = "$ACL0" ] \
+  && ok "rollback refuses an archived text that isn't email fixes' version, running none of it" || bad "tampered archive: $(md) $(q "$ACL")"
+q "update public.zella_function_archive set definition = replace(definition, '; grant execute on function public.zella_billing_email_common(uuid) to authenticated', '') $AW" > /dev/null
+q "revoke execute on function public.zella_billing_email_common(uuid) from authenticated" > /dev/null
 "${P[@]}" -f "$RB" > /dev/null 2>&1 && [ "$(md)" = "$M0" ] && [ "$(snapshot)" = "$BEFORE" ] && ok "rollback restores the state before exactly (DB-4)" || bad "rollback $(rollback_err zella_billing_email_autopay)"
 "${P[@]}" -f "$RB" > /dev/null 2>&1 && [ "$(snapshot)" = "$BEFORE" ] && ok "rollback again changes nothing" || bad "second rollback"
 "${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(md)" = "$M1" ] && ok "applies again after the rollback" || bad "reapply"

@@ -1,6 +1,8 @@
 -- Rollback of sql/zella_billing_email_autopay.sql: puts email fixes' zella_billing_email_common back exactly (from the
 -- archive). Emails already queued keep their facts (they are the record). Refuses (ROLLBACK_DRIFT) if the function is
--- neither that file's version nor email fixes' version. Read committed only, under the billing chain lock. Safe to run twice.
+-- neither that file's version nor email fixes' version, or if the archived text is not email fixes' version exactly;
+-- with no archived version it refuses with ROLLBACK_ARCHIVE_MISSING.
+-- Read committed only, under the billing chain lock. Safe to run twice.
 begin;
 do $$ begin
   if current_setting('transaction_isolation') <> 'read committed' then
@@ -10,7 +12,7 @@ end $$;
 select pg_advisory_xact_lock(hashtextextended('zella_billing_chain', 0));   -- the billing chain lock (docs/admin/DEPLOY_ORDER.md)
 
 do $$
-declare d text;
+declare d text; arch_def text; arch_md5 text;
   sig constant text := 'public.zella_billing_email_common(uuid)';
   was constant text := '6ce5944587f224dfceefb5b3e9406e7c';    -- sql/zella_billing_email_fixes.sql
   mine constant text := '1f286658d1c7d0a13e153b2cb74c1235';   -- sql/zella_billing_email_autopay.sql
@@ -22,7 +24,17 @@ begin
     return;
   end if;
   if d <> mine then raise exception 'ROLLBACK_DRIFT: % is not the version zella_billing_email_autopay.sql made', sig; end if;
-  execute (select definition from public.zella_function_archive where migration = 'zella_billing_email_autopay' and signature = sig);
+  -- the archived text runs only if it is email fixes' version exactly (tenant review on #687, as #731's rollback): a
+  -- changed text, or one with anything after the definition, is refused before any of it runs
+  select a.definition, a.definition_md5 into arch_def, arch_md5 from public.zella_function_archive a
+   where a.migration = 'zella_billing_email_autopay' and a.signature = sig;
+  if not found or arch_def is null then
+    raise exception 'ROLLBACK_ARCHIVE_MISSING: no archived version of % from zella_billing_email_autopay; nothing changed', sig;
+  end if;
+  if arch_md5 is distinct from was or md5(arch_def) is distinct from was then
+    raise exception 'ROLLBACK_DRIFT: the archived % is not email fixes'' version (md5 %)', sig, was;
+  end if;
+  execute arch_def;
   if md5(pg_get_functiondef(sig::regprocedure)) <> was then raise exception 'ROLLBACK_DRIFT: the archived version is not email fixes'' version'; end if;
   delete from public.zella_function_archive where migration = 'zella_billing_email_autopay';
 end $$;
