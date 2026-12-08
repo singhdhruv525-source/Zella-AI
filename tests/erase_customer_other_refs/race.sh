@@ -2,7 +2,9 @@
 # Zella Voice: a writer racing a customer erasure never links the erased customer again (D-232, D-139 follow-up 4,
 # PRV-5). Usage: race.sh <db>, on a database built with the erasure files applied (isolated test server only, QA-1;
 # called by run.sh after its guard). For each writer (zella_relationship_save naming the customer as the related person,
-# zella_create_charge and zella_recurring_save for the customer, and each for a record of the customer):
+# zella_create_charge and zella_recurring_save for the customer, and each for a record of the customer;
+# zella_consent_record for the customer, for their record, and given by them for another customer; and
+# zella_recurring_generate, which must not plan a visit from the erased customer's plan):
 #   race:  session A erases the customer and holds its transaction open; session B (staff) calls the writer. B waits
 #          for the erasure's lock on the customer row, then is refused with CUSTOMER_ERASED and writes nothing.
 #   after: the same call once the erasure committed is refused too.
@@ -30,8 +32,13 @@ with i as (select id from public.industries limit 1),
      y as (insert into public.customers (business_id, first_name, phone, created_at) select id, 'Other', '+15555550153', now() - interval '1 day' from b returning id),
      rt as (insert into public.crm_record_types (business_id, key, singular, plural, statuses, appointment_link)
             select id, 'vehicle', 'Vehicle', 'Vehicles', '["open", "closed"]'::jsonb, true from b returning business_id),
-     r as (insert into public.crm_records (business_id, type_key, title, status, customer_id) select x.business_id, 'vehicle', 'Race record', 'open', x.id from x, rt returning id)
-select x.business_id || ' ' || x.id || ' ' || y.id || ' ' || u.id || ' ' || r.id from x cross join y cross join u cross join m cross join r;
+     r as (insert into public.crm_records (business_id, type_key, title, status, customer_id) select x.business_id, 'vehicle', 'Race record', 'open', x.id from x, rt returning id),
+     -- X may approve for Y (a verified relationship), and X has a weekly plan with no visits yet
+     rel as (insert into public.customer_relationships (business_id, customer_id, related_customer_id, kind, permissions, verified_at)
+             select x.business_id, y.id, x.id, 'guardian', array['approve'], now() from x, y returning id),
+     pl as (insert into public.recurring_plans (business_id, customer_id, title, service, duration_minutes, frequency, interval_count, weekday, start_at, starts_on, is_active)
+            select x.business_id, x.id, 'Setup plan', 'setup', 60, 'weekly', 1, 1, '08:00', current_date + 1, true from x returning id)
+select x.business_id || ' ' || x.id || ' ' || y.id || ' ' || u.id || ' ' || r.id from x cross join y cross join u cross join m cross join r cross join rel cross join pl;
 SQL
 }
 as_owner() { echo "select set_config('request.jwt.claims', json_build_object('sub', '$1', 'role', 'authenticated', 'aal', 'aal1')::text, true); set local role authenticated;"; }
@@ -44,6 +51,10 @@ writer() {
     charge)       w="select public.zella_create_charge('$2', 'invoice', 5000, 'Race', '$3')";;
     charge_rec)   w="select public.zella_create_charge('$2', 'invoice', 5000, 'Race', '$4', '$5')";;
     recurring)    w="select public.zella_recurring_save('$2', null, jsonb_build_object('title', 'Race plan', 'customer_id', '$3', 'frequency', 'weekly', 'interval_count', 1, 'weekday', 1, 'start_at', '08:00', 'duration_minutes', 60, 'starts_on', current_date + 7))";;
+    consent_self) w="select public.zella_consent_record('$2', '$3', null, 'photo_media', 'granted', '$3')";;
+    consent_rec)  w="select public.zella_consent_record('$2', null, '$5', 'photo_media', 'granted', '$3')";;
+    consent_for)  w="select public.zella_consent_record('$2', '$4', null, 'photo_media', 'granted', '$3')";;
+    generate)     w="select public.zella_recurring_generate('$2')";;
     recurring_rec) w="select public.zella_recurring_save('$2', null, jsonb_build_object('title', 'Race plan', 'customer_id', '$4', 'record_id', '$5', 'frequency', 'weekly', 'interval_count', 1, 'weekday', 1, 'start_at', '08:00', 'duration_minutes', 60, 'starts_on', current_date + 7))";;
   esac
   echo "begin; $(as_owner "$6") $w; commit;"
@@ -51,7 +62,10 @@ writer() {
 # what the writer left that names the erased customer or their record
 links() { "${P[@]}" -c "select (select count(*) from public.customer_relationships where business_id = '$1' and related_customer_id = '$2' and revoked_at is null)
   + (select count(*) from public.customer_charges where business_id = '$1' and (customer_id = '$2' or record_id = '$3'))
-  + (select count(*) from public.recurring_plans where business_id = '$1' and (customer_id = '$2' or record_id = '$3'))"; }
+  + (select count(*) from public.recurring_plans where business_id = '$1' and (customer_id = '$2' or record_id = '$3') and coalesce(service, '') <> 'setup')
+  + (select count(*) from public.recurring_plans where business_id = '$1' and customer_id = '$2' and is_active)
+  + (select count(*) from public.customer_consents where business_id = '$1' and (customer_id = '$2' or record_id = '$3' or given_by_customer_id = '$2'))
+  + (select count(*) from public.appointments where business_id = '$1' and customer_id = '$2')"; }
 race() {   # <A's statements, in one open transaction> <B's statements>; B's output goes to $BLOG
   : > "$ALOG"; : > "$BLOG"
   ( PGAPPNAME=$AAPP "${P[@]}" -c "begin" -c "select pg_advisory_xact_lock($DONE_KEY)" -c "$1" \
@@ -75,14 +89,15 @@ race() {   # <A's statements, in one open transaction> <B's statements>; B's out
   grep -qx 'a 0' "$ALOG" || { echo "A failed: $(cat "$ALOG")"; return 1; }
 }
 out=""
-for kind in relationship charge charge_rec recurring recurring_rec; do
+for kind in relationship charge charge_rec recurring recurring_rec consent_self consent_rec consent_for generate; do
   read -r biz x y owner rec <<< "$(setup)"
   [ -n "$rec" ] || { out="$out $kind: setup failed;"; continue; }
   r=$(race "$(erase_sql "$biz" "$x" "$owner")" "$(writer $kind "$biz" "$x" "$y" "$rec" "$owner")") || out="$out $kind race: $r;"
-  grep -q CUSTOMER_ERASED "$BLOG" || out="$out $kind race: not refused with CUSTOMER_ERASED ($(grep -m1 -o 'ERROR.*\|b [0-9]' "$BLOG"));"
+  # the generator is not refused: it skips the erased customer's plan, which the erasure ended
+  [ $kind = generate ] || grep -q CUSTOMER_ERASED "$BLOG" || out="$out $kind race: not refused with CUSTOMER_ERASED ($(grep -m1 -o 'ERROR.*\|b [0-9]' "$BLOG"));"
   [ "$(links "$biz" "$x" "$rec")" = 0 ] || out="$out $kind race: the erased customer was linked again;"
   e=$("${P[@]}" -c "$(writer $kind "$biz" "$x" "$y" "$rec" "$owner")" 2>&1)
-  [[ "$e" == *CUSTOMER_ERASED* ]] || out="$out $kind after: not refused with CUSTOMER_ERASED (${e:0:120});"
+  [ $kind = generate ] || [[ "$e" == *CUSTOMER_ERASED* || ( $kind = consent_for && "$e" == *NOT_AUTHORIZED_GIVER* ) ]] || out="$out $kind after: not refused with CUSTOMER_ERASED (${e:0:120});"
   [ "$(links "$biz" "$x" "$rec")" = 0 ] || out="$out $kind after: the erased customer was linked again;"
 done
 # another customer is still served: the writers still work for Y

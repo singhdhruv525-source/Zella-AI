@@ -754,8 +754,9 @@ customer erasure, and every erasure request, fails with a not-null violation and
 9. `sql/zella_erase_customer_other_refs.sql` (D-139 follow-up 4), right after step 8: other customers' links to the
    erased customer end, without changing their own data. An approval loses its approver, also one given through a relationship naming them. An appointment, charge or
    plan loses its link to the erased customer's record. A relationship naming the erased customer is revoked
-   (`related_customer_id` is NOT NULL, so it can't be emptied). The late writers `zella_relationship_save`,
-   `zella_create_charge` and `zella_recurring_save` then refuse the erased customer, or a record of theirs, with
+   (`related_customer_id` is NOT NULL, so it can't be emptied). The customer's recurring plans end (`is_active` false)
+   and `zella_recurring_generate` skips any plan of an erased customer. The late writers `zella_relationship_save`,
+   `zella_create_charge`, `zella_recurring_save` and `zella_consent_record` then refuse the erased customer, or a record of theirs, with
    `CUSTOMER_ERASED`, also when they were waiting for the erasure (D-232). Apply `sql/zella_business_clock.sql` before
    this step: its guard accepts only production's `zella_relationship_save`.
 

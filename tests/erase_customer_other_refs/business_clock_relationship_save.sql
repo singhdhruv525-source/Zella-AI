@@ -1,5 +1,5 @@
 -- Zella Voice test fixture: zella_relationship_save exactly as sql/zella_business_clock.sql (not applied) leaves it, so
--- tests/erase_customer_other_refs/run.sh can check that the D-232 fence accepts that version too (8cc28909).
+-- tests/erase_customer_other_refs/run.sh can check that the D-232 fence accepts that version too (8cc28909); zella_consent_record likewise (00674587).
 CREATE OR REPLACE FUNCTION public.zella_relationship_save(p_business_id uuid, p_id uuid, p_customer_id uuid, p_record_id uuid, p_related_customer_id uuid, p_kind text, p_permissions text[], p_valid_until date DEFAULT NULL::date, p_note text DEFAULT NULL::text, p_expected_updated_at timestamp with time zone DEFAULT NULL::timestamp with time zone)
  RETURNS uuid
  LANGUAGE plpgsql
@@ -40,4 +40,25 @@ begin
     jsonb_build_object('kind', cur.kind, 'permissions', cur.permissions, 'related_customer_id', cur.related_customer_id, 'valid_until', cur.valid_until),
     jsonb_build_object('kind', p_kind, 'permissions', v_perms, 'related_customer_id', p_related_customer_id, 'valid_until', p_valid_until));
   return p_id;
+end $function$;
+CREATE OR REPLACE FUNCTION public.zella_consent_record(p_business_id uuid, p_customer_id uuid, p_record_id uuid, p_kind text, p_status text, p_given_by_customer_id uuid, p_scope text DEFAULT NULL::text, p_expires_at date DEFAULT NULL::date, p_evidence text DEFAULT NULL::text)
+ RETURNS uuid
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+declare v_id uuid;
+begin
+  if not public.zella_people_can_edit(p_business_id) then raise exception 'NOT_ALLOWED'; end if;
+  if not public.zella_people_subject_ok(p_business_id, p_customer_id, p_record_id) then raise exception 'NOT_VALID'; end if;
+  if p_expires_at is not null and p_expires_at < public.zella_business_today(p_business_id) /* zella_business_clock */  then raise exception 'BAD_DATE'; end if;
+  -- only someone who may approve for this subject can give or refuse consent
+  if not public.zella_is_authorized(p_business_id, p_customer_id, p_record_id, p_given_by_customer_id, 'approve') then raise exception 'NOT_AUTHORIZED_GIVER'; end if;
+  insert into public.customer_consents (business_id, customer_id, record_id, kind, scope, status, given_by_customer_id, expires_at, evidence, recorded_by)
+  values (p_business_id, p_customer_id, p_record_id, p_kind, nullif(trim(coalesce(p_scope, '')), ''), p_status, p_given_by_customer_id, p_expires_at,
+          nullif(trim(coalesce(p_evidence, '')), ''), auth.uid())
+  returning id into v_id;
+  perform public.zella_people_audit(p_business_id, 'consent_recorded', 'customer_consent', v_id, null,
+    jsonb_build_object('kind', p_kind, 'status', p_status, 'given_by_customer_id', p_given_by_customer_id, 'customer_id', p_customer_id, 'record_id', p_record_id, 'expires_at', p_expires_at));
+  return v_id;
 end $function$;
