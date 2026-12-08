@@ -228,7 +228,9 @@ begin
   if not (md5(pg_get_functiondef('public.zella_reminder_plan(timestamptz,timestamptz,numeric[],text,text)'::regprocedure)) in ('e0eec9bdb4461fac32b7ddc8772fa966', 'a9697681c08869ea6cca517d1fbb4ba0')) then
     raise exception 'VERSION_MISMATCH: zella_reminder_plan is not the version this file was written against';
   end if;
-  if md5(pg_get_functiondef('public.zella_prepare_sms(uuid,uuid,text,jsonb,text)'::regprocedure)) = 'a5e0c67e3eb9bcaa1ad88f13380860f0' then
+  -- to_regprocedure, not a cast: a missing zella_prepare_sms reaches the loop below and its VERSION_MISMATCH, never
+  -- Postgres's own error (CodeAnt nitpick on #731)
+  if md5(pg_get_functiondef(to_regprocedure('public.zella_prepare_sms(uuid,uuid,text,jsonb,text)'))) = 'a5e0c67e3eb9bcaa1ad88f13380860f0' then
     raise exception 'VERSION_MISMATCH: zella_prepare_sms is #727''s on production''s version (apply sql/zella_live_switches.sql first)';
   end if;
   for s in select jsonb_object_keys(replaced) loop

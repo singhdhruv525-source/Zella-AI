@@ -27,7 +27,7 @@ set -u
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}
 DB=${ZTEST_DB:-zcw727_$$}
-# the suite makes databases named ZTEST_DB plus a suffix of up to 4 characters (_tp1, _tp2, _old): a name too long for them is
+# the suite makes databases named ZTEST_DB plus a suffix of up to 4 characters (_m, _tp1, _tp2, _old): a name too long for them is
 # refused here, before anything is built or dropped, never halfway through (CodeAnt on #735, the same pattern)
 SUFFIX_MAX=4
 [[ "$DB" =~ ^z[a-z0-9_]{1,$((40 - SUFFIX_MAX))}$ ]] || { echo "REFUSED: ZTEST_DB is too long or not a test database name: '$DB' (z..., lower case, at most $((41 - SUFFIX_MAX)) characters: this suite adds suffixes of up to $SUFFIX_MAX)" >&2; exit 1; }
@@ -105,6 +105,13 @@ q "insert into public.zella_function_archive (migration, signature, definition, 
   && ok "an archived copy whose text no longer matches its checksum stops the file (VERSION_MISMATCH), changing nothing" || bad "tampered archive: $(err "$F") $(q "$TWO")"
 q "delete from public.zella_function_archive where migration = 'zella_contact_window'" > /dev/null
 [ -z "$(err "$F")" ] && [ "$(fp)" = "$A" ] && ok "applies again after the rollback, same state" || bad "re-apply: $(err "$F")"
+# zella_prepare_sms missing: the file stops with VERSION_MISMATCH, never Postgres's raw error (CodeAnt nitpick on #731)
+M="${DB}_m"
+if ! clone "$DB" "$M"; then bad "missing prepare: the copy $M could not be made (the check did not run)"; else
+  o=$DB; DB=$M; q "drop function public.zella_prepare_sms(uuid,uuid,text,jsonb,text)" > /dev/null; M0=$(fp)
+  [ "$(err "$F")" = VERSION_MISMATCH ] && [ "$(fp)" = "$M0" ] && ok "with zella_prepare_sms missing the file stops (VERSION_MISMATCH), nothing changed" || bad "missing prepare: [$(err "$F")]"
+  DB=$o; dropmade "$M"
+fi
 U="${DB}_u"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$U" || exit 1
 if ! clone "$DB" "$U"; then bad "full undo: the copy $U could not be made (the check did not run)"; else
   o=$DB; DB=$U
