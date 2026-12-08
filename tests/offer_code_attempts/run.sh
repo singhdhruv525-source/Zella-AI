@@ -55,6 +55,8 @@ zdrop() {   # $1 a database this run made, $2 its OID as made ('' = not recorded
 }
 cleanup() { zdrop "$DB" "$OWN_OID"; [ "$TPL_NEW" = 1 ] && zdrop "$ZPG_TEMPLATE" "$TPL_OID"; kill "$ZLK_PID" 2> /dev/null; return 0; }
 trap cleanup EXIT
+# the names this run holds: build_live refuses a name another run has claimed, never these (#740)
+export ZELLA_NAME_CLAIMED="$DB$([ "$TPL_NEW" = 1 ] && echo " $ZPG_TEMPLATE")"
 "$REPO/tests/lib/build_live.sh" "$DB"; brc=$?
 # recorded whether or not the build finished, so a build that stops part way leaves nothing of this run behind
 OWN_OID=$(dboid "$DB"); [ "$TPL_NEW" = 1 ] && TPL_OID=$(dboid "$ZPG_TEMPLATE")
