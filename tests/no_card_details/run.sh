@@ -21,14 +21,7 @@ MIG="$REPO/sql/zella_no_card_details.sql"; RB="$REPO/sql/rollback/zella_no_card_
 SIG="public.zella_brain_prompt(uuid)"; PROD_MD5=87466ed3ae42a7f4767fbcae7de238c0; NEW_MD5=291dd344249d98c486c88edde1327297
 fails=0; ok() { echo "PASS $*"; }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }
 
-TEMPLATE=${TEMPLATE:-zprod3}
-if [ "$("${P[@]}" -d postgres -c "select count(*) from pg_database where datname = '$TEMPLATE'")" != 1 ]; then
-  TEMPLATE=zbase
-  [ "$("${P[@]}" -d postgres -c "select count(*) from pg_database where datname = 'zbase'")" = 1 ] \
-    || "$REPO/sql/baseline/restore.sh" zbase > /dev/null 2>&1 || { echo "could not restore sql/baseline into zbase"; exit 1; }
-fi
-zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$TEMPLATE" || exit 1
-echo "template: $TEMPLATE"
+. "$REPO/tests/lib/pick_template.sh"; zella_pick_template
 mkdb() { "${P[@]}" -d postgres -c "set client_min_messages = warning" -c "drop database if exists $1" -c "create database $1 template $TEMPLATE" > /dev/null || exit 1; }
 mkdb "$DB"
 q() { "${P[@]}" -d "${2:-$DB}" -c "set client_min_messages = warning" -c "$1"; }

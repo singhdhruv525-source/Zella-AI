@@ -92,7 +92,8 @@ flowchart TD
   record says honestly what would happen.
 - **Dispatch boundary.** `zella_log_outbound_sms` is the last database step before Telnyx. For a live text it checks
   again that `from` is the business's own number and its registration is still approved. If not, nothing is logged or
-  sent, the claimed reminder or task named in `p_meta` is skipped with the reason (`zella_text_item_finish`), and the
+  sent, the claimed reminder or task named in `p_meta` is skipped with the reason (`zella_text_item_finish`; with the
+  range guard applied, an item claimed with a work envelope only with its claim token from `p_meta`, `TEN-13`), and the
   answer is `{duplicate: true, status: 'blocked'}`, which every version of the n8n worker stops on. A text already
   logged under the same dedupe key is answered as before (never a second send).
 - **Destination at the dispatch boundary** (tenant isolation finding F-05, `sql/zella_dispatch_destination.sql`, built,
