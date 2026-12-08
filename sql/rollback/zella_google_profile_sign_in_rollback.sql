@@ -1,6 +1,7 @@
 -- Undoes sql/zella_google_profile_sign_in.sql exactly. Run with sql/rollback/run.sh, with the owner's approval.
 --   * Refuses (REVIEWS_LIVE) while reviews_live is on: the restored functions would read and post with Zella Voice's
---     old shared Google login. Turn it off first.
+--     old shared Google login. Turn it off first. The switch's row and the connections table are locked to commit first,
+--     so the switch can't be turned on, nor a connection saved, while it runs.
 --   * Each changed function goes back to its archived original, byte for byte: zella_oauth_state_issue (production's or
 --     the mailbox file's version, whichever it was), zella_review_claim_fetch, _claim_posts, _work_waiting,
 --     zella_reviews_list, zella_review_decide, zella_review_ingest, zella_review_source_save (and its grant to signed-in
@@ -26,6 +27,14 @@ select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
 do $rb$
 declare r record; d text; v_orig text; v_md5 text; v_def jsonb; v_used boolean := false; v_have boolean;
 begin
+  -- held to commit (CodeAnt on #267): the switch's row, so reviews_live can't be turned on between this check and the
+  -- commit (a switch being turned on finishes first, and is then seen); and the connections table, so no sign-in saves a
+  -- connection after "nobody connected" is decided below and has it dropped with its Vault token left behind (one
+  -- saving now finishes first and is seen; a later one waits, then fails with the dropped table, its Vault secret undone)
+  perform 1 from public.platform_settings where key = 'reviews_live' for update;
+  if to_regclass('public.google_profile_connections') is not null then
+    execute 'lock table public.google_profile_connections in share row exclusive mode';
+  end if;
   if coalesce(public.zella_setting('reviews_live', 'false'::jsonb) = 'true'::jsonb, false) then
     raise exception 'REVIEWS_LIVE: turn reviews_live off before rolling back sql/zella_google_profile_sign_in.sql';
   end if;

@@ -77,6 +77,16 @@ blocked() { local until=$((SECONDS + 60)) n
     [ "${n:-0}" -ge 1 ] && return 0
   done
   return 1; }
+# as blocked, but also ends (1) at once when the process given has already finished without waiting: a statement that
+# never waits fails its race test at once rather than after 60 seconds
+blocked_or_done() { local until=$((SECONDS + 60)) n
+  while [ $SECONDS -lt $until ]; do
+    n=$(q "select pg_stat_clear_snapshot(); select count(*) from pg_locks l join pg_stat_activity a using (pid)
+            where a.application_name = '$1' and a.datname = current_database() and not l.granted" | tail -1)
+    [ "${n:-0}" -ge 1 ] && return 0
+    kill -0 "$2" 2> /dev/null || return 1
+  done
+  return 1; }
 # the worker's claims of replies: each comes with its own token, which only the claim's answer gives; cp claims, keeps
 # each token by review (external id) for claim(), and prints the claimed external ids in order
 CLAIMS=$(tmpf)
@@ -149,7 +159,16 @@ check "the read-only pre-apply check counts the old links and waiting replies" \
   "$("${PS[@]}" -d $DB -c "begin read only" -f "$HERE/pre_apply_check.sql" -c "commit")" "2|0|2|f"
 
 # ------------------------------------------------------------------ apply
+# an owner alert that fails at the apply is retried by a re-run, never lost behind its audit row (CodeAnt on #267): C's
+# alert fails at the first apply (a test-only trigger, removed before the second), A's goes out
+q "create function public.zgp_test_fail_c_$R() returns trigger language plpgsql as \$\$ begin raise exception 'test: alert failed'; end \$\$;
+   create trigger zgp_test_fail_c_$R before insert on public.staff_notifications for each row
+     when (new.business_id = '$C' and new.kind = 'google_profile_unverified') execute function public.zgp_test_fail_c_$R()" > /dev/null || exit 1
 out=$(apply $DB); [ -z "$(echo "$out" | grep ERROR)" ] && ok "applies on production's copy" || { bad "apply: $(echo "$out" | grep -m1 -A3 ERROR)"; exit 1; }
+check "an alert that failed at the apply is recorded as not sent: only A's owners were told" \
+  "$(q "select string_agg(case business_id when '$A' then 'A' when '$C' then 'C' end || ':' || coalesce(new_data ->> 'owner_told', '-'), ',' order by business_id = '$C', id)
+        from public.audit_logs where action = 'google_profile.legacy_unverified'")::$(q "select count(*) from public.staff_notifications where kind = 'google_profile_unverified'")" "A:true,C:false::1"
+q "drop trigger zgp_test_fail_c_$R on public.staff_notifications; drop function public.zgp_test_fail_c_$R()" > /dev/null || exit 1
 before=$(fp $DB); out=$(apply $DB); [ -z "$(echo "$out" | grep ERROR)" ] && ok "applies again" || bad "second apply: $out"
 check "the second apply changes nothing" "$(fp $DB)" "$before"
 # a re-run accepts only the exact pair: this file's version installed and its archived original whole (backend review of
@@ -168,8 +187,9 @@ check "the wait for disconnected replies is 7 days (D-90.3)" "$(q "select value:
 check "old typed-in links are kept, unverified, waiting from the apply" \
   "$(q "select string_agg(location_id || ':' || verification || ':' || (connection_id is null) || ':' || (waiting_since is not null), ',' order by location_id) from public.review_sources")" \
   "500:unverified:true:true,900:unverified:true:true"
-check "one audit row per old link, not doubled by the second apply" \
-  "$(q "select count(*) from public.audit_logs where action = 'google_profile.legacy_unverified'")" "2"
+check "one audit row per old link whose owners were told, not doubled by the second apply; C's told by the re-run" \
+  "$(q "select string_agg(case business_id when '$A' then 'A' when '$C' then 'C' end || ':' || count, ',' order by business_id = '$C')
+        from (select business_id, count(*) from public.audit_logs where action = 'google_profile.legacy_unverified' and new_data ->> 'owner_told' = 'true' group by 1) x")" "A:1,C:1"
 check "one owner alert per business with an old link" \
   "$(q "select count(*) from public.staff_notifications where kind = 'google_profile_unverified'")" "2"
 # an old typed-in link can have been changed since a review came in, and a review keeps only Google's review id, so the
@@ -506,6 +526,8 @@ check "approving says it will post" "$(as $MA "select public.zella_review_decide
 check "a link stopped after five failed fetches is not usable: its approved reply waits, and is marked after the wait" \
   "$(q "do \$\$ declare w text; begin perform set_config('request.jwt.claims', '{\"role\":\"service_role\"}', true);
         update public.review_sources set status = 'error', consecutive_failures = 5, waiting_since = now() - interval '8 days' where business_id = '$A';
+        -- approved before the link stopped: the wait runs from the later of the two (CodeAnt on #267)
+        update public.reviews set decided_at = now() - interval '9 days' where business_id = '$A' and status = 'approved';
         w := coalesce(public.zella_google_profile_usable('$A'), 'none') || ':' || public.zella_google_profile_expire_waiting();
         raise exception 'R=%', w || ':' || (select status || ':' || coalesce(post_error, '-') from public.reviews where id = '$GA2'); end \$\$" 2>&1 | sed -n 's/.*R=//p')" \
   "none:2:failed:google_disconnected"
@@ -775,12 +797,20 @@ check "with an audit row" "$(q "select count(*) from public.platform_alerts wher
 as $MA "select public.zella_review_decide('$GA4', 'approve', 'Sorry to hear that')" > /dev/null
 exp() { svc "select public.zella_google_profile_expire_waiting()::text"; }
 check "within 7 days nothing is marked" "$(exp)" "0"
-q "update public.review_sources set waiting_since = now() - interval '8 days' where business_id = '$C'" > /dev/null
+# C's reply was approved before its link became unverified at the apply: the wait runs from the later of the two
+q "update public.review_sources set waiting_since = now() - interval '8 days' where business_id = '$C'; update public.reviews set decided_at = now() - interval '9 days' where external_id = 'gc1'" > /dev/null
 check "after 7 days C's old waiting reply is marked" "$(exp)" "1"
 check "Not posted: Google was disconnected, approved words kept" \
   "$(q "select status || ':' || post_error || ':' || reply from public.reviews where external_id = 'gc1'")" "failed:google_disconnected:Thanks a lot"
 check "a second run changes nothing" "$(exp)" "0"
 check "A's reply, approved after the disconnect, still waits" "$(q "select status from public.reviews where id = '$GA4'")" "approved"
+# a reply approved long after the disconnect waits its own 7 days from its approval, never the older disconnect's timer
+# (CodeAnt on #267): A disconnected 8 days ago, GA4 approved now (the waiting time is put back after)
+WS_A=$(q "select waiting_since from public.review_sources where business_id = '$A'")
+q "update public.review_sources set waiting_since = now() - interval '8 days' where business_id = '$A'" > /dev/null
+check "a reply approved after a long disconnect is not marked at once" "$(exp)" "0"
+check "it waits 7 days from its approval" "$(q "select status from public.reviews where id = '$GA4'")" "approved"
+q "update public.review_sources set waiting_since = '$WS_A' where business_id = '$A'" > /dev/null
 q "update public.reviews set decided_at = now() - interval '8 days' where external_id = 'ga1'" > /dev/null
 check "a reply of unknown origin is marked once it has waited 7 days" "$(exp)" "1"
 check "Not posted: Google was disconnected, for the reply of unknown origin (D-90.3)" \
@@ -789,7 +819,13 @@ check "Not posted: Google was disconnected, for the reply of unknown origin (D-9
 # ------------------------------------------------------------------ a different profile (D-90.3)
 save $OA $A sub-a2 owner.a@example.com "$SCOPE" test-refresh-token-a3 > /dev/null
 cands $OA $A "$ITEMS" sub-a2 > /dev/null
-has "the owner links a different profile" "$(link $OA "$(cid $A 503)")" '"not_posted": 2'
+# a claim for the old profile whose worker stopped before its final check (CodeAnt on #267): no claim can take it again
+# once another profile is linked, so the link ends it with the other replies for the old profile, its attempt given back
+q "insert into public.reviews (business_id, provider, external_id, rating, body, status, reply, decided_at, google_location_id, post_attempts, post_claimed_at)
+   values ('$A', 'google', 'ga7', 5, 'Kind words', 'posting', 'Thanks so much', now(), '500', 1, now() - interval '1 minute')" > /dev/null
+has "the owner links a different profile" "$(link $OA "$(cid $A 503)")" '"not_posted": 3'
+check "a reply claimed for the old profile, not yet past its final check, is not posted to the new one: failed, its attempt given back" \
+  "$(q "select status || ':' || post_error || ':' || post_attempts || ':' || (post_claimed_at is null) from public.reviews where external_id = 'ga7'")" "failed:other_profile:0:true"
 # the page tells a reply for another profile (it won't post) from one waiting for Google (CodeAnt P2 on #271)
 check "the list says which reviews came from another profile than the one linked and connected now" \
   "$(as $OA "select string_agg((e ->> 'origin_other_profile') || ':' || (e ->> 'origin_linked'), ',') from jsonb_array_elements(public.zella_reviews_list('$A') -> 'reviews') e where e ->> 'id' = '$GA4'")" "true:false"
@@ -807,7 +843,14 @@ check "location 500 is free again for its real owner" "$(q "select count(*) from
 has "a business owner can't use the team's unlink" "$(as $OA "select public.zella_admin_google_profile_unlink('$B', 'Ownership dispute')::text")" "NOT_ALLOWED"
 has "a read-only admin can't" "$(as $PR "select public.zella_admin_google_profile_unlink('$B', 'Ownership dispute')::text")" "NOT_ALLOWED"
 has "a reason is required" "$(as $PA "select public.zella_admin_google_profile_unlink('$B', ' ')::text")" "REASON_REQUIRED"
+# a reply claimed for posting when the team unlinks (CodeAnt on #267): no claim can take it again, so it goes back to
+# approved with its attempt given back and waits, as on disconnect
+q "insert into public.reviews (business_id, provider, external_id, rating, body, status, reply, decided_at, google_location_id) values
+   ('$B', 'google', 'gb7', 5, 'Superb', 'approved', 'Thank you, B', now(), '600')" > /dev/null
+live true; check "B's reply is claimed for posting" "$(cp | tr ',' '\n' | grep -c '^gb7$')" "1"; live false
 has "the team unlinks B's profile" "$(as $PA "select public.zella_admin_google_profile_unlink('$B', 'Ownership dispute')::text")" '"unlinked": true'
+check "the team's unlink gives back a claim not yet past its final check: approved, its attempt returned" \
+  "$(q "select status || ':' || post_attempts || ':' || (post_claimed_at is null) from public.reviews where external_id = 'gb7'")" "approved:0:true"
 check "B's link is unverified and the unlink audited with the reason" \
   "$(q "select s.verification || ':' || (select new_data ->> 'reason' from public.audit_logs where action = 'google_profile.admin_unlinked' and business_id = '$B') from public.review_sources s where business_id = '$B'")" \
   "unverified:Ownership dispute"
@@ -820,7 +863,24 @@ check "the owner may connect" "$(as $OA "select public.zella_google_profile_stat
 check "no token or Vault name in the status" "$(as $OA "select (public.zella_google_profile_status('$A')::text ~ '(test-refresh|google_profile_)')::text")" "false"
 has "staff can't read it" "$(as $SA "select public.zella_google_profile_status('$A')::text")" "NOT_ALLOWED"
 has "the owner of B can't read A's" "$(as $OB "select public.zella_google_profile_status('$A')::text")" "NOT_ALLOWED"
+# a reply claimed for posting when Google stops listing the profile (CodeAnt on #267): no claim can take it again once
+# the link is gone, so it goes back to approved with its attempt given back and waits, as on disconnect
+q "insert into public.reviews (business_id, provider, external_id, rating, body, status, reply, decided_at, google_location_id) values
+   ('$A', 'google', 'gp1', 5, 'Wonderful', 'approved', 'Thanks, friend', now(), '503')" > /dev/null
+live true; check "A's reply is claimed for posting" "$(cp | tr ',' '\n' | grep -c '^gp1$')" "1"; live false
 has "refused reasons that unlink: a profile Google no longer lists" "$(svc "select public.zella_google_profile_refused('$A', 'profile_missing', '$(q "select sign_in_id from public.google_profile_connections where business_id = '$A'")')")" "unlinked"
+check "the unlink gives back a claim not yet past its final check: approved, its attempt returned" \
+  "$(q "select status || ':' || post_attempts || ':' || (post_claimed_at is null) from public.reviews where external_id = 'gp1'")" "approved:0:true"
+# and the daily job ends any claim that no worker can take again (a link stopped after 5 failed fetches, or one lost
+# some other way): back to approved, its attempt given back, never left in posting. One past its final check is left
+# to the claim's own 15 minute rule (it may be at Google)
+q "insert into public.reviews (business_id, provider, external_id, rating, body, status, reply, decided_at, google_location_id, post_attempts, post_claimed_at, post_sending_at) values
+   ('$A', 'google', 'gp2', 4, 'Good', 'posting', 'Thanks', now(), '503', 2, now() - interval '20 minutes', null),
+   ('$A', 'google', 'gp3', 4, 'Fine', 'posting', 'Thanks', now(), '503', 1, now() - interval '20 minutes', now() - interval '19 minutes')" > /dev/null
+exp > /dev/null
+check "the daily job gives back a lost claim that was not past its final check, and leaves one that was" \
+  "$(q "select string_agg(external_id || ':' || status || ':' || post_attempts, ',' order by external_id) from public.reviews where external_id in ('gp2', 'gp3')")" "gp2:approved:1,gp3:posting:1"
+q "delete from public.reviews where external_id in ('gp2', 'gp3')" > /dev/null
 # an approved reply of unknown origin (no location, from before the sign-in) is waiting too when no profile is usable:
 # null against no usable profile must still count (CodeAnt nitpick on #267)
 W0=$(as $OA "select public.zella_google_profile_status('$A') ->> 'waiting'")
@@ -859,6 +919,18 @@ check "and it is in the daily group" "$(q "select (public.zella_run_schedule_gro
 live true; out=$(rollback $DB); has "the rollback refuses while reviews_live is on" "$out" "REVIEWS_LIVE"
 check "and changes nothing" "$(q "select count(*) from pg_proc where proname = 'zella_google_profile_link'")" "1"
 live false
+# reviews_live turned on while the rollback runs (CodeAnt on #267): the rollback locks the switch's row before it reads
+# it, so a switch being turned on finishes first and the rollback then refuses. Here the switch is held on, not yet
+# committed, in a second session until the rollback is seen waiting for its row, then committed
+hold_start "update public.platform_settings set value = 'true'::jsonb where key = 'reviews_live'"
+RAPP="zgprof_rb_live_$R"; OUTF=$(tmpf)
+PGAPPNAME=$RAPP rollback $DB > "$OUTF" 2>&1 &
+BGR=$!
+blocked_or_done $RAPP $BGR && W=1 || W=0
+hold_end commit; wait $BGR
+check "the rollback waits for reviews_live being turned on, then refuses" "$W:$(grep -c REVIEWS_LIVE "$OUTF")" "1:1"
+check "and changes nothing" "$(q "select count(*) from pg_proc where proname = 'zella_google_profile_link'")" "1"
+live false
 # the archived originals are run only when they are exactly the version each current function was made from (rollback
 # hardening): a changed archive text, an archive row of another original, or a missing one is refused, nothing changed
 A_SIG="public.zella_review_claim_fetch(integer)"; FMD5() { q "select md5(pg_get_functiondef('$A_SIG'::regprocedure))"; }
@@ -893,7 +965,7 @@ check "the new functions are gone" "$(q "select count(*) from pg_proc where pron
 check "the sign-in states are calendar only again" \
   "$(q "select pg_get_constraintdef(oid) from pg_constraint where conname = 'oauth_states_provider_check'")" "CHECK ((provider = ANY (ARRAY['google'::text, 'outlook'::text])))"
 check "connections, links and review locations are kept (the feature was used)" \
-  "$(q "select (select count(*) from public.google_profile_connections) || ':' || (select count(*) from public.reviews where google_location_id is not null)")" "2:5"
+  "$(q "select (select count(*) from public.google_profile_connections) || ':' || (select count(*) from public.reviews where google_location_id is not null)")" "2:8"
 check "the free-text save is back for owners and admins, as before" "$(q "select has_function_privilege('authenticated', 'public.zella_review_source_save(uuid,text,text,boolean)', 'execute')::text")" "true"
 out=$(apply $DB); [ -z "$(echo "$out" | grep ERROR)" ] && ok "applies again after the rollback" || bad "reapply: $(echo "$out" | grep -m1 ERROR)"
 check "and the kept connections are used again" "$(q "select string_agg(status, ',' order by status) from public.google_profile_connections")" "connected,connected"
@@ -906,6 +978,47 @@ check "production's fingerprint exactly, when nobody connected" "$(fp $FRESH)" "
 # safe to run twice even after it dropped the tables (CodeAnt nitpick on #267)
 out=$(rollback $FRESH) && ok "rolls back again on the fresh copy, its tables already gone" || bad "second fresh rollback: $out"
 check "still production's fingerprint" "$(fp $FRESH)" "$PROD_FP"
+# a sign-in that saves its connection while an unused rollback runs (CodeAnt on #267): the rollback locks the connections
+# table before it decides "nobody connected", so the sign-in either finishes first (and the rollback keeps the table, the
+# row and its Vault secret) or waits and fails with the dropped table (its Vault secret undone with it). Never a dropped
+# connection with its Vault token left behind. Here the save is held open in a second session until the rollback is seen
+# waiting, then committed
+out=$(apply $FRESH); [ -z "$(echo "$out" | grep ERROR)" ] && ok "applies again on the fresh copy" || bad "fresh reapply: $out"
+OF=f1000000-0000-4000-8000-000000000001
+q "insert into auth.users (id, email, email_confirmed_at) values ('$OF', 'fresh.owner@example.com', now())" > /dev/null
+F1=$(q "insert into public.businesses (name, industry_id) select 'Shop F', id from public.industries limit 1 returning id" | head -1)
+q "insert into public.business_members (business_id, user_id, role, status) values ('$F1', '$OF', 'owner', 'active')" > /dev/null
+HF=$(signin $OF $F1)
+hold_start "do \$\$ begin perform public.zella_google_profile_connection_save('$OF', '$F1', 'sub-f', 'owner.f@example.com', '$SCOPE', 'test-refresh-token-f1', '$HF'); end \$\$"
+RAPP="zgprof_rb_vault_$R"; OUTF=$(tmpf)
+PGAPPNAME=$RAPP rollback $FRESH > "$OUTF" 2>&1 &
+BGR=$!
+blocked_or_done $RAPP $BGR && W=1 || W=0
+hold_end commit; wait $BGR
+check "the rollback waits for a sign-in saving its connection" "$W" "1"
+FT=$(q "select coalesce(to_regclass('public.google_profile_connections')::text, 'none')")
+FV=$(q "select count(*) from vault.secrets where name = 'google_profile_$F1'")
+FC=0; [ "$FT" = none ] || FC=$(q "select count(*) from public.google_profile_connections where business_id = '$F1' and vault_secret_name = 'google_profile_$F1'")
+check "and keeps it: the table, the connection and its Vault token, none left behind" "$FT:$FC:$FV" "google_profile_connections:1:1"
+# the same with a writer that does not read the sign-in states first (connection_save does, and the rollback's change to
+# their provider check waits for that read): only the rollback's own lock on the connections table fences it. F1's test
+# connection is removed and the file applied again, so nobody is connected
+q "delete from public.google_profile_connections where business_id = '$F1'; delete from vault.secrets where name = 'google_profile_$F1'" > /dev/null
+out=$(apply $FRESH); [ -z "$(echo "$out" | grep ERROR)" ] && ok "applies again, nobody connected" || bad "fresh reapply 2: $out"
+F2=$(q "insert into public.businesses (name, industry_id) select 'Shop F2', id from public.industries limit 1 returning id" | head -1)
+hold_start "do \$\$ begin perform vault.create_secret('test-refresh-token-f2', 'google_profile_$F2', 'test');
+  insert into public.google_profile_connections (business_id, google_subject_hash, google_email, vault_secret_name, scopes, status, connected_by)
+  values ('$F2', encode(sha256(convert_to('sub-f2', 'UTF8')), 'hex'), 'owner.f2@example.com', 'google_profile_$F2', '$SCOPE', 'connected', '$OF'); end \$\$"
+RAPP="zgprof_rb_vault2_$R"; OUTF=$(tmpf)
+PGAPPNAME=$RAPP rollback $FRESH > "$OUTF" 2>&1 &
+BGR=$!
+blocked_or_done $RAPP $BGR && W=1 || W=0
+hold_end commit; wait $BGR
+FT=$(q "select coalesce(to_regclass('public.google_profile_connections')::text, 'none')")
+FV=$(q "select count(*) from vault.secrets where name = 'google_profile_$F2'")
+FC=0; [ "$FT" = none ] || FC=$(q "select count(*) from public.google_profile_connections where business_id = '$F2' and vault_secret_name = 'google_profile_$F2'")
+check "the rollback locks the connections table before it decides nobody connected: a connection saved meanwhile is kept with its Vault token" \
+  "$W:$FT:$FC:$FV" "1:google_profile_connections:1:1"
 
 # the mailbox version of the sign-in state function (sql/zella_business_email_mailbox.sql, built, not applied: its own
 # prerequisites don't apply on production's copy, so its one edit is made here exactly as that file makes it, and the

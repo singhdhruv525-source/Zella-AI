@@ -482,6 +482,12 @@ begin
   exception when unique_violation then
     raise exception 'LOCATION_LINKED_ELSEWHERE';
   end;
+  -- a post claimed for another profile but not yet past its final check can never be claimed again: it ends with the
+  -- replies approved for that profile, its attempt given back (CodeAnt on #267); one past the check keeps its claim
+  update public.reviews set status = 'approved', post_attempts = greatest(post_attempts - 1, 0), post_claimed_at = null, updated_at = now()
+   where business_id = c.business_id and provider = 'google' and status = 'posting' and google_location_id is not null
+     and google_location_id <> c.location_id
+     and (post_sending_at is null or post_claimed_at is null or post_sending_at < post_claimed_at);
   -- replies approved for another profile never go to this one (D-90.3)
   update public.reviews set status = 'failed', post_error = 'other_profile', updated_at = now()
    where business_id = c.business_id and provider = 'google' and status = 'approved' and google_location_id is not null
@@ -862,6 +868,11 @@ begin
          waiting_since = coalesce(waiting_since, now()), updated_at = now()
    where business_id = p_business_id and verification = 'google_sign_in';
   if not found then return 'not_linked'; end if;
+  -- a post claimed but not yet past its final check can't be claimed again once the link is gone: it goes back to wait,
+  -- its attempt given back, as on disconnect; one past the check keeps its claim (ARC-4; CodeAnt on #267)
+  update public.reviews set status = 'approved', post_attempts = greatest(post_attempts - 1, 0), post_claimed_at = null, updated_at = now()
+   where business_id = p_business_id and provider = 'google' and status = 'posting'
+     and (post_sending_at is null or post_claimed_at is null or post_sending_at < post_claimed_at);
   insert into public.audit_logs (business_id, action, entity_type, entity_id, new_data)
   values (p_business_id, 'google_profile.unlinked', 'google_profile_connection', v_conn.id, jsonb_build_object('reason', p_reason));
   begin
@@ -880,6 +891,13 @@ begin
                from (select public.zella_setting('google_reply_wait_days', '7'::jsonb) as v) x);
   v_days := coalesce(v_days, 7);
   create temporary table if not exists zella_gp_marked (business_id uuid, kind text) on commit drop;
+  -- a post claim no worker can take again (its link gone, stopped or another profile's, and the claim's 15 minutes over)
+  -- that never passed its final check goes back to wait, its attempt given back, never left in posting; one past the
+  -- check is the claim's own 15 minute rule's (it may be at Google) (CodeAnt on #267)
+  update public.reviews r set status = 'approved', post_attempts = greatest(r.post_attempts - 1, 0), post_claimed_at = null, updated_at = now()
+   where r.provider = 'google' and r.status = 'posting' and r.post_claimed_at < now() - interval '15 minutes'
+     and (r.post_sending_at is null or r.post_sending_at < r.post_claimed_at)
+     and (r.google_location_id is null or r.google_location_id is distinct from public.zella_google_profile_usable(r.business_id));
   -- another profile is linked and usable: the reply was for the old one
   with m as (
     update public.reviews r set status = 'failed', post_error = 'other_profile', updated_at = now()
@@ -894,8 +912,10 @@ begin
   with m as (
     update public.reviews r set status = 'failed', post_error = 'google_disconnected', updated_at = now()
      where r.provider = 'google' and r.status = 'approved'
+       -- the wait runs from the later of the disconnect and the approval: a reply approved long after the disconnect
+       -- waits its own days, never the older timer (CodeAnt on #267)
        and ((public.zella_google_profile_usable(r.business_id) is null
-             and coalesce((select s.waiting_since from public.review_sources s where s.business_id = r.business_id), r.decided_at, r.updated_at)
+             and coalesce(greatest((select s.waiting_since from public.review_sources s where s.business_id = r.business_id), r.decided_at), r.updated_at)
                  <= now() - make_interval(days => v_days))
          or (r.google_location_id is null and coalesce(r.decided_at, r.updated_at) <= now() - make_interval(days => v_days)))
     returning r.business_id)
@@ -948,6 +968,11 @@ begin
    where business_id = p_business_id and verification = 'google_sign_in'
   returning location_id into v_loc;
   if v_loc is null then return jsonb_build_object('unlinked', false); end if;
+  -- a post claimed but not yet past its final check goes back to wait, its attempt given back, as on disconnect (CodeAnt
+  -- on #267)
+  update public.reviews set status = 'approved', post_attempts = greatest(post_attempts - 1, 0), post_claimed_at = null, updated_at = now()
+   where business_id = p_business_id and provider = 'google' and status = 'posting'
+     and (post_sending_at is null or post_claimed_at is null or post_sending_at < post_claimed_at);
   insert into public.audit_logs (business_id, user_id, action, entity_type, old_data, new_data)
   values (p_business_id, auth.uid(), 'google_profile.admin_unlinked', 'review_source', jsonb_build_object('location_id', v_loc),
           jsonb_build_object('reason', v_reason));
@@ -1249,20 +1274,24 @@ end $$;
 
 -- ---------------------------------------------------------------- 7. old typed-in links: unverified and inert, owners told once
 do $$
-declare s record;
+declare s record; v_told boolean;
 begin
   for s in select x.business_id, x.location_id from public.review_sources x
             where x.verification = 'unverified' and x.connection_id is null
               and not exists (select 1 from public.google_profile_connections c where c.business_id = x.business_id)
-              and not exists (select 1 from public.audit_logs a where a.business_id = x.business_id and a.action = 'google_profile.legacy_unverified') loop
+              and not exists (select 1 from public.audit_logs a where a.business_id = x.business_id and a.action = 'google_profile.legacy_unverified'
+                                and a.new_data ->> 'owner_told' is distinct from 'false') loop
     update public.review_sources set waiting_since = coalesce(waiting_since, now()), claimed_at = null where business_id = s.business_id;
-    insert into public.audit_logs (business_id, action, entity_type, new_data)
-    values (s.business_id, 'google_profile.legacy_unverified', 'review_source', jsonb_build_object('location_id', s.location_id));
+    -- the audit row says whether the owners were told: one whose alert failed is told again by a re-run of this file,
+    -- never lost behind its audit row (CodeAnt on #267)
+    v_told := true;
     begin
       perform public.zella_notify_owners(s.business_id, 'google_profile_unverified', 'Confirm your Google profile',
         'Zella Voice now links a Google profile only after its owner signs in to Google. Open Reviews and connect Google to keep receiving reviews.',
         'warning', 'reviews');
-    exception when others then null; end;
+    exception when others then v_told := false; end;
+    insert into public.audit_logs (business_id, action, entity_type, new_data)
+    values (s.business_id, 'google_profile.legacy_unverified', 'review_source', jsonb_build_object('location_id', s.location_id, 'owner_told', v_told));
   end loop;
 end $$;
 
