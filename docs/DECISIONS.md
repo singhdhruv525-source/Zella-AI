@@ -4,7 +4,7 @@ The single source for every owner decision (D-1 onward). Each decision is record
 builds it (`docs/ARCHITECTURE.md` decisions table and §23, `docs/MEMORY.md`, `docs/PRODUCT.md` where behavior
 changes), and as a row here. A decision whose pull request is closed unmerged is not lost: it stays in this log.
 
-Last checked: 7 Dec 2026 for D-235 to D-258, 6 Dec 2026 for D-219 to D-234, and 5 Dec 2026 for D-1 to D-218, against main, every remote branch and the owner's own messages. D-259 to D-263 were recorded on 8 Dec 2026, the day the owner decided them, and have not had that check yet. Main writes one-digit
+Last checked: 7 Dec 2026 for D-235 to D-258, 6 Dec 2026 for D-219 to D-234, and 5 Dec 2026 for D-1 to D-218, against main, every remote branch and the owner's own messages. D-259 to D-263 and D-265 to D-267 were recorded on 8 Dec 2026, the day the owner decided them, and have not had that check yet; D-264 is recorded on #692. Main writes one-digit
 numbers as D-01 to D-09; they are the same decisions as D-1 to D-9 here.
 
 **How to add one:** take the next free number (check this file and every open branch first), add a row and a
@@ -282,6 +282,9 @@ Not found (no record anywhere).
 | [D-261](#d-261) | 8 Dec 2026 | Decided | Merges made before #728 get the same opt-out carry, through a one-time backfill applied only with the owner's approval | [#728](https://github.com/singhdhruv525-source/Zella-AI/pull/728) (open), `sql/zella_merge_opt_out_backfill.sql` (built, not applied) |
 | [D-262](#d-262) | 8 Dec 2026 | Decided (not started; after the open pull requests close) | Screen work: the admin dashboard settings reviewed first, then the whole build team reviews and redesigns the CRM and dashboard screens | screen work in HANDOFF's build list, mock-ups first (D-227) |
 | [D-263](#d-263) | 8 Dec 2026 | Decided (not built; grace mapping to confirm) | The owner's answers on the admin dashboard settings review: two-owner deletion switch, two-person legal publishing, prices only through the owner's price list, two menus stay, grace only on request, sender identity | admin settings rebuild, after the mock-ups are approved (D-262) |
+| [D-265](#d-265) | 8 Dec 2026 | Decided (being built) | Start building the lock sweep now, before the open pull requests close | branch `claude/lock-sweep` (started by the coordinator 8 Dec 2026; no pull request yet when this was written) |
+| [D-266](#d-266) | 8 Dec 2026 | Decided (done: a plan only, nothing touched production) | One dedicated deploy agent plans the deploy of every pending file | the deploy plan of 8 Dec 2026 (cards P17, 0, 01 to 13, D1 to D6); not in the repository yet |
+| [D-267](#d-267) | 8 Dec 2026 | Decided (built on an open pull request, not live) | Google reviews: only the 200 most recent are imported at first connection; new ones are picked up every hour | [#270](https://github.com/singhdhruv525-source/Zella-AI/pull/270) (open) |
 
 ## Each decision
 
@@ -651,7 +654,7 @@ No document on main or on any remote branch uses D-55. It may have been skipped 
 
 ### D-92
 
-**Export download link.** One-click link with no extra sign-in, opening a Zella Voice page with one "Download your export" button (so mail scanners can't download it); valid 7 days, one business and one export, stored only as a hash; removed from the stored copy of the email; each download audited. _(4 Dec 2026; Decided (extended by D-176, D-177); rules: SEC-16, SEC-20; [#259](https://github.com/singhdhruv525-source/Zella-AI/pull/259) (open))_ Owner's words: "No extra signin" (4 Dec 2026).
+**Export download link.** One-click link with no extra sign-in, opening a Zella Voice page with one "Download your export" button (so mail scanners can't download it); valid 7 days, one business and one export, stored only as a hash; removed from the stored copy of the email; each download audited. _(4 Dec 2026; Decided (extended by D-176, D-177); rules: SEC-16, SEC-20; [#259](https://github.com/singhdhruv525-source/Zella-AI/pull/259) (open))_ Owner's words: "No extra signin" (4 Dec 2026). **8 Dec 2026:** D-264 (recorded on #692) sets a business export's download link to 24 hours from when it is made, while the export itself is kept 7 days. Whether that also shortens this emailed one-click link (and the same link in D-176 and D-177) from 7 days is for the owner to confirm (#692 asks it); until then this entry's 7 days is unchanged.
 
 ### D-93
 
@@ -1211,7 +1214,7 @@ This number was never given to a decision. _(Not used; none)_
 
 ### D-232
 
-**Late details for an erased customer are thrown away.** Late details for a customer who has already been erased (from late writers such as a provider report arriving after the erasure) are thrown away automatically; nothing about that customer comes back. The owner chose this. Refines D-139. _(6 Dec 2026; Decided; rules: PRV-5, NN-11; [#690](https://github.com/singhdhruv525-source/Zella-AI/pull/690) (open), [#696](https://github.com/singhdhruv525-source/Zella-AI/pull/696) (open))_
+**Late details for an erased customer are thrown away.** Late details for a customer who has already been erased (from late writers such as a provider report arriving after the erasure) are thrown away automatically; nothing about that customer comes back. The owner chose this. Refines D-139. _(6 Dec 2026; Decided; rules: PRV-5, NN-11; [#690](https://github.com/singhdhruv525-source/Zella-AI/pull/690) (open), [#696](https://github.com/singhdhruv525-source/Zella-AI/pull/696) (open))_ **Coordinator call under D-232 (8 Dec 2026, not an owner decision):** every late writer to an erased customer refuses or ignores the write: a workflow run's finish (`zella_finish_execution`), the relationship, recurring and charge writers, the Meta outbox and conversation messages. Being built in the erasure pull requests (#686, #690, #692, #696, #698, #700; all open, none applied).
 
 ### D-233
 
@@ -1359,6 +1362,18 @@ _(6 Dec 2026; Decided; rules: UX-9, UX-10, BRD-2; [#726](https://github.com/sing
 
 Not decided: whether the admin team page moves into Settings (the owner skipped that question). Still pending: the owner's approval of the admin mock-ups. _(8 Dec 2026; Decided; rules: D-227, D-262, `NN-4`, `NN-8`; not built)_
 
+### D-265
+
+**Start building the lock sweep now.** The owner, on 8 Dec 2026: "start building" the lock sweep. The lock sweep adds the `zella_schema_change` lock to every pending file whose apply or rollback the release rehearsal flags (HANDOFF build list 1; 112 of the 157 pending files on 8 Dec 2026, by the deploy plan's count). It starts now instead of after the open pull requests close, so this one item no longer waits for the "close the open pull requests first" order of the 8 Dec build list (HANDOFF). The coordinator started the branch `claude/lock-sweep`. Changing a pending file this way is allowed because none of them is applied (`DB-7` covers applied files only); each still goes through the whole team and is applied only on its own deploy card (`NN-4`). Being built; not applied. _(8 Dec 2026; Decided (being built); rules: DB-3, DB-7, REL-5, NN-4; branch `claude/lock-sweep`)_
+
+### D-266
+
+**One dedicated deploy agent plans the deploy.** The owner, on 8 Dec 2026, asked for one dedicated deploy agent to plan the deploy of every merged, unapplied file. Done the same day, on the isolated Postgres 16 only; nothing touched production. Its result: 157 pending files, 16 READY (13 cards), 9 needing the owner's decision (cards D1 to D6) and 132 BLOCKED (112 of them by the lock sweep, D-265), with two checks before any card: the Postgres 17 check on an isolated copy (card P17, not run: no Postgres 17 in that session) and a read-only look at production (card 0). Every card needs the owner's approval of that exact step (`NN-4`, `DEC-1`); no card turns a live switch on. The plan is held by the coordinator and is not in the repository yet. The problems it found are in `docs/admin/handoff/FOLLOWUPS.md` ("Deploy plan, 8 Dec 2026"). Extends the 7 Dec instruction to have one deploy agent (`docs/MEMORY.md` §1). _(8 Dec 2026; Decided (done, a plan only); rules: NN-4, DEC-1, DB-14; no pull request)_
+
+### D-267
+
+**Google reviews: the 200 most recent at first connection, then new ones every hour.** The owner, on 8 Dec 2026 (relayed by the coordinator): when a business first connects its Google profile, Zella Voice imports only the 200 most recent reviews, and older ones are never imported. After that, new reviews are picked up every hour. Built in #270 (open, not merged, not live): each fetch starts from the newest reviews and stops at ones already read, with at most 4 pages of 50 (`n8n/src/review-fetch-read.js`, `MAX_PAGES = 4`; `pageSize=50`, newest first, in `n8n/src/review-fetch-plan.js`). The hourly schedule itself is not confirmed in #270's files. Adds to D-87 and D-90. Reviews stay off (`reviews_live`). _(8 Dec 2026; Decided; rules: ARC-8, NN-3; [#270](https://github.com/singhdhruv525-source/Zella-AI/pull/270) (open))_
+
 ## Needs a number or conflicts
 
 These are for the main session to settle. Nothing here was given a number by this log.
@@ -1368,6 +1383,19 @@ These are for the main session to settle. Nothing here was given a number by thi
 - D-37 and D-55: not used in any document on main or any remote branch (checked 5 Dec 2026). Either skipped or
   lost; mark them "not used" or recover them.
 - D-130: never used (confirmed by the main session).
+
+**Coordinator calls under existing decisions (8 Dec 2026; not owner decisions)**
+
+Each is the coordinator's reading of an owner decision already made, recorded so nobody mistakes it for a new one.
+
+- Under D-232: every late writer to an erased customer refuses or ignores the write (workflow finish, the relationship,
+  recurring and charge writers, the Meta outbox, conversation messages). Being built in #686 to #700 (the erasure pull
+  requests), none applied. Also noted on D-232.
+- Under D-264 (recorded on #692): "deleted at once" means first in line on the export file purge worker's next run, not
+  an immediate wake of the worker from the database. Waking the worker from the erasure itself would be an owner
+  decision.
+- Under D-264: the 24 hours is the download link's life from when it is made, not the export's; the export is still
+  kept 7 days, and fresh links can be asked for while it exists.
 
 **Conflicts or open overlaps between decisions**
 
