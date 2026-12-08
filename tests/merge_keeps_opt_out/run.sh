@@ -45,6 +45,8 @@ zclaim_more() { # name...: claimed on this run's claim session, and absent
     o=$(zclaim_oid "$n") || { echo "REFUSED: could not check whether database $n exists; nothing was dropped or made"; exit 1; }
     [ -z "$o" ] || { echo "REFUSED: database $n already exists; this run uses only databases it makes (use another ZTEST_DB)"; exit 1; }
     CLAIMED[$n]=1
+    # listed with the run's claimed names, so main's tests/lib/build_live.sh (#740) builds it only under this live claim
+    export ZELLA_NAME_CLAIMED="$ZELLA_NAME_CLAIMED $n"
   done; }
 dboid() { "${P[@]}" -d postgres -c "select oid from pg_database where datname = '$1'"; }
 . "$REPO/tests/lib/messaging_safety_base.sh"
@@ -169,13 +171,17 @@ after=$(fp "$DB")
 # the customer-structure lock (backend review on #728): every function that writes more than one customer row in one
 # transaction takes the business's merge lock in shared mode before its first customer write, and
 # zella_resolve_duplicate takes it exclusive before it locks its review row
+# a definition's code only (CodeAnt on #728): /* ... */ and -- comments are blanked before any text search below, so a
+# comment that names a call or a lock never stands in for it
+nc() { printf '%s' "regexp_replace(regexp_replace($1, '/[*].*?[*]/', ' ', 'g'), '--[^' || chr(10) || ']*', ' ', 'g')"; }
 writers="'public.zella_record_email_event(text,jsonb,text)', 'public.zella_move_open_work(uuid,uuid,uuid)', 'public.zella_offboard_member(uuid,uuid,uuid)', 'public.zella_recover_orphaned_work()', 'public.zella_rebalance_assignments()', 'public.zella_queue_lead_reactivation(integer)'"
 lockpos="position('pg_advisory_xact_lock_shared(pg_catalog.hashtextextended(''zella_merge|''' in d)"
 # the first write of any kind, on any table (an insert, update or delete, or a performed function call)
 firstwrite="regexp_instr(d, '(update|insert[[:space:]]+into|delete[[:space:]]+from)[[:space:]]+public[.]|perform[[:space:]]+public[.]', 1, 1, 0, 'i')"
-missing=$(q "$DB" "select coalesce(string_agg(p, ', ' order by p), '') from unnest(array[$writers]) p, lateral (select pg_get_functiondef(p::regprocedure) d) x where not ($lockpos between 1 and $firstwrite) or position('public.zella_customer_merged_away(' in d) = 0")
-ed=$(q "$DB" "select $lockpos between 1 and least(position('zella_approval_ok(' in d), $firstwrite) from (select pg_get_functiondef('public.zella_erase_customer(uuid,uuid)'::regprocedure) d) x")
-rd=$(q "$DB" "select position('pg_advisory_xact_lock(pg_catalog.hashtextextended(''zella_merge|''' in d) between 1 and position('from public.duplicate_reviews where id = p_review_id for update' in d) from (select pg_get_functiondef('public.zella_resolve_duplicate(uuid,text)'::regprocedure) d) x")
+missingq="select coalesce(string_agg(p, ', ' order by p), '') from unnest(array[$writers]) p, lateral (select $(nc "pg_get_functiondef(p::regprocedure)") d) x where not ($lockpos between 1 and $firstwrite) or position('public.zella_customer_merged_away(' in d) = 0"
+missing=$(q "$DB" "$missingq")
+ed=$(q "$DB" "select $lockpos between 1 and least(position('zella_approval_ok(' in d), $firstwrite) from (select $(nc "pg_get_functiondef('public.zella_erase_customer(uuid,uuid)'::regprocedure)") d) x")
+rd=$(q "$DB" "select position('pg_advisory_xact_lock(pg_catalog.hashtextextended(''zella_merge|''' in d) between 1 and position('from public.duplicate_reviews where id = p_review_id for update' in d) from (select $(nc "pg_get_functiondef('public.zella_resolve_duplicate(uuid,text)'::regprocedure)") d) x")
 # and in every function that takes the business lock, shared or exclusive, it comes before the first row lock (FOR
 # UPDATE, NO KEY UPDATE, SHARE or KEY SHARE), so none holds a customer while it waits for the lock (CodeAnt P1 on #728)
 locked="$writers, 'public.zella_merge_customers(uuid,uuid,uuid)', 'public.zella_resolve_duplicate(uuid,text)', 'public.zella_erase_customer(uuid,uuid)'"
@@ -183,13 +189,13 @@ locked="$writers, 'public.zella_merge_customers(uuid,uuid,uuid)', 'public.zella_
 # lock, shared, comes before it finds the customer (zella_match_customer, a phone or email lookup) and before any row
 # lock, customer lock or write, so it waits for a merge in progress holding nothing
 idw="'public.zella_record_consent(uuid,text,text,text,uuid,text,text,text,text,jsonb)', 'public.zella_handle_inbound_sms_keyword(uuid,text,text)', 'public.zella_receive_inbound_email(text,jsonb)', 'public.zella_set_contact_preferences(uuid,uuid,text,boolean,boolean,boolean)'"
-idfirst=$(q "$DB" "select coalesce(string_agg(p, ', ' order by p), '') from unnest(array[$idw]) p, lateral (select pg_get_functiondef(p::regprocedure) d) x,
+idfirst=$(q "$DB" "select coalesce(string_agg(p, ', ' order by p), '') from unnest(array[$idw]) p, lateral (select $(nc "pg_get_functiondef(p::regprocedure)") d) x,
   lateral (select position('pg_advisory_xact_lock_shared(pg_catalog.hashtextextended(''zella_merge|''' in d) lk,
                   regexp_instr(d, 'zella_match_customer\\(|zella_digits\\(phone\\) = v_digits|lower\\((c\\.)?email\\) = |zella_customer_lock_final\\(|insert[[:space:]]+into[[:space:]]+public[.]|update[[:space:]]+public[.]|[[:<:]]for[[:space:]]+(update|no[[:space:]]+key[[:space:]]+update|share|key[[:space:]]+share)[[:>:]]', 1, 1, 0, 'i') fw) y
   where y.lk = 0 or (y.fw > 0 and y.fw < y.lk)")
 [ -z "$idfirst" ] && ok "every consent write that finds its customer by phone or email takes the customer-structure lock (shared) before it finds the customer and before any lock or write" \
   || bad "the customer-structure lock comes after a customer lookup, lock or write in: $idfirst"
-rowfirst=$(q "$DB" "select coalesce(string_agg(p, ', ' order by p), '') from unnest(array[$locked]) p, lateral (select pg_get_functiondef(p::regprocedure) d) x,
+rowfirst=$(q "$DB" "select coalesce(string_agg(p, ', ' order by p), '') from unnest(array[$locked]) p, lateral (select $(nc "pg_get_functiondef(p::regprocedure)") d) x,
   lateral (select regexp_instr(d, 'pg_advisory_xact_lock(_shared)?\\(pg_catalog\\.hashtextextended\\(''zella_merge\\|', 1, 1, 0, 'i') lk,
                   regexp_instr(d, '[[:<:]]for[[:space:]]+(update|no[[:space:]]+key[[:space:]]+update|share|key[[:space:]]+share)[[:>:]]', 1, 1, 0, 'i') rl) y
   where y.lk = 0 or (y.rl > 0 and y.rl < y.lk)")
@@ -197,6 +203,20 @@ rowfirst=$(q "$DB" "select coalesce(string_agg(p, ', ' order by p), '') from unn
 [ -z "$missing" ] && [ "$rd" = t ] && [ "$ed" = t ] \
   && ok "every multi-row customer writer takes the customer-structure lock shared before its first write of any kind and skips merged-away records (zella_customer_merged_away); an erase takes it shared before its first write; resolving a duplicate takes it exclusive before its review row" \
   || bad "customer-structure lock missing in: [$missing] resolve_duplicate: $rd erase: $ed"
+# the check reads code, not comments (CodeAnt on #728): zella_move_open_work with its merged-away filter and its
+# customer-structure lock renamed away, both named only in comments at the top, must be reported (rolled back: the
+# result comes out in the error that ends the block)
+mut=$("${P[@]}" -d "$DB" -c "do \$m\$ declare r text; begin
+  execute replace(replace(replace(pg_get_functiondef('public.zella_move_open_work(uuid,uuid,uuid)'::regprocedure),
+    'public.zella_customer_merged_away(', 'public.zella_customer_merged_gone('),
+    \$o\$pg_advisory_xact_lock_shared(pg_catalog.hashtextextended('zella_merge|'\$o\$, \$o\$pg_advisory_xact_lock_shared(pg_catalog.hashtextextended('zella_gone|'\$o\$),
+    'AS \$function\$', 'AS \$function\$' || chr(10) || \$o\$-- public.zella_customer_merged_away( after pg_advisory_xact_lock_shared(pg_catalog.hashtextextended('zella_merge|'\$o\$
+      || chr(10) || '/* public.zella_customer_merged_away( */');
+  execute \$q\$ $missingq \$q\$ into r;
+  raise exception 'RESULT:%', r; end \$m\$" 2>&1 | sed -n 's/^.*RESULT:\(.*\)$/\1/p' | head -1)
+[ "$mut" = "public.zella_move_open_work(uuid,uuid,uuid)" ] \
+  && ok "a writer whose merged-away filter and customer-structure lock appear only in comments is reported (the checks read code, not comments)" \
+  || bad "a comment-only filter and lock passed the writer check: got [$mut]"
 q "$DB" "alter table public.contact_consents disable trigger zella_consent_customer_guard" > /dev/null
 d=$(fp "$DB")
 [ "$(err "$DB" "$R")" = "ROLLBACK_DRIFT" ] && [ "$(fp "$DB")" = "$d" ] && ok "the rollback refuses a disabled consent write guard (ROLLBACK_DRIFT), changing nothing" || bad "rollback with the guard disabled"

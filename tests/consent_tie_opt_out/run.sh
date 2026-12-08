@@ -40,6 +40,8 @@ zclaim_more() { # name...: claimed on this run's claim session, and absent
     o=$(zclaim_oid "$n") || { echo "REFUSED: could not check whether database $n exists; nothing was dropped or made"; exit 1; }
     [ -z "$o" ] || { echo "REFUSED: database $n already exists; this run uses only databases it makes (use another ZTEST_DB)"; exit 1; }
     CLAIMED[$n]=1
+    # listed with the run's claimed names, so main's tests/lib/build_live.sh (#740) builds it only under this live claim
+    export ZELLA_NAME_CLAIMED="$ZELLA_NAME_CLAIMED $n"
   done; }
 dboid() { "${P[@]}" -d postgres -c "select oid from pg_database where datname = '$1'"; }
 blive() { # db: tests/lib/build_live.sh onto a name this run claimed, from its own template; the OID recorded either way
@@ -82,6 +84,21 @@ held_on_customers() { local i n
     [ "$n" -ge 1 ] 2> /dev/null && { echo 1; return 0; }
   done; echo 0; }
 behavior() { "${P[@]}" -d "$1" -f "$HERE/$2" 2>&1 | grep -E '^ALL PASSED$|FAILED|ERROR' | head -1; }
+# the in-flight recheck's lock (AI-12): while a session holds a write lock on the table (seen in pg_locks first), the
+# file stops after its 2 second lock timeout, changing nothing. db file table label
+locktimeout() { local app="zlk_t_${RID}_$RANDOM" h held n t e alive d
+  d=$(fp "$1")
+  ( PGAPPNAME=$app "${P[@]}" -d "$1" -c "begin" -c "update public.$3 set updated_at = updated_at where false" -c "select pg_sleep(8)" -c "commit" > /dev/null 2>&1 ) & h=$!
+  held=0; for n in $(seq 1 600); do
+    [ "$(q "$1" "select pg_stat_clear_snapshot(); select count(*) from pg_locks l join pg_stat_activity a on a.pid = l.pid where a.application_name = '$app' and l.granted and l.relation = 'public.$3'::regclass")" -ge 1 ] 2> /dev/null && { held=1; break; }
+  done
+  t=$(date +%s%N); e=$("${P[@]}" -d "$1" -f "$2" 2>&1 | grep -m1 -o 'lock timeout'); t=$(( ($(date +%s%N) - t) / 1000000 ))
+  alive=0; kill -0 "$h" 2> /dev/null && alive=1
+  wait "$h"   # that holder only (a bare wait would also wait for the name claim's session)
+  [ "$held" = 1 ] && [ "$alive" = 1 ] && [ "$e" = "lock timeout" ] && [ "$t" -le 3500 ] && [ "$(fp "$1")" = "$d" ] \
+    && ok "$4: while a session writes $3 (seen in pg_locks first), the file stops after its 2 second lock timeout ($t ms), changing nothing" \
+    || bad "$4 lock timeout on $3: held $held, holder alive $alive, [$e] ${t} ms"; }
+inflight() { "${P[@]}" -d "$1" -v phase="$2" -f "$HERE/inflight.sql" 2>&1 | grep -E '^ALL PASSED$|FAILED|ERROR' | head -1; }   # db phase
 acl() { q "$1" "select string_agg(p.oid::regprocedure::text || '=' || coalesce(proacl::text, '') || ':' || proowner::regrole::text, ',' order by p.oid::regprocedure::text) from pg_proc p where p.oid = any (array[$2])"; }
 F3="'public.zella_can_contact(uuid,uuid,text,text)'::regprocedure, 'public.zella_unsubscribe_email(text)'::regprocedure, 'public.zella_admin_contact_lookup(uuid,text,text)'::regprocedure"
 FC="'public.zella_claim_callbacks(integer)'::regprocedure"
@@ -164,9 +181,13 @@ for f in zella_admin_access_safety zella_live_switches zella_customer_timezone z
 done
 [ "$(msg "$DB2" "$MC")" = "VERSION_MISMATCH: apply sql/zella_contact_window.sql first" ] && ok "on live switches' zella_claim_callbacks it refuses, naming contact window" || bad "callbacks file before contact window: $(msg "$DB2" "$MC")"
 [ "$(err "$DB2" "$REPO/sql/zella_contact_window.sql")" = "" ] || bad "apply sql/zella_contact_window.sql"
+# calls claimed before the tie files (CodeAnt on #728): callbacks and follow-up calls in progress under the old lookups
+r=$(inflight "$DB2" seed); [ "$r" = "ALL PASSED" ] || bad "in-flight seed: $r"
 cbefore=$(fp "$DB2"); cacl=$(acl "$DB2" "$FC")
 case "$(behavior "$DB2" callbacks.sql)" in *FAILED*) ok "the callbacks behavior fails on contact window's version";; *) bad "the callbacks behavior didn't fail without the file";; esac
 [ "$(err "$DB2" "$MC")" = "" ] && ok "the callbacks file applies after contact window" || bad "callbacks apply: $(msg "$DB2" "$MC")"
+r=$(inflight "$DB2" callbacks); [ "$r" = "ALL PASSED" ] && ok "a callback to a caller not in the CRM, claimed before the callbacks file, is cancelled by it once the STOP wins; opted-in calls in progress are untouched" || bad "in-flight after the callbacks file: $r"
+locktimeout "$DB2" "$MC" callbacks "the callbacks file"
 cafter=$(fp "$DB2")
 [ "$(err "$DB2" "$MC")" = "" ] && [ "$(fp "$DB2")" = "$cafter" ] && [ "$(acl "$DB2" "$FC")" = "$cacl" ] && ok "applies twice, changing nothing; grants and owner unchanged" || bad "callbacks second apply"
 case "$(behavior "$DB2" callbacks.sql)" in "ALL PASSED") ok "callbacks behavior passes";; *) bad "callbacks behavior: $(behavior "$DB2" callbacks.sql)";; esac
@@ -191,6 +212,8 @@ case "$(behavior "$DB2" callbacks.sql)" in *FAILED*) ok "after the callbacks rol
 # --- one rule (ARC-7): with all three D-247 files applied, every recorded_at ordering in a function that reads
 # contact_consents puts an opt-out first at the same moment
 for f in "$M" "$REPO/sql/zella_merge_keeps_opt_out.sql"; do [ "$(err "$DB2" "$f")" = "" ] || bad "apply $(basename "$f") on the messaging safety state"; done
+locktimeout "$DB2" "$M" followup_tasks "the tie file"
+r=$(inflight "$DB2" opt_out); [ "$r" = "ALL PASSED" ] && ok "a customer's callback claimed before the tie file is cancelled by it once the STOP wins, and the customer's follow-up call goes back to the queue (attempt given back); opted-in calls in progress are untouched" || bad "in-flight after the tie file: $r"
 # the rollback never drops zella_consent_latest while any function still calls it, whatever its hash (CodeAnt on
 # #728, comment 4830232425): a merge changed by hand that still calls it, and any other function that calls it, make
 # the rollback refuse (ROLLBACK_DRIFT, naming it), and nothing changes
@@ -279,23 +302,37 @@ if bbase "$DBF" > /dev/null && [ "$(err "$DBF" "$REPO/sql/zella_contact_key.sql"
     || bad "rollback with #726 applied: trigger [$trg] rollback [$(grep -m1 ERROR <<< "$of")] behavior [$fb]"
 else bad "copy with #726's form file"; fi
 dropmade "$DBF"
-loose=$(q "$DB2" "select coalesce(string_agg(distinct p.proname, ' '), '') from pg_proc p, regexp_matches(pg_get_functiondef(p.oid), '(\\w+\\.)?recorded_at desc(,\\s*\\((\\w+\\.)?status = ''opted_out''\\) desc)?', 'g') m
+# a definition's code only (CodeAnt on #728): /* ... */ and -- comments are blanked before any text search below, so a
+# comment that quotes the rule never stands in for it
+nc() { printf '%s' "regexp_replace(regexp_replace($1, '/[*].*?[*]/', ' ', 'g'), '--[^' || chr(10) || ']*', ' ', 'g')"; }
+loose=$(q "$DB2" "select coalesce(string_agg(distinct p.proname, ' '), '') from pg_proc p, regexp_matches($(nc "pg_get_functiondef(p.oid)"), '(\\w+\\.)?recorded_at desc(,\\s*\\((\\w+\\.)?status = ''opted_out''\\) desc)?', 'g') m
   where p.pronamespace = 'public'::regnamespace and p.prosrc ilike '%contact_consents%' and m[2] is null")
 [ -z "$loose" ] && ok "every latest-consent lookup orders an opt-out first at the same moment (zella_can_contact, the claim, unsubscribe, admin lookup, merge)" || bad "lookups without the tie rule: $loose"
 # and none lets an opt-in dated in the future count early (owner ruling on #728, option c), nor an opt-in a merge
 # brought in dated after that merge (option B): every function that picks a latest consent by recorded_at carries the
 # whole rule at least as often as it orders by recorded_at desc
-early=$(q "$DB2" "select coalesce(string_agg(p.proname, ' ' order by p.proname), '') from pg_proc p
+earlyq="select coalesce(string_agg(p.proname, ' ' order by p.proname), '') from pg_proc p
   where p.pronamespace = 'public'::regnamespace and p.prosrc ilike '%contact_consents%'
-    and (select count(*) from regexp_matches(pg_get_functiondef(p.oid), 'recorded_at desc', 'g'))
-      > (select count(*) from regexp_matches(pg_get_functiondef(p.oid), 'status = ''opted_out'' or \\((\\w+\\.)?recorded_at <= clock_timestamp\\(\\) and not coalesce\\((\\w+\\.)?recorded_at > public\\.zella_merge_marker_time\\([a-z_.]+, (\\w+\\.)?evidence\\), false\\)\\)', 'g'))")
+    and (select count(*) from regexp_matches($(nc "pg_get_functiondef(p.oid)"), 'recorded_at desc', 'g'))
+      > (select count(*) from regexp_matches($(nc "pg_get_functiondef(p.oid)"), 'status = ''opted_out'' or \\((\\w+\\.)?recorded_at <= clock_timestamp\\(\\) and not coalesce\\((\\w+\\.)?recorded_at > public\\.zella_merge_marker_time\\([a-z_.]+, (\\w+\\.)?evidence\\), false\\)\\)', 'g'))"
+early=$(q "$DB2" "$earlyq")
 [ -z "$early" ] && ok "every latest-consent lookup carries the whole rule: a future-dated opt-in waits for its time, and one a merge brought in dated after it never counts" || bad "lookups without the whole rule: $early"
+# the check reads code, not comments (CodeAnt on #728): zella_claim_callbacks with its rule broken (one more space) and
+# quoted whole in a comment instead must be reported (rolled back: the result comes out in the error that ends the block)
+mut=$("${P[@]}" -d "$DB2" -c "do \$m\$ declare r text; begin
+  execute replace(replace(pg_get_functiondef('public.zella_claim_callbacks(integer)'::regprocedure),
+    \$o\$k.status = 'opted_out' or (k.recorded_at\$o\$, \$o\$k.status = 'opted_out' or  (k.recorded_at\$o\$),
+    'AS \$function\$', 'AS \$function\$' || chr(10) || \$o\$-- k.status = 'opted_out' or (k.recorded_at <= clock_timestamp() and not coalesce(k.recorded_at > public.zella_merge_marker_time(k.business_id, k.evidence), false))\$o\$ || chr(10));
+  execute \$q\$ $earlyq \$q\$ into r;
+  raise exception 'RESULT:%', r; end \$m\$" 2>&1 | sed -n 's/^.*RESULT:\(.*\)$/\1/p' | head -1)
+[ "$mut" = zella_claim_callbacks ] && ok "a lookup whose rule appears only in a comment is reported (the check reads code, not comments)" \
+  || bad "a comment-only rule passed the whole-rule check: got [$mut]"
 # and no function casts a reserved evidence key itself (the tenant specialist's probe on #728; NN-8, SEC-13): a bad
 # value a member planted made every later consent write and read fail; they all read it through zella_evidence_time,
 # which gives NULL for a bad value, never an error
 cast=$(q "$DB2" "select coalesce(string_agg(p.proname, ' ' order by p.proname), '') from pg_proc p
   where p.pronamespace = 'public'::regnamespace and p.proname not in ('zella_evidence_time', 'zella_evidence_uuid', 'zella_merge_marker_time')
-    and pg_get_functiondef(p.oid) ~ '->>\s*''(merged_at|merge_of|carried_by_merge|received_at|redirected_from_merged|merged_into)''\)?\s*::'")
+    and $(nc "pg_get_functiondef(p.oid)") ~ '->>\s*''(merged_at|merge_of|carried_by_merge|received_at|redirected_from_merged|merged_into)''\)?\s*::'")
 [ -z "$cast" ] && ok "no function casts a reserved evidence or metadata key (merged_at, merged_into and the rest) itself; they read it through zella_evidence_time or zella_evidence_uuid" || bad "functions that cast a reserved evidence key: $cast"
 [ "$(q "$DB2" "select bool_or(has_function_privilege(r, p, 'execute')) from unnest(array['anon', 'authenticated', 'service_role']) r, unnest(array['public.zella_evidence_time(jsonb,text)', 'public.zella_evidence_uuid(jsonb,text)', 'public.zella_merge_marker_time(uuid,jsonb)']) p")" = f ] \
   && ok "zella_evidence_time, zella_evidence_uuid and zella_merge_marker_time are callable by nobody (server only)" || bad "zella_evidence_time or zella_evidence_uuid grants"
@@ -306,14 +343,14 @@ dropmade "$DB3"
 if bbase "$DB3" > /dev/null && [ "$(err "$DB3" "$REPO/sql/zella_merge_ledger.sql")" = "" ] && [ "$(err "$DB3" "$M")" = "" ] && [ "$(err "$DB3" "$REPO/sql/zella_merge_keeps_opt_out.sql")" = "" ]; then
   early3=$(q "$DB3" "select coalesce(string_agg(p.proname, ' ' order by p.proname), '') from pg_proc p
     where p.pronamespace = 'public'::regnamespace and p.prosrc ilike '%contact_consents%'
-      and (select count(*) from regexp_matches(pg_get_functiondef(p.oid), 'recorded_at desc', 'g'))
-        > (select count(*) from regexp_matches(pg_get_functiondef(p.oid), 'status = ''opted_out'' or \\((\\w+\\.)?recorded_at <= clock_timestamp\\(\\) and not coalesce\\((\\w+\\.)?recorded_at > public\\.zella_merge_marker_time\\([a-z_.]+, (\\w+\\.)?evidence\\), false\\)\\)', 'g'))")
+      and (select count(*) from regexp_matches($(nc "pg_get_functiondef(p.oid)"), 'recorded_at desc', 'g'))
+        > (select count(*) from regexp_matches($(nc "pg_get_functiondef(p.oid)"), 'status = ''opted_out'' or \\((\\w+\\.)?recorded_at <= clock_timestamp\\(\\) and not coalesce\\((\\w+\\.)?recorded_at > public\\.zella_merge_marker_time\\([a-z_.]+, (\\w+\\.)?evidence\\), false\\)\\)', 'g'))")
   [ -z "$early3" ] && ok "on the messaging safety base with this file and the merge file, every latest-consent lookup carries the whole rule (zella_claim_callbacks included)" || bad "on the base, lookups without the whole rule: $early3"
 else bad "base copy with the tie and merge files"; fi
 dropmade "$DB3"
 # and none mixes purposes (CodeAnt P1 on #728): every statement that picks a latest consent names the purpose it reads
 mixed=$(q "$DB2" "select coalesce(string_agg(distinct p.proname, ' '), '') from pg_proc p
-  cross join lateral regexp_matches(pg_get_functiondef(p.oid), '(from (?:public\\.)?contact_consents[^;]*?recorded_at desc)', 'g') as m(c)
+  cross join lateral regexp_matches($(nc "pg_get_functiondef(p.oid)"), '(from (?:public\\.)?contact_consents[^;]*?recorded_at desc)', 'g') as m(c)
   where p.pronamespace = 'public'::regnamespace and m.c[1] !~ 'purpose'")
 [ -z "$mixed" ] && ok "no latest-consent lookup mixes purposes (every one names the purpose it reads)" || bad "lookups that mix purposes: $mixed"
 for f in behavior.sql callbacks.sql; do case "$(behavior "$DB2" $f)" in "ALL PASSED") ;; *) bad "$f with every file: $(behavior "$DB2" $f)";; esac; done
