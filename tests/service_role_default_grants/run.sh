@@ -112,6 +112,21 @@ q "alter table public.auto_reload_cap_overrides owner to authenticated" > /dev/n
 out=$(mig); [ $? -ne 0 ] && echo "$out" | grep -q 'VERSION_MISMATCH: public.auto_reload_cap_overrides is not owned by postgres' \
   && ok "refuses the table owned by another role (VERSION_MISMATCH)" || bad "table owner: $out"
 q "alter table public.auto_reload_cap_overrides owner to postgres" > /dev/null
+# a grant to service_role made by another grantor (CodeAnt round 5 on #744): the file revokes as postgres, so only
+# postgres's grants are its to revoke, and the rollback gives back postgres's grants. Without another grantee such a
+# grant can only be service_role's own, made with a grant option postgres gave it; refused by name, nothing changed
+q "grant execute on function public.zella_sms_destination(text) to service_role with grant option" > /dev/null
+q "set role service_role; grant execute on function public.zella_sms_destination(text) to service_role" > /dev/null || bad "fixture: service_role's own grant"
+out=$(mig); [ $? -ne 0 ] && echo "$out" | grep -q 'VERSION_MISMATCH: public.zella_sms_destination(text) has a grant to service_role made by service_role, not postgres' \
+  && echo "$(acl)" | head -1 | grep -q 'service_role=X/service_role' \
+  && ok "refuses a function grant to service_role made by another grantor (VERSION_MISMATCH, named), nothing changed" || bad "function grantor: $out"
+q "revoke grant option for execute on function public.zella_sms_destination(text) from service_role cascade" > /dev/null
+q "grant select on table public.auto_reload_cap_overrides to service_role with grant option" > /dev/null
+q "set role service_role; grant select on table public.auto_reload_cap_overrides to service_role" > /dev/null || bad "fixture: service_role's own table grant"
+out=$(mig); [ $? -ne 0 ] && echo "$out" | grep -q 'VERSION_MISMATCH: public.auto_reload_cap_overrides has a grant to service_role made by service_role, not postgres' \
+  && echo "$(acl)" | tail -1 | grep -q 'service_role=r/service_role' \
+  && ok "refuses a table grant to service_role made by another grantor (VERSION_MISMATCH, named), nothing changed" || bad "table grantor: $out"
+q "revoke grant option for select on table public.auto_reload_cap_overrides from service_role cascade" > /dev/null
 [ "$(acl)" = "$before_acl" ] && ok "the refusals changed nothing (grants as before)" || bad "grants changed by a refusal: $(acl)"
 
 # apply, twice
@@ -119,8 +134,8 @@ out=$(mig) && ok "applies" || bad "apply: $out"
 # the table rights depend on the server: MAINTAIN exists from PostgreSQL 17, and the file revokes it there too
 # (CodeAnt nitpick on #744: a fixed list fails on 17)
 maint=$([ "$(q "select current_setting('server_version_num')::int >= 170000")" = t ] && echo ', "MAINTAIN"')
-[ "$(rec)" = "{\"table\": [\"DELETE\", \"INSERT\", \"REFERENCES\", \"TRIGGER\", \"TRUNCATE\", \"UPDATE\"$maint], \"functions\": [\"public.zella_sms_destination(text)\", \"public.zella_dispatch_destination_ok(uuid,uuid,text,text)\", \"public.zella_dispatch_destination_guard()\"], \"table_grantable\": [], \"functions_grantable\": []}" ] \
-  && ok "it records exactly what it revoked" || bad "record: $(rec)"
+[ "$(rec)" = "{\"table\": [\"DELETE\", \"INSERT\", \"REFERENCES\", \"TRIGGER\", \"TRUNCATE\", \"UPDATE\"$maint], \"grantor\": \"postgres\", \"functions\": [\"public.zella_sms_destination(text)\", \"public.zella_dispatch_destination_ok(uuid,uuid,text,text)\", \"public.zella_dispatch_destination_guard()\"], \"table_grantable\": [], \"functions_grantable\": []}" ] \
+  && ok "it records exactly what it revoked, and that postgres granted it" || bad "record: $(rec)"
 after_acl=$(acl)
 want_after='public.zella_dispatch_destination_guard() postgres {postgres=X/postgres} | public.zella_dispatch_destination_ok(uuid,uuid,text,text) postgres {postgres=X/postgres} | public.zella_sms_destination(text) postgres {postgres=X/postgres}'
 [ "$(echo "$after_acl" | head -1)" = "$want_after" ] && ok "after: each function is {postgres=X/postgres}" || bad "after function grants: $after_acl"
@@ -141,6 +156,11 @@ done
 out=$(mig) && [ "$(acl)" = "$after_acl" ] && ok "applies again, changing nothing" || bad "second apply: $out $(acl)"
 
 # rollback, twice, exact; drift refused
+# the rollback grants as postgres, so it gives back only a record of postgres's grants (CodeAnt round 5 on #744)
+q "update public.zella_migration_values set value = value || '{\"grantor\": \"service_role\"}' where migration = 'zella_service_role_default_grants'" > /dev/null
+out=$(rollback); [ $? -ne 0 ] && echo "$out" | grep -q 'ROLLBACK_DRIFT: the record names grantor service_role' && [ "$(acl)" = "$after_acl" ] \
+  && ok "the rollback refuses a record of grants made by another grantor (ROLLBACK_DRIFT), nothing changed" || bad "rollback grantor record: $out"
+q "update public.zella_migration_values set value = value || '{\"grantor\": \"postgres\"}' where migration = 'zella_service_role_default_grants'" > /dev/null
 out=$(rollback) && [ "$(acl)" = "$before_acl" ] && ok "the rollback restores production's grants exactly" || bad "rollback: $out $(acl)"
 [ "$(rec)" = none ] && ok "the rollback removes the record" || bad "record after rollback: $(rec)"
 out=$(rollback) && [ "$(acl)" = "$before_acl" ] && ok "the rollback runs again, changing nothing" || bad "second rollback: $out $(acl)"
@@ -199,7 +219,7 @@ q "revoke all on table public.auto_reload_cap_overrides from service_role cascad
    grant select on table public.auto_reload_cap_overrides to service_role with grant option;
    revoke execute on function public.zella_sms_destination(text), public.zella_dispatch_destination_ok(uuid,uuid,text,text), public.zella_dispatch_destination_guard() from service_role cascade" > /dev/null || bad "select only fixture"
 so_acl=$(acl)
-out=$(mig) && [ "$(acl)" = "$after_acl" ] && [ "$(rec)" = '{"table": [], "functions": [], "table_grantable": [], "select_grantable": true, "functions_grantable": []}' ] \
+out=$(mig) && [ "$(acl)" = "$after_acl" ] && [ "$(rec)" = '{"table": [], "grantor": "postgres", "functions": [], "table_grantable": [], "select_grantable": true, "functions_grantable": []}' ] \
   && ok "select only WITH GRANT OPTION: the option is revoked and recorded (nothing else)" || bad "apply select only with option: $out $(acl) $(rec)"
 out=$(mig) && [ "$(acl)" = "$after_acl" ] && ok "applies again, changing nothing" || bad "second apply, select only: $out"
 q "grant select on table public.auto_reload_cap_overrides to service_role with grant option" > /dev/null

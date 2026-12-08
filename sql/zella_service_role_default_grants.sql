@@ -25,11 +25,13 @@
 -- zella_dispatch_destination_guard 4f212ddbbd84ed4cf6c923a84843f47e (production's, read 8 Dec 2026; the same on
 -- Postgres 16 and 17). Owner: postgres, of each function and the table. Grants: no grantee but the owner and service_role; service_role holds EXECUTE or nothing on
 -- each function, and on the table either production's set (select plus everything revoked here) or select only.
--- No column grant on the table (pg_attribute.attacl), which a table ACL check would not see.
+-- No column grant on the table (pg_attribute.attacl), which a table ACL check would not see. Every grant to service_role
+-- made by postgres (the grantor; CodeAnt round 5 on #744): a grant service_role made itself, with a grant option, is
+-- not this file's to revoke, and the rollback could not give it back as it was (it grants as postgres).
 -- Anything else stops with VERSION_MISMATCH and nothing changes. After the revoke it checks the result (a grant made
 -- by another role would survive a revoke) and stops with VERSION_MISMATCH, changing nothing, if service_role still
 -- holds any of it, or holds select WITH GRANT OPTION (the option is checked, not only the privilege names).
--- WHAT IT RECORDS: exactly what it revoked, and which of it service_role held WITH GRANT OPTION (functions_grantable,
+-- WHAT IT RECORDS: exactly what it revoked, its grantor (always postgres, checked above), and which of it service_role held WITH GRANT OPTION (functions_grantable,
 -- table_grantable; CodeAnt nitpick on #744), and select_grantable: true when it took select's grant option, in zella_migration_values (migration 'zella_service_role_default_grants',
 -- key 'revoked'), which is all the rollback grants back. Where there is nothing to revoke (a database without
 -- production's default privileges, such as the isolated copy) it changes and records nothing.
@@ -90,6 +92,12 @@ begin
     if (select proowner from pg_proc where oid = f) is distinct from own then
       raise exception 'VERSION_MISMATCH: % is not owned by postgres (owner %)', fns[i], (select pg_get_userbyid(proowner) from pg_proc where oid = f);
     end if;
+    -- only postgres's grants are this file's to revoke, and the rollback grants as postgres (CodeAnt round 5 on #744)
+    if exists (select 1 from pg_proc p, aclexplode(p.proacl) a where p.oid = f and a.grantee = sr and a.grantor <> own) then
+      raise exception 'VERSION_MISMATCH: % has a grant to service_role made by %, not postgres (%)', fns[i],
+        (select string_agg(distinct pg_get_userbyid(a.grantor), ', ') from pg_proc p, aclexplode(p.proacl) a where p.oid = f and a.grantee = sr and a.grantor <> own),
+        (select proacl from pg_proc where oid = f);
+    end if;
     select array_agg(a.privilege_type order by a.privilege_type) filter (where a.grantee = sr),
            count(*) filter (where a.grantee not in (p.proowner, sr))
       into held, others
@@ -105,6 +113,11 @@ begin
   end loop;
   if (select relowner from pg_class where oid = tbl) is distinct from own then
     raise exception 'VERSION_MISMATCH: public.auto_reload_cap_overrides is not owned by postgres (owner %)', (select pg_get_userbyid(relowner) from pg_class where oid = tbl);
+  end if;
+  if exists (select 1 from pg_class c, aclexplode(c.relacl) a where c.oid = tbl and a.grantee = sr and a.grantor <> own) then
+    raise exception 'VERSION_MISMATCH: public.auto_reload_cap_overrides has a grant to service_role made by %, not postgres (%)',
+      (select string_agg(distinct pg_get_userbyid(a.grantor), ', ') from pg_class c, aclexplode(c.relacl) a where c.oid = tbl and a.grantee = sr and a.grantor <> own),
+      (select relacl from pg_class where oid = tbl);
   end if;
   select array_agg(a.privilege_type order by a.privilege_type) filter (where a.grantee = sr),
          count(*) filter (where a.grantee not in (c.relowner, sr))
@@ -146,7 +159,7 @@ begin
     revoke grant option for select on table public.auto_reload_cap_overrides from service_role;
   end if;
   insert into public.zella_migration_values (migration, key, value)
-    values ('zella_service_role_default_grants', 'revoked', jsonb_build_object('functions', to_jsonb(fn_with), 'table', to_jsonb(t_revoke),
+    values ('zella_service_role_default_grants', 'revoked', jsonb_build_object('functions', to_jsonb(fn_with), 'table', to_jsonb(t_revoke), 'grantor', 'postgres',
                                                                    'functions_grantable', to_jsonb(fn_go), 'table_grantable', to_jsonb(t_go))
                                                 || case when sel_go then jsonb_build_object('select_grantable', true) else '{}'::jsonb end);
 

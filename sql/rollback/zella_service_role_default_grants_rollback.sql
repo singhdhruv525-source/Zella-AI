@@ -50,6 +50,12 @@ begin
     raise exception 'ROLLBACK_DRIFT: the record of what the file revoked is not one it writes (%)', rec;
   end if;
   sel_go := coalesce((rec ->> 'select_grantable')::boolean, false);   -- a record without it: SELECT had no option
+  -- the grants the file revoked were postgres's, and this gives them back as postgres (CodeAnt round 5 on #744): a
+  -- record naming another grantor is not one this can restore exactly (a record without the key is the earlier
+  -- file's, whose grants were postgres's too)
+  if coalesce(rec ->> 'grantor', 'postgres') <> 'postgres' then
+    raise exception 'ROLLBACK_DRIFT: the record names grantor %, and this gives grants back as postgres only', rec ->> 'grantor';
+  end if;
   if not (fn_go <@ fn_back) or not (t_go <@ t_back) then
     raise exception 'ROLLBACK_DRIFT: the record of what the file revoked is not one it writes (%)', rec;
   end if;
@@ -81,7 +87,7 @@ begin
     into held, others
     from pg_class c left join lateral aclexplode(c.relacl) a on true where c.oid = tbl;
   if others > 0 or held is distinct from array['SELECT']
-     or exists (select 1 from pg_class c, aclexplode(c.relacl) a where c.oid = tbl and a.grantee = sr and a.is_grantable) then
+     or exists (select 1 from pg_class c, aclexplode(c.relacl) a where c.oid = tbl and a.grantee = sr and (a.is_grantable or a.grantor <> own)) then
     raise exception 'ROLLBACK_DRIFT: public.auto_reload_cap_overrides has grants the file did not leave (%)',
       (select relacl from pg_class where oid = tbl);
   end if;
@@ -126,6 +132,10 @@ begin
      or sel_go is distinct from exists (select 1 from pg_class c, aclexplode(c.relacl) a
                                           where c.oid = tbl and a.grantee = sr and a.is_grantable and a.privilege_type = 'SELECT') then
     raise exception 'ROLLBACK_DRIFT: the grant options did not return to what the file found';
+  end if;
+  if exists (select 1 from pg_class c, aclexplode(c.relacl) a where c.oid = tbl and a.grantee = sr and a.grantor <> own)
+     or exists (select 1 from pg_proc p, aclexplode(p.proacl) a where p.oid = any (fns::regprocedure[]::oid[]) and a.grantee = sr and a.grantor <> own) then
+    raise exception 'ROLLBACK_DRIFT: a grant to service_role is not postgres''s after the rollback';
   end if;
 end $undo$;
 commit;
