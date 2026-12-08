@@ -250,6 +250,31 @@ lk_end commit; RQRC=0; wait "$RQP" || RQRC=$?
   || bad "expired while waiting: held $RQH, waited $RQW, exit $RQRC, $(grep -m1 ERROR "$LK_DIR/rq.out") $(fp)"
 q "update public.live_switch_requests set status = 'expired' where reason = 'f8 expiring request'" > /dev/null
 "${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(fp)" = "$M1" ] || bad "(set up) apply again after the expired-request check"
+# CodeAnt round 5 on #679 (disputed with this test): a switch-on request takes the switch's lock first
+# (zella_live_switch_request_on starts with zella_live_switch_lock('payment_stop_live', null), the lock the rollback
+# holds to its commit), so one that arrives while the rollback runs waits for it, then runs after the commit and sees
+# the rolled back state; it can never insert between the rollback's check and its commit. Here a second session holds
+# the switch's row FOR UPDATE, so the rollback, already holding the switch's lock, waits on the row (FOR SHARE); a
+# third session then starts a request the way request_on does (the switch's lock, then the requests table, then its
+# row) and is seen waiting on the advisory lock; the row is released; the rollback commits, then the request, which
+# reads production's zella_call_gate inside its own transaction
+RC_ROW=zpc_rcrow_$ZCLAIM_DB; RC_RB=zpc_rcrb_$ZCLAIM_DB; RC_RQ=zpc_rcrq_$ZCLAIM_DB
+lk_begin "$RC_ROW" "select 1 from public.platform_settings where key = 'payment_stop_live' for update;"
+RCH=$(lk_seen "$RC_ROW" "l.granted and l.locktype = 'transactionid'")
+PGAPPNAME=$RC_RB "${P[@]}" -f "$RB" > "$LK_DIR/rc_rb.out" 2>&1 & RCB=$!
+RCW=$(lk_seen "$RC_RB" "not l.granted and l.locktype in ('tuple', 'transactionid')")
+PGAPPNAME=$RC_RQ "${P[@]}" -c "begin" -c "select public.zella_live_switch_lock('payment_stop_live', null)" \
+  -c "lock table public.live_switch_requests in row exclusive mode" \
+  -c "insert into public.live_switch_requests (switch_key, reason, requested_by) values ('payment_stop_live', 'f8 request during rollback', '${U}1')" \
+  -c "select 'saw:' || md5(pg_get_functiondef('public.zella_call_gate(uuid)'::regprocedure))" -c "commit" > "$LK_DIR/rc_rq.out" 2>&1 & RCQ=$!
+RCQW=$(lk_seen "$RC_RQ" "not l.granted and l.locktype = 'advisory'")
+lk_end commit; RCBRC=0; wait "$RCB" || RCBRC=$?; RCQRC=0; wait "$RCQ" || RCQRC=$?
+RCSAW=$(sed -n 's/^saw://p' "$LK_DIR/rc_rq.out")
+[ "$RCH/$RCW/$RCQW/$RCBRC/$RCQRC" = "t/t/t/0/0" ] && [ "$(fp)" = "$PROD" ] && [ "$RCSAW" = "${PROD%%,*}" ] \
+  && ok "a switch-on request that arrives during the rollback waits for its commit, then sees the rolled back functions" \
+  || bad "request during rollback: row $RCH, rollback waited $RCW, request waited $RCQW, exits $RCBRC/$RCQRC, saw $RCSAW, $(grep -m1 ERROR "$LK_DIR/rc_rb.out") $(grep -m1 ERROR "$LK_DIR/rc_rq.out") $(fp)"
+q "update public.live_switch_requests set status = 'expired' where reason = 'f8 request during rollback'" > /dev/null
+"${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(fp)" = "$M1" ] || bad "(set up) apply again after the request-during-rollback check"
 "${P[@]}" -f "$RB" > /dev/null 2>&1 && [ "$(fp)" = "$PROD" ] && ok "rollback restores production's two functions exactly" || bad "rb $(fp)"
 [ "$(q "select convalidated from pg_constraint where conname = 'assistant_deliveries_outcome_check'")" = f ] && [ "$(q "select count(*) from public.assistant_deliveries where outcome like '%_payment'")" -ge 3 ] \
   && ok "the call history is kept (the outcome check is back, not valid for those rows)" || bad "rb check"
