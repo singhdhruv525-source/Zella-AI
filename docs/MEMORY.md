@@ -886,7 +886,15 @@ most often needed:
 - **D-89, reusing a released phone number (owner, 4 Dec 2026):** a phone number that was released can be given to a
   different business only with a Zella Voice owner's approval, through the approved number move (an owner's approval
   plus the 24 hour hold). Giving it back to the same business needs no approval. Recorded in `docs/ARCHITECTURE.md`
-  (D-89, §23.1f).
+  (D-89, §23.1f). Built in `sql/zella_released_number_moves.sql` (built, not applied): assign it back to the business
+  it left, then move it. It covers numbers released after it is applied; a number released before then has no record
+  of its business, so the database can't enforce this for it (see DEPLOY_ORDER, Released numbers). Its voice provider
+  phone ID is recorded and refused for other businesses the same way (calls are routed by it alone; tenant review, 8
+  Dec 2026). A number removed together with its whole business is not recorded and is free at once (by design; the
+  owner is asked whether to change it).
+  On 8 Dec 2026 #266 was folded into #263 (`claude/phone-routing-identity`): #263's update-only guard left the
+  delete-and-insert path open (CodeAnt Critical), which #266's release record and insert guard close, so both ship as
+  one pull request. A released voice line ID now has its own refusal, `PHONE_ID_RELEASED_ELSEWHERE`.
 - **D-90, Google profile sign-in details (owner, 4 Dec 2026):** only the business owner connects Google. The person
   signing in must be an owner or manager of the Google Business Profile, and the profile must be verified by Google.
   One Google profile per business for now, one per location when Locations ships. On disconnect, approved but
@@ -921,6 +929,9 @@ most often needed:
   columns and, for calls, the recording link and sensitive-industry transcripts and summaries). The two n8n fallback
   model values (`n8n/src/knowledge-draft-plan.js`, `n8n/src/review-draft-plan.js`) were removed by #717, and the
   database fallbacks by `sql/zella_model_defaults.sql` (G-4).
+- **D-127, returning a released number at the plan limit (owner, 5 Dec 2026):** a number assigned back to the business
+  it left still counts against that business's plan number limit and is refused when the limit is full; an admin
+  pauses another of its numbers or raises the plan first. No exemption is built.
 - **D-128, phone messages from callers not recognized by caller ID (owner, 5 Dec 2026):** linked to an existing
   customer only with that customer's number and at least one more matching detail, checked by the database; the caller
   says them and the AI never reads details out or says which was wrong. Answers the same day: 1a recognized callers
