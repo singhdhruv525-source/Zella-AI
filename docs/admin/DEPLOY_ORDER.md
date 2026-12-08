@@ -766,6 +766,11 @@ customer erasure, and every erasure request, fails with a not-null violation and
     deletes only the paths the database hands it, and only after the dispatch step (under the legal hold lock) says
     `go`; a hold placed after that raises an urgent alert. A deleted business's exports are purged too. The switch `export_file_purge_live` is added off; the owner turns it on, one step at a time
     (NN-3). Until then the worker only reads how many exports are due. Rollback: refused while the switch is on.
+    Owner decision D-264 (8 Dec 2026): an export that includes an erased customer has its files deleted at once. This
+    file also changes `zella_erase_customer_records` (guard `b98a6427` -> `b601f982`, so it goes right after step 9):
+    while the switch is on, the erasure puts the exports it ends at the front of the queue, and the claim hands them out
+    first, on the worker's next run. **Turning `export_file_purge_live` on needs the owner's approval card** (NN-3,
+    ARC-8), like every live switch; it also starts the routine deletion of every expired and failed export's files.
 
 Not erased by steps 5 to 10 (follow-ups for the owner):
 

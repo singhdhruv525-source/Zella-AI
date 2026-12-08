@@ -116,20 +116,26 @@ added() { q -c "select (to_regclass('public.export_file_purges') is not null)::i
                 + (select count(*) from pg_trigger where tgname = 'zella_export_files_purge_hold_alert')
                 + (select count(*) from public.platform_settings where key = 'export_file_purge_live')"; }
 md5s() { q -c "select string_agg(md5(pg_get_functiondef(p.oid)), ' ' order by p.proname) from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname like 'zella_export_files_purge%'"; }
-WANT="d3b5eb8bcc320a07b152a2ae4b78950f df174344c35a0ec7209cec56cfe29de7 143f23365396b5f13a74d8e702e280be 8cdd814285fa1a4884375a68292c4a79"
-CASES="$REPO/tests/export_file_purge/review_cases.sql"
+WANT="e2781fdd7018c0047839f70674b1c415 df174344c35a0ec7209cec56cfe29de7 143f23365396b5f13a74d8e702e280be 8cdd814285fa1a4884375a68292c4a79"
+CASES="$REPO/tests/export_file_purge/review_cases.sql"; NOW="$REPO/tests/export_file_purge/erasure_now.sql"
+# the erasure files this file stacks on (it changes zella_erase_customer_records, D-264), applied after every build
+STACK="sql/zella_erase_customer_qualification.sql sql/zella_erase_customer_lost_reason.sql sql/zella_erase_customer_everything.sql sql/zella_erase_customer_call_metadata.sql sql/zella_erase_customer_export_copies.sql sql/zella_erase_customer_unkeyed_copies.sql sql/zella_erase_customer_other_refs.sql"
+build() { zclaim_build > /dev/null && for f in $STACK; do q -f "$REPO/$f" > /dev/null || return 1; done; }
 
-zclaim_build > /dev/null || { bad "build"; exit 1; }
+build || { bad "build"; exit 1; }
 out=$(q -f "$FLOW" 2>&1); [ $? -ne 0 ] && [ "$(added)" = 0 ] && ok "without the file the flow fails" || bad "flow before the file: $out"
 q -f "$MIG" > /dev/null && q -f "$MIG" > /dev/null && ok "applies, and again" || bad "apply"
 [ "$(md5s)" = "$WANT" ] && ok "functions at this file's versions" || bad "md5 $(md5s)"
 [ "$(q -c "select value from public.platform_settings where key = 'export_file_purge_live'")" = false ] && ok "the switch is added off" || bad "switch"
 out=$(q -f "$CASES" 2>&1) && ok "a deleted business's exports still purged; a hold placed after the claim wins (held), after 'go' alerts; abandoned claims count as failures, partial batches don't" || bad "review cases: $out"
+out=$(q -f "$NOW" 2>&1) && ok "an export holding an erased customer is queued by the erasure and handed out first; nothing is queued while the switch is off (D-264)" || bad "erasure now: $out"
 out=$(q -f "$FLOW" 2>&1) && ok "expired, failed and erased exports' files go through the queue; batch limit, legal holds, retries, alert, audit; another export's or business's files never handed out; server only" || bad "flow: $out"
 q -c "update public.platform_settings set value = 'true' where key = 'export_file_purge_live'" > /dev/null
 out=$(q -f "$RB" 2>&1); [[ "$out" == *ROLLBACK_DRIFT* && "$(added)" = 7 ]] && ok "the rollback refuses while the switch is on" || bad "rollback while on: $out"
 q -c "update public.platform_settings set value = 'false' where key = 'export_file_purge_live'" > /dev/null
 q -f "$RB" > /dev/null && q -f "$RB" > /dev/null && [ "$(added)" = 0 ] && ok "rolls back everything it added, and again" || bad "rollback"
+[ "$(q -c "select md5(pg_get_functiondef('public.zella_erase_customer_records(uuid,uuid)'::regprocedure))")" = b98a64272fe24582fb6e2dc9e5e36d7d ] \
+  && ok "the rollback restores zella_erase_customer_records exactly (D-139 follow up 4's b98a6427)" || bad "records after the rollback"
 q -f "$MIG" > /dev/null && [ "$(md5s)" = "$WANT" ] && ok "applies again after the rollback" || bad "reapply"
 q -f "$RB" > /dev/null
 q -c "create function public.zella_export_files_purge_claim(p_limit integer default 20) returns jsonb language sql as \$f\$ select '{}'::jsonb \$f\$" > /dev/null

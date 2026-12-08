@@ -15,7 +15,7 @@ do $$
 declare f record;
 begin
   for f in select * from (values
-      ('public.zella_export_files_purge_claim(integer)', 'd3b5eb8bcc320a07b152a2ae4b78950f'),
+      ('public.zella_export_files_purge_claim(integer)', 'e2781fdd7018c0047839f70674b1c415'),
       ('public.zella_export_files_purge_result(uuid,uuid,boolean,text)', '8cdd814285fa1a4884375a68292c4a79'),
       ('public.zella_export_files_purge_dispatch(uuid,uuid)', 'df174344c35a0ec7209cec56cfe29de7'),
       ('public.zella_export_files_purge_hold_alert()', '143f23365396b5f13a74d8e702e280be')) v(sig, want) loop
@@ -27,6 +27,70 @@ begin
     raise exception 'ROLLBACK_DRIFT: export_file_purge_live is on; turn it off first';
   end if;
 end $$;
+-- zella_erase_customer_records goes back to D-139 follow up 4's version exactly (b601f9827a7345c0d82452cf6b179b64 -> b98a64272fe24582fb6e2dc9e5e36d7d), before the queue goes
+do $zdo$
+declare
+  f constant regprocedure := to_regprocedure('public.zella_erase_customer_records(uuid,uuid)');
+  known constant jsonb := jsonb_build_object('b601f9827a7345c0d82452cf6b179b64', 'b98a64272fe24582fb6e2dc9e5e36d7d');
+  d text; v text;
+begin
+  if f is null then raise exception 'ROLLBACK_DRIFT: public.zella_erase_customer_records(uuid,uuid) is missing'; end if;
+  d := pg_get_functiondef(f); v := md5(d);
+  if exists (select 1 from jsonb_each_text(known) x where x.value = v) then return; end if;   -- already done
+  if not known ? v then raise exception 'ROLLBACK_DRIFT: public.zella_erase_customer_records(uuid,uuid) is not a version this file was written for'; end if;
+  if (length(d) - length(replace(d, $o$
+  -- the files of the exports this erasure ended are deleted at once (owner decision D-264, 8 Dec 2026): they go to the
+  -- front of the export file purge queue now, only while export_file_purge_live is on (ARC-8; otherwise the claim's
+  -- sweep queues them, also ahead of routine items). A queued item already there is moved to the front.
+  if coalesce(public.zella_setting('export_file_purge_live', 'false'::jsonb) = 'true'::jsonb, false) then
+    insert into public.export_file_purges as q (job_id, business_id, erased, next_attempt_at)
+    select j.id, j.business_id, true, now() from public.business_export_jobs j
+     where j.business_id = p_business_id and j.status = 'expired'
+       and exists (select 1 from public.audit_logs a where a.business_id = p_business_id and a.entity_type = 'business_export'
+                     and a.entity_id = j.id and a.action = 'export.ended_for_erasure')
+    on conflict (job_id) do update set erased = true, next_attempt_at = least(q.next_attempt_at, now())
+     where q.status = 'queued';
+  end if;
+end
+$function$$o$, ''))) / length($o$
+  -- the files of the exports this erasure ended are deleted at once (owner decision D-264, 8 Dec 2026): they go to the
+  -- front of the export file purge queue now, only while export_file_purge_live is on (ARC-8; otherwise the claim's
+  -- sweep queues them, also ahead of routine items). A queued item already there is moved to the front.
+  if coalesce(public.zella_setting('export_file_purge_live', 'false'::jsonb) = 'true'::jsonb, false) then
+    insert into public.export_file_purges as q (job_id, business_id, erased, next_attempt_at)
+    select j.id, j.business_id, true, now() from public.business_export_jobs j
+     where j.business_id = p_business_id and j.status = 'expired'
+       and exists (select 1 from public.audit_logs a where a.business_id = p_business_id and a.entity_type = 'business_export'
+                     and a.entity_id = j.id and a.action = 'export.ended_for_erasure')
+    on conflict (job_id) do update set erased = true, next_attempt_at = least(q.next_attempt_at, now())
+     where q.status = 'queued';
+  end if;
+end
+$function$$o$) <> 1 then
+    raise exception 'ROLLBACK_DRIFT: public.zella_erase_customer_records(uuid,uuid): the text to change was not found exactly once';
+  end if;
+  d := replace(d, $o$
+  -- the files of the exports this erasure ended are deleted at once (owner decision D-264, 8 Dec 2026): they go to the
+  -- front of the export file purge queue now, only while export_file_purge_live is on (ARC-8; otherwise the claim's
+  -- sweep queues them, also ahead of routine items). A queued item already there is moved to the front.
+  if coalesce(public.zella_setting('export_file_purge_live', 'false'::jsonb) = 'true'::jsonb, false) then
+    insert into public.export_file_purges as q (job_id, business_id, erased, next_attempt_at)
+    select j.id, j.business_id, true, now() from public.business_export_jobs j
+     where j.business_id = p_business_id and j.status = 'expired'
+       and exists (select 1 from public.audit_logs a where a.business_id = p_business_id and a.entity_type = 'business_export'
+                     and a.entity_id = j.id and a.action = 'export.ended_for_erasure')
+    on conflict (job_id) do update set erased = true, next_attempt_at = least(q.next_attempt_at, now())
+     where q.status = 'queued';
+  end if;
+end
+$function$$o$, $n$
+end
+$function$$n$);
+  if md5(d) <> known ->> v then raise exception 'ROLLBACK_DRIFT: unexpected new public.zella_erase_customer_records(uuid,uuid) definition'; end if;
+  execute d;
+  if md5(pg_get_functiondef(f)) <> known ->> v then raise exception 'ROLLBACK_DRIFT: stored public.zella_erase_customer_records(uuid,uuid) differs'; end if;
+end $zdo$;
+
 set local client_min_messages = warning;
 drop function if exists public.zella_export_files_purge_claim(integer);
 drop function if exists public.zella_export_files_purge_result(uuid, uuid, boolean, text);

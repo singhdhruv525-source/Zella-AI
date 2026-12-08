@@ -37,15 +37,25 @@
 --      only 10 minutes after it was made, and by then the worker that got 'go' has stopped: each storage call has a
 --      20 second timeout and an edge function run ends well within 10 minutes. So a delete from an abandoned claim
 --      ended before the claim was timed out, and a hold placed after that can't be overtaken by it (CodeAnt on #700).
+--   7. Owner decision D-264 (8 Dec 2026): an export that includes an erased customer has its files deleted at once.
+--      zella_erase_customer_records (D-139 follow up 4's version) now, after ending the exports (follow up 2), queues
+--      every export ended for an erasure at the front of this queue (erased = true, due now) while the switch is on;
+--      the claim hands out erased items before routine ones, and its sweep marks as erased any export ended for an
+--      erasure that was not queued yet (ended while the switch was off, or ended when it finished). So the files go
+--      on the worker's next run, first in its batch. The worker is not woken by the erasure itself: that needs a
+--      database call to the worker (its address and a key the database holds), an owner decision.
 --   The worker is the business-export edge function (purge.ts), on its existing timed job, which is off.
 -- VERSION GUARD (DB-3): each new function and the table must be absent or exactly this file's version; the functions it
--- uses (zella_setting, zella_retention_on_hold, zella_platform_alert) and the business_export_jobs table must exist.
+-- uses (zella_setting, zella_retention_on_hold, zella_platform_alert) and the business_export_jobs table must exist;
+-- zella_erase_customer_records must be D-139 follow up 4's version b98a64272fe24582fb6e2dc9e5e36d7d
+-- (-> b601f9827a7345c0d82452cf6b179b64) or this file's (ORDER: right after sql/zella_erase_customer_other_refs.sql).
 -- Otherwise VERSION_MISMATCH and nothing changes. Runs at read committed only, after the schema change lock.
 -- SAFE TO RUN TWICE (DB-2).
 -- WHO CAN DO WHAT AFTER: only the server (service_role) claims, dispatches and reports; nobody else can read the queue.
 -- VERIFY: select public.zella_export_files_purge_claim(1);   -- {"live": false, ...} until the owner turns it on
 -- TESTS: tests/export_file_purge/run.sh (isolated database only); web/supabase/functions/business-export/purge_test.ts.
--- ROLLBACK (DB-4, NN-10): sql/rollback/zella_export_file_purge_rollback.sql drops the functions, the trigger, the setting
+-- ROLLBACK (DB-4, NN-10): sql/rollback/zella_export_file_purge_rollback.sql restores zella_erase_customer_records
+-- exactly (b601f982 -> b98a6427, ROLLBACK_DRIFT otherwise), then drops the functions, the trigger, the setting
 -- and the queue (queue rows only; files already deleted stay deleted). DEPLOY: database, then the edge function; each with the
 -- owner's approval (NN-4); the switch stays off until the owner turns it on.
 -- Rules: PRV-4, PRV-5, ARC-4, ARC-8, SCL-2, AUT-2, AUT-5, TEN-1, TEN-2, SEC-7, DB-1 to DB-4, DB-12, DB-13, QA-3.
@@ -66,7 +76,7 @@ begin
     raise exception 'VERSION_MISMATCH: something this file needs is missing';
   end if;
   for f in select * from (values
-      ('public.zella_export_files_purge_claim(integer)', 'd3b5eb8bcc320a07b152a2ae4b78950f'),
+      ('public.zella_export_files_purge_claim(integer)', 'e2781fdd7018c0047839f70674b1c415'),
       ('public.zella_export_files_purge_result(uuid,uuid,boolean,text)', '8cdd814285fa1a4884375a68292c4a79'),
       ('public.zella_export_files_purge_dispatch(uuid,uuid)', 'df174344c35a0ec7209cec56cfe29de7'),
       ('public.zella_export_files_purge_hold_alert()', '143f23365396b5f13a74d8e702e280be')) v(sig, want) loop
@@ -90,6 +100,8 @@ create table if not exists public.export_file_purges (
   claim_token uuid,
   last_error text,
   files_deleted integer not null default 0,
+  -- the export held a customer who was erased (D-264): its files are deleted at once, ahead of routine items
+  erased boolean not null default false,
   created_at timestamptz not null default now(),
   done_at timestamptz
 );
@@ -117,8 +129,12 @@ begin
     return jsonb_build_object('live', false, 'due', v_due, 'items', '[]'::jsonb);
   end if;
   update public.business_export_jobs set status = 'expired' where status = 'ready' and expires_at < now();
-  insert into public.export_file_purges (job_id, business_id)
-  select j.id, j.business_id from public.business_export_jobs j where j.status in ('expired', 'failed')
+  -- an export ended by a customer erasure (D-264) goes ahead of routine items, also one the erasure could not queue
+  -- itself (ended while this switch was off, or ended later when it finished: zella_export_erasure_end)
+  insert into public.export_file_purges (job_id, business_id, erased)
+  select j.id, j.business_id, exists (select 1 from public.audit_logs a where a.entity_type = 'business_export' and a.entity_id = j.id
+                                        and a.action = 'export.ended_for_erasure')
+    from public.business_export_jobs j where j.status in ('expired', 'failed')
   on conflict (job_id) do nothing;
   -- a claim the worker never reported on (it stopped or lost its answer) counts as a failure, with the same growing
   -- delay; the tenth stops the purge with an alert (AUT-5)
@@ -137,7 +153,7 @@ begin
     select q.job_id from public.export_file_purges q
      where q.status in ('queued', 'failed') and q.next_attempt_at <= now() and q.failures < 10
        and (q.business_id is null or not public.zella_retention_on_hold(q.business_id))
-     order by q.next_attempt_at limit greatest(1, least(coalesce(p_limit, 20), 50)) for update skip locked),
+     order by q.erased desc, q.next_attempt_at limit greatest(1, least(coalesce(p_limit, 20), 50)) for update skip locked),
   u as (
     update public.export_file_purges q set status = 'sending', attempts = q.attempts + 1, next_attempt_at = now(), claim_token = gen_random_uuid(),
            dispatched_at = null
@@ -240,4 +256,46 @@ revoke all on function public.zella_export_files_purge_claim(integer), public.ze
   from public, anon, authenticated;
 grant execute on function public.zella_export_files_purge_claim(integer), public.zella_export_files_purge_result(uuid, uuid, boolean, text),
   public.zella_export_files_purge_dispatch(uuid, uuid) to service_role;
+
+-- D-264 (owner, 8 Dec 2026): the customer erasure queues the exports it ends at the front of this queue, at once
+-- (zella_erase_customer_records, D-139 follow up 4's version b98a64272fe24582fb6e2dc9e5e36d7d -> b601f9827a7345c0d82452cf6b179b64, or this file's).
+do $zdo$
+declare
+  f constant regprocedure := to_regprocedure('public.zella_erase_customer_records(uuid,uuid)');
+  known constant jsonb := jsonb_build_object('b98a64272fe24582fb6e2dc9e5e36d7d', 'b601f9827a7345c0d82452cf6b179b64');
+  d text; v text;
+begin
+  if f is null then raise exception 'VERSION_MISMATCH: public.zella_erase_customer_records(uuid,uuid) is missing'; end if;
+  d := pg_get_functiondef(f); v := md5(d);
+  if exists (select 1 from jsonb_each_text(known) x where x.value = v) then return; end if;   -- already done
+  if not known ? v then raise exception 'VERSION_MISMATCH: public.zella_erase_customer_records(uuid,uuid) is not a version this file was written for'; end if;
+  if (length(d) - length(replace(d, $o$
+end
+$function$$o$, ''))) / length($o$
+end
+$function$$o$) <> 1 then
+    raise exception 'VERSION_MISMATCH: public.zella_erase_customer_records(uuid,uuid): the text to change was not found exactly once';
+  end if;
+  d := replace(d, $o$
+end
+$function$$o$, $n$
+  -- the files of the exports this erasure ended are deleted at once (owner decision D-264, 8 Dec 2026): they go to the
+  -- front of the export file purge queue now, only while export_file_purge_live is on (ARC-8; otherwise the claim's
+  -- sweep queues them, also ahead of routine items). A queued item already there is moved to the front.
+  if coalesce(public.zella_setting('export_file_purge_live', 'false'::jsonb) = 'true'::jsonb, false) then
+    insert into public.export_file_purges as q (job_id, business_id, erased, next_attempt_at)
+    select j.id, j.business_id, true, now() from public.business_export_jobs j
+     where j.business_id = p_business_id and j.status = 'expired'
+       and exists (select 1 from public.audit_logs a where a.business_id = p_business_id and a.entity_type = 'business_export'
+                     and a.entity_id = j.id and a.action = 'export.ended_for_erasure')
+    on conflict (job_id) do update set erased = true, next_attempt_at = least(q.next_attempt_at, now())
+     where q.status = 'queued';
+  end if;
+end
+$function$$n$);
+  if md5(d) <> known ->> v then raise exception 'VERSION_MISMATCH: unexpected new public.zella_erase_customer_records(uuid,uuid) definition'; end if;
+  execute d;
+  if md5(pg_get_functiondef(f)) <> known ->> v then raise exception 'VERSION_MISMATCH: stored public.zella_erase_customer_records(uuid,uuid) differs'; end if;
+end $zdo$;
+
 commit;
