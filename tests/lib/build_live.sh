@@ -49,6 +49,39 @@ LOCKS=${ZPG_LOCK_DIR:-/tmp/zella-build-live-locks}; mkdir -p "$LOCKS" || exit 1
 for n in $(printf '%s\n' "$DB" "$TPL" | sort -u); do
   exec {fd}> "$LOCKS/$n.lock" && flock "$fd" || { echo "build_live: could not lock $n" >&2; exit 1; }
 done
+# a name a running test has claimed (a session advisory lock on 'zella_test_db:<name>', tests/lib/name_claim.sh) is
+# never dropped or built here, unless this build is that test's own: it passes the names it holds in ZELLA_NAME_CLAIMED
+# (space separated), its claim session's server process in ZELLA_NAME_CLAIM_PID and that session's run-unique
+# application_name in ZELLA_NAME_CLAIM_APP, and that live session, matched by both, must really hold each such name
+# (the variables alone prove nothing: a claim session that has died has let the name go, another run may own it now,
+# and its process ID may be reused; CodeAnt and the backend review on #740). A claimed name, the template included, is
+# refused at once here; before #740 a build naming another build's template waited on its lock file instead. Checked after the file locks above; a name nobody claimed is built as
+# before. A check that can't run refuses.
+. "$REPO/tests/lib/name_claim.sh"
+for n in $(printf '%s\n' "$DB" "$TPL" | sort -u); do
+  case " ${ZELLA_NAME_CLAIMED:-} " in *" $n "*)
+    [[ "${ZELLA_NAME_CLAIM_PID:-}" =~ ^[0-9]+$ && "${ZELLA_NAME_CLAIM_APP:-}" =~ ^zclaim_[0-9_]+$ ]] || { echo "build_live: $n is listed in ZELLA_NAME_CLAIMED without a claim session (ZELLA_NAME_CLAIM_PID and ZELLA_NAME_CLAIM_APP); use tests/lib/name_claim.sh" >&2; exit 1; }
+    held=$("${P[@]}" -d postgres -c "select count(*) from ($(zclaim_held_sql "$ZELLA_NAME_CLAIM_PID" "$ZELLA_NAME_CLAIM_APP" "'$n'")) h") \
+      || { echo "build_live: could not check this run's claim on $n" >&2; exit 1; }
+    [ "$held" = 1 ] || { echo "build_live: this run's claim on $n is not held by a live session (process $ZELLA_NAME_CLAIM_PID); nothing is built" >&2; exit 1; }
+    continue;; esac
+  free=$("${P[@]}" -d postgres -c "select case when pg_try_advisory_lock(k) then pg_advisory_unlock(k) else false end from (select hashtextextended('zella_test_db:' || '$n', 0) as k) x") \
+    || { echo "build_live: could not check whether a running test claimed $n" >&2; exit 1; }
+  [ "$free" = t ] || { echo "build_live: $n is claimed by a running test; choose another name" >&2; exit 1; }
+done
+# zrec <db>: a claimed database this build has just made goes to the claiming run's OID record at once
+# (ZELLA_NAME_CLAIM_OIDS, tests/lib/name_claim.sh), so the run drops it even if this build, or the run, stops right
+# after (CodeAnt on #740). Only names in ZELLA_NAME_CLAIMED; nothing to do for a build that isn't a claiming run's.
+# zrec <db> <oid>: the OID this build already read for it (its OID file, #288), else it is looked up now
+zrec() {
+  [ -n "${ZELLA_NAME_CLAIM_OIDS:-}" ] || return 0
+  case " ${ZELLA_NAME_CLAIMED:-} " in *" $1 "*) ;; *) return 0;; esac
+  local o=${2:-}
+  [ -n "$o" ] || o=$("${P[@]}" -d postgres -c "select oid from pg_database where datname = '$1'") \
+    || { echo "build_live: could not read the OID of $1, just made; drop it by this exact name if it is there" >&2; return 1; }
+  [ -z "$o" ] || echo "$1 $o" >> "$ZELLA_NAME_CLAIM_OIDS" \
+    || { echo "build_live: could not record the OID of $1 ($o), just made; drop it by this exact name" >&2; return 1; }
+}
 # a target is dropped before it is built: never one that is another test's template (marked with its inputs below)
 if [ "$DB" != "$TPL" ] && [[ "$("${P[@]}" -d postgres -c "select shobj_description(oid, 'pg_database') from pg_database where datname = '$DB'")" =~ ^[0-9a-f]{12}( |$) \
      || "$("${P[@]}" -d postgres -c "select datistemplate from pg_database where datname = '$DB'")" = t ]]; then
@@ -115,21 +148,30 @@ until_record() { local rc=$? o; o=$(sed -n "s/^$DB //p" "$OIDF" | tail -1)
   if [ -n "$o" ] && [ -n "${ZELLA_OWN_DBS:-}" ] && [ -f "$ZELLA_OWN_DBS" ] && [ "$(dbid "$DB")" = "$o" ]; then
     zella_own_db_record "$DB" "$o" || { echo "build_live: could not record $DB as the caller's (see above); drop it by this exact name" >&2; [ $rc = 0 ] && rc=1; }
   fi
+  # and in a claiming run's OID record (tests/lib/name_claim.sh, #740) by the same OID, if the build stopped before zrec
+  if [ -n "$o" ] && [ "$(dbid "$DB")" = "$o" ]; then zrec "$DB" "$o" || { [ $rc = 0 ] && rc=1; }; fi
   rm -f "$OIDF"; exit $rc; }
 if [ -n "$UNTIL" ]; then   # a past state is built fresh each time
   drop "$DB"
   trap until_record EXIT; trap 'exit 143' TERM INT HUP
   ZRESTORE_OID_FILE=$OIDF "$REPO/sql/baseline/restore.sh" "$DB" > /dev/null 2>&1; rcr=$?
-  [ $rcr = 0 ] || { echo "build_live: restore failed" >&2; exit 1; }
+  [ $rcr = 0 ] || { zrec "$DB"; echo "build_live: restore failed" >&2; exit 1; }
+  zrec "$DB" || exit 1
   apply_files "$DB" || exit 1
   exit 0
 fi
 
-INPUT_FILES=("$REPO"/sql/baseline/*.sql "$REPO/sql/MANIFEST")
-for f in "${FILES[@]}"; do INPUT_FILES+=("$REPO/sql/$f.sql"); done
-inputs=$(cat "${INPUT_FILES[@]}" | md5sum | cut -c1-12) || { echo "build_live: cannot hash the inputs" >&2; exit 1; }
-have=$("${P[@]}" -d postgres -c "select shobj_description(oid, 'pg_database') from pg_database where datname = '$TPL'"); have=${have%% *}   # the stamp, before any owner
+# the md5 of the baseline, sql/MANIFEST and every file it lists (tests/lib/name_claim.sh's zclaim_inputs, one rule)
+inputs=$(zclaim_inputs) || { echo "build_live: cannot hash the inputs" >&2; exit 1; }
+# a fingerprint that can't be read refuses (#740); the stamp is the part before any owner record (#288)
+have=$("${P[@]}" -d postgres -c "select shobj_description(oid, 'pg_database') from pg_database where datname = '$TPL'") \
+  || { echo "build_live: could not read the fingerprint of $TPL" >&2; exit 1; }
+have=${have%% *}
 if [ "$have" != "$inputs" ]; then
+  # a template the claiming run was given and must keep (it existed before the run) is never rebuilt (CodeAnt on #740)
+  if [ "${ZELLA_NAME_KEEP_TEMPLATE:-}" = "$TPL" ]; then
+    echo "build_live: the template $TPL is stale (fingerprint '$have', the inputs are $inputs); it was passed in to be kept, so it is never rebuilt here: choose a new template name" >&2; exit 1
+  fi
   # rebuilt under a name of this run's own, then swapped in by rename (CodeAnt P2 on #288): the live name is never an
   # unmarked template, so a runner's direct DROP DATABASE (which never takes this script's lock) can't remove it at any
   # moment. The old template keeps its mark until it no longer has the live name; only then is it unmarked and dropped.
@@ -176,6 +218,9 @@ if [ "$have" != "$inputs" ]; then
     [ -n "$OLDT_OID" ] && [ "$(dbid "$OLDT")" = "$OLDT_OID" ] && "${P[@]}" -d postgres -c "alter database \"$OLDT\" rename to \"$TPL\"" > /dev/null
     dropown "$NEWT" "$NEWT_OID"; echo "build_live: could not put the new $TPL in place; the old one is back" >&2; exit 1
   fi
+  # the new template has its name: a claimed one goes to the claiming run's OID record at once (#740; the rename keeps
+  # the OID this build recorded when restore.sh made it)
+  zrec "$TPL" "$NEWT_OID" || exit 1
   [ -z "$OLDT_OID" ] || dropown "$OLDT" "$OLDT_OID" || echo "build_live: the old template was kept as $OLDT (see above); drop it with zella_drop_own_template once no run uses it" >&2
   # who built it, in its own comment (CodeAnt P2 on #288): only a run with this ZPG_RUN_ID may drop it with
   # zella_drop_own_template. Built without a run id, it carries only its stamp and is never dropped that way
@@ -192,3 +237,4 @@ trap until_record EXIT; trap 'exit 143' TERM INT HUP
 # the create and its OID in one session, written to the OID file at once; recorded at exit by until_record
 "${P[@]}" -d postgres -c "create database \"$DB\" template $TPL" -c "select '$DB ' || oid from pg_database where datname = '$DB'" >> "$OIDF" \
   || { echo "build_live: copy failed" >&2; exit 1; }
+zrec "$DB" "$(sed -n "s/^$DB //p" "$OIDF" | tail -1)" || exit 1
