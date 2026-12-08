@@ -815,7 +815,8 @@ most often needed:
   Business Profile notifications (NEW_REVIEW, UPDATED_REVIEW pushed to Zella Voice). **Decided, not built**: it needs
   Google Cloud set up and is its own build, not #270. Until then, and as the safety net afterwards, the hourly poll
   (`zella_review_ingest_for` sets the next fetch an hour on; built on open PRs #267 and #270, off) picks them up;
-  `zella_review_fetch_now` (server only) is ready for the push handler. A regular fetch that fills its 4 pages before it
+  `zella_review_fetch_now` (server only) is ready for the push handler, which must find the business from the verified
+  link's unique `(provider, location_id)`, never from anything in the notification's payload (tenant review of #270). A regular fetch that fills its 4 pages before it
   meets what was read carries on at once from where it stopped; a review Google lists late with an older update time can
   still be missed (accepted).
 - **Migration order (owner, 4 Dec 2026):** billing migrations stack as sign-up payment (`zella_stripe_owner_pay`)

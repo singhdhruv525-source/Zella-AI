@@ -648,14 +648,23 @@ end $fn$;
 -- The reply Google shows is ours (the approved words, from an earlier try whose answer was lost): recorded as posted.
 -- Anyone else's (the owner answered on Google): replied_elsewhere, with their words kept, as the fetch records it.
 -- One past the final check may be at Google from this try: 'sent', nothing changes.
-create or replace function public.zella_review_post_found_reply(p_review_id uuid, p_claim uuid, p_existing_reply text) returns text
+-- p_name: Google's name of the review it answered with. It must be this review of its own location
+-- ("accounts/<the link's account>/locations/<the review's google_location_id>/reviews/<its external id>"), as
+-- zella_review_ingest_for checks: otherwise the answer may be another review's (item pairing gone wrong), and nothing
+-- is written ('wrong_review'; tenant review of #270, TEN-13).
+create or replace function public.zella_review_post_found_reply(p_review_id uuid, p_claim uuid, p_name text, p_existing_reply text) returns text
 language plpgsql security definer set search_path = public as $fn$
-declare r public.reviews; v text := nullif(left(trim(coalesce(p_existing_reply, '')), 4096), '');
+declare r public.reviews; v text := nullif(left(trim(coalesce(p_existing_reply, '')), 4096), ''); v_account text;
 begin
   if p_review_id is null or p_claim is null or v is null then raise exception 'BAD_REQUEST'; end if;
   select * into r from public.reviews where id = p_review_id for update;
   if r.id is null or r.status is distinct from 'posting' or r.post_claim_hash is distinct from encode(sha256(convert_to(p_claim::text, 'UTF8')), 'hex') then return 'not_claimed'; end if;
   if r.post_sending_at is not null and r.post_sending_at >= r.post_claimed_at then return 'sent'; end if;
+  select s.account_id into v_account from public.review_sources s where s.business_id = r.business_id;
+  if v_account is null or r.google_location_id is null
+     or p_name is distinct from ('accounts/' || v_account || '/locations/' || r.google_location_id || '/reviews/' || r.external_id) then
+    return 'wrong_review';
+  end if;
   if v = trim(coalesce(r.reply, '')) then
     update public.reviews set status = 'posted', posted_at = now(), post_error = null, existing_reply = v, post_claimed_at = null, updated_at = now() where id = r.id;
     return 'posted';
@@ -666,7 +675,9 @@ end $fn$;
 
 -- server only: fetch this business's linked location now. For the handler of Google's review notifications (owner: new
 -- reviews are picked up when they arrive; Google's NEW_REVIEW / UPDATED_REVIEW push is decided, not built); the hourly
--- poll stays as the safety net. Only a verified, connected, active link: 'due'; otherwise 'not_linked', nothing changes
+-- poll stays as the safety net. Only a verified, connected, active link: 'due'; otherwise 'not_linked', nothing changes.
+-- The handler must find the business from the verified link's unique (provider, location_id)
+-- (review_sources_google_location_uq), never from anything in the notification's payload (tenant review of #270)
 create or replace function public.zella_review_fetch_now(p_business_id uuid) returns text
 language plpgsql security definer set search_path = public as $fn$
 begin
@@ -944,7 +955,7 @@ revoke all on function public.zella_google_profile_mask_email(text), public.zell
   public.zella_google_profile_connect_check(uuid), public.zella_review_post_release(uuid, uuid),
   public.zella_review_post_result_for(uuid, uuid, integer), public.zella_review_ingest_for(uuid, uuid, integer, jsonb, text),
   public.zella_review_post_not_sent(uuid, uuid, text, integer),
-  public.zella_review_post_found_reply(uuid, uuid, text), public.zella_review_fetch_now(uuid) from public, anon, authenticated;
+  public.zella_review_post_found_reply(uuid, uuid, text, text), public.zella_review_fetch_now(uuid) from public, anon, authenticated;
 grant execute on function public.zella_google_profile_can_connect(uuid), public.zella_google_profile_connect_check(uuid), public.zella_google_profile_candidates(uuid),
   public.zella_google_profile_link(uuid), public.zella_google_profile_status(uuid), public.zella_admin_google_profile_unlink(uuid, text) to authenticated;
 grant execute on function public.zella_google_profile_connection_save(uuid, uuid, text, text, text, text, text), public.zella_google_profile_candidates(uuid),
@@ -953,7 +964,7 @@ grant execute on function public.zella_google_profile_connection_save(uuid, uuid
   public.zella_google_profile_refused(uuid, text, uuid), public.zella_google_profile_expire_waiting(), public.zella_review_post_begin(uuid, uuid, uuid),
   public.zella_review_post_release(uuid, uuid), public.zella_review_post_result_for(uuid, uuid, integer),
   public.zella_review_ingest_for(uuid, uuid, integer, jsonb, text), public.zella_review_post_not_sent(uuid, uuid, text, integer),
-  public.zella_review_post_found_reply(uuid, uuid, text), public.zella_review_fetch_now(uuid) to service_role;
+  public.zella_review_post_found_reply(uuid, uuid, text, text), public.zella_review_fetch_now(uuid) to service_role;
 
 -- ---------------------------------------------------------------- 5. the review functions (archived, then replaced)
 do $m$

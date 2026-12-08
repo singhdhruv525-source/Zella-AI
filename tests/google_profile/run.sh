@@ -700,12 +700,18 @@ check "a reply already on Google is never posted over: ours is posted, the owner
         c := public.zella_review_claim_posts(10);
         select (e ->> 'claim')::uuid into k3 from jsonb_array_elements(c) e where e ->> 'external_id' = 'gz3';
         select (e ->> 'claim')::uuid into k4 from jsonb_array_elements(c) e where e ->> 'external_id' = 'gz4';
-        r := public.zella_review_post_found_reply(z3, gen_random_uuid(), 'Owner wrote this') || ',';
-        r := r || public.zella_review_post_found_reply(z3, k3, 'Owner wrote this') || ',' || public.zella_review_post_found_reply(z4, k4, 'Thanks');
+        r := public.zella_review_post_found_reply(z3, gen_random_uuid(), 'accounts/100/locations/500/reviews/gz3', 'Owner wrote this') || ',';
+        -- Google's answer must name this review of this location (tenant review of #270): another review's, or this
+        -- review of another location, is refused and changes nothing
+        r := r || public.zella_review_post_found_reply(z3, k3, 'accounts/100/locations/500/reviews/gz4', 'Other words') || ',';
+        r := r || public.zella_review_post_found_reply(z3, k3, 'accounts/200/locations/600/reviews/gz3', 'Other words') || ',';
+        r := r || public.zella_review_post_found_reply(z3, k3, 'accounts/999/locations/500/reviews/gz3', 'Other words') || ',';
+        r := r || (select status || '/' || coalesce(existing_reply, '-') from public.reviews where id = z3) || ',';
+        r := r || public.zella_review_post_found_reply(z3, k3, 'accounts/100/locations/500/reviews/gz3', 'Owner wrote this') || ',' || public.zella_review_post_found_reply(z4, k4, 'accounts/100/locations/500/reviews/gz4', 'Thanks');
         raise exception 'R=%', r || ':' || (select string_agg(status || '/' || coalesce(existing_reply, '-') || '/' || (post_claimed_at is null), ',' order by external_id)
           from public.reviews where id in (z3, z4)); end \$\$" 2>&1 | sed -n 's/.*R=//p')" \
-  "not_claimed,replied_elsewhere,posted:replied_elsewhere/Owner wrote this/true,posted/Thanks/true"
-has "never for signed-in people" "$(as $OA "select public.zella_review_post_found_reply('$GA3', gen_random_uuid(), 'x')")" "permission denied"
+  "not_claimed,wrong_review,wrong_review,wrong_review,posting/-,replied_elsewhere,posted:replied_elsewhere/Owner wrote this/true,posted/Thanks/true"
+has "never for signed-in people" "$(as $OA "select public.zella_review_post_found_reply('$GA3', gen_random_uuid(), 'x', 'x')")" "permission denied"
 check "a review that could not be read again says so in the owner's words" \
   "$(q "do \$\$ declare c jsonb; k uuid; z uuid; v text; begin perform set_config('request.jwt.claims', '{\"role\":\"service_role\"}', true);
         insert into public.reviews (business_id, provider, external_id, rating, body, status, reply, decided_at, google_location_id)
@@ -736,7 +742,7 @@ check "the final check refuses a token from an earlier sign-in and gives the cla
 has "and a final check that names no sign-in is refused" "$(svc "select public.zella_review_post_begin('$GA3', gen_random_uuid(), null)::text")" "BAD_REQUEST"
 check "the final check lets a claimed reply go to Google" "$(pb $GA2 '' " ->> 'go'")" "true"
 check "a reply past its final check is never given back" "$(rel $GA2)" "sent"
-check "nor said to be on Google already: it may be there from this try" "$(svc "select public.zella_review_post_found_reply('$GA2', '$(claim $GA2)', 'x')")" "sent"
+check "nor said to be on Google already: it may be there from this try" "$(svc "select public.zella_review_post_found_reply('$GA2', '$(claim $GA2)', 'accounts/100/locations/500/reviews/ga2', 'x')")" "sent"
 check "nor said not to be sent: it may be at Google" "$(svc "select public.zella_review_post_not_sent('$GA2', '$(claim $GA2)', 'token', 503)")" "sent"
 # a result is recorded only for the claim that passed the final check (CodeAnt P2 on #267): the worker that lost its claim
 # can't mark the newer worker's reply posted or failed
