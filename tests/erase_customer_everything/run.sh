@@ -8,7 +8,8 @@
 # sessions). late.sql (D-232) fails before the file and passes after: a late message or Meta reply on an erased
 # customer's conversation is refused. meta_race.sh: a Meta reply a worker claimed before the erasure gets no token after
 # it (the workflow's own call, synchronized on pg_locks). With customers erased, the rollback refuses (ROLLBACK_BLOCKED).
-# claim_test.sh: the run when its name claim session is lost.
+# rollback_race.sh: a rollback during an erasure waits for it and then refuses. claim_test.sh: the run when its name
+# claim session is lost.
 # Run-unique database and template names, claimed for the whole run; only what the run made is dropped, by its OID.
 set -uo pipefail
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -200,6 +201,9 @@ done
 
 # an appointment booked while the erasure runs is erased too: the erasure waits for it (race.sh)
 { zclaim_check; zclaim_build > /dev/null; } && for f in $Q; do q -f "$REPO/$f" > /dev/null; done && q -f "$MIG" > /dev/null || bad "build for the race"
+# the rollback never runs while an erasure that will mark its customer is in flight (rollback_race.sh): first, while no
+# customer is erased under the file yet
+out=$(bash "$REPO/tests/erase_customer_everything/rollback_race.sh" "$DB" 2>&1); [ "$out" = RB_RACE_OK ] && ok "a rollback that comes while an erasure holds its customer waits for it, then refuses (ROLLBACK_BLOCKED)" || bad "rollback race: $out"
 out=$(bash "$REPO/tests/erase_customer_everything/race.sh" "$DB" 2>&1); [ "$out" = RACE_OK ] && ok "an appointment booked during the erasure is erased too (the customer row is locked first)" || bad "race: $out"
 # a Meta reply a worker claimed before the erasure is never sent after it (meta_race.sh: the workflow's own call, waiting on the locks)
 out=$(bash "$REPO/tests/erase_customer_everything/meta_race.sh" "$DB" 2>&1); [ "$out" = META_RACE_OK ] && ok "a Meta reply claimed before the erasure gets no token after it and is cancelled, never queued again" || bad "meta race: $out"
