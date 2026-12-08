@@ -93,3 +93,13 @@ Deno.test("number_assign answers a released number's refusal with a plain 409 th
   assertEquals(e.status, 409);
   assertEquals(/number move/.test(e.message), true);
 });
+
+// CodeAnt on #266: a refusal for the voice line ID alone names the ID, never says the number was released
+Deno.test("number_assign answers a released voice line ID's refusal with its own words, not the number's", async () => {
+  const d = db({ writeError: "PHONE_ID_RELEASED_ELSEWHERE" });
+  const h = settingsHandlers(d.admin, { businessId: "business-b", e164: "+15125550202", label: "Main", vapiPhoneNumberId: "vapi-test-rel" }, ctx, kit);
+  const e = await assertRejects(() => h.handlers.number_assign() as Promise<unknown>, InputError) as InputError;
+  assertEquals(e.status, 409);
+  assertEquals(/voice line ID/.test(e.message) && /number move/.test(e.message), true);
+  assertEquals(/This number was released/.test(e.message), false);
+});

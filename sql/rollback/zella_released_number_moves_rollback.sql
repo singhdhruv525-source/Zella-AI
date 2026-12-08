@@ -26,7 +26,7 @@ begin
     raise exception 'ROLLBACK_DRIFT: roll back sql/zella_admin_number_assign.sql first (its triggers or functions are still installed)';
   end if;
   for r in select * from (values ('public.zella_released_number_record()', '8cae8b01a021f90f4c590c608384f9f0'),
-                                 ('public.zella_released_number_guard()', '2f6f955022b7bade4d31aaa27524ee10'),
+                                 ('public.zella_released_number_guard()', 'cd6e3cdc901f1cc704d376b08e24c759'),
                                  ('public.zella_released_number_record_all()', '693a25c99e5ce702467f2ca4d4f3c8a1')) v(sig, want) loop
     f := to_regprocedure(r.sig);
     if f is not null and md5(pg_get_functiondef(f)) <> r.want then raise exception 'ROLLBACK_DRIFT: % is not the migration''s version', r.sig; end if;
