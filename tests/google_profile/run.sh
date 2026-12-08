@@ -81,6 +81,23 @@ svc() { q "do \$\$ declare v text; begin perform set_config('request.jwt.claims'
   set local role service_role; begin execute \$q\$$1\$q\$ into v; exception when others then v := 'ERR:' || sqlerrm; end; reset role; raise notice 'V=%', v; end \$\$" 2>&1 | sed -n 's/.*V=//p'; }
 anon() { q "do \$\$ declare v text; begin perform set_config('request.jwt.claims', '{\"role\":\"anon\"}', true);
   set local role anon; begin execute \$q\$$1\$q\$ into v; exception when others then v := 'ERR:' || sqlerrm; end; reset role; raise notice 'V=%', v; end \$\$" 2>&1 | sed -n 's/.*V=//p'; }
+# Races with a real second session, no fixed sleeps: hold_start runs SQL in a session (a run-unique PGAPPNAME) whose
+# transaction stays open until hold_end commits or rolls it back; blocked waits until a session of that name waits for a
+# lock in this database, read after pg_stat_clear_snapshot(), and fails the test after 60 seconds
+HN=0
+hold_start() { HN=$((HN + 1)); HAPP="zgprof_hold_${R}_$HN"; local got=""
+  { coproc HOLD { exec env PGAPPNAME="$HAPP" "${PS[@]}" -d $DB 2>&1; }; } 2> /dev/null   # bash notes the claim session's coproc; harmless
+  HOLD_IN=${HOLD[1]}; HOLD_OUT=${HOLD[0]}; HOLD_P=$HOLD_PID
+  echo "begin; $1; select 'held';" >&"$HOLD_IN"
+  read -r -t 60 got <&"$HOLD_OUT"; [ "$got" = held ] || { bad "the second session could not hold its change: $got"; return 1; }; }
+hold_end() { echo "$1;" >&"$HOLD_IN"; echo '\q' >&"$HOLD_IN"; wait "$HOLD_P" 2> /dev/null; }
+blocked() { local until=$((SECONDS + 60)) n
+  while [ $SECONDS -lt $until ]; do
+    n=$(q "select pg_stat_clear_snapshot(); select count(*) from pg_locks l join pg_stat_activity a using (pid)
+            where a.application_name = '$1' and a.datname = current_database() and not l.granted" | tail -1)
+    [ "${n:-0}" -ge 1 ] && return 0
+  done
+  return 1; }
 live() { q "insert into public.platform_settings (key, value) values ('reviews_live', '$1'::jsonb) on conflict (key) do update set value = excluded.value" > /dev/null; }
 
 PROD_MD5S="zella_oauth_state_issue(text,uuid,uuid,text,integer)=26d8f9711f20f6cef0b889c5848cac16
@@ -280,11 +297,13 @@ has "an expired choice can't be linked" "$(link $OA $C503)" "CANDIDATE_EXPIRED"
 # a newer sign-in, with another Google account, while the owner's pick from the earlier list waits for the business
 # lock: the pick is read again after the lock and refused, never linked under the new account (CodeAnt P2 on #267)
 HZ=$(signin $OA $A)
-q "do \$\$ begin perform public.zella_google_profile_connection_save('$OA', '$A', 'sub-z', 'owner.a@example.com', '$SCOPE', 'test-refresh-token-z', '$HZ');
-   perform pg_sleep(2); end \$\$" > /dev/null 2>&1 &
-BG=$!; sleep 0.7
-has "a pick from a list a newer sign-in replaced is refused once the lock is free" "$(link $OA $C500)" "CANDIDATE_EXPIRED"
-wait $BG
+hold_start "do \$\$ begin perform public.zella_google_profile_connection_save('$OA', '$A', 'sub-z', 'owner.a@example.com', '$SCOPE', 'test-refresh-token-z', '$HZ'); end \$\$"
+CAPP="zgprof_pick_$R"; OUTF=$(mktemp)
+PGAPPNAME=$CAPP link $OA $C500 > "$OUTF" 2>&1 &
+BG=$!
+blocked $CAPP && ok "the pick waits for the newer sign-in's business lock" || bad "the pick never waited for the lock"
+hold_end commit; wait $BG
+has "a pick from a list a newer sign-in replaced is refused once the lock is free" "$(cat "$OUTF")" "CANDIDATE_EXPIRED"
 check "and nothing was linked" "$(q "select count(*) from public.review_sources where business_id = '$A' and verification = 'google_sign_in'")" "0"
 save $OA $A sub-a owner.a@example.com "$SCOPE" test-refresh-token-a1 > /dev/null; cands $OA $A "$ITEMS" > /dev/null; C500=$(cid $A 500)
 has "the owner links the verified profile" "$(link $OA $C500)" '"linked": true'
@@ -412,13 +431,17 @@ check "a reply past its final check with no result is never claimed again; after
           || ':' || status || ':' || (post_error is not null) || ':' || v from public.reviews where id = '$GA2');
         end \$\$" 2>&1 | sed -n 's/.*R=//p')" "none:failed:true:not_claimed"
 # a relink holds the connection row, which the final check waits for (CodeAnt P1 on #267, D-90.3): the check either comes
-# first (an already authorized dispatch) or sees the new link. Here the relink is held open 2 seconds, then undone
+# first (an already authorized dispatch) or sees the new link. Here the relink is held open in a second session until the
+# final check is seen waiting for its lock, then undone
 cands $OA $A "$ITEMS" > /dev/null; C503B=$(cid $A 503)
-q "do \$\$ begin perform set_config('request.jwt.claims', json_build_object('sub', '$OA', 'role', 'authenticated', 'aal', 'aal2')::text, true);
-   set local role authenticated; perform public.zella_google_profile_link('$C503B'); perform pg_sleep(2); raise exception 'undone'; end \$\$" > /dev/null 2>&1 &
-BGL=$!; sleep 0.7; T0=$(date +%s%N)
-GO3=$(pb $GA3 '' " ->> 'go'"); T1=$(date +%s%N); wait $BGL
-check "the final check waits for a relink in progress, then goes on the link that stands" "$GO3:$(( (T1 - T0) > 900000000 ))" "true:1"
+hold_start "do \$\$ begin perform set_config('request.jwt.claims', json_build_object('sub', '$OA', 'role', 'authenticated', 'aal', 'aal2')::text, true);
+   set local role authenticated; perform public.zella_google_profile_link('$C503B'); reset role; end \$\$"
+CAPP="zgprof_check_$R"; OUTF=$(mktemp)
+PGAPPNAME=$CAPP pb $GA3 '' " ->> 'go'" > "$OUTF" 2>&1 &
+BGL=$!
+blocked $CAPP && W=1 || W=0
+hold_end rollback; wait $BGL
+check "the final check waits for a relink in progress, then goes on the link that stands" "$(cat "$OUTF"):$W" "true:1"
 check "the link that stands is the one the reply came from" "$(q "select location_id from public.review_sources where business_id = '$A'")" "500"
 check "the team's unlink takes the connection row too" \
   "$(q "select (strpos(d, 'from public.google_profile_connections') between 1 and strpos(d, 'update public.review_sources'))::text
@@ -458,9 +481,13 @@ HP=$(signin $OA $A)   # another one whose state was used up just before the disc
 # on the business row (oauth_states' foreign key), which the disconnect's row lock waits for, so the disconnect sees it
 # and uses it up; one issued after the disconnect took that lock waits for it and starts after it
 HI=$(nh "inflight-$R")
-q "do \$\$ begin perform public.zella_oauth_state_issue('$HI', '$OA', '$A', 'google_profile', 300); perform pg_sleep(2); end \$\$" > /dev/null 2>&1 &
-BGI=$!; sleep 0.7
-check "disconnect hands the token back once, for revoking at Google" "$(svc "select public.zella_google_profile_disconnect('$OA', '$A') ->> 'token'")" "test-refresh-token-a2"
+hold_start "do \$\$ begin perform public.zella_oauth_state_issue('$HI', '$OA', '$A', 'google_profile', 300); end \$\$"
+CAPP="zgprof_disc_$R"; OUTF=$(mktemp)
+PGAPPNAME=$CAPP svc "select public.zella_google_profile_disconnect('$OA', '$A') ->> 'token'" > "$OUTF" 2>&1 &
+BGI=$!
+blocked $CAPP && ok "the disconnect waits for the sign-in state being issued" || bad "the disconnect never waited for the state's lock"
+hold_end commit; wait $BGI
+check "disconnect hands the token back once, for revoking at Google" "$(cat "$OUTF")" "test-refresh-token-a2"
 # one lock order with connecting, so a disconnect and a reconnect never deadlock (connecting locks the business row, then
 # the Vault secret, then the connection; disconnect took the connection, then the Vault secret): disconnect now takes the
 # business row before anything else, as connecting does
@@ -468,7 +495,6 @@ check "disconnect locks the business row before the connection and the Vault sec
   "$(q "select (strpos(d, 'from public.businesses where id = p_business_id for update') between 1 and strpos(d, 'from public.google_profile_connections where business_id = p_business_id for update'))::text
         from pg_get_functiondef('public.zella_google_profile_disconnect(uuid,uuid)'::regprocedure) d")" "true"
 check "can't be finished after it" "$(svc "select public.zella_oauth_state_consume('$HD', '$OA', '$A', 'google_profile')::text")" "false"
-wait $BGI
 check "a state being issued when the disconnect ran is used up by it" "$(svc "select public.zella_oauth_state_consume('$HI', '$OA', '$A', 'google_profile')::text")" "false"
 has "and never saves a token" "$(save $OA $A sub-a owner.a@example.com "$SCOPE" test-refresh-token-late $HI)" "STALE_SIGN_IN"
 # one whose state was used up before the disconnect never saves its token afterwards: the owner's disconnect wins
