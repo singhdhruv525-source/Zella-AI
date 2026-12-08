@@ -21,7 +21,9 @@
 # Each name is claimed for the whole run with a session advisory lock (a second run with the same name refuses at
 # once), every database this run makes is recorded by its OID right after it is made, and only those are dropped; a
 # name that already exists is refused; a template passed in that already existed is used, never dropped. A lookup that
-# fails refuses the run (never read as "doesn't exist"), and a template this run made must be recorded (#740).
+# fails refuses the run (never read as "doesn't exist"), and a template this run made must be recorded (#740). The
+# template name is claimed whether or not it exists, and a structure fingerprint that can't be read fails the run
+# (tests/one_callback_per_transfer/harness_test.sh tests/emergency_callback_late_failure/run.sh checks both).
 set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"; REPO="$(cd "$HERE/../.." && pwd)"
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}
@@ -50,13 +52,14 @@ for n in "$DB" "${DB}_w" "${DB}_c"; do
   zlock "$n" || { echo "REFUSED: another run is using the name $n (set ZTEST_DB to a new name)" >&2; exit 1; }
   absent "$n" || { echo "REFUSED: $n already exists; this suite uses only databases it makes (set ZTEST_DB to a new name)" >&2; exit 1; }
 done
-TPL_NEW=0
-if absent "$ZPG_TEMPLATE"; then
-  zlock "$ZPG_TEMPLATE" || { echo "REFUSED: another run is making the template $ZPG_TEMPLATE (set ZPG_TEMPLATE to a new name)" >&2; exit 1; }
-  absent "$ZPG_TEMPLATE" && TPL_NEW=1
-fi
-# the names this run holds: tests/lib/build_live.sh (#740) refuses a name another run has claimed, never these
-export ZELLA_NAME_CLAIMED="$DB ${DB}_w ${DB}_c$([ "$TPL_NEW" = 1 ] && echo " $ZPG_TEMPLATE")"
+# the template name is claimed whether or not it exists (CodeAnt on #278, the same harness): a template another run has
+# just made exists, and that run drops it at its end, so seeing it is no reason to skip the claim. While another run
+# holds it, this run refuses; only after the claim is "made by this run" decided, by whether it exists now
+zlock "$ZPG_TEMPLATE" || { echo "REFUSED: another run is using the name $ZPG_TEMPLATE (set ZPG_TEMPLATE to a new name)" >&2; exit 1; }
+TPL_NEW=0; absent "$ZPG_TEMPLATE" && TPL_NEW=1
+# the names this run holds, the template always: tests/lib/build_live.sh (#740) refuses a name another run has claimed,
+# never these
+export ZELLA_NAME_CLAIMED="$DB ${DB}_w ${DB}_c $ZPG_TEMPLATE"
 declare -A MADE=()
 mark() { local o; o=$(dboid "$1") || { echo "FAIL $1: its OID could not be read; if this run made it, drop it by this exact name"; exit 1; }
   if [ -n "$o" ]; then MADE[$1]=$o; else unset "MADE[$1]"; fi; }
@@ -66,9 +69,11 @@ dropmade() { local o rec=${MADE[$1]:-}; unset "MADE[$1]"; [[ "$rec" =~ ^[0-9]+$ 
   "${P[@]}" -d postgres -c "drop database if exists \"$1\" with (force)" > /dev/null 2>&1 && [ -z "$(dboid "$1")" ] \
     || { echo "FAIL cleanup: $1 could not be dropped; drop it by this exact name"; return 1; }; }
 cleanup() { local rc=$? d; for d in "${!MADE[@]}"; do [ "$d" = "$ZPG_TEMPLATE" ] || dropmade "$d" || rc=1; done
-  [ "$TPL_NEW" = 1 ] && { dropmade "$ZPG_TEMPLATE" || rc=1; }; kill "$ZLK_PID" 2> /dev/null; exit $rc; }
+  [ "$TPL_NEW" = 1 ] && { dropmade "$ZPG_TEMPLATE" || rc=1; }; kill "$ZLK_PID" 2> /dev/null; rm -f "${FPFAIL:-}"; exit $rc; }
 trap cleanup EXIT
-finish() { echo "$passes passed, $fails failed"; [ "$fails" = 0 ]; exit; }
+FPFAIL=$(mktemp)
+finish() { [ -s "$FPFAIL" ] && bad "the structure fingerprint could not be read ($(sort -u "$FPFAIL" | head -3 | tr '\n' ' ')); every check comparing fingerprints is void"
+  rm -f "$FPFAIL"; echo "$passes passed, $fails failed"; [ "$fails" = 0 ]; exit; }
 
 F="$REPO/sql/zella_emergency_callback_late_failure.sql"; RB="$REPO/sql/rollback/zella_emergency_callback_late_failure_rollback.sql"
 RB278="$REPO/sql/rollback/zella_one_callback_per_transfer_rollback.sql"
@@ -76,7 +81,12 @@ S="public.zella_create_callback(uuid,text,text,text,text,timestamp with time zon
 M="migration = 'zella_emergency_callback_late_failure'"
 q() { "${P[@]}" -d "$DB" -c "set client_min_messages = warning" -c "$1" 2>&1 | tail -1; }
 md() { q "select left(md5(pg_get_functiondef('$T'::regprocedure)), 8) || '/' || left(md5(pg_get_functiondef('$S'::regprocedure)), 8)"; }
-fp() { "${P[@]}" -d "$DB" -f "$REPO/sql/live/fingerprint.sql" | md5sum | cut -c1-32; }
+# the structure fingerprint of $DB. A psql that fails, or answers nothing, is never hashed (CodeAnt nitpick on #278: two
+# failed fingerprints would hash alike and a rollback check would pass): it is recorded, and finish fails the run
+# ("FAIL the structure fingerprint could not be read"); the value given back is unique, so it matches nothing
+fp() { local out; if out=$("${P[@]}" -d "$DB" -f "$REPO/sql/live/fingerprint.sql" 2> /dev/null) && [ -n "$out" ]; then
+    printf '%s\n' "$out" | md5sum | cut -c1-32
+  else echo "$DB" >> "$FPFAIL"; echo "FP_FAILED_${RANDOM}_${RANDOM}_$(date +%s%N)"; fi; }
 err() { "${P[@]}" -d "$DB" -f "$1" 2>&1 | sed -nE 's/^.*ERROR: +([A-Z_]+):.*/\1/p; t; s/^.*ERROR: .*/ERROR/p' | head -1; }
 chain() { local f e; for f in "$@"; do e=$(err "$REPO/sql/$f.sql"); [ -z "$e" ] || { echo "$f:$e"; return; }; done; }
 # a behavior test (each fails at the end if any case failed): its "<n> passed, <m> failed" line and its exit status
