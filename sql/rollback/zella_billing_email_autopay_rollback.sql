@@ -13,6 +13,11 @@ do $$ begin
   end if;
 end $$;
 select pg_advisory_xact_lock(hashtextextended('zella_billing_chain', 0));   -- the billing chain lock (docs/admin/DEPLOY_ORDER.md)
+-- DROP TRIGGER takes ACCESS EXCLUSIVE on subscriptions, which the call gate reads on every call
+-- (sql/zella_call_limits.sql): wait at most 5 seconds for any lock from here, never queue for long behind a Stripe
+-- webhook's update and hold every reader up behind this rollback (AI-12, backend review on #687); on a timeout nothing
+-- changes, run it again
+set local lock_timeout = '5s';
 
 do $$
 declare d text; arch_def text; arch_md5 text;

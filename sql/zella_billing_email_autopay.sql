@@ -13,9 +13,13 @@
 -- is trusted only when it was recorded for the row's current subscription (CodeAnt nitpick on #687): Stripe's handlers
 -- record no subscription id beside the mode, and a value written again unchanged can't be told from one left behind,
 -- so the one place the two subscriptions can be told apart is the moment the row's subscription id changes. A trigger
--- this file adds, zella_billing_mode_new_subscription, removes the replaced subscription's collection_method there
--- (unless the same statement writes a new one), so a mode on the row is always one recorded under its current
--- subscription id. A new subscription whose applied update recorded no mode (a handler before owner-pay's) is then
+-- this file adds, zella_billing_mode_new_subscription, removes the replaced subscription's collection_method there,
+-- so a mode on the row is always one recorded under its current subscription id. The exact rule: in an update that
+-- changes the row's Stripe subscription id, collection_method is removed when its value after the statement equals
+-- its value before (absent counts as a value); a statement that writes a different value keeps it. A BEFORE trigger
+-- sees only the row before and after, so a statement that writes the same value again can't be told from one that
+-- left it alone: that value is removed too, and the next customer.subscription.updated records it again (no writer
+-- changes the subscription id and the mode in one statement today; Checkout sets only the id). A new subscription whose applied update recorded no mode (a handler before owner-pay's) is then
 -- not known: neutral words, never the old subscription's mode. The other readers of collection_method
 -- (sql/zella_stripe_owner_pay.sql, sql/zella_extra_line_money_rules.sql R4) read the new subscription as "not
 -- reported yet", which is their own rule (Checkout always charges automatically). No Stripe subscription: no autoPayOn
@@ -99,7 +103,8 @@ $$;
 
 -- the mode on a subscription row is its current Stripe subscription's (CodeAnt nitpick on #687): when the row's Stripe
 -- subscription id changes (Checkout puts a new subscription on a cancelled business's row), the replaced
--- subscription's collection_method is removed, unless the same statement writes one. The next
+-- subscription's collection_method is removed when the statement leaves it at the value it had (written again unchanged
+-- included: a BEFORE trigger can't tell the two apart); a different value it writes is kept. The next
 -- customer.subscription.updated that records a mode writes the new subscription's own
 create or replace function public.zella_billing_mode_new_subscription() returns trigger
 language plpgsql security definer set search_path = public as $$
@@ -111,6 +116,10 @@ begin
   return new;
 end $$;
 revoke all on function public.zella_billing_mode_new_subscription() from public, anon, authenticated;
+-- the trigger DDL takes ACCESS EXCLUSIVE on subscriptions, which the call gate reads on every call
+-- (sql/zella_call_limits.sql): wait at most 5 seconds for it, never queue for long behind a Stripe webhook's update
+-- and hold every reader up behind this file (AI-12, backend review on #687); on a timeout nothing changes, run it again
+set local lock_timeout = '5s';
 drop trigger if exists zella_billing_mode_new_subscription on public.subscriptions;
 create trigger zella_billing_mode_new_subscription before update of external_subscription_id on public.subscriptions
   for each row execute function public.zella_billing_mode_new_subscription();

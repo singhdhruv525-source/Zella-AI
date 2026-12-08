@@ -169,6 +169,23 @@ reported "sub_fourth_$BR"; invoice "$BR" in_r6
   && ok "once the fourth subscription's own mode is recorded (send_invoice, the same as the third's), it counts: autoPayOn false" \
   || bad "fourth, recorded: $(fact C1 autoPayOn "$BR")|$(fact C1 autoPayUnknown "$BR")"
 
+# the trigger's exact rule (backend review on #687): in an update that changes the subscription id, a mode left at the
+# value it had is removed, written again unchanged included (a BEFORE trigger can't tell the two apart); a different
+# value written in the same statement is kept
+BS=$(mkbiz 'Test Switch Salon' 'America/Chicago'); industry "$BS" beauty-salon; plan "$BS" apex 3 > /dev/null
+sub "$BS" cancelled charge_automatically '2 days'
+cmode() { q "select coalesce(metadata ->> 'collection_method', 'removed') from public.subscriptions where business_id = '$BS'"; }
+q "update public.subscriptions set external_subscription_id = 'sub_s2_$BS', metadata = metadata || '{\"collection_method\":\"charge_automatically\"}' where business_id = '$BS'" > /dev/null
+M_SAME=$(cmode)
+q "update public.subscriptions set metadata = metadata || '{\"collection_method\":\"charge_automatically\"}' where business_id = '$BS'" > /dev/null
+q "update public.subscriptions set external_subscription_id = 'sub_s3_$BS', metadata = metadata || '{\"collection_method\":\"send_invoice\"}' where business_id = '$BS'" > /dev/null
+M_DIFF=$(cmode)
+q "update public.subscriptions set metadata = metadata || '{\"collection_method\":\"send_invoice\"}', updated_at = now() where business_id = '$BS'" > /dev/null
+M_KEEP=$(cmode)
+[ "$M_SAME|$M_DIFF|$M_KEEP" = "removed|send_invoice|send_invoice" ] \
+  && ok "the trigger's rule: a new id with the mode written again unchanged removes it; with a different mode keeps it; no new id, no change" \
+  || bad "trigger rule: same $M_SAME, different $M_DIFF, no id change $M_KEEP"
+
 # ---- B1: renewal soon (the sweep, 3 days before)
 q "select public.zella_billing_email_sweep()" > /dev/null
 [ "$(fact B1 autoPayOn "$BA")|$(fact B1 autoPayOn "$BB")" = "false|true" ] && ok "B1: renewal notice carries autoPayOn from the subscription (off, on)" \
@@ -236,4 +253,32 @@ OUT=$("${P[@]}" -f "$F" 2>&1); OUTR=$("${P[@]}" -f "$RB" 2>&1)
 q "$TDEF" > /dev/null
 [ "$(q "select md5(pg_get_functiondef($TF))")" = "$T1" ] && "${P[@]}" -f "$RB" > /dev/null 2>&1 && [ "$(snapshot)" = "$BEFORE" ] \
   && ok "(set up) this file's trigger function back; the rollback then restores the state before exactly" || bad "restore after trigger drift"
+
+# ---- the trigger DDL waits at most 5 seconds for subscriptions (AI-12, backend review on #687): DROP or CREATE TRIGGER
+# takes ACCESS EXCLUSIVE on subscriptions, and a pending one queued behind a Stripe webhook's open update would block
+# every read of subscriptions behind it (the call gate reads it on every call, sql/zella_call_limits.sql). With a
+# session holding an update on a subscriptions row, the rollback and the file each fail with a lock timeout, at once,
+# changing nothing
+"${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(md)" = "$M1" ] || bad "(set up) apply before the lock check: $(md)"
+LK_APP=zab_hold_$ZSFX; LK_RUN=zab_ddl_$ZSFX; SL=$(snapshot)
+PGAPPNAME=$LK_APP "${P[@]}" -c "begin; update public.subscriptions set updated_at = updated_at where business_id = '$BA'; select pg_sleep(60); commit" > /dev/null 2>&1 & LK_PID=$!
+held=0
+for _ in $(seq 1 100); do
+  [ "$(q "select pg_stat_clear_snapshot(); select count(*) from pg_locks l join pg_stat_activity a on a.pid = l.pid
+          where a.application_name = '$LK_APP' and l.granted and l.relation = 'public.subscriptions'::regclass and l.mode = 'RowExclusiveLock'" | tail -1)" = 1 ] && { held=1; break; }
+  sleep 0.1
+done
+lk_try() {   # file: its output, run with a 20 second cap (the holder sleeps 60); prints the seconds it took last
+  local t0=$SECONDS out; out=$(PGAPPNAME=$LK_RUN timeout 20 "${P[@]}" -f "$1" 2>&1); echo "$out"; echo "took $((SECONDS - t0))"; }
+OUTR=$(lk_try "$RB"); OUTA=$(lk_try "$F")
+alive=0; kill -0 "$LK_PID" 2> /dev/null && alive=1
+[ "$held" = 1 ] && [ "$alive" = 1 ] && [[ "$OUTR" == *"lock timeout"* ]] && [[ "$OUTA" == *"lock timeout"* ]] \
+  && [[ "$(tail -1 <<< "$OUTR")" =~ ^took\ ([0-9]|1[0-2])$ ]] && [[ "$(tail -1 <<< "$OUTA")" =~ ^took\ ([0-9]|1[0-2])$ ]] \
+  && [ "$(md)|$(q "$TRG")" = "$M1|1" ] && [ "$(snapshot)" = "$SL" ] \
+  && ok "with an update held on subscriptions, the rollback and the file each fail with a lock timeout within seconds, changing nothing (AI-12)" \
+  || bad "lock wait: held $held, holder alive $alive; rollback: $(grep -m1 -E 'ERROR|took' <<< "$OUTR") $(tail -1 <<< "$OUTR"); file: $(grep -m1 -E 'ERROR|took' <<< "$OUTA") $(tail -1 <<< "$OUTA"); $(md) $(q "$TRG")"
+q "select count(pg_terminate_backend(pid)) from pg_stat_activity where application_name in ('$LK_APP', '$LK_RUN')" > /dev/null
+wait "$LK_PID" 2> /dev/null
+"${P[@]}" -f "$RB" > /dev/null 2>&1 && [ "$(snapshot)" = "$BEFORE" ] && "${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(md)|$(q "$TRG")" = "$M1|1" ] \
+  && ok "once the update ends, the rollback restores the state before exactly and the file applies again" || bad "after the lock check: $(md) $(q "$TRG")"
 loc_done

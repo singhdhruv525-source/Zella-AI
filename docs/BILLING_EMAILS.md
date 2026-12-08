@@ -183,7 +183,8 @@ email attaches a file or says one is attached. Stripe's PDF stays the link for i
   uses the earlier mode too. The recorded mode counts only once a `customer.subscription.updated` for the row's
   current Stripe subscription was applied: Checkout can put a new subscription on a cancelled business's row and keep
   the old one's `collection_method`, so until then the new one's mode is "not reported yet" (on; CodeAnt on #687).
-  The trigger `zella_billing_mode_new_subscription` takes that old mode off the row when the subscription id changes,
+  The trigger `zella_billing_mode_new_subscription` takes that old mode off the row when the subscription id changes
+  and the statement leaves the mode at the value it had (a different value written in the same statement is kept),
   so a mode on the row is always the current subscription's; a new one whose applied update recorded no mode is not
   known (CodeAnt nitpick on #687).
   An applied update that recorded no mode (one applied before owner-pay's handler recorded `collection_method`) is
