@@ -960,6 +960,16 @@ tests:
   handle (its own trigger needs the same triggers). Emails queued between the real switch-on and the moment finish as dry runs ("Queued before email was switched on") and are
   never sent: expected (never an old email, NN-3), recorded on each row, not a fault. Both this file and
   `zella_email_emergency_ack`, and both rollbacks, take the `zella_schema_change` lock first (CodeAnt on #288).
+  `platform_settings` is read on the voice path (SCL-4): the file replaces its trigger in place and waits at most 5 s
+  for any lock, and its rollback, which must drop the trigger, at most 300 ms; when the table is busy either stops,
+  changing nothing, and is run again when quiet (backend specialist on #288; `tests/email_system/switch_on.sh`).
+
+**Merge order (8 Dec 2026): this pull request (#288) merges after #729.** Without #729, the rehearsal stops at its
+order check before applying anything: `zella_contact_key`, `zella_form_lead_match`, `zella_merge_ledger` and
+`zella_sms_stop_line` are pending on main (in neither `sql/MANIFEST` nor `docs/admin/before-baseline.txt`) but not in
+`docs/admin/deploy-order.txt`. #729 lists `zella_contact_key` and `zella_sms_stop_line` in `sql/MANIFEST` (applied in
+production on 7 Dec 2026) and puts `zella_merge_ledger`, then `zella_form_lead_match`, in the order. The results below
+are from main 5be84de0 and are refreshed once #729 is on main.
 
 **Result on `claude/pending-migration-conflicts` with #284 (91ea6a56) and main 5be84de0 (7 Dec 2026, `--keep-going`):
 FAILED, 147 of 153 files apply** (593 checks passed, 6 failed; 155 pending, 2 skipped with their reason:
