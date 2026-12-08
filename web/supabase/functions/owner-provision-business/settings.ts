@@ -68,7 +68,7 @@ export const NUMBER_ASSIGN_ERRORS: Record<string, [string, number]> = {
   NUMBER_RELEASED_ELSEWHERE: ["This number was released from another business. To give it to a different business, assign it back to that business, then use a number move approved by a Zella Voice owner.", 409],
   BUSINESS_CLOSED: ["This business is canceled, so it can't get a number.", 409],
   // a suspended business, refused as zella_register_phone_number refuses it (CodeAnt Major on #607)
-  BUSINESS_NOT_AVAILABLE: ["This business is suspended, so it can't get a number or change one. Nothing was changed.", 409],
+  BUSINESS_NOT_AVAILABLE: ["This business is paused, so it can't get a number or change one. Nothing was changed.", 409],
   REASON_REQUIRED: ["Give a reason (kept in the audit log). Nothing was changed.", 400],
   REASON_TOO_LONG: ["The reason is longer than 300 characters. Shorten it and try again. Nothing was changed.", 400],
   PHONE_ID_TOO_LONG: ["The voice provider's number ID is longer than 100 characters. Check it and try again. Nothing was changed.", 400],

@@ -66,7 +66,7 @@ Deno.test("another business's number is a number move: 409 with words that say s
 Deno.test("the database's refusals keep their words and status", async () => {
   for (const [code, words, status] of [["NOT_ALLOWED", "telephony.manage", 403], ["PHONE_NUMBER_LIMIT_REACHED", "plan doesn't include another", 409],
     ["NUMBER_RELEASE_OPEN", "open release order", 409], ["ALREADY_ASSIGNED", "already has this number", 409], ["NUMBER_IN_USE", "already assigned", 409],
-    ["BUSINESS_CLOSED", "canceled", 409], ["BUSINESS_NOT_AVAILABLE", "suspended", 409], ["NOT_FOUND", "not found", 404], ["INVALID_NUMBER", "country code", 400],
+    ["BUSINESS_CLOSED", "canceled", 409], ["BUSINESS_NOT_AVAILABLE", "This business is paused, so it can't get a number or change one. Nothing was changed.", 409], ["NOT_FOUND", "not found", 404], ["INVALID_NUMBER", "country code", 400],
     ["PHONE_ROUTING_ID_IMMUTABLE", "can't be changed", 409], ["NUMBER_RELEASED_ELSEWHERE", "number move", 409],
     ["REASON_REQUIRED", "Give a reason", 400]] as [string, string, number][]) {
     const e = await assertRejects(() => run(db({ error: { message: code } }), { businessId: "business-a", e164: "+15125550201" }), InputError) as InputError;
