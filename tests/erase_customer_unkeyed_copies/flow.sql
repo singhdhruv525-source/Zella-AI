@@ -14,7 +14,7 @@ begin
   insert into fx values ('staff_notifications', x, who, true);
   -- the staff text copy zella_claim_staff_sms queued for that alert (no customer id; tied by its dedupe key)
   insert into public.sms_messages (business_id, direction, status, from_number, to_number, message_body, metadata)
-    values (biz, 'outbound', 'queued', '+15555550190', '+15555550191', 'Zella: Missed call from ' || m || '. ' || m || ' called',
+    values (biz, 'outbound', 'queued', '+15555550190', '+15555550191', 'Zella Voice: Missed call from ' || m || '. ' || m || ' called',
             jsonb_build_object('dedupe_key', 'staffsms:' || x || ':' || coalesce(actor::text, 'owner'), 'staff_alert', 'true')) returning id into x;
   insert into fx values ('sms_messages', x, who, true);
   insert into public.staff_notifications (business_id, kind, title, body, entity_id) values (biz, 'customer', m || ' updated', m || ' changed', cust) returning id into x;

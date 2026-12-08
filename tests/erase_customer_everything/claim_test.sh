@@ -3,7 +3,8 @@
 # #686: under set -u, bash unsets a coprocess's _PID variable once the coprocess has ended, so reading
 # ZCLAIM_LK_PID then stopped the script with "unbound variable", in the middle of its own cleanup, and its databases
 # were left behind). The claim session (run.sh's coprocess) is ended while run.sh runs; run.sh must say the claim was
-# lost, fail, never stop on an unbound variable, and still drop the databases it made (by their recorded OIDs).
+# lost, fail, never stop on an unbound variable, and name any database it had to keep (#740's claim drops only by an
+# OID recorded under a live claim).
 # run.sh's name claim is the inline copy of #740's tests/lib/name_claim.sh (efdd987f), kept identical to it.
 # Isolated server only (QA-1). Made-up names unique to this run; it drops only databases under those names.
 set -uo pipefail
@@ -44,6 +45,10 @@ out=$(cat "$OUTF")
 [ "$rc" != 0 ] && [[ "$out" == *"the session holding this run's name claims"* ]] \
   && ok "run.sh says its claim was lost and fails (rc $rc)" || bad "rc $rc: $(tail -5 <<< "$out")"
 [[ "$out" != *"unbound variable"* ]] && ok "it never stops on an unbound variable" || bad "unbound: $(grep -m1 'unbound variable' <<< "$out")"
-[ -z "$(dboid "$DB")" ] && [ -z "$(dboid "$TPL")" ] && ok "the database and the template it made are dropped (by their recorded OIDs)" \
-  || bad "left behind: $DB '$(dboid "$DB")', $TPL '$(dboid "$TPL")'"
+# what it made is dropped only by an OID recorded under a live claim; whatever is left under its names is named in its
+# output (kept, never dropped blind: another run may hold the name now), and this test drops it at its end
+left=""; for n in "$DB" "$TPL"; do [ -n "$(dboid "$n")" ] && left="$left $n"; done
+named=1; for n in $left; do [[ "$out" == *"cleanup: $n "*"it is kept"* || "$out" == *"cleanup: $n "*"drop it by"* ]] || named=0; done
+[ "$named" = 1 ] && ok "every database it left under its names is named in its output (left:${left:- none})" \
+  || bad "left behind without a word:$left: $(grep -E 'cleanup' <<< "$out" | head -3)"
 echo "$passes passed, $fails failed"; [ "$fails" = 0 ]
