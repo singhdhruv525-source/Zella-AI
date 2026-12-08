@@ -6,11 +6,11 @@
 #   - the base: zella_log_outbound_sms e0da1b39 (#727's on the sender's). Built in the D-258 order (#727 first) when the
 #     rebuilt live switches, contact window and sender files are there, else in the earlier order (the messaging files,
 #     then #678, #725 and #727), which gives the same functions (#730 to #732);
-#   - the file applies, twice: zella_log_outbound_sms 70b72d19, exactly what #727's edit makes of this file's own version;
+#   - the file applies, twice: zella_log_outbound_sms 4e198fda, exactly what #727's edit makes of this file's own version;
 #   - #727's and the sender's rollbacks refuse while this file sits on top (ROLLBACK_DRIFT), changing nothing;
 #   - the rollback puts e0da1b39 back exactly (structure fingerprint), twice; a drifted archive stops it; the file
 #     applies again to the same state; then the inbound file still applies on top;
-#   - the other order (this file first, ccbc3cb0): #727, applied and not editable, refuses on top (VERSION_MISMATCH),
+#   - the other order (this file first, 2c1420a6): #727, applied and not editable, refuses on top (VERSION_MISMATCH),
 #     nothing changed; this file's rollback restores the sender's version exactly;
 #   - the work envelope (owner ruling on #736) with sql/zella_envelope_reminders.sql and
 #     sql/zella_envelope_followup_texts.sql on top: an enveloped task or reminder is held or skipped with its right
@@ -71,7 +71,7 @@ q() { "${P[@]}" -d "$DB" -c "set client_min_messages = warning" -c "$1" 2>&1 | t
 t() { local got; got=$(q "$2"); [ "$got" = "$3" ] && ok "$1" || bad "$1: got [$got] want [$3]"; }
 fp() { "${P[@]}" -d "$DB" -f "$REPO/sql/live/fingerprint.sql" | md5sum; }
 s() { echo "$REPO/sql/$1.sql"; }
-NEWLOG=70b72d19; OWNLOG=ccbc3cb0   # this file's log on #727's (e0da1b39) and on the sender's (d4822732)
+NEWLOG=4e198fda; OWNLOG=2c1420a6   # this file's log on #727's (e0da1b39) and on the sender's (d4822732)
 LOQ="select left(md5(pg_get_functiondef('public.zella_log_outbound_sms(uuid,uuid,text,text,text,text,text,jsonb)'::regprocedure)), 8)"
 secret() { q "insert into vault.secrets (name, secret) values ('zella_contact_hash_key', 'test-secret-contact-key')" > /dev/null; }
 chain() { for f in "$@"; do e=$(err "$(s "$f")"); [ -z "$e" ] || { echo "$f:$e"; return; }; done; }
@@ -102,7 +102,7 @@ FIQ="select left(md5(pg_get_functiondef(p)), 8) || '/' || has_function_privilege
 t "the rollback puts the sender's zella_text_item_finish back (0b4ae294) with its service role grant" "$FIQ" "0b4ae294/true"
 [ -z "$(err "$RB")" ] && [ "$(fp)" = "$B" ] && ok "the rollback runs twice" || bad "second rollback: $(err "$RB")"
 [ -z "$(err "$F")" ] && [ "$(fp)" = "$A" ] && ok "applies again after the rollback, same state" || bad "re-apply: $(err "$F")"
-t "applied: zella_text_item_finish is this file's bfab7d01, not callable by the service role" "$FIQ" "bfab7d01/false"
+t "applied: zella_text_item_finish is this file's 540b2de1, not callable by the service role" "$FIQ" "540b2de1/false"
 I=${DB}_i; claim "$I" "$DB"; o=$DB; DB=$I
 r=$(chain zella_shared_number_stop zella_texting_inbound); [ -z "$r" ] && ok "the inbound file (with the shared number stop it needs) still applies on top" || bad "inbound on top: $r"
 DB=$o
@@ -159,8 +159,9 @@ else
      values ('${X}$1', '${X}$2', 'no_response_follow_up', 'sms', 'in_progress', now(), 2, 1, now(), $([ -n "$3" ] && H "$3" || echo null), now() + interval '15 minutes') returning id"; }
   erem() { q "insert into public.appointment_reminders (business_id, appointment_id, customer_id, kind, hours_before, reason, due_at, channel, status, attempts, claimed_at, claim_token_hash, claim_expires_at)
      values ('${X}a1', '${X}e1', '${X}c5', 'reminder', $2, 'test', now(), 'sms', 'sending', 1, now(), $(H "$1"), now() + interval '15 minutes') returning id"; }
-  # log a live text for business $1 to $2 from $3, key $4, meta $5: the answer's status (and reason)
-  lge() { q "select r ->> 'status' || coalesce('/' || (r ->> 'reason'), '') from (select public.zella_log_outbound_sms('${X}$1', null, '$2', '$3', 'Hello. Reply STOP to opt out.', 'rg736-env:$4', 'queued', '$5'::jsonb) r) x"; }
+  # log a live text for business $1 to $2 from $3, key $4, meta $5 (to customer $6, default c5, the customer of the
+  # items below): the answer's status (and reason)
+  lge() { q "select r ->> 'status' || coalesce('/' || (r ->> 'reason'), '') from (select public.zella_log_outbound_sms('${X}$1', '${X}${6:-c5}', '$2', '$3', 'Hello. Reply STOP to opt out.', 'rg736-env:$4', 'queued', '$5'::jsonb) r) x"; }
   st() { q "select status || '/' || coalesce(outcome, '') || '/' || (claim_token_hash is null) || '/' || attempts from public.followup_tasks where id = '$1'"; }
   rst() { q "select status || '/' || coalesce(error, '') || '/' || (claim_token_hash is null) || '/' || attempts from public.appointment_reminders where id = '$1'"; }
   holdalert() { q "select (select count(*) from public.sms_range_holds where range_prefix = '$1' and status = 'held') || '/' || (select count(*) from public.platform_alerts where kind = 'sms_range_paused' and meta ->> 'range' = '$1' and status = 'open')"; }
@@ -187,14 +188,28 @@ else
     "blocked/sender_not_business_number in_progress//false/1"
   T6=$(etask a1 c5 rg736tok-6)
   t "across businesses (TEN-13): B's held text naming A's enveloped task, with its right token, leaves it in progress" \
-    "select '$(lge b1 +15558880106 +15555550192 11 "{\"task_id\": \"$T6\", \"claim_token\": \"rg736tok-6\"}")' || ' ' || '$(st "$T6")'" "held/texting_range_paused in_progress//false/1"
+    "select '$(lge b1 +15558880106 +15555550192 11 "{\"task_id\": \"$T6\", \"claim_token\": \"rg736tok-6\"}" c3)' || ' ' || '$(st "$T6")'" "held/texting_range_paused in_progress//false/1"
   t "across businesses: C's refused text (no own number) naming A's enveloped task, right token, leaves it in progress" \
-    "select '$(lge d1 +15556660103 +15555550192 12 "{\"task_id\": \"$T6\", \"claim_token\": \"rg736tok-6\"}")' || ' ' || '$(st "$T6")'" "blocked/no_own_number in_progress//false/1"
+    "select '$(lge d1 +15556660103 +15555550192 12 "{\"task_id\": \"$T6\", \"claim_token\": \"rg736tok-6\"}" c4)' || ' ' || '$(st "$T6")'" "blocked/no_own_number in_progress//false/1"
   R1=$(erem rg736tok-r1 24); R2=$(erem rg736tok-r2 2)   # one live reminder per appointment, kind and hours
   t "an enveloped reminder held (right token): pending in 15 minutes, held: texting_range_paused, claim cleared" \
     "select '$(lge a1 +15558880107 $OWN 13 "{\"reminder_id\": \"$R1\", \"claim_token\": \"rg736tok-r1\"}")' || ' ' || '$(rst "$R1")'" "held/texting_range_paused pending/held: texting_range_paused/true/0"
   t "an enveloped reminder, wrong token: refused, unchanged" \
     "select '$(lge a1 +15558880108 $OWN 14 "{\"reminder_id\": \"$R2\", \"claim_token\": \"rg736tok-x\"}")' || ' ' || '$(rst "$R2")'" "held/texting_range_paused sending//false/1"
+  # the item's customer must be the text's (tenant hardening, review of #736): a right token for an item of customer c5
+  # never holds or skips it through a text of the same business to another customer (c1), or to no customer
+  T8=$(etask a1 c5 rg736tok-8)
+  t "a held text to another customer naming a claimed task, with its right token: the task stays in progress" \
+    "select '$(lge a1 +15558880109 $OWN 17 "{\"task_id\": \"$T8\", \"claim_token\": \"rg736tok-8\"}" c1)' || ' ' || '$(st "$T8")'" "held/texting_range_paused in_progress//false/1"
+  t "a blocked text to another customer naming it, right token: still in progress" \
+    "select '$(lge a1 +15556660104 +15555550100 18 "{\"task_id\": \"$T8\", \"claim_token\": \"rg736tok-8\"}" c1)' || ' ' || '$(st "$T8")'" "blocked/sender_not_business_number in_progress//false/1"
+  t "a held text to no customer naming it, right token: still in progress" \
+    "select (public.zella_log_outbound_sms('${X}a1', null, '+15558880110', '$OWN', 'Hello. Reply STOP to opt out.', 'rg736-env:19', 'queued', '{\"task_id\": \"$T8\", \"claim_token\": \"rg736tok-8\"}'::jsonb) ->> 'status') || ' ' || '$(st "$T8")'" "held in_progress//false/1"
+  R3=$(erem rg736tok-r3 1)
+  t "a held text to another customer naming a claimed reminder, right token: the reminder stays sending" \
+    "select '$(lge a1 +15558880111 $OWN 20 "{\"reminder_id\": \"$R3\", \"claim_token\": \"rg736tok-r3\"}" c1)' || ' ' || '$(rst "$R3")'" "held/texting_range_paused sending//false/1"
+  t "  and the same text to its own customer holds it" \
+    "select '$(lge a1 +15558880112 $OWN 21 "{\"reminder_id\": \"$R3\", \"claim_token\": \"rg736tok-r3\"}")' || ' ' || '$(rst "$R3")'" "held/texting_range_paused pending/held: texting_range_paused/true/0"
   T7=$(etask a1 c5 rg736tok-7)
   out=$(lge a1 +15559990101 $OWN 15 "{\"task_id\": \"$T7\", \"claim_token\": \"rg736tok-7\"}")
   t "a text that goes is logged with its task, without the token" \

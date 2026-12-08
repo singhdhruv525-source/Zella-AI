@@ -32,17 +32,17 @@ begin
     end if;
   end loop;
   p := to_regprocedure('public.zella_log_outbound_sms(uuid,uuid,text,text,text,text,text,jsonb)');
-  if p is not null and md5(pg_get_functiondef(p)) not in ('ccbc3cb0f33b1a32e6c6b757e637517b', 'd4822732a8572cb7b921278f3398c90f', 'cd8574c3645cfd3137b0641806a3ae2c',
-                                                          '70b72d1976198f8783387d984dde5ff2', 'e0da1b39d78d6334df92c52c1cdb7467') then
+  if p is not null and md5(pg_get_functiondef(p)) not in ('2c1420a632b7aa6dfbfcf8377bb789fb', 'd4822732a8572cb7b921278f3398c90f', 'cd8574c3645cfd3137b0641806a3ae2c',
+                                                          '4e198fda7b1958308d41b112b535013d', 'e0da1b39d78d6334df92c52c1cdb7467') then
     raise exception 'ROLLBACK_DRIFT: public.zella_log_outbound_sms has changed since this migration';
   end if;
-  -- the work envelope (owner ruling on #736): zella_text_item_finish is this file's bfab7d01 or the sender's 0b4ae294;
+  -- the work envelope (owner ruling on #736): zella_text_item_finish is this file's 540b2de1 or the sender's 0b4ae294;
   -- this file's needs the archived sender's version (exact pair, md5 checked) before anything changes
   p := to_regprocedure('public.zella_text_item_finish(uuid,jsonb,boolean,text)');
-  if p is not null and md5(pg_get_functiondef(p)) not in ('bfab7d01c29abab694316f91dc8dccc9', '0b4ae2948a8595d31741dc8d467c844e') then
+  if p is not null and md5(pg_get_functiondef(p)) not in ('540b2de14627f7695588a478ce825bee', '0b4ae2948a8595d31741dc8d467c844e') then
     raise exception 'ROLLBACK_DRIFT: public.zella_text_item_finish has changed since this migration';
   end if;
-  if p is not null and md5(pg_get_functiondef(p)) = 'bfab7d01c29abab694316f91dc8dccc9'
+  if p is not null and md5(pg_get_functiondef(p)) = '540b2de14627f7695588a478ce825bee'
      and (to_regclass('public.zella_function_archive') is null
           or not exists (select 1 from public.zella_function_archive where migration = 'zella_texting_range_guard'
                            and signature = 'public.zella_text_item_finish(uuid,jsonb,boolean,text)'
@@ -51,9 +51,9 @@ begin
   end if;
   p := to_regprocedure('public.zella_log_outbound_sms(uuid,uuid,text,text,text,text,text,jsonb)');
   -- still this file's version: the archived original must be there before anything changes, as an exact pair (owner
-  -- decision D-258): ccbc3cb0 was made from the sender's d4822732, 70b72d19 from #727's e0da1b39
-  v_mine := p is not null and md5(pg_get_functiondef(p)) in ('ccbc3cb0f33b1a32e6c6b757e637517b', '70b72d1976198f8783387d984dde5ff2');
-  v_found := case when v_mine and md5(pg_get_functiondef(p)) = '70b72d1976198f8783387d984dde5ff2' then 'e0da1b39d78d6334df92c52c1cdb7467' else 'd4822732a8572cb7b921278f3398c90f' end;
+  -- decision D-258): 2c1420a6 was made from the sender's d4822732, 4e198fda from #727's e0da1b39
+  v_mine := p is not null and md5(pg_get_functiondef(p)) in ('2c1420a632b7aa6dfbfcf8377bb789fb', '4e198fda7b1958308d41b112b535013d');
+  v_found := case when v_mine and md5(pg_get_functiondef(p)) = '4e198fda7b1958308d41b112b535013d' then 'e0da1b39d78d6334df92c52c1cdb7467' else 'd4822732a8572cb7b921278f3398c90f' end;
   if v_mine and to_regclass('public.zella_function_archive') is null then
     raise exception 'ROLLBACK_DRIFT: zella_function_archive is missing, so zella_log_outbound_sms can''t be restored; nothing changed';
   end if;
@@ -61,9 +61,9 @@ begin
     if not exists (select 1 from public.zella_function_archive where migration = 'zella_texting_range_guard'
                      and signature = 'public.zella_log_outbound_sms(uuid,uuid,text,text,text,text,text,jsonb)'
                      and definition_md5 = v_found and md5(definition) = definition_md5) then
-      -- this file's result on #727's (70b72d19) with the sender's version archived: #727 was applied on top of this file
+      -- this file's result on #727's (4e198fda) with the sender's version archived: #727 was applied on top of this file
       -- (the other order; #727's guard now refuses this file's version, so only a hand-made state), so #727 goes first
-      if md5(pg_get_functiondef(p)) = '70b72d1976198f8783387d984dde5ff2'
+      if md5(pg_get_functiondef(p)) = '4e198fda7b1958308d41b112b535013d'
          and exists (select 1 from public.zella_function_archive where migration = 'zella_texting_range_guard'
                        and signature = 'public.zella_log_outbound_sms(uuid,uuid,text,text,text,text,text,jsonb)' and definition_md5 = 'd4822732a8572cb7b921278f3398c90f') then
         raise exception 'ROLLBACK_DRIFT: roll back sql/zella_sms_stop_line.sql first (it sits on top of this file); nothing changed';

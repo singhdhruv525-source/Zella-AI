@@ -153,12 +153,14 @@ q "update public.business_phone_numbers set status = 'active' where business_id 
 [ "$(q "select count(*) from pg_proc where pronamespace = 'public'::regnamespace and proname = 'zella_prepare_sms' and pg_get_functiondef(oid) like '%sms_from_number%'")" = 0 ] && ok "the shared number is no longer read anywhere in prepare" || bad "prepare still reads sms_from_number"
 
 task() { q "insert into public.followup_tasks (business_id, customer_id, kind, channel, due_at, status, attempts, max_attempts, claimed_at) values ('$1', '$2', 'no_show_follow_up', 'sms', now(), 'in_progress', 1, 3, now()) returning id" | head -1; }
-logq() { q "select public.zella_log_outbound_sms('$1', null, '$2', '$3', 'Hi', '$4', '$5', '$6'::jsonb)"; }
-TB=$(task "$B" "$CB"); r=$(logq "$B" '+15555550111' "$SHARED" "task:$TB" queued "{\"task_id\": \"$TB\"}")
+# log a text for business $1 to $2 from $3, key $4, status $5, meta $6, to customer $7 (none when empty): a worker sends
+# its item's customer, which the range guard's finish checks against the item (tenant hardening, review of #736)
+logq() { local c=null; [ -n "${7:-}" ] && c="'$7'"; q "select public.zella_log_outbound_sms('$1', $c, '$2', '$3', 'Hi', '$4', '$5', '$6'::jsonb)"; }
+TB=$(task "$B" "$CB"); r=$(logq "$B" '+15555550111' "$SHARED" "task:$TB" queued "{\"task_id\": \"$TB\"}" "$CB")
 [ "$(j "->> 'status'")" = blocked ] && [ "$(j "->> 'duplicate'")" = true ] && [ "$(j "->> 'reason'")" = texting_registration_not_approved ] \
   && [ "$(q "select status || ',' || outcome from public.followup_tasks where id = '$TB'")" = "skipped,texting_registration_not_approved" ] \
   && [ "$(q "select count(*) from public.sms_messages where business_id = '$B'")" = 0 ] && ok "dispatch boundary: an unregistered business's live text is not logged or sent; its task is skipped with the reason" || bad "boundary B: $r"
-TA=$(task "$A" "$CA"); r=$(logq "$A" '+15555550110' "$SHARED" "task:$TA" queued "{\"task_id\": \"$TA\"}")
+TA=$(task "$A" "$CA"); r=$(logq "$A" '+15555550110' "$SHARED" "task:$TA" queued "{\"task_id\": \"$TA\"}" "$CA")
 [ "$(j "->> 'reason'")" = sender_not_business_number ] && [ "$(q "select status from public.followup_tasks where id = '$TA'")" = skipped ] && ok "dispatch boundary: a live text from the shared number is refused even for a registered business" || bad "boundary A shared: $r"
 TA=$(task "$A" "$CA"); r=$(logq "$A" '+15555550110' '+15555550101' "task:$TA" queued "{\"task_id\": \"$TA\"}")
 [ "$(j "->> 'status'")" = queued ] && [ "$(j "->> 'duplicate'")" = false ] && [ "$(q "select from_number from public.sms_messages where id = '$(j "->> 'id'")'")" = "+15555550101" ] && ok "a live text from the business's own number is logged to go" || bad "A ok: $r"
@@ -185,7 +187,7 @@ q "update public.texting_registrations set status = 'approved', approved_at = no
 q "update public.followup_tasks set status = 'done' where status = 'in_progress'" > /dev/null
 for i in $(seq -w 1 20); do r=$(logq "$A" "+155577700$i" '+15555550101' "burst:test-$i" queued '{}'); [ "$(j "->> 'status'")" = queued ] || bad "burst text $i: $r"; done
 CR=$(cust "$A" '+15557770099'); TR=$(task "$A" "$CR")
-r=$(logq "$A" '+15557770099' '+15555550101' "task:$TR" queued "{\"task_id\": \"$TR\"}")
+r=$(logq "$A" '+15557770099' '+15555550101' "task:$TR" queued "{\"task_id\": \"$TR\"}" "$CR")
 [ "$(j "->> 'status'")" = held ] && [ "$(j "->> 'duplicate'")" = true ] && [ "$(j "->> 'reason'")" = texting_range_paused ] \
   && [ "$(q "select status || ',' || outcome || ',' || attempts || ',' || (due_at > now() + interval '14 minutes') from public.followup_tasks where id = '$TR'")" = "pending,held: texting_range_paused,0,true" ] \
   && ok "20 texts to one range go; the 21st is held: its task back to pending in 15 minutes, its attempt given back, the reason kept" || bad "21st: $r $(q "select status, outcome, attempts from public.followup_tasks where id = '$TR'")"
@@ -204,7 +206,7 @@ as $OWN "select public.zella_admin_lift_sms_range_hold('$HID', 'Checked: a real 
   && [ "$(q "select status from public.platform_alerts where kind = 'sms_range_paused' and dedupe_key = '+1555777'")" = resolved ] && ok "a person lifts it: recorded, audited, the alert resolved" || bad "lift"
 out=$(as $OWN "select public.zella_admin_lift_sms_range_hold('$HID', 'again')"); [[ "$out" == *NOT_HELD* ]] && ok "a lifted hold can't be lifted again" || bad "relift: $out"
 q "update public.followup_tasks set status = 'in_progress', due_at = now() where id = '$TR'" > /dev/null
-r=$(logq "$A" '+15557770099' '+15555550101' "task:$TR" queued "{\"task_id\": \"$TR\"}"); [ "$(j "->> 'status'")" = queued ] && ok "after the lift the held text goes (only texts after the lift count)" || bad "after lift: $r"
+r=$(logq "$A" '+15557770099' '+15555550101' "task:$TR" queued "{\"task_id\": \"$TR\"}" "$CR"); [ "$(j "->> 'status'")" = queued ] && ok "after the lift the held text goes (only texts after the lift count)" || bad "after lift: $r"
 out=$(as $OWN "select public.zella_sms_range_check('+15557770001')"); [[ "$out" == *"permission denied"* ]] && ok "the range check is server only" || bad "check grant: $out"
 for i in $(seq -w 2 20); do r=$(logq "$A" "+155577701$i" '+15555550101' "postlift:test-$i" queued '{}'); [ "$(j "->> 'status'")" = queued ] || bad "post-lift text $i: $r"; done
 r=$(logq "$A" '+15557770150' '+15555550101' "postlift:test-21" queued '{}')
