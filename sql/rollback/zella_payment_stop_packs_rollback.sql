@@ -26,7 +26,9 @@ do $$ begin
     raise exception 'ROLLBACK_SWITCH_ON: payment_stop_live is on; an owner turns it off first';
   end if;
   if to_regclass('public.live_switch_requests') is not null and exists (select 1 from public.live_switch_requests
-       where switch_key = 'payment_stop_live' and status = 'requested' and expires_at > now()) then
+       -- clock_timestamp(), not now(): now() is this transaction's start, before the locks above, so a request that
+       -- expired while this rollback waited for them would still look unexpired (as #679's R12c rollback, c970b775)
+       where switch_key = 'payment_stop_live' and status = 'requested' and expires_at > clock_timestamp()) then
     raise exception 'ROLLBACK_REQUEST_WAITING: a request to turn payment_stop_live on is waiting; cancel it first';
   end if;
 end $$;
