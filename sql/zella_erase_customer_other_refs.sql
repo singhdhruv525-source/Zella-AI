@@ -15,8 +15,8 @@
 --   - customer_consents.given_by_customer_id (NOT NULL) is kept (owner decision, 5 Dec 2026): the consent stays valid for
 --     the other customer and points at the erased, empty customer row, which holds no personal data; revoking another
 --     customer's consent would harm that customer.
--- VERSION GUARD (DB-3): zella_erase_customer_records must be follow up 3's version 739ccd15d915594b7ccba5f37515e1c4
--- (-> 669aea980d97099aa8dbad174aff1e61) or this file's; otherwise VERSION_MISMATCH and nothing changes.
+-- VERSION GUARD (DB-3): zella_erase_customer_records must be follow up 3's version 20a118e65431ef3fc750ccf5ffe7052f
+-- (-> 73fe69efc1ce524d8f146a874e5f67dd) or this file's; otherwise VERSION_MISMATCH and nothing changes.
 -- LATE WRITERS (D-232: late details for an erased customer are thrown away; CodeAnt on #698): zella_relationship_save,
 -- zella_create_charge, zella_recurring_save and zella_consent_record (the subject, their record, or the giver) refuse a customer who was erased, or a record of one, with
 -- CUSTOMER_ERASED. They call the new server internal zella_refuse_erased_customer (no grants), which takes the named
@@ -35,6 +35,18 @@
 --     plan whose customer has the 'customer_erased' record. The erasure itself ends the customer's recurring plans
 --     (is_active false: recurring_plans has no status column, so that is its only end state).
 --   zella_refuse_erased_customer absent or a676d2e574633fd259d8eb937e307187.
+--   The other writers of the same families (found by review: a payment note and a consent revoke reason were written
+--   for an erased customer) take the customer FOR KEY SHARE before their row lock (#686's zella_customer_erased; the
+--   erasure's order, so a writer and an erasure never deadlock), and then throw the free text away for an erased
+--   customer while the action itself still happens: a payment is still recorded (the money moved; D-139 keeps amounts
+--   for taxes) without its note, a charge's status still changes without its reason, and a relationship or consent can
+--   still be revoked (it ends a permission; NN-8) without its reason. Refusing those would lose a payment the provider
+--   took, or keep a permission alive. Production's versions only:
+--   zella_charge_payment_write 41d56c6fdbec6944ffb31285ab1f66cc -> a1e4c0fe2fab9aba848d431f29ed16c1 (zella_record_charge_payment
+--                            and the payment webhooks write through it)
+--   zella_set_charge_status  14d97b041c20a3d8bb4ed2aea9300814 -> a7330a701e5cec7d0b1e6aa96b3bbbf3
+--   zella_relationship_revoke 8eb44f876e6d4ddfb2fb742ad60cf207 -> ff1010768746848ee35b67219975c1df
+--   zella_consent_revoke     0f7b8718a92b9475b9935e1bde31de78 -> d1e1c02449837cbdcead7196ae2ea95f
 --   sql/zella_business_clock.sql accepts only production's zella_relationship_save, so apply it before this file, or
 --   rebuild its guard to accept 1f3a8184 too.
 -- ORDER: right after sql/zella_erase_customer_unkeyed_copies.sql. Runs at read committed only, after the schema change
@@ -42,8 +54,9 @@
 -- WHO CAN DO WHAT AFTER: unchanged, except that nobody can link an erased customer again with those three writers
 -- (CUSTOMER_ERASED); nobody can call zella_refuse_erased_customer directly.
 -- TESTS: tests/erase_customer_other_refs/run.sh (isolated local test database only).
--- ROLLBACK (DB-4, NN-10): sql/rollback/zella_erase_customer_other_refs_rollback.sql restores the function exactly; run it
--- before follow up 3's rollback. DEPLOY: database only, owner's approval (NN-4).
+-- ROLLBACK (DB-4, NN-10): sql/rollback/zella_erase_customer_other_refs_rollback.sql restores the ten functions it changed
+-- exactly and drops zella_refuse_erased_customer; run it before follow up 3's rollback. It refuses (ROLLBACK_BLOCKED) while
+-- any erased customer exists. DEPLOY: database only, owner's approval (NN-4).
 -- Rules: PRV-5, TEN-5, TEN-7, DB-1 to DB-4, QA-3. Owner decision: D-139.
 begin;
 do $$ begin   -- read committed only: a statement after the lock below sees what the session before it committed
@@ -52,6 +65,7 @@ do $$ begin   -- read committed only: a statement after the lock below sees what
   end if;
 end $$;
 select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
+set local lock_timeout = '2s';   -- every lock waits at most 2 seconds (AI-12)
 
 do $zdo$
 declare d text; v text;
@@ -59,12 +73,12 @@ begin
   -- check public.zella_erase_customer_records(uuid,uuid)
   if to_regprocedure('public.zella_erase_customer_records(uuid,uuid)') is null then raise exception 'VERSION_MISMATCH: public.zella_erase_customer_records(uuid,uuid) is missing'; end if;
   v := md5(pg_get_functiondef('public.zella_erase_customer_records(uuid,uuid)'::regprocedure));
-  if not (jsonb_build_object('739ccd15d915594b7ccba5f37515e1c4', '669aea980d97099aa8dbad174aff1e61') ? v or exists (select 1 from jsonb_each_text(jsonb_build_object('739ccd15d915594b7ccba5f37515e1c4', '669aea980d97099aa8dbad174aff1e61')) k where k.value = v)) then
+  if not (jsonb_build_object('20a118e65431ef3fc750ccf5ffe7052f', '73fe69efc1ce524d8f146a874e5f67dd') ? v or exists (select 1 from jsonb_each_text(jsonb_build_object('20a118e65431ef3fc750ccf5ffe7052f', '73fe69efc1ce524d8f146a874e5f67dd')) k where k.value = v)) then
     raise exception 'VERSION_MISMATCH: public.zella_erase_customer_records(uuid,uuid) is not a version this file was written for';
   end if;
   -- change public.zella_erase_customer_records(uuid,uuid) (skipped when it is already this file's version)
   d := pg_get_functiondef('public.zella_erase_customer_records(uuid,uuid)'::regprocedure); v := md5(d);
-  if jsonb_build_object('739ccd15d915594b7ccba5f37515e1c4', '669aea980d97099aa8dbad174aff1e61') ? v then
+  if jsonb_build_object('20a118e65431ef3fc750ccf5ffe7052f', '73fe69efc1ce524d8f146a874e5f67dd') ? v then
     if (length(d) - length(replace(d, $o$
 end
 $function$$o$, ''))) / length($o$
@@ -100,9 +114,9 @@ $function$$o$, $n$
    where business_id = p_business_id and customer_id = p_customer_id and is_active;
 end
 $function$$n$);
-    if md5(d) <> jsonb_build_object('739ccd15d915594b7ccba5f37515e1c4', '669aea980d97099aa8dbad174aff1e61') ->> v then raise exception 'VERSION_MISMATCH: unexpected new public.zella_erase_customer_records(uuid,uuid) definition'; end if;
+    if md5(d) <> jsonb_build_object('20a118e65431ef3fc750ccf5ffe7052f', '73fe69efc1ce524d8f146a874e5f67dd') ->> v then raise exception 'VERSION_MISMATCH: unexpected new public.zella_erase_customer_records(uuid,uuid) definition'; end if;
     execute d;
-    if md5(pg_get_functiondef('public.zella_erase_customer_records(uuid,uuid)'::regprocedure)) <> jsonb_build_object('739ccd15d915594b7ccba5f37515e1c4', '669aea980d97099aa8dbad174aff1e61') ->> v then raise exception 'VERSION_MISMATCH: stored public.zella_erase_customer_records(uuid,uuid) differs'; end if;
+    if md5(pg_get_functiondef('public.zella_erase_customer_records(uuid,uuid)'::regprocedure)) <> jsonb_build_object('20a118e65431ef3fc750ccf5ffe7052f', '73fe69efc1ce524d8f146a874e5f67dd') ->> v then raise exception 'VERSION_MISMATCH: stored public.zella_erase_customer_records(uuid,uuid) differs'; end if;
   end if;
 end $zdo$;
 
@@ -277,4 +291,161 @@ $n$);
 end $zdo$;
 
 
+
+-- public.zella_set_charge_status(uuid,text,text): the customer first; an erased customer's free text is thrown away (D-232)
+do $zdo$
+declare
+  f constant regprocedure := to_regprocedure('public.zella_set_charge_status(uuid,text,text)');
+  known constant jsonb := jsonb_build_object('14d97b041c20a3d8bb4ed2aea9300814', 'a7330a701e5cec7d0b1e6aa96b3bbbf3');
+  d text; v text;
+begin
+  if f is null then raise exception 'VERSION_MISMATCH: public.zella_set_charge_status(uuid,text,text) is missing'; end if;
+  d := pg_get_functiondef(f); v := md5(d);
+  if exists (select 1 from jsonb_each_text(known) k where k.value = v) then return; end if;   -- already done
+  if not known ? v then raise exception 'VERSION_MISMATCH: public.zella_set_charge_status(uuid,text,text) is not a version this file was written for'; end if;
+  if (length(d) - length(replace(d, $o$  select * into c from public.customer_charges where id = p_charge_id for update;
+  if not found or not public.zella_has_role(c.business_id, array['owner', 'admin', 'manager']) then raise exception 'NOT_ALLOWED'; end if;
+$o$, ''))) / length($o$  select * into c from public.customer_charges where id = p_charge_id for update;
+  if not found or not public.zella_has_role(c.business_id, array['owner', 'admin', 'manager']) then raise exception 'NOT_ALLOWED'; end if;
+$o$) <> 1 then
+    raise exception 'VERSION_MISMATCH: public.zella_set_charge_status(uuid,text,text): the text to change was not found exactly once';
+  end if;
+  d := replace(d, $o$  select * into c from public.customer_charges where id = p_charge_id for update;
+  if not found or not public.zella_has_role(c.business_id, array['owner', 'admin', 'manager']) then raise exception 'NOT_ALLOWED'; end if;
+$o$, $n$  -- D-232 (zella_erase_customer_other_refs): the customer first, FOR KEY SHARE (zella_customer_erased): an erasure under
+  -- way locks the customer before this row, so this waits for it, in the same order, and never deadlocks with it
+  perform public.zella_customer_erased(x.id) from public.customers x
+   where x.id in (select k.customer_id from public.customer_charges k where k.id = p_charge_id
+                  union select r.customer_id from public.customer_charges k join public.crm_records r on r.id = k.record_id where k.id = p_charge_id)
+   order by x.id;
+  select * into c from public.customer_charges where id = p_charge_id for update;
+  if not found or not public.zella_has_role(c.business_id, array['owner', 'admin', 'manager']) then raise exception 'NOT_ALLOWED'; end if;
+  -- D-232: the status of an erased customer's charge still changes; the free-text reason is thrown away
+  if public.zella_customer_erased(c.customer_id)
+     or public.zella_customer_erased((select r.customer_id from public.crm_records r where r.id = c.record_id and r.business_id = c.business_id)) then
+    p_reason := null;
+  end if;
+$n$);
+  if md5(d) <> known ->> v then raise exception 'VERSION_MISMATCH: unexpected new public.zella_set_charge_status(uuid,text,text) definition'; end if;
+  execute d;
+  if md5(pg_get_functiondef(f)) <> known ->> v then raise exception 'VERSION_MISMATCH: stored public.zella_set_charge_status(uuid,text,text) differs'; end if;
+end $zdo$;
+
+-- public.zella_charge_payment_write(uuid,text,uuid,text,bigint,text,text,text,text): the customer first; an erased customer's free text is thrown away (D-232)
+do $zdo$
+declare
+  f constant regprocedure := to_regprocedure('public.zella_charge_payment_write(uuid,text,uuid,text,bigint,text,text,text,text)');
+  known constant jsonb := jsonb_build_object('41d56c6fdbec6944ffb31285ab1f66cc', 'a1e4c0fe2fab9aba848d431f29ed16c1');
+  d text; v text;
+begin
+  if f is null then raise exception 'VERSION_MISMATCH: public.zella_charge_payment_write(uuid,text,uuid,text,bigint,text,text,text,text) is missing'; end if;
+  d := pg_get_functiondef(f); v := md5(d);
+  if exists (select 1 from jsonb_each_text(known) k where k.value = v) then return; end if;   -- already done
+  if not known ? v then raise exception 'VERSION_MISMATCH: public.zella_charge_payment_write(uuid,text,uuid,text,bigint,text,text,text,text) is not a version this file was written for'; end if;
+  if (length(d) - length(replace(d, $o$  select * into c from public.customer_charges where id = p_charge_id for update;
+  if not found then raise exception 'NOT_ALLOWED'; end if;
+$o$, ''))) / length($o$  select * into c from public.customer_charges where id = p_charge_id for update;
+  if not found then raise exception 'NOT_ALLOWED'; end if;
+$o$) <> 1 then
+    raise exception 'VERSION_MISMATCH: public.zella_charge_payment_write(uuid,text,uuid,text,bigint,text,text,text,text): the text to change was not found exactly once';
+  end if;
+  d := replace(d, $o$  select * into c from public.customer_charges where id = p_charge_id for update;
+  if not found then raise exception 'NOT_ALLOWED'; end if;
+$o$, $n$  -- D-232 (zella_erase_customer_other_refs): the customer first, FOR KEY SHARE (zella_customer_erased): an erasure under
+  -- way locks the customer before this row, so this waits for it, in the same order, and never deadlocks with it
+  perform public.zella_customer_erased(x.id) from public.customers x
+   where x.id in (select k.customer_id from public.customer_charges k where k.id = p_charge_id
+                  union select r.customer_id from public.customer_charges k join public.crm_records r on r.id = k.record_id where k.id = p_charge_id)
+   order by x.id;
+  select * into c from public.customer_charges where id = p_charge_id for update;
+  if not found then raise exception 'NOT_ALLOWED'; end if;
+  -- D-232: a payment on an erased customer's charge is still recorded (the money moved; D-139 keeps amounts for taxes),
+  -- but its free-text note is thrown away
+  if public.zella_customer_erased(c.customer_id)
+     or public.zella_customer_erased((select r.customer_id from public.crm_records r where r.id = c.record_id and r.business_id = c.business_id)) then
+    p_note := null;
+  end if;
+$n$);
+  if md5(d) <> known ->> v then raise exception 'VERSION_MISMATCH: unexpected new public.zella_charge_payment_write(uuid,text,uuid,text,bigint,text,text,text,text) definition'; end if;
+  execute d;
+  if md5(pg_get_functiondef(f)) <> known ->> v then raise exception 'VERSION_MISMATCH: stored public.zella_charge_payment_write(uuid,text,uuid,text,bigint,text,text,text,text) differs'; end if;
+end $zdo$;
+
+-- public.zella_relationship_revoke(uuid,text): the customer first; an erased customer's free text is thrown away (D-232)
+do $zdo$
+declare
+  f constant regprocedure := to_regprocedure('public.zella_relationship_revoke(uuid,text)');
+  known constant jsonb := jsonb_build_object('8eb44f876e6d4ddfb2fb742ad60cf207', 'ff1010768746848ee35b67219975c1df');
+  d text; v text;
+begin
+  if f is null then raise exception 'VERSION_MISMATCH: public.zella_relationship_revoke(uuid,text) is missing'; end if;
+  d := pg_get_functiondef(f); v := md5(d);
+  if exists (select 1 from jsonb_each_text(known) k where k.value = v) then return; end if;   -- already done
+  if not known ? v then raise exception 'VERSION_MISMATCH: public.zella_relationship_revoke(uuid,text) is not a version this file was written for'; end if;
+  if (length(d) - length(replace(d, $o$  select * into cur from public.customer_relationships where id = p_id for update;
+  if not found or not public.zella_people_can_edit(cur.business_id) then raise exception 'NOT_ALLOWED'; end if;
+$o$, ''))) / length($o$  select * into cur from public.customer_relationships where id = p_id for update;
+  if not found or not public.zella_people_can_edit(cur.business_id) then raise exception 'NOT_ALLOWED'; end if;
+$o$) <> 1 then
+    raise exception 'VERSION_MISMATCH: public.zella_relationship_revoke(uuid,text): the text to change was not found exactly once';
+  end if;
+  d := replace(d, $o$  select * into cur from public.customer_relationships where id = p_id for update;
+  if not found or not public.zella_people_can_edit(cur.business_id) then raise exception 'NOT_ALLOWED'; end if;
+$o$, $n$  -- D-232 (zella_erase_customer_other_refs): the customer first, FOR KEY SHARE (zella_customer_erased): an erasure under
+  -- way locks the customer before this row, so this waits for it, in the same order, and never deadlocks with it
+  perform public.zella_customer_erased(x.id) from public.customers x
+   where x.id in (select k.customer_id from public.customer_relationships k where k.id = p_id
+                  union select r.customer_id from public.customer_relationships k join public.crm_records r on r.id = k.record_id where k.id = p_id)
+   order by x.id;
+  select * into cur from public.customer_relationships where id = p_id for update;
+  if not found or not public.zella_people_can_edit(cur.business_id) then raise exception 'NOT_ALLOWED'; end if;
+  -- D-232: an erased customer's relationship can still be revoked (it ends a permission); the free-text reason is thrown away
+  if public.zella_customer_erased(cur.customer_id)
+     or public.zella_customer_erased((select r.customer_id from public.crm_records r where r.id = cur.record_id and r.business_id = cur.business_id)) then
+    p_reason := null;
+  end if;
+$n$);
+  if md5(d) <> known ->> v then raise exception 'VERSION_MISMATCH: unexpected new public.zella_relationship_revoke(uuid,text) definition'; end if;
+  execute d;
+  if md5(pg_get_functiondef(f)) <> known ->> v then raise exception 'VERSION_MISMATCH: stored public.zella_relationship_revoke(uuid,text) differs'; end if;
+end $zdo$;
+
+-- public.zella_consent_revoke(uuid,text): the customer first; an erased customer's free text is thrown away (D-232)
+do $zdo$
+declare
+  f constant regprocedure := to_regprocedure('public.zella_consent_revoke(uuid,text)');
+  known constant jsonb := jsonb_build_object('0f7b8718a92b9475b9935e1bde31de78', 'd1e1c02449837cbdcead7196ae2ea95f');
+  d text; v text;
+begin
+  if f is null then raise exception 'VERSION_MISMATCH: public.zella_consent_revoke(uuid,text) is missing'; end if;
+  d := pg_get_functiondef(f); v := md5(d);
+  if exists (select 1 from jsonb_each_text(known) k where k.value = v) then return; end if;   -- already done
+  if not known ? v then raise exception 'VERSION_MISMATCH: public.zella_consent_revoke(uuid,text) is not a version this file was written for'; end if;
+  if (length(d) - length(replace(d, $o$  select * into cur from public.customer_consents where id = p_id for update;
+  if not found or not public.zella_people_can_edit(cur.business_id) then raise exception 'NOT_ALLOWED'; end if;
+$o$, ''))) / length($o$  select * into cur from public.customer_consents where id = p_id for update;
+  if not found or not public.zella_people_can_edit(cur.business_id) then raise exception 'NOT_ALLOWED'; end if;
+$o$) <> 1 then
+    raise exception 'VERSION_MISMATCH: public.zella_consent_revoke(uuid,text): the text to change was not found exactly once';
+  end if;
+  d := replace(d, $o$  select * into cur from public.customer_consents where id = p_id for update;
+  if not found or not public.zella_people_can_edit(cur.business_id) then raise exception 'NOT_ALLOWED'; end if;
+$o$, $n$  -- D-232 (zella_erase_customer_other_refs): the customer first, FOR KEY SHARE (zella_customer_erased): an erasure under
+  -- way locks the customer before this row, so this waits for it, in the same order, and never deadlocks with it
+  perform public.zella_customer_erased(x.id) from public.customers x
+   where x.id in (select k.customer_id from public.customer_consents k where k.id = p_id
+                  union select r.customer_id from public.customer_consents k join public.crm_records r on r.id = k.record_id where k.id = p_id)
+   order by x.id;
+  select * into cur from public.customer_consents where id = p_id for update;
+  if not found or not public.zella_people_can_edit(cur.business_id) then raise exception 'NOT_ALLOWED'; end if;
+  -- D-232: an erased customer's consent can still be revoked (NN-8); the free-text reason is thrown away
+  if public.zella_customer_erased(cur.customer_id)
+     or public.zella_customer_erased((select r.customer_id from public.crm_records r where r.id = cur.record_id and r.business_id = cur.business_id)) then
+    p_reason := null;
+  end if;
+$n$);
+  if md5(d) <> known ->> v then raise exception 'VERSION_MISMATCH: unexpected new public.zella_consent_revoke(uuid,text) definition'; end if;
+  execute d;
+  if md5(pg_get_functiondef(f)) <> known ->> v then raise exception 'VERSION_MISMATCH: stored public.zella_consent_revoke(uuid,text) differs'; end if;
+end $zdo$;
 commit;

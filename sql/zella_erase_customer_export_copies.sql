@@ -50,6 +50,7 @@ do $$ begin   -- read committed only: a statement after the lock below sees what
   end if;
 end $$;
 select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
+set local lock_timeout = '2s';   -- every lock waits at most 2 seconds (AI-12): the trigger below locks business_export_jobs
 
 do $zdo$
 declare d text; v text;

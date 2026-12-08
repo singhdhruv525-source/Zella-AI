@@ -2,8 +2,16 @@
 -- follow up 1's version, with its owner and grants, and the trigger zella_export_erasure_end and its function are
 -- dropped, zella_export_finish goes back to production's version, and zella_export_rows to the version the file
 -- found (production's, or #283's). No row changes (exports already ended stay ended). Refuses (ROLLBACK_DRIFT) if it changed since; safe to
--- run twice. Run it before sql/rollback/zella_erase_customer_call_metadata_rollback.sql, with the owner's approval.
--- Rules: DB-4, NN-10.
+-- run twice. Run it before sql/rollback/zella_erase_customer_call_metadata_rollback.sql, and before #283's rollback
+-- (sql/rollback/zella_export_no_model_rollback.sql) when #283 went first, with the owner's approval.
+-- REFUSED WHILE AN EXPORT AN ERASURE MARKED IS STILL BEING MADE (ROLLBACK_BLOCKED, naming the count; nothing changes;
+-- found by review): an export being made when a customer was erased is marked (audit export.erasure_pending) and only
+-- this file's trigger, zella_export_erasure_end, ends it when it finishes. Dropping the trigger would let it finish
+-- 'ready' for 7 days, still holding the customer as they were before the erasure. Wait for those exports to finish (the
+-- trigger ends them) and run it again. The jobs table is locked in exclusive mode first, for the short transaction
+-- (plain reads go on; every lock waits at most 2 seconds, AI-12): an erasure locks the business's live exports before it
+-- marks one, so one under way finishes first and its mark is counted, and one that starts later waits for the rollback.
+-- Rules: DB-4, NN-10, AI-12, D-139.
 begin;
 do $$ begin   -- read committed only: a statement after the lock below sees what the session before it committed
   if current_setting('transaction_isolation') <> 'read committed' then
@@ -11,6 +19,19 @@ do $$ begin   -- read committed only: a statement after the lock below sees what
   end if;
 end $$;
 select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
+set local lock_timeout = '2s';
+lock table public.business_export_jobs in exclusive mode;
+do $$
+declare n bigint;
+begin
+  select count(*) into n from public.business_export_jobs j
+   where j.status in ('approved', 'running')
+     and exists (select 1 from public.audit_logs a where a.action = 'export.erasure_pending' and a.entity_type = 'business_export'
+                  and a.entity_id = j.id);
+  if n > 0 then
+    raise exception 'ROLLBACK_BLOCKED: % export(s) an erasure marked are still being made; this file''s trigger ends them when they finish (D-139), so it is not rolled back now: let them finish, then run it again', n;
+  end if;
+end $$;
 
 do $zdo$
 declare d text; v text;
