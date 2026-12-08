@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 # tests/payment_stop_writes/after_stop_line.sh never drops a database it didn't make (CodeAnt on #735; QA-1): with
-# ZTEST_DB naming a database that already exists, or with one of the names it derives from it (_o, _o2, _w, _g, _g2)
+# ZTEST_DB naming a database that already exists, or with one of the names it derives from it (_l, _o, _o2, _w, _g, _g2)
 # already there, the suite refuses up front, before it builds, changes or drops anything, and that database is still
 # there: the same one (its OID) with its rows. Isolated server only; this script makes only its own marker databases
 # (run-unique names), and drops only those (by OID).
 set -u
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
-SUITE="$REPO/tests/payment_stop_writes/after_stop_line.sh"; SUFFIXES="_o _o2 _w _g _g2"; PRE=zpswdbt_$$
+SUITE="$REPO/tests/payment_stop_writes/after_stop_line.sh"; SUFFIXES="_l _o _o2 _w _g _g2"; PRE=zpswdbt_$$
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}
 . "$REPO/tests/lib/isolated_guard.sh"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$PRE" || exit 1
 P=(psql -X -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1)
