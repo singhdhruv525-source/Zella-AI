@@ -34,13 +34,15 @@ zlock() {   # $1 a database name: t when this run now holds it, anything else wh
   local got=""; read -r -t 10 got <&"${ZLK[0]}"; [ "$got" = t ]; }
 zlock "$ZT_DB" || { echo "REFUSED: another run is using the name $ZT_DB (set ZT_DB to a new name)"; exit 1; }
 [ -z "$(dboid "$ZT_DB")" ] || { echo "REFUSED: database $ZT_DB already exists; this run uses only a database it makes (set ZT_DB to a new name)"; exit 1; }
+# the template name is claimed whether or not it exists (as CodeAnt found on #278 and #740): a template another run has
+# just made exists, and that run drops it at its end, so seeing it is no reason to skip the claim. While another run
+# holds it, this run refuses; only after the claim is "made by this run" decided, by whether it exists now
+# (tests/billing_email_autopay/claim_test.sh)
 declare -A ZOWN=(); ZTPL_NEW=0
-if [ -z "$(dboid "$ZPG_TEMPLATE")" ]; then
-  zlock "$ZPG_TEMPLATE" || { echo "REFUSED: another run is making the template $ZPG_TEMPLATE (set ZPG_TEMPLATE to a new name)"; exit 1; }
-  [ -z "$(dboid "$ZPG_TEMPLATE")" ] && ZTPL_NEW=1
-fi
-# the names this run holds, for build_live.sh's claim check (#740): the database, and the template when this run makes it
-export ZELLA_NAME_CLAIMED="$ZT_DB$([ "$ZTPL_NEW" = 1 ] && echo " $ZPG_TEMPLATE")"
+zlock "$ZPG_TEMPLATE" || { echo "REFUSED: another run is using the name $ZPG_TEMPLATE (set ZPG_TEMPLATE to a new name)"; exit 1; }
+[ -z "$(dboid "$ZPG_TEMPLATE")" ] && ZTPL_NEW=1
+# the names this run holds, for build_live.sh's claim check (#740): the database and the template (always claimed)
+export ZELLA_NAME_CLAIMED="$ZT_DB $ZPG_TEMPLATE"
 zdrop() {   # $1 a database this run made, $2 its OID as made ('' = not recorded: nothing is dropped)
   local o; o=$(dboid "$1") || { echo "cleanup: $1 could not be checked; it is kept" >&2; return 0; }
   [ -n "$o" ] || return 0
