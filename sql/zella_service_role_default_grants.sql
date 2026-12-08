@@ -24,6 +24,7 @@
 -- zella_dispatch_destination_guard 4f212ddbbd84ed4cf6c923a84843f47e (production's, read 8 Dec 2026; the same on
 -- Postgres 16 and 17). Grants: no grantee but the owner and service_role; service_role holds EXECUTE or nothing on
 -- each function, and on the table either production's set (select plus everything revoked here) or select only.
+-- No column grant on the table (pg_attribute.attacl), which a table ACL check would not see.
 -- Anything else stops with VERSION_MISMATCH and nothing changes. After the revoke it checks the result (a grant made
 -- by another role would survive a revoke) and stops with VERSION_MISMATCH, changing nothing, if service_role still
 -- holds any of it.
@@ -97,6 +98,12 @@ begin
   if others > 0 or coalesce(t_held, '{}') not in (t_pre, t_post) then
     raise exception 'VERSION_MISMATCH: public.auto_reload_cap_overrides has grants this file was not written for (%)',
       (select relacl from pg_class where oid = tbl);
+  end if;
+  -- column grants (pg_attribute.attacl) are not in the table's ACL: there must be none (CodeAnt on #744)
+  if exists (select 1 from pg_attribute a, aclexplode(a.attacl) x
+              where a.attrelid = tbl and a.attnum > 0 and not a.attisdropped and x.grantee <> (select relowner from pg_class where oid = tbl)) then
+    raise exception 'VERSION_MISMATCH: public.auto_reload_cap_overrides has column grants this file was not written for (%)', (select string_agg(a.attname || ' ' || a.attacl::text, ', ')
+      from pg_attribute a where a.attrelid = tbl and a.attnum > 0 and a.attacl is not null);
   end if;
   if t_held = t_pre then t_revoke := extra; end if;
   done_before := exists (select 1 from public.zella_migration_values

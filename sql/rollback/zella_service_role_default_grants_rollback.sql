@@ -63,6 +63,12 @@ begin
     raise exception 'ROLLBACK_DRIFT: public.auto_reload_cap_overrides has grants the file did not leave (%)',
       (select relacl from pg_class where oid = tbl);
   end if;
+  -- column grants (pg_attribute.attacl) are not in the table's ACL: there must be none (CodeAnt on #744)
+  if exists (select 1 from pg_attribute a, aclexplode(a.attacl) x
+              where a.attrelid = tbl and a.attnum > 0 and not a.attisdropped and x.grantee <> (select relowner from pg_class where oid = tbl)) then
+    raise exception 'ROLLBACK_DRIFT: public.auto_reload_cap_overrides has column grants the file did not leave (%)', (select string_agg(a.attname || ' ' || a.attacl::text, ', ')
+      from pg_attribute a where a.attrelid = tbl and a.attnum > 0 and a.attacl is not null);
+  end if;
 
   foreach f in array fn_back::regprocedure[] loop
     execute format('grant execute on function %s to service_role', f);

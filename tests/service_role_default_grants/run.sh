@@ -95,6 +95,10 @@ q "revoke update on public.auto_reload_cap_overrides from service_role" > /dev/n
 out=$(mig); [ $? -ne 0 ] && echo "$out" | grep -q 'VERSION_MISMATCH: public.auto_reload_cap_overrides has grants' \
   && ok "refuses a table grant that is neither production's nor its result (VERSION_MISMATCH)" || bad "table drift: $out"
 q "grant update on public.auto_reload_cap_overrides to service_role" > /dev/null
+q "grant update (reason) on public.auto_reload_cap_overrides to service_role" > /dev/null
+out=$(mig); [ $? -ne 0 ] && echo "$out" | grep -q 'VERSION_MISMATCH: public.auto_reload_cap_overrides has column grants' \
+  && ok "refuses a column grant on the table (VERSION_MISMATCH; CodeAnt on #744)" || bad "column grant: $out"
+q "revoke update (reason) on public.auto_reload_cap_overrides from service_role" > /dev/null
 [ "$(acl)" = "$before_acl" ] && ok "the refusals changed nothing (grants as before)" || bad "grants changed by a refusal: $(acl)"
 
 # apply, twice
@@ -139,6 +143,10 @@ q "$(echo "$def" | sed 's/^AS \$function\$/AS $function$ -- drift/')" > /dev/nul
 out=$(rollback); [ $? -ne 0 ] && echo "$out" | grep -q 'ROLLBACK_DRIFT: public.zella_sms_destination(text) is not the version' && [ "$(acl)" = "$after_acl" ] \
   && ok "the rollback refuses a drifted function (ROLLBACK_DRIFT), nothing changed" || bad "rollback over a drifted function: $out"
 q "$def" > /dev/null
+q "grant update (reason) on public.auto_reload_cap_overrides to service_role" > /dev/null
+out=$(rollback); [ $? -ne 0 ] && echo "$out" | grep -q 'ROLLBACK_DRIFT: public.auto_reload_cap_overrides has column grants' \
+  && ok "the rollback refuses a column grant on the table (ROLLBACK_DRIFT)" || bad "rollback over a column grant: $out"
+q "revoke update (reason) on public.auto_reload_cap_overrides from service_role" > /dev/null
 out=$(rollback) && [ "$(acl)" = "$before_acl" ] && ok "with the drift undone the rollback restores production's grants" || bad "final rollback: $out"
 
 echo; [ $fails = 0 ] && echo "ALL PASSED" || { echo "$fails FAILED"; exit 1; }
