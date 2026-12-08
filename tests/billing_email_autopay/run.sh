@@ -14,50 +14,28 @@
 # No Stripe call; nothing is sent (email_live is never switched on, NN-3).
 set -u
 # Test databases (handoff rule 8, tenant review on #687): run-unique names by default. The target database must not
-# exist (build_live would rebuild it): an existing one is refused. On exit this run drops only what it made, each
-# checked by the OID it got when made; a template given in ZPG_TEMPLATE that already existed is used, never dropped.
+# exist (build_live would rebuild it): an existing one is refused. A template given in ZPG_TEMPLATE that already
+# existed is used, never dropped.
+# Both names, the database and the template, are claimed before they are checked and held for the whole run, whether
+# or not they exist (CodeAnt on #687, as on #278 and #740): a session advisory lock on 'zella_test_db:<name>' in one
+# psql session kept open beside this run (a coproc), so a second run with the same names refuses at once
+# (tests/billing_email_autopay/claim_test.sh). At the end, under that lock, each database this run made is looked up
+# again immediately before its DROP and dropped only while the name still has the OID this run recorded when it was
+# made (CodeAnt nitpick on #687, run.sh:50: a check and a later drop by name could otherwise drop a database that
+# replaced it); the drop must succeed and a lookup that itself succeeded must find the name gone. A drop that fails, a
+# name it had to keep, or a lost claim session fails the run, whatever its checks said.
+# The claim and the drop are #740's tests/lib/name_claim.sh, copied in name_claim_copy.sh until #740 merges; then this
+# sources tests/lib/name_claim.sh instead.
 ZSFX="$$_$RANDOM"
 export ZPG_TEMPLATE=${ZPG_TEMPLATE:-zpb_bill_tpl_$ZSFX}; ZT_DB=${ZT_DB:-zpb_email_autopay_$ZSFX}
 . "$(dirname "$0")/../locations/lib.sh"
-PQ=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1 -d postgres)
-dboid() { "${PQ[@]}" -c "select oid from pg_database where datname = '$1'"; }
-for n in "$ZT_DB" "$ZPG_TEMPLATE"; do
-  [[ "$n" =~ ^[a-z0-9_]+$ ]] || { echo "REFUSED: database name $n (lower case letters, digits and _ only)"; exit 1; }
-done
-[ "$ZT_DB" != "$ZPG_TEMPLATE" ] || { echo "REFUSED: the target and the template must differ"; exit 1; }
-# The names are claimed before they are checked, and held for the whole run (CodeAnt on #687): a session advisory lock
-# per name, in one psql session kept open beside this run. A second run with the same ZT_DB (or the same new template)
-# refuses at once, so two runs can never both pass the "doesn't exist" check and then rebuild, and so drop, each
-# other's database. The session, and with it the lock, ends when this run does.
-coproc ZLK { exec "${PQ[@]}" 2> /dev/null; }
-ZLK_PID=$ZLK_PID
-zlock() {   # $1 a database name: t when this run now holds it, anything else when another run does
-  echo "select pg_try_advisory_lock(hashtextextended('zella_test_db:' || '$1', 0));" >&"${ZLK[1]}"
-  local got=""; read -r -t 10 got <&"${ZLK[0]}"; [ "$got" = t ]; }
-zlock "$ZT_DB" || { echo "REFUSED: another run is using the name $ZT_DB (set ZT_DB to a new name)"; exit 1; }
-[ -z "$(dboid "$ZT_DB")" ] || { echo "REFUSED: database $ZT_DB already exists; this run uses only a database it makes (set ZT_DB to a new name)"; exit 1; }
-# the template name is claimed whether or not it exists (as CodeAnt found on #278 and #740): a template another run has
-# just made exists, and that run drops it at its end, so seeing it is no reason to skip the claim. While another run
-# holds it, this run refuses; only after the claim is "made by this run" decided, by whether it exists now
-# (tests/billing_email_autopay/claim_test.sh)
-declare -A ZOWN=(); ZTPL_NEW=0
-zlock "$ZPG_TEMPLATE" || { echo "REFUSED: another run is using the name $ZPG_TEMPLATE (set ZPG_TEMPLATE to a new name)"; exit 1; }
-[ -z "$(dboid "$ZPG_TEMPLATE")" ] && ZTPL_NEW=1
-# the names this run holds, for build_live.sh's claim check (#740): the database and the template (always claimed)
-export ZELLA_NAME_CLAIMED="$ZT_DB $ZPG_TEMPLATE"
-zdrop() {   # $1 a database this run made, $2 its OID as made ('' = not recorded: nothing is dropped)
-  local o; o=$(dboid "$1") || { echo "cleanup: $1 could not be checked; it is kept" >&2; return 0; }
-  [ -n "$o" ] || return 0
-  [ -n "$2" ] || { echo "cleanup: $1 has no recorded OID from this run; it is kept" >&2; return 0; }
-  if [ "$o" = "$2" ]; then "${PQ[@]}" -c "drop database \"$1\" with (force)" > /dev/null || echo "cleanup: could not drop $1" >&2
-  else echo "cleanup: $1 is not the database this run made (OID $o, made $2); it is kept" >&2; fi
-}
-zcleanup() { rm -rf "$ZLOG"; zdrop "$ZT_DB" "${ZOWN[$ZT_DB]:-}"; [ "$ZTPL_NEW" = 1 ] && zdrop "$ZPG_TEMPLATE" "${ZOWN[$ZPG_TEMPLATE]:-}"; kill "$ZLK_PID" 2> /dev/null; return 0; }
-trap zcleanup EXIT
-zella_after_build() {   # called by loc_build right after build_live made the database (and the template, when new)
-  ZOWN[$ZT_DB]=$(dboid "$ZT_DB"); [ "$ZTPL_NEW" = 1 ] && ZOWN[$ZPG_TEMPLATE]=$(dboid "$ZPG_TEMPLATE"); return 0; }
+. "$REPO/tests/billing_email_autopay/name_claim_copy.sh"
+zclaim_on_exit() { rm -rf "$ZLOG"; }   # the locations library's own cleanup (the claim library owns the EXIT trap)
+zclaim_init "$ZT_DB" "$ZPG_TEMPLATE"
+zella_after_build() { zclaim_record; }   # called by loc_build right after build_live made the database (and the template, when new)
+zclaim_check
 loc_build "$ZT_DB"
-[ -n "${ZOWN[$ZT_DB]:-}" ] || { echo "FAIL the database's OID was not recorded"; exit 1; }
+[ -n "$ZCLAIM_DB_OID" ] || { echo "FAIL the database's OID was not recorded"; exit 1; }
 loc_people
 BA=$(mkbiz 'Test Invoice Salon' 'America/Los_Angeles'); BB=$(mkbiz 'Test Card Salon' 'America/Denver')
 BC=$(mkbiz 'Test Unreported Salon' 'America/Chicago'); BN=$(mkbiz 'Test No Stripe Salon' 'America/Chicago')
