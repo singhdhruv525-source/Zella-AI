@@ -23,9 +23,16 @@ async function context(browser, width) {
   });
   return ctx;
 }
-// a move prepared (and, when asked, approved) by Zella Voice on the isolated database, as the server
-function move(approve) {
-  const m = k.sql(`set role service_role; select public.zella_number_move_prepare('${OPS}', '${NUMBER}', '${TO}', 'Owner Pat agreed by phone, ticket 2002', now(), 'Business changed hands') ->> 'id'`).split("\n").pop();
+// a move prepared (and, when asked, approved) by Zella Voice on the isolated database, as the server. After the
+// business stopped a move of the number, new consent counts only from the minute after the stop's minute (D-234), and
+// a consent time ahead of now is refused (CONSENT_IN_FUTURE): so it waits until that minute has come, then records the
+// consent at that minute (as the admin form would, to the minute)
+async function move(approve) {
+  const wait = Number(k.sql(`select coalesce(ceil(extract(epoch from date_trunc('minute', max(stopped_at)) + interval '1 minute' - now())), 0) from public.number_moves where phone_number_id = '${NUMBER}' and from_business = '${BIZ}' and stopped_at is not null`));
+  if (wait > 0) await new Promise((r) => setTimeout(r, wait * 1000 + 500));
+  const consent = `greatest(date_trunc('minute', now()), (select date_trunc('minute', max(stopped_at)) + interval '1 minute' from public.number_moves where phone_number_id = '${NUMBER}' and from_business = '${BIZ}' and stopped_at is not null))`;
+  const m = k.sql(`set role service_role; select public.zella_number_move_prepare('${OPS}', '${NUMBER}', '${TO}', 'Owner Pat agreed by phone, ticket 2002', ${consent}, 'Business changed hands') ->> 'id'`).split("\n").pop();
+  if (!/^[0-9a-f-]{36}$/.test(m)) throw new Error(`the move was not prepared: ${m}`);
   if (approve) k.sql(`set role service_role; select public.zella_number_move_decide('${PARTNER}', '${m}', true, 'Consent checked')`);
   return m;
 }
@@ -37,7 +44,7 @@ function move(approve) {
   const toName = k.sql(`select name from public.businesses where id = '${TO}'`);
   const browser = await k.chromium.launch();
   for (const [width, who, approve] of [[360, OWNER, true], [1280, ADMIN, false]]) {
-    const m = move(approve);
+    const m = await move(approve);
     let ctx = await context(browser, width); let p = await k.page(ctx);
     await k.signIn(p, who);
     await p.goto(k.APP + "/app/settings/phone/numbers");
@@ -59,7 +66,7 @@ function move(approve) {
     k.check(`${width}: no page errors`, p.errors.length === 0, p.errors.join(" | "));
     await ctx.close();
 
-    move(false);
+    await move(false);
     ctx = await context(browser, width); p = await k.page(ctx);
     await k.signIn(p, MANAGER);
     await p.goto(k.APP + "/app/settings/phone/numbers");
