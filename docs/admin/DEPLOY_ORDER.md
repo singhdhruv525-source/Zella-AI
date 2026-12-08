@@ -1018,10 +1018,15 @@ turns the stop on.
    archived first), so no invitation email goes out while the business is stopped: **apply
    `sql/zella_invite_email_gate.sql` first** (otherwise `VERSION_MISMATCH`, nothing changes).
 3. `sql/zella_payment_stop_calls.sql` (R12c), after step 1 (in `docs/admin/deploy-order.txt` right after
-   `zella_payment_stop_writes`). Its change of the outcome check on `assistant_deliveries` (written on every call) waits
+   `zella_calls_at_same_time`, applied to production on 8 Dec 2026, card 10). Its change of the outcome check on `assistant_deliveries` (written on every call) waits
    2 seconds at most for that table (`lock_timeout`, `AI-12`): when calls are busy it stops with "lock timeout" and
    changes nothing, so run it again when calls are quiet; the rollback does the same. It replaces `zella_call_gate` and `zella_assistant_for_call`
-   from production's `sql/zella_call_limits.sql` versions only (`VERSION_MISMATCH` otherwise) and comes before
+   from production's versions only (`VERSION_MISMATCH` otherwise): `sql/zella_call_limits.sql`'s, and for
+   `zella_assistant_for_call` also card 10's `c53f11fc` (`sql/zella_calls_at_same_time.sql`), on which it makes card
+   10's exact change in its own version (`86d2f66d`), so the plan-based limit on calls at the same time is kept; the
+   rollback gives back the version it replaced. Verify after the apply: `select md5(pg_get_functiondef(
+   'public.zella_assistant_for_call(text,text,text)'::regprocedure));` gives `86d2f66d46f0626718765e594c87ff5c` on
+   today's production and comes before
    `sql/zella_money_dates.sql` (see the billing chain notes). No edge function deploy is needed: voice-rules already
    dials `forward_number` and plays the closed message. Forwarding and closing happen only while `payment_stop_live` is
    on; with it off (as applied), calls carry on unchanged and are only counted as a dry run. Verify: `select

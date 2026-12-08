@@ -20,6 +20,11 @@
 --                               minutes reminder or the allowance alert (they would be untrue, NN-11). With the switch
 --                               off the call carries on unchanged. Everything else is unchanged.
 --   assistant_deliveries outcome check: adds forwarded_payment and closed_payment (expand only).
+-- zella_assistant_for_call has two production versions this file accepts (8 Dec 2026: sql/zella_calls_at_same_time.sql,
+-- card 10, was applied and changed it from 03ee44c3 to c53f11fc, reading calls at the same time from the plan, D-105).
+-- On 03ee44c3 this file installs ebf1f0cc. On c53f11fc it installs ebf1f0cc with card 10's exact text change made in
+-- it (the same old and new text as sql/zella_calls_at_same_time.sql), 86d2f66d, so the plan-based limit is kept; any
+-- other result stops the file. The rollback gives back the version it replaced.
 -- Apply order (engineering order from the main session, 5 Dec 2026): this file is applied before
 -- sql/zella_money_dates.sql, which also replaces zella_call_gate. That file is blocked and must be rebuilt anyway; when it
 -- is rebuilt it must accept this file's zella_call_gate and keep the payment stop. Each apply needs the owner's approval.
@@ -38,11 +43,12 @@ do $$ begin   -- read committed only: a statement after the lock below sees what
 end $$;
 select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
 do $$
-declare s text; d text;
-  -- [production's md5, this file's md5]
+declare s text; d text; i integer; v_base text := '03ee44c36607ca56782820a30bffee82';
+  -- [[production's md5, this file's md5 on it], ...]: zella_assistant_for_call has two production versions (card 10)
   known constant jsonb := jsonb_build_object(
-    'public.zella_call_gate(uuid)',                    jsonb_build_array('90a0a69e06ec14294b9eb83a4dd1da34', '91549aa5a536820f8bc3cd4e1090551a'),
-    'public.zella_assistant_for_call(text,text,text)', jsonb_build_array('03ee44c36607ca56782820a30bffee82', 'ebf1f0cc50ded706b12581b05fb966cd'));
+    'public.zella_call_gate(uuid)',                    jsonb_build_array(jsonb_build_array('90a0a69e06ec14294b9eb83a4dd1da34', '91549aa5a536820f8bc3cd4e1090551a')),
+    'public.zella_assistant_for_call(text,text,text)', jsonb_build_array(jsonb_build_array('03ee44c36607ca56782820a30bffee82', 'ebf1f0cc50ded706b12581b05fb966cd'),
+                                                                         jsonb_build_array('c53f11fc73208b85bde7d9bc35ae0b87', '86d2f66d46f0626718765e594c87ff5c')));
   r12a constant jsonb := '{"public.zella_payment_stop(uuid)": "adab91fd1a350efda09b86933f21437d",
                            "public.zella_payment_stop_note(uuid,text)": "72b0acfbc261b987e0bea44ff338b020"}';
 begin
@@ -57,13 +63,20 @@ begin
   for s in select jsonb_object_keys(known) loop
     if to_regprocedure(s) is null then raise exception 'VERSION_MISMATCH: % is missing', s; end if;
     d := pg_get_functiondef(to_regprocedure(s));
-    if md5(d) = known -> s ->> 0 then
+    select k.n - 1 into i from jsonb_array_elements(known -> s) with ordinality k(p, n)
+     where md5(d) in (k.p ->> 0, k.p ->> 1);
+    if i is null then
+      raise exception 'VERSION_MISMATCH: % is not a production version (sql/zella_call_limits.sql, sql/zella_calls_at_same_time.sql) or this file''s', s;
+    end if;
+    if md5(d) = known -> s -> i ->> 0 then
       insert into public.zella_function_archive (migration, signature, definition, definition_md5)
       values ('zella_payment_stop_calls', s, d, md5(d)) on conflict (migration, signature) do nothing;
-    elsif md5(d) <> known -> s ->> 1 then
-      raise exception 'VERSION_MISMATCH: % is not production''s version (sql/zella_call_limits.sql) or this file''s', s;
     end if;
+    if s = 'public.zella_assistant_for_call(text,text,text)' then v_base := known -> s -> i ->> 0; end if;
   end loop;
+  -- which production version zella_assistant_for_call is built on, for the block after its replacement (this
+  -- transaction only)
+  perform set_config('zella.payment_stop_calls_base', v_base, true);
 end $$;
 
 -- AI-12: zella_assistant_for_call inserts into assistant_deliveries on every call, and changing its check takes ACCESS
@@ -71,8 +84,11 @@ end $$;
 -- behind it, so it waits 2 seconds at most: then the file stops with "lock timeout" and its whole transaction rolls
 -- back, nothing changed (run it again when calls are quiet). The check is added NOT VALID (no scan) and then validated.
 -- The file is one transaction (QA-5), so the validation still scans under the lock the drop took: a short scan of a
--- wider check every existing row already meets (the check this replaces is narrower). The timeout is set here, after the
--- advisory locks above, so waiting for another schema change is unchanged.
+-- wider check every existing row already meets (the check this replaces is narrower). Measured on isolated PostgreSQL
+-- 16 (8 Dec 2026, CodeAnt nitpick on #679): the validation alone takes about 1 ms on an empty table, 17 to 19 ms at
+-- 100,000 rows and 126 to 146 ms at 1,000,000; the drop, add and validate together about 150 ms at 1,000,000, well
+-- under the 2 second wait (production has a handful of rows), so it is not split into a separate step. The timeout is
+-- set here, after the advisory locks above, so waiting for another schema change is unchanged.
 set local lock_timeout = '2s';
 alter table public.assistant_deliveries drop constraint if exists assistant_deliveries_outcome_check;
 alter table public.assistant_deliveries add constraint assistant_deliveries_outcome_check
@@ -263,4 +279,30 @@ begin
   end if;
   return jsonb_build_object('ok', false, 'outcome', 'not_ready', 'problems', coalesce(v_cfg -> 'problems', '[]'), 'fallback_assistant_id', v_fallback);
 end $function$;
+-- on card 10's production version (c53f11fc): card 10's exact text change, made in the version above, so calls at the
+-- same time still come from the plan (zella_concurrent_call_limit, D-105). The old text must be there exactly once and
+-- the result must be 86d2f66d, otherwise the whole file stops (VERSION_MISMATCH) and nothing changes
+do $$
+declare d text; n text; want text;
+  sig constant text := 'public.zella_assistant_for_call(text,text,text)';
+  old_text constant text := $o$  select coalesce(b.voice_max_concurrent_calls,
+           case when (public.zella_setting('voice_max_concurrent_calls', '10'::jsonb) #>> '{}') ~ '^[0-9]{1,3}$'
+                then greatest(1, (public.zella_setting('voice_max_concurrent_calls', '10'::jsonb) #>> '{}')::integer) else 10 end)
+    into v_cap from businesses b where b.id = v_biz;$o$;
+  new_text constant text := $n$  v_cap := public.zella_concurrent_call_limit(v_biz);   /* zella_calls_at_same_time: from the plan (D-105) */$n$;
+begin
+  if current_setting('zella.payment_stop_calls_base', true) = 'c53f11fc73208b85bde7d9bc35ae0b87' then
+    d := pg_get_functiondef(sig::regprocedure);
+    n := replace(d, old_text, new_text);
+    if (length(d) - length(n)) <> length(old_text) - length(new_text) or md5(n) <> '86d2f66d46f0626718765e594c87ff5c' then
+      raise exception 'VERSION_MISMATCH: card 10''s change could not be made exactly in %', sig;
+    end if;
+    execute n;
+  end if;
+  want := case current_setting('zella.payment_stop_calls_base', true)
+            when 'c53f11fc73208b85bde7d9bc35ae0b87' then '86d2f66d46f0626718765e594c87ff5c' else 'ebf1f0cc50ded706b12581b05fb966cd' end;
+  if md5(pg_get_functiondef(sig::regprocedure)) <> want then
+    raise exception 'VERSION_MISMATCH: % is not the version this file makes on its production version', sig;
+  end if;
+end $$;
 commit;

@@ -772,7 +772,13 @@ most often needed:
   `zella_assistant_for_call`: while `payment_stop_live` is on, a stopped business's calls are forwarded to its own
   fallback number (D-76), else closed with the urgent alert `payment_stop_no_number` (D-126); with it off, calls carry on
   unchanged and are only counted as a dry run. Applied before `sql/zella_money_dates.sql`, whose rebuild must
-  accept R12c's gate (engineering order from the main session, not an owner decision).
+  accept R12c's gate (engineering order from the main session, not an owner decision). Since card 10 went to production
+  on 8 Dec 2026 (`sql/zella_calls_at_same_time.sql`, `zella_assistant_for_call` c53f11fc, calls at the same time from the
+  plan), the file accepts that version too and makes card 10's exact change in its own (86d2f66d), so the plan-based
+  limit isn't undone; the rollback gives back the version it replaced, and it reads the `payment_stop_live` row FOR
+  SHARE, so the switch can't be turned on by a direct update while the rollback runs (CodeAnt on #679). The usage
+  outcomes read "Forwarded, plan or minutes not available" and "Ended, plan or minutes not available": the usage gate
+  also sends an inactive subscription there (awaiting the owner's OK of the words).
 - **Callbacks: at most 2 attempts (owner, 5 Dec 2026, PL2, D-103):** every business, now (`COM-4`). Missed-call and
   new-lead callbacks offer 1 or 2 tries (web, `owner-provision-business`, the database); a 3 from an industry default or
   an older app is saved as 2; `callbacks.max_attempts` defaults to 2 and is kept at 2 or less by a trigger (also when a

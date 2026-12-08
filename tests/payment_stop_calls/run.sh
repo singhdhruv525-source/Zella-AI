@@ -258,6 +258,52 @@ STR=$("${P[@]}" -f "$RB" 2>&1)
 q "drop table if exists public.zpc_stray_ran" > /dev/null
 q "delete from public.zella_function_archive where migration = 'zella_payment_stop_calls' and signature = 'public.zpc_stray()'" > /dev/null
 "${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(fp)" = "$M1" ] && [ "$(ARCH)" = 2 ] || bad "(set up) back to the applied file after the stray row check: $(fp) $(ARCH)"
+# CodeAnt nitpick on #679: the rollback reads the switch's row FOR SHARE, so a direct UPDATE that would turn the stop on
+# after its check waits for the rollback to end. The rollback is held inside its 2 second wait (another session holds
+# zella_function_archive), past its switch check; an UPDATE of the switch's row (to the same value) is then seen waiting
+# on that row in pg_locks, until the rollback stops on its lock timeout, changing nothing. Synced on pg_locks, never on
+# sleeps
+SR_HOLD=zpc_srhold_$ZCLAIM_DB; SR_RUN=zpc_srrun_$ZCLAIM_DB; SR_UPD=zpc_srupd_$ZCLAIM_DB
+lk_begin "$SR_HOLD" "lock table public.zella_function_archive in access exclusive mode;"
+SRH=$(lk_seen "$SR_HOLD" "l.granted and l.relation = 'public.zella_function_archive'::regclass and l.mode = 'AccessExclusiveLock'")
+PGAPPNAME=$SR_RUN "${P[@]}" -f "$RB" > "$LK_DIR/sr.out" 2>&1 & SRP=$!
+SRW=$(lk_seen "$SR_RUN" "not l.granted and l.relation = 'public.zella_function_archive'::regclass")
+PGAPPNAME=$SR_UPD timeout 20 "${P[@]}" -c "update public.platform_settings set value = value where key = 'payment_stop_live'" > "$LK_DIR/su.out" 2>&1 & SUP=$!
+SRU=$(lk_seen "$SR_UPD" "not l.granted and l.locktype = 'transactionid'")
+# the holder stays until the rollback stops on its 2 second lock timeout (nothing changed); only then is it released
+SRRC=0; wait "$SRP" 2> /dev/null || SRRC=$?; lk_end rollback; wait "$SUP" 2> /dev/null
+[ "$SRH/$SRW/$SRU" = "t/t/t" ] && [ "$SRRC" != 0 ] && grep -q 'lock timeout' "$LK_DIR/sr.out" && [ "$(fp)" = "$M1" ] \
+  && ok "while the rollback runs, an update of the switch's row waits for it (the row is read FOR SHARE)" \
+  || bad "switch row during the rollback: held $SRH, rollback waited $SRW, update waited $SRU, exit $SRRC, $(grep -m1 ERROR "$LK_DIR/sr.out") $(fp)"
+"${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(fp)" = "$M1" ] || bad "(set up) the file applied after the switch row check: $(fp)"
+# 8 Dec 2026: production's zella_assistant_for_call is card 10's (sql/zella_calls_at_same_time.sql applied, c53f11fc:
+# calls at the same time from the plan, D-105). The file accepts it and makes card 10's exact change in its own version
+# (86d2f66d), so the plan-based limit is kept; the rollback gives back c53f11fc, never 03ee44c3
+P10="90a0a69e06ec14294b9eb83a4dd1da34,c53f11fc73208b85bde7d9bc35ae0b87"; M10="91549aa5a536820f8bc3cd4e1090551a,86d2f66d46f0626718765e594c87ff5c"
+AFD="select pg_get_functiondef('public.zella_assistant_for_call(text,text,text)'::regprocedure)"
+"${P[@]}" -f "$RB" > /dev/null 2>&1 && e=$("${P[@]}" -f "$REPO/sql/zella_calls_at_same_time.sql" 2>&1 | grep -m1 ERROR)
+[ "$(fp)" = "$P10" ] && ok "(set up) card 10 on production's version: c53f11fc" || bad "card 10 set up: $(fp) $e"
+"${P[@]}" -f "$F" > /dev/null 2>&1; e=$("${P[@]}" -f "$F" 2>&1 | grep -m1 ERROR)
+[ "$(fp)" = "$M10" ] && [ "$(q "$AFD" | grep -c 'zella_concurrent_call_limit(v_biz)')" = 1 ] && [ "$(q "$AFD" | grep -c 'voice_max_concurrent_calls')" = 0 ] \
+  && [ "$(q "$AFD" | grep -c 'zella_payment_stop_note')" -ge 1 ] && [ "$(q "select definition_md5 from public.zella_function_archive where migration = 'zella_payment_stop_calls' and signature = 'public.zella_assistant_for_call(text,text,text)'")" = c53f11fc73208b85bde7d9bc35ae0b87 ] \
+  && ok "applies on card 10's version, twice: 86d2f66d, the limit from the plan kept, the payment stop added, c53f11fc archived" \
+  || bad "apply on card 10: $(fp) $e"
+# the archived original must be the one this version replaced: 03ee44c3 (production's before card 10, whole) put in its
+# place is refused, changing nothing
+q "insert into public.zella_function_archive (migration, signature, definition, definition_md5)
+   select 'zpc_c53_saved', signature, definition, definition_md5 from public.zella_function_archive
+    where migration = 'zella_payment_stop_calls' and signature = 'public.zella_assistant_for_call(text,text,text)'" > /dev/null
+q "update public.zella_function_archive t set definition = o.definition, definition_md5 = o.definition_md5 from public.zella_function_archive o
+    where t.migration = 'zella_payment_stop_calls' and t.signature = 'public.zella_assistant_for_call(text,text,text)'
+      and o.migration = 'zella_calls_at_same_time' and o.signature = t.signature and o.definition_md5 = '03ee44c36607ca56782820a30bffee82'" > /dev/null
+[[ "$("${P[@]}" -f "$RB" 2>&1)" == *ROLLBACK_DRIFT* ]] && [ "$(fp)" = "$M10" ] && ok "rollback refuses 03ee44c3 as the original of 86d2f66d, changing nothing" || bad "mispaired archive: $(fp)"
+q "update public.zella_function_archive t set definition = o.definition, definition_md5 = o.definition_md5 from public.zella_function_archive o
+    where t.migration = 'zella_payment_stop_calls' and t.signature = 'public.zella_assistant_for_call(text,text,text)'
+      and o.migration = 'zpc_c53_saved' and o.signature = t.signature; delete from public.zella_function_archive where migration = 'zpc_c53_saved'" > /dev/null
+"${P[@]}" -f "$RB" > /dev/null 2>&1 && [ "$(fp)" = "$P10" ] && [ "$(ARCH)" = 0 ] && "${P[@]}" -f "$RB" > /dev/null 2>&1 && [ "$(fp)" = "$P10" ] \
+  && ok "rollback on card 10's version gives back c53f11fc exactly, twice" || bad "rb on card 10: $(fp) $(ARCH)"
+"${P[@]}" -f "$REPO/sql/rollback/zella_calls_at_same_time_rollback.sql" > /dev/null 2>&1 && [ "$(fp)" = "$PROD" ] \
+  && "${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(fp)" = "$M1" ] || bad "(set up) back to production's version before card 10 and the file: $(fp)"
 # an archived text runs only when it is the paired original, whole: its stored md5 and the md5 of its definition both
 # production's. A changed archived definition, or a changed stored md5, is refused before anything is restored or
 # deleted (ROLLBACK_DRIFT), changing nothing

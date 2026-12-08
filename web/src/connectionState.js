@@ -60,9 +60,11 @@ export const OUTCOME = {
   served: ["success", "Served"],
   not_ready: ["danger", "Not ready"],
   unknown_number: ["warning", "Unknown number"],
-  // minutes used up or the allowance unknown: "over its limit" would be untrue for the second (UX writer, 6 Dec 2026)
-  forwarded_usage: ["neutral", "Forwarded, minutes not available"],
-  closed_usage: ["warning", "Ended, minutes not available"],
+  // minutes used up, the allowance unknown, or no active plan (the usage gate sends an inactive subscription here too,
+  // and the record keeps only the outcome): "over its limit" would be untrue for the last two (UX writer, 6 Dec 2026;
+  // "plan or" added after CodeAnt's nitpick on #679, awaiting the owner's OK)
+  forwarded_usage: ["neutral", "Forwarded, plan or minutes not available"],
+  closed_usage: ["warning", "Ended, plan or minutes not available"],
   over_call_limit: ["warning", "Ended, too many calls at once"],
   // the failed payment stop (R12c, D-76, D-126)
   forwarded_payment: ["neutral", "Forwarded, paused for payment"],
