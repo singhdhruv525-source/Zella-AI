@@ -24,7 +24,7 @@ set -u
 # drop a database that replaced it): in one transaction with the name's claim and the OID check it is renamed to a
 # tombstone name, then that is dropped, and a lookup that itself succeeded must find the OID gone. A drop that fails, a
 # name it had to keep, or a lost claim session fails the run, whatever its checks said.
-# name_claim_copy.sh is exactly #740's tests/lib/name_claim.sh as of fabcdf5f (the copy the other suites inline; it
+# name_claim_copy.sh is exactly #740's tests/lib/name_claim.sh as of 7fc94bd1 (the copy the other suites inline; it
 # never expands the coprocess variables bare, so set -u can't stop the cleanup once the coprocess has ended). Once #740
 # merges this sources tests/lib/name_claim.sh instead and the copy is deleted.
 ZSFX="$$_$RANDOM"

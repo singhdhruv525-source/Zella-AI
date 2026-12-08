@@ -1,5 +1,5 @@
 # Test database names claimed for the whole run (handoff rule 8). Inline copy of #740's tests/lib/name_claim.sh as of
-# fabcdf5f (not merged yet; switch to ". tests/lib/name_claim.sh" once it is): the isolation check first; the database
+# 7fc94bd1 (not merged yet; switch to ". tests/lib/name_claim.sh" once it is): the isolation check first; the database
 # and template names claimed with a session advisory lock, by a claim session with a run-unique application_name,
 # whether or not they exist; a failed lookup refuses; a passed-in template that exists is never rebuilt (a stale one is
 # refused); OIDs recorded only under a live claim, and as soon as tests/lib/build_live.sh makes them once #740's
@@ -125,20 +125,27 @@ zclaim_drop() {   # name, recorded OID, may look up by name (1 when this run cla
   [[ "$want" =~ ^[0-9]+$ ]] || { zclaim_fail "cleanup: $1 has no usable OID ('$want'); it is kept"; return; }
   # a tombstone name only this run uses (the claimed name, the OID, the claim session's process; at most 63 characters)
   tomb="${1}_zd${want}_${ZCLAIM_BACKEND:-$$}"
-  # In one transaction: the name's claim, then a rename by name, then the OID now under the tombstone name. A claim
-  # another session holds (not this run's own live claim session, matched by process ID and application_name) raises
-  # ZCLAIM_NAME_HELD: another run has the name now, so the database is kept, even with this run's OID (a template that
-  # run is using). Another OID (the database was dropped and made again under the name) raises ZCLAIM_NOT_OURS. Either
-  # way the rename rolls back and that database is kept. A
-  # rename needs no other session in the database ("being accessed by other users"): this run's sessions there, found
-  # by the OID, never by the name, are ended first, and a busy rename is tried again, five times at most
+  # In one transaction, in this order: the name's claim; the OID under the name; only then the sessions in the database
+  # ended; the rename by name; the OID now under the tombstone name. A claim another session holds (not this run's own
+  # live claim session, matched by process ID and application_name) raises ZCLAIM_NAME_HELD before anything else is
+  # done: another run has the name now, so the database is kept, even with this run's OID (a template that run is
+  # using), and that run's sessions in it are never ended (the tenant review of fabcdf5f). Another OID under the name
+  # (the database was dropped and made again under it) raises ZCLAIM_NOT_OURS, also before any session is ended. Either
+  # way the rename rolls back and that database is kept. A rename needs no other session in the database ("being
+  # accessed by other users"; it waits up to 5 seconds for them to go): once the claim and the OID are confirmed as this
+  # run's, the sessions in it, found by the OID, never by the name, are ended, and a busy rename is tried again, five
+  # times at most
   for try in 1 2 3 4 5; do
-    zclaim_psql -c "select pg_terminate_backend(pid) from pg_stat_activity where datid = $want and pid <> pg_backend_pid()" > /dev/null 2>&1
     out=$(zclaim_psql -c "do \$z\$ begin
         if not pg_try_advisory_xact_lock(hashtextextended('zella_test_db:' || '$1', 0))
            and not exists ($(zclaim_held_sql "${ZCLAIM_BACKEND:-0}" "$ZCLAIM_APP" "'$1'")) then
           raise exception 'ZCLAIM_NAME_HELD';
         end if;
+        if not exists (select 1 from pg_database where datname = '$1') then raise exception 'ZCLAIM_GONE'; end if;
+        if (select oid from pg_database where datname = '$1') is distinct from $want::oid then
+          raise exception 'ZCLAIM_NOT_OURS';
+        end if;
+        perform pg_terminate_backend(pid) from pg_stat_activity where datid = $want::oid and pid <> pg_backend_pid();
         execute format('alter database %I rename to %I', '$1', '$tomb');
         if (select oid from pg_database where datname = '$tomb') is distinct from $want::oid then
           raise exception 'ZCLAIM_NOT_OURS';
@@ -147,7 +154,7 @@ zclaim_drop() {   # name, recorded OID, may look up by name (1 when this run cla
       end \$z\$" 2>&1) && { renamed=1; break; }
     [[ "$out" == *ZCLAIM_NAME_HELD* ]] && { zclaim_fail "cleanup: $1 is claimed by another run now (this run's claim session ended); it is kept"; return; }
     [[ "$out" == *ZCLAIM_NOT_OURS* ]] && { zclaim_fail "cleanup: $1 is not the database this run made (made $want; it was made again under the name); it is kept"; return; }
-    if [[ "$out" == *"does not exist"* ]]; then   # gone meanwhile: fine only when a lookup that succeeded says so
+    if [[ "$out" == *ZCLAIM_GONE* || "$out" == *"does not exist"* ]]; then   # gone meanwhile: fine only when a lookup that succeeded says so
       o=$(zclaim_oid "$1") || { zclaim_fail "cleanup: $1 could not be checked; it is kept"; return; }
       [ -n "$o" ] || return 0
       [ "$o" = "$want" ] || { zclaim_fail "cleanup: $1 is not the database this run made (OID $o, made $want); it is kept"; return; }
