@@ -1,8 +1,8 @@
 # Plan: three email actions (4 Dec 2026)
 
-Status: **approved by the owner (D-93, 4 Dec 2026).** Nothing here is applied or deployed. The owner approved
-building these three actions on 4 Dec 2026 and answered the open questions the same day (see "Owner decisions" at the
-end). Each email button already opens the right area (PR #272), but the page can't do what the button says.
+Status: **approved by the owner (D-93, 4 Dec 2026; refined by D-234, 6 Dec 2026).** Nothing here is applied or
+deployed. The owner approved building these three actions on 4 Dec 2026 and answered the open questions the same day
+(see "Owner decisions" at the end). Each email button already opens the right area (PR #272), but the page can't do what the button says.
 
 | Email | Button | Opens (after #272) | Today the page can |
 |---|---|---|---|
@@ -107,14 +107,14 @@ database against the business that owns the row), `DB-13` (audit), `SEC-18` (sec
     up. Stopping twice changes nothing. Stable codes: `NOT_ALLOWED` and `NOT_STOPPABLE`. An unknown move answers `NOT_ALLOWED`, the same as another
     business's move, so the answer never tells whether a move exists (`SEC-14`); the screen treats both the same.
   - A stopped move is `cancelled`. Trying again needs the business's new consent: Zella Voice prepares a new move
-    with a consent time after the stop (D-93). `zella_number_move_prepare` gets a new version that refuses consent
-    recorded before the **minute** of that number's last stop by its business (`CONSENT_BEFORE_STOP`). The admin form
-    records consent to the minute, with no seconds, so consent in the stop's own minute is accepted and consent in
-    any earlier minute is refused. The comparison is `date_trunc('minute', stopped_at) > consent_at`. **Owner decision
-    pending:** consent typed for the stop's own minute may in fact predate the stop (stopped at 10:30:55, consent at
-    10:30:01). Options: A. require a consent minute strictly after the stop's minute; B. record consent to the second
-    in the admin form and compare exactly; C. keep the built rule. Recommendation: A (one line in a new version of the
-    function, no screen change). Until the owner decides, the built rule stands; nothing here changes it.
+    with a consent time after the stop (D-93). `zella_number_move_prepare` gets a new version that refuses consent not
+    given after that number's last stop by its business (`CONSENT_BEFORE_STOP`). **D-234 (6 Dec 2026):** consent counts
+    only if it is given after the stop. The admin form records consent to the minute, with no seconds, so consent typed
+    for the stop's own minute may in fact predate the stop (stopped at 10:30:55, consent at 10:30:01): the consent's
+    minute must come after the stop's minute (option A of the first draft): the new version refuses when
+    `date_trunc('minute', stopped_at) + interval '1 minute' > consent_at`. Built in
+    `sql/zella_business_number_moves.sql` (merged, not applied, so changed in place, DB-7; `zella_number_move_prepare`
+    md5 `50b21fe5cb9792448b8fa5981e9cc3d4`); no screen change.
   - Version guarded against `zella_number_moves.sql`, exact rollback, safe to run twice.
 - **UI (built, `web/src/settings/NumberMovesPanel.jsx`; no new words here, D-227):** on Phone system > Phone numbers,
   a card per open move, with steps that depend on its state. A `prepared` move has no hold date yet and shows "Waiting
@@ -131,7 +131,8 @@ database against the business that owns the row), `DB-13` (audit), `SEC-18` (sec
 
 - New `tests/business_number_moves/run.sh` (isolated Postgres): owner stops during the hold, admin stops before
   approval and after the hold; the move can't then be completed; manager, staff, viewer refused; old consent refused
-  for a new move, consent a minute before the stop's minute refused and consent in the stop's own minute accepted; a
+  for a new move; consent a minute before the stop's minute and consent in the stop's own minute both refused, and
+  consent in the minute after it accepted (D-234); a
   consent note naming the receiving business returned as null; the receiving business can't see or stop it; another business
   can't (`TEN-7`); never returns the receiving business; after completion refused; twice is unchanged; audit on both
   businesses; rollback exact.
@@ -234,7 +235,8 @@ These replace the open questions of the first draft.
 
 1. Owners **and** admins of the business may use all three buttons.
 2. A number move can be stopped any time until Zella Voice completes it. Trying again later needs the business's new
-   consent.
+   consent. D-234 (6 Dec 2026, the main session's safer default, applied unless the owner objects): that consent counts
+   only if it is given after the stop, so with consent recorded to the minute, only a minute after the stop's own minute.
 3. "Fix the registration" means the business sees what the carriers said and taps "Send it again". The Zella Voice
    team resubmits by hand. No provider integration.
 4. Impersonation is not built now. M14's button works for support access grants only.

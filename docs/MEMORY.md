@@ -628,7 +628,9 @@ most often needed:
   only, not decided: a general "already running, continue or cancel?" pop-up (needs a mock-up first); staff work only
   on items assigned to them personally (D-231); late details for an erased customer are thrown away (D-232); the
   port-out PIN is never kept readable and the owner hands it to the new carrier, and number move consent counts only
-  after the stop (D-233, D-234, both applied unless the owner objects).
+  after the stop (D-233, D-234, both applied unless the owner objects). D-234 is built in place in
+  `sql/zella_business_number_moves.sql` (merged, not applied; #273, 8 Dec 2026): consent recorded for the stop's own
+  minute is now refused too, since the admin form records minutes and it may predate the stop.
 - **6 to 7 Dec 2026, D-235 to D-255 (`docs/DECISIONS.md`, `docs/ARCHITECTURE.md` §23.1h, `docs/PRODUCT.md` §20):**
   customers sharing a phone each get their own callback, and an unknown caller's requests combine only on the same
   caller ID or a number staff typed in (D-235, D-236, D-239; #725), with a one-time backfill of old callbacks only on
