@@ -175,8 +175,15 @@ ps() { echo "public.zella_prepare_sms('${BZ}${1:0:1}', '${K}$1', '$2', '{}', '$3
 t "opt-out wins: a customer who texted STOP gets no text (no_consent)" "select $(ps 62 welcome_new_customer transactional) ->> 'reason'" no_consent
 t "do not contact wins (no_consent)" "select $(ps 72 welcome_new_customer transactional) ->> 'reason'" no_consent
 t "message only refuses first (message_only)" "select $(ps 11 lead_reactivation marketing) ->> 'reason'" message_only
-t "contact hours: a marketing text at night on the business's clock is refused with the time it may go (outside_contact_hours)" \
-  "select ($(ps 71 lead_reactivation marketing) ->> 'reason') || '/' || (($(ps 71 lead_reactivation marketing) ->> 'retry_at')::timestamptz > now())" "outside_contact_hours/true"
+# the retry time must be the marketing window's next opening itself (09:00-19:00 on the business's clock, COM-3), not just any
+# future time: the same as the planner gives for now, inside 09:00-19:00 on the night zone's clock, and within a day (one
+# statement, so one now())
+t "contact hours: a marketing text at night on the business's clock is refused with the time it may go (outside_contact_hours), the window's next opening" \
+  "select (p ->> 'reason') || '/' || ((p ->> 'retry_at')::timestamptz > now())
+          || '/' || ((p ->> 'retry_at')::timestamptz = public.zella_contact_window('marketing', '${BZ}7', '${K}71', now()))
+          || '/' || (((p ->> 'retry_at')::timestamptz at time zone '$NIGHT')::time between time '09:00' and time '19:00')
+          || '/' || ((p ->> 'retry_at')::timestamptz < now() + interval '24 hours')
+     from (select $(ps 71 lead_reactivation marketing) p) x" "outside_contact_hours/true/true/true/true"
 t "a daytime text, opted in, is prepared in test mode with the exact stop line added once (#727)" \
   "select (p ->> 'allowed') || '/' || (p ->> 'live') || '/' || (p ->> 'body' like '% Reply STOP to opt out.') || '/' || ((length(p ->> 'body') - length(replace(p ->> 'body', 'Reply STOP', ''))) / 10)
      from (select $(ps 61 lead_reactivation marketing) p) x" "true/false/true/1"
