@@ -33,6 +33,10 @@
 --   6. Trigger zella_export_files_purge_hold_alert (after insert on legal_holds): a hold placed while a purge of that
 --      business was let go and not reported yet raises one urgent alert (its files may have been deleted after the
 --      hold; never a path). The hold itself is never refused (the D-111 rule for provider deletions; found by review).
+--      Only a claim still 'sending' can have a delete in flight. A claim is timed out (failed, dispatched_at cleared)
+--      only 10 minutes after it was made, and by then the worker that got 'go' has stopped: each storage call has a
+--      20 second timeout and an edge function run ends well within 10 minutes. So a delete from an abandoned claim
+--      ended before the claim was timed out, and a hold placed after that can't be overtaken by it (CodeAnt on #700).
 --   The worker is the business-export edge function (purge.ts), on its existing timed job, which is off.
 -- VERSION GUARD (DB-3): each new function and the table must be absent or exactly this file's version; the functions it
 -- uses (zella_setting, zella_retention_on_hold, zella_platform_alert) and the business_export_jobs table must exist.
