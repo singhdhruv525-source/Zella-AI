@@ -813,9 +813,12 @@ customer erasure, and every erasure request, fails with a not-null violation and
     growing delay, an alert after 10 failures (abandoned claims count) and an audit record per export. The worker
     deletes only the paths the database hands it, and only after the dispatch step (under the legal hold lock) says
     `go`; a hold placed after that raises an urgent alert. A deleted business's exports are purged too. The switch `export_file_purge_live` is added off; the owner turns it on, one step at a time
-    (NN-3). Until then the worker only reads how many exports are due. Rollback: refused while the switch is on.
-    Owner decision D-264 (8 Dec 2026): an export that includes an erased customer has its files deleted at once. This
-    file also changes `zella_erase_customer_records` (guard `669aea98` -> `f785de11`, so it goes right after step 9):
+    (NN-3). Until then the worker only reads how many exports are due. Rollback: refused while the switch is on (`ROLLBACK_BLOCKED`).
+    Owner decision D-264 (8 Dec 2026): an export that includes an erased customer has its files deleted first, on the export file purge worker's next timed run, first in its batch (nothing in the repository sets how often that job runs; every 5 minutes is recommended).
+    Also an export already expired by time or failed that held the customer, and a failed item waiting for its retry is
+    moved to the front. Rollback: refused (`ROLLBACK_BLOCKED`) while the switch is on, and while an erased customer's
+    export still has files to delete. This
+    file also changes `zella_erase_customer_records` (guard `73fe69ef` -> `55977553`, so it goes right after step 9):
     while the switch is on, the erasure puts the exports it ends at the front of the queue, and the claim hands them out
     first, on the worker's next run. **Turning `export_file_purge_live` on needs the owner's approval card** (NN-3,
     ARC-8), like every live switch; it also starts the routine deletion of every expired and failed export's files.

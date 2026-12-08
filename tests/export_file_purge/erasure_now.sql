@@ -1,4 +1,4 @@
--- Zella Voice: an export that includes an erased customer has its files deleted at once (owner decision D-264,
+-- Zella Voice: an export that includes an erased customer has its files deleted first, on the worker's next run (owner decision D-264,
 -- 8 Dec 2026; PRV-5): the erasure queues the exports it ends at the front of the purge queue, and the next claim hands
 -- them out before older routine items. Only while export_file_purge_live is on (ARC-8): while it is off the erasure
 -- queues nothing. Needs the erasure files and sql/zella_export_file_purge.sql. Isolated test database only (QA-1).
@@ -33,7 +33,7 @@ begin
     raise exception 'TEST_FAIL: the erasure queued a purge while export_file_purge_live is off';
   end if;
 
-  -- switched on: the erasure queues the export it ended at once, ahead of the routine item
+  -- switched on: the erasure queues the export it ended now, ahead of the routine item
   update public.platform_settings set value = 'true' where key = 'export_file_purge_live';
   insert into public.business_export_jobs (requested_by, request_reason, business_id, business_name, status, finished_at, expires_at)
     values (owner_id, 'Ready export 3', biz, 'Erase now', 'ready', now() - interval '1 day', now() + interval '6 days') returning id into j_hit;
@@ -41,7 +41,7 @@ begin
   perform public.zella_erase_customer(biz, cust);
   reset role;
   if not exists (select 1 from public.export_file_purges where job_id = j_hit and status = 'queued' and next_attempt_at <= now()) then
-    raise exception 'TEST_FAIL: the export the erasure ended was not queued for its files to be deleted at once';
+    raise exception 'TEST_FAIL: the export the erasure ended was not queued, due now, for its files to be deleted';
   end if;
   -- the next claim hands out the three exports ended by erasures (this one, queued by the erasure, and the two ended
   -- while the switch was off, queued by the claim's own sweep) before the routine item that was due earlier

@@ -595,10 +595,14 @@ The owner's decisions of 9 Nov 2026 are in `docs/ARCHITECTURE.md` §23.1, and th
 most often needed:
 
 - **D-264, export links and erased customers (owner, 8 Dec 2026):** an export that includes an erased customer is
-  ended and its files are deleted at once (#700, behind `export_file_purge_live`, off; turning it on needs the owner's
-  approval); a business export download link works for 24 hours after it is made, while the export itself is kept 7
-  days (#692). "At once" means first in the worker's next run: the erasure queues the export's files at the front; waking the
-  worker from the database is an owner decision. D-92's emailed link (not built) still says 7 days: the owner to confirm.
+  ended and its files are deleted first, on the purge worker's next timed run (#700, behind `export_file_purge_live`,
+  off; turning it on needs the owner's approval; nothing in the repository sets how often that job runs, every 5 minutes
+  is recommended); a business export download link works for 24 hours after it is made, while the export itself is kept
+  7 days (#692). The owner asked for "at once"; waking the worker from the database is an owner decision. Second review
+  (8 Dec 2026): an export already expired by time, or failed, that held the customer is recorded and put first too; a
+  failed item waiting for its retry is moved to the front; the rollback refuses (`ROLLBACK_BLOCKED`) while the switch is
+  on or an erased customer's export still has files to delete. The claim token stays a plain uuid, as on
+  `business_export_jobs` (server only; a fencing token, not a credential). D-92's emailed link (not built) still says 7 days: the owner to confirm.
 - **D-139, erasing a customer erases everything about them (owner, 5 Dec 2026):** when a customer asks to be deleted,
   everything about them is erased within 30 days (`PRV-5`), including what staff, callers, the AI and the system wrote.
   Kept: the consent and opt-out records (`contact_consents` untouched, opt-ins included with their number, email and
