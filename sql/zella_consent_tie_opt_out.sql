@@ -104,13 +104,22 @@ begin
                        and md5(a.definition) = a.definition_md5 and a.definition_md5 = r ->> 'from') then
         raise exception 'VERSION_MISMATCH: % is this file''s version but its original is not archived', s;
       end if;
+    elsif s = 'public.zella_unsubscribe_email(text)' and d = '09857a69481d9a23da4d95555bca5267' then
+      -- sql/zella_merge_keeps_opt_out.sql's edit of this file's version (CodeAnt on #728): run again after it, this file
+      -- is done (DB-2) when that file archived this file's version and this file archived the original
+      if not (exists (select 1 from public.zella_function_archive a where a.migration = 'zella_merge_keeps_opt_out' and a.signature = s
+                        and md5(a.definition) = a.definition_md5 and a.definition_md5 = r ->> 'to')
+              and exists (select 1 from public.zella_function_archive a where a.migration = 'zella_consent_tie_opt_out' and a.signature = s
+                            and md5(a.definition) = a.definition_md5 and a.definition_md5 = r ->> 'from')) then
+        raise exception 'VERSION_MISMATCH: % is the merge file''s version but the archived versions are not', s;
+      end if;
     elsif d <> r ->> 'from' then
       raise exception 'VERSION_MISMATCH: % is not a version this file was written for (%)', s, d;
     end if;
   end loop;
   for r in select * from jsonb_array_elements(v) loop
     s := r ->> 'sig'; d := pg_get_functiondef(s::regprocedure);
-    if md5(d) = r ->> 'to' then continue; end if;
+    if md5(d) = r ->> 'to' or (s = 'public.zella_unsubscribe_email(text)' and md5(d) = '09857a69481d9a23da4d95555bca5267') then continue; end if;
     v_new := d;
     for e in select * from jsonb_array_elements(r -> 'edits') loop
       n := (length(v_new) - length(replace(v_new, e ->> 0, ''))) / length(e ->> 0);

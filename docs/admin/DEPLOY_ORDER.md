@@ -1452,7 +1452,10 @@ the definitions of every function it edits before (its archive keeps them too) a
    `zella_customer_merged_away(uuid, uuid)` cd2e1ae360c894ea05cfb028b933e76a, `zella_erase_customer` 2b9208caea05cf2ea99f9141dc5975ff
    on production's version (after the erase chain, the one the file lists for that chain's version; for example
    2b9208caea05cf2ea99f9141dc5975ff after all five), `zella_resolve_duplicate`
-   0dc56e097deffebb561e70a6fecaaa04 (28b330c6463828d23e237c28ce739145 after `sql/zella_message_caller_match.sql`).
+   0dc56e097deffebb561e70a6fecaaa04 (28b330c6463828d23e237c28ce739145 after `sql/zella_message_caller_match.sql`),
+   `zella_unsubscribe_email` 09857a69481d9a23da4d95555bca5267 (from the tie file's 5a0f48f2: a merged-away record's
+   unsubscribe link is still checked by its token, and its repeat-click and over-the-limit checks read the kept
+   customer, where its opt-out lands, so a second click writes nothing more; CodeAnt on #728, DB-8).
    After it, each merge's `customer.merged` audit record also lists, by id only, the consent rows the merge gave a
    merge time (`consent_moved_marked`, `consent_kept_marked`, `consent_detail_marked`, `consent_shared_marked`: another
    customer of the business sharing the number or address, whose own future-dated opt-in is then ignored too, a
@@ -1551,7 +1554,8 @@ functions' definitions before (the archive keeps them too) and proof after.
    bad value, never an error; `sql/zella_consent_tie_callbacks.sql` and #726's `sql/zella_form_lead_match.sql` create the
    same one, md5-pinned; each rollback drops it only once no function uses it) and the server-only
    `zella_consent_latest` (one effective-consent rule, used by `zella_can_contact` and the customer merge; an opt-in dated in the future doesn't count until its time, an opt-out always counts, owner ruling on #728 option c). Apply it
-   before `sql/zella_merge_keeps_opt_out.sql`. Verify the md5s: afa07dc5f588757d45e9e7dfccae6f4b,
+   before `sql/zella_merge_keeps_opt_out.sql` (which edits its `zella_unsubscribe_email` further, to 09857a69; run
+   again after that file, this file accepts that version and changes nothing, tested). Verify the md5s: afa07dc5f588757d45e9e7dfccae6f4b,
    5a0f48f280928d329ca5434419f06c5d, 038e18d1c603a35e5b8baa8bf54bfa60, and `zella_consent_latest`
    5791cc918f23bada18dd2f38f277cd4d. It also gives `zella_claim_callbacks`' number read the same rule (backend review
    on #728), so the rule holds before the messaging safety order too: production's version becomes

@@ -797,6 +797,18 @@ end $n$))),
   -- below, then the customer's messages, calls and tasks before the customer row), so an erase never meets a merge
   perform pg_catalog.pg_advisory_xact_lock_shared(pg_catalog.hashtextextended('zella_merge|' || p_business_id::text, 0));
   if not public.zella_approval_ok(p_business_id, 'erase_customer', p_customer_id) then raise exception 'APPROVAL_REQUIRED'; end if;$n$))),
+    -- the unsubscribe link of a record since merged away (CodeAnt on #728; DB-8, NN-8): the link is still checked as it
+    -- was issued (its token), but its opt-out lands on the kept customer (the consent write guard), so the repeat-click
+    -- and over-the-limit checks read the customer at the end of the merge chain, and a second click writes nothing more.
+    -- Production's version as the tie file (sql/zella_consent_tie_opt_out.sql, 5a0f48f2) leaves it, edited by exact text
+    jsonb_build_object('sig', 'public.zella_unsubscribe_email(text)', 'pairs', '[["5a0f48f280928d329ca5434419f06c5d", "09857a69481d9a23da4d95555bca5267"]]'::jsonb, 'edits', jsonb_build_array(
+      jsonb_build_array($o$declare t public.email_unsubscribe_tokens; v_name text; v_mail text; v_within boolean;$o$,
+        $n$declare t public.email_unsubscribe_tokens; v_name text; v_mail text; v_within boolean; v_final uuid;$n$),
+      jsonb_build_array($o$  select name into v_name from public.businesses where id = t.business_id;$o$,
+        $n$  select name into v_name from public.businesses where id = t.business_id;
+  v_final := public.zella_customer_resolve_merged(t.business_id, t.customer_id);   -- zella_merge_keeps_opt_out: where its opt-out lands$n$),
+      jsonb_build_array($o$c.business_id = t.business_id and c.customer_id = t.customer_id$o$,
+        $n$c.business_id = t.business_id and c.customer_id = v_final$n$, 2))),
     jsonb_build_object('sig', 'public.zella_resolve_duplicate(uuid,text)', 'pairs', '[["4fb68a46448421454f1c1b4482f3b4e1", "0dc56e097deffebb561e70a6fecaaa04"], ["da85e9e8c0192121b255377403b98609", "28b330c6463828d23e237c28ce739145"]]'::jsonb, 'edits', jsonb_build_array(
       jsonb_build_array($o$declare d record; v_id uuid := null; i jsonb;
 begin

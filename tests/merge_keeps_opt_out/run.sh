@@ -9,8 +9,17 @@ set -u
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"; HERE="$REPO/tests/merge_keeps_opt_out"
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}
 RID=$(printf '%s' "$$:$RANDOM:$(date +%s%N)" | md5sum | cut -c1-8)   # run-unique default names
+# ZTEST_DB names this run's databases. Leave it unset for a run-unique name; two runs given the same ZTEST_DB at once
+# are not supported (both can find it absent, and the second build drops the first's copy; CodeAnt on #728)
 DB=${ZTEST_DB:-zmko_$RID}
 . "$REPO/tests/lib/isolated_guard.sh"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB" || exit 1
+# every database this run makes is checked up front, before any is built: ZTEST_DB plus the longest suffix below must
+# still be a name the isolation guard accepts (z + at most 40 characters), else the run stops here, never half way
+# (CodeAnt on #728, as tests/security/run.sh does)
+for sfx in _snd _mcm _cw _ec _er _cc _lt; do
+  [[ "$DB$sfx" =~ ^z[a-z0-9_]{1,40}$ ]] \
+    || { echo "REFUSED: '$DB$sfx' is not a test database name (z + at most 40 characters); use a ZTEST_DB of at most $((41 - 4)) characters" >&2; exit 1; }
+done
 P=(psql -X -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1)
 M="$REPO/sql/zella_merge_keeps_opt_out.sql"; R="$REPO/sql/rollback/zella_merge_keeps_opt_out_rollback.sql"
 fails=0; passes=0; ok() { echo "PASS $*"; passes=$((passes + 1)); }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }
@@ -44,7 +53,7 @@ fp() { "${P[@]}" -d "$1" -f "$REPO/sql/live/fingerprint.sql" | md5sum; }
 behavior() { "${P[@]}" -d "$1" -f "$HERE/behavior.sql" 2>&1 | grep -E '^ALL PASSED$|FAILED|ERROR' | head -1; }
 F="'public.zella_merge_customers(uuid,uuid,uuid)'::regprocedure"
 # every existing function this file edits: grants, owner, security definer and settings must stay as they were
-EDITED="'public.zella_merge_customers(uuid,uuid,uuid)', 'public.zella_record_consent(uuid,text,text,text,uuid,text,text,text,text,jsonb)', 'public.zella_handle_inbound_sms_keyword(uuid,text,text)', 'public.zella_set_contact_preferences(uuid,uuid,text,boolean,boolean,boolean)', 'public.zella_receive_inbound_email(text,jsonb)', 'public.zella_record_email_event(text,jsonb,text)', 'public.zella_move_open_work(uuid,uuid,uuid)', 'public.zella_offboard_member(uuid,uuid,uuid)', 'public.zella_recover_orphaned_work()', 'public.zella_rebalance_assignments()', 'public.zella_queue_lead_reactivation(integer)', 'public.zella_erase_customer(uuid,uuid)', 'public.zella_resolve_duplicate(uuid,text)'"
+EDITED="'public.zella_merge_customers(uuid,uuid,uuid)', 'public.zella_unsubscribe_email(text)', 'public.zella_record_consent(uuid,text,text,text,uuid,text,text,text,text,jsonb)', 'public.zella_handle_inbound_sms_keyword(uuid,text,text)', 'public.zella_set_contact_preferences(uuid,uuid,text,boolean,boolean,boolean)', 'public.zella_receive_inbound_email(text,jsonb)', 'public.zella_record_email_event(text,jsonb,text)', 'public.zella_move_open_work(uuid,uuid,uuid)', 'public.zella_offboard_member(uuid,uuid,uuid)', 'public.zella_recover_orphaned_work()', 'public.zella_rebalance_assignments()', 'public.zella_queue_lead_reactivation(integer)', 'public.zella_erase_customer(uuid,uuid)', 'public.zella_resolve_duplicate(uuid,text)'"
 acl="select count(*) || ' ' || string_agg(p || '=' || coalesce(x.proacl::text, '') || ':' || x.proowner::regrole::text || ':' || x.prosecdef || ':' || coalesce(array_to_string(x.proconfig, ','), ''), ' ' order by p) from unnest(array[$EDITED]) p join pg_proc x on x.oid = p::regprocedure"
 blive "$DB" > /dev/null && [ "$(err "$DB" "$REPO/sql/zella_merge_ledger.sql")" = "" ] || { echo "FAIL build"; exit 1; }
 # it uses zella_consent_latest, from sql/zella_consent_tie_opt_out.sql: before that, it refuses and changes nothing
@@ -115,8 +124,10 @@ SQL
   || bad "key trigger and the ledger: archive/unarchive [$(grep -m1 ERROR <<< "$ar")] D2 $(q "$DB" "select status from public.customers where id = '$BD2'"); merged [$(grep -m1 ERROR <<< "$rd")]"
 after=$(fp "$DB")
 [ "$(err "$DB" "$M")" = "" ] && [ "$(fp "$DB")" = "$after" ] && ok "applies twice; the second run changes nothing (DB-2)" || bad "second apply"
+[ "$(err "$DB" "$REPO/sql/zella_consent_tie_opt_out.sql")" = "" ] && [ "$(fp "$DB")" = "$after" ] \
+  && ok "sql/zella_consent_tie_opt_out.sql runs again after this file (which edits its zella_unsubscribe_email) and changes nothing (DB-2)" || bad "tie file again after this file: $(err "$DB" "$REPO/sql/zella_consent_tie_opt_out.sql")"
 [ "$(q "$DB" "select count(*) from public.zella_customer_merges where business_id = '0e5b0000-0000-0000-0000-0000000000a1'")" = 1 ] && ok "a second run adds nothing to the merge ledger" || bad "ledger backfill twice"
-[ "$(q "$DB" "$acl")" = "$before_acl" ] && [ "${before_acl%% *}" = 13 ] && ok "grants, owner, security definer and settings of all 13 functions this file edits unchanged" \
+[ "$(q "$DB" "$acl")" = "$before_acl" ] && [ "${before_acl%% *}" = 14 ] && ok "grants, owner, security definer and settings of all 14 functions this file edits unchanged" \
   || bad "grants changed: $(diff <(tr ' ' '\n' <<< "$before_acl") <(tr ' ' '\n' <<< "$(q "$DB" "$acl")") | grep '^[<>]' | head -2)"
 [ "$(q "$DB" "select bool_or(has_function_privilege(r, p, 'execute')) from unnest(array['anon', 'authenticated', 'service_role']) r, unnest(array['public.zella_consent_customer_guard()', 'public.zella_merged_flag_carry()', 'public.zella_customer_resolve_merged(uuid,uuid)', 'public.zella_customer_lock_final(uuid,uuid)', 'public.zella_customer_merged_away(uuid,uuid)', 'public.zella_customer_merge_keys()']) p")" = f ] \
   && ok "the consent write guard, the flag carry and the merge helpers are callable by nobody (server only)" || bad "trigger function grants"

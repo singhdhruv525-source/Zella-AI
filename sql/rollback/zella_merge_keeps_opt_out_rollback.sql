@@ -2,7 +2,7 @@
 -- (from zella_function_archive), and so do zella_record_consent, zella_handle_inbound_sms_keyword, zella_set_contact_preferences,
 -- zella_receive_inbound_email and the customer-structure lock's writers (zella_record_email_event, zella_move_open_work,
 -- zella_offboard_member, zella_recover_orphaned_work, zella_rebalance_assignments, zella_queue_lead_reactivation,
--- zella_erase_customer, zella_resolve_duplicate); the consent write
+-- zella_erase_customer, zella_resolve_duplicate) and zella_unsubscribe_email; the consent write
 -- guard, the flag carry and the customer key (zella_customer_merge_keys) triggers, their functions,
 -- zella_customer_lock_final, zella_customer_resolve_merged and zella_customer_merged_away are dropped. Customers' merged_into
 -- and merged_at stay as they are (written by merges; the merge's own write is restored with its function).
@@ -43,6 +43,7 @@ declare
     {"sig": "public.zella_rebalance_assignments()", "pairs": [["8e51bd0ca8d789bea6342eb92976d42f", "c62827cde695095e451b0daa94493db7"]]},
     {"sig": "public.zella_queue_lead_reactivation(integer)", "pairs": [["59e6ca6fcdb86322a33fc5105e25f602", "74fb1f61a03f2967fb724b5ee9c6e0c0"], ["055ed70e25443b1030e3546885cbbaef", "cee83c4c1587b4f3e1908af558bd3cc4"]]},
     {"sig": "public.zella_erase_customer(uuid,uuid)", "pairs": [["10a0c8c72a742121f30d39cdeede5c35", "200f4bc1b16c31dba0101a8eda00f6b0"], ["20720c3001195bfe73048d05f74b2252", "c2be72511db3b9c95bf54ed740901001"], ["2970037ddd43de9697b76db73e8f5d44", "518480900aeb90306250cd9e569e0ce4"], ["358e371d1c5114fc5d0817ef43749387", "0b9e9563bea1f0a1574d1d02d7e4e99b"], ["389b0421fde19766c8f8223e27aeec5b", "a40055607891d7dce7a87492750c6b5a"], ["3d9807c5e2bfdf797159b1d2a67ec0e9", "271472cb3465421de676935fdd28f4a3"], ["580c04d202388b9e9f4e1b01f8e0730c", "bcdbfecaa2d47d0e899a3b8f6335cdfa"], ["5bdfe8bea4e0ab27d041e022aa145540", "7501e3d5861aa4c5647ea28cea529a53"], ["6448460379d947aa784efe481b965caa", "173b9f8328dd2509098020c691c4ba22"], ["7c5d2561f8db45f9f7adcee5d1d054c6", "fb7de46c7ed73a07610c2e9e587aa6e5"], ["ba909e6c5fb325f92c7e943739f322c8", "5ab2f1cfab1bd5cdb6390a4a38bf8866"], ["cb3dea72734a983fefb44551d09f95fe", "2b9208caea05cf2ea99f9141dc5975ff"]]},
+    {"sig": "public.zella_unsubscribe_email(text)", "pairs": [["5a0f48f280928d329ca5434419f06c5d", "09857a69481d9a23da4d95555bca5267"]]},
     {"sig": "public.zella_resolve_duplicate(uuid,text)", "pairs": [["4fb68a46448421454f1c1b4482f3b4e1", "0dc56e097deffebb561e70a6fecaaa04"], ["da85e9e8c0192121b255377403b98609", "28b330c6463828d23e237c28ce739145"]]}]';
   n_w_applied integer := 0; n_w_original integer := 0; v_found jsonb := '{}';
 begin

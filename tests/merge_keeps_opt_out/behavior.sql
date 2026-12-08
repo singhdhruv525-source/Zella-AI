@@ -371,6 +371,29 @@ select public.zella_record_consent('0e500000-0000-0000-0000-0000000000a1', 'emai
 select pg_temp.check((select do_not_email from public.customers where id = '0e500000-0000-0000-0000-0000000f0071')
                      and exists (select 1 from public.contact_consents where customer_id = '0e500000-0000-0000-0000-0000000f0071' and channel = 'email' and status = 'opted_out'),
                      'an opt-out recorded with the merged-away record''s id lands on the kept customer, row and flag');
+-- 12i. an unsubscribe link sent to the merged-away record, clicked twice after the merge (CodeAnt on #728; DB-8, NN-8):
+--      the link is still checked as it was issued, the opt-out lands on K, and the second click writes nothing more.
+--      A link that was never issued writes nothing
+insert into public.customers (id, business_id, first_name, email) values
+  ('0e500000-0000-0000-0000-0000000f0081', '0e500000-0000-0000-0000-0000000000a1', 'KeepX', 'keepx@mergekeep.test'),
+  ('0e500000-0000-0000-0000-0000000f0082', '0e500000-0000-0000-0000-0000000000a1', 'DropX', 'dropx@mergekeep.test');
+create temp table unsub_12i as select public.zella_unsubscribe_token('0e500000-0000-0000-0000-0000000000a1', '0e500000-0000-0000-0000-0000000f0082') tok;
+select pg_temp.merge('0e500000-0000-0000-0000-0000000f0081', '0e500000-0000-0000-0000-0000000f0082');
+select set_config('request.jwt.claims', '', true);
+create temp table clicks_12i (n integer, r jsonb);
+insert into clicks_12i select 1, public.zella_unsubscribe_email(tok) from unsub_12i;
+insert into clicks_12i select 2, public.zella_unsubscribe_email(tok) from unsub_12i;
+select pg_temp.check((select bool_and((r ->> 'ok')::boolean) and count(*) = 2 from clicks_12i)
+                     and (select count(*) from public.contact_consents where business_id = '0e500000-0000-0000-0000-0000000000a1' and source = 'email_link'
+                            and customer_id in ('0e500000-0000-0000-0000-0000000f0081', '0e500000-0000-0000-0000-0000000f0082')) = 1
+                     and exists (select 1 from public.contact_consents where customer_id = '0e500000-0000-0000-0000-0000000f0081' and source = 'email_link'
+                                   and channel = 'email' and purpose = 'marketing' and status = 'opted_out'),
+                     'the merged-away record''s unsubscribe link clicked twice after the merge writes one opt-out, on the kept customer');
+insert into clicks_12i select 3, public.zella_unsubscribe_email(md5('not a link this business issued'));
+select pg_temp.check(not (select (r ->> 'ok')::boolean from clicks_12i where n = 3)
+                     and (select count(*) from public.contact_consents where business_id = '0e500000-0000-0000-0000-0000000000a1' and source = 'email_link'
+                            and customer_id in ('0e500000-0000-0000-0000-0000000f0081', '0e500000-0000-0000-0000-0000000f0082')) = 1,
+                     'a link that was never issued is refused and writes nothing');
 -- 13. a record already merged away can't be merged again: a stable code the app translates for staff (DB-12),
 --     nothing changed; an archived kept record is still refused (KEEP_ARCHIVED)
 create function pg_temp.try_merge(p_keep uuid, p_drop uuid) returns text language plpgsql as $$
