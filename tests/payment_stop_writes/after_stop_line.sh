@@ -23,6 +23,9 @@
 #     stops it.
 #   ZTEST_DB (default zpsw727_$$) and ZPG_TEMPLATE (default zlive) choose the names; every database made here is dropped,
 #   and only those (by OID): a ZTEST_DB, or a name derived from it, that already exists is refused up front.
+#   Not supported: two runs at once with the same ZTEST_DB. The default names are run-unique (<pid>), so this only
+#   happens when one is set by hand; build_live.sh drops and rebuilds a name, and a database is dropped by name after
+#   its OID is checked, so two runs sharing a name could still remove each other's database.
 # Base: tests/lib/build_live.sh --until zella_message_caller_match, production's state before #678, whether sql/MANIFEST
 # lists #678, #725 and #727 yet (#729) or not; the files after it are applied here, in the order each check names.
 set -u
