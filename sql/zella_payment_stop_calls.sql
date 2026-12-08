@@ -42,7 +42,7 @@ declare s text; d text;
   -- [production's md5, this file's md5]
   known constant jsonb := jsonb_build_object(
     'public.zella_call_gate(uuid)',                    jsonb_build_array('90a0a69e06ec14294b9eb83a4dd1da34', '91549aa5a536820f8bc3cd4e1090551a'),
-    'public.zella_assistant_for_call(text,text,text)', jsonb_build_array('03ee44c36607ca56782820a30bffee82', '3881e8b3aa4f4ea4e6318b4e493deb22'));
+    'public.zella_assistant_for_call(text,text,text)', jsonb_build_array('03ee44c36607ca56782820a30bffee82', 'ebf1f0cc50ded706b12581b05fb966cd'));
   r12a constant jsonb := '{"public.zella_payment_stop(uuid)": "adab91fd1a350efda09b86933f21437d",
                            "public.zella_payment_stop_note(uuid,text)": "72b0acfbc261b987e0bea44ff338b020"}';
 begin
@@ -205,8 +205,8 @@ begin
       -- CodeAnt on #679)
       if not exists (select 1 from public.platform_alerts a where a.kind = 'payment_stop_no_number' and a.business_id = v_biz
                        and a.dedupe_key = to_char(now(), 'YYYYMMDD') and a.status = 'resolved') then
-        perform public.zella_platform_alert('payment_stop_no_number', 'Calls ended: stopped for payment, no number to forward to',
-          'A call to this business was ended politely because the business is stopped for a failed payment and has no valid fallback number to forward callers to. Add its fallback number.',
+        perform public.zella_platform_alert('payment_stop_no_number', 'Calls ended: paused for payment, no number to forward to',
+          'A call to this business was ended politely because the business is paused for a failed payment and has no valid fallback number to forward callers to. Add its fallback number.',
           'urgent', v_biz, to_char(now(), 'YYYYMMDD'), jsonb_build_object('reason', 'no_number_to_forward_to'));
       end if;
     exception when others then null;   -- an alert never stops the call decision
