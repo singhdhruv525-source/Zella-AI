@@ -805,8 +805,11 @@ most often needed:
   CodeAnt). Saved values are not rewritten (`DB-5`); they have no
   effect. Built in `sql/zella_checkins_one_per_visit.sql` (branch `claude/checkins-at-most-1-per-visit`), not applied;
   the read only count of businesses that saved "all" is in `docs/admin/DEPLOY_ORDER.md`.
-  Its test checks the 5 second lock timeout to within 5 to 7 seconds, with the lock holder synchronized on
-  `pg_locks` (it accepted up to 15 before, so a longer timeout passed), and refuses a stale template passed in
+  The file and its rollback wait at most 2 seconds for their lock on `followup_tasks`, as the other voice path files
+  (AI-12; it was 5, and the rollback had none); the queued check-ins scan under the lock stops after 2 seconds; the
+  retry trigger is made with `CREATE OR REPLACE TRIGGER`, so a re-run never takes an access exclusive lock (8 Dec
+  2026, tenant and backend reviews). Its test checks each timeout to within 2 to 4 seconds, with the lock holder
+  synchronized on `pg_locks` (it accepted up to 15 before, so a longer timeout passed), and refuses a stale template passed in
   `ZPG_TEMPLATE` instead of letting `tests/lib/build_live.sh` rebuild it; its database names use the shared inline
   claim (`tests/checkins_one_per_visit/claim_test.sh`; 8 Dec 2026, CodeAnt nitpicks).
 - **Rollbacks, legal hold, booking codes, Google profiles (owner, 4 Dec 2026):** rollbacks stay exact (`NN-10`, `DB-4`

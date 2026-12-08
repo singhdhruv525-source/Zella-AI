@@ -1027,15 +1027,19 @@ first. R12a's keeps `payment_stop_events` when it has rows.
    'in_progress', 'done') and (f.kind in ('feedback_request', 'post_appointment_follow_up', 'service_completed') or
    (f.kind = 'record_status_update' and coalesce(f.vars ->> 'record_title', '') = 'your visit' and not
    coalesce((f.vars ->> 'review')::boolean, false)))));` is 0. The file locks `followup_tasks` against writes (reads go
-   on) while it checks and changes the rule, so new messages wait for that part only. It waits at most 5 seconds for
+   on) while it checks and changes the rule, so new messages wait for that part only. It waits at most 2 seconds for
    that lock (`lock_timeout`), since appointment triggers write `followup_tasks` for the AI receptionist's bookings
-   (AI-12): if it stops with a lock timeout, nothing changed; run it again a little later.
+   (AI-12), and the check for queued check-ins under it stops after 2 seconds (`statement_timeout`): if it stops with
+   either timeout, nothing changed; run it again a little later. Its retry trigger is made with `CREATE OR REPLACE
+   TRIGGER` under that same lock, so a re-run never takes an access exclusive lock or waits behind a reader.
 2. Apply `sql/zella_checkins_one_per_visit.sql`. Verify: the md5s in the file's VERIFY line, and
    `select public.zella_message_policy_for(id) ->> 'after_visit' from public.businesses limit 5;` reads `one`.
 3. Rollback if needed: `sql/rollback/zella_checkins_one_per_visit_rollback.sql` (refuses if any of the five functions or the trigger
    changed since, `ROLLBACK_DRIFT`; runs each archived original only when its stored md5 and text md5 are production's,
    `ROLLBACK_ARCHIVE_MISSING` without its row). It runs and deletes only the archive rows of its five functions; an
-   archive row under the file's name for any other function makes it refuse (`ROLLBACK_DRIFT`) and is kept.
+   archive row under the file's name for any other function makes it refuse (`ROLLBACK_DRIFT`) and is kept. Its
+   `DROP TRIGGER` takes an access exclusive lock on `followup_tasks` and waits at most 2 seconds for it (`lock_timeout`,
+   AI-12): if it stops with a lock timeout, nothing changed; run it again a little later.
 
 ## Phone routing identity (CodeRabbit finding, PR #243; 4 Dec 2026)
 

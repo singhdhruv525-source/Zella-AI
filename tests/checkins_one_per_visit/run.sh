@@ -182,33 +182,64 @@ echo "PASS the behavior checks fail without the migration (an owner can still ch
 before=$(fp); before_fns=$(fns)
 if out=$(PGOPTIONS='-c default_transaction_isolation=repeatable\ read' "${P[@]}" -f "$F" 2>&1); then echo "FAIL the file ran outside read committed"; exit 1; fi
 [[ "$out" == *ISOLATION_REQUIRED* ]] && [ "$(fns)" = "$before_fns" ] || { echo "FAIL expected ISOLATION_REQUIRED and no change, got: $out"; exit 1; }
-# the apply waits at most 5 seconds for its lock on followup_tasks (backend review of #285: appointment triggers write
+# the apply waits at most 2 seconds for its lock on followup_tasks (backend review of #285: appointment triggers write
 # it for the AI receptionist's bookings, AI-12): while another session holds a write lock on it, the apply stops with a
 # lock timeout, and changes nothing. The holder is synchronized on the lock itself, never on timing: it answers only
 # once its LOCK TABLE has returned, and pg_locks (after pg_stat_clear_snapshot(), by its run-unique application name)
-# shows the lock granted; it holds it until this check ends. The wait is bounded by what lock_timeout = 5s guarantees,
-# 5 to 7 seconds (CodeAnt nitpick on #285: "at most 15" let a longer timeout pass); a file with no timeout would wait
-# for the holder, so the apply is stopped at 30 seconds and that fails too.
-HOLDAPP="zr_checkin_hold_$ZSFX"; HOLDERR=$(mktemp)
-coproc HOLD { PGAPPNAME=$HOLDAPP exec "${P[@]}" 2> "$HOLDERR"; }
-HOLD_IN=${HOLD[1]}; HOLD_OUT=${HOLD[0]}; HOLD_PID_=$HOLD_PID
-echo "begin; lock table public.followup_tasks in row exclusive mode; select 'held';" >&"$HOLD_IN"
-got=""; read -r -t 30 got <&"$HOLD_OUT" || true
-held=$("${P[@]}" -c "select pg_stat_clear_snapshot()" -c "select count(*) from pg_locks l join pg_stat_activity a on a.pid = l.pid
-  where a.datname = current_database() and a.application_name = '$HOLDAPP' and l.locktype = 'relation'
-    and l.relation = 'public.followup_tasks'::regclass and l.mode = 'RowExclusiveLock' and l.granted" | tail -1)
-[ "$got" = held ] && [ "$held" = 1 ] || { echo "FAIL the session holding followup_tasks never held it ('$got', $held): $(head -3 "$HOLDERR")"; kill "$HOLD_PID_" 2> /dev/null || true; exit 1; }
-t0=$(date +%s%N); arc=0
-out=$(timeout 30 "${P[@]}" -f "$F" 2>&1) || arc=$?
-took=$(( ($(date +%s%N) - t0) / 1000000 ))
-echo "rollback;" >&"$HOLD_IN"; exec {HOLD_IN}>&-; wait "$HOLD_PID_" || true; rm -f "$HOLDERR"
-[ "$arc" != 0 ] || { echo "FAIL the file applied while another session held a write lock on followup_tasks"; exit 1; }
-[[ "$out" == *"canceling statement due to lock timeout"* ]] && [ "$took" -ge 5000 ] && [ "$took" -le 7000 ] && [ "$(fns)" = "$before_fns" ] \
-  || { echo "FAIL expected a lock timeout after 5 to 7 seconds (lock_timeout = 5s) and nothing changed, got (exit $arc, $took ms): $out"; exit 1; }
-echo "PASS the apply waits at most 5 seconds for its lock on followup_tasks (lock timeout after $took ms, within 5 to 7 s), changing nothing"
+# shows the lock granted; it holds it until this check ends. The wait is bounded by what lock_timeout = 2s guarantees
+# (as the other voice path files; AI-12's budget, backend review of #285), 2 to 4 seconds (CodeAnt nitpick on #285:
+# "at most 15" let a longer timeout pass); a file with no timeout would wait for the holder, so the apply is stopped at
+# 30 seconds and that fails too. The rollback is held to the same bound (AI-12; tenant and backend reviews of #285): its
+# DROP TRIGGER on followup_tasks waits at most 2 seconds too, checked below once the file is on, and a re-run of the
+# file never waits behind a reader (CREATE OR REPLACE TRIGGER, share row exclusive, never access exclusive).
+HOLDAPP="zr_checkin_hold_$ZSFX"
+hold() {   # $1 the lock mode (default row exclusive, a writer; access share is a reader), $2 its pg_locks name: a session
+           # holding it on followup_tasks, seen granted in pg_locks; it answers only once it holds it
+  local mode=${1:-row exclusive} name=${2:-RowExclusiveLock}
+  HOLDERR=$(mktemp)
+  coproc HOLD { PGAPPNAME=$HOLDAPP exec "${P[@]}" 2> "$HOLDERR"; }
+  HOLD_IN=${HOLD[1]}; HOLD_OUT=${HOLD[0]}; HOLD_PID_=$HOLD_PID
+  echo "begin; lock table public.followup_tasks in $mode mode; select 'held';" >&"$HOLD_IN"
+  local got="" held; read -r -t 30 got <&"$HOLD_OUT" || true
+  held=$("${P[@]}" -c "select pg_stat_clear_snapshot()" -c "select count(*) from pg_locks l join pg_stat_activity a on a.pid = l.pid
+    where a.datname = current_database() and a.application_name = '$HOLDAPP' and l.locktype = 'relation'
+      and l.relation = 'public.followup_tasks'::regclass and l.mode = '$name' and l.granted" | tail -1)
+  [ "$got" = held ] && [ "$held" = 1 ] || { echo "FAIL the session holding followup_tasks never held it ('$got', $held): $(head -3 "$HOLDERR")"; kill "$HOLD_PID_" 2> /dev/null || true; exit 1; }; }
+release() { echo "rollback;" >&"$HOLD_IN"; exec {HOLD_IN}>&-; wait "$HOLD_PID_" || true; rm -f "$HOLDERR"; }
+blocked() {   # $1 what, then the command: run while the lock is held; sets out, arc and took (ms)
+  local what=$1; shift; hold; t0=$(date +%s%N); arc=0
+  out=$(timeout 30 "$@" 2>&1) || arc=$?
+  took=$(( ($(date +%s%N) - t0) / 1000000 )); release
+  [ "$arc" != 0 ] || { echo "FAIL $what ran while another session held a write lock on followup_tasks"; exit 1; }; }
+blocked "the file" "${P[@]}" -f "$F"
+[[ "$out" == *"canceling statement due to lock timeout"* ]] && [ "$took" -ge 2000 ] && [ "$took" -le 4000 ] && [ "$(fns)" = "$before_fns" ] \
+  || { echo "FAIL expected a lock timeout after 2 to 4 seconds (lock_timeout = 2s) and nothing changed, got (exit $arc, $took ms): $out"; exit 1; }
+echo "PASS the apply waits at most 2 seconds for its lock on followup_tasks (lock timeout after $took ms, within 2 to 4 s), changing nothing"
 "${P[@]}" -f "$F" > /dev/null; after_fns=$(fns); "${P[@]}" -f "$F" > /dev/null
 [ "$(fns)" = "$after_fns" ] && [ "$after_fns" != "$before_fns" ] || { echo "FAIL the first apply changed nothing or a second apply changed the functions"; exit 1; }
 echo "PASS refuses outside read committed; applies, and a second run changes nothing"
+# the rollback, with the file on, while another session holds a write lock on followup_tasks: its DROP TRIGGER waits at
+# most 2 seconds (lock_timeout), then it stops and changes nothing: the five functions and the retry trigger stay
+trg() { "${P[@]}" -c "select count(*) from pg_trigger where tgrelid = 'public.followup_tasks'::regclass and tgname = 'zella_checkin_retry'"; }
+blocked "the rollback" "$REPO/sql/rollback/run.sh" "$RB" -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d "$DB" -q
+[[ "$out" == *"canceling statement due to lock timeout"* ]] && [ "$took" -ge 2000 ] && [ "$took" -le 4000 ] && [ "$(fns)" = "$after_fns" ] && [ "$(trg)" = 1 ] \
+  || { echo "FAIL expected the rollback to stop with a lock timeout after 2 to 4 seconds and nothing changed, got (exit $arc, $took ms, trigger $(trg)): $out"; exit 1; }
+echo "PASS the rollback waits at most 2 seconds for its lock on followup_tasks (lock timeout after $took ms, within 2 to 4 s), changing nothing"
+# a re-run of the file, with the file on, while another session reads followup_tasks (access share): it never waits
+# behind a reader (backend review of #285: DROP TRIGGER and CREATE TRIGGER took access exclusive, which waits for
+# every reader and then blocks every booking's write behind it; CREATE OR REPLACE TRIGGER takes share row exclusive)
+hold "access share" AccessShareLock; t0=$(date +%s%N); arc=0
+out=$(timeout 30 "${P[@]}" -f "$F" 2>&1) || arc=$?
+took=$(( ($(date +%s%N) - t0) / 1000000 )); release
+[ "$arc" = 0 ] && [ "$(fns)" = "$after_fns" ] && [ "$(trg)" = 1 ] \
+  || { echo "FAIL a re-run of the file waited behind a reader of followup_tasks (exit $arc, $took ms): $out"; exit 1; }
+echo "PASS a re-run of the file never waits behind a reader of followup_tasks ($took ms), and changes nothing"
+# the CHECKINS_QUEUED scan runs while writes to followup_tasks are blocked, so it has a time limit of its own (backend
+# review of #285): the file sets a short statement_timeout right before it and puts it back right after
+grep -Pzoq "set local statement_timeout = '2s';\ndo \\\$\\\$ begin\n  if coalesce\(current_setting\('zella_checkins_one_per_visit.changed'" "$F" \
+  && grep -q "^set local statement_timeout to default;" "$F" \
+  || { echo "FAIL the CHECKINS_QUEUED scan has no statement_timeout of its own"; exit 1; }
+echo "PASS the CHECKINS_QUEUED scan, run while writes wait, stops after 2 seconds (statement_timeout)"
 "${P[@]}" -f "$T" | grep -o 'PASS .*'
 # two check-ins for one visit written at the same moment by two sessions: the second waits for the first and is held
 # back (DB-8: a lock per customer, never a bare check then insert). Its own fake business, removed afterwards.

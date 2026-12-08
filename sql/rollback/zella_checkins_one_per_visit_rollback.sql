@@ -84,6 +84,9 @@ begin
   delete from public.zella_function_archive where migration = 'zella_checkins_one_per_visit'
    and signature = any (array(select jsonb_object_keys(mine)));
 end $$;
+-- DROP TRIGGER takes access exclusive on followup_tasks, which the appointment triggers write for the AI receptionist's
+-- bookings: it waits at most 2 seconds, then the rollback stops and changes nothing (AI-12; reviews of #285)
+set local lock_timeout = '2s';
 drop trigger if exists zella_checkin_retry on public.followup_tasks;
 drop function if exists public.zella_checkin_retry_trg();
 commit;

@@ -53,7 +53,9 @@
 --   zella_industry_act e820cf619836e772b6e47d0c50a4c88f, zella_decide_draft 1d91a90d2f7c4db94c314b42ddc4fe90,
 --   zella_checkin_retry_trg db50b52e5c825d5a7a986c1e0f60b9dd.
 -- TESTS: tests/checkins_one_per_visit/run.sh. ROLLBACK: sql/rollback/zella_checkins_one_per_visit_rollback.sql.
--- LOCKS: share row exclusive on followup_tasks until commit, waiting at most 5 seconds for it (lock_timeout).
+-- LOCKS: share row exclusive on followup_tasks until commit, waiting at most 2 seconds for it (lock_timeout); the
+--   retry trigger is made with CREATE OR REPLACE TRIGGER under that same lock, never access exclusive, so a re-run
+--   never waits behind a reader. The CHECKINS_QUEUED scan under it stops after 2 seconds (statement_timeout).
 -- Needs the owner's approval before it is applied to production (NN-4). Changes what customers receive once texting is
 -- live: fewer check-in texts, and no review-link draft while review requests are off; never more.
 begin;
@@ -151,11 +153,15 @@ end $$;
 -- they have gone or a person has ended them (docs/admin/DEPLOY_ORDER.md, "Check-ins: at most 1 per visit"). The table is locked
 -- against writes (reads go on) until this file commits, so no check-in is queued under the old rule in between. Only
 -- the run that changes the rule checks this; a re-run, with this file's rule already in force, never waits.
--- The lock waits at most 5 seconds (backend review of #285): it conflicts with every write to followup_tasks, which the
--- appointment triggers make for the AI receptionist's bookings (AI-12), so a long wait behind a busy transaction would
--- hold those bookings up. Past 5 seconds the file stops (lock timeout), changes nothing, and is run again later.
-set local lock_timeout = '5s';
+-- The lock waits at most 2 seconds, as the other voice path files (backend review of #285): it conflicts with every
+-- write to followup_tasks, which the appointment triggers make for the AI receptionist's bookings (AI-12), so a long
+-- wait behind a busy transaction would hold those bookings up. Past 2 seconds the file stops (lock timeout), changes
+-- nothing, and is run again later.
+set local lock_timeout = '2s';
 lock table public.followup_tasks in share row exclusive mode;
+-- the scan runs while writes to followup_tasks wait, so it has a time limit of its own (backend review of #285): past 2
+-- seconds the file stops and changes nothing
+set local statement_timeout = '2s';
 do $$ begin
   if coalesce(current_setting('zella_checkins_one_per_visit.changed', true), '') = 'on' and exists (select 1 from public.followup_tasks t
               where t.status = 'pending' and t.customer_id is not null
@@ -170,6 +176,7 @@ do $$ begin
     raise exception 'CHECKINS_QUEUED: a check-in queued before this file is pending with no visit, or beside another check-in for its visit; apply this file once it has gone or a person has ended it (nothing changed)';
   end if;
 end $$;
+set local statement_timeout to default;
 -- A failed check-in put back to pending (zella_admin_message_retry) passes no insert trigger, so it is checked here: when
 -- its visit has had another check-in since (pending, in progress or done), the retry is refused and nothing changes
 -- (CodeAnt P1 on #285). The same customer lock as the insert path, so the two are decided one at a time.
@@ -210,7 +217,8 @@ begin
   return new;
 end $$;
 revoke all on function public.zella_checkin_retry_trg() from public, anon, authenticated;
-drop trigger if exists zella_checkin_retry on public.followup_tasks;
-create trigger zella_checkin_retry before update of status on public.followup_tasks
+-- CREATE OR REPLACE TRIGGER takes share row exclusive, the lock this file already holds; a drop and create took access
+-- exclusive on a re-run, which waits for every reader (backend review of #285)
+create or replace trigger zella_checkin_retry before update of status on public.followup_tasks
   for each row when (old.status = 'failed' and new.status = 'pending') execute function public.zella_checkin_retry_trg();
 commit;
