@@ -8,8 +8,10 @@
 --   It reads that merge time through zella_merge_marker_time (sql/zella_merge_ledger.sql): it counts only when the
 --   merge ledger confirms it. It reads service-call consent only (purpose 'transactional'), as zella_can_contact does for a customer's callback, so
 --   a marketing opt-in never outranks a service opt-out (CodeAnt P1 on #728). Nothing else changes.
--- sql/zella_consent_tie_opt_out.sql now makes the same edit itself (on production's or contact window's version), so the
---   rule holds in every deploy order; when it already did, this file changes nothing (backend review on #728).
+-- sql/zella_consent_tie_opt_out.sql makes the same edit itself on contact window's version (it refuses production's and
+--   live switches' versions; ruling on #728, CodeAnt 4835721674); when it already did, this file changes nothing
+--   (backend review on #728). Production's version with the rule added (994dac91, an earlier build of that file) is not
+--   accepted: no file makes it any more.
 -- ORDER: after the messaging safety order (docs/admin/DEPLOY_ORDER.md, step 3, sql/zella_contact_window.sql), whose
 --   files change zella_claim_callbacks from production's version and refuse any other. This file accepts only contact
 --   window's version (a02b3cdd); on production's (f461b104) or live switches' (0852ba59) it refuses (VERSION_MISMATCH,
@@ -62,11 +64,6 @@ begin
       raise exception 'VERSION_MISMATCH: % is this file''s version but its original is not archived', s;
     end if;
     return;   -- already applied
-  end if;
-  -- sql/zella_consent_tie_opt_out.sql already gave production's version the same rule: nothing to do here
-  if md5(d) = '994dac9122ca3eb7f73106a6595aeadd' and exists (select 1 from public.zella_function_archive a where a.migration = 'zella_consent_tie_opt_out'
-       and a.signature = s and md5(a.definition) = a.definition_md5 and a.definition_md5 = 'f461b104451734eb97ab673d9dcce9e0') then
-    return;
   end if;
   if md5(d) = 'f461b104451734eb97ab673d9dcce9e0' then
     raise exception 'VERSION_MISMATCH: apply sql/zella_live_switches.sql, then sql/zella_contact_window.sql first';

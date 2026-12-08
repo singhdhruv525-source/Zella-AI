@@ -41,6 +41,10 @@ dropmade() { # db: dropped only while it is the very database this run made (its
   unset "MADE[$1]"
 }
 trap 'rc=$?; for d in "${!MADE[@]}"; do dropmade "$d" || rc=1; done; exit $rc' EXIT
+# the messaging safety base (live switches #730 and contact window #731 before the tie files; ruling on #728, CodeAnt
+# 4835721674): bbase builds a copy and applies it
+. "$REPO/tests/lib/messaging_safety_base.sh"
+bbase() { blive "$1" && zella_messaging_safety_base "$1"; }
 err() { "${P[@]}" -d "$1" -f "$2" 2>&1 | sed -nE 's/^.*ERROR: +([A-Z_]+):.*/\1/p; t; s/^.*ERROR: .*/ERROR/p' | head -1; }
 msg() { "${P[@]}" -d "$1" -f "$2" 2>&1 | sed -nE 's/^.*ERROR: +//p' | head -1; }
 q() { "${P[@]}" -d "$1" -c "$2" 2>&1 | tail -1; }
@@ -50,20 +54,27 @@ acl() { q "$1" "select string_agg(p.oid::regprocedure::text || '=' || coalesce(p
 F3="'public.zella_can_contact(uuid,uuid,text,text)'::regprocedure, 'public.zella_unsubscribe_email(text)'::regprocedure, 'public.zella_admin_contact_lookup(uuid,text,text)'::regprocedure"
 FC="'public.zella_claim_callbacks(integer)'::regprocedure"
 
-# --- sql/zella_consent_tie_opt_out.sql on production's state
+# --- sql/zella_consent_tie_opt_out.sql on the messaging safety base (production's state first, where it refuses)
 blive "$DB" > /dev/null || { echo "FAIL build"; exit 1; }
 # it needs sql/zella_merge_ledger.sql (shared with #726): before that, it refuses, naming it, and changes nothing
 l0=$(fp "$DB")
 [ "$("${P[@]}" -d "$DB" -f "$M" 2>&1 | sed -nE 's/^.*ERROR: +//p' | head -1)" = "VERSION_MISMATCH: apply sql/zella_merge_ledger.sql first" ] && [ "$(fp "$DB")" = "$l0" ] \
   && ok "before sql/zella_merge_ledger.sql it refuses, naming that file, changing nothing" || bad "ledger dependency guard"
 [ "$(err "$DB" "$REPO/sql/zella_merge_ledger.sql")" = "" ] || { echo "FAIL apply sql/zella_merge_ledger.sql"; exit 1; }
+# on production's state (live switches and contact window not applied) both tie files refuse, naming the files to apply
+# first, and change nothing (ruling on #728, CodeAnt 4835721674: those files change zella_claim_callbacks from
+# production's version only, so the tie files go after them)
+l1=$(fp "$DB")
+[ "$(msg "$DB" "$MC")" = "VERSION_MISMATCH: apply sql/zella_live_switches.sql, then sql/zella_contact_window.sql first" ] && [ "$(fp "$DB")" = "$l1" ] \
+  && ok "the callbacks file refuses on production's zella_claim_callbacks, naming the files to apply first, changing nothing" || bad "callbacks file on production: $(msg "$DB" "$MC")"
+[ "$(msg "$DB" "$M")" = "VERSION_MISMATCH: apply sql/zella_live_switches.sql (#730), then sql/zella_contact_window.sql (#731) first (zella_claim_callbacks is production's or live switches' version)" ] && [ "$(fp "$DB")" = "$l1" ] \
+  && ok "this file refuses on production's zella_claim_callbacks, naming live switches and contact window, changing nothing" || bad "this file on production: $(msg "$DB" "$M")"
+zella_messaging_safety_base "$DB" || { echo "FAIL the messaging safety base"; exit 1; }
 before=$(fp "$DB"); before_acl=$(acl "$DB" "$F3")
-case "$(behavior "$DB" behavior.sql)" in *FAILED*) ok "the behavior fails on production as it is (a tie is left to chance)";; *) bad "the behavior didn't fail without the file";; esac
+case "$(behavior "$DB" behavior.sql)" in *FAILED*) ok "the behavior fails on the messaging safety base as it is (a tie is left to chance)";; *) bad "the behavior didn't fail without the file";; esac
 [ "$("${P[@]}" -d "$DB" -c 'set default_transaction_isolation = serializable' -f "$M" 2>&1 | sed -nE 's/^.*ERROR: +([A-Z_]+):.*/\1/p' | head -1)" = "ISOLATION_REQUIRED" ] \
   && [ "$(fp "$DB")" = "$before" ] && ok "refuses outside read committed, changing nothing" || bad "isolation guard"
-[ "$(msg "$DB" "$MC")" = "VERSION_MISMATCH: apply sql/zella_live_switches.sql, then sql/zella_contact_window.sql first" ] && [ "$(fp "$DB")" = "$before" ] \
-  && ok "the callbacks file refuses on production's zella_claim_callbacks, naming the files to apply first, changing nothing" || bad "callbacks file on production: $(msg "$DB" "$MC")"
-[ "$(err "$DB" "$M")" = "" ] && ok "applies on production's state" || bad "apply: $(msg "$DB" "$M")"
+[ "$(err "$DB" "$M")" = "" ] && ok "applies on the messaging safety base" || bad "apply: $(msg "$DB" "$M")"
 after=$(fp "$DB")
 [ "$(err "$DB" "$M")" = "" ] && [ "$(fp "$DB")" = "$after" ] && ok "applies twice; the second run changes nothing (DB-2)" || bad "second apply"
 [ "$(acl "$DB" "$F3")" = "$before_acl" ] && ok "grants and owners of the three functions unchanged" || bad "grants changed"
@@ -180,7 +191,7 @@ done
 # the ledger and this file, a function that mentions the helper only in a comment makes the rollback refuse, changing
 # nothing
 DBC="${DB}_cm"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DBC" || exit 1
-if blive "$DBC" > /dev/null && [ "$(err "$DBC" "$REPO/sql/zella_merge_ledger.sql")" = "" ] && [ "$(err "$DBC" "$M")" = "" ]; then
+if bbase "$DBC" > /dev/null && [ "$(err "$DBC" "$REPO/sql/zella_merge_ledger.sql")" = "" ] && [ "$(err "$DBC" "$M")" = "" ]; then
   "${P[@]}" -d "$DBC" -c "create function public.zt_cl_comment() returns integer language sql as \$f\$ select 1 /* zella_consent_latest is mentioned here */ \$f\$" > /dev/null
   sc=$(q "$DBC" "$state6"); oc=$("${P[@]}" -d "$DBC" -f "$R" 2>&1)
   [[ "$oc" == *ROLLBACK_DRIFT*zt_cl_comment* ]] && [ "$(q "$DBC" "$state6")" = "$sc" ] \
@@ -192,7 +203,7 @@ dropmade "$DBC"
 # file's rollback runs without rolling #726 back first (NN-10), and #726's behavior still passes afterwards
 DBF="${DB}_fl"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DBF" || exit 1
 FL="$REPO/sql/zella_form_lead_match.sql"
-if blive "$DBF" > /dev/null && [ "$(err "$DBF" "$REPO/sql/zella_contact_key.sql")" = "" ] && [ "$(err "$DBF" "$REPO/sql/zella_merge_ledger.sql")" = "" ] \
+if bbase "$DBF" > /dev/null && [ "$(err "$DBF" "$REPO/sql/zella_contact_key.sql")" = "" ] && [ "$(err "$DBF" "$REPO/sql/zella_merge_ledger.sql")" = "" ] \
    && [ "$(err "$DBF" "$FL")" = "" ] && [ "$(err "$DBF" "$M")" = "" ]; then
   # the released trigger (#726, on main) mentions the helper in comments only: its source md5 is the allow-listed one
   trg=$(q "$DBF" "select (p.prosrc ~* '\\mzella_consent_latest\\M') || ' ' || md5(p.prosrc) from pg_proc p where p.oid = 'public.zella_form_consent_confirm_trg()'::regprocedure")
@@ -230,17 +241,17 @@ cast=$(q "$DB2" "select coalesce(string_agg(p.proname, ' ' order by p.proname), 
 [ -z "$cast" ] && ok "no function casts a reserved evidence or metadata key (merged_at, merged_into and the rest) itself; they read it through zella_evidence_time or zella_evidence_uuid" || bad "functions that cast a reserved evidence key: $cast"
 [ "$(q "$DB2" "select bool_or(has_function_privilege(r, p, 'execute')) from unnest(array['anon', 'authenticated', 'service_role']) r, unnest(array['public.zella_evidence_time(jsonb,text)', 'public.zella_evidence_uuid(jsonb,text)', 'public.zella_merge_marker_time(uuid,jsonb)']) p")" = f ] \
   && ok "zella_evidence_time, zella_evidence_uuid and zella_merge_marker_time are callable by nobody (server only)" || bad "zella_evidence_time or zella_evidence_uuid grants"
-# and on production's state too, with only this file and the merge file (backend review on #728): the rule can't wait
-# for the messaging safety order, so production's zella_claim_callbacks carries it as well
+# and on the messaging safety base with only this file and the merge file (backend review on #728; ruling on #728): every
+# lookup carries the whole rule, zella_claim_callbacks included
 DB3="${DB}_prod"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB3" || exit 1
 dropmade "$DB3"
-if blive "$DB3" > /dev/null && [ "$(err "$DB3" "$REPO/sql/zella_merge_ledger.sql")" = "" ] && [ "$(err "$DB3" "$M")" = "" ] && [ "$(err "$DB3" "$REPO/sql/zella_merge_keeps_opt_out.sql")" = "" ]; then
+if bbase "$DB3" > /dev/null && [ "$(err "$DB3" "$REPO/sql/zella_merge_ledger.sql")" = "" ] && [ "$(err "$DB3" "$M")" = "" ] && [ "$(err "$DB3" "$REPO/sql/zella_merge_keeps_opt_out.sql")" = "" ]; then
   early3=$(q "$DB3" "select coalesce(string_agg(p.proname, ' ' order by p.proname), '') from pg_proc p
     where p.pronamespace = 'public'::regnamespace and p.prosrc ilike '%contact_consents%'
       and (select count(*) from regexp_matches(pg_get_functiondef(p.oid), 'recorded_at desc', 'g'))
         > (select count(*) from regexp_matches(pg_get_functiondef(p.oid), 'status = ''opted_out'' or \\((\\w+\\.)?recorded_at <= clock_timestamp\\(\\) and not coalesce\\((\\w+\\.)?recorded_at > public\\.zella_merge_marker_time\\([a-z_.]+, (\\w+\\.)?evidence\\), false\\)\\)', 'g'))")
-  [ -z "$early3" ] && ok "on production's state with this file and the merge file, every latest-consent lookup carries the whole rule (zella_claim_callbacks included)" || bad "on production's state, lookups without the whole rule: $early3"
-else bad "production copy with the tie and merge files"; fi
+  [ -z "$early3" ] && ok "on the messaging safety base with this file and the merge file, every latest-consent lookup carries the whole rule (zella_claim_callbacks included)" || bad "on the base, lookups without the whole rule: $early3"
+else bad "base copy with the tie and merge files"; fi
 dropmade "$DB3"
 # and none mixes purposes (CodeAnt P1 on #728): every statement that picks a latest consent names the purpose it reads
 mixed=$(q "$DB2" "select coalesce(string_agg(distinct p.proname, ' '), '') from pg_proc p
@@ -249,52 +260,60 @@ mixed=$(q "$DB2" "select coalesce(string_agg(distinct p.proname, ' '), '') from 
 [ -z "$mixed" ] && ok "no latest-consent lookup mixes purposes (every one names the purpose it reads)" || bad "lookups that mix purposes: $mixed"
 for f in behavior.sql callbacks.sql; do case "$(behavior "$DB2" $f)" in "ALL PASSED") ;; *) bad "$f with every file: $(behavior "$DB2" $f)";; esac; done
 "${P[@]}" -d "$DB2" -f "$REPO/tests/merge_keeps_opt_out/behavior.sql" 2>&1 | grep -q '^ALL PASSED$' && ok "with every file applied, the tie, callback and merge behaviors all pass" || bad "merge behavior with every file"
-# zella_claim_callbacks in every deploy order (backend review on #728): this file gives it the rule on production's
-# version and on contact window's (the callbacks file's own result), refuses live switches' alone, and its rollback
-# restores what it found; the callbacks file then changes nothing, and its rollback leaves this file's edit alone
+# zella_claim_callbacks and the deploy order (ruling on #728, CodeAnt 4835721674): the tie files go after live switches
+# (#730) and contact window (#731), and give it the rule on contact window's version only (a02b3cdd -> 31f7d800). On
+# production's and live switches' versions this file refuses, naming both, and changes nothing; so live switches and
+# contact window are never stopped by it. In the order base, this file, the callbacks file (and the other way round)
+# the function ends at 31f7d800, and the rollbacks in reverse order give contact window's version back exactly
 CL="'public.zella_claim_callbacks(integer)'::regprocedure"; cl() { q "$1" "select md5(pg_get_functiondef($CL))"; }
 DB4="${DB}_ord"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB4" || exit 1
 fresh4() { dropmade "$DB4"; blive "$DB4" > /dev/null && [ "$(err "$DB4" "$REPO/sql/zella_merge_ledger.sql")" = "" ]; }
 safety4() { local f; for f in zella_customer_timezone zella_reminder_times zella_usage_month zella_admin_access_safety zella_live_switches $1; do [ "$(err "$DB4" "$REPO/sql/$f.sql")" = "" ] || return 1; done; }
-# production's version: the rule, and back exactly
+NAMED="VERSION_MISMATCH: apply sql/zella_live_switches.sql (#730), then sql/zella_contact_window.sql (#731) first (zella_claim_callbacks is production's or live switches' version)"
+# production's version: refused, nothing changes; live switches and contact window then apply as on production
 fresh4; o0=$(fp "$DB4")
-[ "$(err "$DB4" "$M")" = "" ] && [ "$(cl "$DB4")" = 994dac9122ca3eb7f73106a6595aeadd ] && [ "$(err "$DB4" "$R")" = "" ] && [ "$(fp "$DB4")" = "$o0" ] \
-  && [ "$(cl "$DB4")" = f461b104451734eb97ab673d9dcce9e0 ] \
-  && ok "on production's zella_claim_callbacks this file applies the rule, and its rollback puts production's version back exactly" || bad "claim on production: $(cl "$DB4")"
-# the documented order on production's version (DB-2): this file, the callbacks file (changes nothing), the callbacks
-# rollback (changes nothing), this file's rollback; then the callbacks rollback runs again, twice, and changes nothing
-fresh4; o0=$(fp "$DB4")
-[ "$(err "$DB4" "$M")" = "" ] && [ "$(err "$DB4" "$MC")" = "" ] && [ "$(err "$DB4" "$RC")" = "" ] && [ "$(err "$DB4" "$R")" = "" ] && [ "$(fp "$DB4")" = "$o0" ] \
-  && [ "$(err "$DB4" "$RC")" = "" ] && [ "$(err "$DB4" "$RC")" = "" ] && [ "$(fp "$DB4")" = "$o0" ] && [ "$(cl "$DB4")" = f461b104451734eb97ab673d9dcce9e0 ] \
-  && ok "after the documented order on production's version the callbacks rollback runs again, twice, changing nothing (DB-2)" \
-  || bad "callbacks rollback again on production's version: $(msg "$DB4" "$RC")"
-# after live switches and contact window: this file makes the callbacks file's version; the callbacks file and its
-# rollback then change nothing; this file's rollback puts contact window's version back exactly
+[ "$(msg "$DB4" "$M")" = "$NAMED" ] && [ "$(fp "$DB4")" = "$o0" ] && [ "$(cl "$DB4")" = f461b104451734eb97ab673d9dcce9e0 ] && safety4 zella_contact_window \
+  && [ "$(cl "$DB4")" = a02b3cdd66649320c5037a3447eddec9 ] \
+  && ok "on production's zella_claim_callbacks this file refuses, naming live switches and contact window, changing nothing; both then apply" || bad "claim on production: $(cl "$DB4") $(msg "$DB4" "$M")"
+# live switches alone: refused too, nothing changes; contact window then applies
+fresh4
+if safety4 ""; then
+  o3=$(fp "$DB4")
+  [ "$(msg "$DB4" "$M")" = "$NAMED" ] && [ "$(fp "$DB4")" = "$o3" ] && [ "$(err "$DB4" "$REPO/sql/zella_contact_window.sql")" = "" ] && [ "$(cl "$DB4")" = a02b3cdd66649320c5037a3447eddec9 ] \
+    && ok "on live switches' zella_claim_callbacks this file refuses, naming both, changing nothing; contact window then applies" || bad "claim on live switches: $(msg "$DB4" "$M")"
+else bad "live switches copy"; fi
+# the base, then this file, then the callbacks file: 31f7d800; the callbacks file and its rollback change nothing; in
+# reverse order (the callbacks rollback, this file's rollback) contact window's version comes back exactly; then the
+# callbacks rollback runs again, twice, changing nothing (DB-2)
 fresh4
 if safety4 zella_contact_window; then
   o1=$(fp "$DB4")
   [ "$(err "$DB4" "$M")" = "" ] && [ "$(cl "$DB4")" = 31f7d8005535f2fdec7291af6dd30fe1 ] && o2=$(fp "$DB4") \
     && [ "$(err "$DB4" "$MC")" = "" ] && [ "$(fp "$DB4")" = "$o2" ] && [ "$(err "$DB4" "$RC")" = "" ] && [ "$(fp "$DB4")" = "$o2" ] \
     && [ "$(err "$DB4" "$R")" = "" ] && [ "$(fp "$DB4")" = "$o1" ] && [ "$(cl "$DB4")" = a02b3cdd66649320c5037a3447eddec9 ] \
-    && ok "after contact window this file gives zella_claim_callbacks the rule; the callbacks file and its rollback change nothing; this file's rollback restores contact window's version" \
-    || bad "claim after contact window: $(cl "$DB4") $(err "$DB4" "$MC") $(err "$DB4" "$RC")"
+    && ok "on the base this file gives zella_claim_callbacks the rule (31f7d800); the callbacks file and its rollback change nothing; this file's rollback restores contact window's version" \
+    || bad "claim on the base: $(cl "$DB4") $(err "$DB4" "$MC") $(err "$DB4" "$RC")"
   [ "$(err "$DB4" "$RC")" = "" ] && [ "$(err "$DB4" "$RC")" = "" ] && [ "$(fp "$DB4")" = "$o1" ] \
-    && ok "after that order on contact window's version the callbacks rollback runs again, twice, changing nothing (DB-2)" || bad "callbacks rollback again on contact window's version: $(msg "$DB4" "$RC")"
+    && ok "after that order the callbacks rollback runs again, twice, changing nothing (DB-2)" || bad "callbacks rollback again on the base: $(msg "$DB4" "$RC")"
 else bad "messaging safety copy"; fi
-# live switches alone: this file refuses, naming contact window, changing nothing
+# the other way round on the base: the callbacks file first, then this file: the same function (31f7d800); the rollbacks
+# in reverse order (this file's, then the callbacks file's) give contact window's version back exactly
 fresh4
-if safety4 ""; then
-  o3=$(fp "$DB4")
-  [ "$(msg "$DB4" "$M")" = "VERSION_MISMATCH: zella_claim_callbacks is live switches' version: apply sql/zella_contact_window.sql first" ] && [ "$(fp "$DB4")" = "$o3" ] \
-    && ok "on live switches' zella_claim_callbacks this file refuses, naming contact window, changing nothing" || bad "claim on live switches: $(msg "$DB4" "$M")"
-else bad "live switches copy"; fi
-# this file first: live switches then refuses (it changes zella_claim_callbacks from production's version only), so the
-# messaging safety files go first when they go out
-fresh4; [ "$(err "$DB4" "$M")" = "" ]; o4=$(fp "$DB4")
-safety4x() { local f; for f in zella_customer_timezone zella_reminder_times zella_usage_month zella_admin_access_safety; do err "$DB4" "$REPO/sql/$f.sql" > /dev/null; done; }
-safety4x; o4=$(fp "$DB4")
-[ "$(err "$DB4" "$REPO/sql/zella_live_switches.sql")" != "" ] && [ "$(fp "$DB4")" = "$o4" ] \
-  && ok "after this file, live switches refuses, changing nothing (the messaging safety files go first)" || bad "live switches after this file: $(err "$DB4" "$REPO/sql/zella_live_switches.sql")"
+if safety4 zella_contact_window; then
+  o1=$(fp "$DB4")
+  [ "$(err "$DB4" "$MC")" = "" ] && [ "$(err "$DB4" "$M")" = "" ] && [ "$(cl "$DB4")" = 31f7d8005535f2fdec7291af6dd30fe1 ] \
+    && [ "$(err "$DB4" "$R")" = "" ] && [ "$(err "$DB4" "$RC")" = "" ] && [ "$(fp "$DB4")" = "$o1" ] && [ "$(cl "$DB4")" = a02b3cdd66649320c5037a3447eddec9 ] \
+    && ok "on the base, the callbacks file then this file give the same zella_claim_callbacks (31f7d800), and the rollbacks in reverse order give contact window's version back" \
+    || bad "callbacks file first: $(cl "$DB4") $(msg "$DB4" "$R") $(msg "$DB4" "$RC")"
+else bad "messaging safety copy (callbacks file first)"; fi
+# production's version with the rule added by hand (994dac91, what an earlier build of this file made): the callbacks
+# file refuses it and changes nothing; no file makes it any more (CodeAnt 4835721674)
+fresh4
+q "$DB4" "do \$\$ begin execute replace(pg_get_functiondef('public.zella_claim_callbacks(integer)'::regprocedure), \$o\$order by k.recorded_at desc limit 1), false);\$o\$, \$n\$and k.purpose = 'transactional' and (k.status = 'opted_out' or (k.recorded_at <= clock_timestamp() and not coalesce(k.recorded_at > public.zella_merge_marker_time(k.business_id, k.evidence), false)))
+                                order by k.recorded_at desc, (k.status = 'opted_out') desc limit 1), false);   -- zella_consent_tie_callbacks (D-247; #728, c): an opt-out wins a tie, a future-dated opt-in waits for its time\$n\$); end \$\$" > /dev/null
+o5=$(fp "$DB4")
+[ "$(cl "$DB4")" = 994dac9122ca3eb7f73106a6595aeadd ] && [ "$(err "$DB4" "$MC")" = VERSION_MISMATCH ] && [ "$(err "$DB4" "$M")" = VERSION_MISMATCH ] && [ "$(fp "$DB4")" = "$o5" ] \
+  && ok "production's version with the rule added by hand (994dac91) is refused by both tie files, changing nothing" || bad "994dac: $(cl "$DB4") $(msg "$DB4" "$MC") / $(msg "$DB4" "$M")"
 dropmade "$DB4"
 # sql/zella_merge_ledger.sql's unique key on customers (the backend specialist on #728; REL-1, SCL-4): an index the owner
 # prebuilt CONCURRENTLY is taken over with no second build; an index under that name that isn't exactly the key stops

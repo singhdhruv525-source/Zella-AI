@@ -1380,7 +1380,8 @@ the definitions of every function it edits before (its archive keeps them too) a
 
 1. Order: after `sql/zella_consent_tie_opt_out.sql` (below), whose `zella_consent_latest` it uses to read each record's
    effective consent, as `zella_can_contact` does; before it, it refuses (`VERSION_MISMATCH`, naming it) and changes
-   nothing. It accepts production's `zella_merge_customers` only, and no other built file changes it. #678 and #726 call
+   nothing. That file goes after the messaging safety order (live switches #730 and contact window #731;
+   mandatory, ruling on #728), so this file does too. It accepts production's `zella_merge_customers` only, and no other built file changes it. #678 and #726 call
    it unchanged, before or after. It also edits `zella_receive_inbound_email`: apply `sql/zella_inbound_email_sender.sql`
    (built, the From parse) before it if both are going out; this file accepts that file's version (6a50df02) as well as
    production's, while that file applied after this one refuses (`VERSION_MISMATCH`, changing nothing). The same for
@@ -1560,11 +1561,17 @@ functions' definitions before (the archive keeps them too) and proof after.
    again after that file, this file accepts that version and changes nothing, tested). Verify the md5s: afa07dc5f588757d45e9e7dfccae6f4b,
    5a0f48f280928d329ca5434419f06c5d, 038e18d1c603a35e5b8baa8bf54bfa60, and `zella_consent_latest`
    5791cc918f23bada18dd2f38f277cd4d. It also gives `zella_claim_callbacks`' number read the same rule (backend review
-   on #728), so the rule holds before the messaging safety order too: production's version becomes
-   994dac9122ca3eb7f73106a6595aeadd, contact window's becomes 31f7d8005535f2fdec7291af6dd30fe1 (the callbacks file's
-   own result). If `sql/zella_live_switches.sql` and `sql/zella_contact_window.sql` are going out, apply them first:
-   they change `zella_claim_callbacks` from production's version only and refuse after this file; on live switches'
-   version alone this file refuses, naming contact window.
+   on #728), on contact window's version only: it becomes 31f7d8005535f2fdec7291af6dd30fe1 (the callbacks file's own
+   result). **Order, mandatory (ruling on #728, CodeAnt 4835721674): the messaging safety order goes first, with
+   `sql/zella_live_switches.sql` (#730) and `sql/zella_contact_window.sql` (#731), then this file.** Those two change
+   `zella_claim_callbacks` from production's version only, so a tie file applied before them would stop them and leave
+   callbacks without contact window's checks. On production's version (f461b104) or live switches' (0852ba59) this
+   file refuses (`VERSION_MISMATCH: apply sql/zella_live_switches.sql (#730), then sql/zella_contact_window.sql (#731)
+   first`) before it changes anything, and so does `sql/zella_merge_keeps_opt_out.sql`, which needs it. On that base,
+   this file and the callbacks file give 31f7d800 in either order, and the rollbacks in reverse order give contact
+   window's version back exactly (tested). Follow-up (a DB-2 gap in contact window itself, also on main's version):
+   running `sql/zella_contact_window.sql` again after the tie files refuses (`VERSION_MISMATCH` on
+   `zella_claim_callbacks`, which is then 31f7d800), changing nothing; it should accept that version as done.
 2. `sql/zella_consent_tie_callbacks.sql`: `zella_claim_callbacks`, only after the messaging safety order's step 3
    (`sql/zella_contact_window.sql`, version a02b3cdd). Before that it refuses (`VERSION_MISMATCH`, naming the file to
    apply first) and changes nothing, so live switches and contact window still meet production's version. Verify:

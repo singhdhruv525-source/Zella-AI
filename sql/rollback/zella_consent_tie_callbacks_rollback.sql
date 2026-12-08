@@ -36,7 +36,7 @@ begin
     return;
   end if;
   -- the rule was put there by sql/zella_consent_tie_opt_out.sql, not this file: its rollback restores it, nothing here
-  if a.definition is null and cur in (v_to, '994dac9122ca3eb7f73106a6595aeadd') and exists (select 1 from public.zella_function_archive t
+  if a.definition is null and cur = v_to and exists (select 1 from public.zella_function_archive t
        where t.migration = 'zella_consent_tie_opt_out' and t.signature = s and md5(t.definition) = t.definition_md5) then
     return;
   end if;

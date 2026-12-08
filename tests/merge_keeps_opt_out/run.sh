@@ -29,13 +29,17 @@ fails=0; passes=0; ok() { echo "PASS $*"; passes=$((passes + 1)); }; bad() { ech
 # after its test or at exit. Another run's database under one of these names is refused and left as it is (QA-1)
 declare -A MADE=()
 dboid() { "${P[@]}" -d postgres -c "select oid from pg_database where datname = '$1'"; }
-blive() { # db: tests/lib/build_live.sh onto it, only when it is absent or this run's own; its new OID recorded
+. "$REPO/tests/lib/messaging_safety_base.sh"
+# every copy is built on the messaging safety base (live switches #730 and contact window #731 first; ruling on #728,
+# CodeAnt 4835721674), unless "production" is given as the second argument
+blive() { # db [production]: tests/lib/build_live.sh onto it, only when it is absent or this run's own; its new OID recorded
   local o; o=$(dboid "$1") || { echo "FAIL could not read whether $1 exists" >&2; return 1; }
   if [ -n "$o" ] && [ "$o" != "${MADE[$1]:-}" ]; then
     echo "REFUSED: $1 already exists and is not a database this run made (OID $o); it is left as it is (use another ZTEST_DB)" >&2; exit 1
   fi
   "$REPO/tests/lib/build_live.sh" "$1"; local rc=$?
   o=$(dboid "$1"); if [[ "$o" =~ ^[0-9]+$ ]]; then MADE[$1]=$o; else unset "MADE[$1]"; fi
+  [ $rc = 0 ] && [ "${2:-}" != production ] && { zella_messaging_safety_base "$1" || rc=1; }
   return $rc
 }
 dropmade() { # db: dropped only while it is the very database this run made (its recorded OID)
@@ -62,7 +66,7 @@ p0=$(fp "$DB")
   && [ "$(fp "$DB")" = "$p0" ] && ok "before sql/zella_consent_tie_opt_out.sql it refuses, naming that file, changing nothing" || bad "dependency guard"
 [ "$(err "$DB" "$REPO/sql/zella_consent_tie_opt_out.sql")" = "" ] || { bad "apply sql/zella_consent_tie_opt_out.sql"; exit 1; }
 before=$(fp "$DB"); before_acl=$(q "$DB" "$acl")
-case "$(behavior "$DB")" in *FAILED*) ok "the behavior fails on production as it is, with the tie rule (a merge undoes an opt-out)";; *) bad "the behavior didn't fail without the file";; esac
+case "$(behavior "$DB")" in *FAILED*) ok "the behavior fails on the messaging safety base as it is, with the tie rule (a merge undoes an opt-out)";; *) bad "the behavior didn't fail without the file";; esac
 [ "$("${P[@]}" -d "$DB" -c 'set default_transaction_isolation = serializable' -f "$M" 2>&1 | sed -nE 's/^.*ERROR: +([A-Z_]+):.*/\1/p' | head -1)" = "ISOLATION_REQUIRED" ] \
   && [ "$(fp "$DB")" = "$before" ] && ok "refuses outside read committed, changing nothing" || bad "isolation guard"
 # merges made before this file go into the merge ledger from their customer.merged audit records only (ruling on #728):
@@ -243,28 +247,25 @@ if blive "$MD" > /dev/null && [ "$(err "$MD" "$REPO/sql/zella_merge_ledger.sql")
   else bad "#678 copy (this file first)"; fi
 else bad "#678 copy"; fi
 dropmade "$MD"
-# with sql/zella_contact_window.sql (built, after the messaging safety files; it edits zella_queue_lead_reactivation):
-# applied first, this file accepts its version and edits it, and the rollback puts that version back exactly. The other
-# way round, that file refuses (VERSION_MISMATCH), changing nothing, so it goes first (docs/admin/DEPLOY_ORDER.md)
-QLR="'public.zella_queue_lead_reactivation(integer)'::regprocedure"; CW="$REPO/sql/zella_contact_window.sql"
-safety() { local f; for f in zella_customer_timezone zella_reminder_times zella_usage_month zella_admin_access_safety zella_live_switches; do [ "$(err "$1" "$REPO/sql/$f.sql")" = "" ] || return 1; done; }
+# with sql/zella_contact_window.sql (#731, in the messaging safety base; it edits zella_queue_lead_reactivation): this
+# file accepts its version and edits it, and the rollback puts that version back exactly. The other way round can't be
+# reached: on production's state the tie file this file needs refuses, naming live switches and contact window, so this
+# file refuses too, changing nothing (ruling on #728, CodeAnt 4835721674)
+QLR="'public.zella_queue_lead_reactivation(integer)'::regprocedure"
 WD="${DB}_cw"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$WD" || exit 1
 dropmade "$WD"
-# (the tie file goes after contact window: contact window refuses after it, as it does after this file)
-if blive "$WD" > /dev/null && [ "$(err "$WD" "$REPO/sql/zella_merge_ledger.sql")" = "" ] && safety "$WD" && [ "$(err "$WD" "$CW")" = "" ] && [ "$(err "$WD" "$REPO/sql/zella_consent_tie_opt_out.sql")" = "" ]; then
+if blive "$WD" > /dev/null && [ "$(err "$WD" "$REPO/sql/zella_merge_ledger.sql")" = "" ] && [ "$(err "$WD" "$REPO/sql/zella_consent_tie_opt_out.sql")" = "" ]; then
   w0=$(fp "$WD")
-  [ "$(err "$WD" "$M")" = "" ] && [ "$(q "$WD" "select md5(pg_get_functiondef($QLR))")" = cee83c4c1587b4f3e1908af558bd3cc4 ] && [ "$(err "$WD" "$M")" = "" ] \
+  [ "$(q "$WD" "select md5(pg_get_functiondef($QLR))")" = 055ed70e25443b1030e3546885cbbaef ] && [ "$(err "$WD" "$M")" = "" ] && [ "$(q "$WD" "select md5(pg_get_functiondef($QLR))")" = cee83c4c1587b4f3e1908af558bd3cc4 ] && [ "$(err "$WD" "$M")" = "" ] \
     && [ "$(err "$WD" "$R")" = "" ] && [ "$(fp "$WD")" = "$w0" ] && [ "$(q "$WD" "select md5(pg_get_functiondef($QLR))")" = 055ed70e25443b1030e3546885cbbaef ] \
     && ok "after sql/zella_contact_window.sql: applies (twice) on its zella_queue_lead_reactivation, and the rollback puts that version back exactly" || bad "with contact window first: $(err "$WD" "$M")"
   dropmade "$WD"
-  # the other way round can't be reached: this file needs the tie file, which refuses live switches' version alone and
-  # makes live switches refuse after it, so the messaging safety files (contact window included) go first
-  if blive "$WD" > /dev/null && [ "$(err "$WD" "$REPO/sql/zella_merge_ledger.sql")" = "" ] && [ "$(err "$WD" "$REPO/sql/zella_consent_tie_opt_out.sql")" = "" ] && [ "$(err "$WD" "$M")" = "" ]; then
-    for f in zella_customer_timezone zella_reminder_times zella_usage_month zella_admin_access_safety; do err "$WD" "$REPO/sql/$f.sql" > /dev/null; done
+  if blive "$WD" production > /dev/null && [ "$(err "$WD" "$REPO/sql/zella_merge_ledger.sql")" = "" ]; then
     w1=$(fp "$WD")
-    [ "$(err "$WD" "$REPO/sql/zella_live_switches.sql")" = "VERSION_MISMATCH" ] && [ "$(fp "$WD")" = "$w1" ] \
-      && ok "the other way round, the messaging safety files refuse after this file and the tie file (live switches: VERSION_MISMATCH), changing nothing" || bad "live switches after this file: $(err "$WD" "$REPO/sql/zella_live_switches.sql")"
-  else bad "contact window copy (this file first)"; fi
+    [ "$("${P[@]}" -d "$WD" -f "$REPO/sql/zella_consent_tie_opt_out.sql" 2>&1 | sed -nE 's/^.*ERROR: +//p' | head -1)" = "VERSION_MISMATCH: apply sql/zella_live_switches.sql (#730), then sql/zella_contact_window.sql (#731) first (zella_claim_callbacks is production's or live switches' version)" ] \
+      && [ "$(err "$WD" "$M")" = "VERSION_MISMATCH" ] && [ "$(fp "$WD")" = "$w1" ] \
+      && ok "on production's state the tie file refuses, naming live switches and contact window, and so does this file, changing nothing" || bad "on production's state: $(err "$WD" "$REPO/sql/zella_consent_tie_opt_out.sql") / $(err "$WD" "$M")"
+  else bad "production copy"; fi
 else bad "contact window copy"; fi
 dropmade "$WD"
 # main's erase chain (owner ruling on #728): the resolution note, notes cleanup, erasure hold, qualification and lost

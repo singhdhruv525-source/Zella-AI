@@ -34,7 +34,7 @@ declare
     {"sig": "public.zella_admin_contact_lookup(uuid,text,text)", "from": "35ca7417017d5cc8cd74761ebe7ad328", "to": "038e18d1c603a35e5b8baa8bf54bfa60"}]';
   r jsonb; s text; cur text; a record; n_applied integer := 0; n_original integer := 0; ca record;
   cs constant text := 'public.zella_claim_callbacks(integer)';
-  cpairs constant jsonb := '[["f461b104451734eb97ab673d9dcce9e0", "994dac9122ca3eb7f73106a6595aeadd"], ["a02b3cdd66649320c5037a3447eddec9", "31f7d8005535f2fdec7291af6dd30fe1"]]';
+  cpairs constant jsonb := '[["a02b3cdd66649320c5037a3447eddec9", "31f7d8005535f2fdec7291af6dd30fe1"]]';   -- contact window's only (ruling on #728)
   h constant text := 'public.zella_consent_latest(uuid,uuid,text,text,text,text)';
   v_helper constant text := '5791cc918f23bada18dd2f38f277cd4d';
   v_callers text;
