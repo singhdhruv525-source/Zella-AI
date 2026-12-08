@@ -649,8 +649,9 @@ them (wrapping across the groups), Home and End go to the ends, and Up and Down 
   (last call answered), calendar, lead sources and connections needing attention, with Live or what is missing; email
   reads as not tracked. Other provider records (a store, for example) are listed below it only when there are some.
 - **Calls:** calls from the last 365 days (the tab says so), 25 a page, from the same masked list as AI and phone's Calls view (`zella_admin_calls`), with no
-  search box (a digit search could confirm a caller's number); the number column shows the business's own number
-  when the called number wasn't recorded; "See all in AI and phone" (UI-10).
+  search box (a digit search could confirm a caller's number); the number column shows the called number when the call
+  recorded it, and otherwise the business's first listed number, which may not be the one dialled when the business
+  has more than one ("Not recorded" when it has none); "See all in AI and phone" (UI-10).
 - **Actions on the page** (each in a dialog with a reason, each recorded): Show contact details (People), Cancel the
   owner's invitation and Resend (greyed for 5 minutes after one went out), Deactivate or Reactivate a member, Reset
   two step (with the identity check box), Pause and Resume an automation (`integrations.manage`; Resume only for a
