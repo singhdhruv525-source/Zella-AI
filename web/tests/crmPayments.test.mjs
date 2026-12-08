@@ -395,6 +395,35 @@ test("paused alert: a next step in every state an owner reaches while payments a
   }
 });
 
+// CodeAnt on #702 (6 Dec, P2, PaymentsPanel.jsx refreshStop): a read asked for while another is in flight was dropped, so
+// the read after an Auto pay change could be lost behind a timer's read that started before the change. Now it is
+// queued: one more read follows the one in flight, and the older answer (asked before the newer request) is never shown.
+test("payment stop refresh: a read asked for during another is queued; the older answer is dropped, never shown", async () => {
+  const { stopReader } = await import("../src/billing/payState.js");
+  const pending = []; const shown = []; const busy = [];
+  const load = () => new Promise((resolve, reject) => pending.push({ resolve, reject }));
+  const refresh = stopReader(load, { onResult: (next) => shown.push(next), onBusy: (b) => busy.push(b) });
+  const tick = () => new Promise((r) => setTimeout(r, 0));
+  const paused = { paused: true }, clear = { paused: false };
+  const first = refresh();                    // the timer's read
+  refresh(); refresh();                       // an Auto pay change, then focus, while it is in flight
+  assert.equal(pending.length, 1, "one read at a time");
+  pending[0].resolve(clear); await tick();
+  assert.deepEqual(shown, [], "the answer asked before the newer request is never shown");
+  assert.equal(pending.length, 2, "the queued requests become exactly one more read");
+  pending[1].resolve(paused); await first;
+  assert.deepEqual(shown, [paused], "the newer read's answer is shown");
+  assert.deepEqual(busy, [true, false], "busy for the whole run");
+  const again = refresh();                    // nothing in flight: a read at once
+  assert.equal(pending.length, 3);
+  pending[2].reject(new Error("offline")); await again;
+  assert.deepEqual(shown, [paused, null], "a failed read hands on null (refreshedStop keeps the last answer, stale)");
+  const { readFileSync } = await import("node:fs");
+  const src = readFileSync(new URL("../src/billing/PaymentsPanel.jsx", import.meta.url), "utf8");
+  assert.match(src, /stopReader\(/, "the panel reads the stop through the queued reader");
+  assert.doesNotMatch(src, /stopReading\.current\) return/, "a read asked for during another is never dropped");
+});
+
 // CodeAnt round 5 on #702 (PaymentsPanel.jsx:38): the server's stop is read again while the panel is open (focus, a
 // visible tab every minute, after an Auto pay change). A read that fails keeps the last answer and marks it stale; it
 // never turns "paused" into "not paused" (UX-1, NN-6).

@@ -100,6 +100,32 @@ export function refreshedStop(prev, next) {
   return { stop: prev ?? null, stale: Boolean(prev) };
 }
 
+// One read of the server's stop at a time, never a request dropped (CodeAnt on #702, 6 Dec): a read asked for while one
+// is in flight is queued, and the requests made meanwhile become exactly one more read. The answer of a read that a
+// newer request overtook is never handed on, so an answer from before an Auto pay change can't be shown after it. A
+// failed read hands on null (refreshedStop then keeps the last answer, marked stale). Returns refresh(load?, onResult?),
+// which resolves once the queue is empty; what is passed in is used from the next read on (the page's latest).
+export function stopReader(load, { onResult, onBusy } = {}) {
+  let running = null, again = false, latest = load, show = onResult;
+  async function run() {
+    onBusy?.(true);
+    try {
+      do {
+        again = false;
+        const next = await (async () => latest())().catch(() => null);   // started at once; a throw is a failed read
+        if (!again) show?.(next);
+      } while (again);
+    } finally { running = null; onBusy?.(false); }
+  }
+  return function refresh(nextLoad, nextShow) {
+    if (nextLoad) latest = nextLoad;
+    if (nextShow) show = nextShow;
+    if (running) { again = true; return running; }
+    running = run();
+    return running;
+  };
+}
+
 // The Billing overview's "Next payment" line (review round 3): with Auto pay unknown (its lookup failed) only the amount
 // and the date, never "off" or a deadline. With Auto pay off the deadline is the renewal date, already said in the lead
 // (the date once, UX writer, 5 Dec 2026). pastDue (the server's subscription status, never the browser's date): the

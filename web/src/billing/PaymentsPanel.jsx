@@ -3,7 +3,7 @@ import { useCardUpdate } from "./useCardUpdate";
 import { Icon, Modal } from "../BusinessUI";
 import GlassCheckout from "./GlassCheckout";
 import { cardWords, formatMoney, keyIsSpent } from "./checkoutMachine";
-import { autopayOffRule, autopayOffView, autopayWords, hasRenewalDate, invoiceAsPayment, nextPaymentLine, openBillState, packAnswer, pastDueLead, refreshedStop, stopAlert } from "./payState.js";
+import { autopayOffRule, autopayOffView, autopayWords, hasRenewalDate, invoiceAsPayment, nextPaymentLine, openBillState, packAnswer, pastDueLead, refreshedStop, stopAlert, stopReader } from "./payState.js";
 import { mountCardFields } from "./stripeEmbedded";
 import { addonKeys, addonRows, addonStep, addonsTotal, consentHash, invoiceConsent, offerFrom, packConsent, toggle } from "./addons.js";
 import { AddonProgress } from "./ReceiptExtras";
@@ -77,19 +77,20 @@ export default function PaymentsPanel({ api, businessId, cardReturned = false, l
   // while the tab is visible, and after an Auto pay change. A failed read keeps the last answer, marked stale (UX-1).
   const [stopStale, setStopStale] = useState(false);
   const [stopBusy, setStopBusy] = useState(false);
-  const stopReading = useRef(false);
   const lastStop = useRef(data);
   lastStop.current = data;
-  async function refreshStop() {
-    if (!loadStop || stopReading.current) return;
-    stopReading.current = true; setStopBusy(true);
-    try {
-      const next = await loadStop().catch(() => null);
-      if (lastStop.current.status !== "ok") return;
-      const r = refreshedStop(lastStop.current.stop, next);
-      setData((d) => (d.status === "ok" ? { ...d, stop: r.stop } : d));
-      setStopStale(r.stale);
-    } finally { stopReading.current = false; setStopBusy(false); }
+  // one read at a time; one asked for during another (an Auto pay change while the timer's read is out) is queued, and
+  // the overtaken read's answer is never shown (CodeAnt on #702, 6 Dec). Made once; each read uses the latest loadStop
+  const [readStop] = useState(() => stopReader(null, { onBusy: setStopBusy }));
+  function showStop(next) {
+    if (lastStop.current.status !== "ok") return;
+    const r = refreshedStop(lastStop.current.stop, next);
+    setData((d) => (d.status === "ok" ? { ...d, stop: r.stop } : d));
+    setStopStale(r.stale);
+  }
+  function refreshStop() {
+    if (!loadStop) return;
+    readStop(loadStop, showStop);
   }
   useEffect(() => {
     if (!loadStop) return undefined;
