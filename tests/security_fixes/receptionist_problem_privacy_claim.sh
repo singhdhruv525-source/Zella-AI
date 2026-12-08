@@ -4,7 +4,9 @@
 # rebuild a database mid-run). With a template passed in ZPG_TEMPLATE that already exists:
 #   A. a current one (just built by build_live.sh) is used: while the run builds, one live session holds the claims on
 #      both names, ZELLA_NAME_CLAIMED names both and ZELLA_NAME_CLAIM_PID is that session; after the build, while the
-#      suite runs, build_live.sh's own file locks on both names are still held; the run passes, the template is kept (same OID, same fingerprint), its database dropped;
+#      suite runs, another build_live.sh naming the template (not this run's) is refused at once ("claimed by a running
+#      test", main's build_live.sh with #740) and changes nothing; the run passes, the template is kept (same OID, same
+#      fingerprint), its database dropped;
 #   B. one whose name another session has claimed is refused, nothing made, the template untouched;
 #   C. a stale one (its build fingerprint isn't today's) is refused, never rebuilt: same OID, same fingerprint.
 # $1 (optional) the suite to run, for example an older copy of it. Isolated server only (QA-1). Made-up names, unique
@@ -50,10 +52,13 @@ if [[ "\$*" == *'create database "$DB" template'* ]] && [ ! -e "\$ZH_SEEN" ]; th
   held=\$("$REAL_PSQL" -X -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -d postgres -c "select count(*) from (values ('$DB'), ('$TPL')) v(n) join pg_locks l on l.locktype = 'advisory' and l.granted and l.objsubid = 1 and l.pid = \${ZELLA_NAME_CLAIM_PID:-0} and l.classid = ((hashtextextended('zella_test_db:' || v.n, 0) >> 32) & 4294967295)::oid and l.objid = (hashtextextended('zella_test_db:' || v.n, 0) & 4294967295)::oid")
   echo "claimed=\${ZELLA_NAME_CLAIMED:-}|pid=\${ZELLA_NAME_CLAIM_PID:-}|held=\$held" > "\$ZH_SEEN"
 fi
-# after the build, when the suite first applies the migration: build_live.sh has ended, and its locks must still be held
+# after the build, when the suite first applies the migration: another builder, outside this run's claim, asks
+# build_live.sh for the template; it must be refused at once, while the run still holds the name
 if [[ "\$*" == *zella_receptionist_problem_privacy.sql* ]] && [ ! -e "\$ZH_SEEN.locks" ]; then
-  locked=""; for n in $DB $TPL; do exec 9> "\$ZH_LOCKS/\$n.lock"; flock -n 9 && { locked="\$locked free:\$n"; flock -u 9; } || locked="\$locked held:\$n"; exec 9>&-; done
-  echo "locks=\$locked" > "\$ZH_SEEN.locks"
+  touch "\$ZH_SEEN.locks"
+  o=\$(env -u ZELLA_NAME_CLAIMED -u ZELLA_NAME_CLAIM_PID -u ZELLA_NAME_CLAIM_APP -u ZELLA_NAME_CLAIM_OIDS -u ZELLA_NAME_KEEP_TEMPLATE \
+       ZPG_TEMPLATE=$TPL timeout 60 bash "$REPO/tests/lib/build_live.sh" $TPL 2>&1); orc=\$?
+  echo "other=\$orc|\$(echo "\$o" | head -1)" > "\$ZH_SEEN.locks"
 fi
 exec "$REAL_PSQL" "\$@"
 WRAPEOF
@@ -64,7 +69,8 @@ seen=$(cat "$ZH_SEEN" 2> /dev/null); seenlocks=$(cat "$ZH_SEEN.locks" 2> /dev/nu
 [ $rc = 0 ] && [[ "$out" == *"ALL PASSED"* ]] && ok "A. a current template passed in: the run passes" || bad "A. the run with a current template (rc $rc): $(echo "$out" | grep -m3 -E '^FAIL|REFUSED')"
 [[ "$seen" == "claimed=$DB $TPL|pid="* ]] && ok "A. ZELLA_NAME_CLAIMED names the database and the template" || bad "A. what build_live.sh was told: '${seen:-nothing seen}'"
 [[ "$seen" =~ \|pid=[0-9]+\|held=2$ ]] && ok "A. ZELLA_NAME_CLAIM_PID is a live session that holds both claims" || bad "A. the claim session: '${seen:-nothing seen}'"
-[ "$seenlocks" = "locks= held:$DB held:$TPL" ] && ok "A. build_live.sh's own locks on both names are still held after the build, while the suite runs" || bad "A. build_live.sh's locks after the build: '${seenlocks:-nothing seen}'"
+[[ "$seenlocks" =~ ^other=[1-9][0-9]*\|.*"$TPL is claimed by a running test" ]] \
+  && ok "A. while the suite runs, another build of the template is refused at once (claimed by a running test)" || bad "A. another build of the template during the run: '${seenlocks:-nothing seen}'"
 [ "$(dboid "$TPL")" = "$TPL_OID" ] && [ "$(fpr "$TPL")" = "$FP" ] && ok "A. the template is kept as it was (same OID and fingerprint)" || bad "A. the template changed: OID '$(dboid "$TPL")' (was $TPL_OID), fingerprint '$(fpr "$TPL")'"
 gone "$DB" && ok "A. the run's database is dropped" || bad "A. $DB is left"
 

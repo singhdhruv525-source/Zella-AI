@@ -608,11 +608,11 @@ most often needed:
   again ("Trying again…" while it reads the status again), since the page's error banner, which has one, shows only
   when the versions read fails (8 Dec 2026, CodeAnt nitpick). The wording is unchanged. The test checks every column from the catalog (members read
   all but `sync_error`, anon none) and fails the run when it can't drop a database it made. It claims its database and
-  template names for the whole run (a copy of #740's `tests/lib/name_claim.sh` at efdd987f, until #740 merges, whose
-  template fingerprint comes from the shared `zclaim_inputs` that #740's `build_live.sh` uses too), holds
-  `build_live.sh`'s own locks on both for the whole run, refuses a template passed in whose build fingerprint is stale
-  rather than let it be rebuilt, and drops only by recorded OID (`receptionist_problem_privacy_claim.sh`; 8 Dec 2026,
-  CodeAnt).
+  template names for the whole run through main's `tests/lib/name_claim.sh` (#740, since 8 Dec 2026; main's
+  `build_live.sh` refuses any other build naming either, so no file lock is held), refuses a template passed in whose
+  build fingerprint is stale rather than let it be rebuilt, and drops only what it made, by recorded OID under a held
+  claim (`receptionist_problem_privacy_claim.sh`; 8 Dec 2026, CodeAnt: an inline copy could drop by name a database
+  another builder made after the run stopped early).
 - **D-135, erasure clears the lost reason (owner, 5 Dec 2026):** erasing a customer (`PRV-5`) also clears
   `customers.lost_reason`, the free text staff write when a lead is marked lost (`zella_set_lead_stage`). Built in
   `sql/zella_erase_customer_lost_reason.sql`, stacked on PR #680, not applied. The same file makes `zella_set_lead_stage`
