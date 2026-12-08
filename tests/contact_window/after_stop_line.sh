@@ -180,16 +180,19 @@ t "contact hours: a marketing text at night on the business's clock is refused w
 t "a daytime text, opted in, is prepared in test mode with the exact stop line added once (#727)" \
   "select (p ->> 'allowed') || '/' || (p ->> 'live') || '/' || (p ->> 'body' like '% Reply STOP to opt out.') || '/' || ((length(p ->> 'body') - length(replace(p ->> 'body', 'Reply STOP', ''))) / 10)
      from (select $(ps 61 lead_reactivation marketing) p) x" "true/false/true/1"
-# 3 a.m. today on the night zone's clock, worked out once and used as a fixed literal by the call and by its check, so
-# midnight passing on that clock between the two (separate psql calls) can't move the requested time (CodeAnt, #731)
-ATS=$(q "select ((now() at time zone '$NIGHT')::date + time '03:00') at time zone '$NIGHT'")
+# The next 3 a.m. on the night zone's clock (today's if it is still ahead, else tomorrow's), worked out once and used as a
+# fixed literal by the call and by its check, so midnight passing on that clock between the two (separate psql calls)
+# can't move the requested time, and the time asked for is never already past (CodeAnt, #731)
+ATS=$(q "select case when t > now() then t else t + interval '1 day' end
+           from (select ((now() at time zone '$NIGHT')::date + time '03:00') at time zone '$NIGHT' t) x")
 AT="'$ATS'::timestamptz"
 [ -n "$ATS" ] && [ "$(q "select $AT::text || '/' || to_char($AT at time zone '$NIGHT', 'HH24:MI:SS.US')")" = "$ATS/03:00:00.000000" ] \
   || { bad "3 a.m. on $NIGHT's clock did not read back exactly: [$ATS]"; finish; }
 cbid=$(q "select public.zella_create_callback('${BZ}7', '+15555550199', 'other', 'normal', 'test', $AT, null, null, null, 'staff', null)")
-t "a callback asked for at 3 a.m. on the business's clock is due at its next calling time (the contact window in #725's zella_create_callback)" \
+t "a callback asked for at 3 a.m. on the business's clock is due at its next calling time, after the time asked for and still ahead (the contact window in #725's zella_create_callback)" \
   "select (b.due_at = public.zella_contact_window('call', b.business_id, b.customer_id, $AT)) || '/' || (extract(hour from b.due_at at time zone '$NIGHT') between 8 and 20)
-          || '/' || b.contact_unverified from public.callbacks b where b.id = '$cbid'" "true/true/false"
+          || '/' || (b.due_at > $AT and b.due_at > now() and b.due_at < $AT + interval '1 day')
+          || '/' || b.contact_unverified from public.callbacks b where b.id = '$cbid'" "true/true/true/false"
 
 CCQ="select pg_get_functiondef('$SIG_CC'::regprocedure)"
 MSO="zella_admin_access_safety zella_live_switches zella_customer_timezone zella_reminder_times zella_usage_month"
