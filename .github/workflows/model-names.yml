@@ -24,6 +24,21 @@ jobs:
           ref: ${{ github.event.pull_request.head.sha }}
           fetch-depth: 0
           persist-credentials: false
+      # Fail closed when this pull request changes this workflow (CodeAnt round 3 on #279): a pull request could
+      # otherwise replace the steps below. A workflow can't fully protect itself, so branch protection must require
+      # this check; a change to this file is then merged only after the owner reviews it.
+      - name: This workflow is the base branch's
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          if git cat-file -e "$BASE_SHA:.github/workflows/model-names.yml" 2> /dev/null; then
+            if ! git diff --quiet "$BASE_SHA" -- .github/workflows/model-names.yml; then
+              echo "::error::workflow changed: needs owner review (.github/workflows/model-names.yml differs from the base branch)"
+              exit 1
+            fi
+          else
+            echo "::warning::The base branch has no model names workflow yet; this pull request adds it."
+          fi
       - name: Test the check (this pull request's version of it)
         run: node --test scripts/check-model-names.test.mjs
       # The check that decides runs the base branch's script, read from the base commit, never the pull request's: a

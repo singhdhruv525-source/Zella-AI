@@ -293,3 +293,40 @@ test("a name wholly in unchanged lines is not the pull request's and is not repo
   const r = checkAddedLines(ctxDiff("docs/c.md", 1, [` an old ${OPUS} mention`, "+plain new words", " more old text"]));
   assert.equal(r.errors.length, 0, r.errors.join("\n"));
 });
+
+// CodeAnt round 3 on #279 (check-model-names.mjs:23): a GPT name split over two added lines, "GPT-" at the end of one
+// and the version at the start of the next, is one name; so is one split before the hyphen or with no hyphen
+test("a GPT name split across two added lines still fails, on the line it starts on", () => {
+  for (const [a, b] of [[`we used ${"GP" + "T-"}`, "5 for this"], [`we used ${"GP" + "T"}`, "-4o here"], [`we used ${"gp" + "t"}`, "5 here"]]) {
+    const r = checkAddedLines(diff("docs/z.md", 10, ["intro", a, b]));
+    assert.equal(r.errors.length, 1, `${a} | ${b}: ${r.errors.join("\n")}`);
+    assert.match(r.errors[0], /docs\/z\.md:11:/);
+  }
+  // a line ending in the bare letters and a next line starting with a number that isn't a version stays clean
+  assert.deepEqual(words("the GPU\n5 cores"), []);
+});
+
+// CodeAnt round 3 on #279 (check-model-names.mjs:47): the claude.ai and claude.com mask is anchored on a host
+// boundary, so a host that only ends in those letters (notclaude.com) is not masked and a name in its path is found
+test("the URL mask covers claude.ai and claude.com hosts only, never a host that merely ends in them", () => {
+  const path = "clau" + "de-son" + "net-5";
+  assert.deepEqual(words(`see https://notclaude.com/${path}`), [path]);
+  assert.deepEqual(words(`see notclaude.ai/${path}`), [path]);
+  assert.deepEqual(words(`see https://x-claude.com/${path}`), [path]);
+  // the real hosts, and their subdomains, stay masked
+  assert.deepEqual(words(`see https://claude.ai/code/${path}`), []);
+  assert.deepEqual(words(`see docs.claude.com/${path}`), []);
+  assert.deepEqual(words(`(claude.com/${path})`), []);
+});
+
+// CodeAnt round 3 on #279 (model-names.yml): a pull request can edit the workflow itself. The job fails closed when the
+// workflow file differs from the base branch's ("workflow changed: needs owner review"); branch protection must
+// require this check (docs), since a workflow can't fully protect itself
+test("the workflow fails closed when the pull request changes it", async () => {
+  const { readFileSync } = await import("node:fs");
+  const yml = readFileSync(new URL("../.github/workflows/model-names.yml", import.meta.url), "utf8");
+  const guard = yml.indexOf('git diff --quiet "$BASE_SHA" -- .github/workflows/model-names.yml');
+  assert.ok(guard > 0, "the job compares its own workflow file with the base branch's");
+  assert.match(yml.slice(guard, guard + 400), /workflow changed: needs owner review[\s\S]*exit 1/);
+  assert.ok(guard < yml.indexOf("name: Test the check"), "before anything of the pull request's runs");
+});

@@ -1428,7 +1428,12 @@ most often needed:
   warning is still shown on the pull request); and the check that decides runs the base branch's copy of
   `scripts/check-model-names.mjs`, read from the base commit, so a pull request can't pass by changing the checker (only
   the pull request that adds it runs its own, with a warning; CodeAnt nitpick on #279). The workflow file itself is
-  the pull request's, as for every `pull_request` workflow, so a change to it is reviewed like code.
+  the pull request's, as for every `pull_request` workflow, so its first step fails the job ("workflow changed: needs
+  owner review") when the pull request changes `.github/workflows/model-names.yml` from the base branch's (CodeAnt
+  round 3). A workflow can't fully protect itself (a pull request could delete that step too), so this only holds
+  once branch protection on `main` requires this check: the owner sets that, and a change to the workflow is then
+  merged only after the owner reviews it. A name split over two added lines is found for GPT too ("GPT-" at the end of
+  one line), and the claude.ai and claude.com mask is anchored on the host, so a host such as notclaude.com is checked.
   Each commit message is read whole, the body is checked whole, and added lines next to each other in a file are
   checked together, so a name split over two lines still fails; so is an added line with the unchanged lines next to it
   (the diff is read with 2 lines of context), so a name the pull request completes against an old line fails too, while

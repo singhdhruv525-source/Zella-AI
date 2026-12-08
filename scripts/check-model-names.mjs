@@ -19,8 +19,9 @@ export const MODEL_NAME_PATTERNS = [
   // written as words or as ids with hyphens and a version or date after them
   { family: "Claude model", regex: /\bclaude[\s_-]+(?:\d+(?:[.-]\d+)*[\s_-]+)?(?:opus|sonnet|haiku|fable)\b(?:[-.][0-9a-z]+)*/gi },
   // GPT names and ids of any major version, with an optional minor version, "o" and suffixes such as "mini" or
-  // "turbo", and the chat product's name (CodeAnt on #279: every version, not only four and five)
-  { family: "GPT model", regex: /\b(?:chat(?:g)pt\b|gpt[- ]?\d+(?:\.\d+)?(?:o\b)?(?:-[0-9a-z]+)*)/gi },
+  // "turbo", and the chat product's name (CodeAnt on #279: every version, not only four and five). Up to two hyphens or
+  // spaces before the version, a line break among them, so a name split over two added lines is found (round 3)
+  { family: "GPT model", regex: /\b(?:chat(?:g)pt\b|gpt[-\s]{0,2}\d+(?:\.\d+)?(?:o\b)?(?:-[0-9a-z]+)*)/gi },
   // the reasoning series ("o" and a digit) written as a model: with a suffix such as mini, pro or preview, or after the
   // company's name. A bare "o" and a digit is left alone: it is also a diagram node or a variable name (CodeAnt on #279)
   { family: "OpenAI o model", regex: /\b(?:openai[\s_-]+o[1-9](?:-[0-9a-z]+)*|o[1-9]-(?:mini|pro|preview|high|low)(?:-[0-9a-z]+)*)\b/gi },
@@ -43,8 +44,10 @@ const FIX_LINE = 'Remove it, or write "the AI model" or the name of the setting 
 const FIX_COMMIT = "If the commit is not pushed yet, fix it with git commit --amend. If it is pushed, don't force-push " +
   "(REL-6): move the work to a new branch with clean commit messages, or ask the owner to squash merge with a clean message.";
 
-// claude.ai and claude.com URLs are allowed: blank them out (keeping columns) before matching.
-const CLAUDE_URL = /(?:https?:\/\/)?(?:[a-z0-9-]+\.)*claude\.(?:ai|com)(?=$|[/:?#\s)>\]"'`])[^\s)>\]"'`]*/gi;
+// claude.ai and claude.com URLs are allowed: blank them out (keeping columns) before matching. Anchored on a host
+// boundary (nothing of a host name just before it), so a host that only ends in those letters, such as notclaude.com,
+// is not masked (CodeAnt round 3 on #279).
+const CLAUDE_URL = /(?<![a-z0-9.-])(?:https?:\/\/)?(?:[a-z0-9-]+\.)*claude\.(?:ai|com)(?=$|[/:?#\s)>\]"'`])[^\s)>\]"'`]*/gi;
 const IS_ID = /^[a-z0-9]+(?:[-._][a-z0-9]+)+$/;
 
 // Every model name in one piece of text: [{ word, column, family, isId }], in order.
