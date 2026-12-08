@@ -198,8 +198,12 @@ done
   && ok "the retired M1 is refused BAD_INPUT and nothing is queued (D-112)" || bad "M1 queued"
 # Backend review on #701 (P3): the queue's own checks take M2 to M27 only, as the header says, so an M1 (or an M code with
 # no template) written straight to the table is refused too. Each insert is rolled back; the check that refused it is named
-ins() { "${P[@]}" -c "begin" -c "insert into public.billing_email_intents (business_id, code, dedupe_key, data) values ('$BA', '$1', '$2', '{}'::jsonb)" -c "rollback" 2>&1 \
-  | grep -oE 'billing_email_intents_(code|dedupe_key)_check' | head -1 | sed 's/^billing_email_intents_//' | grep . || echo taken; }
+ins() {   # "taken" only when the row was really inserted (its RETURNING row came back); a refusal by one of the two
+  # checks names that check; any other failure is printed as an error, never read as taken (review on #701)
+  local out; out=$("${P[@]}" -c "begin" -c "insert into public.billing_email_intents (business_id, code, dedupe_key, data) values ('$BA', '$1', '$2', '{}'::jsonb) returning 'inserted:' || code" -c "rollback" 2>&1)
+  if [[ "$out" =~ billing_email_intents_(code|dedupe_key)_check ]]; then echo "${BASH_REMATCH[1]}_check"
+  elif [ "$out" = "inserted:$1" ]; then echo taken
+  else echo "error:$(head -1 <<< "$out" | tr -s ' ' '_' | cut -c1-80)"; fi; }
 CKS="$(ins M1 email:M1:x:1) $(ins M2 email:M1:x:1) $(ins M0 email:M0:x:1) $(ins M28 email:M28:x:1) $(ins M99 email:M99:x:1) $(ins M2 email:M2:x:1) $(ins M10 email:M10:x:1) $(ins M27 email:M27:x:1) $(ins D1 email:D1:x:1) $(ins U4 email:U4:x:1)"
 [ "$CKS" = "code_check dedupe_key_check code_check code_check code_check taken taken taken taken taken" ] \
   && ok "the queue's checks refuse M1 and any M code outside M2 to M27, in the code and in the key; M2, M10, M27, D1 and U4 are taken" || bad "queue checks: $CKS"
