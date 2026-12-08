@@ -98,6 +98,11 @@ blocked() { local until=$((SECONDS + 60)) n
     [ "${n:-0}" -ge 1 ] && return 0
   done
   return 1; }
+# the worker's claims of replies: each comes with its own token, which only the claim's answer gives; cp claims, keeps
+# each token by review (external id) for claim(), and prints the claimed external ids in order
+CLAIMS=$(mktemp)
+cp() { local out; out=$(svc "select coalesce(string_agg((e ->> 'external_id') || '=' || coalesce(e ->> 'claim', '-'), ',' order by e ->> 'external_id'), '') from jsonb_array_elements(public.zella_review_claim_posts(10)) e")
+  echo "$out" | tr ',' '\n' | grep '=' >> "$CLAIMS"; echo "$out" | sed 's/=[^,]*//g'; }
 live() { q "insert into public.platform_settings (key, value) values ('reviews_live', '$1'::jsonb) on conflict (key) do update set value = excluded.value" > /dev/null; }
 
 PROD_MD5S="zella_oauth_state_issue(text,uuid,uuid,text,integer)=26d8f9711f20f6cef0b889c5848cac16
@@ -335,11 +340,19 @@ has "B links its own location" "$(link $OB "$(cid $B 600)")" '"linked": true'
 live true
 CF=$(svc "select string_agg((e ->> 'location_id') || '=' || coalesce(e ->> 'claim', '-'), ',' order by e ->> 'location_id') from jsonb_array_elements(public.zella_review_claim_fetch(10)) e")
 check "only A and B are fetched, never C's old link" "$(echo "$CF" | sed 's/=[^,]*//g')" "500,600"
-CFA=$(echo "$CF" | tr ',' '\n' | sed -n 's/^500=//p')
+CFA=$(echo "$CF" | tr ',' '\n' | sed -n 's/^500=//p'); CFB=$(echo "$CF" | tr ',' '\n' | sed -n 's/^600=//p')
 # the token goes only to the worker holding the claim it names (CodeAnt P2 on #267): each fetch comes with its claim
-check "each fetch comes with its claim" "$(q "select coalesce(claimed_at = nullif('$CFA', '-')::timestamptz, false) from public.review_sources where business_id = '$A'")" "t"
+check "each fetch comes with its own claim, kept only as its hash" "$(q "select coalesce(fetch_claim_hash = encode(sha256(convert_to('$CFA', 'UTF8')), 'hex'), false) || ':' || ('$CFA' <> '$CFB') from public.review_sources where business_id = '$A'")" "true:true"
+# a claim names one business's row, never the batch (tenant review of #267, TEN-13): A and B were claimed in one batch
+has "business B's token is refused for A's claim when both are claimed in one batch" "$(svc "select public.zella_google_profile_credentials('$B', '$CFA')::text")" "NOT_ALLOWED"
+check "and B's own claim gets B's token" "$(svc "select public.zella_google_profile_credentials('$B', '$CFB') ->> 'refresh_token'")" "test-refresh-token-b1"
+check "a claim that has expired is refused (tried in a transaction that is undone)" \
+  "$(q "do \$\$ declare v text; begin update public.review_sources set claimed_at = claimed_at - interval '11 minutes' where business_id = '$A';
+        perform set_config('request.jwt.claims', '{\"role\":\"service_role\"}', true);
+        begin v := public.zella_google_profile_credentials('$A', '$CFA')::text; exception when others then v := sqlerrm; end;
+        raise exception 'R=%', v; end \$\$" 2>&1 | sed -n 's/.*R=//p')" "NOT_ALLOWED"
 check "the token goes only to the worker holding the claim" "$(svc "select public.zella_google_profile_credentials('$A', '$CFA') ->> 'refresh_token'")" "test-refresh-token-a1"
-has "never for a claim it doesn't hold" "$(svc "select public.zella_google_profile_credentials('$A', '$CFA'::timestamptz - interval '1 second')::text")" "NOT_ALLOWED"
+has "never for a claim it doesn't hold" "$(svc "select public.zella_google_profile_credentials('$A', gen_random_uuid())::text")" "NOT_ALLOWED"
 has "nor without one" "$(svc "select public.zella_google_profile_credentials('$A', null)::text")" "NOT_ALLOWED"
 # with the sign-in it belongs to, which the worker names when Google refuses that token (CodeAnt on #267)
 SIA=$(svc "select public.zella_google_profile_credentials('$A', '$CFA') ->> 'sign_in'")
@@ -368,7 +381,7 @@ check "a review of unknown origin is never said to be from another profile" \
 
 # ------------------------------------------------------------------ a refused token
 ATT=$(q "select post_attempts from public.reviews where id = '$GA2'")
-check "the worker claims the approved reply" "$(svc "select string_agg(e ->> 'external_id', ',') from jsonb_array_elements(public.zella_review_claim_posts(10)) e")" "ga2"
+check "the worker claims the approved reply" "$(cp)" "ga2"
 has "a refusal must name the sign-in its token is from" "$(svc "select public.zella_google_profile_refused('$A', 'invalid_grant', null)")" "BAD_REQUEST"
 check "Google refusing the token marks the connection" "$(svc "select public.zella_google_profile_refused('$A', 'invalid_grant', '$SIA')")" "needs_reconnect"
 check "a reply claimed when Google refused goes back to approved, its attempt given back (never failed by a refusal)" \
@@ -392,18 +405,18 @@ check "a refusal for the earlier sign-in's token changes nothing" "$(svc "select
 check "the new connection stays connected" "$(q "select status from public.google_profile_connections where business_id = '$A'")" "connected"
 SIA_OLD=$SIA; SIA=$(q "select sign_in_id from public.google_profile_connections where business_id = '$A'")
 check "the same profile again: the waiting replies post" \
-  "$(svc "select string_agg(e ->> 'external_id', ',' order by e ->> 'external_id') from jsonb_array_elements(public.zella_review_claim_posts(10)) e")" "ga2,ga3"
+  "$(cp)" "ga2,ga3"
 # the final check just before the worker calls Google (the dispatch boundary, ARC-4)
 # the worker names the claim it holds (CodeAnt P2 on #267): a worker with an earlier claim of a reclaimed reply never goes
-claim() { q "select post_claimed_at from public.reviews where id = '$1'"; }
+claim() { local x; x=$(q "select external_id from public.reviews where id = '$1'"); grep "^$x=" "$CLAIMS" | tail -1 | cut -d= -f2; }
 # the worker also names the sign-in its access token is from (CodeAnt P2 on #270); by default the connection's current one
 sgn() { q "select c.sign_in_id from public.reviews r join public.google_profile_connections c on c.business_id = r.business_id where r.id = '$1'"; }
 pb() { svc "select public.zella_review_post_begin('$1', '${2:-$(claim $1)}', '${PSIGN:-$(sgn $1)}')${3:-::text}"; }
-OLD=$(q "update public.reviews set post_claimed_at = now() - interval '16 minutes' where id = '$GA2' returning post_claimed_at")
-R2=$(svc "select e ->> 'claim' from jsonb_array_elements(public.zella_review_claim_posts(10)) e where e ->> 'external_id' = 'ga2'")
-check "a claim the worker lost is taken again, and comes with its claim" "$(q "select coalesce(nullif('$R2', '')::timestamptz = post_claimed_at, false) from public.reviews where id = '$GA2'")" "t"
+OLD=$(claim $GA2); q "update public.reviews set post_claimed_at = now() - interval '16 minutes' where id = '$GA2'" > /dev/null
+cp > /dev/null; R2=$(claim $GA2)
+check "a claim the worker lost is taken again, and comes with its own new claim" "$(q "select coalesce(post_claim_hash = encode(sha256(convert_to('$R2', 'UTF8')), 'hex'), false) || ':' || ('$R2' <> '$OLD') from public.reviews where id = '$GA2'")" "true:true"
 check "the worker with the earlier claim never passes the final check" "$(pb $GA2 "$OLD")" '{"go": false, "reason": "not_claimed"}'
-check "and the reply stays claimed by the newer worker" "$(q "select status || ':' || (post_claimed_at > '$OLD'::timestamptz) from public.reviews where id = '$GA2'")" "posting:true"
+check "and the reply stays claimed by the newer worker" "$(q "select status || ':' || (post_claim_hash = encode(sha256(convert_to('$R2', 'UTF8')), 'hex')) from public.reviews where id = '$GA2'")" "posting:true"
 # a worker that stops before its final check (a refused sign-in the database found stale, CodeAnt on #270) gives its claim
 # back with the attempt returned; one past the final check may be at Google and keeps it
 rel() { svc "select public.zella_review_post_release('$1', '${2:-$(claim $1)}')"; }
@@ -411,29 +424,28 @@ ATT3=$(q "select post_attempts from public.reviews where id = '$GA3'")
 check "a release names the claim it holds" "$(rel $GA3 "$OLD")" "not_claimed"
 check "the worker gives its claim back" "$(rel $GA3)" "released"
 check "the reply is approved again, the attempt returned" "$(q "select status || ':' || (post_attempts = $ATT3 - 1) || ':' || (post_claimed_at is null) from public.reviews where id = '$GA3'")" "approved:true:true"
-check "and is claimed again" "$(svc "select string_agg(e ->> 'external_id', ',') from jsonb_array_elements(public.zella_review_claim_posts(10)) e")" "ga3"
-has "never for signed-in people" "$(as $OA "select public.zella_review_post_release('$GA3', now())")" "permission denied"
+check "and is claimed again" "$(cp)" "ga3"
+has "never for signed-in people" "$(as $OA "select public.zella_review_post_release('$GA3', gen_random_uuid())")" "permission denied"
 # a token minted from a sign-in the owner has since replaced (reconnect and relink while the worker exchanged it) never
 # posts: the final check compares it with the connection's sign-in under the same lock, and gives the claim back
 # (CodeAnt P2 on #270; tried in a transaction that is undone)
 check "the final check refuses a token from an earlier sign-in and gives the claim back" \
   "$(q "do \$\$ declare v jsonb; begin perform set_config('request.jwt.claims', '{\"role\":\"service_role\"}', true);
-        v := public.zella_review_post_begin('$GA3', (select post_claimed_at from public.reviews where id = '$GA3'), '$SIA_OLD');
+        v := public.zella_review_post_begin('$GA3', '$(claim $GA3)', '$SIA_OLD');
         raise exception 'R=%', (v ->> 'reason') || ':' || (select status || ':' || (post_claimed_at is null) from public.reviews where id = '$GA3'); end \$\$" 2>&1 | sed -n 's/.*R=//p')" "stale_sign_in:approved:true"
-has "and a final check that names no sign-in is refused" "$(svc "select public.zella_review_post_begin('$GA3', now(), null)::text")" "BAD_REQUEST"
+has "and a final check that names no sign-in is refused" "$(svc "select public.zella_review_post_begin('$GA3', gen_random_uuid(), null)::text")" "BAD_REQUEST"
 check "the final check lets a claimed reply go to Google" "$(pb $GA2 '' " ->> 'go'")" "true"
 check "a reply past its final check is never given back" "$(rel $GA2)" "sent"
 # a result is recorded only for the claim that passed the final check (CodeAnt P2 on #267): the worker that lost its claim
 # can't mark the newer worker's reply posted or failed
 check "a result for an earlier claim changes nothing" "$(svc "select public.zella_review_post_result_for('$GA2', '$OLD', 200)")" "not_claimed"
-check "the reply is still the newer worker's" "$(q "select status || ':' || (post_claimed_at > '$OLD'::timestamptz) from public.reviews where id = '$GA2'")" "posting:true"
-has "never for signed-in people" "$(as $OA "select public.zella_review_post_result_for('$GA2', now(), 200)")" "permission denied"
+check "the reply is still the newer worker's" "$(q "select status || ':' || (post_claim_hash = encode(sha256(convert_to('$R2', 'UTF8')), 'hex')) from public.reviews where id = '$GA2'")" "posting:true"
+has "never for signed-in people" "$(as $OA "select public.zella_review_post_result_for('$GA2', gen_random_uuid(), 200)")" "permission denied"
 # a reply past its final check whose result never came back may be on Google: it is never claimed again (no second public
 # reply), and after 15 minutes it is failed for the owner to check on Google (tried in a transaction that is undone)
 check "a reply past its final check with no result is never claimed again; after 15 minutes it is failed, and a late result changes nothing" \
-  "$(q "do \$\$ declare c jsonb; v text; k timestamptz; begin
-        update public.reviews set post_claimed_at = post_claimed_at - interval '16 minutes', post_sending_at = post_sending_at - interval '16 minutes' where id = '$GA2'
-          returning post_claimed_at into k;
+  "$(q "do \$\$ declare c jsonb; v text; k uuid := '$R2'; begin
+        update public.reviews set post_claimed_at = post_claimed_at - interval '16 minutes', post_sending_at = post_sending_at - interval '16 minutes' where id = '$GA2';
         perform set_config('request.jwt.claims', '{\"role\":\"service_role\"}', true);
         c := public.zella_review_claim_posts(10);
         v := public.zella_review_post_result_for('$GA2', k, 200);
@@ -456,19 +468,34 @@ check "the link that stands is the one the reply came from" "$(q "select locatio
 check "the team's unlink takes the connection row too" \
   "$(q "select (strpos(d, 'from public.google_profile_connections') between 1 and strpos(d, 'update public.review_sources'))::text
         from pg_get_functiondef('public.zella_admin_google_profile_unlink(uuid,text)'::regprocedure) d")" "true"
-has "never for signed-in people" "$(as $OA "select public.zella_review_post_begin('$GA2', now(), gen_random_uuid())::text")" "permission denied"
-check "a review that is not claimed never goes" "$(svc "select public.zella_review_post_begin('$GA4', now(), gen_random_uuid())::text")" '{"go": false, "reason": "not_claimed"}'
+has "never for signed-in people" "$(as $OA "select public.zella_review_post_begin('$GA2', gen_random_uuid(), gen_random_uuid())::text")" "permission denied"
+check "a review that is not claimed never goes" "$(svc "select public.zella_review_post_begin('$GA4', gen_random_uuid(), gen_random_uuid())::text")" '{"go": false, "reason": "not_claimed"}'
 check "the final check takes the connection row before the review, as disconnect does, so the two never deadlock" \
   "$(q "select (strpos(d, 'from public.google_profile_connections') between 1 and strpos(d, 'from public.reviews r where r.id = p_review_id for update'))::text
-        from pg_get_functiondef('public.zella_review_post_begin(uuid,timestamptz,uuid)'::regprocedure) d")" "true"
+        from pg_get_functiondef('public.zella_review_post_begin(uuid,uuid,uuid)'::regprocedure) d")" "true"
 svc "select public.zella_review_post_result('$GA2', 200)" > /dev/null; svc "select public.zella_review_post_result('$GA3', 200)" > /dev/null
 # two more approved replies for the disconnect below: one past the final check, one not yet
 q "insert into public.reviews (business_id, provider, external_id, rating, body, status, reply, decided_at, google_location_id) values
    ('$A', 'google', 'ga5', 5, 'Lovely', 'approved', 'Thanks again', now(), '500'), ('$A', 'google', 'ga6', 4, 'Nice', 'approved', 'Thank you kindly', now(), '500')" > /dev/null
 GA5=$(q "select id from public.reviews where external_id = 'ga5'"); GA6=$(q "select id from public.reviews where external_id = 'ga6'")
 ATT6=$(q "select post_attempts from public.reviews where id = '$GA6'")   # before the claim
-check "the worker claims both" "$(svc "select string_agg(e ->> 'external_id', ',' order by e ->> 'external_id') from jsonb_array_elements(public.zella_review_claim_posts(10)) e")" "ga5,ga6"
+check "the worker claims both" "$(cp)" "ga5,ga6"
 C6=$(claim $GA6)
+# a post claim names one reply of one business (tenant review of #267, TEN-13): B's reply claimed in the same batch as
+# A's never gets its token, final check or result with A's claim (tried in a transaction that is undone)
+check "business B's token, final check and result are refused for A's post claim when both are claimed in one batch" \
+  "$(q "do \$\$ declare c jsonb; ta uuid; tb uuid; rb uuid; v1 text; v2 text; v3 text; begin
+        perform set_config('request.jwt.claims', '{\"role\":\"service_role\"}', true);
+        insert into public.reviews (business_id, provider, external_id, rating, body, status, reply, decided_at, google_location_id) values
+          ('$A', 'google', 'ga9', 5, 'Great', 'approved', 'Thanks', now(), '500'), ('$B', 'google', 'gb9', 5, 'Great', 'approved', 'Thanks', now(), '600');
+        c := public.zella_review_claim_posts(10);
+        select (e ->> 'claim')::uuid into ta from jsonb_array_elements(c) e where e ->> 'external_id' = 'ga9';
+        select (e ->> 'claim')::uuid, (e ->> 'review_id')::uuid into tb, rb from jsonb_array_elements(c) e where e ->> 'external_id' = 'gb9';
+        begin v1 := public.zella_google_profile_credentials('$B', ta)::text; exception when others then v1 := sqlerrm; end;
+        v2 := public.zella_review_post_begin(rb, ta, (select sign_in_id from public.google_profile_connections where business_id = '$B')) ->> 'reason';
+        v3 := public.zella_review_post_result_for(rb, ta, 200);
+        raise exception 'R=%', v1 || ':' || v2 || ':' || v3 || ':' || (public.zella_google_profile_credentials('$B', tb) ->> 'refresh_token');
+        end \$\$" 2>&1 | sed -n 's/.*R=//p')" "NOT_ALLOWED:not_claimed:not_claimed:test-refresh-token-b1"
 check "a post claim gets the token for its own reply" "$(svc "select public.zella_google_profile_credentials('$A', '$C6') ->> 'refresh_token'")" "test-refresh-token-a2"
 check "one passes the final check before the owner disconnects" "$(pb $GA5 '' " ->> 'go'")" "true"
 # a refused token for another reply of the business (CodeAnt on #270) never voids a reply already past the final check:
@@ -621,16 +648,16 @@ A_SIG="public.zella_review_claim_fetch(integer)"; FMD5() { q "select md5(pg_get_
 ARC=$(q "select definition_md5 from public.zella_function_archive where migration = 'zella_google_profile_sign_in' and signature = '$A_SIG'")
 q "update public.zella_function_archive set definition = definition || ' ' where migration = 'zella_google_profile_sign_in' and signature = '$A_SIG'" > /dev/null
 out=$(rollback $DB); has "a changed archive text is refused" "$out" "ROLLBACK_DRIFT"
-check "and nothing changes" "$(FMD5)" "57ed826173edc95321207f0e865cf294"
+check "and nothing changes" "$(FMD5)" "8f6a8af9ce56a44be6444aee1a227a5b"
 q "update public.zella_function_archive set definition = left(definition, length(definition) - 1) where migration = 'zella_google_profile_sign_in' and signature = '$A_SIG'" > /dev/null
 q "update public.zella_function_archive set definition = definition || ' ', definition_md5 = md5(definition || ' ') where migration = 'zella_google_profile_sign_in' and signature = '$A_SIG'" > /dev/null
 out=$(rollback $DB); has "an archive row of an original this version was not made from is refused" "$out" "ROLLBACK_DRIFT"
-check "and nothing changes" "$(FMD5)" "57ed826173edc95321207f0e865cf294"
+check "and nothing changes" "$(FMD5)" "8f6a8af9ce56a44be6444aee1a227a5b"
 q "update public.zella_function_archive set definition = left(definition, length(definition) - 1), definition_md5 = '$ARC' where migration = 'zella_google_profile_sign_in' and signature = '$A_SIG'" > /dev/null
 q "alter table public.zella_function_archive rename to zella_function_archive_held" > /dev/null
 q "create table public.zella_function_archive as select * from public.zella_function_archive_held where signature <> '$A_SIG'" > /dev/null
 out=$(rollback $DB); has "a missing archived original is refused" "$out" "ROLLBACK_ARCHIVE_MISSING"
-check "and nothing changes" "$(FMD5)" "57ed826173edc95321207f0e865cf294"
+check "and nothing changes" "$(FMD5)" "8f6a8af9ce56a44be6444aee1a227a5b"
 q "drop table public.zella_function_archive" > /dev/null; q "alter table public.zella_function_archive_held rename to zella_function_archive" > /dev/null
 check "the archive is whole again" "$(q "select count(*) || ':' || bool_and(md5(definition) = definition_md5) from public.zella_function_archive where migration = 'zella_google_profile_sign_in'")" "10:true"
 out=$(rollback $DB) && ok "rolls back" || bad "rollback: $out"
