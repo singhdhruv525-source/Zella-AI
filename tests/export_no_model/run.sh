@@ -6,8 +6,10 @@
 # diagnostics in assistant_deliveries.problems and agent_config_versions.sync_error); applies, and applies again; after,
 # no exported table carries it; secret columns and recording links stay out; every other table's rows are exactly what they were before (same columns, same values),
 # and the three tables lose only those columns; another business's export is unaffected and never mixes in; a column a
-# future table adds with an AI model or provider name (llm_provider) is withheld by the same rule; every column of an
-# exported table whose name mentions model or llm is withheld; only the server may call the new function; the file
+# future table adds with an AI model or provider name (llm_provider) is withheld by the same rule, while a business's
+# own column such as car_model stays; a tripwire over today's exported tables: any of their columns whose name mentions
+# model or llm must be withheld by the exact patterns of zella_export_platform_only (today none is a business's own, so
+# a new one fails this check until someone decides); only the server may call the new function; the file
 # refuses another isolation level, a running export (EXPORT_RUNNING), a ready export the old exporter made that can
 # still be downloaded (EXPORT_READY) and a changed exporter; the rollback refuses a running export and a missing
 # exporter, keeping the archived original; the rollback runs twice, restores the exporter exactly (and the model comes
@@ -275,11 +277,14 @@ export_run future "$B" > /dev/null
 [ "$(q "select count(*) from znm_test.out where run = 'future' and tbl = 'znm_future_notes' and r ->> 'note' = 'Future note' and r ->> 'car_model' = 'Test Coupe' and not (r ?| array['llm_provider', 'ai_model', 'voice_model', 'stt_model', 'tts_model'])")" = "1" ] && [ "$(has_model future)" = "0" ] \
   && ok "a future table's llm_provider, ai_model, voice_model, stt_model and tts_model columns are withheld; car_model stays" || bad "future table: $(q "select r::text from znm_test.out where run = 'future' and tbl = 'znm_future_notes'")"
 q "drop table public.znm_future_notes" > /dev/null
-# guard for later changes: every column of an exported table whose name mentions model or llm is withheld (none allowed)
+# tripwire for later changes, over today's exported tables only (zella_export_tables()): each column whose name mentions
+# model or llm must be one zella_export_platform_only withholds by its exact patterns. A business's own column such as
+# car_model is kept by those patterns (the future table case above), so one added to an exported table fails this check
+# until someone decides whether it is the business's own
 left=$(q "select string_agg(c.table_name || '.' || c.column_name, ', ') from information_schema.columns c
           where c.table_schema = 'public' and c.table_name = any (public.zella_export_tables()) and c.column_name ~* '(model|llm)'
             and not (c.column_name = any (public.zella_export_platform_only(c.table_name)))" 2>&1 || echo "QUERY_FAILED")
-[ -z "$left" ] && ok "every exported column named for a model or llm is withheld" || bad "not withheld: $left"
+[ -z "$left" ] && ok "tripwire: no column of today's exported tables that mentions model or llm escapes zella_export_platform_only" || bad "not withheld: $left"
 g=$(q "select (has_function_privilege('authenticated', 'public.zella_export_platform_only(text)', 'execute') or has_function_privilege('anon', 'public.zella_export_platform_only(text)', 'execute') or has_function_privilege('public', 'public.zella_export_platform_only(text)', 'execute'))::text")
 [ "$g" = "false" ] && ok "only the server may call the new function" || bad "grants: $g"
 [ "$(q "select count(*) from public.zella_function_archive where migration = 'zella_export_no_model' and definition_md5 = '$ORIG_ROWS'")" = "1" ] && ok "the exporter's production version is archived" || bad "archive"

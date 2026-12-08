@@ -1905,7 +1905,8 @@ before or after `sql/zella_business_staff_notes.sql` (that file changes `zella_e
 `zella_export_rows`). **It must be applied before `sql/zella_erase_customer_export_copies.sql` (pull request #692, not
 merged yet)**, which changes `zella_export_rows` again: #692 accepts production's version or this file's, while this
 file accepts only production's and refuses #692's (`VERSION_MISMATCH`). For the same reason #692's rollback runs before
-this file's, which refuses #692's version (`ROLLBACK_DRIFT`). One approval (`NN-4`):
+this file's, which refuses #692's version (`ROLLBACK_DRIFT`). Two approvals (`NN-4`): one for the file (steps 1 and 2),
+and one for the `business-export` deploy (step 3):
 
 1. Before: no export is running or paused with copies (`select count(*) from public.business_export_jobs j where
    j.status = 'running' or (j.status = 'approved' and (j.progress <> '{}' or exists (select 1 from
