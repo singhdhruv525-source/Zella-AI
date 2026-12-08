@@ -118,25 +118,27 @@ hold() {   # $1 database, $2 statement taking the lock
     sleep 0.1
   done; return 1; }
 timed() { local t0; t0=$(date +%s%N); E=$(err "$1" "$2"); MS=$(( ($(date +%s%N) - t0) / 1000000 )); }
+# a check under the lock holder: the result of this run only. E and MS are cleared first, and when the holder never
+# took the lock nothing is timed and the check fails, never passing on an earlier run's values (as CodeAnt on #735)
+held() { E="not run"; MS=""; hold "$1" "$2" || { E="the holder never took platform_settings; not run"; return 1; }; timed "$1" "$3"; }
 L="${DB}_l"; fresh "$L" && {
   [ -z "$(err "$L" "$SL")" ] && LB=$(fpk "$L") && [ -z "$(err "$L" "$F")" ] || bad "lock case: base"
   LA=$(fp "$L")
-  hold "$L" "select count(*) from public.platform_settings" && timed "$L" "$F"
-  [ -z "$E" ] && [ "$MS" -lt 5000 ] && [ "$(fp "$L")" = "$LA" ] \
+  held "$L" "select count(*) from public.platform_settings" "$F" && [ -z "$E" ] && [ "$MS" -lt 5000 ] && [ "$(fp "$L")" = "$LA" ] \
     && ok "with a reader holding platform_settings, the file applies again in ${MS} ms without waiting for it" || bad "apply under a reader: [$E] ${MS} ms"
   wait
-  hold "$L" "update public.platform_settings set updated_at = updated_at where key = 'sms_live'" && timed "$L" "$F"
-  [ -n "$E" ] && [ "$MS" -lt 7000 ] && [ "$(fp "$L")" = "$LA" ] \
+  held "$L" "update public.platform_settings set updated_at = updated_at where key = 'sms_live'" "$F" && [ -n "$E" ] && [ "$MS" -lt 7000 ] && [ "$(fp "$L")" = "$LA" ] \
     && ok "with a writer holding platform_settings, the file stops in ${MS} ms (lock timeout), nothing changed" || bad "apply under a writer: [$E] ${MS} ms"
   wait
   # the rollback's drop trigger needs ACCESS EXCLUSIVE on platform_settings: behind an open reader it waits at most 300 ms
   # (backend review of #730), so a voice-path read that queues behind it is held under 800 ms (AI-12), not 5 s
-  hold "$L" "select count(*) from public.platform_settings" && {
+  E=""; MS=""; VR=""; VMS=""; H=0
+  hold "$L" "select count(*) from public.platform_settings" && { H=1
     RBO=$(mktemp); ( timed "$L" "$RB"; echo "$E|$MS" > "$RBO" ) &
     for _ in $(seq 1 50); do [ "$(q "$L" "select count(*) from pg_locks l where l.relation = 'public.platform_settings'::regclass and not l.granted")" -gt 0 ] && break; sleep 0.02; done
     t0=$(date +%s%N); VR=$("${P[@]}" -d "$L" -c "set statement_timeout = '2s'" -c "select count(*) from public.platform_settings where key = 'sms_live'" 2>&1 | tail -1); VMS=$(( ($(date +%s%N) - t0) / 1000000 ))
     wait $!; IFS='|' read -r E MS < "$RBO"; rm -f "$RBO"; }
-  [ -n "$E" ] && [ "$MS" -lt 1500 ] && [ "$VMS" -lt 800 ] && [[ "$VR" =~ ^[0-9]+$ ]] && [ "$(fp "$L")" = "$LA" ] \
+  [ $H = 1 ] && [ -n "$E" ] && [ "$MS" -lt 1500 ] && [ "$VMS" -lt 800 ] && [[ "$VR" =~ ^[0-9]+$ ]] && [ "$(fp "$L")" = "$LA" ] \
     && ok "with a reader holding platform_settings, the rollback stops in ${MS} ms (300 ms lock timeout), nothing changed, and a voice read queued behind it finished in ${VMS} ms" \
     || bad "rollback under a reader: [$E] ${MS} ms, voice read [$VR] ${VMS} ms"
   wait
