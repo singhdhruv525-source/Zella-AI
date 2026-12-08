@@ -149,8 +149,12 @@ export const PRICING_ERRORS: Record<string, [string, number]> = {
   CONFIRM_MISMATCH: ["Type the version exactly to confirm. Nothing was changed.", 400],
   REVIEW_STALE: ["The draft changed after this review. Review it again before publishing. Nothing was changed.", 409],
   PENDING_REQUEST_EXISTS: ["A Custom price is already waiting for approval. Confirm that the new one replaces it. Nothing was changed.", 409],
-  APPROVER_ONLY: ["Only a Zella Voice owner or an admin an owner chose can approve this. Nothing was changed.", 403],
+  APPROVER_ONLY: ["Only an approver (a Zella Voice owner or an admin the owners chose) can approve this. Nothing was changed.", 403],
   SECOND_PERSON_REQUIRED: ["You asked for this, so someone else must approve it. Nothing was changed.", 403],
+  // approving a Custom price (sql/zella_plan_step_guard.sql)
+  CUSTOM_REASON_REQUIRED: ["These terms are now below the Custom minimum, so approving them needs a written reason (at least 5 characters). Nothing was changed.", 409],
+  CHECKOUT_IN_PROGRESS: ["A Stripe payment for this business is still in progress, so its plan can't change yet. Try again once it finishes or expires. Nothing was changed.", 409],
+  STRIPE_PLAN_MANAGED: ["This business now pays through Stripe, so its plan changes only through Stripe. Nothing was changed.", 409],
   DAILY_LIMIT_REACHED: ["You've entered the most discounts allowed in a day without the owner. Ask a Zella Voice owner. Nothing was changed.", 429],
 };
 export const DISCOUNT_SHOW = ["all", "discounted", "pending_approval", "differs", "no_plan"] as const;
@@ -161,6 +165,8 @@ export const PREVIEW_TIERS = ["core", "nova", "apex", "custom"] as const;
 export const PREVIEW_INTERVALS = ["monthly", "yearly"] as const;
 export const PRICE_SCOPES = ["new_only", "move_all"] as const;
 export const DISCOUNT_NOTE_MAX = 500;
+// the below-minimum reason, written with the request or by the approver: 5 to 500 characters (sql/zella_plan_step_guard.sql)
+export const CUSTOM_REASON_MAX = 500;
 
 // ---- Add-ons (sql/zella_business_addons.sql, owner decision O7) ----
 // business_addons_quote is a read; setup_save_addons and business_addons_set write. All three run as the admin
@@ -251,9 +257,16 @@ export function platformHandlers(admin: SupabaseClient, fields: Json, kit: Platf
     return { preset, sharedWith, fallback: preset ? null : (presets ?? []).find((p) => p.key === "other") ?? null };
   };
 
-  const cleanTypes = (input: unknown) => {
+  // previous: the record types this save replaces (the industry's own set, or the general set it is copied from).
+  const cleanTypes = (input: unknown, previous: unknown) => {
     if (!Array.isArray(input)) throw new InputError("Record types are missing");
     if (input.length > 12) throw new InputError("An industry can have at most 12 record types");
+    // A private field stays private (PRV-3): matched by record type key and field key, whatever the editor sent.
+    // The database refuses anything else too (sql/zella_preset_field_privacy.sql).
+    const wasPrivate = new Set((Array.isArray(previous) ? previous : []).flatMap((rt) => {
+      const t = obj(rt);
+      return (Array.isArray(t.fields) ? t.fields : []).map(obj).filter((f) => f.sensitive === true).map((f) => `${t.key}.${f.key}`);
+    }));
     const seen = new Set<string>();
     return input.map((raw, n) => {
       const t = obj(raw);
@@ -288,6 +301,8 @@ export function platformHandlers(admin: SupabaseClient, fields: Json, kit: Platf
         }
         if (bool(f.required, false)) field.required = true;
         if (bool(f.unique, false)) field.unique = true;
+        if ("sensitive" in f && typeof f.sensitive !== "boolean") throw new InputError(`${plural} > ${label}: private must be true or false`);
+        if (f.sensitive === true || wasPrivate.has(`${key}.${fkey}`)) field.sensitive = true;
         return field;
       });
 
@@ -325,30 +340,64 @@ export function platformHandlers(admin: SupabaseClient, fields: Json, kit: Platf
     if (error) throw error;
     return {
       industryId: industry.id, presetKey: preset?.key ?? null, usesGeneral: !preset, sharedWith,
-      types: obj(source?.config).types ?? [], updatedAt: preset?.updated_at ?? null, businesses: count ?? 0,
+      types: obj(source?.config).types ?? [], updatedAt: preset?.updated_at ?? null,
+      // the general set's version while this industry uses it, so a save can tell that the set it copies changed
+      generalUpdatedAt: preset ? null : fallback?.updated_at ?? null, businesses: count ?? 0,
     };
   };
 
   const industryRecordsSave = async () => {
     const industry = await industryOf(requireId(fields.industryId, "industry"));
-    const types = cleanTypes(fields.types);
-    const { preset } = await presetFor(industry);
-    const now = new Date().toISOString();
+    const { preset, fallback } = await presetFor(industry);
+    const types = cleanTypes(fields.types, obj((preset ?? fallback)?.config).types);
+    // The database's refusal (a private field made ordinary), in words.
+    const refused = (error: { message?: string }) => /PRIVATE_FIELD_STAYS_PRIVATE/.test(error?.message ?? "")
+      ? new InputError("A private field must stay private. Reload the page and try again.", 409) : error;
+    const changedMeanwhile = () => new InputError("Someone changed these record types while you were saving. Reload the page and try again.", 409);
+    // The version the editor loaded (industry_records_get's updatedAt, null for the general set). When it is sent, a
+    // save from a page loaded before someone else's save is refused, even though this save reads the newer row.
+    const version = (name: string) => {
+      const loaded = fields[name];
+      if (loaded !== null && (typeof loaded !== "string" || loaded.length > 40 || Number.isNaN(Date.parse(loaded)))) throw new InputError(`${name} must be a time or null`);
+      return loaded;
+    };
+    if (fields.updatedAt !== undefined && version("updatedAt") !== (preset?.updated_at ?? null)) throw changedMeanwhile();
+    // An industry on the general set copies it: the general set's version the editor loaded (generalUpdatedAt) must
+    // still be the one read here, or the copy would carry types from before someone else's change (CodeAnt, PR #264).
+    if (fields.generalUpdatedAt !== undefined) {
+      const loaded = version("generalUpdatedAt");
+      if (!preset && loaded !== (fallback?.updated_at ?? null)) throw changedMeanwhile();
+    }
     if (preset) {
       const before = obj(preset.config).types ?? [];
-      const { error } = await admin.from("industry_crm_presets").update({ config: { ...obj(preset.config), types }, updated_at: now }).eq("key", preset.key);
-      if (error) throw error;
+      // Written only over the copy this save read (never over a change saved in between), with a newer time.
+      const now = new Date(Math.max(Date.now(), Date.parse(preset.updated_at) + 1)).toISOString();
+      const { data: written, error } = await admin.from("industry_crm_presets").update({ config: { ...obj(preset.config), types }, updated_at: now })
+        .eq("key", preset.key).eq("updated_at", preset.updated_at).select("key");
+      if (error) throw refused(error);
+      if (!written?.length) throw changedMeanwhile();
       return { industryId: industry.id, presetKey: preset.key, created: false, before: (before as Json[]).map((t) => t.key), after: types.map((t) => t.key) };
     }
     // This industry used the general set; it now gets its own, matched on its name like every other preset.
     const base = (industry.slug || normalise(industry.name)).replace(/-/g, "_").replace(/[^a-z0-9_]/g, "") || "industry";
-    const { data: taken, error: takenError } = await admin.from("industry_crm_presets").select("key").like("key", `${base}%`);
+    const name = normalise(industry.name);
+    const { data: taken, error: takenError } = await admin.from("industry_crm_presets").select("key, match").like("key", `${base}%`);
     if (takenError) throw takenError;
+    // Someone else gave this industry its own set since this save read the general one.
+    if ((taken ?? []).some((r) => (r.match ?? []).includes(name))) throw changedMeanwhile();
     const used = new Set((taken ?? []).map((r) => r.key));
     let key = base;
     for (let n = 2; used.has(key); n++) key = `${base}_${n}`;
-    const { error } = await admin.from("industry_crm_presets").insert({ key, match: [normalise(industry.name)], config: { types }, updated_at: now });
-    if (error) throw error;
+    // Checked and written in one step by the database: the general set's row is locked, its version compared with the
+    // one the editor loaded (or, from an older editor, the one this save read), and the copy written only if it is the
+    // same (CodeAnt, PR #264).
+    const general = fields.generalUpdatedAt !== undefined ? fields.generalUpdatedAt : (fallback?.updated_at ?? null);
+    const { data: copied, error } = await admin.rpc("zella_industry_preset_copy",
+      { p_key: key, p_match: [name], p_config: { types }, p_general_updated_at: general });
+    // another first save took the same key at the same moment: the same answer as any change saved in between
+    if ((error as { code?: string } | null)?.code === "23505") throw changedMeanwhile();
+    if (error) throw refused(error);
+    if (copied !== "ok") throw changedMeanwhile();
     return { industryId: industry.id, presetKey: key, created: true, before: [], after: types.map((t) => t.key) };
   };
 
@@ -672,7 +721,15 @@ export function platformHandlers(admin: SupabaseClient, fields: Json, kit: Platf
     if (!decision) throw new InputError("Choose approve or decline");
     const note = typeof fields.note === "string" ? fields.note.trim() : "";
     if (note.length > DISCOUNT_NOTE_MAX) throw new InputError(`Keep the note to ${DISCOUNT_NOTE_MAX} characters`);
-    return await pricingWrite("zella_admin_custom_plan_decide", { p_id: id, p_decision: decision, p_note: note || null });
+    // the approver's written reason (owner, 4 Dec 2026, option A): sent only when written, 500 characters at most;
+    // the database decides whether one is needed (CUSTOM_REASON_REQUIRED) and keeps it with who wrote it
+    if (fields.reason !== undefined && fields.reason !== null && typeof fields.reason !== "string") throw new InputError("The reason must be text");
+    const reason = typeof fields.reason === "string" ? fields.reason.trim() : "";
+    // counted in characters, as the database's length() counts them, never UTF-16 units (CodeAnt on #227)
+    if ([...reason].length > CUSTOM_REASON_MAX) throw new InputError(`Keep the reason to ${CUSTOM_REASON_MAX} characters`);
+    return await pricingWrite("zella_admin_custom_plan_decide", reason
+      ? { p_id: id, p_decision: decision, p_note: note || null, p_reason: reason }
+      : { p_id: id, p_decision: decision, p_note: note || null });
   };
   const approvalsPage = async () => await pricingCall("zella_admin_approvals_page", { p: pageAndSize(fields, PLANS_PAGE_SIZES) });
   const approverGrant = async () => {

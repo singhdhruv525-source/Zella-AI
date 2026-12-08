@@ -28,7 +28,7 @@
     {
       "parameters": {
         "method": "POST",
-        "url": "https://pffqxlumqhjdbzvvoszm.supabase.co/rest/v1/rpc/zella_claim_reminders",
+        "url": "https://pffqxlumqhjdbzvvoszm.supabase.co/rest/v1/rpc/zella_claim_reminders_enveloped",
         "authentication": "genericCredentialType",
         "genericAuthType": "httpCustomAuth",
         "sendBody": true,
@@ -56,7 +56,7 @@
     {
       "parameters": {
         "mode": "runOnceForEachItem",
-        "jsCode": "// Zella Voice - Email Sender: turn one claimed reminder into a \"prepare this email\" request.\n// Only email reminders are handled here. Anything else is skipped with a visible reason, never dropped silently.\nconst r = $json;\nconst skip = (reason) => ({ json: { reminder_id: r.reminder_id, finish: { rpc: 'zella_skip_reminder', body: { p_reminder_id: r.reminder_id, p_reason: reason } } } });\n\nconst templates = { reminder: 'appointment_reminder', confirmation_request: 'appointment_reminder', confirmation: 'appointment_confirmation' };\nconst key = templates[r.kind];\nif (r.channel !== 'email') return skip('channel_not_email:' + r.channel);\nif (!key) return skip('unknown_reminder_kind:' + r.kind);\n\nconst tz = (r.business && r.business.timezone) || 'America/New_York';\nconst start = new Date(r.appointment && r.appointment.start_time);\nif (isNaN(start.getTime())) return skip('invalid_appointment_time');\nconst date = start.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', timeZone: tz });\n// The business's zone is named when the customer's own zone is known and different (audit row 37, COM-3).\nconst zoned = !!(r.customer && r.customer.timezone) && r.customer.timezone !== tz;\nconst time = start.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', timeZone: tz, ...(zoned ? { timeZoneName: 'short' } : {}) });\nconst label = (r.appointment.title || 'appointment').toString().trim().slice(0, 80) || 'appointment';\n\nreturn {\n  json: {\n    reminder_id: r.reminder_id,\n    business_id: r.business.id,\n    customer_id: r.customer.id,\n    template_key: key,\n    prepare: {\n      p_business_id: r.business.id,\n      p_customer_id: r.customer.id,\n      p_template_key: key,\n      // action_buttons: the database adds Confirm, Reschedule and Cancel buttons on this message's own link\n      // (sql/zella_email_action_buttons.sql); without a link it adds none\n      p_vars: { appointment: label, date, time, reschedule_line: typeof r.reschedule_line === 'string' ? r.reschedule_line : '', action_buttons: 'true' },\n      p_purpose: 'transactional',\n    },\n    finish: null,\n  },\n};\n"
+        "jsCode": "// Zella Voice - Email Sender: turn one claimed reminder into a \"prepare this email\" request.\n// Only email reminders are handled here. Anything else is skipped with a visible reason, never dropped silently.\nconst r = $json;\n// The work envelope from zella_claim_reminders_enveloped (F-06, TEN-13): every finish carries the business and the\n// claim token, added by the Finish reminder node. No envelope: an empty one, so the database refuses the finish.\nconst env = r.envelope && typeof r.envelope === 'object' ? { p_business_id: r.envelope.business_id ?? null, p_claim_token: r.envelope.claim_token ?? null } : {};\nconst skip = (reason) => ({ json: { reminder_id: r.reminder_id, envelope: env, finish: { rpc: 'zella_skip_reminder', body: { p_reminder_id: r.reminder_id, p_reason: reason } } } });\n\nconst templates = { reminder: 'appointment_reminder', confirmation_request: 'appointment_reminder', confirmation: 'appointment_confirmation' };\nconst key = templates[r.kind];\nif (r.channel !== 'email') return skip('channel_not_email:' + r.channel);\nif (!key) return skip('unknown_reminder_kind:' + r.kind);\n\nconst tz = (r.business && r.business.timezone) || 'America/New_York';\nconst start = new Date(r.appointment && r.appointment.start_time);\nif (isNaN(start.getTime())) return skip('invalid_appointment_time');\nconst date = start.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', timeZone: tz });\n// The business's zone is named when the customer's own zone is known and different (audit row 37, COM-3).\nconst zoned = !!(r.customer && r.customer.timezone) && r.customer.timezone !== tz;\nconst time = start.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', timeZone: tz, ...(zoned ? { timeZoneName: 'short' } : {}) });\nconst label = (r.appointment.title || 'appointment').toString().trim().slice(0, 80) || 'appointment';\n\nreturn {\n  json: {\n    reminder_id: r.reminder_id,\n    envelope: env,\n    business_id: r.business.id,\n    customer_id: r.customer.id,\n    template_key: key,\n    prepare: {\n      p_business_id: r.business.id,\n      p_customer_id: r.customer.id,\n      p_template_key: key,\n      // action_buttons: the database adds Confirm, Reschedule and Cancel buttons on this message's own link\n      // (sql/zella_email_action_buttons.sql); without a link it adds none\n      p_vars: { appointment: label, date, time, reschedule_line: typeof r.reschedule_line === 'string' ? r.reschedule_line : '', action_buttons: 'true' },\n      p_purpose: 'transactional',\n    },\n    finish: null,\n  },\n};\n"
       },
       "id": "ae2f98a0-99fe-4855-8311-26233e9c1364",
       "name": "Plan",
@@ -138,7 +138,7 @@
     {
       "parameters": {
         "mode": "runOnceForEachItem",
-        "jsCode": "// Zella Voice - Email Sender: read the answer from \"prepare\" and decide what happens to this reminder.\n// Either it goes on to be logged (and maybe sent), or it is finished here: skipped with a reason, or failed.\nconst plan = $('Plan').item.json;\nconst status = Number($json.statusCode);\nconst b = $json.body && typeof $json.body === 'object' ? $json.body : {};\nconst finishSkip = (reason) => ({ json: { reminder_id: plan.reminder_id, finish: { rpc: 'zella_skip_reminder', body: { p_reminder_id: plan.reminder_id, p_reason: reason } } } });\nconst finishFail = (reason) => ({ json: { reminder_id: plan.reminder_id, finish: { rpc: 'zella_complete_reminder', body: { p_reminder_id: plan.reminder_id, p_ok: false, p_error: reason } } } });\n\nif (!(status >= 200 && status < 300)) return finishFail('The database call zella_prepare_email returned ' + status + '.');\nif (b.allowed !== true) return finishSkip(String(b.reason || 'not_allowed').slice(0, 60));\nif (b.live === true && !b.from) return finishFail('sender_address_not_set');\n// Pacing (owner, 27 Nov 2026): a connected mailbox sends at most 20 emails a minute. The database says when the next\n// one may go (pace_until); this reminder waits until then, its try given back (zella_business_email_paced). It is\n// never sent from the fallback because of pacing.\nif (typeof b.pace_until === 'string' && b.pace_until) {\n  return { json: { reminder_id: plan.reminder_id, finish: { rpc: 'zella_business_email_paced', body: { p_item: 'reminder', p_id: plan.reminder_id, p_until: b.pace_until.slice(0, 40) } } } };\n}\n// Who sends (sql/zella_business_email_send.sql): the business's verified domain or the fallback, both through Resend,\n// or its connected mailbox through Gmail or Microsoft Graph. Anything else is Resend.\nconst transport = b.transport === 'gmail' || b.transport === 'outlook' ? b.transport : 'resend';\nconst route = typeof b.sender_route === 'string' && /^[a-z_]{1,20}$/.test(b.sender_route) ? b.sender_route : 'fallback';\n\nreturn {\n  json: {\n    reminder_id: plan.reminder_id,\n    live: b.live === true,\n    transport,\n    from: b.from || null,\n    from_name: b.from_name || '',\n    reply_to: b.reply_to || null,\n    to: b.to,\n    subject: b.subject,\n    text: b.body_text,\n    html: b.body_html,\n    finish: null,\n    log: {\n      p_business_id: plan.business_id,\n      p_customer_id: plan.customer_id,\n      p_to: b.to,\n      p_from: b.from || '',\n      p_subject: b.subject,\n      p_body_text: b.body_text,\n      p_body_html: b.body_html,\n      p_dedupe_key: 'reminder:' + plan.reminder_id,\n      p_status: b.live === true ? 'queued' : 'dry_run',\n      p_meta: { reminder_id: plan.reminder_id, template_id: b.template_id, template_version: b.template_version, dry_run: b.live !== true, transport, sender_route: route },\n    },\n  },\n};\n"
+        "jsCode": "// Zella Voice - Email Sender: read the answer from \"prepare\" and decide what happens to this reminder.\n// Either it goes on to be logged (and maybe sent), or it is finished here: skipped with a reason, or failed.\nconst plan = $('Plan').item.json;\nconst status = Number($json.statusCode);\nconst b = $json.body && typeof $json.body === 'object' ? $json.body : {};\nconst finishSkip = (reason) => ({ json: { reminder_id: plan.reminder_id, finish: { rpc: 'zella_skip_reminder', body: { p_reminder_id: plan.reminder_id, p_reason: reason } } } });\nconst finishFail = (reason) => ({ json: { reminder_id: plan.reminder_id, finish: { rpc: 'zella_complete_reminder', body: { p_reminder_id: plan.reminder_id, p_ok: false, p_error: reason } } } });\n\nif (!(status >= 200 && status < 300)) return finishFail('The database call zella_prepare_email returned ' + status + '.');\nif (b.allowed !== true) return finishSkip(String(b.reason || 'not_allowed').slice(0, 60));\nif (b.live === true && !b.from) return finishFail('sender_address_not_set');\n// Pacing (owner, 27 Nov 2026): a connected mailbox sends at most 20 emails a minute. The database says when the next\n// one may go (pace_until); this reminder waits until then, its try given back (zella_business_email_paced). It is\n// never sent from the fallback because of pacing.\nif (typeof b.pace_until === 'string' && b.pace_until) {\n  return { json: { reminder_id: plan.reminder_id, finish: { rpc: 'zella_business_email_paced', body: { p_item: 'reminder', p_id: plan.reminder_id, p_until: b.pace_until.slice(0, 40) } } } };\n}\n// what is logged and sent (email-decide-result.js, shared with email-task-decide.js)\nconst ids = { reminder_id: plan.reminder_id };\nconst dedupeKey = 'reminder:' + plan.reminder_id;\nconst extra = {};\n// Who sends (sql/zella_business_email_send.sql): the business's verified domain or the fallback, both through Resend,\n// or its connected mailbox through Gmail or Microsoft Graph. Anything else is Resend.\nconst transport = b.transport === 'gmail' || b.transport === 'outlook' ? b.transport : 'resend';\nconst route = typeof b.sender_route === 'string' && /^[a-z_]{1,20}$/.test(b.sender_route) ? b.sender_route : 'fallback';\n\nreturn {\n  json: {\n    ...ids,\n    live: b.live === true,\n    transport,\n    from: b.from || null,\n    from_name: b.from_name || '',\n    reply_to: b.reply_to || null,\n    ...extra,\n    to: b.to,\n    subject: b.subject,\n    text: b.body_text,\n    html: b.body_html,\n    finish: null,\n    log: {\n      p_business_id: plan.business_id,\n      p_customer_id: plan.customer_id,\n      p_to: b.to,\n      p_from: b.from || '',\n      p_subject: b.subject,\n      p_body_text: b.body_text,\n      p_body_html: b.body_html,\n      p_dedupe_key: dedupeKey,\n      p_status: b.live === true ? 'queued' : 'dry_run',\n      p_meta: { ...ids, template_id: b.template_id, template_version: b.template_version, dry_run: b.live !== true, transport, sender_route: route },\n    },\n  },\n};\n"
       },
       "id": "a26b9b74-779f-41b0-8b15-7fe84ca0f28e",
       "name": "Decide",
@@ -295,7 +295,7 @@
     {
       "parameters": {
         "mode": "runOnceForEachItem",
-        "jsCode": "// Zella Voice - Email Sender: turn the provider's answer into the message update and the reminder result.\n// The provider's response text is never stored, only its status and a short error name. A mailbox that refused for its\n// daily limit or its sign in goes to zella_business_email_mailbox_refused: the reminder is due again at once, without\n// using up a try, and goes out through the fallback (sql/zella_business_email.sql).\n// Zella Voice - the business's own mailbox (Gmail, Outlook): what the provider's answer to one send means. Shared by the\n// Email Sender and Follow-up Emails (inlined into their After send steps). Only a status, a short name and our own id\n// are kept: never the provider's text. refused: \"quota\" (its daily sending limit: the rest of the business's day goes\n// through the fallback) or \"sign_in\" (the mailbox needs reconnecting); both go to zella_business_email_mailbox_refused.\nfunction mailboxResult(transport, status, body, fail, messageId) {\n  if (fail === 'sign_in') return { ok: false, refused: 'sign_in', external_id: null, error: 'The mailbox sign in no longer works; it needs reconnecting.' };\n  if (fail === 'not_connected') return { ok: false, refused: null, external_id: null, error: 'The mailbox is not connected any more; trying again.' };\n  if (fail) return { ok: false, refused: null, external_id: null, error: 'No answer from the mailbox sign in; trying again later.' };\n  const b = body && typeof body === 'object' ? body : {};\n  const err = b.error && typeof b.error === 'object' ? b.error : {};\n  const name = (s) => (typeof s === 'string' && /^[A-Za-z_]{1,60}$/.test(s) ? ' (' + s + ')' : '');\n  if (transport === 'gmail') {\n    if (status >= 200 && status < 300 && typeof b.id === 'string' && /^[A-Za-z0-9_-]{1,100}$/.test(b.id)) return { ok: true, refused: null, external_id: 'gmail:' + b.id, error: null };\n    const reasons = Array.isArray(err.errors) ? err.errors.map((e) => (e && typeof e.reason === 'string' ? e.reason : '')) : [];\n    if (status === 429 || err.status === 'RESOURCE_EXHAUSTED' || reasons.some((r) => ['dailyLimitExceeded', 'userRateLimitExceeded', 'rateLimitExceeded', 'quotaExceeded', 'limitExceeded'].includes(r))) {\n      return { ok: false, refused: 'quota', external_id: null, error: 'Gmail refused: its daily sending limit.' };\n    }\n    if (status === 401 || reasons.includes('authError') || reasons.includes('insufficientPermissions')) return { ok: false, refused: 'sign_in', external_id: null, error: 'Gmail refused the sign in; it needs reconnecting.' };\n    return { ok: false, refused: null, external_id: null, error: isNaN(status) ? 'No answer from Gmail (timed out); trying again later.' : 'Gmail returned ' + status + name(reasons[0]) + '.' };\n  }\n  // Microsoft Graph sendMail answers 202 Accepted with no body and no id: our own message id stands in for it\n  if (status >= 200 && status < 300) return { ok: true, refused: null, external_id: 'graph:' + String(messageId || '').replace(/[^0-9a-f-]/gi, '').slice(0, 40), error: null };\n  const code = typeof err.code === 'string' ? err.code : '';\n  if (status === 429 || ['ErrorExceededMessageLimit', 'ErrorQuotaExceeded', 'ErrorSubmissionQuotaExceeded'].includes(code)) {\n    return { ok: false, refused: 'quota', external_id: null, error: 'Outlook refused: its daily sending limit.' };\n  }\n  if (status === 401 || ['InvalidAuthenticationToken', 'ErrorAccessDenied', 'Authorization_RequestDenied'].includes(code)) return { ok: false, refused: 'sign_in', external_id: null, error: 'Outlook refused the sign in; it needs reconnecting.' };\n  return { ok: false, refused: null, external_id: null, error: isNaN(status) ? 'No answer from Outlook (timed out); trying again later.' : 'Outlook returned ' + status + name(code) + '.' };\n}\n\nconst prev = $('After log').item.json;\nconst status = Number($json.statusCode);\nconst b = $json.body && typeof $json.body === 'object' ? $json.body : {};\nlet ok, externalId, error, refused = null;\nif (prev.transport === 'gmail' || prev.transport === 'outlook') {\n  const r = mailboxResult(prev.transport, status, $json.body, $json.mailbox_fail, prev.message_id);\n  ok = r.ok; externalId = r.external_id; error = r.error; refused = r.refused;\n} else {\n  externalId = b.id ? String(b.id) : null;\n  ok = status >= 200 && status < 300 && !!externalId;\n  const name = typeof b.name === 'string' && /^[a-z_]{1,40}$/.test(b.name) ? ' (' + b.name + ')' : '';\n  error = ok ? null : 'The email provider returned ' + status + name + '.';\n}\n\nreturn {\n  json: {\n    reminder_id: prev.reminder_id,\n    update: { p_id: prev.message_id, p_status: ok ? 'sent' : 'failed', p_external_id: externalId, p_error: error },\n    finish: refused ? { rpc: 'zella_business_email_mailbox_refused', body: { p_message_id: prev.message_id, p_reason: refused } }\n      : { rpc: 'zella_complete_reminder', body: ok ? { p_reminder_id: prev.reminder_id, p_ok: true } : { p_reminder_id: prev.reminder_id, p_ok: false, p_error: error } },\n  },\n};\n"
+        "jsCode": "// Zella Voice - Email Sender: turn the provider's answer into the message update and the reminder result.\n// The provider's response text is never stored, only its status and a short error name. A mailbox that refused for its\n// daily limit or its sign in goes to zella_business_email_mailbox_refused: the reminder is due again at once, without\n// using up a try, and goes out through the fallback (sql/zella_business_email.sql).\n// A rate limit (429) or no answer is named as such, as follow-up emails do; after a 429 the reminder waits 30 minutes\n// (D-129, sql/zella_reminder_retry_wait.sql), after anything else the database's usual 10 minutes.\n// Zella Voice - the business's own mailbox (Gmail, Outlook): what the provider's answer to one send means. Shared by the\n// Email Sender and Follow-up Emails (inlined into their After send steps). Only a status, a short name and our own id\n// are kept: never the provider's text. refused: \"quota\" (its daily sending limit: the rest of the business's day goes\n// through the fallback) or \"sign_in\" (the mailbox needs reconnecting); both go to zella_business_email_mailbox_refused.\nfunction mailboxResult(transport, status, body, fail, messageId) {\n  if (fail === 'sign_in') return { ok: false, refused: 'sign_in', external_id: null, error: 'The mailbox sign in no longer works; it needs reconnecting.' };\n  if (fail === 'not_connected') return { ok: false, refused: null, external_id: null, error: 'The mailbox is not connected any more; trying again.' };\n  if (fail) return { ok: false, refused: null, external_id: null, error: 'No answer from the mailbox sign in; trying again later.' };\n  const b = body && typeof body === 'object' ? body : {};\n  const err = b.error && typeof b.error === 'object' ? b.error : {};\n  const name = (s) => (typeof s === 'string' && /^[A-Za-z_]{1,60}$/.test(s) ? ' (' + s + ')' : '');\n  if (transport === 'gmail') {\n    if (status >= 200 && status < 300 && typeof b.id === 'string' && /^[A-Za-z0-9_-]{1,100}$/.test(b.id)) return { ok: true, refused: null, external_id: 'gmail:' + b.id, error: null };\n    const reasons = Array.isArray(err.errors) ? err.errors.map((e) => (e && typeof e.reason === 'string' ? e.reason : '')) : [];\n    if (status === 429 || err.status === 'RESOURCE_EXHAUSTED' || reasons.some((r) => ['dailyLimitExceeded', 'userRateLimitExceeded', 'rateLimitExceeded', 'quotaExceeded', 'limitExceeded'].includes(r))) {\n      return { ok: false, refused: 'quota', external_id: null, error: 'Gmail refused: its daily sending limit.' };\n    }\n    if (status === 401 || reasons.includes('authError') || reasons.includes('insufficientPermissions')) return { ok: false, refused: 'sign_in', external_id: null, error: 'Gmail refused the sign in; it needs reconnecting.' };\n    return { ok: false, refused: null, external_id: null, error: isNaN(status) ? 'No answer from Gmail (timed out); trying again later.' : 'Gmail returned ' + status + name(reasons[0]) + '.' };\n  }\n  // Microsoft Graph sendMail answers 202 Accepted with no body and no id: our own message id stands in for it\n  if (status >= 200 && status < 300) return { ok: true, refused: null, external_id: 'graph:' + String(messageId || '').replace(/[^0-9a-f-]/gi, '').slice(0, 40), error: null };\n  const code = typeof err.code === 'string' ? err.code : '';\n  if (status === 429 || ['ErrorExceededMessageLimit', 'ErrorQuotaExceeded', 'ErrorSubmissionQuotaExceeded'].includes(code)) {\n    return { ok: false, refused: 'quota', external_id: null, error: 'Outlook refused: its daily sending limit.' };\n  }\n  if (status === 401 || ['InvalidAuthenticationToken', 'ErrorAccessDenied', 'Authorization_RequestDenied'].includes(code)) return { ok: false, refused: 'sign_in', external_id: null, error: 'Outlook refused the sign in; it needs reconnecting.' };\n  return { ok: false, refused: null, external_id: null, error: isNaN(status) ? 'No answer from Outlook (timed out); trying again later.' : 'Outlook returned ' + status + name(code) + '.' };\n}\n\nconst prev = $('After log').item.json;\nconst status = Number($json.statusCode);\nconst b = $json.body && typeof $json.body === 'object' ? $json.body : {};\nlet ok, externalId, error, refused = null;\nif (prev.transport === 'gmail' || prev.transport === 'outlook') {\n  const r = mailboxResult(prev.transport, status, $json.body, $json.mailbox_fail, prev.message_id);\n  ok = r.ok; externalId = r.external_id; error = r.error; refused = r.refused;\n} else {\n  externalId = b.id ? String(b.id) : null;\n  ok = status >= 200 && status < 300 && !!externalId;\n  const name = typeof b.name === 'string' && /^[a-z_]{1,40}$/.test(b.name) ? ' (' + b.name + ')' : '';\n  error = ok ? null : status === 429 ? 'Rate limited (429); trying again later.' : isNaN(status) ? 'No answer from the provider (timed out); trying again later.' : 'The email provider returned ' + status + name + '.';\n}\n\nreturn {\n  json: {\n    reminder_id: prev.reminder_id,\n    update: { p_id: prev.message_id, p_status: ok ? 'sent' : 'failed', p_external_id: externalId, p_error: error },\n    finish: refused ? { rpc: 'zella_business_email_mailbox_refused', body: { p_message_id: prev.message_id, p_reason: refused } }\n      : { rpc: 'zella_complete_reminder', body: ok ? { p_reminder_id: prev.reminder_id, p_ok: true }\n        : { p_reminder_id: prev.reminder_id, p_ok: false, p_error: error, ...(status === 429 ? { p_retry_in_minutes: 30 } : {}) } },\n  },\n};\n"
       },
       "id": "b7016995-6b2a-4faf-8e0b-8124952d1931",
       "name": "After send",
@@ -363,7 +363,7 @@
         "genericAuthType": "httpCustomAuth",
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={{ JSON.stringify($json.finish.body) }}",
+        "jsonBody": "={{ JSON.stringify(Object.assign({}, $json.finish.body, [\"zella_complete_reminder\",\"zella_skip_reminder\"].includes($json.finish.rpc) ? $('Plan').item.json.envelope : {})) }}",
         "options": {
           "response": {
             "response": {
@@ -389,6 +389,85 @@
           "name": "Zella Supabase service role"
         }
       }
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "// Zella Voice - every queue that has moved to the work envelope (SMS Sender, Email Sender, Follow-up Texts): read every\n// finish answer once the finishes ran (OBS-1, AUT-4). CLAIM_LOST (a stale, replayed or replaced claim; the database\n// changed nothing) is counted and stops there: no retry, no alert per item. A refused finish (TENANT_MISMATCH above all)\n// never stops the run: with executionOrder v1 this box runs once per branch that reaches Finish, so a throw here would\n// stop the branches still to come and leave their items claimed. Instead it hands one urgent platform alert to the next\n// step (AUT-9, OBS-2). Only error codes are named, never details (SEC-14, PRV-7).\nconst items = $input.all();\nconst counts = {};\nconst refused = [];\nfor (const item of items) {\n  const status = Number(item.json.statusCode);\n  const b = item.json.body;\n  if (status >= 200 && status < 300) {\n    const k = b === 'CLAIM_LOST' ? 'claim_lost'\n      : (typeof b === 'string' && /^[a-z_]{1,30}$/.test(b) ? b\n      : (b && typeof b === 'object' && 'requeued' in b ? (b.ok === true ? 'paced' : 'not_paced') : 'unknown'));   // zella_business_email_paced\n    counts[k] = (counts[k] || 0) + 1;\n    continue;\n  }\n  const m = b && typeof b === 'object' && typeof b.message === 'string' ? b.message.match(/^([A-Z][A-Z_]{2,40})(:|$)/) : null;\n  refused.push(m ? m[1] : 'database error ' + (status || 'no answer'));\n}\nconst codes = [...new Set(refused)];\nconst wf = 'Zella Voice - Email Sender';\nconst alert = refused.length ? {\n  p_kind: 'workflow_failed',\n  p_title: 'Automation finish refused: ' + wf,\n  p_severity: 'urgent',\n  p_detail: 'The database refused ' + refused.length + ' of ' + items.length + ' finishes (' + codes.join(', ') + '). Nothing changed for those items. Check the work envelope.',\n  p_dedupe_key: wf + '|finish refused',\n  p_meta: { workflow: wf, refused: codes },\n} : null;\nreturn [{ json: { outcome: refused.length ? 'refused' : 'ok', finished: items.length, counts, refused: codes, alert } }];\n"
+      },
+      "id": "5c86c223-ab6b-4757-8297-f2748511f507",
+      "name": "Check finish",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3600,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "355bc7b0-dcb2-4005-801e-fc23c253d018",
+              "leftValue": "={{ !!$json.alert }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "3fb8f015-4454-4759-84e6-f805cd31db86",
+      "name": "Finish refused",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        3840,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://pffqxlumqhjdbzvvoszm.supabase.co/rest/v1/rpc/zella_platform_alert",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpCustomAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.alert) }}",
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "id": "f0b0e4fd-c393-4c09-813b-c54bb2e19c7c",
+      "name": "Raise refusal alert",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        4080,
+        100
+      ],
+      "credentials": {
+        "httpCustomAuth": {
+          "id": "",
+          "name": "Zella Supabase service role"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "onError": "continueRegularOutput"
     },
     {
       "parameters": {
@@ -911,6 +990,40 @@
             "index": 0
           }
         ]
+      ]
+    },
+    "Finish reminder": {
+      "main": [
+        [
+          {
+            "node": "Check finish",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check finish": {
+      "main": [
+        [
+          {
+            "node": "Finish refused",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Finish refused": {
+      "main": [
+        [
+          {
+            "node": "Raise refusal alert",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        []
       ]
     },
     "Is mailbox": {

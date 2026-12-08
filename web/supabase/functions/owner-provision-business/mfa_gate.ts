@@ -52,7 +52,11 @@ export const FRESH_CODE_ACTIONS = ["admin_invite", "admin_update", "admin_sessio
   // aiphone.ts: approving or completing a number move, approving a platform AI change
   "number_move_decide", "number_move_complete", "ai_rollout_approve",
   // providers.ts: approving or rejecting a second person's number order (sql/zella_number_order_approvers.sql)
-  "number_order_decide"];
+  "number_order_decide",
+  // safety.ts: approving a rollback that undoes a security rule (owner decision D-119, sql/zella_rollback_approvals.sql)
+  "rollback_approve",
+  // retention.ts: putting a stuck Vapi deletion back in the queue (owner decision D-118, sql/zella_legal_hold_deletions.sql)
+  "provider_deletion_retry"];
 export const FRESH_CODE_MESSAGE = "For this change, enter a new code from your authenticator app.";
 
 // When the caller last entered an authenticator code (seconds since 1970), or null.

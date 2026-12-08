@@ -1,4 +1,4 @@
-# Zella design system
+# Zella Voice design system
 
 Every page in the admin dashboard, the business CRM, Settings, sign-in and the public link pages uses it. There are
 three looks, chosen in Settings, Appearance (`appearance.js`), and all three re-point the same tokens:
@@ -256,6 +256,10 @@ the page's confirm dialog without acting on its own. Closing the dialog returns 
 
 - **No dashes or hyphens anywhere people read text**: screens, emails, texts, notifications and what the AI
   receptionist says. Not "—", not "–", not a hyphen between words.
+  - Exception (owner, 4 Dec 2026): these standard billing words keep their hyphen, and only these: "add-on" and
+    "add-ons" (also "Add-ons"), "one-time", "6-digit" (only in "6-digit code"), "5-day" (only in "5-day trial") and
+    "sign-in"; `check-dashes.mjs` allows those two only in those phrases. Every other hyphen in text
+    people read stays banned (so "8-digit" or "7-day" are written "8 digit", "7 day"), and long dashes are never allowed.
   - A pause in a sentence becomes a full stop or a comma: "Minutes used up. New calls go to your fallback number."
   - A range uses "to": "9:00 to 17:00", "1 Nov to 30 Nov", "1 to 25 of 80".
   - An empty value is never blank and never "—". It is one quiet word (`EmptyValue`), one word per kind of value:
@@ -265,7 +269,7 @@ the page's confirm dialog without acting on its own. Closing the dialog returns 
     the period in words: "AI calls, last 30 days".
   - Compound words are written as separate words, or as one word where that is the usual spelling: follow up,
     sign in, no show, check in, walk in, two step sign in, auto reload, pay as you go, read only; callback, checkup,
-    roundup, setup, Ecommerce.
+    roundup, setup, Ecommerce. The billing words in the exception above keep their hyphen.
   - Phone numbers use spaces: (555) 010 2040.
   - Code is not text: class names, routes, keys, stored values, file names, web addresses and locale tags keep theirs.
   - Wording pass (owner, 25 Nov 2026), both apps: labels are sentence case, never spaced capitals; "still working" is
@@ -276,9 +280,10 @@ the page's confirm dialog without acting on its own. Closing the dialog returns 
     "&". Admin screens never show file names or database talk: a missing setup note says what isn't switched on, with
     any file name in the note's hover tip.
 - `npm run lint` runs `web/scripts/check-dashes.mjs`, which fails on any dash or hyphen in the app's text
-  (`npm run check:writing` lists them): a hyphen after a letter or a number ("follow-up", "6-digit"), in JSX text
+  (`npm run check:writing` lists them): a hyphen after a letter or a number ("follow-up", "8-digit"), in JSX text
   between tags, next to an expression, or on lines of its own inside an element, and in label props given as an
-  expression (`title={...}`). Its tests are in `web/tests/checkDashes.test.mjs`.
+  expression (`title={...}`). The owner's billing words above pass, whole and in any case (`ALLOWED_HYPHENS` in the
+  script). Its tests are in `web/tests/checkDashes.test.mjs`.
 
 ## Writing guide (owner, 27 Nov 2026; notifications changed 28 Nov 2026)
 
@@ -335,7 +340,8 @@ the server's body with the facts, one action. Playful headlines are fine for lea
 celebrations; money, service, error, urgent and security kinds read plainly (`SERIOUS` in `web/src/zellaVoice.js`),
 and urgent notifications show the server's own title. The AI receptionist is "it", never "she".
 
-**Mechanics.** No dashes or hyphens in text ("follow up", "sign in", "six digit code", "5 minute mark", "1 hour
+**Mechanics.** No dashes or hyphens in text, except the owner's billing words listed above (add-on, one-time,
+6-digit, 5-day, sign-in) ("follow up", "sign in" as a verb, "6-digit code", "5 minute mark", "1 hour
 arrival window"). US spelling ("canceled", "inquiry", "color", "gray", "license", "favor", "takeout", "traveler").
 "Zella Voice" in full, always. Sentence case. A line joining facts uses commas, not middle dots ("Incoming call, Nov
 16, 2:49 PM"); a dot stays only between links in a footer. Write plurals out ("3 calls", not "call(s)") and "a
@@ -348,13 +354,15 @@ month", not "/ month". Places in the app read "Settings, Billing". Times use 12 
 | AI receptionist; "your AI receptionist"; the business's own name for it (for example Ava); "it" | assistant, voice assistant, phone assistant, voice agent, AI agent, AI Agents, the AI, AI (alone), she |
 | AI receptionists (admin page and menu) | AI Agents |
 | plan | membership; subscription outside billing records |
+| Paused for payment (a business whose service is stopped because its plan is unpaid; "Paused" in a status badge) | Suspended, Stopped, Locked, Read only, Past due outside billing records |
+| Viewer (the read-only business role) | Read only user, Guest, Observer |
 | Try again; Send again for a message | Retry, Retry sending |
 | canceled, cancellation | cancelled |
 | inquiry | enquiry |
 | on call schedule; weekly schedule | rota |
 | auto reload | auto-reload, autoreload |
-| follow up, no show, walk in, check in, sign in, opt out, two step sign in, pay as you go | follow-up, no-show, walk-in, check-in, sign-in, opt-out |
-| six digit code | 6-digit code |
+| follow up, no show, walk in, check in, sign in, opt out, two step sign in, pay as you go | follow-up, no-show, walk-in, check-in, opt-out (sign-in is allowed, owner, 4 Dec 2026) |
+| six digit code, or 6-digit code (owner, 4 Dec 2026) | any other number with a hyphen: 8-digit code |
 | Not available yet; Coming soon | isn't built, isn't wired, needs a database update |
 | and (in the CRM) | & (in the CRM) |
 
@@ -730,7 +738,7 @@ loaded last from `web/src/main.jsx`).
 - **Colour means something:** list and feed icons sit in a neutral 32px box (`--zella-subtle`, secondary text);
   only a missed call (danger) and a call handed to a person (warning) keep a colour. "To review" counts are plain
   danger text, not a bubble. The top guests mark uses the secondary text colour.
-- **Calls this week:** the Zella voice bars, solid. Past days are the text colour at 50%; the chosen day is the
+- **Calls this week:** the Zella Voice bars, solid. Past days are the text colour at 50%; the chosen day is the
   accent (`--zella-primary` in Glass and Classic, coral `#FF4F2E` in the Zella Voice theme). No gradient, no glow.
   Each bar's number is printed above it. Measured on the rendered page (25 Nov 2026), grey bar against the card and
   against its track: Zella Voice 3.9:1 and 3.5:1, Classic 3.5:1 and 3.0:1, Glass over the Lounge picture 5.3:1 and
