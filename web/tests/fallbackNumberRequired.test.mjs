@@ -1,9 +1,11 @@
 // D-131: the database refuses FALLBACK_NUMBER_REQUIRED when the owner is invited, a business goes live, or a live
-// business's fallback number is cleared. Admin screens say what happened, that nothing was saved, and what to do (UX-10).
+// business's fallback number is cleared. Admin screens say what happened and what to do (UX-10). Whether it was saved is
+// said once, by the dialog (failureNote), never by these words as well (CodeAnt nitpick on #681).
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import vm from "node:vm";
+import { failureNote } from "../src/copy/secondPerson.js";
 
 const source = readFileSync(new URL("../src/admin/adminOps.jsx", import.meta.url), "utf8");
 const start = source.indexOf("const ERRORS = {");
@@ -13,6 +15,17 @@ vm.runInContext(`${source.slice(start, end).replaceAll("export ", "")}; this.fri
 
 test("FALLBACK_NUMBER_REQUIRED reads as words, never the code", () => {
   const words = context.friendlyError({ message: "FALLBACK_NUMBER_REQUIRED" });
-  assert.equal(words, "This business needs a valid fallback number: the owner can't be invited and the business can't go live without one, and a live business's number can be replaced but not removed. Nothing was saved.");
+  assert.equal(words, "This business needs a valid fallback number: the owner can't be invited and the business can't go live without one, and a live business's number can be replaced but not removed.");
   assert.doesNotMatch(words, /FALLBACK_NUMBER_REQUIRED|[—–]/);
+});
+
+// CodeAnt nitpick on #681: the routing dialog (GuardConfirm) adds failureNote to these words. rpc() throws an Error with
+// no HTTP status, so the note is "We couldn't confirm whether it was saved", and the words must not also say "Nothing
+// was saved": the dialog would contradict itself.
+test("the routing dialog's message never both says nothing was saved and that it couldn't confirm it", () => {
+  const thrown = new Error(context.friendlyError({ message: "FALLBACK_NUMBER_REQUIRED" }));   // as rpc() throws it
+  const shown = `${context.friendlyError(thrown)} ${failureNote(thrown)}`;                    // as GuardConfirm shows it
+  assert.match(shown, /couldn't confirm whether it was saved/);
+  assert.doesNotMatch(shown, /Nothing was saved|Nothing was changed/);
+  assert.equal((shown.match(/saved/g) ?? []).length, 1);
 });

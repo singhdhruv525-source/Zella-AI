@@ -20,8 +20,9 @@
 --      number; and a live business's default receptionist's settings can't be moved to another receptionist (agent_id).
 -- All five refuse with FALLBACK_NUMBER_REQUIRED. Every check takes a per business transaction lock first, and a per
 -- number lock where a number is the input, so two writes that each pass alone (going live while the number is cleared
--- or registered as a Zella Voice number, a fallback set to a number being registered) can't both commit: the second
--- waits and checks what the first committed. A routing save that writes an empty fallback where none was saved is not a
+-- or registered as a Zella Voice number, a fallback set to a number being registered, settings moved onto a live
+-- default receptionist while their number is registered) can't both commit: the second waits and checks what the first
+-- committed. The order is always the business's lock, then the number's, then the number read again. A routing save that writes an empty fallback where none was saved is not a
 -- change. "Valid" is the call gate's rule (sql/zella_call_limits.sql): the receptionist's
 -- escalation_rules.fallback_number in E.164 (zella_strict_e164), never a Zella Voice number and never the business line
 -- that forwards to Zella Voice (the call would loop). Existing rows are never checked: a live business that has no
@@ -49,7 +50,7 @@ do $$
 declare f record;
   owned constant jsonb := '{
     "public.zella_fallback_number(uuid,text)": "f83ffe2c7e5cba586e15d5a4a50ee22f",
-    "public.zella_fallback_number_guard()": "8d87eb36676d95d4243be12f7e98d71f"
+    "public.zella_fallback_number_guard()": "30c37cf6a7a102b69ddc39d4006abe54"
   }';
 begin
   if to_regprocedure('public.zella_strict_e164(text)') is null or to_regprocedure('public.zella_business_for_number(text,text,uuid)') is null then
@@ -185,9 +186,14 @@ begin
     select ag.business_id, ag.is_default into v_business, v_default from public.ai_agents ag where ag.id = new.agent_id;
     if coalesce(v_default, false) then
       perform pg_advisory_xact_lock(hashtextextended('zella_fallback:' || v_business, 0));
-      if exists (select 1 from public.businesses b where b.id = v_business and b.onboarding_status = 'active')
-         and public.zella_fallback_number(v_business, coalesce(new.escalation_rules ->> 'fallback_number', '')) is null then
-        raise exception 'FALLBACK_NUMBER_REQUIRED' using detail = 'A live business''s default receptionist must have a valid fallback number.';
+      if exists (select 1 from public.businesses b where b.id = v_business and b.onboarding_status = 'active') then
+        -- the number's lock too, after the business's, then read again (CodeAnt on #681): a registration of that number
+        -- as an active Zella Voice number, which takes the same lock, is waited for and seen
+        v_new := public.zella_strict_e164(new.escalation_rules ->> 'fallback_number');
+        if v_new is not null then perform pg_advisory_xact_lock(hashtextextended('zella_fallback_number:' || v_new, 0)); end if;
+        if public.zella_fallback_number(v_business, coalesce(new.escalation_rules ->> 'fallback_number', '')) is null then
+          raise exception 'FALLBACK_NUMBER_REQUIRED' using detail = 'A live business''s default receptionist must have a valid fallback number.';
+        end if;
       end if;
     end if;
     select ag.business_id, ag.is_default into v_business, v_default from public.ai_agents ag where ag.id = old.agent_id;

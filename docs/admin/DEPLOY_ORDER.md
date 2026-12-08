@@ -274,7 +274,9 @@ select b.id, b.name from public.businesses b
    receptionist to one without a number, changing its forwarding line to its fallback number, and registering or
    switching on a Zella Voice number that is a live business's fallback number are refused with
    `FALLBACK_NUMBER_REQUIRED` for every writer (an owner invitation moved to another business is checked there, and
-   sending one waits for a registration of its number in progress). Verify: `select count(*) from pg_trigger where tgname =
+   sending one, or moving settings onto a live business's default receptionist, waits for a registration of its number in
+   progress). Verify: `select md5(pg_get_functiondef('public.zella_fallback_number_guard()'::regprocedure));` gives
+   `30c37cf6a7a102b69ddc39d4006abe54`, and `select count(*) from pg_trigger where tgname =
    'zella_fallback_number_guard';` gives 5.
 
 Rollback: `sql/rollback/zella_fallback_number_required_rollback.sql` (drops the five triggers and two functions; no row

@@ -913,7 +913,11 @@ most often needed:
   checked on write only, with a read only verify query in DEPLOY_ORDER listing live businesses missing one. Sending an
   owner invitation also takes its fallback number's lock and reads it again, so it never goes out on a number another
   session is registering as a Zella Voice number, and an owner invitation moved to another business is checked there
-  (8 Dec 2026, CodeAnt).
+  (8 Dec 2026, CodeAnt). Settings moved onto a live business's default receptionist take the number's lock too (after
+  the business's, then read the number again), so a registration of that number in progress is waited for and the move
+  is refused; the guard's md5 is now `30c37cf6a7a102b69ddc39d4006abe54`. The admin message for `FALLBACK_NUMBER_REQUIRED`
+  no longer says "Nothing was saved.": the routing dialog adds its own line about whether the change was saved, and the
+  two contradicted each other (8 Dec 2026, CodeAnt).
 - **D-128, phone messages from callers not recognized by caller ID (owner, 5 Dec 2026):** linked to an existing
   customer only with that customer's number and at least one more matching detail, checked by the database; the caller
   says them and the AI never reads details out or says which was wrong. Answers the same day: 1a recognized callers

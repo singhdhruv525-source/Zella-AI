@@ -30,8 +30,9 @@ const ERRORS = {
   FALLBACK_NUMBER_NOT_ALLOWED: "The fallback number must be a US number. International, Canadian, Caribbean and premium rate (900 or 976) numbers can't be used at launch. Nothing was saved.",
   INVALID_FALLBACK_NUMBER: "Enter a valid US phone number for the fallback number, like (212) 555-0123. Numbers outside the US can't be used at launch. Nothing was saved.",
   FALLBACK_NEEDS_NUMBER: "Add a fallback number before routing calls to it.",
-  // sql/zella_fallback_number_required.sql (D-131)
-  FALLBACK_NUMBER_REQUIRED: "This business needs a valid fallback number: the owner can't be invited and the business can't go live without one, and a live business's number can be replaced but not removed. Nothing was saved.",
+  // sql/zella_fallback_number_required.sql (D-131). No "Nothing was saved": the dialog that shows it says whether it was
+  // saved (failureNote), and saying both would contradict it (CodeAnt nitpick on #681)
+  FALLBACK_NUMBER_REQUIRED: "This business needs a valid fallback number: the owner can't be invited and the business can't go live without one, and a live business's number can be replaced but not removed.",
   BUSINESS_NOT_LIVE: "This business isn't live yet. Its automations start when it goes live.",
   BUSINESS_NOT_AVAILABLE: "This business is suspended or canceled.",
   BUSINESS_TEMPLATE: "Business templates are changed by that business, not here.",

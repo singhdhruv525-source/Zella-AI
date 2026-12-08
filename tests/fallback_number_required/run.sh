@@ -8,9 +8,14 @@
 # Zella Voice number or at its own forwarding line, also with the server key; its receptionist settings can't be deleted
 # while they hold the number; a live business that has no number today still saves its other settings (checked on write
 # only); a business in setup and a non-default receptionist are not checked; the DEPLOY_ORDER verify query lists live
-# businesses with no valid number; rollback, twice, applies again; drift refused both ways.
+# businesses with no valid number; rollback, twice, applies again; drift refused both ways; settings moved onto a live
+# default receptionist while another session registers their number as a Zella Voice number wait and are refused.
+# Cleanup drops a database only by the OID this run recorded, in one step (tests/fallback_number_required/
+# cleanup_test.sh): a database dropped and made again under the name meanwhile is never dropped; a drop that fails
+# fails the run.
 # Isolated server only (tests/lib/aiphone_fixtures.sh); never production (QA-1). Made up data only.
-REPO="$(cd "$(dirname "$0")/../.." && pwd)"; ZSFX="$$_$RANDOM"; DB=${DB:-zr12_fallback_$ZSFX}
+REPO="$(cd "$(dirname "$0")/../.." && pwd)"; ZSFX=${ZSFX:-$$_$RANDOM}; DB=${DB:-zr12_fallback_$ZSFX}
+[[ "$ZSFX" =~ ^[a-z0-9_]+$ ]] || { echo "REFUSED: ZSFX $ZSFX (lower case letters, digits and _ only)"; exit 1; }
 # Test databases (as tests/resend_lock_order/run.sh, #740): run-unique names by default, the database and the template
 # build_live keeps (never the shared zlive); a database that already exists is refused, never rebuilt; on exit this run
 # drops only what it made, each checked by its OID: the database, and the template only when this run made it (a
@@ -47,29 +52,55 @@ zlock() {   # $1 a database name: 0 when this run now holds it; 1 when another r
 claimed() { case $1 in 0) return 0;; 1) echo "REFUSED: another run is using the name $2 (set $3 to a new name)";; esac; exit 1; }
 zlock "$DB"; claimed $? "$DB" DB
 lookup "$DB" have; [ -z "$have" ] || { echo "REFUSED: database $DB already exists; this run uses only a database it makes (set DB to a new name)"; exit 1; }
-TPL_NEW=0
-lookup "$ZPG_TEMPLATE" have
-if [ -z "$have" ]; then
-  zlock "$ZPG_TEMPLATE"; claimed $? "$ZPG_TEMPLATE" ZPG_TEMPLATE
-  lookup "$ZPG_TEMPLATE" have; [ -z "$have" ] && TPL_NEW=1
-fi
-# the names this run holds: build_live (called by the fixtures) refuses a name another run has claimed, never these
-export ZELLA_NAME_CLAIMED="$DB$([ "$TPL_NEW" = 1 ] && echo " $ZPG_TEMPLATE")"
+# the template name is claimed whether or not it exists (as #257 and #278): a template another run has just made exists,
+# and that run drops it at its end, so seeing it is no reason to skip the claim. Only after the claim is "made by this
+# run" decided, by whether it exists now
+zlock "$ZPG_TEMPLATE"; claimed $? "$ZPG_TEMPLATE" ZPG_TEMPLATE
+TPL_NEW=0; lookup "$ZPG_TEMPLATE" have; [ -z "$have" ] && TPL_NEW=1
+# the names this run holds, the template always: build_live (called by the fixtures) refuses a name another run has
+# claimed, never these
+export ZELLA_NAME_CLAIMED="$DB $ZPG_TEMPLATE"
 OWN_OID=""; TPL_OID=""
-zdrop() {   # $1 a database this run made, $2 its OID as made ('' = not recorded: nothing is dropped)
-  local o; o=$(dboid "$1") || { echo "cleanup: $1 could not be checked; it is kept" >&2; return 0; }
+# $1 a database this run made, $2 its OID as made ('' = not recorded: nothing is dropped). The OID check and the drop are
+# one step (CodeAnt on #681: a database dropped and made again under the name between a separate check and the drop
+# would be dropped instead). In one transaction the database is renamed to a name only this run uses (with its OID in
+# it) and its OID checked; the rename holds the database's lock until commit, and another OID rolls the rename back, so
+# that database is kept. Only the renamed one is then dropped; its sessions are ended by OID first, and a template is
+# unmarked. A database of this run's left behind (no answer, or the drop failed) returns 1, and fails the run.
+zdrop() {
+  local o tmp="zdrop_${2}_$ZSFX" out try
+  o=$(dboid "$1") || { echo "FAIL cleanup: $1 could not be checked; drop it by this exact name if this run made it"; return 1; }
   [ -n "$o" ] || return 0
   [ -n "$2" ] || { echo "cleanup: $1 has no recorded OID from this run; it is kept" >&2; return 0; }
-  if [ "$o" = "$2" ]; then "${PQ[@]}" -c "drop database \"$1\" with (force)" > /dev/null || echo "cleanup: could not drop $1" >&2
-  else echo "cleanup: $1 is not the database this run made (OID $o, made $2); it is kept" >&2; fi
+  for try in 1 2 3 4 5; do
+    "${PQ[@]}" -c "select pg_terminate_backend(pid) from pg_stat_activity where datid = $2 and pid <> pg_backend_pid()" > /dev/null 2>&1
+    out=$("${PQ[@]}" -c "do \$z\$ begin
+        execute format('alter database %I rename to %I', '$1', '$tmp');
+        if (select oid from pg_database where datname = '$tmp') is distinct from $2 then raise exception 'ZDROP_NOT_OURS'; end if;
+        execute format('alter database %I is_template false', '$tmp');
+      end \$z\$" 2>&1) && break
+    [[ "$out" == *ZDROP_NOT_OURS* ]] && { echo "cleanup: $1 is not the database this run made (made $2); it is kept" >&2; return 0; }
+    [[ "$out" == *"does not exist"* ]] && [ -z "$(dboid "$1")" ] && return 0   # gone meanwhile
+    out="rename: $out"
+  done
+  [[ "$out" == rename:* ]] && { echo "FAIL cleanup: could not drop $1 (made by this run, OID $2): ${out#rename: }"; return 1; }
+  "${PQ[@]}" -c "drop database \"$tmp\" with (force)" > /dev/null 2>&1
+  [ "$("${PQ[@]}" -c "select count(*) from pg_database where oid = $2")" = 0 ] \
+    || { echo "FAIL cleanup: could not drop $1 (made by this run, OID $2, now named $tmp); drop it by that name"; return 1; }
 }
-cleanup() { zdrop "$DB" "$OWN_OID"; [ "$TPL_NEW" = 1 ] && zdrop "$ZPG_TEMPLATE" "$TPL_OID"
-  kill "$ZLK_PID" 2> /dev/null; rm -f "$ZLKERR"; return 0; }
+dropall() { local r=0
+  # a build that failed after making the database or the template exited before the fixtures' hook: the names are
+  # this run's (claimed, and absent when it started), so what is under them now is recorded (CodeAnt on #283)
+  [ -n "$OWN_OID" ] || [ "${BUILT:-0}" = 1 ] || zella_after_build
+  zdrop "$DB" "$OWN_OID" || r=1; OWN_OID=""
+  if [ "$TPL_NEW" = 1 ]; then zdrop "$ZPG_TEMPLATE" "$TPL_OID" || r=1; TPL_OID=""; fi; BUILT=1; return $r; }
+# on any exit: what is left is dropped, and a database of this run's left behind turns the exit status into a failure
+cleanup() { local rc=$?; dropall || rc=1; kill "$ZLK_PID" 2> /dev/null; rm -f "$ZLKERR"; exit $rc; }
 trap cleanup EXIT
 # called by the fixtures right after build_live made the database (and the template, when this run made it)
 # (a failed lookup records nothing, so nothing is dropped; the checks after the fixtures then fail the run)
 zella_after_build() { OWN_OID=$(dboid "$DB") || OWN_OID=""
-  if [ "$TPL_NEW" = 1 ]; then TPL_OID=$(dboid "$ZPG_TEMPLATE") || TPL_OID=""; fi; return 0; }
+  if [ "$TPL_NEW" = 1 ]; then TPL_OID=$(dboid "$ZPG_TEMPLATE") || TPL_OID=""; fi; BUILT=1; return 0; }
 . "$REPO/tests/lib/aiphone_fixtures.sh"
 [ -n "$OWN_OID" ] || { echo "FAIL the database's OID was not recorded; $DB is kept"; exit 1; }
 # a template this run made but couldn't record would be left behind by a passing run (CodeAnt nitpick on #740)
@@ -95,6 +126,12 @@ GX=$(agent "$A" false '{"fallback_number": "+15125550997"}' | head -1)
 q "update public.businesses set setup_data = jsonb_build_object('integrations', jsonb_build_object('phone', jsonb_build_object('forward_from', '+15125550101'))) where id in ('$A', '$S')" > /dev/null
 
 [ -n "$VERIFY" ] && [ "$(q "$VERIFY" | tr '\n' ' ')" = "$B|Birch Test Salon $C|Cedar Test Dental " ] && ok "the DEPLOY_ORDER verify query lists the live business with no valid number (read only)" || bad "verify: $(q "$VERIFY" | tr '\n' ' ')"
+# a live business whose default receptionist has no settings, and a spare receptionist whose settings hold a number
+# (as a business made before this file can be): the race below moves the spare's settings onto the default
+NM=$(q "insert into public.businesses (name, onboarding_status) values ('Move Race', 'active') returning id" | head -1)
+GM=$(q "insert into public.ai_agents (business_id, name, is_default, agent_type) values ('$NM', 'Receptionist', true, 'receptionist') returning id" | head -1)
+GMS=$(agent "$NM" false '{"fallback_number": "+15125550979"}' | head -1)
+[ -n "$NM" ] && [ -n "$GM" ] && [ -n "$GMS" ] || bad "fixture: the move race business"
 [ "$(invite "$S" owner0@aiphone.test owner)" = "" ] && [ "$(setfb "$GA" null)" = "" ] && ok "before: an owner invitation without a number and clearing a live number both pass (the gap)" || bad "before"
 setfb "$GA" '"+15125550999"' > /dev/null; q "delete from public.business_invitations where email = 'owner0@aiphone.test'" > /dev/null
 [[ "$("${P[@]}" -c "set default_transaction_isolation = 'repeatable read'" -f "$F" 2>&1)" == *ISOLATION_REQUIRED* ]] && [ "$(fns)" = 0 ] && ok "refuses repeatable read, changing nothing" || bad "isolation"
@@ -205,6 +242,35 @@ setfb "$GX" '"+15125550993"' > /dev/null
 [ "$(qe "begin; update public.ai_agents set is_default = false where id = '$GA'; update public.ai_agents set is_default = true where id = '$GX'; commit;")" = "" ] \
   && [ "$(q "select is_default from public.ai_agents where id = '$GX'")" = t ] && ok "switching the default to one with a valid number is allowed" || bad "switch ok"
 [ "$(qe "begin; update public.ai_agents set is_default = false where id = '$GX'; update public.ai_agents set is_default = true where id = '$GA'; commit;")" = "" ] && ok "and back" || bad "switch back"
+# settings moved onto a live business's default receptionist while another session registers their number as an active
+# Zella Voice number (CodeAnt on #681): the move takes the number's lock after the business's and reads the number
+# again, so it waits for the registration and is refused; the two can never both commit. Session A registers and stays
+# open; B moves; B is seen waiting on an advisory lock (pg_locks, this database, its run-unique application name, the
+# activity snapshot cleared before each look); then A commits. No sleeps.
+MA="zr12_movea_$ZSFX"; MB="zr12_moveb_$ZSFX"; MOUT=$(mktemp); MDIR=$(mktemp -d); mkfifo "$MDIR/in" "$MDIR/out"
+PGAPPNAME=$MA "${P[@]}" < "$MDIR/in" > "$MDIR/out" 2>&1 & MRA_PID=$!
+exec {MAW}> "$MDIR/in"; exec {MAR}< "$MDIR/out"
+mra() { local got=""; echo "$1" >&"$MAW"; echo "select 'mra_$2';" >&"$MAW"
+  while read -r -t 30 got <&"$MAR"; do [ "$got" = "mra_$2" ] && return 0; echo "$got" >> "$MOUT"; done; return 1; }
+mra "begin; insert into public.business_phone_numbers (business_id, e164, status) values ('$B', '+15125550979', 'active');" registered \
+  || bad "session A could not register the number: $(cat "$MOUT")"
+PGAPPNAME=$MB "${P[@]}" -c "update public.ai_agent_configs set agent_id = '$GM' where agent_id = '$GMS'" > "$MOUT.b" 2>&1 & mbp=$!
+waited=0; n=0
+while kill -0 "$mbp" 2> /dev/null && [ $n -lt 3000 ]; do
+  n=$((n + 1))
+  [ "$("${P[@]}" -c "select pg_stat_clear_snapshot()" -c "select count(*) from pg_locks l join pg_stat_activity a on a.pid = l.pid where a.datname = current_database() and a.application_name = '$MB' and l.locktype = 'advisory' and not l.granted" | tail -1)" = 1 ] && { waited=1; break; }
+done
+mra "commit;" committed || bad "session A could not commit"
+wait "$mbp"
+[ $waited = 1 ] && ok "the move onto the live default waits on the number's lock while the registration is open" || bad "the move never waited on the number's lock: $(sed -nE 's/^.*ERROR: +([A-Z_]+).*/\1/p' "$MOUT.b" | head -1)"
+[ "$(sed -nE 's/^.*ERROR: +([A-Z_]+).*/\1/p' "$MOUT.b" | head -1)" = FALLBACK_NUMBER_REQUIRED ] \
+  && [ "$(q "select count(*) from public.ai_agent_configs where agent_id = '$GMS'")" = 1 ] && [ "$(q "select count(*) from public.ai_agent_configs where agent_id = '$GM'")" = 0 ] \
+  && [ "$(q "select count(*) from public.business_phone_numbers where e164 = '+15125550979' and status = 'active'")" = 1 ] \
+  && ok "then it reads the number again and is refused: the registration stands, the settings stay where they were" \
+  || bad "move race: $(head -2 "$MOUT.b"); on the default: $(q "select count(*) from public.ai_agent_configs where agent_id = '$GM'")"
+exec {MAW}>&-; wait "$MRA_PID" 2> /dev/null; exec {MAR}<&-; rm -rf "$MOUT" "$MOUT.b" "$MDIR"
+q "delete from public.business_phone_numbers where e164 = '+15125550979'" > /dev/null
+q "update public.businesses set onboarding_status = 'started' where id = '$NM'" > /dev/null   # out of the verify query below
 # switching the default to a receptionist whose number another session is registering as a Zella Voice number: the
 # switch waits on that number's lock at commit and is refused (CodeAnt P2 on #681, 6 Dec 2026)
 RAPP="zr12_race_$ZSFX"
@@ -252,4 +318,6 @@ setfb "$GA" '"+15125550999"' > /dev/null
 q "do \$\$ begin execute replace(pg_get_functiondef('public.zella_fallback_number_guard()'::regprocedure), 'begin', 'begin  '); end \$\$" > /dev/null
 [[ "$("${P[@]}" -f "$F" 2>&1)" == *VERSION_MISMATCH* ]] && ok "apply refuses a changed function" || bad "drift apply"
 [[ "$("${P[@]}" -f "$RB" 2>&1)" == *ROLLBACK_DRIFT* ]] && [ "$(fns)" = 2 ] && ok "rollback refuses a changed function, changing nothing" || bad "drift rb"
+# the run's own databases are dropped before the summary, so a drop that fails is counted
+dropall || bad "cleanup: a database this run made could not be dropped"
 finish
