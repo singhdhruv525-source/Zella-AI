@@ -58,7 +58,10 @@ exact-text fix), #725 (`zella_callback_customer`; backfill skipped, D-257), the 
 2. **Merged customers on the profile screen: D-259.** A merged-away customer is to be read only, with a note and an
    Open link to the kept customer. The mock-up was shown on 8 Dec; the owner's approval is pending. Build after the
    open pull requests close (screen work, below).
-3. **Merges made before #728: D-261.** The owner approved the one-time backfill that carries their opt-outs
+3. **Screen work: D-262.** The admin dashboard settings first: a settings specialist reviews them now, read only,
+   with mock-ups for approval. Then, once every open pull request is closed, the whole build team reviews and redesigns
+   the CRM and dashboard screens (design system, mock-up first, the design plugins). Build list, group 3.
+4. **Merges made before #728: D-261.** The owner approved the one-time backfill that carries their opt-outs
    (`sql/zella_merge_opt_out_backfill.sql`, in #728); applied only on its own deploy card, after the read-only sizing
    check (`sql/checks/merge_opt_out_backfill_count.sql`) and a backup.
 
@@ -103,6 +106,12 @@ agent in `docs/DECISIONS.md`, `docs/MEMORY.md` and the sections it affects.
   branches and `FOLLOWUPS.md` first.
 
 ### 3. Screen work (mock-up first, D-227)
+- D-262, first: the admin dashboard settings ("they don't look like actual settings", the owner, 8 Dec). A settings
+  specialist reviews them now, read only, and proposes what to remove, move, reword or add, according to Zella Voice's
+  features, with mock-ups for the owner's approval. Building follows that approval and the open pull requests closing.
+- D-262, then: the whole build team of five reviews the CRM and dashboard screens and updates their design, after every
+  open pull request is closed. The team follows `docs/DESIGN_SYSTEM.md`, makes a mock-up first, and uses the design
+  plugins: design-critique, design-system, ux-copy, accessibility-review, frontend-design and unslop.
 - D-259: a merged-away customer read only on the profile (mock-up shown on 8 Dec; owner approval pending; build after
   the pull requests close), and plain words for `MERGE_ALREADY_MERGED`.
 - The approved paused screens (#683, #702), and the held screen findings on #682, #683 and #699.

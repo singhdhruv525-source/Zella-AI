@@ -283,7 +283,11 @@ inactive, except `zella_usage_thresholds` and `zella_billing_reconcile` (checked
   6. about 55 older open pull requests to triage (61 open on 8 Dec). `docs/admin/handoff/FOLLOWUPS.md` is the
   detailed log behind every item; HANDOFF only groups it. Decided on 8 Dec: D-259 (a merged-away customer read only;
   mock-up shown on 8 Dec, owner approval pending, built after the pull requests close), D-260 (card details in the caller's language; the wording lands in #288, CodeAnt on #288, and #739 keeps only its test improvements) and
-  D-261 (the one-time backfill for merges made before #728, in #728).
+  D-261 (the one-time backfill for merges made before #728, in #728), and D-262 (screen work: the admin dashboard
+  settings first, reviewed now, read only, by a settings specialist with mock-ups for approval; then, after every open
+  pull request closes, the whole build team of five reviews and redesigns the CRM and dashboard screens, following
+  `docs/DESIGN_SYSTEM.md`, mock-up first (D-227), with the design plugins: design-critique, design-system, ux-copy,
+  accessibility-review, frontend-design and unslop).
 
 - **The pending migrations don't all apply together (release rehearsal, 5 Dec 2026):** `tests/release_rehearsal/run.sh`
   on origin/main (812766f6) applies 107 of the 125 pending files in deploy order (`docs/admin/deploy-order.txt`), each
