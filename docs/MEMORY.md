@@ -950,7 +950,10 @@ most often needed:
   is built (its own pull request; a grant in force is not stopped, an expired one still unpaid is stopped at once);
   `payment_stop_live` is not turned on while any live business lacks a verified fallback number (D-131's list empty in
   production, or the owner accepts named exceptions in writing); on screens that write, only the refused actions are
-  disabled and every action R12b allows stays usable.
+  disabled and every action R12b allows stays usable. Corrected on 8 Dec 2026 (CodeAnt nitpick on #296), checked
+  against the SQL: production has no immediate stop. A failed charge sets `past_due` and calls are still answered; the
+  sweep marks `paused_nonpayment` after 5 days by default, only while `payments_live` is on; the call gate stops a
+  paused business's calls only while `usage_enforcement.calls` is on (plan item 10 and section 5).
 - **D-127, returning a released number at the plan limit (owner, 5 Dec 2026):** a number assigned back to the business
   it left still counts against that business's plan number limit and is refused when the limit is full; an admin
   pauses another of its numbers or raises the plan first. No exemption is built.

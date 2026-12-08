@@ -21,7 +21,7 @@ open) and its tests; `main` at `bcc1d044`.
 | 7 | **Staff invitations from the admin**: invite a staff member (`zella_admin_staff_invite`), Send again and Cancel (`sql/zella_admin_staff_invite_manage.sql`), with "N of M seats". | Only the business app invites staff. The admin page can't invite, resend or cancel a staff invitation. | All of it. It sends real email, so it waits for item 8. |
 | 8 | **Invitation emails switch** `auth_invite_emails_live` (off by default; owner only; while off every invitation is saved and no email is sent, with a dry run in the business's activity). | When this plan was written there was no switch: `staff-invite` and the owner invitation (`owner-provision-business`) called Supabase Auth's invitation email directly. R6 has since built it (`sql/zella_invite_email_gate.sql`, on `main`, not applied). `main` now has one live switch system (`sql/zella_live_switches.sql`, D2 and R2: one person turns a switch off, two people turn it on; built, not applied). | The switch, joined to `main`'s live switch list rather than #169's owner-only toggle, covering every invitation (D-113). |
 | 9 | **Billing panels**: plan, status, period, renewal, grace end, next steps (`zella_admin_billing_state`); "Change plan" by version (`zella_admin_plan_change_request`, `zella_admin_plan_version_ids`). | The Billing tab from the approved mock-up MA5 (`sql/zella_billing_tab_reads.sql`, built, not applied): standing, stage dates, owed, plan and discount, lines, card brand and last 4, payments, timeline. "Change plan" opens the plan step. Owner, 4 Dec 2026: a business paying through Stripe changes plan by picking a catalog plan, built in its own later pull request. | **Nothing from #169.** The billing state panel is covered by MA5; the version-based plan change is rebuilt to the catalog-plan decision as R11 (D-116). |
-| 10 | **Read only for non-payment** (A3: warnings, then read only, then suspension; `sql/zella_billing_read_only.sql`, a trigger on eight CRM tables). | `BIL-6` changed on 4 Dec 2026 (D-63): a failed plan payment must stop everything at once. That is not built yet (R12): production sets `past_due` at the failure, marks `paused_nonpayment` after 5 days, and stops calls only while `usage_enforcement.calls` is on (section 5). Also, two built, not applied files on `main` still point to #169's read only function: `zella_billing_tab_reads.sql` (shows "Read only" only when that function exists) and `zella_email_read_only.sql` (requires it, so it can never be applied without it). | Not rebuilt (D-112); R10 retires the two files' references. |
+| 10 | **Read only for non-payment** (A3: warnings, then read only, then suspension; `sql/zella_billing_read_only.sql`, a trigger on eight CRM tables). | `BIL-6` changed on 4 Dec 2026 (D-63): a failed plan payment must stop everything at once. That is not built yet (R12), and production has no immediate stop: a failed renewal charge sets the subscription `past_due`, and calls are still answered (a `past_due` subscription still counts as current); after 5 days (by default) a sweep marks it `paused_nonpayment`, and only while payments are live; calls are gated only while `usage_enforcement.calls` is on, which it is not (section 5). Also, two built, not applied files on `main` still point to #169's read only function: `zella_billing_tab_reads.sql` (shows "Read only" only when that function exists) and `zella_email_read_only.sql` (requires it, so it can never be applied without it). | Not rebuilt (D-112); R10 retires the two files' references. |
 | 11 | **Closed days** from the admin page (list, add, remove, with a reason; one shared rule `zella_closure_check`: the business's own today, no overlap, at most 366 days). The business app's add uses the same rule, so overlaps are refused there too. | The business app adds and removes closed days (`zella_add_business_closure`; `sql/zella_business_clock.sql` replaces it so "today" is the business's own, built, not applied). Locations keep their own closed days as a location setting (Locations tab). The admin page can't see or change closed days. | Only the shared overlap rule in the business app (D-157), guarded against `zella_business_clock.sql`'s version of the add. No admin page: closed days are set only by the business owner (D-163). |
 
 Also in #169 and not rebuilt: the "N of M numbers" request button on the old page layout, `ManageParts.jsx`,
@@ -77,9 +77,19 @@ Recorded in `docs/ARCHITECTURE.md` (decisions table and §23.1f) and `docs/MEMOR
 ## 5. R12 design (D-63, D-112, D-123, D-124, D-125, D-76)
 
 What production has today (`zella_stripe_renewals.sql`, `zella_usage_enforcement.sql`, `zella_call_limits.sql`, all
-applied): a failed plan invoice sets the subscription `past_due`; a sweep sets `paused_nonpayment` after 5 days; the
-call gate (`zella_call_gate`) forwards to the business's fallback number when a call must stop and
-`usage_enforcement.calls` is on, and ends the call politely when there is no number to forward to.
+applied; checked against the SQL on 8 Dec 2026): nothing stops at once.
+- A failed renewal charge (`zella_stripe_payment_problem`) sets the subscription `past_due` and notifies the owners.
+  Calls are still answered: `zella_current_subscription` counts `past_due` as current, so the call gate doesn't treat
+  the business as inactive.
+- The billing worker's sweep (`zella_billing_nonpayment_sweep`) marks a Stripe subscription `paused_nonpayment` once it
+  has been `past_due` for `billing_rules.pause_after_days` (5 when not set). It does nothing while `payments_live` is off,
+  which it is (`docs/MEMORY.md`).
+- The older daily `zella_apply_payment_policy` job marks a subscription still `past_due` after `payment_grace_days`
+  (7 when not set) as `grace_period`. It suspends the business after `payment_suspend_after_days` (14 when not set)
+  only if `payment_auto_suspend` is set on (off when not set).
+- The call gate (`zella_call_gate`) treats a `paused_nonpayment` subscription as inactive. It stops the call only while
+  `usage_enforcement.calls` is on, which it is not (`docs/MEMORY.md`: calls off, messages on). Then it forwards to the
+  default receptionist's fallback number, or ends the call politely when there is no number to forward to.
 
 R12 is split into small parts, each its own pull request, in this order:
 
