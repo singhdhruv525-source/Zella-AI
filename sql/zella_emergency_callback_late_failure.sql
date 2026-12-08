@@ -26,13 +26,15 @@
 --      business's customer or appointment (TEN-5, TEN-7; CodeAnt on #292).
 --   4. On the live-callback key's conflict (#725: the same business, number, reason and customer), the note the insert
 --      brings (the transfer's words collected for an emergency's own callback, or the moved-time note) is added to the
---      kept callback's note once, never dropped; a full note is shortened first (CodeAnt nitpick on #292).
+--      kept callback's note once, never dropped (CodeAnt nitpick on #292). What is lost when the note is full: its
+--      oldest words. The note keeps its newest 998 characters behind the marker "… " (once), so the words just added and
+--      #235's "The caller also asked for a person." sentence always stay (reviews of #292).
 --      Nothing else of the merge changes; a different call or business is never merged.
 -- No row is deleted or rewritten; callbacks cancelled before this file stay as they are.
 -- VERSION GUARD (DB-3), exact pairs: zella_calls_to_callbacks must be production's d806852d3bbdfa0a6e8e99e80ac7f370 (new
 -- 0c55bd05c3063df786fc7606814b6faa), and zella_create_callback zella_one_callback_per_transfer.sql's on #725's key:
--- b4101afb7bd7287d40e8f73e877719b4 (new 0fb0d04b201ed605591059f003db0c5d) or, on sql/zella_contact_window.sql's,
--- 2390e0c9ea43b34471c738d53e7aa705 (new ed5bf7b7bfd7cd9c2ab466e9745ab66f). Otherwise VERSION_MISMATCH and nothing
+-- b4101afb7bd7287d40e8f73e877719b4 (new 0c1142fb262d5883b2b7545d9766ec3f) or, on sql/zella_contact_window.sql's,
+-- 2390e0c9ea43b34471c738d53e7aa705 (new 5f43e8e3122f1e88f58bd4f3d1d92bd4). Otherwise VERSION_MISMATCH and nothing
 -- changes. The versions replaced are archived first (zella_function_archive, migration
 -- 'zella_emergency_callback_late_failure'); a re-run on this file's versions checks that both archived originals are
 -- the paired ones, whole, or stops with VERSION_MISMATCH.
@@ -67,7 +69,7 @@ declare
   -- zella_create_callback: the versions this file is written for (#278's, on #235 with #725's callback key, on
   -- production's function and on contact window's) and, at the same place, what each becomes (exact pairs)
   s_from constant text[] := array['b4101afb7bd7287d40e8f73e877719b4', '2390e0c9ea43b34471c738d53e7aa705'];
-  s_to constant text[] := array['0fb0d04b201ed605591059f003db0c5d', 'ed5bf7b7bfd7cd9c2ab466e9745ab66f'];
+  s_to constant text[] := array['0c1142fb262d5883b2b7545d9766ec3f', '5f43e8e3122f1e88f58bd4f3d1d92bd4'];
   t1 constant text := $o$  -- connected: a person took the call; failed: the urgent transfer_failed callback below replaces this one
   if coalesce(v_row ->> 'transfer_status', '') in ('connected', 'failed') and coalesce(v_old ->> 'transfer_status', '') not in ('connected', 'failed') then$o$;
   t1n constant text := $n$  -- connected: a person took the call. A failed transfer no longer cancels it (zella_emergency_callback_late_failure,
@@ -133,16 +135,18 @@ $o$;
 $n$;
   -- the live-callback key's conflict (#725: business, number, reason, customer): the note the insert brings (the words
   -- collected above for an emergency's own callback, or the moved-time note) is added to the kept callback's note, once,
-  -- never dropped; a full note is shortened first so the new words always fit (CodeAnt nitpick on #292)
+  -- never dropped (CodeAnt nitpick on #292). Past 1,000 characters the OLDEST words go: the note keeps its newest 998
+  -- characters (the words just added, and #235's "The caller also asked for a person." sentence, are at its end) behind
+  -- the marker "… ", which a note already shortened carries only once (reviews of #292)
   s7 constant text := $o$                note = case when callbacks.summary like 'EMERGENCY - %' and coalesce(excluded.summary, '') not like 'EMERGENCY - %'
                              and position('The caller also asked for a person.' in coalesce(callbacks.note, '')) = 0
                             then left(coalesce(callbacks.note || ' ', '') || 'The caller also asked for a person.', 1000) else callbacks.note end,
 $o$;
-  s7n constant text := $n$                note = (select case when nullif(trim(coalesce(excluded.note, '')), '') is null or position(excluded.note in coalesce(m.n, '')) > 0 then m.n
-                                    else left(coalesce(left(m.n, greatest(0, 999 - length(excluded.note))) || ' ', '') || excluded.note, 1000) end
-                          from (select case when callbacks.summary like 'EMERGENCY - %' and coalesce(excluded.summary, '') not like 'EMERGENCY - %'
-                             and position('The caller also asked for a person.' in coalesce(callbacks.note, '')) = 0
-                            then left(coalesce(callbacks.note || ' ', '') || 'The caller also asked for a person.', 1000) else callbacks.note end as n) m),   -- zella_emergency_callback_late_failure: excluded.note kept
+  s7n constant text := $n$                note = (select case when f.t is null or length(f.t) <= 1000 then f.t else '… ' || right(regexp_replace(f.t, '^… ', ''), 998) end
+                          from (select nullif(concat_ws(' ', m.n, case when nullif(trim(coalesce(excluded.note, '')), '') is not null and position(excluded.note in coalesce(m.n, '')) = 0 then excluded.note end), '') as t
+                                  from (select case when callbacks.summary like 'EMERGENCY - %' and coalesce(excluded.summary, '') not like 'EMERGENCY - %'
+                                                     and position('The caller also asked for a person.' in coalesce(callbacks.note, '')) = 0
+                                                    then coalesce(callbacks.note || ' ', '') || 'The caller also asked for a person.' else callbacks.note end as n) m) f),   -- zella_emergency_callback_late_failure: excluded.note kept; a full note loses its oldest words
 $n$;
   td text; th text; sd text; sh text; i integer; ta record; sa record;
 begin

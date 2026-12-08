@@ -196,6 +196,41 @@ begin
         and b.status not in ('completed', 'cancelled', 'needs_review')),
     (select coalesce(string_agg(coalesce(b.note, '-'), ' | '), 'none') from public.callbacks b where b.customer_id = 'f6000000-0000-0000-0000-0000000000e1'));
 
+  -- 12. a full note (reviews of #292, QA-3): the kept callback's note is near 1,000 characters when the conflict adds
+  --     words to it. The oldest words go, never the newest: (a) the transfer's words the emergency brings, and (b) the
+  --     "The caller also asked for a person." sentence a later request adds to an emergency callback. The note keeps
+  --     its newest end, starts with the marker "… " once, and stays within 1,000 characters
+  insert into public.customers (id, business_id, first_name, phone) values
+    ('f6000000-0000-0000-0000-0000000000e2', 'f4000000-0000-0000-0000-0000000000ea', 'Eli', '+15555550196'),
+    ('f6000000-0000-0000-0000-0000000000e3', 'f4000000-0000-0000-0000-0000000000ea', 'Fay', '+15555550197');
+  -- (a) an earlier plain callback of the same key with a long note, then the emergency with the transfer's words
+  perform public.zella_create_callback('f4000000-0000-0000-0000-0000000000ea', '+15555550196', 'needs_human', 'high', 'Wants a quote.', null,
+    'f6000000-0000-0000-0000-0000000000e2', null, null, 'staff', null);
+  update public.callbacks set note = 'START ' || repeat('o', 970) || ' END-NEWEST' where customer_id = 'f6000000-0000-0000-0000-0000000000e2';
+  insert into public.calls (business_id, direction, status, external_call_id, from_number)
+  values ('f4000000-0000-0000-0000-0000000000ea', 'inbound', 'answered', 'zt-em-12', '+15555550198') returning id into v_call;
+  perform public.zella_create_callback('f4000000-0000-0000-0000-0000000000ea', '+15555550198', 'transfer_failed', 'urgent', 'The transfer did not connect.', null, null, v_call, null, 'system', null);
+  perform public.zella_create_callback('f4000000-0000-0000-0000-0000000000ea', '+15555550196', 'needs_human', 'urgent', 'EMERGENCY - Sparks from the panel', null,
+    'f6000000-0000-0000-0000-0000000000e2', v_call, null, 'phone_assistant', null);
+  perform pg_temp.zt_check('a full note: the transfer''s words are added, the oldest words go, the newest stay, within 1,000 characters',
+    (select count(*) = 1 and bool_and(length(b.note) <= 1000 and b.note like '… %' and b.note not like '%START%' and position('END-NEWEST' in b.note) > 0
+                                      and right(b.note, length('Also: The transfer did not connect.')) = 'Also: The transfer did not connect.'
+                                      and b.summary like 'EMERGENCY - Sparks from the panel%')
+       from public.callbacks b where b.customer_id = 'f6000000-0000-0000-0000-0000000000e2' and b.status not in ('completed', 'cancelled', 'needs_review')),
+    (select coalesce(string_agg(length(b.note) || ' ' || left(b.note, 12) || ' ... ' || right(b.note, 60), ' | '), 'none') from public.callbacks b where b.customer_id = 'f6000000-0000-0000-0000-0000000000e2'));
+  -- (b) an open emergency callback with a long note, then a plain request of the same key: the sentence is kept
+  perform public.zella_create_callback('f4000000-0000-0000-0000-0000000000ea', '+15555550197', 'needs_human', 'urgent', 'EMERGENCY - Smoke in the hallway', null,
+    'f6000000-0000-0000-0000-0000000000e3', null, null, 'staff', null);
+  update public.callbacks set note = '… ' || repeat('p', 975) || ' END-NEWEST' where customer_id = 'f6000000-0000-0000-0000-0000000000e3';
+  perform public.zella_create_callback('f4000000-0000-0000-0000-0000000000ea', '+15555550197', 'needs_human', 'high', 'Asked for a person.', null,
+    'f6000000-0000-0000-0000-0000000000e3', null, null, 'staff', null);
+  perform pg_temp.zt_check('a full emergency note: "The caller also asked for a person." is kept at its end, the marker once, within 1,000 characters',
+    (select count(*) = 1 and bool_and(length(b.note) <= 1000 and b.note like '… %' and b.note not like '… … %' and position('END-NEWEST' in b.note) > 0
+                                      and right(b.note, length('The caller also asked for a person.')) = 'The caller also asked for a person.'
+                                      and b.summary like 'EMERGENCY - Smoke in the hallway%')
+       from public.callbacks b where b.customer_id = 'f6000000-0000-0000-0000-0000000000e3' and b.status not in ('completed', 'cancelled', 'needs_review')),
+    (select coalesce(string_agg(length(b.note) || ' ' || left(b.note, 12) || ' ... ' || right(b.note, 60), ' | '), 'none') from public.callbacks b where b.customer_id = 'f6000000-0000-0000-0000-0000000000e3'));
+
   -- 8. another business: B's emergency with a late failure gets its own one callback; nothing of A's changes (TEN-7)
   select string_agg(id || reason || priority || coalesce(summary, '') || coalesce(note, '') || status, ',' order by id) into before_b
     from public.callbacks where business_id = 'f4000000-0000-0000-0000-0000000000ea';
