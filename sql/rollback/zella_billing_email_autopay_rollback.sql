@@ -1,7 +1,10 @@
 -- Rollback of sql/zella_billing_email_autopay.sql: puts email fixes' zella_billing_email_common back exactly (from the
 -- archive). Emails already queued keep their facts (they are the record). Refuses (ROLLBACK_DRIFT) if the function is
 -- neither that file's version nor email fixes' version, or if the archived text is not email fixes' version exactly;
--- with no archived version it refuses with ROLLBACK_ARCHIVE_MISSING.
+-- with no archived version it refuses with ROLLBACK_ARCHIVE_MISSING. It drops the trigger zella_billing_mode_new_subscription
+-- and its function (refused, ROLLBACK_DRIFT, if that function is not the file's version). A collection_method the
+-- trigger removed is not put back: it was a replaced Stripe subscription's, and the next customer.subscription.updated
+-- records the current one's.
 -- Read committed only, under the billing chain lock. Safe to run twice.
 begin;
 do $$ begin
@@ -16,7 +19,18 @@ declare d text; arch_def text; arch_md5 text;
   sig constant text := 'public.zella_billing_email_common(uuid)';
   was constant text := '6ce5944587f224dfceefb5b3e9406e7c';    -- sql/zella_billing_email_fixes.sql
   mine constant text := 'f90bf2663623a381bb1c281cb0564d90';   -- sql/zella_billing_email_autopay.sql
+  t constant text := 'public.zella_billing_mode_new_subscription()';
+  t_mine constant text := 'a432439e7988d0081119cc4638d99a0f';   -- sql/zella_billing_email_autopay.sql's trigger function
 begin
+  -- the trigger and its function first, in every case: only this file's version is dropped (checked before anything changes)
+  if to_regprocedure(t) is not null and md5(pg_get_functiondef(t::regprocedure)) <> t_mine then
+    raise exception 'ROLLBACK_DRIFT: % is not the version zella_billing_email_autopay.sql made', t;
+  end if;
+  if to_regprocedure(sig) is not null and md5(pg_get_functiondef(sig::regprocedure)) not in (was, mine) then
+    raise exception 'ROLLBACK_DRIFT: % is not the version zella_billing_email_autopay.sql made', sig;
+  end if;
+  drop trigger if exists zella_billing_mode_new_subscription on public.subscriptions;
+  drop function if exists public.zella_billing_mode_new_subscription();
   if to_regprocedure(sig) is null then return; end if;
   d := md5(pg_get_functiondef(sig::regprocedure));
   if d = was then

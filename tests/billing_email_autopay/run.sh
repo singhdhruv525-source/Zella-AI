@@ -7,7 +7,9 @@
 # "Automatic payment is on ... We'll charge your card"); refuses repeatable read; applies, twice; C1, B1 and A3 carry
 # autoPayOn false for auto-pay off and true for auto-pay on (and for a subscription Stripe has not reported a mode for,
 # which Checkout always charges automatically); no Stripe subscription: no autoPayOn at all; an email's own autoPayOn
-# (H1, the owner's switch) still wins; drift refused; rollback restores the state before exactly, twice; applies again.
+# (H1, the owner's switch) still wins; a reused row's mode is only ever its current subscription's (the old one's is taken
+# off when the id changes; an applied update that recorded none is not known); drift of the function or its trigger
+# function refused; rollback restores the state before exactly, twice, dropping the trigger; applies again.
 # Rendering of the wordings: _shared/billingEmails_test.ts. Isolated server only (QA-1); fake businesses and cards (SEC-4).
 # No Stripe call; nothing is sent (email_live is never switched on, NN-3).
 set -u
@@ -119,6 +121,8 @@ ACL0=$(q "select coalesce(array_to_string(proacl, ','), 'none') from pg_proc whe
   && ok "refuses to run at repeatable read, changing nothing" || bad "isolation"
 "${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(md)" != "$M0" ] && ok "applies" || { bad "apply: $("${P[@]}" -f "$F" 2>&1 | grep -m1 ERROR)"; loc_done; exit 1; }
 M1=$(md); AFTER=$(snapshot)
+TRG="select count(*) from pg_trigger where tgrelid = 'public.subscriptions'::regclass and tgname = 'zella_billing_mode_new_subscription' and not tgisinternal"
+[ "$(q "$TRG")" = 1 ] && ok "the trigger that takes a replaced subscription's mode off the row is in place" || bad "trigger after apply: $(q "$TRG")"
 "${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(md)" = "$M1" ] && [ "$(snapshot)" = "$AFTER" ] && ok "applies again, changing nothing (DB-2)" || bad "second apply"
 
 # ---- server only (TEN-7): grants exactly as before; a signed-in person, even the business's own owner, is refused
@@ -151,8 +155,11 @@ BR=$(mkbiz 'Test Returning Salon' 'America/Chicago'); industry "$BR" beauty-salo
 sub "$BR" cancelled send_invoice '2 days'
 q "update public.subscriptions set external_subscription_id = 'sub_new_$BR', status = 'active', updated_at = now() where business_id = '$BR'" > /dev/null
 invoice "$BR" in_r1
-[ "$(q "select metadata ->> 'collection_method' from public.subscriptions where business_id = '$BR'")|$(fact C1 autoPayOn "$BR")" = "send_invoice|true" ] \
-  && ok "a reused row: the old subscription's send_invoice is not the new one's mode; until Stripe reports it, autoPayOn is true" || bad "reused row: $(fact C1 autoPayOn "$BR")"
+# the old subscription's send_invoice is taken off the row when the new subscription replaces it (the trigger
+# zella_billing_mode_new_subscription, CodeAnt nitpick on #687), so no later read can take it for the new one's
+[ "$(q "select coalesce(metadata ->> 'collection_method', 'removed') from public.subscriptions where business_id = '$BR'")|$(fact C1 autoPayOn "$BR")" = "removed|true" ] \
+  && ok "a reused row: the old subscription's send_invoice is taken off the row, not the new one's mode; until Stripe reports it, autoPayOn is true" \
+  || bad "reused row: $(q "select metadata ->> 'collection_method' from public.subscriptions where business_id = '$BR'")|$(fact C1 autoPayOn "$BR")"
 # then Stripe reports the new subscription's own mode, charge_automatically, unlike the old one's send_invoice: its
 # update writes the new mode and is applied, and the emails follow the new subscription (CodeAnt nitpick on #687: with
 # the same mode on both, reading the old one would have passed)
@@ -167,6 +174,22 @@ invoice "$BR" in_r3
 [ "$(fact C1 autoPayOn "$BR")" = true ] && ok "a third subscription whose send_invoice is recorded but whose update isn't applied yet: still on (not reported)" || bad "third, unreported: $(fact C1 autoPayOn "$BR")"
 reported "sub_third_$BR"; invoice "$BR" in_r4
 [ "$(fact C1 autoPayOn "$BR")" = false ] && ok "once the third subscription's update is applied, its send_invoice counts (autoPayOn false)" || bad "third, reported: $(fact C1 autoPayOn "$BR")"
+# a fourth subscription on the same row whose customer.subscription.updated is applied by a handler that records no
+# mode (one before owner-pay's, CodeAnt nitpick on #687): the update leaves metadata as it was, so the third
+# subscription's send_invoice would be read as the fourth's. The mode is the fourth's only if it was recorded for it:
+# here it was not, so the mode is not known (no autoPayOn, autoPayUnknown true: neutral words), never the third's "off"
+q "update public.subscriptions set external_subscription_id = 'sub_fourth_$BR', updated_at = now() where business_id = '$BR'" > /dev/null
+reported "sub_fourth_$BR"; invoice "$BR" in_r5
+[ "$(fact C1 autoPayOn "$BR")|$(fact C1 autoPayUnknown "$BR")" = "absent|true" ] \
+  && ok "a fourth subscription whose applied update recorded no mode: not known (neutral wording), never the third's send_invoice" \
+  || bad "fourth, applied without a mode: $(fact C1 autoPayOn "$BR")|$(fact C1 autoPayUnknown "$BR")"
+# and when Stripe then reports the fourth subscription's own mode with the same value the third had (send_invoice),
+# it counts: the mode recorded for the fourth subscription, not a value left behind
+q "update public.subscriptions set metadata = metadata || '{\"collection_method\":\"send_invoice\"}' where business_id = '$BR'" > /dev/null
+reported "sub_fourth_$BR"; invoice "$BR" in_r6
+[ "$(fact C1 autoPayOn "$BR")|$(fact C1 autoPayUnknown "$BR")" = "false|absent" ] \
+  && ok "once the fourth subscription's own mode is recorded (send_invoice, the same as the third's), it counts: autoPayOn false" \
+  || bad "fourth, recorded: $(fact C1 autoPayOn "$BR")|$(fact C1 autoPayUnknown "$BR")"
 
 # ---- B1: renewal soon (the sweep, 3 days before)
 q "select public.zella_billing_email_sweep()" > /dev/null
@@ -219,6 +242,20 @@ q "update public.zella_function_archive set definition = definition || '; grant 
 q "update public.zella_function_archive set definition = replace(definition, '; grant execute on function public.zella_billing_email_common(uuid) to authenticated', '') $AW" > /dev/null
 q "revoke execute on function public.zella_billing_email_common(uuid) from authenticated" > /dev/null
 "${P[@]}" -f "$RB" > /dev/null 2>&1 && [ "$(md)" = "$M0" ] && [ "$(snapshot)" = "$BEFORE" ] && ok "rollback restores the state before exactly (DB-4)" || bad "rollback $(rollback_err zella_billing_email_autopay)"
+[ "$(q "$TRG")|$(q "select count(*) from pg_proc where proname = 'zella_billing_mode_new_subscription'")" = "0|0" ] \
+  && ok "rollback drops the trigger and its function" || bad "after rollback: trigger $(q "$TRG"), function $(q "select count(*) from pg_proc where proname = 'zella_billing_mode_new_subscription'")"
 "${P[@]}" -f "$RB" > /dev/null 2>&1 && [ "$(snapshot)" = "$BEFORE" ] && ok "rollback again changes nothing" || bad "second rollback"
 "${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(md)" = "$M1" ] && ok "applies again after the rollback" || bad "reapply"
+# the trigger function is this file's own (DB-3): a changed one is refused by the file and by the rollback, changing nothing
+TF="'public.zella_billing_mode_new_subscription()'::regprocedure"
+TDEF=$(q "select pg_get_functiondef($TF)"); T1=$(q "select md5(pg_get_functiondef($TF))")
+q "create or replace function public.zella_billing_mode_new_subscription() returns trigger language plpgsql as \$\$ begin return new; end \$\$" > /dev/null
+TD=$(q "select md5(pg_get_functiondef($TF))")
+OUT=$("${P[@]}" -f "$F" 2>&1); OUTR=$("${P[@]}" -f "$RB" 2>&1)
+[[ "$OUT" == *VERSION_MISMATCH*zella_billing_mode_new_subscription* ]] && [[ "$OUTR" == *ROLLBACK_DRIFT*zella_billing_mode_new_subscription* ]] \
+  && [ "$(q "select md5(pg_get_functiondef($TF))")|$(md)|$(q "$TRG")" = "$TD|$M1|1" ] \
+  && ok "a changed trigger function is refused by the file and by the rollback, nothing changed" || bad "trigger drift: $(grep -m1 ERROR <<< "$OUT") / $(grep -m1 ERROR <<< "$OUTR")"
+q "$TDEF" > /dev/null
+[ "$(q "select md5(pg_get_functiondef($TF))")" = "$T1" ] && "${P[@]}" -f "$RB" > /dev/null 2>&1 && [ "$(snapshot)" = "$BEFORE" ] \
+  && ok "(set up) this file's trigger function back; the rollback then restores the state before exactly" || bad "restore after trigger drift"
 loc_done
