@@ -224,6 +224,23 @@ Deno.test("finish: signed in but Google's list failed: says the sign-in was save
     assertEquals([r.status, body.error, body.saved], [502, "google_list_unavailable", true]);
     assert(!calls.some((c) => c.url.endsWith("candidates_save")));
   }));
+// CodeAnt on #268 (677514a1): a success answer from Google that isn't a JSON object (cut off, an HTML page, an array, a
+// bare value) is a failed list, never an empty one: the list is not saved (it would wipe the saved candidates)
+for (const [label, where, bad] of [
+  ["the accounts page is not JSON", "mybusinessaccountmanagement", () => new Response("<html>oops</html>", { status: 200 })],
+  ["the accounts page is cut off", "mybusinessaccountmanagement", () => new Response('{"accounts": [', { status: 200 })],
+  ["the accounts page is an array", "mybusinessaccountmanagement", () => j([])],
+  ["a locations page is not JSON", "mybusinessbusinessinformation", () => new Response("", { status: 200 })],
+  ["a locations page is a bare value", "mybusinessbusinessinformation", () => j(null)],
+] as const) {
+  Deno.test(`finish: ${label}: says the sign-in was saved and the list was not, and saves no list`, mock(
+    (c) => c.url.includes(where) ? bad() : null, async (calls) => {
+      const r = await post({ action: "finish", code: "CODE", state: await state() });
+      const body = await r.json();
+      assertEquals([r.status, body.error, body.saved], [502, "google_list_unavailable", true]);
+      assert(!calls.some((c) => c.url.endsWith("candidates_save")));
+    }));
+}
 // CodeAnt on #271: the connection is saved before the list; when only the list's save fails, the answer says the
 // sign in was saved, so the page never says "nothing was changed"
 Deno.test("finish: signed in but the list couldn't be saved: says the sign-in was saved", mock(
