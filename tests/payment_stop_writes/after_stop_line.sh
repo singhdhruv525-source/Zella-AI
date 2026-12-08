@@ -189,4 +189,15 @@ X=$(fp); XL=$(q "$LIST"); e=$(rb "$RB")
   && ok "a row this file added, changed since: its rollback refuses (ROLLBACK_DRIFT), nothing changed" || bad "changed row: rollback [$e]"
 q "update public.payment_stop_tables set guarded = true, why = 'business data' where table_name = 'calls'" > /dev/null
 [ -z "$(rb "$RB")" ] && [ "$(fp)" = "$G20" ] && ok "with the row as this file wrote it, the rollback runs, exactly" || bad "rollback after the row is put back: $(rb "$RB")"
+# the same change made while the rollback runs (an uncommitted update of a row it added, committed 2 s later): the
+# rollback waits for it, then sees the new values and refuses (ROLLBACK_DRIFT), never deleting them (CodeAnt on #735)
+[ -z "$(err "$F")" ] || bad "apply before the concurrent change"
+"${P[@]}" -d "$DB" -c "begin" -c "update public.payment_stop_tables set guarded = false, why = 'decided meanwhile' where table_name = 'calls'" -c "select pg_sleep(2)" -c "commit" > /dev/null 2>&1 & cp=$!
+for _ in $(seq 1 50); do [ "$(q "select count(*) from pg_stat_activity where datname = current_database() and query = 'select pg_sleep(2)'")" -gt 0 ] && break; sleep 0.1; done
+e=$(rb "$RB"); wait $cp
+[ "$e" = ROLLBACK_DRIFT ] && [ "$(q "select guarded || ':' || why from public.payment_stop_tables where table_name = 'calls'")" = "false:decided meanwhile" ] \
+  && ok "a row changed while the rollback runs: it waits, refuses (ROLLBACK_DRIFT) and the newer values stay" \
+  || bad "concurrent change: rollback [$e], row [$(q "select guarded || ':' || why from public.payment_stop_tables where table_name = 'calls'")]"
+q "update public.payment_stop_tables set guarded = true, why = 'business data' where table_name = 'calls'" > /dev/null
+[ -z "$(rb "$RB")" ] && [ "$(fp)" = "$G20" ] || bad "rollback after the concurrent change is put back: $(rb "$RB")"
 finish

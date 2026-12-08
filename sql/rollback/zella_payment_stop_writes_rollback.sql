@@ -34,10 +34,13 @@ do $$ begin
 end $$;
 do $$
 declare r record; v_made_list boolean := false; v_empty boolean; v_no_other_owner boolean := true; v_changed text;
+  v_marked integer; v_deleted integer;
 begin
   -- a row this file added whose values changed since (a later decision): refused, nothing changed, rather than deleted
-  -- (DB-4; CodeAnt on #735). Its record holds the values this file wrote
+  -- (DB-4; CodeAnt on #735). Its record holds the values this file wrote. The list is locked against writes first (held
+  -- to the commit, waiting at most the 5 second lock timeout), so no change can land between this check and the delete
   if to_regclass('public.zella_function_archive') is not null and to_regclass('public.payment_stop_tables') is not null then
+    execute 'lock table public.payment_stop_tables in exclusive mode';
     execute $q$select string_agg(l.table_name, ', ' order by l.table_name) from public.payment_stop_tables l
                  join public.zella_function_archive a on a.migration = 'zella_payment_stop_writes' and a.signature = 'created: payment_stop_tables row ' || l.table_name
                 where a.definition_md5 is distinct from md5(format('created by this migration: guarded %s, %s', l.guarded, l.why))$q$ into v_changed;
@@ -76,8 +79,16 @@ begin
   if to_regclass('public.zella_function_archive') is not null then
     v_made_list := exists (select 1 from public.zella_function_archive where migration = 'zella_payment_stop_writes' and signature = 'created: table payment_stop_tables');
     if to_regclass('public.payment_stop_tables') is not null then
+      -- each row only while it still holds the values this file wrote; any other count: refused, nothing changed
+      execute $q$select count(*) from public.payment_stop_tables l join public.zella_function_archive a
+                  on a.migration = 'zella_payment_stop_writes' and a.signature = 'created: payment_stop_tables row ' || l.table_name$q$ into v_marked;
       execute $q$delete from public.payment_stop_tables l using public.zella_function_archive a
-                  where a.migration = 'zella_payment_stop_writes' and a.signature = 'created: payment_stop_tables row ' || l.table_name$q$;
+                  where a.migration = 'zella_payment_stop_writes' and a.signature = 'created: payment_stop_tables row ' || l.table_name
+                    and a.definition_md5 = md5(format('created by this migration: guarded %s, %s', l.guarded, l.why))$q$;
+      get diagnostics v_deleted = row_count;
+      if v_deleted <> v_marked then
+        raise exception 'ROLLBACK_DRIFT: % of the % payment_stop_tables rows this file added have changed; nothing changed', v_marked - v_deleted, v_marked;
+      end if;
     end if;
     -- the list's own marker is kept until the list is dropped or handed on (below)
     delete from public.zella_function_archive where migration = 'zella_payment_stop_writes' and signature <> 'created: table payment_stop_tables';
