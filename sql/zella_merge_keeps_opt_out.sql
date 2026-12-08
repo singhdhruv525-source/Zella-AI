@@ -331,7 +331,7 @@ do $$ begin
      or (to_regprocedure('public.zella_customer_merged_away(uuid,uuid)') is not null
       and md5(pg_get_functiondef(to_regprocedure('public.zella_customer_merged_away(uuid,uuid)'))) <> 'cd2e1ae360c894ea05cfb028b933e76a')
      or (to_regprocedure('public.zella_merged_flag_carry()') is not null
-      and md5(pg_get_functiondef(to_regprocedure('public.zella_merged_flag_carry()'))) <> '0989ae316d63cd4d64db176116c62340')
+      and md5(pg_get_functiondef(to_regprocedure('public.zella_merged_flag_carry()'))) <> '0b11e03aacabf79d108e34906b6cf7ac')
      or exists (select 1 from pg_trigger where tgrelid = 'public.contact_consents'::regclass and tgname = 'zella_consent_customer_guard'
                   and pg_get_triggerdef(oid) <> 'CREATE TRIGGER zella_consent_customer_guard BEFORE INSERT OR UPDATE OF customer_id ON public.contact_consents FOR EACH ROW EXECUTE FUNCTION zella_consent_customer_guard()')
      or (to_regprocedure('public.zella_customer_merge_keys()') is not null
@@ -842,19 +842,25 @@ drop trigger if exists zella_consent_customer_guard on public.contact_consents;
 create trigger zella_consent_customer_guard before insert or update of customer_id on public.contact_consents
   for each row execute function public.zella_consent_customer_guard();
 -- and a do-not-contact flag set on a customer since merged away (a writer holding its old id) is carried to the customer
--- at the end of its merge chain, in the same business, audited; never cleared. Every write that leaves a flag set
--- carries it, even when it was already set on the merged-away record (the kept customer's may have been cleared since). It sets that customer directly, never
--- through the records in between (one may already have the flag; CodeAnt P2 on #728).
+-- at the end of its merge chain, in the same business, audited; never cleared. A flag the write leaves set is carried
+-- when it changed from false to true, or when it was already set and that customer has no opt-in for the flag's channel
+-- (do_not_sms: sms, do_not_call: call, do_not_email: email; do_not_contact has none, so always) recorded after the
+-- latest merge along the chain (the merge ledger's merged_at), read as the one consent rule reads it: in this business
+-- only, its own rows and its number's and address's, an opt-in that counts (not future-dated, not one a merge brought
+-- in dated after it). So a flag written again on the merged-away record reaches a kept customer whose flag was cleared
+-- since (CodeAnt on #728; NN-8), while a START or a staff-recorded opt-in after the merge is not undone by a write of
+-- another flag on the old record (option B; the reviewer's case on #728). Another business's rows never count (TEN-3).
+-- It sets that customer directly, never through the records in between (one may already have the flag; CodeAnt P2 on
+-- #728).
 -- It waits for that customer's lock, so the flag always arrives (NN-8). That wait can't deadlock: it holds only a
 -- merged-away record, merges in one business run one at a time, and the one merge never waits for a merged-away
 -- record while holding a customer (MERGE_ALREADY_MERGED, KEEP_ARCHIVED; the lock order note at the top of this file)
 create or replace function public.zella_merged_flag_carry() returns trigger
 language plpgsql security definer set search_path = '' as $f$
-declare v_final uuid; c record;
+declare v_final uuid; c record; v_at timestamptz; v_step timestamptz; v_cur uuid; v_seen uuid[] := '{}';
+        v_in_sms boolean; v_in_call boolean; v_in_email boolean; v_contact boolean; v_sms boolean; v_call boolean; v_email boolean;
 begin
   if not public.zella_customer_merged_away(new.business_id, new.id) then return null; end if;   -- the merge ledger only (ruling on #728)
-  -- any write that leaves a flag set on the merged-away record carries it, even one already set there: the kept
-  -- customer's may have been cleared since (CodeAnt on #728; NN-8). Only a write that leaves none set does nothing
   if not (coalesce(new.do_not_contact, false) or coalesce(new.do_not_sms, false) or coalesce(new.do_not_call, false) or coalesce(new.do_not_email, false)) then
     return null;
   end if;
@@ -863,22 +869,47 @@ begin
     if v_final is null or v_final = new.id or not exists (select 1 from public.customers x where x.id = v_final and x.business_id = new.business_id) then
       return null;
     end if;
-    select x.id into c from public.customers x where x.id = v_final and x.business_id = new.business_id for no key update;
+    select x.id, x.phone, x.email into c from public.customers x where x.id = v_final and x.business_id = new.business_id for no key update;
     -- merged away while this waited: on to the end of its chain
     exit when c.id is null or not public.zella_customer_merged_away(new.business_id, v_final);
     v_final := public.zella_customer_resolve_merged(new.business_id, v_final);
   end loop;
+  -- the latest merge along the chain from this record to v_final, from the ledger (a cycle is refused by the resolve above)
+  v_cur := new.id;
+  while v_cur is distinct from v_final and not (v_cur = any (v_seen)) loop
+    v_seen := v_seen || v_cur;
+    v_step := null;
+    select m.merged_at, m.kept_id into v_step, v_cur
+      from public.zella_customer_merges m where m.business_id = new.business_id and m.dropped_id = v_cur;
+    v_at := greatest(v_at, v_step);
+    exit when v_cur is null;
+  end loop;
+  -- an opt-in per channel on that customer since then, in this business, that the one consent rule counts (no merge
+  -- time: never an opt-in, so every set flag is carried, a fail-safe)
+  select coalesce(bool_or(k.channel = 'sms'), false), coalesce(bool_or(k.channel = 'call'), false), coalesce(bool_or(k.channel = 'email'), false)
+    into v_in_sms, v_in_call, v_in_email
+    from public.contact_consents k
+   where k.business_id = new.business_id and k.status = 'opted_in' and k.channel in ('sms', 'call', 'email')
+     and (k.customer_id = v_final or (public.zella_digits(c.phone) is not null and k.phone_digits = public.zella_digits(c.phone))
+          or (c.email is not null and k.email_lower = lower(c.email)))
+     and k.recorded_at > v_at and k.recorded_at <= clock_timestamp()
+     and not coalesce(k.recorded_at > public.zella_merge_marker_time(k.business_id, k.evidence), false);
+  v_contact := coalesce(new.do_not_contact, false);   -- no opt-in lifts do-not-contact: always carried
+  v_sms := coalesce(new.do_not_sms, false) and (not coalesce(old.do_not_sms, false) or not v_in_sms);
+  v_call := coalesce(new.do_not_call, false) and (not coalesce(old.do_not_call, false) or not v_in_call);
+  v_email := coalesce(new.do_not_email, false) and (not coalesce(old.do_not_email, false) or not v_in_email);
+  if not (v_contact or v_sms or v_call or v_email) then return null; end if;
   update public.customers k set
-      do_not_contact = coalesce(k.do_not_contact, false) or coalesce(new.do_not_contact, false),
-      do_not_sms = coalesce(k.do_not_sms, false) or coalesce(new.do_not_sms, false),
-      do_not_call = coalesce(k.do_not_call, false) or coalesce(new.do_not_call, false),
-      do_not_email = coalesce(k.do_not_email, false) or coalesce(new.do_not_email, false),
+      do_not_contact = coalesce(k.do_not_contact, false) or v_contact,
+      do_not_sms = coalesce(k.do_not_sms, false) or v_sms,
+      do_not_call = coalesce(k.do_not_call, false) or v_call,
+      do_not_email = coalesce(k.do_not_email, false) or v_email,
       updated_at = now()
    where k.id = v_final and k.business_id = new.business_id;
   insert into public.audit_logs (business_id, user_id, action, entity_type, entity_id, new_data)
   values (new.business_id, auth.uid(), 'customer.merged_flag_carried', 'customer', v_final,
-          jsonb_build_object('from', new.id, 'do_not_contact', new.do_not_contact, 'do_not_sms', new.do_not_sms,
-                             'do_not_call', new.do_not_call, 'do_not_email', new.do_not_email));
+          jsonb_build_object('from', new.id, 'do_not_contact', v_contact, 'do_not_sms', v_sms,
+                             'do_not_call', v_call, 'do_not_email', v_email));
   return null;
 end $f$;
 revoke all on function public.zella_merged_flag_carry() from public, anon, authenticated, service_role;

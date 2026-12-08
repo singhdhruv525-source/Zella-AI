@@ -261,6 +261,13 @@ fresh4; o0=$(fp "$DB4")
 [ "$(err "$DB4" "$M")" = "" ] && [ "$(cl "$DB4")" = 994dac9122ca3eb7f73106a6595aeadd ] && [ "$(err "$DB4" "$R")" = "" ] && [ "$(fp "$DB4")" = "$o0" ] \
   && [ "$(cl "$DB4")" = f461b104451734eb97ab673d9dcce9e0 ] \
   && ok "on production's zella_claim_callbacks this file applies the rule, and its rollback puts production's version back exactly" || bad "claim on production: $(cl "$DB4")"
+# the documented order on production's version (DB-2): this file, the callbacks file (changes nothing), the callbacks
+# rollback (changes nothing), this file's rollback; then the callbacks rollback runs again, twice, and changes nothing
+fresh4; o0=$(fp "$DB4")
+[ "$(err "$DB4" "$M")" = "" ] && [ "$(err "$DB4" "$MC")" = "" ] && [ "$(err "$DB4" "$RC")" = "" ] && [ "$(err "$DB4" "$R")" = "" ] && [ "$(fp "$DB4")" = "$o0" ] \
+  && [ "$(err "$DB4" "$RC")" = "" ] && [ "$(err "$DB4" "$RC")" = "" ] && [ "$(fp "$DB4")" = "$o0" ] && [ "$(cl "$DB4")" = f461b104451734eb97ab673d9dcce9e0 ] \
+  && ok "after the documented order on production's version the callbacks rollback runs again, twice, changing nothing (DB-2)" \
+  || bad "callbacks rollback again on production's version: $(msg "$DB4" "$RC")"
 # after live switches and contact window: this file makes the callbacks file's version; the callbacks file and its
 # rollback then change nothing; this file's rollback puts contact window's version back exactly
 fresh4
@@ -271,6 +278,8 @@ if safety4 zella_contact_window; then
     && [ "$(err "$DB4" "$R")" = "" ] && [ "$(fp "$DB4")" = "$o1" ] && [ "$(cl "$DB4")" = a02b3cdd66649320c5037a3447eddec9 ] \
     && ok "after contact window this file gives zella_claim_callbacks the rule; the callbacks file and its rollback change nothing; this file's rollback restores contact window's version" \
     || bad "claim after contact window: $(cl "$DB4") $(err "$DB4" "$MC") $(err "$DB4" "$RC")"
+  [ "$(err "$DB4" "$RC")" = "" ] && [ "$(err "$DB4" "$RC")" = "" ] && [ "$(fp "$DB4")" = "$o1" ] \
+    && ok "after that order on contact window's version the callbacks rollback runs again, twice, changing nothing (DB-2)" || bad "callbacks rollback again on contact window's version: $(msg "$DB4" "$RC")"
 else bad "messaging safety copy"; fi
 # live switches alone: this file refuses, naming contact window, changing nothing
 fresh4

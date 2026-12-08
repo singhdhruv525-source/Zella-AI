@@ -67,7 +67,7 @@ begin
     and md5(coalesce(pg_get_functiondef(to_regprocedure('public.zella_customer_resolve_merged(uuid,uuid)')), '')) = 'a07d55009ead53e616f250035b325167'
     and md5(coalesce(pg_get_functiondef(to_regprocedure('public.zella_customer_lock_final(uuid,uuid)')), '')) = '7290d8abec6de367aceed1b3822c957d'
     and md5(coalesce(pg_get_functiondef(to_regprocedure('public.zella_consent_customer_guard()')), '')) = 'e7580d52c7c7a66f38f66b41c95b36b8'
-    and md5(coalesce(pg_get_functiondef(to_regprocedure('public.zella_merged_flag_carry()')), '')) = '0989ae316d63cd4d64db176116c62340'
+    and md5(coalesce(pg_get_functiondef(to_regprocedure('public.zella_merged_flag_carry()')), '')) = '0b11e03aacabf79d108e34906b6cf7ac'
     and md5(coalesce(pg_get_functiondef(to_regprocedure('public.zella_customer_merged_away(uuid,uuid)')), '')) = 'cd2e1ae360c894ea05cfb028b933e76a'
     and md5(coalesce(pg_get_functiondef(to_regprocedure('public.zella_customer_merge_keys()')), '')) = '5837095ac4d6533ee6109f57a0829762'
     and exists (select 1 from pg_trigger where tgrelid = 'public.customers'::regclass and tgname = 'zella_customer_merge_keys' and tgenabled = 'O'

@@ -260,6 +260,64 @@ select pg_temp.check((select do_not_call from public.customers where id = '0e500
                      and exists (select 1 from public.audit_logs where action = 'customer.merged_flag_carried' and entity_id = '0e500000-0000-0000-0000-0000000f0021'
                                    and new_data ->> 'from' = '0e500000-0000-0000-0000-0000000f0022'),
                      'a flag set again on a merged-away record that already had it reaches the kept customer whose flag was cleared (audited)');
+-- 12c. a START after the merge is kept (option B; the reviewer's case on #728, NN-8): D had do-not-text when it was
+--      merged into K, the customer texts START (K can be texted again), then a member's write on D that changes another
+--      flag must not set K's do-not-text again. A flag that D gets newly (false to true) is still carried, START or not
+create function pg_temp.member_sql(p_sql text) returns void language plpgsql as $$
+begin
+  perform set_config('request.jwt.claims', json_build_object('sub', '0e500000-0000-0000-0000-0000000000e1', 'role', 'authenticated', 'aal', 'aal2')::text, true);
+  execute 'set local role authenticated';
+  execute p_sql;
+  execute 'reset role';
+  perform set_config('request.jwt.claims', '', true);
+end $$;
+insert into public.customers (id, business_id, first_name, phone, do_not_sms) values
+  ('0e500000-0000-0000-0000-0000000f0031', '0e500000-0000-0000-0000-0000000000a1', 'KeepS', '+15555550896', false),
+  ('0e500000-0000-0000-0000-0000000f0032', '0e500000-0000-0000-0000-0000000000a1', 'DropS', '+15555550897', true);
+select pg_temp.merge('0e500000-0000-0000-0000-0000000f0031', '0e500000-0000-0000-0000-0000000f0032');
+select set_config('request.jwt.claims', '', true);
+select public.zella_record_consent('0e500000-0000-0000-0000-0000000000a1', 'sms', 'opted_in', 'inbound_sms_keyword', null, '+15555550896', null, 'transactional', 'START', '{}'::jsonb);
+select pg_temp.check(pg_temp.can('0e500000-0000-0000-0000-0000000f0031', 'sms'), 'a START after the merge makes the kept customer textable again');
+select pg_temp.member_sql($s$update public.customers set do_not_email = false where id = '0e500000-0000-0000-0000-0000000f0032'$s$);
+select pg_temp.check(pg_temp.can('0e500000-0000-0000-0000-0000000f0031', 'sms')
+                     and not (select do_not_sms from public.customers where id = '0e500000-0000-0000-0000-0000000f0031'),
+                     'a member''s write of another flag on the merged-away record doesn''t undo a START recorded after the merge');
+select pg_temp.member_sql($s$update public.customers set do_not_sms = false where id = '0e500000-0000-0000-0000-0000000f0032'$s$);
+select pg_temp.member_sql($s$update public.customers set do_not_sms = true where id = '0e500000-0000-0000-0000-0000000f0032'$s$);
+select pg_temp.check(not pg_temp.can('0e500000-0000-0000-0000-0000000f0031', 'sms')
+                     and (select do_not_sms from public.customers where id = '0e500000-0000-0000-0000-0000000f0031'),
+                     'a flag newly set on the merged-away record (false to true) still reaches the kept customer, START or not');
+-- 12d. staff cleared it on K: they recorded the customer's opt-in (zella_record_consent, source staff) and cleared
+--      do-not-text (zella_set_contact_preferences). A write on D that clears a different flag doesn't set it again
+insert into public.customers (id, business_id, first_name, phone, do_not_sms) values
+  ('0e500000-0000-0000-0000-0000000f0041', '0e500000-0000-0000-0000-0000000000a1', 'KeepT', '+15555550898', false),
+  ('0e500000-0000-0000-0000-0000000f0042', '0e500000-0000-0000-0000-0000000000a1', 'DropT', '+15555550899', true);
+update public.customers set do_not_email = true where id = '0e500000-0000-0000-0000-0000000f0042';
+select pg_temp.merge('0e500000-0000-0000-0000-0000000f0041', '0e500000-0000-0000-0000-0000000f0042');
+select pg_temp.member_sql($s$select public.zella_record_consent('0e500000-0000-0000-0000-0000000000a1', 'sms', 'opted_in', 'staff', '0e500000-0000-0000-0000-0000000f0041', null, null, 'transactional', null, '{}'::jsonb)$s$);
+select pg_temp.member_sql($s$select public.zella_set_contact_preferences('0e500000-0000-0000-0000-0000000000a1', '0e500000-0000-0000-0000-0000000f0041', null, false, null, null)$s$);
+select pg_temp.check(not (select do_not_sms from public.customers where id = '0e500000-0000-0000-0000-0000000f0041'), 'staff recorded an opt-in on the kept customer and cleared its do-not-text');
+select pg_temp.member_sql($s$update public.customers set do_not_email = false where id = '0e500000-0000-0000-0000-0000000f0042'$s$);
+select pg_temp.check(not (select do_not_sms from public.customers where id = '0e500000-0000-0000-0000-0000000f0041')
+                     and pg_temp.can('0e500000-0000-0000-0000-0000000f0041', 'sms'),
+                     'a write on the merged-away record that clears a different flag doesn''t set the kept customer''s do-not-text again after staff cleared it with an opt-in');
+-- 12e. never across businesses (TEN-3, NN-8): K's do-not-text was cleared with no opt-in recorded in K's business, and a
+--      customer of another business with K's number texts START there. A write on D that clears another flag sets K's
+--      do-not-text again (the other business's opt-in doesn't count), and the other business's customer is untouched
+insert into public.customers (id, business_id, first_name, phone, do_not_sms) values
+  ('0e500000-0000-0000-0000-0000000f0051', '0e500000-0000-0000-0000-0000000000a1', 'KeepU', '+15555550881', false),
+  ('0e500000-0000-0000-0000-0000000f0052', '0e500000-0000-0000-0000-0000000000a1', 'DropU', '+15555550882', true),
+  ('0e500000-0000-0000-0000-0000000f0053', '0e500000-0000-0000-0000-0000000000a2', 'OtherU', '+15555550881', true);
+update public.customers set do_not_email = true where id = '0e500000-0000-0000-0000-0000000f0052';
+select pg_temp.merge('0e500000-0000-0000-0000-0000000f0051', '0e500000-0000-0000-0000-0000000f0052');
+update public.customers set do_not_sms = false where id = '0e500000-0000-0000-0000-0000000f0051';
+select set_config('request.jwt.claims', '', true);
+select public.zella_record_consent('0e500000-0000-0000-0000-0000000000a2', 'sms', 'opted_in', 'inbound_sms_keyword', null, '+15555550881', null, 'transactional', 'START', '{}'::jsonb);
+select pg_temp.member_sql($s$update public.customers set do_not_email = false where id = '0e500000-0000-0000-0000-0000000f0052'$s$);
+select pg_temp.check((select do_not_sms from public.customers where id = '0e500000-0000-0000-0000-0000000f0051')
+                     and not (select do_not_sms from public.customers where id = '0e500000-0000-0000-0000-0000000f0053')
+                     and not exists (select 1 from public.audit_logs where business_id = '0e500000-0000-0000-0000-0000000000a2' and action = 'customer.merged_flag_carried'),
+                     'another business''s START on the same number never stops the flag reaching the kept customer, and that business is untouched');
 -- 13. a record already merged away can't be merged again: a stable code the app translates for staff (DB-12),
 --     nothing changed; an archived kept record is still refused (KEEP_ARCHIVED)
 create function pg_temp.try_merge(p_keep uuid, p_drop uuid) returns text language plpgsql as $$

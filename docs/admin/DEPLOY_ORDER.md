@@ -1419,6 +1419,10 @@ the definitions of every function it edits before (its archive keeps them too) a
    records (read only on customers; only merges whose dropped record is still archived and names that kept record;
    safe to run again). `zella_customer_resolve_merged`, `zella_customer_lock_final`,
    `zella_customer_merged_away(uuid, uuid)`, the flag carry and the consent guard follow links only from it;
+   the flag carry copies a flag the write leaves set on a merged-away record when it changed from false to true, or
+   when the kept customer has no opt-in for that flag's channel in its business recorded after the latest merge along
+   the chain (do-not-contact always), so a START after the merge is not undone by a write of another flag on the old
+   record (the reviewer on #728; option B), while a flag cleared on the kept customer with no opt-in is set again;
    `metadata.merged_into` is informational. A consent row's `merged_at` counts only when `zella_merge_marker_time` finds a
    ledger merge of the record its `merge_of` names at exactly that time (else the opt-in counts normally); the merge
    always writes its own marker on the rows it moves.
@@ -1435,7 +1439,7 @@ the definitions of every function it edits before (its archive keeps them too) a
    c74d488c6228a44c39bf593851810f3f (production's 8edd6d1e only), `zella_receive_inbound_email`
    acfa29914d10ac61f4bda3bfb8cd5f21 (dbadd571114e05e76bb6dcb08c351f0f after `sql/zella_inbound_email_sender.sql`), `zella_customer_lock_final` 7290d8abec6de367aceed1b3822c957d,
    `zella_consent_customer_guard` e7580d52c7c7a66f38f66b41c95b36b8, `zella_customer_merge_keys` 5837095ac4d6533ee6109f57a0829762, `zella_customer_resolve_merged`
-   a07d55009ead53e616f250035b325167, `zella_merged_flag_carry` 0989ae316d63cd4d64db176116c62340; the
+   a07d55009ead53e616f250035b325167, `zella_merged_flag_carry` 0b11e03aacabf79d108e34906b6cf7ac; the
    customer-structure lock's writers: `zella_record_email_event` abed357581539357eb13af1049829673,
    `zella_move_open_work` 33218b31fba451ff7befada5e176408a, `zella_offboard_member` 921a37106d55c769148c59a595ff0158,
    `zella_recover_orphaned_work` 8f0d13628ee63e3c3f219a87ec5abd4e, `zella_rebalance_assignments`
@@ -1558,7 +1562,9 @@ functions' definitions before (the archive keeps them too) and proof after.
    and so does its rollback (that file's rollback restores it). Its rollback comes before contact window's (which
    refuses while it is applied).
 3. Rollbacks: `sql/rollback/zella_consent_tie_callbacks_rollback.sql` and
-   `sql/rollback/zella_consent_tie_opt_out_rollback.sql` (exact; refuse `ROLLBACK_DRIFT` on change). The second never
+   `sql/rollback/zella_consent_tie_opt_out_rollback.sql` (exact; refuse `ROLLBACK_DRIFT` on change). The callbacks
+   rollback run again after both, on production's version (f461b104) or contact window's (a02b3cdd) with no archive
+   row of either file, changes nothing (`DB-2`; tested twice). The second never
    drops `zella_consent_latest` while any function's source mentions it (as written, comments and strings included;
    case-insensitive, whole word) or anything depends on it (`pg_depend`: a BEGIN ATOMIC function, a view); it refuses,
    naming them, and changes nothing (both specialists on #728). The one exception is an allow-list pinned by signature
