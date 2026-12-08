@@ -1935,17 +1935,19 @@ turned on only by the owner, one business first. Each step needs the owner's app
    This file accepts both production's version and the clock's (`d8d204d6…`, which becomes `4e1f925f…`), and the
    rollback restores whichever it found, each only from its paired original.
 7. n8n Review Replies (PR 3), after steps 2 and 4: regenerate from source (`node n8n/src/build.mjs`), then the owner
-   updates the live workflow with only these changes (`AUT-7`), selects the Custom Auth credential "Zella Google profile
-   client" (the same Google Cloud client as `google-profile`) on "Get fetch token" and "Get post token", and removes the
+   updates the live workflow with only these changes (`AUT-7`), selects the Custom Auth credential "Zella Voice Google
+   profile client" (the same Google Cloud client as `google-profile`) on "Get fetch token" and "Get post token", and removes the
    old shared Google OAuth2 credential. It keeps no execution data (a token passes through). Unpublished until the
    owner turns on `reviews_live`. Each reply passes the database's final check ("Final check",
    `zella_review_post_begin`, ARC-4) just before "Post reply on Google", naming its own claim token and the sign-in its
    access token is from; only its go posts. The key is asked for with the item's own claim token, and the result is saved
    only for that claim (`zella_review_post_result_for`). Before the final check nothing reaches the result call: a key
-   the database would not give goes back ("Release reply"), and a token Google's endpoint would not give is recorded as
-   a failed attempt (`zella_review_post_not_sent`, failed after 5). Reviews are read up to 4 pages of 50 a fetch and
-   saved only for the fetch's own claim (`zella_review_ingest_for`), with where the fetch stopped, so the next one
-   carries on (CodeAnt on #270). It needs step 2's file, so
+   the database would not give ("Record no key") or a token Google's endpoint would not give ("Record not sent") is
+   recorded as a failed attempt (`zella_review_post_not_sent`, failed after 5 with the owners told). Each fetch starts
+   from the newest reviews and pages back only until it meets reviews already read, at most 4 pages of 50 (also the
+   backfill when a profile is first linked), 2 locations a run so the worst fetch fits the 300 s run; a page is kept only
+   for the fetch's own claim, and only reviews that name its location (`zella_review_ingest_for`) (CodeAnt, tenant and
+   backend review of #270). It needs step 2's file, so
    this workflow never goes live before that file is applied.
 8. `sql/zella_review_post_result_brand.sql` (any time; independent of the steps above): the alert after 5 failed reply
    posts says "Zella Voice" in full. Guarded on production's `zella_review_post_result` (`1d925f2b…`); rollback

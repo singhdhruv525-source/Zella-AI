@@ -120,15 +120,17 @@ calendar, messaging status, navigation, no-show rebook, spam protection):
 n8n (done 2026-10-28, all unpublished): Follow-up Texts and Follow-up Emails send `cross_sell`; "Zella Voice - Review Replies"
 (`CrWVtn3AHmVYtPox`) created and tested with pinned data. **Replaced (D-87, D-90, 4 Dec 2026):** no shared Google login.
 Each business's own sign-in (`sql/zella_google_profile_sign_in.sql`): the worker gets that business's token for its claim
-only and exchanges it with the Custom Auth credential "Zella Google profile client" (client id and secret of the Google
+only and exchanges it with the Custom Auth credential "Zella Voice Google profile client" (client id and secret of the Google
 Cloud client the owner creates; select it on "Get fetch token" and "Get post token"). "Get Google reviews" and "Post
 reply on Google" carry no credential. A refused sign-in (`invalid_grant` at the token exchange, or a 401 from the
 Business Profile API itself) is reported with the sign-in the token is from, and the owner is asked to connect again. Remove the old Google OAuth2 credential from the live workflow when the source
 change is written back (`AUT-7`), and Zella Voice's Google account as manager from businesses' profiles once none need
-it. The Anthropic key stays on "Ask AI". A fetch reads up to 4 pages of 50 reviews ("Reviews page" to "More reviews");
-where it stopped is saved and the next fetch, within the hour, carries on from there. A token Google's endpoint would not
-give is recorded for the reply as a failed attempt ("Record not sent", failed after 5); a key the database would not
-give goes back ("Release reply"). Google's v4 review endpoints, paging included, are untested against the real API.
+it. The Anthropic key stays on "Ask AI". Each fetch starts from the newest reviews and pages back ("Reviews page" to "More
+reviews") only until it meets reviews already read, at most 4 pages of 50 (the backfill when a profile is first linked);
+2 locations a run. A page is kept only for its own claim and only reviews that name its location. A key or token that
+can't be had is recorded for the reply as a failed attempt ("Record no key", "Record not sent"; failed after 5); a refused
+sign-in gives the claim back ("Release reply"). Google's v4 review endpoints, paging included, are untested against the
+real API.
 Tests: `tests/features/run.sh` (staging only, 69 checks).
 
 ## Event based dispatch (`sql/zella_event_dispatch.sql`). Built 26 Nov 2026, not applied; each step needs approval
