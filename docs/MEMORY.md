@@ -790,7 +790,11 @@ most often needed:
   most recent at first connection, older ones never; built in #270, open, not live) and D-268 (new Google reviews
   picked up when they arrive, through Google Business Profile notifications pushed to Zella Voice; not built, a new
   build item; until then #270's poll moves from every 6 hours to every hour, and the hourly poll stays as a safety
-  net). D-264 (an erasure deletes, at once, every export that
+  net). D-214 addendum (8 Dec 2026, no new number): the owner's go-ahead to apply D-214 now in #702, without a
+  separate mock-up; the Auto pay off dialog drops "Your bill is ready to pay 7 days before your renewal date." and
+  "Your bill will be ready to pay 7 days before then." and now reads "If it isn't paid by your renewal date, your AI
+  receptionist and automations pause until it is. While they're paused, calls go to your own phone." Built in #702
+  (open), not live. D-264 (an erasure deletes, at once, every export that
   contains the customer; a download link lasts 24 hours from when it is made; the export is kept 7 days) is decided
   and recorded in #692; #700 builds the deletion. Coordinator calls under existing decisions, not owner decisions:
   under D-232 every late writer to an erased customer refuses or ignores the write (workflow finish, the
