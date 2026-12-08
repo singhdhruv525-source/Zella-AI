@@ -123,15 +123,21 @@ pass "the migration and the rollback take the schema change lock before their ve
 # transaction until it is told to end; the apply runs under its own run-unique name, and pg_locks (read after
 # pg_stat_clear_snapshot()) shows when that session holds its lock and when the apply waits for one.
 q() { "${P[@]}" -c "$1"; }
-hold() {   # $1 the statement taking the lock; the transaction stays open until unhold
+hold() {   # $1 the statement taking the lock; the transaction stays open until unhold. A psql session fed through
+  # fifos, not a coproc: the claim library keeps the run's one coproc (ZCLAIM_LK), and a second one while it lives makes
+  # bash warn on every run (reviewer P3 on #255, as #288 and #607). Writes go from a subshell, so a session that ended
+  # can't SIGPIPE the run
   HAPP="zpra_hold_${ZSFX}_$RANDOM"
-  coproc HOLD { exec env PGAPPNAME="$HAPP" "${P[@]}" 2>&1; }
-  printf 'begin; %s select %s;\n' "$1" "'held'" >&"${HOLD[1]}"
+  HDIR=$(mktemp -d) && mkfifo "$HDIR/in" "$HDIR/out" || { echo "FAIL no fifo for the holding session"; exit 1; }
+  PGAPPNAME="$HAPP" "${P[@]}" < "$HDIR/in" > "$HDIR/out" 2>&1 & HOLD_PID=$!
+  exec {HOLD_IN}> "$HDIR/in"; exec {HOLD_OUT}< "$HDIR/out"
+  ( printf 'begin; %s select %s;\n' "$1" "'held'" >&"$HOLD_IN" ) 2> /dev/null
   local x="" got=""   # the lock statement may print a line of its own (a void result); the session answers "held" once it holds it
-  while read -r -t 30 x <&"${HOLD[0]}"; do got+="$x "; [ "$x" = held ] && return 0; done
+  while read -r -t 30 x <&"$HOLD_OUT"; do got+="$x "; [ "$x" = held ] && return 0; done
   echo "FAIL the holding session did not take its lock: $got"; exit 1
 }
-unhold() { echo "rollback;" >&"${HOLD[1]}"; echo '\q' >&"${HOLD[1]}"; wait "$HOLD_PID" 2> /dev/null || true; }
+unhold() { ( printf 'rollback;\n\\q\n' >&"$HOLD_IN" ) 2> /dev/null; exec {HOLD_IN}>&-; wait "$HOLD_PID" 2> /dev/null || true
+  exec {HOLD_OUT}<&-; rm -rf "$HDIR"; }
 waits() {   # $1 application_name: that session is waiting for a lock now (1) or not (0)
   q "select pg_stat_clear_snapshot(); select count(*) from pg_locks l join pg_stat_activity a using (pid) where a.application_name = '$1' and not l.granted" | tail -1; }
 until_waits() { local i; for i in $(seq 1 3000); do [ "$(waits "$1")" -ge 1 ] && return 0; kill -0 "$2" 2> /dev/null || return 1; done; return 1; }

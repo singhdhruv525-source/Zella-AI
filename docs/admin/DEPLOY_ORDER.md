@@ -1179,7 +1179,9 @@ refused with a general error (nothing is saved). The new web app shows staff the
    one count and changes nothing:
    `select count(*) from public.crm_records r join public.business_members m on m.business_id = r.business_id and m.user_id = r.assigned_to and m.role = 'staff' and m.status = 'active' where r.archived_at is null and exists (select 1 from public.crm_records p where p.business_id = r.business_id and p.archived_at is null and (p.id = r.id or (r.closed_at is null and p.id::text in (select r.data ->> (f ->> 'key') from public.crm_record_types t cross join lateral jsonb_array_elements(coalesce(t.fields, '[]'::jsonb)) f where t.business_id = r.business_id and t.key = r.type_key and f ->> 'type' = 'record'))) and (exists (select 1 from public.crm_record_secrets s where s.record_id = p.id) or exists (select 1 from public.crm_record_files x where x.record_id = p.id and x.private and (x.status = 'ready' or (x.status not in ('removed', 'rejected') and x.uploaded_by = r.assigned_to)))));`
    Above zero, a manager of each business reviews those assignments; the count alone is not proof of misuse.
-2. Apply. Verify: `select tgname from pg_trigger where tgname = 'zella_private_record_access';`
+2. Apply. It waits at most 2 seconds for its lock on `crm_records` (`lock_timeout`, `AI-12`; records are written while
+   calls are handled): when the table is busy it stops with "lock timeout" and changes nothing, so run it again at a
+   quiet moment; the rollback does the same. Verify: `select tgname from pg_trigger where tgname = 'zella_private_record_access';`
 3. Rollback if needed: `sql/rollback/zella_private_record_access_rollback.sql` (refuses if the trigger or a function
    changed since; reopens the gap).
 
