@@ -9,7 +9,13 @@ set -u
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}
 . "$REPO/tests/lib/isolated_guard.sh"; RID=$(zella_run_id)
-DB=${ZT_DB:-zpcatlock_$RID}; DB2=${DB}_sg_$RID   # run-unique (ZT_DB may be given; its second database always is)
+DB=${ZT_DB:-zpcatlock_$RID}
+# the second database: run-unique always, and short enough whatever ZT_DB's length (CodeAnt on #288): a test name has at
+# most 41 characters (zella_require_isolated), so ZT_DB is cut to 29 before "_sg_" and the 8 character run id
+DB2=${DB:0:29}_sg_$RID
+for n in "$DB" "$DB2"; do
+  [[ "$n" =~ ^z[a-z0-9_]{1,40}$ ]] || { echo "REFUSED: '$n' is not a test database name (z, then lower case letters, digits and _, at most 41 characters; set ZT_DB to one)" >&2; exit 1; }
+done
 zella_require_not_template "$DB" "$DB2" || exit 1   # never the template build_live.sh copies
 # its databases are its own (CodeAnt P2 and the tenant specialist on #288; conduct 19, QA-1): run-unique names, each
 # recorded by OID when made (build_live.sh records into the exported list, and refuses to build over a database not in
