@@ -215,8 +215,8 @@ export const handle = withCors(async (req: Request): Promise<Response> => {
     if (t.status < 200 || t.status > 299) return json({ ok: false, error: problem(t.body.error ?? "token_exchange_failed") }, 400);
     if (typeof t.body.refresh_token !== "string" || typeof t.body.access_token !== "string") return json({ ok: false, error: "no_refresh_token" }, 400);
     if (!hasBusinessScope(t.body.scope)) return json({ ok: false, error: "scope_missing" }, 400);
-    const id = googleIdentity(t.body.id_token);
-    if (!id) return json({ ok: false, error: "no_google_account" }, 400);
+    const id = googleIdentity(t.body.id_token, c.id);
+    if ("error" in id) return json({ ok: false, error: id.error }, 400);
     const saved = await asServer("zella_google_profile_connection_save", { p_user_id: s.u, p_business_id: s.b, p_google_subject: id.subject,
       p_google_email: id.email, p_scopes: t.body.scope, p_refresh_token: t.body.refresh_token, p_nonce_hash: await nonceHash(s.n) });
     if (!saved.ok) return failed(saved.error);

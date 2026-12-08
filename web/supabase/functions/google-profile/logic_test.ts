@@ -54,12 +54,29 @@ Deno.test("the granted scope must include the Business Profile scope", () => {
   assert(!hasBusinessScope(undefined));
 });
 Deno.test("the Google account id and email from the ID token", () => {
-  const tok = (c: unknown) => `h.${enc(c)}.s`;
-  assertEquals(googleIdentity(tok({ sub: "1234567890", email: "owner@example.com" })), { subject: "1234567890", email: "owner@example.com" });
-  assertEquals(googleIdentity(tok({ sub: "1234567890" })), { subject: "1234567890", email: null });
-  assertEquals(googleIdentity(tok({ email: "owner@example.com" })), null);
-  assertEquals(googleIdentity(tok({ sub: "bad sub with spaces" })), null);
-  assertEquals(googleIdentity("not a token"), null);
+  const tok = (c: object) => `h.${enc({ iss: "https://accounts.google.com", aud: "gp-client", ...c })}.s`;
+  assertEquals(googleIdentity(tok({ sub: "1234567890", email: "owner@example.com" }), "gp-client"), { subject: "1234567890", email: "owner@example.com" });
+  assertEquals(googleIdentity(tok({ sub: "1234567890" }), "gp-client"), { subject: "1234567890", email: null });
+  assertEquals(googleIdentity(tok({ email: "owner@example.com" }), "gp-client"), { error: "no_google_account" });
+  assertEquals(googleIdentity(tok({ sub: "bad sub with spaces" }), "gp-client"), { error: "no_google_account" });
+  assertEquals(googleIdentity("not a token", "gp-client"), { error: "no_google_account" });
+});
+// the ID token must be for Zella Voice's own client, from Google (coordinator hardening of #268): its aud is the client
+// id and its iss Google's sign-in, either spelling Google uses; anything else is refused with a short name
+Deno.test("the ID token must name Zella Voice's client (aud) and Google (iss)", () => {
+  const tok = (c: object) => `h.${enc({ sub: "1234567890", ...c })}.s`;
+  for (const iss of ["accounts.google.com", "https://accounts.google.com"]) {
+    assertEquals(googleIdentity(tok({ iss, aud: "gp-client" }), "gp-client"), { subject: "1234567890", email: null }, iss);
+  }
+  assertEquals(googleIdentity(tok({ iss: "accounts.google.com", aud: ["gp-client"] }), "gp-client"), { subject: "1234567890", email: null });
+  for (const aud of ["other-client", "", undefined, ["gp-client", "other-client"], ["other-client"], 1, "gp-client "]) {
+    assertEquals(googleIdentity(tok({ iss: "accounts.google.com", aud }), "gp-client"), { error: "wrong_audience" }, JSON.stringify(aud));
+  }
+  for (const iss of ["https://evil.example.com", "accounts.google.com.evil", "http://accounts.google.com", "", undefined]) {
+    assertEquals(googleIdentity(tok({ iss, aud: "gp-client" }), "gp-client"), { error: "wrong_issuer" }, String(iss));
+  }
+  // with no client id configured nothing matches
+  assertEquals(googleIdentity(tok({ iss: "accounts.google.com", aud: "" }), ""), { error: "wrong_audience" });
 });
 Deno.test("only Google's sign-in and Business Profile read addresses are allowed (D-90.4)", () => {
   assert(allowedGoogleUrl(accountsUrl()));

@@ -75,14 +75,23 @@ export function hasBusinessScope(scope: unknown): boolean {
 
 // Google's account id ("sub") and email from the ID token the token endpoint returned over TLS (OpenID Connect: a token
 // received directly from the provider's token endpoint needs no signature check)
-export function googleIdentity(idToken: unknown): { subject: string; email: string | null } | null {
-  if (typeof idToken !== "string" || idToken.length > 16_000) return null;
-  try {
-    const c = JSON.parse(new TextDecoder().decode(fromB64url(idToken.split(".")[1] ?? "")));
-    if (!c || typeof c.sub !== "string" || !/^[A-Za-z0-9_.-]{1,255}$/.test(c.sub)) return null;
-    const email = typeof c.email === "string" && /^[^@\s]{1,200}@[^@\s]{1,118}$/.test(c.email) ? c.email : null;
-    return { subject: c.sub, email };
-  } catch { return null; }
+// The ID token comes straight from Google's token endpoint over TLS, in answer to this function's own code exchange, so
+// its signature is not checked here; its claims still must say it is Google's (iss, either spelling Google uses) and
+// for Zella Voice's own client (aud, the client id; a list only when it names that client alone). Anything else is
+// refused with a short name, before anything is saved (coordinator hardening of #268).
+const GOOGLE_ISSUERS = ["accounts.google.com", "https://accounts.google.com"];
+export function googleIdentity(idToken: unknown, clientId: string): { subject: string; email: string | null } | { error: string } {
+  const none = { error: "no_google_account" };
+  if (typeof idToken !== "string" || idToken.length > 16_000) return none;
+  let c: Record<string, unknown>;
+  try { c = JSON.parse(new TextDecoder().decode(fromB64url(idToken.split(".")[1] ?? ""))); } catch { return none; }
+  if (!c || typeof c !== "object") return none;
+  const aud = Array.isArray(c.aud) && c.aud.length === 1 ? c.aud[0] : c.aud;
+  if (typeof clientId !== "string" || !clientId || typeof aud !== "string" || aud !== clientId) return { error: "wrong_audience" };
+  if (typeof c.iss !== "string" || !GOOGLE_ISSUERS.includes(c.iss)) return { error: "wrong_issuer" };
+  if (typeof c.sub !== "string" || !/^[A-Za-z0-9_.-]{1,255}$/.test(c.sub)) return none;
+  const email = typeof c.email === "string" && /^[^@\s]{1,200}@[^@\s]{1,118}$/.test(c.email) ? c.email : null;
+  return { subject: c.sub, email };
 }
 
 // The only Google addresses this function calls (D-90.4): sign-in, revoke, and listing the person's accounts and an
