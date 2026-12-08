@@ -604,7 +604,9 @@ most often needed:
   show), and a read whose latest refresh failed never decides: the page used to keep showing the last status it read
   after a refresh failed, so an old "all fine" could hide a problem that started since; now it shows "Couldn't check
   whether calls can use your receptionist. Try again." (or the apology, when a freshly read versions list shows the
-  published version failed). The wording is unchanged. The test checks every column from the catalog (members read
+  published version failed). When the status read failed and the versions list loaded, that notice has its own Try
+  again ("Trying again…" while it reads the status again), since the page's error banner, which has one, shows only
+  when the versions read fails (8 Dec 2026, CodeAnt nitpick). The wording is unchanged. The test checks every column from the catalog (members read
   all but `sync_error`, anon none) and fails the run when it can't drop a database it made. It claims its database and
   template names for the whole run (a copy of #740's `tests/lib/name_claim.sh` at efdd987f, until #740 merges, whose
   template fingerprint comes from the shared `zclaim_inputs` that #740's `build_live.sh` uses too), holds

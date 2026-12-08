@@ -40,6 +40,11 @@ export function editorProblem({ status = null, statusFailed = false, versions = 
   return versions ? receptionistProblem(versions, null) : null;
 }
 
+// Whether the editor's notice offers its own Try again (CodeAnt nitpick on #291): when the status read failed, the
+// notice says "Try again", but the page's error banner, which has the button, shows only when the versions read failed.
+// So the notice offers it whenever the status failed and that banner doesn't already offer one.
+export const statusRetry = ({ statusFailed = false, versionsFailed = false } = {}) => statusFailed && !versionsFailed;
+
 // A database time to microseconds since 1970 (NaN when unreadable). The database sends microseconds and Date.parse keeps
 // only milliseconds, so a call served less than a millisecond after the problem would compare equal (CodeAnt on #291).
 // Below 2^53 for any date before the year 287396, so the sum is exact.

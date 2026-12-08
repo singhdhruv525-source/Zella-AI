@@ -383,7 +383,13 @@ T=public.agent_config_versions; R="\"$ZROLE\""
 grantdrift() {   # $1 the grants to plant over production's, $2 what it is
   local S out; zq "revoke select on public.agent_config_versions from authenticated"; zq "$1"; S=$(state); out=$(rollback)
   [[ "$out" == *ROLLBACK_DRIFT* ]] && [ "$(state)" = "$S" ] && ok "rollback refuses $2 with production's function and no archive, nothing changed" || bad "rollback with $2: ${out:-ran}"
-  zq "revoke all on $T from $R cascade"; zq "revoke all on public.agent_config_versions from authenticated"; zq "grant select on public.agent_config_versions to authenticated"; }
+  # the reset takes back everything a case can plant, table and column grants alike, by name (CodeAnt nitpick on #291:
+  # don't rely on a table REVOKE also clearing column grants), then checks production's grants are exactly back
+  zq "revoke all on $T from $R cascade"; zq "revoke all ($COLS) on $T from $R cascade"
+  zq "revoke all on public.agent_config_versions from authenticated cascade"; zq "revoke all ($COLS) on $T from authenticated cascade"
+  zq "grant select on public.agent_config_versions to authenticated"
+  [ "$(state)" = "$BEFORE" ] && ok "after $2, the reset leaves production's grants exactly as before" || { bad "the reset after $2"; diff <(echo "$BEFORE") <(state); }; }
+COLS=$("${P[@]}" -c "select string_agg(quote_ident(attname), ', ' order by attnum) from pg_attribute where attrelid = '$T'::regclass and attnum > 0 and not attisdropped")
 grantdrift "grant select (sync_error) on public.agent_config_versions to authenticated" "a SELECT on sync_error alone"
 grantdrift "grant select (id, business_id, agent_id, version, config, status, validation_errors, sync_status, created_by, published_by, published_at, created_at) on public.agent_config_versions to authenticated" "the file's column grants"
 grantdrift "grant select on public.agent_config_versions to authenticated; grant select (sync_error) on public.agent_config_versions to authenticated" "the table wide SELECT with a column grant beside it"

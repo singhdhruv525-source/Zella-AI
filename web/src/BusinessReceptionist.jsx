@@ -7,7 +7,7 @@ import { PhoneField } from "./formFields";
 import { formatDay, formatTime } from "./businessTime";
 import { useEmergencyPolicy } from "./useEmergencyPolicy.js";
 import { emergencyCheckNotice, handoverEmergencyNote } from "./emergencyPolicy.js";
-import { editorProblem } from "./receptionistProblem";
+import { editorProblem, statusRetry } from "./receptionistProblem";
 
 const SETTINGS_DIDNT_LOAD = "Your AI receptionist's settings didn't load. Try again.";
 
@@ -214,7 +214,19 @@ function Editor({ agent, base, onSaved }) {
   );
 }
 
-function Versions({ workspace, versions, apology, onRestored }) {
+// The receptionist notice: the apology or the "couldn't check" line, with its own Try again when the status read failed
+// and nothing else on the page offers one (statusRetry, CodeAnt nitpick on #291); "Trying again…" while it reads again.
+function ProblemNotice({ text, retry }) {
+  if (!text) return null;
+  return (
+    <div className="ba-banner" role="status">
+      <span>{text}</span>
+      {retry && <button type="button" className="ba-btn sm" disabled={retry.busy} onClick={retry.run}>{retry.busy ? "Trying again…" : "Try again"}</button>}
+    </div>
+  );
+}
+
+function Versions({ workspace, versions, apology, retry, onRestored }) {
   const [busy, setBusy] = useState("");
   const [problem, setProblem] = useState("");
   async function restore(v) {
@@ -231,7 +243,7 @@ function Versions({ workspace, versions, apology, onRestored }) {
       <div className="ba-panel-head"><div className="ba-panel-title"><div><h2>Versions</h2><p>Every saved change, newest first.</p></div></div></div>
       <div className="ba-panel-body">
         {problem && <div className="ba-banner error" role="alert"><span>{problem}</span></div>}
-        {apology && <div className="ba-banner" role="status"><span>{apology}</span></div>}
+        <ProblemNotice text={apology} retry={retry} />
         {!versions.length ? <Empty title="No versions yet">The first change you save appears here.</Empty> : (
           <ul className="ba-list">
             {versions.map((v) => {
@@ -282,17 +294,23 @@ export function ReceptionistEditor({ workspace, agent, onNotice, stacked }) {
   }, [agent?.id, canManage, workspace.id]);
   // useLoad keeps the last data through a reload, so the notice doesn't blink while both are read again; when a reload
   // fails that data is stale, and editorProblem never lets it decide (CodeAnt on #291)
+  // while the notice's own Try again reads the status again, it still counts as failed, so the notice keeps its words and
+  // shows "Trying again…" instead of blinking out (useLoad clears the error as a read starts)
+  const [retrying, setRetrying] = useState(false);
+  const statusFailed = Boolean(delivery.error) || retrying;
   const apology = editorProblem({
-    status: delivery.data, statusFailed: Boolean(delivery.error), versions: data?.versions ?? null, versionsFailed: Boolean(error),
+    status: delivery.data, statusFailed, versions: data?.versions ?? null, versionsFailed: Boolean(error),
   });
   const reloadAll = () => { delivery.reload(); return reload(); };
+  const retry = statusRetry({ statusFailed, versionsFailed: Boolean(error) })
+    ? { run: async () => { setRetrying(true); try { await delivery.reload(); } finally { setRetrying(false); } }, busy: retrying } : null;
 
   if (!agent) return null;
   if (!canManage) return <p className="ba-muted pad-top">An owner, admin or manager can change what the AI receptionist says.</p>;
   return (
     <>
       <Notice error={error} onRetry={reloadAll} plain={error === SETTINGS_DIDNT_LOAD} />
-      {apology && !data && <div className="ba-banner" role="status"><span>{apology}</span></div>}
+      {!data && <ProblemNotice text={apology} retry={retry} />}
       {loading && !data && <p className="ba-muted">Loading…</p>}
       {data && (
         <div className={stacked ? "ba-stack-1" : "ba-grid-2"} style={{ marginTop: 16 }}>
@@ -300,7 +318,7 @@ export function ReceptionistEditor({ workspace, agent, onNotice, stacked }) {
             if (published) onNotice?.(`Version ${version} published. Rules apply from the next call; wording changes wait for the AI receptionist update.`);
             reloadAll();
           }} />
-          <Versions workspace={workspace} versions={data.versions} apology={apology} onRestored={(version) => { onNotice?.(`Brought back as version ${version}. Rules apply from the next call; wording changes wait for the AI receptionist update.`); reloadAll(); }} />
+          <Versions workspace={workspace} versions={data.versions} apology={apology} retry={retry} onRestored={(version) => { onNotice?.(`Brought back as version ${version}. Rules apply from the next call; wording changes wait for the AI receptionist update.`); reloadAll(); }} />
         </div>
       )}
     </>

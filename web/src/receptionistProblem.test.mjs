@@ -4,7 +4,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { RECEPTIONIST_PROBLEM, RECEPTIONIST_UNCHECKED, editorProblem, receptionistProblem } from "./receptionistProblem.js";
+import { RECEPTIONIST_PROBLEM, RECEPTIONIST_UNCHECKED, editorProblem, receptionistProblem, statusRetry } from "./receptionistProblem.js";
 
 const TECHNICAL = "model setting missing: provider rejected the request";
 
@@ -142,4 +142,19 @@ test("both refreshes failed after earlier successes: neither stale read decides"
   const okEarlier = { version: { sync_status: "live" }, last_problem: null, last_served_at: "2026-12-05T10:00:00Z" };
   assert.equal(editorProblem({ status: okEarlier, statusFailed: true, versions: failedList, versionsFailed: true }), RECEPTIONIST_UNCHECKED);
   assert.equal(editorProblem({ statusFailed: true, versions: failedList, versionsFailed: true }), RECEPTIONIST_UNCHECKED);
+});
+
+// CodeAnt nitpick on #291: when the status read fails but the versions list loads, the notice says "Try again" with
+// nothing to press (the page's error banner, which has the button, shows only when the versions read failed). The
+// notice offers its own Try again whenever the status read failed and the page's banner doesn't already offer one.
+test("a failed status read with the versions list loaded: the notice offers Try again", () => {
+  assert.equal(statusRetry({ statusFailed: true, versionsFailed: false }), true);
+  // the notice it goes with is the "couldn't check" line, or the apology from a list that shows a failed version
+  assert.equal(editorProblem({ statusFailed: true, versions: [{ id: "1", status: "published", sync_status: "live" }] }), RECEPTIONIST_UNCHECKED);
+});
+test("no Try again of its own when the status loaded, or when the page's error banner already offers one", () => {
+  assert.equal(statusRetry({ statusFailed: false, versionsFailed: false }), false);
+  assert.equal(statusRetry({ statusFailed: false, versionsFailed: true }), false);
+  assert.equal(statusRetry({ statusFailed: true, versionsFailed: true }), false);
+  assert.equal(statusRetry({}), false);
 });
