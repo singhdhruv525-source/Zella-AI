@@ -9,7 +9,9 @@
 #     production's structure exactly, twice; the file applies again;
 #   - every version it accepts (main's only, conduct 20): on sql/zella_contact_window.sql, sql/zella_tool_policy_shared.sql
 #     (on production and on contact_window) and sql/zella_emergency_alert_email.sql the file applies and the behavior
-#     passes; each of those files coming after it refuses (VERSION_MISMATCH) and changes nothing.
+#     passes; each of those files coming after it refuses (VERSION_MISMATCH) and changes nothing, unless it was rebuilt
+#     on top of this file (owner decision D-258): then it applies, gives exactly this file's md5s on its versions, and the
+#     behavior still passes (AFTER_OK, below).
 #   ZTEST_DB (default zcb_cust_$$) and ZPG_TEMPLATE (default zlive) choose the names; every database made here is dropped.
 set -u
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"; HERE="$REPO/tests/callback_customer"
@@ -19,9 +21,32 @@ DB=${ZTEST_DB:-zcb_cust_$$}
 P=(psql -X -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1)
 M="$REPO/sql/zella_callback_customer.sql"; R="$REPO/sql/rollback/zella_callback_customer_rollback.sql"
 fails=0; passes=0; ok() { echo "PASS $*"; passes=$((passes + 1)); }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }
-made=()
-cleanup() { for d in "${made[@]}"; do "${P[@]}" -d postgres -c "drop database if exists \"$d\" with (force)" > /dev/null 2>&1; done; }
-trap cleanup EXIT
+# every database this run makes is recorded by its OID once it exists, and only that very database is dropped (the
+# MADE/dropmade pattern of tests/security/run.sh): a name that already exists is refused, never dropped or rebuilt
+# (build_live.sh drops its target first). Each name is taken with create database, which fails when it exists. Two
+# drops (after the scheduling edit check and in the rebuilt files loop) are still by name: they sit next to the block
+# #731, #733 and #734 share, so changing them here would stop those three merging in any order; each drops only a
+# name this run took with create database moments before
+declare -A MADE=()
+dboid() { "${P[@]}" -d postgres -c "select oid from pg_database where datname = '$1'"; }
+mark() { local o; o=$(dboid "$1") || { echo "FAIL $1: its OID could not be read; if this run made it, drop it by this exact name"; exit 1; }
+  if [ -n "$o" ]; then MADE[$1]=$o; else unset "MADE[$1]"; fi; }
+claim() { zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$1" || exit 1
+  [ -z "$(dboid "$1")" ] && "${P[@]}" -d postgres -c "create database \"$1\"" > /dev/null 2>&1 \
+    || { echo "REFUSED: $1 already exists (or could not be made); this suite uses only databases it creates: set ZTEST_DB to a new name" >&2; exit 1; }
+  mark "$1"; }
+dropmade() { local o rec=${MADE[$1]:-}; unset "MADE[$1]"; [[ "$rec" =~ ^[0-9]+$ ]] || return 0
+  o=$(dboid "$1") || { echo "FAIL cleanup: $1 could not be checked; drop it by this exact name if it is this run's"; return 1; }
+  [ "$o" = "$rec" ] || return 0   # gone, or another database of that name since: never dropped
+  "${P[@]}" -d postgres -c "drop database if exists \"$1\" with (force)" > /dev/null 2>&1 && [ -z "$(dboid "$1")" ] \
+    || { echo "FAIL cleanup: $1 could not be dropped; drop it by this exact name"; return 1; }; }
+trap 'rc=$?; for d in "${!MADE[@]}"; do dropmade "$d" || rc=1; done; exit $rc' EXIT
+# every name this run will make (the longest suffix is _n678), checked before anything is built: a name too long or one
+# that already exists stops the suite here, never halfway
+for n in "$DB" "${DB}_n678" "${DB}_nd" "${DB}_ps1" "${DB}_ps2" "${DB}_se" "${DB}_v1" "${DB}_v2" "${DB}_v3" "${DB}_v4" "${DB}_v5" "${DB}_v6" "${DB}_v7" "${DB}_v8" "${DB}_now"; do
+  zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$n" || { echo "REFUSED: ZTEST_DB is too long for the names this suite derives from it ($n)" >&2; exit 1; }
+  [ -z "$(dboid "$n")" ] || { echo "REFUSED: $n already exists; this suite uses only databases it creates: set ZTEST_DB to a new name" >&2; exit 1; }
+done
 err() { "${P[@]}" -d "$1" -f "$2" 2>&1 | sed -nE 's/^.*ERROR: +([A-Z_]+):.*/\1/p; t; s/^.*ERROR: .*/ERROR/p' | head -1; }   # first error code of a file run (ERROR for one without a code), empty if none
 q() { "${P[@]}" -d "$1" -c "$2" 2>&1 | tail -1; }
 fp() { "${P[@]}" -d "$1" -f "$REPO/sql/live/fingerprint.sql" | md5sum; }
@@ -60,7 +85,7 @@ two_messages() {   # $1 database; echoes "count:second-message-kept"
 SE="$REPO/sql/zella_callback_scheduling_edit.sql"; MCM="$REPO/sql/zella_message_caller_match.sql"
 # the base is production just before #678 (--until), as before both were applied on 7 Dec 2026 (sql/MANIFEST lists them):
 # this suite applies #678 itself, or leaves it out on purpose
-fresh() { zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$1" || exit 1; made+=("$1"); "$REPO/tests/lib/build_live.sh" "$1" --until zella_message_caller_match > /dev/null || { bad "build $1"; return 1; }
+fresh() { claim "$1"; "$REPO/tests/lib/build_live.sh" "$1" --until zella_message_caller_match > /dev/null; local rc=$?; mark "$1"; [ $rc = 0 ] || { bad "build $1"; return 1; }
   [ "${2:-}" = bare ] || [ -z "$(err "$1" "$SE")" ] || { bad "scheduling_edit on $1"; return 1; }
   [ -n "${2:-}" ] || [ -z "$(err "$1" "$MCM")" ] || { bad "message_caller_match on $1"; return 1; }; }
 
@@ -70,7 +95,7 @@ V="${DB}_n678"; fresh "$V" se && {
   snap=$(fp "$V")
   [ "$(err "$V" "$M")" = "VERSION_MISMATCH" ] && [ "$(fp "$V")" = "$snap" ] \
     && ok "on a zella_ai_voice without #678 (a spoken number still picks a message's customer) the file refuses (VERSION_MISMATCH), changing nothing" || bad "no #678: $(err "$V" "$M")"
-  "${P[@]}" -d postgres -c "drop database if exists \"$V\" with (force)" > /dev/null; }
+  dropmade "$V" || bad "cleanup of $V"; }
 
 # callbacks already on file with numbers that have no digits ("unknown"; made before this file): the new index leaves
 # them out, as the old one did (their key was null), so the file applies, and the rollback doesn't count them as a
@@ -83,7 +108,7 @@ V="${DB}_nd"; fresh "$V" && {
   e1=$(err "$V" "$M"); e2=$(err "$V" "$R")
   [ -z "$e1" ] && [ -z "$e2" ] && [ "$(q "$V" "select count(*) from public.callbacks where business_id = '0c700000-0000-0000-0000-0000000000a1' and status = 'scheduled'")" = 2 ] \
     && ok "callbacks on file with numbers that have no digits neither stop the file nor make its rollback refuse; both stay" || bad "digitless rows: file [$e1] rollback [$e2]"
-  "${P[@]}" -d postgres -c "drop database if exists \"$V\" with (force)" > /dev/null; }
+  dropmade "$V" || bad "cleanup of $V"; }
 
 fresh "$DB" || exit 1
 before=$(fp "$DB"); before_acl=$(q "$DB" "$acl")
@@ -334,7 +359,7 @@ for order in "payment stop first" "backfill first"; do
   [ "$(err "$V" "$BR")" = "" ] && [ "$(q "$V" "select count(*) from public.payment_stop_tables where table_name = 'zella_callback_unverified_backfill'")" = 0 ] \
     && [ "$(q "$V" "select count(*) from public.payment_stop_tables")" = "$others" ] \
     && ok "$order: the backfill rollback removes only its own row; #676's list stays" || bad "$order: backfill rollback with the payment stop"
-  "${P[@]}" -d postgres -c "drop database if exists \"$V\" with (force)" > /dev/null
+  dropmade "$V" || bad "cleanup of $V"
 done
 
 # every version the file accepts (main's only, conduct 20), and the files it must come after refusing when they come later
@@ -363,7 +388,7 @@ for combo in "m" "cw" "t" "cwt" "e"; do   # each with #678 last, as it must be
                   from (select pg_get_functiondef('public.zella_ai_voice(text,uuid,text,jsonb)'::regprocedure) d) x")
     [ "$ns" = "true:false" ] && ok "on [$combo]: #678's undo check compares the caller ID null-safely (withheld caller ID keeps it strict)" || bad "on [$combo]: null-safe undo check [$ns]";;
   esac
-  "${P[@]}" -d postgres -c "drop database if exists \"$V\" with (force)" > /dev/null
+  dropmade "$V" || bad "cleanup of $V"
 done
 # main's viewer fix (sql/zella_callback_scheduling_edit.sql) applies after this file too (the other order is every
 # fresh copy above): both apply, and a viewer can neither add a callback nor schedule one from a call (TEN-9)
@@ -383,7 +408,19 @@ V="${DB}_se"; fresh "$V" bare && {
   [ -z "$r" ] && [ "$vw" = "NOT_ALLOWED,NOT_ALLOWED" ] && [ "$(behavior "$V")" = "ALL PASSED" ] \
     && ok "main's viewer fix (zella_callback_scheduling_edit.sql) applies after this file; viewers are refused on both callback functions" || bad "scheduling_edit after: chain [$r] viewer [$vw]"
   "${P[@]}" -d postgres -c "drop database if exists \"$V\" with (force)" > /dev/null; }
-# the other order: each of those files coming after this one refuses and changes nothing
+# the other order: each of those files coming after this one refuses and changes nothing, unless it was rebuilt on top
+# of this file (owner decision D-258). Then it applies, gives exactly the md5s in AFTER_OK (this file's md5s on that
+# file's versions, from this file's own lists) and the fix stays. A file counts as rebuilt when its text names the
+# version of this file's it now accepts (REBUILT_FROM): contact window #731, tool policy #733, the emergency alert email
+# #734. One block for all three, so the three pull requests merge in any order and each passes on its own
+declare -A AFTER_OK REBUILT_FROM SIGS=([zella_create_callback]='public.zella_create_callback(uuid,text,text,text,text,timestamp with time zone,uuid,uuid,uuid,text,text)'
+                                      [zella_ai_voice]='public.zella_ai_voice(text,uuid,text,jsonb)')
+REBUILT_FROM[zella_contact_window]=da0bf254779526bd621399be81e823ed
+AFTER_OK[zella_contact_window]="zella_create_callback=3a3e563f928e427288c628068d48d32d"
+REBUILT_FROM[zella_tool_policy_shared]=cf2dacc9d7958f11191ad1307821428c
+AFTER_OK[zella_tool_policy_shared]="zella_ai_voice=45d405b31af1e3115ab2bbabd7ca8296 zella_create_callback=9285ad0b3f7c8b23739b5e597fdc54fc"
+REBUILT_FROM[zella_emergency_alert_email]=45d405b31af1e3115ab2bbabd7ca8296
+AFTER_OK[zella_emergency_alert_email]="zella_ai_voice=84dc18a8196ec588cd2b9141eda69f60"
 for f in zella_contact_window zella_tool_policy_shared zella_emergency_alert_email; do
   n=$((n + 1)); V="${DB}_v$n"; fresh "$V" se || continue
   pre=(); [ $f = zella_contact_window ] && for x in $CWPRE; do pre+=("$(s $x)"); done
@@ -392,19 +429,25 @@ for f in zella_contact_window zella_tool_policy_shared zella_emergency_alert_ema
   r=$(chain "$V" "${pre[@]}" "$M"); [ -z "$r" ] || bad "order check for $f: $r"
   snap=$(fp "$V")
   e=$(err "$V" "$(s $f)")
-  [ "$e" = "VERSION_MISMATCH" ] && [ "$(fp "$V")" = "$snap" ] && [ "$(behavior "$V")" = "ALL PASSED" ] \
-    && ok "$f after this file refuses (VERSION_MISMATCH) and the fix stays" || bad "$f after this file: [$e]"
+  if grep -q "${REBUILT_FROM[$f]}" "$(s $f)"; then
+    got=""; for x in ${AFTER_OK[$f]}; do got+="${x%%=*}=$(q "$V" "select md5(pg_get_functiondef('${SIGS[${x%%=*}]}'::regprocedure))") "; done
+    [ -z "$e" ] && [ "${got% }" = "${AFTER_OK[$f]}" ] && [ "$(behavior "$V")" = "ALL PASSED" ] \
+      && ok "$f after this file applies (D-258): ${AFTER_OK[$f]}, and the fix stays" || bad "$f after this file: [$e] ${got% }"
+  else
+    [ "$e" = "VERSION_MISMATCH" ] && [ "$(fp "$V")" = "$snap" ] && [ "$(behavior "$V")" = "ALL PASSED" ] \
+      && ok "$f after this file refuses (VERSION_MISMATCH) and the fix stays" || bad "$f after this file: [$e]"
+  fi
   "${P[@]}" -d postgres -c "drop database if exists \"$V\" with (force)" > /dev/null
 done
 
 # today's production (the full sql/MANIFEST: #678 and this file applied on 7 Dec 2026, then #727): its functions are this
 # file's, and with main's scheduling_edit (still pending) the behavior passes
-V="${DB}_now"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$V" || exit 1; made+=("$V")
-if "$REPO/tests/lib/build_live.sh" "$V" > /dev/null; then
+V="${DB}_now"; claim "$V"; "$REPO/tests/lib/build_live.sh" "$V" > /dev/null; rc=$?; mark "$V"
+if [ $rc = 0 ]; then
   got=$(q "$V" "select md5(pg_get_functiondef('public.zella_ai_voice(text,uuid,text,jsonb)'::regprocedure)) || ' ' || md5(pg_get_functiondef('public.zella_create_callback'::regproc))")
   [ "$got" = "cf2dacc9d7958f11191ad1307821428c da0bf254779526bd621399be81e823ed" ] && [ -z "$(err "$V" "$SE")" ] && [ "$(behavior "$V")" = "ALL PASSED" ] \
     && ok "on today's production (the full manifest) its functions are this file's and the behavior passes" || bad "on today's production: [$got] $(behavior "$V")"
 else bad "build of today's production"; fi
-"${P[@]}" -d postgres -c "drop database if exists \"$V\" with (force)" > /dev/null
+dropmade "$V" || bad "cleanup of $V"
 
 echo "$passes passed, $fails failed"; [ "$fails" = 0 ]
