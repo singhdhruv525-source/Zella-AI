@@ -78,8 +78,12 @@ mark() { local o; o=$(dboid "$1") || { echo "FAIL $1: its OID could not be read;
 dropmade() { local o rec=${MADE[$1]:-}; unset "MADE[$1]"; [[ "$rec" =~ ^[0-9]+$ ]] || return 0
   o=$(dboid "$1") || { echo "FAIL cleanup: $1 could not be checked; drop it by this exact name if it is this run's"; return 1; }
   [ "$o" = "$rec" ] || return 0   # gone, or another database of that name since: never dropped
-  "${P[@]}" -d postgres -c "drop database if exists \"$1\" with (force)" > /dev/null 2>&1 && [ -z "$(dboid "$1")" ] \
-    || { echo "FAIL cleanup: $1 could not be dropped; drop it by this exact name"; return 1; }; }
+  "${P[@]}" -d postgres -c "drop database if exists \"$1\" with (force)" > /dev/null 2>&1 \
+    || { echo "FAIL cleanup: $1 could not be dropped; drop it by this exact name"; return 1; }
+  # the lookup that proves it is gone must itself succeed: a failed one prints nothing, which is not "gone" (CodeAnt
+  # nitpick on #292; tests/emergency_callback_late_failure/cleanup_check_test.sh)
+  o=$(dboid "$1") || { echo "FAIL cleanup: $1 could not be checked after the drop; drop it by this exact name if it is still there"; return 1; }
+  [ -z "$o" ] || { echo "FAIL cleanup: $1 could not be dropped; drop it by this exact name"; return 1; }; }
 cleanup() { local rc=$? d; for d in "${!MADE[@]}"; do [ "$d" = "$ZPG_TEMPLATE" ] || dropmade "$d" || rc=1; done
   [ "$TPL_NEW" = 1 ] && { dropmade "$ZPG_TEMPLATE" || rc=1; }; kill "$ZLK_PID" 2> /dev/null; rm -f "${FPFAIL:-}"; exit $rc; }
 trap cleanup EXIT

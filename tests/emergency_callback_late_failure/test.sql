@@ -144,8 +144,14 @@ begin
     (select count(*) = 1 from zt_open b where b.external_call_id = 'zt-em-10' and public.zella_digits(b.contact_number) = public.zella_digits('+15555550191') and b.priority = 'urgent'
        and b.summary like 'EMERGENCY - Fire alarm going off%' and position('transfer did not connect' in coalesce(b.note, '')) > 0),
     pg_temp.zt_seen('zt-em-10'));
-  perform pg_temp.zt_check('that order: the caller ID''s transfer callback stays open, and nothing is cancelled',
-    (select count(*) >= 1 from zt_open b where b.external_call_id = 'zt-em-10' and public.zella_digits(b.contact_number) = public.zella_digits('+15555550190'))
+  -- exactly one callback to the caller ID, exactly as the failed transfer made it, with the voice tool's own request in
+  -- its note once; two callbacks for the call in all (CodeAnt nitpick on #292: any count and any contents passed)
+  perform pg_temp.zt_check('that order: the caller ID''s transfer callback stays open, exactly one and as it was, and nothing is cancelled',
+    (select count(*) = 1 and bool_and(b.reason = 'transfer_failed' and b.priority = 'urgent' and b.contact_number = '+15555550190'
+                                      and b.summary like 'The caller asked for a person but the transfer did not connect.%'
+                                      and b.note = 'Also: emergency')
+       from zt_open b where b.external_call_id = 'zt-em-10' and public.zella_digits(b.contact_number) = public.zella_digits('+15555550190'))
+    and (select count(*) = 2 from public.callbacks b join public.calls c on c.id = b.call_id where c.external_call_id = 'zt-em-10')
     and not exists (select 1 from public.callbacks b join public.calls c on c.id = b.call_id where c.external_call_id = 'zt-em-10' and b.status = 'cancelled'),
     pg_temp.zt_seen('zt-em-10'));
   -- the same through the shared writer alone (transfer_failed, then the emergency to another number)
