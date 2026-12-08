@@ -40,6 +40,8 @@ Card 08's three functions are `{postgres=X,service_role=X}` (the card expected p
 service role is already the server's full-access role. Follow-up: `sql/zella_service_role_default_grants.sql` (#744, its own
 pull request and approval).
 
+Card 07's "What changes" says a refusal is kept for investigation. That needs callers: on production nothing records into it yet: its only callers are the pending work envelope files (`zella_envelope_reminders`, `zella_envelope_followup_texts`), and no edge function or workflow posts to `zella_record_tenant_mismatch`. The card is kept as written (the record of what was approved); the living documents say this (CodeAnt on #745).
+
 ## Not recorded here
 
 - Card P17 (the Postgres 17 check, `../cards/P17-postgres17.md`) ran on isolated clusters only on 8 Dec 2026, before card

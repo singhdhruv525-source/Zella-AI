@@ -77,7 +77,7 @@ no real customers; tests on it use those demo businesses. Every apply, deploy an
 checked read only afterwards and now in `sql/MANIFEST`: `zella_rollback_approvals` (card 01), `zella_shared_number_stop`
 (02a), `zella_callback_call_tenant_fk` (03), `zella_callback_scheduling_edit` (04a), `zella_inbound_email_sender` (04b),
 `zella_offer_code_attempts` (04d), `zella_legal_hold_deletions` (05b), `zella_admin_member_role` (06),
-`zella_tenant_mismatch_log` (07), `zella_dispatch_destination` (08), `zella_auto_reload_cap_max` (09),
+`zella_tenant_mismatch_log` (07; the record exists, but nothing records into it yet: its only callers are the pending work envelope files (`zella_envelope_reminders`, `zella_envelope_followup_texts`), and no edge function or workflow posts to `zella_record_tenant_mismatch`), `zella_dispatch_destination` (08), `zella_auto_reload_cap_max` (09),
 `zella_calls_at_same_time` (10), `zella_preset_field_privacy` (11), `zella_checkout_never_sent` (12) and
 `zella_merge_ledger` (13; the index prebuild 13a skipped, `customers` had 2 rows); migration log 20261208180927 to
 20261208192357. Card 05a deployed the `provider-deletions` edge function v7 (v6 before) ahead of 05b. No live switch
