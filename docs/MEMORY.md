@@ -1023,10 +1023,11 @@ most often needed:
   "EMERGENCY - " one, then the older, then the smaller id; before 8 Dec 2026 the pick was by time then id, and two
   callbacks made in one transaction share a time, so the random id decided (review of #292, D-108). Built in
   `sql/zella_one_callback_per_transfer.sql` (built, not applied; after #235's file and #725's, whose callback key it
-  keeps; brought onto #725 on 8 Dec 2026, when #725 was on production). Not changed there: when the provider
-  reports `failed`, the calls trigger still cancels a system `needs_human` callback of the call before queuing
-  `transfer_failed` (one open callback, but an emergency callback's words are then only on the cancelled row); fixed by
-  D-108 below.
+  keeps; brought onto #725 on 8 Dec 2026, when #725 was on production). When the provider reports `failed`, the
+  calls trigger still cancels a system `needs_human` callback of the call before queuing `transfer_failed`; since
+  8 Dec 2026 (CodeAnt nitpick on #278) an emergency's words on that cancelled callback are carried over to the new
+  urgent callback (its summary, with the transfer's words in the note), so they are always on a live callback; D-108 below stops
+  the cancellation itself.
 - **D-108, an emergency callback keeps its words when the transfer failure is reported late (owner, 5 Dec 2026;
   `AI-20`, D-95):** `sql/zella_emergency_callback_late_failure.sql` (built, not applied; after #235's and #278's files).
   The calls trigger no longer cancels the call's system `needs_human` callback on `failed` (only on `connected`, as

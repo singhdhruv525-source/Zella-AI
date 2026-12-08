@@ -49,7 +49,7 @@ end $$;
 -- Read from zella_create_callback itself (one of that file's two versions, or sql/zella_emergency_callback_late_failure.sql's
 -- on them, which keeps D-95's merge), never from an archive row
 create function pg_temp.d95() returns boolean language sql as $$
-  select md5(pg_get_functiondef('public.zella_create_callback(uuid,text,text,text,text,timestamp with time zone,uuid,uuid,uuid,text,text)'::regprocedure)) in ('f208fe14aa494a44690d4455b8d39ae8', 'c4cf921172d62093c7d852a7f984dbca', '35dbcd8d36606ecb7ccf7ec5f325bc98', 'fa3054575a0d86e22cc3822ce401863b');
+  select md5(pg_get_functiondef('public.zella_create_callback(uuid,text,text,text,text,timestamp with time zone,uuid,uuid,uuid,text,text)'::regprocedure)) in ('b4101afb7bd7287d40e8f73e877719b4', '2390e0c9ea43b34471c738d53e7aa705', '35dbcd8d36606ecb7ccf7ec5f325bc98', 'fa3054575a0d86e22cc3822ce401863b');
 $$;
 create function pg_temp.live(p_number text, p_reason text) returns table (id uuid, customer_id uuid, summary text, priority text, call_id uuid)
 language sql as $$

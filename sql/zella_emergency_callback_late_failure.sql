@@ -28,8 +28,8 @@
 -- No row is deleted or rewritten; callbacks cancelled before this file stay as they are.
 -- VERSION GUARD (DB-3), exact pairs: zella_calls_to_callbacks must be production's d806852d3bbdfa0a6e8e99e80ac7f370 (new
 -- 0c55bd05c3063df786fc7606814b6faa), and zella_create_callback zella_one_callback_per_transfer.sql's on #725's key:
--- f208fe14aa494a44690d4455b8d39ae8 (new 35dbcd8d36606ecb7ccf7ec5f325bc98) or, on sql/zella_contact_window.sql's,
--- c4cf921172d62093c7d852a7f984dbca (new fa3054575a0d86e22cc3822ce401863b). Otherwise VERSION_MISMATCH and nothing
+-- b4101afb7bd7287d40e8f73e877719b4 (new 35dbcd8d36606ecb7ccf7ec5f325bc98) or, on sql/zella_contact_window.sql's,
+-- 2390e0c9ea43b34471c738d53e7aa705 (new fa3054575a0d86e22cc3822ce401863b). Otherwise VERSION_MISMATCH and nothing
 -- changes. The versions replaced are archived first (zella_function_archive, migration
 -- 'zella_emergency_callback_late_failure'); a re-run on this file's versions checks that both archived originals are
 -- the paired ones, whole, or stops with VERSION_MISMATCH.
@@ -63,7 +63,7 @@ declare
   t_new constant text := '0c55bd05c3063df786fc7606814b6faa';
   -- zella_create_callback: the versions this file is written for (#278's, on #235 with #725's callback key, on
   -- production's function and on contact window's) and, at the same place, what each becomes (exact pairs)
-  s_from constant text[] := array['f208fe14aa494a44690d4455b8d39ae8', 'c4cf921172d62093c7d852a7f984dbca'];
+  s_from constant text[] := array['b4101afb7bd7287d40e8f73e877719b4', '2390e0c9ea43b34471c738d53e7aa705'];
   s_to constant text[] := array['35dbcd8d36606ecb7ccf7ec5f325bc98', 'fa3054575a0d86e22cc3822ce401863b'];
   t1 constant text := $o$  -- connected: a person took the call; failed: the urgent transfer_failed callback below replaces this one
   if coalesce(v_row ->> 'transfer_status', '') in ('connected', 'failed') and coalesce(v_old ->> 'transfer_status', '') not in ('connected', 'failed') then$o$;
