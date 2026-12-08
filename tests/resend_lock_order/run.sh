@@ -42,8 +42,10 @@ srv "select public.zella_live_switch_decide('${U}2', '$ID', true, 'ON', 'Partner
 inv() { q "insert into public.business_invitations (business_id, email, owner_name, role, status, invited_at, expires_at, invited_by)
          values ('$A', '$1', 'Test', 'staff', 'failed', now() - interval '1 day', now() + interval '1 day', '${U}8') returning id" | head -1; }
 # the race, synchronized on the locks themselves (CodeAnt on #722), never on timing: session 1 counts as
-# zella_invite_staff does (hour, then day); it takes the hour row, then waits until session 2 is blocked on a lock, and
-# only then takes the day row. Session 2 (the server step) starts only once session 1 holds the hour row (it is waiting
+# zella_invite_staff does (hour, then day); it takes the hour row, then waits until session 2 is blocked on a lock (a
+# lock of session 2 not granted in pg_locks; the activity snapshot is cleared before every look, since a transaction
+# otherwise keeps the view it read first, backend review of #722), and only then takes the day row. If session 2 never
+# waits within 10 seconds, session 1 stops with RACE_TIMEOUT and the check fails; it never goes on by timing. Session 2 (the server step) starts only once session 1 holds the hour row (it is waiting
 # in its loop). Before the fix session 2 holds the day row and waits for the hour row: a deadlock. Prints each outcome.
 appwait() {   # $1 application name, $2 wait event type or name; up to 10 seconds
   local n=0; until [ "$(q "select count(*) from pg_stat_activity where application_name = '$1' and (wait_event_type = '$2' or wait_event = '$2')")" = 1 ]; do
@@ -53,8 +55,12 @@ race() {
   q "delete from public.rate_limits where key like 'invite:business:$A:%'" > /dev/null
   ( PGAPPNAME=zr_race_s1 "${P[@]}" -c "begin" -c "select public.zella_rate_limit('invite:business:$A:h', 20, 3600)" \
       -c "do \$\$ declare n integer := 0; begin
-            while not exists (select 1 from pg_stat_activity where application_name = 'zr_race_s2' and wait_event_type = 'Lock') and n < 200 loop
-              perform pg_sleep(0.05); n := n + 1; end loop; end \$\$" \
+            loop
+              perform pg_stat_clear_snapshot();   -- else this transaction keeps its first view of pg_stat_activity
+              exit when exists (select 1 from pg_locks l join pg_stat_activity a on a.pid = l.pid
+                                 where a.application_name = 'zr_race_s2' and not l.granted);
+              n := n + 1; if n > 200 then raise exception 'RACE_TIMEOUT: session 2 never waited on a lock'; end if;
+              perform pg_sleep(0.05); end loop; end \$\$" \
       -c "select public.zella_rate_limit('invite:business:$A:d', 60, 86400)" -c "commit" > "$ZLOG1" 2>&1; echo "s1 $?" >> "$ZLOG1" ) &
   local S1=$!
   appwait zr_race_s1 PgSleep || { wait "$S1"; return; }   # session 1 holds the hour row and waits in its loop
