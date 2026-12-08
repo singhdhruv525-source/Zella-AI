@@ -23,8 +23,9 @@
 --     connected, and posts a reply only to the location its review came from (reviews.google_location_id) (TEN-13).
 --     A fetch's reviews are recorded only under the claim it was made with, for the location it was made for
 --     (zella_review_ingest_for; zella_review_ingest no longer records anything): a fetch that finishes after the owner
---     linked another profile changes nothing (CodeAnt nitpick on #267). A fetch reads up to 4 pages; where it stopped
---     (review_sources.fetch_page_token) is where the next one, within the hour, carries on (CodeAnt on #270).
+--     linked another profile changes nothing (CodeAnt nitpick on #267), and only reviews that name the claimed location
+--     are kept (tenant review of #270). Each fetch starts from the newest reviews and pages back only until it meets
+--     reviews already read (review_sources.fetch_seen_until, the newest update time read; backend review of #270).
 --   * Five failed fetches in a row stop the link ("error"): nothing is fetched or posted for it until the owner links a
 --     profile again, and its approved replies wait from then, as for a disconnected link (CodeAnt on #267).
 --   * Approved replies wait while Google is disconnected or the link is stopped, and post if the same profile is linked
@@ -62,6 +63,41 @@ do $$ begin
 end $$;
 select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
 
+-- each changed function is either an original it was made from or this file's version paired with it, and its archive
+-- row must agree (backend review of #267, as #291): this file's version only with its paired original archived whole
+-- (stored md5 and text md5 both that original), so the rollback can put it back; an original only with no archive row,
+-- or one that is exactly it. Anything else is refused (VERSION_MISMATCH), never kept by "on conflict do nothing".
+-- Returns true when the function is already this file's version; with p_insert it archives an original first.
+-- Session only (pg_temp), dropped before commit.
+create function pg_temp.zgp_archive(p_sig text, p_base text[], p_mine text[], p_insert boolean) returns boolean
+language plpgsql as $fn$
+declare v_cur text; v_def text; a_txt text; a_md5 text; v_have boolean; k integer;
+begin
+  if to_regprocedure(p_sig) is null then raise exception 'VERSION_MISMATCH: % is missing', p_sig; end if;
+  v_def := pg_get_functiondef(p_sig::regprocedure); v_cur := md5(v_def);
+  select md5(definition), definition_md5 into a_txt, a_md5 from public.zella_function_archive
+   where migration = 'zella_google_profile_sign_in' and signature = p_sig;
+  v_have := found;
+  k := array_position(p_mine, v_cur);
+  if k is not null then
+    if not v_have or a_txt is distinct from p_base[k] or a_md5 is distinct from p_base[k] then
+      raise exception 'VERSION_MISMATCH: % is this file''s version, but its archived original is missing or not the version it was made from (stored md5 %, text md5 %), so the rollback could not put it back. Ask the owner before changing the archive row (migration zella_google_profile_sign_in)', p_sig, a_md5, a_txt;
+    end if;
+    return true;
+  end if;
+  if array_position(p_base, v_cur) is null then
+    raise exception 'VERSION_MISMATCH: % is not a version this file was written for (md5 %)', p_sig, v_cur;
+  end if;
+  if v_have and (a_txt is distinct from v_cur or a_md5 is distinct from v_cur) then
+    raise exception 'VERSION_MISMATCH: an archive row of % is already there and is not its current version (stored md5 %, text md5 %). Ask the owner before clearing it (migration zella_google_profile_sign_in)', p_sig, a_md5, a_txt;
+  end if;
+  if p_insert and not v_have then
+    insert into public.zella_function_archive (migration, signature, definition, definition_md5)
+    values ('zella_google_profile_sign_in', p_sig, v_def, v_cur);
+  end if;
+  return false;
+end $fn$;
+
 -- ---------------------------------------------------------------- 0. everything is checked before anything changes
 do $$
 declare r record; v text;
@@ -74,20 +110,19 @@ begin
      or to_regprocedure('public.zella_platform_alert(text,text,text,text,uuid,text,jsonb)') is null then
     raise exception 'VERSION_MISMATCH: something this file needs is missing (apply sql/zella_reviews.sql, sql/zella_oauth_states.sql and sql/zella_model_defaults.sql first)';
   end if;
+  -- each function, and its archive row, as zgp_archive above: checked here, before anything changes
   for r in select * from (values
-      ('public.zella_oauth_state_issue(text,uuid,uuid,text,integer)', array['26d8f9711f20f6cef0b889c5848cac16', '3c293bb1bf7ccf7dcd378e079467d1f0', '7e97f7aa8692087f41a58189db1b1801', '9383a831f71d847afa51975aeebde197']),
-      ('public.zella_review_claim_fetch(integer)',          array['dacc5e7c8b016b864e17ebbb33099704', 'da5aedc7d8d4c172d728f34123abfdc4']),
-      ('public.zella_review_claim_posts(integer)',          array['80818e861c1ade88bfd03d448946d2bd', '2083111e530b35cdefda3edf66b48a2a']),
-      ('public.zella_review_work_waiting()',                array['2324e46734388b42d264c2b15b7d6478', '25117bfa52396f0ef0e3e67eebc2de77']),
-      ('public.zella_reviews_list(uuid,text)',              array['e2786339cb0558569995b908ed0984e8', '9ffb157a6e96d5fd06d5764af51ada1f']),
-      ('public.zella_review_decide(uuid,text,text)',        array['3abc7388988bc67c6cec125d4bee4d86', '98977cad95f940dd14dac9499efbff34']),
-      ('public.zella_review_ingest(uuid,integer,jsonb)',    array['6a30e27a2bca2377eb3964298ae91109', 'df98a4bf8ecb5bd80561cdf696978667']),
-      ('public.zella_review_source_save(uuid,text,text,boolean)', array['66f5340d37049e59141bd049b417f0c9', '8f8344fd3be999bef6fc47bcb45424bd']),
-      ('public.zella_run_scheduled_job(text)',              array['d18b6abe08cff38711d23510e9597434', '11f98c25c79c4358e48068d89bb5c64a']),
-      ('public.zella_run_schedule_group(text)',             array['da0cd70442d60d9879d36205d50c5d96', '76930df8564d05d7cbb59d45511629e9', 'd8d204d694f2626f2ad393affcff3ac7', '4e1f925fbc5a1cc791a06dc276b558ed'])) t(sig, ok) loop
-    if to_regprocedure(r.sig) is null then raise exception 'VERSION_MISMATCH: % is missing', r.sig; end if;
-    v := md5(pg_get_functiondef(r.sig::regprocedure));
-    if not (v = any (r.ok)) then raise exception 'VERSION_MISMATCH: % is not a version this file was written for (md5 %)', r.sig, v; end if;
+      ('public.zella_oauth_state_issue(text,uuid,uuid,text,integer)', array['26d8f9711f20f6cef0b889c5848cac16', '3c293bb1bf7ccf7dcd378e079467d1f0'], array['7e97f7aa8692087f41a58189db1b1801', '9383a831f71d847afa51975aeebde197']),
+      ('public.zella_review_claim_fetch(integer)', array['dacc5e7c8b016b864e17ebbb33099704'], array['2ecf7926202cf7aea0c62793ee2d98e5']),
+      ('public.zella_review_claim_posts(integer)', array['80818e861c1ade88bfd03d448946d2bd'], array['2083111e530b35cdefda3edf66b48a2a']),
+      ('public.zella_review_work_waiting()', array['2324e46734388b42d264c2b15b7d6478'], array['25117bfa52396f0ef0e3e67eebc2de77']),
+      ('public.zella_reviews_list(uuid,text)', array['e2786339cb0558569995b908ed0984e8'], array['9ffb157a6e96d5fd06d5764af51ada1f']),
+      ('public.zella_review_decide(uuid,text,text)', array['3abc7388988bc67c6cec125d4bee4d86'], array['98977cad95f940dd14dac9499efbff34']),
+      ('public.zella_review_ingest(uuid,integer,jsonb)', array['6a30e27a2bca2377eb3964298ae91109'], array['df98a4bf8ecb5bd80561cdf696978667']),
+      ('public.zella_review_source_save(uuid,text,text,boolean)', array['66f5340d37049e59141bd049b417f0c9'], array['8f8344fd3be999bef6fc47bcb45424bd']),
+      ('public.zella_run_scheduled_job(text)', array['d18b6abe08cff38711d23510e9597434'], array['11f98c25c79c4358e48068d89bb5c64a']),
+      ('public.zella_run_schedule_group(text)', array['da0cd70442d60d9879d36205d50c5d96', 'd8d204d694f2626f2ad393affcff3ac7'], array['76930df8564d05d7cbb59d45511629e9', '4e1f925fbc5a1cc791a06dc276b558ed'])) t(sig, base, mine) loop
+    perform pg_temp.zgp_archive(r.sig, r.base, r.mine, false);
   end loop;
   foreach v in array array['public.google_profile_connections', 'public.google_profile_candidates'] loop
     if to_regclass(v) is not null and obj_description(to_regclass(v), 'pg_class') is distinct from 'Zella Voice: Google profile sign-in v1 (sql/zella_google_profile_sign_in.sql)' then
@@ -117,8 +152,9 @@ do $$
 declare d text; n integer; a text; e text;
   sig constant text := 'public.zella_oauth_state_issue(text,uuid,uuid,text,integer)';
 begin
+  if pg_temp.zgp_archive(sig, array['26d8f9711f20f6cef0b889c5848cac16', '3c293bb1bf7ccf7dcd378e079467d1f0'],
+                         array['7e97f7aa8692087f41a58189db1b1801', '9383a831f71d847afa51975aeebde197'], false) then return; end if;
   d := pg_get_functiondef(sig::regprocedure);
-  if md5(d) in ('7e97f7aa8692087f41a58189db1b1801', '9383a831f71d847afa51975aeebde197') then return; end if;
   if md5(d) = '26d8f9711f20f6cef0b889c5848cac16' then
     a := $a$p_provider not in ('google', 'outlook')$a$; e := $w$p_provider not in ('google', 'outlook', 'google_profile')$w$;
   else
@@ -126,8 +162,8 @@ begin
   end if;
   n := (length(d) - length(replace(d, a, ''))) / length(a);
   if n <> 1 then raise exception 'VERSION_MISMATCH: % anchor found % times', sig, n; end if;
-  insert into public.zella_function_archive (migration, signature, definition, definition_md5)
-  values ('zella_google_profile_sign_in', sig, d, md5(d)) on conflict (migration, signature) do nothing;
+  perform pg_temp.zgp_archive(sig, array['26d8f9711f20f6cef0b889c5848cac16', '3c293bb1bf7ccf7dcd378e079467d1f0'],
+                              array['7e97f7aa8692087f41a58189db1b1801', '9383a831f71d847afa51975aeebde197'], true);
   execute replace(d, a, e);
   if md5(pg_get_functiondef(sig::regprocedure)) not in ('7e97f7aa8692087f41a58189db1b1801', '9383a831f71d847afa51975aeebde197') then
     raise exception 'VERSION_MISMATCH: % did not come out as this file''s version (md5 %)', sig, md5(pg_get_functiondef(sig::regprocedure));
@@ -213,9 +249,9 @@ alter table public.reviews add column if not exists post_sending_at timestamptz;
 -- TEN-13). The worker gets the token once, in the claim's answer.
 alter table public.reviews add column if not exists post_claim_hash text;
 alter table public.review_sources add column if not exists fetch_claim_hash text;
--- where the last fetch stopped (Google's nextPageToken, opaque), when it read its 4 pages and more were left: the next
--- fetch carries on from there (CodeAnt on #270). Cleared by the last page, a failed fetch and every link
-alter table public.review_sources add column if not exists fetch_page_token text;
+-- the newest update time of a review read for this link: the next fetch pages back only until it meets it, so it never
+-- reads the whole history again (backend review of #270). Only from reviews kept, never lowered; cleared by every link
+alter table public.review_sources add column if not exists fetch_seen_until timestamptz;
 do $$ begin
   if not exists (select 1 from pg_constraint where conname = 'review_sources_verification_check' and conrelid = 'public.review_sources'::regclass) then
     alter table public.review_sources add constraint review_sources_verification_check check (verification in ('unverified', 'google_sign_in'));
@@ -229,10 +265,6 @@ do $$ begin
   if not exists (select 1 from pg_constraint where conname = 'review_sources_connection_fkey' and conrelid = 'public.review_sources'::regclass) then
     alter table public.review_sources add constraint review_sources_connection_fkey foreign key (business_id, connection_id)
       references public.google_profile_connections (business_id, id) on delete set null (connection_id);
-  end if;
-  if not exists (select 1 from pg_constraint where conname = 'review_sources_fetch_page_token_check' and conrelid = 'public.review_sources'::regclass) then
-    alter table public.review_sources add constraint review_sources_fetch_page_token_check
-      check (fetch_page_token is null or (length(fetch_page_token) between 1 and 2048 and fetch_page_token !~ '[[:cntrl:]]'));
   end if;
   if not exists (select 1 from pg_constraint where conname = 'reviews_google_location_id_check' and conrelid = 'public.reviews'::regclass) then
     alter table public.reviews add constraint reviews_google_location_id_check check (google_location_id is null or google_location_id ~ '^[0-9]{1,30}$');
@@ -431,7 +463,7 @@ begin
     values (c.business_id, 'google', c.account_id, c.location_id, 'active', v_uid, 'google_sign_in', v_conn.id, now(), c.title, null, now())
     on conflict (business_id) do update set provider = 'google', account_id = excluded.account_id, location_id = excluded.location_id, status = 'active',
       verification = 'google_sign_in', connection_id = excluded.connection_id, verified_at = now(), location_title = excluded.location_title,
-      waiting_since = null, last_error = null, consecutive_failures = 0, claimed_at = null, fetch_page_token = null, next_fetch_at = now(), updated_at = now();
+      waiting_since = null, last_error = null, consecutive_failures = 0, claimed_at = null, fetch_seen_until = null, next_fetch_at = now(), updated_at = now();
   exception when unique_violation then
     raise exception 'LOCATION_LINKED_ELSEWHERE';
   end;
@@ -575,21 +607,28 @@ begin
   return 'released';
 end $fn$;
 
--- server only (n8n Review Replies): the worker could not get an access token for its claim (Google's token endpoint
--- failed; not a refused sign-in, which is reported and released) and sent nothing. Only for its own claim, not past the
+-- server only (n8n Review Replies): the worker sent nothing for its claim because the database would not give it the key
+-- (p_stage 'key': a missing Vault secret, an error each time) or Google's token endpoint would not give it an access
+-- token (p_stage 'token'; not a refused sign-in, which is reported and released). Only for its own claim, not past the
 -- final check: the attempt counts, as zella_review_post_result records a failed post (approved for a retry, or failed
--- after 5 with the owners told), so the reply never stays in "posting" to be claimed again every 15 minutes, and a
--- failure that lasts ends (CodeAnt on #270). One past the final check may be at Google: 'sent', nothing changes.
-create or replace function public.zella_review_post_not_sent(p_review_id uuid, p_claim uuid, p_status_code integer) returns text
+-- after 5 with the owners told), so the reply never stays in "posting" or is given back to be claimed again every
+-- minute, and a failure that lasts ends (CodeAnt and backend review on #270). The reply's post_error says which step
+-- failed, in the owner's words. One past the final check may be at Google: 'sent', nothing changes.
+create or replace function public.zella_review_post_not_sent(p_review_id uuid, p_claim uuid, p_stage text, p_status_code integer) returns text
 language plpgsql security definer set search_path = public as $fn$
-declare r public.reviews;
+declare r public.reviews; v text;
 begin
-  if p_review_id is null or p_claim is null then raise exception 'BAD_REQUEST'; end if;
+  if p_review_id is null or p_claim is null or p_stage is null or p_stage not in ('key', 'token') then raise exception 'BAD_REQUEST'; end if;
   select * into r from public.reviews where id = p_review_id for update;
   if r.id is null or r.status is distinct from 'posting' or r.post_claim_hash is distinct from encode(sha256(convert_to(p_claim::text, 'UTF8')), 'hex') then return 'not_claimed'; end if;
   if r.post_sending_at is not null and r.post_sending_at >= r.post_claimed_at then return 'sent'; end if;
   -- never a success: nothing reached Google
-  return public.zella_review_post_result(p_review_id, case when p_status_code between 200 and 299 then null else p_status_code end);
+  v := public.zella_review_post_result(p_review_id, case when p_status_code between 200 and 299 then null else p_status_code end);
+  update public.reviews set post_error = case p_stage
+           when 'key' then 'Zella Voice couldn''t use this business''s Google sign-in to post it.'
+           else 'Google didn''t give Zella Voice access to post it (it answered ' || coalesce(p_status_code::text, 'nothing') || ').' end
+   where id = p_review_id;
+  return v;
 end $fn$;
 
 -- server only (n8n Review Replies): Google's answer for a reply, recorded only for the claim that passed the final check
@@ -615,14 +654,15 @@ end $fn$;
 -- under the new location, where replies would go (CodeAnt nitpick on #267, TEN-13). The relink holds the link's row, so
 -- a late result waits for it and then sees the new location. Five failed fetches in a row stop the link ("error") and
 -- start the wait for its approved replies (D-90.3). zella_review_ingest, which names no claim, no longer records anything.
--- p_next_page: Google's nextPageToken when the worker stopped at its 4 pages with more left (CodeAnt on #270): kept, and
--- the next fetch, due within the hour, carries on from there (zella_review_claim_fetch's "page_token"). The last page
--- (null), a failed fetch, or a token that can't be kept (over 2048 characters or control characters) starts the next
--- fetch from the newest reviews again.
-create or replace function public.zella_review_ingest_for(p_business_id uuid, p_claim uuid, p_status_code integer, p_items jsonb, p_next_page text) returns jsonb
+-- Each review must name the claimed location exactly (Google's "accounts/<account>/locations/<location>/reviews/<id>",
+-- its id the review's own): one with no name, another location's or another review's is dropped and counted
+-- (wrong_location), never filed here, so a page of another business's location can never come in under this claim
+-- (tenant review of #270, TEN-13). fetch_seen_until keeps the newest update time of the reviews kept, never lowered:
+-- the next fetch pages back only until it meets it (backend review of #270).
+create or replace function public.zella_review_ingest_for(p_business_id uuid, p_claim uuid, p_status_code integer, p_items jsonb) returns jsonb
 language plpgsql security definer set search_path = public as $fn$
 declare s public.review_sources; it jsonb; v_new integer := 0; v_seen integer := 0; v_rating integer; v_ext text; v_ins boolean;
-  v_next text := case when length(p_next_page) between 1 and 2048 and p_next_page !~ '[[:cntrl:]]' then p_next_page end;
+  v_wrong integer := 0; v_upd timestamptz; v_newest timestamptz;
 begin
   if p_business_id is null or p_claim is null then raise exception 'BAD_REQUEST'; end if;
   select * into s from public.review_sources where business_id = p_business_id for update;
@@ -644,7 +684,6 @@ begin
            last_error = left('Google answered ' || coalesce(p_status_code::text, 'nothing'), 200),
            status = case when consecutive_failures + 1 >= 5 then 'error' else status end,
            waiting_since = case when consecutive_failures + 1 >= 5 then coalesce(waiting_since, now()) else waiting_since end,
-           fetch_page_token = null,
            next_fetch_at = now() + least(interval '6 hours', interval '15 minutes' * power(2, least(consecutive_failures, 4))), updated_at = now()
      where business_id = p_business_id;
     if s.consecutive_failures + 1 = 5 then
@@ -659,7 +698,16 @@ begin
     v_ext := left(nullif(trim(coalesce(it ->> 'external_id', '')), ''), 300);
     v_rating := case when (it ->> 'rating') ~ '^[1-5]$' then (it ->> 'rating')::integer end;
     continue when v_ext is null or v_rating is null;
+    if (it ->> 'name') is distinct from ('accounts/' || s.account_id || '/locations/' || s.location_id || '/reviews/' || v_ext) then
+      v_wrong := v_wrong + 1;
+      continue;
+    end if;
     v_seen := v_seen + 1;
+    v_upd := null;
+    if (it ->> 'update_time') ~ '^\d{4}-\d{2}-\d{2}T' then
+      begin v_upd := (it ->> 'update_time')::timestamptz; exception when others then v_upd := null; end;
+    end if;
+    v_newest := greatest(v_newest, v_upd);
     insert into public.reviews (business_id, provider, external_id, site, author_name, rating, body, reviewed_at, existing_reply, status, google_location_id)
     values (p_business_id, 'google', v_ext, 'Google', nullif(left(trim(coalesce(it ->> 'author_name', '')), 120), ''), v_rating,
             nullif(left(trim(coalesce(it ->> 'body', '')), 5000), ''),
@@ -678,9 +726,9 @@ begin
     v_ins := null;
   end loop;
   update public.review_sources set claimed_at = null, consecutive_failures = 0, last_error = null, status = 'active', last_fetched_at = now(),
-         fetch_page_token = v_next, next_fetch_at = now() + case when v_next is null then interval '6 hours' else interval '1 hour' end,
+         fetch_seen_until = greatest(fetch_seen_until, v_newest), next_fetch_at = now() + interval '6 hours',
          updated_at = now() where business_id = p_business_id;
-  return jsonb_build_object('ok', true, 'seen', v_seen, 'new', v_new);
+  return jsonb_build_object('ok', true, 'seen', v_seen, 'new', v_new, 'wrong_location', v_wrong);
 end $fn$;
 
 -- server only: Google refused the token, or the profile is gone or no longer verified. p_sign_in: the sign-in whose
@@ -826,8 +874,8 @@ revoke all on function public.zella_google_profile_mask_email(text), public.zell
   public.zella_google_profile_expire_waiting(), public.zella_google_profile_status(uuid),
   public.zella_admin_google_profile_unlink(uuid, text), public.zella_review_post_begin(uuid, uuid, uuid),
   public.zella_google_profile_connect_check(uuid), public.zella_review_post_release(uuid, uuid),
-  public.zella_review_post_result_for(uuid, uuid, integer), public.zella_review_ingest_for(uuid, uuid, integer, jsonb, text),
-  public.zella_review_post_not_sent(uuid, uuid, integer) from public, anon, authenticated;
+  public.zella_review_post_result_for(uuid, uuid, integer), public.zella_review_ingest_for(uuid, uuid, integer, jsonb),
+  public.zella_review_post_not_sent(uuid, uuid, text, integer) from public, anon, authenticated;
 grant execute on function public.zella_google_profile_can_connect(uuid), public.zella_google_profile_connect_check(uuid), public.zella_google_profile_candidates(uuid),
   public.zella_google_profile_link(uuid), public.zella_google_profile_status(uuid), public.zella_admin_google_profile_unlink(uuid, text) to authenticated;
 grant execute on function public.zella_google_profile_connection_save(uuid, uuid, text, text, text, text, text), public.zella_google_profile_candidates(uuid),
@@ -835,14 +883,14 @@ grant execute on function public.zella_google_profile_connection_save(uuid, uuid
   public.zella_google_profile_revoke_result(uuid, boolean), public.zella_google_profile_credentials(uuid, uuid),
   public.zella_google_profile_refused(uuid, text, uuid), public.zella_google_profile_expire_waiting(), public.zella_review_post_begin(uuid, uuid, uuid),
   public.zella_review_post_release(uuid, uuid), public.zella_review_post_result_for(uuid, uuid, integer),
-  public.zella_review_ingest_for(uuid, uuid, integer, jsonb, text), public.zella_review_post_not_sent(uuid, uuid, integer) to service_role;
+  public.zella_review_ingest_for(uuid, uuid, integer, jsonb), public.zella_review_post_not_sent(uuid, uuid, text, integer) to service_role;
 
 -- ---------------------------------------------------------------- 5. the review functions (archived, then replaced)
 do $m$
 declare r record; d text;
 begin
   for r in select * from (values
-  ('public.zella_review_claim_fetch(integer)', 'dacc5e7c8b016b864e17ebbb33099704', 'da5aedc7d8d4c172d728f34123abfdc4', $d$
+  ('public.zella_review_claim_fetch(integer)', 'dacc5e7c8b016b864e17ebbb33099704', '2ecf7926202cf7aea0c62793ee2d98e5', $d$
 CREATE OR REPLACE FUNCTION public.zella_review_claim_fetch(p_limit integer DEFAULT 10)
  RETURNS jsonb
  LANGUAGE plpgsql
@@ -862,9 +910,9 @@ begin
   c as (
     update public.review_sources s set claimed_at = now(), fetch_claim_hash = encode(sha256(convert_to(p.tok::text || ':' || s.location_id, 'UTF8')), 'hex')
       from p where s.business_id = p.business_id
-    returning s.business_id, s.account_id, s.location_id, s.fetch_page_token, p.tok)
+    returning s.business_id, s.account_id, s.location_id, s.fetch_seen_until, p.tok)
   select coalesce(jsonb_agg(jsonb_build_object('business_id', business_id, 'account_id', account_id, 'location_id', location_id, 'claim', tok,
-                                               'page_token', fetch_page_token)), '[]'::jsonb) into v from c;
+                                               'seen_until', fetch_seen_until)), '[]'::jsonb) into v from c;
   return v;
 end $function$
 $d$),
@@ -1013,11 +1061,7 @@ begin
 end $function$
 $d$)
   ) t(sig, base, mine, def) loop
-    d := pg_get_functiondef(r.sig::regprocedure);
-    if md5(d) = r.mine then continue; end if;
-    if md5(d) <> r.base then raise exception 'VERSION_MISMATCH: % is not a version this file was written for', r.sig; end if;
-    insert into public.zella_function_archive (migration, signature, definition, definition_md5)
-    values ('zella_google_profile_sign_in', r.sig, d, md5(d)) on conflict (migration, signature) do nothing;
+    if pg_temp.zgp_archive(r.sig, array[r.base], array[r.mine], true) then continue; end if;
     execute r.def;
     if md5(pg_get_functiondef(r.sig::regprocedure)) <> r.mine then
       raise exception 'VERSION_MISMATCH: % did not come out as this file''s version (md5 %)', r.sig, md5(pg_get_functiondef(r.sig::regprocedure));
@@ -1040,14 +1084,13 @@ begin
     ('public.zella_run_schedule_group(text)', array['da0cd70442d60d9879d36205d50c5d96', 'd8d204d694f2626f2ad393affcff3ac7'], array['76930df8564d05d7cbb59d45511629e9', '4e1f925fbc5a1cc791a06dc276b558ed'],
      $a$'zella_retention_auto_run', 'zella_business_deletion_purge_due']$a$,
      $e$'zella_retention_auto_run', 'zella_business_deletion_purge_due', 'zella_google_profile_expire_waiting']$e$)) t(sig, base, mine, anchor, entry) loop
+    if pg_temp.zgp_archive(r.sig, r.base, r.mine, false) then continue; end if;
     d := pg_get_functiondef(r.sig::regprocedure);
-    if md5(d) = any (r.mine) then continue; end if;
     k := array_position(r.base, md5(d));
     if k is null then raise exception 'VERSION_MISMATCH: % is not a version this file was written for', r.sig; end if;
     n := (length(d) - length(replace(d, r.anchor, ''))) / length(r.anchor);
     if n <> 1 then raise exception 'VERSION_MISMATCH: % anchor found % times', r.sig, n; end if;
-    insert into public.zella_function_archive (migration, signature, definition, definition_md5)
-    values ('zella_google_profile_sign_in', r.sig, d, md5(d)) on conflict (migration, signature) do nothing;
+    perform pg_temp.zgp_archive(r.sig, r.base, r.mine, true);
     execute replace(d, r.anchor, r.entry);
     if md5(pg_get_functiondef(r.sig::regprocedure)) <> r.mine[k] then
       raise exception 'VERSION_MISMATCH: % did not come out as this file''s version (md5 %)', r.sig, md5(pg_get_functiondef(r.sig::regprocedure));
@@ -1074,4 +1117,5 @@ begin
   end loop;
 end $$;
 
+drop function pg_temp.zgp_archive(text, text[], text[], boolean);
 commit;
