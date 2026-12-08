@@ -61,6 +61,12 @@ setfb "$GA" '"+15125550999"' > /dev/null; q "delete from public.business_invitat
 [[ "$("${P[@]}" -c "set default_transaction_isolation = 'repeatable read'" -f "$F" 2>&1)" == *ISOLATION_REQUIRED* ]] && [ "$(fns)" = 0 ] && ok "refuses repeatable read, changing nothing" || bad "isolation"
 "${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(fns)" = 3 ] && ok "applies" || { bad "apply: $("${P[@]}" -f "$F" 2>&1 | grep -m1 ERROR)"; finish; exit 1; }
 "${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(q "select count(*) from pg_trigger where tgname = 'zella_fallback_number_guard'")" = 5 ] && ok "applies again (five triggers)" || bad "twice"
+# the DEPLOY_ORDER verify step names every function the file makes with its md5, and each matches what was applied
+# (backend review of #681): lines "- `public.<function>`: `<md5>`" between fallback-md5-start and fallback-md5-end
+PINS=$(sed -n '/fallback-md5-start/,/fallback-md5-end/p' "$REPO/docs/admin/DEPLOY_ORDER.md" | sed -nE 's/^ *- `(public\.[^`]+)`: `([0-9a-f]{32})`.*/\1 \2/p')
+r=""; while read -r fn want; do [ -n "$fn" ] && r="$r$fn=$([ "$(q "select md5(pg_get_functiondef('$fn'::regprocedure))")" = "$want" ] && echo ok || echo WRONG) "; done <<< "$PINS"
+[ "$r" = "public.zella_fallback_number(uuid,text)=ok public.zella_fallback_number_guard()=ok public.zella_owner_invitation_give_back(uuid,timestamptz,timestamptz)=ok " ] \
+  && ok "the DEPLOY_ORDER verify step pins all three functions, each as applied" || bad "DEPLOY_ORDER pins: '$r'"
 
 # 1. creation can't finish without the number (owner decision, option A, 6 Dec 2026): the wizard's Owner step saves a
 # draft owner invitation before Phone & integrations, so a draft during setup is allowed; sending it is not
@@ -93,6 +99,8 @@ setfb "$GS" '"(512) 555-0996"' > /dev/null
 # back with zella_owner_invitation_give_back (server only): exactly that claim, only while the lease is the one given
 [ "$(claim owner1@aiphone.test)" = "" ] && [ "$(st owner1@aiphone.test)" = sent ] || bad "fixture: a sent owner invitation"
 IID=$(q "select id from public.business_invitations where email = 'owner1@aiphone.test'")
+# as a real send leaves it: emailed (invited_at) and linked to the owner's account (auth_user_id)
+q "update public.business_invitations set invited_at = now() - interval '1 day', auth_user_id = '${U}1' where id = '$IID'" > /dev/null
 T0=$(q "select updated_at from public.business_invitations where id = '$IID'")
 LEASE=$(q "update public.business_invitations set status = 'pending', updated_at = now() + interval '7 minutes' where id = '$IID' returning updated_at" | head -1)
 [ -n "$LEASE" ] && [ "$(st owner1@aiphone.test)" = pending ] || bad "fixture: Resend's reopen"
@@ -115,6 +123,18 @@ setfb "$GS" null > /dev/null
   && [ "$(st owner1@aiphone.test)" = pending ] && ok "it is no way past the check: Finish setup's claim in the same transaction is still refused" || bad "marker leak: $(st owner1@aiphone.test)"
 q "update public.business_invitations set status = 'pending', updated_at = now() - interval '1 minute' where id = '$IID'" > /dev/null
 [ "$("${P[@]}" -c "set role authenticated" -c "select public.zella_owner_invitation_give_back('$IID', now(), now())" 2>&1 | grep -c 'permission denied')" = 1 ] && ok "signed in people can't run it (server only)" || bad "give-back grant"
+# a never-sent owner invitation (no invited_at, no account) can't be marked sent through the give-back (tenant review of
+# #681): the function finds nothing to give back, and the guard checks the write even with the give-back's marker set
+# (a direct session can set that marker; it only ever lets through a row that was already sent)
+[ "$(invite "$S" ownerns@aiphone.test owner)" = "" ] || bad "fixture: a draft owner invitation"
+NID=$(q "select id from public.business_invitations where email = 'ownerns@aiphone.test'")
+NT0=$(q "select updated_at from public.business_invitations where id = '$NID'")
+NL=$(q "update public.business_invitations set updated_at = now() + interval '7 minutes' where id = '$NID' returning updated_at" | head -1)
+[ "$(srv "select public.zella_owner_invitation_give_back('$NID', '$NL', '$NT0')")" = f ] && [ "$(st ownerns@aiphone.test)" = pending ] \
+  && ok "a never-sent owner invitation can't be marked sent through the give-back" || bad "give-back of a never-sent invitation: $(st ownerns@aiphone.test)"
+[ "$(inv "begin; select set_config('zella.owner_invitation_give_back', '$NID', true); update public.business_invitations set status = 'sent', updated_at = '$NT0' where id = '$NID'; commit;")" = FALLBACK_NUMBER_REQUIRED ] \
+  && [ "$(st ownerns@aiphone.test)" = pending ] && ok "nor by setting the give-back's marker directly: the write is checked" || bad "marker on a never-sent invitation: $(st ownerns@aiphone.test)"
+q "delete from public.business_invitations where id = '$NID'" > /dev/null
 setfb "$GS" '"(512) 555-0996"' > /dev/null
 # 2. going live
 setfb "$GS" null > /dev/null
@@ -275,6 +295,10 @@ lockwait() {   # $1 table, $2 file, $3 lock mode: the file's error with the tabl
   echo "$(echo "$out" | grep -o -m1 'lock timeout')|$((t1 - t0))"; }
 TRG="select count(*) || ':' || string_agg(md5(pg_get_triggerdef(oid)), ',' order by tgrelid::regclass::text) from pg_trigger where tgname = 'zella_fallback_number_guard'"
 TB=$(q "$TRG")
+# the ai_agents constraint trigger can't be replaced, so it is dropped and made again: last, so a run holds ai_agents'
+# exclusive lock only for that moment, never while it waits on another table (backend review of #681)
+[ "$(grep -E '^(create or replace trigger|drop trigger|create constraint trigger)' "$F" | tail -2 | grep -c 'on public.ai_agents')" = 2 ] \
+  && ok "the ai_agents trigger is dropped and made again last" || bad "trigger order: $(grep -E '^(create or replace trigger|drop trigger|create constraint trigger)' "$F" | tail -2)"
 for t in business_phone_numbers ai_agent_configs; do
   r=$(lockwait $t "$F" "row exclusive"); [[ "$r" == "lock timeout|"* ]] && [ "${r#*|}" -lt 10 ] && [ "$(q "$TRG")" = "$TB" ] \
     && ok "apply with $t busy in another session: stops at its 2 second lock timeout, changing nothing" || bad "apply lock wait on $t: $r"

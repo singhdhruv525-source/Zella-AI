@@ -52,8 +52,8 @@ do $$
 declare f record;
   owned constant jsonb := '{
     "public.zella_fallback_number(uuid,text)": "f83ffe2c7e5cba586e15d5a4a50ee22f",
-    "public.zella_fallback_number_guard()": "f4fd1cfe7875707891ea5abf4248fd26",
-    "public.zella_owner_invitation_give_back(uuid,timestamptz,timestamptz)": "b9d249f3a6a20e84eb705ea33a44ad21"
+    "public.zella_fallback_number_guard()": "ea320be71045c9663ae4aebeeee83c70",
+    "public.zella_owner_invitation_give_back(uuid,timestamptz,timestamptz)": "5ef531c015fbe104674062ed1e430f1d"
   }';
 begin
   if to_regprocedure('public.zella_strict_e164(text)') is null or to_regprocedure('public.zella_business_for_number(text,text,uuid)') is null then
@@ -103,8 +103,13 @@ begin
     v_moved := tg_op = 'INSERT' or old.business_id is distinct from new.business_id;
     -- Resend's claim given back (backend review of #681): an invitation that was sent, reopened by Resend (pending, with a
     -- send lease) and not emailed goes back to sent at its old time. Only through zella_owner_invitation_give_back,
-    -- which marks this one row for this one statement, and only when nothing about the send changes: it emails nothing
+    -- which marks this one row for this one statement, and only when nothing about the send changes: it emails nothing.
+    -- Only an invitation that really went out before (invited_at and the owner's account set; tenant review of #681), so
+    -- a never-sent one can't become sent this way. The marker is a setting: a direct SQL session (a database role, never
+    -- the app's API) could set it, and then still only gives an already sent invitation, under an open lease, its sent
+    -- status back without emailing anyone; it never lets a first send or any other write past the check
     v_giveback := tg_op = 'UPDATE' and not v_moved and old.role = 'owner' and new.role = 'owner'
+      and old.invited_at is not null and old.auth_user_id is not null
       and old.status = 'pending' and new.status = 'sent' and old.updated_at > now() and new.updated_at < old.updated_at
       and new.invited_at is not distinct from old.invited_at and new.auth_user_id is not distinct from old.auth_user_id
       and new.expires_at is not distinct from old.expires_at
@@ -253,7 +258,8 @@ begin
   if p_updated_at is null or p_lease is null or p_updated_at >= p_lease then raise exception 'BAD_GIVE_BACK'; end if;
   perform set_config('zella.owner_invitation_give_back', p_invitation::text, true);
   update public.business_invitations set status = 'sent', updated_at = p_updated_at
-   where id = p_invitation and role = 'owner' and status = 'pending' and updated_at = p_lease;
+   where id = p_invitation and role = 'owner' and status = 'pending' and updated_at = p_lease
+     and invited_at is not null and auth_user_id is not null;   -- only one that really went out before
   get diagnostics n = row_count;
   perform set_config('zella.owner_invitation_give_back', '', true);
   return n > 0;
@@ -264,6 +270,7 @@ grant execute on function public.zella_owner_invitation_give_back(uuid, timestam
 -- AI-12: business_phone_numbers and ai_agent_configs (and the other three) are read on the call path, so the trigger DDL
 -- never queues behind a long transaction: it waits at most 2 seconds for each table's lock, then the file stops and
 -- nothing changes (run it again). CREATE OR REPLACE where PostgreSQL allows it; a constraint trigger can't be replaced
+-- (ai_agents', last)
 set local lock_timeout = '2s';
 create or replace trigger zella_fallback_number_guard before insert or update of status, role, business_id on public.business_invitations
   for each row execute function public.zella_fallback_number_guard();
@@ -271,9 +278,11 @@ create or replace trigger zella_fallback_number_guard before insert or update of
   for each row execute function public.zella_fallback_number_guard();
 create or replace trigger zella_fallback_number_guard before insert or update of e164, status on public.business_phone_numbers
   for each row execute function public.zella_fallback_number_guard();
+create or replace trigger zella_fallback_number_guard before update of escalation_rules, agent_id or delete on public.ai_agent_configs
+  for each row execute function public.zella_fallback_number_guard();
+-- last (backend review of #681): a constraint trigger can't be replaced, so it is dropped and made again, which takes
+-- ai_agents' exclusive lock; done after every other table's lock is held, it holds that lock only for this moment
 drop trigger if exists zella_fallback_number_guard on public.ai_agents;
 create constraint trigger zella_fallback_number_guard after insert or update of is_default, business_id or delete on public.ai_agents
   deferrable initially deferred for each row execute function public.zella_fallback_number_guard();
-create or replace trigger zella_fallback_number_guard before update of escalation_rules, agent_id or delete on public.ai_agent_configs
-  for each row execute function public.zella_fallback_number_guard();
 commit;

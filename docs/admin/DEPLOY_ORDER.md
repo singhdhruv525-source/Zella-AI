@@ -275,10 +275,15 @@ select b.id, b.name from public.businesses b
    switching on a Zella Voice number that is a live business's fallback number are refused with
    `FALLBACK_NUMBER_REQUIRED` for every writer (an owner invitation moved to another business is checked there, and
    sending one, or moving settings onto a live business's default receptionist, waits for a registration of its number in
-   progress). Verify: `select md5(pg_get_functiondef('public.zella_fallback_number_guard()'::regprocedure));` gives
-   `f4fd1cfe7875707891ea5abf4248fd26`, and `select count(*) from pg_trigger where tgname =
-   'zella_fallback_number_guard';` gives 5. The trigger DDL waits at most 2 seconds for each table's lock (AI-12): if a
-   busy table stops it, nothing changed; run it again.
+   progress). Verify: `select count(*) from pg_trigger where tgname = 'zella_fallback_number_guard';` gives 5, and
+   `select md5(pg_get_functiondef('<function>'::regprocedure));` gives, for each of the three functions:
+   <!-- fallback-md5-start -->
+   - `public.zella_fallback_number(uuid,text)`: `f83ffe2c7e5cba586e15d5a4a50ee22f`
+   - `public.zella_fallback_number_guard()`: `ea320be71045c9663ae4aebeeee83c70`
+   - `public.zella_owner_invitation_give_back(uuid,timestamptz,timestamptz)`: `5ef531c015fbe104674062ed1e430f1d`
+   <!-- fallback-md5-end -->
+   The trigger DDL waits at most 2 seconds for each table's lock (AI-12): if a busy table stops it, nothing changed; run
+   it again. `tests/fallback_number_required/run.sh` checks these pins against what it applied.
 
 Rollback: `sql/rollback/zella_fallback_number_required_rollback.sql` (drops the five triggers and three functions, waiting at most 2 seconds for each lock; no row
 changes).
