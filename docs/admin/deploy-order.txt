@@ -207,3 +207,4 @@ zella_offer_code_attempts   # #261 (SEC-12): needs only production's zella_offer
 zella_money_dates
 zella_checkout_never_sent   # D-121 (#604): needs only billing_checkouts and billing_outbox (applied); last, so its new holds table changes no earlier file's table checks
 zella_number_order_requests_off   # #401 (#169 R1, owner A1 and A4): after zella_number_order_approvers, whose zella_number_order_claim it changes (md5 a1a43457...); zella_number_order_request is production's; zella_business_addons accepts either version
+zella_admin_business_limits   # #688 (#169 R5): after zella_plan_limits_closed and zella_extra_number_capacity, whose zella_plan_limit_state (c7049449...) it replaces and whose zella_extra_numbers_paid it reads. #288 changes that md5 to 04b29e2e: recompute after #288 merges

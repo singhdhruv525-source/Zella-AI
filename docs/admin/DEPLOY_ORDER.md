@@ -1041,6 +1041,13 @@ first. R12a's keeps `payment_stop_events` when it has rows.
    "Ask to buy a number" needs R1's steps (Number requests while ordering is off) for its words.
 
 Rollback: the previous web build, the previous edge function, then `sql/rollback/zella_admin_business_limits_rollback.sql`.
+The rollback restores `zella_plan_limit_state` only from an archived text that is exactly the paired original
+(`ROLLBACK_ARCHIVE_MISSING` / `ROLLBACK_DRIFT`) and never recreates a missing one. Its line in
+`docs/admin/deploy-order.txt` is after #401's. Not ready to apply until #288 is in: this file is written against main's
+`zella_extra_number_capacity.sql`, which leaves `zella_plan_limit_state` at `c7049449…`. #288 (heads 3ca5d711 and
+2a54ed94, not merged) changes that to `04b29e2e…`, counting usage in the business's own month (`zella_business_month`).
+Once #288 is merged, this file's guards must be recomputed and `zella_plan_limit_state_read` must take #288's body (the
+business's month); otherwise it refuses (`VERSION_MISMATCH`) and its read would count the server's month.
 
 ## Owner invitation acceptance (CodeRabbit finding, PR #218; 4 Dec 2026)
 

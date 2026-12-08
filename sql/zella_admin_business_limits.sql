@@ -21,8 +21,10 @@
 -- Dependencies: sql/zella_plan_limits_closed.sql and sql/zella_extra_number_capacity.sql (built, not applied; apply them
 -- first), sql/zella_number_orders.sql (applied).
 -- Version guard (DB-3): zella_plan_limit_state must be sql/zella_extra_number_capacity.sql's version (archived first) or
--- this file's; each new function absent or exactly this file's; otherwise VERSION_MISMATCH and nothing changes. Read
--- committed only, under the zella_schema_change lock. Safe to run twice.
+-- this file's; each new function absent or exactly this file's; otherwise VERSION_MISMATCH and nothing changes. A re-run
+-- with this file's version in place checks the archived original is exactly the paired one (stored md5 and md5 of its
+-- text); an archive row left with the earlier version in place is refused, never overwritten. Read committed only,
+-- under the zella_schema_change lock. Safe to run twice.
 -- Deploy: this file, then owner-provision-business (business_detail reads the limits; before this file it reports them
 -- as not available and the page says "Not known", never 0). Verify: tests/admin_business_limits/run.sh.
 -- Rollback: sql/rollback/zella_admin_business_limits_rollback.sql (restores zella_plan_limit_state exactly from the
@@ -36,7 +38,7 @@ do $$ begin   -- read committed only: a statement after the lock below sees what
 end $$;
 select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
 do $$
-declare s text; d text;
+declare s text; d text; a record;
   known constant jsonb := '{
     "public.zella_plan_limit_state(uuid)": ["c7049449cbf85097b4f79cf5530d8c99", "a93c7738fe21e599efff25dc025a303c"]
   }';
@@ -57,10 +59,18 @@ begin
   end loop;
   for s in select jsonb_object_keys(known) loop
     d := pg_get_functiondef(s::regprocedure);
+    select definition, definition_md5 into a from public.zella_function_archive where migration = 'zella_admin_business_limits' and signature = s;
     if md5(d) = known -> s ->> 0 then
+      -- an archive row left with the earlier version in place is refused, never overwritten or trusted
+      if found then raise exception 'VERSION_MISMATCH: an archived copy of % from this file is already there, but the function is not this file''s version', s; end if;
       insert into public.zella_function_archive (migration, signature, definition, definition_md5)
-      values ('zella_admin_business_limits', s, d, md5(d)) on conflict (migration, signature) do nothing;
-    elsif md5(d) <> known -> s ->> 1 then
+      values ('zella_admin_business_limits', s, d, md5(d));
+    elsif md5(d) = known -> s ->> 1 then
+      -- already this file's: a re-run changes nothing, and only while the archived original is exactly the paired one
+      if not found or a.definition_md5 is distinct from known -> s ->> 0 or md5(a.definition) is distinct from known -> s ->> 0 then
+        raise exception 'VERSION_MISMATCH: % is this file''s version, but its archived original is missing or is not %', s, known -> s ->> 0;
+      end if;
+    else
       raise exception 'VERSION_MISMATCH: % is not a version this file was written for', s;
     end if;
   end loop;
