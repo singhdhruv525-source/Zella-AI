@@ -144,6 +144,12 @@ d=$(fp); out=$(rollback); [[ "$out" == *ROLLBACK_DRIFT* ]] && [ "$(fp)" = "$d" ]
 # zella_brain_prompt adds a TODAY section; this file then keeps that and adds PAYMENT DETAILS last, and its rollback
 # gives ai_dates' version back exactly, so ai_dates' own rollback still restores production's
 DATES_MD5=50db56ff2d0d602076aae88460a4e740; DATES_NEW_MD5=${DATES_NEW_MD5:-7d53e51d827b848bf82e76046ba1be03}
+# the TODAY section's "- It is <day>, <date and time>." line reads the clock, so prompts read a minute apart differ there
+# (reviewer on #288): they are compared with that line's text set to one placeholder, every other line exactly
+pnorm() { printf '%s' "$1" | sed 's/^- It is .*\.$/- It is <now>./'; }
+[ "$(pnorm $'A\nTODAY\n- It is Tuesday, December 8, 2026 at 10:59 AM.\nB')" = "$(pnorm $'A\nTODAY\n- It is Tuesday, December 8, 2026 at 11:00 AM.\nB')" ] \
+  && [ "$(pnorm $'A\nTODAY\n- It is Tuesday, 10:59 AM.\nB')" != "$(pnorm $'A\nTODAY\n- It is Tuesday, 10:59 AM.\nC')" ] \
+  && ok "prompts read a minute apart compare equal; any other change still differs" || bad "prompt clock normalization"
 mkdb "${DB}_d"
 for f in zella_customer_timezone zella_reminder_times zella_usage_month zella_admin_access_safety zella_live_switches zella_contact_window zella_business_clock zella_ai_dates; do
   out=$(apply "$REPO/sql/$f.sql" "${DB}_d") || { bad "ai_dates first: could not apply sql/$f.sql: $(echo "$out" | grep -m1 ERROR)"; break; }
@@ -152,13 +158,14 @@ if [ "$(fp "${DB}_d")" = "$DATES_MD5" ]; then
   q "insert into public.businesses (id, name, onboarding_status) values ('$B1', 'Card Test Plain', 'active')" "${DB}_d" > /dev/null
   before=$(q "select public.zella_brain_prompt('$B1')" "${DB}_d")
   out=$(apply "$MIG" "${DB}_d") && out2=$(apply "$MIG" "${DB}_d") && after=$(q "select public.zella_brain_prompt('$B1')" "${DB}_d")
+  before=$(pnorm "$before"); [ -z "${after:-}" ] || after=$(pnorm "$after")
   if [ -n "${after:-}" ] && [[ "$before" == *$'\nTODAY\n'* ]] && [ "${after:0:${#before}}" = "$before" ] \
      && [[ "${after:${#before}}" == $'\n\nPAYMENT DETAILS ('* ]] && [[ "$after" == *"carry on helping with anything else." ]]; then
     ok "ai_dates first: applies (twice); its TODAY section stays and PAYMENT DETAILS comes last"
   else bad "ai_dates first: $(echo "${out:-}${out2:-}" | grep -m1 ERROR) md5 $(fp "${DB}_d")"; fi
   [ "$(fp "${DB}_d")" = "$DATES_NEW_MD5" ] && ok "ai_dates first: the recorded fingerprint ($DATES_NEW_MD5)" || bad "ai_dates first: fingerprint $(fp "${DB}_d")"
   out=$(rollback "${DB}_d") && out=$(rollback "${DB}_d") && [ "$(fp "${DB}_d")" = "$DATES_MD5" ] \
-    && [ "$(q "select public.zella_brain_prompt('$B1')" "${DB}_d")" = "$before" ] \
+    && [ "$(pnorm "$(q "select public.zella_brain_prompt('$B1')" "${DB}_d")")" = "$before" ] \
     && ok "ai_dates first: the rollback (twice) gives ai_dates' version back exactly" || bad "ai_dates first: rollback $out $(fp "${DB}_d")"
   out=$("$REPO/sql/rollback/run.sh" "$REPO/sql/rollback/zella_ai_dates_rollback.sql" -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d "${DB}_d" -q 2>&1) \
     && [ "$(fp "${DB}_d")" = "$PROD_MD5" ] && ok "ai_dates first: then ai_dates' rollback gives production's version back" || bad "ai_dates rollback after it: $(echo "$out" | grep -m1 ERROR) $(fp "${DB}_d")"
