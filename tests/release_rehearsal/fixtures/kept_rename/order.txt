@@ -1,0 +1,5 @@
+# Fixture: kept tables whose rollback renames a column (D-250 era ruling on #284): declared and exact passes; declared
+# with an extra grant, or not declared, is reported
+zrrfx_kr_ok      keeps: zrrkra_parent, zrrkra_child, zrrkra_grand; rename: zrrkra_child.owner_id -> archived_owner_id, zrrkra_child.seq_no -> archived_seq_no; a rollback never deletes data (DB-4)
+zrrfx_kr_extra      keeps: zrrkrb_parent, zrrkrb_child, zrrkrb_grand; rename: zrrkrb_child.owner_id -> archived_owner_id, zrrkrb_child.seq_no -> archived_seq_no; a rollback never deletes data (DB-4)
+zrrfx_kr_undeclared      keeps: zrrkrc_parent, zrrkrc_child, zrrkrc_grand; a rollback never deletes data (DB-4)
