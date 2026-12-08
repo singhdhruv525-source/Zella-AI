@@ -300,6 +300,19 @@ KEPT="select (select count(*) from public.released_phone_numbers) || '/' || (sel
        (select md5(string_agg(e164 || business_id::text || released_at::text, ',' order by e164)) from public.released_phone_numbers) || '/' ||
        (select md5(string_agg(vapi_phone_number_id || business_id::text || released_at::text, ',' order by vapi_phone_number_id)) from public.released_phone_ids)"
 kept=$(q "$KEPT")
+# newest first: while sql/zella_admin_number_assign.sql (#607) has a trigger or function installed, the rollback refuses
+# (stand-ins with #607's names; tests/admin_number_assign/run.sh checks it with #607's real file)
+rb607() { local out f0; f0=$(fp); out=$("$REPO/sql/rollback/run.sh" "$RB" -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d "$DB" -q 2>&1)
+  [[ "$out" == *ROLLBACK_DRIFT*zella_admin_number_assign.sql* ]] && [ "$(fp)" = "$f0" ] && [[ "$f0" == *zella_released_number_guard* ]] && [ "$(q "$KEPT")" = "$kept" ]; }
+q "create function public.zella_number_move_guard_trg() returns trigger language plpgsql as 'begin return new; end'" > /dev/null
+rb607 && ok "the rollback refuses while #607's move guard function remains (ROLLBACK_DRIFT), nothing changed" || bad "rollback with #607's function"
+q "create trigger zella_number_capacity_lock before insert on public.business_phone_numbers for each row execute function public.zella_number_move_guard_trg();
+   alter function public.zella_number_move_guard_trg() rename to zt_stand_in_trg" > /dev/null
+rb607 && ok "the rollback refuses while #607's capacity lock trigger remains, nothing changed" || bad "rollback with #607's trigger"
+q "drop trigger zella_number_capacity_lock on public.business_phone_numbers; drop function public.zt_stand_in_trg();
+   create function public.zella_admin_number_assign(uuid) returns void language sql as 'select'" > /dev/null
+rb607 && ok "the rollback refuses while #607's assign function remains (any signature), nothing changed" || bad "rollback with #607's assign"
+q "drop function public.zella_admin_number_assign(uuid)" > /dev/null
 rollback && rollback && ok "the rollback runs twice" || bad "rollback"
 trg() { q "select coalesce(string_agg(tgname || ':' || md5(pg_get_triggerdef(oid)), ',' order by tgname), '') from pg_trigger where tgrelid = 'public.business_phone_numbers'::regclass and not tgisinternal"; }
 [ "${before%|*}" = "$(trg)" ] && ok "the rollback leaves the table's triggers as before" || bad "triggers after rollback: $(trg)"

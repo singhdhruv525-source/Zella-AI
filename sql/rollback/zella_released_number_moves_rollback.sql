@@ -5,7 +5,8 @@
 -- without a number move. Applied again, the file reuses the kept tables, so the records count again. Refuses
 -- (ROLLBACK_DRIFT) when a function or trigger is not the migration's version, or a kept table is not the migration's.
 -- Safe to run twice. Run with sql/rollback/run.sh. Deploy the previous owner-provision-business first if it was deployed
--- with this, and roll back sql/zella_admin_number_assign.sql (#607) first if it is applied (it needs these guards).
+-- with this. Refuses (ROLLBACK_DRIFT) while sql/zella_admin_number_assign.sql (#607), which needs these guards, still has
+-- a trigger or function installed: roll that back first.
 begin;
 do $$ begin
   if current_setting('transaction_isolation') <> 'read committed' then
@@ -16,6 +17,14 @@ select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
 do $$
 declare r record; f regprocedure;
 begin
+  -- newest first: sql/zella_admin_number_assign.sql (#607) relies on these guards (an assigned number is checked against
+  -- the released records), so while any of its triggers or functions remains, these stay (any signature counts)
+  if exists (select 1 from pg_trigger where tgrelid = 'public.business_phone_numbers'::regclass
+               and tgname in ('zella_number_move_guard', 'zella_number_capacity_lock'))
+     or exists (select 1 from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public'
+                  and p.proname in ('zella_admin_number_assign', 'zella_number_move_guard_trg', 'zella_number_capacity_lock_trg')) then
+    raise exception 'ROLLBACK_DRIFT: roll back sql/zella_admin_number_assign.sql first (its triggers or functions are still installed)';
+  end if;
   for r in select * from (values ('public.zella_released_number_record()', '8cae8b01a021f90f4c590c608384f9f0'),
                                  ('public.zella_released_number_guard()', '2f6f955022b7bade4d31aaa27524ee10'),
                                  ('public.zella_released_number_record_all()', '693a25c99e5ce702467f2ca4d4f3c8a1')) v(sig, want) loop

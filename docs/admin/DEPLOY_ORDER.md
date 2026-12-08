@@ -1040,7 +1040,9 @@ refusal with a plain 409). Each step needs the owner's approval (`NN-4`).
   those are handled.
 - Rollback: deploy the previous `owner-provision-business`, then run
   `sql/rollback/zella_released_number_moves_rollback.sql` through `sql/rollback/run.sh`, before rolling back the
-  routing identity file (whose rollback refuses while this file's triggers or functions remain). It removes the triggers
+  routing identity file (whose rollback refuses while this file's triggers or functions remain). It refuses
+  (`ROLLBACK_DRIFT`) while `sql/zella_admin_number_assign.sql` (#607) has a trigger or function installed, so roll that
+  back first. It removes the triggers
   and functions only: `released_phone_numbers` and `released_phone_ids` stay with every record (DB-4, declared
   `keeps:` in `docs/admin/deploy-order.txt`), still server only, and are used again if the file is applied again.
 
