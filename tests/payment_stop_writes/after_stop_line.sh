@@ -7,7 +7,9 @@
 # the invitation email gate, R12a). Never production (QA-1). Made up data (SEC-4); nothing is sent (NN-3). Checks:
 #   - over #727's list the file applies, twice: #727's row kept exactly, this file's rows added, the guard on its tables;
 #   - its rollback (twice) removes only the rows it added and keeps #727's list and row: the structure and the list are
-#     exactly as before it; then #727's own rollback runs (it found its list and row as it made them);
+#     exactly as before it; while live switches sits on top of #727 (main's since #730), #727's rollback refuses
+#     (ROLLBACK_DRIFT), changing nothing; with #727 on top (live switches, then #727), after this file's apply and
+#     rollback #727's own rollback runs (it found its list and row as it made them);
 #   - the file applies again after its rollback, same state;
 #   - a row in the list for one of this file's tables with other values stops the file (VERSION_MISMATCH), nothing changed;
 #   - the other order (this file makes the list, then #727 adds its row): rolled back newest first, the list goes with
@@ -61,7 +63,7 @@ dropmade() { local o rec=${MADE[$1]:-}; [[ "$rec" =~ ^[0-9]+$ ]] || { unset "MAD
 trap 'rc=$?; for d in "${!MADE[@]}"; do dropmade "$d" || rc=1; done; exit $rc' EXIT
 # every name this run will make, checked before anything is built: a name too long or one that already exists stops
 # the suite here, never halfway
-for n in "$MAIN" "${MAIN}_o" "${MAIN}_o2" "${MAIN}_w" "${MAIN}_g" "${MAIN}_g2"; do
+for n in "$MAIN" "${MAIN}_l" "${MAIN}_o" "${MAIN}_o2" "${MAIN}_w" "${MAIN}_g" "${MAIN}_g2"; do
   zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$n" || exit 1
   [ -z "$(dboid "$n")" ] || { echo "REFUSED: $n already exists; this suite uses only databases it creates: set ZTEST_DB to a new name" >&2; exit 1; }
 done
@@ -85,8 +87,9 @@ PRE="zella_platform_approvers zella_invite_email_gate zella_payment_stop"
 # production's order: #727 (it makes the list), then live switches and the rest, then this file
 fresh "$DB"
 [ -z "$(err "$SL")" ] || { bad "#727"; finish; }
-if [ -n "$(err "$LS")" ]; then   # main's live switches before #731's rebuild: live switches first, then #727 (same functions)
-  [ -z "$(rb "$SLR")" ] && [ -z "$(err "$LS")" ] && [ -z "$(err "$SL")" ] || { bad "live switches and #727"; finish; }
+LS_ON_727=yes   # main's live switches since #730 applies on top of #727 (D-258)
+if [ -n "$(err "$LS")" ]; then   # main's live switches before #730's rebuild: live switches first, then #727 (same functions)
+  LS_ON_727=no; [ -z "$(rb "$SLR")" ] && [ -z "$(err "$LS")" ] && [ -z "$(err "$SL")" ] || { bad "live switches and #727"; finish; }
 fi
 r=$(chain $PRE); [ -z "$r" ] || { bad "prerequisites: $r"; finish; }
 [ "$(q "$ROW727")" = "false:written by the server, or a record of another write" ] && [ "$(q "$LIST" | cut -d: -f1)" = 1 ] \
@@ -102,8 +105,19 @@ A=$(fp); AL=$(q "$LIST")
 [ -z "$(rb "$RB")" ] && [ "$(fp)" = "$B" ] && [ "$(q "$LIST")" = "$BL" ] && ok "its rollback runs twice" || bad "second rollback: $(rb "$RB")"
 [ -z "$(err "$F")" ] && [ "$(fp)" = "$A" ] && [ "$(q "$LIST")" = "$AL" ] && ok "applies again after its rollback, same state" || bad "re-apply: $(err "$F")"
 [ -z "$(rb "$RB")" ] || bad "rollback before #727's"
-e=$(rb "$SLR"); [ -z "$e" ] && [ "$(q "$HAS")" = f ] && ok "then #727's own rollback runs, and the list it made goes with it" || bad "#727's rollback after this file's apply and rollback: [$e] has=$(q "$HAS")"
-[ -z "$(err "$SL")" ] || bad "#727 again"
+if [ "$LS_ON_727" = yes ]; then
+  # live switches (main's since #730) sits on top of #727 here: #727's rollback refuses (newest first), changing nothing
+  e=$(rb "$SLR"); [ "$e" = ROLLBACK_DRIFT ] && [ "$(fp)" = "$B" ] && [ "$(q "$LIST")" = "$BL" ] \
+    && ok "with live switches on top of #727, #727's rollback refuses (ROLLBACK_DRIFT), changing nothing" || bad "#727's rollback under live switches: [$e]"
+  # #727's own rollback after this file's apply and rollback, on a copy where #727 is on top (live switches, then #727)
+  L=${MAIN}_l; fresh "$L"
+  r=$(chain zella_live_switches); [ -z "$r" ] && [ -z "$(err "$SL")" ] || { bad "live switches, then #727: $r $(err "$SL")"; finish; }
+  r=$(chain $PRE); [ -z "$r" ] || { bad "prerequisites (#727 on top): $r"; finish; }
+  LB=$(q "$LIST")
+  [ -z "$(err "$F")" ] && [ -z "$(rb "$RB")" ] && [ "$(q "$LIST")" = "$LB" ] || bad "#727 on top: apply and rollback: $(err "$F") $(q "$LIST")"
+fi
+e=$(rb "$SLR"); [ -z "$e" ] && [ "$(q "$HAS")" = f ] && ok "#727's own rollback runs after this file's apply and rollback, and the list it made goes with it" || bad "#727's rollback after this file's apply and rollback: [$e] has=$(q "$HAS")"
+if [ "$LS_ON_727" = yes ]; then dropmade "$L" || bad "cleanup of $L"; DB=$MAIN; else [ -z "$(err "$SL")" ] || bad "#727 again"; fi
 # a row for one of this file's tables with other values: refused, nothing changed
 q "insert into public.payment_stop_tables (table_name, guarded, why) values ('customers', false, 'paying and billing')" > /dev/null
 X=$(fp); XL=$(q "$LIST")
