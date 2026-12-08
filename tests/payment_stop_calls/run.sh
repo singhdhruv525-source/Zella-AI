@@ -9,36 +9,53 @@
 # allowance alert; no number, or a number that rings back into Zella Voice: closed politely, closed_payment, one urgent
 # alert a day; another business untouched and its gate answer unchanged; paying ends it at once; R12a's rollback refuses
 # while the gate asks its check; rollback restores production's two functions exactly, keeps the call history (the check
-# NOT VALID), twice; applies again; drift refused both ways.
+# NOT VALID), twice; applies again; drift refused both ways. With a call's insert held open on assistant_deliveries,
+# the file and its rollback each give up with a lock timeout, changing nothing (AI-12); lock waits read pg_locks, no sleeps.
 # Isolated server only (tests/lib/aiphone_fixtures.sh); never production (QA-1). No provider is called. Made up data only.
 # Run-unique database and template names, claimed for the whole run; only what the run made is dropped, by its OID.
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}
 DB=${DB:-zr12_paycalls_$$_$RANDOM}; ZPG_TEMPLATE=${ZPG_TEMPLATE:-zr12_paycalls_tpl_$$_$RANDOM}
-# Test database names claimed for the whole run (handoff rule 8). Inline copy of #740's tests/lib/name_claim.sh (not
-# merged yet; switch to ". tests/lib/name_claim.sh" once it is): the isolation check first; the database and template
-# names claimed with a session advisory lock whether or not they exist; a failed lookup refuses; the OIDs recorded
-# after every build, a failed one included; only what this run made is dropped, by its OID; a failed drop or fingerprint
-# fails the run. ZELLA_NAME_CLAIMED and ZELLA_NAME_CLAIM_PID are exported for tests/lib/build_live.sh.
+# Test database names claimed for the whole run (handoff rule 8). Inline copy of #740's tests/lib/name_claim.sh as of
+# efdd987f (not merged yet; switch to ". tests/lib/name_claim.sh" once it is): the isolation check first; the database
+# and template names claimed with a session advisory lock whether or not they exist; a failed lookup refuses; a passed-in
+# template that exists is never rebuilt (a stale one is refused); the OIDs recorded after every build, a failed one
+# included, and as soon as tests/lib/build_live.sh makes them once #740's build_live.sh is on main; only what this run
+# made is dropped, by its OID, and a drop counts only when a successful lookup finds the name gone; a failed drop, a
+# lost claim session or a failed fingerprint fails the run; set -u never aborts the cleanup when Bash has unset the
+# coprocess variables (#686). ZELLA_NAME_CLAIMED, ZELLA_NAME_CLAIM_PID, ZELLA_NAME_CLAIM_OIDS and
+# ZELLA_NAME_KEEP_TEMPLATE are exported for tests/lib/build_live.sh.
 ZCLAIM_REPO=$REPO
 . "$ZCLAIM_REPO/tests/lib/isolated_guard.sh"
 ZCLAIM_READY=0; ZCLAIM_DB=""; ZCLAIM_TPL=""; ZCLAIM_TPL_NEW=0; ZCLAIM_DB_OID=""; ZCLAIM_TPL_OID=""; ZCLAIM_BACKEND=""; ZCLAIM_STATUS=""
-ZCLAIM_FAILS=""; ZCLAIM_ERR=/dev/null   # made by zclaim_init
-# the claims a session (pid) holds among the given quoted names: one row per name held, as tests/lib/build_live.sh checks
+ZCLAIM_FAILS=""; ZCLAIM_ERR=/dev/null; ZCLAIM_OIDS=""   # made by zclaim_init (sourcing alone, as build_live.sh does, makes nothing)
+# the claims a live session (pid) holds among the given quoted names: one row per name held, as tests/lib/build_live.sh
+# checks (a granted lock of a session that is still in pg_stat_activity)
 zclaim_held_sql() { local pid=$1; shift; local IFS=,
   echo "select v.n from (values ($(printf '%s' "$*" | sed 's/,/), (/g'))) v(n) cross join lateral (select hashtextextended('zella_test_db:' || v.n, 0) k) x
     join pg_locks l on l.locktype = 'advisory' and l.granted and l.pid = $pid and l.objsubid = 1
-     and l.classid = ((x.k >> 32) & 4294967295)::oid and l.objid = (x.k & 4294967295)::oid"; }
+     and l.classid = ((x.k >> 32) & 4294967295)::oid and l.objid = (x.k & 4294967295)::oid
+     and exists (select 1 from pg_stat_activity a where a.pid = l.pid)"; }
+# the build fingerprint tests/lib/build_live.sh stamps on a template (its comment): the md5 of the schema baseline,
+# sql/MANIFEST and every file it lists, first 12 characters; fails when an input can't be read. build_live.sh uses it too
+zclaim_inputs() {
+  local - f files=("$ZCLAIM_REPO"/sql/baseline/*.sql "$ZCLAIM_REPO/sql/MANIFEST"); set -o pipefail
+  while read -r f; do files+=("$ZCLAIM_REPO/sql/$f.sql"); done < <(sed -e 's/#.*//' -e 's/[[:space:]]//g' "$ZCLAIM_REPO/sql/MANIFEST" | grep -v '^$')
+  cat "${files[@]}" | md5sum | cut -c1-12; }
 zclaim_psql() { psql -X -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1 -d postgres "$@"; }
 zclaim_fail() { [ -z "$ZCLAIM_FAILS" ] || echo "$*" >> "$ZCLAIM_FAILS"; echo "FAIL $*"; }
 zclaim_oid() { zclaim_psql -c "select oid from pg_database where datname = '$1'"; }   # fails when the lookup failed
 zclaim_ask() {   # one statement on the claim session; prints its one-line answer, or fails when the session didn't answer
-  local got=""
-  { echo "$1" >&"${ZCLAIM_LK[1]}"; } 2> /dev/null || return 1
-  read -r -t 10 got <&"${ZCLAIM_LK[0]}" 2> /dev/null || return 1
+  # Bash unsets ZCLAIM_LK (and ZCLAIM_LK_PID) once the coprocess has exited: never expanded bare, so set -u can't abort
+  # here (#686). Always called inside $(...): a pipe closed by a dead psql (SIGPIPE) ends only that command
+  # substitution, never the run (Bash closes a coprocess's descriptors in a ( ) subshell, so the write can't go there)
+  local got="" in=${ZCLAIM_LK[1]:-} out=${ZCLAIM_LK[0]:-}
+  [ -n "$in" ] && [ -n "$out" ] || return 1
+  { printf '%s\n' "$1" >&"$in"; } 2> /dev/null || return 1
+  read -r -t 10 got <&"$out" 2> /dev/null || return 1
   printf '%s' "$got"; }
 zclaim_alive() {   # the claim session answers and still holds both names
-  [ -n "$ZCLAIM_BACKEND" ] && kill -0 "$ZCLAIM_LK_PID" 2> /dev/null || return 1
+  [ -n "$ZCLAIM_BACKEND" ] && [ -n "${ZCLAIM_LK_PID:-}" ] && kill -0 "$ZCLAIM_LK_PID" 2> /dev/null || return 1
   [ "$(zclaim_ask "select count(*) from ($(zclaim_held_sql "pg_backend_pid()" "'$ZCLAIM_DB'" "'$ZCLAIM_TPL'")) h;")" = 2 ]
 }
 zclaim_check() {
@@ -55,10 +72,9 @@ zclaim_init() {   # database, template
   [ "$ZCLAIM_DB" != "$ZCLAIM_TPL" ] || { echo "REFUSED: the database and the template must differ"; exit 1; }
   # the isolated test server only, before any connection of this run (CodeAnt on #740)
   for n in "$ZCLAIM_DB" "$ZCLAIM_TPL"; do zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$n" || exit 1; done
-  ZCLAIM_FAILS=$(mktemp); ZCLAIM_ERR=$(mktemp)
+  ZCLAIM_FAILS=$(mktemp); ZCLAIM_ERR=$(mktemp); ZCLAIM_OIDS=$(mktemp)
   trap zclaim_cleanup EXIT
   coproc ZCLAIM_LK { exec psql -X -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -d postgres 2> "$ZCLAIM_ERR"; }
-  ZCLAIM_LK_PID=$ZCLAIM_LK_PID
   ZCLAIM_BACKEND=$(zclaim_ask "select pg_backend_pid();") && [[ "$ZCLAIM_BACKEND" =~ ^[0-9]+$ ]] \
     || { ZCLAIM_BACKEND=""; echo "REFUSED: could not open the claim session to the test server ($ZPG_HOST port $ZPG_PORT): $(head -3 "$ZCLAIM_ERR")"; exit 1; }
   for n in "$ZCLAIM_DB" "$ZCLAIM_TPL"; do
@@ -70,14 +86,35 @@ zclaim_init() {   # database, template
   [ -z "$o" ] || { echo "REFUSED: database $ZCLAIM_DB already exists; this run uses only a database it makes (choose another name)"; exit 1; }
   o=$(zclaim_oid "$ZCLAIM_TPL") || { echo "REFUSED: could not check whether database $ZCLAIM_TPL exists; nothing was dropped or made"; exit 1; }
   ZCLAIM_TPL_NEW=0; [ -z "$o" ] && ZCLAIM_TPL_NEW=1
-  export ZELLA_NAME_CLAIMED="$ZCLAIM_DB $ZCLAIM_TPL" ZELLA_NAME_CLAIM_PID=$ZCLAIM_BACKEND
+  if [ "$ZCLAIM_TPL_NEW" = 0 ]; then
+    # a template passed in that exists is used as it is, never rebuilt (#292's check; CodeAnt on #740): build_live.sh
+    # drops and rebuilds a template whose fingerprint isn't the current inputs', so a stale one is refused here, before
+    # any build, and left as it is; ZELLA_NAME_KEEP_TEMPLATE makes build_live.sh refuse to rebuild it as well
+    local want have
+    want=$(zclaim_inputs) || { echo "REFUSED: could not compute the build inputs' fingerprint; nothing was dropped or made"; exit 1; }
+    have=$(zclaim_psql -c "select shobj_description(oid, 'pg_database') from pg_database where datname = '$ZCLAIM_TPL'") \
+      || { echo "REFUSED: could not read the fingerprint of the template $ZCLAIM_TPL; nothing was dropped or made"; exit 1; }
+    [ "$have" = "$want" ] || { echo "REFUSED: the template $ZCLAIM_TPL is stale (fingerprint '$have', the inputs are $want); it was passed in, so it is used as it is, never rebuilt: choose a new template name, or drop it yourself"; exit 1; }
+    export ZELLA_NAME_KEEP_TEMPLATE=$ZCLAIM_TPL
+  fi
+  export ZELLA_NAME_CLAIMED="$ZCLAIM_DB $ZCLAIM_TPL" ZELLA_NAME_CLAIM_PID=$ZCLAIM_BACKEND ZELLA_NAME_CLAIM_OIDS=$ZCLAIM_OIDS
   ZCLAIM_READY=1   # both names held and checked: from here on, cleanup drops what this run makes
 }
-zclaim_record() {   # the OIDs of what this run made, as they are now (a failed lookup records nothing)
-  local o
-  o=$(zclaim_oid "$ZCLAIM_DB") && ZCLAIM_DB_OID=$o
-  if [ "$ZCLAIM_TPL_NEW" = 1 ]; then o=$(zclaim_oid "$ZCLAIM_TPL") && ZCLAIM_TPL_OID=$o; fi
+zclaim_note() {   # the OIDs in this run's record (ZCLAIM_OIDS: "<name> <oid>" lines, written by build_live.sh as it makes
+  # each database and by zclaim_record): the last one of each name counts
+  local n o
+  [ -n "$ZCLAIM_OIDS" ] && [ -f "$ZCLAIM_OIDS" ] || return 0
+  while read -r n o; do
+    [[ "$o" =~ ^[0-9]+$ ]] || continue
+    [ "$n" = "$ZCLAIM_DB" ] && ZCLAIM_DB_OID=$o
+    [ "$n" = "$ZCLAIM_TPL" ] && [ "$ZCLAIM_TPL_NEW" = 1 ] && ZCLAIM_TPL_OID=$o
+  done < "$ZCLAIM_OIDS"
   return 0; }
+zclaim_record() {   # the OIDs of what this run made, as they are now (a failed lookup records nothing new)
+  local o
+  o=$(zclaim_oid "$ZCLAIM_DB") && [ -n "$o" ] && echo "$ZCLAIM_DB $o" >> "$ZCLAIM_OIDS"
+  if [ "$ZCLAIM_TPL_NEW" = 1 ]; then o=$(zclaim_oid "$ZCLAIM_TPL") && [ -n "$o" ] && echo "$ZCLAIM_TPL $o" >> "$ZCLAIM_OIDS"; fi
+  zclaim_note; }
 zclaim_build() {   # build_live.sh for this run's database; its result, with the OIDs recorded either way
   zclaim_check
   ZPG_TEMPLATE=$ZCLAIM_TPL "$ZCLAIM_REPO/tests/lib/build_live.sh" "$ZCLAIM_DB" "$@"; local rc=$?
@@ -99,23 +136,53 @@ zclaim_drop() {   # name, recorded OID, may look up by name (1 when this run cla
 zclaim_cleanup() {
   local rc=${ZCLAIM_STATUS:-$?} alive=0
   [ "$ZCLAIM_READY" = 1 ] && zclaim_alive && alive=1
+  zclaim_note   # what build_live.sh made, though the script never got to record it (a build that stopped, an exit)
   if [ "$ZCLAIM_READY" = 1 ] && [ "${KEEP:-}" != 1 ]; then
     [ "$alive" = 1 ] || zclaim_fail "the session holding this run's name claims ended before cleanup; only databases with a recorded OID are dropped"
     zclaim_drop "$ZCLAIM_DB" "$ZCLAIM_DB_OID" "$alive"
     [ "$ZCLAIM_TPL_NEW" = 1 ] && zclaim_drop "$ZCLAIM_TPL" "$ZCLAIM_TPL_OID" "$alive"
   fi
   declare -F zclaim_on_exit > /dev/null && { zclaim_on_exit || zclaim_fail "the run's own cleanup failed"; }
-  kill "${ZCLAIM_LK_PID:-}" 2> /dev/null
+  [ -n "${ZCLAIM_LK_PID:-}" ] && kill "$ZCLAIM_LK_PID" 2> /dev/null
   [ -n "$ZCLAIM_FAILS" ] && [ -s "$ZCLAIM_FAILS" ] && rc=1
-  [ -n "$ZCLAIM_FAILS" ] && rm -f "$ZCLAIM_FAILS" "$ZCLAIM_ERR"
+  [ -n "$ZCLAIM_FAILS" ] && rm -f "$ZCLAIM_FAILS" "$ZCLAIM_ERR" "$ZCLAIM_OIDS"
   exit "$rc"; }
 zclaim_init "$DB" "$ZPG_TEMPLATE"; export ZPG_TEMPLATE
 zclaim_check
 zella_after_build() { zclaim_record; }   # tests/lib/aiphone_fixtures.sh builds it; its OIDs are recorded at once
 . "$REPO/tests/lib/aiphone_fixtures.sh" zella_payment_stop
 F="$REPO/sql/zella_payment_stop_calls.sql"; RB="$REPO/sql/rollback/zella_payment_stop_calls_rollback.sql"
+# Lock proofs (AI-12; CodeAnt on #679): a session with a run-unique application name holds its locks in an open
+# transaction, fed through a FIFO so it stays open without any sleep; every wait reads pg_locks after
+# pg_stat_clear_snapshot(), only for this run's own application names, for 20 seconds at most
+LK_DIR=$(mktemp -d); LK_FD=""; LK_PID=""
+lk_begin() {   # application name, statements: run in a transaction that stays open until lk_end
+  mkfifo "$LK_DIR/$1" || return 1
+  PGAPPNAME=$1 "${P[@]}" -f "$LK_DIR/$1" > "$LK_DIR/$1.out" 2>&1 & LK_PID=$!
+  exec {LK_FD}> "$LK_DIR/$1"
+  ( printf 'begin;\n%s\n' "$2" >&"$LK_FD" ) 2> /dev/null; }
+lk_end() {   # commit or rollback the open transaction; its session's exit status (a write to a session that already
+  # ended goes to a subshell, never ending the run)
+  local rc=0
+  [ -n "$LK_FD" ] || return 0
+  ( printf '%s;\n' "${1:-commit}" >&"$LK_FD" ) 2> /dev/null; exec {LK_FD}>&-; LK_FD=""
+  wait "$LK_PID" 2> /dev/null || rc=$?; LK_PID=""; return $rc; }
+lk_seen() {   # application name, a condition on pg_locks l: t once a session of that name has such a lock, else f
+  local w="select 1 from pg_locks l join pg_stat_activity a on a.pid = l.pid where a.application_name = '$1' and ($2)"
+  "${P[@]}" -c "do \$\$ declare t0 timestamptz := clock_timestamp(); begin
+      loop perform pg_stat_clear_snapshot(); exit when exists ($w) or clock_timestamp() > t0 + interval '20 seconds'; end loop; end \$\$" \
+    -c "select pg_stat_clear_snapshot()" -c "select exists ($w)" | tail -1; }
+lk_kill() {   # this run's own sessions of the given application names
+  q "select count(pg_terminate_backend(pid)) from pg_stat_activity where application_name in ($(printf "'%s'," "$@" | sed 's/,$//'))" > /dev/null; }
+lk_try() {   # file: its output, run with a 20 second cap, then the seconds it took
+  local t0=$SECONDS out; out=$(PGAPPNAME=$LK_RUN timeout 20 "${P[@]}" -f "$1" 2>&1); echo "$out"; echo "took $((SECONDS - t0))"; }
+lk_quick() { [[ "$(tail -1 <<< "$1")" =~ ^took\ ([0-9]|1[0-2])$ ]]; }   # gave up within 12 seconds (the files wait 5)
+zclaim_on_exit() { lk_end rollback; rm -rf "$LK_DIR"; return 0; }
 fp() { q "select md5(pg_get_functiondef('public.zella_call_gate(uuid)'::regprocedure)) || ',' || md5(pg_get_functiondef('public.zella_assistant_for_call(text,text,text)'::regprocedure))"; }
 PROD="90a0a69e06ec14294b9eb83a4dd1da34,03ee44c36607ca56782820a30bffee82"
+ARCH() { q "select count(*) from public.zella_function_archive where migration = 'zella_payment_stop_calls'"; }
+CK() { q "select pg_get_constraintdef(oid) || ' ' || convalidated from pg_constraint where conname = 'assistant_deliveries_outcome_check'"; }
+ND() { q "select count(*) from public.assistant_deliveries"; }
 gate() { q "select public.zella_call_gate('$1') ->> '$2'"; }
 call() { srv "select public.zella_assistant_for_call('$1', null, '$2')::text"; }
 js() { python3 -I -c "import json,sys; d=json.loads(sys.argv[1]); print(d.get(sys.argv[2]))" "$2" "$1"; }
@@ -134,12 +201,27 @@ NOGATE="'action','enforced','would_forward','would_close','usage_status','usage_
 gb() { q "select (select jsonb_object_agg(k, v) from jsonb_each(public.zella_call_gate('$B')) x(k, v) where k in ($NOGATE))::text"; }
 switch true
 [ "$(gate "$A" action)" = answer ] && ok "before: with the switch on, a stopped business's calls are still answered (the gap)" || bad "before $(gate "$A" action)"
-GB=$(gb)
+GB=$(gb); CKP=$(CK)   # the outcome check as production has it
 switch false
 [[ "$("${P[@]}" -c "set default_transaction_isolation = 'repeatable read'" -f "$F" 2>&1)" == *ISOLATION_REQUIRED* ]] && [ "$(fp)" = "$PROD" ] && ok "refuses repeatable read, changing nothing" || bad "isolation"
 "${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(fp)" != "$PROD" ] && ok "applies" || { bad "apply: $("${P[@]}" -f "$F" 2>&1 | grep -m1 ERROR)"; finish; exit 1; }
 M1=$(fp)
 "${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(fp)" = "$M1" ] && [ "$(q "select count(*) from public.zella_function_archive where migration = 'zella_payment_stop_calls'")" = 2 ] && ok "applies again; production's two versions archived once" || bad "twice"
+
+# AI-12 (CodeAnt on #679): every call inserts into assistant_deliveries, and the file's and the rollback's change of its
+# check take ACCESS EXCLUSIVE on it. With a call's insert held open, each gives up with a lock timeout within seconds
+# (never queued, holding up every later call behind it), changing nothing
+LK_HOLD=zpc_hold_$ZCLAIM_DB; LK_RUN=zpc_ddl_$ZCLAIM_DB; CK0=$(CK); ND0=$(ND)
+lk_begin "$LK_HOLD" "insert into public.assistant_deliveries (business_id, provider_call_id, outcome) values ('$B', 'call-lock-held', 'served');"
+HELD=$(lk_seen "$LK_HOLD" "l.granted and l.relation = 'public.assistant_deliveries'::regclass and l.mode = 'RowExclusiveLock'")
+OUTR=$(lk_try "$RB"); OUTA=$(lk_try "$F")
+lk_end rollback; lk_kill "$LK_HOLD" "$LK_RUN"
+[ "$HELD" = t ] && [[ "$OUTR" == *"lock timeout"* ]] && [[ "$OUTA" == *"lock timeout"* ]] && lk_quick "$OUTR" && lk_quick "$OUTA" \
+  && [ "$(fp)|$(CK)|$(ND)|$(ARCH)" = "$M1|$CK0|$ND0|2" ] \
+  && ok "with a call's insert held open on assistant_deliveries, the rollback and the file each give up with a lock timeout within seconds, changing nothing (AI-12)" \
+  || bad "lock wait: held $HELD; rollback: $(grep -m1 -E 'ERROR' <<< "$OUTR") $(tail -1 <<< "$OUTR"); file: $(grep -m1 -E 'ERROR' <<< "$OUTA") $(tail -1 <<< "$OUTA"); $(fp) $(CK) $(ND) $(ARCH)"
+"${P[@]}" -f "$RB" > /dev/null 2>&1 && [ "$(fp)" = "$PROD" ] && [ "$(CK)" = "$CKP" ] && "${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(fp)|$(CK)|$(ARCH)" = "$M1|$CK0|2" ] \
+  && ok "once the call ends, the rollback runs (the check back, validated: no call has a new outcome yet) and the file applies again" || bad "after the lock check: $(fp) $(CK) $(ARCH)"
 
 # off: a dry run (D-125)
 R=$(call +15125550201 call-off-1)
@@ -163,13 +245,21 @@ enforce false
 # no number to forward to (D-126): the polite end, one urgent alert a day
 fallback "$A" ""
 # CodeAnt on #679: one payment-stop answer for the record and the routing: while a call is being decided, the
-# business's subscription and the stop switch can't change under it (held to the end of that call's transaction)
-"${P[@]}" -c "set role service_role" -c "begin" -c "select public.zella_assistant_for_call('+15125550201', null, 'call-held-1') is not null" -c "select pg_sleep(6)" -c "commit" > /dev/null 2>&1 &
-HELD=$!; sleep 2
-SWW=$("${P[@]}" -c "set lock_timeout = '1s'" -c "update public.platform_settings set value = value where key = 'payment_stop_live'" 2>&1 | grep -c "lock timeout")
-SUBW=$("${P[@]}" -c "set lock_timeout = '1s'" -c "update public.subscriptions set past_due_since = past_due_since where business_id = '$A'" 2>&1 | grep -c "lock timeout")
-wait $HELD
-[ "$SUBW/$SWW" = "1/1" ] && ok "while a call is decided, its business's subscription and the stop switch wait for it (one answer for record and route)" || bad "held: subscription $SUBW switch $SWW"
+# business's subscription and the stop switch can't change under it (held to the end of that call's transaction). The
+# call's transaction stays open (lk_begin); it holds both rows FOR SHARE (ROW SHARE on each table, read from pg_locks);
+# an update of each then waits for it (an ungranted lock in pg_locks) and goes through once the call commits
+CALL_APP=zpc_call_$ZCLAIM_DB; SW_APP=zpc_sw_$ZCLAIM_DB; SUB_APP=zpc_sub_$ZCLAIM_DB
+lk_begin "$CALL_APP" "set role service_role; select public.zella_assistant_for_call('+15125550201', null, 'call-held-1') is not null;"
+CHS=$(lk_seen "$CALL_APP" "l.granted and l.mode = 'RowShareLock' and l.relation = 'public.subscriptions'::regclass")
+CHP=$(lk_seen "$CALL_APP" "l.granted and l.mode = 'RowShareLock' and l.relation = 'public.platform_settings'::regclass")
+PGAPPNAME=$SW_APP "${P[@]}" -c "update public.platform_settings set value = value where key = 'payment_stop_live'" > /dev/null 2>&1 & SWP=$!
+PGAPPNAME=$SUB_APP "${P[@]}" -c "update public.subscriptions set past_due_since = past_due_since where business_id = '$A'" > /dev/null 2>&1 & SUBP=$!
+SWW=$(lk_seen "$SW_APP" "not l.granted"); SUBW=$(lk_seen "$SUB_APP" "not l.granted")
+CALLRC=0; lk_end commit || CALLRC=$?
+SWRC=0; wait "$SWP" || SWRC=$?; SUBRC=0; wait "$SUBP" || SUBRC=$?
+[ "$CHS/$CHP/$SUBW/$SWW/$CALLRC/$SUBRC/$SWRC" = "t/t/t/t/0/0/0" ] && [ "$(q "select outcome from public.assistant_deliveries where provider_call_id = 'call-held-1'")" = closed_payment ] \
+  && ok "while a call is decided, its business's subscription and the stop switch wait for it, then change once it ends (one answer for record and route)" \
+  || bad "held: call holds subscriptions $CHS, platform_settings $CHP; subscription waited $SUBW, switch waited $SWW; exits $CALLRC/$SUBRC/$SWRC; $(cat "$LK_DIR/$CALL_APP.out")"
 R=$(call +15125550201 call-nonum-1)
 [ "$(js outcome "$R")/$(js reason "$R")" = "closed/payment_stopped" ] && [ "$(gate "$A" reason)" = no_number_to_forward_to ] && ok "no number: the call ends politely (closed)" || bad "no number: $R"
 [ "$(q "select outcome from public.assistant_deliveries where provider_call_id = 'call-nonum-1'")" = closed_payment ] && ok "recorded as closed_payment" || bad "closed delivery"
@@ -205,7 +295,6 @@ switch false
 # an archived text runs only when it is the paired original, whole: its stored md5 and the md5 of its definition both
 # production's. A changed archived definition, or a changed stored md5, is refused before anything is restored or
 # deleted (ROLLBACK_DRIFT), changing nothing
-ARCH() { q "select count(*) from public.zella_function_archive where migration = 'zella_payment_stop_calls'"; }
 q "update public.zella_function_archive set definition = definition || ' ' where migration = 'zella_payment_stop_calls' and signature = 'public.zella_assistant_for_call(text,text,text)'" > /dev/null
 [[ "$("${P[@]}" -f "$RB" 2>&1)" == *ROLLBACK_DRIFT*archived* ]] && [ "$(fp)" = "$M1" ] && [ "$(ARCH)" = 2 ] \
   && ok "rollback refuses an archived definition that is not production's, whole, changing nothing" || bad "rb changed archived definition: $(fp)"
