@@ -116,6 +116,17 @@ test("an approved order that wasn't claimed is offered Cancel to either Zella Vo
   assert.match(cancelReasonProblem("too short"), /10 to 300 characters/);
   assert.match(cancelReasonProblem("x".repeat(301)), /10 to 300 characters/);
   assert.equal(cancelReasonProblem("  Ordering was switched off  "), "");
+  // CodeAnt nitpick on #602: counted as the database counts (length(btrim(reason))): characters, not UTF-16 units, and
+  // only spaces trimmed, so the page and REASON_LENGTH agree on every reason
+  assert.match(cancelReasonProblem("\u{1F4DE}".repeat(5)), /10 to 300 characters/);   // 5 characters, 10 UTF-16 units
+  assert.equal(cancelReasonProblem("\u{1F4DE}".repeat(200)), "");                    // 200 characters, 400 UTF-16 units
+  assert.match(cancelReasonProblem("\u{1F4DE}".repeat(301)), /10 to 300 characters/);
+  // the reason reaches the database already trimmed by the dialog (ConfirmPopup: text.trim(), which also drops tabs and
+  // line breaks), so it is counted after a JS trim (reviewer P3 on #602): a tab then 9 letters is 9 characters there
+  assert.match(cancelReasonProblem("\tabcdefghi"), /10 to 300 characters/);
+  assert.match(cancelReasonProblem("\n abcdefghi \n"), /10 to 300 characters/);
+  assert.equal(cancelReasonProblem("\tabcdefghij\n"), "");
+  assert.match(cancelReasonProblem(" ".repeat(20) + "abc"), /10 to 300 characters/);
   const page = readFileSync(new URL("../src/admin/ProviderOrders.jsx", import.meta.url), "utf8");
   assert.match(page, /canCancelApproved\(r, \{ owner \}\)/);   // owner is isPlatformOwner(me): the owner or the partner (D-80)
   assert.match(page, /cancelReasonProblem\(reason\)/);
@@ -192,4 +203,38 @@ test("an expired release request is Expired, not Canceled, and says the number i
   const page = readFileSync(new URL("../src/admin/ProviderOrders.jsx", import.meta.url), "utf8");
   assert.match(page, /const \[word, tone\] = orderStatus\(r\), note = expiredNote\(r\);/);
   assert.match(page, /<Pill tone=\{tone\}>\{word\}<\/Pill>\{note && <><br \/><span className="op-muted">\{note\}<\/span><\/>\}/);
+});
+
+// CodeAnt nitpick on #401 (numberOrders.js requestOutcome): a retry with the same key returns the order the first ask
+// saved, which may since have been decided. That answer is readable: the request was saved, so say so and give its
+// status now, instead of "isn't known whether the request was saved" (UX-2, NN-11).
+test("a retry that returns an order decided since is read as saved, with its status now", async () => {
+  const { requestOutcome } = await import("../src/admin/numberOrders.js");
+  assert.equal(requestOutcome({ order: { status: "approved", repeated: true } }), "This request was already saved. Its status is now Approved.");
+  assert.equal(requestOutcome({ order: { status: "rejected", repeated: true }, ordering: { live: false, message: "x" } }), "This request was already saved. Its status is now Rejected.");
+  assert.equal(requestOutcome({ order: { status: "completed", repeated: true } }), "This request was already saved. Its status is now Done.");
+  // only a repeat with a known status counts; a first answer must still be a requested order
+  for (const bad of [{ order: { status: "approved", repeated: false } }, { order: { status: "approved" } }, { order: { status: "nonsense", repeated: true } }, { order: { repeated: true } }]) {
+    assert.throws(() => requestOutcome(bad), /isn't known whether the request was saved/, JSON.stringify(bad));
+  }
+});
+
+// Impeccable design nitpick on #401 (ProviderOrders.jsx:37, Ask to release a number): every button on Orders and moves
+// is a 44 px target on a phone (UX-19, --zella-tap-min).
+test("the Orders and moves buttons are 44 px targets on a phone (UX-19)", () => {
+  const page = readFileSync(new URL("../src/admin/ProviderOrders.jsx", import.meta.url), "utf8");
+  const spans = page.match(/<span className="ao-actions[^"]*"/g) ?? [];
+  assert.ok(spans.length >= 2, "the heading's and the rows' action groups");
+  for (const s of spans) assert.match(s, /\bpo-actions\b/);
+  const css = readFileSync(new URL("../src/OwnerPages.css", import.meta.url), "utf8");
+  assert.match(css, /@media \(max-width: 760px\) \{ \.po-actions > button \{[^}]*min-height: var\(--zella-tap-min\);/);
+});
+
+// #401's decided retry (requestOutcome) with R3's expiry: a retry that returns a release request expired since says
+// Expired, as the table does (orderStatus), never Canceled (UX-14, NN-11)
+test("a retry that returns an expired release request says Expired, as the table does", async () => {
+  const { requestOutcome, EXPIRED_REASON } = await import("../src/admin/numberOrders.js");
+  const expired = { kind: "release", status: "cancelled", decided_by_email: null, decided_by: null, decision_reason: EXPIRED_REASON, repeated: true };
+  assert.equal(requestOutcome({ order: expired }), "This request was already saved. Its status is now Expired.");
+  assert.equal(requestOutcome({ order: { ...expired, decided_by: "ca000000-0000-0000-0000-000000000001", decided_by_email: "owner@example.com", decision_reason: "Wrong number" } }), "This request was already saved. Its status is now Canceled.");
 });

@@ -19,7 +19,7 @@ declare f record; h text; a record;
 begin
   for f in select * from (values
       ('public.zella_number_order_request(uuid,text,text,uuid,text,text,uuid)', '6b077df156b56b6b2f12e89b926ff295', '7eeb98fcab1d72c99222738cb3273031'),
-      ('public.zella_number_order_claim(uuid,uuid)', 'a1a434572c60e6295af080c577150026', 'b3cb2cc0c6de32875069f5d5db8ba2ec')) v(sig, old_md5, new_md5) loop
+      ('public.zella_number_order_claim(uuid,uuid)', 'a1a434572c60e6295af080c577150026', 'ff2d0d849b23ec127366d02e034a5901')) v(sig, old_md5, new_md5) loop
     if to_regprocedure(f.sig) is null then raise exception 'ROLLBACK_DRIFT: % is missing', f.sig; end if;
     h := md5(pg_get_functiondef(f.sig::regprocedure));
     select definition, definition_md5 into a from public.zella_function_archive

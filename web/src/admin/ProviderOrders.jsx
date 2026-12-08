@@ -21,8 +21,11 @@ const CANCEL_REASON = { min: 10, max: 300, hint: "10 to 300 characters. Kept in 
 
 const newKey = () => (globalThis.crypto?.randomUUID ? crypto.randomUUID() : `${Date.now().toString(16).padStart(8, "0").slice(-8)}-0000-4000-8000-${Math.random().toString(16).slice(2, 14).padEnd(12, "0")}`);
 
-export default function ProviderOrders({ me, say = () => {}, errors = true }) {
-  const data = useLoad(() => callOwnerFunction("provider_overview"), []);
+// read: the caller's own provider_overview read ({ data, error, reload }), when it shows a count of these orders, so
+// the table and the count come from one answer and one Refresh (CodeAnt on #401, UX-1); else this loads its own
+export default function ProviderOrders({ me, say = () => {}, errors = true, read = null }) {
+  const own = useLoad(() => (read ? Promise.resolve(null) : callOwnerFunction("provider_overview")), [Boolean(read)]);
+  const data = read ?? own;
   const [dialog, setDialog] = useState(null);
   const manage = can(me, "telephony.manage");
   const owner = isPlatformOwner(me);
@@ -32,7 +35,7 @@ export default function ProviderOrders({ me, say = () => {}, errors = true }) {
   return (
     <>
       <Panel title="Buy and release numbers" description="An admin asks, a Zella Voice owner who didn't ask approves, and only then are Telnyx or Vapi called. If no one decides within 48 hours, both owners are reminded. Nothing approves itself. Every step is in the audit log."
-        action={manage && o && <span className="ao-actions">
+        action={manage && o && <span className="ao-actions po-actions">
           {/* one Ask to buy a number on the page: the page head's (UX-7, #401 design N2) */}
           <button type="button" className="owner-secondary-button" onClick={() => setDialog({ kind: "release", key: newKey() })}>Ask to release a number</button>
         </span>}>
@@ -51,7 +54,7 @@ export default function ProviderOrders({ me, say = () => {}, errors = true }) {
               ["Decided", (r) => (r.decided_at ? <span title={r.decision_reason ?? ""}>{decidedBy(r)}, {when(r.decided_at)}</span> : "Not yet")],
               ["Provider", (r) => r.error ?? (r.provider_order_id || r.provider_number_id ? [r.provider_order_id, r.vapi_phone_number_id].filter(Boolean).join(", ") : "None")],
               ["", (r) => { const a = orderActions(r, { you: o.you, owner, manage, blocked }); const stop = canCancelApproved(r, { owner });
-                return (a.approve || a.reject || a.cancel || a.resolve || stop) && <span className="ao-actions">
+                return (a.approve || a.reject || a.cancel || a.resolve || stop) && <span className="ao-actions po-actions">
                 {a.reject && <button type="button" className="owner-secondary-button" disabled={!a.approve} title={a.approve ? undefined : blocked} onClick={() => setDialog({ decide: r, approve: true })}>Approve</button>}
                 {a.reject && <button type="button" className="owner-secondary-button" onClick={() => setDialog({ decide: r, approve: false })}>Reject</button>}
                 {a.cancel && <button type="button" className="owner-secondary-button" onClick={() => setDialog({ cancel: r })} aria-label={`Cancel order for ${r.e164}`}>Cancel order</button>}
@@ -153,7 +156,7 @@ export function OrderDialog({ dialog, onClose, onDone }) {
         {buy ? (
           <>
             <label className="owner-field"><span>Area code</span>
-              <span className="ao-actions"><input value={f.areaCode} onChange={set("areaCode")} inputMode="numeric" maxLength={3} placeholder="415" />
+              <span className="ao-actions po-actions"><input value={f.areaCode} onChange={set("areaCode")} inputMode="numeric" maxLength={3} placeholder="415" />
                 <button type="button" className="owner-secondary-button" onClick={search}>Search</button></span></label>
             {searching && <p className="op-muted" role="status">{searching}</p>}
             {found?.length > 0 && <label className="owner-field"><span>Number from the search</span>

@@ -37,9 +37,14 @@ export function typedNumber(v) {
 }
 
 // What to tell the admin after number_order_request (A4: recorded while ordering is off). Only an answer that names a
-// requested order counts; anything else isn't known to have been recorded (UX-2, NN-11).
+// requested order counts, or a retry with the same key (repeated) that returns the order the first ask saved with a
+// known status, decided since (CodeAnt on #401); anything else isn't known to have been recorded (UX-2, NN-11).
 export function requestOutcome(r) {
-  if (!r?.order || typeof r.order !== "object" || r.order.status !== "requested") {
+  const o = r?.order;
+  if (o && typeof o === "object" && o.repeated === true && o.status !== "requested" && Object.hasOwn(ORDER_STATUS, o.status ?? "")) {
+    return `This request was already saved. Its status is now ${orderStatus(o)[0]}.`;   // as the table says it (Expired, R3)
+  }
+  if (!o || typeof o !== "object" || o.status !== "requested") {
     throw new Error("Zella Voice couldn't read the answer, so it isn't known whether the request was saved. Reload the page to check before asking again.");
   }
   if (r.ordering && r.ordering.live === false && r.ordering.message) return r.ordering.message;
@@ -52,9 +57,12 @@ export function requestOutcome(r) {
 export function canCancelApproved(row, { owner }) {
   return row?.status === "approved" && Boolean(owner);
 }
-// "" when the reason can be sent; the database checks it again (REASON_LENGTH).
+// "" when the reason can be sent; the database checks it again (REASON_LENGTH). Counted as the database counts it,
+// length(btrim(reason)) in characters, not UTF-16 units (CodeAnt nitpick on #602), of what it receives: the dialog sends
+// the reason trimmed by JS (ConfirmPopup: text.trim(), tabs and line breaks too), so it is trimmed the same way here
+// (reviewer P3 on #602).
 export function cancelReasonProblem(reason) {
-  const n = String(reason ?? "").trim().length;
+  const n = [...String(reason ?? "").trim()].length;
   return n >= 10 && n <= 300 ? "" : "Give a reason of 10 to 300 characters.";
 }
 // number_order_cancel_approved's answer for this order: cancelled. Anything else isn't known to have changed (UX-2).
