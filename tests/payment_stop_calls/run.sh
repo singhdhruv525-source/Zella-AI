@@ -155,11 +155,12 @@ F="$REPO/sql/zella_payment_stop_calls.sql"; RB="$REPO/sql/rollback/zella_payment
 # Lock proofs (AI-12; CodeAnt on #679): a session with a run-unique application name holds its locks in an open
 # transaction, fed through a FIFO so it stays open without any sleep; every wait reads pg_locks after
 # pg_stat_clear_snapshot(), only for this run's own application names, for 20 seconds at most
-LK_DIR=$(mktemp -d); LK_FD=""; LK_PID=""
-lk_begin() {   # application name, statements: run in a transaction that stays open until lk_end
-  mkfifo "$LK_DIR/$1" || return 1
-  PGAPPNAME=$1 "${P[@]}" -f "$LK_DIR/$1" > "$LK_DIR/$1.out" 2>&1 & LK_PID=$!
-  exec {LK_FD}> "$LK_DIR/$1"
+LK_DIR=$(mktemp -d); LK_FD=""; LK_PID=""; LK_N=0; LK_FIFO=""
+lk_begin() {   # application name, statements: run in a transaction that stays open until lk_end (its output in $LK_FIFO.out)
+  LK_N=$((LK_N + 1)); LK_FIFO="$LK_DIR/$LK_N"
+  mkfifo "$LK_FIFO" || { bad "lock proof: no FIFO for $1"; finish; exit 1; }
+  PGAPPNAME=$1 "${P[@]}" -f "$LK_FIFO" > "$LK_FIFO.out" 2>&1 & LK_PID=$!
+  exec {LK_FD}> "$LK_FIFO"
   ( printf 'begin;\n%s\n' "$2" >&"$LK_FD" ) 2> /dev/null; }
 lk_end() {   # commit or rollback the open transaction; its session's exit status (a write to a session that already
   # ended goes to a subshell, never ending the run)
@@ -259,7 +260,7 @@ CALLRC=0; lk_end commit || CALLRC=$?
 SWRC=0; wait "$SWP" || SWRC=$?; SUBRC=0; wait "$SUBP" || SUBRC=$?
 [ "$CHS/$CHP/$SUBW/$SWW/$CALLRC/$SUBRC/$SWRC" = "t/t/t/t/0/0/0" ] && [ "$(q "select outcome from public.assistant_deliveries where provider_call_id = 'call-held-1'")" = closed_payment ] \
   && ok "while a call is decided, its business's subscription and the stop switch wait for it, then change once it ends (one answer for record and route)" \
-  || bad "held: call holds subscriptions $CHS, platform_settings $CHP; subscription waited $SUBW, switch waited $SWW; exits $CALLRC/$SUBRC/$SWRC; $(cat "$LK_DIR/$CALL_APP.out")"
+  || bad "held: call holds subscriptions $CHS, platform_settings $CHP; subscription waited $SUBW, switch waited $SWW; exits $CALLRC/$SUBRC/$SWRC; $(cat "$LK_FIFO.out")"
 R=$(call +15125550201 call-nonum-1)
 [ "$(js outcome "$R")/$(js reason "$R")" = "closed/payment_stopped" ] && [ "$(gate "$A" reason)" = no_number_to_forward_to ] && ok "no number: the call ends politely (closed)" || bad "no number: $R"
 [ "$(q "select outcome from public.assistant_deliveries where provider_call_id = 'call-nonum-1'")" = closed_payment ] && ok "recorded as closed_payment" || bad "closed delivery"
