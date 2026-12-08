@@ -106,19 +106,27 @@ q "drop function public.zr607_other_trg()" > /dev/null
 # stopped at 10 seconds and that fails too. A re-run of the file never waits behind a reader (CREATE OR REPLACE TRIGGER
 # takes share row exclusive; DROP TRIGGER took access exclusive, which waits for every reader).
 HOLDAPP="zr169_hold_$ZSFX"
+# a psql session fed through fifos, not a coproc: the claim library keeps the run's one coproc (ZCLAIM_LK), and a second
+# one while it lives makes bash warn on every run (reviewer P3 on #607). $1 application name, $2 its stderr file; sets
+# FS_IN (write), FS_OUT (read), FS_PID and FS_DIR. fsend writes from a subshell, so a session that ended can't SIGPIPE
+# the run; a session is closed by its input, then its process, then its output
+fsess() { FS_DIR=$(mktemp -d) && mkfifo "$FS_DIR/in" "$FS_DIR/out" || return 1
+  PGAPPNAME=$1 "${P[@]}" < "$FS_DIR/in" > "$FS_DIR/out" 2> "$2" & FS_PID=$!
+  exec {FS_IN}> "$FS_DIR/in"; exec {FS_OUT}< "$FS_DIR/out"; }
+fsend() { ( printf '%s\n' "$2" >&"$1" ) 2> /dev/null; }
 hold() {   # $1 the lock mode, $2 its pg_locks name: a session holding it on business_phone_numbers, seen granted
   local mode=$1 name=$2 got="" held
   HOLDERR=$(mktemp)
-  coproc HOLD { PGAPPNAME=$HOLDAPP exec "${P[@]}" 2> "$HOLDERR"; }
-  HOLD_IN=${HOLD[1]}; HOLD_OUT=${HOLD[0]}; HOLD_PID_=$HOLD_PID
-  echo "begin; lock table public.business_phone_numbers in $mode mode; select 'held';" >&"$HOLD_IN"
+  fsess "$HOLDAPP" "$HOLDERR" || { bad "no fifo for the holding session"; return 1; }
+  HOLD_IN=$FS_IN; HOLD_OUT=$FS_OUT; HOLD_PID_=$FS_PID; HOLD_DIR=$FS_DIR
+  fsend "$HOLD_IN" "begin; lock table public.business_phone_numbers in $mode mode; select 'held';"
   read -r -t 30 got <&"$HOLD_OUT" || true
   held=$("${P[@]}" -c "select pg_stat_clear_snapshot()" -c "select count(*) from pg_locks l join pg_stat_activity a on a.pid = l.pid
     where a.datname = current_database() and a.application_name = '$HOLDAPP' and l.locktype = 'relation'
       and l.relation = 'public.business_phone_numbers'::regclass and l.mode = '$name' and l.granted" | tail -1)
   [ "$got" = held ] && [ "$held" = 1 ] && return 0
   bad "the session holding business_phone_numbers never held it ('$got', $held): $(head -3 "$HOLDERR")"; release; return 1; }
-release() { echo "rollback;" >&"$HOLD_IN" 2> /dev/null; exec {HOLD_IN}>&-; wait "$HOLD_PID_" 2> /dev/null; rm -f "$HOLDERR"; }
+release() { fsend "$HOLD_IN" "rollback;"; exec {HOLD_IN}>&-; wait "$HOLD_PID_" 2> /dev/null; exec {HOLD_OUT}<&-; rm -rf "$HOLD_DIR"; rm -f "$HOLDERR"; }
 during() {   # $1 the lock mode, $2 its pg_locks name, then the command: run while it is held; sets out, arc and took (ms)
   local mode=$1 name=$2; shift 2; out=""; arc=0; took=0
   hold "$mode" "$name" || { arc=-1; return 1; }
@@ -226,15 +234,15 @@ q "update public.businesses set cancelled_at = null where id = '$C'" > /dev/null
 # the locks, never on timing, is seen in pg_blocking_pids waiting for the cancelling session (within 10 seconds, else
 # the check fails); the cancellation then commits, and the assign must refuse with BUSINESS_CLOSED, adding nothing.
 CAPP="zr169_cancel_$$_$RANDOM"; AAPP="zr169_assign_$$_$RANDOM"; LA=$(mktemp); CERR=$(mktemp)
-coproc CAN { PGAPPNAME=$CAPP exec "${P[@]}" 2> "$CERR"; }
-CAN_IN=${CAN[1]}; CAN_OUT=${CAN[0]}; CAN_PID_=$CAN_PID
-echo "begin; update public.businesses set cancelled_at = now() where id = '$C'; select 'held';" >&"$CAN_IN"
+fsess "$CAPP" "$CERR" || bad "no fifo for the cancelling session"
+CAN_IN=$FS_IN; CAN_OUT=$FS_OUT; CAN_PID_=$FS_PID; CAN_DIR=$FS_DIR
+fsend "$CAN_IN" "begin; update public.businesses set cancelled_at = now() where id = '$C'; select 'held';"
 cgot=""; read -r -t 30 cgot <&"$CAN_OUT" || true
 ( PGAPPNAME=$AAPP srv "select public.zella_admin_number_assign('${U}3', '$C', '+15125550604', null, null, null, 'The business asked') ->> 'id'" > "$LA" 2>&1 ) & ax=$!
 waited=0
 await "exists (select 1 from pg_stat_activity a, pg_stat_activity c where a.datname = current_database() and a.application_name = '$AAPP'
          and c.application_name = '$CAPP' and c.pid = any(pg_blocking_pids(a.pid)))" "the assign never waited for the cancellation" && waited=1
-echo "commit;" >&"$CAN_IN"; exec {CAN_IN}>&-; wait "$CAN_PID_" 2> /dev/null; wait "$ax"
+fsend "$CAN_IN" "commit;"; exec {CAN_IN}>&-; wait "$CAN_PID_" 2> /dev/null; exec {CAN_OUT}<&-; rm -rf "$CAN_DIR"; wait "$ax"
 [ "$cgot" = held ] && [ "$waited" = 1 ] && [ "$(cat "$LA")" = BUSINESS_CLOSED ] \
   && [ "$(q "select count(*) from public.business_phone_numbers where e164 = '+15125550604'")" = 0 ] \
   && ok "an assign that waits for a cancellation of the business to commit is then refused (BUSINESS_CLOSED), adding nothing" \
