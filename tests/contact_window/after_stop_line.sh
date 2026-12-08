@@ -10,7 +10,8 @@
 #     this file's own versions: zella_prepare_sms 57a87a76 and zella_create_callback 3a3e563f;
 #   - #727's and #725's rollbacks refuse while this file sits on top (ROLLBACK_DRIFT), changing nothing;
 #   - the rollback puts 4724dbb5 and da0bf254 back exactly (structure fingerprint), twice; a drifted archive stops it;
-#     the file applies again to the same state; newest-first undo reaches production's two functions;
+#     the file applies again to the same state; newest-first undo reaches production's two functions, each step
+#     checked (with #727 first, live switches' rollback gives #727's a5e0c67e);
 #   - behavior on the full stack: the stop line survives (tests/sms_stop_line/behavior.sql), #725's callback key
 #     survives (tests/callback_customer/behavior.sql), and the contact window holds with the other rules (opt-out,
 #     do not contact, message only, a marketing text at night refused with its retry time, a daytime text prepared
@@ -130,7 +131,14 @@ U="${DB}_u"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$U" || exit 1
 if ! clone "$DB" "$U"; then bad "full undo: the copy $U could not be made (the check did not run)"; else
   o=$DB; DB=$U
   if [ "$order" = "#727, then live switches" ]; then u1=$LSR; u2=$SLR; else u1=$SLR; u2=$LSR; fi
-  [ -z "$(err "$RB")" ] && [ -z "$(err "$u1")" ] && [ -z "$(err "$u2")" ] && [ -z "$(err "$CBR")" ] \
+  # each step on its own (CodeAnt on #731, thread 4835629572): this file's rollback gives 4724dbb5, and with #727 first
+  # live switches' rollback (main's, #730) takes 4724dbb5 back to #727's a5e0c67e, never ROLLBACK_DRIFT
+  e1=$(err "$RB"); s1=$(q "$TWO"); e2=$(err "$u1"); s2=$(q "$TWO")
+  if [ "$order" = "#727, then live switches" ]; then want2=a5e0c67e/da0bf254; else want2=d4d29b8c/da0bf254; fi
+  [ -z "$e1" ] && [ "$s1" = 4724dbb5/da0bf254 ] && [ -z "$e2" ] && [ "$s2" = "$want2" ] \
+    && ok "step by step: this file's rollback gives 4724dbb5, then $( [ "$u1" = "$LSR" ] && echo "live switches'" || echo "#727's") rollback gives ${want2%%/*}" \
+    || bad "step by step: this file's rollback [$e1] $s1, then [$e2] $s2 (want 4724dbb5, then $want2)"
+  [ -z "$(err "$u2")" ] && [ -z "$(err "$CBR")" ] \
     && [ "$(q "$TWO")" = 8d7704f5/f9221c13 ] && ok "newest first (this file, then $order backwards, then #725): production's two functions (8d7704f5, f9221c13)" \
     || bad "full undo: $(q "$TWO")"
   DB=$o; dropmade "$U" || bad "cleanup of $U"
