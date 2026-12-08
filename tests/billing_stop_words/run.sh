@@ -93,6 +93,16 @@ PE D5 email:D5:pe1:20261201:u1 queued; PE D5 email:D5:pe2:20261201:u1 sending; P
 # tenant pass on #699 (DB-4): an earlier error on a held row is kept in the marker, so the rollback restores it exactly
 PE D5 email:D5:pe5:20261201:u1 sending; q "update public.platform_emails set last_error = 'provider timeout' where dedupe_key = 'email:D5:pe5:20261201:u1'" > /dev/null
 q "insert into public.billing_email_intents (business_id, code, dedupe_key, data, error) values ('$BA', 'D5', 'email:D5:old4:20261201', '{}'::jsonb, 'RETRY: timeout')" > /dev/null
+# CodeAnt P1 on #699 (6 Dec 12:16): a D5 the platform email sender claimed moments ago may be on its way to the provider,
+# outside the database; holding its row can't call that send back. So the file refuses D5_IN_FLIGHT while any D5 copy
+# was claimed in the last 10 minutes, changing nothing (DEPLOY_ORDER: turn the sender job off first, then apply once
+# its last sends have finished). A claim older than that is held as before.
+PE D5 email:D5:pe7:20261201:u1 sending
+q "update public.platform_emails set claimed_at = now() - interval '1 minute', claim_token = gen_random_uuid(), attempts = 1 where dedupe_key = 'email:D5:pe7:20261201:u1'" > /dev/null
+FPF=$(fp)
+[[ "$("${P[@]}" -f "$F" 2>&1)" == *D5_IN_FLIGHT* ]] && [ "$(fp)" = "$FPF" ] \
+  && ok "a D5 claimed by the email sender a minute ago: the file refuses D5_IN_FLIGHT, changing nothing (CodeAnt P1)" || bad "in flight: $("${P[@]}" -f "$F" 2>&1 | grep -m1 ERROR)"
+q "update public.platform_emails set claimed_at = now() - interval '11 minutes' where dedupe_key = 'email:D5:pe7:20261201:u1'" > /dev/null
 FP0=$(fp)
 [[ "$("${P[@]}" -c "set default_transaction_isolation = 'repeatable read'" -f "$F" 2>&1)" == *ISOLATION_REQUIRED* ]] && [ "$(fp)" = "$FP0" ] \
   && ok "refuses to run at repeatable read, changing nothing" || bad "isolation"

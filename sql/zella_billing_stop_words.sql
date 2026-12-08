@@ -48,6 +48,16 @@ do $$ begin   -- read committed only: a statement after the lock below sees what
   end if;
 end $$;
 select pg_advisory_xact_lock(hashtextextended('zella_billing_chain', 0));   -- the billing chain lock (docs/admin/DEPLOY_ORDER.md)
+-- CodeAnt P1 on #699 (6 Dec 12:16): a D5 the platform email sender claimed moments ago may be on its way to the provider,
+-- outside the database, and holding its row below can't call that send back. So nothing changes while any D5 copy was
+-- claimed in the last 10 minutes (the sender's run is far shorter): turn the zella_platform_emails job off first, then
+-- apply once its last sends have finished (DEPLOY_ORDER). An older claim is held as before (it never reached the
+-- provider, or it did and held only means it is never sent again, NN-11).
+do $$ begin
+  if exists (select 1 from public.platform_emails where code = 'D5' and status = 'sending' and claimed_at > now() - interval '10 minutes') then
+    raise exception 'D5_IN_FLIGHT: a D5 email was claimed by the email sender in the last 10 minutes and may be on its way; turn the zella_platform_emails job off, wait for its sends to finish, then apply';
+  end if;
+end $$;
 do $$
 declare s text; d text;
   known constant jsonb := '{

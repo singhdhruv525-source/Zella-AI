@@ -421,6 +421,10 @@ after (`NN-4`, `DEC-1`). Where two files change the same function, the later one
    business, becomes held with error `RETIRED:D5` (an earlier error is kept after a `|`). Before applying, run this read-only count and show it to the owner
    with the apply request; the owner approves the data change explicitly:
    `select status, count(*), count(distinct business_id) from public.billing_email_intents where code = 'D5' and status in ('pending', 'claimed') group by status;`
+   **Turn the platform email sender off first** (`update cron.job set active = false where jobname =
+   'zella_platform_emails';`), then apply once its last sends have finished: the file refuses `D5_IN_FLIGHT`, changing
+   nothing, while any D5 copy was claimed by the sender in the last 10 minutes (CodeAnt P1 on #699). Turn it back on
+   after the apply only if it was on before.
    It also holds every D5 copy already in the platform outbox (queued or sending); count those too:
    `select status, count(*), count(distinct business_id) from public.platform_emails where code = 'D5' and status in ('queued', 'sending') group by status;`
    The rollback puts the intents back to pending (a claimed one comes back as pending, not claimed) and the outbox
