@@ -14,9 +14,9 @@ test("the payment stop and limit outcomes say what happened (words confirmed by 
   assert.equal(OUTCOME.forwarded_payment[1], "Forwarded, paused for payment");
   assert.equal(OUTCOME.closed_payment[1], "Ended, paused for payment");
   // the usage gate also sends a call here for an inactive subscription, and the record keeps only the outcome, so the
-  // words name both (CodeAnt nitpick on #679; wording awaiting the owner's OK)
-  assert.equal(OUTCOME.closed_usage[1], "Ended, plan or minutes not available");
-  assert.equal(OUTCOME.forwarded_usage[1], "Forwarded, plan or minutes not available");
+  // words name both (CodeAnt nitpick on #679; the owner's wording, 8 Dec 2026)
+  assert.equal(OUTCOME.closed_usage[1], "Ended, plan inactive or no minutes left");
+  assert.equal(OUTCOME.forwarded_usage[1], "Forwarded, plan inactive or no minutes left");
   assert.equal(OUTCOME.over_call_limit[1], "Ended, too many calls at once");
 });
 
