@@ -38,7 +38,7 @@ begin
   for r in select sig, array_agg(mine) as mine, array_agg(orig) as orig from (values
       ('public.zella_oauth_state_issue(text,uuid,uuid,text,integer)', '7e97f7aa8692087f41a58189db1b1801', '26d8f9711f20f6cef0b889c5848cac16'),
       ('public.zella_oauth_state_issue(text,uuid,uuid,text,integer)', '9383a831f71d847afa51975aeebde197', '3c293bb1bf7ccf7dcd378e079467d1f0'),
-      ('public.zella_review_claim_fetch(integer)',          'da5aedc7d8d4c172d728f34123abfdc4', 'dacc5e7c8b016b864e17ebbb33099704'),
+      ('public.zella_review_claim_fetch(integer)',          '2ecf7926202cf7aea0c62793ee2d98e5', 'dacc5e7c8b016b864e17ebbb33099704'),
       ('public.zella_review_claim_posts(integer)',          '2083111e530b35cdefda3edf66b48a2a', '80818e861c1ade88bfd03d448946d2bd'),
       ('public.zella_review_work_waiting()',                '25117bfa52396f0ef0e3e67eebc2de77', '2324e46734388b42d264c2b15b7d6478'),
       ('public.zella_reviews_list(uuid,text)',              '9ffb157a6e96d5fd06d5764af51ada1f', 'e2786339cb0558569995b908ed0984e8'),
@@ -105,8 +105,8 @@ begin
     public.zella_google_profile_credentials(uuid, uuid), public.zella_review_post_result_for(uuid, uuid, integer), public.zella_google_profile_refused(uuid, text, uuid), public.zella_google_profile_expire_waiting(),
     public.zella_google_profile_status(uuid), public.zella_admin_google_profile_unlink(uuid, text), public.zella_google_profile_usable(uuid),
     public.zella_google_profile_owner_ok(uuid, uuid), public.zella_google_profile_mask_email(text), public.zella_review_post_begin(uuid, uuid, uuid), public.zella_google_profile_connect_check(uuid), public.zella_review_post_release(uuid, uuid),
-    public.zella_review_ingest_for(uuid, uuid, integer, jsonb, text),
-    public.zella_review_post_not_sent(uuid, uuid, integer);
+    public.zella_review_ingest_for(uuid, uuid, integer, jsonb),
+    public.zella_review_post_not_sent(uuid, uuid, text, integer);
 
   -- data: removed only when nobody ever connected. The tables are read only through dynamic SQL, after to_regclass: a
   -- second run, after an unused rollback dropped them, must not reference them (CodeAnt nitpick on #267)
@@ -119,11 +119,10 @@ begin
     drop index if exists public.review_sources_connection_idx;
     alter table public.review_sources drop constraint if exists review_sources_connection_fkey,
       drop constraint if exists review_sources_verification_check, drop constraint if exists review_sources_verified_connection_check,
-      drop constraint if exists review_sources_location_title_check,
-      drop constraint if exists review_sources_fetch_page_token_check;
+      drop constraint if exists review_sources_location_title_check;
     alter table public.review_sources drop column if exists verification, drop column if exists connection_id, drop column if exists verified_at,
       drop column if exists location_title, drop column if exists waiting_since, drop column if exists fetch_claim_hash,
-      drop column if exists fetch_page_token;
+      drop column if exists fetch_seen_until;
     alter table public.reviews drop constraint if exists reviews_google_location_id_check;
     alter table public.reviews drop column if exists google_location_id, drop column if exists post_sending_at, drop column if exists post_claim_hash;
     drop table if exists public.google_profile_candidates;
