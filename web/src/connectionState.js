@@ -72,6 +72,21 @@ export const OUTCOME = {
 };
 export const outcomePill = (outcome) => OUTCOME[outcome] ?? ["neutral", "Unknown"];
 
+// The AI agents page's 7 day summary (zella_admin_agent_deliveries_summary): each count named in its outcome's words
+// (owner, 8 Dec 2026, professional tone; CodeAnt round 3 on #679), never "over its limit" for every forwarded call. The
+// counts sql/zella_delivery_summary_outcomes.sql adds are shown when the server sends them; a count it didn't send is
+// left out, never shown as 0 (UX-1).
+export function deliverySummaryText(d) {
+  if (!d) return "Not available";
+  const parts = [`${d.served7d} served`, `${d.notReady7d} not ready`, `${d.unknownNumber7d} unknown number`,
+    `${d.forwardedUsage7d} forwarded (plan inactive or no minutes left)`];
+  for (const [k, words] of [["closedUsage7d", "ended (plan inactive or no minutes left)"], ["overCallLimit7d", "ended (too many calls at once)"],
+    ["forwardedPayment7d", "forwarded (paused for payment)"], ["closedPayment7d", "ended (paused for payment)"]]) {
+    if (typeof d[k] === "number") parts.push(`${d[k]} ${words}`);
+  }
+  return parts.join(", ");
+}
+
 // The version line: which version calls got last, and the published one with its sync state.
 export function versionText(d) {
   if (!d) return "Not available";

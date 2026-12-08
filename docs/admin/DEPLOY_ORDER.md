@@ -1031,6 +1031,15 @@ turns the stop on.
    dials `forward_number` and plays the closed message. Forwarding and closing happen only while `payment_stop_live` is
    on; with it off (as applied), calls carry on unchanged and are only counted as a dry run. Verify: `select
    public.zella_call_gate(<business>) ->> 'payment_stopped';` answers.
+   Then `sql/zella_delivery_summary_outcomes.sql` (CodeAnt round 3 on #679; its own approval): the AI agents page's
+   7 day summary (`zella_admin_agent_deliveries_summary`) also counts closed_usage, over_call_limit, forwarded_payment
+   and closed_payment calls (four new columns at the end). It only counts, so it needs nothing of step 3, but it is
+   listed after it. A new column changes the result type, so the function is dropped and made again in one
+   transaction with its grants put back exactly (read before, checked after); `VERSION_MISMATCH` unless the function is
+   the applied file's `39670a0a` or this file's `ad61819d`. Deploy the edge (`owner-provision-business`) and the web
+   build after it; both work without it (the extra counts are left out). Rollback:
+   `sql/rollback/zella_delivery_summary_outcomes_rollback.sql` (the archived definition and grants, exactly), before
+   step 3's rollback.
 4. The later parts (R12d, R12e) come after step 3, each with its own approval.
 5. Turning `payment_stop_live` on is a separate approval by both owners (one asks, the other approves), only after every
    part is applied and its dry run records have been checked.
