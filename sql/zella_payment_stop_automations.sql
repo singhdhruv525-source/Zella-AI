@@ -12,14 +12,20 @@
 -- Required follow-up (logged in SCHEMA_STATUS and DEPLOY_ORDER): once the chains that replace those five functions are
 -- applied, a later file changes them to record the reason payment_stopped instead of message_only.
 --   zella_payment_stop_state(business): for the business's active members (and Zella Voice admins), whether its
---     automations are paused for a payment right now and since when, so the CRM can say "Paused: plan payment needed"
+--     automations are paused for a payment right now, since when and, for its owners and admins only (D-152), why
+--     (past_due or paused_nonpayment, for the banner's words, #683), so the CRM can say "Paused: plan payment needed"
 --     on items skipped as message_only during the stop (UX-1). Answers paused false while the switch is off.
 -- Replaced: zella_message_only (sql/zella_live_switches.sql's version, md5 176ea134ef1067b01619d89c5ff4decd, archived
 -- first; or this file's; else VERSION_MISMATCH and nothing changes, DB-3). It becomes plpgsql and volatile, because it
--- now writes the count; its answer for a business in message only is unchanged.
+-- now writes the count; its answer for a business in message only is unchanged. Also replaced, each by one exact text
+-- (archived first; else VERSION_MISMATCH): the live switch controls zella_live_switch_ask_stop (914507697240…) and
+-- zella_live_switch_request_on (b824d2db878752…), sql/zella_platform_approvers.sql's versions, so they ask the stored
+-- message only state (business_message_only), never the payment stop (CodeAnt on #682): a business paused only by the
+-- stop is not "in message only" for them.
 -- Who can do what after it: zella_message_only stays server only; zella_payment_stop_state is for signed in members of
 -- that business (NOT_ALLOWED otherwise, TEN-3) and admins.
--- Dependencies: sql/zella_payment_stop.sql (R12a), sql/zella_live_switches.sql (built, not applied). Read committed only,
+-- Dependencies: sql/zella_payment_stop.sql (R12a), sql/zella_live_switches.sql and sql/zella_platform_approvers.sql
+-- (built, not applied). Read committed only,
 -- under the zella_schema_change lock. Safe to run twice.
 -- Verify: tests/payment_stop_automations/run.sh. Rollback: sql/rollback/zella_payment_stop_automations_rollback.sql.
 -- Needs the owner's approval before it is applied to production (NN-4).
@@ -32,8 +38,8 @@ end $$;
 select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
 do $$
 declare s text; d text;
-  r12a constant jsonb := '{"public.zella_payment_stop(uuid)": "4ee94156889eee3793d870e53dcabb94",
-                           "public.zella_payment_stop_note(uuid,text)": "da5297a3cd487f7c10fc9b010d2a1f09"}';
+  r12a constant jsonb := '{"public.zella_payment_stop(uuid)": "adab91fd1a350efda09b86933f21437d",
+                           "public.zella_payment_stop_note(uuid,text)": "72b0acfbc261b987e0bea44ff338b020"}';
 begin
   for s in select jsonb_object_keys(r12a) loop
     if to_regprocedure(s) is null or md5(pg_get_functiondef(to_regprocedure(s))) <> r12a ->> s then
@@ -47,22 +53,24 @@ begin
   if md5(d) = '176ea134ef1067b01619d89c5ff4decd' then
     insert into public.zella_function_archive (migration, signature, definition, definition_md5)
     values ('zella_payment_stop_automations', 'public.zella_message_only(uuid)', d, md5(d)) on conflict (migration, signature) do nothing;
-  elsif md5(d) <> '80d96e6cccf497fc5fe06819009b5a7e' then
+  elsif md5(d) <> '77e1311e44c7ddda984c0480a48880f7' then
     raise exception 'VERSION_MISMATCH: public.zella_message_only(uuid) is not sql/zella_live_switches.sql''s version or this file''s';
   end if;
   if to_regprocedure('public.zella_payment_stop_state(uuid)') is not null
-     and md5(pg_get_functiondef(to_regprocedure('public.zella_payment_stop_state(uuid)'))) <> 'eda0102fbb76c48652a04c45eae1f231' then
+     and md5(pg_get_functiondef(to_regprocedure('public.zella_payment_stop_state(uuid)'))) <> 'c4312b3fd449bd6b1407155d0d26083d' then
     raise exception 'VERSION_MISMATCH: public.zella_payment_stop_state(uuid) exists and is not this file''s version';
   end if;
 end $$;
 
 create or replace function public.zella_message_only(p_business uuid)
 returns boolean language plpgsql volatile security definer set search_path = public as $$
+declare v_stop boolean;
 begin
-  if exists (select 1 from public.business_message_only where business_id = p_business) then return true; end if;
   /* zella_payment_stop_automations: stopped for a failed payment pauses the same automations (D-123); counted, a dry
-     run while payment_stop_live is off (D-125) */
-  return coalesce((public.zella_payment_stop_note(p_business, 'automations') ->> 'enforced')::boolean, false);
+     run while payment_stop_live is off (D-125); every check is counted, also for a business already in message only
+     (CodeAnt on #682) */
+  v_stop := coalesce((public.zella_payment_stop_note(p_business, 'automations') ->> 'enforced')::boolean, false);
+  return exists (select 1 from public.business_message_only where business_id = p_business) or v_stop;
 end $$;
 
 create or replace function public.zella_payment_stop_state(p_business uuid) returns jsonb
@@ -75,8 +83,57 @@ begin
   end if;
   v := public.zella_payment_stop(p_business);
   return jsonb_build_object('paused', coalesce((v ->> 'enforced')::boolean, false),
-                            'since', case when (v ->> 'enforced')::boolean then v -> 'since' end);
+                            'since', case when (v ->> 'enforced')::boolean then v -> 'since' end,
+                            -- the stop's reason from the one check (past_due or paused_nonpayment), while paused, for the
+                            -- banner's words (#683): billing information, so only the business's owners and admins and Zella
+                            -- Voice admins get it; staff, managers and viewers see the pause, never why (D-152)
+                            'reason', case when (v ->> 'enforced')::boolean
+                                            and (exists (select 1 from public.business_members m where m.business_id = p_business
+                                                           and m.user_id = auth.uid() and m.status = 'active' and m.role in ('owner', 'admin'))
+                                                 or exists (select 1 from public.platform_admins pa where pa.user_id = auth.uid() and pa.is_active))
+                                       then v -> 'reason' end);
 end $$;
 revoke all on function public.zella_payment_stop_state(uuid) from public, anon;
 grant execute on function public.zella_payment_stop_state(uuid) to authenticated, service_role;
+-- CodeAnt on #682 (P2): the live switch controls ask the stored message only state (business_message_only), never the
+-- payment stop through zella_message_only: a business paused only by the stop isn't in message only, so asking to
+-- return it to full service is refused ALREADY_ON (approving would change nothing and report it done, NN-11), and an
+-- admin can still ask to put it in message only, which then stays after payment. Each changed by one exact text,
+-- archived first (sql/zella_platform_approvers.sql's versions); not counted as automation checks
+do $x$
+declare d text; c jsonb; v_sig text; v_from text; v_to text;
+  changes constant jsonb := jsonb_build_array(
+    jsonb_build_object('sig', 'public.zella_live_switch_ask_stop(uuid,text,uuid,text)', 'from', '914507697240b38311ce36d79dff7266', 'to', '833e1e35a010cf62a6b51903afbe8752',
+      'old', $o$    if public.zella_message_only(p_business) then raise exception 'ALREADY_OFF'; end if;$o$,
+      'new', $n$    if exists (select 1 from public.business_message_only where business_id = p_business) then raise exception 'ALREADY_OFF'; end if;   /* zella_payment_stop_automations: the stored state, never the payment stop */$n$),
+    jsonb_build_object('sig', 'public.zella_live_switch_request_on(uuid,text,uuid,text)', 'from', 'b824d2db878752c0b21849b62680cb49', 'to', 'aebda242caa1f3614205b7a34aa474ce',
+      'old', $o$    if not public.zella_message_only(p_business) then raise exception 'ALREADY_ON'; end if;$o$,
+      'new', $n$    if not exists (select 1 from public.business_message_only where business_id = p_business) then raise exception 'ALREADY_ON'; end if;   /* zella_payment_stop_automations: the stored state, never the payment stop */$n$));
+begin
+  -- every function first: the live version (archived once) or this file's, else nothing changes
+  for c in select x from jsonb_array_elements(changes) x loop
+    v_sig := c ->> 'sig'; v_from := c ->> 'from'; v_to := c ->> 'to';
+    if to_regprocedure(v_sig) is null then raise exception 'VERSION_MISMATCH: % is missing (apply sql/zella_platform_approvers.sql first)', v_sig; end if;
+    d := pg_get_functiondef(v_sig::regprocedure);
+    if md5(d) = v_from then
+      insert into public.zella_function_archive (migration, signature, definition, definition_md5)
+      values ('zella_payment_stop_automations', v_sig, d, md5(d)) on conflict (migration, signature) do nothing;
+    elsif md5(d) <> v_to then
+      raise exception 'VERSION_MISMATCH: % is not the version this file was written for (%)', v_sig, md5(d);
+    end if;
+  end loop;
+  -- then each exact text change, on the live version only (a repeat finds this file's version and changes nothing)
+  for c in select x from jsonb_array_elements(changes) x loop
+    v_sig := c ->> 'sig'; v_to := c ->> 'to';
+    d := pg_get_functiondef(v_sig::regprocedure);
+    continue when md5(d) = v_to;
+    if (length(d) - length(replace(d, c ->> 'old', ''))) / length(c ->> 'old') <> 1 then
+      raise exception 'VERSION_MISMATCH: the text to change in % is not there exactly once', v_sig;
+    end if;
+    execute replace(d, c ->> 'old', c ->> 'new');   -- create or replace: language, volatility, owner and grants stay
+    if md5(pg_get_functiondef(v_sig::regprocedure)) <> v_to then
+      raise exception 'VERSION_MISMATCH: the changed % is not the expected version (%)', v_sig, md5(pg_get_functiondef(v_sig::regprocedure));
+    end if;
+  end loop;
+end $x$;
 commit;

@@ -26,7 +26,8 @@
 -- (sql/zella_payment_stop_automations.sql, R12d). Apply after both and after D-131 (sql/zella_fallback_number_required.sql),
 -- so "forwarded to your own phone" is always true. Version guard (DB-3): the function absent or exactly this file's
 -- version, else VERSION_MISMATCH and nothing changes. Nothing existing is replaced. Read committed only, under the
--- zella_schema_change lock. Safe to run twice.
+-- zella_schema_change lock. Safe to run twice. Gives up after a 2 second wait for subscriptions or businesses
+-- (lock_timeout, AI-12), changing nothing.
 -- Verify: tests/payment_stop_notice/run.sh; select jobname, schedule, active from cron.job where jobname =
 -- 'zella_payment_stop_notify'; (active false). Rollback: sql/rollback/zella_payment_stop_notice_rollback.sql.
 -- Needs the owner's approval before it is applied to production (NN-4).
@@ -40,18 +41,22 @@ select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
 do $$
 begin
   if to_regprocedure('public.zella_payment_stop(uuid)') is null
-     or md5(pg_get_functiondef('public.zella_payment_stop(uuid)'::regprocedure)) <> '4ee94156889eee3793d870e53dcabb94' then
+     or md5(pg_get_functiondef(to_regprocedure('public.zella_payment_stop(uuid)'))) <> 'adab91fd1a350efda09b86933f21437d' then
     raise exception 'VERSION_MISMATCH: apply sql/zella_payment_stop.sql first (zella_payment_stop is missing or another version)';
   end if;
   if to_regprocedure('public.zella_notify(uuid,text,text,text,text,text,uuid,uuid)') is null then
     raise exception 'VERSION_MISMATCH: public.zella_notify is missing';
   end if;
   if to_regprocedure('public.zella_payment_stop_notify_due(integer)') is not null
-     and md5(pg_get_functiondef(to_regprocedure('public.zella_payment_stop_notify_due(integer)'))) <> '490bb6027bb8e7d385dedefa538c4051' then
+     and md5(pg_get_functiondef(to_regprocedure('public.zella_payment_stop_notify_due(integer)'))) <> 'b87469d5717dcb1d1265743fb8e05b95' then
     raise exception 'VERSION_MISMATCH: public.zella_payment_stop_notify_due(integer) exists and is not this file''s version';
   end if;
 end $$;
 
+-- AI-12: every call reads subscriptions (zella_payment_stop, R12c) and businesses; the index build (SHARE on
+-- subscriptions) and the record's foreign key (SHARE ROW EXCLUSIVE on businesses) give up after 2 seconds rather than
+-- queue behind a payment update and hold up the writes behind them; nothing is changed then, and the file is run again
+set local lock_timeout = '2s';
 create table if not exists public.payment_stop_notices (
   business_id uuid not null references public.businesses (id) on delete cascade,
   stop_since timestamptz not null,
@@ -67,7 +72,7 @@ revoke all on table public.payment_stop_notices from public, anon, authenticated
 grant select on table public.payment_stop_notices to service_role;
 
 create index if not exists subscriptions_payment_stop_idx on public.subscriptions (business_id)
-  where status in ('past_due', 'paused_nonpayment');
+  where status in ('past_due', 'paused_nonpayment', 'grace_period');
 
 create or replace function public.zella_payment_stop_notify_due(p_limit integer default 50) returns integer
 language plpgsql security definer set search_path = public as $$
@@ -77,7 +82,7 @@ declare
   v_live boolean := coalesce((select value = 'true'::jsonb from public.platform_settings where key = 'payment_stop_live'), false);
 begin
   for r in select s.business_id from public.subscriptions s
-            where s.status in ('past_due', 'paused_nonpayment')
+            where s.status in ('past_due', 'paused_nonpayment', 'grace_period')   -- grace_period: still unpaid (R12a)
               and not exists (select 1 from public.payment_stop_notices x
                                where x.business_id = s.business_id and x.stop_since = coalesce(s.past_due_since, s.status_changed_at)
                                  and x.mode = case when v_live then 'sent' else 'dry_run' end)

@@ -60,7 +60,13 @@ export const OUTCOME = {
   served: ["success", "Served"],
   not_ready: ["danger", "Not ready"],
   unknown_number: ["warning", "Unknown number"],
-  forwarded_usage: ["neutral", "Forwarded, over its limit"],
+  // minutes used up or the allowance unknown: "over its limit" would be untrue for the second (UX writer, 6 Dec 2026)
+  forwarded_usage: ["neutral", "Forwarded, minutes not available"],
+  closed_usage: ["warning", "Ended, minutes not available"],
+  over_call_limit: ["warning", "Ended, too many calls at once"],
+  // the failed payment stop (R12c, D-76, D-126)
+  forwarded_payment: ["neutral", "Forwarded, paused for payment"],
+  closed_payment: ["warning", "Ended, paused for payment"],
 };
 export const outcomePill = (outcome) => OUTCOME[outcome] ?? ["neutral", "Unknown"];
 

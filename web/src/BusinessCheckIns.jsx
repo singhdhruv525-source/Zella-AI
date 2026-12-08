@@ -7,6 +7,7 @@ import { APPT_LABEL, APPT_TONE, Empty, Notice, PageHead, explain, loadPeople, no
 import { RescheduleModal } from "./BusinessForms";
 import { WalkInModal } from "./BusinessMore";
 import { formatTimeZone } from "./lib/format";
+import { useStopped } from "./paymentStopContext";
 
 /* Who is expected, who has arrived, who is with someone, who is done.
    Attendance is recorded by a person (or a trusted integration), never guessed from the clock. */
@@ -58,6 +59,7 @@ const Card = ({ a, column, data, working, nowMs, onOpenPerson, tz, staffName, st
   const lateNow = column === "expected" && late >= LATE_MIN;
   const arrivedLate = (column === "waiting" || column === "service") && late >= LATE_MIN;
   const sub = a.checked_in_at ? "Checked in" : "Arrived";
+  const stopped = useStopped();   // the failed payment stop: no step can be recorded (R12b); Call and Text stay
   return (
     <article className={`ba-item ${lateNow ? "alert" : ""}`}>
       <div className="ba-item-top">
@@ -89,31 +91,31 @@ const Card = ({ a, column, data, working, nowMs, onOpenPerson, tz, staffName, st
           onSubmit={(reason) => act(a, reasonFor.kind, `${a.title} ${reasonFor.kind === "cancelled" ? "canceled" : "marked no show"}.`, { reason })} />
       ) : (
         <div className="ba-item-actions">
-          {column === "expected" && (
+          {!stopped && column === "expected" && (
             <>
               <button type="button" className="ba-btn sm" disabled={busy || a.arrived_at} onClick={() => act(a, "arrived", `${name} arrived.`)}><Icon name="directions_walk" size="sm" />Arrived</button>
               <button type="button" className="ba-btn sm primary" disabled={busy} onClick={() => act(a, "checked_in", `${name} checked in.`)}><Icon name="how_to_reg" size="sm" />Check in</button>
             </>
           )}
-          {column === "waiting" && (
+          {!stopped && column === "waiting" && (
             <>
               {!a.checked_in_at && <button type="button" className="ba-btn sm" disabled={busy} onClick={() => act(a, "checked_in", `${name} checked in.`)}>Check in</button>}
               <button type="button" className="ba-btn sm primary" disabled={busy} onClick={() => act(a, "in_service", `${name} is now being seen.`)}>Start</button>
               <button type="button" className="ba-btn sm" disabled={busy} onClick={() => act(a, "undo", "Undone.")}>Undo</button>
             </>
           )}
-          {column === "service" && (
+          {!stopped && column === "service" && (
             <>
               <button type="button" className="ba-btn sm primary" disabled={busy} onClick={() => act(a, "completed", `${a.title} completed.`)}>Complete</button>
               <button type="button" className="ba-btn sm" disabled={busy} onClick={() => act(a, "undo", "Undone.")}>Undo</button>
             </>
           )}
-          {column === "done" && <button type="button" className="ba-btn sm" disabled={busy} onClick={() => act(a, "undo", "Reopened.")}>Reopen</button>}
+          {!stopped && column === "done" && <button type="button" className="ba-btn sm" disabled={busy} onClick={() => act(a, "undo", "Reopened.")}>Reopen</button>}
           {column !== "done" && person?.phone && <a className="ba-btn sm" href={`tel:${person.phone}`}><Icon name="call" size="sm" />Call</a>}
           {column !== "done" && person?.phone && !person.do_not_sms && !person.do_not_contact && <a className="ba-btn sm" href={`sms:${person.phone}`}><Icon name="sms" size="sm" />Text</a>}
-          {column === "expected" && <button type="button" className="ba-btn sm" disabled={busy} onClick={() => setMoving(a)}><Icon name="event_repeat" size="sm" />Reschedule</button>}
-          {column === "expected" && started && <button type="button" className="ba-btn sm danger-outline" disabled={busy} onClick={() => setReasonFor({ id: a.id, kind: "no_show" })}>No show</button>}
-          {(column === "expected" || column === "waiting") && <button type="button" className="ba-btn sm danger-outline" disabled={busy} onClick={() => setReasonFor({ id: a.id, kind: "cancelled" })}>Cancel</button>}
+          {!stopped && column === "expected" && <button type="button" className="ba-btn sm" disabled={busy} onClick={() => setMoving(a)}><Icon name="event_repeat" size="sm" />Reschedule</button>}
+          {!stopped && column === "expected" && started && <button type="button" className="ba-btn sm danger-outline" disabled={busy} onClick={() => setReasonFor({ id: a.id, kind: "no_show" })}>No show</button>}
+          {!stopped && (column === "expected" || column === "waiting") && <button type="button" className="ba-btn sm danger-outline" disabled={busy} onClick={() => setReasonFor({ id: a.id, kind: "cancelled" })}>Cancel</button>}
         </div>
       )}
     </article>
@@ -129,6 +131,7 @@ const Column = ({ title, icon, items, column, emptyText, cardProps }) => (
 
 
 export function CheckInsPage({ workspace, refreshKey, onNotice, onOpenPerson, onChanged }) {
+  const stopped = useStopped();   // the failed payment stop (R12e): no walk in can be added (R12b)
   const tz = workspace.timezone;
   const term = makeTerm(workspace);
   const hospitality = /restaurant|cafe|café|bar\b|food|dining|hotel|catering/i.test(`${workspace.industry ?? ""} ${term("appointment")}`);
@@ -182,7 +185,7 @@ export function CheckInsPage({ workspace, refreshKey, onNotice, onOpenPerson, on
   return (
     <>
       <PageHead crumb="Workspace / Check ins" title="Check ins" sub={`Who is expected, who has arrived, and who is done today (${formatTimeZone(tz)}). You record each step.`}>
-        <button type="button" className="ba-btn primary" onClick={() => setWalkIn(true)}><Icon name="directions_walk" size="sm" /><span>Add walk in</span></button>
+        {!stopped && <button type="button" className="ba-btn primary" onClick={() => setWalkIn(true)}><Icon name="directions_walk" size="sm" /><span>Add walk in</span></button>}
       </PageHead>
       <div className="ba-toolbar ba-lead-tools">
         <label className="ba-select ba-search"><span>Search</span>
