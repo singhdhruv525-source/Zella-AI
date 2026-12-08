@@ -96,6 +96,19 @@ for t in zella_phone_routing_identity_guard zella_released_number_guard zella_re
   q "alter table public.business_phone_numbers enable trigger $t" > /dev/null
   [[ "$out" == *VERSION_MISMATCH* ]] && [ "$(mine)" = "false/0" ] && ok "refuses while $t is disabled (VERSION_MISMATCH), nothing created" || bad "prerequisite $t: $out"
 done
+# a trigger of this file's name that is defined differently (or switched off) is refused, never dropped and replaced
+# (CodeAnt nitpick on #607): the file checks each trigger's definition first, as its rollback does
+q "create function public.zr607_other_trg() returns trigger language plpgsql as \$\$ begin return new; end \$\$" > /dev/null
+for tg in zella_number_capacity_lock zella_number_move_guard; do
+  q "create trigger $tg before insert on public.business_phone_numbers for each row execute function public.zr607_other_trg()" > /dev/null
+  d0=$(q "select pg_get_triggerdef(oid) from pg_trigger where tgrelid = 'public.business_phone_numbers'::regclass and tgname = '$tg'")
+  out=$("${P[@]}" -f "$F" 2>&1)
+  [[ "$out" == *VERSION_MISMATCH* ]] && [ "$(q "select pg_get_triggerdef(oid) from pg_trigger where tgrelid = 'public.business_phone_numbers'::regclass and tgname = '$tg'")" = "$d0" ] \
+    && [ "$(q "select (to_regprocedure('public.$SIG') is not null)::text")" = false ] \
+    && ok "a differently defined $tg trigger is refused (VERSION_MISMATCH) and kept as it is" || bad "foreign $tg trigger: $(grep -m1 ERROR <<< "$out")"
+  q "drop trigger $tg on public.business_phone_numbers" > /dev/null
+done
+q "drop function public.zr607_other_trg()" > /dev/null
 "${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(mine)" = "true/2" ] && ok "applies (the function and two triggers)" || { bad "apply: $("${P[@]}" -f "$F" 2>&1 | grep -m1 ERROR)"; finish; exit 1; }
 M1=$(fp)
 "${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(fp)" = "$M1" ] && [ "$(mine)" = "true/2" ] && ok "applies again (idempotent)" || bad "second apply"

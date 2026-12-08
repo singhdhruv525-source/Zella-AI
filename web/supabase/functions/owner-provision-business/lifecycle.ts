@@ -426,7 +426,7 @@ export function lifecycleHandlers(admin: SupabaseClient, fields: Json, kit: Life
     // the footer's legal line names the postal address once it is set (AA30), as every other email does
     const { data: la } = await admin.from("platform_settings").select("value").eq("key", "legal_postal_address").maybeSingle();
     const legalAddress = typeof (la as { value?: unknown } | null)?.value === "string" ? String((la as { value: string }).value).trim() : "";
-    const m = to ? renderEmail("S4", { business: String(b.name), role, recipientEmail: to, appUrl: Deno.env.get("ZELLA_APP_URL") ?? "",
+    const m = to ? renderEmail("S4", { business: String(b.name), businessId, role, recipientEmail: to, appUrl: Deno.env.get("ZELLA_APP_URL") ?? "",
       ...(legalAddress ? { legalAddress } : {}) } as unknown as Parameters<typeof renderEmail>[1], { strict: true }) : null;
     // sql/zella_document_requests.sql: the wait check, the email and the audit row as one database step, one request at
     // a time per business. Before it is applied (PGRST202), the steps below run one by one.

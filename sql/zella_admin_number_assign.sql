@@ -82,6 +82,16 @@ begin
       raise exception 'VERSION_MISMATCH: a different % already exists', s;
     end if;
   end loop;
+  -- each trigger of this file's name exactly as this file makes it (md5 of pg_get_triggerdef) and switched on, or absent;
+  -- a differently defined one is refused, never dropped and replaced below (CodeAnt nitpick on #607; as the rollback)
+  for s, t in select * from jsonb_each_text('{
+      "zella_number_capacity_lock": "10ea7c91daaf52137b2b6c57cbcf002d",
+      "zella_number_move_guard": "fb0702135a9a07164b34076bc667c8e9"}') loop
+    if exists (select 1 from pg_trigger where tgrelid = 'public.business_phone_numbers'::regclass and tgname = s
+                 and (tgenabled <> 'O' or md5(pg_get_triggerdef(oid)) <> t)) then
+      raise exception 'VERSION_MISMATCH: a different % trigger already exists', s;
+    end if;
+  end loop;
 end $$;
 
 -- An active number added, switched on or moved in waits for a per-business lock first (this trigger's name sorts before
