@@ -27,6 +27,7 @@ declare
   tbl constant regclass := to_regclass('public.auto_reload_cap_overrides');
   sr oid := (select oid from pg_roles where rolname = 'service_role');
   rec jsonb; fn_back text[]; t_back text[]; t_want text[]; fn_go text[]; t_go text[]; t_go_want text[];
+  sel_go boolean;   -- SELECT was held WITH GRANT OPTION and the file took only the option (CodeAnt round 3 on #744)
   f regprocedure; i int; n int; held text[]; others int;
 begin
   if to_regclass('public.zella_migration_values') is null then return; end if;
@@ -42,6 +43,10 @@ begin
   -- had none
   select coalesce(array_agg(x), '{}') into fn_go from jsonb_array_elements_text(coalesce(rec -> 'functions_grantable', '[]')) x;
   select coalesce(array_agg(x order by x), '{}') into t_go from jsonb_array_elements_text(coalesce(rec -> 'table_grantable', '[]')) x;
+  if jsonb_typeof(coalesce(rec -> 'select_grantable', 'false')) <> 'boolean' then
+    raise exception 'ROLLBACK_DRIFT: the record of what the file revoked is not one it writes (%)', rec;
+  end if;
+  sel_go := coalesce((rec ->> 'select_grantable')::boolean, false);   -- a record without it: SELECT had no option
   if not (fn_go <@ fn_back) or not (t_go <@ t_back) then
     raise exception 'ROLLBACK_DRIFT: the record of what the file revoked is not one it writes (%)', rec;
   end if;
@@ -66,7 +71,8 @@ begin
          count(*) filter (where a.grantee not in (c.relowner, sr))
     into held, others
     from pg_class c left join lateral aclexplode(c.relacl) a on true where c.oid = tbl;
-  if others > 0 or held is distinct from array['SELECT'] then
+  if others > 0 or held is distinct from array['SELECT']
+     or exists (select 1 from pg_class c, aclexplode(c.relacl) a where c.oid = tbl and a.grantee = sr and a.is_grantable) then
     raise exception 'ROLLBACK_DRIFT: public.auto_reload_cap_overrides has grants the file did not leave (%)',
       (select relacl from pg_class where oid = tbl);
   end if;
@@ -87,6 +93,9 @@ begin
   if t_go <> '{}' then
     execute format('grant %s on table public.auto_reload_cap_overrides to service_role with grant option', array_to_string(t_go, ', '));
   end if;
+  if sel_go then
+    grant select on table public.auto_reload_cap_overrides to service_role with grant option;
+  end if;
   delete from public.zella_migration_values where migration = 'zella_service_role_default_grants';
 
   -- the result, checked
@@ -104,7 +113,9 @@ begin
   end if;
   select coalesce(array_agg(a.privilege_type order by a.privilege_type), '{}') into t_go_want
     from pg_class c, aclexplode(c.relacl) a where c.oid = tbl and a.grantee = sr and a.is_grantable and a.privilege_type = any (t_back);
-  if t_go_want is distinct from t_go then
+  if t_go_want is distinct from t_go
+     or sel_go is distinct from exists (select 1 from pg_class c, aclexplode(c.relacl) a
+                                          where c.oid = tbl and a.grantee = sr and a.is_grantable and a.privilege_type = 'SELECT') then
     raise exception 'ROLLBACK_DRIFT: the grant options did not return to what the file found';
   end if;
 end $undo$;

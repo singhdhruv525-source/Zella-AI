@@ -1968,9 +1968,11 @@ time after cards 08 and 09; nothing else depends on it, and no function body, ta
    Expected: `0b8f40ab`, `7cbefabb`, `4f212ddb`, each `{postgres=X/postgres,service_role=X/postgres}`; the table
    `{postgres=arwdDxtm/postgres,service_role=arwdDxtm/postgres}`. Anything else: stop (the file would refuse with
    `VERSION_MISMATCH` and change nothing).
-2. Apply the file. It records exactly what it revoked in `zella_migration_values`.
-3. Read only, after: each function `{postgres=X/postgres}`, the table `{postgres=arwdDxtm/postgres,service_role=r/postgres}`,
-   the md5s unchanged.
+2. Apply the file. It records exactly what it revoked in `zella_migration_values`. Where `service_role` held SELECT
+   WITH GRANT OPTION (`r*` in the ACL), it keeps SELECT and loses only the option, so it can't pass reads of the table on
+   to another role (CodeAnt, round 3); the record says so (`select_grantable`).
+3. Read only, after: each function `{postgres=X/postgres}`, the table `{postgres=arwdDxtm/postgres,service_role=r/postgres}`
+   (`r`, never `r*`: the file checks the grant option too, not only the privilege names), the md5s unchanged.
 4. Rollback if needed: `sql/rollback/run.sh sql/rollback/zella_service_role_default_grants_rollback.sql ...` grants back
    exactly what the file recorded, WITH GRANT OPTION where the right had it (refuses with `ROLLBACK_DRIFT` if the grants or a function changed since).
 

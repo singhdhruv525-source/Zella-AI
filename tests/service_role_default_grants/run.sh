@@ -14,7 +14,9 @@
 #   - the rollback, run twice through sql/rollback/run.sh, restores the fixture's grants exactly (ACL text compared);
 #     it refuses (ROLLBACK_DRIFT, nothing changed) drifted grants and a drifted function;
 #   - with nothing to revoke (no default privileges) the migration and the rollback change and record nothing;
-#   - the migration applies again after the rollback.
+#   - the migration applies again after the rollback;
+#   - SELECT held WITH GRANT OPTION (with every right, or alone) keeps SELECT and loses the option, so service_role can't
+#     pass reads on; recorded and given back exactly; granted again, refused both ways (CodeAnt round 3).
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"; REPO="$(cd "$HERE/../.." && pwd)"
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}
@@ -161,5 +163,31 @@ echo "$go_acl" | grep -q 'zella_sms_destination(text) postgres {postgres=X/postg
 out=$(mig) && [ "$(acl)" = "$after_acl" ] && echo "$(rec)" | grep -q '"table_grantable": \["DELETE"\], "functions_grantable": \["public.zella_sms_destination(text)"\]' \
   && ok "with grant options held, it revokes as before and records which rights had them" || bad "apply with grant options: $out $(rec)"
 out=$(rollback) && [ "$(acl)" = "$go_acl" ] && ok "the rollback gives the rights back WITH GRANT OPTION where they had it (ACL exact)" || bad "rollback with grant options: $out $(acl)"
+# CodeAnt round 3 on #744: service_role keeps SELECT, but never WITH GRANT OPTION, or it could pass reads of the table on
+# to any role. Every right held with the option (SELECT too): the file leaves select alone, without the option
+q "grant all on table public.auto_reload_cap_overrides to service_role with grant option" > /dev/null || bad "select grant option fixture"
+sel_acl=$(acl)
+echo "$sel_acl" | tail -1 | grep -q 'service_role=[a-zA-Z*]*r\*' || bad "select grant option fixture: $sel_acl"
+out=$(mig) && [ "$(acl)" = "$after_acl" ] && echo "$(rec)" | grep -q '"select_grantable": true' \
+  && ok "SELECT held WITH GRANT OPTION: the option is revoked (select only, as after), and recorded" || bad "apply with select grant option: $out $(acl) $(rec)"
+out=$(q "set role service_role; grant select on public.auto_reload_cap_overrides to authenticated" 2>&1)
+! q "select has_table_privilege('authenticated', 'public.auto_reload_cap_overrides', 'SELECT')" | grep -q t \
+  && ok "after: service_role can't pass reads of the table on to another role" || bad "service_role delegated select: $out"
+out=$(rollback) && [ "$(acl)" = "$sel_acl" ] && ok "the rollback gives SELECT's grant option back (ACL exact)" || bad "rollback with select grant option: $out $(acl)"
+# the file's own result, but delegable: select only, held WITH GRANT OPTION, and no function grant
+q "revoke all on table public.auto_reload_cap_overrides from service_role cascade;
+   grant select on table public.auto_reload_cap_overrides to service_role with grant option;
+   revoke execute on function public.zella_sms_destination(text), public.zella_dispatch_destination_ok(uuid,uuid,text,text), public.zella_dispatch_destination_guard() from service_role cascade" > /dev/null || bad "select only fixture"
+so_acl=$(acl)
+out=$(mig) && [ "$(acl)" = "$after_acl" ] && [ "$(rec)" = '{"table": [], "functions": [], "table_grantable": [], "select_grantable": true, "functions_grantable": []}' ] \
+  && ok "select only WITH GRANT OPTION: the option is revoked and recorded (nothing else)" || bad "apply select only with option: $out $(acl) $(rec)"
+out=$(mig) && [ "$(acl)" = "$after_acl" ] && ok "applies again, changing nothing" || bad "second apply, select only: $out"
+q "grant select on table public.auto_reload_cap_overrides to service_role with grant option" > /dev/null
+out=$(mig); [ $? -ne 0 ] && echo "$out" | grep -q 'VERSION_MISMATCH: service_role was granted again after this file ran' \
+  && ok "a second apply refuses SELECT's grant option given again after it ran (VERSION_MISMATCH)" || bad "apply over a regranted option: $out"
+out=$(rollback); [ $? -ne 0 ] && echo "$out" | grep -q ROLLBACK_DRIFT && [ "$(acl)" = "$so_acl" ] \
+  && ok "the rollback refuses a grant option it did not leave (ROLLBACK_DRIFT), nothing changed" || bad "rollback over a regranted option: $out $(acl)"
+q "revoke grant option for select on table public.auto_reload_cap_overrides from service_role cascade" > /dev/null
+out=$(rollback) && [ "$(acl)" = "$so_acl" ] && ok "the rollback gives back select WITH GRANT OPTION (ACL exact)" || bad "rollback select only with option: $out $(acl)"
 
 echo; [ $fails = 0 ] && echo "ALL PASSED" || { echo "$fails FAILED"; exit 1; }

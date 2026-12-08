@@ -15,8 +15,9 @@
 --      in sql/ calls any of the three (main, 8 Dec 2026).
 --   2. revoke insert, update, delete, truncate, references and trigger on public.auto_reload_cap_overrides from
 --      service_role, and maintain too on Postgres 17 and later (production; that privilege does not exist before 17).
---      service_role keeps select, as sql/zella_auto_reload_cap_max.sql grants; the table is written only by
---      zella_admin_set_auto_reload_cap_max, which runs as its owner.
+--      service_role keeps select, as sql/zella_auto_reload_cap_max.sql grants, but never WITH GRANT OPTION: where it
+--      holds select with the option, only the option is revoked (CodeAnt round 3 on #744: else service_role could pass
+--      reads on to any role). The table is written only by zella_admin_set_auto_reload_cap_max, which runs as its owner.
 --   No function body, table, row or other grantee changes.
 -- DEPENDS ON: sql/zella_dispatch_destination.sql and sql/zella_auto_reload_cap_max.sql (applied 8 Dec 2026).
 -- VERSION GUARD (DB-3): each of the three functions must be md5(pg_get_functiondef) zella_sms_destination
@@ -27,9 +28,9 @@
 -- No column grant on the table (pg_attribute.attacl), which a table ACL check would not see.
 -- Anything else stops with VERSION_MISMATCH and nothing changes. After the revoke it checks the result (a grant made
 -- by another role would survive a revoke) and stops with VERSION_MISMATCH, changing nothing, if service_role still
--- holds any of it.
+-- holds any of it, or holds select WITH GRANT OPTION (the option is checked, not only the privilege names).
 -- WHAT IT RECORDS: exactly what it revoked, and which of it service_role held WITH GRANT OPTION (functions_grantable,
--- table_grantable; CodeAnt nitpick on #744), in zella_migration_values (migration 'zella_service_role_default_grants',
+-- table_grantable; CodeAnt nitpick on #744), and select_grantable: true when it took select's grant option, in zella_migration_values (migration 'zella_service_role_default_grants',
 -- key 'revoked'), which is all the rollback grants back. Where there is nothing to revoke (a database without
 -- production's default privileges, such as the isolated copy) it changes and records nothing.
 -- LOCK: read committed only (ISOLATION_REQUIRED), then the schema change lock hashtextextended('zella_schema_change', 0).
@@ -71,6 +72,7 @@ declare
   f regprocedure; i int; held text[]; others int;
   fn_with text[] := '{}'; t_held text[]; t_revoke text[] := '{}';
   fn_go text[] := '{}'; t_go text[] := '{}';   -- what of it service_role held WITH GRANT OPTION (CodeAnt nitpick on #744)
+  sel_go boolean;   -- service_role holds SELECT WITH GRANT OPTION: it keeps SELECT, never the option (CodeAnt round 3)
   done_before boolean;
 begin
   select array_agg(x order by x) into t_pre from unnest(extra || array['SELECT']) x;
@@ -114,15 +116,17 @@ begin
   select coalesce(array_agg(a.privilege_type order by a.privilege_type), '{}') into t_go
     from pg_class c, aclexplode(c.relacl) a
    where c.oid = tbl and a.grantee = sr and a.is_grantable and a.privilege_type = any (t_revoke);
+  sel_go := exists (select 1 from pg_class c, aclexplode(c.relacl) a
+                     where c.oid = tbl and a.grantee = sr and a.is_grantable and a.privilege_type = 'SELECT');
   done_before := exists (select 1 from public.zella_migration_values
                           where migration = 'zella_service_role_default_grants' and key = 'revoked');
   if done_before then
-    if fn_with <> '{}' or t_revoke <> '{}' then
+    if fn_with <> '{}' or t_revoke <> '{}' or sel_go then
       raise exception 'VERSION_MISMATCH: service_role was granted again after this file ran; ask the owner';
     end if;
     return;   -- already applied
   end if;
-  if fn_with = '{}' and t_revoke = '{}' then return; end if;   -- nothing to revoke here (no default privileges)
+  if fn_with = '{}' and t_revoke = '{}' and not sel_go then return; end if;   -- nothing to revoke here (no default privileges)
 
   foreach f in array fn_with::regprocedure[] loop
     execute format('revoke execute on function %s from service_role', f);
@@ -130,9 +134,13 @@ begin
   if t_revoke <> '{}' then
     execute format('revoke %s on table public.auto_reload_cap_overrides from service_role', array_to_string(t_revoke, ', '));
   end if;
+  if sel_go then   -- keeps SELECT; only the right to pass it on goes (no cascade: the guard above allowed no other grantee)
+    revoke grant option for select on table public.auto_reload_cap_overrides from service_role;
+  end if;
   insert into public.zella_migration_values (migration, key, value)
     values ('zella_service_role_default_grants', 'revoked', jsonb_build_object('functions', to_jsonb(fn_with), 'table', to_jsonb(t_revoke),
-                                                                   'functions_grantable', to_jsonb(fn_go), 'table_grantable', to_jsonb(t_go)));
+                                                                   'functions_grantable', to_jsonb(fn_go), 'table_grantable', to_jsonb(t_go))
+                                                || case when sel_go then jsonb_build_object('select_grantable', true) else '{}'::jsonb end);
 
   -- the result, checked: a grant another role made survives a revoke, so nothing counts until this holds
   for i in 1 .. array_length(fns, 1) loop
@@ -145,6 +153,11 @@ begin
     from pg_class c, aclexplode(c.relacl) a where c.oid = tbl and a.grantee = sr;
   if t_held is distinct from t_post then
     raise exception 'VERSION_MISMATCH: service_role holds % on public.auto_reload_cap_overrides, not select only; nothing was changed', t_held;
+  end if;
+  -- and none of it WITH GRANT OPTION: privilege names alone don't show the option (CodeAnt round 3 on #744)
+  if exists (select 1 from pg_class c, aclexplode(c.relacl) a where c.oid = tbl and a.grantee = sr and a.is_grantable) then
+    raise exception 'VERSION_MISMATCH: service_role can still pass on % on public.auto_reload_cap_overrides (grant option); nothing was changed',
+      (select relacl from pg_class where oid = tbl);
   end if;
 end $grants$;
 commit;
