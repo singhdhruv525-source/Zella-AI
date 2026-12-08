@@ -172,7 +172,6 @@ q "select public.zella_business_email('$BA', 'M27', 'cross:test', '{\"expiredOn\
 
 # ---- the waiting Must emails: their call point queues once, renders strictly; bad codes are refused
 declare -A WAIT=(
-  [M1]='{"amount":"$1,134.40","invoice":"ZV 1","readOnlyAt":"Jan 4, 2027","pauseAt":"Jan 5, 2027 at 6:00 AM, Chicago time"}'
   [M6]='{"cameIn":"Dec 6, 2026 at 2:14 AM, Chicago time","minutes":15}'
   [M8]='{"phone":"(555) 555 0199","moveAt":"Nov 12, 2026 at 3:02 PM, Chicago time","consentBy":"Alex Kim, owner","consentAt":"Nov 10, 2026 at 3:02 PM, Chicago time"}'
   [M9]='{"date":"Dec 9, 2026","numbers":4}' [M10]='{"fixBy":"Dec 16, 2026","carrierSaid":"The name does not match."}'
@@ -192,6 +191,11 @@ for c in "${!WAIT[@]}"; do
 done
 [ "$good" = "${#WAIT[@]}" ] && ok "the ${#WAIT[@]} waiting Must emails: their call point queues once per event and each renders strictly" || bad "waiting $good"
 [ "$(q "select public.zella_business_email('$BA', 'A1', 'x', '{}', null)" 2>&1 | grep -c BAD_INPUT)" = 1 ] && ok "the call point takes Must and usage codes only" || bad "call point codes"
+# M1 ("Account read only") was retired with the read only stage (D-112, #169 rebuild R10; CodeAnt P1 on #701): it has no
+# template, so the call point refuses it and queues nothing (an intent nobody could render)
+[ "$(q "select public.zella_business_email('$BA', 'M1', 'retired:1', '{}', public.zella_email_people('$BA', array['owner']))" 2>&1 | grep -c BAD_INPUT)" = 1 ] \
+  && [ -z "$(q "select 1 from public.billing_email_intents where dedupe_key = 'email:M1:retired:1'")" ] \
+  && ok "the retired M1 is refused BAD_INPUT and nothing is queued (D-112)" || bad "M1 queued"
 [ "$(q "select public.zella_business_email('$BA', 'M6', 'nobody', '{}', '[]')" | grep -c .)" = 0 ] && [ -z "$(q "select 1 from public.billing_email_intents where dedupe_key = 'email:M6:nobody'")" ] \
   && ok "no one to write to: nothing is queued" || bad "empty people"
 

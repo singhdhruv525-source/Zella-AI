@@ -5,7 +5,7 @@
 -- the platform outbox while email_live is off (NN-3, ARC-8). Dates are written on the business's own clock in American
 -- style with the zone named (AA21, AA27). No customer or caller data in any of them (COM-5, PRV-3).
 -- Purpose:
---   1. The queue takes the codes M1 to M27 and U1 to U4; a named person may also be an invitation of the same business
+--   1. The queue takes the codes M2 to M27 (M1 was retired with the read only stage, D-112) and U1 to U4; a named person may also be an invitation of the same business
 --      ({"invitation_id": ...}, M27), resolved by the claim from that business's invitations only.
 --   2. Helpers: zella_business_email (the one call point every Must email uses, also for the events whose own function
 --      doesn't exist yet), zella_email_people (active members of one business by role), zella_email_person (a person in
@@ -54,7 +54,7 @@ declare s text; d text;
     "public.zella_location_when(timestamp with time zone,text)": ["989aa29e2ea0ef22a37c243d143f20f8", "3d138356ed9eddf2da61cc8caa498171"]
   }';
   owned constant jsonb := '{
-    "public.zella_business_email(uuid,text,text,jsonb,jsonb)": "f9d61af903511d6b1ba281d578fde579",
+    "public.zella_business_email(uuid,text,text,jsonb,jsonb)": "503e51e15d118a04fddf836d4f1fde8f",
     "public.zella_email_call_route_trg()": "109088e00f5ee79a96f92d1eba7e9214",
     "public.zella_email_default_voice()": "1e39de956c94c595c33eae826584301a",
     "public.zella_email_default_voice_trg()": "7d94a29cd7f5bdc441a77c13bb04236f",
@@ -139,7 +139,8 @@ create or replace function public.zella_business_email(p_business uuid, p_code t
 returns uuid language plpgsql security definer set search_path = public as $$
 declare v uuid;
 begin
-  if p_business is null or p_event is null or p_code !~ '^(M[0-9]{1,2}|U[1-4])$' then raise exception 'BAD_INPUT'; end if;
+  -- M1 ("Account read only") was retired with the read only stage (D-112, #169 rebuild R10): no template renders it
+  if p_business is null or p_event is null or p_code !~ '^(M[0-9]{1,2}|U[1-4])$' or p_code = 'M1' then raise exception 'BAD_INPUT'; end if;
   if p_people is not null and jsonb_array_length(p_people) = 0 then return null; end if;
   insert into public.billing_email_intents (business_id, code, dedupe_key, data, people)
   values (p_business, p_code, 'email:' || p_code || ':' || p_event,

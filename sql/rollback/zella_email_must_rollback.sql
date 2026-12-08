@@ -8,7 +8,7 @@ begin;
 do $$
 declare s text; d text;
   owned constant jsonb := '{
-    "public.zella_business_email(uuid,text,text,jsonb,jsonb)": "f9d61af903511d6b1ba281d578fde579",
+    "public.zella_business_email(uuid,text,text,jsonb,jsonb)": "503e51e15d118a04fddf836d4f1fde8f",
     "public.zella_email_call_route_trg()": "109088e00f5ee79a96f92d1eba7e9214",
     "public.zella_email_default_voice()": "1e39de956c94c595c33eae826584301a",
     "public.zella_email_default_voice_trg()": "7d94a29cd7f5bdc441a77c13bb04236f",
