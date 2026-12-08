@@ -1083,6 +1083,9 @@ select count(*) from public.business_members m
    number answers that it needs the database update and changes nothing (it never falls back to a direct write).
 
 No web change. Rollback: the previous edge function first, then `sql/rollback/zella_admin_number_assign_rollback.sql`.
+It checks both triggers as made (definition md5 and enabled) besides the functions, and refuses any change
+(`ROLLBACK_DRIFT`); roll it back before `sql/rollback/zella_released_number_moves_rollback.sql`, which refuses while this
+file's triggers or functions remain.
 
 ## Invitation emails switch (#169 rebuild R6; D-113, D-145, D-146)
 

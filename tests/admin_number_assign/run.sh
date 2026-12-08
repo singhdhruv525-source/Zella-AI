@@ -193,6 +193,31 @@ q "delete from public.business_phone_numbers where e164 = '+15125550610'" > /dev
 xholds && OTHER=$(PGAPPNAME=$YAPP "${P[@]}" -c "set lock_timeout = '10s'" -c "insert into public.business_phone_numbers (business_id, e164, status) values ('$C', '+15125550613', 'active') returning business_id" 2>&1); wait $x
 [ "$OTHER" = "$C" ] && grep -qx 'rc 0' "$LX" && ok "another business never waits (the lock is per business)" || bad "lock other: $OTHER / $(tr '\n' ' ' < "$LX")"
 
+# newest first: with this file applied, #266's rollback refuses (ROLLBACK_DRIFT), its guards kept
+rel() { q "select count(*) from pg_trigger where tgrelid = 'public.business_phone_numbers'::regclass and tgname like 'zella\\_released\\_number\\_%'"; }
+R0=$(rel); out=$("${P[@]}" -f "$REPO/sql/rollback/zella_released_number_moves_rollback.sql" 2>&1)
+[[ "$out" == *ROLLBACK_DRIFT*zella_admin_number_assign.sql* ]] && [ "$(rel)" = "$R0" ] && [ "$R0" -ge 1 ] && [ "$(mine)" = "true/2" ] \
+  && ok "#266's rollback refuses while this file is applied, keeping its guards" || bad "#266 rollback first: $out"
+# each trigger is checked before it is dropped: another definition (timing, events or function) or a disabled one stops
+# the rollback, changing nothing
+TD="select string_agg(tgname || ':' || tgenabled || ':' || md5(pg_get_triggerdef(oid)), ',' order by tgname) from pg_trigger where tgrelid = 'public.business_phone_numbers'::regclass and tgname in ('zella_number_move_guard', 'zella_number_capacity_lock')"
+T0=$(q "$TD")
+q "drop trigger zella_number_move_guard on public.business_phone_numbers;
+   create trigger zella_number_move_guard after update of business_id on public.business_phone_numbers for each row execute function public.zella_number_move_guard_trg()" > /dev/null
+T1=$(q "$TD"); [[ "$("${P[@]}" -f "$RB" 2>&1)" == *ROLLBACK_DRIFT*zella_number_move_guard* ]] && [ "$(q "$TD")" = "$T1" ] && [ "$(mine)" = "true/2" ] \
+  && ok "a trigger with other timing stops the rollback, changing nothing" || bad "trigger timing drift"
+q "drop trigger zella_number_move_guard on public.business_phone_numbers;
+   create trigger zella_number_move_guard before update of business_id, status on public.business_phone_numbers for each row execute function public.zella_number_move_guard_trg()" > /dev/null
+[[ "$("${P[@]}" -f "$RB" 2>&1)" == *ROLLBACK_DRIFT*zella_number_move_guard* ]] && [ "$(mine)" = "true/2" ] && ok "a trigger with other events stops the rollback" || bad "trigger events drift"
+q "drop trigger zella_number_move_guard on public.business_phone_numbers;
+   create trigger zella_number_move_guard before update of business_id on public.business_phone_numbers for each row execute function public.zella_number_capacity_lock_trg()" > /dev/null
+[[ "$("${P[@]}" -f "$RB" 2>&1)" == *ROLLBACK_DRIFT*zella_number_move_guard* ]] && [ "$(mine)" = "true/2" ] && ok "a trigger calling another function stops the rollback" || bad "trigger function drift"
+q "drop trigger zella_number_move_guard on public.business_phone_numbers;
+   create trigger zella_number_move_guard before update of business_id on public.business_phone_numbers for each row execute function public.zella_number_move_guard_trg();
+   alter table public.business_phone_numbers disable trigger zella_number_capacity_lock" > /dev/null
+[[ "$("${P[@]}" -f "$RB" 2>&1)" == *ROLLBACK_DRIFT*zella_number_capacity_lock* ]] && [ "$(mine)" = "true/2" ] && ok "a disabled trigger stops the rollback" || bad "trigger disabled drift"
+q "alter table public.business_phone_numbers enable trigger zella_number_capacity_lock" > /dev/null
+[ "$(q "$TD")" = "$T0" ] && ok "with both triggers as made again, nothing else changed" || bad "trigger restore: $(q "$TD")"
 ROWS=$(q "select count(*) from public.business_phone_numbers"); AUD=$(q "select count(*) from public.audit_logs where action = 'telephony.number_assigned'")
 "${P[@]}" -f "$RB" > /dev/null 2>&1 && [ "$(mine)" = "false/0" ] && ok "rollback removes the function and both triggers" || bad "rollback: $("${P[@]}" -f "$RB" 2>&1 | grep -m1 ERROR)"
 "${P[@]}" -f "$RB" > /dev/null 2>&1 && [ "$(mine)" = "false/0" ] && ok "rollback runs twice" || bad "second rollback"
