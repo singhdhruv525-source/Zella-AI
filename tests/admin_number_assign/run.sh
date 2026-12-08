@@ -188,18 +188,25 @@ q "with p as (insert into public.plans (name, slug, limits) values ('Test one mo
        jsonb_build_object('phone_numbers', (select count(*) + 1 from public.business_phone_numbers where business_id = '$A' and status = 'active'))) returning id)
    insert into public.subscriptions (business_id, plan_id, status, current_period_start, current_period_end)
    select '$A', id, 'active', now() - interval '1 day', now() + interval '29 days' from p" > /dev/null
-# synchronized on the locks, never on timing: the first add holds A's lock and commits only once the second add waits
-# for a lock (pg_locks after pg_stat_clear_snapshot(), this database and run-unique application names; RACE_TIMEOUT
-# after 10 seconds)
+# synchronized on the locks, never on timing: the first add holds A's capacity lock and commits only once the second
+# add waits for that same lock (pg_locks after pg_stat_clear_snapshot(), this database and run-unique application
+# names; RACE_TIMEOUT after 10 seconds). Both sides wait on the exact lock, hashtextextended('zella_phone_capacity:' ||
+# A, 0), never on any advisory lock (CodeAnt nitpick on #607): zella_number_assign_guard takes the number's own lock
+# before it, so "any advisory lock held" could let the second add start before the first held A's lock, and the second
+# could then take A's lock first.
 RID="$$_$RANDOM"; XAPP="zr169_x_$RID"; YAPP="zr169_y_$RID"; LX=$(mktemp); LY=$(mktemp)
 trap 'rm -f "$LX" "$LY"; cleanup' EXIT
 loop_until() {   # SQL: loop until $1 holds; up to 10 seconds
   echo "do \$\$ declare n integer := 0; begin loop perform pg_stat_clear_snapshot(); exit when $1;
     n := n + 1; if n > 200 then raise exception 'RACE_TIMEOUT: $2'; end if; perform pg_sleep(0.05); end loop; end \$\$"; }
-ywaits="exists (select 1 from pg_locks l join pg_stat_activity a on a.pid = l.pid where a.datname = current_database() and a.application_name = '$YAPP' and not l.granted)"
+# A's capacity lock, as pg_locks shows a bigint advisory lock: its high and low 32 bits, objsubid 1, in this database
+capa="l.locktype = 'advisory' and l.objsubid = 1 and l.database = (select oid from pg_database where datname = current_database())
+    and l.classid = ((hashtextextended('zella_phone_capacity:' || '$A', 0) >> 32) & 4294967295)::oid
+    and l.objid = (hashtextextended('zella_phone_capacity:' || '$A', 0) & 4294967295)::oid"
+ywaits="exists (select 1 from pg_locks l join pg_stat_activity a on a.pid = l.pid where a.datname = current_database() and a.application_name = '$YAPP' and not l.granted and $capa)"
 xholds() { local n=0; until [ "$(q "select count(*) from (select pg_stat_clear_snapshot()) s, pg_locks l join pg_stat_activity a on a.pid = l.pid
-    where a.datname = current_database() and a.application_name = '$XAPP' and l.locktype = 'advisory' and l.granted")" -gt 0 ]; do
-    n=$((n + 1)); [ $n -gt 200 ] && { echo "RACE_TIMEOUT: the first add never held its lock"; return 1; }; sleep 0.05; done; }
+    where a.datname = current_database() and a.application_name = '$XAPP' and l.granted and $capa")" -gt 0 ]; do
+    n=$((n + 1)); [ $n -gt 200 ] && { echo "RACE_TIMEOUT: the first add never held A's capacity lock"; return 1; }; sleep 0.05; done; }
 ( PGAPPNAME=$XAPP "${P[@]}" -c "begin" -c "insert into public.business_phone_numbers (business_id, e164, status) values ('$A', '+15125550610', 'active')" \
     -c "$(loop_until "$ywaits" "the second add never waited")" -c "commit" > "$LX" 2>&1; echo "rc $?" >> "$LX" ) & x=$!
 xholds && SECOND=$(PGAPPNAME=$YAPP q "insert into public.business_phone_numbers (business_id, e164, status) values ('$A', '+15125550611', 'active')" 2>&1); wait $x

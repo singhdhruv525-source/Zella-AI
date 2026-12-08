@@ -81,3 +81,21 @@ Deno.test("number_assign answers a released voice line ID's refusal with its own
   assert(!/This number was released/.test(e.message), e.message);
   assertEquals(d.tables, []);
 });
+
+// CodeAnt nitpick on #607: an overlong reason was cut to 300 characters before the database saw it, so the admin got
+// success while the audit log kept a reason they never wrote. The edge passes the whole reason (trimmed only); the
+// database refuses it (REASON_TOO_LONG), and the admin reads that refusal in plain words.
+Deno.test("an overlong reason reaches the database whole, never cut short", async () => {
+  const long = "x".repeat(301);
+  const d = db({ data: OK });
+  await run(d, { businessId: "business-a", e164: "+15125550201", reason: `  ${long}  ` });
+  assertEquals(d.rpcs.length, 1);
+  assertEquals(d.rpcs[0][1].p_reason, long);
+});
+Deno.test("the database's REASON_TOO_LONG reads in plain words, and nothing is written", async () => {
+  const d = db({ error: { message: "REASON_TOO_LONG" } });
+  const e = await assertRejects(() => run(d, { businessId: "business-a", e164: "+15125550201", reason: "x".repeat(301) }), InputError) as InputError;
+  assertEquals(e.status, 400);
+  assertEquals(e.message, "The reason is longer than 300 characters. Shorten it and try again. Nothing was changed.");
+  assertEquals(d.tables, []);
+});

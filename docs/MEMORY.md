@@ -839,7 +839,12 @@ most often needed:
 - **Assigning a number is a database rule (#169 rebuild R4, built, not applied):** `zella_admin_number_assign` checks
   the admin, adds or edits within the business and audits in one transaction; only an approved number move after its
   hold changes a number's business (trigger `zella_number_move_guard`); a per-business lock stops two adds passing the
-  plan limit together (`sql/zella_admin_number_assign.sql`).
+  plan limit together (`sql/zella_admin_number_assign.sql`). The edge sends the reason whole (it used to cut it to
+  300 characters, so an admin got success while the audit log kept words they never wrote); the database refuses a
+  longer one, and the admin reads "The reason is longer than 300 characters. Shorten it and try again. Nothing was
+  changed." The lock test waits on the exact per-business lock, not any advisory lock: the number's own lock
+  (`zella_number_assign_guard`) comes first, so the old wait could let the second add start too soon (8 Dec 2026,
+  CodeAnt nitpicks). The numbers page is AI and phone's Numbers view; Voice & numbers is gone (AP1).
 - **D-82, phone design with UXKIN (owner, 4 Dec 2026):** "Everything related to phone design should be handled by
   uxkin plugin." Every phone (small screen, 360 px) design decision starts from real app references in the UXKIN tools
   (`find_ui_references`, `get_journey`), and the pull request names the references used. References are studied as

@@ -11,7 +11,7 @@ import { Pill } from "./OpPill";
 import { humanize } from "../copy/labels";
 import { formatCount, formatDateTime, formatDuration, formatRelative, formatTime } from "../lib/format.js";
 
-// Shared pieces for the admin Voice & numbers, Messaging and Automations pages. Everything is read and changed
+// Shared pieces for the admin AI and phone (formerly Voice & numbers), Messaging and Automations pages. Everything is read and changed
 // through the zella_admin_* database functions (sql/zella_admin_ops.sql), which check the admin's permission,
 // page and filter on the server and write the audit log. Nothing here sends a message or places a call.
 

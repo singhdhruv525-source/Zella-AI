@@ -67,7 +67,7 @@ export const NUMBER_ASSIGN_ERRORS: Record<string, [string, number]> = {
   PHONE_ID_RELEASED_ELSEWHERE: ["This voice line ID belongs to a number another business released. To use it for a different business, give that number back to that business, then use a number move approved by a Zella Voice owner.", 409],
   NUMBER_RELEASED_ELSEWHERE: ["This number was released from another business. To give it to a different business, assign it back to that business, then use a number move approved by a Zella Voice owner.", 409],
   BUSINESS_CLOSED: ["This business is canceled, so it can't get a number.", 409],
-  REASON_TOO_LONG: ["Keep the reason to 300 characters.", 400],
+  REASON_TOO_LONG: ["The reason is longer than 300 characters. Shorten it and try again. Nothing was changed.", 400],
   INVALID_NUMBER: ["Enter the number with its country code, like +15551234567.", 400],
   NOT_FOUND: ["Business or number not found.", 404],
 };
@@ -535,9 +535,12 @@ export function settingsHandlers(admin: SupabaseClient, fields: Json, ctx: { use
       const e164 = k.text(fields.e164, 20).replace(/[\s()-]/g, "");
       if (!/^\+[1-9]\d{7,14}$/.test(e164)) throw new k.InputError("Enter the number with its country code, like +15551234567");
       const id = k.text(fields.id, 64);
+      // the reason goes to the database whole (trimmed only): it refuses one over 300 characters (REASON_TOO_LONG), and
+      // a reason cut short here would put words the admin never wrote in the audit log (CodeAnt nitpick on #607)
+      const reason = typeof fields.reason === "string" ? fields.reason.trim() : "";
       const { data, error } = await admin.rpc("zella_admin_number_assign", {
         p_actor: ctx.userId, p_business: businessId, p_e164: e164, p_vapi_id: k.text(fields.vapiPhoneNumberId, 100) || null,
-        p_label: k.text(fields.label, 60) || null, p_number: id ? k.requireId(id, "number") : null, p_reason: k.text(fields.reason, 300) || null,
+        p_label: k.text(fields.label, 60) || null, p_number: id ? k.requireId(id, "number") : null, p_reason: reason || null,
       });
       if (error) {
         const m = String(error.message ?? "");

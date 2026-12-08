@@ -161,7 +161,7 @@ Tests:
 - Super admins: three `zella_owner` accounts. One (abhidakshmurya@…) has never signed in and looks like a typo
   of abhidakshmaurya@…; remove it only if the owner says yes.
 
-- Assign phone numbers to businesses (Admin > Voice & numbers).
+- Assign phone numbers to businesses (Admin > AI and phone > Numbers).
 - n8n: vault secret `zella_n8n_secret`, publish workflows, `zella_dispatch` job on (see `n8n/GO-LIVE.md`).
 - Telnyx SMS (`sms_from_number`), Stripe billing webhook secret, provider health checks.
 - Anthropic key for knowledge AI drafting when budget allows.
