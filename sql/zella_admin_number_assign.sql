@@ -14,6 +14,8 @@
 --      (PHONE_ROUTING_ID_IMMUTABLE; sql/zella_phone_routing_identity.sql, #263). A number of another business, by id or by number, is never moved
 --      here: NUMBER_MOVE_REQUIRED. A number the business already has is ALREADY_ASSIGNED. It holds the number (the same
 --      advisory lock as zella_number_assign_guard and the order claim), so two changes to one number run one at a time.
+--      It locks the business's row (FOR SHARE) before checking it, so a cancellation that commits meanwhile is waited for
+--      and seen (BUSINESS_CLOSED). Lock order: the business row, the number's lock, the number's row, the capacity lock.
 --      Audit telephony.number_assigned on that business (before and after, the reason) in the same transaction.
 --      Every text is trimmed only, never cut: a reason over 300 characters, a voice provider number ID over 100 or a
 --      label over 60 is refused. Codes: NOT_ALLOWED, INVALID_NUMBER, NOT_FOUND, BUSINESS_CLOSED, REASON_TOO_LONG,
@@ -50,7 +52,7 @@ select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
 do $$
 declare s text; t text;
   owned constant jsonb := '{
-    "public.zella_admin_number_assign(uuid,uuid,text,text,text,uuid,text)": "4548992dc8c4346d4b1586cdb7a74b0e",
+    "public.zella_admin_number_assign(uuid,uuid,text,text,text,uuid,text)": "65a8282745138735a9dc1140ce9764f2",
     "public.zella_number_move_guard_trg()": "5032651f2f7c80bbdad8987d59cacc36",
     "public.zella_number_capacity_lock_trg()": "d5267540c849e1f78d448016242c401a"
   }';
@@ -147,7 +149,11 @@ begin
   if length(coalesce(v_label, '')) > 60 then raise exception 'LABEL_TOO_LONG'; end if;
   v_e := public.zella_normalize_e164(p_e164);
   if v_e is null or v_e !~ '^\+[1-9][0-9]{7,14}$' then raise exception 'INVALID_NUMBER'; end if;
-  select * into b from public.businesses where id = p_business;
+  -- the business's row first, FOR SHARE until commit (CodeAnt on #607): a cancellation updates cancelled_at, which takes
+  -- the row's FOR NO KEY UPDATE lock, so this waits for one in flight and then reads it committed, and a cancellation
+  -- that starts later waits for this assign (FOR KEY SHARE would not wait for it). Lock order, the same on every path
+  -- here: this business row, then the number's lock, then the number's row, then the business's capacity lock (trigger)
+  select * into b from public.businesses where id = p_business for share;
   if b.id is null then raise exception 'NOT_FOUND'; end if;
   if b.cancelled_at is not null then raise exception 'BUSINESS_CLOSED'; end if;
   -- the same lock as zella_number_assign_guard and the order claim, for this number

@@ -217,6 +217,30 @@ q "insert into public.business_phone_numbers (business_id, e164, vapi_phone_numb
 q "update public.businesses set cancelled_at = now() where id = '$C'" > /dev/null
 [ "$(assign "${U}3" "$C" +15125550602)" = BUSINESS_CLOSED ] && ok "a cancelled business gets no number" || bad "closed"
 q "update public.businesses set cancelled_at = null where id = '$C'" > /dev/null
+# The business's row is locked before its status is checked (CodeAnt on #607): a cancellation that commits while an
+# assign runs must never leave a closed business with a new active number. A cancellation (an update of cancelled_at,
+# which takes the row's FOR NO KEY UPDATE lock) is held open; an assign for that business starts and, synchronized on
+# the locks, never on timing, is seen in pg_blocking_pids waiting for the cancelling session (within 10 seconds, else
+# the check fails); the cancellation then commits, and the assign must refuse with BUSINESS_CLOSED, adding nothing.
+CAPP="zr169_cancel_$$_$RANDOM"; AAPP="zr169_assign_$$_$RANDOM"; LA=$(mktemp); CERR=$(mktemp)
+coproc CAN { PGAPPNAME=$CAPP exec "${P[@]}" 2> "$CERR"; }
+CAN_IN=${CAN[1]}; CAN_OUT=${CAN[0]}; CAN_PID_=$CAN_PID
+echo "begin; update public.businesses set cancelled_at = now() where id = '$C'; select 'held';" >&"$CAN_IN"
+cgot=""; read -r -t 30 cgot <&"$CAN_OUT" || true
+( PGAPPNAME=$AAPP srv "select public.zella_admin_number_assign('${U}3', '$C', '+15125550604', null, null, null, 'The business asked') ->> 'id'" > "$LA" 2>&1 ) & ax=$!
+waited=0
+for n in $(seq 200); do
+  [ "$(q "select count(*) from (select pg_stat_clear_snapshot()) s, pg_stat_activity a, pg_stat_activity c
+         where a.datname = current_database() and a.application_name = '$AAPP' and c.application_name = '$CAPP' and c.pid = any(pg_blocking_pids(a.pid))")" = 1 ] && { waited=1; break; }
+  sleep 0.05
+done
+echo "commit;" >&"$CAN_IN"; exec {CAN_IN}>&-; wait "$CAN_PID_" 2> /dev/null; wait "$ax"
+[ "$cgot" = held ] && [ "$waited" = 1 ] && [ "$(cat "$LA")" = BUSINESS_CLOSED ] \
+  && [ "$(q "select count(*) from public.business_phone_numbers where e164 = '+15125550604'")" = 0 ] \
+  && ok "an assign that waits for a cancellation of the business to commit is then refused (BUSINESS_CLOSED), adding nothing" \
+  || bad "assign during a cancellation: held '$cgot', waited $waited, answer '$(cat "$LA")', $(q "select count(*) from public.business_phone_numbers where e164 = '+15125550604'") added: $(head -2 "$CERR")"
+q "delete from public.business_phone_numbers where e164 = '+15125550604'; update public.businesses set cancelled_at = null where id = '$C'" > /dev/null
+rm -f "$LA" "$CERR"
 REL=$(srv "select public.zella_number_order_request('${U}3', 'release', '+15125550603', null, null, 'Release test', '$(cat /proc/sys/kernel/random/uuid)') ->> 'id'")
 [ "$(assign "${U}3" "$A" +15125550603)" = NUMBER_RELEASE_OPEN ] && ok "a number with an open release order is refused" || bad "release open"
 

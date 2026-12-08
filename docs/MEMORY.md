@@ -849,7 +849,10 @@ most often needed:
   60)`; a number is checked whole, never cut to 20 characters first. An edit that leaves the label out keeps the saved label, as
   it keeps the voice ID. The file's triggers and the rollback's drops wait at most 2 seconds for `business_phone_numbers`
   (`lock_timeout`, AI-12: every inbound call reads it), and a re-run uses `CREATE OR REPLACE TRIGGER`, so it never waits
-  behind a reader (backend review of #607). The lock test waits on the exact per-business lock, not any advisory lock: the number's own lock
+  behind a reader (backend review of #607). The assign locks the business's row FOR SHARE before checking it: a
+  cancellation updates `cancelled_at` (a FOR NO KEY UPDATE row lock, which FOR KEY SHARE wouldn't wait for), so one in
+  flight is waited for and then refused as `BUSINESS_CLOSED`. Lock order: business row, number lock, number row,
+  capacity lock (CodeAnt on #607). The lock test waits on the exact per-business lock, not any advisory lock: the number's own lock
   (`zella_number_assign_guard`) comes first, so the old wait could let the second add start too soon (8 Dec 2026,
   CodeAnt nitpicks). The numbers page is AI and phone's Numbers view; Voice & numbers is gone (AP1).
 - **D-82, phone design with UXKIN (owner, 4 Dec 2026):** "Everything related to phone design should be handled by
