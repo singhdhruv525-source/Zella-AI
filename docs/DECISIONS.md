@@ -4,7 +4,7 @@ The single source for every owner decision (D-1 onward). Each decision is record
 builds it (`docs/ARCHITECTURE.md` decisions table and §23, `docs/MEMORY.md`, `docs/PRODUCT.md` where behavior
 changes), and as a row here. A decision whose pull request is closed unmerged is not lost: it stays in this log.
 
-Last checked: 7 Dec 2026 for D-235 to D-258, 6 Dec 2026 for D-219 to D-234, and 5 Dec 2026 for the rest, against main, every remote branch and the owner's own messages. Main writes one-digit
+Last checked: 7 Dec 2026 for D-235 to D-258, 6 Dec 2026 for D-219 to D-234, and 5 Dec 2026 for D-1 to D-218, against main, every remote branch and the owner's own messages. D-259 to D-263 were recorded on 8 Dec 2026, the day the owner decided them, and have not had that check yet. Main writes one-digit
 numbers as D-01 to D-09; they are the same decisions as D-1 to D-9 here.
 
 **How to add one:** take the next free number (check this file and every open branch first), add a row and a
