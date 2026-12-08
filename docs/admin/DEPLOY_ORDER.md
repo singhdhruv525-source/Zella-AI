@@ -810,6 +810,7 @@ Not erased by steps 5 to 7 (follow-ups for the owner):
 - Other customers' rows that point to this customer: `customer_relationships.related_customer_id`, `customer_consents.given_by_customer_id`, `record_approvals.approver_customer_id`, and appointments of another customer on this customer's record. They are left as they are.
 - Kept on purpose, owner to confirm: `contact_consents` untouched, opt-in records as well as opt-outs, with their number, email and `evidence` (NN-8; whether the opt-in records need keeping after an erasure is for counsel), and `spam_list_entries` (a blocked number stays blocked).
 - Left open (D-232): a Meta token handed out just before an erasure began can still be used for that one send moments after it commits (the send is outside the database).
+- Left open (lock order, third review): `zella_receive_inbound_email` can deadlock with an erasure when an email replies to an old thread of a customer who is being erased: it takes the thread's conversation (share) and then, linking the sender it matched, needs the customer, while the erasure holds the customer and waits for that conversation. PostgreSQL ends one of the two and nothing half done is kept (the provider retries the webhook). The fix later: `zella_receive_inbound_email` takes the matched customer's key share first (`zella_customer_erased`), before any conversation, as the voice-path writers now do (#690).
 - Question for counsel: whether a law needs the requester's name and contact kept on `data_rights_requests`. They are cleared now (D-139).
 
 Rollback: first put the Meta Sender workflow back (its "Get token" step on `zella_meta_token`), then
@@ -895,6 +896,28 @@ the archived version it was made from, and #678's, #725's and #235's rollbacks r
    section shows nothing.
 4. Rollback, if needed: `sql/rollback/zella_emergency_alert_email_rollback.sql`, before #235's rollback. The web app
    and the edge function can stay.
+
+## One callback per refused or failed transfer (owner decision D-95, 5 Dec 2026)
+
+Applies after the section above (pull request #235), and after `sql/zella_callback_customer.sql` (#725, applied on
+production 7 Dec 2026): it builds on #235's `zella_create_callback` with #725's callback key and refuses any other
+version (`VERSION_MISMATCH`). Its line in `deploy-order.txt` is after both. **`sql/zella_contact_window.sql` (as rebuilt
+in #731) must be applied before this file:** contact window accepts production's `zella_create_callback` and #235's on
+it, but not this file's `b4101afb`, so once this file is on, contact window would refuse. In the order, production's
+`da0bf254` becomes `3a3e563f` (contact window), then `8786da22` (#235), then `2390e0c9` (this file). Each step needs the
+owner's approval (`NN-4`).
+
+1. Apply `sql/zella_one_callback_per_transfer.sql` after `sql/zella_tool_policy_shared.sql` (at read committed; it
+   takes the schema change lock). From then on a refused or failed transfer leaves one open callback per call, urgent.
+   When the provider reports the failure after an emergency, the emergency's words move to that urgent callback.
+   Existing open pairs of callbacks stay as they are (no data is changed).
+   Verify: `select md5(pg_get_functiondef('public.zella_create_callback(uuid,text,text,text,text,timestamp with time
+   zone,uuid,uuid,uuid,text,text)'::regprocedure));` returns `b4101afb7bd7287d40e8f73e877719b4` (from #235's
+   `9285ad0b`), or `2390e0c9ea43b34471c738d53e7aa705` (from `8786da22`, when `sql/zella_contact_window.sql` came first).
+2. Rollback, if needed: `sql/rollback/zella_one_callback_per_transfer_rollback.sql`, **before** #235's and #725's
+   rollbacks (both refuse with `ROLLBACK_DRIFT` while this file is applied). It runs the archived text only when it is
+   exactly the paired original (`ROLLBACK_ARCHIVE_MISSING` when there is none). Callbacks merged meanwhile stay as
+   they are.
 
 ## Invitation resend authorization (pull request #239)
 
