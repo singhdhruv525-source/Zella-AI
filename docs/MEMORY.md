@@ -748,8 +748,8 @@ most often needed:
   7 Dec; the D-258 rebuilds merged 8 Dec: #732 texting sender, #737 callback call tenant fix (F-01, `TEN-5`), #733
   tool policy, #734 emergency alert email, #730 live switches, #736 texting range guard, #735 payment stop writes.
   The owner confirmed on 8 Dec 2026 that D-258 also covers #736 and #737 (found after the decision). #733 and #734
-  can't be deployed until the AI evaluation set exists (`AI-15`, `AI-16`). Still open: #731 contact window (merge
-  before #728 and #729), #728 merge keeps opt-out (deploys only after #730 and #731: its tie file refuses on
+  can't be deployed until the AI evaluation set exists (`AI-15`, `AI-16`). #731 contact window merged on 8 Dec
+  (below). Still open: #728 merge keeps opt-out (deploys only after #730 and #731: its tie file refuses on
   production's version until then), #288 test safety, #729 this deploy record. Waiting on the owner: the
   card-details receptionist wording (`sql/zella_no_card_details.sql`, a fixed English quote that conflicts with
   speaking the caller's language; D-227 approval needed) and whether a merged customer's profile screen should be
@@ -775,16 +775,12 @@ most often needed:
   `sql/zella_business_number_moves.sql`, merged and not applied, changed in place, `zella_number_move_prepare` now
   `4d7f021f`; deploying it needs the owner's approval), #605 (`e2c7d908`: n8n calendar sync verification, no migration;
   the workflow stays inactive until one real Outlook check on staging) and #272 (`340fc66c`: email link tests and docs,
-  no migration; six location emails documented as broken until the Locations page exists, none sent today). #266 shows
-  as merged only because it was folded into #263's branch; it reaches main with #263.
-- **8 Dec 2026, afternoon merges (none applied on production):** at 13:16 UTC the owner merged #263 (registered phone
-  routing identifiers never change in place, with #266 folded in; main `ed98e82d`). It adds
-  `sql/zella_phone_routing_identity.sql` and `sql/zella_released_number_moves.sql` (D-89): built, **not applied**,
-  listed in `docs/admin/deploy-order.txt` (phone routing identity first), not in `sql/MANIFEST`; deploying them needs
-  the owner's approval (`NN-4`). #266 is now on main through #263 and can be closed as folded in. At 13:30 UTC the
-  owner merged #282 (plan: choose the AI model per business; main `8fdb43cc`), docs only
-  (`docs/admin/BUSINESS_MODEL_CHOICE_PLAN.md`), no migration, nothing built. No other pull request was merged on 8 Dec
-  after #272 (checked with the GitHub API at 14:43 UTC). #729's branch already has #263 merged in; #282 is not on it yet.
+  no migration; six location emails documented as broken until the Locations page exists, none sent today). At 13:16
+  UTC the owner merged #263 (registered phone routing identifiers never change in place; main `ed98e82d`), with #266
+  folded into its branch: `sql/zella_phone_routing_identity.sql` and `sql/zella_released_number_moves.sql`, built,
+  merged and not applied, in `docs/admin/deploy-order.txt` (the guard first); deploying them needs the owner's approval
+  (`NN-4`). At 13:30 UTC the owner merged #282 (the plan for choosing the AI model per business,
+  `docs/admin/BUSINESS_MODEL_CHOICE_PLAN.md`; main `8fdb43cc`), a plan document only, no migration.
 - **8 Dec 2026, owner decisions recorded in the docs pull request on top of #729 (`claude/docs-decisions-8dec`):**
   D-265 (start building the lock sweep now), D-266 (one dedicated deploy agent plans the deploy: done, a plan only,
   nothing touched production) and D-267 (Google reviews: only the 200 most recent at first connection, older ones
