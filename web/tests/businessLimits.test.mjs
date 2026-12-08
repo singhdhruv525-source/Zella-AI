@@ -2,6 +2,7 @@
 // the read failed, never 0 (UX-1, NN-11).
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { numbersSummary, seatsSummary, requestsLine, LIMITS_NOT_KNOWN } from "../src/business/limits.js";
 
 const plan = { available: true, status: "plan", numbers: { limit: 2, used: 1 }, seats: { limit: 5, used: 4, invitations: 2 }, openNumberRequests: 2, openInvitations: 3 };
@@ -53,4 +54,23 @@ test("the Phone tab's button is named like the dialog it opens: Ask to buy a num
   const card = readFileSync(new URL("../src/business/OverviewCards.jsx", import.meta.url), "utf8");
   assert.match(card, />Ask to buy a number<\/button>/);
   assert.doesNotMatch(card, /Request a number/);
+});
+
+// CodeAnt on #688 (OverviewCards.jsx): the Phone numbers card's actions ("Ask to buy a number", "Assign a number") are
+// 44 px targets on a phone (UX-19, --zella-tap-min), with the same rule as Orders and moves (po-actions)
+test("the Phone numbers card's action buttons are 44 px targets on a phone (UX-19)", () => {
+  const cards = readFileSync(new URL("../src/business/OverviewCards.jsx", import.meta.url), "utf8");
+  const numbersCard = cards.slice(cards.indexOf("export function NumbersCard"));
+  assert.match(numbersCard, /<div className="bd-row-actions po-actions">/);
+  const css = readFileSync(new URL("../src/OwnerPages.css", import.meta.url), "utf8");
+  assert.match(css, /@media \(max-width: 760px\) \{ \.po-actions > button \{[^}]*min-height: var\(--zella-tap-min\);/);
+});
+
+// CodeAnt on #688 (PhoneTab.jsx): "Ask to buy a number" on the Phone tab opens the Orders and moves dialog, whose answer
+// is read by requestOutcome, so a retry that returns the order already decided reads as saved (numberOrders.test.mjs)
+test("the Phone tab's Ask to buy a number reads the answer with requestOutcome", () => {
+  const tab = readFileSync(new URL("../src/business/PhoneTab.jsx", import.meta.url), "utf8");
+  assert.match(tab, /import \{ OrderDialog, newKey \} from "\.\.\/admin\/ProviderOrders";/);
+  const orders = readFileSync(new URL("../src/admin/ProviderOrders.jsx", import.meta.url), "utf8");
+  assert.match(orders, /onDone\(requestOutcome\(await callOwnerFunction\("number_order_request"/);
 });

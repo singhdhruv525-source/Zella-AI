@@ -136,7 +136,7 @@ export function NumbersCard({ numbers, title = "Phone numbers", canAssign, busin
     <li className="op-fallback-row"><div><strong>Fallback number: {fallback || "Not set"}</strong><span>Where calls go when the AI receptionist can't take them</span></div></li>
   );
   const actions = (onRequest || canAssign) && (
-    <div className="bd-row-actions">
+    <div className="bd-row-actions po-actions">
       {onRequest && <button type="button" className="owner-secondary-button op-small" onClick={onRequest}>Ask to buy a number</button>}
       {canAssign && <button type="button" className="owner-secondary-button op-small" onClick={() => navigate(`/ai-phone/numbers?assign=${businessId}`)}>Assign a number</button>}
     </div>
