@@ -189,7 +189,9 @@ email attaches a file or says one is attached. Stripe's PDF stays the link for i
   known (CodeAnt nitpick on #687).
   An applied update that recorded no mode (one applied before owner-pay's handler recorded `collection_method`) is
   not known: the facts carry `autoPayUnknown` and no `autoPayOn`, and A2, A3, B1 and C1 use neutral words ("You can see
-  how you pay in Zella Voice, under Settings > Billing"), never a card charge or an emailed invoice. The SQL file
+  how you pay in Zella Voice, under Settings > Billing"), never a card charge or an emailed invoice, and never a
+  promise that the plan continues or renews: A2 and A3 say when the trial ends and the price after it, B1 the next
+  billing date and the amount (CodeAnt on #687). The SQL file
   refuses to apply before that handler is in place (CodeAnt on #687). C1 checks for an unknown mode before its no-card
   line, so with no card on file and the mode unknown it still uses the neutral words.
 - Footer: who it was sent to and their real role (a billing intent goes to the business's owners, so "the owner"), why they get this email, how to stop or change it, support.

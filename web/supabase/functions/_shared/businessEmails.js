@@ -659,9 +659,10 @@ export const EMAILS = [
     tone: "brand", icon: "spark", label: "Trial", subject: "Your trial has started", headline: "Your trial has started",
     // a card known: the charge it will take; none known: never a saved card, ask for one (as A3 does)
     // auto-debit off (send_invoice, PR #191 review): an invoice, never a card charge
-    // automatic payment not known (Stripe's update recorded no mode, CodeAnt on #687): neutral words, never a charge
+    // automatic payment not known (Stripe's update recorded no mode, CodeAnt on #687): neutral words, never a charge,
+    // and never a promise that the plan continues (the facts: when the trial ends, the price, where to see how it's paid)
     summary: { text: has(d, "autoPayOn") && d.autoPayOn === false ? `Nothing is charged today. On ${d.trialEnd} we will email your invoice for ${d.amount}, to pay by the link in the email or in the app.`
-      : autoPayUnknown(d) ? `Nothing is charged today. Your plan continues at ${d.amount} when the trial ends on ${d.trialEnd}. You can see how you pay in Zella Voice, under Settings > Billing.`
+      : autoPayUnknown(d) ? `Nothing is charged today. Your trial ends on ${d.trialEnd}, and the plan is ${d.amount} after that. You can see how you pay in Zella Voice, under Settings > Billing.`
       : d.hasCard ? `Nothing is charged today. Unless you cancel, we will charge your ${cardText(d)} ${d.amount} on ${d.trialEnd}.`
       : `Nothing is charged today. Add a card before ${d.trialEnd} so your plan continues at ${d.amount} when the trial ends.`,
       tiles: [["Trial ends", d.trialEnd], [autoPayUnknown(d) ? "Then" : "First charge", d.amount, null, true]] },
@@ -671,7 +672,7 @@ export const EMAILS = [
     // a card known: the scheduled charge; none known: payment needed, add a card (BILLING_EMAILS A3)
     // auto-debit off (send_invoice, PR #191 review): an invoice, never a card charge
     summary: { text: has(d, "autoPayOn") && d.autoPayOn === false ? `On ${d.trialEnd} we will email your invoice for ${d.amount}, to pay by the link in the email or in the app.`
-      : autoPayUnknown(d) ? `Your trial ends on ${d.trialEnd} and your plan continues at ${d.amount}. You can see how you pay in Zella Voice, under Settings > Billing.`
+      : autoPayUnknown(d) ? `Your trial ends on ${d.trialEnd}, and the plan is ${d.amount} after that. You can see how you pay in Zella Voice, under Settings > Billing.`
       : d.hasCard ? `On ${d.trialEnd} we will charge your ${cardText(d)} ${d.amount} and your plan continues. Nothing to do.`
       : `Add a card before ${d.trialEnd} so your plan continues at ${d.amount} when the trial ends.`, tiles: [["Trial ends", d.trialEnd, null, true], ["Then", d.amount]] },
     button: (has(d, "autoPayOn") && d.autoPayOn === false) || autoPayUnknown(d) || d.hasCard ? ["Billing settings", L(d, BILLING)] : ["Add a card", L(d, INVOICES)], footer: BILL_FOOT })),
@@ -693,7 +694,7 @@ export const EMAILS = [
     tone: "info", icon: "cal", label: "Renewal", subject: `Your plan renews on ${d.renewDate}`, headline: "Your plan renews soon",
     // one of three (BILLING_EMAILS B1): auto-debit off, the invoice; a card known, the charge; none known, payment needed
     summary: { text: has(d, "autoPayOn") && d.autoPayOn === false ? `On ${d.renewDate} we will email your invoice for about ${d.amount} plus any pay as you go minutes.`
-      : autoPayUnknown(d) ? `Your plan renews on ${d.renewDate} at about ${d.amount} plus any pay as you go minutes. You can see how you pay in Zella Voice, under Settings > Billing.`
+      : autoPayUnknown(d) ? `Your next billing date is ${d.renewDate}: about ${d.amount} plus any pay as you go minutes. You can see how you pay in Zella Voice, under Settings > Billing.`
       : d.hasCard ? `On ${d.renewDate} we will charge your ${cardText(d)} about ${d.amount} plus any pay as you go minutes. Nothing to do.`
       : `Add a card or update yours before ${d.renewDate} so your plan renews without a break. It will be about ${d.amount} plus any pay as you go minutes.`,
       tiles: [["Plan", d.plan], ["About", d.amount, null, true], ["Renews", d.renewDate]] },

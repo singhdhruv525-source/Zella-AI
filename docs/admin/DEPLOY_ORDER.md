@@ -420,7 +420,9 @@ after (`NN-4`, `DEC-1`). Where two files change the same function, the later one
    #687). A subscription whose applied update recorded no mode (one applied before step 3) gets neutral words in A2,
    A3, B1 and C1 (`autoPayUnknown`), never a card charge. It adds the trigger `zella_billing_mode_new_subscription` on
    `subscriptions` (function md5 `a432439e7988d0081119cc4638d99a0f`): a new Stripe subscription on a row starts with no
-   recorded mode. It takes the chain lock. It and its rollback wait at most 5 seconds for the trigger's lock on
+   recorded mode. It adds the partial index `billing_events_subscription_reported_idx`, so each email's "reported"
+   lookup reads only applied subscription updates (building it holds webhook writes to `billing_events` briefly). It
+   takes the chain lock. It and its rollback wait at most 5 seconds for the trigger's lock on
    `subscriptions` (`lock_timeout`): on `lock timeout` nothing changed; run it again when no webhook is mid-update. Its rollback goes first in the chain's rollback (email fixes' rollback refuses while it is applied).
 
 `sql/zella_email_must.sql` (after step 1) already builds on step 1's `zella_billing_usage_email_trg`. Then the

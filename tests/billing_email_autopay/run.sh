@@ -102,6 +102,12 @@ M1=$(md); AFTER=$(snapshot)
 TRG="select count(*) from pg_trigger where tgrelid = 'public.subscriptions'::regclass and tgname = 'zella_billing_mode_new_subscription' and not tgisinternal"
 [ "$(q "$TRG")" = 1 ] && ok "the trigger that takes a replaced subscription's mode off the row is in place" || bad "trigger after apply: $(q "$TRG")"
 "${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(md)" = "$M1" ] && [ "$(snapshot)" = "$AFTER" ] && ok "applies again, changing nothing (DB-2)" || bad "second apply"
+# the "reported" lookup every billing email makes reads an index of applied customer.subscription.updated events, not
+# the whole of billing_events (CodeAnt on #687): with sequential scans off, the plan uses it
+IDX=billing_events_subscription_reported_idx
+PLAN="set enable_seqscan = off; explain (costs off) select exists (select 1 from public.billing_events ev where ev.ordering_key = 'sub_x' and ev.pipeline = 'stripe_v2'
+      and ev.type = 'customer.subscription.updated' and ev.status = 'processed' and ev.error is null)"
+[[ "$(q "$PLAN")" == *"$IDX"* ]] && ok "the reported lookup reads its own index ($IDX), never the whole events table" || bad "plan: $(q "$PLAN" | tr '\n' ' ')"
 
 # ---- server only (TEN-7): grants exactly as before; a signed-in person, even the business's own owner, is refused
 ACL="select coalesce(array_to_string(proacl, ','), 'none') from pg_proc where oid = 'public.zella_billing_email_common(uuid)'::regprocedure"
@@ -237,6 +243,7 @@ q "update public.zella_function_archive set definition = definition || '; grant 
 q "update public.zella_function_archive set definition = replace(definition, '; grant execute on function public.zella_billing_email_common(uuid) to authenticated', '') $AW" > /dev/null
 q "revoke execute on function public.zella_billing_email_common(uuid) from authenticated" > /dev/null
 "${P[@]}" -f "$RB" > /dev/null 2>&1 && [ "$(md)" = "$M0" ] && [ "$(snapshot)" = "$BEFORE" ] && ok "rollback restores the state before exactly (DB-4)" || bad "rollback $(rollback_err zella_billing_email_autopay)"
+[ -z "$(q "select to_regclass('public.$IDX')")" ] && ok "rollback drops the index" || bad "index left after the rollback"
 [ "$(q "$TRG")|$(q "select count(*) from pg_proc where proname = 'zella_billing_mode_new_subscription'")" = "0|0" ] \
   && ok "rollback drops the trigger and its function" || bad "after rollback: trigger $(q "$TRG"), function $(q "select count(*) from pg_proc where proname = 'zella_billing_mode_new_subscription'")"
 "${P[@]}" -f "$RB" > /dev/null 2>&1 && [ "$(snapshot)" = "$BEFORE" ] && ok "rollback again changes nothing" || bad "second rollback"

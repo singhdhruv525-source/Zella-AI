@@ -26,6 +26,8 @@
 -- (the wordings then follow the card fact, as before). An email's own data still wins (zella_billing_email merges the
 -- common facts first), so H1 keeps saying what the owner switched.
 -- Who can do what after it: unchanged; server only (the function keeps its grants; the trigger function is run by no role).
+-- Index: billing_events_subscription_reported_idx (applied customer.subscription.updated events by subscription), so
+-- each email's "reported" lookup never scans billing_events (CodeAnt on #687).
 -- An applied update that recorded no mode (one applied before owner-pay's handler recorded collection_method) is not
 -- known: no autoPayOn, and autoPayUnknown true, so A2, A3, B1 and C1 use neutral words that never promise a charge.
 -- Dependencies: sql/zella_billing_email_fixes.sql (billing chain step 1) and the customer.subscription.updated handler
@@ -52,7 +54,13 @@ declare d text;
   mine constant text := 'f90bf2663623a381bb1c281cb0564d90';   -- this file's version
   t constant text := 'public.zella_billing_mode_new_subscription()';
   t_mine constant text := 'a432439e7988d0081119cc4638d99a0f';   -- this file's trigger function
+  i_def constant text := $i$CREATE INDEX billing_events_subscription_reported_idx ON public.billing_events USING btree (ordering_key) WHERE ((pipeline = 'stripe_v2'::text) AND (type = 'customer.subscription.updated'::text) AND (status = 'processed'::text) AND (error IS NULL))$i$;   -- this file's index
 begin
+  -- the index is this file's own: absent, or exactly this file's definition (DB-3)
+  if to_regclass('public.billing_events_subscription_reported_idx') is not null
+     and pg_get_indexdef(to_regclass('public.billing_events_subscription_reported_idx')) <> i_def then
+    raise exception 'VERSION_MISMATCH: public.billing_events_subscription_reported_idx is not the index this file makes';
+  end if;
   -- the trigger function is this file's own: absent, or this file's version exactly (DB-3)
   if to_regprocedure(t) is not null and md5(pg_get_functiondef(t::regprocedure)) <> t_mine then
     raise exception 'VERSION_MISMATCH: % is not the version this file makes', t;
@@ -125,4 +133,10 @@ set local lock_timeout = '5s';
 drop trigger if exists zella_billing_mode_new_subscription on public.subscriptions;
 create trigger zella_billing_mode_new_subscription before update of external_subscription_id on public.subscriptions
   for each row execute function public.zella_billing_mode_new_subscription();
+-- every billing email asks whether the subscription's customer.subscription.updated was applied: an index of exactly
+-- those events (applied, no error), so the question reads a few rows, never the whole, growing billing_events table
+-- (CodeAnt on #687). Built in this transaction, so the webhook's writes to billing_events wait for it (a share lock,
+-- at most 5 seconds to get it, above); the partial index holds only applied subscription updates
+create index if not exists billing_events_subscription_reported_idx on public.billing_events (ordering_key)
+  where pipeline = 'stripe_v2' and type = 'customer.subscription.updated' and status = 'processed' and error is null;
 commit;

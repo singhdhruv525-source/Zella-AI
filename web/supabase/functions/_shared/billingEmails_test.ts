@@ -103,6 +103,21 @@ Deno.test("automatic payment not known (Stripe's update recorded no mode) with a
   }
 });
 
+Deno.test("automatic payment not known: A2, A3 and B1 never say the plan will continue or renew, only when the trial ends or the next billing date is and where to see how it is paid (CodeAnt on #687)", () => {
+  const card = { hasCard: true, card: "4242", cardBrand: "Visa", autoPayUnknown: true };
+  const texts = {
+    A2: render("A2", { ...card, amount: "$299.00", trialEnd: "Feb 1, 2027" }).text,
+    A3: render("A3", { ...card, amount: "$299.00", trialEnd: "Feb 1, 2027" }).text,
+    B1: render("B1", { ...card, amount: "$299.00", renewDate: "Feb 1, 2027" }).text,
+  };
+  for (const [code, t] of Object.entries(texts)) {
+    const summary = t.split("\n").filter((l) => /Settings > Billing/.test(l) && !/^Change who gets it/.test(l)).join(" ");
+    assert(summary.length > 0, `${code}: no summary line: ${t}`);
+    assert(!/continues|renews|will renew|keeps? going/i.test(summary), `${code} says the plan will continue: ${summary}`);
+    assert(/Feb 1, 2027/.test(summary) && /\$299\.00/.test(summary), `${code} keeps the date and the amount: ${summary}`);
+  }
+});
+
 Deno.test("automatic payment not known and no card on file: C1 uses the neutral words too, not the pay-it-yourself fallback (CodeAnt design nitpick on #687)", () => {
   const f = { invoice: "ZV 1", total: "$299.00", date: "Jan 1, 2027", period: "Jan 1 to Jan 31, 2027", lines: [] };
   // the brand is rendered with a no-break space (Zella\u00a0Voice), as the other checks here match it with \s

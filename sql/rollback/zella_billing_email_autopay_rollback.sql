@@ -14,7 +14,7 @@ do $$ begin
 end $$;
 select pg_advisory_xact_lock(hashtextextended('zella_billing_chain', 0));   -- the billing chain lock (docs/admin/DEPLOY_ORDER.md)
 -- DROP TRIGGER takes ACCESS EXCLUSIVE on subscriptions (CREATE TRIGGER takes only SHARE ROW EXCLUSIVE), which blocks
--- every read, and the call gate reads subscriptions on every call
+-- every read, and the call gate reads subscriptions on every call; DROP INDEX takes ACCESS EXCLUSIVE on billing_events
 -- (sql/zella_call_limits.sql): wait at most 5 seconds for any lock from here, never queue for long behind a Stripe
 -- webhook's update and hold every reader up behind this rollback (AI-12, backend review on #687); on a timeout nothing
 -- changes, run it again
@@ -27,7 +27,13 @@ declare d text; arch_def text; arch_md5 text;
   mine constant text := 'f90bf2663623a381bb1c281cb0564d90';   -- sql/zella_billing_email_autopay.sql
   t constant text := 'public.zella_billing_mode_new_subscription()';
   t_mine constant text := 'a432439e7988d0081119cc4638d99a0f';   -- sql/zella_billing_email_autopay.sql's trigger function
+  i_def constant text := $i$CREATE INDEX billing_events_subscription_reported_idx ON public.billing_events USING btree (ordering_key) WHERE ((pipeline = 'stripe_v2'::text) AND (type = 'customer.subscription.updated'::text) AND (status = 'processed'::text) AND (error IS NULL))$i$;   -- its index
 begin
+  -- the index only when it is the file's own definition (checked before anything changes)
+  if to_regclass('public.billing_events_subscription_reported_idx') is not null
+     and pg_get_indexdef(to_regclass('public.billing_events_subscription_reported_idx')) <> i_def then
+    raise exception 'ROLLBACK_DRIFT: public.billing_events_subscription_reported_idx is not the index zella_billing_email_autopay.sql made';
+  end if;
   -- the trigger and its function first, in every case: only this file's version is dropped (checked before anything changes)
   if to_regprocedure(t) is not null and md5(pg_get_functiondef(t::regprocedure)) <> t_mine then
     raise exception 'ROLLBACK_DRIFT: % is not the version zella_billing_email_autopay.sql made', t;
@@ -37,6 +43,7 @@ begin
   end if;
   drop trigger if exists zella_billing_mode_new_subscription on public.subscriptions;
   drop function if exists public.zella_billing_mode_new_subscription();
+  drop index if exists public.billing_events_subscription_reported_idx;
   if to_regprocedure(sig) is null then return; end if;
   d := md5(pg_get_functiondef(sig::regprocedure));
   if d = was then
