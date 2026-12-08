@@ -1486,6 +1486,8 @@ the definitions of every function it edits before (its archive keeps them too) a
    `sql/zella_contact_window.sql` when they are applied too, and before any rollback of the erase chain. It puts every
    function it edited back from its archive.
    Opt-out rows a merge carried meanwhile stay.
+   Run again after the whole documented order (this rollback, the callbacks file's, the tie file's), it changes
+   nothing (`DB-2`; tested twice).
 4. Postgres 17: the md5s were built on the isolated Postgres 16; apply once on an isolated 17 copy before the deploy
    window (never production).
 5. After it, merging a record that is already merged away (or archived) is refused with `MERGE_ALREADY_MERGED`. The

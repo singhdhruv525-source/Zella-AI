@@ -57,6 +57,13 @@ begin
     -- each pair: a version the file accepted, and what it made of it
     if ra.definition is null and exists (select 1 from jsonb_array_elements(r -> 'pairs') p where p ->> 0 = md5(pg_get_functiondef((r ->> 'sig')::regprocedure))) then
       n_w_original := n_w_original + 1;
+    -- zella_unsubscribe_email after the documented order (this rollback, then the tie file's): production's version
+    -- (90e42430) with no archive row of this file or of sql/zella_consent_tie_opt_out.sql is original too, so a second
+    -- run changes nothing (DB-2, NN-10; backend review on #728)
+    elsif ra.definition is null and r ->> 'sig' = 'public.zella_unsubscribe_email(text)'
+          and md5(pg_get_functiondef((r ->> 'sig')::regprocedure)) = '90e424307e1e33acfe9b83c478531325'
+          and not exists (select 1 from public.zella_function_archive t where t.migration = 'zella_consent_tie_opt_out' and t.signature = r ->> 'sig') then
+      n_w_original := n_w_original + 1;
     elsif ra.definition is not null and md5(ra.definition) = ra.definition_md5
           and exists (select 1 from jsonb_array_elements(r -> 'pairs') p where p ->> 0 = ra.definition_md5
                         and p ->> 1 = md5(pg_get_functiondef((r ->> 'sig')::regprocedure))) then

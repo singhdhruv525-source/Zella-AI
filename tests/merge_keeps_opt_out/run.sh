@@ -194,6 +194,15 @@ q "$DB" "insert into public.zella_function_archive select * from public.zz_mko; 
   && ok "the rollback, run twice, restores the structure it found exactly" || bad "rollback not exact"
 case "$(behavior "$DB")" in *FAILED*) ok "after the rollback the finding is back";; *) bad "after rollback: $(behavior "$DB")";; esac
 [ "$(err "$DB" "$M")" = "" ] && [ "$(fp "$DB")" = "$after" ] && ok "applies again after the rollback" || bad "reapply"
+# the documented rollback order (this file's, the callbacks file's, the tie file's; DEPLOY_ORDER), then this rollback
+# again, twice: it changes nothing (DB-2, NN-10; backend review on #728). zella_unsubscribe_email is then production's
+# version (90e42430) with no archive row of either file
+TR="$REPO/sql/rollback/zella_consent_tie_opt_out_rollback.sql"; CR="$REPO/sql/rollback/zella_consent_tie_callbacks_rollback.sql"
+[ "$(err "$DB" "$R")" = "" ] && [ "$(err "$DB" "$CR")" = "" ] && [ "$(err "$DB" "$TR")" = "" ] && z1=$(fp "$DB") \
+  && [ "$(q "$DB" "select md5(pg_get_functiondef('public.zella_unsubscribe_email(text)'::regprocedure))")" = 90e424307e1e33acfe9b83c478531325 ] \
+  && [ "$(err "$DB" "$R")" = "" ] && [ "$(err "$DB" "$R")" = "" ] && [ "$(fp "$DB")" = "$z1" ] \
+  && ok "after the documented rollback order, this rollback runs again, twice, and changes nothing" \
+  || bad "rollback again after the documented order: $("${P[@]}" -d "$DB" -f "$R" 2>&1 | sed -nE 's/^.*ERROR: +//p' | head -1)"
 # with main's sql/zella_inbound_email_sender.sql (built, it edits zella_receive_inbound_email's From parse): applied
 # first, this file accepts its version and edits it; the rollback puts that version back exactly. The other way round,
 # that file refuses (VERSION_MISMATCH), changing nothing, so it goes first (docs/admin/DEPLOY_ORDER.md)
