@@ -211,12 +211,17 @@ q "select public.zella_billing_email_sweep()" > /dev/null
   || bad "B1 $(fact B1 autoPayOn "$BA")|$(fact B1 autoPayOn "$BB")"
 
 # ---- each email's autoPayOn is its own business's (TEN-7): every C1 and B1 of the three Stripe businesses matches its
-# own subscription, and the two values both occur (no business's mode leaks into another's email)
-[ "$(q "select count(*) filter (where (i.data ->> 'autoPayOn')::boolean is distinct from (coalesce(s.metadata ->> 'collection_method', 'charge_automatically') <> 'send_invoice'))
-            || '|' || count(distinct i.business_id) || '|' || count(distinct i.data ->> 'autoPayOn')
+# own subscription, the two values both occur (no business's mode leaks into another's email), and EVERY business has
+# both codes (CodeAnt nitpick on #687: three distinct businesses alone passed with one business's B1 missing)
+XB="select count(*) filter (where (i.data ->> 'autoPayOn')::boolean is distinct from (coalesce(s.metadata ->> 'collection_method', 'charge_automatically') <> 'send_invoice'))
+            || '|' || count(distinct i.business_id) || '|' || count(distinct i.data ->> 'autoPayOn') || '|' || count(distinct (i.business_id, i.code))
        from public.billing_email_intents i join public.subscriptions s on s.business_id = i.business_id and s.provider = 'stripe'
-      where i.code in ('C1', 'B1') and i.business_id in ('$BA', '$BB', '$BC') and i.created_at >= (select min(created_at) from public.billing_email_intents where data ? 'autoPayOn')")" = "0|3|2" ] \
-  && ok "every C1 and B1 carries its own business's mode, across 3 businesses with different modes" || bad "cross business: $(q "select business_id, code, data ->> 'autoPayOn' from public.billing_email_intents where code in ('C1','B1')")"
+      where i.code in ('C1', 'B1') and i.business_id in ('$BA', '$BB', '$BC') and i.created_at >= (select min(created_at) from public.billing_email_intents where data ? 'autoPayOn')"
+[ "$(q "$XB")" = "0|3|2|6" ] \
+  && ok "every C1 and B1 carries its own business's mode, and each of the 3 businesses (different modes) has both" || bad "cross business: $(q "$XB"); $(q "select business_id, code, data ->> 'autoPayOn' from public.billing_email_intents where code in ('C1','B1')")"
+# the check itself: with one business's B1 gone (in a transaction rolled back) it no longer passes
+[ "$(q "begin; delete from public.billing_email_intents where business_id = '$BC' and code = 'B1'; $XB; rollback;" | grep -E '^[0-9]+\|' | head -1)" = "0|3|2|5" ] \
+  && ok "the check fails when one business lacks one of the two codes" || bad "the every-business check did not see a missing B1: $(q "begin; delete from public.billing_email_intents where business_id = '$BC' and code = 'B1'; $XB; rollback;")"
 
 # ---- A2: trial started (made from Stripe's event: the subscription becomes trial after pending_payment)
 q "update public.subscriptions set status = 'pending_payment' where business_id in ('$BA', '$BB')" > /dev/null
