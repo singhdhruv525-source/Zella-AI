@@ -930,6 +930,8 @@ most often needed:
   database enforces the fallback number: a live business always has a valid one, replaced but never cleared, creation
   refuses a business without one; checked on write (no constraint that would fail on existing businesses), with a
   read-only query in DEPLOY_ORDER listing businesses missing one before the apply (own pull request after R12c).
+  Refined by D-228 (6 Dec 2026): a draft owner invitation during setup is allowed without one; sending the owner
+  invitation, any owner invitation on a live business, and going live are refused without a valid fallback number.
   **D-132:** while stopped, marking notifications read, support tickets, data requests, exports and cancel or delete
   requests stay allowed; invitations are refused; removing or deactivating a member stays allowed (R12b).
   Added to the plan on 8 Dec 2026 (CodeAnt on #296): the one check honors D-154's goodwill grace period once its grant
