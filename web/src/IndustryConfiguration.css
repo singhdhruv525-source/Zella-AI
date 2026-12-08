@@ -54,7 +54,9 @@
   font-size: 20px;
 }
 
-.ic-apply p { margin: 0; }
+/* Outweighs the shared .banner-info p margin (same weight, and components.css loads later); the open disclosure's
+   paragraph below still gets its top space, because it comes later in this file. */
+.banner-info.ic-apply p { margin: 0; }
 
 .ic-apply strong {
   color: var(--zella-info);

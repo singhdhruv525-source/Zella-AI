@@ -18,3 +18,10 @@ test("the shared banner rule lists only shared banner classes, and the page does
   assert.doesNotMatch(rule, /\.ic-apply/);
   assert.doesNotMatch(local, /^\.ic-apply\s*\{/m);
 });
+
+// CodeAnt P2 (#674): the shared `.banner-info p { margin: 2px 0 0 }` has the same weight as `.ic-apply p` and
+// components.css loads after the page's styles, so the shared margin won. The page's reset must outweigh it.
+test("the note's paragraph keeps no top margin: the reset outweighs the shared .banner-info p rule", () => {
+  assert.match(local, /^\.banner-info\.ic-apply p\s*\{\s*margin:\s*0;\s*\}/m);
+  assert.doesNotMatch(local, /^\.ic-apply p\s*\{/m);
+});
