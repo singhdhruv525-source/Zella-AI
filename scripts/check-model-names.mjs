@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // Zella Voice check for REL-11: no AI model names in commits, code, docs or pull requests.
 // It checks only what a pull request adds:
-//   1. every line the PR adds, in every changed file (untouched old lines are not checked);
+//   1. every line the PR adds, in every changed file (untouched old lines are not checked); added lines next to each
+//      other are checked together, so a name split over two of them is found;
 //   2. the PR's commit messages: dated after COMMIT_CUTOFF they fail, dated before it they only warn, because
 //      commits already pushed can't be rewritten (no force-push, REL-6); squash merge keeps them out of main;
 //   3. the PR title and body, read from the PR_TITLE and PR_BODY environment variables when set.
@@ -106,15 +107,33 @@ function allowedReason(file, hit, allowed) {
   return entry ? entry.reason : null;
 }
 
-// Added lines of a diff: errors fail the check; notes are allowed hits a reviewer should still see.
+// Runs of added lines that sit next to each other in the same file: [{ file, line, text }], text joined with "\n".
+// A name split over two added lines ("Claude" at the end of one, the family at the start of the next) is one name
+// (CodeAnt on #279), so each run is checked whole.
+function addedRuns(diff) {
+  const runs = [];
+  for (const a of parseAddedLines(diff)) {
+    const last = runs[runs.length - 1];
+    if (last && last.file === a.file && last.line + last.count === a.line) {
+      last.text += "\n" + a.text;
+      last.count++;
+    } else runs.push({ file: a.file, line: a.line, count: 1, text: a.text });
+  }
+  return runs;
+}
+
+// Added lines of a diff: errors fail the check; notes are allowed hits a reviewer should still see. Each hit names the
+// line it starts on.
 export function checkAddedLines(diff, { allowed = ALLOWED_PATHS } = {}) {
   const errors = [];
   const notes = [];
-  for (const { file, line, text } of parseAddedLines(diff)) {
-    for (const hit of findModelNames(text)) {
-      const reason = allowedReason(file, hit, allowed);
-      if (reason) notes.push(`${file}:${line}: "${hit.word}" is allowed in this path (${reason}).`);
-      else errors.push(`${file}:${line}: found the AI model name "${hit.word}". ${FIX_LINE}`);
+  for (const run of addedRuns(diff)) {
+    for (const hit of findModelNames(run.text)) {
+      const line = run.line + run.text.slice(0, hit.column - 1).split("\n").length - 1;
+      const word = hit.word.replace(/\s+/g, " ");
+      const reason = allowedReason(run.file, hit, allowed);
+      if (reason) notes.push(`${run.file}:${line}: "${word}" is allowed in this path (${reason}).`);
+      else errors.push(`${run.file}:${line}: found the AI model name "${word}". ${FIX_LINE}`);
     }
   }
   return { errors, notes };

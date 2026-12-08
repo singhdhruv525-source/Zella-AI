@@ -243,3 +243,28 @@ test("a backdated commit can only soften its message, never the lines it adds", 
   const added = checkAddedLines(diff("src/a.js", 1, [`const model = "${G4O}";`]));
   assert.ok(added.errors.length >= 1, "the line the backdated commit adds still fails");
 });
+
+// CodeAnt (PR #279, P1): a name split over two added lines ("Claude" at the end of one, the family at the start of the
+// next) is one name. Consecutive added lines of a file are checked together; the error names the line it starts on.
+test("a model name split across two added lines still fails, once, on the line it starts on", () => {
+  const r = checkAddedLines(diff("docs/z.md", 20, ["intro", `we used ${C}`, `${"Op" + "us"} for this`]));
+  assert.equal(r.errors.length, 1, r.errors.join("\n"));
+  assert.match(r.errors[0], /docs\/z\.md:21:/);
+  const id = checkAddedLines(diff("sql/z.sql", 5, ["select 'clau" + "de-", "son" + "net-5';"]));
+  assert.equal(id.errors.length, 1, "an id broken over two lines is still found");
+  assert.match(id.errors[0], /sql\/z\.sql:5:/);
+});
+
+test("a name on one line is reported once, even when it is checked with the lines around it", () => {
+  const r = checkAddedLines(diff("docs/z.md", 1, ["a", `uses ${G4O} here`, "b"]));
+  assert.equal(r.errors.length, 1);
+  assert.match(r.errors[0], /docs\/z\.md:2:/);
+});
+
+test("lines that are not next to each other, or are in different files, are not joined", () => {
+  const gap = diff("docs/z.md", 1, [`we used ${C}`]).replace(/\n$/, "") + "\n" +
+    "@@ -9,0 +10 @@\n+" + "Op" + "us here\n";
+  assert.equal(checkAddedLines(gap).errors.length, 0, "line 1 and line 10 are not one name");
+  const two = diff("docs/a.md", 1, [`we used ${C}`]) + diff("docs/b.md", 2, ["Op" + "us here"]);
+  assert.equal(checkAddedLines(two).errors.length, 0, "the end of one file and the start of the next are not one name");
+});

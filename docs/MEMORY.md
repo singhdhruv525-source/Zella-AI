@@ -1419,14 +1419,21 @@ most often needed:
   "Claude", "Claude Code", claude.ai and claude.com links and the trailer `Co-Authored-By: Claude <noreply@anthropic.com>`
   pass. Commit messages dated before 6 Dec 2026 00:00 UTC only warn, so open pull requests are not blocked by history
   that can't be rewritten (no force-push); squash merge keeps those trailers out of main. No path is allowed yet
-  (`ALLOWED_PATHS` is empty): model ids already sit in settings defaults, fixtures and three docs (85 hits on 50 lines in
-  27 files on 5 Dec 2026), and a pull request that adds such a line again fails until the owner approves allow-list
+  (`ALLOWED_PATHS` is empty): model ids already sit in settings defaults and applied migrations, kept as history (D-191),
+  and in one test that asserts no message names a model (60 hits on 26 lines in 10 files on main f2dfd3b6, 8 Dec 2026;
+  85 hits on 50 lines in 27 files on 5 Dec), and a pull request that adds such a line again fails until the owner approves allow-list
   entries or a fix (open decision, listed in that pull request). It is the first GitHub Actions workflow in the
   repository. Making it a required check is a branch protection setting only the owner changes.
   Limits a reviewer should know: a commit's date is set by whoever commits, so a backdated new commit only warns (the
   warning is still shown on the pull request); and the workflow runs the pull request's own copy of the check, as every
   `pull_request` workflow does, so a change to `scripts/check-model-names.mjs` or the workflow is reviewed like code.
-  Each commit message is read whole, and the body is checked whole, so a name split over two lines still fails.
+  Each commit message is read whole, the body is checked whole, and added lines next to each other in a file are
+  checked together, so a name split over two lines still fails.
+  Open for the owner (8 Dec 2026): the co-author trailer that Claude Code sessions are told to add names the model
+  family and version, so every new commit with it fails this check (D-186 blocks every new commit with a model name).
+  Run against the last 195 commits on main, the check finds 67 such commits after the cutoff. Before this check is
+  turned on, the owner chooses: sessions use the plain `Co-Authored-By: Claude <noreply@anthropic.com>` trailer, or the
+  trailer becomes an approved exception.
 
 - **Incident updates never notify businesses by default (OPS-12, 16 Nov 2026, recommended default taken):** an update
   is internal unless the admin ticks Tell all active businesses (`p_notify`, false by default, in
