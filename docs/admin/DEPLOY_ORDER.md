@@ -83,9 +83,8 @@ too. They stack in one order, each step with its own approval (`NN-4`, `DEC-1`):
    `e33b6272` (#727's on production's) becomes `e0da1b39`, exactly what #727 makes of the sender's own versions, so the
    stop line and the log's 1600-character fit stay. It archives the version it found and makes its change by exact
    edits, the result checked; its rollback puts that archived version back (md5 checked against its pair), and #727's
-   rollback refuses while it sits on top. Tests: `tests/texting_sender/after_stop_line.sh`. Not rebuilt yet:
-   `sql/zella_texting_range_guard.sql` accepts only the sender's `d4822732` log, so on top of #727 it refuses
-   (`VERSION_MISMATCH`, changing nothing) until it is rebuilt the same way.
+   rollback refuses while it sits on top. Tests: `tests/texting_sender/after_stop_line.sh`.
+   `sql/zella_texting_range_guard.sql` (#736) accepts #727's `e0da1b39` too and gives `4e198fda`.
 5. The files on top of contact window, in their own order: `sql/zella_business_clock.sql`, then `sql/zella_ai_dates.sql`
    and the rest of the date and time zone list. None of them changes `zella_prepare_sms`, so step 4 and step 5 don't
    depend on each other.
