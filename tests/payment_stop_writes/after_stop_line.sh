@@ -132,16 +132,19 @@ r=$(chain zella_live_switches $PRE); [ -z "$r" ] || { bad "prerequisites (lock c
 hold() { "${P[@]}" -d "$DB" -c "begin" -c "$1" -c "select pg_sleep(8)" -c "commit" > /dev/null 2>&1 &
   for _ in $(seq 1 50); do [ "$(q "select count(*) from pg_stat_activity where datname = current_database() and query = 'select pg_sleep(8)'")" -gt 0 ] && return 0; sleep 0.1; done; return 1; }
 timed() { local t0; t0=$(date +%s%N); E=$("$@"); MS=$(( ($(date +%s%N) - t0) / 1000000 )); }
+# a check under the writer: the result of this run only. E and MS are cleared first, and when the writer never held
+# calls nothing is timed and the check fails, never passing on an earlier run's values (CodeAnt on #735)
+held() { E=""; MS=""; hold "$1" || { E="the writer never held calls; not run"; return 1; }; shift; timed "$@"; }
 q "insert into public.businesses (id, name) values ('c7350000-0000-0000-0000-0000000000a1', 'Lock Test Salon');
    insert into public.calls (business_id, direction, status, from_number) values ('c7350000-0000-0000-0000-0000000000a1', 'inbound', 'answered', '+15555550170')" > /dev/null
 W0=$(fp)
-hold "update public.calls set updated_at = now() where business_id = 'c7350000-0000-0000-0000-0000000000a1'" && timed err "$F"
-[ -n "$E" ] && [ "$MS" -lt 7000 ] && [ "$(fp)" = "$W0" ] && ok "with a writer holding calls, the file stops in ${MS} ms ($E), nothing changed" || bad "apply under a writer: [$E] ${MS} ms"
+held "update public.calls set updated_at = now() where business_id = 'c7350000-0000-0000-0000-0000000000a1'" err "$F" \
+  && [ -n "$E" ] && [ "$MS" -lt 7000 ] && [ "$(fp)" = "$W0" ] && ok "with a writer holding calls, the file stops in ${MS} ms ($E), nothing changed" || bad "apply under a writer: [$E] ${MS} ms"
 wait
 [ -z "$(err "$F")" ] || bad "apply when quiet"
 W1=$(fp)
-hold "update public.calls set updated_at = now() where business_id = 'c7350000-0000-0000-0000-0000000000a1'" && timed rb "$RB"
-[ -n "$E" ] && [ "$MS" -lt 7000 ] && [ "$(fp)" = "$W1" ] && ok "with a writer holding calls, the rollback stops in ${MS} ms ($E), nothing changed" || bad "rollback under a writer: [$E] ${MS} ms"
+held "update public.calls set updated_at = now() where business_id = 'c7350000-0000-0000-0000-0000000000a1'" rb "$RB" \
+  && [ -n "$E" ] && [ "$MS" -lt 7000 ] && [ "$(fp)" = "$W1" ] && ok "with a writer holding calls, the rollback stops in ${MS} ms ($E), nothing changed" || bad "rollback under a writer: [$E] ${MS} ms"
 wait
 [ -z "$(rb "$RB")" ] && [ "$(fp)" = "$W0" ] && ok "when quiet, the rollback then runs, exactly" || bad "rollback when quiet"
 
