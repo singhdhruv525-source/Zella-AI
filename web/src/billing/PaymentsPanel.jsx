@@ -139,7 +139,7 @@ export default function PaymentsPanel({ api, businessId, cardReturned = false, l
   const bill = openBillState(invoices);
   const paused = stopAlert(stop, { hasOpenBill: openInvoices.length > 0, billListed: bill === "listed" || bill === "uncollectible", billUncollectible: bill === "uncollectible" });
   // Auto pay off (main's ruling on #702): paused only from the server's stop; "pay" only with a listed bill
-  const offView = apKnown && !apOn ? autopayOffView({ stop, status: sub?.status, periodEnd: sub?.current_period_end, now: Date.now(), hasOpenBill: openInvoices.length > 0, billListed: bill === "listed" || bill === "uncollectible" })
+  const offView = apKnown && !apOn ? autopayOffView({ stop, status: sub?.status, periodEnd: sub?.current_period_end, now: Date.now(), hasOpenBill: openInvoices.length > 0, billListed: bill === "listed" || bill === "uncollectible", interval: overview?.plan?.billing_interval })
     : { kind: "none", alert: null, text: null };
   const nextAmount = overview?.plan?.price_cents;
   const nextLine = active && bill === "none" && Number.isFinite(Number(nextAmount)) && !paused && offView.kind !== "pastdue" && offView.kind !== "passed"
@@ -208,7 +208,7 @@ export default function PaymentsPanel({ api, businessId, cardReturned = false, l
           <div className="zpay-dialog">
             {ask.on
               ? <p>{needCard ? "Auto pay needs a saved card that works. Update your card first." : `We'll charge ${which ? `your ${which}` : "your saved card"} on each renewal date.`}</p>
-              : <><p>{autopayWords(autopay?.email_live === true).offText}</p><p>{autopayOffRule()}</p></>}
+              : <><p>{autopayWords(autopay?.email_live === true).offText}</p><p>{autopayOffRule(overview?.plan?.billing_interval)}</p></>}
             {apError && <p className="ba-error" role="alert">{apError}</p>}
           </div>
         </Modal>

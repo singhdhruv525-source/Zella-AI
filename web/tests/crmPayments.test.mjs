@@ -180,13 +180,19 @@ test("the old /pay addresses redirect into the CRM's own payment pages, keeping 
   assert.equal(payRedirect("/pay/invoice/a%2Fb", ""), "/app/settings/billing/pay/a%2Fb", "an odd id stays one path part (the page refuses it)");
 });
 
-// D-137 and D-138 (owner, 5 Dec 2026): with Auto pay off the plan bill is ready 7 days before the renewal date, and
-// service stops on the renewal date if it is unpaid. No screen may say "5 days after it's due" or "due 3 days after
-// renewal" (architecture v2, G-05).
-test("Auto pay off words: the bill comes 7 days early; unpaid on the renewal date, the AI receptionist and automations pause (D-137, D-138; main: 'pause' everywhere)", async () => {
+// D-137, D-138 and D-218 (owner, 5 Dec 2026; wording, owner, 8 Dec 2026): with Auto pay off the next period can be paid
+// from 7 days before the renewal date (#703 opens it), and service pauses on the renewal date if it is unpaid. No screen
+// may say "5 days after it's due" or "due 3 days after renewal" (architecture v2, G-05). #702 ships only with or after
+// #703, so this is never shown before paying early works.
+test("Auto pay off words: pay early from 7 days before; unpaid on the renewal date, the AI receptionist and automations pause (D-137, D-138, D-218; owner's wording, 8 Dec)", async () => {
   const { autopayOffRule, nextPaymentLine } = await import("../src/billing/payState.js");
-  const rule = autopayOffRule();
-  assert.equal(rule, "Your bill is ready to pay 7 days before your renewal date. If it isn't paid by your renewal date, your AI receptionist and automations pause until it is. While they're paused, calls go to your own phone.");
+  const TAIL = " If it isn't paid by your renewal date, your AI receptionist and automations pause until it is. While they're paused, calls go to your own phone.";
+  assert.equal(autopayOffRule("monthly"), `You can pay for your next month from 7 days before your renewal date.${TAIL}`, "the owner's words");
+  assert.equal(autopayOffRule("yearly"), `You can pay for your next year from 7 days before your renewal date.${TAIL}`, "true for a yearly plan");
+  for (const unknown of [undefined, null, "weekly"]) {
+    assert.equal(autopayOffRule(unknown), `You can pay for your plan from 7 days before your renewal date.${TAIL}`, `${unknown}: no period claimed`);
+  }
+  const rule = autopayOffRule("monthly");
   assert.doesNotMatch(rule, /5 days|after it's due|stops/);
   assert.doesNotMatch(rule, /email/i, "no promise of an email while billing emails are held");
   assert.doesNotMatch(rule, DASH);
@@ -214,7 +220,8 @@ test("the Payments panel shows the D-137 rule, never a due date the page adds da
   assert.doesNotMatch(src, /5 days after it's due/);
   assert.doesNotMatch(src, /days_until_due/, "the page never computes a due date from Stripe's days_until_due");
   assert.doesNotMatch(src, /Your next invoice is due/);
-  assert.match(src, /autopayOffRule\(\)/, "the Auto pay off dialog states the rule");
+  assert.match(src, /autopayOffRule\(overview\?\.plan\?\.billing_interval\)/, "the Auto pay off dialog states the rule for the plan's own period");
+  assert.match(src, /autopayOffView\(\{[^}]*interval: overview\?\.plan\?\.billing_interval \}\)/, "the ahead line names the same period as the dialog");
 });
 
 // Main's ruling on #702 (5 Dec 2026; designer, owner-reviewer and UX writer must-fix lists): "paused" comes only from the
@@ -274,8 +281,12 @@ test("Auto pay off view: paused only when the server says so; 'past due' only fr
   // ahead of the renewal date
   assert.deepEqual(autopayOffView({ stop: null, status: "active", periodEnd: ahead, now, hasOpenBill: true }),
     { kind: "ahead", alert: null, text: "Pay your bill by then to keep your AI receptionist and automations on." });
-  assert.deepEqual(autopayOffView({ stop: null, status: "active", periodEnd: ahead, now, hasOpenBill: false }),
-    { kind: "ahead", alert: null, text: "Your bill will be ready to pay 7 days before then." }, "not issued yet: never asked to pay");
+  assert.deepEqual(autopayOffView({ stop: null, status: "active", periodEnd: ahead, now, hasOpenBill: false, interval: "monthly" }),
+    { kind: "ahead", alert: null, text: "You can pay for your next month from 7 days before then." }, "not issued yet: in step with the dialog (owner, 8 Dec)");
+  assert.equal(autopayOffView({ stop: null, status: "active", periodEnd: ahead, now, hasOpenBill: false, interval: "yearly" }).text,
+    "You can pay for your next year from 7 days before then.");
+  assert.equal(autopayOffView({ stop: null, status: "active", periodEnd: ahead, now, hasOpenBill: false }).text,
+    "You can pay for your plan from 7 days before then.", "period not known: none claimed");
   // past due (the server's subscription status, lead's review): the same words whatever the browser's date says, and
   // they replace the lead (no "renews on" a date that may have passed)
   for (const periodEnd of [ahead, passed, "not a date"]) {

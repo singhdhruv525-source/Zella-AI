@@ -8,8 +8,10 @@ export function autopayWords(emailLive, card = "this card") {
   return { onText: `We'll charge ${card} on each renewal date.`, offText: "You'll pay each bill yourself." };
 }
 
-// Auto pay off (owner, 5 Dec 2026, D-137 and D-138): the plan bill is ready 7 days before the renewal date, and the AI
-// receptionist and automations pause on the renewal date while it is unpaid ("pause" everywhere, main, 5 Dec 2026, BRD-4).
+// Auto pay off (owner, 5 Dec 2026, D-137, D-138 and D-218; wording, owner, 8 Dec 2026): the next period can be paid from 7
+// days before the renewal date (#703 opens it; #702 ships only with or after #703, so this never shows before paying early
+// works), and the AI receptionist and automations pause on the renewal date while it is unpaid ("pause" everywhere, main,
+// 5 Dec 2026, BRD-4). interval: the plan's billing_interval; a period is named only when it is known.
 // While paused, calls are forwarded to the business's own phone, its fallback number (D-76, sql/zella_payment_stop_calls.sql;
 // D-126 makes one mandatory), the same words as the CRM banner (paymentStop.js, BRD-4). The no fallback number words
 // show only when the server says there's none; zella_payment_stop_state doesn't say that today, so they never show here
@@ -17,8 +19,10 @@ export function autopayWords(emailLive, card = "this card") {
 const CALLS = "Calls go to your own phone.";
 const KEEP_ON = "your AI receptionist and automations";
 const NO_BILL = "Your bill will appear under Invoices shortly.";
-export function autopayOffRule() {
-  return `Your bill is ready to pay 7 days before your renewal date. If it isn't paid by your renewal date, ${KEEP_ON} pause until it is. While they're paused, calls go to your own phone.`;
+const PERIOD = { monthly: "your next month", yearly: "your next year" };
+const payEarly = (interval, when) => `You can pay for ${PERIOD[interval] ?? "your plan"} from 7 days before ${when}.`;
+export function autopayOffRule(interval) {
+  return `${payEarly(interval, "your renewal date")} If it isn't paid by your renewal date, ${KEEP_ON} pause until it is. While they're paused, calls go to your own phone.`;
 }
 
 // The paused alert in "How you pay" (lead's review of #702): for EVERY reason the server's payment stop gives
@@ -59,7 +63,7 @@ export function openBillState(invoices) {
 // pastdue (the server's subscription status says past due: the text replaces the lead, whatever the browser's date),
 // passed (text replaces the lead), ahead (text follows "Your plan renews on <date>."), none. The browser's date only says
 // whether the renewal date is ahead or has passed; it never decides paused or past due (lead's review).
-export function autopayOffView({ stop, status, periodEnd, now, hasOpenBill, billListed = false }) {
+export function autopayOffView({ stop, status, periodEnd, now, hasOpenBill, billListed = false, interval }) {
   if (stop?.paused === true) return { kind: "paused", text: null, alert: stopAlert(stop, { hasOpenBill, billListed }) };
   // a listed bill that can't be paid here: what is true, without "will appear" or "pay" (CodeAnt review chat on #702)
   const listedOnly = !hasOpenBill && billListed;
@@ -72,7 +76,7 @@ export function autopayOffView({ stop, status, periodEnd, now, hasOpenBill, bill
       ? `Your renewal date has passed and your bill isn't paid yet. Pay it under Invoices to keep ${KEEP_ON} on.`
       : `Your renewal date has passed. ${NO_BILL.replace("Your bill", "Your new bill")}${stop?.paused === false ? " Nothing is paused." : ""}` };
   }
-  return { kind: "ahead", alert: null, text: listedOnly ? null : hasOpenBill ? `Pay your bill by then to keep ${KEEP_ON} on.` : "Your bill will be ready to pay 7 days before then." };
+  return { kind: "ahead", alert: null, text: listedOnly ? null : hasOpenBill ? `Pay your bill by then to keep ${KEEP_ON} on.` : payEarly(interval, "then") };
 }
 
 // The plan's renewal date shows for every paid plan status (CodeAnt review chat on #702): active, past_due, renewal_due

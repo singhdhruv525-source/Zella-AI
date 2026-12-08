@@ -1041,10 +1041,12 @@ turns the stop on.
    `zella_function_archive` itself is missing while this file's functions are installed.
    Verify: `select md5(pg_get_functiondef('public.zella_billing_maybe_reload(uuid,text)'::regprocedure));` gives one of
    the two results above.
-5c. The web build with the Auto pay off words (pull request #702, G-05; D-137, D-138): **merge and deploy only after**
-   step 5a (G-01, pull request #691) and the 7-day early bill (G-03, pull request #703) are applied, because the
-   Payments panel's Turn Auto pay off dialog says the bill is ready to pay 7 days before the renewal date and that the AI
-   receptionist and automations pause on the renewal date while it is unpaid; neither is true before them (`NN-11`).
+5c. The web build with the Auto pay off words (pull request #702, G-05; D-137, D-138, D-218; owner's wording, 8 Dec 2026):
+   **merge and deploy only with or after** step 5a (G-01, pull request #691) and the 7-day early bill (G-03, pull
+   request #703, its `sql/zella_prepaid_bills.sql` and the billing worker that calls `zella_prepaid_bill_sweep`). No
+   switch or check in the web build gates the line, so this order is the gate: the Payments panel's Turn Auto pay off
+   dialog says "You can pay for your next month from 7 days before your renewal date." ("your next year" on a yearly plan), and that the AI receptionist and automations pause on the
+   renewal date while it is unpaid; neither is true before them (`NN-11`).
    The panel says "paused" only from `zella_payment_stop_state`, for every reason it gives (`renewal_unpaid`, `past_due`,
    `paused_nonpayment`), and "past due" only from the subscription's status, never from the date; while paused it says
    calls go to the business's own phone (D-76). Verify:
