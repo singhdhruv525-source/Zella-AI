@@ -105,7 +105,8 @@ begin
     public.zella_google_profile_credentials(uuid, uuid), public.zella_review_post_result_for(uuid, uuid, integer), public.zella_google_profile_refused(uuid, text, uuid), public.zella_google_profile_expire_waiting(),
     public.zella_google_profile_status(uuid), public.zella_admin_google_profile_unlink(uuid, text), public.zella_google_profile_usable(uuid),
     public.zella_google_profile_owner_ok(uuid, uuid), public.zella_google_profile_mask_email(text), public.zella_review_post_begin(uuid, uuid, uuid), public.zella_google_profile_connect_check(uuid), public.zella_review_post_release(uuid, uuid),
-    public.zella_review_ingest_for(uuid, uuid, integer, jsonb, text);
+    public.zella_review_ingest_for(uuid, uuid, integer, jsonb, text),
+    public.zella_review_post_not_sent(uuid, uuid, integer);
 
   -- data: removed only when nobody ever connected. The tables are read only through dynamic SQL, after to_regclass: a
   -- second run, after an unused rollback dropped them, must not reference them (CodeAnt nitpick on #267)

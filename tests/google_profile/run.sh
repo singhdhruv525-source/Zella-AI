@@ -126,7 +126,7 @@ md5s() { "${PS[@]}" -d "$1" -c "select string_agg(regexp_replace(s, '^public\.',
 NEW_FNS="zella_google_profile_can_connect zella_google_profile_owner_ok zella_google_profile_connection_save zella_google_profile_candidates_save
 zella_google_profile_candidates zella_google_profile_link zella_google_profile_disconnect zella_google_profile_revoke_result
 zella_google_profile_credentials zella_google_profile_refused zella_google_profile_expire_waiting zella_google_profile_status
-zella_admin_google_profile_unlink zella_google_profile_mask_email zella_google_profile_usable zella_review_post_begin zella_google_profile_connect_check zella_review_post_release zella_review_post_result_for zella_review_ingest_for"
+zella_admin_google_profile_unlink zella_google_profile_mask_email zella_google_profile_usable zella_review_post_begin zella_google_profile_connect_check zella_review_post_release zella_review_post_result_for zella_review_ingest_for zella_review_post_not_sent"
 
 # ------------------------------------------------------------------ the file's own guards (copies of production)
 build $MM
@@ -497,6 +497,24 @@ check "a release names the claim it holds" "$(rel $GA3 "$OLD")" "not_claimed"
 check "the worker gives its claim back" "$(rel $GA3)" "released"
 check "the reply is approved again, the attempt returned" "$(q "select status || ':' || (post_attempts = $ATT3 - 1) || ':' || (post_claimed_at is null) from public.reviews where id = '$GA3'")" "approved:true:true"
 check "and is claimed again" "$(cp)" "ga3"
+# a worker that could not get an access token from Google (its token endpoint failed, not a refused sign-in) sent nothing
+# and says so for its own claim: the attempt counts, the reply is approved for a retry, and after 5 it is failed with the
+# owners told, never left in "posting" to be claimed again every 15 minutes (CodeAnt on #270). Tried in a transaction
+# that is undone
+check "a reply whose token could not be had is retried, and failed after 5 attempts" \
+  "$(q "do \$\$ declare c jsonb; k uuid; z uuid; r text := ''; begin perform set_config('request.jwt.claims', '{\"role\":\"service_role\"}', true);
+        insert into public.reviews (business_id, provider, external_id, rating, body, status, reply, decided_at, google_location_id)
+        values ('$A', 'google', 'gz1', 5, 'Fine', 'approved', 'Thanks', now(), '500') returning id into z;
+        for i in 1..5 loop
+          c := public.zella_review_claim_posts(10);
+          select (e ->> 'claim')::uuid into k from jsonb_array_elements(c) e where e ->> 'external_id' = 'gz1';
+          if i = 1 then r := r || public.zella_review_post_not_sent(z, gen_random_uuid(), 503) || ','; end if;
+          r := r || coalesce(public.zella_review_post_not_sent(z, k, 503), 'none') || ',';
+        end loop;
+        raise exception 'R=%', r || (select status || ':' || post_attempts || ':' || (post_error is not null) from public.reviews where id = z)
+          || ':' || (select count(*) from public.staff_notifications where business_id = '$A' and kind = 'review_reply_failed'); end \$\$" 2>&1 | sed -n 's/.*R=//p')" \
+  "not_claimed,will_retry,will_retry,will_retry,will_retry,failed,failed:5:true:1"
+has "never for signed-in people" "$(as $OA "select public.zella_review_post_not_sent('$GA3', gen_random_uuid(), 503)")" "permission denied"
 has "never for signed-in people" "$(as $OA "select public.zella_review_post_release('$GA3', gen_random_uuid())")" "permission denied"
 # a token minted from a sign-in the owner has since replaced (reconnect and relink while the worker exchanged it) never
 # posts: the final check compares it with the connection's sign-in under the same lock, and gives the claim back
@@ -508,6 +526,7 @@ check "the final check refuses a token from an earlier sign-in and gives the cla
 has "and a final check that names no sign-in is refused" "$(svc "select public.zella_review_post_begin('$GA3', gen_random_uuid(), null)::text")" "BAD_REQUEST"
 check "the final check lets a claimed reply go to Google" "$(pb $GA2 '' " ->> 'go'")" "true"
 check "a reply past its final check is never given back" "$(rel $GA2)" "sent"
+check "nor said not to be sent: it may be at Google" "$(svc "select public.zella_review_post_not_sent('$GA2', '$(claim $GA2)', 503)")" "sent"
 # a result is recorded only for the claim that passed the final check (CodeAnt P2 on #267): the worker that lost its claim
 # can't mark the newer worker's reply posted or failed
 check "a result for an earlier claim changes nothing" "$(svc "select public.zella_review_post_result_for('$GA2', '$OLD', 200)")" "not_claimed"
