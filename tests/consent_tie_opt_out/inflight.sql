@@ -18,7 +18,8 @@ end $$;
 select :'phase' = 'seed' as is_seed \gset
 \if :is_seed
 insert into public.businesses (id, name, timezone, is_active, onboarding_status) values
-  ('0e530000-0000-0000-0000-0000000000a1', 'In-flight Calls', 'UTC', true, 'active');
+  ('0e530000-0000-0000-0000-0000000000a1', 'In-flight Calls', 'UTC', true, 'active'),
+  ('0e530000-0000-0000-0000-0000000000b1', 'In-flight Calls B', 'UTC', true, 'active');
 insert into public.customers (id, business_id, first_name, phone) values
   ('0e530000-0000-0000-0000-000000000201', '0e530000-0000-0000-0000-0000000000a1', 'K1', '+15555550923'),
   ('0e530000-0000-0000-0000-000000000202', '0e530000-0000-0000-0000-0000000000a1', 'K2', '+15555550924');
@@ -38,12 +39,16 @@ insert into public.callbacks (id, business_id, customer_id, reason, priority, st
   ('0e530000-0000-0000-0000-000000000102', '0e530000-0000-0000-0000-0000000000a1', null, 'other', 'normal', 'scheduled', '+15555550922', now() - interval '1 minute', true, 0, null),
   ('0e530000-0000-0000-0000-000000000103', '0e530000-0000-0000-0000-0000000000a1', '0e530000-0000-0000-0000-000000000201', 'other', 'normal', 'scheduled', '+15555550923', now() - interval '1 minute', true, 0, null),
   ('0e530000-0000-0000-0000-000000000104', '0e530000-0000-0000-0000-0000000000a1', '0e530000-0000-0000-0000-000000000202', 'other', 'normal', 'scheduled', '+15555550924', now() - interval '1 minute', true, 0, null);
+-- another business's callback to the same number (921), where only business A has the opt-out (TEN-3; the tenant
+-- review of fec5eaa4): the recheck must leave it alone
+insert into public.callbacks (id, business_id, customer_id, reason, priority, status, contact_number, due_at, auto_call, attempts, locked_at) values
+  ('0e530000-0000-0000-0000-0000000001b1', '0e530000-0000-0000-0000-0000000000b1', null, 'other', 'normal', 'scheduled', '+15555550921', now() - interval '1 minute', true, 0, null);
 update public.callbacks set status = 'in_progress', attempts = 1, locked_at = now(), due_at = now() - interval '1 minute'
- where business_id = '0e530000-0000-0000-0000-0000000000a1';
+ where business_id in ('0e530000-0000-0000-0000-0000000000a1', '0e530000-0000-0000-0000-0000000000b1');
 insert into public.followup_tasks (id, business_id, customer_id, kind, channel, due_at, status, attempts, claimed_at) values
   ('0e530000-0000-0000-0000-000000000301', '0e530000-0000-0000-0000-0000000000a1', '0e530000-0000-0000-0000-000000000201', 'post_visit', 'call', now() - interval '1 minute', 'in_progress', 1, now()),
   ('0e530000-0000-0000-0000-000000000302', '0e530000-0000-0000-0000-0000000000a1', '0e530000-0000-0000-0000-000000000202', 'post_visit', 'call', now() - interval '1 minute', 'in_progress', 1, now());
-select pg_temp.check((select count(*) = 4 and bool_and(status = 'in_progress') from public.callbacks where business_id = '0e530000-0000-0000-0000-0000000000a1')
+select pg_temp.check((select count(*) = 5 and bool_and(status = 'in_progress') from public.callbacks where business_id in ('0e530000-0000-0000-0000-0000000000a1', '0e530000-0000-0000-0000-0000000000b1'))
                      and (select count(*) = 2 and bool_and(status = 'in_progress') from public.followup_tasks where id in ('0e530000-0000-0000-0000-000000000301', '0e530000-0000-0000-0000-000000000302')),
                      'seed: four callbacks and two follow-up calls in progress, as a claim before the file left them');
 \else
@@ -55,6 +60,8 @@ select pg_temp.check((select status = 'in_progress' and attempts = 1 from public
                      and (select status = 'in_progress' and attempts = 1 from public.callbacks where id = '0e530000-0000-0000-0000-000000000104')
                      and (select status = 'in_progress' and attempts = 1 from public.followup_tasks where id = '0e530000-0000-0000-0000-000000000302'),
                      :'phase' || ': callbacks and follow-up calls to people who opted in stay in progress, untouched');
+select pg_temp.check((select status = 'in_progress' and attempts = 1 and outcome is null from public.callbacks where id = '0e530000-0000-0000-0000-0000000001b1'),
+                     :'phase' || ': another business''s callback to the same number, where only this business has the opt-out, is left alone');
 select :'phase' = 'opt_out' as is_opt_out \gset
 \if :is_opt_out
 -- after sql/zella_consent_tie_opt_out.sql (zella_can_contact's rule too): the customer's callback is cancelled, and the

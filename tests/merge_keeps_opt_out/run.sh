@@ -173,7 +173,16 @@ after=$(fp "$DB")
 # zella_resolve_duplicate takes it exclusive before it locks its review row
 # a definition's code only (CodeAnt on #728): /* ... */ and -- comments are blanked before any text search below, so a
 # comment that names a call or a lock never stands in for it
-nc() { printf '%s' "regexp_replace(regexp_replace($1, '/[*].*?[*]/', ' ', 'g'), '--[^' || chr(10) || ']*', ' ', 'g')"; }
+# literal-aware (review of fec5eaa4): a quoted string is kept whole (group 1, its doubled quotes included), and only
+# what is outside one is a comment
+nc() { printf '%s' "regexp_replace($1, '(''(?:[^'']|'''')*'')|/[*][^*]*[*]+(?:[^/*][^*]*[*]+)*/|--[^' || chr(10) || ']*', '\\1', 'g')"; }
+NCDB=$DB
+# the stripping keeps string literals (review of fec5eaa4): '--' or '/*' inside a quoted string is code, not a comment,
+# and a quote inside a comment opens no string
+ncin="'v := ''-- kept /* kept */''; -- gone' || chr(10) || 'w /* gone '' */ := ''it''''s'''"
+ncwant="'v := ''-- kept /* kept */''; ' || chr(10) || 'w  := ''it''''s'''"
+[ "$(q "$NCDB" "select $(nc "$ncin") = $ncwant")" = t ] && ok "the comment stripping keeps string literals ('--' and '/*' inside quotes) and drops only comments" \
+  || bad "the comment stripping is not literal-aware: [$(q "$NCDB" "select $(nc "$ncin")")]"
 writers="'public.zella_record_email_event(text,jsonb,text)', 'public.zella_move_open_work(uuid,uuid,uuid)', 'public.zella_offboard_member(uuid,uuid,uuid)', 'public.zella_recover_orphaned_work()', 'public.zella_rebalance_assignments()', 'public.zella_queue_lead_reactivation(integer)'"
 lockpos="position('pg_advisory_xact_lock_shared(pg_catalog.hashtextextended(''zella_merge|''' in d)"
 # the first write of any kind, on any table (an insert, update or delete, or a performed function call)
@@ -384,6 +393,20 @@ if blive "$LV" > /dev/null && [ "$(err "$LV" "$REPO/sql/zella_merge_ledger.sql")
   wait "$lh"
   [ "$lheld" = 1 ] && [ "$lalive" = 1 ] && grep -q "lock timeout" <<< "$lo" && [ "$lt" -le 3500 ] && [ "$(fp "$LV")" = "$ld" ] \
     && ok "while a session holds customers (seen in pg_locks first), the file stops after its 2 second lock timeout ($lt ms), changing nothing" || bad "merge file lock timeout: held $lheld, holder alive $lalive, ${lt} ms $(grep -m1 ERROR <<< "$lo")"
+  # a reader of customers and contact_consents (every call reads customers) never holds the file up (review of
+  # fec5eaa4, AI-12): its triggers are made with CREATE OR REPLACE TRIGGER (share row exclusive, which a reader's access
+  # share doesn't block), never DROP and CREATE (access exclusive), on the first apply and on a re-run
+  for pass in "first apply" "re-run"; do
+    RAPP="zlk_r_${RID}_$RANDOM"
+    ( PGAPPNAME=$RAPP "${P[@]}" -d "$LV" -c "begin" -c "select count(*) from public.customers" -c "select count(*) from public.contact_consents" -c "select pg_sleep(8)" -c "commit" > /dev/null 2>&1 ) & rh=$!
+    rheld=$(held_on_customers "$LV" "$RAPP")
+    r0=$(date +%s%N); ro=$("${P[@]}" -d "$LV" -f "$M" 2>&1); rrc=$?; rt=$(( ($(date +%s%N) - r0) / 1000000 ))
+    ralive=0; kill -0 "$rh" 2> /dev/null && ralive=1
+    wait "$rh"   # that reader only (a bare wait would also wait for the name claim's session)
+    [ "$rheld" = 1 ] && [ "$ralive" = 1 ] && [ "$rrc" = 0 ] && ! grep -q ERROR <<< "$ro" && [ "$rt" -le 1500 ] \
+      && ok "$pass while a session reads customers and contact_consents (seen in pg_locks first): the file never waits for it ($rt ms)" \
+      || bad "$pass behind a reader: held $rheld, reader alive $ralive, exit $rrc, ${rt} ms $(grep -m1 ERROR <<< "$ro")"
+  done
 else bad "build of the lock timeout copy"; fi
 dropmade "$LV"
 # failures outside the checks (an unreadable fingerprint, a failed drop) are counted here too, as #292's finish() does

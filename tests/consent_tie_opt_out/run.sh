@@ -98,6 +98,15 @@ locktimeout() { local app="zlk_t_${RID}_$RANDOM" h held n t e alive d
   [ "$held" = 1 ] && [ "$alive" = 1 ] && [ "$e" = "lock timeout" ] && [ "$t" -le 3500 ] && [ "$(fp "$1")" = "$d" ] \
     && ok "$4: while a session writes $3 (seen in pg_locks first), the file stops after its 2 second lock timeout ($t ms), changing nothing" \
     || bad "$4 lock timeout on $3: held $held, holder alive $alive, [$e] ${t} ms"; }
+# the recheck runs while the queue tables are locked against writes, so it has a time limit of its own (review of
+# fec5eaa4, as #285's queued scan): each tie file sets a 2 second statement_timeout right after its lock, before the
+# updates, and puts it back right after them
+for tf in sql/zella_consent_tie_callbacks.sql sql/zella_consent_tie_opt_out.sql; do
+  grep -Pzoq "\nlock table public\.callbacks[^;]*in exclusive mode;\nset local statement_timeout = '2s';\nupdate public\.callbacks" "$REPO/$tf" \
+    && grep -Pzoq "\nset local statement_timeout to default;\ncommit;\n$" "$REPO/$tf" \
+    && ok "$tf: the recheck under its lock stops after 2 seconds (statement_timeout), set back after it" \
+    || bad "$tf: the recheck under its lock has no statement_timeout of its own"
+done
 inflight() { "${P[@]}" -d "$1" -v phase="$2" -f "$HERE/inflight.sql" 2>&1 | grep -E '^ALL PASSED$|FAILED|ERROR' | head -1; }   # db phase
 acl() { q "$1" "select string_agg(p.oid::regprocedure::text || '=' || coalesce(proacl::text, '') || ':' || proowner::regrole::text, ',' order by p.oid::regprocedure::text) from pg_proc p where p.oid = any (array[$2])"; }
 F3="'public.zella_can_contact(uuid,uuid,text,text)'::regprocedure, 'public.zella_unsubscribe_email(text)'::regprocedure, 'public.zella_admin_contact_lookup(uuid,text,text)'::regprocedure"
@@ -304,7 +313,16 @@ else bad "copy with #726's form file"; fi
 dropmade "$DBF"
 # a definition's code only (CodeAnt on #728): /* ... */ and -- comments are blanked before any text search below, so a
 # comment that quotes the rule never stands in for it
-nc() { printf '%s' "regexp_replace(regexp_replace($1, '/[*].*?[*]/', ' ', 'g'), '--[^' || chr(10) || ']*', ' ', 'g')"; }
+# literal-aware (review of fec5eaa4): a quoted string is kept whole (group 1, its doubled quotes included), and only
+# what is outside one is a comment
+nc() { printf '%s' "regexp_replace($1, '(''(?:[^'']|'''')*'')|/[*][^*]*[*]+(?:[^/*][^*]*[*]+)*/|--[^' || chr(10) || ']*', '\\1', 'g')"; }
+NCDB=$DB2
+# the stripping keeps string literals (review of fec5eaa4): '--' or '/*' inside a quoted string is code, not a comment,
+# and a quote inside a comment opens no string
+ncin="'v := ''-- kept /* kept */''; -- gone' || chr(10) || 'w /* gone '' */ := ''it''''s'''"
+ncwant="'v := ''-- kept /* kept */''; ' || chr(10) || 'w  := ''it''''s'''"
+[ "$(q "$NCDB" "select $(nc "$ncin") = $ncwant")" = t ] && ok "the comment stripping keeps string literals ('--' and '/*' inside quotes) and drops only comments" \
+  || bad "the comment stripping is not literal-aware: [$(q "$NCDB" "select $(nc "$ncin")")]"
 loose=$(q "$DB2" "select coalesce(string_agg(distinct p.proname, ' '), '') from pg_proc p, regexp_matches($(nc "pg_get_functiondef(p.oid)"), '(\\w+\\.)?recorded_at desc(,\\s*\\((\\w+\\.)?status = ''opted_out''\\) desc)?', 'g') m
   where p.pronamespace = 'public'::regnamespace and p.prosrc ilike '%contact_consents%' and m[2] is null")
 [ -z "$loose" ] && ok "every latest-consent lookup orders an opt-out first at the same moment (zella_can_contact, the claim, unsubscribe, admin lookup, merge)" || bad "lookups without the tie rule: $loose"
