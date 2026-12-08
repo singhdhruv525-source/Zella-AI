@@ -5,9 +5,9 @@ do $$
 declare
   owner_id constant uuid := gen_random_uuid(); staff_id constant uuid := gen_random_uuid();
   biz uuid; other_biz uuid; target uuid; neighbour uuid; elsewhere uuid;
-  short_call uuid; spam_call uuid; billed_call uuid; await_call uuid; n_call uuid; o_call uuid;
+  short_call uuid; spam_call uuid; billed_call uuid; await_call uuid; n_call uuid; o_call uuid; o_cb uuid;
   before_charges bigint; before_records bigint; before_issues bigint; before_callbacks bigint; before_alerts bigint;
-  n_before jsonb; o_before jsonb; r record;
+  n_before jsonb; o_before jsonb; o_cb_before jsonb; r record;
 begin
   set local session_replication_role = replica;   -- the fixture only; the erasure below runs with every trigger
   insert into public.businesses (name, industry_id, is_active) select 'Call metadata test', id, true from public.industries limit 1 returning id into biz;
@@ -54,10 +54,16 @@ begin
     values (biz, neighbour, 'inbound', 'completed', '+15555550101', now(), 60, 'ext-n', '{"caller_name": "NEIGHBOURSECRET"}') returning id into n_call;
   insert into public.calls (business_id, customer_id, direction, status, from_number, ended_at, duration_seconds, external_call_id, metadata)
     values (other_biz, elsewhere, 'inbound', 'completed', '+15555550102', now(), 60, 'ext-o', '{"caller_name": "OTHERSECRET"}') returning id into o_call;
+  -- another business's callback to the erased customer's number, with no customer key and no call of theirs: the
+  -- erasure never matches by phone number, so it keeps its number and words (tenant review, P3)
+  insert into public.callbacks (business_id, customer_id, reason, status, contact_number, summary, note, auto_call, due_at)
+    values (other_biz, null, 'missed_call', 'scheduled', '+15555550100', 'OTHERBUSINESS summary', 'OTHERBUSINESS note', true, now() + interval '1 hour')
+    returning id into o_cb;
   set local session_replication_role = origin;
 
   select to_jsonb(c) into n_before from public.calls c where id = n_call;
   select to_jsonb(c) into o_before from public.calls c where id = o_call;
+  select to_jsonb(b) into o_cb_before from public.callbacks b where id = o_cb;
   select count(*) into before_charges from public.usage_charges;
   select count(*) into before_records from public.usage_records;
   select count(*) into before_issues from public.usage_processing_issues;
@@ -129,6 +135,9 @@ begin
   if (select to_jsonb(c) from public.calls c where id = n_call) is distinct from n_before
      or (select to_jsonb(c) from public.calls c where id = o_call) is distinct from o_before then
     raise exception 'TEST_FAIL: another customer''s or another business''s call changed';
+  end if;
+  if (select to_jsonb(b) from public.callbacks b where id = o_cb) is distinct from o_cb_before then
+    raise exception 'TEST_FAIL: another business''s callback to the same number, with no customer key, changed: %', (select to_jsonb(b) from public.callbacks b where id = o_cb);
   end if;
 end $$;
 rollback;

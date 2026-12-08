@@ -734,7 +734,8 @@ customer erasure, and every erasure request, fails with a not-null violation and
    It also closes the erased customer's open callbacks, and those made from their calls (`cancelled`,
    `do_not_contact`, as production's do-not-contact trigger does, which doesn't fire for a customer who was already do
    not contact), clears a callback made from their call that has no customer key, and changes
-   `zella_record_call_result` (production's version only) so a late callback result writes nothing.
+   `zella_record_call_result` (production's version only) so a late callback result writes nothing (only for a
+   callback whose marked call belongs to the callback's own business).
 
 Not erased by steps 5 and 6 (follow-ups for the owner):
 
