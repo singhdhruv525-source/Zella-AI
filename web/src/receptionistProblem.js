@@ -31,12 +31,13 @@ export function receptionistProblem(versions, status = null) {
 // stopped the editor before the status it had read could show). `status` is zella_assistant_delivery_status when it
 // loaded (`statusFailed` when it didn't); `versions` the versions list when it loaded (`versionsFailed` when it didn't).
 // A status that loaded decides alone, whatever happened to the list. When it failed, the list is the fallback, and with
-// both failed it is the "couldn't check" line. Nothing is said while a read it still needs is loading.
+// both failed it is the "couldn't check" line. Nothing is said while a read it still needs is loading. useLoad keeps the
+// last data when a reload fails, so a read whose latest refresh failed is stale and never decides (CodeAnt on #291): an
+// old "all fine" would hide a problem that started since, and an old apology would outlive its fix.
 export function editorProblem({ status = null, statusFailed = false, versions = null, versionsFailed = false }) {
-  if (status) return receptionistProblem(null, status);
-  if (!statusFailed) return null;
-  if (versions) return receptionistProblem(versions, null);
-  return versionsFailed ? RECEPTIONIST_UNCHECKED : null;
+  if (!statusFailed) return status ? receptionistProblem(null, status) : null;
+  if (versionsFailed) return RECEPTIONIST_UNCHECKED;
+  return versions ? receptionistProblem(versions, null) : null;
 }
 
 // A database time to microseconds since 1970 (NaN when unreadable). The database sends microseconds and Date.parse keeps

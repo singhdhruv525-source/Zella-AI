@@ -280,7 +280,8 @@ export function ReceptionistEditor({ workspace, agent, onNotice, stacked }) {
     if (statusError || !status) throw statusError ?? new Error("no delivery status");
     return status;
   }, [agent?.id, canManage, workspace.id]);
-  // useLoad keeps the last data through a reload, so the notice doesn't blink while both are read again
+  // useLoad keeps the last data through a reload, so the notice doesn't blink while both are read again; when a reload
+  // fails that data is stale, and editorProblem never lets it decide (CodeAnt on #291)
   const apology = editorProblem({
     status: delivery.data, statusFailed: Boolean(delivery.error), versions: data?.versions ?? null, versionsFailed: Boolean(error),
   });

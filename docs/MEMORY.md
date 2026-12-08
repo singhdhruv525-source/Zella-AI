@@ -587,15 +587,28 @@ most often needed:
   compares the problem's and the last served call's times to the microsecond (the database's precision), so a call
   served within the same millisecond after the problem clears the apology. The rollback runs its archived definition
   only when it is production's version exactly, and refuses a missing function or archive row (8 Dec 2026, CodeAnt).
-  The file also refuses any privilege on `agent_config_versions` besides the expected SELECT for `authenticated`: one
-  write grant on the table or on a single column, or any grant to `anon` or PUBLIC, stops it (its earlier
-  `has_table_privilege` check didn't see column grants; 8 Dec 2026, CodeAnt nitpick). The rollback, with nothing
-  archived and production's function, now does nothing only when the table's grants are exactly the table wide SELECT
-  with no column grant; a SELECT on `sync_error` alone used to pass for it and left the other columns unreadable, and is
-  now `ROLLBACK_DRIFT`. The Receptionist page reads the status on its own, so the apology still shows when the versions
-  list fails to load (it used to stop the page before the status could show); the wording is unchanged. The test checks
-  every column from the catalog (members read all but `sync_error`, anon none) and fails the run when it can't drop a
-  database it made (8 Dec 2026, CodeAnt).
+  The file also refuses any privilege on `agent_config_versions`, on the table or on any one column, for any role
+  other than the table's owner and `service_role`, besides the expected SELECT for `authenticated` granted by the
+  owner: one write grant, a grant to `anon`, PUBLIC or any other role, or `authenticated`'s SELECT from another grantor
+  (which the owner's revoke would leave, `sync_error` with it) stops it. `service_role`'s grants are never checked or
+  narrowed. After its grants it checks that `authenticated` reads every column but `sync_error` (8 Dec 2026, CodeAnt
+  nitpicks; the guard first looked only at `authenticated`, `anon` and PUBLIC, and before that used
+  `has_table_privilege`, which doesn't see column grants). The rollback requires each state's grants exactly, every
+  grantee, privilege, grantor and grant option on the table and every column besides the owner's and `service_role`'s:
+  with nothing archived and production's function it does nothing only when they are exactly the owner's table wide
+  SELECT for `authenticated`, and with the archive only when they are exactly the file's column grants; anything else
+  (a SELECT on `sync_error` alone, or the table wide SELECT with an UPDATE beside it, both used to pass) is
+  `ROLLBACK_DRIFT`, nothing changed (8 Dec 2026, CodeAnt nitpick). The Receptionist page reads the status on its own,
+  so the apology still shows when the versions list fails to load (it used to stop the page before the status could
+  show), and a read whose latest refresh failed never decides: the page used to keep showing the last status it read
+  after a refresh failed, so an old "all fine" could hide a problem that started since; now it shows "Couldn't check
+  whether calls can use your receptionist. Try again." (or the apology, when a freshly read versions list shows the
+  published version failed). The wording is unchanged. The test checks every column from the catalog (members read
+  all but `sync_error`, anon none) and fails the run when it can't drop a database it made. It claims its database and
+  template names for the whole run (a copy of #740's `tests/lib/name_claim.sh`, until #740 merges), holds
+  `build_live.sh`'s own locks on both for the whole run, refuses a template passed in whose build fingerprint is stale
+  rather than let it be rebuilt, and drops only by recorded OID (`receptionist_problem_privacy_claim.sh`; 8 Dec 2026,
+  CodeAnt).
 - **D-135, erasure clears the lost reason (owner, 5 Dec 2026):** erasing a customer (`PRV-5`) also clears
   `customers.lost_reason`, the free text staff write when a lead is marked lost (`zella_set_lead_stage`). Built in
   `sql/zella_erase_customer_lost_reason.sql`, stacked on PR #680, not applied. The same file makes `zella_set_lead_stage`

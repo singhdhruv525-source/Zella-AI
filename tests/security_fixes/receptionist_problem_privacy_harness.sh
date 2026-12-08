@@ -13,15 +13,22 @@ ZSFX=${ZSFX:-$$_$RANDOM}; [[ "$ZSFX" =~ ^[a-z0-9_]+$ ]] || { echo "REFUSED: ZSFX
 for n in "$DB" "$TPL"; do zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$n" || exit 1; done
 PQ=(psql -X -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1 -d postgres)
 dboid() { "${PQ[@]}" -c "select oid from pg_database where datname = '$1'"; }
+# by psql's exit status: a lookup that failed answers nothing, which never reads as "gone" or "there"
+gone() { local o; o=$(dboid "$1") && [ -z "$o" ]; }
+there() { local o; o=$(dboid "$1") && [ -n "$o" ]; }
 passes=0; fails=0; ok() { echo "PASS $*"; passes=$((passes + 1)); }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }
-for n in "$DB" "$TPL"; do [ -z "$(dboid "$n")" ] || { echo "REFUSED: $n already exists"; exit 1; }; done
+for n in "$DB" "$TPL"; do gone "$n" || { echo "REFUSED: $n already exists, or could not be checked"; exit 1; }; done
 WRAP=$(mktemp -d)
-cleanup() { local n; rm -rf "$WRAP"
+# the names are this run's own (absent at the start); anything left, or that can't be checked, fails the harness
+cleanup() { local n o rc=0; rm -rf "$WRAP"
   for n in "$DB" "$TPL"; do
-    [ -n "$(dboid "$n")" ] || continue
-    "${PQ[@]}" -c "alter database \"$n\" is_template false" -c "drop database \"$n\" with (force)" > /dev/null || echo "cleanup: could not drop $n" >&2
-  done; }
-trap cleanup EXIT
+    o=$(dboid "$n") || { echo "FAIL cleanup: could not check $n"; rc=1; continue; }
+    [ -n "$o" ] || continue
+    "${PQ[@]}" -c "alter database \"$n\" is_template false" -c "drop database \"$n\" with (force)" > /dev/null \
+      || { echo "FAIL cleanup: could not drop $n"; rc=1; continue; }
+    gone "$n" || { echo "FAIL cleanup: $n is still there, or could not be checked"; rc=1; }
+  done; return $rc; }
+trap 'cleanup || exit 1' EXIT
 REAL_PSQL=$(command -v psql)
 cat > "$WRAP/psql" <<WRAPEOF
 #!/usr/bin/env bash
@@ -34,7 +41,7 @@ out=$(ZTEST_DB=$DB ZPG_TEMPLATE=$TPL PATH="$WRAP:$PATH" timeout 1200 bash "$SUIT
 [ $rc != 0 ] && [[ "$out" == *"FAIL cleanup: could not drop $DB"* ]] \
   && ok "a database the run made but could not drop: the run fails (rc $rc)" || bad "a failed drop (rc $rc): $(echo "$out" | grep -E 'cleanup|passed,|ALL PASSED' | head -3)"
 [[ "$out" != *"ALL PASSED"* ]] && ok "and never says ALL PASSED" || bad "it said ALL PASSED with $DB left behind"
-[ -n "$(dboid "$DB")" ] && [ -z "$(dboid "$TPL")" ] && ok "only the database whose drop failed is left (this harness drops it); the template was dropped" \
+there "$DB" && gone "$TPL" && ok "only the database whose drop failed is left (this harness drops it); the template was dropped" \
   || bad "left: $DB '$(dboid "$DB")', $TPL '$(dboid "$TPL")'"
 
 # the drop works, but the check after it fails (the lookup errors and answers nothing): the run must fail, never read the
@@ -54,6 +61,6 @@ out=$(ZTEST_DB=$DB ZPG_TEMPLATE=$TPL PATH="$WRAP:$PATH" timeout 1200 bash "$SUIT
 [ $rc != 0 ] && [[ "$out" == *"FAIL cleanup: could not check that $DB was dropped"* ]] && [[ "$out" != *"ALL PASSED"* ]] && [ -e "$ZH_DROPPED" ] \
   && ok "a drop whose check afterwards fails: the run fails (rc $rc), never reads the empty answer as dropped" \
   || bad "a failed check after the drop (rc $rc): $(echo "$out" | grep -E 'cleanup|passed,|ALL PASSED' | head -3)"
-[ -z "$(dboid "$DB")$(dboid "$TPL")" ] && ok "and the drop itself did happen: nothing is left" || bad "left after the second case: '$(dboid "$DB")' '$(dboid "$TPL")'"
+gone "$DB" && gone "$TPL" && ok "and the drop itself did happen: nothing is left" || bad "left after the second case: '$(dboid "$DB")' '$(dboid "$TPL")'"
 
 echo "$passes passed, $fails failed"; [ "$fails" = 0 ]

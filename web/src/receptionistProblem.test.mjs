@@ -122,3 +122,24 @@ test("nothing is said while a read it still needs is loading", () => {
   assert.equal(editorProblem({ versions: [{ id: "2", status: "published", sync_status: "failed" }] }), null);
   assert.equal(editorProblem({ statusFailed: true }), null);
 });
+
+// CodeAnt on #291: useLoad keeps the last data when a reload fails, so a status (or list) from an earlier success stays
+// beside the failure. A read whose latest refresh failed is stale and never decides: an old "all fine" must not hide a
+// problem that started since, and an old apology must not outlive its fix.
+test("a status refresh that failed after an earlier success: the stale status never decides", () => {
+  const okEarlier = { version: { sync_status: "live" }, last_problem: null, last_served_at: "2026-12-05T10:00:00Z" };
+  const failedEarlier = { version: { sync_status: "failed" }, last_problem: null, last_served_at: null };
+  const liveList = [{ id: "1", status: "published", sync_status: "live" }];
+  assert.equal(editorProblem({ status: okEarlier, statusFailed: true, versions: liveList }), RECEPTIONIST_UNCHECKED);
+  assert.equal(editorProblem({ status: failedEarlier, statusFailed: true, versions: liveList }), RECEPTIONIST_UNCHECKED);
+  assert.equal(editorProblem({ status: okEarlier, statusFailed: true, versionsFailed: true }), RECEPTIONIST_UNCHECKED);
+  // a fresh list that shows the published version failed is still the fallback
+  const failedList = [{ id: "2", status: "published", sync_status: "failed" }];
+  assert.equal(editorProblem({ status: okEarlier, statusFailed: true, versions: failedList }), RECEPTIONIST_PROBLEM);
+});
+test("both refreshes failed after earlier successes: neither stale read decides", () => {
+  const failedList = [{ id: "2", status: "published", sync_status: "failed" }];
+  const okEarlier = { version: { sync_status: "live" }, last_problem: null, last_served_at: "2026-12-05T10:00:00Z" };
+  assert.equal(editorProblem({ status: okEarlier, statusFailed: true, versions: failedList, versionsFailed: true }), RECEPTIONIST_UNCHECKED);
+  assert.equal(editorProblem({ statusFailed: true, versions: failedList, versionsFailed: true }), RECEPTIONIST_UNCHECKED);
+});
