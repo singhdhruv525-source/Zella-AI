@@ -248,6 +248,9 @@ skipped because `email_live` is off; nothing was sent). The owner saved `zella_r
 `zella_n8n_secret` in Vault and the `zella_dispatch` job (nothing wakes the n8n senders yet), inbound replies (receiving
 domain, a full access key on "Fetch email", the `email.received` webhook and `zella_resend_inbound_signing_secret`), and
 an end to end test with a test business before `email_live` goes on (owner: the demo businesses are not used for this).
+Also before `email_live` goes on (D-263, 8 Dec 2026): production's `zella_prepare_email` prepares customer email from
+`email_from_address` (Zella Voice's sender), so it must be changed to follow D-263 ("Don't send until connected": a
+customer email only from the business's verified domain or connected mailbox, never from a Zella Voice address) first.
 
 **Google, Microsoft and Telnyx (26 and 27 Nov 2026, owner's approval; nothing switched on, nothing tested yet):**
 Google: a Google Cloud project with one OAuth client (redirect URIs for `calendar-connect` and `business-email`; scopes

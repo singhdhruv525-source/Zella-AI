@@ -85,7 +85,9 @@ exact-text fix), #725 (`zella_callback_customer`; backfill skipped, D-257), the 
    this maps onto the existing grace-days setting is to be confirmed in the build plan. Sender identity: "when any business receive any text or email that should be from zella voice but when customer receive any email or text messages that should be from that businesses email and phone number". So
    messages to a business come from Zella Voice, and messages to its customers come from the business's own number and
    email. Status (code check): messages to businesses already come from Zella Voice; customer texts from the business's own number and customer email from the business's own domain or mailbox are built but not applied; production still uses one shared number for customer texts, and nothing is sent today because texting is off. Email to customers before the business connects its own: "Don't send until
-   connected", no fallback from a Zella Voice address. Texts to customers with no approved number: skipped, and the
+   connected", no fallback from a Zella Voice address; production's own `zella_prepare_email` already prepares customer
+   email from Zella Voice's sender (`email_from_address`), so it must be changed to follow D-263 before `email_live` is
+   switched on. Texts to customers with no approved number: skipped, and the
    owner gets one clear notice, not one per text. Manual grace needs the business's request and the admin's reason, and
    both owners are alerted when a non-owner gave it. Changing Zella Voice's own sender number or email needs both
    owners. Not decided: whether the admin team page moves into Settings (the owner skipped it).
