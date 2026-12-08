@@ -1,57 +1,62 @@
 #!/usr/bin/env bash
-# blive (tests/merge_keeps_opt_out/run.sh and tests/consent_tie_opt_out/run.sh) with two runs given the same, initially
-# absent ZTEST_DB (CodeAnt on #728, thread 4835255493): the first run takes the name before it builds, so the second,
-# starting while the first is still building, is refused before it builds anything, and the first run's copy is never
-# dropped and rebuilt under it. And when a build fails after another run took the name in build_live.sh's drop and
-# create gap, the database there is never recorded, so this run never drops it. No database is touched: a stub stands
-# in for psql and tests/lib/build_live.sh. Usage: this script (checks both suites).
-set -u
+# Two runs given the same ZTEST_DB (tests/merge_keeps_opt_out/run.sh and tests/consent_tie_opt_out/run.sh; CodeAnt on
+# #728, thread 4835255493, and the CodeAnt-prep review): each suite claims its database, its template and every name it
+# derives from ZTEST_DB with a session advisory lock for the whole run (the inline name claim, #740's
+# tests/lib/name_claim.sh), before it builds anything. While another session holds the claim on ZTEST_DB, on one of
+# the derived names or on the template, the suite is refused at once and makes nothing; a derived name or ZTEST_DB that
+# already exists is refused too and left as it is (the same OID). It used to take each name with create database,
+# one name at a time, with no claim held for the run.
+# Isolated server only (QA-1). Every name is unique to this run; the suites build nothing here (each case is refused
+# before its first build); this script drops only the marker databases it made, by their OIDs.
+set -uo pipefail
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
+export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}
+. "$REPO/tests/lib/isolated_guard.sh"
+PQ=(psql -X -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1 -d postgres)
 pass=0; fail=0; ok() { echo "PASS $*"; pass=$((pass + 1)); }; bad() { echo "FAIL $*"; fail=$((fail + 1)); }
-T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
-mkdir -p "$T/repo/tests/lib"
-# the harness: one run of the suite's own blive (its text, taken from the suite) on the name zx, with psql stubbed over
-# files in $T (oid: the database's OID while it exists; next: the next OID to give). Prints rc/recorded/builds to $T/out.<run>
-cat > "$T/h.sh" <<'EOF'
-set -u; T=$1; SUITE=$2; RUN=$3
-fake() { case "$*" in
-    *"select oid"*) cat "$T/oid" 2>/dev/null; return 0;;
-    *"create database"*) [ -e "$T/oid" ] && return 1; n=$(cat "$T/next"); echo $((n + 1)) > "$T/next"; echo "$n" > "$T/oid";;
-    *"drop database"*) rm -f "$T/oid";; esac; }
-zella_require_isolated() { return 0; }
-zella_messaging_safety_base() { return 0; }
-P=(fake); REPO="$T/repo"; ZPG_HOST=stub; ZPG_PORT=0
-declare -A MADE=()
-eval "$(sed -n '/^blive()/,/^}/p' "$SUITE")"
-dboid() { fake "select oid from pg_database where datname = '$1'"; }
-trap 'echo "$rc/${MADE[zx]:-none}/$(grep -c "^$RUN$" "$T/builds" 2>/dev/null)" > "$T/out.$RUN"' EXIT
-rc=x; blive zx production > /dev/null 2>&1; rc=$?
-EOF
-# the build_live.sh stub: records which run built; as build_live.sh does, drops the target and creates it again.
-#   race: the first build starts the second run (same name) while it is building, then finishes its own build
-#   slip: another run takes the name in the drop and create gap; this build's create then fails
-cat > "$T/repo/tests/lib/build_live.sh" <<'EOF'
-#!/usr/bin/env bash
-T=$ZB_T; echo "$ZB_RUN" >> "$T/builds"
-if [ "$ZB_MODE" = race ] && [ ! -e "$T/nested" ]; then touch "$T/nested"; ZB_RUN=B bash "$T/h.sh" "$T" "$ZB_SUITE" B; fi
-rm -f "$T/oid"
-if [ "$ZB_MODE" = slip ]; then echo 9999 > "$T/oid"; exit 1; fi
-n=$(cat "$T/next"); echo $((n + 1)) > "$T/next"; echo "$n" > "$T/oid"
-EOF
-chmod +x "$T/repo/tests/lib/build_live.sh"
-run() { # mode suite: run A on a fresh state; prints A's and (race) B's results
-  rm -f "$T"/oid "$T"/builds "$T"/nested "$T"/out.*; echo 100 > "$T/next"
-  ZB_T=$T ZB_MODE=$1 ZB_SUITE=$2 ZB_RUN=A bash "$T/h.sh" "$T" "$2" A
-  echo "A=$(cat "$T/out.A" 2>/dev/null) B=$(cat "$T/out.B" 2>/dev/null) db=$(cat "$T/oid" 2>/dev/null)"; }
+R=$(printf '%s' "$$:$RANDOM:$(date +%s%N)" | md5sum | cut -c1-8); N=zbl_$R; TPL=zbl_t_$R
+zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$N" || exit 1
+dboid() { "${PQ[@]}" -c "select oid from pg_database where datname = '$1'"; }   # fails when the lookup failed
+# every name a case could make: none may exist before this script starts
+ALL=("$N" "$TPL"); for sfx in _snd _mcm _cw _ec _er _cc _lt _cm _fl _prod _ord _lk; do ALL+=("$N$sfx"); done
+for n in "${ALL[@]}"; do o=$(dboid "$n") || { echo "REFUSED: could not check $n"; exit 1; }; [ -z "$o" ] || { echo "REFUSED: $n already exists"; exit 1; }; done
+declare -A MARK=()
+cleanup() { local n o rc=$?
+  kill "${HOLD_PID:-}" 2> /dev/null
+  for n in "${!MARK[@]}"; do
+    o=$(dboid "$n") || { echo "FAIL cleanup: $n could not be checked"; rc=1; continue; }
+    [ -z "$o" ] && continue
+    dropmark "$n" || { echo "FAIL cleanup: $n (OID $o, made ${MARK[$n]}) was not dropped; drop it by this exact name if it is this run's"; rc=1; }
+  done
+  exit $rc; }
+trap cleanup EXIT
+mark() { "${PQ[@]}" -c "create database \"$1\"" > /dev/null && MARK[$1]=$(dboid "$1"); }
+dropmark() { local o; o=$(dboid "$1") && [ -n "$o" ] && [ "$o" = "${MARK[$1]:-}" ] || return 1   # only the very marker made
+  "${PQ[@]}" -c "drop database \"$1\" with (force)" > /dev/null 2>&1 && o=$(dboid "$1") && [ -z "$o" ] && unset "MARK[$1]"; }
+nothing_made() { local n; for n in "${ALL[@]}"; do [ -n "${MARK[$n]:-}" ] && continue; [ -z "$(dboid "$n")" ] || return 1; done; }
+# another run's claim: a session of its own that holds the advisory lock on the given name
+coproc HOLD { exec "${PQ[@]}"; }
+hold() { local got=""; echo "select pg_advisory_unlock_all(); select pg_try_advisory_lock(hashtextextended('zella_test_db:' || '$1', 0));" >&"${HOLD[1]}"
+  read -r -t 10 got <&"${HOLD[0]}"; read -r -t 10 got <&"${HOLD[0]}"; [ "$got" = t ]; }
+release() { local got=""; echo "select pg_advisory_unlock_all(); select 'x';" >&"${HOLD[1]}"; read -r -t 10 got <&"${HOLD[0]}"; read -r -t 10 got <&"${HOLD[0]}"; }
+run() { out=$(ZTEST_DB=$N ZPG_TEMPLATE=$TPL timeout 300 bash "$REPO/$1" 2>&1); rc=$?; }
+
 for s in tests/merge_keeps_opt_out/run.sh tests/consent_tie_opt_out/run.sh; do
-  # A takes the name (OID 100), build_live remakes it (101); B, started meanwhile, is refused and stops before it builds
-  # (x: its run ends inside blive, as a REFUSED run does)
-  out=$(run race "$REPO/$s")
-  [ "$out" = "A=0/101/1 B=x/none/0 db=101" ] && ok "$s: two runs with the same absent name: the second is refused before it builds anything; the first keeps its copy" \
-    || bad "$s: same absent name: [$out] (want A=0/101/1 B=x/none/0 db=101: A built once and recorded its copy, B stopped by the refusal (x), never built)"
-  # the build fails after another run took the name in the gap (OID 9999): never recorded, so never dropped by this run
-  out=$(run slip "$REPO/$s")
-  [ "$out" = "A=1/none/1 B= db=9999" ] && ok "$s: a build that fails after another run took the name: the database there is not recorded (never dropped by this run)" \
-    || bad "$s: failed build: [$out] (want A=1/none/1 B= db=9999)"
+  for n in "$N" "${N}_cw" "$TPL"; do
+    hold "$n" || { bad "could not hold the claim on $n"; continue; }
+    run "$s"
+    [ $rc != 0 ] && [[ "$out" == *"REFUSED: another run is using the name $n"* ]] && ! grep -q '^PASS' <<< "$out" && nothing_made \
+      && ok "$s: with another run's claim on $n, it is refused before it builds anything, and makes nothing" \
+      || bad "$s: claim held on $n: rc $rc, made nothing: $(nothing_made && echo yes || echo no): $(grep -m2 -E 'REFUSED|PASS|FAIL' <<< "$out")"
+    release
+  done
+  for n in "${N}_cw" "$N"; do
+    mark "$n" || { bad "could not make the marker $n"; continue; }
+    run "$s"
+    [ $rc != 0 ] && [[ "$out" == *"database $n already exists"* ]] && ! grep -q '^PASS' <<< "$out" && [ "$(dboid "$n")" = "${MARK[$n]}" ] && nothing_made \
+      && ok "$s: $n already there: refused before it builds anything; that database kept (same OID)" \
+      || bad "$s: existing $n: rc $rc, OID $(dboid "$n") (made ${MARK[$n]}): $(grep -m2 -E 'REFUSED|PASS|FAIL' <<< "$out")"
+    dropmark "$n" || bad "could not drop the marker $n"
+  done
 done
 echo "$pass passed, $fail failed"; [ "$fail" = 0 ]

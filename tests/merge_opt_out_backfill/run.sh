@@ -50,17 +50,24 @@ dropmade() { local o rec=${MADE[$1]:-}; [[ "$rec" =~ ^[0-9]+$ ]] || { unset "MAD
   "${P[@]}" -d postgres -c "drop database if exists \"$1\" with (force)" > /dev/null 2>&1 && [ -z "$(dboid "$1")" ] \
     || { echo "FAIL cleanup: $1 could not be dropped; drop it by this exact name"; return 1; }
   unset "MADE[$1]"; }
-trap 'rc=$?; for d in "${!MADE[@]}"; do dropmade "$d" || rc=1; done; exit $rc' EXIT
+trap 'rc=$?; for d in "${!MADE[@]}"; do dropmade "$d" || rc=1; done; rm -f "${FPFAIL:-}"; exit $rc' EXIT
 [ -z "$(dboid "$DB")" ] && "${P[@]}" -d postgres -c "create database \"$DB\"" > /dev/null 2>&1 \
   || { echo "REFUSED: $DB already exists (or could not be made); this suite uses only databases it creates: set ZTEST_DB to a new name" >&2; exit 1; }
 MADE[$DB]=$(dboid "$DB")
-finish() { echo "$passes passed, $fails failed"; [ "$fails" = 0 ]; exit; }
+FPFAIL=$(mktemp)
+finish() { [ -s "$FPFAIL" ] && bad "the structure fingerprint could not be read ($(sort -u "$FPFAIL" | head -3 | tr '\n' ' ')); every check comparing fingerprints is void"
+  rm -f "$FPFAIL"; echo "$passes passed, $fails failed"; [ "$fails" = 0 ]; exit; }
 "$REPO/tests/lib/build_live.sh" "$DB" > /dev/null; rc=$?; o=$(dboid "$DB")
 if [ $rc = 0 ] && [[ "$o" =~ ^[0-9]+$ ]]; then MADE[$DB]=$o; else unset "MADE[$DB]"; echo "FAIL build (left as it is: drop $DB by this exact name if it is this run's)"; finish; fi
 err() { "${P[@]}" -d "$DB" "${@:2}" -f "$1" 2>&1 | sed -nE 's/^.*ERROR: +([A-Z_]+):.*/\1/p; t; s/^.*ERROR: +canceling statement due to lock timeout.*/LOCK_TIMEOUT/p; t; s/^.*ERROR: .*/ERROR/p' | head -1; }
 q() { "${P[@]}" -d "$DB" -c "set client_min_messages = warning" -c "$1" 2>&1 | tail -1; }
 t() { local got; got=$(q "$2"); [ "$got" = "$3" ] && ok "$1" || bad "$1: got [$got] want [$3]"; }
-fp() { "${P[@]}" -d "$DB" -f "$REPO/sql/live/fingerprint.sql" | md5sum; }
+# a fingerprint that can't be read fails the run (#292's run.sh; CodeAnt-prep review on #728): piped straight into
+# md5sum, two failed reads hashed alike and an "unchanged" check passed vacuously. The failure is recorded, finish fails
+# the run, and the value given back is unique, so it matches nothing
+fp() { local out; if out=$("${P[@]}" -d "$DB" -f "$REPO/sql/live/fingerprint.sql" 2> /dev/null) && [ -n "$out" ]; then
+    printf '%s\n' "$out" | md5sum | cut -c1-32
+  else echo "$DB" >> "$FPFAIL"; echo "FP_FAILED_${RANDOM}_${RANDOM}_$(date +%s%N)"; fi; }
 # every consent row, every column but its generated id (a carried row made again gets a new one)
 ROWS="select count(*) || ':' || md5(coalesce(string_agg((to_jsonb(c) - 'id')::text, ',' order by (to_jsonb(c) - 'id')::text), '')) from public.contact_consents c"
 X="b7280000-0000-0000-0000-0000000000"
