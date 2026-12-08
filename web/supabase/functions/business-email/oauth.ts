@@ -2,7 +2,7 @@
 // (sql/zella_oauth_states.sql): a signed, five minute state that names the business, the provider and the person, with
 // a random value whose hash the database keeps and uses up once. Pure, unit tested in oauth_test.ts. Nothing here logs
 // or returns a token.
-import { accountEmail, newNonce, nonceHash, problem } from "../calendar-connect/logic.ts";
+import { accountEmail, b64url, fromB64url, hmac, newNonce, nonceHash, problem, same } from "../calendar-connect/logic.ts";
 export { accountEmail, newNonce, nonceHash, problem };
 
 export type Mailbox = "gmail" | "outlook";
@@ -29,13 +29,6 @@ export const MAIL = {
 } as const;
 
 const enc = new TextEncoder();
-const b64url = (b: Uint8Array) => btoa(String.fromCharCode(...b)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
-const fromB64url = (s: string) => Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/").padEnd(Math.ceil(s.length / 4) * 4, "=")), (c) => c.charCodeAt(0));
-async function hmac(secret: string, data: string) {
-  const key = await crypto.subtle.importKey("raw", enc.encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
-  return b64url(new Uint8Array(await crypto.subtle.sign("HMAC", key, enc.encode(data))));
-}
-function same(a: string, b: string) { if (a.length !== b.length) return false; let d = 0; for (let i = 0; i < a.length; i++) d |= a.charCodeAt(i) ^ b.charCodeAt(i); return d === 0; }
 
 // k: "mail" marks a mailbox sign in, and p is signed as the state provider ("gmail" or "outlook_mail"), which the
 // calendar's own check refuses: a mailbox state can never finish a calendar sign in, nor the other way round. Verified,

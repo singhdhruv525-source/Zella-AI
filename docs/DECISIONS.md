@@ -1,0 +1,1442 @@
+# Zella Voice: owner decisions log
+
+The single source for every owner decision (D-1 onward). Each decision is recorded twice: in the pull request that
+builds it (`docs/ARCHITECTURE.md` decisions table and §23, `docs/MEMORY.md`, `docs/PRODUCT.md` where behavior
+changes), and as a row here. A decision whose pull request is closed unmerged is not lost: it stays in this log.
+
+Last checked: 7 Dec 2026 for D-235 to D-255 and D-258, 6 Dec 2026 for D-219 to D-234, and 5 Dec 2026 for the rest, against main, every remote branch and the owner's own messages. Main writes one-digit
+numbers as D-01 to D-09; they are the same decisions as D-1 to D-9 here.
+
+**How to add one:** take the next free number (check this file and every open branch first), add a row and a
+paragraph here, and record it in the pull request that builds it. Only the owner decides; agents record what the
+main session relays (`DEC-3`, `AGT-6`). Rule changes the owner has not approved go under
+[Proposed rulebook updates](#proposed-rulebook-updates-owner-must-approve), never into `ZELLA_VOICE_RULES.md`.
+
+**Status words:** Decided; Decided on a branch (open on main); Open (asked, not answered); Superseded; Not used;
+Not found (no record anywhere).
+
+## All decisions
+
+| D | Date | Status | Decision | Where it is recorded or built |
+|---|---|---|---|---|
+| [D-1](#d-1) | 9 Nov 2026 | Decided | Lead calls are made by the AI | main (merged), ARCHITECTURE §13.3 |
+| [D-2](#d-2) | 9 Nov 2026 | Decided | Lead call timing and attempts | main (merged), ARCHITECTURE §13.3 to §13.7 |
+| [D-3](#d-3) | 9 Nov 2026 | Decided | Contact hours | main (merged), ARCHITECTURE §9.3, §23.1e |
+| [D-4](#d-4) | 9 Nov 2026 | Open | Consent evidence for AI calls and texts to leads | open question (ARCHITECTURE §23.2) |
+| [D-5](#d-5) | 9 Nov 2026 | Open | Public website and sales pipeline | open question (ARCHITECTURE §23.2) |
+| [D-6](#d-6) | 9 Nov 2026 | Superseded | Who creates businesses | main (merged), ARCHITECTURE §10.3 |
+| [D-7](#d-7) | 9 Nov 2026 | Decided | Phone numbers at registration | main (merged), ARCHITECTURE §10.10 |
+| [D-8](#d-8) | 9 Nov 2026 | Open | Calendar providers at launch | open question (ARCHITECTURE §23.2) |
+| [D-9](#d-9) | 9 Nov 2026 | Superseded | No plans or prices yet | main (merged), ARCHITECTURE §17 |
+| [D-10](#d-10) | 9 Nov 2026 | Decided | Voicemail on lead calls | main (merged), ARCHITECTURE §13.7 |
+| [D-11](#d-11) | 9 Nov 2026 | Decided | Callback after a provider-failed inbound call | main (merged), ARCHITECTURE §12 |
+| [D-12](#d-12) | 9 Nov 2026 | Decided | Missed-call text and callbacks | main (merged), ARCHITECTURE §12 |
+| [D-13](#d-13) | 9 Nov 2026 | Decided | Retention periods (with D-27) | main (merged), ARCHITECTURE §20, §23.1c |
+| [D-14](#d-14) | 9 Nov 2026 | Decided | United States only at launch | main (merged), ARCHITECTURE header, §20 |
+| [D-15](#d-15) | 9 Nov 2026 | Decided | Check-in | main (merged), ARCHITECTURE §15.2 |
+| [D-16](#d-16) | 9 Nov 2026 | Open | Review requests: service or marketing | open question (ARCHITECTURE §23.2) |
+| [D-17](#d-17) | 9 Nov 2026 | Open | What counts as "contacted" | open question (ARCHITECTURE §23.2) |
+| [D-18](#d-18) | 18 Nov 2026 | Decided | Caller verification for booking changes by phone | main (merged), ARCHITECTURE §23.1b, REQ-ID-01 |
+| [D-19](#d-19) | 26 Nov 2026 | Decided | Gmail and Outlook mailbox integration | main (merged), ARCHITECTURE §14 (email sending) |
+| [D-20](#d-20) | 9 Nov 2026 | Decided | Lower-risk industries first | main (merged), ARCHITECTURE §22 |
+| [D-21](#d-21) | 9 Nov 2026 | Decided | Brand: always "Zella Voice" | main (merged), all documents |
+| [D-22](#d-22) | 9 Nov 2026 | Open | Engineering threshold: when a queue is stuck | open question (ARCHITECTURE §23.2, with D-26 and D-28) |
+| [D-23](#d-23) | 9 Nov 2026 | Decided | Contact frequency | main (merged), ARCHITECTURE §9.3 |
+| [D-24](#d-24) | 9 Nov 2026 | Open | Minimum knowledge before activation | open question (ARCHITECTURE §23.2) |
+| [D-25](#d-25) | 9 Nov 2026 | Decided | No pause | main (merged), ARCHITECTURE §17.8, REQ-LC-20 |
+| [D-26](#d-26) | 9 Nov 2026 | Open | Engineering threshold: call reconciliation delay | open question (ARCHITECTURE §23.2) |
+| [D-27](#d-27) | 9 Nov 2026 | Decided | Call recording off until legal review | main (merged), ARCHITECTURE REQ-VOX-09, §23.1c |
+| [D-28](#d-28) | 9 Nov 2026 | Open | Engineering threshold: calendar freshness | open question (ARCHITECTURE §23.2) |
+| [D-29](#d-29) | 9 Nov 2026 | Open | Waitlist ranking and offers | open question (ARCHITECTURE §23.2) |
+| [D-30](#d-30) | 9 Nov 2026 | Open | Expiry of abandoned Create Business drafts | open question (ARCHITECTURE §23.2) |
+| [D-31](#d-31) | 9 Nov 2026 | Open | Monitoring and pager provider | open question (ARCHITECTURE §23.2) |
+| [D-32](#d-32) | 9 Nov 2026 | Open | AI replies per conversation per hour | open question (ARCHITECTURE §23.2) |
+| [D-33](#d-33) | 9 Nov 2026 | Open | Default AI budget per business | open question (ARCHITECTURE §23.2) |
+| [D-34](#d-34) | 13 Nov 2026 | Decided | Payment provider: Stripe | main (merged), ARCHITECTURE §17, §19, §39 |
+| [D-35](#d-35) | 9 Nov 2026 | Open | Overriding a resource conflict | open question (ARCHITECTURE §23.2) |
+| [D-36](#d-36) | 9 Nov 2026 | Open | Late arrival before a no-show prompt | open question (ARCHITECTURE §23.2) |
+| [D-37](#d-37) | n/a | Not found | No record on any branch | none |
+| [D-38](#d-38) | 9 Nov 2026 | Open (partly decided) | Platform contact ceiling values | open question (ARCHITECTURE §23.2) |
+| [D-39](#d-39) | 9 Nov 2026 | Open | WhatsApp, Instagram and Messenger | open question (ARCHITECTURE §23.2) |
+| [D-40](#d-40) | 9 Nov 2026 | Open | Push notification service | open question (ARCHITECTURE §23.2) |
+| [D-41](#d-41) | 12 Nov 2026 | Decided (revised 4 Dec 2026) | Commercial policy and plans | main (merged), ARCHITECTURE §17 |
+| [D-42](#d-42) | 13 Nov 2026 | Decided (revised 2 Dec 2026) | Monthly refresh and pack rollover | main (merged), ARCHITECTURE §17.5 |
+| [D-43](#d-43) | 13 Nov 2026 | Decided | Texts and emails at 100% | main (merged), ARCHITECTURE §17.6 |
+| [D-44](#d-44) | 13 Nov 2026 | Decided | Minutes at 100% (overage) | main (merged), ARCHITECTURE §17.8 |
+| [D-45](#d-45) | 4 Dec 2026 | Decided | Fair-use review | main (merged), ARCHITECTURE REQ-BIL-25 |
+| [D-46](#d-46) | 9 Nov 2026 | Partly decided | Yearly plans | open question (ARCHITECTURE §23.2) |
+| [D-47](#d-47) | 4 Dec 2026 | Decided | Price hold | main (merged), ARCHITECTURE REQ-BIL-35 |
+| [D-48](#d-48) | 9 Nov 2026 | Open | Trial limits | open question (ARCHITECTURE §23.2) |
+| [D-49](#d-49) | 9 Nov 2026 | Open | HIPAA add-on | open question (ARCHITECTURE §23.2) |
+| [D-50](#d-50) | 13 Nov 2026 | Open | Sales tax | open question (ARCHITECTURE §23.2) |
+| [D-51](#d-51) | 13 Nov 2026 | Open | Stripe account verification | open question (ARCHITECTURE §23.2) |
+| [D-52](#d-52) | 27 Nov 2026 | Decided | Calls whose number and phone ID name two businesses | main (merged), ARCHITECTURE REQ-VOX-ISO-06 |
+| [D-53](#d-53) | 28 Nov 2026 | Decided | Workflow failure emails | main (merged), ARCHITECTURE §23.2 |
+| [D-54](#d-54) | 13 Nov 2026 | Decided | Variable charges in USD | main (merged), PAYMENTS_ARCHITECTURE §6.4, §6.9 |
+| [D-55](#d-55) | n/a | Not found | No record on any branch | none |
+| [D-56](#d-56) | 25 Nov 2026 | Decided (later work) | Owners choosing their own phone tabs | main (merged), ARCHITECTURE §23.1d |
+| [D-57](#d-57) | 25 Nov 2026 | Decided (later work) | Live call strip and unread counts | main (merged), ARCHITECTURE §23.1d |
+| [D-58](#d-58) | 4 Dec 2026 | Open | The Zella Voice app's look | open question (ARCHITECTURE §23.2) |
+| [D-59](#d-59) | 4 Dec 2026 | Decided | How the app is built | main (merged), ARCHITECTURE §23.2 |
+| [D-60](#d-60) | 4 Dec 2026 | Decided | Sign-in methods | main (merged), ARCHITECTURE §10.3 |
+| [D-61](#d-61) | 4 Dec 2026 | Open | Store accounts | open question (ARCHITECTURE §23.2) |
+| [D-62](#d-62) | 4 Dec 2026 | Decided | Self sign-up details | main (merged), ARCHITECTURE REQ-LC-03 |
+| [D-63](#d-63) | 4 Dec 2026 | Decided | Failed plan payment stops service at once | main (merged), ARCHITECTURE REQ-BIL-33 |
+| [D-64](#d-64) | 4 Dec 2026 | Decided | Downgrade and a lost paid add-on | main (merged), ARCHITECTURE §17.3 |
+| [D-65](#d-65) | 4 Dec 2026 | Decided | Spend cap and add-on fees | main (merged), ARCHITECTURE §17.3 |
+| [D-66](#d-66) | 4 Dec 2026 | Decided | Who buys add-ons in the CRM | main (merged), ARCHITECTURE §17.3 |
+| [D-67](#d-67) | 4 Dec 2026 | Decided | Skipping the add-ons step | main (merged), ARCHITECTURE §17.3 |
+| [D-68](#d-68) | 4 Dec 2026 | Open | Add-ons that need counsel | open question (ARCHITECTURE §23.2) |
+| [D-69](#d-69) | 4 Dec 2026 | Decided | Nova automation cap | main (merged), ARCHITECTURE §17.3 |
+| [D-70](#d-70) | 4 Dec 2026 | Decided | Industry packs | main (merged), ARCHITECTURE §17.3 |
+| [D-71](#d-71) | 4 Dec 2026 | Decided | Add-on costs in the margin view | main (merged), ARCHITECTURE §17.3 |
+| [D-72](#d-72) | 4 Dec 2026 | Decided | Who sees costs | main (merged) (records it); code on [#227](https://github.com/singhdhruv525-source/Zella-AI/pull/227) (merged) |
+| [D-73](#d-73) | 4 Dec 2026 | Open | Bills | open question (ARCHITECTURE §23.2) |
+| [D-74](#d-74) | 4 Dec 2026 | Decided | A failed add-on renewal | main (merged), ARCHITECTURE §17.3 |
+| [D-75](#d-75) | 4 Dec 2026 | Open | Backend questions on limits | open question (ARCHITECTURE §23.2) |
+| [D-76](#d-76) | 5 Dec 2026 | Decided (reconfirmed 5 Dec 2026) | What callers hear while service is stopped for non-payment | [#296](https://github.com/singhdhruv525-source/Zella-AI/pull/296) (open); ARCHITECTURE §23.1g |
+| [D-77](#d-77) | 4 Dec 2026 | Decided | Smaller plans and the web CRM | main (merged), ARCHITECTURE REQ-MOB-01a |
+| [D-78](#d-78) | 4 Dec 2026 | Open | Web CRM access after a downgrade to Nova or Core | open question (ARCHITECTURE §23.2) |
+| [D-79](#d-79) | 4 Dec 2026 | Decided | Who approves Custom prices, discounts and trials | main (merged), rulebook header, ARCHITECTURE §23.2 |
+| [D-80](#d-80) | 4 Dec 2026 | Decided | Two Zella Voice owners | main (merged); code [#247](https://github.com/singhdhruv525-source/Zella-AI/pull/247) (merged) |
+| [D-81](#d-81) | 4 Dec 2026 | Decided | Emergency when passing calls to a person is off | main (merged); email [#248](https://github.com/singhdhruv525-source/Zella-AI/pull/248) (merged) |
+| [D-82](#d-82) | 4 Dec 2026 | Decided | Phone designs start from UXKIN | main (merged), ARCHITECTURE REQ-MOB-18 |
+| [D-83](#d-83) | 4 Dec 2026 | Decided | Emergency outside transfer hours with passing calls on | [#259](https://github.com/singhdhruv525-source/Zella-AI/pull/259) (open) |
+| [D-84](#d-84) | 4 Dec 2026 | Decided | Business data exports | [#259](https://github.com/singhdhruv525-source/Zella-AI/pull/259) (open) |
+| [D-85](#d-85) | 4 Dec 2026 | Decided | Plan costs in admin | [#259](https://github.com/singhdhruv525-source/Zella-AI/pull/259) (open) |
+| [D-86](#d-86) | 4 Dec 2026 | Decided | Billing history inside a business | [#259](https://github.com/singhdhruv525-source/Zella-AI/pull/259) (open) |
+| [D-87](#d-87) | 4 Dec 2026 | Decided | Google Business Profile sign-in | [#259](https://github.com/singhdhruv525-source/Zella-AI/pull/259) (open); built in [#267](https://github.com/singhdhruv525-source/Zella-AI/pull/267) (open), [#268](https://github.com/singhdhruv525-source/Zella-AI/pull/268) (open), [#270](https://github.com/singhdhruv525-source/Zella-AI/pull/270) (open), [#271](https://github.com/singhdhruv525-source/Zella-AI/pull/271) (open) |
+| [D-88](#d-88) | 4 Dec 2026 | Decided (approval step superseded by D-175) | Who receives a business export | [#259](https://github.com/singhdhruv525-source/Zella-AI/pull/259) (open) |
+| [D-89](#d-89) | 4 Dec 2026 | Decided | Reusing a released phone number | [#259](https://github.com/singhdhruv525-source/Zella-AI/pull/259) (open); built in [#266](https://github.com/singhdhruv525-source/Zella-AI/pull/266) (open) |
+| [D-90](#d-90) | 4 Dec 2026 | Decided | Google sign-in details | [#259](https://github.com/singhdhruv525-source/Zella-AI/pull/259) (open); built in [#267](https://github.com/singhdhruv525-source/Zella-AI/pull/267) (open) to [#271](https://github.com/singhdhruv525-source/Zella-AI/pull/271) (open) |
+| [D-91](#d-91) | 4 Dec 2026 | Decided (narrowed by D-231) | Who assigns work | [#259](https://github.com/singhdhruv525-source/Zella-AI/pull/259) (open) |
+| [D-92](#d-92) | 4 Dec 2026 | Decided (extended by D-176, D-177) | Export download link | [#259](https://github.com/singhdhruv525-source/Zella-AI/pull/259) (open) |
+| [D-93](#d-93) | 4 Dec 2026 | Decided (refined by D-234) | Actions promised in emails | [#259](https://github.com/singhdhruv525-source/Zella-AI/pull/259) (open); plan [#273](https://github.com/singhdhruv525-source/Zella-AI/pull/273) (open); support access [#274](https://github.com/singhdhruv525-source/Zella-AI/pull/274) (open) |
+| [D-94](#d-94) | 5 Dec 2026 | Decided | Costs hidden from businesses | [#259](https://github.com/singhdhruv525-source/Zella-AI/pull/259) (open) |
+| [D-95](#d-95) | 5 Dec 2026 | Decided | One callback per failed transfer | [#278](https://github.com/singhdhruv525-source/Zella-AI/pull/278) (open) |
+| [D-96](#d-96) | 5 Dec 2026 | Decided | Where the AI model name may be shown | [#281](https://github.com/singhdhruv525-source/Zella-AI/pull/281) (open) |
+| [D-97](#d-97) | 5 Dec 2026 | Decided | How a port-out starts (PO1) | [#280](https://github.com/singhdhruv525-source/Zella-AI/pull/280) (open) |
+| [D-98](#d-98) | 5 Dec 2026 | Decided (refined by D-233) | Port-out PIN (PO2, PO3) | [#280](https://github.com/singhdhruv525-source/Zella-AI/pull/280) (open) |
+| [D-99](#d-99) | 5 Dec 2026 | Decided | Port-out response time (PO4) | [#280](https://github.com/singhdhruv525-source/Zella-AI/pull/280) (open) |
+| [D-100](#d-100) | 5 Dec 2026 | Decided | Unpaid bills never block a port-out (PO5) | [#280](https://github.com/singhdhruv525-source/Zella-AI/pull/280) (open) |
+| [D-101](#d-101) | 5 Dec 2026 | Decided | Porting out the last number (PO6) | [#280](https://github.com/singhdhruv525-source/Zella-AI/pull/280) (open) |
+| [D-102](#d-102) | 5 Dec 2026 | Decided | Numbers after cancellation (PO7) | [#280](https://github.com/singhdhruv525-source/Zella-AI/pull/280) (open) |
+| [D-103](#d-103) | 5 Dec 2026 | Decided | At most 2 call attempts per sequence (PL2) | [#286](https://github.com/singhdhruv525-source/Zella-AI/pull/286) (merged) |
+| [D-104](#d-104) | 5 Dec 2026 | Decided | At most 1 check-in per visit (PL7) | [#285](https://github.com/singhdhruv525-source/Zella-AI/pull/285) (open) |
+| [D-105](#d-105) | 5 Dec 2026 | Decided | Calls at the same time come from the plan (PL3) | [#287](https://github.com/singhdhruv525-source/Zella-AI/pull/287) (open) |
+| [D-106](#d-106) | 5 Dec 2026 | Decided | Auto-reload cap comes from the plan (PL4) | [#289](https://github.com/singhdhruv525-source/Zella-AI/pull/289) (open) |
+| [D-107](#d-107) | 5 Dec 2026 | Decided | Plain apology when the receptionist can't be synced | [#291](https://github.com/singhdhruv525-source/Zella-AI/pull/291) (open) |
+| [D-108](#d-108) | 5 Dec 2026 | Decided | The one callback when an emergency transfer fails late | [#292](https://github.com/singhdhruv525-source/Zella-AI/pull/292) (open) |
+| [D-109](#d-109) | 5 Dec 2026 | Decided | Background work verifies the business from the stored record | [#290](https://github.com/singhdhruv525-source/Zella-AI/pull/290) (open) |
+| [D-110](#d-110) | 5 Dec 2026 | Decided | Emergency email queued while email was off | [#288](https://github.com/singhdhruv525-source/Zella-AI/pull/288) (open) |
+| [D-111](#d-111) | 5 Dec 2026 | Decided | Legal hold and a Vapi deletion already in flight | [#232](https://github.com/singhdhruv525-source/Zella-AI/pull/232) (merged) |
+| [D-112](#d-112) | 5 Dec 2026 | Decided | No read-only stage for non-payment | [#296](https://github.com/singhdhruv525-source/Zella-AI/pull/296) (open) (plan; built as R12) |
+| [D-113](#d-113) | 5 Dec 2026 | Decided (scoped by D-146) | Business invitation emails switch | [#296](https://github.com/singhdhruv525-source/Zella-AI/pull/296) (open) |
+| [D-114](#d-114) | 5 Dec 2026 | Decided | When a number release request expires | [#296](https://github.com/singhdhruv525-source/Zella-AI/pull/296) (open) |
+| [D-115](#d-115) | 5 Dec 2026 | Decided (admin path superseded by D-173) | Role changes from the admin business page | [#296](https://github.com/singhdhruv525-source/Zella-AI/pull/296) (open) |
+| [D-116](#d-116) | 5 Dec 2026 | Decided | Changing plan from the admin business page | [#296](https://github.com/singhdhruv525-source/Zella-AI/pull/296) (open) |
+| [D-117](#d-117) | 5 Dec 2026 | Decided (narrowed by D-163) | Overlapping closed days | [#296](https://github.com/singhdhruv525-source/Zella-AI/pull/296) (open) |
+| [D-118](#d-118) | 5 Dec 2026 | Decided | Who retries a stuck call deletion | [#232](https://github.com/singhdhruv525-source/Zella-AI/pull/232) (merged) |
+| [D-119](#d-119) | 5 Dec 2026 | Decided | Rollback of a security rule needs an owner's approval | [#358](https://github.com/singhdhruv525-source/Zella-AI/pull/358) (open), [#491](https://github.com/singhdhruv525-source/Zella-AI/pull/491) (open) |
+| [D-120](#d-120) | 5 Dec 2026 | Decided | Calendar sync verifies an event before changing it | [#605](https://github.com/singhdhruv525-source/Zella-AI/pull/605) (open) |
+| [D-121](#d-121) | 5 Dec 2026 | Decided | A checkout that never reached Stripe releases the plan | [#604](https://github.com/singhdhruv525-source/Zella-AI/pull/604) (open) |
+| [D-122](#d-122) | 5 Dec 2026 | Decided | CodeAnt AI replaces CodeRabbit | [#297](https://github.com/singhdhruv525-source/Zella-AI/pull/297) (merged) |
+| [D-123](#d-123) | 5 Dec 2026 | Decided | How a failed payment stops service | [#296](https://github.com/singhdhruv525-source/Zella-AI/pull/296) (open) (R12) |
+| [D-124](#d-124) | 5 Dec 2026 | Decided | Writes refused while unpaid | [#296](https://github.com/singhdhruv525-source/Zella-AI/pull/296) (open) (R12) |
+| [D-125](#d-125) | 5 Dec 2026 | Decided | Payment stop behind a live switch | [#296](https://github.com/singhdhruv525-source/Zella-AI/pull/296) (open) (R12) |
+| [D-126](#d-126) | 5 Dec 2026 | Decided (refined by D-228) | Fallback number is mandatory | [#296](https://github.com/singhdhruv525-source/Zella-AI/pull/296) (open) (R12c) |
+| [D-127](#d-127) | 5 Dec 2026 | Decided | Returning a released number at the plan's number limit | [#266](https://github.com/singhdhruv525-source/Zella-AI/pull/266) (open) |
+| [D-128](#d-128) | 5 Dec 2026 | Decided | Linking a message from an unrecognized caller | [#262](https://github.com/singhdhruv525-source/Zella-AI/pull/262) (merged) (records it; build is its own PR) |
+| [D-129](#d-129) | 5 Dec 2026 | Decided | Reminder emails and texts retry like follow-ups | [#677](https://github.com/singhdhruv525-source/Zella-AI/pull/677) (open) |
+| [D-130](#d-130) | n/a | Not used | Never used | none |
+| [D-131](#d-131) | 5 Dec 2026 | Decided (refined by D-228) | Fallback number enforced by the database | [#296](https://github.com/singhdhruv525-source/Zella-AI/pull/296) (open) |
+| [D-132](#d-132) | 5 Dec 2026 | Decided | What stays allowed while stopped for non-payment | [#296](https://github.com/singhdhruv525-source/Zella-AI/pull/296) (open) (R12b) |
+| [D-133](#d-133) | 5 Dec 2026 | Decided | Ending support access and reads in flight | [#274](https://github.com/singhdhruv525-source/Zella-AI/pull/274) (open) |
+| [D-134](#d-134) | 5 Dec 2026 | Decided (being recorded) | Sample data in the release rehearsal | branch stacked on [#284](https://github.com/singhdhruv525-source/Zella-AI/pull/284) (open), being recorded by another agent |
+| [D-135](#d-135) | 5 Dec 2026 | Decided | Erasing a customer clears the "why they left" note | being built on top of [#680](https://github.com/singhdhruv525-source/Zella-AI/pull/680) (open) |
+| [D-136](#d-136) | 5 Dec 2026 | Decided (refined by D-142) | Stripe charges only when automatic payment is on | not built; a payments review is checking the code |
+| [D-137](#d-137) | 5 Dec 2026 | Decided (changed by D-218) | Automatic payment off: service stops at renewal until paid | not built; a payments PR will implement it |
+| [D-138](#d-138) | 5 Dec 2026 | Decided (updated by D-218) | Prepaid: the renewal bill is issued 7 days early | not built; payments PR |
+| [D-139](#d-139) | 5 Dec 2026 | Decided (refined by D-232) | Erasing a customer removes everything | not built yet |
+| [D-140](#d-140) | 5 Dec 2026 | Decided | Automatic payment on by default | not built; payments PR |
+| [D-141](#d-141) | 5 Dec 2026 | Decided | No auto top-up without automatic payment | not built; payments PR |
+| [D-142](#d-142) | 5 Dec 2026 | Decided (refines D-136) | Service keeps running during Stripe's charge window | not built; payments PR |
+| [D-143](#d-143) | 5 Dec 2026 | Decided (changed by D-218) | Plan change inside the 7 days before renewal | not built; payments PR |
+| [D-144](#d-144) | 5 Dec 2026 | Decided (changed by D-218) | Upgrade after the next period was paid early | not built; payments PR |
+| [D-145](#d-145) | 5 Dec 2026 | Decided | Business invitation switch until launch | not built yet |
+| [D-146](#d-146) | 5 Dec 2026 | Decided | Zella Voice admin invitations always send | not built yet |
+| [D-147](#d-147) | 5 Dec 2026 | Decided | Zella Voice admins may change a business's AI model | not built yet |
+| [D-148](#d-148) | 5 Dec 2026 | Decided | Admin dashboard first, then the CRM redesign | working plan (agents' conduct notes); no PR |
+| [D-149](#d-149) | 5 Dec 2026 | Decided (reconfirmed 5 Dec 2026) | Every screen is built by a 4-step team | working process for every screen; no PR |
+| [D-150](#d-150) | 5 Dec 2026 | Decided | No admin invitations to a business stopped for non-payment | being built in R8 of the #169 rebuild ([#296](https://github.com/singhdhruv525-source/Zella-AI/pull/296) (open)) |
+| [D-151](#d-151) | 5 Dec 2026 | Decided | Owner told when a Zella Voice admin invites someone | being built in R8 of the #169 rebuild ([#296](https://github.com/singhdhruv525-source/Zella-AI/pull/296) (open)) |
+| [D-152](#d-152) | 5 Dec 2026 | Decided | What staff see while a business is paused for payment | not built yet |
+| [D-153](#d-153) | 5 Dec 2026 | Decided (confirmed 6 Dec 2026) | Turning automatic payment back on while paused | not built; payments PR |
+| [D-154](#d-154) | 5 Dec 2026 | Decided | Goodwill grace period for a paused business | not built yet |
+| [D-155](#d-155) | 5 Dec 2026 | Decided | Paid extras added from the admin dashboard | not built yet |
+| [D-156](#d-156) | 5 Dec 2026 | Decided | Number purchase approval shows cost and plan room | plan room in [#688](https://github.com/singhdhruv525-source/Zella-AI/pull/688) (open); cost in a follow-up PR, not built |
+| [D-157](#d-157) | 5 Dec 2026 | Decided | Closed days overlap rule | not built yet (refines D-117, [#296](https://github.com/singhdhruv525-source/Zella-AI/pull/296) (open)) |
+| [D-158](#d-158) | 5 Dec 2026 | Superseded | Owner told when a Zella Voice admin changes closed days | not built yet |
+| [D-159](#d-159) | 5 Dec 2026 | Decided (refined by D-161) | Admin-started upgrade confirmed by the business owner | not built yet |
+| [D-160](#d-160) | 5 Dec 2026 | Decided | Downgrades only by the business owner, from the next period | not built yet |
+| [D-161](#d-161) | 5 Dec 2026 | Decided | Admin-started upgrades only on the business's request, paid at once | not built yet |
+| [D-162](#d-162) | 5 Dec 2026 | Decided | Downgrade over the new plan's limits | not built yet |
+| [D-163](#d-163) | 5 Dec 2026 | Decided | Closed days are set only by the business owner | not built yet; changes the admin closed-days part of [#296](https://github.com/singhdhruv525-source/Zella-AI/pull/296) (open) |
+| [D-164](#d-164) | 5 Dec 2026 | Decided | The design rule is the current DESIGN_SYSTEM.md; mock-ups use real components | working process; ARCHITECTURE §23.1g on [#693](https://github.com/singhdhruv525-source/Zella-AI/pull/693) (open) |
+| [D-165](#d-165) | 5 Dec 2026 | Decided | Industry-based CRM design, 28 mock-ups | not started (after the admin dashboard) |
+| [D-166](#d-166) | 5 Dec 2026 | Decided | Callback linked to another business's call: full fix | built in [#710](https://github.com/singhdhruv525-source/Zella-AI/pull/710) (merged), not applied |
+| [D-167](#d-167) | 5 Dec 2026 | Decided | Tenant isolation everywhere | audit PR coming (`docs/TENANT_ISOLATION_AUDIT.md`) |
+| [D-168](#d-168) | 5 Dec 2026 | Decided | Resend wording | design system word table (main); sweep as needed |
+| [D-169](#d-169) | 5 Dec 2026 | Decided | A dedicated tenant isolation specialist | working process; audit PR coming |
+| [D-170](#d-170) | 5 Dec 2026 | Decided | Build business export delivery now | being built by the screen team; no PR yet |
+| [D-171](#d-171) | 5 Dec 2026 | Decided | Main asks CodeAnt to review every changed head | working process |
+| [D-172](#d-172) | 5 Dec 2026 | Decided | Owner told when a Zella Voice admin changes a member's role | [#697](https://github.com/singhdhruv525-source/Zella-AI/pull/697) (merged) |
+| [D-173](#d-173) | 5 Dec 2026 | Decided | Zella Voice admins set roles up to Manager only | [#697](https://github.com/singhdhruv525-source/Zella-AI/pull/697) (merged) |
+| [D-174](#d-174) | 5 Dec 2026 | Decided | R8 v2 staff invitations mock-up approved | R8 of the #169 rebuild ([#296](https://github.com/singhdhruv525-source/Zella-AI/pull/296) (open)), being built |
+| [D-175](#d-175) | 5 Dec 2026 | Decided | Exports need no Zella Voice approval | being built (D-170) |
+| [D-176](#d-176) | 5 Dec 2026 | Decided (confirmed by D-196) | Final export prepared on cancelling | being built (D-170) |
+| [D-177](#d-177) | 5 Dec 2026 | Decided | Opening an export in the CRM; what it holds | being built (D-170) |
+| [D-178](#d-178) | 5 Dec 2026 | Decided | STOP to the shared Zella Voice texting number | its own fix PR, not built yet |
+| [D-179](#d-179) | 5 Dec 2026 | Decided | G4 work envelope rollout | G4 work, being built |
+| [D-180](#d-180) | 5 Dec 2026 | Decided | A failed call report is never dropped (F-17) | not built yet |
+| [D-181](#d-181) | 5 Dec 2026 | Decided | Zella Voice admins can't move a business Admin down | [#697](https://github.com/singhdhruv525-source/Zella-AI/pull/697) (merged) |
+| [D-182](#d-182) | 5 Dec 2026 | Decided | A failed top-up bill for an upgrade | not built; payments PR |
+| [D-183](#d-183) | 5 Dec 2026 | Decided | Only the business owner deactivates a business Admin | its own small PR, not built yet |
+| [D-184](#d-184) | 5 Dec 2026 | Decided | Zella Voice staff shown as "Zella Voice admin" in a business's Security log | not built yet |
+| [D-185](#d-185) | 5 Dec 2026 | Decided | A business export holds only the business's own data (F-18) | not built yet (audit finding F-18) |
+| [D-186](#d-186) | 5 Dec 2026 | Decided | The model-name check blocks new commits only | [#279](https://github.com/singhdhruv525-source/Zella-AI/pull/279) (open) |
+| [D-187](#d-187) | 5 Dec 2026 | Decided (made exact by D-199) | "Send again" while invitation emails are off | [#704](https://github.com/singhdhruv525-source/Zella-AI/pull/704) (open) |
+| [D-188](#d-188) | 5 Dec 2026 | Decided | No backlog feature for invitations saved before launch | nothing to build |
+| [D-189](#d-189) | 5 Dec 2026 | Decided | CodeAnt's chat answer counts as its final review | working process |
+| [D-190](#d-190) | 5 Dec 2026 | Decided | No automatic refunds; retention first, owner processes every refund | not built yet; the built `zella_extra_line_refund_late` still refunds a late extra-line payment on its own and must change before payments go live |
+| [D-191](#d-191) | 5 Dec 2026 | Decided | AI model names in old migrations stay as history | [#717](https://github.com/singhdhruv525-source/Zella-AI/pull/717) (open) |
+| [D-192](#d-192) | 5 Dec 2026 | Decided | A staff reschedule gives the AI a new callback sequence | [#286](https://github.com/singhdhruv525-source/Zella-AI/pull/286) (merged) |
+| [D-193](#d-193) | 5 Dec 2026 | Decided | Export file purge stays off until go-live | [#700](https://github.com/singhdhruv525-source/Zella-AI/pull/700) (open) |
+| [D-194](#d-194) | 5 Dec 2026 | Decided | A PR is done only when CodeAnt finds no issues | working process |
+| [D-195](#d-195) | 5 Dec 2026 | Decided | D-103's data change also stops AI calls on used-up callbacks | [#286](https://github.com/singhdhruv525-source/Zella-AI/pull/286) (merged) |
+| [D-196](#d-196) | 5 Dec 2026 | Decided | A cancelled business's automatic export: the link alone is enough | being built (D-170) |
+| [D-197](#d-197) | 5 Dec 2026 | Decided | Keep the D4 final notice; retire only D5 | [#689](https://github.com/singhdhruv525-source/Zella-AI/pull/689) (open) |
+| [D-198](#d-198) | 5 Dec 2026 | Decided | One-time hand edit of the call intelligence workflow | [#717](https://github.com/singhdhruv525-source/Zella-AI/pull/717) (open) |
+| [D-199](#d-199) | 5 Dec 2026 | Decided | "Send again" changes nothing unless emails are on at the last check | [#704](https://github.com/singhdhruv525-source/Zella-AI/pull/704) (open) |
+| [D-200](#d-200) | 5 Dec 2026 | Decided | Unpaid pay-as-you-go usage never stops service on its own | [#689](https://github.com/singhdhruv525-source/Zella-AI/pull/689) (open) |
+| [D-201](#d-201) | 5 Dec 2026 | Decided | The renewal hour belongs to the new period | [#689](https://github.com/singhdhruv525-source/Zella-AI/pull/689) (open) (design) and [#703](https://github.com/singhdhruv525-source/Zella-AI/pull/703) (open) |
+| [D-202](#d-202) | 5 Dec 2026 | Decided (updated by D-220) | Wording for an uncollectible plan bill | [#702](https://github.com/singhdhruv525-source/Zella-AI/pull/702) (open) |
+| [D-203](#d-203) | 5 Dec 2026 | Decided | Revoke default function grants to anon and authenticated | queued as a small PR; not built yet |
+| [D-204](#d-204) | 5 Dec 2026 | Decided | Entry-point authentication gaps fixed after the payment-stop series | queued after the payment-stop PRs |
+| [D-205](#d-205) | 5 Dec 2026 | Open (held) | One Vapi assistant per business for outbound calls (G-45) | held; nothing built |
+| [D-206](#d-206) | 5 Dec 2026 | Decided | Add-on packs can't be bought while paused | not built yet |
+| [D-207](#d-207) | 5 Dec 2026 | Decided (updated by D-220) | Contact support from the payment alert | not built yet |
+| [D-208](#d-208) | 5 Dec 2026 | Decided | Sweep the remaining CRM pages before the payment stop is switched on | follow-up PR, not built yet |
+| [D-209](#d-209) | 5 Dec 2026 | Decided | No customer texts or emails while paused | not built yet |
+| [D-210](#d-210) | 5 Dec 2026 | Decided (updated by D-217) | No pack purchases or auto reload while paused | not built yet |
+| [D-211](#d-211) | 5 Dec 2026 | Decided | An invitation sent before the pause can still be accepted | not built yet |
+| [D-212](#d-212) | 5 Dec 2026 | Decided | Cancelling invitations and disconnecting integrations while paused | not built yet |
+| [D-213](#d-213) | 5 Dec 2026 | Decided | The owner can change the fallback number while paused | not built yet |
+| [D-214](#d-214) | 5 Dec 2026 | Decided (changed by D-218) | No early-bill promise in the Auto pay off dialog yet | [#702](https://github.com/singhdhruv525-source/Zella-AI/pull/702) (open) |
+| [D-215](#d-215) | 5 Dec 2026 | Decided | Social and review replies count as customer messages while paused | not built yet |
+| [D-216](#d-216) | 5 Dec 2026 | Decided (updated by D-217) | Choosing a plan to resume while paused | not built yet |
+| [D-217](#d-217) | 5 Dec 2026 | Decided | A paused business resumes through a prepaid checkout | its own PR after the payment-stop series; not built yet |
+| [D-218](#d-218) | 5 Dec 2026 | Decided | The early bill is the same prepaid checkout | not built; payments PR |
+| [D-219](#d-219) | 6 Dec 2026 | Decided | Paying to resume cancels the earlier failed charge | not built; payments PR |
+| [D-220](#d-220) | 6 Dec 2026 | Decided | An uncollectible bill comes back through Pay to resume | not built; payments PR |
+| [D-221](#d-221) | 6 Dec 2026 | Decided (clarified by D-226) | No sidebar; all navigation on top | TopTabs shell built for admin pages (REQ-ADM-23); CRM after the admin dashboard (D-148) |
+| [D-222](#d-222) | 6 Dec 2026 | Decided (scope set by D-225) | Settings: one row of category tabs, pages in a dropdown | DESIGN_SYSTEM follow-up in [#683](https://github.com/singhdhruv525-source/Zella-AI/pull/683) (open); not built yet |
+| [D-223](#d-223) | 6 Dec 2026 | Decided | No separate text for the C10 email | [#689](https://github.com/singhdhruv525-source/Zella-AI/pull/689) (open) at 6e951236 (REQ-BIL-28 and the BILLING_EMAILS text section reworded there) |
+| [D-224](#d-224) | 6 Dec 2026 | Decided | Paused-for-payment screens and the Settings dropdown approved | [#683](https://github.com/singhdhruv525-source/Zella-AI/pull/683) (open) and the payment-stop screens |
+| [D-225](#d-225) | 6 Dec 2026 | Decided | The Settings dropdown applies to both apps | [#683](https://github.com/singhdhruv525-source/Zella-AI/pull/683) (open) (business app); admin dashboard PR later |
+| [D-226](#d-226) | 6 Dec 2026 | Decided | "No sidebar" means no second sidebar inside pages | TopTabs shell (REQ-ADM-23); CRM after the admin dashboard (D-148) |
+| [D-227](#d-227) | 6 Dec 2026 | Decided | A mock-up the owner approves before every visible change | working process |
+| [D-228](#d-228) | 6 Dec 2026 | Decided | When the database checks the fallback number | [#681](https://github.com/singhdhruv525-source/Zella-AI/pull/681) (open) |
+| [D-229](#d-229) | 6 Dec 2026 | Decided | Written TEN-10 exception for export purge records | the export file purge work (#700) |
+| [D-230](#d-230) | 6 Dec 2026 | Decided | A customer erasure never stops a business export in progress | [#692](https://github.com/singhdhruv525-source/Zella-AI/pull/692) (open) |
+| [D-231](#d-231) | 6 Dec 2026 | Decided | Staff work only on items assigned to them personally | [#259](https://github.com/singhdhruv525-source/Zella-AI/pull/259) (open) |
+| [D-232](#d-232) | 6 Dec 2026 | Decided | Late details for an erased customer are thrown away | [#690](https://github.com/singhdhruv525-source/Zella-AI/pull/690) (open), [#696](https://github.com/singhdhruv525-source/Zella-AI/pull/696) (open) |
+| [D-233](#d-233) | 6 Dec 2026 | Decided (applied unless the owner objects) | Port-out PIN: never kept readable; the owner hands it over | [#280](https://github.com/singhdhruv525-source/Zella-AI/pull/280) (open) |
+| [D-234](#d-234) | 6 Dec 2026 | Decided (applied unless the owner objects) | Number move consent counts only after the stop | [#273](https://github.com/singhdhruv525-source/Zella-AI/pull/273) (open), `sql/zella_business_number_moves.sql` (not applied) |
+| [D-235](#d-235) | 6 Dec 2026 | Decided | Two customers sharing one phone each get their own callback | [#725](https://github.com/singhdhruv525-source/Zella-AI/pull/725) (merged) |
+| [D-236](#d-236) | 6 Dec 2026 | Decided | An unknown caller's messages merge only when the same caller ID shows them | [#725](https://github.com/singhdhruv525-source/Zella-AI/pull/725) (merged) |
+| [D-237](#d-237) | 6 Dec 2026 | Decided | A lead form matching an existing customer makes a new lead and a duplicate review | [#726](https://github.com/singhdhruv525-source/Zella-AI/pull/726) (open) |
+| [D-238](#d-238) | 6 Dec 2026 | Decided | One-time backfill marks old unlinked callbacks unverified, only with owner approval | [#725](https://github.com/singhdhruv525-source/Zella-AI/pull/725) (merged), `sql/zella_callback_customer_backfill.sql` (not applied) |
+| [D-239](#d-239) | 6 Dec 2026 | Decided | A number staff typed into a callback counts as trusted | [#725](https://github.com/singhdhruv525-source/Zella-AI/pull/725) (merged) |
+| [D-240](#d-240) | 6 Dec 2026 | Decided | No automatic contact for a matched lead-form lead until staff check | [#726](https://github.com/singhdhruv525-source/Zella-AI/pull/726) (open) |
+| [D-241](#d-241) | 6 Dec 2026 | Decided | Lead-form consent is kept as evidence and counts only after staff confirm | [#726](https://github.com/singhdhruv525-source/Zella-AI/pull/726) (open) |
+| [D-242](#d-242) | 6 Dec 2026 | Decided | Resolving an unknown reminder replans for the booking's current time | [#677](https://github.com/singhdhruv525-source/Zella-AI/pull/677) (merged) |
+| [D-243](#d-243) | 6 Dec 2026 | Decided | Lead-form opt-in is recorded once a staff-or-above member confirms the match | [#726](https://github.com/singhdhruv525-source/Zella-AI/pull/726) (open) |
+| [D-244](#d-244) | 6 Dec 2026 | Decided (amended the same day) | After a lead-form match is confirmed, staff call; the AI calls only when the owner is the only member | [#726](https://github.com/singhdhruv525-source/Zella-AI/pull/726) (open) |
+| [D-245](#d-245) | 6 Dec 2026 | Decided (save refusal replaced by D-250) | Every text tells people how to stop | [#727](https://github.com/singhdhruv525-source/Zella-AI/pull/727) (merged; applied 7 Dec 2026) |
+| [D-246](#d-246) | 6 Dec 2026 | Decided (not built yet) | A Zella Voice admin may resolve a lead-form review through support, with no opt-in and no callback | not built; [#726](https://github.com/singhdhruv525-source/Zella-AI/pull/726) (open) refuses non-members |
+| [D-247](#d-247) | 6 Dec 2026 | Decided | A customer merge never undoes an opt-out | [#728](https://github.com/singhdhruv525-source/Zella-AI/pull/728) (open) |
+| [D-248](#d-248) | 6 Dec 2026 | Decided | Staff words for lead-form tasks, notifications and alerts (Version A) | [#726](https://github.com/singhdhruv525-source/Zella-AI/pull/726) (open) |
+| [D-249](#d-249) | 7 Dec 2026 | Decided | One vault secret key for phone-derived hashes | [#726](https://github.com/singhdhruv525-source/Zella-AI/pull/726) (merged, not applied), [#727](https://github.com/singhdhruv525-source/Zella-AI/pull/727) (merged; applied 7 Dec 2026) |
+| [D-250](#d-250) | 7 Dec 2026 | Decided | Only the exact standard stop line counts; it is added at send time if missing | [#727](https://github.com/singhdhruv525-source/Zella-AI/pull/727) (merged; applied 7 Dec 2026) |
+| [D-251](#d-251) | 7 Dec 2026 | Decided (rule change proposed: `AI-22`, `BIL-8`) | Language follows the customer, not per-language templates or a business setting | [#727](https://github.com/singhdhruv525-source/Zella-AI/pull/727) (merged; applied 7 Dec 2026) (its template default-locale part); this log's pull request proposes the rule text |
+| [D-252](#d-252) | 7 Dec 2026 | Decided (rule change proposed: `AI-22`) | Only voices that speak both English and Spanish are offered | not built; no business needs moving; the six one-language Cartesia voices leave the catalog in the D-253 follow-up |
+| [D-253](#d-253) | 7 Dec 2026 | Decided (not built yet) | Retire the per-business language setting built before D-251 (two parts applied: a new migration and owner approval needed) | follow-up pull request, not started |
+| [D-254](#d-254) | 7 Dec 2026 | Decided | A lead form is held when its typed details are blocked on every channel it would use, or anyone matching has do-not-contact | [#726](https://github.com/singhdhruv525-source/Zella-AI/pull/726) (open) |
+| [D-255](#d-255) | 7 Dec 2026 | Decided | The staff note when a form's callback is skipped because calls are blocked | [#726](https://github.com/singhdhruv525-source/Zella-AI/pull/726) (open) |
+| [D-258](#d-258) | 7 Dec 2026 | Decided | Rebuild the merged, unapplied files that refuse after #678, #725 and #727, so they apply on top of them | five rebuild pull requests: `sql/zella_live_switches.sql` first (open) |
+
+## Each decision
+
+### D-1
+
+**Lead calls are made by the AI.** Lead calls are made by the AI receptionist. If the person asks for a human, the call is transferred to the owner or the people the business chooses. _(9 Nov 2026; Decided; rules: AI-14, AI-20; main (merged), ARCHITECTURE §13.3)_
+
+### D-2
+
+**Lead call timing and attempts.** The first lead call goes about 1 minute after an eligible lead arrives (or at the next opening). Attempts per sequence come from the plan (2 until plans exist), about 2 to 3 hours apart, with one contextual message after each unsuccessful attempt. Then the lead is Unreachable with a staff task; it is never deleted and can be reopened. _(9 Nov 2026; Decided; rules: COM-4, COM-14; main (merged), ARCHITECTURE §13.3 to §13.7)_
+
+### D-3
+
+**Contact hours.** Calls in business hours (08:00 to 21:00 for businesses open all day); replies and messages the customer caused go at once; follow-ups after a call in the calling window; reminders 07:00 to 21:00, moved earlier; other service messages and marketing 09:00 to 19:00. Changed 2 Dec 2026 (AA20, AA21, AA25): every window runs on the business's (or location's) clock, with a 07:00 to 21:00 night check in the recipient's zone when known. _(9 Nov 2026; Decided; rules: COM-3, DB-10; main (merged), ARCHITECTURE §9.3, §23.1e)_
+
+### D-4
+
+**Consent evidence for AI calls and texts to leads.** Which consent evidence each lead source must provide for AI voice calls and automated texts under US rules. Waiting on the owner and counsel. _(9 Nov 2026; Open; rules: COM-1, COM-14; open question (ARCHITECTURE §23.2))_
+
+### D-5
+
+**Public website and sales pipeline.** Where the Zella Voice public website is hosted and the scope of the Zella Voice sales pipeline. The Growth page is later (16 Nov 2026). _(9 Nov 2026; Open; open question (ARCHITECTURE §23.2))_
+
+### D-6
+
+**Who creates businesses.** Was: businesses are created by the Zella Voice team; self sign-up is a later phase. Replaced on 4 Dec 2026: a business is created by the team or signs itself up (see D-62 and ARCHITECTURE §10.3). No demo data is ever loaded into production. _(9 Nov 2026; Superseded; rules: BIZ-9; main (merged), ARCHITECTURE §10.3)_ Owner's words: "we will create from admin panels and then we will send the link to them" (4 Dec 2026).
+
+### D-7
+
+**Phone numbers at registration.** At registration a business chooses a new Zella Voice number (Telnyx) or forwarding its existing number. Every business and location has its own dedicated number, used for outgoing calls and texts. _(9 Nov 2026; Decided; rules: COM-11; main (merged), ARCHITECTURE §10.10)_
+
+### D-8
+
+**Calendar providers at launch.** Which calendar providers launch first. Apple Calendar is decided: not at launch. _(9 Nov 2026; Open; open question (ARCHITECTURE §23.2))_
+
+### D-9
+
+**No plans or prices yet.** Was: no plans, prices or minute allowances yet. Superseded by D-41. AI usage and cost are still tracked per business. _(9 Nov 2026; Superseded; rules: BIL-9; main (merged), ARCHITECTURE §17)_
+
+### D-10
+
+**Voicemail on lead calls.** Leave a short, professional voicemail where permitted, with no sensitive details, then one contextual message. _(9 Nov 2026; Decided; rules: COM-14; main (merged), ARCHITECTURE §13.7)_
+
+### D-11
+
+**Callback after a provider-failed inbound call.** Not decided separately: missed-call rules apply only when the caller's number is known (REQ-MC-12). _(9 Nov 2026; Decided; rules: COM-13; main (merged), ARCHITECTURE §12)_
+
+### D-12
+
+**Missed-call text and callbacks.** An immediate missed-call text (consent permitting); an AI callback 2 to 5 minutes later after verification; attempts from the plan (2 until plans exist), 2 to 3 hours apart, with a contextual text between them. Withheld numbers become a staff task; medium-risk spam goes to a review queue with no callback. _(9 Nov 2026; Decided; rules: COM-13; main (merged), ARCHITECTURE §12)_
+
+### D-13
+
+**Retention periods (with D-27).** Recording stays off until legal review. Recordings 90 days (owner, 18 Nov 2026; was 30 days), transcripts 90 days, message bodies 2 years, audit and security logs 7 years, a cancelled business's data 30 days after cancellation; legal review before launch. The owner confirmed the 30-day deletion of a cancelled business's data again on 5 Dec 2026 (with D-139). _(9 Nov 2026; Decided; rules: PRV-4; main (merged), ARCHITECTURE §20, §23.1c)_
+
+### D-14
+
+**United States only at launch.** United States only at launch; the platform stays ready for more countries; India is not enabled until reviewed. _(9 Nov 2026; Decided; rules: BIZ-8; main (merged), ARCHITECTURE header, §20)_ Owner's words: "we are launching this app in us" (4 Dec 2026).
+
+### D-15
+
+**Check-in.** Staff-managed check-in first; customer self check-in is designed for later. _(9 Nov 2026; Decided; main (merged), ARCHITECTURE §15.2)_
+
+### D-16
+
+**Review requests: service or marketing.** Whether a review request counts as a service or a marketing message. Waiting on counsel. _(9 Nov 2026; Open; rules: COM-2, COM-5; open question (ARCHITECTURE §23.2))_
+
+### D-17
+
+**What counts as "contacted".** Which conversation outcomes count as contact for a lead. _(9 Nov 2026; Open; rules: COM-14; open question (ARCHITECTURE §23.2))_
+
+### D-18
+
+**Caller verification for booking changes by phone.** Every booking has a 6 character confirmation code. Cancelling or moving a booking by phone needs the code; hearing appointment details needs the name on the booking and its date from the number it was made with. Without them the receptionist offers a message. _(18 Nov 2026; Decided; rules: AI-3, AI-5, SEC-21; main (merged), ARCHITECTURE §23.1b, REQ-ID-01)_
+
+### D-19
+
+**Gmail and Outlook mailbox integration.** Build it: a business on Gmail or Outlook connects its mailbox to send customer email from its own address; until then email goes from a Zella Voice address with the business's Reply-To. Not built yet. _(26 Nov 2026; Decided; rules: PRV-8; main (merged), ARCHITECTURE §14 (email sending))_
+
+### D-20
+
+**Lower-risk industries first.** Lower-risk industries launch first; regulated industries launch after legal review, with stricter settings. _(9 Nov 2026; Decided; rules: BIZ-8; main (merged), ARCHITECTURE §22)_
+
+### D-21
+
+**Brand: always "Zella Voice".** The brand is always written in full, "Zella Voice", everywhere. _(9 Nov 2026; Decided; rules: NN-12, BRD-1; main (merged), all documents)_ Owner's words: "first make sure we use zella voice everywhere" (9 Nov 2026).
+
+### D-22
+
+**Engineering threshold: when a queue is stuck.** How many wake-ups without change mark a queue as stuck. An engineering threshold, still open. _(9 Nov 2026; Open; rules: ARC-4, AUT-5; open question (ARCHITECTURE §23.2, with D-26 and D-28))_
+
+### D-23
+
+**Contact frequency.** Quantities come from the business's plan, inside a platform contact ceiling no plan can raise. Until plans exist: 2 attempts per sequence (one message after each), one unprompted message per day, one check-in per visit. Replies are never capped. _(9 Nov 2026; Decided; rules: COM-4, BIL-8; main (merged), ARCHITECTURE §9.3)_
+
+### D-24
+
+**Minimum knowledge before activation.** The minimum set of knowledge a business needs before its receptionist goes live. _(9 Nov 2026; Open; rules: SUP-4; open question (ARCHITECTURE §23.2))_
+
+### D-25
+
+**No pause.** There is no pause. A business that stops using Zella Voice cancels and can return later. Zella Voice stops a business only for non-payment. _(9 Nov 2026; Decided; rules: SUP-5, BIL-6; main (merged), ARCHITECTURE §17.8, REQ-LC-20)_
+
+### D-26
+
+**Engineering threshold: call reconciliation delay.** How soon calls without a final report are reconciled with the provider (15 minutes is written in REQ-VOX-08). Listed as an open engineering threshold. _(9 Nov 2026; Open; rules: ARC-4; open question (ARCHITECTURE §23.2))_
+
+### D-27
+
+**Call recording off until legal review.** Call recording stays off until recording consent and caller disclosures are legally reviewed. Retention: see D-13. _(9 Nov 2026; Decided; rules: PRV-4; main (merged), ARCHITECTURE REQ-VOX-09, §23.1c)_
+
+### D-28
+
+**Engineering threshold: calendar freshness.** How old an external calendar's busy times may be before a slot is offered. _(9 Nov 2026; Open; rules: DB-9; open question (ARCHITECTURE §23.2))_
+
+### D-29
+
+**Waitlist ranking and offers.** How waitlist entries are ranked, when an offer expires, and whether broadcast mode is used. _(9 Nov 2026; Open; open question (ARCHITECTURE §23.2))_
+
+### D-30
+
+**Expiry of abandoned Create Business drafts.** Built default: flag after 30 days, alert once, never delete automatically. The owner has not confirmed it. _(9 Nov 2026; Open; open question (ARCHITECTURE §23.2))_
+
+### D-31
+
+**Monitoring and pager provider.** Which monitoring and pager provider to use. _(9 Nov 2026; Open; rules: OBS-2, PRV-8; open question (ARCHITECTURE §23.2))_
+
+### D-32
+
+**AI replies per conversation per hour.** The cap on AI replies in one conversation per hour. _(9 Nov 2026; Open; rules: COM-12; open question (ARCHITECTURE §23.2))_
+
+### D-33
+
+**Default AI budget per business.** The default internal monthly AI budget per business and its alert thresholds (75% and 90% proposed). _(9 Nov 2026; Open; rules: CST-2; open question (ARCHITECTURE §23.2))_
+
+### D-34
+
+**Payment provider: Stripe.** Stripe (Checkout Sessions with Stripe's card fields inside the Pay page, cards from any country, prices in USD, saved cards and Billing subscriptions; no card data stored by Zella Voice). Changed from Razorpay (12 Nov 2026) because Zella Voice is a Wyoming LLC. Subject to the account check in D-51. _(13 Nov 2026; Decided; rules: NN-9, VEN-6; main (merged), ARCHITECTURE §17, §19, §39)_
+
+### D-35
+
+**Overriding a resource conflict.** Whether a business may ever override a booking resource conflict. The default is never. _(9 Nov 2026; Open; rules: DB-9; open question (ARCHITECTURE §23.2))_
+
+### D-36
+
+**Late arrival before a no-show prompt.** How many minutes late before staff are asked to mark a no-show. _(9 Nov 2026; Open; open question (ARCHITECTURE §23.2))_
+
+### D-37
+
+No document on main or on any remote branch uses D-37. It may have been skipped or lost. The main session should confirm. _(Not found; none)_
+
+### D-38
+
+**Platform contact ceiling values.** The values of the platform contact ceiling that no plan can exceed. D-103 (2 call attempts per sequence) and D-104 (1 check-in per visit) decide two of them; unprompted messages per day is still open. _(9 Nov 2026; Open (partly decided); rules: COM-4; open question (ARCHITECTURE §23.2))_
+
+### D-39
+
+**WhatsApp, Instagram and Messenger.** Whether Meta messaging channels are in launch scope. _(9 Nov 2026; Open; rules: PRV-8; open question (ARCHITECTURE §23.2))_
+
+### D-40
+
+**Push notification service.** Web Push directly or a push provider. _(9 Nov 2026; Open; rules: UX-24, PRV-8; open question (ARCHITECTURE §23.2))_
+
+### D-41
+
+**Commercial policy and plans.** Was: custom per-business plans with no preset prices. Revised 4 Dec 2026: ready plans Core, Nova and Apex from the price list, plus Custom plans for bigger businesses by approval. Optional trial; monthly or yearly in advance in USD; fixed add-on prices; the usage, rollover, alert, refund and cancellation rules of ARCHITECTURE §17. _(12 Nov 2026; Decided (revised 4 Dec 2026); rules: BIZ-7, BIL-1, BIL-8; main (merged), ARCHITECTURE §17)_ Owner's words: "base and pro will not exist only core,apex,nove and the customize prizing setup zella voice follows right now will also be there for enterprise" (2 Dec 2026); "Pick a plan or if a customer want customised we can customise as well" (4 Dec 2026).
+
+### D-42
+
+**Monthly refresh and pack rollover.** Allowances refresh every billing month; up to 20% of plan minutes roll over for one period (P7). Since 2 Dec 2026 (P9) minute, text and email packs last 90 days from purchase and never roll over. _(13 Nov 2026; Decided (revised 2 Dec 2026); rules: BIL-2; main (merged), ARCHITECTURE §17.5)_ Owner's words: "Rollover are fir monthlyb plans as well" (2 Dec 2026).
+
+### D-43
+
+**Texts and emails at 100%.** At 100% marketing and routine messages stop; confirmations and reminders continue inside an unbilled 5% buffer that resets monthly; everything stops at 105%. _(13 Nov 2026; Decided; rules: BIL-5; main (merged), ARCHITECTURE §17.6)_
+
+### D-44
+
+**Minutes at 100% (overage).** At 100% of minutes the owner chooses stop (fallback number), auto-reload, or pay as you go at a per-business rate; one monthly spending limit; minutes of a call already in progress when calls stop are free. _(13 Nov 2026; Decided; rules: BIL-4, BIL-5; main (merged), ARCHITECTURE §17.8)_
+
+### D-45
+
+**Fair-use review.** 3 times the plan minutes two months in a row triggers a review; the owner talks to the business; nothing is cut off automatically. _(4 Dec 2026; Decided; rules: BIL-5; main (merged), ARCHITECTURE REQ-BIL-25)_
+
+### D-46
+
+**Yearly plans.** Decided 13 Nov 2026: yearly plans are charged once a year and allowances reset on the same day each month, with the same rollover and buffer. Still listed as open: the annual discount and rollover on downgrade, probably answered by the price list v11 (10 months' price for 12, 4 Dec 2026) and P7 (the lower plan's 20%); the owner has not confirmed closing it. Main has two D-46 rows for these two parts (§23.1 "D-46 (part)" and §23.2). _(9 Nov 2026; Partly decided; open question (ARCHITECTURE §23.2))_
+
+### D-47
+
+**Price hold.** Plan prices keep a 12-month hold, then 30 days' notice; add-ons have no hold and 30 days' notice at any time. _(4 Dec 2026; Decided; rules: BIL-1; main (merged), ARCHITECTURE REQ-BIL-35)_
+
+### D-48
+
+**Trial limits.** One trial per business, phone number and card (proposed). _(9 Nov 2026; Open; rules: BIL-1; open question (ARCHITECTURE §23.2))_
+
+### D-49
+
+**HIPAA add-on.** Price, and business associate agreements with every vendor handling the data. Owner and counsel. _(9 Nov 2026; Open; rules: BIZ-6, BIZ-8; open question (ARCHITECTURE §23.2))_
+
+### D-50
+
+**Sales tax.** US state sales tax on software for the Wyoming LLC (Stripe Tax can collect it). Owner and accountant. _(13 Nov 2026; Open; open question (ARCHITECTURE §23.2))_
+
+### D-51
+
+**Stripe account verification.** Verify the Stripe account (EIN, identity, address, US bank account), enable Billing, make sandbox keys, then the sandbox proofs. _(13 Nov 2026; Open; rules: NN-9; open question (ARCHITECTURE §23.2))_
+
+### D-52
+
+**Calls whose number and phone ID name two businesses.** Refuse and alert: the call belongs to neither business, is treated as a call for an unknown number, and Zella Voice admins get one urgent alert. _(27 Nov 2026; Decided; rules: NN-1, TEN-11, TEN-12; main (merged), ARCHITECTURE REQ-VOX-ISO-06)_
+
+### D-53
+
+**Workflow failure emails.** The separate migration was dropped; the workflow_failed alert rule decides (bell only unless urgent; urgent alerts always email). _(28 Nov 2026; Decided; rules: AUT-9, OBS-2; main (merged), ARCHITECTURE §23.2)_
+
+### D-54
+
+**Variable charges in USD.** Closed with the move to Stripe: auto-reload and yearly pay as you go are off-session charges on the saved card; monthly pay as you go is an item on the renewal invoice. _(13 Nov 2026; Decided; rules: BIL-3; main (merged), PAYMENTS_ARCHITECTURE §6.4, §6.9)_
+
+### D-55
+
+No document on main or on any remote branch uses D-55. It may have been skipped or lost. The main session should confirm. _(Not found; none)_
+
+### D-56
+
+**Owners choosing their own phone tabs.** Later work, not now. _(25 Nov 2026; Decided (later work); main (merged), ARCHITECTURE §23.1d)_
+
+### D-57
+
+**Live call strip and unread counts.** Live call status for the phone's live strip and unread inbox counts are later, as their own task. _(25 Nov 2026; Decided (later work); main (merged), ARCHITECTURE §23.1d)_
+
+### D-58
+
+**The Zella Voice app's look.** The current Zella Voice theme or a new one from the Stitch file. _(4 Dec 2026; Open; rules: UX-13; open question (ARCHITECTURE §23.2))_ Owner's words: "we will decide theme later"; "wer will decide theme and everything first update the docs" (4 Dec 2026).
+
+### D-59
+
+**How the app is built.** React Native, one shared codebase; the look (D-58) is decided before app work starts; the written trade-off ARC-10 requires goes in the app's first pull request. _(4 Dec 2026; Decided; rules: ARC-10; main (merged), ARCHITECTURE §23.2)_
+
+### D-60
+
+**Sign-in methods.** Email and password, plus Sign in with Apple and Google (each a sub-processor). _(4 Dec 2026; Decided; rules: PRV-8, SEC-19; main (merged), ARCHITECTURE §10.3)_
+
+### D-61
+
+**Store accounts.** App Store and Google Play developer accounts and the publisher name. _(4 Dec 2026; Open; open question (ARCHITECTURE §23.2))_ Owner's words: "where will i find the duns number" (4 Dec 2026).
+
+### D-62
+
+**Self sign-up details.** All 28 industries may sign themselves up (the six regulated ones only after legal review); a self sign-up never starts a trial on its own; documents are reviewed by hand first, an ID service later only with the owner's approval. _(4 Dec 2026; Decided; rules: BIZ-8, BIZ-9, PRV-8; main (merged), ARCHITECTURE REQ-LC-03)_
+
+### D-63
+
+**Failed plan payment stops service at once.** Everything stops immediately, the AI answering included. Current way back (5 and 6 Dec 2026): turning automatic payment back on, which charges the card for the current plan (D-153; whether this also cancels the earlier failed charge and Stripe's remaining retries, or otherwise prevents a second charge, is unresolved (G-28, D-153 open)), or the Pay to resume checkout (D-217); superseded wording: "service is back as soon as the current period's invoice is paid". Refined by D-112, D-123 to D-126, D-136 to D-138 and D-142. _(4 Dec 2026; Decided; rules: BIL-6 (changed on main); main (merged), ARCHITECTURE REQ-BIL-33)_
+
+### D-64
+
+**Downgrade and a lost paid add-on.** It stops at the change unless the owner ticks "Keep as a paid add-on". _(4 Dec 2026; Decided; rules: BIL-8; main (merged), ARCHITECTURE §17.3)_
+
+### D-65
+
+**Spend cap and add-on fees.** The spending cap counts only extra usage, not fixed add-on fees. _(4 Dec 2026; Decided; rules: BIL-5; main (merged), ARCHITECTURE §17.3)_
+
+### D-66
+
+**Who buys add-ons in the CRM.** The business owner role only, paying first. _(4 Dec 2026; Decided; rules: TEN-9; main (merged), ARCHITECTURE §17.3)_
+
+### D-67
+
+**Skipping the add-ons step.** Yes: "Continue without add-ons". _(4 Dec 2026; Decided; main (merged), ARCHITECTURE §17.3)_
+
+### D-68
+
+**Add-ons that need counsel.** 1-year recording storage, custom brand voice consent, call intelligence in regulated industries, toll-free verification, new sub-processors, automation packs in regulated industries. _(4 Dec 2026; Open; rules: PRV-8, BIZ-8; open question (ARCHITECTURE §23.2))_
+
+### D-69
+
+**Nova automation cap.** No cap on Nova; Core keeps 2 packs or 4 single automations. _(4 Dec 2026; Decided; main (merged), ARCHITECTURE §17.3)_
+
+### D-70
+
+**Industry packs.** The same plans and prices for all 28 industries; a business's own industry pack comes with its plan. _(4 Dec 2026; Decided; rules: BIZ-4; main (merged), ARCHITECTURE §17.3)_
+
+### D-71
+
+**Add-on costs in the margin view.** The profit view includes add-on costs, for the two Zella Voice owners only. _(4 Dec 2026; Decided; main (merged), ARCHITECTURE §17.3)_
+
+### D-72
+
+**Who sees costs.** Only the two Zella Voice owners, everywhere, never delegated approvers. Extended by D-85 and D-94. _(4 Dec 2026; Decided; main (merged) (records it); code on [#227](https://github.com/singhdhruv525-source/Zella-AI/pull/227) (merged))_
+
+### D-73
+
+**Bills.** How long a bill stays open, whether the business owner can cancel an admin-made bill, how the owner is told, and whether the quoted amount holds when paid later. _(4 Dec 2026; Open; open question (ARCHITECTURE §23.2))_
+
+### D-74
+
+**A failed add-on renewal.** Only that add-on pauses at once; calls and the plan keep working; it switches back on when a payment succeeds. _(4 Dec 2026; Decided; main (merged), ARCHITECTURE §17.3)_
+
+### D-75
+
+**Backend questions on limits.** Contacts limit (refuse only manual adds and imports, never calls), the extra synced calendar allowance, the seed list of each industry pack. _(4 Dec 2026; Open; open question (ARCHITECTURE §23.2))_
+
+### D-76
+
+**What callers hear while service is stopped for non-payment.** During a payment stop, calls go to the fallback number given at creation or sign-up, through the path the call gate already has (R12). The owner reconfirmed this on 5 Dec 2026. ARCHITECTURE now records it in §23.1g and REQ-BIL-33 (no longer in the open lists). _(5 Dec 2026; Decided (reconfirmed 5 Dec 2026); rules: BIL-6, P1; [#296](https://github.com/singhdhruv525-source/Zella-AI/pull/296) (open); ARCHITECTURE §23.1g)_
+
+### D-77
+
+**Smaller plans and the web CRM.** The web CRM is only for Apex and Custom; Core and Nova are app only, blocked on the server. _(4 Dec 2026; Decided; rules: NN-6, UX-3; main (merged), ARCHITECTURE REQ-MOB-01a)_ Owner's words: "yes they cant access the crm" (4 Dec 2026).
+
+### D-78
+
+**Web CRM access after a downgrade to Nova or Core.** When access ends and what the business is told; its data stays either way. D-160 (5 Dec 2026) makes every downgrade take effect from the next billing period, which suggests access ends then; the owner has not confirmed that or what the business is told. _(4 Dec 2026; Open; open question (ARCHITECTURE §23.2))_
+
+### D-79
+
+**Who approves Custom prices, discounts and trials.** An approver: either Zella Voice owner or an admin an owner chose, never for their own request. Approving never grants cost visibility. _(4 Dec 2026; Decided; rules: BIL-1, SEC-18; main (merged), rulebook header, ARCHITECTURE §23.2)_
+
+### D-80
+
+**Two Zella Voice owners.** The partner is an owner with exactly the same platform rights. Two-person rules need both owners, nobody approves their own request, and the system always keeps at least one owner. _(4 Dec 2026; Decided; rules: SEC-18, DEC-1; main (merged); code [#247](https://github.com/singhdhruv525-source/Zella-AI/pull/247) (merged))_ Owner's words: "therw are two owner so both are owner and partner" (4 Dec 2026).
+
+### D-81
+
+**Emergency when passing calls to a person is off.** No override and no transfer. The AI directs the caller to emergency services, records the emergency, and alerts the business with an email from Zella Voice and the app and CRM pop-up, never a text. Other urgent alerts are unchanged. _(4 Dec 2026; Decided; rules: AI-4, AI-20; main (merged); email [#248](https://github.com/singhdhruv525-source/Zella-AI/pull/248) (merged))_ Owner's words: "do one thing not text email buisness will get alert email from zella voice" (4 Dec 2026).
+
+### D-82
+
+**Phone designs start from UXKIN.** Every phone design decision starts from real app references in the UXKIN tools, named in the pull request, studied as patterns and never copied. _(4 Dec 2026; Decided; rules: UX-21, UX-24; main (merged), ARCHITECTURE REQ-MOB-18)_ Owner's words: "Everything related to phone design should be handled by uxkin plugin"; "Use uxkin plugi. For phone interface" (4 Dec 2026).
+
+### D-83
+
+**Emergency outside transfer hours with passing calls on.** The AI still tries the on-call person. If nobody answers, the business gets the emergency alert email, the pop-up and one callback. With passing calls off, D-81 applies. _(4 Dec 2026; Decided; rules: AI-4, AI-20; [#259](https://github.com/singhdhruv525-source/Zella-AI/pull/259) (open))_
+
+### D-84
+
+**Business data exports.** A business's own export includes everything, in sensitive industries too: call summaries and notes always, transcripts and recordings when its plan includes them. Zella Voice staff can never open it. Every export is audited. The export worker still needs a code change. _(4 Dec 2026; Decided; rules: PRV-3, PRV-5; [#259](https://github.com/singhdhruv525-source/Zella-AI/pull/259) (open))_
+
+### D-85
+
+**Plan costs in admin.** Plan-save records holding prices and Zella Voice costs are visible on the admin side only to the two Zella Voice owners. Extends D-72. _(4 Dec 2026; Decided; [#259](https://github.com/singhdhruv525-source/Zella-AI/pull/259) (open))_
+
+### D-86
+
+**Billing history inside a business.** Billing audit records (refunds, disputes, plan changes) are hidden from a business's staff and viewers; owners, admins and managers see them. _(4 Dec 2026; Decided; rules: TEN-9; [#259](https://github.com/singhdhruv525-source/Zella-AI/pull/259) (open))_
+
+### D-87
+
+**Google Business Profile sign-in.** Build the Google sign-in now, as its own pull request with a plan first for the owner's approval (plan approved 4 Dec 2026). A business's Google Business Profile is linked only by the business owner signing in to Google; the location comes from Google's list; one business per location; the refresh token only in Vault; the shared Zella Voice Google login is retired. Reviews stay off until it is done. #259 records the first part and #267 the second, as two different D-87 rows. _(4 Dec 2026; Decided; rules: NN-1, TEN-4, TEN-11, SEC-1; [#259](https://github.com/singhdhruv525-source/Zella-AI/pull/259) (open); built in [#267](https://github.com/singhdhruv525-source/Zella-AI/pull/267) (open), [#268](https://github.com/singhdhruv525-source/Zella-AI/pull/268) (open), [#270](https://github.com/singhdhruv525-source/Zella-AI/pull/270) (open), [#271](https://github.com/singhdhruv525-source/Zella-AI/pull/271) (open))_
+
+### D-88
+
+**Who receives a business export.** A Zella Voice owner may approve that an export runs but never opens or downloads it. Only the business owner who asked gets it, by a secure expiring email link, then sees "Your export has been mailed." Only the business owner can ask for an export. Not built yet. D-175 removes the Zella Voice approval step; D-176 and D-177 add the cancellation export and opening it in the CRM. _(4 Dec 2026; Decided (approval step superseded by D-175); rules: PRV-3, SEC-18, TEN-6; [#259](https://github.com/singhdhruv525-source/Zella-AI/pull/259) (open))_
+
+### D-89
+
+**Reusing a released phone number.** A released number goes to a different business only with a Zella Voice owner's approval, through the number move (consent, approval, 24 hour hold). Back to the same business needs no approval. _(4 Dec 2026; Decided; rules: COM-11, NN-1; [#259](https://github.com/singhdhruv525-source/Zella-AI/pull/259) (open); built in [#266](https://github.com/singhdhruv525-source/Zella-AI/pull/266) (open))_
+
+### D-90
+
+**Google sign-in details.** Only the business owner connects, changes or disconnects Google; the Google user must manage a verified profile; one profile per business (per location later); approved but unposted replies wait while disconnected, post only to the same profile, and after 7 days show "Not posted: Google was disconnected". The broader permission is accepted, used only to read and post approved replies. _(4 Dec 2026; Decided; rules: TEN-9, AI-18; [#259](https://github.com/singhdhruv525-source/Zella-AI/pull/259) (open); built in [#267](https://github.com/singhdhruv525-source/Zella-AI/pull/267) (open) to [#271](https://github.com/singhdhruv525-source/Zella-AI/pull/271) (open))_
+
+### D-91
+
+**Who assigns work.** Staff can never assign or claim any record or job. Only managers, admins and owners assign work; staff still work on and close what is assigned to them (to them personally, not their team: D-231). _(4 Dec 2026; Decided (narrowed by D-231); rules: TEN-9; [#259](https://github.com/singhdhruv525-source/Zella-AI/pull/259) (open))_
+
+### D-92
+
+**Export download link.** One-click link with no extra sign-in, opening a Zella Voice page with one "Download your export" button (so mail scanners can't download it); valid 7 days, one business and one export, stored only as a hash; removed from the stored copy of the email; each download audited. _(4 Dec 2026; Decided (extended by D-176, D-177); rules: SEC-16, SEC-20; [#259](https://github.com/singhdhruv525-source/Zella-AI/pull/259) (open))_ Owner's words: "No extra signin" (4 Dec 2026).
+
+### D-93
+
+**Actions promised in emails.** The business owner and admins may end a Zella Voice support access grant, stop a number move until Zella Voice completes it (new consent to try again), and ask for a failed texting registration to be resubmitted (by hand). Impersonation is not built now. Refined by D-234: consent for a new number move counts only if it is given after the stop. _(4 Dec 2026; Decided (refined by D-234); rules: SUP-2, COM-10; [#259](https://github.com/singhdhruv525-source/Zella-AI/pull/259) (open); plan [#273](https://github.com/singhdhruv525-source/Zella-AI/pull/273) (open); support access [#274](https://github.com/singhdhruv525-source/Zella-AI/pull/274) (open))_
+
+### D-94
+
+**Costs hidden from businesses.** Business owners never see Zella Voice's costs or profit. Plan-save records holding them are hidden from every member of the business; owners see their own plan and price in Billing. _(5 Dec 2026; Decided; rules: NN-1, TEN-9; [#259](https://github.com/singhdhruv525-source/Zella-AI/pull/259) (open))_ Owner's words: "Why buisness owner will see zella voice cost and profit on their plan" (5 Dec 2026).
+
+### D-95
+
+**One callback per failed transfer.** A refused or failed transfer creates exactly one callback for that call, never two: urgent, keeping an emergency's words, with the other reason added to its note. _(5 Dec 2026; Decided; rules: AI-20; [#278](https://github.com/singhdhruv525-source/Zella-AI/pull/278) (open))_ Owner's words: "It should only create 1" (5 Dec 2026).
+
+### D-96
+
+**Where the AI model name may be shown.** Only to Zella Voice platform admins (AI and phone > Receptionists; Security and abuse). Never in the business CRM, the business app, or to callers and customers. _(5 Dec 2026; Decided; rules: AI-19, REL-11; [#281](https://github.com/singhdhruv525-source/Zella-AI/pull/281) (open))_ Owner's words: "Admin cab see that not buisness crm and app" (5 Dec 2026).
+
+### D-97
+
+**How a port-out starts (PO1).** The business requests a port-out in its CRM; it reaches the admin dashboard; Zella Voice support calls the business from a number in its records to verify and ask the reason, or emails the owner a signed one-time link (Confirm or "This wasn't me"); only then is it accepted. A carrier request with no accepted request is rejected 4 hours before Telnyx's deadline. Every step audited. _(5 Dec 2026; Decided; rules: COM-11, SEC-18, SEC-20; [#280](https://github.com/singhdhruv525-source/Zella-AI/pull/280) (open))_ Owner's words: "From admin dashboard if any buisness ask to port out that number that has been built or not" (5 Dec 2026).
+
+### D-98
+
+**Port-out PIN (PO2, PO3).** Only the business owner sees the PIN, once; stored only as a hash; a lost PIN means a new one; one PIN per number, never shared across businesses. Refined by D-233: Zella Voice never keeps the PIN in a readable form, emails the business owner the steps, and the owner gives the PIN to the new carrier. _(5 Dec 2026; Decided (refined by D-233); rules: NN-1, SEC-1; [#280](https://github.com/singhdhruv525-source/Zella-AI/pull/280) (open))_
+
+### D-99
+
+**Port-out response time (PO4).** A genuine request is approved within 4 business hours; Zella Voice never waits for Telnyx to approve on silence. _(5 Dec 2026; Decided; [#280](https://github.com/singhdhruv525-source/Zella-AI/pull/280) (open))_
+
+### D-100
+
+**Unpaid bills never block a port-out (PO5).** The balance stays owed and is collected separately; the approver sees it as information only. _(5 Dec 2026; Decided; rules: BIL-6; [#280](https://github.com/singhdhruv525-source/Zella-AI/pull/280) (open))_
+
+### D-101
+
+**Porting out the last number (PO6).** It cancels the Zella Voice plan through the normal cancellation path, at the end of the paid period, with no refund; the owner is notified. _(5 Dec 2026; Decided; rules: SUP-5; [#280](https://github.com/singhdhruv525-source/Zella-AI/pull/280) (open))_
+
+### D-102
+
+**Numbers after cancellation (PO7).** When the cancellation takes effect (end of the paid period), the numbers are released at once and only records are kept. The business is warned to port out first. A port-out in progress holds the number; a rejected port-out keeps it 7 days. Replaces the 30-day release (REQ-BIL-50). _(5 Dec 2026; Decided; rules: PRV-4, COM-11; [#280](https://github.com/singhdhruv525-source/Zella-AI/pull/280) (open))_
+
+### D-103
+
+**At most 2 call attempts per sequence (PL2).** For every business, now. The choice of 3 tries is removed; saved values above 2 become 2, backed up, with an audit row per business (data change approved). _(5 Dec 2026; Decided; rules: COM-4, DB-5; [#286](https://github.com/singhdhruv525-source/Zella-AI/pull/286) (merged))_ Owner's words: "Callbacks allow 3 attempts; your rule says at most 2" (owner relaying the conflict, 5 Dec 2026).
+
+### D-104
+
+**At most 1 check-in per visit (PL7).** For every business; the "after every visit" choice is removed. A saved value stays but has no effect. _(5 Dec 2026; Decided; rules: COM-4, DB-5; [#285](https://github.com/singhdhruv525-source/Zella-AI/pull/285) (open))_
+
+### D-105
+
+**Calls at the same time come from the plan (PL3).** Core 2, Nova 5, Apex 10; Custom set per business (20 until a Zella Voice owner sets it). Businesses without one of these tiers keep 10 until the price list v11 is applied. _(5 Dec 2026; Decided; rules: BIL-8; [#287](https://github.com/singhdhruv525-source/Zella-AI/pull/287) (open))_
+
+### D-106
+
+**Auto-reload cap comes from the plan (PL4).** $100 Core, $300 Nova, $600 Apex; only a Zella Voice owner raises it for one business, audited. Saved higher limits are not rewritten. _(5 Dec 2026; Decided; rules: BIL-5, BIL-8; [#289](https://github.com/singhdhruv525-source/Zella-AI/pull/289) (open))_
+
+### D-107
+
+**Plain apology when the receptionist can't be synced.** The business sees "Sorry, Zella Voice has a technical issue with your receptionist. We're working to fix it as soon as possible." The technical reason stays with Zella Voice admins; the database stops sending it to members. _(5 Dec 2026; Decided; rules: SEC-14, UX-3, UX-10; [#291](https://github.com/singhdhruv525-source/Zella-AI/pull/291) (open))_
+
+### D-108
+
+**The one callback when an emergency transfer fails late.** The one open callback keeps "EMERGENCY" words and urgent priority, in either order of events. _(5 Dec 2026; Decided; rules: AI-20; [#292](https://github.com/singhdhruv525-source/Zella-AI/pull/292) (open))_
+
+### D-109
+
+**Background work verifies the business from the stored record.** Every automation, workflow, scheduled job, webhook and background task takes the business from the trusted stored record, never the payload; every record it touches and every external action must belong to that business; mismatches are refused, recorded, alerted and never guessed. _(5 Dec 2026; Decided; rules: NN-1, TEN-3, TEN-12, TEN-13; [#290](https://github.com/singhdhruv525-source/Zella-AI/pull/290) (open))_ Owner's words: "make sure all the zella voice iautomation workflow scheduled and job and webhooks and background tasks verify tge buisness associated with every event using the trusted record ... reject mismatched or unverfiable business data" (5 Dec 2026).
+
+### D-110
+
+**Emergency email queued while email was off.** If the call was acknowledged afterwards, the email ends withdrawn ("the emergency call was acknowledged") when email is switched on, never sent stale. Every other old email still ends as a dry run. _(5 Dec 2026; Decided; rules: ARC-4, ARC-8; [#288](https://github.com/singhdhruv525-source/Zella-AI/pull/288) (open))_
+
+### D-111
+
+**Legal hold and a Vapi deletion already in flight.** The owner accepts the gap: no lock is held across the call to Vapi; the hold alerts at once that a deletion "may have been sent", a person follows up, and nothing cancelled by a hold is retried after release. _(5 Dec 2026; Decided; rules: PRV-4, NN-11; [#232](https://github.com/singhdhruv525-source/Zella-AI/pull/232) (merged))_ Owner's words: "yes do both, accept the gap with alert" (5 Dec 2026).
+
+### D-112
+
+**No read-only stage for non-payment.** When a plan payment fails, automations and the receptionist stop at once (D-63). The business can sign in, see its data and pay, and sees a clear alert; it can't add or change anything until it pays. _(5 Dec 2026; Decided; rules: BIL-6; [#296](https://github.com/singhdhruv525-source/Zella-AI/pull/296) (open) (plan; built as R12))_
+
+### D-113
+
+**Business invitation emails switch.** auth_invite_emails_live is a normal live switch (two people to turn on, one to turn off), covers every business invitation email (to business staff and business owners), and is added off. Invitations to Zella Voice's own admins are outside it and always send (D-146); turning it on is a separate owner approval right after the apply. _(5 Dec 2026; Decided (scoped by D-146); rules: ARC-8, NN-3; [#296](https://github.com/singhdhruv525-source/Zella-AI/pull/296) (open))_
+
+### D-114
+
+**When a number release request expires.** On its own only while number_orders_enabled is off; while it is on, a person decides. _(5 Dec 2026; Decided; rules: ARC-8; [#296](https://github.com/singhdhruv525-source/Zella-AI/pull/296) (open))_
+
+### D-115
+
+**Role changes from the admin business page.** Admin, manager, staff and viewer only; making or removing a business owner waits for the ownership transfer feature. For Zella Voice admins this is superseded by D-173: they set roles up to Manager only, and only the business owner makes someone an Admin. _(5 Dec 2026; Decided (admin path superseded by D-173); rules: TEN-9, SEC-18; [#296](https://github.com/singhdhruv525-source/Zella-AI/pull/296) (open))_
+
+### D-116
+
+**Changing plan from the admin business page.** Included in the #169 rebuild as its own small pull request (R11): Stripe businesses pick Core, Nova or Apex; a hand-set price only through a Custom request. _(5 Dec 2026; Decided; rules: BIL-8; [#296](https://github.com/singhdhruv525-source/Zella-AI/pull/296) (open))_
+
+### D-117
+
+**Overlapping closed days.** Refused everywhere (admin page and business app) by one shared database rule. Narrowed by D-157 (the exact overlap rule) and D-163 (only the business owner sets closed days, in the app). _(5 Dec 2026; Decided (narrowed by D-163); rules: NN-6, ARC-7; [#296](https://github.com/singhdhruv525-source/Zella-AI/pull/296) (open))_
+
+### D-118
+
+**Who retries a stuck call deletion.** Only the two Zella Voice owners, with a fresh two-step code, never during a legal hold, audited. _(5 Dec 2026; Decided; rules: ARC-4, AUT-5, SEC-18; [#232](https://github.com/singhdhruv525-source/Zella-AI/pull/232) (merged))_
+
+### D-119
+
+**Rollback of a security rule needs an owner's approval.** A guarded rollback runs only after a Zella Voice owner approved that specific rollback with a fresh two-step code and a reason; the approval lasts 24 hours, is used once, and is audited. Never a free-text bypass. _(5 Dec 2026; Decided; rules: NN-10, SEC-18, DB-4; [#358](https://github.com/singhdhruv525-source/Zella-AI/pull/358) (open), [#491](https://github.com/singhdhruv525-source/Zella-AI/pull/491) (open))_
+
+### D-120
+
+**Calendar sync verifies an event before changing it.** Before updating or deleting a Google or Outlook event, Zella Voice checks it exists and belongs to that business's connection; otherwise nothing changes and the item fails visibly. _(5 Dec 2026; Decided; rules: NN-1, TEN-13; [#605](https://github.com/singhdhruv525-source/Zella-AI/pull/605) (open))_
+
+### D-121
+
+**A checkout that never reached Stripe releases the plan.** A "preparing" checkout that is refused or stops is released; a sweep releases ones older than an hour that sent nothing to Stripe; anything that may have reached Stripe keeps the hold. The release time (1 hour) was delegated by the owner to the payments team, which chose 1 hour. _(5 Dec 2026; Decided; rules: BIL-3, ARC-4; [#604](https://github.com/singhdhruv525-source/Zella-AI/pull/604) (open))_
+
+### D-122
+
+**CodeAnt AI replaces CodeRabbit.** CodeAnt AI reviews pull requests, with its rules in .codeant/review.json. It receives code and pull request text only, never customer data or secrets. _(5 Dec 2026; Decided; rules: VEN-6, PRV-8, NN-5; [#297](https://github.com/singhdhruv525-source/Zella-AI/pull/297) (merged))_ Owner's words: "i have deleted organisation on coderabbit"; "codeant?" (5 Dec 2026).
+
+### D-123
+
+**How a failed payment stops service.** At once: a past_due plan subscription counts as stopped straight away, through one database check used by the call gate, automation claims and the write guard. _(5 Dec 2026; Decided; rules: BIL-6; [#296](https://github.com/singhdhruv525-source/Zella-AI/pull/296) (open) (R12))_
+
+### D-124
+
+**Writes refused while unpaid.** Members' writes to business data are refused; opt-outs and consent, paying and billing, sign-in, two-step setup and the person's own profile stay allowed. _(5 Dec 2026; Decided; rules: BIL-6, NN-8; [#296](https://github.com/singhdhruv525-source/Zella-AI/pull/296) (open) (R12))_
+
+### D-125
+
+**Payment stop behind a live switch.** payment_stop_live, off by default; while off it only records what it would have stopped. _(5 Dec 2026; Decided; rules: ARC-8, NN-3; [#296](https://github.com/singhdhruv525-source/Zella-AI/pull/296) (open) (R12))_
+
+### D-126
+
+**Fallback number is mandatory.** Every business gets a fallback (forwarding) number when it is created. If one is missing anyway, the call gate ends the call politely and raises a platform alert. _(5 Dec 2026; Decided (refined by D-228); rules: BIL-6, OBS-2; [#296](https://github.com/singhdhruv525-source/Zella-AI/pull/296) (open) (R12c))_
+
+### D-127
+
+**Returning a released number at the plan's number limit.** Keep refusing it; an admin pauses another number or raises the plan first. A returned number is not exempt from the limit. _(5 Dec 2026; Decided; rules: BIL-8; [#266](https://github.com/singhdhruv525-source/Zella-AI/pull/266) (open))_
+
+### D-128
+
+**Linking a message from an unrecognized caller.** It links to an existing customer only when the caller gives that customer's number and one more matching detail (full name, booking confirmation code, or a booking's date, time or service). The AI never reads details out; the database checks the match. Otherwise it becomes a new contact for staff to link. _(5 Dec 2026; Decided; rules: AI-5, SEC-21, NN-6, TEN-11; [#262](https://github.com/singhdhruv525-source/Zella-AI/pull/262) (merged) (records it; build is its own PR))_ Owner's words: "she needs to confirm the number and the booking confirmation or her number her full name any thing realted to that booking" (5 Dec 2026).
+
+### D-129
+
+**Reminder emails and texts retry like follow-ups.** A reminder refused for a rate limit (429) waits 30 minutes before its next try; a timeout is recorded as "No answer from the provider"; other refusals keep the usual 10 minute wait. _(5 Dec 2026; Decided; rules: ARC-4, ARC-7, VEN-4; [#677](https://github.com/singhdhruv525-source/Zella-AI/pull/677) (open))_ Owner's words: "whatever code ant is finding its good to fix" (5 Dec 2026).
+
+### D-130
+
+This number was never given to a decision. _(Not used; none)_
+
+### D-131
+
+**Fallback number enforced by the database.** A live business always has a valid fallback number; it can be replaced but never cleared; business creation refuses a business without one; checked on write. _(5 Dec 2026; Decided (refined by D-228); rules: NN-6, DB-8; [#296](https://github.com/singhdhruv525-source/Zella-AI/pull/296) (open))_
+
+### D-132
+
+**What stays allowed while stopped for non-payment.** Marking notifications read, support tickets, customer data requests, exports, cancel and delete requests stay allowed; team invitations are refused, except removing or deactivating a member. _(5 Dec 2026; Decided; rules: BIL-6, PRV-5; [#296](https://github.com/singhdhruv525-source/Zella-AI/pull/296) (open) (R12b))_
+
+### D-133
+
+**Ending support access and reads in flight.** "End it now" applies to every support read that starts after it; a read already past its check finishes its one page (at most 50 rows). _(5 Dec 2026; Decided; rules: SUP-1, SUP-2; [#274](https://github.com/singhdhruv525-source/Zella-AI/pull/274) (open))_
+
+### D-134
+
+**Sample data in the release rehearsal.** The release rehearsal may load sample data on its isolated copy, and removes it after every run. _(5 Dec 2026; Decided (being recorded); rules: QA-1, QA-5, BIZ-9; branch stacked on [#284](https://github.com/singhdhruv525-source/Zella-AI/pull/284) (open), being recorded by another agent)_
+
+### D-135
+
+**Erasing a customer clears the "why they left" note.** Erasing a customer also clears customers.lost_reason. _(5 Dec 2026; Decided; rules: PRV-5; being built on top of [#680](https://github.com/singhdhruv525-source/Zella-AI/pull/680) (open))_
+
+### D-136
+
+**Stripe charges only when automatic payment is on.** With automatic payment on, Stripe charges and retries; with it off, Stripe doesn't charge. Either way service is stopped while the current plan invoice is unpaid and back as soon as it is paid. The automatic payment setting exists today and only the business owner changes it. Refined by D-142: with automatic payment on, an unpaid renewal invoice stops service only when Stripe's charge fails, not during the charge window. _(5 Dec 2026; Decided (refined by D-142); rules: BIL-6, NN-9; not built; a payments review is checking the code)_ Owner's words: "Stripe tries to charge only if auto charge is on. If it's not, it will not do anything, and in the meantime Zella Voice services won't work. Once the payment goes through, the service will be live again." (5 Dec 2026).
+
+### D-137
+
+**Automatic payment off: service stops at renewal until paid.** Current rule (with D-218): with automatic payment off, service stops on the renewal date if the prepaid checkout for the new period has not been paid, and resumes as soon as it is paid. The owner chose this knowing such a business is off at each renewal until it pays. The checkout can be paid from 7 days before renewal (D-138). Superseded wording, before D-218: "if the new plan invoice is unpaid". _(5 Dec 2026; Decided (changed by D-218); rules: BIL-6; not built; a payments PR will implement it)_
+
+### D-138
+
+**Prepaid: the renewal bill is issued 7 days early.** Zella Voice is prepaid. Current rule (with D-218): with automatic payment off, from 7 days before renewal the billing page offers the prepaid checkout for the next period, the same checkout as D-217, and Zella Voice emails a link to it; it can be paid then; not paid by the renewal date means service stops until paid (D-137). Replaces the 27 Nov 2026 "no paying early" rule. Superseded wording, before D-218: "next period's plan bill is issued 7 days before renewal". _(5 Dec 2026; Decided (updated by D-218); rules: BIL-6; not built; payments PR)_ Owner's words: "it's a prepaid service" (5 Dec 2026).
+
+### D-139
+
+**Erasing a customer removes everything.** When a business's customer asks to be deleted, everything about them is erased within 30 days: staff notes, their messages, call notes, appointment notes, addresses and so on. Kept: the opt-out list, a short record that the deletion was done, and payment amounts for taxes with names and descriptions removed. The owner also confirmed that a cancelled business's data is deleted 30 days after it cancels (D-13). Refined by D-232: late details that arrive for an already erased customer are thrown away automatically. _(5 Dec 2026; Decided (refined by D-232); rules: PRV-5, NN-8, PRV-4; not built yet)_
+
+### D-140
+
+**Automatic payment on by default.** Automatic payment is on by default at onboarding; turning it off asks the owner for a reason. _(5 Dec 2026; Decided; rules: BIL-6, UX-12; not built; payments PR)_
+
+### D-141
+
+**No auto top-up without automatic payment.** With automatic payment off, auto top-up (auto-reload) is off too. _(5 Dec 2026; Decided; rules: BIL-5; not built; payments PR)_
+
+### D-142
+
+**Service keeps running during Stripe's charge window.** With automatic payment on, service keeps running during Stripe's charge window (about 1 hour after renewal) and stops at once only if the charge fails. This refines D-136 (service stopped while the plan invoice is unpaid): during the charge window the invoice is unpaid but service stays on. _(5 Dec 2026; Decided (refines D-136); rules: BIL-6, P1; not built; payments PR)_
+
+### D-143
+
+**Plan change inside the 7 days before renewal.** With automatic payment off, a plan change inside the 7 days before renewal voids the early bill and issues a new one for the new plan. Changed by D-218: there is no early bill to void; the owner picks the plan inside the checkout. _(5 Dec 2026; Decided (changed by D-218); rules: BIL-3, BIL-8; not built; payments PR)_
+
+### D-144
+
+**Upgrade after the next period was paid early.** With automatic payment off and the next period already paid early through the prepaid checkout (D-138, D-218), an upgrade or an extra line before renewal is allowed at once, prorated. The difference for the rest of the period is paid at the same time as the change. Superseded wording, before D-218: "the next period's bill already paid early". _(5 Dec 2026; Decided (changed by D-218); rules: BIL-3, BIL-8; not built; payments PR)_ Owner's words: "build prorate for that, the amount will be calculated on that and the rest of the amount he will pay at the same time" (5 Dec 2026).
+
+### D-145
+
+**Business invitation switch until launch.** Business invitation emails stay behind their switch (D-113) only until launch. While the switch is off, invitations are saved but not emailed, and the screen says so; staff use Resend once it is on. At launch the owner turns the switch on once, and from then on business invitations always send. _(5 Dec 2026; Decided; rules: ARC-8, NN-3, UX-1, UX-2; not built yet)_
+
+### D-146
+
+**Zella Voice admin invitations always send.** Invitations to Zella Voice's own admins always send and are never behind the business invitation switch (see D-113 and D-145). _(5 Dec 2026; Decided; rules: ARC-8, SEC-17; not built yet)_
+
+### D-147
+
+**Zella Voice admins may change a business's AI model.** The Zella Voice admin dashboard has the authority to change the AI model for a business. The model name stays visible to Zella Voice admins only (D-96) and comes from settings. _(5 Dec 2026; Decided; rules: AI-15, AI-19, SEC-18; not built yet)_ Owner's words: "Admin dashboard should have the authority to change the model as well for that buisness" (5 Dec 2026).
+
+### D-148
+
+**Admin dashboard first, then the CRM redesign.** Finish the Zella Voice admin dashboard first; the business CRM gets a full redesign after that. Until then CRM screens get functional and truthfulness fixes only, no visual polish. _(5 Dec 2026; Decided; rules: UX-1, BIZ-1; working plan (agents' conduct notes); no PR)_ Owner's words: "ohk keep like that once we are complete with the admin dashbord we will move to crf redesign" (5 Dec 2026).
+
+### D-149
+
+**Every screen is built by a 4-step team.** Reconfirms the owner's instructions of 2 Dec and 4 Dec 2026. Every screen is built in this order: (1) an owner-controls reviewer, a senior SaaS admin with 30 years of experience acting as the owner, says what to add, build or remove; (2) a dashboard designer designs it with the dashboard-design plugin, the superpowers skills, the Zella Voice theme and design rules, and UXKIN for phone; (3) UX and content (frontend-design plugin) writes every word and makes a clickable phone and desktop mock-up that the owner approves; (4) a backend engineer and a frontend builder build exactly the approved mock-up, then the designer and the reviewer check the real screen against it. _(5 Dec 2026; Decided (reconfirmed 5 Dec 2026); rules: UX-7, UX-21, AGT-7; working process for every screen; no PR)_ Owner's words: "this will be your team from now" (5 Dec 2026).
+
+### D-150
+
+**No admin invitations to a business stopped for non-payment.** Zella Voice admins can't invite staff to a business that is stopped for non-payment: the same rule as for the business's own members (D-132). _(5 Dec 2026; Decided; rules: BIL-6, TEN-6; being built in R8 of the #169 rebuild ([#296](https://github.com/singhdhruv525-source/Zella-AI/pull/296) (open)))_
+
+### D-151
+
+**Owner told when a Zella Voice admin invites someone.** The business owner is always notified when a Zella Voice admin invites someone to their business. _(5 Dec 2026; Decided; rules: TEN-6, SUP-1, SEC-18; being built in R8 of the #169 rebuild ([#296](https://github.com/singhdhruv525-source/Zella-AI/pull/296) (open)))_
+
+### D-152
+
+**What staff see while a business is paused for payment.** Staff, managers and viewers of a business paused for payment see a simple notice: "Service is paused. Calls are going to the business's fallback number. Your owner has the details." (updated 5 Dec 2026; it said "own phone"). No money or billing details; the stop's reason is shown to owners and admins only. _(5 Dec 2026; Decided; rules: TEN-9, UX-1, UX-10; not built yet)_
+
+### D-153
+
+**Turning automatic payment back on while paused.** If the owner turns automatic payment back on while the business is paused, the card is charged for the current plan straight away, and service resumes when the charge succeeds. Confirmed on 6 Dec 2026: this and the Pay to resume checkout (D-217) are the two ways back. Superseded wording, before 6 Dec 2026: "the open unpaid bill is charged right away". Owner decision pending (G-28, deferred 6 Dec 2026): what happens to the earlier failed charge and Stripe's remaining retries when automatic payment is turned back on. D-219 cancels it only on the Pay to resume path. _(5 Dec 2026; Decided (confirmed 6 Dec 2026); rules: BIL-6, BIL-3; not built; payments PR)_ Owner's words: "Keep both" (6 Dec 2026).
+
+### D-154
+
+**Goodwill grace period for a paused business.** A Zella Voice owner may give a business paused for payment a goodwill grace period from the admin dashboard, for as many days as they decide. Other Zella Voice admins may give at most 2 days. Every grant is audited. _(5 Dec 2026; Decided; rules: BIL-6, SEC-18, TEN-6; not built yet)_ Owner's words: "only owner can give that grace period from their dashboard; they can decide for how many days; and Zella Voice team can only give for 2 days" (5 Dec 2026).
+
+### D-155
+
+**Paid extras added from the admin dashboard.** A paid extra (an extra seat or number) added from the admin dashboard is requested by the Zella Voice team, approved by a Zella Voice owner, and the business owner is told before being charged. _(5 Dec 2026; Decided; rules: BIL-1, BIL-3, SEC-18; not built yet)_
+
+### D-156
+
+**Number purchase approval shows cost and plan room.** When a Zella Voice owner approves a request to buy a phone number for a business, the approval shows the number's monthly cost and the business's plan room, for example "1 of 1 numbers used: this would be an extra, paid number". The plan room is built in #688; the cost comes in a follow-up that stores the searched price on the request. _(5 Dec 2026; Decided; rules: BIL-1, BIL-8, DEC-2; plan room in [#688](https://github.com/singhdhruv525-source/Zella-AI/pull/688) (open); cost in a follow-up PR, not built)_
+
+### D-157
+
+**Closed days overlap rule.** A full closed day can't overlap any other entry on that date. Several separate special-hours ranges on one date are allowed; overlapping or identical ranges are refused. Refines D-117 (one shared database rule for the admin page and the business app). _(5 Dec 2026; Decided; rules: NN-6, DB-8; not built yet (refines D-117, [#296](https://github.com/singhdhruv525-source/Zella-AI/pull/296) (open)))_
+
+### D-158
+
+**Owner told when a Zella Voice admin changes closed days.** Was: the business owner is always told, in the app, when a Zella Voice admin adds or removes a closed day. Superseded the same day by D-163: Zella Voice admins don't set closed days at all. _(5 Dec 2026; Superseded; rules: TEN-6, SUP-1; not built yet)_
+
+### D-159
+
+**Admin-started upgrade confirmed by the business owner.** An upgrade started by a Zella Voice admin is confirmed by the business owner in their CRM, with the exact prorated amount, before any charge. D-161 sets how: the owner pays the prorated bill at once in the app. _(5 Dec 2026; Decided (refined by D-161); rules: BIL-3, BIL-8, SEC-18; not built yet)_
+
+### D-160
+
+**Downgrades only by the business owner, from the next period.** Downgrades are done by the business owner from their own CRM and take effect from the next billing period. The admin dashboard doesn't start downgrades. Relation to D-78: D-78 (when web CRM access ends after a downgrade from Apex or Custom to Nova or Core, and what the business is told) stays open; D-160 sets when every downgrade takes effect, so access most likely ends then, but the owner has not said so. Core and Nova have no web CRM (D-77), so for them "their CRM" means the Zella Voice app. _(5 Dec 2026; Decided; rules: BIL-8, TEN-9; not built yet)_ Owner's words: "they can downgrade from their CRM but downgrade happens from next month" (5 Dec 2026).
+
+### D-161
+
+**Admin-started upgrades only on the business's request, paid at once.** A Zella Voice admin starts an upgrade only when the business asked for it (for example by phone), with the reason noted. The prorated bill is generated at once and the business owner must pay it immediately in their app; the plan changes only when that payment succeeds, and nothing changes if it stays unpaid. Refines D-159. _(5 Dec 2026; Decided; rules: BIL-3, BIL-8, SEC-18; not built yet)_ Owner's words: "this will only happen when customer called us to make the upgrade; it will get upgraded within a few minutes and his pro rata based bill will get generated and he has to pay that immediately otherwise it won't get updated" (5 Dec 2026).
+
+### D-162
+
+**Downgrade over the new plan's limits.** When a downgrade leaves the business over the new plan's limits, a pop-up lists the benefits it loses and the extra charge for keeping the extras; if the owner accepts, the amount is added to their bill. Goes with D-64 (keep a lost add-on as paid) and D-160. _(5 Dec 2026; Decided; rules: BIL-8, UX-6, UX-2; not built yet)_
+
+### D-163
+
+**Closed days are set only by the business owner.** Closed days are set only by the business owner, in their own app, never by Zella Voice admins. Narrows D-117 (no admin page for closed days) and supersedes D-158. _(5 Dec 2026; Decided; rules: TEN-9, TEN-6; not built yet; changes the admin closed-days part of [#296](https://github.com/singhdhruv525-source/Zella-AI/pull/296) (open))_ Owner's words: "why would we mark the buisness owner willl decide when he have the holiday" (5 Dec 2026).
+
+### D-164
+
+**The design rule is the current DESIGN_SYSTEM.md; mock-ups use real components.** The design rule is the current `docs/DESIGN_SYSTEM.md` on main. Mock-ups are built from the app's real components and shell, never hand-made layouts. _(5 Dec 2026; Decided; rules: UX-13, UX-15, AGT-7; working process; ARCHITECTURE §23.1g on [#693](https://github.com/singhdhruv525-source/Zella-AI/pull/693) (open))_ Owner's words: "we chanded the complete design rule" (5 Dec 2026).
+
+### D-165
+
+**Industry-based CRM design, 28 mock-ups.** The business CRM is designed per industry, driven by each industry's configuration (no industry code paths). Each industry's CRM look follows the design system. The owner approves 28 mock-ups, one per industry; scope is all 28 industries. Timing stays after the admin dashboard (D-148). _(5 Dec 2026; Decided; rules: BIZ-4, BIZ-10, UX-13; not started (after the admin dashboard))_ Owner's words: "industry based design for the crm as well"; "as mentioned in complete design rule"; "28 mock-ups"; "all" (5 Dec 2026).
+
+### D-166
+
+**Callback linked to another business's call: full fix.** A callback can be linked to another business's call today (found in a cross-business test; only server code can do it). The full fix: a composite foreign key on (business_id, call_id) so the database refuses it, plus a check in the function that writes callbacks. New migration with a tested rollback; production only with the owner's approval. _(5 Dec 2026; Decided; rules: NN-1, TEN-5, DB-8, TEN-15; built in [#710](https://github.com/singhdhruv525-source/Zella-AI/pull/710) (merged), not applied)_
+
+### D-167
+
+**Tenant isolation everywhere.** Every request, automation, workflow, scheduled job, webhook and background task takes its business from trusted records, never from a business ID in the payload (that is a clue to check, not proof). It checks that every related record and every action belongs to that same business, rejects and records any mismatch, and uses the least privilege needed. Workflows that use the service role check explicitly, because that credential bypasses row security. Each scenario is tested with mixed records from two businesses, and every scenario gets a diagram in `docs/TENANT_ISOLATION_AUDIT.md` (an audit PR is coming). Extends D-109; adds to TEN-3, TEN-4, TEN-11, TEN-13 and ARCHITECTURE §6.9. _(5 Dec 2026; Decided; rules: NN-1, TEN-3, TEN-4, TEN-11, TEN-13, TEN-15, SEC-7; audit PR coming (`docs/TENANT_ISOLATION_AUDIT.md`))_ Owner's words: "Every Zella Voice automation needs tenant isolation too, so an event or action for Business A cannot use Business B’s data or run on its behalf."; "The diagram should be related to every scenario" (5 Dec 2026, owner's pasted brief).
+
+### D-168
+
+**Resend wording.** A button that sends something again says "Send again", and "Cancel" closes a dialog, as the design system's word table says. _(5 Dec 2026; Decided; rules: BRD-4, UX-15; design system word table (main); sweep as needed)_
+
+### D-169
+
+**A dedicated tenant isolation specialist.** A standing tenant isolation specialist owns the isolation audit, every tenant isolation fix, a pass or fail review of every change that touches tenant data, row security, SECURITY DEFINER functions, worker envelopes, webhooks or service role use, and keeping the three-business suite complete. Goes with D-109 and D-167. _(5 Dec 2026; Decided; rules: NN-1, TEN-7, TEN-15, AGT-1; working process; audit PR coming)_ Owner's words: "a deicated tenanant isolation specialist should handle these things" (5 Dec 2026).
+
+### D-170
+
+**Build business export delivery now.** The business export delivery of D-88 and D-92 (only the business owner asks for and receives it, by a one-click expiring link; Zella Voice staff never open it) is to be built now. The screen team has started with the owner-controls reviewer's brief (D-149). _(5 Dec 2026; Decided; rules: PRV-3, SEC-16, SEC-18; being built by the screen team; no PR yet)_ Owner's words: "build that as well with your team" (5 Dec 2026, relayed by the main session).
+
+### D-171
+
+**Main asks CodeAnt to review every changed head.** The main session posts `@codeant-ai: review` on any pull request whose head changed after CodeAnt's last completed review, so every head gets reviewed before the owner merges. Changes the earlier working rule that only the owner posts that command. _(5 Dec 2026; Decided; rules: REL-4, NN-5, QA-4; working process)_ Owner's words: "Yes, always" (5 Dec 2026, relayed by the main session).
+
+### D-172
+
+**Owner told when a Zella Voice admin changes a member's role.** The business owner is always told when a Zella Voice admin changes a member's role in their business. _(5 Dec 2026; Decided; rules: TEN-6, TEN-9, SUP-1, SEC-18; [#697](https://github.com/singhdhruv525-source/Zella-AI/pull/697) (merged))_
+
+### D-173
+
+**Zella Voice admins set roles up to Manager only.** Zella Voice admins may set a member's role up to Manager only; only the business owner makes someone an Admin. Supersedes D-115 for the admin path and keeps ARCHITECTURE REQ-LC-06 (only owners invite admins) as written. _(5 Dec 2026; Decided; rules: TEN-9, SEC-18, TEN-6; [#697](https://github.com/singhdhruv525-source/Zella-AI/pull/697) (merged))_
+
+### D-174
+
+**R8 v2 staff invitations mock-up approved.** The owner approved the R8 v2 staff invitations mock-up; it is built exactly as approved (D-149). _(5 Dec 2026; Decided; rules: UX-1, AGT-7; R8 of the #169 rebuild ([#296](https://github.com/singhdhruv525-source/Zella-AI/pull/296) (open)), being built)_
+
+### D-175
+
+**Exports need no Zella Voice approval.** A business export has no Zella Voice approval step. It runs at once after the business owner confirms with a fresh two step code, and the Zella Voice owners are told. Replaces the approval in D-88. The code confirms an owner's own request; a cancelled business's automatic final export (D-176) needs none (D-196). _(5 Dec 2026; Decided; rules: PRV-3, PRV-5, SEC-18; being built (D-170))_
+
+### D-176
+
+**Final export prepared on cancelling.** When a business cancels, its final export is prepared automatically and the download link is emailed to the business owner. The cancellation starts it, so the fresh two step code of D-175 (which confirms an owner's own request) is not asked to start it. The emailed link is protected as D-92 sets: a Zella Voice page with one "Download your export" button, valid 7 days, one business and one export, stored only as a hash, each download audited. Confirmed by the owner as D-196. _(5 Dec 2026; Decided (confirmed by D-196); rules: PRV-4, SUP-5; being built (D-170))_
+
+### D-177
+
+**Opening an export in the CRM; what it holds.** The business owner can also open the export in the CRM while signed in. Transcripts and recordings are left out, and the screens say so, until the plan setting for them exists (D-84). One file per table, not one ZIP. The owner sees each download, with a notice on the first one. _(5 Dec 2026; Decided; rules: PRV-3, UX-1, SEC-18; being built (D-170))_
+
+### D-178
+
+**STOP to the shared Zella Voice texting number.** A STOP sent to the shared Zella Voice texting number stops texts from every business that texted that person from it. Brought forward as its own fix. _(5 Dec 2026; Decided; rules: NN-8, COM-1, PRV-6; its own fix PR, not built yet)_
+
+### D-179
+
+**G4 work envelope rollout.** The verified work envelope (G4) is rolled out one queue at a time; once a queue has moved to it, a completion without a claim token is refused. _(5 Dec 2026; Decided; rules: TEN-13, ARC-4; G4 work, being built)_
+
+### D-180
+
+**A failed call report is never dropped (F-17).** A failed call report is never dropped. When the caller's phone number is known, the urgent callback task is created for that business and the unknown call ID is recorded for investigation. When no number is known, a platform alert is raised. _(5 Dec 2026; Decided; rules: AUT-4, TEN-12, AI-20, OBS-2; not built yet)_
+
+### D-181
+
+**Zella Voice admins can't move a business Admin down.** A Zella Voice admin may not change the role of an existing business Admin; only the business owner changes an Admin's role. Adds to D-173. _(5 Dec 2026; Decided; rules: TEN-9, SEC-18; [#697](https://github.com/singhdhruv525-source/Zella-AI/pull/697) (merged))_
+
+### D-182
+
+**A failed top-up bill for an upgrade.** The customer always pays the prorated difference for an upgrade. If Stripe permanently refuses the top-up bill, the upgrade is not granted for free: the business stays on its paid plan with service on, a person is alerted with the exact amount, and the upgrade completes once it is paid. Goes with D-161 and BIL-4. _(5 Dec 2026; Decided; rules: BIL-3, BIL-4, BIL-8, OBS-2; not built; payments PR)_ Owner's words: "pro rata will calculate that on the basis of that he needs too pay rest of the amount" (5 Dec 2026).
+
+### D-183
+
+**Only the business owner deactivates a business Admin.** Only the business owner may deactivate a business Admin; Zella Voice admins can't. Extends D-173 and D-181. To be built as its own small pull request after the current pull requests are closed. _(5 Dec 2026; Decided; rules: TEN-9, SEC-18; its own small PR, not built yet)_
+
+### D-184
+
+**Zella Voice staff shown as "Zella Voice admin" in a business's Security log.** A business's Security log shows "Zella Voice admin" instead of the Zella Voice person's email for actions taken by Zella Voice staff. The full identity stays in Zella Voice's own audit. _(5 Dec 2026; Decided; rules: TEN-6, SUP-1, DB-13, PRV-1; not built yet)_
+
+### D-185
+
+**A business export holds only the business's own data (F-18).** A business's full data export contains only the business's own data, from an explicit list of tables that is closed by default. Zella Voice's internal records about the business (legal holds, internal alerts, billing quarantine, setup steps, staff audit entries) stay out unless counsel says a record must be included. A test fails if a new table isn't classified. Narrows D-84. _(5 Dec 2026; Decided; rules: PRV-3, PRV-5, TEN-8, QA-3; not built yet (audit finding F-18))_
+
+### D-186
+
+**The model-name check blocks new commits only.** The model-name check blocks every new commit that contains an AI model name. Commits dated before the cutoff, which can't be rewritten, get only a warning; the owner squash-merges and removes the old line, so it never reaches main. _(5 Dec 2026; Decided; rules: REL-11, REL-6, NN-5; [#279](https://github.com/singhdhruv525-source/Zella-AI/pull/279) (open))_
+
+### D-187
+
+**"Send again" while invitation emails are off.** While invitation emails are switched off, "Send again" extends nothing and changes nothing. Pressing it shows a pop-up saying emails are off and where they are turned on; Zella Voice turns them on, never automatically. Refines D-145. _(5 Dec 2026; Decided (made exact by D-199); rules: ARC-8, NN-3, UX-1, UX-2; [#704](https://github.com/singhdhruv525-source/Zella-AI/pull/704) (open))_ Owner's words: "nothing should be extending if the switch is off; whenever they try to send it, it will give a pop up to turn it on" (5 Dec 2026).
+
+### D-188
+
+**No backlog feature for invitations saved before launch.** No special feature is built for invitations saved before launch. The owner turns everything on once production is complete (D-145). _(5 Dec 2026; Decided; rules: ARC-8, NN-3, AGT-3; nothing to build)_ Owner's words: "we will turn on everything once the production is completed" (5 Dec 2026).
+
+### D-189
+
+**CodeAnt's chat answer counts as its final review.** CodeAnt's chat answer to the main session's `@codeant-ai: review` request counts as its final review when it comes after the pull request's latest push. Its findings are fixed or answered like review findings. Goes with D-122 and D-171. _(5 Dec 2026; Decided; rules: REL-4, NN-5, QA-4; working process)_ Owner's words: "Chat answer counts" (5 Dec 2026).
+
+### D-190
+
+**No automatic refunds; retention first, owner processes every refund.** No refund is ever made automatically. When a business wants a refund (for example after paying an early bill and then cancelling), Zella Voice first calls the business and tries to keep it, and every refund is processed by a Zella Voice owner from the admin dashboard. Supersedes any automatic refund, including G-08's automatic 24-hour refunds; the 24-hour pack refund window (4 Dec 2026) still decides whether a pack is refundable, not who refunds it. _(5 Dec 2026; Decided; rules: BIL-1, BIL-3, SEC-18; not built yet; the built `zella_extra_line_refund_late` still refunds a late extra-line payment on its own and must change before payments go live)_ Owner's words: "in this case we will call the buissenss and first retention will be done every refund will be processed from zella voice owner end from the dashbord" (5 Dec 2026).
+
+### D-191
+
+**AI model names in old migrations stay as history.** Applied migration files that mention an AI model stay unchanged as history (DB-7). New files and live code name no model; the model always comes from settings. Goes with D-96 and D-186. _(5 Dec 2026; Decided; rules: REL-11, DB-7, AI-19; [#717](https://github.com/singhdhruv525-source/Zella-AI/pull/717) (open))_
+
+### D-192
+
+**A staff reschedule gives the AI a new callback sequence.** When staff reschedule a callback whose 2 AI attempts are used up, it starts a new sequence: the attempts reset and the AI gets up to 2 more calls. Only an explicit staff reschedule does this, and it is audited. Goes with D-103. _(5 Dec 2026; Decided; rules: COM-4, COM-13, DB-13; [#286](https://github.com/singhdhruv525-source/Zella-AI/pull/286) (merged))_ Owner's words: "AI tries again" (5 Dec 2026).
+
+### D-193
+
+**Export file purge stays off until go-live.** The purge of ended business exports' stored files (`export_file_purge_live`) stays switched off because the product isn't live yet, and is turned on at go-live; it is on the go-live switch list in `docs/GO_LIVE.md`. Until then, an owner's export link made before a customer erasure keeps working up to its 7-day expiry. _(5 Dec 2026; Decided; rules: ARC-8, NN-3, PRV-4, PRV-5; [#700](https://github.com/singhdhruv525-source/Zella-AI/pull/700) (open))_ Owner's words: "its switched off bcz we are in production right now" (5 Dec 2026, meaning not yet live).
+
+### D-194
+
+**A PR is done only when CodeAnt finds no issues.** A pull request is done only when CodeAnt's latest answer after the last push finds no issues. Every P1 and P2 is fixed, or answered with a verified reason, before merge; there is no follow-up list. Goes with D-122, D-171 and D-189. _(5 Dec 2026; Decided; rules: REL-4, NN-5, QA-2, QA-4; working process)_ Owner's words: "Fix everything" (5 Dec 2026, answering "How should we decide a PR is done?").
+
+### D-195
+
+**D-103's data change also stops AI calls on used-up callbacks.** The owner's 5 Dec data-change approval for D-103 (DB-5) also covers turning automatic AI calls off on open callbacks that have already used all their attempts. A callback whose final attempt is in progress keeps its calls. Applying the file still needs the owner's approval of the deploy step (NN-4). _(5 Dec 2026; Decided; rules: DB-5, NN-4, COM-4; [#286](https://github.com/singhdhruv525-source/Zella-AI/pull/286) (merged))_
+
+### D-196
+
+**A cancelled business's automatic export: the link alone is enough.** For a cancelled business's automatic final export (D-176), the link alone is enough: the owner gets no fresh two step code. The link opens the Zella Voice page with one "Download your export" button, valid 7 days, for one business and one export, stored as a hash, with each download audited (D-92). D-175's code applies only to an owner's own export request. _(5 Dec 2026; Decided; rules: PRV-3, SEC-16, SEC-20; being built (D-170))_
+
+### D-197
+
+**Keep the D4 final notice; retire only D5.** The D4 final notice email and its text message stay. They go out the day before Stripe's last automatic card retry, and only when automatic payment is on. Only D5 is retired. _(5 Dec 2026; Decided; rules: BIL-6, COM-3, PRV-6; [#689](https://github.com/singhdhruv525-source/Zella-AI/pull/689) (open))_
+
+### D-198
+
+**One-time hand edit of the call intelligence workflow.** The hand edit of `n8n/workflows/zella-call-intelligence.json` in commit 74b4e116, which only removes an AI model name, is a one-time exception to AUT-6, because that workflow has no source file in `n8n/src`. The held follow-up is to give that workflow a source file. _(5 Dec 2026; Decided; rules: AUT-6, REL-11, REL-10; [#717](https://github.com/singhdhruv525-source/Zella-AI/pull/717) (open))_
+
+### D-199
+
+**"Send again" changes nothing unless emails are on at the last check.** "Send again" on a staff invitation re-dates it, counts the limits and writes an audit row only after the final "invitation emails on" check passes. A server-only step does this, called by staff-invite after that check, and zella_resend_invitation stops re-dating. So "Send again" while emails are off changes nothing, even if the switch turns off mid-press. Closes the gap in D-187. _(5 Dec 2026; Decided; rules: ARC-8, NN-3, UX-2, DB-13; [#704](https://github.com/singhdhruv525-source/Zella-AI/pull/704) (open))_
+
+### D-200
+
+**Unpaid pay-as-you-go usage never stops service on its own.** Unpaid pay-as-you-go usage alone never stops a business's service. Only not paying for the plan does (D-137). Unpaid usage gets the normal unpaid-invoice reminders. Payments question Q-8. _(5 Dec 2026; Decided; rules: BIL-5, BIL-6, P1; [#689](https://github.com/singhdhruv525-source/Zella-AI/pull/689) (open))_
+
+### D-201
+
+**The renewal hour belongs to the new period.** When a business has paid its early bill, the renewal hour uses the new period and is never charged as overage. With automatic payment on, usage after the renewal moment is moved into the new period once Stripe confirms the payment. G-44 is a go-live blocker. Since D-218 the early bill is the early prepaid checkout. _(5 Dec 2026; Decided; rules: BIL-3, BIL-4; [#689](https://github.com/singhdhruv525-source/Zella-AI/pull/689) (open) (design) and [#703](https://github.com/singhdhruv525-source/Zella-AI/pull/703) (open))_
+
+### D-202
+
+**Wording for an uncollectible plan bill.** An uncollectible plan bill shows "This bill can't be paid here. Contact Zella Voice support and we'll sort it out with you." The owner's words are kept as given. What they commit Zella Voice to: support takes the contact and works through the bill with the business; they promise no outcome (no refund, write-off or restored service), in line with BRD-5. Since D-217, a paused business's way back is the prepaid checkout on its billing page, so this sentence is for a plan bill that can't be collected, with Contact support as the main action (D-207). Updated by D-220: a bill marked uncollectible comes back through the same Pay to resume checkout, with Contact support kept as a link, and Stripe is set never to mark bills uncollectible. _(5 Dec 2026; Decided (updated by D-220); rules: BIL-6, BRD-5, UX-10; [#702](https://github.com/singhdhruv525-source/Zella-AI/pull/702) (open))_
+
+### D-203
+
+**Revoke default function grants to anon and authenticated.** The fix that revokes supabase_admin's default function grants from anon and authenticated, and adds those grants to the version fingerprint, goes into the small pull request queue. Applying it to production needs its own approval. _(5 Dec 2026; Decided; rules: SEC-6, SEC-7, NN-4; queued as a small PR; not built yet)_
+
+### D-204
+
+**Entry-point authentication gaps fixed after the payment-stop series.** The gaps found by the entry-point authentication sweep are fixed as small pull requests after the payment-stop series. _(5 Dec 2026; Decided; rules: SEC-11, BE-1; queued after the payment-stop PRs)_
+
+### D-205
+
+**One Vapi assistant per business for outbound calls (G-45).** Outbound calls use one shared Vapi assistant and number today. The owner's plan is one personal Vapi assistant per business; the scope question is held until the current work is done. _(5 Dec 2026; Open (held); rules: COM-11, TEN-11, AI-10; held; nothing built)_
+
+### D-206
+
+**Add-on packs can't be bought while paused.** While a business is paused for non-payment, the Buy button for add-on packs is hidden, with a line saying it comes back once service resumes (D-153, D-217). Add-ons can still be chosen inside the Pay to resume checkout (D-217). _(5 Dec 2026; Decided; rules: BIL-6, UX-1, UX-3; not built yet)_
+
+### D-207
+
+**Contact support from the payment alert.** A paused business's owner or admin gets a Contact support button in the payment alert, pre-filled "Billing: paused for payment". Since D-220 an uncollectible bill comes back through the Pay to resume checkout, which is the main action, with Contact support as a link. Superseded wording, before D-220: "the main action for an uncollectible bill". _(5 Dec 2026; Decided (updated by D-220); rules: BIL-6, UX-7, UX-10; not built yet)_
+
+### D-208
+
+**Sweep the remaining CRM pages before the payment stop is switched on.** The CRM pages not yet updated for the payment stop are swept in a follow-up pull request. The payment-stop switch (D-125) stays off until every page is swept; meanwhile those pages show a plain refusal ("Nothing was saved"). _(5 Dec 2026; Decided; rules: ARC-8, UX-1, UX-10; follow-up PR, not built yet)_
+
+### D-209
+
+**No customer texts or emails while paused.** While a business is paused for non-payment, Zella Voice refuses every customer-facing text and email, including a manual "Send again". Only what keeps opt-outs and consent right still goes (NN-8). A business that forwards its own number can still call or text from its own phone, outside Zella Voice. _(5 Dec 2026; Decided; rules: BIL-6, NN-8, COM-1; not built yet)_
+
+### D-210
+
+**No pack purchases or auto reload while paused.** While a business is paused for non-payment, the server refuses a standalone add-on pack purchase and auto reload. Zella Voice is prepaid, so the only payments are the two ways back: turning automatic payment back on (D-153) or the Pay to resume checkout, where add-ons can be chosen (D-217). Makes D-206 a server rule, not only a hidden button. Superseded wording, before D-217: "the only payments are the plan bill, or choosing and paying a plan". _(5 Dec 2026; Decided (updated by D-217); rules: BIL-6, NN-6, UX-3; not built yet)_
+
+### D-211
+
+**An invitation sent before the pause can still be accepted.** An invitation sent before the business was paused can still be accepted while it is paused, and the person joins with view-only access. New invitations stay refused (D-132, D-150). _(5 Dec 2026; Decided; rules: BIL-6, TEN-9; not built yet)_
+
+### D-212
+
+**Cancelling invitations and disconnecting integrations while paused.** While paused, cancelling a pending invitation and disconnecting a calendar or another integration are allowed. Adds to the list of actions D-124 and D-132 keep open. _(5 Dec 2026; Decided; rules: BIL-6, SEC-1; not built yet)_
+
+### D-213
+
+**The owner can change the fallback number while paused.** While paused, the business owner can change the fallback number, through one narrow control; it is the number callers reach during the stop (D-76). _(5 Dec 2026; Decided; rules: BIL-6, P1; not built yet)_
+
+### D-214
+
+**No early-bill promise in the Auto pay off dialog yet.** The Auto pay off dialog drops "Your bill is ready to pay 7 days before your renewal date" until the early bill (D-138) is built. Changed by D-218: what waits to be built is the early prepaid checkout, so the dialog names no early bill until that checkout exists. _(5 Dec 2026; Decided (changed by D-218); rules: NN-11, BIZ-5, UX-2; [#702](https://github.com/singhdhruv525-source/Zella-AI/pull/702) (open))_
+
+### D-215
+
+**Social and review replies count as customer messages while paused.** Under D-209, replies to social messages and public review replies are customer messages, so Zella Voice refuses them while a business is paused for non-payment. _(5 Dec 2026; Decided; rules: BIL-6, NN-8; not built yet)_
+
+### D-216
+
+**Choosing a plan to resume while paused.** While paused for non-payment, the owner's billing page shows the plans. The owner chooses one and pays, and service resumes on the chosen plan. Current rule (with D-217): this is the Pay to resume checkout (Core, Nova, Apex and Custom, with add-ons chosen inside it), not paying an invoice; turning automatic payment back on is the other way back (D-153). Superseded wording, before D-217: "the three plans" and "the plan bill, or a chosen plan, are the only payments". _(5 Dec 2026; Decided (updated by D-217); rules: BIL-6, BIL-8; not built yet)_
+
+### D-217
+
+**A paused business resumes through a prepaid checkout.** A paused business resumes through a prepaid checkout on its billing page, not by paying an invoice. The checkout shows Core, Nova, Apex and Custom plus add-ons, with a running total. Paying resumes service at once on the chosen plan, a downgrade included (an exception to D-160 while paused). The payment emails link straight to the billing page. A standalone pack purchase stays refused while paused (D-210), but add-ons can be chosen inside the checkout. Updates D-210 and D-216. Designed by payments lead 2, as its own pull request after the payment-stop series. _(5 Dec 2026; Decided; rules: BIL-6, BIL-8, NN-9; its own PR after the payment-stop series; not built yet)_ Owner's words: "It's a prepaid service, so there will be no bill. The customer pays first, then the services run. If auto charge is not enabled, he goes to the billing option, or gets our email and clicks it, which takes him straight to the billing page. It shows all the plans and also the add-ons. He selects, the amount adds up accordingly, then he pays and services resume. At checkout the three plans are shown along with Custom, and he can choose add-ons and everything." (5 Dec 2026, as relayed by the main session).
+
+### D-218
+
+**The early bill is the same prepaid checkout.** With automatic payment off (and the business not paused), from 7 days before renewal the billing page offers the same prepaid checkout as D-217 (plans including Custom, plus add-ons, with a running total), and Zella Voice emails a link to it. Paying before the renewal date keeps service running on the chosen plan. There is no separate plan bill. Updates D-138. Changes D-137 (unpaid now means the checkout was not completed by the renewal date), D-143 (no early bill to void; the plan is chosen inside the checkout), D-144 (the early payment is the checkout) and D-214 (the dialog names no early bill until the checkout is built). _(5 Dec 2026; Decided; rules: BIL-6, BIL-8, NN-9; not built; payments PR)_
+
+### D-219
+
+**Paying to resume cancels the earlier failed charge.** When the owner pays to resume, the earlier failed charge is cancelled in the same step, so nobody is ever charged twice. _(6 Dec 2026; Decided; rules: BIL-3, BIL-4; not built; payments PR)_
+
+### D-220
+
+**An uncollectible bill comes back through Pay to resume.** A bill marked uncollectible comes back through the same Pay to resume checkout (D-217), and Contact support stays as a link. Stripe is set never to mark bills uncollectible; they stay past due. Updates D-202. _(6 Dec 2026; Decided; rules: BIL-6, BIL-3; not built; payments PR)_
+
+### D-221
+
+**No sidebar; all navigation on top.** No sidebar; all navigation is on top. The owner first asked for it on 2 Dec 2026 for pages with a second sidebar, recorded then as MA6 (REQ-ADM-23: no admin page has a second sidebar; the shared TopTabs shell), and reconfirmed it on 6 Dec 2026 for the CRM too. Clarified by D-226: "no sidebar" means no second sidebar inside pages; each app keeps its main menu. _(6 Dec 2026; Decided (clarified by D-226); rules: UX-15, ARC-7; TopTabs shell built for admin pages (REQ-ADM-23); CRM after the admin dashboard (D-148))_ Owner's words: "Can we do this where ever we have a side another sidevar shift that on top so we will get complete page" (2 Dec 2026); reconfirmed 6 Dec 2026.
+
+### D-222
+
+**Settings: one row of category tabs, pages in a dropdown.** In Settings (the CRM, and the admin unless the owner says otherwise), the category tabs stay in one top row, and a category's pages open in a dropdown under the selected tab, instead of a second row of tabs. Goes with D-221. Follow-up: the line "The business CRM is out of scope." under MA6 in `docs/DESIGN_SYSTEM.md` must change to match D-221 and D-222; that change ships in #683. _(6 Dec 2026; Decided (scope set by D-225); rules: UX-7, UX-15; DESIGN_SYSTEM follow-up in [#683](https://github.com/singhdhruv525-source/Zella-AI/pull/683) (open); not built yet)_ Owner's words: "the second top panel we can also go for dropdown option under that setiing a drop down box apper that will be simple and looks more clean" (6 Dec 2026).
+
+### D-223
+
+**No separate text for the C10 email.** C10, the "service stopped, plan bill unpaid" email for automatic payment off, gets no separate text message. REQ-BIL-28's "service paused" text is met by the payment stop's urgent alert (R12e, `sql/zella_payment_stop_notice.sql`), which already texts every owner and admin who turned on text alerts. The owner chose option (b) of three: (a) add C10 to the text copies; (b) no C10 text, the R12e alert covers it; (c) no text for a paused service. Relayed by the main session through payments lead 2; raised by CodeAnt on #689. _(6 Dec 2026; Decided; rules: BIL-6, COM-4, NN-11; [#689](https://github.com/singhdhruv525-source/Zella-AI/pull/689) (open) at 6e951236 (REQ-BIL-28 and the BILLING_EMAILS text section reworded there))_
+
+### D-224
+
+**Paused-for-payment screens and the Settings dropdown approved.** The owner approved the paused-for-payment screens and the Settings dropdown (D-222), with the instruction that the full screen team (D-149) works through the build and that the spacing issues are fixed. _(6 Dec 2026; Decided; rules: UX-13, UX-15, AGT-7; [#683](https://github.com/singhdhruv525-source/Zella-AI/pull/683) (open) and the payment-stop screens)_
+
+### D-225
+
+**The Settings dropdown applies to both apps.** The Settings dropdown (D-222) applies to both apps: the business app in #683, and the admin dashboard in its own pull request later. _(6 Dec 2026; Decided; rules: UX-15, ARC-7; [#683](https://github.com/singhdhruv525-source/Zella-AI/pull/683) (open) (business app); admin dashboard PR later)_
+
+### D-226
+
+**"No sidebar" means no second sidebar inside pages.** D-221 clarified: "no sidebar" means no second sidebar inside pages. Each app keeps its main menu: on the left on desktop, and the bottom bar on phones. _(6 Dec 2026; Decided; rules: UX-15, UX-21, UX-24; TopTabs shell (REQ-ADM-23); CRM after the admin dashboard (D-148))_
+
+### D-227
+
+**A mock-up the owner approves before every visible change.** Every visible change, words included, gets a mock-up that the owner approves before it is built. Screenshots of the real app don't replace the mock-up. Reconfirms D-149 and the agents' working rule 34. _(6 Dec 2026; Decided; rules: UX-1, AGT-7; working process)_
+
+### D-228
+
+**When the database checks the fallback number.** The database checks the fallback number when it matters. A draft owner invitation during setup is allowed without one; sending the owner invitation, any owner invitation on a live business, and going live are refused without a valid fallback number. Refines D-126 and D-131. _(6 Dec 2026; Decided; rules: NN-6, BIL-6, P1; [#681](https://github.com/singhdhruv525-source/Zella-AI/pull/681) (open))_
+
+### D-229
+
+**Written TEN-10 exception for export purge records.** A written exception to TEN-10: export_file_purges and business_export_jobs may have business_id set to null after the business is deleted, so its export files are still removed (PRV-4). Both tables are server only. _(6 Dec 2026; Decided; rules: TEN-10, PRV-4, SEC-7; the export file purge work (#700))_
+
+### D-230
+
+**A customer erasure never stops a business export in progress.** A customer erasure never stops or restarts a whole-business export that is being made. The export is marked; when it finishes it ends instead of becoming ready, so it is never emailed or opened, and the export file purge (#700) deletes its files. An export that is already ready still ends at once. Goes with D-139 and D-185. _(6 Dec 2026; Decided; rules: PRV-5, PRV-4, NN-11; [#692](https://github.com/singhdhruv525-source/Zella-AI/pull/692) (open))_ Owner's words: "First task first means after sending export data it will be erased." (6 Dec 2026, as relayed by the main session).
+
+### D-231
+
+**Staff work only on items assigned to them personally.** Staff work on, update and close only the records and jobs assigned to them personally, not those assigned to their team. Narrows D-91 and the §27 matrix legend ("assigned to them or their team") for staff. _(6 Dec 2026; Decided; rules: TEN-9; [#259](https://github.com/singhdhruv525-source/Zella-AI/pull/259) (open))_
+
+### D-232
+
+**Late details for an erased customer are thrown away.** Late details for a customer who has already been erased (from late writers such as a provider report arriving after the erasure) are thrown away automatically; nothing about that customer comes back. The owner chose this. Refines D-139. _(6 Dec 2026; Decided; rules: PRV-5, NN-11; [#690](https://github.com/singhdhruv525-source/Zella-AI/pull/690) (open), [#696](https://github.com/singhdhruv525-source/Zella-AI/pull/696) (open))_
+
+### D-233
+
+**Port-out PIN: never kept readable; the owner hands it over.** Zella Voice never keeps the port-out PIN in a readable form. It emails the business owner the steps, and the owner gives the PIN to the new carrier. This is the main session's recommendation, which the owner asked for; it is applied unless the owner objects. Refines D-98. _(6 Dec 2026; Decided (applied unless the owner objects); rules: SEC-1, NN-1, COM-11; [#280](https://github.com/singhdhruv525-source/Zella-AI/pull/280) (open))_
+
+### D-234
+
+**Number move consent counts only after the stop.** After a business stops a number move (D-93), consent for a new move counts only if it is given after the stop. This is the main session's safer default after the owner didn't follow the question; it is applied unless the owner objects. Refines D-93. Built: the admin form records consent to the minute, so consent counts only from the minute after the stop's own minute (`CONSENT_BEFORE_STOP`), and after a stop a consent time ahead of now is refused (`CONSENT_IN_FUTURE`), so that minute must really have come. _(6 Dec 2026; Decided (applied unless the owner objects); rules: COM-11, SEC-18; [#273](https://github.com/singhdhruv525-source/Zella-AI/pull/273) (open), `sql/zella_business_number_moves.sql` (not applied))_
+
+### D-235
+
+**Two customers sharing one phone each get their own callback.** When two customers share one phone number (a family phone), each gets a callback of their own. A request from one never rewrites or re-points the other's callback; a second request from the same customer still merges into theirs. _(6 Dec 2026; Decided; rules: TEN-4, TEN-5, AI-5; [#725](https://github.com/singhdhruv525-source/Zella-AI/pull/725) (merged), `sql/zella_callback_customer.sql`, not applied)_
+
+### D-236
+
+**An unknown caller's messages merge only when the same caller ID shows them.** Messages and callback requests from a caller who is not a known customer merge only when the same caller ID shows them. A number that was only said, or a request with no call, stays on its own (`callbacks.contact_unverified`). D-239 adds numbers staff typed in. _(6 Dec 2026; Decided; rules: TEN-4, AI-5; [#725](https://github.com/singhdhruv525-source/Zella-AI/pull/725) (merged))_
+
+### D-237
+
+**A lead form matching an existing customer makes a new lead and a duplicate review.** When a website or Meta lead form's typed phone or email matches an existing customer, the system never changes that customer. It makes a new lead with a duplicate review, and any consent is recorded only on the new lead. D-240, D-241 and D-243 add what happens until and after staff check; D-254 says when a form is held instead. _(6 Dec 2026; Decided; rules: TEN-4, COM-14, NN-8; [#726](https://github.com/singhdhruv525-source/Zella-AI/pull/726) (open))_
+
+### D-238
+
+**One-time backfill marks old unlinked callbacks unverified.** A one-time backfill marks live callbacks that have no customer, made before the D-235 and D-236 fix, as unverified when their caller ID differs from their number. It runs only with the owner's approval at deploy, with a backup first. _(6 Dec 2026; Decided; rules: DB-5, NN-4, NN-10; [#725](https://github.com/singhdhruv525-source/Zella-AI/pull/725) (merged), `sql/zella_callback_customer_backfill.sql`, not applied)_
+
+### D-239
+
+**A number staff typed into a callback counts as trusted.** A phone number that staff typed into a callback counts as trusted. A later call from that number by a caller who is not a known customer combines into the staff's callback. Extends D-236. _(6 Dec 2026; Decided; rules: TEN-4; [#725](https://github.com/singhdhruv525-source/Zella-AI/pull/725) (merged))_
+
+### D-240
+
+**No automatic contact for a matched lead-form lead until staff check.** A lead form that matches an existing customer gets no automatic call, text or callback until staff have checked the duplicate review. Goes with D-237. _(6 Dec 2026; Decided; rules: COM-14, P4, P5; [#726](https://github.com/singhdhruv525-source/Zella-AI/pull/726) (open))_
+
+### D-241
+
+**Lead-form consent is kept as evidence and counts only after staff confirm.** The consent given on such a form is saved as evidence on the lead. It takes effect only after staff confirm the review. D-243 says how. _(6 Dec 2026; Decided; rules: PRV-6, COM-1, COM-14; [#726](https://github.com/singhdhruv525-source/Zella-AI/pull/726) (open))_
+
+### D-242
+
+**Resolving an unknown reminder replans for the booking's current time.** When a reminder whose send result was lost (status unknown) is resolved, the booking's reminders are planned again for its current time. A booking moved in the meantime never gets an immediate stale text. The owner's words: "make sure this never happens". _(6 Dec 2026; Decided; rules: ARC-4, COM-15, COM-6; [#677](https://github.com/singhdhruv525-source/Zella-AI/pull/677) (merged), `sql/zella_reminder_unknown.sql`, not applied)_
+
+### D-243
+
+**Lead-form opt-in is recorded once a staff-or-above member confirms the match.** When a member allowed to resolve reviews (staff and up) confirms a lead-form match, the form's opt-in is recorded under the business's authority. It is still skipped when the person opted out or asked not to be contacted (`NN-8`). Refines D-241. D-254 (7 Dec 2026) keeps this per-channel skip for a partial opt-out and holds a form blocked on every channel it would use. The owner's words: "Yes, record it". _(6 Dec 2026; Decided; rules: PRV-6, NN-8, TEN-9; [#726](https://github.com/singhdhruv525-source/Zella-AI/pull/726) (open))_
+
+### D-244
+
+**After a lead-form match is confirmed, staff call.** A matched lead-form lead gets no automatic AI callback after staff resolve the review; staff call. Amended by the owner the same day: when the owner is the business's only active member, the AI calls after the match is confirmed (the system new-lead callback), within `COM-3` hours, `COM-4` limits, consent and opt-out. The owner's words: "Staff calls", then "if that business dont have staff so ai will do that" and "Owner is the only member". _(6 Dec 2026; Decided (amended the same day); rules: COM-3, COM-4, COM-14, NN-8; [#726](https://github.com/singhdhruv525-source/Zella-AI/pull/726) (open))_
+
+### D-245
+
+**Every text tells people how to stop.** Every text tells people how to stop. The owner said "Fix both ways": (1) saving any text template without a stop line is refused; (2) as a safety net, "Reply STOP to opt out." (its Spanish equivalent for Spanish) is added at send time to any text missing it. Scope: template texts always; typed Inbox replies at most once per conversation per day; team alert texts are exempt. Part (1) was replaced the next day by D-250: template saves are no longer refused. _(6 Dec 2026; Decided (save refusal replaced by D-250); rules: COM-7, NN-8, REQ-MSG-04; [#727](https://github.com/singhdhruv525-source/Zella-AI/pull/727) (merged; applied 7 Dec 2026))_
+
+### D-246
+
+**A Zella Voice admin may resolve a lead-form review through support.** A Zella Voice admin may resolve a lead-form review through support. No opt-in is recorded and no callback is made, and the action is audited. Not built yet: #726 refuses every non-member, and a support resolution path is follow-up work (`TEN-6`). _(6 Dec 2026; Decided (not built yet); rules: TEN-6, SEC-18, NN-8; [#726](https://github.com/singhdhruv525-source/Zella-AI/pull/726) (open))_
+
+### D-247
+
+**A customer merge never undoes an opt-out.** A customer merge never undoes an opt-out (`NN-8`). Any opt-out on either record stays in force on the kept record. _(6 Dec 2026; Decided; rules: NN-8, COM-1; [#728](https://github.com/singhdhruv525-source/Zella-AI/pull/728) (open))_
+
+### D-248
+
+**Staff words for lead-form tasks, notifications and alerts (Version A).** The owner chose Version A for #726's staff words:
+- Task title "Return call requested: <name>"; task body "This customer asked to be called back through your website form. Please call them at your earliest convenience." When kept separate, it adds " The phone number they provided is in the notes." For Meta leads the body says "through your Facebook or Instagram lead form".
+- Notification title "New callback request", body "A customer has requested a call back."
+- Review notifications: title "New lead needs review"; match body "<name>'s details match an existing customer. Please review before contacting them."; held body "<name> previously asked not to be contacted. We have not reached out. Please review."
+- Duplicate task "Possible duplicate: <name>" and held task "Review before contacting: <name>", each with a body; lead notes "Phone provided" and "Email provided" with their endings. The full text of these bodies and endings is on #726; this log does not repeat it.
+- Zella Voice admin alerts "Callback could not be created" and "Unrecognized lead form source". A form from an unknown source is resolved, no task is made, and the team is alerted.
+
+_(6 Dec 2026; Decided; rules: UX-9, UX-10, BRD-2; [#726](https://github.com/singhdhruv525-source/Zella-AI/pull/726) (open))_
+
+### D-249
+
+**One vault secret key for phone-derived hashes.** The owner chose "Add one secret key". #727's daily stop-line record and #726's held-lead key both use a keyed hash (HMAC) with one vault secret, which the owner enters once at deploy. One shared server-only helper serves both (`ARC-7`). If the key is missing, both fail safe: #727 always adds the stop line, and #726 stores a random token with no duplicate check. The owner enters the vault secret before #726 or #727 is applied. _(7 Dec 2026; Decided; rules: SEC-1, NN-2, PRV-7, ARC-7; [#726](https://github.com/singhdhruv525-source/Zella-AI/pull/726) (merged, not applied), [#727](https://github.com/singhdhruv525-source/Zella-AI/pull/727) (merged; applied 7 Dec 2026), `sql/zella_contact_key.sql`)_
+
+### D-250
+
+**Only the exact standard stop line counts; it is added at send time if missing.** The owner chose "Add it automatically". The system no longer tries to detect a business's own STOP wording. A text counts as carrying the stop line only if it contains the exact standard line for its language, word for word. Otherwise the line is added at send time and in the preview. Template saves are not blocked for a missing line. Replaces the stop-wording detection approach and part (1) of D-245. _(7 Dec 2026; Decided; rules: COM-7, NN-8, REQ-MSG-04, REQ-MSG-06; [#727](https://github.com/singhdhruv525-source/Zella-AI/pull/727) (merged; applied 7 Dec 2026))_
+
+### D-251
+
+**Language follows the customer.** The owner's words: "Spanish English are not different, they are language model which ai can change according to the customer." Templates are not selected per language; sending and preview keep using the default template. No per-business language setting is built. The exact stop line in either language still counts (D-250). Clarified by the owner the same day: for any business, if a customer speaks Spanish anywhere (chat, call, message), the system adapts to that customer automatically. This conflicts with `AI-22` and the "languages" quantity in `BIL-8`; this log's pull request proposes the new rule text for the owner's approval. A proposed follow-up (not decided): remember each customer's language from their calls and texts, so the AI's replies and the added stop line match it; today #727 adds the English line when none is present. _(7 Dec 2026; Decided (rule change proposed); rules: AI-22, BIL-8, COM-7, COM-9; [#727](https://github.com/singhdhruv525-source/Zella-AI/pull/727) (merged; applied 7 Dec 2026) (its template default-locale part))_
+
+### D-252
+
+**Only voices that speak both English and Spanish are offered.** Under D-251, only voices that speak both English and Spanish are offered, so one voice switches language with the caller. A voice that speaks one language is not offered. The owner chose option (a) of the three this log listed for the voice question. The `AI-22` proposal in this log's pull request says so. No business needs moving: there are no businesses in production (owner, 7 Dec 2026). Production's approved voice catalog still lists six one-language Cartesia voices (`sql/zella_cartesia_voices.sql`, applied: Katie, Kiefer, Jacqueline and Blake in English; Daniela and Pedro in Spanish). Removing them is a catalog migration in the D-253 follow-up (a new migration with a tested rollback, the owner's approval and a backup: `DB-5`, `NN-4`); until it is applied, the follow-up's voice picker filter hides them. _(7 Dec 2026; Decided (rule change proposed); rules: AI-22, AI-19, DB-5; not built)_
+
+### D-253
+
+**Retire the per-business language setting built before D-251.** The per-business language setting built before D-251 is retired: `sql/zella_admin_languages.sql`, the plan `languages` limit, the plan step's languages field and the M24 email. The decision as relayed said none of them is applied; the repository shows two of them are. Applied in production: `sql/zella_plan_languages.sql` (5 Nov 2026; the plan's `limits.languages` check, `docs/PRODUCTION_APPLY_2026-11-05.md`) and `sql/zella_admin_languages.sql` (in production's migration log, checked read only 28 Nov 2026; `sql/MANIFEST`), with `owner-provision-business` redeployed on 25 Nov 2026. Not applied: `sql/zella_plan_limits_closed.sql` (also reads the plan's languages), `sql/zella_plan_step_guard.sql` (the plan step's languages) and `sql/zella_email_must.sql` (M24). The plan step's languages field is in `web/src/PlanStep.jsx`; the web app is not hosted yet. Retiring the applied parts needs a new migration, never an edit of an applied file (`DB-7`), with a tested rollback, run on an isolated copy first, then the owner's approval and a backup before it is applied (`DB-5`, `NN-4`, `NN-10`), and the owner's approval to redeploy `owner-provision-business`. The files not yet applied are changed in the follow-up pull request before they are applied. Screen changes need an owner-approved mock-up first (D-227). The docs mark each of these "to retire (D-253)". _(7 Dec 2026; Decided (not built yet); rules: AI-22, BIL-8, DB-5, DB-7, NN-4, NN-10; follow-up pull request, not started)_
+
+### D-254
+
+**A lead form is held when its typed details are blocked on every channel it would use, or anyone matching has do-not-contact.** A website or Meta lead form is held when the typed details are blocked on every channel the form would use (its consent channels, plus calls if it asks for a callback), or when anyone matching has do-not-contact. A held form keeps no details and gets no review, consent or callback. A partial opt-out keeps the normal review path, with D-243's per-channel skip at confirmation. Detail (a ruling from the owner's approved wording): with no current customer match and a partial opt-out, the form proceeds but skips each blocked channel's opt-in and a blocked callback; a form using no channel is held only for do-not-contact. Refines D-237, D-240 and D-243. _(7 Dec 2026; Decided; rules: NN-8, COM-1, COM-14; [#726](https://github.com/singhdhruv525-source/Zella-AI/pull/726) (open))_
+
+### D-255
+
+**The staff note when a form's callback is skipped because calls are blocked.** When a form's callback is skipped because calls are blocked, the staff note uses professional wording: "This customer previously asked not to be called, so we have not called them." It matches D-248's style. _(7 Dec 2026; Decided; rules: UX-10, BRD-2, NN-8; [#726](https://github.com/singhdhruv525-source/Zella-AI/pull/726) (open))_
+
+### D-258
+
+**Rebuild the files that refuse after #678, #725 and #727.** Production has #678 (`sql/zella_message_caller_match.sql`) and #725 (`sql/zella_callback_customer.sql`), and #727 (`sql/zella_contact_key.sql`, `sql/zella_sms_stop_line.sql`) is merged and deploys next. Merged files that are not applied yet and now refuse with `VERSION_MISMATCH` are rebuilt so they apply on top of those changes, each in its own pull request from main: `sql/zella_live_switches.sql`, `sql/zella_contact_window.sql` and `sql/zella_texting_sender.sql` on #727, and `sql/zella_tool_policy_shared.sql` (#235) and `sql/zella_emergency_alert_email.sql` on #678 and #725. Each guard accepts the new versions as exact pairs, keeps the versions it accepted before, and keeps the earlier changes' behavior (#727's stop line, #725's callback key, #678's caller match), proven by behavior tests. _(7 Dec 2026; Decided; rules: DB-3, DB-4, DB-7, NN-10, REL-5; rebuild pull requests, open)_
+
+## Needs a number or conflicts
+
+These are for the main session to settle. Nothing here was given a number by this log.
+
+**Numbers with no record anywhere**
+
+- D-37 and D-55: not used in any document on main or any remote branch (checked 5 Dec 2026). Either skipped or
+  lost; mark them "not used" or recover them.
+- D-130: never used (confirmed by the main session).
+
+**Conflicts or open overlaps between decisions**
+
+- D-251 and `AI-22`, `BIL-8`: D-251 makes language follow the customer, with no per-language templates and no
+  per-business language setting. `AI-22` (languages from the plan, per-language templates, set by the Zella Voice
+  team) and the "languages" quantity in `BIL-8` say otherwise. This log's pull request proposes new text for both,
+  marked in `ZELLA_VOICE_RULES.md` as awaiting the owner's approval. The proposal states the policy, then the
+  current state separately: today the AI speaks the languages the existing setting allows and fixed templates use the
+  default template; customer-language memory and the D-253 retirement are follow-ups.
+- D-251 and voices: answered by the owner on 7 Dec 2026 (D-252, option (a)): only voices that speak both English and
+  Spanish are offered. Closed: no business needs moving: there are no businesses in production (owner, 7 Dec 2026);
+  D-252 applies from the first business. Production's approved voice catalog still lists the six one-language
+  Cartesia voices; removing them is a catalog migration in the D-253 follow-up (new migration, tested rollback,
+  owner approval and a backup), and until it is applied the follow-up's voice picker filter hides them.
+- D-245 and D-250: D-250 (7 Dec) replaces D-245's first part. Template saves are no longer refused for a missing stop
+  line; the line is added at send time. D-245's scope (template texts always, typed Inbox replies at most once per
+  conversation per day, team alert texts exempt) still stands.
+- D-246: decided, but #726 refuses every non-member, so a Zella Voice admin cannot resolve a lead-form review yet. A
+  support resolution path is follow-up work (`TEN-6`).
+
+- D-137 and D-138: resolved by D-218 (6 Dec 2026). There is no plan bill; the early payment is the prepaid checkout.
+- D-63 and D-142: D-63 says service stops immediately when a plan payment fails; D-142 keeps service on during
+  Stripe's charge window (about 1 hour after renewal) and stops only when the charge fails. Read together, nothing
+  conflicts, but `BIL-6` needs the window written in (see the proposals below).
+- D-136 and D-142: D-136 says service is stopped while the current plan invoice is unpaid; D-142 (same day) keeps
+  service on during Stripe's charge window when automatic payment is on. D-142 refines D-136: with automatic
+  payment on, an unpaid renewal invoice stops service only when Stripe's charge fails (about 1 hour after
+  renewal at most); with it off, it stops service on the renewal date (D-137, D-138).
+- D-153 and D-219 (owner decision pending, G-28, deferred 6 Dec 2026): D-219 cancels the earlier failed charge when
+  the owner pays through the Pay to resume checkout. Whether turning automatic payment back on (D-153) also cancels
+  that charge and Stripe's remaining retries, or how a second charge is otherwise prevented, is not decided yet.
+- D-76: resolved. Reconfirmed by the owner on 5 Dec 2026; ARCHITECTURE §23.1g and REQ-BIL-33 now record it, and it
+  is out of §23.2 and the open lists (#723).
+- D-38: open on main, but D-103 and D-104 decide two of its three values. Unprompted messages per day is still open.
+- D-160 and D-78: D-160 makes every downgrade take effect from the next billing period; D-78 (when web CRM access ends
+  after a downgrade to Nova or Core, and what the business is told) stays open. Proposal for the owner: access ends
+  when the downgrade takes effect, at the next billing period, and the owner is told when they choose the downgrade.
+- D-115 and ARCHITECTURE REQ-LC-06: resolved by D-173 (5 Dec 2026). REQ-LC-06 says only owners invite admins; D-115
+  had let Zella Voice admins set the Admin role. D-173 limits Zella Voice admins to Manager and keeps REQ-LC-06 as
+  written, so ARCHITECTURE needs no change for this; #697 builds it.
+- D-87 has two different rows: [#259](https://github.com/singhdhruv525-source/Zella-AI/pull/259) (open, draft) says the Google sign-in "is to be built now, as its own
+  pull request, with a plan first for the owner's approval. Reviews stay off (`reviews_live`) until it is done";
+  [#267](https://github.com/singhdhruv525-source/Zella-AI/pull/267) (open) says the profile "is linked only by the business's owner signing in to Google; the location
+  comes from Google's own list ... one business per location ... the refresh token only in Vault; the shared Zella
+  Voice Google login is retired", with the plan approved 4 Dec 2026. Both are the same 4 Dec 2026 decision (build the
+  owner's Google sign-in), first as the order to build it, then its approved design; D-90 adds the details. No new
+  number is needed. Proposal: keep one D-87 row, #267's text plus "Reviews stay off (`reviews_live`) until it is
+  done" from #259; whichever of the two merges second takes that combined row.
+- D-46 appears twice on main: "D-46 (part)" in §23.1 (decided 13 Nov 2026: yearly plans reset allowances monthly)
+  and D-46 in §23.2 (annual discount and downgrade rollover, probably answered, owner to confirm). One decision
+  in two parts, not two decisions. Proposal: keep both rows until the owner confirms the open part, then close the
+  §23.2 row.
+- D-97 to D-102 are also called PO1 to PO7, and D-103 to D-106 are PL2, PL7, PL3 and PL4, on their branches. One
+  decision, two labels; the D-number is the reference.
+- Old wording on stale branches, not real conflicts: `claude/nice-cannon-7c0lcu` (no PR) still holds the 9 Nov 2026
+  question list for D-1 to D-21; `claude/g10-test-isolation` still says Razorpay for D-34 (replaced 13 Nov 2026).
+
+**Owner answers with no D-number**
+
+The model change by admins and the admin-dashboard-first order were given D-147 and D-148 on 5 Dec 2026.
+
+- Teach CodeAnt that applied migration files are history and must not be "fixed": "yes make that pr and teach
+  codeant" (5 Dec 2026); fix the secret-scan findings ("fix them") and close the 333 false findings ("OK to close
+  the 333 issues") (5 Dec 2026). Working decisions about the review tool.
+- Plan and add-on changes in the CRM: upgrades prorated at once, downgrades from the next period: "If they upgrade
+  then the on basis of pr rated amount will be calculated", "And downgrade will start from nextonth" (4 Dec 2026).
+  Recorded in `BIL-8` and `docs/PRODUCT.md` §17 as "owner, 4 Dec 2026", with no number.
+- A business created by the team gets an invite link that first asks the owner to install the app, then password,
+  documents, plan review, payment, dashboard (4 Dec 2026). Recorded in `docs/ARCHITECTURE.md` §10.3 with no number.
+- Pack refund window: refundable only unused and within 24 hours of purchase (4 Dec 2026); onboarding packs last
+  90 days (4 Dec 2026). Recorded in `docs/MEMORY.md` and `docs/PAYMENTS_ARCHITECTURE.md` with no number.
+- Professional billing wording ("make it professional a month is not profession", 4 Dec 2026).
+- Lettered decision series recorded in `docs/ARCHITECTURE.md` without D-numbers: AA1 to AA25 and AP1 to AP12
+  (2 Dec 2026, §9.6, §18.5a, §18.5b), O1 to O6 (§17.3a), P1 to P9 (§17), C2, D2 and E4 (§18.5a), PL1 to PL7 and
+  PO1 to PO11 (5 Dec 2026, [#280](https://github.com/singhdhruv525-source/Zella-AI/pull/280) (open, draft)), the R and M series in the #169 rebuild and email plans.
+  Main session to decide whether they get D-numbers or stay as their own series.
+
+## Ideas to do later (not decisions)
+
+Owner ideas recorded so they aren't lost. None is decided or built; each needs its own decision and, for screens, an
+owner-approved mock-up first (D-227).
+
+- A general pop-up when something is already running: "something is already running, continue or cancel?" (owner, 6
+  Dec 2026, after D-230). Screen work: needs a mock-up the owner approves before anything is built.
+
+## Proposed rulebook updates (owner must approve)
+
+`ZELLA_VOICE_RULES.md` is changed only by the owner. These decisions are not yet reflected there. Each line gives
+the exact wording proposed; nothing below is in force as a rule until the owner approves it.
+
+Decisions that cite a rule but aren't listed in its row below are already reflected in the rulebook on main or
+in another row: D-25 and D-63 (`BIL-6`), D-2 and D-23 (`COM-4`), D-23, D-41 and D-116 (`BIL-8`), D-7 (`COM-11`), D-1
+(`AI-14`, `AI-20`); D-100 is in the `COM-11` row, D-109 in the `TEN-13` row, and D-84, D-132, D-175 and D-185 in the
+`PRV-3` row (exports); D-170 only orders the export build and needs no rule text.
+
+| Rule | Decisions | Proposed wording |
+|---|---|---|
+| `BIL-6` | D-112, D-123 to D-126, D-132, D-136 to D-138, D-218, D-140 to D-144, D-152 to D-154, D-197, D-200, D-76, D-150, D-206, D-207, D-209 to D-213, D-215 to D-217, D-219, D-220 | Replace the rule with: "`BIL-6` **Prepaid plans; an unpaid plan stops service.** Zella Voice is prepaid. Automatic payment is on by default; turning it off asks the business owner for a reason, and turns auto top-up off too. With automatic payment on, Stripe charges at renewal and service keeps running during the charge window (about 1 hour); it stops at once if the charge fails. With it off, there is no plan bill: from 7 days before renewal the billing page offers the prepaid checkout (plans and add-ons, running total) and Zella Voice emails a link to it; paying before the renewal date keeps service running on the chosen plan, and once it is paid an upgrade or extra line before renewal starts at once with a prorated difference paid with the change; a checkout not paid by the renewal date means service stops. While stopped, every automation and the AI receptionist are off, a caller is forwarded to the business's fallback number, and the business can sign in, see its data and pay but can't add or change anything, except what D-124 and D-132 allow: opt-outs and consent, paying and billing, sign-in, two step setup and the person's own profile, marking notifications read, support tickets, customer data requests, exports, cancellation and deletion requests, and removing or deactivating a member (team invitations are refused, also when a Zella Voice admin sends them); no customer text or email goes out, a manual send included (social and review replies too), except what keeps opt-outs and consent right; the two ways back: turning automatic payment back on, which charges the card for the current plan straight away and resumes service (not settled yet: whether this also cancels the earlier failed charge and Stripe's remaining retries, or otherwise prevents a second charge, is unresolved (G-28, D-153 open)), or the Pay to resume checkout on the billing page (Core, Nova, Apex or Custom, with add-ons chosen inside it), which resumes service at once on the chosen plan, a downgrade included, and cancels the earlier failed charge in the same step so nobody is charged twice; a bill is never marked uncollectible, and one that was comes back through the same checkout, with Contact support as a link; a standalone pack purchase and auto reload are refused; cancelling a pending invitation, disconnecting a calendar or integration, and the owner changing the fallback number stay allowed, and an invitation sent before the pause can still be accepted, view only; the owner and admins get a Contact support action in the payment alert; its staff, managers and viewers see only that service is paused, with no billing details. A Zella Voice owner may give a goodwill grace period of any length, another Zella Voice admin at most 2 days, audited. Service resumes as soon as that charge or the checkout is paid. With automatic payment on, the final notice email and text go out the day before Stripe's last automatic card retry; with it off, they are never sent. Unpaid pay-as-you-go usage alone never stops service; it gets the normal unpaid-invoice reminders. The stop sits behind its own live switch. Data is never deleted for non-payment inside the export window." |
+| `COM-4` | D-103, D-104, D-192, D-195 | Replace the third bullet with: "**Platform ceiling values set so far** (owner, 5 Dec 2026): at most 2 call attempts per sequence, each followed by at most one message, and at most 1 after-visit check-in per visit, for every business. Unprompted messages per day: the platform ceiling is still open (D-38); until the owner sets it, the existing fallback default of one per customer per business per day applies. Attempts reset, giving the AI up to 2 more calls, only when staff explicitly reschedule a callback whose attempts are used up (audited); an AI or worker reschedule never resets them. Applying the 2-attempt limit also turns automatic AI calls off on open callbacks that have used all their attempts, except one whose final attempt is in progress." |
+| `BIL-8` | D-64, D-105, D-106, D-127, D-143, D-144, D-156, D-159 to D-162, D-182, D-218 | Replace the two sentences "The business owner changes plan and add-ons in the CRM, and Zella Voice admins can change them too (owner, 4 Dec 2026). Upgrades start at once with a prorated charge, plus the difference in setup fee, that the owner confirms first; downgrades start at the next billing period." with: "The business owner changes plan and add-ons in the CRM or the app. A Zella Voice admin starts an upgrade only when the business asked, with the reason noted; the prorated bill (plus the difference in setup fee) is generated at once and the business owner pays it immediately; the plan changes only when it is paid. If Stripe permanently refuses that bill, the upgrade is not granted: the business stays on its paid plan with service on, a person is alerted with the exact amount, and the upgrade completes once it is paid. Only the business owner downgrades, from their own CRM or app, and a downgrade takes effect from the next billing period; a downgrade over the new plan's limits shows what is lost and the charge for keeping extras before the owner accepts." And add, after the list of limits: "Calls at the same time and the auto-reload spending cap come from the plan (Core, Nova, Apex from the price list; Custom set per business by a Zella Voice owner); only a Zella Voice owner raises the cap for one business, audited. A released number returned to a business counts toward its plan's number limit like any other number. With automatic payment off, the plan for the next period is chosen inside the prepaid checkout offered from 7 days before renewal, and an upgrade or extra line after that checkout is paid starts at once with the prorated difference paid with the change. A paid add-on lost in a downgrade stops at the change unless the owner keeps it as a paid add-on. An owner approving a number purchase sees its monthly cost and the business's plan room." |
+| `AI-19` | D-96, D-147, D-191 | Add: "The AI model's name is shown only to Zella Voice platform admins, never in the business CRM, the business app, or to callers and customers. Zella Voice admins may change a business's model from the admin dashboard (after the evaluation set passes, `AI-15`). Applied migration files that already name a model stay unchanged as history (`DB-7`); new files and live code name none." |
+| `TEN-9` | D-66, D-86, D-90, D-91, D-231, D-94, D-115, D-152, D-160, D-163, D-172, D-173, D-181, D-183 | Add: "Only managers, admins and owners assign work; staff never assign or claim records. Billing audit records are hidden from staff and viewers. No member of a business, owners included, ever sees Zella Voice's costs or profit. Zella Voice admins set a member's role up to Manager only, never change or deactivate a business Admin, and the business owner is told of every role change they make. Only the business owner buys add-ons, downgrades the plan, connects Google and sets closed days. While the business is paused for payment, staff, managers and viewers see only that service is paused, with no billing details." |
+| `TEN-3 / TEN-15` | D-166, D-167, D-169 | Add to `TEN-3`: "This holds for every request, automation, workflow, scheduled job, webhook and background task: the business comes from trusted records, never from a business ID in the payload, which is only a clue to check. Every related record and every action must belong to that same business; a mismatch is refused, recorded and alerted. Code that uses the service role checks this explicitly, because that credential bypasses row security, and uses the least privilege needed." Add to `TEN-15`: "Every such scenario has a test with mixed records from two businesses and a diagram in `docs/TENANT_ISOLATION_AUDIT.md`. A dedicated tenant isolation specialist reviews every change that touches tenant data, row security, SECURITY DEFINER functions, worker envelopes, webhooks or service role use, and keeps the suite complete. (D-166, a callback linked only to a call of its own business, is already covered by `TEN-5`.)" D-167 also touches `TEN-4` and `TEN-11`, which already say identity is derived and never taken from a request body or the model; no change is proposed to them. Its background-work part is in the `TEN-13` row. |
+| `TEN-13` | D-109, D-120, D-167, D-179 | Add: "This covers every automation, workflow, scheduled job, webhook and background task: the business comes from the trusted stored record, never the payload, and every external change (for example a calendar event) is checked with the provider to belong to that business before it is made. Mismatched or unverifiable data is refused, recorded with a reason and alerted, never guessed. Queues move to the verified envelope one at a time; once a queue has moved, a completion without its claim token is refused." |
+| `PRV-5` | D-135, D-139, D-193 | Add: "Deleting a business's customer erases everything about them within 30 days (notes, messages, call and appointment notes, addresses, every free-text field). Only the opt-out list (`NN-8`), a short record that the deletion was done, and payment amounts needed for taxes, with names and descriptions removed, are kept. Until the export file purge is switched on at go-live, an owner's export link made before a customer's erasure keeps working to its 7-day expiry." |
+| `PRV-3` | D-84, D-88, D-92, D-175 to D-177, D-185, D-196 | Add: "A business's own export includes its sensitive data (transcripts and recordings only when its plan includes them; until that plan setting exists they are left out and the screens say so). It comes as one file per table, not one archive, and the owner sees each download, with a notice on the first. Only the business owner asks for it, confirming with a fresh two step code, and only they receive it, by an expiring link or in the CRM; the Zella Voice owners are told, and Zella Voice staff never open it. A cancelled business's final export is prepared automatically when the cancellation starts and needs no code: the link alone is enough, a Zella Voice page with one download button, valid 7 days, for one business and one export, stored as a hash, each download audited. An export holds only the business's own data, from an explicit list of tables that is closed by default; Zella Voice's internal records about the business stay out unless counsel says a record must be included; a test fails when a table is not classified." |
+| `COM-11` | D-89, D-97 to D-102 | Add to `COM-11`: "A port-out is accepted only after Zella Voice verifies it with the business through a number or email already on record; unpaid bills never block it; porting the last number cancels the plan at the end of the paid period. When a cancellation takes effect, the business's numbers are released at once (a port-out in progress holds its number, and a rejected port-out keeps it 7 days so the business can fix the details, a corrected carrier request in those days holding it again) and only records are kept. A released number goes to a different business only with a Zella Voice owner's approval and the 24 hour hold; back to the same business needs no approval." |
+| `SEC-14` | D-107 | Add to `SEC-14`: "A business sees a plain apology when its receptionist can't be served or synced; the technical reason stays with Zella Voice admins." |
+| `DB-4` | D-119 | Add: "A rollback that undoes a security rule runs only after a Zella Voice owner approved that specific rollback with a fresh two-step code and a reason; the approval is used once and expires in 24 hours." |
+| `AI-20` | D-81, D-83, D-95, D-108, D-180 | Add to `AI-20`: "An emergency is never transferred when the business has switched off passing calls to a person: the AI directs the caller to emergency services, records the emergency, and the business gets the emergency alert email and the in-app pop-up, never a text. With passing calls on, an emergency outside transfer hours still tries the on-call person; if nobody answers, the business gets the emergency alert email, the pop-up and one callback. A refused or failed transfer creates exactly one urgent callback for the call, which keeps an emergency's words and urgency whichever report arrives first. A failed call report is never dropped: with a known number it creates the urgent callback for that business; with none, a platform alert." |
+| `AI-5` | D-18, D-128 | Add: "A message from a caller not recognized by caller ID links to an existing customer only when the caller gives that customer's number and one more matching detail, checked by the database; the AI never reads a customer's details out. Cancelling or moving a booking by phone needs its confirmation code, and hearing its details needs the name on the booking and its date." |
+| `QA-5` | D-134 | Add: "The rehearsal may load sample data on its isolated copy and removes it after every run." |
+| `AGT-10 (new)` | D-149 | Add: "`AGT-10` **Every screen is built by a four-step team, in order.** (1) An owner-controls reviewer, acting as the owner, says what to add, build or remove. (2) A dashboard designer designs it from the Zella Voice theme and design rules with the dashboard-design plugin and the superpowers skills (UXKIN references for phone). (3) UX and content, with the frontend-design plugin, write every word and make a clickable phone and desktop mock-up; the owner approves it. (4) A backend engineer and a frontend builder build exactly the approved mock-up; the designer and the reviewer then check the real screen against it. No screen is built before its mock-up is approved." |
+| `AGT-9` | this log | Add: "Every owner decision also gets the next free D-number and a row in `docs/DECISIONS.md`, the single source for owner decisions." |
+| `AI-22` | D-251, D-252 | Replace the rule with the text proposed in `ZELLA_VOICE_RULES.md` in this log's pull request (marked "Proposed, awaiting the owner's approval"). |
+| `BIL-8` | D-251 | Remove "languages" from the list of limits a plan sets, as proposed in `ZELLA_VOICE_RULES.md` in this log's pull request. English and Spanish stay included for every business at no extra cost. |
+| `COM-7` | D-245, D-250 | Add: "For texts, the way to stop is the exact standard stop line for its language, word for word. A text without it gets the line added at send time; a template is never refused for lacking it. Typed Inbox replies carry it at most once per conversation per day; team alert texts are exempt." |
+| `COM-14` | D-237, D-240, D-241, D-243, D-244, D-246, D-254, D-255 | Add: "A lead form whose typed phone or email matches an existing customer never changes that customer: it makes a new lead with a duplicate review, and nobody is contacted until a member who is staff or above confirms it. The form's consent is evidence until then, and is recorded under the business's authority on that confirmation, never past an opt-out. After a confirmed match staff call; the AI calls only when the owner is the business's only active member. A Zella Voice admin may resolve the review through support, audited, with no opt-in and no callback. A form whose typed details are blocked on every channel it would use (its consent channels, plus calls if it asks for a callback), or where anyone matching has do-not-contact, is held: no details kept, no review, consent or callback. A partial opt-out keeps the review path, with each blocked channel skipped at confirmation; with no current customer match, the form proceeds but skips each blocked channel's opt-in and a blocked callback, and staff are told 'This customer previously asked not to be called, so we have not called them.' (D-255)." |
+| `TEN-4` | D-235, D-236, D-239 | Add: "A customer or a callback is matched from a number only when the number is trusted: the call's caller ID, or a number staff typed in. Two customers sharing one phone each keep their own callback." |
+| `NN-8` | D-124, D-139, D-178, D-247 | Add: "A STOP sent to a shared Zella Voice number, which no single business owns, stops texts from every business that texted that person from it. Recording an opt-out is never refused, even while a business is paused for payment, and the opt-out list is kept when a customer is erased. A customer merge never undoes an opt-out: any opt-out on either record stays in force on the kept record." |
+| `BIL-10` | D-190 | Add: "No refund is ever made automatically. When a business asks for one, Zella Voice first calls it and tries to keep it, and every refund is processed by a Zella Voice owner from the admin dashboard. The server still decides whether a payment is refundable under the published policy." |
+| `REL-4` | D-122, D-171, D-189, D-194 | Add: "The automated reviewer is CodeAnt AI; it receives code and pull request text only. Every head that changed after CodeAnt's last completed review gets a new review request; CodeAnt's answer to that request counts as its final review when it comes after the latest push. A pull request is done only when that answer finds no issues: every P1 and P2 is fixed, or answered with a verified reason, before merge, with no follow-up list." |

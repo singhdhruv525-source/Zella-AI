@@ -109,7 +109,7 @@ export function CallContentAccess({ w }) {
 
   return (
     <LoadState state={state}>{(s) => (
-      <Card title="Who can read transcripts and play recordings" sub="Owners, admins and managers always can. View only members never can.">
+      <Card title="Who can read transcripts and play recordings" sub="Owners, admins and managers always can. Viewers never can.">
         <Banner tone="error">{error}</Banner>
         {callAccessState(s.sensitive) === "unknown" ? (
           <div style={{ display: "flex", alignItems: "center", gap: 12 }} role="status">

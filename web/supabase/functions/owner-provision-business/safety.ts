@@ -33,6 +33,9 @@ export const SAFETY_PERMISSIONS: Record<string, string> = {
   live_switch_stop_dismiss: "businesses.view",
   platform_approvers: "security.view",
   platform_partner_set: "admins.manage",
+  // owner decision D-119: a Zella Voice owner (the owner or the partner, D-80) approves one guarded rollback, with a
+  // fresh code (mfa_gate.ts); the database decides who is an owner, records the approval and audits it
+  rollback_approve: "security.view",
   ai_models: "businesses.view",
   ai_model_request: "ai.configure",
   ai_model_decide: "businesses.view",
@@ -46,13 +49,18 @@ export const SAFETY_PERMISSIONS: Record<string, string> = {
 // and zella_access_decide check that the actor is the owner or the partner). For these, when the role lacks the
 // permission, index.ts asks the database whether the signed in admin is the owner or the partner, so the two checks
 // admit the same people.
-export const APPROVER_ACTIONS = ["platform_approvers", "access_requests_list", "live_switch_decide", "access_request_decide"];
+// rollback_approve (owner decision D-119): the owner or the partner approves undoing a security rule
+// provider_deletion_retry (retention.ts, owner decision D-118): the owner or the partner retries a stuck deletion
+export const APPROVER_ACTIONS = ["platform_approvers", "access_requests_list", "live_switch_decide", "access_request_decide", "rollback_approve", "provider_deletion_retry"];
 
 export async function approverMayAct(admin: SupabaseClient, action: string, userId: string): Promise<boolean> {
   if (!APPROVER_ACTIONS.includes(action)) return false;
   const { data, error } = await admin.rpc("zella_platform_is_approver", { p_user: userId });
   return !error && data === true;   // fails closed, also before sql/zella_platform_approvers.sql is applied
 }
+
+// The rollbacks that undo a security rule and need a Zella Voice owner's approval (sql/zella_rollback_approvals.sql)
+export const GUARDED_ROLLBACKS = ["zella_admin_mfa_enrollment", "zella_platform_approvers"];
 
 // What the admin types to confirm. The database checks it too.
 export const OFF_WORD = "OFF";
@@ -96,6 +104,9 @@ export const SAFETY_REFUSALS: Record<string, [string, number]> = {
   OWNER_CHANGE_NEEDS_REQUEST: ["Removing or changing a Zella Voice owner needs both owners. Ask, and the other owner confirms it. Nothing was changed.", 409],
   NOT_AN_OWNER: ["That person isn't a Zella Voice owner, so there is nothing to ask the other owner. Nothing was changed.", 409],
   INVALID_OWNER_CHANGE: ["That change can't be asked for this owner. Nothing was changed.", 400],
+  // sql/zella_rollback_approvals.sql (owner decision D-119)
+  ROLLBACK_NOT_GUARDED: ["That rollback doesn't need an owner's approval, or doesn't exist.", 400],
+  ROLLBACK_ALREADY_APPROVED: ["This rollback is already approved and waiting to be run (an approval lasts 24 hours).", 409],
   LAST_OWNER: ["Zella Voice must keep at least one active owner. Nothing was changed.", 409],
 };
 
@@ -215,6 +226,12 @@ export function safetyHandlers(admin: SupabaseClient, fields: Json, kit: Platfor
     }),
 
     platform_approvers: () => rpc("zella_platform_approvers", { p_actor: userId }),
+    // D-119: the database checks the owner, the rollback and the reason again, and audits it
+    rollback_approve: () => {
+      const migration = text(fields.migration, 80);
+      if (!GUARDED_ROLLBACKS.includes(migration)) throw new InputError(SAFETY_REFUSALS.ROLLBACK_NOT_GUARDED[0], SAFETY_REFUSALS.ROLLBACK_NOT_GUARDED[1]);
+      return rpc("zella_rollback_approve", { p_actor: userId, p_migration: migration, p_reason: reason() });
+    },
     // null clears the partner; the database checks the caller is the owner
     platform_partner_set: () => rpc("zella_platform_partner_set", {
       p_actor: userId, p_user: fields.userId === null ? null : requireId(fields.userId, "admin"), p_reason: reason(),

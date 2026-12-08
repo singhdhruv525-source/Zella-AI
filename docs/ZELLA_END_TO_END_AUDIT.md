@@ -1,4 +1,4 @@
-# Zella AI: end-to-end audit (frontend, backend, admin dashboard, security)
+# Zella Voice: end-to-end audit (frontend, backend, admin dashboard, security)
 
 Date: 29 October 2026. Branch `voice-reliability`. Environment audited: the production Supabase project
 (`pffqxlumqhjdbzvvoszm`), read-only except for the fixes listed under F. Every test that touched production ran inside
@@ -92,7 +92,7 @@ Security boundary (**Verified**):
 - The admin app only renders after `zella_admin_role()` returns a role. This is read from the `platform_admins` table
   on the server; local storage and user metadata are never used for authorisation.
 - Every admin action goes through `owner-provision-business` (server checks the token, reads the role from the
-  database, maps each action to a permission, rejects unknown actions, and requires two-step sign-in for admins who set
+  database, maps each action to a permission, rejects unknown actions, and requires two step sign in for admins who set
   it up) or through `zella_admin_*` database functions, which call `zella_admin_require(permission)` first.
 - Tested: a business owner calling `zella_admin_calls` / `zella_admin_numbers` / `zella_admin_business_options` gets
   NOT_ALLOWED; a signed-out caller gets "permission denied"; `owner-provision-business` without a token or with a fake

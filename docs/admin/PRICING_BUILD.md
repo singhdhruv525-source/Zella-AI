@@ -14,7 +14,7 @@ is in the repository, the database or any answer (a test checks the catalog answ
 | What | Before this branch | After `zella_pricing_v11.sql` |
 |---|---|---|
 | Tiers | `business_plans.tier` check `base`, `pro` (`zella_billing_allowances.sql:61`); `zella_plan_evaluate` (`:243`); `zella_admin_plans_page` filter, totals and names; edge `PLANS_TIERS` (`platform.ts`), `PLAN_FILTERS` (`businesses.ts`); `zella_admin_businesses_page` filter (built, not applied, another branch); web options (`PlanStep.jsx`, `plans.js`, `businessList.js`, `BillingPanels.jsx`, `steps.js`) | check, evaluate, plans page and the two edge lists accept `core`, `nova`, `apex`, `custom` and still `base`, `pro` (section 2). Web options: the builder's branch. `zella_admin_businesses_page`: follow-up 6 |
-| A business's plan (prices, allowances, seats, numbers, locations, languages) | `business_plans`, one immutable row per version, per business; saved by `zella_admin_plan_save` (billing.manage) | unchanged: still the per-business record (a Custom business's own price and allowances are its overrides) |
+| A business's plan (prices, allowances, seats, numbers, locations, languages (to retire, D-253: language follows the customer, D-251)) | `business_plans`, one immutable row per version, per business; saved by `zella_admin_plan_save` (billing.manage) | unchanged: still the per-business record (a Custom business's own price and allowances are its overrides) |
 | Plan versions | per business (`business_plans.version`) | unchanged; the catalog has its own version (`pricing_catalog_versions.version = 'v11'`) |
 | The price list (plans, limits) | nowhere: an admin typed every value | `pricing_plans`, `pricing_plan_limits` |
 | Entitlements read by checks | `zella_plan_limits` (from `business_plans`, else a shared plan) | unchanged |
@@ -69,7 +69,7 @@ CRM contacts, custom fields, knowledge words, texts per day, default spend cap (
 cap (minutes only, monthly and yearly, P7: Core 40, Nova 120, Apex 350),
 recording retention days (Nova 30, Apex 90, Custom 365; P4; recording stays off), activation business days (min, max),
 minute packs a month (Core 2), pack minutes a month (500, 1,500, 3,000; L3), Core automation add-on caps (2 packs or 4
-singles), Custom eligibility (10 users and 4 locations or 3,000 minutes; L4). `tests/pricing_v11/run.sh` holds the full
+singles), Custom eligibility (10 users, with 4 locations or 3,000 minutes; L4). `tests/pricing_v11/run.sh` holds the full
 expected table.
 
 Add-ons: 6 automation, 22 service, 12 packs (`pricing_addons`), each with availability per plan. Custom: Custom

@@ -92,6 +92,10 @@ const REFUSED = {
   OWNER_ONLY: "Only a Zella Voice owner can do this.",
   MFA_REQUIRED: "Sign in again with your second step first.",
   NOT_FOUND: "This request no longer exists.",
+  // zella_admin_custom_plan_decide (sql/zella_plan_step_guard.sql)
+  CHECKOUT_IN_PROGRESS: "A Stripe payment for this business is still in progress, so its plan can't change yet. Try again once it finishes or expires.",
+  CUSTOM_REASON_REQUIRED: "These terms are now below the Custom minimum, so approving them needs a written reason. Write it below, then approve again.",
+  STRIPE_PLAN_MANAGED: "This business now pays through Stripe, so its plan changes only through Stripe.",
 };
 // a refusal changed nothing; a lost answer may or may not have saved
 export function decideRefusal(e) {
@@ -101,6 +105,27 @@ export function decideRefusal(e) {
   if (e?.status === 401 || e?.status === 403 || /NOT_ALLOWED|not allowed/i.test(raw)) return "Your role can't decide this. Nothing was changed.";
   if (typeof e?.status === "number" && e.status < 500) return `${raw.trim().replace(/\.$/, "") || "That didn't go through"}. Nothing was changed.`;
   return "We couldn't confirm it. It may or may not have been saved. Refresh and check before trying again.";
+}
+
+// the approver's written reason (owner, 4 Dec 2026, option A): the field shows only once the server refused an approval
+// for want of one (CUSTOM_REASON_REQUIRED); 5 to 500 characters once trimmed, as the database checks
+export function reasonNeeded(e) {
+  return `${e?.code ?? ""} ${e?.message ?? ""}`.includes("CUSTOM_REASON_REQUIRED");
+}
+// the approver's reason field after a refusal that needs a reason: kept for the same request, empty for another one
+// (the queue moved on meanwhile), so a reason is never recorded under a request it wasn't written for (CodeRabbit on #227)
+export function reasonPromptFor(state, id) {
+  if (state?.reasonFor === id) return state;
+  return { reasonFor: id, reason: "", reasonError: "" };
+}
+
+export function approvalReasonError(text) {
+  const t = String(text ?? "").trim();
+  // counted in characters, as the database's length() counts them, never UTF-16 units (CodeAnt on #227)
+  const n = [...t].length;
+  if (n < 5) return "Write a reason of at least 5 characters.";
+  if (n > 500) return "Keep the reason to 500 characters.";
+  return "";
 }
 
 // ---- the four big numbers

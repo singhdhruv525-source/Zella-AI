@@ -5,7 +5,7 @@ begin;
 do $$
 declare f regprocedure := to_regprocedure('public.zella_receive_inbound_sms(text,text,text,text)');
 begin
-  if f is not null and md5(pg_get_functiondef(f)) <> '2faaa81c10a20ab0814126827ee004c1' then
+  if f is not null and md5(pg_get_functiondef(f)) <> 'bebfccdb3557921a25fd7c8b78aa89f1' then
     raise exception 'ROLLBACK_DRIFT: public.zella_receive_inbound_sms has changed since this migration';
   end if;
 end $$;

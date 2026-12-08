@@ -27,6 +27,10 @@ Update them in the same pull request as the change:
 - **A UI change:** follow `docs/DESIGN_SYSTEM.md`, and update it if a token or component changes.
 - **Anything that changes what is live, a decision, or a lesson:** update `docs/MEMORY.md`.
 
+## Commands
+
+- Database, before a release (`QA-5`): `tests/release_rehearsal/run.sh --keep-going` applies, re-runs and rolls back every pending file of `docs/admin/deploy-order.txt` on an isolated copy of production (without `--keep-going` the applies stop at the first failing file, as a real deploy would; its own tests: `tests/release_rehearsal/test.sh`).
+
 ## Never, without the owner's explicit approval for that specific action
 
 - Production migrations, deployments, publishing, or live switches (`sms_live`, `email_live`, `calls_live`, ...).
@@ -40,7 +44,8 @@ Update them in the same pull request as the change:
 - Never disable tests or weaken authorization to get a pass.
 - Never claim what didn't happen, and say which kind of test proved it (local, staging or real provider).
 - Never edit an applied migration. Write a new, version-guarded one with an exact rollback in `sql/rollback/`.
-- All work goes through a pull request reviewed by CodeRabbit. The owner merges it, or tells Claude to merge it once
-  the review is clean and the tests pass (`NN-5`).
+- All work goes through a pull request reviewed by CodeAnt AI (since 5 Dec 2026, replacing CodeRabbit, D-122; its rules
+  are in `.codeant/review.json`). The owner merges it, or tells Claude to merge it once the review is clean and the
+  tests pass (`NN-5`).
 - No model IDs in commits, PRs, code or docs.
 - The brand is always "Zella Voice", in full.

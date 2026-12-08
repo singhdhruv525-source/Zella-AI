@@ -1,67 +1,25 @@
-import { useEffect, useMemo, useRef, useState } from "react";
-import { Popup, Saving } from "./ui/Popup";
-import { Alert, Field, Receipt, Tag } from "./ui/PopupParts";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { supabase } from "./supabase";
 import { friendlyError } from "./admin/adminOps";
-import "./billing.css";
+import { Icon } from "./Icon";
 import { formatInstant, viewerZone } from "./lib/time";
-import { decimalText, moneyText } from "./lib/money.js";
-import { TIERS, tierLabel } from "./lib/tiers.js";
-import { DISCOUNT_NOTE, bpInput, discountKey, discountLines, discountSaveText, pendingRequestText, percentToBp, planAcknowledgements, planSaveResult, readPlanPricing, replaceNeeded } from "./admin/planDiscount.js";
-import { saveRefusal } from "./admin/plans.js";
-import { isUnknownAction } from "./businessList.js";
-import { callOwnerFunction } from "./wizard/api";
+import { tierLabel } from "./lib/tiers.js";
+import {
+  PLAN_KEYS, approvedTermsChanged, belowMinimum, belowMinimumText, bodyKey, customFormErrors, customFormFrom, customSavePayload, customStatusView, discountForSummary,
+  evaluatePayload, marginView, needsWithdrawConfirm, pendingNotice, readOnlyStart, requestChoice, summaryPrices, sizeOf, phoneBarView, priceListChanged, primaryAction, readPlanInfo, readySavePayload, refusalView, saveAcknowledgements, saveResultView, sentWhen, summaryView,
+} from "./plan/planModel.js";
+import { PlanCards } from "./plan/PlanCards";
+import { CustomForm } from "./plan/CustomForm";
+import { PlanOptions } from "./plan/PlanOptions";
+import { PhoneBar, PlanSummary } from "./plan/PlanSummary";
+import { MfaDialog, ReplaceDialog, WarningDialog, WithdrawDialog } from "./plan/PlanDialogs";
+import "./plan/planStep.css";
 
-// Create Business > Plan & pricing (ARCHITECTURE §17.1a, REQ-BIL-01, REQ-BIL-55–57). Every value is typed by hand for
-// this business; nothing is preset. The profit and limit checks run in the database (zella_plan_evaluate) and the
-// page only shows them. Saving goes through zella_admin_plan_save, which only a billing admin (billing.manage) may
-// call: it refuses a warning without a written reason, saves a new version and writes the audit record.
-
-const WARNING_TEXT = {
-  loss: (w) => `This plan loses money: estimated margin ${w.margin_percent}%.`,
-  below_target_margin: (w) => `The estimated margin (${w.margin_percent}%) is below the ${w.target}% target.`,
-  minutes_high: (w) => `More than ${Number(w.limit).toLocaleString("en-US")} minutes a month.`,
-  price_zero: () => "The price is $0.",
-  overage_below_cost: (w) => `The pay as you go rate is below the cost of a minute (about ${w.cost_cents}¢).`,
-  costs_not_configured: (w) => `The unit costs aren't all set (${(w.detail ?? []).map((d) => d.replace(/_/g, " ")).join(", ")}), so the margin can't be worked out fully.`,
-};
-const FIELD_TEXT = { tier: "label", billing_interval: "billing", price_cents: "price", setup_fee_cents: "setup fee", minutes: "minutes", texts: "texts",
-  emails: "emails", team_seats: "users", phone_numbers: "phone numbers", locations: "locations", languages: "languages", trial_enabled: "trial",
-  overage_cents_per_minute: "pay as you go rate" };
-
-// one money formatter for the admin (lib/money.js): exactly from integer cents, "Not set" when unknown; plans are in US
-// dollars. Estimates may carry part of a cent, so they are rounded to whole cents first.
-const money = (cents) => moneyText(typeof cents === "number" && Number.isFinite(cents) ? Math.round(cents) : cents, "USD");
-// "19.99" -> 1999, read as text so no floating point rounding
-const dollarsToCents = (v) => {
-  const t = String(v).trim();
-  if (!/^\d+(\.\d{1,2})?$/.test(t)) return NaN;
-  const [w, f = ""] = t.split(".");
-  return Number(w) * 100 + Number((f + "00").slice(0, 2));
-};
-const whole = (v) => (String(v).trim() === "" || !/^\d+$/.test(String(v).trim()) ? NaN : Number(v));
-const newKey = () => (crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(16).slice(2)}`);
-
-const EMPTY = { tier: "", billing_interval: "monthly", price: "", setup_fee: "0", minutes: "", texts: "", emails: "", team_seats: "", phone_numbers: "1",
-  locations: "1", languages: ["en"], trial_enabled: false, overage: "" };
-
-function fromPlan(p) {
-  if (!p) return EMPTY;
-  return { tier: p.tier, billing_interval: p.billing_interval, price: decimalText(p.price_cents, "USD"), setup_fee: decimalText(p.setup_fee_cents, "USD"),
-    minutes: String(p.minutes), texts: String(p.texts), emails: String(p.emails), team_seats: String(p.team_seats), phone_numbers: String(p.phone_numbers),
-    locations: String(p.locations), languages: p.languages, trial_enabled: p.trial_enabled,
-    overage: p.overage_cents_per_minute == null ? "" : decimalText(p.overage_cents_per_minute, "USD") };
-}
-
-function toValues(f) {
-  return { tier: f.tier, billing_interval: f.billing_interval, price_cents: dollarsToCents(f.price), setup_fee_cents: dollarsToCents(f.setup_fee),
-    minutes: whole(f.minutes), texts: whole(f.texts), emails: whole(f.emails), team_seats: whole(f.team_seats), phone_numbers: whole(f.phone_numbers),
-    locations: whole(f.locations), languages: f.languages, trial_enabled: f.trial_enabled,
-    // empty = pay as you go not offered (D-44)
-    // empty = not offered; anything else must be a valid amount, or the check reports it (never silently dropped)
-    overage_cents_per_minute: String(f.overage ?? "").trim() === "" ? null
-      : Number.isNaN(dollarsToCents(f.overage)) ? "invalid" : dollarsToCents(f.overage) };
-}
+// Create Business > Plan and pricing (owner-approved design v2; owner decisions of 4 Dec 2026; ARCHITECTURE §17.1a,
+// REQ-BIL-01). Core, Nova and Apex are picked from the server's price list (zella_admin_plan_get options) and saved with
+// only the admin's choices; the server fills in every price (zella_admin_plan_save). Custom is a request an approver
+// (zella_can_approve: a Zella Voice owner or an admin the owners chose) approves. The database decides and checks everything (NN-6); this step shows its answers and
+// says plainly what happened (UX-1, UX-2, UX-10). Pure rules: plan/planModel.js (web/tests/planStep.test.mjs).
 
 export async function loadPlanInfo(businessId) {
   const { data, error } = await supabase.rpc("zella_admin_plan_get", { p_business_id: businessId });
@@ -69,363 +27,359 @@ export async function loadPlanInfo(businessId) {
     if (/NOT_ALLOWED/.test(error.message)) return { denied: true };
     throw new Error(friendlyError(error));
   }
+  // a read that finished with nothing is a failed read (error with Try again), never "still loading" (UX-1)
+  if (!data || typeof data !== "object") throw new Error("The plan didn't load. Nothing was changed.");
   return data;
 }
 
-export default function PlanStep({ businessId, info, onSaved, onDirty, Section, Badge, Toggle }) {
-  const [form, setForm] = useState(() => fromPlan(info?.plan));
-  const [check, setCheck] = useState(null);
-  const [checking, setChecking] = useState(false);
-  const [review, setReview] = useState(null);       // { key, values, result, reasons }
-  const [error, setError] = useState("");
-  const [saved, setSaved] = useState("");
-  const [locked, setLocked] = useState(false);   // after a save, until the new version is loaded (this step then reopens)
-  const seq = useRef(0);
+const newKey = () => (crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(16).slice(2)}`);
+const RELOAD_AFTER = ["IDEMPOTENCY_CONFLICT", "PRICE_LOCKED", "BAD_IDEMPOTENCY_KEY", "NOT_FOUND", "STRIPE_PLAN_MANAGED", "CHECKOUT_IN_PROGRESS"];
 
-  const values = useMemo(() => toValues(form), [form]);
-  const valuesKey = useMemo(() => JSON.stringify(Object.fromEntries(Object.entries(values).map(([k, v]) => [k, typeof v === "number" && Number.isNaN(v) ? null : v]))), [values]);
-  const dirty = JSON.stringify(form) !== JSON.stringify(fromPlan(info?.plan));
-  useEffect(() => { onDirty?.(dirty); }, [dirty, onDirty]);
-
-  // the database's check, as values are typed (debounced; only the latest answer is shown)
-  useEffect(() => {
-    if (!info || info.denied) return undefined;
-    const id = ++seq.current;
-    const t = setTimeout(async () => {
-      setChecking(true);
-      const clean = Object.fromEntries(Object.entries(values).map(([k, v]) => [k, typeof v === "number" && Number.isNaN(v) ? null : v]));
-      const { data, error: e } = await supabase.rpc("zella_plan_evaluate", { p_values: clean });
-      if (id !== seq.current) return;
-      setChecking(false);
-      setCheck(e ? { ok: false, failed: friendlyError(e), forValues: JSON.stringify(clean) } : { ...data, forValues: JSON.stringify(clean) });
-    }, 350);
-    return () => clearTimeout(t);
-  }, [values, info]);
-
-  // only a check of exactly what is on screen counts: while typing (and during the pause before the next check) the
-  // last answer is out of date, so Review waits
-  const current = check && check.forValues === valuesKey;
-  if (!info) return null;
-  if (info.denied) {
-    return (
-      <Section title="Plan & pricing" description="The plan for this business is set by a billing admin.">
-        <div className="wiz-note">You don't have billing permission. A billing admin (billing.manage) must set this business's plan before the owner can be invited.</div>
-      </Section>
-    );
-  }
-
-  const set = (key) => (e) => { setSaved(""); setError(""); setForm((f) => ({ ...f, [key]: e?.target ? (e.target.type === "checkbox" ? e.target.checked : e.target.value) : e })); };
-  const toggleLang = (code) => { setSaved(""); setForm((f) => ({ ...f, languages: f.languages.includes(code) ? f.languages.filter((l) => l !== code) : [...f.languages, code].sort() })); };
-  const readOnly = !info.can_edit || info.stripe_managed !== false || locked;
-  const errors = check && check.ok === false ? check.errors ?? [] : [];
-  const bad = (k) => errors.includes(k);
-  const est = check?.ok ? check.estimate : null;
-  const s = info.settings ?? {};
-  const target = s.target_margin_percent ?? 60;
-  const yearly = form.billing_interval === "yearly";
-  const margin = est?.margin_percent;
-  // a label only for a complete, current estimate: anything else says what it is, never "Healthy"
-  const marginState = !current || checking ? "checking" : !check ? "checking" : check.failed ? "unavailable" : !check.ok ? "incomplete_values"
-    : margin == null ? "no_revenue" : !est.costs_complete ? "incomplete_costs" : margin < 0 ? "bad" : margin < target ? "caution" : "good";
-  const marginTone = { bad: "bad", caution: "caution", good: "good", incomplete_costs: "caution" }[marginState] ?? "";
-  const marginWord = { checking: "Checking…", unavailable: "Unavailable", incomplete_values: "Fill in the plan", no_revenue: "No revenue",
-    incomplete_costs: "Incomplete estimate", bad: "Loses money", caution: "Below target", good: "Healthy" }[marginState];
-
-  function openReview() {
-    if (!current) { setError("Checking the latest values… try again in a moment."); return; }
-    if (!check?.ok) { setError(check?.failed ?? `Fix: ${errors.map((k) => FIELD_TEXT[k] ?? k).join(", ")}.`); return; }
-    setReview({ key: newKey(), values: check.values, forValues: check.forValues, result: check, reasons: {}, replaceOk: false });
-  }
-
-  async function confirm() {
-    if (readOnly) return;
-    setError("");
-    const missing = (review.result.warnings ?? []).filter((w) => (review.reasons[w.code] ?? "").trim().length < 5);
-    if (missing.length) { setError("Give a reason (at least 5 characters) for every warning."); return; }
-    if (review.forValues !== valuesKey) { setError("The values changed after the check. Close this and review again."); return; }
-    // a Custom price already waiting is replaced only once the admin confirmed it (never a silent withdraw)
-    const replace = replaceNeeded(info, review.values);
-    if (replace && !review.replaceOk) { setError("A Custom price is already waiting for approval. Confirm that this one replaces it."); return; }
-    const { data, error: e } = await supabase.rpc("zella_admin_plan_save", { p_business_id: businessId, p_values: review.values,
-      p_acknowledgements: planAcknowledgements(review.reasons, info, replace && review.replaceOk), p_idempotency_key: review.key });
-    if (e) {
-      setError(e.message?.includes("STRIPE_PLAN_MANAGED") ? "This plan is now managed through Stripe. Reload to see its current terms."
-        : e.message?.includes("PENDING_REQUEST_EXISTS") ? "Another Custom price is waiting for approval that this page hasn't shown yet. Nothing was saved. Reload to see it, then confirm whether to replace it."
-          : friendlyError(e));
-      return;
-    }
-    setReview(null);
-    // a Custom price waits for an approver: no version is in force, so the form doesn't lock and setup doesn't move on
-    const r = planSaveResult(data);
-    setSaved(r.text);
-    if (!r.saved) return;
-    setLocked(true);
-    onSaved?.();
-  }
-
-  const num = (label, k, extra = {}) => <Num label={label} value={form[k]} onChange={set(k)} invalid={bad(extra.errKey ?? k)} prefix={extra.prefix} suffix={extra.suffix} />;
-
+// the step's frame while the price list loads, or when it didn't: the same layout, every action waiting
+function Frame({ phase, onReload }) {
+  const action = primaryAction({ phase });
   return (
-    <div className="bp-layout">
-      <fieldset disabled={readOnly} className="bp-form" style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>
-        <section className="bp-card">
-          <div className="bp-card-head"><div><h3>Pricing</h3><p>Every value is set for this business. Core, Nova, Apex and Custom are labels only; they fill in nothing. Custom is priced per business.</p></div>
-            {info.plan ? <Badge tone="success">{`Version ${info.plan.version} saved`}</Badge> : <Badge tone="danger">Not saved yet</Badge>}</div>
-          <div className="bp-grid">
-            <Seg label="Label" value={form.tier} options={TIERS} onPick={set("tier")} disabled={readOnly} />
-            <Seg label="Billing" value={form.billing_interval} options={[["monthly", "Monthly"], ["yearly", "Yearly"]]} onPick={set("billing_interval")} disabled={readOnly} />
-            {num(yearly ? "Price per year" : "Price per month", "price", { prefix: "USD", suffix: yearly ? "/ year" : "/ month", errKey: "price_cents" })}
-            {num("Setup fee", "setup_fee", { prefix: "USD", suffix: "once", errKey: "setup_fee_cents" })}
-          </div>
-          {yearly && <p className="bp-muted" style={{ marginTop: 12 }}>Charged once a year. Minutes, texts and emails still refresh every month.</p>}
-        </section>
-
-        <DiscountCard businessId={businessId} canEdit={Boolean(info.can_edit)} />
-
-        <section className="bp-card">
-          <div className="bp-card-head"><div><h3>Monthly allowances</h3><p>Refreshed every month. Up to 20% of unused minutes roll over for one month.</p></div></div>
-          <div className="bp-grid three">
-            {num("AI minutes", "minutes", { suffix: "min" })}
-            {num("Texts", "texts", { suffix: "texts" })}
-            {num("Emails", "emails", { suffix: "emails" })}
-          </div>
-          <div className="bp-grid" style={{ marginTop: 16 }}>
-            <div>
-              {num("Rate for extra minutes", "overage", { prefix: "USD", suffix: "/ extra min", errKey: "overage_cents_per_minute" })}
-              <p className="bp-muted" style={{ marginTop: 6 }}>Optional. Saved with the plan: the owner can choose pay as you go at this rate. Nothing is charged and calls are not kept going past the allowance until online payments and usage limits are switched on. Leave empty to not offer it.</p>
-            </div>
-          </div>
-        </section>
-
-        <section className="bp-card">
-          <div className="bp-card-head"><div><h3>Account</h3><p>Limits checked by the server when the business adds people, numbers or languages.</p></div></div>
-          <div className="bp-grid three">
-            {num("Users", "team_seats")}
-            {num("Phone numbers", "phone_numbers")}
-            {/* Locations stays hidden until Locations is built (owner decision E8); the saved value is kept */}
-          </div>
-          <div className="bp-grid" style={{ marginTop: 16 }}>
-            <div className="bp-field">
-              <span id="plan-langs">Languages</span>
-              <div className="bp-seg" role="group" aria-labelledby="plan-langs">
-                {[["en", "English"], ["es", "Spanish"]].map(([code, text]) => (
-                  <button key={code} type="button" aria-pressed={form.languages.includes(code)} disabled={readOnly} onClick={() => toggleLang(code)}>{text}</button>
-                ))}
-              </div>
-              {bad("languages") && <small style={{ color: "var(--zella-danger)" }}>Choose at least one language.</small>}
-            </div>
-            <div className="bp-trial">
-              <div><strong>Free trial</strong><span>{s.trial_days ?? 5} days, {s.trial_minutes ?? 20} min, {s.trial_texts ?? 5} texts, {s.trial_emails ?? 5} emails. Saved as the plan's choice; taking a card needs online payments, which aren't built yet.</span></div>
-              <Toggle checked={form.trial_enabled} label="Offer the free trial" disabled={readOnly} onChange={(on) => set("trial_enabled")(on)} />
-            </div>
-          </div>
-        </section>
-        {!locked && readOnly && <div className="wiz-note">{info.stripe_managed ? "This plan is managed through Stripe and cannot be changed here."
-          : !info.can_edit ? "Changing a plan needs billing permission." : "Plan editing is unavailable until subscription status is verified."}</div>}
-      </fieldset>
-
-      <aside className="bp-card bp-summary" aria-label="Plan summary">
-        <div>
-          <p className="bp-muted">{form.tier ? tierLabel(form.tier) : "Choose a label"}, {yearly ? "billed yearly" : "billed monthly"}</p>
-          <div className="bp-price"><strong>{Number.isNaN(values.price_cents) ? "Not set" : money(values.price_cents)}</strong><span>{yearly ? "/ year" : "/ month"}</span></div>
-          {values.setup_fee_cents > 0 && <p className="bp-sub">+ {money(values.setup_fee_cents)} setup fee</p>}
-        </div>
-        <div className={`bp-margin ${marginTone}`} aria-live="polite">
-          <div><span>Estimated margin</span><br /><strong>{checking && !est ? "…" : margin == null ? "None" : `${margin}%`}</strong></div>
-          <Badge tone={marginState === "good" ? "success" : marginState === "bad" ? "danger" : "neutral"}><>{marginWord}</></Badge>
-        </div>
-        {est && (
-          <dl className="bp-lines">
-            <div><dt>Estimated cost / month</dt><dd>{money(est.monthly_cost_cents)}</dd></div>
-            <div><dt>Revenue / month{yearly ? " (1/12)" : ""}</dt><dd>{money(est.monthly_revenue_cents)}</dd></div>
-            <div><dt>Target margin</dt><dd>{target}%</dd></div>
-          </dl>
-        )}
-        {errors.length > 0 && <ul className="bp-warn" role="alert"><li className="red"><span>Fill in or correct: {errors.map((k) => FIELD_TEXT[k] ?? k).join(", ")}.</span></li></ul>}
-        {check?.failed && <ul className="bp-warn" role="alert"><li className="red">{check.failed}</li></ul>}
-        {(check?.warnings ?? []).length > 0 && (
-          <ul className="bp-warn">
-            {check.warnings.map((w) => (
-              <li key={w.code} className={w.level === "red" ? "red" : "caution"}>
-                <span><b>{w.level === "red" ? "Warning" : "Caution"}:</b> {(WARNING_TEXT[w.code] ?? (() => w.code))(w)}</span>
-              </li>
-            ))}
-          </ul>
-        )}
-        {error && <ul className="bp-warn" role="alert"><li className="red">{error}</li></ul>}
-        {saved && <div className="wiz-note" role="status">{saved}</div>}
-        {pendingRequestText(info) && <div className="wiz-note">{pendingRequestText(info)} A new Custom price would replace it, and you'll be asked first.</div>}
-        {!readOnly && (
-          <button type="button" className="owner-secondary-button bp-review" disabled={checking || !current || !check?.ok || (!dirty && Boolean(info.plan))} onClick={openReview}>
-            {info.plan ? "Review changes" : "Review plan"}
-          </button>
-        )}
-        <p className="bp-muted">Warnings never block: each needs a written reason on the review screen, kept in the audit record.</p>
-        {info.versions?.length > 0 && (
-          <div>
-            <p className="bp-muted" style={{ marginBottom: 6 }}>Saved versions</p>
-            <ul className="bp-versions">
-              {info.versions.map((v) => <li key={v.version}><b>v{v.version}, {tierLabel(v.tier)}, {money(v.price_cents)}</b><span>{formatInstant(v.saved_at, viewerZone(), { style: "date" })}</span></li>)}
-            </ul>
-          </div>
-        )}
-      </aside>
-
-      {review && !readOnly && <ReviewDialog review={review} trialDays={s.trial_days} setReview={setReview} onConfirm={confirm} onClose={() => { setReview(null); setError(""); }} error={error}
-        replace={replaceNeeded(info, review.values) ? pendingRequestText(info) : ""} />}
+    <div className="ps">
+      <div className="ps-layout">
+        <div className="ps-col"><PlanCards phase={phase} tier="" interval="monthly" onTier={() => {}} onInterval={() => {}} disabled onRetry={onReload} /></div>
+        <PlanSummary phase={phase} s={{ amounts: null }} action={action} onAction={() => {}} />
+      </div>
+      <PhoneBar bar={{ what: "Plan", amount: { loading: "Loading prices…", nolist: "No price list yet" }[phase] ?? "Prices not loaded" }} action={action} onAction={() => {}} />
     </div>
   );
 }
 
-const newDiscountKey = () => `discount:${newKey()}`;
-const NOT_INSTALLED = "Discounts aren't installed on this server yet. Nothing was saved.";
+// the shared banners (components.css): info, warning, error and the plain notice
+const BANNER = { info: ["banner-info"], caution: ["banner-warning"], bad: ["zs-banner", "error"], neutral: ["zs-banner"] };
+function Banner({ tone = "neutral", icon, title, children, action = null, role = "status" }) {
+  return (
+    <div className={(BANNER[tone] ?? BANNER.neutral).join(" ")} role={role}>
+      <Icon name={icon} />
+      <div><strong>{title}</strong>{children && <p>{children}</p>}</div>
+      {action}
+    </div>
+  );
+}
 
-// The discount on the plan fee (owner decision P3), saved on its own with plan_discount_save (billing.manage) and read
-// back with business_plan_pricing (billing.view): docs/admin/PRICING_BUILD.md section 7. Every amount shown is the
-// server's; the percent is sent in basis points (10% = 1000).
-function DiscountCard({ businessId, canEdit }) {
-  const [pricing, setPricing] = useState({ loading: true });   // { loading } | { unavailable } | { error } | { data }
-  const [text, setText] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [said, setSaid] = useState({ ok: "", error: "" });
-  const held = useRef(null);
-  const loadId = useRef(0);
-  const load = async () => {
-    const id = ++loadId.current;
-    setPricing((p) => ({ ...p, loading: true }));
-    try {
-      let data = null;
-      try { data = readPlanPricing(await callOwnerFunction("business_plan_pricing", { businessId })); } catch (e) { if (!isUnknownAction(e)) throw e; }
-      if (id !== loadId.current) return;
-      setPricing(data ? { data } : { unavailable: true });
-      if (data) setText(bpInput(data.discount?.percent_bp));
-    } catch (e) {
-      if (id === loadId.current) setPricing({ error: friendlyError(e) });
-    }
-  };
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  useEffect(() => { Promise.resolve().then(load); }, [businessId]);
+export default function PlanStep(props) {
+  const { info: raw, loadError, onReload, onContinue: continueTo, nextLabel } = props;
+  const info = useMemo(() => (raw ? readPlanInfo(raw) : null), [raw]);
+  // this visit to the step: a save answered after the admin left the step (the wizard mounts the step again on each
+  // visit) never moves the wizard from a later visit; onSaved still refreshes the plan (PR #227 review)
+  const visit = useRef(true);
+  useEffect(() => { visit.current = true; return () => { visit.current = false; }; }, []);
+  const onContinue = useCallback((saved) => { if (visit.current) continueTo?.(saved); }, [continueTo]);
+  // this visit's unsaved choices, kept here so a refresh that starts the step again (a new plan version, a failed
+  // read and its Try again) shows them again instead of dropping them (PR #227 review)
+  const [draft, setDraft] = useState(null);
+  // the save on its way, kept above the body: a refresh that starts the body again (a new plan version) keeps the
+  // choices locked until that save answers (CodeRabbit on #227)
+  const [saving, setSaving] = useState(false);
+  if (!loadError && info && !info.denied && info.priceList === "none") return <Frame phase="nolist" onReload={onReload} />;
+  if (loadError || (info && !info.denied && !info.options)) return <Frame phase="error" onReload={onReload} />;
+  if (!info) return <Frame phase="loading" />;
+  if (info.denied) {
+    const next = primaryAction({ phase: "ready", readOnly: true, nextLabel });
+    return (
+      <div className="ps">
+        <Banner icon="lock" title="You can't view this plan.">Viewing and changing a plan needs billing permission. A Zella Voice owner can give you billing permission or set the plan.</Banner>
+        <div className="ps-said"><button type="button" className="owner-primary-button" onClick={() => onContinue?.(false)}>{next.label}</button></div>
+      </div>
+    );
+  }
+  // a new plan version, a new or decided Custom request, or losing edit access starts the step again from what the
+  // server now holds (a read only step never shows an unsaved draft; CodeRabbit on #227)
+  return <PlanStepBody key={bodyKey(info)} {...props} info={info} onContinue={onContinue} draft={info.readOnlyReason === null ? draft : null} onDraft={setDraft}
+    busy={saving} setBusy={setSaving} />;
+}
 
-  const typed = percentToBp(text);
-  const savedBp = pricing.data?.discount?.percent_bp ?? 0;
-  const changed = typed.bp !== null && typed.bp !== savedBp;
-  async function save() {
-    if (busy || typed.bp === null) return;
-    held.current = discountKey(held.current, typed.bp, newDiscountKey);
-    setBusy(true); setSaid({ ok: "", error: "" });
+const langsOf = (l) => (Array.isArray(l) && l.length ? [...l].sort() : ["en"]);
+
+// where the step starts: a Custom request still to act on, the plan in force, or nothing chosen (no plan is preselected)
+function startChoice(info) {
+  // read only: the plan in force, never a request waiting (CodeAnt on #227)
+  if (info.readOnlyReason !== null) return readOnlyStart(info)?.choice ?? { tier: "", interval: "monthly", languages: ["en"], trial: false };
+  const p = info.plan, r = info.customRequest;
+  const open = r && (r.status === "pending" || r.status === "declined");
+  if (open && (!p || p.tier === "custom")) {
+    const v = r.values ?? {};
+    return { tier: "custom", interval: v.billing_interval === "yearly" ? "yearly" : "monthly", languages: langsOf(v.languages), trial: v.trial_enabled === true };
+  }
+  if (p && PLAN_KEYS.includes(p.tier)) {
+    return { tier: p.tier, interval: p.billing_interval === "yearly" ? "yearly" : "monthly", languages: langsOf(p.languages), trial: p.trial_enabled === true };
+  }
+  return { tier: "", interval: "monthly", languages: ["en"], trial: false };
+}
+
+function startCustom(info) {
+  if (info.readOnlyReason !== null && info.plan?.tier === "custom") return customFormFrom(info.plan, null, "");
+  const r = info.customRequest;
+  if (r && (r.status === "pending" || r.status === "declined") && r.values) return customFormFrom(r.values, null, r.below_minimum_reason ?? "");
+  if (info.plan?.tier === "custom") return customFormFrom(info.plan, null, r?.status === "approved" ? r.below_minimum_reason ?? "" : "");
+  return customFormFrom(null, info.options?.custom?.defaults, "", info.actuals);
+}
+
+// refreshing: the step's read is on its way again (after a refusal or a save); saving waits for it (PR #227 review)
+function PlanStepBody({ businessId, businessName, info, onSaved, onDirty, onReload, onContinue, nextLabel = "Add-ons", billingHref, refreshing = false, draft = null, onDraft, busy, setBusy }) {
+  const start = useMemo(() => startChoice(info), []);   // eslint-disable-line react-hooks/exhaustive-deps
+  const startForm = useMemo(() => startCustom(info), []);   // eslint-disable-line react-hooks/exhaustive-deps
+  // the visit's unsaved draft, when the step starts again from a refresh; compared with what the server now holds
+  const [choice, setChoice] = useState(() => draft?.choice ?? start);
+  const [form, setForm] = useState(() => draft?.form ?? startForm);
+  const [editing, setEditing] = useState(() => draft?.editing ?? false);
+  const [check, setCheck] = useState(null);
+  const [checking, setChecking] = useState(false);
+  const [pricing, setPricing] = useState(null);
+  const [said, setSaid] = useState(null);         // { kind: "done" | "refused" | "lost", text, reload }
+  const [dialog, setDialog] = useState(null);     // { type: "replace" | "mfa" | "warning", ... }
+  const [showErrors, setShowErrors] = useState(false);
+  const [reasonError, setReasonError] = useState(false);
+  const [forcedKey, setForcedKey] = useState(null);   // the terms the server refused for a missing reason
+  const [changedAt, setChangedAt] = useState(() => draft?.changedAt ?? "");
+  const [justSaved, setJustSaved] = useState("");   // the save's words until the saved plan loads
+  const held = useRef(null);       // { json, key }: one idempotency key per request body (BE-4)
+  const last = useRef(null);       // { payload, acks }: the save a dialog continues
+  const reasonRef = useRef(null);
+  const seq = useRef(0);
+  // this body is still the one on screen: a save it sent that answers after a refresh started the body again never
+  // clears the newer body's draft or moves the wizard on; it still refreshes the plan (CodeRabbit on #227)
+  const alive = useRef(true);
+  useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
+  // the waiting request lookup that owns the open dialog: an older lookup's answer never changes a newer dialog
+  const lookup = useRef(0);
+
+  const readOnly = info.readOnlyReason !== null;
+  const { tier, interval, languages, trial } = choice;
+  const isCustom = tier === "custom";
+  // read only with a Custom plan in force: its terms are the plan, whatever request waits (shown in the notice)
+  const status = readOnly && info.plan?.tier === "custom" ? { status: "approved", title: "Approved", text: "These terms are this business's plan." }
+    : customStatusView({ customRequest: info.customRequest, pending: info.pending, plan: info.plan });
+  // approved Custom terms with another billing, languages or trial: a new request, never the approved total
+  const approvedValues = info.plan?.tier === "custom" ? info.plan : null;
+  const termsChanged = isCustom && status.status === "approved" && approvedTermsChanged(approvedValues, { interval, languages, trial });
+  const editingNow = editing || termsChanged;
+  const formEditable = !readOnly && (status.status === "draft" || status.status === "declined" || editingNow);
+
+  // the body the server is asked about and sent: Core, Nova and Apex the choices and the prices shown, Custom every value
+  const payload = useMemo(() => (tier === "custom" ? customSavePayload(form, { interval, languages, trial }) : tier ? readySavePayload(choice, info.options) : null),
+    [tier, form, interval, languages, trial, choice, info.options]);
+  const payloadKey = useMemo(() => JSON.stringify(payload, (k, v) => (typeof v === "number" && Number.isNaN(v) ? null : v)), [payload]);
+
+  const dirty = JSON.stringify(choice) !== JSON.stringify(start) || (isCustom && formEditable && JSON.stringify(form) !== JSON.stringify(startForm));
+  useEffect(() => { onDirty?.(dirty); }, [dirty, onDirty]);
+  // kept with the visit while unsaved; a save of this visit's own (saved or sent) ends it
+  const settled = useRef(false);
+  useEffect(() => { if (!settled.current) onDraft?.(dirty ? { choice, form, editing, changedAt } : null); }, [dirty, choice, form, editing, changedAt, onDraft]);
+
+  // the server's check as the choices change (debounced; only the newest answer counts): the profit check for the
+  // owner and the partner, and the Custom minimum for everyone
+  // a read, so it runs in read only too: the profit check never sits on "Checking…"
+  const wantCheck = Boolean(payload) && (info.costsVisible || isCustom);
+  useEffect(() => {
+    if (!wantCheck) return undefined;
+    const n = ++seq.current;
+    const t = setTimeout(async () => {
+      setChecking(true);
+      const { data, error } = await supabase.rpc("zella_plan_evaluate", { p_values: evaluatePayload(JSON.parse(payloadKey), businessId) }).then((r) => r, (e) => ({ error: e }));
+      if (n !== seq.current) return;
+      setChecking(false);
+      setCheck(error ? { failed: friendlyError(error), forValues: payloadKey } : { ...data, forValues: payloadKey });
+    }, 350);
+    return () => clearTimeout(t);
+  }, [payloadKey, wantCheck, businessId]);
+  const current = Boolean(check) && check.forValues === payloadKey;
+  const below = isCustom && belowMinimum({ check, current, eligibility: info.options.custom.eligibility, values: sizeOf(form), forcedKey, key: payloadKey });
+
+  // the plan in force is priced with its saved prices while the step only continues with it (read only, or nothing
+  // changed), never the current price list's; a save shows the list's (CodeAnt on #227)
+  const savedValues = summaryPrices(info, { tier, readOnly, dirty });
+  const s = summaryView({ options: info.options, tier, interval, trial, trialDays: info.settings.trial_days, languages,
+    discount: discountForSummary(pricing, tier, interval), customStatus: isCustom && editingNow ? "draft" : status.status, customValues: approvedValues, savedValues });
+  const margin = marginView(check, { current, checking, target: info.settings.target_margin_percent ?? null, idle: !payload });
+  const shown = primaryAction({ phase: "ready", readOnly, tier, dirty, hasPlan: Boolean(info.plan), customStatus: status.status, editing: editingNow, nextLabel, justSaved: Boolean(justSaved) });
+  // while the read is on its way again the prices on screen may be old: Continue stays, saving and sending wait
+  const action = refreshing && shown.kind !== "continue" ? { ...shown, disabled: true, why: "Waiting for the latest prices." } : shown;
+  const bar = phoneBarView(s, { tier, interval, trial });
+  const changed = priceListChanged(info) || Boolean(changedAt);
+
+  // the choices are locked while a save is on its way, so what is saved is what is on screen (PR #227 review)
+  const pick = (patch) => { if (readOnly || busy) return; setSaid(null); setJustSaved(""); setChoice((c) => ({ ...c, ...patch })); };
+
+  async function send(body, acks) {
+    if (busy) return;
+    const json = JSON.stringify(body);
+    if (!held.current || held.current.json !== json) held.current = { json, key: newKey() };
+    last.current = { payload: body, acks };
+    setBusy(true); setSaid(null);
+    let res;
     try {
-      const answer = await callOwnerFunction("plan_discount_save", { businessId, discountBp: typed.bp, idempotencyKey: held.current.key });
-      // the server confirmed it: show its numbers and only then say so (UX-2)
-      const data = readPlanPricing({ available: true, ...(answer.prices ?? {}) });
-      setPricing({ data });
-      setText(bpInput(data.discount?.percent_bp));
-      held.current = null;
-      setSaid({ ok: discountSaveText(answer) || "The server answered. Check the discount below.", error: "" });
+      res = await supabase.rpc("zella_admin_plan_save", { p_business_id: businessId, p_values: body, p_acknowledgements: acks, p_idempotency_key: held.current.key });
     } catch (e) {
-      setSaid({ ok: "", error: e?.code === "NOT_INSTALLED" ? NOT_INSTALLED : saveRefusal(e, friendlyError(e)) });
+      res = { error: e, status: 0 };
     } finally {
       setBusy(false);
     }
+    const data = res.error ? null : res.data;
+    const r = res.error ? null : saveResultView(data);
+    // a body a refresh replaced meanwhile: the plan is read again so the newer body shows what the server holds; its
+    // draft and the wizard's step stay as they are
+    if (!alive.current) { if (r?.state === "saved") onSaved?.(); else if (r) onReload?.(); return; }
+    if (res.error) { refused(refusalView(res.error, res.status)); return; }
+    // no clear answer: the request may have been saved or sent. Any dialog closes and the outcome stays unconfirmed,
+    // with Reload (UX-1, UX-2; CodeRabbit on #227)
+    if (r.state === "unknown") { lookup.current++; setDialog(null); setSaid({ kind: "lost", text: r.text }); return; }
+    if (r.state === "declined") { held.current = null; setDialog(null); setSaid({ kind: "refused", text: r.text }); onReload?.(); return; }
+    // approved meanwhile: the plan is read again to show what is in force; nothing moves on (CodeAnt on #227)
+    if (r.state === "decided") { held.current = null; setDialog(null); setSaid({ kind: "done", text: r.text }); onReload?.(); return; }
+    held.current = null; last.current = null; setDialog(null);
+    settled.current = true; onDraft?.(null);
+    setSaid({ kind: "done", text: r.text });
+    if (r.state === "saved") { setJustSaved(r.text); onSaved?.(); onContinue?.(true); return; }
+    // a Custom request waits for approval: the step shows where it stands, and the admin can carry on
+    setEditing(false);
+    onReload?.();
   }
 
-  return (
-    <section className="bp-card" aria-labelledby="plan-discount-title">
-      <div className="bp-card-head"><div><h3 id="plan-discount-title">Discount</h3><p>Optional. Entered by the admin creating this business and recorded with your name.</p></div></div>
-      {pricing.loading && !pricing.data ? <p className="bp-muted" role="status" aria-busy="true">Loading the discount…</p>
-        : pricing.unavailable ? <div className="wiz-note" role="status">Discounts aren't on this server yet. Nothing was changed.</div>
-        : pricing.error ? (
-          <div className="wiz-note" role="alert">The discount didn't load: {pricing.error} Nothing was changed.{" "}
-            <button type="button" className="owner-secondary-button" onClick={load}>Try again</button></div>
-        ) : (
-          <div className="bp-grid">
-            <div className="bp-discount-form">
-              <Num label="Discount on the plan fee" value={text} onChange={(e) => { setText(e.target.value); setSaid({ ok: "", error: "" }); }} invalid={Boolean(typed.error)} suffix="%" inputMode="decimal" disabled={!canEdit || busy} />
-              {typed.error && <small className="bp-discount-msg is-error" role="alert">{typed.error}</small>}
-              {changed && !typed.error && <small className="bp-discount-msg">Not saved yet. The fee after the discount shows once the server saves it.</small>}
-              {canEdit && (
-                <button type="button" className="owner-secondary-button" onClick={save} disabled={busy || !changed}>{busy ? "Saving…" : "Save discount"}</button>
-              )}
-              {!canEdit && <small className="bp-discount-msg">Changing the discount needs billing permission.</small>}
-              {said.ok && <div className="wiz-note" role="status">{said.ok}</div>}
-              {said.error && <small className="bp-discount-msg is-error" role="alert">{said.error}</small>}
-            </div>
-            <dl className="bp-lines bp-discount" aria-live="polite">
-              {discountLines(pricing.data).map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}
-            </dl>
-          </div>
-        )}
-      <p className="bp-muted" style={{ marginTop: 12 }}>{DISCOUNT_NOTE}</p>
-    </section>
-  );
-}
+  function refused(v) {
+    if (v.kind === "mfa") { setDialog({ type: "mfa" }); return; }
+    lookup.current++;
+    // a Core, Nova or Apex save names the request it withdraws; one sent meanwhile is asked about first (PR #227 review)
+    if (v.kind === "replace" && last.current?.payload?.tier !== "custom") { askWithdraw(v.requestId || null); return; }
+    if (v.kind === "replace") { askReplace(v.requestId || null); return; }
+    if (v.kind === "warning") { setDialog({ type: "warning", code: v.code }); return; }
+    setDialog(null);
+    if (v.kind === "pricechanged") { setChangedAt(formatInstant(new Date(), viewerZone(), { style: "time" })); onReload?.(); }
+    if (v.kind === "why") setShowErrors(true);
+    if (v.kind === "reason") { setForcedKey(payloadKey); setReasonError(true); setTimeout(() => reasonRef.current?.focus(), 0); }
+    setSaid({ kind: v.kind === "lost" ? "lost" : "refused", text: v.text, reload: RELOAD_AFTER.includes(v.code) });
+  }
 
-function Num({ label, value, onChange, invalid, prefix, suffix, inputMode, disabled }) {
-  return (
-    <label className="bp-field">
-      <span>{label}</span>
-      <div className="bp-affix" data-invalid={invalid}>
-        {prefix && <em aria-hidden="true">{prefix}</em>}
-        <input inputMode={inputMode ?? (prefix ? "decimal" : "numeric")} value={value} onChange={onChange} disabled={disabled} aria-label={label} aria-invalid={invalid} />
-        {suffix && <em aria-hidden="true">{suffix}</em>}
-      </div>
-    </label>
-  );
-}
+  // Replace asks about exactly the request it withdraws: the one on the page, or, when the server names another (sent
+  // meanwhile), that one once it is read again. Replace and send waits until the dialog shows the request it sends.
+  // Each lookup owns the dialog it opened (lookup.current): a lookup the admin cancelled, or one a newer lookup
+  // replaced, never changes or closes the dialog on screen (CodeRabbit on #227).
+  function askReplace(id) {
+    const n = ++lookup.current;
+    if (id && id === info.pending?.id) { setDialog({ type: "replace", id, sent: info.pending.requested_at, lookup: n }); return; }
+    setDialog({ type: "replace", id, sent: null, checking: true, lookup: n });
+    const lost = (text) => { if (lookup.current !== n) return; setDialog(null); setSaid({ kind: "refused", text, reload: true }); };
+    loadPlanInfo(businessId).then((raw) => {
+      const p = raw.denied ? null : readPlanInfo(raw).pending;
+      if (p?.id && (!id || p.id === id)) setDialog((d) => (d?.type === "replace" && d.lookup === n ? { type: "replace", id: p.id, sent: p.requested_at, lookup: n } : d));
+      else lost("The waiting Custom request changed. Reload to see it. Nothing was sent.");
+    }, () => lost("We couldn't check which Custom request is waiting. Reload to try again. Nothing was sent."));
+  }
 
-function Seg({ label, value, options, onPick, disabled }) {
-  const id = `seg-${label.toLowerCase().replace(/\W+/g, "-")}`;
-  return (
-    <div className="bp-field">
-      <span id={id}>{label}</span>
-      <div className="bp-seg" role="group" aria-labelledby={id}>
-        {options.map(([v, text]) => <button key={v} type="button" aria-pressed={value === v} disabled={disabled} onClick={() => onPick(v)}>{text}</button>)}
-      </div>
-    </div>
-  );
-}
+  // Withdraw asks about exactly the request the server named (sent meanwhile), once it is read again. The dialog holds
+  // the plan it will save from the start, and stays open (the choices behind it can't change) while the request is
+  // read, so the plan named on its button is the plan sent (CodeRabbit on #227).
+  function askWithdraw(id) {
+    const n = ++lookup.current;
+    const save = last.current;
+    if (!save) return;
+    setDialog({ type: "withdraw", id, sent: null, checking: true, lookup: n, payload: save.payload, acks: save.acks });
+    const lost = (text) => { if (lookup.current !== n) return; setDialog(null); setSaid({ kind: "refused", text, reload: true }); };
+    loadPlanInfo(businessId).then((raw) => {
+      const p = raw.denied ? null : readPlanInfo(raw).pending;
+      if (p?.id && (!id || p.id === id)) setDialog((d) => (d?.type === "withdraw" && d.lookup === n ? { ...d, id: p.id, sent: p.requested_at, checking: false } : d));
+      else lost("The waiting Custom request changed. Reload to see it. Nothing was saved.");
+    }, () => lost("We couldn't check which Custom request is waiting. Reload to try again. Nothing was saved."));
+  }
 
+  function onAction() {
+    if (action.disabled || busy) return;
+    if (action.kind === "continue") { onContinue?.(false); return; }
+    if (!isCustom) {
+      const body = readySavePayload(choice, info.options);
+      // the server withdraws a waiting Custom request when a ready plan is saved: asked first, never silently
+      if (needsWithdrawConfirm(info, tier)) {
+        last.current = { payload: body, acks: {} };
+        setDialog({ type: "withdraw", id: info.pending.id, sent: info.pending.requested_at, lookup: ++lookup.current, payload: body, acks: {} });
+        return;
+      }
+      send(body, {});
+      return;
+    }
+    if (customFormErrors(form).length) { setShowErrors(true); setSaid({ kind: "refused", text: "Check the fields marked in red. Nothing was sent." }); return; }
+    if (below && form.below.trim().length < 5) {
+      setReasonError(true); reasonRef.current?.focus();
+      setSaid({ kind: "refused", text: "These terms are below the Custom minimum. Write why in Why Custom below the minimum. Nothing was sent." });
+      return;
+    }
+    setReasonError(false);
+    const body = customSavePayload(form, { interval, languages, trial });
+    const acks = saveAcknowledgements({ below, reason: form.below });
+    // a request already waiting is replaced only once the admin confirmed it (never a silent withdraw)
+    if (info.pending?.id) { last.current = { payload: body, acks }; setDialog({ type: "replace", id: info.pending.id, sent: info.pending.requested_at, lookup: ++lookup.current }); return; }
+    send(body, acks);
+  }
 
-function ReviewDialog({ review, trialDays, setReview, onConfirm, onClose, error, replace = "" }) {
-  const replaceOk = review.replaceOk === true;
-  const v = review.values, est = review.result.estimate, warnings = review.result.warnings ?? [];
-  const [busy, setBusy] = useState(false);
-  const yearly = v.billing_interval === "yearly";
-  // the plan as a receipt (the pop-up system's money part): the price big, then one line per value. Escape goes back
-  // to editing (the values stay); the scrim does nothing, as before.
-  const lines = [
-    { icon: "sell", label: "Label", value: tierLabel(v.tier) },
-    { icon: "receipt_long", label: "Setup fee", value: money(v.setup_fee_cents) },
-    { icon: "calendar_month", label: "Each month", value: `${v.minutes.toLocaleString("en-US")} minutes`, note: `${v.texts.toLocaleString("en-US")} texts and ${v.emails.toLocaleString("en-US")} emails` },
-    { icon: "group", label: "Users and phone numbers", value: `${v.team_seats}, ${v.phone_numbers}` },
-    { icon: "translate", label: "Languages", value: v.languages.map((l) => (l === "en" ? "English" : "Spanish")).join(" and ") },
-    // the trial length from the same settings the step shows, never a fixed number
-    { icon: "hourglass_top", label: "Trial", value: v.trial_enabled ? (Number.isInteger(trialDays) ? `On, ${trialDays} ${trialDays === 1 ? "day" : "days"}` : "On") : "Off" },
-    { icon: "add_call", label: "Pay as you go", value: v.overage_cents_per_minute == null ? "Not offered" : `${money(v.overage_cents_per_minute)} per extra minute` },
-    { icon: "trending_up", label: "Estimated margin", value: est.margin_percent == null ? "None" : `${est.margin_percent}%`, total: true },
-  ];
+  const banners = [];
+  // while the read is on its way again the prices on screen are the last ones read: said in words (UX-1, UX-14); "now
+  // show the new list" only once the read is in
+  if (changed && refreshing) banners.push(<Banner key="pl" tone="info" icon="refresh" title="The price list changed." role="alert">Updating prices… The plans below still show the old list until the new one loads. Nothing was saved.</Banner>);
+  else if (changed) banners.push(<Banner key="pl" tone="info" icon="info" title="The price list changed." role="alert">Review the new prices before saving. The plans below now show the new list.</Banner>);
+  else if (refreshing) banners.push(<Banner key="up" icon="refresh" title="Updating prices…">The prices below are from the last read until the new one loads.</Banner>);
+  if (info.readOnlyReason === "no_permission") banners.push(<Banner key="ro" icon="lock" title="You can view this plan but not change it.">Changing a plan needs billing permission. A Zella Voice owner can give you billing permission or set the plan.</Banner>);
+  if (info.readOnlyReason === "stripe_managed") {
+    banners.push(<Banner key="ro" icon="lock" title="You can view this plan but not change it here."
+      action={billingHref ? <a className="owner-secondary-button" href={billingHref}>Open the Billing tab</a> : null}>This business pays through Stripe. Change its plan from the business's Billing tab.</Banner>);
+  }
+  if (info.readOnlyReason === "checkout_in_progress") banners.push(<Banner key="ro" icon="lock" title="You can view this plan but not change it yet.">A Stripe payment for this business is still in progress. Reload once it finishes or expires.</Banner>);
+  if (info.readOnlyReason === "unverified") banners.push(<Banner key="ro" icon="lock" title="You can view this plan but not change it yet.">How this business pays couldn't be checked, so the plan can't be changed here. Reload to try again.</Banner>);
+  // a Custom request waiting while another plan is chosen stays in view, with no cost in it (CodeRabbit on #227)
+  const waitingNote = pendingNotice(info, tier, readOnly);
+  if (waitingNote) {
+    banners.push(<Banner key="cr" tone="info" icon="schedule" title={waitingNote.title}
+      action={!readOnly ? <button type="button" className="owner-secondary-button" disabled={busy} onClick={() => pick(requestChoice(info) ?? { tier: "custom" })}>View the request</button> : null}>{waitingNote.text}</Banner>);
+  }
+  const addonsNote = info.plan && tier && tier !== info.plan.tier && !readOnly;
+  const close = () => { lookup.current++; setDialog(null); };
+  const cancelled = () => { close(); setSaid({ kind: "refused", text: "Not saved. Your choices are still on the page." }); };
+
   return (
-    <Popup size="dialog560" tint="apex" icon="receipt_long" title="Review the plan" busy={busy} scrimCloses={false} onClose={onClose}
-      eyebrow={<Tag tone="w">Not saved yet</Tag>}
-      footer={<>
-        <button type="button" className="zp-btn ghost" disabled={busy} onClick={onClose}>Edit</button>
-        <span className="zp-sp" />
-        <button type="button" className="zp-btn" disabled={busy || (replace && !replaceOk)}
-          onClick={async () => { setBusy(true); try { await onConfirm(); } finally { setBusy(false); } }}>{busy ? <Saving /> : "Confirm and save"}</button>
-      </>}>
-      <p className="zp-p">Confirming saves a new version with an audit record of who confirmed it, the values and every warning with its reason.</p>
-      <Receipt head="Price" big={money(v.price_cents)} unit={yearly ? "a year" : "a month"} chip={<span className="zp-chip">{tierLabel(v.tier)}</span>} lines={lines} label="The plan" />
-      {warnings.map((w) => (
-        <Field key={w.code} label={`${(WARNING_TEXT[w.code] ?? (() => w.code))(w)} Reason`} icon="chat" hint="Required. Kept in the audit record.">
-          <textarea rows={2} value={review.reasons[w.code] ?? ""} disabled={busy} onChange={(e) => setReview((r) => ({ ...r, reasons: { ...r.reasons, [w.code]: e.target.value } }))} />
-        </Field>
-      ))}
-      {replace && (
-        <div className="wiz-note" role="group" aria-labelledby="plan-replace-title">
-          <b id="plan-replace-title">Replace it?</b> {replace} Sending this one withdraws it, with an audit record.
-          <label className="wiz-check"><input type="checkbox" checked={replaceOk} onChange={(e) => setReview((r) => ({ ...r, replaceOk: e.target.checked }))} /> Yes, replace the Custom price that is waiting</label>
+    <div className="ps">
+      <div className="ps-layout">
+        <div className="ps-col">
+          {banners}
+          <PlanCards options={info.options} tier={tier} interval={interval} phase="ready" disabled={readOnly || busy} changedAt={refreshing ? "" : changedAt}
+            onTier={(t) => pick({ tier: t })} onInterval={(i) => pick({ interval: i })} />
+          {addonsNote && (
+            <Banner tone="caution" icon="warning" title={`Changing from ${tierLabel(info.plan.tier)} to ${tierLabel(tier)} can change the add-ons this business has.`}>
+              The {nextLabel} step shows what is kept, removed or now included before anything changes there.
+            </Banner>
+          )}
+          {isCustom && (
+            <CustomForm businessName={businessName} form={form} setForm={(f) => { setSaid(null); setForm(f); }} interval={interval} options={info.options} status={status}
+              editing={editingNow} readOnly={!formEditable || busy} canChange={!readOnly} onChange={() => setEditing(true)} errors={showErrors ? customFormErrors(form) : []}
+              below={below} belowText={belowMinimumText({ check, current, eligibility: info.options.custom.eligibility, size: sizeOf(form) })} actuals={info.actuals} reasonRef={reasonRef} reasonError={reasonError} />
+          )}
+          <PlanOptions businessId={businessId} tier={tier} interval={interval} trial={trial} onTrial={(on) => pick({ trial: on })} languages={languages} onLanguages={(l) => pick({ languages: l })}
+            canTrial={info.canTrial} readOnly={readOnly} saving={busy} settings={info.settings} canEditDiscount={info.canEdit} onPricing={setPricing} readAt={info} />
         </div>
+        <PlanSummary phase="ready" s={s} margin={margin} costsVisible={info.costsVisible} plan={info.plan} versions={info.versions} dirty={dirty}
+          custom={isCustom && !info.plan ? { status: editingNow ? "draft" : status.status, sent: status.requestedAt ? sentWhen(status.requestedAt) : "" } : null}
+          action={action} busy={busy} onAction={onAction} said={said} onReload={onReload} justSaved={justSaved} />
+      </div>
+      <PhoneBar bar={bar} action={action} busy={busy} onAction={onAction} said={said} onReload={onReload} />
+
+      {dialog?.type === "replace" && (
+        <ReplaceDialog sent={sentWhen(dialog.sent)} checking={Boolean(dialog.checking)} busy={busy}
+          onKeep={() => { close(); setSaid({ kind: "refused", text: "Kept the waiting request. Nothing was sent." }); }}
+          onReplace={() => !dialog.checking && last.current && send(last.current.payload, saveAcknowledgements({ below, reason: form.below, warnings: last.current.acks, replaceId: dialog.id }))} />
       )}
-      {error && <Alert tone="d" title="Not saved">{error}</Alert>}
-    </Popup>
+      {dialog?.type === "withdraw" && (
+        <WithdrawDialog plan={tierLabel(dialog.payload.tier)} sent={sentWhen(dialog.sent)} checking={Boolean(dialog.checking)} busy={busy}
+          onKeep={() => { close(); setSaid({ kind: "refused", text: "Kept the waiting request. Nothing was saved." }); }}
+          onSave={() => !dialog.checking && send(dialog.payload, saveAcknowledgements({ warnings: dialog.acks, replaceId: dialog.id }))} />
+      )}
+      {dialog?.type === "mfa" && (
+        <MfaDialog onCancel={cancelled} onVerified={async () => { setDialog(null); if (last.current) await send(last.current.payload, last.current.acks); }} />
+      )}
+      {dialog?.type === "warning" && (
+        <WarningDialog key={dialog.code} code={dialog.code} busy={busy} onCancel={cancelled}
+          onSend={(reason) => last.current && send(last.current.payload, { ...last.current.acks, [dialog.code]: reason })} />
+      )}
+    </div>
   );
 }

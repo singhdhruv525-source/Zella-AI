@@ -148,7 +148,7 @@ export function AutomationsStep({ value, onChange, terminology, industryName }) 
       description: `Ask customers to confirm their ${appt}.`,
       body: (
         <label className="wiz-inline">
-          Ask <AutoSelect item={value.appointment_confirmation} onSet={(k, v) => setSetting("appointment_confirmation", k, v)} setting="hours_before" options={[[24, "1 day"], [48, "2 days"], [72, "3 days"]]} /> before, by text
+          Ask <AutoSelect label="Confirmation: how long before" item={value.appointment_confirmation} onSet={(k, v) => setSetting("appointment_confirmation", k, v)} setting="hours_before" options={[[24, "1 day"], [48, "2 days"], [72, "3 days"]]} /> before, by text
         </label>
       ),
     },
@@ -158,8 +158,8 @@ export function AutomationsStep({ value, onChange, terminology, industryName }) 
       description: `Contact customers who miss their ${appt} and offer to rebook.`,
       body: (
         <label className="wiz-inline">
-          After <AutoSelect item={value.no_show_follow_up} onSet={(k, v) => setSetting("no_show_follow_up", k, v)} setting="minutes_after" options={[[10, "10 min"], [15, "15 min"], [30, "30 min"], [60, "1 hour"]]} /> by
-          <AutoSelect item={value.no_show_follow_up} onSet={(k, v) => setSetting("no_show_follow_up", k, v)} setting="channel" numeric={false} options={[["call", "AI call"], ["sms", "text"]]} />
+          After <AutoSelect label="No show follow up: how long after" item={value.no_show_follow_up} onSet={(k, v) => setSetting("no_show_follow_up", k, v)} setting="minutes_after" options={[[10, "10 min"], [15, "15 min"], [30, "30 min"], [60, "1 hour"]]} /> by
+          <AutoSelect label="No show follow up: by" item={value.no_show_follow_up} onSet={(k, v) => setSetting("no_show_follow_up", k, v)} setting="channel" numeric={false} options={[["call", "AI call"], ["sms", "text"]]} />
         </label>
       ),
     },
@@ -170,8 +170,8 @@ export function AutomationsStep({ value, onChange, terminology, industryName }) 
       body: (
         <>
           <label className="wiz-inline">
-            Call back <AutoSelect item={value.missed_call_follow_up} onSet={(k, v) => setSetting("missed_call_follow_up", k, v)} setting="minutes_after" options={[[0, "immediately"], [5, "after 5 min"], [15, "after 15 min"], [30, "after 30 min"]]} />, up to
-            <AutoSelect item={value.missed_call_follow_up} onSet={(k, v) => setSetting("missed_call_follow_up", k, v)} setting="max_attempts" options={[[1, "1 try"], [2, "2 tries"], [3, "3 tries"]]} />
+            Call back <AutoSelect label="Missed call recovery: call back when" item={value.missed_call_follow_up} onSet={(k, v) => setSetting("missed_call_follow_up", k, v)} setting="minutes_after" options={[[0, "immediately"], [5, "after 5 min"], [15, "after 15 min"], [30, "after 30 min"]]} />, up to
+            <AutoSelect label="Missed call recovery: tries" item={value.missed_call_follow_up} onSet={(k, v) => setSetting("missed_call_follow_up", k, v)} setting="max_attempts" options={[[1, "1 try"], [2, "2 tries"]]} />
           </label>
           <label className="wiz-inline-check">
             <input type="checkbox" disabled={!value.missed_call_follow_up.enabled} checked={value.missed_call_follow_up.settings.fallback_sms} onChange={(e) => setSetting("missed_call_follow_up", "fallback_sms", e.target.checked)} />
@@ -187,16 +187,16 @@ export function AutomationsStep({ value, onChange, terminology, industryName }) 
       body: (
         <>
           <label className="wiz-inline">
-            Call <AutoSelect item={value.new_lead_callback} onSet={(k, v) => setSetting("new_lead_callback", k, v)} setting="minutes_after" options={[[0, "immediately"], [5, "after 5 min"], [15, "after 15 min"], [60, "after 1 hour"]]} />, up to
-            <AutoSelect item={value.new_lead_callback} onSet={(k, v) => setSetting("new_lead_callback", k, v)} setting="max_attempts" options={[[1, "1 try"], [2, "2 tries"], [3, "3 tries"]]} />, retry after
-            <AutoSelect item={value.new_lead_callback} onSet={(k, v) => setSetting("new_lead_callback", k, v)} setting="retry_after_hours" options={[[1, "1 hour"], [4, "4 hours"], [24, "1 day"]]} />
+            Call <AutoSelect label="New lead callback: call when" item={value.new_lead_callback} onSet={(k, v) => setSetting("new_lead_callback", k, v)} setting="minutes_after" options={[[0, "immediately"], [5, "after 5 min"], [15, "after 15 min"], [60, "after 1 hour"]]} />, up to
+            <AutoSelect label="New lead callback: tries" item={value.new_lead_callback} onSet={(k, v) => setSetting("new_lead_callback", k, v)} setting="max_attempts" options={[[1, "1 try"], [2, "2 tries"]]} />, retry after
+            <AutoSelect label="New lead callback: retry after" item={value.new_lead_callback} onSet={(k, v) => setSetting("new_lead_callback", k, v)} setting="retry_after_hours" options={[[1, "1 hour"], [4, "4 hours"], [24, "1 day"]]} />
           </label>
           <label className="wiz-inline-check">
             <input type="checkbox" disabled={!value.new_lead_callback.enabled} checked={value.new_lead_callback.settings.fallback_sms} onChange={(e) => setSetting("new_lead_callback", "fallback_sms", e.target.checked)} />
             Send a text if they don't answer
           </label>
           <label className="wiz-inline">
-            Contact within <AutoSelect item={value.new_lead_callback} onSet={(k, v) => setSetting("new_lead_callback", k, v)} setting="contact_within_minutes" options={[[5, "5 min"], [15, "15 min"], [30, "30 min"], [60, "1 hour"]]} />, tell the team after <AutoSelect item={value.new_lead_callback} onSet={(k, v) => setSetting("new_lead_callback", k, v)} setting="escalate_after_minutes" options={[[30, "30 min"], [60, "1 hour"], [120, "2 hours"], [240, "4 hours"]]} />
+            Contact within <AutoSelect label="New lead callback: contact within" item={value.new_lead_callback} onSet={(k, v) => setSetting("new_lead_callback", k, v)} setting="contact_within_minutes" options={[[5, "5 min"], [15, "15 min"], [30, "30 min"], [60, "1 hour"]]} />, tell the team after <AutoSelect label="New lead callback: tell the team after" item={value.new_lead_callback} onSet={(k, v) => setSetting("new_lead_callback", k, v)} setting="escalate_after_minutes" options={[[30, "30 min"], [60, "1 hour"], [120, "2 hours"], [240, "4 hours"]]} />
           </label>
         </>
       ),
@@ -207,8 +207,8 @@ export function AutomationsStep({ value, onChange, terminology, industryName }) 
       description: "Thank customers and ask for feedback.",
       body: (
         <label className="wiz-inline">
-          <AutoSelect item={value.post_appointment_follow_up} onSet={(k, v) => setSetting("post_appointment_follow_up", k, v)} setting="hours_after" options={[[2, "2 hours"], [24, "1 day"], [72, "3 days"]]} /> after, by
-          <AutoSelect item={value.post_appointment_follow_up} onSet={(k, v) => setSetting("post_appointment_follow_up", k, v)} setting="channel" numeric={false} options={[["sms", "text"], ["email", "email"]]} />
+          <AutoSelect label="Follow up after appointment: how long after" item={value.post_appointment_follow_up} onSet={(k, v) => setSetting("post_appointment_follow_up", k, v)} setting="hours_after" options={[[2, "2 hours"], [24, "1 day"], [72, "3 days"]]} /> after, by
+          <AutoSelect label="Follow up after appointment: by" item={value.post_appointment_follow_up} onSet={(k, v) => setSetting("post_appointment_follow_up", k, v)} setting="channel" numeric={false} options={[["sms", "text"], ["email", "email"]]} />
         </label>
       ),
     },
@@ -218,7 +218,7 @@ export function AutomationsStep({ value, onChange, terminology, industryName }) 
       description: "Check in with people who were sent a quote and haven't replied.",
       body: (
         <label className="wiz-inline">
-          After <AutoSelect item={value.quote_follow_up} onSet={(k, v) => setSetting("quote_follow_up", k, v)} setting="hours_after" options={[[24, "1 day"], [48, "2 days"], [72, "3 days"]]} />, up to <AutoSelect item={value.quote_follow_up} onSet={(k, v) => setSetting("quote_follow_up", k, v)} setting="max_attempts" options={[[1, "1 try"], [2, "2 tries"], [3, "3 tries"]]} />, by <AutoSelect item={value.quote_follow_up} onSet={(k, v) => setSetting("quote_follow_up", k, v)} setting="channel" numeric={false} options={[["sms", "text"], ["email", "email"]]} />
+          After <AutoSelect label="Quote follow up: after" item={value.quote_follow_up} onSet={(k, v) => setSetting("quote_follow_up", k, v)} setting="hours_after" options={[[24, "1 day"], [48, "2 days"], [72, "3 days"]]} />, up to <AutoSelect label="Quote follow up: tries" item={value.quote_follow_up} onSet={(k, v) => setSetting("quote_follow_up", k, v)} setting="max_attempts" options={[[1, "1 try"], [2, "2 tries"], [3, "3 tries"]]} />, by <AutoSelect label="Quote follow up: by" item={value.quote_follow_up} onSet={(k, v) => setSetting("quote_follow_up", k, v)} setting="channel" numeric={false} options={[["sms", "text"], ["email", "email"]]} />
         </label>
       ),
     },
@@ -228,7 +228,7 @@ export function AutomationsStep({ value, onChange, terminology, industryName }) 
       description: "Message customers you haven't heard from in a while. Only those who agreed to marketing messages get one.",
       body: (
         <label className="wiz-inline">
-          After <AutoSelect item={value.lead_reactivation} onSet={(k, v) => setSetting("lead_reactivation", k, v)} setting="days_inactive" options={[[14, "2 weeks"], [30, "30 days"], [60, "60 days"], [90, "90 days"]]} /> without contact, by <AutoSelect item={value.lead_reactivation} onSet={(k, v) => setSetting("lead_reactivation", k, v)} setting="channel" numeric={false} options={[["sms", "text"], ["email", "email"]]} />
+          After <AutoSelect label="Win back: after" item={value.lead_reactivation} onSet={(k, v) => setSetting("lead_reactivation", k, v)} setting="days_inactive" options={[[14, "2 weeks"], [30, "30 days"], [60, "60 days"], [90, "90 days"]]} /> without contact, by <AutoSelect label="Win back: by" item={value.lead_reactivation} onSet={(k, v) => setSetting("lead_reactivation", k, v)} setting="channel" numeric={false} options={[["sms", "text"], ["email", "email"]]} />
         </label>
       ),
     },
@@ -238,7 +238,7 @@ export function AutomationsStep({ value, onChange, terminology, industryName }) 
       description: `When ${/^[aeiou]/i.test(appt) ? "an" : "a"} ${appt} opens up, offer it to people waiting.`,
       body: (
         <label className="wiz-inline">
-          Offer to <AutoSelect item={value.waitlist_offer} onSet={(k, v) => setSetting("waitlist_offer", k, v)} setting="offers" options={[[1, "1"], [3, "3"], [5, "5"]]} /> people, each gets <AutoSelect item={value.waitlist_offer} onSet={(k, v) => setSetting("waitlist_offer", k, v)} setting="offer_minutes" options={[[15, "15 min"], [30, "30 min"], [60, "1 hour"]]} />, by text
+          Offer to <AutoSelect label="Waitlist offers: people to offer to" item={value.waitlist_offer} onSet={(k, v) => setSetting("waitlist_offer", k, v)} setting="offers" options={[[1, "1"], [2, "2"], [3, "3"], [5, "5"]]} /> people, each gets <AutoSelect label="Waitlist offers: time each gets" item={value.waitlist_offer} onSet={(k, v) => setSetting("waitlist_offer", k, v)} setting="offer_minutes" options={[[15, "15 min"], [30, "30 min"], [60, "1 hour"]]} />, by text
         </label>
       ),
     },
@@ -248,7 +248,7 @@ export function AutomationsStep({ value, onChange, terminology, industryName }) 
       description: `Tell customers and offer another time when their ${appt} can't go ahead.`,
       body: (
         <label className="wiz-inline">
-          Notify by <AutoSelect item={value.staff_unavailable} onSet={(k, v) => setSetting("staff_unavailable", k, v)} setting="channel" numeric={false} options={[["sms", "text"], ["call", "AI call"]]} />
+          Notify by <AutoSelect label="Team member unavailable: notify by" item={value.staff_unavailable} onSet={(k, v) => setSetting("staff_unavailable", k, v)} setting="channel" numeric={false} options={[["sms", "text"], ["call", "AI call"]]} />
         </label>
       ),
     },

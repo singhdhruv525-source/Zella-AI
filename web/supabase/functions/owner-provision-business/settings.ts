@@ -165,6 +165,13 @@ async function emails(admin: SupabaseClient, ids: string[]) {
 
 const since = (days: number) => new Date(Date.now() - days * 86400000).toISOString();
 
+// Settings > Business onboarding, the owner's invitation: sent (or accepted), or saved but not emailed (still pending:
+// invitation emails were off, R6 D-145), told apart from one that is missing or failed (UX-1)
+export function ownerInviteChecks(invites: { status: string }[]) {
+  const owner_invited = invites.some((i) => ["sent", "accepted"].includes(i.status));
+  return { owner_invited, owner_invite_saved: !owner_invited && invites.some((i) => i.status === "pending") };
+}
+
 export function settingsHandlers(admin: SupabaseClient, fields: Json, ctx: { userId: string; role: string; platformOwner: boolean; aal: string; mfa: boolean }, k: Kit) {
   // either Zella Voice owner (the owner role or the partner, D-80): index.ts asks the database once (owner_flag.ts)
   const isOwner = ctx.platformOwner === true;
@@ -366,7 +373,7 @@ export function settingsHandlers(admin: SupabaseClient, fields: Json, ctx: { use
             industry: Boolean(b.industry_id),
             receptionist: of<{ business_id: string; status: string }>(agents.data, id).length > 0,
             phone: of<{ business_id: string; status: string }>(numbers.data, id).some((n) => n.status === "active"),
-            owner_invited: of<{ business_id: string; status: string }>(invites.data, id).some((i) => ["sent", "accepted"].includes(i.status)),
+            ...ownerInviteChecks(of<{ business_id: string; status: string }>(invites.data, id)),
             billing: of<{ business_id: string; status: string }>(subs.data, id).length > 0,
           };
           return { id, name: b.name, onboarding_status: b.onboarding_status, created_at: b.created_at, checks,
@@ -507,21 +514,31 @@ export function settingsHandlers(admin: SupabaseClient, fields: Json, ctx: { use
       const vapi = k.text(fields.vapiPhoneNumberId, 100) || null;
       const id = k.text(fields.id, 64);
       const row = { business_id: businessId, e164, vapi_phone_number_id: vapi, label: k.text(fields.label, 60) || null };
+      // a registered number and its saved voice provider ID are how calls find the business: never changed in place
+      // (sql/zella_phone_routing_identity.sql refuses it too)
+      const identityLocked = () => new k.InputError("A registered number and its saved voice provider ID can't be changed. To use a different number, pause and release this one, then assign the right one.", 409);
       let before = null;
       if (id) {
-        before = check(await admin.from("business_phone_numbers").select("business_id, e164, status").eq("id", k.requireId(id, "number")).maybeSingle());
+        before = check(await admin.from("business_phone_numbers").select("business_id, e164, vapi_phone_number_id, status").eq("id", k.requireId(id, "number")).maybeSingle());
         if (!before) throw new k.InputError("Number not found", 404);
         // moving a number to another business is a number move (sql/zella_number_moves.sql: consent, the owner or the
         // partner, a 24 hour hold), never an edit here
-        if ((before as { business_id?: string }).business_id !== businessId) {
+        const was = before as { business_id?: string; e164?: string; vapi_phone_number_id?: string | null };
+        if (was.business_id !== businessId) {
           throw new k.InputError("This number belongs to another business. Moving it needs a number move, approved by a Zella Voice owner.", 409);
         }
+        if (was.e164 !== e164 || (was.vapi_phone_number_id != null && was.vapi_phone_number_id !== vapi)) throw identityLocked();
       }
       // the update also matches the business, so a move completed meanwhile is never undone by this edit
       const res = id ? await admin.from("business_phone_numbers").update(row).eq("id", id).eq("business_id", businessId).select("id").single()
         : await admin.from("business_phone_numbers").insert({ ...row, status: "active" }).select("id").single();
       if (res.error) {
         const m = String((res.error as { message?: string }).message ?? "");
+        if (m.includes("PHONE_ROUTING_ID_IMMUTABLE")) throw identityLocked();   // changed by someone else meanwhile
+        // D-89, sql/zella_released_number_moves.sql: a released number goes to another business only through a move
+        // its voice line ID alone (the number itself may never have been released): its own words (CodeAnt on #266)
+        if (m.includes("PHONE_ID_RELEASED_ELSEWHERE")) throw new k.InputError("This voice line ID belongs to a number another business released. To use it for a different business, give that number back to that business, then use a number move approved by a Zella Voice owner.", 409);
+        if (m.includes("NUMBER_RELEASED_ELSEWHERE")) throw new k.InputError("This number was released from another business. To give it to a different business, assign it back to that business, then use a number move approved by a Zella Voice owner.", 409);
         if (m.includes("PHONE_NUMBER_LIMIT_REACHED")) throw new k.InputError("That business's plan doesn't include another phone number", 409);
         if (m.includes("duplicate")) throw new k.InputError("This number is already assigned", 409);
         // sql/zella_number_orders.sql: a number with an open release order can't be given to a business

@@ -7,7 +7,8 @@
 import { moneyText } from "../lib/money.js";
 import { viewerZone } from "../lib/time.js";
 
-export const DISCOUNT_NOTE = "The discount applies to the plan fee only, never the setup fee, usage, packs or add ons.";
+// owner decision, 4 Dec 2026: every discount needs an approver (zella_can_approve)
+export const DISCOUNT_NOTE = "Plan fee only, never the setup fee, usage, packs or add ons. Every discount needs approval from an approver (a Zella Voice owner or an admin the owners chose).";
 const BAD = "Enter a percent from 0 to 100.";
 
 // "12.5" -> 1250 basis points, read as text so no floating point; "" is no discount
@@ -42,7 +43,7 @@ export function readPlanPricing(answer) {
   return answer;
 }
 
-const per = (interval) => (interval === "yearly" ? " a year" : " a month");
+const per = (interval) => (interval === "yearly" ? "/year" : "/month");
 const day = (iso) => {
   const d = new Date(iso);
   return Number.isNaN(d.getTime()) ? "" : d.toLocaleDateString("en-US", { timeZone: viewerZone(), month: "short", day: "numeric", year: "numeric" });
@@ -64,10 +65,28 @@ export function discountLines(p) {
   return rows;
 }
 
-// plan_discount_save's result in words: only "saved" says saved (UX-2)
-export function discountSaveText(answer) {
-  return { saved: "Discount saved.", duplicate: "That discount was already saved.", unchanged: "That discount was already set." }[answer?.result] ?? "";
+// plan_discount_save's answer in words: every discount above 0% waits for an approver (zella_can_approve), and
+// is never called saved while it waits (UX-2). A retry (duplicate) or an unchanged answer names the approval of the
+// discount it refers to (sql/zella_plan_step_guard.sql): waiting stays waiting; declined, withdrawn or expired is said
+// so; saved words only when the answer's prices show that very percent in force (CodeRabbit on #227).
+const NOT_APPROVED = { declined: "That discount was declined. The discount in force is shown below.",
+  withdrawn: "That discount request was withdrawn. The discount in force is shown below.",
+  expired: "That discount request expired. The discount in force is shown below." };
+export function discountSaveWords(answer) {
+  const status = answer?.approval?.status;
+  if (status === "pending") return { waiting: true, text: "Waiting for approval. The discount applies once an approver (a Zella Voice owner or an admin the owners chose) approves it." };
+  if (Object.hasOwn(NOT_APPROVED, String(status))) return { waiting: false, text: NOT_APPROVED[status] };
+  // an answer that names its percent and the prices in force: saved only when they agree
+  if (Number.isSafeInteger(answer?.percent_bp) && answer?.prices && typeof answer.prices === "object"
+      && (answer.prices.discount?.percent_bp ?? 0) !== answer.percent_bp) {
+    return { waiting: false, text: "That discount isn't in force yet. Reload to see whether it is waiting for approval." };
+  }
+  const text = { saved: "Discount saved.", duplicate: "That discount was already saved.", unchanged: "That discount was already set." }[answer?.result] ?? "";
+  return { waiting: false, text };
 }
+
+// the same words as text only (older callers); one mapper, discountSaveWords
+export const discountSaveText = (answer) => discountSaveWords(answer).text;
 
 // The idempotency key: made once per form, and again only when the percent changes (the server refuses a key reused
 // with another percent). `held` is { key, bp } or null; `make` returns a new key.

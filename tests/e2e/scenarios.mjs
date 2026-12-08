@@ -72,8 +72,10 @@ function record(scenario, biz, data) {
 // ---------- the two businesses (A: salon, B: dental), as setup leaves them ----------
 sql(`delete from vault.decrypted_secrets where name = 'zella_vapi_hmac_secret'; insert into vault.decrypted_secrets (id, name, decrypted_secret) values (gen_random_uuid(), 'zella_vapi_hmac_secret', '${VAPI}');
 insert into platform_settings (key, value) values ('vapi_server_url', '"https://example.test/functions/v1/voice-rules"'), ('vapi_credential_id', '"cred-test"'),
-  ('voice_llm_provider', '"anthropic"'), ('voice_llm_model', '"claude-sonnet-5"'), ('voice_tts_provider', '"11labs"'), ('voice_tts_voice_id', '"testvoice01"'),
-  ('voice_stt_model_multilingual', '"nova-3"') on conflict (key) do update set value = excluded.value;
+  ('voice_llm_provider', '"anthropic"'), ('voice_llm_vapi_models', '["test-llm-model"]'), ('voice_tts_provider', '"11labs"'), ('voice_tts_voice_id', '"testvoice01"'),
+  ('voice_stt_model_multilingual', '"nova-3"'),
+  -- voice_llm_model: a model the voice function accepts: the first of the list in its body while production writes one there, else the test value on voice_llm_vapi_models (sql/zella_voice_model_list.sql). No model name is written here (REL-11)
+  ('voice_llm_model', to_jsonb(coalesce((select (regexp_match(prosrc, 'v_vapi_models text\\[\\] := array\\[''([^'']+)'''))[1] from pg_proc where oid = 'public.zella_assistant_config(uuid)'::regprocedure), 'test-llm-model'))) on conflict (key) do update set value = excluded.value;
 insert into businesses (id, name, industry_id, timezone, is_active, onboarding_status)
   select '${A.id}', '${A.name}', id, 'America/Chicago', true, 'active' from industries where slug = 'beauty-salon' on conflict do nothing;
 insert into businesses (id, name, industry_id, timezone, is_active, onboarding_status)
@@ -272,7 +274,7 @@ const bStart = await fingerprint();
     checks: [...leaks.map(([what, re]) => [`no ${what}`, !re.test(all)]), ["the model text has no email address at all", !/[A-Za-z0-9._-]+@[A-Za-z0-9.-]+\.[a-z]{2,}/.test(model)]] });
 }
 
-sql(`delete from platform_settings where key in ('vapi_server_url', 'vapi_credential_id', 'voice_llm_provider', 'voice_llm_model', 'voice_tts_provider', 'voice_tts_voice_id', 'voice_stt_model_multilingual')`);
+sql(`delete from platform_settings where key in ('vapi_server_url', 'vapi_credential_id', 'voice_llm_provider', 'voice_llm_model', 'voice_llm_vapi_models', 'voice_tts_provider', 'voice_tts_voice_id', 'voice_stt_model_multilingual')`);
 mkdirSync(new URL("./out/", import.meta.url), { recursive: true });
 writeFileSync(new URL("./out/evidence.json", import.meta.url), JSON.stringify({ run_at: new Date().toISOString(), database: DB, provider: "none (local voice-rules; no Vapi call)", scenarios: evidence }, null, 1));
 console.log(`\n${evidence.length} scenarios: ${evidence.length - fails} passed, ${fails} failed`);

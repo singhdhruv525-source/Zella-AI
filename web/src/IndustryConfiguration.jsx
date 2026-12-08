@@ -16,6 +16,7 @@ import TopTabs from "./ui/TopTabs";
 import IndustryArt from "./admin/spaces/IndustryArt.jsx";
 import { identityOf } from "./admin/spaces/identity.js";
 import { isPlatformOwner } from "./lib/platformOwner.js";
+import { TermTable } from "./wizard/TermTable";
 
 // CFG-05: how each industry books (industries.booking_model), in words.
 const BOOKING_LABELS = {
@@ -516,7 +517,7 @@ export default function IndustryConfiguration() {
               )}
 
               {selected.businessCount > 0 && (
-                <div className="ic-apply" role="note">
+                <div className="banner-info ic-apply" role="note">
                   <Icon name="info" className="ic-apply-icon" />
                   <div>
                     <p>
@@ -592,25 +593,7 @@ export default function IndustryConfiguration() {
                     <p>The default words every business in this industry sees. Empty boxes fall back to generic words.</p>
                   </div>
                 </div>
-                <div className="wiz-term-table">
-                  <div className="wiz-term-head"><span>Term</span><span>Singular</span><span>Plural</span></div>
-                  {TERM_ROWS.map((row) => (
-                    <div className="wiz-term-row" key={row.singular}>
-                      <div>
-                        <strong>{row.label}</strong>
-                        <small>{row.hint}</small>
-                      </div>
-                      {[row.singular, row.plural].map((key) => (
-                        <input
-                          key={key}
-                          aria-label={`${row.label} ${key === row.singular ? "singular" : "plural"}`}
-                          value={terms[key] || ""}
-                          onChange={(e) => setTerm(key, e.target.value)}
-                        />
-                      ))}
-                    </div>
-                  ))}
-                </div>
+                <TermTable rows={TERM_ROWS} values={terms} onChange={setTerm} />
               </section>
 
               <section className="wiz-section">

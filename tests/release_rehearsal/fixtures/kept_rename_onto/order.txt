@@ -1,0 +1,5 @@
+# Fixture (the tenant specialist's probe R1 on #284): the rollback drops a kept column and renames another onto its name,
+# then grants it to anon. The declared rename names a column that already exists after the apply, so it is refused and
+# the kept table is judged without it: the dropped column, the moved data and the grant are each reported
+zrrfx_kro      keeps: zrrkro_t; rename: zrrkro_t.secret -> note; a rollback never deletes data (DB-4)
+zrrfx_krm      keeps: zrrkrm_t; rename: zrrkrm_t.nothere -> other; a rollback never deletes data (DB-4)

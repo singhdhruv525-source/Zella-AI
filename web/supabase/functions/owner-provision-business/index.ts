@@ -1,5 +1,5 @@
 import { latestOwnerInvitation, moveOwnerInvitation } from "./ownerInvitation.ts";
-import { APP_URL_MISSING, FinishError, appUrlUsable, finishSetupWith } from "./owner_invite.ts";
+import { APP_URL_MISSING, EMAIL_SWITCH_UNKNOWN, FinishError, appUrlUsable, askEmailGate, finishSetupWith } from "./owner_invite.ts";
 import { VOICE_REASONS, sameLine, toE164, voiceFitsLanguage, wizardVoice, voiceConfigOf } from "./setup_sync.ts";
 import { withCors } from "../_shared/cors.ts";
 import { readJsonLimited } from "../_shared/body.ts";
@@ -151,7 +151,8 @@ const TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
 
 
 // Automations managed by the setup wizard. n8n runs them once they are active.
-const AUTOMATIONS = {
+// exported for call_attempts_test.ts
+export const AUTOMATIONS = {
   appointment_reminder: {
     name: "Appointment reminders",
     description: "Reminds customers before their appointment.",
@@ -186,7 +187,7 @@ const AUTOMATIONS = {
     actions: [{ type: "ai_callback" }],
     settings: (s: Json) => ({
       minutes_after: numberIn(s.minutes_after, [0, 5, 15, 30], 5),
-      max_attempts: numberIn(s.max_attempts, [1, 2, 3], 2),
+      max_attempts: numberIn(s.max_attempts, [1, 2], 2),   // COM-4, D-103: at most 2 call attempts
       fallback_sms: bool(s.fallback_sms, true),
     }),
   },
@@ -196,7 +197,7 @@ const AUTOMATIONS = {
     actions: [{ type: "ai_callback" }],
     settings: (s: Json) => ({
       minutes_after: numberIn(s.minutes_after, [0, 5, 15, 60], 5),
-      max_attempts: numberIn(s.max_attempts, [1, 2, 3], 2),
+      max_attempts: numberIn(s.max_attempts, [1, 2], 2),   // COM-4, D-103: at most 2 call attempts
       contact_within_minutes: numberIn(s.contact_within_minutes, [5, 15, 30, 60], 15),
       escalate_after_minutes: numberIn(s.escalate_after_minutes, [30, 60, 120, 240], 60),
       retry_after_hours: numberIn(s.retry_after_hours, [1, 4, 24], 24),
@@ -823,11 +824,20 @@ export function dailyReport(raw: unknown) {
     : { enabled: false };
 }
 
+// #169 rebuild R6 (D-113, D-145): the live switch auth_invite_emails_live, asked for one owner invitation as the person
+// acting. zella_invite_email_gate (server only) answers { live } and records the dry run on the invitation's business
+// while the switch is off. Zella Voice's own admin invitations never ask it (D-146).
+async function inviteEmailGate(admin: SupabaseClient, invitationId: string, actorId: string): Promise<unknown> {
+  const { data, error } = await admin.rpc("zella_invite_email_gate", { p_invitation: invitationId, p_actor: actorId });
+  if (error) throw new Error("zella_invite_email_gate failed");
+  return data;
+}
+
 // Finishing setup: decisions and order in owner_invite.ts (finishSetupWith), tested with fakes. Wired here to the
 // owner-only lookups of ownerInvitation.ts. Order: required setup from saved data -> the owner's invitation decides ->
 // an open invitation is claimed (open -> sent) BEFORE the email, so a second click or window can't send another ->
 // the workspace becomes active only once the email went out (or the invitation was already sent / accepted).
-async function finishSetup(admin: SupabaseClient, fields: Json) {
+async function finishSetup(admin: SupabaseClient, fields: Json, actorId: string) {
   const businessId = requireId(fields.businessId);
   const business = await getBusiness(admin, businessId);
   const iso = () => new Date().toISOString();
@@ -835,7 +845,7 @@ async function finishSetup(admin: SupabaseClient, fields: Json) {
     const result = await finishSetupWith({
       business: () => Promise.resolve(business),
       async ownerInvitation() {
-        const { data, error } = await latestOwnerInvitation(admin, businessId, "id, email, owner_name, status, expires_at, auth_user_id");
+        const { data, error } = await latestOwnerInvitation(admin, businessId, "id, email, owner_name, status, expires_at, auth_user_id, last_error, updated_at");
         if (error) throw error;
         return data;
       },
@@ -868,6 +878,12 @@ async function finishSetup(admin: SupabaseClient, fields: Json) {
         await admin.from("business_invitations").update({ status: "failed", last_error: reason, updated_at: iso() })
           .eq("id", id).eq("role", "owner").eq("status", "sent").is("auth_user_id", null);
       },
+      async unclaim(id, before) {
+        // CodeAnt on #704: only our own claim (still 'sent', no account yet) goes back exactly as it was (status,
+        // last_error, updated_at), when the switch went off between the first check and the email
+        await admin.from("business_invitations").update(before)
+          .eq("id", id).eq("role", "owner").eq("status", "sent").is("auth_user_id", null);
+      },
       async recordSent(id, userId) {
         const { data: rows, error: sentError } = await admin.from("business_invitations").update({
           auth_user_id: userId, invited_at: iso(), expires_at: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString(),
@@ -894,6 +910,7 @@ async function finishSetup(admin: SupabaseClient, fields: Json) {
         await advance(admin, businessId, "testing");
         return true;
       },
+      emailGate: (id) => inviteEmailGate(admin, id, actorId),
       now: () => new Date(),
     });
     return withBefore({ businessId, businessName: business.name, ...result, after: lifecycleOf(await getBusiness(admin, businessId)) }, lifecycleOf(business));
@@ -1074,14 +1091,19 @@ export const AUDITED: Record<string, (fields: Json, result: any) => AuditEntry> 
     new_data: { cancel_at: null, cancellation_reason: null },
   }),
   invitation_resend: (_fields, r) => ({
-    action: r.invitationStatus === "sent" ? "invitation.resent" : "invitation.failed",
+    // D-145: while invitation emails are switched off a resend is held, never recorded as resent or failed
+    action: r.emailsOff ? "invitation.resend_held" : r.invitationStatus === "sent" ? "invitation.resent" : "invitation.failed",
     business_id: r.businessId,
     entity_type: "business_invitation",
     old_data: beforeOf(r),
-    new_data: { email: mask(r.email), status: r.invitationStatus, ...(r.invitationError ? { error: maskText(r.invitationError) } : {}) },
+    new_data: { email: mask(r.email), status: r.invitationStatus, ...(r.emailsOff ? { emails_off: true } : {}),
+      ...(r.invitationError ? { error: maskText(r.invitationError) } : {}) },
   }),
   setup_finish: (_fields, r) => ({
-    action: r.invitationStatus === "sent"
+    // emails off: nothing was sent this time, whatever an earlier attempt left (CodeAnt on #704)
+    action: r.emailsOff
+      ? "setup.finished"
+      : r.invitationStatus === "sent"
       ? "invitation.sent"
       : r.invitationStatus === "failed"
       ? "invitation.failed"
@@ -1093,6 +1115,7 @@ export const AUDITED: Record<string, (fields: Json, result: any) => AuditEntry> 
     new_data: {
       ...(r.after ?? {}),
       invitation_status: r.invitationStatus,
+      ...(r.emailsOff ? { emails_off: true } : {}),
       ...(r.invitationError ? { error: maskText(r.invitationError) } : {}),
     },
   }),
@@ -1815,7 +1838,7 @@ async function adminsList(admin: SupabaseClient, userId: string) {
   };
 }
 
-async function adminInvite(admin: SupabaseClient, fields: Json, userId: string) {
+export async function adminInvite(admin: SupabaseClient, fields: Json, userId: string) {
   await requireOwner(admin, userId);
 
   const email = text(fields.email, 254).toLowerCase();
@@ -2814,7 +2837,7 @@ async function businessUndoCancel(admin: SupabaseClient, fields: Json) {
 // start meanwhile, and no deadline drops a send that is still under way. A run that is stopped part way frees the
 // invitation when the lease ends.
 const SEND_LEASE_MS = 7 * 60 * 1000;
-async function invitationResend(admin: SupabaseClient, fields: Json) {
+export async function invitationResend(admin: SupabaseClient, fields: Json, actorId: string) {
   const businessId = requireId(fields.businessId);
   const business = await getBusiness(admin, businessId);
   if (business.cancelled_at) throw new InputError("This business has been cancelled", 409);
@@ -2823,6 +2846,13 @@ async function invitationResend(admin: SupabaseClient, fields: Json) {
   if (invitationError) throw invitationError;
   if (!invitation) throw new InputError("This business has no owner invitation yet");
   if (invitation.status === "accepted") throw new InputError("The owner has already accepted the invitation", 409);
+  // D-145: the invitation emails switch before anything changes. While it is off nothing is claimed or emailed, the
+  // invitation stays as it was, the gate has recorded the dry run, and the answer says it wasn't emailed.
+  const gate = await askEmailGate(() => inviteEmailGate(admin, invitation.id, actorId));
+  if (gate === "unknown") throw new InputError(EMAIL_SWITCH_UNKNOWN, 503);
+  if (gate === "off") {
+    return withBefore({ businessId, email: invitation.email, invitationStatus: invitation.status, emailsOff: true }, { status: invitation.status });
+  }
   // before anything changes: without the app address the link would not open (BIZ-01)
   const appUrl = appUrlUsable(Deno.env.get("ZELLA_APP_URL"));
   if (!appUrl) throw new InputError(APP_URL_MISSING, 503);
@@ -2849,6 +2879,16 @@ async function invitationResend(admin: SupabaseClient, fields: Json) {
     // Re-open it so the guarded write below applies (keeping the lease); a cancel in between still wins.
     await admin.from("business_invitations").update({ status: "pending", updated_at: lease })
       .eq("id", invitation.id).eq("status", "sent");
+  }
+
+  // CodeAnt on #704: the switch once more, right before the email is handed to Auth (the dispatch boundary). Turned off
+  // meanwhile, or unreadable: the claim is given back (status and updated_at as they were, only while the lease is
+  // still this request's) and nothing is emailed. Off after this point can't recall an email Auth already has.
+  const last = await askEmailGate(() => inviteEmailGate(admin, invitation.id, actorId));
+  if (last !== "live") {
+    await moveOwnerInvitation(admin, invitation.id, { status: invitation.status, updated_at: inv.updated_at ?? null }, lease);
+    if (last === "unknown") throw new InputError(EMAIL_SWITCH_UNKNOWN, 503);
+    return withBefore({ businessId, email: invitation.email, invitationStatus: invitation.status, emailsOff: true }, { status: invitation.status });
   }
 
   const now = new Date().toISOString();
@@ -3017,7 +3057,8 @@ async function failedEventsList(admin: SupabaseClient, fields: Json) {
   return { events: (data ?? []).map((e) => ({ ...e, business_name: nameOf[e.business_id] ?? null })) };
 }
 
-Deno.serve(withCors(async (req: Request) => {
+// only when run as the function: a test that imports this file for AUTOMATIONS starts no server
+if (import.meta.main) Deno.serve(withCors(async (req: Request) => {
   if (req.method === "OPTIONS") {
     return new Response("ok", { headers: corsHeaders });
   }
@@ -3261,7 +3302,7 @@ Deno.serve(withCors(async (req: Request) => {
       setup_save_receptionist: () => saveReceptionist(adminClient, fields, save),
       setup_save_integrations: () => saveIntegrations(adminClient, fields, save),
       setup_save_automations: () => saveAutomations(fields, save),
-      setup_finish: () => finishSetup(adminClient, fields),
+      setup_finish: () => finishSetup(adminClient, fields, user.id),
       overview_data: () => overviewData(adminClient),
       // The Businesses page opening (it then reads zella_admin_businesses_page): due cancellations take effect first,
       // as businesses_list and dashboard_data did (BIZ-03), while the scheduled jobs are off in production.
@@ -3295,7 +3336,7 @@ Deno.serve(withCors(async (req: Request) => {
       business_reactivate: () => businessReactivate(adminClient, fields),
       business_cancel: () => businessCancel(adminClient, fields),
       business_undo_cancel: () => businessUndoCancel(adminClient, fields),
-      invitation_resend: () => invitationResend(adminClient, fields),
+      invitation_resend: () => invitationResend(adminClient, fields, user.id),
       modules_overview: () => modulesOverview(adminClient),
       platform_settings_list: () => platformSettingsList(adminClient, user.id),
       platform_setting_save: () => platformSettingSave(adminClient, fields, user.id),

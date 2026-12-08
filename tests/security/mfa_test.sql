@@ -44,7 +44,7 @@ do $$ declare n int; begin
   perform pg_temp.act('d0000000-0000-0000-0000-000000000001', 'aal1');
   select count(*) into n from public.customers;
   assert n = 2, 'user without a verified factor (only an unfinished one) was blocked: ' || n;
-  raise notice 'PASS users without two-step sign-in are not affected (unverified factor ignored)';
+  raise notice 'PASS users without two step sign in are not affected (unverified factor ignored)';
 end $$;
 
 reset role;

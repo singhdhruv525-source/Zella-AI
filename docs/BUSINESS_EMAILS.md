@@ -55,6 +55,28 @@ Creative but professional, the facts first, one clear button, the reason for the
 hyphens, no emoji, no caller data, card numbers only as the last 4 digits. Colours are copied from
 `web/src/styles/tokens.css` (email clients can't read CSS variables); a test checks they still match.
 
+## Links (owner, 4 Dec 2026)
+
+Every button and link opens a real page of the app, on any host: a business app page (`/app`, `/app/<page>`,
+`/app/settings/<section>/<page>` from the business Settings registry), the owner journey (`/welcome`,
+`/welcome/setup`), Pay now (`/pay`), or a public page (`/privacy`, `/status`, `/terms`, `/documents`). Never a bare
+`/settings/...` (that is the admin dashboard) or `/` (the admin dashboard on any host but `app.`).
+Receipts, invoices, their PDFs, billing history and "Add a card" open Settings > Billing > Invoices and payments
+(`/app/settings/billing/invoices`); plan, pack and price buttons open Current plan (`/app/settings/billing/plan`).
+A link into the business app or the setup journey names the email's business (`?business=<id>`) whenever the email
+knows it, so an owner or member of several businesses opens the one the email is about; the app ignores an id the
+reader doesn't belong to. Billing emails, the notices (N1, N2), S4 and S8 carry it.
+`web/tests/emailLinks.test.mjs` collects every link from every email, the notification links (`appPath`) and the
+app links the edge functions build, and checks each against the app's own route table.
+
+Out of this change's scope: the business app has no Locations page yet (owner, 6 Dec 2026: the screen team builds one,
+and the location emails then link to it), so the buttons of P1, P3, P5, P7, P8 and P10 still point at
+`/settings/locations`, which opens the admin dashboard. Those six links are broken until then. The test lists them by
+name and fails if the list changes.
+
+M14 (support acting as a team member) is not built and nothing sends it. Its "End it now" button opens Settings >
+Security > Audit history, where #274 adds the control that ends support access; a test fails if any code sends M14.
+
 
 ## Every email (109)
 
@@ -189,9 +211,9 @@ commits below into a scratch folder (never into this branch). Nothing is sent wh
 | Code | Event (source) | File | To | Key |
 |---|---|---|---|---|
 | M6 | first alert for an emergency not acknowledged in 15 minutes (`zella_emergency_ack.sql`, claude/aiphone-backend `e5720ad8`) | `zella_email_emergency_ack.sql` | owners | `email:M6:<call>` |
-| M8 | a number move approved, 24 hour hold (`zella_number_moves.sql`, claude/aiphone-backend `e5720ad8`) | `zella_email_number_moves.sql` | the losing business's owners; never the receiving business | `email:M8:<move>` |
-| M9 | texting registration approved (`zella_texting_registration.sql`, claude/fix-texting-sender `00521174`, PR #174) | `zella_email_texting_registration.sql`; not queued without an own active number (D1) | owners and admins | `email:M9:<business>:<approved at>` |
-| M10 | texting registration rejected (same source) | `zella_email_texting_registration.sql`; what the carriers said, no fix-by date (AA33) | owners | `email:M10:<business>:<rejected at>` |
+| M8 | a number move approved, 24 hour hold (`zella_number_moves.sql`, claude/aiphone-backend `e5720ad8`) | `zella_email_number_moves.sql` | the losing business's owners; never the receiving business. Its "Stop the move" button opens Phone numbers, where owners and admins stop it until it is completed (D-93, `zella_business_number_moves.sql`) | `email:M8:<move>` |
+| M9 | texting registration approved (main's `zella_texting_registration.sql`, from claude/fix-texting-sender, PR #174) | `zella_email_texting_registration.sql`; not queued without an own active number (D1) | owners and admins | `email:M9:<business>:<approved at>` |
+| M10 | texting registration rejected (same source) | `zella_email_texting_registration.sql`; what the carriers said, no fix-by date (AA33). Its "Fix the registration" button opens Messaging setup, where owners and admins read what the carriers said and tap "Send it again"; the Zella Voice team resubmits by hand (D-93, `zella_texting_registration_send_again.sql`) | owners | `email:M10:<business>:<rejected at>` |
 | M11 | a per-business texting pause for carrier spam flags (`zella_texting_pause.sql`, this branch, after the registration source, AA33) | `zella_email_texting_pause.sql` | owners | `email:M11:<pause>` |
 | M12 | ownership transfer: code, requested, accepted, cancelled, completed (`zella_ownership_transfer.sql`, this branch, AA31) | the same file | code: the asking owner; completed: owners, the new owner and the old owner (now an admin); the rest: owners and the new owner | `email:M12:<transfer>:<stage>` |
 | M13 | support access opened (`zella_support_access.sql`, this branch, AA32) | the same file | owners | `email:M13:<grant>` |
@@ -240,7 +262,9 @@ wording (it now waits for the new owner); M10 without the fix-by date (AA33).
 1. This branch's email stack in its own order, ending with `zella_email_must.sql`.
 2. claude/aiphone-backend: `zella_platform_approvers.sql` (identical on this branch), `zella_emergency_ack.sql`, then
    `zella_email_emergency_ack.sql`; `zella_number_moves.sql`, then `zella_email_number_moves.sql`.
-3. claude/fix-texting-sender: `zella_texting_registration.sql`, then `zella_email_texting_registration.sql`.
+3. Main's `zella_texting_registration.sql` (from claude/fix-texting-sender), then `zella_email_texting_registration.sql`. The
+   email file accepts only main's `zella_admin_set_texting_registration` (`cced591a…`, no submission date for an approval
+   or rejection recorded without a submission); the older `b82b84cf…` is refused with VERSION_MISMATCH.
 4. (Retired: the read only stage and M1, (D-112, #169 rebuild R10).) After step 3: `zella_texting_pause.sql`, then `zella_email_texting_pause.sql`. Any time after step 1:
    `zella_support_access.sql` and `zella_ownership_transfer.sql` (no other branch needed).
 5. claude/industries-backend: `zella_industry_identity.sql`, `zella_industry_rule_list.sql`, `zella_admin_industries.sql`,

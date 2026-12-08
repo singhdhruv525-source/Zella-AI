@@ -7,8 +7,8 @@
 # Each event lives on another branch, so this test builds the isolated database with that branch's migration files
 # first, read with git show into a scratch folder (never into this branch), pinned to the commits below:
 #   claude/aiphone-backend         e5720ad8  zella_emergency_ack, zella_number_moves
-#   claude/fix-texting-sender      00521174  zella_texting_registration          (PR #174)
 #   claude/industries-backend      6a39a09d  zella_industry_identity, zella_industry_rule_list, zella_admin_industries
+# zella_texting_registration is main's own file (from claude/fix-texting-sender, PR #174), applied from this branch.
 # For each email file: without its source it refuses with VERSION_MISMATCH and changes nothing; apply, apply again,
 # exact rollback, rollback again, apply again; the event queues exactly one intent in its own transaction; a replay
 # queues none (AUT-3); a wrong role can't cause it; another business gets none and is never named (TEN-7, TEN-8);
@@ -19,7 +19,7 @@ set -u
 export ZPG_TEMPLATE=${ZPG_TEMPLATE:-zwait_live}
 . "$(dirname "$0")/../locations/lib.sh"
 SCR=${ZWAIT_SCRATCH:-$(mktemp -d)}; mkdir -p "$SCR"
-AIPHONE=e5720ad8d79e6ae3b57f95af54bc169c970d9ef6; TEXTING=005211746f810f0986517477dd79662cec8e2250
+AIPHONE=e5720ad8d79e6ae3b57f95af54bc169c970d9ef6
 INDUSTRIES=6a39a09d627a0fa10d2a4e7f6ac6d90194bad4f0
 src() { # commit file: the source branch's migration, from git into the scratch folder, then applied
   git -C "$REPO" show "$1:sql/$2.sql" > "$SCR/$2.sql" 2> /dev/null || { bad "can't read sql/$2.sql at ${1:0:8} (git fetch origin first)"; loc_done; exit 1; }
@@ -51,7 +51,7 @@ done
 [ "$refused" = ${#SOURCED[@]} ] && ok "each of the ${#SOURCED[@]} files that need another branch refuses with VERSION_MISMATCH before its source migration, and changes nothing" || true
 
 # ---- the sources, in the order recorded in docs/BUSINESS_EMAILS.md
-src $AIPHONE zella_emergency_ack; src $AIPHONE zella_number_moves; src $TEXTING zella_texting_registration
+src $AIPHONE zella_emergency_ack; src $AIPHONE zella_number_moves; apply zella_texting_registration || { bad "source zella_texting_registration: $(apply_err zella_texting_registration)"; loc_done; exit 1; }
 src $INDUSTRIES zella_industry_identity; src $INDUSTRIES zella_industry_rule_list; src $INDUSTRIES zella_admin_industries
 ok "the source migrations apply from their own branches (git show into a scratch folder)"
 for M in "${FILES[@]}"; do echo "-- $M"; apply_cycle $M; done

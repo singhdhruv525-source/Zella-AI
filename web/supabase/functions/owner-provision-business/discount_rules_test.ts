@@ -181,3 +181,31 @@ Deno.test("R1: approvals reach the database for any active admin; granting stays
   }
   await assertRejects(() => run("approver_grant", { userId: ADMIN }, caller({}).client), InputError);
 });
+
+Deno.test("custom_plan_decide: the approver's written reason (owner, 4 Dec 2026, option A) goes to the database trimmed; the refusals keep their codes", async () => {
+  (Deno as unknown as { serve: unknown }).serve = () => ({ finished: Promise.resolve(), shutdown: () => Promise.resolve() });
+  const REQ = "3e000000-0000-0000-0000-00000000c002";
+  let c = caller({ data: { status: "approved", reason_saved: true } });
+  await run("custom_plan_decide", { requestId: REQ, decision: "approve", reason: "  Fake: agreed in the sales call  " }, c.client);
+  assertEquals(c.calls, [["zella_admin_custom_plan_decide", { p_id: REQ, p_decision: "approve", p_note: null, p_reason: "Fake: agreed in the sales call" }]]);
+  // no reason, or a blank one: the three-argument call, as before (the database refuses if one is needed)
+  for (const reason of [undefined, null, "   "]) {
+    c = caller({ data: { status: "approved" } });
+    await run("custom_plan_decide", { requestId: REQ, decision: "approve", reason }, c.client);
+    assertEquals(c.calls, [["zella_admin_custom_plan_decide", { p_id: REQ, p_decision: "approve", p_note: null }]]);
+  }
+  for (const reason of [12, "x".repeat(501), "\u{1F600}".repeat(501)]) {
+    c = caller({});
+    await assertRejects(() => run("custom_plan_decide", { requestId: REQ, decision: "approve", reason }, c.client), InputError);
+    assertEquals(c.calls, []);
+  }
+  // counted in characters as the database counts them (CodeAnt on #227): 300 emoji are 300 characters, not 600
+  c = caller({ data: { status: "approved", reason_saved: true } });
+  await run("custom_plan_decide", { requestId: REQ, decision: "approve", reason: "\u{1F600}".repeat(300) }, c.client);
+  assertEquals(c.calls.length, 1);
+  for (const code of ["CUSTOM_REASON_REQUIRED", "CHECKOUT_IN_PROGRESS", "STRIPE_PLAN_MANAGED"]) {
+    const err = await assertRejects(() => run("custom_plan_decide", { requestId: REQ, decision: "approve" }, caller({ error: { message: code } }).client), InputError);
+    assertEquals((err as unknown as { code: string }).code, code);
+    assertEquals(PRICING_ERRORS[code][1], 409);
+  }
+});

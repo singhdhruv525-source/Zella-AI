@@ -12,7 +12,7 @@ applied in this order, each with its own rollback (newest first to undo):
 | 1 | `sql/zella_texting_registration.sql` | `texting_registrations` (10DLC status per business), admin read, audited admin update |
 | 2 | `sql/zella_texting_sender.sql` | the business's own number as sender at prepare time and at the dispatch boundary |
 | 3 | `sql/zella_texting_range_guard.sql` | the per-range burst counter, holds, alert, admin read and audited lift |
-| 4 | `sql/zella_texting_inbound.sql` | `zella_receive_inbound_sms`: an inbound text tied to a business by the number it was sent to |
+| 4 | `sql/zella_texting_inbound.sql` | `zella_receive_inbound_sms`: an inbound text tied to a business by the number it was sent to; its shared number STOP is `zella_shared_number_stop` from `sql/zella_shared_number_stop.sql` (D-178), applied before it |
 
 Order: `sql/zella_texting_sender.sql` goes on top of `sql/zella_live_switches.sql` and `sql/zella_contact_window.sql`
 (messaging safety order, `docs/admin/DEPLOY_ORDER.md`): its `zella_prepare_sms` is contact window's version with only
@@ -92,9 +92,15 @@ flowchart TD
   record says honestly what would happen.
 - **Dispatch boundary.** `zella_log_outbound_sms` is the last database step before Telnyx. For a live text it checks
   again that `from` is the business's own number and its registration is still approved. If not, nothing is logged or
-  sent, the claimed reminder or task named in `p_meta` is skipped with the reason (`zella_text_item_finish`), and the
+  sent, the claimed reminder or task named in `p_meta` is skipped with the reason (`zella_text_item_finish`; with the
+  range guard applied, an item claimed with a work envelope only with its claim token from `p_meta`, `TEN-13`), and the
   answer is `{duplicate: true, status: 'blocked'}`, which every version of the n8n worker stops on. A text already
   logged under the same dedupe key is answered as before (never a second send).
+- **Destination at the dispatch boundary** (tenant isolation finding F-05, `sql/zella_dispatch_destination.sql`, built,
+  not applied, separate from these four files): whatever version of `zella_log_outbound_sms` is live, the table guard
+  `zella_dispatch_destination` refuses (`DESTINATION_MISMATCH`) a text to any number but the named customer's own, or,
+  with no customer, an active member's of the business (team alerts). Nothing is logged or sent; the worker records a
+  failure.
 - **Texts to the business's own team** keep the platform number (`zella_claim_staff_sms`, unchanged, marked
   `staff_alert`). `sms_from_number` is now for Zella Voice's alerts only (D1).
 - **Texting registration** (`texting_registrations`): per business, because the 10DLC brand and campaign are

@@ -12,8 +12,8 @@ import { isUnknownAction } from "../businessList.js";
 import { planFacts, readPriceList } from "./priceList.js";
 import TopTabs from "../ui/TopTabs";
 import {
-  approverCount, approverRows, bigNumbers, decideRefusal, decideText, grantText, nextWaiting, planBusinessRows, planCards, planDetailNav,
-  approversRefresher, readApprovalsPage, readPlanBusinesses, waitingCards,
+  approvalReasonError, reasonPromptFor, approverCount, approverRows, bigNumbers, decideRefusal, decideText, grantText, nextWaiting, planBusinessRows, planCards, planDetailNav,
+  approversRefresher, readApprovalsPage, readPlanBusinesses, reasonNeeded, waitingCards,
 } from "./plansHome.js";
 
 // a read that may not be on this server yet: null then, never an error
@@ -162,6 +162,10 @@ function Waiting({ queue, queueError, isOwner, approvers, onDecided, page, onPag
   const [busy, setBusy] = useState(false);
   const [said, setSaid] = useState("");
   const [error, setError] = useState("");
+  // the approver's written reason (owner, 4 Dec 2026, option A): asked for only after the server said one is needed
+  const [reasonFor, setReasonFor] = useState(null);
+  const [reason, setReason] = useState("");
+  const [reasonError, setReasonError] = useState("");
   if (queue === undefined) return <div className="po-done" role="status"><span>Loading what's waiting…</span></div>;
   if (queue === null) return <div className="po-done"><span className="po-muted">Approvals aren't on this server yet.</span></div>;
   if (queue === false) return <div className="po-done" role="alert"><span className="po-error">What's waiting didn't load. {queueError} Nothing was changed.</span><button type="button" className="owner-secondary-button" onClick={onDecided}>Try again</button></div>;
@@ -170,17 +174,29 @@ function Waiting({ queue, queueError, isOwner, approvers, onDecided, page, onPag
   const size = Number.isSafeInteger(queue.size) && queue.size > 0 ? queue.size : 25;
   const total = Number.isSafeInteger(queue.total) ? queue.total : items.length;
   const more = (page + 1) * size < total;
-  const turn = (to) => { setPassed([]); setSaid(""); setError(""); onPage(to); };
+  const clearReason = () => { setReasonFor(null); setReason(""); setReasonError(""); };
+  const turn = (to) => { setPassed([]); setSaid(""); setError(""); clearReason(); onPage(to); };
   async function decide(decision) {
     if (busy || !item) return;
+    const withReason = decision === "approve" && item.type === "custom_plan" && reasonFor === item.id;
+    if (withReason) {
+      const problem = approvalReasonError(reason);
+      setReasonError(problem);
+      if (problem) return;
+    }
     setBusy(true); setError("");
     try {
-      const body = item.type === "custom_plan" ? { requestId: item.id, decision } : { approvalId: item.id, decision };
+      const body = item.type === "custom_plan" ? { requestId: item.id, decision, ...(withReason ? { reason: reason.trim() } : {}) } : { approvalId: item.id, decision };
       const answer = await callOwnerFunction(item.type === "custom_plan" ? "custom_plan_decide" : "discount_decide", body);
       setSaid(decideText(answer, item) || "Done.");
       setPassed((p) => [...p, item.id]);
+      clearReason();
       onDecided();
     } catch (e) {
+      if (decision === "approve" && item.type === "custom_plan" && reasonNeeded(e)) {
+        const next = reasonPromptFor({ reasonFor, reason, reasonError }, item.id);
+        setReasonFor(next.reasonFor); setReason(next.reason); setReasonError(next.reasonError);
+      }
       setError(decideRefusal(e));
     } finally {
       setBusy(false);
@@ -212,7 +228,18 @@ function Waiting({ queue, queueError, isOwner, approvers, onDecided, page, onPag
         <div className="po-muted">{item.kind}. {item.by}</div>
         {item.note && <p className="po-muted po-mt">{item.note}</p>}
         {error && (
-          <p className="po-error" role="alert">{error} <button type="button" className="po-link" onClick={() => { setError(""); setPassed([]); onDecided(); }}>Refresh</button></p>
+          <p className="po-error" role="alert">{error} <button type="button" className="po-link" onClick={() => { setError(""); setPassed([]); clearReason(); onDecided(); }}>Refresh</button></p>
+        )}
+        {item.canDecide && reasonFor === item.id && (
+          <label className="owner-field po-mt">
+            <span>Why approve below the Custom minimum (required)</span>
+            {/* 500 characters as the database counts them (code points), not a UTF-16 maxLength (CodeAnt on #227) */}
+            <textarea rows={3} required value={reason} aria-invalid={reasonError ? true : undefined}
+              aria-describedby={`po-reason-hint-${item.id}${reasonError ? ` po-reason-error-${item.id}` : ""}`}
+              onChange={(e) => { const v = [...e.target.value]; setReason(v.length > 500 ? v.slice(0, 500).join("") : e.target.value); if (reasonError) setReasonError(""); }} />
+            <small id={`po-reason-hint-${item.id}`} className="po-muted">5 to 500 characters. It is kept with the request and in the audit log, with your name.</small>
+            {reasonError && <small id={`po-reason-error-${item.id}`} className="po-error" role="alert">{reasonError}</small>}
+          </label>
         )}
       </div>
       <div className="po-acts">

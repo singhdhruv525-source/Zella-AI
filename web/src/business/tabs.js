@@ -28,3 +28,14 @@ export function tabKeyTarget(key, index, count, orientation) {
   if (key === "End") return count - 1;
   return null;
 }
+
+// Where a row's overflow menu (ManageMenu, drawn fixed at the end of the page) starts, so it stays inside the window
+// (CodeAnt on #697): below its button (gap px under it) when it fits; above it when it doesn't and it fits there; else
+// pinned margin px inside the window. button: { top, bottom } on screen; height: the menu's (0 before it is measured).
+export function menuTop(button, height, viewport, gap = 4, margin = 8) {
+  const below = button.bottom + gap;
+  if (below + height <= viewport - margin) return below;
+  const above = button.top - gap - height;
+  if (above >= margin) return above;
+  return Math.max(margin, Math.min(below, viewport - margin - height));
+}

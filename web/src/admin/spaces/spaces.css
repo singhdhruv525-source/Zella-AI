@@ -199,6 +199,8 @@ button.sp-chip[aria-pressed="true"] { border-color: var(--zella-primary); }
 .sp-brail-tab.is-on em { color: var(--text-primary); }
 .sp-brail-tab:focus-visible { outline: 2px solid var(--zella-primary); outline-offset: 2px; }
 .sp-bmain { display: grid; gap: 14px; align-content: start; min-width: 0; }
+/* a tab's content never grows past the page: its wide tables scroll inside themselves (UX-21; found at 360 px on the People tab, R5) */
+.sp-bmain > * { min-width: 0; }
 .sp-bpage-head { display: grid; gap: 10px; padding: 12px 16px; border: 1px solid var(--border-subtle); border-radius: 16px; background: var(--bg-surface); }
 .sp-bpage-title { margin: 0; font-size: 22px; line-height: 1.2; letter-spacing: -0.02em; color: var(--text-primary); }
 .sp-bpage-next { margin: 0; font-size: 13px; color: var(--text-muted); }

@@ -14,6 +14,8 @@ import { emergencyFact } from "./emergencyPolicy.js";
 import { useEmergencyPolicy } from "./useEmergencyPolicy.js";
 import { HoursSection } from "./BusinessHours";
 import { AccessPage, ApprovalsPage, FailedWorkPage, SecurityLogPage } from "./BusinessAccess";
+import NumberMovesPanel from "./settings/NumberMovesPanel";
+import TextingRegistrationCard from "./settings/TextingRegistrationCard";
 import { TeamPage } from "./BusinessTeam";
 import DeleteAccount from "./settings/DeleteAccount";
 import { KnowledgePage } from "./BusinessKnowledge";
@@ -315,11 +317,11 @@ function RolesPermissions() {
     <>
       <Card title="What each role can do" sub="Zella Voice checks this on every change, not just by hiding buttons. These are business roles; Zella Voice's own admin roles are separate.">
         <div className="zs-table-wrap" tabIndex={0}><table className="zs-matrix">
-          <thead><tr><th>Permission</th>{roles.map((r) => <th key={r}>{words(r === "viewer" ? "view only" : r)}</th>)}</tr></thead>
+          <thead><tr><th>Permission</th>{roles.map((r) => <th key={r}>{words(r)}</th>)}</tr></thead>
           <tbody>{ROLE_ROWS.map(([label, who]) => <tr key={label}><td>{label}</td>{roles.map((r) => <td key={r}>{who.includes(r) ? "✓" : "No"}</td>)}</tr>)}</tbody>
         </table></div>
       </Card>
-      <Needs title="Custom roles (receptionist, sales, technician) aren't available yet." have="Use Staff for front desk, sales and field teams, Manager for leads, View only for read only access." />
+      <Needs title="Custom roles (receptionist, sales, technician) aren't available yet." have="Use Staff for front desk, sales and field teams, Manager for leads, Viewer for read only access." />
     </>
   );
 }
@@ -423,12 +425,15 @@ function AiTesting({ w }) {
 function PhoneNumbers({ w }) {
   const state = useAgent(w);
   return (
+    <>
+    <NumberMovesPanel w={w} />
     <LoadState state={state}>{(d) => (
       <Card title="Your numbers">
         <Table rowKey={(p) => p.e164} rows={d.phones} empty="No number connected yet. The Zella Voice team connects it (it needs carrier registration)." columns={[["Number", (p) => p.e164], ["Label", (p) => p.label ?? "None"],
           ["Status", (p) => <Pill tone={p.status === "active" ? "success" : ""}>{words(p.status)}</Pill>], ["Answered by", () => d.agent?.name ?? "AI receptionist"], ["Provider", () => "Telnyx with Vapi"]]} />
       </Card>
     )}</LoadState>
+    </>
   );
 }
 
@@ -861,7 +866,7 @@ function SupportTickets({ w, kind = "support" }) {
   return (
     <>
       <Card title={kind === "feedback" ? "Send feedback" : "New support request"}>
-        {roleIn(w, ["viewer"]) ? <p className="zs-muted">View only members can't send requests.</p> : <>
+        {roleIn(w, ["viewer"]) ? <p className="zs-muted">Viewers can't send requests.</p> : <>
           <div className="zs-grid">
             <Field label="Type"><select value={v.kind} onChange={form.set("kind")}>
               {[["support", "Question or help"], ["issue", "Something isn't working"], ["feature", "Feature request"], ["feedback", "Feedback"]].map(([k, t]) => <option key={k} value={k}>{t}</option>)}</select></Field>
@@ -1046,7 +1051,7 @@ function registry(w) {
       page("health", "Integration health", () => <PhoneTroubleshooting w={w} />, "errors sync"),
     ] },
     { key: "messages", label: "SMS, email and messages", icon: "forum", items: [
-      page("config", "Messaging setup", () => <MessagingSetup w={w} />, "provider sender"),
+      page("config", "Messaging setup", (c) => <MessagingSetup w={w} onGo={c.onGo} />, "provider sender texting registration carriers 10dlc send again"),
       page("business-email", "Business email address", () => <BusinessEmailPanel w={w} />, "email address sender gmail outlook domain dns verify mailbox from"),
       page("templates", "Message templates", () => <Templates w={w} />, "sms email templates"),
       page("rules", "Communication rules", () => <Card title="Rules every message follows"><Facts rows={[["Consent", "Checked before every text and email"], ["Opt out", "STOP, unsubscribe links"], ["Quiet hours", "No texts late at night, business time"], ["Duplicates", "The same message isn't sent twice"]]} /></Card>, "consent quiet hours"),
@@ -1088,9 +1093,11 @@ function registry(w) {
 
 // What really happens to texts and emails for this business, from the server (zella_messaging_status), not a fixed
 // description: until sending is switched on for Zella Voice, messages are recorded but not sent.
-function MessagingSetup({ w }) {
+function MessagingSetup({ w, onGo }) {
   const state = useAsync(() => supabase.rpc("zella_messaging_status", { p_business_id: w.id }).then(orThrow), [w.id]);
   return (
+    <>
+    <TextingRegistrationCard w={w} onGo={onGo} />
     <LoadState state={state}>{(m) => (
       <Card title="Messaging">
         <Facts rows={[
@@ -1102,6 +1109,7 @@ function MessagingSetup({ w }) {
         ]} />
       </Card>
     )}</LoadState>
+    </>
   );
 }
 

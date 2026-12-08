@@ -4,6 +4,7 @@
 export type OwnerInvitation = {
   id: string; email: string; owner_name: string | null; status: string; role?: string | null;
   expires_at?: string | null; created_at?: string | null; auth_user_id?: string | null;
+  last_error?: string | null; updated_at?: string | null;
 };
 
 export type FinishPlan =
@@ -58,7 +59,8 @@ export function setupProblems(f: SetupFacts): string[] {
 }
 
 // Finishing setup, with its effects injected so retries and double submits can be tested (owner_invite_test.ts).
-// Order: required setup from SAVED data -> the owner's invitation decides -> a pending/failed invitation is claimed
+// Order: required setup from SAVED data -> the owner's invitation decides -> the invitation emails switch (D-145: while
+// off, nothing is claimed or sent and the workspace is still turned on) -> a pending/failed invitation is claimed
 // atomically before the email (a second request can't send too) -> the workspace becomes active only after the
 // owner's invitation went out (or was already sent / accepted). A failed email gives the claim back for Retry.
 export interface FinishDeps {
@@ -73,14 +75,34 @@ export interface FinishDeps {
   // a new account gets an invitation; an existing account gets a sign in link (existingAccount: true)
   sendInvite(email: string, name: string | null): Promise<{ userId: string; existingAccount?: boolean } | { error: string }>;
   release(invitationId: string, reason: string): Promise<void>;        // sent (unsent, ours) -> failed
+  // CodeAnt on #704: sent (unsent, ours) -> exactly as it was before the claim (status, last_error, updated_at), when
+  // the switch went off meanwhile
+  unclaim(invitationId: string, before: { status: string; last_error: string | null; updated_at: string | null }): Promise<void>;
   // links the account; "closed" when the invitation was cancelled meanwhile, or a bookkeeping error message
   recordSent(invitationId: string, userId: string): Promise<null | "closed" | string>;
   // false when the business could not be activated because it was suspended or cancelled meanwhile
   activate(): Promise<boolean | void>;
+  // #169 rebuild R6 (D-113, D-145): asks zella_invite_email_gate (the live switch auth_invite_emails_live) for this
+  // invitation; the gate records the dry run on the business while the switch is off
+  emailGate(invitationId: string): Promise<unknown>;
   now(): Date;
 }
 export const SUSPENDED_FINISH = "This business is suspended. Reactivate it on the business page before finishing setup.";
 export const SUSPENDED_DURING_FINISH = "The business was suspended or cancelled while setup was being finished, so its workspace was not turned on. Check the business page.";
+
+// #169 rebuild R6 (D-113, D-145, NN-3, ARC-8): what the invitation emails switch answered. Only a boolean live counts;
+// anything else, or no answer, is "unknown" and nothing is sent (fails closed). Admin invitations (admin_invite) never
+// ask it (D-146).
+export type EmailGate = "live" | "off" | "unknown";
+export async function askEmailGate(ask: () => Promise<unknown>): Promise<EmailGate> {
+  try {
+    const live = ((await ask()) as { live?: unknown } | null)?.live;
+    return live === true ? "live" : live === false ? "off" : "unknown";
+  } catch {
+    return "unknown";
+  }
+}
+export const EMAIL_SWITCH_UNKNOWN = "Zella Voice couldn't check whether invitation emails are on, so nothing was emailed or changed. Try again in a moment.";
 export class FinishError extends Error { constructor(message: string, public status: number) { super(message); } }
 
 export async function finishSetupWith(d: FinishDeps) {
@@ -100,10 +122,30 @@ export async function finishSetupWith(d: FinishDeps) {
   let invitationStatus: string = plan.kind;
   let warning: string | undefined;
   let existingAccount = false;
+  let emailsOff = false;
   if (plan.kind === "send") {
+    // D-145: the switch first, before the claim. While it is off the business is still finished and turned on, the
+    // invitation stays as it was (never marked sent) and the gate has recorded the dry run; Resend invitation sends it
+    // once the switch is on. A switch that can't be read stops here, with nothing changed.
+    const gate = await askEmailGate(() => d.emailGate(inv!.id));
+    if (gate === "unknown") throw new FinishError(EMAIL_SWITCH_UNKNOWN, 503);
+    if (gate === "off") { emailsOff = true; invitationStatus = inv!.status; }
+  }
+  if (plan.kind === "send" && !emailsOff) {
     // before the claim, so a refusal leaves the invitation exactly as it was
     if (!d.appUrlSet()) throw new FinishError(APP_URL_MISSING, 503);
     if (!(await d.claim(inv!.id))) throw new FinishError("Setup is already being finished in another window. Reload the page to see the result.", 409);
+    // CodeAnt on #704: the switch once more, right before the email is handed to Auth (the dispatch boundary). Turned
+    // off meanwhile: the claim is given back (the invitation as it was) and the finish goes on as with emails off;
+    // unreadable: the claim is given back and nothing is sent. Off after this point can't recall an email Auth has.
+    const last = await askEmailGate(() => d.emailGate(inv!.id));
+    if (last !== "live") {
+      await d.unclaim(inv!.id, { status: inv!.status, last_error: inv!.last_error ?? null, updated_at: inv!.updated_at ?? null });
+      if (last === "unknown") throw new FinishError(EMAIL_SWITCH_UNKNOWN, 503);
+      emailsOff = true; invitationStatus = inv!.status;
+    }
+  }
+  if (plan.kind === "send" && !emailsOff) {
     let sent: { userId: string; existingAccount?: boolean } | { error: string };
     try { sent = await d.sendInvite(inv!.email, inv!.owner_name); }
     catch (e) { console.error("Owner invitation failed", e); sent = { error: "Try again in a moment." }; }
@@ -123,7 +165,8 @@ export async function finishSetupWith(d: FinishDeps) {
   }
   if ((await d.activate()) === false) {
     // suspended or cancelled while the invitation was going out: the suspension wins and the workspace stays off
-    return { completed: false, invitationStatus, warning: SUSPENDED_DURING_FINISH, ...(existingAccount ? { existingAccount: true } : {}) };
+    return { completed: false, invitationStatus, warning: SUSPENDED_DURING_FINISH, ...(existingAccount ? { existingAccount: true } : {}),
+      ...(emailsOff ? { emailsOff: true } : {}) };
   }
-  return { completed: true, invitationStatus, warning, ...(existingAccount ? { existingAccount: true } : {}) };
+  return { completed: true, invitationStatus, warning, ...(existingAccount ? { existingAccount: true } : {}), ...(emailsOff ? { emailsOff: true } : {}) };
 }

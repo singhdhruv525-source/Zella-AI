@@ -25,7 +25,7 @@ Scope: the platform admin app (`OwnerDashboard.jsx` and the pages it opens, `set
 | Security, privacy, legal, analytics, profile | Settings categories | Works, with honest "not built" notes |
 
 Security check: platform admins have no broad table access in the database; every admin read and write goes
-through the admin function, which checks sign-in, two-step sign-in where enrolled, the admin's role and the
+through the admin function, which checks sign-in, two step sign in where enrolled, the admin's role and the
 action's permission. Admin call lists never include recordings or transcripts.
 
 ## Defects found (fixed)
@@ -56,7 +56,7 @@ action's permission. Admin call lists never include recordings or transcripts.
 
 Payment invoices, refunds and tax (payment provider); sign-up policy, password and session rules, failed sign-in
 monitoring (Supabase Auth); buying numbers (Telnyx); n8n's own execution logs (n8n API key); OAuth client secrets
-(Google Cloud). Each page says so and shows what Zella itself already tracks.
+(Google Cloud). Each page says so and shows what Zella Voice itself already tracks.
 
 ## Not built (documented, not faked)
 

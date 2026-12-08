@@ -4,7 +4,9 @@
 delete from public.business_languages; delete from public.business_members;
 update businesses set industry_id = (select id from industries where slug = 'dental') where id = 'aaaaaaaa-0000-4000-8000-000000000001';
 insert into platform_settings (key, value) values ('vapi_server_url', '"https://pffqxlumqhjdbzvvoszm.supabase.co/functions/v1/voice-rules"'),
-  ('vapi_credential_id', '"cred-test-123"'), ('voice_llm_model', '"claude-sonnet-5"'), ('voice_tts_voice_id', '"test-voice-id"'), ('voice_stt_model_multilingual', 'null')
+  ('vapi_credential_id', '"cred-test-123"'), ('voice_llm_vapi_models', '["test-llm-model"]'), ('voice_tts_voice_id', '"test-voice-id"'),
+  -- voice_llm_model: a model the voice function accepts: the first of the list in its body while production writes one there, else the test value on voice_llm_vapi_models (sql/zella_voice_model_list.sql). No model name is written here (REL-11)
+  ('voice_llm_model', to_jsonb(coalesce((select (regexp_match(prosrc, 'v_vapi_models text\[\] := array\[''([^'']+)'''))[1] from pg_proc where oid = 'public.zella_assistant_config(uuid)'::regprocedure), 'test-llm-model'))), ('voice_stt_model_multilingual', 'null')
   on conflict (key) do update set value = excluded.value;
 insert into business_members (business_id, user_id, role, status) values
   ('aaaaaaaa-0000-4000-8000-000000000001', '0aaaaaaa-0000-4000-8000-000000000001', 'owner', 'active'),

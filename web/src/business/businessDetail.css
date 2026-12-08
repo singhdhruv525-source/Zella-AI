@@ -41,3 +41,24 @@
 .bd-note-actions { display: flex; justify-content: space-between; align-items: center; gap: var(--zella-space-2); font-size: 12px; }
 .bd-note-body { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--zella-text); font-size: var(--zella-text-sm); line-height: 1.5; }
 .op-list.bd-notes li { align-items: flex-start; padding-inline: 0; }
+/* RolePicker.jsx: one radio row per role with its one line (#697, R8). Rows are at least 44px (UX-19); the chosen row
+   uses the selected look (primary soft with the primary hairline); weights stay at 600 and 400 (A6) */
+.bd-role-picker { display: grid; gap: var(--zella-space-2); }
+.bd-role-row {
+  display: flex; gap: var(--zella-space-3); align-items: flex-start; min-height: 44px; box-sizing: border-box;
+  padding: var(--zella-space-2) var(--zella-space-3); border: 1px solid var(--zella-border); border-radius: var(--zella-radius-md);
+  background: var(--zella-card); cursor: pointer;
+}
+.bd-role-row:has(input:checked) { border-color: var(--zella-primary); background: var(--zella-primary-soft); }
+.bd-role-row:has(input:focus-visible) { box-shadow: var(--zella-focus); }
+.bd-role-row input { margin: 3px 0 0; accent-color: var(--zella-primary); }
+.bd-role-text { display: grid; gap: 2px; }
+.bd-role-name { font-weight: 600; color: var(--zella-text); }
+.bd-role-line { font-size: var(--zella-text-sm); color: var(--zella-text-secondary); }
+/* Members rows (#697): the icon only more_horiz button is square; phone cards make the row's buttons 44px (UX-19) */
+.bd-row-more { width: 32px; padding: 0; justify-content: center; }
+.bd-row-menu { display: inline-block; vertical-align: middle; }
+@media (max-width: 600px) {
+  .bd-members td.col-actions .owner-secondary-button.sm { height: 44px; min-height: 44px; }
+  .bd-members td.col-actions .bd-row-more { width: 44px; }
+}

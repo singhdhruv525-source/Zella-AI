@@ -8,7 +8,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { priceCatalog } from "./fixtures/priceCatalog.mjs";
 import {
-  APPROVERS_MISSING, approverRows, bigNumbers, decideRefusal, decideText, grantText, planCards, planDetailNav, planBusinessRows,
+  APPROVERS_MISSING, approvalReasonError, approverRows, reasonNeeded, bigNumbers, decideRefusal, decideText, grantText, planCards, planDetailNav, planBusinessRows,
   readApprovalsPage, waitingCards,
 } from "../src/admin/plansHome.js";
 
@@ -84,6 +84,10 @@ test("refusals in words: a second person, not an approver, already decided, a lo
   assert.equal(decideRefusal({ status: 409, message: "NOT_PENDING" }), "This was already decided or has expired. Nothing was changed.");
   assert.equal(decideRefusal({ status: 409, message: "APPROVAL_EXPIRED" }), "This request passed its deadline, so it can't be approved. It can still be declined. Nothing was changed.");
   assert.equal(decideRefusal({ status: 503, message: "NOT_INSTALLED" }), "Approvals aren't on this server yet. Nothing was changed.");
+  // a Custom price: a Stripe Checkout in flight, or below a minimum raised after the request with no written reason
+  assert.equal(decideRefusal({ status: 400, message: "CHECKOUT_IN_PROGRESS" }), "A Stripe payment for this business is still in progress, so its plan can't change yet. Try again once it finishes or expires. Nothing was changed.");
+  assert.equal(decideRefusal({ status: 409, code: "CUSTOM_REASON_REQUIRED", message: "x" }), "These terms are now below the Custom minimum, so approving them needs a written reason. Write it below, then approve again. Nothing was changed.");
+  assert.equal(decideRefusal({ status: 400, message: "STRIPE_PLAN_MANAGED" }), "This business now pays through Stripe, so its plan changes only through Stripe. Nothing was changed.");
   assert.match(decideRefusal(new TypeError("Failed to fetch")), /may or may not have been saved/);
 });
 
@@ -302,6 +306,16 @@ test("approvers: while the refresh after a change is on its way, status is check
   assert.match(h, /await onChanged\(\)/);
 });
 
+test("the approver's written reason (owner, 4 Dec 2026, option A): asked for only when the server says so, 5 to 500 characters", () => {
+  assert.equal(reasonNeeded({ status: 409, code: "CUSTOM_REASON_REQUIRED", message: "words" }), true);
+  assert.equal(reasonNeeded({ status: 409, message: "CUSTOM_REASON_REQUIRED" }), true);
+  for (const e of [{ status: 409, code: "NOT_PENDING" }, { status: 403, message: "APPROVER_ONLY" }, new TypeError("Failed to fetch"), null]) assert.equal(reasonNeeded(e), false);
+  assert.equal(approvalReasonError(""), "Write a reason of at least 5 characters.");
+  assert.equal(approvalReasonError("   abcd   "), "Write a reason of at least 5 characters.");
+  assert.equal(approvalReasonError("  Agreed with the owner  "), "");
+  assert.equal(approvalReasonError("x".repeat(500)), "");
+  assert.equal(approvalReasonError("x".repeat(501)), "Keep the reason to 500 characters.");
+});
 
 test("approvers (D-80): the partner is an owner by the server's flag, whatever their role; a role alone isn't", () => {
   const rows = approverRows({ admins: [
@@ -313,3 +327,25 @@ test("approvers (D-80): the partner is an owner by the server's flag, whatever t
   assert.equal(rows[0].action, null);
   assert.equal(rows[1].owner, false);   // no flag from the server: not shown as an owner (fails closed)
 });
+
+// CodeRabbit on #227 (review 6201866631): the approver's reason belongs to one Custom request. When the refusal is for
+// another request than the one the field was opened for (the queue moved on), the field opens empty; for the same
+// request the reason typed stays
+import { reasonPromptFor } from "../src/admin/plansHome.js";
+test("the approval reason field never carries one request's reason to another", () => {
+  const typed = { reasonFor: "B", reason: "Fake: agreed for B", reasonError: "" };
+  assert.deepEqual(reasonPromptFor(typed, "C"), { reasonFor: "C", reason: "", reasonError: "" });
+  assert.deepEqual(reasonPromptFor(typed, "B"), typed);
+  assert.deepEqual(reasonPromptFor({ reasonFor: null, reason: "", reasonError: "" }, "B"), { reasonFor: "B", reason: "", reasonError: "" });
+  const s = src("admin/PlansHome.jsx");
+  assert.match(s, /reasonPromptFor\(\{ reasonFor, reason, reasonError \}, item\.id\)/);
+});
+
+// CodeAnt on #227: the reason is counted in characters as the database counts them (length()), not UTF-16 units
+test("the approver's reason is counted in characters, as the database counts it", () => {
+  assert.equal(approvalReasonError("\u{1F600}\u{1F600}\u{1F600}"), "Write a reason of at least 5 characters.");
+  assert.equal(approvalReasonError("\u{1F600}".repeat(5)), "");
+  assert.equal(approvalReasonError("\u{1F600}".repeat(501)), "Keep the reason to 500 characters.");
+  assert.equal(approvalReasonError("\u{1F600}".repeat(500)), "");
+});
+

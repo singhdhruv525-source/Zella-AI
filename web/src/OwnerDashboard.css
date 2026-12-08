@@ -1293,19 +1293,6 @@
 }
 
 /* Create-business modal */
-.owner-modal-backdrop {
-  position: fixed;
-  z-index: 1000;
-  inset: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  overflow-y: auto;
-  padding: 24px;
-  background: var(--zella-overlay);
-  backdrop-filter: blur(3px);
-}
-
 .owner-modal-heading {
   display: flex;
   align-items: flex-start;
@@ -1439,11 +1426,6 @@
 
   .owner-search {
     display: none;
-  }
-
-  .owner-modal-backdrop {
-    align-items: flex-end;
-    padding: 0;
   }
 
   .owner-modal form {

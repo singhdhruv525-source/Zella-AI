@@ -12,3 +12,22 @@ test("reminder times accept a list or a single number", () => {
 test("missing or broken values fall back to one day", () => {
   for (const v of [undefined, null, "", [], ["x"], {}, -3]) assert.deepEqual(hoursList(v), [24]);
 });
+
+// COM-4 and owner decision PL2 (5 Dec 2026, D-103): at most 2 call attempts per sequence. No choice offers more, and no
+// industry starts with more (the database saves anything above as 2, sql/zella_call_attempts_cap.sql).
+import { AUTOMATION_OPTIONS } from "./automationOptions.js";
+import { automationDefaultsFor, emptyAutomations } from "./industryAutomations.js";
+const CALLS = ["missed_call_follow_up", "new_lead_callback"];
+test("call automations offer at most 2 tries", () => {
+  for (const type of CALLS) {
+    const opt = AUTOMATION_OPTIONS[type].find((o) => o.key === "max_attempts");
+    assert.deepEqual(opt.options.map(([v]) => v), [1, 2], type);
+  }
+});
+test("no industry's call automations start above 2 tries", () => {
+  const industries = ["Beauty & Salon", "HVAC", "Plumbing", "Electrical", "Home Services", "Automotive", "Real Estate", "Restaurant",
+    "Travel", "Hospitality", "E-commerce", "Dental", "Landscaping & Lawn Care", "Pest Control", "Cleaning Services", "Property Management", "Other"];
+  for (const set of [emptyAutomations(), ...industries.map((i) => automationDefaultsFor(i))]) {
+    for (const type of CALLS) assert.ok((set[type]?.settings?.max_attempts ?? 2) <= 2, `${type}: ${set[type]?.settings?.max_attempts}`);
+  }
+});

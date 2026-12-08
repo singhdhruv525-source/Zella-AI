@@ -15,7 +15,10 @@ switch (e.event_type) {
   case 'message.received': {
     if (text(p.channel) !== 'sms') return none('missing_configuration', 'No handler yet for ' + (text(p.channel) || 'this') + ' messages.');
     if (!text(p.from, 40) || !text(p.body, 1600)) return none('invalid_input', 'An inbound text needs "from" and "body".');
-    return run('zella_handle_inbound_sms_keyword', { p_business_id: e.business_id, p_from: text(p.from, 40), p_body: text(p.body, 1600) }, 'inbound_sms_keywords');
+    // The database reads the stored event by its id (business, from, to, body), runs today's keyword handling for the
+    // event's business, and a STOP to the shared number also for every business that texted the sender (NN-8). Once per
+    // event (AUT-3). sql/zella_shared_number_stop.sql.
+    return run('zella_route_inbound_sms_event', { p_event_id: e.id }, 'inbound_sms_keywords');
   }
   case 'message.delivered':
   case 'message.delivery_failed': {

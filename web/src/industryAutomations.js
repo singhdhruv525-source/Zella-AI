@@ -1,6 +1,6 @@
 // Which automations make sense for each kind of business, picked the moment an
 // industry is chosen. The admin can still change any of them.
-// Every value here is one the server accepts (see owner-provision-business).
+// Every value here is one the server accepts (see owner-provision-business). Calls try at most 2 times (COM-4, D-103).
 
 const BASE = {
   appointment_reminder: { enabled: true, settings: { hours_before: [24, 2], channel: "sms" } },
@@ -34,8 +34,8 @@ const APPOINTMENT_BASED = build({
 const TRADES = build({
   appointment_reminder: { settings: { hours_before: [24, 2] } },
   no_show_follow_up: { settings: { minutes_after: 30 } },
-  missed_call_follow_up: { settings: { minutes_after: 0, max_attempts: 3 } },
-  new_lead_callback: { settings: { minutes_after: 0, max_attempts: 3, contact_within_minutes: 5, escalate_after_minutes: 30 } },
+  missed_call_follow_up: { settings: { minutes_after: 0, max_attempts: 2 } },
+  new_lead_callback: { settings: { minutes_after: 0, max_attempts: 2, contact_within_minutes: 5, escalate_after_minutes: 30 } },
   post_appointment_follow_up: { enabled: true },
   quote_follow_up: { enabled: true, settings: { hours_after: 48, max_attempts: 2 } },
   lead_reactivation: { enabled: true, settings: { days_inactive: 90 } },
@@ -43,8 +43,8 @@ const TRADES = build({
 });
 
 const REAL_ESTATE = build({
-  missed_call_follow_up: { settings: { minutes_after: 0, max_attempts: 3 } },
-  new_lead_callback: { settings: { minutes_after: 0, max_attempts: 3, contact_within_minutes: 5, escalate_after_minutes: 30 } },
+  missed_call_follow_up: { settings: { minutes_after: 0, max_attempts: 2 } },
+  new_lead_callback: { settings: { minutes_after: 0, max_attempts: 2, contact_within_minutes: 5, escalate_after_minutes: 30 } },
   no_show_follow_up: { settings: { minutes_after: 30 } },
   post_appointment_follow_up: { enabled: true, settings: { hours_after: 2 } },
   lead_reactivation: { enabled: true, settings: { days_inactive: 30 } },

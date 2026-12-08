@@ -24,8 +24,9 @@ Deno.test("server-side required setup", () => {
 
 // A fake world for finishSetupWith: one owner invitation, counts of emails and activations.
 import { finishSetupWith, type FinishDeps } from "./owner_invite.ts";
-function world(status: string, opts: { sendFails?: boolean; extra?: Partial<FinishDeps>; docs?: boolean; openDays?: number; expires?: string; plan?: boolean; fallback?: string | null; appUrl?: boolean } = {}) {
-  const st = { inv: { id: "i1", email: "owner@x.test", owner_name: "O", status, role: "owner", expires_at: opts.expires ?? null, auth_user_id: null as string | null },
+function world(status: string, opts: { sendFails?: boolean; extra?: Partial<FinishDeps>; docs?: boolean; openDays?: number; expires?: string; plan?: boolean; fallback?: string | null; appUrl?: boolean; lastError?: string } = {}) {
+  const st = { inv: { id: "i1", email: "owner@x.test", owner_name: "O", status, role: "owner", expires_at: opts.expires ?? null, auth_user_id: null as string | null,
+    last_error: (opts.lastError ?? null) as string | null, updated_at: "2026-11-01T09:00:00.000Z" as string | null },
     emails: 0, activated: 0 };
   const deps: FinishDeps = {
     business: () => Promise.resolve({ name: "Glow", industry_id: "ind", cancelled_at: null }),
@@ -35,11 +36,14 @@ function world(status: string, opts: { sendFails?: boolean; extra?: Partial<Fini
     planSaved: () => Promise.resolve(opts.plan ?? true),
     fallbackNumber: () => Promise.resolve(opts.fallback === undefined ? "+15550103000" : opts.fallback),
     appUrlSet: () => opts.appUrl ?? true,
-    claim: (_id) => { const ok = ["pending", "failed", "expired"].includes(st.inv.status); if (ok) st.inv.status = "sent"; return Promise.resolve(ok); },
+    // as the real claim: status sent, last_error cleared, updated_at now
+    claim: (_id) => { const ok = ["pending", "failed", "expired"].includes(st.inv.status); if (ok) { st.inv.status = "sent"; st.inv.last_error = null; st.inv.updated_at = "2026-11-04T12:00:00.000Z"; } return Promise.resolve(ok); },
     sendInvite: async () => { st.emails++; await new Promise((r) => setTimeout(r, 5)); return opts.sendFails ? { error: "smtp down" } : { userId: "u1" }; },
     release: (_id, _r) => { if (st.inv.status === "sent" && !st.inv.auth_user_id) st.inv.status = "failed"; return Promise.resolve(); },
+    unclaim: (_id, back) => { if (st.inv.status === "sent" && !st.inv.auth_user_id) Object.assign(st.inv, back); return Promise.resolve(); },
     recordSent: (_id, uid) => { st.inv.auth_user_id = uid; return Promise.resolve(null); },
     activate: () => { st.activated++; return Promise.resolve(); },
+    emailGate: () => Promise.resolve({ live: true }),
     now: () => new Date("2026-11-04T12:00:00Z"),
     ...opts.extra,
   };
@@ -157,4 +161,99 @@ Deno.test("finish: suspended while the invitation was going out leaves the works
   assertEquals(warning.includes("suspended"), true);
   const ok = await finishSetupWith(world("accepted").deps);
   assertEquals(ok.completed, true);
+});
+
+// #169 rebuild R6 (D-113, D-145): the owner's invitation asks the live switch auth_invite_emails_live first (NN-3, ARC-8).
+// While it is off, Finish setup still finishes and turns the business on; the invitation stays saved as it was (never
+// marked sent), the gate records the dry run, and the answer says it wasn't emailed.
+import { EMAIL_SWITCH_UNKNOWN, askEmailGate } from "./owner_invite.ts";
+
+Deno.test("D-145: emails off: finished and active, nothing claimed or sent, the invitation stays pending", async () => {
+  const asked: string[] = [];
+  let claimed = 0;
+  const w = world("pending", { appUrl: false, extra: {
+    emailGate: (id) => { asked.push(id); return Promise.resolve({ live: false }); },
+    claim: () => { claimed++; return Promise.resolve(true); },
+  } });
+  const r = await finishSetupWith(w.deps);
+  assertEquals([r.completed, r.invitationStatus, (r as { emailsOff?: boolean }).emailsOff], [true, "pending", true]);
+  assertEquals([asked, claimed, w.st.emails, w.st.activated, w.st.inv.status], [["i1"], 0, 0, 1, "pending"]);
+  // a failed invitation stays failed, never shown as sent
+  const f = world("failed", { extra: { emailGate: () => Promise.resolve({ live: false }) } });
+  const rf = await finishSetupWith(f.deps);
+  assertEquals([rf.completed, rf.invitationStatus, f.st.emails, f.st.inv.status], [true, "failed", 0, "failed"]);
+});
+
+Deno.test("D-145: a switch that can't be read sends nothing and changes nothing (fails closed)", async () => {
+  for (const gate of [() => Promise.reject(new Error("function missing")), () => Promise.resolve({ live: "yes" }), () => Promise.resolve(null)]) {
+    const w = world("pending", { extra: { emailGate: gate as FinishDeps["emailGate"] } });
+    const e = await rejects(finishSetupWith(w.deps));
+    assertEquals([e?.status, e?.message], [503, EMAIL_SWITCH_UNKNOWN]);
+    assertEquals([w.st.emails, w.st.activated, w.st.inv.status], [0, 0, "pending"]);
+  }
+});
+
+// D-145, and CodeAnt on #704: before the claim, and once more right before the email (the dispatch boundary)
+Deno.test("D-145: emails on: the gate is asked before the claim and again before the email, which goes out as before", async () => {
+  const order: string[] = [];
+  const w = world("pending", { extra: {
+    emailGate: () => { order.push("gate"); return Promise.resolve({ live: true }); },
+    claim: () => { order.push("claim"); w.st.inv.status = "sent"; return Promise.resolve(true); },
+    sendInvite: () => { order.push("email"); w.st.emails++; return Promise.resolve({ userId: "u1" }); },
+  } });
+  const r = await finishSetupWith(w.deps);
+  assertEquals([r.completed, r.invitationStatus, w.st.emails, order], [true, "sent", 1, ["gate", "claim", "gate", "email"]]);
+});
+
+Deno.test("D-145: nothing to send (sent or accepted): the switch isn't asked", async () => {
+  for (const status of ["sent", "accepted"]) {
+    let asked = 0;
+    const w = world(status, { extra: { emailGate: () => { asked++; return Promise.resolve({ live: false }); } } });
+    assertEquals([(await finishSetupWith(w.deps)).completed, asked], [true, 0]);
+  }
+});
+
+Deno.test("askEmailGate: only a boolean live answer counts", async () => {
+  assertEquals(await askEmailGate(() => Promise.resolve({ live: true })), "live");
+  assertEquals(await askEmailGate(() => Promise.resolve({ live: false })), "off");
+  for (const v of [null, {}, { live: "true" }, { live: 1 }, "live"]) assertEquals(await askEmailGate(() => Promise.resolve(v)), "unknown");
+  assertEquals(await askEmailGate(() => Promise.reject(new Error("x"))), "unknown");
+  assertEquals(await askEmailGate(() => { throw new Error("sync"); }), "unknown");
+});
+
+// UX writer S6 on #704: active voice, the same facts (BRD-2)
+Deno.test("switch can't be checked: the words say nothing was emailed or changed", () => {
+  assertEquals(EMAIL_SWITCH_UNKNOWN, "Zella Voice couldn't check whether invitation emails are on, so nothing was emailed or changed. Try again in a moment.");
+});
+
+// CodeAnt on #704 (P1): the switch once more right before the owner's email is handed to Auth (the dispatch boundary).
+// Turned off after the first check: the claim is given back (the invitation as it was), nothing is emailed, and the
+// finish goes on as with emails off; unreadable there: the claim is given back and nothing is sent (fails closed)
+Deno.test("switched off between the first check and the email: claim given back, nothing sent, finished as emails off", async () => {
+  let asks = 0;
+  const w = world("pending", { extra: { emailGate: () => { asks++; return Promise.resolve({ live: asks === 1 }); } } });
+  const r = await finishSetupWith(w.deps);
+  assertEquals([r.completed, r.invitationStatus, (r as { emailsOff?: boolean }).emailsOff], [true, "pending", true]);
+  assertEquals([asks, w.st.emails, w.st.inv.status, w.st.activated], [2, 0, "pending", 1]);
+  const f = world("failed", { extra: { emailGate: () => { asks++; return Promise.resolve({ live: asks % 2 === 1 }); } } });
+  asks = 0;
+  const rf = await finishSetupWith(f.deps);
+  assertEquals([rf.invitationStatus, f.st.emails, f.st.inv.status], ["failed", 0, "failed"]);
+});
+
+Deno.test("the switch can't be read at the final check: claim given back, nothing sent", async () => {
+  let asks = 0;
+  const w = world("pending", { extra: { emailGate: () => { asks++; return asks === 1 ? Promise.resolve({ live: true }) : Promise.reject(new Error("down")); } } });
+  let code = 0;
+  try { await finishSetupWith(w.deps); } catch (e) { code = (e as { status?: number }).status ?? -1; }
+  assertEquals([code, w.st.emails, w.st.inv.status, w.st.activated], [503, 0, "pending", 0]);
+});
+
+// CodeAnt on #704 (P2): giving the claim back restores the invitation as it was, its last error and updated_at too,
+// so a failed invitation keeps its error details when this attempt changed nothing
+Deno.test("switched off at the final check: a failed invitation keeps its status, last error and updated_at", async () => {
+  let asks = 0;
+  const w = world("failed", { lastError: "smtp down", extra: { emailGate: () => { asks++; return Promise.resolve({ live: asks === 1 }); } } });
+  await finishSetupWith(w.deps);
+  assertEquals([w.st.inv.status, w.st.inv.last_error, w.st.inv.updated_at, w.st.emails], ["failed", "smtp down", "2026-11-01T09:00:00.000Z", 0]);
 });
