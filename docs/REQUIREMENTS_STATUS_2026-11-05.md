@@ -60,7 +60,7 @@ The assistant settings themselves are sendable for all 4 businesses [config].
 
 | Requirement | Status | Evidence |
 | --- | --- | --- |
-| Languages limited by plan, on the server (CRM and API saves, setup, call time after a downgrade) | **built** (P2), using `plans.limits.languages` | [det] [mock] tests/plans (4), with test-only plan rows |
+| Languages limited by plan, on the server (CRM and API saves, setup, call time after a downgrade) | **built** (P2), using `plans.limits.languages`; to be replaced under owner decision D-251 (7 Dec 2026; retirement is D-253, not built): language is to follow the customer, with no plan limit or business setting | [det] [mock] tests/plans (4), with test-only plan rows |
 | Other features by plan | **blocked**: production has **0 plans and 0 subscriptions**, and no plan definitions exist in the repository. I created no plans, prices or tiers | [config] |
 | No subscription means no limit | existing behaviour, kept (matches `zella_entitlement_allows`) | **decision for you** |
 

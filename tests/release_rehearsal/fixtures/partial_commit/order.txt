@@ -1,0 +1,4 @@
+# Fixture: deploy order
+zrrfx_first
+zrrfx_half
+zrrfx_last
