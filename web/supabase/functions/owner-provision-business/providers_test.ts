@@ -362,7 +362,7 @@ Deno.test("canceling an approved order: the reason reaches the database whole, a
 });
 
 Deno.test("canceling an approved order: the database's refusals keep their words; a missing id or function is plain", async () => {
-  for (const [code, words, status] of [["OWNER_REQUIRED", "Only a Zella Voice owner", 403], ["REASON_LENGTH", "10 to 300 characters", 400],
+  for (const [code, words, status] of [["OWNER_REQUIRED", "Only a Zella Voice owner or partner can cancel an approved order.", 403], ["REASON_LENGTH", "10 to 300 characters", 400],
     ["ORDER_CLAIMED", "already being placed or was sent", 409], ["NOT_APPROVED", "isn't approved", 409]] as [string, string, number][]) {
     reset(); const d = db({ refuse: code });
     const err = await assertRejects(() => run(d, "number_order_cancel_approved", { id: "o1", reason: "Ordering was switched off" }), InputError);
