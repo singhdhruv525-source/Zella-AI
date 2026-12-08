@@ -73,11 +73,20 @@ export function guardErrorText(e, note) {
   return CONFIRMED_NO_WRITE.has(serverCode(e)) ? words : `${words} ${note(e)}`;
 }
 
+// The error rpc() throws: the words, with the database's code (code), the server's own (serverCode) and the HTTP status
+// kept for callers that check them. A 4xx is a refusal the server answered (a raised exception rolls the call back), so
+// a guarded dialog says "Nothing was changed." (failureNote). Only a 4xx is kept: a 5xx or no answer stays uncertain, as
+// before, and isn't read as "not installed" by readers that check a 503 (CodeAnt on #681)
+export function rpcError(error, status) {
+  const e = new Error(friendlyError(error));
+  e.code = error?.code ?? ""; e.serverCode = String(error?.message ?? "").split(":")[0].trim();
+  if (Number(status) >= 400 && Number(status) < 500) e.status = Number(status);
+  return e;
+}
+
 export async function rpc(name, args = {}) {
-  const { data, error } = await supabase.rpc(name, args);
-  if (error) {   // the codes stay for callers that check them: the database's (code) and the server's own (serverCode)
-    const e = new Error(friendlyError(error)); e.code = error.code ?? ""; e.serverCode = String(error.message ?? "").split(":")[0].trim(); throw e;
-  }
+  const { data, error, status } = await supabase.rpc(name, args);
+  if (error) throw rpcError(error, status);
   return data;
 }
 

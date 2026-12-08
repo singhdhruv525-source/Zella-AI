@@ -70,6 +70,9 @@ export interface FinishDeps {
   openDays(): Promise<number>;
   planSaved(): Promise<boolean>;                                         // a business_plans version exists
   fallbackNumber(): Promise<string | null>;                              // the saved fallback number, if any
+  // the fallback number by the database's rule (zella_fallback_number), asked right before the email; null when it
+  // is no longer valid (CodeAnt on #681)
+  fallbackAtSend(): Promise<string | null>;
   appUrlSet(): boolean;                                                  // ZELLA_APP_URL is a usable public address
   claim(invitationId: string): Promise<boolean>;                       // open -> sent, true if this call won
   // a new account gets an invitation; an existing account gets a sign in link (existingAccount: true)
@@ -103,6 +106,10 @@ export async function askEmailGate(ask: () => Promise<unknown>): Promise<EmailGa
   }
 }
 export const EMAIL_SWITCH_UNKNOWN = "Zella Voice couldn't check whether invitation emails are on, so nothing was emailed or changed. Try again in a moment.";
+// CodeAnt on #681 (903d3e47): the claim is committed before the email, which releases the fallback lock, so the number is
+// asked again, by the database's rule (zella_fallback_number), right before the email is handed to Auth
+export const FALLBACK_AT_SEND = "The fallback number stopped being valid while setup was being finished (for example it is now a Zella Voice number), so the owner wasn't emailed and the workspace wasn't turned on. Save a valid fallback number, then finish setup again.";
+export const FALLBACK_CHECK_FAILED = "Zella Voice couldn't check the fallback number just before emailing the owner, so nothing was emailed or turned on. Try again in a moment.";
 export class FinishError extends Error { constructor(message: string, public status: number) { super(message); } }
 
 export async function finishSetupWith(d: FinishDeps) {
@@ -146,6 +153,16 @@ export async function finishSetupWith(d: FinishDeps) {
     }
   }
   if (plan.kind === "send" && !emailsOff) {
+    // D-228, CodeAnt on #681: the claim above was committed, which released the fallback lock it took, so a Zella Voice
+    // number registered since (or a changed answer) may have made the fallback number invalid. Asked once more, right
+    // before the email: no longer valid, or unreadable, the claim is given back as it was and nothing is emailed or
+    // turned on. A change after this point can't recall an email Auth already has; the database still refuses the
+    // business going live without a valid number.
+    const back = { status: inv!.status, last_error: inv!.last_error ?? null, updated_at: inv!.updated_at ?? null };
+    let fallback: string | null;
+    try { fallback = await d.fallbackAtSend(); }
+    catch (e) { console.error("Fallback number check failed", e); await d.unclaim(inv!.id, back); throw new FinishError(FALLBACK_CHECK_FAILED, 503); }
+    if (!fallback) { await d.unclaim(inv!.id, back); throw new FinishError(FALLBACK_AT_SEND, 409); }
     let sent: { userId: string; existingAccount?: boolean } | { error: string };
     try { sent = await d.sendInvite(inv!.email, inv!.owner_name); }
     catch (e) { console.error("Owner invitation failed", e); sent = { error: "Try again in a moment." }; }

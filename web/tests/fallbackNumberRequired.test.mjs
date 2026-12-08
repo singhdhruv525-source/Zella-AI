@@ -11,7 +11,7 @@ const source = readFileSync(new URL("../src/admin/adminOps.jsx", import.meta.url
 const start = source.indexOf("const ERRORS = {");
 const end = source.indexOf("export async function rpc(");
 const context = vm.createContext({});
-vm.runInContext(`${source.slice(start, end).replaceAll("export ", "")}; this.friendlyError = friendlyError; this.ERRORS = ERRORS; this.guardErrorText = typeof guardErrorText === "function" ? guardErrorText : undefined;`, context);
+vm.runInContext(`${source.slice(start, end).replaceAll("export ", "")}; this.friendlyError = friendlyError; this.ERRORS = ERRORS; this.guardErrorText = typeof guardErrorText === "function" ? guardErrorText : undefined; this.rpcError = typeof rpcError === "function" ? rpcError : undefined;`, context);
 
 test("FALLBACK_NUMBER_REQUIRED reads as words, never the code", () => {
   const words = context.friendlyError({ message: "FALLBACK_NUMBER_REQUIRED" });
@@ -69,4 +69,24 @@ test("no guarded dialog message both claims an outcome and says it couldn't conf
   assert.match(context.guardErrorText(new Error("Failed to fetch"), failureNote), /couldn't confirm whether it was saved/);
   const handled = Object.assign(new Error("Asked for A. Not asked yet: B."), { handled: true });
   assert.equal(context.guardErrorText(handled, failureNote), "Asked for A. Not asked yet: B.");
+});
+
+// CodeAnt nitpick on #681 (903d3e47): rpc() dropped the HTTP status, so a definite refusal (the database raised it and
+// rolled back: PostgREST answers 400) read as uncertain ("We couldn't confirm whether it was saved", refresh first).
+// rpc() keeps the status (rpcError), so a 4xx says "Nothing was changed." and a 5xx or a lost connection stays uncertain.
+test("a refusal the server answered with a 4xx reads as definite in the guarded dialog", () => {
+  assert.equal(typeof context.rpcError, "function", "rpc() builds its error with rpcError");
+  const refused = context.rpcError({ message: "FALLBACK_NUMBER_REQUIRED", code: "P0001" }, 400);
+  assert.equal(refused.status, 400); assert.equal(refused.serverCode, "FALLBACK_NUMBER_REQUIRED"); assert.equal(refused.code, "P0001");
+  assert.equal(context.guardErrorText(refused, failureNote),
+    "This business needs a valid fallback number: the owner can't be invited and the business can't go live without one, and a live business's number can be replaced but not removed. Nothing was changed.");
+  for (const code of ["INVALID_FALLBACK_NUMBER", "TRANSFER_NUMBER_NOT_ALLOWED", "NOT_ALLOWED"]) {
+    assert.match(context.guardErrorText(context.rpcError({ message: code }, 400), failureNote), /Nothing was changed\.$/, code);
+  }
+  // unknown outcomes stay unknown, and only a 4xx is kept on the error
+  for (const status of [500, 503]) assert.equal(context.rpcError({ message: "X" }, status).status, undefined);
+  for (const status of [500, 503, 0, undefined]) {
+    assert.match(context.guardErrorText(context.rpcError({ message: "FALLBACK_NUMBER_REQUIRED" }, status), failureNote), /couldn't confirm whether it was saved/, String(status));
+  }
+  assert.match(source, /const \{ data, error, status \} = await supabase\.rpc\(name, args\);\s*if \(error\) throw rpcError\(error, status\);/);
 });

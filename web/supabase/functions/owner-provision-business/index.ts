@@ -344,6 +344,8 @@ async function findReceptionist(admin: SupabaseClient, businessId: string) {
 // Zella Voice, or an active Zella Voice number. The database's own rule (zella_fallback_number) decides; only before
 // sql/zella_fallback_number_required.sql is applied are the receptionist's saved rules checked here alone.
 export const FALLBACK_REQUIRED = "This business needs a valid fallback number: the owner can't be invited and the business can't go live without one, and a live business's number can be replaced but not removed. Nothing was saved.";
+export const FALLBACK_AT_SEND_RESEND = "The fallback number stopped being valid while the invitation was being sent (for example it is now a Zella Voice number), so nothing was emailed. Save a valid fallback number, then send it again.";
+export const FALLBACK_CHECK_FAILED_RESEND = "Zella Voice couldn't check the fallback number just before emailing the owner, so nothing was emailed. Try again in a moment.";
 async function savedFallbackNumber(admin: SupabaseClient, business: { id: string; setup_data?: unknown }) {
   const { data, error } = await admin.rpc("zella_fallback_number", { p_business: business.id });
   if (!error) return typeof data === "string" && data ? data : null;
@@ -886,6 +888,7 @@ async function finishSetup(admin: SupabaseClient, fields: Json, actorId: string)
         return (data ?? []).length > 0;
       },
       appUrlSet: () => appUrlUsable(Deno.env.get("ZELLA_APP_URL")) !== null,
+      fallbackAtSend: () => savedFallbackNumber(admin, business),
       claim: (id) => moveOwnerInvitation(admin, id, { status: "sent", last_error: null, updated_at: iso() }),
       sendInvite: (email, name) => sendOwnerEmail(admin, email, name, businessId, appUrlUsable(Deno.env.get("ZELLA_APP_URL")) as string),
       async release(id, reason) {
@@ -2908,6 +2911,22 @@ export async function invitationResend(admin: SupabaseClient, fields: Json, acto
     await moveOwnerInvitation(admin, invitation.id, { status: invitation.status, updated_at: inv.updated_at ?? null }, lease);
     if (last === "unknown") throw new InputError(EMAIL_SWITCH_UNKNOWN, 503);
     return withBefore({ businessId, email: invitation.email, invitationStatus: invitation.status, emailsOff: true }, { status: invitation.status });
+  }
+
+  // D-228, CodeAnt on #681: the reopen above was committed, which released the fallback lock it took, so a Zella Voice
+  // number registered since (or a changed answer) may have made the fallback number invalid. Asked once more, right
+  // before the email: no longer valid, or unreadable, the claim is given back (only while the lease is still this
+  // request's) and nothing is emailed.
+  let fallbackNow: string | null;
+  try { fallbackNow = await savedFallbackNumber(admin, business); }
+  catch (e) {
+    console.error("Fallback number check failed", e);
+    await moveOwnerInvitation(admin, invitation.id, { status: invitation.status, updated_at: inv.updated_at ?? null }, lease);
+    throw new InputError(FALLBACK_CHECK_FAILED_RESEND, 503);
+  }
+  if (!fallbackNow) {
+    await moveOwnerInvitation(admin, invitation.id, { status: invitation.status, updated_at: inv.updated_at ?? null }, lease);
+    throw new InputError(FALLBACK_AT_SEND_RESEND, 409);
   }
 
   const now = new Date().toISOString();

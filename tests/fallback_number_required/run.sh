@@ -10,96 +10,23 @@
 # only); a business in setup and a non-default receptionist are not checked; the DEPLOY_ORDER verify query lists live
 # businesses with no valid number; rollback, twice, applies again; drift refused both ways; settings moved onto a live
 # default receptionist while another session registers their number as a Zella Voice number wait and are refused.
-# Cleanup drops a database only by the OID this run recorded, in one step (tests/fallback_number_required/zdrop.sh,
-# checked by cleanup_test.sh): a database dropped and made again under the name meanwhile is never dropped, and fails the
-# run; a drop that fails fails the run; and nothing is dropped, and the run fails, once the session holding the run's
-# name claims has ended.
+# Test databases: tests/lib/name_claim.sh (#740, on main), the one shared claim: run-unique names, both claimed for the
+# whole run, an existing database refused; at exit only what this run made is dropped, each by its recorded OID in one
+# step (rename, check, drop: a database made again under the name is kept and fails the run), a failed drop fails the
+# run, and a lost claim session fails it too (tests/fallback_number_required/cleanup_test.sh checks these through this
+# suite).
 # Isolated server only (tests/lib/aiphone_fixtures.sh); never production (QA-1). Made up data only.
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"; ZSFX=${ZSFX:-$$_$RANDOM}; DB=${DB:-zr12_fallback_$ZSFX}
 [[ "$ZSFX" =~ ^[a-z0-9_]+$ ]] || { echo "REFUSED: ZSFX $ZSFX (lower case letters, digits and _ only)"; exit 1; }
-# Test databases (as tests/resend_lock_order/run.sh, #740): run-unique names by default, the database and the template
-# build_live keeps (never the shared zlive); a database that already exists is refused, never rebuilt; on exit this run
-# drops only what it made, each checked by its OID: the database, and the template only when this run made it (a
-# template passed in ZPG_TEMPLATE that already existed is used, never dropped).
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}
 export ZPG_TEMPLATE=${ZPG_TEMPLATE:-zr12_fallback_tpl_$ZSFX}
-PQ=(psql -X -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1 -d postgres)
-# $1 a database name: prints its OID, or nothing when there is no such database; fails when the lookup itself failed
-# (CodeAnt on #740: an empty answer from a failed query read as "doesn't exist")
-dboid() { "${PQ[@]}" -c "select oid from pg_database where datname = '$1'"; }
-lookup() {   # $1 a name, $2 the variable to set: its OID or ''; a failed lookup refuses the run, nothing dropped or made
-  local o; o=$(dboid "$1") || { echo "REFUSED: could not check whether database $1 exists ($ZPG_HOST port $ZPG_PORT); nothing was dropped or made"; exit 1; }
-  printf -v "$2" '%s' "$o"; }
-for n in "$DB" "$ZPG_TEMPLATE"; do
-  [[ "$n" =~ ^[a-z0-9_]+$ ]] || { echo "REFUSED: database name $n (lower case letters, digits and _ only)"; exit 1; }
-done
-[ "$DB" != "$ZPG_TEMPLATE" ] || { echo "REFUSED: the database and the template must differ"; exit 1; }
-# The names are claimed before they are checked, and held for the whole run: a session advisory lock per name, in one
-# psql session kept open beside this run. A second run with the same name refuses at once, so two runs can never both
-# pass the "doesn't exist" check below and then rebuild, and so drop, each other's database. The session, and with it
-# the locks, ends when this run does. Only an explicit "f" from the server means another run holds a name; no answer
-# (the session could not be opened, or stopped) is reported as that, with psql's own message.
-ZLKERR=$(mktemp)
-coproc ZLK { exec "${PQ[@]}" 2> "$ZLKERR"; }
-ZLK_PID=$ZLK_PID
-trap 'kill "$ZLK_PID" 2> /dev/null; rm -f "$ZLKERR"' EXIT   # until the full cleanup below
-ZLK_BACKEND=""
-{ echo "select pg_backend_pid();" >&"${ZLK[1]}"; } 2> /dev/null; read -r -t 10 ZLK_BACKEND <&"${ZLK[0]}" 2> /dev/null
-[[ "$ZLK_BACKEND" =~ ^[0-9]+$ ]] || { echo "REFUSED: could not open the lock session to the test server ($ZPG_HOST port $ZPG_PORT): $(head -3 "$ZLKERR")"; exit 1; }
-zlock() {   # $1 a database name: 0 when this run now holds it; 1 when another run does; 2 when the server did not answer
-  local got=""
-  { echo "select pg_try_advisory_lock(hashtextextended('zella_test_db:' || '$1', 0));" >&"${ZLK[1]}"; } 2> /dev/null
-  read -r -t 10 got <&"${ZLK[0]}" 2> /dev/null
-  case "$got" in t) return 0;; f) return 1;; esac
-  echo "REFUSED: could not open the lock session to the test server ($ZPG_HOST port $ZPG_PORT)$(kill -0 "$ZLK_PID" 2> /dev/null || echo '; it has stopped'): $(head -3 "$ZLKERR")"
-  return 2; }
-claimed() { case $1 in 0) return 0;; 1) echo "REFUSED: another run is using the name $2 (set $3 to a new name)";; esac; exit 1; }
-zlock "$DB"; claimed $? "$DB" DB
-lookup "$DB" have; [ -z "$have" ] || { echo "REFUSED: database $DB already exists; this run uses only a database it makes (set DB to a new name)"; exit 1; }
-# the template name is claimed whether or not it exists (as #257 and #278): a template another run has just made exists,
-# and that run drops it at its end, so seeing it is no reason to skip the claim. Only after the claim is "made by this
-# run" decided, by whether it exists now
-zlock "$ZPG_TEMPLATE"; claimed $? "$ZPG_TEMPLATE" ZPG_TEMPLATE
-TPL_NEW=0; lookup "$ZPG_TEMPLATE" have; [ -z "$have" ] && TPL_NEW=1
-# the names this run holds, the template always: build_live (called by the fixtures) refuses a name another run has
-# claimed, never these
-export ZELLA_NAME_CLAIMED="$DB $ZPG_TEMPLATE"
-OWN_OID=""; TPL_OID=""
-# zdrop: the OID check and the drop are one step (rename, check, drop); a database left behind, or one under the name
-# that isn't this run's, returns 1 and fails the run (CodeAnt on #681). Shared with cleanup_test.sh.
-. "$REPO/tests/fallback_number_required/zdrop.sh"
-# the claim session is still running and still holds both names (CodeAnt on #681): checked before anything is dropped,
-# so a run whose claim has ended (another run may now own the names) drops nothing. Its backend is recorded when it
-# opens; the look is a separate session, so a session that has stopped answering is seen too
-zalive() {
-  kill -0 "$ZLK_PID" 2> /dev/null || return 1
-  [ "$("${PQ[@]}" -c "/* zalive */ select count(*) from (values ('$DB'), ('$ZPG_TEMPLATE')) v(n)
-      cross join lateral (select hashtextextended('zella_test_db:' || v.n, 0) k) x
-      join pg_locks l on l.locktype = 'advisory' and l.granted and l.pid = $ZLK_BACKEND and l.objsubid = 1
-       and l.classid = ((x.k >> 32) & 4294967295)::oid and l.objid = (x.k & 4294967295)::oid" 2> /dev/null)" = 2 ]
-}
-ZDEAD_SAID=0
-dropall() { local r=0
-  if ! zalive; then
-    [ "$ZDEAD_SAID" = 1 ] || echo "FAIL cleanup: the session holding this run's name claims has ended, so nothing is dropped; kept, drop by hand if this run made them: $DB (OID ${OWN_OID:-not recorded})$([ "$TPL_NEW" = 1 ] && echo ", $ZPG_TEMPLATE (OID ${TPL_OID:-not recorded})")"
-    ZDEAD_SAID=1; return 1
-  fi
-  # a build that failed after making the database or the template exited before the fixtures' hook: the names are
-  # this run's (claimed, and absent when it started), so what is under them now is recorded (CodeAnt on #283)
-  [ -n "$OWN_OID" ] || [ "${BUILT:-0}" = 1 ] || zella_after_build
-  zdrop "$DB" "$OWN_OID" || r=1; OWN_OID=""
-  if [ "$TPL_NEW" = 1 ]; then zdrop "$ZPG_TEMPLATE" "$TPL_OID" || r=1; TPL_OID=""; fi; BUILT=1; return $r; }
-# on any exit: what is left is dropped, and a database of this run's left behind turns the exit status into a failure
-cleanup() { local rc=$?; dropall || rc=1; kill "$ZLK_PID" 2> /dev/null; rm -f "$ZLKERR"; exit $rc; }
-trap cleanup EXIT
-# called by the fixtures right after build_live made the database (and the template, when this run made it)
-# (a failed lookup records nothing, so nothing is dropped; the checks after the fixtures then fail the run)
-zella_after_build() { OWN_OID=$(dboid "$DB") || OWN_OID=""
-  if [ "$TPL_NEW" = 1 ]; then TPL_OID=$(dboid "$ZPG_TEMPLATE") || TPL_OID=""; fi; BUILT=1; return 0; }
+. "$REPO/tests/lib/name_claim.sh"
+zclaim_init "$DB" "$ZPG_TEMPLATE"
+zella_after_build() { zclaim_record; }   # called by the fixtures right after build_live made the database
+zclaim_check   # the claim session still holds the names, right before the fixtures build
 . "$REPO/tests/lib/aiphone_fixtures.sh"
-[ -n "$OWN_OID" ] || { echo "FAIL the database's OID was not recorded; $DB is kept"; exit 1; }
-# a template this run made but couldn't record would be left behind by a passing run (CodeAnt nitpick on #740)
-[ "$TPL_NEW" = 0 ] || [ -n "$TPL_OID" ] || { echo "FAIL the template's OID was not recorded; $ZPG_TEMPLATE is kept (drop it by hand)"; exit 1; }
+[ -n "$ZCLAIM_DB_OID" ] || { echo "FAIL the database's OID was not recorded; $DB is kept"; exit 1; }
+[ "$ZCLAIM_TPL_NEW" = 0 ] || [ -n "$ZCLAIM_TPL_OID" ] || { echo "FAIL the template's OID was not recorded; $ZPG_TEMPLATE is kept (drop it by hand)"; exit 1; }
 # a session of another run is never seen: run-unique application names, every look limited to this run's database, and
 # the activity snapshot cleared before each look (each psql call is its own session too)
 appwait() {   # $1 application name, $2 wait event: up to 10 seconds
@@ -314,5 +241,4 @@ q "do \$\$ begin execute replace(pg_get_functiondef('public.zella_fallback_numbe
 [[ "$("${P[@]}" -f "$F" 2>&1)" == *VERSION_MISMATCH* ]] && ok "apply refuses a changed function" || bad "drift apply"
 [[ "$("${P[@]}" -f "$RB" 2>&1)" == *ROLLBACK_DRIFT* ]] && [ "$(fns)" = 2 ] && ok "rollback refuses a changed function, changing nothing" || bad "drift rb"
 # the run's own databases are dropped before the summary, so a drop that fails is counted
-dropall || bad "cleanup: a database this run made could not be dropped"
-finish
+finish   # the library drops what this run made at exit, and a failed drop fails the run

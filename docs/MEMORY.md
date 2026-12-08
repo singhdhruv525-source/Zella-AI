@@ -961,10 +961,14 @@ most often needed:
   business is created and the database enforces it (`sql/zella_fallback_number_required.sql`, built, not applied): no
   owner invitation sent and no going live without a valid one (D-228, owner, 6 Dec 2026, option A: the wizard's draft
   owner invitation during setup is allowed; Resend checks the number before anything is emailed); a live business's number can be replaced, never cleared;
-  checked on write only, with a read only verify query in DEPLOY_ORDER listing live businesses missing one. Sending an
-  owner invitation also takes its fallback number's lock and reads it again, so it never goes out on a number another
-  session is registering as a Zella Voice number, and an owner invitation moved to another business is checked there
-  (8 Dec 2026, CodeAnt). Settings moved onto a live business's default receptionist take the number's lock too (after
+  checked on write only, with a read only verify query in DEPLOY_ORDER listing live businesses missing one. Marking an
+  owner invitation sent (or reopening it for Resend) also takes its fallback number's lock and reads it again, so that
+  write never passes on a number another session is registering as a Zella Voice number, and an owner invitation moved
+  to another business is checked there (8 Dec 2026, CodeAnt). That write commits before the email, which releases the
+  lock, so Finish setup and Resend ask the database's rule (`zella_fallback_number`) once more right before handing the
+  email to Auth, and give the claim back without emailing when it is no longer valid or can't be read (8 Dec 2026,
+  CodeAnt on #681). A change in the moment between that check and the email can't be caught; the business still can't
+  go live without a valid number. Settings moved onto a live business's default receptionist take the number's lock too (after
   the business's, then read the number again), so a registration of that number in progress is waited for and the move
   is refused; the guard's md5 is now `30c37cf6a7a102b69ddc39d4006abe54`. The admin message for `FALLBACK_NUMBER_REQUIRED`
   no longer says "Nothing was saved.": the routing dialog adds its own line about whether the change was saved, and the

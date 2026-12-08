@@ -16,8 +16,8 @@ const BIZ = "3e000000-0000-0000-0000-00000000b000";
 
 // A fake service client. Every query chain records its table and filters; answers come from `rows`. The switch is OFF:
 // the gate answers { live: false } to anyone who asks it.
-function fakeAdmin(rows: { business?: unknown; invitation?: unknown; gates?: boolean[]; updates?: boolean; fallback?: string; dbFallback?: string | null | "missing" } = {}) {
-  let asked = 0;
+function fakeAdmin(rows: { business?: unknown; invitation?: unknown; gates?: boolean[]; updates?: boolean; fallback?: string; dbFallback?: string | null | "missing"; dbFallbackSeq?: (string | null)[] } = {}) {
+  let asked = 0; let fbAsked = 0;
   const log: string[] = [];
   const query = (table: string) => {
     const filters: Record<string, unknown> = {};
@@ -52,6 +52,8 @@ function fakeAdmin(rows: { business?: unknown; invitation?: unknown; gates?: boo
       if (name === "zella_platform_is_approver") return Promise.resolve({ data: args.p_user === OWNER, error: null });
       // the database's own rule for the fallback number (sql/zella_fallback_number_required.sql); "missing": not applied
       if (name === "zella_fallback_number") {
+        fbAsked++;
+        if (rows.dbFallbackSeq) return Promise.resolve({ data: rows.dbFallbackSeq[Math.min(fbAsked, rows.dbFallbackSeq.length) - 1], error: null });
         if (rows.dbFallback === "missing") return Promise.resolve({ data: null, error: { code: "PGRST202", message: "Could not find the function public.zella_fallback_number" } });
         return Promise.resolve({ data: rows.dbFallback === undefined ? (rows.fallback ?? null) : rows.dbFallback, error: null });
       }
@@ -182,4 +184,44 @@ Deno.test("D-228: before the fallback file is applied, Resend checks the saved r
   try { await invitationResend(admin, { businessId: BIZ }, OWNER); } catch (e) { err = e; }
   assertEquals((err as { status?: number })?.status, 409);
   assertEquals(log.filter((l) => l.startsWith("email:")), []);
+});
+
+// CodeAnt on #681 (903d3e47): the reopen is committed before the email, which releases the fallback lock; a Zella Voice
+// number registered meanwhile (or a changed setup answer) can make the number invalid. The number is asked again right
+// before the email is handed to Auth: no longer valid, the claim is given back as it was and nothing is emailed.
+const FALLBACK_AT_SEND_RESEND = "The fallback number stopped being valid while the invitation was being sent (for example it is now a Zella Voice number), so nothing was emailed. Save a valid fallback number, then send it again.";
+Deno.test("D-228: Resend: the fallback number turned invalid after the claim: claim given back, nothing emailed", async () => {
+  const { admin, log } = fakeAdmin({
+    business: { id: BIZ, name: "Glow", cancelled_at: null, setup_data: {} }, updates: true,
+    invitation: { id: "inv-1", email: "owner@example.com", owner_name: "Pat", status: "failed", invited_at: null, updated_at: "2026-12-01T10:00:00.000Z" },
+    gates: [true, true], fallback: "+15550103000", dbFallbackSeq: ["+15550103000", null],
+  });
+  Deno.env.set("ZELLA_APP_URL", "https://app.example.com");
+  let err: unknown = null;
+  try { await invitationResend(admin, { businessId: BIZ }, OWNER); } catch (e) { err = e; }
+  assert(err instanceof Error, "refused");
+  assertEquals([(err as Error).message, (err as { status?: number }).status], [FALLBACK_AT_SEND_RESEND, 409]);
+  assertEquals(log.filter((l) => l.startsWith("email:")), []);
+  assertEquals(log.filter((l) => l === "rpc:zella_fallback_number").length, 2);
+  // asked again after the claim and the last switch check, right before the email
+  assert(log.lastIndexOf("rpc:zella_fallback_number") > log.lastIndexOf("rpc:zella_invite_email_gate"), log.join(", "));
+  const updates = log.filter((l) => l.startsWith("update:business_invitations"));
+  assertEquals(updates.at(-1), 'update:business_invitations:{"status":"failed","updated_at":"2026-12-01T10:00:00.000Z"}');
+});
+Deno.test("D-228: Resend: the fallback number can't be read right before the email: claim given back, nothing emailed", async () => {
+  const { admin, log } = fakeAdmin({
+    business: { id: BIZ, name: "Glow", cancelled_at: null, setup_data: {} }, updates: true,
+    invitation: { id: "inv-1", email: "owner@example.com", owner_name: "Pat", status: "failed", invited_at: null, updated_at: "2026-12-01T10:00:00.000Z" },
+    gates: [true, true], fallback: "+15550103000",
+  });
+  const rpc = admin.rpc.bind(admin); let n = 0;
+  (admin as unknown as { rpc: unknown }).rpc = (name: string, args: Record<string, unknown>) =>
+    name === "zella_fallback_number" && ++n === 2 ? Promise.resolve({ data: null, error: { code: "08006", message: "connection lost" } }) : rpc(name, args);
+  Deno.env.set("ZELLA_APP_URL", "https://app.example.com");
+  let err: unknown = null;
+  try { await invitationResend(admin, { businessId: BIZ }, OWNER); } catch (e) { err = e; }
+  assertEquals((err as { status?: number })?.status, 503);
+  assertEquals(log.filter((l) => l.startsWith("email:")), []);
+  const updates = log.filter((l) => l.startsWith("update:business_invitations"));
+  assertEquals(updates.at(-1), 'update:business_invitations:{"status":"failed","updated_at":"2026-12-01T10:00:00.000Z"}');
 });
