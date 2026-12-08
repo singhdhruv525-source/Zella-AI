@@ -28,37 +28,30 @@
 #     #728's guard) stops the file (PRECONDITION), nothing changed; with such rows present ({"backfill_mark": 1},
 #     {"backfill_mark": {}}, a backfill tag naming no ledger merge) the rollback still runs, removes exactly this file's
 #     rows and marks, and leaves those rows exactly as they were.
-#   ZTEST_DB (default zmob_<pid>) and ZPG_TEMPLATE (default zlive) choose the names; only databases this run made are
-#   dropped (by OID); a name that already exists is refused up front.
+#   ZTEST_DB and ZPG_TEMPLATE (run-unique by default) choose the names; both are claimed for the whole run and only
+#   databases this run made are dropped, by OID (tests/lib/name_claim.sh); a database name that already exists is
+#   refused up front.
 set -u
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"; HERE="$REPO/tests/merge_opt_out_backfill"
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}
-DB=${ZTEST_DB:-zmob_$$}
+RID=$(printf '%s' "$$:$RANDOM:$(date +%s%N)" | md5sum | cut -c1-8)   # run-unique default names
+DB=${ZTEST_DB:-zmob_$RID}; export ZPG_TEMPLATE=${ZPG_TEMPLATE:-zmob_tpl_$RID}
 [[ "$DB" =~ ^z[a-z0-9_]{1,40}$ ]] || { echo "REFUSED: ZTEST_DB is not a test database name: '$DB' (z..., lower case, at most 41 characters)" >&2; exit 1; }
 . "$REPO/tests/lib/isolated_guard.sh"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB" || exit 1
 P=(psql -X -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1)
 F="$REPO/sql/zella_merge_opt_out_backfill.sql"; RB="$REPO/sql/rollback/zella_merge_opt_out_backfill_rollback.sql"
 CNT="$REPO/sql/checks/merge_opt_out_backfill_count.sql"
 passes=0; fails=0; ok() { echo "PASS $*"; passes=$((passes + 1)); }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }
-# this run's own database only (the MADE/dropmade pattern of tests/security/run.sh): taken with create database (which
-# fails when it exists) before it is built, recorded by OID, dropped only while it is that very database
-declare -A MADE=()
-dboid() { "${P[@]}" -d postgres -c "select oid from pg_database where datname = '$1'"; }
-dropmade() { local o rec=${MADE[$1]:-}; [[ "$rec" =~ ^[0-9]+$ ]] || { unset "MADE[$1]"; return 0; }
-  o=$(dboid "$1") || { echo "FAIL cleanup: $1 could not be checked; drop it by this exact name if it is this run's"; return 1; }
-  [ "$o" = "$rec" ] || { unset "MADE[$1]"; return 0; }
-  "${P[@]}" -d postgres -c "drop database if exists \"$1\" with (force)" > /dev/null 2>&1 && [ -z "$(dboid "$1")" ] \
-    || { echo "FAIL cleanup: $1 could not be dropped; drop it by this exact name"; return 1; }
-  unset "MADE[$1]"; }
-trap 'rc=$?; for d in "${!MADE[@]}"; do dropmade "$d" || rc=1; done; rm -f "${FPFAIL:-}"; exit $rc' EXIT
-[ -z "$(dboid "$DB")" ] && "${P[@]}" -d postgres -c "create database \"$DB\"" > /dev/null 2>&1 \
-  || { echo "REFUSED: $DB already exists (or could not be made); this suite uses only databases it creates: set ZTEST_DB to a new name" >&2; exit 1; }
-MADE[$DB]=$(dboid "$DB")
-FPFAIL=$(mktemp)
+# this run's own databases (tests/lib/name_claim.sh, #740, replacing this suite's create-then-drop-by-name harness): the
+# database and the template are claimed for the whole run; only what this run made is dropped, by OID; the library owns
+# the EXIT trap and this script sets ZCLAIM_STATUS
+. "$REPO/tests/lib/name_claim.sh"
+zclaim_init "$DB" "$ZPG_TEMPLATE"
+FPFAIL=$(mktemp); zclaim_on_exit() { rm -f "${FPFAIL:-}"; }
 finish() { [ -s "$FPFAIL" ] && bad "the structure fingerprint could not be read ($(sort -u "$FPFAIL" | head -3 | tr '\n' ' ')); every check comparing fingerprints is void"
-  rm -f "$FPFAIL"; echo "$passes passed, $fails failed"; [ "$fails" = 0 ]; exit; }
-"$REPO/tests/lib/build_live.sh" "$DB" > /dev/null; rc=$?; o=$(dboid "$DB")
-if [ $rc = 0 ] && [[ "$o" =~ ^[0-9]+$ ]]; then MADE[$DB]=$o; else unset "MADE[$DB]"; echo "FAIL build (left as it is: drop $DB by this exact name if it is this run's)"; finish; fi
+  [ -s "$ZCLAIM_FAILS" ] && bad "$(wc -l < "$ZCLAIM_FAILS") failure(s) outside the checks: $(head -3 "$ZCLAIM_FAILS" | tr '\n' ' ')"
+  rm -f "$FPFAIL"; echo "$passes passed, $fails failed"; [ "$fails" = 0 ]; ZCLAIM_STATUS=$?; exit "$ZCLAIM_STATUS"; }
+zclaim_build > /dev/null || { bad "build (what it made is dropped by its recorded OID)"; finish; }
 err() { "${P[@]}" -d "$DB" "${@:2}" -f "$1" 2>&1 | sed -nE 's/^.*ERROR: +([A-Z_]+):.*/\1/p; t; s/^.*ERROR: +canceling statement due to lock timeout.*/LOCK_TIMEOUT/p; t; s/^.*ERROR: .*/ERROR/p' | head -1; }
 q() { "${P[@]}" -d "$DB" -c "set client_min_messages = warning" -c "$1" 2>&1 | tail -1; }
 t() { local got; got=$(q "$2"); [ "$got" = "$3" ] && ok "$1" || bad "$1: got [$got] want [$3]"; }

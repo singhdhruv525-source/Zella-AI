@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Two runs given the same ZTEST_DB (tests/merge_keeps_opt_out/run.sh and tests/consent_tie_opt_out/run.sh; CodeAnt on
 # #728, thread 4835255493, and the CodeAnt-prep review): each suite claims its database, its template and every name it
-# derives from ZTEST_DB with a session advisory lock for the whole run (the inline name claim, #740's
+# derives from ZTEST_DB with a session advisory lock for the whole run (#740's shared
 # tests/lib/name_claim.sh), before it builds anything. While another session holds the claim on ZTEST_DB, on one of
 # the derived names or on the template, the suite is refused at once and makes nothing; a derived name or ZTEST_DB that
 # already exists is refused too and left as it is (the same OID). It used to take each name with create database,
