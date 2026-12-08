@@ -7,6 +7,10 @@
 -- (nothing is changed then). Open sms_range_paused alerts are resolved with a note that the guard was rolled back (the
 -- holds stay as they are; no lift is recorded). Run sql/rollback/zella_texting_inbound_rollback.sql first if it was
 -- applied after. Safe to run twice.
+-- BEFORE running it: re-import the previous n8n Follow-up Texts and SMS Sender workflows (the ones that don't put
+-- claim_token in p_meta; NN-10, PRV-7). The log this puts back is the sender's archived version, exactly (md5 checked),
+-- and it stores p_meta whole, so a worker still sending claim_token would have the token stored in
+-- sms_messages.metadata. It can't strip the token itself: it would then not be the archived version (DB-4).
 begin;
 -- one schema change at a time (docs/admin/DEPLOY_ORDER.md, "One schema change at a time"), as the texting sender does:
 -- read committed, then the project's schema change lock, before the version check; every lock after it waits at most

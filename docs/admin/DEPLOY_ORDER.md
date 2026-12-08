@@ -99,7 +99,8 @@ contact still stop a contact on their own, and the window still moves work, neve
 Rollback, newest first, each refusing (`ROLLBACK_DRIFT`) and changing nothing while a later file is still applied:
 
 1. The texting files above the sender, newest first (`sql/rollback/zella_texting_inbound_rollback.sql`, then
-   `sql/rollback/zella_texting_range_guard_rollback.sql`).
+   `sql/rollback/zella_texting_range_guard_rollback.sql`, after re-importing the previous Follow-up Texts and SMS Sender
+   workflows: see "Work envelope at the dispatch boundary").
 2. `sql/rollback/zella_texting_sender_rollback.sql` puts contact window's `zella_prepare_sms` and production's
    `zella_log_outbound_sms` back exactly (from `zella_function_archive`, md5 checked before and after the restore,
    refuses on drift).
@@ -271,6 +272,11 @@ The n8n follow-up texts and SMS sender workflows put the claim token in the log 
 line each). Import both after the range guard file is applied (credentials, webhook ids and published state kept,
 `AUT-7`); a worker without the token still never sends a held or blocked text, but its enveloped item is then left
 claimed until its claim expires instead of being held or skipped.
+**Rolling back: re-import the previous Follow-up Texts and SMS Sender workflows (without the claim token) first, then
+run `sql/rollback/zella_texting_range_guard_rollback.sql`** (`NN-10`, `PRV-7`). The rollback puts back the sender's
+`zella_log_outbound_sms` exactly as archived (md5 checked), and that version stores `p_meta` whole: a worker still
+sending `claim_token` would have it written into `sms_messages.metadata`. The restored log can't strip it instead,
+because then it would no longer be the archived version and the rollback would not be exact (`DB-4`).
 
 ## STOP to the shared texting number (owner decision D-178, 5 Dec 2026)
 
