@@ -177,8 +177,8 @@ agent in `docs/DECISIONS.md`, `docs/MEMORY.md` and the sections it affects.
 - Whether export audit records keep file paths; what the security log shows business owners about Zella Voice
   staff; #672's reminder timeout (ARC-4 against D-129); #279's trailer rule.
 
-### 6. About 55 older open pull requests to triage
-61 pull requests are open on 8 Dec 2026, six of them in the table above. Triage the rest one by one: merge with the
+### 6. The older open pull requests to triage
+48 pull requests were open at 8 Dec 2026 15:30 UTC (a snapshot from GitHub; see GitHub for the current count), three of them in the table above. Triage the rest one by one: merge with the
 team process, rebuild on main, or ask the owner to close it. Never close one without the owner.
 
 ## Later on 8 Dec 2026 (recorded by the docs agent on top of #729)
