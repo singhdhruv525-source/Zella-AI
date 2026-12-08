@@ -70,14 +70,13 @@ Each is a database job; most stay off until the owner approves going live (see `
 - [Calls and the AI receptionist](#calls-and-the-ai-receptionist): `ai_call_verification_failures`, `calls`, `call_messages`, `call_insights`, `callbacks`, `callback_attempts`, `ai_agents`, `ai_agent_configs`, `agent_config_versions`, `assistant_deliveries`, `ai_tool_calls`, `ai_answer_reports`, `ai_response_samples`, `ai_eval_cases`, `ai_eval_runs`, `vapi_request_receipts`, `vapi_refusals`, `on_call_settings`, `on_call_shifts`, `on_call_reminders_sent`, `store_lookup_guards`
 - [Knowledge](#knowledge): `knowledge_items`, `knowledge_versions`, `knowledge_gaps`
 - [Scheduling](#scheduling): `appointments`, `appointment_confirmation_codes`, `appointment_reminders`, `appointment_reschedule_links`, `blocked_times`, `resources`, `resource_needs`, `recurring_plans`, `recurring_visits`, `job_dispatch`, `waitlist_entries`, `waitlist_offer_links`, `calendar_connections`, `calendar_sync_queue`, `restaurant_tables`, `table_combinations`, `table_states`, `table_blocks`, `table_events`
-- [Messages and conversations](#messages-and-conversations): `conversations`, `conversation_messages`, `conversation_notes`, `message_templates`, `message_drafts`, `sms_messages`, `email_messages`, `platform_emails`, `email_events`, `email_unsubscribe_tokens`, `followup_tasks`, `automation_channel_reviews`, `meta_connections`, `meta_contacts`, `meta_events`, `meta_outbox`, `meta_templates`, `social_flows`, `live_notices`
+- [Messages and conversations](#messages-and-conversations): `conversations`, `conversation_messages`, `conversation_notes`, `message_templates`, `message_drafts`, `sms_messages`, `zella_sms_stop_line_days`, `email_messages`, `platform_emails`, `email_events`, `email_unsubscribe_tokens`, `followup_tasks`, `automation_channel_reviews`, `meta_connections`, `meta_contacts`, `meta_events`, `meta_outbox`, `meta_templates`, `social_flows`, `live_notices`
 - [Spam and abuse](#spam-and-abuse): `spam_settings`, `spam_incidents`, `spam_incident_events`, `spam_list_entries`
 - [Automations and background work](#automations-and-background-work): `automations`, `automation_runs`, `automation_events`, `automation_dead_letters`, `workflow_executions`, `n8n_dispatch_state`, `scheduled_job_intents`, `integrations`, `integration_secrets`, `provider_health`
 - [Locations (sql/zella_location*.sql; built, not applied: listed once applied)](#locations-(sql/zella_location*.sql;-built-not-applied:-listed-once-applied)): 
 - [Offers, reviews and growth](#offers-reviews-and-growth): `offers`, `offer_rules`, `offer_redemptions`, `offer_events`, `offer_job_runs`, `cross_sell_rules`, `review_sources`, `reviews`
-- [Billing and usage](#billing-and-usage): `plans`, `business_plans`, `billing_pack_catalog`, `billing_periods`, `allowance_buckets`, `pack_purchases`, `usage_charges`, `auto_reload_settings`, `subscriptions`, `payments`, `billing_events`, `billing_stripe_links`, `billing_outbox`, `billing_quarantine`, `billing_invoices`, `ledger_operation_keys`, `billing_checkouts`, `billing_refunds`, `billing_disputes`, `billing_email_intents`, `billing_reconcile_runs`, `billing_plan_changes`, `money_ledger`, `usage_records`, `usage_thresholds`, `usage_threshold_events`, `usage_processing_issues`, `voice_pricing`
+- [Billing and usage](#billing-and-usage): `plans`, `business_plans`, `billing_pack_catalog`, `billing_periods`, `allowance_buckets`, `pack_purchases`, `usage_charges`, `auto_reload_settings`, `subscriptions`, `payments`, `billing_events`, `billing_stripe_links`, `billing_outbox`, `payment_stop_tables`, `billing_quarantine`, `billing_invoices`, `ledger_operation_keys`, `billing_checkouts`, `billing_refunds`, `billing_disputes`, `billing_email_intents`, `billing_reconcile_runs`, `billing_plan_changes`, `money_ledger`, `usage_records`, `usage_thresholds`, `usage_threshold_events`, `usage_processing_issues`, `voice_pricing`
 - [Notifications, reports and support](#notifications-reports-and-support): `notifications`, `notification_preferences`, `staff_notifications`, `admin_alert_prefs`, `platform_alerts`, `platform_alert_rules`, `platform_incidents`, `platform_incident_updates`, `business_report_schedules`, `business_report_runs`, `support_tickets`, `support_ticket_notes`, `business_recording_policies`, `data_retention_policies`, `retention_removed_files`, `retention_purge_runs`, `business_deletion_requests`, `provider_deletions`, `legal_holds`, `number_orders`, `support_ticket_messages`
-- [Not yet described](#not-yet-described): `payment_stop_tables`, `zella_sms_stop_line_days`
 - [Functions](#functions)
 
 ## Tenancy, people and access
@@ -3097,6 +3096,24 @@ Every text prepared, sent, skipped or received, with status.
 - Row security: on; policies: business members can create sms (insert), business members can view sms (select), zella_mfa_required (all).
 - Triggers: `zella_billing_sms_trg`, `zella_sms_stop_line_release`, `zella_spam_sms`, `zz_tenant_links`.
 
+### `zella_sms_stop_line_days`
+
+One row per business, hashed customer number and local day: whether a typed inbox reply that day already carried the exact stop line (confirmed once it was sent), so the line is added at most once a day (D-245, D-249; server only, no phone number kept).
+
+| Column | Type | Required | Default |
+|---|---|---|---|
+| `business_id` | uuid | yes |  |
+| `number_hash` | text | yes |  |
+| `local_day` | date | yes |  |
+| `created_at` | timestamp with time zone | yes | now() |
+| `message_id` | uuid |  |  |
+| `confirmed_at` | timestamp with time zone |  |  |
+
+- Primary key: `business_id, number_hash, local_day`.
+- `business_id` → `public.businesses` (on delete cascade).
+- `business_id, message_id` → `public.sms_messages` (on delete cascade).
+- Row security: on; no policies, so roles subject to row security (signed-in users and anon) get no rows directly. Superusers and `BYPASSRLS` roles (such as the server key) are not limited by it, nor is the table owner unless `FORCE ROW LEVEL SECURITY` is set; a security definer function runs with its function owner's rights.
+
 ### `email_messages`
 
 Every email prepared, sent or skipped, with status.
@@ -4352,6 +4369,19 @@ Commands to Stripe, each with its stored body and Idempotency-Key, sent by the b
 - `business_id` → `public.businesses` (on delete restrict).
 - Row security: on; no policies, so roles subject to row security (signed-in users and anon) get no rows directly. Superusers and `BYPASSRLS` roles (such as the server key) are not limited by it, nor is the table owner unless `FORCE ROW LEVEL SECURITY` is set; a security definer function runs with its function owner's rights.
 
+### `payment_stop_tables`
+
+The list of every table holding a business's rows, each marked guarded (writes refused while the business is stopped for payment) or not, with the reason, for the payment stop write guard (sql/zella_payment_stop_writes.sql, built, not applied); on production it holds one row, zella_sms_stop_line_days, not guarded (server only, no tenant data).
+
+| Column | Type | Required | Default |
+|---|---|---|---|
+| `table_name` | text | yes |  |
+| `guarded` | boolean | yes |  |
+| `why` | text | yes |  |
+
+- Primary key: `table_name`.
+- Row security: on; no policies, so roles subject to row security (signed-in users and anon) get no rows directly. Superusers and `BYPASSRLS` roles (such as the server key) are not limited by it, nor is the table owner unless `FORCE ROW LEVEL SECURITY` is set; a security definer function runs with its function owner's rights.
+
 ### `billing_quarantine`
 
 Stripe events that failed the binding check or stayed unresolved: nothing granted until a person decides. Server only.
@@ -5198,41 +5228,6 @@ The conversation on a support ticket that the business sees: Zella Voice replies
 - Primary key: `id`.
 - `ticket_id` → `public.support_tickets` (on delete cascade).
 - Row security: on; policies: business members read their ticket messages (select), zella_mfa_required (all).
-
-## Not yet described
-
-Add a purpose for each in `docs/generators/backend_schema.py`.
-
-### `payment_stop_tables`
-
-No description yet.
-
-| Column | Type | Required | Default |
-|---|---|---|---|
-| `table_name` | text | yes |  |
-| `guarded` | boolean | yes |  |
-| `why` | text | yes |  |
-
-- Primary key: `table_name`.
-- Row security: on; no policies, so roles subject to row security (signed-in users and anon) get no rows directly. Superusers and `BYPASSRLS` roles (such as the server key) are not limited by it, nor is the table owner unless `FORCE ROW LEVEL SECURITY` is set; a security definer function runs with its function owner's rights.
-
-### `zella_sms_stop_line_days`
-
-No description yet.
-
-| Column | Type | Required | Default |
-|---|---|---|---|
-| `business_id` | uuid | yes |  |
-| `number_hash` | text | yes |  |
-| `local_day` | date | yes |  |
-| `created_at` | timestamp with time zone | yes | now() |
-| `message_id` | uuid |  |  |
-| `confirmed_at` | timestamp with time zone |  |  |
-
-- Primary key: `business_id, number_hash, local_day`.
-- `business_id` → `public.businesses` (on delete cascade).
-- `business_id, message_id` → `public.sms_messages` (on delete cascade).
-- Row security: on; no policies, so roles subject to row security (signed-in users and anon) get no rows directly. Superusers and `BYPASSRLS` roles (such as the server key) are not limited by it, nor is the table owner unless `FORCE ROW LEVEL SECURITY` is set; a security definer function runs with its function owner's rights.
 
 ## Functions
 

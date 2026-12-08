@@ -1665,8 +1665,8 @@ it (it was absent), with one row, `zella_sms_stop_line_days`, not guarded, and g
 **For the owner before texting goes live (`CST-1`, `BIL-9`):** a read-only count at 18:58:09 UTC found 31 active text
 templates, 10 of them (all transactional) without the exact stop line, so the send adds it; 2 of those 10 go from one
 segment to two. Nothing was rewritten.
-**Refuse until rebuilt (D-258):** `sql/zella_live_switches.sql` and `sql/zella_contact_window.sql` refuse with
-`VERSION_MISMATCH` on top of #727 until their rebuild pull requests land. `sql/zella_texting_sender.sql`'s rebuild
+**Refuse until rebuilt (D-258):** `sql/zella_contact_window.sql` refuses with `VERSION_MISMATCH` on top of #727 until
+its rebuild (#731) lands; `sql/zella_live_switches.sql`'s rebuild (#730) is merged and applies on top of #727. `sql/zella_texting_sender.sql`'s rebuild
 (#732) is merged, not applied.
 
 0. Owner step before applying (owner decision D-249, 7 Dec 2026): the inbox's once-a-day record keeps a keyed hash of

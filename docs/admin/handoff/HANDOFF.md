@@ -33,10 +33,12 @@ This file is for whoever takes over the open pull requests from here. Read `CLAU
 
 | PR | Head | Where it stands | Merge order |
 |---|---|---|---|
-| #731 contact window rebuild (D-258) | aa9d1130 | Both specialists passed. CodeAnt asked 04:02 UTC; read its answer. | Next. Before #728 and #729. |
-| #728 merge keeps opt-out (NN-8) | 2e39886d | Both specialists passed. CodeAnt asked 04:42 UTC. | After #731. It can only be **deployed** after #730 and #731 (its tie file refuses on production's version). |
-| #288 test safety | 97e6d65e | Main merged in. It deletes three `dropmade_test.sh` files whose function no longer exists; the specialists must judge that against `QA-2`. Needs both specialists, then CodeAnt. | Any time. |
-| #729 deploy record and docs (this branch) | latest on `claude/deploy-record-725` | Main merged; MEMORY.md and this handoff added. Needs both specialists, then CodeAnt. | After #731. |
+| #731 contact window rebuild (D-258) | 93803824 | Every review thread fixed or answered and resolved; both specialists passed. Waiting on CodeAnt's full review of this head. | Next. Before #728 and #729. |
+| #728 merge keeps opt-out (NN-8) | 2eaa6a24 | New head: CodeAnt's four threads fixed or answered, and the one-time backfill for merges made before it (D-261) added. Needs both specialists, then CodeAnt. | After #731; main is merged in once #731 merges. Deployed only after #730 and #731 (its tie file refuses on production's version); the backfill on its own card. |
+| #738 payment stop writes test order (the known bug on main) | 64a70219 | New head: the tenant review's two points and CodeAnt's thread fixed; suite 25 passed, 0 failed, twice. Needs both specialists, then CodeAnt. | Any time. |
+| #288 test safety | 97e6d65e | Being fixed: its three deleted `dropmade_test.sh` files still check four `_db_test.sh` files that define `dropmade` (`tests/live_switches/after_stop_line_db_test.sh`, `tests/payment_stop_writes/after_stop_line_db_test.sh`, `tests/texting_sender/range_guard_after_stop_line_db_test.sh`, `tests/texting_sender/run_db_test.sh`); they move to the shared helper instead (`QA-2`). Then both specialists, then CodeAnt. | Before #739. |
+| #739 card details wording (D-260) | b33429a7 | Being fixed. Then both specialists, then CodeAnt. | After #288. |
+| #729 deploy record and docs (this branch) | latest on `claude/deploy-record-725` | The backend and tenant reviews' points fixed. Needs both specialists, then CodeAnt. | After #731; main is merged in once #731 merges. |
 
 Merged and **not applied** on production: #726, #284, #732, #737, #733, #734, #730, #736, #735. #733 and #734
 can't be deployed until the AI evaluation set exists (`AI-15`, `AI-16`).
@@ -45,50 +47,81 @@ Applied on production on 7 Dec (owner approved each card): #678 (`zella_message_
 exact-text fix), #725 (`zella_callback_customer`; backfill skipped, D-257), the vault secret
 `zella_contact_hash_key` (727-0a, by the owner), `zella_contact_key` (727-0b), `zella_sms_stop_line` (727-1).
 
-## Waiting on the owner
+## Owner decisions on 8 Dec 2026 (nothing is waiting on the owner now)
 
-1. **Card-details wording** (`sql/zella_no_card_details.sql`, D-227). The current text makes the receptionist
-   say a fixed English sentence, which conflicts with speaking the caller's language. Proposed rule text:
-   "If a caller starts to give card or bank details, stop them politely straight away. In the language you are
-   speaking with them, tell them not to share card or bank details with you, and that the business will send
-   them a secure payment link or a member of staff will follow up." Once approved, it goes in its own PR.
-2. **Merged customers on the profile screen.** `web/src/BusinessProfile.jsx` saves all four contact flags on
-   every save, so saving a merged-away customer re-asserts its opt-outs on the kept customer, and unticking one
-   is refused. The recommendation is to make a merged customer read only with a link to the kept one, with a
-   mock-up first (D-227).
+1. **Card-details wording: D-260.** The receptionist tells the caller in the language of the call, not in a fixed
+   English sentence (the approved rule text is in D-260). In #739.
+2. **Merged customers on the profile screen: D-259.** A merged-away customer is read only, with a note and an Open
+   link to the kept customer. The owner approved the view-only design with its mock-up; building it waits until the
+   open pull requests are closed (screen work, below).
+3. **Merges made before #728: D-261.** The owner approved the one-time backfill that carries their opt-outs
+   (`sql/zella_merge_opt_out_backfill.sql`, in #728); applied only on its own deploy card, after the read-only sizing
+   check (`sql/checks/merge_opt_out_backfill_count.sql`) and a backup.
 
 ## Known bug on main
 
-`tests/payment_stop_writes/after_stop_line.sh` fails 2 checks on main since #730 merged. One check expects
-#727's rollback right after this file's rollback, but live switches now sits on top. It needs a small fix PR.
+`tests/payment_stop_writes/after_stop_line.sh` fails 2 checks on main since #730 merged (#727's rollback was expected
+right after this file's, but live switches now sits on top). Fixed in #738.
 
 ## Follow-ups
 
 See `FOLLOWUPS.md` in this folder: the log of everything found and deferred during the reviews.
 
-## Backlog (the earlier task list, still open)
+## Build list (owner, 8 Dec 2026)
 
-Not started or not finished. Each needs its own pull request, run with the team process above.
+First close the open pull requests (the table above). Then, in these groups. `FOLLOWUPS.md` is the detailed log
+(what was found, where, and why); this list only groups it, so read the entry there before starting an item. Each item
+is its own pull request, through the team process above. Standing rule: every owner decision is recorded by the docs
+agent in `docs/DECISIONS.md`, `docs/MEMORY.md` and the sections it affects.
 
-| Item | Notes |
-|---|---|
-| Close all open pull requests | The table above. |
-| Deploy checklist notes | Keep `docs/admin/DEPLOY_ORDER.md` current with every merge. |
-| #705 leftover: harden the 4-argument function | In progress before 7 Dec; read #705's thread first. |
-| Plan and add-on picking (new PR after #169 and #177) | Owner decisions D-2xx in `docs/DECISIONS.md`. |
-| Rebuild #169's features on the new screens | Its own pull request. |
-| Add-ons step | Review, backend plan, design (UXKIN), then the owner's OK, build, design recheck, pull request. |
-| Docs consistency (PR #214) | Rulebook, architecture, PRD and schema status all agree. |
-| Prepaid resume checkout | D-217, D-218. |
-| Personal Vapi assistant per business | G-45, D-205. |
-| Inbox reply sender | G-47. |
-| Final check before sending (the dispatch boundary) | REQ-AUT-06. |
-| Security fixes from the sign-in sweep | D-204. |
-| Default function access fix | D-203. |
-| Payment stop on the remaining CRM pages | D-208. |
-| Charge when auto pay is turned back on | D-153, G-28. |
-| Business app Locations page | Owner: "Build that then and link". |
-| Owner decisions deferred on 6 Dec | Ask the owner. |
-| Build the approved paused screens | #683, #702; mock-up approved. |
-| Unfinished work stopped on 6 Dec | Check open branches and `FOLLOWUPS.md`. |
-| Standing rule | Every owner decision is recorded by the docs agent (ARCHITECTURE §23.1f, MEMORY, affected sections). |
+### 1. Deploy blockers (before any production deploy of the pending files)
+- The release rehearsal's refusals: the pending files that refuse at apply (`zella_money_dates`,
+  `zella_email_industry_updates`, `zella_email_safety_lines`, `zella_email_read_only`, `zella_brand_name_full`, the
+  presets and store files) and the security suite's `INDUSTRY_NOT_LAUNCHED` failures.
+- `zella_payment_stop_writes`: a per-table decision for the new tables (blocked during a payment stop or not; D-208).
+- `sql/zella_business_email_send.sql`'s guard expects a `zella_prepare_email` production no longer has.
+- `sql/zella_record_suggestion_tenant.sql` must let an erasure clear a suggestion.
+- The lock sweep: the `zella_schema_change` lock in every pending file the rehearsal flags.
+- Postgres 17: apply the pending files once on an isolated 17 copy (the md5 guards were made on 16).
+- `docs/admin/deploy-order.txt` must list every pending file (#726's, #728's) before the rehearsal can run.
+
+### 2. Held features (owner: close the open pull requests first)
+- Prepaid resume checkout (D-217, D-218), and the payment gap it covers (`payment_stop_live` stays off until then).
+- A personal Vapi assistant and number per business (G-45, D-205; scope question below).
+- The inbox reply sender (G-47) and the final check before sending, the dispatch boundary (REQ-AUT-06).
+- Retire the pre-D-251 language setting (D-253); remember each customer's language (D-251 follow-up).
+- The scheduled purge of form-lead hashes (needs the owner's approval for a new job).
+- Earlier task list: plan and add-on picking, #169's features on the new screens, the add-ons step, docs consistency
+  (#214), security fixes from the sign-in sweep (D-204), the default function access fix (D-203), payment stop on the
+  remaining CRM pages (D-208), charge when auto pay is turned back on (D-153, G-28), the business app Locations page,
+  #705's leftover 4-argument function.
+- Work stopped mid-way on 6 Dec (engineer 8's #703 retry wait, the n8n and docs closers' queues): check their open
+  branches and `FOLLOWUPS.md` first.
+
+### 3. Screen work (mock-up first, D-227)
+- D-259: a merged-away customer read only on the profile (mock-up approved), and plain words for `MERGE_ALREADY_MERGED`.
+- The approved paused screens (#683, #702), and the held screen findings on #682, #683 and #699.
+- The booking line for a reminder held as `unknown` (#677), the held words on #258, #268, #269, #274, #401 and #603,
+  the admin and support wording items, and the screen team's shared-component list (top of `FOLLOWUPS.md`).
+
+### 4. Small fix pull requests
+- Test databases: run-unique default names and the `dropmade` retry fix in every suite still listed in
+  `FOLLOWUPS.md`; the shared `build_live` callers onto the helper; `tests/dispatch_destination` back on the full
+  manifest once the texting chain is rebuilt.
+- Contact window accepting #728's tie version (31f7d800) as already applied (`DB-2`).
+- `appointment_reminders.customer_id` composite foreign key; F-02's composite foreign key
+  `callbacks (business_id, appointment_id)` (G3/G7).
+- "Nobody available" making two callbacks; reminders stuck in `sending`; the reminder email timeout (hold and alert).
+- `web/src/BusinessProfile.jsx` writing contact flags straight to customers (`ARC-2`).
+- The failing tests on main logged in `FOLLOWUPS.md` (`tests/datetime`, `tests/envelope_reminders`,
+  `tests/dispatch_destination`) and the security suite's move to production's state.
+
+### 5. Owner questions
+- G-45's scope: one assistant per business, both directions, or outgoing only.
+- #726: should a repeat form within 10 minutes need both phone and email to match?
+- Whether export audit records keep file paths; what the security log shows business owners about Zella Voice
+  staff; #672's reminder timeout (ARC-4 against D-129); #279's trailer rule.
+
+### 6. About 55 older open pull requests to triage
+61 pull requests are open on 8 Dec 2026, six of them in the table above. Triage the rest one by one: merge with the
+team process, rebuild on main, or ask the owner to close it. Never close one without the owner.
