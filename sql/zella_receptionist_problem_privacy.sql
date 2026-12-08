@@ -6,7 +6,8 @@
 --   1. agent_config_versions: the role authenticated keeps SELECT on every column except sync_error (a column grant
 --      replaces the table grant). Row security is unchanged (members of the business only). sync_status, the status
 --      flag, stays readable. Server code and security definer functions are not affected.
---   2. zella_assistant_delivery_status(uuid): for a signed-in member, 'version'.'sync_error' and 'last_problem'.'problems'
+--   2. zella_assistant_delivery_status(uuid) (owners, admins and managers; staff and viewers are refused, unchanged): for
+--      a signed-in caller, 'version'.'sync_error' and 'last_problem'.'problems'
 --      are null; server code (auth.uid() is null, which zella_has_role only lets through for server roles) still gets
 --      both. The admin pages read them through owner-provision-business with the server key, so they are unchanged.
 -- DEPENDS ON: zella_delivery_evidence.sql (the function's live version) and zella_model_defaults.sql (the archive table).

@@ -1,6 +1,6 @@
 -- Undo sql/zella_receptionist_problem_privacy.sql exactly: put back zella_assistant_delivery_status as archived (md5
 -- ce9f2dd63654effb69ef7eb8f1a31621) and the table wide SELECT on agent_config_versions for authenticated. Changes no rows.
--- This gives members the technical reason again (D-107 undone). Safe to run twice: with nothing archived and the old
+-- This gives the technical reason back to members (the table) and to owners, admins and managers (the status) (D-107 undone). Safe to run twice: with nothing archived and the old
 -- state in place it does nothing. The old state is production's function with exactly the table wide SELECT for
 -- authenticated and no column grant to it (CodeAnt on #291: a SELECT on sync_error alone used to pass for it). Refuses, changing nothing: ROLLBACK_DRIFT when the function is gone or is no longer
 -- this file's version, or when the archived text is not production's version exactly (its stored md5 and the md5 of its

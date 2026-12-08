@@ -36,4 +36,24 @@ out=$(ZTEST_DB=$DB ZPG_TEMPLATE=$TPL PATH="$WRAP:$PATH" timeout 1200 bash "$SUIT
 [[ "$out" != *"ALL PASSED"* ]] && ok "and never says ALL PASSED" || bad "it said ALL PASSED with $DB left behind"
 [ -n "$(dboid "$DB")" ] && [ -z "$(dboid "$TPL")" ] && ok "only the database whose drop failed is left (this harness drops it); the template was dropped" \
   || bad "left: $DB '$(dboid "$DB")', $TPL '$(dboid "$TPL")'"
+
+# the drop works, but the check after it fails (the lookup errors and answers nothing): the run must fail, never read the
+# empty answer as "dropped" (CodeAnt nitpick on #291)
+"${PQ[@]}" -c "drop database if exists \"$DB\" with (force)" > /dev/null
+export ZH_DROPPED="$WRAP/dropped"; rm -f "$ZH_DROPPED"
+cat > "$WRAP/psql" <<WRAPEOF
+#!/usr/bin/env bash
+if [ -e "\$ZH_DROPPED" ] && [[ "\$*" == *"select oid from pg_database where datname = '$DB'"* ]]; then
+  echo "psql: error: connection lost (simulated by receptionist_problem_privacy_harness.sh)" >&2; exit 2; fi
+"$REAL_PSQL" "\$@"; rc=\$?
+[[ "\$*" == *'drop database "$DB" with'* ]] && [ \$rc = 0 ] && touch "\$ZH_DROPPED"
+exit \$rc
+WRAPEOF
+chmod +x "$WRAP/psql"
+out=$(ZTEST_DB=$DB ZPG_TEMPLATE=$TPL PATH="$WRAP:$PATH" timeout 1200 bash "$SUITE" 2>&1); rc=$?
+[ $rc != 0 ] && [[ "$out" == *"FAIL cleanup: could not check that $DB was dropped"* ]] && [[ "$out" != *"ALL PASSED"* ]] && [ -e "$ZH_DROPPED" ] \
+  && ok "a drop whose check afterwards fails: the run fails (rc $rc), never reads the empty answer as dropped" \
+  || bad "a failed check after the drop (rc $rc): $(echo "$out" | grep -E 'cleanup|passed,|ALL PASSED' | head -3)"
+[ -z "$(dboid "$DB")$(dboid "$TPL")" ] && ok "and the drop itself did happen: nothing is left" || bad "left after the second case: '$(dboid "$DB")' '$(dboid "$TPL")'"
+
 echo "$passes passed, $fails failed"; [ "$fails" = 0 ]

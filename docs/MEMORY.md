@@ -574,7 +574,7 @@ most often needed:
   Zella Voice admins see the reason (AI and phone pages, through `owner-provision-business` with the server key). The
   database stops sending it to members (`UX-3`): `sql/zella_receptionist_problem_privacy.sql` (built, not applied)
   replaces the table wide SELECT on `agent_config_versions` with column grants that leave out `sync_error`, and
-  `zella_assistant_delivery_status` gives members the status flag and when the last problem happened, never the reason.
+  `zella_assistant_delivery_status` (owners, admins and managers only; staff and viewers are refused) gives them the status flag and when the last problem happened, never the reason.
   A later migration that adds a column to `agent_config_versions` must grant it to `authenticated` itself when members
   should read it (the file refuses to run over a changed column list). The page shows the apology when the published version's
   sync failed, or when the last call couldn't be served and none has been served since (`zella_assistant_delivery_status`:

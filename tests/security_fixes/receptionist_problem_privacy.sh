@@ -2,11 +2,12 @@
 # sql/zella_receptionist_problem_privacy.sql on an ISOLATED copy of production's schema (never production). Test data only.
 # Owner decision 5 Dec 2026 (D-107): a business never receives the technical reason its AI receptionist couldn't be
 # served or synced (agent_config_versions.sync_error, assistant_deliveries.problems; it can quote AI model settings,
-# D-96). Members keep the status flag (sync_status, when the last problem happened); server code (the admin pages through
+# D-96). Members keep the table's status flag (sync_status), and owners, admins and managers keep the status function's
+# (sync_status, when the last problem happened; staff and viewers are refused it, unchanged); server code (the admin pages through
 # owner-provision-business) keeps the reason.
 # Checks: the member cases fail without the file (the gap); the file applies, and applies again; owner and manager can't
 # read sync_error but still read every other column; staff likewise; another business's owner sees no row and is refused
-# the status; the status gives members the flag without the reason, server code both; rollback (twice, through
+# the status; the status gives owners, admins and managers the flag without the reason, server code both; rollback (twice, through
 # sql/rollback/run.sh) restores the function, its grants and the table's grants exactly; the file refuses a changed
 # function, a changed column list and a non read committed transaction; the rollback refuses a changed function; the
 # archive pairing: the rollback and a re-run refuse an archive row whose stored md5 or text isn't production's, the
@@ -74,8 +75,12 @@ zdrop() {
   [ -n "$o" ] || return 0
   [ -n "$2" ] || { echo "cleanup: $1 has no recorded OID from this run; it is kept" >&2; return 0; }
   [ "$o" = "$2" ] || { echo "cleanup: $1 is not the database this run made (OID $o, made $2); it is kept" >&2; return 0; }
-  "${PQ[@]}" -c "alter database \"$1\" is_template false" -c "drop database \"$1\" with (force)" > /dev/null 2>&1 && [ -z "$(dboid "$1")" ] \
+  "${PQ[@]}" -c "alter database \"$1\" is_template false" -c "drop database \"$1\" with (force)" > /dev/null 2>&1 \
     || { echo "FAIL cleanup: could not drop $1 (made by this run, OID $2); drop it by this exact name"; return 1; }
+  # the check after the drop goes by psql's exit status: a lookup that failed answers nothing, which must never read as
+  # "gone" (CodeAnt nitpick on #291)
+  o=$(dboid "$1") || { echo "FAIL cleanup: could not check that $1 was dropped; drop it by this exact name if it is still there"; return 1; }
+  [ -z "$o" ] || { echo "FAIL cleanup: $1 is still there after its drop (OID $o); drop it by this exact name"; return 1; }
 }
 dropall() { local r=0; zdrop "$DB" "$OWN_OID" || r=1; OWN_OID=""
   if [ "$TPL_NEW" = 1 ]; then zdrop "$ZPG_TEMPLATE" "$TPL_OID" || r=1; TPL_OID=""; fi; return $r; }
