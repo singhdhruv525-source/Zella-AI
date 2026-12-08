@@ -713,12 +713,13 @@ most often needed:
   rollback order check); a small fix pull request is needed. Lessons: a test must never default to a shared
   database name (a shared test database was clobbered on 7 Dec); a rebuild's archive check must verify the archived
   text against its checksum and the exact pair.
-- **8 Dec 2026, more merges:** the owner merged #738 (the payment stop writes test order, `ff4377cb`:
-  `tests/payment_stop_writes/after_stop_line.sh` gives 25 passed, 0 failed on main again), #721 (architecture
-  diagrams, `14eb1e14`) and #674 (the duplicate-customer info banner), none with a migration, and #722 (Send again and
-  Invite in the same lock order), which adds `sql/zella_resend_lock_order.sql`: built, not applied, deployed right
-  after `zella_invite_email_gate` (`docs/admin/deploy-order.txt`), only with the owner's approval (`NN-4`). The owner
-  closed #724 (CodeAnt's automatic code changes) without merging it.
+- **8 Dec 2026, more merges:** the owner merged #738 (test: #727's rollback runs where #727 is on top, `ff4377cb`:
+  `tests/payment_stop_writes/after_stop_line.sh` gives 25 passed, 0 failed on main again), #721 (docs: architecture
+  diagrams for every section that needs one, `14eb1e14`) and #674 (web: the industry page's info box uses the shared
+  info banner rule), none with a migration, and #722 (Send again counts the invitation limits in Invite's order, so
+  the two can't deadlock), which adds `sql/zella_resend_lock_order.sql`: built, not applied, deployed right after
+  `zella_invite_email_gate` (`docs/admin/deploy-order.txt`), only with the owner's approval (`NN-4`). The owner closed
+  #724 (CodeAnt's automatic code changes, "CodeAnt AI: Made Changes to the file") without merging it.
 - **One rule stops a Stripe-billed plan (D-63, D-123, D-137; G-02, G-24; built, not applied):**
   `sql/zella_check_renewals_stripe.sql` takes Stripe subscriptions out of the old daily `zella_check_renewals`; from then
   on their status changes only through Stripe's events, and service stops only through `zella_payment_stop`. Except:
