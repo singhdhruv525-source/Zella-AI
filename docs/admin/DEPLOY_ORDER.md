@@ -774,7 +774,18 @@ customer erasure, and every erasure request, fails with a not-null violation and
    Its rollback refuses (`ROLLBACK_BLOCKED`, naming the counts, nothing changed) while any erased call or erased
    customer exists: it would put back the late writers that ignore the erased mark and drop the row guard, so a late
    report or lead form could write deleted details back. Roll forward instead. It locks `customers` in exclusive mode
-   for the check, first, for its short transaction (plain reads go on; `lock_timeout` 2s).
+   for the check, first, for its short transaction (plain reads go on; `lock_timeout` 2s). Its erased-customer count
+   includes customers erased before step 5, so it may be unavailable from the day it is applied (step 5's read-only
+   count tells).
+   Third review (8 Dec 2026): the lock order is the customer, then their rows. `zella_record_call_status`
+   (`c4ac79f2` -> `b4f4b35d`), `zella_record_call_result` (`ee730b23` -> `2f701810`) and
+   `zella_record_callback_attempt` (production's `c80bef3b` -> `df4d1efd`, after `zella_brand_name_full` `3144d213` ->
+   `a3684419`, after `zella_contact_window` `27cd1c73` -> `6f57d470`) now take the customer before their call or
+   callback row; taken the other way round they deadlocked with an erasure. `zella_record_callback_attempt` also gives
+   an erased customer's callback no late attempt. Left as a follow-up: a writer outside these files that locks one of a
+   customer's rows first and the customer later (for example an inbound email replying to an old thread while its
+   sender is being erased) can still meet an erasure in a deadlock; PostgreSQL then ends one of the two and nothing half
+   done is kept.
 
 Not erased by steps 5 and 6 (follow-ups for the owner):
 

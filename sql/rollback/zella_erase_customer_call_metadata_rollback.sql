@@ -302,15 +302,47 @@ begin
       update public.call_messages set customer_id = v_cust where call_id = c.id and customer_id is null;
     end if;
   end if;$n$),
-    ('public.zella_record_call_status(text,text,text,text,text,text,timestamp with time zone,text)', '4b9b7bacbf9dd67a289a5b889fba3811', 'c4ac79f28fbb18da79ac49839f278236', $o$  -- D-232: a late status event for a call of an erased customer is thrown away (the erasure marked the call; the
+    ('public.zella_record_call_status(text,text,text,text,text,text,timestamp with time zone,text)', 'b4f4b35d733edf59bdb26d46c3ede5b2', 'c4ac79f28fbb18da79ac49839f278236', $o$  -- D-232: the call's customer first, under a key share lock (zella_customer_erased), then the call under its row lock:
+  -- an erasure locks the customer row before its first write and then the customer's calls, so a status event takes
+  -- them in the same order; taken the other way round, a call ended with an error (zella_call_integrity_trg makes a
+  -- callback, which needs the customer) deadlocked with an erasure (found by review)
+  perform public.zella_customer_erased(k.customer_id) from public.calls k
+   where k.external_call_id = p_provider_call_id and k.customer_id is not null;
+  select * into c from public.calls where external_call_id = p_provider_call_id for update;
+  if not found then
+    v_biz := public.zella_business_for_number(p_called_number, p_vapi_phone_number_id, null);
+    if v_biz is null then return 'unknown_business'; end if;
+    insert into public.calls (business_id, direction, status, from_number, to_number, external_call_id, started_at, ai_handled, metadata)
+    values (v_biz, 'inbound', 'ringing', nullif(left(coalesce(p_from_number, ''), 30), ''), nullif(left(coalesce(p_called_number, ''), 30), ''),
+            p_provider_call_id, p_event_at, true, jsonb_build_object('created_from', 'status_update'))
+    on conflict (external_call_id) where external_call_id is not null do nothing;
+    select * into c from public.calls where external_call_id = p_provider_call_id for update;
+  end if;
+
+  -- D-232: a late status event for a call of an erased customer is thrown away (the erasure marked the call; the
   -- row lock above waits for an erasure in progress)
   if c.metadata ->> 'erased' = 'true' then return 'ignored'; end if;
-  v_cur := coalesce((c.metadata ->> 'provider_status_rank')::integer, 0);$o$, $n$  v_cur := coalesce((c.metadata ->> 'provider_status_rank')::integer, 0);$n$),
+  v_cur := coalesce((c.metadata ->> 'provider_status_rank')::integer, 0);$o$, $n$  select * into c from public.calls where external_call_id = p_provider_call_id for update;
+  if not found then
+    v_biz := public.zella_business_for_number(p_called_number, p_vapi_phone_number_id, null);
+    if v_biz is null then return 'unknown_business'; end if;
+    insert into public.calls (business_id, direction, status, from_number, to_number, external_call_id, started_at, ai_handled, metadata)
+    values (v_biz, 'inbound', 'ringing', nullif(left(coalesce(p_from_number, ''), 30), ''), nullif(left(coalesce(p_called_number, ''), 30), ''),
+            p_provider_call_id, p_event_at, true, jsonb_build_object('created_from', 'status_update'))
+    on conflict (external_call_id) where external_call_id is not null do nothing;
+    select * into c from public.calls where external_call_id = p_provider_call_id for update;
+  end if;
+
+  v_cur := coalesce((c.metadata ->> 'provider_status_rank')::integer, 0);$n$),
     ('public.zella_reconcile_call(text,integer,jsonb)', '5c1dd2c5d4b24c8f13aee8c7afec9cf6', '3ce8361c504180cd05c1def66c7914a1', $o$  if c.id is null then return 'unknown_call'; end if;
   -- D-232: an erased customer's call is never reconciled; a worker that read the call before the erasure is stopped
   -- by zella_record_inbound_call's own check under the row lock
   if c.metadata ->> 'erased' = 'true' then return 'ignored'; end if;$o$, $n$  if c.id is null then return 'unknown_call'; end if;$n$),
-    ('public.zella_record_call_result(text,uuid,text,text,text)', 'c04ea71c946470da8a9bc709a4bf7088', 'ee730b23207e031ccd62063f63a579d2', $o$    select status into v_status from public.callbacks where id = p_id for update;
+    ('public.zella_record_call_result(text,uuid,text,text,text)', '2f7018102c0a774db771a2d8d8251b77', 'ee730b23207e031ccd62063f63a579d2', $o$    -- D-232: the callback's customer first (key share, zella_customer_erased), then the callback under its row lock,
+    -- the erasure's order: the attempt can add a follow-up text for the customer, which needs the customer while this
+    -- holds the callback, and that deadlocked with an erasure (found by review)
+    perform public.zella_customer_erased(k.customer_id) from public.callbacks k where k.id = p_id and k.customer_id is not null;
+    select status into v_status from public.callbacks where id = p_id for update;
     if v_status is null then return 'not_found'; end if;
     -- D-232: nothing is written for an erased customer's callback. The erasure closes the customer's open callbacks
     -- under this row lock, so a result that arrives while it runs waits and then finds the callback closed; and a
@@ -335,6 +367,52 @@ begin
     if md5(pg_get_functiondef(f)) <> p.to_md5 then raise exception 'ROLLBACK_DRIFT: stored % differs', p.sig; end if;
   end loop;
 end $$;
+-- zella_record_callback_attempt back to the version the file found (production's, or after
+-- sql/zella_brand_name_full.sql or sql/zella_contact_window.sql)
+do $zdo$
+declare
+  f constant regprocedure := to_regprocedure('public.zella_record_callback_attempt(uuid,text,text,text,text)');
+  known constant jsonb := jsonb_build_object('df4d1efd7ac9fdabe8b44c46567c81aa', 'c80bef3bd34071a67f5d4009a211dbac', 'a3684419e3e86fd266bbd702e683e247', '3144d213ba3264d63071aedd7b455c70', '6f57d47079afe2ebfaf38ad7f64c8ee0', '27cd1c73299d6a92ea83394910abcc52');
+  d text; v text;
+begin
+  if f is null then raise exception 'ROLLBACK_DRIFT: public.zella_record_callback_attempt(uuid,text,text,text,text) is missing'; end if;
+  d := pg_get_functiondef(f); v := md5(d);
+  if exists (select 1 from jsonb_each_text(known) k where k.value = v) then return; end if;   -- already done
+  if not known ? v then raise exception 'ROLLBACK_DRIFT: public.zella_record_callback_attempt(uuid,text,text,text,text) is not a version this file was written for'; end if;
+  if (length(d) - length(replace(d, $o$  -- D-232 (zella_erase_customer_call_metadata): the callback's customer first (key share, zella_customer_erased), then
+  -- the callback under its row lock, the erasure's order: a follow-up text below needs the customer while this holds the
+  -- callback, and that deadlocked with an erasure (found by review)
+  perform public.zella_customer_erased(k.customer_id) from public.callbacks k where k.id = p_callback_id and k.customer_id is not null;
+  select * into v_cb from public.callbacks where id = p_callback_id for update;
+  if not found then raise exception 'CALLBACK_NOT_FOUND'; end if;
+  -- an erased customer's callback takes no late attempt, note or follow-up (D-232): the erasure closed it
+  if v_cb.customer_id is not null and public.zella_customer_erased(v_cb.customer_id) then return v_cb.status; end if;
+$o$, ''))) / length($o$  -- D-232 (zella_erase_customer_call_metadata): the callback's customer first (key share, zella_customer_erased), then
+  -- the callback under its row lock, the erasure's order: a follow-up text below needs the customer while this holds the
+  -- callback, and that deadlocked with an erasure (found by review)
+  perform public.zella_customer_erased(k.customer_id) from public.callbacks k where k.id = p_callback_id and k.customer_id is not null;
+  select * into v_cb from public.callbacks where id = p_callback_id for update;
+  if not found then raise exception 'CALLBACK_NOT_FOUND'; end if;
+  -- an erased customer's callback takes no late attempt, note or follow-up (D-232): the erasure closed it
+  if v_cb.customer_id is not null and public.zella_customer_erased(v_cb.customer_id) then return v_cb.status; end if;
+$o$) <> 1 then
+    raise exception 'ROLLBACK_DRIFT: public.zella_record_callback_attempt(uuid,text,text,text,text): the text to change was not found exactly once';
+  end if;
+  d := replace(d, $o$  -- D-232 (zella_erase_customer_call_metadata): the callback's customer first (key share, zella_customer_erased), then
+  -- the callback under its row lock, the erasure's order: a follow-up text below needs the customer while this holds the
+  -- callback, and that deadlocked with an erasure (found by review)
+  perform public.zella_customer_erased(k.customer_id) from public.callbacks k where k.id = p_callback_id and k.customer_id is not null;
+  select * into v_cb from public.callbacks where id = p_callback_id for update;
+  if not found then raise exception 'CALLBACK_NOT_FOUND'; end if;
+  -- an erased customer's callback takes no late attempt, note or follow-up (D-232): the erasure closed it
+  if v_cb.customer_id is not null and public.zella_customer_erased(v_cb.customer_id) then return v_cb.status; end if;
+$o$, $n$  select * into v_cb from public.callbacks where id = p_callback_id for update;
+  if not found then raise exception 'CALLBACK_NOT_FOUND'; end if;
+$n$);
+  if md5(d) <> known ->> v then raise exception 'ROLLBACK_DRIFT: unexpected new public.zella_record_callback_attempt(uuid,text,text,text,text) definition'; end if;
+  execute d;
+  if md5(pg_get_functiondef(f)) <> known ->> v then raise exception 'ROLLBACK_DRIFT: stored public.zella_record_callback_attempt(uuid,text,text,text,text) differs'; end if;
+end $zdo$;
 -- the row guard (D-232, the lead path): only this file's version is dropped
 do $$ begin
   if to_regprocedure('public.zella_erased_customer_row_guard()') is not null

@@ -288,6 +288,11 @@ inactive, except `zella_usage_thresholds` and `zella_billing_reconcile` (checked
   flags still change, `NN-8`). The rollback also refuses while any erased customer exists. Locks wait at most 2
   seconds. Lesson: a fence that checks a mark must take the lock the erasure holds first, in the erasure's order (the
   report now takes the customer before the call), or it either misses the erasure or deadlocks with it.
+  Third review (8 Dec 2026): `zella_record_call_status`, `zella_record_call_result` and `zella_record_callback_attempt`
+  took their call or callback row first and the customer later (a callback or follow-up text made inside), and
+  deadlocked with an erasure (reproduced 2 of 2). They take the customer first now; `deadlock_race.sh` holds the
+  erasure just after its customer lock and runs the real writer. D-232's text now says a call reported during an
+  erasure keeps its words as an unknown caller's call.
 - **Work envelope, reminders (tenant isolation F-06, queue 1 of option B, owner 5 Dec 2026):**
   `sql/zella_envelope_reminders.sql` is built, not applied. It needs the owner's approval together with importing the
   rebuilt SMS Sender and Email Sender (`docs/admin/DEPLOY_ORDER.md`, "Work envelope: reminders"). After it, a reminder
