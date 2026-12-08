@@ -16,6 +16,10 @@
 -- When the call has two such callbacks (an emergency that gave another number keeps its own, #725), the one kept is the
 -- most urgent, then the emergency's ("EMERGENCY - "), then the older, then the smaller id: the same every time, since
 -- two callbacks made in one transaction have the same created_at (review of #292, D-108).
+-- When the provider reports the transfer failed, the calls trigger first cancels the call's system needs_human callback
+-- ("replaced by the urgent transfer did not connect callback"). If that callback held an emergency's words
+-- ("EMERGENCY - "), they are carried over to the new urgent callback: its summary, with the transfer's words and any
+-- other number the emergency gave in its note, so they are always on a live callback (CodeAnt nitpick on #278).
 -- Otherwise nothing changes. A different call, even from the same caller, is never merged this way. #725's rule is
 -- unchanged: one open callback per business, number's digits, reason and customer (an unknown caller's only under the
 -- same verified caller ID; sql/zella_callback_customer.sql), so a second call of the same customer with the same reason
@@ -28,7 +32,7 @@
 -- VERSION GUARD (DB-3): zella_create_callback must be #235's version with #725's callback key (the md5s #725 lists for
 -- sql/zella_tool_policy_shared.sql: 9285ad0b3f7c8b23739b5e597fdc54fc on production's function, which has #725 since
 -- 7 Dec 2026, or 8786da222d317e0da57ee11fd81ede69 on sql/zella_contact_window.sql's), or this file's result of one
--- of them (f208fe14aa494a44690d4455b8d39ae8, c4cf921172d62093c7d852a7f984dbca, exact pairs). Otherwise VERSION_MISMATCH
+-- of them (b4101afb7bd7287d40e8f73e877719b4, 2390e0c9ea43b34471c738d53e7aa705, exact pairs). Otherwise VERSION_MISMATCH
 -- and nothing changes. The version replaced is archived first (zella_function_archive, migration
 -- 'zella_one_callback_per_transfer'); a re-run on this file's version checks that its archived original is the paired
 -- one, whole (its text matches its checksum), or stops with VERSION_MISMATCH.
@@ -57,7 +61,7 @@ declare s constant text := 'public.zella_create_callback(uuid,text,text,text,tex
   -- production's function, and on contact window's) and, at the same place, what each becomes: exact pairs, read by the
   -- guard, the re-run check and the rollback
   v_from constant text[] := array['9285ad0b3f7c8b23739b5e597fdc54fc', '8786da222d317e0da57ee11fd81ede69'];
-  v_to constant text[] := array['f208fe14aa494a44690d4455b8d39ae8', 'c4cf921172d62093c7d852a7f984dbca'];
+  v_to constant text[] := array['b4101afb7bd7287d40e8f73e877719b4', '2390e0c9ea43b34471c738d53e7aa705'];
   o1 constant text := $o$  insert into public.callbacks (business_id, customer_id, contact_unverified, call_id, appointment_id, reason, priority, status, contact_number, summary,
 $o$;
   o2 constant text := $o$  returning id into v_id;
@@ -119,6 +123,27 @@ begin
                             then 'Number given: ' || left(trim(p_contact_number), 30) || '.' end), '') as also
                 from public.callbacks b where b.id = v_id) x
        where c.id = v_id;
+    end if;
+    -- a failed transfer reported by the provider: the calls trigger has just cancelled the call's system needs_human
+    -- callback ("replaced by the urgent transfer did not connect callback"), so there is no open one to land on. When
+    -- that callback held an emergency's words ("EMERGENCY - "), they are carried over to this new urgent callback: its
+    -- summary, with the transfer's words and any other number the emergency gave in its note, so the emergency's
+    -- details are always on a live callback, never only on the cancelled row (CodeAnt nitpick on #278)
+    if v_id is null and v_reason = 'transfer_failed' then
+      declare e record;
+      begin
+        select c.summary, c.contact_number into e from public.callbacks c
+         where c.business_id = p_business_id and c.call_id = p_call_id and c.reason = 'needs_human' and c.status = 'cancelled'
+           and c.outcome = 'replaced_by_transfer_failed' and left(c.summary, 12) = 'EMERGENCY - '
+         order by c.updated_at desc, c.id limit 1;
+        if found then
+          v_note := nullif(concat_ws(' ', v_note,
+                      case when nullif(trim(coalesce(p_summary, '')), '') is not null then 'Also: ' || left(trim(p_summary), 500) end,
+                      case when public.zella_digits(e.contact_number) is distinct from public.zella_digits(p_contact_number) and public.zella_digits(e.contact_number) is not null
+                           then 'Number given: ' || left(trim(e.contact_number), 30) || '.' end), '');
+          p_summary := e.summary;
+        end if;
+      end;
     end if;
   end if;
 

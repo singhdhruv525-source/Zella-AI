@@ -141,6 +141,24 @@ begin
               and note like 'nnn%Also: The transfer did not connect.' and length(note) <= 1000),
     (select coalesce(string_agg(priority || ' ' || length(note) || ' ' || right(note, 60), ' | '), 'none') from zt_open where external_call_id = 'zt-one-10'));
 
+  -- 11. ordered: the call is marked for a person (the calls trigger's system needs_human callback), then the emergency
+  --     lands on that callback (its words become the summary; the row stays the system's), then the provider reports
+  --     the transfer failed. The calls trigger cancels the system needs_human callback before it queues the urgent
+  --     transfer_failed one, so the emergency's words must reach the live callback, never stay only on the cancelled
+  --     row (CodeAnt nitpick on #278)
+  insert into public.calls (business_id, direction, status, external_call_id, from_number, escalation_reason, transfer_status) values
+    ('f4000000-0000-0000-0000-00000000000a', 'inbound', 'answered', 'zt-one-11', '+15555550150', 'Caller wants a person', 'attempted') returning id into v_call;
+  update public.calls set needs_human = true where id = v_call;
+  r := public.zella_ai_voice('zt-one-11', 'f4000000-0000-0000-0000-00000000000a', 'emergency', '{"phone": "+15555550150", "caller_number": "+15555550150", "summary": "Gas smell in the kitchen"}');
+  perform pg_temp.zt_check('fixture: the emergency landed on the system needs_human callback',
+    exists (select 1 from public.callbacks b where b.call_id = v_call and b.created_by = 'system' and b.reason = 'needs_human'
+              and b.summary like 'EMERGENCY - Gas smell in the kitchen%' and b.status not in ('completed', 'cancelled', 'needs_review')),
+    (select coalesce(string_agg(created_by || '/' || reason || '/' || status || '/' || coalesce(summary, '-'), ' | '), 'none') from public.callbacks b where b.call_id = v_call));
+  update public.calls set transfer_status = 'failed' where id = v_call;
+  perform pg_temp.zt_one_urgent('emergency, then the provider reports failed: one urgent callback', 'zt-one-11', array['transfer did not connect']);
+  perform pg_temp.zt_check('emergency, then the provider reports failed: the live callback keeps the emergency words as its summary',
+    exists (select 1 from zt_open where external_call_id = 'zt-one-11' and summary like 'EMERGENCY - Gas smell in the kitchen%'), pg_temp.zt_seen('zt-one-11'));
+
 end $$;
 -- the writer stays server only: signed in people and the public can't call it (SEC-7)
 set local role authenticated;

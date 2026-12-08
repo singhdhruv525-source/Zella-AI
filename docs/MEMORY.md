@@ -1023,9 +1023,10 @@ most often needed:
   "EMERGENCY - " one, then the older, then the smaller id; before 8 Dec 2026 the pick was by time then id, and two
   callbacks made in one transaction share a time, so the random id decided (review of #292, D-108). Built in
   `sql/zella_one_callback_per_transfer.sql` (built, not applied; after #235's file and #725's, whose callback key it
-  keeps; brought onto #725 on 8 Dec 2026, when #725 was on production). Not changed: when the provider
-  reports `failed`, the calls trigger still cancels a system `needs_human` callback of the call before queuing
-  `transfer_failed` (one open callback, but an emergency callback's words are then only on the cancelled row).
+  keeps; brought onto #725 on 8 Dec 2026, when #725 was on production). When the provider reports `failed`, the
+  calls trigger still cancels a system `needs_human` callback of the call before queuing `transfer_failed`; since
+  8 Dec 2026 (CodeAnt nitpick on #278) an emergency's words on that cancelled callback are carried over to the new
+  urgent callback (its summary, with the transfer's words in the note), so they are always on a live callback.
 - **PR #184 merged onto main's Locations screens (owner, 4 Dec 2026):** where both built the same fix, main's stays
   (`closeMoveWords`, the pilot read's `unknown`, the preview key and clash choice, the team save words). Kept from #184
   because main lacked them: a lost close reply read again and reported once closed (`closedAfterUnknown`), a lost reply
