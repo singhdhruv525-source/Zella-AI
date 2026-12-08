@@ -766,7 +766,7 @@ most often needed:
   stopped and switched on. D-132 (owner, 5 Dec 2026): marking notifications read, support, data requests, exports and
   cancel or delete requests stay allowed; invitations are refused; removing or deactivating a member stays allowed. A
   new table with `business_id` must be added to the list, or the file refuses to apply.
-- **R12c (5 Dec 2026; built, not applied; its `assistant_deliveries` check change and its rollback's wait 5 seconds at
+- **R12c (5 Dec 2026; built, not applied; its `assistant_deliveries` check change and its rollback's wait 2 seconds at
   most, `lock_timeout`, `AI-12`, CodeAnt on #679: every call writes that table, so an ALTER queued behind a call would
   hold up every call after it):** `sql/zella_payment_stop_calls.sql` changes `zella_call_gate` and
   `zella_assistant_for_call`: a stopped business's calls are forwarded to its own fallback number (D-76), else closed
@@ -775,7 +775,10 @@ most often needed:
 - **R12d (5 Dec 2026; built, not applied):** option C (main session, engineering): `zella_message_only` also says yes
   during an enforced payment stop, so the five message only functions pause automations; skips read `message_only`, and
   the CRM shows "Paused: plan payment needed" for those made during the stop. Required follow-up, logged in
-  SCHEMA_STATUS and DEPLOY_ORDER: record `payment_stopped` once the messaging chains are applied.
+  SCHEMA_STATUS and DEPLOY_ORDER: record `payment_stopped` once the messaging chains are applied. The live switch
+  controls (`zella_live_switch_ask_stop`, `zella_live_switch_request_on`) ask the stored message only state, never the
+  payment stop (CodeAnt on #682, 8 Dec 2026): a business paused only by the stop can't be "returned to full service"
+  by an approval that changes nothing, and an admin can still put it in message only.
 - **R12e (5 Dec 2026; built, not applied):** the CRM banner (only while the stop is enforced), Pay now for owners only;
   admins read "An owner can pay on the Billing page" (main session, 5 Dec 2026: TEN-9, the pay page is the owner's; not
   a new decision). One urgent notification per active owner and admin per stop, from the job `zella_payment_stop_notify`

@@ -177,7 +177,7 @@ lk_kill() {   # this run's own sessions of the given application names
   q "select count(pg_terminate_backend(pid)) from pg_stat_activity where application_name in ($(printf "'%s'," "$@" | sed 's/,$//'))" > /dev/null; }
 lk_try() {   # file: its output, run with a 20 second cap, then the seconds it took
   local t0=$SECONDS out; out=$(PGAPPNAME=$LK_RUN timeout 20 "${P[@]}" -f "$1" 2>&1); echo "$out"; echo "took $((SECONDS - t0))"; }
-lk_quick() { [[ "$(tail -1 <<< "$1")" =~ ^took\ ([0-9]|1[0-2])$ ]]; }   # gave up within 12 seconds (the files wait 5)
+lk_quick() { [[ "$(tail -1 <<< "$1")" =~ ^took\ [0-4]$ ]]; }   # gave up within about 2 to 4 seconds (the files wait 2)
 zclaim_on_exit() { lk_end rollback; rm -rf "$LK_DIR"; return 0; }
 fp() { q "select md5(pg_get_functiondef('public.zella_call_gate(uuid)'::regprocedure)) || ',' || md5(pg_get_functiondef('public.zella_assistant_for_call(text,text,text)'::regprocedure))"; }
 PROD="90a0a69e06ec14294b9eb83a4dd1da34,03ee44c36607ca56782820a30bffee82"
@@ -210,7 +210,7 @@ M1=$(fp)
 "${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(fp)" = "$M1" ] && [ "$(q "select count(*) from public.zella_function_archive where migration = 'zella_payment_stop_calls'")" = 2 ] && ok "applies again; production's two versions archived once" || bad "twice"
 
 # AI-12 (CodeAnt on #679): every call inserts into assistant_deliveries, and the file's and the rollback's change of its
-# check take ACCESS EXCLUSIVE on it. With a call's insert held open, each gives up with a lock timeout within seconds
+# check take ACCESS EXCLUSIVE on it. With a call's insert held open, each gives up with a lock timeout within 4 seconds
 # (never queued, holding up every later call behind it), changing nothing
 LK_HOLD=zpc_hold_$ZCLAIM_DB; LK_RUN=zpc_ddl_$ZCLAIM_DB; CK0=$(CK); ND0=$(ND)
 lk_begin "$LK_HOLD" "insert into public.assistant_deliveries (business_id, provider_call_id, outcome) values ('$B', 'call-lock-held', 'served');"
@@ -219,7 +219,7 @@ OUTR=$(lk_try "$RB"); OUTA=$(lk_try "$F")
 lk_end rollback; lk_kill "$LK_HOLD" "$LK_RUN"
 [ "$HELD" = t ] && [[ "$OUTR" == *"lock timeout"* ]] && [[ "$OUTA" == *"lock timeout"* ]] && lk_quick "$OUTR" && lk_quick "$OUTA" \
   && [ "$(fp)|$(CK)|$(ND)|$(ARCH)" = "$M1|$CK0|$ND0|2" ] \
-  && ok "with a call's insert held open on assistant_deliveries, the rollback and the file each give up with a lock timeout within seconds, changing nothing (AI-12)" \
+  && ok "with a call's insert held open on assistant_deliveries, the rollback and the file each give up with a lock timeout within 4 seconds, changing nothing (AI-12)" \
   || bad "lock wait: held $HELD; rollback: $(grep -m1 -E 'ERROR' <<< "$OUTR") $(tail -1 <<< "$OUTR"); file: $(grep -m1 -E 'ERROR' <<< "$OUTA") $(tail -1 <<< "$OUTA"); $(fp) $(CK) $(ND) $(ARCH)"
 "${P[@]}" -f "$RB" > /dev/null 2>&1 && [ "$(fp)" = "$PROD" ] && [ "$(CK)" = "$CKP" ] && "${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(fp)|$(CK)|$(ARCH)" = "$M1|$CK0|2" ] \
   && ok "once the call ends, the rollback runs (the check back, validated: no call has a new outcome yet) and the file applies again" || bad "after the lock check: $(fp) $(CK) $(ARCH)"
