@@ -1,7 +1,9 @@
 -- Exact rollback of sql/zella_emergency_callback_late_failure.sql (DB-4, NN-10): zella_calls_to_callbacks and
 -- zella_create_callback go back to the versions archived by that file (production's trigger function, and
 -- zella_one_callback_per_transfer.sql's writer), and that file's archive rows are removed. Safe to run twice: with those
--- versions in place and nothing archived it changes nothing. Refuses any other version (ROLLBACK_DRIFT). No callback
+-- versions in place it changes nothing. Refuses any other version (ROLLBACK_DRIFT). The archived texts run only when
+-- each is exactly the original paired with the version found (its stored md5 and the md5 of its text both equal it); a
+-- missing archive row stops it with ROLLBACK_ARCHIVE_MISSING, any other archived text with ROLLBACK_DRIFT. No callback
 -- row is changed or deleted. Run it before #278's rollback (newest first).
 begin;
 -- one schema change at a time: read committed, then the project's schema change lock, before the version check
@@ -17,27 +19,31 @@ declare
   s constant text := 'public.zella_create_callback(uuid,text,text,text,text,timestamp with time zone,uuid,uuid,uuid,text,text)';
   t_old constant text := 'd806852d3bbdfa0a6e8e99e80ac7f370';
   t_new constant text := '0c55bd05c3063df786fc7606814b6faa';
-  -- this file's writer version -> the one it replaced
-  s_back constant jsonb := '{"390f79e37a3b67eeda87d2761b2a8904": "ec3f0e9970104a025bacea3aef99770f", "123b04a2f90762fc4b2af5ba5f0806b4": "2b572c080084f3d1a6e3b9a9bd7e8084"}';
+  -- exact pairs, as in the file: s_from[i] became s_to[i]
+  s_from constant text[] := array['67d49acaae910f121e2ccb8c531abb93', '7b6c855809636fe72eae27217fb7ad35'];
+  s_to constant text[] := array['8e96878a04bc52ce7579e204b106e8d8', '685c9b8c9fe0c069aaf85b582cb85019'];
   th text := md5(pg_get_functiondef(t::regprocedure));
   sh text := md5(pg_get_functiondef(s::regprocedure));
-  ta text; sa text;
+  i integer; ta record; sa record;
 begin
-  select definition into ta from public.zella_function_archive where migration = 'zella_emergency_callback_late_failure' and signature = t;
-  select definition into sa from public.zella_function_archive where migration = 'zella_emergency_callback_late_failure' and signature = s;
-  if ta is null and sa is null and th = t_old and sh in (select value from jsonb_each_text(s_back)) then
-    return;   -- not applied, or already rolled back
-  end if;
-  if th <> t_new or not s_back ? sh then
+  i := array_position(s_to, sh);
+  if th = t_new and i is not null then
+    select * into ta from public.zella_function_archive where migration = 'zella_emergency_callback_late_failure' and signature = t;
+    select * into sa from public.zella_function_archive where migration = 'zella_emergency_callback_late_failure' and signature = s;
+    if ta.definition is null or sa.definition is null then
+      raise exception 'ROLLBACK_ARCHIVE_MISSING: an archived version of zella_emergency_callback_late_failure is missing';
+    end if;
+    if ta.definition_md5 is distinct from t_old or md5(ta.definition) is distinct from t_old
+       or sa.definition_md5 is distinct from s_from[i] or md5(sa.definition) is distinct from s_from[i] then
+      raise exception 'ROLLBACK_DRIFT: the archived versions are not % and %', t_old, s_from[i];
+    end if;
+    execute ta.definition;
+    execute sa.definition;
+    if md5(pg_get_functiondef(t::regprocedure)) is distinct from t_old or md5(pg_get_functiondef(s::regprocedure)) is distinct from s_from[i] then
+      raise exception 'ROLLBACK_DRIFT: the functions were not restored exactly';
+    end if;
+  elsif th is distinct from t_old or array_position(s_from, sh) is null then
     raise exception 'ROLLBACK_DRIFT: % (%) or % (%) is not the version zella_emergency_callback_late_failure installed', t, th, s, sh;
-  end if;
-  if ta is null or sa is null or md5(ta) <> t_old or md5(sa) <> s_back ->> sh then
-    raise exception 'ROLLBACK_DRIFT: the archived versions are missing or changed';
-  end if;
-  execute ta;
-  execute sa;
-  if md5(pg_get_functiondef(t::regprocedure)) <> t_old or md5(pg_get_functiondef(s::regprocedure)) <> s_back ->> sh then
-    raise exception 'ROLLBACK_DRIFT: the functions were not restored exactly';
   end if;
   delete from public.zella_function_archive where migration = 'zella_emergency_callback_late_failure';
 end $$;

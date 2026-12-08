@@ -58,7 +58,7 @@ begin
                    and needs_human and transfer_status = 'no_one_available'), 'the call was not set up and marked for a person';
   -- with sql/zella_one_callback_per_transfer.sql applied (D-95) the call's one hand over callback may carry either
   -- reason, and there is exactly one; without it, main's check as it was
-  assert case when not (md5(pg_get_functiondef('public.zella_create_callback(uuid,text,text,text,text,timestamp with time zone,uuid,uuid,uuid,text,text)'::regprocedure)) in ('67d49acaae910f121e2ccb8c531abb93', '7b6c855809636fe72eae27217fb7ad35')) then
+  assert case when not (md5(pg_get_functiondef('public.zella_create_callback(uuid,text,text,text,text,timestamp with time zone,uuid,uuid,uuid,text,text)'::regprocedure)) in ('67d49acaae910f121e2ccb8c531abb93', '7b6c855809636fe72eae27217fb7ad35', '8e96878a04bc52ce7579e204b106e8d8', '685c9b8c9fe0c069aaf85b582cb85019')) then
            exists (select 1 from public.callbacks b join public.calls c on c.id = b.call_id where c.external_call_id = 'zt-call-a1'
                    and b.reason = 'needs_human' and b.priority in ('high', 'urgent'))
          else (select count(*) = 1 from public.callbacks b join public.calls c on c.id = b.call_id where c.external_call_id = 'zt-call-a1'
@@ -80,7 +80,7 @@ begin
     || (select transfer_status || '/' || needs_human from public.calls where external_call_id = 'zt-call-a2');
   -- with sql/zella_one_callback_per_transfer.sql applied (D-95) the call's one hand over callback may carry either
   -- reason, and there is exactly one; without it, main's check as it was
-  assert case when not (md5(pg_get_functiondef('public.zella_create_callback(uuid,text,text,text,text,timestamp with time zone,uuid,uuid,uuid,text,text)'::regprocedure)) in ('67d49acaae910f121e2ccb8c531abb93', '7b6c855809636fe72eae27217fb7ad35')) then
+  assert case when not (md5(pg_get_functiondef('public.zella_create_callback(uuid,text,text,text,text,timestamp with time zone,uuid,uuid,uuid,text,text)'::regprocedure)) in ('67d49acaae910f121e2ccb8c531abb93', '7b6c855809636fe72eae27217fb7ad35', '8e96878a04bc52ce7579e204b106e8d8', '685c9b8c9fe0c069aaf85b582cb85019')) then
            exists (select 1 from public.callbacks b join public.calls c on c.id = b.call_id where c.external_call_id = 'zt-call-a2'
                    and b.reason = 'needs_human' and b.priority in ('high', 'urgent'))
          else (select count(*) = 1 from public.callbacks b join public.calls c on c.id = b.call_id where c.external_call_id = 'zt-call-a2'
@@ -132,7 +132,7 @@ begin
   r := public.zella_ai_tool('zt-call-b1', 'f2000000-0000-0000-0000-00000000000a', 'transfer_to_human', '{"reason": "customer_requests_human"}', 'zt-b1-2');
   -- with sql/zella_one_callback_per_transfer.sql applied (D-95): exactly one callback of either hand over reason in
   -- total; without it, main's check as it was
-  assert case when not (md5(pg_get_functiondef('public.zella_create_callback(uuid,text,text,text,text,timestamp with time zone,uuid,uuid,uuid,text,text)'::regprocedure)) in ('67d49acaae910f121e2ccb8c531abb93', '7b6c855809636fe72eae27217fb7ad35')) then
+  assert case when not (md5(pg_get_functiondef('public.zella_create_callback(uuid,text,text,text,text,timestamp with time zone,uuid,uuid,uuid,text,text)'::regprocedure)) in ('67d49acaae910f121e2ccb8c531abb93', '7b6c855809636fe72eae27217fb7ad35', '8e96878a04bc52ce7579e204b106e8d8', '685c9b8c9fe0c069aaf85b582cb85019')) then
            (select count(*) from public.callbacks where business_id = 'f2000000-0000-0000-0000-00000000000a' and public.zella_digits(contact_number) = public.zella_digits('+15555550121')
             and reason = 'needs_human' and priority in ('high', 'urgent')) = 1
          else (select count(*) = 1 from public.callbacks where business_id = 'f2000000-0000-0000-0000-00000000000a' and public.zella_digits(contact_number) = public.zella_digits('+15555550121')
@@ -225,7 +225,7 @@ begin
          || (select string_agg(external_call_id || '=' || coalesce(transfer_status, 'null'), ',') from public.calls where external_call_id in ('zt-call-o1', 'zt-call-o2'));
   -- with sql/zella_one_callback_per_transfer.sql applied (D-95): each call has exactly one open hand over callback (the
   -- call the provider reported failed may carry transfer_failed), on its own number; without it, main's check as it was
-  assert case when not (md5(pg_get_functiondef('public.zella_create_callback(uuid,text,text,text,text,timestamp with time zone,uuid,uuid,uuid,text,text)'::regprocedure)) in ('67d49acaae910f121e2ccb8c531abb93', '7b6c855809636fe72eae27217fb7ad35')) then
+  assert case when not (md5(pg_get_functiondef('public.zella_create_callback(uuid,text,text,text,text,timestamp with time zone,uuid,uuid,uuid,text,text)'::regprocedure)) in ('67d49acaae910f121e2ccb8c531abb93', '7b6c855809636fe72eae27217fb7ad35', '8e96878a04bc52ce7579e204b106e8d8', '685c9b8c9fe0c069aaf85b582cb85019')) then
            (select count(*) from public.callbacks where public.zella_digits(contact_number) in (public.zella_digits('+15555550132'), public.zella_digits('+15555550133')) and reason = 'needs_human') = 2
          else (select count(*) = 2 and count(distinct c.external_call_id) = 2
                       and bool_and(public.zella_digits(b.contact_number) = public.zella_digits(c.from_number))

@@ -1016,8 +1016,9 @@ most often needed:
   In the merge, an emergency's words ("EMERGENCY - ") take the summary over other words, the earlier words go to the
   note, so both orders leave one urgent callback with the emergency's words. A non-emergency call whose failure is
   reported late now also keeps its "needs a person" callback (urgent, the transfer's words in the note) instead of a
-  cancelled one plus a new one. Callbacks cancelled before the file stay as they are. Tests
-  `tests/emergency_callback_late_failure/run.sh`.
+  cancelled one plus a new one. An emergency that gives another number to call keeps its own callback to that number
+  (#725's rule; found on 8 Dec 2026 when this file was brought onto #725). Callbacks cancelled before the file stay as
+  they are. Tests `tests/emergency_callback_late_failure/run.sh`.
 - **PR #184 merged onto main's Locations screens (owner, 4 Dec 2026):** where both built the same fix, main's stays
   (`closeMoveWords`, the pilot read's `unknown`, the preview key and clash choice, the team save words). Kept from #184
   because main lacked them: a lost close reply read again and reported once closed (`closedAfterUnknown`), a lost reply
