@@ -331,9 +331,11 @@ begin
   select string_agg(l.table_name, ', ' order by l.table_name) into v from public.payment_stop_tables l join zella_payment_stop_writes_rows w using (table_name)
    where (l.guarded, l.why) is distinct from (w.guarded, w.why);
   if v is not null then raise exception 'VERSION_MISMATCH: payment_stop_tables holds other values for %', v; end if;
-  -- the rows this file adds, each recorded as this file's
+  -- the rows this file adds, each recorded as this file's, with the values it wrote (the rollback refuses a row changed
+  -- since, rather than delete a later decision; DB-4)
   insert into public.zella_function_archive (migration, signature, definition, definition_md5)
-  select 'zella_payment_stop_writes', 'created: payment_stop_tables row ' || w.table_name, 'created by this migration', md5('created')
+  select 'zella_payment_stop_writes', 'created: payment_stop_tables row ' || w.table_name,
+         format('created by this migration: guarded %s, %s', w.guarded, w.why), md5(format('created by this migration: guarded %s, %s', w.guarded, w.why))
     from zella_payment_stop_writes_rows w where not exists (select 1 from public.payment_stop_tables l where l.table_name = w.table_name)
   on conflict (migration, signature) do nothing;
   insert into public.payment_stop_tables (table_name, guarded, why)

@@ -180,4 +180,13 @@ X=$(fp); XL=$(q "$LIST"); e=$(err "$F")
   && ok "a listed row for a missing table that another file added stops the file (VERSION_MISMATCH), nothing changed" || bad "another file's stale row: [$e]"
 q "delete from public.payment_stop_tables where table_name = 'zz_not_this_files'" > /dev/null
 [ -z "$(rb "$RB")" ] && [ "$(fp)" = "$G20" ] && ok "then its rollback restores the structure exactly" || bad "rollback after the ledger's: $(rb "$RB")"
+# a row this file added whose values changed since (someone decided otherwise): the rollback refuses (ROLLBACK_DRIFT),
+# changing nothing, rather than delete that later decision (DB-4; CodeAnt on #735)
+[ -z "$(err "$F")" ] || bad "apply before the changed row"
+q "update public.payment_stop_tables set guarded = false, why = 'decided later' where table_name = 'calls'" > /dev/null
+X=$(fp); XL=$(q "$LIST"); e=$(rb "$RB")
+[ "$e" = ROLLBACK_DRIFT ] && [ "$(fp)" = "$X" ] && [ "$(q "$LIST")" = "$XL" ] \
+  && ok "a row this file added, changed since: its rollback refuses (ROLLBACK_DRIFT), nothing changed" || bad "changed row: rollback [$e]"
+q "update public.payment_stop_tables set guarded = true, why = 'business data' where table_name = 'calls'" > /dev/null
+[ -z "$(rb "$RB")" ] && [ "$(fp)" = "$G20" ] && ok "with the row as this file wrote it, the rollback runs, exactly" || bad "rollback after the row is put back: $(rb "$RB")"
 finish

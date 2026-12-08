@@ -1,7 +1,8 @@
 -- Zella Voice: undo sql/zella_payment_stop_writes.sql exactly (#169 rebuild R12b): drops the trigger
 -- zella_payment_stop_guard from every table that has it, the function zella_payment_stop_guard, the rows that file added
 -- to the list payment_stop_tables and the list itself when that file made it and it is then empty (its ownership
--- markers; #727's list and row stay, owner decision D-258), and puts zella_invite_email_gate back from the archive (refusing when the archived one is missing). No business row is changed; payment_stop_events (R12a) is kept. A function that isn't this
+-- markers; #727's list and row stay, owner decision D-258; a row it added whose values changed since stops it,
+-- ROLLBACK_DRIFT, nothing changed), and puts zella_invite_email_gate back from the archive (refusing when the archived one is missing). No business row is changed; payment_stop_events (R12a) is kept. A function that isn't this
 -- file's version stops it (ROLLBACK_DRIFT) and nothing changes. Refuses while payment_stop_live is on
 -- (ROLLBACK_SWITCH_ON) or a request to turn it on waits (ROLLBACK_REQUEST_WAITING): an owner turns it off first. Safe to
 -- run twice. Read committed only, under the zella_schema_change lock and then the switch's own lock. Roll it back before sql/rollback/zella_payment_stop_rollback.sql (R12a), which refuses while
@@ -32,8 +33,18 @@ do $$ begin
   end if;
 end $$;
 do $$
-declare r record; v_made_list boolean := false; v_empty boolean; v_no_other_owner boolean := true;
+declare r record; v_made_list boolean := false; v_empty boolean; v_no_other_owner boolean := true; v_changed text;
 begin
+  -- a row this file added whose values changed since (a later decision): refused, nothing changed, rather than deleted
+  -- (DB-4; CodeAnt on #735). Its record holds the values this file wrote
+  if to_regclass('public.zella_function_archive') is not null and to_regclass('public.payment_stop_tables') is not null then
+    execute $q$select string_agg(l.table_name, ', ' order by l.table_name) from public.payment_stop_tables l
+                 join public.zella_function_archive a on a.migration = 'zella_payment_stop_writes' and a.signature = 'created: payment_stop_tables row ' || l.table_name
+                where a.definition_md5 is distinct from md5(format('created by this migration: guarded %s, %s', l.guarded, l.why))$q$ into v_changed;
+    if v_changed is not null then
+      raise exception 'ROLLBACK_DRIFT: payment_stop_tables rows this file added have changed since (%); nothing changed', v_changed;
+    end if;
+  end if;
   if to_regprocedure('public.zella_payment_stop_guard()') is not null
      and md5(pg_get_functiondef(to_regprocedure('public.zella_payment_stop_guard()'))) <> '33e468cdca4f107ce88ec5d4a61a73f7' then
     raise exception 'ROLLBACK_DRIFT: public.zella_payment_stop_guard() is not the version sql/zella_payment_stop_writes.sql installed';

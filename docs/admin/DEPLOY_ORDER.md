@@ -847,7 +847,9 @@ turns the stop on.
    its one row `zella_sms_stop_line_days` (not guarded). Owner decision D-258: this file accepts an existing list only
    with exactly its shape (the check #727 makes), keeps #727's row, refuses (`VERSION_MISMATCH`) a row for one of its
    own tables with other values, and records the list (if it makes it) and each row it adds as its own
-   (`zella_function_archive` markers, as #727 does). Its rollback removes only those rows, and drops the list only when
+   (`zella_function_archive` markers, as #727 does, each with the values it wrote). Its rollback refuses
+   (`ROLLBACK_DRIFT`, nothing changed) when one of those rows has other values since, so a later decision is never
+   deleted; otherwise it removes only those rows, and drops the list only when
    this file made it and it is then empty, so #727's list and row stay and #727's own exact rollback still runs; rolled
    back out of order (after #727 added its row to a list this file made), it hands the list on to #727, so #727's
    rollback drops it once empty. The file and its rollback wait at most 5 seconds for each table lock (`lock_timeout`;
