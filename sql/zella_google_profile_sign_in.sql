@@ -809,8 +809,10 @@ begin
     v_ins := null;
   end loop;
   if v_next is not null and s.fetch_seen_until is not null then
-    -- a regular sweep that stopped before it met what was read: carry on at once from where it stopped
-    update public.review_sources set claimed_at = null, consecutive_failures = 0, last_error = null, status = 'active', last_fetched_at = now(),
+    -- a regular sweep that stopped before it met what was read: carry on at once from where it stopped. The failure
+    -- count and last error stay: only a completed sweep resets them, so a resume Google keeps refusing under a backlog
+    -- that never completes still reaches the 5-failure stop (backend review of #270)
+    update public.review_sources set claimed_at = null, last_fetched_at = now(),
            fetch_resume_token = v_next, fetch_resume_mark = greatest(fetch_resume_mark, v_newest), next_fetch_at = now(),
            updated_at = now() where business_id = p_business_id;
   else
