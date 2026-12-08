@@ -1128,7 +1128,7 @@ const profileToken = (name, pos, planToken) => node(name, 'n8n-nodes-base.httpRe
 }, { credentials: { httpCustomAuth: { id: '', name: 'Zella Google profile client' } } });
 // the key, the token and the checks between them, for one branch (fetch or post)
 const profileSignIn = (label, plan, y) => [
-  rpcNode(`Get ${label} key`, [840, y], 'zella_google_profile_credentials', '={{ JSON.stringify({ p_business_id: $json.business_id }) }}', { full: true }),
+  rpcNode(`Get ${label} key`, [840, y], 'zella_google_profile_credentials', '={{ JSON.stringify({ p_business_id: $json.business_id, p_claim: $json.claim }) }}', { full: true }),
   code(`Plan ${label} token`, [960, y], 'review-token-plan.js', { PLAN: plan }),
   ifBool(`${label[0].toUpperCase() + label.slice(1)} key ok`, [1080, y], '={{ !$json.key_fail }}'),
   profileToken(`Get ${label} token`, [1200, y], `Plan ${label} token`),
@@ -1170,16 +1170,17 @@ const reviewReplies = wf('Zella Voice - Review Replies', [
   ...profileSignIn('post', 'Plan post', 600),
   // the claim goes back with its attempt returned: nothing was sent to Google (also when the refusal was stale)
   rpcNode('Release reply', [1920, 720], 'zella_review_post_release', "={{ JSON.stringify({ p_review_id: $('Plan post').item.json.review_id, p_claim: $('Plan post').item.json.claim }) }}", { full: true }),
-  // the dispatch boundary (ARC-4, D-90): the database's last word just before Google. Only its go posts; a refused check
+  // the dispatch boundary (ARC-4, D-90): the database's last word just before Google, for this claim and the sign-in the
+  // access token is from (a token minted before a reconnect and relink never posts). Only its go posts; a refused check
   // has already put the reply back to approved, and a failed one leaves an unsent claim that times out
-  rpcNode('Final check', [1560, 480], 'zella_review_post_begin', "={{ JSON.stringify({ p_review_id: $('Plan post').item.json.review_id, p_claim: $('Plan post').item.json.claim }) }}", { full: true }),
+  rpcNode('Final check', [1560, 480], 'zella_review_post_begin', "={{ JSON.stringify({ p_review_id: $('Plan post').item.json.review_id, p_claim: $('Plan post').item.json.claim, p_sign_in: $('Plan post token').item.json.sign_in }) }}", { full: true }),
   ifBool('Final check ok', [1620, 540], '={{ $json.statusCode === 200 && $json.body?.go === true }}'),
   googleBox('Post reply on Google', [1680, 600], 'PUT', "={{ $('Plan post').item.json.url }}",
     { sendBody: true, specifyBody: 'json', jsonBody: "={{ JSON.stringify($('Plan post').item.json.body) }}",
       headerParameters: { parameters: [{ name: 'Authorization', value: "=Bearer {{ $('Read post token').item.json.access_token }}" }] } }),
   ...profileUnauthorized('post', 'Reply unauthorized', 600),
   code('Read result', [1920, 600], 'review-post-read.js'),
-  rpcNode('Save result', [2160, 600], 'zella_review_post_result', '={{ JSON.stringify($json.record) }}', { full: true }),
+  rpcNode('Save result', [2160, 600], 'zella_review_post_result_for', '={{ JSON.stringify($json.record) }}', { full: true }),
 ], {
   'Run now': { main: [[link('Claim locations'), link('Claim drafts'), link('Claim replies')]] },
   'Claim locations': { main: [[link('Plan fetch')]] },

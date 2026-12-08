@@ -56,7 +56,7 @@
     {
       "parameters": {
         "mode": "runOnceForEachItem",
-        "jsCode": "// Zella Voice - Review Replies: the Google Business Profile address for one connected location. Only numeric ids chosen by\n// the business's owner ever reach the URL. Reviews are read newest-first, 50 at a time (every 6 hours).\nconst s = $json || {};\nconst ok = (v) => typeof v === 'string' && /^[0-9]{1,30}$/.test(v);\nif (!ok(s.account_id) || !ok(s.location_id) || typeof s.business_id !== 'string') return { json: { skip: true } };\nreturn { json: { skip: false, business_id: s.business_id,\n  url: 'https://mybusiness.googleapis.com/v4/accounts/' + s.account_id + '/locations/' + s.location_id + '/reviews?pageSize=50&orderBy=updateTime%20desc' } };\n"
+        "jsCode": "// Zella Voice - Review Replies: the Google Business Profile address for one connected location. Only numeric ids chosen by\n// the business's owner ever reach the URL. Reviews are read newest-first, 50 at a time (every 6 hours).\nconst s = $json || {};\nconst ok = (v) => typeof v === 'string' && /^[0-9]{1,30}$/.test(v);\nif (!ok(s.account_id) || !ok(s.location_id) || typeof s.business_id !== 'string') return { json: { skip: true } };\n// the claim the database gave for this fetch: the key request names it, and the database hands the token only for it\nconst claim = typeof s.claim === 'string' && s.claim ? s.claim : null;\nreturn { json: { skip: false, business_id: s.business_id, claim,\n  url: 'https://mybusiness.googleapis.com/v4/accounts/' + s.account_id + '/locations/' + s.location_id + '/reviews?pageSize=50&orderBy=updateTime%20desc' } };\n"
       },
       "id": "ba562446-3e20-451f-8791-3aa3a19d6da5",
       "name": "Plan fetch",
@@ -108,7 +108,7 @@
         "genericAuthType": "httpCustomAuth",
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={{ JSON.stringify({ p_business_id: $json.business_id }) }}",
+        "jsonBody": "={{ JSON.stringify({ p_business_id: $json.business_id, p_claim: $json.claim }) }}",
         "options": {
           "response": {
             "response": {
@@ -747,7 +747,7 @@
         "genericAuthType": "httpCustomAuth",
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={{ JSON.stringify({ p_business_id: $json.business_id }) }}",
+        "jsonBody": "={{ JSON.stringify({ p_business_id: $json.business_id, p_claim: $json.claim }) }}",
         "options": {
           "response": {
             "response": {
@@ -1034,7 +1034,7 @@
         "genericAuthType": "httpCustomAuth",
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={{ JSON.stringify({ p_review_id: $('Plan post').item.json.review_id, p_claim: $('Plan post').item.json.claim }) }}",
+        "jsonBody": "={{ JSON.stringify({ p_review_id: $('Plan post').item.json.review_id, p_claim: $('Plan post').item.json.claim, p_sign_in: $('Plan post token').item.json.sign_in }) }}",
         "options": {
           "response": {
             "response": {
@@ -1202,7 +1202,7 @@
     {
       "parameters": {
         "mode": "runOnceForEachItem",
-        "jsCode": "// Zella Voice - Review Replies: tell the database whether Google accepted the reply (it retries up to 5 times).\nconst plan = $('Plan post').item.json;\nconst status = Number($json.statusCode);\nreturn { json: { record: { p_review_id: plan.review_id, p_status_code: Number.isFinite(status) ? status : null } } };\n"
+        "jsCode": "// Zella Voice - Review Replies: tell the database whether Google accepted the reply (it retries up to 5 times), for the\n// claim that passed the final check only (zella_review_post_result_for; CodeAnt P2 on #267). A plan with no claim sends\n// none, and the database call then fails closed (it needs the claim).\nconst plan = $('Plan post').item.json;\nconst status = Number($json.statusCode);\nreturn { json: { record: { p_review_id: plan.review_id, ...(plan.claim ? { p_claim: plan.claim } : {}), p_status_code: Number.isFinite(status) ? status : null } } };\n"
       },
       "id": "4c6d268d-614a-4f2c-88a7-3ba8dafbadc2",
       "name": "Read result",
@@ -1216,7 +1216,7 @@
     {
       "parameters": {
         "method": "POST",
-        "url": "https://pffqxlumqhjdbzvvoszm.supabase.co/rest/v1/rpc/zella_review_post_result",
+        "url": "https://pffqxlumqhjdbzvvoszm.supabase.co/rest/v1/rpc/zella_review_post_result_for",
         "authentication": "genericCredentialType",
         "genericAuthType": "httpCustomAuth",
         "sendBody": true,

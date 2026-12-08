@@ -36,8 +36,8 @@ begin
   for r in select sig, array_agg(mine) as mine, array_agg(orig) as orig from (values
       ('public.zella_oauth_state_issue(text,uuid,uuid,text,integer)', '7e97f7aa8692087f41a58189db1b1801', '26d8f9711f20f6cef0b889c5848cac16'),
       ('public.zella_oauth_state_issue(text,uuid,uuid,text,integer)', '9383a831f71d847afa51975aeebde197', '3c293bb1bf7ccf7dcd378e079467d1f0'),
-      ('public.zella_review_claim_fetch(integer)',          '57ed826173edc95321207f0e865cf294', 'dacc5e7c8b016b864e17ebbb33099704'),
-      ('public.zella_review_claim_posts(integer)',          'd89bd03a841877de6464d1c89116d806', '80818e861c1ade88bfd03d448946d2bd'),
+      ('public.zella_review_claim_fetch(integer)',          '8f6a8af9ce56a44be6444aee1a227a5b', 'dacc5e7c8b016b864e17ebbb33099704'),
+      ('public.zella_review_claim_posts(integer)',          '2083111e530b35cdefda3edf66b48a2a', '80818e861c1ade88bfd03d448946d2bd'),
       ('public.zella_review_work_waiting()',                '25117bfa52396f0ef0e3e67eebc2de77', '2324e46734388b42d264c2b15b7d6478'),
       ('public.zella_reviews_list(uuid,text)',              '9ffb157a6e96d5fd06d5764af51ada1f', 'e2786339cb0558569995b908ed0984e8'),
       ('public.zella_review_decide(uuid,text,text)',        '98977cad95f940dd14dac9499efbff34', '3abc7388988bc67c6cec125d4bee4d86'),
@@ -93,9 +93,9 @@ begin
   drop function if exists public.zella_google_profile_can_connect(uuid), public.zella_google_profile_connection_save(uuid, uuid, text, text, text, text, text),
     public.zella_google_profile_candidates(uuid), public.zella_google_profile_candidates_save(uuid, uuid, jsonb, text), public.zella_google_profile_link(uuid),
     public.zella_google_profile_disconnect(uuid, uuid), public.zella_google_profile_revoke_result(uuid, boolean),
-    public.zella_google_profile_credentials(uuid, timestamptz), public.zella_review_post_result_for(uuid, timestamptz, integer), public.zella_google_profile_refused(uuid, text, uuid), public.zella_google_profile_expire_waiting(),
+    public.zella_google_profile_credentials(uuid, uuid), public.zella_review_post_result_for(uuid, uuid, integer), public.zella_google_profile_refused(uuid, text, uuid), public.zella_google_profile_expire_waiting(),
     public.zella_google_profile_status(uuid), public.zella_admin_google_profile_unlink(uuid, text), public.zella_google_profile_usable(uuid),
-    public.zella_google_profile_owner_ok(uuid, uuid), public.zella_google_profile_mask_email(text), public.zella_review_post_begin(uuid, timestamptz, uuid), public.zella_google_profile_connect_check(uuid), public.zella_review_post_release(uuid, timestamptz);
+    public.zella_google_profile_owner_ok(uuid, uuid), public.zella_google_profile_mask_email(text), public.zella_review_post_begin(uuid, uuid, uuid), public.zella_google_profile_connect_check(uuid), public.zella_review_post_release(uuid, uuid);
 
   -- data: removed only when nobody ever connected
   v_used := to_regclass('public.google_profile_connections') is not null and exists (select 1 from public.google_profile_connections);
@@ -107,9 +107,9 @@ begin
       drop constraint if exists review_sources_verification_check, drop constraint if exists review_sources_verified_connection_check,
       drop constraint if exists review_sources_location_title_check;
     alter table public.review_sources drop column if exists verification, drop column if exists connection_id, drop column if exists verified_at,
-      drop column if exists location_title, drop column if exists waiting_since;
+      drop column if exists location_title, drop column if exists waiting_since, drop column if exists fetch_claim_hash;
     alter table public.reviews drop constraint if exists reviews_google_location_id_check;
-    alter table public.reviews drop column if exists google_location_id, drop column if exists post_sending_at;
+    alter table public.reviews drop column if exists google_location_id, drop column if exists post_sending_at, drop column if exists post_claim_hash;
     drop table if exists public.google_profile_candidates;
     drop table if exists public.google_profile_connections;
     delete from public.platform_settings where key = 'google_reply_wait_days' and value = '7'::jsonb;

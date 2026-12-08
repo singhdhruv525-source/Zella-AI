@@ -2181,6 +2181,17 @@ test('brain tools: the shared tool list is exactly the database tool list', () =
 });
 
 // ---------------- review replies
+// the database hands the token only for the claim named (zella_google_profile_credentials refuses a missing one), so the
+// plan only carries it
+test('reviews: the fetch plan carries its claim to the key request (CodeAnt P2 on #267)', () => {
+  const C = '5b6a7c8d-1e2f-4a3b-8c9d-0e1f2a3b4c5d';
+  assert.equal(runCode('review-fetch-plan.js', { json: { business_id: 'b1', account_id: '123', location_id: '456', claim: C } }).json.claim, C);
+  assert.equal(runCode('review-fetch-plan.js', { json: { business_id: 'b1', account_id: '123', location_id: '456' } }).json.claim, null);
+});
+test('reviews: the post result names the claim it is for (CodeAnt P2 on #267)', () => {
+  const r = runCode('review-post-read.js', { json: { statusCode: 200 }, nodes: { 'Plan post': { review_id: 'r1', claim: 'c1' } } }).json.record;
+  assert.deepEqual(r, { p_review_id: 'r1', p_claim: 'c1', p_status_code: 200 });
+});
 test('reviews: only numeric Google ids reach the URL', () => {
   const ok = runCode('review-fetch-plan.js', { json: { business_id: 'b1', account_id: '123', location_id: '456' } }).json;
   assert.equal(ok.skip, false);
@@ -2217,7 +2228,7 @@ test('reviews: the AI gets the review as data, with the privacy rules, and its r
   assert.equal(read('{"reply":"x"}', 500).p_draft, '');
 });
 test('reviews: only the approved reply is posted, on that exact review', () => {
-  const CLAIM = '2026-12-06T10:40:50.123456+00:00';
+  const CLAIM = '7d0c1b52-3e4f-4a6b-9c8d-0e1f2a3b4c5d';   // each claim is its own token (tenant review of #267)
   const ok = runCode('review-post-plan.js', { json: { review_id: 'r1', business_id: 'b1', account_id: '1', location_id: '2', external_id: 'AbC_1-x', reply: 'Thank you!', claim: CLAIM } }).json;
   // the claim this worker holds goes to the final check, so a worker whose claim was taken again never posts (CodeAnt on #267)
   assert.equal(ok.claim, CLAIM);
@@ -2264,7 +2275,8 @@ test('reviews: every Google call uses the business\'s own token; no shared Googl
   // the key comes from the database for the claimed business only, then Zella Voice's own client exchanges it
   for (const [p, key, tok] of [['fetch', 'Get fetch key', 'Get fetch token'], ['post', 'Get post key', 'Get post token']]) {
     assert.ok(n(key).parameters.url.endsWith('/rpc/zella_google_profile_credentials'), key);
-    assert.ok(n(key).parameters.jsonBody.includes('p_business_id: $json.business_id'), key);
+    // the token only for the claim this run holds (CodeAnt P2 on #267): the plan carries the claim the database gave
+    assert.equal(n(key).parameters.jsonBody, '={{ JSON.stringify({ p_business_id: $json.business_id, p_claim: $json.claim }) }}', key);
     assert.equal(n(tok).parameters.url, 'https://oauth2.googleapis.com/token', tok);
     assert.deepEqual(n(tok).credentials, { httpCustomAuth: { id: '', name: 'Zella Google profile client' } }, tok);
     // exactly the refresh grant, with the refresh token of this branch's own plan (CodeAnt nitpick on #270)
@@ -2290,7 +2302,11 @@ test('reviews: every Google call uses the business\'s own token; no shared Googl
   // the dispatch boundary (ARC-4, D-90): the database's last word just before Google; only its go posts, anything else
   // stops (a refused check has already put the reply back to approved; a failed one times out as an unsent claim)
   assert.ok(n('Final check').parameters.url.endsWith('/rpc/zella_review_post_begin'));
-  assert.equal(n('Final check').parameters.jsonBody, "={{ JSON.stringify({ p_review_id: $('Plan post').item.json.review_id, p_claim: $('Plan post').item.json.claim }) }}");
+  // with the sign-in the access token is from, so a token minted before a reconnect and relink never posts (CodeAnt P2 on #270)
+  assert.equal(n('Final check').parameters.jsonBody, "={{ JSON.stringify({ p_review_id: $('Plan post').item.json.review_id, p_claim: $('Plan post').item.json.claim, p_sign_in: $('Plan post token').item.json.sign_in }) }}");
+  // the result is recorded only for the claim that passed the final check (CodeAnt P2 on #267)
+  assert.ok(n('Save result').parameters.url.endsWith('/rpc/zella_review_post_result_for'));
+  assert.ok(!JSON.stringify(w).includes('/rpc/zella_review_post_result"'), 'never the result call that names no claim');
   assert.equal(n('Final check').parameters.options.response.response.neverError, true);
   assert.equal(n('Final check ok').parameters.conditions.conditions[0].leftValue, '={{ $json.statusCode === 200 && $json.body?.go === true }}');
   assert.deepEqual(next('Final check'), ['Final check ok']);

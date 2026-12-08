@@ -3,5 +3,7 @@
 const s = $json || {};
 const ok = (v) => typeof v === 'string' && /^[0-9]{1,30}$/.test(v);
 if (!ok(s.account_id) || !ok(s.location_id) || typeof s.business_id !== 'string') return { json: { skip: true } };
-return { json: { skip: false, business_id: s.business_id,
+// the claim the database gave for this fetch: the key request names it, and the database hands the token only for it
+const claim = typeof s.claim === 'string' && s.claim ? s.claim : null;
+return { json: { skip: false, business_id: s.business_id, claim,
   url: 'https://mybusiness.googleapis.com/v4/accounts/' + s.account_id + '/locations/' + s.location_id + '/reviews?pageSize=50&orderBy=updateTime%20desc' } };
