@@ -42,8 +42,11 @@ const rules = (css) => [...css.replace(/\/\*[\s\S]*?\*\//g, "").matchAll(/([^{}]
   return { selectors, body };
 });
 const declares = (body, prop) => new RegExp(`(^|;)\\s*${prop}\\s*:`).test(body);
-// sets a top margin: margin-top, or the margin shorthand (its first value is the top one, whatever the count of values)
-const setsTopMargin = (body) => declares(body, "margin-top") || declares(body, "margin");
+// sets a top margin: margin-top, the margin shorthand (its first value is the top one, whatever the count of values),
+// or, in horizontal text, margin-block (its first value is the start, the top) and margin-block-start
+const TOP_MARGIN_PROPS = ["margin-top", "margin", "margin-block", "margin-block-start"];
+const setsTopMargin = (body) => TOP_MARGIN_PROPS.some((p) => declares(body, p));
+const topMarginRules = (css) => rules(css).filter((r) => r.selectors.includes(".ic-apply-more") && setsTopMargin(r.body));
 
 // Review P3s (#674): no dead or duplicate rules once the note is a .banner-info.
 test("no page rule repeats what the shared banner already gives the note", () => {
@@ -52,7 +55,7 @@ test("no page rule repeats what the shared banner already gives the note", () =>
   // .banner-info strong already sets the info colour and weight 600
   assert.deepEqual(page.filter((r) => r.selectors.includes(".ic-apply strong")), []);
   // .banner-info details (margin-top 4px) outweighs .ic-apply-more, so its own top margin (margin-top or the margin shorthand), anywhere in its block, never applied
-  assert.deepEqual(page.filter((r) => r.selectors.includes(".ic-apply-more") && setsTopMargin(r.body)), []);
+  assert.deepEqual(topMarginRules(local), []);
   assert.ok(page.some((r) => r.selectors.includes(".ic-apply-more[open] p")), ".ic-apply-more[open] p stays");
 });
 
@@ -67,3 +70,16 @@ test("the admin polish styles the note only as .banner-info, never again as .ic-
   const named = items.filter((x) => /\.ic-apply(?![-\w])/.test(x) && !/\.ic-apply\s+\.ic-apply-icon$/.test(x));
   assert.deepEqual(named, []);
 });
+
+// Mutation cases (review P3 on #674): each way of setting the top margin, added to .ic-apply-more in a copy of the
+// page's styles, is caught; margins that set no top margin (bottom, block end) are not.
+for (const decl of ["margin-top: 6px", "margin: 6px 0 0", "margin-block: 6px 0", "margin-block-start: 6px"]) {
+  test(`a top margin on .ic-apply-more set with "${decl}" is caught`, () => {
+    assert.equal(topMarginRules(`${local}\n.ic-apply-more { color: inherit; ${decl}; }\n`).length, 1);
+  });
+}
+for (const decl of ["margin-bottom: 6px", "margin-block-end: 6px"]) {
+  test(`"${decl}" on .ic-apply-more sets no top margin and is not flagged`, () => {
+    assert.equal(topMarginRules(`${local}\n.ic-apply-more { ${decl}; }\n`).length, 0);
+  });
+}
