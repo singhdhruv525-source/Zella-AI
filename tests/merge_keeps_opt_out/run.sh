@@ -474,8 +474,9 @@ LV="${DB}_lt"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$LV" || exit 1
 dropmade "$LV"
 if blive "$LV" > /dev/null && [ "$(err "$LV" "$REPO/sql/zella_merge_ledger.sql")" = "" ] && [ "$(err "$LV" "$REPO/sql/zella_consent_tie_opt_out.sql")" = "" ]; then
   ld=$(fp "$LV")
-  ( "${P[@]}" -d "$LV" -c "begin" -c "lock table public.customers in row exclusive mode" -c "select pg_sleep(8)" -c "commit" > /dev/null 2>&1 ) &
-  sleep 0.5; l0=$(date +%s%N); lo=$("${P[@]}" -d "$LV" -f "$M" 2>&1); lt=$(( ($(date +%s%N) - l0) / 1000000 )); wait
+  ( "${P[@]}" -d "$LV" -c "begin" -c "lock table public.customers in row exclusive mode" -c "select pg_sleep(8)" -c "commit" > /dev/null 2>&1 ) & lh=$!
+  # wait for that holder only: a bare wait would also wait for the name claim's session (a coprocess) and never return
+  sleep 0.5; l0=$(date +%s%N); lo=$("${P[@]}" -d "$LV" -f "$M" 2>&1); lt=$(( ($(date +%s%N) - l0) / 1000000 )); wait "$lh"
   grep -q "lock timeout" <<< "$lo" && [ "$lt" -le 3500 ] && [ "$(fp "$LV")" = "$ld" ] \
     && ok "while a session holds customers, the file stops after its 2 second lock timeout ($lt ms), changing nothing" || bad "merge file lock timeout: ${lt} ms $(grep -m1 ERROR <<< "$lo")"
 else bad "build of the lock timeout copy"; fi

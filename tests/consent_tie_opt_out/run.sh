@@ -510,8 +510,9 @@ if blive "$KV" > /dev/null; then
   [ "$(err "$KV" "$KL")" = "VERSION_MISMATCH" ] && [ "$(fp "$KV")" = "$kd" ] \
     && ok "an index under the key's name that isn't a valid unique (business_id, id) index stops the ledger file (VERSION_MISMATCH), changing nothing" || bad "wrong key index: $(err "$KV" "$KL")"
   "${P[@]}" -d "$KV" -c "drop index public.customers_business_id_id_key" > /dev/null; kd=$(fp "$KV")
-  ( "${P[@]}" -d "$KV" -c "begin" -c "select count(*) from public.customers" -c "select pg_sleep(8)" -c "commit" > /dev/null 2>&1 ) &
-  sleep 1; ks=$(date +%s%N); ke=$("${P[@]}" -d "$KV" -f "$KL" 2>&1 | grep -m1 -o 'lock timeout'); kt=$(( ($(date +%s%N) - ks) / 1000000 )); wait
+  ( "${P[@]}" -d "$KV" -c "begin" -c "select count(*) from public.customers" -c "select pg_sleep(8)" -c "commit" > /dev/null 2>&1 ) & kh=$!
+  # wait for that holder only: a bare wait would also wait for the name claim's session (a coprocess) and never return
+  sleep 1; ks=$(date +%s%N); ke=$("${P[@]}" -d "$KV" -f "$KL" 2>&1 | grep -m1 -o 'lock timeout'); kt=$(( ($(date +%s%N) - ks) / 1000000 )); wait "$kh"
   [ "$ke" = "lock timeout" ] && [ "$kt" -le 3500 ] && [ "$(fp "$KV")" = "$kd" ] \
     && ok "while a session holds customers, the ledger file stops after its 2 second lock timeout ($kt ms), changing nothing" || bad "key lock timeout: [$ke] ${kt} ms"
 else bad "build of the key copy"; fi
