@@ -748,7 +748,8 @@ customer erasure, and every erasure request, fails with a not-null violation and
 8. `sql/zella_erase_customer_unkeyed_copies.sql` (D-139 follow-up 3), right after step 7: rows with no customer key
    that carry one of the customer's ids are redacted (staff alerts, notifications, event payloads and their workflow
    runs, Meta events by the customer's sender id, usage problems by call, audit values; who did what and when stays).
-   Alerts and events not yet sent or processed are stopped. Adds `zella_erase_redact_json` (no grants).
+   Alerts and events not yet sent or processed are stopped, and a workflow run still going is ended (cancelled), so a
+   late finish is ignored and writes nothing back (D-232). Adds `zella_erase_redact_json` (no grants).
 
 Not erased by steps 5 to 8 (follow-ups for the owner):
 
