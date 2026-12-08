@@ -1950,7 +1950,8 @@ turned on only by the owner, one business first. Each step needs the owner's app
    path is safe at the cap (a reply past the final check is failed after 15 minutes, never posted twice). Just before
    the final check the review is read again on Google, and one that already has a reply is never posted over. Reviews
    are checked every hour, the safety net: picking them up when they arrive (Google's review notifications, owner
-   decision) is decided, not built. A page is kept only
+   decision) is decided, not built; its handler must find the business from the verified link's unique `(provider,
+   location_id)`, never from the payload. A reply found on Google is recorded only when Google's answer names that review. A page is kept only
    for the fetch's own claim, and only reviews that name its location (`zella_review_ingest_for`) (CodeAnt, tenant and
    backend review of #270). It needs step 2's file, so
    this workflow never goes live before that file is applied.

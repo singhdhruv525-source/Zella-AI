@@ -2313,6 +2313,7 @@ test('reviews: only the approved reply is posted, on that exact review', () => {
   assert.equal(ok.business_id, 'b1', 'the business, for its own Google token (TEN-13)');
   // the review itself, read again just before posting (owner P3 on #270)
   assert.equal(ok.review_url, 'https://mybusiness.googleapis.com/v4/accounts/1/locations/2/reviews/AbC_1-x');
+  assert.equal(ok.review_name, 'accounts/1/locations/2/reviews/AbC_1-x');
   assert.equal(runCode('review-post-plan.js', { json: { ...full, business_id: undefined } }).json.skip, true, 'no business, no post');
   assert.equal(runCode('review-post-plan.js', { json: { review_id: 'r1', account_id: '1', location_id: '2', external_id: '../x', reply: 'Hi' } }).json.skip, true);
   assert.equal(runCode('review-post-plan.js', { json: { review_id: 'r1', account_id: '1', location_id: '2', external_id: 'a', reply: 'x'.repeat(4001) } }).json.skip, true);
@@ -3159,10 +3160,17 @@ test('reviews: the worst fetch fits the run with room to spare; a timeout is a f
 // already has a reply is never posted over (ours: recorded as posted; anyone else's: replied elsewhere, with their words);
 // a review that can't be read is not posted this time (a failed attempt). Only a review with no reply goes on
 test('reviews: the review is read again just before posting; one that already has a reply is never posted over', () => {
-  const chk = (json) => runCode('review-check-read.js', { json }).json;
-  assert.deepEqual(chk({ statusCode: 200, body: { reviewId: 'a', starRating: 'FIVE' } }), { state: 'clear', existing_reply: null, status: 200 });
-  assert.deepEqual(chk({ statusCode: 200, body: { reviewReply: { comment: '  ' } } }), { state: 'clear', existing_reply: null, status: 200 });
-  assert.deepEqual(chk({ statusCode: 200, body: { reviewReply: { comment: 'Thanks, Ana! (the owner)' } } }), { state: 'replied', existing_reply: 'Thanks, Ana! (the owner)', status: 200 });
+  // Google's answer must name the planned review of the planned location (tenant review of #270): otherwise it may be
+  // another review's (item pairing gone wrong), so nothing is taken from it and it is not posted this time
+  const RN = 'accounts/1/locations/2/reviews/AbC_1-x';
+  const chk = (json) => runCode('review-check-read.js', { json, nodes: { 'Plan post': { review_name: RN } } }).json;
+  assert.deepEqual(chk({ statusCode: 200, body: { name: RN, reviewId: 'AbC_1-x', starRating: 'FIVE' } }), { state: 'clear', existing_reply: null, status: 200, name: RN });
+  assert.deepEqual(chk({ statusCode: 200, body: { name: RN, reviewReply: { comment: '  ' } } }), { state: 'clear', existing_reply: null, status: 200, name: RN });
+  assert.deepEqual(chk({ statusCode: 200, body: { name: RN, reviewReply: { comment: 'Thanks, Ana! (the owner)' } } }), { state: 'replied', existing_reply: 'Thanks, Ana! (the owner)', status: 200, name: RN });
+  for (const other of ['accounts/1/locations/2/reviews/other', 'accounts/1/locations/9/reviews/AbC_1-x', 'accounts/9/locations/2/reviews/AbC_1-x', undefined]) {
+    assert.deepEqual(chk({ statusCode: 200, body: { name: other, reviewReply: { comment: 'Someone else' } } }), { state: 'failed', existing_reply: null, status: 200, name: null }, String(other));
+  }
+  assert.equal(runCode('review-check-read.js', { json: { statusCode: 200, body: { name: RN } }, nodes: { 'Plan post': {} } }).json.state, 'failed', 'no planned name: never clear');
   for (const bad of [{ statusCode: 404, body: {} }, { statusCode: 500, body: {} }, { error: { message: 'timeout of 15000ms exceeded' } }, {}, { statusCode: 200, body: [] }])
     assert.equal(chk(bad).state, 'failed', JSON.stringify(bad));
   assert.equal(chk({ statusCode: 404, body: {} }).status, 404); assert.equal(chk({ error: {} }).status, null);
@@ -3180,7 +3188,7 @@ test('reviews: the review is read again just before posting; one that already ha
   assert.equal(n('Review replied').parameters.conditions.conditions[0].leftValue, "={{ $json.state === 'replied' }}");
   assert.deepEqual(next('Review replied'), ['Record found reply']); assert.deepEqual(next('Review replied', 1), ['Record review not read']);
   assert.ok(n('Record found reply').parameters.url.endsWith('/rpc/zella_review_post_found_reply'));
-  assert.equal(n('Record found reply').parameters.jsonBody, "={{ JSON.stringify({ p_review_id: $('Plan post').item.json.review_id, p_claim: $('Plan post').item.json.claim, p_existing_reply: $json.existing_reply }) }}");
+  assert.equal(n('Record found reply').parameters.jsonBody, "={{ JSON.stringify({ p_review_id: $('Plan post').item.json.review_id, p_claim: $('Plan post').item.json.claim, p_name: $json.name, p_existing_reply: $json.existing_reply }) }}");
   assert.ok(n('Record review not read').parameters.url.endsWith('/rpc/zella_review_post_not_sent'));
   assert.equal(n('Record review not read').parameters.jsonBody, "={{ JSON.stringify({ p_review_id: $('Plan post').item.json.review_id, p_claim: $('Plan post').item.json.claim, p_stage: 'review', p_status_code: $json.status }) }}");
   // the only way to the final check, and so to Google, is a review read again with no reply

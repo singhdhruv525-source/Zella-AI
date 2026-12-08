@@ -127,7 +127,8 @@ Business Profile API itself) is reported with the sign-in the token is from, and
 change is written back (`AUT-7`), and Zella Voice's Google account as manager from businesses' profiles once none need
 it. The Anthropic key stays on "Ask AI". Reviews are checked every hour: the owner decided new reviews are picked up when
 they arrive, through Google's Business Profile notifications (NEW_REVIEW, UPDATED_REVIEW pushed to Zella Voice); that is
-decided, not built (it needs Google Cloud set up, its own build; the handler calls `zella_review_fetch_now`), and the
+decided, not built (it needs Google Cloud set up, its own build; the handler calls `zella_review_fetch_now` and must find
+the business from the verified link's unique `(provider, location_id)`, never from anything in the payload), and the
 hourly check stays as the safety net. Each fetch starts from the newest reviews and pages back ("Reviews page" to "More
 reviews") only until it meets reviews already read, at most 4 pages of 50 (the backfill when a profile is first linked; a
 regular fetch that stops early carries on at once; a review Google lists late with an older update time can be missed);

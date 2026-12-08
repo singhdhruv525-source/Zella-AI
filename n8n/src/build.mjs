@@ -1238,7 +1238,7 @@ return { json: { claim: $('Plan fetch').item.json.claim, url: $('Plan fetch').it
   code('Check review', [1520, 440], 'review-check-read.js'),
   ifBool('Review clear', [1540, 460], "={{ $json.state === 'clear' }}"),
   ifBool('Review replied', [1560, 800], "={{ $json.state === 'replied' }}"),
-  rpcNode('Record found reply', [1680, 760], 'zella_review_post_found_reply', "={{ JSON.stringify({ p_review_id: $('Plan post').item.json.review_id, p_claim: $('Plan post').item.json.claim, p_existing_reply: $json.existing_reply }) }}", { full: true }),
+  rpcNode('Record found reply', [1680, 760], 'zella_review_post_found_reply', "={{ JSON.stringify({ p_review_id: $('Plan post').item.json.review_id, p_claim: $('Plan post').item.json.claim, p_name: $json.name, p_existing_reply: $json.existing_reply }) }}", { full: true }),
   rpcNode('Record review not read', [1680, 880], 'zella_review_post_not_sent', "={{ JSON.stringify({ p_review_id: $('Plan post').item.json.review_id, p_claim: $('Plan post').item.json.claim, p_stage: 'review', p_status_code: $json.status }) }}", { full: true }),
   rpcNode('Final check', [1560, 480], 'zella_review_post_begin', "={{ JSON.stringify({ p_review_id: $('Plan post').item.json.review_id, p_claim: $('Plan post').item.json.claim, p_sign_in: $('Plan post token').item.json.sign_in }) }}", { full: true }),
   ifBool('Final check ok', [1620, 540], '={{ $json.statusCode === 200 && $json.body?.go === true }}'),
