@@ -1966,8 +1966,10 @@ time after cards 08 and 09; nothing else depends on it, and no function body, ta
 
 1. Read only, before: each function's md5 and grants, and the table's grants (the queries in the file's VERIFY header).
    Expected: `0b8f40ab`, `7cbefabb`, `4f212ddb`, each `{postgres=X/postgres,service_role=X/postgres}`; the table
-   `{postgres=arwdDxtm/postgres,service_role=arwdDxtm/postgres}`. Anything else: stop (the file would refuse with
-   `VERSION_MISMATCH` and change nothing).
+   `{postgres=arwdDxtm/postgres,service_role=arwdDxtm/postgres}`, and postgres owning each function and the table.
+   Anything else: stop (the file would refuse with `VERSION_MISMATCH` and change nothing; it checks the owner itself,
+   since its grant checks leave the owner's own entry out: CodeAnt round 4; the rollback refuses another owner with
+   `ROLLBACK_DRIFT`).
 2. Apply the file. It records exactly what it revoked in `zella_migration_values`. Where `service_role` held SELECT
    WITH GRANT OPTION (`r*` in the ACL), it keeps SELECT and loses only the option, so it can't pass reads of the table on
    to another role (CodeAnt, round 3); the record says so (`select_grantable`).

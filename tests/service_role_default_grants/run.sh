@@ -101,6 +101,17 @@ q "grant update (reason) on public.auto_reload_cap_overrides to service_role" > 
 out=$(mig); [ $? -ne 0 ] && echo "$out" | grep -q 'VERSION_MISMATCH: public.auto_reload_cap_overrides has column grants' \
   && ok "refuses a column grant on the table (VERSION_MISMATCH; CodeAnt on #744)" || bad "column grant: $out"
 q "revoke update (reason) on public.auto_reload_cap_overrides from service_role" > /dev/null
+# a changed owner (CodeAnt round 4 on #744): the guards leave the owner out of the other-grantee count, so the owner
+# must be the one the file was written for, postgres. A function, then the table, owned by another role (authenticated
+# here: changing the owner there and back keeps the ACL exactly) is refused, nothing changed
+q "alter function public.zella_dispatch_destination_guard() owner to authenticated" > /dev/null
+out=$(mig); [ $? -ne 0 ] && echo "$out" | grep -q 'VERSION_MISMATCH: public.zella_dispatch_destination_guard() is not owned by postgres' \
+  && ok "refuses a function owned by another role (VERSION_MISMATCH)" || bad "function owner: $out"
+q "alter function public.zella_dispatch_destination_guard() owner to postgres" > /dev/null
+q "alter table public.auto_reload_cap_overrides owner to authenticated" > /dev/null
+out=$(mig); [ $? -ne 0 ] && echo "$out" | grep -q 'VERSION_MISMATCH: public.auto_reload_cap_overrides is not owned by postgres' \
+  && ok "refuses the table owned by another role (VERSION_MISMATCH)" || bad "table owner: $out"
+q "alter table public.auto_reload_cap_overrides owner to postgres" > /dev/null
 [ "$(acl)" = "$before_acl" ] && ok "the refusals changed nothing (grants as before)" || bad "grants changed by a refusal: $(acl)"
 
 # apply, twice
@@ -152,6 +163,15 @@ q "grant update (reason) on public.auto_reload_cap_overrides to service_role" > 
 out=$(rollback); [ $? -ne 0 ] && echo "$out" | grep -q 'ROLLBACK_DRIFT: public.auto_reload_cap_overrides has column grants' \
   && ok "the rollback refuses a column grant on the table (ROLLBACK_DRIFT)" || bad "rollback over a column grant: $out"
 q "revoke update (reason) on public.auto_reload_cap_overrides from service_role" > /dev/null
+q "alter function public.zella_sms_destination(text) owner to authenticated" > /dev/null
+out=$(rollback); [ $? -ne 0 ] && echo "$out" | grep -q 'ROLLBACK_DRIFT: public.zella_sms_destination(text) is not owned by postgres' \
+  && ok "the rollback refuses a function owned by another role (ROLLBACK_DRIFT; CodeAnt round 4)" || bad "rollback function owner: $out"
+q "alter function public.zella_sms_destination(text) owner to postgres" > /dev/null
+q "alter table public.auto_reload_cap_overrides owner to authenticated" > /dev/null
+out=$(rollback); [ $? -ne 0 ] && echo "$out" | grep -q 'ROLLBACK_DRIFT: public.auto_reload_cap_overrides is not owned by postgres' \
+  && ok "the rollback refuses the table owned by another role (ROLLBACK_DRIFT)" || bad "rollback table owner: $out"
+q "alter table public.auto_reload_cap_overrides owner to postgres" > /dev/null
+[ "$(acl)" = "$after_acl" ] && ok "the owner refusals changed nothing" || bad "owner refusals changed grants: $(acl)"
 out=$(rollback) && [ "$(acl)" = "$before_acl" ] && ok "with the drift undone the rollback restores production's grants" || bad "final rollback: $out"
 # CodeAnt nitpick on #744: a right service_role held WITH GRANT OPTION comes back with it. One function's EXECUTE and
 # the table's DELETE are held with the option; the file records them, and the rollback gives back exactly that ACL

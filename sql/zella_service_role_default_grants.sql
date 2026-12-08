@@ -23,7 +23,7 @@
 -- VERSION GUARD (DB-3): each of the three functions must be md5(pg_get_functiondef) zella_sms_destination
 -- 0b8f40ab34fb826c9e231c59169c18f1, zella_dispatch_destination_ok 7cbefabbb16b2faf013b3413bd3d7ef9,
 -- zella_dispatch_destination_guard 4f212ddbbd84ed4cf6c923a84843f47e (production's, read 8 Dec 2026; the same on
--- Postgres 16 and 17). Grants: no grantee but the owner and service_role; service_role holds EXECUTE or nothing on
+-- Postgres 16 and 17). Owner: postgres, of each function and the table. Grants: no grantee but the owner and service_role; service_role holds EXECUTE or nothing on
 -- each function, and on the table either production's set (select plus everything revoked here) or select only.
 -- No column grant on the table (pg_attribute.attacl), which a table ACL check would not see.
 -- Anything else stops with VERSION_MISMATCH and nothing changes. After the revoke it checks the result (a grant made
@@ -65,6 +65,8 @@ declare
                                   '4f212ddbbd84ed4cf6c923a84843f47e'];
   tbl constant regclass := to_regclass('public.auto_reload_cap_overrides');
   sr oid := (select oid from pg_roles where rolname = 'service_role');
+  -- the owner the file was written for (CodeAnt round 4): the grant checks leave the owner out, so it is checked itself
+  own oid := (select oid from pg_roles where rolname = 'postgres');
   -- what production's default privileges add beyond the file's select (maintain exists from Postgres 17)
   extra text[] := array['DELETE','INSERT','REFERENCES','TRIGGER','TRUNCATE','UPDATE']
                   || case when current_setting('server_version_num')::int >= 170000 then array['MAINTAIN'] else '{}'::text[] end;
@@ -85,6 +87,9 @@ begin
       raise exception 'VERSION_MISMATCH: % is not the version this file was written for (md5 %)',
         fns[i], case when f is null then 'absent' else md5(pg_get_functiondef(f)) end;
     end if;
+    if (select proowner from pg_proc where oid = f) is distinct from own then
+      raise exception 'VERSION_MISMATCH: % is not owned by postgres (owner %)', fns[i], (select pg_get_userbyid(proowner) from pg_proc where oid = f);
+    end if;
     select array_agg(a.privilege_type order by a.privilege_type) filter (where a.grantee = sr),
            count(*) filter (where a.grantee not in (p.proowner, sr))
       into held, others
@@ -98,6 +103,9 @@ begin
       fn_go := fn_go || fns[i];
     end if;
   end loop;
+  if (select relowner from pg_class where oid = tbl) is distinct from own then
+    raise exception 'VERSION_MISMATCH: public.auto_reload_cap_overrides is not owned by postgres (owner %)', (select pg_get_userbyid(relowner) from pg_class where oid = tbl);
+  end if;
   select array_agg(a.privilege_type order by a.privilege_type) filter (where a.grantee = sr),
          count(*) filter (where a.grantee not in (c.relowner, sr))
     into t_held, others

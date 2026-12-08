@@ -5,7 +5,8 @@
 -- public.auto_reload_cap_overrides next to the select it kept: production's grants of 8 Dec 2026 again. With no record
 -- (never applied, already rolled back, or applied where there was nothing to revoke) it changes nothing.
 -- Changes no function body, table, row or other grantee. Refuses (ROLLBACK_DRIFT, nothing changed) unless the three
--- functions are still the versions the file checked (md5) and the grants are exactly what the file left.
+-- functions are still the versions the file checked (md5), each function and the table are still owned by postgres,
+-- and the grants are exactly what the file left.
 -- Not a guarded rollback (sql/zella_rollback_approvals.sql): it gives back to the server's own full-access role what
 -- it held before, and opens nothing to anon, authenticated or any business. Safe to run twice. Run with
 -- sql/rollback/run.sh, with the owner's approval (NN-4).
@@ -26,6 +27,8 @@ declare
                                   '4f212ddbbd84ed4cf6c923a84843f47e'];
   tbl constant regclass := to_regclass('public.auto_reload_cap_overrides');
   sr oid := (select oid from pg_roles where rolname = 'service_role');
+  -- the owner the file was written for (CodeAnt round 4): the grant checks leave the owner out, so it is checked itself
+  own oid := (select oid from pg_roles where rolname = 'postgres');
   rec jsonb; fn_back text[]; t_back text[]; t_want text[]; fn_go text[]; t_go text[]; t_go_want text[];
   sel_go boolean;   -- SELECT was held WITH GRANT OPTION and the file took only the option (CodeAnt round 3 on #744)
   f regprocedure; i int; n int; held text[]; others int;
@@ -60,6 +63,9 @@ begin
       raise exception 'ROLLBACK_DRIFT: % is not the version the file checked (md5 %)',
         fns[i], case when f is null then 'absent' else md5(pg_get_functiondef(f)) end;
     end if;
+    if (select proowner from pg_proc where oid = f) is distinct from own then
+      raise exception 'ROLLBACK_DRIFT: % is not owned by postgres (owner %)', fns[i], (select pg_get_userbyid(proowner) from pg_proc where oid = f);
+    end if;
     select count(*) filter (where a.grantee = sr), count(*) filter (where a.grantee not in (p.proowner, sr))
       into n, others
       from pg_proc p left join lateral aclexplode(p.proacl) a on true where p.oid = f;
@@ -67,6 +73,9 @@ begin
       raise exception 'ROLLBACK_DRIFT: % has grants the file did not leave (%)', fns[i], (select proacl from pg_proc where oid = f);
     end if;
   end loop;
+  if (select relowner from pg_class where oid = tbl) is distinct from own then
+    raise exception 'ROLLBACK_DRIFT: public.auto_reload_cap_overrides is not owned by postgres (owner %)', (select pg_get_userbyid(relowner) from pg_class where oid = tbl);
+  end if;
   select array_agg(a.privilege_type order by a.privilege_type) filter (where a.grantee = sr),
          count(*) filter (where a.grantee not in (c.relowner, sr))
     into held, others
