@@ -8,9 +8,9 @@ export function autopayWords(emailLive, card = "this card") {
   return { onText: `We'll charge ${card} on each renewal date.`, offText: "You'll pay each bill yourself." };
 }
 
-// Auto pay off (owner, 5 Dec 2026, D-137, D-138 and D-218; wording, owner, 8 Dec 2026): the next period can be paid from 7
-// days before the renewal date (#703 opens it; #702 ships only with or after #703, so this never shows before paying early
-// works), and the AI receptionist and automations pause on the renewal date while it is unpaid ("pause" everywhere, main,
+// Auto pay off (owner, 5 Dec 2026, D-137 and D-218; wording, owner, 8 Dec 2026): the next period can be paid from 7 days
+// before the renewal date (the D-218 early checkout, "Pay for next month"; #702 ships only with or after it, so this never
+// shows before paying early works), and the AI receptionist and automations pause on the renewal date while it is unpaid ("pause" everywhere, main,
 // 5 Dec 2026, BRD-4). interval: the plan's billing_interval; a period is named only when it is known.
 // While paused, calls are forwarded to the business's own phone, its fallback number (D-76, sql/zella_payment_stop_calls.sql;
 // D-126 makes one mandatory), the same words as the CRM banner (paymentStop.js, BRD-4). The no fallback number words

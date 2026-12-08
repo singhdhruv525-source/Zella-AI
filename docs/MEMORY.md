@@ -608,7 +608,7 @@ most often needed:
   email goes out except opt-out and consent messages (social and review replies included), and the payment-stop
   switch stays off until every CRM page is swept; while paused a standalone pack purchase and auto reload are refused, cancelling invitations, disconnecting
   integrations and changing the fallback number stay allowed, and an earlier invitation can still be accepted (view
-  only); the Auto pay off dialog keeps a pay-early line, "You can pay for your next month from 7 days before your renewal date." (owner's final wording, 8 Dec 2026, replacing D-214's removal), and #702 ships only with or after #703's early bill, so the promise never shows before paying early works; a paused business resumes through a
+  only); the Auto pay off dialog keeps a pay-early line, "You can pay for your next month from 7 days before your renewal date." (owner's final wording, 8 Dec 2026, replacing D-214's removal), and #702 ships only with or after the D-218 early checkout ("Pay for next month", the same prepaid checkout as D-217; owner, 8 Dec 2026, not #703's separate invoice), so the promise never shows before paying early works; a paused business resumes through a
   prepaid checkout on its billing page (all plans and add-ons, running total, resumes at once on the chosen plan,
   a downgrade included), not by paying an invoice (D-217, updates D-210 and D-216); with automatic payment off the
   early bill is that same checkout, offered from 7 days before renewal, with no separate plan bill (D-218); paying to

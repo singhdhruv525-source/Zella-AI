@@ -181,9 +181,9 @@ test("the old /pay addresses redirect into the CRM's own payment pages, keeping 
 });
 
 // D-137, D-138 and D-218 (owner, 5 Dec 2026; wording, owner, 8 Dec 2026): with Auto pay off the next period can be paid
-// from 7 days before the renewal date (#703 opens it), and service pauses on the renewal date if it is unpaid. No screen
-// may say "5 days after it's due" or "due 3 days after renewal" (architecture v2, G-05). #702 ships only with or after
-// #703, so this is never shown before paying early works.
+// from 7 days before the renewal date (the D-218 early checkout, "Pay for next month"), and service pauses on the renewal
+// date if it is unpaid. No screen may say "5 days after it's due" or "due 3 days after renewal" (architecture v2, G-05).
+// #702 ships only with or after that checkout, so this is never shown before paying early works.
 test("Auto pay off words: pay early from 7 days before; unpaid on the renewal date, the AI receptionist and automations pause (D-137, D-138, D-218; owner's wording, 8 Dec)", async () => {
   const { autopayOffRule, nextPaymentLine } = await import("../src/billing/payState.js");
   const TAIL = " If it isn't paid by your renewal date, your AI receptionist and automations pause until it is. While they're paused, calls go to your own phone.";

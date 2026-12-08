@@ -1043,16 +1043,16 @@ turns the stop on.
    Verify: `select md5(pg_get_functiondef('public.zella_billing_maybe_reload(uuid,text)'::regprocedure));` gives one of
    the two results above.
 5c. The web build with the Auto pay off words (pull request #702, G-05; D-137, D-138, D-218; owner's wording, 8 Dec 2026):
-   **merge and deploy only with or after** step 5a (G-01, pull request #691) and the 7-day early bill (G-03, pull
-   request #703, its `sql/zella_prepaid_bills.sql` and the billing worker that calls `zella_prepaid_bill_sweep`). No
-   switch or check in the web build gates the line, so this order is the gate: the Payments panel's Turn Auto pay off
+   **merge and deploy only with or after** step 5a (G-01, pull request #691) and the D-218 early checkout (the "Pay for next month" button on the Billing page, the same prepaid checkout as Pay to resume, D-217), offered from 7 days before
+   renewal with its emailed link (owner, 8 Dec 2026; not #703's separate invoice, which is being rebuilt). No switch
+   or check in the web build gates the line, so this order is the gate: the Payments panel's Turn Auto pay off
    dialog says "You can pay for your next month from 7 days before your renewal date." ("your next year" on a yearly plan), and that the AI receptionist and automations pause on the
    renewal date while it is unpaid; neither is true before them (`NN-11`).
    The panel says "paused" only from `zella_payment_stop_state`, for every reason it gives (`renewal_unpaid`, `past_due`,
    `paused_nonpayment`), and "past due" only from the subscription's status, never from the date; while paused it says
    calls go to the business's own phone (D-76). Verify:
-   with Auto pay off, Settings, Billing and subscription, Invoices and payments shows the early bill under Invoices
-   in the 7 days before a renewal.
+   with Auto pay off, the Billing page offers "Pay for next month" (the prepaid checkout) in the 7 days before a
+   renewal.
    **Go live blocker (G-27):** every other screen that says service is stopped reads the server's stop state, not the
    renewal date in the browser; that pull request follows #702 and ships before step 6.
    **Calls while paused (G-37, D-131):** the paused alert says "Calls go to your own phone.", true only when the
