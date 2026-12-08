@@ -794,7 +794,12 @@ or erased customer exists), then `sql/rollback/zella_erase_customer_everything_r
 drops `zella_erase_customer_records` and the D-232 guards). It refuses (`ROLLBACK_BLOCKED`, naming the count, nothing
 changed) while any erased customer exists (a `customer_erased` audit record): only step 5's guards keep their late
 details out, so roll forward instead. It locks `customers` in exclusive mode for its short transaction (at most 2
-seconds' wait): foreign key checks of writers that link a customer wait meanwhile, so run it at a quiet time. Then `sql/rollback/zella_erase_customer_lost_reason_rollback.sql` (it restores step 3's
+seconds' wait): foreign key checks of writers that link a customer wait meanwhile, so run it at a quiet time.
+The count includes customers erased before step 5 (production's erasure writes the same record), so the rollback may be
+unavailable from the day step 5 is applied. Before deploying, check it read-only:
+`select count(distinct entity_id) from public.audit_logs where entity_type = 'customer' and action = 'customer_erased';`
+More than 0 means the rollbacks of steps 5, 6 and 9 are refused from the start: deploy only if rolling forward is
+acceptable. Then `sql/rollback/zella_erase_customer_lost_reason_rollback.sql` (it restores step 3's
 version and production's `zella_set_lead_stage`), then
 `sql/rollback/zella_erase_customer_qualification_rollback.sql`, before any rollback of #223, #215 or
 `sql/zella_privacy_retention.sql`. It restores the function exactly, so erasures fail again; customers erased in
@@ -1353,6 +1358,28 @@ with it. Each step needs the owner's approval on its own, with a backup before a
 4. Rollback if needed: `sql/rollback/run.sh sql/rollback/zella_brand_name_full_rollback.sql ...` (refuses if a function
    changed since; restores every archived body exactly and removes the archive rows).
 
+
+## Texting registration: "Send it again" (owner decision D-93, 4 Dec 2026)
+
+`sql/zella_texting_registration_send_again.sql` lets an owner or admin ask Zella Voice to send the business's texting
+registration again after the carriers ask for a change (M10 "Fix the registration"). The team resubmits by hand; no
+provider is called. Each step needs the owner's approval (`NN-4`):
+
+1. Needs `sql/zella_texting_registration.sql` applied first.
+2. Apply `sql/zella_texting_registration_send_again.sql` (read committed; it takes the schema change lock). Verify:
+   `select count(*) from public.texting_registrations where fix_requested_at is not null;` is 0.
+3. Deploy the web app (the Texting registration card on Messaging setup). It reads only the columns it shows: from step 2
+   members can't read the request's note or who asked (owners and admins read them through
+   `zella_texting_registration_fix_request`), and the card asks `zella_texting_customer_state` whether the business
+   has an active number and texting is switched on, so the web app goes after the file.
+4. Rollback if needed: the web app first, then `sql/rollback/zella_texting_registration_send_again_rollback.sql`
+   (exact, the table's grants included: the file keeps its raw ACL in `zella_migration_values` and the rollback gives
+   every role back what it held, in order; refused once a business has asked: roll forward).
+5. Operations: a `texting_registration_send_again` alert means a business asked. Check its details, resubmit by hand in
+   the carrier provider's dashboard (a live step the owner approves), then record `submitted` with the audited admin
+   function.
+
+It sets a 5 second lock timeout for its table lock (AI-12): if the table is busy it refuses, and is run again.
 ## Refused cross-business requests are recorded (tenant isolation finding F-13, group REC; 5 Dec 2026)
 
 `sql/zella_tenant_mismatch_log.sql` is built, not applied. It adds new objects only: the append only table
