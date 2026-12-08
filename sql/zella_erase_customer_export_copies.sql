@@ -18,15 +18,23 @@
 --   3. The business's live exports are locked first (FOR UPDATE): a finish in progress (zella_export_finish locks its
 --      job) commits before the reads above, so a just-finished export is ended in 1; a later finish waits for the
 --      erasure and then sees the mark; a table copy in progress commits first, so its job is marked (found by review).
+--   3b. An export made after that scan, even while the erasure runs, is not locked by it (found by review): the
+--      erasure first takes the business's export copy lock exclusively, and zella_export_rows takes it shared before it
+--      copies a table, so such a copy waits for the erasure and copies the customer already erased, and a copy in
+--      progress commits before the erasure marks its export.
+--   1b. A ready export whose 7 days ran out but which zella_export_claim hasn't marked expired yet is ended and audited
+--      too (found by review): its files are still stored, and the purge finds it by its status.
 --   4. zella_export_finish returns and audits the status actually stored (found by review): 'expired' for an export
 --      the trigger ended, never 'ready'; the business-export worker reports that as ended by an erasure.
 --   The audit records hold no personal data.
 --   Not done here: deleting the files stored in the business-exports bucket; sql/zella_export_file_purge.sql (PR #700)
 --   deletes the files of every ended export once its switch is on.
--- VERSION GUARD (DB-3): zella_erase_customer_records must be follow up 1's version b8afb89752caebe316225e0323343f0d
--- (-> a7760aac3aea4a53d3c439c4f43735a0) or this file's, and zella_export_erasure_end absent or this file's
+-- VERSION GUARD (DB-3): zella_erase_customer_records must be follow up 1's version 0184108cd86c06e9a09b049ebafd76c9
+-- (-> a212e45aabb4b3e7b50ed4c1dae9a4f1) or this file's, and zella_export_erasure_end absent or this file's
 -- (d2cd6678175e81c9123c373d541ac1ed), and zella_export_finish production's (323275293be575c3c43bb3a0982eff14 ->
--- 77cae5be7336f6b4593b6e57b8c73be3) or this file's; otherwise VERSION_MISMATCH and nothing changes.
+-- 77cae5be7336f6b4593b6e57b8c73be3) or this file's, and zella_export_rows production's (4adac74824a52691f0c50d87b4109dbb
+-- -> 2c71d4046478bb08a031a91c4257d9c7) or #283's (sql/zella_export_no_model.sql, c35c7bc3e6fccea14805b970a03dd3b1 ->
+-- b70d20cf0b4e69e054c6c666cede5abe) or this file's; otherwise VERSION_MISMATCH and nothing changes.
 -- ORDER: right after sql/zella_erase_customer_call_metadata.sql. Runs at read committed only, after the schema change
 -- lock. SAFE TO RUN TWICE (DB-2).
 -- WHO CAN DO WHAT AFTER: unchanged.
@@ -48,12 +56,12 @@ begin
   -- check public.zella_erase_customer_records(uuid,uuid)
   if to_regprocedure('public.zella_erase_customer_records(uuid,uuid)') is null then raise exception 'VERSION_MISMATCH: public.zella_erase_customer_records(uuid,uuid) is missing'; end if;
   v := md5(pg_get_functiondef('public.zella_erase_customer_records(uuid,uuid)'::regprocedure));
-  if not (jsonb_build_object('b8afb89752caebe316225e0323343f0d', 'a7760aac3aea4a53d3c439c4f43735a0') ? v or exists (select 1 from jsonb_each_text(jsonb_build_object('b8afb89752caebe316225e0323343f0d', 'a7760aac3aea4a53d3c439c4f43735a0')) k where k.value = v)) then
+  if not (jsonb_build_object('0184108cd86c06e9a09b049ebafd76c9', 'a212e45aabb4b3e7b50ed4c1dae9a4f1') ? v or exists (select 1 from jsonb_each_text(jsonb_build_object('0184108cd86c06e9a09b049ebafd76c9', 'a212e45aabb4b3e7b50ed4c1dae9a4f1')) k where k.value = v)) then
     raise exception 'VERSION_MISMATCH: public.zella_erase_customer_records(uuid,uuid) is not a version this file was written for';
   end if;
   -- change public.zella_erase_customer_records(uuid,uuid) (skipped when it is already this file's version)
   d := pg_get_functiondef('public.zella_erase_customer_records(uuid,uuid)'::regprocedure); v := md5(d);
-  if jsonb_build_object('b8afb89752caebe316225e0323343f0d', 'a7760aac3aea4a53d3c439c4f43735a0') ? v then
+  if jsonb_build_object('0184108cd86c06e9a09b049ebafd76c9', 'a212e45aabb4b3e7b50ed4c1dae9a4f1') ? v then
     if (length(d) - length(replace(d, $o$
 end
 $function$$o$, ''))) / length($o$
@@ -70,11 +78,17 @@ $function$$o$, $n$
   -- The business's live exports are locked first: a finish in progress (zella_export_finish locks its job) commits
   -- before the reads below, and one that comes later waits for this erasure and then sees its mark; a table copy in
   -- progress (a key share lock through business_export_tables' foreign key) commits first, so its job is marked.
+  -- The business's export copy lock is taken first, exclusively: a copy (zella_export_rows takes it shared before it
+  -- reads a table) of an export made after the scan below, even one made while this erasure runs, waits for this
+  -- erasure and copies the customer already erased; a copy in progress commits first and its job is marked below.
+  perform pg_advisory_xact_lock(hashtextextended('zella_export_copy:' || p_business_id::text, 0));
   perform 1 from public.business_export_jobs j
    where j.business_id = p_business_id and j.status in ('ready', 'approved', 'running') for update;
   with ended as (
-    update public.business_export_jobs j set status = 'expired', expires_at = now()
-     where j.business_id = p_business_id and j.status = 'ready' and (j.expires_at is null or j.expires_at > now())
+    -- also one whose 7 days ran out but is still 'ready' (zella_export_claim marks those expired later): its files are
+    -- still stored, so it is ended and audited too, and the export file purge finds it
+    update public.business_export_jobs j set status = 'expired', expires_at = least(coalesce(j.expires_at, now()), now())
+     where j.business_id = p_business_id and j.status = 'ready'
        and exists (select 1 from public.customers c where c.id = p_customer_id and c.created_at <= coalesce(j.finished_at, now()))
     returning j.id)
   insert into public.audit_logs (business_id, user_id, action, entity_type, entity_id, new_data)
@@ -86,9 +100,9 @@ $function$$o$, $n$
      and exists (select 1 from public.business_export_tables t where t.job_id = j.id);
 end
 $function$$n$);
-    if md5(d) <> jsonb_build_object('b8afb89752caebe316225e0323343f0d', 'a7760aac3aea4a53d3c439c4f43735a0') ->> v then raise exception 'VERSION_MISMATCH: unexpected new public.zella_erase_customer_records(uuid,uuid) definition'; end if;
+    if md5(d) <> jsonb_build_object('0184108cd86c06e9a09b049ebafd76c9', 'a212e45aabb4b3e7b50ed4c1dae9a4f1') ->> v then raise exception 'VERSION_MISMATCH: unexpected new public.zella_erase_customer_records(uuid,uuid) definition'; end if;
     execute d;
-    if md5(pg_get_functiondef('public.zella_erase_customer_records(uuid,uuid)'::regprocedure)) <> jsonb_build_object('b8afb89752caebe316225e0323343f0d', 'a7760aac3aea4a53d3c439c4f43735a0') ->> v then raise exception 'VERSION_MISMATCH: stored public.zella_erase_customer_records(uuid,uuid) differs'; end if;
+    if md5(pg_get_functiondef('public.zella_erase_customer_records(uuid,uuid)'::regprocedure)) <> jsonb_build_object('0184108cd86c06e9a09b049ebafd76c9', 'a212e45aabb4b3e7b50ed4c1dae9a4f1') ->> v then raise exception 'VERSION_MISMATCH: stored public.zella_erase_customer_records(uuid,uuid) differs'; end if;
   end if;
 end $zdo$;
 
@@ -150,4 +164,35 @@ begin
   execute d;
   if md5(pg_get_functiondef(f)) <> known ->> v then raise exception 'VERSION_MISMATCH: the stored zella_export_finish differs after the change'; end if;
 end $zdo$;
+-- zella_export_rows takes the business's export copy lock, shared, before it copies a table (CodeAnt on #692): the
+-- erasure above takes it exclusively first, so a copy of an export made after the erasure's scan, even one made while
+-- the erasure runs, waits for it and copies the customer already erased. Production's version
+-- (sql/zella_business_export.sql) or #283's (sql/zella_export_no_model.sql), or this file's; else VERSION_MISMATCH.
+do $zdo$
+declare
+  f constant regprocedure := to_regprocedure('public.zella_export_rows(uuid,uuid,text,text,integer)');
+  old_text constant text := $o$  if not exists (select 1 from business_export_tables where job_id = j.id and table_name = p_table) then
+$o$;
+  new_text constant text := $n$  if not exists (select 1 from business_export_tables where job_id = j.id and table_name = p_table) then
+    -- the business's export copy lock, shared (D-139 follow up 2, PRV-5): a customer erasure of this business takes it
+    -- exclusively, so this copy waits for an erasure in progress and copies what it left, and an erasure waits for
+    -- this copy and then marks the export, which ends when it finishes (zella_export_erasure_end)
+    perform pg_advisory_xact_lock_shared(hashtextextended('zella_export_copy:' || j.business_id::text, 0));
+$n$;
+  known constant jsonb := jsonb_build_object('4adac74824a52691f0c50d87b4109dbb', '2c71d4046478bb08a031a91c4257d9c7', 'c35c7bc3e6fccea14805b970a03dd3b1', 'b70d20cf0b4e69e054c6c666cede5abe');
+  d text; v text;
+begin
+  if f is null then raise exception 'VERSION_MISMATCH: public.zella_export_rows is missing'; end if;
+  d := pg_get_functiondef(f); v := md5(d);
+  if exists (select 1 from jsonb_each_text(known) k where k.value = v) then return; end if;   -- already applied
+  if not known ? v then raise exception 'VERSION_MISMATCH: public.zella_export_rows is not a version this file was written for'; end if;
+  if (length(d) - length(replace(d, old_text, ''))) / length(old_text) <> 1 then
+    raise exception 'VERSION_MISMATCH: the table copy check in zella_export_rows was not found exactly once';
+  end if;
+  d := replace(d, old_text, new_text);
+  if md5(d) <> known ->> v then raise exception 'VERSION_MISMATCH: unexpected patched zella_export_rows definition'; end if;
+  execute d;
+  if md5(pg_get_functiondef(f)) <> known ->> v then raise exception 'VERSION_MISMATCH: the stored zella_export_rows differs after the change'; end if;
+end $zdo$;
+
 commit;
