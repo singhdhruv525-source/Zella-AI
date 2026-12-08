@@ -75,7 +75,9 @@ export function cancelledOrder(r, id) {
 
 // The words sql/zella_number_release_expiry.sql records on a release request it closed (no person decided it; D-114).
 export const EXPIRED_REASON = "Expired: not decided within 7 days while number ordering was off.";
-const isExpired = (row) => row?.status === "cancelled" && !row.decided_by_email && row.decision_reason === EXPIRED_REASON;
+// only the expiry job leaves decided_by empty: a person's cancel is never "Expired", whatever its reason says, even when
+// their email isn't joined (reviewer P3 on #603; the list and the request answer both carry decided_by)
+const isExpired = (row) => row?.status === "cancelled" && row.decided_by == null && !row.decided_by_email && row.decision_reason === EXPIRED_REASON;
 // Who decided an order, for the Decided column.
 export function decidedBy(row) {
   if (row?.decided_by_email) return row.decided_by_email;

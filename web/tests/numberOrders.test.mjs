@@ -238,3 +238,18 @@ test("a retry that returns an expired release request says Expired, as the table
   assert.equal(requestOutcome({ order: expired }), "This request was already saved. Its status is now Expired.");
   assert.equal(requestOutcome({ order: { ...expired, decided_by: "ca000000-0000-0000-0000-000000000001", decided_by_email: "owner@example.com", decision_reason: "Wrong number" } }), "This request was already saved. Its status is now Canceled.");
 });
+
+// Reviewer P3 on #603 (numberOrders.js isExpired): only the expiry job leaves decided_by empty. A person's cancel that
+// happens to carry the expiry sentence, with their email not joined (decided_by set, decided_by_email null), is a
+// cancel, never "Expired"; the list and the request answer both carry decided_by
+test("an order a person canceled is never read as expired, whatever its reason says", async () => {
+  const { orderStatus, expiredNote, decidedBy, requestOutcome, EXPIRED_REASON } = await import("../src/admin/numberOrders.js");
+  const byPerson = { kind: "release", status: "cancelled", decided_by: "ca000000-0000-0000-0000-000000000001", decided_by_email: null, decision_reason: EXPIRED_REASON };
+  assert.deepEqual(orderStatus(byPerson), ["Canceled", "neutral"]);
+  assert.equal(expiredNote(byPerson), "");
+  assert.equal(decidedBy(byPerson), "Unknown");
+  assert.equal(requestOutcome({ order: { ...byPerson, repeated: true } }), "This request was already saved. Its status is now Canceled.");
+  const byJob = { ...byPerson, decided_by: null };
+  assert.deepEqual(orderStatus(byJob), ["Expired", "warning"]);
+  assert.equal(requestOutcome({ order: { ...byJob, repeated: true } }), "This request was already saved. Its status is now Expired.");
+});
