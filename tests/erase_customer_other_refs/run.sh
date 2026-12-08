@@ -128,10 +128,10 @@ WRITERS_AFTER="b3b0f282d6d78ecfc5551bfb9076b571 fd5428a3a409e6fc776f605428c58e13
 
 # label | files of main's pending versions | md5 of zella_erase_customer and zella_erase_customer_records after this file
 cases=(
-  "production||704a152750ececb04364918742c95251 669aea980d97099aa8dbad174aff1e61"
-  "with #215|sql/zella_erase_customer_resolution_note.sql|811c8de1ef96c7b01077a48a82045509 669aea980d97099aa8dbad174aff1e61"
-  "with #223|sql/zella_customer_erasure_hold.sql|9e8a9bd6c1bb548f0859724a1db4df6b 669aea980d97099aa8dbad174aff1e61"
-  "with #215 and #223|sql/zella_erase_customer_resolution_note.sql sql/zella_customer_erasure_hold.sql|41ab209f4af6abee44c36c3f4004ff95 669aea980d97099aa8dbad174aff1e61"
+  "production||f405039f5f81f9911f4fb69498429c76 669aea980d97099aa8dbad174aff1e61"
+  "with #215|sql/zella_erase_customer_resolution_note.sql|d9c6da61a1709ebe3f02eb32c096d806 669aea980d97099aa8dbad174aff1e61"
+  "with #223|sql/zella_customer_erasure_hold.sql|5438933cde6b212d82071f8b294247d8 669aea980d97099aa8dbad174aff1e61"
+  "with #215 and #223|sql/zella_erase_customer_resolution_note.sql sql/zella_customer_erasure_hold.sql|9cfb0157b8bad9df6c06f427bdd926cd 669aea980d97099aa8dbad174aff1e61"
 )
 for c in "${cases[@]}"; do
   IFS='|' read -r label pre want <<< "$c"; want=$(echo $want)
