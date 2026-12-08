@@ -64,7 +64,15 @@ function db(opts: { enabled?: boolean; refuse?: string; refuseOn?: Record<string
       if (fn === "zella_number_order_claim") { if (o.status !== "approved") return { data: null, error: { message: "NOT_APPROVED" } }; o.status = "placing"; }
       if (fn === "zella_number_order_finish") Object.assign(o, { status: args.p_outcome, provider_order_id: args.p_order_id, provider_number_id: args.p_number_id, vapi_phone_number_id: args.p_vapi_id ?? o.vapi_phone_number_id, error: args.p_error });
       if (fn === "zella_number_order_cancel") o.status = "cancelled";
-      if (fn === "zella_number_order_cancel_approved") { if (o.status !== "approved") return { data: null, error: { message: "NOT_APPROVED" } }; o.status = "cancelled"; }
+      if (fn === "zella_number_order_cancel_approved") {
+        // as sql/zella_number_order_cancel_approved.sql: the reason first (10 to 300 characters, as PostgreSQL counts
+        // them), then claimed or sent orders (ORDER_CLAIMED), then anything else that isn't approved (NOT_APPROVED)
+        const n = [...String(args.p_reason ?? "").trim()].length;
+        if (n < 10 || n > 300) return { data: null, error: { message: "REASON_LENGTH" } };
+        if (["placing", "completed", "failed", "needs_check"].includes(String(o.status))) return { data: null, error: { message: "ORDER_CLAIMED" } };
+        if (o.status !== "approved") return { data: null, error: { message: "NOT_APPROVED" } };
+        o.status = "cancelled";
+      }
       if (fn === "zella_number_order_resolve") { if (o.status !== "needs_check") return { data: null, error: { message: "NOT_NEEDS_CHECK" } }; o.status = args.p_outcome; }
       return { data: { ...o }, error: null };
     },
@@ -334,6 +342,23 @@ Deno.test("the owner or the partner cancels an approved, unclaimed order: the da
   const call = d.calls.find((c) => c[0] === "zella_number_order_cancel_approved")!;
   assertEquals(call[1], { p_actor: "admin-user", p_id: order.id, p_reason: "Ordering was switched off" });
   assertEquals(seen, []);
+});
+
+Deno.test("canceling an approved order: the reason reaches the database whole, and a claimed order is ORDER_CLAIMED", async () => {
+  reset(); const d = db();
+  const { order } = await request(d);
+  d.orders.get(String(order.id))!.status = "approved";
+  // 301 characters: refused by the database (REASON_LENGTH), never cut to 300 and saved short in the audit row
+  const long = "Ordering was switched off. ".padEnd(301, "x");
+  const err = await assertRejects(() => run(d, "number_order_cancel_approved", { id: order.id, reason: long }), InputError);
+  assert(err.message.includes("10 to 300 characters"), err.message);
+  assertEquals(d.calls.at(-1)![1].p_reason, long);
+  assertEquals(d.orders.get(String(order.id))!.status, "approved");
+  for (const status of ["placing", "completed", "failed", "needs_check"]) {
+    d.orders.get(String(order.id))!.status = status;
+    const e = await assertRejects(() => run(d, "number_order_cancel_approved", { id: order.id, reason: "Ordering was switched off" }), InputError);
+    assertEquals([e.message.includes("already being placed or was sent"), (e as InputError).status], [true, 409], status);
+  }
 });
 
 Deno.test("canceling an approved order: the database's refusals keep their words; a missing id or function is plain", async () => {

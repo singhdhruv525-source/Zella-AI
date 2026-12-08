@@ -1040,7 +1040,9 @@ Each step needs its own approval (`NN-4`).
 3. The web build (AI and phone, Numbers, Orders and moves: "Cancel order" on an approved order).
 
 Rollback: the previous web build, the previous edge function, then
-`sql/rollback/zella_number_order_cancel_approved_rollback.sql`. Orders it canceled stay canceled.
+`sql/rollback/zella_number_order_cancel_approved_rollback.sql`. Orders it canceled stay canceled. Its line in `docs/admin/deploy-order.txt` is
+after `zella_number_order_requests_off` (#401). The edge sends the reason whole (capped at 2000 characters), so the
+database refuses one over 300 characters (`REASON_LENGTH`) rather than saving it cut short.
 
 ## Owner invitation acceptance (CodeRabbit finding, PR #218; 4 Dec 2026)
 

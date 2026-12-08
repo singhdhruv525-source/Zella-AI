@@ -310,7 +310,9 @@ export function providerHandlers(admin: SupabaseClient, fields: Json, kit: Platf
   // in the database; nothing is sent to a provider.
   const number_order_cancel_approved = async () => {
     const id = kit.requireId(fields.id, "order");
-    const { data, error } = await admin.rpc("zella_number_order_cancel_approved", { p_actor: userId, p_id: id, p_reason: text(fields.reason, 300) });
+    // the reason goes whole (up to a safety cap well above the limit): the database counts it and refuses more than 300
+    // characters (REASON_LENGTH); cutting it here would save a shortened reason in the audit row instead
+    const { data, error } = await admin.rpc("zella_number_order_cancel_approved", { p_actor: userId, p_id: id, p_reason: text(fields.reason, 2000) });
     if (error) {
       const m = String(error.message ?? "");
       if ((error as { code?: string }).code === "PGRST202" || /Could not find the function|does not exist/.test(m)) throw new InputError(CANCEL_APPROVED_NOT_INSTALLED, 503);
