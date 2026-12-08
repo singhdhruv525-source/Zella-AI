@@ -1,8 +1,11 @@
 -- Exact rollback of sql/zella_one_callback_per_transfer.sql (DB-4, NN-10): zella_create_callback goes back to the
--- version archived by that file (#235's, on production's function or on sql/zella_contact_window.sql's), and the
--- archive rows of that file are removed. Safe to run twice: with #235's version in place it changes nothing. Refuses
--- any other version (ROLLBACK_DRIFT). No callback row is changed or deleted: callbacks merged while the file was
--- applied stay as they are. Run it before #235's rollback (newest first).
+-- version archived by that file (#235's with #725's callback key, on production's function or on
+-- sql/zella_contact_window.sql's), and the archive rows of that file are removed. The archived text runs only when it
+-- is exactly the original paired with the version found (its stored md5 and the md5 of its text both equal it); a
+-- missing archive row stops it with ROLLBACK_ARCHIVE_MISSING, any other archived text with ROLLBACK_DRIFT. Safe to run
+-- twice: with #235's version in place it changes nothing. Refuses any other version (ROLLBACK_DRIFT). No callback row
+-- is changed or deleted: callbacks merged while the file was applied stay as they are. Run it before #235's and #725's
+-- rollbacks (newest first).
 begin;
 -- one schema change at a time: read committed, then the project's schema change lock, before the version check
 do $$ begin
@@ -12,19 +15,26 @@ do $$ begin
 end $$;
 select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
 do $$
-declare s constant text := 'public.zella_create_callback(uuid,text,text,text,text,timestamp with time zone,uuid,uuid,uuid,text,text)'; h text; a text;
+declare s constant text := 'public.zella_create_callback(uuid,text,text,text,text,timestamp with time zone,uuid,uuid,uuid,text,text)'; h text; i integer; a record;
+  -- exact pairs, as in the file: v_from[i] became v_to[i]
+  v_from constant text[] := array['9285ad0b3f7c8b23739b5e597fdc54fc', '8786da222d317e0da57ee11fd81ede69'];
+  v_to constant text[] := array['67d49acaae910f121e2ccb8c531abb93', '7b6c855809636fe72eae27217fb7ad35'];
 begin
   h := md5(pg_get_functiondef(s::regprocedure));
-  if h in ('ec3f0e9970104a025bacea3aef99770f', '2b572c080084f3d1a6e3b9a9bd7e8084') then
-    select definition into a from public.zella_function_archive where migration = 'zella_one_callback_per_transfer' and signature = s;
-    if a is null or md5(a) not in ('0e45263acc10c0b8fbbee012f15d9f5f', 'dc595ffe39f620c988125a160e835403') then
-      raise exception 'ROLLBACK_DRIFT: the archived zella_create_callback is missing or changed';
+  i := array_position(v_to, h);
+  if i is not null then
+    select * into a from public.zella_function_archive where migration = 'zella_one_callback_per_transfer' and signature = s;
+    if not found then
+      raise exception 'ROLLBACK_ARCHIVE_MISSING: the archived zella_create_callback of zella_one_callback_per_transfer is missing';
     end if;
-    execute a;
-    if md5(pg_get_functiondef(s::regprocedure)) <> md5(a) then
+    if a.definition_md5 is distinct from v_from[i] or md5(a.definition) is distinct from v_from[i] then
+      raise exception 'ROLLBACK_DRIFT: the archived zella_create_callback is not % (stored %, text %)', v_from[i], a.definition_md5, md5(a.definition);
+    end if;
+    execute a.definition;
+    if md5(pg_get_functiondef(s::regprocedure)) is distinct from v_from[i] then
       raise exception 'ROLLBACK_DRIFT: zella_create_callback was not restored exactly';
     end if;
-  elsif h not in ('0e45263acc10c0b8fbbee012f15d9f5f', 'dc595ffe39f620c988125a160e835403') then
+  elsif array_position(v_from, h) is null then
     raise exception 'ROLLBACK_DRIFT: zella_create_callback has changed since the migration (%)', h;
   end if;
   delete from public.zella_function_archive where migration = 'zella_one_callback_per_transfer';
