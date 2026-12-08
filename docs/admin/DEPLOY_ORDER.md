@@ -854,7 +854,8 @@ turns the stop on.
    its 89 triggers lock `calls`, `appointments` and the rest, on the voice path): if a table is busy it fails, changing
    nothing; run it again when calls are quiet. `zella_customer_merges` (#726's `sql/zella_merge_ledger.sql`) is listed,
    not guarded, once that table exists; if the ledger is applied after this file, run this file again (safe twice) to
-   list it. Tests: `tests/payment_stop_writes/after_stop_line.sh`, and `PSW_STATE=727 tests/payment_stop_writes/run.sh`
+   list it; if the ledger is rolled back after this file listed it, running this file again removes that row (a row
+   this file added whose table is gone, with its marker; a row for a missing table it didn't add still stops it). Tests: `tests/payment_stop_writes/after_stop_line.sh`, and `PSW_STATE=727 tests/payment_stop_writes/run.sh`
    (every per-business check on production's state with #727). It refuses (`VERSION_MISMATCH`, naming them) when production has a table with
    `business_id` that the list doesn't decide, for example one added by a file applied after this was built: add it to
    the list in a reviewed change first. Two such tables are known: `concurrent_call_limit_reasons`

@@ -18,7 +18,9 @@
 #     lock timeout, changing nothing (SCL-4, backend review of #735);
 #   - with #726's merge ledger (sql/zella_merge_ledger.sql) applied, its table zella_customer_merges is in the list (not
 #     guarded: only zella_merge_customers writes it, a record of another write) and the rollback removes that row only;
-#     applied after this file, running the file again lists it.
+#     applied after this file, running the file again lists it; once the ledger is rolled back, running the file again
+#     removes that row (this file's, its table gone), and a row for a missing table that this file didn't add still
+#     stops it.
 #   ZTEST_DB (default zpsw727_$$) and ZPG_TEMPLATE (default zlive) choose the names; every database made here is dropped,
 #   and only those (by OID): a ZTEST_DB, or a name derived from it, that already exists is refused up front.
 # Base: tests/lib/build_live.sh --until zella_message_caller_match, production's state before #678, whether sql/MANIFEST
@@ -155,8 +157,24 @@ G0=$(fp)
 [ -z "$(rb "$RB")" ] || true
 L2=${MAIN}_g2; fresh "$L2"
 r=$(chain zella_live_switches $PRE); [ -z "$r" ] || { bad "prerequisites (ledger after): $r"; finish; }
-[ -z "$(err "$F")" ] && [ "$(q "select count(*) from public.payment_stop_tables where table_name = 'zella_customer_merges'")" = 0 ] \
+G20=$(fp)
+[ -z "$(err "$F")" ] && [ "$(q "select count(*) from public.payment_stop_tables where table_name = 'zella_customer_merges'")" = 0 ] && GL=$(q "$LIST") \
   && [ -z "$(err "$REPO/sql/zella_merge_ledger.sql")" ] && [ -z "$(err "$F")" ] \
   && [ "$(q "select guarded || ':' || why from public.payment_stop_tables where table_name = 'zella_customer_merges'")" = "false:written by the server, or a record of another write" ] \
   && ok "the ledger applied after this file: without it the row isn't listed; running the file again lists it" || bad "ledger after: $(err "$F")"
+# then the ledger is rolled back: its table goes, and the row this file added for it would be left naming a missing
+# table. Running the file again removes that row and its record (rows this file added whose table is gone), and
+# nothing else, rather than refusing on the next apply (CodeAnt on #735)
+MK="select count(*) from public.zella_function_archive where migration = 'zella_payment_stop_writes' and signature = 'created: payment_stop_tables row zella_customer_merges'"
+GR=$(rb "$REPO/sql/rollback/zella_merge_ledger_rollback.sql"); e=$(err "$F")
+[ -z "$GR" ] && [ "$(q "select to_regclass('public.zella_customer_merges') is null")" = t ] && [ -z "$e" ] && [ "$(q "$LIST")" = "$GL" ] && [ "$(q "$MK")" = 0 ] \
+  && ok "the ledger rolled back after that: the file applies again and removes the row it added for the dropped table (and its record), nothing else" \
+  || bad "ledger rolled back: rollback [$GR] apply [$e] list $(q "$LIST") marker $(q "$MK")"
+# a listed row for a missing table that this file did not add is never removed: the file refuses, nothing changed
+q "insert into public.payment_stop_tables (table_name, guarded, why) values ('zz_not_this_files', false, 'Zella Voice platform data')" > /dev/null
+X=$(fp); XL=$(q "$LIST"); e=$(err "$F")
+[ "$e" = VERSION_MISMATCH ] && [ "$(fp)" = "$X" ] && [ "$(q "$LIST")" = "$XL" ] \
+  && ok "a listed row for a missing table that another file added stops the file (VERSION_MISMATCH), nothing changed" || bad "another file's stale row: [$e]"
+q "delete from public.payment_stop_tables where table_name = 'zz_not_this_files'" > /dev/null
+[ -z "$(rb "$RB")" ] && [ "$(fp)" = "$G20" ] && ok "then its rollback restores the structure exactly" || bad "rollback after the ledger's: $(rb "$RB")"
 finish

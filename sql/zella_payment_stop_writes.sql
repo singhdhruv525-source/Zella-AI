@@ -310,11 +310,22 @@ insert into zella_payment_stop_writes_rows (table_name, guarded, why) values
     ('zella_customer_merges', false, 'written by the server, or a record of another write')
     ;
 -- the ledger's row is listed only once its table exists: if sql/zella_merge_ledger.sql is applied after this file, run
--- this file again (safe twice) and it adds the row, recorded as its own
+-- this file again (safe twice) and it adds the row, recorded as its own; if the ledger is rolled back later, running
+-- this file again removes that row (below)
 delete from zella_payment_stop_writes_rows where table_name = 'zella_customer_merges' and to_regclass('public.zella_customer_merges') is null;
 do $$
 declare v text;
 begin
+  -- a row this file added (its record above) whose table is gone since, as when #726's merge ledger is rolled back
+  -- after this file listed zella_customer_merges: the row and its record are removed, so the check below doesn't stop
+  -- the next run on it. A row for a missing table that this file didn't add stays, and that check stops the file
+  -- (CodeAnt on #735)
+  with gone as (
+    delete from public.zella_function_archive a using public.payment_stop_tables l
+     where a.migration = 'zella_payment_stop_writes' and a.signature = 'created: payment_stop_tables row ' || l.table_name
+       and to_regclass('public.' || quote_ident(l.table_name)) is null
+    returning l.table_name)
+  delete from public.payment_stop_tables l using gone g where l.table_name = g.table_name;
   -- a row already there for one of these tables must be this file's exactly (kept as it is otherwise, another file's
   -- decision would be taken as this file's and removed by its rollback)
   select string_agg(l.table_name, ', ' order by l.table_name) into v from public.payment_stop_tables l join zella_payment_stop_writes_rows w using (table_name)
