@@ -639,12 +639,12 @@ flowchart TD
   N8N["n8n worker claim"] --> ENV{"Envelope verified by the database?<br/>work item, claim token, business"}
   ENV -- no --> REF
   ENV -- yes --> BIND
-  VOX["Voice tool call"] --> CALL{"Call bound to one business<br/>from verified assistant or number?"}
+  VOX["Voice tool call"] --> CALL{"Call bound to exactly one business:<br/>every verified identifier agrees?"}
   CALL -- no --> REF
   CALL -- yes --> BIND
   BIND["Trusted business binding<br/>stored record, never the payload"] --> REC{"Every record read or changed<br/>belongs to the bound business?"}
   REC -- no --> REF
-  REC -- yes --> DSP{"Dispatch boundary: business active,<br/>and the checks for this action type,<br/>re-checked in one transaction?"}
+  REC -- yes --> DSP{"Dispatch boundary: the checks for this action type<br/>(business active, unless it is privacy or deletion work),<br/>re-checked in one transaction?"}
   DSP -- no --> REF
   DSP -- yes --> LIVE{"Live switch on?"}
   LIVE -- no --> DRY["Record a dry run"]
@@ -707,7 +707,7 @@ Paths that are not claimed from a queue carry no envelope. Their verified contex
 | Path | Verified context | Where the run is recorded |
 |---|---|---|
 | Inbound webhook | the provider signature, then the verified provider mapping that names one business (REQ-AUT-ISO-06) | the stored provider event, with its `business_id` and provider event ID, deduplicated (`VEN-3`); an unmapped or ambiguous event in `quarantined_events` |
-| Voice tool call | the call's business, bound from the verified assistant or called number (REQ-VOX-ISO-01) | one `call_tool_calls` row per tool call, with `business_id`, call and idempotency key (`AI-13`) |
+| Voice tool call | the call's business, bound from the verified assistant and called number (REQ-VOX-ISO-01): every identifier supplied must resolve to the same one business; when they name different businesses, the call belongs to neither, is refused with the neutral unknown-number answer and alerted, and no business record is loaded or changed (REQ-VOX-ISO-06) | one `call_tool_calls` row per tool call, with `business_id`, call and idempotency key (`AI-13`) |
 | Database trigger or scheduler job | the stored row that changed or is due (REQ-AUT-ISO-05) | the work item it makes, which then carries an envelope when a worker claims it |
 
 Status of this table (6 Dec 2026): it is the required design, not what runs today (`NN-11`). `quarantined_events` and
@@ -782,8 +782,13 @@ sequenceDiagram
   Composite foreign keys with `business_id` are the backstop (REQ-DB-ISO-03, REQ-DB-ISO-10). This covers n8n steps,
   scheduled jobs, triggers, webhook handlers and voice tool calls (REQ-VOX-ISO-01, REQ-VOX-ISO-03).
 - **REQ-AUT-ISO-08** **Dispatch boundary.** Every external action is checked again immediately before it is handed to
-  the provider, in the same transaction that marks it `sending`. Common to every action: the business is active and
-  everything the action touches belongs to the bound business. Then the checks for its type:
+  the provider, in the same transaction that marks it `sending`. Common to every action: everything the action
+  touches belongs to the bound business (D-109 asks that the action belong to the business, not that the business be
+  live). Whether the business must be active depends on the action type: an action that reaches the business's
+  customers or acts on its behalf (a call, text, email, calendar write, assistant update) needs an active business; a
+  privacy or deletion action owed to an inactive business's data (deleting provider copies of a cancelled business's
+  data, §23.1c; an erasure, `PRV-5`) runs for that business whatever its status, still bound to it and to nothing
+  else. Then the checks for its type:
   - a call, text or email: the destination, sender and consent belong to the bound business, and opt-out and
     cancellation are re-checked (rulebook Part 12, REQ-COM-ISO-02, REQ-COM-ISO-06);
   - a calendar write: the calendar connection and the booking belong to the bound business;
@@ -793,7 +798,7 @@ sequenceDiagram
   The worker sends only what the database returned (REQ-AUT-ISO-02).
 
   Status (6 Dec 2026): only the destination check for texts and emails is built, not applied
-  (`sql/zella_dispatch_destination.sql`, F-05). The common business-active check at the boundary, the consent row
+  (`sql/zella_dispatch_destination.sql`, F-05). The business-active check at the boundary (for the action types that need it), the consent row
   lock, and the calendar, assistant and payment checks are new work under REQ-AUT-06.
 - **REQ-AUT-ISO-09** **Reject, record, alert, end safely.** A mismatched or unverifiable business is refused with a
   stable reason code (for example `business_mismatch` or `unknown_business`, `DB-12`), the reason is recorded on the
@@ -872,8 +877,11 @@ These must never happen:
 - a webhook for A's number creating a record in B because the payload named B;
 - a scheduled sweep putting A's and B's customers in one message, prompt or export.
 
-**How this is tested.** The §6.12 three-business suite (`TEN-15`) covers every background path, in CI and staging,
-with stubbed providers only (`QA-1`): A's event, envelope or work item that names B's customer, record, destination or
+**How this must be tested (the required coverage, not today's).** The §6.12 three-business suite (`TEN-15`) must cover
+every background path, in CI and staging, with stubbed providers only (`QA-1`). Today it does not: the tenant isolation
+audit (`docs/TENANT_ISOLATION_AUDIT.md`) still lists checks that print `KNOWN FAIL`, its proof run is on an isolated
+Postgres only, and cases are added with each fix group (§6.12), so only the paths that audit marks as passing are
+covered now. For each path the suite must show: A's event, envelope or work item that names B's customer, record, destination or
 sender is refused with its reason recorded and alerted, the work item is dead-lettered (a voice tool call answers
 with a safe failure), and nothing is sent; a webhook for an unmapped
 number, or a number two businesses claim, is quarantined; a forged business ID in a payload or job argument changes
