@@ -29,15 +29,15 @@ This file is for whoever takes over the open pull requests from here. Read `CLAU
    database a run-unique name, drop only what you made, and never use a suite's shared default database
    name. A shared test database was clobbered on 7 Dec that way.
 
-## State of the open pull requests (8 Dec 2026, main = 985b426e)
+## State of the open pull requests (8 Dec 2026, main = 985b426e; heads as of this push)
 
 | PR | Head | Where it stands | Merge order |
 |---|---|---|---|
-| #731 contact window rebuild (D-258) | 93803824 | Every review thread fixed or answered and resolved; both specialists passed. Waiting on CodeAnt's full review of this head. | Next. Before #728 and #729. |
-| #728 merge keeps opt-out (NN-8) | 2eaa6a24 | New head: CodeAnt's four threads fixed or answered, and the one-time backfill for merges made before it (D-261) added. Needs both specialists, then CodeAnt. | After #731; main is merged in once #731 merges. Deployed only after #730 and #731 (its tie file refuses on production's version); the backfill on its own card. |
-| #738 payment stop writes test order (the known bug on main) | 64a70219 | New head: the tenant review's two points and CodeAnt's thread fixed; suite 25 passed, 0 failed, twice. Needs both specialists, then CodeAnt. | Any time. |
-| #288 test safety | 97e6d65e | Being fixed: its three deleted `dropmade_test.sh` files still check four `_db_test.sh` files that define `dropmade` (`tests/live_switches/after_stop_line_db_test.sh`, `tests/payment_stop_writes/after_stop_line_db_test.sh`, `tests/texting_sender/range_guard_after_stop_line_db_test.sh`, `tests/texting_sender/run_db_test.sh`); they move to the shared helper instead (`QA-2`). Then both specialists, then CodeAnt. | Before #739. |
-| #739 card details wording (D-260) | b33429a7 | Being fixed. Then both specialists, then CodeAnt. | After #288. |
+| #731 contact window rebuild (D-258) | 25f72848 | Every review thread fixed or answered and resolved; both specialists passed. Waiting on CodeAnt's full review of this head (its last commit is a SCHEMA_STATUS count). | Next. Before #728 and #729. |
+| #728 merge keeps opt-out (NN-8) | bba58d3e | CodeAnt's four threads fixed or answered; the one-time backfill for merges made before it (D-261) added, with the tenant review's reserved-key fix (its keys stripped from members' evidence, PRECONDITION on other rows holding them, rollback limited to its own rows). Tenant specialist passed the previous head. Needs both specialists on this head, then CodeAnt. | After #731; main is merged in once #731 merges. Deployed only after #730 and #731 (its tie file refuses on production's version); the backfill on its own card. |
+| #738 payment stop writes test order (the known bug on main) | d473ad4e | The tenant review's points and CodeAnt's thread fixed (the order follows what live switches accepts; the `_l` copy structure-exact; the order test on its own template); suite 25 passed, 0 failed, twice. Needs both specialists on this head, then CodeAnt. | Any time. |
+| #288 test safety | dedd191b | Being fixed: its three deleted `dropmade_test.sh` files still check four `_db_test.sh` files that define `dropmade` (`tests/live_switches/after_stop_line_db_test.sh`, `tests/payment_stop_writes/after_stop_line_db_test.sh`, `tests/texting_sender/range_guard_after_stop_line_db_test.sh`, `tests/texting_sender/run_db_test.sh`); they move to the shared helper instead (`QA-2`). Then both specialists, then CodeAnt. | Before #739. |
+| #739 card details wording (D-260) | 56679381 | Being fixed. Then both specialists, then CodeAnt. | After #288. |
 | #729 deploy record and docs (this branch) | latest on `claude/deploy-record-725` | The backend and tenant reviews' points fixed. Needs both specialists, then CodeAnt. | After #731; main is merged in once #731 merges. |
 
 Merged and **not applied** on production: #726, #284, #732, #737, #733, #734, #730, #736, #735. #733 and #734
@@ -47,13 +47,13 @@ Applied on production on 7 Dec (owner approved each card): #678 (`zella_message_
 exact-text fix), #725 (`zella_callback_customer`; backfill skipped, D-257), the vault secret
 `zella_contact_hash_key` (727-0a, by the owner), `zella_contact_key` (727-0b), `zella_sms_stop_line` (727-1).
 
-## Owner decisions on 8 Dec 2026 (nothing is waiting on the owner now)
+## Owner decisions on 8 Dec 2026
 
 1. **Card-details wording: D-260.** The receptionist tells the caller in the language of the call, not in a fixed
    English sentence (the approved rule text is in D-260). In #739.
-2. **Merged customers on the profile screen: D-259.** A merged-away customer is read only, with a note and an Open
-   link to the kept customer. The owner approved the view-only design with its mock-up; building it waits until the
-   open pull requests are closed (screen work, below).
+2. **Merged customers on the profile screen: D-259.** A merged-away customer is to be read only, with a note and an
+   Open link to the kept customer. The mock-up was shown on 8 Dec; the owner's approval is pending. Build after the
+   open pull requests close (screen work, below).
 3. **Merges made before #728: D-261.** The owner approved the one-time backfill that carries their opt-outs
    (`sql/zella_merge_opt_out_backfill.sql`, in #728); applied only on its own deploy card, after the read-only sizing
    check (`sql/checks/merge_opt_out_backfill_count.sql`) and a backup.
@@ -99,7 +99,8 @@ agent in `docs/DECISIONS.md`, `docs/MEMORY.md` and the sections it affects.
   branches and `FOLLOWUPS.md` first.
 
 ### 3. Screen work (mock-up first, D-227)
-- D-259: a merged-away customer read only on the profile (mock-up approved), and plain words for `MERGE_ALREADY_MERGED`.
+- D-259: a merged-away customer read only on the profile (mock-up shown on 8 Dec; owner approval pending; build after
+  the pull requests close), and plain words for `MERGE_ALREADY_MERGED`.
 - The approved paused screens (#683, #702), and the held screen findings on #682, #683 and #699.
 - The booking line for a reminder held as `unknown` (#677), the held words on #258, #268, #269, #274, #401 and #603,
   the admin and support wording items, and the screen team's shared-component list (top of `FOLLOWUPS.md`).

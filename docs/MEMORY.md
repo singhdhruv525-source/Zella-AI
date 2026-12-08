@@ -282,7 +282,7 @@ inactive, except `zella_usage_thresholds` and `zella_billing_reconcile` (checked
   blockers, 2. held features, 3. screen work (mock-up first, D-227), 4. small fix pull requests, 5. owner questions,
   6. about 55 older open pull requests to triage (61 open on 8 Dec). `docs/admin/handoff/FOLLOWUPS.md` is the
   detailed log behind every item; HANDOFF only groups it. Decided on 8 Dec: D-259 (a merged-away customer read only;
-  mock-up approved, built after the pull requests close), D-260 (card details in the caller's language, #739) and
+  mock-up shown on 8 Dec, owner approval pending, built after the pull requests close), D-260 (card details in the caller's language, #739) and
   D-261 (the one-time backfill for merges made before #728, in #728).
 
 - **The pending migrations don't all apply together (release rehearsal, 5 Dec 2026):** `tests/release_rehearsal/run.sh`
