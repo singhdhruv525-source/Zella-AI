@@ -908,8 +908,8 @@ can't be parsed reliably; the text file is the one the rehearsal reads.
   expected as that apply left it, and a kept table or column that existed before the apply is expected exactly as it
   was before it with only the declared renames applied, nothing taken from after the apply, so a rollback can't leave it
   with row security off, a grant, a new policy or index (one naming the renamed column included) or a lost one; QA-5,
-  SEC-8). Every exit of the rehearsal prints exactly one `RESULT:` line (NN-11). Twelve rollbacks keep a table or
-  a column with its rows (`docs/admin/deploy-order.txt`); each says so in its header.
+  SEC-8). Every exit of the rehearsal prints exactly one `RESULT:` line (NN-11). Thirteen rollbacks keep a table or
+  a column with its rows (the `keeps:` lines of `docs/admin/deploy-order.txt`, 8 Dec 2026); each says so in its header.
 - What it compares (CodeAnt review of #284): the schema item by item (functions with their md5, owner and grants;
   tables, views, sequences and schemas with their owner; partition keys and strategies; every type's owner and grants,
   enums included; comments, rules, event triggers, publications, extended statistics, extensions, collations and other
@@ -968,8 +968,8 @@ account that has never signed in; printed as SEED every run), because the copy h
 123 files apply** (477 checks passed, 5 failed), run twice, roll back exactly (with the 11 declared keeps; the
 rehearsal adds its fake owner admin before the rollbacks, as on main above) and apply again to the same state; the
 schema after every rollback equals the start; no security test that passes on production fails after the pending files
-(the same 10 fail on production's own state). 5 files still fail at apply (table below). Fixed there, each with its own
-tests:
+(the same 10 fail on production's own state). 5 files still failed at apply in that run; the fixes below cover them,
+each with its own tests (the failure table further down, with six files, belongs to the later 147 of 153 run):
 
 - `zella_business_email_send` and `zella_email_action_buttons`: rebuilt on production's `zella_prepare_email`
   (4e6e89a8…); `zella_live_switches` then also accepts the buttons' version (ee7dbc4c…), which now comes before it.

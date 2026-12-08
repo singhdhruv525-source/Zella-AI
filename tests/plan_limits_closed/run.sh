@@ -60,14 +60,17 @@ NEW=$(fp)
 LKAPP="zplc_lk_$$_$RANDOM"
 hold() { # table, lock mode: a holder session keeps it in an open transaction until unhold (fed through a fifo: the
   # claim library keeps the run's one coprocess); seen holding it in pg_locks before this returns
-  HF=$(mktemp -u); mkfifo "$HF" || return 1
+  HW=""; HP=""; HF=$(mktemp -u); mkfifo "$HF" || { HF=""; return 1; }
   PGAPPNAME=${LKAPP}_h "${P[@]}" < "$HF" > /dev/null 2>&1 & HP=$!
   exec {HW}> "$HF"; echo "begin; lock table public.$1 in $2 mode;" >&$HW
   local i; for i in $(seq 1 3000); do
     [ "$(q "select pg_stat_clear_snapshot(); select count(*) > 0 from pg_locks l join pg_stat_activity a on a.pid = l.pid where l.granted and l.relation = 'public.$1'::regclass and a.application_name = '${LKAPP}_h'" | tail -1)" = t ] && return 0
     kill -0 $HP 2> /dev/null || return 1
   done; return 1; }
-unhold() { echo "commit;" >&$HW; exec {HW}>&-; wait "$HP" 2> /dev/null; rm -f "$HF"; }
+HW=""; HP=""; HF=""
+# safe when hold failed part way (CodeAnt nitpick on 96709d79): under set -u an unset HW used to abort the suite
+unhold() { if [ -n "${HW:-}" ]; then echo "commit;" >&"$HW"; exec {HW}>&-; fi
+  [ -z "${HP:-}" ] || wait "$HP" 2> /dev/null; [ -z "${HF:-}" ] || rm -f "$HF"; HW=""; HP=""; HF=""; }
 lockrun() { # file: "<milliseconds>|<its first ERROR line>|<t once seen waiting on a lock>"
   local o t0 t1 p w=f i; o=$(mktemp); t0=$(date +%s%N)
   PGAPPNAME=${LKAPP}_f timeout 20 "${P[@]}" -f "$1" > "$o" 2>&1 & p=$!
@@ -80,23 +83,19 @@ lockrun() { # file: "<milliseconds>|<its first ERROR line>|<t once seen waiting 
 timed_out() { # lockrun's answer: waited, then failed on its lock timeout after about 2 seconds (not before 1.9, well before 20)
   local ms=${1%%|*} rest=${1#*|}; [[ "${rest##*|}" = t && "$rest" == *"lock timeout"* ]] && [ "$ms" -ge 1900 ] && [ "$ms" -lt 10000 ]; }
 "${P[@]}" -f "$RB" > /dev/null && [ "$(fp)" = "$ORIG" ] || bad "lock waits: could not roll back first"
-hold business_phone_numbers 'row exclusive' || bad "lock waits: no holder on business_phone_numbers"
-r=$(lockrun "$F"); unhold
+r="no holder"; if hold business_phone_numbers 'row exclusive'; then r=$(lockrun "$F"); else bad "lock waits: no holder on business_phone_numbers"; fi; unhold
 timed_out "$r" && [ "$(fp)" = "$ORIG" ] && ok "a busy business_phone_numbers: the file waits, gives up after about 2 s on its lock timeout, changes nothing (${r%%|*} ms)" \
   || bad "file, busy business_phone_numbers: $r; $( [ "$(fp)" = "$ORIG" ] && echo unchanged || echo CHANGED)"
-hold business_invitations 'row exclusive' || bad "lock waits: no holder on business_invitations"
-r=$(lockrun "$F"); unhold
+r="no holder"; if hold business_invitations 'row exclusive'; then r=$(lockrun "$F"); else bad "lock waits: no holder on business_invitations"; fi; unhold
 timed_out "$r" && [ "$(fp)" = "$ORIG" ] && ok "a busy business_invitations: the file gives up after about 2 s on its lock timeout, changes nothing (${r%%|*} ms)" \
   || bad "file, busy business_invitations: $r; $( [ "$(fp)" = "$ORIG" ] && echo unchanged || echo CHANGED)"
 "${P[@]}" -f "$F" > /dev/null && [ "$(fp)" = "$NEW" ] || bad "lock waits: could not apply"
-hold business_phone_numbers 'row exclusive' || bad "lock waits: no holder on business_phone_numbers"
-r=$(lockrun "$RB"); unhold
+r="no holder"; if hold business_phone_numbers 'row exclusive'; then r=$(lockrun "$RB"); else bad "lock waits: no holder on business_phone_numbers"; fi; unhold
 timed_out "$r" && [ "$(fp)" = "$NEW" ] && ok "a busy business_phone_numbers: the rollback gives up after about 2 s on its lock timeout, changes nothing (${r%%|*} ms)" \
   || bad "rollback, busy business_phone_numbers: $r; $( [ "$(fp)" = "$NEW" ] && echo unchanged || echo CHANGED)"
 # a call reading the table (access share) never makes a run of the file wait: its triggers are replaced in place
 # (create or replace trigger, share row exclusive), never dropped (access exclusive)
-hold business_phone_numbers 'access share' || bad "lock waits: no reader on business_phone_numbers"
-r=$(lockrun "$F"); unhold
+r="no holder"; if hold business_phone_numbers 'access share'; then r=$(lockrun "$F"); else bad "lock waits: no reader on business_phone_numbers"; fi; unhold
 [[ "$r" == *"||f" ]] && [ "$(fp)" = "$NEW" ] && ok "a call reading business_phone_numbers never makes the file wait: it runs again at once (${r%%|*} ms)" \
   || bad "file, reader on business_phone_numbers: $r"
 
