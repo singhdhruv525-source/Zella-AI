@@ -1996,8 +1996,10 @@ applied or deployed.
 - **A per-row business lock deadlocks a bulk add (8 Dec 2026, CodeAnt nitpick on #288).** The seat and number triggers
   of `sql/zella_plan_limits_closed.sql` locked each row's business as the row was reached, so two statements adding
   rows for the same two businesses in opposite orders could each hold one and wait for the other. One lock per
-  statement (`zella_plan_seats`, `zella_plan_numbers`) now comes first; adds then queue across businesses, accepted
-  for these low-volume admin writes. The same file first dropped and made again triggers on `business_phone_numbers`,
+  statement now comes first, one lock for both tables (`zella_plan_adds`): with one per table, a transaction that
+  invites then adds a number deadlocked against one that adds a number then invites (CodeAnt on #288, red test). Adds
+  then queue across businesses, accepted for these low-volume admin writes. Lesson: locks that can be held together
+  need one order everywhere; one shared lock is the simplest order. The same file first dropped and made again triggers on `business_phone_numbers`,
   which every inbound call reads, with no lock timeout (the reviews of 10bdb5e5, AI-12): DDL on a table the call path
   touches sets `lock_timeout` and prefers `create or replace trigger` (share row exclusive) to a drop (access
   exclusive). Lock-order bugs need a lock-synced test: a holder

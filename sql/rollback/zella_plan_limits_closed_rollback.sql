@@ -38,11 +38,11 @@ begin
     raise exception 'ROLLBACK_DRIFT: zella_plan_limit_state is not the version zella_plan_limits_closed.sql made';
   end if;
   if to_regprocedure('public.zella_plan_seats_stmt_trg()') is not null
-     and md5(pg_get_functiondef(to_regprocedure('public.zella_plan_seats_stmt_trg()'))) <> '607e690d581f8a3576d238c9ac5fd6d1' then
+     and md5(pg_get_functiondef(to_regprocedure('public.zella_plan_seats_stmt_trg()'))) <> '630c06c381dd6d7174c1534037ee423e' then
     raise exception 'ROLLBACK_DRIFT: zella_plan_seats_stmt_trg is not the version zella_plan_limits_closed.sql made';
   end if;
   if to_regprocedure('public.zella_plan_numbers_stmt_trg()') is not null
-     and md5(pg_get_functiondef(to_regprocedure('public.zella_plan_numbers_stmt_trg()'))) <> 'b848c28a1316b70ba2f79c793bd7aa26' then
+     and md5(pg_get_functiondef(to_regprocedure('public.zella_plan_numbers_stmt_trg()'))) <> '1bc9f9ee211b7ca751ce7c14391152e5' then
     raise exception 'ROLLBACK_DRIFT: zella_plan_numbers_stmt_trg is not the version zella_plan_limits_closed.sql made';
   end if;
   for s in select jsonb_object_keys(known) loop

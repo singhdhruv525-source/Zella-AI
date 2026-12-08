@@ -24,12 +24,14 @@
 --     busy table fails the file and changes nothing, rather than queueing calls behind it. The rollback has the same
 --     limit (its drop of the two statement triggers takes access exclusive for at most that long).
 --   zella_plan_seats_stmt_trg and zella_plan_numbers_stmt_trg (new): one lock per statement, before any row's business
---     lock (zella_plan_seats, zella_plan_numbers; on business_invitations before insert, on business_phone_numbers
---     before insert or update of status, business_id), held to the end of the transaction. A statement that adds rows
---     for several businesses takes their business locks in row order; without it, two such statements with the rows in
---     opposite orders could each hold one business and wait for the other, and PostgreSQL aborts one with a deadlock
---     (CodeAnt nitpick on #288). Every business lock of these two kinds is now taken under its table's statement lock,
---     so they are always taken one transaction at a time. The trade-off, accepted (8 Dec 2026): adds of seats or numbers
+--     lock, and the same one for both tables (zella_plan_adds; on business_invitations before insert, on
+--     business_phone_numbers before insert or update of status, business_id), held to the end of the transaction. A
+--     statement that adds rows for several businesses takes their business locks in row order; without it, two such
+--     statements with the rows in opposite orders could each hold one business and wait for the other, and PostgreSQL
+--     aborts one with a deadlock (CodeAnt nitpick on #288). One lock for both tables, not one per table: a transaction
+--     that invites a member and then adds a number, against one that adds a number and then invites, would otherwise
+--     each hold one table's lock and wait for the other's, a deadlock too (CodeAnt on #288, 8 Dec 2026). Every business
+--     lock of these two kinds is now taken under that one lock, so they are always taken one transaction at a time. The trade-off, accepted (8 Dec 2026): adds of seats or numbers
 --     queue across all businesses for the length of an earlier such transaction. These are low-volume admin writes
 --     (invitations, number activations and moves); a call only reads business_phone_numbers, and a read never waits for
 --     these advisory locks, so the wait is short and rare. Nothing else
@@ -248,14 +250,15 @@ set local lock_timeout = '2s';
 create or replace trigger zella_phone_capacity_trg before insert or update of status, business_id on public.business_phone_numbers
   for each row execute function public.zella_phone_capacity_trg();
 
--- one lock per statement before any row's business lock (CodeAnt nitpick on #288): see the header
+-- one lock per statement before any row's business lock (CodeAnt nitpick on #288), the same one lock for seats and
+-- numbers (CodeAnt on #288, the deadlock between an invitation and a number add): see the header
 create or replace function public.zella_plan_seats_stmt_trg()
  returns trigger
  language plpgsql
  set search_path to ''
 as $function$
 begin
-  perform pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('zella_plan_seats', 0));
+  perform pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('zella_plan_adds', 0));
   return null;
 end $function$;
 create or replace function public.zella_plan_numbers_stmt_trg()
@@ -264,7 +267,7 @@ create or replace function public.zella_plan_numbers_stmt_trg()
  set search_path to ''
 as $function$
 begin
-  perform pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('zella_plan_numbers', 0));
+  perform pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('zella_plan_adds', 0));
   return null;
 end $function$;
 revoke all on function public.zella_plan_seats_stmt_trg() from public, anon, authenticated;
@@ -283,8 +286,8 @@ declare s text; known constant jsonb := '{
     "public.zella_language_allowance(uuid)": "6a61958954a932bd61eb0bc506a804bf",
     "public.zella_business_language_plan(uuid)": "4eb32357c9ce4356d05fb8b7174c8921",
     "public.zella_plan_limit_state(uuid)": "64fb7533e21aed5965d5b2e4c369c8e8",
-    "public.zella_plan_seats_stmt_trg()": "607e690d581f8a3576d238c9ac5fd6d1",
-    "public.zella_plan_numbers_stmt_trg()": "b848c28a1316b70ba2f79c793bd7aa26"
+    "public.zella_plan_seats_stmt_trg()": "630c06c381dd6d7174c1534037ee423e",
+    "public.zella_plan_numbers_stmt_trg()": "1bc9f9ee211b7ca751ce7c14391152e5"
   }';
 begin
   for s in select jsonb_object_keys(known) loop

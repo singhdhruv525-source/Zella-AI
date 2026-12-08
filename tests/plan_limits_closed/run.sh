@@ -196,6 +196,32 @@ bulk numbers zella_plan_numbers \
   "insert into public.business_phone_numbers (business_id, e164, status) values ('$BL2', '+15555550193', 'active'), ('$BL1', '+15555550194', 'active')" \
   "select count(*) from public.business_phone_numbers where business_id in ('$BL1', '$BL2') and status = 'active'" 4
 
+# ---- an invitation and a number add in one transaction, against the same in the opposite order (CodeAnt on #288,
+# sql/zella_plan_limits_closed.sql:269): with a lock per table, X holds the seats lock and waits for the numbers lock
+# while Y holds the numbers lock and waits for the seats one, and PostgreSQL aborts one with a deadlock. Both statement
+# triggers take the one lock (zella_plan_adds), so Y waits at its first add until X commits, and both finish. Synced on
+# the sessions' state: X sleeps between its two adds; Y is seen waiting before X goes on (no plan: no limit)
+BCX=$(mk 'Limits Cross')
+cross() {
+  local ox oy xs w; ox=$(mktemp); oy=$(mktemp)
+  PGAPPNAME="${RID}_cross_x" "${P[@]}" -c "begin" \
+    -c "insert into public.business_invitations (business_id, email, owner_name, invited_by, role) values ('$BCX', 'x1@limits.test', 'Fake Person', '${U}1', 'staff')" \
+    -c "select pg_sleep(4)" \
+    -c "insert into public.business_phone_numbers (business_id, e164, status) values ('$BCX', '+15555550171', 'active')" -c "commit" > "$ox" 2>&1 & local px=$!
+  xs=$(sleeping "${RID}_cross_x")
+  PGAPPNAME="${RID}_cross_y" "${P[@]}" -c "begin" \
+    -c "insert into public.business_phone_numbers (business_id, e164, status) values ('$BCX', '+15555550172', 'active')" \
+    -c "insert into public.business_invitations (business_id, email, owner_name, invited_by, role) values ('$BCX', 'y1@limits.test', 'Fake Person', '${U}1', 'staff')" -c "commit" > "$oy" 2>&1 & local py=$!
+  w=$(waiting "${RID}_cross_y")
+  wait $px; local rx=$?; wait $py; local ry=$?
+  local err; err=$(grep -h -m1 ERROR "$ox" "$oy" | head -1); rm -f "$ox" "$oy"
+  local n; n=$(q "select (select count(*) from public.business_invitations where business_id = '$BCX') + (select count(*) from public.business_phone_numbers where business_id = '$BCX' and status = 'active')")
+  [ "$xs" = t ] && [ "$w" = t ] && [ $rx = 0 ] && [ $ry = 0 ] && [ -z "$err" ] && [ "$n" = 4 ] \
+    && ok "an invitation then a number, against a number then an invitation: the second waits, both finish, no deadlock ($n added)" \
+    || bad "cross: X between its adds $xs, Y waited $w, exits $rx/$ry, error [${err}], added $n of 4"
+}
+cross
+
 # ---- phone numbers
 num() { e "insert into public.business_phone_numbers (business_id, e164, status) values ('$1', '$2', '$3') returning 'ok'"; }
 [ "$(num "$BA" +15555550101 active)" = ok ] && ok "numbers: A's first active number" || bad "A first number: $(num "$BA" +15555550191 active)"
