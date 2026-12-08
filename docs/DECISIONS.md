@@ -37,7 +37,7 @@ Not found (no record anywhere).
 | [D-16](#d-16) | 9 Nov 2026 | Open | Review requests: service or marketing | open question (ARCHITECTURE §23.2) |
 | [D-17](#d-17) | 9 Nov 2026 | Open | What counts as "contacted" | open question (ARCHITECTURE §23.2) |
 | [D-18](#d-18) | 18 Nov 2026 | Decided | Caller verification for booking changes by phone | main (merged), ARCHITECTURE §23.1b, REQ-ID-01 |
-| [D-19](#d-19) | 26 Nov 2026 | Decided | Gmail and Outlook mailbox integration | main (merged), ARCHITECTURE §14 (email sending) |
+| [D-19](#d-19) | 26 Nov 2026 | Decided (its Zella Voice address fallback superseded by D-263) | Gmail and Outlook mailbox integration | main (merged), ARCHITECTURE §14 (email sending) |
 | [D-20](#d-20) | 9 Nov 2026 | Decided | Lower-risk industries first | main (merged), ARCHITECTURE §22 |
 | [D-21](#d-21) | 9 Nov 2026 | Decided | Brand: always "Zella Voice" | main (merged), all documents |
 | [D-22](#d-22) | 9 Nov 2026 | Open | Engineering threshold: when a queue is stuck | open question (ARCHITECTURE §23.2, with D-26 and D-28) |
@@ -359,7 +359,7 @@ Not found (no record anywhere).
 
 ### D-19
 
-**Gmail and Outlook mailbox integration.** Build it: a business on Gmail or Outlook connects its mailbox to send customer email from its own address; until then email goes from a Zella Voice address with the business's Reply-To. Not built yet. _(26 Nov 2026; Decided; rules: PRV-8; main (merged), ARCHITECTURE §14 (email sending))_
+**Gmail and Outlook mailbox integration.** Build it: a business on Gmail or Outlook connects its mailbox to send customer email from its own address; until then email goes from a Zella Voice address with the business's Reply-To. Not built yet. **That fallback is superseded by D-263 (owner, 8 Dec 2026): no customer email from a Zella Voice address; until the business's own email is connected, customer email is not sent ("Don't send until connected"); the mailbox integration itself stands.** _(26 Nov 2026; Decided; rules: PRV-8; main (merged), ARCHITECTURE §14 (email sending))_
 
 ### D-20
 
@@ -1352,7 +1352,7 @@ _(6 Dec 2026; Decided; rules: UX-9, UX-10, BRD-2; [#726](https://github.com/sing
 4. **Industry configuration, and Modules and features:** both stay in the main admin menu.
 5. **Payment grace days:** in the owner's words, "the grace period only be given when business will reach to zella voice". There is no automatic grace once the payment stop is on; grace is given only when the business contacts Zella Voice, as a manual grant. How this maps onto the existing grace-days setting: to confirm in the build plan.
 6. **Sender identity:** in the owner's words, "when any business receive any text or email that should be from zella voice but when customer receive any email or text messages that should be from that businesses email and phone number". Messages to a business come from Zella Voice's sender; messages to a business's customers come from that business's own phone number and email. Current status (the specialist's code check, 8 Dec 2026): messages to businesses already come from Zella Voice; customer texts from the business's own number and customer email from the business's own domain or mailbox are built but not applied; production still uses one shared number for customer texts, and nothing is sent today because texting is off.
-7. **Email to customers before the business connects its own email:** "Don't send until connected". No fallback from a Zella Voice address.
+7. **Email to customers before the business connects its own email:** "Don't send until connected". No fallback from a Zella Voice address. This supersedes the fallback in D-19 and in `docs/ARCHITECTURE.md` §14.4 (before connection and at a mailbox's daily cap); the built fallback in `zella_prepare_email` (`sql/zella_business_email_send.sql`, not applied) is to be removed in the build, and what happens at a mailbox's daily cap instead is to be settled in the build plan.
 8. **Texts to customers when the business has no approved number:** skipped, and the owner is told, in one clear notice, not one per text.
 9. **Manual grace:** needs a request from the business and the admin's reason. Both owners are alerted when someone other than an owner gave it.
 10. **Zella Voice's own sender number and email** (used for messages to businesses): changing them needs both owners.

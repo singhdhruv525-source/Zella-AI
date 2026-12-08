@@ -159,7 +159,9 @@ against architecture §14 (owner, 30 Oct). It now sends as `Zella Voice <address
 setting `support_email` (a value that already has a name is kept). Emails from a business to its own customers must come
 from the business's own address (owner, 26 Nov): a verified business domain, or a connected Gmail or Outlook mailbox, set up as a step of Create
 Business;
-until connected, the built fallback sends as the business name at no-reply@ with Reply-To the business email. The
+until connected, the built fallback sends as the business name at no-reply@ with Reply-To the business email; that
+fallback (and the one at a mailbox's daily cap) is superseded by D-263 (owner, 8 Dec 2026: "Don't send until connected",
+no customer email from a Zella Voice address) and is to be removed in the build. The
 rules for replies, mailboxes, limits, DNS and plans are decided (architecture §14.4, settles D-19 and D-19a). The
 domain verification and mailbox connection are not built. Live steps, each with approval: set
 `support_email` to `support@zellavoice.com` (the setting does not exist yet) and redeploy `platform-emails`.
@@ -1183,9 +1185,9 @@ most often needed:
     email path and held while `email_live` is off). The admin never gets mailbox access.
   - Daily limits: 80% of the provider's limit with pacing (free Gmail 400, Google Workspace 1,600, Outlook.com 240,
     Microsoft 365 8,000, at most 20 a minute); a type that can't be determined gets the provider's lowest cap; at the
-    cap the emails go from Zella Voice's address with the business's name.
+    cap the emails go from Zella Voice's address with the business's name (superseded by D-263, 8 Dec 2026: no customer email from a Zella Voice address).
   - Pending email domains expire after 7 days, with reminders on day 2 and day 5; a Zella Voice admin can remove one at
-    once; until then the business sends from Zella Voice's address with its own name. Every scheduled job is created
+    once; until then the business sends from Zella Voice's address with its own name (superseded by D-263, 8 Dec 2026: no customer email from a Zella Voice address). Every scheduled job is created
     switched off.
 
 - **Who approves (owner, 2 Dec 2026: "Me and my partner can do everything"):** "the owner" in the rulebook means the
