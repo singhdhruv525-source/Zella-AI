@@ -13,6 +13,15 @@ export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-
 PQ=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1 -d postgres)
 dboid() { "${PQ[@]}" -c "select oid from pg_database where datname = '$1'"; }
 [[ "$DB" =~ ^[a-z0-9_]+$ ]] || { echo "REFUSED: database name $DB (lower case letters, digits and _ only)"; exit 1; }
+# The name is claimed before it is checked, and held for the whole run (CodeAnt on #687, the same gap here): a session
+# advisory lock on it, in one psql session kept open beside this run. A second run with the same name refuses at once,
+# so two runs can never both pass the "doesn't exist" check below and then rebuild, and so drop, each other's database.
+# The session, and with it the lock, ends when this run does.
+coproc ZLK { exec "${PQ[@]}" 2> /dev/null; }
+ZLK_PID=$ZLK_PID
+echo "select pg_try_advisory_lock(hashtextextended('zella_test_db:' || '$DB', 0));" >&"${ZLK[1]}"
+ZGOT=""; read -r -t 10 ZGOT <&"${ZLK[0]}"
+[ "$ZGOT" = t ] || { echo "REFUSED: another run is using the name $DB (set DB to a new name)"; exit 1; }
 [ -z "$(dboid "$DB")" ] || { echo "REFUSED: database $DB already exists; this run uses only a database it makes (set DB to a new name)"; exit 1; }
 OWN_OID=""; ZLOG1=""; ZLOG2=""
 cleanup() {   # drops this run's database only: the one that did not exist before it, with the OID it got when made
@@ -23,7 +32,7 @@ cleanup() {   # drops this run's database only: the one that did not exist befor
   if [ "$o" = "$OWN_OID" ]; then "${PQ[@]}" -c "drop database \"$DB\" with (force)" > /dev/null || echo "cleanup: could not drop $DB" >&2
   else echo "cleanup: $DB is not the database this run made (OID $o, made $OWN_OID); it is kept" >&2; fi
 }
-trap cleanup EXIT
+trap 'cleanup; kill "$ZLK_PID" 2> /dev/null' EXIT
 zella_after_build() { OWN_OID=$(dboid "$DB"); }   # called by the fixtures right after build_live made the database
 . "$REPO/tests/lib/aiphone_fixtures.sh" zella_invite_email_gate
 [ -n "$OWN_OID" ] || { echo "FAIL the database's OID was not recorded"; exit 1; }
