@@ -818,7 +818,11 @@ most often needed:
   `zella_review_fetch_now` (server only) is ready for the push handler, which must find the business from the verified
   link's unique `(provider, location_id)`, never from anything in the notification's payload (tenant review of #270). A regular fetch that fills its 4 pages before it
   meets what was read carries on at once from where it stopped; a review Google lists late with an older update time can
-  still be missed (accepted).
+  still be missed (accepted), and with Google's offset-style page tokens a review deleted in the part already read during
+  a sweep can shift one unread review past the token (read when next updated). A page token Google refuses twice before a
+  sweep completes counts as a failed fetch. Before posting, the review is read again on Google and one with a reply is
+  not posted; a reply the owner makes in the few seconds before our post can still be posted over (Google has no
+  conditional post).
 - **Migration order (owner, 4 Dec 2026):** billing migrations stack as sign-up payment (`zella_stripe_owner_pay`)
   first, then the rollover cap, the 90-day packs and the onboarding 90-day packs (#230); PR #233 implements it. Billing
   email chain: the email fixes first, then the sign-up payment file on top; `zella_money_dates` goes last and waits for

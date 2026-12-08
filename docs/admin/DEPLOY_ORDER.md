@@ -1933,7 +1933,11 @@ turned on only by the owner, one business first. Each step needs the owner's app
    `sql/zella_business_clock.sql`, for the same reason. The business clock replaces `zella_run_schedule_group`, and its
    guard accepts only production's version (`da0cd704…`) or its own (`d8d204d6…`), never this file's (`76930df8…`).
    This file accepts both production's version and the clock's (`d8d204d6…`, which becomes `4e1f925f…`), and the
-   rollback restores whichever it found, each only from its paired original.
+   rollback restores whichever it found, each only from its paired original. `sql/zella_payment_stop_sends.sql` (#682) changes
+   `zella_review_claim_posts` too and accepts only production's version, so it goes before this file, as in the order;
+   this file accepts its version (`cf902679…`, which becomes `5e45ee97…`, keeping #682's payment stop and this file's
+   claim token and verified link), and the rollback restores it exactly. Tested by `tests/google_profile/run.sh`, which
+   makes #682's change on its copy first (`tests/google_profile/sends_682_claim_posts.sql`).
 7. n8n Review Replies (PR 3), after steps 2 and 4: regenerate from source (`node n8n/src/build.mjs`), then the owner
    updates the live workflow with only these changes (`AUT-7`), selects the Custom Auth credential "Zella Voice Google
    profile client" (the same Google Cloud client as `google-profile`) on "Get fetch token" and "Get post token", and removes the
@@ -1948,7 +1952,8 @@ turned on only by the owner, one business first. Each step needs the owner's app
    backfill when a profile is first linked; a regular fetch that stops early carries on at once, so nothing is skipped),
    2 locations a run so the worst fetch branch (190 s) fits the 300 s run; that covers the fetch branch only, and the post
    path is safe at the cap (a reply past the final check is failed after 15 minutes, never posted twice). Just before
-   the final check the review is read again on Google, and one that already has a reply is never posted over. Reviews
+   the final check the review is read again on Google, and one that already has a reply is not posted (a reply made in
+   the few seconds before our post can still be posted over: Google has no conditional post). Reviews
    are checked every hour, the safety net: picking them up when they arrive (Google's review notifications, owner
    decision) is decided, not built; its handler must find the business from the verified link's unique `(provider,
    location_id)`, never from the payload. A reply found on Google is recorded only when Google's answer names that review. A page is kept only

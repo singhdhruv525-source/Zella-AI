@@ -213,6 +213,7 @@ cp() { local out; out=$(svc "select coalesce(string_agg((e ->> 'external_id') ||
   echo "$out" | tr ',' '\n' | grep '=' >> "$CLAIMS"; echo "$out" | sed 's/=[^,]*//g'; }
 live() { q "insert into public.platform_settings (key, value) values ('reviews_live', '$1'::jsonb) on conflict (key) do update set value = excluded.value" > /dev/null; }
 
+CP682_MINE=5e45ee97ac2b0990b5be47a3f36a65e0   # this file's version of #682's zella_review_claim_posts
 PROD_MD5S="zella_oauth_state_issue(text,uuid,uuid,text,integer)=26d8f9711f20f6cef0b889c5848cac16
 zella_review_claim_fetch(integer)=dacc5e7c8b016b864e17ebbb33099704
 zella_review_claim_posts(integer)=80818e861c1ade88bfd03d448946d2bd
@@ -567,6 +568,26 @@ check "a first link's backfill ends at its 4 pages: the newest read is kept, not
         perform public.zella_review_ingest_for('$A', k, 200, '[{\"external_id\":\"gr1\",\"name\":\"accounts/100/locations/500/reviews/gr1\",\"rating\":5,\"update_time\":\"2026-12-01T10:00:00Z\"}]'::jsonb, 'resume-b');
         raise exception 'R=%', (select (fetch_seen_until = '2026-12-01T10:00:00Z') || ':' || coalesce(fetch_resume_token, '-') || ':' || (next_fetch_at = now() + interval '1 hour')
           from public.review_sources where business_id = '$A'); end \$\$" 2>&1 | sed -n 's/.*R=//p')" "true:-:true"
+# a page token Google keeps refusing (every sweep stops early, then 4xx) never loops uncounted (backend review of #270): the
+# first refusal restarts from the newest; another before a sweep completes counts as a failure. Tried in a transaction
+# that is undone
+check "a page token refused again before a sweep completes counts as a failure" \
+  "$(q "do \$\$ declare k uuid; v1 jsonb; v2 jsonb; begin perform set_config('request.jwt.claims', '{\"role\":\"service_role\"}', true);
+        update public.review_sources set fetch_seen_until = '2026-11-01T00:00:00Z', fetch_resume_token = 'resume-old', fetch_resume_mark = null, fetch_restarted_at = null, consecutive_failures = 0 where business_id = '$A';
+        k := gen_random_uuid(); update public.review_sources set claimed_at = now(), fetch_claim_hash = encode(sha256(convert_to(k::text || ':' || location_id, 'UTF8')), 'hex') where business_id = '$A';
+        v1 := public.zella_review_ingest_for('$A', k, 400, null, null);
+        k := gen_random_uuid(); update public.review_sources set claimed_at = now(), fetch_claim_hash = encode(sha256(convert_to(k::text || ':' || location_id, 'UTF8')), 'hex') where business_id = '$A';
+        perform public.zella_review_ingest_for('$A', k, 200, '[]'::jsonb, 'resume-again');
+        k := gen_random_uuid(); update public.review_sources set claimed_at = now(), fetch_claim_hash = encode(sha256(convert_to(k::text || ':' || location_id, 'UTF8')), 'hex') where business_id = '$A';
+        v2 := public.zella_review_ingest_for('$A', k, 400, null, null);
+        raise exception 'R=%', (v1 ->> 'reason') || ':' || (v2 ->> 'reason') || ':' || (select consecutive_failures || ':' || coalesce(fetch_resume_token, '-')
+          from public.review_sources where business_id = '$A'); end \$\$" 2>&1 | sed -n 's/.*R=//p')" "restart:fetch_failed:1:-"
+check "a sweep that completes forgets the refusal" \
+  "$(q "do \$\$ declare k uuid; begin perform set_config('request.jwt.claims', '{\"role\":\"service_role\"}', true);
+        update public.review_sources set fetch_seen_until = '2026-11-01T00:00:00Z', fetch_resume_token = null, fetch_restarted_at = now() where business_id = '$A';
+        k := gen_random_uuid(); update public.review_sources set claimed_at = now(), fetch_claim_hash = encode(sha256(convert_to(k::text || ':' || location_id, 'UTF8')), 'hex') where business_id = '$A';
+        perform public.zella_review_ingest_for('$A', k, 200, '[]'::jsonb, null);
+        raise exception 'R=%', (select (fetch_restarted_at is null)::text from public.review_sources where business_id = '$A'); end \$\$" 2>&1 | sed -n 's/.*R=//p')" "true"
 check "an expired resume token starts again from the newest, never counted as a failure" \
   "$(q "do \$\$ declare k uuid; v jsonb; begin perform set_config('request.jwt.claims', '{\"role\":\"service_role\"}', true);
         update public.review_sources set fetch_seen_until = '2026-11-01T00:00:00Z', fetch_resume_token = 'resume-old', fetch_resume_mark = '2026-12-01T10:00:00Z', consecutive_failures = 0 where business_id = '$A';
@@ -707,10 +728,12 @@ check "a reply already on Google is never posted over: ours is posted, the owner
         r := r || public.zella_review_post_found_reply(z3, k3, 'accounts/200/locations/600/reviews/gz3', 'Other words') || ',';
         r := r || public.zella_review_post_found_reply(z3, k3, 'accounts/999/locations/500/reviews/gz3', 'Other words') || ',';
         r := r || (select status || '/' || coalesce(existing_reply, '-') from public.reviews where id = z3) || ',';
-        r := r || public.zella_review_post_found_reply(z3, k3, 'accounts/100/locations/500/reviews/gz3', 'Owner wrote this') || ',' || public.zella_review_post_found_reply(z4, k4, 'accounts/100/locations/500/reviews/gz4', 'Thanks');
-        raise exception 'R=%', r || ':' || (select string_agg(status || '/' || coalesce(existing_reply, '-') || '/' || (post_claimed_at is null), ',' order by external_id)
+        -- our own words as Google gives them back (other line endings, spaces) are ours: posted, never replied elsewhere
+        update public.reviews set reply = e'Thanks so much,\\nsee you soon' where id = z4;
+        r := r || public.zella_review_post_found_reply(z3, k3, 'accounts/100/locations/500/reviews/gz3', 'Owner wrote this') || ',' || public.zella_review_post_found_reply(z4, k4, 'accounts/100/locations/500/reviews/gz4', e'  Thanks so much,\\r\\n see  you soon ');
+        raise exception 'R=%', r || ':' || (select string_agg(status || '/' || replace(coalesce(existing_reply, '-'), e'\\n', '|') || '/' || (post_claimed_at is null), ',' order by external_id)
           from public.reviews where id in (z3, z4)); end \$\$" 2>&1 | sed -n 's/.*R=//p')" \
-  "not_claimed,wrong_review,wrong_review,wrong_review,posting/-,replied_elsewhere,posted:replied_elsewhere/Owner wrote this/true,posted/Thanks/true"
+  "not_claimed,wrong_review,wrong_review,wrong_review,posting/-,replied_elsewhere,posted:replied_elsewhere/Owner wrote this/true,posted/Thanks so much,|see you soon/true"
 has "never for signed-in people" "$(as $OA "select public.zella_review_post_found_reply('$GA3', gen_random_uuid(), 'x', 'x')")" "permission denied"
 check "a review that could not be read again says so in the owner's words" \
   "$(q "do \$\$ declare c jsonb; k uuid; z uuid; v text; begin perform set_config('request.jwt.claims', '{\"role\":\"service_role\"}', true);
@@ -1011,14 +1034,24 @@ rebuild   # MAIL
 "${PS[@]}" -d $MAIL -c "$(sed -n '/^-- ---- replaced: public.zella_run_schedule_group(text)/,/^end \$function\$;/p' "$REPO/sql/zella_business_clock.sql")" > /dev/null
 SGMD5() { "${PS[@]}" -d $MAIL -c "select md5(pg_get_functiondef('public.zella_run_schedule_group(text)'::regprocedure))"; }
 check "the copy has sql/zella_business_clock.sql's schedule group" "$(SGMD5)" "d8d204d694f2626f2ad393affcff3ac7"
+# sql/zella_payment_stop_sends.sql (#682, pending, before this file in docs/admin/deploy-order.txt) changes
+# zella_review_claim_posts too: its two edits made here exactly as that file makes them (tests/google_profile/
+# sends_682_claim_posts.sql), the result that file's md5. This file accepts it, keeps both changes and restores it exactly
+"${PS[@]}" -d $MAIL -f "$HERE/sends_682_claim_posts.sql" > /dev/null
+CPMD5() { "${PS[@]}" -d $MAIL -c "select md5(pg_get_functiondef('public.zella_review_claim_posts(integer)'::regprocedure))"; }
+check "the copy has #682's zella_review_claim_posts" "$(CPMD5)" "cf902679ce839cffc5ea888b39aa769f"
 MAILMD5=$("${PS[@]}" -d $MAIL -c "select md5(pg_get_functiondef('public.zella_oauth_state_issue(text,uuid,uuid,text,integer)'::regprocedure))")
 check "the copy has the mailbox file's version" "$MAILMD5" "3c293bb1bf7ccf7dcd378e079467d1f0"
 out=$(apply $MAIL); [ -z "$(echo "$out" | grep ERROR)" ] && ok "applies over the mailbox version" || bad "mailbox apply: $out"
 check "the daily job is added to the business clock's schedule group" "$(SGMD5)" "4e1f925fbc5a1cc791a06dc276b558ed"
+check "#682's claim becomes this file's version of it" "$(CPMD5)" "$CP682_MINE"
+check "which keeps both: #682's payment stop and this file's claim token and verified link" \
+  "$("${PS[@]}" -d $MAIL -c "select (d like '%zella_payment_stop_sends (D-209 (d))%' and d like '%zella_payment_stop(x.business_id)%' and d like '%post_claim_hash%' and d like '%verification = ''google_sign_in''%')::text from pg_get_functiondef('public.zella_review_claim_posts(integer)'::regprocedure) d")" "true"
 check "mailbox sign-ins still start" "$("${PS[@]}" -d $MAIL -c "select pg_get_constraintdef(oid) from pg_constraint where conname = 'oauth_states_provider_check'")" \
   "CHECK ((provider = ANY (ARRAY['google'::text, 'outlook'::text, 'gmail'::text, 'outlook_mail'::text, 'google_profile'::text])))"
 out=$(rollback $MAIL) && ok "rolls back over the mailbox version" || bad "mailbox rollback: $out"
 check "the business clock's schedule group comes back exactly" "$(SGMD5)" "d8d204d694f2626f2ad393affcff3ac7"
+check "#682's zella_review_claim_posts comes back exactly" "$(CPMD5)" "cf902679ce839cffc5ea888b39aa769f"
 check "the mailbox version comes back exactly" "$("${PS[@]}" -d $MAIL -c "select md5(pg_get_functiondef('public.zella_oauth_state_issue(text,uuid,uuid,text,integer)'::regprocedure))")" "$MAILMD5"
 check "with the mailbox providers" "$("${PS[@]}" -d $MAIL -c "select pg_get_constraintdef(oid) from pg_constraint where conname = 'oauth_states_provider_check'")" \
   "CHECK ((provider = ANY (ARRAY['google'::text, 'outlook'::text, 'gmail'::text, 'outlook_mail'::text])))"
