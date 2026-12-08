@@ -17,4 +17,8 @@ for case in "a malformed database name:ZT_RUN=Bad_$SFX" "the database named as i
   [ -z "$left" ] && ok "$what: no temporary directory is left behind" || bad "$what: left behind: $left"
   rm -rf "$T"
 done
+# every timed polling loop of the suite pauses between looks (CodeAnt nitpick on #267): a loop that opens psql back to
+# back for up to 60 seconds loads the server and the run. Each "while [ $SECONDS -lt ... ]" body must have a sleep
+loops=$(awk '/while \[ \$SECONDS -lt/ { inl = 1; body = ""; next } inl && /^  done/ { n++; if (body !~ /sleep [0-9.]+/) bad++; inl = 0 } inl { body = body $0 } END { print n + 0 "/" bad + 0 }' "$SUITE")
+[ "${loops#*/}" = 0 ] && [ "${loops%/*}" -ge 2 ] && ok "every polling loop pauses between looks (${loops%/*} loops)" || bad "polling loops without a pause: $loops (loops/without)"
 echo "$passes passed, $fails failed"; [ "$fails" = 0 ]

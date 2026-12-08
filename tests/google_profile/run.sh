@@ -82,6 +82,7 @@ blocked() { local until=$((SECONDS + 60)) n
     n=$(q "select pg_stat_clear_snapshot(); select count(*) from pg_locks l join pg_stat_activity a using (pid)
             where a.application_name = '$1' and a.datname = current_database() and not l.granted" | tail -1)
     [ "${n:-0}" -ge 1 ] && return 0
+    sleep 0.05   # a short pause between looks: not a psql session back to back for 60 seconds (CodeAnt nitpick on #267)
   done
   return 1; }
 # as blocked, but also ends (1) at once when the process given has already finished without waiting: a statement that
@@ -92,6 +93,7 @@ blocked_or_done() { local until=$((SECONDS + 60)) n
             where a.application_name = '$1' and a.datname = current_database() and not l.granted" | tail -1)
     [ "${n:-0}" -ge 1 ] && return 0
     kill -0 "$2" 2> /dev/null || return 1
+    sleep 0.05   # as in blocked
   done
   return 1; }
 # the worker's claims of replies: each comes with its own token, which only the claim's answer gives; cp claims, keeps
