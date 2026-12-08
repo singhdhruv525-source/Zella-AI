@@ -64,9 +64,14 @@ M1=$(md)
 [[ "$(session authenticated "select public.zella_number_release_expire_due(10)")" == *"permission denied"* ]] && ok "a signed in session can't run it (server only, SEC-7)" || bad "authenticated"
 [[ "$(session anon "select public.zella_number_release_expire_due(10)")" == *"permission denied"* ]] && ok "signed out callers can't run it" || bad "anon"
 
+# the read only count docs/admin/DEPLOY_ORDER.md gives before the job is switched on counts what a run would close:
+# nothing while ordering is on (CodeAnt round 5 on #603), the requests due while it is off
+VQ=$(python3 -I -c "import re,sys; t=open(sys.argv[1]).read(); m=re.search(r'Before it, count what it would close, read only: \x60([^\x60]*)\x60', t); print(' '.join(m.group(1).split()) if m else '')" "$REPO/docs/admin/DEPLOY_ORDER.md")
 switch true
 [ "$(srv "select public.zella_number_release_expire_due(100)")" = 0 ] && [ "$(st "$R_OLD")" = requested ] && ok "while ordering is on, nothing expires: a person decides (D-114)" || bad "expired while on"
+[ -n "$VQ" ] && [ "$(q "${VQ%;}")" = 0 ] && ok "the deploy doc's count says 0 while ordering is on, as the run closes nothing" || bad "deploy doc count while on: $(q "${VQ%;}") [$VQ]"
 switch false
+[ -n "$VQ" ] && [ "$(q "${VQ%;}")" = 2 ] && ok "and the two requests due while it is off" || bad "deploy doc count while off: $(q "${VQ%;}")"
 # read committed only, also when it runs (CodeAnt P2 on #603): at repeatable read a switch-on committed after the
 # snapshot (the row was missing) can't be seen, so the run is refused and nothing expires
 RRX=$("${P[@]}" -c "set client_min_messages = warning" -c "begin isolation level repeatable read" -c "set local role service_role" -c "select public.zella_number_release_expire_due(100)" -c "commit" 2>&1 | sed -nE 's/^.*ERROR: +([A-Z_]+).*/\1/p' | head -1)
