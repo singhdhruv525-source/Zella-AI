@@ -989,9 +989,12 @@ turns the stop on.
    `sql/zella_money_dates.sql` (see the billing chain notes). No edge function deploy is needed: voice-rules already
    dials `forward_number` and plays the closed message. Verify: `select public.zella_call_gate(<business>) ->>
    'payment_stopped';` answers.
-4. `sql/zella_payment_stop_automations.sql` (R12d), after step 1 and `sql/zella_live_switches.sql`. It changes only
-   `zella_message_only` (live switches' version) and adds `zella_payment_stop_state`. While it is applied, roll it back
-   before `sql/rollback/zella_live_switches_rollback.sql` (which refuses on drift). Deploy the web build with it (the
+4. `sql/zella_payment_stop_automations.sql` (R12d), after step 1, `sql/zella_live_switches.sql` and
+   `sql/zella_platform_approvers.sql`. It changes `zella_message_only` (live switches' version) and, by one exact text
+   each, the switch controls `zella_live_switch_ask_stop` and `zella_live_switch_request_on` (approvers' versions, so
+   they ask the stored message only state, never the payment stop; CodeAnt on #682), and adds
+   `zella_payment_stop_state`. While it is applied, roll it back before `sql/rollback/zella_live_switches_rollback.sql`
+   and `sql/rollback/zella_platform_approvers_rollback.sql` (each refuses on drift). Deploy the web build with it (the
    CRM's "Paused: plan payment needed").
    **Required follow-up:** once the chains that replace `zella_prepare_sms`, `zella_prepare_email`,
    `zella_claim_callbacks`, `zella_claim_followup_calls` and `zella_setup_disabled_tools` are applied, a later file
