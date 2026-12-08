@@ -644,7 +644,7 @@ flowchart TD
   CALL -- yes --> BIND
   BIND["Trusted business binding<br/>stored record, never the payload"] --> REC{"Every record read or changed<br/>belongs to the bound business?"}
   REC -- no --> REF
-  REC -- yes --> DSP{"Dispatch boundary: the checks for this action type<br/>(business active, unless it is privacy or deletion work;<br/>recording an opt-out never needs an active business, TEN-3),<br/>re-checked in one transaction?"}
+  REC -- yes --> DSP{"Dispatch boundary: the checks for this action type<br/>(business active, unless it is privacy or deletion work;<br/>recording an opt-out is never blocked by a module<br/>or capability being off, TEN-3),<br/>re-checked in one transaction?"}
   DSP -- no --> REF
   DSP -- yes --> LIVE{"Live switch on?"}
   LIVE -- no --> DRY["Record a dry run"]
