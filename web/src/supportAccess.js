@@ -17,6 +17,14 @@ export function nextCheckIn(rows, now = Date.now()) {
   return next > 0 ? next + 1000 : RECHECK_MS;
 }
 
+// Coming back to the page (the tab visible again, or the window focused): ask the server again, so access ended
+// elsewhere shows here (CodeAnt round 6 on #274). Never while hidden, and at most once per RETURN_GAP_MS, since one
+// return fires both events.
+export const RETURN_GAP_MS = 5_000;
+export function refetchOnReturn(visibility, lastAt, now = Date.now()) {
+  return visibility === "visible" && now - lastAt >= RETURN_GAP_MS;
+}
+
 const ORDER = { open: 0, expired: 1, closed: 1 };
 export function sortGrants(rows) {
   if (!Array.isArray(rows)) return [];

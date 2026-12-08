@@ -83,3 +83,26 @@ test("the expiry check is armed again after a failed refresh", () => {
   assert.ok(effect, "the expiry check effect is there");
   assert.deepEqual(effect[1].split(",").map((s) => s.trim()).sort(), ["data", "error", "reload"]);
 });
+
+// CodeAnt round 6 on #274 (SupportAccessPanel.jsx:35): access ended elsewhere (another owner, another tab, the support
+// side) shows here when the person comes back to the page: it asks the server again when the tab becomes visible or the
+// window gets focus, at most once every few seconds (both events fire on one return), never while hidden
+test("the list is asked for again when the person comes back to the page, cheaply", async () => {
+  const { refetchOnReturn, RETURN_GAP_MS } = await import("./supportAccess.js");
+  assert.equal(RETURN_GAP_MS, 5_000);
+  assert.equal(refetchOnReturn("visible", 0, 10_000), true);
+  assert.equal(refetchOnReturn("visible", 10_000, 12_000), false);   // the focus right after the visibility change
+  assert.equal(refetchOnReturn("visible", 10_000, 15_000), true);
+  assert.equal(refetchOnReturn("hidden", 0, 10_000), false);
+  const src = readFileSync(new URL("./settings/SupportAccessPanel.jsx", import.meta.url), "utf8");
+  for (const ev of ['document.addEventListener("visibilitychange", back)', 'window.addEventListener("focus", back)',
+    'document.removeEventListener("visibilitychange", back)', 'window.removeEventListener("focus", back)']) assert.ok(src.includes(ev), ev);
+  assert.match(src, /if \(!refetchOnReturn\(document\.visibilityState, lastAsk\.current, now\)\) return;/);
+});
+
+// CodeAnt round 6 on #274 (SupportAccessPanel.jsx:90): the confirm's Cancel and End it now are 44 px targets on a phone
+// (UX-19, --zella-tap-min), over the shared .zs-btn height (two classes)
+test("the confirm's buttons are 44 px targets on a phone", () => {
+  const css = readFileSync(new URL("./settings/settings.css", import.meta.url), "utf8");
+  assert.match(css, /@media \(max-width: 760px\) \{ \.zs-dialog-foot > \.zs-btn \{ min-height: var\(--zella-tap-min\); \} \}/);
+});

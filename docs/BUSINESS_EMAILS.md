@@ -247,7 +247,7 @@ wording (it now waits for the new owner); M10 without the fix-by date (AA33).
 - **Support access (AA32, `sql/zella_support_access.sql`).** A platform admin with `support.manage` and two step sign
   in opens read only access to one business for an open ticket of that business, with a reason, for exactly 2 hours,
   covering call transcripts, customer contact details or both (C6's list; recordings stay off). No prior approval. The
-  owners are emailed at once (M13); owners and admins see every grant and end it with "End it now" (D-93, `sql/zella_support_access_admin_end.sql`). Only the admin who
+  owners are emailed at once (M13); owners and admins see every open grant and the 50 newest (an open one is always listed, CodeAnt on #274) and end an open one with "End it now" (D-93, `sql/zella_support_access_admin_end.sql`). Only the admin who
   opened it reads, at most 50 rows a page, and every view is audited before it returns. Impersonation (M14) is not
   built (C5).
 - **Texting pause (AA33, `sql/zella_texting_pause.sql`).** An admin with `comms.manage` and two step sign in pauses one

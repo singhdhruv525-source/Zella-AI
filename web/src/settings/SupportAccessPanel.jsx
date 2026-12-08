@@ -1,7 +1,7 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { supabase } from "../supabase";
 import { Banner, Card, Confirm, Empty, Loading, Pill, useAsync, when } from "./SettingsKit";
-import { canEndSupportAccess, endedMessage, loadProblem, nextCheckIn, sortGrants, stateLabel, supportAccessError } from "../supportAccess.js";
+import { canEndSupportAccess, endedMessage, loadProblem, nextCheckIn, refetchOnReturn, sortGrants, stateLabel, supportAccessError } from "../supportAccess.js";
 
 // Settings > Security and privacy > Audit history: Zella Voice support access to this account (AA32), with "End it now"
 // for owners and admins (M14, owner decision D-93). The database decides who may end it and records who did
@@ -35,6 +35,20 @@ export default function SupportAccessPanel({ w }) {
     const t = setTimeout(() => reload(), Math.min(wait, 2_147_000_000));
     return () => clearTimeout(t);
   }, [data, error, reload]);
+  // access ended elsewhere (another owner, another tab, support) shows when the person comes back to the page: asked
+  // again when the tab is visible again or the window gets focus, at most once every few seconds (CodeAnt on #274)
+  const lastAsk = useRef(0);
+  useEffect(() => {
+    const back = () => {
+      const now = Date.now();
+      if (!refetchOnReturn(document.visibilityState, lastAsk.current, now)) return;
+      lastAsk.current = now;
+      reload();
+    };
+    document.addEventListener("visibilitychange", back);
+    window.addEventListener("focus", back);
+    return () => { document.removeEventListener("visibilitychange", back); window.removeEventListener("focus", back); };
+  }, [reload]);
   const grants = sortGrants(state.data ?? []);
   const open = grants.filter((g) => g.state === "open");
   const ended = grants.filter((g) => g.state !== "open");
