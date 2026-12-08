@@ -15,7 +15,7 @@ do $$
 declare d text; arch_def text; arch_md5 text;
   sig constant text := 'public.zella_billing_email_common(uuid)';
   was constant text := '6ce5944587f224dfceefb5b3e9406e7c';    -- sql/zella_billing_email_fixes.sql
-  mine constant text := '1f286658d1c7d0a13e153b2cb74c1235';   -- sql/zella_billing_email_autopay.sql
+  mine constant text := '4b91f65565211bbae0a16c576553738a';   -- sql/zella_billing_email_autopay.sql
 begin
   if to_regprocedure(sig) is null then return; end if;
   d := md5(pg_get_functiondef(sig::regprocedure));

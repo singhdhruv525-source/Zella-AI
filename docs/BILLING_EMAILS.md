@@ -180,7 +180,9 @@ email attaches a file or says one is attached. Stripe's PDF stays the link for i
   first and a failing one holds later ones back, but one waiting for its parent (`WAITING`) doesn't, so while it waits
   (retries up to 6 hours apart, quarantined after 7 days) a C1 or A2 made from a later Stripe event reads the earlier
   `collection_method`; a scheduled email (B1 and A3, from `zella_billing_email_sweep`) before Stripe's event is applied
-  uses the earlier mode too.
+  uses the earlier mode too. The recorded mode counts only once a `customer.subscription.updated` for the row's
+  current Stripe subscription was applied: Checkout can put a new subscription on a cancelled business's row and keep
+  the old one's `collection_method`, so until then the new one's mode is "not reported yet" (on; CodeAnt on #687).
 - Footer: who it was sent to and their real role (a billing intent goes to the business's owners, so "the owner"), why they get this email, how to stop or change it, support.
 - For card details, show only the card brand and last 4 digits from Stripe (owner decision R59, 27 Nov 2026); no full addresses, no customer (caller) data.
 

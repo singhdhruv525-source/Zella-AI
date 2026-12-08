@@ -6,7 +6,10 @@
 -- gives every billing email its common facts, zella_billing_email_common, now adds autoPayOn from the Stripe
 -- subscription's own collection_method, as Stripe reported it (customer.subscription.updated): send_invoice is off;
 -- charge_automatically, or a mode not reported yet, is on (Checkout always charges automatically; the same rule as
--- sql/zella_extra_line_money_rules.sql R4 and sql/zella_stripe_owner_pay.sql). No Stripe subscription: no autoPayOn
+-- sql/zella_extra_line_money_rules.sql R4 and sql/zella_stripe_owner_pay.sql). The recorded mode counts only once a
+-- customer.subscription.updated for the row's current Stripe subscription was applied: Checkout reuses a cancelled
+-- business's row and sets only its subscription id, so the old subscription's mode would otherwise be read for the new
+-- one (CodeAnt on #687, thread 4839467556); until then the new subscription is "not reported yet". No Stripe subscription: no autoPayOn
 -- (the wordings then follow the card fact, as before). An email's own data still wins (zella_billing_email merges the
 -- common facts first), so H1 keeps saying what the owner switched.
 -- Who can do what after it: unchanged; server only (the function keeps its grants).
@@ -28,7 +31,7 @@ do $$
 declare d text;
   sig constant text := 'public.zella_billing_email_common(uuid)';
   was constant text := '6ce5944587f224dfceefb5b3e9406e7c';    -- sql/zella_billing_email_fixes.sql
-  mine constant text := '1f286658d1c7d0a13e153b2cb74c1235';   -- this file's version
+  mine constant text := '4b91f65565211bbae0a16c576553738a';   -- this file's version
 begin
   if to_regprocedure(sig) is null then raise exception 'VERSION_MISMATCH: apply sql/zella_billing_email_fixes.sql first'; end if;
   d := pg_get_functiondef(sig::regprocedure);
@@ -44,8 +47,15 @@ create or replace function public.zella_billing_email_common(p_business_id uuid)
 language sql stable security definer set search_path = public as $$
   select jsonb_strip_nulls(jsonb_build_object('business', b.name, 'plan', initcap(p.tier),
     'card', c ->> 'last4', 'cardBrand', c ->> 'brand', 'fallbackPhone', f.n,
-    -- automatic payment as Stripe has it (D-136): send_invoice is off; anything else, or not reported yet, is on
-    'autoPayOn', case when s.id is not null then coalesce(s.metadata ->> 'collection_method', 'charge_automatically') <> 'send_invoice' end))
+    -- automatic payment as Stripe has it (D-136): send_invoice is off; anything else, or not reported yet, is on. The
+    -- recorded mode counts only once Stripe reported it for this row's current subscription (its
+    -- customer.subscription.updated applied): Checkout can put a new subscription on a cancelled business's row and
+    -- leave the old one's mode in metadata (CodeAnt on #687)
+    'autoPayOn', case when s.id is not null then
+      coalesce(case when exists (select 1 from public.billing_events ev
+                                  where ev.ordering_key = s.external_subscription_id and ev.pipeline = 'stripe_v2'
+                                    and ev.type = 'customer.subscription.updated' and ev.status = 'processed' and ev.error is null)
+                    then s.metadata ->> 'collection_method' end, 'charge_automatically') <> 'send_invoice' end))
     || jsonb_build_object('hasCard', (c ->> 'has_card')::boolean, 'hasFallback', f.n is not null)
     from public.businesses b left join lateral (select * from public.business_plans x where x.business_id = b.id order by x.version desc limit 1) p on true
     cross join lateral (select public.zella_billing_card(b.id) c) k

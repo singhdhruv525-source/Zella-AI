@@ -61,11 +61,18 @@ for f in "${LOC_FILES[@]}" zella_location_number_billing zella_email_intents_one
 done
 # payments are stubbed on in this isolated copy only; the payments_live flag itself is never switched on (NN-3)
 q "create or replace function public.zella_payments_live() returns boolean language sql stable security definer set search_path = public as \$\$ select true \$\$" > /dev/null
+# Stripe reported a subscription's mode: its customer.subscription.updated was applied (processed, no error), which is
+# what writes metadata.collection_method (sql/zella_extra_line_money_rules.sql R4)
+reported() { # Stripe subscription id
+  q "insert into public.billing_events (provider, external_event_id, type, status, pipeline, ordering_key, object_type, object_id, event_created_at, processed_at)
+     values ('stripe', 'evt_' || md5(random()::text), 'customer.subscription.updated', 'processed', 'stripe_v2', '$1', 'subscription', '$1', now(), now())" > /dev/null
+}
 sub() { # business, status, collection_method ('' = not reported), period end (interval from now)
   local cm=''; [ -n "$3" ] && cm=",\"collection_method\":\"$3\""
   q "insert into public.subscriptions (business_id, status, billing_interval, provider, external_subscription_id, current_period_start, current_period_end, trial_end_at, metadata)
      values ('$1', '$2', 'monthly', 'stripe', 'sub_$1', now() - interval '28 days', now() + interval '$4', case when '$2' = 'trial' then now() + interval '$4' end,
              '{\"card_last4\":\"4242\",\"card_brand\":\"visa\"$cm}')" > /dev/null
+  [ -z "$3" ] || reported "sub_$1"
 }
 sub "$BA" active send_invoice '2 days'; sub "$BB" active charge_automatically '2 days'; sub "$BC" active '' '2 days'
 invoice() { # business, invoice id: an issued plan invoice (C1 is queued when it is recorded open)
@@ -107,6 +114,20 @@ invoice "$BA" in_a1; invoice "$BB" in_b1; invoice "$BC" in_c1; invoice "$BN" in_
 [ "$(fact C1 autoPayOn "$BC")" = true ] && ok "C1: a mode Stripe hasn't reported yet is on (Checkout charges automatically)" || bad "C1 C $(fact C1 autoPayOn "$BC")"
 [ "$(fact C1 autoPayOn "$BN")" = absent ] && ok "C1: no Stripe subscription, no autoPayOn (never a guess)" || bad "C1 N $(fact C1 autoPayOn "$BN")"
 [ "$(fact C1 hasCard "$BA")|$(fact C1 card "$BA")" = "true|4242" ] && ok "C1 keeps the card facts (brand and last 4 only)" || bad "C1 card"
+
+# ---- a reused subscription row (CodeAnt on #687, thread 4839467556): Checkout puts a new Stripe subscription on a
+# cancelled business's row (zella_stripe_on_checkout_session_completed sets only external_subscription_id), so the
+# old subscription's collection_method stays in metadata until the new one's customer.subscription.updated is applied.
+# Until then the mode is the new subscription's, not reported yet: on (Checkout always charges automatically), never
+# the old subscription's send_invoice
+BR=$(mkbiz 'Test Returning Salon' 'America/Chicago'); industry "$BR" beauty-salon; plan "$BR" apex 3 > /dev/null
+sub "$BR" cancelled send_invoice '2 days'
+q "update public.subscriptions set external_subscription_id = 'sub_new_$BR', status = 'active', updated_at = now() where business_id = '$BR'" > /dev/null
+invoice "$BR" in_r1
+[ "$(q "select metadata ->> 'collection_method' from public.subscriptions where business_id = '$BR'")|$(fact C1 autoPayOn "$BR")" = "send_invoice|true" ] \
+  && ok "a reused row: the old subscription's send_invoice is not the new one's mode; until Stripe reports it, autoPayOn is true" || bad "reused row: $(fact C1 autoPayOn "$BR")"
+reported "sub_new_$BR"; invoice "$BR" in_r2
+[ "$(fact C1 autoPayOn "$BR")" = false ] && ok "once the new subscription's update is applied, its send_invoice counts (autoPayOn false)" || bad "reported new: $(fact C1 autoPayOn "$BR")"
 
 # ---- B1: renewal soon (the sweep, 3 days before)
 q "select public.zella_billing_email_sweep()" > /dev/null

@@ -400,7 +400,7 @@ after (`NN-4`, `DEC-1`). Where two files change the same function, the later one
 6. `sql/zella_onboarding_pack_90_days.sql` (pull request #230: add-on packs bought at sign-up last 90 days), after 3 and 5.
 7. `sql/zella_billing_email_autopay.sql` (owner decision D-136, G-05: the billing emails get `autoPayOn` from Stripe's
    `collection_method`). Needs step 1 only (it replaces email fixes' `zella_billing_email_common`, `6ce59445…` to
-   `1f286658…`); before step 1 it refuses with `VERSION_MISMATCH: ... apply sql/zella_billing_email_fixes.sql first`. It
+   `4b91f655…`); before step 1 it refuses with `VERSION_MISMATCH: ... apply sql/zella_billing_email_fixes.sql first`. It
    takes the chain lock. Its rollback goes first in the chain's rollback (email fixes' rollback refuses while it is applied).
 
 `sql/zella_email_must.sql` (after step 1) already builds on step 1's `zella_billing_usage_email_trg`. Then the
