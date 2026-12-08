@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { supabase } from "../supabase";
 import { Banner, Card, Confirm, Facts, LinkRows, Loading, Pill, useAsync, when } from "./SettingsKit";
-import { canSendAgain, registrationLoadProblem, registrationView, requestOpenMessage, sendAgainError, sentAgainMessage } from "../textingRegistration.js";
+import { canSendAgain, registrationLoadProblem, registrationView, requestOpenMessage, sendAgainError, sentAgainMessage, REGISTRATION_INTRO, SEND_AGAIN_CONFIRM } from "../textingRegistration.js";
 
 // Settings > SMS, email and messages > Messaging setup: the business's texting registration (US 10DLC, owner decision D1)
 // with what the carriers said and "Send it again" for owners and admins (M10 "Fix the registration", owner decision
@@ -15,7 +15,7 @@ async function loadRegistration(businessId) {
   // only the columns the card shows: members may not read the request's note or who asked (owners and admins only,
   // sql/zella_texting_registration_send_again.sql); the web build is deployed after that file (docs/admin/DEPLOY_ORDER.md)
   const { data, error } = await supabase.from("texting_registrations")
-    .select("status, rejection_reason, rejected_at, submitted_at, approved_at, fix_requested_at, fix_requested_for")
+    .select("status, rejection_reason, rejected_at, submitted_at, approved_at, fix_requested_at, fix_requested_for, rejection_seq, fix_requested_seq")
     .eq("business_id", businessId).maybeSingle();
   if (error) throw new Error(registrationLoadProblem(error).text);
   return data ?? null;
@@ -29,7 +29,7 @@ export default function TextingRegistrationCard({ w, onGo }) {
   const [done, setDone] = useState("");
   const may = canSendAgain(w.role);
   return (
-    <Card title="Texting registration" sub="The phone carriers must approve your business before your receptionist texts your customers. Until then, texts go only to you.">
+    <Card title="Texting registration" sub={REGISTRATION_INTRO}>
       {done && <Banner tone="success">{done}</Banner>}
       {state.error ? (
         <Banner tone="error">{state.error} <button type="button" className="zs-link" onClick={() => { setDone(""); state.reload(); }}>Try again</button></Banner>
@@ -70,7 +70,7 @@ export default function TextingRegistrationCard({ w, onGo }) {
             setDone(sentAgainMessage(data));
             state.reload();
           }}>
-          <p>Zella Voice checks your details and resubmits them to the carriers by hand. Texts still go only to you until the carriers approve.</p>
+          <p>{SEND_AGAIN_CONFIRM}</p>
         </Confirm>
       )}
     </Card>

@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { canSendAgain, registrationLoadProblem, registrationView, requestOpenMessage, sendAgainError, sentAgainMessage } from "./textingRegistration.js";
+import { canSendAgain, registrationLoadProblem, registrationView, requestOpenMessage, sendAgainError, sentAgainMessage, REGISTRATION_INTRO, SEND_AGAIN_CONFIRM } from "./textingRegistration.js";
 
 // M10 "Fix the registration" (D-93): the business sees what the carriers said and taps "Send it again"; the Zella Voice
 // team resubmits by hand. Never say it was resubmitted or approved unless Zella Voice recorded it.
@@ -17,7 +17,7 @@ test("every state has words; no row means not started", () => {
   assert.equal(registrationView({ status: "weird" }).label, "Unknown");
 });
 test("needs a change: the carriers' words, and whether a request is already with Zella Voice", () => {
-  const open = registrationView({ status: "rejected", rejected_at: "2026-12-03T10:00:00Z", rejection_reason: "Add opt out wording", fix_requested_at: "2026-12-04T10:00:00Z", fix_requested_for: "2026-12-03T10:00:00Z" });
+  const open = registrationView({ status: "rejected", rejected_at: "2026-12-03T10:00:00Z", rejection_reason: "Add opt out wording", fix_requested_at: "2026-12-04T10:00:00Z", fix_requested_for: "2026-12-03T10:00:00Z", rejection_seq: 1, fix_requested_seq: 1 });
   assert.deepEqual([open.label, open.carriersSaid, open.requestOpen], ["Needs a change", "Add opt out wording", true]);
   const older = registrationView({ status: "rejected", rejected_at: "2026-12-05T10:00:00Z", rejection_reason: "Still missing", fix_requested_at: "2026-12-04T10:00:00Z", fix_requested_for: "2026-12-03T10:00:00Z" });
   assert.equal(older.requestOpen, false);
@@ -46,7 +46,7 @@ test("a failed load is never 'not started'", () => {
 // CodeAnt (PR #276): the database keeps microseconds; JavaScript dates keep milliseconds. The rejection a request names
 // must be the very same instant, to the microsecond, so a newer rejection in the same millisecond is not answered.
 test("a request answers its rejection only when the two are the same instant, to the microsecond", () => {
-  const view = (forTs, rej) => registrationView({ status: "rejected", rejection_reason: "x", rejected_at: rej, fix_requested_at: "2026-12-05T10:00:01Z", fix_requested_for: forTs }).requestOpen;
+  const view = (forTs, rej) => registrationView({ status: "rejected", rejection_reason: "x", rejected_at: rej, fix_requested_at: "2026-12-05T10:00:01Z", fix_requested_for: forTs, rejection_seq: 1, fix_requested_seq: 1 }).requestOpen;
   assert.equal(view("2026-12-05T10:00:00.123400+00:00", "2026-12-05T10:00:00.123456+00:00"), false);
   assert.equal(view("2026-12-05T10:00:00.123456+00:00", "2026-12-05T10:00:00.123456+00:00"), true);
   assert.equal(view("2026-12-05T11:00:00.123456+01:00", "2026-12-05T10:00:00.123456+00:00"), true, "time zones are compared as instants");
@@ -56,7 +56,7 @@ test("a request answers its rejection only when the two are the same instant, to
 // CodeAnt (PR #276): an admin's rejection can carry a time older than the request it follows (its transaction started
 // first); the request names the rejection it answers (fix_requested_for), so only that same rejection counts as answered.
 test("a request is open only for the rejection it names, whatever the times", () => {
-  const view = (row) => registrationView({ status: "rejected", rejection_reason: "x", ...row }).requestOpen;
+  const view = (row) => registrationView({ status: "rejected", rejection_reason: "x", rejection_seq: 1, fix_requested_seq: 1, ...row }).requestOpen;
   assert.equal(view({ rejected_at: "2026-12-05T10:00:00.123456+00:00", fix_requested_at: "2026-12-05T10:00:01Z", fix_requested_for: "2026-12-05T10:00:00.123456+00:00" }), true);
   assert.equal(view({ rejected_at: "2026-12-05T10:00:00.5+00:00", fix_requested_at: "2026-12-05T10:00:01Z", fix_requested_for: "2026-12-05T09:00:00Z" }), false,
     "a newer rejection, even with an older time than the request, is not answered");
@@ -75,4 +75,31 @@ test("the card shows the open request through requestOpenMessage", async () => {
   const card = readFileSync(new URL("./settings/TextingRegistrationCard.jsx", import.meta.url), "utf8");
   assert.match(card, /requestOpenMessage\(when\(row\.fix_requested_at\)\)/);
   assert.doesNotMatch(card, /You asked/);
+});
+
+// CodeAnt on #276: until the carriers approve, customer texts are not sent at all (the sender gate skips them:
+// sql/zella_texting_sender.sql, texting_registration_not_approved); nothing is redirected to the owner
+test("the card says customer texts aren't sent before approval, never that they go to the owner instead", () => {
+  for (const t of [REGISTRATION_INTRO, SEND_AGAIN_CONFIRM]) {
+    assert.match(t, /texts to your customers aren't sent/i, t);
+    assert.doesNotMatch(t, /only to you|go to you|sent to you|instead/i, t);
+  }
+});
+
+// CodeAnt nitpick on #276: the steps are an ordered list and keep their visible numbers (a flex <li> loses its marker)
+test("the card's numbered steps keep their numbers: no step item is a flex box", async () => {
+  const { readFile } = await import("node:fs/promises");
+  const css = await readFile(new URL("./settings/settings.css", import.meta.url), "utf8");
+  const rules = [...css.matchAll(/\.zs-texting-steps li\s*\{([^}]*)\}/g)].map((m) => m[1]);
+  assert.ok(rules.length > 0, "the step item rule exists");
+  for (const r of rules) assert.doesNotMatch(r, /display:\s*(flex|grid|block)/, r);
+});
+
+// CodeAnt nitpick on #276: two rejections can carry the same time; the request names its rejection by number
+// (rejection_seq), so a later rejection at the very same instant is not answered by an earlier request
+test("a later rejection with the same time is not answered: the rejection's number decides", () => {
+  const row = { status: "rejected", rejection_reason: "x", rejected_at: "2026-12-05T10:00:00Z", fix_requested_at: "2026-12-05T10:00:01Z", fix_requested_for: "2026-12-05T10:00:00Z" };
+  assert.equal(registrationView({ ...row, rejection_seq: 2, fix_requested_seq: 1 }).requestOpen, false);
+  assert.equal(registrationView({ ...row, rejection_seq: 2, fix_requested_seq: 2 }).requestOpen, true);
+  assert.equal(registrationView({ ...row, rejection_seq: 2, fix_requested_seq: null }).requestOpen, false);
 });

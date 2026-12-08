@@ -325,6 +325,9 @@
   .zs-texting-action { align-self: stretch; width: 100%; }
 }
 .zs-texting-steps { display: flex; flex-direction: column; gap: var(--zella-space-2); margin: 0; padding-left: var(--zella-space-5); }
-.zs-texting-steps li { display: flex; flex-direction: column; gap: 2px; }
+.zs-texting-steps li { display: list-item; padding-left: var(--zella-space-1); }   /* keeps the <ol> numbers (CodeAnt on #276) */
+.zs-texting-steps li::marker { color: var(--zs-muted); font-weight: 600; font-size: 13.5px; }
+.zs-texting-steps li > strong, .zs-texting-steps li > span { display: block; }
+.zs-texting-steps li > span { margin-top: 2px; }
 .zs-texting-steps strong { font-size: 13.5px; }
 .zs-texting-steps span { color: var(--zs-muted); font-size: 13px; }

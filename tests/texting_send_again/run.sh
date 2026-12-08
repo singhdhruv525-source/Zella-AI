@@ -107,6 +107,11 @@ echo "rollback;" >&"${HOLD[1]}"; echo '\q' >&"${HOLD[1]}"; wait "$HOLD_PID" 2> /
 # every privilege by default (sql/baseline/10_table_grants.sql), so the table is seeded that way; raw relacl and every
 # column's attacl are compared before the apply and after the rollback
 q "grant all on public.texting_registrations to service_role" > /dev/null
+# and a grant made by another role than the one that runs the files (CodeAnt nitpick on #276): its aclitem names that
+# role as grantor, and the rollback must give it back with that grantor. Two run-unique roles, dropped right after
+ZG="zr_tsa_g_$ZSFX"; ZH="zr_tsa_h_$ZSFX"
+q "create role $ZG nologin; create role $ZH nologin; grant select on public.texting_registrations to $ZG with grant option" > /dev/null
+"${P[@]}" -c "set role $ZG" -c "grant select on public.texting_registrations to $ZH" > /dev/null
 ACL="select c.relacl::text || ' | ' || coalesce((select string_agg(a.attname || '=' || a.attacl::text, ',' order by a.attnum) from pg_attribute a
        where a.attrelid = c.oid and a.attnum > 0 and not a.attisdropped and a.attacl is not null), '-') from pg_class c where c.oid = 'public.texting_registrations'::regclass"
 ACL0=$(q "$ACL")
@@ -115,6 +120,8 @@ apply $M || bad "apply for the grants check: $(apply_err $M)"
 rollback $M || bad "rollback for the grants check: $(rollback_err $M)"
 ACL1=$(q "$ACL")
 [ "$ACL1" = "$ACL0" ] && ok "the rollback gives back the table's grants exactly, service_role's full set included ($ACL0)" || bad "grants: before [$ACL0] after [$ACL1]"
+[[ "$ACL0" == *"$ZH=r/$ZG"* ]] && [[ "$ACL1" == *"$ZH=r/$ZG"* ]] && ok "a grant made by another role comes back with that role as its grantor" || bad "grantor: before [$ACL0] after [$ACL1] $(rollback_err $M)"
+q "revoke all on public.texting_registrations from $ZG cascade; drop role $ZH; drop role $ZG" > /dev/null || bad "could not drop the test roles $ZG and $ZH"
 [ "$(q "select count(*) from public.zella_migration_values where migration = '$M'")" = 0 ] && ok "and its record of them is removed" || bad "acl record kept"
 apply_cycle $M
 
@@ -155,6 +162,11 @@ reg "$BA" submitted > /dev/null
 [ "$(again "${U}01" "$BA")" = NOT_REJECTED ] && ok "once Zella Voice records the new submission, there is nothing to send again" || bad "submitted"
 reg "$BA" rejected "'Opt out wording still missing'" > /dev/null
 [ "$(again "${U}01" "$BA")" = true ] && ok "a later rejection allows a new request" || bad "new request"
+# a later rejection that carries the same time as the one answered (CodeAnt nitpick on #276: one transaction's now(),
+# or a carrier time entered twice) is still a new rejection: the request is matched by the rejection's own number
+q "update public.texting_registrations set status = 'submitted' where business_id = '$BA'; update public.texting_registrations set status = 'rejected' where business_id = '$BA'" > /dev/null
+[ "$(again "${U}01" "$BA")" = true ] && ok "a later rejection with the same time as the one answered allows a new request" || bad "same time rejection: $(again "${U}01" "$BA")"
+[ "$(again "${U}01" "$BA")" = false ] && ok "and asking again for that rejection changes nothing" || bad "same time, second ask"
 BC=$(mkbiz 'Test Coast Salon' 'America/Los_Angeles'); q "insert into auth.users (id, email, invited_at) values ('${U}12', 'person12@locations.test', now())" > /dev/null
 member "$BC" "${U}12" owner > /dev/null
 [ "$(again "${U}12" "$BC")" = NOT_REJECTED ] && ok "a business with no registration can't ask" || bad "no row"
@@ -177,7 +189,7 @@ REQ=$!
 sleep 0.2
 "${P[@]}" -c "begin; select 1 from public.texting_registrations where business_id = '$BC' for update; select pg_sleep(1); update public.texting_registrations set status = 'rejected', rejected_at = now(), rejection_reason = 'Late rejection in the race test' where business_id = '$BC'; commit;" > /dev/null 2>&1
 wait $REQ
-[ "$(grep -cx 'true' "$ZLOG/race_req")/$(q "select (fix_requested_at >= rejected_at and fix_requested_for = rejected_at)::text from public.texting_registrations where business_id = '$BC'")" = "1/true" ] \
+[ "$(grep -cx 'true' "$ZLOG/race_req")/$(q "select (fix_requested_at >= rejected_at and fix_requested_for = rejected_at and fix_requested_seq = rejection_seq)::text from public.texting_registrations where business_id = '$BC'")" = "1/true" ] \
   && ok "a request that waited behind the rejection is recorded after it, so it is open" || bad "race: $(tr '\n' ' ' < "$ZLOG/race_req") / $(q "select fix_requested_at, rejected_at from public.texting_registrations where business_id = '$BC'")"
 
 # ---- a rejection recorded by an admin whose transaction started before a request (its rejected_at, now(), is older

@@ -1,6 +1,7 @@
 -- Exact rollback of sql/zella_texting_registration_send_again.sql: drops zella_texting_registration_send_again and
 -- zella_texting_registration_fix_request, gives members main's table wide SELECT back, and drops the
--- fix_requested_at, fix_requested_by, fix_requested_for and fix_note columns with their check. Refuses (ROLLBACK_BLOCKED) once a business
+-- fix_requested_at, fix_requested_by, fix_requested_for, fix_requested_seq, rejection_seq and fix_note columns with their
+-- check, and the rejection number trigger. The grants come back exactly, each by its own grantor. Refuses (ROLLBACK_BLOCKED) once a business
 -- has asked: those columns are the business's record; roll forward instead. Refuses (ROLLBACK_DRIFT) a function it
 -- didn't make. Safe to run twice.
 begin;
@@ -26,14 +27,24 @@ begin
   end if;
   if asked then raise exception 'ROLLBACK_BLOCKED: a business has asked to send its registration again; roll forward instead'; end if;
   if to_regprocedure('public.zella_texting_registration_send_again(uuid,text)') is not null
-     and md5(pg_get_functiondef(to_regprocedure('public.zella_texting_registration_send_again(uuid,text)'))) <> 'e6c251927c683826de86a2359d0f1f58' then
+     and md5(pg_get_functiondef(to_regprocedure('public.zella_texting_registration_send_again(uuid,text)'))) <> '7e8ac93196915b5111c44cde53307693' then
     raise exception 'ROLLBACK_DRIFT: public.zella_texting_registration_send_again(uuid,text) is not the version this file made';
   end if;
   if to_regprocedure('public.zella_texting_registration_fix_request(uuid)') is not null
      and md5(pg_get_functiondef(to_regprocedure('public.zella_texting_registration_fix_request(uuid)'))) <> '4877bc71be442c7169dcb9d2396460a1' then
     raise exception 'ROLLBACK_DRIFT: public.zella_texting_registration_fix_request(uuid) is not the version this file made';
   end if;
+  if to_regprocedure('public.zella_texting_rejection_seq_trg()') is not null
+     and md5(pg_get_functiondef(to_regprocedure('public.zella_texting_rejection_seq_trg()'))) <> 'd7f368860b03a7fc5871f8ce8d296b0d' then
+    raise exception 'ROLLBACK_DRIFT: public.zella_texting_rejection_seq_trg() is not the version this file made';
+  end if;
+  if exists (select 1 from pg_trigger where tgrelid = 'public.texting_registrations'::regclass and tgname = 'zella_texting_rejection_seq'
+               and md5(pg_get_triggerdef(oid)) <> md5('CREATE TRIGGER zella_texting_rejection_seq BEFORE INSERT OR UPDATE ON public.texting_registrations FOR EACH ROW EXECUTE FUNCTION zella_texting_rejection_seq_trg()')) then
+    raise exception 'ROLLBACK_DRIFT: the zella_texting_rejection_seq trigger is not the one this file made';
+  end if;
 end $$;
+drop trigger if exists zella_texting_rejection_seq on public.texting_registrations;
+drop function if exists public.zella_texting_rejection_seq_trg();
 drop function if exists public.zella_texting_registration_send_again(uuid, text);
 drop function if exists public.zella_texting_registration_fix_request(uuid);
 -- members' read back to main's table wide SELECT (a table revoke clears this file's column grants)
@@ -54,22 +65,34 @@ begin
     end if;
     return;   -- the file isn't applied: nothing to give back
   end if;
-  for x in select distinct a.grantee from pg_class k, aclexplode(k.relacl) a where k.oid = tbl and a.grantee <> k.relowner loop
-    execute format('revoke all on public.texting_registrations from %s', case when x.grantee = 0 then 'public' else quote_ident(x.grantee::regrole::text) end);
+  -- each entry is revoked and granted again by its own grantor (SET ROLE to it), so every aclitem comes back exactly,
+  -- grantor included, whoever ran the file (CodeAnt nitpick on #276: a grant made by another role came back with this
+  -- session's role as its grantor, and the exactness check below then stopped the rollback)
+  -- revoked as the owner, with CASCADE: every grant made by another role rests on one of the owner's, so it goes too
+  -- (revoking per grantor in any order could reach a grantor that had already lost its grant option)
+  for x in select distinct a.grantee from pg_class k, aclexplode(k.relacl) a where k.oid = tbl and a.grantee <> k.relowner and a.grantor = k.relowner loop
+    execute format('revoke all on public.texting_registrations from %s cascade', case when x.grantee = 0 then 'public' else quote_ident(x.grantee::regrole::text) end);
   end loop;
-  for c in select distinct a.attname, g.grantee from pg_attribute a, aclexplode(a.attacl) g
-            where a.attrelid = tbl and a.attnum > 0 and not a.attisdropped and a.attacl is not null loop
-    execute format('revoke all (%I) on public.texting_registrations from %s', c.attname, case when c.grantee = 0 then 'public' else quote_ident(c.grantee::regrole::text) end);
+  for c in select distinct a.attname, g.grantee from pg_class k, pg_attribute a, aclexplode(a.attacl) g
+            where k.oid = tbl and a.attrelid = tbl and a.attnum > 0 and not a.attisdropped and a.attacl is not null and g.grantor = k.relowner loop
+    execute format('revoke all (%I) on public.texting_registrations from %s cascade', c.attname, case when c.grantee = 0 then 'public' else quote_ident(c.grantee::regrole::text) end);
   end loop;
-  for x in select a.grantee, a.privilege_type, a.is_grantable from pg_class k, aclexplode((v ->> 'relacl')::aclitem[]) with ordinality a
+  if exists (select 1 from pg_class k, aclexplode(k.relacl) a where k.oid = tbl and a.grantee <> k.relowner) then
+    raise exception 'ROLLBACK_DRIFT: texting_registrations holds a grant that rests on no grant of its owner';
+  end if;
+  for x in select a.grantor, a.grantee, a.privilege_type, a.is_grantable from pg_class k, aclexplode((v ->> 'relacl')::aclitem[]) with ordinality a
             where k.oid = tbl and a.grantee <> k.relowner order by ordinality loop
+    execute format('set local role %I', x.grantor::regrole::text);
     execute format('grant %s on public.texting_registrations to %s%s', x.privilege_type,
                    case when x.grantee = 0 then 'public' else quote_ident(x.grantee::regrole::text) end, case when x.is_grantable then ' with grant option' else '' end);
+    reset role;
   end loop;
-  for c in select e.key as col, a.grantee, a.privilege_type, a.is_grantable from jsonb_each_text(v -> 'attacl') e, aclexplode(e.value::aclitem[]) with ordinality a
+  for c in select e.key as col, a.grantor, a.grantee, a.privilege_type, a.is_grantable from jsonb_each_text(v -> 'attacl') e, aclexplode(e.value::aclitem[]) with ordinality a
             order by e.key, ordinality loop
+    execute format('set local role %I', c.grantor::regrole::text);
     execute format('grant %s (%I) on public.texting_registrations to %s%s', c.privilege_type, c.col,
                    case when c.grantee = 0 then 'public' else quote_ident(c.grantee::regrole::text) end, case when c.is_grantable then ' with grant option' else '' end);
+    reset role;
   end loop;
   if (select relacl::text from pg_class where oid = tbl) is distinct from (v ->> 'relacl') then
     raise exception 'ROLLBACK_DRIFT: texting_registrations'' grants did not come back exactly';
@@ -81,4 +104,6 @@ alter table if exists public.texting_registrations drop column if exists fix_not
 alter table if exists public.texting_registrations drop column if exists fix_requested_by;
 alter table if exists public.texting_registrations drop column if exists fix_requested_at;
 alter table if exists public.texting_registrations drop column if exists fix_requested_for;
+alter table if exists public.texting_registrations drop column if exists fix_requested_seq;
+alter table if exists public.texting_registrations drop column if exists rejection_seq;
 commit;

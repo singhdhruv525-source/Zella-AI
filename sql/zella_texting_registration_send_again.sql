@@ -40,12 +40,16 @@ begin
     raise exception 'VERSION_MISMATCH: texting_registrations is missing: apply sql/zella_texting_registration.sql first';
   end if;
   if to_regprocedure('public.zella_texting_registration_send_again(uuid,text)') is not null
-     and md5(pg_get_functiondef(to_regprocedure('public.zella_texting_registration_send_again(uuid,text)'))) <> 'e6c251927c683826de86a2359d0f1f58' then
+     and md5(pg_get_functiondef(to_regprocedure('public.zella_texting_registration_send_again(uuid,text)'))) <> '7e8ac93196915b5111c44cde53307693' then
     raise exception 'VERSION_MISMATCH: public.zella_texting_registration_send_again(uuid,text) exists and is not this file''s version';
   end if;
   if to_regprocedure('public.zella_texting_registration_fix_request(uuid)') is not null
      and md5(pg_get_functiondef(to_regprocedure('public.zella_texting_registration_fix_request(uuid)'))) <> '4877bc71be442c7169dcb9d2396460a1' then
     raise exception 'VERSION_MISMATCH: public.zella_texting_registration_fix_request(uuid) exists and is not this file''s version';
+  end if;
+  if to_regprocedure('public.zella_texting_rejection_seq_trg()') is not null
+     and md5(pg_get_functiondef(to_regprocedure('public.zella_texting_rejection_seq_trg()'))) <> 'd7f368860b03a7fc5871f8ce8d296b0d' then
+    raise exception 'VERSION_MISMATCH: public.zella_texting_rejection_seq_trg() exists and is not this file''s version';
   end if;
   -- members read the table through main's table wide SELECT (sql/zella_texting_registration.sql), or through this file's
   -- column grants once it is applied; anything else is not a state this file was written for
@@ -61,6 +65,11 @@ alter table public.texting_registrations add column if not exists fix_requested_
 alter table public.texting_registrations add column if not exists fix_requested_by uuid;
 alter table public.texting_registrations add column if not exists fix_note text;
 alter table public.texting_registrations add column if not exists fix_requested_for timestamptz;
+-- each rejection's own identity (CodeAnt nitpick on #276): rejected_at alone can't tell two rejections apart when they
+-- carry the same time (one transaction's now(), or a carrier time entered twice), so a counter goes up on every
+-- rejection and a request names the one it answers
+alter table public.texting_registrations add column if not exists rejection_seq bigint not null default 0;
+alter table public.texting_registrations add column if not exists fix_requested_seq bigint;
 do $$ begin
   if not exists (select 1 from pg_constraint where conrelid = 'public.texting_registrations'::regclass and conname = 'texting_registrations_fix_note') then
     alter table public.texting_registrations add constraint texting_registrations_fix_note check (fix_note is null or length(fix_note) <= 300);
@@ -69,6 +78,8 @@ end $$;
 comment on column public.texting_registrations.fix_requested_at is 'When an owner or admin last asked Zella Voice to send the registration again (D-93)';
 comment on column public.texting_registrations.fix_requested_by is 'The owner or admin who asked (D-93)';
 comment on column public.texting_registrations.fix_requested_for is 'The rejection the request answers (its rejected_at): a request is open only for that same rejection (D-93)';
+comment on column public.texting_registrations.rejection_seq is 'Goes up by one on every rejection recorded (a new rejected status, or a new rejection time or reason while rejected): the rejection''s identity (D-93)';
+comment on column public.texting_registrations.fix_requested_seq is 'The rejection the request answers (its rejection_seq): a request is open only for that same rejection (D-93)';
 comment on column public.texting_registrations.fix_note is 'What the business says it changed, up to 300 characters (D-93)';
 
 -- The owner's or admin's note and who asked are for owners and admins only (owner, 6 Dec 2026: this file adds no new
@@ -97,6 +108,30 @@ begin
      and column_name not in ('fix_note', 'fix_requested_by');
   revoke select on public.texting_registrations from authenticated;   -- also clears earlier column grants
   execute format('grant select (%s) on public.texting_registrations to authenticated', cols);
+end $$;
+
+-- every rejection gets its own number, whoever records it and however (the admin function or the server)
+create or replace function public.zella_texting_rejection_seq_trg() returns trigger
+language plpgsql set search_path = public as $$
+begin
+  if new.status = 'rejected' and (tg_op = 'INSERT' or old.status is distinct from 'rejected'
+                                  or old.rejected_at is distinct from new.rejected_at or old.rejection_reason is distinct from new.rejection_reason) then
+    new.rejection_seq := case when tg_op = 'INSERT' then greatest(coalesce(new.rejection_seq, 0), 0) + 1 else coalesce(old.rejection_seq, 0) + 1 end;
+  elsif tg_op = 'UPDATE' then
+    new.rejection_seq := old.rejection_seq;   -- never set by hand
+  end if;
+  return new;
+end $$;
+revoke all on function public.zella_texting_rejection_seq_trg() from public, anon, authenticated;
+do $$ begin
+  if exists (select 1 from pg_trigger where tgrelid = 'public.texting_registrations'::regclass and tgname = 'zella_texting_rejection_seq'
+               and md5(pg_get_triggerdef(oid)) <> md5('CREATE TRIGGER zella_texting_rejection_seq BEFORE INSERT OR UPDATE ON public.texting_registrations FOR EACH ROW EXECUTE FUNCTION zella_texting_rejection_seq_trg()')) then
+    raise exception 'VERSION_MISMATCH: the zella_texting_rejection_seq trigger exists and is not this file''s';
+  end if;
+  if not exists (select 1 from pg_trigger where tgrelid = 'public.texting_registrations'::regclass and tgname = 'zella_texting_rejection_seq') then
+    create trigger zella_texting_rejection_seq before insert or update on public.texting_registrations
+      for each row execute function public.zella_texting_rejection_seq_trg();
+  end if;
 end $$;
 
 -- An owner or admin of the business reads its request's note and who asked (the business app shows neither today).
@@ -129,14 +164,15 @@ begin
   select * into r from public.texting_registrations where business_id = p_business for update;
   if r.business_id is null or r.status <> 'rejected' then raise exception 'NOT_REJECTED'; end if;
   -- open for the rejection it names, never by comparing times: an admin transaction that started before this request
-  -- records its rejection with an older time, and that is still a new rejection (CodeAnt on #276)
-  if r.fix_requested_at is not null and r.fix_requested_for is not distinct from r.rejected_at then
+  -- records its rejection with an older time, and that is still a new rejection (CodeAnt on #276); and by the
+  -- rejection's own number, never its time, since two rejections can carry the same time (CodeAnt nitpick on #276)
+  if r.fix_requested_at is not null and r.fix_requested_seq is not distinct from r.rejection_seq then
     return jsonb_build_object('status', r.status, 'fix_requested_at', r.fix_requested_at, 'changed', false);
   end if;
   -- the time once the row lock is held (clock_timestamp, not the transaction's start), so a request that waited behind a
   -- rejection is recorded after it and stays open
   update public.texting_registrations set fix_requested_at = clock_timestamp(), fix_requested_by = v_uid, fix_note = v_note,
-         fix_requested_for = r.rejected_at
+         fix_requested_for = r.rejected_at, fix_requested_seq = r.rejection_seq
    where business_id = p_business returning * into r;
   insert into public.audit_logs (business_id, user_id, action, entity_type, entity_id, old_data, new_data)
   values (p_business, v_uid, 'comms.texting_registration_send_again', 'texting_registration', p_business, null,
@@ -145,7 +181,7 @@ begin
           jsonb_build_object('by', v_role, 'note_given', v_note is not null, 'rejected_at', r.rejected_at));
   perform public.zella_platform_alert('texting_registration_send_again', 'A business asked to send its texting registration again',
     'The carriers asked for a change and the business says it is fixed. Check its details, resubmit by hand, then record the submission.',
-    'warning', p_business, 'texting_send_again:' || to_char(r.rejected_at at time zone 'UTC', 'YYYYMMDDHH24MISSUS'), jsonb_build_object('note', v_note));
+    'warning', p_business, 'texting_send_again:' || r.rejection_seq, jsonb_build_object('note', v_note));
   return jsonb_build_object('status', r.status, 'fix_requested_at', r.fix_requested_at, 'changed', true);
 end $$;
 revoke all on function public.zella_texting_registration_send_again(uuid, text) from public, anon;

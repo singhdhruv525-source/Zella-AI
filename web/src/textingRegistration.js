@@ -5,6 +5,12 @@
 
 export const canSendAgain = (role) => role === "owner" || role === "admin";
 
+// Until the carriers approve, the sender gate skips every text to the business's customers (sql/zella_texting_sender.sql:
+// texting_registration_not_approved, recorded as the skip reason on the reminder or follow-up). Nothing is redirected
+// to the owner; alerts to the business's own team are separate and still go (CodeAnt on #276).
+export const REGISTRATION_INTRO = "The phone carriers must approve your business before your receptionist can text your customers. Until then, texts to your customers aren't sent: each one is skipped, with the reason in its history.";
+export const SEND_AGAIN_CONFIRM = "Zella Voice checks your details and resubmits them to the carriers by hand. Until the carriers approve, texts to your customers aren't sent.";
+
 // a database time to microseconds since 1970 (BigInt): JavaScript dates keep only milliseconds, the database keeps
 // microseconds, so the fraction beyond milliseconds is read from the text; null when it can't be read
 function micros(ts) {
@@ -23,7 +29,10 @@ export function registrationView(row) {
   // open only for the rejection the request names (fix_requested_for), as the database decides; never by comparing
   // times (a rejection recorded late can carry an older time, CodeAnt on #276)
   const fix = micros(row.fix_requested_at), rejected = micros(row.rejected_at), answered = micros(row.fix_requested_for);
-  const requestOpen = fix !== null && rejected !== null && answered !== null && answered === rejected;
+  // and by the rejection's own number (rejection_seq): two rejections can carry the same time (CodeAnt on #276)
+  const seq = (v) => (typeof v === "number" || (typeof v === "string" && /^\d+$/.test(v)) ? String(v) : null);
+  const sameRejection = seq(row.rejection_seq) !== null && seq(row.rejection_seq) === seq(row.fix_requested_seq);
+  const requestOpen = fix !== null && rejected !== null && answered !== null && answered === rejected && sameRejection;
   return { status, label, carriersSaid: row.rejection_reason ?? null, requestOpen };
 }
 
