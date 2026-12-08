@@ -80,7 +80,7 @@ test("the Phone tab's Ask to buy a number reads the answer with requestOutcome",
 // with no number limit never blocks it (the database still decides)
 test("Assign a number is off when the plan is full, with the reason; never off on a failed read or with no limit", async () => {
   const { assignBlockedReason, ASSIGN_FULL } = await import("../src/business/limits.js");
-  assert.equal(ASSIGN_FULL, "The plan is full, so a number can't be assigned until the plan allows more.");
+  assert.equal(ASSIGN_FULL, "This plan's number limit is reached. Change the plan to assign another number.");
   assert.equal(assignBlockedReason({ ...plan, numbers: { limit: 2, used: 2 } }), ASSIGN_FULL);
   assert.equal(assignBlockedReason({ ...plan, numbers: { limit: 2, used: 3 } }), ASSIGN_FULL);
   assert.equal(assignBlockedReason(plan), null);

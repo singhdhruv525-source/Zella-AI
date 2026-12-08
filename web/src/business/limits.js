@@ -21,7 +21,7 @@ export function numbersSummary(l) {
 
 // CodeAnt on #688: "Assign a number" is off while the plan is full (the database would refuse it), with this reason.
 // Only on a read that says so: a failed read or a plan with no number limit never blocks it (the database decides).
-export const ASSIGN_FULL = "The plan is full, so a number can't be assigned until the plan allows more.";
+export const ASSIGN_FULL = "This plan's number limit is reached. Change the plan to assign another number.";
 export function assignBlockedReason(l) {
   if (!known(l) || l.numbers?.limit === null || l.numbers?.limit === undefined) return null;
   return l.numbers.used >= l.numbers.limit ? ASSIGN_FULL : null;

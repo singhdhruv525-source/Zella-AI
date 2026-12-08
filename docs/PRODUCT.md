@@ -644,8 +644,8 @@ them (wrapping across the groups), Home and End go to the ends, and Up and Down 
   `telephony.manage`, the plan's number limit ("1 of 2", "Full" at the limit, "No plan is saved, so no number limit is
   enforced", "Not known" when the read fails, never 0) and open number requests, and "Ask to buy a number" (`telephony.manage`:
   the one "Ask to buy a number" dialog with the business filled in; nothing is bought until an owner approves); when the
-  plan is full, "Assign a number" is off and says why ("The plan is full, so a number can't be assigned until the plan
-  allows more."; a failed read or no number limit never turns it off) (#169
+  plan is full, "Assign a number" is off and says why ("This plan's number limit is reached. Change the plan to assign
+  another number."; a failed read or no number limit never turns it off) (#169
   rebuild R5, built, not applied: `sql/zella_admin_business_limits.sql`), the fallback number as the card's last row ("Fallback number: Not set" when empty), and honest
   wording for the connection records (UI-08). Its **Connections** card reads the one definition (§9.1 Connected,
   answering and live, `zella_business_connections`): business switched on, phone number, voice connection, AI receptionist, answering calls
