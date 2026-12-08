@@ -109,6 +109,17 @@ out=$("$REPO/sql/rollback/run.sh" "$RB" -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgre
 q "drop function public.zella_phone_routing_identity_guard() cascade" > /dev/null 2>&1
 "${P[@]}" -d "$DB" -f "$MIG" > /dev/null 2>&1 && [ "$(fp)" = "$after" ] && ok "applies again over the removed drift" || bad "reapply after drift: $(fp)"
 
+# newest first (backend review of #263): while a trigger or function of sql/zella_released_number_moves.sql (#266) is
+# installed, the rollback refuses and changes nothing; here a stand-in function of that name, then a trigger
+q "create function public.zella_released_number_guard() returns trigger language plpgsql set search_path = '' as 'begin return new; end'" > /dev/null
+held=$(fp)
+out=$("$REPO/sql/rollback/run.sh" "$RB" -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d "$DB" -q 2>&1)
+[[ "$out" == *ROLLBACK_DRIFT*zella_released_number_moves* ]] && [ "$(fp)" = "$held" ] && ok "the rollback refuses while #266's function is installed, nothing changed" || bad "rollback with #266's function: $out"
+q "create trigger zella_released_number_guard before insert on public.business_phone_numbers for each row execute function public.zella_released_number_guard()" > /dev/null
+held=$(fp)
+out=$("$REPO/sql/rollback/run.sh" "$RB" -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d "$DB" -q 2>&1)
+[[ "$out" == *ROLLBACK_DRIFT*zella_released_number_moves* ]] && [ "$(fp)" = "$held" ] && ok "and while its trigger is installed" || bad "rollback with #266's trigger: $out"
+q "drop trigger zella_released_number_guard on public.business_phone_numbers; drop function public.zella_released_number_guard()" > /dev/null
 rollback && rollback && ok "the rollback runs twice" || bad "rollback"
 [ "$(fp)" = "$before" ] && ok "the rollback leaves the table's triggers exactly as before" || bad "fingerprint after rollback: $(fp)"
 out=$(behavior); [ $? -ne 0 ] && echo "$out" | grep -q "$FINDING" && ok "after the rollback the finding is back (behavior test fails)" || bad "after rollback: behavior test did not fail"
