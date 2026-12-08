@@ -125,6 +125,12 @@ the sender's apply, run at the same moment, go one after the other, and the seco
 contact window is never rolled back under an applied sender. `sql/zella_live_switches.sql` and its rollback do not take
 the lock yet (they are being changed in pull requests #240 and #247).
 
+Rollback step 4 restores #727's `a5e0c67e` from `4724dbb5` only with #730 merged: main's `sql/zella_live_switches.sql`
+before #730 does not apply on top of #727 (`VERSION_MISMATCH`), and its rollback refuses `4724dbb5` (`ROLLBACK_DRIFT`).
+Rehearsed on main with #730 and #731 (isolated server, 8 Dec 2026): #678, #725 and #727, then live switches
+(`4724dbb5`), the three contact hours files and contact window (`57a87a76`); contact window's rollback gave `4724dbb5`
+and live switches' rollback `a5e0c67e`.
+
 Tests: `tests/messaging_safety_order/run.sh` (all three files, and both orders of that race),
 `tests/messaging_safety_order/target_guard_test.sh` (the test uses only a database it creates), `tests/texting_sender/run.sh`
 (the four texting files on top of live switches and contact window).
