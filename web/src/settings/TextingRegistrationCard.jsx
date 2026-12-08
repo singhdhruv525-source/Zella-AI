@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { supabase } from "../supabase";
 import { Banner, Card, Confirm, Facts, LinkRows, Loading, Pill, useAsync, when } from "./SettingsKit";
-import { canSendAgain, registrationLoadProblem, registrationView, requestOpenMessage, sendAgainError, sentAgainMessage, REGISTRATION_INTRO, SEND_AGAIN_CONFIRM } from "../textingRegistration.js";
+import { canSendAgain, customerTextsFact, registrationLoadProblem, registrationView, requestOpenMessage, sendAgainError, sentAgainMessage, REGISTRATION_INTRO, SEND_AGAIN_CONFIRM } from "../textingRegistration.js";
 
 // Settings > SMS, email and messages > Messaging setup: the business's texting registration (US 10DLC, owner decision D1)
 // with what the carriers said and "Send it again" for owners and admins (M10 "Fix the registration", owner decision
@@ -18,7 +18,11 @@ async function loadRegistration(businessId) {
     .select("status, rejection_reason, rejected_at, submitted_at, approved_at, fix_requested_at, fix_requested_for, rejection_seq, fix_requested_seq")
     .eq("business_id", businessId).maybeSingle();
   if (error) throw new Error(registrationLoadProblem(error).text);
-  return data ?? null;
+  if (!data || data.status !== "approved") return data ?? null;
+  // a customer text goes only from the business's own active number (sql/zella_texting_sender.sql, no_own_number), so
+  // an approved registration alone never reads as "sent" (CodeAnt on #276); null when the number couldn't be read
+  const phones = await supabase.from("business_phone_numbers").select("e164").eq("business_id", businessId).eq("status", "active").limit(1);
+  return { ...data, has_number: phones.error ? null : (phones.data ?? []).length > 0 };
 }
 
 const TONE = { approved: "success", rejected: "warning", submitted: "info" };
@@ -39,8 +43,8 @@ export default function TextingRegistrationCard({ w, onGo }) {
           <div className="zs-texting-reg">
             <Pill tone={TONE[v.status] ?? ""}>{v.label}</Pill>
             {v.status === "not_started" && <p className="zs-muted">The Zella Voice team registers your business with the carriers. Nothing for you to do yet.</p>}
-            {v.status === "submitted" && <Facts rows={[["Sent to the carriers", when(row.submitted_at)], ["Texts to customers", "Not yet"]]} />}
-            {v.status === "approved" && <Facts rows={[["Approved", when(row.approved_at)], ["Texts to customers", "Allowed, within your rules"]]} />}
+            {v.status === "submitted" && <Facts rows={[["Sent to the carriers", when(row.submitted_at)], ["Texts to customers", customerTextsFact(v.status, null)]]} />}
+            {v.status === "approved" && <Facts rows={[["Approved", when(row.approved_at)], ["Texts to customers", customerTextsFact(v.status, row.has_number ?? null)]]} />}
             {v.status === "rejected" && (
               <>
                 <div className="zs-texting-said" role="note"><strong>What the carriers said</strong><span>{v.carriersSaid || "Zella Voice has the details. Ask support."}</span><small>{when(row.rejected_at)}</small></div>

@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { canSendAgain, registrationLoadProblem, registrationView, requestOpenMessage, sendAgainError, sentAgainMessage, REGISTRATION_INTRO, SEND_AGAIN_CONFIRM } from "./textingRegistration.js";
+import { canSendAgain, customerTextsFact, registrationLoadProblem, registrationView, requestOpenMessage, sendAgainError, sentAgainMessage, REGISTRATION_INTRO, SEND_AGAIN_CONFIRM } from "./textingRegistration.js";
 
 // M10 "Fix the registration" (D-93): the business sees what the carriers said and taps "Send it again"; the Zella Voice
 // team resubmits by hand. Never say it was resubmitted or approved unless Zella Voice recorded it.
@@ -102,4 +102,38 @@ test("a later rejection with the same time is not answered: the rejection's numb
   assert.equal(registrationView({ ...row, rejection_seq: 2, fix_requested_seq: 1 }).requestOpen, false);
   assert.equal(registrationView({ ...row, rejection_seq: 2, fix_requested_seq: 2 }).requestOpen, true);
   assert.equal(registrationView({ ...row, rejection_seq: 2, fix_requested_seq: null }).requestOpen, false);
+});
+
+// CodeAnt on #276: a customer text goes only from the business's own active number AND an approved registration
+// (sql/zella_texting_sender.sql zella_text_sender: no_own_number, texting_registration_not_approved). Otherwise it is
+// skipped and the reason kept; nothing is redirected to the owner, and no notice to the owner is built yet (D-263).
+// Every word the card shows about customer texts says exactly that.
+const REDIRECT = /only to you|go(es)? to you|sent to you|instead|redirect|forward|to the owner|notif|we('ll| will) tell you/i;
+test("approved without an active number: texts to customers are not sent, never 'allowed'", () => {
+  const t = customerTextsFact("approved", false);
+  assert.match(t, /aren't sent/i); assert.match(t, /no active Zella Voice number/i); assert.match(t, /skipped/i);
+  assert.doesNotMatch(t, /allowed/i);
+});
+test("approved with an active number: sent from it; unknown number: never promised", () => {
+  assert.equal(customerTextsFact("approved", true), "Sent from your own Zella Voice number, within your rules");
+  const u = customerTextsFact("approved", null);
+  assert.doesNotMatch(u, /^Sent from your own Zella Voice number, within/); assert.match(u, /only from your own active Zella Voice number/i);
+});
+test("before approval: texts to customers are skipped with the reason kept, sent to no one", () => {
+  for (const st of ["submitted", "rejected", "not_started"]) for (const n of [true, false, null]) {
+    const t = customerTextsFact(st, n);
+    assert.match(t, /aren't sent/i, st); assert.match(t, /skipped/i, st); assert.match(t, /reason is kept/i, st);
+  }
+});
+test("no text on the card implies customer texts go somewhere else", async () => {
+  const { readFileSync } = await import("node:fs");
+  const all = [REGISTRATION_INTRO, SEND_AGAIN_CONFIRM, ...["approved", "submitted", "rejected", "not_started"].flatMap((st) => [true, false, null].map((n) => customerTextsFact(st, n)))];
+  for (const t of all) { assert.doesNotMatch(t, REDIRECT, t); }
+  assert.match(REGISTRATION_INTRO, /aren't sent to anyone/i); assert.match(SEND_AGAIN_CONFIRM, /aren't sent to anyone/i);
+  for (const t of [REGISTRATION_INTRO, SEND_AGAIN_CONFIRM]) assert.match(t, /reason is kept/i, t);
+  const card = readFileSync(new URL("./settings/TextingRegistrationCard.jsx", import.meta.url), "utf8");
+  assert.doesNotMatch(card, /Allowed, within your rules|"Not yet"/);
+  // the card asks whether the business has an active number, as the sender does
+  assert.match(card, /from\("business_phone_numbers"\)[^;]*\.eq\("status", "active"\)/);
+  assert.match(card, /customerTextsFact\(/);
 });
