@@ -21,9 +21,32 @@ DB=${ZTEST_DB:-zcb_cust_$$}
 P=(psql -X -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1)
 M="$REPO/sql/zella_callback_customer.sql"; R="$REPO/sql/rollback/zella_callback_customer_rollback.sql"
 fails=0; passes=0; ok() { echo "PASS $*"; passes=$((passes + 1)); }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }
-made=()
-cleanup() { for d in "${made[@]}"; do "${P[@]}" -d postgres -c "drop database if exists \"$d\" with (force)" > /dev/null 2>&1; done; }
-trap cleanup EXIT
+# every database this run makes is recorded by its OID once it exists, and only that very database is dropped (the
+# MADE/dropmade pattern of tests/security/run.sh): a name that already exists is refused, never dropped or rebuilt
+# (build_live.sh drops its target first). Each name is taken with create database, which fails when it exists. Two
+# drops (after the scheduling edit check and in the rebuilt files loop) are still by name: they sit next to the block
+# #731, #733 and #734 share, so changing them here would stop those three merging in any order; each drops only a
+# name this run took with create database moments before
+declare -A MADE=()
+dboid() { "${P[@]}" -d postgres -c "select oid from pg_database where datname = '$1'"; }
+mark() { local o; o=$(dboid "$1") || { echo "FAIL $1: its OID could not be read; if this run made it, drop it by this exact name"; exit 1; }
+  if [ -n "$o" ]; then MADE[$1]=$o; else unset "MADE[$1]"; fi; }
+claim() { zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$1" || exit 1
+  [ -z "$(dboid "$1")" ] && "${P[@]}" -d postgres -c "create database \"$1\"" > /dev/null 2>&1 \
+    || { echo "REFUSED: $1 already exists (or could not be made); this suite uses only databases it creates: set ZTEST_DB to a new name" >&2; exit 1; }
+  mark "$1"; }
+dropmade() { local o rec=${MADE[$1]:-}; unset "MADE[$1]"; [[ "$rec" =~ ^[0-9]+$ ]] || return 0
+  o=$(dboid "$1") || { echo "FAIL cleanup: $1 could not be checked; drop it by this exact name if it is this run's"; return 1; }
+  [ "$o" = "$rec" ] || return 0   # gone, or another database of that name since: never dropped
+  "${P[@]}" -d postgres -c "drop database if exists \"$1\" with (force)" > /dev/null 2>&1 && [ -z "$(dboid "$1")" ] \
+    || { echo "FAIL cleanup: $1 could not be dropped; drop it by this exact name"; return 1; }; }
+trap 'rc=$?; for d in "${!MADE[@]}"; do dropmade "$d" || rc=1; done; exit $rc' EXIT
+# every name this run will make (the longest suffix is _n678), checked before anything is built: a name too long or one
+# that already exists stops the suite here, never halfway
+for n in "$DB" "${DB}_n678" "${DB}_nd" "${DB}_ps1" "${DB}_ps2" "${DB}_se" "${DB}_v1" "${DB}_v2" "${DB}_v3" "${DB}_v4" "${DB}_v5" "${DB}_v6" "${DB}_v7" "${DB}_v8"; do
+  zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$n" || { echo "REFUSED: ZTEST_DB is too long for the names this suite derives from it ($n)" >&2; exit 1; }
+  [ -z "$(dboid "$n")" ] || { echo "REFUSED: $n already exists; this suite uses only databases it creates: set ZTEST_DB to a new name" >&2; exit 1; }
+done
 err() { "${P[@]}" -d "$1" -f "$2" 2>&1 | sed -nE 's/^.*ERROR: +([A-Z_]+):.*/\1/p; t; s/^.*ERROR: .*/ERROR/p' | head -1; }   # first error code of a file run (ERROR for one without a code), empty if none
 q() { "${P[@]}" -d "$1" -c "$2" 2>&1 | tail -1; }
 fp() { "${P[@]}" -d "$1" -f "$REPO/sql/live/fingerprint.sql" | md5sum; }
@@ -60,7 +83,7 @@ two_messages() {   # $1 database; echoes "count:second-message-kept"
 # path never trusts a spoken number; this file requires it, CodeAnt P1 on #725). $2: "se" for production plus
 # scheduling_edit only (the caller then applies #678 in its place in a chain), "bare" for production alone
 SE="$REPO/sql/zella_callback_scheduling_edit.sql"; MCM="$REPO/sql/zella_message_caller_match.sql"
-fresh() { zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$1" || exit 1; made+=("$1"); "$REPO/tests/lib/build_live.sh" "$1" > /dev/null || { bad "build $1"; return 1; }
+fresh() { claim "$1"; "$REPO/tests/lib/build_live.sh" "$1" > /dev/null; local rc=$?; mark "$1"; [ $rc = 0 ] || { bad "build $1"; return 1; }
   [ "${2:-}" = bare ] || [ -z "$(err "$1" "$SE")" ] || { bad "scheduling_edit on $1"; return 1; }
   [ -n "${2:-}" ] || [ -z "$(err "$1" "$MCM")" ] || { bad "message_caller_match on $1"; return 1; }; }
 
@@ -70,7 +93,7 @@ V="${DB}_n678"; fresh "$V" se && {
   snap=$(fp "$V")
   [ "$(err "$V" "$M")" = "VERSION_MISMATCH" ] && [ "$(fp "$V")" = "$snap" ] \
     && ok "on a zella_ai_voice without #678 (a spoken number still picks a message's customer) the file refuses (VERSION_MISMATCH), changing nothing" || bad "no #678: $(err "$V" "$M")"
-  "${P[@]}" -d postgres -c "drop database if exists \"$V\" with (force)" > /dev/null; }
+  dropmade "$V" || bad "cleanup of $V"; }
 
 # callbacks already on file with numbers that have no digits ("unknown"; made before this file): the new index leaves
 # them out, as the old one did (their key was null), so the file applies, and the rollback doesn't count them as a
@@ -83,7 +106,7 @@ V="${DB}_nd"; fresh "$V" && {
   e1=$(err "$V" "$M"); e2=$(err "$V" "$R")
   [ -z "$e1" ] && [ -z "$e2" ] && [ "$(q "$V" "select count(*) from public.callbacks where business_id = '0c700000-0000-0000-0000-0000000000a1' and status = 'scheduled'")" = 2 ] \
     && ok "callbacks on file with numbers that have no digits neither stop the file nor make its rollback refuse; both stay" || bad "digitless rows: file [$e1] rollback [$e2]"
-  "${P[@]}" -d postgres -c "drop database if exists \"$V\" with (force)" > /dev/null; }
+  dropmade "$V" || bad "cleanup of $V"; }
 
 fresh "$DB" || exit 1
 before=$(fp "$DB"); before_acl=$(q "$DB" "$acl")
@@ -334,7 +357,7 @@ for order in "payment stop first" "backfill first"; do
   [ "$(err "$V" "$BR")" = "" ] && [ "$(q "$V" "select count(*) from public.payment_stop_tables where table_name = 'zella_callback_unverified_backfill'")" = 0 ] \
     && [ "$(q "$V" "select count(*) from public.payment_stop_tables")" = "$others" ] \
     && ok "$order: the backfill rollback removes only its own row; #676's list stays" || bad "$order: backfill rollback with the payment stop"
-  "${P[@]}" -d postgres -c "drop database if exists \"$V\" with (force)" > /dev/null
+  dropmade "$V" || bad "cleanup of $V"
 done
 
 # every version the file accepts (main's only, conduct 20), and the files it must come after refusing when they come later
@@ -363,7 +386,7 @@ for combo in "m" "cw" "t" "cwt" "e"; do   # each with #678 last, as it must be
                   from (select pg_get_functiondef('public.zella_ai_voice(text,uuid,text,jsonb)'::regprocedure) d) x")
     [ "$ns" = "true:false" ] && ok "on [$combo]: #678's undo check compares the caller ID null-safely (withheld caller ID keeps it strict)" || bad "on [$combo]: null-safe undo check [$ns]";;
   esac
-  "${P[@]}" -d postgres -c "drop database if exists \"$V\" with (force)" > /dev/null
+  dropmade "$V" || bad "cleanup of $V"
 done
 # main's viewer fix (sql/zella_callback_scheduling_edit.sql) applies after this file too (the other order is every
 # fresh copy above): both apply, and a viewer can neither add a callback nor schedule one from a call (TEN-9)
