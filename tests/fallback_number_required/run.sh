@@ -182,8 +182,14 @@ fwd() { q "update public.businesses set setup_data = jsonb_set(coalesce(setup_da
 [ "$(fwd "$A" "+15125550102")" = "" ] && [ "$(fwd "$A" "+15125550101")" = "" ] && ok "its forwarding line can change to another line" || bad "forward_from other"
 zn() { q "insert into public.business_phone_numbers (business_id, e164, status) values ('$1', '$2', '$3') returning status" 2>&1 | sed -E 's/^ERROR: +([A-Z_]+).*/\1/' | grep -v '^DETAIL' | head -1; }
 [ "$(zn "$B" "+15125550888" active)" = FALLBACK_NUMBER_REQUIRED ] && ok "a live business's fallback number can't be registered as a Zella Voice number (any business)" || bad "register fallback"
-[ "$(zn "$B" "+15125550888" paused)" = paused ] && [ "$(q "update public.business_phone_numbers set status = 'active' where e164 = '+15125550888'" 2>&1 | sed -E 's/^ERROR: +([A-Z_]+).*/\1/' | head -1)" = FALLBACK_NUMBER_REQUIRED ] \
-  && ok "a paused one can't be switched on either" || bad "activate fallback number"
+[ "$(zn "$B" "+15125550888" paused)" = paused ] && ok "a paused Zella Voice number may match a live business's fallback number" || bad "paused fallback number"
+# a paused row is not a registered number to the call gate either (CodeAnt on #681, disputed): the gate's loop check is
+# zella_business_for_number(number, null, null), which matches only active rows of businesses not suspended or
+# cancelled, so with the paused row the gate still forwards to the number, and the guard's own read agrees
+[ "$(q "select coalesce(public.zella_business_for_number('+15125550888', null, null)::text, 'none') || ':' || coalesce(public.zella_fallback_number('$A'), 'none')")" = "none:+15125550888" ] \
+  && ok "with the paused row the call gate's check and the guard both still take it as the fallback number" || bad "paused row read"
+[ "$(q "update public.business_phone_numbers set status = 'active' where e164 = '+15125550888'" 2>&1 | sed -E 's/^ERROR: +([A-Z_]+).*/\1/' | head -1)" = FALLBACK_NUMBER_REQUIRED ] \
+  && ok "a paused one can't be switched on" || bad "activate fallback number"
 q "delete from public.business_phone_numbers where e164 = '+15125550888'" > /dev/null
 [ "$(zn "$B" "+15125550887" active)" = active ] && ok "another number registers as before" || bad "register other"
 
