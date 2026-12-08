@@ -1003,7 +1003,10 @@ most often needed:
   production's "nobody available" step), because `zella_create_callback` merged only the same number **and** reason.
   Now the shared writer takes a lock per call and lands the second of those two reasons on the call's open callback:
   the higher priority (urgent), the summary kept (an "EMERGENCY - " one keeps its words), the other words added to the
-  note once. A different call from the same caller keeps its own callback. Built in
+  note once. A different call from the same caller keeps its own callback. When the call has two such open callbacks
+  (an emergency that gave another number keeps its own, #725), the second reason lands on the most urgent, then the
+  "EMERGENCY - " one, then the older, then the smaller id; before 8 Dec 2026 the pick was by time then id, and two
+  callbacks made in one transaction share a time, so the random id decided (review of #292, D-108). Built in
   `sql/zella_one_callback_per_transfer.sql` (built, not applied; after #235's file and #725's, whose callback key it
   keeps; brought onto #725 on 8 Dec 2026, when #725 was on production). Not changed there: when the provider
   reports `failed`, the calls trigger still cancels a system `needs_human` callback of the call before queuing

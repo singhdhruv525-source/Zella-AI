@@ -18,7 +18,7 @@ do $$
 declare s constant text := 'public.zella_create_callback(uuid,text,text,text,text,timestamp with time zone,uuid,uuid,uuid,text,text)'; h text; i integer; a record;
   -- exact pairs, as in the file: v_from[i] became v_to[i]
   v_from constant text[] := array['9285ad0b3f7c8b23739b5e597fdc54fc', '8786da222d317e0da57ee11fd81ede69'];
-  v_to constant text[] := array['67d49acaae910f121e2ccb8c531abb93', '7b6c855809636fe72eae27217fb7ad35'];
+  v_to constant text[] := array['f208fe14aa494a44690d4455b8d39ae8', 'c4cf921172d62093c7d852a7f984dbca'];
 begin
   h := md5(pg_get_functiondef(s::regprocedure));
   i := array_position(v_to, h);

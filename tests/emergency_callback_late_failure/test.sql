@@ -113,6 +113,23 @@ begin
     (select count(*) = 1 and bool_and(reason = 'transfer_failed' and priority = 'urgent' and summary like '%transfer did not connect%') from zt_open where external_call_id = 'zt-em-7b'),
     pg_temp.zt_seen('zt-em-7b'));
 
+  -- 9. an emergency that gives another number to call back, then the provider reports the transfer failed late (review
+  --    of #292). #725 keeps two callbacks: the emergency's, urgent, to the number given, and the call's plain one to the
+  --    caller ID. The late failure lands on the emergency's, every time (#278's pick: the most urgent first), its words
+  --    and urgency kept and the transfer's words in its note; the caller ID's is left as it was; nothing cancelled
+  r := public.zella_ai_voice('zt-em-9', 'f4000000-0000-0000-0000-0000000000ea', 'emergency', '{"phone": "+15555550199", "caller_number": "+15555550179", "summary": "Pipe burst upstairs"}');
+  update public.calls set transfer_status = 'failed' where external_call_id = 'zt-em-9';
+  perform pg_temp.zt_check('emergency giving another number, then a late failure: the emergency callback (to the number given) keeps its words and urgency and gets the transfer''s words',
+    (select count(*) = 1 from zt_open b where b.external_call_id = 'zt-em-9' and b.contact_number = '+15555550199' and b.priority = 'urgent'
+       and b.summary like 'EMERGENCY - Pipe burst upstairs%' and position('transfer did not connect' in coalesce(b.note, '')) > 0),
+    pg_temp.zt_seen('zt-em-9'));
+  perform pg_temp.zt_check('emergency giving another number: the caller ID''s callback is left as it was, and none is cancelled',
+    (select count(*) = 1 from zt_open b where b.external_call_id = 'zt-em-9' and b.contact_number = '+15555550179' and b.priority = 'high'
+       and coalesce(b.note, '') = '')
+    and (select count(*) from public.callbacks b join public.calls c on c.id = b.call_id where c.external_call_id = 'zt-em-9') = 2
+    and not exists (select 1 from public.callbacks b join public.calls c on c.id = b.call_id where c.external_call_id = 'zt-em-9' and b.status = 'cancelled'),
+    pg_temp.zt_seen('zt-em-9'));
+
   -- 8. another business: B's emergency with a late failure gets its own one callback; nothing of A's changes (TEN-7)
   select string_agg(id || reason || priority || coalesce(summary, '') || coalesce(note, '') || status, ',' order by id) into before_b
     from public.callbacks where business_id = 'f4000000-0000-0000-0000-0000000000ea';

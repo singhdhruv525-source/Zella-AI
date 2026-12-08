@@ -22,8 +22,8 @@
 -- No row is deleted or rewritten; callbacks cancelled before this file stay as they are.
 -- VERSION GUARD (DB-3), exact pairs: zella_calls_to_callbacks must be production's d806852d3bbdfa0a6e8e99e80ac7f370 (new
 -- 0c55bd05c3063df786fc7606814b6faa), and zella_create_callback zella_one_callback_per_transfer.sql's on #725's key:
--- 67d49acaae910f121e2ccb8c531abb93 (new 8e96878a04bc52ce7579e204b106e8d8) or, on sql/zella_contact_window.sql's,
--- 7b6c855809636fe72eae27217fb7ad35 (new 685c9b8c9fe0c069aaf85b582cb85019). Otherwise VERSION_MISMATCH and nothing
+-- f208fe14aa494a44690d4455b8d39ae8 (new 84dc6797ab761961ad6a05be78e9e8ae) or, on sql/zella_contact_window.sql's,
+-- c4cf921172d62093c7d852a7f984dbca (new 7e0bb1dca5143d81f3efef6343d8a34b). Otherwise VERSION_MISMATCH and nothing
 -- changes. The versions replaced are archived first (zella_function_archive, migration
 -- 'zella_emergency_callback_late_failure'); a re-run on this file's versions checks that both archived originals are
 -- the paired ones, whole, or stops with VERSION_MISMATCH.
@@ -57,8 +57,8 @@ declare
   t_new constant text := '0c55bd05c3063df786fc7606814b6faa';
   -- zella_create_callback: the versions this file is written for (#278's, on #235 with #725's callback key, on
   -- production's function and on contact window's) and, at the same place, what each becomes (exact pairs)
-  s_from constant text[] := array['67d49acaae910f121e2ccb8c531abb93', '7b6c855809636fe72eae27217fb7ad35'];
-  s_to constant text[] := array['8e96878a04bc52ce7579e204b106e8d8', '685c9b8c9fe0c069aaf85b582cb85019'];
+  s_from constant text[] := array['f208fe14aa494a44690d4455b8d39ae8', 'c4cf921172d62093c7d852a7f984dbca'];
+  s_to constant text[] := array['84dc6797ab761961ad6a05be78e9e8ae', '7e0bb1dca5143d81f3efef6343d8a34b'];
   t1 constant text := $o$  -- connected: a person took the call; failed: the urgent transfer_failed callback below replaces this one
   if coalesce(v_row ->> 'transfer_status', '') in ('connected', 'failed') and coalesce(v_old ->> 'transfer_status', '') not in ('connected', 'failed') then$o$;
   t1n constant text := $n$  -- connected: a person took the call. A failed transfer no longer cancels it (zella_emergency_callback_late_failure,

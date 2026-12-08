@@ -13,6 +13,9 @@
 -- call stay (an "EMERGENCY - " callback keeps its words and urgency, #235), the new reason's words are added to its note
 -- once ("Also: ..."; a different number the caller gave is added too; a full note is shortened first, so these words
 -- always fit), and staff are notified as for any callback.
+-- When the call has two such callbacks (an emergency that gave another number keeps its own, #725), the one kept is the
+-- most urgent, then the emergency's ("EMERGENCY - "), then the older, then the smaller id: the same every time, since
+-- two callbacks made in one transaction have the same created_at (review of #292, D-108).
 -- Otherwise nothing changes. A different call, even from the same caller, is never merged this way. #725's rule is
 -- unchanged: one open callback per business, number's digits, reason and customer (an unknown caller's only under the
 -- same verified caller ID; sql/zella_callback_customer.sql), so a second call of the same customer with the same reason
@@ -25,7 +28,7 @@
 -- VERSION GUARD (DB-3): zella_create_callback must be #235's version with #725's callback key (the md5s #725 lists for
 -- sql/zella_tool_policy_shared.sql: 9285ad0b3f7c8b23739b5e597fdc54fc on production's function, which has #725 since
 -- 7 Dec 2026, or 8786da222d317e0da57ee11fd81ede69 on sql/zella_contact_window.sql's), or this file's result of one
--- of them (67d49acaae910f121e2ccb8c531abb93, 7b6c855809636fe72eae27217fb7ad35, exact pairs). Otherwise VERSION_MISMATCH
+-- of them (f208fe14aa494a44690d4455b8d39ae8, c4cf921172d62093c7d852a7f984dbca, exact pairs). Otherwise VERSION_MISMATCH
 -- and nothing changes. The version replaced is archived first (zella_function_archive, migration
 -- 'zella_one_callback_per_transfer'); a re-run on this file's version checks that its archived original is the paired
 -- one, whole (its text matches its checksum), or stops with VERSION_MISMATCH.
@@ -54,7 +57,7 @@ declare s constant text := 'public.zella_create_callback(uuid,text,text,text,tex
   -- production's function, and on contact window's) and, at the same place, what each becomes: exact pairs, read by the
   -- guard, the re-run check and the rollback
   v_from constant text[] := array['9285ad0b3f7c8b23739b5e597fdc54fc', '8786da222d317e0da57ee11fd81ede69'];
-  v_to constant text[] := array['67d49acaae910f121e2ccb8c531abb93', '7b6c855809636fe72eae27217fb7ad35'];
+  v_to constant text[] := array['f208fe14aa494a44690d4455b8d39ae8', 'c4cf921172d62093c7d852a7f984dbca'];
   o1 constant text := $o$  insert into public.callbacks (business_id, customer_id, contact_unverified, call_id, appointment_id, reason, priority, status, contact_number, summary,
 $o$;
   o2 constant text := $o$  returning id into v_id;
@@ -98,7 +101,12 @@ begin
     select c.id into v_id from public.callbacks c
      where c.business_id = p_business_id and c.call_id = p_call_id and c.reason in ('needs_human', 'transfer_failed') and c.reason <> v_reason
        and c.status not in ('completed', 'cancelled', 'needs_review')
-     order by c.created_at, c.id limit 1 for update;
+     -- the pick, when the call has two such callbacks (an emergency that gave another number keeps its own, #725): the
+     -- most urgent first, then the emergency's ("EMERGENCY - "), then the older, then the smaller id. Two callbacks made
+     -- in one transaction have the same created_at, so the id alone would decide at random (review of #292, D-108)
+     order by case c.priority when 'urgent' then 0 when 'high' then 1 when 'normal' then 2 else 3 end,
+              coalesce(left(c.summary, 12) = 'EMERGENCY - ', false) desc, c.created_at, c.id
+     limit 1 for update;
     if v_id is not null then
       update public.callbacks c
          set priority = case when v_priority = 'urgent' or c.priority = 'urgent' then 'urgent' when v_priority = 'high' or c.priority = 'high' then 'high' else 'normal' end,

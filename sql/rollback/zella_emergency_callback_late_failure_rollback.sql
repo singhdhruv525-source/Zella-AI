@@ -20,8 +20,8 @@ declare
   t_old constant text := 'd806852d3bbdfa0a6e8e99e80ac7f370';
   t_new constant text := '0c55bd05c3063df786fc7606814b6faa';
   -- exact pairs, as in the file: s_from[i] became s_to[i]
-  s_from constant text[] := array['67d49acaae910f121e2ccb8c531abb93', '7b6c855809636fe72eae27217fb7ad35'];
-  s_to constant text[] := array['8e96878a04bc52ce7579e204b106e8d8', '685c9b8c9fe0c069aaf85b582cb85019'];
+  s_from constant text[] := array['f208fe14aa494a44690d4455b8d39ae8', 'c4cf921172d62093c7d852a7f984dbca'];
+  s_to constant text[] := array['84dc6797ab761961ad6a05be78e9e8ae', '7e0bb1dca5143d81f3efef6343d8a34b'];
   th text := md5(pg_get_functiondef(t::regprocedure));
   sh text := md5(pg_get_functiondef(s::regprocedure));
   i integer; ta record; sa record;
