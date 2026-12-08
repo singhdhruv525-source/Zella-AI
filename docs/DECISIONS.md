@@ -4,7 +4,7 @@ The single source for every owner decision (D-1 onward). Each decision is record
 builds it (`docs/ARCHITECTURE.md` decisions table and §23, `docs/MEMORY.md`, `docs/PRODUCT.md` where behavior
 changes), and as a row here. A decision whose pull request is closed unmerged is not lost: it stays in this log.
 
-Last checked: 7 Dec 2026 for D-235 to D-255, 6 Dec 2026 for D-219 to D-234, and 5 Dec 2026 for the rest, against main, every remote branch and the owner's own messages. Main writes one-digit
+Last checked: 7 Dec 2026 for D-235 to D-255 and D-258, 6 Dec 2026 for D-219 to D-234, and 5 Dec 2026 for the rest, against main, every remote branch and the owner's own messages. Main writes one-digit
 numbers as D-01 to D-09; they are the same decisions as D-1 to D-9 here.
 
 **How to add one:** take the next free number (check this file and every open branch first), add a row and a
@@ -263,17 +263,18 @@ Not found (no record anywhere).
 | [D-242](#d-242) | 6 Dec 2026 | Decided | Resolving an unknown reminder replans for the booking's current time | [#677](https://github.com/singhdhruv525-source/Zella-AI/pull/677) (merged) |
 | [D-243](#d-243) | 6 Dec 2026 | Decided | Lead-form opt-in is recorded once a staff-or-above member confirms the match | [#726](https://github.com/singhdhruv525-source/Zella-AI/pull/726) (open) |
 | [D-244](#d-244) | 6 Dec 2026 | Decided (amended the same day) | After a lead-form match is confirmed, staff call; the AI calls only when the owner is the only member | [#726](https://github.com/singhdhruv525-source/Zella-AI/pull/726) (open) |
-| [D-245](#d-245) | 6 Dec 2026 | Decided (save refusal replaced by D-250) | Every text tells people how to stop | [#727](https://github.com/singhdhruv525-source/Zella-AI/pull/727) (open) |
+| [D-245](#d-245) | 6 Dec 2026 | Decided (save refusal replaced by D-250) | Every text tells people how to stop | [#727](https://github.com/singhdhruv525-source/Zella-AI/pull/727) (merged; applied 7 Dec 2026) |
 | [D-246](#d-246) | 6 Dec 2026 | Decided (not built yet) | A Zella Voice admin may resolve a lead-form review through support, with no opt-in and no callback | not built; [#726](https://github.com/singhdhruv525-source/Zella-AI/pull/726) (open) refuses non-members |
 | [D-247](#d-247) | 6 Dec 2026 | Decided | A customer merge never undoes an opt-out | [#728](https://github.com/singhdhruv525-source/Zella-AI/pull/728) (open) |
 | [D-248](#d-248) | 6 Dec 2026 | Decided | Staff words for lead-form tasks, notifications and alerts (Version A) | [#726](https://github.com/singhdhruv525-source/Zella-AI/pull/726) (open) |
-| [D-249](#d-249) | 7 Dec 2026 | Decided | One vault secret key for phone-derived hashes | [#726](https://github.com/singhdhruv525-source/Zella-AI/pull/726) (open), [#727](https://github.com/singhdhruv525-source/Zella-AI/pull/727) (open) |
-| [D-250](#d-250) | 7 Dec 2026 | Decided | Only the exact standard stop line counts; it is added at send time if missing | [#727](https://github.com/singhdhruv525-source/Zella-AI/pull/727) (open) |
-| [D-251](#d-251) | 7 Dec 2026 | Decided (rule change proposed: `AI-22`, `BIL-8`) | Language follows the customer, not per-language templates or a business setting | [#727](https://github.com/singhdhruv525-source/Zella-AI/pull/727) (open); this log's pull request proposes the rule text |
+| [D-249](#d-249) | 7 Dec 2026 | Decided | One vault secret key for phone-derived hashes | [#726](https://github.com/singhdhruv525-source/Zella-AI/pull/726) (merged, not applied), [#727](https://github.com/singhdhruv525-source/Zella-AI/pull/727) (merged; applied 7 Dec 2026) |
+| [D-250](#d-250) | 7 Dec 2026 | Decided | Only the exact standard stop line counts; it is added at send time if missing | [#727](https://github.com/singhdhruv525-source/Zella-AI/pull/727) (merged; applied 7 Dec 2026) |
+| [D-251](#d-251) | 7 Dec 2026 | Decided (rule change proposed: `AI-22`, `BIL-8`) | Language follows the customer, not per-language templates or a business setting | [#727](https://github.com/singhdhruv525-source/Zella-AI/pull/727) (merged; applied 7 Dec 2026) (its template default-locale part); this log's pull request proposes the rule text |
 | [D-252](#d-252) | 7 Dec 2026 | Decided (rule change proposed: `AI-22`) | Only voices that speak both English and Spanish are offered | not built; no business needs moving; the six one-language Cartesia voices leave the catalog in the D-253 follow-up |
 | [D-253](#d-253) | 7 Dec 2026 | Decided (not built yet) | Retire the per-business language setting built before D-251 (two parts applied: a new migration and owner approval needed) | follow-up pull request, not started |
 | [D-254](#d-254) | 7 Dec 2026 | Decided | A lead form is held when its typed details are blocked on every channel it would use, or anyone matching has do-not-contact | [#726](https://github.com/singhdhruv525-source/Zella-AI/pull/726) (open) |
 | [D-255](#d-255) | 7 Dec 2026 | Decided | The staff note when a form's callback is skipped because calls are blocked | [#726](https://github.com/singhdhruv525-source/Zella-AI/pull/726) (open) |
+| [D-258](#d-258) | 7 Dec 2026 | Decided | Rebuild the merged, unapplied files that refuse after #678, #725 and #727, so they apply on top of them | five rebuild pull requests: `sql/zella_live_switches.sql` first (open) |
 
 ## Each decision
 
@@ -1255,7 +1256,7 @@ This number was never given to a decision. _(Not used; none)_
 
 ### D-245
 
-**Every text tells people how to stop.** Every text tells people how to stop. The owner said "Fix both ways": (1) saving any text template without a stop line is refused; (2) as a safety net, "Reply STOP to opt out." (its Spanish equivalent for Spanish) is added at send time to any text missing it. Scope: template texts always; typed Inbox replies at most once per conversation per day; team alert texts are exempt. Part (1) was replaced the next day by D-250: template saves are no longer refused. _(6 Dec 2026; Decided (save refusal replaced by D-250); rules: COM-7, NN-8, REQ-MSG-04; [#727](https://github.com/singhdhruv525-source/Zella-AI/pull/727) (open))_
+**Every text tells people how to stop.** Every text tells people how to stop. The owner said "Fix both ways": (1) saving any text template without a stop line is refused; (2) as a safety net, "Reply STOP to opt out." (its Spanish equivalent for Spanish) is added at send time to any text missing it. Scope: template texts always; typed Inbox replies at most once per conversation per day; team alert texts are exempt. Part (1) was replaced the next day by D-250: template saves are no longer refused. _(6 Dec 2026; Decided (save refusal replaced by D-250); rules: COM-7, NN-8, REQ-MSG-04; [#727](https://github.com/singhdhruv525-source/Zella-AI/pull/727) (merged; applied 7 Dec 2026))_
 
 ### D-246
 
@@ -1278,15 +1279,15 @@ _(6 Dec 2026; Decided; rules: UX-9, UX-10, BRD-2; [#726](https://github.com/sing
 
 ### D-249
 
-**One vault secret key for phone-derived hashes.** The owner chose "Add one secret key". #727's daily stop-line record and #726's held-lead key both use a keyed hash (HMAC) with one vault secret, which the owner enters once at deploy. One shared server-only helper serves both (`ARC-7`). If the key is missing, both fail safe: #727 always adds the stop line, and #726 stores a random token with no duplicate check. The owner enters the vault secret before #726 or #727 is applied. _(7 Dec 2026; Decided; rules: SEC-1, NN-2, PRV-7, ARC-7; [#726](https://github.com/singhdhruv525-source/Zella-AI/pull/726) (open), [#727](https://github.com/singhdhruv525-source/Zella-AI/pull/727) (open), `sql/zella_contact_key.sql`)_
+**One vault secret key for phone-derived hashes.** The owner chose "Add one secret key". #727's daily stop-line record and #726's held-lead key both use a keyed hash (HMAC) with one vault secret, which the owner enters once at deploy. One shared server-only helper serves both (`ARC-7`). If the key is missing, both fail safe: #727 always adds the stop line, and #726 stores a random token with no duplicate check. The owner enters the vault secret before #726 or #727 is applied. _(7 Dec 2026; Decided; rules: SEC-1, NN-2, PRV-7, ARC-7; [#726](https://github.com/singhdhruv525-source/Zella-AI/pull/726) (merged, not applied), [#727](https://github.com/singhdhruv525-source/Zella-AI/pull/727) (merged; applied 7 Dec 2026), `sql/zella_contact_key.sql`)_
 
 ### D-250
 
-**Only the exact standard stop line counts; it is added at send time if missing.** The owner chose "Add it automatically". The system no longer tries to detect a business's own STOP wording. A text counts as carrying the stop line only if it contains the exact standard line for its language, word for word. Otherwise the line is added at send time and in the preview. Template saves are not blocked for a missing line. Replaces the stop-wording detection approach and part (1) of D-245. _(7 Dec 2026; Decided; rules: COM-7, NN-8, REQ-MSG-04, REQ-MSG-06; [#727](https://github.com/singhdhruv525-source/Zella-AI/pull/727) (open))_
+**Only the exact standard stop line counts; it is added at send time if missing.** The owner chose "Add it automatically". The system no longer tries to detect a business's own STOP wording. A text counts as carrying the stop line only if it contains the exact standard line for its language, word for word. Otherwise the line is added at send time and in the preview. Template saves are not blocked for a missing line. Replaces the stop-wording detection approach and part (1) of D-245. _(7 Dec 2026; Decided; rules: COM-7, NN-8, REQ-MSG-04, REQ-MSG-06; [#727](https://github.com/singhdhruv525-source/Zella-AI/pull/727) (merged; applied 7 Dec 2026))_
 
 ### D-251
 
-**Language follows the customer.** The owner's words: "Spanish English are not different, they are language model which ai can change according to the customer." Templates are not selected per language; sending and preview keep using the default template. No per-business language setting is built. The exact stop line in either language still counts (D-250). Clarified by the owner the same day: for any business, if a customer speaks Spanish anywhere (chat, call, message), the system adapts to that customer automatically. This conflicts with `AI-22` and the "languages" quantity in `BIL-8`; this log's pull request proposes the new rule text for the owner's approval. A proposed follow-up (not decided): remember each customer's language from their calls and texts, so the AI's replies and the added stop line match it; today #727 adds the English line when none is present. _(7 Dec 2026; Decided (rule change proposed); rules: AI-22, BIL-8, COM-7, COM-9; [#727](https://github.com/singhdhruv525-source/Zella-AI/pull/727) (open))_
+**Language follows the customer.** The owner's words: "Spanish English are not different, they are language model which ai can change according to the customer." Templates are not selected per language; sending and preview keep using the default template. No per-business language setting is built. The exact stop line in either language still counts (D-250). Clarified by the owner the same day: for any business, if a customer speaks Spanish anywhere (chat, call, message), the system adapts to that customer automatically. This conflicts with `AI-22` and the "languages" quantity in `BIL-8`; this log's pull request proposes the new rule text for the owner's approval. A proposed follow-up (not decided): remember each customer's language from their calls and texts, so the AI's replies and the added stop line match it; today #727 adds the English line when none is present. _(7 Dec 2026; Decided (rule change proposed); rules: AI-22, BIL-8, COM-7, COM-9; [#727](https://github.com/singhdhruv525-source/Zella-AI/pull/727) (merged; applied 7 Dec 2026) (its template default-locale part))_
 
 ### D-252
 
@@ -1303,6 +1304,10 @@ _(6 Dec 2026; Decided; rules: UX-9, UX-10, BRD-2; [#726](https://github.com/sing
 ### D-255
 
 **The staff note when a form's callback is skipped because calls are blocked.** When a form's callback is skipped because calls are blocked, the staff note uses professional wording: "This customer previously asked not to be called, so we have not called them." It matches D-248's style. _(7 Dec 2026; Decided; rules: UX-10, BRD-2, NN-8; [#726](https://github.com/singhdhruv525-source/Zella-AI/pull/726) (open))_
+
+### D-258
+
+**Rebuild the files that refuse after #678, #725 and #727.** Production has #678 (`sql/zella_message_caller_match.sql`) and #725 (`sql/zella_callback_customer.sql`), and #727 (`sql/zella_contact_key.sql`, `sql/zella_sms_stop_line.sql`) is merged and deploys next. Merged files that are not applied yet and now refuse with `VERSION_MISMATCH` are rebuilt so they apply on top of those changes, each in its own pull request from main: `sql/zella_live_switches.sql`, `sql/zella_contact_window.sql` and `sql/zella_texting_sender.sql` on #727, and `sql/zella_tool_policy_shared.sql` (#235) and `sql/zella_emergency_alert_email.sql` on #678 and #725. Each guard accepts the new versions as exact pairs, keeps the versions it accepted before, and keeps the earlier changes' behavior (#727's stop line, #725's callback key, #678's caller match), proven by behavior tests. _(7 Dec 2026; Decided; rules: DB-3, DB-4, DB-7, NN-10, REL-5; rebuild pull requests, open)_
 
 ## Needs a number or conflicts
 

@@ -3125,7 +3125,10 @@ invitations (`admin_invite`) never ask it and always send (D-146).
 `ARC-8`, `NN-3`, `NN-8`): `sql/zella_live_switches.sql` and `sql/zella_contact_window.sql` (§9.3 item 7) both change
 `zella_prepare_sms`, `zella_claim_callbacks` and `zella_claim_followup_calls`. Live switches is applied first and
 contact window on top; contact window refuses on production's version of the three ("apply
-`sql/zella_live_switches.sql` first") and its rollback puts live switches' version back exactly.
+`sql/zella_live_switches.sql` first") and its rollback puts live switches' version back exactly. #727's stop line
+(`sql/zella_sms_stop_line.sql`) deploys before all three (owner decision D-258, 7 Dec 2026): live switches accepts
+#727's `zella_prepare_sms` too, as an exact pair (`a5e0c67e` becomes `4724dbb5`, the same function #727 makes of live
+switches' version), so the stop line and message only both hold whichever came first.
 `sql/zella_texting_sender.sql` (REQ-COM-ISO-06, owner decision D1, `COM-11`) changes `zella_prepare_sms` too and goes
 third, on contact window's version: it refuses on production's or live switches' version, naming the file to apply
 first, and its rollback puts contact window's version back exactly (`docs/admin/DEPLOY_ORDER.md`). With all three
@@ -3906,7 +3909,7 @@ The full log, with every decision from D-1, is `docs/DECISIONS.md`.
 
 ### 23.1h Decided by the owner (6 and 7 Dec 2026)
 
-D-219 to D-248 were decided on 6 Dec 2026, D-249 to D-255 on 7 Dec 2026. The full text of each is in
+D-219 to D-248 were decided on 6 Dec 2026, D-249 to D-255 and D-258 on 7 Dec 2026. The full text of each is in
 `docs/DECISIONS.md`.
 
 | ID | Decision | Applied in |
@@ -3948,6 +3951,7 @@ D-219 to D-248 were decided on 6 Dec 2026, D-249 to D-255 on 7 Dec 2026. The ful
 | D-253 | Retire the per-business language setting built before D-251 (`sql/zella_admin_languages.sql`, the plan `languages` limit, the plan step's languages field, the M24 email) in a follow-up pull request; two parts are applied (`sql/zella_plan_languages.sql`, `sql/zella_admin_languages.sql`) and need a new migration with a tested rollback and the owner's approval; screen changes need an owner-approved mock-up first (D-227). | REQ-VOX-12, §17.1, REQ-CRM-17 |
 | D-254 | A lead form is held (no details kept, no review, consent or callback) when its typed details are blocked on every channel it would use (its consent channels, plus calls if it asks for a callback), or anyone matching has do-not-contact. A partial opt-out keeps the review path, with D-243's per-channel skip at confirmation; with no current customer match, the form proceeds but skips each blocked channel's opt-in and a blocked callback; a form using no channel is held only for do-not-contact (#726). | §13.2, `COM-14`, `NN-8` |
 | D-255 | When a form's callback is skipped because calls are blocked, the staff note says "This customer previously asked not to be called, so we have not called them." (matches D-248's style; #726). | §13.2, `UX-10`, `BRD-2` |
+| D-258 | The merged, unapplied files that refuse after #678, #725 and #727 are rebuilt to apply on top of them, one pull request each, keeping those changes' behavior (#727's stop line, #725's callback key, #678's caller match). | `docs/admin/DEPLOY_ORDER.md`, `DB-3`, `REL-5` |
 
 ### 23.1h Decided by the owner (6 and 7 Dec 2026, every text says how to stop)
 
