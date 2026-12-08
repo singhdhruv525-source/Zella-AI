@@ -49,7 +49,7 @@ do $$
 declare f record;
   owned constant jsonb := '{
     "public.zella_fallback_number(uuid,text)": "f83ffe2c7e5cba586e15d5a4a50ee22f",
-    "public.zella_fallback_number_guard()": "58ca36ff05436955c9c2c9f3588f60c2"
+    "public.zella_fallback_number_guard()": "8d87eb36676d95d4243be12f7e98d71f"
   }';
 begin
   if to_regprocedure('public.zella_strict_e164(text)') is null or to_regprocedure('public.zella_business_for_number(text,text,uuid)') is null then
@@ -85,7 +85,7 @@ grant execute on function public.zella_fallback_number(uuid, text) to service_ro
 
 create or replace function public.zella_fallback_number_guard() returns trigger
 language plpgsql security definer set search_path = public as $$
-declare v_business uuid; v_default boolean; v_number text; v_new text;
+declare v_business uuid; v_default boolean; v_number text; v_new text; v_moved boolean;
 begin
   -- every check takes a per business lock first (and, where a number is the input, a per number lock), so two writes
   -- that each pass alone can't both commit: the second waits and then checks what the first committed (CodeAnt on #681)
@@ -93,15 +93,26 @@ begin
     -- D-228 (owner, 6 Dec 2026, option A): checked when the owner invitation is about to reach the owner, never on the
     -- wizard's draft (the Owner step saves a pending owner invitation before Phone & integrations): written as sent
     -- (Finish setup's claim, before the email); reopened from sent with a send lease (Resend, before the email; a claim
-    -- given back keeps its old time and isn't checked); or written or reactivated, pending or sent, on a live business
+    -- given back keeps its old time and isn't checked); or written or reactivated, pending or sent, on a live business.
+    -- An invitation moved to another business is checked as if written there (CodeAnt on #681): the destination is the
+    -- business it reaches.
+    v_moved := tg_op = 'INSERT' or old.business_id is distinct from new.business_id;
     if new.role = 'owner' and (
-         (new.status = 'sent' and (tg_op = 'INSERT' or old.status is distinct from 'sent' or old.role is distinct from 'owner'))
+         (new.status = 'sent' and (v_moved or old.status is distinct from 'sent' or old.role is distinct from 'owner'))
       or (tg_op = 'UPDATE' and old.status = 'sent' and new.status = 'pending' and new.updated_at > now())
       or (new.status in ('pending', 'sent')
-          and (tg_op = 'INSERT' or old.status not in ('pending', 'sent') or old.role is distinct from 'owner')
+          and (v_moved or old.status not in ('pending', 'sent') or old.role is distinct from 'owner')
           and exists (select 1 from public.businesses b where b.id = new.business_id and b.onboarding_status = 'active'))) then
       perform pg_advisory_xact_lock(hashtextextended('zella_fallback:' || new.business_id, 0));
-      if public.zella_fallback_number(new.business_id) is null then
+      -- the number's lock too, then read again (CodeAnt on #681): a registration of that number as an active Zella Voice
+      -- number, which takes the same lock, is waited for and seen, so the invitation never passes on a number that the
+      -- registration makes invalid before it commits
+      v_number := public.zella_fallback_number(new.business_id);
+      if v_number is not null then
+        perform pg_advisory_xact_lock(hashtextextended('zella_fallback_number:' || v_number, 0));
+        v_number := public.zella_fallback_number(new.business_id);
+      end if;
+      if v_number is null then
         raise exception 'FALLBACK_NUMBER_REQUIRED' using detail = 'Save a valid fallback number before the owner invitation is sent.';
       end if;
     end if;
@@ -215,7 +226,7 @@ end $$;
 revoke all on function public.zella_fallback_number_guard() from public, anon, authenticated, service_role;
 
 drop trigger if exists zella_fallback_number_guard on public.business_invitations;
-create trigger zella_fallback_number_guard before insert or update of status, role on public.business_invitations
+create trigger zella_fallback_number_guard before insert or update of status, role, business_id on public.business_invitations
   for each row execute function public.zella_fallback_number_guard();
 drop trigger if exists zella_fallback_number_guard on public.businesses;
 create trigger zella_fallback_number_guard before insert or update of onboarding_status, setup_data on public.businesses

@@ -273,7 +273,8 @@ select b.id, b.name from public.businesses b
    owner invitation (D-228: the wizard's draft during setup is allowed), any owner invitation on a live business, going live, clearing or invalidating a live business's number, switching its default
    receptionist to one without a number, changing its forwarding line to its fallback number, and registering or
    switching on a Zella Voice number that is a live business's fallback number are refused with
-   `FALLBACK_NUMBER_REQUIRED` for every writer. Verify: `select count(*) from pg_trigger where tgname =
+   `FALLBACK_NUMBER_REQUIRED` for every writer (an owner invitation moved to another business is checked there, and
+   sending one waits for a registration of its number in progress). Verify: `select count(*) from pg_trigger where tgname =
    'zella_fallback_number_guard';` gives 5.
 
 Rollback: `sql/rollback/zella_fallback_number_required_rollback.sql` (drops the five triggers and two functions; no row
