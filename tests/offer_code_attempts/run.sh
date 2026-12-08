@@ -45,11 +45,12 @@ zlock() {   # $1 a database name: t when this run now holds it, anything else wh
   local got=""; read -r -t 10 got <&"${ZLK[0]}"; [ "$got" = t ]; }
 zlock "$DB" || { echo "REFUSED: another run is using the name $DB (set DB to a new name)"; exit 1; }
 absent "$DB" || { echo "REFUSED: database $DB already exists; this run uses only a database it makes (set DB to a new name)"; exit 1; }
-OWN_OID=""; TPL_OID=""; TPL_NEW=0
-if absent "$ZPG_TEMPLATE"; then
-  zlock "$ZPG_TEMPLATE" || { echo "REFUSED: another run is making the template $ZPG_TEMPLATE (set ZPG_TEMPLATE to a new name)"; exit 1; }
-  absent "$ZPG_TEMPLATE" && TPL_NEW=1
-fi
+OWN_OID=""; TPL_OID=""
+# the template name is claimed whether or not it exists (CodeAnt on #740, as on #278): a template another run has just
+# made exists, and that run drops it at its end, so seeing it is no reason to skip the claim. While another run holds
+# it, this run refuses; only after the claim is "made by this run" decided, by whether it exists now
+zlock "$ZPG_TEMPLATE" || { echo "REFUSED: another run is using the name $ZPG_TEMPLATE (set ZPG_TEMPLATE to a new name)"; exit 1; }
+TPL_NEW=0; absent "$ZPG_TEMPLATE" && TPL_NEW=1
 zdrop() {   # $1 a database this run made, $2 its OID as made ('' = not recorded: nothing is dropped)
   local o; o=$(dboid "$1") || { echo "cleanup: $1 could not be checked; it is kept" >&2; return 0; }
   [ -n "$o" ] || return 0
@@ -60,7 +61,7 @@ zdrop() {   # $1 a database this run made, $2 its OID as made ('' = not recorded
 cleanup() { zdrop "$DB" "$OWN_OID"; [ "$TPL_NEW" = 1 ] && zdrop "$ZPG_TEMPLATE" "$TPL_OID"; kill "$ZLK_PID" 2> /dev/null; return 0; }
 trap cleanup EXIT
 # the names this run holds: build_live refuses a name another run has claimed, never these (#740)
-export ZELLA_NAME_CLAIMED="$DB$([ "$TPL_NEW" = 1 ] && echo " $ZPG_TEMPLATE")"
+export ZELLA_NAME_CLAIMED="$DB $ZPG_TEMPLATE"   # the template always: this run holds its claim
 "$REPO/tests/lib/build_live.sh" "$DB"; brc=$?
 # recorded whether or not the build finished, so a build that stops part way leaves nothing of this run behind
 # (a failed lookup records nothing, so nothing is dropped; the checks below then fail the run)

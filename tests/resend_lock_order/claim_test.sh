@@ -61,6 +61,23 @@ for t in resend_lock_order offer_code_attempts; do
     || bad "$t network host (rc $rc): $(echo "$out" | head -2) psql calls: $(wc -l < "$PLOG" 2> /dev/null || echo 0)"
 done
 
+# a template that already exists while another run holds its claim (the run that has just made it, and drops it at its
+# end): both suites claim the template name whether or not it exists, so they refuse at once and make nothing, and the
+# template keeps its OID (CodeAnt on #740, as on #278; they used to see it there, skip the claim and build from it)
+TPLX=zr8_claimt_tplx_$ZSFX; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$TPLX" || exit 1
+"${PQ[@]}" -c "create database $TPLX" > /dev/null || bad "could not make $TPLX"; XOID=$(dboid "$TPLX")
+coproc HOLDX { exec "${PQ[@]}"; }
+echo "select pg_try_advisory_lock(hashtextextended('zella_test_db:' || '$TPLX', 0));" >&"${HOLDX[1]}"
+gotx=""; read -r -t 10 gotx <&"${HOLDX[0]}"; [ "$gotx" = t ] || bad "could not take the claim on $TPLX: $gotx"
+for t in resend_lock_order offer_code_attempts; do
+  out=$(DB=$GONE ZPG_TEMPLATE=$TPLX bash "$REPO/tests/$t/run.sh" 2>&1); rc=$?
+  [ $rc != 0 ] && [[ "$out" == *"REFUSED: another run is using the name $TPLX"* ]] && [ "$(dboid "$TPLX")" = "$XOID" ] && [ -z "$(dboid "$GONE")" ] \
+    && ok "$t: an existing template another run has claimed: refused at once, nothing made, the template keeps its OID" \
+    || bad "$t claimed existing template (rc $rc): $(echo "$out" | head -2); template $(dboid "$TPLX") (was $XOID); $GONE '$(dboid "$GONE")'"
+done
+kill "$HOLDX_PID" 2> /dev/null; wait "$HOLDX_PID" 2> /dev/null
+[ "$(dboid "$TPLX")" = "$XOID" ] && "${PQ[@]}" -c "drop database $TPLX with (force)" > /dev/null
+
 # a bare build_live.sh on a claimed name: the claim held in a session of this test, as run.sh holds it
 coproc HOLD { exec "${PQ[@]}"; }
 echo "select pg_try_advisory_lock(hashtextextended('zella_test_db:' || '$GONE', 0)), pg_try_advisory_lock(hashtextextended('zella_test_db:' || '$TPL', 0));" >&"${HOLD[1]}"
