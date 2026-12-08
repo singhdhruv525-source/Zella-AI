@@ -52,9 +52,10 @@ export function requestOutcome(r) {
 export function canCancelApproved(row, { owner }) {
   return row?.status === "approved" && Boolean(owner);
 }
-// "" when the reason can be sent; the database checks it again (REASON_LENGTH).
+// "" when the reason can be sent; the database checks it again (REASON_LENGTH). Counted as the database counts,
+// length(btrim(reason)): characters, not UTF-16 units, with only spaces trimmed (CodeAnt nitpick on #602).
 export function cancelReasonProblem(reason) {
-  const n = String(reason ?? "").trim().length;
+  const n = [...String(reason ?? "").replace(/^ +| +$/g, "")].length;
   return n >= 10 && n <= 300 ? "" : "Give a reason of 10 to 300 characters.";
 }
 // number_order_cancel_approved's answer for this order: cancelled. Anything else isn't known to have changed (UX-2).

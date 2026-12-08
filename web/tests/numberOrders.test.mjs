@@ -116,6 +116,13 @@ test("an approved order that wasn't claimed is offered Cancel to either Zella Vo
   assert.match(cancelReasonProblem("too short"), /10 to 300 characters/);
   assert.match(cancelReasonProblem("x".repeat(301)), /10 to 300 characters/);
   assert.equal(cancelReasonProblem("  Ordering was switched off  "), "");
+  // CodeAnt nitpick on #602: counted as the database counts (length(btrim(reason))): characters, not UTF-16 units, and
+  // only spaces trimmed, so the page and REASON_LENGTH agree on every reason
+  assert.match(cancelReasonProblem("\u{1F4DE}".repeat(5)), /10 to 300 characters/);   // 5 characters, 10 UTF-16 units
+  assert.equal(cancelReasonProblem("\u{1F4DE}".repeat(200)), "");                    // 200 characters, 400 UTF-16 units
+  assert.match(cancelReasonProblem("\u{1F4DE}".repeat(301)), /10 to 300 characters/);
+  assert.equal(cancelReasonProblem("\tabcdefghi"), "");                                // a tab is a character to btrim
+  assert.match(cancelReasonProblem(" ".repeat(20) + "abc"), /10 to 300 characters/);
   const page = readFileSync(new URL("../src/admin/ProviderOrders.jsx", import.meta.url), "utf8");
   assert.match(page, /canCancelApproved\(r, \{ owner \}\)/);   // owner is isPlatformOwner(me): the owner or the partner (D-80)
   assert.match(page, /cancelReasonProblem\(reason\)/);
