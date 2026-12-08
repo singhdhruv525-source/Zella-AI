@@ -15,9 +15,10 @@ test("the payment stop and limit outcomes say what happened (words confirmed by 
   assert.equal(OUTCOME.forwarded_payment[1], "Forwarded, paused for payment");
   assert.equal(OUTCOME.closed_payment[1], "Ended, paused for payment");
   // the usage gate also sends a call here for an inactive subscription, and the record keeps only the outcome, so the
-  // words name both (CodeAnt nitpick on #679; the owner's wording, 8 Dec 2026)
-  assert.equal(OUTCOME.closed_usage[1], "Ended, plan inactive or no minutes left");
-  assert.equal(OUTCOME.forwarded_usage[1], "Forwarded, plan inactive or no minutes left");
+  // words name both; the allowance can also be unknown, so "minutes unavailable" (CodeAnt round 5 on #679, the
+  // coordinator's wording of 8 Dec 2026)
+  assert.equal(OUTCOME.closed_usage[1], "Ended, plan inactive or minutes unavailable");
+  assert.equal(OUTCOME.forwarded_usage[1], "Forwarded, plan inactive or minutes unavailable");
   assert.equal(OUTCOME.over_call_limit[1], "Ended, too many calls at once");
 });
 
@@ -32,10 +33,13 @@ test("an outcome the app doesn't know still says Unknown, with a neutral tone", 
 test("the 7 day delivery summary names each count in the outcome's words", async () => {
   const { deliverySummaryText } = await import("./connectionState.js");
   const base = { served7d: 12, notReady7d: 1, unknownNumber7d: 0, forwardedUsage7d: 3 };
-  assert.equal(deliverySummaryText(base), "12 served, 1 not ready, 0 unknown number, 3 forwarded (plan inactive or no minutes left)");
+  assert.equal(deliverySummaryText(base), "12 served, 1 not ready, 0 unknown number, 3 forwarded (plan inactive or minutes unavailable)");
   assert.equal(deliverySummaryText({ ...base, closedUsage7d: 2, overCallLimit7d: 1, forwardedPayment7d: 4, closedPayment7d: 0 }),
-    "12 served, 1 not ready, 0 unknown number, 3 forwarded (plan inactive or no minutes left), 2 ended (plan inactive or no minutes left), 1 ended (too many calls at once), 4 forwarded (paused for payment), 0 ended (paused for payment)");
+    "12 served, 1 not ready, 0 unknown number, 3 forwarded (plan inactive or minutes unavailable), 2 ended (plan inactive or minutes unavailable), 1 ended (too many calls at once), 4 forwarded (paused for payment), 0 ended (paused for payment)");
   assert.equal(deliverySummaryText(null), "Not available");
+  // counts are formatted with the app's count formatter (CodeAnt round 5 on #679): 1203 reads "1,203"
+  assert.equal(deliverySummaryText({ served7d: 1203, notReady7d: 0, unknownNumber7d: 0, forwardedUsage7d: 10500, closedPayment7d: 2000 }),
+    "1,203 served, 0 not ready, 0 unknown number, 10,500 forwarded (plan inactive or minutes unavailable), 2,000 ended (paused for payment)");
   const page = readFileSync(new URL("./AgentDeliveries.jsx", import.meta.url), "utf8");
   assert.match(page, /\["Last 7 days", deliverySummaryText\(d\)\]/);
   assert.doesNotMatch(page, /over its limit/);

@@ -121,6 +121,13 @@ switch false
 M1=$(fp)
 "${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(fp)" = "$M1" ] && [ "$(q "select count(*) from public.zella_function_archive where migration = 'zella_payment_stop_calls'")" = 2 ] && ok "applies again; production's two versions archived once" || bad "twice"
 
+
+# CodeAnt round 5 on #679: the outcome check is added NOT VALID inside the file's transaction (under ACCESS EXCLUSIVE)
+# and validated only after its commit, in a step of its own (SHARE UPDATE EXCLUSIVE, which calls' inserts never wait
+# for); once applied the check is validated
+LC=$(grep -n '^commit;$' "$F" | tail -1 | cut -d: -f1); LV=$(grep -n 'validate constraint assistant_deliveries_outcome_check' "$F" | cut -d: -f1)
+[ "$(echo "$LV" | wc -l)" = 1 ] && [ -n "$LC" ] && [ -n "$LV" ] && [ "$LV" -gt "$LC" ] && [ "$(q "select convalidated from pg_constraint where conname = 'assistant_deliveries_outcome_check'")" = t ] \
+  && ok "the check's scan runs after the commit, on its own, and the check ends validated" || bad "validate step: commit line $LC, validate line(s) $LV"
 # AI-12 (CodeAnt on #679): every call inserts into assistant_deliveries, and the file's and the rollback's change of its
 # check take ACCESS EXCLUSIVE on it. With a call's insert held open, each gives up with a lock timeout within 4 seconds
 # (never queued, holding up every later call behind it), changing nothing
@@ -205,8 +212,8 @@ NNC=$(python3 -I -c "import json,sys; print(json.load(open(sys.argv[1]))['alert_
   && ok "the alert and its catalog label say paused for payment" || bad "alert wording: $(q "select title || ' | ' || detail from public.platform_alerts where business_id = '$A' and kind = 'payment_stop_no_number'"); catalog: $NNC"
 # CodeAnt on #679: once a day per business, also after the first alert was resolved the same day
 q "select public.zella_resolve_platform_alerts('payment_stop_no_number', '$A', null, 'seen')" > /dev/null
-call +15125550201 call-nonum-3 > /dev/null
-[ "$(q "select count(*) from public.platform_alerts where business_id = '$A' and kind = 'payment_stop_no_number'")/$(q "select count(*) from public.platform_alerts where business_id = '$A' and kind = 'payment_stop_no_number' and status <> 'resolved'")" = "1/0" ] \
+N3=$(call +15125550201 call-nonum-3)   # its answer is checked too (CodeAnt round 5 on #679): still closed, no number
+[ "$(js outcome "$N3")" = closed ] && [ "$(q "select count(*) from public.platform_alerts where business_id = '$A' and kind = 'payment_stop_no_number'")/$(q "select count(*) from public.platform_alerts where business_id = '$A' and kind = 'payment_stop_no_number' and status <> 'resolved'")" = "1/0" ] \
   && ok "after the alert is resolved, more calls that day raise no second alert (once a day per business)" || bad "resolved then again: $(q "select count(*) from public.platform_alerts where business_id = '$A' and kind = 'payment_stop_no_number'")"
 fallback "$A" "+15125550201"
 [ "$(js outcome "$(call +15125550201 call-loop-1)")" = closed ] && ok "a number that rings back into Zella Voice is never forwarded to" || bad "loop"

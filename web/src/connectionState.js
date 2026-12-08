@@ -1,6 +1,7 @@
 // The words for the one server definition of connected, answering and live (docs/PRODUCT.md §9.1,
 // sql/zella_connection_state.sql). Pages show what the server says and never work it out themselves.
 import { formatDate } from "./ownerFormat.js";
+import { formatCount } from "./lib/format.js";
 
 export const NOT_TRACKED = "Not tracked";
 
@@ -62,9 +63,9 @@ export const OUTCOME = {
   unknown_number: ["warning", "Unknown number"],
   // minutes used up, the allowance unknown, or no active plan (the usage gate sends an inactive subscription here too,
   // and the record keeps only the outcome): "over its limit" would be untrue for the last two (UX writer, 6 Dec 2026;
-  // both named after CodeAnt's nitpick on #679, in the owner's words of 8 Dec 2026)
-  forwarded_usage: ["neutral", "Forwarded, plan inactive or no minutes left"],
-  closed_usage: ["warning", "Ended, plan inactive or no minutes left"],
+  // both named after CodeAnt's nitpick on #679; "minutes unavailable" covers used up and unknown, CodeAnt round 5)
+  forwarded_usage: ["neutral", "Forwarded, plan inactive or minutes unavailable"],
+  closed_usage: ["warning", "Ended, plan inactive or minutes unavailable"],
   over_call_limit: ["warning", "Ended, too many calls at once"],
   // the failed payment stop (R12c, D-76, D-126)
   forwarded_payment: ["neutral", "Forwarded, paused for payment"],
@@ -78,11 +79,12 @@ export const outcomePill = (outcome) => OUTCOME[outcome] ?? ["neutral", "Unknown
 // left out, never shown as 0 (UX-1).
 export function deliverySummaryText(d) {
   if (!d) return "Not available";
-  const parts = [`${d.served7d} served`, `${d.notReady7d} not ready`, `${d.unknownNumber7d} unknown number`,
-    `${d.forwardedUsage7d} forwarded (plan inactive or no minutes left)`];
-  for (const [k, words] of [["closedUsage7d", "ended (plan inactive or no minutes left)"], ["overCallLimit7d", "ended (too many calls at once)"],
+  const n = (v) => formatCount(v);   // 1203 -> "1,203", the app's count formatter (CodeAnt round 5 on #679)
+  const parts = [`${n(d.served7d)} served`, `${n(d.notReady7d)} not ready`, `${n(d.unknownNumber7d)} unknown number`,
+    `${n(d.forwardedUsage7d)} forwarded (plan inactive or minutes unavailable)`];
+  for (const [k, words] of [["closedUsage7d", "ended (plan inactive or minutes unavailable)"], ["overCallLimit7d", "ended (too many calls at once)"],
     ["forwardedPayment7d", "forwarded (paused for payment)"], ["closedPayment7d", "ended (paused for payment)"]]) {
-    if (typeof d[k] === "number") parts.push(`${d[k]} ${words}`);
+    if (typeof d[k] === "number") parts.push(`${n(d[k])} ${words}`);
   }
   return parts.join(", ");
 }

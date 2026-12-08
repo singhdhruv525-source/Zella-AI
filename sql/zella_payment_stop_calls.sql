@@ -82,19 +82,17 @@ end $$;
 -- AI-12: zella_assistant_for_call inserts into assistant_deliveries on every call, and changing its check takes ACCESS
 -- EXCLUSIVE on the table. Queued behind a call's open transaction, an ALTER with no limit would hold up every later call
 -- behind it, so it waits 2 seconds at most: then the file stops with "lock timeout" and its whole transaction rolls
--- back, nothing changed (run it again when calls are quiet). The check is added NOT VALID (no scan) and then validated.
--- The file is one transaction (QA-5), so the validation still scans under the lock the drop took: a short scan of a
--- wider check every existing row already meets (the check this replaces is narrower). Measured on isolated PostgreSQL
--- 16 (8 Dec 2026, CodeAnt nitpick on #679): the validation alone takes about 1 ms on an empty table, 17 to 19 ms at
--- 100,000 rows and 126 to 146 ms at 1,000,000; the drop, add and validate together about 150 ms at 1,000,000, well
--- under the 2 second wait (production has a handful of rows), so it is not split into a separate step. The timeout is
--- set here, after the advisory locks above, so waiting for another schema change is unchanged.
+-- back, nothing changed (run it again when calls are quiet). The check is added NOT VALID (no scan) under that lock;
+-- it is validated after the commit, in its own step at the end of this file (CodeAnt round 5 on #679): VALIDATE takes
+-- only SHARE UPDATE EXCLUSIVE, which calls' inserts don't wait for, so the scan never holds up a call (the voice-rules
+-- answer has a 4 second budget). Until it runs, new rows are still checked; only old rows are unscanned, and they all
+-- meet this wider check. The timeout is set here, after the advisory locks above, so waiting for another schema change
+-- is unchanged.
 set local lock_timeout = '2s';
 alter table public.assistant_deliveries drop constraint if exists assistant_deliveries_outcome_check;
 alter table public.assistant_deliveries add constraint assistant_deliveries_outcome_check
   check (outcome in ('served', 'not_ready', 'unknown_number', 'forwarded_usage', 'closed_usage', 'over_call_limit',
                      'forwarded_payment', 'closed_payment')) not valid;
-alter table public.assistant_deliveries validate constraint assistant_deliveries_outcome_check;
 
 CREATE OR REPLACE FUNCTION public.zella_call_gate(p_business_id uuid)
  RETURNS jsonb
@@ -306,3 +304,11 @@ begin
   end if;
 end $$;
 commit;
+
+-- The outcome check's scan, after the commit and in its own transaction (CodeAnt round 5 on #679): SHARE UPDATE
+-- EXCLUSIVE only, so calls go on writing assistant_deliveries while it runs. Waits 2 seconds at most for another
+-- schema change or vacuum; if it stops, the check stays NOT VALID (new rows are still checked): run this line again.
+-- Safe to run twice.
+set lock_timeout = '2s';
+alter table public.assistant_deliveries validate constraint assistant_deliveries_outcome_check;
+reset lock_timeout;

@@ -777,8 +777,9 @@ most often needed:
   plan), the file accepts that version too and makes card 10's exact change in its own (86d2f66d), so the plan-based
   limit isn't undone; the rollback gives back the version it replaced, and it reads the `payment_stop_live` row FOR
   SHARE, so the switch can't be turned on by a direct update while the rollback runs (CodeAnt on #679). The usage
-  outcomes read "Forwarded, plan inactive or no minutes left" and "Ended, plan inactive or no minutes left": the usage
-  gate also sends an inactive subscription there (the owner's wording, 8 Dec 2026).
+  outcomes read "Forwarded, plan inactive or minutes unavailable" and "Ended, plan inactive or minutes unavailable": the usage
+  gate also sends an inactive subscription there, and the allowance can be unknown (the owner's wording, 8 Dec 2026;
+  "minutes unavailable" since CodeAnt round 5, the coordinator's decision).
 - **Callbacks: at most 2 attempts (owner, 5 Dec 2026, PL2, D-103):** every business, now (`COM-4`). Missed-call and
   new-lead callbacks offer 1 or 2 tries (web, `owner-provision-business`, the database); a 3 from an industry default or
   an older app is saved as 2; `callbacks.max_attempts` defaults to 2 and is kept at 2 or less by a trigger (also when a
