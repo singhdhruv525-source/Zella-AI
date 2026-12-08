@@ -4371,7 +4371,7 @@ Commands to Stripe, each with its stored body and Idempotency-Key, sent by the b
 
 ### `payment_stop_tables`
 
-The list of every table holding a business's rows, each marked guarded (writes refused while the business is stopped for payment) or not, with the reason, for the payment stop write guard (sql/zella_payment_stop_writes.sql, built, not applied); on production it holds one row, zella_sms_stop_line_days, not guarded (server only, no tenant data).
+The list of every table holding a business's rows, each marked guarded (writes refused while the business is stopped for payment) or not, with the reason, for the payment stop write guard (sql/zella_payment_stop_writes.sql, built, not applied); the list itself holds no business's data. On production it lists one table, zella_sms_stop_line_days, marked not guarded: that table does hold each business's rows (business_id, keyed hashes of numbers), but only server functions write it.
 
 | Column | Type | Required | Default |
 |---|---|---|---|

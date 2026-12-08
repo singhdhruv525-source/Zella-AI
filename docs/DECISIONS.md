@@ -281,7 +281,7 @@ Not found (no record anywhere).
 | [D-260](#d-260) | 8 Dec 2026 | Decided | The card details rule tells the caller in the language of the call, not in a fixed English sentence | `sql/zella_no_card_details.sql` changed in place (built, not applied); pull request #288 (`claude/pending-migration-conflicts`; CodeAnt on #288) |
 | [D-261](#d-261) | 8 Dec 2026 | Decided | Merges made before #728 get the same opt-out carry, through a one-time backfill applied only with the owner's approval | [#728](https://github.com/singhdhruv525-source/Zella-AI/pull/728) (open), `sql/zella_merge_opt_out_backfill.sql` (built, not applied) |
 | [D-262](#d-262) | 8 Dec 2026 | Decided (not started; after the open pull requests close) | Screen work: the admin dashboard settings reviewed first, then the whole build team reviews and redesigns the CRM and dashboard screens | screen work in HANDOFF's build list, mock-ups first (D-227) |
-| [D-263](#d-263) | 8 Dec 2026 | Decided (not built; sender identity status to verify; grace mapping to confirm) | The owner's answers on the admin dashboard settings review: two-owner deletion switch, two-person legal publishing, prices only through the owner's price list, two menus stay, grace only on request, sender identity | admin settings rebuild, after the mock-ups are approved (D-262) |
+| [D-263](#d-263) | 8 Dec 2026 | Decided (not built; grace mapping to confirm) | The owner's answers on the admin dashboard settings review: two-owner deletion switch, two-person legal publishing, prices only through the owner's price list, two menus stay, grace only on request, sender identity | admin settings rebuild, after the mock-ups are approved (D-262) |
 
 ## Each decision
 
@@ -1351,7 +1351,11 @@ _(6 Dec 2026; Decided; rules: UX-9, UX-10, BRD-2; [#726](https://github.com/sing
 3. **Plan prices:** they change only through the owner's price list. Price editing is removed from admin Settings for billing admins.
 4. **Industry configuration, and Modules and features:** both stay in the main admin menu.
 5. **Payment grace days:** in the owner's words, "the grace period only be given when business will reach to zella voice". There is no automatic grace once the payment stop is on; grace is given only when the business contacts Zella Voice, as a manual grant. How this maps onto the existing grace-days setting: to confirm in the build plan.
-6. **Sender identity:** in the owner's words, "when any business receive any text or email that should be from zella voice but when customer receive any email or text messages that should be from that businesses email and phone number". Messages to a business come from Zella Voice's sender; messages to a business's customers come from that business's own phone number and email. Current status: to verify (how the product sends today is being checked).
+6. **Sender identity:** in the owner's words, "when any business receive any text or email that should be from zella voice but when customer receive any email or text messages that should be from that businesses email and phone number". Messages to a business come from Zella Voice's sender; messages to a business's customers come from that business's own phone number and email. Current status (the specialist's code check, 8 Dec 2026): messages to businesses already come from Zella Voice; customer texts from the business's own number and customer email from the business's own domain or mailbox are built but not applied; production still uses one shared number for customer texts, and nothing is sent today because texting is off.
+7. **Email to customers before the business connects its own email:** "Don't send until connected". No fallback from a Zella Voice address.
+8. **Texts to customers when the business has no approved number:** skipped, and the owner is told, in one clear notice, not one per text.
+9. **Manual grace:** needs a request from the business and the admin's reason. Both owners are alerted when someone other than an owner gave it.
+10. **Zella Voice's own sender number and email** (used for messages to businesses): changing them needs both owners.
 
 Not decided: whether the admin team page moves into Settings (the owner skipped that question). Still pending: the owner's approval of the admin mock-ups. _(8 Dec 2026; Decided; rules: D-227, D-262, `NN-4`, `NN-8`; not built)_
 

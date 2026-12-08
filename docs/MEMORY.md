@@ -294,8 +294,12 @@ inactive, except `zella_usage_thresholds` and `zella_billing_reconcile` (checked
   menu; payment grace, in the owner's words "the grace period only be given when business will reach to zella voice", so no automatic grace once the payment stop is on, only a manual
   grant when the business contacts Zella Voice, its mapping onto the grace-days setting to confirm in the build plan;
   sender identity, in the owner's words "when any business receive any text or email that should be from zella voice but when customer receive any email or text messages that should be from that businesses email and phone number", so messages to businesses come from Zella Voice and messages to a
-  business's customers from that business's own number and email, status to verify; not decided: whether the admin
-  team page moves into Settings; pending: the owner's approval of the admin mock-ups).
+  business's customers from that business's own number and email (status, from the code check: messages to businesses already come from Zella Voice; customer texts from the business's own number and customer email from the business's own domain or mailbox are built but not applied; production still uses one shared number for customer texts, and nothing is sent today because texting is off);
+  email to customers before the business connects its own: "Don't send until connected", no fallback from a Zella
+  Voice address; texts to customers with no approved number skipped, with one clear notice to the owner, not one per
+  text; manual grace only on the business's request with the admin's reason, both owners alerted when a non-owner gave
+  it; changing Zella Voice's own sender number or email needs both owners; not decided: whether the admin team page
+  moves into Settings; pending: the owner's approval of the admin mock-ups).
 
 - **The pending migrations don't all apply together (release rehearsal, 5 Dec 2026):** `tests/release_rehearsal/run.sh`
   on origin/main (812766f6) applies 107 of the 125 pending files in deploy order (`docs/admin/deploy-order.txt`), each
