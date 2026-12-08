@@ -90,9 +90,9 @@ const REFUSALS: Record<string, [string, number]> = {
   NOT_NEEDS_CHECK: ["This order isn't waiting for a check.", 409],
   INVALID_OUTCOME: ["Choose what the provider shows: done or not done.", 400],
   NUMBER_RELEASE_OPEN: ["A release of this number is open, so it can't be assigned now.", 409],
-  ORDERS_OFF: [ORDERS_OFF, 409],
+  ORDERS_OFF: [ORDERS_OFF, 409],   // the database refuses to place an order while ordering is off (A4, ARC-8)
   REASON_LENGTH: ["Give a reason of 10 to 300 characters (it goes in the audit log).", 400],
-  ORDER_CLAIMED: ["This order is already being placed or was sent to the provider, so it can't be canceled here.", 409],   // the database refuses to place an order while ordering is off (A4, ARC-8)
+  ORDER_CLAIMED: ["This order is already being placed or was sent to the provider, so it can't be canceled here.", 409],
 };
 
 const mask = (n: unknown) => (typeof n === "string" && n.length > 4 ? `…${n.replace(/\D/g, "").slice(-4)}` : null);
@@ -310,11 +310,13 @@ export function providerHandlers(admin: SupabaseClient, fields: Json, kit: Platf
   // in the database; nothing is sent to a provider.
   const number_order_cancel_approved = async () => {
     const id = kit.requireId(fields.id, "order");
-    const { data, error } = await admin.rpc("zella_number_order_cancel_approved", { p_actor: userId, p_id: id, p_reason: text(fields.reason, 300) });
+    // the reason goes whole (up to a safety cap well above the limit): the database counts it and refuses more than 300
+    // characters (REASON_LENGTH); cutting it here would save a shortened reason in the audit row instead
+    const { data, error } = await admin.rpc("zella_number_order_cancel_approved", { p_actor: userId, p_id: id, p_reason: text(fields.reason, 2000) });
     if (error) {
       const m = String(error.message ?? "");
       if ((error as { code?: string }).code === "PGRST202" || /Could not find the function|does not exist/.test(m)) throw new InputError(CANCEL_APPROVED_NOT_INSTALLED, 503);
-      if (m.includes("OWNER_REQUIRED")) throw new InputError("Only a Zella Voice owner can cancel an approved order.", 403);
+      if (m.includes("OWNER_REQUIRED")) throw new InputError("Only a Zella Voice owner or partner can cancel an approved order.", 403);   // zella_platform_is_approver (D-80)
       const code = Object.keys(REFUSALS).find((c) => m.includes(c));
       if (code) throw new InputError(REFUSALS[code][0], REFUSALS[code][1]);
       throw error;
