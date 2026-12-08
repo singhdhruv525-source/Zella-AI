@@ -65,3 +65,30 @@ exact-text fix), #725 (`zella_callback_customer`; backfill skipped, D-257), the 
 ## Follow-ups
 
 See `FOLLOWUPS.md` in this folder: the log of everything found and deferred during the reviews.
+
+## Backlog (the earlier task list, still open)
+
+Not started or not finished. Each needs its own pull request, run with the team process above.
+
+| Item | Notes |
+|---|---|
+| Close all open pull requests | The table above. |
+| Deploy checklist notes | Keep `docs/admin/DEPLOY_ORDER.md` current with every merge. |
+| #705 leftover: harden the 4-argument function | In progress before 7 Dec; read #705's thread first. |
+| Plan and add-on picking (new PR after #169 and #177) | Owner decisions D-2xx in `docs/DECISIONS.md`. |
+| Rebuild #169's features on the new screens | Its own pull request. |
+| Add-ons step | Review, backend plan, design (UXKIN), then the owner's OK, build, design recheck, pull request. |
+| Docs consistency (PR #214) | Rulebook, architecture, PRD and schema status all agree. |
+| Prepaid resume checkout | D-217, D-218. |
+| Personal Vapi assistant per business | G-45, D-205. |
+| Inbox reply sender | G-47. |
+| Final check before sending (the dispatch boundary) | REQ-AUT-06. |
+| Security fixes from the sign-in sweep | D-204. |
+| Default function access fix | D-203. |
+| Payment stop on the remaining CRM pages | D-208. |
+| Charge when auto pay is turned back on | D-153, G-28. |
+| Business app Locations page | Owner: "Build that then and link". |
+| Owner decisions deferred on 6 Dec | Ask the owner. |
+| Build the approved paused screens | #683, #702; mock-up approved. |
+| Unfinished work stopped on 6 Dec | Check open branches and `FOLLOWUPS.md`. |
+| Standing rule | Every owner decision is recorded by the docs agent (ARCHITECTURE §23.1f, MEMORY, affected sections). |
