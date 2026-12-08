@@ -219,6 +219,7 @@ gb() { q "select (select jsonb_object_agg(k, v) from jsonb_each(public.zella_cal
 switch true
 [ "$(gate "$A" action)" = answer ] && ok "before: with the switch on, a stopped business's calls are still answered (the gap)" || bad "before $(gate "$A" action)"
 GB=$(gb); CKP=$(CK)   # the outcome check as production has it
+BPRE=$(call +15125550202 call-b-0)   # production's answer for the unaffected business
 switch false
 [[ "$("${P[@]}" -c "set default_transaction_isolation = 'repeatable read'" -f "$F" 2>&1)" == *ISOLATION_REQUIRED* ]] && [ "$(fp)" = "$PROD" ] && ok "refuses repeatable read, changing nothing" || bad "isolation"
 "${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(fp)" != "$PROD" ] && ok "applies" || { bad "apply: $("${P[@]}" -f "$F" 2>&1 | grep -m1 ERROR)"; finish; exit 1; }
@@ -256,8 +257,14 @@ R=$(call +15125550201 call-on-1)
 enforce true
 [ "$(js outcome "$(call +15125550201 call-on-2)")" = forward ] && ok "the same with usage enforcement on" || bad "enforce on"
 enforce false
-[ "$(gb)" = "$GB" ] && [ "$(gate "$B" payment_stopped)/$(gate "$B" action)" = "false/answer" ] && R=$(call +15125550202 call-b-1) && [[ "$(js outcome "$R")" != forward ]] \
-  && ok "another business: answered, its gate answer unchanged" || bad "B $(gb) vs $GB"
+# CodeAnt nitpick on #679: the unaffected business's call gets exactly the answer production gave it before the file
+# (the gate's answer; this fixture's assistant has no published version, so not_ready with the same problems), recorded
+# the same way; not only "not forwarded", so a call closed by mistake fails here too
+R=$(call +15125550202 call-b-1)
+[ "$(gb)" = "$GB" ] && [ "$(gate "$B" payment_stopped)/$(gate "$B" payment_enforced)/$(gate "$B" action)" = "false/false/answer" ] \
+  && [ "$(js ok "$BPRE")/$(js outcome "$BPRE")" = "False/not_ready" ] && [ "$R" = "$BPRE" ] \
+  && [ "$(q "select outcome from public.assistant_deliveries where provider_call_id = 'call-b-1'")" = not_ready ] \
+  && ok "another business: its call gets exactly production's answer (not_ready, recorded as such), its gate answer unchanged" || bad "B $(gb) vs $GB; before $BPRE; now $R"
 
 # no number to forward to (D-126): the polite end, one urgent alert a day
 fallback "$A" ""
@@ -282,6 +289,13 @@ R=$(call +15125550201 call-nonum-1)
 [ "$(q "select outcome from public.assistant_deliveries where provider_call_id = 'call-nonum-1'")" = closed_payment ] && ok "recorded as closed_payment" || bad "closed delivery"
 call +15125550201 call-nonum-2 > /dev/null
 [ "$(q "select count(*) || '/' || min(severity) from public.platform_alerts where business_id = '$A' and kind = 'payment_stop_no_number'")" = "1/urgent" ] && ok "Zella Voice gets one urgent alert, not one per call" || bad "alert $(q "select count(*) from public.platform_alerts where kind = 'payment_stop_no_number'")"
+# CodeAnt nitpicks on #679: the alert says "paused for payment", the established wording (web/src/connectionState.js,
+# docs/ZELLA_STATUS_LANGUAGE_GUIDE.md), in the alert and in the admin catalog's label for its kind, which match
+NNT="Calls ended: paused for payment, no number to forward to"
+NNC=$(python3 -I -c "import json,sys; print(json.load(open(sys.argv[1]))['alert_kinds']['payment_stop_no_number'])" "$REPO/web/supabase/functions/_shared/catalog.json")
+[ "$(q "select title from public.platform_alerts where business_id = '$A' and kind = 'payment_stop_no_number'")" = "$NNT" ] && [ "$NNC" = "$NNT" ] \
+  && [ "$(q "select count(*) from public.platform_alerts where business_id = '$A' and kind = 'payment_stop_no_number' and detail like '%is paused for a failed payment%' and detail not like '%stopped%'")" = 1 ] \
+  && ok "the alert and its catalog label say paused for payment" || bad "alert wording: $(q "select title || ' | ' || detail from public.platform_alerts where business_id = '$A' and kind = 'payment_stop_no_number'"); catalog: $NNC"
 # CodeAnt on #679: once a day per business, also after the first alert was resolved the same day
 q "select public.zella_resolve_platform_alerts('payment_stop_no_number', '$A', null, 'seen')" > /dev/null
 call +15125550201 call-nonum-3 > /dev/null
