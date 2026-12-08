@@ -182,6 +182,16 @@ unmoved=""; for f in $moved; do
   grep -qE '(^|[;&|{[:space:]])zella_install_cleanup_trap([[:space:];]|$)' <<< "$body" && ! grep -qE 'dropmade[[:space:]]*\(\)|(^|[;&|{[:space:]])trap[[:space:]]' <<< "$body" || unmoved="$unmoved $f"
 done
 [ -z "$unmoved" ] && ok "the suites the removed dropmade tests covered, and their db_test siblings, use zella_install_cleanup_trap (checked by the scan above)" || bad "still with their own dropmade() or trap:$unmoved"
+# #288's own wrapper around a suite (CodeAnt-prep review): tests/plan_catalog_lock/names_test.sh dropped every
+# database whose name matched its prefix, by name, and a failed drop didn't fail the run. It is under the helper now, so
+# the scan above checks it too: zella_install_cleanup_trap first, no trap of its own, nothing dropped by name
+wrappers="tests/plan_catalog_lock/names_test.sh"
+unwrapped=""; for f in $wrappers; do
+  body=$(own_scan_strip "$REAL_REPO/$f")
+  grep -qE '(^|[;&|{[:space:]])zella_install_cleanup_trap([[:space:];]|$)' <<< "$body" && ! grep -qwE 'trap' <<< "$body" \
+    && ! grep -qiE 'drop[[:space:]]+database' <<< "$body" || unwrapped="$unwrapped $f"
+done
+[ -z "$unwrapped" ] && ok "#288's names test uses zella_install_cleanup_trap: its leftovers are dropped by recorded OID, and a failed lookup or drop fails it" || bad "a wrapper that drops by name or sets its own trap:$unwrapped"
 legacy="tests/callback_call_tenant_fk/after_callback_customer_db_test.sh tests/callback_call_tenant_fk/run_db_test.sh tests/callback_customer/run_db_test.sh
   tests/payment_stop_writes/run.sh tests/security/run.sh tests/tool_policy_shared/after_caller_match_db_test.sh"
 extra=""; while read -r f; do [[ " $(echo $legacy) " == *" $f "* ]] || extra="$extra $f"; done < <(cd "$REAL_REPO" && grep -rlE '^[[:space:]]*dropmade[[:space:]]*\(\)' tests sql --include='*.sh' | sort)
