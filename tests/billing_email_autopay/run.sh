@@ -128,8 +128,20 @@ q "update public.subscriptions set external_subscription_id = 'sub_new_$BR', sta
 invoice "$BR" in_r1
 [ "$(q "select metadata ->> 'collection_method' from public.subscriptions where business_id = '$BR'")|$(fact C1 autoPayOn "$BR")" = "send_invoice|true" ] \
   && ok "a reused row: the old subscription's send_invoice is not the new one's mode; until Stripe reports it, autoPayOn is true" || bad "reused row: $(fact C1 autoPayOn "$BR")"
+# then Stripe reports the new subscription's own mode, charge_automatically, unlike the old one's send_invoice: its
+# update writes the new mode and is applied, and the emails follow the new subscription (CodeAnt nitpick on #687: with
+# the same mode on both, reading the old one would have passed)
+q "update public.subscriptions set metadata = metadata || '{\"collection_method\":\"charge_automatically\"}' where business_id = '$BR'" > /dev/null
 reported "sub_new_$BR"; invoice "$BR" in_r2
-[ "$(fact C1 autoPayOn "$BR")" = false ] && ok "once the new subscription's update is applied, its send_invoice counts (autoPayOn false)" || bad "reported new: $(fact C1 autoPayOn "$BR")"
+[ "$(fact C1 autoPayOn "$BR")" = true ] && ok "once the new subscription's update is applied, its own mode counts (charge_automatically, autoPayOn true; the old one was send_invoice)" || bad "reported new: $(fact C1 autoPayOn "$BR")"
+# and a third subscription on the same row, reported as send_invoice after the second's charge_automatically: until its
+# update is applied it is on (not the second's mode by chance: the same as before), then off
+q "update public.subscriptions set external_subscription_id = 'sub_third_$BR', updated_at = now() where business_id = '$BR'" > /dev/null
+q "update public.subscriptions set metadata = metadata || '{\"collection_method\":\"send_invoice\"}' where business_id = '$BR'" > /dev/null
+invoice "$BR" in_r3
+[ "$(fact C1 autoPayOn "$BR")" = true ] && ok "a third subscription whose send_invoice is recorded but whose update isn't applied yet: still on (not reported)" || bad "third, unreported: $(fact C1 autoPayOn "$BR")"
+reported "sub_third_$BR"; invoice "$BR" in_r4
+[ "$(fact C1 autoPayOn "$BR")" = false ] && ok "once the third subscription's update is applied, its send_invoice counts (autoPayOn false)" || bad "third, reported: $(fact C1 autoPayOn "$BR")"
 
 # ---- B1: renewal soon (the sweep, 3 days before)
 q "select public.zella_billing_email_sweep()" > /dev/null
