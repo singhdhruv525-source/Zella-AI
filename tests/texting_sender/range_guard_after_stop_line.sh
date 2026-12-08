@@ -53,11 +53,12 @@ claim() { zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$1" || exit 1
   [ -z "$(dboid "$1")" ] && "${P[@]}" -d postgres -c "create database \"$1\" ${2:+template \"$2\"}" > /dev/null 2>&1 \
     || { echo "REFUSED: $1 already exists (or could not be made); this suite uses only databases it creates: set ZTEST_DB to a new name" >&2; exit 1; }
   mark "$1"; }
-dropmade() { local o rec=${MADE[$1]:-}; unset "MADE[$1]"; [[ "$rec" =~ ^[0-9]+$ ]] || return 0
+dropmade() { local o rec=${MADE[$1]:-}; [[ "$rec" =~ ^[0-9]+$ ]] || { unset "MADE[$1]"; return 0; }
   o=$(dboid "$1") || { echo "FAIL cleanup: $1 could not be checked; drop it by this exact name if it is this run's"; return 1; }
-  [ "$o" = "$rec" ] || return 0   # gone, or another database of that name since: never dropped
+  [ "$o" = "$rec" ] || { unset "MADE[$1]"; return 0; }   # gone, or another database of that name since: never dropped
   "${P[@]}" -d postgres -c "drop database if exists \"$1\" with (force)" > /dev/null 2>&1 && [ -z "$(dboid "$1")" ] \
-    || { echo "FAIL cleanup: $1 could not be dropped; drop it by this exact name"; return 1; }; }
+    || { echo "FAIL cleanup: $1 could not be dropped; drop it by this exact name"; return 1; }
+  unset "MADE[$1]"; }   # the record goes only once the database is gone, so a failed drop is tried again
 trap 'rc=$?; for d in "${!MADE[@]}"; do dropmade "$d" || rc=1; done; exit $rc' EXIT
 # every name this run will make, checked before anything is built: a name too long or one that already exists stops
 # the suite here, never halfway
@@ -76,7 +77,7 @@ LOQ="select left(md5(pg_get_functiondef('public.zella_log_outbound_sms(uuid,uuid
 secret() { q "insert into vault.secrets (name, secret) values ('zella_contact_hash_key', 'test-secret-contact-key')" > /dev/null; }
 chain() { for f in "$@"; do e=$(err "$(s "$f")"); [ -z "$e" ] || { echo "$f:$e"; return; }; done; }
 # a fresh build of $DB: the copy this run made before (if any) is dropped first, by its OID; the name is then taken anew
-fresh() { dropmade "$DB" || finish; claim "$DB"; "$REPO/tests/lib/build_live.sh" "$DB" --until zella_message_caller_match > /dev/null; local rc=$?
+fresh() { dropmade "$DB" || { bad "cleanup of $DB before its rebuild"; finish; }; claim "$DB"; "$REPO/tests/lib/build_live.sh" "$DB" --until zella_message_caller_match > /dev/null; local rc=$?
   mark "$DB"; [ $rc = 0 ] || { bad "build"; finish; }; secret; }
 MSO="zella_admin_access_safety zella_live_switches zella_customer_timezone zella_reminder_times zella_usage_month zella_contact_window zella_texting_registration zella_texting_sender"
 

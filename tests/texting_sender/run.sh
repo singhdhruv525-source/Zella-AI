@@ -38,11 +38,12 @@ P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1 -d "$
 PD=(psql -X -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1 -d postgres)
 dboid() { "${PD[@]}" -c "select oid from pg_database where datname = '$DB'"; }
 MADE=""
-dropmade() { local o rec=$MADE; MADE=""; [[ "$rec" =~ ^[0-9]+$ ]] || return 0
+dropmade() { local o rec=$MADE; [[ "$rec" =~ ^[0-9]+$ ]] || { MADE=""; return 0; }
   o=$(dboid) || { echo "FAIL cleanup: $DB could not be checked; drop it by this exact name if it is this run's"; return 1; }
-  [ "$o" = "$rec" ] || return 0   # gone, or another database of that name since: never dropped
+  [ "$o" = "$rec" ] || { MADE=""; return 0; }   # gone, or another database of that name since: never dropped
   "${PD[@]}" -c "drop database if exists \"$DB\" with (force)" > /dev/null 2>&1 && [ -z "$(dboid)" ] \
-    || { echo "FAIL cleanup: $DB could not be dropped; drop it by this exact name"; return 1; }; }
+    || { echo "FAIL cleanup: $DB could not be dropped; drop it by this exact name"; return 1; }
+  MADE=""; }   # the record goes only once the database is gone, so a failed drop is tried again
 trap 'rc=$?; dropmade || rc=1; exit $rc' EXIT
 [ -z "$(dboid)" ] || { echo "REFUSED: $DB already exists; this suite uses only a database it creates: set DB to a new name" >&2; exit 1; }
 # production, then the messaging safety order under the sender file: live switches, then contact window (each with what it needs),

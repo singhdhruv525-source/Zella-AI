@@ -12,11 +12,12 @@ P=(psql -X -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1)
 pass=0; fail=0; ok() { echo "PASS $*"; pass=$((pass + 1)); }; bad() { echo "FAIL $*"; fail=$((fail + 1)); }
 declare -A MADE=()
 dboid() { "${P[@]}" -d postgres -c "select oid from pg_database where datname = '$1'"; }
-dropmade() { local o rec=${MADE[$1]:-}; unset "MADE[$1]"; [[ "$rec" =~ ^[0-9]+$ ]] || return 0
+dropmade() { local o rec=${MADE[$1]:-}; [[ "$rec" =~ ^[0-9]+$ ]] || { unset "MADE[$1]"; return 0; }
   o=$(dboid "$1") || { echo "FAIL cleanup: $1 could not be checked; drop it by this exact name"; return 1; }
-  [ "$o" = "$rec" ] || return 0
+  [ "$o" = "$rec" ] || { unset "MADE[$1]"; return 0; }
   "${P[@]}" -d postgres -c "drop database if exists \"$1\" with (force)" > /dev/null 2>&1 && [ -z "$(dboid "$1")" ] \
-    || { echo "FAIL cleanup: $1 could not be dropped; drop it by this exact name"; return 1; }; }
+    || { echo "FAIL cleanup: $1 could not be dropped; drop it by this exact name"; return 1; }
+  unset "MADE[$1]"; }   # the record goes only once the database is gone, so a failed drop is tried again
 trap 'rc=$?; for d in "${!MADE[@]}"; do dropmade "$d" || rc=1; done; exit $rc' EXIT
 # never the shared template: if the suite did build (the failure this checks for), it builds into this run's own one,
 # recorded (by OID) and dropped at the end like the markers
