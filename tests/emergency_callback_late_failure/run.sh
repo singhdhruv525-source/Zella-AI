@@ -3,10 +3,10 @@
 # (tests/lib/build_live.sh) with what production has since 7 Dec 2026 (#678, then #725 sql/zella_callback_customer.sql),
 # #235's sql/zella_tool_policy_shared.sql and #278's sql/zella_one_callback_per_transfer.sql, the versions this file
 # builds on. Never production (QA-1). Made up data (SEC-4); nothing is sent and no call is made (NN-3). Checks:
-#   - on contact window's writer (#725, #235 and #278 on it: c4cf9211) the file gives 0c55bd05/7e0bb1dc, twice; its
+#   - on contact window's writer (#725, #235 and #278 on it: c4cf9211) the file gives 0c55bd05/fa305457, twice; its
 #     cases and #278's pass; the rollback, twice, gives the state before back exactly;
 #   - on production's (f208fe14): the behavior test fails without the file; the file refuses any isolation level but
-#     read committed; applies (0c55bd05/84dc6797), twice; its cases, #278's, #235's and #725's (on a copy) pass;
+#     read committed; applies (0c55bd05/35dbcd8d), twice; its cases, #278's, #235's and #725's (on a copy) pass;
 #   - #278's rollback refuses while this file sits on top;
 #   - the archived originals: a re-run with one missing, altered, or holding the other accepted original stops
 #     (VERSION_MISMATCH); the rollback with one missing stops with ROLLBACK_ARCHIVE_MISSING, with one altered (even
@@ -14,7 +14,7 @@
 #   - the rollback, twice, restores the state before exactly; the file and its rollback refuse a changed function;
 #     the file applies again; running zella_voice_assistant.sql again changes nothing (its marker stays).
 #   - production's order (#678, #725, the live switches chain, contact window 3a3e563f, #235 8786da22, #278 c4cf9211):
-#     the file gives 0c55bd05/7e0bb1dc, its cases and #278's pass, and the rollback gives c4cf9211 back exactly. NOT RUN
+#     the file gives 0c55bd05/fa305457, its cases and #278's pass, and the rollback gives c4cf9211 back exactly. NOT RUN
 #     (never passed) until #731 merges, since main's contact window file refuses production's zella_create_callback;
 #     ZCONTACT_WINDOW_FILE runs it with #731's file.
 # Test databases (handoff rule 8): run-unique names by default (ZTEST_DB, plus _w and _c; the template ZPG_TEMPLATE).
@@ -57,6 +57,18 @@ done
 # holds it, this run refuses; only after the claim is "made by this run" decided, by whether it exists now
 zlock "$ZPG_TEMPLATE" || { echo "REFUSED: another run is using the name $ZPG_TEMPLATE (set ZPG_TEMPLATE to a new name)" >&2; exit 1; }
 TPL_NEW=0; absent "$ZPG_TEMPLATE" && TPL_NEW=1
+# a passed-in template that exists is used, never rebuilt (CodeAnt nitpick on #292): build_live drops and rebuilds a
+# template whose fingerprint (its comment, the md5 of the baseline, sql/MANIFEST and every file it lists, as build_live
+# computes it) is not the current inputs', so a stale one is refused here, before any build, and left as it is
+# (tests/emergency_callback_late_failure/stale_template_test.sh)
+if [ "$TPL_NEW" = 0 ]; then
+  ZIN=("$REPO"/sql/baseline/*.sql "$REPO/sql/MANIFEST")
+  while read -r f; do ZIN+=("$REPO/sql/$f.sql"); done < <(sed -e 's/#.*//' -e 's/[[:space:]]//g' "$REPO/sql/MANIFEST" | grep -v '^$')
+  want=$(cat "${ZIN[@]}" | md5sum | cut -c1-12) || { echo "REFUSED: could not compute the build inputs' fingerprint" >&2; exit 1; }
+  have=$("${P[@]}" -d postgres -c "select shobj_description(oid, 'pg_database') from pg_database where datname = '$ZPG_TEMPLATE'") \
+    || { echo "REFUSED: could not read the template's fingerprint; nothing was dropped or made" >&2; exit 1; }
+  [ "$have" = "$want" ] || { echo "REFUSED: the template $ZPG_TEMPLATE is stale (fingerprint '$have', the inputs are $want); build_live would rebuild it, so it is left as it is (set ZPG_TEMPLATE to a new name)" >&2; exit 1; }
+fi
 # the names this run holds, the template always: tests/lib/build_live.sh (#740) refuses a name another run has claimed,
 # never these
 export ZELLA_NAME_CLAIMED="$DB ${DB}_w ${DB}_c $ZPG_TEMPLATE"
@@ -108,9 +120,9 @@ MAIN=$DB; fresh "${MAIN}_w"
 r=$(chain $CW $UNDER)
 [ -z "$r" ] && [ "$(md)" = d806852d/c4cf9211 ] && ok "contact window, #678, #725, #235, #278: d806852d/c4cf9211" || { bad "contact window chain: [$r] $(md)"; finish; }
 CC_W=$(b64 "$S"); W=$(fp)
-[ -z "$(err "$F")" ] && [ -z "$(err "$F")" ] && [ "$(md)" = 0c55bd05/7e0bb1dc ] && ok "on it the file gives 0c55bd05/7e0bb1dc, twice" || bad "on contact window: $(err "$F") $(md)"
-[ "$(beh "$HERE/test.sql")" = "15 passed, 0 failed, exit 0" ] && [ "$(beh "$REPO/tests/one_callback_per_transfer/test.sql")" = "20 passed, 0 failed, exit 0" ] \
-  && ok "its cases (15) and #278's (20) pass on contact window's writer" || bad "behavior on contact window: $(beh "$HERE/test.sql") / $(beh "$REPO/tests/one_callback_per_transfer/test.sql")"
+[ -z "$(err "$F")" ] && [ -z "$(err "$F")" ] && [ "$(md)" = 0c55bd05/fa305457 ] && ok "on it the file gives 0c55bd05/fa305457, twice" || bad "on contact window: $(err "$F") $(md)"
+[ "$(beh "$HERE/test.sql")" = "19 passed, 0 failed, exit 0" ] && [ "$(beh "$REPO/tests/one_callback_per_transfer/test.sql")" = "20 passed, 0 failed, exit 0" ] \
+  && ok "its cases (19) and #278's (20) pass on contact window's writer" || bad "behavior on contact window: $(beh "$HERE/test.sql") / $(beh "$REPO/tests/one_callback_per_transfer/test.sql")"
 [ -z "$(err "$RB")" ] && [ -z "$(err "$RB")" ] && [ "$(md)" = d806852d/c4cf9211 ] && [ "$(fp)" = "$W" ] \
   && ok "and the rollback, twice, gives d806852d/c4cf9211 back exactly" || bad "rollback on contact window: $(err "$RB") $(md)"
 dropmade "${MAIN}_w" || bad "cleanup of ${MAIN}_w"
@@ -122,10 +134,10 @@ B=$(fp)
 [[ "$("${P[@]}" -d "$DB" -c "set default_transaction_isolation = 'repeatable read'" -f "$F" 2>&1)" == *ISOLATION_REQUIRED* ]] \
   && [[ "$("${P[@]}" -d "$DB" -c "set default_transaction_isolation = 'repeatable read'" -f "$RB" 2>&1)" == *ISOLATION_REQUIRED* ]] && [ "$(fp)" = "$B" ] \
   && ok "the file and its rollback run only at read committed (ISOLATION_REQUIRED), nothing changed" || bad "isolation"
-[ -z "$(err "$F")" ] && [ "$(md)" = 0c55bd05/84dc6797 ] && ok "applies: 0c55bd05/84dc6797" || bad "apply: $(err "$F") $(md)"
+[ -z "$(err "$F")" ] && [ "$(md)" = 0c55bd05/35dbcd8d ] && ok "applies: 0c55bd05/35dbcd8d" || bad "apply: $(err "$F") $(md)"
 A=$(fp)
 [ -z "$(err "$F")" ] && [ "$(fp)" = "$A" ] && ok "applies twice, same state" || bad "second apply: $(err "$F")"
-[ "$(beh "$HERE/test.sql")" = "15 passed, 0 failed, exit 0" ] && ok "every case passes (15)" || bad "behavior: $(beh "$HERE/test.sql")"
+[ "$(beh "$HERE/test.sql")" = "19 passed, 0 failed, exit 0" ] && ok "every case passes (19)" || bad "behavior: $(beh "$HERE/test.sql")"
 [ "$(beh "$REPO/tests/one_callback_per_transfer/test.sql")" = "20 passed, 0 failed, exit 0" ] && ok "#278's cases still pass (20)" || bad "#278 behavior: $(beh "$REPO/tests/one_callback_per_transfer/test.sql")"
 out=$("${P[@]}" -d "$DB" -f "$REPO/tests/tool_policy_shared/test.sql" 2>&1) && echo "$out" | grep -q '^PASS one tool policy' \
   && ok "#235's tool policy test passes with this file on top" || bad "tool policy test: $(echo "$out" | grep -m1 ERROR)"
@@ -183,11 +195,11 @@ q "do \$\$ begin execute replace(pg_get_functiondef('$T'::regprocedure), 'begin 
 # missing: this file keeps the marker, so running it again changes nothing and never brings back the failed-transfer
 # cancellation (CodeAnt threads on #292)
 [ "$(q "select pg_get_functiondef('$T'::regprocedure) like '%zella_transfer_connected_closes_callback%'")" = t ] \
-  && "${P[@]}" -d "$DB" -f "$REPO/sql/zella_voice_assistant.sql" > /dev/null 2>&1 && [ "$(md)" = 0c55bd05/84dc6797 ] \
+  && "${P[@]}" -d "$DB" -f "$REPO/sql/zella_voice_assistant.sql" > /dev/null 2>&1 && [ "$(md)" = 0c55bd05/35dbcd8d ] \
   && ok "the voice assistant marker stays; running zella_voice_assistant.sql again changes nothing" || bad "voice assistant re-run: $(md)"
 
 # production's order (docs/admin/deploy-order.txt; review of #292): production now (#678, #725), the live switches
-# chain, contact window (3a3e563f), #235 (8786da22), #278 (c4cf9211), this file (0c55bd05/7e0bb1dc). Main's
+# chain, contact window (3a3e563f), #235 (8786da22), #278 (c4cf9211), this file (0c55bd05/fa305457). Main's
 # sql/zella_contact_window.sql does not accept production's zella_create_callback until #731 merges; until then this path
 # is reported NOT RUN, never passed. ZCONTACT_WINDOW_FILE runs it with another contact window file (#731's) before that.
 CWF=${ZCONTACT_WINDOW_FILE:-$REPO/sql/zella_contact_window.sql}
@@ -201,7 +213,7 @@ elif [ -n "$e" ] || [ "$(md)" != d806852d/3a3e563f ]; then bad "production order
 else
   r=$(chain zella_tool_policy_shared); m1=$(md); r2=$(chain zella_one_callback_per_transfer); m2=$(md); W=$(fp)
   [ -z "$r$r2" ] && [ "$m1/$m2" = d806852d/8786da22/d806852d/c4cf9211 ] && ok "production order: contact window 3a3e563f, #235 8786da22, #278 c4cf9211"     || { bad "production order: [$r] [$r2] $m1 $m2"; finish; }
-  [ -z "$(err "$F")" ] && [ "$(md)" = 0c55bd05/7e0bb1dc ] && [ "$(beh "$HERE/test.sql")" = "15 passed, 0 failed, exit 0" ]     && [ "$(beh "$REPO/tests/one_callback_per_transfer/test.sql")" = "20 passed, 0 failed, exit 0" ]     && ok "production order: this file gives 0c55bd05/7e0bb1dc; its cases (15) and #278's (20) pass" || bad "production order apply: $(err "$F") $(md) $(beh "$HERE/test.sql")"
+  [ -z "$(err "$F")" ] && [ "$(md)" = 0c55bd05/fa305457 ] && [ "$(beh "$HERE/test.sql")" = "19 passed, 0 failed, exit 0" ]     && [ "$(beh "$REPO/tests/one_callback_per_transfer/test.sql")" = "20 passed, 0 failed, exit 0" ]     && ok "production order: this file gives 0c55bd05/fa305457; its cases (19) and #278's (20) pass" || bad "production order apply: $(err "$F") $(md) $(beh "$HERE/test.sql")"
   [ -z "$(err "$RB")" ] && [ "$(md)" = d806852d/c4cf9211 ] && [ "$(fp)" = "$W" ] && ok "production order: the rollback gives d806852d/c4cf9211 back exactly" || bad "production order rollback: $(err "$RB") $(md)"
 fi
 finish

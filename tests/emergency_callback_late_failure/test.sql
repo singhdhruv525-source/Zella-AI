@@ -36,7 +36,7 @@ begin
 end $$;
 
 do $$
-declare r jsonb; v_call uuid; before_b text;
+declare r jsonb; v_call uuid; before_b text; before_bb text;
 begin
   -- 1. the owner's case: an emergency (urgent "EMERGENCY - " needs_human callback of the call, by the system), the
   --    assistant starts the transfer, and the provider reports it failed later
@@ -85,10 +85,12 @@ begin
   update public.calls set needs_human = true where id = v_call;
   update public.calls set transfer_status = 'failed' where id = v_call;
   perform pg_temp.zt_check('not an emergency, failed reported late: one urgent callback with both reasons, none cancelled',
-    (select count(*) = 1 and bool_and(b.status not in ('cancelled', 'completed') and b.priority = 'urgent'
+    -- the one callback of the call, open by exactly zt_open's rule (needs_review counts as closed; CodeAnt on #292)
+    (select count(*) = 1 from public.callbacks b where b.call_id = v_call)
+    and (select count(*) = 1 and bool_and(b.priority = 'urgent'
             and position('Caller is upset' in coalesce(b.summary, '') || ' ' || coalesce(b.note, '')) > 0
             and position('transfer did not connect' in coalesce(b.summary, '') || ' ' || coalesce(b.note, '')) > 0)
-       from public.callbacks b where b.call_id = v_call), pg_temp.zt_seen('zt-em-5'));
+       from zt_open b where b.call_id = v_call), pg_temp.zt_seen('zt-em-5'));
 
   -- 6. a person took the call: the system needs_human callback is still closed, as before
   insert into public.calls (business_id, direction, status, external_call_id, from_number, escalation_reason, transfer_status)
@@ -130,6 +132,35 @@ begin
     and not exists (select 1 from public.callbacks b join public.calls c on c.id = b.call_id where c.external_call_id = 'zt-em-9' and b.status = 'cancelled'),
     pg_temp.zt_seen('zt-em-9'));
 
+  -- 10. the other order of case 9 (CodeAnt on #292, D-108): the provider reports the failed transfer first, on the caller
+  --     ID, then the emergency is reported giving another number to call back. The emergency keeps its own callback to
+  --     the number given (#725 case 8's rule), urgent, with its words, and the transfer's words in its note; the caller
+  --     ID's transfer callback stays open (as the caller ID's stays in case 9); nothing cancelled
+  insert into public.calls (business_id, direction, status, external_call_id, from_number, transfer_status)
+  values ('f4000000-0000-0000-0000-0000000000ea', 'inbound', 'answered', 'zt-em-10', '+15555550190', 'attempted');
+  update public.calls set transfer_status = 'failed' where external_call_id = 'zt-em-10';
+  r := public.zella_ai_voice('zt-em-10', 'f4000000-0000-0000-0000-0000000000ea', 'emergency', '{"phone": "+15555550191", "caller_number": "+15555550190", "summary": "Fire alarm going off"}');
+  perform pg_temp.zt_check('failed transfer on the caller ID first, then an emergency giving another number: the emergency has its own urgent callback to that number, its words kept and the transfer''s in its note',
+    (select count(*) = 1 from zt_open b where b.external_call_id = 'zt-em-10' and public.zella_digits(b.contact_number) = public.zella_digits('+15555550191') and b.priority = 'urgent'
+       and b.summary like 'EMERGENCY - Fire alarm going off%' and position('transfer did not connect' in coalesce(b.note, '')) > 0),
+    pg_temp.zt_seen('zt-em-10'));
+  perform pg_temp.zt_check('that order: the caller ID''s transfer callback stays open, and nothing is cancelled',
+    (select count(*) >= 1 from zt_open b where b.external_call_id = 'zt-em-10' and public.zella_digits(b.contact_number) = public.zella_digits('+15555550190'))
+    and not exists (select 1 from public.callbacks b join public.calls c on c.id = b.call_id where c.external_call_id = 'zt-em-10' and b.status = 'cancelled'),
+    pg_temp.zt_seen('zt-em-10'));
+  -- the same through the shared writer alone (transfer_failed, then the emergency to another number)
+  insert into public.calls (business_id, direction, status, external_call_id, from_number)
+  values ('f4000000-0000-0000-0000-0000000000ea', 'inbound', 'answered', 'zt-em-10w', '+15555550192') returning id into v_call;
+  perform public.zella_create_callback('f4000000-0000-0000-0000-0000000000ea', '+15555550192', 'transfer_failed', 'urgent', 'The transfer did not connect.', null, null, v_call, null, 'system', null);
+  perform public.zella_create_callback('f4000000-0000-0000-0000-0000000000ea', '+15555550193', 'needs_human', 'urgent', 'EMERGENCY - Roof caved in', null, null, v_call, null, 'system', null);
+  perform pg_temp.zt_check('writer: transfer_failed on the caller ID, then the emergency to another number: one callback each, the emergency''s to its own number with the transfer''s words',
+    (select count(*) = 1 from zt_open b where b.call_id = v_call and public.zella_digits(b.contact_number) = public.zella_digits('+15555550193') and b.priority = 'urgent'
+       and b.summary like 'EMERGENCY - Roof caved in%' and position('transfer did not connect' in coalesce(b.note, '')) > 0)
+    and (select count(*) = 1 from zt_open b where b.call_id = v_call and public.zella_digits(b.contact_number) = public.zella_digits('+15555550192')
+       and b.reason = 'transfer_failed' and coalesce(b.summary, '') not like 'EMERGENCY - %')
+    and (select count(*) = 2 from public.callbacks b where b.call_id = v_call),
+    pg_temp.zt_seen('zt-em-10w'));
+
   -- 8. another business: B's emergency with a late failure gets its own one callback; nothing of A's changes (TEN-7)
   select string_agg(id || reason || priority || coalesce(summary, '') || coalesce(note, '') || status, ',' order by id) into before_b
     from public.callbacks where business_id = 'f4000000-0000-0000-0000-0000000000ea';
@@ -139,8 +170,11 @@ begin
   perform pg_temp.zt_check('another business: A''s callbacks unchanged',
     before_b = (select string_agg(id || reason || priority || coalesce(summary, '') || coalesce(note, '') || status, ',' order by id)
                   from public.callbacks where business_id = 'f4000000-0000-0000-0000-0000000000ea'), 'A changed');
-  -- B's writer naming A's emergency call changes nothing of A's
+  -- B's writer naming A's emergency call changes nothing of A's, and puts no callback under B either (TEN-7; CodeAnt
+  -- on #292: checking A alone would pass a write accepted under B)
   select id into v_call from public.calls where external_call_id = 'zt-em-1';
+  select coalesce(string_agg(id || reason || priority || coalesce(summary, '') || coalesce(note, '') || status, ',' order by id), 'none') into before_bb
+    from public.callbacks where business_id = 'f4000000-0000-0000-0000-0000000000eb';
   begin
     perform public.zella_create_callback('f4000000-0000-0000-0000-0000000000eb', '+15555550171', 'transfer_failed', 'urgent', 'EMERGENCY - Wrong business', null, null, v_call, null, 'system', null);
   exception when others then null;   -- refused by the tenant link checks: also fine
@@ -148,6 +182,10 @@ begin
   perform pg_temp.zt_check('another business: a writer naming A''s call changes nothing of A''s',
     before_b = (select string_agg(id || reason || priority || coalesce(summary, '') || coalesce(note, '') || status, ',' order by id)
                   from public.callbacks where business_id = 'f4000000-0000-0000-0000-0000000000ea'), pg_temp.zt_seen('zt-em-1'));
+  perform pg_temp.zt_check('another business: that writer adds or changes no callback of B''s either (TEN-7)',
+    before_bb = (select coalesce(string_agg(id || reason || priority || coalesce(summary, '') || coalesce(note, '') || status, ',' order by id), 'none')
+                   from public.callbacks where business_id = 'f4000000-0000-0000-0000-0000000000eb'),
+    (select coalesce(string_agg(reason || '/' || coalesce(summary, '-'), ' | '), 'none') from public.callbacks where business_id = 'f4000000-0000-0000-0000-0000000000eb'));
 end $$;
 
 select case when ok then 'PASS ' else 'FAIL ' end || name || case when ok then '' else ': ' || detail end from zt_result order by n;
