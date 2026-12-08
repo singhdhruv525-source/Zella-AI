@@ -987,8 +987,9 @@ turns the stop on.
    changes nothing, so run it again when calls are quiet; the rollback does the same. It replaces `zella_call_gate` and `zella_assistant_for_call`
    from production's `sql/zella_call_limits.sql` versions only (`VERSION_MISMATCH` otherwise) and comes before
    `sql/zella_money_dates.sql` (see the billing chain notes). No edge function deploy is needed: voice-rules already
-   dials `forward_number` and plays the closed message. Verify: `select public.zella_call_gate(<business>) ->>
-   'payment_stopped';` answers.
+   dials `forward_number` and plays the closed message. Forwarding and closing happen only while `payment_stop_live` is
+   on; with it off (as applied), calls carry on unchanged and are only counted as a dry run. Verify: `select
+   public.zella_call_gate(<business>) ->> 'payment_stopped';` answers.
 4. `sql/zella_payment_stop_automations.sql` (R12d), after step 1, `sql/zella_live_switches.sql` and
    `sql/zella_platform_approvers.sql`. It changes `zella_message_only` (live switches' version) and, by one exact text
    each, the switch controls `zella_live_switch_ask_stop` and `zella_live_switch_request_on` (approvers' versions, so

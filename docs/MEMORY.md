@@ -769,8 +769,9 @@ most often needed:
 - **R12c (5 Dec 2026; built, not applied; its `assistant_deliveries` check change and its rollback's wait 2 seconds at
   most, `lock_timeout`, `AI-12`, CodeAnt on #679: every call writes that table, so an ALTER queued behind a call would
   hold up every call after it):** `sql/zella_payment_stop_calls.sql` changes `zella_call_gate` and
-  `zella_assistant_for_call`: a stopped business's calls are forwarded to its own fallback number (D-76), else closed
-  with the urgent alert `payment_stop_no_number` (D-126). Applied before `sql/zella_money_dates.sql`, whose rebuild must
+  `zella_assistant_for_call`: while `payment_stop_live` is on, a stopped business's calls are forwarded to its own
+  fallback number (D-76), else closed with the urgent alert `payment_stop_no_number` (D-126); with it off, calls carry on
+  unchanged and are only counted as a dry run. Applied before `sql/zella_money_dates.sql`, whose rebuild must
   accept R12c's gate (engineering order from the main session, not an owner decision).
 - **R12d (5 Dec 2026; built, not applied):** option C (main session, engineering): `zella_message_only` also says yes
   during an enforced payment stop, so the five message only functions pause automations; skips read `message_only`, and
