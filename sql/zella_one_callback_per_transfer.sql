@@ -13,24 +13,31 @@
 -- call stay (an "EMERGENCY - " callback keeps its words and urgency, #235), the new reason's words are added to its note
 -- once ("Also: ..."; a different number the caller gave is added too; a full note is shortened first, so these words
 -- always fit), and staff are notified as for any callback.
--- Otherwise nothing changes. A different call, even from the same caller, is never merged this way. Production's own
--- rule is unchanged: one open callback per number and reason (the partial unique index on business, the number's
--- digits and reason; docs/VOICE_RELIABILITY.md), so a second call from the same number with the same reason still
--- joins that number's open callback, and the number is called back once (COM-4). The lock makes
+-- Otherwise nothing changes. A different call, even from the same caller, is never merged this way. #725's rule is
+-- unchanged: one open callback per business, number's digits, reason and customer (an unknown caller's only under the
+-- same verified caller ID; sql/zella_callback_customer.sql), so a second call of the same customer with the same reason
+-- still joins that open callback, and the number is called back once (COM-4). The lock makes
 -- the two writers of one call wait for each other, in either order, so the second always sees the first (DB-8: a lock,
 -- never a bare check then insert). No row is deleted or rewritten in bulk; existing duplicate rows stay as they are.
--- VERSION GUARD (DB-3): zella_create_callback must be #235's version (sql/zella_tool_policy_shared.sql: on production's
--- function 0e45263acc10c0b8fbbee012f15d9f5f, or on sql/zella_contact_window.sql's dc595ffe39f620c988125a160e835403) or
--- this file's (601ba49683ccdc4a02ce4d74b2826589 on production's, 320b40c91c06d41ecd164f6c3ba1e0fc on contact_window's).
--- Otherwise VERSION_MISMATCH and nothing changes. The version replaced is archived first (zella_function_archive,
--- migration 'zella_one_callback_per_transfer').
--- DEPENDS ON: sql/zella_tool_policy_shared.sql (#235) applied first. Runs at read committed only, under the schema
--- change lock (docs/admin/DEPLOY_ORDER.md, "One schema change at a time").
+-- LOCKS: the per-call lock is taken after #725's customer row and key locks, right before the insert. The two writers
+-- of one call ask for different keys (their reasons differ), so neither waits on the other's key: the second waits only
+-- for the call, and the first never needs anything the second holds.
+-- VERSION GUARD (DB-3): zella_create_callback must be #235's version with #725's callback key (the md5s #725 lists for
+-- sql/zella_tool_policy_shared.sql: 9285ad0b3f7c8b23739b5e597fdc54fc on production's function, which has #725 since
+-- 7 Dec 2026, or 8786da222d317e0da57ee11fd81ede69 on sql/zella_contact_window.sql's), or this file's result of one
+-- of them (67d49acaae910f121e2ccb8c531abb93, 7b6c855809636fe72eae27217fb7ad35, exact pairs). Otherwise VERSION_MISMATCH
+-- and nothing changes. The version replaced is archived first (zella_function_archive, migration
+-- 'zella_one_callback_per_transfer'); a re-run on this file's version checks that its archived original is the paired
+-- one, whole (its text matches its checksum), or stops with VERSION_MISMATCH.
+-- DEPENDS ON: sql/zella_tool_policy_shared.sql (#235) and sql/zella_callback_customer.sql (#725, applied 7 Dec 2026)
+-- first; docs/admin/deploy-order.txt lists this file after them. No later pending file changes zella_create_callback.
+-- Runs at read committed only, under the schema change lock (docs/admin/DEPLOY_ORDER.md, "One schema change at a time").
 -- SAFE TO RUN TWICE (DB-2). WHO CAN DO WHAT AFTER: unchanged; zella_create_callback keeps its grants (server only).
 -- VERIFY: select md5(pg_get_functiondef('public.zella_create_callback(uuid,text,text,text,text,timestamp with time
---   zone,uuid,uuid,uuid,text,text)'::regprocedure));  -- one of this file's two md5s below
+--   zone,uuid,uuid,uuid,text,text)'::regprocedure));  -- one of this file's two md5s above
 -- TESTS: tests/one_callback_per_transfer/run.sh (isolated local test database only).
--- ROLLBACK (DB-4, NN-10): sql/rollback/zella_one_callback_per_transfer_rollback.sql restores #235's version exactly.
+-- ROLLBACK (DB-4, NN-10): sql/rollback/zella_one_callback_per_transfer_rollback.sql restores #235's version exactly,
+--   only from an archived copy that is exactly the paired original (ROLLBACK_ARCHIVE_MISSING when there is none).
 -- DEPLOY: database only, after #235's file, with the owner's approval (NN-4).
 -- Rules: AI-20, ARC-7, DB-1 to DB-4, DB-8, TEN-3, QA-3.
 begin;
@@ -42,8 +49,13 @@ do $$ begin
 end $$;
 select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
 do $$
-declare s constant text := 'public.zella_create_callback(uuid,text,text,text,text,timestamp with time zone,uuid,uuid,uuid,text,text)'; d text; h text;
-  o1 constant text := $o$  insert into public.callbacks (business_id, customer_id, call_id, appointment_id, reason, priority, status, contact_number, summary,
+declare s constant text := 'public.zella_create_callback(uuid,text,text,text,text,timestamp with time zone,uuid,uuid,uuid,text,text)'; d text; h text; i integer; a record;
+  -- the versions this file is written for (#235's zella_tool_policy_shared with #725's zella_callback_customer: on
+  -- production's function, and on contact window's) and, at the same place, what each becomes: exact pairs, read by the
+  -- guard, the re-run check and the rollback
+  v_from constant text[] := array['9285ad0b3f7c8b23739b5e597fdc54fc', '8786da222d317e0da57ee11fd81ede69'];
+  v_to constant text[] := array['67d49acaae910f121e2ccb8c531abb93', '7b6c855809636fe72eae27217fb7ad35'];
+  o1 constant text := $o$  insert into public.callbacks (business_id, customer_id, contact_unverified, call_id, appointment_id, reason, priority, status, contact_number, summary,
 $o$;
   o2 constant text := $o$  returning id into v_id;
 $o$;
@@ -52,20 +64,35 @@ begin
     raise exception 'VERSION_MISMATCH: something this file needs is missing';
   end if;
   d := pg_get_functiondef(s::regprocedure); h := md5(d);
-  if h in ('601ba49683ccdc4a02ce4d74b2826589', '320b40c91c06d41ecd164f6c3ba1e0fc') then return; end if;   -- already this file's
-  if h not in ('0e45263acc10c0b8fbbee012f15d9f5f', 'dc595ffe39f620c988125a160e835403') then
+  i := array_position(v_to, h);
+  if i is not null then
+    -- already this file's: a re-run changes nothing, and only while the archived original is the one this version was
+    -- made from (whole: its text matches its checksum), so the rollback can always put it back
+    select * into a from public.zella_function_archive where migration = 'zella_one_callback_per_transfer' and signature = s;
+    if not found or a.definition_md5 is distinct from v_from[i] or md5(a.definition) is distinct from v_from[i] then
+      raise exception 'VERSION_MISMATCH: % is this file''s version, but its archived original is missing or is not %', s, v_from[i];
+    end if;
+    return;
+  end if;
+  i := array_position(v_from, h);
+  if i is null then
     raise exception 'VERSION_MISMATCH: % is not a version this file was written for (%); apply sql/zella_tool_policy_shared.sql first', s, h;
   end if;
   if (length(d) - length(replace(d, o1, ''))) / length(o1) <> 1 or (length(d) - length(replace(d, o2, ''))) / length(o2) <> 1 then
     raise exception 'VERSION_MISMATCH: % does not have the parts this file changes exactly once', s;
   end if;
+  if exists (select 1 from public.zella_function_archive where migration = 'zella_one_callback_per_transfer' and signature = s) then
+    raise exception 'VERSION_MISMATCH: an archived copy of % from this file is already there, but the function is not this file''s version', s;
+  end if;
   insert into public.zella_function_archive (migration, signature, definition, definition_md5)
-  values ('zella_one_callback_per_transfer', s, d, h) on conflict (migration, signature) do nothing;
+  values ('zella_one_callback_per_transfer', s, d, h);
   d := replace(d, o1, $n$  -- zella_one_callback_per_transfer (owner decision D-95, AI-20): one open callback per call for a refused or failed
   -- transfer. The calls trigger's 'transfer_failed' and the transfer action's 'needs_human' land on the same callback,
-  -- in either order: a lock per call, then the open callback of the call with the other reason, if any, is kept. Its
-  -- priority becomes the higher one, its summary, reason, number and call stay (an emergency keeps its words), and the
-  -- new words are added to its note once (a full note is shortened first, so the new words always fit). A different call, even from the same number, keeps its own callback.
+  -- in either order: a lock per call (taken after the key lock above; two writers of one call hold different keys, so
+  -- they never wait on each other's key), then the open callback of the call with the other reason, if any, is kept.
+  -- Its priority becomes the higher one, its summary, reason, number, customer and call stay (an emergency keeps its
+  -- words), and the new words are added to its note once (a full note is shortened first, so the new words always
+  -- fit). A different call, even from the same number, keeps its own callback.
   if v_reason in ('needs_human', 'transfer_failed') and p_call_id is not null then
     perform pg_advisory_xact_lock(hashtextextended('zella_callback_call:' || p_call_id::text, 0));
     select c.id into v_id from public.callbacks c
@@ -92,8 +119,8 @@ $n$ || o1);
   d := replace(d, o2, o2 || $n$  end if;
 $n$);
   execute d;
-  if md5(pg_get_functiondef(s::regprocedure)) not in ('601ba49683ccdc4a02ce4d74b2826589', '320b40c91c06d41ecd164f6c3ba1e0fc') then
-    raise exception 'PATCH_FAILED: % is not this file''s version (%)', s, md5(pg_get_functiondef(s::regprocedure));
+  if md5(pg_get_functiondef(s::regprocedure)) is distinct from v_to[i] then
+    raise exception 'PATCH_FAILED: % is not this file''s version of % (%)', s, v_from[i], md5(pg_get_functiondef(s::regprocedure));
   end if;
 end $$;
 commit;

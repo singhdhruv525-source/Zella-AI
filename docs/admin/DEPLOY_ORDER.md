@@ -774,17 +774,20 @@ the archived version it was made from, and #678's, #725's and #235's rollbacks r
 
 ## One callback per refused or failed transfer (owner decision D-95, 5 Dec 2026)
 
-Applies after the section above (pull request #235): it builds on #235's `zella_create_callback` and refuses any other
-version (`VERSION_MISMATCH`). Each step needs the owner's approval (`NN-4`).
+Applies after the section above (pull request #235), and after `sql/zella_callback_customer.sql` (#725, applied on
+production 7 Dec 2026): it builds on #235's `zella_create_callback` with #725's callback key and refuses any other
+version (`VERSION_MISMATCH`). Its line in `deploy-order.txt` is after both. Each step needs the owner's approval (`NN-4`).
 
 1. Apply `sql/zella_one_callback_per_transfer.sql` after `sql/zella_tool_policy_shared.sql` (at read committed; it
    takes the schema change lock). From then on a refused or failed transfer leaves one open callback per call, urgent.
    Existing open pairs of callbacks stay as they are (no data is changed).
    Verify: `select md5(pg_get_functiondef('public.zella_create_callback(uuid,text,text,text,text,timestamp with time
-   zone,uuid,uuid,uuid,text,text)'::regprocedure));` returns `601ba49683ccdc4a02ce4d74b2826589` (or
-   `320b40c91c06d41ecd164f6c3ba1e0fc` if `sql/zella_contact_window.sql` was applied before #235).
-2. Rollback, if needed: `sql/rollback/zella_one_callback_per_transfer_rollback.sql`, **before** #235's rollback (that one
-   refuses with `ROLLBACK_DRIFT` while this file is applied). Callbacks merged meanwhile stay as they are.
+   zone,uuid,uuid,uuid,text,text)'::regprocedure));` returns `67d49acaae910f121e2ccb8c531abb93` (from #235's
+   `9285ad0b`), or `7b6c855809636fe72eae27217fb7ad35` (from `8786da22`, when `sql/zella_contact_window.sql` came first).
+2. Rollback, if needed: `sql/rollback/zella_one_callback_per_transfer_rollback.sql`, **before** #235's and #725's
+   rollbacks (both refuse with `ROLLBACK_DRIFT` while this file is applied). It runs the archived text only when it is
+   exactly the paired original (`ROLLBACK_ARCHIVE_MISSING` when there is none). Callbacks merged meanwhile stay as
+   they are.
 
 ## Invitation resend authorization (pull request #239)
 

@@ -205,3 +205,4 @@ zella_preset_field_privacy
 zella_brand_name_full
 zella_money_dates
 zella_checkout_never_sent   # D-121 (#604): needs only billing_checkouts and billing_outbox (applied); last, so its new holds table changes no earlier file's table checks
+zella_one_callback_per_transfer   # D-95 (#278): after zella_tool_policy_shared (and #725 zella_callback_customer, applied 7 Dec), whose zella_create_callback it accepts (9285ad0b, 8786da22); no later file changes that function

@@ -1,99 +1,186 @@
 #!/usr/bin/env bash
-# sql/zella_one_callback_per_transfer.sql (owner decision D-95, AI-20) on an isolated copy of production's schema plus
-# #235's sql/zella_tool_policy_shared.sql (the version this file builds on): the test fails without the file and passes
-# with it (applied twice); the file refuses another isolation level and another version; two sessions writing the two
-# callbacks of one call at once, in either order, leave one open callback; the rollback (twice) restores the state
-# before the file exactly; the file applies again; the same holds on sql/zella_contact_window.sql's version.
-# Isolated test server only (QA-1); fake data only (SEC-4); nothing is sent and no call is made (NN-3).
-set -euo pipefail
+# sql/zella_one_callback_per_transfer.sql (owner decision D-95, AI-20) on ISOLATED copies of production's database
+# (tests/lib/build_live.sh) with what production has since 7 Dec 2026 (#678 sql/zella_message_caller_match.sql, then
+# #725 sql/zella_callback_customer.sql) and #235's sql/zella_tool_policy_shared.sql, the version this file builds on.
+# Never production (QA-1). Made up data (SEC-4); nothing is sent and no call is made (NN-3). Checks:
+#   - the behavior test (test.sql) fails without the file;
+#   - the file refuses any isolation level but read committed, changing nothing;
+#   - on production's function with #725 and #235 (zella_create_callback 9285ad0b) the file gives 67d49aca, twice;
+#     every behavior case passes, and #235's tool policy test still passes on top;
+#   - #725's callback key behavior (tests/callback_customer/behavior.sql) still passes with this file on top;
+#   - #235's and #725's rollbacks refuse while this file sits on top (newest first), changing nothing;
+#   - two sessions writing the two callbacks of one call at once, in either order, leave one open urgent callback (the
+#     second waits for the first);
+#   - the rollback (twice) restores the state before the file exactly (structure fingerprint);
+#   - the archived original: a re-run with it missing, altered, or holding the other accepted original stops
+#     (VERSION_MISMATCH); the rollback with it missing stops with ROLLBACK_ARCHIVE_MISSING, with it altered (even with a
+#     matching stored md5) with ROLLBACK_DRIFT; each changes nothing;
+#   - the file applies again after the rollback; it and its rollback refuse a version they were not written for
+#     (production's now, without #235);
+#   - on contact window's function (#725 and #235 on it: 8786da22) the file gives 7b6c8558, the behavior cases pass,
+#     and the rollback gives 8786da22 back exactly.
+# Test databases (handoff rule 8): run-unique names by default (ZTEST_DB, plus _w and _c; the template ZPG_TEMPLATE). Each name
+# is claimed for the whole run with a session advisory lock (a second run with the same name refuses at once), every
+# database this run makes is recorded by its OID right after it is made, and only those are dropped; a name that
+# already exists is refused; a template passed in that already existed is used, never dropped.
+set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"; REPO="$(cd "$HERE/../.." && pwd)"
-export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}; DB=${ZTEST_DB:-zt_one_callback_$$}
-. "$REPO/tests/lib/isolated_guard.sh"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB"
-P=(psql -X -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d "$DB" -qtAX -v ON_ERROR_STOP=1)
-"$REPO/tests/lib/build_live.sh" "$DB"
-trap 'psql -X -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d postgres -qc "drop database if exists $DB" > /dev/null 2>&1' EXIT
+export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}
+ZSFX="$$_$RANDOM"; DB=${ZTEST_DB:-zt1cb_$ZSFX}; export ZPG_TEMPLATE=${ZPG_TEMPLATE:-zt1cb_tpl_$ZSFX}
+for n in "$DB" "${DB}_w" "${DB}_c" "$ZPG_TEMPLATE"; do
+  [[ "$n" =~ ^z[a-z0-9_]{1,40}$ ]] || { echo "REFUSED: '$n' is not a test database name (z..., lower case letters, digits and _, at most 41 characters)" >&2; exit 1; }
+done
+[ "$ZPG_TEMPLATE" != "$DB" ] && [ "$ZPG_TEMPLATE" != "${DB}_w" ] && [ "$ZPG_TEMPLATE" != "${DB}_c" ] || { echo "REFUSED: the template must differ from the test databases" >&2; exit 1; }
+. "$REPO/tests/lib/isolated_guard.sh"
+for n in "$DB" "${DB}_w" "${DB}_c" "$ZPG_TEMPLATE"; do zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$n" || exit 1; done
+P=(psql -X -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1)
+passes=0; fails=0; ok() { echo "PASS $*"; passes=$((passes + 1)); }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }
+dboid() { "${P[@]}" -d postgres -c "select oid from pg_database where datname = '$1'"; }
+
+# the names are claimed before they are checked, for the whole run: a session advisory lock per name, in one psql
+# session kept open beside this run (it ends, and the locks with it, when the run does)
+coproc ZLK { exec "${P[@]}" -d postgres 2> /dev/null; }
+ZLK_PID=$ZLK_PID
+zlock() { echo "select pg_try_advisory_lock(hashtextextended('zella_test_db:' || '$1', 0));" >&"${ZLK[1]}"
+  local got=""; read -r -t 10 got <&"${ZLK[0]}"; [ "$got" = t ]; }
+for n in "$DB" "${DB}_w" "${DB}_c"; do
+  zlock "$n" || { echo "REFUSED: another run is using the name $n (set ZTEST_DB to a new name)" >&2; exit 1; }
+  [ -z "$(dboid "$n")" ] || { echo "REFUSED: $n already exists; this suite uses only databases it makes (set ZTEST_DB to a new name)" >&2; exit 1; }
+done
+TPL_NEW=0
+if [ -z "$(dboid "$ZPG_TEMPLATE")" ]; then
+  zlock "$ZPG_TEMPLATE" || { echo "REFUSED: another run is making the template $ZPG_TEMPLATE (set ZPG_TEMPLATE to a new name)" >&2; exit 1; }
+  [ -z "$(dboid "$ZPG_TEMPLATE")" ] && TPL_NEW=1
+fi
+declare -A MADE=()
+mark() { local o; o=$(dboid "$1") || { echo "FAIL $1: its OID could not be read; if this run made it, drop it by this exact name"; exit 1; }
+  if [ -n "$o" ]; then MADE[$1]=$o; else unset "MADE[$1]"; fi; }
+dropmade() { local o rec=${MADE[$1]:-}; unset "MADE[$1]"; [[ "$rec" =~ ^[0-9]+$ ]] || return 0
+  o=$(dboid "$1") || { echo "FAIL cleanup: $1 could not be checked; drop it by this exact name if it is this run's"; return 1; }
+  [ "$o" = "$rec" ] || return 0   # gone, or another database of that name since: never dropped
+  "${P[@]}" -d postgres -c "drop database if exists \"$1\" with (force)" > /dev/null 2>&1 && [ -z "$(dboid "$1")" ] \
+    || { echo "FAIL cleanup: $1 could not be dropped; drop it by this exact name"; return 1; }; }
+cleanup() { local rc=$? d; for d in "${!MADE[@]}"; do [ "$d" = "$ZPG_TEMPLATE" ] || dropmade "$d" || rc=1; done
+  [ "$TPL_NEW" = 1 ] && { dropmade "$ZPG_TEMPLATE" || rc=1; }; kill "$ZLK_PID" 2> /dev/null; exit $rc; }
+trap cleanup EXIT
+finish() { echo "$passes passed, $fails failed"; [ "$fails" = 0 ]; exit; }
+
 F="$REPO/sql/zella_one_callback_per_transfer.sql"; RB="$REPO/sql/rollback/zella_one_callback_per_transfer_rollback.sql"
+RB235="$REPO/sql/rollback/zella_tool_policy_shared_rollback.sql"; RB725="$REPO/sql/rollback/zella_callback_customer_rollback.sql"
 S="public.zella_create_callback(uuid,text,text,text,text,timestamp with time zone,uuid,uuid,uuid,text,text)"
-md() { "${P[@]}" -c "select md5(pg_get_functiondef('$S'::regprocedure))"; }
-fp() { "${P[@]}" -f "$REPO/sql/live/fingerprint.sql" | md5sum | cut -c1-32; }
-rb() { "$REPO/sql/rollback/run.sh" "$RB" -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d "$DB" -q > /dev/null; }
+AW="migration = 'zella_one_callback_per_transfer' and signature = '$S'"
+q() { "${P[@]}" -d "$DB" -c "set client_min_messages = warning" -c "$1" 2>&1 | tail -1; }
+md() { q "select md5(pg_get_functiondef('$S'::regprocedure))"; }
+fp() { "${P[@]}" -d "$DB" -f "$REPO/sql/live/fingerprint.sql" | md5sum | cut -c1-32; }
+err() { "${P[@]}" -d "$DB" -f "$1" 2>&1 | sed -nE 's/^.*ERROR: +([A-Z_]+):.*/\1/p; t; s/^.*ERROR: .*/ERROR/p' | head -1; }
+chain() { local f e; for f in "$@"; do e=$(err "$REPO/sql/$f.sql"); [ -z "$e" ] || { echo "$f:$e"; return; }; done; }
+# the behavior test: its "<n> passed, <m> failed" line and its exit status (it fails at the end if any case failed)
+beh() { local out rc; out=$("${P[@]}" -d "$DB" -f "$HERE/test.sql" 2>&1); rc=$?
+  echo "$(echo "$out" | grep -m1 -xE '[0-9]+ passed, [0-9]+ failed' || echo 'no summary'), exit $rc"; }
+b64() { q "select translate(encode(convert_to(pg_get_functiondef('$S'::regprocedure), 'UTF8'), 'base64'), E'\n', '')"; }
+# production's state before #678 (whether or not sql/MANIFEST lists #678 and #725 yet), in a database this run claims
+fresh() { local rc; "${P[@]}" -d postgres -c "create database \"$1\"" > /dev/null 2>&1 \
+    || { echo "REFUSED: $1 could not be made (it may exist now); this suite uses only databases it creates" >&2; exit 1; }
+  mark "$1"; DB=$1; "$REPO/tests/lib/build_live.sh" "$DB" --until zella_message_caller_match > /dev/null; rc=$?
+  mark "$DB"; [ "$TPL_NEW" = 1 ] && mark "$ZPG_TEMPLATE"; [ $rc = 0 ] || { bad "build $1"; finish; }; }
+CW="zella_admin_access_safety zella_live_switches zella_customer_timezone zella_reminder_times zella_usage_month zella_contact_window"
 
-# the state this file is written for: production plus #235
-"${P[@]}" -f "$REPO/sql/zella_tool_policy_shared.sql" > /dev/null
-[ "$(md)" = "0e45263acc10c0b8fbbee012f15d9f5f" ] || { echo "FAIL #235's zella_create_callback is not the expected one"; exit 1; }
-if "${P[@]}" -f "$HERE/test.sql" > /dev/null 2>&1; then echo "FAIL the test passed without the migration"; exit 1; fi
-echo "PASS the test fails without the migration"
-before=$(fp)
+# contact window's function first (its #235 version's text is the "other accepted original" in the re-run check below)
+MAIN=$DB; fresh "${MAIN}_w"
+r=$(chain $CW zella_message_caller_match zella_callback_customer zella_tool_policy_shared)
+[ -z "$r" ] && [ "$(md)" = 8786da222d317e0da57ee11fd81ede69 ] && ok "contact window, #678, #725 and #235: zella_create_callback 8786da22" || { bad "contact window chain: [$r] $(md)"; finish; }
+CC_W=$(b64); W=$(fp)
+[ -z "$(err "$F")" ] && [ -z "$(err "$F")" ] && [ "$(md)" = 7b6c855809636fe72eae27217fb7ad35 ] && ok "on it the file gives 7b6c8558, twice" || bad "on contact window: $(err "$F") $(md)"
+[ "$(beh)" = "18 passed, 0 failed, exit 0" ] && ok "every behavior case passes on contact window's version (18)" || bad "behavior on contact window: $(beh)"
+[ -z "$(err "$RB")" ] && [ -z "$(err "$RB")" ] && [ "$(md)" = 8786da222d317e0da57ee11fd81ede69 ] && [ "$(fp)" = "$W" ] \
+  && ok "and the rollback, twice, gives 8786da22 back exactly" || bad "rollback on contact window: $(err "$RB") $(md)"
+dropmade "${MAIN}_w" || bad "cleanup of ${MAIN}_w"
 
-# another isolation level: refused before anything is read or changed
-if out=$(PGOPTIONS="-c default_transaction_isolation=repeatable\\ read" "${P[@]}" -f "$F" 2>&1); then echo "FAIL applied at repeatable read"; exit 1; fi
-grep -q ISOLATION_REQUIRED <<< "$out" || { echo "FAIL refused at repeatable read for another reason: $out"; exit 1; }
-[ "$(fp)" = "$before" ] || { echo "FAIL the refused apply changed something"; exit 1; }
-echo "PASS refuses any isolation level other than read committed, and changes nothing"
-
-"${P[@]}" -f "$F" > /dev/null; "${P[@]}" -f "$F" > /dev/null
-[ "$(md)" = "601ba49683ccdc4a02ce4d74b2826589" ] || { echo "FAIL zella_create_callback is not this file's version: $(md)"; exit 1; }
-"${P[@]}" -f "$HERE/test.sql" | grep -E '^(PASS|FAIL)|passed'
-echo "PASS applied twice; every case passes"
-"${P[@]}" -f "$REPO/tests/tool_policy_shared/test.sql" > /dev/null
-echo "PASS #235's tool policy test passes with this file applied"
-# rollbacks run newest first: #235's rollback refuses while this file is applied, and changes nothing
-if out=$("$REPO/sql/rollback/run.sh" "$REPO/sql/rollback/zella_tool_policy_shared_rollback.sql" -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d "$DB" -q 2>&1); then
-  echo "FAIL #235's rollback ran over this file"; exit 1; fi
-grep -q ROLLBACK_DRIFT <<< "$out" && [ "$(md)" = "601ba49683ccdc4a02ce4d74b2826589" ] || { echo "FAIL #235's rollback refused for another reason or changed something: $out"; exit 1; }
-echo "PASS #235's rollback refuses while this file is applied (newest first)"
+fresh "$MAIN"
+r=$(chain zella_message_caller_match zella_callback_customer); [ -z "$r" ] || { bad "production since 7 Dec 2026: $r"; finish; }
+[ "$(md)" = da0bf254779526bd621399be81e823ed ] && ok "production now (#678, #725): zella_create_callback da0bf254" || { bad "base: $(md)"; finish; }
+P0=$(fp)
+[ "$(err "$F")" = VERSION_MISMATCH ] && [ "$(fp)" = "$P0" ] && [ "$(err "$RB")" = ROLLBACK_DRIFT ] && [ "$(fp)" = "$P0" ] \
+  && ok "without #235 the file refuses (VERSION_MISMATCH) and so does the rollback (ROLLBACK_DRIFT), nothing changed" || bad "without #235: $(err "$F") / $(err "$RB")"
+r=$(chain zella_tool_policy_shared); [ -z "$r" ] && [ "$(md)" = 9285ad0b3f7c8b23739b5e597fdc54fc ] && ok "with #235: 9285ad0b, the version this file is written for" || { bad "#235: [$r] $(md)"; finish; }
+[[ "$(beh)" =~ ^[0-9]+\ passed,\ [1-9][0-9]*\ failed,\ exit\ [1-9] ]] && ok "without the file the behavior test fails ($(beh))" || bad "the behavior test passed without the file: $(beh)"
+B=$(fp)
+[[ "$("${P[@]}" -d "$DB" -c "set default_transaction_isolation = 'repeatable read'" -f "$F" 2>&1)" == *ISOLATION_REQUIRED* ]] \
+  && [[ "$("${P[@]}" -d "$DB" -c "set default_transaction_isolation = 'repeatable read'" -f "$RB" 2>&1)" == *ISOLATION_REQUIRED* ]] && [ "$(fp)" = "$B" ] \
+  && ok "the file and its rollback run only at read committed (ISOLATION_REQUIRED), nothing changed" || bad "isolation"
+[ -z "$(err "$F")" ] && [ "$(md)" = 67d49acaae910f121e2ccb8c531abb93 ] && ok "applies: 67d49aca" || bad "apply: $(err "$F") $(md)"
+A=$(fp)
+[ -z "$(err "$F")" ] && [ "$(fp)" = "$A" ] && ok "applies twice, same state" || bad "second apply: $(err "$F")"
+[ "$(beh)" = "18 passed, 0 failed, exit 0" ] && ok "every behavior case passes (18)" || bad "behavior: $(beh)"
+out=$("${P[@]}" -d "$DB" -f "$REPO/tests/tool_policy_shared/test.sql" 2>&1) && echo "$out" | grep -q '^PASS one tool policy' \
+  && ok "#235's tool policy test passes with this file on top" || bad "tool policy test: $(echo "$out" | grep -m1 ERROR)"
+# #725's callback key with this file on top: its behavior file, on a copy with main's callback scheduling edit (which
+# it also needs; the copy is dropped right after)
+C=${MAIN}_c
+if "${P[@]}" -d postgres -c "create database \"$C\" template \"$MAIN\"" > /dev/null 2>&1; then mark "$C"; DB=$C
+  r=$(chain zella_callback_scheduling_edit); out=$("${P[@]}" -d "$DB" -f "$REPO/tests/callback_customer/behavior.sql" 2>&1)
+  [ -z "$r" ] && echo "$out" | grep -qx 'ALL PASSED' && ok "#725's callback key holds with this file on top: tests/callback_customer/behavior.sql ALL PASSED ($(echo "$out" | grep -c '^PASS ') checks)" \
+    || bad "#725 behavior with this file: [$r] $(echo "$out" | grep -m1 -oE 'FAILED: .*|ERROR: .*')"
+  DB=$MAIN; dropmade "$C" || bad "cleanup of $C"
+else bad "#725 behavior: the copy $C could not be made (the check did not run)"; fi
+[ "$(err "$RB235")" = ROLLBACK_DRIFT ] && [ "$(err "$RB725")" = ROLLBACK_DRIFT ] && [ "$(fp)" = "$A" ] \
+  && ok "#235's and #725's rollbacks refuse while this file sits on top (ROLLBACK_DRIFT; newest first), nothing changed" || bad "older rollbacks: $(err "$RB235") / $(err "$RB725")"
 
 # two sessions at once, in either order: the second waits for the first and lands on its callback (DB-8)
-"${P[@]}" -c "insert into public.businesses (id, name) values ('f4000000-0000-0000-0000-0000000000c1', 'Concurrent C');
-  insert into public.calls (business_id, direction, status, external_call_id, from_number) values
-    ('f4000000-0000-0000-0000-0000000000c1', 'inbound', 'answered', 'zt-cc-1', '+15555550161'),
-    ('f4000000-0000-0000-0000-0000000000c1', 'inbound', 'answered', 'zt-cc-2', '+15555550162')" > /dev/null
+q "insert into public.businesses (id, name) values ('f4000000-0000-0000-0000-0000000000c1', 'Concurrent C');
+   insert into public.calls (business_id, direction, status, external_call_id, from_number) values
+     ('f4000000-0000-0000-0000-0000000000c1', 'inbound', 'answered', 'zt-cc-1', '+15555550161'),
+     ('f4000000-0000-0000-0000-0000000000c1', 'inbound', 'answered', 'zt-cc-2', '+15555550162')" > /dev/null
 cb() { # external call id, number, reason, priority, summary
   echo "select public.zella_create_callback('f4000000-0000-0000-0000-0000000000c1', '$2', '$3', '$4', '$5', null, null,
     (select id from public.calls where external_call_id = '$1'), null, 'system', null)"; }
 race() { # external call id, number, first reason, first priority, second reason, second priority
-  { echo "begin;"; cb "$1" "$2" "$3" "$4" "First writer"; echo "; select pg_sleep(2); commit;"; } | "${P[@]}" -f - > /dev/null &
-  local first=$!; sleep 0.5
-  local t0; t0=$(date +%s%N); cb "$1" "$2" "$5" "$6" "Second writer" | "${P[@]}" -f - > /dev/null; local waited=$(( ($(date +%s%N) - t0) / 1000000 ))
+  { echo "begin;"; cb "$1" "$2" "$3" "$4" "First writer"; echo "; select pg_sleep(2); commit;"; } | "${P[@]}" -d "$DB" -f - > /dev/null &
+  local first=$! t0 waited got; sleep 0.5
+  t0=$(date +%s%N); cb "$1" "$2" "$5" "$6" "Second writer" | "${P[@]}" -d "$DB" -f - > /dev/null; waited=$(( ($(date +%s%N) - t0) / 1000000 ))
   wait "$first"
-  local got; got=$("${P[@]}" -c "select count(*) || ':' || min(priority) || ':' || bool_and(coalesce(note, '') like '%Writer%' or coalesce(note, '') like '%writer%')
+  got=$(q "select count(*) || ':' || min(priority) || ':' || bool_and(coalesce(note, '') ilike '%writer%')
     from public.callbacks b join public.calls c on c.id = b.call_id where c.external_call_id = '$1' and b.status not in ('completed', 'cancelled', 'needs_review')")
-  [ "$got" = "1:urgent:true" ] || { echo "FAIL two sessions at once ($3 first): $got"; exit 1; }
-  [ "$waited" -ge 1000 ] || { echo "FAIL the second session did not wait for the first ($waited ms)"; exit 1; }
-  echo "PASS two sessions at once, $3 first: one open urgent callback (the second waited $waited ms)"
-}
+  [ "$got" = "1:urgent:true" ] && [ "$waited" -ge 1000 ] && ok "two sessions at once, $3 first: one open urgent callback (the second waited $waited ms)" \
+    || bad "two sessions at once ($3 first): $got, waited $waited ms"; }
 race zt-cc-1 +15555550161 transfer_failed urgent needs_human high
 race zt-cc-2 +15555550162 needs_human high transfer_failed urgent
-"${P[@]}" -c "delete from public.staff_notifications where business_id = 'f4000000-0000-0000-0000-0000000000c1';
-  delete from public.callbacks where business_id = 'f4000000-0000-0000-0000-0000000000c1';
-  delete from public.calls where business_id = 'f4000000-0000-0000-0000-0000000000c1';
-  delete from public.businesses where id = 'f4000000-0000-0000-0000-0000000000c1'" > /dev/null
+q "delete from public.staff_notifications where business_id = 'f4000000-0000-0000-0000-0000000000c1';
+   delete from public.callbacks where business_id = 'f4000000-0000-0000-0000-0000000000c1';
+   delete from public.calls where business_id = 'f4000000-0000-0000-0000-0000000000c1';
+   delete from public.businesses where id = 'f4000000-0000-0000-0000-0000000000c1'" > /dev/null
+[ "$(fp)" = "$A" ] || bad "the race's rows were not cleaned up"
 
-rb; rb
-[ "$(md)" = "0e45263acc10c0b8fbbee012f15d9f5f" ] || { echo "FAIL the rollback did not restore #235's version: $(md)"; exit 1; }
-[ "$(fp)" = "$before" ] || { echo "FAIL the rollback did not restore the state before the file exactly"; exit 1; }
-[ "$("${P[@]}" -c "select count(*) from public.zella_function_archive where migration = 'zella_one_callback_per_transfer'")" = 0 ] || { echo "FAIL the rollback left archive rows"; exit 1; }
-echo "PASS rollback twice restores the state before the file exactly"
-"${P[@]}" -f "$F" > /dev/null
-[ "$(md)" = "601ba49683ccdc4a02ce4d74b2826589" ] || { echo "FAIL did not apply again"; exit 1; }
-echo "PASS applies again after the rollback"
+# the archived original (rollback hardening): a re-run and the rollback run or keep it only when it is exactly the
+# original paired with this version; each refusal changes nothing
+q "update public.zella_function_archive set migration = 'zz_hidden' where $AW" > /dev/null; f0=$(fp)
+e1=$(err "$F"); e2=$(err "$RB"); f1=$(fp)
+q "update public.zella_function_archive set migration = 'zella_one_callback_per_transfer' where migration = 'zz_hidden' and signature = '$S'" > /dev/null
+[ "$e1" = VERSION_MISMATCH ] && [ "$e2" = ROLLBACK_ARCHIVE_MISSING ] && [ "$f1" = "$f0" ] && [ "$(md)" = 67d49acaae910f121e2ccb8c531abb93 ] \
+  && ok "archive row missing: a re-run stops (VERSION_MISMATCH), the rollback stops (ROLLBACK_ARCHIVE_MISSING), nothing changed" || bad "archive missing: [$e1] [$e2]"
+q "update public.zella_function_archive set definition = definition || ' ' where $AW" > /dev/null; f0=$(fp)
+e1=$(err "$F"); e2=$(err "$RB"); f1=$(fp)
+q "update public.zella_function_archive set definition_md5 = md5(definition) where $AW" > /dev/null; g0=$(fp)
+e3=$(err "$F"); e4=$(err "$RB"); g1=$(fp)
+q "update public.zella_function_archive set definition = left(definition, length(definition) - 1) where $AW;
+   update public.zella_function_archive set definition_md5 = md5(definition) where $AW" > /dev/null
+[ "$e1$e3" = VERSION_MISMATCHVERSION_MISMATCH ] && [ "$e2$e4" = ROLLBACK_DRIFTROLLBACK_DRIFT ] && [ "$f1" = "$f0" ] && [ "$g1" = "$g0" ] && [ "$(md)" = 67d49acaae910f121e2ccb8c531abb93 ] \
+  && ok "archived text altered (with or without a matching stored md5): a re-run stops (VERSION_MISMATCH), the rollback stops (ROLLBACK_DRIFT), nothing changed" \
+  || bad "archive altered: [$e1] [$e2] [$e3] [$e4]"
+q "update public.zella_function_archive set migration = 'zz_hidden' where $AW;
+   insert into public.zella_function_archive (migration, signature, definition, definition_md5)
+   select 'zella_one_callback_per_transfer', '$S', t, md5(t) from (select convert_from(decode('$CC_W', 'base64'), 'UTF8') t) x" > /dev/null; f0=$(fp)
+e1=$(err "$F"); e2=$(err "$RB"); f1=$(fp)
+q "delete from public.zella_function_archive where $AW;
+   update public.zella_function_archive set migration = 'zella_one_callback_per_transfer' where migration = 'zz_hidden' and signature = '$S'" > /dev/null
+[ "$e1" = VERSION_MISMATCH ] && [ "$e2" = ROLLBACK_DRIFT ] && [ "$f1" = "$f0" ] && [ "$(fp)" = "$A" ] \
+  && ok "archive holding the other accepted original (8786da22, whole): a re-run stops (VERSION_MISMATCH), the rollback (ROLLBACK_DRIFT), nothing changed" \
+  || bad "archive other original: [$e1] [$e2]"
 
-# another version of the function (here production's, without #235): refused, nothing changes; the rollback refuses too
-rb
-"${P[@]}" -c "do \$\$ begin execute (select definition from public.zella_function_archive where migration = 'zella_tool_policy_shared' and signature = '$S'); end \$\$" > /dev/null
-[ "$(md)" = "f9221c13455723bc762b3f20587c5f17" ] || { echo "FAIL could not set up production's version"; exit 1; }
-if out=$("${P[@]}" -f "$F" 2>&1); then echo "FAIL applied over a version it was not written for"; exit 1; fi
-grep -q VERSION_MISMATCH <<< "$out" && [ "$(md)" = "f9221c13455723bc762b3f20587c5f17" ] || { echo "FAIL refused for another reason or changed something: $out"; exit 1; }
-if out=$(rb 2>&1); then echo "FAIL the rollback ran over a version it was not written for"; exit 1; fi
-grep -q ROLLBACK_DRIFT <<< "$out" || { echo "FAIL the rollback refused for another reason: $out"; exit 1; }
-echo "PASS refuses a version it was not written for (production's, without #235), and so does the rollback"
-
-# sql/zella_contact_window.sql's version (built, not applied), then #235 on it: patched the same way, rolled back exactly
-awk '/^-- ---- replaced: public.zella_create_callback/,/^end \$function\$;/' "$REPO/sql/zella_contact_window.sql" | "${P[@]}" -f - > /dev/null
-"${P[@]}" -f "$REPO/sql/zella_tool_policy_shared.sql" > /dev/null
-[ "$(md)" = "dc595ffe39f620c988125a160e835403" ] || { echo "FAIL #235 on contact_window's version is not the expected one: $(md)"; exit 1; }
-"${P[@]}" -f "$F" > /dev/null; "${P[@]}" -f "$F" > /dev/null
-[ "$(md)" = "320b40c91c06d41ecd164f6c3ba1e0fc" ] || { echo "FAIL contact_window's version was not patched as expected: $(md)"; exit 1; }
-rb; rb
-[ "$(md)" = "dc595ffe39f620c988125a160e835403" ] || { echo "FAIL the rollback did not give contact_window's version back: $(md)"; exit 1; }
-echo "PASS patches sql/zella_contact_window.sql's version (after #235) too, and rolls back to it exactly"
+[ -z "$(err "$RB")" ] && [ "$(md)" = 9285ad0b3f7c8b23739b5e597fdc54fc ] && [ "$(fp)" = "$B" ] \
+  && [ "$(q "select count(*) from public.zella_function_archive where migration = 'zella_one_callback_per_transfer'")" = 0 ] \
+  && ok "the rollback gives 9285ad0b back exactly (structure fingerprint) and leaves no archive row" || bad "rollback: $(err "$RB") $(md)"
+[ -z "$(err "$RB")" ] && [ "$(fp)" = "$B" ] && ok "the rollback runs twice" || bad "second rollback: $(err "$RB")"
+[[ "$(beh)" =~ ^[0-9]+\ passed,\ [1-9][0-9]*\ failed,\ exit\ [1-9] ]] && ok "after the rollback the behavior test fails again" || bad "behavior after the rollback: $(beh)"
+[ -z "$(err "$F")" ] && [ "$(fp)" = "$A" ] && ok "applies again after the rollback, same state" || bad "re-apply: $(err "$F")"
+finish

@@ -1004,7 +1004,8 @@ most often needed:
   Now the shared writer takes a lock per call and lands the second of those two reasons on the call's open callback:
   the higher priority (urgent), the summary kept (an "EMERGENCY - " one keeps its words), the other words added to the
   note once. A different call from the same caller keeps its own callback. Built in
-  `sql/zella_one_callback_per_transfer.sql` (built, not applied; after #235's file). Not changed: when the provider
+  `sql/zella_one_callback_per_transfer.sql` (built, not applied; after #235's file and #725's, whose callback key it
+  keeps; brought onto #725 on 8 Dec 2026, when #725 was on production). Not changed: when the provider
   reports `failed`, the calls trigger still cancels a system `needs_human` callback of the call before queuing
   `transfer_failed` (one open callback, but an emergency callback's words are then only on the cancelled row).
 - **PR #184 merged onto main's Locations screens (owner, 4 Dec 2026):** where both built the same fix, main's stays
