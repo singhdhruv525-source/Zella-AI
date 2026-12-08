@@ -34,28 +34,6 @@ appt() { # business, extra columns, extra values, start, as person (optional)
   if [ -n "${5:-}" ]; then as "$5" "$sql"; else q "$sql" 2>&1 | code; fi
 }
 isid() { echo "$1" | grep -qE '^[0-9a-f-]{36}$'; }
-race() { # a b wait|nowait: two sessions write; the first holds its transaction open until the second is seen at the database
-  # wait: the second must be seen waiting on a lock while the first is still open (the two transactions overlap)
-  # nowait: the second must finish while the first is still open (nothing made it wait)
-  local a=$1 b=$2 want=${3:-wait} i p2
-  RACE_OVERLAP=no
-  ( PGAPPNAME=zrace1 "${P[@]}" -c "begin" -c "$a" -c "select pg_sleep(8)" -c "commit" > "$TMPD/r1" 2>&1 ) &
-  local up=no
-  for i in $(seq 100); do [ "$(q "select count(*) from pg_stat_activity where datname = current_database() and application_name = 'zrace1' and query like 'select pg_sleep%'")" = 1 ] && { up=yes; break; }; sleep 0.1; done
-  # a barrier: session 2 starts only once session 1 has written and holds its transaction; otherwise the race isn't run (and fails)
-  if [ "$up" != yes ]; then RACE_SEEN="session 1 never reached its open transaction"; echo "RACE_NOT_RUN" > "$TMPD/r2"; wait; return; fi
-  ( PGAPPNAME=zrace2 "${P[@]}" -c "begin" -c "$b" -c "commit" > "$TMPD/r2" 2>&1 ) & p2=$!
-  for i in $(seq 70); do
-    if [ "$want" = wait ]; then
-      [ "$(q "select count(*) from pg_stat_activity where datname = current_database() and application_name = 'zrace2' and wait_event_type = 'Lock'")" = 1 ] && { RACE_OVERLAP=yes; break; }
-    elif ! kill -0 "$p2" 2> /dev/null; then
-      [ "$(q "select count(*) from pg_stat_activity where datname = current_database() and application_name = 'zrace1' and query like 'select pg_sleep%'")" = 1 ] && RACE_OVERLAP=yes; break
-    fi
-    sleep 0.1
-  done
-  RACE_SEEN=$(q "select coalesce(string_agg(application_name || ':' || coalesce(wait_event_type, '-') || ':' || left(query, 40), '; '), 'none') from pg_stat_activity where datname = current_database() and application_name like 'zrace%'")
-  wait
-}
 TMPD=$(mktemp -d)
 
 # ---------------------------------------------------------------- note 1

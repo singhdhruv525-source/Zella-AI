@@ -179,7 +179,9 @@ Run a rollback in one of two ways:
   such as `\set`), so a bare `psql -f` can exit 0 after an error.
 
   Before psql runs, `validate.py` checks the file is one `BEGIN; ... COMMIT;` transaction with no psql commands and no
-  inline `COPY ... FROM STDIN` data (psql reads that data as raw lines, so the check couldn't see past it). The wrapper
+  inline `COPY ... FROM STDIN` data (psql reads that data as raw lines, so the check couldn't see past it).
+  (`validate.py --migration <file>` is the same check without the rollback file name; the release rehearsal uses it on
+  every migration before applying it.) The wrapper
   then turns on psql's restricted mode (`\restrict` with a random key) before it opens the file, so psql runs no
   backslash command even if the check and psql ever read a file differently. This needs psql 16.10, 17.6, 18 or later;
   an older psql stops before reading the file.
