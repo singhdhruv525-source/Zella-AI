@@ -61,7 +61,7 @@ begin
   for s, t in select * from jsonb_each_text('{
       "public.zella_phone_routing_identity_guard()": "c65bb7d1ee170217a6c6a45e946dcc06",
       "public.zella_released_number_record()": "8cae8b01a021f90f4c590c608384f9f0",
-      "public.zella_released_number_guard()": "2f6f955022b7bade4d31aaa27524ee10",
+      "public.zella_released_number_guard()": "cd6e3cdc901f1cc704d376b08e24c759",
       "public.zella_released_number_record_all()": "693a25c99e5ce702467f2ca4d4f3c8a1"}') loop
     if to_regprocedure(s) is null or md5(pg_get_functiondef(to_regprocedure(s))) <> t then
       raise exception 'VERSION_MISMATCH: apply sql/zella_phone_routing_identity.sql and sql/zella_released_number_moves.sql first (% must be their version)', s;

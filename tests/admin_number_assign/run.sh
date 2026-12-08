@@ -134,6 +134,14 @@ q "update public.business_phone_numbers set label = 'Main line' where id = '$N1'
   && [ "$(q "select e164 from public.business_phone_numbers where id = '$N1'")" = "+15125550601" ] && ok "an edit can't change the number itself" || bad "e164 edit"
 [ "$(assign "${U}3" "$A" +15125550601 "'vapi-other'" "'Main line'" "'$N1'")" = PHONE_ROUTING_ID_IMMUTABLE ] \
   && [ "$(q "select vapi_phone_number_id from public.business_phone_numbers where id = '$N1'")" = "vapi-new" ] && ok "an edit can't change a saved voice provider ID" || bad "vapi edit"
+# a voice line ID that another business released (#266, folded into #263): the refusal passes through with its own code,
+# PHONE_ID_RELEASED_ELSEWHERE, never the number's (CodeAnt on #266), and nothing is written
+q "insert into public.business_phone_numbers (business_id, e164, vapi_phone_number_id, label, status) values ('$A', '+15125550698', 'vapi-607-rel', 'Old line', 'paused');
+   delete from public.business_phone_numbers where e164 = '+15125550698'" > /dev/null
+[ "$(assign "${U}3" "$B" +15125550697 "'vapi-607-rel'" "'Main'")" = PHONE_ID_RELEASED_ELSEWHERE ] \
+  && [ "$(q "select count(*) from public.business_phone_numbers where e164 = '+15125550697' or vapi_phone_number_id = 'vapi-607-rel'")" = 0 ] \
+  && ok "a voice line ID another business released is refused with its own code (PHONE_ID_RELEASED_ELSEWHERE), nothing written" \
+  || bad "released voice line ID: $(assign "${U}3" "$B" +15125550697 "'vapi-607-rel'" "'Main'")"
 q "update public.businesses set cancelled_at = now() where id = '$C'" > /dev/null
 [ "$(assign "${U}3" "$C" +15125550602)" = BUSINESS_CLOSED ] && ok "a cancelled business gets no number" || bad "closed"
 q "update public.businesses set cancelled_at = null where id = '$C'" > /dev/null

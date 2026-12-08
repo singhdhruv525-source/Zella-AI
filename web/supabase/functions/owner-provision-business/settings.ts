@@ -63,6 +63,8 @@ export const NUMBER_ASSIGN_ERRORS: Record<string, [string, number]> = {
   PHONE_ROUTING_ID_IMMUTABLE: ["A registered number and its saved voice provider ID can't be changed. To use a different number, pause and release this one, then assign the right one.", 409],
   NUMBER_IN_USE: ["This number is already assigned.", 409],
   // D-89, sql/zella_released_number_moves.sql (#266): a released number goes to another business only through a move
+  // its voice line ID alone (the number itself may never have been released): its own words (CodeAnt on #266)
+  PHONE_ID_RELEASED_ELSEWHERE: ["This voice line ID belongs to a number another business released. To use it for a different business, give that number back to that business, then use a number move approved by a Zella Voice owner.", 409],
   NUMBER_RELEASED_ELSEWHERE: ["This number was released from another business. To give it to a different business, assign it back to that business, then use a number move approved by a Zella Voice owner.", 409],
   BUSINESS_CLOSED: ["This business is canceled, so it can't get a number.", 409],
   REASON_TOO_LONG: ["Keep the reason to 300 characters.", 400],

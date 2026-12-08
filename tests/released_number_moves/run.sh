@@ -51,14 +51,16 @@ zlock() {   # $1 a database name: 0 when this run now holds it; 1 when another r
 claimed() { case $1 in 0) return 0;; 1) echo "REFUSED: another run is using the name $2 (set $3 to a new name)";; esac; exit 1; }
 zlock "$DB"; claimed $? "$DB" DB
 lookup "$DB" have; [ -z "$have" ] || { echo "REFUSED: database $DB already exists; this run uses only a database it makes (set DB to a new name)"; exit 1; }
-TPL_NEW=0
-lookup "$ZPG_TEMPLATE" have
-if [ -z "$have" ]; then
-  zlock "$ZPG_TEMPLATE"; claimed $? "$ZPG_TEMPLATE" ZPG_TEMPLATE
-  lookup "$ZPG_TEMPLATE" have; [ -z "$have" ] && TPL_NEW=1
-fi
-# the names this run holds: build_live refuses a name another run has claimed (#740), never these
-export ZELLA_NAME_CLAIMED="$DB$([ "$TPL_NEW" = 1 ] && echo " $ZPG_TEMPLATE")"
+# the template name is claimed whether or not it exists (CodeAnt on #266, as on #278 and #740): a template another run
+# has just made exists, and that run drops it at its end; and build_live drops and rebuilds a stale one. Seeing it is
+# no reason to skip the claim: while another run holds it, this run refuses, so no other run's template is dropped or
+# rebuilt under it. Only after the claim is "made by this run" decided, by whether it exists now. A template passed in
+# that existed is never dropped by this run, even when build_live rebuilt it (it stays the caller's, refreshed).
+# (tests/released_number_moves/claim_test.sh)
+zlock "$ZPG_TEMPLATE"; claimed $? "$ZPG_TEMPLATE" ZPG_TEMPLATE
+TPL_NEW=0; lookup "$ZPG_TEMPLATE" have; [ -z "$have" ] && TPL_NEW=1
+# the names this run holds, the template always: build_live refuses a name another run has claimed (#740), never these
+export ZELLA_NAME_CLAIMED="$DB $ZPG_TEMPLATE"
 OWN_OID=""; TPL_OID=""
 zdrop() {   # $1 a database this run made, $2 its OID as made ('' = not recorded: nothing is dropped)
   local o; o=$(dboid "$1") || { echo "cleanup: $1 could not be checked; it is kept" >&2; return 0; }
@@ -126,6 +128,8 @@ skey=$("${P[@]}" -c "set client_min_messages = warning" -c "begin; set local rol
   commit;" 2>&1 | code)
 [ "$skey" = NUMBER_RELEASED_ELSEWHERE ] && [ "$(owner_of "$EK")" = "$A/paused" ] && ok "the server key can't delete a number and insert it for another business either" || bad "service role delete and insert: $skey $(owner_of "$EK")"
 
+# The refusal names the voice provider phone ID, not the number (CodeAnt on #266): the number itself was never released
+# here, so the admin is pointed at the right item (PHONE_ID_RELEASED_ELSEWHERE).
 # A released number's voice provider phone ID routes calls too: production's zella_business_for_number matches on it
 # alone and prefers it (tenant review of #266, P1). Released with Maple, it can't go to Birch with another number, on a
 # new row or as the first voice link of one of Birch's rows; Maple can take it back.
@@ -136,14 +140,14 @@ vid_new=$("${P[@]}" -c "set client_min_messages = warning" -c "begin; set local 
   insert into public.business_phone_numbers (business_id, e164, vapi_phone_number_id, status) values ('$B', '+15125550299', '$VID', 'active') returning business_id;
   select coalesce(public.zella_business_for_number(null, '$VID', null)::text, 'none');
   rollback;" 2>&1 | code)
-[ "$vid_new" = NUMBER_RELEASED_ELSEWHERE ] && [ "$(q "select count(*) from public.business_phone_numbers where vapi_phone_number_id = '$VID'")" = 0 ] \
+[ "$vid_new" = PHONE_ID_RELEASED_ELSEWHERE ] && [ "$(q "select count(*) from public.business_phone_numbers where vapi_phone_number_id = '$VID'")" = 0 ] \
   && ok "a released voice provider phone ID can't come back for another business on a new number" || bad "released phone ID on a new row: $vid_new"
 EL=+15125550216
 NL=$(q "insert into public.business_phone_numbers (business_id, e164, label, status) values ('$B', '$EL', 'No voice yet', 'paused') returning id")
 vid_link=$("${P[@]}" -c "set client_min_messages = warning" -c "begin; set local role service_role;
   update public.business_phone_numbers set vapi_phone_number_id = '$VID' where id = '$NL' returning business_id;
   rollback;" 2>&1 | code)
-[ "$vid_link" = NUMBER_RELEASED_ELSEWHERE ] && [ "$(q "select coalesce(vapi_phone_number_id, 'none') from public.business_phone_numbers where id = '$NL'")" = none ] \
+[ "$vid_link" = PHONE_ID_RELEASED_ELSEWHERE ] && [ "$(q "select coalesce(vapi_phone_number_id, 'none') from public.business_phone_numbers where id = '$NL'")" = none ] \
   && ok "nor as the first voice link of another business's number" || bad "released phone ID as a first link: $vid_link"
 vid_back=$(srv "insert into public.business_phone_numbers (business_id, e164, vapi_phone_number_id, label, status) values ('$A', '+15125550217', '$VID', 'Voice', 'paused') returning business_id")
 [ "$vid_back" = "$A" ] && ok "Maple can take its released phone ID back" || bad "phone ID back to Maple: $vid_back"
@@ -336,5 +340,16 @@ q "create table public.released_phone_numbers (e164 text primary key, note text)
 out=$("$REPO/sql/rollback/run.sh" "$RB" -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d "$DB" -q 2>&1)
 [[ "$out" == *ROLLBACK_DRIFT* ]] && [ "$(q "select note from public.released_phone_numbers")" = "kept" ] && ok "the rollback refuses a released_phone_numbers table that isn't this file's, and keeps it" || bad "foreign table: $out"
 q "drop table public.released_phone_numbers" > /dev/null
+# a table with this file's comment but without its unique key (CodeAnt on #266): the triggers' ON CONFLICT would fail on
+# every release and assignment, so the migration refuses it (VERSION_MISMATCH) and keeps it, for either table
+for t in "released_phone_numbers:e164 text not null, business_id uuid not null, released_at timestamptz not null default now():released numbers" \
+         "released_phone_ids:vapi_phone_number_id text not null, business_id uuid not null, released_at timestamptz not null default now():released phone IDs"; do
+  IFS=: read -r tn cols what <<< "$t"
+  q "create table public.$tn ($cols); comment on table public.$tn is 'Zella Voice $what (sql/zella_released_number_moves.sql)'" > /dev/null
+  out=$("${P[@]}" -f "$MIG" 2>&1)
+  [[ "$out" == *VERSION_MISMATCH* ]] && [ "$(q "select count(*) from pg_trigger where tgname like 'zella_released_number%'")" = 0 ] && [ -n "$(q "select to_regclass('public.$tn')")" ] \
+    && ok "a $tn table with this file's comment but no unique key is refused (VERSION_MISMATCH) and kept" || bad "$tn without its key: $(grep -m1 ERROR <<< "$out")"
+  q "drop table public.$tn" > /dev/null
+done
 "${P[@]}" -f "$MIG" > /dev/null 2>&1 && [ "$(fp)" = "$after" ] && ok "applies again after the rollback" || bad "reapply"
 finish

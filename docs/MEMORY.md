@@ -881,6 +881,9 @@ most often needed:
   phone ID is recorded and refused for other businesses the same way (calls are routed by it alone; tenant review, 8
   Dec 2026). A number removed together with its whole business is not recorded and is free at once (by design; the
   owner is asked whether to change it).
+  On 8 Dec 2026 #266 was folded into #263 (`claude/phone-routing-identity`): #263's update-only guard left the
+  delete-and-insert path open (CodeAnt Critical), which #266's release record and insert guard close, so both ship as
+  one pull request. A released voice line ID now has its own refusal, `PHONE_ID_RELEASED_ELSEWHERE`.
 - **D-90, Google profile sign-in details (owner, 4 Dec 2026):** only the business owner connects Google. The person
   signing in must be an owner or manager of the Google Business Profile, and the profile must be verified by Google.
   One Google profile per business for now, one per location when Locations ships. On disconnect, approved but

@@ -20,7 +20,7 @@
 --      that ID alone and prefers it, so a released ID given to another business would send the old callers there).
 --   3. A BEFORE INSERT OR UPDATE OF vapi_phone_number_id trigger (zella_released_number_guard) refuses a released
 --      number, and a released phone ID on a new row or as a first voice link, for any other business
---      (NUMBER_RELEASED_ELSEWHERE, check_violation). Assigning it back to the same business is allowed, as today, and
+--      (NUMBER_RELEASED_ELSEWHERE for the number, PHONE_ID_RELEASED_ELSEWHERE for the phone ID; check_violation). Assigning it back to the same business is allowed, as today, and
 --      clears the record. To give it to another business: assign it back to the business it left, then a number move
 --      (sql/zella_number_moves.sql: consent, an owner's approval, the 24 hour hold). Moves change business_id on an
 --      existing row, so they are not affected.
@@ -31,7 +31,7 @@
 -- NEEDS: sql/zella_phone_routing_identity.sql, enabled and exactly its version (a number's e164 can't be changed in
 -- place and its business can't be changed directly, so the record can't be dodged by editing another row). Apply before deploying owner-provision-business (it answers the refusal with a 409).
 -- VERSION GUARD (DB-3): the table, functions and triggers must be absent or exactly this file's (functions record
--- 8cae8b01a021f90f4c590c608384f9f0, guard 2f6f955022b7bade4d31aaa27524ee10, record_all 693a25c99e5ce702467f2ca4d4f3c8a1;
+-- 8cae8b01a021f90f4c590c608384f9f0, guard cd6e3cdc901f1cc704d376b08e24c759, record_all 693a25c99e5ce702467f2ca4d4f3c8a1;
 -- triggers b373e7b0b13c59af929671b83013111b, e1bf404269ea044f000a0c873dee4959, b220002d44716a044438ce26f09af230);
 -- otherwise VERSION_MISMATCH. Safe to run twice (DB-2). Run at read committed under the zella_schema_change lock.
 -- VERIFY: tests/released_number_moves/run.sh on an isolated database.
@@ -58,7 +58,7 @@ begin
                       and tgenabled = 'O' and md5(pg_get_triggerdef(oid)) = '3538d8f46f5ea4b559fa3412d6cdbf7d') then
     raise exception 'VERSION_MISMATCH: apply sql/zella_phone_routing_identity.sql first (its guard must be enabled and unchanged)';
   end if;
-  for r in select * from (values ('public.zella_released_number_record()', '8cae8b01a021f90f4c590c608384f9f0'), ('public.zella_released_number_guard()', '2f6f955022b7bade4d31aaa27524ee10'),
+  for r in select * from (values ('public.zella_released_number_record()', '8cae8b01a021f90f4c590c608384f9f0'), ('public.zella_released_number_guard()', 'cd6e3cdc901f1cc704d376b08e24c759'),
                                  ('public.zella_released_number_record_all()', '693a25c99e5ce702467f2ca4d4f3c8a1')) v(sig, want) loop
     f := to_regprocedure(r.sig);
     if f is not null and md5(pg_get_functiondef(f)) <> r.want then raise exception 'VERSION_MISMATCH: % is not this file''s version', r.sig; end if;
@@ -80,6 +80,16 @@ begin
           and description = 'Zella Voice released phone IDs (sql/zella_released_number_moves.sql)') then
     raise exception 'VERSION_MISMATCH: public.released_phone_ids exists but is not this file''s table';
   end if;
+  -- and each kept table has its unique key, which the triggers' ON CONFLICT needs (CodeAnt on #266): a table with the
+  -- comment but not the key is refused, never adopted
+  for r in select * from (values ('public.released_phone_numbers', 'e164'), ('public.released_phone_ids', 'vapi_phone_number_id')) v(tbl, col) loop
+    if to_regclass(r.tbl) is not null and not exists (
+         select 1 from pg_index i join pg_attribute a on a.attrelid = i.indrelid and a.attnum = i.indkey[0]
+          where i.indrelid = to_regclass(r.tbl) and i.indisunique and i.indisvalid and i.indnkeyatts = 1
+            and i.indpred is null and i.indexprs is null and a.attname = r.col) then
+      raise exception 'VERSION_MISMATCH: % exists but has no unique key on %', r.tbl, r.col;
+    end if;
+  end loop;
 end $$;
 
 create table if not exists public.released_phone_numbers (
@@ -154,9 +164,10 @@ begin
     insert into public.released_phone_ids as r (vapi_phone_number_id, business_id) values (new.vapi_phone_number_id, new.business_id)
     on conflict (vapi_phone_number_id) do update set business_id = r.business_id
     returning r.business_id into v_from;
+    -- its own code (CodeAnt on #266): the number on this row may never have been released; it is the voice line ID
     if v_from <> new.business_id then
-      raise exception 'NUMBER_RELEASED_ELSEWHERE' using errcode = 'check_violation',
-        hint = 'This voice provider phone ID was released from another business. Give it back to that business, then move the number with a number move.';
+      raise exception 'PHONE_ID_RELEASED_ELSEWHERE' using errcode = 'check_violation',
+        hint = 'This voice line ID belongs to a number another business released. Give that number back to that business, then move it with a number move.';
     end if;
     delete from public.released_phone_ids where vapi_phone_number_id = new.vapi_phone_number_id;
   end if;

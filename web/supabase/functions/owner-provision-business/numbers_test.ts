@@ -70,3 +70,14 @@ Deno.test("a badly typed number is refused before the database is asked", async 
   await assertRejects(() => run(d, { businessId: "business-a", e164: "5550201" }), InputError);
   assertEquals(d.rpcs, []);
 });
+
+// CodeAnt on #266: a refusal for the voice line ID alone names the ID, never says the number was released
+// (sql/zella_released_number_moves.sql's PHONE_ID_RELEASED_ELSEWHERE, passed through zella_admin_number_assign)
+Deno.test("number_assign answers a released voice line ID's refusal with its own words, not the number's", async () => {
+  const d = db({ error: { message: "PHONE_ID_RELEASED_ELSEWHERE" } });
+  const e = await assertRejects(() => run(d, { businessId: "business-b", e164: "+15125550202", vapiPhoneNumberId: "vapi-test-rel" }), InputError) as InputError;
+  assertEquals(e.status, 409);
+  assert(/voice line ID/.test(e.message) && /number move/.test(e.message), e.message);
+  assert(!/This number was released/.test(e.message), e.message);
+  assertEquals(d.tables, []);
+});
