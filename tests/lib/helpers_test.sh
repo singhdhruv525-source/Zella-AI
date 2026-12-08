@@ -170,6 +170,22 @@ own_trap_scan() { # root: prints the offending scripts' paths
 }
 scan=$(own_trap_scan "$REAL_REPO")
 [ -z "$scan" ] && ok "every script that tracks its own databases installs zella_install_cleanup_trap first and sets no trap of its own; build_live.sh keeps to its own three" || bad "scripts with their own trap, no helper first, or a redefinition: $scan"
+# The suites the removed dropmade_test.sh scripts covered (live_switches, payment_stop_writes, texting_sender; the
+# backend specialist on #288, QA-2) and their db_test siblings are under the helper, so the scan above checks them: each
+# installs zella_install_cleanup_trap and has no dropmade() or trap of its own. Any other script with its own dropmade()
+# is one of the named ones not moved yet; a new one is refused (the list only shrinks)
+moved="tests/live_switches/after_stop_line.sh tests/live_switches/after_stop_line_db_test.sh tests/payment_stop_writes/after_stop_line.sh
+  tests/payment_stop_writes/after_stop_line_db_test.sh tests/texting_sender/range_guard_after_stop_line.sh
+  tests/texting_sender/range_guard_after_stop_line_db_test.sh tests/texting_sender/run_db_test.sh tests/texting_sender/after_stop_line_db_test.sh"
+unmoved=""; for f in $moved; do
+  body=$(own_scan_strip "$REAL_REPO/$f")
+  grep -qE '(^|[;&|{[:space:]])zella_install_cleanup_trap([[:space:];]|$)' <<< "$body" && ! grep -qE 'dropmade[[:space:]]*\(\)|(^|[;&|{[:space:]])trap[[:space:]]' <<< "$body" || unmoved="$unmoved $f"
+done
+[ -z "$unmoved" ] && ok "the suites the removed dropmade tests covered, and their db_test siblings, use zella_install_cleanup_trap (checked by the scan above)" || bad "still with their own dropmade() or trap:$unmoved"
+legacy="tests/callback_call_tenant_fk/after_callback_customer_db_test.sh tests/callback_call_tenant_fk/run_db_test.sh tests/callback_customer/run_db_test.sh
+  tests/payment_stop_writes/run.sh tests/security/run.sh tests/tool_policy_shared/after_caller_match_db_test.sh"
+extra=""; while read -r f; do [[ " $(echo $legacy) " == *" $f "* ]] || extra="$extra $f"; done < <(cd "$REAL_REPO" && grep -rlE '^[[:space:]]*dropmade[[:space:]]*\(\)' tests sql --include='*.sh' | sort)
+[ -z "$extra" ] && ok "no new script has a dropmade() of its own (only the named ones not moved yet)" || bad "a dropmade() of its own in:$extra"
 # the reviewers' fixtures (rv16 and the follow-up on #288): each is refused, ok_loud.sh too (a trap of its own, however
 # loud); so are the helper only in an inline comment, the helper after an unconditional exit, the helper after the
 # create, a redefined cleanup or handler, a script that sources build_live.sh, and a build_live.sh with a cleanup trap.
