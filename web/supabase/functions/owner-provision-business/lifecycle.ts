@@ -31,8 +31,11 @@ export const LIFECYCLE_PERMISSIONS: Record<string, string> = {
 };
 
 // SET-DL-EXPORT defaults (owner can change): an admin requests, a Zella Voice owner other than the requester
-// approves, and the export can be downloaded for EXPORT_DAYS through signed links that end with it.
+// approves, and the export is kept for EXPORT_DAYS; each set of signed download links works for EXPORT_LINK_HOURS.
 export const EXPORT_DAYS = 7;
+// D-264 (owner, 8 Dec 2026): each download link works for 24 hours after it is made (never past the export's own end);
+// the export itself stays for EXPORT_DAYS, so the person can ask for fresh links while it is kept.
+export const EXPORT_LINK_HOURS = 24;
 export const EXPORT_BUCKET = "business-exports";
 
 // SET-ONB-RETRY default (owner can change): only these internal database steps are retried, by a person here or by
@@ -531,9 +534,11 @@ export function lifecycleHandlers(admin: SupabaseClient, fields: Json, kit: Life
     if (j.status !== "ready" || !(left > 0)) throw new InputError("This export isn't ready, or its 7 days are over.", 409);
     const parts = [String(j.manifest_path), ...(Array.isArray(obj(j.progress).parts) ? obj(j.progress).parts as unknown[] : []).map(String)]
       .filter((p, i, a) => p.startsWith(`${id}/`) && a.indexOf(p) === i);
-    const { data: signed, error: signError } = await admin.storage.from(EXPORT_BUCKET).createSignedUrls(parts, Math.min(left, EXPORT_DAYS * 86_400));
+    const life = Math.min(left, EXPORT_LINK_HOURS * 3_600);
+    const { data: signed, error: signError } = await admin.storage.from(EXPORT_BUCKET).createSignedUrls(parts, life);
     if (signError) throw signError;
-    return { id, businessId: j.business_id, expiresAt: j.expires_at, links: (signed ?? []).map((x) => ({ path: x.path, url: x.signedUrl })) };
+    const linksExpireAt = life < left ? new Date(Date.now() + life * 1000).toISOString() : j.expires_at;
+    return { id, businessId: j.business_id, expiresAt: j.expires_at, linksExpireAt, links: (signed ?? []).map((x) => ({ path: x.path, url: x.signedUrl })) };
   };
 
   const handlers: Record<string, () => Promise<unknown>> = {
