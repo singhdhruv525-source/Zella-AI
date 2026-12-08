@@ -642,7 +642,8 @@ most often needed:
   customer previously asked not to be called, so we have not called them." (D-255; #726); resolving an unknown
   reminder replans for the booking's current time (D-242; #677);
   every text carries the exact standard stop line, added at send time, and
-  template saves are never refused for it (D-245, D-250; #727); a merge never undoes an opt-out (D-247; #728); one vault
+  template saves are never refused for it (D-245, D-250; #727); a merge never undoes an opt-out (D-247; #728); merges made before #728 get the same carry through
+  a one-time backfill, applied only with the owner's approval after a backup (D-261; #728); one vault
   secret key for phone-derived hashes (D-249); language follows the customer, with no language setting and no
   per-language templates (D-251; `AI-22` and `BIL-8` rewrites proposed for the owner's approval); only voices that
   speak both English and Spanish are to be offered, with no business to move and the six one-language Cartesia voices

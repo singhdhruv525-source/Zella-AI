@@ -1,0 +1,121 @@
+#!/usr/bin/env bash
+# sql/zella_merge_opt_out_backfill.sql (owner decision D-261, 8 Dec 2026; NN-8) and its rollback, on ISOLATED copies of
+# production (tests/lib/build_live.sh) with the messaging safety base and #728's files, never production (QA-1). Made up
+# data (SEC-4); nothing is sent (NN-3). Merges are made before sql/zella_merge_keeps_opt_out.sql with production's own
+# zella_merge_customers (fixture.sql: S1 to S7 and X). Checks:
+#   - the read-only sizing check (sql/checks/merge_opt_out_backfill_count.sql) runs in a read-only transaction, has no
+#     writing statement, and gives what the backfill then does (6 earlier merges, 1 opt-in to mark, 3 opt-outs to carry,
+#     2 businesses);
+#   - before sql/zella_merge_keeps_opt_out.sql the file refuses (VERSION_MISMATCH), changing nothing; outside read
+#     committed it refuses (ISOLATION_REQUIRED);
+#   - after #728's merge file, the bug: S1, S2 and S6 read as opted in (a merge undid their opt-out);
+#   - the file: S1, S2 and S6 read as opted out, each by one carried row on the kept customer in its own business, dated
+#     at its merge; S3 (a START after the merge), S4 (no opt-out) and S7 (the known limit: an opt-out on the dropped
+#     record's number only) stay opted in; S5's future-dated moved opt-in is marked with its merge (the ledger confirms
+#     it); the planted row X in business A naming business B's record is untouched; structure unchanged;
+#   - it runs twice (same rows); a merge made after #728 (S8, its own carry) gets nothing more;
+#   - the rollback gives back every consent row exactly (content, all columns), twice; the file applies again to the same
+#     rows; a carried row or a mark changed since stops the rollback (ROLLBACK_DRIFT), changing nothing;
+#   - a business's customer-structure lock held elsewhere: the file stops within its 2 second lock timeout, nothing
+#     changed.
+#   ZTEST_DB (default zmob_<pid>) and ZPG_TEMPLATE (default zlive) choose the names; only databases this run made are
+#   dropped (by OID); a name that already exists is refused up front.
+set -u
+REPO="$(cd "$(dirname "$0")/../.." && pwd)"; HERE="$REPO/tests/merge_opt_out_backfill"
+export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}
+DB=${ZTEST_DB:-zmob_$$}
+[[ "$DB" =~ ^z[a-z0-9_]{1,40}$ ]] || { echo "REFUSED: ZTEST_DB is not a test database name: '$DB' (z..., lower case, at most 41 characters)" >&2; exit 1; }
+. "$REPO/tests/lib/isolated_guard.sh"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB" || exit 1
+P=(psql -X -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1)
+F="$REPO/sql/zella_merge_opt_out_backfill.sql"; RB="$REPO/sql/rollback/zella_merge_opt_out_backfill_rollback.sql"
+CNT="$REPO/sql/checks/merge_opt_out_backfill_count.sql"
+passes=0; fails=0; ok() { echo "PASS $*"; passes=$((passes + 1)); }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }
+# this run's own database only (the MADE/dropmade pattern of tests/security/run.sh): taken with create database (which
+# fails when it exists) before it is built, recorded by OID, dropped only while it is that very database
+declare -A MADE=()
+dboid() { "${P[@]}" -d postgres -c "select oid from pg_database where datname = '$1'"; }
+dropmade() { local o rec=${MADE[$1]:-}; [[ "$rec" =~ ^[0-9]+$ ]] || { unset "MADE[$1]"; return 0; }
+  o=$(dboid "$1") || { echo "FAIL cleanup: $1 could not be checked; drop it by this exact name if it is this run's"; return 1; }
+  [ "$o" = "$rec" ] || { unset "MADE[$1]"; return 0; }
+  "${P[@]}" -d postgres -c "drop database if exists \"$1\" with (force)" > /dev/null 2>&1 && [ -z "$(dboid "$1")" ] \
+    || { echo "FAIL cleanup: $1 could not be dropped; drop it by this exact name"; return 1; }
+  unset "MADE[$1]"; }
+trap 'rc=$?; for d in "${!MADE[@]}"; do dropmade "$d" || rc=1; done; exit $rc' EXIT
+[ -z "$(dboid "$DB")" ] && "${P[@]}" -d postgres -c "create database \"$DB\"" > /dev/null 2>&1 \
+  || { echo "REFUSED: $DB already exists (or could not be made); this suite uses only databases it creates: set ZTEST_DB to a new name" >&2; exit 1; }
+MADE[$DB]=$(dboid "$DB")
+finish() { echo "$passes passed, $fails failed"; [ "$fails" = 0 ]; exit; }
+"$REPO/tests/lib/build_live.sh" "$DB" > /dev/null; rc=$?; o=$(dboid "$DB")
+if [ $rc = 0 ] && [[ "$o" =~ ^[0-9]+$ ]]; then MADE[$DB]=$o; else unset "MADE[$DB]"; echo "FAIL build (left as it is: drop $DB by this exact name if it is this run's)"; finish; fi
+err() { "${P[@]}" -d "$DB" "${@:2}" -f "$1" 2>&1 | sed -nE 's/^.*ERROR: +([A-Z_]+):.*/\1/p; t; s/^.*ERROR: +canceling statement due to lock timeout.*/LOCK_TIMEOUT/p; t; s/^.*ERROR: .*/ERROR/p' | head -1; }
+q() { "${P[@]}" -d "$DB" -c "set client_min_messages = warning" -c "$1" 2>&1 | tail -1; }
+t() { local got; got=$(q "$2"); [ "$got" = "$3" ] && ok "$1" || bad "$1: got [$got] want [$3]"; }
+fp() { "${P[@]}" -d "$DB" -f "$REPO/sql/live/fingerprint.sql" | md5sum; }
+# every consent row, every column but its generated id (a carried row made again gets a new one)
+ROWS="select count(*) || ':' || md5(coalesce(string_agg((to_jsonb(c) - 'id')::text, ',' order by (to_jsonb(c) - 'id')::text), '')) from public.contact_consents c"
+X="b7280000-0000-0000-0000-0000000000"
+ST="select string_agg(right(x.id::text, 2) || '=' || coalesce(public.zella_consent_latest(x.business_id, x.id, public.zella_digits(x.phone), lower(x.email), 'sms', 'marketing'), '-'), ' ' order by x.id)
+      from public.customers x where x.id::text like 'b7280000-0000-0000-0000-0000000000_1'"
+. "$REPO/tests/lib/messaging_safety_base.sh"
+zella_messaging_safety_base "$DB" || { bad "messaging safety base"; finish; }
+for f in zella_merge_ledger zella_consent_tie_opt_out; do [ -z "$(err "$REPO/sql/$f.sql")" ] || { bad "$f: $(err "$REPO/sql/$f.sql")"; finish; }; done
+"${P[@]}" -d "$DB" -f "$HERE/fixture.sql" 2>&1 | grep -qx 'FIXTURE OK' || { bad "fixture (merges with production's zella_merge_customers)"; finish; }
+
+# the read-only sizing check, on production's state (before any #728 merge file)
+if grep -v '^[[:space:]]*--' "$CNT" | grep -qiwE 'insert|update|delete|create|alter|drop|grant|revoke|truncate|perform|call|copy|lock|set'; then bad "the sizing check holds a writing statement"; fi
+c=$("${P[@]}" -d "$DB" -c "begin read only" -f "$CNT" -c "rollback" 2>&1)
+[ "$c" = "6|1|3|2" ] && ok "the sizing check (read only, no writing statement): 6 earlier merges, 1 opt-in to mark, 3 opt-outs to carry, 2 businesses" || bad "sizing check: [$c]"
+# before #728's merge file: refused, nothing changed
+C=$(q "$ROWS"); [ "$(err "$F")" = VERSION_MISMATCH ] && [ "$(q "$ROWS")" = "$C" ] && ok "before sql/zella_merge_keeps_opt_out.sql it refuses (VERSION_MISMATCH), nothing changed" || bad "dependency guard: $(err "$F")"
+[ -z "$(err "$REPO/sql/zella_merge_keeps_opt_out.sql")" ] || { bad "#728's merge file"; finish; }
+t "the bug, after #728's merge file alone: S1, S2 and S6 read as opted in (a merge made before it undid their opt-out)" "$ST" "11=opted_in 21=opted_in 31=opted_in 41=opted_in 51=opted_out 61=opted_in 71=opted_in"
+C0=$(q "$ROWS"); F0=$(fp)
+[ "$(err "$F" -c 'set default_transaction_isolation = serializable')" = ISOLATION_REQUIRED ] && [ "$(q "$ROWS")" = "$C0" ] && ok "refuses outside read committed (ISOLATION_REQUIRED), nothing changed" || bad "isolation guard"
+
+[ -z "$(err "$F")" ] || { bad "apply: $(err "$F")"; finish; }
+t "after the file: S1, S2 and S6 opted out; S3 (a START after the merge), S4 (no opt-out) and S7 (the known limit) still opted in; S5 opted out" "$ST" "11=opted_out 21=opted_out 31=opted_in 41=opted_in 51=opted_out 61=opted_out 71=opted_in"
+t "one carried row each for S1 (from the dropped record), S2 (from the kept record) and S6, on the kept customer, in its own business, dated at its merge, 'system'" \
+  "select string_agg(right(c.customer_id::text, 2) || ':' || right(c.business_id::text, 2) || ':' || right(c.evidence ->> 'from', 2) || ':' || (c.recorded_at = m.merged_at) || ':' || c.source || ':' || (c.evidence -> 'carried_by_merge')::text, ' ' order by c.customer_id)
+     from public.contact_consents c join public.zella_customer_merges m on m.business_id = c.business_id and m.dropped_id::text = c.evidence ->> 'backfill_merge'
+    where c.evidence ->> 'backfill' = 'zella_merge_opt_out_backfill'" "11:a1:12:true:system:true 21:a1:21:true:system:true 61:a2:62:true:system:true"
+t "S5: the future-dated moved opt-in is marked with its merge, and the merge ledger confirms the mark (it never counts)" \
+  "select count(*) || ':' || bool_and(public.zella_merge_marker_time(c.business_id, c.evidence) is not null) || ':' || bool_and(c.evidence -> 'backfill_mark' -> 'merged_at' = c.evidence -> 'merged_at')
+     from public.contact_consents c where c.evidence ? 'backfill_mark' and c.customer_id = '${X}51'" "1:true:true"
+t "cross-business: the row in business A naming business B's merged record is untouched; no row of one business names another's customer" \
+  "select (select evidence::text from public.contact_consents where customer_id = '${X}41' and channel = 'email') || '|' ||
+          (select count(*) from public.contact_consents c join public.customers x on x.id = c.customer_id where c.business_id <> x.business_id)" \
+  '{"merged_from": "b7280000-0000-0000-0000-000000000062"}|0'
+[ "$(fp)" = "$F0" ] && ok "no structure changes (no table, function, trigger, grant or policy)" || bad "structure changed"
+C1=$(q "$ROWS")
+[ -z "$(err "$F")" ] && [ "$(q "$ROWS")" = "$C1" ] && ok "runs twice: the second run marks and adds nothing" || bad "second run: $(err "$F")"
+
+[ -z "$(err "$RB")" ] && [ "$(q "$ROWS")" = "$C0" ] && [ "$(fp)" = "$F0" ] && ok "the rollback gives back every consent row exactly (all columns), the structure unchanged" || bad "rollback: $(err "$RB")"
+[ -z "$(err "$RB")" ] && [ "$(q "$ROWS")" = "$C0" ] && ok "the rollback runs twice" || bad "second rollback: $(err "$RB")"
+[ -z "$(err "$F")" ] && [ "$(q "$ROWS")" = "$C1" ] && ok "applies again after the rollback, the same rows" || bad "re-apply: $(err "$F")"
+# a carried row changed since (as a later merge moving it would): the rollback refuses, nothing changed
+q "update public.contact_consents set evidence = evidence || '{\"merge_of\": \"${X}99\"}' where customer_id = '${X}11' and evidence ->> 'backfill' = 'zella_merge_opt_out_backfill'" > /dev/null
+D=$(q "$ROWS"); [ "$(err "$RB")" = ROLLBACK_DRIFT ] && [ "$(q "$ROWS")" = "$D" ] && ok "a carried row changed since stops the rollback (ROLLBACK_DRIFT), nothing changed" || bad "changed carried row: $(err "$RB")"
+q "update public.contact_consents set evidence = evidence - 'merge_of' where customer_id = '${X}11' and evidence ->> 'backfill' = 'zella_merge_opt_out_backfill'" > /dev/null
+# a mark with another merge time since: refused, nothing changed
+q "update public.contact_consents set evidence = jsonb_set(evidence, '{merged_at}', '\"2026-01-01T00:00:00+00:00\"') where evidence ? 'backfill_mark'" > /dev/null
+D=$(q "$ROWS"); [ "$(err "$RB")" = ROLLBACK_DRIFT ] && [ "$(q "$ROWS")" = "$D" ] && ok "a mark with another merge time since stops the rollback (ROLLBACK_DRIFT), nothing changed" || bad "changed mark: $(err "$RB")"
+q "update public.contact_consents set evidence = jsonb_set(evidence, '{merged_at}', evidence -> 'backfill_mark' -> 'merged_at') where evidence ? 'backfill_mark'" > /dev/null
+[ "$(q "$ROWS")" = "$C1" ] && [ -z "$(err "$RB")" ] && [ "$(q "$ROWS")" = "$C0" ] && ok "with both put back, the rollback runs, exactly" || bad "rollback after the drift cases: $(err "$RB")"
+
+# a business's customer-structure lock held elsewhere (a merge running): the file waits at most 2 seconds, then stops
+"${P[@]}" -d "$DB" -c "begin" -c "select pg_advisory_xact_lock(hashtextextended('zella_merge|${X}a2', 0))" -c "select pg_sleep(6)" -c "commit" > /dev/null 2>&1 & hp=$!
+for _ in $(seq 1 50); do [ "$(q "select count(*) from pg_stat_activity where datname = current_database() and query = 'select pg_sleep(6)'")" -gt 0 ] && break; sleep 0.1; done
+t0=$(date +%s%N); e=$(err "$F"); ms=$(( ($(date +%s%N) - t0) / 1000000 )); wait $hp
+[ "$e" = LOCK_TIMEOUT ] && [ "$ms" -lt 5000 ] && [ "$(q "$ROWS")" = "$C0" ] && ok "a merge lock held in business B: the file stops in ${ms} ms (lock timeout), nothing changed" || bad "under a held lock: [$e] ${ms} ms"
+[ -z "$(err "$F")" ] && [ "$(q "$ROWS")" = "$C1" ] || bad "apply when quiet"
+
+# a merge made after #728's merge file (S8: it carries its own opt-out): the backfill adds nothing for it
+q "insert into public.customers (id, business_id, first_name, status, phone) values ('${X}81', '${X}a1', 'Kept 8', 'active', '+15555558100'), ('${X}82', '${X}a1', 'Dropped 8', 'active', '+15555558200');
+   insert into public.contact_consents (business_id, customer_id, channel, purpose, status, source, recorded_at) values
+     ('${X}a1', '${X}82', 'sms', 'marketing', 'opted_out', 'staff', now() - interval '3 days'), ('${X}a1', '${X}81', 'sms', 'marketing', 'opted_in', 'staff', now() - interval '2 days')" > /dev/null
+"${P[@]}" -d "$DB" -c "select set_config('request.jwt.claims', json_build_object('sub', '${X}e1', 'role', 'authenticated', 'aal', 'aal2')::text, false)" \
+  -c "set role authenticated" -c "select public.zella_merge_customers('${X}a1', '${X}81', '${X}82')" > /dev/null 2>&1 || bad "S8 merge"
+C2=$(q "$ROWS")
+[ "$(q "select count(*) from public.contact_consents where customer_id = '${X}81' and evidence ->> 'carried_by_merge' = 'true'")" = 1 ] && [ -z "$(err "$F")" ] && [ "$(q "$ROWS")" = "$C2" ] \
+  && ok "a merge made after #728's merge file carries its own opt-out; the backfill then adds and marks nothing" || bad "S8: $(err "$F")"
+finish

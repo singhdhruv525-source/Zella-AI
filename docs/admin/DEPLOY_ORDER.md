@@ -1631,6 +1631,51 @@ the definitions of every function it edits before (its archive keeps them too) a
    key share locks on several customers at once (for example inserting tasks or messages for many customers) can
    still deadlock with a merge. The rollback removes the lock with the rest of the edits.
 
+### Merges made before this file (owner decision D-261, 8 Dec 2026)
+
+`sql/zella_merge_opt_out_backfill.sql` is built, not applied. It is a one-time data change (`DB-5`): production's
+merge moved the dropped record's consent rows with their original dates and carried no opt-out, so a merge made before
+`sql/zella_merge_keeps_opt_out.sql` can still leave a merged customer contactable (CodeAnt on #728). It goes on its
+own deploy card, only with the owner's approval of that card (`NN-4`), and never in the same step as the merge file.
+
+1. Size it first, read only, only once the owner approves running it on production (an agent never runs it alone):
+   `begin read only;` then `sql/checks/merge_opt_out_backfill_count.sql`, then `rollback;`. It needs none of #728's
+   files and prints four counts only (earlier merges, opt-ins to mark, opt-outs to carry, businesses), no ids. On the
+   isolated copies it gives what the file then does; it may count one carry more than the file makes when two earlier
+   merges went into the same customer on the same channel.
+2. Order: right after `sql/zella_merge_keeps_opt_out.sql` (it uses the merge ledger that file fills, the merge's
+   version 9b47e868, `zella_consent_latest`, `zella_evidence_uuid` and `zella_customer_resolve_merged`; before it,
+   `VERSION_MISMATCH`, nothing changed). It creates no table, function, trigger, grant or policy.
+3. Back up first: `select * from public.contact_consents where evidence ? 'merged_from'` and the rows of the customers
+   those name (the rows it can change), kept with the deploy record.
+4. Apply at read committed (`ISOLATION_REQUIRED` otherwise). It takes the `zella_schema_change` lock, then the
+   customer-structure lock of every business with an earlier merge, in business id order, so no merge or consent writer
+   of those businesses runs beside it; every lock waits at most 2 seconds (customers is on the voice path, `AI-12`): if
+   one is busy it fails, changing nothing; run it again at a quiet moment.
+   What it does, per earlier merge, in merge time order, within that merge's business only: it marks the dropped
+   record's moved opt-ins dated after the merge with the merge's time (`merged_at`, `merge_of`, and `backfill_mark`
+   holding what it wrote), so they never count; and for each channel and purpose, where the dropped record's or the
+   kept record's latest row at the merge was an opt-out (an opt-out wins a tie), nothing was recorded for the kept
+   customer after the merge, and the kept customer does not already read as opted out, it adds one opt-out on the
+   customer at the end of the kept record's chain: source `system`, dated at the merge, evidence `carried_by_merge`,
+   `from`, `backfill: "zella_merge_opt_out_backfill"`, `backfill_merge`. Safe to run twice (the second run does nothing).
+5. Verify: `select count(*) from public.contact_consents where evidence ->> 'backfill' = 'zella_merge_opt_out_backfill'`
+   and `... where evidence ? 'backfill_mark'` equal the sizing counts (carries, marks).
+6. Rollback if needed (only with the owner's approval: it takes those opt-outs away again, `NN-8`):
+   `sql/rollback/run.sh sql/rollback/zella_merge_opt_out_backfill_rollback.sql ...`, before the merge file's rollback.
+   Exact: it deletes only the rows the file added and takes off only the marks it wrote; it refuses
+   (`ROLLBACK_DRIFT`), changing nothing, if one of those rows changed since (a later merge moved or re-marked it).
+7. Known limits (fail-safe kept): an opt-out on the dropped record's number or address alone is missed where
+   production's merge cleared that detail and the kept customer doesn't hold it; the kept record's own opt-in dated
+   after the merge counts as a later choice (no row has an insert time); a chain of earlier merges whose rows were
+   re-marked is judged on its last merge only.
+
+Tests: `tests/merge_opt_out_backfill/run.sh` (isolated Postgres only): merges made with production's own merge
+function; the case the finding names (the dropped record opted out, the kept record opted in later) and its mirror,
+a choice recorded after the merge, a future-dated moved opt-in, another business's merge and a row planted across
+businesses, the number-only limit, a merge made after #728, run twice, the exact rollback twice, drift refusals, a
+held lock, and the sizing check agreeing with the file.
+
 ### An opt-out wins a tie (D-247, same decision)
 
 `sql/zella_merge_ledger.sql` (shared, byte for byte, with #726) is built, not applied. It changes no row. Apply it
