@@ -421,7 +421,9 @@ after (`NN-4`, `DEC-1`). Where two files change the same function, the later one
    A3, B1 and C1 (`autoPayUnknown`), never a card charge. It adds the trigger `zella_billing_mode_new_subscription` on
    `subscriptions` (function md5 `a432439e7988d0081119cc4638d99a0f`): a new Stripe subscription on a row starts with no
    recorded mode. It adds the partial index `billing_events_subscription_reported_idx`, so each email's "reported"
-   lookup reads only applied subscription updates (building it holds webhook writes to `billing_events` briefly). It
+   lookup reads only applied subscription updates. Building it holds webhook writes to `billing_events` for the build,
+   at most 5 seconds (`statement_timeout`); a longer build fails the file, nothing changes, and the index is then built
+   apart with CREATE INDEX CONCURRENTLY, with the owner's approval. It
    takes the schema change lock and then the chain lock (one lock order, PR #742). It creates the trigger with CREATE OR
    REPLACE TRIGGER (never ACCESS EXCLUSIVE, so the call gate's reads of `subscriptions` never wait behind it); the
    rollback's DROP TRIGGER does take ACCESS EXCLUSIVE. Both wait at most 2 seconds for their locks (`lock_timeout`, as

@@ -136,8 +136,12 @@ create or replace trigger zella_billing_mode_new_subscription before update of e
   for each row execute function public.zella_billing_mode_new_subscription();
 -- every billing email asks whether the subscription's customer.subscription.updated was applied: an index of exactly
 -- those events (applied, no error), so the question reads a few rows, never the whole, growing billing_events table
--- (CodeAnt on #687). Built in this transaction, so the webhook's writes to billing_events wait for it (a share lock,
--- at most 2 seconds to get it, above); the partial index holds only applied subscription updates
+-- (CodeAnt on #687). Built in this transaction, so the webhook's writes to billing_events wait for the whole build (a
+-- share lock: at most 2 seconds to get it, above). lock_timeout bounds only that wait, so the build itself runs under a
+-- statement_timeout of 5 seconds (CodeAnt nitpick on #687): a build that runs longer fails the file, nothing changes,
+-- and the index is then built apart, with CREATE INDEX CONCURRENTLY, with the owner's approval. The partial index holds
+-- only applied subscription updates
+set local statement_timeout = '5s';
 create index if not exists billing_events_subscription_reported_idx on public.billing_events (ordering_key)
   where pipeline = 'stripe_v2' and type = 'customer.subscription.updated' and status = 'processed' and error is null;
 commit;

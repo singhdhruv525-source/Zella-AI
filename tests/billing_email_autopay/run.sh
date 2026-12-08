@@ -108,6 +108,19 @@ IDX=billing_events_subscription_reported_idx
 PLAN="set enable_seqscan = off; explain (costs off) select exists (select 1 from public.billing_events ev where ev.ordering_key = 'sub_x' and ev.pipeline = 'stripe_v2'
       and ev.type = 'customer.subscription.updated' and ev.status = 'processed' and ev.error is null)"
 [[ "$(q "$PLAN")" == *"$IDX"* ]] && ok "the reported lookup reads its own index ($IDX), never the whole events table" || bad "plan: $(q "$PLAN" | tr '\n' ' ')"
+# building the index blocks writes to billing_events (the webhook's inserts) for the whole build, and lock_timeout bounds
+# only the wait for the lock (CodeAnt nitpick on #687): the build runs under a statement_timeout of at most 5 seconds set
+# in the file's transaction right before it, so a build that runs longer fails the file, changing nothing
+IDXTO=$(python3 - "$F" <<'PY'
+import re, sys
+sql = re.sub(r'--[^\n]*', '', open(sys.argv[1]).read())
+i = sql.find('create index if not exists billing_events_subscription_reported_idx')
+sets = re.findall(r"set\s+local\s+statement_timeout\s*=\s*'(\d+)(ms|s)'", sql[:i])
+print('none' if i < 0 or not sets else int(sets[-1][0]) * (1000 if sets[-1][1] == 's' else 1))
+PY
+)
+[[ "$IDXTO" =~ ^[0-9]+$ ]] && [ "$IDXTO" -gt 0 ] && [ "$IDXTO" -le 5000 ] && ok "the index build runs under a statement_timeout of ${IDXTO} ms (at most 5 s), so webhook writes wait at most that long" \
+  || bad "index build statement_timeout: $IDXTO"
 
 # ---- server only (TEN-7): grants exactly as before; a signed-in person, even the business's own owner, is refused
 ACL="select coalesce(array_to_string(proacl, ','), 'none') from pg_proc where oid = 'public.zella_billing_email_common(uuid)'::regprocedure"
