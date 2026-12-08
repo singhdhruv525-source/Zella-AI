@@ -113,22 +113,22 @@ pass=0; fail=0
 ok() { pass=$((pass + 1)); echo "ok   $*"; }
 bad() { fail=$((fail + 1)); echo "FAIL $*"; }
 q() { "${P[@]}" -d "$DB" "$@"; }
-FNS="'zella_erase_customer', 'zella_erase_customer_records', 'zella_reconcile_call', 'zella_record_call_status', 'zella_record_inbound_call'"
+FNS="'zella_erase_customer', 'zella_erase_customer_records', 'zella_reconcile_call', 'zella_record_call_result', 'zella_record_call_status', 'zella_record_inbound_call'"
 # a fingerprint that could not be read fails the run (never two empty reads compared as equal)
 snapshot() { q -c "select pg_get_functiondef(p.oid), p.proowner, p.proacl from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname in ($FNS) order by p.proname" \
   || zclaim_fail "the functions' fingerprint could not be read"; }
 md5s() { q -c "select string_agg(md5(pg_get_functiondef(p.oid)), ' ' order by p.proname) from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname in ($FNS)" \
   || zclaim_fail "the functions' md5s could not be read"; }
-# production's versions of the provider's late writers, and this file's (the D-232 fence)
-LATE_FNS="5c1dd2c5d4b24c8f13aee8c7afec9cf6 4b9b7bacbf9dd67a289a5b889fba3811 91756805fb56d94e0d57f8657d77bc4a"
+# this file's versions of the provider's late writers (the D-232 fence), in name order
+LATE_FNS="5c1dd2c5d4b24c8f13aee8c7afec9cf6 4678cdb8a0ee79d25ffa55c8e79c65e1 4b9b7bacbf9dd67a289a5b889fba3811 91756805fb56d94e0d57f8657d77bc4a"
 
 # label | files of main's pending versions | md5 of zella_erase_customer and zella_erase_customer_records after this file
 # (then the three late writers, $LATE_FNS)
 cases=(
-  "production|                                                                                      |704a152750ececb04364918742c95251 1016f4c74497f7362883c9bd902dde0b $LATE_FNS"
-  "with #215|sql/zella_erase_customer_resolution_note.sql                                           |811c8de1ef96c7b01077a48a82045509 1016f4c74497f7362883c9bd902dde0b $LATE_FNS"
-  "with #223|sql/zella_customer_erasure_hold.sql                                                    |9e8a9bd6c1bb548f0859724a1db4df6b 1016f4c74497f7362883c9bd902dde0b $LATE_FNS"
-  "with #215 and #223|sql/zella_erase_customer_resolution_note.sql sql/zella_customer_erasure_hold.sql|41ab209f4af6abee44c36c3f4004ff95 1016f4c74497f7362883c9bd902dde0b $LATE_FNS"
+  "production|                                                                                      |704a152750ececb04364918742c95251 0184108cd86c06e9a09b049ebafd76c9 $LATE_FNS"
+  "with #215|sql/zella_erase_customer_resolution_note.sql                                           |811c8de1ef96c7b01077a48a82045509 0184108cd86c06e9a09b049ebafd76c9 $LATE_FNS"
+  "with #223|sql/zella_customer_erasure_hold.sql                                                    |9e8a9bd6c1bb548f0859724a1db4df6b 0184108cd86c06e9a09b049ebafd76c9 $LATE_FNS"
+  "with #215 and #223|sql/zella_erase_customer_resolution_note.sql sql/zella_customer_erasure_hold.sql|41ab209f4af6abee44c36c3f4004ff95 0184108cd86c06e9a09b049ebafd76c9 $LATE_FNS"
 )
 for c in "${cases[@]}"; do
   IFS='|' read -r label pre want <<< "$c"; want=$(echo $want)
@@ -142,7 +142,7 @@ for c in "${cases[@]}"; do
   q -f "$MIG" > /dev/null && q -f "$MIG" > /dev/null && ok "$label: applies, and again" || bad "$label: apply"
   [ "$(md5s)" = "$want" ] && ok "$label: new versions $want" || bad "$label: md5 $(md5s)"
   out=$(q -f "$FLOW" 2>&1) && ok "$label: calls.metadata keeps only the trigger keys; no second charge, no missed-call flag, no new callback; other customer and business untouched" || bad "$label: flow: $out"
-  out=$(q -f "$LATE" 2>&1) && ok "$label: a late status event, report and reconciliation for an erased call write nothing; a neighbour's call still gets its report (D-232)" || bad "$label: late: $out"
+  out=$(q -f "$LATE" 2>&1) && ok "$label: a late status event, report, reconciliation or callback result for an erased customer writes nothing; their open callbacks are closed; a neighbour's still get theirs (D-232)" || bad "$label: late: $out"
   out=$(q -f "$EVERYTHING" 2>&1) && ok "$label: #686's erasure flow still passes" || bad "$label: #686 flow: $out"
   q -f "$RB" > /dev/null && q -f "$RB" > /dev/null && ok "$label: rolls back, and again" || bad "$label: rollback"
   [ "$(snapshot)" = "$before" ] && ok "$label: rollback restores definitions, owner and grants exactly" || bad "$label: rollback drift"
@@ -152,6 +152,7 @@ done
 # a report that arrives while the erasure runs waits for it and is thrown away (late_race.sh)
 zclaim_build > /dev/null && for f in $STACK sql/zella_erase_customer_call_metadata.sql; do q -f "$REPO/$f" > /dev/null; done || bad "build for the race"
 out=$(bash "$REPO/tests/erase_customer_call_metadata/late_race.sh" "$DB" 2>&1); [ "$out" = RACE_OK ] && ok "a report arriving during the erasure waits for it and writes nothing (D-232)" || bad "late race: $out"
+out=$(bash "$REPO/tests/erase_customer_call_metadata/callback_race.sh" "$DB" 2>&1); [ "$out" = RACE_OK ] && ok "a callback result arriving during the erasure waits for it and writes nothing; the callback is closed (D-232)" || bad "callback race: $out"
 
 # guards: without the files it stacks on, on an unknown version and outside read committed, nothing changes
 zclaim_build > /dev/null || bad "build for the order check"

@@ -1,19 +1,24 @@
 -- Zella Voice: late details for an erased customer are thrown away (owner decision D-232, PRV-5). After the erasure,
 -- the provider's late end-of-call report, a later status event and a reconciliation for the customer's call write
--- nothing: no transcript, summary, recording or number back on the call, no callback, no lead, no new customer. A
--- neighbour's call still gets its report (the check is only for erased calls). Isolated test database only (QA-1); fake values.
+-- nothing: no transcript, summary, recording or number back on the call, no callback, no lead, no new customer. The
+-- erasure closes the customer's open callbacks (cancelled, do_not_contact), so none is dialed again, and a late result
+-- for one (zella_record_call_result) writes nothing. A neighbour's call and callback still get theirs (the checks are
+-- only for erased customers). Isolated test database only (QA-1); fake values.
 begin;
 do $$
 declare
   owner_id constant uuid := gen_random_uuid();
   biz uuid; target uuid; neighbour uuid; await_call uuid; n_call uuid; res text;
+  cb_call uuid; cb_staff uuid; cb_sched uuid; cb_new uuid; cb_nocust uuid; n_cb uuid;
   after_erasure jsonb; n_callbacks bigint; n_customers bigint; n_leads bigint; n_calls bigint;
 begin
   set local session_replication_role = replica;   -- the fixture only; everything below runs with every trigger
   insert into public.businesses (name, industry_id, is_active) select 'Late report test', id, true from public.industries limit 1 returning id into biz;
   insert into auth.users (id, email, email_confirmed_at) values (owner_id, 'late-owner-' || owner_id || '@example.com', now());
   insert into public.business_members (business_id, user_id, role, status) values (biz, owner_id, 'owner', 'active');
-  insert into public.customers (business_id, first_name, phone) values (biz, 'TARGETSECRET', '+15555550110') returning id into target;
+  -- the target is already do not contact (an opt-out recorded earlier), so production's do-not-contact trigger does not
+  -- fire again during the erasure: the erasure's own close is what closes their callbacks
+  insert into public.customers (business_id, first_name, phone, do_not_contact) values (biz, 'TARGETSECRET', '+15555550110', true) returning id into target;
   insert into public.customers (business_id, first_name, phone) values (biz, 'NEIGHBOURSECRET', '+15555550111') returning id into neighbour;
   -- each customer has a call still waiting for its report (status rank 3: in progress)
   insert into public.calls (business_id, customer_id, direction, status, from_number, started_at, answered_at, ai_handled, external_call_id, metadata)
@@ -24,6 +29,21 @@ begin
     values (biz, neighbour, 'inbound', 'answered', '+15555550111', now() - interval '10 minutes', now() - interval '10 minutes', true, 'late-neighbour',
             jsonb_build_object('awaiting_report', 'true', 'provider_status_rank', 3))
     returning id into n_call;
+  -- the target's callbacks: one being dialed from their call, one a member started by hand (no call), one due for the
+  -- dialer, one new; the neighbour's callback is being dialed too
+  insert into public.callbacks (business_id, customer_id, call_id, reason, status, contact_number, summary, auto_call, due_at)
+    values (biz, target, await_call, 'requested', 'in_progress', '+15555550110', 'TARGETSECRET call me', true, now() - interval '1 minute') returning id into cb_call;
+  insert into public.callbacks (business_id, customer_id, reason, status, contact_number, summary, auto_call, due_at)
+    values (biz, target, 'needs_human', 'in_progress', '+15555550110', 'TARGETSECRET by hand', true, now() - interval '1 minute') returning id into cb_staff;
+  insert into public.callbacks (business_id, customer_id, reason, status, contact_number, summary, auto_call, due_at)
+    values (biz, target, 'missed_call', 'scheduled', '+15555550110', 'TARGETSECRET later', true, now() - interval '1 minute') returning id into cb_sched;
+  insert into public.callbacks (business_id, customer_id, reason, status, contact_number, summary)
+    values (biz, target, 'other', 'new', '+15555550110', 'TARGETSECRET new') returning id into cb_new;
+  -- made from the target's call before the caller was linked to the customer: no customer key, only the call
+  insert into public.callbacks (business_id, call_id, reason, status, contact_number, summary, auto_call, due_at)
+    values (biz, await_call, 'after_hours', 'in_progress', '+15555550110', 'TARGETSECRET from the call', true, now() - interval '1 minute') returning id into cb_nocust;
+  insert into public.callbacks (business_id, customer_id, call_id, reason, status, contact_number, summary, auto_call, due_at)
+    values (biz, neighbour, n_call, 'requested', 'in_progress', '+15555550111', 'NEIGHBOURSECRET call me', true, now() - interval '1 minute') returning id into n_cb;
   set local session_replication_role = origin;
 
   perform set_config('request.jwt.claims', json_build_object('sub', owner_id, 'role', 'authenticated', 'aal', 'aal1')::text, true);
@@ -64,6 +84,31 @@ begin
     raise exception 'TEST_FAIL: the erased customer''s details came back';
   end if;
 
+  -- the erased customer's open callbacks are closed, so none is dialed or worked again
+  if exists (select 1 from public.callbacks where id in (cb_call, cb_staff, cb_sched, cb_new, cb_nocust)
+              and (status, outcome) is distinct from ('cancelled', 'do_not_contact')) then
+    raise exception 'TEST_FAIL: an erased customer''s callback was left open: %',
+      (select jsonb_agg(jsonb_build_object('status', status, 'outcome', outcome)) from public.callbacks where id in (cb_call, cb_staff, cb_sched, cb_new, cb_nocust));
+  end if;
+  if exists (select 1 from jsonb_array_elements(public.zella_claim_callbacks(50)) x where (x ->> 'callback_id')::uuid in (cb_call, cb_staff, cb_sched, cb_new, cb_nocust)) then
+    raise exception 'TEST_FAIL: the dialer claimed an erased customer''s callback';
+  end if;
+  -- the result of the calls that were being placed: nothing written
+  foreach res in array array[public.zella_record_call_result('callback', cb_call, 'connected', 'late-out-1', 'TARGETSECRET talked'),
+                             public.zella_record_call_result('callback', cb_staff, 'connected', 'late-out-2', 'TARGETSECRET talked'),
+                             public.zella_record_call_result('callback', cb_nocust, 'connected', 'late-out-3', 'TARGETSECRET talked')] loop
+    if res is distinct from 'ignored' then raise exception 'TEST_FAIL: a late callback result for an erased customer answered %', res; end if;
+  end loop;
+  if exists (select 1 from public.callback_attempts where callback_id in (cb_call, cb_staff, cb_sched, cb_new, cb_nocust))
+     or exists (select 1 from public.callbacks b where b.id in (cb_call, cb_staff, cb_sched, cb_new, cb_nocust) and to_jsonb(b)::text ~ '(TARGETSECRET|5555550110|late-out)') then
+    raise exception 'TEST_FAIL: a late callback result wrote onto an erased customer''s callback';
+  end if;
+
+  -- the neighbour's callback result is still recorded
+  res := public.zella_record_call_result('callback', n_cb, 'connected', 'late-out-n', 'NEIGHBOURSECRET talked');
+  if res is distinct from 'recorded' or not exists (select 1 from public.callback_attempts where callback_id = n_cb) then
+    raise exception 'TEST_FAIL: a callback of a customer who was not erased lost its result';
+  end if;
   -- the neighbour's call still gets its status and report
   perform public.zella_record_call_status('late-neighbour', 'ended', '+15555550199', null, '+15555550111', 'inbound', now(), 'customer-ended-call');
   perform public.zella_record_inbound_call('late-neighbour', '+15555550199', null, '+15555550111', now() - interval '10 minutes', now(), 600,
