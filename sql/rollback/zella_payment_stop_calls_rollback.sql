@@ -9,7 +9,7 @@
 -- file's version installed with its archived original gone: ROLLBACK_ARCHIVE_MISSING; one archived copy missing while
 -- the other is there: refused as well. Every check runs before anything is restored or deleted. Read committed only, under the zella_schema_change lock.
 -- Refuses while payment_stop_live is on (ROLLBACK_SWITCH_ON) or a request to turn it on waits
--- (ROLLBACK_REQUEST_WAITING), under the switch's own lock (CodeAnt on #676). Gives up after a 5 second wait for
+-- (ROLLBACK_REQUEST_WAITING), under the switch's own lock (CodeAnt on #676). Gives up after a 2 second wait for
 -- assistant_deliveries (lock_timeout, AI-12), changing nothing. Verify: tests/payment_stop_calls/run.sh.
 begin;
 do $$ begin
@@ -33,9 +33,9 @@ do $$ begin
   end if;
 end $$;
 -- AI-12: the check below is changed under ACCESS EXCLUSIVE on assistant_deliveries, which every call writes: a wait
--- longer than 5 seconds stops the rollback with "lock timeout", nothing changed (run it again when calls are quiet). Set
+-- longer than 2 seconds stops the rollback with "lock timeout", nothing changed (run it again when calls are quiet). Set
 -- after the advisory locks, so waiting for another schema change is unchanged.
-set local lock_timeout = '5s';
+set local lock_timeout = '2s';
 do $$
 declare a record; v_cur text; v_def text; v_md5 text; v_found boolean; v_any boolean;
   mine constant jsonb := jsonb_build_object('public.zella_call_gate(uuid)', '91549aa5a536820f8bc3cd4e1090551a',

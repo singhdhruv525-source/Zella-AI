@@ -766,7 +766,7 @@ most often needed:
   stopped and switched on. D-132 (owner, 5 Dec 2026): marking notifications read, support, data requests, exports and
   cancel or delete requests stay allowed; invitations are refused; removing or deactivating a member stays allowed. A
   new table with `business_id` must be added to the list, or the file refuses to apply.
-- **R12c (5 Dec 2026; built, not applied; its `assistant_deliveries` check change and its rollback's wait 5 seconds at
+- **R12c (5 Dec 2026; built, not applied; its `assistant_deliveries` check change and its rollback's wait 2 seconds at
   most, `lock_timeout`, `AI-12`, CodeAnt on #679: every call writes that table, so an ALTER queued behind a call would
   hold up every call after it):** `sql/zella_payment_stop_calls.sql` changes `zella_call_gate` and
   `zella_assistant_for_call`: a stopped business's calls are forwarded to its own fallback number (D-76), else closed
