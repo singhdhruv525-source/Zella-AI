@@ -39,6 +39,8 @@ if [ -z "$(dboid "$ZPG_TEMPLATE")" ]; then
   zlock "$ZPG_TEMPLATE" || { echo "REFUSED: another run is making the template $ZPG_TEMPLATE (set ZPG_TEMPLATE to a new name)"; exit 1; }
   [ -z "$(dboid "$ZPG_TEMPLATE")" ] && ZTPL_NEW=1
 fi
+# the names this run holds, for build_live.sh's claim check (#740): the database, and the template when this run makes it
+export ZELLA_NAME_CLAIMED="$ZT_DB$([ "$ZTPL_NEW" = 1 ] && echo " $ZPG_TEMPLATE")"
 zdrop() {   # $1 a database this run made, $2 its OID as made ('' = not recorded: nothing is dropped)
   local o; o=$(dboid "$1") || { echo "cleanup: $1 could not be checked; it is kept" >&2; return 0; }
   [ -n "$o" ] || return 0
