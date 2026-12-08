@@ -281,6 +281,7 @@ Not found (no record anywhere).
 | [D-260](#d-260) | 8 Dec 2026 | Decided | The card details rule tells the caller in the language of the call, not in a fixed English sentence | `sql/zella_no_card_details.sql` changed in place (built, not applied); pull request #288 (`claude/pending-migration-conflicts`; CodeAnt on #288) |
 | [D-261](#d-261) | 8 Dec 2026 | Decided | Merges made before #728 get the same opt-out carry, through a one-time backfill applied only with the owner's approval | [#728](https://github.com/singhdhruv525-source/Zella-AI/pull/728) (open), `sql/zella_merge_opt_out_backfill.sql` (built, not applied) |
 | [D-262](#d-262) | 8 Dec 2026 | Decided (not started; after the open pull requests close) | Screen work: the admin dashboard settings reviewed first, then the whole build team reviews and redesigns the CRM and dashboard screens | screen work in HANDOFF's build list, mock-ups first (D-227) |
+| [D-263](#d-263) | 8 Dec 2026 | Decided (not built; sender identity status to verify; grace mapping to confirm) | The owner's answers on the admin dashboard settings review: two-owner deletion switch, two-person legal publishing, prices only through the owner's price list, two menus stay, grace only on request, sender identity | admin settings rebuild, after the mock-ups are approved (D-262) |
 
 ## Each decision
 
@@ -1340,6 +1341,19 @@ _(6 Dec 2026; Decided; rules: UX-9, UX-10, BRD-2; [#726](https://github.com/sing
 ### D-262
 
 **Screen work after the open pull requests: the admin settings first, then the CRM and dashboard screens.** The owner, on 8 Dec 2026, on screen work: (1) After every open pull request is closed, the whole build team of five reviews the CRM and dashboard screens and updates their design. The team follows `docs/DESIGN_SYSTEM.md`, makes a mock-up first (D-227), and uses the design plugins: design-critique, design-system, ux-copy, accessibility-review, frontend-design and unslop. (2) Before the CRM work comes the admin dashboard settings. In the owner's words, they "don't look like actual settings". A settings specialist reviews them now, read only, and proposes what to remove, move, reword or add, according to Zella Voice's features, with mock-ups for the owner's approval. Building follows the owner's approval and the open pull requests closing. _(8 Dec 2026; Decided; rules: D-227, `docs/DESIGN_SYSTEM.md`; not started)_
+
+### D-263
+
+**The owner's answers on the admin dashboard settings review (8 Dec 2026).** The settings specialist's review (D-262) asked the owner a set of questions; the answers:
+
+1. **Automatic data deletion:** turning it on needs both owners, like every other live switch.
+2. **Legal documents:** publishing needs a second person to approve. The same admin can't be both reviewer and publisher.
+3. **Plan prices:** they change only through the owner's price list. Price editing is removed from admin Settings for billing admins.
+4. **Industry configuration, and Modules and features:** both stay in the main admin menu.
+5. **Payment grace days:** in the owner's words, "the grace period only be given when business will reach to zella voice". There is no automatic grace once the payment stop is on; grace is given only when the business contacts Zella Voice, as a manual grant. How this maps onto the existing grace-days setting: to confirm in the build plan.
+6. **Sender identity:** in the owner's words, "when any business receive any text or email that should be from zella voice but when customer receive any email or text messages that should be from that businesses email and phone number". Messages to a business come from Zella Voice's sender; messages to a business's customers come from that business's own phone number and email. Current status: to verify (how the product sends today is being checked).
+
+Not decided: whether the admin team page moves into Settings (the owner skipped that question). Still pending: the owner's approval of the admin mock-ups. _(8 Dec 2026; Decided; rules: D-227, D-262, `NN-4`, `NN-8`; not built)_
 
 ## Needs a number or conflicts
 

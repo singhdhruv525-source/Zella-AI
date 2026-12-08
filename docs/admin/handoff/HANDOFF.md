@@ -69,7 +69,16 @@ exact-text fix), #725 (`zella_callback_customer`; backfill skipped, D-257), the 
 3. **Screen work: D-262.** The admin dashboard settings first: a settings specialist reviews them now, read only,
    with mock-ups for approval. Then, once every open pull request is closed, the whole build team reviews and redesigns
    the CRM and dashboard screens (design system, mock-up first, the design plugins). Build list, group 3.
-4. **Merges made before #728: D-261.** The owner approved the one-time backfill that carries their opt-outs
+4. **Admin settings answers: D-263.** Turning on automatic data deletion needs both owners, as every live switch does.
+   Publishing a legal document needs a second person to approve, so the same admin can't review and publish it. Plan
+   prices change only through the owner's price list, and price editing leaves admin Settings for billing admins.
+   Industry configuration, and Modules and features, stay in the main admin menu. Payment grace: "the grace period only be given when business will reach to zella voice". There is no
+   automatic grace once the payment stop is on; grace is a manual grant when the business contacts Zella Voice. How
+   this maps onto the existing grace-days setting is to be confirmed in the build plan. Sender identity: "when any business receive any text or email that should be from zella voice but when customer receive any email or text messages that should be from that businesses email and phone number". So
+   messages to a business come from Zella Voice, and messages to its customers come from the business's own number and
+   email (status: to verify). Not decided: whether the admin team page moves into Settings (the owner skipped it).
+   Pending: the owner's approval of the admin mock-ups.
+5. **Merges made before #728: D-261.** The owner approved the one-time backfill that carries their opt-outs
    (`sql/zella_merge_opt_out_backfill.sql`, in #728); applied only on its own deploy card, after the read-only sizing
    check (`sql/checks/merge_opt_out_backfill_count.sql`) and a backup.
 
@@ -117,6 +126,9 @@ agent in `docs/DECISIONS.md`, `docs/MEMORY.md` and the sections it affects.
 - D-262, first: the admin dashboard settings ("they don't look like actual settings", the owner, 8 Dec). A settings
   specialist reviews them now, read only, and proposes what to remove, move, reword or add, according to Zella Voice's
   features, with mock-ups for the owner's approval. Building follows that approval and the open pull requests closing.
+- D-263: the owner's answers for that settings work (two-owner deletion switch, two-person legal publishing,
+  prices only through the owner's price list, the two menus stay, grace only on request, sender identity to verify;
+  the team page's place not decided). Build after the mock-ups are approved.
 - D-262, then: the whole build team of five reviews the CRM and dashboard screens and updates their design, after every
   open pull request is closed. The team follows `docs/DESIGN_SYSTEM.md`, makes a mock-up first, and uses the design
   plugins: design-critique, design-system, ux-copy, accessibility-review, frontend-design and unslop.

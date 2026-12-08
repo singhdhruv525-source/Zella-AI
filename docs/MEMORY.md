@@ -287,7 +287,15 @@ inactive, except `zella_usage_thresholds` and `zella_billing_reconcile` (checked
   settings first, reviewed now, read only, by a settings specialist with mock-ups for approval; then, after every open
   pull request closes, the whole build team of five reviews and redesigns the CRM and dashboard screens, following
   `docs/DESIGN_SYSTEM.md`, mock-up first (D-227), with the design plugins: design-critique, design-system, ux-copy,
-  accessibility-review, frontend-design and unslop).
+  accessibility-review, frontend-design and unslop), and D-263 (the owner's answers on the admin settings review:
+  turning on automatic data deletion needs both owners; publishing a legal document needs a second person, never the
+  same admin as reviewer and publisher; plan prices change only through the owner's price list, and billing admins
+  lose price editing in admin Settings; industry configuration, and modules and features, stay in the main admin
+  menu; payment grace, in the owner's words "the grace period only be given when business will reach to zella voice", so no automatic grace once the payment stop is on, only a manual
+  grant when the business contacts Zella Voice, its mapping onto the grace-days setting to confirm in the build plan;
+  sender identity, in the owner's words "when any business receive any text or email that should be from zella voice but when customer receive any email or text messages that should be from that businesses email and phone number", so messages to businesses come from Zella Voice and messages to a
+  business's customers from that business's own number and email, status to verify; not decided: whether the admin
+  team page moves into Settings; pending: the owner's approval of the admin mock-ups).
 
 - **The pending migrations don't all apply together (release rehearsal, 5 Dec 2026):** `tests/release_rehearsal/run.sh`
   on origin/main (812766f6) applies 107 of the 125 pending files in deploy order (`docs/admin/deploy-order.txt`), each
