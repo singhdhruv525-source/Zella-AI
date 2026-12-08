@@ -14,7 +14,7 @@ const realFetch = globalThis.fetch;
 const j = (b: unknown, s = 200) => new Response(JSON.stringify(b), { status: s });
 const idToken = (c: unknown) => `h.${btoa(JSON.stringify(c)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "")}.s`;
 const TOKEN = { access_token: "test-access-token", refresh_token: "test-refresh-token", scope: "openid email https://www.googleapis.com/auth/business.manage",
-  id_token: idToken({ sub: "1234567890", email: "owner@example.com" }) };
+  id_token: idToken({ iss: "https://accounts.google.com", aud: "gp-client", sub: "1234567890", email: "owner@example.com" }) };
 const LIST = [{ id: CAND, title: "Shop A", address_line: "1 Main St", can_link: true, reason: null }];
 
 function mock(route: (c: Call) => Response | null, fn: (calls: Call[]) => Promise<void>, limiter: (c: Call) => Response = () => j(true)) {
@@ -167,6 +167,16 @@ Deno.test("finish: without the Business Profile scope nothing is saved", mock(
     assertEquals([r.status, (await r.json()).error], [400, "scope_missing"]);
     assert(!calls.some((c) => c.url.endsWith("connection_save")));
   }));
+// an ID token for another client, or not from Google, is refused before anything is saved (coordinator hardening of #268)
+for (const [claims, error] of [[{ aud: "other-client" }, "wrong_audience"], [{ iss: "https://evil.example.com" }, "wrong_issuer"]] as const) {
+  Deno.test(`finish: an ID token with ${error.replace("_", " ")} is refused, nothing saved`, mock(
+    (c) => c.url === "https://oauth2.googleapis.com/token"
+      ? j({ ...TOKEN, id_token: idToken({ iss: "https://accounts.google.com", aud: "gp-client", sub: "1234567890", ...claims }) }) : null, async (calls) => {
+      const r = await post({ action: "finish", code: "CODE", state: await state() });
+      assertEquals([r.status, (await r.json()).error], [400, error]);
+      assert(!calls.some((c) => c.url.endsWith("connection_save")));
+    }));
+}
 Deno.test("finish: no refresh token, nothing saved", mock(
   (c) => c.url === "https://oauth2.googleapis.com/token" ? j({ ...TOKEN, refresh_token: undefined }) : null, async (calls) => {
     const r = await post({ action: "finish", code: "CODE", state: await state() });
