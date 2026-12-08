@@ -766,12 +766,12 @@ most often needed:
   stopped and switched on. D-132 (owner, 5 Dec 2026): marking notifications read, support, data requests, exports and
   cancel or delete requests stay allowed; invitations are refused; removing or deactivating a member stays allowed. A
   new table with `business_id` must be added to the list, or the file refuses to apply.
-- **R12c (5 Dec 2026; built, not applied):** `sql/zella_payment_stop_calls.sql` changes `zella_call_gate` and
+- **R12c (5 Dec 2026; built, not applied; its `assistant_deliveries` check change and its rollback's wait 5 seconds at
+  most, `lock_timeout`, `AI-12`, CodeAnt on #679: every call writes that table, so an ALTER queued behind a call would
+  hold up every call after it):** `sql/zella_payment_stop_calls.sql` changes `zella_call_gate` and
   `zella_assistant_for_call`: a stopped business's calls are forwarded to its own fallback number (D-76), else closed
   with the urgent alert `payment_stop_no_number` (D-126). Applied before `sql/zella_money_dates.sql`, whose rebuild must
-  accept R12c's gate (engineering order from the main session, not an owner decision). Its change of the
-  `assistant_deliveries` outcome check, and the rollback's, wait 5 seconds at most (`lock_timeout`, `AI-12`; CodeAnt
-  on #679): every call writes that table, so an ALTER queued behind a call would hold up every call after it.
+  accept R12c's gate (engineering order from the main session, not an owner decision).
 - **Callbacks: at most 2 attempts (owner, 5 Dec 2026, PL2, D-103):** every business, now (`COM-4`). Missed-call and
   new-lead callbacks offer 1 or 2 tries (web, `owner-provision-business`, the database); a 3 from an industry default or
   an older app is saved as 2; `callbacks.max_attempts` defaults to 2 and is kept at 2 or less by a trigger (also when a
