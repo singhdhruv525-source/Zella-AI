@@ -5,7 +5,8 @@
 -- the platform outbox while email_live is off (NN-3, ARC-8). Dates are written on the business's own clock in American
 -- style with the zone named (AA21, AA27). No customer or caller data in any of them (COM-5, PRV-3).
 -- Purpose:
---   1. The queue takes the codes M2 to M27 (M1 was retired with the read only stage, D-112) and U1 to U4; a named person may also be an invitation of the same business
+--   1. The queue takes the codes M2 to M27 (M1 was retired with the read only stage, D-112; the code and key checks refuse it)
+--      and U1 to U4; a named person may also be an invitation of the same business
 --      ({"invitation_id": ...}, M27), resolved by the claim from that business's invitations only.
 --   2. Helpers: zella_business_email (the one call point every Must email uses, also for the events whose own function
 --      doesn't exist yet), zella_email_people (active members of one business by role), zella_email_person (a person in
@@ -32,7 +33,7 @@
 --      setting legal_postal_address is set (AA30); every other value as before.
 -- Already wired elsewhere (built, not applied): M7 is P16, M19 is E14, M20 is E15 and M26 is D5 without a fallback
 -- (sql/zella_billing_email_fixes.sql). Waiting for their event's own function (template and call point ready, nothing
--- calls them yet): M1 (no read only stage exists), M6 (emergency acknowledgement, claude/aiphone-backend), M8 (number
+-- calls them yet): M6 (emergency acknowledgement, claude/aiphone-backend), M8 (number
 -- moves, claude/aiphone-backend), M9, M10 and M11 (texting registration and pauses: no table yet), M12 (ownership
 -- transfer), M13 (support access), M14 (impersonation), M22 and M23 (industry updates and safety lines).
 -- Who can do what after it: nothing new for signed in users. Every new function is server only (revoked from public,
@@ -100,9 +101,9 @@ end $$;
 -- 1. The queue takes the Must and usage codes; an invitation of the same business can be a named person
 -- ---------------------------------------------------------------------------------------------------------------
 alter table public.billing_email_intents drop constraint if exists billing_email_intents_code_check;
-alter table public.billing_email_intents add constraint billing_email_intents_code_check check (code ~ '^([A-I][0-9]{1,2}|P[0-9]{1,2}|S7|M[0-9]{1,2}|U[1-4])$');
+alter table public.billing_email_intents add constraint billing_email_intents_code_check check (code ~ '^([A-I][0-9]{1,2}|P[0-9]{1,2}|S7|M([2-9]|1[0-9]|2[0-7])|U[1-4])$');
 alter table public.billing_email_intents drop constraint if exists billing_email_intents_dedupe_key_check;
-alter table public.billing_email_intents add constraint billing_email_intents_dedupe_key_check check (dedupe_key ~ '^email:([A-I][0-9]{1,2}|P[0-9]{1,2}|S7|M[0-9]{1,2}|U[1-4]):' and length(dedupe_key) <= 250);
+alter table public.billing_email_intents add constraint billing_email_intents_dedupe_key_check check (dedupe_key ~ '^email:([A-I][0-9]{1,2}|P[0-9]{1,2}|S7|M([2-9]|1[0-9]|2[0-7])|U[1-4]):' and length(dedupe_key) <= 250);
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- 2. Helpers
