@@ -64,7 +64,9 @@ Two existing guards stay as they are:
 - `sql/zella_ai_model_gate.sql`: the allowed list `ai_model_choices`, `ai_model_eval_runs`, change requests, and a
   trigger that refuses API writes to the six platform settings.
 - `sql/zella_model_defaults.sql` (applied): no model name as a fallback inside database functions. A missing setting
-  means no work is claimed (or, for calls, a "not ready" problem), never a guessed model.
+  means no work is claimed for call summaries, knowledge drafts and review drafts (for calls, a "not ready" problem);
+  for spam, only the AI opinion step is skipped, and `zella_spam_claim_work` still claims incidents and weekly reports.
+  Never a guessed model.
 
 ---
 
@@ -152,8 +154,9 @@ write it (decision D2, option A).
 | `ai_model_eval_runs` | add `industry_id uuid null` (references `industries`), add `provider text null` (required when the key is `voice_llm_model`), index `(setting_key, value, industry_id, seq desc)` | today a run has no industry, so "passed for this business's industry" can't be answered (AI-16, BIZ-10) |
 | `zella_ai_model_eval_record` | new overload with `p_industry` and `p_provider`; the old one keeps working and records a run with no industry | the future runner records one run per industry |
 | `assistant_deliveries` | add `llm_provider`, `llm_model`, `model_source` (`business` or `platform`) | which model each call was served with, for cost by model |
-| `knowledge_gaps`, review drafts, `spam_incidents` | record the model used on the item (`call_insights.model` already exists) | cost by model per job |
-| The four AI job queues (call summaries, knowledge drafts, review reply drafts, spam opinion) | each claimed item gets the work envelope of `docs/ARCHITECTURE.md` §6.9 (D-179, `TEN-13`): `claim_token_hash` (sha256, never the token), `claimed_at`, `claim_expires_at`, and the `provider`, `model` and `source` the resolver gave at that claim, stamped on the item. Each completion takes the business, the item and the claim token, and the database checks them before it records the result or any usage: another business's item answers `TENANT_MISMATCH`, and a stale or wrong token (a claim that timed out and was claimed again) answers `CLAIM_LOST` and records nothing. Usage is written with the model stamped at that claim, never one stored later. A queue already moved to the envelope by the G4 rollout (D-179) is reused as it is. The old paths are closed in the same step (the #716 lesson). For the call summary, knowledge draft and review draft queues, the old claim and completion functions that take only an item id are revoked from `service_role` (they answer `CLAIM_TOKEN_REQUIRED`). The spam queue is different: its completion, `zella_spam_finish_work(p_incident_id, p_claim, p_result)`, already takes a claim token and checks it against the stored claim (`spam_incidents.workflow_claim`, kept raw); it is adapted, not revoked: it also takes the business (`TENANT_MISMATCH`), stores and checks the token's hash instead of the raw token, and records usage with the model stamped at the claim; its tests cover the existing token check as well as the new business check. For every queue, and a guard trigger lets a claimed item's status and claim columns change only through its envelope functions, so a direct `service_role` update can't bypass the token check | a late result from an old claim can never be recorded, or counted against a newer model |
+| `knowledge_gaps`, `reviews`, `spam_incidents`, `call_insights` | **no new column.** The model used for each item is kept only in the server-only `ai_job_attempts` table below. `knowledge_gaps` and `spam_incidents` already allow tenant SELECT (`knowledge_gaps_member_select` for every active member; `spam_incidents_read` for owners, admins and managers, with table grants to `authenticated`), so a model column there would show each business its model, against §8. `call_insights.model` already exists; `call_insights` has no SELECT grant to `authenticated` (`sql/baseline/10_table_grants.sql`), so it stays server only, and the test below keeps it so | §8 (owner only) |
+| new: `ai_job_attempts` (tenant-owned, **server only**: row security on, no policy, no grant to `anon` or `authenticated`; `service_role` writes only through the envelope functions) | one row per claim attempt: `business_id`, `job`, `source_table`, `source_id`, `claim_token_hash` (sha256, never the token), `provider`, `model`, `source` (`business` or `platform`), `claimed_at`, `claim_expires_at`, `completed_at`, `outcome` (`done`, `claim_lost`, `failed`, null while open). Primary key `(business_id, source_table, source_id, claim_token_hash)` (TEN-10); index `(source_table, source_id, claimed_at desc)` for "the item's current claim" (DB-15) | where the work envelope, and the model each attempt was claimed with, live, unseen by the business. Chosen over column grants on the item tables: those need table SELECT revoked and every other column granted again, and any column added later is a new chance to leak |
+| The four AI job queues (call summaries, knowledge drafts, review reply drafts, spam opinion) | each claim gets the work envelope of `docs/ARCHITECTURE.md` §6.9 (D-179, `TEN-13`) as one `ai_job_attempts` row: `claim_token_hash` (sha256, never the token), `claimed_at`, `claim_expires_at`, and the `provider`, `model` and `source` the resolver gave at that claim. Nothing of it is stamped on the item, which a member may read. Each completion takes the business, the item and the claim token, and the database checks them before it records the result or any usage: another business's item answers `TENANT_MISMATCH`, a stale token (an earlier attempt of the same item and business: a claim that timed out and was claimed again) answers `CLAIM_LOST` and records no result, but it does record that attempt's usage (§4.5): the provider was paid for it. A token that matches no attempt of that item records nothing (`CLAIM_LOST`). Usage is written with the model of that attempt's row, never one stored later. A queue already moved to the envelope by the G4 rollout (D-179) is reused as it is. The old paths are closed in the same step (the #716 lesson). For the call summary, knowledge draft and review draft queues, the old claim and completion functions that take only an item id are revoked from `service_role` (they answer `CLAIM_TOKEN_REQUIRED`). The spam queue is different: its completion, `zella_spam_finish_work(p_incident_id, p_claim, p_result)`, already takes a claim token and checks it against the stored claim (`spam_incidents.workflow_claim`, kept raw); it is adapted, not revoked: it also takes the business (`TENANT_MISMATCH`), checks the token's hash in `ai_job_attempts` instead of the raw token (`spam_incidents.workflow_claim`, which owners, admins and managers of the business can read today, is no longer written and is cleared on the items still holding one), and records usage with the model stamped at the claim; its tests cover the existing token check as well as the new business check. For every queue, and a guard trigger lets a claimed item's status and claim columns change only through its envelope functions, so a direct `service_role` update can't bypass the token check | a late result from an old claim can never be recorded, or counted against a newer model |
 
 ### 4.5 Usage and cost by model (CST-1, CST-3, BIL-9)
 
@@ -161,11 +164,16 @@ write it (decision D2, option A).
   `provider`, `model`, `source` (`business` or `platform`), `seconds` (calls) or `input_tokens` and
   `output_tokens` (jobs), `source_table`, `source_id`, `occurred_at`. No message text, transcript or phone number
   (PRV-7).
-  - **Counted once (BE-4, BIL-3, TEN-10).** The key is `(business_id, source_table, source_id, job)`, with
-    `business_id` in it. A unique key on a table partitioned by month must include the partition key, so the key is
-    kept in a small unpartitioned table, `ai_model_usage_keys` (the same four columns, primary key on all four,
-    server only, row security on, no grants). The usage row and its key are written in one transaction, and a key
-    that already exists means the report is a retry: nothing is written.
+  - **Counted once per attempt (BE-4, BIL-3, TEN-10).** The key is `(business_id, source_table, source_id, job,
+    attempt)`, with `business_id` in it. `attempt` is the claim's `claim_token_hash` for a job (one per
+    `ai_job_attempts` row) and the delivery id for a call (a call has one end-of-call report). Each attempt is a
+    separate provider bill: when a claimed attempt uses tokens and its completion is lost, the item is claimed again
+    under a new token, and both attempts' costs are stored, each under its own key. Only a repeat of the same
+    attempt's report is a retry. A unique key on a table partitioned by month must include the partition key, so the
+    key is kept in a small unpartitioned table, `ai_model_usage_keys` (the same five columns, primary key on all
+    five, server only, row security on, no grants). The usage row and its key are written in one transaction, and a
+    key that already exists means the report is a retry: nothing is written. `ai_model_usage` gets an `attempt`
+    column too.
   - **Where the business comes from (TEN-4, TEN-13).** A usage row's `business_id` is always the source row's own
     `business_id` (the call or `assistant_deliveries` row, or the claimed work item), never a value the worker
     reports.
@@ -173,9 +181,10 @@ write it (decision D2, option A).
     `assistant_deliveries.business_id` can be null on `main`: a delivery with no business writes no usage row; it is
     quarantined and alerted (TEN-12), never assigned to a business by guesswork.
   - Jobs: the worker reports the provider's token counts in the completion call it already makes. The database first
-    checks the envelope (the claimed item, its business and the claim token) against the stored item, then writes
-    the row with the item's business; a mismatch is refused with `TENANT_MISMATCH` and writes nothing. The worker
-    decides nothing.
+    checks the envelope (the claimed item, its business and the claim token) against the item and its
+    `ai_job_attempts` rows, then writes the row with the item's business and that attempt's model; another business
+    is refused with `TENANT_MISMATCH` and writes nothing. A stale attempt's report (`CLAIM_LOST`) still writes its
+    usage under its own attempt key, and nothing else. The worker decides nothing.
 - **`ai_model_rates`** (platform-owned): `provider`, `model`, `unit` (`per_minute`, `per_1k_input_tokens`,
   `per_1k_output_tokens`), `rate_micro_usd bigint` (millionths of a dollar, an integer, DB-11), `effective_from`,
   `created_by`. Seen and added only by the two owners, like provider rates today (AP10, O3). Earlier usage keeps
@@ -252,6 +261,8 @@ the rollback restores it exactly (DB-4), the pattern `sql/zella_model_defaults.s
 
 - No business-facing function, view, export, report, email, text or app screen returns a business's model, its
   source, its cost or its recommendation. The tables have no grant to `authenticated`.
+- **Work items the business can read carry no model.** `knowledge_gaps` and `spam_incidents` are readable by the
+  business, so the model of each claimed item is kept in the server-only `ai_job_attempts` (§4.4), never on the item.
 - `zella_assistant_config` and `zella_brain_context` are already `service_role` only; keep it that way. The assistant
   sent to the voice provider carries the model, as today; it never reaches the business.
 - **Audit records need care.** `audit_logs` is readable by business members for rows that carry their `business_id`
@@ -362,11 +373,13 @@ Every case is written first and seen failing (QA-3).
 | Members can't see it | every role of A (owner to viewer) through `authenticated`: no select on the new tables; no execute on the new functions; no model name in `audit_logs` rows they can read (the `platform.business_model_*` rows keep their `business_id` and the restrictive policy hides them from every role, D7); `zella_call_insights_list` and other member reads return no model |
 | Wrong role | read-only admin, admin with `ai.configure`, super admin who is not an owner, no actor, unknown actor: `APPROVER_REQUIRED`; the owner and the partner pass; a former partner is refused; set without a fresh code is refused at the edge |
 | Wrong plan | Core, `base`, `pro`, no plan, shared subscription only: `PLAN_BELOW_MIN`; Nova, Apex, Custom: allowed; a downgrade saved for next period: still used until then, paused after; upgrade again: stays paused until resumed; a business below Nova with a saved choice still appears in the list as paused, and Clear works for it |
-| AI job claims | a call summary claimed, timed out and claimed again under another model: the first claim's late completion answers `CLAIM_LOST` and records no result and no usage; the second records its result with the model stamped at its claim; another business's item answers `TENANT_MISMATCH`; with a claim held, the old item-id-only completion and a direct `service_role` update of the claim columns are both refused |
+| Usage per attempt | a knowledge draft claimed (attempt 1, model X) whose completion is lost, claimed again after the timeout (attempt 2, model Y): attempt 1's late report answers `CLAIM_LOST`, records no result, and stores one usage row with model X under attempt 1's key; attempt 2's report stores its result and one row with model Y; both costs appear in the estimate; repeating either report adds nothing; a token that matches no attempt stores nothing; the same for a call summary, a review draft and a spam opinion |
+| Model stays server only | for each of `knowledge_gaps`, `reviews`, `spam_incidents` and `call_insights`, the list of columns is the same before and after PR 2 (no model, provider or source column is added); every role of A (owner to viewer) through `authenticated` has no privilege on `ai_job_attempts` (`has_table_privilege`) and none on `call_insights.model` (`has_column_privilege`); A's owner reading `knowledge_gaps` and `spam_incidents` after a claim with a business model sees no model name in any column (`row_to_json` of each row searched for the model value); `spam_incidents.workflow_claim` is null after a claim |
+| AI job claims | a call summary claimed, timed out and claimed again under another model: the first claim's late completion answers `CLAIM_LOST` and records no result (only its own usage, as in the row above); the second records its result with the model of its own attempt row; another business's item answers `TENANT_MISMATCH`; with a claim held, the old item-id-only completion and a direct `service_role` update of the claim columns are both refused |
 | Not on the list | `NOT_IN_ALLOWED_LIST`; removing a value in use is refused by the foreign key, and `paused_reason` accepts no `not_on_list` value |
 | No passing evaluation | no run: `NEEDS_PASSING_EVAL`; latest run failed after an earlier pass: refused; a pass for another industry only: refused; a pass with no industry: refused (decision D1 A); evaluation fails later: the hourly check pauses it and jobs fall back |
 | Phone calls pair | clearing either key clears both rows; a model whose evaluation stops passing pauses both rows with the same reason, and the job falls back to the platform pair; resume restores both or neither; provider without model, or model without provider: `PAIR_REQUIRED`; a model whose passing run was made with another provider: `NEEDS_PASSING_EVAL` on set and on resume, and the hourly check pauses it (`eval_not_passing`); a provider the assistant check doesn't know: `PROVIDER_NOT_CHECKED`; the resolver never mixes sources |
-| Resolver | kill switch off: platform for everyone; every pause reason: platform plus reason; no platform value and no business value: no work claimed, as today |
+| Resolver | kill switch off: platform for everyone; every pause reason: platform plus reason; no platform value and no business value: call summaries, knowledge drafts and review drafts claim no work, as today; spam (`zella_spam_claim_work`) still claims its incidents and weekly reports, with no `ai` request on the items and no `ai_job_attempts` row, as today |
 | Pilot first | while the switch has never been on: a choice for business A saves, a choice for business B is refused (`ONE_BUSINESS_FIRST`) and changes nothing; after the first switch-on, B saves; switching off and on again keeps every saved choice |
 | Idempotency and races | same value twice: `UNCHANGED`, one history row; two owners saving the same row at once: one wins, the other gets the new state; a retried usage report: one ledger row |
 | Rollouts | a pinned business can't be a pilot; the 5% group skips it |
@@ -386,7 +399,8 @@ Every case is written first and seen failing (QA-3).
 - **Code:** each SQL file ships with an exact rollback in `sql/rollback/` that restores the archived function
   definitions (md5 checked) and refuses while choices exist (DB-4, DB-5). It removes only functions, triggers,
   switches and empty structure it created. **It never drops or empties an append-only record:**
-  `business_ai_model_history`, the recommendations history, `ai_model_usage` with `ai_model_usage_keys`, and
+  `business_ai_model_history`, the recommendations history, `ai_model_usage` with `ai_model_usage_keys`,
+  `ai_job_attempts` (the attempts the usage keys name), and
   `ai_model_rates` stay with every row, their row security and their grants (no one but the server and the two owners
   reads them, as before the rollback). Each is declared in `docs/admin/deploy-order.txt` as `keeps:` for that file, and
   the release rehearsal (`tests/release_rehearsal/run.sh`) reports a kept table whose columns, row security or grants
@@ -406,7 +420,7 @@ Each one: one purpose, its own tests, its own rollback, docs kept true in the sa
 | PR | What | Changes behavior? |
 |---|---|---|
 | 1 | Data and rules: eval runs by industry, `business_ai_models`, history, recommendations, the resolver, set, clear, resume, recommend, the list read (without the cost estimate, which PR 3 adds), the kill switch (off), the hourly check (off) | No: no job reads the resolver yet |
-| 2 | Jobs use the resolver: `zella_assistant_config`, the four claim functions with the work envelope and token-checked completions (§4.4), `assistant_deliveries` columns, rollout pinning; the four n8n workflows carry the envelope into the new completions (with tests) | Only when the kill switch is on and a choice exists |
+| 2 | Jobs use the resolver: `zella_assistant_config`, the server-only `ai_job_attempts`, the four claim functions with the work envelope and token-checked completions (§4.4), `assistant_deliveries` columns, rollout pinning; the four n8n workflows carry the envelope into the new completions (with tests) | Only when the kill switch is on and a choice exists |
 | 3 | Usage and cost: `ai_model_usage` and its key table `ai_model_usage_keys`, `ai_model_rates`, the four workflows pass the provider's token counts in their completions (with tests), the estimated cost in the list read | No change to any price or limit |
 | 4 | Edge actions in `aiphone.ts` and `mfa_gate.ts` | No |
 | 5 | The Models screen, desktop and phone | No |
@@ -472,3 +486,6 @@ still needs the other owner's approval. The plan follows that and sends the othe
 6. `voice_pricing` stores rates as `numeric` with one rate for all AI models, not integer minor units per model
    (DB-11); the new rates table does not copy that.
 7. `agents_list` loads every receptionist and pages in the browser (SCL-1). The new list pages on the server.
+8. `knowledge_gaps` and `spam_incidents` are readable by the business (every active member, and owners, admins and
+   managers), so anything written on those rows reaches the business. The spam queue's raw claim token
+   (`spam_incidents.workflow_claim`) is one such value today; PR 2 stops writing it (§4.4).
