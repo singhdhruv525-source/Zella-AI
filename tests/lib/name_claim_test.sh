@@ -19,6 +19,8 @@
 #   7. a session still connected to the run's database ("being accessed by other users") doesn't stop its drop;
 #   8. the run made and recorded its template, then its claim session died, and another live run claimed that
 #      template (it is current, so that run uses it): this run's cleanup keeps it and fails (the tenant review on #740);
+#  8b. the same, with the other run connected to that database: its sessions are never ended by this run's cleanup
+#      (sessions are ended only once the claim is confirmed as this run's; the tenant review of fabcdf5f, its case 1b);
 #   9. the run's claim session died before it built anything, and another run claimed the name and made it: this run's
 #      zclaim_record records nothing (the other run's OID is never taken as this run's), and cleanup keeps it;
 #  10. a claim session matched by process ID only: build_live.sh also matches its run-unique application_name, so a
@@ -176,6 +178,19 @@ TBO=$(dboid "${N}_tb")
 [[ "$out" == *OTHER_RUN_HOLDS_IT* && "$out" == *"is claimed by another run now"* && "$out" != *"rc=0"* ]] && [ -n "$TBO" ] \
   && ok "8. a template this run made and recorded, claimed by another run after this run's claim session died: kept, and the run fails" \
   || bad "8. dead session, template claimed by another run: '${N}_tb' is '$TBO'; $(echo "$out" | grep -m3 -E 'OTHER|FAIL|cleanup|rc=')"
+unhold; clear
+# 8b. as 8, and the other run has a session in that database: the cleanup never ends it
+out=$(lib "zclaim_init ${N}_a ${N}_tb
+zclaim_psql -c 'create database ${N}_tb' > /dev/null && zclaim_record
+$DIE
+$(other "${N}_tb")
+( PGAPPNAME=$HOLDER \"$REAL_PSQL\" -X -h \"\$ZPG_HOST\" -p \"\$ZPG_PORT\" -U postgres -qtAX -d ${N}_tb -c 'select pg_sleep(120)' > /dev/null 2>&1 & )
+for i in \$(seq 1 100); do [ \"\$(zclaim_psql -c \"select count(*) from pg_stat_activity where datname = '${N}_tb' and application_name = '$HOLDER'\")\" = 1 ] && { echo OTHER_RUN_CONNECTED; break; }; sleep 0.1; done
+ZCLAIM_STATUS=0")
+TBO=$(dboid "${N}_tb"); SESS=$("${PQ[@]}" -c "select count(*) from pg_stat_activity where datname = '${N}_tb' and application_name = '$HOLDER'")
+[[ "$out" == *OTHER_RUN_HOLDS_IT* && "$out" == *OTHER_RUN_CONNECTED* && "$out" == *"is claimed by another run now"* && "$out" != *"rc=0"* ]] && [ -n "$TBO" ] && [ "$SESS" = 1 ] \
+  && ok "8b. the other run's session in the database it claimed is not ended by this run's cleanup, and the database is kept" \
+  || bad "8b. other run's session: '$SESS' left of 1, '${N}_tb' is '$TBO'; $(echo "$out" | grep -m3 -E 'OTHER|FAIL|cleanup|rc=')"
 unhold; clear
 # 9. this run's claim session died before any build; another run claimed the name and made it
 out=$(lib "zclaim_init ${N}_b ${N}_te
