@@ -145,6 +145,7 @@ zella_owner_dates
 zella_date_cosmetics
 zella_invitation_resend_authorization
 zella_invite_email_gate
+zella_resend_lock_order   # #722: right after zella_invite_email_gate, whose zella_staff_invite_resend (md5 315b080e) it accepts; no later pending file replaces that function
 zella_display_timezone
 zella_ownership_transfer
 zella_support_access
@@ -202,6 +203,7 @@ zella_owner_invitation_acceptance
 zella_preset_field_privacy
 # brand name in full: after zella_transfer_numbers_us, zella_contact_window and zella_business_clock (its ORDER line)
 zella_brand_name_full
+zella_offer_code_attempts   # #261 (SEC-12): needs only production's zella_offer_check_code and zella_offer_claim, which no pending file replaces
 zella_money_dates
 zella_checkout_never_sent   # D-121 (#604): needs only billing_checkouts and billing_outbox (applied); last, so its new holds table changes no earlier file's table checks
 # #726 (merged 7 Dec 2026, not applied; DEPLOY_ORDER.md "A lead form never changes a customer on file"): the merge ledger
