@@ -2,8 +2,10 @@
 -- (sql/zella_live_switches.sql's version) and the switch controls zella_live_switch_ask_stop and
 -- zella_live_switch_request_on (sql/zella_platform_approvers.sql's) come back from zella_function_archive, and
 -- zella_payment_stop_state is dropped. Each must be exactly this file's version first, otherwise ROLLBACK_DRIFT and
--- nothing changes; so does an archived copy that is missing or changed (its stored md5 and the md5 of its definition
--- must both be the version this file replaced) while this file's version is installed. No row is changed. Safe to
+-- nothing changes. While this file's version is installed, its archived copy must be whole (its stored md5 and the md5
+-- of its definition both the version this file replaced): a changed copy is ROLLBACK_DRIFT, and a missing copy, or
+-- zella_function_archive itself missing, is ROLLBACK_ARCHIVE_MISSING (backend review of #682), each changing nothing.
+-- No row is changed. Safe to
 -- run twice. Refuses while payment_stop_live is on (ROLLBACK_SWITCH_ON) or a request to turn it on waits
 -- (ROLLBACK_REQUEST_WAITING), under the switch's own lock (CodeAnt on #676). Read committed only, under the
 -- zella_schema_change lock. Verify: tests/payment_stop_automations/run.sh.
@@ -29,7 +31,7 @@ do $$ begin
   end if;
 end $$;
 do $$
-declare f record; d text;
+declare f record; d text; a_md5 text; a_txt text;
   -- each function this file replaced: [the version it was written for (archived), this file's]
   fns constant jsonb := '[
     {"sig": "public.zella_message_only(uuid)", "from": "176ea134ef1067b01619d89c5ff4decd", "to": "77e1311e44c7ddda984c0480a48880f7"},
@@ -51,10 +53,17 @@ begin
     if d <> f.t then
       raise exception 'ROLLBACK_DRIFT: % is not the version sql/zella_payment_stop_automations.sql installed; nothing was changed', f.sig;
     end if;
-    if to_regclass('public.zella_function_archive') is null
-       or not exists (select 1 from public.zella_function_archive where migration = 'zella_payment_stop_automations'
-                        and signature = f.sig and definition_md5 = f.fr and md5(definition) = f.fr) then
-      raise exception 'ROLLBACK_DRIFT: the archived % is missing or changed; nothing was changed', f.sig;
+    -- a missing copy is ROLLBACK_ARCHIVE_MISSING, a changed one ROLLBACK_DRIFT (backend review of #682)
+    if to_regclass('public.zella_function_archive') is null then
+      raise exception 'ROLLBACK_ARCHIVE_MISSING: public.zella_function_archive is missing, so the archived % can''t come back; nothing was changed', f.sig;
+    end if;
+    select definition_md5, md5(definition) into a_md5, a_txt from public.zella_function_archive
+     where migration = 'zella_payment_stop_automations' and signature = f.sig;
+    if not found then
+      raise exception 'ROLLBACK_ARCHIVE_MISSING: the archived % is missing; nothing was changed', f.sig;
+    end if;
+    if a_md5 is distinct from f.fr or a_txt is distinct from f.fr then
+      raise exception 'ROLLBACK_DRIFT: the archived % is changed (stored md5 %, text md5 %); nothing was changed', f.sig, a_md5, a_txt;
     end if;
   end loop;
   for f in select x ->> 'sig' sig, x ->> 'from' fr from jsonb_array_elements(fns) x loop

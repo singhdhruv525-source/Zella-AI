@@ -11,6 +11,8 @@
 # while the gate asks its check; rollback restores production's two functions exactly, keeps the call history (the check
 # NOT VALID), twice; applies again; drift refused both ways. With a call's insert held open on assistant_deliveries,
 # the file and its rollback each give up with a lock timeout, changing nothing (AI-12); lock waits read pg_locks, no sleeps.
+# The rollback runs only the two checked archived rows (a stray one is refused, never run), and a request to turn the
+# switch on that expires while it waits for its locks no longer blocks it.
 # Isolated server only (tests/lib/aiphone_fixtures.sh); never production (QA-1). No provider is called. Made up data only.
 # Run-unique database and template names, claimed for the whole run; only what the run made is dropped, by its OID.
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -147,7 +149,21 @@ zclaim_cleanup() {
   [ -n "$ZCLAIM_FAILS" ] && [ -s "$ZCLAIM_FAILS" ] && rc=1
   [ -n "$ZCLAIM_FAILS" ] && rm -f "$ZCLAIM_FAILS" "$ZCLAIM_ERR" "$ZCLAIM_OIDS"
   exit "$rc"; }
+# Until #740's build_live.sh (which checks the claims) is on main, build_live.sh checks only its own file locks, so this
+# run also holds them on both names for the whole run, as #291's harness does: a build of either name elsewhere waits for
+# this run instead of dropping it. This run's own build takes its file locks in a private directory, so it doesn't wait
+# on these (CodeAnt nitpick on #679).
+ZBUILD_LOCKS=""
+zhold_build_locks() { local n fd
+  mkdir -p "${ZPG_LOCK_DIR:-/tmp/zella-build-live-locks}" || { echo "REFUSED: no lock directory"; exit 1; }
+  for n in $(printf '%s\n' "$ZCLAIM_DB" "$ZCLAIM_TPL" | sort -u); do
+    exec {fd}> "${ZPG_LOCK_DIR:-/tmp/zella-build-live-locks}/$n.lock" && flock -w 600 "$fd" \
+      || { echo "REFUSED: could not take build_live's lock on $n within 10 minutes (another build holds it)"; exit 1; }
+  done
+  ZBUILD_LOCKS=$(mktemp -d); }
+zclaim_on_exit() { [ -z "$ZBUILD_LOCKS" ] || rm -rf "$ZBUILD_LOCKS"; return 0; }
 zclaim_init "$DB" "$ZPG_TEMPLATE"; export ZPG_TEMPLATE
+zhold_build_locks; export ZPG_LOCK_DIR=$ZBUILD_LOCKS   # tests/lib/aiphone_fixtures.sh runs build_live.sh
 zclaim_check
 zella_after_build() { zclaim_record; }   # tests/lib/aiphone_fixtures.sh builds it; its OIDs are recorded at once
 . "$REPO/tests/lib/aiphone_fixtures.sh" zella_payment_stop
@@ -178,7 +194,7 @@ lk_kill() {   # this run's own sessions of the given application names
 lk_try() {   # file: its output, run with a 20 second cap, then the seconds it took
   local t0=$SECONDS out; out=$(PGAPPNAME=$LK_RUN timeout 20 "${P[@]}" -f "$1" 2>&1); echo "$out"; echo "took $((SECONDS - t0))"; }
 lk_quick() { [[ "$(tail -1 <<< "$1")" =~ ^took\ [0-4]$ ]]; }   # gave up within about 2 to 4 seconds (the files wait 2)
-zclaim_on_exit() { lk_end rollback; rm -rf "$LK_DIR"; return 0; }
+zclaim_on_exit() { lk_end rollback; rm -rf "$LK_DIR"; [ -z "$ZBUILD_LOCKS" ] || rm -rf "$ZBUILD_LOCKS"; return 0; }
 fp() { q "select md5(pg_get_functiondef('public.zella_call_gate(uuid)'::regprocedure)) || ',' || md5(pg_get_functiondef('public.zella_assistant_for_call(text,text,text)'::regprocedure))"; }
 PROD="90a0a69e06ec14294b9eb83a4dd1da34,03ee44c36607ca56782820a30bffee82"
 ARCH() { q "select count(*) from public.zella_function_archive where migration = 'zella_payment_stop_calls'"; }
@@ -288,11 +304,40 @@ switch false
 SW0=$(fp); switch true
 [[ "$("${P[@]}" -f "$RB" 2>&1)" == *ROLLBACK_SWITCH_ON* ]] && [ "$(fp)" = "$SW0" ] && ok "rollback refuses while the stop is switched on, changing nothing" || bad "rollback while on"
 switch false
+# CodeAnt on #679: a request to turn the switch on that expires while the rollback waits for its locks no longer
+# blocks it. The rollback's transaction starts, then waits for the schema change lock (held here, seen in pg_locks); a
+# request is made that expires a second later, after that start; once it has expired the lock is released. Judged by
+# now() (the transaction's start) it would still be waiting; by clock_timestamp() it has expired, so the rollback runs
+RQ_HOLD=zpc_rqhold_$ZCLAIM_DB; RQ_RUN=zpc_rqrun_$ZCLAIM_DB
+lk_begin "$RQ_HOLD" "select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));"
+RQH=$(lk_seen "$RQ_HOLD" "l.granted and l.locktype = 'advisory'")
+PGAPPNAME=$RQ_RUN "${P[@]}" -f "$RB" > "$LK_DIR/rq.out" 2>&1 & RQP=$!
+RQW=$(lk_seen "$RQ_RUN" "not l.granted and l.locktype = 'advisory'")
+q "insert into public.live_switch_requests (switch_key, reason, requested_by, expires_at)
+   values ('payment_stop_live', 'f8 expiring request', '${U}1', clock_timestamp() + interval '1 second')" > /dev/null || bad "request"
+q "do \$\$ begin loop exit when clock_timestamp() > (select expires_at from public.live_switch_requests where reason = 'f8 expiring request'); end loop; end \$\$" > /dev/null
+lk_end commit; RQRC=0; wait "$RQP" || RQRC=$?
+[ "$RQH/$RQW/$RQRC" = "t/t/0" ] && [ "$(fp)" = "$PROD" ] \
+  && ok "a request that expires while the rollback waits for its locks no longer blocks it (clock_timestamp, not the transaction's start)" \
+  || bad "expired while waiting: held $RQH, waited $RQW, exit $RQRC, $(grep -m1 ERROR "$LK_DIR/rq.out") $(fp)"
+q "update public.live_switch_requests set status = 'expired' where reason = 'f8 expiring request'" > /dev/null
+"${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(fp)" = "$M1" ] || bad "(set up) apply again after the expired-request check"
 "${P[@]}" -f "$RB" > /dev/null 2>&1 && [ "$(fp)" = "$PROD" ] && ok "rollback restores production's two functions exactly" || bad "rb $(fp)"
 [ "$(q "select convalidated from pg_constraint where conname = 'assistant_deliveries_outcome_check'")" = f ] && [ "$(q "select count(*) from public.assistant_deliveries where outcome like '%_payment'")" -ge 3 ] \
   && ok "the call history is kept (the outcome check is back, not valid for those rows)" || bad "rb check"
 "${P[@]}" -f "$RB" > /dev/null 2>&1 && [ "$(fp)" = "$PROD" ] && ok "rollback twice" || bad "rb twice"
 "${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(fp)" = "$M1" ] && ok "applies again after the rollback" || bad "reapply"
+# CodeAnt on #679 (security): only the two checked archived rows are run. A stray row archived under this migration
+# (here one whose text would create a table) is refused before anything is restored or deleted, never executed
+q "insert into public.zella_function_archive (migration, signature, definition, definition_md5)
+   values ('zella_payment_stop_calls', 'public.zpc_stray()', 'create table public.zpc_stray_ran (x integer)', md5('create table public.zpc_stray_ran (x integer)'))" > /dev/null || bad "stray row"
+STR=$("${P[@]}" -f "$RB" 2>&1)
+[[ "$STR" == *ROLLBACK_DRIFT* ]] && [ "$(fp)" = "$M1" ] && [ -z "$(q "select to_regclass('public.zpc_stray_ran')")" ] && [ "$(ARCH)" = 3 ] \
+  && ok "rollback refuses a stray archived row for its migration, never running it, changing nothing" \
+  || bad "stray archived row: $(grep -m1 ERROR <<< "$STR") $(fp) ran=$(q "select to_regclass('public.zpc_stray_ran')") archived=$(ARCH)"
+q "drop table if exists public.zpc_stray_ran" > /dev/null
+q "delete from public.zella_function_archive where migration = 'zella_payment_stop_calls' and signature = 'public.zpc_stray()'" > /dev/null
+"${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(fp)" = "$M1" ] && [ "$(ARCH)" = 2 ] || bad "(set up) back to the applied file after the stray row check: $(fp) $(ARCH)"
 # an archived text runs only when it is the paired original, whole: its stored md5 and the md5 of its definition both
 # production's. A changed archived definition, or a changed stored md5, is refused before anything is restored or
 # deleted (ROLLBACK_DRIFT), changing nothing
