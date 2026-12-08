@@ -29,7 +29,7 @@ This file is for whoever takes over the open pull requests from here. Read `CLAU
    database a run-unique name, drop only what you made, and never use a suite's shared default database
    name. A shared test database was clobbered on 7 Dec that way.
 
-## State of the open pull requests (8 Dec 2026, main = 340fc66c; heads as of this push)
+## State of the open pull requests (8 Dec 2026, main = 8fdb43cc; heads as of this push)
 
 | PR | Head | Where it stands | Merge order |
 |---|---|---|---|
@@ -37,8 +37,9 @@ This file is for whoever takes over the open pull requests from here. Read `CLAU
 | #288 test safety | 2a54ed94 | CodeAnt's full reviews of dedd191b and af8233aa fixed (D-260's wording, the switch-on email held at the moment, plan limits serialized per business, the PAYMENT DETAILS wording, the rollback race on the real lock); the backend review of 3ca5d711 fixed (business_addons applies zella_usage_month first; the plan limits file takes the schema change lock). Needs both specialists on this head, then CodeAnt | After #729 (#288's DEPLOY_ORDER: without #729 the release rehearsal stops); #739 closed, nothing waits on it. |
 | #729 deploy record and docs (this branch) | latest on `claude/deploy-record-725` | The backend and tenant reviews' points and CodeAnt's full review of 090f12fd fixed (the open 7 Dec thread verified fixed on main: the suites build the state before their migration). Needs both specialists, then CodeAnt. | Next (#731 is merged; main merged in). |
 
-Merged and **not applied** on production: #726, #284, #732, #737, #733, #734, #730, #736, #735, #731. #733 and #734
-can't be deployed until the AI evaluation set exists (`AI-15`, `AI-16`).
+Merged and **not applied** on production: #726, #284, #732, #737, #733, #734, #730, #736, #735, #731, #273 and #263
+(with #266: `zella_phone_routing_identity` and `zella_released_number_moves`). #733 and #734 can't be deployed until
+the AI evaluation set exists (`AI-15`, `AI-16`).
 
 Merged on 8 Dec by the owner: #738 (test: #727's rollback runs where #727 is on top, the payment stop writes suite on
 main since #730; `ff4377cb`), #721 (docs: architecture diagrams for every section that needs one; `14eb1e14`) and #674
@@ -58,8 +59,11 @@ in place (`zella_number_move_prepare` is now md5 `4d7f021f`); still **not applie
 approval (`NN-4`). #605 (`e2c7d908`): n8n calendar sync verification, no migration; the workflow stays inactive and
 needs one real Outlook check on staging before it goes live. #272 (`340fc66c`): email link tests and docs, no
 migration; six location emails are documented as broken until the Locations page exists, and none is sent today.
-#266 shows as merged on GitHub only because its commits were folded into #263's branch (`claude/phone-routing-identity`,
-its base): it is **not** on main, and reaches main with #263 (open).
+#266's commits were folded into #263's branch (`claude/phone-routing-identity`, its base), and the owner merged #263
+at 13:16 UTC (main `ed98e82d`): `sql/zella_phone_routing_identity.sql` and `sql/zella_released_number_moves.sql` are on
+main, built, **not applied**, in `docs/admin/deploy-order.txt` (the guard first); deploying them needs the owner's
+approval (`NN-4`). At 13:30 UTC the owner merged #282 (`8fdb43cc`): the plan for choosing the AI model per business
+(`docs/admin/BUSINESS_MODEL_CHOICE_PLAN.md`), a plan document only, no migration.
 Closed without merging on 8 Dec: #724 (CodeAnt's automatic code changes).
 
 Applied on production on 7 Dec (owner approved each card): #678 (`zella_message_caller_match`, with an
