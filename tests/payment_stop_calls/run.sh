@@ -94,7 +94,8 @@ q "insert into public.platform_settings (key, value) values ('vapi_server_url', 
    insert into public.ai_agent_configs (agent_id, business_id, system_prompt, escalation_rules, knowledge_base, appointment_rules)
      select id, '$D', 'You are the receptionist of Dogwood Test Salon. Help callers book and take messages.', '{\"transfer_enabled\": false, \"fallback_number\": \"+15125550997\"}', '{}', '{}' from a;
    insert into public.subscriptions (business_id, status, past_due_since) values ('$D', 'active', null)" > /dev/null || bad "business D"
-q "do \$\$ declare v uuid; errs jsonb; base jsonb; ag uuid := (select id from public.ai_agents where business_id = '$D'); begin
+# the publish error itself is reported (CodeAnt on #679: this used to run `select 1` and report 1)
+PUBERR=$(q "do \$\$ declare v uuid; errs jsonb; base jsonb; ag uuid := (select id from public.ai_agents where business_id = '$D'); begin
      perform set_config('request.jwt.claims', '{\"sub\":\"$DO_U\",\"role\":\"authenticated\",\"aal\":\"aal1\"}', true);
      set local role authenticated;
      select jsonb_build_object('system_prompt', c.system_prompt, 'escalation_rules', c.escalation_rules, 'knowledge_base', c.knowledge_base, 'appointment_rules', c.appointment_rules)
@@ -103,7 +104,7 @@ q "do \$\$ declare v uuid; errs jsonb; base jsonb; ag uuid := (select id from pu
      errs := public.zella_validate_agent_config(v);
      if jsonb_array_length(coalesce(errs, '[]')) > 0 then raise exception 'not valid: %', errs; end if;
      perform public.zella_publish_agent_config(v);
-   end \$\$" > /dev/null || bad "publish D's assistant: $(q "select 1" 2>&1)"
+   end \$\$" 2>&1 > /dev/null) || bad "publish D's assistant: $(echo "$PUBERR" | grep -m1 ERROR || echo "$PUBERR")"
 # D's answer without the version and the delivery's own call id: what a call gets
 dans() { python3 -I -c "import json,sys; d=json.loads(sys.argv[1]); print(json.dumps({k: d.get(k) for k in ('ok', 'outcome', 'version_id', 'config_hash', 'assistant')}, sort_keys=True))" "$1"; }
 enforce false
