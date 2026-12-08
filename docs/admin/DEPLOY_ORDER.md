@@ -1018,13 +1018,21 @@ turns the stop on.
    `sql/zella_extra_line_money_rules.sql` (`e6430626…`) makes it; with any other version it refuses with
    `VERSION_MISMATCH` and changes nothing (CodeAnt on #691), because automatic payment off might never be recorded and
    so would never stop. A later file that changes the handler adds its version here.
+   Its DDL waits 5 seconds at most (`lock_timeout`, `AI-12`): the reason check on `payment_stop_events` (ACCESS
+   EXCLUSIVE; calls to a stopped business write it) and the two indexes on `subscriptions` (SHARE, which blocks Stripe's
+   writes; `CONCURRENTLY` can't run in the file's one transaction). When calls or webhooks are busy it stops with "lock
+   timeout" and changes nothing: run it again when they are quiet. Its rollback does the same (the reason check, and
+   `DROP INDEX` under ACCESS EXCLUSIVE on `subscriptions`, which every call's gate reads). In
+   `docs/admin/deploy-order.txt` it comes after `zella_preset_field_privacy`, so after the R12c to R12e lines.
    Verify: `select public.zella_payment_stop(business_id) from subscriptions where provider = 'stripe' limit 5;`.
 5b. `sql/zella_payment_stop_packs.sql` (D-210), after step 5a. It changes `zella_owner_pack_buy(uuid,text,text)`
    (owner-pay's `d10a9c76…` to `a76d8def…`, or stripe_packs' `ce968b09…` to `3ed9ee10…`) and
    `zella_billing_maybe_reload(uuid,text)` (stripe_packs' `b6b17e57…` to `be5d829b…`, or money_dates' `1b77c1b9…` to
    `ad37056b…`), each archived first; any other version refuses with `VERSION_MISMATCH`. **If
    `sql/zella_money_dates.sql` is still not applied, apply it first:** after this file it would refuse, finding an auto
-   reload it was not written for. It takes `zella_schema_change` and then `zella_billing_chain`.
+   reload it was not written for (so `docs/admin/deploy-order.txt` lists it right after `zella_money_dates`). It takes
+   `zella_schema_change` and then `zella_billing_chain`. Its rollback refuses with `ROLLBACK_ARCHIVE_MISSING` when
+   `zella_function_archive` itself is missing while this file's functions are installed.
    Verify: `select md5(pg_get_functiondef('public.zella_billing_maybe_reload(uuid,text)'::regprocedure));` gives one of
    the two results above.
 6. Turning `payment_stop_live` on is a separate approval by both owners (one asks, the other approves), only after every

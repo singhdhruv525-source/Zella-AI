@@ -8,7 +8,8 @@
 -- to run twice. Verify: tests/payment_stop_renewal/run.sh.
 -- An archived text runs only when it is the paired original, whole (its stored md5 and the md5 of its definition both
 -- the version it was made from), otherwise ROLLBACK_DRIFT; this file's version installed with its archived original gone
--- is ROLLBACK_ARCHIVE_MISSING. Every check runs before anything is restored or deleted.
+-- is ROLLBACK_ARCHIVE_MISSING, also when the archive table itself is missing. Every check runs before anything is
+-- restored or deleted.
 begin;
 do $$ begin
   if current_setting('transaction_isolation') <> 'read committed' then
@@ -30,7 +31,7 @@ do $$ begin
   end if;
 end $$;
 do $$
-declare s text; d text; a public.zella_function_archive;
+declare s text; d text; a record;   -- a record, not the archive's row type, so a missing archive table is reported below
   -- each function: {this file's result: the version it was made from}
   made constant jsonb := '{
     "public.zella_owner_pack_buy(uuid,text,text)": {"3ed9ee1020dcf3adef6e69428e5e787f": "ce968b09b251a2192c48fefd2de0cb52",
@@ -39,7 +40,16 @@ declare s text; d text; a public.zella_function_archive;
                                                       "ad37056b1203609301542ac6284b60d2": "1b77c1b99bd84f093c281504688b7977"}
   }';
 begin
-  if to_regclass('public.zella_function_archive') is null then return; end if;
+  if to_regclass('public.zella_function_archive') is null then
+    -- no archive at all: already rolled back only when neither function is this file's result; this file's result with
+    -- its archived original gone is refused, never a quiet success with the refusals still in place (CodeAnt on #691)
+    for s in select jsonb_object_keys(made) loop
+      if to_regprocedure(s) is not null and made -> s ? md5(pg_get_functiondef(s::regprocedure)) then
+        raise exception 'ROLLBACK_ARCHIVE_MISSING: zella_function_archive is missing, so the archived % is too; nothing was changed', s;
+      end if;
+    end loop;
+    return;
+  end if;
   -- every check first, then every restore: a refusal changes nothing
   for s in select jsonb_object_keys(made) loop
     if to_regprocedure(s) is null then raise exception 'ROLLBACK_DRIFT: % is missing', s; end if;

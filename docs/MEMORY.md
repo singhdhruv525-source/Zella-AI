@@ -791,6 +791,8 @@ most often needed:
   a blocker for switching the stop on). Stripe later marking
   the unpaid renewal past due keeps the same stop (no second notice). G-03 (the 7-day early
   bill, D-138) must extend the check so a paid early bill is not stopped in the gap before Stripe's $0 renewal invoice.
+  Its DDL and its rollback's wait 5 seconds at most (`lock_timeout`, `AI-12`; CodeAnt on #691) and give up harmlessly
+  while calls or Stripe's webhooks hold `payment_stop_events` or `subscriptions`: run them again when quiet.
 - **Callbacks: at most 2 attempts (owner, 5 Dec 2026, PL2, D-103):** every business, now (`COM-4`). Missed-call and
   new-lead callbacks offer 1 or 2 tries (web, `owner-provision-business`, the database); a 3 from an industry default or
   an older app is saved as 2; `callbacks.max_attempts` defaults to 2 and is kept at 2 or less by a trigger (also when a

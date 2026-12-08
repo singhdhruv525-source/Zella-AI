@@ -9,7 +9,8 @@
 -- the version it was made from), otherwise ROLLBACK_DRIFT; this file's version installed with its archived original gone
 -- is ROLLBACK_ARCHIVE_MISSING. Every check runs before anything is restored or deleted.
 -- Refuses while payment_stop_live is on (ROLLBACK_SWITCH_ON) or a request to turn it on waits
--- (ROLLBACK_REQUEST_WAITING), under the switch's own lock (CodeAnt on #676). Verify: tests/payment_stop_renewal/run.sh.
+-- (ROLLBACK_REQUEST_WAITING), under the switch's own lock (CodeAnt on #676). Gives up after a 5 second wait for
+-- payment_stop_events or subscriptions (lock_timeout, AI-12), changing nothing. Verify: tests/payment_stop_renewal/run.sh.
 begin;
 do $$ begin
   if current_setting('transaction_isolation') <> 'read committed' then
@@ -32,6 +33,11 @@ do $$ begin
     raise exception 'ROLLBACK_REQUEST_WAITING: a request to turn payment_stop_live on is waiting; cancel it first';
   end if;
 end $$;
+-- AI-12 (CodeAnt on #691): the reason check below takes ACCESS EXCLUSIVE on payment_stop_events (calls to a stopped
+-- business write it) and each DROP INDEX takes ACCESS EXCLUSIVE on subscriptions (zella_call_gate reads it on every
+-- call), so each waits 5 seconds at most: then the rollback stops with "lock timeout", nothing changed, and is run again
+-- when calls are quiet. DROP INDEX CONCURRENTLY can't run inside a transaction. Set after the advisory locks.
+set local lock_timeout = '5s';
 do $$
 declare s text; d text; a public.zella_function_archive;
   known constant jsonb := '{
