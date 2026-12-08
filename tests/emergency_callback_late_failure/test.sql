@@ -36,7 +36,7 @@ begin
 end $$;
 
 do $$
-declare r jsonb; v_call uuid; before_b text; before_bb text;
+declare r jsonb; v_call uuid; before_b text; before_bb text; v_err text;
 begin
   -- 1. the owner's case: an emergency (urgent "EMERGENCY - " needs_human callback of the call, by the system), the
   --    assistant starts the transfer, and the provider reports it failed later
@@ -177,11 +177,14 @@ begin
     from public.callbacks where business_id = 'f4000000-0000-0000-0000-0000000000eb';
   begin
     perform public.zella_create_callback('f4000000-0000-0000-0000-0000000000eb', '+15555550171', 'transfer_failed', 'urgent', 'EMERGENCY - Wrong business', null, null, v_call, null, 'system', null);
-  exception when others then null;   -- refused by the tenant link checks: also fine
+    v_err := 'accepted';
+  -- refused by the tenant link check, and only by it: exactly TENANT_MISMATCH (23514), so another error can't pass
+  exception when others then v_err := sqlstate || ' ' || sqlerrm;
   end;
-  perform pg_temp.zt_check('another business: a writer naming A''s call changes nothing of A''s',
-    before_b = (select string_agg(id || reason || priority || coalesce(summary, '') || coalesce(note, '') || status, ',' order by id)
-                  from public.callbacks where business_id = 'f4000000-0000-0000-0000-0000000000ea'), pg_temp.zt_seen('zt-em-1'));
+  perform pg_temp.zt_check('another business: a writer naming A''s call is refused (TENANT_MISMATCH) and changes nothing of A''s',
+    v_err like '23514 TENANT_MISMATCH: %'
+    and before_b = (select string_agg(id || reason || priority || coalesce(summary, '') || coalesce(note, '') || status, ',' order by id)
+                  from public.callbacks where business_id = 'f4000000-0000-0000-0000-0000000000ea'), v_err || ' / ' || pg_temp.zt_seen('zt-em-1'));
   perform pg_temp.zt_check('another business: that writer adds or changes no callback of B''s either (TEN-7)',
     before_bb = (select coalesce(string_agg(id || reason || priority || coalesce(summary, '') || coalesce(note, '') || status, ',' order by id), 'none')
                    from public.callbacks where business_id = 'f4000000-0000-0000-0000-0000000000eb'),
