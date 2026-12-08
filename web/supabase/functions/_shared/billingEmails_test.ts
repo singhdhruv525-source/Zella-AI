@@ -89,6 +89,20 @@ Deno.test("automatic payment off with a card on file: C1, B1, A3 and A2 never pr
   assert(/we will email your invoice/.test(a2) && !/we will charge/i.test(a2), `A2: ${a2}`);
 });
 
+Deno.test("automatic payment not known (Stripe's update recorded no mode) with a card on file: C1, B1, A3 and A2 use neutral words, never a card charge (CodeAnt on #687)", () => {
+  const card = { hasCard: true, card: "4242", cardBrand: "Visa", autoPayUnknown: true };
+  const texts = {
+    C1: render("C1", { ...card, invoice: "ZV 1", total: "$299.00", date: "Jan 1, 2027", period: "Jan 1 to Jan 31, 2027", lines: [] }).text,
+    B1: render("B1", { ...card, amount: "$299.00", renewDate: "Feb 1, 2027" }).text,
+    A3: render("A3", { ...card, amount: "$299.00", trialEnd: "Feb 1, 2027" }).text,
+    A2: render("A2", { ...card, amount: "$299.00", trialEnd: "Feb 1, 2027" }).text,
+  };
+  for (const [code, t] of Object.entries(texts)) {
+    assert(!/Automatic payment is on|charge your|we will charge|We'll charge|First charge|email your invoice/i.test(t), `${code} promises a way of paying: ${t}`);
+    assert(/Settings > Billing/.test(t), `${code} says where to see how it is paid: ${t}`);
+  }
+});
+
 Deno.test("C1 links this invoice's own PDF when Stripe gave one, and offers no PDF link otherwise", () => {
   const f = { hasCard: true, card: "4242", cardBrand: "Visa", invoice: "ZV 1", total: "$299.00", date: "Jan 1, 2027", period: "Jan 1 to Jan 31, 2027", lines: [] };
   assert(render("C1", { ...f, pdfUrl: "https://pay.stripe.com/invoice/x/pdf" }).text.includes("Invoice PDF: https://pay.stripe.com/invoice/x/pdf"));

@@ -77,6 +77,10 @@ sub() { # business, status, collection_method ('' = not reported), period end (i
   [ -z "$3" ] || reported "sub_$1"
 }
 sub "$BA" active send_invoice '2 days'; sub "$BB" active charge_automatically '2 days'; sub "$BC" active '' '2 days'
+# a subscription whose customer.subscription.updated was applied but recorded no mode (an update processed before
+# owner-pay's handler recorded collection_method): the mode is unknown, so the emails take neutral wording
+BU=$(mkbiz 'Test Unknown Mode Salon' 'America/Chicago'); industry "$BU" beauty-salon; plan "$BU" apex 3 > /dev/null
+sub "$BU" active '' '2 days'; reported "sub_$BU"
 invoice() { # business, invoice id: an issued plan invoice (C1 is queued when it is recorded open)
   q "insert into public.billing_invoices (business_id, stripe_invoice_id, kind, status, number, total_minor, amount_due_minor, period_start, period_end, livemode, lines)
      values ('$1', '$2', 'renewal', 'open', 'ZV $2', 109900, 109900, now(), now() + interval '30 days', false, '[{\"description\":\"Apex plan\",\"amount\":109900}]')" > /dev/null
@@ -90,6 +94,21 @@ invoice "$BA" in_before
 [ "$(fact C1 hasCard "$BA")|$(fact C1 autoPayOn "$BA")" = "true|absent" ] \
   && ok "before: an auto-pay-off business with a card gets C1 without autoPayOn (it would promise a card charge)" || bad "before: $(fact C1 autoPayOn "$BA")"
 [ -f "$F" ] || { bad "sql/zella_billing_email_autopay.sql does not exist yet"; loc_done; exit 1; }
+# ---- the handler that records collection_method must be in place first (CodeAnt on #687): without owner-pay's
+# customer.subscription.updated (sql/zella_stripe_owner_pay.sql, or sql/zella_extra_line_money_rules.sql's on it), an
+# applied update records no mode, so send_invoice businesses would read as "on" and be promised a card charge
+HSIG="'public.zella_stripe_on_customer_subscription_updated(billing_events,jsonb)'::regprocedure"
+hmd() { q "select md5(pg_get_functiondef($HSIG))"; }
+M00=$(md); H0=$(hmd)
+OUT=$("${P[@]}" -f "$F" 2>&1)
+[[ "$OUT" == *VERSION_MISMATCH*zella_stripe_owner_pay* ]] && [ "$(md)" = "$M00" ] \
+  && ok "before owner-pay's handler (records no collection_method, $H0): the file refuses (VERSION_MISMATCH), nothing changed" || bad "applied before owner-pay: $(grep -m1 ERROR <<< "$OUT") $(md)"
+for f in zella_stripe_embedded_checkout zella_stripe_owner_pay; do apply $f || { bad "needs $f: $(apply_err $f)"; loc_done; exit 1; }; done
+[ "$(hmd)" = 9042c946437586ef1d83865854cb3221 ] && "${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(md)" != "$M00" ] \
+  && ok "on owner-pay's handler (9042c946, records collection_method) it applies" || bad "on owner-pay: $(hmd) $("${P[@]}" -f "$F" 2>&1 | grep -m1 ERROR)"
+"${P[@]}" -f "$RB" > /dev/null 2>&1 && [ "$(md)" = "$M00" ] || bad "(set up) rollback after the owner-pay check: $(md)"
+apply zella_extra_line_money_rules || { bad "needs zella_extra_line_money_rules: $(apply_err zella_extra_line_money_rules)"; loc_done; exit 1; }
+[ "$(hmd)" = e64306267ea6a37c57961973e2575d95 ] && ok "(set up) extra-line money rules' handler, e6430626, records collection_method validated" || bad "handler $(hmd)"
 BEFORE=$(snapshot); M0=$(md)
 ACL0=$(q "select coalesce(array_to_string(proacl, ','), 'none') from pg_proc where oid = 'public.zella_billing_email_common(uuid)'::regprocedure")
 
@@ -115,6 +134,10 @@ invoice "$BA" in_a1; invoice "$BB" in_b1; invoice "$BC" in_c1; invoice "$BN" in_
 [ "$(fact C1 autoPayOn "$BB")" = true ] && ok "C1: automatic payment on (charge_automatically) says autoPayOn true" || bad "C1 B $(fact C1 autoPayOn "$BB")"
 [ "$(fact C1 autoPayOn "$BC")" = true ] && ok "C1: a mode Stripe hasn't reported yet is on (Checkout charges automatically)" || bad "C1 C $(fact C1 autoPayOn "$BC")"
 [ "$(fact C1 autoPayOn "$BN")" = absent ] && ok "C1: no Stripe subscription, no autoPayOn (never a guess)" || bad "C1 N $(fact C1 autoPayOn "$BN")"
+invoice "$BU" in_u1
+[ "$(fact C1 autoPayOn "$BU")|$(fact C1 autoPayUnknown "$BU")|$(fact C1 autoPayUnknown "$BB")" = "absent|true|absent" ] \
+  && ok "C1: an applied update that recorded no mode: no autoPayOn, autoPayUnknown true (neutral wording, never a card charge)" \
+  || bad "C1 U $(fact C1 autoPayOn "$BU")|$(fact C1 autoPayUnknown "$BU")|$(fact C1 autoPayUnknown "$BB")"
 [ "$(fact C1 hasCard "$BA")|$(fact C1 card "$BA")" = "true|4242" ] && ok "C1 keeps the card facts (brand and last 4 only)" || bad "C1 card"
 
 # ---- a reused subscription row (CodeAnt on #687, thread 4839467556): Checkout puts a new Stripe subscription on a

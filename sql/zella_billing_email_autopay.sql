@@ -13,8 +13,12 @@
 -- (the wordings then follow the card fact, as before). An email's own data still wins (zella_billing_email merges the
 -- common facts first), so H1 keeps saying what the owner switched.
 -- Who can do what after it: unchanged; server only (the function keeps its grants).
--- Dependencies: sql/zella_billing_email_fixes.sql (billing chain step 1; built, not applied). Apply after it, any time
--- in the chain; no later chain file changes this function.
+-- An applied update that recorded no mode (one applied before owner-pay's handler recorded collection_method) is not
+-- known: no autoPayOn, and autoPayUnknown true, so A2, A3, B1 and C1 use neutral words that never promise a charge.
+-- Dependencies: sql/zella_billing_email_fixes.sql (billing chain step 1) and the customer.subscription.updated handler
+-- that records collection_method: sql/zella_stripe_owner_pay.sql's (9042c946, step 3) or
+-- sql/zella_extra_line_money_rules.sql's on it (e6430626, step 3a); before it, VERSION_MISMATCH (CodeAnt on #687). No
+-- later chain file changes zella_billing_email_common.
 -- Version guard (DB-3): zella_billing_email_common must be email fixes' version (archived first) or this file's,
 -- otherwise VERSION_MISMATCH and nothing changes. Read committed only, under the billing chain lock. Safe to run twice.
 -- Verify: tests/billing_email_autopay/run.sh. Rollback: sql/rollback/zella_billing_email_autopay_rollback.sql (exact).
@@ -30,12 +34,19 @@ select pg_advisory_xact_lock(hashtextextended('zella_billing_chain', 0));   -- t
 do $$
 declare d text;
   sig constant text := 'public.zella_billing_email_common(uuid)';
+  h constant text := 'public.zella_stripe_on_customer_subscription_updated(billing_events,jsonb)';
   was constant text := '6ce5944587f224dfceefb5b3e9406e7c';    -- sql/zella_billing_email_fixes.sql
-  mine constant text := '4b91f65565211bbae0a16c576553738a';   -- this file's version
+  mine constant text := 'f90bf2663623a381bb1c281cb0564d90';   -- this file's version
 begin
   if to_regprocedure(sig) is null then raise exception 'VERSION_MISMATCH: apply sql/zella_billing_email_fixes.sql first'; end if;
   d := pg_get_functiondef(sig::regprocedure);
   if md5(d) = was then
+    -- the first apply needs the handler that records collection_method (CodeAnt on #687): owner-pay's
+    -- customer.subscription.updated (sql/zella_stripe_owner_pay.sql) or extra-line money rules' on it. With an earlier
+    -- handler an applied update records no mode, and an auto-pay-off business would read as "on" and be promised a charge
+    if to_regprocedure(h) is null or md5(pg_get_functiondef(h::regprocedure)) not in ('9042c946437586ef1d83865854cb3221', 'e64306267ea6a37c57961973e2575d95') then
+      raise exception 'VERSION_MISMATCH: % does not record collection_method yet (apply sql/zella_stripe_owner_pay.sql first)', h;
+    end if;
     insert into public.zella_function_archive (migration, signature, definition, definition_md5) values ('zella_billing_email_autopay', sig, d, md5(d))
     on conflict (migration, signature) do nothing;
   elsif md5(d) <> mine then
@@ -51,17 +62,23 @@ language sql stable security definer set search_path = public as $$
     -- recorded mode counts only once Stripe reported it for this row's current subscription (its
     -- customer.subscription.updated applied): Checkout can put a new subscription on a cancelled business's row and
     -- leave the old one's mode in metadata (CodeAnt on #687)
+    -- An applied update that recorded no mode (one applied before owner-pay's handler recorded collection_method) is
+    -- not known: no autoPayOn, and autoPayUnknown, so the emails use neutral words and never promise a charge (CodeAnt
+    -- on #687)
     'autoPayOn', case when s.id is not null then
-      coalesce(case when exists (select 1 from public.billing_events ev
-                                  where ev.ordering_key = s.external_subscription_id and ev.pipeline = 'stripe_v2'
-                                    and ev.type = 'customer.subscription.updated' and ev.status = 'processed' and ev.error is null)
-                    then s.metadata ->> 'collection_method' end, 'charge_automatically') <> 'send_invoice' end))
+      case when not r.reported then true
+           when s.metadata ->> 'collection_method' is null then null
+           else s.metadata ->> 'collection_method' <> 'send_invoice' end end,
+    'autoPayUnknown', case when s.id is not null and r.reported and s.metadata ->> 'collection_method' is null then true end))
     || jsonb_build_object('hasCard', (c ->> 'has_card')::boolean, 'hasFallback', f.n is not null)
     from public.businesses b left join lateral (select * from public.business_plans x where x.business_id = b.id order by x.version desc limit 1) p on true
     cross join lateral (select public.zella_billing_card(b.id) c) k
     left join lateral (select nullif(cfg.escalation_rules ->> 'fallback_number', '') as n from public.ai_agents ag join public.ai_agent_configs cfg on cfg.agent_id = ag.id
                         where ag.business_id = b.id and ag.is_default limit 1) f on true
     left join public.subscriptions s on s.business_id = b.id and s.provider = 'stripe'
+    left join lateral (select exists (select 1 from public.billing_events ev
+                                       where ev.ordering_key = s.external_subscription_id and ev.pipeline = 'stripe_v2'
+                                         and ev.type = 'customer.subscription.updated' and ev.status = 'processed' and ev.error is null) as reported) r on true
    where b.id = p_business_id;
 $$;
 commit;
