@@ -116,9 +116,11 @@ begin
   return new;
 end $$;
 revoke all on function public.zella_billing_mode_new_subscription() from public, anon, authenticated;
--- the trigger DDL takes ACCESS EXCLUSIVE on subscriptions, which the call gate reads on every call
--- (sql/zella_call_limits.sql): wait at most 5 seconds for it, never queue for long behind a Stripe webhook's update
--- and hold every reader up behind this file (AI-12, backend review on #687); on a timeout nothing changes, run it again
+-- CREATE TRIGGER takes SHARE ROW EXCLUSIVE on subscriptions: it waits for a Stripe webhook's open update and, queued,
+-- holds up every later write. On a second run DROP TRIGGER takes ACCESS EXCLUSIVE, which also holds up every read, and
+-- the call gate reads subscriptions on every call (sql/zella_call_limits.sql); DROP TRIGGER IF EXISTS with no trigger
+-- keeps no lock. Wait at most 5 seconds for either, never queue for long behind a webhook's update (AI-12, backend
+-- review on #687); on a timeout nothing changes, run it again
 set local lock_timeout = '5s';
 drop trigger if exists zella_billing_mode_new_subscription on public.subscriptions;
 create trigger zella_billing_mode_new_subscription before update of external_subscription_id on public.subscriptions

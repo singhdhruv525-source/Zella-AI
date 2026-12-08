@@ -254,9 +254,10 @@ q "$TDEF" > /dev/null
 [ "$(q "select md5(pg_get_functiondef($TF))")" = "$T1" ] && "${P[@]}" -f "$RB" > /dev/null 2>&1 && [ "$(snapshot)" = "$BEFORE" ] \
   && ok "(set up) this file's trigger function back; the rollback then restores the state before exactly" || bad "restore after trigger drift"
 
-# ---- the trigger DDL waits at most 5 seconds for subscriptions (AI-12, backend review on #687): DROP or CREATE TRIGGER
-# takes ACCESS EXCLUSIVE on subscriptions, and a pending one queued behind a Stripe webhook's open update would block
-# every read of subscriptions behind it (the call gate reads it on every call, sql/zella_call_limits.sql). With a
+# ---- the trigger DDL waits at most 5 seconds for subscriptions (AI-12, backend review on #687): DROP TRIGGER takes
+# ACCESS EXCLUSIVE on subscriptions, and one queued behind a Stripe webhook's open update would block every read of
+# subscriptions behind it (the call gate reads it on every call, sql/zella_call_limits.sql); CREATE TRIGGER takes SHARE
+# ROW EXCLUSIVE, which waits for that update too and, queued, blocks every later write. With a
 # session holding an update on a subscriptions row, the rollback and the file each fail with a lock timeout, at once,
 # changing nothing
 "${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(md)" = "$M1" ] || bad "(set up) apply before the lock check: $(md)"
