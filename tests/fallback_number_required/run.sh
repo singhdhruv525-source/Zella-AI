@@ -125,6 +125,17 @@ WRONG=$(q "select '$LEASE'::timestamptz + interval '1 second'")
 [ "$(gb "$LEASE" "$T0")" = t ] && [ "$(q "select status || '|' || (updated_at = '$T0'::timestamptz)::text from public.business_invitations where id = '$IID'")" = "sent|true" ] \
   && ok "the server gives Resend's claim back: sent, at its old time, though the number is gone" || bad "give-back: $(gb "$LEASE" "$T0") $(st owner1@aiphone.test)"
 [ "$(inv "update public.business_invitations set status = 'pending', updated_at = now() + interval '7 minutes' where id = '$IID'")" = FALLBACK_NUMBER_REQUIRED ] && ok "and a new reopen is refused" || bad "reopen after give-back"
+# CodeAnt on #681 (09480f81): Resend's reopen refused (the number is gone) leaves the row sent under Resend's lease
+# (its claim, updated_at ahead); the server's give-back matches only a pending row, so the edge gives the lease back on
+# the row as it is (owner-provision-business invitationResend): updated_at as it was, status untouched, only while the
+# lease is its own. The guard lets that write through (it moves nothing to sent): sent at its old time, no lease left
+SL=$(q "update public.business_invitations set updated_at = now() + interval '7 minutes' where id = '$IID' and updated_at = '$T0' returning updated_at" | head -1)
+[ -n "$SL" ] && [ "$(inv "update public.business_invitations set status = 'pending', updated_at = '$SL' where id = '$IID' and status = 'sent'")" = FALLBACK_NUMBER_REQUIRED ] \
+  && [ "$(gb "$SL" "$T0")" = f ] \
+  && [ "$(inv "update public.business_invitations set updated_at = '$T0' where id = '$IID' and role = 'owner' and status = 'sent' and updated_at = '$SL'")" = "" ] \
+  && [ "$(q "select status || '|' || (updated_at = '$T0'::timestamptz)::text from public.business_invitations where id = '$IID'")" = "sent|true" ] \
+  && ok "a refused reopen: the server's give-back can't match the still-sent row, and the edge's write gives the lease back (sent, old time)" \
+  || bad "refused reopen: lease $SL, $(q "select status || '|' || updated_at from public.business_invitations where id = '$IID'")"
 # no way past the check: with a lease open (Resend's reopen), a give-back that doesn't match changes nothing, and a
 # write to sent after it in the same transaction (Finish setup's claim of that invitation) is still refused
 setfb "$GS" '"(512) 555-0996"' > /dev/null

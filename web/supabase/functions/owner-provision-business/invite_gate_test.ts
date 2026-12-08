@@ -16,7 +16,8 @@ const BIZ = "3e000000-0000-0000-0000-00000000b000";
 
 // A fake service client. Every query chain records its table and filters; answers come from `rows`. The switch is OFF:
 // the gate answers { live: false } to anyone who asks it.
-function fakeAdmin(rows: { business?: unknown; invitation?: unknown; gates?: boolean[]; updates?: boolean; fallback?: string; dbFallback?: string | null | "missing"; dbFallbackSeq?: (string | null)[]; sentGuard?: boolean; giveBack?: boolean } = {}) {
+let lastFilters: Record<string, unknown> = {};   // the eq filters of the fake's last update
+function fakeAdmin(rows: { business?: unknown; invitation?: unknown; gates?: boolean[]; updates?: boolean; fallback?: string; dbFallback?: string | null | "missing"; dbFallbackSeq?: (string | null)[]; sentGuard?: boolean; giveBack?: boolean; reopenError?: { code: string; message: string } } = {}) {
   let asked = 0; let fbAsked = 0;
   const log: string[] = [];
   const query = (table: string) => {
@@ -24,8 +25,11 @@ function fakeAdmin(rows: { business?: unknown; invitation?: unknown; gates?: boo
     let op = "select"; let patch: unknown = null;
     const answer = () => {
       log.push(`${op}:${table}${filters.user_id ? `:${filters.user_id}` : ""}${rows.updates && patch ? `:${JSON.stringify(patch)}` : ""}`);
+      if (op === "update") lastFilters = { ...filters };
       // sentGuard: the D-228 trigger, as the database runs it once the number is gone: every write to 'sent' is refused
       if (op === "update" && rows.sentGuard && (patch as { status?: string } | null)?.status === "sent") return { data: null, error: { code: "P0001", message: "FALLBACK_NUMBER_REQUIRED" } };
+      // reopenError: the database refuses Resend's reopen (sent to pending), e.g. the D-228 guard once the number is gone
+      if (op === "update" && rows.reopenError && (patch as { status?: string } | null)?.status === "pending") return { data: null, error: rows.reopenError };
       if (op !== "select") return { data: rows.updates ? [{ id: "inv-1" }] : [], error: null };
       if (table === "platform_admins") return { data: filters.user_id === OWNER ? { role: "zella_owner", is_active: true } : null, error: null };
       if (table === "businesses") return { data: rows.business ?? null, error: null };
@@ -281,3 +285,31 @@ Deno.test("D-228: Resend: the server gives nothing back: the direct write gives 
   assert(gb >= 0, log.join(", "));
   assertEquals(log.slice(gb + 1).filter((l) => l.startsWith("update:business_invitations")), [`update:business_invitations:{"status":"sent","updated_at":"${SENT_AT}"}`]);
 });
+
+// CodeAnt on #681 (09480f81, two Major threads): the reopen (sent to pending) is refused by the database, so the row is
+// still sent under this request's lease. Its error is checked: the lease is given back on the row as it is (updated_at
+// as it was, status untouched, only while the lease is still this request's) and nothing is emailed, so the invitation
+// isn't left looking "already being sent" until the lease runs out.
+for (const [label, reopenError, answer] of [
+  ["the D-228 guard refuses it (the number turned invalid)", { code: "P0001", message: "FALLBACK_NUMBER_REQUIRED" }, [FALLBACK_AT_SEND_RESEND, 409]],
+  ["any other error", { code: "08006", message: "connection lost" }, ["connection lost", undefined]],
+] as const) {
+  Deno.test(`D-228: Resend of a sent invitation: the reopen is refused (${label}): the lease is given back, nothing emailed`, async () => {
+    const { admin, log } = fakeAdmin({
+      business: { id: BIZ, name: "Glow", cancelled_at: null, setup_data: {} }, updates: true, reopenError: { ...reopenError },
+      invitation: { id: "inv-1", email: "owner@example.com", owner_name: "Pat", status: "sent", invited_at: "2026-11-20T10:00:00.000Z", updated_at: SENT_AT },
+      gates: [true, true], fallback: "+15550103000",
+    });
+    Deno.env.set("ZELLA_APP_URL", "https://app.example.com");
+    let err: unknown = null;
+    try { await invitationResend(admin, { businessId: BIZ }, OWNER); } catch (e) { err = e; }
+    assertEquals([(err as { message?: string })?.message, (err as { status?: number })?.status], [...answer]);
+    assertEquals(log.filter((l) => l.startsWith("email:")), []);
+    const updates = log.filter((l) => l.startsWith("update:business_invitations"));
+    assertEquals(updates.at(-1), `update:business_invitations:{"updated_at":"${SENT_AT}"}`, log.join(", "));
+    // only the still-sent row under this request's lease (moveOwnerInvitation's open states don't include sent)
+    assertEquals(lastFilters["status"], "sent");
+    assert(typeof lastFilters["updated_at"] === "string" && Date.parse(lastFilters["updated_at"] as string) > Date.now(), "under this request's lease");
+    assertEquals(log.filter((l) => l.startsWith("giveback:")), []);   // the row is still sent: the server's give-back can't match it
+  });
+}

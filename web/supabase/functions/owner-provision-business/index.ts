@@ -2919,8 +2919,21 @@ export async function invitationResend(admin: SupabaseClient, fields: Json, acto
   if (!claimed?.length) throw new InputError(ALREADY_SENDING, 409);
   if (invitation.status === "sent") {
     // Re-open it so the guarded write below applies (keeping the lease); a cancel in between still wins.
-    await admin.from("business_invitations").update({ status: "pending", updated_at: lease })
+    const { error: reopenError } = await admin.from("business_invitations").update({ status: "pending", updated_at: lease })
       .eq("id", invitation.id).eq("status", "sent");
+    if (reopenError) {
+      // CodeAnt on #681: refused (the D-228 guard, once the fallback number turned invalid, or any other error), so the
+      // row is still sent under this request's lease, which the server's give-back (pending only) can't match. The
+      // lease is given back on the row as it is (updated_at as it was, status untouched, only while the lease is still
+      // this request's) and nothing is emailed, so it isn't left looking "already being sent" until the lease runs out.
+      // (moveOwnerInvitation only moves an open invitation, and this one is still sent)
+      const back = admin.from("business_invitations").update({ updated_at: inv.updated_at ?? null })
+        .eq("id", invitation.id).eq("role", "owner").eq("status", "sent").eq("updated_at", lease);
+      const { data: given, error: giveError } = await back.select("id");
+      if (giveError || !given?.length) console.error("Resend claim not given back", giveError ?? "the lease is no longer this request's", { id: invitation.id });
+      if (String((reopenError as { message?: string }).message ?? "").includes("FALLBACK_NUMBER_REQUIRED")) throw new InputError(FALLBACK_AT_SEND_RESEND, 409);
+      throw reopenError;
+    }
   }
 
   // CodeAnt on #704: the switch once more, right before the email is handed to Auth (the dispatch boundary). Turned off

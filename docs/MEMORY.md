@@ -968,7 +968,10 @@ most often needed:
   to another business is checked there (8 Dec 2026, CodeAnt). That write commits before the email, which releases the
   lock, so Finish setup and Resend ask the database's rule (`zella_fallback_number`) once more right before handing the
   email to Auth, and give the claim back without emailing when it is no longer valid or can't be read (8 Dec 2026,
-  CodeAnt on #681). A change in the moment between that check and the email can't be caught; the business still can't
+  CodeAnt on #681). When the database refuses Resend's reopen itself (sent to pending, refused once the number is
+  gone), the row is still sent under Resend's lease, which the server's give-back (pending only) can't match: Resend
+  checks that write's error, gives the lease back on the still-sent row (its old time, only while the lease is its
+  own) and emails nothing, so the invitation isn't left "already being sent" for the 7 minute lease (CodeAnt on #681). A change in the moment between that check and the email can't be caught; the business still can't
   go live without a valid number. Settings moved onto a live business's default receptionist take the number's lock too (after
   the business's, then read the number again), so a registration of that number in progress is waited for and the move
   is refused; the guard's md5 is now `0915534c532efcf247bad579f6763e76` (backend review of #681: Resend gives a claim on a sent invitation back as sent through the server only `zella_owner_invitation_give_back`, which the guard lets through for that one row, since every other write to sent is checked; the trigger DDL waits at most 2 seconds for its locks, AI-12). The admin message for `FALLBACK_NUMBER_REQUIRED`
