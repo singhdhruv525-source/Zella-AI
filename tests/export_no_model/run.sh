@@ -21,8 +21,10 @@ export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-
 # Test databases (handoff rule 8): run-unique names by default, the database and the template build_live keeps (never
 # the shared zlive). Both names are claimed for the whole run by the inline claim below (a second run with the same name
 # refuses at once); a database that already exists is refused, never rebuilt; this run drops only what it made, each
-# checked by the OID it recorded, while it still holds the claim (CodeAnt on #283, run.sh:75: the old cleanup checked the
-# OID and then dropped by name, and kept a replaced database without failing). A template passed in ZPG_TEMPLATE that
+# checked by the OID it recorded, normally while it still holds the claim (if the claim session has ended, the run fails
+# and only databases with their recorded OID are dropped). CodeAnt on #283, run.sh:75: the old cleanup checked the OID
+# and then dropped by name, and kept a replaced database without failing. PostgreSQL drops a database only by name, so
+# the claim held through the drop is what keeps a run that claims names first from replacing it in between. A template passed in ZPG_TEMPLATE that
 # already exists is used, never dropped, and refused when it is stale (as #292), as build_live would rebuild it.
 # tests/export_no_model/claim_test.sh checks all of this.
 DB=${DB:-zenm_$$_$RANDOM}; ZPG_TEMPLATE=${ZPG_TEMPLATE:-zenm_tpl_$$_$RANDOM}
