@@ -14,9 +14,9 @@
 #   - the rollback, twice, restores the state before exactly; the file and its rollback refuse a changed function;
 #     the file applies again; running zella_voice_assistant.sql again changes nothing (its marker stays).
 #   - production's order (#678, #725, the live switches chain, contact window 3a3e563f, #235 8786da22, #278 c4cf9211):
-#     the file gives 0c55bd05/fa305457, its cases and #278's pass, and the rollback gives c4cf9211 back exactly. NOT RUN
-#     (never passed) until #731 merges, since main's contact window file refuses production's zella_create_callback;
-#     ZCONTACT_WINDOW_FILE runs it with #731's file.
+#     the file gives 0c55bd05/fa305457, its cases and #278's pass, and the rollback gives c4cf9211 back exactly. It
+#     runs on main's sql/zella_contact_window.sql (#731's rebuild, merged); a contact window file that refuses
+#     production's zella_create_callback is reported NOT RUN, never passed (ZCONTACT_WINDOW_FILE names another file).
 # Test databases (handoff rule 8): run-unique names by default (ZTEST_DB, plus _w and _c; the template ZPG_TEMPLATE).
 # Each name is claimed for the whole run with a session advisory lock (a second run with the same name refuses at
 # once), every database this run makes is recorded by its OID right after it is made, and only those are dropped; a
@@ -204,15 +204,15 @@ q "do \$\$ begin execute replace(pg_get_functiondef('$T'::regprocedure), 'begin 
 
 # production's order (docs/admin/deploy-order.txt; review of #292): production now (#678, #725), the live switches
 # chain, contact window (3a3e563f), #235 (8786da22), #278 (c4cf9211), this file (0c55bd05/fa305457). Main's
-# sql/zella_contact_window.sql does not accept production's zella_create_callback until #731 merges; until then this path
-# is reported NOT RUN, never passed. ZCONTACT_WINDOW_FILE runs it with another contact window file (#731's) before that.
+# sql/zella_contact_window.sql (#731's rebuild, merged) accepts production's zella_create_callback, so this path runs; a
+# contact window file that refuses it is reported NOT RUN, never passed. ZCONTACT_WINDOW_FILE runs it with another file.
 CWF=${ZCONTACT_WINDOW_FILE:-$REPO/sql/zella_contact_window.sql}
 dropmade "$MAIN" || bad "cleanup of $MAIN"; fresh "${MAIN}_w"
 r=$(chain zella_message_caller_match zella_callback_customer ${CW% zella_contact_window})
 [ -z "$r" ] || { bad "production order, before contact window: $r"; finish; }
 e=$(err "$CWF")
 if [ "$e" = VERSION_MISMATCH ] && [ -z "${ZCONTACT_WINDOW_FILE:-}" ]; then
-  echo "NOT RUN production order: main's sql/zella_contact_window.sql does not accept production's zella_create_callback yet (#731); set ZCONTACT_WINDOW_FILE to #731's file, or rerun once it merges"
+  echo "NOT RUN production order: main's sql/zella_contact_window.sql does not accept production's zella_create_callback; set ZCONTACT_WINDOW_FILE to a contact window file that does"
 elif [ -n "$e" ] || [ "$(md)" != d806852d/3a3e563f ]; then bad "production order: contact window: [$e] $(md)"
 else
   r=$(chain zella_tool_policy_shared); m1=$(md); r2=$(chain zella_one_callback_per_transfer); m2=$(md); W=$(fp)
