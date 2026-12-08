@@ -116,17 +116,22 @@ pass=0; fail=0
 ok() { pass=$((pass + 1)); echo "ok   $*"; }
 bad() { fail=$((fail + 1)); echo "FAIL $*"; }
 q() { "${P[@]}" -d "$DB" "$@"; }
-snapshot() { q -c "select pg_get_functiondef(p.oid), p.proowner, p.proacl from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname in ('zella_erase_customer', 'zella_erase_customer_records') order by p.proname" \
+snapshot() { q -c "select pg_get_functiondef(p.oid), p.proowner, p.proacl from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname in ('zella_erase_customer', 'zella_erase_customer_records', 'zella_relationship_save', 'zella_create_charge', 'zella_recurring_save', 'zella_refuse_erased_customer') order by p.proname" \
   || zclaim_fail "the functions' fingerprint could not be read"; }
 md5s() { q -c "select string_agg(md5(pg_get_functiondef(p.oid)), ' ' order by p.proname) from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname in ('zella_erase_customer', 'zella_erase_customer_records')" \
   || zclaim_fail "the functions' md5s could not be read"; }
 
+# the late writers (D-232): zella_create_charge, zella_recurring_save, zella_relationship_save and the helper, by name
+writers() { q -c "select string_agg(md5(pg_get_functiondef(p.oid)), ' ' order by p.proname) from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname in ('zella_create_charge', 'zella_recurring_save', 'zella_relationship_save', 'zella_refuse_erased_customer')" \
+  || zclaim_fail "the writers' md5s could not be read"; }
+WRITERS_AFTER="fd5428a3a409e6fc776f605428c58e13 870e5bcf42307ad620c5657ede7d1f36 a676d2e574633fd259d8eb937e307187 1f3a81840854be44ced785a500a4289f"
+
 # label | files of main's pending versions | md5 of zella_erase_customer and zella_erase_customer_records after this file
 cases=(
-  "production||704a152750ececb04364918742c95251 a47b52cf0cba3ac84b2c95a41d339335"
-  "with #215|sql/zella_erase_customer_resolution_note.sql|811c8de1ef96c7b01077a48a82045509 a47b52cf0cba3ac84b2c95a41d339335"
-  "with #223|sql/zella_customer_erasure_hold.sql|9e8a9bd6c1bb548f0859724a1db4df6b a47b52cf0cba3ac84b2c95a41d339335"
-  "with #215 and #223|sql/zella_erase_customer_resolution_note.sql sql/zella_customer_erasure_hold.sql|41ab209f4af6abee44c36c3f4004ff95 a47b52cf0cba3ac84b2c95a41d339335"
+  "production||704a152750ececb04364918742c95251 b98a64272fe24582fb6e2dc9e5e36d7d"
+  "with #215|sql/zella_erase_customer_resolution_note.sql|811c8de1ef96c7b01077a48a82045509 b98a64272fe24582fb6e2dc9e5e36d7d"
+  "with #223|sql/zella_customer_erasure_hold.sql|9e8a9bd6c1bb548f0859724a1db4df6b b98a64272fe24582fb6e2dc9e5e36d7d"
+  "with #215 and #223|sql/zella_erase_customer_resolution_note.sql sql/zella_customer_erasure_hold.sql|41ab209f4af6abee44c36c3f4004ff95 b98a64272fe24582fb6e2dc9e5e36d7d"
 )
 for c in "${cases[@]}"; do
   IFS='|' read -r label pre want <<< "$c"; want=$(echo $want)
@@ -137,12 +142,18 @@ for c in "${cases[@]}"; do
   [[ $? -ne 0 && "$out" == *'TEST_FAIL'* ]] && ok "$label: without the file the flow fails" || bad "$label: flow before the file: $out"
   q -f "$MIG" > /dev/null && q -f "$MIG" > /dev/null && ok "$label: applies, and again" || bad "$label: apply"
   [ "$(md5s)" = "$want" ] && ok "$label: new versions $want" || bad "$label: md5 $(md5s)"
+  [ "$(writers)" = "$WRITERS_AFTER" ] && ok "$label: the late writers refuse an erased customer (D-232): $WRITERS_AFTER" || bad "$label: writers $(writers)"
+  [ "$(q -c "select bool_or(has_function_privilege(r, 'public.zella_refuse_erased_customer(uuid,uuid[],uuid[])', 'execute')) from unnest(array['anon', 'authenticated', 'service_role']) r")" = f ] && ok "$label: nobody but its owner can call zella_refuse_erased_customer" || bad "$label: helper grants"
   out=$(q -f "$FLOW" 2>&1) && ok "$label: other customers' links to the erased customer end (approver, record links, relationship revoked), their own data unchanged; consent given stays; other business untouched; staff refused" || bad "$label: flow: $out"
   out=$(q -f "$EVERYTHING" 2>&1) && ok "$label: #686's erasure flow still passes" || bad "$label: #686 flow: $out"
   q -f "$RB" > /dev/null && q -f "$RB" > /dev/null && ok "$label: rolls back, and again" || bad "$label: rollback"
   [ "$(snapshot)" = "$before" ] && ok "$label: rollback restores definitions, owner and grants exactly" || bad "$label: rollback drift"
   q -f "$MIG" > /dev/null && [ "$(md5s)" = "$want" ] && ok "$label: applies again after the rollback" || bad "$label: reapply"
 done
+
+# a writer racing the erasure, or coming after it, never links the erased customer again (race.sh, D-232)
+zclaim_build > /dev/null && for f in $STACK; do q -f "$REPO/$f" > /dev/null; done && q -f "$MIG" > /dev/null || bad "build for the race"
+out=$(bash "$REPO/tests/erase_customer_other_refs/race.sh" "$DB" 2>&1); [ "$out" = RACE_OK ] && ok "zella_relationship_save, zella_create_charge and zella_recurring_save wait for an erasure under way, then refuse the erased customer or their record with CUSTOMER_ERASED (and after it); another customer is still served" || bad "race: $out"
 
 # guards: without the files it stacks on, on an unknown version and outside read committed, nothing changes
 zclaim_build > /dev/null || bad "build for the order check"
@@ -152,6 +163,22 @@ q -c "create or replace function public.zella_erase_customer(p_business_id uuid,
 before=$(snapshot)
 out=$(q -f "$MIG" 2>&1); [[ "$out" == *VERSION_MISMATCH* && "$(snapshot)" == "$before" ]] && ok "an unknown version is refused (VERSION_MISMATCH), nothing changes" || bad "guard: $out"
 out=$(q -f "$RB" 2>&1); [[ "$out" == *ROLLBACK_DRIFT* && "$(snapshot)" == "$before" ]] && ok "the rollback refuses an unknown version (ROLLBACK_DRIFT), nothing changes" || bad "rollback guard: $out"
+# a late writer at an unknown version is refused too, and so is its rollback; business clock's zella_relationship_save
+# (sql/zella_business_clock.sql, not applied) is accepted (8cc28909 -> c5734525)
+zclaim_build > /dev/null && for f in $STACK; do q -f "$REPO/$f" > /dev/null; done || bad "build for the writer guards"
+q -c "create or replace function public.zella_recurring_save(p_business_id uuid, p_id uuid, p_plan jsonb) returns uuid language sql as \$f\$ select null::uuid \$f\$" > /dev/null
+before=$(snapshot)
+out=$(q -f "$MIG" 2>&1); [[ "$out" == *VERSION_MISMATCH* && "$(snapshot)" == "$before" ]] && ok "a late writer at an unknown version is refused (VERSION_MISMATCH), nothing changes" || bad "writer guard: $out"
+zclaim_build > /dev/null && for f in $STACK; do q -f "$REPO/$f" > /dev/null; done || bad "build for business clock's version"
+q -f "$REPO/tests/erase_customer_other_refs/business_clock_relationship_save.sql" > /dev/null || bad "business clock's zella_relationship_save"
+before=$(snapshot)
+q -f "$MIG" > /dev/null && [ "$(q -c "select md5(pg_get_functiondef('public.zella_relationship_save(uuid,uuid,uuid,uuid,uuid,text,text[],date,text,timestamp with time zone)'::regprocedure))")" = c573452586a4037e8cede04d1aeebdcb ] \
+  && ok "business clock's zella_relationship_save is fenced too (8cc28909 -> c5734525)" || bad "business clock's version"
+q -f "$RB" > /dev/null && [ "$(snapshot)" = "$before" ] && ok "its rollback restores business clock's version exactly" || bad "business clock's rollback"
+q -f "$MIG" > /dev/null || bad "reapply for the writer rollback guard"
+q -c "create or replace function public.zella_recurring_save(p_business_id uuid, p_id uuid, p_plan jsonb) returns uuid language sql as \$f\$ select null::uuid \$f\$" > /dev/null
+before=$(snapshot)
+out=$(q -f "$RB" 2>&1); [[ "$out" == *ROLLBACK_DRIFT* && "$(snapshot)" == "$before" ]] && ok "the rollback refuses a late writer changed since (ROLLBACK_DRIFT), nothing changes" || bad "writer rollback guard: $out"
 out=$(PGOPTIONS='-c default_transaction_isolation=repeatable\ read' q -f "$MIG" 2>&1); [[ "$out" == *ISOLATION_REQUIRED* ]] && ok "refused outside read committed" || bad "isolation: $out"
 echo "erase_customer_other_refs: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]; ZCLAIM_STATUS=$?

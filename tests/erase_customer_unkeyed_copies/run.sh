@@ -121,10 +121,10 @@ md5s() { q -c "select string_agg(md5(pg_get_functiondef(p.oid)), ' ' order by p.
 
 # label | files of main's pending versions | md5 of zella_erase_customer and zella_erase_customer_records after this file
 cases=(
-  "production||704a152750ececb04364918742c95251 abb42306289e77ab0b12039f7719e91a 4f3a2a6a6824a274e05facbd9ca11ed0"
-  "with #215|sql/zella_erase_customer_resolution_note.sql|811c8de1ef96c7b01077a48a82045509 abb42306289e77ab0b12039f7719e91a 4f3a2a6a6824a274e05facbd9ca11ed0"
-  "with #223|sql/zella_customer_erasure_hold.sql|9e8a9bd6c1bb548f0859724a1db4df6b abb42306289e77ab0b12039f7719e91a 4f3a2a6a6824a274e05facbd9ca11ed0"
-  "with #215 and #223|sql/zella_erase_customer_resolution_note.sql sql/zella_customer_erasure_hold.sql|41ab209f4af6abee44c36c3f4004ff95 abb42306289e77ab0b12039f7719e91a 4f3a2a6a6824a274e05facbd9ca11ed0"
+  "production||704a152750ececb04364918742c95251 739ccd15d915594b7ccba5f37515e1c4 4f3a2a6a6824a274e05facbd9ca11ed0"
+  "with #215|sql/zella_erase_customer_resolution_note.sql|811c8de1ef96c7b01077a48a82045509 739ccd15d915594b7ccba5f37515e1c4 4f3a2a6a6824a274e05facbd9ca11ed0"
+  "with #223|sql/zella_customer_erasure_hold.sql|9e8a9bd6c1bb548f0859724a1db4df6b 739ccd15d915594b7ccba5f37515e1c4 4f3a2a6a6824a274e05facbd9ca11ed0"
+  "with #215 and #223|sql/zella_erase_customer_resolution_note.sql sql/zella_customer_erasure_hold.sql|41ab209f4af6abee44c36c3f4004ff95 739ccd15d915594b7ccba5f37515e1c4 4f3a2a6a6824a274e05facbd9ca11ed0"
 )
 for c in "${cases[@]}"; do
   IFS='|' read -r label pre want <<< "$c"; want=$(echo $want)
@@ -142,6 +142,10 @@ for c in "${cases[@]}"; do
   [ "$(snapshot)" = "$before" ] && ok "$label: rollback restores definitions, owner and grants exactly and drops zella_erase_redact_json" || bad "$label: rollback drift"
   q -f "$MIG" > /dev/null && [ "$(md5s)" = "$want" ] && ok "$label: applies again after the rollback" || bad "$label: reapply"
 done
+
+# a workflow run finishing late never writes the erased customer's details back (race.sh, D-232)
+zclaim_build > /dev/null && for f in $STACK; do q -f "$REPO/$f" > /dev/null; done && q -f "$MIG" > /dev/null || bad "build for the race"
+out=$(bash "$REPO/tests/erase_customer_unkeyed_copies/race.sh" "$DB" 2>&1); [ "$out" = RACE_OK ] && ok "a workflow run finishing during or after the erasure is ignored (the erasure ends it under its row lock); one finishing before is redacted" || bad "race: $out"
 
 # guards: without the files it stacks on, on an unknown version and outside read committed, nothing changes
 zclaim_build > /dev/null || bad "build for the order check"

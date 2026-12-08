@@ -738,7 +738,7 @@ customer erasure, and every erasure request, fails with a not-null violation and
    callback whose marked call belongs to the callback's own business).
 
 7. `sql/zella_erase_customer_export_copies.sql` (D-139 follow-up 2), right after step 6: for exports of the business
-   made after the customer existed, a ready export ends now (no new download link; a link issued before works until its own expiry, at most 7 days, unless `sql/zella_export_file_purge.sql` deletes the files) ; an export being made finishes, and is
+   made after the customer existed, a ready export ends now (no new download link; a link issued before works until its own expiry, at most 24 hours after it was made (D-264), unless `sql/zella_export_file_purge.sql` deletes the files first) ; an export being made finishes, and is
    ended the moment it finishes instead of becoming ready (owner decision D-230, 6 Dec 2026). Both are audited, without personal data.
    A ready export whose 7 days ran out but isn't marked expired yet is ended too. It also changes `zella_export_rows`
    (production's version, or `sql/zella_export_no_model.sql`'s, #283): a table copy takes the business's export copy
@@ -748,12 +748,16 @@ customer erasure, and every erasure request, fails with a not-null violation and
 8. `sql/zella_erase_customer_unkeyed_copies.sql` (D-139 follow-up 3), right after step 7: rows with no customer key
    that carry one of the customer's ids are redacted (staff alerts, notifications, event payloads and their workflow
    runs, Meta events by the customer's sender id, usage problems by call, audit values; who did what and when stays).
-   Alerts and events not yet sent or processed are stopped. Adds `zella_erase_redact_json` (no grants).
+   Alerts and events not yet sent or processed are stopped, and a workflow run still going is ended (cancelled), so a
+   late finish is ignored and writes nothing back (D-232). Adds `zella_erase_redact_json` (no grants).
 
 9. `sql/zella_erase_customer_other_refs.sql` (D-139 follow-up 4), right after step 8: other customers' links to the
    erased customer end, without changing their own data. An approval loses its approver, also one given through a relationship naming them. An appointment, charge or
    plan loses its link to the erased customer's record. A relationship naming the erased customer is revoked
-   (`related_customer_id` is NOT NULL, so it can't be emptied).
+   (`related_customer_id` is NOT NULL, so it can't be emptied). The late writers `zella_relationship_save`,
+   `zella_create_charge` and `zella_recurring_save` then refuse the erased customer, or a record of theirs, with
+   `CUSTOMER_ERASED`, also when they were waiting for the erasure (D-232). Apply `sql/zella_business_clock.sql` before
+   this step: its guard accepts only production's `zella_relationship_save`.
 
 10. `sql/zella_export_file_purge.sql`, after step 9, then the `business-export` edge function (it now also runs
     `purge.ts`). Deletes the stored files of expired, failed and erased business exports, which nothing deleted
