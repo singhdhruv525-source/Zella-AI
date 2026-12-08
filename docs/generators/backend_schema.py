@@ -190,6 +190,7 @@ GROUPS = [
         "message_drafts": "Suggested messages waiting for staff approval.",
         "inbound_sms_routes": "One row per inbound text event the Event Router routed: business and result, so each event is handled once (server only).",
         "sms_messages": "Every text prepared, sent, skipped or received, with status.",
+        "zella_sms_stop_line_days": "One row per business, hashed customer number and local day: whether a typed inbox reply that day already carried the exact stop line (confirmed once it was sent), so the line is added at most once a day (D-245, D-249; server only, no phone number kept).",
         "email_messages": "Every email prepared, sent or skipped, with status.",
         "platform_emails": "The platform outbox: every email Zella Voice sends to a business, once per key, test mode while email sending is off.",
         "email_events": "Delivery, bounce and complaint events from the email provider.",
@@ -281,6 +282,7 @@ GROUPS = [
         "billing_events": "Payment provider webhook events, applied once and in order.",
         "billing_stripe_links": "Zella Voice's own map from each Stripe id it created (customer, price, session, subscription, invoice, payment) to the business; the binding check reads only this. Server only.",
         "billing_outbox": "Commands to Stripe, each with its stored body and Idempotency-Key, sent by the billing worker (pending, sending, sent, retry, held). Server only.",
+        "payment_stop_tables": "The list of every table holding a business's rows, each marked guarded (writes refused while the business is stopped for payment) or not, with the reason, for the payment stop write guard (sql/zella_payment_stop_writes.sql, built, not applied); the list itself holds no business's data. On production it lists one table, zella_sms_stop_line_days, marked not guarded: that table does hold each business's rows (business_id, keyed hashes of numbers), but only server functions write it.",
         "billing_quarantine": "Stripe events that failed the binding check or stayed unresolved: nothing granted until a person decides. Server only.",
         "billing_invoices": "Every Stripe invoice of a business, recorded from the object fetched from Stripe: status, totals in cents, lines, links. Server only.",
         "ledger_operation_keys": "One row per money operation posted to the ledger (invoice:, payment:, refund: ...), so none is posted twice. Server only.",
@@ -404,7 +406,10 @@ def main():
     ap.add_argument("--db", required=True)
     ap.add_argument("--user", default="postgres")
     args = ap.parse_args()
-    out = subprocess.run(["psql", "-X", "-h", args.host, "-p", args.port, "-U", args.user, "-d", args.db, "-Atq", "-c", SQL],
+    # the search_path is pinned: type and table names print relative to it (public, as the document always used), so the
+    # output never depends on the session's or the server's setting (backend review of #729)
+    out = subprocess.run(["psql", "-X", "-h", args.host, "-p", args.port, "-U", args.user, "-d", args.db, "-Atq",
+                          "-c", "set search_path = public", "-c", SQL],
                          check=True, capture_output=True, text=True).stdout
     data = json.loads(out)
     tables = {t["name"]: t for t in data["tables"]}

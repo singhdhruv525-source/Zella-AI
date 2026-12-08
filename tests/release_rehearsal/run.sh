@@ -31,7 +31,7 @@
 #             and every catalog property a rollback could change unseen: partition keys, every type's owner and grants,
 #             comments, rules, event triggers, publications, statistics, extensions, settings, internal (foreign key)
 #             triggers, aggregates, built-in grants, large objects and more; see its header),
-#             except only the tables or columns the order file says the rollback keeps on purpose (keeps:, shown as
+#             except only the tables, columns or indexes (keeps: index <name>, #729) the order file says the rollback keeps on purpose (keeps:, shown as
 #             KEPT with the reason), and of those only what the rollback leaves behind: a kept table whose row
 #             security, grants or columns changed is still reported, and a kept table or column that existed before
 #             the apply must come back exactly as it was before it with only the declared renames applied; a second run of the rollback must succeed and
@@ -122,7 +122,9 @@ while IFS= read -r line || [ -n "$line" ]; do
     n=${BASH_REMATCH[1]}
     if [ -z "${BASH_REMATCH[2]}" ]; then fail "order: $n: a skip needs a reason (line $lineno)"; else SKIP_REASON[$n]=${BASH_REMATCH[2]}; fi
   elif [[ "$line" =~ ^([A-Za-z0-9_]+)[[:space:]]+keeps:[[:space:]]*([a-z0-9_.,[:space:]]+)(;[[:space:]]*(.*))?$ ]]; then
-    n=${BASH_REMATCH[1]}; KEEPS[$n]=$(echo "${BASH_REMATCH[2]}" | tr -d '[:space:]'); KEEP_REASON[$n]=${BASH_REMATCH[4]}
+    # "index <name>" (#729, F6): an index the rollback leaves on purpose, kept as "@<name>"
+    n=${BASH_REMATCH[1]}; KEEPS[$n]=$(echo "${BASH_REMATCH[2]}" | sed -E 's/(^|,)[[:space:]]*index[[:space:]]+([a-z0-9_]+)/\1@\2/g' | tr -d '[:space:]')
+    KEEP_REASON[$n]=${BASH_REMATCH[4]}
     KEEPS_TEXT[$n]=$(echo "${BASH_REMATCH[2]}" | sed 's/[[:space:]]*$//')
     # a declared column rename (the coordinator's ruling on #284): "rename: <table>.<old> -> <new>[, ...]; <reason>", of a
     # whole table this file keeps. Strict: any other "<word>:" declaration, or a malformed or meaningless rename, fails
@@ -138,7 +140,7 @@ while IFS= read -r line || [ -n "$line" ]; do
         done < <(echo "$rlist" | tr ',' '\n')
       else fail "order: $n: unknown or malformed declaration (line $lineno; the only one is 'rename: <table>.<old> -> <new>, ...;')"; fi
     fi
-    [ -n "${KEEP_REASON[$n]}" ] || fail "order: $n: a keep needs a reason (line $lineno; '<file>  keeps: <table>[.<column>], ...; <reason>')"
+    [ -n "${KEEP_REASON[$n]}" ] || fail "order: $n: a keep needs a reason (line $lineno; '<file>  keeps: <table>[.<column>] or index <name>, ...; <reason>')"
   else fail "order: line $lineno is not '<file>', '<file>  skip: <reason>' or '<file>  keeps: <tables>; <reason>': $line"; continue; fi
   LISTED[$n]=$(( ${LISTED[$n]:-0} + 1 ))
   [ "${LISTED[$n]}" = 1 ] && ORDERED+=("$n")
@@ -501,10 +503,15 @@ fi
 : > "$TMP/keep_strip"; : > "$TMP/keep_touched"
 add_keeps() { # file: its patterns to $TMP/keep_pat.<file>, those of items that existed before its apply also to
   # $TMP/keep_pre.<file>, and what the whole-run comparison leaves out to $TMP/keep_strip
-  local o t c pre
+  local o t c pre m; KI_BAD=()
   : > "$TMP/keep_pat.$1"; : > "$TMP/keep_pre.$1"
   for o in ${KEEPS[$1]//,/ }; do
-    if [[ "$o" == *.* ]]; then t=${o%%.*}; c=${o#*.}; grep -q "^c|public\.$t\.$c|" "$TMP/before.$1" && pre=1 || pre=0
+    if [[ "$o" == @* ]]; then   # a declared kept index: only its own definition and comment lines; it must be the apply's
+      t=${o#@}; pre=0
+      if ! grep -q "^i|public\.$t|" "$TMP/after.$1"; then KI_BAD+=("$1: declared kept index $t was not made by the apply")
+      elif grep -q "^i|public\.$t|" "$TMP/before.$1"; then KI_BAD+=("$1: declared kept index $t existed before the apply, so it is not the apply's to keep"); fi
+      printf '%s\n' "^> i\|public\.$t\|" "^> m\|index (public\.)?$t\|"
+    elif [[ "$o" == *.* ]]; then t=${o%%.*}; c=${o#*.}; grep -q "^c|public\.$t\.$c|" "$TMP/before.$1" && pre=1 || pre=0
       printf '%s\n' "^> c\|public\.$t\.$c\|" "^> m\|column $c of table (public\.)?$t\|"
     else t=$o; grep -q "^r|public\.$t|" "$TMP/before.$1" && pre=1 || pre=0
       printf '%s\n' "^> r\|public\.$t\|" "^> c\|public\.$t\." "^> k\|(public\.)?$t\." \
@@ -515,6 +522,7 @@ add_keeps() { # file: its patterns to $TMP/keep_pat.<file>, those of items that 
     fi > "$TMP/kp"
     cat "$TMP/kp" >> "$TMP/keep_pat.$1"; [ $pre = 1 ] && { cat "$TMP/kp" >> "$TMP/keep_pre.$1"; echo "$o"; }
   done > "$TMP/keep_pre_names"
+  for m in "${KI_BAD[@]}"; do fail "$m"; RB_OK=0; done
   strip_of "$1" >> "$TMP/keep_strip"
   echo "KEPT $1: ${KEEPS_TEXT[$1]}; ${KEEP_REASON[$1]}"
   [ -s "$TMP/keep_pre_names" ] && echo "KEPT $1: $(paste -sd, "$TMP/keep_pre_names" | sed 's/,/, /g') existed before the apply, so expected as before it (declared renames only)"

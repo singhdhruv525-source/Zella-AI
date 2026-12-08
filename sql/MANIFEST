@@ -144,8 +144,14 @@ zella_voice_samples
 zella_admin_mfa
 zella_billing_retry_escalation
 zella_message_gate_no_plan
-# 7 Dec 2026: #729 appends zella_message_caller_match, zella_callback_customer, zella_contact_key and
-# zella_sms_stop_line here, before the 8 Dec lines below (production's order). Until #729 merges they are missing.
+# 7 Dec 2026 (D-256: #678, then #725). Production's log has two entries for zella_message_caller_match:
+# zella_message_caller_match (20261207181242) and zella_message_caller_match_exact_fix (20261207182148). The second
+# has no file of its own: the apply tool had decoded the file's \u escapes, so it rewrote zella_message_customer to
+# this file's exact text (a5303149). Building from the file gives that result directly.
+zella_message_caller_match               # log 20261207181242, plus 20261207182148 (exact fix)
+zella_callback_customer                  # log 20261207183111; its one-time backfill was skipped (D-257, 0 callbacks)
+zella_contact_key                        # log 20261207185009 (#727 card 727-0b); vault secret zella_contact_hash_key added first (727-0a)
+zella_sms_stop_line                      # log 20261207185529 (#727 card 727-1; card 727-0c, the index prebuild, skipped)
 # 8 Dec 2026 (owner's approval per card; docs/admin/handoff/deploy-8dec/). Held, not applied: 02b (the n8n Event
 # Router) and 04c (zella_owner_invitation_acceptance). 05a was the provider-deletions edge function (v7), no SQL.
 zella_rollback_approvals                 # log 20261208180927 (card 01)

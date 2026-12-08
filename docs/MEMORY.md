@@ -53,6 +53,28 @@ history.
   function body it wasn't written for) and has an exact rollback in `sql/rollback/` that deletes no data.
 - **No model IDs** in commits, PR text, code comments or docs.
 - **Brand:** always "Zella Voice", in full (`NN-12`).
+- **Build with the whole team** (owner, 7 Dec 2026, D-258: "make sure whenever you build you work with your whole
+  team"). The lead coordinates five roles and is the only one who posts `@codeant-ai: review`:
+  1. **Builder / fixer:** builds, and fixes every finding at the root, test first.
+  2. **Tenant isolation specialist:** read-only review of every new head (`TEN-*`, `NN-8`, cross-business cases,
+     test changes only ever add checks).
+  3. **Senior backend specialist:** read-only review of every new head (run twice, exact version guards, exact
+     rollback, locks and the voice path, both apply orders, merge-tree).
+  4. **Docs agent:** records every owner decision and status change in `docs/DECISIONS.md`, `ARCHITECTURE`,
+     `SCHEMA_STATUS`, `DEPLOY_ORDER` and this file, in the same pull request.
+  5. **Deploy agent** (owner, 7 Dec 2026: "make one dedicated agent to deploy"): one card per production step;
+     the owner approves that exact card; the agent backs up, scans the file for `\u` escapes, applies, verifies
+     every created function's md5 and records the evidence.
+- **Closing a pull request (Dec 2026 practice):** both specialists pass the head, then CodeAnt reviews it; it goes
+  to the owner only with **zero** CodeAnt findings (nitpicks included) on the current head, no unresolved thread,
+  base `main` and a clean `git merge-tree`. The owner merges. After every merge, every other open pull request is
+  checked for conflicts and has main merged in (merge commit, never rebase or force-push).
+- **Keep this file current:** after every merge or owner decision, this file gets a line in the same docs pull
+  request, and "is MEMORY.md current?" is part of the check before anything goes to the owner (owner, 8 Dec 2026,
+  after it lapsed on 7 and 8 Dec).
+- **Test databases:** run-unique names only; never a suite's shared default name; drop only what you made.
+- **Handoff:** the state of open work, the owner's open questions and the follow-up log are in
+  `docs/admin/handoff/` (`HANDOFF.md`, `FOLLOWUPS.md`, and the 7 Dec deploy cards and evidence in `deploy-7dec/`).
 
 ## 2. Accounts and environment
 
@@ -151,7 +173,9 @@ against architecture §14 (owner, 30 Oct). It now sends as `Zella Voice <address
 setting `support_email` (a value that already has a name is kept). Emails from a business to its own customers must come
 from the business's own address (owner, 26 Nov): a verified business domain, or a connected Gmail or Outlook mailbox, set up as a step of Create
 Business;
-until connected, the built fallback sends as the business name at no-reply@ with Reply-To the business email. The
+until connected, the built fallback sends as the business name at no-reply@ with Reply-To the business email; that
+fallback (and the one at a mailbox's daily cap) is superseded by D-263 (owner, 8 Dec 2026: "Don't send until connected",
+no customer email from a Zella Voice address) and is to be removed in the build. The
 rules for replies, mailboxes, limits, DNS and plans are decided (architecture §14.4, settles D-19 and D-19a). The
 domain verification and mailbox connection are not built. Live steps, each with approval: set
 `support_email` to `support@zellavoice.com` (the setting does not exist yet) and redeploy `platform-emails`.
@@ -238,6 +262,9 @@ skipped because `email_live` is off; nothing was sent). The owner saved `zella_r
 `zella_n8n_secret` in Vault and the `zella_dispatch` job (nothing wakes the n8n senders yet), inbound replies (receiving
 domain, a full access key on "Fetch email", the `email.received` webhook and `zella_resend_inbound_signing_secret`), and
 an end to end test with a test business before `email_live` goes on (owner: the demo businesses are not used for this).
+Also before `email_live` goes on (D-263, 8 Dec 2026): production's `zella_prepare_email` prepares customer email from
+`email_from_address` (Zella Voice's sender), so it must be changed to follow D-263 ("Don't send until connected": a
+customer email only from the business's verified domain or connected mailbox, never from a Zella Voice address) first.
 
 **Google, Microsoft and Telnyx (26 and 27 Nov 2026, owner's approval; nothing switched on, nothing tested yet):**
 Google: a Google Cloud project with one OAuth client (redirect URIs for `calendar-connect` and `business-email`; scopes
@@ -269,12 +296,35 @@ inactive, except `zella_usage_thresholds` and `zella_billing_reconcile` (checked
 
 ## 4. Open problems
 
+- **The build list (owner, 8 Dec 2026):** close the open pull requests first (#728, #288, #729; #731 merged on 8 Dec; #739 was superseded by #288 and #729 and closed without merging; their
+  state and merge order are in `docs/admin/handoff/HANDOFF.md`). Then, grouped in HANDOFF's "Build list": 1. deploy
+  blockers, 2. held features, 3. screen work (mock-up first, D-227), 4. small fix pull requests, 5. owner questions,
+  6. about 55 older open pull requests to triage (61 open on 8 Dec). `docs/admin/handoff/FOLLOWUPS.md` is the
+  detailed log behind every item; HANDOFF only groups it. Decided on 8 Dec: D-259 (a merged-away customer read only;
+  mock-up shown on 8 Dec, owner approval pending, built after the pull requests close), D-260 (card details in the caller's language; the wording lands in #288, CodeAnt on #288; #739 closed) and
+  D-261 (the one-time backfill for merges made before #728, in #728), and D-262 (screen work: the admin dashboard
+  settings first, reviewed now, read only, by a settings specialist with mock-ups for approval; then, after every open
+  pull request closes, the whole build team of five reviews and redesigns the CRM and dashboard screens, following
+  `docs/DESIGN_SYSTEM.md`, mock-up first (D-227), with the design plugins: design-critique, design-system, ux-copy,
+  accessibility-review, frontend-design and unslop), and D-263 (the owner's answers on the admin settings review:
+  turning on automatic data deletion needs both owners; publishing a legal document needs a second person, never the
+  same admin as reviewer and publisher; plan prices change only through the owner's price list, and billing admins
+  lose price editing in admin Settings; industry configuration, and modules and features, stay in the main admin
+  menu; payment grace, in the owner's words "the grace period only be given when business will reach to zella voice", so no automatic grace once the payment stop is on, only a manual
+  grant when the business contacts Zella Voice, its mapping onto the grace-days setting to confirm in the build plan;
+  sender identity, in the owner's words "when any business receive any text or email that should be from zella voice but when customer receive any email or text messages that should be from that businesses email and phone number", so messages to businesses come from Zella Voice and messages to a
+  business's customers from that business's own number and email (status, from the code check: messages to businesses already come from Zella Voice; customer texts from the business's own number and customer email from the business's own domain or mailbox are built but not applied; production still uses one shared number for customer texts, and nothing is sent today because texting is off);
+  email to customers before the business connects its own: "Don't send until connected", no fallback from a Zella
+  Voice address; texts to customers with no approved number skipped, with one clear notice to the owner, not one per
+  text; manual grace only on the business's request with the admin's reason, both owners alerted when a non-owner gave
+  it; changing Zella Voice's own sender number or email needs both owners; not decided: whether the admin team page
+  moves into Settings; pending: the owner's approval of the admin mock-ups).
 - **After the 8 Dec 2026 deploy (`docs/admin/handoff/deploy-8dec/`):** (1) card 02b, the n8n Event Router update for
   the shared-number STOP, waits for the owner (production's router is inactive); (2) card 04c,
   `sql/zella_owner_invitation_acceptance.sql`, needs a reviewed pull request that rebuilds its guard on production's
   `zella_accept_my_invitations` (`13e7b4a7`); (3) `sql/zella_service_role_default_grants.sql` (#744, not merged or applied)
-  revokes the `service_role` grants production's default privileges added on cards 08 and 09; (4) #729's four 7 Dec lines in
-  `sql/MANIFEST` still need to land (until then `tests/lib/live_check.sh` fails on the new fingerprint).
+  revokes the `service_role` grants production's default privileges added on cards 08 and 09. #729's four 7 Dec lines
+  are in `sql/MANIFEST` since #729 was merged into this pull request, before the 8 Dec lines (production's order).
 
 - **The pending migrations don't all apply together (release rehearsal, 5 Dec 2026):** `tests/release_rehearsal/run.sh`
   on origin/main (812766f6) applies 107 of the 125 pending files in deploy order (`docs/admin/deploy-order.txt`), each
@@ -654,7 +704,15 @@ most often needed:
   minute is now refused too, since the admin form records minutes and it may predate the stop; and after a stop a
   consent time ahead of now is refused (`CONSENT_IN_FUTURE`, backend review of #273, 8 Dec 2026), so an admin can't
   type "the next minute" right after a stop.
-- **6 to 7 Dec 2026, D-235 to D-255 (`docs/DECISIONS.md`, `docs/ARCHITECTURE.md` §23.1h, `docs/PRODUCT.md` §20):**
+- **8 Dec 2026, D-259 and D-260 (`docs/DECISIONS.md`):** a merged-away customer is read only on the profile screen,
+  with a note "This customer was merged into <kept customer name>" and an Open link to the kept customer; fields
+  disabled or shown as text, Save hidden; staff make changes on the kept customer (D-259; not built; mock-up at 1440
+  and 390 made 8 Dec 2026, waiting for the owner's approval, D-227). Why: `web/src/BusinessProfile.jsx` saves all four
+  contact flags on every save, so saving a merged-away customer re-asserts its opt-outs on the kept customer and
+  unticking one is refused. The card details rule tells the caller in the language of the call, in the owner's
+  approved words, instead of a fixed English sentence (D-260); `sql/zella_no_card_details.sql` was changed in place
+  because it is not applied anywhere (`DB-7`), new md5 `cec707461fa93e47403eb675bf923884`, built, not applied.
+- **6 to 7 Dec 2026, D-235 to D-255 (`docs/DECISIONS.md`, `docs/ARCHITECTURE.md` §23.1h, with #727's stop line rows in §23.1i, `docs/PRODUCT.md` §20):**
   customers sharing a phone each get their own callback, and an unknown caller's requests combine only on the same
   caller ID or a number staff typed in (D-235, D-236, D-239; #725), with a one-time backfill of old callbacks only on
   the owner's approval at deploy (D-238); a lead form matching a customer on file makes a new lead for review, nobody is
@@ -676,6 +734,51 @@ most often needed:
   pull request, screens only with an owner-approved mock-up (D-227). `sql/zella_admin_languages.sql` and
   `sql/zella_plan_languages.sql` are applied, so retiring them needs a new migration with a tested rollback and the
   owner's approval (`DB-5`, `DB-7`, `NN-4`); the other parts are not applied.
+- **7 Dec 2026 production deploys (D-256 to D-258; `docs/admin/DEPLOY_ORDER.md`, `docs/SCHEMA_STATUS.md`):** #678
+  (`sql/zella_message_caller_match.sql`, with an exact-text fix after the apply tool decoded its `\u` escapes), then
+  #725 (`sql/zella_callback_customer.sql`; backfill skipped, D-257), then #727's vault secret (card 727-0a, by the
+  owner), `sql/zella_contact_key.sql` (727-0b) and `sql/zella_sms_stop_line.sql` (727-1; the index prebuild 727-0c
+  skipped). Still pending before texting goes live: the read-only recount of templates the stop line pushes to a second
+  segment (`docs/admin/DEPLOY_ORDER.md` #727 step 2, required; the 7 Dec count of 2 is not exact; an owner question).
+  Live switches, contact window, texting sender, #235 and the emergency alert email now refuse until their
+  rebuild pull requests land (D-258). Lesson: scan a file for `\u` escapes before applying it through the tool.
+- **7 to 8 Dec 2026 merges (none applied on production):** #726 (form leads) and #284 (release rehearsal) merged
+  7 Dec; the D-258 rebuilds merged 8 Dec: #732 texting sender, #737 callback call tenant fix (F-01, `TEN-5`), #733
+  tool policy, #734 emergency alert email, #730 live switches, #736 texting range guard, #735 payment stop writes.
+  The owner confirmed on 8 Dec 2026 that D-258 also covers #736 and #737 (found after the decision). #733 and #734
+  can't be deployed until the AI evaluation set exists (`AI-15`, `AI-16`). #731 contact window merged on 8 Dec
+  (below). Still open: #728 merge keeps opt-out (deploys only after #730 and #731: its tie file refuses on
+  production's version until then), #288 test safety, #729 this deploy record. Waiting on the owner: the
+  card-details receptionist wording (`sql/zella_no_card_details.sql`, a fixed English quote that conflicts with
+  speaking the caller's language; D-227 approval needed) and whether a merged customer's profile screen should be
+  read only (`web/src/BusinessProfile.jsx` saves all four contact flags, which re-asserts opt-outs on the kept
+  customer). Found on main: `tests/payment_stop_writes/after_stop_line.sh` fails 2 checks since #730 merged (its
+  rollback order check); a small fix pull request is needed. Lessons: a test must never default to a shared
+  database name (a shared test database was clobbered on 7 Dec); a rebuild's archive check must verify the archived
+  text against its checksum and the exact pair.
+- **8 Dec 2026, more merges:** the owner merged #738 (test: #727's rollback runs where #727 is on top, `ff4377cb`:
+  `tests/payment_stop_writes/after_stop_line.sh` gives 25 passed, 0 failed on main again), #721 (docs: architecture
+  diagrams for every section that needs one, `14eb1e14`) and #674 (web: the industry page's info box uses the shared
+  info banner rule), none with a migration, and #722 (Send again counts the invitation limits in Invite's order, so
+  the two can't deadlock), which adds `sql/zella_resend_lock_order.sql`: built, not applied, deployed right after
+  `zella_invite_email_gate` (`docs/admin/deploy-order.txt`), only with the owner's approval (`NN-4`). The owner closed
+  #724 (CodeAnt's automatic code changes, "CodeAnt AI: Made Changes to the file") without merging it. At 10:26 the
+  owner merged #261 (Offer code previews and claims share one attempt limit, replacing #219; main `b1726f64`), which
+  adds `sql/zella_offer_code_attempts.sql`: built, not applied, only with the owner's approval (`NN-4`). The owner
+  closed #739 without merging it (D-260's wording and its test improvements are in #288, D-259's entry in #729). At
+  10:40:59 the owner merged #731 (the contact window rebuild, D-258; main `70fab6a0`): `sql/zella_contact_window.sql`
+  applies on top of #727 and #725, built, not applied, only with the owner's approval (`NN-4`), in the messaging
+  safety order after `sql/zella_live_switches.sql`. The owner also merged #290 (Architecture: every background path
+  verifies its business; main `65fc773f`), docs only, no migration. Later the owner merged #273 (`a58b37e4`:
+  `sql/zella_business_number_moves.sql`, merged and not applied, changed in place, `zella_number_move_prepare` now
+  `4d7f021f`; deploying it needs the owner's approval), #605 (`e2c7d908`: n8n calendar sync verification, no migration;
+  the workflow stays inactive until one real Outlook check on staging) and #272 (`340fc66c`: email link tests and docs,
+  no migration; six location emails documented as broken until the Locations page exists, none sent today). At 13:16
+  UTC the owner merged #263 (registered phone routing identifiers never change in place; main `ed98e82d`), with #266
+  folded into its branch: `sql/zella_phone_routing_identity.sql` and `sql/zella_released_number_moves.sql`, built,
+  merged and not applied, in `docs/admin/deploy-order.txt` (the guard first); deploying them needs the owner's approval
+  (`NN-4`). At 13:30 UTC the owner merged #282 (the plan for choosing the AI model per business,
+  `docs/admin/BUSINESS_MODEL_CHOICE_PLAN.md`; main `8fdb43cc`), a plan document only, no migration.
 - **One rule stops a Stripe-billed plan (D-63, D-123, D-137; G-02, G-24; built, not applied):**
   `sql/zella_check_renewals_stripe.sql` takes Stripe subscriptions out of the old daily `zella_check_renewals`; from then
   on their status changes only through Stripe's events, and service stops only through `zella_payment_stop`. Except:
@@ -987,7 +1090,7 @@ most often needed:
   review and the callback, never its phone field; 6a database matching first, name only, no tool change; the booking
   fields of take_message are a later step that needs the owner's approval and the AI evaluation set. A matching booking
   confirmation code is the key proof and counts as a detail once that field exists. Built: name only,
-  `sql/zella_message_caller_match.sql` (built, not applied).
+  `sql/zella_message_caller_match.sql` (applied 7 Dec 2026, card 725-1, with an exact-text fix; D-256).
 - **Lead forms with a phone or email on file (owner, 6 Dec 2026):** a website or Meta lead form never changes that
   customer: a new lead under duplicate review, the typed details only in its notes and review (main's call, as #678),
   no automatic call, text or callback until staff link it or keep it separate (owner), and the form's consent kept as
@@ -1120,7 +1223,7 @@ most often needed:
 - **Stuck call deletions (owner decision D-118, 5 Dec 2026):** Only the Zella Voice owners, the owner and the partner (D-80), put a stuck Vapi call deletion back in the queue: one that stopped after 10 attempts (a dead letter, with an alert) or one a legal hold left in flight. It needs a fresh two step code, is refused while the business is on a legal hold, and is audited (`zella_provider_deletion_retry`, `sql/zella_legal_hold_deletions.sql`; ARC-4, AUT-5, SEC-18).
 - **Refused cross-business requests are recorded (tenant isolation finding F-13, 5 Dec 2026):** one convention for every same-business guard: raise `TENANT_MISMATCH: <reason>` with errcode 23514 (no other SQLSTATE). The record survives the refusal only outside the refused work: an entry function catches the refusal in a subtransaction and calls `zella_record_tenant_mismatch(jsonb)`, or the adapter posts the refusal to it in a new request. One grouped urgent alert `tenant_mismatch`. IDs only in the log; a member's error never names the other business. Built, not applied (`sql/zella_tenant_mismatch_log.sql`).
 - **A callback belongs to the right customer (owner-approved fix, 6 Dec 2026; D-128):** `sql/zella_callback_customer.sql`
-  is built, not applied. A request on a number never merges into another customer's live callback (one live callback
+  is applied (7 Dec 2026, card 725-2, after #678; D-256; its one-time backfill skipped, 0 callbacks, D-257). A request on a number never merges into another customer's live callback (one live callback
   per business, number, reason and customer), the receptionist never picks a customer from a number the caller only
   says (emergency and transfer included), and a callback never links to another business's customer or appointment.
   An unknown caller's callbacks combine only when the same caller ID shows them, or the number is one staff typed in
@@ -1192,9 +1295,9 @@ most often needed:
     email path and held while `email_live` is off). The admin never gets mailbox access.
   - Daily limits: 80% of the provider's limit with pacing (free Gmail 400, Google Workspace 1,600, Outlook.com 240,
     Microsoft 365 8,000, at most 20 a minute); a type that can't be determined gets the provider's lowest cap; at the
-    cap the emails go from Zella Voice's address with the business's name.
+    cap the emails go from Zella Voice's address with the business's name (superseded by D-263, 8 Dec 2026: no customer email from a Zella Voice address).
   - Pending email domains expire after 7 days, with reminders on day 2 and day 5; a Zella Voice admin can remove one at
-    once; until then the business sends from Zella Voice's address with its own name. Every scheduled job is created
+    once; until then the business sends from Zella Voice's address with its own name (superseded by D-263, 8 Dec 2026: no customer email from a Zella Voice address). Every scheduled job is created
     switched off.
 
 - **Who approves (owner, 2 Dec 2026: "Me and my partner can do everything"):** "the owner" in the rulebook means the
@@ -1818,7 +1921,8 @@ Waiting on the owner:
 - the trademark check for "Zella Voice";
 - an Anthropic key for knowledge drafting, when the budget allows;
 - for pay before go live, once Stripe is live: whether a business on a trial goes live on its confirmed saved card
-  trial setup (REQ-BIL-12) instead of a first payment.
+  trial setup (REQ-BIL-12) instead of a first payment;
+- the mock-up of a merged-away customer's read only profile (D-259, 8 Dec 2026) before it is built (approval pending);
 
 **Checkout that never reached Stripe (owner decision D-121, 5 Dec 2026, option B).** A "preparing" checkout that
 billing-api refused before Stripe (a consent mismatch, a stopped request) held the business's plan

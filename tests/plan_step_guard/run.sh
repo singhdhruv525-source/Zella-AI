@@ -6,6 +6,13 @@
 # id and reason below is fake (SEC-4). Nothing calls Stripe: "Stripe" subscriptions are plain rows.
 set -u
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
+# #729 (tenant review of 85e6b8d6): this suite runs twice, on today's production (the full sql/MANIFEST, base "today")
+# and on production just before #678 (--until zella_message_caller_match, base "before"), the state it was written for.
+# A part that needs a file refusing on today's production (stale base, D-258) runs on "before" only and says so (NOTE)
+if [ -z "${ZBASE:-}" ]; then
+  zrc=0; for zb in today before; do echo "== base: $zb"; ZBASE=$zb bash "$0" "$@" || zrc=1; done; exit $zrc
+fi
+UNTIL=(); [ "$ZBASE" = before ] && UNTIL=(--until zella_message_caller_match)
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}
 DB=${ZT_DB:-zplan_step}
 . "$REPO/tests/lib/isolated_guard.sh"
@@ -15,7 +22,7 @@ CHAIN=(zella_admin_plans_page zella_pricing_v11 zella_offers_owner_only zella_of
        zella_plan_catalog_lock zella_plans_offers_reads zella_discount_controls zella_pricing_versions)
 F="$REPO/sql/zella_plan_step_guard.sql"; RB="$REPO/sql/rollback/zella_plan_step_guard_rollback.sql"
 fails=0; passes=0; ok() { echo "PASS $*"; passes=$((passes + 1)); }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }
-build() { "$REPO/tests/lib/build_live.sh" "$1" || { echo "FAIL build $1"; exit 1; }; }
+build() { "$REPO/tests/lib/build_live.sh" "$1" "${UNTIL[@]}" || { echo "FAIL build $1"; exit 1; }; }
 chain() { local f; for f in "${CHAIN[@]}"; do "${PP[@]}" -d "$1" -f "$REPO/sql/$f.sql" > /dev/null 2>&1 || { echo "FAIL $f.sql (needed first)"; exit 1; }; done; }
 # the structure the app owns (every public function body, column, trigger, policy, index; sql/live/fingerprint.sql)
 fp() { "${PP[@]}" -d "$1" -f "$REPO/sql/live/fingerprint.sql" | md5sum | cut -c1-32; }
@@ -420,6 +427,7 @@ DC=$(as 3 "select public.zella_admin_plan_discount_set('$BB', 500, 'key-disc-cus
 # 10. Costs and profit with the partner rule applied (sql/zella_platform_approvers.sql; D-72): the owner and the
 #     partner see them; a delegated approver and a plain billing admin never do
 # ---------------------------------------------------------------------------------------------------------------
+if [ "$ZBASE" = today ]; then echo "NOTE not run on today's production: section 10 (costs with the partner rule) needs files that refuse there (stale base, D-258); it runs on the before base"; else
 for f in zella_admin_access_safety zella_live_switches zella_platform_approvers; do
   "${P[@]}" -f "$REPO/sql/$f.sql" > /dev/null 2>&1 || { bad "the partner rule needs $f.sql: $(err "$DB" "$REPO/sql/$f.sql")"; break; }
 done
@@ -439,6 +447,7 @@ costs() { as "$1" "select (public.zella_admin_plan_get('$BA') ->> 'costs_visible
 [ "$(as 2 "select public.zella_admin_plan_get('$BA') ->> 'can_set_trial'")" = true ] && ok "the delegated approver keeps the trial switch (only costs are hidden)" || bad "delegated approver trial"
 q "update public.platform_admins set is_active = false where user_id = '${U}8'" > /dev/null
 [ "$(as 8 "select public.zella_admin_plan_get('$BA') ->> 'costs_visible'")" != true ] && ok "a partner no longer active sees no costs (fails closed)" || bad "inactive partner costs"
+fi
 
 # ---------------------------------------------------------------------------------------------------------------
 # 11. Approving a Custom price checks the minimum again: a request that met it when made, below it now (the price

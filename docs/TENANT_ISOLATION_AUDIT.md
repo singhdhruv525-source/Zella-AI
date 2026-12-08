@@ -20,8 +20,8 @@ but not applied (F-21 was shown on the isolated copy with those files applied; s
 Business A's actor or event with Business B's record is refused. A case passes only on a real tenant refusal (a
 composite business foreign key, a check that names the mismatch with a stable code such as `TENANT_MISMATCH`, or a
 revoked column only where the fix is a revoke and a control write in the same case shows the table grant is intact);
-a lost grant, an unrelated check or any other error fails it. Today 19 checks print
-`KNOWN FAIL`: that is the evidence. The file is not part of green CI; each fix
+a lost grant, an unrelated check or any other error fails it. Today 18 checks print
+`KNOWN FAIL` on today's production (F-02 passes since #725 was applied, 7 Dec 2026): that is the evidence. The file is not part of green CI; each fix
 group turns its cases into `PASS` and moves them into its own test and the three business suite (`TEN-15`).
 
 **Severity.** Sev1: a signed in member (or the public) can read or change another business's data. Sev2: only server
@@ -257,8 +257,8 @@ Deletion and export run as audited platform functions with a named permission (`
 
 | ID | Status | Group | Pull request |
 |---|---|---|---|
-| F-01 | fix in review | G1 | #710 (`claude/callback-call-tenant-fk`) |
-| F-02 | fix being built | G3 (moved from G1: same parent key) | |
+| F-01 | fix merged, not applied: #737 (merged 8 Dec 2026) rebuilt the fix (`sql/zella_callback_call_tenant_fk.sql`, first built in #710) on top of #725; it is not applied on production yet, so the proof still reports F-01 as a known failure | G1 | #737 (`claude/rebuild-callback-call-tenant-fk-725`); first built in #710 |
+| F-02 | writer check applied 7 Dec 2026; the composite foreign key `callbacks (business_id, appointment_id)` is still to build under G3/G7: `sql/zella_callback_customer.sql` (#725, applied) makes `zella_create_callback` refuse another business's appointment (`TENANT_MISMATCH`); proof F-02 passes on the full sql/MANIFEST and is no longer a known failure | G3 (moved from G1: same parent key) | #725 (merged, applied) |
 | F-03 | fix in review | G2 | #711 (`claude/tenant-record-suggestion`) |
 | F-04, F-09, F-15, F-16 | fix being built | G3 | |
 | F-05 | fix being built | G5 | |
@@ -284,7 +284,7 @@ The three business suite (`TEN-15`) is `tests/tenant_isolation/suite.sh` (from #
 
 | Group | Findings | Can run in parallel with | Note |
 |---|---|---|---|
-| G1 Callback links | F-01 | all | PR #710. F-02 moved to G3. |
+| G1 Callback links | F-01 | all | PR #710, rebuilt in PR #737 (merged 8 Dec 2026, not applied). F-02 moved to G3. |
 | G2 Record suggestion | F-03 | all | Sev1, first. PR #711. |
 | G3 Server writer link checks | F-02, F-04, F-09, F-15, F-16 and the other unguarded writers of section 2 | G1, G2, G5, G6 | Same pattern as G1 per table. |
 | G4 Work envelope | F-06 | G1, G2, G3 | Needs a design note first (changes every worker's complete call). |
