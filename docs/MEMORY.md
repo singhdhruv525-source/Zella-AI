@@ -1941,8 +1941,9 @@ applied or deployed.
   #740 with `tests/texting_send_again/run.sh` still carrying the old inline claim: it set `ZELLA_NAME_CLAIMED` but no
   claim session (`ZELLA_NAME_CLAIM_PID`, `ZELLA_NAME_CLAIM_APP`), so `build_live.sh` refused it and the suite failed
   on main with "FAIL build" (0 checks run). The suite now sources `tests/lib/name_claim.sh` like the others (48 checks
-  pass). Before merging a test suite, rebase it on main and run it there: a check that passed on its branch proves
-  nothing once a shared harness it depends on has changed. `grep -rln 'ZELLA_NAME_CLAIMED' tests` should list only the
+  pass). Before merging a test suite, merge main into the branch and run its suite on the merged result (the project
+  never rebases; merge commits only): a check that passed on its branch proves nothing once a shared harness it
+  depends on has changed. `grep -rln 'ZELLA_NAME_CLAIMED' tests` should list only the
   library, `build_live.sh` and the claim tests (`tests/lib/name_claim_test.sh`, `tests/resend_lock_order/claim_test.sh`).
 
 ## 7. Where to look
