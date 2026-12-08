@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
 # sql/zella_checkins_one_per_visit.sql (D-104) on an isolated copy of production's schema before it (never production):
 # the behavior checks fail without the file and pass with it (applied twice); two check-ins for one visit written at
-# the same moment leave the second held back (it waits on the first's lock, seen in pg_locks); the apply waits at most 5
-# seconds for its lock on followup_tasks (a lock timeout after 5 to 7 seconds); the rollback (twice) restores the five
+# the same moment leave the second held back (it waits on the first's lock, seen in pg_locks); the apply and the
+# rollback each wait at most 2 seconds for their lock on followup_tasks (a lock timeout after 2 to 4 seconds, behind a
+# writer), a re-run never waits behind a reader, and the queued check-ins scan has a 2 second statement_timeout; the
+# rollback (twice) restores the five
 # functions, their grants and production's structure exactly; both files refuse a function that drifted, and a retry
 # trigger that changed (also with the file's function absent); both refuse an archive that isn't production's version
 # whole (ROLLBACK_DRIFT, ROLLBACK_ARCHIVE_MISSING, VERSION_MISMATCH); the file refuses check-ins queued before it with no
