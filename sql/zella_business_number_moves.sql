@@ -20,7 +20,8 @@
 --      the same as another business's move, so the answer never tells whether a move exists (SEC-14).
 --   4. zella_number_move_prepare: a new version that refuses consent not given after the number's last stop by its
 --      business (CONSENT_BEFORE_STOP): the admin form records minutes, so the consent's minute must come after the
---      stop's own minute (D-234); trying again needs the business's new consent (D-93). Its audit rows on the two businesses name no other business (TEN-8, SEC-14; tenant isolation
+--      stop's own minute (D-234), and is not ahead of now (CONSENT_IN_FUTURE; elsewhere up to 5 minutes ahead is
+--      still allowed); trying again needs the business's new consent (D-93). Its audit rows on the two businesses name no other business (TEN-8, SEC-14; tenant isolation
 --      review, PR #275): the losing business's row keeps the consent note and the reason only when
 --      zella_number_move_note_names_receiver clears them of the receiving business's name, the receiving business's
 --      row keeps the reason only when it doesn't name the losing business, and the full record (both businesses, the
@@ -32,7 +33,7 @@
 --   managers, staff, viewers, the receiving business and everyone else get NOT_ALLOWED. Zella Voice's own rights are
 --   unchanged.
 -- Version guard (DB-3): zella_number_move_prepare is de7d699899131b925a2e059fb3d79085 (sql/zella_number_moves.sql) or
---   this file's 50b21fe5cb9792448b8fa5981e9cc3d4; the new functions absent or this file's. Safe to run twice (DB-2).
+--   this file's 4d7f021fdbd1f47066300e8941098dfb; the new functions absent or this file's. Safe to run twice (DB-2).
 -- Verify: tests/business_number_moves/run.sh. Rollback: sql/rollback/zella_business_number_moves_rollback.sql (exact;
 --   refused once a stop is recorded: stops are the business's record; roll forward).
 -- Needs the owner's approval before production (NN-4). Nothing calls a provider; nothing is sent.
@@ -53,7 +54,7 @@ begin
     raise exception 'VERSION_MISMATCH: number_moves is missing: apply sql/zella_number_moves.sql first';
   end if;
   v := md5(pg_get_functiondef('public.zella_number_move_prepare(uuid,uuid,uuid,text,timestamp with time zone,text)'::regprocedure));
-  if v not in ('de7d699899131b925a2e059fb3d79085', '50b21fe5cb9792448b8fa5981e9cc3d4') then
+  if v not in ('de7d699899131b925a2e059fb3d79085', '4d7f021fdbd1f47066300e8941098dfb') then
     raise exception 'VERSION_MISMATCH: public.zella_number_move_prepare is not a version this file was written for (%)', v;
   end if;
   for f in select * from (values
@@ -225,6 +226,10 @@ begin
   -- may predate the stop)
   if exists (select 1 from public.number_moves s where s.phone_number_id = n.id and s.from_business = n.business_id
                and s.stopped_at is not null and date_trunc('minute', s.stopped_at) + interval '1 minute' > p_consent_at) then raise exception 'CONSENT_BEFORE_STOP'; end if;
+  -- and a consent time ahead of now is refused once the business has stopped a move of this number: "the next minute"
+  -- typed right after the stop would otherwise pass the check above with no new consent (backend review of #273)
+  if p_consent_at > now() and exists (select 1 from public.number_moves s where s.phone_number_id = n.id and s.from_business = n.business_id
+               and s.stopped_at is not null) then raise exception 'CONSENT_IN_FUTURE'; end if;
   if exists (select 1 from public.number_orders where e164 = n.e164 and status in ('requested', 'approved', 'placing', 'needs_check')) then raise exception 'ORDER_OPEN'; end if;
   insert into public.number_moves (phone_number_id, e164, from_business, to_business, reason, consent_note, consent_at, prepared_by)
   values (n.id, n.e164, n.business_id, t.id, v_reason, v_consent, p_consent_at, p_actor) returning * into m;

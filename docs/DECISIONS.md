@@ -1212,7 +1212,7 @@ This number was never given to a decision. _(Not used; none)_
 
 ### D-234
 
-**Number move consent counts only after the stop.** After a business stops a number move (D-93), consent for a new move counts only if it is given after the stop. This is the main session's safer default after the owner didn't follow the question; it is applied unless the owner objects. Refines D-93. Built: the admin form records consent to the minute, so consent counts only from the minute after the stop's own minute (`CONSENT_BEFORE_STOP`). _(6 Dec 2026; Decided (applied unless the owner objects); rules: COM-11, SEC-18; [#273](https://github.com/singhdhruv525-source/Zella-AI/pull/273) (open), `sql/zella_business_number_moves.sql` (not applied))_
+**Number move consent counts only after the stop.** After a business stops a number move (D-93), consent for a new move counts only if it is given after the stop. This is the main session's safer default after the owner didn't follow the question; it is applied unless the owner objects. Refines D-93. Built: the admin form records consent to the minute, so consent counts only from the minute after the stop's own minute (`CONSENT_BEFORE_STOP`), and after a stop a consent time ahead of now is refused (`CONSENT_IN_FUTURE`), so that minute must really have come. _(6 Dec 2026; Decided (applied unless the owner objects); rules: COM-11, SEC-18; [#273](https://github.com/singhdhruv525-source/Zella-AI/pull/273) (open), `sql/zella_business_number_moves.sql` (not applied))_
 
 ### D-235
 

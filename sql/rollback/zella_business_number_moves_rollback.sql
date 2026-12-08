@@ -25,7 +25,7 @@ begin
   end if;
   if stopped then raise exception 'ROLLBACK_BLOCKED: a business has stopped a number move; roll forward instead'; end if;
   v := md5(pg_get_functiondef('public.zella_number_move_prepare(uuid,uuid,uuid,text,timestamp with time zone,text)'::regprocedure));
-  if v not in ('de7d699899131b925a2e059fb3d79085', '50b21fe5cb9792448b8fa5981e9cc3d4') then
+  if v not in ('de7d699899131b925a2e059fb3d79085', '4d7f021fdbd1f47066300e8941098dfb') then
     raise exception 'ROLLBACK_DRIFT: public.zella_number_move_prepare is not a version this rollback knows (%)', v;
   end if;
   for f in select * from (values

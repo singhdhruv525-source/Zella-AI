@@ -112,9 +112,11 @@ database against the business that owns the row), `DB-13` (audit), `SEC-18` (sec
     only if it is given after the stop. The admin form records consent to the minute, with no seconds, so consent typed
     for the stop's own minute may in fact predate the stop (stopped at 10:30:55, consent at 10:30:01): the consent's
     minute must come after the stop's minute (option A of the first draft): the new version refuses when
-    `date_trunc('minute', stopped_at) + interval '1 minute' > consent_at`. Built in
+    `date_trunc('minute', stopped_at) + interval '1 minute' > consent_at`. Once the business has stopped a move of the
+    number, a consent time ahead of now is refused too (`CONSENT_IN_FUTURE`; other numbers keep the 5 minutes ahead
+    the admin form allows), so "the next minute" typed right after a stop can't pass without new consent. Built in
     `sql/zella_business_number_moves.sql` (merged, not applied, so changed in place, DB-7; `zella_number_move_prepare`
-    md5 `50b21fe5cb9792448b8fa5981e9cc3d4`); no screen change.
+    md5 `4d7f021fdbd1f47066300e8941098dfb`); no screen change.
   - Version guarded against `zella_number_moves.sql`, exact rollback, safe to run twice.
 - **UI (built, `web/src/settings/NumberMovesPanel.jsx`; no new words here, D-227):** on Phone system > Phone numbers,
   a card per open move, with steps that depend on its state. A `prepared` move has no hold date yet and shows "Waiting
@@ -132,7 +134,8 @@ database against the business that owns the row), `DB-13` (audit), `SEC-18` (sec
 - New `tests/business_number_moves/run.sh` (isolated Postgres): owner stops during the hold, admin stops before
   approval and after the hold; the move can't then be completed; manager, staff, viewer refused; old consent refused
   for a new move; consent a minute before the stop's minute and consent in the stop's own minute both refused, and
-  consent in the minute after it accepted (D-234); a
+  consent in the minute after it accepted (D-234); right after a stop, consent for the next minute or 4 minutes
+  ahead refused (`CONSENT_IN_FUTURE`), and a number with no stop still taking consent 2 minutes ahead; a
   consent note naming the receiving business returned as null; the receiving business can't see or stop it; another business
   can't (`TEN-7`); never returns the receiving business; after completion refused; twice is unchanged; audit on both
   businesses; rollback exact.

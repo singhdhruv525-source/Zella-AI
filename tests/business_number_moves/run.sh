@@ -219,14 +219,25 @@ srv "select public.zella_number_move_complete('${U}07', '$M4')" > /dev/null
 
 # ---- a new move needs the business's new consent (D-93)
 [ "$(prep "$NA3" "$BB" "'Pat agreed'" "now() - interval '1 hour'")" = CONSENT_BEFORE_STOP ] && ok "consent from before the stop is refused for a new move" || bad "old consent"
-# consent recorded for the minute after the stop's minute (D-234); within the 5 minutes ahead the file allows
-[[ "$(prep "$NA3" "$BB" "'Pat agreed again'" "date_trunc('minute', now()) + interval '1 minute'")" =~ ^[0-9a-f-]{36}$ ]] && ok "new consent after the stop is accepted" || bad "new consent"
+# right after a stop, a consent time ahead of now is refused (backend review of #273): "the next minute" typed at once
+# would pass D-234 with no new consent. Only a number its business has stopped a move of; 5 minutes ahead stays
+# allowed for any other number (clock drift on the admin's device)
+[ "$(prep "$NA3" "$BB" "'Pat agreed again'" "date_trunc('minute', now()) + interval '1 minute'")" = CONSENT_IN_FUTURE ] \
+  && ok "right after a stop, consent typed for the next minute (ahead of now) is refused (CONSENT_IN_FUTURE)" || bad "future consent after a stop: $(prep "$NA3" "$BB" "'x'" "date_trunc('minute', now()) + interval '1 minute'")"
+[ "$(prep "$NA3" "$BB" "'Pat agreed again'" "now() + interval '4 minutes'")" = CONSENT_IN_FUTURE ] && ok "and so is consent 4 minutes ahead" || bad "4 minutes ahead after a stop"
+NA9=$(num "$BA" +15555550110)
+[[ "$(prep "$NA9" "$BB" "'Pat agreed'" "now() + interval '2 minutes'")" =~ ^[0-9a-f-]{36}$ ]] && ok "a number with no stop still takes consent up to 5 minutes ahead, as before" || bad "no stop, 2 minutes ahead"
+srv "select public.zella_number_move_cancel('${U}09', id, 'Test clean up') from public.number_moves where phone_number_id = '$NA9' and status = 'prepared'" > /dev/null
+# consent recorded for the minute after the stop's minute (D-234), once that minute has come: the stops are moved two
+# minutes back, as if the business's new consent came later
+q "update public.number_moves set stopped_at = stopped_at - interval '2 minutes' where phone_number_id = '$NA3' and stopped_at is not null" > /dev/null
+[[ "$(prep "$NA3" "$BB" "'Pat agreed again'" "(select date_trunc('minute', max(stopped_at)) + interval '1 minute' from public.number_moves where phone_number_id = '$NA3')")" =~ ^[0-9a-f-]{36}$ ]] && ok "new consent after the stop is accepted" || bad "new consent"
 [[ "$(prep "$NC" "$BB")" =~ ^[0-9a-f-]{36}$ ]] && ok "another business's number is not affected by A's stops" || bad "other number"
 # the admin form records consent to the minute (datetime-local), so consent typed for the stop's own minute may predate
 # the stop (stopped 10:30:55, consent 10:30:01): it counts only from the minute after the stop's minute (D-234, CodeAnt
 # on #273); a minute earlier is from before it too (CodeAnt, PR #275)
 [ "$(stop "${U}01" "$M6")" = true ] || bad "stop M6"
-q "update public.number_moves set stopped_at = date_trunc('minute', now()) + interval '30 seconds' where id = '$M6'" > /dev/null
+q "update public.number_moves set stopped_at = date_trunc('minute', now()) - interval '2 minutes' + interval '30 seconds' where id = '$M6'" > /dev/null
 SM="(select date_trunc('minute', stopped_at) from public.number_moves where id = '$M6')"
 [ "$(prep "$NA5" "$BD" "'Pat agreed'" "$SM - interval '1 minute'")" = CONSENT_BEFORE_STOP ] && ok "consent recorded a minute before the stop's minute is refused" || bad "minute before"
 [ "$(prep "$NA5" "$BD" "'Pat agreed'" "$SM")" = CONSENT_BEFORE_STOP ] && ok "consent recorded for the stop's own minute (it may predate the stop) is refused (D-234)" || bad "same minute: $(prep "$NA5" "$BD" "'x'" "$SM")"
