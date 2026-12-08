@@ -19,13 +19,14 @@ cleanup() {   # drops this run's database only: the one that did not exist befor
   local o; rm -f "$ZLOG1" "$ZLOG2"
   o=$(dboid "$DB") || { echo "cleanup: $DB could not be checked; it is kept" >&2; return 0; }
   [ -n "$o" ] || return 0
-  [ -n "$OWN_OID" ] || OWN_OID=$o   # the build stopped before the OID was recorded; the name was free when this run began
+  [ -n "$OWN_OID" ] || { echo "cleanup: $DB has no recorded OID from this run; it is kept" >&2; return 0; }
   if [ "$o" = "$OWN_OID" ]; then "${PQ[@]}" -c "drop database \"$DB\" with (force)" > /dev/null || echo "cleanup: could not drop $DB" >&2
   else echo "cleanup: $DB is not the database this run made (OID $o, made $OWN_OID); it is kept" >&2; fi
 }
 trap cleanup EXIT
+zella_after_build() { OWN_OID=$(dboid "$DB"); }   # called by the fixtures right after build_live made the database
 . "$REPO/tests/lib/aiphone_fixtures.sh" zella_invite_email_gate
-OWN_OID=$(dboid "$DB")
+[ -n "$OWN_OID" ] || { echo "FAIL the database's OID was not recorded"; exit 1; }
 F="$REPO/sql/zella_resend_lock_order.sql"; RB="$REPO/sql/rollback/zella_resend_lock_order_rollback.sql"
 K=auth_invite_emails_live; SIG="'public.zella_staff_invite_resend(uuid,uuid,jsonb)'::regprocedure"
 md5f() { q "select md5(pg_get_functiondef($SIG))"; }
