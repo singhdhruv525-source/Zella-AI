@@ -157,6 +157,58 @@ select pg_temp.zt_check('signed in people can''t call the writer', current_setti
 select pg_temp.zt_check('the public (anon) can''t call the writer',
   not has_function_privilege('anon', 'public.zella_create_callback(uuid,text,text,text,text,timestamp with time zone,uuid,uuid,uuid,text,text)', 'execute'), 'anon has execute');
 
+-- the merge's pick is deterministic (review of #292, D-108): when a call has two open callbacks of the other reason (an
+-- emergency that gave another number keeps its own callback, #725), a transfer_failed lands on the most urgent one,
+-- then on the one with the emergency marker, then the older, then the smaller id. Both made in one transaction (the
+-- same now(), as the assistant and the calls trigger make them), in either order, on 20 calls: the random id must
+-- never decide
+do $$
+declare v_call uuid; i integer; n1 text; n2 text; bad_n integer := 0; bad_m integer := 0; seen text := '';
+begin
+  for i in 1..20 loop
+    -- numbers of their own per call, so #725's key (one open callback per number and reason) never joins two calls
+    n1 := '+155557' || lpad((2 * i)::text, 5, '0'); n2 := '+155557' || lpad((2 * i + 1)::text, 5, '0');
+    insert into public.calls (business_id, direction, status, external_call_id, from_number)
+    values ('f4000000-0000-0000-0000-00000000000c', 'inbound', 'answered', 'zt-pick-' || i, n1) returning id into v_call;
+    if i % 2 = 0 then
+      perform public.zella_create_callback('f4000000-0000-0000-0000-00000000000c', n1, 'needs_human', 'high', 'emergency', null, null, v_call, null, 'system', null);
+      perform public.zella_create_callback('f4000000-0000-0000-0000-00000000000c', n2, 'needs_human', 'urgent', 'EMERGENCY - Pipe burst', null, null, v_call, null, 'system', null);
+    else
+      perform public.zella_create_callback('f4000000-0000-0000-0000-00000000000c', n2, 'needs_human', 'urgent', 'EMERGENCY - Pipe burst', null, null, v_call, null, 'system', null);
+      perform public.zella_create_callback('f4000000-0000-0000-0000-00000000000c', n1, 'needs_human', 'high', 'emergency', null, null, v_call, null, 'system', null);
+    end if;
+    perform public.zella_create_callback('f4000000-0000-0000-0000-00000000000c', n1, 'transfer_failed', 'urgent', 'The transfer did not connect.', null, null, v_call, null, 'system', null);
+    if not exists (select 1 from public.callbacks b where b.call_id = v_call and b.summary = 'EMERGENCY - Pipe burst' and b.priority = 'urgent'
+                     and position('The transfer did not connect.' in coalesce(b.note, '')) > 0)
+       or exists (select 1 from public.callbacks b where b.call_id = v_call and b.summary = 'emergency'
+                    and (b.priority <> 'high' or coalesce(b.note, '') <> '' or b.status in ('cancelled', 'completed')))
+       or (select count(*) from public.callbacks b where b.call_id = v_call) <> 2 then
+      bad_n := bad_n + 1; seen := pg_temp.zt_seen('zt-pick-' || i);
+    end if;
+  end loop;
+  perform pg_temp.zt_check('two open callbacks of one call, made at the same moment: transfer_failed lands on the urgent one, 20 of 20; the other is left as it was',
+    bad_n = 0, bad_n || ' of 20 wrong, e.g. ' || seen);
+  -- the same priority: the one with the emergency marker, whatever the order
+  for i in 1..20 loop
+    n1 := '+155558' || lpad((2 * i)::text, 5, '0'); n2 := '+155558' || lpad((2 * i + 1)::text, 5, '0');
+    insert into public.calls (business_id, direction, status, external_call_id, from_number)
+    values ('f4000000-0000-0000-0000-00000000000c', 'inbound', 'answered', 'zt-mark-' || i, n1) returning id into v_call;
+    if i % 2 = 0 then
+      perform public.zella_create_callback('f4000000-0000-0000-0000-00000000000c', n1, 'needs_human', 'urgent', 'Asked for a person.', null, null, v_call, null, 'system', null);
+      perform public.zella_create_callback('f4000000-0000-0000-0000-00000000000c', n2, 'needs_human', 'urgent', 'EMERGENCY - Smoke', null, null, v_call, null, 'system', null);
+    else
+      perform public.zella_create_callback('f4000000-0000-0000-0000-00000000000c', n2, 'needs_human', 'urgent', 'EMERGENCY - Smoke', null, null, v_call, null, 'system', null);
+      perform public.zella_create_callback('f4000000-0000-0000-0000-00000000000c', n1, 'needs_human', 'urgent', 'Asked for a person.', null, null, v_call, null, 'system', null);
+    end if;
+    perform public.zella_create_callback('f4000000-0000-0000-0000-00000000000c', n1, 'transfer_failed', 'urgent', 'The transfer did not connect.', null, null, v_call, null, 'system', null);
+    if not exists (select 1 from public.callbacks b where b.call_id = v_call and b.summary = 'EMERGENCY - Smoke'
+                     and position('The transfer did not connect.' in coalesce(b.note, '')) > 0) then
+      bad_m := bad_m + 1; seen := pg_temp.zt_seen('zt-mark-' || i);
+    end if;
+  end loop;
+  perform pg_temp.zt_check('the same priority: transfer_failed lands on the emergency callback, 20 of 20', bad_m = 0, bad_m || ' of 20 wrong, e.g. ' || seen);
+end $$;
+
 select case when ok then 'PASS ' else 'FAIL ' end || name || case when ok then '' else ': ' || detail end from zt_result order by n;
 select (select count(*) filter (where ok)) || ' passed, ' || (select count(*) filter (where not ok)) || ' failed' from zt_result;
 do $$ begin
