@@ -88,11 +88,63 @@ out=$(ZPG_TEMPLATE=$TPL bash "$REPO/tests/lib/build_live.sh" "$GONE" 2>&1); rc=$
 out=$(ZPG_TEMPLATE=$TPL bash "$REPO/tests/lib/build_live.sh" "$DB" 2>&1); rc=$?
 [ $rc != 0 ] && [[ "$out" == *"$TPL is claimed by a running test"* ]] && [ "$(dboid "$DB")" = "$OID" ] && [ -z "$(dboid "$TPL")" ] \
   && ok "a bare build_live refuses a claimed template, and leaves its target as it was" || bad "claimed template (rc $rc): $out"
-# the claiming run's own build names what it holds: the check is skipped for exactly those names (a third name, not
-# claimed, is checked as usual: here the run is stopped by the claimed template before anything is dropped)
-out=$(ZELLA_NAME_CLAIMED="$GONE" ZPG_TEMPLATE=$TPL bash "$REPO/tests/lib/build_live.sh" "$GONE" 2>&1); rc=$?
-[ $rc != 0 ] && [[ "$out" == *"$TPL is claimed"* && "$out" != *"$GONE is claimed"* ]] && [ -z "$(dboid "$GONE")" ] \
-  && ok "ZELLA_NAME_CLAIMED skips only the names given" || bad "own names (rc $rc): $out"
+# the claiming run's own build names what it holds and the claim session's process (ZELLA_NAME_CLAIM_PID): the check is
+# skipped for exactly those names, once that live session is seen holding them (a third name, not claimed, is checked
+# as usual: here the run is stopped by the claimed template before anything is dropped)
+echo "select pg_backend_pid();" >&"${HOLD[1]}"; HPID=""; read -r -t 10 HPID <&"${HOLD[0]}"
+out=$(ZELLA_NAME_CLAIMED="$GONE" ZELLA_NAME_CLAIM_PID=$HPID ZPG_TEMPLATE=$TPL bash "$REPO/tests/lib/build_live.sh" "$GONE" 2>&1); rc=$?
+[ $rc != 0 ] && [[ "$out" == *"$TPL is claimed"* && "$out" != *"$GONE"* ]] && [ -z "$(dboid "$GONE")" ] \
+  && ok "ZELLA_NAME_CLAIMED with the live claim session skips only the names given" || bad "own names (rc $rc): $out"
+# the variables alone prove nothing (CodeAnt on #740): a name listed without a claim session, or with a session that
+# doesn't hold it (here this test's own psql, which holds nothing), is refused and nothing is made
+out=$(ZELLA_NAME_CLAIMED="$GONE $TPL" ZPG_TEMPLATE=$TPL bash "$REPO/tests/lib/build_live.sh" "$GONE" 2>&1); rc=$?
+[ $rc != 0 ] && [[ "$out" == *"without a claim session"* ]] && [ -z "$(dboid "$GONE")$(dboid "$TPL")" ] \
+  && ok "build_live refuses names listed in ZELLA_NAME_CLAIMED with no claim session" || bad "no claim session (rc $rc): $out"
+NPID=$("${PQ[@]}" -c "select pg_backend_pid()")
+out=$(ZELLA_NAME_CLAIMED="$GONE $TPL" ZELLA_NAME_CLAIM_PID=$NPID ZPG_TEMPLATE=$TPL bash "$REPO/tests/lib/build_live.sh" "$GONE" 2>&1); rc=$?
+[ $rc != 0 ] && [[ "$out" == *"is not held by a live session"* ]] && [ -z "$(dboid "$GONE")$(dboid "$TPL")" ] \
+  && ok "build_live refuses names whose listed claim session doesn't hold them (a dead or wrong session), and makes nothing" || bad "wrong claim session (rc $rc): $out"
 kill "$HOLD_PID" 2> /dev/null; wait "$HOLD_PID" 2> /dev/null
+
+# the library itself (tests/lib/name_claim.sh): the claim session killed in the middle of a run. The next build is
+# refused (the run fails, ZELLA_NAME_CLAIMED is unset, nothing is built), and cleanup fails the run too
+LIBT="$WRAP/killed.sh"; cat > "$LIBT" <<LIBEOF
+set -u
+. "$REPO/tests/lib/name_claim.sh"
+zclaim_init "$GONE" "$TPL"
+"$REAL_PSQL" -X -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -d postgres -c "select pg_terminate_backend(\$ZCLAIM_BACKEND)" > /dev/null
+sleep 0.5
+zclaim_build
+echo "BUILT (should not happen)"
+LIBEOF
+out=$(bash "$LIBT" 2>&1); rc=$?
+[ $rc != 0 ] && [[ "$out" == *"the session holding this run's name claims has ended"* && "$out" != *BUILT* ]] && [ -z "$(dboid "$GONE")$(dboid "$TPL")" ] \
+  && ok "the claim session killed mid-run: the next build is refused, the run fails, nothing is built" || bad "killed claim session (rc $rc): $(echo "$out" | head -3)"
+cat > "$LIBT" <<LIBEOF
+set -u
+. "$REPO/tests/lib/name_claim.sh"
+zclaim_init "$GONE" "$TPL"
+"$REAL_PSQL" -X -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -d postgres -c "select pg_terminate_backend(\$ZCLAIM_BACKEND)" > /dev/null
+sleep 0.5
+zclaim_check
+LIBEOF
+out=$(bash "$LIBT" 2>&1); rc=$?
+[ $rc != 0 ] && [[ "$out" == *"has ended"* ]] && ok "zclaim_check before a fixture's build fails the run once the claim session has ended" || bad "zclaim_check (rc $rc): $out"
+
+# a build that fails after making the template (the copy to the target fails): the template this run made is dropped
+# at cleanup, though no OID was recorded by a finished build, and the run fails; for both suites
+cat > "$WRAP/psqlcopyfail" <<'WRAPEOF'
+#!/usr/bin/env bash
+if [[ "$*" == *"create database"*"$ZTEST_COPYFAIL"*" template "* ]]; then echo "psql: error: copy failed (simulated by claim_test.sh)" >&2; exit 2; fi
+exec "$ZTEST_REAL_PSQL" "$@"
+WRAPEOF
+export ZTEST_REAL_PSQL=$REAL_PSQL
+chmod +x "$WRAP/psqlcopyfail"; mkdir -p "$WRAP/cf"; ln -sf "$WRAP/psqlcopyfail" "$WRAP/cf/psql"
+for t in offer_code_attempts resend_lock_order; do
+  out=$(ZTEST_COPYFAIL=$GONE DB=$GONE ZPG_TEMPLATE=$TPL PATH="$WRAP/cf:$PATH" timeout 1200 bash "$REPO/tests/$t/run.sh" 2>&1); rc=$?
+  [ $rc != 0 ] && [[ "$out" == *"copy failed"* ]] && [ -z "$(dboid "$GONE")$(dboid "$TPL")" ] \
+    && ok "$t: a build that fails after making the template: the run fails and the template it made is dropped" \
+    || bad "$t failed build (rc $rc): $(echo "$out" | grep -m3 -E 'FAIL|copy|cleanup'); left: '$(dboid "$GONE")' '$(dboid "$TPL")'"
+done
 
 echo "$passes passed, $fails failed"; [ $fails = 0 ]

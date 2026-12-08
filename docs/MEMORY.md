@@ -1856,6 +1856,16 @@ applied or deployed.
   psql's exit status on every lookup a drop depends on, and refuse when it failed. A test that claims its database names
   (a session advisory lock on `zella_test_db:<name>`) passes them to `build_live.sh` in `ZELLA_NAME_CLAIMED`; any other
   `build_live.sh` run refuses a claimed name.
+- **One claim library, not a copy per suite (8 Dec 2026, #740).** Every pull request carried its own copy of the name
+  claim, and CodeAnt kept finding edge cases in each: a template seen as existing and not claimed; a claim session
+  that died while its run went on; a template left behind by a build that failed after making it. A suite now uses
+  `tests/lib/name_claim.sh` (`zclaim_init`, `zclaim_build` or `zclaim_check` plus `zclaim_record`, `zclaim_fail`; the
+  usage is at its top). It runs the isolation check before any connection, claims both names whether or not they
+  exist, and checks the claim session before every build and at cleanup. It drops only what the run made, by OID,
+  or by name only while it still holds a claim it took before the name existed. It fails the run on a lost session, a
+  failed drop or a failed fingerprint. `build_live.sh` skips its claim check for a name only when the claim session
+  named in `ZELLA_NAME_CLAIM_PID` is seen holding it, so `ZELLA_NAME_CLAIMED` alone is refused: suites with their own
+  claim copy (#278, #257, #292, #687 and others) switch to the library once #740 is on main.
 
 ## 7. Where to look
 
