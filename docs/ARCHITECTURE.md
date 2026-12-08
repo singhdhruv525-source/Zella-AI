@@ -2873,6 +2873,11 @@ branch's merge note.
   The edge's `admins_list` reads `zella_admin_approver_status` with the service key after its own `security.view` check
   (`owner-provision-business/approvers.ts`) and returns each admin's `approver`; when the read fails or isn't installed
   it fails closed: `approver` is left out and the screen shows it as unknown, never "not an approver".
+- **Offer code guessing (SEC-12).** A business's previews (`zella_offer_check_code`, owners and admins) and claims with a
+  code (`zella_offer_claim`, owners) share one limit: 10 rejected codes per business in a rolling hour, counted under a
+  per-business lock by the server-only `zella_offer_code_attempt_allowed` (`sql/zella_offer_code_attempts.sql`, built, not
+  applied). A claim's wrong code is recorded as `code_rejected`; claims without a code are not limited, and at the limit only a retry
+  of a claim already made with the same code and key gets its first answer back.
 - **Price list lock (O4) and costs (O3).** `zella_admin_plan_save` fills Core, Nova and Apex from the current catalog
   version and records `business_plans.catalog_version`; Custom is saved only by the owner, never below its "from"
   price. A save's request fingerprint (`request_hash`) lets a retry answer duplicate after a new price list is current. Costs and margins are returned only to the owner, after the discount. The owner decided on 4 Dec 2026 (D-72) that only the two owners see them, everywhere; `sql/zella_plan_step_guard.sql` on `claude/plan-step-ui` does so since commit 8efb34cd (`zella_can_see_costs`).
@@ -3439,6 +3444,15 @@ applied the checks run in this order, so every rule holds at once:
 
 Message only, a missing sender and an opt-out each stop the contact on their own; whichever is checked first only
 names the reason. Tests: `tests/messaging_safety_order/run.sh`.
+
+Contact window on top of #727 and #725 (owner decision D-258, 7 Dec 2026): #725 (`sql/zella_callback_customer.sql`) is
+applied and #727 (`sql/zella_sms_stop_line.sql`) deploys before the messaging safety order, so contact window also
+accepts #727's `zella_prepare_sms` with live switches' check (`4724dbb5`) and #725's `zella_create_callback`
+(`da0bf254`). On those it makes its own change by exact edits (the marketing window; the calling window and the words
+"Zella Voice") and checks the result: `57a87a76` and `3a3e563f`, exactly what #727 and #725 make of contact window's
+own versions, so the stop line and the callback key stay whichever came first. Its rollback puts the archived version
+back (md5 checked against its pair); #727's, #725's and live switches' rollbacks refuse while it sits on top. Tests:
+`tests/contact_window/after_stop_line.sh`.
 
 ### 18.5c Two owners (owner decision D-80, 4 Dec 2026)
 
