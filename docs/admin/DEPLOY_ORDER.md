@@ -1907,7 +1907,10 @@ turned on only by the owner, one business first. Each step needs the owner's app
    whose typed-in location another business also typed in, approved Google replies not yet posted (they wait and are
    marked "not posted" after 7 days unless the owner links the same profile), and whether `reviews_live` is on (it
    must be off). Also confirm read only that the ten functions the file changes have the md5s in its header.
-2. Apply `sql/zella_google_profile_sign_in.sql` (read committed; it takes the schema change lock). Verify:
+2. Apply `sql/zella_google_profile_sign_in.sql` in its place in `docs/admin/deploy-order.txt`: only after
+   `sql/zella_business_email_mailbox.sql`, `sql/zella_business_clock.sql` and #682's `sql/zella_payment_stop_sends.sql`
+   are applied (steps 4 and 5 say why; their version guards accept only the versions from before this file). Read
+   committed; it takes the schema change lock. Verify:
    `select count(*) from public.zella_function_archive where migration = 'zella_google_profile_sign_in';` is 10, and
    `select count(*) from public.review_sources where verification = 'google_sign_in';` is 0.
    Until the Reviews page update ships, the old "enter the two numbers" form answers with an error and saves nothing.
@@ -1915,13 +1918,15 @@ turned on only by the owner, one business first. Each step needs the owner's app
    switches it to `zella_review_ingest_for`, which names the fetch claim. `reviews_live` is off, so nothing is fetched meanwhile.
 3. Rollback if needed: `sql/rollback/zella_google_profile_sign_in_rollback.sql` (refuses while `reviews_live` is on or
    if a function changed since; keeps connections and links once anyone connected).
-4. `sql/zella_business_email_mailbox.sql` (built, not applied) also edits `zella_oauth_state_issue`. This file accepts
-   either order's version; the mailbox file accepts only production's, so if this file goes first, the mailbox file's
-   guard needs this file's version (`7e97f7aa…`) and its provider list needs `google_profile` before it is applied.
+4. `sql/zella_business_email_mailbox.sql` (built, not applied) also edits `zella_oauth_state_issue`. Its version guard
+   accepts only production's version (`26d8f971…`), so it is applied before this file: applied after, it would stop
+   with `VERSION_MISMATCH` on this file's version (`7e97f7aa…`). This file accepts both production's version and the
+   mailbox file's (`3c293bb1…`, which becomes `9383a831…`).
 5. In `docs/admin/deploy-order.txt` this file comes after `sql/zella_business_email_mailbox.sql` and
-   `sql/zella_business_clock.sql`. The business clock replaces `zella_run_schedule_group`; this file accepts that version
-   too (`d8d204d6…`, which becomes `4e1f925f…`) as well as production's (`da0cd704…` to `76930df8…`), and the rollback
-   restores whichever it found, each only from its paired original. `sql/zella_payment_stop_sends.sql` (#682) changes
+   `sql/zella_business_clock.sql`, for the same reason. The business clock replaces `zella_run_schedule_group`, and its
+   guard accepts only production's version (`da0cd704…`) or its own (`d8d204d6…`), never this file's (`76930df8…`).
+   This file accepts both production's version and the clock's (`d8d204d6…`, which becomes `4e1f925f…`), and the
+   rollback restores whichever it found, each only from its paired original. `sql/zella_payment_stop_sends.sql` (#682) changes
    `zella_review_claim_posts` too and accepts only production's version, so it goes before this file, as in the order;
    this file accepts its version (`cf902679…`, which becomes `5e45ee97…`, keeping #682's payment stop and this file's
    claim token and verified link), and the rollback restores it exactly. Tested by `tests/google_profile/run.sh`, which
