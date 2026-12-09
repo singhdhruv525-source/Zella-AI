@@ -1,8 +1,9 @@
-// Phone pages (redesign, 9 Dec 2026; docs/superpowers/specs/2026-12-09-crm-phone-design.md): the pure parts of
-// Today's week strip (Structured, day agenda), the number card row (Apple Stocks) and the filter pills (Fresha).
+// Phone pages (redesign, 9 Dec 2026): the CRM's phone pages in the admin dashboard's approved design (owner: "Create it
+// like the Zella Voice admin dashboard"). The pure parts: the week as the admin's pill tabs (TopTabs PillTabs), the
+// page's own filters as pill tabs, the figures as admin stat cards (Metric), states as DotText tones.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { filterPills, kpiRow, shiftDay, weekStrip } from "../src/crm/phonePages.js";
+import { dotTone, filterTabs, shiftDay, statCards, weekStrip, weekTabs } from "../src/crm/phonePages.js";
 
 test("the week strip is the Sunday to Saturday week holding the chosen day", () => {
   const s = weekStrip("2026-12-09", "2026-12-09");
@@ -41,31 +42,50 @@ test("shiftDay moves by whole days across months and years", () => {
   assert.equal(shiftDay("2026-12-09", -7), "2026-12-02");
 });
 
-test("the number card row keeps the order and says which figures didn't load", () => {
-  const row = kpiRow([
-    { key: "bookings", label: "Appointments today", value: 6 },
-    { key: "spam", label: "Spam", missing: true },
+test("the week becomes one group of the admin's pill tabs, today named in the tab's hint", () => {
+  const g = weekTabs("2026-12-11", "2026-12-09");
+  assert.equal(g.length, 1);
+  assert.equal(g[0].key, "week");
+  assert.equal(g[0].label, "December 2026");
+  assert.deepEqual(g[0].tabs.map((t) => t.key), ["2026-12-06", "2026-12-07", "2026-12-08", "2026-12-09", "2026-12-10", "2026-12-11", "2026-12-12"]);
+  assert.equal(g[0].tabs[3].label, "Wed 9");
+  assert.equal(g[0].tabs[3].hint, "Today");
+  assert.equal(g[0].tabs.filter((t) => t.hint).length, 1);
+});
+
+test("a page's own filter options become pill tabs, labels kept", () => {
+  const g = filterTabs("Lead filter", [["all", "All"], ["follow", "Needs follow up"], ["overdue", "Overdue (2)"]]);
+  assert.deepEqual(g, [{ key: "filter", label: "Lead filter", tabs: [{ key: "all", label: "All" }, { key: "follow", label: "Needs follow up" }, { key: "overdue", label: "Overdue (2)" }] }]);
+});
+
+test("stat cards: a figure with the thousands comma, loading as an ellipsis, a missing one as Not available", () => {
+  const cards = statCards([
+    { key: "bookings", label: "Appointments today", value: 1203, note: "Up 12% vs last week" },
+    { key: "spam", label: "Spam", missing: true, note: "Didn't load" },
     { key: "leads", label: "New leads", loading: true },
     { key: "guests", label: "Total guests", hidden: true },
+    { key: "missed", label: "Missed calls", value: 0, tone: "warning" },
   ]);
-  assert.deepEqual(row.map((r) => r.key), ["bookings", "spam", "leads"]);
-  assert.deepEqual(row.map((r) => r.state), ["value", "missing", "loading"]);
-  assert.equal(row[1].note, "Didn't load");
-  assert.equal(row[0].value, 6);
+  assert.deepEqual(cards.map((c) => c.key), ["bookings", "spam", "leads", "missed"]);
+  assert.deepEqual(cards.map((c) => c.value), ["1,203", "Not available", "…", "0"]);
+  assert.equal(cards[0].note, "Up 12% vs last week");
+  assert.equal(cards[1].note, "Didn't load");
+  assert.equal(cards[2].note, "");
+  assert.equal(cards[3].tone, "warning");
 });
 
-test("a zero is a figure, not a missing one", () => {
-  assert.equal(kpiRow([{ key: "missed", label: "Missed calls", value: 0 }])[0].state, "value");
-  assert.equal(kpiRow([{ key: "x", label: "X", value: null }])[0].state, "missing");
+test("a null figure is Not available, never 0", () => {
+  assert.equal(statCards([{ key: "x", label: "X", value: null }])[0].value, "Not available");
 });
 
-test("filter pills come from the page's own filter, exactly one selected", () => {
-  const pills = filterPills([["all", "All"], ["follow", "Needs follow up"], ["mine", "Mine"]], "follow");
-  assert.deepEqual(pills, [
-    { key: "all", label: "All", selected: false },
-    { key: "follow", label: "Needs follow up", selected: true },
-    { key: "mine", label: "Mine", selected: false },
-  ]);
-  // a value the options don't hold selects the first, so a pill is always marked
-  assert.deepEqual(filterPills([["all", "All"], ["x", "X"]], "gone").map((p) => p.selected), [true, false]);
+test("status words take the DotText tone from the badge table", () => {
+  assert.equal(dotTone("Completed"), "neutral");
+  assert.equal(dotTone("Scheduled"), "info");
+  assert.equal(dotTone("Pending"), "warning");
+  assert.equal(dotTone("Failed"), "danger");
+  assert.equal(dotTone("Active"), "success");
+  // the page's own tone wins where it has one (Running late is danger on Today)
+  assert.equal(dotTone("Running late", "danger"), "danger");
+  assert.equal(dotTone("Checked in", "success"), "success");
+  assert.equal(dotTone("Anything", ""), "neutral");
 });

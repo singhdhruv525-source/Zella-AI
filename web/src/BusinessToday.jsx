@@ -18,9 +18,11 @@ import { capabilityOn } from "./navigation/navConfig";
 import { FloorPlan } from "./FloorPlan";
 import IndustryArt from "./admin/spaces/IndustryArt";
 import { industryTheme } from "./industryTheme";
-import { BottomSheet } from "./navigation/BottomSheet";
-import { StatusBadge } from "./ui/StatusBadge";
-import { kpiRow, weekStrip } from "./crm/phonePages";
+import { PillTabs } from "./ui/TopTabs";
+import { Metric } from "./admin/adminOps";
+import { PhoneHead, PhoneRow, PhoneSheet, PhoneState, PhoneStats } from "./crm/PhonePage";
+import { filterTabs, weekTabs } from "./crm/phonePages";
+import { formatPhone } from "./lib/format";
 
 // Today dashboard, built only from this business's real records, read with the member's own session so row level
 // security returns this business's data only. Words follow the industry (Reservations, Patients, Technicians ...)
@@ -62,18 +64,14 @@ function trend(cur, prev, upIsGood = true) {
   return { text: `${up ? "Up" : "Down"} ${Math.abs(pct)}% vs last week`, label: `${up ? "Up" : "Down"} ${Math.abs(pct)}% vs last week`, tone: up === upIsGood ? "up" : "down", arrow: up ? "arrow_upward" : "arrow_downward" };
 }
 
-// On a phone (Apple Stocks, the compact row): no icon, and a figure that didn't load is the small "Didn't load"
-// note with Try again (onRetry), never a big "Not available".
-function Kpi({ icon, label, value, change, loading, unavailable, phone = false, onRetry }) {
+function Kpi({ icon, label, value, change, loading, unavailable }) {
   return (
     <div className="ba-kpi td-kpi">
-      {!phone && <span className="td-kpi-icon"><Icon name={icon} /></span>}
+      <span className="td-kpi-icon"><Icon name={icon} /></span>
       <div className="td-kpi-body">
         <span className="td-kpi-label">{label}</span>
         <div className="td-kpi-row">
-          {phone && unavailable
-            ? <span className="ba-kpi-missing">{unavailable}{onRetry && <>{" "}<button type="button" className="ba-link" onClick={onRetry}>Try again</button></>}</span>
-            : <span className="ba-kpi-value">{loading ? "…" : unavailable ? "Not available" : <CountUp value={value} />}</span>}
+          <span className="ba-kpi-value">{loading ? "…" : unavailable ? "Not available" : <CountUp value={value} />}</span>
           {change && (
             <span className={`td-trend ${change.tone}`} aria-label={change.label ?? change.text}>
               {change.arrow && <Icon name={change.arrow} size="sm" />}{change.text}
@@ -111,22 +109,30 @@ function SpamKpi({ workspace, day, tz, refresh, onOpen, phone = false }) {
   if (!allowed) return null;
   const d = state.data;
   const change = d && state.prev && trend(d.total, state.prev.total, false);
+  // On a phone: the admin's stat card (a missing figure is "Not available" in the note size; to review is a warning dot)
+  if (phone) {
+    return (
+      <Metric label="Spam" onClick={onOpen}
+        value={state.loading ? "…" : d ? new Intl.NumberFormat("en-US").format(d.total) : "Not available"}
+        note={state.loading ? "" : d ? (d.unreviewed > 0 ? `${d.unreviewed} to review` : change?.text ?? "") : state.missing ? "Not set up yet" : "Didn't load"}
+        tone={d?.unreviewed > 0 ? "warning" : undefined} />
+    );
+  }
   return (
     <button type="button" className="ba-kpi td-kpi td-kpi-link td-kpi-spam" onClick={onOpen}
       aria-label={d ? `Spam: ${d.total} suspected, ${d.unreviewed} to review. Open Spam protection` : "Open Spam protection"}>
-      {!phone && <span className="td-kpi-icon"><Icon name="gpp_maybe" /></span>}
+      <span className="td-kpi-icon"><Icon name="gpp_maybe" /></span>
       <div className="td-kpi-body">
         <span className="td-kpi-label">Spam</span>
         <div className="td-kpi-row">
-          {/* on a phone a figure that didn't load is the small note below, never a big "Not available" */}
-          {!(phone && !state.loading && !d) && <span className="ba-kpi-value">{state.loading ? "…" : d ? <CountUp value={d.total} /> : "Not available"}</span>}
+          <span className="ba-kpi-value">{state.loading ? "…" : d ? <CountUp value={d.total} /> : "Not available"}</span>
           {d && d.unreviewed > 0 && <span className="td-spam-new">{d.unreviewed} to review</span>}
           {d && !d.unreviewed && change && (
             <span className={`td-trend ${change.tone}`} aria-label={change.label ?? change.text}>
               {change.arrow && <Icon name={change.arrow} size="sm" />}{change.text}
             </span>
           )}
-          {!state.loading && !d && <span className={phone ? "ba-kpi-missing" : "td-trend"}>{state.missing ? "Not set up yet" : "Didn't load"}</span>}
+          {!state.loading && !d && <span className="td-trend">{state.missing ? "Not set up yet" : "Didn't load"}</span>}
         </div>
       </div>
     </button>
@@ -298,6 +304,7 @@ export default function BusinessToday({ workspace, industry, operations = [], ca
   const [actionError, setActionError] = useState("");
   const [working, setWorking] = useState(null);
   const [moving, setMoving] = useState(null);
+  const [sheet, setSheet] = useState(null);   // the booking whose actions are open in the phone sheet
   const opsKeys = useMemo(() => operations.filter((t) => t.enabled && capabilityOn(capabilities, t.capability)).slice(0, 2).map((t) => t.key), [operations, capabilities]);
 
   // On a phone a task ticked here goes through the app's quick change store, like Tasks: hidden at once, Undo for 5
@@ -478,9 +485,49 @@ export default function BusinessToday({ workspace, industry, operations = [], ca
   const theme = industryTheme(workspace);
   const opsTypes = operations.filter((t) => opsKeys.includes(t.key));
 
+  const loadingFirst = loading && !data;
+  const missingAll = !data && !loading;
+  const stat = (key, label, value, change, extra = {}) => ({ key, label, value, note: change?.text ?? "", loading: loadingFirst, missing: missingAll, ...extra });
+  // Today's figures as the admin's stat cards on a phone (the same figures and order as the cards on a desktop)
+  const statItems = [
+    stat("bookings", `${bookingWord} ${isToday ? "today" : ""}`.trim(), active.length, p && trend(active.length, p.bookings), { hidden: !scheduling }),
+    stat("work", "Open work", (data?.work ?? []).reduce((n, w) => n + w.open, 0), null, { hidden: scheduling }),
+    stat("guests", `Total ${term("customers").toLowerCase()}`, guests, p && trend(guests, p.guests), { hidden: !(scheduling && showGuests) }),
+    stat("leads", "New leads", data?.leads.length ?? 0, p && trend(data.leads.length, p.leads)),
+    stat("ai", "AI answered calls", data?.aiCalls ?? 0, p && trend(data.aiCalls, p.aiCalls)),
+    stat("missed", "Missed calls", data?.missed ?? 0, p && trend(data.missed, p.missed, false),
+      data?.missedOpen ? { note: `${data.missedOpen} waiting for a call back`, tone: "warning" } : {}),
+  ];
+  // A booking's actions in the phone sheet: the same actions and conditions as the icon buttons on a desktop row
+  const bookingActions = (a) => [
+    canEdit && a.stage === "upcoming" && a.status === "scheduled" && { key: "confirm", label: "Confirm", icon: "check", run: () => setStatus(a, "confirmed", `${oneBooking} confirmed.`) },
+    canEdit && checkinsOn && ["upcoming", "late"].includes(a.stage) && { key: "arrived", label: `Mark ${cfg.arrived.toLowerCase()}`, icon: "how_to_reg", run: () => checkIn(a) },
+    canEdit && a.stage === "late" && { key: "noshow", label: "Mark no show", icon: "person_off", run: () => markNoShow(a) },
+    canEdit && a.stage === "arrived" && { key: "done", label: "Mark completed", icon: "task_alt", run: () => setStatus(a, "completed", `${oneBooking} completed.`) },
+    canEdit && a.stage === "upcoming" && { key: "move", label: "Reschedule", icon: "event_repeat", run: () => setMoving(a) },
+    canEdit && checkinsOn && a.stage === "arrived" && a.checked_in_at && { key: "undo", label: `Undo ${cfg.arrived.toLowerCase()}`, icon: "undo", run: () => checkIn(a) },
+    a.customer?.phone && { key: "call", label: "Call", icon: "call", href: `tel:${a.customer.phone}` },
+  ].filter(Boolean).map((x) => (x.run ? { ...x, run: () => { setSheet(null); x.run(); } } : x));
+
   return (
     <>
-      <div className={`ba-page-head td-head${theme.themed ? " td-head--industry" : ""}`}>
+      {ui.phone && (
+        <PhoneHead workspace={workspace} title={isToday ? "Today" : dayLabel} label="Today"
+          line={formatLongDate(dayBounds(day, tz).start, tz)}
+          chips={[<PhoneState key="agent" word={agent.live ? "AI receptionist live" : `AI receptionist: ${agent.label.toLowerCase()}`} tone={agent.live ? "success" : "neutral"} />]}
+          actions={[
+            { key: "date", node: (
+              <label className="owner-secondary-button crm-date">
+                <Icon name="calendar_month" size="sm" /><span>Pick a date</span>
+                <input type="date" value={day} onChange={(e) => e.target.value && setDay(e.target.value)} aria-label="Pick another date"
+                  onClick={(e) => { try { e.currentTarget.showPicker?.(); } catch { /* the browser opens its own picker */ } }} />
+              </label>
+            ) },
+            !isToday && { key: "today", node: <button type="button" className="owner-secondary-button" onClick={() => setDay(today)}>Today</button> },
+          ].filter(Boolean)}
+          tabs={{ label: "Days of the week", groups: weekTabs(day, today), current: day, onSelect: setDay, idPrefix: "td-day", controls: () => null }} />
+      )}
+      {!ui.phone && <div className={`ba-page-head td-head${theme.themed ? " td-head--industry" : ""}`}>
         <div className="td-head-title">
           {theme.themed && <IndustryArt identity={theme.identity} className="td-head-art" />}
           {/* The page or the day as the title, then the date, then the business on a quieter line
@@ -501,7 +548,7 @@ export default function BusinessToday({ workspace, industry, operations = [], ca
             : <button type="button" className={`ba-btn ${scheduling ? "" : "primary"}`} onClick={onAddLead}><Icon name="person_add" size="sm" />Add lead</button>)}
           <button type="button" className="ba-btn ghost" onClick={reloadAll} disabled={loading} aria-label="Refresh"><Icon name="refresh" size="sm" /></button>
         </div>
-      </div>
+      </div>}
 
       {error && <div className="ba-banner error">Couldn't load everything: {error} <button type="button" className="ba-link" onClick={reloadAll}>Try again</button></div>}
       {actionError && <div className="ba-banner error" role="alert">{actionError}</div>}
@@ -509,7 +556,11 @@ export default function BusinessToday({ workspace, industry, operations = [], ca
       <TodayTopSlot />
       {isToday && <UsageLive key={refresh} workspace={workspace} onGo={onGo} />}
 
-      <div className="td-kpis">
+      {ui.phone ? (
+        <PhoneStats label="Today's figures" items={statItems}>
+          <SpamKpi phone workspace={workspace} day={day} tz={tz} refresh={refresh} onOpen={() => onGo("spam")} />
+        </PhoneStats>
+      ) : <div className="td-kpis">
         {scheduling && <Kpi icon="event" label={`${bookingWord} ${isToday ? "today" : ""}`.trim()} value={active.length} loading={loading && !data} unavailable={!data && !loading} change={p && trend(active.length, p.bookings)} />}
         {!scheduling && <Kpi icon="pending_actions" label="Open work" value={(data?.work ?? []).reduce((n, w) => n + w.open, 0)} loading={loading && !data} unavailable={!data && !loading} />}
         {scheduling && showGuests && <Kpi icon="groups" label={`Total ${term("customers").toLowerCase()}`} value={guests} loading={loading && !data} unavailable={!data && !loading} change={p && trend(guests, p.guests)} />}
@@ -517,13 +568,16 @@ export default function BusinessToday({ workspace, industry, operations = [], ca
         <Kpi icon="smart_toy" label="AI answered calls" value={data?.aiCalls ?? 0} loading={loading && !data} unavailable={!data && !loading} change={p && trend(data.aiCalls, p.aiCalls)} />
         <Kpi icon="phone_missed" label="Missed calls" value={data?.missed ?? 0} loading={loading && !data} unavailable={!data && !loading} change={p && trend(data.missed, p.missed, false)} />
         <SpamKpi workspace={workspace} day={day} tz={tz} refresh={refresh} onOpen={() => onGo("spam")} />
-      </div>
+      </div>}
 
       <div className="td-grid">
         {!scheduling && <WorkCard work={data?.work} operations={operations} loading={loading && !data} wide onGo={onGo} />}
         {scheduling && <Card className="td-span2" title={isToday ? `Today's ${bookingWord.toLowerCase()}` : bookingWord}
           action={<button type="button" className="ba-btn sm" onClick={() => onGo("calendar")}>View calendar</button>}
-          tabs={
+          tabs={ui.phone ? (
+            <PillTabs label={`${bookingWord} by status`} groups={filterTabs(`${bookingWord} by status`, TABS.map(([key, label, n]) => [key, `${label} ${n}`]))}
+              current={tab} onSelect={setTab} idPrefix="td-status" controls={() => null} className="crm-card-tabs" />
+          ) :
             <div className="td-tabs" role="tablist" aria-label={`${bookingWord} by status`}>
               {TABS.map(([key, label, n]) => (
                 <button key={key} type="button" role="tab" aria-selected={tab === key} className={tab === key ? "active" : ""} onClick={() => setTab(key)}>
@@ -532,7 +586,21 @@ export default function BusinessToday({ workspace, industry, operations = [], ca
               ))}
             </div>
           }>
-          {rows.length ? (
+          {rows.length && ui.phone ? (
+            <ul className="crm-list" aria-label={bookingWord}>
+              {rows.map((a) => {
+                const [stageLabel, tone] = STAGE[a.stage];
+                const mins = minutes(a);
+                const name = personName(a.customer) ?? a.title;
+                const folded = [personName(a.customer) ? a.title : "", showGuests && a.party_size ? `${a.party_size} ${term("customers").toLowerCase()}` : "", a.forTitle ? `for ${a.forTitle}` : ""].filter(Boolean).join(", ");
+                return (
+                  <PhoneRow key={a.id} time lead={<><b>{formatTime(a.start_time, tz)}</b>{mins ? <small>{mins} min</small> : null}</>}
+                    name={name} line={folded} state={<PhoneState word={a.booking_state === "requested" ? `${stageLabel}, request` : stageLabel} tone={tone || "neutral"} />}
+                    label={`${formatTime(a.start_time, tz)}, ${name}, ${stageLabel}. Open actions`} onOpen={() => setSheet(a.id)} />
+                );
+              })}
+            </ul>
+          ) : rows.length ? (
             <div className="ba-table-wrap" tabIndex={0}>
               <table className="ba-table static td-table">
                 <thead><tr>
@@ -703,6 +771,25 @@ export default function BusinessToday({ workspace, industry, operations = [], ca
         })}
       </div>
 
+      {sheet && (() => {
+        const a = appts.find((x) => x.id === sheet);
+        if (!a) return null;
+        const [stageLabel] = STAGE[a.stage];
+        const mins = minutes(a);
+        const name = personName(a.customer) ?? a.title;
+        return (
+          <PhoneSheet icon="event" eyebrow={oneBooking} title={name} sub={<PhoneState word={stageLabel} tone={STAGE[a.stage][1] || "neutral"} />}
+            busy={working === `appt-${a.id}`} onClose={() => setSheet(null)}
+            facts={[
+              { icon: "schedule", label: "Time", value: `${formatTime(a.start_time, tz)}${mins ? `, ${mins} min` : ""}` },
+              personName(a.customer) && a.title && { icon: "event_note", label: term("service"), value: a.title },
+              showGuests && a.party_size && { icon: "groups", label: term("customers"), value: String(a.party_size) },
+              a.customer?.phone && { icon: "call", label: "Phone", value: formatPhone(a.customer.phone) },
+            ].filter(Boolean)}
+            actions={bookingActions(a)}
+            primary={a.customer?.id && onOpenPerson ? { label: "Open profile", icon: "person", run: () => { setSheet(null); onOpenPerson(a.customer.id); } } : null} />
+        );
+      })()}
       {moving && (
         <RescheduleModal workspace={workspace} term={term} appt={moving} person={moving.customer}
           onClose={() => setMoving(null)} onSaved={(message) => { setMoving(null); onNotice(message); load(); }} />

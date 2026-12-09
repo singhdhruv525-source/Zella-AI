@@ -1,6 +1,9 @@
-// Phone pages (redesign, 9 Dec 2026; docs/superpowers/specs/2026-12-09-crm-phone-design.md). Pure helpers, unit
-// tested in tests/crmPhonePages.test.mjs. Dates are calendar dates ("YYYY-MM-DD") worked out in UTC, so the strip
+// Phone pages (redesign, 9 Dec 2026): the CRM's phone pages in the admin dashboard's approved design (owner: "Create it
+// like the Zella Voice admin dashboard"; docs/DESIGN_SYSTEM.md "Phone pages"). Pure helpers, unit tested in
+// tests/crmPhonePages.test.mjs. Dates are calendar dates ("YYYY-MM-DD") worked out in UTC, so the strip
 // never drifts with the viewer's time zone.
+
+import { badgeTone } from "../ui/blocksLogic.js";
 
 const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
@@ -36,17 +39,31 @@ export function weekStrip(day, today) {
   return { month, days };
 }
 
-// Today's number cards as one compact row (Apple Stocks): the order kept, a figure that didn't load says so in a
-// small note (never 0, never a big "Not available"), a zero is a real figure.
-export function kpiRow(items) {
+// The week as one group of the admin's pill tabs (TopTabs PillTabs): one tab per day, today named in its hint.
+export function weekTabs(day, today) {
+  const s = weekStrip(day, today);
+  return [{ key: "week", label: s.month, tabs: s.days.map((d) => ({ key: d.date, label: `${d.weekday} ${d.num}`, ...(d.today ? { hint: "Today" } : {}) })) }];
+}
+
+// A page's own filter options ([key, label] pairs) as one group of pill tabs.
+export function filterTabs(label, options) {
+  return [{ key: "filter", label, tabs: options.map(([key, text]) => ({ key, label: text })) }];
+}
+
+// Figures as the admin's stat cards (Metric): the locale's thousands separator, "…" while loading, and "Not available"
+// when a figure didn't load (shown at 13px faint, never a 32px figure, never 0). tone: warning or danger puts the dot
+// before the label.
+export function statCards(items) {
   return items.filter((i) => !i.hidden).map((i) => {
-    const state = i.loading ? "loading" : i.missing || i.value === null || i.value === undefined ? "missing" : "value";
-    return { key: i.key, label: i.label, state, value: state === "value" ? i.value : null, note: state === "missing" ? i.note ?? "Didn't load" : "" };
+    const missing = !i.loading && (i.missing || i.value === null || i.value === undefined);
+    const value = i.loading ? "…" : missing ? "Not available" : new Intl.NumberFormat("en-US").format(Number(i.value));
+    return { key: i.key, label: i.label, value, note: i.loading ? "" : i.note ?? "", tone: i.tone ?? "" };
   });
 }
 
-// One row of filter pills (Fresha) from the page's own filter options ([key, label] pairs): exactly one selected.
-export function filterPills(options, value) {
-  const chosen = options.some(([key]) => key === value) ? value : options[0]?.[0];
-  return options.map(([key, label]) => ({ key, label, selected: key === chosen }));
+// A status word as a DotText tone: the page's own tone where it has one, else the badge table (docs/DESIGN_SYSTEM.md
+// "Badge tones"); neutral otherwise.
+export function dotTone(word, tone) {
+  const t = tone === undefined ? badgeTone(word) : tone;
+  return ["success", "info", "warning", "danger"].includes(t) ? t : "neutral";
 }
