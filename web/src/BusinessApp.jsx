@@ -28,6 +28,7 @@ import {
 } from "./BusinessMore";
 import { DockToggle } from "./navigation/DockToggle";
 import { PaymentStopBanner } from "./PaymentStopBanner";
+import { realBillingApi } from "./billing/billingApi";
 import { retryPaymentStop, usePaymentStop } from "./usePaymentStop";
 import "./BusinessApp.css";
 import SpamPage from "./SpamPage";
@@ -523,7 +524,7 @@ function Workspace({ workspace, workspaces, onSwitch, email, userId, fallbackNam
           {signOutError && <p className="ba-error" role="alert">{signOutError}</p>}
           <ErrorBoundary resetKey={`${workspace.id}:${path}`}>
           {maintenance && <div className="ba-banner" role="status"><span>{maintenance}</span></div>}
-          <PaymentStopBanner role={workspace.role} stop={paymentStop} onGo={setPage} onRetry={retryPaymentStop} />
+          <PaymentStopBanner role={workspace.role} stop={paymentStop} onGo={setPage} onRetry={retryPaymentStop} loadInvoices={() => realBillingApi.invoices(workspace.id)} />
           {workspace.cancel_at && !workspace.cancelled_at && (
             <div className="ba-banner">
               <span>

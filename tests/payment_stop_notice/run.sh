@@ -162,6 +162,12 @@ SR=$(ps_switch_row "$RB" "zpn_$ZCLAIM_DB" fpn "$FPN1" public.subscriptions "sele
   && [ "$(q "select count(*) from public.payment_stop_notices")" -ge 4 ] && [ "$(notes "$A")" = 4 ] \
   && ok "rollback removes the job, function and index, keeps the records and the notifications" || bad "rb"
 "${P[@]}" -f "$RB" > /dev/null 2>&1 && [ "$(fn)" = 0 ] && ok "rollback twice" || bad "rb twice"
+# CodeAnt nitpick on #683 (rollback:51-54): a job of the same name that runs something else is not this file's (the
+# apply leaves it as it is), so the rollback leaves it too; only the job this file schedules is removed
+q "select cron.schedule('zella_payment_stop_notify', '0 3 * * *', 'select 1')" > /dev/null
+"${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(job)" = "true|0 3 * * *|select 1" ] && ok "the apply leaves a same-named job that runs something else as it is" || bad "foreign job on apply: $(job)"
+"${P[@]}" -f "$RB" > /dev/null 2>&1 && [ "$(fn)" = 0 ] && [ "$(job)" = "true|0 3 * * *|select 1" ] && ok "the rollback leaves that job too (not this file's)" || bad "foreign job on rollback: $(job)"
+q "select cron.unschedule('zella_payment_stop_notify')" > /dev/null
 # AI-12: the file's index build takes SHARE on subscriptions, waiting for every payment update in flight; with one held
 # open it gives up with a lock timeout within seconds (never queued, holding up later writes behind it), changing nothing
 lk_begin "$LK_HOLD" "update public.subscriptions set status = status where business_id = '$B';"
