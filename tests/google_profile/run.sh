@@ -1050,7 +1050,17 @@ check "the archive is whole again" "$(q "select count(*) || ':' || bool_and(md5(
 out=$(rollback $DB) && ok "rolls back" || bad "rollback: $out"
 out=$(rollback $DB) && ok "rolls back again (nothing to do)" || bad "second rollback: $out"
 check "every changed function is production's again, byte for byte" "$(md5s $DB)" "$PROD_MD5S"
-check "the new functions are gone" "$(q "select count(*) from pg_proc where pronamespace = 'public'::regnamespace and proname = any (string_to_array('$(echo $NEW_FNS | tr ' ' ',')', ','))")" "0"
+check "the new functions are gone, but for the one that removes a deleted connection's Vault token (the connections are kept)" \
+  "$(q "select coalesce(string_agg(proname, ','), '') from pg_proc where pronamespace = 'public'::regnamespace and proname = any (string_to_array('$(echo $NEW_FNS | tr ' ' ',')', ','))")" "zella_google_profile_connection_gone"
+# the connections are kept, so their Vault tokens stay guarded: a business deleted after the rollback takes its
+# connection (cascade) and its Vault token with it, never a usable refresh token nothing names (CodeAnt on #267)
+G2=$(q "insert into public.businesses (name, industry_id) select 'Shop G2', id from public.industries limit 1 returning id" | head -1)
+q "do \$\$ begin perform vault.create_secret('test-refresh-token-g2', 'google_profile_$G2', 'test');
+  insert into public.google_profile_connections (business_id, google_subject_hash, google_email, vault_secret_name, scopes, status, connected_by)
+  values ('$G2', encode(sha256(convert_to('sub-g2', 'UTF8')), 'hex'), 'owner.g2@example.com', 'google_profile_$G2', '$SCOPE', 'connected', '$OA'); end \$\$" > /dev/null
+q "delete from public.businesses where id = '$G2'" > /dev/null
+check "after a rollback that kept the connections, deleting a business still removes its connection and its Vault token" \
+  "$(q "select (select count(*) from public.google_profile_connections where business_id = '$G2') || ':' || (select count(*) from vault.secrets where name = 'google_profile_$G2')")" "0:0"
 check "the sign-in states are calendar only again" \
   "$(q "select pg_get_constraintdef(oid) from pg_constraint where conname = 'oauth_states_provider_check'")" "CHECK ((provider = ANY (ARRAY['google'::text, 'outlook'::text])))"
 check "connections, links and review locations are kept (the feature was used)" \
