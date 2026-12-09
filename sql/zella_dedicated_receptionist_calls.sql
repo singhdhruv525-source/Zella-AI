@@ -17,7 +17,7 @@
 --       is the hash of the current settings; then it records served with delivery_mode 'saved', the synced hash and the
 --       row, and answers { ok, outcome 'served', version_id, config_hash, assistant_id, variables }. A row whose hash no
 --       longer matches is marked dirty at once (catch-up without waiting for the sweep).
---   zella_assistant_for_call (production's 03ee44c3, exact text replacement, archived): after every gate, in the
+--   zella_assistant_for_call (production's c53f11fc, exact text replacement, archived): after every gate, in the
 --       ready_to_send branch, it asks zella_assistant_saved_answer first; otherwise today's per-call answer, unchanged,
 --       recorded with delivery_mode 'built'. Every gate before it is untouched; not_ready and unknown numbers unchanged.
 --   assistant_deliveries gains delivery_mode (saved, built; null for older rows; check NOT VALID, so no scan) and
@@ -26,7 +26,7 @@
 -- While dedicated_receptionist_live is off every call gets exactly today's answer. Read committed only, under the
 -- zella_schema_change lock; 2 second lock wait (assistant_deliveries is written on every call). Version guard: the new
 -- functions absent or exactly this file's; zella_assistant_desired part 2's or this file's; zella_assistant_for_call
--- production's (03ee44c3) or this file's, otherwise VERSION_MISMATCH (sql/zella_payment_stop_calls.sql's version is not
+-- production's (c53f11fc) or this file's, otherwise VERSION_MISMATCH (sql/zella_payment_stop_calls.sql's version is not
 -- a base: apply this after a rebuilt file, or rebuild this one). Safe to run twice. Needs the owner's approval (NN-4).
 -- Verify: tests/dedicated_receptionist_calls/run.sh. Rollback: sql/rollback/zella_dedicated_receptionist_calls_rollback.sql.
 begin;
@@ -57,7 +57,7 @@ begin
   end if;
   for f in select * from (values
       ('public.zella_assistant_desired(uuid)', '85bf30f415748d011f2934dbcb5c3a49', '23980fb8a6b6d84399ef06cb1d43f940'),
-      ('public.zella_assistant_for_call(text,text,text)', '03ee44c36607ca56782820a30bffee82', '57008718df240a9ef9b34965b71594f9')) v(sig, base, mine) loop
+      ('public.zella_assistant_for_call(text,text,text)', 'c53f11fc73208b85bde7d9bc35ae0b87', '957aceb4fca711201dcf5842f934770a')) v(sig, base, mine) loop
     if to_regprocedure(f.sig) is null then raise exception 'VERSION_MISMATCH: % is missing', f.sig; end if;
     d := pg_get_functiondef(f.sig::regprocedure);
     if md5(d) = f.base then
@@ -197,7 +197,7 @@ end $function$;
 revoke all on function public.zella_assistant_saved_answer(uuid, text) from public, anon, authenticated;
 grant execute on function public.zella_assistant_saved_answer(uuid, text) to service_role;
 
--- zella_assistant_for_call: two exact text changes on production's version (03ee44c3); each old text must be there
+-- zella_assistant_for_call: two exact text changes on production's version (c53f11fc); each old text must be there
 -- exactly once and the result must be this file's version, otherwise nothing changes
 do $$
 declare d text; n text;
@@ -217,15 +217,15 @@ declare d text; n text;
     values (v_biz, v_version, left(p_provider_call_id, 120), 'served', md5((v_cfg -> 'assistant')::text), 'built');$n$;
 begin
   d := pg_get_functiondef(sig::regprocedure);
-  if md5(d) = '03ee44c36607ca56782820a30bffee82' then
+  if md5(d) = 'c53f11fc73208b85bde7d9bc35ae0b87' then
     if (length(d) - length(replace(d, old1, ''))) <> length(old1) or (length(d) - length(replace(d, old2, ''))) <> length(old2) then
       raise exception 'VERSION_MISMATCH: the text this file changes is not in % exactly once', sig;
     end if;
     n := replace(replace(d, old1, new1), old2, new2);
-    if md5(n) <> '57008718df240a9ef9b34965b71594f9' then raise exception 'VERSION_MISMATCH: % would not be this file''s version', sig; end if;
+    if md5(n) <> '957aceb4fca711201dcf5842f934770a' then raise exception 'VERSION_MISMATCH: % would not be this file''s version', sig; end if;
     execute n;
   end if;
-  if md5(pg_get_functiondef(sig::regprocedure)) <> '57008718df240a9ef9b34965b71594f9' then
+  if md5(pg_get_functiondef(sig::regprocedure)) <> '957aceb4fca711201dcf5842f934770a' then
     raise exception 'VERSION_MISMATCH: % is not this file''s version', sig;
   end if;
   if md5(pg_get_functiondef('public.zella_assistant_desired(uuid)'::regprocedure)) <> '23980fb8a6b6d84399ef06cb1d43f940' then

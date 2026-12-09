@@ -1,5 +1,5 @@
 -- Zella Voice: rollback of sql/zella_dedicated_receptionist_calls.sql. Puts back production's zella_assistant_for_call
--- (03ee44c3) and part 2's zella_assistant_desired (85bf30f4) from zella_function_archive, each only when it is this
+-- (c53f11fc) and part 2's zella_assistant_desired (85bf30f4) from zella_function_archive, each only when it is this
 -- file's version now and its archived text is exactly the original (ROLLBACK_DRIFT, ROLLBACK_ARCHIVE_MISSING otherwise),
 -- and removes zella_assistant_parts, zella_assistant_raw and zella_assistant_saved_answer. assistant_deliveries'
 -- delivery_mode and assistant_row (and the check) are dropped only while no row holds a value: once calls recorded
@@ -30,7 +30,7 @@ begin
   -- every check first, then the restores
   for f in select * from (values
       ('public.zella_assistant_desired(uuid)', '85bf30f415748d011f2934dbcb5c3a49', '23980fb8a6b6d84399ef06cb1d43f940'),
-      ('public.zella_assistant_for_call(text,text,text)', '03ee44c36607ca56782820a30bffee82', '57008718df240a9ef9b34965b71594f9')) v(sig, base, mine) loop
+      ('public.zella_assistant_for_call(text,text,text)', 'c53f11fc73208b85bde7d9bc35ae0b87', '957aceb4fca711201dcf5842f934770a')) v(sig, base, mine) loop
     d := md5(pg_get_functiondef(f.sig::regprocedure));
     if d = f.mine then
       select * into a from public.zella_function_archive z where z.migration = 'zella_dedicated_receptionist_calls' and z.signature = f.sig;
@@ -44,7 +44,7 @@ begin
   end loop;
   for f in select * from (values
       ('public.zella_assistant_desired(uuid)', '23980fb8a6b6d84399ef06cb1d43f940'),
-      ('public.zella_assistant_for_call(text,text,text)', '57008718df240a9ef9b34965b71594f9')) v(sig, mine) loop
+      ('public.zella_assistant_for_call(text,text,text)', '957aceb4fca711201dcf5842f934770a')) v(sig, mine) loop
     if md5(pg_get_functiondef(f.sig::regprocedure)) = f.mine then
       execute (select z.definition from public.zella_function_archive z where z.migration = 'zella_dedicated_receptionist_calls' and z.signature = f.sig);
     end if;

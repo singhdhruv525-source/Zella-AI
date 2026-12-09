@@ -622,11 +622,12 @@ Recommended fix: a new version-guarded SQL file adding the `businesses.manage` c
   and the synced hash is the current one; otherwise today's per-call answer, unchanged, recorded `built`. The daily
   update gap of part 2 is closed: the desired hash is md5 of the stable assistant, with the closures window and the live
   notices moved into Liquid variables exactly where they were (the rendered prompt equals today's, also on production's
-  prompt with the payment rule last), so the same settings hash the same on every date (tested across two dates by the
-  session time zone). Business text sits in `{% raw %}` blocks (`SEC-21`). The switch still waits for step 3
+  prompt with the payment rule last), so the same settings hash the same on every date (tested today and tomorrow by moving the
+  closures' clock, in a rolled-back transaction). Business text sits in `{% raw %}` blocks (`SEC-21`). The switch still waits for step 3
   (`voice-rules` must learn the saved answer) and the evaluation set (`AI-15`). Lesson: production's prompt has moved on
-  from the test template (b1's payment rule, b3's local-date closures); check a split like this on the applied repo
-  files too.
+  from `sql/MANIFEST` (b1's payment rule, b3's local-date closures, card 10's `zella_assistant_for_call` `c53f11fc`, not
+  `03ee44c3`): a template built from this branch's MANIFEST is stale. Build the base from the deploy record plus the 98
+  files of the 9 Dec deploy (fingerprint 256 / 6530 / 5020a1bb) and pin against that.
 
 - **Dedicated receptionist, step 2c part 2: the sync queue (D-276 spec §3):** built, not applied
   (`sql/zella_assistant_sync_queue.sql`). The database owns the work (`ARC-4`): mark wanted and dirty (from publish,
