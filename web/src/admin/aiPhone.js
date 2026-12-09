@@ -209,6 +209,15 @@ export function moveDialogWords(d) {
   return { title: "Decline the move", confirmLabel: "Decline", cancelLabel: "Cancel", danger: true, reason: true };
 }
 
+// What the page says after "Complete the move" (D-272): the server cancels a move whose receiving business was paused
+// or canceled after approval and answers { status: "cancelled", cancelled_because: "DESTINATION_CLOSED" }, so "Moved"
+// only for a completed move; an answer that says neither is never read as moved.
+export function moveCompleteWords(r) {
+  if (r?.status === "completed") return "Moved. The number is paused at the new business until it is set up there.";
+  if (r?.status === "cancelled") return "Not moved. The business getting the number is paused or canceled, so the move was canceled and the number stays where it is.";
+  return "The answer didn't say whether it moved. Check the move's status in the list.";
+}
+
 // ---------- Receptionists ----------
 export function receptionistStatus(a, available = true) {
   if (!available || typeof a?.live !== "boolean") return { word: "Unknown", tone: "grey" };

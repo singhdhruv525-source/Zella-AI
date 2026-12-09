@@ -11,7 +11,7 @@ import { Pill } from "./OpPill";
 import { humanize } from "../copy/labels";
 import { formatCount, formatDateTime, formatDuration, formatRelative, formatTime } from "../lib/format.js";
 
-// Shared pieces for the admin Voice & numbers, Messaging and Automations pages. Everything is read and changed
+// Shared pieces for the admin AI and phone (formerly Voice & numbers), Messaging and Automations pages. Everything is read and changed
 // through the zella_admin_* database functions (sql/zella_admin_ops.sql), which check the admin's permission,
 // page and filter on the server and write the audit log. Nothing here sends a message or places a call.
 
@@ -37,7 +37,7 @@ const ERRORS = {
   // D-273 (owner, 9 Dec 2026): any business's Zella Voice number, in any state, is never a fallback number
   FALLBACK_LOOPS: "That number is a Zella Voice number (this business's or another's, even one that is paused or belongs to a suspended business), so it can't be a fallback number: calls sent there would come straight back. Use a phone a person answers.",
   BUSINESS_NOT_LIVE: "This business isn't live yet. Its automations start when it goes live.",
-  BUSINESS_NOT_AVAILABLE: "This business is suspended or canceled.",
+  BUSINESS_NOT_AVAILABLE: "This business is paused or canceled.",
   BUSINESS_TEMPLATE: "Business templates are changed by that business, not here.",
   BODY_LENGTH: "The message must be 1 to 1,600 characters.",
   SUBJECT_REQUIRED: "Emails need a subject.",
