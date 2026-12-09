@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # sql/zella_workspace_identity.sql (industry themes step 2, owner 9 Dec 2026) on an ISOLATED copy of production's
-# structure (tests/lib/build_live.sh) with sql/zella_industry_identity.sql applied, as production has it since 9 Dec 2026.
+# structure (tests/lib/build_live.sh --until zella_industry_identity) with sql/zella_industry_identity.sql then applied,
+# as production has it since 9 Dec 2026.
 # Never production (QA-1). Made up people and businesses only (SEC-4). Checks:
 #   - the file refuses while industries.identity is missing (step 1 not applied), changing nothing;
 #   - before the file the behavior check fails: the workspace rows have no industry_identity (red);
@@ -26,7 +27,9 @@ zclaim_init "$DB" "$ZPG_TEMPLATE"
 P=(psql -X -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1)
 MIG="$REPO/sql/zella_workspace_identity.sql"; RB="$REPO/sql/rollback/zella_workspace_identity_rollback.sql"
 STEP1="$REPO/sql/zella_industry_identity.sql"
-zclaim_build || { echo "FAIL build"; exit 1; }
+# the state just before step 1 (sql/zella_industry_identity.sql, applied 9 Dec 2026): production now while sql/MANIFEST does
+# not list step 1 yet, and the state before it once it does; this suite applies step 1 itself
+zclaim_build --until zella_industry_identity || { echo "FAIL build"; exit 1; }
 [ -n "$ZCLAIM_DB_OID" ] || { echo "FAIL the database's OID was not recorded"; exit 1; }
 [ "$ZCLAIM_TPL_NEW" = 0 ] || [ -n "$ZCLAIM_TPL_OID" ] || { echo "FAIL the template's OID was not recorded"; exit 1; }
 passes=0; fails=0; ok() { echo "PASS $*"; passes=$((passes + 1)); }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }
