@@ -829,6 +829,7 @@ same identity the admin's industry spaces use (`web/src/admin/spaces/identity.js
 - What it never changes: coral marks only what is selected or live, midnight is for actions, status colours keep
   their meanings, and figures, text and cards keep the CRM look. In Glass the title keeps Glass's own surface and the
   picture is hidden.
-- Where the colours come from: the workspace's `industry_identity` (the server adds it with the industry identity
-  update; until then every business shows the neutral identity). Owner edits to an industry's identity
+- Where the colours come from: the workspace's `industry_identity`. Nothing fills it in the live CRM yet: the
+  workspace list (`zella_my_workspaces`) gains it in the industry identity step 2 pull request (#749, open), so today
+  every business shows the neutral identity, and only the development preview's sample workspaces carry one. Owner edits to an industry's identity
   (`zella_admin_industry_identity_save`, contrast checked) change every business in that industry.

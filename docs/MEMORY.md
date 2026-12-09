@@ -1816,8 +1816,9 @@ applied or deployed.
   owner, 9 Dec). Spec and plan: `docs/superpowers/specs/2026-12-09-crm-redesign-design.md`,
   `docs/superpowers/plans/2026-12-09-crm-redesign.md`; feature map `docs/superpowers/specs/crm-feature-map.md`. Phase 1
   adds the menu model (`web/src/navigation/navGroups.js`, not yet the live menu), the words layer (`makeTerm`,
-  `termSentence`), the building blocks (`web/src/ui/`) and dev-only previews (`/app/preview?industry=`,
-  `/app/mockup`). The stored industry words fix (sentence case, US spelling) is a separate pull request.
+  `termSentence`), the building blocks (`web/src/ui/`) and a dev-only preview (`/app/preview?industry=<slug>`;
+  add `&menu=new` for the grouped menu, which is how the mock-ups are shown; the standalone mock-up and `/app/mockup`
+  were removed). The stored industry words fix (sentence case, US spelling) is a separate pull request.
 - **CRM phone pages look like the admin dashboard (owner, 9 Dec 2026):** the first phone designs (UXKIN patterns
   alone) were rejected; the owner's direction is "Create it like the Zella Voice admin dashboard". Today, Inbox,
   Customers and Leads on a phone reuse the admin's own components (TopTabs band in the industry identity, PillTabs,
