@@ -29,7 +29,7 @@ test("paging retains the selected conversation's contact and reply availability"
       const index = stateIndex++;
       return [state[index], (value) => { state[index] = value; }];
     },
-    useRoster: () => ({}), useServerPages: () => list, useEffect() {},
+    useRoster: () => ({}), useServerPages: () => list, useEffect() {}, usePhoneUi: () => ({ phone: false }),
     useLoad(loader, deps) {
       const index = loadIndex++;
       const previous = loads[index];

@@ -3,7 +3,9 @@
    polish"). Polish only: features, sections and their order stay; Glass, the dock, the picture palette, Classic and
    the Zella Voice look stay. Admin only: every rule is scoped to .owner-app, or to html:has(.owner-app) for dialogs
    that open in a portal outside it, so the CRM (.ba-root) never changes. Loaded last (main.jsx), so it wins ties.
-   Item numbers (A6, A7, ...) are the owner's approved list.
+   Item numbers (A6, A7, ...) are the owner's approved list. The CRM's phone pages (owner, 9 Dec 2026: "Create it like
+   the Zella Voice admin dashboard") take the stat card rules too, through :where(html.pn-phone) .ba-root, which keeps
+   the same specificity as .owner-app, so the admin's own pages and the CRM on a tablet or desktop are unchanged.
    ========================================================= */
 
 /* ---------- A22: corner and shadow steps ----------
@@ -16,7 +18,7 @@
 }
 .owner-app :is(.owner-panel, .zs-card) { box-shadow: var(--zella-shadow-sm); }
 
-.owner-app :is(.owner-stat-card, .vq-stat, .bp-tile, .ao-tile) { border-radius: var(--zella-radius-card); }
+:is(.owner-app, :where(html.pn-phone) .ba-root) :is(.owner-stat-card, .vq-stat, .bp-tile, .ao-tile) { border-radius: var(--zella-radius-card); }
 
 .owner-app :is(.owner-notice, .owner-provisioning-note, .wiz-note, .ic-notice, .ic-warning, .owner-info-banner,
   .banner-info, .banner-warning, .zs-banner, .zs-needs, .ao-unavailable, .owner-form-error, .owner-form-success,
@@ -104,9 +106,9 @@ html:has(.owner-app) .pp-drawer .pp-banner :is(strong, p) { color: var(--zella-t
 .ao-dot-text { white-space: nowrap; }
 .ao-dot-text > .ao-dot { margin-right: var(--zella-space-2); vertical-align: 0.05em; }
 
-.owner-app :is(.ao-stat-warning, .ao-stat-danger) .owner-stat-value { color: var(--zella-text); }
-.owner-app :is(.ao-stat-warning, .ao-stat-danger) .owner-stat-top > span:first-child { display: inline-flex; align-items: center; gap: var(--zella-space-2); }
-.owner-app :is(.ao-stat-warning, .ao-stat-danger) .owner-stat-top > span:first-child::before {
+:is(.owner-app, :where(html.pn-phone) .ba-root) :is(.ao-stat-warning, .ao-stat-danger) .owner-stat-value { color: var(--zella-text); }
+:is(.owner-app, :where(html.pn-phone) .ba-root) :is(.ao-stat-warning, .ao-stat-danger) .owner-stat-top > span:first-child { display: inline-flex; align-items: center; gap: var(--zella-space-2); }
+:is(.owner-app, :where(html.pn-phone) .ba-root) :is(.ao-stat-warning, .ao-stat-danger) .owner-stat-top > span:first-child::before {
   content: "";
   flex: 0 0 auto;
   width: 8px;
@@ -114,10 +116,10 @@ html:has(.owner-app) .pp-drawer .pp-banner :is(strong, p) { color: var(--zella-t
   border-radius: 50%;
   background: var(--zella-warning);
 }
-.owner-app .ao-stat-danger .owner-stat-top > span:first-child::before { background: var(--zella-danger); }
+:is(.owner-app, :where(html.pn-phone) .ba-root) .ao-stat-danger .owner-stat-top > span:first-child::before { background: var(--zella-danger); }
 
 /* ---------- A10: "Not available" in the note size, never as a 32px figure ---------- */
-.owner-app .owner-stat-value.is-na {
+:is(.owner-app, :where(html.pn-phone) .ba-root) .owner-stat-value.is-na {
   display: flex;
   align-items: center;
   min-height: 35px;

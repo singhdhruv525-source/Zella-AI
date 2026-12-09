@@ -17,6 +17,9 @@ import { BookingPanel } from "./BookingPanel";
 import { todayConfig } from "./todayConfig";
 import { humanize } from "./copy/labels";
 import { formatPhone, formatTimeZone, phoneMatches } from "./lib/format";
+import { usePhoneUi } from "./navigation/phoneContext";
+import { PhoneHead, PhoneRow, PhoneSheet, PhoneState } from "./crm/PhonePage";
+import { filterTabs } from "./crm/phonePages";
 
 // The rest of the business app: Leads, People (Patients / Customers / Clients…),
 // Calendar, Calls, Messages, AI Receptionist, Automations, Team and Settings.
@@ -67,10 +70,22 @@ function PeoplePage({ mode, workspace, query, refreshKey, onOpenPerson }) {
   const sources = [...new Set((data ?? []).map((p) => p.source || "other"))].sort();
   const noun = isLeads ? "lead" : term("customer").toLowerCase();
   const nounMany = isLeads ? "leads" : term("customers").toLowerCase();
+  // On a phone (owner, 9 Dec 2026: the admin dashboard's design): the admin's header band with the sources as its pill
+  // tabs, the list as the admin's list rows, and a person's actions in the admin pop-up's phone sheet.
+  const { phone } = usePhoneUi();
+  const [sheet, setSheet] = useState(null);
+  const contacted = (p) => (p.last_contacted_at ? <PhoneState word={`Contacted ${timeAgoLabel(p.last_contacted_at).toLowerCase()}`} tone="neutral" /> : <PhoneState word="Not contacted yet" tone="warning" />);
+  const canAdd = !isLeads && workspace.role !== "viewer";
 
   return (
     <>
-      <PageHead
+      {phone && (
+        <PhoneHead workspace={workspace} title={isLeads ? "Leads" : term("customers")}
+          line={data ? `${rows.length.toLocaleString("en-US")} ${rows.length === 1 ? noun : nounMany}${source !== "all" ? `, ${sourceLabel(source)}` : ""}` : "Loading…"}
+          actions={canAdd ? [{ key: "add", node: <button type="button" className="owner-primary-button" onClick={() => { setAdded(""); setAdding(true); }}><Icon name="person_add" size="sm" />Add {term("customer").toLowerCase()}</button> }] : []}
+          tabs={{ label: "Source", groups: filterTabs("Source", [["all", "All sources"], ...sources.map((s) => [s, sourceLabel(s)])]), current: source, onSelect: setSource, idPrefix: "people-source", controls: () => null }} />
+      )}
+      {!phone && <PageHead
         crumb={`CRM / ${isLeads ? "Leads" : term("customers")}`}
         title={isLeads ? "Leads" : term("customers")}
         sub={isLeads
@@ -85,7 +100,7 @@ function PeoplePage({ mode, workspace, query, refreshKey, onOpenPerson }) {
             <Icon name="person_add" /><span>Add {term("customer").toLowerCase()}</span>
           </button>
         )}
-      </PageHead>
+      </PageHead>}
       {added && <div className="ba-banner success" role="status"><span>{added}</span></div>}
       {adding && (
         <AddCustomerModal workspace={workspace} term={term} onClose={() => setAdding(false)} onDone={(res) => {
@@ -102,7 +117,37 @@ function PeoplePage({ mode, workspace, query, refreshKey, onOpenPerson }) {
       {!isLeads && (data?.length ?? 0) >= 1000 && (
         <div className="ba-banner" role="status">Showing the newest 1,000 {term("customers").toLowerCase()}. Older ones aren't in this list or its search yet; open them from a call, booking or record.</div>
       )}
-      <section className="ba-panel">
+      {phone && (
+        <section className="crm-panel" aria-label={term("customers")}>
+          {loading && !data ? <p className="ba-muted ba-pad">Loading…</p> : !rows.length ? (
+            <div className="ba-pad"><Empty title={query || source !== "all" ? "No matches" : `No ${nounMany} yet`}>
+              {query || source !== "all" ? "Try a different search or source." : `${term("customers")} appear when someone calls, books or is added by your team.`}
+            </Empty></div>
+          ) : (
+            <ul className="crm-list">
+              {visible.map((p) => {
+                const name = personName(p) ?? "Unnamed";
+                const fact = p.phone ? formatPhone(p.phone) : p.email ?? sourceLabel(p.source);
+                return <PhoneRow key={p.id} lead={initials(name)} name={name} meta={timeAgoLabel(p.created_at)} line={fact} state={contacted(p)}
+                  label={`${name}, ${fact}. Open actions`} onOpen={() => setSheet(p)} />;
+              })}
+            </ul>
+          )}
+          {rows.length > PAGE_SIZE && <Pager page={page} pages={pages} total={rows.length} onPage={setPage} noun={noun} nounMany={nounMany} />}
+        </section>
+      )}
+      {phone && sheet && (
+        <PhoneSheet icon="person" eyebrow={term("customer")} title={personName(sheet) ?? "Unnamed"} sub={contacted(sheet)} onClose={() => setSheet(null)}
+          facts={[
+            sheet.phone && { icon: "call", label: "Phone", value: formatPhone(sheet.phone) },
+            sheet.email && { icon: "mail", label: "Email", value: sheet.email },
+            { icon: "travel_explore", label: "Source", value: sourceLabel(sheet.source) },
+            { icon: "event", label: "Added", value: timeAgoLabel(sheet.created_at) },
+          ].filter(Boolean)}
+          actions={sheet.phone ? [{ key: "call", label: "Call", icon: "call", href: `tel:${sheet.phone}` }] : []}
+          primary={{ label: "Open profile", icon: "person", run: () => { const id = sheet.id; setSheet(null); onOpenPerson(id); } }} />
+      )}
+      {!phone && <section className="ba-panel">
         <div className="ba-toolbar">
           <span className="ba-muted">Search by name, phone or email in the top bar.</span>
           <label className="ba-select">
@@ -158,7 +203,7 @@ function PeoplePage({ mode, workspace, query, refreshKey, onOpenPerson }) {
             <Pager page={page} pages={pages} total={rows.length} onPage={setPage} noun={noun} nounMany={nounMany} />
           </>
         )}
-      </section>
+      </section>}
 
     </>
   );
