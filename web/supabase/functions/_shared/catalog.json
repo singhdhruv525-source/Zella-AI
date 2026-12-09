@@ -512,6 +512,8 @@
     "ai_rollout_waiting": "A platform AI change waits for approval",
     "assistant_drift": "A saved receptionist was changed at Vapi",
     "assistant_missing": "A saved receptionist was deleted at Vapi",
+    "assistant_not_ours": "A Vapi assistant queued for deletion is not that business's",
+    "assistant_orphan": "Saved receptionists no business uses were found at Vapi",
     "assistant_sync_dead_letter": "A saved receptionist stopped syncing",
     "assistant_sync_refused": "Vapi refused a saved receptionist",
     "audit_write_failed": "An admin action was not recorded in the audit log",
