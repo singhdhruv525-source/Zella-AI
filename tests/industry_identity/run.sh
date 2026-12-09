@@ -5,9 +5,22 @@
 set -uo pipefail
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}
-DB=zt_industry_identity
+ZSFX="$$_$RANDOM"; DB=${DB:-zt_industry_identity_$ZSFX}
+# the names, the isolation check, the claim held for the whole run, the OIDs and the cleanup are tests/lib/name_claim.sh's
+# (#740; reviewer P3 on #750, as tests/checkout_never_sent/run.sh): run-unique by default, a database that already exists
+# is refused, a name another run holds is refused, and only what this run made is dropped at the end. The template is
+# run-unique too; one given in ZPG_TEMPLATE that already existed is used, never dropped
+export ZPG_TEMPLATE=${ZPG_TEMPLATE:-zt_industry_identity_tpl_$ZSFX}
+. "$REPO/tests/lib/name_claim.sh"
+zclaim_init "$DB" "$ZPG_TEMPLATE"
 # the state just before sql/zella_industry_identity.sql (applied 9 Dec 2026, sql/MANIFEST), which this suite applies itself
-"$REPO/tests/lib/build_live.sh" $DB --until zella_industry_identity || exit 1
+zclaim_build --until zella_industry_identity || { echo "FAIL build"; ZCLAIM_STATUS=1; exit 1; }
+[ -n "$ZCLAIM_DB_OID" ] || { echo "FAIL the database's OID was not recorded"; ZCLAIM_STATUS=1; exit 1; }
+# --until of a file sql/MANIFEST lists builds the past state fresh and makes no template (tests/lib/build_live.sh)
+if [ "$ZCLAIM_TPL_NEW" = 1 ] && [ -z "$ZCLAIM_TPL_OID" ]; then
+  o=$(zclaim_oid "$ZPG_TEMPLATE") || { echo "FAIL could not check whether the template $ZPG_TEMPLATE exists"; ZCLAIM_STATUS=1; exit 1; }
+  [ -z "$o" ] || { echo "FAIL the template's OID was not recorded; $ZPG_TEMPLATE is kept (drop it by hand)"; ZCLAIM_STATUS=1; exit 1; }
+fi
 P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1 -d $DB)
 q() { "${P[@]}" -c "$1"; }
 fails=0; ok() { echo "PASS $*"; }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }
@@ -61,9 +74,9 @@ as 1 "select public.zella_admin_industry_identity_save('$DENT', '$NEUTRAL'::json
 q "delete from public.industries where slug='new-one'" > /dev/null
 q "update public.industries set identity = public.zella_industry_identity_seed(slug) where id='$DENT'" > /dev/null
 # an owner's save that commits while the rollback runs is never dropped: the rollback waits for it, then refuses
-( "${P[@]}" -c "begin; update public.industries set identity = '$GOOD'::jsonb where id = '$DENT'; select pg_sleep(2); commit;" > /dev/null 2>&1 ) &
+( "${P[@]}" -c "begin; update public.industries set identity = '$GOOD'::jsonb where id = '$DENT'; select pg_sleep(2); commit;" > /dev/null 2>&1 ) & HOLDP=$!
 q "select pg_sleep(0.5)" > /dev/null
-RACE=$("${P[@]}" -f "$RB" 2>&1); wait
+RACE=$("${P[@]}" -f "$RB" 2>&1); wait $HOLDP   # its own job only: a bare wait would also wait for the claim session
 [ "$(echo "$RACE" | grep -c ROLLBACK_WOULD_LOSE_EDITS)" -ge 1 ] && [ "$(has_col)" = 1 ] && ok "rollback waits for a save in progress and then refuses (no edit lost)" || bad "rollback raced a save: column $(has_col), $(echo "$RACE" | grep -m1 ERROR)"
 if [ "$(has_col)" = 0 ]; then "${P[@]}" -f "$F" > /dev/null; fi
 q "update public.industries set identity = public.zella_industry_identity_seed(slug) where id='$DENT'" > /dev/null
@@ -75,4 +88,4 @@ q "create or replace function public.zella_admin_industry_identity_save(p_indust
 [ "$("${P[@]}" -f "$F" 2>&1 | grep -c VERSION_MISMATCH)" -ge 1 ] && ok "apply refuses a changed save function (VERSION_MISMATCH)" || bad "apply drift"
 [ "$("${P[@]}" -f "$RB" 2>&1 | grep -c ROLLBACK_DRIFT)" -ge 1 ] && [ "$(has_col)" = 1 ] && ok "rollback refuses a changed save function (ROLLBACK_DRIFT)" || bad "rollback drift"
 [ "$(q "select has_function_privilege('anon','public.zella_contrast_ratio(text,text)','execute') or has_function_privilege('anon','public.zella_industry_identity_valid(jsonb)','execute')")" = f ] && ok "signed out callers can't run the helpers (SEC-6)" || bad "helpers open to anon"
-echo "$fails failed"; [ $fails -eq 0 ]
+echo "$fails failed"; [ $fails -eq 0 ]; ZCLAIM_STATUS=$?; exit "$ZCLAIM_STATUS"   # the library drops what this run made
