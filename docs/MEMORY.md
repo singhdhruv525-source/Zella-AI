@@ -607,7 +607,7 @@ most often needed:
 - **D-264, export links and erased customers (owner, 8 Dec 2026):** an export that includes an erased customer is
   ended and its files are deleted first, on the purge worker's next timed run (#700, behind `export_file_purge_live`,
   off; turning it on needs the owner's approval; nothing in the repository sets how often that job runs, every 5 minutes
-  is recommended); a business export download link works for 24 hours after it is made, while the export itself is kept
+  is recommended); a business export download link works for at most 24 hours, never past the end of the export's
   7 days (#692). The owner asked for "at once"; waking the worker from the database is an owner decision. Second review
   (8 Dec 2026): an export already expired by time, or failed, that held the customer is recorded and put first too; a
   failed item waiting for its retry is moved to the front; the rollback refuses (`ROLLBACK_BLOCKED`) while the switch is
