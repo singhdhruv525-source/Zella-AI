@@ -63,7 +63,7 @@ export function useRoster(workspace) {
 export function Assignee({ id, nameOf }) {
   if (!id) return <span className="ba-muted">Unassigned</span>;
   const name = nameOf[id] ?? "Team member";
-  return <span className="ba-assignee"><span className="ba-avatar xs">{initials(name)}</span>{name}</span>;
+  return <span className="ba-assignee"><span className="ba-avatar xs" aria-hidden="true">{initials(name)}</span>{name}</span>;
 }
 
 /* ------------------------------------------------------------------ */

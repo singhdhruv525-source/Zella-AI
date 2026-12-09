@@ -117,3 +117,13 @@ test('batch1 reports applies twice only when both migration runs succeed', () =>
     if (failedRun) assert.match(result.stdout, new RegExp(`FAIL batch1 migration run ${failedRun}`));
   }
 });
+
+test('record-assign refuses a backend or app that is not on this machine before it loads a browser (QA-1)', () => {
+  const { spawnSync } = require('node:child_process');
+  const script = path.join(__dirname, 'record-assign.cjs');
+  for (const env of [{ BACKEND: 'https://example.supabase.co' }, { BACKEND: 'http://localhost.example.com:54321' }, { APP: 'https://app.example.com' }]) {
+    const result = spawnSync(process.execPath, [script], { encoding: 'utf8', env: { PATH: process.env.PATH, NODE_PATH: '/nonexistent', ...env } });
+    assert.equal(result.status, 2, JSON.stringify(env) + ': ' + result.stderr);
+    assert.match(result.stderr, /Refusing to run/);
+  }
+});
