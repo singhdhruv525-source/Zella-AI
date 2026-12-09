@@ -1,4 +1,5 @@
 import { SidebarBrand } from "./navigation/SidebarBrand";
+import { previewFor } from "./preview/previewIndustries";
 import { applyProfileZone, formatInstant, setScreenZone, setViewerZone, viewerRevision } from "./lib/time";
 import { useZones } from "./lib/useZones";
 import { pageFor } from "../supabase/functions/_shared/pageKeys.js";
@@ -905,46 +906,21 @@ function forgetLinkBusiness() {
   try { localStorage.removeItem(LINK_BUSINESS); } catch { /* nothing to clear */ }
 }
 
-const PREVIEW_WORKSPACE = {
-  // A real-shaped UUID that matches no business. Queries return nothing instead
-  // of failing with: invalid input syntax for type uuid: "preview".
-  id: "00000000-0000-0000-0000-000000000000",
-  name: "Bright Smile Dental",
-  timezone: "America/New_York",
-  industry: "Dental clinic",
-  role: "owner",
-  is_active: true,
-  onboarding_status: "active",
-  suspended_at: null,
-  cancel_at: null,
-  cancelled_at: null,
-  terminology: {
-    customer: "Patient", customers: "Patients", appointment: "Appointment",
-    appointments: "Appointments", staff: "Dentist", staff_plural: "Dentists",
-  },
-  modules: ["ai-receptionist", "automations", "calendar", "calls", "sms", "email"],
-  receptionist: { name: "Ava", status: "active" },
-  phone_connected: true,
-  voice_connected: true,
-};
-
-// Development preview only (never in a production build): the menu comes from this sample instead of the database.
-const PREVIEW_NAV = {
-  role: "owner", configured: true, industry: { slug: "dental", name: "Dental clinic" }, operations_label: "Clinic operations",
-  modules: PREVIEW_WORKSPACE.modules.map((slug) => ({ slug, enabled: true, available: true })), location: "New York, US", logo_url: null, phone: null,
-};
-
+// Development preview only (never in a production build): /app/preview?industry=<slug> shows a sample workspace for
+// dental (the default), hvac, restaurant or beauty-salon (web/src/preview/previewIndustries.js). The menu comes from
+// the sample instead of the database.
 function Preview() {
+  const { workspace, nav } = previewFor(new URLSearchParams(window.location.search).get("industry"));
   return (
     <Workspace
-      workspace={PREVIEW_WORKSPACE}
-      workspaces={[PREVIEW_WORKSPACE]}
+      workspace={workspace}
+      workspaces={[workspace]}
       onSwitch={() => {}}
       email="preview@zellavoice.com"
       base="/app/preview"
       onSignOut={() => { window.location.href = "/app"; }}
       onReload={() => {}}
-      navPreview={PREVIEW_NAV}
+      navPreview={nav}
     />
   );
 }
