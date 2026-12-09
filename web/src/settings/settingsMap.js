@@ -57,7 +57,7 @@ const RAW = [
     pg("settings", "Calendar settings"), pg("rules", "Scheduling rules"),
     pg("notifications", "Appointment notifications", undefined, { term: (t) => `${t("appointment")} notifications` }),
   ] },
-  { key: "crm", label: "Customers and records", icon: "group", blurb: "Records, fields, leads and forms", pages: [
+  { key: "crm", label: "Customers and records", term: (t) => `${t("customers")} and records`, icon: "group", blurb: "Records, fields, leads and forms", pages: [
     tabbed("fields", "Record types and fields", [
       tab("records", "Customer records", ["crm/records"]), tab("fields", "Custom fields", ["crm/fields", "industry/fields"]),
     ]),
@@ -115,6 +115,9 @@ const MOVED_SECTIONS = { automations: "automations", integrations: "integrations
 
 // Not built yet, so not shown; an old address opens the settings home.
 export const HIDDEN = ["reports/dashboard", "help/center"];
+
+// A section's title in the industry's words where it has them ("Patients and records" for a dental clinic).
+export const sectionLabel = (s, term = (k) => k) => (s.term ? s.term(term) : s.label);
 
 export const settingsPath = (section, page, tabKey) => ["settings", section, page, tabKey].filter(Boolean).join("/");
 
@@ -177,9 +180,10 @@ export function searchSettings(query, sections, keywordsOf, term = (k) => k) {
   const out = [];
   for (const s of sections) for (const p of s.pages) {
     const title = p.term ? p.term(term) : p.label;
+    const where = sectionLabel(s, term);
     const items = p.tabs
-      ? p.tabs.map((t) => ({ path: settingsPath(s.key, p.key, t.key), title: t.term ? t.term(term) : t.label, where: `${s.label}, ${title}`, text: `${s.label} ${title} ${t.label} ${t.from.map(keywordsOf).join(" ")}` }))
-      : [{ path: settingsPath(s.key, p.key), title, where: s.label, text: `${s.label} ${title} ${[...p.from, p.own].filter(Boolean).map(keywordsOf).join(" ")}` }];
+      ? p.tabs.map((t) => ({ path: settingsPath(s.key, p.key, t.key), title: t.term ? t.term(term) : t.label, where: `${where}, ${title}`, text: `${s.label} ${where} ${title} ${t.label} ${t.from.map(keywordsOf).join(" ")}` }))
+      : [{ path: settingsPath(s.key, p.key), title, where, text: `${s.label} ${where} ${title} ${[...p.from, p.own].filter(Boolean).map(keywordsOf).join(" ")}` }];
     for (const i of items) if (hit(i.text)) out.push({ path: i.path, title: i.title, where: i.where });
   }
   return out;

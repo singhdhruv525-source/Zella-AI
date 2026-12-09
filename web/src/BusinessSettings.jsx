@@ -28,7 +28,7 @@ import { LanguagePanel } from "./settings/LanguagePanel";
 import { VoicePanel } from "./settings/VoicePanel";
 import { CrossSellPanel } from "./settings/CrossSellPanel";
 import { InboxPage } from "./BusinessInbox";
-import SettingsWorkspace from "./settings/SettingsWorkspace";
+import SettingsHome from "./settings/SettingsHome";
 import { AccountSecurityPanel, MyProfilePanel, SignOutPanel, uploadImage } from "./settings/PersonalPanels";
 import { AppearancePanel } from "./settings/AppearancePanel";
 import { Banner, Card, Confirm, Empty, Facts, Field, LinkRows, LoadState, Needs, Pill, SaveBar, Table, useAsync, useForm, when, words } from "./settings/SettingsKit";
@@ -42,8 +42,8 @@ import { AutoReloadPanel, BillingBalancesPanel, BillingPlanPanel, PaymentsSettin
 import { AssignmentSettings, BusinessOffersSettings, LeadQuestions, LeadRules, WebsiteForms, WebsiteSources } from "./settings/BusinessLeadPanels";
 import { formatTimeZone } from "./lib/format";
 
-// Business Settings: one Settings item in the CRM sidebar opens this workspace,
-// with 16 categories at /app/settings/<category>/<page>. Everything saves
+// Business Settings: one Settings item in the CRM sidebar opens the settings home (settings/SettingsHome.jsx), with
+// twelve sections and My profile at /app/settings/<section>/<page>/<tab> (settings/settingsMap.js). Everything saves
 // through database functions or row-level-secured tables that check this
 // person's membership and role; nothing here reaches another business.
 
@@ -75,7 +75,7 @@ const noRole = (who = "an owner or admin") => <Banner tone="warn">Only {who} can
 const HOURS_OF_DAY = Array.from({ length: 24 }, (_, h) => [h, `${h % 12 || 12} ${h < 12 ? "AM" : "PM"}`]);
 const REPORT_STATUS = { sent: "Sent", nothing_to_report: "Nothing to report", failed: "Failed", missed: "Missed (Zella Voice was not running at that time)" };
 
-function ReportSchedule({ w }) {
+export function ReportSchedule({ w }) {
   // the server shows the schedule to owners, admins and managers (only owners and admins change it); staff and
   // viewers get the explanation, not a failed load
   const canSee = roleIn(w, LEAD);
@@ -626,7 +626,7 @@ function startCalendarFinish() {
   })();
 }
 
-function CalendarConnections({ w }) {
+export function CalendarConnections({ w }) {
   const [version, setVersion] = useState(0);
   const [busy, setBusy] = useState("");
   const [problem, setProblem] = useState("");
@@ -952,6 +952,11 @@ function LegalDocs({ w }) {
   );
 }
 
+// What starts an automation: shown under the Automations page (it was Settings, Automations, Event based automations).
+export function AutomationEvents() {
+  return <Card title="What starts an automation"><Facts rows={[["New lead", "Fast callback, follow ups"], ["Missed call", "Callback and text when allowed"], ["Appointment booked or moved", "Confirmation and reminders"], ["Appointment canceled", "Waitlist offer"], ["Follow up due", "Quote and lead follow ups"], ["Status changes", "Industry rules"]]} /></Card>;
+}
+
 /* ---------- Registry ---------- */
 
 const page = (key, label, render, keywords = "") => ({ key, label, render, keywords });
@@ -1040,7 +1045,7 @@ function registry(w) {
     ] },
     { key: "automations", label: "Automations", icon: "bolt", items: [
       page("library", "Automation library", (c) => <AutomationsPage workspace={w} refreshKey={0} onNotice={c.onNotice} />, "templates active disabled"),
-      page("events", "Event based automations", () => <Card title="What starts an automation"><Facts rows={[["New lead", "Fast callback, follow ups"], ["Missed call", "Callback and text when allowed"], ["Appointment booked or moved", "Confirmation and reminders"], ["Appointment canceled", "Waitlist offer"], ["Follow up due", "Quote and lead follow ups"], ["Status changes", "Industry rules"]]} /></Card>, "trigger event"),
+      page("events", "Event based automations", () => <AutomationEvents />, "trigger event"),
       page("history", "Automation history", (c) => <AutomationsPage workspace={w} refreshKey={0} onNotice={c.onNotice} />, "runs executions"),
       page("suggestions", "You might also need", () => <CrossSellPanel w={w} />, "cross sell upsell suggest offer after service follow up"),
       page("recovery", "Failure recovery", (c) => only(lead, <FailedWorkPage workspace={w} refreshKey={0} onNotice={c.onNotice} />), "failed retry"),
@@ -1067,6 +1072,7 @@ function registry(w) {
       page("account", "Account security", (c) => <AccountSecurityPanel email={c.email} />, "password mfa sessions"),
       page("team", "Team access", (c) => only(manage, <AccessPage workspace={w} userId={c.userId} refreshKey={0} onNotice={c.onNotice} />), "roles revoke"),
       page("privacy", "Privacy", (c) => <Privacy w={w} onOpenPerson={c.onOpenPerson} onNotice={c.onNotice} />, "recordings export delete policy"),
+      page("approvals", "Approvals", (c) => only(manage, <ApprovalsPage workspace={w} refreshKey={0} onNotice={c.onNotice} />), "approve approval requests waiting decide"),
       page("audit", "Audit history", () => only(manage, <SecurityLogPage workspace={w} refreshKey={0} />), "changes log"),
       page("data", "Data management", () => <DataExport w={w} />, "export retention deletion"),
     ] },
@@ -1137,14 +1143,16 @@ function Templates({ w }) {
   );
 }
 
-export function BusinessSettingsPage({ workspace, email, userId, records, onSignOut, signOutError, section, sub, onGo, onReload, onOpenPerson, onNotice }) {
+// The registry above keeps every page component under its old address "<category>/<page>"; the new structure
+// (settings/settingsMap.js) decides where each one sits, and SettingsHome draws it.
+export function BusinessSettingsPage({ workspace, email, userId, records, onSignOut, signOutError, section, sub, tab, tables, onGo, onRedirect, onReload, onOpenPerson, onNotice }) {
   const reg = registry(workspace);
+  const byId = Object.fromEntries(reg.flatMap((c) => c.items.map((i) => [`${c.key}/${i.key}`, i])));
+  const base = window.location.pathname.startsWith("/app/preview") ? "/app/preview" : "/app";
   return (
-    <SettingsWorkspace
+    <SettingsHome w={workspace} byId={byId} section={section} page={sub} tab={tab} tables={tables} term={makeTerm(workspace)} base={base}
       description={`${workspace.name}, signed in as ${words(workspace.role).toLowerCase()}`}
-      registry={reg} category={section} item={sub} base={window.location.pathname.startsWith("/app/preview") ? "/app/preview/settings" : "/app/settings"}
-      go={(path) => onGo(path.replace(/^\/app(\/preview)?\//, ""))}
-      Icon={({ name }) => <Icon name={name} size="sm" />}
+      onGo={onGo} onRedirect={onRedirect}
       context={{ email, userId, records, onSignOut, signOutError, onGo, onReload, onOpenPerson, onNotice }} />
   );
 }

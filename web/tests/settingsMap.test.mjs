@@ -4,7 +4,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { HIDDEN, HOME_GROUPS, MOVED_OUT, PERSONAL, SECTIONS, resolveSettings, searchSettings, sectionsFor, settingsPath } from "../src/settings/settingsMap.js";
+import { HIDDEN, HOME_GROUPS, MOVED_OUT, PERSONAL, SECTIONS, resolveSettings, searchSettings, sectionLabel, sectionsFor, settingsPath } from "../src/settings/settingsMap.js";
 
 const OLD = JSON.parse(readFileSync(new URL("./fixtures/settingsOldPages.json", import.meta.url), "utf8"));
 const ALL = { tables: true };
@@ -139,4 +139,9 @@ test("labels follow the writing guide: sentence case, no dashes, no ampersand", 
   }
   const notes = SECTIONS.find((s) => s.key === "calendar").pages.find((p) => p.key === "notifications");
   assert.equal(notes.term(term), "Reservation notifications");
+  const crm = SECTIONS.find((s) => s.key === "crm");
+  assert.equal(sectionLabel(crm, (k) => ({ customers: "Patients" }[k] ?? k)), "Patients and records");
+  assert.equal(sectionLabel(SECTIONS[0], term), "Business profile");
+  const found = searchSettings("patients", sectionsFor(ALL), () => "", (k) => ({ customers: "Patients" }[k] ?? k));
+  assert.ok(found.some((r) => r.path === "settings/crm/pipeline" && r.where === "Patients and records"));
 });

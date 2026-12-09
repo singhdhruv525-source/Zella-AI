@@ -1,0 +1,89 @@
+/* The business Settings home and sections (CRM redesign, settings batch 1). Tokens only, through the settings
+   workspace's --zs-* colours (so Zella Voice, Classic and Glass all apply) and the shared --zella-* scale. The selected
+   page and tab carry the live mark (--zella-live: coral in Zella Voice, the theme's own mark elsewhere). */
+
+.zh { max-width: 1120px; }
+.zh-head { display: flex; align-items: flex-end; justify-content: space-between; gap: var(--zella-space-4); flex-wrap: wrap; margin-bottom: var(--zella-space-5); }
+.zh-head h1 { margin: 0; font-size: var(--zella-text-page); line-height: var(--zella-leading-tight); letter-spacing: -0.01em; }
+.zh-head p { margin: var(--zella-space-1) 0 0; color: var(--zs-text-2); font-size: var(--zella-text-sm); }
+.zh-search { flex: 0 1 360px; min-height: var(--zella-tap-min); background: var(--zs-surface); border-radius: var(--zella-radius-full); padding: 0 var(--zella-space-3); }
+.zh-search input { height: var(--zella-tap-min); font-size: var(--zella-text-base); }
+
+.zh-group { margin-top: var(--zella-space-6); }
+.zh-group > h2, .zh-attention > h2 { margin: 0 0 var(--zella-space-2); font-size: var(--zella-text-sm); font-weight: 600; color: var(--zs-text-2); }
+.zh-cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--zella-space-3); margin: 0; padding: 0; list-style: none; }
+.zh-cards-one { grid-template-columns: minmax(0, 1fr); max-width: calc((100% - 2 * var(--zella-space-3)) / 3); }
+.zh-card { display: flex; align-items: flex-start; gap: var(--zella-space-3); height: 100%; box-sizing: border-box; padding: var(--zella-space-4); border: 1px solid var(--zs-border); border-radius: var(--zs-radius); background: var(--zs-surface); color: var(--zs-text); text-decoration: none; transition: border-color .15s ease, box-shadow .15s ease; }
+.zh-card:hover { border-color: var(--zs-border-strong); box-shadow: var(--zella-shadow-sm); }
+.zh-card-top { display: flex; align-items: center; justify-content: space-between; gap: var(--zella-space-2); flex-wrap: wrap; }
+.zh-icon { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 36px; height: 36px; border-radius: var(--zella-radius-md); background: var(--zs-subtle); color: var(--zs-text); }
+.zh-card-text { display: flex; flex: 1; flex-direction: column; gap: 2px; min-width: 0; }
+.zh-card-text strong { font-size: var(--zella-text-md); font-weight: 600; }
+.zh-card-text small { color: var(--zs-text-2); font-size: var(--zella-text-sm); line-height: var(--zella-leading); }
+.zh-apart { margin-top: var(--zella-space-8); padding-top: var(--zella-space-5); border-top: 1px solid var(--zs-border); }
+
+/* Needs your attention: the one place on the home that asks for something, so it carries the warning edge */
+.zh-attention { padding: var(--zella-space-4); border: 1px solid var(--zs-border); border-left: 3px solid var(--zs-warning); border-radius: var(--zs-radius); background: var(--zs-surface); }
+.zh-list { margin: 0; padding: 0; list-style: none; }
+.zh-list > li + li { border-top: 1px solid var(--zs-border); }
+.zh-row { display: flex; align-items: center; gap: var(--zella-space-3); min-height: var(--zella-tap-min); padding: var(--zella-space-2) var(--zella-space-1); color: var(--zs-text); text-decoration: none; border-radius: var(--zs-radius-sm); }
+.zh-row:hover { background: var(--zs-subtle); }
+.zh-row > :last-child { margin-left: auto; color: var(--zs-muted); }
+.zh-row-text { display: flex; flex-direction: column; min-width: 0; }
+.zh-row-text strong { font-size: var(--zella-text-base); font-weight: 600; }
+.zh-row-text small { color: var(--zs-text-2); font-size: var(--zella-text-sm); }
+.zh-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--zs-warning); }
+.zh-note { margin: var(--zella-space-2) 0 0; color: var(--zs-muted); font-size: var(--zella-text-xs); }
+.zh-link { min-height: var(--zella-tap-min); padding: 0 var(--zella-space-1); border: 0; background: none; color: var(--zs-text); font: inherit; font-weight: 600; text-decoration: underline; cursor: pointer; }
+.zh-results { padding: var(--zella-space-2) var(--zella-space-3); border: 1px solid var(--zs-border); border-radius: var(--zs-radius); background: var(--zs-surface); }
+.zh-none { padding: var(--zella-space-3) var(--zella-space-1); color: var(--zs-muted); font-size: var(--zella-text-sm); }
+
+/* A section: its pages on the left, the open page on the right */
+.zh-section { display: grid; grid-template-columns: 248px minmax(0, 1fr); gap: var(--zella-space-6); align-items: start; }
+.zh-rail { position: sticky; top: var(--zella-space-4); }
+.zh-back { display: inline-flex; align-items: center; gap: var(--zella-space-1); min-height: var(--zella-tap-min); color: var(--zs-text-2); font-size: var(--zella-text-sm); font-weight: 500; text-decoration: none; }
+.zh-back:hover { color: var(--zs-text); }
+.zh-rail-title { display: flex; align-items: center; gap: var(--zella-space-2); margin: var(--zella-space-1) 0 var(--zella-space-3); font-size: var(--zella-text-lg); line-height: var(--zella-leading-tight); }
+.zh-pages { margin: 0; padding: 0; list-style: none; }
+.zh-pages a { display: flex; align-items: center; justify-content: space-between; gap: var(--zella-space-2); min-height: 40px; padding: 0 var(--zella-space-3); border-radius: var(--zs-radius-sm); color: var(--zs-text-2); font-size: var(--zella-text-base); text-decoration: none; }
+.zh-pages a:hover { background: var(--zs-subtle); color: var(--zs-text); }
+.zh-pages a.here { background: var(--zs-surface); color: var(--zs-text); font-weight: 600; box-shadow: inset 3px 0 0 var(--zella-live); }
+.zh-pages a > :last-child { display: none; }
+.zh-pages li.apart { margin-top: var(--zella-space-3); padding-top: var(--zella-space-3); border-top: 1px solid var(--zs-border); }
+.zh-back-phone { display: none; }
+.zh-title { margin-top: 0; font-size: var(--zella-text-xl); }
+
+.zh-tabs { display: flex; gap: var(--zella-space-1); margin: var(--zella-space-3) 0 var(--zella-space-4); border-bottom: 1px solid var(--zs-border); overflow-x: auto; scrollbar-width: none; }
+.zh-tabs button { flex: none; min-height: var(--zella-tap-min); padding: 0 var(--zella-space-3); border: 0; border-bottom: 2px solid transparent; margin-bottom: -1px; background: none; color: var(--zs-text-2); font: inherit; font-size: var(--zella-text-base); cursor: pointer; }
+.zh-tabs button:hover { color: var(--zs-text); }
+.zh-tabs button[aria-selected="true"] { border-bottom-color: var(--zella-live); color: var(--zs-text); font-weight: 600; }
+.zh-tabs button:focus-visible { outline-offset: -2px; }
+
+@media (max-width: 1000px) {
+  .zh-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .zh-cards-one { max-width: calc((100% - var(--zella-space-3)) / 2); }
+}
+
+/* Phone: one column of cards; a section shows its page list, then the page on its own screen with a back button */
+@media (max-width: 760px) {
+  .zh-head { margin-bottom: var(--zella-space-4); }
+  .zh-search { flex-basis: 100%; }
+  .zh-cards, .zh-cards-one { grid-template-columns: minmax(0, 1fr); max-width: none; gap: var(--zella-space-2); }
+  .zh-card { align-items: center; padding: var(--zella-space-3); }
+  .zh-section { display: block; }
+  .zh-section.at-page .zh-rail, .zh-section.at-list .zh-main { display: none; }
+  .zh-rail { position: static; }
+  .zh-pages { border: 1px solid var(--zs-border); border-radius: var(--zs-radius); background: var(--zs-surface); overflow: hidden; }
+  .zh-pages li + li { border-top: 1px solid var(--zs-border); }
+  .zh-pages li.apart { margin-top: 0; padding-top: 0; border-top-width: 6px; border-top-color: var(--zs-subtle); }
+  .zh-pages a { min-height: 52px; border-radius: 0; color: var(--zs-text); }
+  .zh-pages a.here { background: none; font-weight: 400; box-shadow: none; }
+  .zh-pages a > :last-child { display: inline-flex; color: var(--zs-muted); }
+  .zh-back-phone { display: inline-flex; }
+}
+
+@media (prefers-reduced-motion: reduce) { .zh-card { transition: none; } }
+
+/* Settings pages drawn under the menu page they moved to (Reports, Reviews, Integrations, Automations) */
+.zh-moved { margin-top: var(--zella-space-6); }
+.zh-moved > * + * { margin-top: var(--zella-space-4); }
