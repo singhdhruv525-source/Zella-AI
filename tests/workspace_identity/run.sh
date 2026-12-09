@@ -31,7 +31,12 @@ STEP1="$REPO/sql/zella_industry_identity.sql"
 # not list step 1 yet, and the state before it once it does; this suite applies step 1 itself
 zclaim_build --until zella_industry_identity || { echo "FAIL build"; exit 1; }
 [ -n "$ZCLAIM_DB_OID" ] || { echo "FAIL the database's OID was not recorded"; exit 1; }
-[ "$ZCLAIM_TPL_NEW" = 0 ] || [ -n "$ZCLAIM_TPL_OID" ] || { echo "FAIL the template's OID was not recorded"; exit 1; }
+# a template this run made must have its OID recorded; once sql/MANIFEST lists step 1, --until builds the past state
+# fresh and makes no template at all (tests/lib/build_live.sh), which is checked by a lookup that itself must succeed
+if [ "$ZCLAIM_TPL_NEW" = 1 ] && [ -z "$ZCLAIM_TPL_OID" ]; then
+  o=$(zclaim_oid "$ZPG_TEMPLATE") || { echo "FAIL could not check whether the template $ZPG_TEMPLATE exists"; exit 1; }
+  [ -z "$o" ] || { echo "FAIL the template's OID was not recorded; $ZPG_TEMPLATE is kept (drop it by hand)"; exit 1; }
+fi
 passes=0; fails=0; ok() { echo "PASS $*"; passes=$((passes + 1)); }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }
 q() { "${P[@]}" -d "$DB" -c "$1"; }
 OLD=9e59bccd03d0b2fb2898022dff298152; NEW=2b914dcbd1d2380e396c09d68cf771dd
