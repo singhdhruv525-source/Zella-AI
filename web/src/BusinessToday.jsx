@@ -18,6 +18,9 @@ import { capabilityOn } from "./navigation/navConfig";
 import { FloorPlan } from "./FloorPlan";
 import IndustryArt from "./admin/spaces/IndustryArt";
 import { industryTheme } from "./industryTheme";
+import { BottomSheet } from "./navigation/BottomSheet";
+import { StatusBadge } from "./ui/StatusBadge";
+import { kpiRow, weekStrip } from "./crm/phonePages";
 
 // Today dashboard, built only from this business's real records, read with the member's own session so row level
 // security returns this business's data only. Words follow the industry (Reservations, Patients, Technicians ...)
@@ -59,14 +62,18 @@ function trend(cur, prev, upIsGood = true) {
   return { text: `${up ? "Up" : "Down"} ${Math.abs(pct)}% vs last week`, label: `${up ? "Up" : "Down"} ${Math.abs(pct)}% vs last week`, tone: up === upIsGood ? "up" : "down", arrow: up ? "arrow_upward" : "arrow_downward" };
 }
 
-function Kpi({ icon, label, value, change, loading, unavailable }) {
+// On a phone (Apple Stocks, the compact row): no icon, and a figure that didn't load is the small "Didn't load"
+// note with Try again (onRetry), never a big "Not available".
+function Kpi({ icon, label, value, change, loading, unavailable, phone = false, onRetry }) {
   return (
     <div className="ba-kpi td-kpi">
-      <span className="td-kpi-icon"><Icon name={icon} /></span>
+      {!phone && <span className="td-kpi-icon"><Icon name={icon} /></span>}
       <div className="td-kpi-body">
         <span className="td-kpi-label">{label}</span>
         <div className="td-kpi-row">
-          <span className="ba-kpi-value">{loading ? "…" : unavailable ? "Not available" : <CountUp value={value} />}</span>
+          {phone && unavailable
+            ? <span className="ba-kpi-missing">{unavailable}{onRetry && <>{" "}<button type="button" className="ba-link" onClick={onRetry}>Try again</button></>}</span>
+            : <span className="ba-kpi-value">{loading ? "…" : unavailable ? "Not available" : <CountUp value={value} />}</span>}
           {change && (
             <span className={`td-trend ${change.tone}`} aria-label={change.label ?? change.text}>
               {change.arrow && <Icon name={change.arrow} size="sm" />}{change.text}
@@ -81,7 +88,7 @@ function Kpi({ icon, label, value, change, loading, unavailable }) {
 // Spam: suspected spam incidents for the selected day, how many still need a look, and the same day last week.
 // Real counts from zella_spam_overview (owners, admins and managers only); the whole card opens Spam protection.
 const SPAM_ROLES = ["owner", "admin", "manager"];
-function SpamKpi({ workspace, day, tz, refresh, onOpen }) {
+function SpamKpi({ workspace, day, tz, refresh, onOpen, phone = false }) {
   const [state, setState] = useState({ loading: true });
   const allowed = SPAM_ROLES.includes(workspace.role);
   useEffect(() => {
@@ -107,18 +114,19 @@ function SpamKpi({ workspace, day, tz, refresh, onOpen }) {
   return (
     <button type="button" className="ba-kpi td-kpi td-kpi-link td-kpi-spam" onClick={onOpen}
       aria-label={d ? `Spam: ${d.total} suspected, ${d.unreviewed} to review. Open Spam protection` : "Open Spam protection"}>
-      <span className="td-kpi-icon"><Icon name="gpp_maybe" /></span>
+      {!phone && <span className="td-kpi-icon"><Icon name="gpp_maybe" /></span>}
       <div className="td-kpi-body">
         <span className="td-kpi-label">Spam</span>
         <div className="td-kpi-row">
-          <span className="ba-kpi-value">{state.loading ? "…" : d ? <CountUp value={d.total} /> : "Not available"}</span>
+          {/* on a phone a figure that didn't load is the small note below, never a big "Not available" */}
+          {!(phone && !state.loading && !d) && <span className="ba-kpi-value">{state.loading ? "…" : d ? <CountUp value={d.total} /> : "Not available"}</span>}
           {d && d.unreviewed > 0 && <span className="td-spam-new">{d.unreviewed} to review</span>}
           {d && !d.unreviewed && change && (
             <span className={`td-trend ${change.tone}`} aria-label={change.label ?? change.text}>
               {change.arrow && <Icon name={change.arrow} size="sm" />}{change.text}
             </span>
           )}
-          {!state.loading && !d && <span className="td-trend">{state.missing ? "Not set up yet" : "Didn't load"}</span>}
+          {!state.loading && !d && <span className={phone ? "ba-kpi-missing" : "td-trend"}>{state.missing ? "Not set up yet" : "Didn't load"}</span>}
         </div>
       </div>
     </button>
