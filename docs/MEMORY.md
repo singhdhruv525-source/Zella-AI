@@ -602,8 +602,8 @@ The owner's decisions of 9 Nov 2026 are in `docs/ARCHITECTURE.md` §23.1, and th
 most often needed:
 
 - **D-264, export links and erased customers (owner, 8 Dec 2026):** an export that includes an erased customer is
-  ended and its files are deleted at once (#700, behind `export_file_purge_live`, off; turning it on needs the owner's
-  approval); a business export download link works for 24 hours after it is made, while the export itself is kept 7
+  ended at once, and its files are deleted on the export worker's next run (#700, behind `export_file_purge_live`, off; turning it on needs the owner's
+  approval); a business export download link works for at most 24 hours, never past the end of the export's 7
   days (#692). D-92's emailed link (not built) still says 7 days: the owner to confirm.
 - **D-139, erasing a customer erases everything about them (owner, 5 Dec 2026):** when a customer asks to be deleted,
   everything about them is erased within 30 days (`PRV-5`), including what staff, callers, the AI and the system wrote.
