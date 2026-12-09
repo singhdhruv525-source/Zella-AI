@@ -930,15 +930,18 @@ can't be parsed reliably; the text file is the one the rehearsal reads.
   and memberships; internal (foreign key) triggers and their enabled state; aggregates; grants on built-in objects
   that differ from pg_init_privs; large objects; foreign table, server and wrapper options; the full list is in
   `tests/release_rehearsal/schema.sql`'s header; sequence values are compared by `run.sh`'s `rows()`, so a rollback that leaves a sequence's last value or is_called changed is reported at the second apply) and, for each file's second run and each rollback's second
-  run, every table's number of rows (DB-2: a second run adds or removes no row). The copy holds
-  no customer rows of its own, so whether a rollback keeps customer data (DB-4) is also tested by each file's own suite. A
+  run, every table's number of rows (DB-2: a second run adds or removes no row). Apart from the sample data below (two
+  fake businesses, D-134) the copy holds no customer rows, so whether a rollback keeps other customer data (DB-4) is
+  also tested by each file's own suite. A
   security suite that exits without running any test (with an error, or with exit 0 and no PASS line) is a failure of its own, and so is a test whose database copy
   failed (it ran nowhere, so it is never read as failing on production). The suite copies only under the run's own
   prefix (`ZSEC_FROM` without `ZSEC_PREFIX` is refused).
 - Sample data (owner decision D-134): two fake businesses with customers, bookings, text messages, consent and an
   opt-out (`tests/release_rehearsal/sample_data.sql`, `SEC-4` values) are loaded into the run's own copy only, and the
-  run stops unless both businesses and at least the rows its `-- sample rows:` line names are there (CodeAnt on #695).
-  After every successful apply, second run, rollback, second rollback run and re-apply after the rollback, every row of
+  run stops unless both businesses, at least the rows its `-- sample rows:` line counts and every row its
+  `-- sample row ids:` line names (table and id) are there (CodeAnt on #695). Values are compared as read in one fixed
+  form (UTC, fixed date, interval and number styles), so a setting that only changes how a value is shown is not a
+  change. After every successful apply, second run, rollback, second rollback run and re-apply after the rollback, every row of
   those businesses must still exist with every value it had; a lost row, a lost column or a changed value fails the
   run. The copy and its sample data are removed at the end of every run, and on every exit (early ones too) the run
   fails if anything of it is left. On main 9156f3f7 (5 Dec 2026): 22 sample rows in 8 tables; 210 data checks passed

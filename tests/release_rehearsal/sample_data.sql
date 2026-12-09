@@ -5,6 +5,7 @@
 -- After each apply and each rollback every row of these two businesses must still exist with every value it had.
 -- sample businesses: 5a5a0000-0000-4000-8000-00000000000a 5a5a0000-0000-4000-8000-00000000000b
 -- sample rows: public.businesses=2 public.customers=3 public.appointments=2 public.sms_messages=3 public.contact_consents=3
+-- sample row ids: public.businesses=5a5a0000-0000-4000-8000-00000000000a public.businesses=5a5a0000-0000-4000-8000-00000000000b public.customers=5a5a0000-0000-4000-8000-0000000000a1 public.customers=5a5a0000-0000-4000-8000-0000000000a2 public.customers=5a5a0000-0000-4000-8000-0000000000b1 public.appointments=5a5a0000-0000-4000-8000-0000000000a3 public.appointments=5a5a0000-0000-4000-8000-0000000000b3 public.sms_messages=5a5a0000-0000-4000-8000-0000000000a4 public.sms_messages=5a5a0000-0000-4000-8000-0000000000a5 public.sms_messages=5a5a0000-0000-4000-8000-0000000000b4 public.contact_consents=5a5a0000-0000-4000-8000-0000000000a6 public.contact_consents=5a5a0000-0000-4000-8000-0000000000a7 public.contact_consents=5a5a0000-0000-4000-8000-0000000000b6
 insert into public.businesses (id, name, timezone, onboarding_status) values
   ('5a5a0000-0000-4000-8000-00000000000a', 'Sample Salon A', 'America/New_York', 'active'),
   ('5a5a0000-0000-4000-8000-00000000000b', 'Sample Plumbing B', 'America/Los_Angeles', 'active');

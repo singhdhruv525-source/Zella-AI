@@ -22,7 +22,8 @@
 #             (NOTE); a test fails the rehearsal when it passes on the base and fails after the pending files; a run that
 #             exits without a PASS line ran no test and is no result, a failure of its own
 #   sample data  owner decision D-134: two fake businesses (tests/release_rehearsal/sample_data.sql) in this run's own
-#             copy only; the seed must load every business and row count it names ("-- sample rows:"); after every
+#             copy only; the seed must load every business, row count and row it names ("-- sample rows:", "-- sample
+#             row ids:"); values are read in one fixed form (UTC and fixed styles); after every
 #             successful apply, second run, rollback, second rollback run and re-apply every row of theirs must still
 #             exist with every value it had; removed with the copy at the end, and on every exit, early ones too, the
 #             run fails if anything of it is left
@@ -169,6 +170,10 @@ pass "order: ${#PENDING[@]} pending files, each listed once, ${#SKIP_REASON[@]} 
 
 # ---- databases: this run's own ------------------------------------------------------------------------------------
 P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -X -q -tA -v ON_ERROR_STOP=1)
+# values are read as text in one fixed form (CodeAnt on #695): timestamptz in UTC, intervals, dates and floats in one
+# style, whatever the database's or a migration's settings, so a setting that changes how a value is shown is never
+# reported as a changed value. Only the reads that compare values use it (data_rows, rows); applies run as production does
+READ=(env "PGOPTIONS=-c TimeZone=UTC -c IntervalStyle=postgres -c DateStyle=ISO,MDY -c extra_float_digits=1" "${P[@]}")
 WORK="${RID}_w"
 # the security suite's databases: <prefix><test name>, which the isolation guard allows up to 41 characters (z + 40). The
 # run id (up to 14 characters) plus "_s_" left the longest test name over it (CodeAnt P1 on #284), so the prefix is
@@ -271,7 +276,7 @@ data_rows() { # out: table, id and the row as JSON, for every row of the sample 
       q="${q:+$q union all }select '$t', t.id::text, to_jsonb(t)::text from $t t where $w"
     fi
   done
-  "${P[@]}" -d "$WORK" -F $'\t' -c "${q:-select null limit 0}" > "$1" 2> "$1.err" \
+  "${READ[@]}" -d "$WORK" -F $'\t' -c "${q:-select null limit 0}" > "$1" 2> "$1.err" \
     || { fail "sample data: could not read it back: $(head -1 "$1.err")"; result; exit 1; }
 }
 data_check() { # step label: compares the sample rows with the ones recorded at load; prints problems not seen before
@@ -323,8 +328,14 @@ else
             grep -qP "^public\.businesses\t$b\t" "$TMP/data_ref" || echo "business $b"; done
           for tn in $(sed -n 's/^-- sample rows: //p' "$SAMPLE" | head -1); do
             t=${tn%%=*}; want=${tn#*=}; got=$(cut -f1 "$TMP/data_ref" | grep -cxF "$t")
-            [ "$got" -ge "$want" ] 2> /dev/null || echo "$t: $got of $want rows"; done)
+            [ "$got" -ge "$want" ] 2> /dev/null || echo "$t: $got of $want rows"; done
+          # and every row its "-- sample row ids:" line names, by table and id (CodeAnt on #695): a count alone passes
+          # when another row takes the place of a missing one
+          for ti in $(sed -n 's/^-- sample row ids: //p' "$SAMPLE" | head -1); do
+            t=${ti%%=*}; i=${ti#*=}; [[ "$t" =~ ^[a-z_]+\.[a-z_]+$ && "$i" =~ ^[0-9a-f-]{36}$ ]] || { echo "bad entry $ti"; continue; }
+            grep -qP "^\Q$t\E\t$i\t" "$TMP/data_ref" || echo "$t row $i"; done)
   grep -q '^-- sample rows: ' "$SAMPLE" || short="$short no \"-- sample rows:\" line"
+  grep -q '^-- sample row ids: ' "$SAMPLE" || short="$short no \"-- sample row ids:\" line"
   [ -z "$short" ] || { fail "sample data: the seed did not load what it names: $(echo $short)"; result; exit 1; }
   echo "SAMPLE loaded: $(echo "$SAMPLE_IDS" | tr ',' '\n' | wc -l) businesses, $(wc -l < "$TMP/data_ref") rows in $(cut -f1 "$TMP/data_ref" | sort -u | wc -l) tables of this run's own copy $WORK (fake values, SEC-4; removed with the copy at the end)"
 fi
@@ -363,7 +374,7 @@ rows() {
                           and (n.nspname, c.relname, a.attname) not in (('vault', 'secrets', 'secret'))
                           and coalesce(pg_get_expr(d.adbin, d.adrelid), '') !~* '(now\(\)|current_timestamp|clock_timestamp|statement_timestamp|transaction_timestamp|localtimestamp|gen_random_uuid|uuid_generate_v[14]|nextval\()'"
   [ "${2:-}" = strict ] && keep=true
-  "${P[@]}" -d "$WORK" -c "with t as (
+  "${READ[@]}" -d "$WORK" -c "with t as (
       select n.nspname, c.relname, c.oid,
              coalesce((select string_agg(quote_ident(a.attname), ', ' order by a.attnum)
                          from pg_attribute a left join pg_attrdef d on d.adrelid = a.attrelid and d.adnum = a.attnum
@@ -793,9 +804,10 @@ else
 fi
 # ---- removal (D-134): the copy and the sample data in it are dropped now, and nothing of this run may be left -------
 if [ -n "${SAMPLE_LOADED:-}" ]; then
-  REMOVAL_CHECKED=1
   for d in "${CREATED[@]}"; do dropdb_ "$d" || CLEANUP_BAD=1; done; CREATED=()
   left=$(sample_left) || left="unknown (the check failed)."
+  # marked done only now (CodeAnt nitpick on #695): an INT or TERM during the drops leaves the check to finish()
+  REMOVAL_CHECKED=1
   [ "$left" = . ] && pass "sample data: removed with this run's databases (none left)" || fail "sample data: databases of this run are left: ${left%.}"
 fi
 result
