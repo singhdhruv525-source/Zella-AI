@@ -49,7 +49,10 @@ q "insert into public.calls (business_id, direction, status, created_at, answere
    ('$B','inbound','completed', now(), now())) v" > /dev/null
 # attention: a document to review on Dent A, a failed text on Salon C, a platform incident (no business), a refund on nobody's industry
 q "insert into public.business_verification_documents (business_id, kind, file_path, file_name, mime_type, size_bytes, status) values ('$A','business_registration','r/1.pdf','1.pdf','application/pdf',1,'pending_review')" > /dev/null
-q "insert into public.sms_messages (business_id, direction, status, created_at) values ('$C','outbound','failed', now())" > /dev/null
+# the failed text names its customer and goes to the customer's own number: since card 08 (sql/zella_dispatch_destination.sql,
+# applied 8 Dec) an outgoing text with no customer must go to an active member, so a bare row is refused
+q "with c as (insert into public.customers (business_id, first_name, phone) values ('$C', 'Casey', '+15555550188') returning business_id, id, phone)
+   insert into public.sms_messages (business_id, customer_id, to_number, direction, status, created_at) select c.business_id, c.id, c.phone, 'outbound', 'failed', now() from c" > /dev/null
 q "insert into public.platform_incidents (title, status) values ('Platform wide', 'open')" > /dev/null
 q "update public.businesses set onboarding_status = 'failed' where id = '$B'" > /dev/null
 
