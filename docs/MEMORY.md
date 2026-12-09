@@ -324,8 +324,9 @@ inactive, except `zella_usage_thresholds` and `zella_billing_reconcile` (checked
   instead; it needs the owner's approval (`docs/admin/DEPLOY_ORDER.md`). Open for the owner: two read only checks on
   production, waiting for the owner's approval and not done yet: the column's nullability, and erasure requests still
   open (to retry once applied; queries in `docs/admin/DEPLOY_ORDER.md`). `customers.lost_reason` is cleared too from
-  `sql/zella_erase_customer_lost_reason.sql` on (D-135, built, not applied). Also open: the other free text erasure
-  still leaves on customers and their child rows (listed in that file's pull request).
+  `sql/zella_erase_customer_lost_reason.sql` on (D-135, built, not applied). Everything else about the customer is erased
+  from `sql/zella_erase_customer_everything.sql` on (D-139, built, not applied). Also open: the follow-ups it can't
+  erase (provider copies, `calls.metadata`, audit and event payloads, exports; `docs/admin/DEPLOY_ORDER.md`).
 - **Work envelope, reminders (tenant isolation F-06, queue 1 of option B, owner 5 Dec 2026):**
   `sql/zella_envelope_reminders.sql` is built, not applied. It needs the owner's approval together with importing the
   rebuilt SMS Sender and Email Sender (`docs/admin/DEPLOY_ORDER.md`, "Work envelope: reminders"). After it, a reminder
@@ -618,6 +619,42 @@ Recommended fix: a new version-guarded SQL file adding the `businesses.manage` c
 The owner's decisions of 9 Nov 2026 are in `docs/ARCHITECTURE.md` §23.1, and the open ones are in §23.2. The ones
 most often needed:
 
+- **D-139, erasing a customer erases everything about them (owner, 5 Dec 2026):** when a customer asks to be deleted,
+  everything about them is erased within 30 days (`PRV-5`), including what staff, callers, the AI and the system wrote.
+  Kept: the consent and opt-out records (`contact_consents` untouched, opt-ins included with their number, email and
+  evidence, `NN-8`; retention basis for counsel), a minimal "deletion done" record (`data_rights_requests`
+  without the requester's name, contact or note; whether a law needs them is a question for counsel), and money records
+  (amounts kept for taxes, descriptions and names removed). Built in `sql/zella_erase_customer_everything.sql`, stacked
+  on #684, not applied. Review fixes (6 Dec 2026): it also clears call failure reasons, free text callback outcomes and
+  callback attempt errors, locks the customer row (a booking made during the erasure is erased too), and a
+  fulfilled erasure request no longer takes a note. What it can't erase is listed in `docs/admin/DEPLOY_ORDER.md`.
+  Review fixes (8 Dec 2026, D-232): a new message or Meta reply on an erased customer's conversation is refused
+  (`CUSTOMER_ERASED`, trigger `zella_erased_customer_guard`); a Meta reply a worker claimed before the erasure is
+  cancelled, and the Meta Sender now takes its token per reply from `zella_meta_send_token` (none for an erased
+  customer's reply; the workflow change ships with the file); its report (`zella_meta_record_send`) never queues such a
+  reply again. The rollback refuses while any erased customer exists (`ROLLBACK_BLOCKED`). Left open: a token handed
+  out just before an erasure can still be used for that one send.
+  Second review (8 Dec 2026): the mark is now the erasure's own `customer_erased` audit record, server-only (it was
+  `customers.metadata.erased`, which any active non-viewer member can change: a staff member cleared it and a late
+  message and the rollback went through). The customer row is locked before the erasure's first write (it used to be
+  locked only after messages, calls, callbacks, appointments, tasks and requests were cleared, so a booking committed
+  meanwhile kept its description). A new trigger, `zella_erased_customer_link_guard`, on the 22 tables whose
+  `customer_id` links a customer, refuses a row that links an erased customer after waiting for an erasure under way (a
+  booking made during an erasure was kept after it); not on `contact_consents`, `email_unsubscribe_tokens` (`NN-8`) or
+  `data_rights_requests`. An inbound email replying to an erased customer's thread starts a new conversation instead of
+  failing the webhook. Every lock waits at most 2 seconds. #728 (merge keeps opt-out) edits `zella_erase_customer` and
+  `zella_receive_inbound_email` too: the two files' edits commute, the file accepts #728's versions, and the order
+  chosen is #728 first. Lesson: a mark that guards erased data must live where only the server can write it; check the
+  table's grants and policies before trusting a column as a fence.
+  Third review (8 Dec 2026): the link guard now returns at once for another business's customer, so the tenant check
+  answers as for a live customer (it used to say CUSTOMER_ERASED, telling another business that a customer was erased);
+  the voice path's tables get their triggers last (each keeps its lock to the commit); the rollback's count includes
+  customers erased before the file, so DEPLOY_ORDER gives a read-only count to run before deploying. Lock order is the
+  customer, then their rows; a writer that takes them the other way round can deadlock with an erasure (PostgreSQL ends
+  one, nothing half done is kept): #690 moves the voice-path writers to the customer first. The suites use main's
+  `tests/lib/name_claim.sh`.
+  Lesson: under `set -u`, bash unsets a coprocess's `_PID` variable when it ends; keep the process id under a name of
+  your own (the inline name claim in `tests/erase_customer_everything/run.sh`, `claim_test.sh`).
 - **D-135, erasure clears the lost reason (owner, 5 Dec 2026):** erasing a customer (`PRV-5`) also clears
   `customers.lost_reason`, the free text staff write when a lead is marked lost (`zella_set_lead_stage`). Built in
   `sql/zella_erase_customer_lost_reason.sql`, stacked on PR #680, not applied. The same file makes `zella_set_lead_stage`

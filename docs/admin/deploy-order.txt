@@ -215,6 +215,7 @@ zella_released_number_moves  keeps: released_phone_numbers, released_phone_ids; 
 zella_texting_registration_send_again   # D-93 (#276): after zella_texting_registration (its table); its column grant lists every column then present
 zella_one_callback_per_transfer   # D-95 (#278): after zella_tool_policy_shared (and #725 zella_callback_customer, applied 7 Dec), whose zella_create_callback it accepts (9285ad0b, 8786da22); the next line's zella_emergency_callback_late_failure (#292) changes that function again and accepts this file's results (b4101afb, 2390e0c9)
 zella_emergency_callback_late_failure   # D-108 (#292): right after zella_one_callback_per_transfer, whose zella_create_callback (b4101afb, 2390e0c9) it accepts; production's zella_calls_to_callbacks (d806852d); no later file changes either
+zella_erase_customer_everything   # #686 (D-139): after zella_erase_customer_lost_reason (#684), whose versions its guard accepts; zella_payment_stop_writes lets the erasure through (its zella_erase_customer frame); after zella_merge_keeps_opt_out (#728) once listed (its guard accepts #728's versions; the two files' edits commute)
 # #726 (merged 7 Dec 2026, not applied; DEPLOY_ORDER.md "A lead form never changes a customer on file"): the merge ledger
 # first (shared byte for byte with #728; zella_form_lead_match refuses without it), then the form lead file. Both need only
 # the applied zella_contact_key; no earlier pending file changes the functions they check. Last, so their new tables
