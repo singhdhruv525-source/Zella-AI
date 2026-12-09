@@ -945,6 +945,16 @@ archived function only when it is exactly the paired original (its stored md5 an
 archive row stops it with `ROLLBACK_ARCHIVE_MISSING`, any other text with `ROLLBACK_DRIFT`. Its line in
 `docs/admin/deploy-order.txt` is after `zella_number_order_approvers`.
 
+Before `zella_number_order_approvers_rollback.sql` too, read only: `select count(*) from public.number_orders o left join
+public.platform_admins pa on pa.user_id = o.decided_by where o.status in ('approved', 'placing', 'needs_check') and
+coalesce(pa.role, '') <> 'zella_owner';` must be 0, or that rollback stops (`ROLLBACK_DRIFT`, nothing changes). An
+order the partner approved while ordering is off stays `approved`: its claim is refused (`ORDERS_OFF`), and nothing in
+this file or its rollback cancels an approved order (`zella_number_order_cancel` takes only a request; the
+`zella_number_order_resolve` check only `needs_check`). So, when the count is not 0, the owner chooses one, each with
+its own approval (`NN-4`): apply `sql/zella_number_order_cancel_approved.sql` (#602) and cancel each such order, or
+turn `number_orders_enabled` on so each is placed (a real purchase). Rolling back this file first does not help: the
+edge still refuses the claim while ordering is off (CodeAnt on #401).
+
 ## Offer code attempts (CodeRabbit finding, PR #219; 4 Dec 2026)
 
 `sql/zella_offer_code_attempts.sql` adds one server-only helper and changes `zella_offer_check_code` and

@@ -146,3 +146,12 @@ test("the Switches link in the ordering-off note is tap sized", () => {
   const css = readFileSync(new URL("../src/admin/aiphone/aiPhone.css", import.meta.url), "utf8");
   assert.match(css, /\.ap-link--tap \{ min-height: var\(--zella-tap-min\); \}/);
 });
+
+// CodeAnt design nitpick on #401: the Area code label names only its input; the Search button sits beside it, outside
+// the label, so a label never holds two controls
+test("the Area code label is tied to its input by id, and the Search button is outside it", () => {
+  const page = readFileSync(new URL("../src/admin/ProviderOrders.jsx", import.meta.url), "utf8");
+  assert.match(page, /<label htmlFor=\{areaId\}>Area code<\/label>/);
+  assert.match(page, /<input id=\{areaId\} value=\{f\.areaCode\}/);
+  assert.doesNotMatch(page, /<label className="owner-field"><span>Area code<\/span>/);
+});
