@@ -88,7 +88,7 @@ export default function BusinessExport({ me }) {
         </Confirm>, document.body)}
       {links && createPortal(
         <Confirm title={`Export of ${links.name}`} confirmLabel="Done" onClose={() => setLinks(null)} onConfirm={() => true}>
-          <p>These links work until {when(links.linksExpireAt ?? links.expiresAt)} (24 hours at most). For new links later, download the export again while it is kept. If a customer in this export is erased, the export ends and these links stop working. Downloading is recorded in the audit log.</p>
+          <p>These links work until {when(links.linksExpireAt ?? links.expiresAt)} (24 hours at most). For new links later, download the export again while it is kept. If a customer in this export is erased, the export ends and you can't get new links for it. Downloading is recorded in the audit log.</p>
           <ul className="zs-link-list">{links.links.map((l) => <li key={l.path}><a href={l.url} target="_blank" rel="noopener noreferrer">{l.path.split("/").slice(1).join("/")}</a></li>)}</ul>
         </Confirm>, document.body)}
     </Card>
