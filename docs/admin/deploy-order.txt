@@ -232,3 +232,6 @@ zella_number_move_closed_destination   # D-272 (#607): replaces zella_number_mov
 # change no earlier file's table lists (as zella_checkout_never_sent). #728's files go after them when they are listed
 zella_merge_ledger
 zella_form_lead_match   keeps: index customers_form_lead_key_idx, index customers_form_lead_phone_key_idx, index customers_form_lead_email_key_idx; its rollback leaves the three marked indexes for the owner's separate DROP INDEX CONCURRENTLY step (its header; REL-1, AI-12)
+# 9 Dec 2026 follow-up: the partial index for zella_dispatch_platform_emails' stuck-send check; needs only production's
+# staff_notifications and zella_function_archive (no pending file changes either), so its place in the order is free
+zella_platform_emails_sending_index

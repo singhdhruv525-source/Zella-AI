@@ -614,6 +614,13 @@ Recommended fix: a new version-guarded SQL file adding the `businesses.manage` c
 
 <!-- /coderabbit-ai-generated:v1 -->
 
+- **Platform emails, two small fixes (9 Dec 2026, built, not applied):** `web/supabase/config.toml` now lists
+  `platform-emails` with `verify_jwt = false` (the database wakes it with the Vault secret, not a sign in; without the
+  line a plain `supabase functions deploy` would turn the gateway's sign-in check on and every wake-up would be refused;
+  `business-email` and `document-link` were already listed). `sql/zella_platform_emails_sending_index.sql` adds the
+  partial index `staff_notifications_sending_idx` (claimed_at, where sending), so the wake-up's stuck-send count stays
+  indexed as the table grows; pending in `docs/admin/deploy-order.txt`, needs the owner's approval to apply.
+
 ## 5. Decisions
 
 The owner's decisions of 9 Nov 2026 are in `docs/ARCHITECTURE.md` §23.1, and the open ones are in §23.2. The ones
