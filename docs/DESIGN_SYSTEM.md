@@ -773,3 +773,19 @@ and `wizard/LocationsStep.jsx`. Tokens only.
 | Close location | A full page in the setup builder's three columns, built from the pop-up parts (`.zp-parts`): the what happens list, Now and After, the typed confirm as letter tiles, check rows. Under 860px the steps become "Step 2 of 5" and the summary moves under the step. |
 | Dialogs | Pause is a narrow Popup; rename, resume, make main, the number hold, cancel request, test call, go live and the setting changes are ReasonConfirm (ui/ConfirmPopup), each with the server's refusal in words. |
 
+
+## CRM building blocks (redesign phase 1, 9 Dec 2026)
+
+The redesigned CRM pages are built from five small blocks in `web/src/ui/`, styled in `web/src/ui/blocks.css` with
+tokens only (so the Zella Voice, Classic and Glass themes all apply). Spec: `docs/superpowers/specs/2026-12-09-crm-redesign-design.md`.
+They are professional and lively by one bold element, the summary figure, and quiet everywhere else.
+
+| Block | Props | Behaviour |
+|---|---|---|
+| `SummaryTile` | `label, value, previous, loaded, error, onRetry, icon, live, onOpen` | The figure in display type with a thin business accent on the left. A true zero reads "0" in secondary text; a figure that didn't load reads "Didn't load" in small faint text with "Try again", never 0 and never a big "Not available". A trend ("Up from last period") shows only when there is an earlier figure. `live` adds the breathing coral dot. Clickable when `onOpen` is given (opens the list behind the figure). Two per row on phones. |
+| `StatusBadge` | `status, tone, children` | A pill; the tone comes from the words (live, danger, warning, success, neutral; `blocksLogic.badgeTone`) unless given. Live badges carry the coral dot. |
+| `EmptyState` | `icon, title, body, action` | What will appear here and how to get it (`UX-11`), with the page's own add button. |
+| `PageHeader` | `eyebrow, title, description, actions` | The menu group as a small eyebrow, the title in the industry's words, one line on what the page is for, the page's actions (44px tall on phones). |
+| `ChangeStrip` | `items: [{id, icon, count, label, onOpen}]` | Today's "what changed" row of pills; each opens its item; scrolls inside itself on phones. |
+
+Motion: a tile rises once when it first shows (240 ms) and live dots breathe; under reduced motion both are off.
