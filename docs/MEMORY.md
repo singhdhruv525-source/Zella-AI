@@ -1830,6 +1830,9 @@ applied or deployed.
   already makes returns them; the calendar sign in still returns to `/app/settings/calendar/connections` (the
   calendar-connect function is not changed) and the redirect to Integrations keeps the query and fragment so the sign
   in finishes there. Moved settings pages are drawn under their menu page inside their own error boundary.
+  Owner corrections the same day: Settings reuses the settings kit and look (no building block styles); on phones it
+  follows UXKIN Asana (home as grouped lists) and Revolut (a section as rows with icon, name, status); the title block
+  and the Your industry card are industry identity places.
 
 ## 6. Lessons learnt (don't repeat these)
 

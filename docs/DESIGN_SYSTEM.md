@@ -781,27 +781,51 @@ every rule above ("Rules of use", "CRM look", "CRM polish", "Badge tones", the C
 
 | Block | Wraps | What it adds |
 |---|---|---|
-| `SummaryTile` | Today's number card (`.ba-kpi .td-kpi`, `.td-kpi-icon`, `.td-kpi-label`, `.ba-kpi-value`, `.td-trend`) | A figure that didn't load is the small `.ba-kpi-missing` note "Didn't load" with Try again, never 0 and never a big "Not available"; a trend only when there is an earlier figure. |
+| `SummaryTile` | Today's number card (`.ba-kpi .td-kpi`, `.td-kpi-icon`, `.td-kpi-label`, `.ba-kpi-value` with `CountUp`, `.td-trend`) | A figure that didn't load is the small `.ba-kpi-missing` note "Didn't load" with Try again, never 0 and never a big "Not available"; a trend only when there is an earlier figure, in Today's words ("Up 12% vs last period"), coloured by `upIsGood`. |
 | `StatusBadge` | `Pill` (`BusinessUI.jsx`) | The tone from the "Badge tones" table (`blocksLogic.badgeTone`); the word always shows; Live gets the pill's live dot. |
 | `EmptyState` | `Empty` (`BusinessShared.jsx`) | The body line and the page's own add button (`.ba-empty-actions`). |
 | `PageHeader` | `PageHead` (`BusinessShared.jsx`) | Names: eyebrow (the menu group, as the crumb), title, description, actions. |
 
 The redesigned menu is shown in the real CRM shell in development only: `/app/preview?industry=<slug>&menu=new`.
 
+## Industry themes (owner, 9 Dec 2026)
+
+Each business's CRM takes its industry's identity, the one definition in `industries.identity`
+(`sql/zella_industry_identity.sql`: a soft tint, a deeper mark, an ink at least 4.5:1 on the tint, and a picture), the
+same identity the admin's industry spaces use (`web/src/admin/spaces/identity.js`, `IndustryArt.jsx`).
+
+- `web/src/industryTheme.js` turns the business's identity into `--ind-tint`, `--ind-deep` and `--ind-ink` on the CRM
+  root. No identity, or one that isn't valid: the neutral identity, and nothing is tinted.
+- Where it shows: Today's title block sits on the industry tint, in the industry ink, with the industry picture at its
+  right (`.td-head--industry`, `crm-look.css`). Later batches may add identity places (an empty state's picture, a
+  page header band through `TopTabs tint="ind"`); each is listed here when it lands.
+- Settings (batch 1, `web/src/settings/SettingsHome.jsx`, `settingsHome.css`): the settings home's title block
+  (`.zh-head--industry`, tint, ink and the picture at its right, as Today's) and the Your industry section card
+  (`.zh-card--industry`: the tint, the deep mark as its border, the ink, the picture at its right on desktop; on a
+  phone the row keeps the tint only, so it stays one line). Glass keeps its own surface and hides both pictures.
+- What it never changes: coral marks only what is selected or live, midnight is for actions, status colours keep
+  their meanings, and figures, text and cards keep the CRM look. In Glass the title keeps Glass's own surface and the
+  picture is hidden.
+- Where the colours come from: the workspace's `industry_identity` (the server adds it with the industry identity
+  update; until then every business shows the neutral identity). Owner edits to an industry's identity
+  (`zella_admin_industry_identity_save`, contrast checked) change every business in that industry.
+
 ## Settings home (CRM redesign, settings batch 1, 9 Dec 2026)
 
 The business Settings (`web/src/settings/SettingsHome.jsx`, `settingsHome.css`). It reuses the settings look: the
 `.zs-*` classes and colours of `settings.css` (so Zella Voice, Classic and Glass apply), the settings kit (`Card`,
-`LinkRows`, `Pill`) and the top tabs' `PillNav`; no new visual language and no new token. Structure as data in
-`web/src/settings/settingsMap.js`. Phone references (UXKIN, D-82, patterns only): Asana "Settings", Clearful
-"Settings", ElevenMusic "Settings", Arc Search "Manage settings".
+`Pill`) and the top tabs' `PillNav`; no new visual language and no new token. Structure as data in
+`web/src/settings/settingsMap.js`. Phone references (UXKIN, D-82, patterns only; `docs/superpowers/specs/2026-12-09-crm-phone-design.md`):
+Asana "Settings" (the home as grouped lists), Revolut "Settings" (a section as rows: icon, name, status, back arrow),
+Arc Search "Manage settings" journey (search above the lists; results as title and where; a back button naming where
+it goes), DailyArt and Bump account settings (the person's own settings apart, at the end).
 
 | Part | Look and behaviour |
 |---|---|
-| Header | "Settings" as the page title (the only weight 600, Inter Tight in the Zella Voice theme), the business and role on one line, and the settings search field (44 px) on the right; full width on a phone. Enter opens the first result, Escape clears. Results are rows: the page or tab title, then where it lives ("Billing and plan, Usage"). |
-| Needs your attention | A settings `Card` with `LinkRows` (title, one line, Open), at most four. Hidden when nothing needs attention. A check that didn't load is small faint text with Try again. |
-| Section cards | Under a small sentence case group heading in secondary text. White cards, three per row (two under 1000 px, one on a phone): the Material Symbols icon in a neutral subtle box, the section title (weight 500, in the industry's words where it has them, "Patients and records"), one line on what it covers, and a settings `Pill` beside the title only where the CRM has the data, toned by the badge tones table (Online and Connected: success; Not live yet, Paused, Not connected: warning; the industry name: neutral). Hover changes the border colour only; a press scales to 0.98. |
+| Header | "Settings" as the page title (the only weight 600, Inter Tight in the Zella Voice theme) on the industry tint with its picture (see "Industry themes"), the business and role on one line, and the settings search field (44 px) beside it; full width on a phone. Enter opens the first result, Escape clears. Results are whole row links: the page or tab title, then where it lives ("Billing and plan, Usage"). |
+| Needs your attention | A settings `Card` whose rows are whole links (title, one line, chevron; 44 px or taller, no small buttons), at most four. Hidden when nothing needs attention. A check that didn't load is small faint text with Try again. |
+| Section cards | Under a small sentence case group heading in secondary text. Desktop: white cards, three per row (two under 1000 px): the Material Symbols icon in a neutral subtle box, the section title (weight 500, in the industry's words where it has them, "Patients and records"), one line on what it covers, and a settings `Pill` beside the title only where the CRM has the data, toned by the badge tones table (Online and Connected: success; Not live yet, Paused, Not connected: warning; the industry name: neutral). Hover changes the border colour only; a press scales to 0.98. Phone (Asana): each group is one grouped white list of 52 px rows (icon, title on one line, pill, chevron); never two columns. |
 | My profile | Apart at the bottom, under a divider and its own heading "Your account". |
-| Section | Desktop: a 248 px rail (back to Settings, the section title with its icon, the page list) beside the open page. The selected page is white with the 3 px selected mark (`--zella-live`, coral in Zella Voice). A dangerous page (Cancellation, Data management) sits last, under a divider. Phone: the page list is one grouped white card of 52 px rows with chevrons; a page opens on its own screen with a back button naming the section. |
+| Section | Desktop: a 248 px rail (back to Settings, the section title with its icon, the page rows) beside the open page. Each page row has its icon in a neutral box, the name on one line and its status pill where the CRM has it (Overview: the AI receptionist; Phone numbers: the phone; Industry profile: the industry). The selected page is white with the 3 px selected mark (`--zella-live`, coral in Zella Voice). A dangerous page (Cancellation, Data management) sits last, under a divider. Phone (Revolut): the page rows are one grouped white list of 52 px rows with chevrons; a tap opens the page on its own screen with a back button naming the section. |
 | Tabs | A merged page's old pages as the top tabs' `PillNav` under its title; the address keeps the tab (`settings/billing/usage/calling`); it scrolls sideways inside itself on a phone. |
 | Moved pages | A settings page that moved to a menu page (Reporting preferences on Reports, Calendar accounts on Integrations, the review link on Reviews) is drawn under that page with a section title, in the settings look, inside its own error boundary. |

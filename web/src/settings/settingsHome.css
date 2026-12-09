@@ -92,6 +92,30 @@
   .zh-back-phone { display: inline-flex; }
 }
 
+/* Industry identity places (docs/DESIGN_SYSTEM.md "Industry themes"), as Today's title: the settings title block and
+   the Your industry card on the industry tint, in the industry ink, with the industry picture at the right. Glass keeps
+   its own surface and hides the picture. Status pills, coral and midnight keep their meanings. */
+html:root:has(.ba-root) .zh-head--industry .zh-head-title { position: relative; overflow: hidden; min-width: min(100%, 420px); padding: 16px 168px 16px 20px; border-radius: var(--zella-radius-card); background: var(--ind-tint); color: var(--ind-ink); }
+html:root:has(.ba-root) .zh-head--industry .zh-head-title :is(h1, p) { position: relative; color: var(--ind-ink); }
+html:root:has(.ba-root) .zh-head--industry .zh-head-art { position: absolute; right: 0; top: 0; width: 160px; height: 100%; }
+html:root:has(.ba-root) .zh-card--industry { position: relative; overflow: hidden; padding-right: 96px; background: var(--ind-tint); border-color: var(--ind-deep); color: var(--ind-ink); }
+html:root:has(.ba-root) .zh-card--industry :is(strong, small) { position: relative; color: var(--ind-ink); }
+html:root:has(.ba-root) .zh-card--industry .zh-icon { position: relative; }
+html:root:has(.ba-root) .zh-card--industry .zh-card-text { position: relative; }
+html:root:has(.ba-root) .zh-card-art { position: absolute; right: 0; top: 0; width: 88px; height: 100%; }
+html[data-zella-theme="glass"]:has(.ba-root) .zh-head--industry .zh-head-title { padding: 0; background: none; color: inherit; }
+html[data-zella-theme="glass"]:has(.ba-root) .zh-head--industry .zh-head-title :is(h1, p) { color: inherit; }
+html[data-zella-theme="glass"]:has(.ba-root) .zh-card--industry { padding-right: var(--zella-space-4); background: var(--zs-surface); border-color: var(--zs-border); color: var(--zs-text); }
+html[data-zella-theme="glass"]:has(.ba-root) .zh-card--industry :is(strong, small) { color: inherit; }
+html[data-zella-theme="glass"]:has(.ba-root) :is(.zh-head-art, .zh-card-art) { display: none; }
+@media (max-width: 760px) {
+  html:root:has(.ba-root) .zh-head--industry .zh-head-title { min-width: 0; width: 100%; box-sizing: border-box; padding: 14px 116px 14px 16px; }
+  html:root:has(.ba-root) .zh-head--industry .zh-head-art { width: 110px; }
+  /* a phone row keeps one line: the tint only; the picture stays in the title block */
+  html:root:has(.ba-root) .zh-card--industry { padding-right: var(--zella-space-3); border-color: transparent; }
+  html:root:has(.ba-root) .zh-card-art { display: none; }
+}
+
 /* Settings pages drawn under the menu page they moved to (Reports, Reviews, Integrations, Automations) */
 .zh-moved { margin-top: var(--zella-space-6); }
 .zh-moved > * + * { margin-top: var(--zella-space-4); }

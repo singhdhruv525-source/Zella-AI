@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Icon } from "../BusinessUI";
+import IndustryArt from "../admin/spaces/IndustryArt";
+import { industryTheme } from "../industryTheme";
 import { orThrow } from "../BusinessShared";
 import { supabase } from "../supabase";
 import { PillNav } from "../ui/TopTabs";
@@ -43,10 +45,14 @@ function Home({ w, byId, sections, term, link, description, wrong }) {
   const bySection = Object.fromEntries(sections.map((s) => [s.key, s]));
   const me = bySection[PERSONAL];
   const firstResult = useRef(null);
+  // Identity places (docs/DESIGN_SYSTEM.md "Industry themes"): the title block and the Your industry card carry the
+  // industry tint and picture, as Today's title does; Glass keeps its own surface.
+  const theme = industryTheme(w);
   return (
     <section className="zs zh">
-      <header className="zh-head">
-        <div>
+      <header className={`zh-head${theme.themed ? " zh-head--industry" : ""}`}>
+        <div className="zh-head-title">
+          {theme.themed && <IndustryArt identity={theme.identity} className="zh-head-art" />}
           <h1>Settings</h1>
           {description && <p>{description}</p>}
         </div>
@@ -78,7 +84,8 @@ function Home({ w, byId, sections, term, link, description, wrong }) {
             <section key={g.key} className="zh-group" aria-labelledby={`zh-group-${g.key}`}>
               <h2 id={`zh-group-${g.key}`}>{g.label}</h2>
               <ul className="zh-cards">
-                {g.sections.map((key) => bySection[key] && <SectionCard key={key} s={bySection[key]} title={sectionLabel(bySection[key], term)} status={sectionStatus(w, key)} link={link} />)}
+                {g.sections.map((key) => bySection[key] && <SectionCard key={key} s={bySection[key]} title={sectionLabel(bySection[key], term)} status={sectionStatus(w, key)} link={link}
+                  theme={key === "industry" && theme.themed ? theme : null} />)}
               </ul>
             </section>
           ))}
@@ -94,10 +101,11 @@ function Home({ w, byId, sections, term, link, description, wrong }) {
   );
 }
 
-function SectionCard({ s, title, status, link }) {
+function SectionCard({ s, title, status, link, theme }) {
   return (
     <li>
-      <a className="zh-card" {...link(settingsPath(s.key))}>
+      <a className={`zh-card${theme ? " zh-card--industry" : ""}`} {...link(settingsPath(s.key))}>
+        {theme && <IndustryArt identity={theme.identity} className="zh-card-art" />}
         <span className="zh-icon" aria-hidden="true"><Icon name={s.icon} size="sm" /></span>
         <span className="zh-card-text">
           <span className="zh-card-top"><strong>{title}</strong>{status && <Pill tone={status.tone}>{status.text}</Pill>}</span>

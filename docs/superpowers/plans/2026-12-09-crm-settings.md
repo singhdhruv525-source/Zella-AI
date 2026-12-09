@@ -40,9 +40,11 @@ view and tabs; `BusinessApp.jsx` resolves old addresses through `settingsMap.res
 
 ## UXKIN references (D-82)
 
-Studied as patterns only: Asana "Settings" (screen 33: grouped white cards under small gray group headings), Clearful
-"Settings" (screen 14: subpage with back button, large title and one line description), ElevenMusic "Settings"
-(screen 10: a status pill at the end of a row), Arc Search "Manage settings" journey (search first, then sections).
+Studied as patterns only (`docs/superpowers/specs/2026-12-09-crm-phone-design.md`):
+- Asana, Settings (https://uxkin.com/apps/a_3cSD2P0Mx_V4?platform=ios&screen=s_5Hg0dAHpZaZY): the home as grouped lists under short group names.
+- Revolut, Settings (https://uxkin.com/apps/a_lPGm_qNq1W5o?platform=ios&screen=s_EYu1z9tCWmJA): a section as rows (icon, name, status), a back arrow.
+- Arc Search, Manage settings journey (https://uxkin.com/apps/a_dF1x-i5a5_t6?platform=ios&journey=j_a2sH4FHtR0Zi): search above grouped lists, results as title and a second line, the back button naming where it goes.
+- DailyArt screen 45 (https://uxkin.com/apps/a_1iREufVGR7zX?platform=ios&screen=s_MUXN9A5_h7nE) and Bump screen 30 (https://uxkin.com/apps/a_fA3uZ9WdeS98?platform=ios&screen=s_Wx3LiDw4smtn), account settings: the person's own settings apart, at the end.
 
 ---
 

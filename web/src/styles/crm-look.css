@@ -94,3 +94,20 @@ html:root:has(.ba-root) .tb-count .ba-kpi-note { margin-top: 4px; overflow: hidd
 /* Reports: Zella Voice's review keeps its last good answer while it is read again, dimmed until the new one arrives */
 html:root:has(.ba-root) .rp-review.is-refreshing { opacity: 0.6; }
 @media (prefers-reduced-motion: no-preference) { html:root:has(.ba-root) .rp-review { transition: opacity 150ms cubic-bezier(0.22, 1, 0.36, 1); } }
+
+/* Industry themes (owner, 9 Dec 2026; docs/DESIGN_SYSTEM.md "Industry themes"): Today's title sits on the industry's
+   tint with its picture, as the admin's industry spaces do. Text in the industry's ink (at least 4.5:1 on the tint,
+   checked when the identity is saved). Coral and midnight keep their meanings. Glass keeps its own surfaces. */
+html:root:has(.ba-root) .td-head--industry .td-head-title {
+  position: relative; overflow: hidden; min-width: min(100%, 420px); padding: 16px 168px 16px 20px;
+  border-radius: var(--zella-radius-card); background: var(--ind-tint); color: var(--ind-ink);
+}
+html:root:has(.ba-root) .td-head--industry .td-head-title :is(h1, p, p.td-head-biz) { position: relative; color: var(--ind-ink); }
+html:root:has(.ba-root) .td-head--industry .td-head-art { position: absolute; right: 0; top: 0; width: 160px; height: 100%; }
+html[data-zella-theme="glass"]:has(.ba-root) .td-head--industry .td-head-title { padding: 0; background: none; color: inherit; }
+html[data-zella-theme="glass"]:has(.ba-root) .td-head--industry .td-head-title :is(h1, p) { color: inherit; }
+html[data-zella-theme="glass"]:has(.ba-root) .td-head--industry .td-head-art { display: none; }
+@media (max-width: 767px) {
+  html:root:has(.ba-root) .td-head--industry .td-head-title { min-width: 0; width: 100%; padding: 14px 116px 14px 16px; }
+  html:root:has(.ba-root) .td-head--industry .td-head-art { width: 110px; }
+}
