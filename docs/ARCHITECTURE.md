@@ -3153,6 +3153,14 @@ As decided by the owner on 5 and 6 Dec 2026 (D-76, D-153, D-217, D-219, D-220; `
 | REQ-BIL-36 | **Taxes:** Zella Voice is a **Wyoming LLC** selling to US customers. The treatment (US state sales tax on software, where it applies; Stripe Tax can calculate and collect it) is **open** for an accountant's advice (D-50); no tax logic is built until then. Every total shown to a business carries the line "Plus applicable sales tax" (owner, 4 Dec 2026). |
 | REQ-BIL-37 | **Disputes:** the customer contacts support first. A chargeback suspends the account until it is resolved. |
 
+**No 5-day pause; true words about the stop (D-63, D-142, G-05, G-07; `sql/zella_billing_stop_words.sql`, built, not
+applied).** `zella_billing_nonpayment_sweep` no longer pauses after `pause_after_days`; a past due subscription stays
+past due and is stopped by the one check. The 30-day alert for a person stays. D5 is retired, and a D5 already queued is held, never sent: `zella_admin_platform_email_release` refuses a held D5 (`RETIRED_EMAIL`). The failed payment notice
+and D1 and D2 say service is stopped only for an actual stop that is enforced, say calls are forwarded only when the
+call gate's action is `forward`, and promise a card retry only when automatic payment is known to be on (D1, D3). The
+final notice D4 and its SMS go out only with automatic payment on (owner decision D-197); off or unknown, a D4 is held
+and nothing is sent.
+
 **One rule stops service for a Stripe-billed plan (G-02, G-24; `sql/zella_check_renewals_stripe.sql`, built, not
 applied).** The old daily `zella_check_renewals` no longer touches Stripe subscriptions: it neither marks them
 `renewal_due` 3 days ahead (which could skip the B1 renewal notice) nor past due 2 days after the period (a second rule
