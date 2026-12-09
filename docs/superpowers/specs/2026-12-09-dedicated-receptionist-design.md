@@ -4,7 +4,8 @@
 |---|---|
 | Date | 9 Dec 2026 |
 | Status | **Design only.** Nothing here is built, applied, deployed or switched on. Each step in §7 waits for the owner's approval of that specific step (`NN-3`, `NN-4`). |
-| Owner decision | D-276 (9 Dec 2026), un-holds and widens D-205: "every business will get there personal receptionist which will be dedicated for that business". Option chosen: **Own saved assistant**. Added the same day: "also every business will have their own knowledge base" (§5.5). |
+| Owner decision | D-276 (9 Dec 2026), un-holds and widens D-205: "every business will get there personal receptionist which will be dedicated for that business". Option chosen: **Own saved assistant**. Added the same day: "also every business will have their own knowledge base" (§5.5) and "plus there is a capping of knowledge base according to different plans" (§5.6). |
+| Owner's answers | 9 Dec 2026: **"Accept all recommended"** for Q1 to Q12 (§11). Each recommendation in this spec is now the owner's decision; the knowledge cap's own questions (C-1 to C-3, §5.6) came after and are still open. |
 | Branch | `claude/dedicated-receptionist-design` (docs only) |
 | Rules that shape it | `NN-1`, `NN-3`, `NN-6`, `NN-10`, `NN-11`, `TEN-1` to `TEN-15`, `AI-10`, `AI-15`, `ARC-4`, `ARC-5`, `ARC-7`, `ARC-8`, `ARC-9`, `ARC-10`, `SEC-1`, `SEC-2`, `SEC-14`, `SEC-23`, `VEN-1` to `VEN-5`, `COM-11`, `PRV-4`, `PRV-8`, `DB-1` to `DB-8`, `REL-3`, `SCL-2` |
 
@@ -512,6 +513,100 @@ its own approval (`ARC-8`, `NN-3`).
    build with the current titles (§5.1), so no caller ever hears an outdated topic list.
 4. Withdrawing an answer (edit back to draft, archive) works the same way: it stops being found on the next search.
 
+### 5.6 The knowledge base cap per plan (owner, 9 Dec 2026: "plus there is a capping of knowledge base according to different plans")
+
+**The limit.** Price list v11 sets `knowledge_words` per plan (`sql/zella_pricing_v11.sql`, the plan limits list):
+Core 5,000, Nova 20,000, Apex 50,000. Custom has no row: its value comes from its contract. The admin price list screens
+already name it ("Knowledge size", "Knowledge words"; `web/src/admin/priceList.js`, `priceDraft.js`).
+
+**Is it enforced anywhere today? No.** Checked on main, 9 Dec 2026: `knowledge_words` appears only in
+`sql/zella_pricing_v11.sql` (built, not applied) and the two admin screens above. No knowledge function reads it:
+`zella_knowledge_guard` (`sql/zella_knowledge.sql`) lets an owner, admin or manager send any item for processing,
+`zella_complete_knowledge_update` marks it `ready`, and nothing counts words. Under "Add-ons not sold until enforced"
+(§17.3), the cap must be enforced before plans are sold on it (`NN-11`).
+
+**What counts.**
+
+- Words of the **current version** of each item whose status is `processing` (approved, being checked) or `ready`
+  (published): the title, the question and the answer. Earlier versions in `knowledge_versions` never count; they are
+  history. `draft`, `failed` and `archived` items don't count.
+- One counting function in the database, `zella_knowledge_words(business)` (server only), with one word rule
+  (`zella_word_count(text)`: runs of non-space characters after trimming), used by the check and by the page, so the two
+  never disagree (`ARC-7`, `NN-6`).
+- The limit comes from the plan in force, as every other plan limit does (`zella_plan_limits(business)`, the plan the
+  current billing period started with). Custom: the value a Zella Voice owner sets from the contract (an audited
+  function like `zella_admin_set_concurrent_calls`, D-105).
+- The count is per business (later shared by its locations, `TEN-14`); never across businesses (`TEN-8`).
+
+**Where it is refused: at approval, on the server.** The one place an item enters the counted set is when a member
+approves it (moves it from `draft` to `processing`, or edits a counted item). `zella_knowledge_guard` gains the check,
+under a per-business lock so two approvals at once can't both pass:
+
+- If the words counted after this change would be above the limit, and the change **adds** words, it is refused with
+  the stable code `KNOWLEDGE_LIMIT` (`DB-12`). Nothing is saved; the draft stays a draft.
+- A change that keeps or lowers the count is always allowed, even over the limit (fixing a typo, shortening an answer).
+  Archiving and deleting are always allowed.
+- The server key's own writes (the processing job marking an item `ready`) are not refused: the item was counted when
+  it was approved.
+- Words the owner sees (proposed; the screen needs a mock-up first, D-227): "This answer would take your knowledge base
+  to 5,240 words. Your Core plan includes 5,000. Shorten or archive an answer, or upgrade your plan, then approve it
+  again. Nothing was published." The same words on the CRM and in the admin.
+
+**What the CRM Knowledge base page shows.** "Words used: 4,120 of 5,000 (Core plan)" with a meter, from the server
+(`zella_knowledge_usage(business)`: used, limit, plan name; owners, admins and managers, `TEN-9`). A draft shows how many
+words it would add. Over the limit: "Your knowledge base is over your plan's 5,000 words. Your receptionist still uses
+everything already published. New answers can't be published until it is under the limit: shorten or archive answers,
+or upgrade." At 90%: a note, never a block. Custom with no contract value yet: "Your plan's knowledge size is being set
+up by Zella Voice" (C-1).
+
+**On downgrade, or when already over the limit.**
+
+- Nothing is deleted, archived or hidden automatically (`DB-5`, `NN-11`). Every `ready` item stays searchable, so calls
+  keep using everything already published.
+- New approvals, and edits that add words, are refused until the count is under the new limit. The owner chooses what
+  to shorten or archive.
+- One caveat in today's design: editing a `ready` item sends it back to `processing` and it isn't searched until it is
+  `ready` again (`zella_knowledge_guard`). That is unchanged by the cap; the cap never blocks an edit that doesn't add
+  words, so an over-limit business can still correct an answer.
+- The downgrade screen warns before the change: "Your knowledge base has 18,300 words. Core includes 5,000. Everything
+  published keeps working, but you won't be able to publish new answers until it is under 5,000."
+
+**What counts, and what doesn't.**
+
+| Source | Counts? |
+|---|---|
+| Answers a person approves (typed, imported, accepted from a gap) | Yes, once approved |
+| AI drafts (`knowledge_ai_live`, gap suggestions) | No, while drafts; yes once a person approves them, through the same check |
+| Auto knowledge refresh add-on (weekly website re-read; hidden until enforced, not built) | It must only create drafts or suggestions, never publish by itself; those count only when a person approves them, through the same check. If it ever updates a published item, the same rule applies: allowed when it doesn't add words, else left as a draft with a note |
+| Archived, failed, old versions | No |
+| Gaps (unanswered questions) | No |
+
+**The dedicated receptionist.** The cap limits what `search_knowledge` can find; it needs no change at Vapi. With the
+topic titles sent per call (K2, decided), approving or archiving within the cap never updates the saved assistant.
+
+**Tests** (isolated copy only; added to `tests/tenant_isolation/suite/` and a new `tests/knowledge_cap/run.sh`):
+
+- Counting: title, question and answer of the current version; old versions, drafts, failed and archived items
+  excluded; the page's number equals the check's.
+- Refusal: Core at 4,990 words, approving a 20-word answer -> `KNOWLEDGE_LIMIT`, nothing saved; a 10-word answer -> allowed;
+  exactly at the limit -> allowed.
+- Over the limit (after a downgrade from Nova to Core): every `ready` item still found by `search_knowledge`; a new
+  approval refused; an edit that shortens an answer allowed; archiving allowed.
+- Concurrency: two approvals that together pass the limit, at the same time -> exactly one succeeds.
+- AI drafts and refresh suggestions: not counted until approved; approving one goes through the same check.
+- The processing job marks an approved item `ready` even if the count changed meanwhile (no stranded item).
+- Isolation: B's words never count for A; A's member can't read B's usage; a viewer and staff can't approve.
+- Custom: the owner-set value is used; without one, behaviour per C-1.
+- Plan source: the limit follows `zella_plan_limits` after an upgrade or a downgrade, at the period it takes effect.
+
+**Questions for the owner (new; not covered by "Accept all recommended").**
+
+| # | Question | Recommended |
+|---|---|---|
+| C-1 | A Custom business with no contract value entered yet: no cap, or Apex's 50,000 until it is entered? | Apex's 50,000 until a Zella Voice owner enters the contract value, with an admin alert |
+| C-2 | Count the question and the title too, or the answer only? | All three: the receptionist reads all three |
+| C-3 | Does a business's own information that isn't in the Knowledge base (services, hours, prices in Settings) count? | No: only Knowledge base answers count |
+
 ---
 
 ## 6. Secrets and what the browser can read
@@ -563,7 +658,7 @@ its own approval (`ARC-8`, `NN-3`).
 
 | # | Step | Approval | Proof after |
 |---|---|---|---|
-| 0 | The owner approves this spec, D-276's wording and the proposed `AI-10` / REQ-VOX-ISO-02 wording | Owner | Recorded in `docs/DECISIONS.md` |
+| 0 | The owner approves this spec (the twelve recommendations were accepted on 9 Dec 2026, "Accept all recommended") and the proposed `AI-10` / REQ-VOX-ISO-02 rule wording, which still needs its own approval in the rulebook | Owner | Recorded in `docs/DECISIONS.md` |
 | 1 | Prerequisites already on the list: each Vapi number has no assistant and its server URL is `voice-rules` (`sql/zella_assistant_delivery.sql` header), and the Vapi authentication open problem is closed (`docs/MEMORY.md`) | Owner, one per provider change | A served `assistant_deliveries` row from a test call |
 | 2 | Apply PR 1's SQL after a backup (`NN-4`); switch off | Owner | Fingerprints match the tested copy; a served test business gets exactly the same answer and `config_hash` as before (`delivery_mode = 'built'`) |
 | 3 | Deploy `assistant-sync`, `provider-deletions`, `voice-rules` | Owner, one deploy each (`REL-7`) | Deployed version equals the reviewed source; a harmless request (`REL-9`) |
@@ -683,6 +778,8 @@ on main yet; if #753 merges first, the entry moves to a file there). The rest ch
 | §20, §39 | Vapi assistant deletion built; Vapi stores each business's configuration |
 | §24 Safe build sequence, §29 Data schema, §30 Function catalogue, §31 Events | New tables, functions, the `assistant-sync` worker, events and alerts (`assistant_sync_refused`, `assistant_drift`, `assistant_missing`, `vapi_key_problem`) |
 | §23.1 | D-276 row |
+| `docs/PRODUCT.md` §8 Knowledge base, §13 plans | Words used of the plan's limit, the refusal, downgrade behaviour (§5.6) |
+| `docs/ARCHITECTURE.md` §16, §17.1 | New REQ-KNW-08: the plan's `knowledge_words` cap, counted and refused at approval (§5.6) |
 | `docs/PRODUCT.md` §7.1 "Answers every call", §7.4, §9.1, §17 | The saved assistant, outgoing from the business's own number, the status words, what is not built |
 | `docs/DECISIONS.md` | D-205 -> superseded by D-276; proposed `AI-10` and REQ-VOX-ISO-02 wording |
 | `docs/BACKEND_SCHEMA.md` | Regenerated after apply from an isolated copy; the purposes of `business_assistants` and `business_assistant_events` added to `docs/generators/backend_schema.py` |
@@ -697,9 +794,12 @@ shown only to platform admins; the saved assistant's model comes from settings, 
 
 ---
 
-## 11. Open questions for the owner
+## 11. Questions for the owner, and the answers
 
-| # | Question | Recommended |
+The owner answered all twelve on 9 Dec 2026 with "Accept all recommended": the recommended column is decided. The
+knowledge cap's questions (C-1 to C-3) are in §5.6 and still open.
+
+| # | Question | Recommended, and the owner's answer (9 Dec 2026: "Accept all recommended") |
 |---|---|---|
 | Q1 | Create the assistant when the business is ready for its go-live test call, or only at go-live? | Ready for the test call, so the test call proves the saved assistant |
 | Q2 | Incoming routing: keep `assistant-request` and answer with the saved id (B), or point each number at its assistant (A)? | B (§5.1) |

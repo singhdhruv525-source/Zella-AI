@@ -1044,8 +1044,10 @@ most often needed:
   `docs/superpowers/specs/2026-12-09-dedicated-receptionist-design.md`: keep `assistant-request` and answer with the
   business's saved assistant id while it matches current settings (else today's per-call build), a database-owned sync
   queue and a new server-only `assistant-sync` worker, deletions through `provider_deletions`, drift found and repaired,
-  knowledge read live through `search_knowledge`, all behind a new switch `dedicated_receptionist_live` (off). Waiting on
-  the owner: Q1 to Q11 in the spec, and the proposed `AI-10` wording. What is live is unchanged: calls still get the
+  knowledge read live through `search_knowledge`, all behind a new switch `dedicated_receptionist_live` (off). The owner
+  accepted all twelve recommendations on 9 Dec 2026 ("Accept all recommended"). Also added the same day: the
+  knowledge base is capped per plan (`knowledge_words`, not enforced anywhere today; spec §5.6). Waiting on the owner:
+  the knowledge cap questions C-1 to C-3 and the proposed `AI-10` wording. What is live is unchanged: calls still get the
   per-call build, and outgoing calls still use the shared assistant and number while `calls_live` is off.
 - **D-272, a number move to a business closed after approval (owner, 9 Dec 2026, "Cancel move, alert admin"; built, not
   applied):** `zella_number_move_complete` checked only the business the number leaves, so a business canceled or
