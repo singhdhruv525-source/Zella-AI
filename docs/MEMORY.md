@@ -124,8 +124,27 @@ the `owner-provision-business` part is not deployed) and A3 `sql/zella_delivery_
 20261209103654: four more outcome counts on the admin AI agents summary, grants unchanged). Each was the file as on main,
 every pre- and post-check as the cards expected; now in `sql/MANIFEST`. No live switch changed. Read-only preflight
 found production's default privileges for postgres in public: functions and tables to service_role. `sql/live/production.fingerprint`
-is the capture after A3 (256 groups, 5,073 items, aggregate `4490c766`), equal to the isolated build. Next ready, not
-applied: Batch 2, `zella_phone_routing_identity` then `zella_released_number_moves` (#263), each its own approval.
+is the capture after A3 (256 groups, 5,073 items, aggregate `4490c766`), equal to the isolated build. Batch 2
+(`zella_phone_routing_identity`, `zella_released_number_moves`, #263) went in with the maximum safe deploy set below.
+
+**9 Dec 2026 pm, later: the maximum safe deploy set, 98 files (owner approved "Yes, all 5 batches";
+`docs/admin/handoff/deploy-9dec-max/`):** every pending file that applies cleanly on production without an open owner
+decision, in deploy order: messaging plumbing and admin reads, time zones, greetings, the price list v11 and offers,
+admin safety and live switches, AI and phone, locations, the contact window, emails, billing reads, privacy fixes, the
+two owners, the payment stop's switch and dry run (R12a), and the phone number rules. Files 1 to 29 through the
+migration tool (log 20261209122354 to 20261209132112), files 30 to 98 by the owner in the Supabase SQL editor (four
+confirmation prompts timed out unanswered first, nothing applied each time), so those 69 have no migration log row:
+`sql/MANIFEST` is their record. Each file as on main `b53172dc`. Checked read only after each batch against a fresh
+isolated rehearsal; after file 98, 256 groups, 6,530 items, aggregate `5020a1bb`, equal to the isolated build of the
+baseline plus `sql/MANIFEST` (`sql/live/production.fingerprint`). No live switch changed, no edge function or workflow
+deployed. Still pending: 54 files (`docs/admin/deploy-order.txt`; the plan's section (2) gives each reason). Follow-ups:
+#742 must drop its edits to the 72 applied files it touches; the security test `offer_code_attempts` step 7 now gets
+`one_per_year` (by design, `REQ-BIL-27`) and needs updating; `zella_invitation_resend_authorization`,
+`zella_pack_90_days` and `zella_onboarding_pack_90_days` need rebuilds on this set; the edge functions
+`business-email`, `document-link`, `owner-provision-business`, `platform-emails`, `staff-invite` and the n8n workflow
+`zella-followup-emails` now find their database functions by name, and each still needs its own review and deploy card.
+Many entries below that say "built, not applied" were written before this deploy: `sql/MANIFEST` and
+`docs/SCHEMA_STATUS.md` say what is applied.
 
 **Database (checked read only 28 Nov 2026 against Supabase's migration log and the SQL editor applies recorded below):** every migration on `main` is applied; `docs/SCHEMA_STATUS.md` rows that said built, not applied were updated the same day. On 28 Nov 2026, with the owner's
 approval, `sql/zella_voice_samples.sql` and `sql/zella_admin_mfa.sql` were applied and the `voice-sample` edge function
@@ -2061,6 +2080,12 @@ preparing checkout is left to the sweep, CodeAnt on #604), the billing worker sw
 applied or deployed.
 
 ## 6. Lessons learnt (don't repeat these)
+
+- **An apply made outside the migration tool leaves no migration log row (9 Dec 2026, the max deploy):** when the
+  confirmation prompt can't reach the owner, the owner may run the part in the SQL editor, but then
+  `supabase_migrations.schema_migrations` never lists it. Record every such file in `sql/MANIFEST` with its part, and
+  prove the result by the read-only fingerprint against a fresh isolated rehearsal stopped at the same file, not by the
+  migration log.
 
 - **Production's default privileges are not in the isolated copy (8 Dec 2026):** on production, a new function or
   table in `public` gets `service_role` EXECUTE (functions) or every table privilege (tables) from Supabase's default

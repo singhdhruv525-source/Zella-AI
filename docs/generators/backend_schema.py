@@ -17,6 +17,8 @@ import sys
 # group, then table -> one-line purpose
 GROUPS = [
     ("Tenancy, people and access", {
+        "ownership_transfers": "A business's ownership transfer: a code to the owner, the new owner accepts, a 48 hour wait, then the roles swap (AA31; only the code's hash is kept).",
+        "support_access_grants": "Read-only support access to one business for one ticket, 2 hours, visible to the business, every view audited (AA32).",
         "businesses": "One row per business (tenant): name, industry, status, time zone, plan link.",
         "business_members": "A person's membership in a business and their role (owner, admin, manager, staff, viewer).",
         "business_invitations": "Team and owner invitations: email, role, token, expiry, who accepted.",
@@ -122,6 +124,8 @@ GROUPS = [
         "assignment_rules": "How new work is assigned to staff, and when to alert about unassigned work.",
     }),
     ("Calls and the AI receptionist", {
+        "released_phone_numbers": "Each released Zella Voice number and the business it last belonged to: only that business gets it back, any other only through an approved number move (server only).",
+        "released_phone_ids": "The voice provider phone ID of each released number that had one, under the same rule (server only).",
         "ai_call_verification_failures": "Failed booking checks per phone call (name and date, or confirmation code), three then a message (server only).",
         "concurrent_call_limit_reasons": "Why a Zella Voice owner set a business's calls-at-the-same-time limit: old and new limit, reason, who, linked audit row (server only).",
         "calls": "Every inbound and outbound call: numbers, status, outcome, summary, transcript (role-restricted).",
@@ -183,6 +187,11 @@ GROUPS = [
         "table_events": "History of table changes.",
     }),
     ("Messages and conversations", {
+        "texting_registrations": "A business's texting registration (10DLC), a record only; no row means not started.",
+        "business_texting_pauses": "A business's texting paused for a carrier spam flag (AA33); lifted only by the owner or the partner.",
+        "business_document_links": "Signed links to one document of one business, 7 days; only the SHA-256 of the code is kept.",
+        "business_documents": "Receipts and confirmations behind signed links; the facts are fixed when made, amounts in cents.",
+        "business_purge_notices": "Data deletion notices (M18): the address is kept only until the notice is finished, with no key to the business.",
         "conversations": "A thread with a customer on one channel.",
         "conversation_messages": "Messages in a conversation.",
         "conversation_notes": "Staff notes on a conversation.",
@@ -223,7 +232,7 @@ GROUPS = [
         "integration_secrets": "References to secrets for integrations (values in Vault).",
         "provider_health": "Latest health check per provider.",
     }),
-    ("Locations (sql/zella_location*.sql; built, not applied: listed once applied)", {
+    ("Locations (sql/zella_location*.sql)", {
         "locations": "A business's locations: one main named after it, more within its plan; status setting up, live, paused or closed.",
         "location_settings": "Only what is changed for one location (time zone, address, hours, closed days, greeting, transfers, services, knowledge).",
         "member_locations": "Members limited to chosen locations; no rows means every location.",
@@ -238,7 +247,6 @@ GROUPS = [
         "location_test_calls": "Setup test calls asked for a location's own number, in request order, with the number choice they tested.",
         "location_number_choices": "How each location gets its own number: a new number order or its own number forwarded, with its revision.",
         "location_close_moves": "What a closing location's bookings and callbacks became: moved, canceled, left, callbacks moved, messages or drafts.",
-        "location_email_intents": "Location and number confirmation emails waiting to be written into the platform outbox, one per event.",
     }),
     ("Offers, reviews and growth", {
         "offers": "Platform offers and promotions.",
@@ -251,6 +259,9 @@ GROUPS = [
         "reviews": "Reviews received and the reply drafts waiting for owner approval.",
     }),
     ("Billing and usage", {
+        "billing_extra_lines": "Paid extra locations and numbers on a business's Stripe subscription.",
+        "billing_next_bill_previews": "Stripe's preview of each business's next bill, kept with the time it was read.",
+        "payment_stop_events": "One row per business for its latest failed payment stop: when it began and ended, and whether it was only a dry run while payment_stop_live is off.",
         "plans": "Shared (standard) plans, for later. Readable only by billing admins and members of a business on that plan.",
         "business_plans": "Each business's own plan, versioned: tier label, price, setup fee, allowances, languages, trial; a change is a new version.",
         "billing_pack_catalog": "The fixed add-on pack prices (minutes, texts, emails).",

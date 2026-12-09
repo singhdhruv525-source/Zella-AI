@@ -26,8 +26,19 @@ Card 0 (read only) and Batch 1, each with the owner's approval and a read-only c
 evidence in `docs/admin/handoff/deploy-9dec-pm/`. In order: A1 `zella_service_role_default_grants` (20261209103311),
 A2 `zella_plan_audit_member_reads` (20261209103428) and A3 `zella_delivery_summary_outcomes` (20261209103654); all in
 `sql/MANIFEST`. No live switch changed. No edge function deployed (`owner-provision-business` still waits for other
-files). **Next, ready but not applied:** Batch 2, A4 `zella_phone_routing_identity` then A5
-`zella_released_number_moves`, each with its own approval.
+files). Batch 2 (A4 `zella_phone_routing_identity`, A5 `zella_released_number_moves`) went in with the maximum safe
+deploy set (next section).
+
+## Applied on 9 Dec 2026 pm, later: the maximum safe deploy set (98 files)
+
+The owner approved all five batches ("Yes, all 5 batches"). 98 files, each the file as on main `b53172dc`, in deploy
+order: files 1 to 29 through the migration tool (log 20261209122354 to 20261209132112), files 30 to 98 by the owner in
+the Supabase SQL editor (no migration log rows). All are in `sql/MANIFEST` ("max 1" to "max 98") and out of
+`deploy-order.txt`; the plan, the apply order, the per-batch md5 lists and every check are in
+`docs/admin/handoff/deploy-9dec-max/`. After file 98, production's fingerprint (read only) was 256 groups, 6,530 items,
+aggregate `5020a1bb`, equal to the isolated build. No live switch changed; no edge function or workflow deployed. The
+sections below still describe each file's step in words; where a step's file is in `sql/MANIFEST`, it is done. 54
+files stay pending, in `deploy-order.txt`'s order, each with the reason it was left out in the plan's section (2).
 
 ## Why the order matters
 

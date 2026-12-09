@@ -42,76 +42,15 @@
 # zella_stripe_plan_guard, zella_closures_local_day before zella_business_clock. zella_texting_sender goes on top of
 # zella_live_switches and zella_contact_window (messaging safety order, #237) (DEPLOY_ORDER.md, "Release rehearsal"). Change it in the same pull request as a new migration, or as a file moving to sql/MANIFEST.
 
-zella_event_dispatch
-zella_business_email
 zella_business_email_send
 zella_email_action_buttons
-zella_business_email_mailbox
-zella_call_routing_conflict
-zella_no_card_details
-zella_business_email_caps
-zella_business_email_mailbox_link
-zella_business_email_pending_domains
-zella_business_staff_notes               keeps: business_staff_notes; rename: business_staff_notes.business_id -> archived_business_id; the rollback keeps every note (business_id renamed archived_business_id, so business exports no longer find them), never deletes data (DB-4)
 zella_admin_attention
-zella_go_live_payment_wording
 # zella_industry_identity was applied on 9 Dec 2026 (sql/MANIFEST, migration 20261209051404); the next files still need it first
-zella_admin_industry_reads
-zella_admin_businesses_page
-zella_admin_setup_state
-zella_customer_timezone
-zella_reminder_times
-zella_greeting_brand
-zella_usage_month
-zella_cancellations_job
-zella_admin_documents
 zella_mfa_policy_gap
-zella_admin_plans_page
 zella_plan_limits_closed
-zella_pricing_v11
-zella_offers_owner_only
-zella_offer_payment_confirm
-zella_plan_discount_rule
-zella_plan_catalog_lock
 zella_stripe_plan_guard                  skip: superseded by zella_plan_step_guard (4 Dec 2026), never applied (docs/SCHEMA_STATUS.md)
-zella_plans_offers_reads
-zella_discount_controls
-zella_pricing_versions
-# merged to main 5 Dec 2026 (#227, plan step): step 9a of Plans and offers, needs zella_pricing_versions; supersedes
-# zella_stripe_plan_guard (never applied, DEPLOY_ORDER.md)
-zella_plan_step_guard
-zella_texting_registration
-zella_admin_access_safety                keeps: platform_access_requests; the rollback keeps every request, never deletes data (DB-4)
-zella_live_switches                      keeps: live_switch_requests; the rollback keeps every request, never deletes data (DB-4)
-zella_closures_local_day
 zella_industry_launch_gate
 zella_document_second_person
-zella_transfer_numbers_us
-zella_honest_numbers
-# rollback approvals: before the files whose rollbacks it guards (zella_platform_approvers, zella_admin_mfa_enrollment; its DEPLOY line)
-zella_platform_approvers                 keeps: platform_partner, live_switch_approvals, live_switch_stop_asks; the rollback keeps them with every row, never deletes data (DB-4)
-zella_ai_model_gate                      keeps: ai_model_choices, ai_model_eval_runs, ai_model_change_requests; the rollback keeps them with every row, never deletes data (DB-4)
-zella_locations
-zella_location_reservations
-zella_location_pilot
-zella_setup_test_calls                   keeps: setup_test_calls; the rollback keeps every row, never deletes data (DB-4)
-zella_number_order_approvers             keeps: number_orders.reminded_at; the rollback keeps the column with its values, never deletes data (DB-4)
-zella_number_moves                       keeps: number_moves; the rollback keeps every row, never deletes data (DB-4)
-zella_emergency_ack                      keeps: emergency_ack_alerts; the rollback keeps every row, never deletes data (DB-4)
-zella_location_lifecycle
-zella_call_samples                       keeps: call_samples; the rollback keeps every verdict, never deletes data (DB-4)
-zella_call_search
-zella_knowledge_gap_counts
-zella_location_go_live
-zella_ai_rollouts                        keeps: ai_change_rollouts; the rollback keeps every row, never deletes data (DB-4)
-zella_provider_rates
-zella_aiphone_today
-zella_location_book_anyway
-zella_location_time_zone
-zella_location_screens
-zella_location_close_choices
-zella_location_numbers
-zella_contact_window
 zella_texting_sender
 zella_texting_range_guard
 zella_texting_inbound
@@ -122,86 +61,44 @@ zella_emergency_alert_email
 # zella_message_caller_match and zella_callback_customer were applied on 7 Dec 2026 (sql/MANIFEST; D-256)
 zella_callback_customer_backfill         skip: never apply (D-257): skipped at the 7 Dec 2026 deploy, where production had 0 callbacks (nothing to mark); kept as the record (docs/admin/DEPLOY_ORDER.md, docs/SCHEMA_STATUS.md)
 zella_check_renewals_stripe
-zella_location_emails
-zella_location_number_billing
-zella_email_intents_one_queue
-zella_billing_email_fixes
 zella_stripe_embedded_checkout
 zella_stripe_owner_pay
-zella_email_must
-zella_email_documents
-zella_email_purge_notice
-zella_billing_admin_reads
 zella_ai_dates
 zella_calendar_all_day
 zella_overnight_hours
 zella_email_emergency_ack
 zella_email_industry_updates
-zella_email_number_moves
 zella_business_number_moves
 zella_email_read_only
 zella_email_safety_lines
-zella_email_texting_registration
 zella_owner_dates
 zella_date_cosmetics
 zella_invitation_resend_authorization
-zella_invite_email_gate
-zella_resend_lock_order   # #722: right after zella_invite_email_gate, whose zella_staff_invite_resend (md5 315b080e) it accepts; no later pending file replaces that function
 zella_display_timezone
-zella_ownership_transfer
-zella_support_access
-zella_texting_pause
-zella_email_texting_pause
 zella_american_dates
 zella_extra_line_money_rules
-zella_rollover_minutes_cap
 zella_pack_90_days
-zella_business_addons
-zella_billing_tab_reads
 zella_extra_number_capacity
-zella_setup_actor
-zella_setup_saves
-zella_email_switch_on_cutoff
-zella_erase_customer_resolution_note
-zella_payments_read_access
-zella_customer_erasure_hold
-zella_admin_mfa_enrollment
-zella_message_code_mask
-zella_calendar_link_guard
 # merged to main 5 Dec 2026 (#231, #230, #246, #247): after their prerequisites, before money_dates (which stays last)
-zella_erased_notes_cleanup
 zella_onboarding_pack_90_days
 zella_billing_email_autopay   # #687 (D-136): billing chain step 7 (DEPLOY_ORDER.md), after step 6; needs zella_billing_email_fixes' zella_billing_email_common (no file between them replaces it) and owner-pay's customer.subscription.updated handler (zella_stripe_owner_pay, or zella_extra_line_money_rules' on it), which records collection_method
 zella_staff_sms_dry_run
-zella_partner_equal_owner
-zella_partner_equal_owner_pending
-# merged to main 5 Dec 2026 (#256): it needs only production's receiver
-# merged to main 5 Dec 2026 (#232): it needs only production's retention and legal hold functions
 zella_record_suggestion_tenant
 zella_voice_model_list                   skip: needs the owner's platform setting voice_llm_vapi_models (the model ids are configuration, never in the repository)
 zella_call_attempts_cap
 zella_envelope_reminders
 # merged to main 6 Dec 2026 (after 59e971bb), each after its prerequisites and before zella_money_dates:
-# erasure: after zella_erased_notes_cleanup (#231); lost_reason right after qualification (its ORDER line)
-zella_erase_customer_qualification
-zella_erase_customer_lost_reason
 # work envelope: follow-up texts; the reminder retry wait after zella_envelope_reminders (#672)
 zella_envelope_followup_texts
 zella_reminder_retry_wait
 zella_reminder_unknown   # #677 (merged): after zella_envelope_reminders (its claim token) and zella_contact_window (the claim version it edits)
-# failed payment stop: after zella_live_switches and zella_platform_approvers; the writes after it and zella_invite_email_gate
-zella_payment_stop
+# failed payment stop: zella_payment_stop, zella_live_switches, zella_platform_approvers and zella_invite_email_gate were
+# applied on 9 Dec 2026 pm (sql/MANIFEST); the writes need them
 zella_payment_stop_writes
-# each needs only production (or works before and after zella_pricing_v11)
 zella_payment_stop_calls   # R12c (#679): after zella_payment_stop, whose version (adab91fd) it checks, and after zella_calls_at_same_time (applied to production 8 Dec 2026, card 10), whose zella_assistant_for_call (c53f11fc) it accepts and keeps card 10's change in (86d2f66d); calls_at_same_time refuses this file's version; before zella_money_dates, which must accept its zella_call_gate
 zella_payment_stop_calls_validate   # reviewer P1 on #679: right after zella_payment_stop_calls, whose NOT VALID outcome check it scans (its own transaction, SHARE UPDATE EXCLUSIVE, so calls are never held up); refuses any other check (VERSION_MISMATCH)
 zella_owner_invitation_acceptance
-# brand name in full: after zella_transfer_numbers_us, zella_contact_window and zella_business_clock (its ORDER line)
-zella_brand_name_full
 zella_money_dates
-zella_phone_routing_identity   # #263 (TEN-11): needs only production's business_phone_numbers; no pending file replaces its trigger or function. Before zella_released_number_moves (#266), whose version check needs it
-zella_released_number_moves  keeps: released_phone_numbers, released_phone_ids; release history is a record (DB-4): the rollback removes only the triggers and functions, and the file reuses the kept tables when applied again   # 266 (D-89): right after zella_phone_routing_identity (its version check needs that guard)
-zella_texting_registration_send_again   # D-93 (#276): after zella_texting_registration (its table); its column grant lists every column then present
 zella_one_callback_per_transfer   # D-95 (#278): after zella_tool_policy_shared (and #725 zella_callback_customer, applied 7 Dec), whose zella_create_callback it accepts (9285ad0b, 8786da22); the next line's zella_emergency_callback_late_failure (#292) changes that function again and accepts this file's results (b4101afb, 2390e0c9)
 zella_emergency_callback_late_failure   # D-108 (#292): right after zella_one_callback_per_transfer, whose zella_create_callback (b4101afb, 2390e0c9) it accepts; production's zella_calls_to_callbacks (d806852d); no later file changes either
 zella_erase_customer_everything   # #686 (D-139): after zella_erase_customer_lost_reason (#684), whose versions its guard accepts; zella_payment_stop_writes lets the erasure through (its zella_erase_customer frame); after zella_merge_keeps_opt_out (#728) once listed (its guard accepts #728's versions; the two files' edits commute)
@@ -215,5 +112,6 @@ zella_erase_customer_everything   # #686 (D-139): after zella_erase_customer_los
 zella_form_lead_match   keeps: index customers_form_lead_key_idx, index customers_form_lead_phone_key_idx, index customers_form_lead_email_key_idx; its rollback leaves the three marked indexes for the owner's separate DROP INDEX CONCURRENTLY step (its header; REL-1, AI-12)
 # Applied on 9 Dec 2026 pm and moved to sql/MANIFEST (docs/admin/handoff/deploy-9dec-pm/): zella_service_role_default_grants,
 # zella_plan_audit_member_reads and zella_delivery_summary_outcomes (cards A1 to A3).
-zella_admin_number_assign   # 607 (TEN-11): after zella_number_moves, zella_phone_routing_identity and zella_released_number_moves (its version check needs all three); no pending file replaces its functions or triggers
-zella_number_move_closed_destination   # D-272 (#607): replaces zella_number_moves's zella_number_move_complete (4ab99e2a -> 50ef298c), which no other pending file changes; after zella_admin_number_assign, whose move guard the completion still meets; its rollback before zella_number_moves's
+# Applied on 9 Dec 2026 pm, the maximum safe deploy set, and moved to sql/MANIFEST (docs/admin/handoff/deploy-9dec-max/):
+# 98 files, listed there in apply order (MANIFEST lines "max 1" to "max 98"). The files above were not in that set and
+# stay pending in this order; none of them was changed by it.
