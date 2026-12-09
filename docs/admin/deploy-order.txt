@@ -171,6 +171,7 @@ zella_calendar_link_guard
 # merged to main 5 Dec 2026 (#231, #230, #246, #247): after their prerequisites, before money_dates (which stays last)
 zella_erased_notes_cleanup
 zella_onboarding_pack_90_days
+zella_billing_email_autopay   # #687 (D-136): billing chain step 7 (DEPLOY_ORDER.md), after step 6; needs zella_billing_email_fixes' zella_billing_email_common (no file between them replaces it) and owner-pay's customer.subscription.updated handler (zella_stripe_owner_pay, or zella_extra_line_money_rules' on it), which records collection_method
 zella_staff_sms_dry_run
 zella_partner_equal_owner
 zella_partner_equal_owner_pending
@@ -212,5 +213,6 @@ zella_texting_registration_send_again   # D-93 (#276): after zella_texting_regis
 zella_one_callback_per_transfer   # D-95 (#278): after zella_tool_policy_shared (and #725 zella_callback_customer, applied 7 Dec), whose zella_create_callback it accepts (9285ad0b, 8786da22); the next line's zella_emergency_callback_late_failure (#292) changes that function again and accepts this file's results (b4101afb, 2390e0c9)
 zella_emergency_callback_late_failure   # D-108 (#292): right after zella_one_callback_per_transfer, whose zella_create_callback (b4101afb, 2390e0c9) it accepts; production's zella_calls_to_callbacks (d806852d); no later file changes either
 zella_erase_customer_everything   # #686 (D-139): after zella_erase_customer_lost_reason (#684), whose versions its guard accepts; zella_payment_stop_writes lets the erasure through (its zella_erase_customer frame); after zella_merge_keeps_opt_out (#728) once listed (its guard accepts #728's versions; the two files' edits commute)
+zella_service_role_default_grants   # 8 Dec 2026 deploy follow-up: after zella_dispatch_destination and zella_auto_reload_cap_max (applied 8 Dec 2026), whose functions (md5) and table it checks; changes nothing where there is nothing to revoke
 zella_admin_number_assign   # 607 (TEN-11): after zella_number_moves, zella_phone_routing_identity and zella_released_number_moves (its version check needs all three); no pending file replaces its functions or triggers
 zella_number_move_closed_destination   # D-272 (#607): replaces zella_number_moves's zella_number_move_complete (4ab99e2a -> 50ef298c), which no other pending file changes; after zella_admin_number_assign, whose move guard the completion still meets; its rollback before zella_number_moves's
