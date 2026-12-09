@@ -812,19 +812,56 @@ customer erasure, and every erasure request, fails with a not-null violation and
    Alerts and events not yet sent or processed are stopped, and a workflow run still going is ended (cancelled), so a
    late finish is ignored and writes nothing back (D-232). Adds `zella_erase_redact_json` (no grants).
 
-Not erased by steps 5 to 8 (follow-ups for the owner):
+9. `sql/zella_erase_customer_other_refs.sql` (D-139 follow-up 4), right after step 8: other customers' links to the
+   erased customer end, without changing their own data. An approval loses its approver, also one given through a relationship naming them. An appointment, charge or
+   plan loses its link to the erased customer's record. A relationship naming the erased customer is revoked
+   (`related_customer_id` is NOT NULL, so it can't be emptied). The customer's recurring plans end (`is_active` false)
+   and `zella_recurring_generate` skips any plan of an erased customer. The late writers `zella_relationship_save`,
+   `zella_create_charge`, `zella_recurring_save` and `zella_consent_record` then refuse the erased customer, or a record of theirs, with
+   `CUSTOMER_ERASED`, also when they were waiting for the erasure (D-232). The other writers of those families, `zella_charge_payment_write` (the money path behind `zella_record_charge_payment` and the payment webhooks), `zella_set_charge_status`, `zella_relationship_revoke` and `zella_consent_revoke`, take the customer before their row lock (the erasure's order) and then throw an erased customer's free text away while the action still happens: a payment is still recorded (the money moved; D-139 keeps amounts for taxes) without its note, a status still changes and a relationship or consent can still be revoked (it ends a permission; NN-8) without its reason (found by review). Apply
+   `sql/zella_business_clock.sql` before this step: its guard accepts only production's `zella_relationship_save`. Its
+   rollback restores all ten functions it changes and refuses (`ROLLBACK_BLOCKED`, naming the count, nothing changed)
+   while any erased customer exists: roll forward instead. The count includes customers erased before step 5, so it
+   may be unavailable from the day it is applied (step 5's read-only count tells). Every writer this step fences takes
+   the customer before any row of theirs (checked on the third review), so none deadlocks with an erasure.
+
+Not erased by steps 5 to 9 (follow-ups for the owner):
 
 - Stored files: the customer's record files are marked removed, and the existing clean up (`zella_record_file_cleanup`, the record-files bucket) deletes the objects when it runs. Business exports: handled by step 7; the files in the `business-exports` bucket are deleted by `sql/zella_export_file_purge.sql` (PR #700) once its switch is on.
 - Provider copies: Vapi call recordings and transcripts are queued in `provider_deletions` (sent only while `vapi_deletion_live` is on). Not covered: Telnyx (text messages, call records), the email provider (sent emails and their events), Meta (Messenger, Instagram and WhatsApp threads), Google and Microsoft calendar events (the title change is queued for calendar sync; nothing else there is cleared), n8n run data, and database backups (they expire on rotation, PRV-5).
 - `calls.metadata`: cleared by step 6 except the keys the call triggers read.
 - Rows with no customer key: handled by step 8 when they carry one of the customer's ids. Left, never guessed at: rows that carry only a number, email or words (for example an event with only the caller's number), Meta lead events (no sender id), `reviews` (public reviews), and the platform's own `platform_alerts` and `platform_emails`.
-- Other customers' rows that point to this customer: `customer_relationships.related_customer_id`, `customer_consents.given_by_customer_id`, `record_approvals.approver_customer_id`, and appointments of another customer on this customer's record. They are left as they are.
+- Other customers' rows that point to this customer: handled by step 9. `customer_consents.given_by_customer_id` (NOT NULL) is kept: a consent the erased person gave for someone else (for example a parent for a child) stays valid and points at the erased, empty customer row. Owner decision (5 Dec 2026): kept, because it points at an emptied customer row that holds no personal data, and revoking another customer's consent would harm that customer.
 - Kept on purpose, owner to confirm: `contact_consents` untouched, opt-in records as well as opt-outs, with their number, email and `evidence` (NN-8; whether the opt-in records need keeping after an erasure is for counsel), and `spam_list_entries` (a blocked number stays blocked).
 - Left open (D-232): a Meta token handed out just before an erasure began can still be used for that one send moments after it commits (the send is outside the database).
 - Left open (lock order, third review): `zella_receive_inbound_email` can deadlock with an erasure when an email replies to an old thread of a customer who is being erased: it takes the thread's conversation (share) and then, linking the sender it matched, needs the customer, while the erasure holds the customer and waits for that conversation. PostgreSQL ends one of the two and nothing half done is kept (the provider retries the webhook). The fix later: `zella_receive_inbound_email` takes the matched customer's key share first (`zella_customer_erased`), before any conversation, as the voice-path writers now do (#690).
 - Question for counsel: whether a law needs the requester's name and contact kept on `data_rights_requests`. They are cleared now (D-139).
 
+Provider copies (D-139): design note for the owner, not built. Each provider needs its own deletion queue entry (like
+`provider_deletions` for Vapi), its own live switch (off by default, dry run when off, ARC-8), one at a time and one
+business first. What each provider allows must be confirmed against its current documentation before building.
+
+1. Calendars (Google, Microsoft), first: the simplest and the most visible to the business. Both APIs delete an event
+   by id. The existing `calendar_sync_queue` already has a `delete` action, so erasure can queue a delete for each erased
+   appointment that has an `external_event_id`. Switch: the existing calendar sync switch.
+2. Telnyx, second: call recordings can be deleted by id through the API. Message records and call detail records are
+   the provider's own records; whether message text can be removed must be confirmed with Telnyx (it may be a retention
+   setting on the account instead). Switch: `telnyx_deletion_live`.
+3. n8n run data, third: no per-customer delete is needed if successful runs are not kept (AUT-10). Set execution data
+   pruning to a short age and delete failed runs that hold personal data through the n8n API. Switch: none (a setting
+   change, owner approved).
+4. Resend (email), fourth: sent emails stay in the provider's logs for its retention period. Confirm whether Resend can
+   delete one email's content; if not, the answer is a shorter retention on the account. Switch: `email_deletion_live`.
+5. Meta (Messenger, Instagram, WhatsApp), last: a business generally can't delete what a person sent in their own
+   conversation; WhatsApp media can be deleted by id. Most of this is a disclosure, not a deletion. Switch:
+   `meta_deletion_live` for the parts that can be deleted.
+
+Question for counsel (also above): whether a law needs the requester's name and contact kept on
+`data_rights_requests`. D-139 clears them.
+
 Rollback: first put the Meta Sender workflow back (its "Get token" step on `zella_meta_token`), then
+`sql/rollback/zella_erase_customer_other_refs_rollback.sql` (it refuses, `ROLLBACK_BLOCKED`, while any erased customer
+exists), then
 `sql/rollback/zella_erase_customer_unkeyed_copies_rollback.sql`, then
 `sql/rollback/zella_erase_customer_export_copies_rollback.sql` (it refuses, `ROLLBACK_BLOCKED`, while an export an
 erasure marked is still being made; and before #283's rollback when #283 went first), then

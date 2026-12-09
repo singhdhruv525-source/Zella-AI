@@ -214,3 +214,4 @@ zella_erase_customer_everything   # #686 (D-139): after zella_erase_customer_los
 zella_erase_customer_call_metadata   # #690 (D-139, D-232): right after zella_erase_customer_everything (#686), whose helper version its guard accepts
 zella_erase_customer_export_copies   # #692 (D-139, D-264): right after zella_erase_customer_call_metadata (#690), whose helper version its guard accepts; and after zella_export_no_model (#283) once that is listed: #283's guard accepts only production's zella_export_rows, so #283 is applied first
 zella_erase_customer_unkeyed_copies   # #696 (D-139, D-232): right after zella_erase_customer_export_copies (#692), whose helper version its guard accepts
+zella_erase_customer_other_refs   # #698 (D-139, D-232): right after zella_erase_customer_unkeyed_copies (#696), whose helper version its guard accepts; after zella_business_clock (its guard accepts only production's zella_relationship_save)

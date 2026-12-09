@@ -181,7 +181,7 @@ do $$
 declare
   owner_id constant uuid := gen_random_uuid(); manager_id constant uuid := gen_random_uuid(); staff_id constant uuid := gen_random_uuid();
   other_owner_id constant uuid := gen_random_uuid();
-  biz uuid; other_biz uuid; target uuid; neighbour uuid; elsewhere uuid; elsewhere2 uuid; auto_a uuid; auto_b uuid; erasure uuid;
+  biz uuid; other_biz uuid; target uuid; neighbour uuid; neighbour2 uuid; elsewhere uuid; elsewhere2 uuid; auto_a uuid; auto_b uuid; erasure uuid;
 begin
   set local session_replication_role = replica;
   insert into public.businesses (name, industry_id, is_active) select 'Erase everything test', id, true from public.industries limit 1 returning id into biz;
@@ -201,11 +201,14 @@ begin
   insert into public.customers (business_id, first_name, phone, email, notes) values (biz, 'NEIGHBOURSECRET', '+15555550101', 'neighbour@example.com', 'NEIGHBOURSECRET notes') returning id into neighbour;
   insert into public.customers (business_id, first_name, phone, email, notes) values (other_biz, 'OTHERSECRET', '+15555550102', 'other@example.com', 'OTHERSECRET notes') returning id into elsewhere;
   insert into public.customers (business_id, first_name) values (other_biz, 'OTHERSECRET relative') returning id into elsewhere2;
+  -- the neighbour's relationship names another customer: links that point to the target are covered by
+  -- tests/erase_customer_other_refs (D-139 follow up 4)
+  insert into public.customers (business_id, first_name) values (biz, 'NEIGHBOURSECRET relative') returning id into neighbour2;
   perform pg_temp.reg('customers', 'id', target::text, 'target');
   perform pg_temp.reg('customers', 'id', neighbour::text, 'neighbour');
   perform pg_temp.reg('customers', 'id', elsewhere::text, 'other');
   perform pg_temp.make(biz, target, neighbour, auto_a, 'target', 'TARGETSECRET', '+15555550100', 'target@example.com');
-  perform pg_temp.make(biz, neighbour, target, auto_a, 'neighbour', 'NEIGHBOURSECRET', '+15555550101', 'neighbour@example.com');
+  perform pg_temp.make(biz, neighbour, neighbour2, auto_a, 'neighbour', 'NEIGHBOURSECRET', '+15555550101', 'neighbour@example.com');
   perform pg_temp.make(other_biz, elsewhere, elsewhere2, auto_b, 'other', 'OTHERSECRET', '+15555550102', 'other@example.com');
   insert into public.data_rights_requests (business_id, customer_id, kind, requester_name, requester_contact, note)
     values (biz, target, 'erase', 'TARGETSECRET requester', 'target@example.com', 'TARGETSECRET asked') returning id into erasure;

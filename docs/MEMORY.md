@@ -295,6 +295,15 @@ inactive, except `zella_usage_thresholds` and `zella_billing_reconcile` (checked
   erasure keeps its words as an unknown caller's call.
   Also found: nothing deletes
   the files of an expired business export in the `business-exports` bucket.
+  Also found: nothing deletes
+  the files of an expired business export in the `business-exports` bucket. D-139 follow-ups 1 to 4 are built as stacked
+  pull requests (call metadata, export copies, copies without a customer key, other customers' links); provider copies
+  have a design note in `docs/admin/DEPLOY_ORDER.md`, not built.
+  #698 second review (8 Dec 2026): `zella_charge_payment_write`, `zella_set_charge_status`, `zella_relationship_revoke`
+  and `zella_consent_revoke` wrote a note or reason for an erased customer. They now take the customer first and drop
+  the free text while the action still happens (refusing would lose a payment the provider took, or keep a permission
+  alive; the owner may prefer refusal for the staff-only status change). The rollback refuses while any erased
+  customer exists, and its header names all ten functions it restores.
   Erasure and business exports (#692, second review, 8 Dec 2026): the rollback of
   `sql/zella_erase_customer_export_copies.sql` dropped the trigger that ends an export an erasure marked while it was
   being made, so that export then finished ready for 7 days with the customer in it; it now refuses
