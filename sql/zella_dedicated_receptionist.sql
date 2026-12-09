@@ -4,14 +4,16 @@
 --   business_assistants        one row per business: its saved Vapi assistant's lifecycle and sync state, the work item
 --                              (ARC-4) the assistant-sync worker claims. Row security on, no member policy, only the two
 --                              step sign in restrictive policy; no grant to anon or members, the server key reads only.
---   business_assistant_events  append only (an update is refused for every role); codes and paths, never configuration
+--   business_assistant_events  append only (an update, delete or truncate is refused for every role; only a business
+--                              purge's cascade removes a business's events); codes and paths, never configuration
 --                              text, values or a provider body (SEC-14).
 --   Settings (recorded in zella_migration_settings, so the rollback removes only them; a value already there is kept):
 --     dedicated_receptionist_live  false. Off = dry run: payloads are prepared and recorded, nothing is sent (§7.2).
 --     dedicated_receptionist_scope {"mode":"pilot","business_ids":[]} (or {"mode":"all"}).
 --     assistant_sync_per_minute    30, the platform-wide Vapi request rate for the worker (§3.6).
---   The switch is listed in live_switch_catalog when that table exists (sql/zella_live_switches.sql, pending): two
---   people to turn it on, one to turn it off, like every listed switch. Apply this file again after that file to list it.
+--   The switch is listed in live_switch_catalog (sql/zella_live_switches.sql, in production since 9 Dec 2026): two
+--   people to turn it on, one to turn it off, like every listed switch. Where that table doesn't exist (a fresh
+--   database), the row is skipped; apply this file again after that file to list it.
 --   Both tables are listed in payment_stop_tables as not guarded ("server record": only the server key writes them).
 --   zella_dedicated_receptionist_live()            server only: the switch.
 --   zella_assistant_in_scope(business)             server only: the scope names the business (pilot list, or all).
@@ -49,7 +51,8 @@ begin
       ('public.zella_admin_dedicated_receptionist_scope(jsonb,text)', '54dc4e50258aeb02960835e41a625163'),
       ('public.zella_admin_business_assistant(uuid)', '64b3b98c49a66d930c69ebaada47d97d'),
       ('public.zella_admin_business_assistant_events(uuid,bigint)', 'eace9e895925e2a1e6cf8d64c446b011'),
-      ('public.zella_business_assistant_events_append_only()', '58e17e10f478900602f3680231eed29d')) v(sig, want) loop
+      ('public.zella_business_assistant_events_append_only()', '8243ecf0d399aa2d389d4afc6ca92c99'),
+      ('public.zella_business_assistant_events_no_truncate()', '0406f55e5398e98ec57a6be2d3f9d8f3')) v(sig, want) loop
     if to_regprocedure(f.sig) is not null and md5(pg_get_functiondef(f.sig::regprocedure)) <> f.want then
       raise exception 'VERSION_MISMATCH: % already exists and is not this file''s version', f.sig;
     end if;
@@ -153,12 +156,29 @@ CREATE OR REPLACE FUNCTION public.zella_business_assistant_events_append_only()
  SET search_path TO ''
 AS $function$
 begin
-  raise exception 'APPEND_ONLY: business_assistant_events rows are never changed';
+  -- a business purge's cascade is the only delete: the business row is already gone when it runs
+  if tg_op = 'DELETE' and not exists (select 1 from public.businesses b where b.id = old.business_id) then
+    return old;
+  end if;
+  raise exception 'APPEND_ONLY: business_assistant_events rows are never changed or deleted';
 end $function$;
 revoke all on function public.zella_business_assistant_events_append_only() from public, anon, authenticated, service_role;
 drop trigger if exists zella_business_assistant_events_append_only_trg on public.business_assistant_events;
-create trigger zella_business_assistant_events_append_only_trg before update on public.business_assistant_events
+create trigger zella_business_assistant_events_append_only_trg before update or delete on public.business_assistant_events
   for each row execute function public.zella_business_assistant_events_append_only();
+
+CREATE OR REPLACE FUNCTION public.zella_business_assistant_events_no_truncate()
+ RETURNS trigger
+ LANGUAGE plpgsql
+ SET search_path TO ''
+AS $function$
+begin
+  raise exception 'APPEND_ONLY: business_assistant_events is never truncated';
+end $function$;
+revoke all on function public.zella_business_assistant_events_no_truncate() from public, anon, authenticated, service_role;
+drop trigger if exists zella_business_assistant_events_no_truncate_trg on public.business_assistant_events;
+create trigger zella_business_assistant_events_no_truncate_trg before truncate on public.business_assistant_events
+  for each statement execute function public.zella_business_assistant_events_no_truncate();
 
 -- 3. listed for the payment stop's completeness check (R12b): server records, not guarded
 insert into public.payment_stop_tables (table_name, guarded, why)

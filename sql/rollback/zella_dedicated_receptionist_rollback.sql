@@ -1,4 +1,4 @@
--- Zella Voice: rollback of sql/zella_dedicated_receptionist.sql. Removes the six functions, the append-only trigger,
+-- Zella Voice: rollback of sql/zella_dedicated_receptionist.sql. Removes the seven functions, the append-only triggers,
 -- the two tables, their payment_stop_tables rows, its catalog row (when live_switch_catalog exists) and only the
 -- settings it recorded in zella_migration_settings. A rollback never deletes data: refuses (ROWS_EXIST) while
 -- business_assistants or business_assistant_events has a row, and (SWITCH_ON) while dedicated_receptionist_live is on
@@ -24,7 +24,8 @@ begin
       ('public.zella_admin_dedicated_receptionist_scope(jsonb,text)', '54dc4e50258aeb02960835e41a625163'),
       ('public.zella_admin_business_assistant(uuid)', '64b3b98c49a66d930c69ebaada47d97d'),
       ('public.zella_admin_business_assistant_events(uuid,bigint)', 'eace9e895925e2a1e6cf8d64c446b011'),
-      ('public.zella_business_assistant_events_append_only()', '58e17e10f478900602f3680231eed29d')) v(sig, want) loop
+      ('public.zella_business_assistant_events_append_only()', '8243ecf0d399aa2d389d4afc6ca92c99'),
+      ('public.zella_business_assistant_events_no_truncate()', '0406f55e5398e98ec57a6be2d3f9d8f3')) v(sig, want) loop
     if to_regprocedure(f.sig) is not null and md5(pg_get_functiondef(f.sig::regprocedure)) <> f.want then
       raise exception 'VERSION_MISMATCH: % is not sql/zella_dedicated_receptionist.sql''s version; nothing was rolled back', f.sig;
     end if;
@@ -54,6 +55,7 @@ drop function if exists public.zella_dedicated_receptionist_live();
 drop table if exists public.business_assistant_events;
 drop table if exists public.business_assistants;
 drop function if exists public.zella_business_assistant_events_append_only();
+drop function if exists public.zella_business_assistant_events_no_truncate();
 delete from public.payment_stop_tables where table_name in ('business_assistants', 'business_assistant_events');
 delete from public.platform_settings where key in (select key from public.zella_migration_settings where migration = 'zella_dedicated_receptionist');
 delete from public.zella_migration_settings where migration = 'zella_dedicated_receptionist';

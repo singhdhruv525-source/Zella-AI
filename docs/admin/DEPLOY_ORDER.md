@@ -2300,11 +2300,13 @@ after (`NN-4`).
    (read committed; 3 second lock wait). It adds the server-only tables `business_assistants` and
    `business_assistant_events`, the settings `dedicated_receptionist_live` (false), `dedicated_receptionist_scope`
    (`{"mode":"pilot","business_ids":[]}`) and `assistant_sync_per_minute` (30), and the admin reads. Nothing writes the
-   tables yet and nothing reads the switch on a call: no call, page or provider changes. When
-   `sql/zella_live_switches.sql` is applied after it, apply this file again (safe twice) so the switch is listed in
-   `live_switch_catalog` (two people to turn it on). Verify:
+   tables yet and nothing reads the switch on a call: no call, page or provider changes. `live_switch_catalog` is in
+   production (`sql/zella_live_switches.sql`, applied 9 Dec 2026 in deploy batch B3), so the first apply lists the
+   switch there (two people to turn it on, one to turn it off). On a fresh database without that table, the row is
+   skipped; applying this file again after `sql/zella_live_switches.sql` adds it (safe twice). Verify:
    `select key, value from public.platform_settings where key in ('dedicated_receptionist_live', 'dedicated_receptionist_scope', 'assistant_sync_per_minute') order by key;`
-   shows `30`, `false` and the empty pilot, and `select count(*) from public.business_assistants;` returns 0. Turning the
+   shows `30`, `false` and the empty pilot, `select sort from public.live_switch_catalog where key = 'dedicated_receptionist_live';` returns 180,
+   and `select count(*) from public.business_assistants;` returns 0. Turning the
    switch on and setting the scope are separate owner steps (spec §7.3 steps 5 and 9). Rollback:
    `sql/rollback/zella_dedicated_receptionist_rollback.sql` (refuses while a row or event exists, or the switch is on).
-   Tests: `tests/dedicated_receptionist/run.sh` (56 checks), `tests/tenant_isolation/suite/dedicated_receptionist_test.sql`.
+   Tests: `tests/dedicated_receptionist/run.sh` (59 checks), `tests/tenant_isolation/suite/dedicated_receptionist_test.sql`.

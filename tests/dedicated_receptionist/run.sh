@@ -28,13 +28,13 @@ as() { local c
 A=7e000000-0000-4000-8000-00000000000a; B=7e000000-0000-4000-8000-00000000000b; C=7e000000-0000-4000-8000-00000000000c
 u() { echo "7e000000-0000-4000-8000-0000000000$1"; }     # u a1 = A's owner .. a5 = viewer; f1 Zella Voice owner
 FILE="$REPO/sql/zella_dedicated_receptionist.sql"; RB="$REPO/sql/rollback/zella_dedicated_receptionist_rollback.sql"
-FNS="'zella_dedicated_receptionist_live', 'zella_assistant_in_scope', 'zella_admin_dedicated_receptionist_scope', 'zella_admin_business_assistant', 'zella_admin_business_assistant_events', 'zella_business_assistant_events_append_only'"
+FNS="'zella_business_assistant_events_no_truncate', 'zella_dedicated_receptionist_live', 'zella_assistant_in_scope', 'zella_admin_dedicated_receptionist_scope', 'zella_admin_business_assistant', 'zella_admin_business_assistant_events', 'zella_business_assistant_events_append_only'"
 fp() { q "select concat_ws('|', (select string_agg(p.oid::regprocedure::text, ',' order by p.oid::regprocedure::text) from pg_proc p where p.proname in ($FNS)),
   to_regclass('public.business_assistants'), to_regclass('public.business_assistant_events'),
   (select string_agg(key || '=' || value::text, ',' order by key) from public.platform_settings where key in ('dedicated_receptionist_live', 'dedicated_receptionist_scope', 'assistant_sync_per_minute')),
   (select string_agg(table_name || ':' || guarded, ',' order by table_name) from public.payment_stop_tables where table_name like 'business_assistant%'))"; }
 FP0=""
-FP="zella_admin_business_assistant(uuid),zella_admin_business_assistant_events(uuid,bigint),zella_admin_dedicated_receptionist_scope(jsonb,text),zella_assistant_in_scope(uuid),zella_business_assistant_events_append_only(),zella_dedicated_receptionist_live()|business_assistants|business_assistant_events|assistant_sync_per_minute=30,dedicated_receptionist_live=false,dedicated_receptionist_scope={\"mode\": \"pilot\", \"business_ids\": []}|business_assistant_events:false,business_assistants:false"
+FP="zella_admin_business_assistant(uuid),zella_admin_business_assistant_events(uuid,bigint),zella_admin_dedicated_receptionist_scope(jsonb,text),zella_assistant_in_scope(uuid),zella_business_assistant_events_append_only(),zella_business_assistant_events_no_truncate(),zella_dedicated_receptionist_live()|business_assistants|business_assistant_events|assistant_sync_per_minute=30,dedicated_receptionist_live=false,dedicated_receptionist_scope={\"mode\": \"pilot\", \"business_ids\": []}|business_assistant_events:false,business_assistants:false"
 row() { echo "insert into public.business_assistants (business_id, lifecycle, sync, vapi_assistant_id) values ('$1', '$2', '$3', $4)"; }
 
 [ "$(fp)" = "$FP0" ] && ok "before: no tables, no switch, no functions" || bad "before $(fp)"
@@ -48,7 +48,7 @@ q "update public.platform_settings set value = '{\"mode\":\"pilot\",\"business_i
 "${P[@]}" -d "$DB" -f "$FILE" > /dev/null 2>&1 && ok "applies again" || bad "second apply"
 [ "$(q "select value ->> 'business_ids' from public.platform_settings where key = 'dedicated_receptionist_scope'")" = "[\"$C\"]" ] && ok "a second apply keeps a scope already set" || bad "scope reset"
 q "update public.platform_settings set value = '{\"mode\":\"pilot\",\"business_ids\":[]}' where key = 'dedicated_receptionist_scope'" > /dev/null
-[ "$(fp)" = "$FP" ] && ok "two tables, six functions, the switch off, the empty pilot, 30 a minute, both tables listed as not guarded" || bad "fp $(fp)"
+[ "$(fp)" = "$FP" ] && ok "two tables, seven functions, the switch off, the empty pilot, 30 a minute, both tables listed as not guarded" || bad "fp $(fp)"
 [ "$(q "select string_agg(key, ',' order by key) from public.zella_migration_settings where migration = 'zella_dedicated_receptionist'")" = "assistant_sync_per_minute,dedicated_receptionist_live,dedicated_receptionist_scope" ] \
   && ok "the three settings are recorded, so the rollback removes only them" || bad "recorded"
 [ "$(q "select count(*) from pg_class where relname = 'live_switch_catalog'")" = 0 ] && ok "no live switch catalog here (not applied): nothing listed, no error" || bad "catalog"
@@ -80,6 +80,13 @@ v=$(q "update public.business_assistant_events set kind = 'created'"); [[ "$v" =
 v=$(q "insert into public.business_assistant_events (business_id, kind) values ('$A', 'sent_by_hand')"); [[ "$v" == *business_assistant_events_kind_check* ]] && ok "event kinds are checked" || bad "event kind $v"
 v=$(q "insert into public.business_assistant_events (business_id, kind, detail) values ('$A', 'refused', '[1]')"); [[ "$v" == *violates* ]] && ok "an event's detail is an object" || bad "detail $v"
 v=$(as service "delete from public.business_assistant_events"); [[ "$v" == *"permission denied"* ]] && ok "the server key can't delete events" || bad "service delete $v"
+n=$(q "select count(*) from public.business_assistant_events")
+v=$(q "delete from public.business_assistant_events where business_id = '$A'"); [[ "$v" == *APPEND_ONLY* ]] && ok "events can't be deleted, even by the owner role" || bad "owner delete $v"
+v=$(q "truncate public.business_assistant_events"); [[ "$v" == *APPEND_ONLY* ]] && [ "$(q "select count(*) from public.business_assistant_events")" = "$n" ] && ok "events can't be truncated, even by the owner role" || bad "truncate $v"
+q "insert into public.businesses (id, name, timezone, is_active, onboarding_status) values ('7e000000-0000-4000-8000-0000000000dd', 'Purged business', 'UTC', true, 'active');
+   insert into public.business_assistant_events (business_id, kind) values ('7e000000-0000-4000-8000-0000000000dd', 'wanted')" > /dev/null
+v=$(q "delete from public.businesses where id = '7e000000-0000-4000-8000-0000000000dd'"); [ -z "$v" ] && [ "$(q "select count(*) from public.business_assistant_events where business_id = '7e000000-0000-4000-8000-0000000000dd'")" = 0 ] \
+  && ok "only a business purge removes its events (the cascade, once the business row is gone)" || bad "purge cascade $v"
 
 # members: nothing (each role of A, and B's owner)
 for who in a1 a2 a3 a4 a5 b1; do
