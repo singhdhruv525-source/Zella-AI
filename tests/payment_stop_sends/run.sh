@@ -18,6 +18,9 @@
 # review of #682, P3): the apply refuses one that isn't the live version, and a re-run refuses this file's version
 # without its whole archived original (VERSION_MISMATCH); the rollback says ROLLBACK_ARCHIVE_MISSING for a missing copy
 # or archive table and ROLLBACK_DRIFT for a changed copy, each changing nothing.
+# The rollback's switch check (the race found in #682, as #679's): its row read FOR SHARE, so a direct update waits
+# for the rollback, which gives up after 2 seconds changing nothing; a request that expires while the rollback waits
+# for its locks no longer blocks it (tests/lib/lock_proof.sh).
 # Isolated server only (tests/lib/aiphone_fixtures.sh); never production (QA-1). No provider is called. Made up data only.
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}
@@ -37,6 +40,7 @@ zella_after_build() { zclaim_record; }   # tests/lib/aiphone_fixtures.sh builds 
 [ -n "$ZCLAIM_DB_OID" ] || { zclaim_fail "the database's OID was not recorded"; exit 1; }
 [ "$ZCLAIM_TPL_NEW" = 0 ] || [ -n "$ZCLAIM_TPL_OID" ] || { zclaim_fail "the template's OID was not recorded"; exit 1; }
 F="$REPO/sql/zella_payment_stop_sends.sql"; RB="$REPO/sql/rollback/zella_payment_stop_sends_rollback.sql"
+. "$REPO/tests/lib/lock_proof.sh"
 MO=bcf30b4611a6c8d6ce487d96f44c5105; RP=80818e861c1ade88bfd03d448946d2bd; RF=40a628f33e7d8ba50a66170625b6e7fb   # the live versions this file is written for
 failed_social() { q "insert into public.meta_outbox (business_id, page_id, channel, kind, recipient, text_body, status, attempts, last_error)
                    values ('$1', case when '$1' = '$A' then 'page_a' else 'page_b' end, 'messenger', 'private_reply', 'cmt_$2', 'Retry $2', 'failed', 3, 'graph_error') returning id"; }
@@ -149,6 +153,16 @@ waiting "$A" a3
 # ---- rollback
 [[ "$("${P[@]}" -f "$RB" 2>&1)" == *ROLLBACK_SWITCH_ON* ]] && [ "$(md zella_meta_claim_outbox'(integer)')" = "$M1" ] && ok "the rollback refuses while payment_stop_live is on, changing nothing" || bad "rollback on"
 switch false
+# the race found in #682 (CodeAnt on #679, the same in every part's rollback): tests/lib/lock_proof.sh's two checks
+fps() { echo "$(md zella_meta_claim_outbox'(integer)')/$(md zella_review_claim_posts'(integer)')/$(md zella_retry_failed'(uuid,text,uuid)')"; }
+RF1=$(md zella_retry_failed'(uuid,text,uuid)')
+RQ=$(ps_expired_request "$RB" "zps_$ZCLAIM_DB" fps "$MO/$RP/$RF")
+[ "$RQ" = ok ] && ok "a request that expires while the rollback waits for its locks no longer blocks it (clock_timestamp, not the transaction's start)" \
+  || bad "expired while waiting: $RQ"
+"${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(fps)" = "$M1/$R1/$RF1" ] || bad "(set up) apply again after the expired-request check: $(fps)"
+SR=$(ps_switch_row "$RB" "zps_$ZCLAIM_DB" fps "$M1/$R1/$RF1")
+[ "$SR" = ok ] && ok "while the rollback runs, an update of the switch's row waits for it (the row is read FOR SHARE); it gives up after 2 seconds, changing nothing" \
+  || bad "switch row during the rollback: $SR"
 "${P[@]}" -f "$RB" > /dev/null 2>&1 && [ "$(md zella_meta_claim_outbox'(integer)')/$(md zella_review_claim_posts'(integer)')/$(md zella_retry_failed'(uuid,text,uuid)')" = "$MO/$RP/$RF" ] \
   && [ "$(q "select count(*) from public.zella_function_archive where migration = 'zella_payment_stop_sends'")" = 0 ] && ok "rollback: the three live versions back exactly" || bad "rollback: $("${P[@]}" -f "$RB" 2>&1 | grep -m1 ERROR)"
 "${P[@]}" -f "$RB" > /dev/null 2>&1 && [ "$(md zella_meta_claim_outbox'(integer)')" = "$MO" ] && ok "rollback again changes nothing" || bad "rollback twice"

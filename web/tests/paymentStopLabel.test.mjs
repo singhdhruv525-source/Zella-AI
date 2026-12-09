@@ -24,7 +24,10 @@ test("otherwise today's words stay", () => {
 test("the follow-up and callback screens use it", () => {
   const profile = readFileSync(new URL("../src/BusinessProfile.jsx", import.meta.url), "utf8");
   const callbacks = readFileSync(new URL("../src/BusinessCallbacks.jsx", import.meta.url), "utf8");
-  assert.match(profile, /if \(pausedForPayment\(f, stop\)\) return PAYMENT_PAUSED;/);
+  // the profile's follow up words live in followUps.js since CodeAnt's nitpicks on #682; the profile loads the state
+  const followUps = readFileSync(new URL("../src/followUps.js", import.meta.url), "utf8");
+  assert.match(followUps, /if \(pausedForPayment\(f, stop\)\) return PAYMENT_PAUSED;/);
+  assert.match(profile, /followLabel\(e\.follow, data\.stop\)/);
   assert.match(profile, /zella_payment_stop_state/);
   assert.match(callbacks, /pausedForPayment\(c, data\.stop\)/);
   assert.match(callbacks, /pausedForPayment\(cb, stop\)/);

@@ -14,6 +14,9 @@
 # (ROLLBACK_ARCHIVE_MISSING, also with zella_function_archive itself gone) refused, drift refused both ways. The apply
 # checks an archive row already there (backend review of #682, P3): one that isn't the live version, or this file's
 # version installed without its whole archived original, is refused VERSION_MISMATCH, changing nothing.
+# The rollback's switch check (the race found in #682, as #679's): its row read FOR SHARE, so a direct update waits
+# for the rollback, which gives up after 2 seconds changing nothing; a request that expires while the rollback waits
+# for its locks no longer blocks it (tests/lib/lock_proof.sh).
 # Isolated server only (tests/lib/aiphone_fixtures.sh); never production (QA-1). No provider is called. Made up data only.
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}
@@ -32,6 +35,7 @@ zella_after_build() { zclaim_record; }   # tests/lib/aiphone_fixtures.sh builds 
 [ -n "$ZCLAIM_DB_OID" ] || { zclaim_fail "the database's OID was not recorded"; exit 1; }
 [ "$ZCLAIM_TPL_NEW" = 0 ] || [ -n "$ZCLAIM_TPL_OID" ] || { zclaim_fail "the template's OID was not recorded"; exit 1; }
 F="$REPO/sql/zella_payment_stop_automations.sql"; RB="$REPO/sql/rollback/zella_payment_stop_automations_rollback.sql"
+. "$REPO/tests/lib/lock_proof.sh"
 LS=176ea134ef1067b01619d89c5ff4decd
 # CodeAnt on #682 (P2): the live switch controls ask the stored message only state, never the payment stop
 CTL="'public.zella_live_switch_ask_stop(uuid,text,uuid,text)'::regprocedure, 'public.zella_live_switch_request_on(uuid,text,uuid,text)'::regprocedure"
@@ -70,6 +74,15 @@ switch true
 [ "$(autos stopped)" -ge 2 ] && ok "each check is counted as stopped" || bad "count stopped"
 [ "$(sms "$B")" != message_only ] && [ "$(only "$B")" = f ] && ok "another business isn't affected" || bad "B"
 [ "$(only "$C")" = t ] && [ "$(sms "$C")" = message_only ] && ok "a business in message only still is" || bad "C"
+# CodeAnt nitpick on #682: zella_prepare_sms and zella_prepare_email are STABLE, and the server's database API runs a
+# STABLE function in a read-only transaction; the check they ask must answer there too (enforced, never an error), and
+# is counted only where the transaction can write
+ro() { "${P[@]}" -c "set client_min_messages = warning" -c "begin transaction read only" -c "set local role service_role" -c "select public.$1('$2', null, 'test') ->> 'reason'" -c "commit" 2>&1 | sed -E 's/^ERROR: +//' | head -1; }
+RO0=$(autos stopped)
+[ "$(ro zella_prepare_sms "$A")/$(ro zella_prepare_email "$A")" = "message_only/message_only" ] && [ "$(ro zella_prepare_sms "$B")" != message_only ] \
+  && [[ "$(ro zella_prepare_sms "$B")" != *read-only* ]] && [ "$(autos stopped)" = "$RO0" ] \
+  && ok "in a read-only transaction (a STABLE caller through the database API) the stopped business's text and email are still refused, never an error; not counted there" \
+  || bad "read only: $(ro zella_prepare_sms "$A") / $(ro zella_prepare_email "$A") / $(ro zella_prepare_sms "$B") / counted $RO0 -> $(autos stopped)"
 # CodeAnt on #682 (P2): the switch controls ask the stored message only state. A business paused only by the payment
 # stop is not in message only: asking to return it to full service is refused (ALREADY_ON: approving would change
 # nothing and report it done, NN-11), and an admin can still ask to put it in message only, which then stays after
@@ -114,6 +127,15 @@ switch false
 SW0=$(mo); switch true
 [[ "$("${P[@]}" -f "$RB" 2>&1)" == *ROLLBACK_SWITCH_ON* ]] && [ "$(mo)" = "$SW0" ] && ok "rollback refuses while the stop is switched on, changing nothing" || bad "rollback while on"
 switch false
+# the race found in #682 (CodeAnt on #679, the same in every part's rollback): tests/lib/lock_proof.sh's two checks
+fpa() { echo "$(mo)/$(ctl)/$(ARC)"; }
+RQ=$(ps_expired_request "$RB" "zpa_$ZCLAIM_DB" fpa "$LS/$CTL0/0")
+[ "$RQ" = ok ] && ok "a request that expires while the rollback waits for its locks no longer blocks it (clock_timestamp, not the transaction's start)" \
+  || bad "expired while waiting: $RQ"
+"${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(fpa)" = "$M1/$CTL1/3" ] || bad "(set up) apply again after the expired-request check: $(fpa)"
+SR=$(ps_switch_row "$RB" "zpa_$ZCLAIM_DB" fpa "$M1/$CTL1/3")
+[ "$SR" = ok ] && ok "while the rollback runs, an update of the switch's row waits for it (the row is read FOR SHARE); it gives up after 2 seconds, changing nothing" \
+  || bad "switch row during the rollback: $SR"
 "${P[@]}" -f "$RB" > /dev/null 2>&1 && [ "$(mo)" = "$LS" ] && [ "$(q "select provolatile::text || has_function_privilege('authenticated', 'public.zella_message_only(uuid)', 'execute')::text from pg_proc where proname = 'zella_message_only'")" = sfalse ] \
   && [ "$(q "select to_regprocedure('public.zella_payment_stop_state(uuid)') is null")" = t ] && [ "$(ctl)" = "$CTL0" ] && [ "$(ARC)" = 0 ] \
   && ok "rollback restores live switches' version exactly (stable, server only) and the two switch controls exactly, and drops the state read" || bad "rb $(mo) $(ctl)"

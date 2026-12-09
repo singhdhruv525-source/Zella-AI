@@ -797,6 +797,14 @@ most often needed:
   live version, or when this file's version is installed without its whole archived original. Their rollbacks report a
   missing copy (or a missing `zella_function_archive`) as `ROLLBACK_ARCHIVE_MISSING` and a changed one as
   `ROLLBACK_DRIFT`. Lesson: an archive insert that skips on conflict never proves the rollback can put the original back.
+  Read-only callers (CodeAnt nitpick on #682, 9 Dec 2026): `zella_prepare_sms` and `zella_prepare_email` are STABLE,
+  and the server's database API runs a STABLE function in a read-only transaction, where R12d's count would fail every
+  text and email. `zella_message_only` now answers the same check uncounted there, so texts and emails prepared that way
+  are refused but not counted in `payment_stop_events` (callbacks and follow-up tasks still are). Counting them too
+  needs the two functions made VOLATILE, which moves their md5 in every file that pins them: not done, an open choice.
+  Rollback race (found while checking #682 against #679's fix, 9 Dec 2026): both rollbacks now read the switch's row FOR
+  SHARE, judge a request's expiry by `clock_timestamp()`, and give up after a 2 second lock wait, as R12c's does.
+  Lesson: every part's rollback guards the switch the same way; check each part when one is fixed.
 - **Callbacks: at most 2 attempts (owner, 5 Dec 2026, PL2, D-103):** every business, now (`COM-4`). Missed-call and
   new-lead callbacks offer 1 or 2 tries (web, `owner-provision-business`, the database); a 3 from an industry default or
   an older app is saved as 2; `callbacks.max_attempts` defaults to 2 and is kept at 2 or less by a trigger (also when a

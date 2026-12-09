@@ -1054,7 +1054,9 @@ turns the stop on.
    they ask the stored message only state, never the payment stop; CodeAnt on #682), and adds
    `zella_payment_stop_state`. While it is applied, roll it back before `sql/rollback/zella_live_switches_rollback.sql`
    and `sql/rollback/zella_platform_approvers_rollback.sql` (each refuses on drift). Deploy the web build with it (the
-   CRM's "Paused: plan payment needed").
+   CRM's "Paused: plan payment needed"). Texts and emails prepared through the database API (the STABLE
+   `zella_prepare_sms` and `zella_prepare_email` run read-only there) are refused during an enforced stop but not counted
+   in `payment_stop_events`, so their dry run shows in the callback and follow-up task counts only.
    **Required follow-up:** once the chains that replace `zella_prepare_sms`, `zella_prepare_email`,
    `zella_claim_callbacks`, `zella_claim_followup_calls` and `zella_setup_disabled_tools` are applied, a later file
    changes them to record the reason `payment_stopped` instead of `message_only` (option C, 5 Dec 2026).
@@ -1077,7 +1079,9 @@ request to turn it on waits (`ROLLBACK_REQUEST_WAITING`), under the switch's own
 first. R12a's keeps `payment_stop_events` when it has rows. R12d's and the sends file's rollbacks refuse
 `ROLLBACK_ARCHIVE_MISSING` when an archived original (or `zella_function_archive` itself) is missing while the file's
 version is installed, and `ROLLBACK_DRIFT` when an archived copy was changed; both files refuse `VERSION_MISMATCH` on
-an archive row that doesn't match, so the rollback can always put the original back.
+an archive row that doesn't match, so the rollback can always put the original back. R12c's, R12d's and the sends
+file's rollbacks read the switch's row FOR SHARE (a direct update turning it on waits for them), judge a request's
+expiry by the clock when they check, and stop after a 2 second lock wait, changing nothing: run them again.
 
 ## Undoing a security rule needs an owner's approval (owner decision D-119, 5 Dec 2026)
 
