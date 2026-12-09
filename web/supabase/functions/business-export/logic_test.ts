@@ -50,7 +50,7 @@ Deno.test("the manifest lists what the export leaves out, the platform only colu
   const left = JSON.parse(w.bodies["job1/manifest.json"]).left_out as string;
   // the exclusions sql/zella_export_no_model.sql adds (zella_export_platform_only), and the earlier ones still there
   for (const part of ["call_insights.model", "assistant_deliveries.problems", "agent_config_versions.sync_error",
-    "any column with model as a word in its name (fail closed)", "any column named for an AI provider or LLM",
+    "and any column whose name contains the word model", "any column named for an AI provider or LLM",
     "integration_secrets", "crm_record_secrets", "email_unsubscribe_tokens", "secret columns", "call recording links"]) {
     assertEquals(left.includes(part), true, `left_out does not name ${part}: ${left}`);
   }

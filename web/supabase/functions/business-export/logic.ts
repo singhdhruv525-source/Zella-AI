@@ -107,7 +107,7 @@ export async function runExport(d: Deps): Promise<Result> {
       left_out: "integration_secrets, crm_record_secrets, email_unsubscribe_tokens, secret columns, call recording links, " +
         "call transcripts and summaries in sensitive industries, and platform only columns: the AI model name " +
         "(call_insights.model), the receptionist's delivery diagnostics (assistant_deliveries.problems, " +
-        "agent_config_versions.sync_error), any column with model as a word in its name (fail closed), and any column named for an AI provider or LLM" };
+        "agent_config_versions.sync_error), any column named for an AI provider or LLM, and any column whose name contains the word model" };
     const manifestPath = `${job}/manifest.json`;
     if (!(await d.upload(manifestPath, JSON.stringify(manifest, null, 2), "application/json"))) throw new Error("manifest upload failed");
     const done = await d.rpc("zella_export_finish", { p_id: job, p_token: token, p_ok: true, p_manifest: manifestPath, p_error: null });
