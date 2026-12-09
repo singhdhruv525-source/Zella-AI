@@ -100,7 +100,7 @@ Not found (no record anywhere).
 | [D-79](#d-79) | 4 Dec 2026 | Decided | Who approves Custom prices, discounts and trials | main (merged), rulebook header, ARCHITECTURE §23.2 |
 | [D-80](#d-80) | 4 Dec 2026 | Decided | Two Zella Voice owners | main (merged); code [#247](https://github.com/singhdhruv525-source/Zella-AI/pull/247) (merged) |
 | [D-81](#d-81) | 4 Dec 2026 | Decided | Emergency when passing calls to a person is off | main (merged); email [#248](https://github.com/singhdhruv525-source/Zella-AI/pull/248) (merged) |
-| [D-82](#d-82) | 4 Dec 2026 | Decided | Phone designs start from UXKIN | main (merged), ARCHITECTURE REQ-MOB-18 |
+| [D-82](#d-82) | 4 Dec 2026 | Decided | Phone designs start from UXKIN (narrowed by D-259) | main (merged), ARCHITECTURE REQ-MOB-18 |
 | [D-83](#d-83) | 4 Dec 2026 | Decided | Emergency outside transfer hours with passing calls on | [#259](https://github.com/singhdhruv525-source/Zella-AI/pull/259) (open) |
 | [D-84](#d-84) | 4 Dec 2026 | Decided | Business data exports | [#259](https://github.com/singhdhruv525-source/Zella-AI/pull/259) (open) |
 | [D-85](#d-85) | 4 Dec 2026 | Decided | Plan costs in admin | [#259](https://github.com/singhdhruv525-source/Zella-AI/pull/259) (open) |
@@ -275,6 +275,7 @@ Not found (no record anywhere).
 | [D-254](#d-254) | 7 Dec 2026 | Decided | A lead form is held when its typed details are blocked on every channel it would use, or anyone matching has do-not-contact | [#726](https://github.com/singhdhruv525-source/Zella-AI/pull/726) (open) |
 | [D-255](#d-255) | 7 Dec 2026 | Decided | The staff note when a form's callback is skipped because calls are blocked | [#726](https://github.com/singhdhruv525-source/Zella-AI/pull/726) (open) |
 | [D-258](#d-258) | 7 Dec 2026 | Decided | Rebuild the merged, unapplied files that refuse after #678, #725 and #727, so they apply on top of them | five rebuild pull requests: `sql/zella_live_switches.sql` first (open) |
+| [D-259](#d-259) | 9 Dec 2026 | Decided | CRM phone pages copy the admin dashboard, not UXKIN (narrows D-82) | [#751](https://github.com/singhdhruv525-source/Zella-AI/pull/751), [#752](https://github.com/singhdhruv525-source/Zella-AI/pull/752), ARCHITECTURE REQ-MOB-18 |
 
 ## Each decision
 
@@ -604,7 +605,7 @@ No document on main or on any remote branch uses D-55. It may have been skipped 
 
 ### D-82
 
-**Phone designs start from UXKIN.** Every phone design decision starts from real app references in the UXKIN tools, named in the pull request, studied as patterns and never copied. _(4 Dec 2026; Decided; rules: UX-21, UX-24; main (merged), ARCHITECTURE REQ-MOB-18)_ Owner's words: "Everything related to phone design should be handled by uxkin plugin"; "Use uxkin plugi. For phone interface" (4 Dec 2026).
+**Phone designs start from UXKIN** (narrowed by D-259: the CRM phone pages use the admin dashboard instead). Every phone design decision starts from real app references in the UXKIN tools, named in the pull request, studied as patterns and never copied. _(4 Dec 2026; Decided; rules: UX-21, UX-24; main (merged), ARCHITECTURE REQ-MOB-18)_ Owner's words: "Everything related to phone design should be handled by uxkin plugin"; "Use uxkin plugi. For phone interface" (4 Dec 2026).
 
 ### D-83
 
@@ -1308,6 +1309,16 @@ _(6 Dec 2026; Decided; rules: UX-9, UX-10, BRD-2; [#726](https://github.com/sing
 ### D-258
 
 **Rebuild the files that refuse after #678, #725 and #727.** Production has #678 (`sql/zella_message_caller_match.sql`) and #725 (`sql/zella_callback_customer.sql`), and #727 (`sql/zella_contact_key.sql`, `sql/zella_sms_stop_line.sql`) is merged and deploys next. Merged files that are not applied yet and now refuse with `VERSION_MISMATCH` are rebuilt so they apply on top of those changes, each in its own pull request from main: `sql/zella_live_switches.sql`, `sql/zella_contact_window.sql` and `sql/zella_texting_sender.sql` on #727, and `sql/zella_tool_policy_shared.sql` (#235) and `sql/zella_emergency_alert_email.sql` on #678 and #725. Each guard accepts the new versions as exact pairs, keeps the versions it accepted before, and keeps the earlier changes' behavior (#727's stop line, #725's callback key, #678's caller match), proven by behavior tests. _(7 Dec 2026; Decided; rules: DB-3, DB-4, DB-7, NN-10, REL-5; rebuild pull requests, open)_
+
+### D-259
+
+**CRM phone pages copy the admin dashboard, not UXKIN.** The business CRM's phone pages (Today, Inbox, Customers,
+Leads, Settings and the redesign's later phone pages) take their only reference from the Zella Voice admin dashboard
+on a phone: its top tabs band, pill tabs, stat cards, `DotText`, list panels and the pop-up's phone sheet, with their
+spacing, sizes and order. UXKIN is not used for them. This narrows D-82, which stays for every other phone design.
+_(9 Dec 2026; Decided, owner: "Create it like the Zella Voice admin dashboard", then "stop using UXKIN references for
+the CRM phone pages"; [#751](https://github.com/singhdhruv525-source/Zella-AI/pull/751),
+[#752](https://github.com/singhdhruv525-source/Zella-AI/pull/752); `docs/superpowers/specs/2026-12-09-crm-phone-design.md`.)_
 
 ## Needs a number or conflicts
 
