@@ -9,7 +9,7 @@ REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}
 # run-unique names (the database and build_live.sh's template), claimed for the whole run (tests/lib/name_claim.sh,
 # #740): concurrent runs never share or drop each other's database; only what this run made is dropped (CodeAnt on #750)
-ZSFX="$$_$RANDOM"; DB=${ZT_DB:-zt_document_second_person_$ZSFX}; export ZPG_TEMPLATE=${ZPG_TEMPLATE:-zt_document_second_person_tpl_$ZSFX}
+ZSFX="$$_$RANDOM"; DB=${ZT_DB:-zt_document_second_person_$ZSFX}; export ZPG_TEMPLATE=${ZPG_TEMPLATE:-zt_docsecond_tpl_$ZSFX}
 . "$REPO/tests/lib/name_claim.sh"; zclaim_init "$DB" "$ZPG_TEMPLATE"
 zclaim_build --until zella_industry_identity || exit 1
 P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1 -d "$DB")
