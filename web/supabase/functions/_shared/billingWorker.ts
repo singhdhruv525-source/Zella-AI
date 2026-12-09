@@ -179,5 +179,8 @@ export async function runWorkerOnce(rpc: Rpc, stripe: StripeClient): Promise<Jso
   await soft("email_sweep", rpc("zella_billing_email_sweep", {}));
   const emails = await soft("billing_emails", queueBillingEmails(rpc));
   const recon = await soft("reconcile", reconcile(rpc, stripe));
-  return { outbox, events, follow_up: followUp, sweep, prepaid, emails, reconcile: recon };
+  // D-121: a checkout left "preparing" for over an hour that never reached Stripe stops holding the plan (the database
+  // decides which; at most 50 a run)
+  const checkoutSweep = await soft("checkout_sweep", rpc("zella_billing_checkout_sweep_preparing", { p_limit: 50 }));
+  return { outbox, events, follow_up: followUp, sweep, prepaid, emails, reconcile: recon, checkout_sweep: checkoutSweep };
 }

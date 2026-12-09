@@ -13,7 +13,7 @@ Two delivery paths exist, and they behave very differently:
    languages, voice and tool list. These only change when `zella_assistant_config(business)` is sent to Vapi.
    - Publishing a receptionist version marks it `sync_status = pending`, but **nothing consumes that queue**:
      `zella_claim_agent_syncs` has no caller in the repository, and no n8n workflow is active (n8n, read 5 Nov:
-     all 30 Zella workflows inactive).
+     all 30 Zella Voice workflows inactive).
    - `docs/GO_LIVE.md` says this is manual ("send `zella_assistant_config(business_id)` to Vapi for each business
      (not automated yet)").
    - **K3, open:** wording changes in the CRM never reach the phone line by themselves. The CRM used to say

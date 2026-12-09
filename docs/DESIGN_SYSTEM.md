@@ -1,4 +1,4 @@
-# Zella design system
+# Zella Voice design system
 
 Every page in the admin dashboard, the business CRM, Settings, sign-in and the public link pages uses it. There are
 three looks, chosen in Settings, Appearance (`appearance.js`), and all three re-point the same tokens:
@@ -354,6 +354,8 @@ month", not "/ month". Places in the app read "Settings, Billing". Times use 12 
 | AI receptionist; "your AI receptionist"; the business's own name for it (for example Ava); "it" | assistant, voice assistant, phone assistant, voice agent, AI agent, AI Agents, the AI, AI (alone), she |
 | AI receptionists (admin page and menu) | AI Agents |
 | plan | membership; subscription outside billing records |
+| Paused for payment (a business whose service is stopped because its plan is unpaid; "Paused" in a status badge) | Suspended, Stopped, Locked, Read only, Past due outside billing records |
+| Viewer (the read-only business role) | Read only user, Guest, Observer |
 | Try again; Send again for a message | Retry, Retry sending |
 | canceled, cancellation | cancelled |
 | inquiry | enquiry |
@@ -736,7 +738,7 @@ loaded last from `web/src/main.jsx`).
 - **Colour means something:** list and feed icons sit in a neutral 32px box (`--zella-subtle`, secondary text);
   only a missed call (danger) and a call handed to a person (warning) keep a colour. "To review" counts are plain
   danger text, not a bubble. The top guests mark uses the secondary text colour.
-- **Calls this week:** the Zella voice bars, solid. Past days are the text colour at 50%; the chosen day is the
+- **Calls this week:** the Zella Voice bars, solid. Past days are the text colour at 50%; the chosen day is the
   accent (`--zella-primary` in Glass and Classic, coral `#FF4F2E` in the Zella Voice theme). No gradient, no glow.
   Each bar's number is printed above it. Measured on the rendered page (25 Nov 2026), grey bar against the card and
   against its track: Zella Voice 3.9:1 and 3.5:1, Classic 3.5:1 and 3.0:1, Glass over the Lounge picture 5.3:1 and

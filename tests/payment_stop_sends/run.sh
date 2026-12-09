@@ -14,12 +14,33 @@
 # unaffected, TEN-3); paying ends it; while off: nothing changes (D-125). Member paths, already covered by the members'
 # write guard: an inbox reply from a stopped business is refused PAYMENT_REQUIRED and queues nothing, another business's
 # goes; a support ticket and its reply stay allowed while stopped (D-132). Server only; rollback refuses while the
-# switch is on, restores both functions exactly, twice; applies again; drift refused both ways.
+# switch is on, restores both functions exactly, twice; applies again; drift refused both ways. Archive rows (backend
+# review of #682, P3): the apply refuses one that isn't the live version, and a re-run refuses this file's version
+# without its whole archived original (VERSION_MISMATCH); the rollback says ROLLBACK_ARCHIVE_MISSING for a missing copy
+# or archive table and ROLLBACK_DRIFT for a changed copy, each changing nothing.
+# The rollback's switch check (the race found in #682, as #679's): its row read FOR SHARE, so a direct update waits
+# for the rollback, which gives up after 2 seconds changing nothing; a request that expires while the rollback waits
+# for its locks no longer blocks it (tests/lib/lock_proof.sh).
 # Isolated server only (tests/lib/aiphone_fixtures.sh); never production (QA-1). No provider is called. Made up data only.
-REPO="$(cd "$(dirname "$0")/../.." && pwd)"; DB=${DB:-zr12_paysends}
+REPO="$(cd "$(dirname "$0")/../.." && pwd)"
+export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}
+# Run-unique database and template names, claimed for the whole run; only what the run made is dropped, by its OID.
+DB=${DB:-zr12_paysends_$$_$RANDOM}; ZPG_TEMPLATE=${ZPG_TEMPLATE:-zr12_paysends_tpl_$$_$RANDOM}
+# The names, the isolation check, the claim held for the whole run, the OIDs and the cleanup are tests/lib/name_claim.sh's
+# (#740): a database that already exists is refused, a name another run holds is refused (tests/lib/build_live.sh
+# refuses any other build of a claimed name), and only what this run made is dropped, by its OID, in the library's
+# rename-then-drop step; a lost claim session, a failed drop or a failed fingerprint fails the run (CodeAnt on #679:
+# no harness keeps its own drop)
+. "$REPO/tests/lib/name_claim.sh"
+zclaim_init "$DB" "$ZPG_TEMPLATE"; export ZPG_TEMPLATE
+zclaim_check
+zella_after_build() { zclaim_record; }   # tests/lib/aiphone_fixtures.sh builds it; its OIDs are recorded at once
 # zella_invite_email_gate first: R12b changes the invitation email gate (CodeAnt on #676) and needs it
 . "$REPO/tests/lib/aiphone_fixtures.sh" zella_invite_email_gate zella_payment_stop zella_payment_stop_writes zella_payment_stop_automations
+[ -n "$ZCLAIM_DB_OID" ] || { zclaim_fail "the database's OID was not recorded"; exit 1; }
+[ "$ZCLAIM_TPL_NEW" = 0 ] || [ -n "$ZCLAIM_TPL_OID" ] || { zclaim_fail "the template's OID was not recorded"; exit 1; }
 F="$REPO/sql/zella_payment_stop_sends.sql"; RB="$REPO/sql/rollback/zella_payment_stop_sends_rollback.sql"
+. "$REPO/tests/lib/lock_proof.sh"
 MO=bcf30b4611a6c8d6ce487d96f44c5105; RP=80818e861c1ade88bfd03d448946d2bd; RF=40a628f33e7d8ba50a66170625b6e7fb   # the live versions this file is written for
 failed_social() { q "insert into public.meta_outbox (business_id, page_id, channel, kind, recipient, text_body, status, attempts, last_error)
                    values ('$1', case when '$1' = '$A' then 'page_a' else 'page_b' end, 'messenger', 'private_reply', 'cmt_$2', 'Retry $2', 'failed', 3, 'graph_error') returning id"; }
@@ -132,13 +153,57 @@ waiting "$A" a3
 # ---- rollback
 [[ "$("${P[@]}" -f "$RB" 2>&1)" == *ROLLBACK_SWITCH_ON* ]] && [ "$(md zella_meta_claim_outbox'(integer)')" = "$M1" ] && ok "the rollback refuses while payment_stop_live is on, changing nothing" || bad "rollback on"
 switch false
+# the race found in #682 (CodeAnt on #679, the same in every part's rollback): tests/lib/lock_proof.sh's two checks
+fps() { echo "$(md zella_meta_claim_outbox'(integer)')/$(md zella_review_claim_posts'(integer)')/$(md zella_retry_failed'(uuid,text,uuid)')"; }
+RF1=$(md zella_retry_failed'(uuid,text,uuid)')
+RQ=$(ps_expired_request "$RB" "zps_$ZCLAIM_DB" fps "$MO/$RP/$RF")
+[ "$RQ" = ok ] && ok "a request that expires while the rollback waits for its locks no longer blocks it (clock_timestamp, not the transaction's start)" \
+  || bad "expired while waiting: $RQ"
+"${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(fps)" = "$M1/$R1/$RF1" ] || bad "(set up) apply again after the expired-request check: $(fps)"
+SR=$(ps_switch_row "$RB" "zps_$ZCLAIM_DB" fps "$M1/$R1/$RF1")
+[ "$SR" = ok ] && ok "while the rollback runs, an update of the switch's row waits for it (the row is read FOR SHARE); it gives up after 2 seconds, changing nothing" \
+  || bad "switch row during the rollback: $SR"
 "${P[@]}" -f "$RB" > /dev/null 2>&1 && [ "$(md zella_meta_claim_outbox'(integer)')/$(md zella_review_claim_posts'(integer)')/$(md zella_retry_failed'(uuid,text,uuid)')" = "$MO/$RP/$RF" ] \
   && [ "$(q "select count(*) from public.zella_function_archive where migration = 'zella_payment_stop_sends'")" = 0 ] && ok "rollback: the three live versions back exactly" || bad "rollback: $("${P[@]}" -f "$RB" 2>&1 | grep -m1 ERROR)"
 "${P[@]}" -f "$RB" > /dev/null 2>&1 && [ "$(md zella_meta_claim_outbox'(integer)')" = "$MO" ] && ok "rollback again changes nothing" || bad "rollback twice"
+# backend review of #682 (P3): the apply checks an archive row already there, never "on conflict do nothing": a row
+# that is not the live version it would archive is refused, changing nothing (as #267 and #291 do)
+ARC() { q "select count(*) from public.zella_function_archive where migration = 'zella_payment_stop_sends'"; }
+ALL() { echo "$(md zella_meta_claim_outbox'(integer)')/$(md zella_review_claim_posts'(integer)')/$(md zella_retry_failed'(uuid,text,uuid)')"; }
+q "insert into public.zella_function_archive (migration, signature, definition, definition_md5)
+   select 'zella_payment_stop_sends', 'public.zella_review_claim_posts(integer)', replace(pg_get_functiondef('public.zella_review_claim_posts(integer)'::regprocedure), 'AS \$function\$', 'AS \$function\$ '), '$RP'" > /dev/null
+[[ "$("${P[@]}" -f "$F" 2>&1)" == *VERSION_MISMATCH*archive* ]] && [ "$(ALL)" = "$MO/$RP/$RF" ] && [ "$(ARC)" = 1 ] \
+  && ok "apply refuses an archive row whose text is not the live version (stored md5 kept), changing nothing" || bad "apply stray archive: $(ALL) $(ARC)"
+q "update public.zella_function_archive set definition = pg_get_functiondef('public.zella_review_claim_posts(integer)'::regprocedure), definition_md5 = 'f00f00f00f00f00f00f00f00f00f00f0'
+   where migration = 'zella_payment_stop_sends'" > /dev/null
+[[ "$("${P[@]}" -f "$F" 2>&1)" == *VERSION_MISMATCH*archive* ]] && [ "$(ALL)" = "$MO/$RP/$RF" ] && [ "$(ARC)" = 1 ] \
+  && ok "apply refuses an archive row whose stored md5 is not the live version, changing nothing" || bad "apply stray md5: $(ALL) $(ARC)"
+q "delete from public.zella_function_archive where migration = 'zella_payment_stop_sends'" > /dev/null
 [ "$(q "select bool_or(has_function_privilege(r, p, 'execute')) from unnest(array['anon', 'authenticated']) r,
          unnest(array['public.zella_meta_claim_outbox(integer)', 'public.zella_review_claim_posts(integer)']) p")" = f ] && ok "still server only after the rollback" || bad "grants after rollback"
 "${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(md zella_meta_claim_outbox'(integer)')" = "$M1" ] && ok "applies again" || bad "reapply"
+MINE=$(ALL)
+# backend review of #682 (P3): an archived copy missing while this file's version is installed is ROLLBACK_ARCHIVE_MISSING
+# (not drift), and a re-run of the file refuses too; a changed copy (its stored md5 kept) is ROLLBACK_DRIFT and the
+# re-run refuses; the archive table itself gone is ROLLBACK_ARCHIVE_MISSING. Each changes nothing.
+q "update public.zella_function_archive set migration = 'zph12_hidden' where migration = 'zella_payment_stop_sends' and signature = 'public.zella_review_claim_posts(integer)'" > /dev/null
+[[ "$("${P[@]}" -f "$RB" 2>&1)" == *ROLLBACK_ARCHIVE_MISSING*archived* ]] && [ "$(ALL)" = "$MINE" ] && [ "$(ARC)" = 2 ] \
+  && ok "rollback refuses ROLLBACK_ARCHIVE_MISSING when an archived copy is missing, changing nothing" || bad "rb archive missing: $(ALL) $(ARC)"
+[[ "$("${P[@]}" -f "$F" 2>&1)" == *VERSION_MISMATCH*archive* ]] && [ "$(ALL)" = "$MINE" ] && [ "$(ARC)" = 2 ] \
+  && ok "apply again refuses while this file's version is installed and its archived original is missing, changing nothing" || bad "reapply archive missing: $(ARC)"
+q "update public.zella_function_archive set migration = 'zella_payment_stop_sends' where migration = 'zph12_hidden'" > /dev/null
+q "update public.zella_function_archive set definition = replace(definition, 'AS \$function\$', 'AS \$function\$ ') where migration = 'zella_payment_stop_sends' and signature = 'public.zella_retry_failed(uuid,text,uuid)'" > /dev/null
+[[ "$("${P[@]}" -f "$RB" 2>&1)" == *ROLLBACK_DRIFT*archived* ]] && [ "$(ALL)" = "$MINE" ] && [ "$(ARC)" = 3 ] \
+  && ok "rollback refuses a changed archived copy (stored md5 kept) as ROLLBACK_DRIFT before running anything, changing nothing" || bad "rb archive changed: $(ALL) $(ARC)"
+[[ "$("${P[@]}" -f "$F" 2>&1)" == *VERSION_MISMATCH*archive* ]] && [ "$(ALL)" = "$MINE" ] && ok "apply again refuses a changed archived copy, changing nothing" || bad "reapply archive changed"
+q "update public.zella_function_archive set definition = replace(definition, 'AS \$function\$ ', 'AS \$function\$') where migration = 'zella_payment_stop_sends' and signature = 'public.zella_retry_failed(uuid,text,uuid)'" > /dev/null
+q "alter table public.zella_function_archive rename to zella_function_archive_zph12" > /dev/null
+[[ "$("${P[@]}" -f "$RB" 2>&1)" == *ROLLBACK_ARCHIVE_MISSING* ]] && [ "$(ALL)" = "$MINE" ] \
+  && ok "rollback refuses ROLLBACK_ARCHIVE_MISSING when zella_function_archive itself is missing, changing nothing" || bad "rb archive table missing: $(ALL)"
+q "alter table public.zella_function_archive_zph12 rename to zella_function_archive" > /dev/null
+[ "$(ARC)" = 3 ] && "${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(ALL)" = "$MINE" ] && ok "with its archive whole again, apply again changes nothing" || bad "reapply whole: $(ARC)"
 # drift: a function changed by hand makes both the file and the rollback refuse
 q "do \$x\$ begin execute replace(pg_get_functiondef('public.zella_review_claim_posts(integer)'::regprocedure), 'AS \$function\$', 'AS \$function\$ '); end \$x\$" > /dev/null
 [[ "$("${P[@]}" -f "$F" 2>&1)" == *VERSION_MISMATCH* ]] && [[ "$("${P[@]}" -f "$RB" 2>&1)" == *ROLLBACK_DRIFT* ]] && ok "a function changed by hand: the file and its rollback both refuse (DB-3)" || bad "drift"
-finish
+finish; ZCLAIM_STATUS=$?
+exit "$ZCLAIM_STATUS"

@@ -21,7 +21,7 @@ it is **switched off** until providers are connected. Nothing sends today, and t
 
 - `sms_live`, `email_live`, `calls_live`: **false**; `sms_from_number`, `email_from_address`: empty.
 - Database jobs `zella_dispatch`, `zella_jobs_*`: **inactive**. Vault secret `zella_n8n_secret`: **missing**.
-- All 27 Zella n8n workflows: **unpublished**.
+- All 27 Zella Voice n8n workflows: **unpublished**.
 - Real reminder rows already record honest outcomes (`dry_run: no text was sent`, `cannot_contact`).
 
 ## What this change adds

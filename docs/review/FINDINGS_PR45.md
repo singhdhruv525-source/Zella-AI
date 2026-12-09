@@ -27,7 +27,7 @@ Fix list, in the order CodeRabbit posted them. CodeRabbit fixes them on this bra
 - [ ] `web/src/UsersAccess.jsx:83` — Trim the email before sending it, and ignore a submit while a request is running.
 - [ ] `web/src/VerificationQueue.jsx:80` — Ignore stale `load` responses and clear the old list when the tab changes.
 - [ ] `web/src/WaitlistOffer.jsx:71` — Add a fallback for an unknown `res.reason`. The page can show a blank card or "Checking your link..." forever.
-- [ ] `web/src/appearance.js:57` — Tighten the `customUrl` check so it accepts only Zella's own storage.
+- [ ] `web/src/appearance.js:57` — Tighten the `customUrl` check so it accepts only Zella Voice's own storage.
 - [ ] `web/src/crm/pagingState.js:31` — Block `next` while the displayed data does not belong to `state.page`.
 - [ ] `web/src/navigation/Sidebar.jsx:126` — Fix the menu keyboard and focus behavior in `useMenu`.
 - [ ] `web/src/ownerFormat.js:35` — Guard `actionLabel` against a missing `action`.

@@ -27,6 +27,10 @@ Update them in the same pull request as the change:
 - **A UI change:** follow `docs/DESIGN_SYSTEM.md`, and update it if a token or component changes.
 - **Anything that changes what is live, a decision, or a lesson:** update `docs/MEMORY.md`.
 
+## Commands
+
+- Database, before a release (`QA-5`): `tests/release_rehearsal/run.sh --keep-going` applies, re-runs and rolls back every pending file of `docs/admin/deploy-order.txt` on an isolated copy of production (without `--keep-going` the applies stop at the first failing file, as a real deploy would; its own tests: `tests/release_rehearsal/test.sh`).
+
 ## Never, without the owner's explicit approval for that specific action
 
 - Production migrations, deployments, publishing, or live switches (`sms_live`, `email_live`, `calls_live`, ...).

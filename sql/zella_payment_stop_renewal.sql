@@ -42,8 +42,11 @@
 -- file reads. With an older handler auto pay off would never be recorded, so it would never stop: the file refuses
 -- (VERSION_MISMATCH) unless the handler is exactly owner-pay's or extra_line_money_rules' version, both of which write
 -- it (CodeAnt on #691). Version guard (DB-3): each function is exactly the
--- version those files make (archived first) or this file's, otherwise VERSION_MISMATCH and nothing changes. Read
--- committed only, under the zella_schema_change lock and then the zella_billing_chain lock. Safe to run twice.
+-- version those files make (archived first) or this file's, otherwise VERSION_MISMATCH and nothing changes; an
+-- archived copy already there must be the live original, and this file's version needs its archived original, whole
+-- (CodeAnt on #691), otherwise VERSION_MISMATCH. Read
+-- committed only, under the zella_schema_change lock and then the zella_billing_chain lock. Safe to run twice. Gives up
+-- after a 2 second wait for payment_stop_events or subscriptions (lock_timeout, AI-12), changing nothing.
 -- Verify: tests/payment_stop_renewal/run.sh. Rollback: sql/rollback/zella_payment_stop_renewal_rollback.sql (exact; it
 -- goes before R12e's, R12d's and R12a's rollbacks, which refuse while this file is applied).
 -- Needs the owner's approval before it is applied to production (NN-4); payment_stop_live stays off (D-125).
@@ -56,7 +59,7 @@ end $$;
 select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
 select pg_advisory_xact_lock(hashtextextended('zella_billing_chain', 0));
 do $$
-declare s text; d text;
+declare s text; d text; a_txt text; a_md5 text; v_have boolean;
   known constant jsonb := '{
     "public.zella_payment_stop(uuid)": ["adab91fd1a350efda09b86933f21437d", "699b943a413a4783e8f48f276e889137"],
     "public.zella_payment_stop_notify_due(integer)": ["b87469d5717dcb1d1265743fb8e05b95", "58caf63d258fa7e1e82cfab78257e709"],
@@ -80,14 +83,37 @@ begin
       raise exception 'VERSION_MISMATCH: % is missing (apply the payment stop files R12a, R12d and R12e first)', s;
     end if;
     d := pg_get_functiondef(s::regprocedure);
+    -- the archived original the rollback restores (CodeAnt on #691, as R12d and the sends file): a row already there
+    -- must be the live original, and on a re-run this file's version needs its original, whole (stored md5 and the md5
+    -- of its text both the version it was made from); otherwise VERSION_MISMATCH, never ON CONFLICT DO NOTHING over it
+    select md5(a.definition), a.definition_md5 into a_txt, a_md5 from public.zella_function_archive a
+     where a.migration = 'zella_payment_stop_renewal' and a.signature = s;
+    v_have := found;
     if md5(d) = known -> s ->> 0 then
-      insert into public.zella_function_archive (migration, signature, definition, definition_md5) values ('zella_payment_stop_renewal', s, d, md5(d))
-      on conflict (migration, signature) do nothing;
-    elsif md5(d) <> known -> s ->> 1 then
+      if v_have and (a_txt is distinct from md5(d) or a_md5 is distinct from md5(d)) then
+        raise exception 'VERSION_MISMATCH: an archive row of % is already there and is not its live version (stored md5 %, text md5 %). Ask the owner before clearing it (migration zella_payment_stop_renewal)', s, a_md5, a_txt;
+      end if;
+      if not v_have then
+        insert into public.zella_function_archive (migration, signature, definition, definition_md5) values ('zella_payment_stop_renewal', s, d, md5(d));
+      end if;
+    elsif md5(d) = known -> s ->> 1 then
+      if not v_have or a_txt is distinct from known -> s ->> 0 or a_md5 is distinct from known -> s ->> 0 then
+        raise exception 'VERSION_MISMATCH: % is this file''s version, but its archived original is missing or not the version it was made from (stored md5 %, text md5 %), so the rollback could not put it back. Ask the owner before changing the archive row (migration zella_payment_stop_renewal)', s, a_md5, a_txt;
+      end if;
+    else
       raise exception 'VERSION_MISMATCH: % is not a version this file was written for', s;
     end if;
   end loop;
 end $$;
+
+-- AI-12 (CodeAnt on #691): every DDL below waits 2 seconds at most for its table, then the file stops with "lock timeout"
+-- and its whole transaction rolls back, nothing changed; it gives up harmlessly when calls are busy, so run it again when
+-- they are quiet. The ALTER takes ACCESS EXCLUSIVE on payment_stop_events, which calls to a stopped business write; each
+-- CREATE INDEX takes SHARE on subscriptions, which blocks its writes (Stripe's webhooks) while it waits or builds, and
+-- queued it would hold up every later write. CREATE INDEX CONCURRENTLY can't run inside a transaction, and this file is
+-- one (QA-5), so the timeout is what bounds the wait. Set after the advisory locks, so waiting for another schema change
+-- is unchanged.
+set local lock_timeout = '2s';
 
 -- 2. the record takes the new reason (wider check; kept by the rollback while a record uses it)
 alter table public.payment_stop_events drop constraint if exists payment_stop_events_reason_check;
@@ -132,7 +158,7 @@ begin
     'since', v_since);
 end $$;
 
--- 3. the notice job
+-- 3. the notice job (each index under the 2 second lock_timeout set above: it gives up rather than queue behind writes)
 create index if not exists subscriptions_payment_stop_renewal_idx on public.subscriptions (current_period_end)
   where provider = 'stripe' and status in ('active', 'renewal_due') and (metadata ->> 'collection_method') = 'send_invoice';
 -- D-153: the job's third branch reads only auto pay on subscriptions past their period end (Stripe's charge window or

@@ -17,7 +17,7 @@ import { PAYMENT_STOP_READ_ONLY } from "./paymentStop";
 // Booking fields follow the industry (todayConfig.js), so a plumber never sees a table and a restaurant never sees
 // a service address.
 
-const WRITE_ROLES = ["owner", "admin", "manager", "staff"];
+export const WRITE_ROLES = ["owner", "admin", "manager", "staff"];
 const ref = (id) => String(id).slice(0, 8).toUpperCase();
 const mins = (a) => (a.end_time ? Math.round((new Date(a.end_time) - new Date(a.start_time)) / 60000) : null);
 

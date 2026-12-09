@@ -1,6 +1,7 @@
 // The words for the one server definition of connected, answering and live (docs/PRODUCT.md §9.1,
 // sql/zella_connection_state.sql). Pages show what the server says and never work it out themselves.
 import { formatDate } from "./ownerFormat.js";
+import { formatCount } from "./lib/format.js";
 
 export const NOT_TRACKED = "Not tracked";
 
@@ -60,15 +61,33 @@ export const OUTCOME = {
   served: ["success", "Served"],
   not_ready: ["danger", "Not ready"],
   unknown_number: ["warning", "Unknown number"],
-  // minutes used up or the allowance unknown: "over its limit" would be untrue for the second (UX writer, 6 Dec 2026)
-  forwarded_usage: ["neutral", "Forwarded, minutes not available"],
-  closed_usage: ["warning", "Ended, minutes not available"],
+  // minutes used up, the allowance unknown, or no active plan (the usage gate sends an inactive subscription here too,
+  // and the record keeps only the outcome): "over its limit" would be untrue for the last two (UX writer, 6 Dec 2026;
+  // both named after CodeAnt's nitpick on #679; "minutes unavailable" covers used up and unknown, CodeAnt round 5)
+  forwarded_usage: ["neutral", "Forwarded, plan inactive or minutes unavailable"],
+  closed_usage: ["warning", "Ended, plan inactive or minutes unavailable"],
   over_call_limit: ["warning", "Ended, too many calls at once"],
   // the failed payment stop (R12c, D-76, D-126)
   forwarded_payment: ["neutral", "Forwarded, paused for payment"],
   closed_payment: ["warning", "Ended, paused for payment"],
 };
 export const outcomePill = (outcome) => OUTCOME[outcome] ?? ["neutral", "Unknown"];
+
+// The AI agents page's 7 day summary (zella_admin_agent_deliveries_summary): each count named in its outcome's words
+// (owner, 8 Dec 2026, professional tone; CodeAnt round 3 on #679), never "over its limit" for every forwarded call. The
+// counts sql/zella_delivery_summary_outcomes.sql adds are shown when the server sends them; a count it didn't send is
+// left out, never shown as 0 (UX-1).
+export function deliverySummaryText(d) {
+  if (!d) return "Not available";
+  const n = (v) => formatCount(v);   // 1203 -> "1,203", the app's count formatter (CodeAnt round 5 on #679)
+  const parts = [`${n(d.served7d)} served`, `${n(d.notReady7d)} not ready`, `${n(d.unknownNumber7d)} unknown number`,
+    `${n(d.forwardedUsage7d)} forwarded (plan inactive or minutes unavailable)`];
+  for (const [k, words] of [["closedUsage7d", "ended (plan inactive or minutes unavailable)"], ["overCallLimit7d", "ended (too many calls at once)"],
+    ["forwardedPayment7d", "forwarded (paused for payment)"], ["closedPayment7d", "ended (paused for payment)"]]) {
+    if (typeof d[k] === "number") parts.push(`${n(d[k])} ${words}`);
+  }
+  return parts.join(", ");
+}
 
 // The version line: which version calls got last, and the published one with its sync state.
 export function versionText(d) {

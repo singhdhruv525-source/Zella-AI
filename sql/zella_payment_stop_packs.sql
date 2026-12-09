@@ -21,7 +21,9 @@
 --     sql/zella_stripe_owner_pay.sql's (d10a9c76...).
 --   zella_billing_maybe_reload(uuid,text): sql/zella_stripe_packs.sql's (b6b17e57..., applied) or
 --     sql/zella_money_dates.sql's (1b77c1b9...).
--- Any other version: VERSION_MISMATCH and nothing changes. Who can do what after it: unchanged (the three argument
+-- Any other version: VERSION_MISMATCH and nothing changes. An archived copy already there must be the live original, and
+-- this file's version needs the archived original it was made from, whole (CodeAnt on #691), otherwise VERSION_MISMATCH.
+-- Who can do what after it: unchanged (the three argument
 -- purchase and auto reload stay server only; the owner's five argument purchase as before).
 -- Order: after sql/zella_payment_stop_renewal.sql (R12f; that file already needs owner-pay, so the purchase is
 -- owner-pay's version then). sql/zella_money_dates.sql, if it is still not applied, goes before this file: applied after
@@ -40,7 +42,7 @@ end $$;
 select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
 select pg_advisory_xact_lock(hashtextextended('zella_billing_chain', 0));
 do $x$
-declare d text; c jsonb; v_sig text; v_md5 text;
+declare d text; c jsonb; v_sig text; v_md5 text; a_txt text; a_md5 text; v_have boolean;
   o_buy constant text := $o$  if s.status is distinct from 'active' then raise exception 'NO_ACTIVE_PLAN'; end if;
 $o$;
   n_buy constant text := $n$  -- zella_payment_stop_packs (D-210): while paused for non-payment the only payments are the plan bill or a chosen
@@ -70,10 +72,26 @@ begin
   for v_sig in select distinct x ->> 'sig' from jsonb_array_elements(changes) x loop
     if to_regprocedure(v_sig) is null then raise exception 'VERSION_MISMATCH: % is missing', v_sig; end if;
     d := pg_get_functiondef(v_sig::regprocedure);
+    -- the archived original the rollback restores (CodeAnt on #691, as R12d and the sends file): a row already there
+    -- must be the live original, and on a re-run this file's version needs the original it was made from, whole (stored
+    -- md5 and the md5 of its text); otherwise VERSION_MISMATCH, never ON CONFLICT DO NOTHING over it
+    select md5(a.definition), a.definition_md5 into a_txt, a_md5 from public.zella_function_archive a
+     where a.migration = 'zella_payment_stop_packs' and a.signature = v_sig;
+    v_have := found;
     if exists (select 1 from jsonb_array_elements(changes) x where x ->> 'sig' = v_sig and x ->> 'from' = md5(d)) then
-      insert into public.zella_function_archive (migration, signature, definition, definition_md5)
-      values ('zella_payment_stop_packs', v_sig, d, md5(d)) on conflict (migration, signature) do nothing;
-    elsif not exists (select 1 from jsonb_array_elements(changes) x where x ->> 'sig' = v_sig and x ->> 'to' = md5(d)) then
+      if v_have and (a_txt is distinct from md5(d) or a_md5 is distinct from md5(d)) then
+        raise exception 'VERSION_MISMATCH: an archive row of % is already there and is not its live version (stored md5 %, text md5 %). Ask the owner before clearing it (migration zella_payment_stop_packs)', v_sig, a_md5, a_txt;
+      end if;
+      if not v_have then
+        insert into public.zella_function_archive (migration, signature, definition, definition_md5)
+        values ('zella_payment_stop_packs', v_sig, d, md5(d));
+      end if;
+    elsif exists (select 1 from jsonb_array_elements(changes) x where x ->> 'sig' = v_sig and x ->> 'to' = md5(d)) then
+      if not v_have or a_txt is distinct from a_md5 or not exists (select 1 from jsonb_array_elements(changes) x
+           where x ->> 'sig' = v_sig and x ->> 'to' = md5(d) and x ->> 'from' = a_md5) then
+        raise exception 'VERSION_MISMATCH: % is this file''s version, but its archived original is missing or not the version it was made from (stored md5 %, text md5 %), so the rollback could not put it back. Ask the owner before changing the archive row (migration zella_payment_stop_packs)', v_sig, a_md5, a_txt;
+      end if;
+    else
       raise exception 'VERSION_MISMATCH: % is not a version this file was written for (%)', v_sig, md5(d);
     end if;
   end loop;

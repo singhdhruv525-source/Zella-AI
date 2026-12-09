@@ -44,6 +44,10 @@ do $$ begin   -- read committed only: a statement after the lock below sees what
   end if;
 end $$;
 select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
+-- every table lock below waits at most 5 seconds (backend review of #735; SCL-4, REL-3): the guard triggers lock 89
+-- tables, calls and appointments among them, on the voice path; when one is busy the file fails, changing nothing, and
+-- is run again when quiet, rather than queueing every write behind it
+set local lock_timeout = '5s';
 do $$
 declare f record;
   want constant jsonb := '{
@@ -71,7 +75,46 @@ begin
   end if;
 end $$;
 
--- the one list (D-124): guarded, or not and why
+-- the one list (D-124): guarded, or not and why. Owner decision D-258 (7 Dec 2026): #727 (sql/zella_sms_stop_line.sql,
+-- applied 7 Dec 2026) may have made it first, with its own row. An existing list must have exactly this shape (the same
+-- check #727 makes), else VERSION_MISMATCH. Whether this file makes the list, and each row it adds, is recorded (an
+-- ownership marker in zella_function_archive, as #727 does), so the rollback removes only what this file made
+-- (DB-4, NN-10): #727's list and row stay, and #727's own exact rollback still runs.
+do $$
+declare t regclass := to_regclass('public.payment_stop_tables'); v_shape text; v_sec text; v_path text := current_setting('search_path');
+begin
+  if t is not null then
+    perform set_config('search_path', 'public', true);   -- the definitions below print names the same way wherever it runs
+    select md5(string_agg(x, ',' order by x)) into v_shape from (
+      select a.attname || format_type(a.atttypid, a.atttypmod) || a.attnotnull || coalesce(pg_get_expr(d.adbin, d.adrelid), '') x
+        from pg_attribute a left join pg_attrdef d on d.adrelid = a.attrelid and d.adnum = a.attnum
+       where a.attrelid = t and a.attnum > 0 and not a.attisdropped
+      union all select pg_get_constraintdef(c.oid) from pg_constraint c where c.conrelid = t
+      union all select pg_get_indexdef(i.indexrelid) from pg_index i where i.indrelid = t
+      union all select g.tgname::text from pg_trigger g where g.tgrelid = t and not g.tgisinternal) s;
+    select md5((c.relowner = (select oid from pg_roles where rolname = current_user))::text || '|'
+               || coalesce((select string_agg(case when a.grantee = 0 then 'PUBLIC' else pg_get_userbyid(a.grantee) end || ':'
+                                              || a.privilege_type || ':' || a.is_grantable, ','
+                                              order by case when a.grantee = 0 then 'PUBLIC' else pg_get_userbyid(a.grantee) end, a.privilege_type)
+                              from aclexplode(c.relacl) a where a.grantee <> c.relowner), '') || '|' || c.relrowsecurity || '|' || c.relforcerowsecurity || '|'
+               || coalesce(obj_description(c.oid, 'pg_class'), '') || '|'
+               || coalesce((select string_agg(p.polname || p.polpermissive::text || p.polcmd::text || coalesce(pg_get_expr(p.polqual, p.polrelid), '')
+                                              || coalesce(pg_get_expr(p.polwithcheck, p.polrelid), ''), ',' order by p.polname)
+                              from pg_policy p where p.polrelid = c.oid), ''))
+      into v_sec from pg_class c where c.oid = t;
+    perform set_config('search_path', v_path, true);
+    if v_shape is distinct from 'fea36dd1f7392465ef280286c2881aa3' or v_sec is distinct from 'a8887abf4ccbe74989681db0e78ede79' then
+      raise exception 'VERSION_MISMATCH: a different payment_stop_tables already exists';
+    end if;
+  end if;
+end $$;
+do $$ begin
+  if to_regclass('public.payment_stop_tables') is null then
+    insert into public.zella_function_archive (migration, signature, definition, definition_md5)
+    values ('zella_payment_stop_writes', 'created: table payment_stop_tables', 'created by this migration', md5('created'))
+    on conflict (migration, signature) do nothing;
+  end if;
+end $$;
 create table if not exists public.payment_stop_tables (
   table_name text primary key,
   guarded boolean not null,
@@ -82,7 +125,8 @@ comment on table public.payment_stop_tables is
 alter table public.payment_stop_tables enable row level security;
 revoke all on table public.payment_stop_tables from public, anon, authenticated, service_role;
 grant select on table public.payment_stop_tables to service_role;
-insert into public.payment_stop_tables (table_name, guarded, why) values
+create temp table zella_payment_stop_writes_rows (table_name text primary key, guarded boolean not null, why text not null) on commit drop;
+insert into zella_payment_stop_writes_rows (table_name, guarded, why) values
     ('agent_config_versions', true, 'business data'),
     ('ai_agent_configs', true, 'business data'),
     ('ai_agents', true, 'business data'),
@@ -260,8 +304,44 @@ insert into public.payment_stop_tables (table_name, guarded, why) values
     ('usage_thresholds', false, 'paying and billing'),
     ('waitlist_offer_links', false, 'written by the server, or a record of another write'),
     ('workflow_executions', false, 'written by the server, or a record of another write'),
-    ('zella_milestones', false, 'written by the server, or a record of another write')
-on conflict (table_name) do update set guarded = excluded.guarded, why = excluded.why;
+    ('zella_milestones', false, 'written by the server, or a record of another write'),
+    -- #726's merge ledger (sql/zella_merge_ledger.sql, merged, not applied): only zella_merge_customers writes it, a record
+    -- of the customer merge, which customers' own guard already refuses while the business is stopped
+    ('zella_customer_merges', false, 'written by the server, or a record of another write')
+    ;
+-- the ledger's row is listed only once its table exists: if sql/zella_merge_ledger.sql is applied after this file, run
+-- this file again (safe twice) and it adds the row, recorded as its own; if the ledger is rolled back later, running
+-- this file again removes that row (below)
+delete from zella_payment_stop_writes_rows where table_name = 'zella_customer_merges' and to_regclass('public.zella_customer_merges') is null;
+do $$
+declare v text;
+begin
+  -- a row this file added (its record above) whose table is gone since, as when #726's merge ledger is rolled back
+  -- after this file listed zella_customer_merges: the row and its record are removed, so the check below doesn't stop
+  -- the next run on it. A row for a missing table that this file didn't add stays, and that check stops the file
+  -- (CodeAnt on #735)
+  with gone as (
+    delete from public.zella_function_archive a using public.payment_stop_tables l
+     where a.migration = 'zella_payment_stop_writes' and a.signature = 'created: payment_stop_tables row ' || l.table_name
+       and to_regclass('public.' || quote_ident(l.table_name)) is null
+    returning l.table_name)
+  delete from public.payment_stop_tables l using gone g where l.table_name = g.table_name;
+  -- a row already there for one of these tables must be this file's exactly (kept as it is otherwise, another file's
+  -- decision would be taken as this file's and removed by its rollback)
+  select string_agg(l.table_name, ', ' order by l.table_name) into v from public.payment_stop_tables l join zella_payment_stop_writes_rows w using (table_name)
+   where (l.guarded, l.why) is distinct from (w.guarded, w.why);
+  if v is not null then raise exception 'VERSION_MISMATCH: payment_stop_tables holds other values for %', v; end if;
+  -- the rows this file adds, each recorded as this file's, with the values it wrote (the rollback refuses a row changed
+  -- since, rather than delete a later decision; DB-4)
+  insert into public.zella_function_archive (migration, signature, definition, definition_md5)
+  select 'zella_payment_stop_writes', 'created: payment_stop_tables row ' || w.table_name,
+         format('created by this migration: guarded %s, %s', w.guarded, w.why), md5(format('created by this migration: guarded %s, %s', w.guarded, w.why))
+    from zella_payment_stop_writes_rows w where not exists (select 1 from public.payment_stop_tables l where l.table_name = w.table_name)
+  on conflict (migration, signature) do nothing;
+  insert into public.payment_stop_tables (table_name, guarded, why)
+  select w.table_name, w.guarded, w.why from zella_payment_stop_writes_rows w
+   where not exists (select 1 from public.payment_stop_tables l where l.table_name = w.table_name);
+end $$;
 
 do $$
 declare v_missing text;

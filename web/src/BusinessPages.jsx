@@ -13,7 +13,7 @@ import { AddCustomerModal, BookAppointmentModal } from "./BusinessForms";
 import { MonthGrid, TimeGrid, clockText, dayInfo, minutesInto } from "./BusinessCalendar";
 import { ActivationCard } from "./BusinessWork";
 import { ReceptionistEditor } from "./BusinessReceptionist";
-import { BookingPanel } from "./BookingPanel";
+import { BookingPanel, WRITE_ROLES } from "./BookingPanel";
 import { todayConfig } from "./todayConfig";
 import { humanize } from "./copy/labels";
 import { formatPhone, formatTimeZone, phoneMatches } from "./lib/format";
@@ -351,10 +351,11 @@ function AgendaList({ days, appts, people, staffName, tz, term, cfg, onOpen }) {
 }
 
 // stopped: the failed payment stop is enforced (R12e), so the database refuses members' writes (R12b): booking, blocking
-// and moving are hidden here, as the shell's add and book actions are, and the banner says why (UX-3, UX-1).
+// and moving are hidden here, as the shell's add and book actions are, and the banner says why (UX-3, UX-1). Viewers
+// never write (TEN-9): the same roles as the booking panel's (CodeAnt nitpick on #683).
 export function CalendarPage({ workspace, industry, stopped = false, refreshKey, onNotice, onOpenPerson }) {
   const tz = workspace.timezone;
-  const canEdit = !stopped;
+  const canEdit = !stopped && WRITE_ROLES.includes(workspace.role);
   const term = makeTerm(workspace);
   const [view, setView] = useState("week");
   const [anchor, setAnchor] = useState(0); // whole days from today
@@ -620,7 +621,7 @@ export function CalendarPage({ workspace, industry, stopped = false, refreshKey,
         />
       )}
       {!loading && data && total === 0 && !blocks.length && view !== "agenda" && (
-        <Empty title={`No ${term("appointments").toLowerCase()} here`}>{canEdit ? "Click an empty time to book one, or let your AI receptionist fill the calendar." : PAYMENT_STOP_READ_ONLY}</Empty>
+        <Empty title={`No ${term("appointments").toLowerCase()} here`}>{canEdit ? "Click an empty time to book one, or let your AI receptionist fill the calendar." : stopped ? PAYMENT_STOP_READ_ONLY : `Your role can view ${term("appointments").toLowerCase()} but not change them.`}</Empty>
       )}
 
       {open && (

@@ -10,23 +10,7 @@ if (!(status >= 200 && status < 300)) return finishFail('The database call zella
 if (b.allowed !== true) return finishSkip(String(b.reason || 'not_allowed').slice(0, 60));
 if (b.live === true && !b.from) return finishFail('sender_number_not_set');
 
-return {
-  json: {
-    reminder_id: plan.reminder_id,
-    live: b.live === true,
-    from: b.from || null,
-    to: b.to,
-    text: b.body,
-    finish: null,
-    log: {
-      p_business_id: plan.business_id,
-      p_customer_id: plan.customer_id,
-      p_to: b.to,
-      p_from: b.from || '',
-      p_body: b.body,
-      p_dedupe_key: 'reminder:' + plan.reminder_id,
-      p_status: b.live === true ? 'queued' : 'dry_run',
-      p_meta: { reminder_id: plan.reminder_id, template_id: b.template_id, template_version: b.template_version, dry_run: b.live !== true },
-    },
-  },
-};
+// what is logged and sent (sms-decide-result.js, shared with sms-task-decide.js)
+const ids = { reminder_id: plan.reminder_id };
+const dedupeKey = 'reminder:' + plan.reminder_id;
+__SMS_DECIDE_RESULT__

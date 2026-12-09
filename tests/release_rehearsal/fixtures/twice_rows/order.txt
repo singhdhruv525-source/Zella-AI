@@ -1,0 +1,2 @@
+# Fixture: a file whose second run adds its row again (DB-2: safe to run twice means the data too)
+zrrfx_rows

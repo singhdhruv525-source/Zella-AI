@@ -10,23 +10,30 @@
 -- counted in payment_stop_events (area calls, a dry run) and the gate reports what it would do (payment_would).
 -- Replaced (each archived first; production's version from sql/zella_call_limits.sql, or this file's, else
 -- VERSION_MISMATCH and nothing changes, DB-3):
---   zella_call_gate(business)   adds payment_stopped, payment_enforced and payment_would; a payment stop decides
---                               forward or closed (reason payment_stopped, or no_number_to_forward_to). The number is
+--   zella_call_gate(business)   adds payment_stopped, payment_enforced and payment_would; while payment_stop_live is on,
+--                               a payment stop decides forward or closed (reason payment_stopped, or no_number_to_forward_to). The number is
 --                               the same as today: the receptionist's fallback number, E.164, never a line that rings
 --                               back into Zella Voice. Still STABLE: it only reads.
---   zella_assistant_for_call    records each call to a stopped business (zella_payment_stop_note, calls); a payment stop
---                               answers forward (forward_number) or closed (reason payment_stopped), records the call as
+--   zella_assistant_for_call    records each call to a stopped business (zella_payment_stop_note, calls); only while
+--                               payment_stop_live is on, a payment stop answers forward (forward_number) or closed (reason payment_stopped), records the call as
 --                               forwarded_payment or closed_payment, raises the alert when closed, and never sends the
---                               minutes reminder or the allowance alert (they would be untrue, NN-11). Everything else
---                               is unchanged.
+--                               minutes reminder or the allowance alert (they would be untrue, NN-11). With the switch
+--                               off the call carries on unchanged. Everything else is unchanged.
 --   assistant_deliveries outcome check: adds forwarded_payment and closed_payment (expand only).
+-- zella_assistant_for_call has two production versions this file accepts (8 Dec 2026: sql/zella_calls_at_same_time.sql,
+-- card 10, was applied and changed it from 03ee44c3 to c53f11fc, reading calls at the same time from the plan, D-105).
+-- On 03ee44c3 this file installs ebf1f0cc. On c53f11fc it installs ebf1f0cc with card 10's exact text change made in
+-- it (the same old and new text as sql/zella_calls_at_same_time.sql), 86d2f66d, so the plan-based limit is kept; any
+-- other result stops the file. The rollback gives back the version it replaced.
 -- Apply order (engineering order from the main session, 5 Dec 2026): this file is applied before
 -- sql/zella_money_dates.sql, which also replaces zella_call_gate. That file is blocked and must be rebuilt anyway; when it
 -- is rebuilt it must accept this file's zella_call_gate and keep the payment stop. Each apply needs the owner's approval.
 -- Who can do what after it: no grant changes (same signatures); both functions stay server only.
 -- Dependencies: sql/zella_payment_stop.sql (R12a), sql/zella_call_limits.sql (applied). Read committed only, under the
--- zella_schema_change lock. Safe to run twice.
+-- zella_schema_change lock. Safe to run twice. Gives up after a 2 second wait for assistant_deliveries (lock_timeout,
+-- AI-12), changing nothing.
 -- Verify: tests/payment_stop_calls/run.sh. Rollback: sql/rollback/zella_payment_stop_calls_rollback.sql.
+-- Next: sql/zella_payment_stop_calls_validate.sql (the outcome check's scan, its own transaction; roll it back first).
 -- Needs the owner's approval before it is applied to production (NN-4); deploy nothing else with it (voice-rules
 -- already plays the closed message and dials forward_number).
 begin;
@@ -37,11 +44,12 @@ do $$ begin   -- read committed only: a statement after the lock below sees what
 end $$;
 select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
 do $$
-declare s text; d text;
-  -- [production's md5, this file's md5]
+declare s text; d text; i integer; v_base text := '03ee44c36607ca56782820a30bffee82';
+  -- [[production's md5, this file's md5 on it], ...]: zella_assistant_for_call has two production versions (card 10)
   known constant jsonb := jsonb_build_object(
-    'public.zella_call_gate(uuid)',                    jsonb_build_array('90a0a69e06ec14294b9eb83a4dd1da34', '91549aa5a536820f8bc3cd4e1090551a'),
-    'public.zella_assistant_for_call(text,text,text)', jsonb_build_array('03ee44c36607ca56782820a30bffee82', 'dbc9b0f423d1c82c358b1a3b69c2d2f0'));
+    'public.zella_call_gate(uuid)',                    jsonb_build_array(jsonb_build_array('90a0a69e06ec14294b9eb83a4dd1da34', '91549aa5a536820f8bc3cd4e1090551a')),
+    'public.zella_assistant_for_call(text,text,text)', jsonb_build_array(jsonb_build_array('03ee44c36607ca56782820a30bffee82', 'ebf1f0cc50ded706b12581b05fb966cd'),
+                                                                         jsonb_build_array('c53f11fc73208b85bde7d9bc35ae0b87', '86d2f66d46f0626718765e594c87ff5c')));
   r12a constant jsonb := '{"public.zella_payment_stop(uuid)": "adab91fd1a350efda09b86933f21437d",
                            "public.zella_payment_stop_note(uuid,text)": "72b0acfbc261b987e0bea44ff338b020"}';
 begin
@@ -56,19 +64,37 @@ begin
   for s in select jsonb_object_keys(known) loop
     if to_regprocedure(s) is null then raise exception 'VERSION_MISMATCH: % is missing', s; end if;
     d := pg_get_functiondef(to_regprocedure(s));
-    if md5(d) = known -> s ->> 0 then
+    select k.n - 1 into i from jsonb_array_elements(known -> s) with ordinality k(p, n)
+     where md5(d) in (k.p ->> 0, k.p ->> 1);
+    if i is null then
+      raise exception 'VERSION_MISMATCH: % is not a production version (sql/zella_call_limits.sql, sql/zella_calls_at_same_time.sql) or this file''s', s;
+    end if;
+    if md5(d) = known -> s -> i ->> 0 then
       insert into public.zella_function_archive (migration, signature, definition, definition_md5)
       values ('zella_payment_stop_calls', s, d, md5(d)) on conflict (migration, signature) do nothing;
-    elsif md5(d) <> known -> s ->> 1 then
-      raise exception 'VERSION_MISMATCH: % is not production''s version (sql/zella_call_limits.sql) or this file''s', s;
     end if;
+    if s = 'public.zella_assistant_for_call(text,text,text)' then v_base := known -> s -> i ->> 0; end if;
   end loop;
+  -- which production version zella_assistant_for_call is built on, for the block after its replacement (this
+  -- transaction only)
+  perform set_config('zella.payment_stop_calls_base', v_base, true);
 end $$;
 
+-- AI-12: zella_assistant_for_call inserts into assistant_deliveries on every call, and changing its check takes ACCESS
+-- EXCLUSIVE on the table. Queued behind a call's open transaction, an ALTER with no limit would hold up every later call
+-- behind it, so it waits 2 seconds at most: then the file stops with "lock timeout" and its whole transaction rolls
+-- back, nothing changed (run it again when calls are quiet). The check is added NOT VALID (no scan) under that lock,
+-- and this file never scans it (CodeAnt round 5 on #679): the scan is the next pending file,
+-- sql/zella_payment_stop_calls_validate.sql, one transaction of its own (the reviewer's P1 on #679: each file is one
+-- transaction, sql/rollback/validate.py --migration). VALIDATE takes only SHARE UPDATE EXCLUSIVE, which calls' inserts
+-- don't wait for, so the scan never holds up a call (the voice-rules answer has a 4 second budget). Until it runs, new
+-- rows are still checked; only old rows are unscanned, and they all meet this wider check. The timeout is set here, after the advisory locks above, so waiting for another schema change
+-- is unchanged.
+set local lock_timeout = '2s';
 alter table public.assistant_deliveries drop constraint if exists assistant_deliveries_outcome_check;
 alter table public.assistant_deliveries add constraint assistant_deliveries_outcome_check
   check (outcome in ('served', 'not_ready', 'unknown_number', 'forwarded_usage', 'closed_usage', 'over_call_limit',
-                     'forwarded_payment', 'closed_payment'));
+                     'forwarded_payment', 'closed_payment')) not valid;
 
 CREATE OR REPLACE FUNCTION public.zella_call_gate(p_business_id uuid)
  RETURNS jsonb
@@ -195,8 +221,8 @@ begin
       -- CodeAnt on #679)
       if not exists (select 1 from public.platform_alerts a where a.kind = 'payment_stop_no_number' and a.business_id = v_biz
                        and a.dedupe_key = to_char(now(), 'YYYYMMDD') and a.status = 'resolved') then
-        perform public.zella_platform_alert('payment_stop_no_number', 'Calls ended: stopped for payment, no number to forward to',
-          'A call to this business was ended politely because the business is stopped for a failed payment and has no valid fallback number to forward callers to. Add its fallback number.',
+        perform public.zella_platform_alert('payment_stop_no_number', 'Calls ended: paused for payment, no number to forward to',
+          'A call to this business was ended politely because the business is paused for a failed payment and has no valid fallback number to forward callers to. Add its fallback number.',
           'urgent', v_biz, to_char(now(), 'YYYYMMDD'), jsonb_build_object('reason', 'no_number_to_forward_to'));
       end if;
     exception when others then null;   -- an alert never stops the call decision
@@ -243,7 +269,7 @@ begin
    where id = v_version and sync_status <> 'failed';
   insert into assistant_deliveries (business_id, version_id, provider_call_id, outcome, problems)
   values (v_biz, v_version, left(p_provider_call_id, 120), 'not_ready', coalesce(v_cfg -> 'problems', '[]'));
-  -- the owners hear about it once a day at most; the problems are platform settings the Zella team fixes
+  -- the owners hear about it once a day at most; the problems are platform settings the Zella Voice team fixes
   if not exists (select 1 from staff_notifications n where n.business_id = v_biz and n.kind = 'assistant_not_ready' and n.created_at > now() - interval '24 hours') then
     begin
       perform public.zella_notify_owners(v_biz, 'assistant_not_ready', 'A call could not use your receptionist settings',
@@ -253,4 +279,30 @@ begin
   end if;
   return jsonb_build_object('ok', false, 'outcome', 'not_ready', 'problems', coalesce(v_cfg -> 'problems', '[]'), 'fallback_assistant_id', v_fallback);
 end $function$;
+-- on card 10's production version (c53f11fc): card 10's exact text change, made in the version above, so calls at the
+-- same time still come from the plan (zella_concurrent_call_limit, D-105). The old text must be there exactly once and
+-- the result must be 86d2f66d, otherwise the whole file stops (VERSION_MISMATCH) and nothing changes
+do $$
+declare d text; n text; want text;
+  sig constant text := 'public.zella_assistant_for_call(text,text,text)';
+  old_text constant text := $o$  select coalesce(b.voice_max_concurrent_calls,
+           case when (public.zella_setting('voice_max_concurrent_calls', '10'::jsonb) #>> '{}') ~ '^[0-9]{1,3}$'
+                then greatest(1, (public.zella_setting('voice_max_concurrent_calls', '10'::jsonb) #>> '{}')::integer) else 10 end)
+    into v_cap from businesses b where b.id = v_biz;$o$;
+  new_text constant text := $n$  v_cap := public.zella_concurrent_call_limit(v_biz);   /* zella_calls_at_same_time: from the plan (D-105) */$n$;
+begin
+  if current_setting('zella.payment_stop_calls_base', true) = 'c53f11fc73208b85bde7d9bc35ae0b87' then
+    d := pg_get_functiondef(sig::regprocedure);
+    n := replace(d, old_text, new_text);
+    if (length(d) - length(n)) <> length(old_text) - length(new_text) or md5(n) <> '86d2f66d46f0626718765e594c87ff5c' then
+      raise exception 'VERSION_MISMATCH: card 10''s change could not be made exactly in %', sig;
+    end if;
+    execute n;
+  end if;
+  want := case current_setting('zella.payment_stop_calls_base', true)
+            when 'c53f11fc73208b85bde7d9bc35ae0b87' then '86d2f66d46f0626718765e594c87ff5c' else 'ebf1f0cc50ded706b12581b05fb966cd' end;
+  if md5(pg_get_functiondef(sig::regprocedure)) <> want then
+    raise exception 'VERSION_MISMATCH: % is not the version this file makes on its production version', sig;
+  end if;
+end $$;
 commit;
