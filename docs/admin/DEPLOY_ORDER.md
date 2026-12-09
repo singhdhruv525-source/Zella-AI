@@ -2296,3 +2296,15 @@ after (`NN-4`).
    server key returns `plan`, `contract` or `custom_default` for a business on Core, Nova, Apex or Custom, `none`
    otherwise. The Knowledge base page's "Words used" comes with the screens step. Rollback:
    `sql/rollback/zella_knowledge_cap_rollback.sql`. Tests: `tests/knowledge_cap/run.sh`.
+4. **Saved receptionist records and the switch** (spec §4.1, §4.2, §7.2). Apply `sql/zella_dedicated_receptionist.sql`
+   (read committed; 3 second lock wait). It adds the server-only tables `business_assistants` and
+   `business_assistant_events`, the settings `dedicated_receptionist_live` (false), `dedicated_receptionist_scope`
+   (`{"mode":"pilot","business_ids":[]}`) and `assistant_sync_per_minute` (30), and the admin reads. Nothing writes the
+   tables yet and nothing reads the switch on a call: no call, page or provider changes. When
+   `sql/zella_live_switches.sql` is applied after it, apply this file again (safe twice) so the switch is listed in
+   `live_switch_catalog` (two people to turn it on). Verify:
+   `select key, value from public.platform_settings where key in ('dedicated_receptionist_live', 'dedicated_receptionist_scope', 'assistant_sync_per_minute') order by key;`
+   shows `30`, `false` and the empty pilot, and `select count(*) from public.business_assistants;` returns 0. Turning the
+   switch on and setting the scope are separate owner steps (spec §7.3 steps 5 and 9). Rollback:
+   `sql/rollback/zella_dedicated_receptionist_rollback.sql` (refuses while a row or event exists, or the switch is on).
+   Tests: `tests/dedicated_receptionist/run.sh` (56 checks), `tests/tenant_isolation/suite/dedicated_receptionist_test.sql`.
