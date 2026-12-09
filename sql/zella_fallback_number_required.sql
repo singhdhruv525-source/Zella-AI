@@ -54,7 +54,7 @@ do $$
 declare f record;
   owned constant jsonb := '{
     "public.zella_fallback_number(uuid,text)": "f83ffe2c7e5cba586e15d5a4a50ee22f",
-    "public.zella_fallback_number_guard()": "0915534c532efcf247bad579f6763e76",
+    "public.zella_fallback_number_guard()": "7a5ec0aa887cc9c3c2a2a2a791b0bb83",
     "public.zella_owner_invitation_give_back(uuid,timestamptz,timestamptz)": "5ef531c015fbe104674062ed1e430f1d"
   }';
 begin
@@ -196,6 +196,22 @@ begin
        and public.zella_fallback_number(new.id) is not null then
       raise exception 'FALLBACK_NUMBER_REQUIRED' using detail = 'A live business''s forwarding line can''t be its fallback number.';
     end if;
+    -- restored (no longer suspended or cancelled; CodeAnt nitpick on #681): the call gate sees this business's active
+    -- numbers again, so none may be a live business's fallback number, which was valid while this one was suspended or
+    -- cancelled. Each number's lock is taken and the fallbacks read again, as a registration does
+    if tg_op = 'UPDATE' and (old.suspended_at is not null or old.cancelled_at is not null)
+       and new.suspended_at is null and new.cancelled_at is null then
+      for v_new in select distinct public.zella_strict_e164(n.e164) from public.business_phone_numbers n
+                    where n.business_id = new.id and n.status = 'active' and public.zella_strict_e164(n.e164) is not null order by 1 loop
+        perform pg_advisory_xact_lock(hashtextextended('zella_fallback_number:' || v_new, 0));
+        if exists (select 1 from public.ai_agents ag join public.ai_agent_configs cfg on cfg.agent_id = ag.id
+                     join public.businesses b on b.id = ag.business_id
+                    where ag.is_default and b.onboarding_status = 'active' and b.id <> new.id
+                      and public.zella_strict_e164(cfg.escalation_rules ->> 'fallback_number') = v_new) then
+          raise exception 'FALLBACK_NUMBER_REQUIRED' using detail = 'One of this business''s numbers is a live business''s fallback number.';
+        end if;
+      end loop;
+    end if;
     return new;
   end if;
   -- ai_agent_configs: only the default receptionist of a live business. Settings moved to another receptionist
@@ -290,7 +306,7 @@ do $$
 declare t record;
   trg constant jsonb := '{
     "business_invitations": "321f413387152192cd748d2f9d229d23",
-    "businesses": "819d02295b803c2b58957240e38a6b73",
+    "businesses": "512d54e54907b5e2a1033efa320f5e3d",
     "business_phone_numbers": "2ab1ea446c19aa7d9df81b426502ee67",
     "ai_agents": "255b4be89e7cf83f50ad24e3a40b3eb8",
     "ai_agent_configs": "6a670d1dc02700c4da30cfce0d61629e"
@@ -312,7 +328,7 @@ end $$;
 set local lock_timeout = '2s';
 create or replace trigger zella_fallback_number_guard before insert or update of status, role, business_id on public.business_invitations
   for each row execute function public.zella_fallback_number_guard();
-create or replace trigger zella_fallback_number_guard before insert or update of onboarding_status, setup_data on public.businesses
+create or replace trigger zella_fallback_number_guard before insert or update of onboarding_status, setup_data, suspended_at, cancelled_at on public.businesses
   for each row execute function public.zella_fallback_number_guard();
 create or replace trigger zella_fallback_number_guard before insert or update of e164, status on public.business_phone_numbers
   for each row execute function public.zella_fallback_number_guard();

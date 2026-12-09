@@ -203,6 +203,27 @@ zn() { q "insert into public.business_phone_numbers (business_id, e164, status) 
   && ok "a paused one can't be switched on" || bad "activate fallback number"
 q "delete from public.business_phone_numbers where e164 = '+15125550888'" > /dev/null
 [ "$(zn "$B" "+15125550887" active)" = active ] && ok "another number registers as before" || bad "register other"
+# CodeAnt nitpick on #681: while the business that has a Zella Voice number is suspended, the call gate doesn't see that
+# number (zella_business_for_number skips suspended and cancelled businesses), so a live business may save it as its
+# fallback. Restoring the suspended business would make that fallback invalid behind the guard's back: the restore is
+# refused, and goes through once the fallback is changed
+FB0=$(fb "$GA")
+q "update public.businesses set suspended_at = now() where id = '$B'" > /dev/null
+[ "$(setfb "$GA" '"+15125550887"')" = "" ] && [ "$(q "select public.zella_fallback_number('$A')")" = "+15125550887" ] \
+  || bad "(set up) a suspended business's number saved as a live fallback: $(fb "$GA")"
+RS=$(q "update public.businesses set suspended_at = null where id = '$B'" 2>&1 | sed -E 's/^ERROR: +([A-Z_]+).*/\1/' | grep -v '^DETAIL' | head -1)
+[ "$RS" = FALLBACK_NUMBER_REQUIRED ] && [ -n "$(q "select suspended_at from public.businesses where id = '$B'")" ] && [ "$(q "select public.zella_fallback_number('$A')")" = "+15125550887" ] \
+  && ok "restoring a business whose number is a live business's fallback is refused, nothing changed (the fallback stays valid)" \
+  || bad "restore over a fallback: [$RS] suspended $(q "select suspended_at is not null from public.businesses where id = '$B'") fallback $(q "select public.zella_fallback_number('$A')")"
+# the same for a cancelled business: trading the suspension for a cancellation is allowed, lifting it is refused
+q "update public.businesses set cancelled_at = now(), suspended_at = null where id = '$B'" > /dev/null
+RC=$(q "update public.businesses set cancelled_at = null where id = '$B'" 2>&1 | sed -E 's/^ERROR: +([A-Z_]+).*/\1/' | grep -v '^DETAIL' | head -1)
+[ "$RC" = FALLBACK_NUMBER_REQUIRED ] && [ -n "$(q "select cancelled_at from public.businesses where id = '$B'")" ] \
+  && ok "nor is lifting a cancellation over it (nothing changed)" || bad "lift cancellation over a fallback: [$RC]"
+q "update public.businesses set suspended_at = now(), cancelled_at = null where id = '$B'" > /dev/null
+setfb "$GA" "\"$FB0\"" > /dev/null
+[ "$(q "update public.businesses set suspended_at = null where id = '$B'" 2>&1 | grep -c ERROR)" = 0 ] && [ -z "$(q "select suspended_at from public.businesses where id = '$B'")" ] \
+  && ok "once that fallback is changed, the business is restored" || bad "restore after the fallback changed"
 
 # concurrent writes are serialized per business and per number (CodeAnt P2 on #681): each check sees what the other
 # committed

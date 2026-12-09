@@ -13,7 +13,7 @@ do $$
 declare f record;
   owned constant jsonb := '{
     "public.zella_fallback_number(uuid,text)": "f83ffe2c7e5cba586e15d5a4a50ee22f",
-    "public.zella_fallback_number_guard()": "0915534c532efcf247bad579f6763e76",
+    "public.zella_fallback_number_guard()": "7a5ec0aa887cc9c3c2a2a2a791b0bb83",
     "public.zella_owner_invitation_give_back(uuid,timestamptz,timestamptz)": "5ef531c015fbe104674062ed1e430f1d"
   }';
 begin
@@ -29,7 +29,7 @@ do $$
 declare t record;
   trg constant jsonb := '{
     "business_invitations": "321f413387152192cd748d2f9d229d23",
-    "businesses": "819d02295b803c2b58957240e38a6b73",
+    "businesses": "512d54e54907b5e2a1033efa320f5e3d",
     "business_phone_numbers": "2ab1ea446c19aa7d9df81b426502ee67",
     "ai_agents": "255b4be89e7cf83f50ad24e3a40b3eb8",
     "ai_agent_configs": "6a670d1dc02700c4da30cfce0d61629e"
