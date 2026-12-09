@@ -2287,7 +2287,9 @@ after (`NN-4`).
    (refuses while an assistant or orphan deletion is queued). Tests: `tests/provider_deletions_assistant/run.sh`.
 3. **Knowledge base cap** (spec §5.6, REQ-KNW-08). Apply `sql/zella_knowledge_cap.sql` (read committed; 3 second lock
    wait). It changes nothing for a business until the price list v11 is applied (production's plans are base and pro),
-   except one thing at once: staff can no longer approve a knowledge answer (owner, admin or manager only). Before
+   except one thing at once: staff can no longer approve a knowledge answer (owner, admin or manager only; owner, 9 Dec
+   2026, "Owner/admin/manager only"). Apply it before the web app with `web/src/knowledgeRoles.js`: an older page
+   offers staff "Add an answer", which the server then refuses. Before
    applying, read only: `select count(*) from public.business_members where role = 'staff' and status = 'active';`
    to know who that affects. Verify: `select public.zella_knowledge_limit(id) from public.businesses limit 5;` as the
    server key returns `source` `none`. The Knowledge base page's "Words used" comes with the screens step. Rollback:

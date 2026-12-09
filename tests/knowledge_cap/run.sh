@@ -71,6 +71,8 @@ v=$(as "$(u a3)" "$(item $A Later 50 draft)"); [ -z "$v" ] && ok "a draft is sav
 v=$(as "$(u a3)" "update public.knowledge_items set status = 'processing' where title = 'Later'"); [[ "$v" == *KNOWLEDGE_LIMIT* ]] && [ "$(q "select status from public.knowledge_items where title = 'Later'")" = draft ] && ok "approving that draft is refused; it stays a draft" || bad "approve draft $v"
 v=$(as "$(u a4)" "update public.knowledge_items set status = 'processing' where title = 'Draft'"); [[ "$v" == *NOT_ALLOWED* ]] && ok "staff can't approve (only an owner, admin or manager)" || bad "staff approve $v"
 v=$(as "$(u a4)" "$(item $A Staff 2 processing)"); [[ "$v" == *NOT_ALLOWED* ]] && ok "staff can't add an approved answer" || bad "staff insert $v"
+v=$(as "$(u a4)" "$(item $A StaffDraft 30 draft)"); v2=$(as "$(u a4)" "update public.knowledge_items set answer = 'a better suggested answer' where title = 'StaffDraft'")
+[ -z "$v$v2" ] && [ "$(q "select status from public.knowledge_items where title = 'StaffDraft'")" = draft ] && ok "staff can still save and edit a draft for an approver (owner, 9 Dec 2026)" || bad "staff draft $v $v2"
 v=$(as "$(u a5)" "$(item $A Viewer 2 processing)"); [[ "$v" == *"row-level security"* || "$v" == *NOT_ALLOWED* ]] && ok "a viewer can't add one" || bad "viewer $v"
 v=$(as "$(u a3)" "update public.knowledge_items set answer = btrim(repeat('w ', 999)) where title = 'Seed'"); [ -z "$v" ] && [ "$(words $A)" = 1010 ] && ok "an edit that shortens an answer is allowed (1,010)" || bad "shorten $v $(words $A)"
 q "update public.knowledge_items set status = 'ready' where business_id = '$A' and status = 'processing'" > /dev/null

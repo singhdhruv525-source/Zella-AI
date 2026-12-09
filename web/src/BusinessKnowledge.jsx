@@ -3,6 +3,7 @@ import { supabase } from "./supabase";
 import { Field, Icon, Modal, Pill } from "./BusinessUI";
 import { timeAgo } from "./businessTime";
 import { Empty, Notice, PageHead, Segment, changed, friendly, orThrow, plural, useLoad } from "./BusinessShared";
+import { gapActions, itemActions, knowledgeAccess } from "./knowledgeRoles.js";
 
 // What the AI receptionist is allowed to say. An answer is only used once it
 // says "Ready": every change is checked and sent to your assistant first.
@@ -92,6 +93,8 @@ export function KnowledgePage({ workspace, refreshKey, onNotice }) {
   const openGaps = gaps.filter((g) => g.status === "open");
   const shownGaps = gapFilter === "open" ? openGaps : gaps.filter((g) => g.status !== "open");
   const waiting = items.filter((i) => i.status === "processing").length;
+  // only an owner, admin or manager approves; staff suggest drafts; a viewer reads (owner, 9 Dec 2026, D-276)
+  const access = knowledgeAccess(workspace.role);
 
   async function run(key, work, message) {
     setWorking(key);
@@ -118,18 +121,24 @@ export function KnowledgePage({ workspace, refreshKey, onNotice }) {
   const dismissGap = (gap) => run(`d-${gap.id}`, () => supabase.rpc("zella_dismiss_knowledge_gap", { p_gap_id: gap.id }), "Question dismissed.");
 
   // the database checks an answer as it is saved (sql/zella_knowledge_live.sql)
-  const CHECK = { KNOWLEDGE_TITLE_EMPTY: "Give it a title.", KNOWLEDGE_ANSWER_EMPTY: "Write the answer.", KNOWLEDGE_ANSWER_TOO_LONG: "Keep the answer under 4,000 characters." };
+  const CHECK = {
+    KNOWLEDGE_TITLE_EMPTY: "Give it a title.", KNOWLEDGE_ANSWER_EMPTY: "Write the answer.", KNOWLEDGE_ANSWER_TOO_LONG: "Keep the answer under 4,000 characters.",
+    // the plan's word cap (sql/zella_knowledge_cap.sql); the words used and the limit come with the page's next design
+    KNOWLEDGE_LIMIT: "This would take your knowledge base over your plan's words. Shorten or remove an answer, or upgrade your plan, then try again. Nothing was published.",
+    NOT_ALLOWED: "Only an owner, admin or manager can approve an answer.",
+  };
   const checked = (failure) => CHECK[Object.keys(CHECK).find((k) => (failure?.message ?? "").includes(k))] ?? friendly(failure);
 
-  const addItem = () => setModal({
-    kind: "add",
+  // an approver adds an approved answer; staff save a draft for an owner, admin or manager to approve
+  const addItem = (initial) => setModal({
+    kind: "add", initial,
     submit: async (v) => {
       const { error: failure } = await supabase.from("knowledge_items").insert({
-        business_id: workspace.id, kind: v.kind, title: v.title, question: v.question || null, answer: v.answer, status: "processing",
+        business_id: workspace.id, kind: v.kind, title: v.title, question: v.question || null, answer: v.answer, status: access.approve ? "processing" : "draft",
       });
       if (failure) return checked(failure);
       setModal(null);
-      onNotice?.("Added. Zella Voice uses it from the next call.");
+      onNotice?.(access.approve ? "Added. Zella Voice uses it from the next call." : "Saved as a draft. An owner, admin or manager approves it before Zella Voice uses it.");
       reload();
       return "";
     },
@@ -142,13 +151,14 @@ export function KnowledgePage({ workspace, refreshKey, onNotice }) {
         .update({ title: v.title, kind: v.kind, question: v.question || null, answer: v.answer }).eq("id", item.id));
       if (failure) return checked(failure);
       setModal(null);
-      onNotice?.("Saved. Zella Voice uses the new version from the next call.");
+      onNotice?.(item.status === "draft" ? "Saved. It stays a draft until an owner, admin or manager approves it." : "Saved. Zella Voice uses the new version from the next call.");
       reload();
       return "";
     },
   });
 
   const retry = (item) => run(`r-${item.id}`, () => changed(supabase.from("knowledge_items").update({ status: "processing" }).eq("id", item.id)), "Checking again.");
+  const approve = (item) => run(`p-${item.id}`, () => changed(supabase.from("knowledge_items").update({ status: "processing" }).eq("id", item.id)), "Approved. Zella Voice uses it once it shows Ready.");
   const archive = (item) => run(`a-${item.id}`, () => changed(supabase.from("knowledge_items").update({ status: "archived" }).eq("id", item.id)), "Removed. Zella Voice will stop using it.");
 
   return (
@@ -158,7 +168,9 @@ export function KnowledgePage({ workspace, refreshKey, onNotice }) {
         title="Knowledge base"
         sub="What your AI receptionist is allowed to say. It only uses an answer once it shows Ready."
       >
-        <button type="button" className="ba-btn primary" onClick={addItem}><Icon name="add" size="sm" />Add an answer</button>
+        {access.suggest && (
+          <button type="button" className="ba-btn primary" onClick={() => addItem()}><Icon name="add" size="sm" />{access.approve ? "Add an answer" : "Suggest an answer"}</button>
+        )}
         <Segment label="Knowledge view" value={tab} onChange={setTab} options={[["gaps", `Questions to review (${openGaps.length})`], ["items", `Approved answers (${items.length})`]]} />
       </PageHead>
       <Notice error={error || actionError} onRetry={reload} />
@@ -195,10 +207,11 @@ export function KnowledgePage({ workspace, refreshKey, onNotice }) {
                     {g.status === "open" && !g.suggested_answer && (
                       <p className="ba-muted">{g.suggested_at ? "Zella Voice couldn't find this in your information, so it needs your answer." : "Zella Voice is drafting an answer…"}</p>
                     )}
-                    {g.status === "open" && (
+                    {g.status === "open" && gapActions(workspace.role).length > 0 && (
                       <div className="ba-form-actions">
-                        <button type="button" className="ba-btn primary sm" disabled={working === `d-${g.id}`} onClick={() => answerGap(g)}>{g.suggested_answer ? "Check and submit" : "Write the answer"}</button>
-                        <button type="button" className="ba-btn sm" disabled={working === `d-${g.id}`} onClick={() => dismissGap(g)}>Dismiss</button>
+                        {gapActions(workspace.role).includes("answer") && <button type="button" className="ba-btn primary sm" disabled={working === `d-${g.id}`} onClick={() => answerGap(g)}>{g.suggested_answer ? "Check and submit" : "Write the answer"}</button>}
+                        {gapActions(workspace.role).includes("suggest") && <button type="button" className="ba-btn primary sm" onClick={() => addItem({ title: g.suggested_title || g.question.slice(0, 60), kind: g.suggested_kind || "faq", question: g.question, answer: g.suggested_answer || "" })}>Suggest an answer</button>}
+                        {gapActions(workspace.role).includes("dismiss") && <button type="button" className="ba-btn sm" disabled={working === `d-${g.id}`} onClick={() => dismissGap(g)}>Dismiss</button>}
                       </div>
                     )}
                   </div>
@@ -225,11 +238,14 @@ export function KnowledgePage({ workspace, refreshKey, onNotice }) {
                   <p className="ba-item-text">{i.answer}</p>
                   {i.status === "failed" && <p className="ba-error">{i.error || "This couldn't be checked."} Edit it or try again.</p>}
                   <p className="ba-muted">Version {i.version}, updated {timeAgo(i.updated_at)}</p>
-                  <div className="ba-form-actions">
-                    <button type="button" className="ba-btn sm" onClick={() => editItem(i)}>Edit</button>
-                    {i.status === "failed" && <button type="button" className="ba-btn sm" disabled={working === `r-${i.id}`} onClick={() => retry(i)}>Try again</button>}
-                    <button type="button" className="ba-btn sm danger-outline" disabled={working === `a-${i.id}`} onClick={() => archive(i)}>Remove</button>
-                  </div>
+                  {itemActions(workspace.role, i).length > 0 && (
+                    <div className="ba-form-actions">
+                      {itemActions(workspace.role, i).includes("edit") && <button type="button" className="ba-btn sm" onClick={() => editItem(i)}>Edit</button>}
+                      {itemActions(workspace.role, i).includes("approve") && <button type="button" className="ba-btn sm" disabled={working === `p-${i.id}`} onClick={() => approve(i)}>Approve</button>}
+                      {itemActions(workspace.role, i).includes("retry") && <button type="button" className="ba-btn sm" disabled={working === `r-${i.id}`} onClick={() => retry(i)}>Try again</button>}
+                      {itemActions(workspace.role, i).includes("remove") && <button type="button" className="ba-btn sm danger-outline" disabled={working === `a-${i.id}`} onClick={() => archive(i)}>Remove</button>}
+                    </div>
+                  )}
                 </div>
               </article>
             );
@@ -242,10 +258,11 @@ export function KnowledgePage({ workspace, refreshKey, onNotice }) {
           initial={{ title: modal.gap.suggested_title || modal.gap.question.slice(0, 60), kind: modal.gap.suggested_kind || "faq", question: modal.gap.question, answer: modal.gap.suggested_answer || "" }} onClose={() => setModal(null)} onSubmit={modal.submit} />
       )}
       {modal?.kind === "add" && (
-        <AnswerModal title="Add an answer" description="Zella Voice will use this once it has been checked." askKind submitLabel="Add answer" onClose={() => setModal(null)} onSubmit={modal.submit} />
+        <AnswerModal title={access.approve ? "Add an answer" : "Suggest an answer"} description={access.approve ? "Zella Voice will use this once it has been checked." : "It is saved as a draft. An owner, admin or manager approves it before Zella Voice uses it."}
+          askKind initial={modal.initial} submitLabel={access.approve ? "Add answer" : "Save draft"} onClose={() => setModal(null)} onSubmit={modal.submit} />
       )}
       {modal?.kind === "edit" && (
-        <AnswerModal title="Edit answer" description="Zella Voice stops using the old version until the new one is checked." askKind initial={modal.item} submitLabel="Save changes" onClose={() => setModal(null)} onSubmit={modal.submit} />
+        <AnswerModal title="Edit answer" description={modal.item.status === "draft" ? "It stays a draft until an owner, admin or manager approves it." : "Zella Voice stops using the old version until the new one is checked."} askKind initial={modal.item} submitLabel="Save changes" onClose={() => setModal(null)} onSubmit={modal.submit} />
       )}
     </>
   );
