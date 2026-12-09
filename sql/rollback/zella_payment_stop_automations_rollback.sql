@@ -59,6 +59,17 @@ begin
   -- replaced; this file's version is put back only from its archived copy, and only when the copy's stored md5 and
   -- the md5 of its definition are both the version this file was written for (the archive pair check). A missing or
   -- changed copy refuses, so the state read is never dropped with R12d's versions left behind (CodeAnt on #682)
+  -- every archive row of this migration must be one this file made (one of its three signatures): the delete below
+  -- never discards an unexpected archived definition unchecked (CodeAnt Major on #682)
+  -- (nested: a statement naming the table is planned only when the table exists)
+  if to_regclass('public.zella_function_archive') is not null then
+    if exists (select 1 from public.zella_function_archive a where a.migration = 'zella_payment_stop_automations'
+                  and not exists (select 1 from jsonb_array_elements(fns) x where x ->> 'sig' = a.signature)) then
+      raise exception 'ROLLBACK_DRIFT: zella_function_archive holds a row of zella_payment_stop_automations this file did not archive (%); nothing was changed',
+        (select string_agg(a.signature, ', ') from public.zella_function_archive a where a.migration = 'zella_payment_stop_automations'
+            and not exists (select 1 from jsonb_array_elements(fns) x where x ->> 'sig' = a.signature));
+    end if;
+  end if;
   for f in select x ->> 'sig' sig, x ->> 'from' fr, x ->> 'to' t from jsonb_array_elements(fns) x loop
     if to_regprocedure(f.sig) is null then raise exception 'ROLLBACK_DRIFT: % is missing; nothing was changed', f.sig; end if;
     d := md5(pg_get_functiondef(f.sig::regprocedure));
