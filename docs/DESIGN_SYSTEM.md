@@ -776,16 +776,14 @@ and `wizard/LocationsStep.jsx`. Tokens only.
 
 ## CRM building blocks (redesign phase 1, 9 Dec 2026)
 
-The redesigned CRM pages are built from five small blocks in `web/src/ui/`, styled in `web/src/ui/blocks.css` with
-tokens only (so the Zella Voice, Classic and Glass themes all apply). Spec: `docs/superpowers/specs/2026-12-09-crm-redesign-design.md`.
-They are professional and lively by one bold element, the summary figure, and quiet everywhere else.
+The redesigned CRM adds no new look. Its blocks in `web/src/ui/` are thin wrappers over the approved CRM components, so
+every rule above ("Rules of use", "CRM look", "CRM polish", "Badge tones", the CRM motion rule) applies unchanged:
 
-| Block | Props | Behaviour |
+| Block | Wraps | What it adds |
 |---|---|---|
-| `SummaryTile` | `label, value, previous, loaded, error, onRetry, icon, live, onOpen` | The figure in display type with a thin business accent on the left. A true zero reads "0" in secondary text; a figure that didn't load reads "Didn't load" in small faint text with "Try again", never 0 and never a big "Not available". A trend ("Up from last period") shows only when there is an earlier figure. `live` adds the breathing coral dot. Clickable when `onOpen` is given (opens the list behind the figure). Two per row on phones. |
-| `StatusBadge` | `status, tone, children` | A pill; the tone comes from the words (live, danger, warning, success, neutral; `blocksLogic.badgeTone`) unless given. Live badges carry the coral dot. |
-| `EmptyState` | `icon, title, body, action` | What will appear here and how to get it (`UX-11`), with the page's own add button. |
-| `PageHeader` | `eyebrow, title, description, actions` | The menu group as a small eyebrow, the title in the industry's words, one line on what the page is for, the page's actions (44px tall on phones). |
-| `ChangeStrip` | `items: [{id, icon, count, label, onOpen}]` | Today's "what changed" row of pills; each opens its item; scrolls inside itself on phones. |
+| `SummaryTile` | Today's number card (`.ba-kpi .td-kpi`, `.td-kpi-icon`, `.td-kpi-label`, `.ba-kpi-value`, `.td-trend`) | A figure that didn't load is the small `.ba-kpi-missing` note "Didn't load" with Try again, never 0 and never a big "Not available"; a trend only when there is an earlier figure. |
+| `StatusBadge` | `Pill` (`BusinessUI.jsx`) | The tone from the "Badge tones" table (`blocksLogic.badgeTone`); the word always shows; Live gets the pill's live dot. |
+| `EmptyState` | `Empty` (`BusinessShared.jsx`) | The body line and the page's own add button (`.ba-empty-actions`). |
+| `PageHeader` | `PageHead` (`BusinessShared.jsx`) | Names: eyebrow (the menu group, as the crumb), title, description, actions. |
 
-Motion: a tile rises once when it first shows (240 ms) and live dots breathe; under reduced motion both are off.
+The redesigned menu is shown in the real CRM shell in development only: `/app/preview?industry=<slug>&menu=new`.

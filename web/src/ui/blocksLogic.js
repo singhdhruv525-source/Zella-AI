@@ -11,15 +11,16 @@ export function tileState({ value, previous, loaded, error } = {}) {
   return { kind: n === 0 ? "zero" : "value", text, trend };
 }
 
+// docs/DESIGN_SYSTEM.md "Badge tones": a word always shows; the tone backs it up. Anything not listed is neutral ("").
 const TONES = [
-  [/^(live|online|on call)$/i, "live"],
-  [/fail|overdue|refused|canceled|blocked|missed|error/i, "danger"],
-  [/paused|waiting|pending|due|needs|expir/i, "warning"],
-  [/confirmed|done|paid|completed|answered|active|connected|booked|sent/i, "success"],
+  [/^(live|active|ready|healthy)$/i, "success"],
+  [/^(trial|in progress|scheduled)$/i, "info"],
+  [/^(draft|not yet|pending|paused)\b/i, "warning"],
+  [/^(failed|suspended|urgent)$/i, "danger"],
 ];
 
 export function badgeTone(status) {
-  const s = String(status ?? "");
+  const s = String(status ?? "").trim();
   for (const [re, tone] of TONES) if (re.test(s)) return tone;
-  return "neutral";
+  return "";
 }
