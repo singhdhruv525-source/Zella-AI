@@ -793,7 +793,7 @@ customer erasure, and every erasure request, fails with a not-null violation and
    2026). Both are audited, without personal data. An export that has copied nothing yet (approved, or running before
    its first table) is not marked and finishes as usual: every table it copies waits for the erasure (the copy lock) and
    holds the customer already erased, and its file list (`zella_export_files`, changed here: production's `580156e5` to
-   `08d38dfd`) never offers a record file whose row is removed, so the erased customer's files, still stored until
+   `47c98f01`) never offers a record file whose row is removed or missing (fail closed), so the erased customer's files, still stored until
    `zella_record_file_cleanup` deletes them, are never in it (CodeAnt Majors on #692, 9 Dec 2026).
    A ready export whose 7 days ran out but isn't marked expired yet is ended too. It also changes `zella_export_rows`
    (production's version, or `sql/zella_export_no_model.sql`'s, #283): a table copy takes the business's export copy

@@ -40,8 +40,8 @@
 -- lock. SAFE TO RUN TWICE (DB-2).
 -- WHO CAN DO WHAT AFTER: unchanged.
 -- TESTS: tests/erase_customer_export_copies/run.sh (isolated local test database only).
--- zella_export_files (production's 580156e5 -> 08d38dfd, or this file's): a record file whose row is removed (an erased
--- customer's, waiting for zella_record_file_cleanup) is never listed, so an export with nothing copied at the erasure,
+-- zella_export_files (production's 580156e5 -> 47c98f01, or this file's): a record file whose row is removed (an erased
+-- customer's, waiting for zella_record_file_cleanup) or missing (fail closed) is never listed, so an export with nothing copied at the erasure,
 -- which is not marked, never offers it (CodeAnt Majors on #692); the rollback puts production's version back exactly.
 -- ROLLBACK (DB-4, NN-10): sql/rollback/zella_erase_customer_export_copies_rollback.sql restores the function exactly and
 -- drops the trigger and its function, and restores production's zella_export_finish; run it before follow up 1's rollback. Exports ended in between stay ended. DEPLOY: database only, owner's approval (NN-4).
@@ -203,8 +203,8 @@ end $zdo$;
 -- zella_export_files (CodeAnt Majors on #692, 9 Dec 2026): it listed every stored object under the business, so an
 -- export made after an erasure, or approved before it with nothing copied yet (such an export is not marked: the rows
 -- it copies are the customer already erased, through the copy lock), offered the erased customer's record files while
--- their objects waited for zella_record_file_cleanup. A record file whose row is removed is no longer listed; every other
--- file is, as before. Production's version (580156e5758c1d2fbbcae6e8387969c0) or this file's, otherwise VERSION_MISMATCH.
+-- their objects waited for zella_record_file_cleanup. A record file is listed only while its row exists and is not removed (fail
+-- closed); every other file is, as before. Production's version (580156e5758c1d2fbbcae6e8387969c0) or this file's, otherwise VERSION_MISMATCH.
 do $zdo$
 declare v text;
 begin
@@ -212,7 +212,7 @@ begin
     raise exception 'VERSION_MISMATCH: public.zella_export_files or crm_record_files is missing';
   end if;
   v := md5(pg_get_functiondef('public.zella_export_files(uuid,uuid)'::regprocedure));
-  if v not in ('580156e5758c1d2fbbcae6e8387969c0', '08d38dfd70a04070d07463229861da27') then
+  if v not in ('580156e5758c1d2fbbcae6e8387969c0', '47c98f016eccf41c62ca8ea8e9640b23') then
     raise exception 'VERSION_MISMATCH: public.zella_export_files is not a version this file was written for (%)', v;
   end if;
 end $zdo$;
@@ -228,14 +228,15 @@ begin
   if j.id is null then raise exception 'NOT_THIS_CLAIM'; end if;
   return coalesce((select jsonb_agg(jsonb_build_object('bucket', o.bucket_id, 'path', o.name) order by o.bucket_id, o.name)
                      from storage.objects o where o.bucket_id in ('business-documents', 'record-files') and o.name like j.business_id::text || '/%'
-                       -- a record file whose row is removed (an erased customer's, waiting for zella_record_file_cleanup)
-                       -- is never offered (CodeAnt on #692)
-                       and not exists (select 1 from crm_record_files f where o.bucket_id = 'record-files' and f.path = o.name
-                                         and f.status = 'removed')), '[]'::jsonb);
+                       -- a record file only while its row exists and is not removed: an erased customer's (removed,
+                       -- waiting for zella_record_file_cleanup) or one with no row at all is never offered (fail closed;
+                       -- CodeAnt and reviewer on #692)
+                       and (o.bucket_id <> 'record-files' or exists (select 1 from crm_record_files f where f.path = o.name
+                                         and f.status <> 'removed'))), '[]'::jsonb);
 end
 $function$;
 do $zdo$ begin
-  if md5(pg_get_functiondef('public.zella_export_files(uuid,uuid)'::regprocedure)) <> '08d38dfd70a04070d07463229861da27' then
+  if md5(pg_get_functiondef('public.zella_export_files(uuid,uuid)'::regprocedure)) <> '47c98f016eccf41c62ca8ea8e9640b23' then
     raise exception 'VERSION_MISMATCH: the stored zella_export_files differs after the change';
   end if;
 end $zdo$;
