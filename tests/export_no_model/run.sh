@@ -132,11 +132,17 @@ expire_ready() { q "update public.business_export_jobs set expires_at = now() - 
 out=$("${P[@]}" -f "$F" 2>&1); [[ "$out" == *EXPORT_READY* ]] && [ "$(q "$NOW_STATE")" = "$ORIG_ROWS/-/0" ] \
   && ok "the file refuses while an export the old exporter made can still be downloaded (EXPORT_READY), and changes nothing" || bad "ready export: $(grep -m1 ERROR <<< "$out")"
 # expired a minute ago: a link signed just before expires_at can still work, so the file still refuses
-RE=$(q "select string_agg(id || '=' || expires_at, ',') from public.business_export_jobs where status = 'ready' and expires_at > now()")
+# one "id=expiry" pair per line, read back line by line: a timestamptz holds a space, so a word-split loop would cut it
+# (CodeAnt on #283)
+RE=$(q "select string_agg(id || '=' || expires_at, E'\\n' order by id) from public.business_export_jobs where status = 'ready' and expires_at > now()")
 q "update public.business_export_jobs set expires_at = now() - interval '1 minute' where status = 'ready' and expires_at > now()" > /dev/null
 out=$("${P[@]}" -f "$F" 2>&1); [[ "$out" == *EXPORT_READY* ]] && [ "$(q "$NOW_STATE")" = "$ORIG_ROWS/-/0" ] \
   && ok "the file still refuses a minute after the ready export expired (a link signed just before can outlast it; 10 minute grace)" || bad "ready export in the signing grace: $(grep -m1 ERROR <<< "$out")"
-for x in ${RE//,/ }; do q "update public.business_export_jobs set expires_at = '${x#*=}' where id = '${x%%=*}'" > /dev/null; done
+while IFS='=' read -r x_id x_at; do
+  [ -n "$x_id" ] && q "update public.business_export_jobs set expires_at = '$x_at' where id = '$x_id'" > /dev/null
+done <<< "$RE"
+[ "$(q "select string_agg(id || '=' || expires_at, E'\\n' order by id) from public.business_export_jobs where id = any (string_to_array('$(cut -d= -f1 <<< "$RE" | paste -sd,)', ',')::uuid[])")" = "$RE" ] \
+  && ok "the ready exports' expiry times are back exactly as they were" || bad "the ready exports' expiry times were not restored: $RE"
 # The ready export expires while the file waits for the schema change lock (CodeAnt nitpick on #283: the check read
 # now(), fixed when the transaction began, so an export that expired during the wait still stopped the file). Lock
 # synchronized, no sleeps: a session holds the schema change lock; the file is started (run-unique application name);
