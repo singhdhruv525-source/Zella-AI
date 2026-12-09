@@ -616,6 +616,12 @@ Recommended fix: a new version-guarded SQL file adding the `businesses.manage` c
 
 ## 5. Decisions
 
+- **Dedicated receptionist, knowledge cap (owner, 9 Dec 2026, D-276 §5.6; C-1 to C-3 "Accept all (Recommended)"):**
+  built, not applied (`sql/zella_knowledge_cap.sql`, REQ-KNW-08). Its own trigger, not a change to
+  `zella_knowledge_guard`. It also stops staff approving answers: the owner decided "Owner/admin/manager only" (9 Dec 2026, recorded under
+  D-276); staff draft and suggest, the Knowledge base page offers them no approval (`web/src/knowledgeRoles.js`, tested),
+  a viewer reads. Production lets any non-viewer member approve until this is applied. The cap takes effect once this file is applied: the price list v11 is in production (applied 9 Dec 2026 with `zella_pricing_versions.sql`, migrations `zella_max_b2_part2` and `zella_max_b2_part3`).
+
 - **Dedicated receptionist, step 1: the AI evaluation runner (owner, 9 Dec 2026, D-276 Q10 "build the runner first";
   `AI-15`, `AI-16`):** built, not applied. `sql/zella_ai_eval_runner.sql` and the harness
   `web/supabase/functions/_shared/eval-harness.js` run a business's test questions against the real assistant payload

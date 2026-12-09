@@ -558,6 +558,7 @@
     "integration_disconnected": "Integration disconnected",
     "invitation_expired": "Invitation expired",
     "knowledge_conflict": "Knowledge conflict",
+    "knowledge_limit_contract_missing": "A Custom plan has no knowledge word limit from its contract yet",
     "knowledge_stale": "Knowledge out of date",
     "kpi_workflow_failures": "Workflow failures",
     "lead_capture_failed": "Lead capture failed",
