@@ -157,7 +157,7 @@ Not found (no record anywhere).
 | [D-136](#d-136) | 5 Dec 2026 | Decided (refined by D-142) | Stripe charges only when automatic payment is on | not built; a payments review is checking the code |
 | [D-137](#d-137) | 5 Dec 2026 | Decided (changed by D-218) | Automatic payment off: service stops at renewal until paid | not built; a payments PR will implement it |
 | [D-138](#d-138) | 5 Dec 2026 | Decided (updated by D-218) | Prepaid: the renewal bill is issued 7 days early | not built; payments PR |
-| [D-139](#d-139) | 5 Dec 2026 | Decided (refined by D-232) | Erasing a customer removes everything | not built yet |
+| [D-139](#d-139) | 5 Dec 2026 | Decided (refined by D-232) | Erasing a customer removes everything | [#686](https://github.com/singhdhruv525-source/Zella-AI/pull/686) (open), follow-ups [#690](https://github.com/singhdhruv525-source/Zella-AI/pull/690), [#692](https://github.com/singhdhruv525-source/Zella-AI/pull/692), [#696](https://github.com/singhdhruv525-source/Zella-AI/pull/696), [#698](https://github.com/singhdhruv525-source/Zella-AI/pull/698), [#700](https://github.com/singhdhruv525-source/Zella-AI/pull/700) (open); not applied |
 | [D-140](#d-140) | 5 Dec 2026 | Decided | Automatic payment on by default | not built; payments PR |
 | [D-141](#d-141) | 5 Dec 2026 | Decided | No auto top-up without automatic payment | not built; payments PR |
 | [D-142](#d-142) | 5 Dec 2026 | Decided (refines D-136) | Service keeps running during Stripe's charge window | not built; payments PR |
@@ -250,7 +250,7 @@ Not found (no record anywhere).
 | [D-229](#d-229) | 6 Dec 2026 | Decided | Written TEN-10 exception for export purge records | the export file purge work (#700) |
 | [D-230](#d-230) | 6 Dec 2026 | Decided | A customer erasure never stops a business export in progress | [#692](https://github.com/singhdhruv525-source/Zella-AI/pull/692) (open) |
 | [D-231](#d-231) | 6 Dec 2026 | Decided | Staff work only on items assigned to them personally | [#259](https://github.com/singhdhruv525-source/Zella-AI/pull/259) (open) |
-| [D-232](#d-232) | 6 Dec 2026 | Decided | Late details for an erased customer are thrown away | [#690](https://github.com/singhdhruv525-source/Zella-AI/pull/690) (open), [#696](https://github.com/singhdhruv525-source/Zella-AI/pull/696) (open) |
+| [D-232](#d-232) | 6 Dec 2026 | Decided | Late details for an erased customer are thrown away | [#686](https://github.com/singhdhruv525-source/Zella-AI/pull/686) (open), [#690](https://github.com/singhdhruv525-source/Zella-AI/pull/690) (open), [#696](https://github.com/singhdhruv525-source/Zella-AI/pull/696) (open), [#698](https://github.com/singhdhruv525-source/Zella-AI/pull/698) (open) |
 | [D-233](#d-233) | 6 Dec 2026 | Decided (applied unless the owner objects) | Port-out PIN: never kept readable; the owner hands it over | [#280](https://github.com/singhdhruv525-source/Zella-AI/pull/280) (open) |
 | [D-234](#d-234) | 6 Dec 2026 | Decided (applied unless the owner objects) | Number move consent counts only after the stop | [#273](https://github.com/singhdhruv525-source/Zella-AI/pull/273) (open), `sql/zella_business_number_moves.sql` (not applied) |
 | [D-235](#d-235) | 6 Dec 2026 | Decided | Two customers sharing one phone each get their own callback | [#725](https://github.com/singhdhruv525-source/Zella-AI/pull/725) (merged) |
@@ -839,7 +839,7 @@ This number was never given to a decision. _(Not used; none)_
 
 ### D-139
 
-**Erasing a customer removes everything.** When a business's customer asks to be deleted, everything about them is erased within 30 days: staff notes, their messages, call notes, appointment notes, addresses and so on. Kept: the opt-out list, a short record that the deletion was done, and payment amounts for taxes with names and descriptions removed. The owner also confirmed that a cancelled business's data is deleted 30 days after it cancels (D-13). Refined by D-232: late details that arrive for an already erased customer are thrown away automatically. _(5 Dec 2026; Decided (refined by D-232); rules: PRV-5, NN-8, PRV-4; not built yet)_
+**Erasing a customer removes everything.** When a business's customer asks to be deleted, everything about them is erased within 30 days: staff notes, their messages, call notes, appointment notes, addresses and so on. Kept: the opt-out list, a short record that the deletion was done, and payment amounts for taxes with names and descriptions removed. The owner also confirmed that a cancelled business's data is deleted 30 days after it cancels (D-13). Refined by D-232: late details that arrive for an already erased customer are thrown away automatically. _(5 Dec 2026; Decided (refined by D-232); rules: PRV-5, NN-8, PRV-4; built in [#686](https://github.com/singhdhruv525-source/Zella-AI/pull/686) (open), follow-ups [#690](https://github.com/singhdhruv525-source/Zella-AI/pull/690), [#692](https://github.com/singhdhruv525-source/Zella-AI/pull/692), [#696](https://github.com/singhdhruv525-source/Zella-AI/pull/696), [#698](https://github.com/singhdhruv525-source/Zella-AI/pull/698), [#700](https://github.com/singhdhruv525-source/Zella-AI/pull/700) (open); not applied)_
 
 ### D-140
 
@@ -1211,7 +1211,7 @@ This number was never given to a decision. _(Not used; none)_
 
 ### D-232
 
-**Late details for an erased customer are thrown away.** Late details for a customer who has already been erased (from late writers such as a provider report arriving after the erasure) are thrown away automatically; nothing about that customer comes back. The owner chose this. Refines D-139. _(6 Dec 2026; Decided; rules: PRV-5, NN-11; [#690](https://github.com/singhdhruv525-source/Zella-AI/pull/690) (open), [#696](https://github.com/singhdhruv525-source/Zella-AI/pull/696) (open))_
+**Late details for an erased customer are thrown away.** Late details for a customer who has already been erased (from late writers such as a provider report arriving after the erasure) are thrown away automatically; nothing about that customer comes back. The owner chose this. Refines D-139. _(6 Dec 2026; Decided; rules: PRV-5, NN-11; [#686](https://github.com/singhdhruv525-source/Zella-AI/pull/686) (open), [#690](https://github.com/singhdhruv525-source/Zella-AI/pull/690) (open), [#696](https://github.com/singhdhruv525-source/Zella-AI/pull/696) (open), [#698](https://github.com/singhdhruv525-source/Zella-AI/pull/698) (open))_
 
 ### D-233
 

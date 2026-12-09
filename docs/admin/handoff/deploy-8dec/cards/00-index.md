@@ -20,6 +20,10 @@ scan (none of these files has a `\u` escape; the 7 Dec lesson). Rollback = the e
 
 ## READY (16 files, 13 cards, in this order; each file can also be skipped or undone on its own)
 
+Held on 8 Dec 2026, not applied (CodeAnt on #745): 02b (production's Event Router workflow is inactive) and 04c
+(production's `zella_accept_my_invitations` isn't the version the file accepts, so it needs a reviewed rebuild); both wait for their own approval. See `../evidence/README.md`, "Held, not
+applied".
+
 | Card | Change | Calls (voice path) |
 |---|---|---|
 | 01 | Undo of a security rule needs an owner's approval (`zella_rollback_approvals`) | none |
