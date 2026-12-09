@@ -149,6 +149,8 @@
 .zs-dialog-body { margin-bottom: 12px; color: var(--zs-text-2); font-size: 13.5px; }
 .zs-dialog > .zs-field + .zs-field { margin-top: 10px; }
 .zs-dialog-foot { display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; }
+/* 44 px targets on a phone (UX-19; CodeAnt round 6 on #274): two classes, over the shared .zs-btn height */
+@media (max-width: 760px) { .zs-dialog-foot > .zs-btn { min-height: var(--zella-tap-min); } }
 
 .zs-matrix { width: 100%; border-collapse: collapse; font-size: 12.5px; }
 .zs-matrix th, .zs-matrix td { padding: 6px 8px; border-bottom: 1px solid var(--zs-border); text-align: center; }
@@ -331,3 +333,15 @@
 .zs-texting-steps li > span { margin-top: 2px; }
 .zs-texting-steps strong { font-size: 13.5px; }
 .zs-texting-steps span { color: var(--zs-muted); font-size: 13px; }
+/* Support access (M14 "End it now", D-93): one block per grant; on a phone the action fills the width (D-82) */
+.zs-access-list { display: flex; flex-direction: column; gap: var(--zella-space-3); margin: var(--zella-space-3) 0 0; padding: 0; list-style: none; }
+.zs-access { display: flex; flex-direction: column; gap: var(--zella-space-3); padding: var(--zella-space-3) var(--zella-space-4); border: 1px solid var(--zs-border); border-radius: var(--zs-radius-sm); background: var(--zs-surface); }
+.zs-access.is-open { border-color: var(--zs-warning); }
+.zs-access-head { display: flex; align-items: center; justify-content: space-between; gap: var(--zella-space-2); flex-wrap: wrap; }
+.zs-btn.zs-access-action { align-self: flex-start; min-height: 44px; }   /* two classes: wins over every shared .zs-btn height */
+@media (max-width: 600px) {
+  .zs-access { padding: var(--zella-space-3); }
+  .zs-btn.zs-access-action { align-self: stretch; width: 100%; }
+}
+.zs-access-earlier { margin-top: var(--zella-space-3); }
+.zs-access-earlier > summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; color: var(--zs-text-2); font-weight: 500; }

@@ -75,7 +75,8 @@ and the location emails then link to it), so the buttons of P1, P3, P5, P7, P8 a
 name and fails if the list changes.
 
 M14 (support acting as a team member) is not built and nothing sends it. Its "End it now" button opens Settings >
-Security > Audit history, where #274 adds the control that ends support access; a test fails if any code sends M14.
+Security > Audit history, where the Support access card ends it (owners and admins, D-93,
+`sql/zella_support_access_admin_end.sql`); a test fails if any code sends M14.
 
 
 ## Every email (109)
@@ -246,7 +247,7 @@ wording (it now waits for the new owner); M10 without the fix-by date (AA33).
 - **Support access (AA32, `sql/zella_support_access.sql`).** A platform admin with `support.manage` and two step sign
   in opens read only access to one business for an open ticket of that business, with a reason, for exactly 2 hours,
   covering call transcripts, customer contact details or both (C6's list; recordings stay off). No prior approval. The
-  owners are emailed at once (M13); owners and admins see every grant, and an owner can close it. Only the admin who
+  owners are emailed at once (M13); owners and admins see up to 50 open grants (the page says when there are more; each one ended brings the next in) and the 50 newest (CodeAnt on #274) and end an open one with "End it now" (D-93, `sql/zella_support_access_admin_end.sql`). Only the admin who
   opened it reads, at most 50 rows a page, and every view is audited before it returns. Impersonation (M14) is not
   built (C5).
 - **Texting pause (AA33, `sql/zella_texting_pause.sql`).** An admin with `comms.manage` and two step sign in pauses one
@@ -285,7 +286,7 @@ claude/aiphone-backend) both replace `zella_prepare_sms`, so whichever is applie
 the texting pause doesn't depend on either (it checks at the `sms_messages` insert). `zella_email_emergency_ack.sql`
 replaces `zella_claim_platform_emails`; any other branch replacing it must be rebased on this version.
 
-**Not built:** M14, impersonation (C5, SUP-2: later, after ticket scoped read access).
+**Not built:** impersonation (C5, SUP-2; not now, D-93). M14 is never queued; its "End it now" button opens the Support access card, which ends support access grants.
 
 ### Service and privacy
 
