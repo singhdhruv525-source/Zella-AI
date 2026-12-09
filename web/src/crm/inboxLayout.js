@@ -38,6 +38,7 @@ export function inboxLayout({ industry, role, term, unread = 0 }) {
     // only Unread has a count from the server; the others show none rather than a made up one
     counts: Object.fromEntries(keys.map((k) => [k, k === "unread" ? n : null])),
     unknown: `Unknown ${s("customer")}`,
+    sender: term("customer"),   // who wrote a message in the thread: Patient, Guest, Client
     empty: {
       all: { title: "Nothing here yet", body: `Calls, texts and emails from your ${s("customers")} appear here as soon as your phone line and messaging are live.` },
       filtered: { title: "Nothing here", body: "No conversations match this filter." },

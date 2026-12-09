@@ -11,7 +11,7 @@ const INDUSTRIES = JSON.parse(readFileSync(new URL("./fixtures/industries.json",
 const WORDS = JSON.parse(readFileSync(new URL("./fixtures/industryWords.json", import.meta.url), "utf8"));
 const ROLES = ["owner", "admin", "manager", "staff", "viewer"];
 const layoutFor = (slug, role = "owner", unread = 0) => inboxLayout({ industry: slug, role, term: makeTerm({ terminology: WORDS[slug] }), unread });
-const strings = (l) => [l.title, l.line, l.unknown, l.empty.all.title, l.empty.all.body, l.empty.filtered.title, l.empty.filtered.body,
+const strings = (l) => [l.title, l.line, l.unknown, l.sender, l.empty.all.title, l.empty.all.body, l.empty.filtered.title, l.empty.filtered.body,
   ...l.filters.map(([, label]) => label), ...l.actions.map((a) => a.label), ...l.links.map((x) => x.label)].filter(Boolean);
 function foreignWords(slug) {
   const own = Object.values(WORDS[slug]).map((w) => w.toLowerCase());
@@ -45,6 +45,14 @@ for (const ind of INDUSTRIES) {
     }
   });
 }
+
+test("a message bubble names the sender in the industry's word (Patient, Guest, Client)", () => {
+  assert.equal(layoutFor("dental").sender, "Patient");
+  assert.equal(layoutFor("restaurant").sender, "Guest");
+  assert.equal(layoutFor("legal").sender, "Client");
+  assert.equal(layoutFor("hvac").sender, "Customer");
+  for (const ind of INDUSTRIES) assert.equal(layoutFor(ind.slug).sender, WORDS[ind.slug].customer, ind.slug);
+});
 
 test("field service: missed calls and calls first (a missed call is a lost job)", () => {
   const l = layoutFor("hvac");

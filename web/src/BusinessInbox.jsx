@@ -26,12 +26,12 @@ export const needsHuman = (item) => item.kind === "call"
   ? isOpenEscalation(item.call)
   : !item.convo.ai_handled && Boolean(item.convo.handover_at) && item.convo.status !== "closed";
 
-function Bubble({ m, tz }) {
+function Bubble({ m, tz, sender = "Customer" }) {
   if (m.sender_type === "system") return <p className="ba-msg-system">{m.content}</p>;
   const mine = m.sender_type !== "customer";
   return (
     <div className={`ba-msg ${mine ? "mine" : ""} ${m.sender_type}`}>
-      <b>{m.sender_type === "customer" ? "Customer" : m.sender_type === "ai" ? "AI receptionist" : "Team"}</b>
+      <b>{m.sender_type === "customer" ? sender : m.sender_type === "ai" ? "AI receptionist" : "Team"}</b>
       <p>{m.content}</p>
       <small>{formatDay(m.created_at, tz)}, {formatTime(m.created_at, tz)}{m.metadata?.delivery === "queued" ? ", queued to send" : ""}</small>
     </div>
@@ -44,7 +44,7 @@ function Bubble({ m, tz }) {
  * Message reads fall back to provider records when no conversation messages are available;
  * failures of all message sources show a retry notice, and note failures use an empty list.
  */
-function ConversationPane({ item, person, personStatus, workspace, roster, integrations, onChanged, onNotice, onOpenPerson, onBack, onRetrySupport, conversationReady, conversationError, onRetryConversation }) {
+function ConversationPane({ item, person, personStatus, workspace, roster, integrations, onChanged, onNotice, onOpenPerson, onBack, onRetrySupport, conversationReady, conversationError, onRetryConversation, sender }) {
   const tz = workspace.timezone;
   const c = item.convo;
   const [body, setBody] = useState("");
@@ -146,7 +146,7 @@ function ConversationPane({ item, person, personStatus, workspace, roster, integ
 
       <div className="ba-thread">
         {threadError && !data ? <p className="ba-muted">Messages unavailable.</p> : !data ? <p className="ba-muted">Loading…</p>
-          : !data.messages.length ? <p className="ba-muted">{data.partial ? "No messages to display." : "No messages yet."}</p> : data.messages.map((m) => <Bubble key={m.id} m={m} tz={tz} />)}
+          : !data.messages.length ? <p className="ba-muted">{data.partial ? "No messages to display." : "No messages yet."}</p> : data.messages.map((m) => <Bubble key={m.id} m={m} tz={tz} sender={sender} />)}
       </div>
 
       {data?.notes.length > 0 && (
@@ -449,7 +449,7 @@ export function InboxPage({ workspace, refreshKey, onNotice, onOpenPerson, redes
           {!current ? <div className="ba-pad"><Empty title="Choose a conversation">Select one on the left to read it, reply, assign it or add a note.</Empty></div>
             : current.kind === "call"
               ? <CallPane key={current.key} item={current} person={person} workspace={workspace} onChanged={reload} onNotice={onNotice} onOpenPerson={onOpenPerson} onBack={() => setSelected(null)} />
-              : <ConversationPane key={current.key} item={current} person={person} personStatus={current.customer_id ? personStatus : "ok"} workspace={workspace} roster={roster} integrations={integrations}
+              : <ConversationPane key={current.key} sender={layout?.sender} item={current} person={person} personStatus={current.customer_id ? personStatus : "ok"} workspace={workspace} roster={roster} integrations={integrations}
                 conversationReady={conversationReady} conversationError={conversation.error} onRetryConversation={conversation.reload} onChanged={refreshConversation} onNotice={onNotice} onOpenPerson={onOpenPerson} onBack={() => setSelected(null)} onRetrySupport={retrySupport} />}
         </section>
       </div>}
