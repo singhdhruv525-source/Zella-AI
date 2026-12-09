@@ -606,3 +606,34 @@ Deno.test("platform first send: the step's refusals are said and nothing is emai
   const off = fake({ adminSendStep: async () => "INVITE_EMAILS_OFF" }, { role: "staff" });
   assertEquals(await sendInvitation(off.deps, PLATFORM, "i1", { asPlatformAdmin: true }), { status: 200, body: { sent: false, emailsOff: true } });
 });
+
+// CodeAnt nitpick on #705 (logic.ts:128): the finalizer checks the inviter's permission again after the email went out.
+// Revoked meanwhile, it refuses and the invitation stays unbound (nobody can accept it): that refusal stays (a revoked
+// inviter never completes an invitation), but the invitation is recorded as failed, so it shows as not usable and
+// someone allowed can use Send again, and the answer says the email went out
+Deno.test("a permission revoked after the email: the invitation is recorded failed and the answer says the email went out", async () => {
+  for (const [who, mode, over] of [
+    [PLATFORM, { asPlatformAdmin: true }, { finalizeAsPlatformAdmin: async () => "NOT_ALLOWED" }],
+    [OWNER, {}, { finalize: async () => "NOT_ALLOWED" }],
+  ] as const) {
+    const { deps, calls } = fake(over as Partial<Deps>, { role: "manager" });
+    const r = await sendInvitation(deps, who, "i1", mode);
+    assertEquals([r.status, r.body.code], [403, "NOT_ALLOWED"], who);
+    assertEquals(calls.filter((c) => c.startsWith("invite:")).length, 1, "the email went out");
+    assertEquals(calls.filter((c) => c.startsWith("fail:")), ["fail:finalize refused: NOT_ALLOWED"], who);
+    assertEquals(r.body.error, "The email went out, but your permission changed meanwhile, so the invitation wasn't finished and can't be accepted. It's marked failed: someone allowed to invite can use Send again.");
+  }
+});
+
+Deno.test("any other finalize refusal after the email is recorded failed too; CLOSED and NOT_FOUND record nothing", async () => {
+  for (const code of ["CLOSED", "NOT_FOUND"]) {
+    const { deps, calls } = fake({ finalize: async () => code });
+    await sendInvitation(deps, OWNER, "i1");
+    assertEquals(calls.filter((c) => c.startsWith("fail:")), [], code);
+  }
+  for (const code of ["EXPIRED", "BUSINESS_CLOSED", "EMAIL_MISMATCH", "ALREADY_MEMBER", "WEIRD"]) {
+    const { deps, calls } = fake({ finalize: async () => code });
+    await sendInvitation(deps, OWNER, "i1");
+    assertEquals(calls.filter((c) => c.startsWith("fail:")), [`fail:finalize refused: ${code}`], code);
+  }
+});

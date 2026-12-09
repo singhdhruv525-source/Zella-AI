@@ -75,6 +75,11 @@ const FINALIZE_MESSAGES: Record<string, [number, string]> = {
   MEMBER_ROLE_PROTECTED: [409, "This person is an owner or Admin of this business, so this invitation can't be used. Cancel it. Their role didn't change."],
 };
 
+// a finalizer refusal whose usual words would hide that the email already went out
+const AFTER_EMAIL_MESSAGES: Record<string, [number, string]> = {
+  NOT_ALLOWED: [403, "The email went out, but your permission changed meanwhile, so the invitation wasn't finished and can't be accepted. It's marked failed: someone allowed to invite can use Send again."],
+};
+
 // a lookup or the email failed: recorded through the conditional fail, and said plainly
 async function sendFailed(deps: Deps, invitationId: string, e: unknown): Promise<Result> {
   const message = e instanceof Error ? e.message : String(e);
@@ -331,7 +336,12 @@ export async function sendInvitation(deps: Deps, callerId: string, invitationId:
     return err(500, "The email was sent but the invitation couldn't be updated. Reload and check the invitation.");
   }
   if (outcome !== "sent") {
-    const [status, message] = FINALIZE_MESSAGES[outcome] ?? [409, "The invitation could not be updated. Reload and try again."];
+    // the email went out but the finalizer refused (CodeAnt on #705): the invitation stays unbound, so nobody can accept
+    // it. Recorded as failed (the conditional fail never reopens a closed one), so it shows as not usable and Send again
+    // can be used; a revoked inviter's refusal stays, so a permission taken away never completes an invitation. CLOSED
+    // (accepted or cancelled meanwhile) and NOT_FOUND have nothing to record
+    if (outcome !== "CLOSED" && outcome !== "NOT_FOUND") await deps.fail(invitation.id, "finalize refused: " + outcome).catch(() => "");
+    const [status, message] = AFTER_EMAIL_MESSAGES[outcome] ?? FINALIZE_MESSAGES[outcome] ?? [409, "The invitation could not be updated. Reload and try again."];
     return err(status, message, outcome);
   }
   return { status: 200, body: { sent: true, existingAccount } };
