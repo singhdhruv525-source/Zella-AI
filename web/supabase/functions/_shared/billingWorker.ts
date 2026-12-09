@@ -172,6 +172,9 @@ export async function runWorkerOnce(rpc: Rpc, stripe: StripeClient): Promise<Jso
   const followUp = await soft("outbox_follow_up", sendOutbox(rpc, stripe));
   // REQ-BIL-33: 5 days past due pauses the receptionist (the database decides; nothing is called here)
   const sweep = await soft("nonpayment_sweep", rpc("zella_billing_nonpayment_sweep", {}));
+  // D-138: the plan bill 7 days before each renewal with automatic payment off, and its reminders (the database
+  // decides which are due; the commands it queues are sent by the next run's outbox step)
+  const prepaid = await soft("prepaid_bills", rpc("zella_prepaid_bill_sweep", {}));
   // billing emails: renewal and trial notices decided now, then every notice rendered into the platform outbox (held while email_live is off)
   await soft("email_sweep", rpc("zella_billing_email_sweep", {}));
   const emails = await soft("billing_emails", queueBillingEmails(rpc));
@@ -179,5 +182,5 @@ export async function runWorkerOnce(rpc: Rpc, stripe: StripeClient): Promise<Jso
   // D-121: a checkout left "preparing" for over an hour that never reached Stripe stops holding the plan (the database
   // decides which; at most 50 a run)
   const checkoutSweep = await soft("checkout_sweep", rpc("zella_billing_checkout_sweep_preparing", { p_limit: 50 }));
-  return { outbox, events, follow_up: followUp, sweep, emails, reconcile: recon, checkout_sweep: checkoutSweep };
+  return { outbox, events, follow_up: followUp, sweep, prepaid, emails, reconcile: recon, checkout_sweep: checkoutSweep };
 }

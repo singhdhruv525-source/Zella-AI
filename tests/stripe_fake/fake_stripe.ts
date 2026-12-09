@@ -132,9 +132,12 @@ export function startFakeStripe(opts: { port?: number; livemode?: boolean } = {}
     if (inv.status !== "draft") return inv;
     inv.status = "open"; inv.number = `ZV-${(++seq).toString().padStart(4, "0")}`;
     inv.hosted_invoice_url = `https://invoice.fake.local/${inv.id}`; inv.invoice_pdf = `https://invoice.fake.local/${inv.id}.pdf`;
-    // pending invoice items of this customer go on the next invoice Stripe makes (here: when it is finalised)
+    // pending invoice items of this customer go on the next SUBSCRIPTION invoice Stripe makes (here: when it is
+    // finalised); an item made for one subscription lands only on that subscription's invoice. A one-off invoice takes
+    // pending items only when created with pending_invoice_items_behavior=include (Stripe's default is exclude).
+    const invSub = inv.parent?.subscription_details?.subscription ?? null;
     for (const ii of objects.values()) {
-      if (ii.object === "invoiceitem" && ii.customer === inv.customer && !ii.invoice) {
+      if (invSub && ii.object === "invoiceitem" && ii.customer === inv.customer && !ii.invoice && (!ii.subscription || ii.subscription === invSub)) {
         ii.invoice = inv.id; inv.lines.data.push({ id: id("il"), object: "line_item", amount: ii.amount, description: ii.description, metadata: ii.metadata, period: { start: clock, end: clock }, parent: { type: "invoice_item_details", invoice_item_details: { invoice_item: ii.id } } });
       }
     }
@@ -343,8 +346,21 @@ export function startFakeStripe(opts: { port?: number; livemode?: boolean } = {}
         return ok({ id: `upcoming_${seq++}`, object: "invoice", total: Math.max(diff, 0), amount_due: Math.max(diff, 0), currency: "usd", livemode, lines: { data: [], has_more: false } });
       }
       if (method === "POST" && !r1) {
+        // owner-paid (send_invoice) needs a due date or days_until_due, as at Stripe; checked before anything is made,
+        // so a refused request leaves no invoice behind
+        if (b.collection_method) {
+          if (!["charge_automatically", "send_invoice"].includes(b.collection_method)) return err(400, "invalid_request_error", "Invalid collection_method", "parameter_invalid_string");
+          if (b.collection_method === "send_invoice" && b.due_date === undefined && b.days_until_due === undefined) return err(400, "invalid_request_error", "due_date or days_until_due is required with send_invoice", "parameter_missing");
+        }
+        // Stripe's create-invoice contract: due_date and days_until_due are valid only with collection_method=send_invoice
+        // (it defaults to charge_automatically; stripe-node 23.2.0 InvoiceCreateParams, OpenAPI v2602)
+        if ((b.due_date !== undefined || b.days_until_due !== undefined) && b.collection_method !== "send_invoice") {
+          return err(400, "invalid_request_error", "due_date and days_until_due are only valid with collection_method send_invoice", "parameter_unknown");
+        }
         const inv = newInvoice(b.customer, null, "manual", [], { start: clock, end: clock });
         inv.metadata = metadata; inv.auto_advance = b.auto_advance === "true";
+        if (b.collection_method) inv.collection_method = b.collection_method;
+        inv.due_date = b.due_date !== undefined ? Number(b.due_date) : null;
         if (b.pending_invoice_items_behavior === "include") {
           for (const ii of objects.values()) if (ii.object === "invoiceitem" && ii.customer === b.customer && !ii.invoice) {
             ii.invoice = inv.id; inv.lines.data.push({ id: id("il"), object: "line_item", amount: ii.amount, description: ii.description, metadata: ii.metadata, period: { start: clock, end: clock } });
@@ -359,6 +375,13 @@ export function startFakeStripe(opts: { port?: number; livemode?: boolean } = {}
       }
       const inv = need(r1, "invoice");
       if (!inv) return err(404, "invalid_request_error", "No such invoice", "resource_missing");
+      // only a draft can be deleted (as at Stripe); its items go back to pending, as Stripe does
+      if (method === "DELETE" && !r2) {
+        if (inv.status !== "draft") return err(400, "invalid_request_error", "You can only delete draft invoices", "invoice_not_editable");
+        for (const ii of objects.values()) if (ii.object === "invoiceitem" && ii.invoice === inv.id) ii.invoice = null;
+        objects.delete(inv.id); emit("invoice.deleted", inv);
+        return ok({ id: inv.id, object: "invoice", deleted: true });
+      }
       if (method === "POST" && r2 === "finalize") return ok(finalize(inv));
       if (method === "POST" && r2 === "pay") return ok(pay(inv));
       if (method === "POST" && r2 === "void") {
@@ -383,12 +406,22 @@ export function startFakeStripe(opts: { port?: number; livemode?: boolean } = {}
       const inv = b.invoice ? need(b.invoice, "invoice") : null;
       if (b.invoice && !inv) return err(400, "invalid_request_error", "No such invoice", "resource_missing");
       if (inv && inv.status !== "draft") return err(400, "invalid_request_error", "Invoice is not a draft", "invoice_not_editable");
-      const ii = put({ id: id("ii"), object: "invoiceitem", customer: b.customer, amount, currency: "usd", description: b.description ?? null, metadata, invoice: null, livemode });
+      const ii = put({ id: id("ii"), object: "invoiceitem", customer: b.customer, subscription: b.subscription ?? null, amount, currency: "usd", description: b.description ?? null, metadata, invoice: null, livemode });
       if (inv) {
         ii.invoice = inv.id; inv.lines.data.push({ id: id("il"), object: "line_item", amount, description: ii.description, metadata, period: { start: clock, end: clock }, parent: { type: "invoice_item_details", invoice_item_details: { invoice_item: ii.id } } });
         recompute(inv);
       }
       return ok(ii);
+    }
+    // a pending item can be deleted; one already on a finalised invoice can't (Stripe: invoice_item already invoiced)
+    if (r0 === "invoiceitems" && method === "DELETE" && r1) {
+      const ii = need(r1, "invoiceitem");
+      if (!ii) return err(404, "invalid_request_error", "No such invoiceitem", "resource_missing");
+      const on = ii.invoice ? get(ii.invoice) : null;
+      if (on && on.status !== "draft") return err(400, "invalid_request_error", "This invoice item is already on an invoice that is not a draft", "invoice_not_editable");
+      if (on) { on.lines.data = on.lines.data.filter((l: Json) => l.parent?.invoice_item_details?.invoice_item !== ii.id); recompute(on); }
+      objects.delete(ii.id);
+      return ok({ id: ii.id, object: "invoiceitem", deleted: true });
     }
     if (r0 === "invoiceitems" && method === "GET" && !r1) return ok({ object: "list", data: [...objects.values()].filter((o) => o.object === "invoiceitem" && (!b.customer || o.customer === b.customer) && (b.pending !== "true" || !o.invoice)).map(clone), has_more: false });
     if (r0 === "payment_intents" && method === "POST" && !r1) {

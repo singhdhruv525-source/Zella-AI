@@ -3183,6 +3183,51 @@ applied).** The old daily `zella_check_renewals` no longer touches Stripe subscr
 beside Stripe's events and the one payment stop check, `ARC-7`, `NN-6`). Other subscriptions keep both steps. Rows
 already changed stay: a Stripe subscription the old job already moved to `renewal_due` stays so until Stripe's next event for it (the paid renewal sets it `active`), so B1 can be skipped once for it; this file doesn't rewrite those rows (`DB-5`). The deploy step counts them first.
 
+**The plan bill 7 days early with automatic payment off (D-138, G-03; `sql/zella_prepaid_bills.sql`, built, not
+applied).** The billing worker asks `zella_prepaid_bill_sweep` each run. For a Stripe `send_invoice` subscription whose
+renewal is less than 7 days ahead, one `prepaid_bills` row per business and period holds the next period's bill: the
+WHOLE recurring renewal (the plan Price and every active extra line, from our own price links; pay as you go stays on
+the renewal invoice). The worker sends, one command at a time: the invoice (owner-paid, due on the renewal date,
+excluding every other pending item), its item, a credit of minus the same total pending on our subscription, then
+finalize, each with its key `prepay:<subscription>:<period>:v1:<step>`. The early bill uses the customer link in the
+subscription's own Stripe mode (none: an alert, no bill). If Stripe refuses the finalize, or the reply of any issuing
+step (invoice, item, credit, finalize) is lost past Stripe's idempotency window (the outbox holds it and the sweep finds
+it), the bill is `failed` with an urgent alert. The cleanup is one command at a time: first its credit is deleted
+(`prepay_credit_delete:<item>`); only once Stripe's answer settles the credit (deleted, not found, or already used by a
+renewal) is its draft deleted (or voided when Stripe did finalize it), then the deleted draft's item
+(`prepay_item_delete:<item>`, since Stripe may put it back to pending), and Stripe's normal owner-paid renewal invoice
+becomes the bill. Any other refusal of the credit delete keeps the cleanup there with an urgent alert
+(`prepaid_credit_unresolved`). A credit (or re-created credit) whose reply was lost is `unknown` with an urgent alert
+(`prepaid_credit_unknown`), and a renewal carrying it is held by the line binding; a lost cleanup step leaves the bill
+where it is with an urgent alert naming the step (`prepaid_step_held`); a failed bill paid while its credit delete is
+held raises the refund-or-void alert. An item whose reply was lost (or is still on its way) may be on the draft, so the
+draft is not deleted (Stripe may return the item to pending, where the renewal charges it); an urgent alert
+(`prepaid_item_unknown`) names the item key and the draft for a person. A bill withdrawn while an issuing step is on its
+way keeps cleaning up when that step ends: a refused step was never created at Stripe, so the next cleanup step goes on;
+a lost invoice or finalize reply raises `prepaid_step_held` and the cleanup goes on (a person checks for an empty
+draft); a draft delete refused because Stripe did finalize it is followed by the void, as for a failed bill. Reading Stripe's pending items to settle these is G-40. The function guard
+covers every function the file creates (absent or this file's version), in the apply and the rollback. If the renewal used the credit of an unpaid bill that bills nothing
+(failed, being withdrawn, withdrawn or held), an urgent alert says "A renewal was covered by a credit with no bill". A failed bill paid before its void keeps the payment and
+is paid again: a credit delete not sent yet is cancelled, otherwise the credit is re-created (`...:v1:credit_r1`) while
+the renewal is ahead, so the renewal is $0; after the renewal moment an urgent alert asks a person to refund or void the
+full renewal invoice (no automatic refunds: a Zella Voice owner refunds from the admin dashboard, G-08). Stripe's renewal is then $0; it opens the new
+period only when the bill is paid, and a bill paid after the renewal opens it at once (`zella_stripe_grant_manual`); if
+the subscription was disputed meanwhile, the payment is recorded and the period becomes the saved state, service stays
+suspended (as the renewal grant's dispute path; CodeAnt on #703, 6 Dec).
+Pay-as-you-go usage can make that renewal more than $0, so it stays open and sends no `invoice.paid` until the usage is
+paid: the renewal carrying our credit opens the period from `invoice.finalized` (`zella_stripe_on_invoice_finalized`,
+one exact text change), never waiting on the rest of the invoice; a later `invoice.paid` or a replayed event changes
+nothing, and usage alone never stops the service (CodeAnt P1 on #689). Only extra line prices the renewal binder
+accepts are prepaid; a refused credit command never stalls a withdrawal (CodeAnt round 8).
+`zella_payment_stop` is not stopped in the gap before Stripe's $0 renewal when the bill is paid. Automatic payment
+turned on or a cancel withdraws an unpaid bill (void, credit deleted); a bill paid while its credit delete still waits
+after auto pay was turned on keeps its credit (the delete is cancelled); a paid bill keeps its credit when auto pay is
+turned on, and a cancel deletes the credit and raises an urgent refund alert (a Zella Voice owner refunds it from the admin dashboard, G-08). Reminders: an
+in-app notice 3 days before, the C5 email and a notice 1 day before. No invoice or paid email for the $0 renewal. An
+unknown price or an open plan change raises an alert and no bill is guessed. Owner decision D-144 (5 Dec 2026): an
+upgrade or extra line while a credit waits is allowed and prorated; keeping the credit out of that change and
+correcting the bill is G-23, which must be applied before payments are switched on.
+
 ### 17.9 Refunds and cancellation
 
 | ID | Requirement |

@@ -837,6 +837,41 @@ most often needed:
   bill, D-138) must extend the check so a paid early bill is not stopped in the gap before Stripe's $0 renewal invoice.
   Its DDL and its rollback's wait 2 seconds at most (`lock_timeout`, `AI-12`; CodeAnt on #691) and give up harmlessly
   while calls or Stripe's webhooks hold `payment_stop_events` or `subscriptions`: run them again when quiet.
+- **G-03, the plan bill 7 days early (owner decision D-138; lead review 5 Dec 2026; built, not applied):**
+  `sql/zella_prepaid_bills.sql`. The bill covers the whole recurring renewal (plan + active extra lines). Step order
+  invoice (exclude) -> item -> credit -> finalize: the credit exists before the bill can be paid. The lead's condition
+  for that order: a finalize that Stripe refuses, or any issuing step whose reply is lost, makes the bill `failed`
+  (urgent alert), deletes the credit (`prepay_credit_delete:<item>`) and only after Stripe settles the credit (deleted,
+  not found, or used) the draft (a void if Stripe did finalize it), then the deleted draft's item
+  (`prepay_item_delete:<item>`: Stripe may put it back to pending, where the renewal would charge it), and Stripe's
+  normal owner-paid renewal invoice becomes the bill; a renewal that used the credit of an unpaid bill that bills
+  nothing (failed, being withdrawn, withdrawn or held) raises the urgent alert "A renewal was covered by a credit with
+  no bill". Paid while its credit delete waits after auto pay was turned on: the delete is cancelled, the credit stays. A failed bill paid before its void (lead review): paid again, its credit kept
+  or re-created (`credit_r1`) so the renewal is $0; paid after the renewal moment: an urgent alert to refund or void
+  the full renewal invoice. The renewal grant opens
+  a period only when the prepaid bill is paid; the manual grant opens it at once for a late payment. The stop is not
+  applied in the gap when the bill is paid. Withdrawn on auto pay on, cancel, or the subscription ending. Open for
+  go-live: G-23 (D-143 reissue and D-144 changes while a credit waits) and the email follow-up (3-day reminder, "Paid in
+  advance", "service paused until paid"); a paid bill on cancel raises an urgent alert only; a Zella
+  Voice owner refunds it from the admin dashboard after a retention call (no automatic refunds, G-08).
+  CodeAnt chat findings (5 Dec 2026, lead-approved plans): the cleanup is one command at a time, credit first (F); a
+  credit delete refused as already invoiced = used, not found = deleted, anything else = alert `prepaid_credit_unresolved`
+  and the cleanup stops (D; Stripe's real code for an invoiced item is NOT VERIFIED, the fake's `invoice_not_editable` is
+  our assumption until a test-mode proof); held replies of every step are handled by the sweep (B, C: credit `unknown`
+  with alert `prepaid_credit_unknown`, cleanup step alert `prepaid_step_held`; reading Stripe's pending items is G-40);
+  the customer link in the subscription's mode (G); every new function md5-guarded in apply and rollback (E, H). A (the
+  dispute branch) was not a defect: `zella_prepaid_renewal_ok` runs before it; a test proves it. Round of 16:15
+  (lead-approved): an item whose reply was lost or is in flight keeps the draft (no delete; urgent alert
+  `prepaid_item_unknown` with the item key and the draft; a resend can't reconcile it, Stripe's key window is past);
+  Stripe's real code for an invoiced item stays NOT VERIFIED, now a pre-launch step in DEPLOY_ORDER 5c (owner's approval).
+  CodeAnt round 5 (lead-approved): a bill withdrawn while an issuing step is on its way keeps cleaning up when that step
+  ends (refused: never created, the next step goes on; lost invoice or finalize reply: `prepaid_step_held` and the
+  cleanup goes on; a draft delete refused because Stripe finalized it: the void).
+  CodeAnt round 8 (lead-approved): a refused credit command never stalls a withdrawal (only a lost reply holds it);
+  only extra line prices the renewal binder accepts are prepaid (else blocked, SEC-9); the renewal carrying our credit
+  opens the period on `invoice.finalized` (usage can leave it open; CodeAnt P1 on #689, A7.2 at 49735190).
+  CodeAnt on #703 (6 Dec): an early bill paid after its held renewal's subscription became `suspended_dispute` is
+  recorded and the period kept as the saved state (no BINDING rollback, service stays suspended).
 - **Callbacks: at most 2 attempts (owner, 5 Dec 2026, PL2, D-103):** every business, now (`COM-4`). Missed-call and
   new-lead callbacks offer 1 or 2 tries (web, `owner-provision-business`, the database); a 3 from an industry default or
   an older app is saved as 2; `callbacks.max_attempts` defaults to 2 and is kept at 2 or less by a trigger (also when a
