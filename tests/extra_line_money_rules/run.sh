@@ -3,7 +3,7 @@
 # R1 to R7; sql/zella_extra_number_capacity.sql, R8). Stripe is never called here: each command's answer is recorded
 # as the worker would, each Stripe event is a made up object applied through the real pipeline. The same rules against
 # the fake Stripe: fake_flow_test.ts (run at the end). Isolated server only (QA-1); fake businesses, people, cards and
-# numbers (SEC-4). Template: ZPG_TEMPLATE (default zxrules_live); database ZT_DB (default zxrules).
+# numbers (SEC-4). Template: ZPG_TEMPLATE (default zxrules_live); database ZT_DB (default zxrules_<run id>, dropped at exit).
 # ZT_BEFORE=1 runs the same checks without the two new files (the failing run before the change, for TDD).
 set -u
 export ZPG_TEMPLATE=${ZPG_TEMPLATE:-zxrules_live}
@@ -12,7 +12,10 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 # the drift copy's name (below): run-unique always, and short enough whatever ZT_DB's length (CodeAnt on #288): a test
 # name has at most 41 characters (zella_require_isolated), so ZT_DB is cut to 26 before "_drift_" and the 8 character run
 # id. Both names are checked before anything is built, as tests/plan_catalog_lock/run.sh does
-. "$REPO/tests/lib/isolated_guard.sh"; ZDB=${ZT_DB:-zxrules}; CP=${ZDB:0:26}_drift_$(zella_run_id)
+# The run's database is its own too (CodeAnt thread on #288, run.sh:15): run-unique by default (zxrules_ and the run id),
+# recorded by OID when build_live.sh makes it and dropped at exit with the drift copy, so a later run never meets a
+# leftover; a ZT_DB that already exists is refused, never reused or dropped (build_live.sh)
+. "$REPO/tests/lib/isolated_guard.sh"; ZDB=${ZT_DB:-zxrules_$(zella_run_id)}; CP=${ZDB:0:26}_drift_$(zella_run_id)
 for n in "$ZDB" "$CP"; do
   [[ "$n" =~ ^z[a-z0-9_]{1,40}$ ]] || { echo "REFUSED: '$n' is not a test database name (z, then lower case letters, digits and _, at most 41 characters; set ZT_DB to one)" >&2; exit 1; }
 done
@@ -21,6 +24,9 @@ done
 if [ -z "${ZT_NO_FAKE:-}" ] && [[ "$ZDB" != zxrules* ]]; then
   echo "REFUSED: the fake Stripe flow runs only on a database named zxrules...; set ZT_DB to one, or ZT_NO_FAKE=1 to leave the flow out" >&2; exit 1
 fi
+# the exit handler (tests/lib/isolated_guard.sh) is in place before the first database is made; tests/locations/lib.sh's
+# own EXIT cleanup (its log folder) is chained as the extra, so it still runs (the specialists on #288)
+export ZELLA_OWN_DBS; ZELLA_OWN_DBS=$(mktemp); zella_install_cleanup_trap 'rm -rf "$ZLOG"' || exit 1
 loc_build "$ZDB"
 BEFORE=${ZT_BEFORE:-0}
 R=zella_extra_line_money_rules; C=zella_extra_number_capacity
@@ -365,9 +371,7 @@ if [ "$BEFORE" != 1 ]; then
   # its recorded OID (tests/lib/isolated_guard.sh)
   # (CP, its name, is set and checked at the top)
   PG0=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1)
-  # an early exit still drops the copy, by its recorded OID; tests/locations/lib.sh's own EXIT cleanup (its log folder)
-  # is chained as the extra, so it still runs (the specialists on #288)
-  zella_install_cleanup_trap 'rm -rf "$ZLOG"'
+  # an early exit still drops the copy, by its recorded OID (the exit handler installed at the top)
   zella_own_db_copy "$ZPG_HOST" "$ZPG_PORT" "$CP" "$DB" || { bad "could not make this run's drift copy"; loc_done; exit 1; }
   "${PG0[@]}" -d "$CP" -c "do \$x\$ begin execute replace(pg_get_functiondef('public.zella_extra_line_begin(uuid)'::regprocedure), 'AS \$function\$', 'AS \$function\$ ');
      execute replace(pg_get_functiondef('public.zella_entitlement_allows(uuid,text,numeric)'::regprocedure), 'AS \$function\$', 'AS \$function\$ '); end \$x\$" > /dev/null
