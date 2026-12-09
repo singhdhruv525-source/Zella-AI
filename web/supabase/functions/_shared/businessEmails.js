@@ -121,6 +121,8 @@ const L = (d, path) => {
 const cardText = (d) => `${d.cardBrand} ending ${d.card}`;
 // facts a trigger sends only sometimes: read with "in", so strict mode never holds an email for them
 const has = (d, k) => k in d && d[k] !== null && d[k] !== undefined && d[k] !== "";
+// automatic payment not known: Stripe applied an update that recorded no mode (zella_billing_email_common, CodeAnt on #687)
+const autoPayUnknown = (d) => has(d, "autoPayUnknown") && d.autoPayUnknown === true;
 const rows = (title, list, tone) => ({ t: "rows", title, rows: list, ...(tone ? { tone } : {}) });
 const alert = (title, text, icon = "info", tone) => ({ t: "alert", title, text, icon, ...(tone ? { tone } : {}) });
 const up = (s) => s[0].toUpperCase() + s.slice(1);
@@ -657,19 +659,23 @@ export const EMAILS = [
     tone: "brand", icon: "spark", label: "Trial", subject: "Your trial has started", headline: "Your trial has started",
     // a card known: the charge it will take; none known: never a saved card, ask for one (as A3 does)
     // auto-debit off (send_invoice, PR #191 review): an invoice, never a card charge
+    // automatic payment not known (Stripe's update recorded no mode, CodeAnt on #687): neutral words, never a charge,
+    // and never a promise that the plan continues (the facts: when the trial ends, the price, where to see how it's paid)
     summary: { text: has(d, "autoPayOn") && d.autoPayOn === false ? `Nothing is charged today. On ${d.trialEnd} we will email your invoice for ${d.amount}, to pay by the link in the email or in the app.`
+      : autoPayUnknown(d) ? `Nothing is charged today. Your trial ends on ${d.trialEnd}, and the plan is ${d.amount} after that. You can see how you pay in Zella Voice, under Settings > Billing.`
       : d.hasCard ? `Nothing is charged today. Unless you cancel, we will charge your ${cardText(d)} ${d.amount} on ${d.trialEnd}.`
       : `Nothing is charged today. Add a card before ${d.trialEnd} so your plan continues at ${d.amount} when the trial ends.`,
-      tiles: [["Trial ends", d.trialEnd], ["First charge", d.amount, null, true]] },
-    button: (has(d, "autoPayOn") && d.autoPayOn === false) || d.hasCard ? ["Billing settings", L(d, BILLING)] : ["Add a card", L(d, INVOICES)], footer: BILL_FOOT })),
+      tiles: [["Trial ends", d.trialEnd], [autoPayUnknown(d) ? "Then" : "First charge", d.amount, null, true]] },
+    button: (has(d, "autoPayOn") && d.autoPayOn === false) || autoPayUnknown(d) || d.hasCard ? ["Billing settings", L(d, BILLING)] : ["Add a card", L(d, INVOICES)], footer: BILL_FOOT })),
   e("A3", "billing_a", "Trial ending soon", "3 days before the trial ends", M, (d) => ({
     tone: "info", icon: "clock", label: "Trial", subject: `Your trial ends on ${d.trialEnd}`, headline: "Your trial ends soon",
     // a card known: the scheduled charge; none known: payment needed, add a card (BILLING_EMAILS A3)
     // auto-debit off (send_invoice, PR #191 review): an invoice, never a card charge
     summary: { text: has(d, "autoPayOn") && d.autoPayOn === false ? `On ${d.trialEnd} we will email your invoice for ${d.amount}, to pay by the link in the email or in the app.`
+      : autoPayUnknown(d) ? `Your trial ends on ${d.trialEnd}, and the plan is ${d.amount} after that. You can see how you pay in Zella Voice, under Settings > Billing.`
       : d.hasCard ? `On ${d.trialEnd} we will charge your ${cardText(d)} ${d.amount} and your plan continues. Nothing to do.`
       : `Add a card before ${d.trialEnd} so your plan continues at ${d.amount} when the trial ends.`, tiles: [["Trial ends", d.trialEnd, null, true], ["Then", d.amount]] },
-    button: (has(d, "autoPayOn") && d.autoPayOn === false) || d.hasCard ? ["Billing settings", L(d, BILLING)] : ["Add a card", L(d, INVOICES)], footer: BILL_FOOT })),
+    button: (has(d, "autoPayOn") && d.autoPayOn === false) || autoPayUnknown(d) || d.hasCard ? ["Billing settings", L(d, BILLING)] : ["Add a card", L(d, INVOICES)], footer: BILL_FOOT })),
   e("A4", "billing_a", "Trial converted, paid", "the first charge after the trial succeeds", M, (d) => ({
     tone: "good", icon: "check", label: "Paid", subject: `Payment received: ${d.amount}`, headline: "Your plan is active",
     summary: { text: "Your trial is over and your first payment went through. Thank you.", tiles: [["Paid", d.amount, null, true], ["Card", `ending ${d.card}`]] },
@@ -685,13 +691,16 @@ export const EMAILS = [
     button: ["View receipt", has(d, "documentUrl") ? d.documentUrl : L(d, INVOICES)], footer: BILL_FOOT })),
 
   e("B1", "billing_b", "Your plan renews soon", "3 days before each renewal (yearly plans also 7 days before)", M, (d) => ({
-    tone: "info", icon: "cal", label: "Renewal", subject: `Your plan renews on ${d.renewDate}`, headline: "Your plan renews soon",
+    // automatic payment not known: the label, subject, headline and tile name the next billing date, never a renewal (NN-11)
+    tone: "info", icon: "cal", label: autoPayUnknown(d) ? "Billing" : "Renewal", subject: autoPayUnknown(d) ? `Your next billing date is ${d.renewDate}` : `Your plan renews on ${d.renewDate}`,
+    headline: autoPayUnknown(d) ? "Your next billing date is soon" : "Your plan renews soon",
     // one of three (BILLING_EMAILS B1): auto-debit off, the invoice; a card known, the charge; none known, payment needed
     summary: { text: has(d, "autoPayOn") && d.autoPayOn === false ? `On ${d.renewDate} we will email your invoice for about ${d.amount} plus any pay as you go minutes.`
+      : autoPayUnknown(d) ? `Your next billing date is ${d.renewDate}: about ${d.amount} plus any pay as you go minutes. You can see how you pay in Zella Voice, under Settings > Billing.`
       : d.hasCard ? `On ${d.renewDate} we will charge your ${cardText(d)} about ${d.amount} plus any pay as you go minutes. Nothing to do.`
       : `Add a card or update yours before ${d.renewDate} so your plan renews without a break. It will be about ${d.amount} plus any pay as you go minutes.`,
-      tiles: [["Plan", d.plan], ["About", d.amount, null, true], ["Renews", d.renewDate]] },
-    button: (has(d, "autoPayOn") && d.autoPayOn === false) || d.hasCard ? ["Billing settings", L(d, BILLING)] : ["Add a card", L(d, INVOICES)], footer: BILL_FOOT })),
+      tiles: [["Plan", d.plan], ["About", d.amount, null, true], [autoPayUnknown(d) ? "Next billing date" : "Renews", d.renewDate]] },
+    button: (has(d, "autoPayOn") && d.autoPayOn === false) || autoPayUnknown(d) || d.hasCard ? ["Billing settings", L(d, BILLING)] : ["Add a card", L(d, INVOICES)], footer: BILL_FOOT })),
   e("B2", "billing_b", "Card expiring soon", "30 days before the saved card expires", M, (d) => ({
     tone: "heads", icon: "card", label: "Card", subject: "Your card expires before your next renewal", headline: "Time for a new card",
     summary: { text: `The card ending ${d.card} expires before your renewal on ${d.renewDate}. Update it so your AI receptionist keeps answering.` },
@@ -709,7 +718,11 @@ export const EMAILS = [
 
   e("C1", "billing_c", "Your invoice", "an invoice is issued", M, (d) => ({
     tone: "info", icon: "doc", label: "Invoice", subject: `Invoice ${d.invoice}: ${d.total}`, headline: `Your invoice: ${d.total}`, sub: `Issued ${d.date}`,
-    summary: { text: (has(d, "autoPayOn") && d.autoPayOn === false) || !d.hasCard ? "You can pay it in Zella Voice, under Settings > Billing." : `Automatic payment is on, so there's nothing to do. We'll charge your ${cardText(d)}.`,
+    // automatic payment not known: the neutral words whether or not a card is on file (checked before the no-card
+    // fallback, CodeAnt design nitpick on #687)
+    summary: { text: has(d, "autoPayOn") && d.autoPayOn === false ? "You can pay it in Zella Voice, under Settings > Billing."
+      : autoPayUnknown(d) ? "You can see how this invoice is paid, or pay it, in Zella Voice under Settings > Billing."
+      : !d.hasCard ? "You can pay it in Zella Voice, under Settings > Billing." : `Automatic payment is on, so there's nothing to do. We'll charge your ${cardText(d)}.`,
       tiles: [["Total", d.total, null, true], ["Period", d.period]] },
     blocks: [{ t: "receipt", title: "Invoice", ref: d.invoice, lines: d.lines.map(([k, v]) => [k, v]), total: ["Total", d.total], note: "Amounts in US dollars. The invoice PDF is Stripe's, our payment provider's." }],
     // the PDF link is this invoice's own, from Stripe; without one there is no PDF link (never a generic page under its name)
