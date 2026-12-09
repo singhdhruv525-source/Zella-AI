@@ -77,6 +77,10 @@ q "update public.industries set identity = public.zella_industry_identity_seed(s
 # Lock-synchronized, no fixed delays (CodeAnt on #750): the save runs in its own session (run-unique application_name,
 # fed through a fifo) and stays open until told to commit; pg_stat_activity shows when it holds its row, pg_locks (after
 # pg_stat_clear_snapshot()) when the rollback waits for it. Only then does the save commit.
+# an interrupted run still removes the fifo's folder and ends both sessions (CodeAnt nitpick on #750): the claim library
+# owns the EXIT trap and runs zclaim_on_exit before its drops
+HOLDP=""; RBP=""; HDIR=""
+zclaim_on_exit() { local p; for p in $HOLDP $RBP; do kill "$p" 2> /dev/null; wait "$p" 2> /dev/null; done; [ -z "$HDIR" ] || rm -rf "$HDIR"; }
 HAPP="zii_save_$$_$RANDOM"; RAPP="zii_rb_$$_$RANDOM"; HDIR=$(mktemp -d); mkfifo "$HDIR/in"; ROUT="$HDIR/rb.out"
 PGAPPNAME=$HAPP "${P[@]}" < "$HDIR/in" > /dev/null 2>&1 & HOLDP=$!
 exec {HIN}> "$HDIR/in"
@@ -89,7 +93,7 @@ waited=0; for i in $(seq 1 3000); do
   kill -0 $RBP 2> /dev/null || break
 done
 ( printf 'commit;\n\\q\n' >&"$HIN" ) 2> /dev/null; exec {HIN}>&-
-wait $HOLDP; wait $RBP; RACE=$(cat "$ROUT"); rm -rf "$HDIR"   # their own jobs only: a bare wait would also wait for the claim session
+wait $HOLDP; wait $RBP; RACE=$(cat "$ROUT"); rm -rf "$HDIR"; HOLDP=""; RBP=""; HDIR=""   # their own jobs only: a bare wait would also wait for the claim session
 [ $waited = 1 ] && ok "the rollback waited for the save in progress (pg_locks)" || bad "the rollback did not wait for the save in progress: $(grep -m1 ERROR <<< "$RACE")"
 [ "$(echo "$RACE" | grep -c ROLLBACK_WOULD_LOSE_EDITS)" -ge 1 ] && [ "$(has_col)" = 1 ] && ok "rollback waits for a save in progress and then refuses (no edit lost)" || bad "rollback raced a save: column $(has_col), $(echo "$RACE" | grep -m1 ERROR)"
 if [ "$(has_col)" = 0 ]; then "${P[@]}" -f "$F" > /dev/null; fi
