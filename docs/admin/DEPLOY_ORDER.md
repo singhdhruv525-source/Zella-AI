@@ -1628,7 +1628,7 @@ Before the apply (the record): **Rebuilt on top of #725: merged, not applied** (
 (`TEN-5`). Before the rebuild its guard accepted `zella_create_callback` only as `f9221c13`, `d64861c5`, `0e45263a` or
 `dc595ffe`, and production's is `da0bf254` since #725 (7 Dec 2026); the merged file also accepts #725's versions (below).
 
-`sql/zella_callback_call_tenant_fk.sql` is merged (#737), not applied. A callback can link only to a call of its own business
+`sql/zella_callback_call_tenant_fk.sql` was merged (#737), not applied, when this was written; it is applied now (above). A callback can link only to a call of its own business
 (`TEN-5`): a composite foreign key `callbacks (business_id, call_id) -> calls (business_id, id)` and a table trigger
 that refuses any other call with `TENANT_MISMATCH`. It changes no function, so it does not depend on the order of
 `sql/zella_contact_window.sql` or `sql/zella_tool_policy_shared.sql` (its version check accepts `zella_create_callback`

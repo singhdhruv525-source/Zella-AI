@@ -752,9 +752,10 @@ most often needed:
 - **8 Dec 2026, D-259 and D-260 (`docs/DECISIONS.md`):** a merged-away customer is read only on the profile screen,
   with a note "This customer was merged into <kept customer name>" and an Open link to the kept customer; fields
   disabled or shown as text, Save hidden; staff make changes on the kept customer (D-259; not built; mock-up at 1440
-  and 390 made 8 Dec 2026, waiting for the owner's approval, D-227). Why: `web/src/BusinessProfile.jsx` saves all four
-  contact flags on every save, so saving a merged-away customer re-asserts its opt-outs on the kept customer and
-  unticking one is refused. The card details rule tells the caller in the language of the call, in the owner's
+  and 390 made 8 Dec 2026, waiting for the owner's approval, D-227). Why: `web/src/BusinessProfile.jsx` writes all four
+  contact flags to the customer it shows (the merged-away row itself) on every save, and the database carries a
+  merged-away customer's opt-outs to the kept customer (D-247), so saving it re-asserts them there and unticking one
+  is refused. The card details rule tells the caller in the language of the call, in the owner's
   approved words, instead of a fixed English sentence (D-260); `sql/zella_no_card_details.sql` was changed in place
   because it is not applied anywhere (`DB-7`), new md5 `cec707461fa93e47403eb675bf923884`, built, not applied.
 - **6 to 7 Dec 2026, D-235 to D-255 (`docs/DECISIONS.md`, `docs/ARCHITECTURE.md` §23.1h, with #727's stop line rows in §23.1i, `docs/PRODUCT.md` §20):**
