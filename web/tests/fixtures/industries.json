@@ -1,0 +1,299 @@
+[
+ {
+  "slug": "automotive",
+  "on": [
+   "scheduling",
+   "checkins",
+   "money"
+  ],
+  "optional": [
+   "waitlist",
+   "dispatch"
+  ]
+ },
+ {
+  "slug": "beauty-salon",
+  "on": [
+   "scheduling",
+   "checkins",
+   "waitlist",
+   "money"
+  ],
+  "optional": [
+   "classes"
+  ]
+ },
+ {
+  "slug": "childcare",
+  "on": [
+   "scheduling",
+   "money"
+  ],
+  "optional": [
+   "classes"
+  ]
+ },
+ {
+  "slug": "cleaning-services",
+  "on": [
+   "scheduling",
+   "dispatch",
+   "money",
+   "access_vault"
+  ],
+  "optional": []
+ },
+ {
+  "slug": "dental",
+  "on": [
+   "scheduling",
+   "checkins",
+   "waitlist",
+   "money"
+  ],
+  "optional": []
+ },
+ {
+  "slug": "ecommerce",
+  "on": [
+   "orders",
+   "money"
+  ],
+  "optional": [
+   "scheduling"
+  ]
+ },
+ {
+  "slug": "education",
+  "on": [
+   "scheduling",
+   "classes",
+   "money"
+  ],
+  "optional": [
+   "checkins",
+   "waitlist"
+  ]
+ },
+ {
+  "slug": "electrical",
+  "on": [
+   "scheduling",
+   "dispatch",
+   "money",
+   "access_vault"
+  ],
+  "optional": []
+ },
+ {
+  "slug": "financial-services",
+  "on": [
+   "scheduling",
+   "money"
+  ],
+  "optional": [
+   "checkins"
+  ]
+ },
+ {
+  "slug": "fitness",
+  "on": [
+   "scheduling",
+   "classes",
+   "checkins",
+   "money"
+  ],
+  "optional": [
+   "waitlist"
+  ]
+ },
+ {
+  "slug": "healthcare",
+  "on": [
+   "scheduling",
+   "checkins",
+   "waitlist",
+   "money"
+  ],
+  "optional": []
+ },
+ {
+  "slug": "home-services",
+  "on": [
+   "scheduling",
+   "dispatch",
+   "money",
+   "access_vault"
+  ],
+  "optional": []
+ },
+ {
+  "slug": "hospitality",
+  "on": [
+   "scheduling",
+   "checkins",
+   "money"
+  ],
+  "optional": [
+   "waitlist",
+   "tables"
+  ]
+ },
+ {
+  "slug": "hvac",
+  "on": [
+   "scheduling",
+   "dispatch",
+   "money",
+   "access_vault"
+  ],
+  "optional": []
+ },
+ {
+  "slug": "insurance",
+  "on": [
+   "scheduling",
+   "money"
+  ],
+  "optional": [
+   "checkins"
+  ]
+ },
+ {
+  "slug": "landscaping-lawn-care",
+  "on": [
+   "scheduling",
+   "dispatch",
+   "money",
+   "access_vault"
+  ],
+  "optional": []
+ },
+ {
+  "slug": "legal",
+  "on": [
+   "scheduling",
+   "money"
+  ],
+  "optional": [
+   "checkins"
+  ]
+ },
+ {
+  "slug": "other",
+  "on": [
+   "scheduling",
+   "checkins",
+   "waitlist",
+   "money"
+  ],
+  "optional": [
+   "dispatch",
+   "classes",
+   "orders",
+   "access_vault"
+  ]
+ },
+ {
+  "slug": "pest-control",
+  "on": [
+   "scheduling",
+   "dispatch",
+   "money",
+   "access_vault"
+  ],
+  "optional": []
+ },
+ {
+  "slug": "pet-care-veterinary",
+  "on": [
+   "scheduling",
+   "checkins",
+   "waitlist",
+   "money"
+  ],
+  "optional": []
+ },
+ {
+  "slug": "photography-events",
+  "on": [
+   "scheduling",
+   "money"
+  ],
+  "optional": []
+ },
+ {
+  "slug": "plumbing",
+  "on": [
+   "scheduling",
+   "dispatch",
+   "money",
+   "access_vault"
+  ],
+  "optional": []
+ },
+ {
+  "slug": "professional-services",
+  "on": [
+   "scheduling",
+   "money"
+  ],
+  "optional": [
+   "checkins"
+  ]
+ },
+ {
+  "slug": "property-management",
+  "on": [
+   "scheduling",
+   "dispatch",
+   "money",
+   "access_vault"
+  ],
+  "optional": [
+   "checkins"
+  ]
+ },
+ {
+  "slug": "real-estate",
+  "on": [
+   "scheduling",
+   "money"
+  ],
+  "optional": [
+   "checkins",
+   "access_vault"
+  ]
+ },
+ {
+  "slug": "restaurant",
+  "on": [
+   "scheduling",
+   "checkins",
+   "waitlist",
+   "money",
+   "tables"
+  ],
+  "optional": []
+ },
+ {
+  "slug": "spa-wellness",
+  "on": [
+   "scheduling",
+   "checkins",
+   "waitlist",
+   "money"
+  ],
+  "optional": [
+   "classes"
+  ]
+ },
+ {
+  "slug": "travel",
+  "on": [
+   "scheduling",
+   "money"
+  ],
+  "optional": []
+ }
+]
