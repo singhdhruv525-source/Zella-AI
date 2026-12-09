@@ -57,7 +57,7 @@ const SAY = {
   BAD_COUNTRY: "Choose a country.", BAD_TIMEZONE: "Choose a time zone from the list.", SUBJECT_REQUIRED: "Write a short subject.",
   SPEND_LIMIT_REQUIRED: "Set a spending limit to allow paid usage.", BAD_LOGO_URL: "Upload the logo here so it's stored with your workspace.",
   BAD_INPUT: "Something in the form isn't valid.", HOUR_REQUIRED: "Choose the time the report is sent.",
-  BAD_HOUR: "Choose a time between midnight and 11 pm.", BAD_RECIPIENTS: "Choose who receives the report.", BAD_PERIOD: "Choose the period the report covers.", NO_PHONE: "Add your mobile number under Personal profile first.",
+  BAD_HOUR: "Choose a time between midnight and 11 pm.", BAD_RECIPIENTS: "Choose who receives the report.", BAD_PERIOD: "Choose the period the report covers.", NO_PHONE: "Add your mobile number under My profile first.",
   BAD_DURATION: "Service length must be between 5 and 480 minutes.", NO_RECEPTIONIST: "This business has no AI receptionist yet, so services can't be saved.",
 };
 const say = (e) => { const m = e?.message ?? String(e); const k = Object.keys(SAY).find((c) => m.includes(c)); return k ? SAY[k] : friendly(e); };
@@ -802,7 +802,7 @@ function Terminology({ w, onReload }) {
 function IndustryProfile({ w }) {
   return (
     <Card title="Industry profile">
-      <Facts rows={[["Industry", w.industry ?? "None"], ["Modules switched on", (w.modules ?? []).map(moduleName).filter(Boolean).join(", ") || "None"], ["Words", "Industry and workflows, Terminology"], ["Setup", words(w.onboarding_status ?? "")]]} />
+      <Facts rows={[["Industry", w.industry ?? "None"], ["Modules switched on", (w.modules ?? []).map(moduleName).filter(Boolean).join(", ") || "None"], ["Words", "Your industry, Words"], ["Setup", words(w.onboarding_status ?? "")]]} />
     </Card>
   );
 }
@@ -826,7 +826,7 @@ function UsageNotifications({ w, onGo }) {
     <LoadState state={state}>{(p) => (
       <>
         <Card title="Usage notices"><Facts rows={[["AI minutes", `At ${p.notify_thresholds.join(", ")}% of your allowance`], ["Who", "Owners"], ["Failed payments", "Sent by the payment provider once billing is connected"]]} /></Card>
-        <LinkRows rows={[{ title: "Change thresholds", detail: "Billing and subscription, AI usage protection", onClick: () => onGo("settings/billing/protection") }]} />
+        <LinkRows rows={[{ title: "Change thresholds", detail: "Billing and plan, Usage", onClick: () => onGo("settings/billing/usage/protection") }]} />
       </>
     )}</LoadState>
   );
