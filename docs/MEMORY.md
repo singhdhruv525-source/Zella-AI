@@ -904,8 +904,9 @@ most often needed:
   a number is typed REQUEST, never BUY; a request is recorded while ordering is off and the admin is told nothing is
   bought until ordering is on and an owner approves; the database refuses to claim (place) an order while
   `number_orders_enabled` is off (`sql/zella_number_order_requests_off.sql`, built, not applied). The claim holds the
-  switch's row until it commits, so a claim and a switch off take turns: a claim during an off in progress is refused,
-  and an off never commits between the claim's check and its placing. An order already claimed (Being placed) when the
+  switch's row until it commits, so a claim and a switch off take turns on that row: a claim that reaches it after an
+  off has locked it waits and is then refused, an off that reaches it after a claim waits for that claim (which places
+  its order), and an off never commits between the claim's check and its placing. An order already claimed (Being placed) when the
   off commits still goes to the provider; the off stops every claim after it (CodeAnt on #401).
 - **D-82, phone design with UXKIN (owner, 4 Dec 2026):** "Everything related to phone design should be handled by
   uxkin plugin." Every phone (small screen, 360 px) design decision starts from real app references in the UXKIN tools

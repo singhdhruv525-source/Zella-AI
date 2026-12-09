@@ -42,7 +42,7 @@ export default function ProviderOrders({ me, say = () => {}, errors = true, read
             <Facts rows={[["Telnyx key", o.telnyx ? "Added" : "Not added"], ["Vapi key", o.vapi ? "Added" : "Not added"],
               ["Number ordering", o.enabled ? "On" : "Off"], ["Bought numbers added to Vapi", o.vapiImport ? "Yes" : "No, the Vapi credential for Telnyx isn't set"]]} />
             {blocked && (o.telnyx && o.vapi
-              ? <NotAvailable title="Number ordering is off">A Zella Voice owner switches it on in <button type="button" className="ap-link" onClick={() => navigate("/ai-phone/switches")}>AI and phone, Switches</button>. Until then nothing is bought, released or sent to Telnyx or Vapi. You can still ask; a Zella Voice owner decides once it is on.</NotAvailable>
+              ? <NotAvailable title="Number ordering is off">A Zella Voice owner switches it on in <button type="button" className="ap-link ap-link--tap" onClick={() => navigate("/ai-phone/switches")}>AI and phone, Switches</button>. Until then nothing is bought, released or sent to Telnyx or Vapi. You can still ask; a Zella Voice owner decides once it is on.</NotAvailable>
               : <NotAvailable title="Not connected yet">{blocked} Until then nothing is bought, released or sent to Telnyx or Vapi. You can still ask; a Zella Voice owner decides once it is on.</NotAvailable>)}
             <DataTable rows={o.orders} cards empty="No number orders yet." columns={[
               ["Number", (r) => r.e164], ["Order", (r) => KIND[r.kind]], ["For", (r) => r.business_name ?? "None"],
