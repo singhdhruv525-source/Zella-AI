@@ -993,8 +993,9 @@ most often needed:
   words, so an admin suspension carrying the freeze note's text is never lifted by a cancel. Pins: guard
   `b4b7d2661ee45d0aa7f9adc4793f3ea2`, `zella_fallback_number` `2a6a5a660dde0e3347a6be53efd3ce16`, deletion cancel
   `fc7ae93611f6542d32e6e16162c25062`, marker `29e76000605aace39df40a44e1a004e3`. Built, not applied (needs the owner's
-  approval, `NN-4`). Open for the coordinator: the owner's "Keep my account" dialog still says "if it was frozen it starts
-  working again", which is not true in the rare clash case (wording options sent).
+  approval, `NN-4`). The owner's "Keep my account" dialog is unchanged; after the cancel, when `kept_paused` is true,
+  Settings shows "Your account is kept, but it stays paused until a phone number conflict is fixed. The Zella Voice team
+  has been alerted." (coordinator, 9 Dec 2026, option B; `web/src/settings/deletionCancel.js`).
 - **D-128, phone messages from callers not recognized by caller ID (owner, 5 Dec 2026):** linked to an existing
   customer only with that customer's number and at least one more matching detail, checked by the database; the caller
   says them and the AI never reads details out or says which was wrong. Answers the same day: 1a recognized callers
