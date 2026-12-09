@@ -76,3 +76,13 @@ test("no configuration and no capability data: generic words and today's default
   assert.equal(items.find((i) => i.id === "customers").label, "Customers");
   assert.equal(items.find((i) => i.id === "leads").label, "Leads");
 });
+
+// CodeAnt design review on #747 (navGroups.js:50): a page that is a child in today's menu keeps its parent's checks.
+// "AI receptionist" (receptionist) sits under the ai-receptionist module there, so without that module it is not in the
+// grouped menu either; with it, it is.
+test("a child page keeps its parent's module gate in the grouped menu", () => {
+  const ind = INDUSTRIES[0];
+  const without = new Set([...MODULES].filter((m) => m !== "ai-receptionist"));
+  assert.ok(!ids(buildGroupedNavigation(access(ind, "owner", { modules: without }), term)).includes("receptionist"), "no module: no page");
+  assert.ok(ids(buildGroupedNavigation(access(ind), term)).includes("receptionist"), "with the module: the page is there");
+});
