@@ -1952,7 +1952,8 @@ most often needed:
   its audit history survives; lane B keeps it CASCADE until then), and the whole business export (B8, B9)
   for the offer. Refused while it has payment or billing records: how long those are kept after deletion is an owner
   and legal decision not taken. Provider copies: numbers must be released first; deleting Vapi assistants or call
-  recordings at Vapi isn't built.
+  recordings at Vapi isn't built. (9 Dec 2026, D-276: `sql/zella_provider_deletions_assistant.sql`, built, not applied,
+  lets the deletion queue hold `object_kind = 'assistant'` and reason `orphan`; no worker sends one yet.)
 - **CodeRabbit review routine (owner, 17 Nov 2026; replaced 5 Dec 2026 by CodeAnt AI, D-122):** CodeRabbit reviews a PR in full once, when it opens. Later
   pushes (merges of main, fixes) are reviewed only when someone comments `@coderabbitai review`, and the author must
   request that review on the final head before merging: no PR merges without a CodeRabbit success on its final changes.
