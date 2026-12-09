@@ -123,6 +123,12 @@ q "insert into public.business_members (business_id, user_id, role, status) valu
 inv() { e "insert into public.business_invitations (business_id, email, owner_name, invited_by, role) values ('$1', '$3@limits.test', 'Fake Person', '${U}1', '$2') returning 'ok'"; }
 
 # ---- team seats
+# CodeAnt Major on #288 (9 Dec): one statement inviting two people with one seat free is refused, nothing added: each
+# row is counted with the rows the same statement added before it
+M2=$(e "insert into public.business_invitations (business_id, email, owner_name, invited_by, role) values ('$BA', 'm1@limits.test', 'Fake Person', '${U}1', 'staff'), ('$BA', 'm2@limits.test', 'Fake Person', '${U}1', 'staff') returning 'ok'")
+[ "$M2" = TEAM_LIMIT_REACHED ] && [ "$(q "select count(*) from public.business_invitations where email in ('m1@limits.test', 'm2@limits.test')")" = 0 ] \
+  && ok "seats: a two-row invitation insert with one seat free is refused (TEAM_LIMIT_REACHED), nothing added" || bad "multi-row seats: [$M2] $(q "select count(*) from public.business_invitations where email in ('m1@limits.test', 'm2@limits.test')")"
+q "delete from public.business_invitations where email in ('m1@limits.test', 'm2@limits.test')" > /dev/null
 [ "$(inv "$BA" staff s1)" = ok ] && ok "seats: A (2 seats, 1 member) may invite one more, without a subscription" || bad "A first invite: $(inv "$BA" staff s1b)"
 q "insert into public.business_members (business_id, user_id, role, status) values ('$BA','${U}6','staff','active')" > /dev/null
 [ "$(inv "$BA" staff s2)" = TEAM_LIMIT_REACHED ] && ok "seats: A at 2 of 2 is refused with no subscription (was allowed before: fail open)" || bad "A over seats: $(inv "$BA" staff s2)"
