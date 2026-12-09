@@ -558,6 +558,14 @@ Recommended fix: a new version-guarded SQL file adding the `businesses.manage` c
   needs the owner's approval.
 **Stripe Checkout and plan versions (CodeRabbit on PR #158, 30 Nov 2026; pending owner decision).** A Checkout for plan P can complete after a local save made plan Q, so Stripe bills P while allowances follow Q; and while a business has no subscription row, a plan save and its first checkout completion aren't serialized (the checkout insert doesn't take the `zella_business_plan:` advisory lock). CodeRabbit's automatic fixer started a payment change for this inside the smaller fixes PR; it was left out (wrong place, and a product decision). Before payments go live, choose the rule (refuse or reconcile a completion whose plan is no longer current, or block saves while a checkout is pending) and build it with the Stripe plan guard, guarded and tested, with the owner's approval.
 
+**Industry themes in the CRM, step 2 (owner, 9 Dec 2026).** Step 1 (`sql/zella_industry_identity.sql`) is applied
+(9 Dec 2026, migration 20261209051404). The CRM (#747) colours a business's identity places from
+`workspace.industry_identity`, and its workspace object comes only from `zella_my_workspaces()`, which doesn't return
+that key yet, so every CRM shows the neutral identity. `sql/zella_workspace_identity.sql` adds it (the industry's
+identity, null without an industry; everything else unchanged); it accepts only production's function `9e59bccd`
+(read by the coordinator on 9 Dec; the isolated build has the same) and gives `2b914dcb`. Built and tested
+(`tests/workspace_identity/run.sh`, 30 checks, isolated database), **not applied**: needs the owner's approval.
+
 <!-- /coderabbit-ai-generated:v1 -->
 
 <!-- /coderabbit-ai-generated:v1 -->

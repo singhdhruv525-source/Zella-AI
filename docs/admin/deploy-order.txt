@@ -53,6 +53,7 @@ zella_go_live_payment_wording
 zella_industry_identity
 zella_admin_industry_reads
 zella_admin_businesses_page
+zella_workspace_identity   # industry themes step 2 (owner, 9 Dec 2026): after zella_industry_identity (step 1, applied 9 Dec 2026 as 20261209051404), whose industries.identity it reads; accepts production's zella_my_workspaces() (9e59bccd) only; no other pending file changes that function
 zella_admin_setup_state
 zella_customer_timezone
 zella_reminder_times
