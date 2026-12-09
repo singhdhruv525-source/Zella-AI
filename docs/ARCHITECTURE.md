@@ -516,7 +516,7 @@ Each assistant loads only its own business's:
 | REQ-VOX-ISO-05 | Webhook replays and duplicates are idempotent per business and provider call ID. |
 | REQ-VOX-ISO-06 | **Refuse and alert (owner, 27 Nov 2026; D-52).** When an inbound call's called number and its Vapi phone ID name phone number rows of two different businesses (whatever the rows' status), the call belongs to **neither**: it is treated as a call for an unknown number, with the neutral line that names no business, no business configuration, caller context or record is loaded or written, the call settings' business id is not used, and Zella Voice admins get one urgent platform alert (`call_routing_conflict`) per pair of rows. The number alone, the ID alone and a matching pair resolve as before. `sql/zella_call_routing_conflict.sql`: built, not applied. |
 
-**A callback belongs to the right customer** (`sql/zella_callback_customer.sql`, built, not applied; D-128, `TEN-4`,
+**A callback belongs to the right customer** (`sql/zella_callback_customer.sql`, applied 7 Dec 2026, card 725-2; D-128, `TEN-4`,
 `TEN-5`). `zella_create_callback` is the only writer of callbacks, and every path goes through it: staff Add callback,
 missed call, failed transfer, needs a person, new lead, text reschedule and the receptionist.
 - One live callback per business, number, reason **and customer** (index `callbacks_one_live_customer_idx`). A second
@@ -525,8 +525,9 @@ missed call, failed transfer, needs a person, new lead, text reschedule and the 
 - An unknown caller's callbacks combine only when the same caller ID shows them, or the number is one staff typed in
   (trusted: a later call from it combines into the staff's callback); a number that was only said, or a request with no
   call that staff didn't enter, stays a callback of its own (`callbacks.contact_unverified`; owner, 6 Dec 2026, D-236,
-  D-239). Live callbacks made before this fix are marked unverified by a one-time backfill that runs only with the
-  owner's approval at deploy, with a backup first (D-238, `sql/zella_callback_customer_backfill.sql`).
+  D-239). The one-time backfill for live callbacks made before this fix (D-238, `sql/zella_callback_customer_backfill.sql`)
+  was skipped at the 7 Dec 2026 deploy: production had 0 callbacks (D-257). It stays built, and runs only with the
+  owner's approval, with a backup first.
 - A callback being dialed (in progress, or claimed by the outbound worker) is never the one a combine closes.
 - A customer is linked from a number only when the number is trusted: on a call, the call's verified caller ID; without
   a call, a number the business entered or verified itself (staff, system, the customer's own text). A number a caller
@@ -1379,7 +1380,10 @@ opt-out cannot stop is one already past the dispatch boundary when it arrived (R
   `zella_contact_key`, an HMAC-SHA256 keyed with the vault secret `zella_contact_hash_key` that the owner enters before
   applying (owner, D-249, 7 Dec 2026; `sql/zella_contact_key.sql`, one server-only helper shared with #726's held lead
   key, ARC-7); with no key every typed reply carries the line and no day is written, and days older than two are purged
-  on the business's next write). Member alert texts are exempt. A text is at most 1600 characters and the line is never
+  on the business's next write). Member alert texts are exempt. **Applied 7 Dec 2026:** `sql/zella_contact_key.sql`
+  (card 727-0b, after the owner added the vault secret, card 727-0a) and `sql/zella_sms_stop_line.sql` (card 727-1,
+  migration log 20261207185529); card 727-0c (the index prebuild) was skipped, so the file built the
+  `sms_messages (business_id, id)` key itself. A text is at most 1600 characters and the line is never
   cut: `zella_sms_fit` keeps a longer text's last exact line whole wherever it sits (with a confirmation code sentence
   just before it), moves it to the end and shortens the rest with three plain dots, where the rendered text is prepared
   (`zella_prepare_sms`), previewed and logged; longer saves and typed replies are refused.
@@ -1670,7 +1674,7 @@ linked to an existing customer only on a match the database checks, never the mo
   matches alone, by caller ID too. A number nobody has stays unlinked, as before;
 - the caller hears the same answer in every case; the AI never reads a customer's details out or says which was wrong
   (`AI-5`, `SEC-21`).
-Built: `sql/zella_message_caller_match.sql` (built, not applied), name only, with no change to the voice tool (6a).
+Built: `sql/zella_message_caller_match.sql` (applied 7 Dec 2026, card 725-1, with an exact-text fix), name only, with no change to the voice tool (6a).
 Next step, with the owner's approval and the AI evaluation set (`AI-15`): `take_message` gets fields for a booking
 confirmation code, date, time and service. A matching confirmation code is the key proof and counts as a detail; a
 booking's date or service counts alone, its time only with its date (3a); only bookings not cancelled that are upcoming
@@ -1783,7 +1787,7 @@ within `COM-3` hours, `COM-4` limits, consent and opt-out. A Zella Voice admin m
 support, audited, with no opt-in and no callback (D-246, not built yet: #726 refuses non-members). The staff task,
 notification and alert words are the owner's Version A (D-248, full list in `docs/DECISIONS.md`), for example the
 task "Return call requested: <name>" and the review notification "New lead needs review". The lead's duplicate key
-is a keyed hash with the one vault secret of D-249 (#726, open). A form is held (no details kept, no review, consent
+is a keyed hash with the one vault secret of D-249 (#726, merged, not applied). A form is held (no details kept, no review, consent
 or callback) when its typed details are blocked on every channel it would use (its consent channels, plus calls if it
 asks for a callback), or anyone matching has do-not-contact; a partial opt-out keeps the review path, with D-243's
 per-channel skip at confirmation; with no current customer match, the form proceeds but skips each blocked channel's
@@ -2139,9 +2143,11 @@ Every email a business sends to its own customers (reminders, confirmations, fol
 **business's own email address**, with the business's name as the sender. It is set up as a step of Create Business
 (the admin wizard, with the business), one of two ways: a business with its own domain verifies it for sending (DNS records Zella Voice gives it, verified
 through Resend), and a business on Gmail or Outlook connects its mailbox and sends through it. Until the address is
-connected the email still goes out, as `<business name> <no-reply@zellavoice.com>` with the business's email as
-Reply-To, so reminders never stop and a customer's reply still reaches the business (`zella_prepare_email`, the
-fallback that is built today). **Not built yet:** domain verification per business, the mailbox connection, and
+connected the email still went out, as `<business name> <no-reply@zellavoice.com>` with the business's email as
+Reply-To (`zella_prepare_email`, the fallback that is built, not applied). **Superseded by D-263 (owner, 8 Dec 2026):**
+customer email is not sent until the business's own email is connected ("Don't send until connected"), and never from a
+Zella Voice address; the built fallback is to be removed, and what happens at a mailbox's daily cap (below) is to be
+settled in the build plan. **Not built yet:** domain verification per business, the mailbox connection, and
 sending through either. This settles open decision D-19 (Gmail/Outlook mailbox integration: build).
 
 **Business email address rules (owner, 26 Nov 2026; settles D-19a):**
@@ -2161,9 +2167,10 @@ sending through either. This settles open decision D-19 (Gmail/Outlook mailbox i
   rejected or marked as spam), so that provider's daily cap (about 500 a day for free Gmail, about 2,000 for Google
   Workspace) applies on top of the plan limit; Zella Voice stops at 80% of it, with pacing (owner, 27 Nov 2026,
   below). Zella Voice still decides what is sent and when.
-- **At a mailbox's daily cap:** the rest of that day's emails go out through the fallback (business name at
-  no-reply@, Reply-To the business email), so time sensitive reminders never stop; the business is told it reached the
-  cap and is pointed to the verified domain route, which has no provider cap.
+- **At a mailbox's daily cap:** the rest of that day's emails went out through the fallback (business name at
+  no-reply@, Reply-To the business email); **superseded by D-263** (no customer email from a Zella Voice address): what
+  happens instead is to be settled in the build plan. The business is told it reached the cap and is pointed to the
+  verified domain route, which has no provider cap.
 - **DNS records:** the business adds them itself, guided by the Zella Voice team during Create Business with a step by
   step page; the setup screen shows Verified when they work. The Zella Voice team never holds a business's domain or
   website login. Until verified, the fallback is used.
@@ -2179,16 +2186,22 @@ below and the requirements table at the end of this section):
   never gets mailbox access. The link email goes through the platform email path, held while `email_live` is off.
 - **Daily limits: 80% of the provider's limit, with pacing.** Per connected mailbox: free Gmail 400 a day, Google
   Workspace 1,600, Outlook.com (personal) 240, Microsoft 365 8,000, and at most 20 a minute for every type. A mailbox
-  whose type can't be determined gets the lowest cap for its provider. At the daily cap the rest of that day's emails go
-  from Zella Voice's address with the business's name, as decided on 26 Nov 2026; pacing makes the next email wait, it
-  never sends it from the fallback.
+  whose type can't be determined gets the lowest cap for its provider. At the daily cap the rest of that day's emails
+  went from Zella Voice's address with the business's name, as decided on 26 Nov 2026 (superseded by D-263: no customer
+  email from a Zella Voice address; what happens instead is to be settled in the build plan); pacing makes the next email
+  wait, it never sends it from the fallback.
 - **Pending email domains expire after 7 days.** A domain registered with Resend but not verified is removed
   automatically after 7 days. The business gets reminder emails on day 2 and day 5 through the platform email path, held
   while `email_live` is off. A Zella Voice admin can remove a pending domain at once (for example when another business
-  proves it owns it). Until removal the business sends from Zella Voice's address with its own name. Removal calls the
+  proves it owns it). Until removal the business sent from Zella Voice's address with its own name (superseded by
+  D-263: until a domain is verified or a mailbox connected, customer email is not sent). Removal calls the
   Resend domains API through the existing code path. The daily job that does this is created switched off.
 
 **Business email address: how it is built** (built in steps, none applied or deployed; each needs the owner's approval).
+The fallback in what follows (the business's name at Zella Voice's no reply address, before a domain or mailbox is
+ready and at a mailbox's daily cap or refusal) is built but **superseded by D-263** (owner, 8 Dec 2026: "Don't send
+until connected", no customer email from a Zella Voice address). It is to be removed before any of these files is
+applied; the description below is kept as the record of what was built.
 
 ```mermaid
 flowchart TD
@@ -2358,12 +2371,12 @@ flowchart TD
 | REQ-BEM-10 | Each connected mailbox has a daily cap of 80% of its provider's limit: free Gmail 400, Google Workspace 1,600, Outlook.com 240, Microsoft 365 8,000. |
 | REQ-BEM-11 | A mailbox sends at most 20 emails a minute, whatever its type. The next email waits for the minute to pass; it is never sent from the fallback because of pacing. |
 | REQ-BEM-12 | The mailbox's type comes from the provider's own sign in; a type that can't be determined gets the lowest cap for that provider. |
-| REQ-BEM-13 | At a mailbox's daily cap the rest of that business's day goes from Zella Voice's address with the business's name, Reply-To the business email, and the business is told once that day. |
+| REQ-BEM-13 | At a mailbox's daily cap the business is told once that day. The earlier rule, that the rest of the day goes from Zella Voice's address with the business's name, is superseded by D-263 (no customer email from a Zella Voice address); what happens to the rest of the day is to be settled in the build plan. |
 | REQ-BEM-14 | The plan's email limit applies on top of every cap, on every route. |
 | REQ-BEM-20 | A domain registered with Resend and not verified is removed from the business automatically after 7 days, and from Zella Voice's Resend account through the existing Resend domains call. |
 | REQ-BEM-21 | The business's owners and admins get a reminder email on day 2 and on day 5 through the platform email path, held while `email_live` is off. A domain is never removed sooner than 36 hours after the day 5 reminder. |
 | REQ-BEM-22 | A Zella Voice admin with `businesses.manage` can remove an unverified domain at once, with a reason, audited; a verified domain is never removed this way. The business is told. |
-| REQ-BEM-23 | Until removal, and after it, the business's customer emails come from Zella Voice's address with the business's own name. Once removed, the domain is free for another business to set up. |
+| REQ-BEM-23 | Until removal, and after it, the business's customer emails came from Zella Voice's address with the business's own name; superseded by D-263 (8 Dec 2026): they are not sent until a domain is verified or a mailbox connected. Once removed, the domain is free for another business to set up. |
 | REQ-BEM-24 | Every removal at Resend is a recorded work item (`business_email_domain_removals`): claimed with a token, retried with a growing wait, skipped when the Resend domain is in use again, failed with an admin alert after 5 tries. |
 | REQ-BEM-25 | The daily job is created switched off; switching it on is a live switch for the owner. The screens show a removal date only while it is on. |
 | REQ-BEM-26 | Tests never call Resend, Google or Microsoft: the database suites run on the isolated test database, the edge function's tests mock every provider. |
@@ -3679,7 +3692,7 @@ switch panels (AP1, AA16); Settings keeps only the provider keys. Built and test
 | Today | One read: what waits for either of the two owners (number orders, moves, switch requests, asks to stop, AI rollouts, wrong fact verdicts) with who may decide; answer rate (none under 20 calls), failed calls and top reason, tool p95 against 800 ms (none under 100 finished tool calls), numbers needing attention; emergencies nobody handled (however old), unlinked numbers, numbers on closed businesses; the switch strip | `zella_aiphone_today` (`sql/zella_aiphone_today.sql`) |
 | Setup test calls (AA6, `COM-11`) | Live switch `setup_test_calls_live`, off by default, on only with both owners (one asks, the other approves). An admin with `businesses.manage` asks for a test call to a business **still in setup**, only to its own phone or its own Zella Voice number, at most 5 a day, with a reason; a dry run while the switch is off. Only recorded: nothing in the repository places a call. A request keeps the number called, not a key to the number, so a later number move is never blocked and the history stays with the business that asked. Synthetic test calls (AP8) keep their own switch, not built | `setup_test_calls`, `zella_setup_test_call_request`, `zella_setup_test_calls` (`sql/zella_setup_test_calls.sql`) |
 | Number orders (AP4, AA15) | A self signed-up business's first number is the exception: bought at once after payment and the ID check (owner, 4 Dec 2026, REQ-LC-03). Otherwise asked by `telephony.manage`; decided, placed, finished and resolved by an owner (either of the two owners), never the person who asked. Deciding needs an authenticator code entered in the last 5 minutes (`mfa_gate.ts`). The list says who may decide and who may resolve. Waiting 48 hours: one urgent alert to both again, every 48 hours; nothing approves itself | `zella_number_order_*`, `number_orders.reminded_at`, `zella_number_orders_remind`, job `zella_number_orders_remind` hourly, created off (`sql/zella_number_order_approvers.sql`) |
-| Number moves (AA14, R4) | Prepared by `telephony.manage` with the losing business's consent (who, how, when); approved by an owner (either of the two owners), not the preparer; a 24 hour hold; completed by an owner (either of the two owners) after it, the number arriving **paused** at the new business (its fallback answers until it is linked, AP3). Audited on both businesses; the list says who may decide, complete or cancel. Assigning a number (`number_assign`) never moves it to another business (409), and never changes a registered number's E.164 number or its saved voice provider ID (409; the first voice link is allowed). The database refuses that change from anywhere (`zella_phone_routing_identity_guard` trigger, `PHONE_ROUTING_ID_IMMUTABLE`; `sql/zella_phone_routing_identity.sql`, built, not applied), and refuses a direct change of a number's business by the server key or a signed-in session (`PHONE_NUMBER_MOVE_REQUIRED`: only the number move's database functions move a number); a wrong number is paused, released and assigned again. A released number goes back to the business it left as before, but to a different business only through a number move (D-89; `released_phone_numbers` remembers the business, `NUMBER_RELEASED_ELSEWHERE`; `sql/zella_released_number_moves.sql`, built, not applied; numbers released before it is applied are not recorded). No hold override is built. **The business stops it (D-93, M8):** an owner or admin of the business the number moves from sees the open move on Settings > Phone system > Phone numbers (never the receiving business) and stops it any time until it is completed; audited on both businesses (the receiving business's row names no person), a platform alert; a new move then needs consent given after the stop (`CONSENT_BEFORE_STOP`; D-234: the admin form records minutes, so the consent's minute must come after the stop's own minute). The prepare audit row on each business names no other business; the consent note and reason go in only once the note check clears them, and the full record is a platform audit row with no business (TEN-8) | `number_moves`, `zella_number_move_prepare`, `_decide`, `_complete`, `_cancel`, `zella_number_moves` (`sql/zella_number_moves.sql`); `stopped_at`, `stopped_by`, `zella_business_number_moves`, `zella_business_number_move_stop` (`sql/zella_business_number_moves.sql`, built, not applied) |
+| Number moves (AA14, R4) | Prepared by `telephony.manage` with the losing business's consent (who, how, when); approved by an owner (either of the two owners), not the preparer; a 24 hour hold; completed by an owner (either of the two owners) after it, the number arriving **paused** at the new business (its fallback answers until it is linked, AP3). Audited on both businesses; the list says who may decide, complete or cancel. Assigning a number (`number_assign`) never moves it to another business (409), and never changes a registered number's E.164 number or its saved voice provider ID (409; the first voice link is allowed). The database refuses that change from anywhere (`zella_phone_routing_identity_guard` trigger, `PHONE_ROUTING_ID_IMMUTABLE`; `sql/zella_phone_routing_identity.sql`, built, not applied), and refuses a direct change of a number's business by the server key or a signed-in session (`PHONE_NUMBER_MOVE_REQUIRED`: only the number move's database functions move a number); a wrong number is paused, released and assigned again. A released number goes back to the business it left as before, but to a different business only through a number move (D-89; `released_phone_numbers` remembers the business, `NUMBER_RELEASED_ELSEWHERE`; `sql/zella_released_number_moves.sql`, built, not applied; numbers released before it is applied are not recorded). No hold override is built. **A receiving business closed after approval (D-272):** completing a move whose receiving business was canceled or paused (suspended) after approval cancels the move instead; the number stays where it was, both businesses get an audit row (the losing business's row never says why), and an admin gets a platform alert (`number_move_destination_closed`); the answer is never an error, so the cancellation is kept (`sql/zella_number_move_closed_destination.sql`, built, not applied). Assigning is the database's rule (`zella_admin_number_assign`, server only, `telephony.manage`, audited in the same transaction), and nothing but an approved number move after its hold changes a number's business, also with the server key (trigger `zella_number_move_guard`, `NUMBER_MOVE_REQUIRED`); an active number added for a business waits for a per-business lock, so two at once can't pass the plan limit (`zella_number_capacity_lock`) (#169 rebuild R4, built, not applied). **The business stops it (D-93, M8):** an owner or admin of the business the number moves from sees the open move on Settings > Phone system > Phone numbers (never the receiving business) and stops it any time until it is completed; audited on both businesses (the receiving business's row names no person), a platform alert; a new move then needs consent given after the stop (`CONSENT_BEFORE_STOP`; D-234: the admin form records minutes, so the consent's minute must come after the stop's own minute). The prepare audit row on each business names no other business; the consent note and reason go in only once the note check clears them, and the full record is a platform audit row with no business (TEN-8) | `number_moves`, `zella_number_move_prepare`, `_decide`, `_complete`, `_cancel`, `zella_number_moves` (`sql/zella_number_moves.sql`); `stopped_at`, `stopped_by`, `zella_business_number_moves`, `zella_business_number_move_stop` (`sql/zella_business_number_moves.sql`, built, not applied); `sql/zella_admin_number_assign.sql`; `sql/zella_number_move_closed_destination.sql` |
 | Emergencies (AP9) | An emergency call not acknowledged by a person within 15 minutes alerts the business's team and on call again and raises an urgent platform alert, every 15 minutes, at most 4 times, checked again once each call is locked so overlapping runs never alert twice; acknowledging stops it. The list picks and shows waiting emergencies first | `emergency_ack_alerts`, `zella_emergency_ack_check`, job `zella_emergency_ack_check` every 5 minutes, created off; `zella_aiphone_emergencies` (`sql/zella_emergency_ack.sql`) Emergencies can never be switched off by a business (AI-4, owner 4 Dec 2026): `report_emergency` is always allowed by the one tool policy the Brain and the legacy voice actions share (`zella_tool_refusal`), and `escalation_rules.emergency_enabled` no longer stops an emergency being recorded and alerted (`sql/zella_tool_policy_shared.sql`, built, not applied). The legacy actions ask the policy after caller screening (which still wins); a switched off transfer still marks the call for a person and queues a callback. The CRM screens ask the server (`zella_emergencies_always_on`, present only while the migration is applied) and show the emergency switch, or "always urgent", accordingly; the editor writes the flag only while the switch is shown. |
 | Call samples (AP12, AA5, D6, `AI-17`) | Weekly (Monday to Monday, UTC): 2% of each live business's answered calls rounded up, at most 5, at most 200; regulated and other sensitive industries never. The queue shows no caller details; opening a transcript asks for a reason, is audited (`calls.sample_transcript_opened`) under the named permission `calls.content`, and is masked (numbers to the last 4, emails, the customer's name). Verdicts once, the note masked the same way; a wrong fact alerts the two owners, who read the weekly summary | `call_samples`, `zella_call_samples_build` (job Mondays, created off), `zella_call_samples`, `zella_call_sample_open`, `zella_call_sample_verdict`, `zella_call_samples_summary`, `zella_mask_call_text` (`sql/zella_call_samples.sql`) |
 | Find a call (AA5, `SUP-1`) | `support.manage` or `calls.content`, a reason every time, a business name or the caller's last 4 digits, at most 31 days, by when the call started (a call recorded up to 30 days late included); masked results, paginated; every search audited (`calls.searched`) | `zella_aiphone_call_search` (`sql/zella_call_search.sql`) |
@@ -4273,8 +4286,8 @@ Knowledge, Automations, Reports, Team, Settings.
 | Wording (27 Nov, changed 28 Nov) | 27 Nov plain and calm, changed 28 Nov: playful notifications back, money and service serious. CRM notifications and success toasts may be playful (variants, jokes, exclamation marks); money and billing, service problems, errors, urgent or safety alerts (server's own title) and security stay plain and serious, one line each. One name, "AI receptionist" (the business's own name for it may stay); the admin menu says "AI receptionists". US spelling, one term per concept, sentence case, no hyphens (except the billing words add-on, add-ons, one-time, 6-digit, 5-day and sign-in, owner 4 Dec 2026, `BRD-6`), commas instead of middle dots, no raw server errors on screen. Frontend and email wording only | `docs/DESIGN_SYSTEM.md` Writing guide, `docs/MEMORY.md` §5, `AGT-9` |
 | Admin and CRM page audits (25 Nov) | Every item approved, "yes to all A and C" (admin A1 to A59, CRM C1 to C51), built in batches. The wording batch: labels in sentence case, "and" for "&" in the CRM, the line above each title names its sidebar place, titles match the sidebar, times, phone numbers and time zones in words (`web/src/lib/format.js`), one ellipsis for "still working", failed loads say what didn't load with Try again, empty lists offer their add button, no file names or database talk on admin screens. Frontend wording only | `docs/ZELLA_COPY_CHANGELOG.md`, `docs/PRODUCT.md` §8 and §9, `AGT-9` |
 | Who connects the mailbox (27 Nov) | "Owner, plus admin link": the business's owner connects Gmail or Outlook from CRM Settings at any time; during Create Business a Zella Voice admin can also email the owner a one time "Connect your mailbox" link (single use, 7 days, a hash only, bound to the business and the owner, the role checked on the server; the admin never gets mailbox access; sent through the platform email path, held while `email_live` is off) | §14.4, REQ-BEM-01 to REQ-BEM-06 |
-| Mailbox daily limits (27 Nov) | 80% of the provider's limit with per minute pacing: free Gmail 400 a day, Google Workspace 1,600, Outlook.com 240, Microsoft 365 8,000, at most 20 a minute for all; a type that can't be determined gets the provider's lowest cap; at the cap the business's emails go from Zella Voice's address with its name | §14.4, REQ-BEM-10 to REQ-BEM-14 |
-| Pending email domains (27 Nov) | An unverified domain registered with Resend is removed automatically after 7 days, with reminder emails on day 2 and day 5 (platform email path, held while `email_live` is off); a Zella Voice admin can remove one at once; until removal the business sends from Zella Voice's address with its own name; any scheduled job is created switched off | §14.4, REQ-BEM-20 to REQ-BEM-26 |
+| Mailbox daily limits (27 Nov) | 80% of the provider's limit with per minute pacing: free Gmail 400 a day, Google Workspace 1,600, Outlook.com 240, Microsoft 365 8,000, at most 20 a minute for all; a type that can't be determined gets the provider's lowest cap; at the cap the business's emails go from Zella Voice's address with its name (superseded by D-263, 8 Dec 2026: no customer email from a Zella Voice address) | §14.4, REQ-BEM-10 to REQ-BEM-14 |
+| Pending email domains (27 Nov) | An unverified domain registered with Resend is removed automatically after 7 days, with reminder emails on day 2 and day 5 (platform email path, held while `email_live` is off); a Zella Voice admin can remove one at once; until removal the business sends from Zella Voice's address with its own name (superseded by D-263, 8 Dec 2026: no customer email from a Zella Voice address); any scheduled job is created switched off | §14.4, REQ-BEM-20 to REQ-BEM-26 |
 | Call routing conflict (27 Nov) | "Refuse and alert": when a call's number and Vapi phone ID point to different businesses, use neither; treat it as a call for an unknown business with a neutral message naming no business; load no business configuration, caller context or records; alert Zella Voice admins through the existing admin alert | REQ-VOX-ISO-06, D-52, `TEN-12`, `sql/zella_call_routing_conflict.sql` (built, not applied) |
 | No card details (27 Nov) | A platform rule for every business that businesses can't override: the receptionist never asks for, reads back or records payment card numbers, security codes or bank details; a caller who starts to give them is politely stopped and told the business will send a secure payment link or have a staff member follow up | REQ-VOX-14, `NN-9`, `AI-25`, `sql/zella_no_card_details.sql` (built, not applied) |
 
@@ -4451,7 +4464,7 @@ The full log, with every decision from D-1, is `docs/DECISIONS.md`.
 
 ### 23.1h Decided by the owner (6 and 7 Dec 2026)
 
-D-219 to D-248 were decided on 6 Dec 2026, D-249 to D-255 and D-258 on 7 Dec 2026. The full text of each is in
+D-219 to D-248 were decided on 6 Dec 2026, D-249 to D-258 on 7 Dec 2026. The full text of each is in
 `docs/DECISIONS.md`.
 
 | ID | Decision | Applied in |
@@ -4493,9 +4506,12 @@ D-219 to D-248 were decided on 6 Dec 2026, D-249 to D-255 and D-258 on 7 Dec 202
 | D-253 | Retire the per-business language setting built before D-251 (`sql/zella_admin_languages.sql`, the plan `languages` limit, the plan step's languages field, the M24 email) in a follow-up pull request; two parts are applied (`sql/zella_plan_languages.sql`, `sql/zella_admin_languages.sql`) and need a new migration with a tested rollback and the owner's approval; screen changes need an owner-approved mock-up first (D-227). | REQ-VOX-12, §17.1, REQ-CRM-17 |
 | D-254 | A lead form is held (no details kept, no review, consent or callback) when its typed details are blocked on every channel it would use (its consent channels, plus calls if it asks for a callback), or anyone matching has do-not-contact. A partial opt-out keeps the review path, with D-243's per-channel skip at confirmation; with no current customer match, the form proceeds but skips each blocked channel's opt-in and a blocked callback; a form using no channel is held only for do-not-contact (#726). | §13.2, `COM-14`, `NN-8` |
 | D-255 | When a form's callback is skipped because calls are blocked, the staff note says "This customer previously asked not to be called, so we have not called them." (matches D-248's style; #726). | §13.2, `UX-10`, `BRD-2` |
+| D-256 | Deploy order A: #678, then #725, now; #235 and the emergency alert email are rebuilt later on top of #678 and #725. Both applied 7 Dec 2026 (cards 725-1, 725-2). The rebuilds, #733 and #734, are merged (8 Dec 2026), not applied; neither can be deployed until the AI evaluation set exists (`AI-15`). | §6.7 callbacks, REQ-VOX-ISO, `NN-4` |
+| D-257 | Skip #725's one-time callback backfill while production has 0 callbacks; it had 0 at the deploy, so the backfill was skipped. | §6.7 callbacks, `DB-5` |
 | D-258 | The merged, unapplied files that refuse after #678, #725 and #727 are rebuilt to apply on top of them, one pull request each, keeping those changes' behavior (#727's stop line, #725's callback key, #678's caller match). | `docs/admin/DEPLOY_ORDER.md`, `DB-3`, `REL-5` |
+| D-259 | A merged-away customer is read only on the profile screen: a note "This customer was merged into <kept customer name>" with an Open link to the kept customer, fields disabled or shown as text, Save hidden; staff make changes on the kept customer. Mock-up first; not built yet (8 Dec 2026). | `NN-8`, D-247, D-227 |
 
-### 23.1h Decided by the owner (6 and 7 Dec 2026, every text says how to stop)
+### 23.1i Decided by the owner (6 and 7 Dec 2026, every text says how to stop)
 
 | ID | Decision | Applied in |
 |---|---|---|
@@ -4992,7 +5008,7 @@ All metrics are per business (optionally per location), in business time, for a 
 
 Drafts for counsel review. `{{…}}` are placeholders; **[protected]** parts cannot be removed (REQ-MSG-06). Each
 is to exist once, not per language: the system is to follow the customer's language (owner, D-251, 7 Dec 2026;
-REQ-VOX-12; not built). A text without the exact standard stop line gets it added at send time (D-250; #727, open).
+REQ-VOX-12; not built). A text without the exact standard stop line gets it added at send time (D-250; #727, applied 7 Dec 2026).
 
 | Kind | Channel | Default wording |
 |---|---|---|

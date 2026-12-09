@@ -16,7 +16,8 @@ psql -X -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d postgres -qc "create databa
 GATE=zgate_$$   # the race's gate session (below): ended on exit too, before this run's own database is dropped
 trap 'psql -X -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d postgres -qc "select pg_terminate_backend(pid) from pg_stat_activity where application_name = '"'"'$GATE'"'"' and datname = '"'"'$DB'"'"'" > /dev/null 2>&1
       psql -X -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d postgres -qc "drop database if exists $DB" > /dev/null 2>&1' EXIT
-bash "$REPO/tests/lib/build_live.sh" "$DB"   # replaces the empty database this run just created
+# #729: the base is production just before #678 (--until), the state this suite was written for, now that sql/MANIFEST lists #678, #725 and #727 as applied (7 Dec 2026)
+bash "$REPO/tests/lib/build_live.sh" "$DB" --until zella_message_caller_match   # replaces the empty database this run just created
 P=(psql -X -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d "$DB" -qtAX -v ON_ERROR_STOP=1)
 apply() { "${P[@]}" -f "$REPO/sql/$1.sql"; }
 rollback() { "$REPO/sql/rollback/run.sh" "$REPO/sql/rollback/zella_invitation_resend_authorization_rollback.sql" \

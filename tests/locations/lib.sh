@@ -7,7 +7,8 @@ export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-
 fails=0; passes=0; ok() { echo "PASS $*"; passes=$((passes + 1)); }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }
 loc_build() { # db
   DB=$1
-  "$REPO/tests/lib/build_live.sh" "$DB" || exit 1
+  # #729: the base is production just before #678 (--until), the state this suite was written for, now that sql/MANIFEST lists #678, #725 and #727 as applied (7 Dec 2026)
+  "$REPO/tests/lib/build_live.sh" "$DB" --until zella_message_caller_match || exit 1
   # a suite that drops only what it made records its databases here, right after they are made, before anything else can fail
   declare -F zella_after_build > /dev/null && zella_after_build
   P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1 -d "$DB")

@@ -506,6 +506,27 @@ if [ "$CODE" = 0 ] && has "KEPT zrrfx_kept_fk:" && has "PASS zrrfx_kept_fk: roll
   ok "keeps: a kept table's foreign key triggers and comments are kept with it, and the rollback is exact"
 else bad "keeps: a kept table's foreign key triggers or comments were reported (exit $CODE)"; show kept_fk; fi
 cleaned "kept foreign key"
+
+# a declared kept index (#729, the backend specialist's F6): "keeps: index <name>" on a file whose rollback leaves an
+# index on purpose (sql/zella_form_lead_match.sql's three, for a separate DROP INDEX CONCURRENTLY step). The index must
+# exist after the apply; the rollback comparison leaves out exactly its lines; the second apply runs. An undeclared
+# leftover index is still reported, and a declared index the apply never made fails
+rehearse kept_index
+if [ "$CODE" = 0 ] && has "KEPT zrrfx_ki_file: index zrrki_k_idx" && has "PASS zrrfx_ki_file: rollback exact" && has "PASS schema after the rollback matches" \
+   && has "PASS second apply (after the rollback) reproduces the first"; then
+  ok "keeps: a declared kept index is left out of the rollback comparison only, and the second apply runs"
+else bad "keeps: a declared kept index was reported, or the second apply did not run (exit $CODE)"; show kept_index; fi
+cleaned "kept index"
+rehearse kept_index_undeclared
+if [ "$CODE" = 1 ] && has "FAIL zrrfx_ki_file: rollback not exact" && has "public.zrrki_k_idx" && has "NOT RUN second apply"; then
+  ok "keeps: an index a rollback leaves without a declaration is still reported"
+else bad "keeps: an undeclared leftover index passed (exit $CODE)"; show kept_index_undeclared; fi
+cleaned "undeclared kept index"
+rehearse kept_index_never
+if [ "$CODE" = 1 ] && has "FAIL zrrfx_ki_file: declared kept index zrrki_never_idx was not made by the apply"; then
+  ok "keeps: a declared kept index the apply never made fails"
+else bad "keeps: a declared kept index the apply never made passed (exit $CODE)"; show kept_index_never; fi
+cleaned "kept index never made"
 # a kept table is kept exactly as the apply left it (the coordinator's ruling on #284; TEN-5, NN-6, NN-11): a rollback
 # that turns its foreign key checks off (on the kept child and its parent), leaves its user trigger disabled, turns row
 # security off, grants it to anon or loosens its policy is reported, even where the apply turns them on again on every
