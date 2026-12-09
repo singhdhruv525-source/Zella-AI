@@ -165,6 +165,13 @@ q "update public.zella_function_archive set migration = 'zpl2_hidden' where migr
 [[ "$("${P[@]}" -f "$F" 2>&1)" == *VERSION_MISMATCH*archive* ]] && [ "$(mo)" = "$M1" ] && [ "$(ctl)" = "$CTL1" ] && [ "$(ARC)" = 0 ] \
   && ok "apply again refuses while this file's version is installed and its archived original is missing, changing nothing" || bad "reapply archive missing: $(ARC)"
 q "update public.zella_function_archive set migration = 'zella_payment_stop_automations' where migration = 'zpl2_hidden'" > /dev/null
+# CodeAnt Major on #682 (9 Dec): an archive row of this migration that is not one of the three it made (another
+# signature) is never deleted unchecked: the rollback refuses (ROLLBACK_DRIFT), changing nothing, the row kept
+q "insert into public.zella_function_archive (migration, signature, definition, definition_md5)
+   values ('zella_payment_stop_automations', 'public.zr682_other(uuid)', 'select 1', md5('select 1'))" > /dev/null
+[[ "$("${P[@]}" -f "$RB" 2>&1)" == *ROLLBACK_DRIFT*archive* ]] && [ "$(mo)" = "$M1" ] && [ "$(ctl)" = "$CTL1" ] && [ "$(ARC)" = 4 ] \
+  && ok "rollback refuses an unexpected archive row of this migration (ROLLBACK_DRIFT), changing nothing and keeping the row" || bad "rb unexpected archive row: $(mo) $(ARC)"
+q "delete from public.zella_function_archive where migration = 'zella_payment_stop_automations' and signature = 'public.zr682_other(uuid)'" > /dev/null
 # the archive pair check: an archived switch control runs only when its stored md5 and the md5 of its definition are
 # both the version this file was written for; a changed definition (its stored md5 kept), or one missing while this
 # file's version is installed, is refused, changing nothing

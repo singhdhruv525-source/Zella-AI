@@ -787,7 +787,9 @@ most often needed:
   its own, with its own deploy-order line and rollback.
 - **R12d (5 Dec 2026; built, not applied):** option C (main session, engineering): `zella_message_only` also says yes
   during an enforced payment stop, so the five message only functions pause automations; skips read `message_only`, and
-  the CRM shows "Paused: plan payment needed" for those made during the stop. Required follow-up, logged in
+  the CRM shows "Paused: plan payment needed" for those made during the stop. When the stop's state can't be read, a
+  message_only skip shows "Not sent" (neutral), never "Done" (CodeAnt design review on #682, wording A chosen by the
+  coordinator on 9 Dec 2026). Required follow-up, logged in
   SCHEMA_STATUS and DEPLOY_ORDER: record `payment_stopped` once the messaging chains are applied. The live switch
   controls (`zella_live_switch_ask_stop`, `zella_live_switch_request_on`) ask the stored message only state, never the
   payment stop (CodeAnt on #682, 8 Dec 2026): a business paused only by the stop can't be "returned to full service"

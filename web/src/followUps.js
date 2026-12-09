@@ -1,7 +1,7 @@
 // The profile's follow up words (BusinessProfile.jsx's timeline and Follow ups list). A follow up says how it goes out:
 // followup_tasks.channel is call (the default), sms or email (CodeAnt on #682). One skipped during a payment pause
 // reads "Paused: plan payment needed", with the status "Paused", never "Done" (R12d, paymentStop.js).
-import { PAYMENT_PAUSED, pausedForPayment } from "./paymentStop.js";
+import { NOT_SENT, PAYMENT_PAUSED, pausedForPayment } from "./paymentStop.js";
 
 export const PAUSED_STATUS = "Paused";
 
@@ -33,6 +33,8 @@ export function followAt(f) {
 // the Follow ups list's status pill, [words, tone]: a callback or follow up skipped during the pause is "Paused"
 export function followStatus(item, stop, done) {
   if (pausedForPayment(item, stop)) return [PAUSED_STATUS, "warning"];
+  // the state couldn't be read: a message_only skip is "Not sent", never "Done" (CodeAnt design review on #682)
+  if (stop?.unknown && item?.outcome === "message_only") return [NOT_SENT, ""];
   return done ? ["Done", "success"] : ["Open", "warning"];
 }
 
