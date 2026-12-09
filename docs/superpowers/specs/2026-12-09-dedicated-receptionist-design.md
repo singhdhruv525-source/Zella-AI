@@ -187,7 +187,7 @@ Because numbers never point at the assistant, none of these needs a Vapi request
 
 | Event | What happens |
 |---|---|
-| Cancellation takes effect (`cancelled_at` set) | `lifecycle = retired` at once (calls are already refused by the gate). The Vapi id is queued in `provider_deletions` (`object_kind = 'assistant'`, reason `business_closed`); `lifecycle = deletion_queued`. Recommended at once, as the owner said "removed if the business is closed" (Q4 offers "at the purge" instead). A business that comes back later (D-25) gets a fresh assistant through §3.2 |
+| Cancellation takes effect (`cancelled_at` set) | `lifecycle = retired` at once (calls are already refused by the gate). The Vapi id is queued in `provider_deletions` (`object_kind = 'assistant'`, reason `business_deletion`, the existing reason; no new reason for closing); `lifecycle = deletion_queued`. At once, as the owner said "removed if the business is closed" (Q4, decided). A business that comes back later (D-25) gets a fresh assistant through §3.2 |
 | Account deletion requested (frozen, 30 day grace) | `retired`; nothing deleted, because "Keep my account" must work. "Keep my account" sets it back to `active` and marks it dirty. The deletion is queued when the purge runs |
 | Business purge (BIZ-13d) | Queues the deletion if not queued yet, before the business row goes; `provider_deletions.business_id` becomes null with the business, as it does for calls, so the deletion still runs. The purge refuses while a `business_assistants` row of the business is `active` (the order is: retire, queue, purge) |
 | A customer's erasure | No effect. The saved assistant holds no customer data (§6.3; a test proves it). Calls at Vapi are deleted by the existing call path |
@@ -229,7 +229,7 @@ minutes becomes `unknown`, never retried blind.
 
 **Orphan sweep (daily).** Lists every assistant at Vapi (paged) and compares with `business_assistants`. An assistant
 with Zella Voice metadata that no active row points to (a duplicate from a lost create, a row deleted by hand) is
-queued for deletion with reason `orphan` and an alert. An assistant without Zella Voice metadata (the standby
+queued for deletion with reason `orphan` (a reason the widened check adds, §4.3) and an alert. An assistant without Zella Voice metadata (the standby
 assistant, today's shared outbound assistant, anything made by hand) is never touched; it is only counted.
 
 ### 3.7 Drift detection (someone edits it in the Vapi dashboard)
@@ -299,7 +299,7 @@ the admin's id for a manual requeue), `detail` jsonb (paths that differed, codes
 | Object | Change |
 |---|---|
 | `assistant_deliveries` | add `delivery_mode text` (check `saved`/`built`, null for old rows) and `assistant_row uuid`; expand only |
-| `provider_deletions` | accept `object_kind = 'assistant'` (it is free text today; if a check exists, widen it NOT VALID then validate, as `sql/zella_payment_stop_calls_validate.sql` does) |
+| `provider_deletions` | Production has `check (object_kind in ('call'))` and `check (reason in ('retention', 'customer_erasure', 'business_deletion'))` (`sql/zella_privacy_retention.sql`). Widen both, expand only: `object_kind` adds `'assistant'`, `reason` adds `'orphan'` (closing and the purge use the existing `business_deletion`). In a version-guarded migration that first checks each constraint is exactly that definition (else `VERSION_MISMATCH`), drops it and adds the wider one `NOT VALID` under a short `lock_timeout`, then validates in a separate transaction, as `sql/zella_payment_stop_calls.sql` and `sql/zella_payment_stop_calls_validate.sql` do. The rollback puts back the exact original definitions, and refuses while any `assistant` or `orphan` row exists |
 | `zella_assistant_for_call` | version-guarded patch on whatever production has when it is built (today `c53f11fc…` from `sql/zella_calls_at_same_time.sql`, or `sql/zella_payment_stop_calls.sql`'s version if applied first): after the gates, choose saved or built (§5.1). Everything before the `served` branch is untouched |
 | `zella_assistant_config` | split, not replaced: a new `zella_assistant_parts(business)` returns `{ stable, variables, problems, ready_to_send }`; `zella_assistant_config` keeps its exact answer for the transient path by filling the variables into the stable prompt (one implementation, `ARC-7`) |
 | `zella_brain_prompt` | the per-call sections (live notices, the TODAY section of `sql/zella_ai_dates.sql`) become variables; business-written text inside the stable prompt is escaped for Liquid (§5.2) |
