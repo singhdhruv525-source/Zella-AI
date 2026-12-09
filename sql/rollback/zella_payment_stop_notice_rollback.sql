@@ -48,8 +48,11 @@ begin
      and md5(pg_get_functiondef(to_regprocedure('public.zella_payment_stop_notify_due(integer)'))) <> 'b87469d5717dcb1d1265743fb8e05b95' then
     raise exception 'ROLLBACK_DRIFT: public.zella_payment_stop_notify_due(integer) is not the version sql/zella_payment_stop_notice.sql installed';
   end if;
+  -- only the job sql/zella_payment_stop_notice.sql schedules (its command): a same-named job that runs something else
+  -- was never this file's (the apply leaves it as it is), so it stays (CodeAnt nitpick on #683)
   if to_regnamespace('cron') is not null then
-    execute $q$select jobid from cron.job where jobname = 'zella_payment_stop_notify'$q$ into v_id;
+    execute $q$select jobid from cron.job where jobname = 'zella_payment_stop_notify'
+                 and command = 'select public.zella_payment_stop_notify_due(50)'$q$ into v_id;
     if v_id is not null then perform cron.unschedule('zella_payment_stop_notify'); end if;
   end if;
 end $$;
