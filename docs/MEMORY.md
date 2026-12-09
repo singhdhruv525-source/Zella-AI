@@ -790,7 +790,11 @@ most often needed:
   the CRM shows "Paused: plan payment needed" for those made during the stop. When the stop's state can't be read, a
   message_only skip shows "Not sent" (neutral), never "Done" (CodeAnt design review on #682, wording A chosen by the
   coordinator on 9 Dec 2026). Required follow-up, logged in
-  SCHEMA_STATUS and DEPLOY_ORDER: record `payment_stopped` once the messaging chains are applied. The live switch
+  SCHEMA_STATUS and DEPLOY_ORDER: record `payment_stopped` once the messaging chains are applied, and make the log step
+  (`zella_log_outbound_sms`, `zella_log_outbound_email`) check the stop again. Until then the pause covers every text or
+  email prepared after the stop starts; one already prepared in the same n8n run may still go out, within seconds
+  (CodeAnt on #682, option A chosen by the coordinator, 9 Dec 2026: the log functions are replaced by five pending
+  chains, so R12d doesn't touch them). The live switch
   controls (`zella_live_switch_ask_stop`, `zella_live_switch_request_on`) ask the stored message only state, never the
   payment stop (CodeAnt on #682, 8 Dec 2026): a business paused only by the stop can't be "returned to full service"
   by an approval that changes nothing, and an admin can still put it in message only.

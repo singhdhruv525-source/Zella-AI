@@ -10,7 +10,12 @@
 -- skipped (outcome message_only). Every check for a stopped business is counted in payment_stop_events (area
 -- automations; a dry run while the switch is off, when nothing changes, D-125). Opt-outs are never affected (NN-8).
 -- Required follow-up (logged in SCHEMA_STATUS and DEPLOY_ORDER): once the chains that replace those five functions are
--- applied, a later file changes them to record the reason payment_stopped instead of message_only.
+-- applied, a later file changes them to record the reason payment_stopped instead of message_only, and makes the log
+-- step (zella_log_outbound_sms, zella_log_outbound_email) check the stop again.
+-- Not closed here (CodeAnt on #682, the coordinator's option A, 9 Dec 2026): the stop is checked when a text or email is
+-- prepared. The n8n senders prepare, log and send in one run, so a message already prepared when the stop starts may
+-- still go out, within seconds. The log functions are replaced by five pending chains (texting sender, range guard, stop
+-- line, business email send, #727), so this file does not touch them; the follow-up file above closes it.
 --   zella_payment_stop_state(business): for the business's active members (and Zella Voice admins), whether its
 --     automations are paused for a payment right now, since when and, for its owners and admins only (D-152), why
 --     (past_due or paused_nonpayment, for the banner's words, #683), so the CRM can say "Paused: plan payment needed"
