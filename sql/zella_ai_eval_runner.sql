@@ -16,10 +16,17 @@
 -- A business passes a harness run with at least 3 cases (as the admin run), every case and every rule check passing.
 -- What a fake model can't prove: wording or a real model's choices. That needs real model calls and the owner's
 -- approval; nothing here makes one.
--- Nothing existing is replaced. Rerunning needs this file's exact versions, otherwise VERSION_MISMATCH.
+-- Nothing existing is replaced. Rerunning needs this file's exact versions, otherwise VERSION_MISMATCH. Read committed
+-- only (ISOLATION_REQUIRED), under the zella_schema_change lock; gives up after a 3 second lock wait, changing nothing.
 -- Verify: tests/ai_eval_runner/run.sh. Rollback: sql/rollback/zella_ai_eval_runner_rollback.sql.
 begin;
 set local client_min_messages = warning;
+do $$ begin
+  if current_setting('transaction_isolation') <> 'read committed' then
+    raise exception 'ISOLATION_REQUIRED: run this file at read committed, not %', current_setting('transaction_isolation');
+  end if;
+end $$;
+select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
 set local lock_timeout = '3s';
 
 do $$

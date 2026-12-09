@@ -1,17 +1,17 @@
 #!/usr/bin/env bash
 # sql/zella_provider_deletions_assistant.sql and sql/zella_provider_deletions_assistant_validate.sql (D-276 §4.3) on
 # an ISOLATED copy of production's structure (never production; QA-1). Test rows only; nothing is sent to any provider.
-# Needs a template built by tests/lib/build_live.sh (TEMPLATE, default $ZPG_TEMPLATE or zlive). Makes its own database
-# (run-unique name) and drops it at the end.
+# ZPG_TEMPLATE=<existing template> skips the template build (tests/lib/build_live.sh checks it is current).
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"; REPO="$(cd "$HERE/../.." && pwd)"
-export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}
-DB=${DB:-zpda_$$_$RANDOM}; TEMPLATE=${TEMPLATE:-${ZPG_TEMPLATE:-zlive}}
-. "$REPO/tests/lib/isolated_guard.sh"
-zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB" && zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$TEMPLATE" || exit 1
+# Run-unique names, claimed for the whole run (tests/lib/name_claim.sh): the database and, unless ZPG_TEMPLATE names an
+# existing template (used as it is, never rebuilt or dropped), the template. Never a shared template such as zlive.
+ZSFX="$$_$RANDOM"; DB=${DB:-zpda_$ZSFX}
+export ZPG_TEMPLATE=${ZPG_TEMPLATE:-zpda_tpl_$ZSFX}
+. "$REPO/tests/lib/name_claim.sh"
+zclaim_init "$DB" "$ZPG_TEMPLATE"
 P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1)
-trap '"${P[@]}" -d postgres -c "drop database if exists \"$DB\"" > /dev/null 2>&1' EXIT
-"${P[@]}" -d postgres -c "create database \"$DB\" template \"$TEMPLATE\"" > /dev/null || { echo "FAIL could not create $DB from $TEMPLATE"; exit 1; }
+zclaim_build > /dev/null || { echo "FAIL build"; ZCLAIM_STATUS=1; exit 1; }
 fails=0; ok() { echo "PASS $*"; }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }
 q() { "${P[@]}" -d "$DB" -c "$1" 2>&1; }
 run() { "${P[@]}" -d "$DB" -f "$REPO/sql/$1.sql" 2>&1; }
@@ -28,7 +28,7 @@ VAL="provider_deletions_object_kind_check=$WIDE_OK/true ; provider_deletions_rea
 v=$(add assistant asst-before business_deletion); [[ "$v" == *provider_deletions_object_kind_check* ]] && ok "before: an assistant can't be queued for deletion" || bad "before assistant $v"
 add call call-1 retention > /dev/null
 
-run zella_provider_deletions_assistant > /dev/null && ok "applies" || { bad "applies: $(run zella_provider_deletions_assistant | grep -m2 ERROR)"; exit 1; }
+run zella_provider_deletions_assistant > /dev/null && ok "applies" || { bad "applies: $(run zella_provider_deletions_assistant | grep -m2 ERROR)"; ZCLAIM_STATUS=1; exit 1; }
 run zella_provider_deletions_assistant > /dev/null && ok "applies again (nothing to do)" || bad "second apply"
 [ "$(defs)" = "$NV" ] && ok "both checks widened, NOT VALID (no scan under the strong lock)" || bad "after apply $(defs)"
 [ -z "$(add assistant asst-1 business_deletion)" ] && [ -z "$(add assistant asst-2 orphan)" ] && ok "an assistant is queued for closing (business_deletion) and as an orphan" || bad "wide insert"
@@ -52,4 +52,6 @@ run zella_provider_deletions_assistant > /dev/null && run zella_provider_deletio
 q "alter table public.provider_deletions drop constraint provider_deletions_reason_check, add constraint provider_deletions_reason_check check (reason in ('retention'))" > /dev/null
 v=$(run rollback/zella_provider_deletions_assistant_rollback); [[ "$v" == *ROLLBACK_DRIFT* ]] && ok "a changed check stops the rollback (ROLLBACK_DRIFT)" || bad "drift rollback $v"
 v=$(run zella_provider_deletions_assistant); [[ "$v" == *VERSION_MISMATCH* ]] && ok "and stops the file (VERSION_MISMATCH)" || bad "drift apply $v"
-echo; [ $fails = 0 ] && echo "ALL PASSED" || { echo "$fails FAILED"; exit 1; }
+echo; [ $fails = 0 ] && echo "ALL PASSED" || echo "$fails FAILED"
+[ $fails = 0 ]; ZCLAIM_STATUS=$?
+exit "$ZCLAIM_STATUS"
