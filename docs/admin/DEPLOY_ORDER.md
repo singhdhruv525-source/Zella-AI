@@ -1016,7 +1016,6 @@ account that has never signed in; printed as SEED every run), because the copy h
 | `zella_ai_dates`, `zella_calendar_all_day`, `zella_overnight_hours`, `zella_owner_dates`, `zella_date_cosmetics`, `zella_american_dates`, `zella_money_dates` | apply | each needs `zella_business_clock` directly or through `zella_ai_dates` (`zella_money_dates` also needs rebuilding, section "Billing chain") |
 | `zella_email_emergency_ack` | apply | `VERSION_MISMATCH` on `zella_emergency_ack_check`: written for the `claude/aiphone-backend` draft (45126269…); main's `zella_emergency_ack.sql` makes b09662f7… (the PR #277 pattern) |
 | `zella_email_industry_updates`, `zella_email_safety_lines` | apply | need `sql/zella_admin_industries.sql` (branch `claude/industries-backend`), which is not on main |
-| `zella_email_read_only` | apply | needs `sql/zella_billing_read_only.sql` (branch `claude/business-manage-backend`), which is not on main |
 | `zella_email_texting_registration` | apply | needs the `claude/fix-texting-sender` version of `zella_admin_set_texting_registration`, not main's |
 | `zella_industry_launch_gate` | security suite | `capabilities`, `presets_v2` and `store_orders` (`tests/security`) pass on production and fail with `INDUSTRY_NOT_LAUNCHED` after it (checked with this file alone): their fixtures create businesses in industries that are not launched. The tests or the fixtures need updating; which is the owner's decision |
 

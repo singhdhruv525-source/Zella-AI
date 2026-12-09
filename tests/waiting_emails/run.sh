@@ -1,5 +1,5 @@
 #!/bin/bash
-# The waiting Must emails (docs/BUSINESS_EMAILS.md, "The waiting emails"): M1 (read only after 3 days unpaid), M6
+# The waiting Must emails (docs/BUSINESS_EMAILS.md, "The waiting emails"): M6
 # (emergency not acknowledged in 15 minutes, withdrawn at the outbox if acknowledged meanwhile, AA34), M8 (number move
 # approved), M9 and M10 (texting approved, needs a change), M11 (the per-business texting pause, AA33), M12 (ownership
 # transfer, AA31), M13 (support access, AA32), M22 (industry update: available, reminders, applied by itself) and M23
@@ -7,7 +7,6 @@
 # Each event lives on another branch, so this test builds the isolated database with that branch's migration files
 # first, read with git show into a scratch folder (never into this branch), pinned to the commits below:
 #   claude/aiphone-backend         e5720ad8  zella_emergency_ack, zella_number_moves
-#   claude/business-manage-backend ed54cc14  zella_billing_read_only
 #   claude/industries-backend      6a39a09d  zella_industry_identity, zella_industry_rule_list, zella_admin_industries
 # zella_texting_registration is main's own file (from claude/fix-texting-sender, PR #174), applied from this branch.
 # For each email file: without its source it refuses with VERSION_MISMATCH and changes nothing; apply, apply again,
@@ -21,7 +20,7 @@ export ZPG_TEMPLATE=${ZPG_TEMPLATE:-zwait_live}
 . "$(dirname "$0")/../locations/lib.sh"
 SCR=${ZWAIT_SCRATCH:-$(mktemp -d)}; mkdir -p "$SCR"
 AIPHONE=e5720ad8d79e6ae3b57f95af54bc169c970d9ef6
-MANAGE=ed54cc14bf7428cd7ba7e17e4fc07def6343e6de; INDUSTRIES=6a39a09d627a0fa10d2a4e7f6ac6d90194bad4f0
+INDUSTRIES=6a39a09d627a0fa10d2a4e7f6ac6d90194bad4f0
 src() { # commit file: the source branch's migration, from git into the scratch folder, then applied
   git -C "$REPO" show "$1:sql/$2.sql" > "$SCR/$2.sql" 2> /dev/null || { bad "can't read sql/$2.sql at ${1:0:8} (git fetch origin first)"; loc_done; exit 1; }
   "${P[@]}" -f "$SCR/$2.sql" > /dev/null 2>&1 || { bad "source $2: $("${P[@]}" -f "$SCR/$2.sql" 2>&1 | grep -m1 ERROR)"; loc_done; exit 1; }
@@ -40,9 +39,9 @@ member "$BC" "${U}12" owner > /dev/null; member "$BC" "${U}13" admin > /dev/null
 for f in "${LOC_FILES[@]}" zella_location_number_billing zella_email_intents_one_queue zella_billing_email_fixes zella_email_must; do apply $f || { bad "needs $f: $(apply_err $f)"; loc_done; exit 1; }; done
 srv "select public.zella_platform_partner_set('${U}07', '${U}10', 'The owner names the partner')" > /dev/null
 
-FILES=(zella_email_emergency_ack zella_email_number_moves zella_email_texting_registration zella_email_read_only zella_email_industry_updates zella_email_safety_lines
+FILES=(zella_email_emergency_ack zella_email_number_moves zella_email_texting_registration zella_email_industry_updates zella_email_safety_lines
   zella_texting_pause zella_email_texting_pause zella_support_access zella_ownership_transfer)
-SOURCED=(zella_email_emergency_ack zella_email_number_moves zella_email_texting_registration zella_email_read_only zella_email_industry_updates zella_email_safety_lines
+SOURCED=(zella_email_emergency_ack zella_email_number_moves zella_email_texting_registration zella_email_industry_updates zella_email_safety_lines
   zella_texting_pause zella_email_texting_pause)
 # ---- without its source each file refuses clearly and changes nothing (DB-3)
 S0=$(snapshot); refused=0
@@ -52,11 +51,10 @@ done
 [ "$refused" = ${#SOURCED[@]} ] && ok "each of the ${#SOURCED[@]} files that need another branch refuses with VERSION_MISMATCH before its source migration, and changes nothing" || true
 
 # ---- the sources, in the order recorded in docs/BUSINESS_EMAILS.md
-src $AIPHONE zella_emergency_ack; src $AIPHONE zella_number_moves; apply zella_texting_registration || { bad "source zella_texting_registration: $(apply_err zella_texting_registration)"; loc_done; exit 1; }; src $MANAGE zella_billing_read_only
+src $AIPHONE zella_emergency_ack; src $AIPHONE zella_number_moves; apply zella_texting_registration || { bad "source zella_texting_registration: $(apply_err zella_texting_registration)"; loc_done; exit 1; }
 src $INDUSTRIES zella_industry_identity; src $INDUSTRIES zella_industry_rule_list; src $INDUSTRIES zella_admin_industries
 ok "the source migrations apply from their own branches (git show into a scratch folder)"
 for M in "${FILES[@]}"; do echo "-- $M"; apply_cycle $M; done
-[ "$(q "select count(*) from cron.job where jobname = 'zella_email_read_only_sweep'")" = 1 ] && ok "M1: the read only sweep runs as a database scheduled job (ARC-5)" || bad "cron"
 
 n() { q "select count(*) from public.billing_email_intents where code = '$1'${2:+ and business_id = '$2'}"; }
 fact() { q "select data ->> '$2' from public.billing_email_intents where code = '$1'${3:+ and business_id = '$3'} order by created_at desc limit 1"; }
@@ -154,41 +152,7 @@ reg "$BB" approved > /dev/null
 reg "$BA" not_started > /dev/null; reg "$BA" approved > /dev/null
 [ "$(n M9 "$BA")" = 2 ] && ok "M9: approved again after a reset is a new approval, one more email" || bad "M9 again $(n M9 "$BA")"
 
-# ---- M1: read only after 3 days unpaid, then nothing once paused (BIL-6, P2, C8)
-sub() { q "insert into public.subscriptions (business_id, status, billing_interval, provider, external_subscription_id, past_due_since, current_period_start, current_period_end)
-           values ('$1', 'past_due', 'monthly', 'stripe', 'sub_$2', now() - interval '$3', now() - interval '20 days', now() + interval '10 days') returning id" | head -1; }
-inv() { # business suffix [subscription, default sub_<suffix>; empty for none] [kind]
-  local s=${3-sub_$2}
-  q "insert into public.billing_invoices (business_id, stripe_invoice_id, stripe_subscription_id, kind, status, number, currency, total_minor, amount_due_minor, amount_paid_minor, lines, livemode)
-     values ('$1', 'in_$2', nullif('$s', ''), '${4:-renewal}', 'payment_failed', 'ZV-$2', 'usd', 113440, 113440, 0, '[]', false)" > /dev/null; }
-SA=$(sub "$BA" A '3 days 1 hour'); inv "$BA" A; SB=$(sub "$BB" B '1 day'); inv "$BB" B; SC=$(sub "$BC" C '3 days 2 hours')
-inv "$BA" X "" other; q "update public.billing_invoices set created_at = now() + interval '1 minute', amount_due_minor = 999 where stripe_invoice_id = 'in_X'" > /dev/null
-[ -n "$(as "${U}01" "select public.zella_email_read_only_sweep()" | grep -i 'permission denied')" ] && [ "$(n M1)" = 0 ] && ok "M1: a business owner can't run the sweep (server only)" || bad "M1 role"
-[ "$(q "select public.zella_billing_read_only('$BA')")" = t ] && ok "M1: business A is read only by the source's own rule" || bad "M1 source"
-[ "$(srv "select public.zella_email_read_only_sweep()")/$(srv "select public.zella_email_read_only_sweep()")" = "1/0" ] && ok "M1: the sweep queues one email; the next run none" || bad "M1 sweep"
-[ "$(n M1 "$BA")/$(n M1 "$BB")/$(n M1 "$BC")" = "1/0/0" ] && ok "M1: only the business past 3 days unpaid; one only 1 day unpaid gets none" || bad "M1 count"
-[ "$(q "select people is null from public.billing_email_intents where code = 'M1'")" = t ] && ok "M1: to the business's owners (the billing rule, resolved by the claim from that business)" || bad "M1 people"
-[ "$(q "select count(*) from public.platform_alerts where kind = 'business_email_held' and business_id = '$BC' and dedupe_key like 'm1:%'")/$(n M1 "$BC")" = "1/0" ] && ok "M1: no unpaid invoice on file: nothing made up, a person is alerted (NN-11)" || bad "M1 no invoice"
-[ "$(fact M1 amount "$BA")/$(fact M1 invoice "$BA")" = '$1,134.40/ZV-A' ] && ok "M1: the unpaid invoice of that subscription, its number and amount, not a newer unpaid invoice of another kind" || bad "M1 facts $(fact M1 amount "$BA") $(fact M1 invoice "$BA")"
-dated M1 "$BA" readOnlyAt "$AMDAY"; dated M1 "$BA" pauseAt "$(AMDATE Chicago)"
-grep -q "still answers every call" <<< "$(render M1 "$BA")" && ok "M1: says calls are still answered (BIL-5)" || bad "M1 calls"
-[ "$(q "select count(*) from public.audit_logs where action = 'billing.read_only_started' and business_id = '$BA'")" = 1 ] && ok "M1: the read only start is audited once (DB-13)" || bad "M1 audit"
-q "update public.subscriptions set past_due_since = now() - interval '6 days' where id = '$SB'" > /dev/null; inv "$BB" B2 sub_B > /dev/null
-[ "$(srv "select public.zella_email_read_only_sweep()")/$(n M1 "$BB")" = "0/0" ] && ok "M1: past the pause (D5's email) it is too late for the read only email" || bad "M1 past pause"
-q "update public.subscriptions set status = 'active', past_due_since = null where id = '$SA'" > /dev/null
-q "update public.subscriptions set status = 'past_due' where id = '$SA'" > /dev/null; q "update public.subscriptions set past_due_since = now() - interval '4 days' where id = '$SA'" > /dev/null
-[ "$(srv "select public.zella_email_read_only_sweep()")/$(n M1 "$BA")" = "1/2" ] && ok "M1: a later unpaid spell is a new email" || bad "M1 second spell $(n M1 "$BA")"
-# 200 older held businesses (no invoice on file) never crowd out a later one whose invoice is on file (inside a rolled
-# back transaction)
-R=$("${P[@]}" -c "begin" \
-  -c "insert into public.businesses (name, onboarding_status, timezone) select 'Test Held ' || g, 'active', 'America/Chicago' from generate_series(1, 200) g" \
-  -c "insert into public.subscriptions (business_id, status, billing_interval, provider, external_subscription_id, past_due_since, current_period_start, current_period_end)
-      select id, 'past_due', 'monthly', 'stripe', 'sub_held_' || id, now() - interval '4 days', now() - interval '20 days', now() + interval '10 days' from public.businesses where name like 'Test Held %'" \
-  -c "insert into public.billing_invoices (business_id, stripe_invoice_id, stripe_subscription_id, kind, status, number, currency, total_minor, amount_due_minor, amount_paid_minor, lines, livemode)
-      values ('$BC', 'in_C', 'sub_C', 'renewal', 'payment_failed', 'ZV-C', 'usd', 5000, 5000, 0, '[]', false)" \
-  -c "set local role service_role" -c "select 'swept:' || public.zella_email_read_only_sweep()" -c "reset role" \
-  -c "select 'c:' || count(*) from public.billing_email_intents where code = 'M1' and business_id = '$BC'" -c "rollback" 2>&1)
-grep -qx "c:1" <<< "$R" && ok "M1: 200 older businesses held for a missing invoice don't crowd out one whose invoice is on file" || bad "M1 held crowd $(grep -E '^(swept|c):|ERROR' <<< "$R" | tr '\n' ' ')"
+# M1 (the read only email) was retired with the read only stage (D-112, #169 rebuild R10)
 
 # ---- M22: an industry update available, its reminders, and applied by itself after 90 days (I1, I3)
 SAL=$(q "select id from public.industries where slug = 'beauty-salon'")
@@ -341,24 +305,24 @@ sleep 0.5; R=$(srv "select public.zella_ownership_transfer_complete_due(100) ->>
 q "update public.business_members set status = 'active' where business_id = '$BC' and user_id = '${U}13'" > /dev/null
 
 # ---- never another business's people (TEN-7); the claim; nothing leaves while email_live is off (NN-3)
-[ "$(q "select count(*) from public.billing_email_intents i, jsonb_array_elements(i.people) p where i.code in ('M1','M6','M8','M9','M10','M11','M12','M13','M22','M23')
+[ "$(q "select count(*) from public.billing_email_intents i, jsonb_array_elements(i.people) p where i.code in ('M6','M8','M9','M10','M11','M12','M13','M22','M23')
         and not exists (select 1 from public.business_members m where m.business_id = i.business_id and m.user_id = (p ->> 'user_id')::uuid)")" = 0 ] \
   && ok "no waiting email names a person of another business" || bad "cross people"
-C=$(q "select count(*) from public.zella_billing_email_claim(200) c, jsonb_array_elements(c.recipients) r where c.code in ('M1','M6','M8','M9','M10','M11','M12','M13','M22','M23')
+C=$(q "select count(*) from public.zella_billing_email_claim(200) c, jsonb_array_elements(c.recipients) r where c.code in ('M6','M8','M9','M10','M11','M12','M13','M22','M23')
           and not exists (select 1 from public.business_members m join auth.users u on u.id = m.user_id where m.business_id = c.business_id and u.email = r ->> 'email')")
-[ "$C" = 0 ] && [ "$(q "select count(*) from public.billing_email_intents where status = 'pending' and code in ('M1','M6','M8','M9','M10','M11','M12','M13','M22','M23')")" = 0 ] \
+[ "$C" = 0 ] && [ "$(q "select count(*) from public.billing_email_intents where status = 'pending' and code in ('M6','M8','M9','M10','M11','M12','M13','M22','M23')")" = 0 ] \
   && ok "the claim hands every waiting email to the worker, each to its own business's people only" || bad "claim $C"
 q "update public.platform_settings set value = 'false' where key = 'email_live'" > /dev/null
 held=0
-for c in M1 M6 M8 M9 M10 M11 M12 M13 M22 M23; do
+for c in M6 M8 M9 M10 M11 M12 M13 M22 M23; do
   T=$(render $c "$BA"); k="email:$c:held-test:${U}01"
   srv "select public.zella_queue_platform_email('$BA', '$c', '$k', 'person1@locations.test', 'Subject', '<p>x</p>', \$t\$$T\$t\$, true, '${U}01', '{}')" > /dev/null
   [ "$(srv "select count(*) from public.zella_claim_platform_emails(20)")/$(q "select status from public.platform_emails where dedupe_key = '$k'")" = "0/dry_run" ] && held=$((held + 1)) || bad "$c email_live"
 done
-[ "$held" = 10 ] && ok "with email_live off none of the 10 is handed to the provider; each is kept as a dry run (NN-3)" || true
+[ "$held" = 9 ] && ok "with email_live off none of the 9 is handed to the provider; each is kept as a dry run (NN-3)" || true
 
 # ---- rollback with emails queued keeps them (they are the record); the three new features refuse once they hold records
-EMAILS=(zella_email_texting_pause zella_email_emergency_ack zella_email_number_moves zella_email_texting_registration zella_email_read_only zella_email_industry_updates zella_email_safety_lines)
+EMAILS=(zella_email_texting_pause zella_email_emergency_ack zella_email_number_moves zella_email_texting_registration zella_email_industry_updates zella_email_safety_lines)
 Q0=$(q "select count(*) from public.billing_email_intents")
 for M in "${EMAILS[@]}"; do rollback $M || bad "rollback $M: $(rollback_err $M)"; done
 [ "$(q "select count(*) from public.billing_email_intents")" = "$Q0" ] && [ "$(q "select count(*) from pg_trigger where tgname like 'zella_email_%' and tgrelid in ('public.emergency_ack_alerts'::regclass, 'public.number_moves'::regclass, 'public.texting_registrations'::regclass, 'public.business_industry_updates'::regclass, 'public.business_industry_update_reminders'::regclass, 'public.industry_safety_applications'::regclass, 'public.business_texting_pauses'::regclass)")" = 0 ] \

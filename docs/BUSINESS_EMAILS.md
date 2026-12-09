@@ -167,7 +167,8 @@ Draft wording, waiting for the owner's approval: `docs/admin/EMAIL_DRAFTS_LOCATI
 
 Queued by the database in each event's own transaction (`sql/zella_email_must.sql`), one key per event, to this
 business's people only. "Waiting" in the name: the event's own function isn't on this branch; the template and its call
-point (`zella_business_email`) are ready. M1, M6, M8 to M13, M22 and M23 are now built (next section, owner decisions
+point (`zella_business_email`) are ready. M6, M8 to M13, M22 and M23 are now built (M1, the read only email, was retired with
+the read only stage, (D-112, #169 rebuild R10)) (next section, owner decisions
 AA31 to AA34); M14 (impersonation) stays not built (C5). M7, M19, M20 and M26 of the email review are P16, E14,
 E15 and D5. M18 is queued by the purge itself, just before the delete, in its own small queue that keeps the address
 only until the notice is finished (`sql/zella_email_purge_notice.sql`, AA29): sent, recorded as a dry run (while
@@ -177,7 +178,6 @@ the postal address once it is set (AA30).
 
 | Code | Email | Sent when | Can be switched off |
 |---|---|---|---|
-| M1 | ~~Account read only (waiting)~~ **Retired (D-112):** there is no read only stage; a business whose plan is unpaid is paused for payment at once (D-63, D-112), and R10 of the #169 rebuild retires `zella_email_read_only.sql` | ~~an invoice is 3 days unpaid and the account becomes read only~~ never | n/a |
 | M2 | Message only | Zella Voice switches the receptionist to taking messages only | No, always sent |
 | M3 | Back to full service | message only ends | No, always sent |
 | M4 | Account suspended | Zella Voice suspends the business (policy, a disputed payment, misuse) | No, always sent |
@@ -210,7 +210,6 @@ commits below into a scratch folder (never into this branch). Nothing is sent wh
 
 | Code | Event (source) | File | To | Key |
 |---|---|---|---|---|
-| M1 | **Retired (D-112), see above.** Was: the computed read only stage, 3 days unpaid (`zella_billing_read_only.sql`, claude/business-manage-backend `ed54cc14`) | `zella_email_read_only.sql`: the sweep `zella_email_read_only_sweep`, every 15 minutes, at most 200 a run, Stripe only, until the pause; audited `billing.read_only_started` | owners (billing rule) | `email:M1:<subscription>:<past due since>` |
 | M6 | first alert for an emergency not acknowledged in 15 minutes (`zella_emergency_ack.sql`, claude/aiphone-backend `e5720ad8`) | `zella_email_emergency_ack.sql` | owners | `email:M6:<call>` |
 | M8 | a number move approved, 24 hour hold (`zella_number_moves.sql`, claude/aiphone-backend `e5720ad8`) | `zella_email_number_moves.sql` | the losing business's owners; never the receiving business. Its "Stop the move" button opens Phone numbers, where owners and admins stop it until it is completed (D-93, `zella_business_number_moves.sql`) | `email:M8:<move>` |
 | M9 | texting registration approved (main's `zella_texting_registration.sql`, from claude/fix-texting-sender, PR #174) | `zella_email_texting_registration.sql`; not queued without an own active number (D1) | owners and admins | `email:M9:<business>:<approved at>` |
@@ -221,8 +220,7 @@ commits below into a scratch folder (never into this branch). Nothing is sent wh
 | M22 | industry update available; reminders at 30, 14 and 3 days; applied by itself after 90 days (`zella_admin_industries.sql`, claude/industries-backend `6a39a09d`) | `zella_email_industry_updates.sql` | owners (I1) | `email:M22:<update>:available`, `:d30`, `:d14`, `:d3`, `:applied` |
 | M23 | safety lines applied to every business of an industry (same source) | `zella_email_safety_lines.sql` | each business's owners | `email:M23:<application>:<business>` |
 
-Facts never made up (NN-11): M1 needs an unpaid invoice of that subscription with a number on file (businesses held for
-a missing invoice never crowd out the others in the 200 a run), M8 is not emailed when the consent note names the
+Facts never made up (NN-11): M8 is not emailed when the consent note names the
 receiving business (a name under 3 characters as a whole word, TEN-8), M9 is not emailed when the business has no number of its own; each raises the
 platform alert `business_email_held` for a person instead. M22 says what changes in words worked out from the two
 version documents, never an admin's note; M23 shows the new safety wording, never the owner's free text reason.
@@ -267,14 +265,13 @@ wording (it now waits for the new owner); M10 without the fix-by date (AA33).
 3. Main's `zella_texting_registration.sql` (from claude/fix-texting-sender), then `zella_email_texting_registration.sql`. The
    email file accepts only main's `zella_admin_set_texting_registration` (`cced591a…`, no submission date for an approval
    or rejection recorded without a submission); the older `b82b84cf…` is refused with VERSION_MISMATCH.
-4. claude/business-manage-backend: `zella_billing_read_only.sql`, then `zella_email_read_only.sql`.
-   After step 3: `zella_texting_pause.sql`, then `zella_email_texting_pause.sql`. Any time after step 1:
+4. (Retired: the read only stage and M1, (D-112, #169 rebuild R10).) After step 3: `zella_texting_pause.sql`, then `zella_email_texting_pause.sql`. Any time after step 1:
    `zella_support_access.sql` and `zella_ownership_transfer.sql` (no other branch needed).
 5. claude/industries-backend: `zella_industry_identity.sql`, `zella_industry_rule_list.sql`, `zella_admin_industries.sql`,
    then `zella_email_industry_updates.sql` and `zella_email_safety_lines.sql`.
 
 **Known limits.** M6 goes to the owners: on call people are staff records with no account, so the queue can't address
-them (the source's own alert reaches them). M1 covers Stripe subscriptions only (the decided 3 and 5 days are Stripe's).
+them (the source's own alert reaches them).
 The texting pause guards new rows only: `zella_log_outbound_sms` (production's version, and the one on
 claude/fix-texting-sender, PR #174) requeues a failed text with the same key by updating its row, which the guard does
 not see, so a retried failed text of a paused business can still go. The fix belongs in that function (owner's

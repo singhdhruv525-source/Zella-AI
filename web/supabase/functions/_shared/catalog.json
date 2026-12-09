@@ -109,7 +109,6 @@
     "billing.plan_saved": "Saved billing plan",
     "billing.plan_upgrade_confirmed": "Confirmed plan upgrade payment",
     "billing.plan_upgraded": "Upgraded plan",
-    "billing.read_only_started": "Account became read only for nonpayment",
     "billing.refund_approved": "Approved refund",
     "billing.refund_outside_zella": "Refund made outside Zella Voice",
     "billing.refund_raised": "Sent refund to the payment provider",

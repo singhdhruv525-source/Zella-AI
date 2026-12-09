@@ -467,11 +467,7 @@ export const EMAILS = [
   // ---- the Must emails of the email review (2 Dec 2026). Each is queued in the same transaction as its event
   // (sql/zella_email_must.sql), one key per event. "Waiting" in the name: the event's own function doesn't exist yet,
   // so the template and its call point (zella_business_email) are ready and nothing calls them yet.
-  e("M1", "must", "Account read only (waiting)", "an invoice is 3 days unpaid and the account becomes read only", M, (d) => ({
-    tone: "urgent", icon: "lock", label: "Read only", subject: `Your account is read only until ${d.amount} is paid`, headline: "Your account is read only", sub: `Since ${d.readOnlyAt}`,
-    summary: { text: `Invoice ${d.invoice} for ${d.amount} is still unpaid. Your AI receptionist still answers every call.`, tiles: [["Amount due", d.amount, null, true], ["Service pauses", d.pauseAt]] },
-    blocks: [rows("What still works", [["phone", "Answering every call", "As usual", ["Works", "good"]]], "good"), rows("What's read only", [["lock", "Settings and changes", "You can look, not change", ["Read only"]]])],
-    button: ["Pay now", PAY(d)], footer: BILL_FOOT })),
+  // M1 ("Account read only") was retired with the read only stage (D-112, #169 rebuild R10): no read only stage exists.
   e("M2", "must", "Message only", "Zella Voice switches the receptionist to taking messages only", M, (d) => ({
     tone: "urgent", icon: "mail", label: "Message only", subject: "Your AI receptionist is taking messages only",
     preheader: "Every call is still answered. Bookings and outgoing texts are paused while we fix a problem.", headline: "Your AI receptionist is taking messages only", sub: `Since ${d.since}`,

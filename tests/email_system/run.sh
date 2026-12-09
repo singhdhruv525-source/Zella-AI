@@ -172,7 +172,6 @@ q "select public.zella_business_email('$BA', 'M27', 'cross:test', '{\"expiredOn\
 
 # ---- the waiting Must emails: their call point queues once, renders strictly; bad codes are refused
 declare -A WAIT=(
-  [M1]='{"amount":"$1,134.40","invoice":"ZV 1","readOnlyAt":"Jan 4, 2027","pauseAt":"Jan 5, 2027 at 6:00 AM, Chicago time"}'
   [M6]='{"cameIn":"Dec 6, 2026 at 2:14 AM, Chicago time","minutes":15}'
   [M8]='{"phone":"(555) 555 0199","moveAt":"Nov 12, 2026 at 3:02 PM, Chicago time","consentBy":"Alex Kim, owner","consentAt":"Nov 10, 2026 at 3:02 PM, Chicago time"}'
   [M9]='{"date":"Dec 9, 2026","numbers":4}' [M10]='{"fixBy":"Dec 16, 2026","carrierSaid":"The name does not match."}'
@@ -192,6 +191,22 @@ for c in "${!WAIT[@]}"; do
 done
 [ "$good" = "${#WAIT[@]}" ] && ok "the ${#WAIT[@]} waiting Must emails: their call point queues once per event and each renders strictly" || bad "waiting $good"
 [ "$(q "select public.zella_business_email('$BA', 'A1', 'x', '{}', null)" 2>&1 | grep -c BAD_INPUT)" = 1 ] && ok "the call point takes Must and usage codes only" || bad "call point codes"
+# M1 ("Account read only") was retired with the read only stage (D-112, #169 rebuild R10; CodeAnt P1 on #701): it has no
+# template, so the call point refuses it and queues nothing (an intent nobody could render)
+[ "$(q "select public.zella_business_email('$BA', 'M1', 'retired:1', '{}', public.zella_email_people('$BA', array['owner']))" 2>&1 | grep -c BAD_INPUT)" = 1 ] \
+  && [ -z "$(q "select 1 from public.billing_email_intents where dedupe_key = 'email:M1:retired:1'")" ] \
+  && ok "the retired M1 is refused BAD_INPUT and nothing is queued (D-112)" || bad "M1 queued"
+# Backend review on #701 (P3): the queue's own checks take M2 to M27 only, as the header says, so an M1 (or an M code with
+# no template) written straight to the table is refused too. Each insert is rolled back; the check that refused it is named
+ins() {   # "taken" only when the row was really inserted (its RETURNING row came back); a refusal by one of the two
+  # checks names that check; any other failure is printed as an error, never read as taken (review on #701)
+  local out; out=$("${P[@]}" -c "begin" -c "insert into public.billing_email_intents (business_id, code, dedupe_key, data) values ('$BA', '$1', '$2', '{}'::jsonb) returning 'inserted:' || code" -c "rollback" 2>&1)
+  if [[ "$out" =~ billing_email_intents_(code|dedupe_key)_check ]]; then echo "${BASH_REMATCH[1]}_check"
+  elif [ "$out" = "inserted:$1" ]; then echo taken
+  else echo "error:$(head -1 <<< "$out" | tr -s ' ' '_' | cut -c1-80)"; fi; }
+CKS="$(ins M1 email:M1:x:1) $(ins M2 email:M1:x:1) $(ins M0 email:M0:x:1) $(ins M28 email:M28:x:1) $(ins M99 email:M99:x:1) $(ins M2 email:M2:x:1) $(ins M10 email:M10:x:1) $(ins M27 email:M27:x:1) $(ins D1 email:D1:x:1) $(ins U4 email:U4:x:1)"
+[ "$CKS" = "code_check dedupe_key_check code_check code_check code_check taken taken taken taken taken" ] \
+  && ok "the queue's checks refuse M1 and any M code outside M2 to M27, in the code and in the key; M2, M10, M27, D1 and U4 are taken" || bad "queue checks: $CKS"
 [ "$(q "select public.zella_business_email('$BA', 'M6', 'nobody', '{}', '[]')" | grep -c .)" = 0 ] && [ -z "$(q "select 1 from public.billing_email_intents where dedupe_key = 'email:M6:nobody'")" ] \
   && ok "no one to write to: nothing is queued" || bad "empty people"
 

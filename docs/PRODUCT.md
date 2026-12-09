@@ -580,7 +580,7 @@ receptionist, Phone and integrations, People, Configuration) and **Money and sup
 missing something the business needs carries a short hint beside its name, only from what the page already loaded:
 "No owner", "Invitation failed" or "Invitation expired" on People, "No number" on Phone, "Not set up" or "Off" on AI
 receptionist. Billing's hint is the Billing tab's own standing from the same read (zella_admin_business_billing):
-"Payment failed", "Read only", "Paused" or "Suspended", and nothing when paid up or while that read loads (UX-1); the
+"Payment failed", "Paused" or "Suspended" (no read only stage, D-112), and nothing when paid up or while that read loads (UX-1); the
 old "No plan" guess is gone. The section starts with the journey bar. The next step card (the screen's one primary
 button) and the vital tiles show only on Overview; the other sections show the next step as one line unless they are
 where it is fixed. The header and tabs stay pinned while the page scrolls; past 48 px the header shrinks to one line and
@@ -606,8 +606,10 @@ them (wrapping across the groups), Home and End go to the ends, and Up and Down 
   the business has no current Stripe subscription. Payments, refunds and disputes stay on Plans & subscriptions.
   **The Billing tab redesign (mock-up MA5)** has its server reads built, not applied (`sql/zella_billing_tab_reads.sql`);
   the screen itself is not built yet. For billing admins with a two step sign in, the two owners (never
-  support or a business member) it will show: the standing (Paid up, Payment failed with days unpaid and when service
-  pauses, Read only once that stage is applied, Paused, Canceled or Suspended by Zella Voice with its reason and date;
+  support or a business member) it will show: the standing (Paid up, Payment failed with days unpaid and whether service is
+  stopped: "Calls and automations are stopped until it is paid" only while the failed payment stop is in force, else
+  "Service isn't stopped yet: the failed payment stop isn't switched on", never a future pause date (D-63, D-112,
+  #169 rebuild R10), Paused with the date it began, Canceled or Suspended by Zella Voice with its reason and date;
   an open dispute shows on its own, never as the standing), the amount owed, the plan with its discount and whether
   Stripe's price matches it, every line with its end date, the card as brand and last 4 only (never its expiry, NN-9),
   paid extras split into open and closed and paged, the payments with owed and in dispute totals and each invoice's

@@ -138,7 +138,6 @@ zella_email_emergency_ack
 zella_email_industry_updates
 zella_email_number_moves
 zella_business_number_moves
-zella_email_read_only
 zella_email_safety_lines
 zella_email_texting_registration
 zella_owner_dates

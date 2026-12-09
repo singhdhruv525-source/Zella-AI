@@ -311,12 +311,6 @@
   "text": "Zella Voice, Harbor Hair Studio\nExport\n\nYour export is ready\n\nThe export you asked for is ready to download. The link works for 7 days.\n\nDownload: https://app.example.com/app/settings/security/data\n\n____\nSent to Morgan Hale, the owner of Harbor Hair Studio.\nWhy you got this: You got this because this affects your calls or your account.\nChange who gets it: Service notices are always sent. To send a copy to someone else too, go to Settings > Notifications.\nQuestions? Reply to this email or write to support@example.com.\nZella Voice sends this email about the Zella Voice account of Harbor Hair Studio. Zella Voice LLC.",
   "html": "ae592b2e794b3786d10dc3f57828df151415afebff3fc98947df3db3b9396771"
  },
- "M1": {
-  "subject": "Your account is read only until $1,079.00 is paid",
-  "preheader": "Invoice ZV 2027 0003 for $1,079.00 is still unpaid. Your AI receptionist still answers every call.",
-  "text": "Zella Voice, Harbor Hair Studio\nRead only\n\nYour account is read only\nSince Jan 4, 2027\n\nInvoice ZV 2027 0003 for $1,079.00 is still unpaid. Your AI receptionist still answers every call.\n* Amount due: $1,079.00\n* Service pauses: Jan 5, 2027 at 6:00 AM, Chicago time\n\nWhat still works\n* Answering every call: As usual (Works)\n\nWhat's read only\n* Settings and changes: You can look, not change (Read only)\n\nPay now: https://app.example.com/pay\n\n____\nSent to Morgan Hale, the owner of Harbor Hair Studio.\nWhy you got this: You got this because you're on the billing list for this account.\nChange who gets it: Billing emails are always sent because money moved or will move. To change the billing email or add a copy, go to Settings > Billing.\nQuestions? Reply to this email or write to support@example.com.\nZella Voice sends this email about the Zella Voice account of Harbor Hair Studio. Zella Voice LLC.",
-  "html": "8dcade112b96d088496d7029d0aea202a5c7329843d856ebdf81897a39a99b9f"
- },
  "M2": {
   "subject": "Your AI receptionist is taking messages only",
   "preheader": "Every call is still answered. Bookings and outgoing texts are paused while we fix a problem.",
