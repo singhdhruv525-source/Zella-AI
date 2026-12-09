@@ -46,3 +46,12 @@ export function sectionStatus(w, key) {
   if (key === "phone") return w?.phone_connected ? { text: "Connected", tone: "success" } : { text: "Not connected", tone: "warning" };
   return null;
 }
+
+// The page rows that carry a status (the section's own status, on the page that is about it).
+const PAGE_STATUS = { "industry/profile": "industry", "receptionist/overview": "receptionist", "phone/numbers": "phone" };
+
+/** The status on a page's row in its section, or null. Returns { text, tone } as sectionStatus. */
+export function pageStatus(w, section, page) {
+  const key = PAGE_STATUS[`${section}/${page}`];
+  return key ? sectionStatus(w, key) : null;
+}

@@ -2,7 +2,7 @@
 // loads: the workspace (AI receptionist status, phone connected, industry) and zella_integration_summary.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { attentionRows, sectionStatus } from "../src/settings/settingsHealth.js";
+import { attentionRows, pageStatus, sectionStatus } from "../src/settings/settingsHealth.js";
 
 const healthy = { industry: "Dental clinic", receptionist: { status: "active" }, phone_connected: true };
 const item = (key, ok, detail, label = key) => ({ key, ok, detail, label });
@@ -57,4 +57,12 @@ test("section status only where the data exists", () => {
   assert.deepEqual(sectionStatus(healthy, "phone"), { text: "Connected", tone: "success" });
   assert.deepEqual(sectionStatus({ ...healthy, phone_connected: false }, "phone"), { text: "Not connected", tone: "warning" });
   for (const key of ["profile", "team", "billing", "security", "help", "me"]) assert.equal(sectionStatus(healthy, key), null, key);
+});
+
+test("a page row shows its status only where the CRM has it", () => {
+  assert.deepEqual(pageStatus(healthy, "receptionist", "overview"), { text: "Online", tone: "success" });
+  assert.deepEqual(pageStatus({ ...healthy, phone_connected: false }, "phone", "numbers"), { text: "Not connected", tone: "warning" });
+  assert.deepEqual(pageStatus(healthy, "industry", "profile"), { text: "Dental clinic", tone: "" });
+  assert.equal(pageStatus(healthy, "billing", "plan"), null);
+  assert.equal(pageStatus(healthy, "phone", "setup"), null);
 });

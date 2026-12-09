@@ -91,7 +91,27 @@ const RAW = [
   ] },
 ];
 
-export const SECTIONS = RAW.map((s) => ({ ...s, pages: s.pages.map((p) => ({ ...p, from: p.from.map((id) => id.replace(/^_\//, `${s.key}/`)) })) }));
+// Each page's icon on its row (Material Symbols, as the menu uses)
+const PAGE_ICONS = {
+  "profile/info": "storefront", "profile/address": "location_on", "profile/hours": "schedule", "profile/locale": "public", "profile/branding": "palette",
+  "industry/profile": "category", "industry/capabilities": "checklist", "industry/terminology": "translate", "industry/services": "sell",
+  "industry/tables": "table_restaurant", "industry/workflows": "account_tree",
+  "team/members": "group", "team/roles": "admin_panel_settings", "team/availability": "event_available", "team/assignment": "assignment_ind",
+  "receptionist/overview": "record_voice_over", "receptionist/voice": "graphic_eq", "receptionist/languages": "language", "receptionist/knowledge": "menu_book",
+  "receptionist/calls": "alt_route", "receptionist/booking": "event", "receptionist/testing": "fact_check", "receptionist/versions": "history",
+  "phone/numbers": "dialpad", "phone/setup": "phone_forwarded", "phone/routing": "call_split", "phone/recording": "mic", "phone/troubleshooting": "build",
+  "messages/config": "sms", "messages/business-email": "alternate_email", "messages/templates": "description", "messages/rules": "rule", "messages/history": "outbox",
+  "calendar/settings": "calendar_month", "calendar/rules": "event_busy", "calendar/notifications": "notifications_active",
+  "crm/fields": "view_list", "crm/leads": "filter_alt", "crm/pipeline": "view_kanban", "crm/forms": "web", "crm/communication": "mark_email_read", "crm/export": "import_export",
+  "notifications/team": "groups", "notifications/usage": "data_usage",
+  "billing/plan": "workspace_premium", "billing/usage": "data_usage", "billing/invoices": "receipt_long", "billing/balances": "account_balance_wallet",
+  "billing/auto-reload": "autorenew", "billing/offers": "redeem", "billing/payment-methods": "credit_card", "billing/changes": "swap_vert", "billing/cancellation": "cancel",
+  "security/account": "lock", "security/approvals": "verified_user", "security/audit": "history", "security/privacy": "privacy_tip", "security/data": "database",
+  "help/tickets": "support_agent", "help/status": "monitor_heart", "help/feedback": "feedback",
+  "me/profile": "person", "me/security": "password", "me/appearance": "contrast", "me/logout": "logout",
+};
+
+export const SECTIONS = RAW.map((s) => ({ ...s, pages: s.pages.map((p) => ({ ...p, icon: PAGE_ICONS[`${s.key}/${p.key}`], from: p.from.map((id) => id.replace(/^_\//, `${s.key}/`)) })) }));
 
 export const HOME_GROUPS = [
   { key: "business", label: "Your business", sections: ["profile", "industry", "team"] },

@@ -145,3 +145,7 @@ test("labels follow the writing guide: sentence case, no dashes, no ampersand", 
   const found = searchSettings("patients", sectionsFor(ALL), () => "", (k) => ({ customers: "Patients" }[k] ?? k));
   assert.ok(found.some((r) => r.path === "settings/crm/pipeline" && r.where === "Patients and records"));
 });
+
+test("every page has a Material Symbols icon for its row", () => {
+  for (const sec of SECTIONS) for (const p of sec.pages) assert.match(p.icon ?? "", /^[a-z_]+$/, `${sec.key}/${p.key}`);
+});
