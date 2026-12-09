@@ -83,3 +83,8 @@ html[data-zella-theme="glass"]:has(.ba-root) .zpay-card {
 .zpay-lead, .zpay-next, .zpay-note, .zpay-alert, .zpay .zob-muted { font-size: var(--zella-text-md); line-height: var(--zella-leading-loose); }
 .zpay .zob-hint { font-size: var(--zella-text-sm); line-height: var(--zella-leading); }
 .zpay-route-crumbs, .zpay-row-main strong { font-size: var(--zella-text-base); }
+/* Paused for an unpaid bill (main's ruling on #702): the same alert, danger tone, so status never rests on color alone */
+.zpay-alert.is-danger { border-color: var(--zella-danger-border); background: var(--zella-danger-bg); color: var(--zella-text); }
+.zpay-alert.is-danger .ba-icon { color: var(--zella-danger); }
+/* the first payment stop read still out: a neutral status line, no tone (reviewer P3 on #702) */
+.zpay-checking { margin: 0; padding: var(--zella-space-2) var(--zella-space-3); border: 1px solid var(--zella-border); border-radius: var(--zella-radius-md); background: var(--zella-subtle); color: var(--zella-text-secondary); font-size: var(--zella-text-md); line-height: var(--zella-leading-loose); }

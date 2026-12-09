@@ -1105,6 +1105,23 @@ turns the stop on.
    `zella_function_archive` itself is missing while this file's functions are installed.
    Verify: `select md5(pg_get_functiondef('public.zella_billing_maybe_reload(uuid,text)'::regprocedure));` gives one of
    the two results above.
+5c. The web build with the Auto pay off words (pull request #702, G-05; D-137, D-138, D-218; owner's wording, 8 Dec 2026):
+   **merge and deploy only with or after** step 5a (G-01, pull request #691) and the D-218 early checkout (the "Pay for next month" button on the Billing page, the same prepaid checkout as Pay to resume, D-217), offered from 7 days before
+   renewal with its emailed link (owner, 8 Dec 2026; not #703's separate invoice, which is being rebuilt). No switch
+   or check in the web build gates the line, so this order is the gate: the Payments panel's Turn Auto pay off
+   dialog says "You can pay for your next month from 7 days before your renewal date." ("your next year" on a yearly plan), and that the AI receptionist and automations pause on the
+   renewal date while it is unpaid; neither is true before them (`NN-11`).
+   The panel says "paused" only from `zella_payment_stop_state`, for every reason it gives (`renewal_unpaid`, `past_due`,
+   `paused_nonpayment`), and "past due" only from the subscription's status, never from the date; while paused it says
+   calls go to the business's own phone (D-76). Verify:
+   with Auto pay off, the Billing page offers "Pay for next month" (the prepaid checkout) in the 7 days before a
+   renewal.
+   **Go live blocker (G-27):** every other screen that says service is stopped reads the server's stop state, not the
+   renewal date in the browser; that pull request follows #702 and ships before step 6.
+   **Calls while paused (G-37, D-131):** the paused alert says "Calls go to your own phone.", true only when the
+   business has a fallback number. Don't deploy #702 and don't turn `payment_stop_live` on (step 6) until D-131
+   (`sql/zella_fallback_number_required.sql`, pull request #681) is applied, or G-37 (`has_fallback_number` from
+   `zella_payment_stop_state`) ships with the "Calls aren't being answered" words for a business without one (`NN-11`).
 6. Turning `payment_stop_live` on is a separate approval by both owners (one asks, the other approves), only after every
    part is applied and its dry run records have been checked.
    **Blockers before step 6 (D-153):**
@@ -1116,6 +1133,9 @@ turns the stop on.
      (tested in `tests/payment_stop_renewal/run.sh`). Check that this version is the one applied:
      `select md5(pg_get_functiondef('public.zella_payment_stop(uuid)'::regprocedure));` gives `699b943a…` (or the
      version of a later file that extends it, such as #703's).
+   - Turn on `payment_stop_live` only while `payments_live` is on. A stop without live payments leaves the owner no way
+     to pay: the bill is listed without Pay now, so the paused alert has no next step (#702). G-41 makes the live switch
+     function refuse that pairing; until it lands, this order is the guard.
 
 Rollback, newest part first (`sql/rollback/zella_payment_stop_packs_rollback.sql`, then `sql/rollback/zella_payment_stop_renewal_rollback.sql`: the R12a, R12d and R12e
 rollbacks refuse while it is applied); `sql/rollback/zella_payment_stop_rollback.sql` last (it refuses with `ROLLBACK_IN_USE` while a

@@ -3,7 +3,7 @@ import { useCardUpdate } from "./useCardUpdate";
 import { Icon, Modal } from "../BusinessUI";
 import GlassCheckout from "./GlassCheckout";
 import { cardWords, formatMoney, keyIsSpent } from "./checkoutMachine";
-import { autopayWords, invoiceAsPayment, nextPaymentLine, packAnswer } from "./payState.js";
+import { autopayOffRule, autopayOffView, autopayWords, hasRenewalDate, invoiceAsPayment, nextPaymentLine, openBillState, packAnswer, pastDueLead, refreshedStop, stopAlert, stopReader } from "./payState.js";
 import { mountCardFields } from "./stripeEmbedded";
 import { addonKeys, addonRows, addonStep, addonsTotal, consentHash, invoiceConsent, offerFrom, packConsent, toggle } from "./addons.js";
 import { AddonProgress } from "./ReceiptExtras";
@@ -23,10 +23,11 @@ const day = (iso) => (iso ? new Date(iso).toLocaleDateString("en-US", { timeZone
 const RES = { minutes: "AI minutes", texts: "texts", emails: "emails" };
 const STATUS = { paid: ["good", "Paid"], open: ["heads", "Open"], payment_failed: ["urgent", "Payment failed"], void: ["info", "Cancelled"], uncollectible: ["urgent", "Unpaid"] };
 const cardLine = (c) => { const w = cardWords(c); return w ? `${w.brand} •••• ${w.last4}` : null; };
-const plusDays = (iso, n) => (iso ? new Date(new Date(iso).getTime() + n * 86400000).toISOString() : null);
 const words = (err) => err?.words ?? err?.message ?? "Something went wrong. Please try again.";
 
-export default function PaymentsPanel({ api, businessId, cardReturned = false, onOpenInvoice, onOpenPack }) {
+const STOP_REFRESH_MS = 60_000;
+
+export default function PaymentsPanel({ api, businessId, cardReturned = false, loadStop, onOpenInvoice, onOpenPack }) {
   const [view, setView] = useState({ kind: "list" });
   const [data, setData] = useState({ status: "loading" });
   const update = useCardUpdate(api, businessId);
@@ -37,7 +38,9 @@ export default function PaymentsPanel({ api, businessId, cardReturned = false, o
   }, [cardReturned]);
   const fetchAll = () => Promise.all([api.overview(businessId), api.invoices(businessId), api.cardSummary(businessId).catch(() => null),
     api.autopayStatus ? api.autopayStatus(businessId).catch(() => null) : null])
-    .then(([overview, invoices, card, autopay]) => ({ status: "ok", overview, invoices: Array.isArray(invoices) ? invoices : [], card, autopay }), (error) => ({ status: "error", error }));
+    // the stop is optional status: never awaited here, so a slow read can't hold the panel on Loading; it is read once
+    // the payments show (refreshStop), through the queued reader (CodeAnt on #702)
+    .then(([overview, invoices, card, autopay]) => ({ status: "ok", overview, invoices: Array.isArray(invoices) ? invoices : [], card, autopay, stop: null }), (error) => ({ status: "error", error }));
   // Auto pay (owner, 27 Nov 2026): a switch, confirmed in a short dialog both ways; Stripe's event changes it, so the
   // page looks again until the change is through
   const [ask, setAsk] = useState(null);   // { on } while the dialog is open
@@ -66,16 +69,43 @@ export default function PaymentsPanel({ api, businessId, cardReturned = false, o
         const now = await api.autopayStatus(businessId).catch(() => null);
         if (now) { last = now; setData((d) => (d.status === "ok" ? { ...d, autopay: now } : d)); }
       }
-      setApStale(Boolean(last?.pending));   // the quick checks ran out: offer Check again (review)
+      setApStale(Boolean(last?.pending));   // the quick checks ran out: offer Try again (review)
     } catch (err) {
       apKey.current = null;
       setApError(words(err));
-    } finally { setApBusy(false); }
+    } finally { setApBusy(false); refreshStop(); }
   }
-  function load() { setData({ status: "loading" }); fetchAll().then(setData); }
+  // the server's payment stop, read again while the panel is open (CodeAnt round 5 on #702): on focus, every minute
+  // while the tab is visible, and after an Auto pay change. A failed read keeps the last answer, marked stale (UX-1).
+  const [stopStale, setStopStale] = useState(false);
+  const [stopBusy, setStopBusy] = useState(false);
+  const lastStop = useRef(data);
+  lastStop.current = data;
+  // one read at a time; one asked for during another (an Auto pay change while the timer's read is out) is queued, and
+  // the overtaken read's answer is never shown (CodeAnt on #702, 6 Dec). Made once; each read uses the latest loadStop
+  const [readStop] = useState(() => stopReader(null, { onBusy: setStopBusy }));
+  function showStop(next) {
+    if (lastStop.current.status !== "ok") return;
+    const r = refreshedStop(lastStop.current.stop, next);
+    setData((d) => (d.status === "ok" ? { ...d, stop: r.stop } : d));
+    setStopStale(r.stale);
+  }
+  function refreshStop() {
+    if (!loadStop) return;
+    readStop(loadStop, showStop);
+  }
+  useEffect(() => {
+    if (!loadStop) return undefined;
+    const onVisible = () => { if (document.visibilityState === "visible") refreshStop(); };
+    window.addEventListener("focus", onVisible);
+    document.addEventListener("visibilitychange", onVisible);
+    const timer = setInterval(() => { if (document.visibilityState === "visible") refreshStop(); }, STOP_REFRESH_MS);
+    return () => { window.removeEventListener("focus", onVisible); document.removeEventListener("visibilitychange", onVisible); clearInterval(timer); };
+  }, [businessId, Boolean(loadStop)]); // eslint-disable-line react-hooks/exhaustive-deps
+  function load() { setStopStale(false); setData({ status: "loading" }); fetchAll().then((d) => { setData(d); refreshStop(); }); }
   useEffect(() => {
     let alive = true;
-    fetchAll().then((d) => { if (alive) setData(d); });
+    fetchAll().then((d) => { if (alive) { setData(d); refreshStop(); } });
     return () => { alive = false; };
   }, [businessId]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -89,16 +119,15 @@ export default function PaymentsPanel({ api, businessId, cardReturned = false, o
       <p>{notOwner ? "Only the owner can see and pay invoices. Ask them, or contact Zella Voice support." : words(data.error)}</p>
       {!notOwner && <button type="button" className="ba-btn sm" onClick={() => load()}>Try again</button>}</div></div>;
   }
-  const { overview, invoices, card, autopay } = data;
+  const { overview, invoices, card, autopay, stop } = data;
   const sub = overview?.subscription;
-  const active = sub?.current_period_end && ["active", "past_due"].includes(sub.status);
+  const active = hasRenewalDate(sub);
   const renews = active ? day(sub.current_period_end) : null;
   const which = cardLine(card);
   // Auto pay as the server says it (review): a lookup that failed or hasn't answered is "not known", never "on"; no
   // promise of an automatic charge is shown until it has loaded
   const apKnown = typeof autopay?.on === "boolean";
   const apOn = apKnown && autopay.on;
-  const due = active ? day(plusDays(sub.current_period_end, Number(autopay?.days_until_due ?? 3))) : null;
   const canSwitch = Boolean(apKnown && autopay.subscribed !== false && autopay.payments_live !== false && api.autopaySet);
   const needCard = ask?.on && (autopay?.has_card === false || !card);
   // a payment opens its own CRM page when the CRM gives the way (owner, 27 Nov 2026); else it opens here
@@ -107,19 +136,39 @@ export default function PaymentsPanel({ api, businessId, cardReturned = false, o
   // what's next when nothing is open: information only. Paying before Stripe makes the renewal invoice isn't offered
   // (owner decision, 27 Nov 2026)
   const openInvoices = invoices.filter((i) => i.payable);
+  // paused: one alert for every reason the server's stop gives, whatever Auto pay shows (lead's review of #702, NN-6)
+  // a bill listed but not payable here (payments not live) is neither "will appear" nor "pay" (CodeAnt review chat on #702)
+  const bill = openBillState(invoices);
+  const paused = stopAlert(stop, { hasOpenBill: openInvoices.length > 0, billListed: bill === "listed" || bill === "uncollectible", billUncollectible: bill === "uncollectible" });
+  // Auto pay off (main's ruling on #702): paused only from the server's stop; "pay" only with a listed bill
+  const offView = apKnown && !apOn ? autopayOffView({ stop, status: sub?.status, periodEnd: sub?.current_period_end, now: Date.now(), hasOpenBill: openInvoices.length > 0, billListed: bill === "listed" || bill === "uncollectible", interval: overview?.plan?.billing_interval })
+    : { kind: "none", alert: null, text: null };
   const nextAmount = overview?.plan?.price_cents;
-  const nextLine = active && !openInvoices.length && Number.isFinite(Number(nextAmount))
+  const nextLine = active && bill === "none" && Number.isFinite(Number(nextAmount)) && !paused && offView.kind !== "pastdue" && offView.kind !== "passed"
     // Auto pay not known (the lookup failed): the amount and date only, never "off" or a deadline (review round 3)
-    ? nextPaymentLine({ amount: formatMoney(nextAmount, overview?.plan?.currency ?? "usd"), date: day(sub.current_period_end), apKnown, apOn, due })
+    ? nextPaymentLine({ amount: formatMoney(nextAmount, overview?.plan?.currency ?? "usd"), date: day(sub.current_period_end), apKnown, apOn, pastDue: sub?.status === "past_due" })
     : null;
+  // the stop may be out of date: right under the paused alert it qualifies, else under the lead (designer's recheck)
+  // the first stop read still out (payments shown, no answer yet): a neutral line, never silence (reviewer P3 on #702)
+  const checkingLine = loadStop && stop === null && !stopStale ? <p className="zpay-checking" role="status">Checking whether your AI receptionist and automations are paused…</p> : null;
+  const staleLine = stopStale ? <p className="zpay-alert zpay-stale" role="status"><Icon name="history" size="sm" /> We couldn't check just now whether your AI receptionist and automations are paused{stop ? ", so this may be out of date." : "."}
+    {" "}<button type="button" className="ba-link" disabled={stopBusy} onClick={refreshStop}>{stopBusy ? "Trying again…" : "Try again"}</button></p> : null;
   return (
     <div className="zpay">
       <section className="zpay-card" aria-labelledby="zpay-how">
         <h3 id="zpay-how">How you pay</h3>
         <p className="zpay-lead">{!renews ? "Your plan's renewal date appears here once your first payment is confirmed."
+          // paused (any server reason): the renewal date that went unpaid; only a paid plan bill moves it (NN-11)
+          : paused ? <>Your renewal date was <strong>{renews}</strong>.</>
+          // past due, not paused, Auto pay on or not known: never "renews on" a passed date or "We'll charge" the card that
+          // failed; the alert below says what to do (CodeAnt review chat on #702, NN-11)
+          : sub?.status === "past_due" && !(apKnown && !apOn) ? (pastDueLead({ periodEnd: sub.current_period_end, now: Date.now() }) === "was"
+            ? <>Your renewal date was <strong>{renews}</strong>.</> : <>Your plan renews on <strong>{renews}</strong>.</>)
           : !apKnown ? <>Your plan renews on <strong>{renews}</strong>.</>
           : apOn ? <>Your plan renews on <strong>{renews}</strong>. We'll charge {which ? <>your <strong>{which}</strong></> : "the card you saved with Stripe"}.</>
-          : <>Your next invoice is due <strong>{due}</strong>. Pay it with <strong>Pay now</strong> below.</>}</p>
+          : offView.kind === "passed" || offView.kind === "pastdue" ? offView.text
+          : <>Your plan renews on <strong>{renews}</strong>.{offView.text && <> {offView.text}</>}</>}</p>
+        {!paused && (staleLine ?? checkingLine)}
         <div className="zpay-autopay">
           <div className="zpay-autopay-text">
             <strong id="zpay-autopay-label">Auto pay</strong>
@@ -127,17 +176,23 @@ export default function PaymentsPanel({ api, businessId, cardReturned = false, o
               : apOn ? "On. We'll charge your saved card on each renewal date."
               : `Off. ${autopayWords(autopay?.email_live === true).offText}`}</span>
           </div>
-          {!apKnown && <button type="button" className="ba-btn sm" disabled={apBusy} onClick={refreshAutopay}>Check again</button>}
+          {!apKnown && <button type="button" className="ba-btn sm" disabled={apBusy} onClick={refreshAutopay}>Try again</button>}
           {canSwitch && (
             <button type="button" role="switch" aria-checked={autopay?.desired ?? apOn} aria-labelledby="zpay-autopay-label" className={`ba-switch${(autopay?.desired ?? apOn) ? " on" : ""}`}
               disabled={apBusy || autopay?.pending} onClick={() => { setApError(""); setAsk({ on: !(autopay?.desired ?? apOn) }); }}><span /></button>
           )}
         </div>
         {autopay?.pending && <p className="zpay-note" role="status"><Icon name="hourglass_top" size="sm" /> {autopay.desired ? "Turning Auto pay on…" : "Turning Auto pay off…"}
-          {apStale && <> <button type="button" className="ba-link" disabled={apBusy} onClick={refreshAutopay}>Check again</button></>}</p>}
+          {apStale && <> <button type="button" className="ba-link" disabled={apBusy} onClick={refreshAutopay}>Try again</button></>}</p>}
         {apError && !ask && <p className="ba-error" role="alert">{apError}</p>}
         {nextLine && <p className="zpay-next" role="note"><Icon name="event" size="sm" /> {nextLine}</p>}
-        {sub?.status === "past_due" && <p className="zpay-alert" role="status"><Icon name="warning" size="sm" /> A payment didn't go through. Pay it below, or update your card.</p>}
+        {paused && <p className="zpay-alert is-danger" role="status"><Icon name="warning" size="sm" /> {paused}</p>}
+        {paused && staleLine}
+        {/* one alert only; with Auto pay off nothing was charged, so no "payment didn't go through" (owner MUST 3, NN-11) */}
+        {sub?.status === "past_due" && !paused && !(apKnown && !apOn) && <p className="zpay-alert" role="status"><Icon name="warning" size="sm" /> {bill === "payable" ? (apOn
+          ? "Your card payment didn't go through. Pay the bill below, or update your card." : "A payment didn't go through. Pay it below, or update your card.")
+          // no Pay now below (not listed yet, or not payable here): never "Pay ... below" (CodeAnt review chat on #702, UX-1)
+          : apOn ? "Your card payment didn't go through." : "A payment didn't go through."}</p>}
         {cardReturned && <p className="zpay-note" role="status"><Icon name="task_alt" size="sm" /> Your card is updated.</p>}
         <div className="zpay-actions">
           <button type="button" className="ba-btn" disabled={update.busy} onClick={update.run}><Icon name="credit_card" size="sm" /> {update.busy ? "Opening Stripe…" : "Update card"}</button>
@@ -149,15 +204,15 @@ export default function PaymentsPanel({ api, businessId, cardReturned = false, o
       {ask && (
         <Modal title={ask.on ? "Turn Auto pay on?" : "Turn Auto pay off?"} busy={apBusy} onClose={() => setAsk(null)}
           footer={<>
-            <button type="button" className="ba-btn" disabled={apBusy} onClick={() => setAsk(null)}>Cancel</button>
+            <button type="button" className="ba-btn" disabled={apBusy} onClick={() => setAsk(null)}>{ask.on ? "Keep Auto pay off" : "Keep Auto pay on"}</button>
             {needCard
               ? <button type="button" className="ba-btn primary" disabled={update.busy} onClick={() => { setAsk(null); update.run(); }}><Icon name="credit_card" size="sm" /> Update card</button>
-              : <button type="button" className="ba-btn primary" disabled={apBusy} onClick={() => setAutopay(ask.on)}>{apBusy ? "Saving…" : ask.on ? "Turn on" : "Turn off"}</button>}
+              : <button type="button" className="ba-btn primary" disabled={apBusy} onClick={() => setAutopay(ask.on)}>{apBusy ? (ask.on ? "Turning on…" : "Turning off…") : ask.on ? "Turn Auto pay on" : "Turn Auto pay off"}</button>}
           </>}>
           <div className="zpay-dialog">
             {ask.on
               ? <p>{needCard ? "Auto pay needs a saved card that works. Update your card first." : `We'll charge ${which ? `your ${which}` : "your saved card"} on each renewal date.`}</p>
-              : <><p>{autopayWords(autopay?.email_live === true).offText}</p><p>An unpaid bill pauses your AI receptionist 5 days after it's due.</p></>}
+              : <><p>{autopayWords(autopay?.email_live === true).offText}</p><p>{autopayOffRule(overview?.plan?.billing_interval)}</p></>}
             {apError && <p className="ba-error" role="alert">{apError}</p>}
           </div>
         </Modal>

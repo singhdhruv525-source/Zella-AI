@@ -350,10 +350,11 @@ test("review round 3: the server's granted wins over a local failure; Auto pay u
   assert.deepEqual([waiting.step, waiting.words], ["failed", local.minutes_100.words], "unresolved: the uncertainty stays");
   assert.equal(addonRows([{ code: "texts_500" }], local)[0].step, "todo");
   const { nextPaymentLine } = await import("../src/billing/payState.js");
+  // D-137 (owner, 5 Dec 2026): with Auto pay off the deadline is the renewal date itself; a "due" passed in is ignored
   const f = { amount: "$249", date: "Dec 20", due: "Dec 23" };
   assert.equal(nextPaymentLine({ ...f, apKnown: false, apOn: false }), "Next payment: $249 on Dec 20.");
   assert.equal(nextPaymentLine({ ...f, apKnown: true, apOn: true }), "Next payment: $249 on Dec 20. Auto pay is on.");
-  assert.equal(nextPaymentLine({ ...f, apKnown: true, apOn: false }), "Next payment: $249 on Dec 20. Auto pay is off, so you'll pay it here by Dec 23.");
+  assert.equal(nextPaymentLine({ ...f, apKnown: true, apOn: false }), "Next payment: $249. Auto pay is off, so pay it by your renewal date.");
 });
 
 test("review round 3: the stand in's bank preview keeps focus inside, gives it back on close, and closes when the form is taken down", async () => {

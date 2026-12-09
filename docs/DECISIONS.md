@@ -232,7 +232,7 @@ Not found (no record anywhere).
 | [D-211](#d-211) | 5 Dec 2026 | Decided | An invitation sent before the pause can still be accepted | not built yet |
 | [D-212](#d-212) | 5 Dec 2026 | Decided | Cancelling invitations and disconnecting integrations while paused | not built yet |
 | [D-213](#d-213) | 5 Dec 2026 | Decided | The owner can change the fallback number while paused | not built yet |
-| [D-214](#d-214) | 5 Dec 2026 | Decided (changed by D-218) | No early-bill promise in the Auto pay off dialog yet | [#702](https://github.com/singhdhruv525-source/Zella-AI/pull/702) (open) |
+| [D-214](#d-214) | 5 Dec 2026 | Decided (changed by D-218) | No early-bill promise in the Auto pay off dialog yet (replaced 8 Dec: keep a pay-early line, ship with the D-218 early checkout) | [#702](https://github.com/singhdhruv525-source/Zella-AI/pull/702) (open) |
 | [D-215](#d-215) | 5 Dec 2026 | Decided | Social and review replies count as customer messages while paused | not built yet |
 | [D-216](#d-216) | 5 Dec 2026 | Decided (updated by D-217) | Choosing a plan to resume while paused | not built yet |
 | [D-217](#d-217) | 5 Dec 2026 | Decided | A paused business resumes through a prepaid checkout | its own PR after the payment-stop series; not built yet |
@@ -1133,7 +1133,7 @@ This number was never given to a decision. _(Not used; none)_
 
 ### D-214
 
-**No early-bill promise in the Auto pay off dialog yet.** The Auto pay off dialog drops "Your bill is ready to pay 7 days before your renewal date" until the early bill (D-138) is built. Changed by D-218: what waits to be built is the early prepaid checkout, so the dialog names no early bill until that checkout exists. _(5 Dec 2026; Decided (changed by D-218); rules: NN-11, BIZ-5, UX-2; [#702](https://github.com/singhdhruv525-source/Zella-AI/pull/702) (open))_
+**No early-bill promise in the Auto pay off dialog yet.** The Auto pay off dialog drops "Your bill is ready to pay 7 days before your renewal date" until the early bill (D-138) is built. Changed by D-218: what waits to be built is the early prepaid checkout, so the dialog names no early bill until that checkout exists. Replaced by the owner's final wording (8 Dec 2026, "but people can pay early as well"): the dialog keeps "You can pay for your next month from 7 days before your renewal date." ("your next year" on a yearly plan), and #702 merges and deploys only with or after the D-218 early checkout ("Pay for next month", the same prepaid checkout as D-217; owner, 8 Dec 2026), so the line never shows before paying early works. _(5 Dec 2026; Decided (changed by D-218; wording replaced 8 Dec 2026); rules: NN-11, BIZ-5, UX-2; [#702](https://github.com/singhdhruv525-source/Zella-AI/pull/702) (open))_
 
 ### D-215
 

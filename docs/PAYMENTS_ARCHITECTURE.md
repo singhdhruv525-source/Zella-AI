@@ -1109,7 +1109,8 @@ same glass checkout (`GlassCheckout.jsx`) and its motion; "paid" shows only when
   made the period's invoice: with Auto pay off, at the renewal date, due within 3 days; with Auto pay on, Stripe
   charges it, so Pay now appears only if that charge fails. **Paying before the renewal invoice exists is not allowed**
   and no screen offers it. When nothing is open the overview shows, as information only, "Next payment: $249 on
-  <date>" with the Auto pay status.
+  <date>" with the Auto pay status; never while the subscription is past due or the payment stop has paused service
+  (no deadline or date that has gone by, #702).
 - **Stripe's hosted invoice page is an error fallback only (owner decision, 27 Nov 2026).** The CRM shows no "On
   Stripe" link on the invoice rows and no "Pay on Stripe's invoice page" line under the checkout. Only when Stripe.js
   fails to load or our checkout can't be shown does the error state offer "Pay on Stripe's secure page", using the

@@ -95,6 +95,10 @@ async function axeCard(page, source) {
   await page.evaluate(source).catch(() => {});   // not a script element: the payment pages' enforcing CSP blocks inline scripts
   return page.evaluate(async () => {
     if (!window.axe) return ["axe did not load"];
+    // CSS transitions and finite animations end first (a button fading to its hover or focus color is never measured
+    // halfway, reviewer on #702); an endless one (a spinner) is not waited for, and the wait is capped at 5 seconds
+    const finite = () => document.getAnimations().filter((a) => a.playState === "running" && a.effect?.getComputedTiming().endTime !== Infinity);
+    await Promise.race([Promise.all(finite().map((a) => a.finished.catch(() => {}))), new Promise((r) => setTimeout(r, 5000))]);
     const where = document.querySelector(".zob-page") ? ".zob-page" : document.querySelector(".ba-content") ? ".ba-content" : "body";
     const r = await window.axe.run({ include: [where] }, { runOnly: { type: "tag", values: ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"] }, resultTypes: ["violations"] });
     return r.violations.filter((v) => v.impact === "serious" || v.impact === "critical").map((v) => `${v.id} (${v.nodes.length}): ${v.nodes[0]?.target.join(" ")}`);

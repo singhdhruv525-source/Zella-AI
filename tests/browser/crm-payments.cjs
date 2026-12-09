@@ -64,7 +64,7 @@ async function seedDone(scenario) {
   return seeds.get(scenario);
 }
 
-async function open(browser, look, viewport, url, { video = null, role = "owner" } = {}) {
+async function open(browser, look, viewport, url, { video = null, role = "owner", stop = null } = {}) {
   const seeded = await seedDone(new URL(url, "http://x").searchParams.get("scenario") ?? "");
   const ctx = await browser.newContext({ viewport, deviceScaleFactor: 1, ...(video ? { recordVideo: { dir: video, size: viewport } } : {}) });
   const hits = [];
@@ -78,6 +78,10 @@ async function open(browser, look, viewport, url, { video = null, role = "owner"
       const fn = u.pathname.includes("/rpc/") ? u.pathname.split("/rpc/")[1] : null;
       if (fn === "zella_my_workspaces") return route.fulfill({ json: [workspace(role)] });
       if (fn === "zella_workspace_navigation") return route.fulfill({ json: NAV(role) });
+      // the server's payment stop (#683); a function answers each read afresh ("error" fails it), so a test can change it
+      const st = typeof stop === "function" ? stop() : stop;
+      if (fn === "zella_payment_stop_state" && st === "error") return route.fulfill({ status: 500, json: { code: "XX000", message: "stand in failure" } });
+      if (fn === "zella_payment_stop_state" && st) return route.fulfill({ json: st });
       return route.fulfill({ json: fn ? null : [], headers: { "content-range": "*/0" } });
     }
     hits.push(`${req.method()} ${u.hostname}${u.pathname}`);
@@ -124,7 +128,10 @@ async function shot(page, look, width, state, axeSource) {
       // ---- the list, then Pay now on the open invoice ----
       const a = await open(browser, look, width.viewport, `/app/settings/billing/invoices?scenario=`);
       await a.page.waitForSelector(".zpay-row", { timeout: 10000 }).catch(() => {});
-      check(`${tag}: auto charge: the renewal date and the saved card from Stripe`, (await a.page.locator(".zpay-lead").innerText()).includes("We'll charge your Visa •••• 4242"));
+      // CodeAnt review chat on #702: the stand in is past due (the charge failed) with Auto pay on; the lead never says
+      // "renews on" the date that went by or "We'll charge" the card that failed (NN-11). The saved card line is checked
+      // on the paid (active) stand in below.
+      check(`${tag}: past due, Auto pay on: "Your renewal date was Nov 30, 2026.", no "We'll charge"`, (await a.page.locator(".zpay-lead").innerText()) === "Your renewal date was Nov 30, 2026.");
       check(`${tag}: Auto pay: a switch, on, for the owner`, (await a.page.getAttribute(".zpay-autopay [role=switch]", "aria-checked")) === "true");
       check(`${tag}: the open invoice offers Pay now, the paid one doesn't`, (await a.page.locator(".zpay-row[data-invoice='ZV-0042'] button:has-text('Pay now')").count()) === 1
         && (await a.page.locator(".zpay-row[data-invoice='ZV-0031'] button:has-text('Pay now')").count()) === 0);
@@ -284,38 +291,125 @@ async function shot(page, look, width, state, axeSource) {
       await t.page.click(".zpay-autopay [role=switch]");
       await t.page.waitForSelector("[role=dialog]:has-text('Auto pay')", { timeout: 5000 }).catch(() => {}); await t.page.waitForTimeout(500);   // the dialog's opening motion
       check(`${tag}: turning it off asks first, saying what changes`, (await t.page.locator("[role=dialog]:has-text('Auto pay')").innerText()).includes("Turn Auto pay off?")
-        && (await t.page.locator("[role=dialog]:has-text('Auto pay')").innerText()).includes("You'll pay each bill yourself."));
+        && (await t.page.locator("[role=dialog]:has-text('Auto pay')").innerText()).includes("You'll pay each bill yourself.")
+        // D-137 and D-218 (owner, 5 Dec 2026; wording 8 Dec 2026): the next month can be paid from 7 days before the
+        // renewal date; unpaid on the renewal date, the receptionist and automations pause ("pause" everywhere, main,
+        // 5 Dec 2026), and calls go to the business's own phone (D-76). The stand in's plan is monthly
+        // (fakeBillingApi.js), so the words are payState.js's autopayOffRule("monthly")
+        && (await t.page.locator("[role=dialog]:has-text('Auto pay')").innerText()).includes("You can pay for your next month from 7 days before your renewal date. If it isn't paid by your renewal date, your AI receptionist and automations pause until it is. While they're paused, calls go to your own phone.")
+        && (await t.page.locator("[role=dialog]:has-text('Auto pay') button:has-text('Keep Auto pay on')").count()) === 1
+        && !(await t.page.locator("[role=dialog]:has-text('Auto pay')").innerText()).includes("5 days"));
       await shot(t.page, look, width, "autopay-confirm-off", axeSource);
-      await t.page.click("[role=dialog]:has-text('Auto pay') button:has-text('Turn off')");
+      await t.page.click("[role=dialog]:has-text('Auto pay') button:has-text('Turn Auto pay off')");
       await t.page.waitForSelector(".zpay-note:has-text('Turning Auto pay off')", { timeout: 5000 }).catch(() => {});
       const pending = await t.page.locator(".zpay-note:has-text('Turning Auto pay off')").count();
       await t.page.waitForFunction(() => document.querySelector(".zpay-autopay [role=switch]")?.getAttribute("aria-checked") === "false"
         && !document.querySelector(".zpay-note"), null, { timeout: 15000 }).catch(() => {});
-      check(`${tag}: off only after Stripe's change came back (pending first)`, pending === 1 && (await t.page.locator(".zpay-lead").innerText()).includes("Your next invoice is due")
-        && (await t.page.locator(".zpay-lead").innerText()).includes("Pay now"));
+      // Main's ruling on #702: the stand in's subscription is past due with its bill open, and the server's stop isn't
+      // known here (no answer): "past due" from the server's status, never "paused" (NN-6, UX-1); no "payment didn't go
+      // through" with Auto pay off (nothing was charged, owner MUST 3)
+      const lead = await t.page.locator(".zpay-lead").innerText();
+      check(`${tag}: off only after Stripe's change came back (pending first); no pause claimed without the server`, pending === 1 && (await t.page.locator(".zpay-alert").count()) === 0
+        && lead === "Your bill is past due. Pay it under Invoices to keep your AI receptionist and automations on." && !/paused|stopped/.test(lead), lead);
       await shot(t.page, look, width, "autopay-off", axeSource);
       await t.page.click(".zpay-autopay [role=switch]");
       await t.page.waitForSelector("[role=dialog]:has-text('Auto pay')", { timeout: 5000 }).catch(() => {}); await t.page.waitForTimeout(500);   // the dialog's opening motion
       check(`${tag}: turning it on asks first too`, (await t.page.locator("[role=dialog]:has-text('Auto pay')").innerText()).includes("Turn Auto pay on?"));
       await shot(t.page, look, width, "autopay-confirm-on", axeSource);
-      await t.page.click("[role=dialog]:has-text('Auto pay') button:has-text('Turn on')");
+      await t.page.click("[role=dialog]:has-text('Auto pay') button:has-text('Turn Auto pay on')");
       await t.page.waitForFunction(() => document.querySelector(".zpay-autopay [role=switch]")?.getAttribute("aria-checked") === "true" && !document.querySelector(".zpay-note"), null, { timeout: 15000 }).catch(() => {});
-      check(`${tag}: back on: renews on the date, the saved card`, (await t.page.locator(".zpay-lead").innerText()).includes("We'll charge your Visa •••• 4242"));
+      check(`${tag}: back on, still past due: the renewal date that went by, no "We'll charge"`, (await t.page.locator(".zpay-lead").innerText()) === "Your renewal date was Nov 30, 2026.");
       check(`${tag}: no page errors, nothing left this machine`, t.errors.length === 0 && t.hits.length === 0, [...t.errors, ...t.hits].join("; "));
       await t.ctx.close();
+      // the server says the stop is in force (zella_payment_stop_state, #691), for every reason (lead's review of #702): one
+      // alert, danger tone, with a word and an icon (UX-14), saying where calls go (D-76); Pay now stays on the listed bill
+      const CALLS = "Calls go to your own phone.";
+      // Auto pay off, renewal date passed unpaid: the open bill is the NEW period's (the stand in's renewalunpaid)
+      const z = await open(browser, look, width.viewport, `/app/settings/billing/invoices?scenario=renewalunpaid`, { stop: { paused: true, since: "2026-11-30T00:00:00Z", reason: "renewal_unpaid" } });
+      await z.page.waitForSelector(".zpay-alert", { timeout: 10000 }).catch(() => {});
+      const alerts = await z.page.locator(".zpay-alert").allInnerTexts();
+      check(`${tag}: paused (renewal_unpaid): one danger alert with the words, the lead keeps the date, the bill is the new period's`, alerts.length === 1 && (await z.page.locator(".zpay-alert.is-danger .ba-icon").count()) === 1
+        && alerts[0].includes(`Your bill wasn't paid by your renewal date, so your AI receptionist and automations are paused. ${CALLS} Pay the bill under Invoices to turn them back on.`)
+        && (await z.page.locator(".zpay-lead").innerText()) === "Your renewal date was Nov 30, 2026."
+        && (await z.page.locator(".zpay-row[data-invoice='ZV-0042'] strong").innerText()) === "Nov 30, 2026 to Dec 30, 2026"
+        && (await z.page.locator(".zpay-row[data-invoice='ZV-0042'] button:has-text('Pay now')").count()) === 1, alerts.join(" | "));
+      await shot(z.page, look, width, "autopay-off-paused", axeSource);
+      check(`${tag} paused: no page errors, nothing left this machine`, z.errors.length === 0 && z.hits.length === 0, [...z.errors, ...z.hits].join("; "));
+      await z.ctx.close();
+      // Auto pay on, the charge failed: past_due and older rows' paused_nonpayment; the paused alert replaces the
+      // failed-card one (one alert)
+      for (const reason of ["past_due", "paused_nonpayment"]) {
+        const f = await open(browser, look, width.viewport, `/app/settings/billing/invoices?scenario=`, { stop: { paused: true, since: "2026-11-30T00:00:00Z", reason } });
+        await f.page.waitForSelector(".zpay-alert", { timeout: 10000 }).catch(() => {});
+        const fa = await f.page.locator(".zpay-alert").allInnerTexts();
+        check(`${tag}: paused (${reason}, Auto pay on): one danger alert with the failed payment words`, fa.length === 1 && (await f.page.locator(".zpay-alert.is-danger .ba-icon").count()) === 1
+          && fa[0].includes(`Your payment didn't go through, so your AI receptionist and automations are paused. ${CALLS} Pay the bill or update your card to turn them back on.`)
+          // the lead never says "renews on" a passed date or "We'll charge" the card that just failed (NN-11)
+          && (await f.page.locator(".zpay-lead").innerText()) === "Your renewal date was Nov 30, 2026.", fa.join(" | "));
+        if (reason === "past_due") await shot(f.page, look, width, "autopay-on-paused", axeSource);
+        check(`${tag} paused ${reason}: no page errors, nothing left this machine`, f.errors.length === 0 && f.hits.length === 0, [...f.errors, ...f.hits].join("; "));
+        await f.ctx.close();
+      }
     }
+  }
+  // CodeAnt review chat on #702: payments not live, so the open bill is listed without Pay now. The paused alert never
+  // says the bill "will appear" (it's there) or to pay it here (UX-1, UX-10)
+  {
+    const o = await open(browser, LOOKS[0], { width: 1440, height: 900 }, `/app/settings/billing/invoices?scenario=off`, { stop: { paused: true, since: "2026-11-30T00:00:00Z", reason: "renewal_unpaid" } });
+    await o.page.waitForSelector(".zpay-alert", { timeout: 10000 }).catch(() => {});
+    const oa = await o.page.locator(".zpay-alert").allInnerTexts();
+    check("payments not live, bill listed without Pay now: the paused alert leaves out 'will appear' and 'pay'", oa.length === 1
+      && oa[0].trim().endsWith(`Your bill wasn't paid by your renewal date, so your AI receptionist and automations are paused. Calls go to your own phone.`)
+      && (await o.page.locator(".zpay-row[data-invoice='ZV-0042']").count()) === 1 && (await o.page.locator(".zpay-row button:has-text('Pay now')").count()) === 0, oa.join(" | "));
+    await o.ctx.close();
+  }
+  // CodeAnt round 5 on #702: the stop is read again while the panel is open. The renewal passes unpaid with the panel
+  // open (focus shows the paused alert); a failed read keeps it, with the UX writer's stale line; paid in another tab,
+  // the alert goes (UX-1, NN-6)
+  {
+    let answer = { paused: false, since: null, reason: null }, reads = 0;
+    const r = await open(browser, LOOKS[0], { width: 1440, height: 900 }, `/app/settings/billing/invoices?scenario=renewalunpaid`, { stop: () => { reads++; return answer; } });
+    await r.page.waitForSelector(".zpay-lead", { timeout: 10000 }).catch(() => {});
+    const before = await r.page.locator(".zpay-alert.is-danger").count();
+    answer = { paused: true, since: "2026-11-30T00:00:00Z", reason: "renewal_unpaid" };
+    await r.page.evaluate(() => window.dispatchEvent(new Event("focus")));
+    await r.page.waitForSelector(".zpay-alert.is-danger", { timeout: 5000 }).catch(() => {});
+    check("refresh: the renewal passes unpaid while the panel is open: focus shows the paused alert", before === 0 && (await r.page.locator(".zpay-alert.is-danger").count()) === 1
+      && (await r.page.locator(".zpay-lead").innerText()) === "Your renewal date was Nov 30, 2026.");
+    answer = "error";
+    await r.page.evaluate(() => window.dispatchEvent(new Event("focus")));
+    await r.page.waitForSelector(".zpay-stale", { timeout: 5000 }).catch(() => {});
+    check("refresh: a failed read keeps the paused alert and says it may be out of date, with Try again right under the paused alert", (await r.page.locator(".zpay-alert.is-danger").count()) === 1
+      && await r.page.evaluate(() => document.querySelector(".zpay-alert.is-danger")?.nextElementSibling?.classList.contains("zpay-stale"))
+      && (await r.page.locator(".zpay-stale").innerText()).includes("We couldn't check just now whether your AI receptionist and automations are paused, so this may be out of date.")
+      && (await r.page.locator(".zpay-stale button:has-text('Try again')").count()) === 1);
+    answer = { paused: false, since: null, reason: null };
+    await r.page.click(".zpay-stale button:has-text('Try again')");
+    await r.page.waitForFunction(() => !document.querySelector(".zpay-alert.is-danger") && !document.querySelector(".zpay-stale"), null, { timeout: 5000 }).catch(() => {});
+    check("refresh: paid in another tab: Try again clears the alert and the stale line", (await r.page.locator(".zpay-alert.is-danger").count()) === 0
+      && (await r.page.locator(".zpay-stale").count()) === 0);
+    // lead's limit: no read while the tab is hidden (the CRM banner reads on its own focus and timer, so this uses the
+    // visibility event, which only the panel listens to); visible again, one read
+    const setVis = (v) => r.page.evaluate((x) => { Object.defineProperty(document, "visibilityState", { configurable: true, get: () => x }); document.dispatchEvent(new Event("visibilitychange")); }, v);
+    await r.page.waitForTimeout(500); const n0 = reads;
+    await setVis("hidden"); await r.page.waitForTimeout(800);
+    const hiddenReads = reads - n0;
+    await setVis("visible"); await r.page.waitForTimeout(800);
+    check("refresh: no read while the tab is hidden; one read when it is visible again", hiddenReads === 0 && reads - n0 === 1, JSON.stringify({ hiddenReads, visible: reads - n0 }));
+    check("refresh: no page errors", r.errors.length === 0, r.errors.join("; "));
+    await r.ctx.close();
   }
   // turning Auto pay on with no saved card: the dialog offers Update card first, and nothing changes
   {
     const n = await open(browser, LOOKS[0], { width: 1440, height: 900 }, `/app/settings/billing/invoices?scenario=nocard`);
     await n.page.waitForSelector(".zpay-autopay [role=switch]", { timeout: 10000 }).catch(() => {});
     await n.page.click(".zpay-autopay [role=switch]");
-    await n.page.click("[role=dialog]:has-text('Auto pay') button:has-text('Turn off')");
+    await n.page.click("[role=dialog]:has-text('Auto pay') button:has-text('Turn Auto pay off')");
     await n.page.waitForFunction(() => document.querySelector(".zpay-autopay [role=switch]")?.getAttribute("aria-checked") === "false" && !document.querySelector(".zpay-note"), null, { timeout: 15000 }).catch(() => {});
     await n.page.click(".zpay-autopay [role=switch]");
     await n.page.waitForSelector("[role=dialog]:has-text('Auto pay')", { timeout: 5000 }).catch(() => {}); await n.page.waitForTimeout(500);
     check("autopay no card: turning it on offers Update card first", await n.page.isVisible("[role=dialog]:has-text('Auto pay') button:has-text('Update card')")
-      && (await n.page.locator("[role=dialog]:has-text('Auto pay') button:has-text('Turn on')").count()) === 0);
+      && (await n.page.locator("[role=dialog]:has-text('Auto pay') button:has-text('Turn Auto pay on')").count()) === 0);
     await shot(n.page, LOOKS[0], WIDTHS[0], "autopay-needs-card", loadAxe());
     await n.ctx.close();
   }
@@ -368,6 +462,7 @@ async function shot(page, look, width, state, axeSource) {
     await d.ctx.close();
     const e = await open(browser, LOOKS[0], { width: 1440, height: 900 }, `/pay/invoice/${OPEN}?scenario=`);
     await e.page.waitForSelector("#zpay-route-title:has-text('Pay for your plan')", { timeout: 15000 }).catch(() => {});
+    await e.page.waitForSelector(".zgc", { state: "visible", timeout: 10000 }).catch(() => {});   // the card box renders just after the title (as the deep link check above)
     check("emailed link: /pay/invoice/<id> lands on the invoice's page in the CRM", new URL(e.page.url()).pathname === `/app/settings/billing/pay/${OPEN}` && await e.page.isVisible(".zgc"));
     await e.ctx.close();
     const s = await open(browser, LOOKS[0], { width: 1440, height: 900 }, `/app/settings/billing/pay/${OPEN}?scenario=`, { role: "staff" });
@@ -410,6 +505,7 @@ async function shot(page, look, width, state, axeSource) {
     // nothing open: what's next, information only (paying early isn't offered, owner decision 27 Nov 2026)
     const x = await open(browser, LOOKS[0], { width: 1440, height: 900 }, `/app/settings/billing/invoices?scenario=paid`);
     await x.page.waitForSelector(".zpay-next", { timeout: 10000 }).catch(() => {});
+    check("paid and active, Auto pay on: the lead names the renewal date and the saved card from Stripe", (await x.page.locator(".zpay-lead").innerText()) === "Your plan renews on Nov 30, 2026. We'll charge your Visa •••• 4242.");
     check("nothing open: \"Next payment: $249 on Nov 30, 2026\" with the Auto pay status, and no way to pay early",
       (await x.page.locator(".zpay-next").innerText()).includes("Next payment: $249 on Nov 30, 2026") && (await x.page.locator(".zpay-next").innerText()).includes("Auto pay is on")
       && (await x.page.locator("button:has-text('Pay now')").count()) === 0);
