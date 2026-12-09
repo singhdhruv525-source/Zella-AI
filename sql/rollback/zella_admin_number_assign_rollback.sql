@@ -19,7 +19,7 @@ declare s text;
     "public.zella_admin_number_assign(uuid,uuid,text,text,text,uuid,text,text,text)": "4a287ef28b95ca174d76eb210c353547",
     "public.zella_number_move_guard_trg()": "016602efff006100429ab9107e01f585",
     "public.zella_number_capacity_lock_trg()": "d5267540c849e1f78d448016242c401a",
-    "public.zella_number_release_order_lock_trg()": "9a3247ba841e713182be6c712e28e06a"
+    "public.zella_number_release_order_lock_trg()": "60915e9b3ec80d31f90109fd61f49aaa"
   }';
   trg constant jsonb := '{
     "zella_number_capacity_lock": "10ea7c91daaf52137b2b6c57cbcf002d",
@@ -40,7 +40,7 @@ begin
     end if;
   end loop;
   if exists (select 1 from pg_trigger where tgrelid = 'public.number_orders'::regclass and tgname = 'zella_number_release_order_lock'
-               and (tgenabled <> 'O' or md5(pg_get_triggerdef(oid)) <> 'c67fd18adab27814dbece50b29035d31')) then
+               and (tgenabled <> 'O' or md5(pg_get_triggerdef(oid)) <> '8a9de86173077b73a1d701efa8d8f881')) then
     raise exception 'ROLLBACK_DRIFT: the zella_number_release_order_lock trigger is not the one sql/zella_admin_number_assign.sql installed';
   end if;
 end $$;

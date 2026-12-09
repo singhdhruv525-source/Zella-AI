@@ -301,6 +301,20 @@ grep -qx 'rc 0' "$LRQ" && [ "$RA" = NUMBER_RELEASE_OPEN ] && [ "$(q "select coun
   && ok "an assign made while a release request of that number is open waits for it, then is refused (NUMBER_RELEASE_OPEN)" \
   || bad "assign during a release request: request [$(tr '\n' ' ' < "$LRQ")], assign [$RA]"
 rm -f "$LRA" "$LRQ"
+# CodeAnt Major on #607 (sql/zella_admin_number_assign.sql:262): an update that turns a closed release order back
+# into an open one (any later path, or a direct write) takes the number's lock and checks again too, so an assigned
+# number never gets an open release order that way either (RELEASE_IN_USE, the order unchanged)
+RU="+15125550621"
+[ -n "$(assign "${U}3" "$A" "$RU")" ] || bad "fixture: assign $RU"
+RO=$(q "insert into public.number_orders (kind, e164, business_id, status, idempotency_key, requested_by, request_reason)
+        values ('release', '$RU', '$A', 'cancelled', gen_random_uuid(), '${U}3', 'Closed release test') returning id" | head -1)
+[[ "$(q "update public.number_orders set status = 'requested' where id = '$RO'" 2>&1)" == *RELEASE_IN_USE* ]] \
+  && [ "$(q "select status from public.number_orders where id = '$RO'")" = cancelled ] \
+  && ok "a closed release order of an assigned number can't be reopened by an update (RELEASE_IN_USE)" \
+  || bad "reopened release order: $(q "select status from public.number_orders where id = '$RO'")"
+q "update public.number_orders set request_reason = 'Closed release test, edited' where id = '$RO'" > /dev/null \
+  && ok "an update that leaves a release order closed is not refused" || bad "closed order edit refused"
+q "delete from public.number_orders where id = '$RO'; delete from public.business_phone_numbers where e164 = '$RU'" > /dev/null
 
 # the guard: a direct write can't move a number any more
 [[ "$(q "update public.business_phone_numbers set business_id = '$B' where id = '$NS'" 2>&1)" == *NUMBER_MOVE_REQUIRED* ]] && [ "$(q "select business_id from public.business_phone_numbers where id = '$NS'")" = "$S" ] \

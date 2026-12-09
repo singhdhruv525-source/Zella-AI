@@ -33,7 +33,8 @@
 --   3. Trigger zella_number_capacity_lock (before insert or update of status, business_id): an active number added,
 --      switched on or moved in first takes a lock on the receiving business until commit, so two changes at once can't
 --      both pass the plan limit (zella_phone_capacity_trg runs after it: trigger names sort in that order).
---   4. Trigger zella_number_release_order_lock (before insert on number_orders; CodeAnt Major on #607): an open release
+--   4. Trigger zella_number_release_order_lock (before insert, or update of kind, status or e164, on number_orders; CodeAnt
+--      Major on #607; an update that makes a release order open is checked too, CodeAnt on #607, 9 Dec): an open release
 --      order takes the number's lock (the same as the assign and zella_number_assign_guard) and checks again that the
 --      number isn't one of ours (RELEASE_IN_USE, as zella_number_order_request says). The request checks that without
 --      the lock, so one made while an assign of that number was open passed and both committed, leaving the number
@@ -67,7 +68,7 @@ declare s text; t text;
     "public.zella_admin_number_assign(uuid,uuid,text,text,text,uuid,text,text,text)": "4a287ef28b95ca174d76eb210c353547",
     "public.zella_number_move_guard_trg()": "016602efff006100429ab9107e01f585",
     "public.zella_number_capacity_lock_trg()": "d5267540c849e1f78d448016242c401a",
-    "public.zella_number_release_order_lock_trg()": "9a3247ba841e713182be6c712e28e06a"
+    "public.zella_number_release_order_lock_trg()": "60915e9b3ec80d31f90109fd61f49aaa"
   }';
 begin
   if to_regclass('public.business_phone_numbers') is null or to_regclass('public.number_orders') is null or to_regclass('public.number_moves') is null
@@ -131,7 +132,7 @@ begin
     end if;
   end loop;
   if exists (select 1 from pg_trigger where tgrelid = 'public.number_orders'::regclass and tgname = 'zella_number_release_order_lock'
-               and (tgenabled <> 'O' or md5(pg_get_triggerdef(oid)) <> 'c67fd18adab27814dbece50b29035d31')) then
+               and (tgenabled <> 'O' or md5(pg_get_triggerdef(oid)) <> '8a9de86173077b73a1d701efa8d8f881')) then
     raise exception 'VERSION_MISMATCH: a different zella_number_release_order_lock trigger already exists';
   end if;
 end $$;
@@ -251,14 +252,17 @@ end $$;
 create or replace function public.zella_number_release_order_lock_trg()
 returns trigger language plpgsql security definer set search_path = public as $$
 begin
-  if new.kind = 'release' and new.status in ('requested', 'approved', 'placing', 'needs_check') then
+  -- an insert, or an update that makes it an open release order (reopened, or moved to another number; CodeAnt on #607)
+  if new.kind = 'release' and new.status in ('requested', 'approved', 'placing', 'needs_check')
+     and (tg_op = 'INSERT' or old.kind <> 'release' or old.status not in ('requested', 'approved', 'placing', 'needs_check')
+          or old.e164 <> new.e164) then
     perform pg_advisory_xact_lock(hashtextextended('zella_number:' || new.e164, 0));
     -- its own statement after the lock: sees an assign that committed while this waited (read committed)
     if exists (select 1 from public.business_phone_numbers where e164 = new.e164) then raise exception 'RELEASE_IN_USE'; end if;
   end if;
   return new;
 end $$;
-create or replace trigger zella_number_release_order_lock before insert on public.number_orders
+create or replace trigger zella_number_release_order_lock before insert or update of kind, status, e164 on public.number_orders
   for each row execute function public.zella_number_release_order_lock_trg();
 
 revoke all on function public.zella_number_move_guard_trg(), public.zella_number_capacity_lock_trg(), public.zella_number_release_order_lock_trg() from public, anon, authenticated;
