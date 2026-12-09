@@ -4,7 +4,7 @@
 # the same moment leave the second held back (it waits on the first's lock, seen in pg_locks); the apply and the
 # rollback each wait at most 2 seconds for their lock on followup_tasks (a lock timeout after 2 to 4 seconds, behind a
 # writer), a re-run never waits behind a reader, and the queued check-ins scan has a 2 second statement_timeout; the
-# rollback (twice) restores the five
+# rollback (twice) restores the seven
 # functions, their grants and production's structure exactly; both files refuse a function that drifted, and a retry
 # trigger that changed (also with the file's function absent); both refuse an archive that isn't production's version
 # whole (ROLLBACK_DRIFT, ROLLBACK_ARCHIVE_MISSING, VERSION_MISMATCH); the file refuses check-ins queued before it with no
