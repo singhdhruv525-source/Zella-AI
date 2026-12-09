@@ -81,7 +81,8 @@ end $$;
 -- be downloaded until its 7 days end (export_download checks only ready and expires_at), so while the exporter is still
 -- production's, a ready export not yet expired stops it too (EXPORT_READY): the file is applied once every such export
 -- has expired, and nothing made under the old rule can be downloaded after it (CodeAnt, PR #283). The links a download
--- signs last no longer than its export. Once this file's exporter is in place, a ready export was made under the new
+-- signs last as long as its export had left when the download read it, so one signed in the last moments can outlast
+-- the export by as long as that call took: the file waits 10 minutes past the last expiry (CodeAnt on #283). Once this file's exporter is in place, a ready export was made under the new
 -- rule, so a re-run doesn't wait for it.
 lock table public.business_export_jobs in share row exclusive mode;
 do $$ begin
@@ -93,8 +94,10 @@ do $$ begin
   if md5(pg_get_functiondef('public.zella_export_rows(uuid,uuid,text,text,integer)'::regprocedure)) = '4adac74824a52691f0c50d87b4109dbb'
      -- the clock now, after the locks above: now() is the time the transaction began, and an export that expired while
      -- this file waited for the schema change or jobs lock can no longer be downloaded (CodeAnt nitpick on #283)
-     and exists (select 1 from public.business_export_jobs j where j.status = 'ready' and j.expires_at > clock_timestamp()) then
-    raise exception 'EXPORT_READY: an export made under the old rule can still be downloaded; apply this file once it has expired (nothing changed)';
+     -- and 10 minutes past it: a download reads expires_at, then signs its links for the time left then, so a link can
+     -- outlast expires_at by as long as that call took (an edge function call runs at most 400 seconds; CodeAnt on #283)
+     and exists (select 1 from public.business_export_jobs j where j.status = 'ready' and j.expires_at > clock_timestamp() - interval '10 minutes') then
+    raise exception 'EXPORT_READY: an export made under the old rule can still be downloaded; apply this file 10 minutes after it has expired (nothing changed)';
   end if;
 end $$;
 

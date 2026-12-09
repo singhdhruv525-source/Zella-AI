@@ -124,17 +124,26 @@ AJ=$(q "select public.zella_export_request('$O', '${U}1', 'Test export approved,
 # the export made before (ready, 7 days to download) came from the old exporter: while it can still be downloaded the
 # file refuses (EXPORT_READY, CodeAnt P1 on #283), changing nothing; once it has expired, it applies
 NOW_STATE="select md5(pg_get_functiondef('public.zella_export_rows(uuid,uuid,text,text,integer)'::regprocedure)) || '/' || coalesce(to_regprocedure('public.zella_export_platform_only(text)')::text, '-') || '/' || (select count(*) from public.zella_function_archive where migration = 'zella_export_no_model')"
-expire_ready() { q "update public.business_export_jobs set expires_at = now() - interval '1 minute' where status = 'ready' and expires_at > now()" > /dev/null; }   # their 7 days are over (test data only)
+# their 7 days are over, and the 10 minute signing grace after it too (test data only): a download that read expires_at
+# just before it signs links for the time left then, so a link can outlast expires_at by as long as the signing call took
+# (an edge function call runs at most 400 seconds), and the file waits 10 minutes past it (CodeAnt on #283)
+expire_ready() { q "update public.business_export_jobs set expires_at = now() - interval '11 minutes' where status = 'ready' and expires_at > now() - interval '10 minutes'" > /dev/null; }
 [ "$(q "select count(*) from public.business_export_jobs where status = 'ready' and expires_at > now()")" -ge 1 ] || bad "fixture: a ready export from before"
 out=$("${P[@]}" -f "$F" 2>&1); [[ "$out" == *EXPORT_READY* ]] && [ "$(q "$NOW_STATE")" = "$ORIG_ROWS/-/0" ] \
   && ok "the file refuses while an export the old exporter made can still be downloaded (EXPORT_READY), and changes nothing" || bad "ready export: $(grep -m1 ERROR <<< "$out")"
+# expired a minute ago: a link signed just before expires_at can still work, so the file still refuses
+RE=$(q "select string_agg(id || '=' || expires_at, ',') from public.business_export_jobs where status = 'ready' and expires_at > now()")
+q "update public.business_export_jobs set expires_at = now() - interval '1 minute' where status = 'ready' and expires_at > now()" > /dev/null
+out=$("${P[@]}" -f "$F" 2>&1); [[ "$out" == *EXPORT_READY* ]] && [ "$(q "$NOW_STATE")" = "$ORIG_ROWS/-/0" ] \
+  && ok "the file still refuses a minute after the ready export expired (a link signed just before can outlast it; 10 minute grace)" || bad "ready export in the signing grace: $(grep -m1 ERROR <<< "$out")"
+for x in ${RE//,/ }; do q "update public.business_export_jobs set expires_at = '${x#*=}' where id = '${x%%=*}'" > /dev/null; done
 # The ready export expires while the file waits for the schema change lock (CodeAnt nitpick on #283: the check read
 # now(), fixed when the transaction began, so an export that expired during the wait still stopped the file). Lock
 # synchronized, no sleeps: a session holds the schema change lock; the file is started (run-unique application name);
 # the holding session waits, in a loop with no sleep, until pg_locks (after pg_stat_clear_snapshot()) shows the file
 # waiting for that lock, then until the export's expiry has passed by the database clock, then lets go. The file must
 # then apply: by the time it checks, nothing made under the old rule can be downloaded.
-q "update public.business_export_jobs set expires_at = clock_timestamp() + interval '2 seconds' where status = 'ready' and expires_at > now()" > /dev/null
+q "update public.business_export_jobs set expires_at = clock_timestamp() - interval '10 minutes' + interval '2 seconds' where status = 'ready' and expires_at > now()" > /dev/null
 XAPP="zenm_apply_$$_$RANDOM"; XERR=$(mktemp); XOUT=$(mktemp)
 coproc XH { exec "${P[@]}" 2> "$XERR"; }
 XH_IN=${XH[1]}; XH_OUT=${XH[0]}; XH_PID_=$XH_PID
@@ -153,7 +162,7 @@ echo "do \$w\$ declare t timestamptz := clock_timestamp() + interval '30 seconds
           if clock_timestamp() > t then raise exception 'RACE_TIMEOUT: the file never waited for the schema change lock'; end if;
         end loop;
         select max(expires_at) into e from public.business_export_jobs where status = 'ready';
-        loop exit when clock_timestamp() > e; end loop;
+        loop exit when clock_timestamp() > e + interval '10 minutes'; end loop;
       end \$w\$; select 'released';" >&"$XH_IN"
 got=""; read -r -t 60 got <&"$XH_OUT" || true
 [ -z "$got" ] && { read -r -t 60 got <&"$XH_OUT" || true; }
@@ -202,6 +211,11 @@ export_run future "$B" > /dev/null
 # voice_model, stt_model and tts_model too (CodeAnt, PR #283); a business's own model column (a car's) stays
 [ "$(q "select count(*) from znm_test.out where run = 'future' and tbl = 'znm_future_notes' and r ->> 'note' = 'Future note' and r ->> 'car_model' = 'Test Coupe' and not (r ?| array['llm_provider', 'ai_model', 'voice_model', 'stt_model', 'tts_model'])")" = "1" ] && [ "$(has_model future)" = "0" ] \
   && ok "a future table's llm_provider, ai_model, voice_model, stt_model and tts_model columns are withheld; car_model stays" || bad "future table: $(q "select r::text from znm_test.out where run = 'future' and tbl = 'znm_future_notes'")"
+# a column named exactly model is withheld by design (D-96: AI model names never leave the platform); in production's
+# structure the only one on a table with business_id is call_insights.model, the platform's own (CodeAnt nitpick on #283).
+# A business's own model (a car's, a boiler's) is a record field (crm_records.data) or a named column such as car_model.
+[ "$(q "select string_agg(c.table_name, ',' order by c.table_name) from information_schema.columns c where c.table_schema = 'public' and c.column_name = 'model' and c.table_name not like 'znm%' and exists (select 1 from information_schema.columns b where b.table_schema = 'public' and b.table_name = c.table_name and b.column_name = 'business_id')")" = call_insights ] \
+  && ok "the only business table with a column named exactly model is call_insights (platform only)" || bad "tables with a model column: $(q "select string_agg(table_name, ',') from information_schema.columns where table_schema = 'public' and column_name = 'model'")"
 q "drop table public.znm_future_notes" > /dev/null
 # tripwire for later changes, over today's exported tables only (zella_export_tables()): each column whose name mentions
 # model or llm must be one zella_export_platform_only withholds by its exact patterns. A business's own column such as

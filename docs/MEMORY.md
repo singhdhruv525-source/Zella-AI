@@ -1627,7 +1627,9 @@ most often needed:
   model, ai_model, ai_provider, `*_ai_model`, `*_ai_provider`, voice_model, stt_model, tts_model or with llm as a word
   (a business's own model column, such as car_model, stays). The stored rows don't change. The file refuses while an
   export is running or paused with copies taken under the old rule (`EXPORT_RUNNING`), and while a ready export the old
-  exporter made can still be downloaded (`EXPORT_READY`; its 7 days end it), so no export made under the old rule can be
+  exporter made can still be downloaded (`EXPORT_READY`; its 7 days end it, plus 10 minutes: a download signs its links
+  for the time its export had left when it read it, so a link signed in the last moments outlasts the export by as long
+  as that call took, at most 400 seconds; CodeAnt on #283, 9 Dec 2026), so no export made under the old rule can be
   downloaded after the apply; the rollback refuses a running or paused export too, and runs the archived exporter only
   when it is production's, whole (8 Dec 2026, CodeAnt).
   The test claims its template name whether or not it exists, records and drops the databases a failed build made,

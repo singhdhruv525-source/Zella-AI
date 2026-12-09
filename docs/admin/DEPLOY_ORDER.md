@@ -1935,9 +1935,11 @@ and one for the `business-export` deploy (step 3):
    public.business_export_tables t where t.job_id = j.id)));` is 0), so one export is never written half with the old
    rule and half with the new. The file checks this itself under a lock on the export jobs and refuses with
    `EXPORT_RUNNING` otherwise. And no export the old exporter made can still be downloaded (`select count(*) from
-   public.business_export_jobs where status = 'ready' and expires_at > now();` is 0; each expires 7 days after it was
-   made, and the links a download signs last no longer): the file refuses with `EXPORT_READY` otherwise, so after it
-   nothing made under the old rule is downloadable. Plan the apply for a day with no ready export left, or wait.
+   public.business_export_jobs where status = 'ready' and expires_at > now() - interval '10 minutes';` is 0; each
+   expires 7 days after it was made; a download signs its links for the time its export had left when it read it, so
+   a link signed in the last moments can outlast the export by as long as that call took, at most 400 seconds): the file
+   refuses with `EXPORT_READY` until 10 minutes after the last expiry, so after it nothing made under the old rule is
+   downloadable (CodeAnt on #283). Plan the apply for a day with no ready export left, or wait.
 2. Apply at read committed. Verify: `select md5(pg_get_functiondef('public.zella_export_rows(uuid,uuid,text,text,integer)'::regprocedure));`
    is `c35c7bc3e6fccea14805b970a03dd3b1`, and `select public.zella_export_platform_only('call_insights');` is `{model}`.
    Then record it in `sql/MANIFEST` and `docs/SCHEMA_STATUS.md`.
