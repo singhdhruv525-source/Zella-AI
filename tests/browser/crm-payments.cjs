@@ -292,9 +292,11 @@ async function shot(page, look, width, state, axeSource) {
       await t.page.waitForSelector("[role=dialog]:has-text('Auto pay')", { timeout: 5000 }).catch(() => {}); await t.page.waitForTimeout(500);   // the dialog's opening motion
       check(`${tag}: turning it off asks first, saying what changes`, (await t.page.locator("[role=dialog]:has-text('Auto pay')").innerText()).includes("Turn Auto pay off?")
         && (await t.page.locator("[role=dialog]:has-text('Auto pay')").innerText()).includes("You'll pay each bill yourself.")
-        // D-137 and D-138 (owner, 5 Dec 2026): the bill 7 days early; unpaid on the renewal date, the receptionist and
-        // automations pause ("pause" everywhere, main, 5 Dec 2026), and calls go to the business's own number when set (D-76)
-        && (await t.page.locator("[role=dialog]:has-text('Auto pay')").innerText()).includes("Your bill is ready to pay 7 days before your renewal date. If it isn't paid by your renewal date, your AI receptionist and automations pause until it is. While they're paused, calls go to your own phone.")
+        // D-137 and D-218 (owner, 5 Dec 2026; wording 8 Dec 2026): the next month can be paid from 7 days before the
+        // renewal date; unpaid on the renewal date, the receptionist and automations pause ("pause" everywhere, main,
+        // 5 Dec 2026), and calls go to the business's own phone (D-76). The stand in's plan is monthly
+        // (fakeBillingApi.js), so the words are payState.js's autopayOffRule("monthly")
+        && (await t.page.locator("[role=dialog]:has-text('Auto pay')").innerText()).includes("You can pay for your next month from 7 days before your renewal date. If it isn't paid by your renewal date, your AI receptionist and automations pause until it is. While they're paused, calls go to your own phone.")
         && (await t.page.locator("[role=dialog]:has-text('Auto pay') button:has-text('Keep Auto pay on')").count()) === 1
         && !(await t.page.locator("[role=dialog]:has-text('Auto pay')").innerText()).includes("5 days"));
       await shot(t.page, look, width, "autopay-confirm-off", axeSource);
