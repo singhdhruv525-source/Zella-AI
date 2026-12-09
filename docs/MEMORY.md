@@ -1834,6 +1834,10 @@ applied or deployed.
   follows UXKIN Asana (home as grouped lists) and Revolut (a section as rows with icon, name, status); the title block
   and the Your industry card are industry identity places.
 
+- **Settings on a phone look like the admin dashboard (owner, 9 Dec 2026):** the owner didn't like #748's phone
+  screens; the follow-up gives them the admin's top tabs band in the industry identity and the admin's list and panel
+  style, keeping #748's structure and tests (`docs/DESIGN_SYSTEM.md` "Industry themes", Settings on a phone).
+
 ## 6. Lessons learnt (don't repeat these)
 
 - **Rehearse the whole release, not each file (5 Dec 2026):** each migration's own suite builds only the files it needs,
