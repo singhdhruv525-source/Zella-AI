@@ -869,6 +869,17 @@ most often needed:
   `id` that isn't text with a 400 (8 Dec 2026, CodeAnt on #607). The lock test waits on the exact per-business lock, not any advisory lock: the number's own lock
   (`zella_number_assign_guard`) comes first, so the old wait could let the second add start too soon (8 Dec 2026,
   CodeAnt nitpicks). The numbers page is AI and phone's Numbers view; Voice & numbers is gone (AP1).
+- **D-272, a number move to a business closed after approval (owner, 9 Dec 2026, "Cancel move, alert admin"; built, not
+  applied):** `zella_number_move_complete` checked only the business the number leaves, so a business canceled or
+  suspended during the 24 hour hold still received the number, paused, where nothing answers it (CodeAnt nitpick on
+  #607). Now it locks the receiving business's row (FOR SHARE) and, when that business is canceled or suspended,
+  cancels the move, leaves the number where it was, audits both businesses (the losing business's row never says why,
+  TEN-8) and raises a platform alert (`number_move_destination_closed`); `sql/zella_number_move_closed_destination.sql`,
+  a new version-guarded file (`zella_number_moves.sql` is merged, so it isn't edited), with an exact rollback. Lesson:
+  a database function that must leave a record when it refuses (a cancellation, an audit row, an alert) has to answer,
+  not raise: an error rolls the record back with everything else. So the answer is `{ status: 'cancelled' }` and the
+  admin page reads it ("Not moved. The business getting the number is paused or canceled, so the move was canceled and
+  the number stays where it is.", wording A, coordinator 9 Dec 2026); it used to say "Moved" for any answer.
 - **D-82, phone design with UXKIN (owner, 4 Dec 2026):** "Everything related to phone design should be handled by
   uxkin plugin." Every phone (small screen, 360 px) design decision starts from real app references in the UXKIN tools
   (`find_ui_references`, `get_journey`), and the pull request names the references used. References are studied as

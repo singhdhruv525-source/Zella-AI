@@ -568,6 +568,7 @@
     "meta_permissions_missing": "Meta permissions missing",
     "meta_send_failed": "Meta message failed",
     "n8n_dispatch_refused": "n8n refused the dispatcher",
+    "number_move_destination_closed": "A number move was canceled: the new business is closed",
     "number_move_stopped": "A business stopped a move of its number",
     "number_order_waiting": "A number order is waiting for a decision",
     "offer_activation_failed": "Offer activation failed",

@@ -275,6 +275,7 @@ Not found (no record anywhere).
 | [D-254](#d-254) | 7 Dec 2026 | Decided | A lead form is held when its typed details are blocked on every channel it would use, or anyone matching has do-not-contact | [#726](https://github.com/singhdhruv525-source/Zella-AI/pull/726) (open) |
 | [D-255](#d-255) | 7 Dec 2026 | Decided | The staff note when a form's callback is skipped because calls are blocked | [#726](https://github.com/singhdhruv525-source/Zella-AI/pull/726) (open) |
 | [D-258](#d-258) | 7 Dec 2026 | Decided | Rebuild the merged, unapplied files that refuse after #678, #725 and #727, so they apply on top of them | five rebuild pull requests: `sql/zella_live_switches.sql` first (open) |
+| [D-272](#d-272) | 9 Dec 2026 | Decided | A number move to a business paused or canceled after approval is canceled when completed; the number stays and an admin is alerted | [#607](https://github.com/singhdhruv525-source/Zella-AI/pull/607) (open), `sql/zella_number_move_closed_destination.sql` |
 
 ## Each decision
 
@@ -1308,6 +1309,10 @@ _(6 Dec 2026; Decided; rules: UX-9, UX-10, BRD-2; [#726](https://github.com/sing
 ### D-258
 
 **Rebuild the files that refuse after #678, #725 and #727.** Production has #678 (`sql/zella_message_caller_match.sql`) and #725 (`sql/zella_callback_customer.sql`), and #727 (`sql/zella_contact_key.sql`, `sql/zella_sms_stop_line.sql`) is merged and deploys next. Merged files that are not applied yet and now refuse with `VERSION_MISMATCH` are rebuilt so they apply on top of those changes, each in its own pull request from main: `sql/zella_live_switches.sql`, `sql/zella_contact_window.sql` and `sql/zella_texting_sender.sql` on #727, and `sql/zella_tool_policy_shared.sql` (#235) and `sql/zella_emergency_alert_email.sql` on #678 and #725. Each guard accepts the new versions as exact pairs, keeps the versions it accepted before, and keeps the earlier changes' behavior (#727's stop line, #725's callback key, #678's caller match), proven by behavior tests. _(7 Dec 2026; Decided; rules: DB-3, DB-4, DB-7, NN-10, REL-5; rebuild pull requests, open)_
+
+### D-272
+
+**Cancel move, alert admin.** When a number move is completed and the business getting the number was canceled or paused (suspended) after the move was approved, the move is canceled instead and the number stays with the business it belongs to, unchanged. Both businesses get an audit row (`telephony.number_move_cancelled`; the losing business's row never says why, `TEN-8`), and an admin gets a platform alert (`number_move_destination_closed`) asking them to check with both businesses before preparing a new move. The admin page says "Not moved. The business getting the number is paused or canceled, so the move was canceled and the number stays where it is." (toast wording A, chosen by the coordinator on 9 Dec 2026 from approved phrases; admin only). The owner's words: "Cancel move, alert admin". Raised by a CodeAnt nitpick on #607 (the move guard accepted such a destination). _(9 Dec 2026; Decided; rules: TEN-5, TEN-8, TEN-11, NN-6, DB-3; [#607](https://github.com/singhdhruv525-source/Zella-AI/pull/607) (open), `sql/zella_number_move_closed_destination.sql`)_
 
 ## Needs a number or conflicts
 

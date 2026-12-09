@@ -8,7 +8,7 @@ import { can, rpc, since } from "../adminOps.jsx";
 import ProviderOrders, { OrderDialog } from "../ProviderOrders";
 import BusinessPicker from "../../settings/panels/BusinessPicker";
 import { formatPhone } from "../voiceView.js";
-import { moveCanCancel, moveDialogWords, numberChips, numberPanelActions, numberStatus } from "../aiPhone.js";
+import { moveCanCancel, moveCompleteWords, moveDialogWords, numberChips, numberPanelActions, numberStatus } from "../aiPhone.js";
 import { useRead, useRegister } from "./useRead";
 import { Chips, NotBuilt, ReadState, Skel, St } from "./parts";
 import { GuardConfirm } from "../../ui/ConfirmPopup";
@@ -306,7 +306,7 @@ function OrdersAndMoves({ ctx }) {
           reasonRequired={moveWords.reason} confirmLabel={moveWords.confirmLabel} cancelLabel={moveWords.cancelLabel} onClose={() => setDialog(null)}
           onConfirm={async ({ reason }) => {
             if (dialog.cancel) { await callOwnerFunction("number_move_cancel", { id: dialog.m.id, reason }); done("Move canceled. The number stays where it is."); return; }
-            if (dialog.complete) { await callOwnerFunction("number_move_complete", { id: dialog.m.id }); done("Moved. The number is paused at the new business until it is set up there."); return; }
+            if (dialog.complete) { done(moveCompleteWords(await callOwnerFunction("number_move_complete", { id: dialog.m.id }))); return; }
             const r = await callOwnerFunction("number_move_decide", { id: dialog.m.id, approve: dialog.approve, reason });
             done(dialog.approve ? `Approved. It can be completed after ${fmtDay(r?.hold_until)}.` : "Declined. Nothing moved.");
           }}>

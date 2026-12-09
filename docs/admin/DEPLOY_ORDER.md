@@ -1133,7 +1133,16 @@ select count(*) from public.business_members m
    address and user agent). Deployed before step 1, Assign a
    number answers that it needs the database update and changes nothing (it never falls back to a direct write).
 
-No web change. Rollback: the previous edge function first, then `sql/rollback/zella_admin_number_assign_rollback.sql`.
+3. `sql/zella_number_move_closed_destination.sql` (D-272), right after step 1: `zella_number_move_complete` cancels a
+   move whose receiving business was canceled or paused after approval, leaves the number where it is, audits both
+   businesses and raises an admin alert (`number_move_destination_closed`). It replaces only that function, and only
+   `sql/zella_number_moves.sql`'s version (`4ab99e2a`) or its own (`50ef298c`), `VERSION_MISMATCH` otherwise. Deploy
+   the web app with it or after it (the Numbers view says "Not moved..." for that answer; before it, an old page would
+   say "Moved" for a move the database canceled). Approval needed (`NN-4`). Verify: `tests/number_move_closed_destination/run.sh`.
+
+Web: the Numbers view's completion message (step 3). Rollback: the previous edge function first, then
+`sql/rollback/zella_number_move_closed_destination_rollback.sql` (puts `4ab99e2a` back exactly; before
+`sql/rollback/zella_number_moves_rollback.sql`, which refuses this file's version), then `sql/rollback/zella_admin_number_assign_rollback.sql`.
 It checks both triggers as made (definition md5 and enabled) besides the functions, and refuses any change
 (`ROLLBACK_DRIFT`); roll it back before `sql/rollback/zella_released_number_moves_rollback.sql`, which refuses while this
 file's triggers or functions remain.
