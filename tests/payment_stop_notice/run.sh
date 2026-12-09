@@ -3,7 +3,7 @@
 # D-125; #169 Q1), sql/zella_payment_stop_notice.sql: when a business is stopped for a failed plan payment and
 # payment_stop_live is on, each of its active owners and admins gets one urgent notification (in the app, and by the
 # existing email and text alerts), once per stop. While the switch is off only a dry run is recorded (ARC-8).
-# Checks: before (nothing); refuses repeatable read; applies, twice; the job is created switched off and a re-run keeps
+# Checks: before (nothing); refuses repeatable read; applies, twice; two runs at the same moment send one notice; the job is created switched off and a re-run keeps
 # the owner's choice; server only (signed in, signed out); while off: a dry run, no notification; while on: one
 # notification for each active owner and admin, none for staff, a suspended owner or the whole business, the owner's
 # says Pay now and the admin's says an owner pays, no amounts, the urgent text alert follows the person's setting, a
@@ -119,6 +119,26 @@ q "update public.subscriptions set status = 'active', past_due_since = null wher
 due > /dev/null; [ "$(notes "$A")" = 2 ] && ok "paid: nothing new" || bad "paid"
 q "update public.subscriptions set status = 'past_due', past_due_since = now() where business_id = '$A'" > /dev/null
 due > /dev/null; [ "$(notes "$A")" = 4 ] && ok "a new failed payment is told again" || bad "new stop $(notes "$A")"
+# Reviewer P3 on #683: two runs at the same moment can't both send (the primary key of payment_stop_notices, AUT-3).
+# The first run stays open in its transaction (tests/lib/lock_proof.sh) after recording the business's notice; the
+# second is seen in pg_locks waiting on that run's transaction for the same key; the first commits; the second then
+# finds the notice recorded and tells nobody. Exactly one notice and one notification, never a sleep.
+R=ca000000-0000-0000-0000-0000000000f7; LK_R1=zpn_race1_$ZCLAIM_DB; LK_R2=zpn_race2_$ZCLAIM_DB
+q "insert into public.businesses (id, name, industry_id, onboarding_status, phone, timezone) values
+     ('$R', 'Race Test Salon', (select id from public.industries where slug = 'beauty-salon'), 'active', '+15125550197', 'America/Chicago');
+   insert into public.business_members (business_id, user_id, role, status) values ('$R', '$BOWN', 'owner', 'active');
+   insert into public.subscriptions (business_id, status, past_due_since) values ('$R', 'past_due', now() - interval '5 minutes')" > /dev/null || bad "race seed"
+lk_begin "$LK_R1" "set role service_role; select public.zella_payment_stop_notify_due(50);"
+R1OUT=$LK_FIFO.out
+RH=$(lk_seen "$LK_R1" "l.granted and l.relation = 'public.payment_stop_notices'::regclass and l.mode = 'RowExclusiveLock'")
+PGAPPNAME=$LK_R2 timeout 30 "${P[@]}" -c "set role service_role" -c "select public.zella_payment_stop_notify_due(50)" > "$LK_DIR/race2.out" 2>&1 & RPID=$!
+RW=$(lk_seen "$LK_R2" "not l.granted and l.locktype = 'transactionid'")
+lk_end commit; RRC=0; wait "$RPID" || RRC=$?
+[ "$RH/$RW/$RRC" = "t/t/0" ] && [ "$(tail -1 "$R1OUT")/$(tail -1 "$LK_DIR/race2.out")" = "1/0" ] \
+  && [ "$(notices "$R")" = "sent:1" ] && [ "$(notes "$R")" = 1 ] \
+  && ok "two runs at the same moment: the second waits for the first's notice, then tells nobody (exactly one notice, AUT-3)" \
+  || bad "race: held $RH, waited $RW, exit $RRC, runs $(tail -1 "$R1OUT")/$(tail -1 "$LK_DIR/race2.out"), notices $(notices "$R"), notifications $(notes "$R")"
+lk_kill "$LK_R1" "$LK_R2"
 
 # rollback
 [[ "$("${P[@]}" -c "set default_transaction_isolation = 'repeatable read'" -f "$RB" 2>&1)" == *ISOLATION_REQUIRED* ]] && [ "$(fn)" = 1 ] && ok "rollback refuses repeatable read" || bad "rb iso"
