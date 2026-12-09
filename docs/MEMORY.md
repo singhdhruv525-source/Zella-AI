@@ -1821,7 +1821,9 @@ applied or deployed.
 - **CRM phone pages look like the admin dashboard (owner, 9 Dec 2026):** the first phone designs (UXKIN patterns
   alone) were rejected; the owner's direction is "Create it like the Zella Voice admin dashboard". Today, Inbox,
   Customers and Leads on a phone reuse the admin's own components (TopTabs band in the industry identity, PillTabs,
-  Metric stat cards, DotText, the Popup phone sheet); UXKIN references stay as supporting patterns (D-82).
+  Metric stat cards, DotText, the Popup phone sheet). Later the same day the owner decided the admin dashboard on a
+  phone is the only reference: UXKIN is no longer used for the CRM phone pages (it was D-82's source; the spec keeps
+  the earlier research as a superseded note).
   `docs/DESIGN_SYSTEM.md` "Phone pages (redesign, 9 Dec 2026)". Settings on a phone gets the same look in its own PR.
 
 ## 6. Lessons learnt (don't repeat these)

@@ -692,15 +692,8 @@ The admin's stat card rules (12 corners, the warning dot, "Not available") reach
 own scope in `admin-polish.css` (`:is(.owner-app, :where(html.pn-phone) .ba-root)`, the same specificity as before),
 not copies. Coral still marks only what is selected or live; status words always show.
 
-UXKIN references, supporting (D-82; studied as patterns only):
-
-| Reference | What it taught |
-| --- | --- |
-| Structured, day agenda (https://uxkin.com/apps/a_k93aWzLVN-4e?platform=ios&screen=s_AhtVauOuo87R) | A month and week strip over the day, the day as a time column with one item per row |
-| Structured, completing a task from the inbox (https://uxkin.com/apps/a_k93aWzLVN-4e?platform=ios&journey=j_UDK5jRD-ZkkK) | Tap an item for a sheet with large actions and one wide action |
-| Apple Stocks, dashboard (https://uxkin.com/apps/a_xxmFiL4n1fTl?platform=ios&screen=s_ZY9d3KLNvm0N) | Compact figures: label, figure and change each on one line |
-| Fresha, browse and discover (https://uxkin.com/apps/a_Hw7pZhJNGo4x?platform=ios&journey=j_ojl80-XODdRl) | One row of filter pills over a count line and a list with one key fact and a status per item |
-| Superlist, manage messages (https://uxkin.com/apps/a_mZEEI7eTUwbE?platform=ios&journey=j_QF2Us-1C55HP) | An inbox row: name with the time at the right, one preview line, an unread mark |
+The only reference is the admin dashboard on a phone (owner, 9 Dec 2026); the UXKIN research done first was
+superseded that day (`docs/superpowers/specs/2026-12-09-crm-phone-design.md`, "Admin dashboard reference").
 
 ### Call card on a phone (owner, 4 Dec 2026; D-82)
 
