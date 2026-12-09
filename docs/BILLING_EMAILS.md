@@ -173,6 +173,28 @@ email attaches a file or says one is attached. Stripe's PDF stays the link for i
 - Buttons: **Pay now** (opens the payment page; "or pay in the app" next to it) and **Update card**, only when action is needed; **View invoice**, **Download PDF**,
   **Billing settings**.
 - Dates in the business's own time zone; amounts as `$1,234.56`.
+- Automatic payment as Stripe has it (D-136): `autoPayOn` comes from the subscription's `collection_method`
+  (`send_invoice` is off), as Stripe last reported it, so an auto-pay-off business with a card on file isn't told its
+  card will be charged. Exception: H1 (the auto pay change itself) carries the owner's chosen value. The mode is
+  only as new as the last `customer.subscription.updated` applied: the worker claims each subscription's events oldest
+  first and a failing one holds later ones back, but one waiting for its parent (`WAITING`) doesn't, so while it waits
+  (retries up to 6 hours apart, quarantined after 7 days) a C1 or A2 made from a later Stripe event reads the earlier
+  `collection_method`; a scheduled email (B1 and A3, from `zella_billing_email_sweep`) before Stripe's event is applied
+  uses the earlier mode too. The recorded mode counts only once a `customer.subscription.updated` for the row's
+  current Stripe subscription was applied: Checkout can put a new subscription on a cancelled business's row and keep
+  the old one's `collection_method`, so until then the new one's mode is "not reported yet" (on; CodeAnt on #687).
+  The trigger `zella_billing_mode_new_subscription` takes that old mode off the row when the subscription id changes
+  and the statement leaves the mode at the value it had (a different value written in the same statement is kept),
+  so a mode on the row is always the current subscription's; a new one whose applied update recorded no mode is not
+  known (CodeAnt nitpick on #687).
+  An applied update that recorded no mode (one applied before owner-pay's handler recorded `collection_method`) is
+  not known: the facts carry `autoPayUnknown` and no `autoPayOn`, and A2, A3, B1 and C1 use neutral words ("You can see
+  how you pay in Zella Voice, under Settings > Billing"), never a card charge or an emailed invoice, and never a
+  promise that the plan continues or renews: A2 and A3 say when the trial ends and the price after it, B1 the next
+  billing date and the amount (CodeAnt on #687). B1's label, subject, headline and date tile follow it ("Billing",
+  "Your next billing date is {date}", "Your next billing date is soon", "Next billing date"; NN-11, tenant review on #687). The SQL file
+  refuses to apply before that handler is in place (CodeAnt on #687). C1 checks for an unknown mode before its no-card
+  line, so with no card on file and the mode unknown it still uses the neutral words.
 - Footer: who it was sent to and their real role (a billing intent goes to the business's owners, so "the owner"), why they get this email, how to stop or change it, support.
 - For card details, show only the card brand and last 4 digits from Stripe (owner decision R59, 27 Nov 2026); no full addresses, no customer (caller) data.
 
