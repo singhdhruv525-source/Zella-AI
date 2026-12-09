@@ -6,7 +6,7 @@ import { Empty, Notice, PageHead, Segment, explain, loadPeople, orThrow, useLoad
 import { ATTEMPT_LABEL, CB_CLOSED, CB_REASON, CB_STATUS, NewCallbackModal, PRIORITY_TONE, when } from "./BusinessWork";
 import { Assignee, useRoster } from "./BusinessLeads";
 import { usePhoneUi } from "./navigation/phoneContext";
-import { PAYMENT_PAUSED, loadPaymentStop, pausedForPayment } from "./paymentStop";
+import { PAYMENT_PAUSED, loadPaymentStop, pausedForPayment, paymentStopStatus } from "./paymentStop";
 import { Skeleton, SwipeRow } from "./navigation/PhoneNav";
 
 /* The callback work queue: what is due now, what is coming, what slipped, and
@@ -108,7 +108,7 @@ function CallbackDetail({ cb, person, last, stop, roster, workspace, startFinish
     onClose();
   }
 
-  const [label, tone] = pausedForPayment(cb, stop) ? [PAYMENT_PAUSED, "warning"] : CB_STATUS[cb.status] ?? [cb.status, ""];
+  const [label, tone] = paymentStopStatus(cb, stop) ?? CB_STATUS[cb.status] ?? [cb.status, ""];
   return (
     <Modal wide title={personName(person) ?? cb.contact_number ?? "Callback"} onClose={onClose} busy={busy}
       description={`${CB_REASON[cb.reason] ?? "Call back"}, ${closed ? `closed ${timeAgo(cb.completed_at ?? cb.updated_at)}` : `due ${when(cb.due_at, tz)}`}`}>
@@ -300,7 +300,7 @@ export function CallbacksPage({ workspace, refreshKey, onNotice, onOpenPerson, o
                   const person = data.people[c.customer_id];
                   const name = personName(person) ?? c.contact_number ?? "Unknown caller";
                   const last = data.last[c.id];
-                  const [label, tone] = pausedForPayment(c, data.stop) ? [PAYMENT_PAUSED, "warning"] : CB_STATUS[c.status] ?? [c.status, ""];
+                  const [label, tone] = paymentStopStatus(c, data.stop) ?? CB_STATUS[c.status] ?? [c.status, ""];
                   const closed = CB_CLOSED.includes(c.status);
                   const blocked = optedOut(person);
                   const late = active === "overdue" || (active === "now" && new Date(c.due_at).getTime() < now);
