@@ -21,9 +21,21 @@ export async function loadPaymentStop(client, businessId) {
 // payments (the existing pay path). Admins get the same words and are told an owner pays: the pay page is the owner's
 // (TEN-9; main session, 5 Dec 2026). Managers, staff and viewers get a short notice with no money details (TEN-9).
 // the reason a write control is hidden, in the banner and on the pages that hide them (Calendar, Tables)
-export const PAYMENT_STOP_READ_ONLY = "You can still look at everything, but nothing can be added or changed until then.";
+// most things, never "nothing": opt outs, billing, support and exports stay open (D-132; CodeAnt on #683)
+export const PAYMENT_STOP_READ_ONLY = "Until then you can look at everything, but most things can't be added or changed.";
+const CHECK_FAILED = "We couldn't check the payment status.";
+const OUT_OF_DATE = "We couldn't check the payment status just now, so this may be out of date.";
+// stop: null before the first answer (nothing shown); unknown: no answer could be read; stale: the last answer, kept
+// after a failed read. A failed read never reads as "not paused" (CodeAnt on #683): with no paused answer to keep it is
+// a neutral notice with Try again, and it never hides a write control by itself (those follow paused only).
 export function paymentStopBanner(role, stop) {
-  if (!stop?.paused) return null;
+  if (!stop) return null;
+  if (!stop.paused) {
+    return stop.unknown || stop.stale
+      ? { kicker: "", title: CHECK_FAILED, body: "", action: null, page: null, tone: "neutral", retry: true }
+      : null;
+  }
+  const mark = stop.stale ? { stale: OUT_OF_DATE, retry: true } : {};
   if (role === "owner" || role === "admin") {
     return {
       kicker: "Action needed",
@@ -32,26 +44,33 @@ export function paymentStopBanner(role, stop) {
       title: stop.reason === "renewal_unpaid"
         ? "Your plan bill is unpaid. Calls are being forwarded to your own phone."
         : "Your plan payment failed. Calls are being forwarded to your own phone.",
-      body: `Your AI receptionist has stopped answering and automations are paused until ${stop.reason === "renewal_unpaid" ? "the bill is paid" : "the payment is made"}. ${PAYMENT_STOP_READ_ONLY}`
+      body: `Your AI receptionist has stopped answering and automations are paused until ${stop.reason === "renewal_unpaid" ? "the bill is paid" : "the payment is made"}. ${PAYMENT_STOP_READ_ONLY} Opt outs, billing, support and exports still work.`
         + (role === "admin" ? " An owner can pay on the Billing page." : ""),
       action: role === "owner" ? "Pay now" : null,
       page: role === "owner" ? "settings/billing/invoices" : null,
+      ...mark,
     };
   }
   return {
     kicker: "Service paused",
     title: "Calls are being forwarded to the business's own phone.",
-    body: `The AI receptionist and automations are paused until the Zella Voice plan is paid. ${PAYMENT_STOP_READ_ONLY}`,
+    // no money or billing words for these roles (TEN-9, D-152; CodeAnt on #683)
+    body: `The AI receptionist and automations are paused. The owner knows what to do. ${PAYMENT_STOP_READ_ONLY}`,
     action: null,
     page: null,
+    ...mark,
   };
 }
 
 // The next state from one read of zella_payment_stop_state ({ data, error }). A passing failure keeps the last answer
-// (never "all good" on a failure, UX-1); never known stays null (nothing claimed). The function not installed yet means
+// marked out of date (never "all good" on a failure, UX-1); never known is unknown. The function not installed yet means
 // no stop can be enforced.
 const NOT_INSTALLED = new Set(["PGRST202", "42883"]);
 export function nextPaymentStop(prev, { data, error } = {}) {
-  if (error) return NOT_INSTALLED.has(error.code) ? { paused: false, since: null } : prev ?? null;
+  if (error) {
+    if (NOT_INSTALLED.has(error.code)) return { paused: false, since: null };
+    // the last answer, marked out of date; with none, unknown (CodeAnt on #683)
+    return prev ? { ...prev, stale: true } : { paused: false, since: null, unknown: true };
+  }
   return data ?? { paused: false, since: null };
 }
