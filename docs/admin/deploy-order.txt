@@ -55,7 +55,7 @@ zella_business_email_pending_domains
 zella_business_staff_notes               keeps: business_staff_notes; rename: business_staff_notes.business_id -> archived_business_id; the rollback keeps every note (business_id renamed archived_business_id, so business exports no longer find them), never deletes data (DB-4)
 zella_admin_attention
 zella_go_live_payment_wording
-zella_industry_identity
+# zella_industry_identity was applied on 9 Dec 2026 (sql/MANIFEST, migration 20261209051404); the next files still need it first
 zella_admin_industry_reads
 zella_admin_businesses_page
 zella_admin_setup_state

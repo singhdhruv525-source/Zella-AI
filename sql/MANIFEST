@@ -169,3 +169,6 @@ zella_calls_at_same_time                 # log 20261208191640 (card 10)
 zella_preset_field_privacy               # log 20261208191859 (card 11)
 zella_checkout_never_sent                # log 20261208192223 (card 12)
 zella_merge_ledger                       # log 20261208192357 (card 13; 13a, the concurrent index prebuild, skipped)
+# 9 Dec 2026 (owner: "Apply step 1 now"; scratchpad deploy log). Industry themes step 1; the file as on main (md5 8cc3de6f),
+# applied with lock_timeout 2s set before its begin, no change to the file.
+zella_industry_identity                  # log 20261209051404 (28 industries, 28 seeded identities; functions 401eec69, f54b3c77, e6c5aaae, 68c3b977)

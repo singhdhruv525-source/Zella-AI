@@ -109,6 +109,13 @@ inactive, last updated 26 Nov 2026), so the shared-number STOP rule is not calle
 file accepts; it needs a reviewed rebuild). `sql/live/production.fingerprint` is the owner's read-only capture after
 `zella_merge_ledger` (256 groups, 5,066 items), equal to the isolated build in production's order.
 
+**9 Dec 2026 production apply (owner: "Apply step 1 now"):** `sql/zella_industry_identity.sql` (industry themes step
+1), migration 20261209051404, the file as on main with `lock_timeout` 2s set before its transaction. Checked read only
+afterwards: 28 industries, 28 seeded identities, none with ink under 4.5:1 on its tint, the shape check present, and
+its four functions as the file pins them (`401eec69`, `f54b3c77`, `e6c5aaae`, `68c3b977`); now in `sql/MANIFEST`. Step
+2 (`sql/zella_workspace_identity.sql`, #749, so the CRM's workspace carries `industry_identity`) is built, not applied.
+`sql/live/production.fingerprint` is the 9 Dec capture, taken read only on production after this apply (256 groups, 5,071 items).
+
 **Database (checked read only 28 Nov 2026 against Supabase's migration log and the SQL editor applies recorded below):** every migration on `main` is applied; `docs/SCHEMA_STATUS.md` rows that said built, not applied were updated the same day. On 28 Nov 2026, with the owner's
 approval, `sql/zella_voice_samples.sql` and `sql/zella_admin_mfa.sql` were applied and the `voice-sample` edge function
 deployed (details under Open problems). `sql/zella_workflow_alert_email.sql` was dropped on the owner's decision (28 Nov
