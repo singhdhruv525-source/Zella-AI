@@ -5,6 +5,7 @@
 // map, and index.ts writes them after the action succeeds.
 
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { charCount, textChars } from "./reason_chars.ts";
 
 type Json = Record<string, unknown>;
 
@@ -245,8 +246,8 @@ export function configHandlers(admin: SupabaseClient, fields: Json, kit: ConfigK
   const industrySetActive = async () => {
     const industryId = requireId(fields.industryId, "industry");
     if (typeof fields.active !== "boolean") throw new InputError("Say whether the industry should be active");
-    const reason = text(fields.reason, 300);
-    if (reason.length < 3) throw new InputError("Give a short reason (it goes in the audit log)");
+    const reason = textChars(fields.reason, 300);
+    if (charCount(reason) < 3) throw new InputError("Give a short reason (it goes in the audit log)");
     const industry = await industryOf(industryId);
     const active = fields.active;
     const { count, error: countError } = await admin.from("businesses").select("id", { count: "exact", head: true })
@@ -327,8 +328,8 @@ export function configHandlers(admin: SupabaseClient, fields: Json, kit: ConfigK
     if (role !== SENSITIVE_ROLE) throw new InputError("Only a Zella Voice owner can change whether an industry is sensitive.", 403);
     const industryId = requireId(fields.industryId, "industry");
     if (typeof fields.sensitive !== "boolean") throw new InputError("Say whether the industry is sensitive");
-    const reason = text(fields.reason, 300);
-    if (reason.length < 3) throw new InputError("Give a short reason (it goes in the audit log)");
+    const reason = textChars(fields.reason, 300);
+    if (charCount(reason) < 3) throw new InputError("Give a short reason (it goes in the audit log)");
     const { data, error } = await admin.from("industries").select("id, name, sensitive, sensitive_changed_at").eq("id", industryId).maybeSingle();
     if (missingColumn(error)) throw new InputError("Industry data isn't switched on yet", 409);
     if (error) throw error;

@@ -23,6 +23,7 @@ export const PROVIDER_PERMISSIONS: Record<string, string> = {
   number_order_request: "telephony.manage",
   number_order_decide: "businesses.view",   // the database decides: the owner or the partner (sql/zella_number_order_approvers.sql)
   number_order_cancel: "telephony.manage",
+  number_order_cancel_approved: "businesses.view",   // the database decides: the owner or the partner (sql/zella_number_order_cancel_approved.sql)
   number_order_resolve: "businesses.view",
   provider_errors: "telephony.manage",
 };
@@ -34,6 +35,7 @@ export const ORDERS_OFF = "Number ordering is off. A Zella Voice owner switches 
 // the owner or the partner typing the number (number_order_decide).
 export const CONFIRM_WORD: Record<string, string> = { purchase: "REQUEST", release: "RELEASE" };
 // Owner decision A4 (1 Dec 2026): a request is recorded while ordering isn't on; this is what the admin is told.
+export const CANCEL_APPROVED_NOT_INSTALLED = "Canceling an approved order needs the latest Zella Voice database update. Nothing was changed.";
 export const ORDERING_OFF_RECORDED = "Request saved. Number ordering is off, so nothing is bought or released until it is on and a Zella Voice owner approves the request.";
 export const PROVIDER_TIMEOUT_MS = 10_000;
 
@@ -89,6 +91,8 @@ const REFUSALS: Record<string, [string, number]> = {
   INVALID_OUTCOME: ["Choose what the provider shows: done or not done.", 400],
   NUMBER_RELEASE_OPEN: ["A release of this number is open, so it can't be assigned now.", 409],
   ORDERS_OFF: [ORDERS_OFF, 409],   // the database refuses to place an order while ordering is off (A4, ARC-8)
+  REASON_LENGTH: ["Give a reason of 10 to 300 characters (it goes in the audit log).", 400],
+  ORDER_CLAIMED: ["This order is already being placed or was sent to the provider, so it can't be canceled here.", 409],
 };
 
 const mask = (n: unknown) => (typeof n === "string" && n.length > 4 ? `…${n.replace(/\D/g, "").slice(-4)}` : null);
@@ -302,6 +306,24 @@ export function providerHandlers(admin: SupabaseClient, fields: Json, kit: Platf
     order: await rpc("zella_number_order_cancel", { p_actor: userId, p_id: kit.requireId(fields.id, "order"), p_reason: text(fields.reason, 300) }),
   });
 
+  // An approved order that was never claimed (owner decision, 3 Dec 2026): the owner or the partner cancels it, checked
+  // in the database; nothing is sent to a provider.
+  const number_order_cancel_approved = async () => {
+    const id = kit.requireId(fields.id, "order");
+    // the reason goes whole (up to a safety cap well above the limit): the database counts it and refuses more than 300
+    // characters (REASON_LENGTH); cutting it here would save a shortened reason in the audit row instead
+    const { data, error } = await admin.rpc("zella_number_order_cancel_approved", { p_actor: userId, p_id: id, p_reason: text(fields.reason, 2000) });
+    if (error) {
+      const m = String(error.message ?? "");
+      if ((error as { code?: string }).code === "PGRST202" || /Could not find the function|does not exist/.test(m)) throw new InputError(CANCEL_APPROVED_NOT_INSTALLED, 503);
+      if (m.includes("OWNER_REQUIRED")) throw new InputError("Only a Zella Voice owner or partner can cancel an approved order.", 403);   // zella_platform_is_approver (D-80)
+      const code = Object.keys(REFUSALS).find((c) => m.includes(c));
+      if (code) throw new InputError(REFUSALS[code][0], REFUSALS[code][1]);
+      throw error;
+    }
+    return { order: data as Json };
+  };
+
   // Read only. Calls that ended with an error at Vapi, and webhook deliveries Telnyx couldn't make. Caller numbers are
   // masked; nothing is stored.
   const provider_errors = async () => {
@@ -330,7 +352,7 @@ export function providerHandlers(admin: SupabaseClient, fields: Json, kit: Platf
   };
 
   const handlers: Record<string, () => Promise<unknown>> = {
-    provider_overview, number_search, number_order_request, number_order_decide, number_order_cancel, number_order_resolve, provider_errors,
+    provider_overview, number_search, number_order_request, number_order_decide, number_order_cancel, number_order_cancel_approved, number_order_resolve, provider_errors,
   };
   // Every order step is audited by its database function, in the same transaction, so nothing is added here.
   const audited: Record<string, (r: Json) => Json> = {};

@@ -1220,6 +1220,21 @@ refusal with a plain 409). Each step needs the owner's approval (`NN-4`).
   and functions only: `released_phone_numbers` and `released_phone_ids` stay with every record (DB-4, declared
   `keeps:` in `docs/admin/deploy-order.txt`), still server only, and are used again if the file is applied again.
 
+## Cancel an approved number order (owner decision, 3 Dec 2026; #169 rebuild R2)
+
+Each step needs its own approval (`NN-4`).
+
+1. `sql/zella_number_order_cancel_approved.sql`, after `sql/zella_platform_approvers.sql` (it asks
+   `zella_platform_is_approver`). It adds one function and replaces nothing.
+2. Deploy `owner-provision-business` (`providers.ts`, action `number_order_cancel_approved`). Deployed first, the action
+   answers that it needs the latest database update and changes nothing.
+3. The web build (AI and phone, Numbers, Orders and moves: "Cancel order" on an approved order).
+
+Rollback: the previous web build, the previous edge function, then
+`sql/rollback/zella_number_order_cancel_approved_rollback.sql`. Orders it canceled stay canceled. Its line in `docs/admin/deploy-order.txt` is
+after `zella_number_order_requests_off` (#401). The edge sends the reason whole (capped at 2000 characters), so the
+database refuses one over 300 characters (`REASON_LENGTH`) rather than saving it cut short.
+
 ## Owner invitation acceptance (CodeRabbit finding, PR #218; 4 Dec 2026)
 
 `sql/zella_owner_invitation_acceptance.sql` replaces one function, `zella_accept_my_invitations()`. It needs nothing

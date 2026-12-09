@@ -6,6 +6,7 @@
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { DraftAge } from "./lifecycle.ts";
+import { charCount, textChars } from "./reason_chars.ts";
 
 type Json = Record<string, unknown>;
 
@@ -264,8 +265,8 @@ export function settingsHandlers(admin: SupabaseClient, fields: Json, ctx: { use
 
     maintenance_save: async () => {
       if (!isOwner && ctx.role !== "super_admin") throw new k.InputError("Only a Zella Voice owner or super admin can change maintenance mode", 403);
-      const reason = k.text(fields.reason, 300);
-      if (reason.length < 3) throw new k.InputError("Give a reason (kept in the audit log)");
+      const reason = textChars(fields.reason, 300);
+      if (charCount(reason) < 3) throw new k.InputError("Give a reason (kept in the audit log)");
       const active = k.bool(fields.active, false);
       const value = {
         active, message: k.text(fields.message, 300) || null,
@@ -552,8 +553,8 @@ export function settingsHandlers(admin: SupabaseClient, fields: Json, ctx: { use
       const id = k.requireId(fields.id, "number");
       const status = k.text(fields.status, 10);
       if (!["active", "paused"].includes(status)) throw new k.InputError("Choose active or paused");
-      const reason = k.text(fields.reason, 300);
-      if (reason.length < 3) throw new k.InputError("Give a reason (kept in the audit log)");
+      const reason = textChars(fields.reason, 300);
+      if (charCount(reason) < 3) throw new k.InputError("Give a reason (kept in the audit log)");
       const before = check(await admin.from("business_phone_numbers").select("business_id, e164, status").eq("id", id).maybeSingle());
       if (!before) throw new k.InputError("Number not found", 404);
       const res = await admin.from("business_phone_numbers").update({ status }).eq("id", id);

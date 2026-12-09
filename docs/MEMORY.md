@@ -908,6 +908,8 @@ most often needed:
   off has locked it waits and is then refused, an off that reaches it after a claim waits for that claim (which places
   its order), and an off never commits between the claim's check and its placing. An order already claimed (Being placed) when the
   off commits still goes to the provider; the off stops every claim after it (CodeAnt on #401).
+  An approved order that was never placed is canceled by either owner with a reason (owner decision, 3 Dec 2026;
+  R2, `sql/zella_number_order_cancel_approved.sql`, built, not applied).
 - **D-82, phone design with UXKIN (owner, 4 Dec 2026):** "Everything related to phone design should be handled by
   uxkin plugin." Every phone (small screen, 360 px) design decision starts from real app references in the UXKIN tools
   (`find_ui_references`, `get_journey`), and the pull request names the references used. References are studied as

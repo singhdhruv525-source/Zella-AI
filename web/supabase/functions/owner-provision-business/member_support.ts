@@ -3,6 +3,7 @@
 //
 // Permission: businesses.manage. A fresh admin code (ACC-19) is not built yet, so each action needs a typed reason
 // instead; when ACC-19 lands, its step up check is added in front of these.
+import { charCount } from "./reason_chars.ts";
 export const MEMBER_SUPPORT_PERMISSION = "businesses.manage";
 export const MEMBER_REASON = { min: 10, max: 300 };
 export const MEMBER_STATUSES = ["active", "suspended"] as const;
@@ -10,8 +11,8 @@ export const MEMBER_STATUSES = ["active", "suspended"] as const;
 export type Member = { user_id: string; role: string; status: string };
 
 export function reasonProblem(reason: string): string | null {
-  if (reason.length < MEMBER_REASON.min) return `Give a reason of at least ${MEMBER_REASON.min} characters`;
-  if (reason.length > MEMBER_REASON.max) return `Keep the reason under ${MEMBER_REASON.max} characters`;
+  if (charCount(reason) < MEMBER_REASON.min) return `Give a reason of at least ${MEMBER_REASON.min} characters`;
+  if (charCount(reason) > MEMBER_REASON.max) return `Keep the reason under ${MEMBER_REASON.max} characters`;
   return null;
 }
 

@@ -460,6 +460,7 @@
     "telephony.number_move_rejected": "Rejected moving a number",
     "telephony.number_move_stopped": "The business stopped moving its number",
     "telephony.number_order_approved": "Approved a phone number order",
+    "telephony.number_order_approved_cancelled": "Canceled an approved phone number order",
     "telephony.number_order_cancelled": "Canceled a phone number order",
     "telephony.number_order_completed": "Phone number order completed",
     "telephony.number_order_failed": "Phone number order failed",

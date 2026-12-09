@@ -204,7 +204,7 @@ test("a confirm's own fields wait while saving, and its Cancel goes through the 
 });
 
 test("a reason has no length limit unless its preset sets one (the settings confirm had none before the pop-up)", async () => {
-  const { reasonMax } = await import("../src/ui/popupLogic.js");
+  const { reasonMax, reasonMaxUnits: reasonMaxUnits_ } = await import("../src/ui/popupLogic.js");
   const { readFileSync } = await import("node:fs");
   assert.equal(reasonMax({ label: "Reason", min: 3, rows: 2 }), undefined, "the settings confirm sets no maximum, so a 400 character reason reaches onConfirm whole");
   assert.equal(reasonMax({ min: 3, max: 300 }), 300, "an explicit maximum is kept");
@@ -212,7 +212,26 @@ test("a reason has no length limit unless its preset sets one (the settings conf
   assert.equal(reasonMax(null), undefined);
   const confirm = readFileSync(new URL("../src/ui/ConfirmPopup.jsx", import.meta.url), "utf8");
   assert.doesNotMatch(confirm, /maxLength=\{reason\.max \?\? 300\}/, "no hidden 300 character default in the box itself");
-  assert.equal((confirm.match(/maxLength=\{reasonMax\(reason\)\}/g) ?? []).length, 2, "the one line and the multi line box both use the preset's maximum");
+  assert.equal((confirm.match(/maxLength=\{reasonMaxUnits\(reason\)\} onChange=\{\(e\) => setText\(clampReason\(e\.target\.value, reason\)\)\}/g) ?? []).length, 2, "the one line and the multi line box both use the preset's maximum (in characters)");
+  assert.equal(reasonMaxUnits_({ label: "Reason", min: 3, rows: 2 }), undefined, "no maximum: no cap in the box either");
   const kit = readFileSync(new URL("../src/settings/SettingsKit.jsx", import.meta.url), "utf8");
   assert.match(kit, /reason=\{reason \? \{ label: "Reason", hint: "Kept in the audit log\.", min: 3, rows: 2 \} : null\}/, "the settings confirm still sets no maximum");
+});
+
+// CodeAnt nitpick on #602: a reason's length is counted in characters (Unicode code points), as the validator and the
+// database count it (length(), REASON_LENGTH), never in UTF-16 units as HTML maxlength does: 300 emoji are 300 characters
+test("a reason's limits count characters (code points), not UTF-16 units", async () => {
+  const { clampReason, reasonShort, reasonMaxUnits } = await import("../src/ui/popupLogic.js");
+  const { readFileSync } = await import("node:fs");
+  const r = { min: 10, max: 300 };
+  const e300 = "😀".repeat(300);
+  assert.equal(clampReason(e300, r), e300, "300 emoji (600 UTF-16 units) are kept whole");
+  assert.equal([...clampReason(e300 + "😀", r)].length, 300, "the 301st character is cut");
+  assert.equal(clampReason("abc", { min: 3 }), "abc", "no max: unchanged");
+  assert.equal(reasonShort("😀".repeat(9), { required: true, min: 10 }), true);
+  assert.equal(reasonShort("😀".repeat(10), { required: true, min: 10 }), false, "10 emoji are 10 characters");
+  assert.equal(reasonMaxUnits(r), 600, "the browser's own cap never cuts below 300 characters");
+  const popup = readFileSync(new URL("../src/ui/ConfirmPopup.jsx", import.meta.url), "utf8");
+  assert.doesNotMatch(popup, /maxLength=\{reasonMax\(reason\)\}/);
+  assert.match(popup, /onChange=\{\(e\) => setText\(clampReason\(e\.target\.value, reason\)\)\}/);
 });

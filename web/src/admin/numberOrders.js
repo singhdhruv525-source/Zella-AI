@@ -50,3 +50,25 @@ export function requestOutcome(r) {
   if (r.ordering && r.ordering.live === false && r.ordering.message) return r.ordering.message;
   return "Request sent for approval. Nothing is bought or released until a Zella Voice owner who didn't ask approves it.";
 }
+
+// An approved order that was never claimed (for example, ordering was switched off after the approval): either Zella
+// Voice owner may cancel it (owner decision, 3 Dec 2026; sql/zella_number_order_cancel_approved.sql decides again).
+// Once claimed or sent it can't be canceled here.
+export function canCancelApproved(row, { owner }) {
+  return row?.status === "approved" && Boolean(owner);
+}
+// "" when the reason can be sent; the database checks it again (REASON_LENGTH). Counted as the database counts it,
+// length(btrim(reason)) in characters, not UTF-16 units (CodeAnt nitpick on #602), of what it receives: the dialog sends
+// the reason trimmed by JS (ConfirmPopup: text.trim(), tabs and line breaks too), so it is trimmed the same way here
+// (reviewer P3 on #602).
+export function cancelReasonProblem(reason) {
+  const n = [...String(reason ?? "").trim()].length;
+  return n >= 10 && n <= 300 ? "" : "Give a reason of 10 to 300 characters.";
+}
+// number_order_cancel_approved's answer for this order: cancelled. Anything else isn't known to have changed (UX-2).
+export function cancelledOrder(r, id) {
+  if (!r?.order || typeof r.order !== "object" || r.order.id !== id || r.order.status !== "cancelled") {
+    throw new Error("The answer couldn't be read, so it isn't known whether the order was canceled. Reload the page to check before trying again.");
+  }
+  return r.order;
+}

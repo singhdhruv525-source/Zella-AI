@@ -106,6 +106,68 @@ test("one Ask to buy a number on the page (the page head's), and the Orders tabl
   assert.match(page, /^const ACTION_CELL = "col-actions";$/m);
 });
 
+// #169 rebuild R2 (owner decision, 3 Dec 2026): an approved order that was never claimed
+test("an approved order that wasn't claimed is offered Cancel to either Zella Voice owner, never once claimed or sent", async () => {
+  const { canCancelApproved, cancelReasonProblem } = await import("../src/admin/numberOrders.js");
+  const row = { status: "approved", requested_by: "a", decided_by_email: "owner@example.com" };
+  assert.equal(canCancelApproved(row, { owner: true }), true);
+  assert.equal(canCancelApproved(row, { owner: false }), false);
+  for (const s of ["requested", "placing", "completed", "failed", "needs_check", "rejected", "cancelled"]) assert.equal(canCancelApproved({ ...row, status: s }, { owner: true }), false, s);
+  assert.match(cancelReasonProblem("too short"), /10 to 300 characters/);
+  assert.match(cancelReasonProblem("x".repeat(301)), /10 to 300 characters/);
+  assert.equal(cancelReasonProblem("  Ordering was switched off  "), "");
+  // CodeAnt nitpick on #602: counted as the database counts (length(btrim(reason))): characters, not UTF-16 units, and
+  // only spaces trimmed, so the page and REASON_LENGTH agree on every reason
+  assert.match(cancelReasonProblem("\u{1F4DE}".repeat(5)), /10 to 300 characters/);   // 5 characters, 10 UTF-16 units
+  assert.equal(cancelReasonProblem("\u{1F4DE}".repeat(200)), "");                    // 200 characters, 400 UTF-16 units
+  assert.match(cancelReasonProblem("\u{1F4DE}".repeat(301)), /10 to 300 characters/);
+  // the reason reaches the database already trimmed by the dialog (ConfirmPopup: text.trim(), which also drops tabs and
+  // line breaks), so it is counted after a JS trim (reviewer P3 on #602): a tab then 9 letters is 9 characters there
+  assert.match(cancelReasonProblem("\tabcdefghi"), /10 to 300 characters/);
+  assert.match(cancelReasonProblem("\n abcdefghi \n"), /10 to 300 characters/);
+  assert.equal(cancelReasonProblem("\tabcdefghij\n"), "");
+  assert.match(cancelReasonProblem(" ".repeat(20) + "abc"), /10 to 300 characters/);
+  const page = readFileSync(new URL("../src/admin/ProviderOrders.jsx", import.meta.url), "utf8");
+  assert.match(page, /canCancelApproved\(r, \{ owner \}\)/);   // owner is isPlatformOwner(me): the owner or the partner (D-80)
+  assert.match(page, /cancelReasonProblem\(reason\)/);
+});
+
+test("a cancel of an approved order is reported only from an answer that names this order as cancelled", async () => {
+  const { cancelledOrder } = await import("../src/admin/numberOrders.js");
+  assert.deepEqual(cancelledOrder({ order: { id: "o1", status: "cancelled" } }, "o1"), { id: "o1", status: "cancelled" });
+  for (const bad of [{}, null, { order: {} }, { order: { id: "o2", status: "cancelled" } }, { order: { id: "o1", status: "approved" } }]) {
+    assert.throws(() => cancelledOrder(bad, "o1"), /isn't known whether the order was canceled/, JSON.stringify(bad));
+  }
+  const page = readFileSync(new URL("../src/admin/ProviderOrders.jsx", import.meta.url), "utf8");
+  assert.match(page, /cancelledOrder\(await callOwnerFunction\("number_order_cancel_approved", \{ id: dialog\.cancelApproved\.id, reason \}\), dialog\.cancelApproved\.id\)/);
+});
+
+// #602 screen team must-fix (owner M1, design 1, UX M1 to M4): never two buttons called Cancel; one name for the row
+// action; the body says who approved what and what canceling means; the field itself holds the 10 to 300 rule
+// (UX-6, UX-10, BRD-4).
+test("cancel pop-ups: Keep the order to go back, Cancel order on every row, the reason rule in the field (UX-6, BRD-4)", () => {
+  const page = readFileSync(new URL("../src/admin/ProviderOrders.jsx", import.meta.url), "utf8");
+  const pops = page.split("<ReasonConfirm title={`Cancel ").slice(1);
+  assert.equal(pops.length, 2);
+  for (const p of pops) {
+    const open = p.slice(0, p.indexOf("onConfirm"));
+    assert.match(open, /cancelLabel="Keep the order"/);
+    assert.match(open, /confirmLabel="Cancel the order"/);
+  }
+  // the approved order's rule is the database's (10 to 300, sql/zella_number_order_cancel_approved.sql); a requested
+  // order's cancel keeps its own (3 or more, sql/zella_number_orders.sql), so the page never adds a rule of its own
+  assert.match(pops.find((p) => p.startsWith("the approved order")), /reason=\{CANCEL_REASON\}/);
+  assert.doesNotMatch(pops.find((p) => p.startsWith("the order")).slice(0, 400), /reason=/);
+  assert.match(page, /const CANCEL_REASON = \{ min: 10, max: 300, hint: "10 to 300 characters\. Kept in the audit log\.", tooShort: "Give a reason of at least 10 characters\." \};/);
+  assert.doesNotMatch(page, />Cancel<\/button>/);
+  assert.equal((page.match(/>Cancel order<\/button>/g) ?? []).length, 2);
+  assert.match(page, /approved buying this number\. It hasn't been placed yet\. If you cancel it, nothing is sent to Telnyx or Vapi\. You can ask for the number again later\./);
+  assert.match(page, /approved releasing this number\. It hasn't been released yet\. If you cancel it, nothing is sent to Telnyx or Vapi and the number stays\./);
+  assert.doesNotMatch(page, /The reason needs 10 to 300 characters/);
+  const popup = readFileSync(new URL("../src/ui/ConfirmPopup.jsx", import.meta.url), "utf8");
+  assert.match(popup, /export function ReasonConfirm\(\{ onConfirm, reason = null, \.\.\.rest \}\)/);
+});
+
 // #401 owner-reviewer recheck MUST: a card's header actions keep their full width at 1280 ("Ask to release a number"
 // was cut to "to release a num"); they wrap under the title only when there's no room (UX-21)
 test("a card header's action buttons never shrink below their words (UX-21)", () => {

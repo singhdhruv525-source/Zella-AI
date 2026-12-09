@@ -14,7 +14,9 @@ import {
 
 const fn = (name) => new URL(`../supabase/functions/owner-provision-business/${name}`, import.meta.url);
 const toUrl = (src) => "data:text/javascript;base64," + Buffer.from(src).toString("base64");
-const settingsUrl = toUrl(stripTypeScriptTypes(readFileSync(fn("settings.ts"), "utf8")));
+// settings.ts imports reason_chars.ts (#602): a data: module can't resolve a relative import, so it is inlined the same way
+const reasonUrl = toUrl(stripTypeScriptTypes(readFileSync(fn("reason_chars.ts"), "utf8")));
+const settingsUrl = toUrl(stripTypeScriptTypes(readFileSync(fn("settings.ts"), "utf8")).replace('"./reason_chars.ts"', JSON.stringify(reasonUrl)));
 const usersUrl = toUrl(stripTypeScriptTypes(readFileSync(fn("users.ts"), "utf8")));
 const server = await import(toUrl(stripTypeScriptTypes(readFileSync(fn("businesses.ts"), "utf8"))
   .replace('"./settings.ts"', JSON.stringify(settingsUrl)).replace('"./users.ts"', JSON.stringify(usersUrl))));

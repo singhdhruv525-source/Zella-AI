@@ -7,7 +7,7 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { CloseButton, Popup, FootNote, Saving } from "./Popup";
 import { Alert, Field, IconRow, IconRows, Tag, TypedConfirm, What } from "./PopupParts";
-import { reasonMax, reasonShort, typedState } from "./popupLogic.js";
+import { clampReason, reasonMaxUnits, reasonShort, typedState } from "./popupLogic.js";
 import { needsFreshCode } from "../adminAccess";
 import { verifyMfaCode } from "../mfa";
 import { friendlyError } from "../admin/adminOps";
@@ -87,8 +87,8 @@ export function ConfirmPopup({
         {reason && (
           <Field label={reason.label ?? "Reason"} icon="chat" hint={reason.hint === undefined ? "Kept in the audit log." : reason.hint}>
             {area
-              ? <textarea rows={reason.rows ?? 3} value={text} maxLength={reasonMax(reason)} onChange={(e) => setText(e.target.value)} placeholder={reason.placeholder ?? ""} disabled={busy} />
-              : <input value={text} maxLength={reasonMax(reason)} onChange={(e) => setText(e.target.value)} placeholder={reason.placeholder ?? ""} disabled={busy} />}
+              ? <textarea rows={reason.rows ?? 3} value={text} maxLength={reasonMaxUnits(reason)} onChange={(e) => setText(clampReason(e.target.value, reason))} placeholder={reason.placeholder ?? ""} disabled={busy} />
+              : <input value={text} maxLength={reasonMaxUnits(reason)} onChange={(e) => setText(clampReason(e.target.value, reason))} placeholder={reason.placeholder ?? ""} disabled={busy} />}
           </Field>
         )}
         {code !== null && (
@@ -117,10 +117,11 @@ export function GuardConfirm({ tone = "", reasonLabel = "Reason", reasonRequired
 }
 
 // A change that needs a reason (the server requires it and keeps it in the audit log); the action says what is missing.
-export function ReasonConfirm({ onConfirm, ...rest }) {
+// reason (optional): the server's own length rule and words for it, laid over the defaults (min, max, hint, tooShort).
+export function ReasonConfirm({ onConfirm, reason = null, ...rest }) {
   return (
     <ConfirmPopup {...rest} check="message" errorText={friendlyError}
-      reason={{ label: "Reason", min: 3, max: 300, rows: 1, placeholder: "Why you're doing this", tooShort: "Give a short reason (it goes in the audit log)." }}
+      reason={{ label: "Reason", min: 3, max: 300, rows: 1, placeholder: "Why you're doing this", tooShort: "Give a short reason (it goes in the audit log).", ...reason }}
       onConfirm={({ reason }) => onConfirm(reason)} />
   );
 }
