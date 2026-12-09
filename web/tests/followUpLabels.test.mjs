@@ -22,6 +22,19 @@ test("a pending or running follow up names its channel", () => {
   assert.equal(followLabel({ status: "cancelled", channel: "email" }), "Follow up email canceled");
 });
 
+test("a finished follow up's outcome follows its channel (reviewer P3 on #682)", () => {
+  const done = (channel, outcome) => followLabel({ status: "done", channel, outcome, attempts: 2, max_attempts: 2 });
+  assert.equal(done("call", "failed"), "Call failed after 2 of 2 tries");
+  assert.equal(done("sms", "failed"), "Text failed after 2 of 2 tries");
+  assert.equal(done("email", "failed"), "Email failed after 2 of 2 tries");
+  assert.equal(done(undefined, "failed"), "Call failed after 2 of 2 tries", "call is the column's default");
+  assert.equal(done("call", "rescheduled"), "Rebooked after the follow up call");
+  assert.equal(done("sms", "rescheduled"), "Rebooked after the follow up text");
+  assert.equal(done("email", "rescheduled"), "Rebooked after the follow up email");
+  assert.equal(done("sms", "sms_sent"), "Follow up text sent");
+  assert.equal(done("email", "email_sent"), "Follow up email sent");
+});
+
 test("a follow up skipped during the pause reads paused, with a pause status, not Done", () => {
   const f = { status: "skipped", outcome: "message_only", channel: "sms", completed_at: "2026-12-05T11:00:00Z" };
   assert.equal(followLabel(f, stop), PAYMENT_PAUSED);
