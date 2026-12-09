@@ -38,6 +38,7 @@ function base(c: Call): Response {
   if (c.url.endsWith("/rpc/zella_google_profile_candidates_save") || c.url.endsWith("/rpc/zella_google_profile_candidates")) return j(LIST);
   if (c.url.endsWith("/rpc/zella_google_profile_link")) return j({ linked: true, location_title: "Shop A", not_posted: 0 });
   if (c.url.endsWith("/rpc/zella_google_profile_disconnect")) return j({ disconnected: true, token: "test-refresh-token" });
+  if (c.url.endsWith("/rpc/zella_google_profile_status")) return j({ status: "connected", can_connect: true });
   if (c.url.endsWith("/rpc/zella_google_profile_revoke_result")) return j("recorded");
   if (c.url === "https://oauth2.googleapis.com/token") return j(TOKEN);
   if (c.url === "https://oauth2.googleapis.com/revoke") return j({});
@@ -285,6 +286,17 @@ Deno.test("finish: disconnected while the list was read: never says the sign-in 
     assertEquals([r.status, body.ok, body.error, body.saved], [400, false, "not_connected", false]);
     assert(calls.some((c) => c.url.endsWith("connection_save")));
   }));
+// CodeAnt nitpick on #268 (index.ts:235): a disconnect while Google's list was read, and then the list failed: the
+// connection is asked for again, so the answer never says the sign-in was saved when it no longer is
+Deno.test("finish: disconnected while a failed list was read: never says the sign-in was saved", mock(
+  (c) => c.url.includes("mybusinessaccountmanagement") ? j({}, 503) : c.url.endsWith("/rpc/zella_google_profile_status") ? j({ status: "disconnected" }) : null, async (calls) => {
+    const r = await post({ action: "finish", code: "CODE", state: await state() });
+    const body = await r.json();
+    assertEquals([r.status, body.ok, body.error, body.saved], [400, false, "not_connected", false]);
+    const ask = calls.find((c) => c.url.endsWith("/rpc/zella_google_profile_status"))!;
+    assertEquals([ask.headers.Authorization, JSON.parse(ask.body)], ["Bearer user-jwt", { p_business_id: B }]);
+  }));
+
 Deno.test("finish: no profiles on that Google account is an empty list, not an error", mock(
   (c) => c.url.includes("mybusinessaccountmanagement") ? j({}) : c.url.endsWith("candidates_save") ? j([]) : null, async (calls) => {
     const r = await post({ action: "finish", code: "CODE", state: await state() });
@@ -525,4 +537,18 @@ Deno.test("disconnect: no per business limit is used up before the database deci
 Deno.test("an unknown action", mock(() => null, async () => {
   const r = await post({ action: "post_reply", business_id: B });
   assertEquals(r.status, 400);
+}));
+
+// CodeAnt nitpick on #268 (index.ts:246): a business paused or closed after its profiles were listed can't link one
+// (link refuses business_not_active), so the list never offers it: each choice says why
+Deno.test("candidates: a business no longer active offers no profile to link, and says why", mock(
+  (c) => c.url.endsWith("connect_check") ? j("business_not_active") : null, async () => {
+    const r = await post({ action: "candidates", business_id: B });
+    const body = await r.json();
+    assertEquals([r.status, body.ok], [200, true]);
+    assertEquals(body.candidates.map((x: { can_link: boolean; reason: string | null }) => [x.can_link, x.reason]), [[false, "business_not_active"]]);
+  }));
+Deno.test("candidates: an active business's list is as the database sent it", mock(() => null, async () => {
+  const body = await (await post({ action: "candidates", business_id: B })).json();
+  assertEquals(body.candidates, LIST);
 }));

@@ -232,7 +232,13 @@ export const handle = withCors(async (req: Request): Promise<Response> => {
       p_google_email: id.email, p_scopes: t.body.scope, p_refresh_token: t.body.refresh_token, p_nonce_hash: await nonceHash(s.n) });
     if (!saved.ok) return failed(saved.error);
     const found = await listProfiles(t.body.access_token);
-    if (found === null) return json({ ok: false, error: "google_list_unavailable", saved: true }, 502);
+    if (found === null) {
+      // the connection is asked for again (CodeAnt nitpick on #268): a disconnect while the list was read leaves none, so
+      // the answer never says the sign-in was saved; when it can't be read, it was saved just before, so that stands
+      const now = await asPerson("zella_google_profile_status", { p_business_id: s.b });
+      if (now.ok && asObject(now.value)?.status !== "connected") return json({ ok: false, error: "not_connected", saved: false }, 400);
+      return json({ ok: false, error: "google_list_unavailable", saved: true }, 502);
+    }
     // with the Google account that fetched it: a late list from an earlier sign-in is refused (STALE_SIGN_IN)
     const list = await asServer("zella_google_profile_candidates_save", { p_user_id: s.u, p_business_id: s.b, p_items: found.list, p_google_subject: id.subject });
     // the connection is already saved: say so, so the page never says nothing changed; unless a disconnect while the
@@ -243,7 +249,14 @@ export const handle = withCors(async (req: Request): Promise<Response> => {
 
   if (action === "candidates") {
     const r = await asPerson("zella_google_profile_candidates", { p_business_id: biz });
-    return r.ok ? json({ ok: true, candidates: r.value }, 200) : failed(r.error);
+    if (!r.ok) return failed(r.error);
+    // a business paused or closed since the list was made can't link (link refuses business_not_active), so no choice is
+    // offered and each says why (CodeAnt nitpick on #268); asked as the person, as linking is
+    const why = await asPerson("zella_google_profile_connect_check", { p_business_id: biz });
+    if (why.ok && why.value === "business_not_active" && Array.isArray(r.value)) {
+      return json({ ok: true, candidates: r.value.map((x) => ({ ...(asObject(x) ?? {}), can_link: false, reason: "business_not_active" })) }, 200);
+    }
+    return json({ ok: true, candidates: r.value }, 200);
   }
 
   if (action === "link") {
