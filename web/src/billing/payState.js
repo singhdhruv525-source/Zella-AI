@@ -36,7 +36,8 @@ export function autopayOffRule(interval) {
 // or turns service back on; CodeAnt on #702). Pay to resume for such a bill (D-220) comes with its payments PR.
 const UNCOLLECTIBLE = "This bill can't be paid here. Contact Zella Voice support and we'll sort it out with you.";
 export function stopAlert(stop, { hasOpenBill, billListed = false, billUncollectible = false }) {
-  if (stop?.paused !== true) return null;
+  // a failed read ({ unknown: true } from #682's loadPaymentStop, or null) claims nothing
+  if (stop?.unknown || stop?.paused !== true) return null;
   const tail = (pay) => (hasOpenBill ? ` ${pay}` : billUncollectible ? ` ${UNCOLLECTIBLE}` : billListed ? "" : ` ${NO_BILL}`);
   if (stop.reason === "renewal_unpaid") {
     return `Your bill wasn't paid by your renewal date, so ${KEEP_ON} are paused. ${CALLS}${tail("Pay the bill under Invoices to turn them back on.")}`;
@@ -99,10 +100,11 @@ export function pastDueLead({ periodEnd, now }) {
 }
 
 // One more read of the server's payment stop while the panel is open (CodeAnt round 5 on #702): an answer replaces the
-// last one; a failed read (null) keeps the last answer and marks it stale, never "not paused" (UX-1, NN-6). Never known
+// last one; a failed read (null, or { unknown: true }) keeps the last answer and marks it stale, never "not paused" (UX-1, NN-6). Never known
 // stays not known.
+// #682's loadPaymentStop answers a failed read with { unknown: true }: a failed read here too (reviewer, 9 Dec 2026).
 export function refreshedStop(prev, next) {
-  if (next && typeof next === "object") return { stop: next, stale: false };
+  if (next && typeof next === "object" && !next.unknown) return { stop: next, stale: false };
   return { stop: prev ?? null, stale: Boolean(prev) };
 }
 

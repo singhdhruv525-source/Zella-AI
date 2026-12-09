@@ -40,7 +40,10 @@ test("a follow up skipped during the pause reads paused, with a pause status, no
   assert.equal(followLabel(f, stop), PAYMENT_PAUSED);
   assert.deepEqual(followStatus(f, stop, true), [PAUSED_STATUS, "warning"]);
   assert.equal(PAUSED_STATUS, "Paused");
-  assert.deepEqual(followStatus(f, null, true), ["Done", "success"], "state unknown: today's words");
+  assert.deepEqual(followStatus(f, null, true), ["Done", "success"], "state not loaded yet: today's words");
+  // a failed read (CodeAnt design review on #682, wording A): a message_only skip is "Not sent", never "Done"
+  assert.deepEqual(followStatus(f, { unknown: true }, true), ["Not sent", ""]);
+  assert.deepEqual(followStatus({ ...f, outcome: "rescheduled" }, { unknown: true }, true), ["Done", "success"], "another outcome: today's words");
   assert.deepEqual(followStatus({ status: "pending" }, stop, false), ["Open", "warning"]);
 });
 

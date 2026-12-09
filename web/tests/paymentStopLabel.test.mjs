@@ -3,7 +3,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { PAYMENT_PAUSED, pausedForPayment } from "../src/paymentStop.js";
+import { NOT_SENT, PAYMENT_PAUSED, loadPaymentStop, pausedForPayment, paymentStopStatus } from "../src/paymentStop.js";
 
 const stop = { paused: true, since: "2026-12-05T10:00:00Z" };
 
@@ -30,7 +30,7 @@ test("the follow-up and callback screens use it", () => {
   assert.match(profile, /followLabel\(e\.follow, data\.stop\)/);
   assert.match(profile, /zella_payment_stop_state/);
   assert.match(callbacks, /pausedForPayment\(c, data\.stop\)/);
-  assert.match(callbacks, /pausedForPayment\(cb, stop\)/);
+  assert.match(callbacks, /paymentStopStatus\(cb, stop\)/);   // the detail pill (paused, or Not sent when unknown)
 });
 
 test("the phone callback queue shows the same label as the desktop table", () => {
@@ -40,4 +40,27 @@ test("the phone callback queue shows the same label as the desktop table", () =>
   assert.ok(phone.length > 0, "the phone branch is there");
   assert.match(phone, /const paused = pausedForPayment\(c, data\.stop\);/);
   assert.match(phone, /\{paused && <small>\{PAYMENT_PAUSED\}<\/small>\}/, "its own line, so it isn't cut off");
+});
+
+// CodeAnt design review on #682 (coordinator's wording A, 9 Dec 2026): a failed read of the state is kept apart from a
+// confirmed "not paused", and then a message_only skip never reads "Done": it reads "Not sent" (true for every
+// message_only skip, paused or not)
+test("a failed read is unknown, never not paused", async () => {
+  const fail = { rpc: async () => ({ data: null, error: { message: "down" } }) };
+  const ok = { rpc: async () => ({ data: { paused: false }, error: null }) };
+  assert.deepEqual(await loadPaymentStop(fail, "b"), { unknown: true });
+  assert.deepEqual(await loadPaymentStop(ok, "b"), { paused: false });
+});
+
+test("with the state unknown a message_only skip reads Not sent, never Done", () => {
+  assert.equal(NOT_SENT, "Not sent");
+  const item = { outcome: "message_only", status: "completed", completed_at: "2026-12-05T11:00:00Z" };
+  assert.deepEqual(paymentStopStatus(item, { unknown: true }), [NOT_SENT, ""]);
+  assert.deepEqual(paymentStopStatus(item, stop), [PAYMENT_PAUSED, "warning"]);
+  assert.equal(paymentStopStatus(item, { paused: false }), null, "known not paused: today's words");
+  assert.equal(paymentStopStatus({ outcome: "no_answer", status: "completed" }, { unknown: true }), null, "another outcome: today's words");
+  const callbacks = readFileSync(new URL("../src/BusinessCallbacks.jsx", import.meta.url), "utf8");
+  assert.doesNotMatch(callbacks, /pausedForPayment\((cb|c), (stop|data\.stop)\) \? \[PAYMENT_PAUSED, "warning"\]/, "the callback pills use paymentStopStatus");
+  assert.match(callbacks, /paymentStopStatus\(cb, stop\) \?\? CB_STATUS/);
+  assert.match(callbacks, /paymentStopStatus\(c, data\.stop\) \?\? CB_STATUS/);
 });

@@ -4,6 +4,7 @@
 //   cd web && node --test tests/crmPayments.test.mjs
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync as readSrc } from "node:fs";
 import { ERROR_WORDS, cardWords, failureKind, fromServer, reduce } from "../src/billing/checkoutMachine.js";
 import { invoiceAsPayment, packAnswer } from "../src/billing/payState.js";
 import { createFakeBillingApi, FAKE_BUSINESS } from "../src/billing/fakeBillingApi.js";
@@ -440,6 +441,7 @@ test("payment stop refresh: a read asked for during another is queued; the older
 // CodeAnt round 5 on #702 (PaymentsPanel.jsx:38): the server's stop is read again while the panel is open (focus, a
 // visible tab every minute, after an Auto pay change). A read that fails keeps the last answer and marks it stale; it
 // never turns "paused" into "not paused" (UX-1, NN-6).
+const src0 = () => readSrc(new URL("../src/billing/PaymentsPanel.jsx", import.meta.url), "utf8");
 test("payment stop refresh: a new answer replaces the old; a failed read keeps the last answer, marked stale", async () => {
   const { refreshedStop } = await import("../src/billing/payState.js");
   const paused = { paused: true, since: "2026-11-30T00:00:00Z", reason: "renewal_unpaid" }, clear = { paused: false, since: null, reason: null };
@@ -447,6 +449,15 @@ test("payment stop refresh: a new answer replaces the old; a failed read keeps t
   assert.deepEqual(refreshedStop(paused, clear), { stop: clear, stale: false }, "paid in another tab");
   assert.deepEqual(refreshedStop(paused, null), { stop: paused, stale: true }, "a failed read keeps paused");
   assert.deepEqual(refreshedStop(null, null), { stop: null, stale: false }, "never known stays not known, nothing claimed");
+  // #682's loadPaymentStop answers a failed read with { unknown: true } (reviewer, 9 Dec 2026): the same as a failed read
+  // here, so the last answer is kept and marked stale (the panel's "may be out of date" line and Try again), never "not
+  // paused"; never known stays not known, and the alert claims nothing from it
+  assert.deepEqual(refreshedStop(paused, { unknown: true }), { stop: paused, stale: true }, "an unknown read keeps paused, stale");
+  assert.deepEqual(refreshedStop(clear, { unknown: true }), { stop: clear, stale: true }, "an unknown read keeps not paused, stale");
+  assert.deepEqual(refreshedStop(null, { unknown: true }), { stop: null, stale: false }, "never known stays not known");
+  const { stopAlert } = await import("../src/billing/payState.js");
+  assert.equal(stopAlert({ unknown: true }, { hasOpenBill: true }), null, "an unknown answer claims no pause");
+  assert.match(src0(), /const staleLine = stopStale \? /, "the stale line (may be out of date, Try again) follows stale");
   const { readFileSync } = await import("node:fs");
   const src = readFileSync(new URL("../src/billing/PaymentsPanel.jsx", import.meta.url), "utf8");
   assert.match(src, /addEventListener\("visibilitychange", onVisible\)/);
