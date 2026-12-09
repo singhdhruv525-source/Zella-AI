@@ -3,8 +3,8 @@
 -- After it, the receptionist's instructions no longer end with the PAYMENT DETAILS section. No rows change.
 -- When the file was applied on sql/zella_ai_dates.sql's version (50db56ff2d0d602076aae88460a4e740, ai_dates first in
 -- deploy order), that version comes back instead, exactly, from zella_function_archive, so ai_dates' own rollback can
--- run after it. The function must be exactly one of the migration's versions (cec707461fa93e47403eb675bf923884,
--- 7d53e51d827b848bf82e76046ba1be03; the owner's wording of 8 Dec 2026, D-260), or the first draft's on production's
+-- run after it. The function must be exactly one of the migration's versions (f422c62d04b901e71e31db037da6a3a7,
+-- bd1a67bb9d06f3bff2395e2d02149bb2; the owner's wording of 8 Dec 2026, D-260), or the first draft's on production's
 -- (291dd344249d98c486c88edde1327297, the fixed English sentence, which kept no archive), or already one it was written
 -- for, otherwise ROLLBACK_DRIFT and nothing changes.
 -- Runs at read committed only, under the schema change lock. Safe to run twice. Run with sql/rollback/run.sh, with the owner's
@@ -20,8 +20,8 @@ select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
 do $$
 declare s constant text := 'public.zella_brain_prompt(uuid)'; h text; a text;
   -- this file's version -> the version it was applied to
-  back constant jsonb := '{"cec707461fa93e47403eb675bf923884": "87466ed3ae42a7f4767fbcae7de238c0",
-                           "7d53e51d827b848bf82e76046ba1be03": "50db56ff2d0d602076aae88460a4e740",
+  back constant jsonb := '{"f422c62d04b901e71e31db037da6a3a7": "87466ed3ae42a7f4767fbcae7de238c0",
+                           "bd1a67bb9d06f3bff2395e2d02149bb2": "50db56ff2d0d602076aae88460a4e740",
                            "291dd344249d98c486c88edde1327297": "87466ed3ae42a7f4767fbcae7de238c0"}';
 begin
   if to_regprocedure(s) is null then raise exception 'ROLLBACK_DRIFT: % is missing', s; end if;

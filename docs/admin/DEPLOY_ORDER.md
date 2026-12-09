@@ -1016,7 +1016,7 @@ each with its own tests (the failure table further down, with six files, belongs
   (archived for an exact rollback), so both the TODAY section and the payment rule (still last in `zella_brain_prompt`; `zella_assistant_config` may add LANGUAGES after the prompt) are kept;
   `tests/no_card_details/run.sh` 29 passed. On 8 Dec 2026 the rule text became the owner's D-260 wording (the caller is
   told in the language of the call; no fixed English sentence, which conflicted with the multilingual prompt; CodeAnt
-  on #288): new md5s `cec70746...` (on production's `87466ed3...`) and `7d53e51d...` (on ai dates' `50db56ff...`); the
+  on #288; on 9 Dec 2026 it also offers take_message when request_follow_up is not one of the tools, as in message only): new md5s `f422c62d...` (on production's `87466ed3...`) and `bd1a67bb...` (on ai dates' `50db56ff...`); the
   first draft's `291dd344...` and `dce2e878...` are refused, and the rollback still undoes `291dd344...`;
   `tests/no_card_details/run.sh` 31 passed, `run_db_test.sh` 3 passed. Both files also gained the read committed check and the schema change lock.
 - `zella_industry_launch_gate`: the three security tests' fixtures launch the industries their businesses use (where
@@ -1048,12 +1048,14 @@ each with its own tests (the failure table further down, with six files, belongs
   for any lock, and its rollback, which must drop the trigger, at most 300 ms; when the table is busy either stops,
   changing nothing, and is run again when quiet (backend specialist on #288; `tests/email_system/switch_on.sh`).
 
-**Merge order (8 Dec 2026): this pull request (#288) merges after #729.** Without #729, the rehearsal stops at its
-order check before applying anything: `zella_contact_key`, `zella_form_lead_match`, `zella_merge_ledger` and
-`zella_sms_stop_line` are pending on main (in neither `sql/MANIFEST` nor `docs/admin/before-baseline.txt`) but not in
-`docs/admin/deploy-order.txt`. #729 lists `zella_contact_key` and `zella_sms_stop_line` in `sql/MANIFEST` (applied in
-production on 7 Dec 2026) and puts `zella_merge_ledger`, then `zella_form_lead_match`, in the order. The results below
-are from main 5be84de0 and are refreshed once #729 is on main.
+**Merge order (8 Dec 2026): this pull request (#288) merges after #729.** On today's main (99fdd237), without #729,
+the rehearsal stops at its order check before applying anything: `zella_contact_key`, `zella_form_lead_match`,
+`zella_merge_ledger` and `zella_sms_stop_line` are pending there (in neither `sql/MANIFEST` nor
+`docs/admin/before-baseline.txt`) but not in `docs/admin/deploy-order.txt`. #729 lists `zella_contact_key` and
+`zella_sms_stop_line` in `sql/MANIFEST` (applied in production on 7 Dec 2026) and puts `zella_merge_ledger`, then
+`zella_form_lead_match`, in the order. Those four files reached main after 5be84de0 (none of them is in it), so the
+results below, from main 5be84de0 on 7 Dec 2026, ran past the order check and applied 147 files; they are refreshed
+once #729 is on main.
 
 **Result on `claude/pending-migration-conflicts` with #284 (91ea6a56) and main 5be84de0 (7 Dec 2026, `--keep-going`):
 FAILED, 147 of 153 files apply** (593 checks passed, 6 failed; 155 pending, 2 skipped with their reason:

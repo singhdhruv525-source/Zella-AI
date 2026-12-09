@@ -133,7 +133,7 @@ q "insert into public.business_members (business_id, user_id, role, status) valu
 [ "$(inv "$BX" staff s7)" = ok ] && ok "seats: a shared plan without a seats value sets no limit (as before)" || bad "X invite: $(inv "$BX" staff s7)"
 
 # ---- concurrent adds (CodeAnt on #288): two adds at the same moment for the last seat or number. The first holds its
-# insert open (pg_sleep) while the second arrives; the second must wait for it (seen waiting on a lock in pg_locks,
+# insert open (a gate: until told to go on) while the second arrives; the second must wait for it (seen waiting on a lock in pg_locks,
 # never on timing) and then be refused, so the business never ends above its saved plan's limit
 RID="zplc_$$_$RANDOM"
 waiting() { # application_name: t once that session waits on a lock it was not granted, in this database
@@ -141,16 +141,28 @@ waiting() { # application_name: t once that session waits on a lock it was not g
     [ "$(q "select pg_stat_clear_snapshot(); select count(*) > 0 from pg_locks l join pg_stat_activity a on a.pid = l.pid
            where not l.granted and a.datname = current_database() and a.application_name = '$1'" | tail -1)" = t ] && { echo t; return; }
     sleep 0.1; done; echo f; }
-sleeping() { # application_name: t once that session is in pg_sleep, in this database
+# A holder keeps its transaction open until it is told to go on (CodeAnt nitpick on #288: a timer, pg_sleep, could end
+# before a slow poll saw the waiter): its statements are fed through a fifo, then it waits, idle in its transaction,
+# until gate_go sends the rest and the commit. One gate at a time
+GW=""; GP=""; GF=""
+gate_open() { # application_name, output file, statements run in the open transaction
+  GF=$(mktemp -u); mkfifo "$GF" || { GF=""; return 1; }
+  PGAPPNAME=$1 "${P[@]}" < "$GF" > "$2" 2>&1 & GP=$!
+  exec {GW}> "$GF"; ( printf 'begin;\n%s;\n' "$3" >&"$GW" ) 2> /dev/null; }
+gate_go() { # statements to run before the commit (may be empty); the holder's exit status
+  local rc=0; [ -n "${GW:-}" ] || return 1
+  if [ -n "${GP:-}" ] && kill -0 "$GP" 2> /dev/null; then ( printf '%s\ncommit;\n' "${1:+$1;}" >&"$GW" ) 2> /dev/null; fi
+  exec {GW}>&-; wait "$GP" 2> /dev/null || rc=$?; rm -f "$GF"; GW=""; GP=""; GF=""; return $rc; }
+holding() { # application_name: t once that session has run its statements and waits, idle in its transaction
   local i; for i in $(seq 1 100); do
-    [ "$(q "select pg_stat_clear_snapshot(); select count(*) > 0 from pg_stat_activity where datname = current_database() and application_name = '$1' and query like '%pg_sleep%'" | tail -1)" = t ] && { echo t; return; }
+    [ "$(q "select pg_stat_clear_snapshot(); select count(*) > 0 from pg_stat_activity where datname = current_database() and application_name = '$1' and state = 'idle in transaction'" | tail -1)" = t ] && { echo t; return; }
     sleep 0.1; done; echo f; }
 race() { # label, first statement, second statement, refusal code, count query, limit
   local o1 o2 w s; o1=$(mktemp); o2=$(mktemp)
-  PGAPPNAME="${RID}_$1_a" "${P[@]}" -c "begin" -c "$2" -c "select pg_sleep(4)" -c "commit" > "$o1" 2>&1 & local p1=$!
-  s=$(sleeping "${RID}_$1_a")
+  gate_open "${RID}_$1_a" "$o1" "$2"
+  s=$(holding "${RID}_$1_a")
   PGAPPNAME="${RID}_$1_b" "${P[@]}" -c "$3" > "$o2" 2>&1 & local p2=$!
-  w=$(waiting "${RID}_$1_b"); wait $p1; wait $p2
+  w=$(waiting "${RID}_$1_b"); gate_go; wait $p2
   local got; got=$(sed -nE 's/^.*ERROR: +([A-Z_]+).*/\1/p' "$o2" | head -1); rm -f "$o1" "$o2"
   [ "$s" = t ] && [ "$w" = t ] && [ "$got" = "$4" ] && [ "$(q "$5")" -le "$6" ] \
     && ok "$1: two adds at the same moment for the last one: the second waits for the first (seen in pg_locks) and is refused ($4); $(q "$5") of $6 used" \
@@ -168,20 +180,20 @@ race numbers "insert into public.business_phone_numbers (business_id, e164, stat
 # ---- two bulk adds across the same two businesses, rows in opposite order (CodeAnt nitpick on #288): each row's
 # trigger locks its business as the row is reached, so without one lock per statement the second statement could hold
 # Y while waiting for X, and the first hold X while waiting for Y: PostgreSQL then aborts one with a deadlock. Synced on
-# locks, never on timing: a holder session takes X's business lock and sleeps; the X-first statement is seen waiting,
+# locks, never on timing: a holder session takes X's business lock and holds it until told to go on; the X-first statement is seen waiting,
 # then the Y-first one is seen waiting, and only then does the holder end. Both must finish (no plan: no limit).
 BL1=$(mk 'Limits Bulk One'); BL2=$(mk 'Limits Bulk Two')
 bulk() { # label, lock name, the X-first statement, the Y-first statement, count query, count expected
   local o1 o2 oh w1 w2 hs; o1=$(mktemp); o2=$(mktemp); oh=$(mktemp)
-  PGAPPNAME="${RID}_$1_h" "${P[@]}" -c "begin" -c "select pg_advisory_xact_lock(hashtextextended('$2|$BL1', 0))" -c "select pg_sleep(6)" -c "commit" > "$oh" 2>&1 & local ph=$!
-  hs=$(sleeping "${RID}_$1_h")
+  gate_open "${RID}_$1_h" "$oh" "select pg_advisory_xact_lock(hashtextextended('$2|$BL1', 0))"
+  hs=$(holding "${RID}_$1_h")
   PGAPPNAME="${RID}_$1_x" "${P[@]}" -c "begin" -c "$3" -c "commit" > "$o1" 2>&1 & local p1=$!
   w1=$(waiting "${RID}_$1_x")
   PGAPPNAME="${RID}_$1_y" "${P[@]}" -c "begin" -c "$4" -c "commit" > "$o2" 2>&1 & local p2=$!
   w2=$(waiting "${RID}_$1_y")
   # both were seen waiting while the holder still held X's lock
-  local held; held=$(q "select pg_stat_clear_snapshot(); select count(*) from pg_stat_activity where datname = current_database() and application_name = '${RID}_$1_h' and query like '%pg_sleep%'" | tail -1)
-  wait $ph; wait $p1; local r1=$?; wait $p2; local r2=$?
+  local held; held=$(q "select pg_stat_clear_snapshot(); select count(*) from pg_stat_activity where datname = current_database() and application_name = '${RID}_$1_h' and state = 'idle in transaction'" | tail -1)
+  gate_go; wait $p1; local r1=$?; wait $p2; local r2=$?
   local err; err=$(grep -h -m1 ERROR "$o1" "$o2" | head -1); rm -f "$o1" "$o2" "$oh"
   [ "$hs" = t ] && [ "$w1" = t ] && [ "$w2" = t ] && [ "$held" = 1 ] && [ $r1 = 0 ] && [ $r2 = 0 ] && [ -z "$err" ] && [ "$(q "$5")" = "$6" ] \
     && ok "$1: two bulk adds across the same two businesses in opposite row order both finish, no deadlock ($(q "$5") added)" \
@@ -200,20 +212,17 @@ bulk numbers zella_plan_numbers \
 # sql/zella_plan_limits_closed.sql:269): with a lock per table, X holds the seats lock and waits for the numbers lock
 # while Y holds the numbers lock and waits for the seats one, and PostgreSQL aborts one with a deadlock. Both statement
 # triggers take the one lock (zella_plan_adds), so Y waits at its first add until X commits, and both finish. Synced on
-# the sessions' state: X sleeps between its two adds; Y is seen waiting before X goes on (no plan: no limit)
+# the sessions' state: X holds its transaction open between its two adds until told to go on; Y is seen waiting before X goes on (no plan: no limit)
 BCX=$(mk 'Limits Cross')
 cross() {
   local ox oy xs w; ox=$(mktemp); oy=$(mktemp)
-  PGAPPNAME="${RID}_cross_x" "${P[@]}" -c "begin" \
-    -c "insert into public.business_invitations (business_id, email, owner_name, invited_by, role) values ('$BCX', 'x1@limits.test', 'Fake Person', '${U}1', 'staff')" \
-    -c "select pg_sleep(4)" \
-    -c "insert into public.business_phone_numbers (business_id, e164, status) values ('$BCX', '+15555550171', 'active')" -c "commit" > "$ox" 2>&1 & local px=$!
-  xs=$(sleeping "${RID}_cross_x")
+  gate_open "${RID}_cross_x" "$ox" "insert into public.business_invitations (business_id, email, owner_name, invited_by, role) values ('$BCX', 'x1@limits.test', 'Fake Person', '${U}1', 'staff')"
+  xs=$(holding "${RID}_cross_x")
   PGAPPNAME="${RID}_cross_y" "${P[@]}" -c "begin" \
     -c "insert into public.business_phone_numbers (business_id, e164, status) values ('$BCX', '+15555550172', 'active')" \
     -c "insert into public.business_invitations (business_id, email, owner_name, invited_by, role) values ('$BCX', 'y1@limits.test', 'Fake Person', '${U}1', 'staff')" -c "commit" > "$oy" 2>&1 & local py=$!
   w=$(waiting "${RID}_cross_y")
-  wait $px; local rx=$?; wait $py; local ry=$?
+  gate_go "insert into public.business_phone_numbers (business_id, e164, status) values ('$BCX', '+15555550171', 'active')"; local rx=$?; wait $py; local ry=$?
   local err; err=$(grep -h -m1 ERROR "$ox" "$oy" | head -1); rm -f "$ox" "$oy"
   local n; n=$(q "select (select count(*) from public.business_invitations where business_id = '$BCX') + (select count(*) from public.business_phone_numbers where business_id = '$BCX' and status = 'active')")
   [ "$xs" = t ] && [ "$w" = t ] && [ $rx = 0 ] && [ $ry = 0 ] && [ -z "$err" ] && [ "$n" = 4 ] \

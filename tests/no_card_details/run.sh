@@ -30,7 +30,7 @@ zella_own_db_absent "$ZPG_HOST" "$ZPG_PORT" "$DB" "${DB}_x" "${DB}_d" || exit 1 
 WORK=""; export ZELLA_OWN_DBS; ZELLA_OWN_DBS=$(mktemp); zella_install_cleanup_trap '[ -z "$WORK" ] || rm -rf "$WORK"'
 P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1)
 MIG="$REPO/sql/zella_no_card_details.sql"; RB="$REPO/sql/rollback/zella_no_card_details_rollback.sql"
-SIG="public.zella_brain_prompt(uuid)"; PROD_MD5=87466ed3ae42a7f4767fbcae7de238c0; NEW_MD5=cec707461fa93e47403eb675bf923884
+SIG="public.zella_brain_prompt(uuid)"; PROD_MD5=87466ed3ae42a7f4767fbcae7de238c0; NEW_MD5=f422c62d04b901e71e31db037da6a3a7
 DRAFT_MD5=291dd344249d98c486c88edde1327297   # the first draft of this file, with the fixed English sentence (never applied)
 OLD_SENTENCE="Please don''t share card or bank details with me. The business will send you a secure payment link, or a member of staff will follow up with you."
 NEW_RULE="- If a caller starts to give card or bank details, stop them politely straight away. In the language you are speaking with them, tell them not to share card or bank details with you, and that the business will send them a secure payment link or a member of staff will follow up."
@@ -109,6 +109,10 @@ done; [ $n = 0 ] && ok "the wording covers asking, reading back and recording ca
 grep -n "card number and security code" "$WORK/after_$B2" | head -1 | cut -d: -f1 > "$WORK/owner_line"; grep -n "^PAYMENT DETAILS" "$WORK/after_$B2" | cut -d: -f1 > "$WORK/rule_line"
 [ "$(cat "$WORK/owner_line")" -lt "$(cat "$WORK/rule_line")" ] && ok "the owner's instruction asking for card numbers comes before the rule that overrides it" || bad "order owner"
 [ "$(grep -n "staff event" "$WORK/after_$B3" | cut -d: -f1)" -lt "$(grep -n "^PAYMENT DETAILS" "$WORK/after_$B3" | cut -d: -f1)" ] && ok "the live notice comes before the rule too" || bad "order notice"
+# CodeAnt nitpick on #288: message only takes request_follow_up away (disabled_tools), so the rule never relies on it
+# alone: without it, the receptionist offers take_message
+[[ "$tail_text" == *"(if you don't have request_follow_up, offer take_message instead)"* ]] \
+  && ok "the payment follow up works in every mode: without request_follow_up (message only) it offers take_message" || bad "no fallback for message only"
 [[ "$tail_text" == *"$NEW_RULE"* ]] && ok "the rule is the owner's wording of 8 Dec 2026 (D-260): in the caller's language, no fixed sentence" || bad "owner's wording missing"
 old_plain=${OLD_SENTENCE//\'\'/\'}
 [[ "$tail_text" != *"$old_plain"* ]] && [[ "$tail_text" != *"Please don't share"* ]] && ! echo "$tail_text" | grep -q '"' \
@@ -129,7 +133,8 @@ out=$(apply "$MIG") && [ "$(fp)" = "$NEW_MD5" ] && ok "applies again after the r
 # version by putting the old sentence back, checked by its recorded fingerprint. The file refuses it, nothing changes;
 # the rollback still gives production's version back
 q "delete from public.zella_function_archive where migration = 'zella_no_card_details'" > /dev/null
-q "do \$d\$ begin execute replace(pg_get_functiondef('$SIG'::regprocedure),
+# (and without the take_message fallback of 9 Dec 2026, which the first draft didn't have either)
+q "do \$d\$ begin execute replace(replace(pg_get_functiondef('$SIG'::regprocedure), ' (if you don''''t have request_follow_up, offer take_message instead)', ''),
      'stop them politely straight away. In the language you are speaking with them, tell them not to share card or bank details with you, and that the business will send them a secure payment link or a member of staff will follow up.',
      \$o\$stop them politely straight away and say: \"$OLD_SENTENCE\"\$o\$); end \$d\$" > /dev/null
 d=$(fp); out=$(apply "$MIG")
@@ -143,7 +148,7 @@ d=$(fp); out=$(rollback); [[ "$out" == *ROLLBACK_DRIFT* ]] && [ "$(fp)" = "$d" ]
 # in deploy order sql/zella_ai_dates.sql comes first (five date files build on it; docs/admin/deploy-order.txt). Its
 # zella_brain_prompt adds a TODAY section; this file then keeps that and adds PAYMENT DETAILS last, and its rollback
 # gives ai_dates' version back exactly, so ai_dates' own rollback still restores production's
-DATES_MD5=50db56ff2d0d602076aae88460a4e740; DATES_NEW_MD5=${DATES_NEW_MD5:-7d53e51d827b848bf82e76046ba1be03}
+DATES_MD5=50db56ff2d0d602076aae88460a4e740; DATES_NEW_MD5=${DATES_NEW_MD5:-bd1a67bb9d06f3bff2395e2d02149bb2}
 # the TODAY section's "- It is <day>, <date and time>." line reads the clock, so prompts read a minute apart differ there
 # (reviewer on #288): they are compared with that line's text set to one placeholder, every other line exactly
 pnorm() { printf '%s' "$1" | sed 's/^- It is .*\.$/- It is <now>./'; }
