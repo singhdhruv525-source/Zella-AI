@@ -1380,7 +1380,8 @@ confirmed "Owner raises, no maximum". The plan defaults stay $100 / $300 / $600 
 business owner (not admin, manager, staff or viewer) changes it, to any amount from $0, with the warning "Charges above
 your plan are billed up to this amount each month.", audited with who, the old and the new value; a Zella Voice owner
 keeps the ability to set it; the $100,000 platform maximum (and the $1,000,000 one on the pay as you go limit) is
-removed. Built in `sql/zella_spend_cap_owner.sql` and Settings, Billing and subscription, Spend cap.
+removed. The owner confirmed the pay as you go limit too: "Both no maximum" (9 Dec 2026), knowing that pay as you go
+is a separate limit, so charges above the plan can exceed the spend cap through it. Built in `sql/zella_spend_cap_owner.sql` and Settings, Billing and subscription, Spend cap.
 Supersedes [D-106](#d-106) for the spend cap, and v11's pack minute caps (L3, "Pricing (2 Dec 2026)") for Nova and Apex.
 _(9 Dec 2026; Decided; rules: BIL-1, BIL-5, BIL-8, TEN-9, DB-13; [#758](https://github.com/singhdhruv525-source/Zella-AI/pull/758) (open))_
 
