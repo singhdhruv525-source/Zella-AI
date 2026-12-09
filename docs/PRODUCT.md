@@ -340,6 +340,7 @@ catering"), report counts agree with their number ("1 arrival", "1 no show"), th
 | **AI receptionist > Transcripts** | Call transcripts for the roles allowed to see them. | Built |
 | **Call handling rules** | When to transfer, take a message or escalate. | Built |
 | **Knowledge base** | Approved answers, versions and rollback, knowledge gaps to answer, website sources. AI drafting of answers is built, off (`knowledge_ai_live`). | Built |
+| Knowledge base words per plan (owner, 9 Dec 2026, D-276 §5.6; C-1 to C-3): the words of every approved answer (title, question and answer) count against the plan's `knowledge_words` (Core 5,000, Nova 20,000, Apex 50,000; Custom the contract value, 50,000 until it is entered, with an admin alert). An approval that would go over is refused with nothing published; shortening, archiving and anything already published keep working, also after a downgrade. Only an owner, admin or manager approves an answer | **Partial**, built, not applied (`sql/zella_knowledge_cap.sql`). The server check and the usage read (`zella_knowledge_usage`) exist; the Knowledge base page doesn't show "Words used" yet (needs its mock-up first, D-227) and shows the refusal as a general error until then. No business has a cap until the price list v11 (`sql/zella_pricing_v11.sql`) is applied: production's plans are base and pro. Tested on the isolated copy only |
 | **Automations** | The business's automations from its industry presets, on or off, with channel decisions and run history. | Built |
 
 ### 8.5 Business growth
