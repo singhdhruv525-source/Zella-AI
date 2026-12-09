@@ -238,7 +238,7 @@ Every state is a word plus a color, never color alone (`UX-14`). A failed load i
 ```mermaid
 stateDiagram-v2
   [*] --> requested: owner sends the CRM request
-  [*] --> received_unrequested: carrier request, no accepted CRM request
+  [*] --> received_unrequested: carrier request, no open CRM request
   requested --> verifying: support calls the business
   verifying --> verifying: couldn't reach them, confirmation email sent
   verifying --> accepted: verified on the call, or Confirm in the email
@@ -293,9 +293,10 @@ stateDiagram-v2
   carrier request for that number in those 7 days is a corrected request: it matches this row (the CRM acceptance
   stands), the row's `attempt` goes up by one, the new Telnyx order id replaces the old one (the old stays in
   `port_out_events`), and it goes through `received` and the checks again. With no corrected request after 7 days the
-  row ends as `rejected_closed`; a later move needs a new CRM request. A rejected request that was never accepted (it
-  started as `received_unrequested`) gets no 7 days: it ends as `rejected_closed` at once, and a later carrier request
-  for that number is a new `received_unrequested` row.
+  row ends as `rejected_closed`; a later move needs a new CRM request. A rejected request that was never accepted gets no
+  7 days: one that started as `received_unrequested`, and one whose CRM request was still `requested` or `verifying`
+  when it was rejected, end as `rejected_closed` at once. A later carrier request for that number is then a new
+  `received_unrequested` row, so the owner needs a new CRM request (and its verification) before the number can move.
 - `auto_approved` must never happen (D-99). It is its own state so reports never say "we approved" when Telnyx did
   (`NN-11`), and it raises a Sev2 alert.
 - `unknown` follows `ARC-4`: a lost answer is reconciled with `GET /v2/portouts/{id}` before any retry. It is never
