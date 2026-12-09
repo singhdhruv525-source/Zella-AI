@@ -1,7 +1,7 @@
 -- Rollback of sql/zella_plan_limits_closed.sql: drops zella_plan_limit_state and the two per-statement lock triggers
 -- (zella_team_capacity_stmt_trg, zella_phone_capacity_stmt_trg) with their functions, puts the six functions back
 -- exactly as archived and the phone trigger back to "insert or update of status". Refuses (ROLLBACK_DRIFT) if a function is neither that file's version nor the
--- original, and changes nothing then. No row is touched (DB-4). Safe to run twice. zella_entitlement_allows goes back
+-- original, or a trigger it drops or replaces was changed or disabled since (CodeAnt on #288), and changes nothing then. No row is touched (DB-4). Safe to run twice. zella_entitlement_allows goes back
 -- to sql/zella_usage_month.sql's version (07da4511...), which that file was applied on.
 begin;
 -- read committed only, then the schema change lock, before the version check (one schema change at a time; the release
@@ -17,7 +17,7 @@ select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
 set local lock_timeout = '2s';
 
 do $$
-declare s text; d text;
+declare s text; d text; v_trg text;
   known constant jsonb := '{
     "public.zella_entitlement_allows(uuid,text,numeric)": ["07da4511fcc637e856e9ba3ac1835937", "a205b26bbf20bd19a315aa75773114dc"],
     "public.zella_phone_capacity_trg()": ["af9b2976f9d865cc43f84f71df349d81", "f68cdceb46e3e92ee5dbe2f63d95f133"],
@@ -45,6 +45,26 @@ begin
      and md5(pg_get_functiondef(to_regprocedure('public.zella_plan_numbers_stmt_trg()'))) <> '1bc9f9ee211b7ca751ce7c14391152e5' then
     raise exception 'ROLLBACK_DRIFT: zella_plan_numbers_stmt_trg is not the version zella_plan_limits_closed.sql made';
   end if;
+  -- each trigger it drops or replaces must be as the file made it (or, for the row trigger, as it was before the file),
+  -- and enabled: one changed or disabled since is ROLLBACK_DRIFT, never dropped quietly (CodeAnt on #288). Compared on
+  -- the catalog (timing and events, row or statement, the update columns, the function, enabled, no WHEN, no arguments),
+  -- so the result never depends on the search path
+  for s, d in select * from (values
+      ('zella_team_capacity_stmt_trg', '6||zella_plan_seats_stmt_trg'),
+      ('zella_phone_capacity_stmt_trg', '22|business_id,status|zella_plan_numbers_stmt_trg'),
+      ('zella_phone_capacity_trg', '23|business_id,status|zella_phone_capacity_trg 23|status|zella_phone_capacity_trg')) v(n, ok) loop
+    select string_agg(t.tgenabled::text || '|' || t.tgtype || '|' || coalesce((select string_agg(a.attname, ',' order by a.attname)
+             from pg_attribute a where a.attrelid = t.tgrelid and a.attnum = any (t.tgattr::int2[])), '') || '|'
+             || coalesce((select p.proname from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+                          where p.oid = t.tgfoid and n.nspname = 'public'), '?')
+             || case when t.tgqual is null and t.tgnargs = 0 and t.tgconstraint = 0 then '' else '|other' end, ' ')
+      into v_trg from pg_trigger t where t.tgname = s and t.tgrelid in ('public.business_invitations'::regclass, 'public.business_phone_numbers'::regclass);
+    -- a statement trigger already dropped is a rollback already run; the row trigger must always be there
+    if v_trg is null and s <> 'zella_phone_capacity_trg' then continue; end if;
+    if v_trg is null or v_trg not like 'O|%' or not (substr(v_trg, 3) = any (string_to_array(d, ' '))) then
+      raise exception 'ROLLBACK_DRIFT: the trigger % is not as zella_plan_limits_closed.sql made it, or not enabled (%)', s, coalesce(v_trg, 'missing');
+    end if;
+  end loop;
   for s in select jsonb_object_keys(known) loop
     if md5(pg_get_functiondef(s::regprocedure)) = known -> s ->> 0 then continue; end if;
     select definition into d from public.zella_function_archive where migration = 'zella_plan_limits_closed' and signature = s and definition_md5 = known -> s ->> 0;

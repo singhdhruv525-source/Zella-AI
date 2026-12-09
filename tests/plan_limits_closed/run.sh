@@ -276,6 +276,32 @@ SB=$(st "${U}7" "$BB")
 [ "$(echo "$SB" | jq -c '[.status, .team_seats.limit, .phone_numbers.limit, .languages.limit, .languages.allowed]')" = '["no_plan",null,null,2,["en","es"]]' ] && ok "limit state: B says no_plan with limit null (no number shown), languages English and Spanish" || bad "B state: $SB"
 [ "$(st "${U}8" "$BA")" = NOT_ALLOWED ] && ok "limit state: a signed in stranger is refused" || bad "stranger state"
 
+# ---- trigger drift (CodeAnt on #288, 092efeb8): the rollback checks each trigger it drops or replaces (its definition
+# and its enabled state) before anything changes; a trigger changed or disabled since the file is ROLLBACK_DRIFT,
+# never dropped quietly
+TRG="'zella_team_capacity_stmt_trg','zella_phone_capacity_stmt_trg','zella_phone_capacity_trg'"
+tgs() { q "select string_agg(tgname || ':' || tgenabled || ':' || md5(pg_get_triggerdef(oid)), ',' order by tgname) from pg_trigger where tgname in ($TRG)"; }
+"${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(fp)" = "$NEW" ] || bad "(set up) applied before the trigger drift checks: $(fp)"
+TG1=$(tgs)
+tdrift() { # label, statement making the drift, statement undoing it
+  q "$2" > /dev/null || { bad "$1: set up"; return; }
+  local before; before="$(fp)|$(tgs)"
+  local out; out=$("${P[@]}" -f "$RB" 2>&1)
+  [[ "$out" == *ROLLBACK_DRIFT* ]] && [ "$(fp)|$(tgs)" = "$before" ] \
+    && ok "rollback refuses $1 (ROLLBACK_DRIFT), changing nothing" || bad "trigger drift, $1: $(grep -m1 ERROR <<< "$out") $( [ "$(fp)|$(tgs)" = "$before" ] && echo unchanged || echo CHANGED)"
+  q "$3" > /dev/null; [ "$(tgs)" = "$TG1" ] || bad "$1: not undone: $(tgs)"; }
+tdrift "a disabled seat statement trigger" "alter table public.business_invitations disable trigger zella_team_capacity_stmt_trg" \
+  "alter table public.business_invitations enable trigger zella_team_capacity_stmt_trg"
+tdrift "a number statement trigger set to replica only" "alter table public.business_phone_numbers enable replica trigger zella_phone_capacity_stmt_trg" \
+  "alter table public.business_phone_numbers enable trigger zella_phone_capacity_stmt_trg"
+tdrift "a disabled number row trigger" "alter table public.business_phone_numbers disable trigger zella_phone_capacity_trg" \
+  "alter table public.business_phone_numbers enable trigger zella_phone_capacity_trg"
+tdrift "a changed seat statement trigger" "create or replace trigger zella_team_capacity_stmt_trg before insert or update on public.business_invitations for each statement execute function public.zella_plan_seats_stmt_trg()" \
+  "create or replace trigger zella_team_capacity_stmt_trg before insert on public.business_invitations for each statement execute function public.zella_plan_seats_stmt_trg()"
+tdrift "a changed number row trigger" "create or replace trigger zella_phone_capacity_trg before insert on public.business_phone_numbers for each row execute function public.zella_phone_capacity_trg()" \
+  "create or replace trigger zella_phone_capacity_trg before insert or update of status, business_id on public.business_phone_numbers for each row execute function public.zella_phone_capacity_trg()"
+"${P[@]}" -f "$RB" > /dev/null 2>&1 && [ "$(fp)" = "$ORIG" ] && ok "with the triggers as the file made them, the rollback still runs" || bad "rollback after trigger checks: $(fp)"
+"${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(fp)" = "$NEW" ] || bad "(set up) applied again after the trigger drift checks"
 # ---- drift
 q "create or replace function public.zella_phone_capacity_trg() returns trigger language plpgsql as \$\$ begin return new; end \$\$" > /dev/null
 [ "$("${P[@]}" -f "$F" 2>&1 | grep -c VERSION_MISMATCH)" -ge 1 ] && ok "apply refuses a changed function (VERSION_MISMATCH)" || bad "apply drift"
