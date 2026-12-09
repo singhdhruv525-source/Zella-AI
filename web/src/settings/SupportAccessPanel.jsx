@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { supabase } from "../supabase";
 import { Banner, Card, Confirm, Empty, Loading, Pill, useAsync, when } from "./SettingsKit";
-import { canEndSupportAccess, endLabel, endedMessage, loadProblem, nextCheckIn, openShown, refetchOnReturn, sortGrants, stateLabel, supportAccessError } from "../supportAccess.js";
+import { checkIn, endLabel, endedMessage, loadProblem, mayEnd, openShown, refetchOnReturn, sortGrants, stateLabel, supportAccessError } from "../supportAccess.js";
 
 // Settings > Security and privacy > Audit history: Zella Voice support access to this account (AA32), with "End it now"
 // for owners and admins (M14, owner decision D-93). The database decides who may end it and records who did
@@ -24,22 +24,28 @@ export default function SupportAccessPanel({ w }) {
   const state = useAsync(() => loadGrants(w.id), [w.id]);
   const [ending, setEnding] = useState(null);
   const [done, setDone] = useState("");
-  const may = canEndSupportAccess(w.role);
+  const [closeRefused, setCloseRefused] = useState(false);
+  const [visibility, setVisibility] = useState(() => (typeof document === "undefined" ? "visible" : document.visibilityState));
+  // the role this page was opened with can be stale: a refusal from the server takes End it now away (CodeAnt on #274)
+  const may = mayEnd(w.role, { listError: state.error, closeRefused });
   // the server's state stands (UX-1): when an open grant should end by itself, the page asks the server again, so it
   // never keeps saying "Open now" after the database ended it, and this device's clock never ends it early. A failed
   // refresh keeps the last rows, so the check is armed again when the error changes too (CodeAnt, PR #274)
   const { data, error, reload } = state;
+  // and every minute while the page is visible even with nothing open, so access support opens meanwhile shows without
+  // a reload; nothing while the tab is hidden (CodeAnt design review on #274)
   useEffect(() => {
-    const wait = nextCheckIn(data);
+    const wait = checkIn(data, visibility);
     if (wait === null) return undefined;
     const t = setTimeout(() => reload(), Math.min(wait, 2_147_000_000));
     return () => clearTimeout(t);
-  }, [data, error, reload]);
+  }, [data, error, reload, visibility]);
   // access ended elsewhere (another owner, another tab, support) shows when the person comes back to the page: asked
   // again when the tab is visible again or the window gets focus, at most once every few seconds (CodeAnt on #274)
   const lastAsk = useRef(0);
   useEffect(() => {
     const back = () => {
+      setVisibility(document.visibilityState);
       const now = Date.now();
       if (!refetchOnReturn(document.visibilityState, lastAsk.current, now)) return;
       lastAsk.current = now;
@@ -110,7 +116,10 @@ export default function SupportAccessPanel({ w }) {
         <Confirm danger title="End support access now?" confirmLabel="End it now" onClose={() => setEnding(null)}
           onConfirm={async () => {
             const { data, error } = await supabase.rpc("zella_support_access_close", { p_grant: ending.id, p_reason: null });
-            if (error) throw new Error(supportAccessError(error));
+            if (error) {
+              if (/NOT_ALLOWED/.test(`${error?.code ?? ""} ${error?.message ?? ""}`)) setCloseRefused(true);
+              throw new Error(supportAccessError(error));
+            }
             setDone(endedMessage(data, ending.ticket));
             state.reload();
           }}>

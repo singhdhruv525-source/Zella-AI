@@ -85,9 +85,10 @@ test("the zs-access-action button keeps its 44 px height over the shared button 
 // when the rows change: a short network error doesn't stop the page asking the server (CodeAnt, PR #274).
 test("the expiry check is armed again after a failed refresh", () => {
   const src = readFileSync(new URL("./settings/SupportAccessPanel.jsx", import.meta.url), "utf8");
-  const effect = src.match(/const wait = nextCheckIn\(data\);[\s\S]*?\}, \[([^\]]*)\]\);/);
+  const effect = src.match(/const wait = checkIn\(data, visibility\);[\s\S]*?\}, \[([^\]]*)\]\);/);
   assert.ok(effect, "the expiry check effect is there");
-  assert.deepEqual(effect[1].split(",").map((s) => s.trim()).sort(), ["data", "error", "reload"]);
+  // and when the tab's visibility changes (the minute check stops while hidden; CodeAnt design review on #274)
+  assert.deepEqual(effect[1].split(",").map((s) => s.trim()).sort(), ["data", "error", "reload", "visibility"]);
 });
 
 // CodeAnt round 6 on #274 (SupportAccessPanel.jsx:35): access ended elsewhere (another owner, another tab, the support
@@ -140,4 +141,36 @@ test("each End it now button is named for its ticket, starting with its visible 
   const panel = readFileSync(new URL("./settings/SupportAccessPanel.jsx", import.meta.url), "utf8");
   assert.match(panel, /aria-label=\{endLabel\(g\.ticket\)\}/);
   assert.match(panel, /openShown\(open\)/);
+});
+
+// CodeAnt design review on #274 (SupportAccessPanel.jsx:34, Major): access support opens while the page is open shows
+// without a reload: the page asks the server again every minute even with no open grant, at the expiry check's pace
+// while one is open, and not at all while the tab is hidden (coming back asks at once)
+test("the page keeps asking while it is visible, even with no open grant, and stops while hidden", async () => {
+  const { checkIn, IDLE_CHECK_MS, RECHECK_MS } = await import("./supportAccess.js");
+  const now = Date.parse("2026-12-09T10:00:00Z");
+  assert.equal(IDLE_CHECK_MS, 60_000);
+  assert.equal(checkIn([], "visible", now), IDLE_CHECK_MS, "no grant at all");
+  assert.equal(checkIn([{ state: "closed" }], "visible", now), IDLE_CHECK_MS, "only ended grants");
+  assert.equal(checkIn(null, "visible", now), IDLE_CHECK_MS, "not loaded (a failed first load is asked again too)");
+  assert.equal(checkIn([{ state: "open", expires_at: "2026-12-09T12:00:00Z" }], "visible", now), RECHECK_MS, "open: the expiry check's pace");
+  assert.equal(checkIn([{ state: "open", expires_at: "2026-12-09T12:00:00Z" }], "hidden", now), null);
+  assert.equal(checkIn([], "hidden", now), null);
+  const panel = readFileSync(new URL("./settings/SupportAccessPanel.jsx", import.meta.url), "utf8");
+  assert.match(panel, /checkIn\(data, visibility\)/, "the panel schedules with checkIn and the tab's visibility");
+  assert.doesNotMatch(panel, /const wait = nextCheckIn\(data\)/);
+});
+
+// CodeAnt nitpick on #274 (SupportAccessPanel.jsx:27): the workspace role can be stale after a membership change. When the
+// server refuses (the close answers NOT_ALLOWED, or a refresh of the list does), End it now is no longer offered
+test("End it now goes once the server says this person may no longer end or see support access", async () => {
+  const { mayEnd, loadProblem } = await import("./supportAccess.js");
+  const refused = loadProblem({ message: "NOT_ALLOWED" }).text;
+  assert.equal(mayEnd("admin", {}), true);
+  assert.equal(mayEnd("viewer", {}), false);
+  assert.equal(mayEnd("admin", { closeRefused: true }), false);
+  assert.equal(mayEnd("owner", { listError: refused }), false);
+  assert.equal(mayEnd("owner", { listError: "Support access couldn't be loaded, so we can't say whether support has access right now." }), true, "another failure keeps the action");
+  const panel = readFileSync(new URL("./settings/SupportAccessPanel.jsx", import.meta.url), "utf8");
+  assert.match(panel, /mayEnd\(w\.role, \{ listError: state\.error, closeRefused \}\)/);
 });

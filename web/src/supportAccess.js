@@ -3,6 +3,11 @@
 // business that owns it); these helpers only choose words and order. Nothing here says it ended unless the server did.
 
 export const canEndSupportAccess = (role) => role === "owner" || role === "admin";
+// the workspace role can be stale after a membership change (CodeAnt nitpick on #274): once the server refuses this
+// person (the close answered NOT_ALLOWED, or a refresh of the list did), End it now is no longer offered
+export function mayEnd(role, { listError = "", closeRefused = false } = {}) {
+  return canEndSupportAccess(role) && !closeRefused && listError !== loadProblem({ message: "NOT_ALLOWED" }).text;
+}
 
 // The server's state stands (CodeAnt, PR #274): this device's clock can be ahead of the database, so it never turns an
 // open grant into an ended one or takes its End it now away. It only says when to ask the server again: one second after
@@ -22,6 +27,16 @@ export function nextCheckIn(rows, now = Date.now()) {
 // elsewhere shows here (CodeAnt round 6 on #274). Never while hidden, and at most once per RETURN_GAP_MS, since one
 // return fires both events.
 export const RETURN_GAP_MS = 5_000;
+
+// When the page asks the server again (CodeAnt design review on #274): access support opens while the page is open
+// shows without a reload, so the page asks every minute while it is visible, even with no open grant (or before a first
+// load succeeded), at the expiry check's pace while one is open, and never while the tab is hidden (coming back asks at
+// once, refetchOnReturn). null: nothing scheduled
+export const IDLE_CHECK_MS = 60_000;
+export function checkIn(rows, visibility, now = Date.now()) {
+  if (visibility === "hidden") return null;
+  return nextCheckIn(rows, now) ?? IDLE_CHECK_MS;
+}
 export function refetchOnReturn(visibility, lastAt, now = Date.now()) {
   return visibility === "visible" && now - lastAt >= RETURN_GAP_MS;
 }
