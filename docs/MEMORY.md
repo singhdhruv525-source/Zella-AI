@@ -616,6 +616,16 @@ Recommended fix: a new version-guarded SQL file adding the `businesses.manage` c
 
 ## 5. Decisions
 
+- **Dedicated receptionist, step 3 part 3: `provider-deletions` learns assistants (D-276 spec §3.5):** built, not
+  deployed. For `object_kind = 'assistant'` it reads the assistant first and asks
+  `zella_provider_deletion_assistant_check` (#766) before `DELETE /assistant/{id}`: another business's metadata, or none,
+  is `not_ours` (recorded as failed `not_ours`, one urgent alert, nothing deleted; production's
+  `zella_provider_deletion_result` is unchanged, so it retries with back-off and dead-letters after 10 like any
+  failure); a 404 on the read is `not_found`; a check that can't be asked is `dispatch_failed` (502), never a pass.
+  Calls are unchanged. Tested with fakes only: 16 Deno tests, and the function's `runOnce` against the real deletion
+  queue on the isolated copy (a closed business's assistant deleted and its row marked `deleted`; B's id carrying A's
+  metadata never deleted).
+
 - **Dedicated receptionist, step 3 part 2: the `assistant-sync` worker (D-276 spec §3.2 to §3.7, §6.5, §8.3):** built,
   not deployed; its SQL (`sql/zella_assistant_sync_worker.sql`) built, not applied. The worker claims, asks the
   database to let each request go, sends (create `POST`, whole-payload `PATCH`, verify `GET`, a lost create reconciled
