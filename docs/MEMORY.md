@@ -825,7 +825,7 @@ most often needed:
 - **R12f, the stop on the renewal date (owner decisions D-137, D-136, D-142 of 5 Dec 2026; G-01, G-04; built, not
   applied):** `sql/zella_payment_stop_renewal.sql` makes `zella_payment_stop` also stop a Stripe subscription with
   automatic payment off (`send_invoice`) once its renewal moment passes unpaid (reason `renewal_unpaid`, since the
-  renewal moment); paying ends it at once. Automatic payment on stops only on the failed charge. The notice job finds
+  renewal moment); paying ends it when Zella Voice records Stripe's payment (its invoice.paid event); until then the stop stays. Automatic payment on stops only on the failed charge. The notice job finds
   these businesses and says the bill is unpaid; `zella_payment_stop_state` answers the reason. Turning automatic
   payment back on after the renewal moment keeps the stop until the renewal is paid (D-153; the charge itself is G-28,
   a blocker for switching the stop on). Stripe later marking

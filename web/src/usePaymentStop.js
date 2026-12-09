@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { supabase } from "./supabase";
-import { nextPaymentStop } from "./paymentStop";
+import { PAYMENT_STOP_READ_OFF, nextPaymentStop } from "./paymentStop";
 
 // The failed payment stop in the CRM (R12e; D-63, D-112, D-123, D-125; #169 Q1). zella_payment_stop_state (R12d) answers
 // paused only while the stop is enforced (payment_stop_live on), so nothing shows while the switch is off. Read when the
@@ -31,5 +31,6 @@ export function usePaymentStop(workspaceId, refreshKey, enabled = true) {
     window.addEventListener(RETRY_EVENT, read);
     return () => { live = false; clearInterval(timer); window.removeEventListener("focus", read); window.removeEventListener(RETRY_EVENT, read); };
   }, [workspaceId, refreshKey, enabled]);
+  if (!enabled) return PAYMENT_STOP_READ_OFF;
   return stop;
 }
