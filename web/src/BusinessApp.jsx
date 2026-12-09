@@ -1,4 +1,5 @@
 import { SidebarBrand } from "./navigation/SidebarBrand";
+import { buildGroupedNavigation } from "./navigation/navGroups";
 import { previewFor } from "./preview/previewIndustries";
 import { applyProfileZone, formatInstant, setScreenZone, setViewerZone, viewerRevision } from "./lib/time";
 import { useZones } from "./lib/useZones";
@@ -181,7 +182,10 @@ function Workspace({ workspace, workspaces, onSwitch, email, userId, fallbackNam
   const records = useRecordTypes(workspace, 0);
   // The sidebar for this business and this person: industry, enabled modules, record types and role (navConfig.js).
   const nav = useWorkspaceNavigation(workspace, navPreview);
-  const groups = nav.status === "ready" ? buildNavigation({
+  // Development preview only: /app/preview?menu=new shows the redesigned menu (navGroups.js) in the real CRM shell.
+  const build = navPreview && import.meta.env.DEV && new URLSearchParams(window.location.search).get("menu") === "new"
+    ? buildGroupedNavigation : buildNavigation;
+  const groups = nav.status === "ready" ? build({
     role: workspace.role,
     modules: new Set((nav.data.modules ?? []).filter((m) => m.enabled).map((m) => m.slug)),
     recordTypes: records.types,
@@ -951,8 +955,6 @@ function Preview() {
   );
 }
 
-// Phase 1 mock-ups of the redesigned CRM: development only, loaded when opened (web/src/preview/PhaseOneMockup.jsx).
-const PhaseOneMockup = import.meta.env.DEV ? lazy(() => import("./preview/PhaseOneMockup")) : null;
 // The owner onboarding journey, loaded only when it is opened (web/src/onboarding/).
 const OwnerOnboarding = lazy(() => import("./onboarding/OwnerOnboarding"));
 // /pay and the emailed Pay now link /pay/invoice/<id>: redirects into the CRM's own payment pages (web/src/billing/PayPage.jsx).
@@ -968,6 +970,5 @@ export default function BusinessApp() {
   if (/^\/pay(\/|$)/.test(path)) return <Suspense fallback={<Loading text="Loading…" />}><PayPage /></Suspense>;
   if (path.startsWith("/welcome")) return <Welcome />;
   if (import.meta.env.DEV && path.startsWith("/app/preview")) return <Preview />;
-  if (import.meta.env.DEV && path.startsWith("/app/mockup")) return <Suspense fallback={null}><PhaseOneMockup /></Suspense>;
   return <BusinessHome />;
 }

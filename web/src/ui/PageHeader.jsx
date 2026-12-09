@@ -1,14 +1,7 @@
-// The page heading: the menu group as a small eyebrow, the page title in the industry's words, one line on what the
-// page is for, and the page's actions.
+// The approved CRM page heading (PageHead, BusinessShared.jsx): the menu group as the crumb, the title in the
+// industry's words, one line on what the page is for, and the page's actions.
+import { PageHead } from "../BusinessShared";
+
 export function PageHeader({ eyebrow, title, description, actions }) {
-  return (
-    <header className="zb-head">
-      <div>
-        {eyebrow && <p className="zb-head-eyebrow">{eyebrow}</p>}
-        <h1 className="zb-head-title">{title}</h1>
-        {description && <p className="zb-head-desc">{description}</p>}
-      </div>
-      {actions && <div className="zb-head-actions">{actions}</div>}
-    </header>
-  );
+  return <PageHead crumb={eyebrow} title={title} sub={description}>{actions}</PageHead>;
 }

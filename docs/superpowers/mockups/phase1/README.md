@@ -3,12 +3,11 @@
 The new menu and the Today page for a dental clinic, an HVAC company, a restaurant and a beauty salon, at desktop
 (1280) and phone (390) widths, in the Zella Voice look. Owner approval is needed before the live menu changes (D-227).
 
-How to open them (development only, never in a production build): run the web app's dev server and open
-`/app/mockup?industry=<dental|hvac|restaurant|beauty-salon>&view=<desktop|phone>&theme=<zella|classic|glass>`.
-The page is `web/src/preview/PhaseOneMockup.jsx`. The menu comes from the real model (`navGroups.js`), the phone tabs
-from the approved phone rule (`phoneTabs.js`) and the words from `makeTerm`, so the mock-up shows what the code builds.
-The figures and names are invented samples (`mockupData.js`); every panel maps to an existing feature
-(`docs/superpowers/specs/crm-feature-map.md`).
+Revised 9 Dec 2026 after the owner's review ("these mockups don't follow the existing design rule"): the first set drew
+its own sidebar, top bar and Today page with new styles. They are replaced by the real CRM shell and the approved Today
+page, with only the new menu switched on. How to open them (development only, never in a production build): run the
+web app's dev server and open `/app/preview?industry=<dental|hvac|restaurant|beauty-salon>&menu=new` at desktop or
+phone width. The menu comes from the real model (`navGroups.js`) and the words from `makeTerm`.
 
 ## UXKIN references (phone, D-82), studied as patterns only
 
