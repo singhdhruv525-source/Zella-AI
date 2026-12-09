@@ -10,8 +10,9 @@ const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 
 // The card at the top of the page: a badge, its tone, one sentence, and the one action this person may take
 // ("connect", "choose", "manage" or none, with why not).
-// source: the review link's own state from zella_reviews_list (it stops after 5 failed reads)
-export function googleCard(s, role, source) {
+// source: the review link's own state from zella_reviews_list (it stops after 5 failed reads); listFailed: that list
+// didn't load, so whether reviews are read is unknown (never claimed; CodeAnt on #271)
+export function googleCard(s, role, source, { listFailed = false } = {}) {
   const st = s?.status ?? "not_connected";
   const link = s?.link ?? null;
   const verified = link?.verification === "google_sign_in";
@@ -26,6 +27,10 @@ export function googleCard(s, role, source) {
   if (st === "connected" && verified && source?.status === "error") {
     return { ...out("Stopped", "danger", `Linked to ${link.title ?? "your Google profile"}, but Google didn't answer 5 times in a row, so reviews aren't read and replies aren't posted. Disconnect, then connect Google again to start again.`, "manage"),
       why: role === "owner" ? null : OWNER_CHANGES };
+  }
+  if (st === "connected" && verified && listFailed) {
+    return { ...out("Connected", "success", `Linked to ${link.title ?? "your Google profile"}, signed in as ${s.google_email ?? "your Google account"}. We couldn't check whether reviews are being read.`, "manage"),
+      why: role === "owner" ? null : OWNER_CHANGES, retry: true };
   }
   if (st === "connected" && verified) {
     const when = s.live ? "Reviews are read every 6 hours." : "Reviews come in once the Zella Voice team switches Google reviews on.";
@@ -67,15 +72,32 @@ export function candidateRows(list) {
       } : null }));
 }
 
+// Google listed more than google-profile reads (complete: false in the finish answer): say only the first ones are
+// here; unknown (the later "candidates" answer) or complete claims nothing (CodeAnt on #271)
+export function listNote(rows, complete) {
+  if (complete !== false) return null;
+  const n = (Array.isArray(rows) ? rows : []).length;
+  return `Only the first ${n === 1 ? "profile Google listed is" : `${n} profiles Google listed are`} shown. If this business's profile isn't one of them, contact Zella Voice support.`;
+}
+
 export function linkWords(r) {
   const n = Number(r?.not_posted) || 0;
   return `Linked to ${r?.location_title ?? "your Google profile"}.${n ? ` ${plural(n, "approved reply was", "approved replies were")} for your other profile, so ${n === 1 ? "it wasn't" : "they weren't"} posted.` : ""}`;
 }
 
+// revoked: true Google confirmed, false it didn't, null nothing was sent (already disconnected, CodeAnt on #271)
 export function disconnectWords(revoked) {
+  if (revoked === null) return "Google was already disconnected. If Zella Voice still shows in your Google account settings, remove it there.";
   return revoked === false
     ? "Disconnected here. Google didn't confirm it removed access, so remove Zella Voice in your Google account settings too."
     : "Disconnected from Google. Zella Voice no longer reads your reviews or posts replies.";
+}
+
+// the disconnect question: with Google reviews switched off, waiting replies also need them switched on (CodeAnt on #271)
+export function disconnectQuestion(live) {
+  return `Zella Voice stops reading your Google reviews and posting replies. Reviews already here stay. Approved replies wait 7 days and post ${live === true
+    ? "if you connect this same profile again."
+    : "only if you connect this same profile again and the Zella Voice team switches Google reviews on."}`;
 }
 
 // google-profile's short error names, in words: what happened, whether anything was saved, what to do (UX-10)
@@ -100,7 +122,11 @@ const REASONS = {
   rate_limited: "Too many attempts. Wait a minute and try again.",
   sign_in_required: "You've been signed out. Sign in again and try once more.",
   not_configured: "Google reviews aren't available yet. Contact Zella Voice support.",
+  // the answer never arrived: the server may have saved it, so never "nothing was changed" (CodeAnt on #271)
+  no_answer: "We didn't get an answer, so we can't tell if this went through. Google's status on this page has been refreshed. Check it before you try again.",
 };
+// google-profile's answer when none arrived, or it couldn't be read
+export function lostAnswer() { return { ok: false, error: "no_answer" }; }
 export function googleReason(code) { return REASONS[code] ?? "Google wasn't connected. Nothing was changed. Try again, or contact Zella Voice support if it keeps happening."; }
 
 // google-profile's finish answer, on the page of the business that is open: the list only for the business that
@@ -110,11 +136,12 @@ export function finishResult(r, businessId) {
   if (!r?.ok && r?.saved === true && r?.error !== "google_list_unavailable") {
     return { banner: { tone: "warning", text: "You're signed in to Google, but your profiles didn't load. Use Choose your profile to see them." } };
   }
+  if (!r?.ok && r?.error === "no_answer") return { banner: { tone: "warning", text: googleReason("no_answer") } };
   if (!r?.ok) return { banner: { tone: "error", text: googleReason(r?.error) } };
   if (r.business_id !== businessId) {
     return { banner: { tone: "warning", text: "That Google sign in was for another business on your account. Open that business to choose its profile. Nothing was linked here." } };
   }
-  return { choices: r.candidates ?? [] };
+  return r.complete === false ? { choices: r.candidates ?? [], complete: false } : { choices: r.candidates ?? [] };
 }
 
 // back from Google's page with ?google=cancelled|error&reason=...
@@ -170,4 +197,13 @@ export function approvedWords(answer, list, review) {
   return list?.live === true
     ? "Approved. Google isn't connected right now, so it can't post yet. It will post if the Google profile it came from is connected within 7 days of the disconnect. If not, it won't be posted, and the reply is kept."
     : "Approved. Google isn't connected right now, so it can't post yet. It will post only if the Google profile it came from is connected within 7 days of the disconnect and the Zella Voice team switches Google reviews on. If not, it won't be posted, and the reply is kept.";
+}
+
+// the approval's words from a fresh read of the list (another tab or person may have changed Google since this page
+// loaded, CodeAnt on #271): this review's fresh row when the page has it, else its own; no fresh read, no reason claimed
+export function approvedAfter(answer, fresh, review) {
+  if (answer === "will_post") return approvedWords(answer, fresh, review);
+  if (!fresh) return "Approved. It can't post yet. Google's status is at the top of this page.";
+  const row = (Array.isArray(fresh.reviews) ? fresh.reviews : []).find((x) => x?.id === review?.id);
+  return approvedWords(answer, fresh, row ?? review);
 }

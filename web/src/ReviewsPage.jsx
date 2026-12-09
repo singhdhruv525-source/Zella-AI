@@ -3,7 +3,7 @@ import { supabase } from "./supabase";
 import { Field, Icon, Modal, Pill } from "./BusinessUI";
 import { Empty, PageHead, Segment, friendly, useLoad } from "./BusinessShared";
 import { formatDay, timeAgo } from "./businessTime";
-import { approveLabel, approvedWords, candidateRows, disconnectWords, finishResult, googleCard, googleReason, googleReturn, linkWords, postNote, withoutGoogleReturn } from "./googleProfile";
+import { approveLabel, approvedAfter, candidateRows, disconnectQuestion, disconnectWords, finishResult, googleCard, googleReason, googleReturn, linkWords, listNote, lostAnswer, postNote, withoutGoogleReturn } from "./googleProfile";
 
 // Reviews: every review gets a reply draft at once (a short standard reply, or an AI rewrite when switched on).
 // Nothing is posted until an owner, admin or manager approves the exact words. Google reviews come in and approved
@@ -77,8 +77,9 @@ function AddReview({ workspace, onClose, onSaved }) {
 
 async function callGoogle(body) {
   const { data, error } = await supabase.functions.invoke("google-profile", { body });
-  if (!error) return data;
-  try { return (await error.context?.json?.()) ?? { ok: false, error: "try_again" }; } catch { return { ok: false, error: "try_again" }; }
+  if (!error) return data ?? lostAnswer();
+  // no answer, or one that can't be read: the server may have done it, so never "nothing was changed" (CodeAnt on #271)
+  try { return (await error.context?.json?.()) ?? lostAnswer(); } catch { return lostAnswer(); }
 }
 
 // Back from Google: the code and state arrive in the address fragment. The sign in is finished here, once, with this
@@ -93,7 +94,7 @@ function startGoogleFinish() {
 }
 
 // The profiles Google listed for the owner's own sign in: tap one to link it (only linkable ones are buttons).
-function ChooseProfile({ list, onClose, onLinked }) {
+function ChooseProfile({ list, complete, onClose, onLinked, onRefresh }) {
   const rows = candidateRows(list);
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
@@ -105,7 +106,7 @@ function ChooseProfile({ list, onClose, onLinked }) {
     setError("");
     const res = await callGoogle({ action: "link", candidate_id: r.id });
     setBusy("");
-    if (!res?.ok) return setError(googleReason(res?.error));
+    if (!res?.ok) { if (res?.error === "no_answer") onRefresh(); return setError(googleReason(res?.error)); }
     onLinked(linkWords(res));
   }
   return (
@@ -113,6 +114,7 @@ function ChooseProfile({ list, onClose, onLinked }) {
       description={ask ? null : "These are the Business Profiles your Google account manages. Pick the one for this business."}>
       <div className="ba-modal-body">
         {error && <div className="ba-banner error" role="alert">{error}</div>}
+        {!ask && listNote(rows, complete) && <div className="ba-banner warning rv-note" role="status">{listNote(rows, complete)}</div>}
         {ask ? (
           <>
             <p><strong>{ask.title}</strong></p>
@@ -149,7 +151,7 @@ function ChooseProfile({ list, onClose, onLinked }) {
   );
 }
 
-function ConfirmDisconnect({ onClose, onDone }) {
+function ConfirmDisconnect({ live, onClose, onDone }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   async function go() {
@@ -157,12 +159,12 @@ function ConfirmDisconnect({ onClose, onDone }) {
     setError("");
     const r = await callGoogle({ action: "disconnect", business_id: onDone.businessId });
     setBusy(false);
-    if (!r?.ok) return setError(googleReason(r?.error));
+    if (!r?.ok) { if (r?.error === "no_answer") onDone.refresh(); return setError(googleReason(r?.error)); }
     onDone.done(disconnectWords(r.revoked));
   }
   return (
     <Modal icon="link_off" title="Disconnect Google?" busy={busy} onClose={onClose}
-      description="Zella Voice stops reading your Google reviews and posting replies. Reviews already here stay. Approved replies wait 7 days and post if you connect this same profile again.">
+      description={disconnectQuestion(live)}>
       <div className="ba-modal-body">
         {error && <div className="ba-banner error" role="alert">{error}</div>}
         <div className="ba-form-actions rv-confirm">
@@ -175,7 +177,7 @@ function ConfirmDisconnect({ onClose, onDone }) {
 }
 
 // Google on the Reviews page: the state in words, the one action this person may take, or why they can't.
-function GoogleCard({ workspace, source, onNotice, onLinked }) {
+function GoogleCard({ workspace, source, listFailed, onNotice, onLinked }) {
   const status = useLoad(async () => {
     const { data, error } = await supabase.rpc("zella_google_profile_status", { p_business_id: workspace.id });
     if (error) { if (missing(error)) return { missing: true }; throw new Error("Google's status didn't load."); }
@@ -184,6 +186,7 @@ function GoogleCard({ workspace, source, onNotice, onLinked }) {
   const [busy, setBusy] = useState("");
   const [banner, setBanner] = useState(() => googleReturn(typeof window === "undefined" ? "" : window.location.search));
   const [choices, setChoices] = useState(null);
+  const [complete, setComplete] = useState(undefined);   // the finish answer's complete flag (false: Google's list was cut)
   const [confirm, setConfirm] = useState(false);
 
   useEffect(() => {
@@ -204,7 +207,7 @@ function GoogleCard({ workspace, source, onNotice, onLinked }) {
       setBusy("");
       finishing = null;
       const f = finishResult(r, workspace.id);   // only the business that started the sign in shows its profiles
-      if (f.choices) setChoices(f.choices);
+      if (f.choices) { setChoices(f.choices); setComplete(f.complete); }
       else setBanner(f.banner);
       status.reload();
     });
@@ -226,6 +229,7 @@ function GoogleCard({ workspace, source, onNotice, onLinked }) {
     setBusy("");
     if (!r?.ok) return setBanner({ tone: "error", text: googleReason(r?.error) });
     if (!(r.candidates ?? []).length) return setBanner({ tone: "warning", text: googleReason("choice_expired") });
+    setComplete(undefined);   // this answer doesn't say whether Google's list was cut: nothing claimed
     setChoices(r.candidates);
   }
 
@@ -234,15 +238,15 @@ function GoogleCard({ workspace, source, onNotice, onLinked }) {
   if (busy === "finish") body = <p className="rv-google-text" role="status">Finishing the Google sign in…</p>;
   else if (status.loading && !s) body = <p className="rv-google-text" role="status">Loading Google's status…</p>;
   else if (status.error) {
-    body = <p className="rv-google-text">{status.error} Nothing changed. <button type="button" className="ba-link" onClick={status.reload}>Try again</button></p>;
+    body = <p className="rv-google-text" role="alert">{status.error} Nothing changed. <button type="button" className="ba-link" onClick={status.reload}>Try again</button></p>;
   } else if (s?.missing) {
     body = <p className="rv-google-text">Connecting Google needs the latest Zella Voice update. Until then, add reviews by hand.</p>;
   } else {
-    const c = googleCard(s, workspace.role, source);
+    const c = googleCard(s, workspace.role, source, { listFailed });
     body = (
       <>
         <div className="rv-google-head"><Icon name="storefront" size="sm" /><strong>Google reviews</strong><Pill tone={c.tone}>{c.badge}</Pill></div>
-        <p className="rv-google-text">{c.text}</p>
+        <p className="rv-google-text">{c.text}{c.retry && <> <button type="button" className="ba-link" onClick={onLinked}>Try again</button></>}</p>
         {c.why && <p className="rv-google-why">{c.why}</p>}
         {c.action && (
           <div className="rv-google-actions">
@@ -259,15 +263,17 @@ function GoogleCard({ workspace, source, onNotice, onLinked }) {
     <section className="ba-panel rv-google" aria-label="Google reviews">
       {banner && <div className={`ba-banner ${banner.tone}`} role="alert">{banner.text}</div>}
       {body}
-      {choices && <ChooseProfile list={choices} onClose={() => setChoices(null)}
+      {choices && <ChooseProfile list={choices} complete={complete} onClose={() => setChoices(null)}
+        onRefresh={() => { status.reload(); onLinked(); }}
         onLinked={(m) => { setChoices(null); onNotice(m); status.reload(); onLinked(); }} />}
-      {confirm && <ConfirmDisconnect onClose={() => setConfirm(false)}
-        onDone={{ businessId: workspace.id, done: (m) => { setConfirm(false); onNotice(m); status.reload(); onLinked(); } }} />}
+      {confirm && <ConfirmDisconnect live={s?.live === true} onClose={() => setConfirm(false)}
+        onDone={{ businessId: workspace.id, refresh: () => { status.reload(); onLinked(); },
+          done: (m) => { setConfirm(false); onNotice(m); status.reload(); onLinked(); } }} />}
     </section>
   );
 }
 
-function ReviewCard({ review, list, workspace, onChanged, onNotice }) {
+function ReviewCard({ review, list, workspace, fresh, onChanged, onNotice }) {
   const [text, setText] = useState(review.reply ?? review.draft ?? "");
   const [busy, setBusy] = useState(false);
   const tz = workspace.timezone;
@@ -281,7 +287,7 @@ function ReviewCard({ review, list, workspace, onChanged, onNotice }) {
     if (data === "copy_and_post") {
       try { await navigator.clipboard.writeText(text); onNotice("Approved and copied. Paste it as your reply on " + (review.site || "the review site") + "."); }
       catch { onNotice("Approved. Copy the reply and post it on " + (review.site || "the review site") + "."); }
-    } else if (data === "will_post" || data === "waiting_for_google") onNotice(approvedWords(data, list, review));
+    } else if (data === "will_post" || data === "waiting_for_google") onNotice(approvedAfter(data, await fresh(), review));   // never a stale copy (CodeAnt on #271)
     else onNotice(action === "skip" ? "Skipped. No reply will be posted." : "Moved back to To reply.");
     onChanged();
   }
@@ -333,6 +339,12 @@ export default function ReviewsPage({ workspace, onNotice }) {
     return result;
   }, [workspace.id, tab]);
 
+  // a fresh read for the words after approving (another tab may have changed Google); null when it fails
+  async function fresh() {
+    const { data: result, error: freshError } = await supabase.rpc("zella_reviews_list", { p_business_id: workspace.id, p_status: null });
+    return freshError ? null : result;
+  }
+
   const head = (
     <PageHead crumb="Business growth / Reviews" title="Reviews"
       sub="Each review gets a draft reply. Nothing is posted until you approve it.">
@@ -354,7 +366,7 @@ export default function ReviewsPage({ workspace, onNotice }) {
         <div><strong>{data ? counts.average ?? (counts.total ? <small className="ba-kpi-missing">Not available</small> : "No ratings yet") : loading ? "…" : didntLoad}</strong><span>Average across all sites</span></div>
         <div><strong>{data ? counts.total ?? 0 : loading ? "…" : didntLoad}</strong><span>Reviews</span></div>
       </div>
-      <GoogleCard workspace={workspace} source={data?.source} onNotice={onNotice} onLinked={reload} />
+      <GoogleCard workspace={workspace} source={data?.source} listFailed={!!error} onNotice={onNotice} onLinked={reload} />
       <Segment value={tab} onChange={setTab} options={TABS} label="Which reviews" />
       <section className="ba-panel ba-gap">
         {loading && !data ? <div className="ba-panel-body"><p className="ba-muted">Loading…</p></div>
@@ -367,7 +379,7 @@ export default function ReviewsPage({ workspace, onNotice }) {
           ) : (
             <ul className="rv-list">
               {data.reviews.map((r) => (
-                <ReviewCard key={`${r.id}-${r.status}-${r.draft_source}`} review={r} list={data} workspace={workspace} onChanged={reload} onNotice={onNotice} />
+                <ReviewCard key={`${r.id}-${r.status}-${r.draft_source}`} review={r} list={data} workspace={workspace} fresh={fresh} onChanged={reload} onNotice={onNotice} />
               ))}
             </ul>
           )}

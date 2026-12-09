@@ -66,7 +66,8 @@ test("linking: past tense, with any replies that won't go to the new profile", (
 test("disconnect: truthful about Google's answer", () => {
   // UX review of #271 (M5): says Zella Voice did it, and what stopped
   assert.equal(disconnectWords(true), "Disconnected from Google. Zella Voice no longer reads your reviews or posts replies.");
-  assert.equal(disconnectWords(null), "Disconnected from Google. Zella Voice no longer reads your reviews or posts replies.");
+  // CodeAnt on #271: null is "already disconnected, nothing sent to Google", never a confirmation
+  assert.equal(disconnectWords(null), "Google was already disconnected. If Zella Voice still shows in your Google account settings, remove it there.");
   assert.equal(disconnectWords(false), "Disconnected here. Google didn't confirm it removed access, so remove Zella Voice in your Google account settings too.");
 });
 test("errors say what happened, whether anything was saved, and what to do", () => {
@@ -196,10 +197,10 @@ test("the Reviews page wires the approve words, the link state, the place check 
   const page = readFileSync(new URL("./ReviewsPage.jsx", import.meta.url), "utf8");
   const css = readFileSync(new URL("./BusinessApp.css", import.meta.url), "utf8");
   assert.match(page, /approveLabel\(review, list\)/);
-  assert.match(page, /onNotice\(approvedWords\(data, list, review\)\)/);
+  assert.match(page, /onNotice\(approvedAfter\(data, await fresh\(\), review\)\)/);
   assert.doesNotMatch(page, /"Approve and post"|It posts once Google is connected/);
-  assert.match(page, /googleCard\(s, workspace\.role, source\)/);
-  assert.match(page, /<GoogleCard workspace=\{workspace\} source=\{data\?\.source\}/);
+  assert.match(page, /googleCard\(s, workspace\.role, source, \{ listFailed \}\)/);
+  assert.match(page, /<GoogleCard workspace=\{workspace\} source=\{data\?\.source\} listFailed=\{!!error\}/);
   assert.match(page, /if \(r\.elsewhere && ask\?\.id !== r\.id\) return setAsk\(r\);/);
   assert.match(page, />Choose another profile</);
   assert.match(page, />\{busy === ask\.id \? "Linking…" : "Link it anyway"\}</);
@@ -208,6 +209,67 @@ test("the Reviews page wires the approve words, the link state, the place check 
   assert.match(page, /<span>Average across all sites<\/span>/);
   // phone layout is under 768 wide (the Modal's bottom sheet): the Google buttons fill the width there, and the
   // confirmation buttons are 44 px
-  assert.match(css, /@media \(max-width: 767px\) \{\s*\.rv-google-head \.ba-pill \{ margin-left: 0; \}\s*\.rv-google-actions \.ba-btn \{ flex: 1 1 100%; \}\s*\.rv-confirm \.ba-btn \{ min-height: 44px; \}/);
+  assert.match(css, /@media \(max-width: 767px\) \{\s*\.rv-google-head \.ba-pill \{ margin-left: 0; \}\s*\.rv-google-actions \.ba-btn \{ flex: 1 1 100%; \}\s*\.rv-confirm \.ba-btn \{ min-height: 44px; flex: 1 1 100%; \}/);
   assert.equal((page.match(/className="ba-form-actions rv-confirm"/g) ?? []).length, 2);
+});
+
+// CodeAnt round on #271 (0a01fbac): coordinator's words
+const LOST = "We didn't get an answer, so we can't tell if this went through. Google's status on this page has been refreshed. Check it before you try again.";
+test("an answer that never arrived never says nothing changed (finish, link or disconnect)", async () => {
+  const { finishResult, lostAnswer } = await import("./googleProfile.js");
+  assert.deepEqual(lostAnswer(), { ok: false, error: "no_answer" });
+  assert.equal(googleReason("no_answer"), LOST);
+  assert.deepEqual(finishResult(lostAnswer(), "b1"), { banner: { tone: "warning", text: LOST } });
+});
+test("a list Google cut short says so; a complete or unknown one claims nothing", async () => {
+  const { finishResult, listNote } = await import("./googleProfile.js");
+  const list = [{ id: "c1", title: "Shop A", can_link: true }, { id: "c2", title: "Shop B", can_link: true }];
+  assert.deepEqual(finishResult({ ok: true, business_id: "b1", candidates: list, complete: false }, "b1"), { choices: list, complete: false });
+  assert.equal(listNote(list, false), "Only the first 2 profiles Google listed are shown. If this business's profile isn't one of them, contact Zella Voice support.");
+  assert.equal(listNote(list.slice(0, 1), false), "Only the first profile Google listed is shown. If this business's profile isn't one of them, contact Zella Voice support.");
+  assert.equal(listNote(list, true), null);
+  assert.equal(listNote(list, undefined), null);
+});
+test("connected, but the reviews list didn't load: no claim that reviews are read", () => {
+  const s = { ...base, status: "connected", live: true, google_email: "o***@example.com", link: { title: "Shop A", verification: "google_sign_in" } };
+  const c = googleCard(s, "owner", undefined, { listFailed: true });
+  assert.equal(c.text, "Linked to Shop A, signed in as o***@example.com. We couldn't check whether reviews are being read.");
+  assert.equal(c.retry, true);
+  assert.equal(c.badge, "Connected");
+  assert.equal(googleCard(s, "owner", { status: "active" }).retry, undefined);
+  assert.match(googleCard(s, "owner", { status: "active" }).text, /Reviews are read every 6 hours\.$/);
+});
+test("the disconnect question says approved replies also need Google reviews switched on", async () => {
+  const { disconnectQuestion } = await import("./googleProfile.js");
+  assert.equal(disconnectQuestion(true), "Zella Voice stops reading your Google reviews and posting replies. Reviews already here stay. Approved replies wait 7 days and post if you connect this same profile again.");
+  assert.equal(disconnectQuestion(false), "Zella Voice stops reading your Google reviews and posting replies. Reviews already here stay. Approved replies wait 7 days and post only if you connect this same profile again and the Zella Voice team switches Google reviews on.");
+});
+test("approving: the words come from a fresh read, never a stale copy of the list", async () => {
+  const { approvedAfter, approvedWords } = await import("./googleProfile.js");
+  const review = { id: "r1", provider: "google", origin_known: true, origin_linked: true };
+  // loaded while Google reviews were off and the profile connected; since then the team switched them on and another
+  // tab disconnected Google: the fresh list says so, and the fresh review is no longer linked
+  const stale = { live: false, source: { verification: "google_sign_in", status: "active" } };
+  const fresh = { live: true, source: { verification: "google_sign_in", status: "disconnected" }, reviews: [{ ...review, origin_linked: false }] };
+  assert.equal(approvedAfter("waiting_for_google", fresh, review), approvedWords("waiting_for_google", fresh, { ...review, origin_linked: false }));
+  assert.notEqual(approvedAfter("waiting_for_google", fresh, review), approvedWords("waiting_for_google", stale, review));
+  // the review isn't in the fresh page: its own row, with the fresh list
+  assert.equal(approvedAfter("waiting_for_google", { ...fresh, reviews: [] }, review), approvedWords("waiting_for_google", fresh, review));
+  assert.equal(approvedAfter("waiting_for_google", null, review), "Approved. It can't post yet. Google's status is at the top of this page.");
+  assert.equal(approvedAfter("will_post", null, review), approvedWords("will_post", null, review));
+});
+test("the Reviews page: lost answers, the cut list, the phone buttons and the announced load error", async () => {
+  const { readFileSync } = await import("node:fs");
+  const page = readFileSync(new URL("./ReviewsPage.jsx", import.meta.url), "utf8");
+  const css = readFileSync(new URL("./BusinessApp.css", import.meta.url), "utf8");
+  assert.match(page, /return \(await error\.context\?\.json\?\.\(\)\) \?\? lostAnswer\(\); \} catch \{ return lostAnswer\(\); \}/);
+  assert.match(page, /listNote\(rows, complete\)/);
+  assert.match(page, /if \(f\.choices\) \{ setChoices\(f\.choices\); setComplete\(f\.complete\); \}/);
+  assert.match(page, /<p className="rv-google-text" role="alert">\{status\.error\}/);
+  assert.match(page, /description=\{disconnectQuestion\(live\)\}/);
+  assert.match(page, /onNotice\(approvedAfter\(data, await fresh\(\), review\)\)/);
+  assert.match(page, /listFailed=\{!!error\}/);
+  // the two confirmation buttons wrap, and stack full width on a phone
+  assert.match(css, /\.rv-confirm \{ flex-wrap: wrap; \}/);
+  assert.match(css, /@media \(max-width: 767px\) \{[^}]*\}\s*\.rv-google-actions \.ba-btn \{ flex: 1 1 100%; \}\s*\.rv-confirm \.ba-btn \{ min-height: 44px; flex: 1 1 100%; \}/);
 });

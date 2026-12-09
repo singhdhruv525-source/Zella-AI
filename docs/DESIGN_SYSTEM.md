@@ -170,13 +170,13 @@ the page's confirm dialog without acting on its own. Closing the dialog returns 
 
 - **`GoogleCard`** (`web/src/ReviewsPage.jsx`, `.rv-google*` in `BusinessApp.css`): a `ba-panel` under the review
   counts with the state as a `Pill` (Not connected, Not verified, Choose your profile, Connected, Stopped, Needs
-  reconnecting, Disconnected), one sentence, and the actions this person may take. Only the business owner gets them:
+  reconnecting, Disconnected), a short description of the state, and the actions this person may take. Only the business owner gets them:
   Connect Google; Choose your profile, with Connect another account beside it; or Disconnect. Every other role sees the
   plain reason instead of a hidden or dead button.
   Loading, failed and "needs the latest update" are their own words, never a fake state. Buttons are at least 44 px and
-  fill the width in the phone layout (under 768 px, as the `Modal`'s bottom sheet). Its words come from `googleProfile.js` (tested).
+  fill the width in the phone layout (under 768 px, as the `Modal`'s bottom sheet); the confirmation buttons in its pop-ups wrap, and stack full width there. Its words come from `googleProfile.js` (tested).
 - **Choosing the profile** (`.rv-choices`, `.rv-choice`): the profiles Google listed, as full width rows at least 56 px
-  tall in a `Modal` (a bottom sheet on a phone); a row that can't be linked is not a button and says why under its
+  tall in a `Modal` (a bottom sheet on a phone), under a warning `Banner` when Google's list was cut short; a row that can't be linked is not a button and says why under its
   address. A profile whose address doesn't name the business's city (`other_place` from the database) asks first in the
   same `Modal` ("Link a profile in another place?", Choose another profile or Link it anyway); it is never blocked.
   **Disconnect** asks first in a `Modal` that says what stops and what stays, then a past tense notice.

@@ -1961,7 +1961,7 @@ html[data-zella-theme="glass"] .td-week-bar { background: rgba(255, 255, 255, 0.
 .rv-google-why { margin: 0; color: var(--ba-text-2); font-size: 13px; line-height: 1.5; }
 .rv-google-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .rv-google-actions .ba-btn { min-height: 44px; }
-.rv-google .ba-banner.warning { border-color: var(--ba-warning-border); background: var(--ba-warning-bg); color: var(--ba-warning); }
+.rv-google .ba-banner.warning, .ba-banner.warning.rv-note { border-color: var(--ba-warning-border); background: var(--ba-warning-bg); color: var(--ba-warning); }
 .rv-choices { margin: 0; padding: 0; list-style: none; border: 1px solid var(--ba-border); border-radius: var(--ba-radius-md); overflow: hidden; }
 .rv-choices li + li { border-top: 1px solid var(--ba-border); }
 .rv-choice { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; min-height: 56px; padding: 10px 14px;
@@ -1973,6 +1973,7 @@ html[data-zella-theme="glass"] .td-week-bar { background: rgba(255, 255, 255, 0.
 .rv-choice.is-off { cursor: default; background: var(--ba-subtle); }
 .rv-choice .rv-choice-why { color: var(--ba-text-2); }
 .rv-choice-go { flex: none; color: var(--ba-muted); }
+.rv-confirm { flex-wrap: wrap; }
 @media (max-width: 720px) {
   .rv-summary { grid-template-columns: repeat(3, 1fr); }
   .rv-head .ba-pill { margin-left: 0; }
@@ -1981,7 +1982,7 @@ html[data-zella-theme="glass"] .td-week-bar { background: rgba(255, 255, 255, 0.
 @media (max-width: 767px) {
   .rv-google-head .ba-pill { margin-left: 0; }
   .rv-google-actions .ba-btn { flex: 1 1 100%; }
-  .rv-confirm .ba-btn { min-height: 44px; }
+  .rv-confirm .ba-btn { min-height: 44px; flex: 1 1 100%; }
 }
 
 /* Scorecards */
