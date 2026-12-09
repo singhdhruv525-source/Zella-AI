@@ -259,9 +259,15 @@ race() { # business letter which_first: holds the first one's transaction open 2
   local id; id=$(q "select id from public.billing_events where external_event_id = 'evt_race_$ev'"); q "update public.billing_events set next_attempt_at = now() where id = '$id'" > /dev/null
   local CONF="select set_config('request.jwt.claims', json_build_object('sub','$O1','role','authenticated','aal','aal2')::text, true); set local role authenticated; select public.zella_owner_plan_change_confirm('$b', '$c');"
   local REN="select public.zella_stripe_apply_event('$id', \$j\$$o\$j\$::jsonb, false);"
-  if [ "$3" = confirm ]; then "${P[@]}" -c "begin; $CONF select pg_sleep(2); commit;" > "$ZLOG/race_$l" 2>&1 & sleep 0.7; "${P[@]}" -c "begin; $REN commit;" > /dev/null 2>&1
-  else "${P[@]}" -c "begin; $REN select pg_sleep(2); commit;" > /dev/null 2>&1 & sleep 0.7; "${P[@]}" -c "begin; $CONF commit;" > "$ZLOG/race_$l" 2>&1; fi
-  wait; echo "$c"; }
+  # no fixed delay (CodeAnt nitpick on #708): the second starts only once the first, under its own run-unique
+  # application name, sits in its pg_sleep, so it already holds its row locks; then only that first job is waited for
+  local app="zpc_race_${l}_$$_$RANDOM" fp i
+  if [ "$3" = confirm ]; then PGAPPNAME=$app "${P[@]}" -c "begin; $CONF select pg_sleep(2); commit;" > "$ZLOG/race_$l" 2>&1 & fp=$!
+  else PGAPPNAME=$app "${P[@]}" -c "begin; $REN select pg_sleep(2); commit;" > /dev/null 2>&1 & fp=$!; fi
+  for i in $(seq 1 300); do [ "$(q "select count(*) from pg_stat_activity where application_name = '$app' and wait_event = 'PgSleep'")" = 1 ] && break; sleep 0.02; done
+  if [ "$3" = confirm ]; then "${P[@]}" -c "begin; $REN commit;" > /dev/null 2>&1
+  else "${P[@]}" -c "begin; $CONF commit;" > "$ZLOG/race_$l" 2>&1; fi
+  wait $fp; echo "$c"; }
 BR=$(newbiz Rowan R '5 days'); srv "select public.zella_prepaid_bill_sweep(50)" > /dev/null; chain "$BR" R 109900; pay1 "$BR" R in_R1 109900 > /dev/null; move "$BR" '-1 minutes'
 CR=$(race "$BR" R confirm)
 [ "$(grep -c CHANGE_AFTER_RENEWAL "$ZLOG/race_R")/$(ncmd "$BR" upgrade)/$(bill "$BR" credit_status)/$(q "select status from public.billing_plan_changes where id = '$CR'")" = "1/0/applied/previewed" ] \
