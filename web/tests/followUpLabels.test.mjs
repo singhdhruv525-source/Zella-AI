@@ -5,7 +5,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { PAYMENT_PAUSED } from "../src/paymentStop.js";
-import { PAUSED_STATUS, callbackLine, followAt, followLabel, followStatus } from "../src/followUps.js";
+import { PAUSED_STATUS, callbackAt, callbackLine, followAt, followLabel, followStatus } from "../src/followUps.js";
 
 const stop = { paused: true, since: "2026-12-05T10:00:00Z" };
 
@@ -54,6 +54,17 @@ test("a callback skipped during the pause says so in the timeline", () => {
   assert.equal(callbackLine("Call back", cb, null, ", due Dec 5"), "Call back, due Dec 5", "state unknown: nothing claimed");
 });
 
+// CodeAnt nitpick 5 on #682: a callback paused for payment sits in the timeline when it was skipped, never at its old
+// due time, so the pause never looks earlier than it was; every other callback keeps the place it is given
+test("a callback paused for payment is placed when it was skipped, not at its old due time", () => {
+  const cb = { reason: "missed_call", status: "needs_review", outcome: "message_only", updated_at: "2026-12-05T11:00:00Z", due_at: "2026-12-01T09:00:00Z", created_at: "2026-11-30T09:00:00Z" };
+  assert.equal(callbackAt(cb, stop, cb.due_at), "2026-12-05T11:00:00Z");
+  assert.equal(callbackAt({ ...cb, completed_at: "2026-12-05T10:30:00Z" }, stop, cb.due_at), "2026-12-05T10:30:00Z");
+  assert.equal(callbackAt({ ...cb, outcome: "no_answer" }, stop, cb.due_at), cb.due_at, "not paused: the place given");
+  assert.equal(callbackAt(cb, null, cb.due_at), cb.due_at, "state not loaded: the place given");
+  assert.equal(callbackAt(cb, { unknown: true }, cb.due_at), cb.due_at, "state unknown: nothing claimed");
+});
+
 test("a canceled follow up without completed_at is placed when it changed", () => {
   assert.equal(followAt({ status: "cancelled", due_at: "2026-12-20T09:00:00Z", updated_at: "2026-12-05T11:00:00Z" }), "2026-12-05T11:00:00Z");
   assert.equal(followAt({ status: "pending", due_at: "2026-12-20T09:00:00Z", updated_at: "2026-12-05T11:00:00Z" }), "2026-12-20T09:00:00Z");
@@ -64,6 +75,8 @@ test("the profile uses them in the timeline and the Follow ups list", () => {
   const profile = readFileSync(new URL("../src/BusinessProfile.jsx", import.meta.url), "utf8");
   assert.doesNotMatch(profile, /function followLabel/, "one definition, in followUps.js");
   assert.match(profile, /callbackLine\(/);
+  assert.equal((profile.match(/callbackAt\(/g) ?? []).length, 2, "the timeline and the Follow ups list place a callback the same way");
+  assert.doesNotMatch(profile, /at: c\.completed_at \?\? c\.due_at \?\? c\.created_at, kind: "cb"/, "the timeline asks callbackAt");
   assert.match(profile, /followStatus\(/);
   assert.doesNotMatch(profile, /f\.completed_at \?\? f\.due_at\)/, "the list places a follow up as the timeline does");
 });

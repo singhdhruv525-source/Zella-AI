@@ -45,3 +45,10 @@ export function callbackLine(reason, cb, stop, rest) {
   if (pausedForPayment(cb, stop)) return `${reason}, ${CALLBACK_PAUSED}`;
   return `${reason}${rest}`;
 }
+
+// where a callback sits in the timeline and the Follow ups list: one skipped during the pause sits when it was skipped
+// (its completed_at, else when it last changed), never at its old due time, so the pause never looks earlier than it
+// was (CodeAnt on #682); any other callback keeps the place given
+export function callbackAt(cb, stop, at) {
+  return pausedForPayment(cb, stop) ? (cb.completed_at ?? cb.updated_at) : at;
+}
