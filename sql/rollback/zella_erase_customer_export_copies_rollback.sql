@@ -220,7 +220,7 @@ begin
   if to_regprocedure('public.zella_export_files(uuid,uuid)') is null then raise exception 'ROLLBACK_DRIFT: public.zella_export_files is missing'; end if;
   v := md5(pg_get_functiondef('public.zella_export_files(uuid,uuid)'::regprocedure));
   if v = '580156e5758c1d2fbbcae6e8387969c0' then return; end if;   -- already done
-  if v <> '08d38dfd70a04070d07463229861da27' then raise exception 'ROLLBACK_DRIFT: public.zella_export_files changed since (%)', v; end if;
+  if v <> '47c98f016eccf41c62ca8ea8e9640b23' then raise exception 'ROLLBACK_DRIFT: public.zella_export_files changed since (%)', v; end if;
   execute $fn$
 CREATE OR REPLACE FUNCTION public.zella_export_files(p_id uuid, p_token uuid)
  RETURNS jsonb

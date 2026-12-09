@@ -1,8 +1,9 @@
 -- Zella Voice: an export made after a customer is erased never lists the erased customer's record files while their
 -- stored objects wait for the clean up (CodeAnt Majors on #692, 9 Dec 2026). The erasure marks those files removed
 -- (zella_record_file_cleanup deletes the objects later); zella_export_files listed every object under the business, so
--- a new export, or one approved before the erasure that had copied nothing yet, offered them. Now a record file whose
--- row is removed is never listed; the business's other files are. Isolated test database only (QA-1); fake values.
+-- a new export, or one approved before the erasure that had copied nothing yet, offered them. Now a record file is
+-- listed only while its row exists and is not removed (fail closed: an object with no row is never listed, reviewer P3);
+-- the business's other files are. Isolated test database only (QA-1); fake values.
 begin;
 do $$
 declare owner_id uuid := gen_random_uuid(); biz uuid; cust uuid; keep uuid; rec uuid; rec2 uuid; j uuid; tok uuid := gen_random_uuid(); files jsonb;
@@ -21,7 +22,9 @@ begin
     values (biz, rec, biz || '/' || rec || '/erased.jpg', 'erased.jpg', 'image/jpeg', 100, 'photo', 'ready'),
            (biz, rec2, biz || '/' || rec2 || '/kept.jpg', 'kept.jpg', 'image/jpeg', 100, 'photo', 'ready');
   insert into storage.objects (bucket_id, name) values ('record-files', biz || '/' || rec || '/erased.jpg'), ('record-files', biz || '/' || rec2 || '/kept.jpg'),
-    ('business-documents', biz || '/licence.pdf');
+    ('business-documents', biz || '/licence.pdf'),
+    -- a record-files object with no crm_record_files row at all (reviewer P3 on #692): fail closed, never listed
+    ('record-files', biz || '/orphan/unknown.jpg');
   -- approved before the erasure, nothing copied yet
   insert into public.business_export_jobs (requested_by, request_reason, business_id, business_name, status, attempts, claim_token, claimed_at, started_at, progress)
     values (owner_id, 'Files export', biz, 'Export files test', 'running', 1, tok, now(), now(), '{}'::jsonb) returning id into j;
@@ -33,6 +36,7 @@ begin
   -- the object still waits for the clean up; the export's file list never offers it
   files := public.zella_export_files(j, tok);
   if files::text like '%erased.jpg%' then raise exception 'TEST_FAIL: an export lists the erased customer''s removed record file: %', files; end if;
+  if files::text like '%unknown.jpg%' then raise exception 'TEST_FAIL: an export lists a record file with no row (not fail closed): %', files; end if;
   if files::text not like '%kept.jpg%' or files::text not like '%licence.pdf%' then raise exception 'TEST_FAIL: the business''s other files are missing: %', files; end if;
 end $$;
 rollback;
