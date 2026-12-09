@@ -1037,6 +1037,16 @@ most often needed:
   `id` that isn't text with a 400 (8 Dec 2026, CodeAnt on #607). The lock test waits on the exact per-business lock, not any advisory lock: the number's own lock
   (`zella_number_assign_guard`) comes first, so the old wait could let the second add start too soon (8 Dec 2026,
   CodeAnt nitpicks). The numbers page is AI and phone's Numbers view; Voice & numbers is gone (AP1).
+- **D-276, a dedicated receptionist for every business (owner, 9 Dec 2026, "Own saved assistant"; design only, nothing
+  built):** each business gets its own permanent Vapi assistant, created when it is ready to go live, used for its
+  incoming and outgoing calls on its own number, updated automatically on publish, removed when the business is closed;
+  and each business keeps its own knowledge base. Supersedes D-205 (G-45). The design is
+  `docs/superpowers/specs/2026-12-09-dedicated-receptionist-design.md`: keep `assistant-request` and answer with the
+  business's saved assistant id while it matches current settings (else today's per-call build), a database-owned sync
+  queue and a new server-only `assistant-sync` worker, deletions through `provider_deletions`, drift found and repaired,
+  knowledge read live through `search_knowledge`, all behind a new switch `dedicated_receptionist_live` (off). Waiting on
+  the owner: Q1 to Q11 in the spec, and the proposed `AI-10` wording. What is live is unchanged: calls still get the
+  per-call build, and outgoing calls still use the shared assistant and number while `calls_live` is off.
 - **D-272, a number move to a business closed after approval (owner, 9 Dec 2026, "Cancel move, alert admin"; built, not
   applied):** `zella_number_move_complete` checked only the business the number leaves, so a business canceled or
   suspended during the 24 hour hold still received the number, paused, where nothing answers it (CodeAnt nitpick on
