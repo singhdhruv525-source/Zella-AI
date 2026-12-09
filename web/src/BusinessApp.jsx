@@ -926,7 +926,7 @@ function Preview() {
 }
 
 // Phase 1 mock-ups of the redesigned CRM: development only, loaded when opened (web/src/preview/PhaseOneMockup.jsx).
-const PhaseOneMockup = lazy(() => import("./preview/PhaseOneMockup"));
+const PhaseOneMockup = import.meta.env.DEV ? lazy(() => import("./preview/PhaseOneMockup")) : null;
 // The owner onboarding journey, loaded only when it is opened (web/src/onboarding/).
 const OwnerOnboarding = lazy(() => import("./onboarding/OwnerOnboarding"));
 // /pay and the emailed Pay now link /pay/invoice/<id>: redirects into the CRM's own payment pages (web/src/billing/PayPage.jsx).
