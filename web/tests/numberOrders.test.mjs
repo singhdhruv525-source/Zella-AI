@@ -197,7 +197,8 @@ test("the Orders and moves buttons are 44 px targets on a phone (UX-19)", () => 
   assert.ok(spans.length >= 2, "the heading's and the rows' action groups");
   for (const s of spans) assert.match(s, /\bpo-actions\b/);
   const css = readFileSync(new URL("../src/OwnerPages.css", import.meta.url), "utf8");
-  assert.match(css, /@media \(max-width: 760px\) \{ \.po-actions > button \{[^}]*min-height: var\(--zella-tap-min\);/);
+  // through the whole phone layout, under 768 wide (docs/DESIGN_SYSTEM.md, phone navigation 7; CodeAnt nitpick on #401)
+  assert.match(css, /@media \(max-width: 767px\) \{ \.po-actions > button \{[^}]*min-height: var\(--zella-tap-min\);/);
 });
 
 // CodeAnt design nitpick on #401 (ProviderOrders.jsx:45): the Switches link inside "Number ordering is off" is reached
@@ -216,4 +217,19 @@ test("the Area code label is tied to its input by id, and the Search button is o
   assert.match(page, /<label htmlFor=\{areaId\}>Area code<\/label>/);
   assert.match(page, /<input id=\{areaId\} value=\{f\.areaCode\}/);
   assert.doesNotMatch(page, /<label className="owner-field"><span>Area code<\/span>/);
+});
+
+// CodeAnt nitpick on #401 (ProviderOrders.jsx:43): vapiImport says only whether the Vapi credential for Telnyx is set,
+// not that any number was added, so the fact names the credential and what it does, never a "Yes" about numbers
+test("the Vapi import fact names the credential, never claims numbers were added", () => {
+  const page = readFileSync(new URL("../src/admin/ProviderOrders.jsx", import.meta.url), "utf8");
+  assert.doesNotMatch(page, /"Bought numbers added to Vapi", o\.vapiImport \? "Yes"/);
+  assert.match(page, /\["Vapi credential for Telnyx", o\.vapiImport \? "Set, so bought numbers are added to Vapi" : "Not set, so bought numbers aren't added to Vapi"\]/);
+});
+
+// CodeAnt nitpick on #401 (ProviderOrders.jsx:25): with the page's own read supplied, a failed refresh keeps the last
+// rows; the table then says they are from the last good read and may be out of date (as Providers does)
+test("orders kept after a failed refresh say when they are from", () => {
+  const page = readFileSync(new URL("../src/admin/ProviderOrders.jsx", import.meta.url), "utf8");
+  assert.match(page, /data\.status === "stale" && <p className="ap-stale" role="status" data-state="stale">The latest refresh failed\. These orders are from \{clock\(data\.okAt\)\} and may be out of date\.<\/p>/);
 });

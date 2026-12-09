@@ -1216,7 +1216,7 @@
 /* a card header's actions keep their full width; the header wraps them under the title when there is no room (#401) */
 .owner-panel-heading > .ao-actions { flex-shrink: 0; }
 /* Orders and moves (ProviderOrders.jsx): every button is a 44 px target on a phone (UX-19, Impeccable on #401) */
-@media (max-width: 760px) { .po-actions > button { min-height: var(--zella-tap-min); } }
+@media (max-width: 767px) { .po-actions > button { min-height: var(--zella-tap-min); } }   /* the whole phone layout, under 768 */
 
 /* Overview "Needs you" (admin dashboard review, 30 Nov 2026): the count of a kind sits in its own right-aligned column,
    and the panel title carries the total. Tokens only (docs/DESIGN_SYSTEM.md). */

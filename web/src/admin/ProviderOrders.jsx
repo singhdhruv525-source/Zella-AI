@@ -5,6 +5,7 @@ import { DataTable, ErrorNote, Facts, NotAvailable, Panel, Pill, can, useLoad, u
 import { GuardConfirm, ReasonConfirm } from "../ui/ConfirmPopup";
 import { isPlatformOwner } from "../lib/platformOwner.js";
 import { navigate } from "../router";
+import { clock } from "./aiphone/useRead";
 
 // AI and phone > Numbers, Orders and moves: buying and releasing numbers through Telnyx and Vapi, one approved order
 // at a time; and the providers' own error logs, shown on Providers (owner-provision-business providers.ts,
@@ -40,10 +41,12 @@ export default function ProviderOrders({ me, say = () => {}, errors = true, read
           <button type="button" className="owner-secondary-button" onClick={() => setDialog({ kind: "release", key: newKey() })}>Ask to release a number</button>
         </span>}>
         <ErrorNote error={data.error} onRetry={data.reload} />
+        {/* the page's own read keeps the last rows after a failed refresh: said, with when they are from (CodeAnt on #401) */}
+        {data.status === "stale" && <p className="ap-stale" role="status" data-state="stale">The latest refresh failed. These orders are from {clock(data.okAt)} and may be out of date.</p>}
         {o && (
           <>
             <Facts rows={[["Telnyx key", o.telnyx ? "Added" : "Not added"], ["Vapi key", o.vapi ? "Added" : "Not added"],
-              ["Number ordering", o.enabled ? "On" : "Off"], ["Bought numbers added to Vapi", o.vapiImport ? "Yes" : "No, the Vapi credential for Telnyx isn't set"]]} />
+              ["Number ordering", o.enabled ? "On" : "Off"], ["Vapi credential for Telnyx", o.vapiImport ? "Set, so bought numbers are added to Vapi" : "Not set, so bought numbers aren't added to Vapi"]]} />
             {blocked && (o.telnyx && o.vapi
               ? <NotAvailable title="Number ordering is off">A Zella Voice owner switches it on in <button type="button" className="ap-link ap-link--tap" onClick={() => navigate("/ai-phone/switches")}>AI and phone, Switches</button>. Until then nothing is bought, released or sent to Telnyx or Vapi. You can still ask; a Zella Voice owner decides once it is on.</NotAvailable>
               : <NotAvailable title="Not connected yet">{blocked} Until then nothing is bought, released or sent to Telnyx or Vapi. You can still ask; a Zella Voice owner decides once it is on.</NotAvailable>)}
