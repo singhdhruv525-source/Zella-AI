@@ -42,7 +42,7 @@ export function typedNumber(v) {
 export function requestOutcome(r) {
   const o = r?.order;
   if (o && typeof o === "object" && o.repeated === true && o.status !== "requested" && Object.hasOwn(ORDER_STATUS, o.status ?? "")) {
-    return `This request was already saved. Its status is now ${ORDER_STATUS[o.status][0]}.`;
+    return `This request was already saved. Its status is now ${orderStatus(o)[0]}.`;   // as the table says it (Expired, R3)
   }
   if (!o || typeof o !== "object" || o.status !== "requested") {
     throw new Error("Zella Voice couldn't read the answer, so it isn't known whether the request was saved. Reload the page to check before asking again.");
@@ -71,4 +71,31 @@ export function cancelledOrder(r, id) {
     throw new Error("The answer couldn't be read, so it isn't known whether the order was canceled. Reload the page to check before trying again.");
   }
   return r.order;
+}
+
+// The words sql/zella_number_release_expiry.sql records on a release request it closed (no person decided it; D-114).
+export const EXPIRED_REASON = "Expired: not decided within 7 days while number ordering was off.";
+// only the expiry job leaves decided_by empty: a person's cancel is never "Expired", whatever its reason says, even when
+// their email isn't joined (reviewer P3 on #603; the list and the request answer both carry decided_by)
+const isExpired = (row) => row?.status === "cancelled" && row.decided_by == null && !row.decided_by_email && row.decision_reason === EXPIRED_REASON;
+// Who decided an order, for the Decided column.
+export function decidedBy(row) {
+  if (row?.decided_by_email) return row.decided_by_email;
+  return isExpired(row) ? "No one, expired after 7 days" : "Unknown";
+}
+// The status word and tone: an expired request is "Expired", never "Canceled" (no person canceled it; UX-14, BRD-4).
+export function orderStatus(row) {
+  if (isExpired(row)) return ["Expired", "warning"];
+  return ORDER_STATUS[row?.status] ?? [row?.status, undefined];
+}
+// What an expired request means for the business: the number was not released (NN-11).
+export function expiredNote(row) {
+  return isExpired(row) ? "Expired after 7 days while number ordering was off. The number is still active. Ask again if it should still be released." : "";
+}
+
+// a decision or cancel answered NOT_PENDING: the order was decided or expired while the page was open (the expiry job,
+// sql/zella_number_release_expiry.sql). The page refreshes the list and says why (CodeAnt nitpick on #603); null for
+// any other error, which the dialog shows as it is
+export function staleOrder(e) {
+  return e?.code === "NOT_PENDING" ? "This order was already decided or has expired. The list is refreshed. Nothing was changed." : null;
 }

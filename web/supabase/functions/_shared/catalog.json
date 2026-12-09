@@ -463,6 +463,7 @@
     "telephony.number_order_approved_cancelled": "Canceled an approved phone number order",
     "telephony.number_order_cancelled": "Canceled a phone number order",
     "telephony.number_order_completed": "Phone number order completed",
+    "telephony.number_order_expired": "A number release request expired while number ordering was off",
     "telephony.number_order_failed": "Phone number order failed",
     "telephony.number_order_needs_check": "Phone number order needs a check at the provider",
     "telephony.number_order_placing": "Placed a phone number order",

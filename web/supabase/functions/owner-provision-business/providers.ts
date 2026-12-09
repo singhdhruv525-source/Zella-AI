@@ -84,7 +84,7 @@ const REFUSALS: Record<string, [string, number]> = {
   RELEASE_IN_USE: ["This number is still assigned in Zella Voice. Pause and release it on Numbers first.", 409],
   ORDER_OPEN: ["There is already an open order for this number.", 409],
   NOT_FOUND: ["Order not found.", 404],
-  NOT_PENDING: ["This order has already been decided.", 409],
+  NOT_PENDING: ["This order was already decided or has expired. Nothing was changed.", 409],
   NOT_APPROVED: ["This order isn't approved, or is already being placed.", 409],
   NOT_PLACING: ["This order isn't being placed.", 409],
   NOT_NEEDS_CHECK: ["This order isn't waiting for a check.", 409],
@@ -118,7 +118,9 @@ export function providerHandlers(admin: SupabaseClient, fields: Json, kit: Platf
     const { data, error } = await admin.rpc(fn, args);
     if (error) {
       const code = Object.keys(REFUSALS).find((c) => String(error.message ?? "").includes(c));
-      if (code) throw new InputError(REFUSALS[code][0], REFUSALS[code][1]);
+      // the stable code goes back with the words (DB-12), so a page can act on it: NOT_PENDING refreshes a stale row
+      // (CodeAnt nitpick on #603)
+      if (code) throw Object.assign(new InputError(REFUSALS[code][0], REFUSALS[code][1]), { code });
       throw error;
     }
     return data as Json;

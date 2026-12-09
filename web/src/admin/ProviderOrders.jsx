@@ -1,6 +1,6 @@
 import { useId, useState } from "react";
 import { callOwnerFunction } from "../CreateBusinessWizard";
-import { ORDER_KIND as KIND, ORDER_STATUS as STATUS, REQUEST_WORD, canCancelApproved, cancelReasonProblem, cancelledOrder, orderActions, ordersBlocked, requestOutcome, typedNumber } from "./numberOrders";
+import { ORDER_KIND as KIND, REQUEST_WORD, canCancelApproved, cancelReasonProblem, cancelledOrder, decidedBy, expiredNote, orderActions, orderStatus, ordersBlocked, requestOutcome, staleOrder, typedNumber } from "./numberOrders";
 import { DataTable, ErrorNote, Facts, NotAvailable, Panel, Pill, can, useLoad, useOptions, when } from "./adminOps";
 import { GuardConfirm, ReasonConfirm } from "../ui/ConfirmPopup";
 import { isPlatformOwner } from "../lib/platformOwner.js";
@@ -52,9 +52,9 @@ export default function ProviderOrders({ me, say = () => {}, errors = true, read
               : <NotAvailable title="Not connected yet">{blocked} Until then nothing is bought, released or sent to Telnyx or Vapi. You can still ask; a Zella Voice owner decides once it is on.</NotAvailable>)}
             <DataTable rows={o.orders} cards empty="No number orders yet." columns={[
               ["Number", (r) => r.e164], ["Order", (r) => KIND[r.kind]], ["For", (r) => r.business_name ?? "None"],
-              ["Status", (r) => <Pill tone={STATUS[r.status]?.[1]}>{STATUS[r.status]?.[0] ?? r.status}</Pill>],
+              ["Status", (r) => { const [word, tone] = orderStatus(r), note = expiredNote(r); return <><Pill tone={tone}>{word}</Pill>{note && <><br /><span className="op-muted">{note}</span></>}</>; }],
               ["Asked by", (r) => <span title={r.request_reason}>{r.requested_by_email ?? "Unknown"}<br /><span className="op-muted">{r.request_reason}</span></span>],
-              ["Decided", (r) => (r.decided_at ? <span title={r.decision_reason ?? ""}>{r.decided_by_email ?? "Unknown"}, {when(r.decided_at)}</span> : "Not yet")],
+              ["Decided", (r) => (r.decided_at ? <span title={r.decision_reason ?? ""}>{decidedBy(r)}, {when(r.decided_at)}</span> : "Not yet")],
               ["Provider", (r) => r.error ?? (r.provider_order_id || r.provider_number_id ? [r.provider_order_id, r.vapi_phone_number_id].filter(Boolean).join(", ") : "None")],
               ["", (r) => { const a = orderActions(r, { you: o.you, owner, manage, blocked }); const stop = canCancelApproved(r, { owner });
                 return (a.approve || a.reject || a.cancel || a.resolve || stop) && <span className="ao-actions po-actions">
@@ -75,7 +75,9 @@ export default function ProviderOrders({ me, say = () => {}, errors = true, read
         <GuardConfirm title={dialog.approve ? `${KIND[dialog.decide.kind]} ${dialog.decide.e164}?` : `Reject the order for ${dialog.decide.e164}?`} icon={dialog.approve ? "shopping_cart" : "block"}
           tone={dialog.approve ? "danger" : ""} word={dialog.approve ? dialog.decide.e164 : ""} confirmLabel={dialog.approve ? (dialog.decide.kind === "purchase" ? "Approve and buy" : "Approve and release") : "Reject"}
           onClose={() => setDialog(null)} onConfirm={async ({ reason }) => {
-            const r = await callOwnerFunction("number_order_decide", { id: dialog.decide.id, approve: dialog.approve, reason, confirm: dialog.decide.e164 });
+            let r;
+            try { r = await callOwnerFunction("number_order_decide", { id: dialog.decide.id, approve: dialog.approve, reason, confirm: dialog.decide.e164 }); }
+            catch (e) { const stale = staleOrder(e); if (stale) { done(stale); return; } throw e; }
             done(dialog.approve ? (r.order?.status === "completed" ? "Done at the provider." : "Recorded. Check the order's status.") : "Order rejected.");
           }}>
           <p>Asked by {dialog.decide.requested_by_email ?? "another admin"}: {dialog.decide.request_reason}</p>
@@ -101,7 +103,11 @@ export default function ProviderOrders({ me, say = () => {}, errors = true, read
       {dialog?.resolve && <ResolveDialog order={dialog.resolve} onClose={() => setDialog(null)} onDone={done} />}
       {dialog?.cancel && (
         <ReasonConfirm title={`Cancel the order for ${dialog.cancel.e164}?`} icon="close" confirmLabel="Cancel the order" cancelLabel="Keep the order" onClose={() => setDialog(null)}
-          onConfirm={async (reason) => { await callOwnerFunction("number_order_cancel", { id: dialog.cancel.id, reason }); done("Order canceled."); }}>
+          onConfirm={async (reason) => {
+            try { await callOwnerFunction("number_order_cancel", { id: dialog.cancel.id, reason }); }
+            catch (e) { const stale = staleOrder(e); if (stale) { done(stale); return; } throw e; }
+            done("Order canceled.");
+          }}>
           <p>Nothing has been sent to a provider for this order.</p>
         </ReasonConfirm>
       )}

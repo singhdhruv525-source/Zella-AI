@@ -910,6 +910,8 @@ most often needed:
   off commits still goes to the provider; the off stops every claim after it (CodeAnt on #401).
   An approved order that was never placed is canceled by either owner with a reason (owner decision, 3 Dec 2026;
   R2, `sql/zella_number_order_cancel_approved.sql`, built, not applied).
+  A release request nobody decided expires after 7
+  days only while ordering is off (D-114; the run holds the switch row, so a switch-on is never raced; R3, `sql/zella_number_release_expiry.sql`, job created off, built, not applied).
 - **D-82, phone design with UXKIN (owner, 4 Dec 2026):** "Everything related to phone design should be handled by
   uxkin plugin." Every phone (small screen, 360 px) design decision starts from real app references in the UXKIN tools
   (`find_ui_references`, `get_journey`), and the pull request names the references used. References are studied as

@@ -297,6 +297,17 @@ Deno.test("rejecting needs no keys and never calls a provider", async () => {
   assertEquals(order.status, "rejected"); assertEquals(seen, []);
 });
 
+// CodeAnt nitpick on #603: a request the expiry job closed while a page was open is answered NOT_PENDING with its code,
+// so the page can refresh the row instead of leaving stale Approve and Reject; the words say expired too
+Deno.test("deciding an order decided or expired meanwhile is NOT_PENDING, with its code, and nothing is sent", async () => {
+  reset(); const d = db(); await request(d);
+  await run(d, "number_order_decide", { id: "o1", approve: false, reason: "Not this month" }, "zella_owner", env({ TELNYX_API_KEY: "" }));
+  const err = await assertRejects(() => run(d, "number_order_decide", { id: "o1", approve: false, reason: "Not this month" }, "zella_owner", env({ TELNYX_API_KEY: "" })), InputError);
+  assertEquals([(err as unknown as { code?: string }).code, (err as InputError).status, err.message],
+    ["NOT_PENDING", 409, "This order was already decided or has expired. Nothing was changed."]);
+  assertEquals(seen, []);
+});
+
 Deno.test("search lists only well formed US numbers from Telnyx", async () => {
   reset(); const d = db();
   await assertRejects(() => run(d, "number_search", { areaCode: "12" }), InputError);

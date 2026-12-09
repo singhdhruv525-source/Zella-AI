@@ -175,6 +175,36 @@ test("a card header's action buttons never shrink below their words (UX-21)", ()
   assert.match(css, /\.owner-panel-heading > \.ao-actions \{ flex-shrink: 0; \}/);
 });
 
+// #169 rebuild R3 (D-114): a release request that expired while ordering was off
+test("a release request that expired says so, with no person as decider", async () => {
+  const { decidedBy, EXPIRED_REASON } = await import("../src/admin/numberOrders.js");
+  assert.equal(EXPIRED_REASON, "Expired: not decided within 7 days while number ordering was off.");
+  assert.equal(decidedBy({ status: "cancelled", decided_by_email: null, decision_reason: EXPIRED_REASON }), "No one, expired after 7 days");
+  assert.equal(decidedBy({ status: "cancelled", decided_by_email: "owner@example.com", decision_reason: "Wrong number" }), "owner@example.com");
+  assert.equal(decidedBy({ status: "approved", decided_by_email: null, decision_reason: "x" }), "Unknown");
+  const sql = readFileSync(new URL("../../sql/zella_number_release_expiry.sql", import.meta.url), "utf8");
+  assert.ok(sql.includes(`'${EXPIRED_REASON}'`), "the page and the database use the same words");
+  const page = readFileSync(new URL("../src/admin/ProviderOrders.jsx", import.meta.url), "utf8");
+  assert.match(page, /\{decidedBy\(r\)\}, \{when\(r\.decided_at\)\}/);
+});
+
+// #603 screen team must-fix (owner M1 and M2, design 1 to 3, UX M1 and M2): an expired request says Expired, never
+// Canceled, and says the number is still active (UX-14, BRD-4, NN-11)
+test("an expired release request is Expired, not Canceled, and says the number is still active (UX-14, NN-11)", async () => {
+  const { orderStatus, expiredNote, EXPIRED_REASON } = await import("../src/admin/numberOrders.js");
+  const expired = { kind: "release", status: "cancelled", decided_by_email: null, decision_reason: EXPIRED_REASON };
+  assert.deepEqual(orderStatus(expired), ["Expired", "warning"]);
+  assert.equal(expiredNote(expired), "Expired after 7 days while number ordering was off. The number is still active. Ask again if it should still be released.");
+  const canceled = { ...expired, decided_by_email: "owner@example.com", decision_reason: "Wrong number" };
+  assert.deepEqual(orderStatus(canceled), ["Canceled", "neutral"]);
+  assert.equal(expiredNote(canceled), "");
+  assert.deepEqual(orderStatus({ status: "requested" }), ["Waiting for an owner", "warning"]);
+  assert.deepEqual(orderStatus({ status: "odd" }), ["odd", undefined]);
+  const page = readFileSync(new URL("../src/admin/ProviderOrders.jsx", import.meta.url), "utf8");
+  assert.match(page, /const \[word, tone\] = orderStatus\(r\), note = expiredNote\(r\);/);
+  assert.match(page, /<Pill tone=\{tone\}>\{word\}<\/Pill>\{note && <><br \/><span className="op-muted">\{note\}<\/span><\/>\}/);
+});
+
 // CodeAnt nitpick on #401 (numberOrders.js requestOutcome): a retry with the same key returns the order the first ask
 // saved, which may since have been decided. That answer is readable: the request was saved, so say so and give its
 // status now, instead of "isn't known whether the request was saved" (UX-2, NN-11).
@@ -201,6 +231,30 @@ test("the Orders and moves buttons are 44 px targets on a phone (UX-19)", () => 
   assert.match(css, /@media \(max-width: 767px\) \{ \.po-actions > button \{[^}]*min-height: var\(--zella-tap-min\);/);
 });
 
+// #401's decided retry (requestOutcome) with R3's expiry: a retry that returns a release request expired since says
+// Expired, as the table does (orderStatus), never Canceled (UX-14, NN-11)
+test("a retry that returns an expired release request says Expired, as the table does", async () => {
+  const { requestOutcome, EXPIRED_REASON } = await import("../src/admin/numberOrders.js");
+  const expired = { kind: "release", status: "cancelled", decided_by_email: null, decided_by: null, decision_reason: EXPIRED_REASON, repeated: true };
+  assert.equal(requestOutcome({ order: expired }), "This request was already saved. Its status is now Expired.");
+  assert.equal(requestOutcome({ order: { ...expired, decided_by: "ca000000-0000-0000-0000-000000000001", decided_by_email: "owner@example.com", decision_reason: "Wrong number" } }), "This request was already saved. Its status is now Canceled.");
+});
+
+// Reviewer P3 on #603 (numberOrders.js isExpired): only the expiry job leaves decided_by empty. A person's cancel that
+// happens to carry the expiry sentence, with their email not joined (decided_by set, decided_by_email null), is a
+// cancel, never "Expired"; the list and the request answer both carry decided_by
+test("an order a person canceled is never read as expired, whatever its reason says", async () => {
+  const { orderStatus, expiredNote, decidedBy, requestOutcome, EXPIRED_REASON } = await import("../src/admin/numberOrders.js");
+  const byPerson = { kind: "release", status: "cancelled", decided_by: "ca000000-0000-0000-0000-000000000001", decided_by_email: null, decision_reason: EXPIRED_REASON };
+  assert.deepEqual(orderStatus(byPerson), ["Canceled", "neutral"]);
+  assert.equal(expiredNote(byPerson), "");
+  assert.equal(decidedBy(byPerson), "Unknown");
+  assert.equal(requestOutcome({ order: { ...byPerson, repeated: true } }), "This request was already saved. Its status is now Canceled.");
+  const byJob = { ...byPerson, decided_by: null };
+  assert.deepEqual(orderStatus(byJob), ["Expired", "warning"]);
+  assert.equal(requestOutcome({ order: { ...byJob, repeated: true } }), "This request was already saved. Its status is now Expired.");
+});
+
 // CodeAnt design nitpick on #401 (ProviderOrders.jsx:45): the Switches link inside "Number ordering is off" is reached
 // on phones too, so it keeps its inline look but is at least the tap size (--zella-tap-min, 44px), not .ap-link's 32px
 test("the Switches link in the ordering-off note is tap sized", () => {
@@ -217,6 +271,18 @@ test("the Area code label is tied to its input by id, and the Search button is o
   assert.match(page, /<label htmlFor=\{areaId\}>Area code<\/label>/);
   assert.match(page, /<input id=\{areaId\} value=\{f\.areaCode\}/);
   assert.doesNotMatch(page, /<label className="owner-field"><span>Area code<\/span>/);
+});
+
+// CodeAnt nitpick on #603 (zella_number_release_expiry.sql:79): a request that expired (or was decided) while the page
+// was open is answered NOT_PENDING; the page then refreshes the list, so the stale row and its Approve and Reject go,
+// and says why, never a dead end until a manual refresh
+test("a decision or cancel answered NOT_PENDING refreshes the orders and says why", async () => {
+  const { staleOrder } = await import("../src/admin/numberOrders.js");
+  assert.equal(staleOrder(Object.assign(new Error("x"), { code: "NOT_PENDING" })), "This order was already decided or has expired. The list is refreshed. Nothing was changed.");
+  assert.equal(staleOrder(Object.assign(new Error("x"), { code: "OWNER_REQUIRED" })), null);
+  assert.equal(staleOrder(new Error("x")), null);
+  const page = readFileSync(new URL("../src/admin/ProviderOrders.jsx", import.meta.url), "utf8");
+  assert.equal((page.match(/staleOrder\(e\)/g) ?? []).length, 2, "the decision and the cancel both refresh on it");
 });
 
 // CodeAnt nitpick on #401 (ProviderOrders.jsx:43): vapiImport says only whether the Vapi credential for Telnyx is set,
