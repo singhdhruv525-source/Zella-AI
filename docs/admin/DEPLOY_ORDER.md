@@ -787,9 +787,28 @@ customer erasure, and every erasure request, fails with a not-null violation and
    sender is being erased) can still meet an erasure in a deadlock; PostgreSQL then ends one of the two and nothing half
    done is kept.
 
-Not erased by steps 5 and 6 (follow-ups for the owner):
+7. `sql/zella_erase_customer_export_copies.sql` (D-139 follow-up 2), right after step 6: for exports of the business
+   made after the customer existed, a ready export ends now (no new download link; a link issued before works until its own expiry, at most 24 hours after it was made (D-264), unless `sql/zella_export_file_purge.sql` deletes the files first) ; an export being made that has
+   copied a table finishes, and is ended the moment it finishes instead of becoming ready (owner decision D-230, 6 Dec
+   2026). Both are audited, without personal data. An export that has copied nothing yet (approved, or running before
+   its first table) is not marked and finishes as usual: every table it copies waits for the erasure (the copy lock) and
+   holds the customer already erased, and its file list (`zella_export_files`, changed here: production's `580156e5` to
+   `47c98f01`) never offers a record file whose row is removed or missing (fail closed), so the erased customer's files, still stored until
+   `zella_record_file_cleanup` deletes them, are never in it (CodeAnt Majors on #692, 9 Dec 2026).
+   A ready export whose 7 days ran out but isn't marked expired yet is ended too. It also changes `zella_export_rows`
+   (production's version, or `sql/zella_export_no_model.sql`'s, #283): a table copy takes the business's export copy
+   lock, shared, so it waits for an erasure in progress. Apply #283 before this step: #283's own guard accepts only
+   production's `zella_export_rows` and refuses this file's (#283, then this step, gives `zella_export_rows`
+   `b70d20cf0b4e69e054c6c666cede5abe`; tested). Roll back in the reverse order: this step's rollback before #283's
+   (`sql/rollback/zella_export_no_model_rollback.sql`). Its rollback refuses (`ROLLBACK_BLOCKED`, naming the count,
+   nothing changed) while an export an erasure marked is still being made: only this step's trigger ends it when it
+   finishes, so without it the export would finish ready for 7 days with the customer in it. Wait for it to finish,
+   then run the rollback again. It locks `business_export_jobs` in exclusive mode for its short transaction (at most 2
+   seconds' wait).
 
-- Stored files: the customer's record files are marked removed, and the existing clean up (`zella_record_file_cleanup`, the record-files bucket) deletes the objects when it runs. Copies of the customer inside earlier business exports (`business_export_rows` and the `business-exports` bucket) are not touched.
+Not erased by steps 5 to 7 (follow-ups for the owner):
+
+- Stored files: the customer's record files are marked removed, and the existing clean up (`zella_record_file_cleanup`, the record-files bucket) deletes the objects when it runs. Business exports: handled by step 7; the files in the `business-exports` bucket are deleted by `sql/zella_export_file_purge.sql` (PR #700) once its switch is on.
 - Provider copies: Vapi call recordings and transcripts are queued in `provider_deletions` (sent only while `vapi_deletion_live` is on). Not covered: Telnyx (text messages, call records), the email provider (sent emails and their events), Meta (Messenger, Instagram and WhatsApp threads), Google and Microsoft calendar events (the title change is queued for calendar sync; nothing else there is cleared), n8n run data, and database backups (they expire on rotation, PRV-5).
 - `calls.metadata`: cleared by step 6 except the keys the call triggers read.
 - Not linked to the customer row by a key, so not cleared: `audit_logs.old_data` and `new_data`, `notifications` and `staff_notifications` text, `automation_events`, `meta_events` and `workflow_executions` payloads, `usage_processing_issues.detail`, and `reviews` (public reviews).
@@ -800,6 +819,8 @@ Not erased by steps 5 and 6 (follow-ups for the owner):
 - Question for counsel: whether a law needs the requester's name and contact kept on `data_rights_requests`. They are cleared now (D-139).
 
 Rollback: first put the Meta Sender workflow back (its "Get token" step on `zella_meta_token`), then
+`sql/rollback/zella_erase_customer_export_copies_rollback.sql` (it refuses, `ROLLBACK_BLOCKED`, while an export an
+erasure marked is still being made; and before #283's rollback when #283 went first), then
 `sql/rollback/zella_erase_customer_call_metadata_rollback.sql` (it refuses, `ROLLBACK_BLOCKED`, while any erased call
 or erased customer exists), then `sql/rollback/zella_erase_customer_everything_rollback.sql` (it restores step 4's version and production's
 `zella_fulfil_data_rights_request` and `zella_meta_record_send` and the `zella_receive_inbound_email` it found, and

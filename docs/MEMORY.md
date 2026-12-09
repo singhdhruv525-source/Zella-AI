@@ -293,6 +293,13 @@ inactive, except `zella_usage_thresholds` and `zella_billing_reconcile` (checked
   deadlocked with an erasure (reproduced 2 of 2). They take the customer first now; `deadlock_race.sh` holds the
   erasure just after its customer lock and runs the real writer. D-232's text now says a call reported during an
   erasure keeps its words as an unknown caller's call.
+  Also found: nothing deletes
+  the files of an expired business export in the `business-exports` bucket.
+  Erasure and business exports (#692, second review, 8 Dec 2026): the rollback of
+  `sql/zella_erase_customer_export_copies.sql` dropped the trigger that ends an export an erasure marked while it was
+  being made, so that export then finished ready for 7 days with the customer in it; it now refuses
+  (`ROLLBACK_BLOCKED`) while such an export is still being made. Roll it back before #283's rollback when #283 went
+  first (tested: #283 then #692 gives `zella_export_rows` `b70d20cf`).
 - **Work envelope, reminders (tenant isolation F-06, queue 1 of option B, owner 5 Dec 2026):**
   `sql/zella_envelope_reminders.sql` is built, not applied. It needs the owner's approval together with importing the
   rebuilt SMS Sender and Email Sender (`docs/admin/DEPLOY_ORDER.md`, "Work envelope: reminders"). After it, a reminder
@@ -585,6 +592,10 @@ Recommended fix: a new version-guarded SQL file adding the `businesses.manage` c
 The owner's decisions of 9 Nov 2026 are in `docs/ARCHITECTURE.md` §23.1, and the open ones are in §23.2. The ones
 most often needed:
 
+- **D-264, export links and erased customers (owner, 8 Dec 2026):** an export that includes an erased customer is
+  ended at once, and its files are deleted on the export worker's next run (#700, behind `export_file_purge_live`, off; turning it on needs the owner's
+  approval); a business export download link works for at most 24 hours, never past the end of the export's 7
+  days (#692). D-92's emailed link (not built) still says 7 days: the owner to confirm.
 - **D-139, erasing a customer erases everything about them (owner, 5 Dec 2026):** when a customer asks to be deleted,
   everything about them is erased within 30 days (`PRV-5`), including what staff, callers, the AI and the system wrote.
   Kept: the consent and opt-out records (`contact_consents` untouched, opt-ins included with their number, email and

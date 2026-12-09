@@ -109,3 +109,12 @@ Deno.test("the worker answers only the server key", async () => {
     assertEquals((await handle(new Request("http://fn/business-export", { method: "GET" }))).status, 405);
   } finally { globalThis.fetch = real; }
 });
+
+// CodeAnt P2 (#692, D-230): an export a customer erasure ended is finished by the database as "expired"; the worker
+// reports that, not a refused finish or a failed try (NN-11)
+Deno.test("a finish the database answers expired is reported as ended by an erasure", async () => {
+  const w = world({ finish: "expired" });
+  const r = await runExport(w.d);
+  assertEquals([r.job, r.status], ["job1", "ended_for_erasure"]);
+  assertEquals(w.calls.filter((c) => c.fn === "zella_export_finish").length, 1);
+});

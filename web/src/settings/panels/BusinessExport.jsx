@@ -6,7 +6,7 @@ import { exportState } from "../../businessLifecycle";
 
 // Settings > Data lifecycle > Whole business export (SET-DL-EXPORT). An admin requests an export of one business, a
 // Zella Voice owner other than the requester approves it, the worker writes it to a private bucket, and the requester
-// or an owner downloads it for 7 days through links that end with it. Every step is audited.
+// or an owner downloads it while it is kept (7 days), through links that work for 24 hours (D-264). Every step is audited.
 
 const call = (action, payload) => callOwnerFunction(action, payload);
 
@@ -88,7 +88,7 @@ export default function BusinessExport({ me }) {
         </Confirm>, document.body)}
       {links && createPortal(
         <Confirm title={`Export of ${links.name}`} confirmLabel="Done" onClose={() => setLinks(null)} onConfirm={() => true}>
-          <p>These links work until {when(links.expiresAt)}. Downloading is recorded in the audit log.</p>
+          <p>These links work until {when(links.linksExpireAt ?? links.expiresAt)} (24 hours at most). For new links later, download the export again while it is kept. If a customer in this export is erased, the export ends: you can't get new links for it, and these links may stop working sooner. Downloading is recorded in the audit log.</p>
           <ul className="zs-link-list">{links.links.map((l) => <li key={l.path}><a href={l.url} target="_blank" rel="noopener noreferrer">{l.path.split("/").slice(1).join("/")}</a></li>)}</ul>
         </Confirm>, document.body)}
     </Card>
