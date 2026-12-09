@@ -154,12 +154,15 @@ hold_begin() {
   HAPP="zad_hold_$$_$RANDOM"; HDIR=$(mktemp -d); mkfifo "$HDIR/in"
   PGAPPNAME=$HAPP "${P[@]}" < "$HDIR/in" > /dev/null 2>&1 & HPID=$!
   exec {HIN}> "$HDIR/in"; ( printf 'begin;\n%s;\n' "$1" >&"$HIN" ) 2> /dev/null
-  local i; for i in $(seq 1 3000); do [ "$(seen "select count(*) from pg_stat_activity where application_name = '$HAPP' and state = 'idle in transaction'")" = 1 ] && return 0; done
+  local i; for i in $(seq 1 600); do [ "$(seen "select count(*) from pg_stat_activity where application_name = '$HAPP' and state = 'idle in transaction'")" = 1 ] && return 0; sleep 0.05; done
   return 1; }
-hold_end() { ( printf 'commit;\n\\q\n' >&"$HIN" ) 2> /dev/null; exec {HIN}>&-; wait "$HPID"; rm -rf "$HDIR"; }
-until_waits() { local i; for i in $(seq 1 3000); do
+hold_end() { ( printf 'commit;\n\\q\n' >&"$HIN" ) 2> /dev/null; exec {HIN}>&-; wait "$HPID"; rm -rf "$HDIR"; HPID=""; HDIR=""; }
+# a run that stops between hold_begin and hold_end still ends the holding session and removes its fifo (CodeAnt on #750)
+HPID=""; HDIR=""
+zclaim_on_exit() { [ -z "$HPID" ] || kill "$HPID" 2> /dev/null; [ -z "$HDIR" ] || rm -rf "$HDIR"; }
+until_waits() { local i; for i in $(seq 1 600); do
   [ "$(seen "select count(*) from pg_locks l join pg_stat_activity a using (pid) where a.application_name = '$1' and not l.granted")" -ge 1 ] && return 0
-  kill -0 "$2" 2> /dev/null || return 1; done; return 1; }
+  kill -0 "$2" 2> /dev/null || return 1; sleep 0.05; done; return 1; }
 
 # ---- two reviewers at the same moment: the second waits for the first and is refused
 hold_begin "select set_config('request.jwt.claims', json_build_object('sub','${U}1','role','authenticated','aal','aal2')::text, true); set local role authenticated;
