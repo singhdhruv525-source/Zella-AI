@@ -9,12 +9,13 @@
 --     file's version nor the original, for example when another migration changed it since: roll that one back first.
 --   * oauth_states: Google profile sign-ins (short lived, never customer data) are deleted and the provider check is
 --     put back exactly as it was.
---   * The new functions are dropped (zella_review_ingest_for among them), with the trigger that removes a deleted
---     connection's Vault token.
+--   * The new functions are dropped (zella_review_ingest_for among them). The trigger that removes a deleted
+--     connection's Vault token, and its function, go with the connections table: kept connections keep them.
 --   * Data: when nobody ever connected Google (no google_profile_connections row), every new table, column, constraint,
 --     index and the google_reply_wait_days setting are removed, so the schema is production's again. Once anyone
---     connected, the connections (and their Vault secrets), the links' new columns and the reviews' locations are kept
---     (rollbacks never delete data); only the short-lived location lists are emptied. Audit rows and alerts stay.
+--     connected, the connections (and their Vault secrets, still removed with a deleted connection), the links' new
+--     columns and the reviews' locations are kept (rollbacks never delete data); only the short-lived location lists
+--     are emptied. Audit rows and alerts stay.
 -- Safe to run twice.
 begin;
 -- one schema change at a time (docs/admin/DEPLOY_ORDER.md): read committed, then the project's schema change lock
@@ -114,11 +115,9 @@ begin
     comment on table public.oauth_states is 'Calendar sign ins started by calendar-connect: single use, short lived, server only';
   end if;
 
-  -- the new functions (and the trigger that removes a deleted connection's Vault token)
-  if to_regclass('public.google_profile_connections') is not null then
-    execute 'drop trigger if exists zella_google_profile_connection_gone on public.google_profile_connections';
-  end if;
-  drop function if exists public.zella_google_profile_connection_gone();
+  -- the new functions. The trigger that removes a deleted connection's Vault token goes only with the connections
+  -- table (below, when nobody connected): kept connections keep it, so a business deleted later never leaves a usable
+  -- refresh token in Vault (CodeAnt on #267)
   drop function if exists public.zella_google_profile_can_connect(uuid), public.zella_google_profile_connection_save(uuid, uuid, text, text, text, text, text),
     public.zella_google_profile_candidates(uuid), public.zella_google_profile_candidates_save(uuid, uuid, jsonb, text), public.zella_google_profile_link(uuid),
     public.zella_google_profile_disconnect(uuid, uuid), public.zella_google_profile_revoke_result(uuid, boolean),
@@ -150,7 +149,8 @@ begin
     alter table public.reviews drop constraint if exists reviews_google_location_id_check;
     alter table public.reviews drop column if exists google_location_id, drop column if exists post_sending_at, drop column if exists post_claim_hash;
     drop table if exists public.google_profile_candidates;
-    drop table if exists public.google_profile_connections;
+    drop table if exists public.google_profile_connections;   -- and its trigger
+    drop function if exists public.zella_google_profile_connection_gone();
     delete from public.platform_settings where key = 'google_reply_wait_days' and value = '7'::jsonb;
   end if;
 
