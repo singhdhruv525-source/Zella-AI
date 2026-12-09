@@ -1,7 +1,8 @@
 # Card 0 (9 Dec pm): read-only production preflight
 
-Read only: every statement is one SELECT on catalogs or counts, through Supabase `execute_sql`. No DDL, no DML, no
-live switch, never a customer row's contents or a secret (PRV-7). Approval covers exactly these reads. Time: about
+Read only: every statement is one SELECT, through Supabase `execute_sql`, on catalogs, on counts, or (F) on the
+`*_live` switch rows of `platform_settings`. No DDL, no DML, no live switch, never a customer row's contents or a secret
+(PRV-7). Approval covers exactly these reads. Time: about
 10 minutes. Risk to live calls: none. If any value differs: stop, record it, report; nothing later runs.
 
 ## A. Version

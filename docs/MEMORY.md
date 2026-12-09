@@ -121,7 +121,7 @@ A1 `sql/zella_service_role_default_grants.sql` (#744, migration 20261209103311: 
 closed; service_role keeps only select on `auto_reload_cap_overrides`), A2 `sql/zella_plan_audit_member_reads.sql` (#257,
 20261209103428: inside a business, staff and viewers no longer read billing audit rows and nobody reads plan save rows;
 the `owner-provision-business` part is not deployed) and A3 `sql/zella_delivery_summary_outcomes.sql` (#679,
-20261209103654: four more outcome counts on the admin AI agents summary, grants unchanged). Each the file as on main,
+20261209103654: four more outcome counts on the admin AI agents summary, grants unchanged). Each was the file as on main,
 every pre- and post-check as the cards expected; now in `sql/MANIFEST`. No live switch changed. Read-only preflight
 found production's default privileges for postgres in public: functions and tables to service_role. `sql/live/production.fingerprint`
 is the capture after A3 (256 groups, 5,073 items, aggregate `4490c766`), equal to the isolated build. Next ready, not
