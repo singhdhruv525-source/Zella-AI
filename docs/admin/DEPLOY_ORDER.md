@@ -788,8 +788,13 @@ customer erasure, and every erasure request, fails with a not-null violation and
    done is kept.
 
 7. `sql/zella_erase_customer_export_copies.sql` (D-139 follow-up 2), right after step 6: for exports of the business
-   made after the customer existed, a ready export ends now (no new download link; a link issued before works until its own expiry, at most 24 hours after it was made (D-264), unless `sql/zella_export_file_purge.sql` deletes the files first) ; an export being made finishes, and is
-   ended the moment it finishes instead of becoming ready (owner decision D-230, 6 Dec 2026). Both are audited, without personal data.
+   made after the customer existed, a ready export ends now (no new download link; a link issued before works until its own expiry, at most 24 hours after it was made (D-264), unless `sql/zella_export_file_purge.sql` deletes the files first) ; an export being made that has
+   copied a table finishes, and is ended the moment it finishes instead of becoming ready (owner decision D-230, 6 Dec
+   2026). Both are audited, without personal data. An export that has copied nothing yet (approved, or running before
+   its first table) is not marked and finishes as usual: every table it copies waits for the erasure (the copy lock) and
+   holds the customer already erased, and its file list (`zella_export_files`, changed here: production's `580156e5` to
+   `08d38dfd`) never offers a record file whose row is removed, so the erased customer's files, still stored until
+   `zella_record_file_cleanup` deletes them, are never in it (CodeAnt Majors on #692, 9 Dec 2026).
    A ready export whose 7 days ran out but isn't marked expired yet is ended too. It also changes `zella_export_rows`
    (production's version, or `sql/zella_export_no_model.sql`'s, #283): a table copy takes the business's export copy
    lock, shared, so it waits for an erasure in progress. Apply #283 before this step: #283's own guard accepts only
