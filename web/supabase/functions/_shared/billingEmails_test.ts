@@ -77,6 +77,71 @@ Deno.test("with no card known, A3 and B1 ask for a card instead of promising a c
   assert(/we will email your invoice/.test(render("B1", { hasCard: false, autoPayOn: false, amount: "$299.00", renewDate: "Feb 1, 2027" }).text));
 });
 
+Deno.test("automatic payment off with a card on file: C1, B1, A3 and A2 never promise a card charge (D-136, G-05)", () => {
+  const card = { hasCard: true, card: "4242", cardBrand: "Visa", autoPayOn: false };
+  const c1 = render("C1", { ...card, invoice: "ZV 1", total: "$299.00", date: "Jan 1, 2027", period: "Jan 1 to Jan 31, 2027", lines: [] }).text;
+  assert(/You can pay it in Zella\sVoice/.test(c1) && !/Automatic payment is on|We'll charge/.test(c1), `C1: ${c1}`);
+  const b1 = render("B1", { ...card, amount: "$299.00", renewDate: "Feb 1, 2027" }).text;
+  assert(/we will email your invoice/.test(b1) && !/we will charge/i.test(b1), `B1: ${b1}`);
+  const a3 = render("A3", { ...card, amount: "$299.00", trialEnd: "Feb 1, 2027" }).text;
+  assert(/we will email your invoice/.test(a3) && !/we will charge/i.test(a3), `A3: ${a3}`);
+  const a2 = render("A2", { ...card, amount: "$299.00", trialEnd: "Feb 1, 2027" }).text;
+  assert(/we will email your invoice/.test(a2) && !/we will charge/i.test(a2), `A2: ${a2}`);
+});
+
+Deno.test("automatic payment not known (Stripe's update recorded no mode) with a card on file: C1, B1, A3 and A2 use neutral words, never a card charge (CodeAnt on #687)", () => {
+  const card = { hasCard: true, card: "4242", cardBrand: "Visa", autoPayUnknown: true };
+  const texts = {
+    C1: render("C1", { ...card, invoice: "ZV 1", total: "$299.00", date: "Jan 1, 2027", period: "Jan 1 to Jan 31, 2027", lines: [] }).text,
+    B1: render("B1", { ...card, amount: "$299.00", renewDate: "Feb 1, 2027" }).text,
+    A3: render("A3", { ...card, amount: "$299.00", trialEnd: "Feb 1, 2027" }).text,
+    A2: render("A2", { ...card, amount: "$299.00", trialEnd: "Feb 1, 2027" }).text,
+  };
+  for (const [code, t] of Object.entries(texts)) {
+    assert(!/Automatic payment is on|charge your|we will charge|We'll charge|First charge|email your invoice/i.test(t), `${code} promises a way of paying: ${t}`);
+    assert(/Settings > Billing/.test(t), `${code} says where to see how it is paid: ${t}`);
+  }
+});
+
+Deno.test("automatic payment not known: A2, A3 and B1 never say the plan will continue or renew, only when the trial ends or the next billing date is and where to see how it is paid (CodeAnt on #687)", () => {
+  const card = { hasCard: true, card: "4242", cardBrand: "Visa", autoPayUnknown: true };
+  const texts = {
+    A2: render("A2", { ...card, amount: "$299.00", trialEnd: "Feb 1, 2027" }).text,
+    A3: render("A3", { ...card, amount: "$299.00", trialEnd: "Feb 1, 2027" }).text,
+    B1: render("B1", { ...card, amount: "$299.00", renewDate: "Feb 1, 2027" }).text,
+  };
+  for (const [code, t] of Object.entries(texts)) {
+    const summary = t.split("\n").filter((l) => /Settings > Billing/.test(l) && !/^Change who gets it/.test(l)).join(" ");
+    assert(summary.length > 0, `${code}: no summary line: ${t}`);
+    assert(!/continues|renews|will renew|keeps? going/i.test(summary), `${code} says the plan will continue: ${summary}`);
+    assert(/Feb 1, 2027/.test(summary) && /\$299\.00/.test(summary), `${code} keeps the date and the amount: ${summary}`);
+  }
+});
+
+Deno.test("automatic payment not known: B1's subject, headline and tiles never promise a renewal (NN-11, tenant review on #687)", () => {
+  const f = { amount: "$299.00", renewDate: "Feb 1, 2027", plan: "Apex" };
+  const m = render("B1", { ...f, hasCard: true, card: "4242", cardBrand: "Visa", autoPayUnknown: true });
+  assert(!/renew/i.test(m.subject), `B1 subject: ${m.subject}`);
+  assert(!/renew/i.test(m.text), `B1 text: ${m.text}`);
+  assert(/next billing date/i.test(m.subject) && /Feb 1, 2027/.test(m.subject), `B1 subject says the date: ${m.subject}`);
+  // a known mode keeps its renewal words
+  assert(/renews on Feb 1, 2027/.test(render("B1", { ...f, hasCard: true, card: "4242", cardBrand: "Visa" }).subject));
+  assert(/renews on Feb 1, 2027/.test(render("B1", { ...f, hasCard: true, card: "4242", cardBrand: "Visa", autoPayOn: false }).subject));
+});
+
+Deno.test("automatic payment not known and no card on file: C1 uses the neutral words too, not the pay-it-yourself fallback (CodeAnt design nitpick on #687)", () => {
+  const f = { invoice: "ZV 1", total: "$299.00", date: "Jan 1, 2027", period: "Jan 1 to Jan 31, 2027", lines: [] };
+  // the brand is rendered with a no-break space (Zella\u00a0Voice), as the other checks here match it with \s
+  const neutral = /You can see how this invoice is paid, or pay it, in Zella\sVoice under Settings > Billing\./;
+  for (const d of [{ hasCard: false, autoPayUnknown: true }, { hasCard: true, card: "4242", cardBrand: "Visa", autoPayUnknown: true }]) {
+    const t = render("C1", { ...f, ...d }).text;
+    assert(neutral.test(t) && !/You can pay it in Zella\sVoice|Automatic payment is on|We'll charge/.test(t), `C1 (card ${d.hasCard}): ${t}`);
+  }
+  // a mode that is known keeps its own words: off, or no card with no mode reported, is the pay-it-yourself line
+  assert(/You can pay it in Zella\sVoice, under Settings > Billing\./.test(render("C1", { ...f, hasCard: false }).text));
+  assert(/You can pay it in Zella\sVoice, under Settings > Billing\./.test(render("C1", { ...f, hasCard: true, card: "4242", cardBrand: "Visa", autoPayOn: false }).text));
+});
+
 Deno.test("C1 links this invoice's own PDF when Stripe gave one, and offers no PDF link otherwise", () => {
   const f = { hasCard: true, card: "4242", cardBrand: "Visa", invoice: "ZV 1", total: "$299.00", date: "Jan 1, 2027", period: "Jan 1 to Jan 31, 2027", lines: [] };
   assert(render("C1", { ...f, pdfUrl: "https://pay.stripe.com/invoice/x/pdf" }).text.includes("Invoice PDF: https://pay.stripe.com/invoice/x/pdf"));

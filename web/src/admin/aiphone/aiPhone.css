@@ -20,6 +20,8 @@
 .ap-pager button:focus-visible { outline: 2px solid var(--zella-live); outline-offset: 2px; }
 .ap-link { all: unset; cursor: pointer; color: var(--zella-text); font-weight: 600; font-size: var(--zella-text-base); display: inline-flex; gap: 6px; align-items: center;
   min-height: 32px; text-decoration: underline; text-decoration-color: var(--zella-border); text-underline-offset: 3px; }
+/* a link people tap on phones (CodeAnt design nitpick on #401): the same inline look, the tap size */
+.ap-link--tap { min-height: var(--zella-tap-min); }
 .ap-tag { display: inline-block; border-radius: var(--zella-radius-full); padding: 2px 10px; font-size: var(--zella-text-xs); font-weight: 600; white-space: nowrap;
   background: var(--zella-subtle); color: var(--zella-text-secondary); }
 .ap-tag.w { background: var(--zella-warning-bg); color: var(--zella-warning); }

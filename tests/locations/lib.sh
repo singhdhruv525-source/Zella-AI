@@ -8,7 +8,7 @@ fails=0; passes=0; ok() { echo "PASS $*"; passes=$((passes + 1)); }; bad() { ech
 loc_build() { # db
   DB=$1
   "$REPO/tests/lib/build_live.sh" "$DB" || exit 1
-  # a suite that drops only what it made records its database here, right after it is made (as tests/lib/aiphone_fixtures.sh)
+  # a suite that drops only what it made records its databases here, right after they are made, before anything else can fail
   declare -F zella_after_build > /dev/null && zella_after_build
   P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1 -d "$DB")
   local f
