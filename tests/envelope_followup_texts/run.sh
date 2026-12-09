@@ -8,6 +8,13 @@
 #   tests/envelope_followup_texts/run.sh   ZTEST_DB (default zt4_envelope_ft) and ZTEST_DB_cw are dropped by exact name
 set -u
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
+# #729 (tenant review of 85e6b8d6): this suite runs twice, on today's production (the full sql/MANIFEST, base "today")
+# and on production just before #678 (--until zella_message_caller_match, base "before"), the state it was written for.
+# A part that needs a file refusing on today's production (stale base, D-258) runs on "before" only and says so (NOTE)
+if [ -z "${ZBASE:-}" ]; then
+  zrc=0; for zb in today before; do echo "== base: $zb"; ZBASE=$zb bash "$0" "$@" || zrc=1; done; exit $zrc
+fi
+UNTIL=(); [ "$ZBASE" = before ] && UNTIL=(--until zella_message_caller_match)
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433} ZPG_TEMPLATE=${ZPG_TEMPLATE:-zt4_live}
 DB=${ZTEST_DB:-zt4_envelope_ft}
 . "$REPO/tests/lib/isolated_guard.sh"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB" || exit 1
@@ -23,8 +30,7 @@ behavior() { { echo '\set ON_ERROR_STOP on'; echo 'begin;'; cat "$REPO/tests/ten
 # base and the generic claim of every channel ("fff" after the file, "ttt" after its rollback)
 grants="select string_agg(left(has_function_privilege('service_role', f, 'execute')::text, 1), '' order by f) from unnest(array[
   'public.zella_claim_followup_tasks(integer,text[])', 'public.zella_claim_followup_texts(integer,text[])', 'public.zella_claim_followup_texts_base(integer,text[])']) f"
-
-"$REPO/tests/lib/build_live.sh" "$DB" > /dev/null || { echo "FAIL build"; exit 1; }
+"$REPO/tests/lib/build_live.sh" "$DB" "${UNTIL[@]}" > /dev/null || { echo "FAIL build"; exit 1; }
 before=$(fp "$DB")
 [ "$(err "$DB" "$M")" = "" ] && ok "applies on production's state" || bad "apply"
 [ "$(err "$DB" "$M")" = "" ] && ok "applies twice (DB-2)" || bad "second apply"
@@ -55,9 +61,10 @@ case "$(behavior "$DB")" in PASS*) ok "behavior after reapply";; *) bad "behavio
 "${P[@]}" -d postgres -c "drop database if exists \"$DB\"" > /dev/null
 
 # either order with sql/zella_contact_window.sql (not applied yet; it replaces the inner claim, which this file wraps)
+if [ "$ZBASE" = today ]; then echo "NOTE not run on today's production: the either-order check with the contact window and the texting pause hold needs files that refuse there (stale base, D-258); it runs on the before base"; else
 CW="${DB}_cw"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$CW" || exit 1
 for order in "envelope first" "contact window first"; do
-  "$REPO/tests/lib/build_live.sh" "$CW" > /dev/null || { bad "build $CW"; continue; }
+  "$REPO/tests/lib/build_live.sh" "$CW" "${UNTIL[@]}" > /dev/null || { bad "build $CW"; continue; }
   pre=""; for f in zella_customer_timezone zella_reminder_times zella_usage_month zella_admin_access_safety zella_live_switches; do
     [ "$(err "$CW" "$REPO/sql/$f.sql")" = "" ] || pre="$pre $f"; done
   if [ "$order" = "envelope first" ]; then a=$(err "$CW" "$M"); b=$(err "$CW" "$REPO/sql/zella_contact_window.sql")
@@ -71,7 +78,7 @@ done
 # enveloped text goes back to the queue for 15 minutes, its claim cleared, and the worker's late finish is CLAIM_LOST;
 # without a pause the same move written directly is refused (CodeAnt, PR #716)
 TP="${DB}_tp"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$TP" || exit 1
-"$REPO/tests/lib/build_live.sh" "$TP" > /dev/null || bad "build $TP"
+"$REPO/tests/lib/build_live.sh" "$TP" "${UNTIL[@]}" > /dev/null || bad "build $TP"
 pre=""; for f in zella_admin_access_safety zella_live_switches zella_platform_approvers zella_texting_registration zella_texting_pause; do
   [ "$(err "$TP" "$REPO/sql/$f.sql")" = "" ] || pre="$pre $f"; done
 [ -z "$pre$(err "$TP" "$M")" ] || bad "pause chain: prerequisites [$pre]"
@@ -112,5 +119,6 @@ SQL
 } | "${P[@]}" -d "$TP" -f - 2>&1 | grep -E '^HELD$|ERROR' | head -1)
 [ "$held" = "HELD" ] && ok "a texting pause holds an enveloped text (claim cleared, late finish CLAIM_LOST); without a pause that move is refused" || bad "texting pause hold: $held"
 "${P[@]}" -d postgres -c "drop database if exists \"$TP\"" > /dev/null
+fi
 
 echo "$passes passed, $fails failed"; [ $fails = 0 ]

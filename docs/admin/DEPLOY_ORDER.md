@@ -45,7 +45,7 @@ Each step needs its own approval. None of them turns a switch on or changes a se
    form starts at Super admin with no reason: after step 1 that write is refused (`REASON_REQUIRED`), while the
    invitation email for a new account has already gone out. So no admin is invited, reactivated or given a new role
    between step 1 and step 4. Any invitation sent in that window is sent again after step 4, so its admin row exists.
-2. Apply `sql/zella_live_switches.sql` (needs step 1). The spam automation page can no longer switch its alerts on
+2. Apply `sql/zella_live_switches.sql` (needs step 1). **Rebuilt on top of #727 (D-258): merged, not applied** (#730, merged 8 Dec 2026). The spam automation page can no longer switch its alerts on
    alone; that becomes a request on Live switches.
 2a. Apply `sql/zella_platform_approvers.sql` (needs step 2). From then on only the two owners (either of them) approve and
    switch off, switching on needs both, and nothing can be switched on until the owner names the partner. Until step 4
@@ -65,7 +65,7 @@ Each step needs its own approval. None of them turns a switch on or changes a se
 `sql/zella_live_switches.sql` (message only, `ARC-8`, `NN-3`) and `sql/zella_contact_window.sql` (contact hours,
 `COM-3`) both change `zella_prepare_sms`, `zella_claim_callbacks` and `zella_claim_followup_calls`;
 `sql/zella_texting_sender.sql` (each business's own number, owner decision D1, `COM-11`) changes `zella_prepare_sms`
-too. They stack in one order, each step with its own approval (`NN-4`, `DEC-1`):
+too. They stack in one order, each step with its own approval (`NN-4`, `DEC-1`). **Rebuilt (D-258):** the rebuilds of `sql/zella_live_switches.sql` (#730), `sql/zella_contact_window.sql` (#731, merged 8 Dec 2026), `sql/zella_texting_sender.sql` (#732) and `sql/zella_texting_range_guard.sql` (#736) are merged and apply on top of #727; none is applied.
 
 1. `sql/zella_admin_access_safety.sql`, then `sql/zella_live_switches.sql` (Admin safety steps 1 and 2 above).
    #727 (`sql/zella_contact_key.sql`, `sql/zella_sms_stop_line.sql`, "Every text says how to stop" below) deploys
@@ -75,8 +75,8 @@ too. They stack in one order, each step with its own approval (`NN-4`, `DEC-1`):
    message only both hold) and the files above it see one version. Its rollback puts back the version it found
    (archived, md5 checked against its pair) and refuses (`ROLLBACK_DRIFT`) when #727 was applied on top of it; #727's
    rollback refuses while live switches sits on top. Tests: `tests/live_switches/after_stop_line.sh`.
-   With #727 first, the steps after this one need their rebuilt files (owner decision D-258; CodeAnt on #730): before
-   #731, #732 and #736 merge, main's `sql/zella_contact_window.sql` accepts only live switches' `d4d29b8c` and refuses
+   With #727 first, the steps after this one need their rebuilt files (owner decision D-258; CodeAnt on #730; #731, #732
+   and #736 are merged since 8 Dec 2026, so this is history): before #731, #732 and #736 merged, main's `sql/zella_contact_window.sql` accepts only live switches' `d4d29b8c` and refuses
    `4724dbb5` (`VERSION_MISMATCH`, nothing changed), and main's `sql/zella_texting_sender.sql` and
    `sql/zella_texting_range_guard.sql` likewise refuse #727's versions. So merge #730, #731 (contact window), #732 (texting sender) and #736 (range guard) before applying
    any of steps 1 to 4, and apply them in this order: live switches, PR #168's files, contact window, then the texting
@@ -276,8 +276,9 @@ run before the one it needs (`VERSION_MISMATCH`). The sender file needs `sql/zel
 `sql/zella_contact_window.sql` first (Messaging safety order, above). Before step 2, record the registration of every business that may
 text (`zella_admin_set_texting_registration`): from step 2 on, a business without an own active number and an
 approved registration has its customer texts skipped with the reason. Rollback newest first; the rollbacks refuse out
-of order. Details: `docs/admin/TEXTING_SENDER.md`.
-With #727 (`sql/zella_sms_stop_line.sql`) applied first (owner decision D-258, 7 Dec 2026), `sql/zella_texting_range_guard.sql`
+of order. Details: `docs/admin/TEXTING_SENDER.md`. **Rebuilt on top of #727 (D-258): merged, not applied** (#732, merged
+8 Dec 2026); it needs the owner's approval like every step above.
+With #727 (`sql/zella_sms_stop_line.sql`) applied first (owner decision D-258, 7 Dec 2026; rebuild #736, merged 8 Dec 2026, not applied), `sql/zella_texting_range_guard.sql`
 also accepts #727's `zella_log_outbound_sms` on the sender's (`e0da1b39`), as an exact pair: it becomes `4e198fda`,
 exactly what #727's edit makes of the range guard's own version (`2c1420a6`), so the log keeps the stop line whole. On it
 the change is made by exact edits and checked; the found version is archived, and the rollback puts it back (md5
@@ -793,6 +794,11 @@ between stay erased.
 
 ## One tool policy and emergencies always on (owner decisions, 4 Dec 2026; pull request #235)
 
+**Rebuilt on top of #678 and #725 (D-256, D-258): merged, not applied** (#733, merged 8 Dec 2026). Its earlier guards
+(`zella_ai_voice` `923639e6`, `zella_create_callback` `f9221c13` or `d64861c5`) no longer match production after #678
+and #725; the rebuild accepts production's `cf2dacc9` and `da0bf254` (step 2). **It cannot be deployed until the AI
+evaluation set exists (`AI-15`, `AI-16`); none exists yet.**
+
 The migration and the web app change together what the receptionist does and what the CRM promises, so the order keeps
 the screens honest (UX-1, NN-11). Each step needs the owner's approval (`NN-4`), and the evaluation set runs before
 step 2 (AI-15).
@@ -833,6 +839,10 @@ step 2 (AI-15).
    changing either way.
 
 ## Emergency alert email (owner decisions, 4 Dec 2026; branch `claude/emergency-alert-email`)
+
+**Rebuilt with #235 on top of #678 and #725 (D-256, D-258): merged, not applied** (#734, merged 8 Dec 2026). It needs
+#235 (#733) applied first, so **it cannot be deployed until the AI evaluation set exists (`AI-15`, `AI-16`); none exists
+yet.**
 
 Needs #235 first: `sql/zella_tool_policy_shared.sql` must be applied (the file refuses otherwise), and #235 must be
 merged before this pull request. Its own approval (`NN-4`). Production has #678 and #725 (D-256), so this file is
@@ -1013,8 +1023,10 @@ can't be parsed reliably; the text file is the one the rehearsal reads.
   hide only its own rollback's items), and applies everything
   again. It names the file, the step and the error. `--keep-going` applies every file to list all failures.
 - A line may say `skip: <reason>` (a file that needs data or an external precondition, or one `docs/SCHEMA_STATUS.md`
-  marks "never apply"; the reason is printed. Two do: `zella_stripe_plan_guard`, superseded by
-  `zella_plan_step_guard`, and `zella_voice_model_list`, which needs the owner's platform setting `voice_llm_vapi_models`) or
+  marks "never apply"; the reason is printed. Three do: `zella_stripe_plan_guard`, superseded by
+  `zella_plan_step_guard`; `zella_callback_customer_backfill`, skipped at the 7 Dec 2026 deploy under D-257 and never to
+  be applied (the record stays, #725's step 4); and `zella_voice_model_list`, which needs the owner's platform setting
+  `voice_llm_vapi_models`) or
   `keeps: <tables>; <reason>` (what its rollback keeps on purpose, DB-4; only what the rollback leaves of those objects
   is left out of the exact comparison, never a change to them, and they are printed: what the file's apply created is
   expected as that apply left it, and a kept table or column that existed before the apply is expected exactly as it
@@ -1089,7 +1101,11 @@ turns the stop on.
    row per business:** the check reads that row, so the file refuses to install unless `subscriptions_business_id_key`
    (`UNIQUE (business_id)`) is in place, valid and ready. It checks this only when it is applied: never drop or rebuild
    that key while any payment stop part is applied.
-2. `sql/zella_payment_stop_writes.sql` (R12b), after step 1 (`VERSION_MISMATCH` before it). It lists the four tables the 8 Dec 2026 deploy made with `business_id` (`inbound_sms_routes`, `auto_reload_cap_overrides`, `billing_checkout_holds`, `concurrent_call_limit_reasons`) as not guarded, each with its reason, so it applies on production since then. It adds the guard on the 89
+2. **Merged, not applied** (#735, merged 8 Dec 2026, under D-258: the fix for the rollback found at the 7 Dec 727-1 deploy,
+   which would have dropped #727's `payment_stop_tables` and its row). A full apply on production's current state can't be
+   tested until its prerequisites (`zella_live_switches`, `zella_platform_approvers`, `zella_payment_stop`,
+   `zella_invite_email_gate`) are applied.
+   `sql/zella_payment_stop_writes.sql` (R12b), after step 1 (`VERSION_MISMATCH` before it). It lists the four tables the 8 Dec 2026 deploy made with `business_id` (`inbound_sms_routes`, `auto_reload_cap_overrides`, `billing_checkout_holds`, `concurrent_call_limit_reasons`) as not guarded, each with its reason, so it applies on production since then. It adds the guard on the 89
    tables in `payment_stop_tables`. Production already has that list: #727 made it on 7 Dec 2026 (card 727-1), with
    its one row `zella_sms_stop_line_days` (not guarded). Owner decision D-258: this file accepts an existing list only
    with exactly its shape (the check #727 makes), keeps #727's row, refuses (`VERSION_MISMATCH`) a row for one of its
@@ -1393,19 +1409,35 @@ it is).
 
 ## Phone messages from callers not recognized by caller ID (owner decision D-128, 5 Dec 2026)
 
-`sql/zella_message_caller_match.sql` is built, not applied. It changes two blocks of `zella_ai_voice` (the message
+**Done, 7 Dec 2026 (owner's approval, card 725-1; order D-256).** Steps 1 and 2 ran: the pre-check matched
+production's `923639e6` and `4fb68a46`; after the apply `zella_ai_voice` is `fa8c1422`, `zella_resolve_duplicate`
+`da85e9e8` and `zella_message_customer` `a5303149`, grants unchanged. The apply tool decoded the file's two `\u`
+escapes, so the first apply (migration log `zella_message_caller_match`, 20261207181242) made `zella_message_customer`
+`0fdaba66`; a separately approved exact fix (option A, rehearsed on an isolated copy; migration log
+`zella_message_caller_match_exact_fix`, 20261207182148) made it the file's `a5303149`. A rollback attempt in between
+timed out and took no effect (checked read only). Step 3's rollback was a working way back again after the fix; not
+run. Step 4 is not started. Lesson: scan a file for `\u` escapes before applying it through the tool, and check the md5
+of every function a file creates.
+**What an operator does now: nothing for steps 1 and 2.** They are kept below as the record of the 7 Dec 2026 apply,
+not as instructions: their allowed values are production's before it, and production's `zella_ai_voice` is now
+`cf2dacc9` (#725's apply, card 725-2, on top), so step 1's check would fail against production today. Step 3's
+rollback accepts only this file's own `zella_ai_voice` (`fa8c1422`, `6a0e0618` or `b91f68de`;
+`sql/rollback/zella_message_caller_match_rollback.sql`), so while #725's `sql/zella_callback_customer.sql` sits on top it
+refuses (`ROLLBACK_DRIFT`, changing nothing): that file's rollback goes first. Step 4 is still a separate, later step.
+
+`sql/zella_message_caller_match.sql` changes two blocks of `zella_ai_voice` (the message
 action's match and its callback), one block of `zella_resolve_duplicate` (the review's tasks close on every path) and
 adds the server only function `zella_message_customer`. No edge function, workflow, web or voice
 assistant change goes with it: the `take_message` tool keeps its fields. Each step needs the owner's approval on its
 own, with a backup before and proof after (`NN-4`, `DEC-1`):
 
-1. Read only, before applying: `select md5(pg_get_functiondef('public.zella_ai_voice(text,uuid,text,jsonb)'::regprocedure));`
+1. **Done 7 Dec 2026 (card 725-1); the record, not to run now.** Read only, before applying: `select md5(pg_get_functiondef('public.zella_ai_voice(text,uuid,text,jsonb)'::regprocedure));`
    must be `923639e65151324cdeb431e26367fea1` (production), `d1b0fa83bce646e586692ad4d95a442b` (after
    `sql/zella_tool_policy_shared.sql`) or `1e2176ba3a7f0d4f1b6fcadeba49e341` (after `sql/zella_emergency_alert_email.sql`),
    and `select md5(pg_get_functiondef('public.zella_resolve_duplicate(uuid,text)'::regprocedure));` must be
    `4fb68a46448421454f1c1b4482f3b4e1` (production).
    Any other value: stop and report (the file refuses anyway). If those two files are to be applied, apply them first.
-2. Apply `sql/zella_message_caller_match.sql`. Verify: the same query returns `fa8c14221eccf54a589ad2b1e43dce8f`,
+2. **Done 7 Dec 2026 (card 725-1, then the exact fix); the record, not to run now.** Apply `sql/zella_message_caller_match.sql`. Verify: the same query returns `fa8c14221eccf54a589ad2b1e43dce8f`,
    `6a0e0618bb735d5b4645b212e7261f1f` or `b91f68de5f1669bb2678902c9db448a3` respectively, and
    `select md5(pg_get_functiondef('public.zella_message_customer(uuid,text,text,text)'::regprocedure));` returns
    `a5303149351791ef979a5895888dbe67`, and `zella_resolve_duplicate`'s returns `da85e9e8c0192121b255377403b98609`.
@@ -1618,7 +1650,11 @@ completions, which this file only wraps (tested both ways in `tests/envelope_fol
 
 ## Callback call links (tenant isolation finding F-01; owner approved the full fix, 5 Dec 2026)
 
-`sql/zella_callback_call_tenant_fk.sql` is built, not applied. A callback can link only to a call of its own business
+**Rebuilt on top of #725: merged, not applied** (#737, merged 8 Dec 2026). 7 Dec 2026, found after D-258 and covered by D-258, confirmed by the owner on 8 Dec 2026: zella_texting_range_guard.sql (rebuild PR #736, merged, not applied) and zella_callback_call_tenant_fk.sql (rebuild PR #737, merged, not applied). This is the F-01 tenant fix
+(`TEN-5`). Before the rebuild its guard accepted `zella_create_callback` only as `f9221c13`, `d64861c5`, `0e45263a` or
+`dc595ffe`, and production's is `da0bf254` since #725 (7 Dec 2026); the merged file also accepts #725's versions (below).
+
+`sql/zella_callback_call_tenant_fk.sql` is merged (#737), not applied. A callback can link only to a call of its own business
 (`TEN-5`): a composite foreign key `callbacks (business_id, call_id) -> calls (business_id, id)` and a table trigger
 that refuses any other call with `TENANT_MISMATCH`. It changes no function, so it does not depend on the order of
 `sql/zella_contact_window.sql` or `sql/zella_tool_policy_shared.sql` (its version check accepts `zella_create_callback`
@@ -1667,19 +1703,36 @@ Tests: `tests/callback_call_tenant_fk/run.sh`, `tests/security/callback_call_lin
 
 ## A callback belongs to the right customer (owner-approved fix, 6 Dec 2026; D-128)
 
-`sql/zella_callback_customer.sql` is built, not applied. It changes no row when applied; afterwards its trigger
+**Done, 7 Dec 2026 (owner's approval, card 725-2; after #678, D-256; migration log 20261207183111).** Step 1: #678 was
+applied first; the pre-check matched (`zella_create_callback` `f9221c13`, `zella_ai_voice` `fa8c1422`, 0 callbacks, 0
+calls in progress); the file had no `\u` escapes. Step 2 ran and verified: `callbacks_one_live_customer_idx` in place of
+`callbacks_one_live_idx`, `zella_create_callback` `da0bf254`, `zella_ai_voice` `cf2dacc9`, the trigger enabled, grants
+unchanged. Step 3 (rollback) not run. Step 4 (the backfill) **skipped** under D-257: production had 0 callbacks at
+18:31:51 UTC. #235 and `sql/zella_emergency_alert_email.sql` are to be rebuilt in follow-up pull requests on top of #678 and #725;
+their version guards must expect the definitions this step left (see "One tool policy" above; D-256, D-258). On production the file's guards passed (it applied), and the new index's printed text matched the string the file
+and its rollback compare against (`fa5a7602`).
+**What an operator does now: nothing for steps 2 and 4.** Step 2 (the apply) is kept below as the record, not as an
+instruction; step 4 (the backfill) was skipped under D-257 and is not to be run. Step 1's "Now" note, step 3 (the
+rollback, its own approval) and step 5 still apply.
+
+`sql/zella_callback_customer.sql` changes no row when applied; afterwards its trigger
 `zella_callback_combine` combines two live callbacks of one customer when a customer merge or the end-of-call link
 would make them collide. Each step needs the owner's approval (`NN-4`).
 
-1. Order: this file comes after `sql/zella_contact_window.sql`, `sql/zella_tool_policy_shared.sql` (#235),
-   `sql/zella_emergency_alert_email.sql` and `sql/zella_message_caller_match.sql` (#678), for whichever of them go in;
-   it accepts their versions of `zella_create_callback` and `zella_ai_voice`, and each of them refuses with
-   `VERSION_MISMATCH` if it comes later (tested). This file is applied (D-256), so `sql/zella_contact_window.sql` is
-   rebuilt to go on top of it (owner decision D-258): its `zella_create_callback` `da0bf254` becomes `3a3e563f`, and
-   this file's rollback refuses while contact window sits on top. **#678 is required first:** without it, `zella_ai_voice`'s message
+1. Order. **Now (since the 7 Dec 2026 apply, D-256, D-258):** this file is applied, and the files that change the same
+   functions go on top of it: `sql/zella_contact_window.sql` (#731), `sql/zella_tool_policy_shared.sql` (#733) and
+   `sql/zella_emergency_alert_email.sql` (#734) were rebuilt to accept the definitions it left (`zella_create_callback`
+   `da0bf254`, `zella_ai_voice` `cf2dacc9`; see the note above and each file's section). Contact window's
+   `zella_create_callback` `da0bf254` becomes `3a3e563f`, and this file's rollback refuses while contact window sits on
+   top. **As planned before the apply (overtaken):** this file was to come after `sql/zella_contact_window.sql`,
+   `sql/zella_tool_policy_shared.sql` (#235), `sql/zella_emergency_alert_email.sql` and
+   `sql/zella_message_caller_match.sql` (#678), for whichever of them went in; it accepts their versions of
+   `zella_create_callback` and `zella_ai_voice`, and their versions from before the rebuilds refuse with
+   `VERSION_MISMATCH` if they come later (tested). **#678 is required first:** without it, `zella_ai_voice`'s message
    path still picks a customer from a number the caller says, so this file refuses (`VERSION_MISMATCH`, tested;
    CodeAnt P1 on #725).
-   **Postgres 17 check, not yet done (must be, before the owner's deploy window):** the guards compare exact text built
+   **Postgres 17 check: overtaken by the 7 Dec 2026 apply.** The guards and the index text (`fa5a7602`) passed on
+   production when the file applied, so the check below is no longer needed for this file. As written before: the guards compare exact text built
    on the isolated Postgres 16: the new index's `pg_get_indexdef` (`NULLS NOT DISTINCT`) and the functions' md5s.
    Production runs 17. If 17 prints any of them differently, the file refuses (`VERSION_MISMATCH`, safe, but it blocks
    the deploy). Apply it once on an isolated Postgres 17 copy (never production); if a string differs, add 17's to the
@@ -1696,7 +1749,7 @@ would make them collide. Each step needs the owner's approval (`NN-4`).
    **Viewers (`TEN-9`):** the viewer fix for Add callback ships with `sql/zella_callback_scheduling_edit.sql` (main's,
    built), not this file (one implementation, `ARC-7`; main, 6 Dec 2026). This file doesn't touch
    `zella_staff_create_callback` or `zella_call_schedule_callback`, so the two apply in either order (tested).
-2. Apply it at a quiet hour (read committed; it takes the schema change lock; building the new index blocks callback
+2. **Done 7 Dec 2026 (card 725-2); the record, not to run now.** Apply it at a quiet hour (read committed; it takes the schema change lock; building the new index blocks callback
    writes, the receptionist's included, until it finishes, so the voice path waits: `SCL-4`). Check the size first,
    read only: `select count(*) from public.callbacks;`.
    Verify: `select indexrelid::regclass from pg_index where indrelid = 'public.callbacks'::regclass and indisunique;`
@@ -1704,7 +1757,7 @@ would make them collide. Each step needs the owner's approval (`NN-4`).
 3. Rollback if needed: `sql/rollback/run.sh sql/rollback/zella_callback_customer_rollback.sql ...`. It refuses with
    `CALLBACKS_SPLIT` while two customers have live callbacks on one number and reason (the old index can't hold them):
    a person closes or merges one first. It refuses with `ROLLBACK_DRIFT` if either function changed since.
-4. The one-time backfill (owner decision, 6 Dec 2026; a data change, `DB-5`): only with the owner's approval at deploy,
+4. **Skipped 7 Dec 2026 under D-257 (production had 0 callbacks); the record, not to run now.** The one-time backfill (owner decision, 6 Dec 2026; a data change, `DB-5`): only with the owner's approval at deploy,
    right after step 2 in the same quiet-hour window (it builds a unique index on callbacks (business_id, id), which
    blocks callback writes until it finishes), and after a backup of the rows it touches (the read-only query in the
    file's header).
@@ -1906,7 +1959,7 @@ be called, so we have not called them." (D-255). It needs the owner's approval
 
 ## Every text says how to stop (owner decisions D-245, 6 Dec 2026, and D-250, 7 Dec 2026)
 
-`sql/zella_sms_stop_line.sql` is built, not applied. It changes no row when applied. Only our exact standard line
+`sql/zella_sms_stop_line.sql` is applied (7 Dec 2026, card 727-1; see below). It changed no row. Only our exact standard line
 counts, word for word, in either English or Spanish (D-250, D-251; templates resolve the default locale by design and add a missing line in English; typed inbox replies use the business's language until the customer-language follow-up (remembering each customer's language for AI replies and the stop line)): " Reply STOP to opt out." or " Responda STOP para cancelar.", and only as
 its own sentence (after the start, a line end (CRLF, LF or CR) with optional spaces or tabs, or ". ! ?" and a space; before the end or whitespace; the coordinator's
 ruling on #727). A missing line is added after a space, or on its own line when the text has no sentence end. Afterwards
@@ -1918,7 +1971,39 @@ only that reply failing releases the day). The outbound log refuses a customer t
 without the exact line (`SMS_NEEDS_STOP`). It needs the owner's approval (`NN-4`), with a backup of the eight
 functions' definitions before (its archive keeps them too) and proof after.
 
-0. Owner step before applying (owner decision D-249, 7 Dec 2026): the inbox's once-a-day record keeps a keyed hash of
+**Step 0 done, 7 Dec 2026 (cards 727-0a and 727-0b, each approved by the owner; D-249, D-258).** 727-0a: the owner
+created the vault secret `zella_contact_hash_key` in the Supabase SQL Editor (count before 0, after 1; the deploy agent
+never read or printed the value; the owner ran the check). 727-0b: `sql/zella_contact_key.sql` applied (migration log 20261207185009
+`zella_contact_key`); verified `zella_contact_key` `1672d9ff20360aff0a7a7c11d1418cfd`, owner only (no execute for
+anon, authenticated, service_role or PUBLIC), security definer with an empty `search_path`, and the check query
+returned `true`. Rollback not run. List item 0b below (the index prebuild) is card 727-0c, and it was skipped: the file
+built the key itself.
+
+**Applied 7 Dec 2026 (card 727-1, owner's approval; D-258).** `sql/zella_sms_stop_line.sql` applied (migration log
+20261207185529 `zella_sms_stop_line`, between 18:52:03 and 18:57:16 UTC). All 21 function md5s (the 20 the file adds
+or changes, plus `zella_contact_key`) equal the isolated apply's list; the eight edited functions' grants are unchanged
+and the 12 new helpers are owner only; constraint `sms_messages_business_id_id_key`, trigger
+`zella_sms_stop_line_release` (definition md5 `ed882915`) and table `zella_sms_stop_line_days` (row security on, owner
+only) present; the archive holds the eight originals. `payment_stop_tables` is on production now too: the file made
+it (it was absent), with one row, `zella_sms_stop_line_days`, not guarded, and grants select on it to `service_role`
+(`sql/zella_sms_stop_line.sql`, lines 530 to 547); the archive records both as made by this file. Rollback not run.
+**For the owner before texting goes live (`CST-1`, `BIL-9`):** a read-only count at 18:58:09 UTC found 31 active text
+templates, 10 of them (all transactional) without the exact stop line, so the send adds it; 2 of those 10 go from one
+segment to two by that count, which is not exact: its query treated every letter outside printable ASCII as 70-character
+text, so a template with a GSM-7 letter such as `é` (one segment up to 160) that the line pushes past 160, for example
+145 characters plus the line, was left out, and it added the line to the body as stored, so a template whose trailing
+spaces or line ends the send trims could be counted when the sent text stays one segment (CodeAnt on #729). Recount read only with the corrected query in step 2
+before texting goes live: **required, pending** (open owner question; CodeAnt on #729). Nothing was rewritten.
+**Rebuilt (D-258):** `sql/zella_contact_window.sql`'s rebuild (#731) is merged. On production it still refuses with
+`VERSION_MISMATCH` until `sql/zella_live_switches.sql` is applied first (messaging safety order). Live switches' rebuild
+(#730) is merged and applies on top of #727. `sql/zella_texting_sender.sql`'s rebuild (#732) is merged, not applied.
+**What an operator does now: nothing for steps 0, 0b, 3 and 5.** They are kept below as the record of the 7 Dec 2026
+apply, not as instructions (0b was skipped). Step 1's order still binds the files that go on top, and step 4 (the
+rollback, its own approval) and step 6 still apply. **Step 2's recount is required and pending:** it must be run, read
+only, and its number shown to the owner before texting goes live (an open owner question; the 7 Dec count is not
+exact; CodeAnt on #729).
+
+0. **Done 7 Dec 2026 (cards 727-0a and 727-0b); the record, not to run now.** Owner step before applying (owner decision D-249, 7 Dec 2026): the inbox's once-a-day record keeps a keyed hash of
    the business and the number, keyed with one vault secret, `zella_contact_hash_key`, shared with #726's held lead key.
    Skip this step if the secret already exists (never replace it: a new key makes the day records start over, so at
    worst one extra stop line per number that day, and it changes #726's keys too). Otherwise create it once, in the
@@ -1931,7 +2016,7 @@ functions' definitions before (its archive keeps them too) and proof after.
    it, it checks the version and changes nothing) and verify `select public.zella_contact_key(gen_random_uuid(), '1')
    is not null;` returns `true` (the key is read; only `true` is printed). Without the secret nothing breaks and nothing
    is weaker: every typed reply carries the stop line and no day is written, never an unkeyed hash.
-0b. Owner step before applying, its own approval (`NN-4`; `TEN-5`, coordinator's rulings on #727): build the index
+0b. **Skipped 7 Dec 2026 (card 727-0c; the file built the key itself); the record, not to run now.** Owner step before applying, its own approval (`NN-4`; `TEN-5`, coordinator's rulings on #727): build the index
    for the unique key `sms_messages_business_id_id_key` on `sms_messages (business_id, id)` first, without blocking
    texts. It lets a stop-line day row name only its own business's message; `id` is already the primary key, so no row
    can violate it. First, read only: `select count(*) as rows, pg_size_pretty(pg_total_relation_size('public.sms_messages'))
@@ -1967,7 +2052,8 @@ functions' definitions before (its archive keeps them too) and proof after.
    keeps the stop line, CodeAnt on #727): production's version, `zella_texting_sender.sql`'s or
    `zella_texting_range_guard.sql`'s, so it goes after those two in `docs/admin/deploy-order.txt` (tested on each).
    With the failed payment stop (#676) either order works (tested).
-2. The estimate calls the runtime rule itself, `zella_sms_has_stop_line(body, locale)` and `zella_sms_stop_line(locale)`,
+2. **Required before texting goes live; pending (open owner question).** The 7 Dec 2026 count (the note above) used the
+   old query and is not exact, so this step is not done until the recount below is run and shown to the owner. The estimate calls the runtime rule itself, `zella_sms_has_stop_line(body, locale)` and `zella_sms_stop_line(locale)`,
    so it matches what is sent exactly (D-250, D-251: any wording but the exact line, English or Spanish, counts as
    missing, such as "Don't reply STOP" or "Reply STOP to stop"; CodeAnt on
    #727). The functions exist only once this file is applied, so run these right after step 3, read only, before
@@ -1975,14 +2061,41 @@ functions' definitions before (its archive keeps them too) and proof after.
    them; nothing is rewritten): `select purpose, count(*) from public.message_templates where channel = 'sms' and status
    = 'active' and not public.zella_sms_has_stop_line(body, locale) group by purpose;`.
    Cost (CST-1, BIL-9): the line adds 23 characters (29 in Spanish), which can push a text from one segment to two.
-   Count those, read only: `select count(*) from public.message_templates where channel = 'sms' and status = 'active'
-   and not public.zella_sms_has_stop_line(body, locale) and ((body ~ '^[ -~]*$' and length(body) <= 160
-   and length(body || public.zella_sms_stop_line(locale)) > 160) or (body !~ '^[ -~]*$' and length(body) <= 70
-   and length(body || public.zella_sms_stop_line(locale)) > 70));` (printable ASCII stands in for the GSM-7 alphabet;
-   accents, as in Spanish, make a text use 70-character segments). Show the owner the number before go-live. (The
+   Count those, read only (one segment: GSM-7 text up to 160 units, its extension characters `^{}\[~]|€` and the form feed
+   counting two, as `zella_sms_parts` counts them; any other text up to 70 UTF-16 units, an emoji or another character outside the Basic Multilingual Plane
+   counting two, as the carrier and billing count it: CodeAnt on #729). The text with the line is `zella_sms_add_stop_line(body, locale)`, the same call
+   the send makes, so the body's trailing spaces and line ends are trimmed as they are when sent (CodeAnt on #729).
+   Checked on the isolated server against a stand-in table: it counts a 145-character template with `é` that the old
+   query missed, and not a 136-character template followed by three spaces and two line ends, which plain
+   concatenation counted (2 before, 1 now). Checked again (8 Dec 2026) with emoji: a template of 30 emoji (60 units,
+   one segment) that the line pushes to two is counted, which counting characters missed (0 before, 1 now), and one of
+   36 emoji (72 units, already two segments) is not. Checked again (9 Dec 2026): a text with a form feed (an extension
+   character) is GSM-7 counting it two, which the query before missed (it read it as UCS-2):
+
+   ```sql
+   with t as (
+     select m.body b, public.zella_sms_add_stop_line(m.body, m.locale) w from public.message_templates m
+     where m.channel = 'sms' and m.status = 'active' and not public.zella_sms_has_stop_line(m.body, m.locale))
+   select count(*) from t,
+     lateral (select x ~ ('^[@£$¥èéùìòÇ' || chr(10) || 'Øø' || chr(13) || 'ÅåΔ_ΦΓΛΩΠΨΣΘΞÆæßÉ !"#¤%&''()*+,./0-9:;<=>?¡A-ZÄÖÑÜ§¿a-zäöñüà^{}\\\[~\]|€' || chr(12) || '-]*$') g,
+       length(x) + length(regexp_replace(x, '[^\^{}\\\[~\]|€' || chr(12) || ']', '', 'g')) u,
+       length(x) + length(regexp_replace(x, '[^\U00010000-\U0010FFFF]', '', 'g')) n from (values (t.b)) v(x)) s1,
+     lateral (select x ~ ('^[@£$¥èéùìòÇ' || chr(10) || 'Øø' || chr(13) || 'ÅåΔ_ΦΓΛΩΠΨΣΘΞÆæßÉ !"#¤%&''()*+,./0-9:;<=>?¡A-ZÄÖÑÜ§¿a-zäöñüà^{}\\\[~\]|€' || chr(12) || '-]*$') g,
+       length(x) + length(regexp_replace(x, '[^\^{}\\\[~\]|€' || chr(12) || ']', '', 'g')) u,
+       length(x) + length(regexp_replace(x, '[^\U00010000-\U0010FFFF]', '', 'g')) n from (values (t.w)) v(x)) s2
+   where ((s1.g and s1.u <= 160) or (not s1.g and s1.n <= 70)) and not ((s2.g and s2.u <= 160) or (not s2.g and s2.n <= 70));
+   ```
+
+   A GSM-7 accented letter such as `é` keeps the 160 limit; letters outside GSM-7, such as `á`, make a text use
+   70-character segments. (The earlier query, used on 7 Dec, treated every
+   letter outside printable ASCII as 70-character text and counted trailing spaces and line ends the send trims, so its
+   count is not exact; CodeAnt on #729.) The count is an estimate even so: it measures each template's own text before
+   its placeholders (a name, a date, the confirmation code sentence) are filled in and before the 1600-character cut, so
+   a text sent from a template can be longer or shorter than the template. Show the owner the number before go-live,
+   as an estimate. (The
    isolated copy holds no text templates, so there is no count from tests; the earlier seed-file figure was made under
    the old detection and is withdrawn.)
-3. Apply at read committed. Verify: `select public.zella_sms_has_stop_line('Reply STOP to opt out.', 'en-US') and not
+3. **Done 7 Dec 2026 (card 727-1); the record, not to run now.** Apply at read committed. Verify: `select public.zella_sms_has_stop_line('Reply STOP to opt out.', 'en-US') and not
    public.zella_sms_has_stop_line('You must not text STOP.', 'en-US') and not
    public.zella_sms_has_stop_line('Don''t Reply STOP to opt out.', 'en-US');` is true.
    After it, a business saving a text over 1600 characters gets `BODY_LENGTH`, and a typed inbox reply over 1600, or
@@ -1999,7 +2112,7 @@ functions' definitions before (its archive keeps them too) and proof after.
    uses it (#726 rolled back or never applied): `sql/rollback/run.sh sql/rollback/zella_contact_key_rollback.sql ...`
    (refuses `HELPER_IN_USE` while a function calls it; drops it only if `sql/zella_contact_key.sql` created it). The
    vault secret stays; removing it is the owner's own step.
-5. Postgres 17: the md5s were built on the isolated Postgres 16; apply once on an isolated 17 copy before the deploy
+5. **Done before the apply (card P17: Postgres 17 printed every definition as 16 did; the suite passed 58/58 there); the record, not to run now.** Postgres 17: the md5s were built on the isolated Postgres 16; apply once on an isolated 17 copy before the deploy
    window (never production). The phrase detection (`zella_sms_stop_at`, with `regexp_count` and `regexp_instr`) is gone
    (D-250); the rule and the fit use `strpos` and one short regular expression on what comes just before the line. Check there that
    `tests/sms_stop_line/behavior.sql` passes too, including the exact-line and footer cases.

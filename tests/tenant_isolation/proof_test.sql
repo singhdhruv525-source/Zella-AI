@@ -99,10 +99,11 @@ do $$ declare v uuid; begin
   insert into zti_result values ('F-04', false, 'B knowledge gap ' || v || ' saved with A''s call and A''s customer');
 exception when others then insert into zti_result values ('F-04', public.zti_is_refusal(sqlstate, sqlerrm), sqlstate || ' ' || sqlerrm); end $$;
 
--- F-05: the dispatch boundary takes the destination number from the worker (REQ-AUT-ISO-02).
+-- F-05: the dispatch boundary takes the destination number from the worker (REQ-AUT-ISO-02). The body carries the exact
+-- stop line (#727, applied 7 Dec 2026), so the probe reaches the destination check and not the stop line check.
 do $$ declare r jsonb; begin
   r := public.zella_log_outbound_sms('7a000000-0000-4000-8000-00000000000a', '7a000000-0000-4000-8000-0000000000ca',
-         '+15555550102', null, 'zti body', 'zti-dedupe-key-1', 'dry_run', '{}');
+         '+15555550102', null, 'zti body. Reply STOP to opt out.', 'zti-dedupe-key-1', 'dry_run', '{}');
   insert into zti_result values ('F-05', false, 'A''s text for A''s customer logged to B''s customer number: ' || r::text);
 exception when others then insert into zti_result values ('F-05', public.zti_is_refusal(sqlstate, sqlerrm), sqlstate || ' ' || sqlerrm); end $$;
 
