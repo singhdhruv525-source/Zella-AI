@@ -38,7 +38,7 @@ import { BusinessEmailPanel } from "./settings/BusinessEmailPanel";
 import TicketThread from "./settings/panels/TicketThread";
 import { CallContentAccess, CapabilitiesPanel } from "./settings/CapabilitiesPanel";
 import { BusinessCallingUsage } from "./settings/CallingUsagePanels";
-import { AutoReloadPanel, BillingBalancesPanel, BillingPlanPanel, PaymentsSettingsPanel } from "./settings/BillingPanels";
+import { AutoReloadPanel, BillingBalancesPanel, BillingPlanPanel, PaymentsSettingsPanel, SpendCapPanel } from "./settings/BillingPanels";
 import { AssignmentSettings, BusinessOffersSettings, LeadQuestions, LeadRules, WebsiteForms, WebsiteSources } from "./settings/BusinessLeadPanels";
 import { formatTimeZone } from "./lib/format";
 
@@ -1004,6 +1004,7 @@ function registry(w) {
       page("protection", "AI usage protection", () => <UsageProtection w={w} />, "pay as you go spending limit 80 100 fallback"),
       page("invoices", "Invoices and payments", () => <PaymentsSettingsPanel w={w} />, "invoices pay now payment card update renewal auto charge buy pack receipt"),
       page("balances", "Balances and packs", () => <BillingBalancesPanel w={w} />, "rollover reset remaining packs top up minutes texts emails expiry"),
+      page("spend-cap", "Spend cap", () => <SpendCapPanel w={w} />, "spend cap monthly spending limit raise lower charges above plan"),
       page("auto-reload", "Auto reload", () => <AutoReloadPanel w={w} />, "auto reload top up pack spending cap limit"),
       page("offers", "Offers and promo codes", () => <BusinessOffersSettings w={w} />, "offer promo code discount deal claim"),
       page("payment-methods", "Payment methods", lazyNeeds("Payment methods aren't managed in Zella Voice yet", "Nothing is charged from Zella Voice today.", "Adding a card needs the payment provider's secure page; Zella Voice never stores card numbers.")),

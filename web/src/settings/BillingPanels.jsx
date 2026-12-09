@@ -8,6 +8,7 @@ import { friendly } from "../BusinessShared";
 import { Banner, Card, Confirm, Facts, Field, LoadState, Pill, SaveBar, Table, useAsync, useForm } from "./SettingsKit";
 import "../billing.css";
 import { autoReloadCapCheck, autoReloadCapRead, autoReloadChoices } from "./autoReload";
+import { SPEND_CAP_WARNING, spendCapCheck, spendCapSaved, spendCapView } from "./spendCap";
 import { formatInstant, screenZone } from "../lib/time.js";
 import { tierLabel } from "../lib/tiers.js";
 import { PACK_LIFETIME, PAYMENTS_OFF, documentTitle, invoiceDocuments, newMonthlyTotal, ownerLineView, refusalWords, usdCents, zonedText } from "../lib/extraLines.js";
@@ -186,8 +187,9 @@ export function AutoReloadPanel({ w }) {
   );
 }
 
-// The highest monthly limit (sql/zella_auto_reload_cap_max.sql, D-106). Before that update the read doesn't exist:
-// the form then adds no rule of its own, and the database keeps its earlier check.
+// The monthly spend cap (sql/zella_auto_reload_cap_max.sql, D-106; the owner sets it since D-277,
+// sql/zella_spend_cap_owner.sql). Before that update the read doesn't exist: the form then adds no rule of its own,
+// and the database keeps its earlier check.
 function useCapMax(w) {
   return useAsync(() => supabase.rpc("zella_auto_reload_cap_max", { p_business_id: w.id }).then(({ data, error }) => {
     if (error) { if (/does not exist|schema cache|Could not find the|PGRST202/i.test(String(error.message ?? ""))) return { missing: true }; throw new Error(friendly(error)); }
@@ -211,7 +213,7 @@ function AutoReloadForm({ w, resource, packs, current, capMax, onSaved }) {
   const pack = packs.find((p) => p.code === v.pack);
   const capCents = Math.round(Number(v.cap) * 100);
   const threshold = Number(v.threshold);
-  // the plan's highest (D-106); a failed read is said, never shown as "no limit" (UX-1)
+  // the spend cap (D-277); a failed read is said, never shown as "no limit" (UX-1)
   const cap = autoReloadCapCheck(capCents, pack?.price_cents ?? 0, capMax.data, current?.monthly_cap_cents ?? null);
   const capRead = autoReloadCapRead(capMax);
   const capProblem = capRead.problem || cap.problem;
@@ -234,6 +236,56 @@ function AutoReloadForm({ w, resource, packs, current, capMax, onSaved }) {
       <Banner tone="warn">{cap.savedAbove}</Banner>
       <Banner>This saves your preference only. Nothing is bought automatically until online payments are switched on.</Banner>
       <SaveBar form={form} disabled={Boolean(problem)} onSave={save} />
+    </Card>
+  );
+}
+
+// Settings > Billing and subscription > Spend cap (owner decision D-277, 9 Dec 2026): the business owner raises or
+// lowers their own monthly spend cap, with no maximum; it starts at the plan's default. zella_auto_reload_cap_max
+// answers only the business's active owner, so admins, managers, staff and viewers see the owner-only card and no
+// amount (TEN-9); zella_owner_spend_cap_set refuses them too. Raising it shows the owner's warning and asks first.
+export function SpendCapPanel({ w }) {
+  const [done, setDone] = useState("");   // kept here: the form starts again from the saved cap after each save
+  const state = useAsync(() => supabase.rpc("zella_auto_reload_cap_max", { p_business_id: w.id }).then(({ data, error }) => {
+    if (error) { if (ownerOnly(error)) return { notOwner: true }; if (missingFn(error)) return { missing: true }; throw new Error(friendly(error)); }
+    return data;
+  }), [w.id]);
+  return (
+    <LoadState state={state}>{(m) => (m.notOwner ? <NotOwner />
+      : m.missing ? <Card title="Monthly spend cap" sub="Changing your spend cap isn't available on this workspace yet. Ask Zella Voice support." />
+        : <>
+          {done && <Banner tone="success">{done}</Banner>}
+          <SpendCapForm key={`${m.source}-${m.max_cents}`} w={w} max={m} onEdit={() => setDone("")} onSaved={(text) => { setDone(text); state.reload(); }} />
+        </>)}</LoadState>
+  );
+}
+
+function SpendCapForm({ w, max, onEdit, onSaved }) {
+  const view = spendCapView(max);
+  const form = useForm({ cap: view.cents == null ? "" : String(view.cents / 100) });
+  const [confirm, setConfirm] = useState(false);
+  const check = spendCapCheck(form.values.cap, max);
+  const save = () => form.save(async () => {
+    const { data, error: e } = await supabase.rpc("zella_owner_spend_cap_set", { p_business_id: w.id, p_cap_cents: check.cents });
+    // plain words in the save bar, never the server's code (UX-10); before the database update, it says so
+    if (e) throw new Error(missingFn(e) ? "Changing your spend cap isn't available on this workspace yet. Nothing changed." : friendly(e));
+    onSaved?.(spendCapSaved(data));
+  }, "Saved.");
+  return (
+    <Card title="Monthly spend cap" sub="The most your automatic pack reloads can add to your bill in a month, above your plan. Pay as you go keeps its own monthly limit, in AI usage protection. Fixed add-on fees don't count.">
+      <Facts rows={[["Your cap now", view.amount], ["Set by", view.setBy], ["Your plan's default", view.planDefault]]} />
+      <div className="zs-grid">
+        <Field label="New monthly spend cap (USD)" hint="Any amount, $0 or more. There's no maximum." error={form.values.cap === "" ? "" : check.problem}>
+          <input inputMode="decimal" value={form.values.cap} onChange={(e) => { onEdit?.(); form.set("cap")(e); }} />
+        </Field>
+      </div>
+      {check.raising && <Banner tone="warn">{SPEND_CAP_WARNING}</Banner>}
+      {!check.raising && check.cents != null && view.cents != null && check.cents < view.cents && <Banner>Auto reload limits above the new cap come down to it. A cap of $0 turns auto reload off.</Banner>}
+      <Banner>Nothing is bought or charged automatically until online payments are switched on.</Banner>
+      <SaveBar form={form} disabled={check.cents == null} onSave={() => (check.raising ? setConfirm(true) : save())} label="Save spend cap" />
+      {confirm && <Confirm title="Raise your monthly spend cap?" confirmLabel="Raise cap" onClose={() => setConfirm(false)} onConfirm={save}>
+        {SPEND_CAP_WARNING} Your new cap: {money(check.cents)} a month.
+      </Confirm>}
     </Card>
   );
 }

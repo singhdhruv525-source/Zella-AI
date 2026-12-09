@@ -232,3 +232,10 @@ zella_number_move_closed_destination   # D-272 (#607): replaces zella_number_mov
 # change no earlier file's table lists (as zella_checkout_never_sent). #728's files go after them when they are listed
 zella_merge_ledger
 zella_form_lead_match   keeps: index customers_form_lead_key_idx, index customers_form_lead_phone_key_idx, index customers_form_lead_email_key_idx; its rollback leaves the three marked indexes for the owner's separate DROP INDEX CONCURRENTLY step (its header; REL-1, AI-12)
+# D-277 (owner, 9 Dec 2026; DEPLOY_ORDER.md "Plan limits v12 and the owner's spend cap"). The price list v12 needs only
+# zella_pricing_v11 (it also handles zella_pricing_versions' version columns); it moves which version is current, so it
+# goes after every pending file that reads the catalog. The spend cap needs zella_auto_reload_cap_max; it adds a column
+# to auto_reload_cap_overrides with no column grant and keeps the table's grants, which zella_service_role_default_grants
+# checks, so either order works with that file (on production it was applied first, 9 Dec 2026)
+zella_pricing_v12   # D-277 item 3: v11 with no pack minute cap on Nova and Apex; refuses unless v11 is current with its exact rows, and while a draft exists
+zella_spend_cap_owner   # D-277 item 6: replaces zella_auto_reload_cap_max's three functions (3ef46658, 0838d760, aa86e2cf); no other pending file changes them

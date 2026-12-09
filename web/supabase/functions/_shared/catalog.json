@@ -116,6 +116,7 @@
     "billing.refund_rejected": "Rejected refund",
     "billing.refund_requested": "Requested refund",
     "billing.refund_seen": "Recorded refund from the payment provider",
+    "billing.spend_cap_set": "Owner changed the monthly spend cap",
     "billing.usage_preferences_updated": "Updated usage preferences",
     "billing.usage_retry": "Retried usage processing",
     "billing.voice_pricing_added": "Added voice pricing",

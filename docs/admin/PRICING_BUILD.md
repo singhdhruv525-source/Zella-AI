@@ -68,7 +68,7 @@ emails, automation runs, users, locations and numbers included, calls at the sam
 CRM contacts, custom fields, knowledge words, texts per day, default spend cap (cents), rollover percent and the minutes
 cap (minutes only, monthly and yearly, P7: Core 40, Nova 120, Apex 350),
 recording retention days (Nova 30, Apex 90, Custom 365; P4; recording stays off), activation business days (min, max),
-minute packs a month (Core 2), pack minutes a month (500, 1,500, 3,000; L3), Core automation add-on caps (2 packs or 4
+minute packs a month (Core 2), pack minutes a month (500, 1,500, 3,000; L3; v12, D-277: Core 500, Nova and Apex no limit), Core automation add-on caps (2 packs or 4
 singles), Custom eligibility (10 users, with 4 locations or 3,000 minutes; L4). `tests/pricing_v11/run.sh` holds the full
 expected table.
 
@@ -112,7 +112,7 @@ Names are in American English (BRD-3): "inquiry" and "enrollment" where the docu
 | Custom fields | **Not built yet** | the record-type field save functions |
 | Knowledge size (words) | **Not built yet** | the knowledge publish function |
 | Rollover (P7: minutes only, monthly and yearly, cap 20% of the plan's minutes: Core 40, Nova 120, Apex 350) | **Yes**: `zella_billing_open_period` and `zella_billing_rollover_reconcile` (`zella_billing_allowances.sql`, live) carry up to 20% of the plan's unused minutes, used first, expiring after one month, never texts or emails; a cancellation loses it. The one gap, a downgrade keeping the higher plan's cap, is fixed by `sql/zella_rollover_minutes_cap.sql` (built, not applied; `tests/rollover_minutes/run.sh`). Packs (P9): they last 90 days from purchase and never roll over, so the carry never passes the plan's cap; built in `sql/zella_pack_90_days.sql` (built, not applied; after the cap file; `tests/pack_90_days/run.sh`). Before it, packs end with their month and 20% of an unused minutes pack rolls over | done once both files are applied |
-| Minute packs a month (Core 2) and pack minutes a month (500 / 1,500 / 3,000) | **Enforced when packs are chosen in setup; the grant and purchase paths are being added** (team decision, 4 Dec 2026: enforced on every grant and purchase; today `zella_admin_pack_grant` has no monthly limit) | the pack grant and the future pack purchase function |
+| Minute packs a month (Core 2) and pack minutes a month (500 / 1,500 / 3,000 in v11; Core 500, Nova and Apex no limit in v12, D-277) | **Enforced when packs are chosen in setup; the grant and purchase paths are being added** (team decision, 4 Dec 2026: enforced on every grant and purchase; today `zella_admin_pack_grant` has no monthly limit) | the pack grant and the future pack purchase function |
 | Users, phone numbers | Yes, from the business's saved plan (`zella_entitlement_allows`; closed by `zella_plan_limits_closed.sql`) | unchanged |
 | Minutes, texts, emails | Metered and gated behind the `usage_enforcement` switches: `messages` on since 29 Nov 2026 (owner's approval), `calls` off (`docs/MEMORY.md` §4, `docs/SCHEMA_STATUS.md`); this file changes neither | unchanged |
 
