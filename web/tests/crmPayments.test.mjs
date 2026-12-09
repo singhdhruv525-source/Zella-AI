@@ -474,11 +474,13 @@ test("an uncollectible bill with an amount due is listed, never 'will appear'", 
   assert.equal(openBillState([{ status: "uncollectible", amount_due_minor: 23900, payable: false }, { status: "open", amount_due_minor: 23900, payable: false }]), "listed", "payments not live");
   const w = stopAlert({ paused: true, since: "2026-11-30T00:00:00Z", reason: "renewal_unpaid" }, { hasOpenBill: false, billListed: true });
   assert.doesNotMatch(w, /appear under Invoices|Pay the bill/);
-  // the UX writer's next step for it (item 14): it can't be paid on screen, so support
-  const SUPPORT = "This bill can't be paid here. Contact Zella Voice support to pay it and turn your AI receptionist and automations back on.";
+  // the owner's own words (D-202; CodeAnt on #702): support works it through, with no promise that support takes the
+  // payment or turns anything back on; Pay to resume for such a bill comes with D-220's payments PR
+  const SUPPORT = "This bill can't be paid here. Contact Zella Voice support and we'll sort it out with you.";
   for (const reason of ["renewal_unpaid", "past_due", "paused_nonpayment", undefined]) {
     const u = stopAlert({ paused: true, since: "2026-11-30T00:00:00Z", reason }, { hasOpenBill: false, billListed: true, billUncollectible: true });
     assert.ok(u.endsWith(`Calls go to your own phone. ${SUPPORT}`), `${reason}: ${u}`);
+    assert.doesNotMatch(u, /support to pay|back on\.$/, reason);
   }
   const { readFileSync } = await import("node:fs");
   const src = readFileSync(new URL("../src/billing/PaymentsPanel.jsx", import.meta.url), "utf8");

@@ -31,9 +31,10 @@ export function autopayOffRule(interval) {
 // bill (UX-10). stop: the server's answer, or null when not known (then nothing is claimed).
 // billListed (CodeAnt review chat on #702): a bill is listed under Invoices but can't be paid here (payments not live), so
 // the sentence about the bill is left out: never "will appear" (it's there), never "pay" (no Pay now).
-// billUncollectible (CodeAnt round 12): the listed bill is uncollectible, so it can't be paid on screen; the UX writer's
-// next step (item 14) says so and names support.
-const UNCOLLECTIBLE = `This bill can't be paid here. Contact Zella Voice support to pay it and turn ${KEEP_ON} back on.`;
+// billUncollectible (CodeAnt round 12): the listed bill is uncollectible, so it can't be paid on screen. The owner's own
+// words (D-202): support works it through with the business, promising no outcome (never that support takes the payment
+// or turns service back on; CodeAnt on #702). Pay to resume for such a bill (D-220) comes with its payments PR.
+const UNCOLLECTIBLE = "This bill can't be paid here. Contact Zella Voice support and we'll sort it out with you.";
 export function stopAlert(stop, { hasOpenBill, billListed = false, billUncollectible = false }) {
   if (stop?.paused !== true) return null;
   const tail = (pay) => (hasOpenBill ? ` ${pay}` : billUncollectible ? ` ${UNCOLLECTIBLE}` : billListed ? "" : ` ${NO_BILL}`);
