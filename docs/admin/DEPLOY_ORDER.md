@@ -2324,3 +2324,18 @@ after (`NN-4`).
    `select count(*) from public.business_assistants;` returns 0. Rollback:
    `sql/rollback/zella_assistant_sync_queue_rollback.sql` (exact; keeps every row). Tests:
    `tests/assistant_sync_queue/run.sh` (81 checks), `tests/tenant_isolation/suite/assistant_sync_queue_test.sql`.
+6. **Calls use the saved assistant** (spec §3.3, §5.1, §5.2). Apply `sql/zella_dedicated_receptionist_calls.sql` after
+   step 5 (read committed; **2 second** lock wait, since `assistant_deliveries` is written on every call: on a lock
+   timeout nothing changed, run it again when calls are quiet). It builds on production's `zella_assistant_for_call`
+   (`c53f11fc`, after `sql/zella_calls_at_same_time.sql`) and refuses any other version (`VERSION_MISMATCH`; `sql/zella_payment_stop_calls.sql` is held, and if
+   it is applied first this file must be rebuilt on its version). Expand only: `assistant_deliveries` gains
+   `delivery_mode` and `assistant_row` (check `NOT VALID`, no scan). With `dedicated_receptionist_live` off every call
+   gets exactly today's answer and the same `config_hash`, now recorded `built`. Verify:
+   `select md5(pg_get_functiondef('public.zella_assistant_for_call(text,text,text)'::regprocedure));` returns
+   `957aceb4fca711201dcf5842f934770a`, and the next served delivery has `delivery_mode = 'built'`. Before the switch
+   is ever turned on, the `voice-rules` edge function must learn the saved answer (`assistant_id` with `variables`,
+   step 3's pull request) and the prompt change must pass the evaluation set (`AI-15`). Rollback:
+   `sql/rollback/zella_dedicated_receptionist_calls_rollback.sql` (exact; keeps the two columns while calls recorded
+   them). Tests: `tests/dedicated_receptionist_calls/run.sh` (44 checks; on a production-equal template until the deploy
+   record reaches `sql/MANIFEST`),
+   `tests/tenant_isolation/suite/dedicated_receptionist_calls_test.sql`.
