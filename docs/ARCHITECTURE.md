@@ -1854,7 +1854,7 @@ Sources:
 | Lead calls enabled | on/off | off |
 | Handler | AI / staff / AI then staff | **AI** (if the lead asks for a person: transfer to the owner or the people the business chooses, REQ-VOX-06) |
 | Eligible sources | Google Ads forms, website forms, Meta lead forms, manually added leads, approved CRM/API integrations | all of them, but a source never authorises a call by itself: every lead passes consent, eligibility, duplicate and opt-out checks first |
-| Caller number | one of the business's outbound numbers | required to enable |
+| Caller number | one of the business's outbound numbers | required to enable (D-276: the business's own saved assistant and the number the original call came in on, else its oldest active number; held while the assistant isn't in step, never the shared assistant; built, not applied: `sql/zella_dedicated_receptionist_outbound.sql`) |
 | Calling hours and days | the business's opening hours (24/7 businesses: 08:00–21:00 unless configured narrower), on the business's (or location's) clock, with the night check in the **lead's local time zone when known** (D-03, `COM-3`) | business hours (REQ-MSG-07) |
 | First-call delay | time after the lead arrives | **about 1 minute**; if closed, queued for the next opening |
 | Max attempts, spacing | numbers | **set by the business's plan** within the platform ceiling (REQ-BIL-08); until plans exist **2 attempts per follow-up sequence**, about **2–3 hours** apart |

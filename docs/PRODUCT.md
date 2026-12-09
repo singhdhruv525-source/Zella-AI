@@ -267,6 +267,7 @@ screens needs an owner-approved mock-up first (D-227).
 | AI callbacks to missed callers 2–5 minutes after a missed call, after verification (D-12) | Built, off |
 | Short professional voicemail where allowed (D-10) | Built, off |
 | "Don't call me" honoured instantly for that business (`NN-8`) | Built |
+| Outgoing calls from the business's own receptionist and one of its own numbers (D-276, REQ-VOX-ISO-02): held, never placed from the shared assistant, while its receptionist isn't up to date | **Not live.** Built, not applied (`sql/zella_dedicated_receptionist_outbound.sql`, the n8n Plan): with `dedicated_receptionist_live` on, a pilot business's callbacks and follow-up calls use its own saved assistant and the number the original call came in on (else its oldest active number); held 15 minutes with no attempt used while the assistant is out of date. Off: unchanged (one shared assistant and number). The "If this is an outgoing call" prompt section isn't written yet and must pass the evaluation set first (`AI-15`). Tested on the isolated copy only |
 
 ---
 

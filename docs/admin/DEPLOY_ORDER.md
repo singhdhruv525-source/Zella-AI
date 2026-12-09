@@ -2362,3 +2362,15 @@ after (`NN-4`).
    asked, so no assistant is deleted and the run answers 502 (`dispatch_failed`). Nothing is sent while `vapi_deletion_live` is off. Calls are
    unchanged. Tests: `web/supabase/functions/provider-deletions/handle_test.ts` (16) and
    `tests/provider_deletions_assistant_worker/run.sh`.
+11. **Outgoing calls on the business's own assistant and number** (spec §5.4). Apply
+   `sql/zella_dedicated_receptionist_outbound.sql` after step 6 (read committed; 3 second lock wait), then import the
+   rebuilt `n8n/workflows/zella-outbound-calls.json` (its Plan node understands `mode: 'dedicated'` and holds). It
+   builds on production's `zella_claim_callback_calls` (`6389cceb`) and `zella_claim_followup_calls` (`b5cfa7ee`) and
+   refuses any other version. With `dedicated_receptionist_live` off every claim is exactly today's. Verify:
+   `select md5(pg_get_functiondef('public.zella_claim_callback_calls(integer)'::regprocedure));` returns
+   `d419da9af81ef16164afbc430f625d48` and `zella_claim_followup_calls(integer,text[])` returns
+   `9b8bb557461beb30ee463b50401ec3eb`. **Do not have `calls_live` and `dedicated_receptionist_live` on together until the
+   saved prompt's outgoing-call section has passed the evaluation set (`AI-15`, spec §7.3 step 10).** Rollback:
+   `sql/rollback/zella_dedicated_receptionist_outbound_rollback.sql` (exact). Tests:
+   `tests/dedicated_receptionist_outbound/run.sh` (30 checks), `tests/tenant_isolation/suite/dedicated_receptionist_outbound_test.sql`,
+   `node n8n/test.mjs`.

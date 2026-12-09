@@ -616,6 +616,17 @@ Recommended fix: a new version-guarded SQL file adding the `businesses.manage` c
 
 ## 5. Decisions
 
+- **Dedicated receptionist, step 3 part 4: outgoing calls on the business's own assistant and number (D-276 spec
+  §5.4, Q5):** built, not applied (`sql/zella_dedicated_receptionist_outbound.sql`, n8n `call-plan.js`). New
+  `zella_call_config(business, preferred_number)`: switch off or outside the pilot = today's config exactly; else the
+  business's own saved assistant (only active, in sync and holding the current settings; a mismatch marks it dirty),
+  the number the original call came in on (else its oldest active one; never paused) and the saved prompt's
+  variables. The claims (production's `6389cceb` and `b5cfa7ee`, archived) never hand out a held item: a callback is
+  released with the reason for 15 minutes, a task put back 15 minutes, no attempt used either way. The Plan adds the
+  call's own variables and `zella_direction: 'outbound'`, and refuses a dedicated item missing either id. Open for the
+  owner: the saved prompt has no "If this is an outgoing call" section yet (a prompt change, `AI-15`), so the switch
+  must not be on with `calls_live` on until it passes the evaluation set (spec §7.3 step 10).
+
 - **Dedicated receptionist, step 3 part 3: `provider-deletions` learns assistants (D-276 spec §3.5):** built, not
   deployed. For `object_kind = 'assistant'` it reads the assistant first and asks
   `zella_provider_deletion_assistant_check` (#766) before `DELETE /assistant/{id}`: another business's metadata, or none,
