@@ -12,6 +12,7 @@ import { mask, maskText } from "./mask.ts";
 import { OPEN_OWNER_INVITATION, latestOwnerInvitation } from "./ownerInvitation.ts";
 import { missingColumn } from "./config.ts";
 import { MEMBER_SUPPORT_PERMISSION, type Member, reasonProblem, statusProblem } from "./member_support.ts";
+import { charCount, textChars } from "./reason_chars.ts";
 
 // What business_detail borrows from index.ts (passed in, so this module has no import cycle and can be tested).
 export type DetailDeps = {
@@ -162,7 +163,7 @@ export function detailHandlers(admin: SupabaseClient, fields: Row, k: DetailKit,
       const reason = k.text(fields.reason, 500);
       const idempotencyKey = k.text(fields.idempotencyKey, 100);
       if (!packCode) throw new k.InputError("Choose a pack");
-      if (reason.length < 5) throw new k.InputError(PACK_GRANT_ERRORS.REASON_REQUIRED[0]);
+      if (charCount(reason) < 5) throw new k.InputError(PACK_GRANT_ERRORS.REASON_REQUIRED[0]);
       const { data, error } = await caller.rpc("zella_admin_pack_grant", {
         p_business_id: businessId, p_pack_code: packCode, p_reason: reason, p_idempotency_key: idempotencyKey,
       });
@@ -179,7 +180,7 @@ export function detailHandlers(admin: SupabaseClient, fields: Row, k: DetailKit,
     member_mfa_reset: async () => {
       const businessId = k.requireId(fields.businessId);
       const memberId = k.requireId(fields.userId, "member");
-      const reason = k.text(fields.reason, 301);
+      const reason = textChars(fields.reason, 301);
       const bad = reasonProblem(reason);
       if (bad) throw new k.InputError(bad);
       if (fields.identityChecked !== true) throw new k.InputError("Confirm you checked who is asking, as the identity check says");
@@ -231,7 +232,7 @@ export function detailHandlers(admin: SupabaseClient, fields: Row, k: DetailKit,
       const next = k.text(fields.status, 20);
       const expected = k.text(fields.expected, 20);
       const seenAt = typeof fields.seenAt === "string" && !Number.isNaN(Date.parse(fields.seenAt)) ? new Date(fields.seenAt).toISOString() : null;
-      const reason = k.text(fields.reason, 301);
+      const reason = textChars(fields.reason, 301);
       const bad = reasonProblem(reason);
       if (bad) throw new k.InputError(bad);
       if (!expected || !seenAt) throw new k.InputError("Reload the page and try again", 409);
@@ -292,9 +293,9 @@ export function detailHandlers(admin: SupabaseClient, fields: Row, k: DetailKit,
     // open one) and the invited owner seat is removed, so inviting the same person again works.
     invitation_cancel: async () => {
       const businessId = k.requireId(fields.businessId);
-      const reason = k.text(fields.reason, CANCEL_REASON.max + 1);
-      if (reason.length < CANCEL_REASON.min) throw new k.InputError(`Give a reason of at least ${CANCEL_REASON.min} characters`);
-      if (reason.length > CANCEL_REASON.max) throw new k.InputError(`Keep the reason under ${CANCEL_REASON.max} characters`);
+      const reason = textChars(fields.reason, CANCEL_REASON.max + 1);
+      if (charCount(reason) < CANCEL_REASON.min) throw new k.InputError(`Give a reason of at least ${CANCEL_REASON.min} characters`);
+      if (charCount(reason) > CANCEL_REASON.max) throw new k.InputError(`Keep the reason under ${CANCEL_REASON.max} characters`);
       // the invitation the page showed: refused when a newer one exists or it is no longer open. The revoke and the
       // removal of its invited owner seat are one transaction (sql/zella_business_member_admin.sql): a failure
       // leaves both, so cancelling again finishes it.
@@ -314,9 +315,9 @@ export function detailHandlers(admin: SupabaseClient, fields: Row, k: DetailKit,
     // BIZ-22: the masked contact details for one response, with a reason recorded first.
     business_contacts_reveal: async () => {
       const businessId = k.requireId(fields.businessId);
-      const reason = k.text(fields.reason, REVEAL_REASON.max + 1);
-      if (reason.length < REVEAL_REASON.min) throw new k.InputError(`Give a reason of at least ${REVEAL_REASON.min} characters`);
-      if (reason.length > REVEAL_REASON.max) throw new k.InputError(`Keep the reason under ${REVEAL_REASON.max} characters`);
+      const reason = textChars(fields.reason, REVEAL_REASON.max + 1);
+      if (charCount(reason) < REVEAL_REASON.min) throw new k.InputError(`Give a reason of at least ${REVEAL_REASON.min} characters`);
+      if (charCount(reason) > REVEAL_REASON.max) throw new k.InputError(`Keep the reason under ${REVEAL_REASON.max} characters`);
       const { data: exists, error } = await admin.from("businesses").select("id").eq("id", businessId).maybeSingle();
       if (error) throw error;
       if (!exists) throw new k.InputError("Business not found", 404);

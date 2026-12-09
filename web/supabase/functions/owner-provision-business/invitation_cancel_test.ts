@@ -72,3 +72,10 @@ Deno.test("resend cooldown: counted from the last invitation that went out", () 
   assertEquals(resendAllowedAt("2026-11-16T11:54:59Z", now), null);
   assertEquals(resendAllowedAt("2026-11-16T11:58:00Z", now)?.toISOString(), "2026-11-16T12:03:00.000Z");
 });
+
+// reviewer P3 on #602: the reason is counted in characters (code points) and kept whole: 300 emoji pass, 301 are refused
+Deno.test("cancel: a 300 emoji reason is accepted whole; 301 is refused", async () => {
+  const r = await cancel(world("pending"), "😀".repeat(300));
+  assertEquals(r.reason, "😀".repeat(300));
+  await assertRejects(() => cancel(world("pending"), "😀".repeat(301)), Error, "under 300");
+});

@@ -7,6 +7,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { DOCUMENT_BUCKET, REQUIRED_DOCUMENTS, missingDocuments, missingTable } from "./onboarding.ts";
 import { renderEmail } from "../_shared/businessEmails.js";
+import { charCount, textChars } from "./reason_chars.ts";
 
 type Json = Record<string, unknown>;
 
@@ -325,9 +326,9 @@ export function lifecycleHandlers(admin: SupabaseClient, fields: Json, kit: Life
     }
     const businessId = kit.requireId(fields.businessId);
     const confirmName = text(fields.confirmName, 200);
-    const reason = text(fields.reason, 300);
+    const reason = textChars(fields.reason, 300);
     if (!confirmName) throw new InputError("Type the business name to confirm.");
-    if (reason.length < 3) throw new InputError("Give a short reason (it goes in the audit log).");
+    if (charCount(reason) < 3) throw new InputError("Give a short reason (it goes in the audit log).");
     const { data, error } = await admin.rpc("zella_delete_draft_business", {
       p_business_id: businessId, p_actor: userId, p_confirm_name: confirmName, p_reason: reason,
     });
@@ -492,8 +493,8 @@ export function lifecycleHandlers(admin: SupabaseClient, fields: Json, kit: Life
   };
   const exportRequest = async () => {
     const businessId = kit.requireId(fields.businessId);
-    const reason = text(fields.reason, 300);
-    if (reason.length < 3) throw new InputError("Give a short reason (it goes in the audit log).");
+    const reason = textChars(fields.reason, 300);
+    if (charCount(reason) < 3) throw new InputError("Give a short reason (it goes in the audit log).");
     const { data, error } = await admin.rpc("zella_export_request", { p_business: businessId, p_actor: userId, p_reason: reason });
     if (error) throw exportError(error);
     return { id: String(data), businessId, status: "requested" };

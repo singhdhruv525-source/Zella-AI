@@ -614,3 +614,13 @@ Deno.test("trackSetup records nothing for the early automations save; the step's
   await trackSetup(real.admin, "setup_save_automations", { businessId: A, early: false }, async () => ({ businessId: A }));
   assertEquals(real.state.marks, 1);
 });
+
+// reviewer P3 on #602: the at-least-3 rule counts characters (code points); a 300 emoji reason reaches the database whole
+Deno.test("export_request: two emoji are too short; 300 emoji are kept whole", async () => {
+  const calls: Call[] = [];
+  const ok = rpcAdmin((c) => ({ data: c.fn === "zella_export_request" ? "job-1" : "approved", error: null }), calls);
+  await assertRejects(() => lifecycleHandlers(ok, { businessId: A, reason: "😀😀" }, kit, "admin-1").handlers.export_request(), InputError, "reason");
+  assertEquals(calls.length, 0);
+  await lifecycleHandlers(ok, { businessId: A, reason: "😀".repeat(300) }, kit, "admin-1").handlers.export_request();
+  assertEquals(calls[0].args.p_reason, "😀".repeat(300));
+});

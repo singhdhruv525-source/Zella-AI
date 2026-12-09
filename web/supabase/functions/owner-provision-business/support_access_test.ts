@@ -96,3 +96,9 @@ Deno.test("reveal: an unknown business is refused", async () => {
   const err = await assertRejects(() => reveal(fake({ ...ROWS, businesses: [] }), "Owner asked us to check the invite address"), InputError) as InputError;
   assertEquals(err.status, 404);
 });
+
+// reviewer P3 on #602: counted in characters (code points), as the database counts them
+Deno.test("reveal: a 300 emoji reason is accepted; 301 is refused", async () => {
+  await reveal(fake(ROWS), "😀".repeat(300));
+  await assertRejects(() => reveal(fake(ROWS), "😀".repeat(301)), InputError, "under 300");
+});

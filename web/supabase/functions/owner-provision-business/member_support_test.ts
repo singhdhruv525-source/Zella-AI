@@ -88,3 +88,11 @@ Deno.test("member_set_status: refuses a short reason, the last owner, another bu
   await assertRejects(() => detailHandlers(blind.client, { businessId: BIZ, userId: "s1", status: "suspended", reason: REASON }, kit, "admin-1").handlers.member_set_status(), InputError);
   assertEquals(blind.st.calls.length, 0);
 });
+
+// reviewer P3 on #602: a reason is counted in characters (code points), as the database and the page count it: 300 emoji
+// are 300 characters, not 600 UTF-16 units
+Deno.test("a member reason counts characters: 300 emoji pass, 301 are refused, 9 are too short", () => {
+  assertEquals(reasonProblem("😀".repeat(300)), null);
+  assertEquals(reasonProblem("😀".repeat(301)) !== null, true);
+  assertEquals(reasonProblem("😀".repeat(9)) !== null, true);
+});
