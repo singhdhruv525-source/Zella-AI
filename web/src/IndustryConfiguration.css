@@ -45,21 +45,8 @@
   font-size: var(--zella-text-xs);
 }
 
-/* How changes apply: two sentences, the rest behind a disclosure */
-.ic-apply {
-  display: flex;
-  align-items: flex-start;
-  gap: var(--zella-space-3);
-  padding: var(--zella-space-3) var(--zella-space-4);
-  border: 1px solid var(--zella-info-border);
-  border-radius: var(--zella-radius-md);
-  background: var(--zella-info-bg);
-  color: var(--zella-text-2);
-  font-size: var(--zella-text-sm);
-  font-weight: 400;
-  line-height: var(--zella-leading);
-}
-
+/* How changes apply: two sentences, the rest behind a disclosure. The box itself is the shared info banner
+   (.banner-info in styles/components.css); only what the shared rule doesn't give is styled here. */
 .ic-apply .ic-apply-icon {
   flex: 0 0 auto;
   margin-top: 1px;
@@ -67,14 +54,9 @@
   font-size: 20px;
 }
 
-.ic-apply p { margin: 0; }
-
-.ic-apply strong {
-  color: var(--zella-info);
-  font-weight: 600;
-}
-
-.ic-apply-more { margin-top: var(--zella-space-1); }
+/* Outweighs the shared .banner-info p margin (same weight, and components.css loads later); the open disclosure's
+   paragraph below still gets its top space, because it comes later in this file. */
+.banner-info.ic-apply p { margin: 0; }
 
 .ic-apply-more summary {
   width: fit-content;

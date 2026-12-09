@@ -1,9 +1,9 @@
-// Zella Voice - SMS Sender and Email Sender: read every reminder finish answer once the finishes ran (OBS-1, AUT-4).
-// CLAIM_LOST (a stale, replayed or replaced claim; the database changed nothing) is counted and stops there: no retry,
-// no alert per item. A refused finish (TENANT_MISMATCH above all) never stops the run: with executionOrder v1 this box
-// runs once per branch that reaches Finish, so a throw here would stop the branches still to come and leave their
-// reminders in sending. Instead it hands one urgent platform alert to the next step (AUT-9, OBS-2). Only error codes
-// are named, never details (SEC-14, PRV-7).
+// Zella Voice - every queue that has moved to the work envelope (SMS Sender, Email Sender, Follow-up Texts): read every
+// finish answer once the finishes ran (OBS-1, AUT-4). CLAIM_LOST (a stale, replayed or replaced claim; the database
+// changed nothing) is counted and stops there: no retry, no alert per item. A refused finish (TENANT_MISMATCH above all)
+// never stops the run: with executionOrder v1 this box runs once per branch that reaches Finish, so a throw here would
+// stop the branches still to come and leave their items claimed. Instead it hands one urgent platform alert to the next
+// step (AUT-9, OBS-2). Only error codes are named, never details (SEC-14, PRV-7).
 const items = $input.all();
 const counts = {};
 const refused = [];

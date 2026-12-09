@@ -1,0 +1,2 @@
+# Fixture: a rollback that leaves a domain, a composite type and a range type behind
+zrrfx_types

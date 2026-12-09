@@ -22,4 +22,8 @@ while [ $# -gt 0 ]; do
     *) echo "refused: '$1' (only connection options are accepted; the error settings can't be changed)" >&2; exit 2 ;;
   esac
 done
-exec psql "${conn[@]}" -X -v ON_ERROR_STOP=1 -v ON_ERROR_ROLLBACK=off -f "$file"
+# \restrict (psql 16.10, 17.6, 18 and later) blocks every psql command in the file, a second wall in case the validator
+# and psql ever read a file differently. A psql without it fails on that line, and ON_ERROR_STOP ends the run before
+# the file is read. The key is random so the file can't contain the matching \unrestrict.
+restrict_key=$(python3 -c 'import secrets; print(secrets.token_hex(32))')
+exec psql "${conn[@]}" -X -v ON_ERROR_STOP=1 -v ON_ERROR_ROLLBACK=off -c "\restrict $restrict_key" -f "$file"

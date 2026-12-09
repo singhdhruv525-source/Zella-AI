@@ -23,14 +23,17 @@ q() { "${P[@]}" -d $DB -c "$1"; }
 OWNER=e9000000-0000-0000-0000-0000000000b1; ADMIN=e9000000-0000-0000-0000-0000000000a1; BIZ=e9000000-0000-0000-0000-00000000b000
 q "insert into auth.users (id, email, email_confirmed_at) values ('$OWNER', 'ola@cancel.test', now()), ('$ADMIN', 'admin@cancel.test', now());
    insert into public.profiles (id) values ('$ADMIN') on conflict do nothing;
+   insert into auth.identities (user_id, provider, email, identity_data) values ('$OWNER', 'email', 'ola@cancel.test', '{\"email\": \"ola@cancel.test\", \"email_verified\": true}');
+   insert into auth.sessions (id, user_id) values ('$OWNER', '$OWNER');
    insert into public.businesses (id, name, industry_id, timezone, onboarding_status, is_active)
      select '$BIZ', 'Cancel Test', id, 'America/New_York', 'testing', true from public.industries order by name limit 1;
    insert into public.business_invitations (business_id, email, owner_name, invited_by, status, auth_user_id, invited_at, expires_at, role)
      values ('$BIZ', 'ola@cancel.test', 'Ola', '$ADMIN', 'revoked', '$OWNER', now(), now() + interval '7 days', 'owner');
    insert into public.business_members (business_id, user_id, role, status) values ('$BIZ', '$OWNER', 'owner', 'invited');" > /dev/null \
   || { echo "FAIL fixtures"; exit 1; }
-# signed in as the owner through the email link (amr otp), as the app does
-accept() { q "do \$\$ declare v text; begin perform set_config('request.jwt.claims', json_build_object('sub', '$OWNER', 'role', 'authenticated', 'aal', 'aal1', 'amr', json_build_array(json_build_object('method', 'otp')))::text, true);
+# signed in as the owner through the email link (amr otp) in a session of this account, as the app does: production's
+# zella_session_proved_email also needs the session row, the address claim and a verified email identity
+accept() { q "do \$\$ declare v text; begin perform set_config('request.jwt.claims', json_build_object('sub', '$OWNER', 'role', 'authenticated', 'aal', 'aal1', 'session_id', '$OWNER', 'email', 'ola@cancel.test', 'amr', json_build_array(json_build_object('method', 'otp')))::text, true);
   set local role authenticated; begin v := public.zella_accept_my_invitations()::text; exception when others then v := 'ERR:' || sqlerrm; end; reset role; raise notice 'V=%', v; end \$\$" 2>&1 | sed -n 's/.*V=//p'; }
 
 v=$(accept); s=$(q "select status from public.business_members where business_id = '$BIZ' and user_id = '$OWNER'")

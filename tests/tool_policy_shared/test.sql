@@ -56,8 +56,13 @@ begin
   assert r ->> 'status' = 'no_one_available', 'legacy transfer A: ' || r::text;
   assert exists (select 1 from public.calls where external_call_id = 'zt-call-a1' and business_id = 'f2000000-0000-0000-0000-00000000000a'
                    and needs_human and transfer_status = 'no_one_available'), 'the call was not set up and marked for a person';
-  assert exists (select 1 from public.callbacks b join public.calls c on c.id = b.call_id where c.external_call_id = 'zt-call-a1'
-                   and b.reason = 'needs_human' and b.priority in ('high', 'urgent')), 'no high priority callback for the transfer';
+  -- with sql/zella_one_callback_per_transfer.sql applied (D-95) the call's one hand over callback may carry either
+  -- reason, and there is exactly one; without it, main's check as it was
+  assert case when not (md5(pg_get_functiondef('public.zella_create_callback(uuid,text,text,text,text,timestamp with time zone,uuid,uuid,uuid,text,text)'::regprocedure)) in ('b4101afb7bd7287d40e8f73e877719b4', '2390e0c9ea43b34471c738d53e7aa705', '0c1142fb262d5883b2b7545d9766ec3f', '5f43e8e3122f1e88f58bd4f3d1d92bd4')) then
+           exists (select 1 from public.callbacks b join public.calls c on c.id = b.call_id where c.external_call_id = 'zt-call-a1'
+                   and b.reason = 'needs_human' and b.priority in ('high', 'urgent'))
+         else (select count(*) = 1 from public.callbacks b join public.calls c on c.id = b.call_id where c.external_call_id = 'zt-call-a1'
+                 and b.reason in ('needs_human', 'transfer_failed') and b.priority in ('high', 'urgent') and b.status not in ('completed', 'cancelled', 'needs_review')) end, 'no high priority callback for the transfer';
   assert (select count(*) from public.call_messages where business_id = 'f2000000-0000-0000-0000-00000000000a') = n, 'a refused action wrote a message';
 
   -- the legacy emergency action is never refused: it records the emergency
@@ -73,8 +78,13 @@ begin
   assert r ->> 'status' = 'no_one_available', 'legacy transfer A again: ' || r::text;
   assert exists (select 1 from public.calls where external_call_id = 'zt-call-a2' and transfer_status = 'attempted' and needs_human), 'an attempted transfer was overwritten: '
     || (select transfer_status || '/' || needs_human from public.calls where external_call_id = 'zt-call-a2');
-  assert exists (select 1 from public.callbacks b join public.calls c on c.id = b.call_id where c.external_call_id = 'zt-call-a2'
-                   and b.reason = 'needs_human' and b.priority in ('high', 'urgent')), 'no callback after an earlier attempt';
+  -- with sql/zella_one_callback_per_transfer.sql applied (D-95) the call's one hand over callback may carry either
+  -- reason, and there is exactly one; without it, main's check as it was
+  assert case when not (md5(pg_get_functiondef('public.zella_create_callback(uuid,text,text,text,text,timestamp with time zone,uuid,uuid,uuid,text,text)'::regprocedure)) in ('b4101afb7bd7287d40e8f73e877719b4', '2390e0c9ea43b34471c738d53e7aa705', '0c1142fb262d5883b2b7545d9766ec3f', '5f43e8e3122f1e88f58bd4f3d1d92bd4')) then
+           exists (select 1 from public.callbacks b join public.calls c on c.id = b.call_id where c.external_call_id = 'zt-call-a2'
+                   and b.reason = 'needs_human' and b.priority in ('high', 'urgent'))
+         else (select count(*) = 1 from public.callbacks b join public.calls c on c.id = b.call_id where c.external_call_id = 'zt-call-a2'
+                 and b.reason in ('needs_human', 'transfer_failed') and b.priority in ('high', 'urgent') and b.status not in ('completed', 'cancelled', 'needs_review')) end, 'no callback after an earlier attempt';
 
   -- the caller screening decision still wins over the business's policy (C switched messages and transfers off, and
   -- this caller is blocked): "end the call", never "offer a message"
@@ -120,8 +130,13 @@ begin
   assert exists (select 1 from public.calls where external_call_id = 'zt-call-b1' and needs_human and transfer_status = 'no_one_available'), 'Brain: the call was not marked for a person';
   r := public.zella_ai_tool('zt-call-b1', 'f2000000-0000-0000-0000-00000000000a', 'transfer_to_human', '{"reason": "customer_requests_human"}', 'zt-b1-1');
   r := public.zella_ai_tool('zt-call-b1', 'f2000000-0000-0000-0000-00000000000a', 'transfer_to_human', '{"reason": "customer_requests_human"}', 'zt-b1-2');
-  assert (select count(*) from public.callbacks where business_id = 'f2000000-0000-0000-0000-00000000000a' and public.zella_digits(contact_number) = public.zella_digits('+15555550121')
-            and reason = 'needs_human' and priority in ('high', 'urgent')) = 1, 'Brain: not exactly one callback';
+  -- with sql/zella_one_callback_per_transfer.sql applied (D-95): exactly one callback of either hand over reason in
+  -- total; without it, main's check as it was
+  assert case when not (md5(pg_get_functiondef('public.zella_create_callback(uuid,text,text,text,text,timestamp with time zone,uuid,uuid,uuid,text,text)'::regprocedure)) in ('b4101afb7bd7287d40e8f73e877719b4', '2390e0c9ea43b34471c738d53e7aa705', '0c1142fb262d5883b2b7545d9766ec3f', '5f43e8e3122f1e88f58bd4f3d1d92bd4')) then
+           (select count(*) from public.callbacks where business_id = 'f2000000-0000-0000-0000-00000000000a' and public.zella_digits(contact_number) = public.zella_digits('+15555550121')
+            and reason = 'needs_human' and priority in ('high', 'urgent')) = 1
+         else (select count(*) = 1 from public.callbacks where business_id = 'f2000000-0000-0000-0000-00000000000a' and public.zella_digits(contact_number) = public.zella_digits('+15555550121')
+                 and reason in ('needs_human', 'transfer_failed') and priority in ('high', 'urgent')) end, 'Brain: not exactly one callback';
   -- the base path's own checks still come first: "use the emergency action" for a claimed emergency (no callback) ...
   insert into public.calls (business_id, direction, status, external_call_id, from_number)
   values ('f2000000-0000-0000-0000-00000000000a', 'inbound', 'answered', 'zt-call-b2', '+15555550122');
@@ -208,7 +223,14 @@ begin
   assert (select string_agg(external_call_id || '=' || transfer_status || ':' || needs_human, ',' order by external_call_id) from public.calls where external_call_id in ('zt-call-o1', 'zt-call-o2'))
          = 'zt-call-o1=connected:true,zt-call-o2=failed:true', 'a reported outcome was erased: '
          || (select string_agg(external_call_id || '=' || coalesce(transfer_status, 'null'), ',') from public.calls where external_call_id in ('zt-call-o1', 'zt-call-o2'));
-  assert (select count(*) from public.callbacks where public.zella_digits(contact_number) in (public.zella_digits('+15555550132'), public.zella_digits('+15555550133')) and reason = 'needs_human') = 2,
+  -- with sql/zella_one_callback_per_transfer.sql applied (D-95): each call has exactly one open hand over callback (the
+  -- call the provider reported failed may carry transfer_failed), on its own number; without it, main's check as it was
+  assert case when not (md5(pg_get_functiondef('public.zella_create_callback(uuid,text,text,text,text,timestamp with time zone,uuid,uuid,uuid,text,text)'::regprocedure)) in ('b4101afb7bd7287d40e8f73e877719b4', '2390e0c9ea43b34471c738d53e7aa705', '0c1142fb262d5883b2b7545d9766ec3f', '5f43e8e3122f1e88f58bd4f3d1d92bd4')) then
+           (select count(*) from public.callbacks where public.zella_digits(contact_number) in (public.zella_digits('+15555550132'), public.zella_digits('+15555550133')) and reason = 'needs_human') = 2
+         else (select count(*) = 2 and count(distinct c.external_call_id) = 2
+                      and bool_and(public.zella_digits(b.contact_number) = public.zella_digits(c.from_number))
+                 from public.callbacks b join public.calls c on c.id = b.call_id
+                where c.external_call_id in ('zt-call-o1', 'zt-call-o2') and b.reason in ('needs_human', 'transfer_failed') and b.status not in ('completed', 'cancelled', 'needs_review')) end,
     'the follow up was not queued';
 
   -- review 6200608422: a refused transfer never overwrites an open emergency callback's summary or call. A's caller

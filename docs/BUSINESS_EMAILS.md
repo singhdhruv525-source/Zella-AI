@@ -55,6 +55,28 @@ Creative but professional, the facts first, one clear button, the reason for the
 hyphens, no emoji, no caller data, card numbers only as the last 4 digits. Colours are copied from
 `web/src/styles/tokens.css` (email clients can't read CSS variables); a test checks they still match.
 
+## Links (owner, 4 Dec 2026)
+
+Every button and link opens a real page of the app, on any host: a business app page (`/app`, `/app/<page>`,
+`/app/settings/<section>/<page>` from the business Settings registry), the owner journey (`/welcome`,
+`/welcome/setup`), Pay now (`/pay`), or a public page (`/privacy`, `/status`, `/terms`, `/documents`). Never a bare
+`/settings/...` (that is the admin dashboard) or `/` (the admin dashboard on any host but `app.`).
+Receipts, invoices, their PDFs, billing history and "Add a card" open Settings > Billing > Invoices and payments
+(`/app/settings/billing/invoices`); plan, pack and price buttons open Current plan (`/app/settings/billing/plan`).
+A link into the business app or the setup journey names the email's business (`?business=<id>`) whenever the email
+knows it, so an owner or member of several businesses opens the one the email is about; the app ignores an id the
+reader doesn't belong to. Billing emails, the notices (N1, N2), S4 and S8 carry it.
+`web/tests/emailLinks.test.mjs` collects every link from every email, the notification links (`appPath`) and the
+app links the edge functions build, and checks each against the app's own route table.
+
+Out of this change's scope: the business app has no Locations page yet (owner, 6 Dec 2026: the screen team builds one,
+and the location emails then link to it), so the buttons of P1, P3, P5, P7, P8 and P10 still point at
+`/settings/locations`, which opens the admin dashboard. Those six links are broken until then. The test lists them by
+name and fails if the list changes.
+
+M14 (support acting as a team member) is not built and nothing sends it. Its "End it now" button opens Settings >
+Security > Audit history, where #274 adds the control that ends support access; a test fails if any code sends M14.
+
 
 ## Every email (109)
 
@@ -155,7 +177,7 @@ the postal address once it is set (AA30).
 
 | Code | Email | Sent when | Can be switched off |
 |---|---|---|---|
-| M1 | Account read only (waiting) | an invoice is 3 days unpaid and the account becomes read only | No, always sent |
+| M1 | ~~Account read only (waiting)~~ **Retired (D-112):** there is no read only stage; a business whose plan is unpaid is paused for payment at once (D-63, D-112), and R10 of the #169 rebuild retires `zella_email_read_only.sql` | ~~an invoice is 3 days unpaid and the account becomes read only~~ never | n/a |
 | M2 | Message only | Zella Voice switches the receptionist to taking messages only | No, always sent |
 | M3 | Back to full service | message only ends | No, always sent |
 | M4 | Account suspended | Zella Voice suspends the business (policy, a disputed payment, misuse) | No, always sent |
@@ -188,11 +210,11 @@ commits below into a scratch folder (never into this branch). Nothing is sent wh
 
 | Code | Event (source) | File | To | Key |
 |---|---|---|---|---|
-| M1 | the computed read only stage, 3 days unpaid (`zella_billing_read_only.sql`, claude/business-manage-backend `ed54cc14`) | `zella_email_read_only.sql`: the sweep `zella_email_read_only_sweep`, every 15 minutes, at most 200 a run, Stripe only, until the pause; audited `billing.read_only_started` | owners (billing rule) | `email:M1:<subscription>:<past due since>` |
+| M1 | **Retired (D-112), see above.** Was: the computed read only stage, 3 days unpaid (`zella_billing_read_only.sql`, claude/business-manage-backend `ed54cc14`) | `zella_email_read_only.sql`: the sweep `zella_email_read_only_sweep`, every 15 minutes, at most 200 a run, Stripe only, until the pause; audited `billing.read_only_started` | owners (billing rule) | `email:M1:<subscription>:<past due since>` |
 | M6 | first alert for an emergency not acknowledged in 15 minutes (`zella_emergency_ack.sql`, claude/aiphone-backend `e5720ad8`) | `zella_email_emergency_ack.sql` | owners | `email:M6:<call>` |
 | M8 | a number move approved, 24 hour hold (`zella_number_moves.sql`, claude/aiphone-backend `e5720ad8`) | `zella_email_number_moves.sql` | the losing business's owners; never the receiving business. Its "Stop the move" button opens Phone numbers, where owners and admins stop it until it is completed (D-93, `zella_business_number_moves.sql`) | `email:M8:<move>` |
 | M9 | texting registration approved (main's `zella_texting_registration.sql`, from claude/fix-texting-sender, PR #174) | `zella_email_texting_registration.sql`; not queued without an own active number (D1) | owners and admins | `email:M9:<business>:<approved at>` |
-| M10 | texting registration rejected (same source) | `zella_email_texting_registration.sql`; what the carriers said, no fix-by date (AA33) | owners | `email:M10:<business>:<rejected at>` |
+| M10 | texting registration rejected (same source) | `zella_email_texting_registration.sql`; what the carriers said, no fix-by date (AA33). Its "Fix the registration" button opens Messaging setup, where owners and admins read what the carriers said and tap "Send it again"; the Zella Voice team resubmits by hand (D-93, `zella_texting_registration_send_again.sql`) | owners | `email:M10:<business>:<rejected at>` |
 | M11 | a per-business texting pause for carrier spam flags (`zella_texting_pause.sql`, this branch, after the registration source, AA33) | `zella_email_texting_pause.sql` | owners | `email:M11:<pause>` |
 | M12 | ownership transfer: code, requested, accepted, cancelled, completed (`zella_ownership_transfer.sql`, this branch, AA31) | the same file | code: the asking owner; completed: owners, the new owner and the old owner (now an admin); the rest: owners and the new owner | `email:M12:<transfer>:<stage>` |
 | M13 | support access opened (`zella_support_access.sql`, this branch, AA32) | the same file | owners | `email:M13:<grant>` |

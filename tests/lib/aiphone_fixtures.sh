@@ -11,6 +11,8 @@
 set -uo pipefail
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}
 "$REPO/tests/lib/build_live.sh" "$DB" || exit 1
+# a suite that drops only what it made records its database here, right after it is made and before anything else can fail
+declare -F zella_after_build > /dev/null && zella_after_build
 P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1 -d "$DB")
 fails=0; passes=0; ok() { echo "PASS $*"; passes=$((passes + 1)); }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }
 q() { "${P[@]}" -c "set client_min_messages = warning" -c "$1"; }
