@@ -1953,3 +1953,25 @@ Each step needs the owner's approval on its own, with a backup before and proof 
 
 Tests: `tests/dispatch_destination/run.sh`, `tests/tenant_isolation/suite/dispatch_destination_test.sql`
 (`tests/tenant_isolation/suite.sh`), `tests/security/dispatch_destination_test.sql` (in `tests/security/run.sh`).
+
+## Industry themes in the CRM, step 2 (owner, 9 Dec 2026)
+
+Step 1, `sql/zella_industry_identity.sql`, was applied on 9 Dec 2026 (migration 20261209051404). Step 2 gives each
+business's workspace its industry's identity, which the CRM reads as `workspace.industry_identity`
+(`web/src/industryTheme.js`, #747). The CRM's workspace object comes only from `zella_my_workspaces()`; until step 2 is
+applied the key is missing and every CRM shows the neutral identity, so the web app can go out before or after it.
+Each step needs the owner's approval (`NN-4`).
+
+1. Read production first: `select md5(pg_get_functiondef('public.zella_my_workspaces()'::regprocedure));` must be
+   `9e59bccd03d0b2fb2898022dff298152`, and `industries.identity` must exist. Otherwise the file stops with
+   `VERSION_MISMATCH` and changes nothing.
+2. Apply `sql/zella_workspace_identity.sql` at read committed (it takes the schema change lock, then waits at most 2 s
+   for any other lock). Verify: the same md5 query returns `2b914dcbd1d2380e396c09d68cf771dd`; `select migration,
+   definition_md5 from public.zella_function_archive where migration = 'zella_workspace_identity';` returns one row
+   with `9e59bccd03d0b2fb2898022dff298152`; the grants are unchanged (`authenticated` and `service_role` may run it,
+   `anon` may not).
+3. Rollback if needed: `sql/rollback/run.sh sql/rollback/zella_workspace_identity_rollback.sql ...` restores
+   `9e59bccd` exactly from the archive and removes the archive row (refuses on drift, or a missing or altered archive).
+   Run it before step 1's rollback (newest first).
+
+Tests: `tests/workspace_identity/run.sh` (isolated database only).
