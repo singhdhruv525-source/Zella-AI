@@ -89,6 +89,12 @@ begin
   if exists (select 1 from public.appointments where id = appt_sugg and record_suggested_id is not null) then
     raise exception 'TEST_FAIL: an appointment that only suggests the erased customer''s record still suggests it';
   end if;
+  -- the appointment itself stays, unchanged but for the suggestion: a deleted one would also pass the check above
+  -- (CodeAnt on #698)
+  if not exists (select 1 from public.appointments where id = appt_sugg and customer_id = child and title = 'Child second visit'
+                   and record_id is null and record_suggested_id is null) then
+    raise exception 'TEST_FAIL: the appointment that only suggested the erased customer''s record was removed or changed';
+  end if;
   if exists (select 1 from public.appointments where id = appt and (record_id is not null or record_suggested_id is not null))
      or exists (select 1 from public.customer_charges where id = chg and record_id is not null)
      or exists (select 1 from public.recurring_plans where id = plan and record_id is not null) then
