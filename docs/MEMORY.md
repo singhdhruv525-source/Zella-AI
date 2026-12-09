@@ -616,6 +616,15 @@ Recommended fix: a new version-guarded SQL file adding the `businesses.manage` c
 
 ## 5. Decisions
 
+- **Dedicated receptionist, step 3 part 1: `voice-rules` learns the saved answer (D-276 spec §5.1, §8.2):** built,
+  not deployed. A `served` answer from `zella_assistant_for_call` with a uuid `assistant_id` and an object of string
+  `variables` (Liquid-safe names, at most 20, each at most 20,000 characters) becomes
+  `{ assistantId, assistantOverrides: { variableValues } }`; it is checked in `logic_test.ts` against a literal of the
+  SDK's `ServerMessageResponseAssistantRequest` (`@vapi-ai/server-sdk` 3.0.0, `deno check`). Anything malformed gets the
+  spoken refusal, never the standby or another assistant; the standby branch (`ok: false`, `fallback_assistant_id`)
+  is unchanged and kept apart. Deploying it changes nothing while `dedicated_receptionist_live` is off (the database
+  never gives a saved answer then); the deploy is the owner's step 3 (`REL-7`).
+
 - **Dedicated receptionist, step 2c part 3: calls use the saved assistant (D-276 spec §5.1, §5.2):** built, not
   applied (`sql/zella_dedicated_receptionist_calls.sql`). `zella_assistant_for_call` answers with the business's saved
   id and that call's variables only when the switch is on, the business is in the pilot, its row is active and in sync

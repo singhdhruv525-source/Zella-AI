@@ -2339,3 +2339,7 @@ after (`NN-4`).
    them). Tests: `tests/dedicated_receptionist_calls/run.sh` (44 checks; on a production-equal template until the deploy
    record reaches `sql/MANIFEST`),
    `tests/tenant_isolation/suite/dedicated_receptionist_calls_test.sql`.
+7. **`voice-rules` learns the saved answer** (spec §5.1; step 3 part 1). Deploy `voice-rules` (owner's approval, one
+   deploy, `REL-7`) any time after step 6; with `dedicated_receptionist_live` off nothing changes (the database gives
+   no saved answer). Verify: the deployed version equals the reviewed source, and a test call's log line reads
+   `assistant` (built) as before. Tests: `web/supabase/functions/voice-rules/logic_test.ts`.

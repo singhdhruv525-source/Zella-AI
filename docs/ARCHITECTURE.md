@@ -1645,7 +1645,7 @@ sequenceDiagram
 
 | ID | Requirement |
 |---|---|
-| REQ-VOX-01 | The assistant is assembled **per call** from current settings (D-276: a saved assistant when built; per call until then); every delivery is recorded (`served`, `not_ready`, `unknown_number`). |
+| REQ-VOX-01 | The assistant is assembled **per call** from current settings (D-276: a saved assistant when built; per call until then); every delivery is recorded (`served`, `not_ready`, `unknown_number`). (D-276 current state: `voice-rules` answers a saved answer from the database as `{ assistantId, assistantOverrides: { variableValues } }`, type-checked against Vapi's `ServerMessageResponseAssistantRequest`; a malformed one gets the spoken refusal, never another assistant. Built, not deployed.) |
 | REQ-VOX-02 | If the business is not ready or the database is unreachable, a **standby assistant** answers, takes a message and promises a callback; the message is stored once recovered. |
 | REQ-VOX-03 | Tools: check hours; search knowledge; look up / update caller; check availability; book / find / reschedule / cancel appointment; take message; request follow-up; report emergency; transfer to a person; report unanswered question; look up order (if Orders on). Each is idempotent per tool-call ID, permission- and capability-checked, answered within budget (DB step p95 < 800 ms; whole request well under the provider timeout). |
 | REQ-VOX-04 | Facts only from tools and `ready` knowledge; read back before committing; never advise on medical/legal/financial matters; emergencies → emergency services first; identify as an assistant if asked. |

@@ -121,7 +121,9 @@ export function transferReply(ok: boolean, d: Json | null): Json {
   return { error: line(typeof r.message === "string" ? r.message : "Transfer is not available right now.", 200) };
 }
 
-// Answer to Vapi's assistant-request (ServerMessageResponseAssistantRequest, @vapi-ai/server-sdk 3.0.0): the transient
+// Answer to Vapi's assistant-request (ServerMessageResponseAssistantRequest, @vapi-ai/server-sdk 3.0.0): the business's
+// own saved assistant (its id, with this call's variables as assistantOverrides.variableValues) while it holds exactly
+// the current settings, else the transient
 // assistant built from the business's current settings, or the standby assistant the platform set, or an error, which
 // Vapi speaks to the caller before ending the call. Nothing about a business is returned for a number that isn't its.
 export const CANT_TAKE = "Sorry, we can't take your call right now. Please call again a little later.";
@@ -133,6 +135,19 @@ export const FORWARD_MESSAGE = "Connecting you now.";
 // Minutes used up (or unknown) with no number to forward to, or the business's limit on calls at the same time
 // (sql/zella_call_limits.sql): Vapi says this and ends the call (owner's wording, 18 Nov 2026).
 export const CLOSED_MESSAGE = "Sorry, we can't take your call right now. Please try again later.";
+// The saved assistant's per-call variables: a plain object of short strings with Liquid-safe names, else null.
+const VAR_NAME = /^[a-z][a-z0-9_]{0,40}$/;
+function savedVariables(v: unknown): Record<string, string> | null {
+  if (!v || typeof v !== "object" || Array.isArray(v)) return null;
+  const out: Record<string, string> = {};
+  const entries = Object.entries(v as Json);
+  if (entries.length > 20) return null;
+  for (const [k, x] of entries) {
+    if (!VAR_NAME.test(k) || typeof x !== "string" || x.length > 20000) return null;
+    out[k] = x;
+  }
+  return out;
+}
 export function assistantReply(ok: boolean, d: unknown): Json {
   const r = obj(d);
   if (ok && r.outcome === "closed") return { error: CLOSED_MESSAGE };
@@ -140,6 +155,12 @@ export function assistantReply(ok: boolean, d: unknown): Json {
     return { destination: { type: "number", number: r.forward_number, message: FORWARD_MESSAGE } };
   }
   if (ok && r.ok === true && r.assistant && typeof r.assistant === "object" && !Array.isArray(r.assistant)) return { assistant: r.assistant };
+  // the business's own saved assistant (D-276): its Vapi id and this call's Liquid variables. Only with ok true and
+  // outcome served, so it can never be confused with the standby branch below (ok false, fallback_assistant_id)
+  const vars = savedVariables(r.variables);
+  if (ok && r.ok === true && r.outcome === "served" && typeof r.assistant_id === "string" && UUID.test(r.assistant_id) && vars) {
+    return { assistantId: r.assistant_id, assistantOverrides: { variableValues: vars } };
+  }
   if (ok && typeof r.fallback_assistant_id === "string" && UUID.test(r.fallback_assistant_id)) return { assistantId: r.fallback_assistant_id };
   return { error: CANT_TAKE };
 }
