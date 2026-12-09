@@ -71,6 +71,11 @@ done
 zclaim_build > /dev/null && for f in $STACK; do q -f "$REPO/$f" > /dev/null; done && q -f "$MIG" > /dev/null || bad "build for the race"
 out=$(bash "$REPO/tests/erase_customer_export_copies/race.sh" "$DB" 2>&1); [ "$out" = RACE_OK ] && ok "an export copying or finishing during the erasure goes on and is ended, never ready (the jobs are locked first)" || bad "race: $out"
 
+# an erasure that runs while the rollback is under way never leaves a marked export with no trigger to end it
+# (CodeAnt Major on #692): the rollback takes the customers lock an erasure takes first (rollback_race.sh)
+zclaim_build > /dev/null && for f in $STACK; do q -f "$REPO/$f" > /dev/null; done && q -f "$MIG" > /dev/null || bad "build for the rollback race"
+out=$(bash "$REPO/tests/erase_customer_export_copies/rollback_race.sh" "$DB" "$RB" 2>&1); [[ "$out" == RACE_OK* ]] \
+  && ok "an erasure during the rollback waits for it and runs the restored erasure, or the rollback waits for the erasure: never a marked export with no trigger ($out)" || bad "rollback race: $out"
 # an export the erasure marked while it was being made: the rollback refuses while it is still being made (its trigger
 # is what ends it when it finishes), nothing changes; once it has finished (ended by the trigger) the rollback runs
 # (probe A of the tenant review, as a test)
