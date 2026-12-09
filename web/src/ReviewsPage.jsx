@@ -279,17 +279,20 @@ function ReviewCard({ review, list, workspace, fresh, onChanged, onNotice }) {
   const tz = workspace.timezone;
   const [tone, label] = STATUS[review.status] ?? ["", review.status];
 
+  // busy until the answer, the fresh read and the notice are done, so a second click can't change a just-approved
+  // reply meanwhile (CodeAnt on #271)
   async function decide(action) {
     setBusy(true);
-    const { data, error } = await supabase.rpc("zella_review_decide", { p_review_id: review.id, p_action: action, p_reply: action === "approve" ? text : null });
-    setBusy(false);
-    if (error) { onNotice(say(error)); return onChanged(); }
-    if (data === "copy_and_post") {
-      try { await navigator.clipboard.writeText(text); onNotice("Approved and copied. Paste it as your reply on " + (review.site || "the review site") + "."); }
-      catch { onNotice("Approved. Copy the reply and post it on " + (review.site || "the review site") + "."); }
-    } else if (data === "will_post" || data === "waiting_for_google") onNotice(approvedAfter(data, await fresh(), review));   // never a stale copy (CodeAnt on #271)
-    else onNotice(action === "skip" ? "Skipped. No reply will be posted." : "Moved back to To reply.");
-    onChanged();
+    try {
+      const { data, error } = await supabase.rpc("zella_review_decide", { p_review_id: review.id, p_action: action, p_reply: action === "approve" ? text : null });
+      if (error) { onNotice(say(error)); return onChanged(); }
+      if (data === "copy_and_post") {
+        try { await navigator.clipboard.writeText(text); onNotice("Approved and copied. Paste it as your reply on " + (review.site || "the review site") + "."); }
+        catch { onNotice("Approved. Copy the reply and post it on " + (review.site || "the review site") + "."); }
+      } else if (data === "will_post" || data === "waiting_for_google") onNotice(approvedAfter(data, await fresh(), review));   // never a stale copy (CodeAnt on #271)
+      else onNotice(action === "skip" ? "Skipped. No reply will be posted." : "Moved back to To reply.");
+      onChanged();
+    } finally { setBusy(false); }
   }
 
   const editable = review.status === "drafted" || review.status === "failed";

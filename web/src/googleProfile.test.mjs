@@ -253,10 +253,16 @@ test("approving: the words come from a fresh read, never a stale copy of the lis
   const fresh = { live: true, source: { verification: "google_sign_in", status: "disconnected" }, reviews: [{ ...review, origin_linked: false }] };
   assert.equal(approvedAfter("waiting_for_google", fresh, review), approvedWords("waiting_for_google", fresh, { ...review, origin_linked: false }));
   assert.notEqual(approvedAfter("waiting_for_google", fresh, review), approvedWords("waiting_for_google", stale, review));
-  // the review isn't in the fresh page: its own row, with the fresh list
-  assert.equal(approvedAfter("waiting_for_google", { ...fresh, reviews: [] }, review), approvedWords("waiting_for_google", fresh, review));
+  // the review isn't in the fresh page: never its pre-approval row (CodeAnt on #271, googleProfile.js:208), neutral words
+  assert.equal(approvedAfter("waiting_for_google", { ...fresh, reviews: [] }, review), "Approved. It can't post yet. Google's status is at the top of this page.");
   assert.equal(approvedAfter("waiting_for_google", null, review), "Approved. It can't post yet. Google's status is at the top of this page.");
-  assert.equal(approvedAfter("will_post", null, review), approvedWords("will_post", null, review));
+  // will_post is promised only when the fresh read still says so (CodeAnt nitpick on #271, googleProfile.js:186): live,
+  // linked and connected, this review from that profile; a disconnect or a profile change meanwhile reads as waiting
+  const live = { live: true, source: { verification: "google_sign_in", status: "active" }, reviews: [review] };
+  assert.equal(approvedAfter("will_post", live, review), "Approved. It will be posted on Google in the next few minutes.");
+  assert.equal(approvedAfter("will_post", fresh, review), approvedWords("waiting_for_google", fresh, { ...review, origin_linked: false }));
+  assert.equal(approvedAfter("will_post", null, review), "Approved. Google's status is at the top of this page.");
+  assert.equal(approvedAfter("will_post", { ...live, reviews: [] }, review), "Approved. Google's status is at the top of this page.");
 });
 test("the Reviews page: lost answers, the cut list, the phone buttons and the announced load error", async () => {
   const { readFileSync } = await import("node:fs");
@@ -272,4 +278,22 @@ test("the Reviews page: lost answers, the cut list, the phone buttons and the an
   // the two confirmation buttons wrap, and stack full width on a phone
   assert.match(css, /\.rv-confirm \{ flex-wrap: wrap; \}/);
   assert.match(css, /@media \(max-width: 767px\) \{[^}]*\}\s*\.rv-google-actions \.ba-btn \{ flex: 1 1 100%; \}\s*\.rv-confirm \.ba-btn \{ min-height: 44px; flex: 1 1 100%; \}/);
+});
+
+// CodeAnt on #271 (ReviewsPage.jsx:290): the card stays busy until the fresh read and the notice are done, so a second
+// click can't change a just-approved reply meanwhile
+test("the review card stays busy until the approval's fresh read is done", async () => {
+  const { readFileSync } = await import("node:fs");
+  const page = readFileSync(new URL("./ReviewsPage.jsx", import.meta.url), "utf8");
+  const decide = page.slice(page.indexOf("async function decide(action)"), page.indexOf("const editable ="));
+  assert.ok(decide.indexOf("setBusy(false)") > decide.indexOf("await fresh()"), "busy is cleared after the fresh read");
+  assert.match(decide, /finally \{ setBusy\(false\); \}/);
+  assert.match(page, /onNotice\(approvedAfter\(data, await fresh\(\), review\)\)/);
+});
+
+// CodeAnt nitpick on #268: a paused or closed business's choices come back can_link false, business_not_active
+test("a choice refused because the business is paused or closed says so", async () => {
+  const { candidateRows } = await import("./googleProfile.js");
+  const [row] = candidateRows([{ id: "c1", title: "Shop", can_link: false, reason: "business_not_active" }]);
+  assert.equal(row.why, "This business is paused or closed, so no profile can be linked now.");
 });

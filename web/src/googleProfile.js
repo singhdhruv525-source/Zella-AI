@@ -59,6 +59,8 @@ export function googleCard(s, role, source, { listFailed = false } = {}) {
 const NOT_LINKABLE = {
   not_verified: "Google hasn't verified this profile yet. Verify it in Google first.",
   google_role: "You need to be an owner or manager of this profile in Google.",
+  // the business was paused or closed since the list was made (google-profile, CodeAnt nitpick on #268)
+  business_not_active: "This business is paused or closed, so no profile can be linked now.",
 };
 export function candidateRows(list) {
   return (Array.isArray(list) ? list : [])
@@ -200,10 +202,16 @@ export function approvedWords(answer, list, review) {
 }
 
 // the approval's words from a fresh read of the list (another tab or person may have changed Google since this page
-// loaded, CodeAnt on #271): this review's fresh row when the page has it, else its own; no fresh read, no reason claimed
+// loaded, CodeAnt on #271): this review's fresh row only, never its pre-approval copy; without one, no reason is
+// claimed. A post is promised only when the fresh read still says it will post: live, linked and connected, and this
+// review from that profile; a disconnect or a profile change meanwhile reads as waiting (CodeAnt nitpick on #271)
 export function approvedAfter(answer, fresh, review) {
-  if (answer === "will_post") return approvedWords(answer, fresh, review);
-  if (!fresh) return "Approved. It can't post yet. Google's status is at the top of this page.";
-  const row = (Array.isArray(fresh.reviews) ? fresh.reviews : []).find((x) => x?.id === review?.id);
-  return approvedWords(answer, fresh, row ?? review);
+  const row = fresh && Array.isArray(fresh.reviews) ? fresh.reviews.find((x) => x?.id === review?.id) : null;
+  if (answer === "will_post") {
+    if (!row) return "Approved. Google's status is at the top of this page.";
+    return fresh.live === true && linkedNow(fresh) && row.origin_linked === true
+      ? approvedWords("will_post", fresh, row) : approvedWords("waiting_for_google", fresh, row);
+  }
+  if (!row) return "Approved. It can't post yet. Google's status is at the top of this page.";
+  return approvedWords(answer, fresh, row);
 }
