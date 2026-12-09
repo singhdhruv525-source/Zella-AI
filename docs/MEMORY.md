@@ -761,7 +761,7 @@ most often needed:
   disabled or shown as text, Save hidden; staff make changes on the kept customer (D-259; not built; mock-up at 1440
   and 390 made 8 Dec 2026, waiting for the owner's approval, D-227). Why: `web/src/BusinessProfile.jsx` writes all four
   contact flags to the customer it shows (the merged-away row itself) on every save, and the database carries a
-  merged-away customer's opt-outs to the kept customer (D-247), so saving it re-asserts them there and unticking one
+  merged-away customer's opt-outs to the kept customer (D-247, once #728 is applied), so saving it re-asserts them there and unticking one
   is refused. The card details rule tells the caller in the language of the call, in the owner's
   approved words, instead of a fixed English sentence (D-260); `sql/zella_no_card_details.sql` was changed in place
   because it is not applied anywhere (`DB-7`), new md5 `cec707461fa93e47403eb675bf923884`, built, not applied.
