@@ -341,7 +341,9 @@ test("the Payments panel reads the server's stop and shows one alert: paused, or
 // confirmed payment yet (trial, pending) reads "appears here once your first payment is confirmed" (UX-1, NN-11).
 test("the renewal date shows for every paid plan status, renewal_due and paused_nonpayment included", async () => {
   const { hasRenewalDate } = await import("../src/billing/payState.js");
-  for (const status of ["active", "past_due", "renewal_due", "paused_nonpayment"]) assert.equal(hasRenewalDate({ status, current_period_end: "2026-11-30T00:00:00Z" }), true, status);
+  // grace_period: the old daily policy job's step after 7 days past due, still unpaid; the server stops it as past_due
+  // (R12a), so a paused panel keeps its renewal date (CodeAnt on #702)
+  for (const status of ["active", "past_due", "renewal_due", "paused_nonpayment", "grace_period"]) assert.equal(hasRenewalDate({ status, current_period_end: "2026-11-30T00:00:00Z" }), true, status);
   for (const status of ["trial", "pending_payment", "cancelled", "expired", undefined]) assert.equal(hasRenewalDate({ status, current_period_end: "2026-11-30T00:00:00Z" }), false, String(status));
   assert.equal(hasRenewalDate({ status: "active", current_period_end: null }), false, "no date, nothing to show");
   assert.equal(hasRenewalDate(null), false);

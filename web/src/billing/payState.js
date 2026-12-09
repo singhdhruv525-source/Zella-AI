@@ -81,9 +81,10 @@ export function autopayOffView({ stop, status, periodEnd, now, hasOpenBill, bill
 }
 
 // The plan's renewal date shows for every paid plan status (CodeAnt review chat on #702): active, past_due, renewal_due
-// (the business clock's 3 days before the renewal) and older paused_nonpayment rows. Trial or pending plans have no
-// confirmed payment yet, so the page says the date appears once one is (UX-1, NN-11).
-const RENEWAL_STATUSES = ["active", "past_due", "renewal_due", "paused_nonpayment"];
+// (the business clock's 3 days before the renewal), older paused_nonpayment rows and grace_period (the old daily policy
+// job's step after 7 days past due, still unpaid, which the server stops as past_due; CodeAnt on #702). Trial or pending
+// plans have no confirmed payment yet, so the page says the date appears once one is (UX-1, NN-11).
+const RENEWAL_STATUSES = ["active", "past_due", "renewal_due", "paused_nonpayment", "grace_period"];
 export function hasRenewalDate(sub) {
   return Boolean(sub?.current_period_end) && RENEWAL_STATUSES.includes(sub?.status);
 }
