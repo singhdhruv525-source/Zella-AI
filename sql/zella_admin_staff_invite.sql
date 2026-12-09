@@ -29,7 +29,9 @@
 --      row by platform_admin); otherwise 'sent',
 --      tied to that account, audit staff_invitation.sent by the admin (no email address).
 --   4. zella_team_capacity_trg (the seat check every invitation insert runs, the business app's included) holds the
---      business row before it counts, so every writer takes a business's seats one at a time (DB-9; CodeAnt on #705).
+--      business row before it counts, so every writer takes a business's seats one at a time (DB-9; CodeAnt on #705),
+--      and then refuses a second open invitation for the same email with ALREADY_INVITED, so the business app's check
+--      then insert, racing an admin invite, never meets a raw uniqueness error (CodeAnt nitpick on #705).
 --      md5 guarded against production's version; the rollback puts production's back exactly.
 --   5. staff_invitation_admin_reasons is listed in the failed payment stop's payment_stop_tables (#676, D-124) as not
 --      guarded, ('staff_invitation_admin_reasons', false, 'Zella Voice platform data'); the list is made, empty and in
@@ -80,7 +82,7 @@ begin
     end if;
   end loop;
   -- the seat check every invitation writer runs: production's version (sql/baseline) or this file's
-  if md5(pg_get_functiondef('public.zella_team_capacity_trg()'::regprocedure)) not in ('3cfa845dc9e75f1bc7ad6dd6b30dfe03', 'a282dbdebfd1fdbc1132f8c909d3e609') then
+  if md5(pg_get_functiondef('public.zella_team_capacity_trg()'::regprocedure)) not in ('3cfa845dc9e75f1bc7ad6dd6b30dfe03', 'd093705380a780b0ff2ffece37b18ac5') then
     raise exception 'VERSION_MISMATCH: zella_team_capacity_trg is not the version this file was written against';
   end if;
   -- an index of that name must be exactly this file's unique index, valid, ready and live (never a failed build);
@@ -434,6 +436,14 @@ language plpgsql security definer set search_path = public as $$
 begin
   if new.role <> 'owner' then
     perform 1 from public.businesses b where b.id = new.business_id for no key update of b;
+    -- one open invitation per business and email, asked after the business row lock (CodeAnt nitpick on #705): an
+    -- insert that waited for another writer's sees what it committed and refuses with the business app's own code,
+    -- never a raw uniqueness error; the unique index business_invitations_one_open_staff still backs it (DB-8)
+    if new.status in ('pending', 'sent') and exists (select 1 from public.business_invitations i
+         where i.business_id = new.business_id and lower(i.email) = lower(new.email) and i.status in ('pending', 'sent')
+           and i.role <> 'owner' and i.id is distinct from new.id) then
+      raise exception 'ALREADY_INVITED';
+    end if;
     if not public.zella_entitlement_allows(new.business_id, 'team_members', 1) then
       raise exception 'TEAM_LIMIT_REACHED';
     end if;
@@ -447,7 +457,7 @@ create unique index if not exists business_invitations_one_open_staff on public.
 do $$ begin
   if md5(pg_get_functiondef('public.zella_admin_staff_invite(uuid,uuid,text,text,text,text)'::regprocedure)) <> '6cbd53fd5d77d21b982266147d787fd3'
      or md5(pg_get_functiondef('public.zella_admin_staff_invite_finalize(uuid,uuid,uuid,boolean)'::regprocedure)) <> '0d0b2b5af3646226d4370cca57a8878f'
-     or md5(pg_get_functiondef('public.zella_team_capacity_trg()'::regprocedure)) <> 'a282dbdebfd1fdbc1132f8c909d3e609'
+     or md5(pg_get_functiondef('public.zella_team_capacity_trg()'::regprocedure)) <> 'd093705380a780b0ff2ffece37b18ac5'
      or md5(pg_get_functiondef('public.zella_admin_staff_invitation_reasons(uuid,uuid,uuid)'::regprocedure)) <> 'da7e5d40f11c8ef2a3769a3230162dbc'
      or md5(pg_get_functiondef('public.zella_admin_staff_invite_send_step(uuid,uuid,jsonb)'::regprocedure)) <> '30f46106b6dcc02ceba142bb7c451863'
      or md5(pg_get_functiondef('public.zella_admin_staff_invite_hold_subscription(uuid)'::regprocedure)) <> '56956df01a69234849f973172b7e65bb' then

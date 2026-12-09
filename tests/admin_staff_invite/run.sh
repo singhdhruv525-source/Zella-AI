@@ -72,6 +72,17 @@ wait "$HOLDER"
   && ok "two invitations racing for the last seat: the second waits, sees the first and is refused; one saved" || bad "insert race: $RACE / $(q "select count(*) from public.business_invitations where business_id = '$S' and email like 'last%'")"
 q "update public.business_invitations set status = 'revoked' where business_id = '$S' and email like 'last%@staffinvite.test';
    delete from public.subscriptions where business_id = '$S'; delete from public.business_members where business_id = '$S' and user_id = '$SO1'" > /dev/null
+# the same email at the same moment, whoever writes it (CodeAnt nitpick on #705): the business app checks for an open
+# invitation and then inserts, so its insert can meet one the admin path committed meanwhile. The seat check holds the
+# business row first, so the second insert waits for the first and then refuses ALREADY_INVITED (the business app's
+# own code), never a raw uniqueness error; the unique index still backs it (DB-8). Only one is saved.
+"${P[@]}" -c "begin" -c "insert into public.business_invitations (business_id, email, owner_name, invited_by, status, role, expires_at) values ('$S', 'same1@staffinvite.test', 'Same one', '$O', 'pending', 'staff', now() + interval '14 days')" -c "select pg_sleep(3)" -c "commit" > /dev/null 2>&1 &
+HOLDER=$!; sleep 1
+RACE=$("${P[@]}" -c "insert into public.business_invitations (business_id, email, owner_name, invited_by, status, role, expires_at) values ('$S', 'SAME1@staffinvite.test', 'Same two', '$O', 'pending', 'viewer', now() + interval '14 days')" 2>&1)
+wait "$HOLDER"
+[[ "$RACE" == *ALREADY_INVITED* && "$RACE" != *duplicate\ key* ]] && [ "$(q "select count(*) from public.business_invitations where business_id = '$S' and lower(email) = 'same1@staffinvite.test'")" = 1 ] \
+  && ok "two open invitations for one email at the same moment: the second waits and is refused ALREADY_INVITED, never a raw uniqueness error" || bad "same email race: $RACE"
+q "update public.business_invitations set status = 'revoked' where business_id = '$S' and lower(email) = 'same1@staffinvite.test'" > /dev/null
 BIZ=$S; WHAT="an admin invitation"; CALL="select public.zella_admin_staff_invite('${U}3', '$S', 'lockorder@staffinvite.test', 'Lock order', 'staff', '$REASON')"
 # lock order (CodeAnt on #705): the business app counts the shared invitation counters first and then the seat check
 # holds the business row, so the admin path does the same: while it waits for a counter another request holds, it
@@ -203,8 +214,11 @@ q "insert into auth.users (id, email, invited_at) values ('$SO','so@staffinvite.
   && ok "each business's own owner is told about its own invitations only (TEN-1)" || bad "notice per business"
 
 # the unique index: one open staff invitation per business and email, for the business app's own write too (DB-8)
-[[ "$(q "insert into public.business_invitations (business_id, email, owner_name, invited_by, status, role) values ('$A', 'NEW.PERSON@staffinvite.test', 'Again', '$O', 'sent', 'staff')" 2>&1)" == *business_invitations_one_open_staff* ]] \
-  && ok "a second open staff invitation for that email is impossible, whoever writes it" || bad "index"
+# the seat check refuses it first with the business app's own code (CodeAnt nitpick on #705); with the triggers off the
+# index alone still refuses it, so the guarantee never rests on the trigger (DB-8)
+[[ "$(q "insert into public.business_invitations (business_id, email, owner_name, invited_by, status, role) values ('$A', 'NEW.PERSON@staffinvite.test', 'Again', '$O', 'sent', 'staff')" 2>&1)" == *ALREADY_INVITED* ]] \
+  && [[ "$("${P[@]}" -c "begin" -c "set local session_replication_role = replica" -c "insert into public.business_invitations (business_id, email, owner_name, invited_by, status, role) values ('$A', 'NEW.PERSON@staffinvite.test', 'Again', '$O', 'sent', 'staff')" -c "rollback" 2>&1)" == *business_invitations_one_open_staff* ]] \
+  && ok "a second open staff invitation for that email is impossible, whoever writes it (ALREADY_INVITED; the unique index behind it)" || bad "index"
 q "insert into public.business_invitations (business_id, email, owner_name, invited_by, status, role) values ('$A', 'new.person@staffinvite.test', 'Owner kind', '$O', 'pending', 'owner')" > /dev/null 2>&1 \
   && ok "owner invitations aren't covered (they have their own rules)" || bad "owner index"
 q "delete from public.business_invitations where owner_name = 'Owner kind'" > /dev/null

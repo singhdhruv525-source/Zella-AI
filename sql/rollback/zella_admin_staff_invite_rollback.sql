@@ -33,7 +33,7 @@ begin
       raise exception 'ROLLBACK_DRIFT: % is not the version sql/zella_admin_staff_invite.sql installed', s;
     end if;
   end loop;
-  if md5(pg_get_functiondef('public.zella_team_capacity_trg()'::regprocedure)) not in ('a282dbdebfd1fdbc1132f8c909d3e609', '3cfa845dc9e75f1bc7ad6dd6b30dfe03') then
+  if md5(pg_get_functiondef('public.zella_team_capacity_trg()'::regprocedure)) not in ('d093705380a780b0ff2ffece37b18ac5', '3cfa845dc9e75f1bc7ad6dd6b30dfe03') then
     raise exception 'ROLLBACK_DRIFT: zella_team_capacity_trg is not the version sql/zella_admin_staff_invite.sql installed';
   end if;
   -- the index is dropped only when it is the one this file made (its exact definition); anything else of that name stops
