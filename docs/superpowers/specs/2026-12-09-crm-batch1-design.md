@@ -112,7 +112,59 @@ development preview: `scratchpad/gen/batch1/<industry>-today-sheet.jpg` (not com
 
 ## Inbox
 
-Next, after Today is approved.
+Owner approved Today on 9 Dec 2026 (desktop as in the page system sheets, phone as approved). The Inbox follows the same
+page system. Where it lives: `web/src/crm/inboxLayout.js` (pure: the order and words, tested over 28 industries x 5
+roles in `web/tests/inboxLayout.test.mjs`), `web/src/BusinessInbox.jsx` (`redesign`), the browser check
+`tests/browser/crm-inbox.cjs`.
+
+Every part is an existing Inbox feature: the server-paged list of calls and conversations (`zella_inbox_page`) with its
+seven filters, the unread count it returns, message previews (`zella_inbox_previews`), the conversation pane (reply,
+take over or hand back, assign, priority, status, mark unread, internal notes), the call pane (summary, recording,
+transcript, schedule a callback, the open escalation), New callback (`zella_staff_create_callback`), and the Inbox
+group's other pages (Callbacks, To approve, Sending failed) with their own roles. Nothing new is read or written.
+
+### Families: what the Inbox leads with
+
+| Family | Filters after All and Unread | Unknown sender | Why |
+| --- | --- | --- | --- |
+| Field service | Missed calls, Needs a person, Calls, Texts, Email | Unknown customer | A missed call is a lost job, so it is the first thing to clear. |
+| Health | Needs a person, Calls, Texts, Missed calls, Email | Unknown patient | A caller waiting for the front desk comes first; patients call more than they write. |
+| Hospitality | Texts, Calls, Missed calls, Needs a person, Email | Unknown guest | Reservations are confirmed and moved by text. |
+| Beauty and wellness | Texts, Calls, Missed calls, Needs a person, Email | Unknown client | Clients text to book and to move. |
+| Fitness and learning | Calls, Texts, Email, Missed calls, Needs a person | Unknown member, student, parent | Trials and enquiries arrive by phone first. |
+| Advisory | Email, Calls, Missed calls, Needs a person, Texts | Unknown client | Clients write; documents and questions come by email. |
+| Automotive | Calls, Missed calls, Texts, Needs a person, Email | Unknown customer | Drivers ring about their car. |
+| Commerce | Email, Texts, Calls, Missed calls, Needs a person | Unknown customer | Order and return questions come by email and text. |
+| General | Calls, Texts, Email, Missed calls, Needs a person | Unknown customer | A balanced inbox. |
+
+Only Unread carries a count (the server returns it); the others show none rather than a made up one. All stays the
+default filter for everyone.
+
+### Page organisation: Inbox
+
+Desktop, in the page system:
+
+1. **Band**: Inbox, "N conversations unread" or "Every call, text and email from your patients"; the one primary action
+   **New callback** (the callback form as the page system's dialog); none for viewers. The filters as the band's tabs,
+   in the family's order.
+2. **Toolbar**: Refresh (left); links to the Inbox group's other pages (right): Callbacks for everyone, To approve for
+   staff and up, Sending failed for owners, admins and managers.
+3. **Grid**: the list in 4 of 12 columns (each row: channel icon, name or "Unknown patient", time, preview, its states:
+   Unread, Needs a person, High or Urgent, AI receptionist, who it is assigned to), the open conversation or call in 8.
+4. **Conversation pane**: who and which channel, the handling state and Take over (or Hand back); one row of controls
+   (Assigned to, Priority, Status, and Mark unread at its end); the thread; the reply box (or why a reply isn't
+   possible); the internal note. **Call pane**: as before (summary, recording, transcript, Call, Schedule callback, Open
+   profile, the escalation's controls).
+5. Empty: "Nothing here yet. Calls, texts and emails from your patients appear here as soon as your phone line and
+   messaging are live."; a filter with nothing: "Nothing here. No conversations match this filter."
+
+Phone (the approved phone style): the band with the filters as its pill tabs, the list as the admin's list rows with
+their state dots, a tap opens the conversation; the bottom dock as on Today.
+
+### Mock-up
+
+`scratchpad/gen/batch1/<industry>-inbox-sheet.jpg` (not committed): 1280 and 1440 with a conversation open, the New
+callback dialog, and the phone list and an opened conversation at 390.
 
 ## Callbacks
 

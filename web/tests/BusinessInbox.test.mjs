@@ -23,7 +23,7 @@ test("paging retains the selected conversation's contact and reply availability"
   let stateIndex, loadIndex, pending;
   const refs = []; let refIndex;
   const context = vm.createContext({
-    INBOX_PAGE: 50, inboxItem, supportProblems,
+    INBOX_PAGE: 50, inboxItem, supportProblems, Fragment: "fragment",   // the page's wrapper outside the redesign (batch 1)
     useRef(value) { const i = refIndex++; return refs[i] ??= { current: value }; },
     useState: () => {
       const index = stateIndex++;

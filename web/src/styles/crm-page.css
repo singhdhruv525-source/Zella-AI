@@ -77,6 +77,17 @@
   .crm-table tr:hover .crm-row-more, .crm-row-more:focus-visible { opacity: 1; }
 }
 
+/* the Inbox in the page system: the list in 4 of 12 columns, the open conversation in 8 */
+@media (min-width: 768px) {
+  .crm-inbox .ba-inbox { grid-template-columns: minmax(260px, 4fr) minmax(0, 8fr); min-height: 620px; border-radius: var(--zella-radius-panel, 16px); }
+  .crm-inbox :is(.ba-inbox-list, .ba-inbox-detail) { max-height: calc(100vh - 300px); min-height: 560px; }
+  .crm-inbox .ba-inbox-head { gap: var(--zella-space-3); padding-bottom: var(--zella-space-3); border-bottom: 1px solid var(--zella-border); }
+  .crm-inbox .ba-inbox-head .ba-btn, .crm-inbox .ba-inbox-controls :is(.ba-btn, select) { min-height: 36px; }
+  .crm-inbox .ba-inbox-controls { flex-wrap: wrap; gap: var(--zella-space-3); padding: var(--zella-space-3) 0; }
+  .crm-inbox .ba-inbox-controls .ba-select select { max-width: 150px; }
+  .crm-inbox .ba-inbox-controls > .ba-btn { margin-left: auto; }
+}
+
 /* under 1180 px of screen the rail goes under the main column, two across */
 @media (min-width: 768px) and (max-width: 1179px) {
   .crm-main, .crm-rail { grid-column: 1 / -1; }

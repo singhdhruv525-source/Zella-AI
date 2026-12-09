@@ -62,7 +62,7 @@ import { BottomBar, LiveStrip, PanelAccount, PhoneBottom, PhoneTopBar, PullIndic
 import { useSheetEnhancer } from "./navigation/BottomSheet";
 import { PhoneUi, TodayTop } from "./navigation/phoneContext";
 import { BusinessButton, NeedsYouNow, QuickActionsSheet, SwitcherSheet, useCrmSignals } from "./navigation/CrmPhone";
-import { NewTaskModal } from "./BusinessWork";
+import { NewCallbackModal, NewTaskModal } from "./BusinessWork";
 import { todayConfig } from "./todayConfig";
 
 // The CRM each client business uses (Stitch design). Routes:
@@ -361,6 +361,7 @@ function Workspace({ workspace, workspaces, onSwitch, email, userId, fallbackNam
           capabilities={caps}
           canEdit={workspace.role !== "viewer"}
           onAddLead={() => setModal("lead")}
+          onNewCallback={() => setModal("callback")}
           onBook={(opts) => openBooking(opts)}
           onGo={(key) => (key.startsWith("settings/") ? navigate(`${base}/${key}`) : setPage(key))}
           onNotice={setNotice}
@@ -404,7 +405,8 @@ function Workspace({ workspace, workspaces, onSwitch, email, userId, fallbackNam
       {key === "security" && <SecurityLogPage workspace={workspace} refreshKey={refreshKey} />}
       {key === "checkins" && <CheckInsPage workspace={workspace} refreshKey={refreshKey} onNotice={setNotice} onOpenPerson={openPerson} onChanged={countAttention} />}
       {key === "attention" && <AttentionPage workspace={workspace} refreshKey={refreshKey} onNotice={setNotice} onOpenPerson={openPerson} onChanged={countAttention} />}
-      {key === "inbox" && <InboxPage workspace={workspace} refreshKey={refreshKey} onNotice={setNotice} onOpenPerson={openPerson} />}
+      {key === "inbox" && <InboxPage workspace={workspace} refreshKey={refreshKey} onNotice={setNotice} onOpenPerson={openPerson}
+        redesign={redesign} industry={nav.data?.industry?.slug} onGo={setPage} onNewCallback={() => setModal("callback")} />}
       {key === "lead-sources" && <LeadSourcesPage workspace={workspace} refreshKey={refreshKey} />}
       {key === "reports" && <ReportsPage workspace={workspace} refreshKey={refreshKey} />}
       {key === "integrations" && <IntegrationsPage workspace={workspace} refreshKey={refreshKey} onNotice={setNotice} />}
@@ -624,6 +626,7 @@ function Workspace({ workspace, workspaces, onSwitch, email, userId, fallbackNam
       {modal === "live-notice" && <LiveNoticeModal workspace={workspace} onClose={() => setModal(null)} onSaved={(m) => { setModal(null); setNotice(m); setRefreshKey((k) => k + 1); }} />}
       {modal === "book" && <BookAppointmentModal popup={redesign} workspace={workspace} term={term} initial={bookInitial} onClose={() => setModal(null)} onSaved={saved} />}
       {modal === "test-voice" && <TestVoiceModal workspace={workspace} phone={nav.data?.phone} agent={agent} onClose={() => setModal(null)} onGo={(path) => navigate(`${base}/${path}`)} />}
+      {modal === "callback" && <NewCallbackModal popup={redesign} workspace={workspace} onClose={() => setModal(null)} onSaved={saved} />}
       {modal === "task" && <NewTaskModal workspace={workspace} onClose={() => setModal(null)} onSaved={saved} />}
 
       {phone && (

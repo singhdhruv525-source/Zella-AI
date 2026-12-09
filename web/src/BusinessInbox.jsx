@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 import { supabase } from "./supabase";
 import { Field, Icon, Pill, initials, personName } from "./BusinessUI";
 import { formatDay, formatTime, timeAgoLabel, todayInput, zonedDateTime } from "./businessTime";
@@ -11,6 +11,9 @@ import { Assignee, useRoster } from "./BusinessLeads";
 import { usePhoneUi } from "./navigation/phoneContext";
 import { PhoneHead, PhoneRow, PhoneState } from "./crm/PhonePage";
 import { filterTabs } from "./crm/phonePages";
+import { inboxLayout } from "./crm/inboxLayout";
+import { countTabs } from "./crm/pageSystem";
+import { makeTerm } from "./businessWorkspace";
 
 /* One place for every conversation: a list on the left, the thread on the right.
    Texts and emails can be answered here; calls show their summary and next steps. */
@@ -251,12 +254,12 @@ const inboxFilters = (unreadCount) => FILTERS.map(([k, l]) => [k, k === "unread"
 
 // The inbox on a phone (owner, 9 Dec 2026: the admin dashboard's design): the admin's list rows in a panel, each with
 // its state in words and a dot (DotText). The same items, names, previews and paging as the list on a desktop.
-function InboxPhoneList({ list, items, filter, peopleMap, people, previews, onOpen }) {
+function InboxPhoneList({ list, items, filter, peopleMap, people, previews, onOpen, words }) {
   const rowText = (i) => {
     const p = peopleMap[i.customer_id];
     const isCall = i.kind === "call";
     const missed = isCall && i.call.status === "missed";
-    const label = personName(p) ?? (isCall ? i.call.from_number ?? "Unknown caller" : people.error && i.customer_id ? "Name unavailable" : "Unknown contact");
+    const label = personName(p) ?? (isCall ? i.call.from_number ?? "Unknown caller" : people.error && i.customer_id ? "Name unavailable" : words?.unknown ?? "Unknown contact");
     const snippet = !isCall && previews.data ? previews.data[i.convo.id] : undefined;
     // a missed call's state says "Missed call" with its dot, so its line is the call's summary or "Phone call"
     const line = isCall ? (missed ? i.call.summary || "Phone call" : i.call.summary || (isAnswered(i.call.status) ? `${i.call.ai_handled ? "AI receptionist answered" : "Team answered"}, ${clock(i.call.duration_seconds)}` : `Call ${callResult(i.call.status).label.toLowerCase()}`))
@@ -266,7 +269,8 @@ function InboxPhoneList({ list, items, filter, peopleMap, people, previews, onOp
   return (
     <section className="crm-panel" aria-label="Conversations">
       {list.loading && !list.data ? <p className="ba-muted ba-pad">Loading…</p> : list.status === "failed" ? <p className="ba-muted ba-pad">The inbox couldn't be loaded.</p> : !items.length ? (
-        <div className="ba-pad"><Empty title="Nothing here">{filter === "all" ? "Calls and messages appear as soon as your phone line and messaging are live." : "No conversations match this filter."}</Empty></div>
+        <div className="ba-pad">{words ? <Empty title={words.empty[filter === "all" ? "all" : "filtered"].title}>{words.empty[filter === "all" ? "all" : "filtered"].body}</Empty>
+          : <Empty title="Nothing here">{filter === "all" ? "Calls and messages appear as soon as your phone line and messaging are live." : "No conversations match this filter."}</Empty>}</div>
       ) : (
         <ul className="crm-list">
           {items.map((i) => {
@@ -296,7 +300,7 @@ function InboxPhoneList({ list, items, filter, peopleMap, people, previews, onOp
  * across page changes. Previews, contacts, and integrations load separately and expose
  * retryable failures; unavailable contact or integration checks pause replies.
  */
-export function InboxPage({ workspace, refreshKey, onNotice, onOpenPerson }) {
+export function InboxPage({ workspace, refreshKey, onNotice, onOpenPerson, redesign = false, industry, onGo, onNewCallback }) {
   const tz = workspace.timezone;
   const [filter, setFilter] = useState("all");
   const [selected, setSelected] = useState(null);   // the open item; kept when the list moves to another page
@@ -362,10 +366,23 @@ export function InboxPage({ workspace, refreshKey, onNotice, onOpenPerson }) {
   // On a phone (owner, 9 Dec 2026: the admin dashboard's design): the admin's header band with the filters as its pill
   // tabs, and the list as the admin's list rows in a panel (InboxPhoneList). A tap opens the conversation as before.
   const { phone } = usePhoneUi();
+  // the redesign (CRM page system, batch 1): the industry's filter order and words (crm/inboxLayout.js), the band with
+  // the filters as its tabs on every screen, one primary action and a toolbar on desktop
+  const layout = redesign ? inboxLayout({ industry, role: workspace.role, term: makeTerm(workspace), unread: unreadCount }) : null;
+  const filterTabsRow = layout && { label: "Inbox filter", groups: [{ key: "filter", label: "Inbox filter", tabs: countTabs(layout.filters.map(([k, l]) => [k, l, layout.counts[k]])) }],
+    current: filter, onSelect: setFilter, idPrefix: "inbox-filter", controls: () => null };
+  const primary = layout?.actions[0];
+  const desk = Boolean(layout) && !phone;
+  const Wrap = desk ? "div" : Fragment;   // the live page and the phone keep their markup exactly
 
   return (
-    <>
-      {phone ? (
+    <Wrap {...(desk ? { className: "crm-page crm-inbox" } : {})}>
+      {layout ? (
+        <PhoneHead workspace={workspace} className="crm-band" title={layout.title} line={layout.line} tabs={filterTabsRow}
+          actions={desk && primary ? [{ key: primary.key, node: (
+            <button type="button" className="owner-primary-button" onClick={onNewCallback}><Icon name={primary.icon} size="sm" />{primary.label}</button>
+          ) }] : []} />
+      ) : phone ? (
         <PhoneHead workspace={workspace} title="Inbox"
           line={unreadCount ? `${plural(unreadCount, "conversation")} unread` : "Every call, text and email in one place"}
           tabs={{ label: "Inbox filter", groups: filterTabs("Inbox filter", inboxFilters(unreadCount)), current: filter, onSelect: setFilter, idPrefix: "inbox-filter", controls: () => null }} />
@@ -373,25 +390,36 @@ export function InboxPage({ workspace, refreshKey, onNotice, onOpenPerson }) {
         <PageHead crumb="Calls and messages / Inbox" title="Inbox"
           sub={unreadCount ? `${plural(unreadCount, "conversation")} unread.` : "Every call, text and email in one place."} />
       )}
+      {desk && (
+        <div className="crm-toolbar" role="toolbar" aria-label="Inbox tools">
+          <div className="crm-tools">
+            <button type="button" className="ba-btn sm crm-tool" onClick={reload} disabled={list.loading}><Icon name="refresh" size="sm" />Refresh</button>
+          </div>
+          <div className="crm-tools crm-tools-end">
+            {layout.links.map((x) => <button key={x.page} type="button" className="ba-btn sm crm-tool" onClick={() => onGo?.(x.page)}><Icon name={x.icon} size="sm" />{x.label}</button>)}
+          </div>
+        </div>
+      )}
       <Notice error={listError} onRetry={reload} />
       {problems && <div className="ba-banner" role="status" data-partial="inbox"><span>{problems}</span><button type="button" className="ba-btn sm" onClick={retrySupport}>Try again</button></div>}
-      {!phone && <div className="ba-inbox-filters">
+      {!phone && !layout && <div className="ba-inbox-filters">
         <Segment label="Inbox filter" value={filter} onChange={setFilter} options={inboxFilters(unreadCount)} />
       </div>}
       {phone && !current && (
-        <InboxPhoneList list={list} items={items} filter={filter} peopleMap={peopleMap} people={people} previews={previews} onOpen={setSelected} />
+        <InboxPhoneList list={list} items={items} filter={filter} peopleMap={peopleMap} people={people} previews={previews} onOpen={setSelected} words={layout} />
       )}
       {!(phone && !current) && <div className={`ba-inbox ${current ? "has-open" : ""}`}>
         <aside className="ba-inbox-list" aria-label="Conversations">
           {list.loading && !list.data ? <p className="ba-muted ba-pad">Loading…</p> : list.status === "failed" ? <p className="ba-muted ba-pad">The inbox couldn't be loaded.</p> : !items.length ? (
-            <div className="ba-pad"><Empty title="Nothing here">{filter === "all" ? "Calls and messages appear as soon as your phone line and messaging are live." : "No conversations match this filter."}</Empty></div>
+            <div className="ba-pad">{layout ? <Empty title={layout.empty[filter === "all" ? "all" : "filtered"].title}>{layout.empty[filter === "all" ? "all" : "filtered"].body}</Empty>
+              : <Empty title="Nothing here">{filter === "all" ? "Calls and messages appear as soon as your phone line and messaging are live." : "No conversations match this filter."}</Empty>}</div>
           ) : items.map((i) => {
             const p = peopleMap[i.customer_id];
             const isCall = i.kind === "call";
             const missed = isCall && i.call.status === "missed";
             const unread = !isCall && isUnread(i.convo);
             const ch = isCall ? "call" : i.convo.channel;
-            const label = personName(p) ?? (isCall ? i.call.from_number ?? "Unknown caller" : people.error && i.customer_id ? "Name unavailable" : "Unknown contact");
+            const label = personName(p) ?? (isCall ? i.call.from_number ?? "Unknown caller" : people.error && i.customer_id ? "Name unavailable" : layout?.unknown ?? "Unknown contact");
             const priority = !isCall ? i.convo.priority : null;
             const snippet = !isCall && previews.data ? previews.data[i.convo.id] : undefined;
             return (
@@ -425,6 +453,6 @@ export function InboxPage({ workspace, refreshKey, onNotice, onOpenPerson }) {
                 conversationReady={conversationReady} conversationError={conversation.error} onRetryConversation={conversation.reload} onChanged={refreshConversation} onNotice={onNotice} onOpenPerson={onOpenPerson} onBack={() => setSelected(null)} onRetrySupport={retrySupport} />}
         </section>
       </div>}
-    </>
+    </Wrap>
   );
 }

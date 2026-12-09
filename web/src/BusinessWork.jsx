@@ -102,7 +102,7 @@ export const CB_STATUS = {
 export const CB_CLOSED = ["completed", "cancelled"];
 export const ATTEMPT_LABEL = { connected: "Reached them", no_answer: "No answer", busy: "Busy", voicemail: "Voicemail", invalid_number: "Number not working", failed_connection: "Call failed", declined: "Declined" };
 
-export function NewCallbackModal({ workspace, onClose, onSaved }) {
+export function NewCallbackModal({ workspace, onClose, onSaved, popup = false }) {
   const [person, setPerson] = useState(null);
   const [form, setForm] = useState({ phone: "", note: "", date: "", time: "", priority: "normal" });
   const [busy, setBusy] = useState(false);
@@ -128,7 +128,7 @@ export function NewCallbackModal({ workspace, onClose, onSaved }) {
   }
 
   return (
-    <Modal title="Add a callback" description="Someone who needs a call back." onClose={onClose} busy={busy}
+    <Modal popup={popup} title="Add a callback" description="Someone who needs a call back." onClose={onClose} busy={busy}
       footer={<><button type="button" className="ba-btn" onClick={onClose} disabled={busy}>Cancel</button>
         <button type="submit" form="ba-new-callback" className="ba-btn primary" disabled={busy}>{busy ? "Saving…" : "Add callback"}</button></>}>
       <form id="ba-new-callback" className="ba-modal-body" onSubmit={save}>

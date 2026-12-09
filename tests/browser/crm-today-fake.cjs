@@ -97,6 +97,15 @@ function tableBoard() {
     T("t5", "T5", 50, 70, 2, "square", "clearing"), T("t6", "T6", 80, 70, 4, "square", "available"),
   ] };
 }
+const MESSAGES = {
+  e1: [
+    { id: "m1", sender_type: "customer", content: "Hi, I have a visit booked for Thursday.", created_at: ago(9), metadata: {} },
+    { id: "m2", sender_type: "ai", content: "Hi Maya, yes: Thursday at 9:30 AM. Is there anything you'd like to change?", created_at: ago(8), metadata: {} },
+    { id: "m3", sender_type: "customer", content: "Can I bring my partner along on the same visit?", created_at: ago(5), metadata: {} },
+  ],
+  e2: [{ id: "m4", sender_type: "customer", content: "Hi, I was charged twice last month. Could you check?", created_at: ago(130), metadata: {} }],
+  e3: [{ id: "m5", sender_type: "ai", content: "You're all set for Friday at 10:00 AM.", created_at: ago(60 * 27), metadata: {} }, { id: "m6", sender_type: "customer", content: "Thanks, see you then!", created_at: ago(60 * 26), metadata: {} }],
+};
 const PREVIEWS = { e1: "Can I bring my partner along on the same visit?", e2: "Hi, I was charged twice last month. Could you check?", e3: "Thanks, see you then!" };
 
 function answer(industry, url, method) {
@@ -142,6 +151,8 @@ function answer(industry, url, method) {
   else if (table === "conversations" && q.get("id")) rows = convos().filter((c) => `eq.${c.id}` === q.get("id"));
   else if (table === "conversations") rows = convos();
   else if (table === "callbacks") rows = callbacks();
+  else if (table === "integrations") rows = [{ provider: "telnyx", status: "active" }, { provider: "resend", status: "active" }];
+  else if (table === "conversation_messages") rows = MESSAGES[(q.get("conversation_id") ?? "").replace("eq.", "")] ?? [];
   else if (table === "waitlist_entries") return { status: 200, body: [], count: 3, head: isHead };
   else if (table === "staff_members") rows = industry === "beauty-salon" ? STAFF : [];
   else if (table === "crm_tasks") rows = [{ id: "t1", title: "Call back about the estimate", body: null, priority: "high", due_at: at("16:00"), customer_id: people()[4].id }];
