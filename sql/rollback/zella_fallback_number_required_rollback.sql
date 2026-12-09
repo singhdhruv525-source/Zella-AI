@@ -13,7 +13,7 @@ do $$
 declare f record;
   owned constant jsonb := '{
     "public.zella_fallback_number(uuid,text)": "f83ffe2c7e5cba586e15d5a4a50ee22f",
-    "public.zella_fallback_number_guard()": "69dd74748c2f0f9ce38e4355992faa41",
+    "public.zella_fallback_number_guard()": "3fb5cc51a66502df920bf82e01ccadfd",
     "public.zella_owner_invitation_give_back(uuid,timestamptz,timestamptz)": "5ef531c015fbe104674062ed1e430f1d"
   }';
 begin
@@ -53,4 +53,40 @@ drop trigger if exists zella_fallback_number_guard on public.ai_agents;
 drop function if exists public.zella_owner_invitation_give_back(uuid, timestamptz, timestamptz);
 drop function if exists public.zella_fallback_number_guard();
 drop function if exists public.zella_fallback_number(uuid, text);
+-- zella_business_deletion_cancel back to production's version exactly (f3e11179817eb9477d4dabcee45c3344)
+do $zdo$
+declare v text;
+begin
+  if to_regprocedure('public.zella_business_deletion_cancel(uuid)') is null then return; end if;
+  v := md5(pg_get_functiondef('public.zella_business_deletion_cancel(uuid)'::regprocedure));
+  if v = 'f3e11179817eb9477d4dabcee45c3344' then return; end if;
+  if v <> '56643b66fe8c12d69cb03633bb0d2c88' then raise exception 'ROLLBACK_DRIFT: zella_business_deletion_cancel changed since (%)', v; end if;
+  execute $fn$
+CREATE OR REPLACE FUNCTION public.zella_business_deletion_cancel(p_business_id uuid)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO ''
+AS $function$
+declare r public.business_deletion_requests;
+begin
+  if auth.uid() is null or not (public.zella_has_role(p_business_id, array['owner']) or public.zella_admin_can('businesses.manage')) then raise exception 'NOT_ALLOWED'; end if;
+  update public.business_deletion_requests set status = 'cancelled', cancelled_by = auth.uid(), cancelled_at = now()
+   where business_id = p_business_id and status in ('requested', 'confirmed', 'blocked') returning * into r;
+  if r.id is null then raise exception 'NOT_FOUND'; end if;
+  -- lift only the freeze this flow put on (an admin's own suspension stays)
+  if r.froze_business then
+    update public.businesses set suspended_at = null, suspension_reason = null, updated_at = now()
+     where id = p_business_id and suspension_reason = public.zella_business_deletion_freeze_note();
+  end if;
+  insert into public.audit_logs (business_id, user_id, action, entity_type, entity_id) values (p_business_id, auth.uid(), 'business.deletion_cancelled', 'business_deletion_request', r.id);
+  perform public.zella_resolve_platform_alerts('business_deletion_requested', p_business_id, null, 'Cancelled');
+  return jsonb_build_object('id', r.id, 'status', r.status);
+end $function$
+$fn$;
+  if md5(pg_get_functiondef('public.zella_business_deletion_cancel(uuid)'::regprocedure)) <> 'f3e11179817eb9477d4dabcee45c3344' then
+    raise exception 'ROLLBACK_DRIFT: the restored zella_business_deletion_cancel is not production''s version';
+  end if;
+end $zdo$;
+
 commit;

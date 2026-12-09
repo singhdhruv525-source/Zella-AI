@@ -2641,11 +2641,19 @@ const LIFECYCLE_ERRORS: Record<string, [string, number]> = {
   BUSINESS_CANCELLED: ["This business has been cancelled", 409],
   ALREADY_SUSPENDED: ["This business is already suspended", 409],
   NOT_SUSPENDED: ["This business isn't suspended", 409],
+  // sql/zella_fallback_number_required.sql (#681): a live business is restored only with a valid fallback number
+  FALLBACK_NUMBER_REQUIRED: ["This business needs a valid fallback number before it can be reactivated. Set one on its Phone tab, then reactivate.", 409],
 };
+// refusals whose stable code goes back with the words (DB-12), so the screen can point at what to fix
+const LIFECYCLE_CODES = new Set(["FALLBACK_NUMBER_REQUIRED"]);
 
-function lifecycleError(error: { message?: string }) {
+export function lifecycleError(error: { message?: string }) {
   for (const [code, [message, status]] of Object.entries(LIFECYCLE_ERRORS)) {
-    if (error.message?.includes(code)) return new InputError(message, status);
+    if (error.message?.includes(code)) {
+      const e = new InputError(message, status);
+      if (LIFECYCLE_CODES.has(code)) Object.assign(e, { code });
+      return e;
+    }
   }
   return error;
 }

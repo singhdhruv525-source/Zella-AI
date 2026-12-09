@@ -10,7 +10,9 @@
 --      wizard's draft (the Owner step saves it pending before Phone & integrations) is allowed during setup. Creation
 --      can't finish without one;
 --   2. a business can't become live (onboarding_status 'active', inserted or changed to it) without one, nor a live
---      business be restored (its suspension or cancellation lifted) without one (CodeAnt Majors on #681);
+--      business be restored (its suspension or cancellation lifted) without one (CodeAnt Majors on #681), except lifting
+--      an account deletion's freeze in zella_business_deletion_cancel (replaced here: a transaction-local flag naming the
+--      request it cancels; reviewer P1 ruling, 9 Dec 2026: it restores the state from before the freeze);
 --   3. on a live business, the default receptionist's fallback number can be replaced by another valid number but never
 --      cleared or made invalid, that receptionist's settings can't be deleted while it holds the number, and a first
 --      settings row can't bring an invalid one;
@@ -55,7 +57,7 @@ do $$
 declare f record;
   owned constant jsonb := '{
     "public.zella_fallback_number(uuid,text)": "f83ffe2c7e5cba586e15d5a4a50ee22f",
-    "public.zella_fallback_number_guard()": "69dd74748c2f0f9ce38e4355992faa41",
+    "public.zella_fallback_number_guard()": "3fb5cc51a66502df920bf82e01ccadfd",
     "public.zella_owner_invitation_give_back(uuid,timestamptz,timestamptz)": "5ef531c015fbe104674062ed1e430f1d"
   }';
 begin
@@ -195,9 +197,18 @@ begin
        and v_number is null then
       raise exception 'FALLBACK_NUMBER_REQUIRED' using detail = 'A business goes live only with a valid fallback number.';
     end if;
+    -- except lifting an account deletion's freeze (reviewer P1 on #681, ruling 9 Dec 2026: it restores the exact state from
+    -- before the freeze, no worse): only inside zella_business_deletion_cancel, whose transaction-local flag names the
+    -- request this very transaction cancelled (cancelled_at = now()), only the suspension that freeze set, never a
+    -- cancellation. A flag set by hand names no request cancelled in this transaction, so it lifts nothing
     if tg_op = 'UPDATE' and new.onboarding_status = 'active' and old.onboarding_status = 'active'
        and (old.suspended_at is not null or old.cancelled_at is not null) and new.suspended_at is null and new.cancelled_at is null
-       and v_number is null then
+       and v_number is null
+       and not (old.cancelled_at is null and old.suspension_reason = public.zella_business_deletion_freeze_note()
+                and coalesce(current_setting('zella.deletion_cancel', true), '') <> ''
+                and exists (select 1 from public.business_deletion_requests d
+                             where d.id::text = current_setting('zella.deletion_cancel', true) and d.business_id = new.id
+                               and d.status = 'cancelled' and d.cancelled_at = now() and d.froze_business)) then
       raise exception 'FALLBACK_NUMBER_REQUIRED' using detail = 'A live business is restored only with a valid fallback number.';
     end if;
     -- a live business's forwarding line can't become its fallback number (only a change that breaks a valid number)
@@ -349,4 +360,49 @@ create or replace trigger zella_fallback_number_guard before insert or update of
 drop trigger if exists zella_fallback_number_guard on public.ai_agents;
 create constraint trigger zella_fallback_number_guard after insert or update of is_default, business_id or delete on public.ai_agents
   deferrable initially deferred for each row execute function public.zella_fallback_number_guard();
+-- zella_business_deletion_cancel (sql/zella_account_deletion.sql, applied; reviewer P1 on #681): one change, the
+-- transaction-local flag around its lift of the freeze, so "Keep my account" works for a live business with no valid
+-- fallback number. Production's version (f3e11179817eb9477d4dabcee45c3344) or this file's, otherwise VERSION_MISMATCH.
+do $zdo$
+declare v text;
+begin
+  if to_regprocedure('public.zella_business_deletion_cancel(uuid)') is null or to_regprocedure('public.zella_business_deletion_freeze_note()') is null then
+    raise exception 'VERSION_MISMATCH: zella_business_deletion_cancel or its freeze note is missing (sql/zella_account_deletion.sql)';
+  end if;
+  v := md5(pg_get_functiondef('public.zella_business_deletion_cancel(uuid)'::regprocedure));
+  if v not in ('f3e11179817eb9477d4dabcee45c3344', '56643b66fe8c12d69cb03633bb0d2c88') then
+    raise exception 'VERSION_MISMATCH: zella_business_deletion_cancel is not a version this file was written for (%)', v;
+  end if;
+end $zdo$;
+create or replace function public.zella_business_deletion_cancel(p_business_id uuid)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO ''
+AS $function$
+declare r public.business_deletion_requests;
+begin
+  if auth.uid() is null or not (public.zella_has_role(p_business_id, array['owner']) or public.zella_admin_can('businesses.manage')) then raise exception 'NOT_ALLOWED'; end if;
+  update public.business_deletion_requests set status = 'cancelled', cancelled_by = auth.uid(), cancelled_at = now()
+   where business_id = p_business_id and status in ('requested', 'confirmed', 'blocked') returning * into r;
+  if r.id is null then raise exception 'NOT_FOUND'; end if;
+  -- lift only the freeze this flow put on (an admin's own suspension stays)
+  if r.froze_business then
+    -- the fallback number guard lets exactly this lift through (sql/zella_fallback_number_required.sql, reviewer P1 on
+    -- #681): it restores the state from before the freeze. The flag names this request, only for this statement
+    perform set_config('zella.deletion_cancel', r.id::text, true);
+    update public.businesses set suspended_at = null, suspension_reason = null, updated_at = now()
+     where id = p_business_id and suspension_reason = public.zella_business_deletion_freeze_note();
+    perform set_config('zella.deletion_cancel', '', true);
+  end if;
+  insert into public.audit_logs (business_id, user_id, action, entity_type, entity_id) values (p_business_id, auth.uid(), 'business.deletion_cancelled', 'business_deletion_request', r.id);
+  perform public.zella_resolve_platform_alerts('business_deletion_requested', p_business_id, null, 'Cancelled');
+  return jsonb_build_object('id', r.id, 'status', r.status);
+end $function$;
+do $zdo$ begin
+  if md5(pg_get_functiondef('public.zella_business_deletion_cancel(uuid)'::regprocedure)) <> '56643b66fe8c12d69cb03633bb0d2c88' then
+    raise exception 'VERSION_MISMATCH: the stored zella_business_deletion_cancel differs after the change';
+  end if;
+end $zdo$;
+
 commit;

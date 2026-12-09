@@ -276,18 +276,19 @@ select b.id, b.name from public.businesses b
    `FALLBACK_NUMBER_REQUIRED` for every writer (an owner invitation moved to another business is checked there, and
    sending one, or moving settings onto a live business's default receptionist, waits for a registration of its number in
    progress). Verify: `select count(*) from pg_trigger where tgname = 'zella_fallback_number_guard';` gives 5, and
-   `select md5(pg_get_functiondef('<function>'::regprocedure));` gives, for each of the three functions:
+   `select md5(pg_get_functiondef('<function>'::regprocedure));` gives, for each of the four functions:
    <!-- fallback-md5-start -->
    - `public.zella_fallback_number(uuid,text)`: `f83ffe2c7e5cba586e15d5a4a50ee22f`
-   - `public.zella_fallback_number_guard()`: `69dd74748c2f0f9ce38e4355992faa41`
+   - `public.zella_fallback_number_guard()`: `3fb5cc51a66502df920bf82e01ccadfd`
    - `public.zella_owner_invitation_give_back(uuid,timestamptz,timestamptz)`: `5ef531c015fbe104674062ed1e430f1d`
+   - `public.zella_business_deletion_cancel(uuid)`: `56643b66fe8c12d69cb03633bb0d2c88` (production's `f3e11179` with the flag that lets "Keep my account" lift its freeze; reviewer P1 on #681)
    <!-- fallback-md5-end -->
    The file and its rollback refuse (`VERSION_MISMATCH`, `ROLLBACK_DRIFT`) a `zella_fallback_number_guard` trigger that
    was changed since, rather than replace or drop it. The trigger DDL waits at most 2 seconds for each table's lock (AI-12): if a busy table stops it, nothing changed; run
    it again. `tests/fallback_number_required/run.sh` checks these pins against what it applied.
 
-Rollback: `sql/rollback/zella_fallback_number_required_rollback.sql` (drops the five triggers and three functions, waiting at most 2 seconds for each lock; no row
-changes).
+Rollback: `sql/rollback/zella_fallback_number_required_rollback.sql` (drops the five triggers and three functions, waiting at most 2 seconds for each lock, and puts production's
+`zella_business_deletion_cancel` back exactly; no row changes).
 
 ## Rollback
 

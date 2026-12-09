@@ -67,8 +67,8 @@ setfb "$GA" '"+15125550999"' > /dev/null; q "delete from public.business_invitat
 # (backend review of #681): lines "- `public.<function>`: `<md5>`" between fallback-md5-start and fallback-md5-end
 PINS=$(sed -n '/fallback-md5-start/,/fallback-md5-end/p' "$REPO/docs/admin/DEPLOY_ORDER.md" | sed -nE 's/^ *- `(public\.[^`]+)`: `([0-9a-f]{32})`.*/\1 \2/p')
 r=""; while read -r fn want; do [ -n "$fn" ] && r="$r$fn=$([ "$(q "select md5(pg_get_functiondef('$fn'::regprocedure))")" = "$want" ] && echo ok || echo WRONG) "; done <<< "$PINS"
-[ "$r" = "public.zella_fallback_number(uuid,text)=ok public.zella_fallback_number_guard()=ok public.zella_owner_invitation_give_back(uuid,timestamptz,timestamptz)=ok " ] \
-  && ok "the DEPLOY_ORDER verify step pins all three functions, each as applied" || bad "DEPLOY_ORDER pins: '$r'"
+[ "$r" = "public.zella_fallback_number(uuid,text)=ok public.zella_fallback_number_guard()=ok public.zella_owner_invitation_give_back(uuid,timestamptz,timestamptz)=ok public.zella_business_deletion_cancel(uuid)=ok " ] \
+  && ok "the DEPLOY_ORDER verify step pins all four functions, each as applied" || bad "DEPLOY_ORDER pins: '$r'"
 # settings saved for the first time on a live business's default receptionist (CodeAnt on #681, adc4005b): a live
 # default with no settings row can't get an invalid fallback number by an insert; an insert without one (its other
 # settings) is allowed, as an unchanged missing number never blocks other edits; a valid one is allowed
@@ -236,6 +236,23 @@ RL=$(q "update public.businesses set cancelled_at = null where id = '$B'" 2>&1 |
 [ "$RL" = FALLBACK_NUMBER_REQUIRED ] && [ -n "$(q "select cancelled_at from public.businesses where id = '$B'")" ] \
   && ok "nor is lifting its cancellation (nothing changed)" || bad "lift cancellation without a fallback: [$RL]"
 q "update public.businesses set suspended_at = now(), cancelled_at = null where id = '$B'" > /dev/null
+# Reviewer P1 on #681 (9 Dec 2026), ruling: lifting a deletion freeze passes through, as it restores the exact state from
+# before the freeze. Only zella_business_deletion_cancel, only the suspension that freeze set, in the very transaction
+# that cancels the request (its flag zella.deletion_cancel names that request); never admin reactivation, never
+# cancelled_at, and a flag set by hand doesn't pass
+q "update public.businesses set suspension_reason = public.zella_business_deletion_freeze_note() where id = '$B'" > /dev/null
+RID=$(q "insert into public.business_deletion_requests (business_id, business_name, status, reason, requested_by, confirmed_at, froze_business)
+         values ('$B', 'Birch Test Salon', 'confirmed', 'Closing the shop', '${U}3', now(), true) returning id" | head -1)
+FG=$(q "select set_config('zella.deletion_cancel', '$RID', true); update public.businesses set suspended_at = null, suspension_reason = null where id = '$B'" 2>&1 | sed -E 's/^ERROR: +([A-Z_]+).*/\1/' | grep -v '^DETAIL' | grep -v "^$RID" | head -1)
+[ "$FG" = FALLBACK_NUMBER_REQUIRED ] && [ -n "$(q "select suspended_at from public.businesses where id = '$B'")" ] \
+  && ok "the deletion cancel flag set by hand (its request not cancelled in this transaction) doesn't lift the guard" || bad "forged flag: [$FG]"
+CL=$("${P[@]}" -c "set role authenticated" -c "select set_config('zella.deletion_cancel', '$RID', true); update public.businesses set suspended_at = null, suspension_reason = null where id = '$B'" 2>&1 | grep -c ERROR)
+[ -n "$(q "select suspended_at from public.businesses where id = '$B'")" ] && ok "a signed in client setting the flag can't lift the suspension ($CL refused)" || bad "client flag lifted it"
+DC=$("${P[@]}" -c "select set_config('request.jwt.claims', json_build_object('sub', '${U}3', 'role', 'authenticated')::text, false)" -c "set role authenticated" \
+     -c "select public.zella_business_deletion_cancel('$B') ->> 'status'" 2>&1 | tail -1)
+[ "$DC" = cancelled ] && [ -z "$(q "select suspended_at from public.businesses where id = '$B'")" ] && [ "$(q "select onboarding_status from public.businesses where id = '$B'")" = active ] \
+  && ok "Keep my account: cancelling the deletion lifts its freeze on a legacy live business with no fallback; it is live again" || bad "deletion cancel: [$DC] suspended $(q "select suspended_at is not null from public.businesses where id = '$B'")"
+q "update public.businesses set suspended_at = now(), suspension_reason = null where id = '$B'" > /dev/null
 [ "$(setfb "$GB" '"+15125550777"')" = "" ] || bad "(set up) B's fallback: $(fb "$GB")"
 [ "$(q "update public.businesses set suspended_at = null where id = '$B'" 2>&1 | grep -c ERROR)" = 0 ] && [ -z "$(q "select suspended_at from public.businesses where id = '$B'")" ] \
   && ok "once that fallback is changed, the business is restored" || bad "restore after the fallback changed"
@@ -399,6 +416,8 @@ done
 [[ "$("${P[@]}" -c "set default_transaction_isolation = 'repeatable read'" -f "$RB" 2>&1)" == *ISOLATION_REQUIRED* ]] && [ "$(fns)" = 3 ] && ok "rollback refuses repeatable read" || bad "rb iso"
 "${P[@]}" -f "$RB" > /dev/null 2>&1 && [ "$(fns)" = 0 ] && [ "$(q "select count(*) from pg_trigger where tgname = 'zella_fallback_number_guard'")" = 0 ] && [ "$(setfb "$GA" null)" = "" ] && ok "rollback removes the checks (no row changed)" || bad "rb"
 "${P[@]}" -f "$RB" > /dev/null 2>&1 && ok "rollback twice" || bad "rb twice"
+[ "$(q "select md5(pg_get_functiondef('public.zella_business_deletion_cancel(uuid)'::regprocedure))")" = f3e11179817eb9477d4dabcee45c3344 ] \
+  && ok "the rollback puts zella_business_deletion_cancel back exactly (production's f3e11179)" || bad "deletion cancel after the rollback"
 setfb "$GA" '"+15125550999"' > /dev/null
 "${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(fns)" = 3 ] && ok "applies again" || bad "reapply"
 q "do \$\$ begin execute replace(pg_get_functiondef('public.zella_fallback_number_guard()'::regprocedure), 'begin', 'begin  '); end \$\$" > /dev/null
