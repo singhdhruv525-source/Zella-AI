@@ -283,7 +283,7 @@ Not found (no record anywhere).
 | [D-262](#d-262) | 8 Dec 2026 | Decided (not started; after the open pull requests close) | Screen work: the admin dashboard settings reviewed first, then the whole build team reviews and redesigns the CRM and dashboard screens | screen work in HANDOFF's build list, mock-ups first (D-227) |
 | [D-263](#d-263) | 8 Dec 2026 | Decided (not built; grace mapping to confirm) | The owner's answers on the admin dashboard settings review: two-owner deletion switch, two-person legal publishing, prices only through the owner's price list, two menus stay, grace only on request, sender identity | admin settings rebuild, after the mock-ups are approved (D-262) |
 | [D-272](#d-272) | 9 Dec 2026 | Decided | A number move to a business paused or canceled after approval is canceled when completed; the number stays and an admin is alerted | [#607](https://github.com/singhdhruv525-source/Zella-AI/pull/607) (open), `sql/zella_number_move_closed_destination.sql` |
-| [D-277](#d-277) | 9 Dec 2026 | Decided | Plan limits v1 against price list v11: keep v11, except no limit on minute packs on Nova and Apex, and the business owner raises their own spend cap with no maximum (supersedes D-106 for the spend cap) | This pull request (open), `sql/zella_pricing_v12.sql`, `sql/zella_spend_cap_owner.sql` (built, not applied) |
+| [D-277](#d-277) | 9 Dec 2026 | Decided | Plan limits v1 against price list v11: keep v11, except no limit on minute packs on Nova and Apex, and the business owner raises their own spend cap with no maximum (supersedes D-106 for the spend cap) | [#758](https://github.com/singhdhruv525-source/Zella-AI/pull/758) (open), `sql/zella_pricing_v12.sql`, `sql/zella_spend_cap_owner.sql` (built, not applied) |
 
 ## Each decision
 
@@ -1382,7 +1382,7 @@ your plan are billed up to this amount each month.", audited with who, the old a
 keeps the ability to set it; the $100,000 platform maximum (and the $1,000,000 one on the pay as you go limit) is
 removed. Built in `sql/zella_spend_cap_owner.sql` and Settings, Billing and subscription, Spend cap.
 Supersedes [D-106](#d-106) for the spend cap, and v11's pack minute caps (L3, "Pricing (2 Dec 2026)") for Nova and Apex.
-_(9 Dec 2026; Decided; rules: BIL-1, BIL-5, BIL-8, TEN-9, DB-13; this pull request (open))_
+_(9 Dec 2026; Decided; rules: BIL-1, BIL-5, BIL-8, TEN-9, DB-13; [#758](https://github.com/singhdhruv525-source/Zella-AI/pull/758) (open))_
 
 ## Needs a number or conflicts
 
