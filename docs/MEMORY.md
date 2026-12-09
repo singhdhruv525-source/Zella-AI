@@ -616,6 +616,16 @@ Recommended fix: a new version-guarded SQL file adding the `businesses.manage` c
 
 ## 5. Decisions
 
+- **Dedicated receptionist, step 2c part 2: the sync queue (D-276 spec §3):** built, not applied
+  (`sql/zella_assistant_sync_queue.sql`). The database owns the work (`ARC-4`): mark wanted and dirty (from publish,
+  knowledge and the sweep), claim (one in flight per business, `SKIP LOCKED`, the platform rate), dispatch (`dry_run`
+  while the switch is off) and result (the §3.6 table, reconcile, drift, back-off, dead letter), plus close, freeze and
+  purge handling through `provider_deletions`. Triggers rather than replaced functions, so the rollback is a drop. Known
+  until part 3: the desired hash is md5 of the whole assistant, which holds today's date, so with the switch on every
+  saved assistant would update once a day; part 3 moves the per-call parts into variables. Lesson: a test of the queue
+  must release every envelope it doesn't use, or the claim check (`business_assistants_claim_check`) blocks later
+  updates.
+
 - **Dedicated receptionist, step 2c part 1: the saved receptionist records and the switch (D-276 spec §4, §7.2):**
   built, not applied (`sql/zella_dedicated_receptionist.sql`). Server-only `business_assistants` and
   `business_assistant_events`; `dedicated_receptionist_live` off, an empty pilot scope, 30 Vapi requests a minute; only a
