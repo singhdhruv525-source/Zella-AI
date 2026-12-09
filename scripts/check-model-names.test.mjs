@@ -320,6 +320,23 @@ test("a reasoning-series name split across two added lines still fails, on the l
   assert.deepEqual(words(`step ${m}\nminimal`), []);
 });
 
+// CodeAnt nitpick on #279 (0874c03e, check-model-names.mjs:30): a name split inside the word itself over two added
+// lines ("Gem" at the end of one, "ini" at the start of the next) is one name too: each run is also read with its line
+// breaks taken out, and a name found only that way is reported once, on the line it starts on
+test("a model name split inside the word across two added lines still fails, once, on the line it starts on", () => {
+  for (const [a, b] of [["we used Gem", "ini for this"], ["we used Lla", "ma 3 here"], [`we used ${C} Son`, "net here"],
+    ["we used gemi", "ni-2.5 here"], ["we used G", "PT-4o here"]]) {
+    const r = checkAddedLines(diff("docs/z.md", 10, ["intro", a, b]));
+    assert.equal(r.errors.length, 1, `${a} | ${b}: ${r.errors.join("\n")}`);
+    assert.match(r.errors[0], /docs\/z\.md:11:/);
+  }
+  // a name split at a separator is still reported once, not again from the joined reading
+  const g = checkAddedLines(diff("docs/z.md", 10, ["intro", "we used " + "gem" + "ini-", "2.5 here"]));
+  assert.equal(g.errors.length, 1, g.errors.join("\n"));
+  // ordinary words on either side of a line break stay clean
+  assert.equal(checkAddedLines(diff("docs/z.md", 1, ["the GPU", "5 cores", "step o1", "minimal"])).errors.length, 0);
+});
+
 // reviewer on #279 (9 Dec): a CRLF line break around the suffix's hyphen is one break too (text with Windows endings)
 test("a reasoning-series name split at its hyphen by a CRLF break is found", () => {
   const m = "o" + "1";

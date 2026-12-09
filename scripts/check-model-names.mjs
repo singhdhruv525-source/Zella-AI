@@ -2,7 +2,7 @@
 // Zella Voice check for REL-11: no AI model names in commits, code, docs or pull requests.
 // It checks only what a pull request adds:
 //   1. every line the PR adds, in every changed file (untouched old lines are not checked); added lines next to each
-//      other are checked together, so a name split over two of them is found;
+//      other are checked together, so a name split over two of them is found, even inside the word;
 //   2. the PR's commit messages: dated after COMMIT_CUTOFF they fail, dated before it they only warn, because
 //      commits already pushed can't be rewritten (no force-push, REL-6); squash merge keeps them out of main;
 //   3. the PR title and body, read from the PR_TITLE and PR_BODY environment variables when set.
@@ -136,13 +136,42 @@ function lineRuns(diff) {
 
 // Added lines of a diff: errors fail the check; notes are allowed hits a reviewer should still see. Each hit names the
 // line it starts on.
+// A run's hits: those in its text as written, then those found only once its line breaks are taken out (a name split
+// inside the word, "Gem" at the end of one line and "ini" at the start of the next: CodeAnt nitpick on #279). Each hit
+// gives the run's line index it starts and ends on; a joined hit that starts where a written one does is the same name.
+function runHits(run) {
+  const hits = [];
+  const seen = new Set();
+  for (const hit of findModelNames(run.text)) {
+    const first = run.text.slice(0, hit.column - 1).split("\n").length - 1;
+    const last = first + hit.word.split("\n").length - 1;
+    seen.add(hit.column - 1);
+    hits.push({ ...hit, first, last });
+  }
+  const raw = run.text.split("\n");
+  const lines = raw.map((l) => l.replace(/\r$/, ""));
+  const lineOf = [];   // for each character of the joined text: [its run line, its offset in run.text]
+  let offset = 0;
+  lines.forEach((l, i) => {
+    for (let c = 0; c < l.length; c++) lineOf.push([i, offset + c]);
+    offset += raw[i].length + 1;
+  });
+  for (const hit of findModelNames(lines.join(""))) {
+    const [first, start] = lineOf[hit.column - 1];
+    const [last] = lineOf[hit.column - 1 + hit.word.length - 1];
+    if (first === last || seen.has(start)) continue;   // within one line, or already found as written
+    seen.add(start);
+    hits.push({ ...hit, first, last });
+  }
+  return hits;
+}
+
 export function checkAddedLines(diff, { allowed = ALLOWED_PATHS } = {}) {
   const errors = [];
   const notes = [];
   for (const run of lineRuns(diff)) {
-    for (const hit of findModelNames(run.text)) {
-      const first = run.text.slice(0, hit.column - 1).split("\n").length - 1;
-      const last = first + hit.word.split("\n").length - 1;
+    for (const hit of runHits(run)) {
+      const { first, last } = hit;
       if (!run.added.slice(first, last + 1).includes(true)) continue;   // wholly in unchanged lines: not this PR's
       const line = run.line + first;
       const word = hit.word.replace(/\s+/g, " ");
