@@ -213,4 +213,33 @@ end $zdo$;
 set local client_min_messages = warning;
 drop trigger if exists zella_export_erasure_end on public.business_export_jobs;
 drop function if exists public.zella_export_erasure_end();
+-- zella_export_files back to production's version exactly (580156e5758c1d2fbbcae6e8387969c0), from this file's
+do $zdo$
+declare v text;
+begin
+  if to_regprocedure('public.zella_export_files(uuid,uuid)') is null then raise exception 'ROLLBACK_DRIFT: public.zella_export_files is missing'; end if;
+  v := md5(pg_get_functiondef('public.zella_export_files(uuid,uuid)'::regprocedure));
+  if v = '580156e5758c1d2fbbcae6e8387969c0' then return; end if;   -- already done
+  if v <> '47c98f016eccf41c62ca8ea8e9640b23' then raise exception 'ROLLBACK_DRIFT: public.zella_export_files changed since (%)', v; end if;
+  execute $fn$
+CREATE OR REPLACE FUNCTION public.zella_export_files(p_id uuid, p_token uuid)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+declare j business_export_jobs;
+begin
+  select * into j from business_export_jobs where id = p_id and status = 'running' and claim_token = p_token;
+  if j.id is null then raise exception 'NOT_THIS_CLAIM'; end if;
+  return coalesce((select jsonb_agg(jsonb_build_object('bucket', o.bucket_id, 'path', o.name) order by o.bucket_id, o.name)
+                     from storage.objects o where o.bucket_id in ('business-documents', 'record-files') and o.name like j.business_id::text || '/%'), '[]'::jsonb);
+end
+$function$
+$fn$;
+  if md5(pg_get_functiondef('public.zella_export_files(uuid,uuid)'::regprocedure)) <> '580156e5758c1d2fbbcae6e8387969c0' then
+    raise exception 'ROLLBACK_DRIFT: the restored zella_export_files is not production''s version';
+  end if;
+end $zdo$;
+
 commit;
