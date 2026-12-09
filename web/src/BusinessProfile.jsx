@@ -12,7 +12,8 @@ import { APPT_LABEL, APPT_TONE, changed, clock, friendly, orThrow, sourceLabel, 
 import { humanize } from "./copy/labels";
 import { PeopleAndConsent } from "./BusinessPeople";
 import { formatPhone } from "./lib/format";
-import { PAYMENT_PAUSED, loadPaymentStop, pausedForPayment } from "./paymentStop";
+import { loadPaymentStop } from "./paymentStop";
+import { callbackAt, callbackLine, followAt, followLabel, followStatus } from "./followUps";
 import { escalationWords } from "./callCard.js";
 
 // How someone was added, read as the end of "Guest added yesterday ...": " by phone", " from the website".
@@ -148,23 +149,13 @@ export function CallCard({ call, tz, role, defaultOpen, onChanged, onNotice }) {
   );
 }
 
-function followLabel(f, stop) {
-  if (pausedForPayment(f, stop)) return PAYMENT_PAUSED;
-  const tries = `${f.attempts ?? 0} of ${f.max_attempts ?? 2} tries`;
-  if (f.status === "pending") return "Zella Voice will call to offer a new time";
-  if (f.status === "in_progress") return "Zella Voice is calling to offer a new time";
-  if (f.status === "cancelled") return "Follow up call canceled";
-  const o = { rescheduled: "Rebooked after the follow up call", wants_callback: "Asked for a call from the team", declined: "Declined a new time", no_answer: `No answer after ${tries}`, voicemail: `Voicemail after ${tries}`, failed: `Call failed after ${tries}`, sms_sent: "Text sent offering a new time" };
-  return o[f.outcome] ?? "Follow up finished";
-}
-
-function buildTimeline(person, calls, appts, convos, follows = [], cbs = [], tasks = []) {
+function buildTimeline(person, calls, appts, convos, follows = [], cbs = [], tasks = [], stop = null) {
   const events = [
     ...calls.map((c) => ({ key: `c${c.id}`, at: c.created_at, kind: "call", call: c })),
     ...appts.map((a) => ({ key: `a${a.id}`, at: a.start_time, kind: "appt", appt: a })),
-    ...follows.map((f) => ({ key: `f${f.id}`, at: f.status === "pending" ? f.due_at : (f.completed_at ?? f.updated_at ?? f.due_at), kind: "follow", follow: f })),
+    ...follows.map((f) => ({ key: `f${f.id}`, at: followAt(f), kind: "follow", follow: f })),
     ...convos.map((c) => ({ key: `v${c.id}`, at: c.last_message_at ?? c.created_at, kind: "convo", convo: c })),
-    ...cbs.map((c) => ({ key: `b${c.id}`, at: c.completed_at ?? c.due_at ?? c.created_at, kind: "cb", cb: c })),
+    ...cbs.map((c) => ({ key: `b${c.id}`, at: callbackAt(c, stop, c.completed_at ?? c.due_at ?? c.created_at), kind: "cb", cb: c })),
     ...tasks.map((k) => ({ key: `k${k.id}`, at: k.completed_at ?? k.due_at ?? k.created_at, kind: "task", task: k })),
     { key: "added", at: person.created_at, kind: "added" },
   ].filter((e) => e.at);
@@ -284,7 +275,7 @@ export default function PersonProfile({ personId, workspace, onClose, onChanged,
   const [showErrors, setShowErrors] = useState(false);
   const set = (key) => (e) => setForm({ ...form, [key]: e.target.type === "checkbox" ? e.target.checked : e.target.value });
   const timeline = person
-    ? [...buildTimeline(person, data.calls, data.appts, data.convos, data.follows, data.cbs, data.tasks),
+    ? [...buildTimeline(person, data.calls, data.appts, data.convos, data.follows, data.cbs, data.tasks, data.stop),
       ...data.server.map((e) => ({ key: `s-${e.type}-${e.id}`, kind: `srv-${e.type}`, at: e.at, srv: e }))]
       .sort((a, b) => new Date(b.at) - new Date(a.at))
     : [];
@@ -413,7 +404,7 @@ export default function PersonProfile({ personId, workspace, onClose, onChanged,
                           {e.kind === "appt" && `${e.appt.title}, ${APPT_LABEL[e.appt.status] ?? e.appt.status}${e.appt.attendance_note || e.appt.cancel_reason ? ` (${e.appt.attendance_note || e.appt.cancel_reason})` : ""}`}
                           {e.kind === "convo" && `${e.convo.channel ? humanize(e.convo.channel) : "Message"} conversation${e.convo.subject ? `: ${e.convo.subject}` : ""}`}
                           {e.kind === "follow" && followLabel(e.follow, data.stop)}
-                          {e.kind === "cb" && `${CB_REASON[e.cb.reason] ?? "Callback"}${CB_CLOSED.includes(e.cb.status) ? ", done" : `, due ${formatDay(e.cb.due_at, tz)}`}`}
+                          {e.kind === "cb" && callbackLine(CB_REASON[e.cb.reason] ?? "Callback", e.cb, data.stop, CB_CLOSED.includes(e.cb.status) ? ", done" : `, due ${formatDay(e.cb.due_at, tz)}`)}
                           {e.kind === "task" && `${e.task.title}${e.task.status === "open" ? "" : ", done"}`}
                           {e.kind === "added" && `Added to your ${term("customers").toLowerCase()}`}
                           {e.srv && `${e.srv.title}${e.srv.status ? `, ${humanize(e.srv.status)}` : ""}`}
@@ -493,16 +484,19 @@ export default function PersonProfile({ personId, workspace, onClose, onChanged,
 
             {tab === "followups" && (() => {
               const items = [
-                ...data.cbs.map((c) => ({ key: `cb${c.id}`, at: c.due_at ?? c.created_at, title: CB_REASON[c.reason] ?? "Callback", icon: "phone_callback", done: CB_CLOSED.includes(c.status), detail: `${c.attempts} of ${c.max_attempts} tries${c.summary ? `, ${c.summary}` : ""}`, status: c.status })),
-                ...data.tasks.map((k) => ({ key: `t${k.id}`, at: k.due_at ?? k.created_at, title: k.title, icon: "task_alt", done: k.status !== "open", detail: k.body ?? "", status: k.status })),
-                ...data.follows.map((f) => ({ key: `f${f.id}`, at: f.status === "pending" ? f.due_at : (f.completed_at ?? f.due_at), title: followLabel(f, data.stop), icon: "forward_to_inbox", done: !["pending", "in_progress"].includes(f.status), detail: "", status: f.status })),
+                ...data.cbs.map((c) => ({ key: `cb${c.id}`, at: callbackAt(c, data.stop, c.due_at ?? c.created_at), title: CB_REASON[c.reason] ?? "Callback", icon: "phone_callback", done: CB_CLOSED.includes(c.status), detail: `${c.attempts} of ${c.max_attempts} tries${c.summary ? `, ${c.summary}` : ""}`, status: c.status, row: c })),
+                ...data.tasks.map((k) => ({ key: `t${k.id}`, at: k.due_at ?? k.created_at, title: k.title, icon: "task_alt", done: k.status !== "open", detail: k.body ?? "", status: k.status, row: null })),
+                ...data.follows.map((f) => ({ key: `f${f.id}`, at: followAt(f), title: followLabel(f, data.stop), icon: "forward_to_inbox", done: !["pending", "in_progress"].includes(f.status), detail: "", status: f.status, row: f })),
               ].sort((a, b) => new Date(b.at) - new Date(a.at));
-              return items.length ? items.map((i) => (
-                <div key={i.key} className="ba-mini">
-                  <span><Icon name={i.icon} size="sm" /> {i.title}<small>{when(i.at, tz)}{i.detail ? `, ${i.detail}` : ""}</small></span>
-                  <Pill tone={i.done ? "success" : "warning"}>{i.done ? "Done" : "Open"}</Pill>
-                </div>
-              )) : <p className="ba-muted">No follow ups yet.</p>;
+              return items.length ? items.map((i) => {
+                const [status, tone] = followStatus(i.row, data.stop, i.done);   // "Paused" for a skip during a payment pause
+                return (
+                  <div key={i.key} className="ba-mini">
+                    <span><Icon name={i.icon} size="sm" /> {i.title}<small>{when(i.at, tz)}{i.detail ? `, ${i.detail}` : ""}</small></span>
+                    <Pill tone={tone}>{status}</Pill>
+                  </div>
+                );
+              }) : <p className="ba-muted">No follow ups yet.</p>;
             })()}
           </>
         )}

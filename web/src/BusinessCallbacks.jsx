@@ -6,7 +6,7 @@ import { Empty, Notice, PageHead, Segment, explain, loadPeople, orThrow, useLoad
 import { ATTEMPT_LABEL, CB_CLOSED, CB_REASON, CB_STATUS, NewCallbackModal, PRIORITY_TONE, when } from "./BusinessWork";
 import { Assignee, useRoster } from "./BusinessLeads";
 import { usePhoneUi } from "./navigation/phoneContext";
-import { PAYMENT_PAUSED, PAYMENT_STOP_READ_ONLY, loadPaymentStop, pausedForPayment } from "./paymentStop";
+import { PAYMENT_STOP_READ_ONLY, loadPaymentStop, paymentStopStatus } from "./paymentStop";
 import { Skeleton, SwipeRow } from "./navigation/PhoneNav";
 import { useStopped } from "./paymentStopContext";
 
@@ -110,7 +110,7 @@ function CallbackDetail({ cb, person, last, stop, roster, workspace, startFinish
     onClose();
   }
 
-  const [label, tone] = pausedForPayment(cb, stop) ? [PAYMENT_PAUSED, "warning"] : CB_STATUS[cb.status] ?? [cb.status, ""];
+  const [label, tone] = paymentStopStatus(cb, stop) ?? CB_STATUS[cb.status] ?? [cb.status, ""];
   return (
     <Modal wide title={personName(person) ?? cb.contact_number ?? "Callback"} onClose={onClose} busy={busy}
       description={`${CB_REASON[cb.reason] ?? "Call back"}, ${closed ? `closed ${timeAgo(cb.completed_at ?? cb.updated_at)}` : `due ${when(cb.due_at, tz)}`}`}>
@@ -277,7 +277,7 @@ export function CallbacksPage({ workspace, refreshKey, onNotice, onOpenPerson, o
               const late = active === "overdue" || (active === "now" && new Date(c.due_at).getTime() < now);
               // the same label as the desktop table (UX-1, UX-14). On its own line, with the row's width (no time beside
               // it), so the words are never cut off on a 360 px screen; the time is in the callback's details.
-              const paused = pausedForPayment(c, data.stop);
+              const stopWord = paymentStopStatus(c, data.stop)?.[0];   // paused for payment, or Not sent when unknown
               const actions = closed ? [] : [
                 c.contact_number && !blocked && { key: "call", label: "Call", icon: "call", tone: "call", href: `tel:${c.contact_number}`, onClick: () => callNow(c) },
                 writable && { key: "called", label: "Called", icon: "check", tone: "done", onClick: () => setOpen({ cb: c, finishing: true }) },
@@ -288,8 +288,8 @@ export function CallbacksPage({ workspace, refreshKey, onNotice, onOpenPerson, o
                     {writable && <button type="button" className="pn-check" aria-label={`Mark ${name} called`} onClick={() => setOpen({ cb: c, finishing: true })} />}
                     <button type="button" className="pn-item" aria-haspopup="dialog" onClick={() => setOpen({ cb: c })}>
                       {closed && <span className="pn-lead" aria-hidden="true">{initials(name)}</span>}
-                      <span className="pn-main"><strong>{name}</strong>{paused && <small>{PAYMENT_PAUSED}</small>}<small>{[CB_REASON[c.reason] ?? "Call back", blocked ? "Do not contact" : "", c.summary].filter(Boolean).join(", ")}</small></span>
-                      {!paused && <span className={`pn-meta wide ${late ? "late" : ""}`}>{closed ? timeAgo(c.completed_at ?? c.updated_at) : late ? "Overdue" : when(c.due_at, tz)}</span>}
+                      <span className="pn-main"><strong>{name}</strong>{stopWord && <small>{stopWord}</small>}<small>{[CB_REASON[c.reason] ?? "Call back", blocked ? "Do not contact" : "", c.summary].filter(Boolean).join(", ")}</small></span>
+                      {!stopWord && <span className={`pn-meta wide ${late ? "late" : ""}`}>{closed ? timeAgo(c.completed_at ?? c.updated_at) : late ? "Overdue" : when(c.due_at, tz)}</span>}
                     </button>
                     <button type="button" className="pn-more" aria-label={`More for ${name}`} aria-haspopup="dialog" onClick={() => setOpen({ cb: c })}><Icon name="more_horiz" /></button>
                   </div>
@@ -308,7 +308,7 @@ export function CallbacksPage({ workspace, refreshKey, onNotice, onOpenPerson, o
                   const person = data.people[c.customer_id];
                   const name = personName(person) ?? c.contact_number ?? "Unknown caller";
                   const last = data.last[c.id];
-                  const [label, tone] = pausedForPayment(c, data.stop) ? [PAYMENT_PAUSED, "warning"] : CB_STATUS[c.status] ?? [c.status, ""];
+                  const [label, tone] = paymentStopStatus(c, data.stop) ?? CB_STATUS[c.status] ?? [c.status, ""];
                   const closed = CB_CLOSED.includes(c.status);
                   const blocked = optedOut(person);
                   const late = active === "overdue" || (active === "now" && new Date(c.due_at).getTime() < now);

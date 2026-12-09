@@ -10,7 +10,12 @@
 -- skipped (outcome message_only). Every check for a stopped business is counted in payment_stop_events (area
 -- automations; a dry run while the switch is off, when nothing changes, D-125). Opt-outs are never affected (NN-8).
 -- Required follow-up (logged in SCHEMA_STATUS and DEPLOY_ORDER): once the chains that replace those five functions are
--- applied, a later file changes them to record the reason payment_stopped instead of message_only.
+-- applied, a later file changes them to record the reason payment_stopped instead of message_only, and makes the log
+-- step (zella_log_outbound_sms, zella_log_outbound_email) check the stop again.
+-- Not closed here (CodeAnt on #682, the coordinator's option A, 9 Dec 2026): the stop is checked when a text or email is
+-- prepared. The n8n senders prepare, log and send in one run, so a message already prepared when the stop starts may
+-- still go out, within seconds. The log functions are replaced by five pending chains (texting sender, range guard, stop
+-- line, business email send, #727), so this file does not touch them; the follow-up file above closes it.
 --   zella_payment_stop_state(business): for the business's active members (and Zella Voice admins), whether its
 --     automations are paused for a payment right now, since when and, for its owners and admins only (D-152), why
 --     (past_due or paused_nonpayment, for the banner's words, #683), so the CRM can say "Paused: plan payment needed"
@@ -79,7 +84,7 @@ begin
   if to_regclass('public.zella_function_archive') is null or to_regprocedure('public.zella_message_only(uuid)') is null then
     raise exception 'VERSION_MISMATCH: apply sql/zella_live_switches.sql first';
   end if;
-  if pg_temp.zpsa_archive('public.zella_message_only(uuid)', '176ea134ef1067b01619d89c5ff4decd', '77e1311e44c7ddda984c0480a48880f7') = 'other' then
+  if pg_temp.zpsa_archive('public.zella_message_only(uuid)', '176ea134ef1067b01619d89c5ff4decd', '273deb7f67247660b9fc309cf9191673') = 'other' then
     raise exception 'VERSION_MISMATCH: public.zella_message_only(uuid) is not sql/zella_live_switches.sql''s version or this file''s';
   end if;
   if to_regprocedure('public.zella_payment_stop_state(uuid)') is not null
@@ -94,8 +99,14 @@ declare v_stop boolean;
 begin
   /* zella_payment_stop_automations: stopped for a failed payment pauses the same automations (D-123); counted, a dry
      run while payment_stop_live is off (D-125); every check is counted, also for a business already in message only
-     (CodeAnt on #682) */
-  v_stop := coalesce((public.zella_payment_stop_note(p_business, 'automations') ->> 'enforced')::boolean, false);
+     (CodeAnt on #682). zella_prepare_sms and zella_prepare_email are STABLE and the server's database API runs them in a
+     read-only transaction, where the count can't be written: there the same check answers, uncounted, never an error
+     (CodeAnt nitpick on #682) */
+  if current_setting('transaction_read_only') = 'on' then
+    v_stop := coalesce((public.zella_payment_stop(p_business) ->> 'enforced')::boolean, false);
+  else
+    v_stop := coalesce((public.zella_payment_stop_note(p_business, 'automations') ->> 'enforced')::boolean, false);
+  end if;
   return exists (select 1 from public.business_message_only where business_id = p_business) or v_stop;
 end $$;
 

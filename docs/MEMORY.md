@@ -772,11 +772,29 @@ most often needed:
   `zella_assistant_for_call`: while `payment_stop_live` is on, a stopped business's calls are forwarded to its own
   fallback number (D-76), else closed with the urgent alert `payment_stop_no_number` (D-126); with it off, calls carry on
   unchanged and are only counted as a dry run. Applied before `sql/zella_money_dates.sql`, whose rebuild must
-  accept R12c's gate (engineering order from the main session, not an owner decision).
+  accept R12c's gate (engineering order from the main session, not an owner decision). Since card 10 went to production
+  on 8 Dec 2026 (`sql/zella_calls_at_same_time.sql`, `zella_assistant_for_call` c53f11fc, calls at the same time from the
+  plan), the file accepts that version too and makes card 10's exact change in its own (86d2f66d), so the plan-based
+  limit isn't undone; the rollback gives back the version it replaced, and it reads the `payment_stop_live` row FOR
+  SHARE, so the switch can't be turned on by a direct update while the rollback runs (CodeAnt on #679). The usage
+  outcomes read "Forwarded, plan inactive or minutes unavailable" and "Ended, plan inactive or minutes unavailable": the usage
+  gate also sends an inactive subscription there, and the allowance can be unknown (the owner's wording, 8 Dec 2026;
+  "minutes unavailable" since CodeAnt round 5, the coordinator's decision). The outcome check is added NOT VALID in that
+  file and scanned by the next pending file, `sql/zella_payment_stop_calls_validate.sql`, one transaction of its own
+  (SHARE UPDATE EXCLUSIVE, so a call is never held up; exact rollback back to NOT VALID). Lesson (the reviewer's P1 on
+  #679, 8 Dec 2026): a step after a file's `commit;` breaks the one-transaction rule the release rehearsal enforces
+  (`sql/rollback/validate.py --migration`); a step that must run outside the file's transaction is a pending file of
+  its own, with its own deploy-order line and rollback.
 - **R12d (5 Dec 2026; built, not applied):** option C (main session, engineering): `zella_message_only` also says yes
   during an enforced payment stop, so the five message only functions pause automations; skips read `message_only`, and
-  the CRM shows "Paused: plan payment needed" for those made during the stop. Required follow-up, logged in
-  SCHEMA_STATUS and DEPLOY_ORDER: record `payment_stopped` once the messaging chains are applied. The live switch
+  the CRM shows "Paused: plan payment needed" for those made during the stop. When the stop's state can't be read, a
+  message_only skip shows "Not sent" (neutral), never "Done" (CodeAnt design review on #682, wording A chosen by the
+  coordinator on 9 Dec 2026). Required follow-up, logged in
+  SCHEMA_STATUS and DEPLOY_ORDER: record `payment_stopped` once the messaging chains are applied, and make the log step
+  (`zella_log_outbound_sms`, `zella_log_outbound_email`) check the stop again. Until then the pause covers every text or
+  email prepared after the stop starts; one already prepared in the same n8n run may still go out, within seconds
+  (CodeAnt on #682, option A chosen by the coordinator, 9 Dec 2026: the log functions are replaced by five pending
+  chains, so R12d doesn't touch them). The live switch
   controls (`zella_live_switch_ask_stop`, `zella_live_switch_request_on`) ask the stored message only state, never the
   payment stop (CodeAnt on #682, 8 Dec 2026): a business paused only by the stop can't be "returned to full service"
   by an approval that changes nothing, and an admin can still put it in message only.
@@ -785,9 +803,21 @@ most often needed:
   live version, or when this file's version is installed without its whole archived original. Their rollbacks report a
   missing copy (or a missing `zella_function_archive`) as `ROLLBACK_ARCHIVE_MISSING` and a changed one as
   `ROLLBACK_DRIFT`. Lesson: an archive insert that skips on conflict never proves the rollback can put the original back.
+  Read-only callers (CodeAnt nitpick on #682, 9 Dec 2026): `zella_prepare_sms` and `zella_prepare_email` are STABLE,
+  and the server's database API runs a STABLE function in a read-only transaction, where R12d's count would fail every
+  text and email. `zella_message_only` now answers the same check uncounted there, so texts and emails prepared that way
+  are refused but not counted in `payment_stop_events` (callbacks and follow-up tasks still are). Counting them too
+  needs the two functions made VOLATILE, which moves their md5 in every file that pins them: not done, an open choice.
+  Rollback race (found while checking #682 against #679's fix, 9 Dec 2026): both rollbacks now read the switch's row FOR
+  SHARE, judge a request's expiry by `clock_timestamp()`, and give up after a 2 second lock wait, as R12c's does.
+  R12e's rollback (#683) had the same gap, and R12f's and the packs file's (#691) read the row without FOR SHARE; all
+  fixed the same way (9 Dec 2026).
+  Lesson: every part's rollback guards the switch the same way; check each part when one is fixed.
 - **R12e (5 Dec 2026; built, not applied):** the CRM banner (only while the stop is enforced), Pay now for owners only;
   admins read "An owner can pay on the Billing page" (main session, 5 Dec 2026: TEN-9, the pay page is the owner's; not
-  a new decision). One urgent notification per active owner and admin per stop, from the job `zella_payment_stop_notify`
+  a new decision). Owner decision D-271 (9 Dec 2026, "Pay now for owners only"): Pay now opens the existing Invoices
+  and payments page (no new billing logic) and never shows on a failed read; managers, staff and viewers read "An owner
+  can turn it back on." instead of "The owner knows what to do.", still with no billing words. One urgent notification per active owner and admin per stop, from the job `zella_payment_stop_notify`
   (created switched off; switched on before `payment_stop_live`). The shell hides add and book actions while stopped, and Calendar and Tables hide their own write controls (`stopped` prop; the booking panel says why in the banner's words, PAYMENT_STOP_READ_ONLY). Callbacks, Tasks, Waitlist, Check ins, Leads, Customers, the Inbox, Recurring visits and Resources read the same state from `useStopped()` (`paymentStopContext.js`) and hide their writes too; opt-outs stay (NN-8).
 - **No packs while paused (owner decision D-210 of 5 Dec 2026, making D-206 a server rule; built, not applied):**
   `sql/zella_payment_stop_packs.sql` makes `zella_owner_pack_buy` refuse `PAYMENT_REQUIRED` and auto reload buy
@@ -799,7 +829,7 @@ most often needed:
 - **R12f, the stop on the renewal date (owner decisions D-137, D-136, D-142 of 5 Dec 2026; G-01, G-04; built, not
   applied):** `sql/zella_payment_stop_renewal.sql` makes `zella_payment_stop` also stop a Stripe subscription with
   automatic payment off (`send_invoice`) once its renewal moment passes unpaid (reason `renewal_unpaid`, since the
-  renewal moment); paying ends it at once. Automatic payment on stops only on the failed charge. The notice job finds
+  renewal moment); paying ends it when Zella Voice records Stripe's payment (its invoice.paid event); until then the stop stays. Automatic payment on stops only on the failed charge. The notice job finds
   these businesses and says the bill is unpaid; `zella_payment_stop_state` answers the reason. Turning automatic
   payment back on after the renewal moment keeps the stop until the renewal is paid (D-153; the charge itself is G-28,
   a blocker for switching the stop on). Stripe later marking
@@ -994,6 +1024,42 @@ most often needed:
   columns and, for calls, the recording link and sensitive-industry transcripts and summaries). The two n8n fallback
   model values (`n8n/src/knowledge-draft-plan.js`, `n8n/src/review-draft-plan.js`) were removed by #717, and the
   database fallbacks by `sql/zella_model_defaults.sql` (G-4).
+- **#169 rebuild, D-112 to D-117 (owner, 5 Dec 2026; `docs/admin/PR169_REBUILD_PLAN.md`):** #169 is rebuilt on `main` as
+  small pull requests and then closed by the owner. **D-112:** no read only stage; a failed plan payment stops every
+  automation and the AI receptionist at once (D-63 stands); the business can still sign in, and the app and CRM show a
+  clear alert and notification that its calls are not being handled and that it should pay, with a way to pay. While
+  unpaid it can look at its data and pay, and can't add or change anything until it has paid (built as R12).
+  **D-113:** `auth_invite_emails_live` is a normal live switch (two people on, one off), covers every invitation email
+  (staff and owner), is added switched off; switching it on right after the apply is a separate owner approval.
+  **D-114:** a release request expires on its own only while `number_orders_enabled` is off. **D-115:** admin role
+  changes cover admin, manager, staff and viewer only; owner changes wait for ownership transfer (G4); superseded
+  for the admin path by D-173 (up to Manager only), with D-181 and D-183 (never an existing Admin). **D-116:** the
+  admin plan change is rebuilt too (R11), to the 4 Dec catalog-plan decision, coordinated with #227. **D-117:**
+  overlapping closed periods are refused by one shared database rule; D-163 removed the admin page, so it applies in
+  the business app only (D-157 sets the cases); closed days (R9) are built last.
+- **Failed payment stop, D-123 to D-125 and D-76 (owner, 5 Dec 2026; R12):** a past_due plan subscription counts as
+  stopped at once through one database check (call gate, automation claims, write guard) (D-123); callers are
+  forwarded to the business's own number (D-76 decided); members' writes to every business data table are refused,
+  while opt-outs and consent, paying and billing, sign-in, two-step setup and the person's own profile stay allowed
+  (D-124); all of it behind the live switch `payment_stop_live`, off by default, recording a dry run only while off,
+  turned on with the two-owner approval (D-125). **D-126:** a fallback (forwarding) number is mandatory when a
+  business is created, so a stopped business always has one; no new caller-facing behavior for a missing number; if it
+  is missing anyway, the call gate keeps ending the call politely and raises a platform alert (R12c). **D-131:** the
+  database enforces the fallback number: a live business always has a valid one, replaced but never cleared, creation
+  refuses a business without one; checked on write (no constraint that would fail on existing businesses), with a
+  read-only query in DEPLOY_ORDER listing businesses missing one before the apply (own pull request after R12c).
+  Refined by D-228 (6 Dec 2026): a draft owner invitation during setup is allowed without one; sending the owner
+  invitation, any owner invitation on a live business, and going live are refused without a valid fallback number.
+  **D-132:** while stopped, marking notifications read, support tickets, data requests, exports and cancel or delete
+  requests stay allowed; invitations are refused; removing or deactivating a member stays allowed (R12b).
+  Added to the plan on 8 Dec 2026 (CodeAnt on #296): the one check honors D-154's goodwill grace period once its grant
+  is built (its own pull request; a grant in force is not stopped, an expired one still unpaid is stopped at once);
+  `payment_stop_live` is not turned on while any live business lacks a verified fallback number (D-131's list empty in
+  production, or the owner accepts named exceptions in writing); on screens that write, only the refused actions are
+  disabled and every action R12b allows stays usable. Corrected on 8 Dec 2026 (CodeAnt nitpick on #296), checked
+  against the SQL: production has no immediate stop. A failed charge sets `past_due` and calls are still answered; the
+  sweep marks `paused_nonpayment` after 5 days by default, only while `payments_live` is on; the call gate stops a
+  paused business's calls only while `usage_enforcement.calls` is on (plan item 10 and section 5).
 - **D-127, returning a released number at the plan limit (owner, 5 Dec 2026):** a number assigned back to the business
   it left still counts against that business's plan number limit and is refused when the limit is full; an admin
   pauses another of its numbers or raises the plan first. No exemption is built.
@@ -1088,6 +1154,40 @@ most often needed:
   then reconciled by hand), deploy the previous `owner-provision-business`, then
   `sql/rollback/zella_setup_saves_rollback.sql`, then `sql/rollback/zella_setup_actor_rollback.sql`. Each step needs the owner's approval (NN-4).
 - **One tool policy, emergencies always on (owner, 4 Dec 2026; replaces CodeRabbit PR #228):** the legacy voice actions use the Brain's tool check (`zella_tool_refusal`, one implementation); emergency reporting can never be disabled by a business (AI-4): `report_emergency` is always allowed, and the CRM shows the "Treat emergencies as urgent" switch only while the server still uses it (the screens ask `zella_emergencies_always_on`, which exists only while the migration is applied, so they stay honest before, after and on rollback); the editor writes that flag only while the switch is shown. Built in `sql/zella_tool_policy_shared.sql` (built, not applied); it changes the live receptionist, so the evaluation set runs before it is applied (AI-15).
+- **One callback per refused or failed transfer (owner decision D-95, 5 Dec 2026; `AI-20`):** one refused transfer used
+  to queue two open callbacks for the same call: the calls trigger's urgent `transfer_failed` (when the transfer status
+  becomes `no_one_available` or `failed`) and the transfer action's high `needs_human` (#235's refusal fallback and
+  production's "nobody available" step), because `zella_create_callback` merged only the same number **and** reason.
+  Now the shared writer takes a lock per call and lands the second of those two reasons on the call's open callback:
+  the higher priority (urgent), the summary kept (an "EMERGENCY - " one keeps its words), the other words added to the
+  note once. A different call from the same caller keeps its own callback. When the call has two such open callbacks
+  (an emergency that gave another number keeps its own, #725), the second reason lands on the most urgent, then the
+  "EMERGENCY - " one, then the older, then the smaller id; before 8 Dec 2026 the pick was by time then id, and two
+  callbacks made in one transaction share a time, so the random id decided (review of #292, D-108). Built in
+  `sql/zella_one_callback_per_transfer.sql` (built, not applied; after #235's file and #725's, whose callback key it
+  keeps; brought onto #725 on 8 Dec 2026, when #725 was on production). When the provider reports `failed`, the
+  calls trigger still cancels a system `needs_human` callback of the call before queuing `transfer_failed`; since
+  8 Dec 2026 (CodeAnt nitpick on #278) an emergency's words on that cancelled callback are carried over to the new
+  urgent callback (its summary, with the transfer's words in the note), so they are always on a live callback; D-108 below stops
+  the cancellation itself.
+- **D-108, an emergency callback keeps its words when the transfer failure is reported late (owner, 5 Dec 2026;
+  `AI-20`, D-95):** `sql/zella_emergency_callback_late_failure.sql` (built, not applied; after #235's and #278's files).
+  The calls trigger no longer cancels the call's system `needs_human` callback on `failed` (only on `connected`, as
+  before); the urgent `transfer_failed` lands on it through `zella_create_callback`'s merge, like `no_one_available`.
+  In the merge, an emergency's words ("EMERGENCY - ") take the summary over other words, the earlier words go to the
+  note, so both orders leave one urgent callback with the emergency's words. A non-emergency call whose failure is
+  reported late now also keeps its "needs a person" callback (urgent, the transfer's words in the note) instead of a
+  cancelled one plus a new one. An emergency that gives another number to call keeps its own callback to that number
+  (#725's rule; found on 8 Dec 2026 when this file was brought onto #725), in either order: when the failed transfer
+  came first on the caller ID, the emergency still gets its own callback to the number it gave, with the transfer's
+  words in its note, and the caller ID's callback stays as it is (CodeAnt on #292, 8 Dec 2026). The shared writer also
+  refuses a call of another business (`TENANT_MISMATCH`, TEN-7), as it refuses another business's customer or
+  appointment. When a callback lands on another live callback with the same business, number, reason and customer,
+  the note it brings (the transfer's words collected for an emergency's own callback) is added to that callback's note
+  once instead of being dropped (CodeAnt nitpick on #292, 8 Dec 2026); past 1,000 characters that note loses its
+  oldest words, marked "… " at its start, so the newest words (and "The caller also asked for a person.") always stay
+  (reviews of #292). Callbacks cancelled before the file stay as they are. Tests
+  `tests/emergency_callback_late_failure/run.sh` (23 cases) and `stale_template_test.sh` (a stale passed-in template is refused, never rebuilt).
 - **PR #184 merged onto main's Locations screens (owner, 4 Dec 2026):** where both built the same fix, main's stays
   (`closeMoveWords`, the pilot read's `unknown`, the preview key and clash choice, the team save words). Kept from #184
   because main lacked them: a lost close reply read again and reported once closed (`closedAfterUnknown`), a lost reply
@@ -1934,6 +2034,10 @@ applied or deployed.
   merging.
 - **Production's text sort order differs from the test database.** Use `collate "C"` when comparing ordered lists or
   hashes between them.
+- **An empty read through row security is not "none" (CodeAnt on #276).** The Texting registration card read
+  `business_phone_numbers` itself and said "no active number" when row security (`zella_mfa_required`) had hidden the
+  rows. When the screen states a fact from a read, ask a members' server function that answers it, and show
+  "couldn't check" when the answer can't be read.
 
 - **A business could not be deleted at all before zella_draft_delete.sql.** The privileged audit trigger wrote a row
   pointing at the business being deleted, which failed the audit foreign key. Test any delete path on a business
@@ -1943,6 +2047,44 @@ applied or deployed.
   change a business's languages, the docs said owners could, and the app was built that way, against the owner's rule. An audit of
   the whole chat found more rules missing (`docs/OWNER_DECISIONS_AUDIT.md`). Write every decision into the docs when it
   is made (`AGT-9`).
+- **An empty answer is not "no such database" (8 Dec 2026, CodeAnt on #740).** A test read a failed `psql` lookup's
+  empty output as "the database doesn't exist", and `build_live.sh` then dropped and rebuilt a database that did. Check
+  psql's exit status on every lookup a drop depends on, and refuse when it failed. A test that claims its database names
+  (a session advisory lock on `zella_test_db:<name>`) passes them to `build_live.sh` in `ZELLA_NAME_CLAIMED`; any other
+  `build_live.sh` run refuses a claimed name.
+- **One claim library, not a copy per suite (8 Dec 2026, #740).** Every pull request carried its own copy of the name
+  claim, and CodeAnt kept finding edge cases in each: a template seen as existing and not claimed; a claim session
+  that died while its run went on; a template left behind by a build that failed after making it. A suite now uses
+  `tests/lib/name_claim.sh` (`zclaim_init`, `zclaim_build` or `zclaim_check` plus `zclaim_record`, `zclaim_fail`; the
+  usage is at its top). It runs the isolation check before any connection, claims both names whether or not they
+  exist, and checks the claim session before every build and at cleanup. It drops only what the run made, by OID,
+  or by name only while it still holds a claim it took before the name existed. It fails the run on a lost session, a
+  failed drop or a failed fingerprint. `build_live.sh` skips its claim check for a name only when the claim session
+  named in `ZELLA_NAME_CLAIM_PID` and `ZELLA_NAME_CLAIM_APP` (its process ID and its run-unique application_name, so
+  a reused process ID never passes) is seen alive and holding it in `pg_locks`, so `ZELLA_NAME_CLAIMED` alone is
+  refused. Any other `build_live.sh` naming a claimed name, the template included, is refused at once; before #740 a
+  build naming another build's template waited on its lock file instead.
+  Also: `build_live.sh` writes each claimed database's OID to the run's record (`ZELLA_NAME_CLAIM_OIDS`) as soon as it
+  makes it, so a build that stops part way leaves nothing behind; `zclaim_record` records only while the claim session
+  is seen holding both names before and after its lookup; a template passed in that already exists is never rebuilt (a
+  stale one is refused, by the library and by `build_live.sh` through `ZELLA_NAME_KEEP_TEMPLATE`). A drop is one step
+  with its checks (#681's pattern): in one transaction the name's claim is taken (or seen held by the run's own live
+  claim session), the database renamed to a tombstone name and its OID checked; a database another run has claimed
+  since (even with this run's OID: a template that run is using) or made again under the name is kept and the run
+  fails; only the tombstone is dropped, and the drop counts only when a lookup that succeeded finds that OID gone.
+  The library never expands the coprocess variables Bash unsets when the claim psql exits, so `set -u` can't abort the
+  cleanup (#686). Tests: `tests/lib/name_claim_test.sh`. On main, `tests/phone_routing_identity`,
+  `tests/released_number_moves` and `tests/business_number_moves` use the library (their own claim copies set
+  `ZELLA_NAME_CLAIMED` without a claim session, which `build_live.sh` now refuses). Open pull requests with their own
+  claim copy switch to the library once #740 is on main (the list is in #740's description).
+- **A pull request merged after #740 with its own claim copy broke on main (8 Dec 2026).** #276 merged right after
+  #740 with `tests/texting_send_again/run.sh` still carrying the old inline claim: it set `ZELLA_NAME_CLAIMED` but no
+  claim session (`ZELLA_NAME_CLAIM_PID`, `ZELLA_NAME_CLAIM_APP`), so `build_live.sh` refused it and the suite failed
+  on main with "FAIL build" (0 checks run). The suite now sources `tests/lib/name_claim.sh` like the others (48 checks
+  pass). Before merging a test suite, merge main into the branch and run its suite on the merged result (the project
+  never rebases; merge commits only): a check that passed on its branch proves nothing once a shared harness it
+  depends on has changed. `grep -rln 'ZELLA_NAME_CLAIMED' tests` should list only the
+  library, `build_live.sh` and the claim tests (`tests/lib/name_claim_test.sh`, `tests/resend_lock_order/claim_test.sh`).
 
 ## 7. Where to look
 

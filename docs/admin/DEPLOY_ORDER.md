@@ -787,6 +787,42 @@ the archived version it was made from, and #678's, #725's and #235's rollbacks r
 4. Rollback, if needed: `sql/rollback/zella_emergency_alert_email_rollback.sql`, before #235's rollback. The web app
    and the edge function can stay.
 
+## One callback per refused or failed transfer (owner decision D-95, 5 Dec 2026)
+
+Applies after the section above (pull request #235), and after `sql/zella_callback_customer.sql` (#725, applied on
+production 7 Dec 2026): it builds on #235's `zella_create_callback` with #725's callback key and refuses any other
+version (`VERSION_MISMATCH`). Its line in `deploy-order.txt` is after both. **`sql/zella_contact_window.sql` (as rebuilt
+in #731) must be applied before this file:** contact window accepts production's `zella_create_callback` and #235's on
+it, but not this file's `b4101afb`, so once this file is on, contact window would refuse. In the order, production's
+`da0bf254` becomes `3a3e563f` (contact window), then `8786da22` (#235), then `2390e0c9` (this file). Each step needs the
+owner's approval (`NN-4`).
+
+1. Apply `sql/zella_one_callback_per_transfer.sql` after `sql/zella_tool_policy_shared.sql` (at read committed; it
+   takes the schema change lock). From then on a refused or failed transfer leaves one open callback per call, urgent.
+   When the provider reports the failure after an emergency, the emergency's words move to that urgent callback.
+   Existing open pairs of callbacks stay as they are (no data is changed).
+   Verify: `select md5(pg_get_functiondef('public.zella_create_callback(uuid,text,text,text,text,timestamp with time
+   zone,uuid,uuid,uuid,text,text)'::regprocedure));` returns `b4101afb7bd7287d40e8f73e877719b4` (from #235's
+   `9285ad0b`), or `2390e0c9ea43b34471c738d53e7aa705` (from `8786da22`, when `sql/zella_contact_window.sql` came first).
+2. Rollback, if needed: `sql/rollback/zella_one_callback_per_transfer_rollback.sql`, **before** #235's and #725's
+   rollbacks (both refuse with `ROLLBACK_DRIFT` while this file is applied). It runs the archived text only when it is
+   exactly the paired original (`ROLLBACK_ARCHIVE_MISSING` when there is none). Callbacks merged meanwhile stay as
+   they are.
+3. Then `sql/zella_emergency_callback_late_failure.sql` (owner decision D-108; at read committed, schema change lock).
+   It builds on step 1's `zella_create_callback` and production's `zella_calls_to_callbacks` and refuses any other
+   version (`VERSION_MISMATCH`). From then on an emergency call's one callback keeps its "EMERGENCY - " words and
+   urgency when the transfer failure is reported late, and a failed transfer no longer cancels a callback. An
+   emergency that gives another number keeps its own callback to that number in either order, and the shared writer
+   refuses a call of another business (`TENANT_MISMATCH`). When a callback lands on another live callback with the
+   same business, number, reason and customer, the words it brings in its note are added to that callback's note once;
+   past 1,000 characters the note loses its oldest words (marked "… "), never the newest.
+   Verify: `zella_calls_to_callbacks()` md5 `0c55bd05c3063df786fc7606814b6faa`, `zella_create_callback` md5
+   `0c1142fb262d5883b2b7545d9766ec3f` (from step 1's `b4101afb`), or `5f43e8e3122f1e88f58bd4f3d1d92bd4` (from
+   `2390e0c9`, contact window's).
+   Rollback: `sql/rollback/zella_emergency_callback_late_failure_rollback.sql`, **before** step 2 (step 2 refuses with
+   `ROLLBACK_DRIFT` while this file is applied); it runs the archived texts only when they are exactly the paired
+   originals (`ROLLBACK_ARCHIVE_MISSING` when one is missing). No callback row changes either way.
+
 ## Invitation resend authorization (pull request #239)
 
 `sql/zella_invitation_resend_authorization.sql` is built, not applied. Each step needs the owner's approval on its own,
@@ -982,24 +1018,51 @@ turns the stop on.
    archived first), so no invitation email goes out while the business is stopped: **apply
    `sql/zella_invite_email_gate.sql` first** (otherwise `VERSION_MISMATCH`, nothing changes).
 3. `sql/zella_payment_stop_calls.sql` (R12c), after step 1 (in `docs/admin/deploy-order.txt` right after
-   `zella_payment_stop_writes`). Its change of the outcome check on `assistant_deliveries` (written on every call) waits
+   `zella_calls_at_same_time`, applied to production on 8 Dec 2026, card 10). Its change of the outcome check on `assistant_deliveries` (written on every call) waits
    2 seconds at most for that table (`lock_timeout`, `AI-12`): when calls are busy it stops with "lock timeout" and
    changes nothing, so run it again when calls are quiet; the rollback does the same. It replaces `zella_call_gate` and `zella_assistant_for_call`
-   from production's `sql/zella_call_limits.sql` versions only (`VERSION_MISMATCH` otherwise) and comes before
+   from production's versions only (`VERSION_MISMATCH` otherwise): `sql/zella_call_limits.sql`'s, and for
+   `zella_assistant_for_call` also card 10's `c53f11fc` (`sql/zella_calls_at_same_time.sql`), on which it makes card
+   10's exact change in its own version (`86d2f66d`), so the plan-based limit on calls at the same time is kept; the
+   rollback gives back the version it replaced. Verify after the apply: `select md5(pg_get_functiondef(
+   'public.zella_assistant_for_call(text,text,text)'::regprocedure));` gives `86d2f66d46f0626718765e594c87ff5c` on
+   today's production and comes before
    `sql/zella_money_dates.sql` (see the billing chain notes). No edge function deploy is needed: voice-rules already
    dials `forward_number` and plays the closed message. Forwarding and closing happen only while `payment_stop_live` is
    on; with it off (as applied), calls carry on unchanged and are only counted as a dry run. Verify: `select
-   public.zella_call_gate(<business>) ->> 'payment_stopped';` answers.
+   public.zella_call_gate(<business>) ->> 'payment_stopped';` answers. The file adds the outcome check NOT VALID and
+   never scans it (each file is one transaction, `QA-5`; the reviewer's P1 on #679).
+   Right after it, `sql/zella_payment_stop_calls_validate.sql` (same approval): the scan of that check, in a
+   transaction of its own (VALIDATE takes SHARE UPDATE EXCLUSIVE, so calls go on writing `assistant_deliveries` while
+   it runs); `VERSION_MISMATCH` unless the check is exactly step 3's; it waits 2 seconds at most (`lock_timeout`), and
+   if it stops, run it again (until then new rows are checked all the same). Verify: `select convalidated from
+   pg_constraint where conname = 'assistant_deliveries_outcome_check';` gives `t`. Rollback:
+   `sql/rollback/zella_payment_stop_calls_validate_rollback.sql` (the check back NOT VALID, same definition), before
+   step 3's rollback.
+   Then `sql/zella_delivery_summary_outcomes.sql` (CodeAnt round 3 on #679; its own approval): the AI agents page's
+   7 day summary (`zella_admin_agent_deliveries_summary`) also counts closed_usage, over_call_limit, forwarded_payment
+   and closed_payment calls (four new columns at the end). It only counts, so it needs nothing of step 3, but it is
+   listed after it. A new column changes the result type, so the function is dropped and made again in one
+   transaction with its grants put back exactly (read before, checked after); `VERSION_MISMATCH` unless the function is
+   the applied file's `39670a0a` or this file's `ad61819d`. Deploy the edge (`owner-provision-business`) and the web
+   build after it; both work without it (the extra counts are left out). Rollback:
+   `sql/rollback/zella_delivery_summary_outcomes_rollback.sql` (the archived definition and grants, exactly), before
+   step 3's rollback.
 4. `sql/zella_payment_stop_automations.sql` (R12d), after step 1, `sql/zella_live_switches.sql` and
    `sql/zella_platform_approvers.sql`. It changes `zella_message_only` (live switches' version) and, by one exact text
    each, the switch controls `zella_live_switch_ask_stop` and `zella_live_switch_request_on` (approvers' versions, so
    they ask the stored message only state, never the payment stop; CodeAnt on #682), and adds
    `zella_payment_stop_state`. While it is applied, roll it back before `sql/rollback/zella_live_switches_rollback.sql`
    and `sql/rollback/zella_platform_approvers_rollback.sql` (each refuses on drift). Deploy the web build with it (the
-   CRM's "Paused: plan payment needed").
+   CRM's "Paused: plan payment needed"). Texts and emails prepared through the database API (the STABLE
+   `zella_prepare_sms` and `zella_prepare_email` run read-only there) are refused during an enforced stop but not counted
+   in `payment_stop_events`, so their dry run shows in the callback and follow-up task counts only.
    **Required follow-up:** once the chains that replace `zella_prepare_sms`, `zella_prepare_email`,
    `zella_claim_callbacks`, `zella_claim_followup_calls` and `zella_setup_disabled_tools` are applied, a later file
-   changes them to record the reason `payment_stopped` instead of `message_only` (option C, 5 Dec 2026).
+   changes them to record the reason `payment_stopped` instead of `message_only` (option C, 5 Dec 2026), and makes the
+   log step (`zella_log_outbound_sms`, `zella_log_outbound_email`) check the stop again. Until then a text or email
+   already prepared when the stop starts may still go out, within seconds: the n8n senders prepare, log and send in one
+   run (CodeAnt on #682, option A, 9 Dec 2026).
 4a. `sql/zella_payment_stop_sends.sql` (owner decision D-209 (d)), after step 4. It changes, by one exact text each
    (archived first, `VERSION_MISMATCH` otherwise), production's `zella_meta_claim_outbox` (`bcf30b46…` to `fdacfd89…`),
    `zella_review_claim_posts` (`80818e86…` to `cf902679…`) and `zella_retry_failed` (`40a628f3…` to `c561eae9…`), so a
@@ -1073,7 +1136,9 @@ request to turn it on waits (`ROLLBACK_REQUEST_WAITING`), under the switch's own
 first. R12a's keeps `payment_stop_events` when it has rows. R12d's and the sends file's rollbacks refuse
 `ROLLBACK_ARCHIVE_MISSING` when an archived original (or `zella_function_archive` itself) is missing while the file's
 version is installed, and `ROLLBACK_DRIFT` when an archived copy was changed; both files refuse `VERSION_MISMATCH` on
-an archive row that doesn't match, so the rollback can always put the original back.
+an archive row that doesn't match, so the rollback can always put the original back. R12c's, R12d's, the sends
+file's, R12e's, R12f's and the packs file's rollbacks read the switch's row FOR SHARE (a direct update turning it on waits for them), judge a request's
+expiry by the clock when they check, and stop after a 2 second lock wait, changing nothing: run them again.
 
 ## Undoing a security rule needs an owner's approval (owner decision D-119, 5 Dec 2026)
 
@@ -1361,6 +1426,28 @@ with it. Each step needs the owner's approval on its own, with a backup before a
 4. Rollback if needed: `sql/rollback/run.sh sql/rollback/zella_brand_name_full_rollback.sql ...` (refuses if a function
    changed since; restores every archived body exactly and removes the archive rows).
 
+
+## Texting registration: "Send it again" (owner decision D-93, 4 Dec 2026)
+
+`sql/zella_texting_registration_send_again.sql` lets an owner or admin ask Zella Voice to send the business's texting
+registration again after the carriers ask for a change (M10 "Fix the registration"). The team resubmits by hand; no
+provider is called. Each step needs the owner's approval (`NN-4`):
+
+1. Needs `sql/zella_texting_registration.sql` applied first.
+2. Apply `sql/zella_texting_registration_send_again.sql` (read committed; it takes the schema change lock). Verify:
+   `select count(*) from public.texting_registrations where fix_requested_at is not null;` is 0.
+3. Deploy the web app (the Texting registration card on Messaging setup). It reads only the columns it shows: from step 2
+   members can't read the request's note or who asked (owners and admins read them through
+   `zella_texting_registration_fix_request`), and the card asks `zella_texting_customer_state` whether the business
+   has an active number and texting is switched on, so the web app goes after the file.
+4. Rollback if needed: the web app first, then `sql/rollback/zella_texting_registration_send_again_rollback.sql`
+   (exact, the table's grants included: the file keeps its raw ACL in `zella_migration_values` and the rollback gives
+   every role back what it held, in order; refused once a business has asked: roll forward).
+5. Operations: a `texting_registration_send_again` alert means a business asked. Check its details, resubmit by hand in
+   the carrier provider's dashboard (a live step the owner approves), then record `submitted` with the audited admin
+   function.
+
+It sets a 5 second lock timeout for its table lock (AI-12): if the table is busy it refuses, and is run again.
 ## Refused cross-business requests are recorded (tenant isolation finding F-13, group REC; 5 Dec 2026)
 
 `sql/zella_tenant_mismatch_log.sql` is built, not applied. It adds new objects only: the append only table

@@ -18,111 +18,29 @@
 # review of #682, P3): the apply refuses one that isn't the live version, and a re-run refuses this file's version
 # without its whole archived original (VERSION_MISMATCH); the rollback says ROLLBACK_ARCHIVE_MISSING for a missing copy
 # or archive table and ROLLBACK_DRIFT for a changed copy, each changing nothing.
+# The rollback's switch check (the race found in #682, as #679's): its row read FOR SHARE, so a direct update waits
+# for the rollback, which gives up after 2 seconds changing nothing; a request that expires while the rollback waits
+# for its locks no longer blocks it (tests/lib/lock_proof.sh).
 # Isolated server only (tests/lib/aiphone_fixtures.sh); never production (QA-1). No provider is called. Made up data only.
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}
 # Run-unique database and template names, claimed for the whole run; only what the run made is dropped, by its OID.
 DB=${DB:-zr12_paysends_$$_$RANDOM}; ZPG_TEMPLATE=${ZPG_TEMPLATE:-zr12_paysends_tpl_$$_$RANDOM}
-# Test database names claimed for the whole run (handoff rule 8). Inline copy of #740's tests/lib/name_claim.sh (not
-# merged yet; switch to ". tests/lib/name_claim.sh" once it is): the isolation check first; the database and template
-# names claimed with a session advisory lock whether or not they exist; a failed lookup refuses; the OIDs recorded
-# after every build, a failed one included; only what this run made is dropped, by its OID; a failed drop or fingerprint
-# fails the run. ZELLA_NAME_CLAIMED and ZELLA_NAME_CLAIM_PID are exported for tests/lib/build_live.sh.
-ZCLAIM_REPO=$REPO
-. "$ZCLAIM_REPO/tests/lib/isolated_guard.sh"
-ZCLAIM_READY=0; ZCLAIM_DB=""; ZCLAIM_TPL=""; ZCLAIM_TPL_NEW=0; ZCLAIM_DB_OID=""; ZCLAIM_TPL_OID=""; ZCLAIM_BACKEND=""; ZCLAIM_STATUS=""
-ZCLAIM_FAILS=""; ZCLAIM_ERR=/dev/null   # made by zclaim_init
-# the claims a session (pid) holds among the given quoted names: one row per name held, as tests/lib/build_live.sh checks
-zclaim_held_sql() { local pid=$1; shift; local IFS=,
-  echo "select v.n from (values ($(printf '%s' "$*" | sed 's/,/), (/g'))) v(n) cross join lateral (select hashtextextended('zella_test_db:' || v.n, 0) k) x
-    join pg_locks l on l.locktype = 'advisory' and l.granted and l.pid = $pid and l.objsubid = 1
-     and l.classid = ((x.k >> 32) & 4294967295)::oid and l.objid = (x.k & 4294967295)::oid"; }
-zclaim_psql() { psql -X -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1 -d postgres "$@"; }
-zclaim_fail() { [ -z "$ZCLAIM_FAILS" ] || echo "$*" >> "$ZCLAIM_FAILS"; echo "FAIL $*"; }
-zclaim_oid() { zclaim_psql -c "select oid from pg_database where datname = '$1'"; }   # fails when the lookup failed
-zclaim_ask() {   # one statement on the claim session; prints its one-line answer, or fails when the session didn't answer
-  local got=""
-  { echo "$1" >&"${ZCLAIM_LK[1]}"; } 2> /dev/null || return 1
-  read -r -t 10 got <&"${ZCLAIM_LK[0]}" 2> /dev/null || return 1
-  printf '%s' "$got"; }
-zclaim_alive() {   # the claim session answers and still holds both names
-  [ -n "$ZCLAIM_BACKEND" ] && kill -0 "$ZCLAIM_LK_PID" 2> /dev/null || return 1
-  [ "$(zclaim_ask "select count(*) from ($(zclaim_held_sql "pg_backend_pid()" "'$ZCLAIM_DB'" "'$ZCLAIM_TPL'")) h;")" = 2 ]
-}
-zclaim_check() {
-  zclaim_alive && return 0
-  unset ZELLA_NAME_CLAIMED ZELLA_NAME_CLAIM_PID
-  zclaim_fail "the session holding this run's name claims has ended; nothing more is built (another run may now own $ZCLAIM_DB)"
-  exit 1; }
-zclaim_init() {   # database, template
-  ZCLAIM_DB=$1; ZCLAIM_TPL=$2
-  local n o
-  for n in "$ZCLAIM_DB" "$ZCLAIM_TPL"; do
-    [[ "$n" =~ ^z[a-z0-9_]{1,40}$ ]] || { echo "REFUSED: database name '$n' (z, then lower case letters, digits and _)"; exit 1; }
-  done
-  [ "$ZCLAIM_DB" != "$ZCLAIM_TPL" ] || { echo "REFUSED: the database and the template must differ"; exit 1; }
-  # the isolated test server only, before any connection of this run (CodeAnt on #740)
-  for n in "$ZCLAIM_DB" "$ZCLAIM_TPL"; do zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$n" || exit 1; done
-  ZCLAIM_FAILS=$(mktemp); ZCLAIM_ERR=$(mktemp)
-  trap zclaim_cleanup EXIT
-  coproc ZCLAIM_LK { exec psql -X -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -d postgres 2> "$ZCLAIM_ERR"; }
-  ZCLAIM_LK_PID=$ZCLAIM_LK_PID
-  ZCLAIM_BACKEND=$(zclaim_ask "select pg_backend_pid();") && [[ "$ZCLAIM_BACKEND" =~ ^[0-9]+$ ]] \
-    || { ZCLAIM_BACKEND=""; echo "REFUSED: could not open the claim session to the test server ($ZPG_HOST port $ZPG_PORT): $(head -3 "$ZCLAIM_ERR")"; exit 1; }
-  for n in "$ZCLAIM_DB" "$ZCLAIM_TPL"; do
-    o=$(zclaim_ask "select pg_try_advisory_lock(hashtextextended('zella_test_db:' || '$n', 0));") \
-      || { echo "REFUSED: the claim session stopped answering while claiming $n: $(head -3 "$ZCLAIM_ERR")"; exit 1; }
-    [ "$o" = t ] || { echo "REFUSED: another run is using the name $n (choose another name)"; exit 1; }
-  done
-  o=$(zclaim_oid "$ZCLAIM_DB") || { echo "REFUSED: could not check whether database $ZCLAIM_DB exists; nothing was dropped or made"; exit 1; }
-  [ -z "$o" ] || { echo "REFUSED: database $ZCLAIM_DB already exists; this run uses only a database it makes (choose another name)"; exit 1; }
-  o=$(zclaim_oid "$ZCLAIM_TPL") || { echo "REFUSED: could not check whether database $ZCLAIM_TPL exists; nothing was dropped or made"; exit 1; }
-  ZCLAIM_TPL_NEW=0; [ -z "$o" ] && ZCLAIM_TPL_NEW=1
-  export ZELLA_NAME_CLAIMED="$ZCLAIM_DB $ZCLAIM_TPL" ZELLA_NAME_CLAIM_PID=$ZCLAIM_BACKEND
-  ZCLAIM_READY=1   # both names held and checked: from here on, cleanup drops what this run makes
-}
-zclaim_record() {   # the OIDs of what this run made, as they are now (a failed lookup records nothing)
-  local o
-  o=$(zclaim_oid "$ZCLAIM_DB") && ZCLAIM_DB_OID=$o
-  if [ "$ZCLAIM_TPL_NEW" = 1 ]; then o=$(zclaim_oid "$ZCLAIM_TPL") && ZCLAIM_TPL_OID=$o; fi
-  return 0; }
-zclaim_build() {   # build_live.sh for this run's database; its result, with the OIDs recorded either way
-  zclaim_check
-  ZPG_TEMPLATE=$ZCLAIM_TPL "$ZCLAIM_REPO/tests/lib/build_live.sh" "$ZCLAIM_DB" "$@"; local rc=$?
-  zclaim_record
-  return $rc; }
-zclaim_drop() {   # name, recorded OID, may look up by name (1 when this run claimed it before it existed)
-  local o; o=$(zclaim_oid "$1") || { zclaim_fail "cleanup: $1 could not be checked; it is kept"; return; }
-  [ -n "$o" ] || return 0
-  if [ -z "$2" ]; then
-    [ "$3" = 1 ] || { zclaim_fail "cleanup: $1 has no recorded OID from this run; it is kept"; return; }
-  elif [ "$o" != "$2" ]; then
-    zclaim_fail "cleanup: $1 is not the database this run made (OID $o, made $2); it is kept"; return
-  fi
-  zclaim_psql -c "drop database \"$1\" with (force)" > /dev/null 2>&1 \
-    || { zclaim_fail "cleanup: $1 could not be dropped; drop it by this exact name"; return; }
-  # gone only when the lookup itself succeeded and found nothing: a failed lookup never reads as "dropped"
-  o=$(zclaim_oid "$1") || { zclaim_fail "cleanup: $1 could not be checked after the drop; check it by this exact name"; return; }
-  [ -z "$o" ] || zclaim_fail "cleanup: $1 is still there after the drop; drop it by this exact name"; }
-zclaim_cleanup() {
-  local rc=${ZCLAIM_STATUS:-$?} alive=0
-  [ "$ZCLAIM_READY" = 1 ] && zclaim_alive && alive=1
-  if [ "$ZCLAIM_READY" = 1 ] && [ "${KEEP:-}" != 1 ]; then
-    [ "$alive" = 1 ] || zclaim_fail "the session holding this run's name claims ended before cleanup; only databases with a recorded OID are dropped"
-    zclaim_drop "$ZCLAIM_DB" "$ZCLAIM_DB_OID" "$alive"
-    [ "$ZCLAIM_TPL_NEW" = 1 ] && zclaim_drop "$ZCLAIM_TPL" "$ZCLAIM_TPL_OID" "$alive"
-  fi
-  declare -F zclaim_on_exit > /dev/null && { zclaim_on_exit || zclaim_fail "the run's own cleanup failed"; }
-  kill "${ZCLAIM_LK_PID:-}" 2> /dev/null
-  [ -n "$ZCLAIM_FAILS" ] && [ -s "$ZCLAIM_FAILS" ] && rc=1
-  [ -n "$ZCLAIM_FAILS" ] && rm -f "$ZCLAIM_FAILS" "$ZCLAIM_ERR"
-  exit "$rc"; }
+# The names, the isolation check, the claim held for the whole run, the OIDs and the cleanup are tests/lib/name_claim.sh's
+# (#740): a database that already exists is refused, a name another run holds is refused (tests/lib/build_live.sh
+# refuses any other build of a claimed name), and only what this run made is dropped, by its OID, in the library's
+# rename-then-drop step; a lost claim session, a failed drop or a failed fingerprint fails the run (CodeAnt on #679:
+# no harness keeps its own drop)
+. "$REPO/tests/lib/name_claim.sh"
 zclaim_init "$DB" "$ZPG_TEMPLATE"; export ZPG_TEMPLATE
 zclaim_check
 zella_after_build() { zclaim_record; }   # tests/lib/aiphone_fixtures.sh builds it; its OIDs are recorded at once
 # zella_invite_email_gate first: R12b changes the invitation email gate (CodeAnt on #676) and needs it
 . "$REPO/tests/lib/aiphone_fixtures.sh" zella_invite_email_gate zella_payment_stop zella_payment_stop_writes zella_payment_stop_automations
+[ -n "$ZCLAIM_DB_OID" ] || { zclaim_fail "the database's OID was not recorded"; exit 1; }
+[ "$ZCLAIM_TPL_NEW" = 0 ] || [ -n "$ZCLAIM_TPL_OID" ] || { zclaim_fail "the template's OID was not recorded"; exit 1; }
 F="$REPO/sql/zella_payment_stop_sends.sql"; RB="$REPO/sql/rollback/zella_payment_stop_sends_rollback.sql"
+. "$REPO/tests/lib/lock_proof.sh"
 MO=bcf30b4611a6c8d6ce487d96f44c5105; RP=80818e861c1ade88bfd03d448946d2bd; RF=40a628f33e7d8ba50a66170625b6e7fb   # the live versions this file is written for
 failed_social() { q "insert into public.meta_outbox (business_id, page_id, channel, kind, recipient, text_body, status, attempts, last_error)
                    values ('$1', case when '$1' = '$A' then 'page_a' else 'page_b' end, 'messenger', 'private_reply', 'cmt_$2', 'Retry $2', 'failed', 3, 'graph_error') returning id"; }
@@ -235,6 +153,16 @@ waiting "$A" a3
 # ---- rollback
 [[ "$("${P[@]}" -f "$RB" 2>&1)" == *ROLLBACK_SWITCH_ON* ]] && [ "$(md zella_meta_claim_outbox'(integer)')" = "$M1" ] && ok "the rollback refuses while payment_stop_live is on, changing nothing" || bad "rollback on"
 switch false
+# the race found in #682 (CodeAnt on #679, the same in every part's rollback): tests/lib/lock_proof.sh's two checks
+fps() { echo "$(md zella_meta_claim_outbox'(integer)')/$(md zella_review_claim_posts'(integer)')/$(md zella_retry_failed'(uuid,text,uuid)')"; }
+RF1=$(md zella_retry_failed'(uuid,text,uuid)')
+RQ=$(ps_expired_request "$RB" "zps_$ZCLAIM_DB" fps "$MO/$RP/$RF")
+[ "$RQ" = ok ] && ok "a request that expires while the rollback waits for its locks no longer blocks it (clock_timestamp, not the transaction's start)" \
+  || bad "expired while waiting: $RQ"
+"${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(fps)" = "$M1/$R1/$RF1" ] || bad "(set up) apply again after the expired-request check: $(fps)"
+SR=$(ps_switch_row "$RB" "zps_$ZCLAIM_DB" fps "$M1/$R1/$RF1")
+[ "$SR" = ok ] && ok "while the rollback runs, an update of the switch's row waits for it (the row is read FOR SHARE); it gives up after 2 seconds, changing nothing" \
+  || bad "switch row during the rollback: $SR"
 "${P[@]}" -f "$RB" > /dev/null 2>&1 && [ "$(md zella_meta_claim_outbox'(integer)')/$(md zella_review_claim_posts'(integer)')/$(md zella_retry_failed'(uuid,text,uuid)')" = "$MO/$RP/$RF" ] \
   && [ "$(q "select count(*) from public.zella_function_archive where migration = 'zella_payment_stop_sends'")" = 0 ] && ok "rollback: the three live versions back exactly" || bad "rollback: $("${P[@]}" -f "$RB" 2>&1 | grep -m1 ERROR)"
 "${P[@]}" -f "$RB" > /dev/null 2>&1 && [ "$(md zella_meta_claim_outbox'(integer)')" = "$MO" ] && ok "rollback again changes nothing" || bad "rollback twice"

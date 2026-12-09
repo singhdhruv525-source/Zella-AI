@@ -12,13 +12,18 @@ export function makeTerm(workspace) {
 }
 
 // stop: zella_payment_stop_state (R12e). While the failed payment stop is enforced the receptionist isn't answering, so
-// it never reads as Online (UX-1, NN-11).
+// it never reads as Online (UX-1, NN-11). Nor while the stop isn't known: null before the first answer reads as
+// "Checking…", and a failed or out of date read as "Status unknown" (CodeAnt on #683; wording: coordinator, option A).
 export function receptionistState(workspace, stop) {
   if (stop?.paused) {
     return { label: "Paused for payment", tone: "warning", live: false, note: "Calls are being forwarded to your own phone until the plan is paid." };
   }
   const status = workspace.receptionist?.status;
-  if (status === "active" && workspace.phone_connected) return { label: "Online", tone: "success", live: true };
+  if (status === "active" && workspace.phone_connected) {
+    if (!stop) return { label: "Checking…", tone: "", live: false, note: "" };
+    if (stop.unknown || stop.stale) return { label: "Status unknown", tone: "", live: false, note: "We couldn't check the payment status." };
+    return { label: "Online", tone: "success", live: true };
+  }
   if (status === "paused") return { label: "Paused", tone: "warning", live: false };
   return { label: "Not live yet", tone: "", live: false };
 }
