@@ -1,5 +1,9 @@
 # Card P17: Postgres 17 check (isolated only, never production)
 
+**Done, 8 Dec 2026, before card 01** (isolated clusters only): Postgres 17.12 gave the same results as 16 for every card
+file; the summary is `../evidence/P17-summary.txt`. The plan below is kept as written when this card was prepared,
+before a Postgres 17 binary was available.
+
 Needs: the coordinator's OK to download software into the scratchpad (as on 7 Dec: Postgres 17 from cache.nixos.org with
 `nix build nixpkgs#postgresql_17`, user space, removable). Not production: no approval of a production change.
 
@@ -14,7 +18,7 @@ Steps (isolated, throwaway cluster on port 55437 in the scratchpad, stopped by i
    template name, never `zlive`); check the fingerprint equals `sql/live/production.fingerprint` (256 groups, 4,951 items).
 2. Run `tools/standalone.sh` and `tools/compat.sh` from this plan (kept in the scratchpad) against it for the 16 READY
    files and the D files: each applies alone, runs twice, rolls back exactly; the set applies in card order; every
-   other pending file gives the 16 result. Run each card's own suite (rehearsal.md lists them).
+   other pending file gives the 16 result. Run each card's own suite (each card names it on its "Its own suite" line, `01.md` to `13.md`).
 3. Compare every created function's md5 and every created index, constraint and trigger text with the 16 values on the
    cards. Any difference: the file refuses or its rollback refuses `ROLLBACK_DRIFT` on production; the fix is a reviewed
    PR that adds 17's string to the guard. No production card runs until then.
