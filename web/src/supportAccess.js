@@ -6,15 +6,16 @@ export const canEndSupportAccess = (role) => role === "owner" || role === "admin
 
 // The server's state stands (CodeAnt, PR #274): this device's clock can be ahead of the database, so it never turns an
 // open grant into an ended one or takes its End it now away. It only says when to ask the server again: one second after
-// the next open grant should end, or every 30 seconds while the server still says open after that time. null when
-// nothing is open.
+// the next open grant should end, or every 30 seconds while the server still says open after that time. It can be
+// behind the database too, so a wait read here is never longer than 30 seconds (CodeAnt nitpick on #274): an open
+// grant the database has ended shows as ended within 30 seconds. null when nothing is open.
 export const RECHECK_MS = 30_000;
 export function nextCheckIn(rows, now = Date.now()) {
   if (!Array.isArray(rows)) return null;
   const ends = rows.filter((g) => g?.state === "open" && g.expires_at && !Number.isNaN(Date.parse(g.expires_at))).map((g) => Date.parse(g.expires_at) - now);
   if (!ends.length) return null;
   const next = Math.min(...ends);
-  return next > 0 ? next + 1000 : RECHECK_MS;
+  return next > 0 ? Math.min(next + 1000, RECHECK_MS) : RECHECK_MS;
 }
 
 // Coming back to the page (the tab visible again, or the window focused): ask the server again, so access ended
@@ -34,10 +35,11 @@ export function sortGrants(rows) {
 const LABELS = { open: "Open now", closed: "Ended", expired: "Ended by itself" };
 export const stateLabel = (state) => LABELS[state] ?? "Unknown";
 
-// the answer of zella_support_access_close: changed true means this request ended it
-export function endedMessage(result) {
+// the answer of zella_support_access_close: changed true means this request ended it. Only about that grant: support can
+// open new access for an open ticket (the coordinator's words, 9 Dec 2026; design review on #274)
+export function endedMessage(result, ticket) {
   if (!result || typeof result.changed !== "boolean") throw new Error("Zella Voice didn't confirm the change. Refresh to see whether support access ended.");
-  return result.changed ? "Support access ended. Zella Voice support can't open anything more in your account." : "Support access had already ended. Nothing changed.";
+  return result.changed ? `Support access for ticket ${ticket} ended. Zella Voice support can no longer use it.` : "Support access had already ended. Nothing changed.";
 }
 
 const REFUSALS = [

@@ -55,7 +55,11 @@ export default function SupportAccessPanel({ w }) {
   return (
     <Card title="Support access" sub="When you ask Zella Voice support for help, they may open parts of your account for 2 hours. Everything they open is recorded.">
       {done && <Banner tone="success">{done}</Banner>}
-      {state.error ? (
+      {/* a failed refresh keeps the last rows and their actions, marked as possibly out of date (design review on #274) */}
+      {state.error && state.data ? (
+        <Banner tone="error">We couldn't refresh support access. This shows what we last loaded, which may be out of date. <button type="button" className="zs-link" onClick={() => { setDone(""); state.reload(); }}>Try again</button></Banner>
+      ) : null}
+      {state.error && !state.data ? (
         <Banner tone="error">{state.error} <button type="button" className="zs-link" onClick={() => { setDone(""); state.reload(); }}>Try again</button></Banner>
       ) : state.loading && !state.data ? <Loading /> : !grants.length ? (
         <Empty title="Zella Voice support has no access to your account.">If support opens part of your account for a ticket, it shows here and the owners get an email.</Empty>
@@ -105,10 +109,10 @@ export default function SupportAccessPanel({ w }) {
           onConfirm={async () => {
             const { data, error } = await supabase.rpc("zella_support_access_close", { p_grant: ending.id, p_reason: null });
             if (error) throw new Error(supportAccessError(error));
-            setDone(endedMessage(data));
+            setDone(endedMessage(data, ending.ticket));
             state.reload();
           }}>
-          <p>From now on, Zella Voice support can't open anything in your account. A page they were already loading may still finish. Your ticket stays open, and they may ask you again if they need to.</p>
+          <p>From now on, Zella Voice support can no longer use this access for ticket {ending.ticket}. A page they were already loading may still finish. Your ticket stays open. If support needs access again, it will show here and the owners will get an email.</p>
         </Confirm>
       )}
     </Card>

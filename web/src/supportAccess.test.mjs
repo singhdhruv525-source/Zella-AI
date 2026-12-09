@@ -27,7 +27,9 @@ test("every state has a word (UX-14); an unknown state is never shown as open", 
   assert.equal(stateLabel("weird"), "Unknown");
 });
 test("success words follow what the server changed (UX-2, NN-11)", () => {
-  assert.equal(endedMessage({ changed: true }), "Support access ended. Zella Voice support can't open anything more in your account.");
+  // the coordinator's words, 9 Dec 2026 (design review on #274): only the grant that was ended; support can open new
+  // access for an open ticket, so nothing may say it can't open anything at all
+  assert.equal(endedMessage({ changed: true }, "T-42"), "Support access for ticket T-42 ended. Zella Voice support can no longer use it.");
   assert.equal(endedMessage({ changed: false }), "Support access had already ended. Nothing changed.");
   assert.throws(() => endedMessage(null));
   assert.throws(() => endedMessage({}));
@@ -61,7 +63,11 @@ test("the server's state stands; the page asks the server again when an open gra
   assert.deepEqual(sortGrants(rows).map((r) => `${r.id}:${r.state}`), ["b:open", "a:open", "c:closed"]);
   assert.equal(rows[0].state, "open", "the loaded rows are not changed");
   assert.equal(nextCheckIn(rows, now), 30_000, "past its end here but open on the server: ask again in 30 seconds");
-  assert.equal(nextCheckIn([rows[1], rows[2]], now), 60 * 60 * 1000 + 1000, "one second after the next end time");
+  // CodeAnt nitpick on #274: this device's clock can be behind the database's too, so the wait to the end time read
+  // here is never trusted for longer than 30 seconds: an open grant is asked about again at least every 30 seconds
+  assert.equal(nextCheckIn([rows[1], rows[2]], now), 30_000, "an hour away here: asked again within 30 seconds all the same");
+  assert.equal(nextCheckIn([{ id: "e", state: "open", opened_at: "2026-12-05T11:00:00Z", expires_at: new Date(now + 10_000).toISOString() }], now), 11_000,
+    "one second after the next end time when that comes sooner");
   assert.equal(nextCheckIn([rows[2]], now), null, "nothing open: nothing to ask");
   assert.equal(nextCheckIn(null, now), null);
   assert.equal(nextCheckIn([{ id: "d", state: "open", opened_at: "2026-12-05T11:00:00Z", expires_at: null }], now), null);
@@ -105,4 +111,16 @@ test("the list is asked for again when the person comes back to the page, cheapl
 test("the confirm's buttons are 44 px targets on a phone", () => {
   const css = readFileSync(new URL("./settings/settings.css", import.meta.url), "utf8");
   assert.match(css, /@media \(max-width: 760px\) \{ \.zs-dialog-foot > \.zs-btn \{ min-height: var\(--zella-tap-min\); \} \}/);
+});
+
+// design review on #274 (SupportAccessPanel.jsx:59, :111), the coordinator's words of 9 Dec 2026: a failed refresh keeps
+// the last rows and their End it now, under a banner that says they may be out of date; the confirm speaks only of the
+// grant being ended
+test("a failed refresh keeps the last rows, marked as possibly out of date; the confirm is about this grant only", () => {
+  const src = readFileSync(new URL("./settings/SupportAccessPanel.jsx", import.meta.url), "utf8");
+  assert.match(src, /We couldn't refresh support access\. This shows what we last loaded, which may be out of date\./);
+  assert.match(src, /state\.error && !state\.data \?/, "the plain error only when nothing was loaded");
+  assert.match(src, /From now on, Zella Voice support can no longer use this access for ticket \{ending\.ticket\}\. A page they were already loading may still finish\. Your ticket stays open\. If support needs access again, it will show here and the owners will get an email\./);
+  assert.doesNotMatch(src, /can't open anything in your account/);
+  assert.match(src, /endedMessage\(data, ending\.ticket\)/);
 });
