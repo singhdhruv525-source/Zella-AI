@@ -70,7 +70,7 @@ export default function PhoneTab({ data, setupData, phone, esc, can, businessId,
                   <td><Pill tone={i.status === "active" ? "success" : i.status === "error" ? "danger" : "neutral"}>{i.status}</Pill></td>
                   <td>{i.account_email || <span className="op-muted">Not shown</span>}</td>
                   <td>{formatDateTime(i.last_synced_at)}</td>
-                  <td className="op-muted">{i.error_message ? "The connection reported a problem. The business can reconnect it in Settings, Integrations." : "No problems"}</td>
+                  <td className="op-muted">{i.error_message ? "The connection reported a problem. The business can reconnect it on its Integrations page." : "No problems"}</td>
                 </tr>
               ))}
             </tbody>

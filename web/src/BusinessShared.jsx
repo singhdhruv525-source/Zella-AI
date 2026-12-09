@@ -306,7 +306,7 @@ export function explain(error) {
   if (text.includes("PARTY_SIZE_REQUIRED")) return "Enter how many people the reservation is for: it decides which table they get.";
   if (/SLOT_TAKEN/.test(text) && /no table for|those tables/.test(String(error?.details ?? ""))) return "No table that seats this party is free then. Pick another time, or add them to the waitlist.";
   if (/\bFULL\b/.test(text)) return "That's full. There's no waitlist for it.";
-  if ((m = text.match(/CAPABILITY_OFF:(\w+)/))) return "Your business has this switched off. An owner or admin can turn it on in Settings, Industry and workflows, What your business does.";
+  if ((m = text.match(/CAPABILITY_OFF:(\w+)/))) return "Your business has this switched off. An owner or admin can turn it on in Settings, Your industry, What your business does.";
   if (text.includes("STATUS_IN_USE")) return "Some records still use a status you removed. Move them first, or keep the status.";
   if ((m = text.match(/FIELD_REMOVED:([^\n]+)/))) return `"${m[1].trim()}" can't be removed because it may hold information. Hide it from the table instead.`;
   if ((m = text.match(/FIELD_LOCKED:([^\n]+)/))) return `The type of "${m[1].trim()}" can't change once it exists.`;

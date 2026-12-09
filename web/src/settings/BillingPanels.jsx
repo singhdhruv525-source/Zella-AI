@@ -170,7 +170,7 @@ export function BillingBalancesPanel({ w }) {
           <Card title="Add on packs" sub={PACK_LIFETIME}>
             <Table rows={o.packs} rowKey={(p) => p.code} columns={[["Pack", (p) => `${num(p.quantity)} ${RES[p.resource][1]}`], ["Price", (p) => money(p.price_cents)],
               ["Rolls over if unused", (p) => (p.rollover_if_unused > 0 ? `up to ${num(p.rollover_if_unused)} minutes` : "No")]]} />
-            <Banner>Buy a pack in Billing and subscription, Invoices and payments. It's charged to your saved card.</Banner>
+            <Banner>Buy a pack in Billing and plan, Invoices and payments. It's charged to your saved card.</Banner>
           </Card>
         </>
       );

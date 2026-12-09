@@ -1819,6 +1819,21 @@ applied or deployed.
   `termSentence`), the building blocks (`web/src/ui/`) and a dev-only preview (`/app/preview?industry=<slug>`;
   add `&menu=new` for the grouped menu, which is how the mock-ups are shown; the standalone mock-up and `/app/mockup`
   were removed). The stored industry words fix (sentence case, US spelling) is a separate pull request.
+- **CRM redesign, Settings (batch 1, 9 Dec 2026; branch `claude/crm-settings`, not merged):** 16 categories and 95 pages
+  become a settings home and 12 sections in four groups (Your business, How customers reach you, How your work runs,
+  Money and safety) with My profile apart. The structure is data in `web/src/settings/settingsMap.js`: each new page or
+  tab names the old registry pages it shows, so every page component, its reads, writes and role checks are unchanged;
+  `web/tests/settingsMap.test.mjs` proves each of the 95 old pages (frozen in `web/tests/fixtures/settingsOldPages.json`)
+  has exactly one home and every old address resolves. Decisions taken in the build: pages that drew the same component
+  twice became one page, not tabs (Team members and Team invitations; Service catalog and the receptionist's Services;
+  Usage and charges and Voice usage; Custom fields and Industry fields); "Needs your attention" has no payment method,
+  invitations or seats row and the cards no plan, seats, two step or open requests badge, because no call the CRM
+  already makes returns them; the calendar sign in still returns to `/app/settings/calendar/connections` (the
+  calendar-connect function is not changed) and the redirect to Integrations keeps the query and fragment so the sign
+  in finishes there. Moved settings pages are drawn under their menu page inside their own error boundary.
+  Owner corrections the same day: Settings reuses the settings kit and look (no building block styles); on phones it
+  follows UXKIN Asana (home as grouped lists) and Revolut (a section as rows with icon, name, status); the title block
+  and the Your industry card are industry identity places.
 
 ## 6. Lessons learnt (don't repeat these)
 

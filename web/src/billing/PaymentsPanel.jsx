@@ -420,7 +420,7 @@ export function PackCheckout({ api, businessId, pack, card, onBack, onUpdateCard
         detailsNote={which ? `We'll charge your saved ${which}.` : "We'll charge your saved card."}
         words={{ confirmed: { label: `${label} added`, body: "Thank you. It's ready to use." },
           // the purchase may have reached Stripe before the connection dropped: its state is unknown, never "you weren't charged" (review)
-          network: { label: "We couldn't confirm your payment yet", body: "Please don't pay again; check Billing and subscription in a moment.", action: "Try again" } }}
+          network: { label: "We couldn't confirm your payment yet", body: "Please don't pay again; check Billing and plan in a moment.", action: "Try again" } }}
         onUpdateCard={onUpdateCard}
         start={async () => {
           // a lost reply or a 5xx keeps the key: Try again asks for the SAME purchase, never a second charge (M1)

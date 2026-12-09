@@ -11,7 +11,9 @@ import {
   AutomationsPage, CalendarPage, CallsPage, CustomersPage, LeadsPage,
   MessagesPage, ReceptionistPage,
 } from "./BusinessPages";
-import { BusinessSettingsPage } from "./BusinessSettings";
+import { AutomationEvents, BusinessSettingsPage, CalendarConnections, ReportSchedule } from "./BusinessSettings";
+import { ReviewLinkPanel } from "./BusinessDrafts";
+import { CrossSellPanel } from "./settings/CrossSellPanel";
 import { ReconnectBanner } from "./BusinessReports";
 import { TeamPage } from "./BusinessTeam";
 import { DraftsPage, LiveNoticeBanner, LiveNoticeModal } from "./BusinessDrafts";
@@ -80,7 +82,7 @@ const KNOWN_PAGES = new Set([
   "access", "approvals", "failed", "security", "reports", "record-settings", "integrations", "settings", "spam", "reviews", "scorecards", "money",
 ]);
 
-// Address <-> page:  /app = Today, /app/<key>, /app/records/<type>, /app/settings/<section>.
+// Address <-> page:  /app = Today, /app/<key>, /app/records/<type>, /app/settings/<section>/<page>/<tab>.
 // Paying inside the CRM (owner, 27 Nov 2026): /app/settings/billing/pay/<invoice id> and /app/settings/billing/pack/<code>
 // are their own pages in the CRM shell, opened from Billing and subscription, Invoices and payments.
 function readPage(path, base) {
@@ -90,7 +92,7 @@ function readPage(path, base) {
   if (rest[0] === "settings" && rest[1] === "billing" && (rest[2] === "pay" || rest[2] === "pack") && rest[3]) {
     return { key: "settings", section: "billing", sub: "invoices", pay: { kind: rest[2], id: rest[3] }, extra: rest.length > 4 };
   }
-  if (rest[0] === "settings") return { key: "settings", section: rest[1] ?? null, sub: rest[2] ?? null, extra: rest.length > 3 };
+  if (rest[0] === "settings") return { key: "settings", section: rest[1] ?? null, sub: rest[2] ?? null, tab: rest[3] ?? null, extra: rest.length > 4 };
   return { key: rest[0], section: null, sub: null, extra: rest.length > 1 };
 }
 const pageUrl = (base, key) =>
@@ -119,6 +121,19 @@ function Blocked({ workspace, onSignOut, signOutError }) {
         {signOutError && <p className="ba-error" role="alert">{signOutError}</p>}
       </section>
     </main>
+  );
+}
+
+// Settings pages that moved to a menu page (CRM redesign, settings batch 1), drawn under that page with the
+// settings look they were built with. Its own error boundary keeps the menu page working if it fails.
+function MovedFromSettings({ title, children }) {
+  return (
+    <ErrorBoundary>
+      <section className="zs zh-moved" aria-label={title}>
+        {title && <h2 className="zs-title">{title}</h2>}
+        {children}
+      </section>
+    </ErrorBoundary>
   );
 }
 
@@ -332,6 +347,12 @@ function Workspace({ workspace, workspaces, onSwitch, email, userId, fallbackNam
     setSearch(tabMemory.read(key).search ?? "");
     setPage(key);
   };
+  // An old Settings address whose page now lives elsewhere (settings/settingsMap.js): replace the address, keeping its
+  // query and fragment (the calendar sign in comes back to settings/calendar/connections with them), and say where it went.
+  const settingsMoved = (to, message) => {
+    navigate(`${pageUrl(base, to)}${window.location.search}${window.location.hash}`, { replace: true, force: true });
+    if (message) setNotice(message);
+  };
   const goFromBell = (raw) => {
     const key = raw?.startsWith("settings/") ? raw : pageFor(raw);
     if (canGo(key) || key?.startsWith("settings/")) setPage(key);
@@ -370,6 +391,7 @@ function Workspace({ workspace, workspaces, onSwitch, email, userId, fallbackNam
       {key === "messages" && <MessagesPage workspace={workspace} refreshKey={refreshKey} onOpenPerson={openPerson} />}
       {key === "receptionist" && <ReceptionistPage workspace={workspace} onNotice={setNotice} onReload={onReload} />}
       {key === "automations" && <AutomationsPage workspace={workspace} refreshKey={refreshKey} onNotice={setNotice} />}
+      {key === "automations" && <MovedFromSettings><AutomationEvents /><CrossSellPanel w={workspace} /></MovedFromSettings>}
       {key === "callbacks" && <CallbacksPage workspace={workspace} refreshKey={refreshKey} onNotice={setNotice} onOpenPerson={openPerson} onChanged={countAttention} />}
       {key === "tasks" && <TasksPage workspace={workspace} refreshKey={refreshKey} onNotice={setNotice} onOpenPerson={openPerson} onChanged={tasksChanged} />}
       {key === "dispatch" && <DispatchPage workspace={workspace} refreshKey={refreshKey} onNotice={setNotice} onOpenPerson={openPerson} />}
@@ -380,6 +402,7 @@ function Workspace({ workspace, workspaces, onSwitch, email, userId, fallbackNam
       {key === "waitlist" && <WaitlistPage workspace={workspace} term={term} refreshKey={refreshKey} onNotice={setNotice} onOpenPerson={openPerson} />}
       {key === "spam" && <SpamPage workspace={workspace} onNotice={setNotice} onOpenPerson={openPerson} />}
       {key === "reviews" && <ReviewsPage workspace={workspace} onNotice={setNotice} />}
+      {key === "reviews" && <MovedFromSettings><ReviewLinkPanel workspace={workspace} /></MovedFromSettings>}
       {key === "scorecards" && <ScorecardsPage workspace={workspace} />}
       {key === "knowledge" && <KnowledgePage workspace={workspace} refreshKey={refreshKey} onNotice={setNotice} />}
       {key.startsWith("rec:") && records.types.find((t) => `rec:${t.key}` === key) && (
@@ -401,11 +424,14 @@ function Workspace({ workspace, workspaces, onSwitch, email, userId, fallbackNam
       {key === "inbox" && <InboxPage workspace={workspace} refreshKey={refreshKey} onNotice={setNotice} onOpenPerson={openPerson} />}
       {key === "lead-sources" && <LeadSourcesPage workspace={workspace} refreshKey={refreshKey} />}
       {key === "reports" && <ReportsPage workspace={workspace} refreshKey={refreshKey} />}
+      {key === "reports" && <MovedFromSettings title="Reporting preferences"><ReportSchedule key={`${workspace.id}:${workspace.role}`} w={workspace} /></MovedFromSettings>}
       {key === "integrations" && <IntegrationsPage workspace={workspace} refreshKey={refreshKey} onNotice={setNotice} />}
+      {key === "integrations" && <MovedFromSettings title="Calendar accounts"><CalendarConnections w={workspace} /></MovedFromSettings>}
       {key === "settings" && route.pay && (
         <Suspense fallback={<Loading text="Loading…" />}><BillingPayRoute workspace={workspace} kind={route.pay.kind} id={route.pay.id} base={base} /></Suspense>
       )}
-      {key === "settings" && !route.pay && <BusinessSettingsPage workspace={workspace} email={email} userId={userId} records={records} onSignOut={signOut} signOutError={signOutError} section={route.section} sub={route.sub} onGo={setPage} onReload={onReload} onOpenPerson={openPerson} onNotice={setNotice} />}
+      {key === "settings" && !route.pay && <BusinessSettingsPage workspace={workspace} email={email} userId={userId} records={records} onSignOut={signOut} signOutError={signOutError} section={route.section} sub={route.sub} tab={route.tab}
+        tables={caps ? Boolean(caps.tables?.enabled) : null} onGo={setPage} onRedirect={settingsMoved} onReload={onReload} onOpenPerson={openPerson} onNotice={setNotice} />}
     </>
   );
 
