@@ -11,8 +11,10 @@ Rules that shape it: `NN-1`, `NN-3`, `NN-6`, `NN-10`, `NN-11`, `ARC-1` to `ARC-9
 ## 1. Short answer for the owner
 
 **Port-out is promised but not built.** REQ-BIL-50 and the draft Terms (`legal-drafts/..._Terms_and_Conditions_DRAFT.md`
-12.8) both say a business can port its numbers out at no charge, and that Zella Voice numbers are released 30 days
-after cancellation unless ported out. Nothing in the repository does either.
+12.8) both say a business can port its numbers out at no charge. On release, REQ-BIL-50 now follows D-102 (5 Dec
+2026): a cancelled business's numbers are released when the cancellation takes effect, after a plain warning to port
+them out first; only the draft Terms still say "released 30 days after cancellation unless ported out", and need the
+same change. Nothing in the repository does either yet.
 
 What I checked, and what I found:
 
