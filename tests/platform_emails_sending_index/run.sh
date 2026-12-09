@@ -75,8 +75,9 @@ q "select pg_terminate_backend(pid) from pg_stat_activity where datname = curren
 q "drop index public.staff_notifications_sending_idx; create index staff_notifications_sending_idx on public.staff_notifications (claimed_at, id) where delivery_status = 'sending'" > /dev/null
 CHANGED=$(idx); out=$("${P[@]}" -f "$RB" 2>&1)
 [[ "$out" == *ROLLBACK_DRIFT* ]] && [ "$(idx)" = "$CHANGED" ] && [ "$(rec)" = 1 ] && ok "the rollback refuses a changed index, changing nothing" || bad "rollback drift: $out"
-q "drop index public.staff_notifications_sending_idx; create index staff_notifications_sending_idx on public.staff_notifications (claimed_at) where delivery_status = 'sending'" > /dev/null
-"${P[@]}" -f "$RB" > /dev/null 2>&1 && [ "$(cat_)" = "$BEFORE" ] && [ "$(rec)" = 0 ] || bad "cleanup after the drift check"
+q "drop index public.staff_notifications_sending_idx" > /dev/null
+q "delete from public.zella_function_archive where migration = 'zella_platform_emails_sending_index'" > /dev/null
+[ "$(cat_)" = "$BEFORE" ] && [ "$(rec)" = 0 ] || bad "cleanup after the drift check"
 
 # the owner's CONCURRENTLY prebuild: taken over as it is (no record), kept by the rollback
 q "create index concurrently staff_notifications_sending_idx on public.staff_notifications (claimed_at) where delivery_status = 'sending'" > /dev/null
@@ -84,6 +85,19 @@ OID0=$(q "select to_regclass('public.staff_notifications_sending_idx')::oid")
 "${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(idx)" = "$WANT" ] && [ "$(rec)" = 0 ] && [ "$(q "select to_regclass('public.staff_notifications_sending_idx')::oid")" = "$OID0" ] \
   && ok "takes over the owner's concurrent prebuild as it is (no second build, no created record)" || bad "prebuild take over"
 "${P[@]}" -f "$RB" > /dev/null 2>&1 && [ "$(idx)" = "$WANT" ] && ok "the rollback keeps an index the file did not build" || bad "rollback dropped the prebuilt index"
+q "drop index public.staff_notifications_sending_idx" > /dev/null
+
+# the file's own index dropped by hand and prebuilt CONCURRENTLY: its record is stale (CodeAnt on #770). A re-run drops
+# the stale record, and the rollback keeps the prebuilt index; a rollback straight after does the same
+"${P[@]}" -f "$F" > /dev/null 2>&1; q "drop index public.staff_notifications_sending_idx" > /dev/null
+q "create index concurrently staff_notifications_sending_idx on public.staff_notifications (claimed_at) where delivery_status = 'sending'" > /dev/null
+"${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(rec)" = 0 ] && "${P[@]}" -f "$RB" > /dev/null 2>&1 && [ "$(idx)" = "$WANT" ] \
+  && ok "a re-run after a hand drop and prebuild drops the stale record; the rollback keeps the prebuilt index" || bad "stale record on re-run: rec $(rec) idx $(idx)"
+q "drop index public.staff_notifications_sending_idx" > /dev/null
+"${P[@]}" -f "$F" > /dev/null 2>&1; q "drop index public.staff_notifications_sending_idx" > /dev/null
+q "create index concurrently staff_notifications_sending_idx on public.staff_notifications (claimed_at) where delivery_status = 'sending'" > /dev/null
+"${P[@]}" -f "$RB" > /dev/null 2>&1 && [ "$(idx)" = "$WANT" ] && [ "$(rec)" = 0 ] \
+  && ok "the rollback keeps an index prebuilt after the file's own was dropped, and removes the stale record" || bad "stale record on rollback: rec $(rec) idx $(idx)"
 q "drop index public.staff_notifications_sending_idx" > /dev/null
 
 "${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(idx)" = "$WANT" ] && [ "$(rec)" = 1 ] && [ "$(cat_)" = "$AFTER" ] && ok "applies again after the rollback, as the first time" || bad "re-apply"
