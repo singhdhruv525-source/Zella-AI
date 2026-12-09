@@ -26,7 +26,7 @@
 --   number, true/false, statuses and kinds included: a JSON payload doesn't guarantee what they hold) becomes
 --   '[removed]', including a sender's or recipient's id.
 -- VERSION GUARD (DB-3): zella_erase_customer_records must be follow up 2's version a212e45aabb4b3e7b50ed4c1dae9a4f1
--- (-> 20a118e65431ef3fc750ccf5ffe7052f) or this file's; zella_erase_redact_json absent or this file's (6b62a434c28867e891ddb198de0d5151).
+-- (-> 20a118e65431ef3fc750ccf5ffe7052f) or this file's; zella_erase_redact_json absent or this file's (c3ec3c4bf1205210834da96604862e36).
 -- Otherwise VERSION_MISMATCH and nothing changes.
 -- ORDER: right after sql/zella_erase_customer_export_copies.sql. Runs at read committed only, after the schema change
 -- lock. SAFE TO RUN TWICE (DB-2).
@@ -46,7 +46,7 @@ select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
 -- the JSON redaction helper: absent or exactly this file's version (no grants)
 do $zdo$ begin
   if to_regprocedure('public.zella_erase_redact_json(jsonb)') is not null
-     and md5(pg_get_functiondef(to_regprocedure('public.zella_erase_redact_json(jsonb)'))) <> '6b62a434c28867e891ddb198de0d5151' then
+     and md5(pg_get_functiondef(to_regprocedure('public.zella_erase_redact_json(jsonb)'))) <> 'c3ec3c4bf1205210834da96604862e36' then
     raise exception 'VERSION_MISMATCH: public.zella_erase_redact_json(jsonb) exists with another definition';
   end if;
 end $zdo$;
@@ -63,13 +63,13 @@ as $function$
   -- contact's id is removed too, under any key that names one (sender_customer_id, from_contact_id; CodeAnt on #696),
   -- and a caller's, participant's or author's, plural words too (reviewer on #696), since it identifies the person;
   -- a time must have its time of day (a date alone is removed), and one under a key naming a birth (birth_at, dob_at)
-  -- is removed whatever it holds. Used only by zella_erase_customer_records; no grants.
+  -- is removed whatever it holds (birth, birthday, birthdate, dob). Used only by zella_erase_customer_records; no grants.
   select case jsonb_typeof(p)
     when 'object' then coalesce((select jsonb_object_agg(e.key,
            case when jsonb_typeof(e.value) = 'string'
                  and ((e.key ~ '^(id|[a-z_]*_id)$' and e.key !~ '(^|_)(senders?|from|recipients?|to|contacts?|callers?|participants?|authors?)(_|$)'
                        and e.value #>> '{}' ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$')
-                   or (e.key ~ '^[a-z_]*_at$' and e.key !~ '(^|_)(birth|dob)(_|$)'
+                   or (e.key ~ '^[a-z_]*_at$' and e.key !~ '(^|_)(birth|birthday|birthdate|dob)(_|$)'
                        and e.value #>> '{}' ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}[T ][0-9]{2}:[0-9]{2}(:[0-9]{2}(\.[0-9]+)?)?(Z|[+-][0-9]{2}(:?[0-9]{2})?)?$'))
                 then e.value
                 else public.zella_erase_redact_json(e.value) end) from jsonb_each(p) e), '{}'::jsonb)
