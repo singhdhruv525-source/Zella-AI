@@ -30,13 +30,13 @@ run() { out=$(ZTEST_DB=$1 bash "$SUITE" 2>&1); rc=$?; t=$(dboid "$ZPG_TEMPLATE")
 
 mk "$PRE" || { bad "the marker database $PRE could not be made"; exit 1; }
 run "$PRE"
-[ $rc -ne 0 ] && [[ "$out" == *"$PRE already exists"* ]] && ! grep -q '^PASS' <<< "$out" && same "$PRE" \
+[ $rc -ne 0 ] && [[ "$out" == *"'$PRE' already exists"* ]] && ! grep -q '^PASS' <<< "$out" && same "$PRE" \
   && ok "ZTEST_DB naming an existing database: refused up front, nothing run, the database kept (same OID, its rows)" \
   || bad "existing ZTEST_DB: rc $rc, kept: $(same "$PRE" && echo yes || echo no), $(grep -m2 -E 'REFUSED|PASS|FAIL' <<< "$out")"
 for x in $SUFFIXES; do
   N=${PRE}d; mk "$N$x" || { bad "the marker database $N$x could not be made"; continue; }
   run "$N"
-  [ $rc -ne 0 ] && [[ "$out" == *"$N$x already exists"* ]] && ! grep -q '^PASS' <<< "$out" && [ -z "$(dboid "$N")" ] && same "$N$x" \
+  [ $rc -ne 0 ] && [[ "$out" == *"'$N$x' already exists"* ]] && ! grep -q '^PASS' <<< "$out" && [ -z "$(dboid "$N")" ] && same "$N$x" \
     && ok "a derived name ($x) already there: refused up front, nothing built or run, that database kept (same OID, its rows)" \
     || bad "existing $N$x: rc $rc, kept: $(same "$N$x" && echo yes || echo no), $(grep -m2 -E 'REFUSED|PASS|FAIL' <<< "$out")"
   dropmade "$N$x"

@@ -75,7 +75,7 @@ for t in "$HERE"/*_test.sql; do
   fi
   SEC_RAN=$((SEC_RAN + 1))   # its setup worked: it runs now
   out=$($PSQL -d "$db" -f "$t" 2>&1); code=$?
-  echo "$out" | grep -o 'PASS .*'
+  echo "$out" | grep -o -E '(PASS|SKIP) .*'
   [ $code -ne 0 ] && fail "$name: $(echo "$out" | grep -m1 -A2 -E 'ERROR|Assert')"
   [ -x "$HERE/${name}_concurrency.sh" ] && { "$HERE/${name}_concurrency.sh" "$db" || fail "$name concurrency"; }
   [ -n "$FROM" ] && dropmade "$db"

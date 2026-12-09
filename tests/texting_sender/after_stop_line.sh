@@ -38,23 +38,13 @@ F="$REPO/sql/zella_texting_sender.sql"; RB="$REPO/sql/rollback/zella_texting_sen
 SL="$REPO/sql/zella_sms_stop_line.sql"; SLR="$REPO/sql/rollback/zella_sms_stop_line_rollback.sql"
 CWR="$REPO/sql/rollback/zella_contact_window_rollback.sql"
 passes=0; fails=0; ok() { echo "PASS $*"; passes=$((passes + 1)); }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }
-# every database this run makes is recorded by its OID once it exists, and only that very database is dropped (the
-# MADE/dropmade pattern of tests/security/run.sh): a name that already exists is refused, never dropped or rebuilt
-# (CodeAnt on #732). Each name is taken with create database, which fails when it exists, before it is built
-declare -A MADE=()
+# every database this run makes is recorded by its OID in this run's own list (tests/lib/isolated_guard.sh, #288): a name
+# that already exists is refused, never dropped or rebuilt; one is dropped only while it is the very database this run
+# recorded (zella_own_db_drop), and whatever is left is dropped at exit by the handler zella_install_cleanup_trap
+# installs (build_live.sh records each build in the list itself). Two runs at once with the same ZTEST_DB are not
+# supported (the default is run-unique)
+zella_install_cleanup_trap
 dboid() { "${P[@]}" -d postgres -c "select oid from pg_database where datname = '$1'"; }
-mark() { local o; o=$(dboid "$1") || { echo "FAIL $1: its OID could not be read; if this run made it, drop it by this exact name"; exit 1; }
-  if [ -n "$o" ]; then MADE[$1]=$o; else unset "MADE[$1]"; fi; }
-claim() { zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$1" || exit 1
-  [ -z "$(dboid "$1")" ] && "${P[@]}" -d postgres -c "create database \"$1\"" > /dev/null 2>&1 \
-    || { echo "REFUSED: $1 already exists (or could not be made); this suite uses only databases it creates: set ZTEST_DB to a new name" >&2; exit 1; }
-  mark "$1"; }
-dropmade() { local o rec=${MADE[$1]:-}; unset "MADE[$1]"; [[ "$rec" =~ ^[0-9]+$ ]] || return 0
-  o=$(dboid "$1") || { echo "FAIL cleanup: $1 could not be checked; drop it by this exact name if it is this run's"; return 1; }
-  [ "$o" = "$rec" ] || return 0   # gone, or another database of that name since: never dropped
-  "${P[@]}" -d postgres -c "drop database if exists \"$1\" with (force)" > /dev/null 2>&1 && [ -z "$(dboid "$1")" ] \
-    || { echo "FAIL cleanup: $1 could not be dropped; drop it by this exact name"; return 1; }; }
-trap 'rc=$?; for d in "${!MADE[@]}"; do dropmade "$d" || rc=1; done; exit $rc' EXIT
 # every name this run will make, checked before anything is built: a name too long or one that already exists stops
 # the suite here, never halfway
 for n in "$DB" "${DB}_m"; do
@@ -74,8 +64,10 @@ THREE="select left(md5(pg_get_functiondef('$SIG_PS'::regprocedure)), 8) || '/' |
 secret() { q "insert into vault.secrets (name, secret) values ('zella_contact_hash_key', 'test-secret-contact-key')" > /dev/null; }
 chain() { for f in "$@"; do e=$(err "$(s "$f")"); [ -z "$e" ] || { echo "$f:$e"; return; }; done; }
 # a fresh build of $DB: the copy this run made before (if any) is dropped first, by its OID; the name is then taken anew
-fresh() { dropmade "$DB" || finish; claim "$DB"; "$REPO/tests/lib/build_live.sh" "$DB" --until zella_message_caller_match > /dev/null; local rc=$?
-  mark "$DB"; [ $rc = 0 ] || { bad "build"; finish; }; }
+# a build: the name is checked absent first (zella_own_db_absent); build_live.sh makes it and records it in this run's
+# list, whether the build worked or not, and refuses a name that is not this run's, never dropping it (#288)
+fresh() { zella_own_db_drop "$ZPG_HOST" "$ZPG_PORT" "$DB" || finish; zella_own_db_absent "$ZPG_HOST" "$ZPG_PORT" "$DB" || exit 1; "$REPO/tests/lib/build_live.sh" "$DB" --until zella_message_caller_match > /dev/null; local rc=$?
+  [ $rc = 0 ] || { bad "build"; finish; }; }
 MSO="zella_customer_timezone zella_reminder_times zella_usage_month"
 
 fresh; secret
@@ -152,8 +144,8 @@ t "business C's refusal naming B's claimed task leaves B's task in progress (TEN
 # a core function missing (and its archived copy too): the rollback refuses, changing nothing, rather than dropping the
 # helpers and committing with the function absent (CodeAnt on #732)
 M=${DB}_m; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$M" || exit 1
-if [ -z "$(dboid "$M")" ] && "${P[@]}" -d postgres -c "create database \"$M\" template \"$DB\"" > /dev/null 2>&1; then
-  mark "$M"; o=$DB; DB=$M
+if zella_own_db_copy "$ZPG_HOST" "$ZPG_PORT" "$M" "$DB"; then
+  o=$DB; DB=$M
   q "delete from public.zella_function_archive where migration = 'zella_texting_sender' and signature = '$SIG_LO';
      drop function public.zella_log_outbound_sms(uuid,uuid,text,text,text,text,text,jsonb)" > /dev/null
   M0=$(fp)

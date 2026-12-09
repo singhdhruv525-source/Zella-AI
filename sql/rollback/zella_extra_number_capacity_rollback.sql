@@ -7,8 +7,8 @@ begin;
 do $$
 declare s text; d text;
   known constant jsonb := '{
-    "public.zella_entitlement_allows(uuid,text,numeric)": ["bc8c784d985dce043ad09aae75063518", "652abf0414775b3a84c42e6f6ab226f1"],
-    "public.zella_plan_limit_state(uuid)": ["66bd323578005c04d362f121ad1f7dca", "c7049449cbf85097b4f79cf5530d8c99"]
+    "public.zella_entitlement_allows(uuid,text,numeric)": ["a205b26bbf20bd19a315aa75773114dc", "14ce759609e94c688c5bc799a94a0794"],
+    "public.zella_plan_limit_state(uuid)": ["64fb7533e21aed5965d5b2e4c369c8e8", "04b29e2e5ba2f02b1c953190c079602e"]
   }';
   owned constant jsonb := '{
     "public.zella_extra_numbers_paid(uuid)": "9a58a11c1970357ca7f85024b42e5a0f"

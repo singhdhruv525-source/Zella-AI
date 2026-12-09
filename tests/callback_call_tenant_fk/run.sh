@@ -13,20 +13,11 @@ export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-
 DB=${ZTEST_DB:-zcb_fk_$$}
 . "$REPO/tests/lib/isolated_guard.sh"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB" || exit 1
 P=(psql -X -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d "$DB" -qtAX -v ON_ERROR_STOP=1)
-PD=(psql -X -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d postgres -qtAX -v ON_ERROR_STOP=1)
-# the database this run makes (ZTEST_DB, default zcb_fk_<pid>) is recorded by its OID each time it is built, and only
-# that very database is dropped (the MADE/dropmade pattern of tests/security/run.sh): a name that already exists is
-# refused, never dropped or rebuilt (build_live.sh drops its target first). Each build takes the name with create
-# database, which fails when it exists
-dboid() { "${PD[@]}" -c "select oid from pg_database where datname = '$1'"; }
-MADE=""
-dropmade() { local o rec=$MADE; MADE=""; [[ "$rec" =~ ^[0-9]+$ ]] || return 0
-  o=$(dboid "$DB") || { echo "FAIL cleanup: $DB could not be checked; drop it by this exact name if it is this run's"; return 1; }
-  [ "$o" = "$rec" ] || return 0   # gone, or another database of that name since: never dropped
-  "${PD[@]}" -c "drop database if exists \"$DB\" with (force)" > /dev/null 2>&1 && [ -z "$(dboid "$DB")" ] \
-    || { echo "FAIL cleanup: $DB could not be dropped; drop it by this exact name"; return 1; }; }
-trap 'rc=$?; dropmade || rc=1; exit $rc' EXIT
-[ -z "$(dboid "$DB")" ] || { echo "REFUSED: $DB already exists; this suite uses only a database it creates: set ZTEST_DB to a new name" >&2; exit 1; }
+# the database this run makes (ZTEST_DB, default zcb_fk_<pid>) is recorded in this run's own list
+# (tests/lib/isolated_guard.sh, #288) and dropped only while it is the very database recorded, before each rebuild and
+# at exit (zella_install_cleanup_trap's handler): a name that already exists is refused, never dropped or rebuilt
+zella_install_cleanup_trap
+zella_own_db_absent "$ZPG_HOST" "$ZPG_PORT" "$DB" || { echo "set ZTEST_DB to a new name" >&2; exit 1; }
 F="$REPO/sql/zella_callback_call_tenant_fk.sql"; RB="$REPO/sql/rollback/zella_callback_call_tenant_fk_rollback.sql"
 T="$REPO/tests/security/callback_call_link_test.sql"
 passes=0; fails=0
@@ -36,12 +27,11 @@ fp() { "${P[@]}" -f "$REPO/sql/live/fingerprint.sql" | md5sum | cut -c1-32; }
 err() { sed -nE 's/^.*ERROR: +([A-Z_]+):.*/\1/p' | head -1; }
 # production's state before #678: the same with main's sql/MANIFEST and with #729's (which lists #678, #725 and #727),
 # so main's earlier files apply in their own order below; after_callback_customer.sh covers #725's versions
-build() { dropmade || exit 1
-  [ -z "$(dboid "$DB")" ] && "${PD[@]}" -c "create database \"$DB\"" > /dev/null 2>&1 \
-    || { echo "REFUSED: $DB already exists (or could not be made); this suite uses only a database it creates" >&2; exit 1; }
-  MADE=$(dboid "$DB"); "$REPO/tests/lib/build_live.sh" "$DB" --until zella_message_caller_match > /dev/null; local rc=$?
-  MADE=$(dboid "$DB") || { echo "FAIL $DB: its OID could not be read; drop it by this exact name"; exit 1; }
-  [ $rc = 0 ] || { echo "FAIL build"; exit 1; }; }
+# a build: the name is checked absent first (zella_own_db_absent); build_live.sh makes it and records it in this run's
+# list, whether the build worked or not, and refuses a name that is not this run's, never dropping it (#288)
+build() { zella_own_db_drop "$ZPG_HOST" "$ZPG_PORT" "$DB" || exit 1   # the copy this run built before, if any
+  zella_own_db_absent "$ZPG_HOST" "$ZPG_PORT" "$DB" || exit 1
+  "$REPO/tests/lib/build_live.sh" "$DB" --until zella_message_caller_match > /dev/null || { echo "FAIL build"; exit 1; }; }
 cbmd5() { "${P[@]}" -c "select md5(pg_get_functiondef($CB))"; }
 CB="'public.zella_create_callback(uuid,text,text,text,text,timestamp with time zone,uuid,uuid,uuid,text,text)'::regprocedure"
 # the read only pre-apply check of docs/admin/DEPLOY_ORDER.md, "Callback call links", taken from the doc itself

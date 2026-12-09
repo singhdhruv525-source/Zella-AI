@@ -1,19 +1,27 @@
 #!/usr/bin/env bash
-# sql/zella_email_action_buttons.sql on an ISOLATED copy of the schema baseline (never production), after production's
-# zella_prepare_email (tests/business_email/prod_prepare_email.sql), sql/zella_business_email.sql and
-# sql/zella_business_email_send.sql. Test data and fake addresses only; nothing is sent.
+# sql/zella_email_action_buttons.sql on an ISOLATED copy of production's schema (tests/lib/build_live.sh; never
+# production), whose zella_prepare_email is 4e6e89a8... since sql/zella_message_gate_no_plan.sql, after
+# sql/zella_business_email.sql and sql/zella_business_email_send.sql. Test data and fake addresses only; nothing is sent.
 # Checks: refused on a zella_prepare_email it wasn't written for; applies twice; server only; an email that asks for
 # them and carries a reschedule link gets the three buttons (HTML) and the three addresses (text), and the HTML's
 # "Need a new time?" sentence gives way to them while the confirmation code stays; no buttons without the request, without
 # a link (no app address), or for a link that isn't one of ours; the link's page: Confirm confirms (a second time says
 # so), Cancel cancels (reminders withdrawn, the team told), and nothing works on an unknown code, another action, a
 # past or cancelled appointment, or a missed visit's rebook link; another business's appointment is never touched;
-# the rollback (twice) restores zella_prepare_email exactly and keeps what customers did; applies again.
+# the rollback (twice) restores zella_prepare_email exactly and keeps what customers did; applies again; the send
+# file's old version (5477af..., on the 18 Nov zella_prepare_email) is refused.
 #   tests/email_action_buttons/run.sh      (env ZPG_HOST ZPG_PORT; KEEP=1 keeps the database)
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"; REPO="$(cd "$HERE/../.." && pwd)"
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}; DB=zemailbuttons
-. "$REPO/tests/lib/isolated_guard.sh"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB" || exit 1
+. "$REPO/tests/lib/isolated_guard.sh"; RID=$(zella_run_id); DB=zemailbuttons_$RID   # run-unique
+zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB" || exit 1
+zella_require_not_template "$DB" || exit 1
+# its databases are its own (CodeAnt P2 and the tenant specialist on #288; conduct 19, QA-1): run-unique names, each
+# recorded by OID when made (build_live.sh records into the exported list, and refuses to build over a database not in
+# it) and dropped only while it is that very database (tests/lib/isolated_guard.sh zella_own_db_*); KEEP=1 keeps them
+export ZELLA_OWN_DBS; ZELLA_OWN_DBS=$(mktemp); zella_install_cleanup_trap
+if [ "$DB" = "${ZPG_TEMPLATE:-zlive}" ]; then echo "run.sh: DB must differ from ZPG_TEMPLATE" >&2; exit 1; fi
 P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1)
 MIG="$REPO/sql/zella_email_action_buttons.sql"; RB="$REPO/sql/rollback/zella_email_action_buttons_rollback.sql"
 PREP=public.zella_prepare_email\(uuid,uuid,text,jsonb,text\)
@@ -21,16 +29,18 @@ fails=0; ok() { echo "PASS $*"; }; bad() { echo "FAIL $*"; fails=$((fails + 1));
 if [ "$("${P[@]}" -d postgres -c "select count(*) from pg_database where datname = 'zbase'")" != 1 ]; then
   "$REPO/sql/baseline/restore.sh" zbase > /dev/null 2>&1 || { echo "could not restore sql/baseline into zbase"; exit 1; }
 fi
-"${P[@]}" -d postgres -c "set client_min_messages = warning" -c "drop database if exists $DB" -c "create database $DB template zbase" > /dev/null || exit 1
+"$REPO/tests/lib/build_live.sh" "$DB" > /dev/null || exit 1
+zella_own_db_track "$ZPG_HOST" "$ZPG_PORT" "$DB" || exit 1
+SEND=d24d05b94e095496c55d20f6df6f28c6; MINE=ee7dbc4c20c663f4d72c8abfaecca8de   # the send file's zella_prepare_email on production's, and this file's
 q() { "${P[@]}" -d "$DB" -c "set client_min_messages = warning" -c "$1"; }
 apply() { "${P[@]}" -d "$DB" -c "set client_min_messages = warning" -f "$1" 2>&1; }
 md5of() { q "select md5(pg_get_functiondef('$1'::regprocedure))"; }
-for f in tests/business_email/prod_prepare_email.sql sql/zella_business_email.sql; do apply "$REPO/$f" > /dev/null || { bad "prerequisite $f"; exit 1; }; done
+for f in sql/zella_business_email.sql; do apply "$REPO/$f" > /dev/null || { bad "prerequisite $f"; exit 1; }; done
 out=$(apply "$MIG"); echo "$out" | grep -q VERSION_MISMATCH && [ "$(q "select to_regprocedure('public.zella_reschedule_attend(text,text)') is null")" = t ] \
   && ok "refused before sql/zella_business_email_send.sql (production's zella_prepare_email); nothing created" || bad "applied on the wrong version: $out"
 apply "$REPO/sql/zella_business_email_send.sql" > /dev/null || { bad "prerequisite send"; exit 1; }
 for i in 1 2; do out=$(apply "$MIG") || { bad "apply (run $i): $(echo "$out" | grep -m2 ERROR)"; exit 1; }; done
-[ "$(md5of "$PREP")" = 80a0d034234f64a6384a6dd729d9681e ] && ok "applies twice; zella_prepare_email is this file's version" || bad "unexpected version"
+[ "$(md5of "$PREP")" = "$MINE" ] && ok "applies twice; zella_prepare_email is this file's version" || bad "unexpected version"
 [ "$(q "select bool_or(has_function_privilege(r, f, 'execute')) from unnest(array['anon','authenticated']) r,
         unnest(array['public.zella_reschedule_attend(text,text)', 'public.zella_email_action_buttons(jsonb,text,text)']) f")" = f ] \
   && ok "both new functions are server only" || bad "callable from the browser"
@@ -101,26 +111,58 @@ if [ "$(q "select to_regprocedure('public.zella_rebook_line(uuid)') is not null"
   [ "$(att "$TR" cancel ok)" = false ] && [ "$(q "select status from appointments where id = '$APB'")" = no_show ] && ok "a missed visit's rebook link can't confirm or cancel" || bad "rebook link acted"
 fi
 
+# the rollback takes the schema change lock and checks zella_prepare_email under it (CodeAnt on #288): started while
+# another file holds the lock and changes the function (as sql/zella_live_switches.sql does), it waits, then refuses
+# (ROLLBACK_DRIFT) and the other file's version stays, never overwritten by a version read before the lock
+# Each step waits on the real lock state, never on timing (CodeAnt on #288, the pattern of #722): the holder is seen
+# holding the schema change lock, then the rollback is seen waiting for it (a lock not granted, in pg_locks), each in
+# this database under this run's own application names; either not seen within 10 s fails the check
+cur=$(md5of "$PREP"); LAPP="zeab_${RID}"
+lockseen() { # application name, granted (t or f): t once that session holds (t) or waits for (f) a lock, here
+  local i; for i in $(seq 1 100); do
+    [ "$(q "select pg_stat_clear_snapshot(); select count(*) > 0 from pg_locks l join pg_stat_activity a on a.pid = l.pid
+           where a.datname = current_database() and a.application_name = '$1' and l.locktype = 'advisory' and l.granted = $2" | tail -1)" = t ] && { echo t; return; }
+    sleep 0.1; done; echo f; }
+{ PGAPPNAME="${LAPP}_hold" "${P[@]}" -d "$DB" > /dev/null 2>&1 <<SQL
+begin;
+select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
+do \$x\$ begin execute replace(pg_get_functiondef('$PREP'::regprocedure), 'AS \$function\$', 'AS \$function\$ '); end \$x\$;
+select pg_sleep(3);
+commit;
+SQL
+} & hold=$!
+held=$(lockseen "${LAPP}_hold" true)
+RBO=$(mktemp); ( PGAPPNAME="${LAPP}_rb" "$REPO/sql/rollback/run.sh" "$RB" -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d "$DB" -q > "$RBO" 2>&1 ) & rbp=$!
+waited=$(lockseen "${LAPP}_rb" false)
+wait $rbp; wait $hold; out=$(cat "$RBO"); rm -f "$RBO"
+changed=$(md5of "$PREP")
+q "do \$x\$ begin execute replace(pg_get_functiondef('$PREP'::regprocedure), 'AS \$function\$ ', 'AS \$function\$'); end \$x\$" > /dev/null
+[ "$held" = t ] && [ "$waited" = t ] && [[ "$out" == *ROLLBACK_DRIFT* ]] && [ "$changed" != "$cur" ] && [ "$changed" != "$SEND" ] && [ "$(md5of "$PREP")" = "$cur" ] \
+  && ok "a rollback started while another file holds the schema change lock waits (seen in pg_locks), sees the changed zella_prepare_email and refuses; the other version stays" \
+  || bad "rollback race: holder held the lock $held, rollback waited $waited, [$(grep -m1 -E 'ERROR|ROLLBACK' <<< "$out")] cur $cur changed $changed"
+
 # the rollback
 for i in 1 2; do out=$("$REPO/sql/rollback/run.sh" "$RB" -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d "$DB" -q 2>&1) || bad "rollback (run $i): $out"; done
-[ "$(md5of "$PREP")" = 5477af97583514bab9f3c3d6cffa98be ] && [ "$(q "select to_regprocedure('public.zella_reschedule_attend(text,text)') is null and to_regprocedure('public.zella_email_action_buttons(jsonb,text,text)') is null")" = t ] \
+[ "$(md5of "$PREP")" = "$SEND" ] && [ "$(q "select to_regprocedure('public.zella_reschedule_attend(text,text)') is null and to_regprocedure('public.zella_email_action_buttons(jsonb,text,text)') is null")" = t ] \
   && ok "rollback (twice): zella_prepare_email is exactly the send file's version; the new functions are gone" || bad "rollback"
 [ "$(q "select string_agg(status, ',' order by start_time) from appointments where id in ('$AP', '$AP2')")" = "confirmed,cancelled" ] && ok "rollback keeps what customers did" || bad "rollback changed appointments"
-out=$(apply "$MIG") && [ "$(md5of "$PREP")" = 80a0d034234f64a6384a6dd729d9681e ] && ok "applies again after the rollback" || bad "re-apply: $out"
+out=$(apply "$MIG") && [ "$(md5of "$PREP")" = "$MINE" ] && ok "applies again after the rollback" || bad "re-apply: $out"
 out=$("$REPO/sql/rollback/run.sh" "$REPO/sql/rollback/zella_business_email_send_rollback.sql" -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d "$DB" -q 2>&1)
 echo "$out" | grep -q IN_USE && ok "the send file's rollback refuses while the buttons are applied" || bad "send rollback did not refuse: $out"
 
-# on caller verification's version of zella_prepare_email (sql/zella_caller_verification.sql) too
+# the send file's old version (5477af..., its edit on the 18 Nov zella_prepare_email 169dc4af..., before
+# sql/zella_message_gate_no_plan.sql) is no longer accepted: this file was rebuilt on production's, and nothing changes
 DB2=${DB}_cv; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB2" || exit 1
-"${P[@]}" -d postgres -c "set client_min_messages = warning" -c "drop database if exists $DB2" -c "create database $DB2 template zbase" > /dev/null || exit 1
+zella_own_db_copy "$ZPG_HOST" "$ZPG_PORT" "$DB2" zbase || exit 1
 q2() { "${P[@]}" -d "$DB2" -c "set client_min_messages = warning" "$@"; }
 q2 -f "$REPO/tests/business_email/prod_prepare_email.sql" > /dev/null
-awk '/^CREATE OR REPLACE FUNCTION public.zella_prepare_email\(/{f=1} f{print} f&&/^end \$function\$/{print ";"; exit}' "$REPO/sql/zella_caller_verification.sql" | "${P[@]}" -d "$DB2" > /dev/null
-for f in sql/zella_business_email.sql sql/zella_business_email_send.sql sql/zella_email_action_buttons.sql sql/zella_email_action_buttons.sql; do q2 -f "$REPO/$f" > /dev/null 2>&1 || bad "caller base: $f"; done
-[ "$(q2 -c "select md5(pg_get_functiondef('$PREP'::regprocedure))")" = 48f63edd50fd20e6dfb921cc22c1b3ca ] && ok "applies twice on caller verification's version too" || bad "caller base version"
-for i in 1 2; do "$REPO/sql/rollback/run.sh" "$RB" -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d "$DB2" -q > /dev/null 2>&1 || bad "caller base rollback $i"; done
-[ "$(q2 -c "select md5(pg_get_functiondef('$PREP'::regprocedure))")" = f6804f2eb7e698454e56669b0e5e31a4 ] && ok "and its rollback gives that base back exactly" || bad "caller base rollback version"
-[ -n "${KEEP:-}" ] || "${P[@]}" -d postgres -c "drop database if exists $DB2" > /dev/null
-
-[ -n "${KEEP:-}" ] || "${P[@]}" -d postgres -c "drop database if exists $DB" > /dev/null
+q2 -f "$REPO/sql/zella_business_email.sql" > /dev/null || bad "old base: sql/zella_business_email.sql"
+q2 -c "do \$\$ declare d text := pg_get_functiondef('$PREP'::regprocedure); begin
+  execute replace(d, \$a\$'template_id', t.id, 'template_version', t.version, 'purpose', v_purpose);\$a\$, \$w\$'template_id', t.id, 'template_version', t.version, 'purpose', v_purpose)
+    || public.zella_business_email_sender(p_business_id);   /* zella_business_email_send: domain, mailbox or fallback */\$w\$); end \$\$" > /dev/null
+if [ "$(q2 -c "select md5(pg_get_functiondef('$PREP'::regprocedure))")" = 5477af97583514bab9f3c3d6cffa98be ]; then
+  out=$(q2 -f "$MIG" 2>&1); echo "$out" | grep -q VERSION_MISMATCH && [ "$(q2 -c "select md5(pg_get_functiondef('$PREP'::regprocedure))")" = 5477af97583514bab9f3c3d6cffa98be ] \
+    && [ "$(q2 -c "select to_regprocedure('public.zella_reschedule_attend(text,text)') is null")" = t ] \
+    && ok "the send file's old version is refused, and nothing changes" || bad "old version not refused: $out"
+else bad "could not build the send file's old version"; fi
 echo; [ $fails -eq 0 ] && echo "ALL PASSED" || { echo "$fails FAILED"; exit 1; }

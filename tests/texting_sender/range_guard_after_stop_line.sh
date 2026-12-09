@@ -45,24 +45,13 @@ P=(psql -X -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1)
 F="$REPO/sql/zella_texting_range_guard.sql"; RB="$REPO/sql/rollback/zella_texting_range_guard_rollback.sql"
 SLR="$REPO/sql/rollback/zella_sms_stop_line_rollback.sql"; TSR="$REPO/sql/rollback/zella_texting_sender_rollback.sql"
 passes=0; fails=0; ok() { echo "PASS $*"; passes=$((passes + 1)); }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }
-# every database this run makes is recorded by its OID once it exists, and only that very database is dropped (the
-# MADE/dropmade pattern of tests/security/run.sh): a name that already exists is refused, never dropped or rebuilt
-# (as CodeAnt found on #732). Each name is taken with create database, which fails when it exists, before it is built
-declare -A MADE=()
+# every database this run makes is recorded by its OID in this run's own list (tests/lib/isolated_guard.sh, #288): a name
+# that already exists is refused, never dropped or rebuilt; one is dropped only while it is the very database this run
+# recorded (zella_own_db_drop), and whatever is left is dropped at exit by the handler zella_install_cleanup_trap
+# installs (build_live.sh records each build in the list itself). Two runs at once with the same ZTEST_DB are not
+# supported (the default is run-unique)
+zella_install_cleanup_trap
 dboid() { "${P[@]}" -d postgres -c "select oid from pg_database where datname = '$1'"; }
-mark() { local o; o=$(dboid "$1") || { echo "FAIL $1: its OID could not be read; if this run made it, drop it by this exact name"; exit 1; }
-  if [ -n "$o" ]; then MADE[$1]=$o; else unset "MADE[$1]"; fi; }
-claim() { zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$1" || exit 1
-  [ -z "$(dboid "$1")" ] && "${P[@]}" -d postgres -c "create database \"$1\" ${2:+template \"$2\"}" > /dev/null 2>&1 \
-    || { echo "REFUSED: $1 already exists (or could not be made); this suite uses only databases it creates: set ZTEST_DB to a new name" >&2; exit 1; }
-  mark "$1"; }
-dropmade() { local o rec=${MADE[$1]:-}; [[ "$rec" =~ ^[0-9]+$ ]] || { unset "MADE[$1]"; return 0; }
-  o=$(dboid "$1") || { echo "FAIL cleanup: $1 could not be checked; drop it by this exact name if it is this run's"; return 1; }
-  [ "$o" = "$rec" ] || { unset "MADE[$1]"; return 0; }   # gone, or another database of that name since: never dropped
-  "${P[@]}" -d postgres -c "drop database if exists \"$1\" with (force)" > /dev/null 2>&1 && [ -z "$(dboid "$1")" ] \
-    || { echo "FAIL cleanup: $1 could not be dropped; drop it by this exact name"; return 1; }
-  unset "MADE[$1]"; }   # the record goes only once the database is gone, so a failed drop is tried again
-trap 'rc=$?; for d in "${!MADE[@]}"; do dropmade "$d" || rc=1; done; exit $rc' EXIT
 # every name this run will make, checked before anything is built: a name too long or one that already exists stops
 # the suite here, never halfway
 for n in "$DB" "${DB}_i" "${DB}_e" "${DB}_o"; do
@@ -80,8 +69,10 @@ LOQ="select left(md5(pg_get_functiondef('public.zella_log_outbound_sms(uuid,uuid
 secret() { q "insert into vault.secrets (name, secret) values ('zella_contact_hash_key', 'test-secret-contact-key')" > /dev/null; }
 chain() { for f in "$@"; do e=$(err "$(s "$f")"); [ -z "$e" ] || { echo "$f:$e"; return; }; done; }
 # a fresh build of $DB: the copy this run made before (if any) is dropped first, by its OID; the name is then taken anew
-fresh() { dropmade "$DB" || { bad "cleanup of $DB before its rebuild"; finish; }; claim "$DB"; "$REPO/tests/lib/build_live.sh" "$DB" --until zella_message_caller_match > /dev/null; local rc=$?
-  mark "$DB"; [ $rc = 0 ] || { bad "build"; finish; }; secret; }
+# a build: the name is checked absent first (zella_own_db_absent); build_live.sh makes it and records it in this run's
+# list, whether the build worked or not, and refuses a name that is not this run's, never dropping it (#288)
+fresh() { zella_own_db_drop "$ZPG_HOST" "$ZPG_PORT" "$DB" || { bad "cleanup of $DB before its rebuild"; finish; }; zella_own_db_absent "$ZPG_HOST" "$ZPG_PORT" "$DB" || exit 1; "$REPO/tests/lib/build_live.sh" "$DB" --until zella_message_caller_match > /dev/null; local rc=$?
+  [ $rc = 0 ] || { bad "build"; finish; }; secret; }
 MSO="zella_admin_access_safety zella_live_switches zella_customer_timezone zella_reminder_times zella_usage_month zella_contact_window zella_texting_registration zella_texting_sender"
 
 fresh; r=$(chain zella_message_caller_match zella_callback_customer zella_contact_key zella_sms_stop_line $MSO)
@@ -133,7 +124,7 @@ for sig in 'public.zella_log_outbound_sms(uuid,uuid,text,text,text,text,text,jso
     || bad "re-run, archive of ${sig%%(*}: altered [$e1] not its pair [$e2]"
 done
 t "applied: zella_text_item_finish is this file's 540b2de1, not callable by the service role" "$FIQ" "540b2de1/false"
-I=${DB}_i; claim "$I" "$DB"; o=$DB; DB=$I
+I=${DB}_i; { zella_own_db_copy "$ZPG_HOST" "$ZPG_PORT" "$I" "$DB" || exit 1; }; o=$DB; DB=$I
 r=$(chain zella_shared_number_stop zella_texting_inbound); [ -z "$r" ] && ok "the inbound file (with the shared number stop it needs) still applies on top" || bad "inbound on top: $r"
 DB=$o
 
@@ -176,7 +167,7 @@ t "a held text (paused range) of business A naming B's claimed task leaves B's t
 # the work envelope (owner ruling on #736, Option A; TEN-13, F-06): with sql/zella_envelope_reminders.sql and
 # sql/zella_envelope_followup_texts.sql on top, a claimed item named in a refused or held text is finished only with its
 # claim token, which the workers pass in p_meta and the log removes before anything is stored or returned
-E=${o}_e; claim "$E" "$o"; DB=$E
+E=${o}_e; { zella_own_db_copy "$ZPG_HOST" "$ZPG_PORT" "$E" "$o" || exit 1; }; DB=$E
 r=$(chain zella_envelope_reminders zella_envelope_followup_texts)
 if [ -n "$r" ]; then bad "the work envelope files on top: $r"
 else

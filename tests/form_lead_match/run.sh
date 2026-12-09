@@ -15,7 +15,8 @@
 #   - the rollback restores production's structure exactly, twice; the finding is back; the file applies again;
 #   - with #678 (sql/zella_message_caller_match.sql, which changes zella_resolve_duplicate) before or after it, both
 #     apply and the behavior passes.
-#   ZTEST_DB (default zflm_$$) and ZPG_TEMPLATE (default zlive) choose the names; every database made here is dropped.
+#   ZTEST_DB (default zflm_$$) and ZPG_TEMPLATE (default zlive) choose the names; every database this run made is dropped by its
+#   recorded OID (zella_own_db_drop and the exit handler), never by name (QA-1).
 set -u
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"; HERE="$REPO/tests/form_lead_match"
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}
@@ -25,14 +26,13 @@ P=(psql -X -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1)
 M="$REPO/sql/zella_form_lead_match.sql"; R="$REPO/sql/rollback/zella_form_lead_match_rollback.sql"; MCM="$REPO/sql/zella_message_caller_match.sql"
 CK="$REPO/sql/zella_contact_key.sql"; CKR="$REPO/sql/rollback/zella_contact_key_rollback.sql"
 fails=0; passes=0; ok() { echo "PASS $*"; passes=$((passes + 1)); }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }
-made=()
-cleanup() { for d in "${made[@]}"; do "${P[@]}" -d postgres -c "drop database if exists \"$d\" with (force)" > /dev/null 2>&1; done; }
-trap cleanup EXIT
+zella_install_cleanup_trap   # this run's own list (tests/lib/isolated_guard.sh, #288): build_live records each build in it;
+# a database is dropped only while it is the very one recorded (zella_own_db_drop), and what is left goes at exit
 err() { "${P[@]}" -d "$1" -f "$2" 2>&1 | sed -nE 's/^.*ERROR: +([A-Z_]+):.*/\1/p; t; s/^.*ERROR: .*/ERROR/p' | head -1; }   # first error code (ERROR without one), empty if none
 q() { "${P[@]}" -d "$1" -c "$2" 2>&1 | tail -1; }
 fp() { "${P[@]}" -d "$1" -f "$REPO/sql/live/fingerprint.sql" | md5sum; }
 behavior() { "${P[@]}" -d "$1" -f "$HERE/behavior.sql" 2>&1 | grep -E '^ALL PASSED$|FAILED|ERROR' | head -1; }
-fresh() { zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$1" || exit 1; made+=("$1"); "$REPO/tests/lib/build_live.sh" "$1" > /dev/null || { bad "build $1"; return 1; }
+fresh() { zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$1" || exit 1; "$REPO/tests/lib/build_live.sh" "$1" > /dev/null || { bad "build $1"; return 1; }
   [ "$(err "$1" "$REPO/sql/zella_merge_ledger.sql")" = "" ] || { bad "apply sql/zella_merge_ledger.sql on $1"; return 1; }; }
 withkey() { [ "$(err "$1" "$CK")" = "" ] || { bad "apply sql/zella_contact_key.sql on $1"; return 1; }; }
 WEB="'public.zella_capture_web_lead(text,text,text,text,text,text,jsonb,boolean,text,text,text,text)'::regprocedure"
@@ -271,7 +271,7 @@ for order in before after; do
   V="${DB}_m$order"; fresh "$V" && withkey "$V" || continue
   if [ $order = before ]; then e1=$(err "$V" "$MCM"); e2=$(err "$V" "$M"); else e1=$(err "$V" "$M"); e2=$(err "$V" "$MCM"); fi
   [ -z "$e1$e2" ] && [ "$(behavior "$V")" = "ALL PASSED" ] && ok "with #678 applied $order this file, both apply and the behavior passes" || bad "#678 $order: [$e1] [$e2] $(behavior "$V")"
-  "${P[@]}" -d postgres -c "drop database if exists \"$V\" with (force)" > /dev/null
+  zella_own_db_drop "$ZPG_HOST" "$ZPG_PORT" "$V" || bad "drop of this run's $V"
 done
 
 # the deploy chain with #725 (main's zella_callback_customer.sql, after scheduling_edit and #678): its key puts the
@@ -283,7 +283,7 @@ for order in before after; do
   if [ $order = before ]; then e1=$(err "$V" "$REPO/sql/zella_callback_customer.sql"); e2=$(err "$V" "$M"); else e1=$(err "$V" "$M"); e2=$(err "$V" "$REPO/sql/zella_callback_customer.sql"); fi
   [ -z "$e0$e1$e2" ] && [ -n "$(q "$V" "select to_regclass('public.callbacks_one_live_customer_idx')")" ] && [ "$(behavior "$V")" = "ALL PASSED" ] \
     && ok "with #725 (and the files it comes after) applied $order this file, both apply and the behavior passes" || bad "#725 $order: [$e0] [$e1] [$e2] $(behavior "$V")"
-  "${P[@]}" -d postgres -c "drop database if exists \"$V\" with (force)" > /dev/null
+  zella_own_db_drop "$ZPG_HOST" "$ZPG_PORT" "$V" || bad "drop of this run's $V"
 done
 
 [ "$(hdr "$M" '^(select|create|do)' | wc -l)" = 9 ] && [ "$(hdr "$M" '^drop' | wc -l)" = 3 ] && [ "$(hdr "$R" '^drop' | wc -l)" = 3 ] \
@@ -313,7 +313,7 @@ V="${DB}_ord"; fresh "$V" && withkey "$V" && {
   [ "$steps" = "start prebuild apply rollback drop" ] && [ "$(fp "$V")" = "$v0" ] \
     && ok "prebuild, apply, rollback, concurrent drop: a matched form lead submitted after every step is accepted, and the end is the structure before the prebuild" \
     || bad "steps in order: passed [$steps]"
-  "${P[@]}" -d postgres -c "drop database if exists \"$V\" with (force)" > /dev/null; }
+  zella_own_db_drop "$ZPG_HOST" "$ZPG_PORT" "$V" || bad "drop of this run's $V"; }
 # prebuilt CONCURRENTLY, then the file: it reuses them (same indexes); the rollback leaves them, then the concurrent drop
 # step restores the structure before the prebuild exactly
 V="${DB}_pre"; fresh "$V" && withkey "$V" && {
@@ -327,7 +327,7 @@ V="${DB}_pre"; fresh "$V" && withkey "$V" && {
   [ "$(err "$V" "$M")" = "" ] && [ "$(q "$V" "$oids")" = "$o" ] && [ "$(fp "$V")" = "$after" ] && ok "after the prebuild the file applies and reuses the three indexes as they are" || bad "apply after prebuild: $(err "$V" "$M")"
   [ "$(err "$V" "$R")" = "" ] && hdr "$R" '^drop' | runeach "$V" && [ "$(fp "$V")" = "$v0" ] && [ "$(q "$V" "select count(*) from pg_class where relname in $IDX")" = 0 ] \
     && ok "the full path: the rollback, then the concurrent drop step, back to the structure before the prebuild exactly" || bad "rollback then drop step: $(err "$V" "$R")"
-  "${P[@]}" -d postgres -c "drop database if exists \"$V\" with (force)" > /dev/null; }
+  zella_own_db_drop "$ZPG_HOST" "$ZPG_PORT" "$V" || bad "drop of this run's $V"; }
 # the prebuild marks only an index it created: one already there (unmarked) stays unmarked; and the mark needs the
 # check run first in the same session, or it refuses (PREBUILD_UNCHECKED) and marks nothing
 V="${DB}_mk"; fresh "$V" && withkey "$V" && {
@@ -339,7 +339,7 @@ V="${DB}_mk"; fresh "$V" && withkey "$V" && {
   out=$("${P[@]}" -d "$V" -c "$(hdr "$M" '^do' | grep phone_key)" 2>&1)
   grep -q "PREBUILD_UNCHECKED" <<< "$out" && [ -z "$(q "$V" "select obj_description('public.customers_form_lead_phone_key_idx'::regclass, 'pg_class')")" ] \
     && ok "the mark without the check in the same session refuses (PREBUILD_UNCHECKED) and marks nothing" || bad "unchecked mark: $out"
-  "${P[@]}" -d postgres -c "drop database if exists \"$V\" with (force)" > /dev/null; }
+  zella_own_db_drop "$ZPG_HOST" "$ZPG_PORT" "$V" || bad "drop of this run's $V"; }
 # prebuilt but the file is not going to be applied: the header's drop statements remove them, concurrently
 V="${DB}_drop"; fresh "$V" && withkey "$V" && {
   v0=$(fp "$V")
@@ -358,7 +358,7 @@ V="${DB}_drop"; fresh "$V" && withkey "$V" && {
   [ "$(err "$V" "$M")" = "" ] && [ -z "$(q "$V" "select obj_description('public.customers_form_lead_phone_key_idx'::regclass, 'pg_class')")" ] \
     && [ "$(err "$V" "$R")" = "" ] && hdr "$R" '^drop' | grep -v phone_key | runeach "$V" && [ "$(q "$V" "select count(*) from pg_class where relname in $IDX")" = 1 ] && [ -n "$(q "$V" "select to_regclass('public.customers_form_lead_phone_key_idx')")" ] \
     && ok "an unmarked index with this file's definition is reused, and the rollback leaves it in place (it drops only this change's)" || bad "unmarked index: $(err "$V" "$M") $(err "$V" "$R")"
-  "${P[@]}" -d postgres -c "drop database if exists \"$V\" with (force)" > /dev/null; }
+  zella_own_db_drop "$ZPG_HOST" "$ZPG_PORT" "$V" || bad "drop of this run's $V"; }
 # lock timeouts: while a session holds a lock on customers, the file stops after about 2 seconds; the rollback takes no
 # lock on customers (it completes while a session writes there) and waits at most 1 second for duplicate_reviews'
 # (its trigger); each stops changing nothing
@@ -381,17 +381,17 @@ V="${DB}_lt"; fresh "$V" && withkey "$V" && {
   hdr "$R" '^drop' | runeach "$V"
   [ -z "$e" ] && [ $ms -lt 900 ] && [ "$(fp "$V")" = "$before" ] \
     && ok "while a session writes to customers, the rollback completes at once ($ms ms; it takes no lock on customers), exact" || bad "rollback beside a customers write: [$e] $ms ms"
-  "${P[@]}" -d postgres -c "drop database if exists \"$V\" with (force)" > /dev/null; }
+  zella_own_db_drop "$ZPG_HOST" "$ZPG_PORT" "$V" || bad "drop of this run's $V"; }
 
 # it needs sql/zella_merge_ledger.sql (shared with #728): without it, with the key helper there, it refuses, naming
 # that file, and changes nothing
-V="${DB}_nl"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$V" || exit 1; made+=("$V")
+V="${DB}_nl"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$V" || exit 1
 if "$REPO/tests/lib/build_live.sh" "$V" > /dev/null && [ "$(err "$V" "$CK")" = "" ]; then
   d=$(fp "$V")
   [ "$("${P[@]}" -d "$V" -f "$M" 2>&1 | sed -nE 's/^.*ERROR: +//p' | head -1)" = "VERSION_MISMATCH: apply sql/zella_merge_ledger.sql first" ] && [ "$(fp "$V")" = "$d" ] \
     && ok "before sql/zella_merge_ledger.sql it refuses, naming that file, changing nothing" || bad "ledger dependency guard: $("${P[@]}" -d "$V" -f "$M" 2>&1 | grep -m1 ERROR)"
 else bad "build of the copy without the ledger file"; fi
-"${P[@]}" -d postgres -c "drop database if exists \"$V\" with (force)" > /dev/null
+zella_own_db_drop "$ZPG_HOST" "$ZPG_PORT" "$V" || bad "drop of this run's $V"
 
 # with #728 applied too, as production will end up (its consent write guard, merge ledger writes and tie rule), in both
 # orders, the behavior passes: this file's readings and #728's agree. Only when #728's files are in this tree; otherwise
@@ -404,7 +404,7 @@ if [ -f "$T7" ] && [ -f "$G7" ]; then
     r=""; for f in "${fs[@]}"; do e=$(err "$V" "$f"); [ -n "$e" ] && r="$r $(basename "$f"):$e"; done
     [ -z "$r" ] && [ "$(behavior "$V")" = "ALL PASSED" ] && ok "with #728's files applied ($order), everything applies and the behavior passes" \
       || bad "with #728 ($order): [$r] $(behavior "$V")"
-    "${P[@]}" -d postgres -c "drop database if exists \"$V\" with (force)" > /dev/null
+    zella_own_db_drop "$ZPG_HOST" "$ZPG_PORT" "$V" || bad "drop of this run's $V"
   done
 else echo "NOTE not run: the behavior with #728's files applied (sql/zella_consent_tie_opt_out.sql and sql/zella_merge_keeps_opt_out.sql are not in this tree)"; fi
 
@@ -414,7 +414,7 @@ else echo "NOTE not run: the behavior with #728's files applied (sql/zella_conse
 # Without a prebuilt index it builds the key itself (every other copy here)
 KL="$REPO/sql/zella_merge_ledger.sql"; KLR="$REPO/sql/rollback/zella_merge_ledger_rollback.sql"
 KV="${DB}_lk"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$KV" || exit 1
-"${P[@]}" -d postgres -c "drop database if exists \"$KV\" with (force)" > /dev/null 2>&1
+zella_own_db_drop "$ZPG_HOST" "$ZPG_PORT" "$KV" || bad "drop of this run's $KV"
 if "${REPO}/tests/lib/build_live.sh" "$KV" > /dev/null; then
   "${P[@]}" -d "$KV" -c "create unique index concurrently customers_business_id_id_key on public.customers (business_id, id)" > /dev/null
   io=$(q "$KV" "select to_regclass('public.customers_business_id_id_key')::oid")
@@ -431,6 +431,6 @@ if "${REPO}/tests/lib/build_live.sh" "$KV" > /dev/null; then
   [ "$ke" = "lock timeout" ] && [ "$kt" -le 3500 ] && [ "$(fp "$KV")" = "$kd" ] \
     && ok "while a session holds customers, the ledger file stops after its 2 second lock timeout ($kt ms), changing nothing" || bad "key lock timeout: [$ke] ${kt} ms"
 else bad "build of the key copy"; fi
-"${P[@]}" -d postgres -c "drop database if exists \"$KV\" with (force)" > /dev/null
+zella_own_db_drop "$ZPG_HOST" "$ZPG_PORT" "$KV" || bad "drop of this run's $KV"
 
 echo "$passes passed, $fails failed"; [ "$fails" = 0 ]

@@ -1,6 +1,6 @@
 -- Zella Voice: M6, "An emergency call still needs a person", queued when an emergency call is still not acknowledged
 -- 15 minutes after it was escalated (owner decision AP9; rules AI-6, COM-5, PRV-3, NN-3, AUT-3).
--- Purpose: the event exists on claude/aiphone-backend (sql/zella_emergency_ack.sql): zella_emergency_ack_check() writes
+-- Purpose: the event exists in sql/zella_emergency_ack.sql: zella_emergency_ack_check() writes
 --   one emergency_ack_alerts row the first time an emergency call passes 15 minutes unacknowledged. This file adds the
 --   email to that same transaction:
 --   zella_email_emergency_ack_trg (after insert on emergency_ack_alerts): one M6 intent per call (key
@@ -17,8 +17,9 @@
 --     whose call is acknowledged by then, so an acknowledgement between the two steps is never missed. Everything else
 --     in the claim is unchanged.
 --   An email that can't be queued never fails the check: it raises a platform alert (zella_email_failed, AUT-4).
--- Dependencies, in apply order: sql/zella_email_must.sql (this branch), then sql/zella_emergency_ack.sql from
---   claude/aiphone-backend (e5720ad8; after sql/zella_platform_approvers.sql there). Absent or a different version:
+-- Dependencies, in apply order: sql/zella_email_must.sql, then sql/zella_emergency_ack.sql as reviewed on main
+--   (zella_emergency_ack_check b09662f7..., with the PR #180 and #181 review fixes; 5 Dec 2026: this file was written
+--   against the first draft, 45126269..., and now guards against main's version). Absent or a different version:
 --   VERSION_MISMATCH, nothing changes.
 -- Who can do what after it: nothing new for signed in users. The trigger function is server only (revoked from public,
 --   anon and authenticated) and runs as its definer inside the source's own server-only check.
@@ -31,6 +32,17 @@
 -- Needs the owner's approval before production (NN-4). Nothing is sent from here: the platform outbox holds every
 -- email while email_live is off (NN-3, ARC-8).
 begin;
+-- read committed only, checked before the lock (CodeAnt P2 on #288): under repeatable read the snapshot would be taken
+-- before the lock wait, and the version check below would read a state from before another session's change
+do $$ begin
+  if current_setting('transaction_isolation') <> 'read committed' then
+    raise exception 'ISOLATION_REQUIRED: run this file at read committed, not %', current_setting('transaction_isolation');
+  end if;
+end $$;
+-- one schema change at a time: sql/zella_email_switch_on_cutoff.sql and sql/zella_email_emergency_ack.sql both replace
+-- zella_claim_platform_emails, so each of them and each rollback takes the shared schema change lock before its version
+-- check (CodeAnt P2 on #288)
+select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
 
 do $$
 declare s text;
@@ -39,7 +51,7 @@ declare s text;
     "public.zella_email_people(uuid,text[],uuid)": ["f9585a8782e2d3c79a52c91cc8171369", "sql/zella_email_must.sql"],
     "public.zella_email_failed(uuid,text)": ["aaf2be8ae5ee650766ba380a3bfd5d1a", "sql/zella_email_must.sql"],
     "public.zella_business_time_text(uuid,timestamp with time zone,boolean)": ["f0f484ff5d3feca4811281b9ac7a1171", "sql/zella_location_number_billing.sql"],
-    "public.zella_emergency_ack_check()": ["4512626912c88ab98e5af6c0c9731416", "sql/zella_emergency_ack.sql (claude/aiphone-backend)"]
+    "public.zella_emergency_ack_check()": ["b09662f7a71a06afa2b88006c8d01a46", "sql/zella_emergency_ack.sql"]
   }';
   owned constant jsonb := '{
     "public.zella_email_emergency_ack_trg()": "453765ff82231c52215401fa177a8520"
@@ -57,7 +69,7 @@ begin
   end if;
   if to_regclass('public.emergency_ack_alerts') is null or not exists (
        select 1 from pg_description where objoid = to_regclass('public.emergency_ack_alerts') and objsubid = 0 and description like 'Zella Voice emergency calls alerted%') then
-    raise exception 'VERSION_MISMATCH: emergency_ack_alerts is missing: apply sql/zella_emergency_ack.sql (claude/aiphone-backend) first';
+    raise exception 'VERSION_MISMATCH: emergency_ack_alerts is missing: apply sql/zella_emergency_ack.sql first';
   end if;
   for s in select jsonb_object_keys(needs) loop
     if to_regprocedure(s) is null or md5(pg_get_functiondef(s::regprocedure)) <> needs -> s ->> 0 then

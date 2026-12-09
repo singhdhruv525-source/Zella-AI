@@ -12,11 +12,13 @@ DB=${ZTI_LOCK_DB:-zti_proof_lock_$$}
 # settings that could send a connection elsewhere), never the build template; otherwise nothing is dropped (CodeAnt on #709)
 . "$HERE/../lib/isolated_guard.sh"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB" || exit 1
 [ "$DB" = "${ZPG_TEMPLATE:-zlive}" ] && { echo "FAIL ZTI_LOCK_DB must not be the build template ($DB)"; exit 1; }
-[[ "$(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -d postgres -c "select shobj_description(oid, 'pg_database') from pg_database where datname = '$DB'")" =~ ^[0-9a-f]{12}$ ]] \
+[[ "$(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -d postgres -c "select shobj_description(oid, 'pg_database') from pg_database where datname = '$DB'")" =~ ^[0-9a-f]{12}( |$) ]] \
   && { echo "FAIL ZTI_LOCK_DB $DB is a template of other tests; choose another name"; exit 1; }
 T=$(mktemp -d) || exit 1
 REAL_PSQL=$(command -v psql) || { echo "FAIL psql not found"; exit 1; }
-trap 'rm -rf "$T"; "$REAL_PSQL" -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -d postgres -c "drop database if exists \"$DB\"" > /dev/null 2>&1' EXIT
+# each run drops only the database it built (its OID); this test never drops by name, it reports one left behind
+# (CodeAnt P2 on #288, conduct 19)
+trap 'rm -rf "$T"' EXIT
 mkdir "$T/bin" && cat > "$T/bin/psql" <<EOF
 #!/usr/bin/env bash
 for a in "\$@"; do case "\$a" in */proof_test.sql) sleep 5;; esac; done

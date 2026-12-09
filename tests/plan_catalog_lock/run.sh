@@ -3,10 +3,24 @@
 # margins for the owner only, after the discount (sql/zella_plan_catalog_lock.sql; owner decisions O3, O4).
 # Unit costs and the target below are obviously fake test values (SEC-4); no real cost or margin is in the repository.
 # Isolated server only (tests/lib/build_live.sh); never production (QA-1). Nothing calls Stripe.
+# Deploy order (docs/admin/deploy-order.txt): sql/zella_stripe_plan_guard.sql comes right after this file and applies on
+# its zella_admin_plan_save and zella_admin_plan_get (last section, on a fresh copy).
 set -u
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}
-DB=${ZT_DB:-zella_pobe}
+. "$REPO/tests/lib/isolated_guard.sh"; RID=$(zella_run_id)
+DB=${ZT_DB:-zpcatlock_$RID}
+# the second database: run-unique always, and short enough whatever ZT_DB's length (CodeAnt on #288): a test name has at
+# most 41 characters (zella_require_isolated), so ZT_DB is cut to 29 before "_sg_" and the 8 character run id
+DB2=${DB:0:29}_sg_$RID
+for n in "$DB" "$DB2"; do
+  [[ "$n" =~ ^z[a-z0-9_]{1,40}$ ]] || { echo "REFUSED: '$n' is not a test database name (z, then lower case letters, digits and _, at most 41 characters; set ZT_DB to one)" >&2; exit 1; }
+done
+zella_require_not_template "$DB" "$DB2" || exit 1   # never the template build_live.sh copies
+# its databases are its own (CodeAnt P2 and the tenant specialist on #288; conduct 19, QA-1): run-unique names, each
+# recorded by OID when made (build_live.sh records into the exported list, and refuses to build over a database not in
+# it) and dropped only while it is that very database (tests/lib/isolated_guard.sh zella_own_db_*); KEEP=1 keeps them
+export ZELLA_OWN_DBS; ZELLA_OWN_DBS=$(mktemp); zella_install_cleanup_trap
 "$REPO/tests/lib/build_live.sh" $DB || exit 1
 P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1 -d $DB)
 q() { "${P[@]}" -c "$1"; }
@@ -244,6 +258,38 @@ q "begin; update public.pricing_catalog_versions set is_current = false where ve
 
 out=$("${P[@]}" -f "$RB" 2>&1); echo "$out" | grep -q ROLLBACK_WOULD_LOSE_DATA && [ "$(row "$BA" | cut -d: -f11)" = v11 ] \
   && ok "the rollback refuses while plan versions record their price list version" || bad "rollback with data: $out"
+
+# ---- deploy order: sql/zella_stripe_plan_guard.sql after this file, on a fresh copy
+"$REPO/tests/lib/build_live.sh" $DB2 > /dev/null || exit 1
+P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1 -d $DB2)
+for f in zella_admin_plans_page zella_pricing_v11 zella_offers_owner_only zella_plan_discount_rule zella_plan_catalog_lock; do
+  "${P[@]}" -f "$REPO/sql/$f.sql" > /dev/null 2>&1 || bad "stripe guard setup: $f.sql"
+done
+SG="$REPO/sql/zella_stripe_plan_guard.sql"; SGRB="$REPO/sql/rollback/zella_stripe_plan_guard_rollback.sql"
+bodies() { q "select string_agg(proname || ':' || md5(prosrc), ',' order by proname) from pg_proc where proname in ('zella_admin_plan_get', 'zella_admin_plan_save')"; }
+CL_BODIES=$(bodies)
+[ "$CL_BODIES" = "zella_admin_plan_get:4999f3e4fc3b69ac3a7a0d07917057c0,zella_admin_plan_save:a29651904dab66ada3b4aa757db60955" ] || bad "stripe guard setup: not this file's versions ($CL_BODIES)"
+for i in 1 2; do out=$("${P[@]}" -f "$SG" 2>&1) || bad "stripe guard apply $i on this file's versions: $(echo "$out" | grep -m1 ERROR)"; done
+[ "$(bodies)" = "zella_admin_plan_get:d5afbad0c2fabbafc8a0e133b5b1d27d,zella_admin_plan_save:acb07242a7ac9bbe057479e3b91a0fe2" ] \
+  && ok "the Stripe plan guard applies twice on this file's two functions (deploy order)" || bad "stripe guard version: $(bodies)"
+q "insert into auth.users (id, email, invited_at) values ('${U}3','billing@lock.test',now());
+   insert into public.platform_admins (user_id, role) values ('${U}3','billing_admin');
+   delete from public.platform_role_permissions where role = 'billing_admin';
+   insert into public.platform_role_permissions (role, permission) values ('billing_admin','billing.view'), ('billing_admin','billing.manage')" > /dev/null
+BS=$(mk 'Test Lock Stripe'); BN=$(mk 'Test Lock Local')
+SPL=$(q "insert into public.plans (name, slug, limits) values ('Test stripe plan', 'test-lock-stripe', '{}') returning id" | head -1)
+q "insert into public.subscriptions (business_id, plan_id, status, provider, current_period_start, current_period_end)
+   values ('$BS', '$SPL', 'active', 'stripe', now() - interval '1 day', now() + interval '29 days')" > /dev/null || bad "stripe guard: test subscription"
+[ "$(as 3 "select public.zella_admin_plan_get('$BS') ->> 'stripe_managed'")/$(as 3 "select public.zella_admin_plan_get('$BN') ->> 'stripe_managed'")" = true/false ] \
+  && ok "the plan step says stripe_managed for a business paying through Stripe only" || bad "stripe_managed: $(as 3 "select public.zella_admin_plan_get('$BS')")"
+NOVA='{"tier": "nova", "billing_interval": "yearly", "languages": ["en"], "trial_enabled": false}'
+[ "$(as 3 "select public.zella_admin_plan_save('$BS', '$NOVA', '{}', 'lock-key-sg1') ->> 'result'")" = STRIPE_PLAN_MANAGED ] \
+  && [ "$(q "select count(*) from public.business_plans where business_id = '$BS'")" = 0 ] \
+  && ok "a catalog plan save for a Stripe business is refused (STRIPE_PLAN_MANAGED), nothing saved" || bad "stripe refusal: $(as 3 "select public.zella_admin_plan_save('$BS', '$NOVA', '{}', 'lock-key-sg2')")"
+[ "$(as 3 "select public.zella_admin_plan_save('$BN', '$NOVA', '{}', 'lock-key-sg3') ->> 'result'")" = saved ] \
+  && ok "a business not paying through Stripe still saves a catalog plan" || bad "local save: $(as 3 "select public.zella_admin_plan_save('$BN', '$NOVA', '{}', 'lock-key-sg4')")"
+for i in 1 2; do out=$("${P[@]}" -f "$SGRB" 2>&1) || bad "stripe guard rollback $i: $(echo "$out" | grep -m1 ERROR)"; done
+[ "$(bodies)" = "$CL_BODIES" ] && ok "its rollback (twice) gives this file's two functions back exactly" || bad "stripe guard rollback: $(bodies)"
 
 echo "$passes passed, $fails failed"
 [ "$fails" = 0 ]

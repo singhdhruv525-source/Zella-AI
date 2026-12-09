@@ -11,11 +11,13 @@ zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB"
 # only a database this run creates itself: creating it claims the name (an existing one, another test's or a template,
 # is refused before anything is built), and only then is the clean up armed, so it never drops a database it didn't
 # create (tests/security_fixes/invitation_resend_target_guard_test.sh)
-psql -X -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d postgres -qc "create database $DB" > /dev/null 2>&1 \
-  || { echo "REFUSED: database $DB already exists (or could not be created); this test only uses a database it creates itself" >&2; exit 1; }
+# its OID recorded in this run's own list (zella_install_cleanup_trap makes it, exported), so tests/lib/build_live.sh
+# rebuilds it as the caller's own and the handler drops it by that OID only (CodeAnt on #288). The handler is in place
+# first; an existing database is refused before anything is made, and the handler drops nothing it didn't record
 GATE=zgate_$$   # the race's gate session (below): ended on exit too, before this run's own database is dropped
-trap 'psql -X -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d postgres -qc "select pg_terminate_backend(pid) from pg_stat_activity where application_name = '"'"'$GATE'"'"' and datname = '"'"'$DB'"'"'" > /dev/null 2>&1
-      psql -X -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d postgres -qc "drop database if exists $DB" > /dev/null 2>&1' EXIT
+zella_install_cleanup_trap 'psql -X -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d postgres -qc "select pg_terminate_backend(pid) from pg_stat_activity where application_name = '"'"'$GATE'"'"' and datname = '"'"'$DB'"'"'" > /dev/null 2>&1'
+zella_own_db_create "$ZPG_HOST" "$ZPG_PORT" "$DB" \
+  || { echo "REFUSED: database $DB already exists (or could not be created); this test only uses a database it creates itself" >&2; exit 1; }
 bash "$REPO/tests/lib/build_live.sh" "$DB"   # replaces the empty database this run just created
 P=(psql -X -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d "$DB" -qtAX -v ON_ERROR_STOP=1)
 apply() { "${P[@]}" -f "$REPO/sql/$1.sql"; }

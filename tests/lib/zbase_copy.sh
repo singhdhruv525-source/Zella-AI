@@ -1,18 +1,21 @@
 #!/usr/bin/env bash
-# Sourced by tests that run on a copy of the schema baseline (zbase, restored from sql/baseline when missing). Needs P
-# (the psql command array, without -d), REPO, DB, ZPG_HOST, ZPG_PORT, the guard already run for DB, and RB (the rollback
-# file) before rollback is called. Never production (QA-1). Test people only.
-#   zella_zbase_copy                 (re)creates DB from zbase; exits the calling script on a problem
+# Sourced by tests that run on a production copy of their own. Needs P (the psql command array, without -d), REPO, DB,
+# ZPG_HOST, ZPG_PORT, tests/lib/isolated_guard.sh sourced and its guard already run for DB, and RB (the rollback file)
+# before rollback is called. Never production (QA-1). Test people only. (The old copy of the shared zbase,
+# zella_zbase_copy, is gone: no suite used it, and a shared base copied by name is what #288 removes.)
+#   zella_live_copy                  builds DB as a production copy (tests/lib/build_live.sh), under a name that must not
+#                                    exist yet (a run-unique one), its OID recorded in this run's own list
+#                                    (ZELLA_OWN_DBS, exported) and the database dropped at exit by that OID only (KEEP=1
+#                                    keeps it); exits the calling script on a problem
 #   q <sql>, apply <file>            run on DB (warnings hidden); apply prints psql's output
 #   rollback                         runs RB through sql/rollback/run.sh
 #   md5of <regprocedure>             md5 of that function's definition
 #   j <key...>                       reads a JSON object on stdin and prints those keys
 #   as <user> <expression>           the expression's value as that signed in person (ERR:<message> on an error)
-zella_zbase_copy() {
-  if [ "$("${P[@]}" -d postgres -c "select count(*) from pg_database where datname = 'zbase'")" != 1 ]; then
-    "$REPO/sql/baseline/restore.sh" zbase > /dev/null 2>&1 || { echo "could not restore sql/baseline into zbase"; exit 1; }
-  fi
-  "${P[@]}" -d postgres -c "set client_min_messages = warning" -c "drop database if exists $DB" -c "create database $DB template zbase" > /dev/null || exit 1
+zella_live_copy() {
+  zella_install_cleanup_trap "${ZELLA_CLEANUP_EXTRA:-}"   # keeps an extra the script already installed
+  zella_own_db_absent "$ZPG_HOST" "$ZPG_PORT" "$DB" || exit 1
+  "$REPO/tests/lib/build_live.sh" "$DB" > /dev/null || { echo "could not build a production copy into $DB"; exit 1; }
 }
 q() { "${P[@]}" -d "$DB" -c "set client_min_messages = warning" -c "$1"; }
 apply() { "${P[@]}" -d "$DB" -c "set client_min_messages = warning" -f "$1" 2>&1; }

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# sql/zella_business_email_caps.sql on an ISOLATED copy of the schema baseline (never production), after the rest of
+# sql/zella_business_email_caps.sql on an ISOLATED production copy (tests/lib/build_live.sh, never production), after the rest of
 # the business email stack. Test data, fake addresses and a fake token only; no provider is called.
 # Checks: refused before its prerequisites, on a foreign version of a function it replaces and on a caps value it wasn't
 # written for; applies twice; the new caps (80% of each provider's limit) and 20 a minute; a type that can't be
@@ -13,18 +13,22 @@
 #   tests/business_email_caps/run.sh      (env ZPG_HOST ZPG_PORT; KEEP=1 keeps the database)
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"; REPO="$(cd "$HERE/../.." && pwd)"
-export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}; DB=zbizemcaps; DB2=zbizemcaps_x
+export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}
 . "$REPO/tests/lib/isolated_guard.sh"
+# run-unique names, each database's OID recorded and dropped at exit by that OID only (the coordinator on #288)
+RID=$(zella_run_id); DB=zbizemcaps_$RID; DB2=zbizemcaps_x_$RID
 zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB" || exit 1; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB2" || exit 1
 P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1)
 MIG="$REPO/sql/zella_business_email_caps.sql"; RB="$REPO/sql/rollback/zella_business_email_caps_rollback.sql"
-STACK=(sql/zella_platform_emails.sql tests/business_email/prod_prepare_email.sql sql/zella_oauth_states.sql sql/zella_business_email.sql
+# on production copies: production has sql/zella_platform_emails.sql, sql/zella_oauth_states.sql and zella_prepare_email
+# 4e6e89a8..., the only version sql/zella_business_email_send.sql accepts (the 18 Nov fixture,
+# tests/business_email/prod_prepare_email.sql, is no longer production's; the coordinator on #288)
+STACK=(sql/zella_business_email.sql
        sql/zella_business_email_send.sql sql/zella_email_action_buttons.sql sql/zella_business_email_mailbox.sql)
 fails=0; ok() { echo "PASS $*"; }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }
-if [ "$("${P[@]}" -d postgres -c "select count(*) from pg_database where datname = 'zbase'")" != 1 ]; then
-  "$REPO/sql/baseline/restore.sh" zbase > /dev/null 2>&1 || { echo "could not restore sql/baseline into zbase"; exit 1; }
-fi
-for d in "$DB" "$DB2"; do "${P[@]}" -d postgres -c "set client_min_messages = warning" -c "drop database if exists $d" -c "create database $d template zbase" > /dev/null || exit 1; done
+export ZELLA_OWN_DBS; ZELLA_OWN_DBS=$(mktemp); zella_install_cleanup_trap
+zella_own_db_absent "$ZPG_HOST" "$ZPG_PORT" "$DB" "$DB2" || exit 1
+for d in "$DB" "$DB2"; do "$REPO/tests/lib/build_live.sh" "$d" > /dev/null || { echo "could not build a production copy into $d"; exit 1; }; done
 q() { "${P[@]}" -d "$DB" -c "set client_min_messages = warning" -c "$1"; }
 q2() { "${P[@]}" -d "$DB2" -c "set client_min_messages = warning" -c "$1"; }
 apply() { "${P[@]}" -d "${2:-$DB}" -c "set client_min_messages = warning" -f "$1" 2>&1; }
@@ -47,7 +51,7 @@ q2 "select public.zella_patch_function('$SND', 'zzz_never', '/* other */ v_from 
 q2 "update platform_settings set value = '{\"gmail\": 450}' where key = 'business_email_mailbox_caps'" > /dev/null
 out=$(apply "$MIG" "$DB2"); echo "$out" | grep -q "business_email_mailbox_caps is not the value" && [ "$(q2 "select to_regprocedure('$SAV5') is not null")" = t ] \
   && ok "a caps value it wasn't written for is refused; nothing changes" || bad "foreign caps not refused: $out"
-"${P[@]}" -d postgres -c "drop database if exists $DB2" > /dev/null
+zella_own_db_drop "$ZPG_HOST" "$ZPG_PORT" "$DB2" || exit 1
 
 for f in "${STACK[@]}"; do apply "$REPO/$f" > /dev/null || { bad "prerequisite $f"; exit 1; }; done
 B_SND=$(md5of "$SND"); B_STA=$(md5of "$STA"); B_SAV=$(md5of "$SAV5")
@@ -152,5 +156,5 @@ for i in 1 2; do out=$(rollback) || bad "rollback (run $i): $out"; done
   && ok "rollback (twice): every function, its grants and the caps come back exactly" || bad "rollback state"
 out=$(apply "$MIG") && [ "$(md5of "$SND")" = 4869cab9ec6319740667de295508c884 ] && ok "applies again after the rollback" || bad "re-apply: $out"
 
-[ -n "${KEEP:-}" ] || "${P[@]}" -d postgres -c "drop database if exists $DB" > /dev/null
+# this run's databases are dropped at exit by their recorded OIDs (the trap above); KEEP=1 keeps them
 echo; [ $fails -eq 0 ] && echo "ALL PASSED" || { echo "$fails FAILED"; exit 1; }

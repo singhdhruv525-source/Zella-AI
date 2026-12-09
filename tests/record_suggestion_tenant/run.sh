@@ -1,15 +1,19 @@
 #!/usr/bin/env bash
 # sql/zella_record_suggestion_tenant.sql on an ISOLATED copy of production's structure (never production): the cases
 # fail before the file and pass after it; it runs twice; it stops on an existing mismatch and on another version; the
-# rollback restores both functions and the trigger exactly; it applies again. Databases are dropped by exact name.
+# rollback restores both functions and the trigger exactly; it applies again. Its database has a run-unique name
+# (ZRS_DB sets another) and is dropped only by its recorded OID (zella_own_db_drop and the exit handler; QA-1).
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"; REPO="$(cd "$HERE/../.." && pwd)"
-export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}; DB=${ZRS_DB:-zti_suggestion}
-. "$REPO/tests/lib/isolated_guard.sh"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB" || exit 1
+export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}
+. "$REPO/tests/lib/isolated_guard.sh"; DB=${ZRS_DB:-zti_suggestion_$(zella_run_id)}; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB" || exit 1
 P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1)
 M="$REPO/sql/zella_record_suggestion_tenant.sql"; RB="$REPO/sql/rollback/zella_record_suggestion_tenant_rollback.sql"
 fails=0; ok() { echo "PASS $*"; }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }
 md5s() { "${P[@]}" -d "$DB" -c "select md5(pg_get_functiondef('public.zella_appointment_record_trg()'::regprocedure)) || ' ' || md5(pg_get_functiondef('public.zella_appointments_needing_record(uuid,integer)'::regprocedure)) || ' ' || (select pg_get_triggerdef(oid) from pg_trigger where tgname = 'zella_appointment_record')"; }
+# it builds the same database more than once (tests/lib/build_live.sh): its own list, exported before the first build, so
+# build_live records each build and takes over its own database the next time (CodeAnt P1 on #288; conduct 19)
+zella_install_cleanup_trap   # makes and exports this run's own list
 "$REPO/tests/lib/build_live.sh" "$DB" > /dev/null || { echo "FAIL build"; exit 1; }
 before=$(md5s)
 "${P[@]}" -d "$DB" -f "$HERE/cases.sql" > /dev/null 2>&1 && bad "the cases pass before the file (they must fail first)" || ok "the cases fail before the file (F-03 is open)"
@@ -76,8 +80,8 @@ out=$("${P[@]}" -d "$DB" -f "$M" 2>&1); [[ "$out" == *SUGGESTION_MISMATCH* ]] &&
 "${P[@]}" -d "$DB" -c "comment on function public.zella_appointments_needing_record(uuid,integer) is null" > /dev/null
 "${P[@]}" -d "$DB" -c "create or replace function public.zella_appointments_needing_record(p_business_id uuid, p_days integer default 14) returns jsonb language sql stable security definer set search_path = public as \$\$ select '[]'::jsonb \$\$" > /dev/null
 out=$("${P[@]}" -d "$DB" -f "$M" 2>&1); [[ "$out" == *VERSION_MISMATCH* ]] && ok "another version stops the file" || bad "version guard: $out"
-"${P[@]}" -d postgres -c "drop database if exists \"$DB\"" > /dev/null
+zella_own_db_drop "$ZPG_HOST" "$ZPG_PORT" "$DB" || bad "drop of this run's $DB"
 "$REPO/tests/lib/build_live.sh" "$DB" > /dev/null && "${P[@]}" -d "$DB" -f "$M" > /dev/null && "${P[@]}" -d "$DB" -f "$RB" > /dev/null && "${P[@]}" -d "$DB" -f "$M" > /dev/null \
   && [ "$(md5s)" = "$after" ] && ok "applies again after the rollback" || bad "reapply"
-"${P[@]}" -d postgres -c "drop database if exists \"$DB\"" > /dev/null
+zella_own_db_drop "$ZPG_HOST" "$ZPG_PORT" "$DB" || bad "drop of this run's $DB"
 echo; [ $fails = 0 ] && echo "ALL PASSED" || { echo "$fails FAILED"; exit 1; }

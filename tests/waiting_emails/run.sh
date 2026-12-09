@@ -6,10 +6,12 @@
 # (safety wording applied to every business).
 # Each event lives on another branch, so this test builds the isolated database with that branch's migration files
 # first, read with git show into a scratch folder (never into this branch), pinned to the commits below:
-#   claude/aiphone-backend         e5720ad8  zella_emergency_ack, zella_number_moves
+#   claude/aiphone-backend         e5720ad8  zella_number_moves
 #   claude/business-manage-backend ed54cc14  zella_billing_read_only
 #   claude/industries-backend      6a39a09d  zella_industry_identity, zella_industry_rule_list, zella_admin_industries
-# zella_texting_registration is main's own file (from claude/fix-texting-sender, PR #174), applied from this branch.
+# zella_emergency_ack is main's own reviewed file (from claude/aiphone-backend, PRs #180 and #181), applied from this
+# branch: the e5720ad8 draft predates its review fixes. zella_texting_registration is main's own file (from
+# claude/fix-texting-sender, PR #174), applied from this branch.
 # For each email file: without its source it refuses with VERSION_MISMATCH and changes nothing; apply, apply again,
 # exact rollback, rollback again, apply again; the event queues exactly one intent in its own transaction; a replay
 # queues none (AUT-3); a wrong role can't cause it; another business gets none and is never named (TEN-7, TEN-8);
@@ -52,7 +54,7 @@ done
 [ "$refused" = ${#SOURCED[@]} ] && ok "each of the ${#SOURCED[@]} files that need another branch refuses with VERSION_MISMATCH before its source migration, and changes nothing" || true
 
 # ---- the sources, in the order recorded in docs/BUSINESS_EMAILS.md
-src $AIPHONE zella_emergency_ack; src $AIPHONE zella_number_moves; apply zella_texting_registration || { bad "source zella_texting_registration: $(apply_err zella_texting_registration)"; loc_done; exit 1; }; src $MANAGE zella_billing_read_only
+apply zella_emergency_ack || { bad "source zella_emergency_ack: $(apply_err zella_emergency_ack)"; loc_done; exit 1; }; src $AIPHONE zella_number_moves; apply zella_texting_registration || { bad "source zella_texting_registration: $(apply_err zella_texting_registration)"; loc_done; exit 1; }; src $MANAGE zella_billing_read_only
 src $INDUSTRIES zella_industry_identity; src $INDUSTRIES zella_industry_rule_list; src $INDUSTRIES zella_admin_industries
 ok "the source migrations apply from their own branches (git show into a scratch folder)"
 for M in "${FILES[@]}"; do echo "-- $M"; apply_cycle $M; done
@@ -111,6 +113,52 @@ q "update public.platform_settings set value = 'false' where key = 'email_live'"
 srv "select count(*) from public.zella_claim_platform_emails(20)" > /dev/null
 [ -z "$GOT" ] && [ "$(q "select status from public.platform_emails where dedupe_key = 'email:M6:$CX:${U}01'")" = suppressed ] \
   && ok "M6: a call acknowledged between the withdrawal and the claim is not handed over; the next run withdraws it (NN-11)" || bad "M6 race: claimed \"$GOT\""
+
+# ---- owner decision D-110 (5 Dec 2026), sql/zella_email_switch_on_cutoff.sql after this file in deploy order: an M6
+# queued while email was off whose call was acknowledged afterwards ends WITHDRAWN once email is switched on, never a
+# stale alert and never a dry run; an M6 still unacknowledged that was queued before the switch keeps the cutoff's
+# dry run. The cutoff file applies on this file's claim (7d8b8b82...) and its rollback gives that claim back exactly.
+CLAIM=public.zella_claim_platform_emails\(integer\)
+cmd5() { q "select md5(pg_get_functiondef('$CLAIM'::regprocedure))"; }
+for i in 1 2; do "${P[@]}" -f "$REPO/sql/zella_email_switch_on_cutoff.sql" > /dev/null 2>&1 || bad "D-110: switch on cutoff apply $i: $("${P[@]}" -f "$REPO/sql/zella_email_switch_on_cutoff.sql" 2>&1 | grep -m1 ERROR)"; done
+[ "$(cmd5)" = 560018e20d1f11729ecfd80217e098bc ] && ok "D-110: the switch on cutoff applies twice on this file's claim (deploy order)" || bad "D-110: claim version $(cmd5)"
+CY=$(call "$BA" emergency 20); CZ=$(call "$BA" emergency 20)
+for c in "$CY" "$CZ"; do
+  srv "select public.zella_queue_platform_email('$BA', 'M6', 'email:M6:$c:${U}01', 'person1@locations.test', 'An emergency call still needs a person', '<p>x</p>', \$t\$$TA6\$t\$, true, '${U}01', '{}')" > /dev/null
+done
+q "update public.platform_emails set created_at = now() - interval '5 minutes' where dedupe_key in ('email:M6:$CY:${U}01', 'email:M6:$CZ:${U}01')" > /dev/null
+q "update public.calls set escalation_acknowledged_at = now() where id = '$CY'" > /dev/null
+q "insert into public.platform_settings (key, value) values ('email_live', 'true') on conflict (key) do update set value = excluded.value" > /dev/null
+GOT=$(srv "select coalesce(string_agg(dedupe_key, ','), '') from public.zella_claim_platform_emails(20) where code = 'M6'")
+q "update public.platform_settings set value = 'false' where key = 'email_live'" > /dev/null
+st() { q "select status || '/' || coalesce(last_error, '') from public.platform_emails where dedupe_key = 'email:M6:$1:${U}01'"; }
+[ -z "$GOT" ] && [ "$(st "$CY")" = "suppressed/withdrawn: the emergency call was acknowledged" ] \
+  && ok "D-110: queued while email was off, acknowledged after: withdrawn (already acknowledged) once email is on, never sent, not a dry run" || bad "D-110: acknowledged M6 $(st "$CY"), claimed \"$GOT\""
+[ "$(st "$CZ")" = "dry_run/Queued before email was switched on" ] && ok "D-110: an unacknowledged M6 queued before the switch keeps the cutoff's dry run" || bad "D-110: unacknowledged M6 $(st "$CZ")"
+# D-110, the window between the claim's withdrawal step and the cutoff: an emergency call acknowledged after the
+# withdrawal statement read it but before the cutoff ran is left queued by the cutoff (not a dry run) and withdrawn by
+# the next run. Made deterministic: a trigger acknowledges call CW while the withdrawal statement withdraws decoy CV, so
+# only the statements after it (the cutoff) see the acknowledgement. Test only, removed after.
+CV=$(call "$BA" emergency 20); CW=$(call "$BA" emergency 20)
+for c in "$CV" "$CW"; do
+  srv "select public.zella_queue_platform_email('$BA', 'M6', 'email:M6:$c:${U}01', 'person1@locations.test', 'An emergency call still needs a person', '<p>x</p>', \$t\$$TA6\$t\$, true, '${U}01', '{}')" > /dev/null
+done
+q "update public.platform_emails set created_at = now() - interval '5 minutes' where dedupe_key in ('email:M6:$CV:${U}01', 'email:M6:$CW:${U}01');
+   update public.calls set escalation_acknowledged_at = now() where id = '$CV';
+   create function public.zt_ack_cw() returns trigger language plpgsql as \$f\$ begin
+     update public.calls set escalation_acknowledged_at = now() where id = '$CW' and escalation_acknowledged_at is null; return null; end \$f\$;
+   create trigger zt_ack_cw after update on public.platform_emails for each row
+     when (new.status = 'suppressed' and new.last_error like 'withdrawn%' and new.dedupe_key = 'email:M6:$CV:${U}01') execute function public.zt_ack_cw();
+   insert into public.platform_settings (key, value) values ('email_live', 'true') on conflict (key) do update set value = excluded.value" > /dev/null
+GOT=$(srv "select coalesce(string_agg(dedupe_key, ','), '') from public.zella_claim_platform_emails(20) where code = 'M6'")
+first=$(st "$CW")
+srv "select count(*) from public.zella_claim_platform_emails(20)" > /dev/null
+q "update public.platform_settings set value = 'false' where key = 'email_live'; drop trigger zt_ack_cw on public.platform_emails; drop function public.zt_ack_cw()" > /dev/null
+[ -z "$GOT" ] && [ "$first" = "queued/" ] && [ "$(st "$CW")" = "suppressed/withdrawn: the emergency call was acknowledged" ] \
+  && ok "D-110: acknowledged between the withdrawal and the cutoff: left queued, withdrawn by the next run, never a dry run" || bad "D-110 window: after the first run $first, then $(st "$CW"), claimed \"$GOT\""
+for i in 1 2; do "${P[@]}" -f "$REPO/sql/rollback/zella_email_switch_on_cutoff_rollback.sql" > /dev/null 2>&1 || bad "D-110: cutoff rollback $i: $("${P[@]}" -f "$REPO/sql/rollback/zella_email_switch_on_cutoff_rollback.sql" 2>&1 | grep -m1 ERROR)"; done
+[ "$(cmd5)" = 7d8b8b82c46c970be4c654fcb7903d3b ] && [ -z "$(q "select key from public.platform_settings where key = 'email_live_on_at'")" ] \
+  && ok "D-110: the cutoff's rollback (twice) gives this file's claim back exactly" || bad "D-110: rollback claim $(cmd5)"
 
 # ---- M8: a number move approved, to the losing business's owners only; never the receiving business
 q "insert into public.business_phone_numbers (business_id, e164, status) values ('$BA', '+15555550199', 'active'), ('$BA', '+15555550198', 'active')" > /dev/null

@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+# Fixture (tests/lib/build_live_template_test.sh): a psql whose DROP DATABASE of one name (ZBLT_FAILDROP) fails after
+# every other command of the same call ran, as a drop refused by the server would (a connection that arrived in
+# between). Everything else goes to the real psql (ZBLT_REAL_PSQL).
+[ -x "${ZBLT_REAL_PSQL:-}" ] && [ "$(readlink -f "$ZBLT_REAL_PSQL")" != "$(readlink -f "$0")" ] || { echo "fixture: ZBLT_REAL_PSQL must be the real psql" >&2; exit 2; }
+args=(); refused=0
+while [ $# -gt 0 ]; do
+  if [ "$1" = "-c" ] && [ $# -ge 2 ] && [[ "$2" == *"drop database"* && "$2" == *"$ZBLT_FAILDROP"* ]]; then refused=1; shift 2; continue; fi
+  args+=("$1"); shift
+done
+if [ $refused = 1 ]; then
+  has_c=0; for a in "${args[@]}"; do [ "$a" = "-c" ] && has_c=1; done
+  [ $has_c = 1 ] && { "$ZBLT_REAL_PSQL" "${args[@]}" > /dev/null || exit 1; }
+  echo "ERROR:  database \"$ZBLT_FAILDROP\" is being accessed by other users (fixture)" >&2; exit 1
+fi
+exec "$ZBLT_REAL_PSQL" "${args[@]}"

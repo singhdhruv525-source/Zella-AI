@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# sql/zella_business_email_pending_domains.sql on an ISOLATED copy of the schema baseline (never production), after the
+# sql/zella_business_email_pending_domains.sql on an ISOLATED production copy (tests/lib/build_live.sh, never production), after the
 # rest of the business email stack, sql/zella_business_email_caps.sql and sql/zella_business_email_mailbox_link.sql.
 # Test data and fake Resend ids only; Resend is never called (the stub net.http_post only records the wake up call).
 # Checks: refused before the link file and on a status read it wasn't written for; applies twice; a domain already
@@ -17,14 +17,17 @@
 #   tests/business_email_pending_domains/run.sh      (env ZPG_HOST ZPG_PORT; KEEP=1 keeps the database)
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"; REPO="$(cd "$HERE/../.." && pwd)"
-export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}; DB=${DB:-zbizempend}
-. "$REPO/tests/lib/isolated_guard.sh"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB" || exit 1
+export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}
+. "$REPO/tests/lib/isolated_guard.sh"; DB=${DB:-zbizempend_$(zella_run_id)}; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB" || exit 1
 P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1)
 MIG="$REPO/sql/zella_business_email_pending_domains.sql"; RB="$REPO/sql/rollback/zella_business_email_pending_domains_rollback.sql"
-STACK=(sql/zella_platform_emails.sql tests/business_email/prod_prepare_email.sql sql/zella_oauth_states.sql sql/zella_business_email.sql
+# on a production copy (zella_live_copy): production has sql/zella_platform_emails.sql, sql/zella_oauth_states.sql
+# and zella_prepare_email 4e6e89a8..., the only version sql/zella_business_email_send.sql accepts (the 18 Nov fixture,
+# tests/business_email/prod_prepare_email.sql, is no longer production's; the coordinator on #288)
+STACK=(sql/zella_business_email.sql
        sql/zella_business_email_send.sql sql/zella_email_action_buttons.sql sql/zella_business_email_mailbox.sql sql/zella_business_email_caps.sql)
 fails=0; ok() { echo "PASS $*"; }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }
-. "$REPO/tests/lib/zbase_copy.sh"; zella_zbase_copy   # also q, apply, rollback, md5of, j and as
+. "$REPO/tests/lib/zbase_copy.sh"; zella_live_copy   # also q, apply, rollback, md5of, j and as
 STA=public.zella_business_email_status\(uuid\)
 
 for f in "${STACK[@]}"; do apply "$REPO/$f" > /dev/null || { bad "prerequisite $f"; exit 1; }; done
@@ -201,5 +204,5 @@ for i in 1 2; do out=$(rollback) || bad "rollback (run $i): $out"; done
   && ok "rollback (twice): the status read, columns, trigger, job, setting and secret all go back; a pending domain stays set up" || bad "rollback state"
 out=$(apply "$MIG") && [ "$(md5of "$STA")" = 15745e93ec89f04f6fa22fa20b85228c ] && ok "applies again after the rollback" || bad "re-apply: $out"
 
-[ -n "${KEEP:-}" ] || "${P[@]}" -d postgres -c "drop database if exists $DB" > /dev/null
+# the database is dropped at exit by its recorded OID (zella_live_copy); KEEP=1 keeps it
 echo; [ $fails -eq 0 ] && echo "ALL PASSED" || { echo "$fails FAILED"; exit 1; }

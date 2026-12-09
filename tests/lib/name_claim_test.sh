@@ -4,12 +4,16 @@
 # left on the isolated server. Checks:
 #   1. the claim session's psql dies: build_live.sh, given the names in ZELLA_NAME_CLAIMED, refuses (the session no
 #      longer holds them in pg_locks) and makes nothing;
-#   2. a build that fails right after making the template (a failed restore), in a script that exits at once (as
+#   2. a build that fails right after making the template (the copy from it fails: since #288 the template is built
+#      under a swap name and has its own name only once it is complete), in a script that exits at once (as
 #      tests/lib/aiphone_fixtures.sh does) and whose claim session is gone by cleanup: the template's OID was recorded
-#      as soon as build_live.sh made it, so cleanup drops it;
+#      as soon as build_live.sh gave it its name, so cleanup drops it;
+#  2b. a failed restore of the template (under its swap name, #288): nothing is left, under the template's name or the
+#      swap name;
 #   3. a template passed in that already exists and is stale (its build fingerprint isn't the current inputs'): the run
 #      refuses before any build and build_live.sh refuses to rebuild it, and it keeps its OID and fingerprint; a passed
-#      in template that is current is used as it is and kept;
+#      in template that is current is used as it is and kept, also when its comment records the run that built it
+#      ("<stamp> owner=<run id> oid=<oid>", tests/lib/isolated_guard.sh's zella_template_owner_record, #288);
 #   4. a drop whose follow-up lookup fails is never read as "dropped": the run fails;
 #   5. the claim session's psql exits and Bash unsets ZCLAIM_LK_PID (and ZCLAIM_LK): under set -u the check and the
 #      cleanup still run, report the lost session, fail the run and drop what has a recorded OID (#686);
@@ -30,7 +34,7 @@ set -uo pipefail
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}
 ZSFX="$$_$RANDOM"; N=zncl_$ZSFX
-NAMES=("${N}_a" "${N}_b" "${N}_ta" "${N}_tb" "${N}_tc" "${N}_td" "${N}_te")
+NAMES=("${N}_a" "${N}_b" "${N}_c" "${N}_f" "${N}_ta" "${N}_tb" "${N}_tc" "${N}_td" "${N}_te")
 . "$REPO/tests/lib/isolated_guard.sh"
 for n in "${NAMES[@]}"; do zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$n" || exit 1; done
 REAL_PSQL=$(command -v psql)
@@ -42,8 +46,12 @@ for n in "${NAMES[@]}"; do [ -z "$(dboid "$n")" ] || { echo "REFUSED: $n already
 W=$(mktemp -d)
 clear() { local n; for n in "${NAMES[@]}" $("${PQ[@]}" -c "select datname from pg_database where datname like '${N}\_%\_zd%'"); do   # what a case left under this run's names, so one case never sets up the next
     [ -n "$(dboid "$n")" ] || continue
-    "${PQ[@]}" -c "comment on database \"$n\" is null" -c "drop database \"$n\" with (force)" > /dev/null || echo "cleanup: could not drop $n" >&2
-  done; }
+    "${PQ[@]}" -c "comment on database \"$n\" is null" -c "alter database \"$n\" is_template false" -c "drop database \"$n\" with (force)" > /dev/null || echo "cleanup: could not drop $n" >&2
+  done
+  # the swap databases a template build under this run's names may have left (zb<md5 of the name, 8>_[no]<run id>, #288)
+  for n in "${NAMES[@]}"; do for s in $("${PQ[@]}" -c "select datname from pg_database where datname like 'zb$(printf '%s' "$n" | md5sum | cut -c1-8)\_%'"); do
+    "${PQ[@]}" -c "alter database \"$s\" is_template false" -c "drop database \"$s\" with (force)" > /dev/null || echo "cleanup: could not drop $s" >&2
+  done; done; }
 HOLDER=zholder_$ZSFX   # the application_name of the sessions that stand in for another run
 unhold() { "${PQ[@]}" -c "select pg_terminate_backend(pid) from pg_stat_activity where application_name = '$HOLDER'" > /dev/null 2>&1
   local i; for i in $(seq 1 100); do [ "$("${PQ[@]}" -c "select count(*) from pg_stat_activity where application_name = '$HOLDER'")" = 0 ] && return 0; sleep 0.1; done; }
@@ -65,19 +73,37 @@ ZCLAIM_STATUS=0")
 
 clear
 # 2. a build that fails right after making the template; the script exits at once and its claim session is gone first
+# build_live.sh runs the psql of pg_config --bindir (#288): a pg_config on PATH names the stand-in's directory
 mkdir -p "$W/rf"; cat > "$W/rf/psql" <<EOF
 #!/usr/bin/env bash
-if [[ " \$* " == *" -d ${N}_tb "* && " \$* " == *" -f - "* ]]; then cat > /dev/null; echo "psql: error: restore failed (simulated by name_claim_test.sh)" >&2; exit 3; fi
+if [[ "\$*" == *"create database \\"${N}_b\\" template ${N}_tb"* ]]; then echo "psql: error: copy failed (simulated by name_claim_test.sh)" >&2; exit 3; fi
 exec "$REAL_PSQL" "\$@"
 EOF
-chmod +x "$W/rf/psql"
+printf '#!/usr/bin/env bash\n[ "$1" = --bindir ] && { echo %q; exit 0; }\nexit 1\n' "$W/rf" > "$W/rf/pg_config"
+chmod +x "$W/rf/psql" "$W/rf/pg_config"
 out=$(lib "zclaim_init ${N}_b ${N}_tb
 PATH=\"$W/rf:\$PATH\" ZPG_TEMPLATE=${N}_tb \"$REPO/tests/lib/build_live.sh\" ${N}_b || {
   \"$REAL_PSQL\" -X -h \"\$ZPG_HOST\" -p \"\$ZPG_PORT\" -U postgres -qtAX -d postgres -c \"select pg_terminate_backend(\$ZCLAIM_BACKEND)\" > /dev/null
   sleep 0.5; exit 1; }")
-[[ "$out" == *"restore failed"* && "$out" == *"rc=1"* ]] && [ -z "$(dboid "${N}_tb")$(dboid "${N}_b")" ] \
+[[ "$out" == *"copy failed"* && "$out" == *"rc=1"* ]] && [ -z "$(dboid "${N}_tb")$(dboid "${N}_b")" ] \
   && ok "2. a build that fails right after making the template: its OID was recorded at once, so cleanup drops it (claim session gone, script exited at once)" \
-  || bad "2. template left: '$(dboid "${N}_tb")'; $(echo "$out" | grep -m3 -E 'cleanup|restore|rc=')"
+  || bad "2. template left: '$(dboid "${N}_tb")'; $(echo "$out" | grep -m3 -E 'cleanup|copy|rc=')"
+
+clear
+# 2b. the template's restore fails (restore.sh runs psql from PATH, here on the swap name zb<md5 of the name>_n<run id>)
+SW="zb$(printf '%s' "${N}_tb" | md5sum | cut -c1-8)_n"
+mkdir -p "$W/rs"; cat > "$W/rs/psql" <<EOF
+#!/usr/bin/env bash
+if [[ " \$* " == *" -d ${SW}"* && " \$* " == *" -f - "* ]]; then cat > /dev/null; echo "psql: error: restore failed (simulated by name_claim_test.sh)" >&2; exit 3; fi
+exec "$REAL_PSQL" "\$@"
+EOF
+chmod +x "$W/rs/psql"
+out=$(lib "zclaim_init ${N}_c ${N}_tb
+PATH=\"$W/rs:\$PATH\" ZPG_TEMPLATE=${N}_tb \"$REPO/tests/lib/build_live.sh\" ${N}_c || exit 1")
+left=$("${PQ[@]}" -c "select datname from pg_database where datname like '${SW}%'")
+[[ "$out" == *"restore failed"* && "$out" == *"rc=1"* ]] && [ -z "$(dboid "${N}_tb")$(dboid "${N}_c")$left" ] \
+  && ok "2b. a failed restore of the template (under its swap name) leaves nothing: no template, no swap database" \
+  || bad "2b. failed restore: template '$(dboid "${N}_tb")', swap '$left'; $(echo "$out" | grep -m3 -E 'cleanup|restore|rc=')"
 
 clear
 # 3. a stale template passed in: refused before any build, and build_live.sh never rebuilds it
@@ -88,13 +114,14 @@ echo INIT_PASSED; ZCLAIM_STATUS=0")
 [[ "$out" == *"REFUSED: the template ${N}_tc is stale"* && "$out" != *INIT_PASSED* ]] && [ "$(dboid "${N}_tc")" = "$TOID" ] && [ "$(fpr "${N}_tc")" = 000000000000 ] \
   && ok "3. a stale template passed in: the run refuses before any build; the template keeps its OID and fingerprint" \
   || bad "3. stale template, run: $(echo "$out" | grep -m3 -E 'REFUSED|INIT|rc=')"
-out=$(ZELLA_NAME_KEEP_TEMPLATE=${N}_tc ZPG_TEMPLATE=${N}_tc timeout 900 bash "$REPO/tests/lib/build_live.sh" ${N}_a 2>&1); rc=$?
-[ $rc != 0 ] && [[ "$out" == *"${N}_tc is stale"* ]] && [ "$(dboid "${N}_tc")" = "$TOID" ] && [ "$(fpr "${N}_tc")" = 000000000000 ] && [ -z "$(dboid "${N}_a")" ] \
+# a target of its own (${N}_f): each case that builds directly uses its own name (tests/lib/helpers_test.sh)
+out=$(ZELLA_NAME_KEEP_TEMPLATE=${N}_tc ZPG_TEMPLATE=${N}_tc timeout 900 bash "$REPO/tests/lib/build_live.sh" ${N}_f 2>&1); rc=$?
+[ $rc != 0 ] && [[ "$out" == *"${N}_tc is stale"* ]] && [ "$(dboid "${N}_tc")" = "$TOID" ] && [ "$(fpr "${N}_tc")" = 000000000000 ] && [ -z "$(dboid "${N}_f")" ] \
   && ok "3. build_live.sh refuses to rebuild a stale template the run must keep (ZELLA_NAME_KEEP_TEMPLATE), making nothing" \
   || bad "3. build_live with a kept stale template (rc $rc): $(echo "$out" | head -2); template $(dboid "${N}_tc") (was $TOID), '$(fpr "${N}_tc")'"
 clear
 # a current template passed in: used as it is, the run's database copied from it, the template kept
-ZPG_TEMPLATE=${N}_td timeout 900 bash "$REPO/tests/lib/build_live.sh" ${N}_td > /dev/null 2>&1 || bad "3. could not build the template ${N}_td"
+ZPG_BUILD_TEMPLATE=1 ZPG_TEMPLATE=${N}_td timeout 900 bash "$REPO/tests/lib/build_live.sh" ${N}_td > /dev/null 2>&1 || bad "3. could not build the template ${N}_td"
 DOID=$(dboid "${N}_td"); DFP=$(fpr "${N}_td")
 out=$(lib "zclaim_init ${N}_a ${N}_td
 zclaim_build && [ -n \"\$ZCLAIM_DB_OID\" ] && echo BUILT_FROM_KEPT
@@ -102,6 +129,15 @@ ZCLAIM_STATUS=0")
 [[ "$out" == *BUILT_FROM_KEPT* && "$out" == *"rc=0"* ]] && [ "$(dboid "${N}_td")" = "$DOID" ] && [ "$(fpr "${N}_td")" = "$DFP" ] && [ -z "$(dboid "${N}_a")" ] \
   && ok "3. a current template passed in is used as it is and kept (same OID, same fingerprint); the run's database is dropped" \
   || bad "3. current template: $(echo "$out" | grep -m3 -E 'FAIL|REFUSED|BUILT|rc='); template $(dboid "${N}_td") (was $DOID)"
+# the same template, its comment now also recording the run that built it (#288): still current, used and kept
+( . "$REPO/tests/lib/isolated_guard.sh"; zella_template_owner_record "$ZPG_HOST" "$ZPG_PORT" ${N}_td zrun_$ZSFX ) || bad "3. could not record the owner of ${N}_td"
+DFP=$(fpr "${N}_td")
+out=$(lib "zclaim_init ${N}_a ${N}_td
+zclaim_build && [ -n \"\$ZCLAIM_DB_OID\" ] && echo BUILT_FROM_KEPT
+ZCLAIM_STATUS=0")
+[[ "$DFP" == *" owner=zrun_$ZSFX oid=$DOID" && "$out" == *BUILT_FROM_KEPT* && "$out" == *"rc=0"* ]] && [ "$(dboid "${N}_td")" = "$DOID" ] && [ "$(fpr "${N}_td")" = "$DFP" ] && [ -z "$(dboid "${N}_a")" ] \
+  && ok "3. a current template whose comment records the run that built it (#288) is used as it is and kept, never read as stale" \
+  || bad "3. current template with an owner record ('$DFP'): $(echo "$out" | grep -m3 -E 'FAIL|REFUSED|BUILT|rc='); template $(dboid "${N}_td") (was $DOID)"
 
 clear
 # 4. the lookup after a drop fails: never read as "dropped"

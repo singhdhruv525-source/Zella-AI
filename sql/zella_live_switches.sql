@@ -28,7 +28,9 @@
 -- The five functions changed in place (zella_setup_disabled_tools, zella_prepare_sms, zella_prepare_email,
 -- zella_claim_callbacks, zella_claim_followup_calls) get one added check each; nothing else in them changes. Each is
 -- archived first (zella_function_archive) and must be production's version (md5 read from the isolated copy of
--- production on 2 Dec 2026) or already this file's, otherwise VERSION_MISMATCH. No switch changes when this file runs.
+-- production on 2 Dec 2026) or already this file's, otherwise VERSION_MISMATCH. zella_prepare_email may also be the
+-- version sql/zella_email_action_buttons.sql leaves (ee7dbc4c..., before this file in docs/admin/deploy-order.txt;
+-- added 5 Dec 2026): the same check goes in, on a line those files don't change. No switch changes when this file runs.
 -- zella_prepare_sms may also be #727's (sql/zella_sms_stop_line.sql, which deploys first, owner decision D-258,
 -- 7 Dec 2026): exact pairs, production's 8d7704f5 becomes d4d29b8c and #727's a5e0c67e becomes 4724dbb5, which is
 -- exactly what #727 makes of this file's version, so both orders end in the same function; each result is checked
@@ -36,6 +38,13 @@
 -- Needs sql/zella_admin_access_safety.sql (zella_actor_is_approver). Verify: tests/live_switches/run.sh.
 -- Rollback: sql/rollback/zella_live_switches_rollback.sql. Safe to run twice.
 begin;
+-- one schema change at a time: read committed, then the project's schema change lock, before the version check
+do $$ begin
+  if current_setting('transaction_isolation') <> 'read committed' then
+    raise exception 'ISOLATION_REQUIRED: run this file at read committed, not %', current_setting('transaction_isolation');
+  end if;
+end $$;
+select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
 -- platform_settings is read on the voice path (zella_vapi_authenticate, zella_assistant_for_call, zella_call_config):
 -- every lock below waits at most 5 seconds; when the table is busy the file fails, changing nothing, and is run again
 -- when quiet (SCL-4, REL-3; the backend review of #730, as sql/zella_sms_stop_line.sql does)
@@ -327,7 +336,9 @@ begin
        $a$  if not (public.zella_message_gate(p_business_id, 'sms', p_template_key) ->> 'allow')::boolean then$a$,
        $b$  if public.zella_message_only(p_business_id) then return jsonb_build_object('allowed', false, 'reason', 'message_only', 'live', v_live); end if;   /* zella_live_switches */
   if not (public.zella_message_gate(p_business_id, 'sms', p_template_key) ->> 'allow')::boolean then$b$),
-      ('public.zella_prepare_email(uuid,uuid,text,jsonb,text)', array['4e6e89a857b1e3ce073808b3dc4cab32'], array['7e84a439c90b9ef1733638854c756d6f'],
+      -- production's; and as sql/zella_email_action_buttons.sql leaves it, which comes first in docs/admin/deploy-order.txt
+      ('public.zella_prepare_email(uuid,uuid,text,jsonb,text)', array['4e6e89a857b1e3ce073808b3dc4cab32', 'ee7dbc4c20c663f4d72c8abfaecca8de'],
+       array['7e84a439c90b9ef1733638854c756d6f', '4e9eeb46d66f80238c3f1c20481fc066'],
        $a$  if not (public.zella_message_gate(p_business_id, 'email', p_template_key) ->> 'allow')::boolean then$a$,
        $b$  if public.zella_message_only(p_business_id) then return jsonb_build_object('allowed', false, 'reason', 'message_only', 'live', v_live); end if;   /* zella_live_switches */
   if not (public.zella_message_gate(p_business_id, 'email', p_template_key) ->> 'allow')::boolean then$b$),

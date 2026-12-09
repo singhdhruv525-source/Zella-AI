@@ -1,11 +1,19 @@
 -- Rollback of sql/zella_live_switches.sql: puts the five changed functions back exactly as that file found them (from
--- zella_function_archive: production's, or #727's zella_prepare_sms when #727 came first, owner decision D-258), and removes the guard, the new functions and the switch list. live_switch_requests and every
+-- zella_function_archive: production's, or #727's zella_prepare_sms when #727 came first, owner decision D-258, or for
+-- zella_prepare_email the version sql/zella_email_action_buttons.sql left), and removes the guard, the new functions and the switch list. live_switch_requests and every
 -- request in it are kept (a rollback never deletes data; it stays server only, and applying the file again uses it).
 -- Refuses (ROLLBACK_DRIFT) while a business is in message only (rolling back would put it back to full service without
--- the second person R2 asks for), while a request is waiting, or if any function is neither production's version nor
--- that file's (each restore is checked against production's md5 first).
+-- the second person R2 asks for), while a request is waiting, or if any function is neither a version it applies to nor
+-- that file's (each restore is checked against the md5 of the version it was applied to first).
 -- No platform switch changes. The audit trail stays in audit_logs. Safe to run twice.
 begin;
+-- one schema change at a time: read committed, then the project's schema change lock, before the version check
+do $$ begin
+  if current_setting('transaction_isolation') <> 'read committed' then
+    raise exception 'ISOLATION_REQUIRED: run this file at read committed, not %', current_setting('transaction_isolation');
+  end if;
+end $$;
+select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
 -- platform_settings is read on the voice path (zella_vapi_authenticate, zella_assistant_for_call, zella_call_config):
 -- every lock below waits at most 5 seconds; when the table is busy the rollback fails, changing nothing, and is run again
 -- when quiet (SCL-4, REL-3; the backend review of #730, as sql/zella_sms_stop_line.sql does)
@@ -25,11 +33,12 @@ declare
     "public.zella_live_switch_lock(text,uuid)": "8da0771cd24d5246589e3ffaf56e6176"
   }';
   -- each function's md5s before the file and after it, as exact pairs (the n-th before became the n-th after);
-  -- zella_prepare_sms: production's, or #727's (sql/zella_sms_stop_line.sql, owner decision D-258); anything else is drift
+  -- zella_prepare_sms: production's, or #727's (sql/zella_sms_stop_line.sql, owner decision D-258); zella_prepare_email:
+  -- production's, or as sql/zella_email_action_buttons.sql leaves it; anything else is drift
   patched constant jsonb := '{
     "public.zella_setup_disabled_tools(uuid)": [["6db5d471c7e40da81df91ba87cbc1996"], ["df490dd97f8bd4259f861f43e55602ff"]],
     "public.zella_prepare_sms(uuid,uuid,text,jsonb,text)": [["8d7704f5f3400e7242fe00caede48b90", "a5e0c67e3eb9bcaa1ad88f13380860f0"], ["d4d29b8c4ae326b01873024e20180de1", "4724dbb5adca331d7074fdfdd2b59f17"]],
-    "public.zella_prepare_email(uuid,uuid,text,jsonb,text)": [["4e6e89a857b1e3ce073808b3dc4cab32"], ["7e84a439c90b9ef1733638854c756d6f"]],
+    "public.zella_prepare_email(uuid,uuid,text,jsonb,text)": [["4e6e89a857b1e3ce073808b3dc4cab32", "ee7dbc4c20c663f4d72c8abfaecca8de"], ["7e84a439c90b9ef1733638854c756d6f", "4e9eeb46d66f80238c3f1c20481fc066"]],
     "public.zella_claim_callbacks(integer)": [["f461b104451734eb97ab673d9dcce9e0"], ["0852ba59a692af5bcaf267f21e2655ed"]],
     "public.zella_claim_followup_calls(integer,text[])": [["d9c7b21d02cc49765aadeea1a54a2a4d"], ["7fb3dfcf27bb757119632a36cc8a5a4e"]]
   }';

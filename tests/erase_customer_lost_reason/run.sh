@@ -11,7 +11,7 @@ export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-
 DB=${ZER_DB:-zer_erase_lr_$$}
 . "$REPO/tests/lib/isolated_guard.sh"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB" || exit 1
 P=(psql -X -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1)
-trap '"${P[@]}" -d postgres -c "drop database if exists \"$DB\"" > /dev/null 2>&1' EXIT
+zella_install_cleanup_trap
 MIG="$REPO/sql/zella_erase_customer_lost_reason.sql"
 RB="$REPO/sql/rollback/zella_erase_customer_lost_reason_rollback.sql"
 FLOW="$REPO/tests/erase_customer_lost_reason/flow.sql"
@@ -33,6 +33,9 @@ cases=(
   "with #223|sql/zella_customer_erasure_hold.sql $Q                                                        |580c04d202388b9e9f4e1b01f8e0730c"
   "with #215 and #223|sql/zella_erase_customer_resolution_note.sql sql/zella_customer_erasure_hold.sql $Q   |6448460379d947aa784efe481b965caa"
 )
+# it builds the same database more than once (tests/lib/build_live.sh): build_live records each build in this run's own
+# list (made and exported by zella_install_cleanup_trap above) and takes over its own database the next time (CodeAnt
+# P1 on #288; conduct 19)
 for c in "${cases[@]}"; do
   IFS='|' read -r label pre want <<< "$c"; want=${want// /}
   bash "$REPO/tests/lib/build_live.sh" "$DB" > /dev/null || { bad "$label: build"; continue; }

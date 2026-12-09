@@ -12,19 +12,22 @@
 # (daily cap or sign in) fails the email, gives the reminder or follow up its try back due now, and tells the business
 # once a day; disconnect deletes the token; the status read; every change audited without a token; the rollback
 # refuses while something is set up, then runs twice and the file applies again.
-#   tests/business_email/run.sh      (env ZPG_HOST ZPG_PORT; KEEP=1 keeps the database)
+#   tests/business_email/run.sh      (env ZPG_HOST ZPG_PORT; KEEP=1 keeps this run's databases)
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"; REPO="$(cd "$HERE/../.." && pwd)"
-export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}; DB=zbizemail; DB2=zbizemail_x
+export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}
 . "$REPO/tests/lib/isolated_guard.sh"
+# run-unique names (never the shared zbase or a fixed name another run may be using; the coordinator on #288): this
+# run's own baseline copy and the two databases made from it, each OID recorded and dropped at exit by that OID only
+RID=$(zella_run_id); BASE=zbizemail_base_$RID; DB=zbizemail_$RID; DB2=zbizemail_x_$RID
 zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB" || exit 1; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB2" || exit 1
+export ZELLA_OWN_DBS; ZELLA_OWN_DBS=$(mktemp); zella_install_cleanup_trap
+zella_own_db_absent "$ZPG_HOST" "$ZPG_PORT" "$BASE" "$DB" "$DB2" || exit 1
 P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1)
 MIG="$REPO/sql/zella_business_email.sql"; RB="$REPO/sql/rollback/zella_business_email_rollback.sql"
 fails=0; ok() { echo "PASS $*"; }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }
-if [ "$("${P[@]}" -d postgres -c "select count(*) from pg_database where datname = 'zbase'")" != 1 ]; then
-  "$REPO/sql/baseline/restore.sh" zbase > /dev/null 2>&1 || { echo "could not restore sql/baseline into zbase"; exit 1; }
-fi
-for d in "$DB" "$DB2"; do "${P[@]}" -d postgres -c "set client_min_messages = warning" -c "drop database if exists $d" -c "create database $d template zbase" > /dev/null || exit 1; done
+ZRESTORE_OID_FILE=$ZELLA_OWN_DBS "$REPO/sql/baseline/restore.sh" "$BASE" > /dev/null 2>&1 || { echo "could not restore sql/baseline into $BASE"; exit 1; }
+for d in "$DB" "$DB2"; do zella_own_db_copy "$ZPG_HOST" "$ZPG_PORT" "$d" "$BASE" || exit 1; done
 q() { "${P[@]}" -d "$DB" -c "set client_min_messages = warning" -c "$1"; }
 apply() { "${P[@]}" -d "${2:-$DB}" -c "set client_min_messages = warning" -f "$1" 2>&1; }
 rollback() { "$REPO/sql/rollback/run.sh" "$RB" -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d "$DB" -q 2>&1; }
@@ -37,7 +40,7 @@ as() { q "do \$\$ declare r text; begin perform set_config('request.jwt.claims',
 "${P[@]}" -d "$DB2" -c "create function public.zella_business_email_sender(uuid) returns jsonb language sql as \$f\$ select '{}'::jsonb \$f\$" > /dev/null
 out=$(apply "$MIG" "$DB2"); echo "$out" | grep -q "VERSION_MISMATCH" && [ "$("${P[@]}" -d "$DB2" -c "select to_regclass('public.business_email_senders') is null")" = t ] \
   && ok "a foreign version of a function is refused and nothing is created" || bad "foreign version not refused: $out"
-"${P[@]}" -d postgres -c "drop database if exists $DB2" > /dev/null
+zella_own_db_drop "$ZPG_HOST" "$ZPG_PORT" "$DB2" || exit 1
 
 for i in 1 2; do out=$(apply "$MIG") || { bad "apply (run $i): $(echo "$out" | grep -m2 ERROR)"; exit 1; }; done
 ok "applies twice"
@@ -235,5 +238,5 @@ for i in 1 2; do out=$(rollback) || { bad "rollback (run $i): $out"; }; done
 [ "$(q "select count(*) from email_messages where business_id = '$A'")" -ge 5 ] && ok "rollback deletes no email history" || bad "rollback deleted email history"
 out=$(apply "$MIG") && ok "applies again after the rollback" || bad "re-apply: $(echo "$out" | grep -m1 ERROR)"
 
-[ -n "${KEEP:-}" ] || "${P[@]}" -d postgres -c "drop database if exists $DB" > /dev/null
+# this run's databases are dropped at exit by their recorded OIDs (the trap above); KEEP=1 keeps them
 echo; [ $fails -eq 0 ] && echo "ALL PASSED" || { echo "$fails FAILED"; exit 1; }

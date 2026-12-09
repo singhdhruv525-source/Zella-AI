@@ -71,10 +71,20 @@ cat > "$WRAP/psql" <<WRAPEOF
 #!/usr/bin/env bash
 # the lookup that proves the run's own drop of ${DB}_w worked (tests/lib/name_claim.sh drops it under its tombstone
 # name, ${DB}_w_zd..., then looks its OID up) fails, once; every other call is the real psql. Each database made under
-# this test's names is recorded by its OID right after.
+# this test's names is recorded by its OID right after: from the run's own OID lookups, and from a create database.
 if [[ "\$*" == *"drop database \\"${DB}_w_zd"* ]]; then "$REAL_PSQL" "\$@"; rc=\$?; touch "\$ZT_FLAGS/dropped"; exit \$rc; fi
 if [[ "\$*" == *"select count(*) from pg_database where oid ="* ]] && [ -e "\$ZT_FLAGS/dropped" ] && [ ! -e "\$ZT_FLAGS/failed" ]; then
   touch "\$ZT_FLAGS/failed"; echo "psql: error: connection lost (simulated by cleanup_check_test.sh)" >&2; exit 2
+fi
+# a lookup of a database's OID under this test's names (the claim library's zclaim_record and the suite's mark(), right
+# after each build or copy): its answer is recorded too, since build_live.sh makes the databases with its own psql,
+# which this wrapper never sees (#288 reviewer P2)
+if [[ "\$*" =~ select\ oid\ from\ pg_database\ where\ datname\ =\ \'($NAMES_RE)\' ]]; then
+  n=\${BASH_REMATCH[1]}
+  out=\$("$REAL_PSQL" "\$@"); rc=\$?
+  [ -z "\$out" ] || printf '%s\n' "\$out"
+  [ \$rc = 0 ] && [[ "\$out" =~ ^[0-9]+\$ ]] && echo "\$n \$out" >> "$MADE"
+  exit \$rc
 fi
 "$REAL_PSQL" "\$@"; rc=\$?
 if [ \$rc = 0 ] && [[ "\$*" =~ create\ database\ \"($NAMES_RE)\" ]]; then

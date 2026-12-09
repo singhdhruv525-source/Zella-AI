@@ -9,7 +9,19 @@ set -u
 export ZPG_TEMPLATE=${ZPG_TEMPLATE:-zxrules_live}
 HERE="$(cd "$(dirname "$0")" && pwd)"
 . "$HERE/../locations/lib.sh"
-loc_build ${ZT_DB:-zxrules}
+# the drift copy's name (below): run-unique always, and short enough whatever ZT_DB's length (CodeAnt on #288): a test
+# name has at most 41 characters (zella_require_isolated), so ZT_DB is cut to 26 before "_drift_" and the 8 character run
+# id. Both names are checked before anything is built, as tests/plan_catalog_lock/run.sh does
+. "$REPO/tests/lib/isolated_guard.sh"; ZDB=${ZT_DB:-zxrules}; CP=${ZDB:0:26}_drift_$(zella_run_id)
+for n in "$ZDB" "$CP"; do
+  [[ "$n" =~ ^z[a-z0-9_]{1,40}$ ]] || { echo "REFUSED: '$n' is not a test database name (z, then lower case letters, digits and _, at most 41 characters; set ZT_DB to one)" >&2; exit 1; }
+done
+# the fake Stripe flow at the end (fake_flow_test.ts) runs only on a database whose name starts with zxrules: any other
+# name is refused here, before anything is built, rather than after the whole suite (the reviews of 10bdb5e5)
+if [ -z "${ZT_NO_FAKE:-}" ] && [[ "$ZDB" != zxrules* ]]; then
+  echo "REFUSED: the fake Stripe flow runs only on a database named zxrules...; set ZT_DB to one, or ZT_NO_FAKE=1 to leave the flow out" >&2; exit 1
+fi
+loc_build "$ZDB"
 BEFORE=${ZT_BEFORE:-0}
 R=zella_extra_line_money_rules; C=zella_extra_number_capacity
 loc_people
@@ -18,12 +30,17 @@ industry "$BA" beauty-salon; industry "$BB" beauty-salon; industry "$BC" beauty-
 plan "$BA" apex 3 > /dev/null; plan "$BB" apex 3 > /dev/null; plan "$BC" apex 1 > /dev/null
 member "$BA" "${U}01" owner > /dev/null; member "$BA" "${U}02" admin > /dev/null
 member "$BB" "${U}06" owner > /dev/null; member "$BC" "${U}04" owner > /dev/null
-# owner decision (4 Dec 2026): this file comes after sql/zella_stripe_owner_pay.sql, which needs the email fixes chain
-for f in "${LOC_FILES[@]}" zella_location_number_billing zella_plan_limits_closed zella_email_intents_one_queue zella_billing_email_fixes zella_stripe_embedded_checkout zella_stripe_owner_pay; do apply $f || { bad "needs $f: $(apply_err $f)"; loc_done; exit 1; }; done
+# owner decision (4 Dec 2026): this file comes after sql/zella_stripe_owner_pay.sql, which needs the email fixes chain;
+# sql/zella_plan_limits_closed.sql is built on sql/zella_usage_month.sql (docs/admin/deploy-order.txt)
+for f in "${LOC_FILES[@]}" zella_location_number_billing zella_usage_month zella_plan_limits_closed zella_email_intents_one_queue zella_billing_email_fixes zella_stripe_embedded_checkout zella_stripe_owner_pay; do apply $f || { bad "needs $f: $(apply_err $f)"; loc_done; exit 1; }; done
 
 if [ "$BEFORE" = 1 ]; then echo "BEFORE: the two files are not applied"; else
   apply_cycle $R
   apply_cycle $C
+  [ "$(q "select count(*) from pg_proc where oid in ('public.zella_plan_limit_state(uuid)'::regprocedure, 'public.zella_entitlement_allows(uuid,text,numeric)'::regprocedure)
+        and pg_get_functiondef(oid) like '%zella_business_month(p_business_id, now())%' and pg_get_functiondef(oid) not like '%date_trunc(''month'', now())%'")" = 2 ] \
+    && ok "the usage shown (zella_plan_limit_state) counts the same month as the limit enforced: the business's own (zella_business_month; CodeAnt on #288)" \
+    || bad "zella_plan_limit_state and zella_entitlement_allows count different months"
 fi
 
 # ---- a paying Stripe customer (links as Checkout leaves them)
@@ -344,13 +361,19 @@ fi
 if [ "$BEFORE" != 1 ]; then
   [ "$(rollback_try $R)" = ROLLBACK_HAS_DATA ] && ok "the rollback refuses while lines carry attempt keys (DB-4)" || bad "rollback data: $(rollback_err $R)"
   # a function someone changed by hand: both files and both rollbacks refuse, and change nothing (DB-3)
-  PG0=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1); CP=${DB}_drift
-  "${PG0[@]}" -d postgres -c "set client_min_messages = warning" -c "drop database if exists $CP" -c "create database $CP template $DB" > /dev/null
+  # a copy of this run's own (CodeAnt P2 on #288; conduct 19): a run-unique name, refused if it exists, dropped only by
+  # its recorded OID (tests/lib/isolated_guard.sh)
+  # (CP, its name, is set and checked at the top)
+  PG0=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1)
+  # an early exit still drops the copy, by its recorded OID; tests/locations/lib.sh's own EXIT cleanup (its log folder)
+  # is chained as the extra, so it still runs (the specialists on #288)
+  zella_install_cleanup_trap 'rm -rf "$ZLOG"'
+  zella_own_db_copy "$ZPG_HOST" "$ZPG_PORT" "$CP" "$DB" || { bad "could not make this run's drift copy"; loc_done; exit 1; }
   "${PG0[@]}" -d "$CP" -c "do \$x\$ begin execute replace(pg_get_functiondef('public.zella_extra_line_begin(uuid)'::regprocedure), 'AS \$function\$', 'AS \$function\$ ');
      execute replace(pg_get_functiondef('public.zella_entitlement_allows(uuid,text,numeric)'::regprocedure), 'AS \$function\$', 'AS \$function\$ '); end \$x\$" > /dev/null
   out() { "${PG0[@]}" -d "$CP" -f "$1" 2>&1 | grep -m1 -oE 'VERSION_MISMATCH|ROLLBACK_DRIFT'; }
   [ "$(out "$REPO/sql/$R.sql")/$(out "$REPO/sql/rollback/${R}_rollback.sql")" = "VERSION_MISMATCH/ROLLBACK_DRIFT" ] && ok "R1-R7 file and rollback refuse a function changed by hand" || bad "drift R"
   [ "$(out "$REPO/sql/$C.sql")/$(out "$REPO/sql/rollback/${C}_rollback.sql")" = "VERSION_MISMATCH/ROLLBACK_DRIFT" ] && ok "R8 file and rollback refuse a function changed by hand" || bad "drift C"
-  "${PG0[@]}" -d postgres -c "drop database $CP" > /dev/null
+  zella_own_db_drop "$ZPG_HOST" "$ZPG_PORT" "$CP" || bad "cleanup: $CP could not be dropped"
 fi
 loc_done

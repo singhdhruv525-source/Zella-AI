@@ -14,7 +14,8 @@ P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1 -d $D
 q() { "${P[@]}" -c "$1"; }
 fails=0; passes=0; ok() { echo "PASS $*"; passes=$((passes + 1)); }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }
 F="$REPO/sql/zella_business_addons.sql"; RB="$REPO/sql/rollback/zella_business_addons_rollback.sql"
-for f in zella_admin_plans_page zella_pricing_v11 zella_plan_limits_closed; do
+# zella_plan_limits_closed is built on zella_usage_month (docs/admin/deploy-order.txt): that file goes first
+for f in zella_admin_plans_page zella_pricing_v11 zella_usage_month zella_plan_limits_closed; do
   "${P[@]}" -f "$REPO/sql/$f.sql" > /dev/null 2>&1 || { echo "FAIL $f.sql (needed first)"; exit 1; }
 done
 

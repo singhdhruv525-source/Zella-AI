@@ -194,6 +194,8 @@ dropdb_() { # only a database this run created, and only the very one (same oid)
   [ "$o" = "$rec" ] || { echo "NOTE cleanup: $1 is not the database this run made (OID $o); left as it is"; return 0; }
   "${P[@]}" -d postgres -c "select pg_terminate_backend(pid) from pg_stat_activity where datname = '$1' and pid <> pg_backend_pid()" > /dev/null 2> "$TMP/drop.err" \
     || echo "NOTE cleanup: the sessions on $1 could not be ended: $(head -1 "$TMP/drop.err")"
+  # the base build makes $WORK a template (build_live.sh marks it): this run's own, so the mark is cleared to drop it
+  "${P[@]}" -d postgres -c "alter database \"$1\" is_template false" > /dev/null 2>&1
   if ! "${P[@]}" -d postgres -c "drop database if exists \"$1\"" > /dev/null 2> "$TMP/drop.err"; then
     e=$(head -1 "$TMP/drop.err"); echo "FAIL cleanup: database $1 could not be dropped${e:+: $e}; drop it by this exact name"; return 1
   fi
@@ -218,7 +220,7 @@ w_oid=$(dboid "$WORK") || { echo "REFUSED: could not check whether database $WOR
 
 if [ "$BASE" = production ]; then
   # build_live.sh builds a template of the given name; with the target equal to it, it builds just that one database
-  ZPG_TEMPLATE="$WORK" "$REPO/tests/lib/build_live.sh" "$WORK" > "$TMP/base.log" 2>&1; code=$?
+  ZPG_BUILD_TEMPLATE=1 ZPG_TEMPLATE="$WORK" "$REPO/tests/lib/build_live.sh" "$WORK" > "$TMP/base.log" 2>&1; code=$?
   # whether the build made $WORK, read explicitly (CodeAnt P2 on #284): a lookup that fails is a cleanup failure that
   # stops the run (the database may be there, unrecorded), never a silent skip of made
   if ! w_oid=$(dboid "$WORK" 2> "$TMP/oid.err"); then

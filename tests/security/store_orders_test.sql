@@ -7,6 +7,13 @@ insert into public.industry_crm_presets (key, match, config) values ('ecommerce'
 insert into public.industry_configurations (industry_id, terminology, statuses, features)
 select i.id, '{}', '{}', '{"capabilities": {"on": ["orders", "money"], "optional": ["scheduling"]}}' from public.industries i where i.slug = 'ecommerce'
   and not exists (select 1 from public.industry_configurations c where c.industry_id = i.id);
+-- the industries this test's businesses use are launched (sql/zella_industry_launch_gate.sql refuses a business in any
+-- other industry); a database without the gate has no launch_state, and nothing changes there
+do $$ begin
+  if exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'industries' and column_name = 'launch_state') then
+    update public.industries set launch_state = 'launched' where slug in ('ecommerce');
+  end if;
+end $$;
 insert into auth.users (id, email, email_confirmed_at) values ('ed000000-0000-0000-0000-00000000000a', 'own@shop.test', now()),
  ('ed000000-0000-0000-0000-00000000000c', 'stf@shop.test', now()), ('ed000000-0000-0000-0000-00000000000d', 'other@shop.test', now());
 insert into public.businesses (id, name, timezone, is_active, onboarding_status, industry_id) values
@@ -67,5 +74,21 @@ do $$ begin
   assert (select count(*) from public.audit_logs where business_id = 'ed000000-0000-0000-0000-0000000000a1' and action in ('store_connected', 'store_disconnected')) = 2, 'audited';
   assert not exists (select 1 from public.audit_logs where business_id = 'ed000000-0000-0000-0000-0000000000a1' and coalesce(new_data::text, '') || coalesce(old_data::text, '') like '%test_store_token%'), 'no token in audit';
 end $$;
+-- the launch gate (sql/zella_industry_launch_gate.sql), where it is installed: a business in an industry that is not
+-- launched is refused, and nothing is created (BIZ-8)
+insert into public.industries (name, slug) values ('Test not launched', 'test-not-launched-store') on conflict (slug) do nothing;
+do $$ begin
+  if exists (select 1 from pg_trigger where tgname = 'zella_business_industry_gate_trg' and tgrelid = 'public.businesses'::regclass) then
+    begin
+      insert into public.businesses (id, name, timezone, is_active, onboarding_status, industry_id)
+      values ('ed000000-0000-0000-0000-0000000000f1', 'Not Launched Co', 'UTC', true, 'active', (select id from public.industries where slug = 'test-not-launched-store'));
+      raise exception 'a business was created in an industry that is not launched';
+    exception when others then if sqlerrm <> 'INDUSTRY_NOT_LAUNCHED' then raise; end if; end;
+    assert not exists (select 1 from public.businesses where id = 'ed000000-0000-0000-0000-0000000000f1'), 'refused business not created';
+  end if;
+end $$;
+select case when exists (select 1 from pg_trigger where tgname = 'zella_business_industry_gate_trg' and tgrelid = 'public.businesses'::regclass)
+  then 'PASS store orders: a business in an industry that is not launched is refused (INDUSTRY_NOT_LAUNCHED)'
+  else 'SKIP store orders: the launch gate is not installed here, so the not launched case was not run' end;
 select 'PASS store orders: Shopify addresses only, owner/admin only (checked again when stored), token only in server-only secrets and deleted on disconnect, Orders on once connected, lookup context per business and server only, outcomes logged without content, refused tokens flag the store, tool offered only with Orders';
 rollback;

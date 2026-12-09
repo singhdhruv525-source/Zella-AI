@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-# sql/zella_business_email_mailbox.sql on an ISOLATED copy of the schema baseline (never production), after
-# sql/zella_oauth_states.sql, production's zella_prepare_email (tests/business_email/prod_prepare_email.sql),
-# sql/zella_business_email.sql and sql/zella_business_email_send.sql. Test data, fake addresses and a fake token only;
+# sql/zella_business_email_mailbox.sql on an ISOLATED production copy (tests/lib/build_live.sh, never production), which
+# has sql/zella_oauth_states.sql and production's zella_prepare_email (4e6e89a8..., the only version
+# sql/zella_business_email_send.sql accepts), after sql/zella_business_email.sql and sql/zella_business_email_send.sql.
+# The refusal before sql/zella_oauth_states.sql is checked on a copy of the schema baseline, which doesn't have it. Test data, fake addresses and a fake token only;
 # no provider is called.
 # Checks: refused before its prerequisites and on a zella_oauth_state_issue it wasn't written for; applies twice; mailbox
 # sign ins ("gmail", "outlook_mail") are stored and used up once, calendar ones still work, and the two never stand in for
@@ -10,26 +11,30 @@
 # limit, the reminder is due again with its try back, the next prepare uses the fallback, the same key is logged again
 # with the fallback sender, and today's mailbox count no longer includes it; the rollback (twice) restores the function
 # and the constraint exactly, removing mailbox sign ins in progress; applies again.
-#   tests/business_email_mailbox/run.sh      (env ZPG_HOST ZPG_PORT; KEEP=1 keeps the database)
+#   tests/business_email_mailbox/run.sh      (env ZPG_HOST ZPG_PORT; KEEP=1 keeps this run's databases)
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"; REPO="$(cd "$HERE/../.." && pwd)"
-export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}; DB=zbizemailbox
-. "$REPO/tests/lib/isolated_guard.sh"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB" || exit 1
+export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}
+. "$REPO/tests/lib/isolated_guard.sh"
+# run-unique names, each database's OID recorded and dropped at exit by that OID only (the coordinator on #288)
+RID=$(zella_run_id); DB=zbizemailbox_$RID; DB0=zbizemailbox_b_$RID
+zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB" || exit 1; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB0" || exit 1
 P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1)
 MIG="$REPO/sql/zella_business_email_mailbox.sql"; RB="$REPO/sql/rollback/zella_business_email_mailbox_rollback.sql"
 ISSUE=public.zella_oauth_state_issue\(text,uuid,uuid,text,integer\)
 fails=0; ok() { echo "PASS $*"; }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }
-if [ "$("${P[@]}" -d postgres -c "select count(*) from pg_database where datname = 'zbase'")" != 1 ]; then
-  "$REPO/sql/baseline/restore.sh" zbase > /dev/null 2>&1 || { echo "could not restore sql/baseline into zbase"; exit 1; }
-fi
-"${P[@]}" -d postgres -c "set client_min_messages = warning" -c "drop database if exists $DB" -c "create database $DB template zbase" > /dev/null || exit 1
+export ZELLA_OWN_DBS; ZELLA_OWN_DBS=$(mktemp); zella_install_cleanup_trap
+zella_own_db_absent "$ZPG_HOST" "$ZPG_PORT" "$DB" "$DB0" || exit 1
 q() { "${P[@]}" -d "$DB" -c "set client_min_messages = warning" -c "$1"; }
-apply() { "${P[@]}" -d "$DB" -c "set client_min_messages = warning" -f "$1" 2>&1; }
-out=$(apply "$MIG"); echo "$out" | grep -q "apply sql/zella_oauth_states.sql first" && ok "refused before sql/zella_oauth_states.sql" || bad "applied without oauth states: $out"
-apply "$REPO/sql/zella_oauth_states.sql" > /dev/null || { bad "prerequisite oauth states"; exit 1; }
+apply() { "${P[@]}" -d "${2:-$DB}" -c "set client_min_messages = warning" -f "$1" 2>&1; }
+# before sql/zella_oauth_states.sql (production has it, so on the schema baseline)
+ZRESTORE_OID_FILE=$ZELLA_OWN_DBS "$REPO/sql/baseline/restore.sh" "$DB0" > /dev/null 2>&1 || { echo "could not restore sql/baseline into $DB0"; exit 1; }
+out=$(apply "$MIG" "$DB0"); echo "$out" | grep -q "apply sql/zella_oauth_states.sql first" && ok "refused before sql/zella_oauth_states.sql" || bad "applied without oauth states: $out"
+zella_own_db_drop "$ZPG_HOST" "$ZPG_PORT" "$DB0" || exit 1
+"$REPO/tests/lib/build_live.sh" "$DB" > /dev/null || { echo "could not build a production copy into $DB"; exit 1; }
 out=$(apply "$MIG"); echo "$out" | grep -q "apply sql/zella_business_email.sql" && [ "$(q "select md5(pg_get_functiondef('$ISSUE'::regprocedure))")" = 26d8f9711f20f6cef0b889c5848cac16 ] \
   && ok "refused before sql/zella_business_email.sql; nothing changed" || bad "applied without the data model: $out"
-for f in tests/business_email/prod_prepare_email.sql sql/zella_business_email.sql sql/zella_business_email_send.sql; do apply "$REPO/$f" > /dev/null || { bad "prerequisite $f"; exit 1; }; done
+for f in sql/zella_business_email.sql sql/zella_business_email_send.sql; do apply "$REPO/$f" > /dev/null || { bad "prerequisite $f"; exit 1; }; done
 # a version of zella_oauth_state_issue it wasn't written for
 q "select public.zella_patch_function('$ISSUE', '/* other */', 'keep the table small', 'keep the table small /* other */')" > /dev/null
 out=$(apply "$MIG"); echo "$out" | grep -q VERSION_MISMATCH && [ "$(q "select pg_get_constraintdef(oid) from pg_constraint where conname = 'oauth_states_provider_check'")" = "CHECK ((provider = ANY (ARRAY['google'::text, 'outlook'::text])))" ] \
@@ -94,5 +99,5 @@ for i in 1 2; do out=$("$REPO/sql/rollback/run.sh" "$RB" -h "$ZPG_HOST" -p "$ZPG
 [ "$(q "select mailbox_status from business_email_senders where business_id = '$A'")" = connected ] && ok "rollback leaves a connected mailbox connected" || bad "rollback changed the mailbox"
 out=$(apply "$MIG") && ok "applies again after the rollback" || bad "re-apply: $out"
 
-[ -n "${KEEP:-}" ] || "${P[@]}" -d postgres -c "drop database if exists $DB" > /dev/null
+# this run's databases are dropped at exit by their recorded OIDs (the trap above); KEEP=1 keeps them
 echo; [ $fails -eq 0 ] && echo "ALL PASSED" || { echo "$fails FAILED"; exit 1; }

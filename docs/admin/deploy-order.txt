@@ -31,11 +31,12 @@
 # How this order was made (5 Dec 2026): the order of each file's first commit, constrained by every order written in
 # docs/admin/DEPLOY_ORDER.md (admin redesign, admin safety, AI and phone, texting, billing chain, plans and offers,
 # contact window after live switches per PR #237, money_dates last), the locations order (tests/locations/lib.sh), and
-# each file's own "apply ... first" prerequisites. Where two files edit the same production function and neither
-# accepts the other's version, the file more others build on comes first and the other one fails in the rehearsal
-# until it is rebuilt: zella_usage_month before zella_plan_limits_closed, zella_plan_catalog_lock before
-# zella_stripe_plan_guard, zella_closures_local_day before zella_business_clock. zella_texting_sender goes on top of
-# zella_live_switches and zella_contact_window (messaging safety order, #237) (DEPLOY_ORDER.md, "Release rehearsal"). Change it in the same pull request as a new migration, or as a file moving to sql/MANIFEST.
+# each file's own "apply ... first" prerequisites. Where two files edit the same production function, the file more
+# others build on comes first and the second accepts its version (rebuilt 5 Dec 2026): zella_usage_month before
+# zella_plan_limits_closed, zella_plan_catalog_lock before zella_stripe_plan_guard, zella_email_action_buttons before
+# zella_live_switches, zella_email_emergency_ack before zella_email_switch_on_cutoff (D-110), zella_business_clock
+# before zella_closures_local_day, zella_ai_dates before zella_no_card_details; zella_texting_sender goes on top of zella_live_switches and zella_contact_window
+# (messaging safety order, #237) (DEPLOY_ORDER.md, "Release rehearsal"). Change it in the same pull request as a new migration, or as a file moving to sql/MANIFEST.
 
 zella_event_dispatch
 zella_business_email
@@ -43,7 +44,6 @@ zella_business_email_send
 zella_email_action_buttons
 zella_business_email_mailbox
 zella_call_routing_conflict
-zella_no_card_details
 zella_business_email_caps
 zella_business_email_mailbox_link
 zella_business_email_pending_domains
@@ -78,7 +78,6 @@ zella_plan_step_guard
 zella_texting_registration
 zella_admin_access_safety                keeps: platform_access_requests; the rollback keeps every request, never deletes data (DB-4)
 zella_live_switches                      keeps: live_switch_requests; the rollback keeps every request, never deletes data (DB-4)
-zella_closures_local_day
 zella_industry_launch_gate
 zella_document_second_person
 zella_transfer_numbers_us
@@ -113,6 +112,7 @@ zella_texting_range_guard
 zella_shared_number_stop
 zella_texting_inbound
 zella_business_clock
+zella_closures_local_day
 zella_tool_policy_shared
 zella_caller_lead_match_guard
 zella_callback_call_tenant_fk
@@ -132,6 +132,7 @@ zella_email_documents
 zella_email_purge_notice
 zella_billing_admin_reads
 zella_ai_dates
+zella_no_card_details
 zella_calendar_all_day
 zella_overnight_hours
 zella_email_emergency_ack

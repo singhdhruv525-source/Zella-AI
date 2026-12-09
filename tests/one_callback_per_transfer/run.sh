@@ -38,7 +38,7 @@ dboid() { "${P[@]}" -d postgres -c "select oid from pg_database where datname = 
 # first; a name another run holds is refused, the template's whether or not it exists; a stale template passed in is
 # refused, never rebuilt. This suite's two other databases (_w and _c) are claimed on the library's own claim session,
 # whether or not they exist, and refused when they exist, so tests/lib/build_live.sh sees all four held by that live
-# session. Every database this run makes is recorded by its OID right after it is made; only those are dropped, the
+# session. Every database this run makes is recorded by its OID right after its build or copy; only those are dropped, the
 # OID checked and the drop done in one step (zclaim_drop); a failed drop fails the run.
 . "$REPO/tests/lib/name_claim.sh"
 zclaim_init "$DB" "$ZPG_TEMPLATE"
@@ -67,16 +67,18 @@ mark() { local o
   o=$(dboid "$1") || { echo "FAIL $1: its OID could not be read; the exit cleanup drops it if this run made it"; exit 1; }
   zclaim_alive || { zclaim_fail "the session holding this run's name claims ended during the lookup; $1 is not recorded as this run's"; exit 1; }
   [ -z "$o" ] || echo "$1 $o" >> "$ZCLAIM_OIDS"; }
-dropmade() { local rec n0 alive=0
-  if [ "$1" = "$DB_MAIN" ]; then rec=$ZCLAIM_DB_OID; else rec=$(xrec "$1"); fi
-  zclaim_alive && alive=1
-  # no OID recorded (a run that stopped right after making it): looked up by name only while the claim is held, as the
-  # library does for the database; the name didn't exist when this run claimed it
-  [[ "$rec" =~ ^[0-9]+$ ]] || [ "$alive" = 1 ] || return 0
-  n0=$(wc -l < "$ZCLAIM_FAILS"); zclaim_drop "$1" "$rec" "$alive"
-  if [ "$1" = "$DB_MAIN" ]; then ZCLAIM_DB_OID=""; else echo "$1 -" >> "$ZCLAIM_OIDS"; fi
-  [ "$(wc -l < "$ZCLAIM_FAILS")" = "$n0" ]; }
-zclaim_on_exit() { local d r=0; for d in "${EXTRA[@]}"; do dropmade "$d" || r=1; done; rm -f "${FPFAIL:-}"; return $r; }
+# Drops go straight to the library's zclaim_drop (#288: no drop helper of a suite's own; the OID checked and the drop
+# done in one step), with the OID from the run's record (#292). An extra with no recorded OID is looked up by name only
+# while the claim is held (its name didn't exist when this run claimed it), else left alone. A drop failed when the
+# library recorded a new failure; after it, "<name> -" goes to the record (nothing of this run's under the name).
+zfails() { wc -l < "$ZCLAIM_FAILS"; }
+zclaim_on_exit() { local d rec a n0 r=0
+  for d in "${EXTRA[@]}"; do
+    rec=$(xrec "$d"); a=0; zclaim_alive && a=1
+    [[ "$rec" =~ ^[0-9]+$ ]] || [ "$a" = 1 ] || continue
+    n0=$(zfails); zclaim_drop "$d" "$rec" "$a"; echo "$d -" >> "$ZCLAIM_OIDS"; [ "$(zfails)" = "$n0" ] || r=1
+  done
+  rm -f "${FPFAIL:-}"; return $r; }
 DB_MAIN=$DB
 FPFAIL=$(mktemp)
 finish() { [ -s "$FPFAIL" ] && bad "the structure fingerprint could not be read ($(sort -u "$FPFAIL" | head -3 | tr '\n' ' ')); every check comparing fingerprints is void"
@@ -101,9 +103,12 @@ beh() { local out rc; out=$("${P[@]}" -d "$DB" -f "$HERE/test.sql" 2>&1); rc=$?
   echo "$(echo "$out" | grep -m1 -xE '[0-9]+ passed, [0-9]+ failed' || echo 'no summary'), exit $rc"; }
 b64() { q "select translate(encode(convert_to(pg_get_functiondef('$S'::regprocedure), 'UTF8'), 'base64'), E'\n', '')"; }
 # production's state before #678 (whether or not sql/MANIFEST lists #678 and #725 yet), in a database this run claims
-fresh() { local rc; "${P[@]}" -d postgres -c "create database \"$1\"" > /dev/null 2>&1 \
-    || { echo "REFUSED: $1 could not be made (it may exist now); this suite uses only databases it creates" >&2; exit 1; }
-  mark "$1"; DB=$1; "$REPO/tests/lib/build_live.sh" "$DB" --until zella_message_caller_match > /dev/null; rc=$?
+# build_live.sh makes the database itself (since #288 it refuses to build over a database it wasn't told is the
+# caller's), only where none is: a name this run claimed and holds, absent until now (each is dropped before it is
+# built again). Its OID is recorded right after the build, whether or not it passed
+fresh() { local rc o; o=$(dboid "$1") || { echo "REFUSED: could not check whether $1 exists; nothing was made" >&2; exit 1; }
+  [ -z "$o" ] || { echo "REFUSED: $1 exists now; this suite uses only databases it creates" >&2; exit 1; }
+  DB=$1; "$REPO/tests/lib/build_live.sh" "$DB" --until zella_message_caller_match > /dev/null; rc=$?
   mark "$DB"; zclaim_record; [ $rc = 0 ] || { bad "build $1"; finish; }
   # a template this run made must be recorded, or a passing run would leave it behind (#740)
   [ "$TPL_NEW" = 0 ] || [ -n "$ZCLAIM_TPL_OID" ] || { bad "the template $ZPG_TEMPLATE was made but not recorded; drop it by this exact name"; finish; }; }
@@ -118,7 +123,7 @@ CC_W=$(b64); W=$(fp)
 [ "$(beh)" = "23 passed, 0 failed, exit 0" ] && ok "every behavior case passes on contact window's version (23)" || bad "behavior on contact window: $(beh)"
 [ -z "$(err "$RB")" ] && [ -z "$(err "$RB")" ] && [ "$(md)" = 8786da222d317e0da57ee11fd81ede69 ] && [ "$(fp)" = "$W" ] \
   && ok "and the rollback, twice, gives 8786da22 back exactly" || bad "rollback on contact window: $(err "$RB") $(md)"
-dropmade "${MAIN}_w" || bad "cleanup of ${MAIN}_w"
+n0=$(zfails); zclaim_drop "${MAIN}_w" "$(xrec "${MAIN}_w")" 1; echo "${MAIN}_w -" >> "$ZCLAIM_OIDS"; [ "$(zfails)" = "$n0" ] || bad "cleanup of ${MAIN}_w"
 
 fresh "$MAIN"
 r=$(chain zella_message_caller_match zella_callback_customer); [ -z "$r" ] || { bad "production since 7 Dec 2026: $r"; finish; }
@@ -153,7 +158,7 @@ if "${P[@]}" -d postgres -c "create database \"$C\" template \"$MAIN\"" > /dev/n
   r=$(chain zella_callback_scheduling_edit); out=$("${P[@]}" -d "$DB" -f "$REPO/tests/callback_customer/behavior.sql" 2>&1)
   [ -z "$r" ] && echo "$out" | grep -qx 'ALL PASSED' && ok "#725's callback key holds with this file on top: tests/callback_customer/behavior.sql ALL PASSED ($(echo "$out" | grep -c '^PASS ') checks)" \
     || bad "#725 behavior with this file: [$r] $(echo "$out" | grep -m1 -oE 'FAILED: .*|ERROR: .*')"
-  DB=$MAIN; dropmade "$C" || bad "cleanup of $C"
+  DB=$MAIN; n0=$(zfails); zclaim_drop "$C" "$(xrec "$C")" 1; echo "$C -" >> "$ZCLAIM_OIDS"; [ "$(zfails)" = "$n0" ] || bad "cleanup of $C"
 else bad "#725 behavior: the copy $C could not be made (the check did not run)"; fi
 [ "$(err "$RB235")" = ROLLBACK_DRIFT ] && [ "$(err "$RB725")" = ROLLBACK_DRIFT ] && [ "$(fp)" = "$A" ] \
   && ok "#235's and #725's rollbacks refuse while this file sits on top (ROLLBACK_DRIFT; newest first), nothing changed" || bad "older rollbacks: $(err "$RB235") / $(err "$RB725")"
@@ -221,7 +226,7 @@ q "delete from public.zella_function_archive where $AW;
 # zella_create_callback (da0bf254) until #731 merges; until then this path is reported NOT RUN, never passed.
 # ZCONTACT_WINDOW_FILE runs it with another contact window file (for example #731's) before that.
 CWF=${ZCONTACT_WINDOW_FILE:-$REPO/sql/zella_contact_window.sql}
-dropmade "$MAIN" || bad "cleanup of $MAIN"; fresh "${MAIN}_w"
+n0=$(zfails); [ -z "$ZCLAIM_DB_OID" ] || zclaim_drop "$MAIN" "$ZCLAIM_DB_OID" 1; ZCLAIM_DB_OID=""; [ "$(zfails)" = "$n0" ] || bad "cleanup of $MAIN"; fresh "${MAIN}_w"
 r=$(chain zella_message_caller_match zella_callback_customer ${CW% zella_contact_window})
 [ -z "$r" ] || { bad "production order, before contact window: $r"; finish; }
 e=$(err "$CWF")

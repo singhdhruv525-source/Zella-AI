@@ -9,9 +9,33 @@
 --     version in force, zella_plan_limits) whether or not a subscription exists; a missing or unreadable value there is
 --     refused (SEC-9). A business with no saved plan keeps today's behavior: no plan-based limit (BIL-8: "until plans
 --     exist, the documented defaults apply and no plan-based limit is enforced"), or its shared plan's through a
---     subscription. Usage is counted in the subscription's period, or the calendar month without one.
+--     subscription. Usage is counted in the subscription's period, or without one the business's own calendar month
+--     (zella_business_month, sql/zella_usage_month.sql, owner decision T5; that file's line is kept as it is).
 --   zella_phone_capacity_trg: also runs when business_id changes (an active number moved to another business is counted
 --     there). Refusal codes are unchanged (TEAM_LIMIT_REACHED, PHONE_NUMBER_LIMIT_REACHED).
+--   zella_phone_capacity_trg and zella_team_capacity_trg (production's 3cfa845d, archived first) take a per-business
+--     transaction advisory lock (zella_plan_numbers|<business>, zella_plan_seats|<business>) before they count, so two
+--     adds at the same moment can't both take the last seat or number (CodeAnt on #288); the count runs after the lock,
+--     in its own statement, so it sees an add that committed meanwhile (read committed, as every caller runs).
+--   Lock waits (AI-12; the reviews of 10bdb5e5): business_phone_numbers is read on every inbound call
+--     (zella_business_for_number), so its triggers are replaced in place (create or replace trigger: share row
+--     exclusive, which a call's read never waits for), never dropped and made again (a drop takes access exclusive);
+--     the invitation trigger the same way. Every table lock this file takes waits at most 2 seconds (lock_timeout): a
+--     busy table fails the file and changes nothing, rather than queueing calls behind it. The rollback has the same
+--     limit (its drop of the two statement triggers takes access exclusive for at most that long).
+--   zella_plan_seats_stmt_trg and zella_plan_numbers_stmt_trg (new): one lock per statement, before any row's business
+--     lock, and the same one for both tables (zella_plan_adds; on business_invitations before insert, on
+--     business_phone_numbers before insert or update of status, business_id), held to the end of the transaction. A
+--     statement that adds rows for several businesses takes their business locks in row order; without it, two such
+--     statements with the rows in opposite orders could each hold one business and wait for the other, and PostgreSQL
+--     aborts one with a deadlock (CodeAnt nitpick on #288). One lock for both tables, not one per table: a transaction
+--     that invites a member and then adds a number, against one that adds a number and then invites, would otherwise
+--     each hold one table's lock and wait for the other's, a deadlock too (CodeAnt on #288, 8 Dec 2026). Every business
+--     lock of these two kinds is now taken under that one lock, so they are always taken one transaction at a time. The trade-off, accepted (8 Dec 2026): adds of seats or numbers
+--     queue across all businesses for the length of an earlier such transaction. These are low-volume admin writes
+--     (invitations, number activations and moves); a call only reads business_phone_numbers, and a read never waits for
+--     these advisory locks, so the wait is short and rare. Nothing else
+--     takes these locks.
 --   zella_plan_limit_state(business) (new, read only; a member of that business or an admin with billing.view): what is
 --     enforced, so screens never show a number that isn't: { status: plan | shared_plan | no_plan, plan_version,
 --     team_seats: { limit, used }, phone_numbers: { limit, used }, languages: { limit, allowed } }. With no_plan, the
@@ -25,29 +49,41 @@
 -- No limit value, price or ceiling is added or changed (BIZ-7): every number comes from the business's saved plan or an
 -- existing shared plan. Each function must be production's version (md5 below, read from the isolated copy built by
 -- tests/lib/build_live.sh) or exactly this file's, otherwise VERSION_MISMATCH and nothing changes; the originals are
--- archived in zella_function_archive. Safe to run twice.
+-- archived in zella_function_archive. Safe to run twice. zella_entitlement_allows must be sql/zella_usage_month.sql's
+-- version (07da4511..., before this file in docs/admin/deploy-order.txt; rebuilt on it on 5 Dec 2026), so that file is
+-- applied first.
 -- Who is affected: only a business with a saved plan and no subscription that is over its plan's seats or numbers (it
 -- can't add more; nothing existing is removed or switched off). Businesses with no saved plan are not limited.
 -- Needs the owner's approval before it is applied to production. Rollback: sql/rollback/zella_plan_limits_closed_rollback.sql.
 -- Tests: tests/plan_limits_closed/run.sh.
 begin;
+-- read committed only, then the schema change lock, before the version check (one schema change at a time; the release
+-- rehearsal's lock check, backend review of #288)
+do $$ begin
+  if current_setting('transaction_isolation') <> 'read committed' then
+    raise exception 'ISOLATION_REQUIRED: run this file at read committed, not %', current_setting('transaction_isolation');
+  end if;
+end $$;
+select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
 
 do $$
 declare s text; d text;
   known constant jsonb := '{
-    "public.zella_entitlement_allows(uuid,text,numeric)": ["a7780d565d9ca6063b05225d0ceb3ed8", "bc8c784d985dce043ad09aae75063518"],
-    "public.zella_phone_capacity_trg()": ["af9b2976f9d865cc43f84f71df349d81", "67edf31ddc3fba7f23bdd8e32aca42bd"],
+    "public.zella_entitlement_allows(uuid,text,numeric)": ["07da4511fcc637e856e9ba3ac1835937", "a205b26bbf20bd19a315aa75773114dc"],
+    "public.zella_phone_capacity_trg()": ["af9b2976f9d865cc43f84f71df349d81", "f68cdceb46e3e92ee5dbe2f63d95f133"],
+    "public.zella_team_capacity_trg()": ["3cfa845dc9e75f1bc7ad6dd6b30dfe03", "e2aef1499424c6417161b00f8f020e68"],
     "public.zella_language_plan_info(uuid)": ["c5efd6a0c146d9a95355cea3338ddd1e", "7307826cf5a789171541815e319d73b8"],
     "public.zella_language_allowance(uuid)": ["9af7cabc1b5d46c9bee041f89d718732", "6a61958954a932bd61eb0bc506a804bf"],
     "public.zella_business_language_plan(uuid)": ["199aa9a1b62fb2ef519e04e1b6547ac4", "4eb32357c9ce4356d05fb8b7174c8921"]
   }';
 begin
   if to_regclass('public.zella_function_archive') is null or to_regprocedure('public.zella_language_family(text)') is null
-     or to_regprocedure('public.zella_plan_limits(uuid)') is null then
-    raise exception 'VERSION_MISMATCH: zella_function_archive, zella_language_family or zella_plan_limits is missing';
+     or to_regprocedure('public.zella_plan_limits(uuid)') is null
+     or to_regprocedure('public.zella_business_month(uuid,timestamp with time zone)') is null then
+    raise exception 'VERSION_MISMATCH: zella_function_archive, zella_language_family, zella_plan_limits or zella_business_month (apply sql/zella_usage_month.sql first) is missing';
   end if;
   if to_regprocedure('public.zella_plan_limit_state(uuid)') is not null
-     and md5(pg_get_functiondef(to_regprocedure('public.zella_plan_limit_state(uuid)'))) <> '66bd323578005c04d362f121ad1f7dca' then
+     and md5(pg_get_functiondef(to_regprocedure('public.zella_plan_limit_state(uuid)'))) <> '64fb7533e21aed5965d5b2e4c369c8e8' then
     raise exception 'VERSION_MISMATCH: a different zella_plan_limit_state already exists';
   end if;
   for s in select jsonb_object_keys(known) loop
@@ -68,7 +104,7 @@ create or replace function public.zella_entitlement_allows(p_business_id uuid, p
  stable security definer
  set search_path to 'public'
 as $function$
-declare b public.business_plans; s public.subscriptions; v_raw text; v_limit numeric; v_used numeric;
+declare b public.business_plans; s public.subscriptions; v_raw text; v_limit numeric; v_used numeric; m record;
 begin
   b := public.zella_billing_plan_current(p_business_id);
   s := public.zella_current_subscription(p_business_id);
@@ -82,8 +118,9 @@ begin
     if s.id is null or v_raw is null or v_raw !~ '^\s*[0-9]{1,9}(\.[0-9]+)?\s*$' then return true; end if;
   end if;
   v_limit := v_raw::numeric;
-  v_used := coalesce((public.zella_usage_counts(p_business_id, coalesce(s.current_period_start, date_trunc('month', now())),
-                       coalesce(s.current_period_end, date_trunc('month', now()) + interval '1 month')) ->> p_key)::numeric, 0);
+  m := public.zella_business_month(p_business_id, now());   /* zella_usage_month */
+  v_used := coalesce((public.zella_usage_counts(p_business_id, coalesce(s.current_period_start, m.month_start),
+                       coalesce(s.current_period_end, m.month_end)) ->> p_key)::numeric, 0);
   return v_used + coalesce(p_add, 0) <= v_limit;
 end $function$;
 
@@ -95,9 +132,35 @@ create or replace function public.zella_phone_capacity_trg()
 as $function$
 begin
   -- also when an active number is moved to another business: it is counted there /* zella_plan_limits_closed */
-  if new.status = 'active' and (tg_op = 'INSERT' or old.status is distinct from 'active' or old.business_id is distinct from new.business_id)
-     and not public.zella_entitlement_allows(new.business_id, 'phone_numbers', 1) then
-    raise exception 'PHONE_NUMBER_LIMIT_REACHED';
+  if new.status = 'active' and (tg_op = 'INSERT' or old.status is distinct from 'active' or old.business_id is distinct from new.business_id) then
+    -- one add at a time per business (CodeAnt on #288): two adds at the same moment can't both see the last number free.
+    -- The count below runs after this lock, in its own statement, so it sees an add that committed while this waited
+    perform pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('zella_plan_numbers|' || new.business_id::text, 0));
+    if not public.zella_entitlement_allows(new.business_id, 'phone_numbers', 1) then
+      raise exception 'PHONE_NUMBER_LIMIT_REACHED';
+    end if;
+  end if;
+  return new;
+end $function$;
+
+create or replace function public.zella_team_capacity_trg()
+ returns trigger
+ language plpgsql
+ security definer
+ set search_path to 'public'
+as $function$
+begin
+  if new.role <> 'owner' then
+    -- the one lock for seat and number adds first (zella_plan_adds, as the statement triggers take it), so an invitation
+    -- sent again (an update, which has no statement trigger) takes its business lock in the same order as an insert
+    -- (the coordinator's ruling on #688's thread)
+    perform pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('zella_plan_adds', 0));
+    -- one invitation at a time per business (CodeAnt on #288) /* zella_plan_limits_closed */: two at the same moment
+    -- can't both see the last seat free. The count below runs after this lock, so it sees one that committed meanwhile
+    perform pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('zella_plan_seats|' || new.business_id::text, 0));
+    if not public.zella_entitlement_allows(new.business_id, 'team_members', 1) then
+      raise exception 'TEAM_LIMIT_REACHED';
+    end if;
   end if;
   return new;
 end $function$;
@@ -159,7 +222,7 @@ end $$;
 
 create or replace function public.zella_plan_limit_state(p_business_id uuid)
 returns jsonb language plpgsql stable security definer set search_path = public as $$
-declare b public.business_plans; s public.subscriptions; l jsonb; u jsonb; i jsonb; v_status text; v_seat numeric; v_num numeric;
+declare b public.business_plans; s public.subscriptions; l jsonb; u jsonb; i jsonb; v_status text; v_seat numeric; v_num numeric; m record;
 begin
   if auth.uid() is null or not (public.zella_has_role(p_business_id, array['owner','admin','manager','staff','viewer'])
                                 or public.zella_admin_can('billing.view')) then raise exception 'NOT_ALLOWED'; end if;
@@ -167,8 +230,10 @@ begin
   s := public.zella_current_subscription(p_business_id);
   l := public.zella_plan_limits(p_business_id);
   i := public.zella_language_plan_info(p_business_id);
-  u := public.zella_usage_counts(p_business_id, coalesce(s.current_period_start, date_trunc('month', now())),
-                                 coalesce(s.current_period_end, date_trunc('month', now()) + interval '1 month'));
+  -- the same window zella_entitlement_allows enforces: the subscription's period, else the business's own month
+  -- (zella_business_month), never the server's (CodeAnt on #288)
+  m := public.zella_business_month(p_business_id, now());
+  u := public.zella_usage_counts(p_business_id, coalesce(s.current_period_start, m.month_start), coalesce(s.current_period_end, m.month_end));
   v_status := case when b.id is not null then 'plan' when s.id is not null then 'shared_plan' else 'no_plan' end;
   -- the limit the database enforces, or null when none is (never a number that isn't enforced)
   if v_status <> 'no_plan' and l ->> 'team_members' ~ '^\s*[0-9]{1,9}\s*$' then v_seat := (l ->> 'team_members')::numeric;
@@ -183,18 +248,56 @@ end $$;
 revoke all on function public.zella_plan_limit_state(uuid) from public, anon;
 grant execute on function public.zella_plan_limit_state(uuid) to authenticated, service_role;
 
-drop trigger if exists zella_phone_capacity_trg on public.business_phone_numbers;
-create trigger zella_phone_capacity_trg before insert or update of status, business_id on public.business_phone_numbers
+-- business_phone_numbers is read on every inbound call: each table lock below waits at most 2 seconds, and the triggers
+-- are replaced in place, never dropped (see the header; AI-12)
+set local lock_timeout = '2s';
+create or replace trigger zella_phone_capacity_trg before insert or update of status, business_id on public.business_phone_numbers
   for each row execute function public.zella_phone_capacity_trg();
+
+-- one lock per statement before any row's business lock (CodeAnt nitpick on #288), the same one lock for seats and
+-- numbers (CodeAnt on #288, the deadlock between an invitation and a number add): see the header
+create or replace function public.zella_plan_seats_stmt_trg()
+ returns trigger
+ language plpgsql
+ set search_path to ''
+as $function$
+begin
+  perform pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('zella_plan_adds', 0));
+  return null;
+end $function$;
+create or replace function public.zella_plan_numbers_stmt_trg()
+ returns trigger
+ language plpgsql
+ set search_path to ''
+as $function$
+begin
+  perform pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('zella_plan_adds', 0));
+  return null;
+end $function$;
+revoke all on function public.zella_plan_seats_stmt_trg() from public, anon, authenticated;
+revoke all on function public.zella_plan_numbers_stmt_trg() from public, anon, authenticated;
+create or replace trigger zella_team_capacity_stmt_trg before insert on public.business_invitations
+  for each statement execute function public.zella_plan_seats_stmt_trg();
+create or replace trigger zella_phone_capacity_stmt_trg before insert or update of status, business_id on public.business_phone_numbers
+  for each statement execute function public.zella_plan_numbers_stmt_trg();
+-- an invitation sent again (failed or expired back to pending or sent) holds a seat again, so it takes the same seat check
+-- as a new one (TEAM_LIMIT_REACHED; an owner invitation is never counted). Only those updates fire it (the coordinator's
+-- ruling on #688's thread, CodeAnt on #688: Resend reopened an invitation past the plan's seats)
+create or replace trigger zella_team_capacity_reopen_trg before update of status on public.business_invitations
+  for each row when (old.status not in ('pending', 'sent') and new.status in ('pending', 'sent') and new.role <> 'owner')
+  execute function public.zella_team_capacity_trg();
 
 do $$
 declare s text; known constant jsonb := '{
-    "public.zella_entitlement_allows(uuid,text,numeric)": "bc8c784d985dce043ad09aae75063518",
-    "public.zella_phone_capacity_trg()": "67edf31ddc3fba7f23bdd8e32aca42bd",
+    "public.zella_entitlement_allows(uuid,text,numeric)": "a205b26bbf20bd19a315aa75773114dc",
+    "public.zella_phone_capacity_trg()": "f68cdceb46e3e92ee5dbe2f63d95f133",
+    "public.zella_team_capacity_trg()": "e2aef1499424c6417161b00f8f020e68",
     "public.zella_language_plan_info(uuid)": "7307826cf5a789171541815e319d73b8",
     "public.zella_language_allowance(uuid)": "6a61958954a932bd61eb0bc506a804bf",
     "public.zella_business_language_plan(uuid)": "4eb32357c9ce4356d05fb8b7174c8921",
-    "public.zella_plan_limit_state(uuid)": "66bd323578005c04d362f121ad1f7dca"
+    "public.zella_plan_limit_state(uuid)": "64fb7533e21aed5965d5b2e4c369c8e8",
+    "public.zella_plan_seats_stmt_trg()": "630c06c381dd6d7174c1534037ee423e",
+    "public.zella_plan_numbers_stmt_trg()": "1bc9f9ee211b7ca751ce7c14391152e5"
   }';
 begin
   for s in select jsonb_object_keys(known) loop
