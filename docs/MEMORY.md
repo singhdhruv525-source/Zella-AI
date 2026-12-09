@@ -1046,8 +1046,10 @@ most often needed:
   queue and a new server-only `assistant-sync` worker, deletions through `provider_deletions`, drift found and repaired,
   knowledge read live through `search_knowledge`, all behind a new switch `dedicated_receptionist_live` (off). The owner
   accepted all twelve recommendations on 9 Dec 2026 ("Accept all recommended"). Also added the same day: the
-  knowledge base is capped per plan (`knowledge_words`, not enforced anywhere today; spec §5.6). Waiting on the owner:
-  the knowledge cap questions C-1 to C-3 and the proposed `AI-10` wording. What is live is unchanged: calls still get the
+  knowledge base is capped per plan (`knowledge_words`, not enforced anywhere today; spec §5.6). The owner then
+  answered "Accept all (Recommended)" on the knowledge cap (C-1: Custom with no contract value gets 50,000 plus an admin
+  alert; C-2: title, question and answer count; C-3: Settings services, hours and prices don't) and on the new `AI-10` and
+  REQ-VOX-ISO-02 wording, now in the rulebook and ARCHITECTURE §6.7 (both say it isn't built yet). What is live is unchanged: calls still get the
   per-call build, and outgoing calls still use the shared assistant and number while `calls_live` is off.
 - **D-272, a number move to a business closed after approval (owner, 9 Dec 2026, "Cancel move, alert admin"; built, not
   applied):** `zella_number_move_complete` checked only the business the number leaves, so a business canceled or

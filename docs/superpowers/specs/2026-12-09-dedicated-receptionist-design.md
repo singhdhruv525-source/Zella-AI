@@ -5,7 +5,7 @@
 | Date | 9 Dec 2026 |
 | Status | **Design only.** Nothing here is built, applied, deployed or switched on. Each step in §7 waits for the owner's approval of that specific step (`NN-3`, `NN-4`). |
 | Owner decision | D-276 (9 Dec 2026), un-holds and widens D-205: "every business will get there personal receptionist which will be dedicated for that business". Option chosen: **Own saved assistant**. Added the same day: "also every business will have their own knowledge base" (§5.5) and "plus there is a capping of knowledge base according to different plans" (§5.6). |
-| Owner's answers | 9 Dec 2026: **"Accept all recommended"** for Q1 to Q12 (§11). Each recommendation in this spec is now the owner's decision; the knowledge cap's own questions (C-1 to C-3, §5.6) came after and are still open. |
+| Owner's answers | 9 Dec 2026: **"Accept all recommended"** for Q1 to Q12 (§11). Each recommendation in this spec is now the owner's decision; the knowledge cap's questions (C-1 to C-3, §5.6) and the `AI-10` / REQ-VOX-ISO-02 rule wording (§10) were answered later the same day: "Accept all (Recommended)". |
 | Branch | `claude/dedicated-receptionist-design` (docs only) |
 | Rules that shape it | `NN-1`, `NN-3`, `NN-6`, `NN-10`, `NN-11`, `TEN-1` to `TEN-15`, `AI-10`, `AI-15`, `ARC-4`, `ARC-5`, `ARC-7`, `ARC-8`, `ARC-9`, `ARC-10`, `SEC-1`, `SEC-2`, `SEC-14`, `SEC-23`, `VEN-1` to `VEN-5`, `COM-11`, `PRV-4`, `PRV-8`, `DB-1` to `DB-8`, `REL-3`, `SCL-2` |
 
@@ -556,8 +556,8 @@ under a per-business lock so two approvals at once can't both pass:
 (`zella_knowledge_usage(business)`: used, limit, plan name; owners, admins and managers, `TEN-9`). A draft shows how many
 words it would add. Over the limit: "Your knowledge base is over your plan's 5,000 words. Your receptionist still uses
 everything already published. New answers can't be published until it is under the limit: shorten or archive answers,
-or upgrade." At 90%: a note, never a block. Custom with no contract value yet: "Your plan's knowledge size is being set
-up by Zella Voice" (C-1).
+or upgrade." At 90%: a note, never a block. Custom with no contract value yet: the limit is 50,000 words and Zella Voice admins get an alert to enter the
+contract value (C-1, decided).
 
 **On downgrade, or when already over the limit.**
 
@@ -596,12 +596,12 @@ topic titles sent per call (K2, decided), approving or archiving within the cap 
 - AI drafts and refresh suggestions: not counted until approved; approving one goes through the same check.
 - The processing job marks an approved item `ready` even if the count changed meanwhile (no stranded item).
 - Isolation: B's words never count for A; A's member can't read B's usage; a viewer and staff can't approve.
-- Custom: the owner-set value is used; without one, behaviour per C-1.
+- Custom: the owner-set value is used; without one, 50,000 and one admin alert (C-1).
 - Plan source: the limit follows `zella_plan_limits` after an upgrade or a downgrade, at the period it takes effect.
 
-**Questions for the owner (new; not covered by "Accept all recommended").**
+**Questions for the owner, answered 9 Dec 2026: "Accept all (Recommended)".**
 
-| # | Question | Recommended |
+| # | Question | Recommended, and decided |
 |---|---|---|
 | C-1 | A Custom business with no contract value entered yet: no cap, or Apex's 50,000 until it is entered? | Apex's 50,000 until a Zella Voice owner enters the contract value, with an admin alert |
 | C-2 | Count the question and the title too, or the answer only? | All three: the receptionist reads all three |
@@ -658,7 +658,7 @@ topic titles sent per call (K2, decided), approving or archiving within the cap 
 
 | # | Step | Approval | Proof after |
 |---|---|---|---|
-| 0 | The owner approves this spec (the twelve recommendations were accepted on 9 Dec 2026, "Accept all recommended") and the proposed `AI-10` / REQ-VOX-ISO-02 rule wording, which still needs its own approval in the rulebook | Owner | Recorded in `docs/DECISIONS.md` |
+| 0 | The owner approves this spec (the twelve recommendations were accepted on 9 Dec 2026, "Accept all recommended") and the `AI-10` / REQ-VOX-ISO-02 rule wording (approved 9 Dec 2026, "Accept all (Recommended)") | Owner (done) | Recorded in `docs/DECISIONS.md` |
 | 1 | Prerequisites already on the list: each Vapi number has no assistant and its server URL is `voice-rules` (`sql/zella_assistant_delivery.sql` header), and the Vapi authentication open problem is closed (`docs/MEMORY.md`) | Owner, one per provider change | A served `assistant_deliveries` row from a test call |
 | 2 | Apply PR 1's SQL after a backup (`NN-4`); switch off | Owner | Fingerprints match the tested copy; a served test business gets exactly the same answer and `config_hash` as before (`delivery_mode = 'built'`) |
 | 3 | Deploy `assistant-sync`, `provider-deletions`, `voice-rules` | Owner, one deploy each (`REL-7`) | Deployed version equals the reviewed source; a harmless request (`REL-9`) |
@@ -761,14 +761,15 @@ Businesses A, B and C from `suite/fixture.sql`, each with a saved assistant row:
 
 ## 10. What changes in the requirements, decisions and docs
 
-Recorded in this pull request: D-276 in `docs/DECISIONS.md` (row and paragraph, D-205's status, the proposed rule
-wording), the D-205 row in `docs/ARCHITECTURE.md` §23.1g, and a `docs/MEMORY.md` entry (`docs/memory.d/` doesn't exist
+Recorded in this pull request: D-276 in `docs/DECISIONS.md` (row and paragraph, D-205's status, the owner's answers), the
+new `AI-10` in `ZELLA_VOICE_RULES.md` and REQ-VOX-ISO-02 in `docs/ARCHITECTURE.md` §6.7 (approved 9 Dec 2026, each with a
+current-state note), the D-205 and D-276 rows in `docs/ARCHITECTURE.md` §23.1g, and a `docs/MEMORY.md` entry (`docs/memory.d/` doesn't exist
 on main yet; if #753 merges first, the entry moves to a file there). The rest changes in the build pull requests:
 
 | Document | Change |
 |---|---|
-| `ZELLA_VOICE_RULES.md` `AI-10` (owner approval; proposed in `docs/DECISIONS.md`) | "Every business has its own saved assistant, kept in step with its live settings by the system; a call uses it only while it matches them, and otherwise gets one built per call from the same settings. Nobody syncs or edits it by hand." |
-| `docs/ARCHITECTURE.md` §6.7 REQ-VOX-ISO-02 | "Every business (later every location) has its own saved Vapi assistant, used for its incoming and outgoing calls; a call may instead get one built per call from that business's settings. No shared assistant carries business data, and no business's call uses a shared assistant or another business's number." |
+| `ZELLA_VOICE_RULES.md` `AI-10` (approved by the owner 9 Dec 2026, "Accept all (Recommended)"; changed in this pull request, with a current-state note) | "Every business has its own saved assistant, kept in step with its live settings by the system; a call uses it only while it matches them, and otherwise gets one built per call from the same settings. Nobody syncs or edits it by hand." |
+| `docs/ARCHITECTURE.md` §6.7 REQ-VOX-ISO-02 (approved 9 Dec 2026; changed in this pull request) | "Every business (later every location) has its own saved Vapi assistant, used for its incoming and outgoing calls; a call may instead get one built per call from that business's settings. No shared assistant carries business data, and no business's call uses a shared assistant or another business's number." |
 | §6.7 Call routing table | The assistant-request row: saved id or built assistant; standby unchanged |
 | §6.7 diagram | Matches the target already; add the sync worker |
 | §11.1 REQ-VOX-01, diagram | "assistant built from current settings" -> "the business's saved assistant when it is in sync, else built from current settings"; `delivery_mode` recorded |
@@ -781,7 +782,7 @@ on main yet; if #753 merges first, the entry moves to a file there). The rest ch
 | `docs/PRODUCT.md` §8 Knowledge base, §13 plans | Words used of the plan's limit, the refusal, downgrade behaviour (§5.6) |
 | `docs/ARCHITECTURE.md` §16, §17.1 | New REQ-KNW-08: the plan's `knowledge_words` cap, counted and refused at approval (§5.6) |
 | `docs/PRODUCT.md` §7.1 "Answers every call", §7.4, §9.1, §17 | The saved assistant, outgoing from the business's own number, the status words, what is not built |
-| `docs/DECISIONS.md` | D-205 -> superseded by D-276; proposed `AI-10` and REQ-VOX-ISO-02 wording |
+| `docs/DECISIONS.md` | D-205 -> superseded by D-276; the owner's answers |
 | `docs/BACKEND_SCHEMA.md` | Regenerated after apply from an isolated copy; the purposes of `business_assistants` and `business_assistant_events` added to `docs/generators/backend_schema.py` |
 | `docs/SCHEMA_STATUS.md` | Rows for the two SQL files when applied |
 | `docs/VOICE_RELIABILITY.md` | "How it reaches calls" |
@@ -797,7 +798,7 @@ shown only to platform admins; the saved assistant's model comes from settings, 
 ## 11. Questions for the owner, and the answers
 
 The owner answered all twelve on 9 Dec 2026 with "Accept all recommended": the recommended column is decided. The
-knowledge cap's questions (C-1 to C-3) are in §5.6 and still open.
+knowledge cap's questions (C-1 to C-3, §5.6) were answered the same day: "Accept all (Recommended)".
 
 | # | Question | Recommended, and the owner's answer (9 Dec 2026: "Accept all recommended") |
 |---|---|---|
