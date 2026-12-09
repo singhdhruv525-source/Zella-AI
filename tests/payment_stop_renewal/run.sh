@@ -48,30 +48,12 @@ F="$REPO/sql/zella_payment_stop_renewal.sql"; RB="$REPO/sql/rollback/zella_payme
 # Lock proofs (AI-12; CodeAnt on #679): a session with a run-unique application name holds its locks in an open
 # transaction, fed through a FIFO so it stays open without any sleep; every wait reads pg_locks after
 # pg_stat_clear_snapshot(), only for this run's own application names, for 20 seconds at most
-LK_DIR=$(mktemp -d); LK_FD=""; LK_PID=""; LK_N=0; LK_FIFO=""
-lk_begin() {   # application name, statements: run in a transaction that stays open until lk_end (its output in $LK_FIFO.out)
-  LK_N=$((LK_N + 1)); LK_FIFO="$LK_DIR/$LK_N"
-  mkfifo "$LK_FIFO" || { bad "lock proof: no FIFO for $1"; finish; exit 1; }
-  PGAPPNAME=$1 "${P[@]}" -f "$LK_FIFO" > "$LK_FIFO.out" 2>&1 & LK_PID=$!
-  exec {LK_FD}> "$LK_FIFO"
-  ( printf 'begin;\n%s\n' "$2" >&"$LK_FD" ) 2> /dev/null; }
-lk_end() {   # commit or rollback the open transaction; its session's exit status (a write to a session that already
-  # ended goes to a subshell, never ending the run)
-  local rc=0
-  [ -n "$LK_FD" ] || return 0
-  ( printf '%s;\n' "${1:-commit}" >&"$LK_FD" ) 2> /dev/null; exec {LK_FD}>&-; LK_FD=""
-  wait "$LK_PID" 2> /dev/null || rc=$?; LK_PID=""; return $rc; }
-lk_seen() {   # application name, a condition on pg_locks l: t once a session of that name has such a lock, else f
-  local w="select 1 from pg_locks l join pg_stat_activity a on a.pid = l.pid where a.application_name = '$1' and ($2)"
-  "${P[@]}" -c "do \$\$ declare t0 timestamptz := clock_timestamp(); begin
-      loop perform pg_stat_clear_snapshot(); exit when exists ($w) or clock_timestamp() > t0 + interval '20 seconds'; end loop; end \$\$" \
-    -c "select pg_stat_clear_snapshot()" -c "select exists ($w)" | tail -1; }
+. "$REPO/tests/lib/lock_proof.sh"   # lk_begin, lk_end, lk_seen, the cleanup, and the switch checks (#682)
 lk_kill() {   # this run's own sessions of the given application names
   q "select count(pg_terminate_backend(pid)) from pg_stat_activity where application_name in ($(printf "'%s'," "$@" | sed 's/,$//'))" > /dev/null; }
 lk_try() {   # file: its output, run with a 20 second cap, then the seconds it took
   local t0=$SECONDS out; out=$(PGAPPNAME=$LK_RUN timeout 20 "${P[@]}" -f "$1" 2>&1); echo "$out"; echo "took $((SECONDS - t0))"; }
 lk_quick() { [[ "$(tail -1 <<< "$1")" =~ ^took\ [0-4]$ ]]; }   # gave up within about 2 to 4 seconds (the files wait 2)
-zclaim_on_exit() { lk_end rollback; rm -rf "$LK_DIR"; return 0; }
 stop() { q "select coalesce(public.zella_payment_stop('$1') ->> '$2', '')"; }
 note() { srv "select public.zella_payment_stop_note('$1', '$2') ->> 'enforced'"; }
 rec() { q "select coalesce((select mode || '|' || reason || '|' || to_char(stop_since, 'YYYYMMDDHH24MI') from public.payment_stop_events where business_id = '$1'), 'none')"; }
@@ -397,6 +379,11 @@ expired_request_rollback "$PRB" packs
   && ok "packs rollback: a request that expires while it waits for its locks no longer blocks it (clock_timestamp, not the transaction's start)" \
   || bad "packs expired while waiting: held/waited/exit $RQ, $(grep -m1 ERROR "$LK_DIR/rq_packs.out") $(pfp)"
 "${P[@]}" -f "$PF" > /dev/null 2>&1 && [ "$(pfp)" = "$PFP1" ] || bad "(set up) packs apply again after the expired-request check"
+# the race found in #682 (CodeAnt on #679): the switch's row is read FOR SHARE, so a direct update that would turn the
+# stop on waits for the rollback, which gives up after 2 seconds (tests/lib/lock_proof.sh; held on zella_function_archive)
+SR=$(ps_switch_row "$PRB" "zph_pk_$ZCLAIM_DB" pfp "$PFP1")
+[ "$SR" = ok ] && ok "packs rollback: an update of the switch's row waits for it (the row is read FOR SHARE); it gives up after 2 seconds, changing nothing" \
+  || bad "packs switch row during the rollback: $SR"
 "${P[@]}" -f "$PRB" > /dev/null 2>&1 && [ "$(pfp)" = "$PFP0" ] && ok "packs rollback restores both functions exactly (DB-4)" || bad "packs rollback exact"
 "${P[@]}" -f "$PRB" > /dev/null 2>&1 && [ "$(pfp)" = "$PFP0" ] && ok "packs rollback again changes nothing" || bad "packs rollback twice"
 "${P[@]}" -f "$PF" > /dev/null 2>&1 && [ "$(pfp)" = "$PFP1" ] && ok "packs applies again after the rollback" || bad "packs reapply"
@@ -445,6 +432,10 @@ expired_request_rollback "$RB" renewal
   && ok "rollback: a request that expires while it waits for its locks no longer blocks it (clock_timestamp, not the transaction's start)" \
   || bad "expired while waiting: held/waited/exit $RQ, $(grep -m1 ERROR "$LK_DIR/rq_renewal.out")"
 "${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(fp)" = "$FPRQ" ] || bad "(set up) apply again after the expired-request check"
+# the race found in #682 (CodeAnt on #679): the same switch row check (tests/lib/lock_proof.sh)
+SR=$(ps_switch_row "$RB" "zph_rn_$ZCLAIM_DB" fp "$FPRQ")
+[ "$SR" = ok ] && ok "rollback: an update of the switch's row waits for it (the row is read FOR SHARE); it gives up after 2 seconds, changing nothing" \
+  || bad "switch row during the rollback: $SR"
 "${P[@]}" -f "$RB" > /dev/null 2>&1 && [ "$(stop "$B2" stopped)" = false ] && [ "$(q "select count(*) from public.payment_stop_events where reason = 'renewal_unpaid'")" -ge 1 ] \
   && [[ "$(q "select pg_get_constraintdef(oid) from pg_constraint where conname = 'payment_stop_events_reason_check'")" == *renewal_unpaid* ]] \
   && ok "rollback with renewal_unpaid records: the functions go back, the records and the wider check are kept (DB-4)" || bad "rollback with rows"

@@ -1,0 +1,53 @@
+// CodeAnt nitpicks on #682: the profile's follow up words. A follow up says how it goes out (call, text or email); a
+// callback or follow up skipped during a payment pause says so in the timeline and the Follow ups list, never "Done";
+// a canceled follow up is placed at the time it changed, not its planned date (UX-1, NN-11).
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { PAYMENT_PAUSED } from "../src/paymentStop.js";
+import { PAUSED_STATUS, callbackLine, followAt, followLabel, followStatus } from "../src/followUps.js";
+
+const stop = { paused: true, since: "2026-12-05T10:00:00Z" };
+
+test("a pending or running follow up names its channel", () => {
+  assert.equal(followLabel({ status: "pending", channel: "call" }), "Zella Voice will call to offer a new time");
+  assert.equal(followLabel({ status: "pending" }), "Zella Voice will call to offer a new time", "call is the column's default");
+  assert.equal(followLabel({ status: "pending", channel: "sms" }), "Zella Voice will text to offer a new time");
+  assert.equal(followLabel({ status: "pending", channel: "email" }), "Zella Voice will email to offer a new time");
+  assert.equal(followLabel({ status: "in_progress", channel: "call" }), "Zella Voice is calling to offer a new time");
+  assert.equal(followLabel({ status: "in_progress", channel: "sms" }), "Zella Voice is texting to offer a new time");
+  assert.equal(followLabel({ status: "in_progress", channel: "email" }), "Zella Voice is emailing to offer a new time");
+  assert.equal(followLabel({ status: "cancelled", channel: "call" }), "Follow up call canceled");
+  assert.equal(followLabel({ status: "cancelled", channel: "sms" }), "Follow up text canceled");
+  assert.equal(followLabel({ status: "cancelled", channel: "email" }), "Follow up email canceled");
+});
+
+test("a follow up skipped during the pause reads paused, with a pause status, not Done", () => {
+  const f = { status: "skipped", outcome: "message_only", channel: "sms", completed_at: "2026-12-05T11:00:00Z" };
+  assert.equal(followLabel(f, stop), PAYMENT_PAUSED);
+  assert.deepEqual(followStatus(f, stop, true), [PAUSED_STATUS, "warning"]);
+  assert.equal(PAUSED_STATUS, "Paused");
+  assert.deepEqual(followStatus(f, null, true), ["Done", "success"], "state unknown: today's words");
+  assert.deepEqual(followStatus({ status: "pending" }, stop, false), ["Open", "warning"]);
+});
+
+test("a callback skipped during the pause says so in the timeline", () => {
+  const cb = { reason: "missed_call", status: "needs_review", outcome: "message_only", updated_at: "2026-12-05T11:00:00Z", due_at: "2026-12-05T09:00:00Z" };
+  assert.equal(callbackLine("Call back", cb, stop, ", due Dec 5"), "Call back, paused for payment");
+  assert.equal(callbackLine("Call back", { ...cb, outcome: "no_answer" }, stop, ", due Dec 5"), "Call back, due Dec 5");
+  assert.equal(callbackLine("Call back", cb, null, ", due Dec 5"), "Call back, due Dec 5", "state unknown: nothing claimed");
+});
+
+test("a canceled follow up without completed_at is placed when it changed", () => {
+  assert.equal(followAt({ status: "cancelled", due_at: "2026-12-20T09:00:00Z", updated_at: "2026-12-05T11:00:00Z" }), "2026-12-05T11:00:00Z");
+  assert.equal(followAt({ status: "pending", due_at: "2026-12-20T09:00:00Z", updated_at: "2026-12-05T11:00:00Z" }), "2026-12-20T09:00:00Z");
+  assert.equal(followAt({ status: "skipped", completed_at: "2026-12-06T08:00:00Z", due_at: "2026-12-20T09:00:00Z" }), "2026-12-06T08:00:00Z");
+});
+
+test("the profile uses them in the timeline and the Follow ups list", () => {
+  const profile = readFileSync(new URL("../src/BusinessProfile.jsx", import.meta.url), "utf8");
+  assert.doesNotMatch(profile, /function followLabel/, "one definition, in followUps.js");
+  assert.match(profile, /callbackLine\(/);
+  assert.match(profile, /followStatus\(/);
+  assert.doesNotMatch(profile, /f\.completed_at \?\? f\.due_at\)/, "the list places a follow up as the timeline does");
+});

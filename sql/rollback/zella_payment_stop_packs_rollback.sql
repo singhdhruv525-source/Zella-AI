@@ -4,7 +4,8 @@
 -- ROLLBACK_DRIFT and nothing changes (never replace a function someone changed). No row is changed: the counts in
 -- payment_stop_events stay as history. Refuses while payment_stop_live is on (ROLLBACK_SWITCH_ON) or a request to turn
 -- it on waits (ROLLBACK_REQUEST_WAITING), under the switch's own lock, so the switch never reports enforcement this part
--- no longer gives. Read committed only, under the zella_schema_change lock and then the zella_billing_chain lock. Safe
+-- no longer gives; its row is read FOR SHARE (the race found in #682). Gives up after a 2 second lock wait
+-- (lock_timeout, AI-12), changing nothing. Read committed only, under the zella_schema_change lock and then the zella_billing_chain lock. Safe
 -- to run twice. Verify: tests/payment_stop_renewal/run.sh.
 -- An archived text runs only when it is the paired original, whole (its stored md5 and the md5 of its definition both
 -- the version it was made from), otherwise ROLLBACK_DRIFT; this file's version installed with its archived original gone
@@ -20,7 +21,17 @@ select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
 select pg_advisory_xact_lock(hashtextextended('zella_billing_chain', 0));
 -- the payment stop switch's own lock, as zella_live_switch_lock('payment_stop_live', null) takes it, held to the commit
 select pg_advisory_xact_lock(hashtextextended('zella_live_switch:payment_stop_live:', 0));
+-- AI-12: the switch's row is read FOR SHARE and zella_function_archive is read below: a wait longer than 2 seconds stops
+-- the rollback with "lock timeout", nothing changed (run it again). Set after the advisory locks, so waiting for another
+-- schema change or billing step is unchanged (as #679's and #682's rollbacks)
+set local lock_timeout = '2s';
 do $$ begin
+  -- the switch's row is read FOR SHARE and held to the commit (CodeAnt nitpick on #679, the same race found in #682): a
+  -- direct UPDATE that would turn it on after this check waits for the rollback to finish, rather than switch the stop
+  -- on while this part is removed. Locked whatever its value: the row that is off now is the one an UPDATE would turn on
+  if to_regclass('public.platform_settings') is not null then
+    perform 1 from public.platform_settings where key = 'payment_stop_live' for share;
+  end if;
   if to_regclass('public.platform_settings') is not null
      and exists (select 1 from public.platform_settings where key = 'payment_stop_live' and value = 'true'::jsonb) then
     raise exception 'ROLLBACK_SWITCH_ON: payment_stop_live is on; an owner turns it off first';
