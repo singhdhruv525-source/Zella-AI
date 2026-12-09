@@ -41,15 +41,16 @@ export const PAGE_HOME = [
   { id: "settings", group: "team" },
 ];
 
-const ALL = NAV_ITEMS.flatMap((i) => (i.children ? [i, ...i.children] : [i]));
+// a child page keeps its parent's checks (today's menu shows it only under an allowed parent; CodeAnt on #747)
+const ALL = NAV_ITEMS.flatMap((i) => (i.children ? [i, ...i.children.map((c) => ({ ...c, parent: i }))] : [i]));
 const byId = Object.fromEntries(ALL.map((i) => [i.id, i]));
 
 export function buildGroupedNavigation(access, term) {
   const items = PAGE_HOME.map((home) => {
     const item = byId[home.id];
-    if (!item || !itemAllowed(access, item)) return null;
+    if (!item || !itemAllowed(access, item) || (item.parent && !itemAllowed(access, item.parent))) return null;
     const label = home.label ? home.label(term) : typeof item.label === "function" ? item.label(term) : item.label;
-    return { ...item, group: home.group, label, children: undefined };
+    return { ...item, group: home.group, label, children: undefined, parent: undefined };
   }).filter(Boolean);
   // This business's own industry records sit with its customers, never another industry's.
   const records = (access.recordTypes ?? []).filter((t) => t.enabled && capabilityOn(access.capabilities, t.capability))

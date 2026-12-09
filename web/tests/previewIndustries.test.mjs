@@ -31,3 +31,11 @@ test("an unknown or missing industry falls back to dental", () => {
   assert.deepEqual(previewFor("nope"), previewFor("dental"));
   assert.deepEqual(previewFor(undefined), previewFor("dental"));
 });
+
+test("the samples are marked pure, so the production build drops them (sample names never ship)", async () => {
+  const { readFileSync } = await import("node:fs");
+  const src = readFileSync(new URL("../src/preview/previewIndustries.js", import.meta.url), "utf8");
+  const calls = src.match(/:\s*(\/\* @__PURE__ \*\/ )?sample\(\{/g) ?? [];
+  assert.equal(calls.length, 4);
+  for (const c of calls) assert.match(c, /@__PURE__/, `unmarked sample call: ${c}`);
+});

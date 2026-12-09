@@ -138,7 +138,7 @@
 ### Task 7: Phase 1 mock-up set for the owner
 
 **Files:**
-- Create: `docs/superpowers/mockups/phase1/index.html` (a self-contained page that imports nothing but `tokens.css` and `blocks.css` copies), `docs/superpowers/mockups/phase1/README.md`
+- Create: `docs/superpowers/mockups/phase1/README.md` only. There is no standalone mock-up page: the mock-ups are the real CRM shell and React building blocks in the development preview, so what the owner approves is what the app renders (revised 9 Dec 2026 after the owner's review; the first standalone HTML set and its `/app/mockup` route were deleted)
 - Create: `scratchpad` screenshots (not committed) via `scripts/mockup-shots.cjs` in the scratchpad
 
 **Interfaces:**
@@ -146,8 +146,8 @@
 - Produces: for dental, HVAC, restaurant and beauty salon, at 1280 and 360: the new menu (desktop sidebar and phone bottom bar plus side panel) and the Today page drawn with the building blocks and the corrected industry words; a sheet of the building blocks in every state (value, zero, missing; each badge tone; empty state). The README names the UXKIN references used for each phone layout (from `find_ui_references` and `get_journey`, studied as patterns only).
 
 - [ ] **Step 1: Pull UXKIN references** for a phone CRM home, a bottom tab bar with a side panel, and a summary tile row; record their titles and links in the README.
-- [ ] **Step 2: Build the mock-up page** from the real components rendered in the dev preview (`/app/preview?industry=<slug>`) where they exist, and static HTML only for parts later batches build.
-- [ ] **Step 3: Screenshot** each industry at 1280 by 900 and 390 by 844 (`deviceScaleFactor: 2`) with Playwright and the pre-installed Chromium; check no sideways scroll (`document.documentElement.scrollWidth <= innerWidth`).
+- [ ] **Step 2: Open the mock-ups** in the dev preview with the new menu switched on: `/app/preview?industry=<slug>&menu=new` (without `menu=new` the preview shows the current menu). Parts later batches build are not drawn; the README lists them.
+- [ ] **Step 3: Screenshot** each industry at 1280 by 900 and 360 by 800 (`UX-21`'s phone width; `deviceScaleFactor: 2`) with Playwright and the pre-installed Chromium; check no sideways scroll at either width (`document.documentElement.scrollWidth <= innerWidth`).
 - [ ] **Step 4: Publish** the screenshots and the block sheet to the owner as one page for approval (D-227). Building the live menu waits for that approval.
 - [ ] **Step 5: Commit** the mock-up source and README `docs: phase 1 mock-ups`.
 
