@@ -7,7 +7,10 @@
 # version guards it does not touch. Databases are dropped by exact name. Fake values only.
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"; REPO="$(cd "$HERE/../.." && pwd)"
-export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}; DB=${ZT5_DB:-zt5_dispatch}
+export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}
+# run-unique by default: build_live.sh drops and rebuilds its target, so two runs sharing one name erased each other's
+# fixtures (CodeAnt on #745); a name passed in ZT5_DB is the caller's to keep to one run
+DB=${ZT5_DB:-zt5_dispatch_$$_$RANDOM}
 . "$REPO/tests/lib/isolated_guard.sh"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB" || exit 1
 P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1)
 M="$REPO/sql/zella_dispatch_destination.sql"; RB="$REPO/sql/rollback/zella_dispatch_destination_rollback.sql"

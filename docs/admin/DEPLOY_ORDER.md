@@ -224,7 +224,7 @@ the previous web build first.
 
 **Done, 8 Dec 2026 (owner's approval, card 10; migration log 20261208191640).** `sql/zella_calls_at_same_time.sql` is applied: assistant_for_call c53f11fc, call_limit 570a103e; no limit changes until the price list (`pricing_plan_limits`) is applied. Checked read only afterwards; every value is in `docs/admin/handoff/deploy-8dec/evidence/deploy-log.md`. **What an operator does now: nothing.** The steps below are kept as the record of the apply, not as instructions: their pre-checks describe production before it. A rollback needs the owner's approval.
 
-`sql/zella_calls_at_same_time.sql` is built, not applied. It depends only on production (md5 checked) and works before
+`sql/zella_calls_at_same_time.sql` was built, not applied, when the steps below were written; it is applied now (above). It depends only on production (md5 checked) and works before
 or after `sql/zella_pricing_v11.sql`. Until the price list is applied, production's plans are `base` or `pro`, and
 those keep today's rule (the business's own value, else the platform setting `voice_max_concurrent_calls`, 10), so the
 file changes nothing for callers on its own. Each step needs the owner's approval (`NN-4`):
@@ -482,7 +482,7 @@ handler changes nothing. Proof: `tests/billing_migration_order/run.sh`.
 
 **Done, 8 Dec 2026 (owner's approval, card 09; migration log 20261208191503).** `sql/zella_auto_reload_cap_max.sql` is applied: save aa86e2cf, cap_max_for 3ef46658, cap_max 6a258828, admin_set 0838d760. Checked read only afterwards; every value is in `docs/admin/handoff/deploy-8dec/evidence/deploy-log.md`. **Table grants differ:** production gives `service_role` arwdDxtm on `auto_reload_cap_overrides` (default privileges, as card 08). Follow-up: `sql/zella_service_role_default_grants.sql` (#744, not merged or applied) revokes all but select. **What an operator does now: nothing.** The steps below are kept as the record of the apply, not as instructions: their pre-checks describe production before it. A rollback needs the owner's approval.
 
-`sql/zella_auto_reload_cap_max.sql` is built, not applied. It depends only on production (md5 checked), works before
+`sql/zella_auto_reload_cap_max.sql` was built, not applied, when the steps below were written; it is applied now (above). It depends only on production (md5 checked), works before
 or after `sql/zella_pricing_v11.sql`, and takes the billing chain's lock, then the schema change lock. Until the price
 list is applied, production's plans are `base` or `pro`, and those keep today's highest ($100,000), so the file
 changes nothing for saves on its own. It rewrites no saved limit (`DB-5`). Each step needs the owner's approval
@@ -1070,7 +1070,7 @@ first. R12a's keeps `payment_stop_events` when it has rows.
 
 **Done, 8 Dec 2026 (owner's approval, card 01; migration log 20261208180927).** `sql/zella_rollback_approvals.sql` is applied: the three functions (1f8da0f7, 4772fd23, b28d1dba) and the empty table `rollback_approvals`. Checked read only afterwards; every value is in `docs/admin/handoff/deploy-8dec/evidence/deploy-log.md`. **What an operator does now: nothing.** The steps below are kept as the record of the apply, not as instructions: their pre-checks describe production before it. A rollback needs the owner's approval.
 
-`sql/zella_rollback_approvals.sql` is built, not applied. Each step needs the owner's approval (`NN-4`).
+`sql/zella_rollback_approvals.sql` was built, not applied, when the steps below were written; it is applied now (above). Each step needs the owner's approval (`NN-4`).
 
 1. Apply `sql/zella_rollback_approvals.sql` (read committed; it takes the schema change lock), before
    `sql/zella_admin_mfa_enrollment.sql` and `sql/zella_platform_approvers.sql`. Deploy `owner-provision-business` with
@@ -1244,7 +1244,7 @@ owner's approval (`NN-4`). `vapi_deletion_live` stays as it is throughout.
 
 **Done, 8 Dec 2026 (owner's approval, card 04b; migration log 20261208182105).** `sql/zella_inbound_email_sender.sql` is applied: `zella_receive_inbound_email` 6a50df02 (the replaced 1f3faa7e archived). Checked read only afterwards; every value is in `docs/admin/handoff/deploy-8dec/evidence/deploy-log.md`. **What an operator does now: nothing.** The steps below are kept as the record of the apply, not as instructions: their pre-checks describe production before it. A rollback needs the owner's approval.
 
-`sql/zella_inbound_email_sender.sql` is built, not applied. It changes only how `zella_receive_inbound_email` reads
+`sql/zella_inbound_email_sender.sql` was built, not applied, when the steps below were written; it is applied now (above). It changes only how `zella_receive_inbound_email` reads
 the From address. Each step needs the owner's approval on its own, with a backup before and proof after (`NN-4`,
 `DEC-1`):
 
@@ -1404,7 +1404,7 @@ It sets a 5 second lock timeout for its table lock (AI-12): if the table is busy
 
 **Done, 8 Dec 2026 (owner's approval, card 07; migration log 20261208190956).** `sql/zella_tenant_mismatch_log.sql` is applied (after two confirmation prompt timeouts): table fingerprint b597dc27, 0 rows. On production nothing records into it yet: its only callers are the pending work envelope files (`zella_envelope_reminders`, `zella_envelope_followup_texts`), and no edge function or workflow posts to `zella_record_tenant_mismatch`; a refusal is still only an error until those land (CodeAnt on #745). Checked read only afterwards; every value is in `docs/admin/handoff/deploy-8dec/evidence/deploy-log.md`. **What an operator does now: nothing.** The steps below are kept as the record of the apply, not as instructions: their pre-checks describe production before it. A rollback needs the owner's approval.
 
-`sql/zella_tenant_mismatch_log.sql` is built, not applied. It adds new objects only: the append only table
+`sql/zella_tenant_mismatch_log.sql` was built, not applied, when the steps below were written; it is applied now (above). It adds new objects only: the append only table
 `tenant_mismatches` and the functions `zella_record_tenant_mismatch(jsonb)` (record plus one grouped urgent
 `tenant_mismatch` alert), `zella_refuse_tenant_mismatch(jsonb)` (raises `TENANT_MISMATCH: <reason>`, errcode 23514)
 `zella_tenant_mismatch_clean(jsonb)` and `zella_tenant_mismatches_fingerprint()` (the one table fingerprint the checks below use). It changes no existing function or table. It comes **before** any file
@@ -1999,7 +1999,7 @@ exact; CodeAnt on #729).
 
 **Done, 8 Dec 2026 (owner's approval, card 08; migration log 20261208191217).** `sql/zella_dispatch_destination.sql` is applied: 0b8f40ab, 7cbefabb, 4f212ddb; both triggers enabled. Checked read only afterwards; every value is in `docs/admin/handoff/deploy-8dec/evidence/deploy-log.md`. **Grants differ:** production gives the three functions `{postgres=X,service_role=X}` (its default privileges grant EXECUTE to `service_role` on new public functions; the isolated copy has no such default, so the card expected postgres only). No tenant exposure. Follow-up: `sql/zella_service_role_default_grants.sql` (#744, not merged or applied; its own approval). **What an operator does now: nothing.** The steps below are kept as the record of the apply, not as instructions: their pre-checks describe production before it. A rollback needs the owner's approval.
 
-`sql/zella_dispatch_destination.sql` is built, not applied. An outgoing text or email goes only to the verified
+`sql/zella_dispatch_destination.sql` was built, not applied, when the steps below were written; it is applied now (above). An outgoing text or email goes only to the verified
 customer it names, of the same business, or with no customer to an active member of that business (`TEN-13`,
 REQ-AUT-ISO-02). It is a table guard on `sms_messages` and `email_messages` and changes no function, so it has no
 place in the messaging safety order: it applies before or after `sql/zella_texting_sender.sql`,

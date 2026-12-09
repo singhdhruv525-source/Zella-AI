@@ -48,6 +48,35 @@ Zella Voice security staff read the record: today only `service_role` may read `
 admin screen or read function shows it, so staff can read it only through the database until an admin read is built
 (CodeAnt nitpick on #745, card 07).
 
+## Corrections to the cards (CodeAnt on #745, 9 Dec 2026)
+
+The cards stay as the record of what the owner approved; these are the places where their words say more than the
+files do. Nothing applied differs from the card's md5s.
+
+- **Card 05, "no recording or transcript copy is deleted at Vapi" during a hold:** not quite. A deletion the worker had
+  already let go to Vapi when the hold was placed can't be recalled and may still delete the copy. The hold doesn't
+  cancel it: an urgent alert (`provider_deletion_sent_before_hold`) tells a person it may have been sent, its result is
+  recorded, and a failure is never retried. The owner accepted this window (D-111, 5 Dec 2026). Every other deletion
+  waiting for that business is cancelled, and none is sent while the hold lasts.
+- **Card 03, "a call being recorded waits at most that long" (10 s):** the 10 s bound is on getting the locks on
+  `calls` and `callbacks` (LOCK_BUSY). Once it has them, the file holds them while it builds the unique index on `calls`
+  and validates the callbacks key, so a call write also waits for that work. On 8 Dec this was 5 calls and 0 callbacks,
+  milliseconds.
+- **Card 08, "the NOTICE's two numbers equal the pre-check's":** the file counts the outgoing rows that wouldn't pass
+  before it takes its locks, so a message logged between the pre-check and the apply can make the numbers differ. That
+  is not a failed post-check: the count is information, and no existing row is changed either way.
+- **Card 08, "it never waits more than 10 s":** the file has two lock loops of up to 10 s each, the second (access
+  exclusive) while it already holds the first (share row exclusive), which stops message writes. So message writes can
+  wait up to about 20 s, plus the work in between, before the file either finishes or stops with LOCK_BUSY, changing
+  nothing.
+- **Card P17, step 3, "every created index, constraint and trigger text with the 16 values on the cards":** the cards
+  name those objects but don't hold their text. P17 compared the text directly: every index, constraint, trigger,
+  policy, view and default printed identically on the 16 and 17 builds, and after the cards were applied the
+  difference between the two runs was empty (`P17-summary.txt`, `residual_after_normalisation.txt`).
+- **Card 00-index, "See `../inventory.md` for each file's reasons":** the inventory was the deploy plan's working file
+  and is not copied here (below). Each file not deployed is listed, in order, in `docs/admin/deploy-order.txt` with
+  what it waits for, and its status is in `docs/SCHEMA_STATUS.md`.
+
 ## Not recorded here
 
 - Card P17 (the Postgres 17 check, `../cards/P17-postgres17.md`) ran on isolated clusters only on 8 Dec 2026, before card
