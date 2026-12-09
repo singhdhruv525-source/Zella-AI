@@ -616,6 +616,18 @@ Recommended fix: a new version-guarded SQL file adding the `businesses.manage` c
 
 ## 5. Decisions
 
+- **Dedicated receptionist, step 2c part 3: calls use the saved assistant (D-276 spec §5.1, §5.2):** built, not
+  applied (`sql/zella_dedicated_receptionist_calls.sql`). `zella_assistant_for_call` answers with the business's saved
+  id and that call's variables only when the switch is on, the business is in the pilot, its row is active and in sync
+  and the synced hash is the current one; otherwise today's per-call answer, unchanged, recorded `built`. The daily
+  update gap of part 2 is closed: the desired hash is md5 of the stable assistant, with the closures window and the live
+  notices moved into Liquid variables exactly where they were (the rendered prompt equals today's, also on production's
+  prompt with the payment rule last), so the same settings hash the same on every date (tested across two dates by the
+  session time zone). Business text sits in `{% raw %}` blocks (`SEC-21`). The switch still waits for step 3
+  (`voice-rules` must learn the saved answer) and the evaluation set (`AI-15`). Lesson: production's prompt has moved on
+  from the test template (b1's payment rule, b3's local-date closures); check a split like this on the applied repo
+  files too.
+
 - **Dedicated receptionist, step 2c part 2: the sync queue (D-276 spec §3):** built, not applied
   (`sql/zella_assistant_sync_queue.sql`). The database owns the work (`ARC-4`): mark wanted and dirty (from publish,
   knowledge and the sweep), claim (one in flight per business, `SKIP LOCKED`, the platform rate), dispatch (`dry_run`
