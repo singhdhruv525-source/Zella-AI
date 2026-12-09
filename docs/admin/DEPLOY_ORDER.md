@@ -993,7 +993,7 @@ each with its own tests (the failure table further down, with six files, belongs
 - `zella_plan_limits_closed` (8 Dec 2026, CodeAnt on #288): the seat and number triggers take a per-business
   transaction advisory lock (`zella_plan_seats|<business>`, `zella_plan_numbers|<business>`) before they count, so two
   invitations or numbers added at the same moment can't both take the last one. It now also replaces production's
-  `zella_team_capacity_trg` (3cfa845d…, archived; new 1cbbd21f…), and the number trigger's function is f68cdceb… (was
+  `zella_team_capacity_trg` (3cfa845d…, archived; new e2aef149…: it takes `zella_plan_adds` first, and since 9 Dec 2026 also runs, as the new row trigger `zella_team_capacity_reopen_trg`, when a failed or expired invitation is sent again, so Resend can't reopen one past the plan's seats; the coordinator's ruling on #688's thread), and the number trigger's function is f68cdceb… (was
   67edf31d…). Unapplied, so changed in place (`DB-7`). `business_phone_numbers` is read on every inbound call
   (`zella_business_for_number`), so since the reviews of 10bdb5e5 (AI-12) the file and its rollback wait at most 2
   seconds for a table lock (`set local lock_timeout = '2s'`), then fail and change nothing, and the triggers are

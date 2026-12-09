@@ -71,7 +71,7 @@ declare s text; d text;
   known constant jsonb := '{
     "public.zella_entitlement_allows(uuid,text,numeric)": ["07da4511fcc637e856e9ba3ac1835937", "a205b26bbf20bd19a315aa75773114dc"],
     "public.zella_phone_capacity_trg()": ["af9b2976f9d865cc43f84f71df349d81", "f68cdceb46e3e92ee5dbe2f63d95f133"],
-    "public.zella_team_capacity_trg()": ["3cfa845dc9e75f1bc7ad6dd6b30dfe03", "1cbbd21fe24280aa25df38fabbe59f95"],
+    "public.zella_team_capacity_trg()": ["3cfa845dc9e75f1bc7ad6dd6b30dfe03", "e2aef1499424c6417161b00f8f020e68"],
     "public.zella_language_plan_info(uuid)": ["c5efd6a0c146d9a95355cea3338ddd1e", "7307826cf5a789171541815e319d73b8"],
     "public.zella_language_allowance(uuid)": ["9af7cabc1b5d46c9bee041f89d718732", "6a61958954a932bd61eb0bc506a804bf"],
     "public.zella_business_language_plan(uuid)": ["199aa9a1b62fb2ef519e04e1b6547ac4", "4eb32357c9ce4356d05fb8b7174c8921"]
@@ -151,6 +151,10 @@ create or replace function public.zella_team_capacity_trg()
 as $function$
 begin
   if new.role <> 'owner' then
+    -- the one lock for seat and number adds first (zella_plan_adds, as the statement triggers take it), so an invitation
+    -- sent again (an update, which has no statement trigger) takes its business lock in the same order as an insert
+    -- (the coordinator's ruling on #688's thread)
+    perform pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('zella_plan_adds', 0));
     -- one invitation at a time per business (CodeAnt on #288) /* zella_plan_limits_closed */: two at the same moment
     -- can't both see the last seat free. The count below runs after this lock, so it sees one that committed meanwhile
     perform pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('zella_plan_seats|' || new.business_id::text, 0));
@@ -276,12 +280,18 @@ create or replace trigger zella_team_capacity_stmt_trg before insert on public.b
   for each statement execute function public.zella_plan_seats_stmt_trg();
 create or replace trigger zella_phone_capacity_stmt_trg before insert or update of status, business_id on public.business_phone_numbers
   for each statement execute function public.zella_plan_numbers_stmt_trg();
+-- an invitation sent again (failed or expired back to pending or sent) holds a seat again, so it takes the same seat check
+-- as a new one (TEAM_LIMIT_REACHED; an owner invitation is never counted). Only those updates fire it (the coordinator's
+-- ruling on #688's thread, CodeAnt on #688: Resend reopened an invitation past the plan's seats)
+create or replace trigger zella_team_capacity_reopen_trg before update of status on public.business_invitations
+  for each row when (old.status not in ('pending', 'sent') and new.status in ('pending', 'sent') and new.role <> 'owner')
+  execute function public.zella_team_capacity_trg();
 
 do $$
 declare s text; known constant jsonb := '{
     "public.zella_entitlement_allows(uuid,text,numeric)": "a205b26bbf20bd19a315aa75773114dc",
     "public.zella_phone_capacity_trg()": "f68cdceb46e3e92ee5dbe2f63d95f133",
-    "public.zella_team_capacity_trg()": "1cbbd21fe24280aa25df38fabbe59f95",
+    "public.zella_team_capacity_trg()": "e2aef1499424c6417161b00f8f020e68",
     "public.zella_language_plan_info(uuid)": "7307826cf5a789171541815e319d73b8",
     "public.zella_language_allowance(uuid)": "6a61958954a932bd61eb0bc506a804bf",
     "public.zella_business_language_plan(uuid)": "4eb32357c9ce4356d05fb8b7174c8921",

@@ -1999,7 +1999,12 @@ applied or deployed.
   statement now comes first, one lock for both tables (`zella_plan_adds`): with one per table, a transaction that
   invites then adds a number deadlocked against one that adds a number then invites (CodeAnt on #288, red test). Adds
   then queue across businesses, accepted for these low-volume admin writes. Lesson: locks that can be held together
-  need one order everywhere; one shared lock is the simplest order. The same file first dropped and made again triggers on `business_phone_numbers`,
+  need one order everywhere; one shared lock is the simplest order. Resend (9 Dec 2026, the coordinator's ruling on #688's
+  thread): a failed or expired invitation sent again reopened a seat with no check (the seat trigger ran on insert only);
+  the new row trigger `zella_team_capacity_reopen_trg` runs the same check on that update, and the seat function takes
+  `zella_plan_adds` first, so the update path keeps the same lock order (red tests: the reopen over seats, and a
+  reopen then a number against a number then a reopen). Lesson: a limit enforced on insert must be checked on every
+  update that makes a row count again. The same file first dropped and made again triggers on `business_phone_numbers`,
   which every inbound call reads, with no lock timeout (the reviews of 10bdb5e5, AI-12): DDL on a table the call path
   touches sets `lock_timeout` and prefers `create or replace trigger` (share row exclusive) to a drop (access
   exclusive). Lock-order bugs need a lock-synced test: a holder

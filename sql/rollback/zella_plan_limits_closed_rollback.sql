@@ -21,7 +21,7 @@ declare s text; d text; v_trg text;
   known constant jsonb := '{
     "public.zella_entitlement_allows(uuid,text,numeric)": ["07da4511fcc637e856e9ba3ac1835937", "a205b26bbf20bd19a315aa75773114dc"],
     "public.zella_phone_capacity_trg()": ["af9b2976f9d865cc43f84f71df349d81", "f68cdceb46e3e92ee5dbe2f63d95f133"],
-    "public.zella_team_capacity_trg()": ["3cfa845dc9e75f1bc7ad6dd6b30dfe03", "1cbbd21fe24280aa25df38fabbe59f95"],
+    "public.zella_team_capacity_trg()": ["3cfa845dc9e75f1bc7ad6dd6b30dfe03", "e2aef1499424c6417161b00f8f020e68"],
     "public.zella_language_plan_info(uuid)": ["c5efd6a0c146d9a95355cea3338ddd1e", "7307826cf5a789171541815e319d73b8"],
     "public.zella_language_allowance(uuid)": ["9af7cabc1b5d46c9bee041f89d718732", "6a61958954a932bd61eb0bc506a804bf"],
     "public.zella_business_language_plan(uuid)": ["199aa9a1b62fb2ef519e04e1b6547ac4", "4eb32357c9ce4356d05fb8b7174c8921"]
@@ -51,13 +51,17 @@ begin
   -- so the result never depends on the search path
   for s, d in select * from (values
       ('zella_team_capacity_stmt_trg', '6||zella_plan_seats_stmt_trg'),
+      ('zella_team_capacity_reopen_trg', '19|status|zella_team_capacity_trg|when:16b4281d40116836b285c02dd46998db'),
       ('zella_phone_capacity_stmt_trg', '22|business_id,status|zella_plan_numbers_stmt_trg'),
       ('zella_phone_capacity_trg', '23|business_id,status|zella_phone_capacity_trg 23|status|zella_phone_capacity_trg')) v(n, ok) loop
     select string_agg(t.tgenabled::text || '|' || t.tgtype || '|' || coalesce((select string_agg(a.attname, ',' order by a.attname)
              from pg_attribute a where a.attrelid = t.tgrelid and a.attnum = any (t.tgattr::int2[])), '') || '|'
              || coalesce((select p.proname from pg_proc p join pg_namespace n on n.oid = p.pronamespace
                           where p.oid = t.tgfoid and n.nspname = 'public'), '?')
-             || case when t.tgqual is null and t.tgnargs = 0 and t.tgconstraint = 0 then '' else '|other' end, ' ')
+             -- a WHEN condition by the md5 of its text (only the reopen trigger has one; pg_get_expr can't print one that
+             -- reads both old and new, so it is taken from the trigger's definition, which names no function there)
+             || case when t.tgnargs = 0 and t.tgconstraint = 0 then '' else '|other' end
+             || case when t.tgqual is null then '' else '|when:' || coalesce(md5(substring(pg_get_triggerdef(t.oid) from 'WHEN \((.*)\) EXECUTE')), '?') end, ' ')
       into v_trg from pg_trigger t where t.tgname = s and t.tgrelid in ('public.business_invitations'::regclass, 'public.business_phone_numbers'::regclass);
     -- a statement trigger already dropped is a rollback already run; the row trigger must always be there
     if v_trg is null and s <> 'zella_phone_capacity_trg' then continue; end if;
@@ -72,6 +76,7 @@ begin
     execute d;
   end loop;
   drop function if exists public.zella_plan_limit_state(uuid);
+  drop trigger if exists zella_team_capacity_reopen_trg on public.business_invitations;
   drop trigger if exists zella_team_capacity_stmt_trg on public.business_invitations;
   drop trigger if exists zella_phone_capacity_stmt_trg on public.business_phone_numbers;
   drop function if exists public.zella_plan_seats_stmt_trg();

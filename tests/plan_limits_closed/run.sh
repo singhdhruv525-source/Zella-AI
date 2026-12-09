@@ -31,7 +31,7 @@ fails=0; ok() { echo "PASS $*"; }; bad() { echo "FAIL $*"; fails=$((fails + 1));
 F="$REPO/sql/zella_plan_limits_closed.sql"; RB="$REPO/sql/rollback/zella_plan_limits_closed_rollback.sql"
 SIGS="'public.zella_entitlement_allows(uuid,text,numeric)','public.zella_phone_capacity_trg()','public.zella_team_capacity_trg()','public.zella_language_plan_info(uuid)','public.zella_language_allowance(uuid)','public.zella_business_language_plan(uuid)'"
 fp() { q "select md5(string_agg(md5(pg_get_functiondef(s::regprocedure)), ',' order by s)) || ':' || (select pg_get_triggerdef(oid) from pg_trigger where tgname = 'zella_phone_capacity_trg') || ':' || (to_regprocedure('public.zella_plan_limit_state(uuid)') is not null)
-  || ':' || (select coalesce(string_agg(pg_get_triggerdef(oid), ';' order by tgname), '') from pg_trigger where tgname in ('zella_team_capacity_stmt_trg', 'zella_phone_capacity_stmt_trg'))
+  || ':' || (select coalesce(string_agg(pg_get_triggerdef(oid), ';' order by tgname), '') from pg_trigger where tgname in ('zella_team_capacity_stmt_trg', 'zella_phone_capacity_stmt_trg', 'zella_team_capacity_reopen_trg'))
   || ':' || coalesce((select string_agg(md5(pg_get_functiondef(oid)), ',' order by proname) from pg_proc where proname in ('zella_plan_seats_stmt_trg', 'zella_plan_numbers_stmt_trg')), '') from unnest(array[$SIGS]) s"; }
 PROD=$(fp)
 out=$("${P[@]}" -f "$F" 2>&1); [[ "$out" == *VERSION_MISMATCH*zella_usage_month* ]] && [ "$(fp)" = "$PROD" ] \
@@ -127,6 +127,23 @@ inv() { e "insert into public.business_invitations (business_id, email, owner_na
 q "insert into public.business_members (business_id, user_id, role, status) values ('$BA','${U}6','staff','active')" > /dev/null
 [ "$(inv "$BA" staff s2)" = TEAM_LIMIT_REACHED ] && ok "seats: A at 2 of 2 is refused with no subscription (was allowed before: fail open)" || bad "A over seats: $(inv "$BA" staff s2)"
 [ "$(inv "$BA" owner s3)" = ok ] && ok "seats: an owner invitation is never counted (unchanged)" || bad "owner invite"
+# CodeAnt on #688 (limits.js:37), the coordinator's ruling: sending a failed or expired invitation again reopens it
+# (pending), and an open invitation holds a seat, so the reopen takes the seat check too (TEAM_LIMIT_REACHED); an
+# owner invitation is never counted. R: 1 seat; a staff invitation made while it was free, then failed; the seat is
+# then filled by a member
+BRS=$(mk 'Limits Resend'); plan "$BRS" 1 1 "'en'"
+[ "$(inv "$BRS" staff rs1)" = ok ] && [ "$(inv "$BRS" owner rs2)" = ok ] || bad "(set up) resend invitations"
+q "update public.business_invitations set status = 'failed' where email in ('rs1@limits.test', 'rs2@limits.test');
+   insert into public.business_members (business_id, user_id, role, status) values ('$BRS','${U}7','staff','active')" > /dev/null
+reopen() { e "update public.business_invitations set status = 'pending' where email = '$1@limits.test' returning 'ok'"; }
+[ "$(reopen rs1)" = TEAM_LIMIT_REACHED ] && [ "$(q "select status from public.business_invitations where email = 'rs1@limits.test'")" = failed ] \
+  && ok "seats: sending a failed staff invitation again while every seat is taken is refused (TEAM_LIMIT_REACHED), nothing changed" || bad "resend over seats: $(q "select status from public.business_invitations where email = 'rs1@limits.test'")"
+q "update public.business_invitations set status = 'expired' where email = 'rs1@limits.test'" > /dev/null
+[ "$(e "update public.business_invitations set status = 'sent' where email = 'rs1@limits.test' returning 'ok'")" = TEAM_LIMIT_REACHED ] \
+  && ok "seats: nor an expired one (to sent)" || bad "expired reopen over seats"
+[ "$(reopen rs2)" = ok ] && ok "seats: an owner invitation sent again is never counted" || bad "owner reopen"
+q "delete from public.business_members where business_id = '$BRS' and user_id = '${U}7'" > /dev/null
+[ "$(reopen rs1)" = ok ] && ok "seats: with the seat free again, it is sent again" || bad "reopen with a free seat"
 [ "$(inv "$BB" staff s4)" = ok ] && ok "seats: B with no saved plan can still add a seat (BIL-8: no plan-based limit)" || bad "B no plan: $(inv "$BB" staff s4)"
 [ "$(inv "$BC" staff s5)" = ok ] && ok "cross-tenant: C (5 seats, 4 members) isn't counted with A's members" || bad "C invite: $(inv "$BC" staff s5)"
 [ "$(inv "$BD" staff s6)" = ok ] && ok "seats: a shared plan subscription keeps its shared plan's limit" || bad "D invite: $(inv "$BD" staff s6)"
@@ -231,6 +248,31 @@ cross() {
 }
 cross
 
+# ---- a reopened invitation and a number add, against the same in the opposite order (the coordinator's ruling on
+# #688's thread): the reopen's seat check takes the one lock first (zella_plan_adds), as an insert does, so the second
+# waits at its first add until the first commits, and both finish, no deadlock. X reopens then adds a number; Y adds a
+# number then reopens (no plan: no limit). Synced on the sessions' state
+BRX=$(mk 'Limits Reopen Cross')
+q "insert into public.business_invitations (business_id, email, owner_name, invited_by, role, status) values
+   ('$BRX', 'rx1@limits.test', 'Fake Person', '${U}1', 'staff', 'pending'), ('$BRX', 'ry1@limits.test', 'Fake Person', '${U}1', 'staff', 'pending');
+   update public.business_invitations set status = 'failed' where business_id = '$BRX'" > /dev/null
+rcross() {
+  local ox oy xs w; ox=$(mktemp); oy=$(mktemp)
+  gate_open "${RID}_rcross_x" "$ox" "update public.business_invitations set status = 'pending' where email = 'rx1@limits.test'"
+  xs=$(holding "${RID}_rcross_x")
+  PGAPPNAME="${RID}_rcross_y" "${P[@]}" -c "begin" \
+    -c "insert into public.business_phone_numbers (business_id, e164, status) values ('$BRX', '+15555550175', 'active')" \
+    -c "update public.business_invitations set status = 'pending' where email = 'ry1@limits.test'" -c "commit" > "$oy" 2>&1 & local py=$!
+  w=$(waiting "${RID}_rcross_y")
+  gate_go "insert into public.business_phone_numbers (business_id, e164, status) values ('$BRX', '+15555550176', 'active')"; local rx=$?; wait $py; local ry=$?
+  local err; err=$(grep -h -m1 ERROR "$ox" "$oy" | head -1); rm -f "$ox" "$oy"
+  local n; n=$(q "select (select count(*) from public.business_invitations where business_id = '$BRX' and status = 'pending') + (select count(*) from public.business_phone_numbers where business_id = '$BRX' and status = 'active')")
+  [ "$xs" = t ] && [ "$w" = t ] && [ $rx = 0 ] && [ $ry = 0 ] && [ -z "$err" ] && [ "$n" = 4 ] \
+    && ok "a reopened invitation then a number, against a number then a reopened invitation: the second waits, both finish, no deadlock ($n done)" \
+    || bad "reopen cross: X between its two $xs, Y waited $w, exits $rx/$ry, error [${err}], done $n of 4"
+}
+rcross
+
 # ---- phone numbers
 num() { e "insert into public.business_phone_numbers (business_id, e164, status) values ('$1', '$2', '$3') returning 'ok'"; }
 [ "$(num "$BA" +15555550101 active)" = ok ] && ok "numbers: A's first active number" || bad "A first number: $(num "$BA" +15555550191 active)"
@@ -288,7 +330,7 @@ SB=$(st "${U}7" "$BB")
 # ---- trigger drift (CodeAnt on #288, 092efeb8): the rollback checks each trigger it drops or replaces (its definition
 # and its enabled state) before anything changes; a trigger changed or disabled since the file is ROLLBACK_DRIFT,
 # never dropped quietly
-TRG="'zella_team_capacity_stmt_trg','zella_phone_capacity_stmt_trg','zella_phone_capacity_trg'"
+TRG="'zella_team_capacity_stmt_trg','zella_phone_capacity_stmt_trg','zella_phone_capacity_trg','zella_team_capacity_reopen_trg'"
 tgs() { q "select string_agg(tgname || ':' || tgenabled || ':' || md5(pg_get_triggerdef(oid)), ',' order by tgname) from pg_trigger where tgname in ($TRG)"; }
 "${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(fp)" = "$NEW" ] || bad "(set up) applied before the trigger drift checks: $(fp)"
 TG1=$(tgs)
@@ -303,6 +345,10 @@ tdrift "a disabled seat statement trigger" "alter table public.business_invitati
   "alter table public.business_invitations enable trigger zella_team_capacity_stmt_trg"
 tdrift "a number statement trigger set to replica only" "alter table public.business_phone_numbers enable replica trigger zella_phone_capacity_stmt_trg" \
   "alter table public.business_phone_numbers enable trigger zella_phone_capacity_stmt_trg"
+tdrift "a disabled reopen trigger (an invitation sent again)" "alter table public.business_invitations disable trigger zella_team_capacity_reopen_trg" \
+  "alter table public.business_invitations enable trigger zella_team_capacity_reopen_trg"
+tdrift "a changed reopen trigger" "create or replace trigger zella_team_capacity_reopen_trg before update of status on public.business_invitations for each row when (new.status = 'pending') execute function public.zella_team_capacity_trg()" \
+  "create or replace trigger zella_team_capacity_reopen_trg before update of status on public.business_invitations for each row when (old.status not in ('pending', 'sent') and new.status in ('pending', 'sent') and new.role <> 'owner') execute function public.zella_team_capacity_trg()"
 tdrift "a disabled number row trigger" "alter table public.business_phone_numbers disable trigger zella_phone_capacity_trg" \
   "alter table public.business_phone_numbers enable trigger zella_phone_capacity_trg"
 tdrift "a changed seat statement trigger" "create or replace trigger zella_team_capacity_stmt_trg before insert or update on public.business_invitations for each statement execute function public.zella_plan_seats_stmt_trg()" \
