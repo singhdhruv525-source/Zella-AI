@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useId, useState } from "react";
 import { callOwnerFunction } from "../CreateBusinessWizard";
 import { ORDER_KIND as KIND, REQUEST_WORD, canCancelApproved, cancelReasonProblem, cancelledOrder, decidedBy, expiredNote, orderActions, orderStatus, ordersBlocked, requestOutcome, typedNumber } from "./numberOrders";
 import { DataTable, ErrorNote, Facts, NotAvailable, Panel, Pill, can, useLoad, useOptions, when } from "./adminOps";
@@ -45,7 +45,7 @@ export default function ProviderOrders({ me, say = () => {}, errors = true, read
             <Facts rows={[["Telnyx key", o.telnyx ? "Added" : "Not added"], ["Vapi key", o.vapi ? "Added" : "Not added"],
               ["Number ordering", o.enabled ? "On" : "Off"], ["Bought numbers added to Vapi", o.vapiImport ? "Yes" : "No, the Vapi credential for Telnyx isn't set"]]} />
             {blocked && (o.telnyx && o.vapi
-              ? <NotAvailable title="Number ordering is off">A Zella Voice owner switches it on in <button type="button" className="ap-link" onClick={() => navigate("/ai-phone/switches")}>AI and phone, Switches</button>. Until then nothing is bought, released or sent to Telnyx or Vapi. You can still ask; a Zella Voice owner decides once it is on.</NotAvailable>
+              ? <NotAvailable title="Number ordering is off">A Zella Voice owner switches it on in <button type="button" className="ap-link ap-link--tap" onClick={() => navigate("/ai-phone/switches")}>AI and phone, Switches</button>. Until then nothing is bought, released or sent to Telnyx or Vapi. You can still ask; a Zella Voice owner decides once it is on.</NotAvailable>
               : <NotAvailable title="Not connected yet">{blocked} Until then nothing is bought, released or sent to Telnyx or Vapi. You can still ask; a Zella Voice owner decides once it is on.</NotAvailable>)}
             <DataTable rows={o.orders} cards empty="No number orders yet." columns={[
               ["Number", (r) => r.e164], ["Order", (r) => KIND[r.kind]], ["For", (r) => r.business_name ?? "None"],
@@ -137,6 +137,7 @@ export function OrderDialog({ dialog, onClose, onDone }) {
   const [f, setF] = useState({ e164: "", businessId: "", areaCode: "", vapiPhoneNumberId: "" });
   const [found, setFound] = useState(null);
   const [searching, setSearching] = useState("");
+  const areaId = useId();
   const buy = dialog.kind === "purchase";
   const set = (k) => (e) => setF({ ...f, [k]: e.target.value });
   async function search() {
@@ -155,9 +156,9 @@ export function OrderDialog({ dialog, onClose, onDone }) {
       <div className="ao-form">
         {buy ? (
           <>
-            <label className="owner-field"><span>Area code</span>
-              <span className="ao-actions po-actions"><input value={f.areaCode} onChange={set("areaCode")} inputMode="numeric" maxLength={3} placeholder="415" />
-                <button type="button" className="owner-secondary-button" onClick={search}>Search</button></span></label>
+            <div className="owner-field"><label htmlFor={areaId}>Area code</label>
+              <span className="ao-actions po-actions"><input id={areaId} value={f.areaCode} onChange={set("areaCode")} inputMode="numeric" maxLength={3} placeholder="415" />
+                <button type="button" className="owner-secondary-button" onClick={search}>Search</button></span></div>
             {searching && <p className="op-muted" role="status">{searching}</p>}
             {found?.length > 0 && <label className="owner-field"><span>Number from the search</span>
               <select value={found.some((n) => n.e164 === f.e164) ? f.e164 : ""} onChange={set("e164")}><option value="">Choose…</option>

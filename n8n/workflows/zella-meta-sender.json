@@ -103,12 +103,12 @@
     {
       "parameters": {
         "method": "POST",
-        "url": "https://pffqxlumqhjdbzvvoszm.supabase.co/rest/v1/rpc/zella_meta_token",
+        "url": "https://pffqxlumqhjdbzvvoszm.supabase.co/rest/v1/rpc/zella_meta_send_token",
         "authentication": "genericCredentialType",
         "genericAuthType": "httpCustomAuth",
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={{ JSON.stringify({ p_page_id: $json.page_id }) }}",
+        "jsonBody": "={{ JSON.stringify({ p_id: $json.id }) }}",
         "options": {
           "response": {
             "response": {

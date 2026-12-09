@@ -256,3 +256,10 @@ Deno.test("a sensitivity change is written only if the version it read is still 
   assertEquals(fresh.row.sensitive_changed_at, r.version);
   assertEquals(r.previousVersion, "2026-11-18T20:00:00.000Z");
 });
+
+// reviewer P3 on #602: the at-least-3 rule counts characters (code points): two emoji are two characters
+Deno.test("industry_set_active: a reason of two emoji is too short", async () => {
+  const { admin, writes } = fakeIndustry(true);
+  await assertRejects(() => configHandlers(admin, { industryId: "ind", active: false, reason: "😀😀" }, kit).handlers.industry_set_active(), InputError, "Give a short reason");
+  assertEquals(writes, []);
+});

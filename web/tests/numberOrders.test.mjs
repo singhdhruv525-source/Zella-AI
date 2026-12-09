@@ -253,3 +253,21 @@ test("an order a person canceled is never read as expired, whatever its reason s
   assert.deepEqual(orderStatus(byJob), ["Expired", "warning"]);
   assert.equal(requestOutcome({ order: { ...byJob, repeated: true } }), "This request was already saved. Its status is now Expired.");
 });
+
+// CodeAnt design nitpick on #401 (ProviderOrders.jsx:45): the Switches link inside "Number ordering is off" is reached
+// on phones too, so it keeps its inline look but is at least the tap size (--zella-tap-min, 44px), not .ap-link's 32px
+test("the Switches link in the ordering-off note is tap sized", () => {
+  const page = readFileSync(new URL("../src/admin/ProviderOrders.jsx", import.meta.url), "utf8");
+  assert.match(page, /className="ap-link ap-link--tap" onClick=\{\(\) => navigate\("\/ai-phone\/switches"\)\}/);
+  const css = readFileSync(new URL("../src/admin/aiphone/aiPhone.css", import.meta.url), "utf8");
+  assert.match(css, /\.ap-link--tap \{ min-height: var\(--zella-tap-min\); \}/);
+});
+
+// CodeAnt design nitpick on #401: the Area code label names only its input; the Search button sits beside it, outside
+// the label, so a label never holds two controls
+test("the Area code label is tied to its input by id, and the Search button is outside it", () => {
+  const page = readFileSync(new URL("../src/admin/ProviderOrders.jsx", import.meta.url), "utf8");
+  assert.match(page, /<label htmlFor=\{areaId\}>Area code<\/label>/);
+  assert.match(page, /<input id=\{areaId\} value=\{f\.areaCode\}/);
+  assert.doesNotMatch(page, /<label className="owner-field"><span>Area code<\/span>/);
+});

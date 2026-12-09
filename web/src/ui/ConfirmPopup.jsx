@@ -7,7 +7,7 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { CloseButton, Popup, FootNote, Saving } from "./Popup";
 import { Alert, Field, IconRow, IconRows, Tag, TypedConfirm, What } from "./PopupParts";
-import { reasonMax, reasonShort, typedState } from "./popupLogic.js";
+import { clampReason, reasonMaxUnits, reasonShort, typedState } from "./popupLogic.js";
 import { needsFreshCode } from "../adminAccess";
 import { verifyMfaCode } from "../mfa";
 import { friendlyError } from "../admin/adminOps";
@@ -87,8 +87,8 @@ export function ConfirmPopup({
         {reason && (
           <Field label={reason.label ?? "Reason"} icon="chat" hint={reason.hint === undefined ? "Kept in the audit log." : reason.hint}>
             {area
-              ? <textarea rows={reason.rows ?? 3} value={text} maxLength={reasonMax(reason)} onChange={(e) => setText(e.target.value)} placeholder={reason.placeholder ?? ""} disabled={busy} />
-              : <input value={text} maxLength={reasonMax(reason)} onChange={(e) => setText(e.target.value)} placeholder={reason.placeholder ?? ""} disabled={busy} />}
+              ? <textarea rows={reason.rows ?? 3} value={text} maxLength={reasonMaxUnits(reason)} onChange={(e) => setText(clampReason(e.target.value, reason))} placeholder={reason.placeholder ?? ""} disabled={busy} />
+              : <input value={text} maxLength={reasonMaxUnits(reason)} onChange={(e) => setText(clampReason(e.target.value, reason))} placeholder={reason.placeholder ?? ""} disabled={busy} />}
           </Field>
         )}
         {code !== null && (
