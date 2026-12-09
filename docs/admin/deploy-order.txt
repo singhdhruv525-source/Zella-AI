@@ -215,5 +215,20 @@ zella_released_number_moves  keeps: released_phone_numbers, released_phone_ids; 
 zella_texting_registration_send_again   # D-93 (#276): after zella_texting_registration (its table); its column grant lists every column then present
 zella_one_callback_per_transfer   # D-95 (#278): after zella_tool_policy_shared (and #725 zella_callback_customer, applied 7 Dec), whose zella_create_callback it accepts (9285ad0b, 8786da22); the next line's zella_emergency_callback_late_failure (#292) changes that function again and accepts this file's results (b4101afb, 2390e0c9)
 zella_emergency_callback_late_failure   # D-108 (#292): right after zella_one_callback_per_transfer, whose zella_create_callback (b4101afb, 2390e0c9) it accepts; production's zella_calls_to_callbacks (d806852d); no later file changes either
-zella_erase_customer_everything   # #686 (D-139): after zella_erase_customer_lost_reason (#684), whose versions its guard accepts; zella_payment_stop_writes lets the erasure through (its zella_erase_customer frame); after zella_merge_keeps_opt_out (#728) once listed (its guard accepts #728's versions; the two files' edits commute)
 zella_service_role_default_grants   # 8 Dec 2026 deploy follow-up: after zella_dispatch_destination and zella_auto_reload_cap_max (applied 8 Dec 2026), whose functions (md5) and table it checks; changes nothing where there is nothing to revoke
+# #726 (merged 7 Dec 2026, not applied; DEPLOY_ORDER.md "A lead form never changes a customer on file"): the merge ledger
+# first (shared byte for byte with #728; zella_form_lead_match refuses without it), then the form lead file. Both need only
+# the applied zella_contact_key; no earlier pending file changes the functions they check. Last, so their new tables
+# change no earlier file's table lists (as zella_checkout_never_sent). #728's files go after them when they are listed
+zella_merge_ledger
+zella_form_lead_match   keeps: index customers_form_lead_key_idx, index customers_form_lead_phone_key_idx, index customers_form_lead_email_key_idx; its rollback leaves the three marked indexes for the owner's separate DROP INDEX CONCURRENTLY step (its header; REL-1, AI-12)
+# #728 (D-247, D-261; DEPLOY_ORDER.md "A customer merge never undoes an opt-out"): after the merge ledger and the
+# messaging safety order (zella_live_switches, zella_contact_window); the tie files, then the merge file, then its
+# one-time backfill (own deploy card, owner approval and a backup first; creates no object)
+zella_consent_tie_opt_out
+zella_consent_tie_callbacks
+zella_merge_keeps_opt_out
+zella_merge_opt_out_backfill
+# #686 (merged to main before #728): placed after #728's four lines, as its own note asks (after zella_merge_keeps_opt_out
+# once listed; its guard accepts #728's versions of zella_erase_customer and zella_receive_inbound_email)
+zella_erase_customer_everything   # #686 (D-139): after zella_erase_customer_lost_reason (#684), whose versions its guard accepts; zella_payment_stop_writes lets the erasure through (its zella_erase_customer frame); after zella_merge_keeps_opt_out (#728) once listed (its guard accepts #728's versions; the two files' edits commute)

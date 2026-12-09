@@ -397,9 +397,12 @@ else bad "build of the copy without the ledger file"; fi
 # orders, the behavior passes: this file's readings and #728's agree. Only when #728's files are in this tree; otherwise
 # a NOTE says it was not run
 T7="$REPO/sql/zella_consent_tie_opt_out.sql"; G7="$REPO/sql/zella_merge_keeps_opt_out.sql"
+[ -f "$REPO/tests/lib/messaging_safety_base.sh" ] && . "$REPO/tests/lib/messaging_safety_base.sh"
 if [ -f "$T7" ] && [ -f "$G7" ]; then
   for order in "this file first" "#728 first"; do
     V="${DB}_w$( [ "$order" = "this file first" ] && echo 1 || echo 2)"; fresh "$V" || continue
+    # #728's tie files go on the messaging safety base (live switches #730 and contact window #731 first; ruling on #728)
+    zella_messaging_safety_base "$V" || { bad "the messaging safety base on $V"; continue; }
     if [ "$order" = "this file first" ]; then fs=("$CK" "$M" "$T7" "$G7"); else fs=("$T7" "$G7" "$CK" "$M"); fi
     r=""; for f in "${fs[@]}"; do e=$(err "$V" "$f"); [ -n "$e" ] && r="$r $(basename "$f"):$e"; done
     [ -z "$r" ] && [ "$(behavior "$V")" = "ALL PASSED" ] && ok "with #728's files applied ($order), everything applies and the behavior passes" \

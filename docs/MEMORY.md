@@ -691,7 +691,8 @@ most often needed:
   customer previously asked not to be called, so we have not called them." (D-255; #726); resolving an unknown
   reminder replans for the booking's current time (D-242; #677);
   every text carries the exact standard stop line, added at send time, and
-  template saves are never refused for it (D-245, D-250; #727); a merge never undoes an opt-out (D-247; #728); one vault
+  template saves are never refused for it (D-245, D-250; #727); a merge never undoes an opt-out (D-247; #728); merges made before #728 get the same carry through
+  a one-time backfill, applied only with the owner's approval after a backup (D-261; #728); one vault
   secret key for phone-derived hashes (D-249); language follows the customer, with no language setting and no
   per-language templates (D-251; `AI-22` and `BIL-8` rewrites proposed for the owner's approval); only voices that
   speak both English and Spanish are to be offered, with no business to move and the six one-language Cartesia voices
@@ -2043,6 +2044,23 @@ applied or deployed.
   never rebases; merge commits only): a check that passed on its branch proves nothing once a shared harness it
   depends on has changed. `grep -rln 'ZELLA_NAME_CLAIMED' tests` should list only the
   library, `build_live.sh` and the claim tests (`tests/lib/name_claim_test.sh`, `tests/resend_lock_order/claim_test.sh`).
+
+- **A rule change must recheck the work already handed out (8 Dec 2026):** the claim marks a call `in_progress` and
+  the Outbound Calls workflow dials it with no second check, so #728's tie files would have left calls claimed under the
+  old consent lookup to be dialed or retried after the fix (CodeAnt on #728). Both files now lock the queue tables for
+  at most 2 seconds and cancel or requeue every `in_progress` call the new rule refuses. A check right before the Vapi
+  request, in the workflow itself, would close the last seconds-wide window; it is written down for the owner
+  (`docs/admin/DEPLOY_ORDER.md`, #728), not made. And a test that searches a function's text must strip its comments
+  first, or a comment that names the call passes it (CodeAnt on #728).
+
+- **A one-time data change must replay merges in order, and be timed at production's size (8 Dec 2026):** the first
+  merge backfill for #728 (D-261) judged each earlier merge alone, so a customer that absorbed two records lost the
+  first merge's opt-out at the second (it read a row the second merge moved as a later choice, and left out its own
+  earlier carry), and it scanned every moved row once per merge while holding every merged business's lock: 5 min 05 s
+  for 2,000 merges and 48,000 consent rows on the isolated copy. Rebuilt: each merge sees the earlier carries and
+  judges a moved row only at its own merge; the moved rows are read once into an indexed temporary table; only the
+  businesses with work are locked: 1.2 s for the same rows (`NN-8`, `AI-12`). Test chains of merges into one record,
+  and time any file that holds a voice-path lock at the sizing counts.
 
 ## 7. Where to look
 
