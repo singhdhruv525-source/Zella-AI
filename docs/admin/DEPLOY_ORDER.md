@@ -1072,7 +1072,12 @@ turns the stop on.
    `payment_stopped` and `payment_stopped_unconfirmed`; the screen team's follow-up). Roll it back before step 4's
    rollback. Verify: `select md5(pg_get_functiondef('public.zella_retry_failed(uuid,text,uuid)'::regprocedure));` gives
    `c561eae9…`.
-5. R12e comes after step 4, with its own approval.
+5. `sql/zella_payment_stop_notice.sql` (R12e), after step 4 and after D-131 (`sql/zella_fallback_number_required.sql`),
+   so "calls are being forwarded to your own phone" is always true. Deploy the web build with it (the CRM banner, Pay now,
+   the read only shell). Then switching on the job `zella_payment_stop_notify` (created switched off:
+   `select cron.alter_job(jobid, active := true) from cron.job where jobname = 'zella_payment_stop_notify';`) is its own
+   owner approval, given before step 6, so owners and admins are told when the stop starts. While `payment_stop_live` is
+   off the job only records a dry run. Verify: `select mode, recipients from payment_stop_notices order by created_at desc limit 5;`.
 6. Turning `payment_stop_live` on is a separate approval by both owners (one asks, the other approves), only after every
    part is applied and its dry run records have been checked.
 
@@ -1082,8 +1087,8 @@ request to turn it on waits (`ROLLBACK_REQUEST_WAITING`), under the switch's own
 first. R12a's keeps `payment_stop_events` when it has rows. R12d's and the sends file's rollbacks refuse
 `ROLLBACK_ARCHIVE_MISSING` when an archived original (or `zella_function_archive` itself) is missing while the file's
 version is installed, and `ROLLBACK_DRIFT` when an archived copy was changed; both files refuse `VERSION_MISMATCH` on
-an archive row that doesn't match, so the rollback can always put the original back. R12c's, R12d's and the sends
-file's rollbacks read the switch's row FOR SHARE (a direct update turning it on waits for them), judge a request's
+an archive row that doesn't match, so the rollback can always put the original back. R12c's, R12d's, the sends
+file's and R12e's rollbacks read the switch's row FOR SHARE (a direct update turning it on waits for them), judge a request's
 expiry by the clock when they check, and stop after a 2 second lock wait, changing nothing: run them again.
 
 ## Undoing a security rule needs an owner's approval (owner decision D-119, 5 Dec 2026)

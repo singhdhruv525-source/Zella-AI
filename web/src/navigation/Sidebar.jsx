@@ -228,9 +228,9 @@ export function ReceptionistCard({ workspace, agent, term, onTest }) {
           <Pill tone={agent.tone} dot={agent.live} pulse={agent.live}>{agent.label}</Pill>
         </div>
       </div>
-      <span>{agent.live
+      <span>{agent.note ?? (agent.live
         ? `Handling calls, ${term("appointments").toLowerCase()} and ${term("customer").toLowerCase()} questions 24/7`
-        : "Zella Voice connects your phone line before it goes live"}</span>
+        : "Zella Voice connects your phone line before it goes live")}</span>
       <button type="button" className="ba-btn block" onClick={onTest}><Icon name="call" size="sm" />Test your AI receptionist</button>
     </div>
   );

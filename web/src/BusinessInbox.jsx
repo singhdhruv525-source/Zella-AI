@@ -8,6 +8,8 @@ import { inboxItem, replyBlock, supportProblems, threadFrom } from "./crm/inbox"
 import { recordingAllowed } from "./BusinessCalls";
 import { EscalationControls, Transcript, isOpenEscalation } from "./BusinessProfile";
 import { Assignee, useRoster } from "./BusinessLeads";
+import { useStopped } from "./paymentStopContext";
+import { PAYMENT_STOP_READ_ONLY } from "./paymentStop";
 
 /* One place for every conversation: a list on the left, the thread on the right.
    Texts and emails can be answered here; calls show their summary and next steps. */
@@ -41,6 +43,7 @@ function Bubble({ m, tz }) {
 function ConversationPane({ item, person, personStatus, workspace, roster, integrations, onChanged, onNotice, onOpenPerson, onBack, onRetrySupport, conversationReady, conversationError, onRetryConversation }) {
   const tz = workspace.timezone;
   const c = item.convo;
+  const stopped = useStopped();   // the failed payment stop: no reply, assignment or note can be saved (R12b)
   const [body, setBody] = useState("");
   const [subject, setSubject] = useState("");
   const [note, setNote] = useState("");
@@ -82,7 +85,7 @@ function ConversationPane({ item, person, personStatus, workspace, roster, integ
   const channel = c.channel;
   // B3-06: a reply needs the person's contact preferences and the channel's connection to be known. If either lookup
   // failed, replying waits for a retry instead of guessing (the server refuses opted-out people in any case).
-  const blockedWhy = !conversationReady ? { text: "Conversation status unavailable. Replying is paused." } : replyBlock({ channel, person, personStatus, integrations });
+  const blockedWhy = stopped ? { text: PAYMENT_STOP_READ_ONLY } : !conversationReady ? { text: "Conversation status unavailable. Replying is paused." } : replyBlock({ channel, person, personStatus, integrations });
   const send = (event) => {
     event.preventDefault();
     if (!body.trim()) return;
@@ -106,10 +109,10 @@ function ConversationPane({ item, person, personStatus, workspace, roster, integ
         </div>
         <div className="ba-kn-head">
           {c.ai_handled ? <Pill tone="indigo">Your AI receptionist is handling this</Pill> : <Pill tone="warning">A person is handling this</Pill>}
-          <button type="button" className="ba-btn sm" disabled={Boolean(busy) || !conversationReady}
+          {!stopped && <button type="button" className="ba-btn sm" disabled={Boolean(busy) || !conversationReady}
             onClick={() => run("handover", () => supabase.rpc("zella_inbox_handover", { p_conversation_id: c.id, p_to_ai: !c.ai_handled }), c.ai_handled ? "You took over from the AI receptionist." : "Handed back to the AI receptionist.")}>
             {c.ai_handled ? "Take over" : "Hand back to AI receptionist"}
-          </button>
+          </button>}
         </div>
       </header>
       {!conversationReady && <Notice error={conversationError || "Checking conversation status…"} onRetry={onRetryConversation} />}
@@ -119,23 +122,23 @@ function ConversationPane({ item, person, personStatus, workspace, roster, integ
 
       <div className="ba-inbox-controls">
         <label className="ba-select"><span>Assigned to</span>
-          <select value={c.assigned_to ?? ""} disabled={Boolean(busy) || !conversationReady} onChange={(e) => update(e.target.value ? { p_assign_to: e.target.value } : { p_unassign: true }, "Assignment saved.")}>
+          <select value={c.assigned_to ?? ""} disabled={Boolean(busy) || !conversationReady || stopped} onChange={(e) => update(e.target.value ? { p_assign_to: e.target.value } : { p_unassign: true }, "Assignment saved.")}>
             <option value="">Unassigned</option>
             {roster.list.map((m) => <option key={m.user_id} value={m.user_id}>{m.name}</option>)}
           </select>
         </label>
         <label className="ba-select"><span>Priority</span>
-          <select value={c.priority ?? "normal"} disabled={Boolean(busy) || !conversationReady} onChange={(e) => update({ p_priority: e.target.value }, "Priority saved.")}>
+          <select value={c.priority ?? "normal"} disabled={Boolean(busy) || !conversationReady || stopped} onChange={(e) => update({ p_priority: e.target.value }, "Priority saved.")}>
             <option value="normal">Normal</option><option value="high">High</option><option value="urgent">Urgent</option>
           </select>
         </label>
         <label className="ba-select"><span>Status</span>
-          <select value={c.status} disabled={Boolean(busy) || !conversationReady} onChange={(e) => update({ p_status: e.target.value }, "Status saved.")}>
+          <select value={c.status} disabled={Boolean(busy) || !conversationReady || stopped} onChange={(e) => update({ p_status: e.target.value }, "Status saved.")}>
             <option value="open">Open</option><option value="pending">Waiting on them</option><option value="closed">Closed</option>
           </select>
         </label>
-        <button type="button" className="ba-btn sm" disabled={Boolean(busy) || !conversationReady}
-          onClick={() => run("unread", () => supabase.rpc("zella_inbox_mark_read", { p_conversation_id: c.id, p_read: false }), "Marked unread.")}>Mark unread</button>
+        {!stopped && <button type="button" className="ba-btn sm" disabled={Boolean(busy) || !conversationReady}
+          onClick={() => run("unread", () => supabase.rpc("zella_inbox_mark_read", { p_conversation_id: c.id, p_read: false }), "Marked unread.")}>Mark unread</button>}
       </div>
 
       <div className="ba-thread">
@@ -163,10 +166,10 @@ function ConversationPane({ item, person, personStatus, workspace, roster, integ
           </>
         )}
       </form>
-      <form className="ba-inline-form ba-note-form" onSubmit={addNote}>
+      {!stopped && <form className="ba-inline-form ba-note-form" onSubmit={addNote}>
         <input value={note} onChange={(e) => setNote(e.target.value)} placeholder="Internal note (customers never see this)" aria-label="Internal note" />
         <button type="submit" className="ba-btn sm" disabled={!note.trim() || Boolean(busy)}>Add note</button>
-      </form>
+      </form>}
     </div>
   );
 }

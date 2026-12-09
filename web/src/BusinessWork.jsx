@@ -14,6 +14,8 @@ import { BottomSheet } from "./navigation/BottomSheet";
 import { createPendingStore, deferChange, pendingToastText, undoAll } from "./navigation/phoneHelpers";
 import { keepaliveReady, sendKeepalive } from "./navigation/keepalive";
 import { loadRead, mergeBellNotes, needsNowNotes, pruneRead, saveRead } from "./crm/needsNowNotes";
+import { useStopped } from "./paymentStopContext";
+import { PAYMENT_STOP_READ_ONLY } from "./paymentStop";
 
 /* ------------------------------------------------------------------ */
 /* Shared bits                                                         */
@@ -190,6 +192,7 @@ export function NewTaskModal({ workspace, onClose, onSaved }) {
 
 export function TasksPage({ workspace, refreshKey, onNotice, onOpenPerson, onChanged }) {
   const tz = workspace.timezone;
+  const stopped = useStopped();   // the failed payment stop: no task can be added or changed (R12b)
   const [filter, setFilter] = useState("open");
   const [adding, setAdding] = useState(false);
   const { data, error, loading, reload } = useLoad(async () => {
@@ -246,7 +249,7 @@ export function TasksPage({ workspace, refreshKey, onNotice, onOpenPerson, onCha
     <>
       {/* counts and "nothing waiting" only from a read that worked: before it, or after a failed first read, no count */}
       <PageHead crumb="Workspace / Tasks and follow ups" title="Tasks and follow ups" sub={!data ? undefined : open.length ? `${plural(open.length, "thing")} to do.` : "Nothing waiting. Zella Voice adds tasks when a lead needs contacting, a quote is open or a booking needs rearranging."}>
-        <button type="button" className="ba-btn primary" onClick={() => setAdding(true)}><Icon name="add_task" size="sm" />Add task</button>
+        {!stopped && <button type="button" className="ba-btn primary" onClick={() => setAdding(true)}><Icon name="add_task" size="sm" />Add task</button>}
         <Segment label="Task filter" value={filter} onChange={setFilter} options={[["open", data ? `To do (${open.length})` : "To do"], ["done", "Done"]]} />
       </PageHead>
       <Notice error={error || actionError} onRetry={reload} />
@@ -262,11 +265,11 @@ export function TasksPage({ workspace, refreshKey, onNotice, onOpenPerson, onCha
                 <div key={d.id} className="ba-dup">
                   <div><small>Already in your list</small><strong>{personName(existing) ?? "Unnamed"}</strong><span className="ba-muted">{existing?.phone ?? ""} {existing?.email ?? ""}</span></div>
                   <div><small>New inquiry</small><strong>{[inc.first_name, inc.last_name].filter(Boolean).join(" ") || "Unnamed"}</strong><span className="ba-muted">{inc.phone ?? ""} {inc.email ?? ""}</span></div>
-                  <div className="ba-form-actions wrap">
+                  {!stopped && <div className="ba-form-actions wrap">
                     {d.customer_id && <button type="button" className="ba-btn primary sm" disabled={working === `m-${d.id}`} onClick={() => run(`m-${d.id}`, () => supabase.rpc("zella_resolve_duplicate", { p_review_id: d.id, p_action: "merge" }), "Added to the existing record.")}>Same person: merge</button>}
                     <button type="button" className="ba-btn sm" disabled={working === `m-${d.id}`} onClick={() => run(`m-${d.id}`, () => supabase.rpc("zella_resolve_duplicate", { p_review_id: d.id, p_action: "keep_separate" }), "Added as a new person.")}>Different person</button>
                     <button type="button" className="ba-btn sm" disabled={working === `m-${d.id}`} onClick={() => run(`m-${d.id}`, () => supabase.rpc("zella_resolve_duplicate", { p_review_id: d.id, p_action: "dismiss" }), "Dismissed.")}>Dismiss</button>
-                  </div>
+                  </div>}
                 </div>
               );
             })}
@@ -280,7 +283,8 @@ export function TasksPage({ workspace, refreshKey, onNotice, onOpenPerson, onCha
         <Empty title={filter === "open" ? "All caught up" : "Nothing done yet"}>{filter === "open" ? "New tasks show up here." : "Finished tasks are kept here."}</Empty>
       ) : ui.phone ? (
         <>
-          {filter === "open" && <p className="pn-hint"><Icon name="swipe_left" />Swipe a task left to call back or mark it done</p>}
+          {filter === "open" && (stopped ? <p className="pn-hint">{PAYMENT_STOP_READ_ONLY}</p>
+            : <p className="pn-hint"><Icon name="swipe_left" />Swipe a task left to call back or mark it done</p>)}
           <ul className="pn-list pn-swipes">
             {shown.map((t) => {
               const person = data.people[t.customer_id];
@@ -289,12 +293,12 @@ export function TasksPage({ workspace, refreshKey, onNotice, onOpenPerson, onCha
               const callable = isOpen && person?.phone && !person.do_not_call && !person.do_not_contact;
               const actions = isOpen ? [
                 callable && { key: "call", label: "Call back", icon: "phone_callback", tone: "call", href: `tel:${person.phone}` },
-                { key: "done", label: "Done", icon: "check", tone: "done", onClick: () => quickDone(t) },
+                !stopped && { key: "done", label: "Done", icon: "check", tone: "done", onClick: () => quickDone(t) },
               ].filter(Boolean) : [];
               return (
                 <SwipeRow key={t.id} actions={actions}>
                   <div className="pn-row">
-                    {isOpen && <button type="button" className="pn-check" aria-label={`Mark ${t.title} done`} onClick={() => quickDone(t)} />}
+                    {isOpen && !stopped && <button type="button" className="pn-check" aria-label={`Mark ${t.title} done`} onClick={() => quickDone(t)} />}
                     <button type="button" className="pn-item" aria-haspopup="dialog" onClick={() => setRowMenu(t)}>
                       <span className="pn-main">
                         <strong>{t.title}</strong>
@@ -331,7 +335,7 @@ export function TasksPage({ workspace, refreshKey, onNotice, onOpenPerson, onCha
                     {t.status === "open" ? (t.due_at ? `Due ${when(t.due_at, tz)}` : "No due time") : `${t.status === "done" ? "Done" : "Canceled"} ${timeAgo(t.completed_at ?? t.created_at)}`}
                     {person && <>, <button type="button" className="ba-link" onClick={() => onOpenPerson(person.id)}>{personName(person)}</button></>}
                   </p>
-                  {t.status === "open" && (
+                  {t.status === "open" && !stopped && (
                     <div className="ba-form-actions">
                       <button type="button" className="ba-btn primary sm" disabled={working === t.id} onClick={() => run(t.id, () => supabase.rpc("zella_complete_task", { p_task_id: t.id }), "Task done.")}>Mark done</button>
                       <button type="button" className="ba-btn sm" disabled={working === t.id} onClick={() => run(t.id, () => supabase.rpc("zella_complete_task", { p_task_id: t.id, p_cancel: true }), "Task dismissed.")}>Dismiss</button>
@@ -353,10 +357,10 @@ export function TasksPage({ workspace, refreshKey, onNotice, onOpenPerson, onCha
           <BottomSheet title={t.title} description={t.status === "open" ? (t.due_at ? `Due ${when(t.due_at, tz)}` : "No due time") : undefined} size="fit" onClose={close}>
             {t.body && <div className="pn-sheet-section"><p>{t.body}</p></div>}
             <div className="pn-menu-list">
-              {isOpen && <button type="button" className="pn-row-link" onClick={() => { close(); quickDone(t); }}><Icon name="check" /><span>Mark done</span></button>}
+              {isOpen && !stopped && <button type="button" className="pn-row-link" onClick={() => { close(); quickDone(t); }}><Icon name="check" /><span>Mark done</span></button>}
               {isOpen && person?.phone && !person.do_not_call && !person.do_not_contact && <a className="pn-row-link" href={`tel:${person.phone}`}><Icon name="phone_callback" /><span>Call back {personName(person)}</span></a>}
               {person && <button type="button" className="pn-row-link" onClick={() => { close(); onOpenPerson(person.id); }}><Icon name="person" /><span>Open {personName(person)}</span></button>}
-              {isOpen && <button type="button" className="pn-row-link" onClick={() => { close(); quickDone(t, true); }}><Icon name="do_not_disturb_on" /><span>Dismiss</span></button>}
+              {isOpen && !stopped && <button type="button" className="pn-row-link" onClick={() => { close(); quickDone(t, true); }}><Icon name="do_not_disturb_on" /><span>Dismiss</span></button>}
             </div>
           </BottomSheet>
         );
@@ -409,6 +413,7 @@ function JoinWaitlistModal({ workspace, term, onClose, onSaved }) {
 
 export function WaitlistPage({ workspace, term, refreshKey, onNotice, onOpenPerson }) {
   const tz = workspace.timezone;
+  const stopped = useStopped();   // the failed payment stop: nobody can be added or removed (R12b)
   const [filter, setFilter] = useState("active");
   const [adding, setAdding] = useState(false);
   const { data, error, loading, reload } = useLoad(async () => {
@@ -423,12 +428,12 @@ export function WaitlistPage({ workspace, term, refreshKey, onNotice, onOpenPers
   return (
     <>
       <PageHead crumb="Workspace / Waitlist" title="Waitlist" sub="People who want an earlier time. When someone cancels, Zella Voice can offer the opening to the next person. Nothing is booked until they say yes.">
-        <button type="button" className="ba-btn primary" onClick={() => setAdding(true)}><Icon name="playlist_add" size="sm" />Add to waitlist</button>
+        {!stopped && <button type="button" className="ba-btn primary" onClick={() => setAdding(true)}><Icon name="playlist_add" size="sm" />Add to waitlist</button>}
         <Segment label="Waitlist filter" value={filter} onChange={setFilter} options={[["active", `Waiting (${active.length})`], ["past", "Booked or removed"]]} />
       </PageHead>
       <Notice error={error || actionError} onRetry={reload} />
       {loading && !data ? <p className="ba-muted">Loading…</p> : !shown.length ? (
-        <Empty title={filter === "active" ? "Nobody is waiting" : "Nothing here yet"}>{filter === "active" ? <>Add {term("customers").toLowerCase()} who'd take an earlier time.<div className="ba-empty-actions"><button type="button" className="ba-btn sm" onClick={() => setAdding(true)}><Icon name="playlist_add" size="sm" />Add to waitlist</button></div></> : "Booked and removed entries are kept here."}</Empty>
+        <Empty title={filter === "active" ? "Nobody is waiting" : "Nothing here yet"}>{filter === "active" ? <>Add {term("customers").toLowerCase()} who'd take an earlier time.{!stopped && <div className="ba-empty-actions"><button type="button" className="ba-btn sm" onClick={() => setAdding(true)}><Icon name="playlist_add" size="sm" />Add to waitlist</button></div>}</> : "Booked and removed entries are kept here."}</Empty>
       ) : (
         <div className="ba-stack">
           {shown.map((w) => {
@@ -447,7 +452,7 @@ export function WaitlistPage({ workspace, term, refreshKey, onNotice, onOpenPers
                   </p>
                   {w.status === "offered" && <p className="ba-item-text">Offered {when(w.offered_start, tz)}. Waiting for their answer until {formatTime(w.offer_expires_at, tz)}.</p>}
                   {w.notes && <p className="ba-item-text">{w.notes}</p>}
-                  {(w.status === "waiting" || w.status === "offered") && (
+                  {!stopped && (w.status === "waiting" || w.status === "offered") && (
                     <div className="ba-form-actions"><button type="button" className="ba-btn sm danger-outline" disabled={working === w.id} onClick={() => run(w.id, () => supabase.rpc("zella_remove_waitlist_entry", { p_id: w.id }), "Removed from the waitlist.")}>Remove</button></div>
                   )}
                 </div>

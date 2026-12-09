@@ -6,8 +6,9 @@ import { Empty, Notice, PageHead, Segment, explain, loadPeople, orThrow, useLoad
 import { ATTEMPT_LABEL, CB_CLOSED, CB_REASON, CB_STATUS, NewCallbackModal, PRIORITY_TONE, when } from "./BusinessWork";
 import { Assignee, useRoster } from "./BusinessLeads";
 import { usePhoneUi } from "./navigation/phoneContext";
-import { loadPaymentStop, paymentStopStatus } from "./paymentStop";
+import { PAYMENT_STOP_READ_ONLY, loadPaymentStop, paymentStopStatus } from "./paymentStop";
 import { Skeleton, SwipeRow } from "./navigation/PhoneNav";
+import { useStopped } from "./paymentStopContext";
 
 /* The callback work queue: what is due now, what is coming, what slipped, and
    what needs a person. Zella Voice's own retries follow the business's rules (tries
@@ -46,6 +47,7 @@ function CallbackDetail({ cb, person, last, stop, roster, workspace, startFinish
   const tz = workspace.timezone;
   const closed = CB_CLOSED.includes(cb.status);
   const blocked = optedOut(person);
+  const stopped = useStopped();   // the failed payment stop: the database refuses these changes (R12b)
   const { data, error: loadError } = useLoad(async () =>
     orThrow(await supabase.from("callback_attempts").select("*").eq("callback_id", cb.id).order("attempt_no")), [cb.id]);
   const [note, setNote] = useState("");
@@ -140,7 +142,8 @@ function CallbackDetail({ cb, person, last, stop, roster, workspace, startFinish
           </ul>
         )}
 
-        {!closed && (
+        {!closed && stopped && <p className="ba-muted">{PAYMENT_STOP_READ_ONLY}</p>}
+        {!closed && !stopped && (
           <>
             <h3 className="ba-sub">Assigned to</h3>
             <div className="ba-inline-form">
@@ -198,6 +201,8 @@ export function CallbacksPage({ workspace, refreshKey, onNotice, onOpenPerson, o
   const [open, setOpen] = useState(null); // { cb, finishing }
   const [adding, setAdding] = useState(false);
   const roster = useRoster(workspace);
+  // the failed payment stop (R12e): nothing here can be added or changed (R12b); a phone call is still the person's own
+  const stopped = useStopped();
   const { data, error, loading, reload } = useLoad(async () => {
     const rows = orThrow(await supabase.from("callbacks").select("*").eq("business_id", workspace.id).order("due_at", { ascending: true, nullsFirst: false }).limit(400));
     const ids = rows.map((r) => r.customer_id).filter(Boolean);
@@ -229,6 +234,7 @@ export function CallbacksPage({ workspace, refreshKey, onNotice, onOpenPerson, o
 
   async function callNow(cb) {
     // Starting a call by hand marks it in progress so the try is counted once.
+    if (stopped) return;
     if (cb.status !== "in_progress") {
       await supabase.rpc("zella_update_callback", { p_callback_id: cb.id, p_status: "in_progress" });
       changed();
@@ -239,7 +245,7 @@ export function CallbacksPage({ workspace, refreshKey, onNotice, onOpenPerson, o
     <>
       <PageHead crumb="Calls and messages / Callbacks" title="Callbacks"
         sub={needPerson ? `${needPerson === 1 ? "1 callback needs" : `${needPerson} callbacks need`} a person. Zella Voice has stopped calling.` : "People waiting for a call back, and what happened on each try."}>
-        <button type="button" className="ba-btn primary" onClick={() => setAdding(true)}><Icon name="add_call" size="sm" />Add callback</button>
+        {!stopped && <button type="button" className="ba-btn primary" onClick={() => setAdding(true)}><Icon name="add_call" size="sm" />Add callback</button>}
       </PageHead>
       <div className="ba-toolbar ba-lead-tools">
         <Segment label="Callback queue" value={active} onChange={setTab}
@@ -259,12 +265,14 @@ export function CallbacksPage({ workspace, refreshKey, onNotice, onOpenPerson, o
         // "how did it go" form as on a desktop (it needs an outcome, so it is never done blind); the round button and
         // the "more" button on every row do the same without swiping.
         <>
-          {active !== "done" && <p className="pn-hint"><Icon name="swipe_left" />Swipe a callback left to call or mark it called</p>}
+          {active !== "done" && (stopped ? <p className="pn-hint">{PAYMENT_STOP_READ_ONLY}</p>
+            : <p className="pn-hint"><Icon name="swipe_left" />Swipe a callback left to call or mark it called</p>)}
           <ul className="pn-list pn-swipes">
             {shown.map((c) => {
               const person = data.people[c.customer_id];
               const name = personName(person) ?? c.contact_number ?? "Unknown caller";
               const closed = CB_CLOSED.includes(c.status);
+              const writable = !closed && !stopped;
               const blocked = optedOut(person);
               const late = active === "overdue" || (active === "now" && new Date(c.due_at).getTime() < now);
               // the same label as the desktop table (UX-1, UX-14). On its own line, with the row's width (no time beside
@@ -272,12 +280,12 @@ export function CallbacksPage({ workspace, refreshKey, onNotice, onOpenPerson, o
               const stopWord = paymentStopStatus(c, data.stop)?.[0];   // paused for payment, or Not sent when unknown
               const actions = closed ? [] : [
                 c.contact_number && !blocked && { key: "call", label: "Call", icon: "call", tone: "call", href: `tel:${c.contact_number}`, onClick: () => callNow(c) },
-                { key: "called", label: "Called", icon: "check", tone: "done", onClick: () => setOpen({ cb: c, finishing: true }) },
+                writable && { key: "called", label: "Called", icon: "check", tone: "done", onClick: () => setOpen({ cb: c, finishing: true }) },
               ].filter(Boolean);
               return (
                 <SwipeRow key={c.id} actions={actions}>
                   <div className="pn-row">
-                    {!closed && <button type="button" className="pn-check" aria-label={`Mark ${name} called`} onClick={() => setOpen({ cb: c, finishing: true })} />}
+                    {writable && <button type="button" className="pn-check" aria-label={`Mark ${name} called`} onClick={() => setOpen({ cb: c, finishing: true })} />}
                     <button type="button" className="pn-item" aria-haspopup="dialog" onClick={() => setOpen({ cb: c })}>
                       {closed && <span className="pn-lead" aria-hidden="true">{initials(name)}</span>}
                       <span className="pn-main"><strong>{name}</strong>{stopWord && <small>{stopWord}</small>}<small>{[CB_REASON[c.reason] ?? "Call back", blocked ? "Do not contact" : "", c.summary].filter(Boolean).join(", ")}</small></span>
@@ -333,7 +341,7 @@ export function CallbacksPage({ workspace, refreshKey, onNotice, onOpenPerson, o
                             {c.contact_number && !blocked
                               ? <a className="ba-btn sm primary" href={`tel:${c.contact_number}`} onClick={() => callNow(c)}><Icon name="call" size="sm" />Call now</a>
                               : null}
-                            <button type="button" className="ba-btn sm" onClick={() => setOpen({ cb: c, finishing: true })}>Mark contacted</button>
+                            {!stopped && <button type="button" className="ba-btn sm" onClick={() => setOpen({ cb: c, finishing: true })}>Mark contacted</button>}
                             <button type="button" className="ba-btn sm" onClick={() => setOpen({ cb: c })}>More</button>
                           </div>
                         )}

@@ -32,8 +32,9 @@ zclaim_on_exit() { lk_end rollback; rm -rf "$LK_DIR"; return 0; }
 #     made after that start expires a second later; the lock is released. Judged by now() (the transaction's start) it
 #     would still be waiting; by clock_timestamp() it has expired, so the rollback runs. Prints "ok" or the failure.
 #  2. The rollback reads the switch's row FOR SHARE, so a direct UPDATE that would turn the stop on after its check
-#     waits for the rollback to end. The rollback is held inside its 2 second lock wait (another session holds
-#     zella_function_archive, which it reads after its switch check); an UPDATE of the switch's row (to the same value)
+#     waits for the rollback to end. The rollback is held inside its 2 second lock wait (another session holds a table
+#     it takes after its switch check: $5, by default zella_function_archive, with the statement $6, by default an
+#     ACCESS EXCLUSIVE lock of it); an UPDATE of the switch's row (to the same value)
 #     is then seen waiting on that row, until the rollback stops on its lock timeout, changing nothing. Synced on
 #     pg_locks, never on sleeps; the rollback is capped at 30 seconds so a rollback without the timeout can't hang the run.
 ps_expired_request() {
@@ -50,11 +51,12 @@ ps_expired_request() {
   if [ "$h/$w/$rc" = "t/t/0" ] && [ "$($fpc)" = "$want" ]; then echo ok
   else echo "held $h, waited $w, exit $rc, $(grep -m1 ERROR "$LK_DIR/${tag}_rq.out") $($fpc)"; fi; }
 ps_switch_row() {
-  local rb=$1 tag=$2 fpc=$3 want=$4 h w u rc=0 pid upid
-  lk_begin "${tag}_srhold" "lock table public.zella_function_archive in access exclusive mode;"
-  h=$(lk_seen "${tag}_srhold" "l.granted and l.relation = 'public.zella_function_archive'::regclass and l.mode = 'AccessExclusiveLock'")
+  local rb=$1 tag=$2 fpc=$3 want=$4 tbl=${5:-public.zella_function_archive} h w u rc=0 pid upid
+  local hold=${6:-lock table $tbl in access exclusive mode;}
+  lk_begin "${tag}_srhold" "$hold"
+  h=$(lk_seen "${tag}_srhold" "l.granted and l.relation = '$tbl'::regclass")
   PGAPPNAME=${tag}_srrun timeout 30 "${P[@]}" -f "$rb" > "$LK_DIR/${tag}_sr.out" 2>&1 & pid=$!
-  w=$(lk_seen "${tag}_srrun" "not l.granted and l.relation = 'public.zella_function_archive'::regclass")
+  w=$(lk_seen "${tag}_srrun" "not l.granted and l.relation = '$tbl'::regclass")
   PGAPPNAME=${tag}_srupd timeout 40 "${P[@]}" -c "update public.platform_settings set value = value where key = 'payment_stop_live'" > "$LK_DIR/${tag}_su.out" 2>&1 & upid=$!
   u=$(lk_seen "${tag}_srupd" "not l.granted and l.locktype = 'transactionid'")
   # the holder stays until the rollback stops on its 2 second lock timeout (nothing changed); only then is it released

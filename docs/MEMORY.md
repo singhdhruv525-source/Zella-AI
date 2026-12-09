@@ -810,7 +810,14 @@ most often needed:
   needs the two functions made VOLATILE, which moves their md5 in every file that pins them: not done, an open choice.
   Rollback race (found while checking #682 against #679's fix, 9 Dec 2026): both rollbacks now read the switch's row FOR
   SHARE, judge a request's expiry by `clock_timestamp()`, and give up after a 2 second lock wait, as R12c's does.
+  R12e's rollback (#683) had the same gap and is fixed the same way (9 Dec 2026).
   Lesson: every part's rollback guards the switch the same way; check each part when one is fixed.
+- **R12e (5 Dec 2026; built, not applied):** the CRM banner (only while the stop is enforced), Pay now for owners only;
+  admins read "An owner can pay on the Billing page" (main session, 5 Dec 2026: TEN-9, the pay page is the owner's; not
+  a new decision). Owner decision D-271 (9 Dec 2026, "Pay now for owners only"): Pay now opens the existing Invoices
+  and payments page (no new billing logic) and never shows on a failed read; managers, staff and viewers read "An owner
+  can turn it back on." instead of "The owner knows what to do.", still with no billing words. One urgent notification per active owner and admin per stop, from the job `zella_payment_stop_notify`
+  (created switched off; switched on before `payment_stop_live`). The shell hides add and book actions while stopped, and Calendar and Tables hide their own write controls (`stopped` prop; the booking panel says why in the banner's words, PAYMENT_STOP_READ_ONLY). Callbacks, Tasks, Waitlist, Check ins, Leads, Customers, the Inbox, Recurring visits and Resources read the same state from `useStopped()` (`paymentStopContext.js`) and hide their writes too; opt-outs stay (NN-8).
 - **Callbacks: at most 2 attempts (owner, 5 Dec 2026, PL2, D-103):** every business, now (`COM-4`). Missed-call and
   new-lead callbacks offer 1 or 2 tries (web, `owner-provision-business`, the database); a 3 from an industry default or
   an older app is saved as 2; `callbacks.max_attempts` defaults to 2 and is kept at 2 or less by a trigger (also when a
