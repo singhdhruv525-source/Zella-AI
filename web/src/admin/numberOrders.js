@@ -92,3 +92,10 @@ export function orderStatus(row) {
 export function expiredNote(row) {
   return isExpired(row) ? "Expired after 7 days while number ordering was off. The number is still active. Ask again if it should still be released." : "";
 }
+
+// a decision or cancel answered NOT_PENDING: the order was decided or expired while the page was open (the expiry job,
+// sql/zella_number_release_expiry.sql). The page refreshes the list and says why (CodeAnt nitpick on #603); null for
+// any other error, which the dialog shows as it is
+export function staleOrder(e) {
+  return e?.code === "NOT_PENDING" ? "This order was already decided or has expired. The list is refreshed. Nothing was changed." : null;
+}

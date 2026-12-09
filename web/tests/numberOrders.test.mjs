@@ -271,3 +271,15 @@ test("the Area code label is tied to its input by id, and the Search button is o
   assert.match(page, /<input id=\{areaId\} value=\{f\.areaCode\}/);
   assert.doesNotMatch(page, /<label className="owner-field"><span>Area code<\/span>/);
 });
+
+// CodeAnt nitpick on #603 (zella_number_release_expiry.sql:79): a request that expired (or was decided) while the page
+// was open is answered NOT_PENDING; the page then refreshes the list, so the stale row and its Approve and Reject go,
+// and says why, never a dead end until a manual refresh
+test("a decision or cancel answered NOT_PENDING refreshes the orders and says why", async () => {
+  const { staleOrder } = await import("../src/admin/numberOrders.js");
+  assert.equal(staleOrder(Object.assign(new Error("x"), { code: "NOT_PENDING" })), "This order was already decided or has expired. The list is refreshed. Nothing was changed.");
+  assert.equal(staleOrder(Object.assign(new Error("x"), { code: "OWNER_REQUIRED" })), null);
+  assert.equal(staleOrder(new Error("x")), null);
+  const page = readFileSync(new URL("../src/admin/ProviderOrders.jsx", import.meta.url), "utf8");
+  assert.equal((page.match(/staleOrder\(e\)/g) ?? []).length, 2, "the decision and the cancel both refresh on it");
+});
