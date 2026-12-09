@@ -420,12 +420,16 @@ begin
     raise exception 'NOT_ALLOWED';
   end if;
   -- other_place: the profile's address doesn't name the business's city, so the page asks the owner to look before
-  -- linking (owner review of #271; never blocks: a business may have moved). Only when both are known.
+  -- linking (owner review of #271; never blocks: a business may have moved). Only when both are known. The city is
+  -- compared with each part of the address as a whole (google-profile joins Google's address lines, locality, region
+  -- and postal code with ", "), ignoring letter case and spacing, never as a substring: York is not New York (CodeAnt
+  -- on #271). An address written without commas is asked about, never passed.
   return coalesce((select jsonb_agg(jsonb_build_object('id', x.id, 'title', x.title, 'address_line', x.address_line,
                      'can_link', x.reason is null, 'reason', x.reason, 'business_place', x.place,
                      'other_place', coalesce(x.city <> '' and x.address_line is not null
-                                             and strpos(lower(x.address_line), lower(x.city)) = 0, false)) order by x.title, x.id)
-    from (select c.id, c.title, c.address_line, nullif(btrim(b.city), '') as city,
+                                             and not exists (select 1 from regexp_split_to_table(x.address_line, ',') p
+                                                              where lower(regexp_replace(btrim(p), '\s+', ' ', 'g')) = lower(x.city)), false)) order by x.title, x.id)
+    from (select c.id, c.title, c.address_line, nullif(regexp_replace(btrim(b.city), '\s+', ' ', 'g'), '') as city,
                  nullif(concat_ws(', ', nullif(btrim(b.city), ''), nullif(btrim(b.state), '')), '') as place,
                  case when not c.google_verified then 'not_verified'
                       when c.google_role not in ('primary_owner', 'owner', 'manager') then 'google_role' end as reason
