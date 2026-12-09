@@ -333,6 +333,17 @@ check "a profile whose address doesn't name the business's city is flagged, with
 q "update public.businesses set city = null, state = null where id = '$A'" > /dev/null
 check "with no city on the business nothing is flagged" \
   "$(as $OA "select count(*)::text from jsonb_array_elements(public.zella_google_profile_candidates('$A')) e where (e ->> 'other_place')::boolean")" "0"
+# CodeAnt on #271: the city is compared with the address's own parts (google-profile joins Google's address lines,
+# locality, region and postal code with ", "), never as a substring: a business in York is not in New York, and a
+# profile in York (any letter case or spacing) is in York
+q "update public.businesses set city = 'York', state = 'PA' where id = '$A';
+   update public.google_profile_candidates set address_line = case title when 'Shop A' then '1 Main St,  york , PA, 17401'
+     else '5 Broad St, New York, NY, 10001' end where business_id = '$A' and title in ('Shop A', 'Shop A4')" > /dev/null
+check "a business in York: a profile in New York is flagged, one in York is not (whole address parts, not a substring)" \
+  "$(as $OA "select string_agg((e ->> 'title') || ':' || (e ->> 'other_place'), ',' order by e ->> 'title') from jsonb_array_elements(public.zella_google_profile_candidates('$A')) e where e ->> 'title' in ('Shop A', 'Shop A4')")" \
+  "Shop A:false,Shop A4:true"
+q "update public.businesses set city = null, state = null where id = '$A';
+   update public.google_profile_candidates set address_line = case title when 'Shop A' then '1 Main St' end where business_id = '$A' and title in ('Shop A', 'Shop A4')" > /dev/null
 check "the list carries no Google account or location numbers" \
   "$(as $OA "select count(*)::text from jsonb_array_elements(public.zella_google_profile_candidates('$A')) e where e ? 'location_id' or e ? 'account_id'")" "0"
 has "an admin of A can't see it" "$(as $AA "select public.zella_google_profile_candidates('$A')::text")" "NOT_ALLOWED"
