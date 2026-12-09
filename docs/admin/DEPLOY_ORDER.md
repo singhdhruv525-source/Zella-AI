@@ -2007,8 +2007,11 @@ turned on only by the owner, one business first. Each step needs the owner's app
 7. n8n Review Replies (PR 3), after steps 2 and 4: regenerate from source (`node n8n/src/build.mjs`), then the owner
    updates the live workflow with only these changes (`AUT-7`), selects the Custom Auth credential "Zella Voice Google
    profile client" (the same Google Cloud client as `google-profile`) on "Get fetch token" and "Get post token", and removes the
-   old shared Google OAuth2 credential. It keeps no execution data (a token passes through). Unpublished until the
-   owner turns on `reviews_live`. Each reply passes the database's final check ("Final check",
+   old shared Google OAuth2 credential. It keeps no execution data (a token passes through). It stays unpublished while
+   `reviews_live` is off, and turning `reviews_live` on does not publish it: the dispatcher reaches it only through its
+   "Run now" webhook, which answers only while the workflow is published, so with it unpublished approved replies stay
+   queued and nothing is fetched (CodeAnt on #270). Going live is two owner steps, in this order: publish the workflow in
+   n8n, then turn on `reviews_live`; switching off is the reverse. Each reply passes the database's final check ("Final check",
    `zella_review_post_begin`, ARC-4) just before "Post reply on Google", naming its own claim token and the sign-in its
    access token is from; only its go posts. The key is asked for with the item's own claim token, and the result is saved
    only for that claim (`zella_review_post_result_for`). Before the final check nothing reaches the result call: a key
