@@ -1312,7 +1312,7 @@ async function auditLogList(admin: SupabaseClient, fields: Json, role: string | 
   const before = typeof fields.before === "string" ? fields.before : "";
   const cursor = auditCursor(before);
   if (before && !cursor) throw new InputError("The page marker is not valid");
-  const { data, error } = await applyAuditFilters(admin.from("audit_logs").select(AUDIT_COLUMNS), filters, cursor).limit(limit + 1);
+  const { data, error } = await applyAuditFilters(admin.from("audit_logs").select(AUDIT_COLUMNS), filters, cursor, role).limit(limit + 1);
   if (error) throw error;
 
   type AuditRow = { id: string; created_at: string; user_id: string | null; business_id: string | null } & Json;
@@ -3318,7 +3318,7 @@ if (import.meta.main) Deno.serve(withCors(async (req: Request) => {
         return businessesList(adminClient, fields, { text, InputError, UUID_RE });
       },
       business_detail: async () =>
-        businessDetail(adminClient, requireId(fields.businessId), await adminPermissions(adminClient, ownerRole ?? ""), { loadSetup, viewerId: user.id }),
+        businessDetail(adminClient, requireId(fields.businessId), await adminPermissions(adminClient, ownerRole ?? ""), { loadSetup, viewerId: user.id, viewerRole: ownerRole }),
       audit_logs: () => auditLogList(adminClient, fields, ownerRole),
       industries_list: () => industriesList(adminClient),
       industry_save: () => industrySave(adminClient, fields),

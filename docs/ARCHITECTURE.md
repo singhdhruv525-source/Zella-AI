@@ -1111,7 +1111,7 @@ Every link stays inside one business: each child row carries `business_id` and l
 | `work_items` | queue, business_id, due_at, status, attempts, claim, last_error, idempotency_key | REQ-AUT-02 |
 | `usage_ledger` | business_id, source event, quantity, unit, kind (usage, adjustment), period | append-only |
 | `plans`, `subscriptions`, `entitlements` | limits per plan (owner-defined) | REQ-BIL-* |
-| `audit_logs` | actor, business, action, before/after (sensitive fields redacted), at | append-only; **never deleted with a business** (ACC-10, owner 16 Nov 2026): when a business is deleted its rows keep, with `business_id` set to null, and the deletion's own row keeps the business id and name |
+| `audit_logs` | actor, business, action, before/after (sensitive fields redacted), at | append-only; **never deleted with a business** (ACC-10, owner 16 Nov 2026): when a business is deleted its rows keep, with `business_id` set to null, and the deletion's own row keeps the business id and name Members of a business read its rows except: plan saves (`billing.plan_saved`, prices and, on older rows, Zella Voice's costs), read by no member (owners read their plan through Billing); every other `billing.*` row, read only by its owners, admins and managers, never staff or viewers (owner decision, 4 Dec 2026). Restrictive policies `zella_audit_hide_plan_saves` and `zella_audit_billing_roles` (`sql/zella_plan_audit_member_reads.sql`, built, not applied; TEN-9, D-72). On the admin pages, plan save rows are shown only to a Zella Voice owner (the owner or the partner, D-72, D-80); every other admin role gets them left out of the Audit logs, its export and the business Activity tab |
 
 ---
 
