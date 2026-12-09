@@ -100,6 +100,13 @@ O5=$(approved +15125550805)
 [ "$(overlap "select public.zella_number_order_claim('${U}1', '$O5')" "select public.zella_number_order_cancel_approved('${U}2', '$O5', '$REASON') ->> 'status'")" = ORDER_CLAIMED ] \
   && [ "$(st "$O5")" = placing ] && ok "a cancel at the same moment as a claim waits for it, then is refused (ORDER_CLAIMED)" || bad "overlap claim then cancel: $(st "$O5")"
 srv "select public.zella_number_order_finish('${U}1', '$O5', 'failed', null, null, null, 'test only')" > /dev/null
+# the partner loses their place while their cancel is in flight (CodeAnt on #602): the cancel takes the partner table and
+# its actor's platform_admins row before it checks, so it waits for the change, then is refused (OWNER_REQUIRED) and
+# the order stays approved
+O6=$(approved +15125550806)
+[ "$(overlap "reset role; update public.platform_admins set is_active = false where user_id = '${U}2'" "select public.zella_number_order_cancel_approved('${U}2', '$O6', '$REASON') ->> 'status'")" = OWNER_REQUIRED ] \
+  && [ "$(st "$O6")" = approved ] && ok "a cancel by someone losing their role at that moment waits for the change, then is refused (OWNER_REQUIRED)" || bad "overlap role change then cancel: $(st "$O6")"
+q "update public.platform_admins set is_active = true where user_id = '${U}2'" > /dev/null
 
 O3=$(approved +15125550803); srv "select public.zella_number_order_claim('${U}1', '$O3')" > /dev/null
 [ "$(cancel "${U}2" "$O3")" = ORDER_CLAIMED ] && [ "$(st "$O3")" = placing ] && ok "a claimed order (being placed) is refused" || bad "placing: $(st "$O3")"

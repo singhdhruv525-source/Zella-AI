@@ -33,7 +33,7 @@ begin
      or to_regprocedure('public.zella_actor_audit(uuid,text,text,uuid,uuid,jsonb,jsonb)') is null then
     raise exception 'VERSION_MISMATCH: something this file needs is missing (sql/zella_number_orders.sql, sql/zella_platform_approvers.sql)';
   end if;
-  if to_regprocedure(f) is not null and md5(pg_get_functiondef(to_regprocedure(f))) <> '3f8716ce6ec686f0df32399d682cc93d' then
+  if to_regprocedure(f) is not null and md5(pg_get_functiondef(to_regprocedure(f))) <> '7e9d3205298f67928bdcfa4a1f06b419' then
     raise exception 'VERSION_MISMATCH: a different % already exists', f;
   end if;
 end $$;
@@ -42,6 +42,11 @@ create or replace function public.zella_number_order_cancel_approved(p_actor uui
 returns jsonb language plpgsql security definer set search_path = public as $$
 declare o public.number_orders; v_reason text := btrim(coalesce(p_reason, '')); v_before jsonb;
 begin
+  -- who the actor is, held to commit (CodeAnt on #602), as zella_platform_approvers' own decisions: a partner change
+  -- (zella_platform_partner_set) and a change to this actor's platform_admins row wait for this cancel, and one in
+  -- progress is waited for here, then read again; so an owner or partner losing that place can't cancel meanwhile
+  lock table public.platform_partner in share mode;
+  perform 1 from public.platform_admins where user_id = p_actor for share;
   if not coalesce(public.zella_platform_is_approver(p_actor), false) then raise exception 'OWNER_REQUIRED'; end if;
   if length(v_reason) < 10 or length(v_reason) > 300 then raise exception 'REASON_LENGTH'; end if;
   -- the row is held, so a claim running at the same time waits and then finds the order cancelled

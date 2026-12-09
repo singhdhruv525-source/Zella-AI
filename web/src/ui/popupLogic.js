@@ -114,8 +114,18 @@ export const keepBrand = (text) => (typeof text === "string" ? text.replace(/Zel
 // The longest reason a preset allows: its own maximum, else none. The settings confirm set no maximum before the
 // pop-up system and still sets none, so a long reason reaches the server whole (the server checks it again).
 export const reasonMax = (reason) => reason?.max ?? undefined;
+// A reason's length is counted in characters (Unicode code points), as the servers count it (PostgreSQL length(),
+// REASON_LENGTH), never in UTF-16 units as HTML maxlength does (CodeAnt on #602). The field's own maxlength is only a
+// bound that never cuts below the limit (two units a character); clampReason keeps exactly max characters.
+const chars = (text) => [...String(text ?? "")];
+export const reasonMaxUnits = (reason) => (reason?.max ? reason.max * 2 : undefined);
+export function clampReason(text, reason) {
+  const max = reasonMax(reason);
+  const c = chars(text);
+  return max && c.length > max ? c.slice(0, max).join("") : String(text ?? "");
+}
 
 export function reasonShort(text, reason) {
   if (!reason || reason.required === false) return false;
-  return String(text ?? "").trim().length < (reason.min ?? 3);
+  return chars(String(text ?? "").trim()).length < (reason.min ?? 3);
 }

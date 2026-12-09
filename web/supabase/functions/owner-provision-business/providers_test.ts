@@ -37,7 +37,7 @@ const env = (over: Record<string, string> = {}) => {
 };
 
 // A stand in for the database: the order functions as a small state machine, and the number_orders_enabled setting.
-function db(opts: { enabled?: boolean; refuse?: string; refuseOn?: Record<string, string>; assigned?: string[]; dbEnabled?: boolean | null } = {}) {
+function db(opts: { approvers?: string[]; enabled?: boolean; refuse?: string; refuseOn?: Record<string, string>; assigned?: string[]; dbEnabled?: boolean | null } = {}) {
   const calls: [string, Json][] = [];
   const orders = new Map<string, Json>();
   const admin = {
@@ -65,8 +65,11 @@ function db(opts: { enabled?: boolean; refuse?: string; refuseOn?: Record<string
       if (fn === "zella_number_order_finish") Object.assign(o, { status: args.p_outcome, provider_order_id: args.p_order_id, provider_number_id: args.p_number_id, vapi_phone_number_id: args.p_vapi_id ?? o.vapi_phone_number_id, error: args.p_error });
       if (fn === "zella_number_order_cancel") o.status = "cancelled";
       if (fn === "zella_number_order_cancel_approved") {
-        // as sql/zella_number_order_cancel_approved.sql: the reason first (10 to 300 characters, as PostgreSQL counts
-        // them), then claimed or sent orders (ORDER_CLAIMED), then anything else that isn't approved (NOT_APPROVED)
+        // as sql/zella_number_order_cancel_approved.sql: the actor must be the owner or the partner (OWNER_REQUIRED,
+        // whatever their admin role: opts.approvers, by default the signed-in admin), then the reason (10 to 300
+        // characters, as PostgreSQL counts them), then claimed or sent orders (ORDER_CLAIMED), then anything else that
+        // isn't approved (NOT_APPROVED)
+        if (!(opts.approvers ?? ["admin-user"]).includes(String(args.p_actor))) return { data: null, error: { message: "OWNER_REQUIRED" } };
         const n = [...String(args.p_reason ?? "").trim()].length;
         if (n < 10 || n > 300) return { data: null, error: { message: "REASON_LENGTH" } };
         if (["placing", "completed", "failed", "needs_check"].includes(String(o.status))) return { data: null, error: { message: "ORDER_CLAIMED" } };
@@ -342,6 +345,18 @@ Deno.test("the owner or the partner cancels an approved, unclaimed order: the da
   const call = d.calls.find((c) => c[0] === "zella_number_order_cancel_approved")!;
   assertEquals(call[1], { p_actor: "admin-user", p_id: order.id, p_reason: "Ordering was switched off" });
   assertEquals(seen, []);
+});
+
+// CodeAnt on #602: the fake plays the database's part, so this fails if the owner-or-partner check were missing: the
+// same admin role (read_only_admin) is refused when the database doesn't count its actor as the owner or the partner
+Deno.test("canceling an approved order: an actor the database doesn't count as the owner or the partner is refused, whatever the role", async () => {
+  reset(); const d = db({ approvers: [] });
+  const { order } = await request(d);
+  d.orders.get(String(order.id))!.status = "approved";
+  const err = await assertRejects(() => run(d, "number_order_cancel_approved", { id: order.id, reason: "Ordering was switched off" }, "read_only_admin"), InputError);
+  assertEquals([err.message, (err as InputError).status], ["Only a Zella Voice owner or partner can cancel an approved order.", 403]);
+  assertEquals(d.orders.get(String(order.id))!.status, "approved");
+  assertEquals(d.calls.at(-1)![1].p_actor, "admin-user");   // the signed-in admin, never a role or a name the caller sends
 });
 
 Deno.test("canceling an approved order: the reason reaches the database whole, and a claimed order is ORDER_CLAIMED", async () => {

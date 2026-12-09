@@ -14,7 +14,7 @@ do $$
 declare f constant text := 'public.zella_number_order_cancel_approved(uuid,uuid,text)';
 begin
   if to_regprocedure(f) is null then return; end if;
-  if md5(pg_get_functiondef(to_regprocedure(f))) <> '3f8716ce6ec686f0df32399d682cc93d' then
+  if md5(pg_get_functiondef(to_regprocedure(f))) <> '7e9d3205298f67928bdcfa4a1f06b419' then
     raise exception 'ROLLBACK_DRIFT: % is not the version sql/zella_number_order_cancel_approved.sql installed', f;
   end if;
   drop function public.zella_number_order_cancel_approved(uuid, uuid, text);
