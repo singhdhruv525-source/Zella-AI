@@ -53,9 +53,13 @@ q "update public.subscriptions set status = 'past_due' where business_id = '$BA'
 # D-63, D-112 (R10): no future pause date and no read only stage; whether the failed payment stop is in force is said
 [ "$(rd "${U}12" "$BA" "-> 'standing' ->> 'word'")/$(rd "${U}12" "$BA" "-> 'standing' ->> 'days_unpaid'")/$(rd "${U}12" "$BA" "-> 'standing' ->> 'pauses_on'")/$(rd "${U}12" "$BA" "-> 'standing' ->> 'stop_enforced'")" \
   = "payment_failed/3//false" ] && ok "payment failed, 3 days unpaid, no pause date, the stop not in force (BIL-6, D-63)" || bad "past due $(rd "${U}12" "$BA" "-> 'standing'")"
+# paused since the moment the subscription really became paused (its status_changed_at, set by the subscription
+# trigger), never the past due date plus pause_after_days: here the sweep paused it a day ago, 3 days after the bill
+# failed, so the computed date (past due + 5 days) would be 2 days in the future (CodeAnt nitpicks on #701)
 q "update public.subscriptions set status = 'paused_nonpayment' where business_id = '$BA'" > /dev/null
+q "update public.subscriptions set status_changed_at = now() - interval '1 day' where business_id = '$BA'" > /dev/null
 [ "$(rd "${U}12" "$BA" "-> 'standing' ->> 'word'")/$(rd "${U}12" "$BA" "-> 'standing' ->> 'paused_since'")/$(rd "${U}12" "$BA" "-> 'standing' ->> 'read_only_built'")/$(rd "${U}12" "$BA" "-> 'standing' ->> 'read_only_on'")" \
-  = "paused/$(q "select to_json(past_due_since + interval '5 days') #>> '{}' from public.subscriptions where business_id = '$BA'")//" ] && ok "already paused: paused since its date; nothing about a read only stage (D-112)" || bad "paused $(rd "${U}12" "$BA" "-> 'standing'")"
+  = "paused/$(q "select to_json(status_changed_at) #>> '{}' from public.subscriptions where business_id = '$BA'")//" ] && ok "already paused: paused since it really paused (never a computed or future date); nothing about a read only stage (D-112)" || bad "paused $(rd "${U}12" "$BA" "-> 'standing'")"
 q "update public.subscriptions set status = 'suspended_dispute' where business_id = '$BA'" > /dev/null
 [ "$(rd "${U}12" "$BA" "-> 'standing' ->> 'word'")/$(rd "${U}12" "$BA" "-> 'standing' ->> 'suspended_reason'")" = "suspended/payment_dispute" ] && ok "suspended over a payment dispute reads Suspended, never Paused (UX-1, M4)" || bad "suspended dispute $(rd "${U}12" "$BA" "-> 'standing'")"
 q "update public.subscriptions set status = 'active' where business_id = '$BA'; update public.businesses set suspended_at = '2026-11-30 18:00Z', suspension_reason = 'Abuse of service' where id = '$BA'" > /dev/null

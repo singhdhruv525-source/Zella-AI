@@ -58,7 +58,7 @@ declare s text; d text; v_args text; v_new text;
     "public.zella_admin_billing_next_bill(uuid)": "720b1d8462fe7a345ae84404c15e6d01",
     "public.zella_admin_billing_next_bill_target(uuid)": "7aa1654f035323435ff4f2b9f4dd6a1d",
     "public.zella_admin_billing_timeline(uuid,integer,integer)": "54f7e0605f9da24f8261ffe75fd0b08b",
-    "public.zella_admin_business_billing(uuid,integer,integer)": "fdf938a659d0664b9e2d3e198e80b14a",
+    "public.zella_admin_business_billing(uuid,integer,integer)": "fcfbd6740fd91f0afacee76a726f8cbc",
     "public.zella_admin_card_reminder(uuid,text)": "898476befca3ae72920e9f8efeb1a63c",
     "public.zella_admin_disputes(uuid,integer)": "af34aa041bbd95e8fcf0cc3a2179f7c6",
     "public.zella_admin_document_link(uuid,text)": "2d3d11549d998fe662a1a1523b8e2ef9",
@@ -108,7 +108,7 @@ drop function if exists public.zella_admin_business_billing(uuid);
 create or replace function public.zella_admin_business_billing(p_business_id uuid, p_limit integer default 20, p_offset integer default 0) returns jsonb
 language plpgsql stable security definer set search_path = public as $$
 declare pl public.business_plans; s public.subscriptions; v_stripe bigint; v_extras bigint; v_me uuid := auth.uid(); v_approver boolean;
-  v_disc integer; v_after bigint; v_days int := coalesce((public.zella_setting('billing_rules', '{}'::jsonb) ->> 'pause_after_days')::int, 5);
+  v_disc integer; v_after bigint;
   v_limit integer := greatest(1, least(coalesce(p_limit, 20), 100)); v_offset integer := greatest(0, coalesce(p_offset, 0)); v_word text; v_open_dispute boolean; v_stop boolean := false; bz public.businesses; v_susp text; v_susp_at timestamptz;
 begin
   if not public.zella_admin_billing_reader() then raise exception 'NOT_ALLOWED'; end if;
@@ -145,7 +145,7 @@ begin
     'standing', jsonb_build_object('word', v_word, 'status', s.status,
        'days_unpaid', case when s.past_due_since is not null then floor(extract(epoch from now() - s.past_due_since) / 86400)::int end,
        'unpaid_since', s.past_due_since,
-       'paused_since', case when s.status = 'paused_nonpayment' then s.past_due_since + make_interval(days => v_days) end,
+       'paused_since', case when s.status = 'paused_nonpayment' then s.status_changed_at end,   -- when it really paused (CodeAnt on #701)
        'stop_enforced', v_stop, 'suspended_reason', v_susp, 'suspended_on', v_susp_at, 'dispute_open', v_open_dispute,
        'in_dispute_minor', coalesce((select sum(d.amount_minor) from public.billing_disputes d where d.business_id = p_business_id and d.outcome = 'open'), 0), 'period_end', s.current_period_end),
     'owed_minor', coalesce((select sum(greatest(i.amount_due_minor - i.amount_paid_minor, 0)) from public.billing_invoices i

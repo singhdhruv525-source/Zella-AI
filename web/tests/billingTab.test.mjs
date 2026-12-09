@@ -235,3 +235,13 @@ test("a requested extra on a later page can be decided where it shows: beyond th
   assert.equal(r105.decide.who, "Only a Zella Voice owner decides this.");
   assert.equal(open.find((r) => r.key === "l3").decide, null);
 });
+
+// Impeccable Design Review nitpick on #701 (billingTab.js:25): with the read only stage gone the bar has three stages,
+// so the desktop grid has three columns (four left an empty one)
+test("the stage bar's desktop grid has one column per stage", async () => {
+  const { readFileSync: rf } = await import("node:fs");
+  const css = rf(new URL("../src/business/billingTab.css", import.meta.url), "utf8");
+  const stages = standingView({ standing: { word: "paid_up" } }, "UTC").stages.length;
+  assert.equal(stages, 3);
+  assert.match(css, new RegExp(`\\.bt \\.bt-stages \\{ display: grid; grid-template-columns: repeat\\(${stages}, minmax\\(0, 1fr\\)\\);`));
+});

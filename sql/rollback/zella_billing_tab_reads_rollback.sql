@@ -10,7 +10,7 @@ declare s text; d text; v_has boolean;
     "public.zella_admin_billing_next_bill(uuid)": "720b1d8462fe7a345ae84404c15e6d01",
     "public.zella_admin_billing_next_bill_target(uuid)": "7aa1654f035323435ff4f2b9f4dd6a1d",
     "public.zella_admin_billing_timeline(uuid,integer,integer)": "54f7e0605f9da24f8261ffe75fd0b08b",
-    "public.zella_admin_business_billing(uuid,integer,integer)": "fdf938a659d0664b9e2d3e198e80b14a",
+    "public.zella_admin_business_billing(uuid,integer,integer)": "fcfbd6740fd91f0afacee76a726f8cbc",
     "public.zella_admin_card_reminder(uuid,text)": "898476befca3ae72920e9f8efeb1a63c",
     "public.zella_admin_disputes(uuid,integer)": "af34aa041bbd95e8fcf0cc3a2179f7c6",
     "public.zella_admin_document_link(uuid,text)": "2d3d11549d998fe662a1a1523b8e2ef9",

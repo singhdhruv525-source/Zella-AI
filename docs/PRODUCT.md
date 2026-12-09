@@ -609,7 +609,7 @@ them (wrapping across the groups), Home and End go to the ends, and Up and Down 
   support or a business member) it will show: the standing (Paid up, Payment failed with days unpaid and whether service is
   stopped: "Calls and automations are stopped until it is paid" only while the failed payment stop is in force, else
   "Service isn't stopped yet: the failed payment stop isn't switched on", never a future pause date (D-63, D-112,
-  #169 rebuild R10), Paused with the date it began, Canceled or Suspended by Zella Voice with its reason and date;
+  #169 rebuild R10), Paused with the date it began (when the subscription was paused, never a date worked out from settings), Canceled or Suspended by Zella Voice with its reason and date;
   an open dispute shows on its own, never as the standing), the amount owed, the plan with its discount and whether
   Stripe's price matches it, every line with its end date, the card as brand and last 4 only (never its expiry, NN-9),
   paid extras split into open and closed and paged, the payments with owed and in dispute totals and each invoice's
