@@ -65,11 +65,14 @@ test("an unpaid renewal never reads as a failed payment (CodeAnt PR risk on #691
   // payment was tried, so "payment failed" would be untrue. Owners and admins get the reason (D-152)
   for (const role of ["owner", "admin"]) {
     const b = paymentStopBanner(role, { ...on, reason: "renewal_unpaid" });
-    assert.equal(b.title, "Your plan renewal is unpaid. Calls are being forwarded to your own phone.", role);
+    // the notification's words (sql/zella_payment_stop_renewal.sql): the plan bill, paid, never "the payment is made"
+    assert.equal(b.title, "Your plan bill is unpaid. Calls are being forwarded to your own phone.", role);
     assert.doesNotMatch(b.title, /failed/, role);
-    assert.match(b.body, /until the payment is made/, role);
+    assert.match(b.body, /until the bill is paid\./, role);
+    assert.doesNotMatch(b.body, /payment is made/, role);
     const f = paymentStopBanner(role, { ...on, reason: "past_due" });
     assert.equal(f.title, "Your plan payment failed. Calls are being forwarded to your own phone.", role);
+    assert.match(f.body, /until the payment is made\./, role);
   }
   // managers, staff and viewers never get the reason, and their words never say why
   const n = paymentStopBanner("staff", { ...on, reason: "renewal_unpaid" });

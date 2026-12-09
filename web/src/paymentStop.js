@@ -28,11 +28,11 @@ export function paymentStopBanner(role, stop) {
     return {
       kicker: "Action needed",
       // R12f (#691): a renewal that passed unpaid with auto pay off (reason renewal_unpaid) was never charged, so it
-      // never reads as a failed payment (CodeAnt PR risk on #691, NN-11)
+      // never reads as a failed payment (CodeAnt PR risk on #691, NN-11); the same words as its notification
       title: stop.reason === "renewal_unpaid"
-        ? "Your plan renewal is unpaid. Calls are being forwarded to your own phone."
+        ? "Your plan bill is unpaid. Calls are being forwarded to your own phone."
         : "Your plan payment failed. Calls are being forwarded to your own phone.",
-      body: `Your AI receptionist has stopped answering and automations are paused until the payment is made. ${PAYMENT_STOP_READ_ONLY}`
+      body: `Your AI receptionist has stopped answering and automations are paused until ${stop.reason === "renewal_unpaid" ? "the bill is paid" : "the payment is made"}. ${PAYMENT_STOP_READ_ONLY}`
         + (role === "admin" ? " An owner can pay on the Billing page." : ""),
       action: role === "owner" ? "Pay now" : null,
       page: role === "owner" ? "settings/billing/invoices" : null,

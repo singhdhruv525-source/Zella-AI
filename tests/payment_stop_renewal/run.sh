@@ -132,9 +132,36 @@ lk_case "with a write held open on payment_stop_events, the file gives up with a
 lk_case "with a write held open on subscriptions, the file's CREATE INDEX gives up with a lock timeout within 4 seconds, changing nothing (AI-12)" \
   "$LK_SUB" "update public.subscriptions set updated_at = updated_at where business_id = '$A';" public.subscriptions RowExclusiveLock "$F" "$FP0"
 [ "$(NARC)" = "$NA0" ] || bad "lock waits left archived copies: $(NARC)"
+# CodeAnt on #691 (P3): an archive row of this file already there that is not the live original (a stale or changed
+# copy) is refused, never kept by ON CONFLICT DO NOTHING for the rollback to restore the wrong text; nothing changes
+q "insert into public.zella_function_archive (migration, signature, definition, definition_md5)
+   values ('zella_payment_stop_renewal', 'public.zella_payment_stop(uuid)', 'stale copy', md5('stale copy'))" > /dev/null || bad "stale row"
+FPS=$(fp); OUT=$("${P[@]}" -f "$F" 2>&1)
+[[ "$OUT" == *VERSION_MISMATCH*archive*zella_payment_stop_renewal* ]] && [ "$(fp)" = "$FPS" ] \
+  && ok "an archived copy already there that is not the live original: refused (VERSION_MISMATCH), changing nothing" || bad "stale archive accepted: $(grep -m1 ERROR <<< "$OUT")"
+q "delete from public.zella_function_archive where migration = 'zella_payment_stop_renewal' and definition = 'stale copy'" > /dev/null
 "${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(fp)" != "$FP0" ] && ok "applies" || { bad "apply: $("${P[@]}" -f "$F" 2>&1 | grep -m1 ERROR)"; finish; exit 1; }
 FP1=$(fp)
 "${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(fp)" = "$FP1" ] && ok "applies again, changing nothing (DB-2)" || bad "second apply"
+# CodeAnt on #691 (P3): a re-run checks the archived originals the rollback restores: one whose text changed, or one
+# gone, is refused (VERSION_MISMATCH), changing nothing, never applied over silently
+ARCT() { q "select string_agg(signature || md5(definition) || definition_md5, ',' order by signature) from public.zella_function_archive where migration in ('zella_payment_stop_renewal', 'zpr_hidden')"; }
+q "update public.zella_function_archive set definition = definition || ' ' where migration = 'zella_payment_stop_renewal' and signature = 'public.zella_payment_stop_state(uuid)'" > /dev/null
+AT=$(ARCT); OUT=$("${P[@]}" -f "$F" 2>&1)
+[[ "$OUT" == *VERSION_MISMATCH*zella_payment_stop_state*archived* ]] && [ "$(fp)" = "$FP1" ] && [ "$(ARCT)" = "$AT" ] \
+  && ok "re-run with an archived original whose text changed: refused (VERSION_MISMATCH), changing nothing" || bad "changed archive accepted: $(grep -m1 ERROR <<< "$OUT")"
+q "update public.zella_function_archive set definition = left(definition, length(definition) - 1) where migration = 'zella_payment_stop_renewal' and signature = 'public.zella_payment_stop_state(uuid)'" > /dev/null
+q "update public.zella_function_archive set definition_md5 = md5('x') where migration = 'zella_payment_stop_renewal' and signature = 'public.zella_payment_stop(uuid)'" > /dev/null
+FPD=$(fp); OUT=$("${P[@]}" -f "$F" 2>&1)
+[[ "$OUT" == *VERSION_MISMATCH*zella_payment_stop\(uuid\)*archived* ]] && [ "$(fp)" = "$FPD" ] \
+  && ok "re-run with an archived original whose stored md5 changed: refused (VERSION_MISMATCH), changing nothing" || bad "changed archive md5 accepted: $(grep -m1 ERROR <<< "$OUT")"
+q "update public.zella_function_archive set definition_md5 = md5(definition) where migration = 'zella_payment_stop_renewal' and signature = 'public.zella_payment_stop(uuid)'" > /dev/null
+q "update public.zella_function_archive set migration = 'zpr_hidden' where migration = 'zella_payment_stop_renewal' and signature = 'public.zella_payment_stop_notify_due(integer)'" > /dev/null
+FPM=$(fp); OUT=$("${P[@]}" -f "$F" 2>&1)
+[[ "$OUT" == *VERSION_MISMATCH*zella_payment_stop_notify_due*archived* ]] && [ "$(fp)" = "$FPM" ] \
+  && ok "re-run with an archived original gone: refused (VERSION_MISMATCH), changing nothing (never re-archives this file's own version)" || bad "missing archive accepted: $(grep -m1 ERROR <<< "$OUT")"
+q "update public.zella_function_archive set migration = 'zella_payment_stop_renewal' where migration = 'zpr_hidden'" > /dev/null
+[ "$(fp)" = "$FP1" ] || bad "archive not put back: $(fp)"
 # AI-12: the rollback's reason check (ACCESS EXCLUSIVE on payment_stop_events, no renewal_unpaid record yet) and its
 # DROP INDEX (ACCESS EXCLUSIVE on subscriptions, which every call's gate reads through zella_payment_stop) each give up
 # with a lock timeout within 4 seconds while a call's read or a write is held open, changing nothing
@@ -319,9 +346,35 @@ q "begin; select public.zella_payment_stop('$BP'); rollback" > /dev/null
 PFP0=$(pfp)
 [[ "$("${P[@]}" -c "set default_transaction_isolation = 'repeatable read'" -f "$PF" 2>&1)" == *ISOLATION_REQUIRED* ]] && [ "$(pfp)" = "$PFP0" ] \
   && ok "packs: refuses to run at repeatable read, changing nothing" || bad "packs isolation"
+# CodeAnt on #691 (P3): an archive row already there that is not the live original is refused, changing nothing
+q "insert into public.zella_function_archive (migration, signature, definition, definition_md5)
+   values ('zella_payment_stop_packs', 'public.zella_owner_pack_buy(uuid,text,text)', 'stale copy', md5('stale copy'))" > /dev/null || bad "packs stale row"
+PFS=$(pfp); OUT=$("${P[@]}" -f "$PF" 2>&1)
+[[ "$OUT" == *VERSION_MISMATCH*archive*zella_payment_stop_packs* ]] && [ "$(pfp)" = "$PFS" ] \
+  && ok "packs: an archived copy already there that is not the live original: refused (VERSION_MISMATCH), changing nothing" || bad "packs stale archive accepted: $(grep -m1 ERROR <<< "$OUT")"
+q "delete from public.zella_function_archive where migration = 'zella_payment_stop_packs' and definition = 'stale copy'" > /dev/null
 "${P[@]}" -f "$PF" > /dev/null 2>&1 && [ "$(pfp)" != "$PFP0" ] && ok "packs: applies" || { bad "packs apply: $("${P[@]}" -f "$PF" 2>&1 | grep -m1 ERROR)"; finish; exit 1; }
 PFP1=$(pfp)
 "${P[@]}" -f "$PF" > /dev/null 2>&1 && [ "$(pfp)" = "$PFP1" ] && ok "packs: applies again, changing nothing (DB-2)" || bad "packs second apply"
+# CodeAnt on #691 (P3): a re-run checks the archived originals: one whose text or stored md5 changed, or one gone, is
+# refused (VERSION_MISMATCH), changing nothing
+PART() { q "select string_agg(signature || md5(definition) || definition_md5, ',' order by signature) from public.zella_function_archive where migration in ('zella_payment_stop_packs', 'zpp_hidden')"; }
+q "update public.zella_function_archive set definition = definition || ' ' where migration = 'zella_payment_stop_packs' and signature = 'public.zella_billing_maybe_reload(uuid,text)'" > /dev/null
+PT=$(PART); OUT=$("${P[@]}" -f "$PF" 2>&1)
+[[ "$OUT" == *VERSION_MISMATCH*zella_billing_maybe_reload*archived* ]] && [ "$(pfp)" = "$PFP1" ] && [ "$(PART)" = "$PT" ] \
+  && ok "packs: re-run with an archived original whose text changed: refused (VERSION_MISMATCH), changing nothing" || bad "packs changed archive accepted: $(grep -m1 ERROR <<< "$OUT")"
+q "update public.zella_function_archive set definition = left(definition, length(definition) - 1) where migration = 'zella_payment_stop_packs' and signature = 'public.zella_billing_maybe_reload(uuid,text)'" > /dev/null
+q "update public.zella_function_archive set definition_md5 = md5('x') where migration = 'zella_payment_stop_packs' and signature = 'public.zella_owner_pack_buy(uuid,text,text)'" > /dev/null
+PFD=$(pfp); OUT=$("${P[@]}" -f "$PF" 2>&1)
+[[ "$OUT" == *VERSION_MISMATCH*zella_owner_pack_buy*archived* ]] && [ "$(pfp)" = "$PFD" ] \
+  && ok "packs: re-run with an archived original whose stored md5 changed: refused (VERSION_MISMATCH), changing nothing" || bad "packs changed archive md5 accepted: $(grep -m1 ERROR <<< "$OUT")"
+q "update public.zella_function_archive set definition_md5 = md5(definition) where migration = 'zella_payment_stop_packs' and signature = 'public.zella_owner_pack_buy(uuid,text,text)'" > /dev/null
+q "update public.zella_function_archive set migration = 'zpp_hidden' where migration = 'zella_payment_stop_packs' and signature = 'public.zella_billing_maybe_reload(uuid,text)'" > /dev/null
+PFM=$(pfp); OUT=$("${P[@]}" -f "$PF" 2>&1)
+[[ "$OUT" == *VERSION_MISMATCH*zella_billing_maybe_reload*archived* ]] && [ "$(pfp)" = "$PFM" ] \
+  && ok "packs: re-run with an archived original gone: refused (VERSION_MISMATCH), changing nothing" || bad "packs missing archive accepted: $(grep -m1 ERROR <<< "$OUT")"
+q "update public.zella_function_archive set migration = 'zella_payment_stop_packs' where migration = 'zpp_hidden'" > /dev/null
+[ "$(pfp)" = "$PFP1" ] || bad "packs archive not put back: $(pfp)"
 W0=$(cnt "$BP" stopped writes); A0=$(cnt "$BP" stopped automations)
 [ "$(buy "$BP" packs-key-0001)/$(packs "$BP")" = "PAYMENT_REQUIRED/0/0" ] && ok "paused (renewal_unpaid): the pack purchase is refused PAYMENT_REQUIRED, nothing recorded or queued for Stripe (D-210)" || bad "buy paused $(buy "$BP" packs-key-0001) $(packs "$BP")"
 # a refusal raises, so its own count rolls back with it
