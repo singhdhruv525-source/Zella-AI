@@ -2279,3 +2279,9 @@ after (`NN-4`).
    (`web/scripts/ai-eval-run.mjs --business <id>`) reads that business's settings and stores one row: a separate approval.
    Rollback: `sql/rollback/zella_ai_eval_runner_rollback.sql` (refuses while a harness run is stored). Tests:
    `tests/ai_eval_runner/run.sh`, `node --test tests/ai_eval_runner/harness.test.mjs`.
+2. **Assistant deletions in the queue** (spec §3.5, §4.3). Apply `sql/zella_provider_deletions_assistant.sql`, then at
+   once `sql/zella_provider_deletions_assistant_validate.sql` (the scan, under a weaker lock). Read committed; each gives
+   up after a 2 second lock wait, changing nothing. Nothing is queued or sent. Verify:
+   `select string_agg(pg_get_constraintdef(oid) || ' ' || convalidated, ' | ') from pg_constraint where conrelid = 'public.provider_deletions'::regclass and conname like 'provider_deletions_%_check' and conname in ('provider_deletions_object_kind_check', 'provider_deletions_reason_check');`
+   shows `assistant` and `orphan`, both true. Rollback newest first: the validate rollback, then the main rollback
+   (refuses while an assistant or orphan deletion is queued). Tests: `tests/provider_deletions_assistant/run.sh`.
