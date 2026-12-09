@@ -9,7 +9,7 @@ do $$
 declare
   owner_id constant uuid := gen_random_uuid(); staff_id constant uuid := gen_random_uuid();
   biz uuid; other_biz uuid; target uuid; child uuid; neighbour uuid; elsewhere uuid; elsewhere_child uuid;
-  t_rec uuid; c_rec uuid; o_rec uuid; rel uuid; cons uuid; appr uuid; rel_appr uuid; appt uuid; appt_sugg uuid; chg uuid; plan uuid; o_rel uuid; o_appr uuid;
+  t_rec uuid; c_rec uuid; o_rec uuid; rel uuid; n_rel uuid; n_rel_before jsonb; cons uuid; appr uuid; rel_appr uuid; appt uuid; appt_sugg uuid; chg uuid; plan uuid; o_rel uuid; o_appr uuid;
   child_before jsonb; other_rows jsonb; cons_before jsonb;
 begin
   insert into public.businesses (name, industry_id, is_active) select 'Other refs test', id, true from public.industries limit 1 returning id into biz;
@@ -29,6 +29,10 @@ begin
   -- the child's rows that point to the target
   insert into public.customer_relationships (business_id, customer_id, related_customer_id, kind, permissions, note)
     values (biz, child, target, 'parent', '{pickup}', 'Parent, call first') returning id into rel;
+  -- an unrelated relationship in the same business: the child and the neighbour, not naming the target. It stays as it
+  -- is, so a revoke of every relationship in the business fails this flow (CodeAnt nitpick on #698, flow.sql:23)
+  insert into public.customer_relationships (business_id, customer_id, related_customer_id, kind, permissions, note)
+    values (biz, child, neighbour, 'parent', '{pickup}', 'Neighbour, call first') returning id into n_rel;
   insert into public.customer_consents (business_id, customer_id, kind, status, given_by_customer_id, given_at, evidence)
     values (biz, child, 'treatment', 'granted', target, now(), 'Signed form') returning id into cons;
   insert into public.record_approvals (business_id, record_id, kind, title, status, approver_customer_id, method, decided_at)
@@ -53,6 +57,7 @@ begin
   insert into public.record_approvals (business_id, record_id, kind, title, status, approver_customer_id, method, decided_at)
     values (other_biz, o_rec, 'estimate', 'Other work', 'approved', elsewhere, 'phone', now()) returning id into o_appr;
   select to_jsonb(c) into child_before from public.customers c where id = child;
+  select to_jsonb(x) into n_rel_before from public.customer_relationships x where id = n_rel;
   select to_jsonb(c) into cons_before from public.customer_consents c where id = cons;
   select jsonb_build_array((select to_jsonb(x) from public.customer_relationships x where id = o_rel), (select to_jsonb(x) from public.record_approvals x where id = o_appr),
                            (select to_jsonb(x) from public.customers x where id = elsewhere)) into other_rows;
@@ -97,6 +102,9 @@ begin
   if not exists (select 1 from public.customer_relationships where id = rel and revoked_at is not null and note is null
                    and revoke_reason = 'The related person was erased.' and customer_id = child and kind = 'parent') then
     raise exception 'TEST_FAIL: the relationship naming the erased customer is still active';
+  end if;
+  if (select to_jsonb(x) from public.customer_relationships x where id = n_rel) is distinct from n_rel_before then
+    raise exception 'TEST_FAIL: a relationship that does not name the erased customer changed';
   end if;
   if (select to_jsonb(c) from public.customer_consents c where id = cons) is distinct from cons_before then
     raise exception 'TEST_FAIL: the consent the erased customer gave changed';
