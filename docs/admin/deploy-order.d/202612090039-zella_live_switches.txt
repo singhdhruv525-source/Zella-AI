@@ -1,0 +1,2 @@
+sql: sql/zella_live_switches.sql
+keeps: live_switch_requests; the rollback keeps every request, never deletes data (DB-4)

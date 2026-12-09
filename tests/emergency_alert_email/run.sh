@@ -29,7 +29,7 @@ echo "PASS rollback twice restores the state before it exactly"
 echo "PASS applies again after the rollback"
 # the Verify query of docs/admin/DEPLOY_ORDER.md (Emergency alert email, step 2), run exactly as written, works on the
 # applied file and returns a time with the zone named (a business made for the check, rolled back)
-VQ=$(awk '/^## /{s = ($0 ~ /^## Emergency alert email/)} s' "$REPO/docs/admin/DEPLOY_ORDER.md" | tr '\n' ' ' \
+VQ=$(awk '/^## /{s = ($0 ~ /^## Emergency alert email/)} s' <(cat "$REPO/docs/admin/DEPLOY_ORDER.md" "$REPO"/docs/admin/deploy-steps/*.md) | tr '\n' ' ' \
   | grep -o 'Verify: `select public.zella_emergency_email_facts[^`]*`' | sed -e 's/^Verify: `//' -e 's/`$//' -e 's/  */ /g')
 [ -n "$VQ" ] || { echo "FAIL no Verify query for zella_emergency_email_facts in docs/admin/DEPLOY_ORDER.md"; exit 1; }
 v=$("${P[@]}" -c "begin" -c "insert into public.businesses (id, name) values ('f2000000-0000-0000-0000-0000000000e1', 'Verify V')" \

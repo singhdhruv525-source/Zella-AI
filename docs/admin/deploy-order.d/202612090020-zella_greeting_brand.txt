@@ -1,0 +1,1 @@
+sql: sql/zella_greeting_brand.sql

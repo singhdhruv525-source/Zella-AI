@@ -1,0 +1,3 @@
+| File | What it does | Changes tables? |
+| --- | --- | --- |
+| `zella_location_pilot.sql` | Locations step 3 (LO14, AA2, AA11): live switch `locations_pilot_enabled` (off) and the one pilot business named by the owner or the partner (Apex, non-regulated, 14 days after step 1) Review 6182355085: changing the pilot business cancels an open request to switch the pilot on (audited). | Four functions, a catalog row, two settings; **built, not applied** (needs `zella_live_switches.sql` and `zella_platform_approvers.sql`); rollback `sql/rollback/zella_location_pilot_rollback.sql`; tests `tests/location_pilot/run.sh` (35 checks) |

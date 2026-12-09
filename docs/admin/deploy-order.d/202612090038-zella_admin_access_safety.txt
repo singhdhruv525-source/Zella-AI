@@ -1,0 +1,2 @@
+sql: sql/zella_admin_access_safety.sql
+keeps: platform_access_requests; the rollback keeps every request, never deletes data (DB-4)

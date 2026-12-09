@@ -1,0 +1,3 @@
+| File | What it does | Changes tables? |
+| --- | --- | --- |
+| `zella_texting_pause.sql` | AA33: `business_texting_pauses` (tenant owned, row security, members read), `zella_admin_texting_pause` (`comms.manage`, two step sign in, reason, audited), `zella_admin_texting_unpause` (only the owner or the partner, audited), `zella_texting_paused`, the guard `zella_texting_pause_guard` before insert on `sms_messages` (a paused business's live customer texts held; team texts and dry runs not) | One table, one trigger, four functions; needs `sql/zella_texting_registration.sql` from claude/fix-texting-sender; **built, not applied**; rollback `sql/rollback/zella_texting_pause_rollback.sql` (exact; refused once a pause exists); tests `tests/waiting_emails/run.sh` |

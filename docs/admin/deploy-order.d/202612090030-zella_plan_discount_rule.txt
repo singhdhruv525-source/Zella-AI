@@ -1,0 +1,1 @@
+sql: sql/zella_plan_discount_rule.sql

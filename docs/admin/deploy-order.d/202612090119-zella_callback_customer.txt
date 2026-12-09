@@ -1,0 +1,2 @@
+# #725 (merged, D-128): after zella_contact_window, zella_tool_policy_shared, zella_emergency_alert_email and zella_message_caller_match, whose zella_create_callback and zella_ai_voice it accepts
+sql: sql/zella_callback_customer.sql

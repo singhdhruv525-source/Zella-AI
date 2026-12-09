@@ -1,0 +1,1 @@
+sql: sql/zella_plans_offers_reads.sql

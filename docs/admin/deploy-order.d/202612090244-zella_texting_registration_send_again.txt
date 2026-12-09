@@ -1,0 +1,2 @@
+# D-93 (#276): after zella_texting_registration (its table); its column grant lists every column then present
+sql: sql/zella_texting_registration_send_again.sql

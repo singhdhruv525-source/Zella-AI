@@ -1,0 +1,3 @@
+| File | What it does | Changes tables? |
+| --- | --- | --- |
+| `zella_honest_numbers.sql` | Honest numbers on the admin's Voice page (ADMIN_GAPS #10; NN-11, UX-1): `zella_admin_voice_overview` gives an answer rate only once an inbound call completed, else `answer_rate_reason` `no_calls` or `not_enough_calls`; `zella_admin_routing_missing` adds `receptionists` (how many it checked). Messaging's Sent (now `sms.sent` and `email.accepted`) and the bell's count (count queries) are web fixes | Two read only functions changed by text replacement (md5 `97b18e34…` to `4c18a6e2…`, `e3b06eca…` to `3224676a…`, archived); **built, not applied**; rollback `sql/rollback/zella_honest_numbers_rollback.sql`; tests `tests/honest_numbers/run.sh`, `web/tests/honestNumbers.test.mjs` |

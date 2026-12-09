@@ -1,0 +1,2 @@
+# right after it (its index and column); before or after the payment stop writes
+sql: sql/zella_callback_customer_backfill.sql

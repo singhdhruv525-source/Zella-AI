@@ -1,0 +1,2 @@
+# D-272 (#607): replaces zella_number_moves's zella_number_move_complete (4ab99e2a -> 50ef298c), which no other pending file changes; after zella_admin_number_assign, whose move guard the completion still meets; its rollback before zella_number_moves's
+sql: sql/zella_number_move_closed_destination.sql

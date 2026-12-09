@@ -1,0 +1,3 @@
+| File | What it does | Changes tables? |
+| --- | --- | --- |
+| `zella_setup_test_calls.sql` | Setup test calls (AA6, COM-11): live switch `setup_test_calls_live` (off), `setup_test_calls` (keeps the number called and whether it was the business's own Zella Voice number, not a key to the number, so a later number move is never blocked and the history stays with the business); `zella_setup_test_call_request` (businesses.manage, setup only, own numbers only, 5 a day, dry run while off; records only), `zella_setup_test_calls` | One table, one index, two functions, one switch; **built, not applied**; rollback keeps every row, refuses while the switch is on; tests `tests/aiphone_setup_test_calls/run.sh` (35 checks) |

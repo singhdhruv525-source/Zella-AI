@@ -1,0 +1,2 @@
+# brand name in full: after zella_transfer_numbers_us, zella_contact_window and zella_business_clock (its ORDER line)
+sql: sql/zella_brand_name_full.sql

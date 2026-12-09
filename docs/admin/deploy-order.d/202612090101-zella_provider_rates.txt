@@ -1,0 +1,1 @@
+sql: sql/zella_provider_rates.sql

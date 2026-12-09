@@ -288,7 +288,7 @@ done
 
 [ "$(hdr "$M" '^(select|create|do)' | wc -l)" = 9 ] && [ "$(hdr "$M" '^drop' | wc -l)" = 3 ] && [ "$(hdr "$R" '^drop' | wc -l)" = 3 ] \
   || bad "the headers lack the prebuild or drop statements"
-missing=$( { hdr "$M" '.'; hdr "$R" '.'; } | while IFS= read -r l; do grep -qF -- "$l" "$REPO/docs/admin/DEPLOY_ORDER.md" || echo x; done | wc -l)
+missing=$( { hdr "$M" '.'; hdr "$R" '.'; } | while IFS= read -r l; do grep -qF -- "$l" <(cat "$REPO/docs/admin/DEPLOY_ORDER.md" "$REPO"/docs/admin/deploy-steps/*.md) || echo x; done | wc -l)
 [ "$missing" = 0 ] && ok "every prebuild and drop statement in the headers is in docs/admin/DEPLOY_ORDER.md word for word" || bad "$missing header statements differ from DEPLOY_ORDER"
 # a matched form lead (its phone already on file, so it goes through the review path and its ON CONFLICT) submitted on
 # a copy: ok when it is accepted with no error. Each call uses a new customer on file and number

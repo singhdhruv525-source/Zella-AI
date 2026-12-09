@@ -1,0 +1,1 @@
+sql: sql/zella_payments_read_access.sql
