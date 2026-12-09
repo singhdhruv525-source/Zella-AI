@@ -1313,6 +1313,12 @@ It checks, in order:
        (`sql/zella_call_attempts_cap.sql`, built, not applied).
      - one unprompted message per customer per day per business;
      - one after-visit check-in per visit.
+       Enforced for every business, whatever its saved setting (owner decision PL7, 5 Dec 2026, D-104): the message
+       policy's "after every visit" choice is removed and a second check-in for the same visit is skipped with its
+       reason, including after an industry "after a visit" automation's check-in, which now carries its visit, and
+       after a work order's or job's "service completed" check-in, which carries the booking linked to it
+       (`appointments.record_id`); a draft that asks for a review stays a review request whatever its link becomes
+       (`message_drafts.review_request`) (`sql/zella_checkins_one_per_visit.sql`, built, not applied).
    - Replies to the customer are never capped.
 6. Stop conditions of the sequence (reply received, resolved, booked, closed).
 7. **Contact hours (REQ-MSG-07)**, on the **business's own clock** (the location's when it has one; owner, 2 Dec 2026,
@@ -4233,6 +4239,7 @@ Knowledge, Automations, Reports, Team, Settings.
 | D-198 | **Decided 5 Dec 2026 (one-time exception to `AUT-6`):** the hand edit of `n8n/workflows/zella-call-intelligence.json` in pull request #717 (commit 74b4e116: its Call plan Code node reads the model only from `call_intel_model`, no fallback model name) is allowed, because that workflow has no source file in `n8n/src` and `node n8n/src/build.mjs` does not write it (checked: a rebuild leaves the file byte for byte unchanged, so it can't undo or change the edit). Held follow-up: give that workflow a source file in `n8n/src` so it is built like the others. Also held (owner, same day): the missing-model alert stays out of #717 (`docs/MEMORY.md`, open problems) | owner, closed |
 | D-39 | WhatsApp, Instagram and Messenger as messaging channels: in launch scope or later (the current code has Meta workers; not yet a decision) | owner + counsel |
 | D-40 | Push notification service for the installed web app (Web Push directly, or a push provider) | owner |
+| D-104 | ~~After-visit check-ins per visit~~ **Decided 5 Dec 2026 (PL7):** at most 1 per visit, for every business; the "after every visit" choice is removed. A business that saved it keeps the saved value, with no effect (`DB-5`). Built in `sql/zella_checkins_one_per_visit.sql`, not applied (§9.3, `COM-4`) | owner, closed |
 | D-56 | Owners choosing their own phone tabs: decided as later work, not now (owner, 25 Nov 2026, §23.1d) | owner |
 | D-57 | Live call status for the phone's live strip ("Ava is on a call") and unread inbox counts: later, as their own task (owner, 25 Nov 2026, §23.1d) | owner |
 | D-58 | The Zella Voice app's look: the current Zella Voice theme or a new one from the Stitch file (owner: "we will decide theme later") | owner |
@@ -4315,6 +4322,7 @@ Knowledge, Automations, Reports, Team, Settings.
 | Profit check | Cost and margin are shown only to the two owners, everywhere, never to delegated approvers (round 6, closes D-72); the profit view includes add-on costs (round 2). Implemented on `claude/plan-step-ui` (commit 8efb34cd) | §17.1a, §17.3 |
 | Zella Voice app | A downloadable app on the App Store and Google Play for owners and their team, on the same backend; designed with the UXKIN plugin from the owner's Stitch file; look decided later. Published in the United States only; the platform admin controls app and self sign-up businesses like any other | REQ-MOB-01, REQ-MOB-13 to 17, `UX-24` |
 | Longest call | 10 minutes, then a transfer or a message; replaces the 20-minute rule | REQ-BIL-24, §17.0 |
+| After-visit check-ins (5 Dec, D-104) | At most 1 per visit, for every business (PL7); the business setting "after every visit" is removed. A second check-in for the same visit is skipped with its reason; a saved "after every visit" has no effect and is not rewritten | `COM-4`, §9.3 |
 | Calls at the same time (5 Dec, D-105) | From the plan: Core 2, Nova 5, Apex 10; Custom set per business by the Zella Voice owners (audited). Until the price list v11 is applied, businesses on other tiers keep the platform's 10 | §17.0, `BIL-8` |
 | Cancellation | Service continues to the end of the paid period, no refund for the rest (the price list's "promptly" is replaced) | REQ-BIL-44 |
 | First number at self sign-up | Bought instantly once the business has paid and passed the ID check, with no separate approval by an owner for that first number; applies once payments and the ID check are live (`BIZ-9`). Extra numbers later and number moves keep their approvals (changes the 2 Dec 2026 rule for this case only) | REQ-LC-03, REQ-LC-10, rulebook "Who the owner is" |

@@ -857,6 +857,33 @@ most often needed:
   built by a separate agent; recorded in `docs/SCHEMA_STATUS.md` once built). `docs/BACKEND_SCHEMA.md` shows only what
   is live: regenerated when a migration is applied to production, never for built but unapplied work; CLAUDE.md's
   "Keep them true" line is changed to say so in #214 (the owner merges). This settles CodeRabbit's recurring finding.
+- **Check-ins: at most 1 per visit (owner, 5 Dec 2026, PL7, D-104):** the message policy's "after every visit" choice
+  (`after_visit` = `all`) is removed and every business gets at most one after-visit check-in per visit, also when the
+  visit's check-ins are further apart than its `check_in_hours`, or written at the same moment (a lock per
+  customer, `DB-8`). An industry "after a visit" automation's check-in now carries its visit, so it counts too, also when a person approves it as a draft; a failed check-in can't be retried once its visit had another one.
+  An approved draft that asks for a review (its text carries the business's review link) stays a review request, as
+  outside draft mode, and never counts as the visit's check-in. This holds for a draft about something other than a
+  visit too: approved while the business has review requests off, it is skipped ("Review requests are off for this
+  business."), where before it went as a plain status update (backend review, 8 Dec 2026). Check-ins queued before the file with no visit, or beside
+  another for their visit, stop it (`CHECKINS_QUEUED`) until they have gone or a person ended them (8 Dec 2026,
+  CodeAnt). Saved values are not rewritten (`DB-5`); they have no
+  effect. Built in `sql/zella_checkins_one_per_visit.sql` (branch `claude/checkins-at-most-1-per-visit`), not applied;
+  the read only count of businesses that saved "all" is in `docs/admin/DEPLOY_ORDER.md`.
+  The file and its rollback wait at most 2 seconds for their lock on `followup_tasks`, as the other voice path files
+  (AI-12; it was 5, and the rollback had none); the queued check-ins scan under the lock stops after 2 seconds; the
+  retry trigger is made with `CREATE OR REPLACE TRIGGER`, so a re-run never takes an access exclusive lock (8 Dec
+  2026, tenant and backend reviews). Its test checks each timeout to within 2 to 4 seconds, with the lock holder
+  synchronized on `pg_locks` (it accepted up to 15 before, so a longer timeout passed), and refuses a stale template passed in
+  `ZPG_TEMPLATE` instead of letting `tests/lib/build_live.sh` rebuild it; its database names use the shared inline
+  claim, now `tests/lib/name_claim.sh` from main (`tests/checkins_one_per_visit/claim_test.sh`; 8 Dec 2026, CodeAnt
+  nitpicks). Then (8 Dec 2026, CodeAnt on #285): a work order's or job's "service completed" check-in names the booking
+  linked to it (`appointments.record_id`; before, it had no visit, so a later check-in for that booking went once the
+  customer window ended); a draft made from a message with the review link carries its own mark
+  (`message_drafts.review_request`), so a link changed or removed before approval no longer turns a review request
+  into a plain update that skips the review-request setting; and Zella Voice's admin retry check refuses a failed
+  check-in whose visit had another one since ("They already had a check in after their visit."), through the same
+  helpers as the trigger. The rollback drops the column only when the file created it (recorded in the archive, as
+  #727 does for its key); the drafts' marks are lost on rollback.
 - **Rollbacks, legal hold, booking codes, Google profiles (owner, 4 Dec 2026):** rollbacks stay exact (`NN-10`, `DB-4`
   unchanged); #217, #216, #206 and #208 closed by the owner. A legal hold always wins over provider recording deletion: a
   hold stops queued deletions at once and a deletion already in progress at the provider raises a team alert for a
