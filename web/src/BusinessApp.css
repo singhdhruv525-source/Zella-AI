@@ -1929,11 +1929,10 @@ html[data-zella-theme="glass"] .td-week-bar { background: rgba(255, 255, 255, 0.
 .ba-segment.full button { flex: 1; }
 
 /* Reviews */
-.rv-summary { display: grid; grid-template-columns: repeat(3, minmax(90px, auto)) 1fr; gap: 10px; margin-bottom: 14px; }
+.rv-summary { display: grid; grid-template-columns: repeat(3, minmax(90px, 1fr)); gap: 10px; margin-bottom: 14px; }
 .rv-summary > div { display: flex; flex-direction: column; justify-content: center; gap: 2px; padding: 12px 14px; border: 1px solid var(--ba-border); border-radius: var(--ba-radius-md); background: var(--ba-surface); }
 .rv-summary strong { font-size: 20px; line-height: 1.1; }
 .rv-summary span { color: var(--ba-muted); font-size: 12.5px; }
-.rv-summary .rv-source { flex-direction: row; align-items: center; gap: 8px; }
 .rv-list { margin: 0; padding: 0; list-style: none; }
 .rv-card { padding: 16px 18px; border-bottom: 1px solid var(--ba-border); }
 .rv-card:last-child { border-bottom: 0; }
@@ -1954,10 +1953,36 @@ html[data-zella-theme="glass"] .td-week-bar { background: rgba(255, 255, 255, 0.
 .rv-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 8px; }
 .rv-actions small { color: var(--ba-muted); }
 .rv-error { color: var(--ba-danger); }
+/* Google reviews card and profile chooser (D-87, D-90; patterns from UXKIN, D-82) */
+.rv-google { display: flex; flex-direction: column; gap: 8px; padding: 14px 16px; margin-bottom: 14px; }
+.rv-google-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.rv-google-head .ba-pill { margin-left: auto; }
+.rv-google-text { margin: 0; color: var(--ba-text); line-height: 1.5; }
+.rv-google-why { margin: 0; color: var(--ba-text-2); font-size: 13px; line-height: 1.5; }
+.rv-google-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.rv-google-actions .ba-btn { min-height: 44px; }
+.rv-google .ba-banner.warning, .ba-banner.warning.rv-note { border-color: var(--ba-warning-border); background: var(--ba-warning-bg); color: var(--ba-warning); }
+.rv-choices { margin: 0; padding: 0; list-style: none; border: 1px solid var(--ba-border); border-radius: var(--ba-radius-md); overflow: hidden; }
+.rv-choices li + li { border-top: 1px solid var(--ba-border); }
+.rv-choice { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; min-height: 56px; padding: 10px 14px;
+  border: 0; background: var(--ba-surface); color: var(--ba-text); font: inherit; text-align: left; cursor: pointer; }
+.rv-choice:hover:not(:disabled) { background: var(--ba-subtle); }
+.rv-choice:focus-visible { outline: 2px solid var(--ba-primary); outline-offset: -2px; }
+.rv-choice > span:first-child { display: flex; flex-direction: column; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
+.rv-choice small { color: var(--ba-muted); font-size: 12.5px; }
+.rv-choice.is-off { cursor: default; background: var(--ba-subtle); }
+.rv-choice .rv-choice-why { color: var(--ba-text-2); }
+.rv-choice-go { flex: none; color: var(--ba-muted); }
+.rv-confirm { flex-wrap: wrap; }
 @media (max-width: 720px) {
   .rv-summary { grid-template-columns: repeat(3, 1fr); }
-  .rv-summary .rv-source { grid-column: 1 / -1; }
   .rv-head .ba-pill { margin-left: 0; }
+}
+/* phone layout is under 768 wide, as the Modal's bottom sheet */
+@media (max-width: 767px) {
+  .rv-google-head .ba-pill { margin-left: 0; }
+  .rv-google-actions .ba-btn { flex: 1 1 100%; }
+  .rv-confirm .ba-btn { min-height: 44px; flex: 1 1 100%; }
 }
 
 /* Scorecards */
