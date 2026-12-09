@@ -17,8 +17,17 @@ schedule callbacks: `zella_call_schedule_callback` 6297b2b4, `zella_staff_create
 `zella_preset_field_privacy`, 12 `zella_checkout_never_sent`, 13 `zella_merge_ledger` (migration log 20261208180927 to
 20261208192357; all in `sql/MANIFEST`). **Held:** 02b (the n8n Event Router; production's is inactive) and 04c
 (`zella_owner_invitation_acceptance`: production's `zella_accept_my_invitations` is `13e7b4a7`, not `d7649fe0`). No live
-switch changed. **Follow-up:** `sql/zella_service_role_default_grants.sql` (#744, not merged or applied) revokes the
-`service_role` grants production's default privileges added on cards 08 and 09. Each section below says what it did.
+switch changed. **Follow-up:** `sql/zella_service_role_default_grants.sql` (#744) revokes the `service_role` grants production's
+default privileges added on cards 08 and 09: applied 9 Dec 2026 pm (below). Each section below says what it did.
+
+## Applied on 9 Dec 2026 pm
+
+Card 0 (read only) and Batch 1, each with the owner's approval and a read-only check before and after; cards and
+evidence in `docs/admin/handoff/deploy-9dec-pm/`. In order: A1 `zella_service_role_default_grants` (20261209103311),
+A2 `zella_plan_audit_member_reads` (20261209103428) and A3 `zella_delivery_summary_outcomes` (20261209103654); all in
+`sql/MANIFEST`. No live switch changed. No edge function deployed (`owner-provision-business` still waits for other
+files). **Next, ready but not applied:** Batch 2, A4 `zella_phone_routing_identity` then A5
+`zella_released_number_moves`, each with its own approval.
 
 ## Why the order matters
 
@@ -954,6 +963,39 @@ same window as these files. One person runs these changes, one at a time, from b
 `sql/rollback/zella_invitation_limits_rollback.sql`, takes the lock (never applied, so it could change), so run with
 these files it waits and then refuses (`ROLLBACK_DRIFT`) rather than remove the check.
 
+## Billing audit rows (pull request #257, replacing #211)
+
+**Done, 9 Dec 2026 pm (owner's approval, card A2; migration log 20261209103428).** Step 1 is applied: both policies
+as below (`f`), `zella_security_log` `ac7e2be9…` with its grants unchanged, one archive row (`7a694e75…`). Step 2, the
+`owner-provision-business` deploy, is not done (it needs other unapplied files).
+
+`sql/zella_plan_audit_member_reads.sql` was built, and the `owner-provision-business` change is not
+deployed. Owner decisions of 4 Dec 2026: on the admin pages only a Zella Voice owner (the owner or the
+partner, D-80) sees plan save rows (D-72);
+inside a business, staff and viewers see no billing row. Each step needs the owner's approval on its own, with a backup
+before and proof after (`NN-4`, `DEC-1`). The two steps don't depend on each other.
+
+1. Apply `sql/zella_plan_audit_member_reads.sql` (two row security policies, and the team screen's security log
+   `zella_security_log` leaves out plan save rows too; no data change). Verify:
+   `select polname, pg_get_expr(polqual, polrelid), polpermissive from pg_policy where polrelid = 'public.audit_logs'::regclass and polname like 'zella_audit_%';`
+   returns `zella_audit_hide_plan_saves` with `(action <> 'billing.plan_saved'::text)` and `zella_audit_billing_roles`
+   with the `starts_with` and `zella_has_role` expression, both `f`; and
+   `select md5(pg_get_functiondef('public.zella_security_log(uuid,integer,timestamp with time zone)'::regprocedure));`
+   returns `ac7e2be9c71daec569586269d39a92d3`. The file and its rollback wait at most 2 seconds for the ACCESS EXCLUSIVE
+   lock on `audit_logs` (`lock_timeout`): a lock held elsewhere stops them with nothing changed; run them again.
+2. Deploy `owner-provision-business`. Verify with a harmless read: signed in as an admin who isn't a Zella Voice
+   owner, Audit logs filtered to the action `billing.plan_saved` shows no rows; as a Zella Voice owner it shows them.
+3. Rollback if needed: `sql/rollback/run.sh sql/rollback/zella_plan_audit_member_reads_rollback.sql ...` (reopens the
+   exposure and puts production's security log back exactly), and redeploy the previous `owner-provision-business`. It
+   refuses, changing nothing, with `ROLLBACK_DRIFT` if either policy or the security log changed since or the security
+   log is gone, if the archived text isn't production's (stored md5 and text md5 both `7a694e75`; checked whenever the row is there,
+   even when the security log is already production's), or if an archive row
+   under this file's name belongs to another function (that row is kept); and with `ROLLBACK_ARCHIVE_MISSING` if the
+   security log is this file's version but its archive row is gone. It deletes only its own archive row. The file
+   itself refuses an archive row under its name for another function.
+
+Its place in `docs/admin/deploy-order.txt`: at the end (it needs only production).
+
 ## Offer code attempts (CodeRabbit finding, PR #219; 4 Dec 2026)
 
 **Done, 8 Dec 2026 (owner's approval, card 04d; migration log 20261208182137).** `sql/zella_offer_code_attempts.sql` is applied: check d3cffaba, claim 194a80a2, helper 5a6ad3f6. Checked read only afterwards; every value is in `docs/admin/handoff/deploy-8dec/evidence/deploy-log.md`. **What an operator does now: nothing.** The steps below are kept as the record of the apply, not as instructions: their pre-checks describe production before it. A rollback needs the owner's approval.
@@ -1158,6 +1200,8 @@ turns the stop on.
    build after it; both work without it (the extra counts are left out). Rollback:
    `sql/rollback/zella_delivery_summary_outcomes_rollback.sql` (the archived definition and grants, exactly), before
    step 3's rollback.
+   **Done, 9 Dec 2026 pm (owner's approval, card A3; migration log 20261209103654), ahead of steps 1 to 3 (it needs
+   none of them):** `ad61819d…`, grants the same set as before, one archive row, its `acl` record.
 4. The later parts (R12d, R12e) come after step 3, each with its own approval.
 5. Turning `payment_stop_live` on is a separate approval by both owners (one asks, the other approves), only after every
    part is applied and its dry run records have been checked.
@@ -1254,6 +1298,45 @@ select count(*) from public.business_members m
                     and lower(i.email) = (select lower(u.email) from auth.users u where u.id = m.user_id)
                     and (i.expires_at is null or i.expires_at > now()));
 ```
+
+## Assigning a number is a database rule (#169 rebuild R4)
+
+1. `sql/zella_admin_number_assign.sql`, after `sql/zella_number_moves.sql`, and after `sql/zella_phone_routing_identity.sql`
+   (#263) and `sql/zella_released_number_moves.sql` (#266) once those are approved (owner decision, 6 Dec 2026, one
+   implementation per concern, `ARC-7`). This file refuses a direct write that changes a number's business: only
+   `zella_number_move_complete` passes its guard (the move's row locked by the same transaction, the number moved
+   paused), so a direct update by the server key or by the database owner is refused, also after the move's hold. It
+   can't stop the database owner locking the move's row first or switching the trigger off. #263 also refuses a
+   business change made by the server key or a signed-in session outside a database function, and keeps a number and its saved voice id from changing in place, which
+   this file's edit now follows too (`PHONE_ROUTING_ID_IMMUTABLE`); #266 records every release, so a number deleted and
+   inserted again for another business is refused. The file also checks that `sql/zella_number_orders.sql`'s
+   `zella_number_assign_guard` (applied) is enabled and its version, as the assign relies on it for `NUMBER_RELEASE_OPEN`,
+   and that the plan limit trigger `zella_phone_capacity_trg` is enabled and production's version,
+   `sql/zella_plan_limits_closed.sql`'s or #288's (`VERSION_MISMATCH` otherwise): this file's capacity lock only makes
+   two changes to one business wait for each other, the limit is that trigger's. The function is now
+   `zella_admin_number_assign(uuid,uuid,text,text,text,uuid,text,text,text)` (the request's IP address and user agent
+   last, both optional, kept in the audit row) and refuses a reason under 3 characters (`REASON_REQUIRED`). Approval
+   needed (`NN-4`).
+   It also adds a trigger on `number_orders` (`zella_number_release_order_lock`): an open release order takes the
+   number's lock and looks again, so a release request made while an assign of that number is open waits and is
+   refused (`RELEASE_IN_USE`; CodeAnt Major on #607); the rollback drops it with the rest.
+2. Deploy `owner-provision-business` (`settings.ts` `number_assign` calls the function and passes the request's IP
+   address and user agent). Deployed before step 1, Assign a
+   number answers that it needs the database update and changes nothing (it never falls back to a direct write).
+
+3. `sql/zella_number_move_closed_destination.sql` (D-272), right after step 1: `zella_number_move_complete` cancels a
+   move whose receiving business was canceled or paused after approval, leaves the number where it is, audits both
+   businesses and raises an admin alert (`number_move_destination_closed`). It replaces only that function, and only
+   `sql/zella_number_moves.sql`'s version (`4ab99e2a`) or its own (`50ef298c`), `VERSION_MISMATCH` otherwise. Deploy
+   the web app with it or after it (the Numbers view says "Not moved..." for that answer; before it, an old page would
+   say "Moved" for a move the database canceled). Approval needed (`NN-4`). Verify: `tests/number_move_closed_destination/run.sh`.
+
+Web: the Numbers view's completion message (step 3). Rollback: the previous edge function first, then
+`sql/rollback/zella_number_move_closed_destination_rollback.sql` (puts `4ab99e2a` back exactly; before
+`sql/rollback/zella_number_moves_rollback.sql`, which refuses this file's version), then `sql/rollback/zella_admin_number_assign_rollback.sql`.
+It checks both triggers as made (definition md5 and enabled) besides the functions, and refuses any change
+(`ROLLBACK_DRIFT`); roll it back before `sql/rollback/zella_released_number_moves_rollback.sql`, which refuses while this
+file's triggers or functions remain.
 
 ## Invitation emails switch (#169 rebuild R6; D-113, D-145, D-146)
 
@@ -2215,7 +2298,12 @@ Tests: `tests/dispatch_destination/run.sh`, `tests/tenant_isolation/suite/dispat
 
 ## Service role grants after the 8 Dec 2026 deploy (cards 08 and 09)
 
-`sql/zella_service_role_default_grants.sql` is built, not applied. On production, Supabase's default privileges gave
+**Done, 9 Dec 2026 pm (owner's approval, card A1; migration log 20261209103311).** The three functions are
+`{postgres=X/postgres}` with md5s unchanged; the table `{postgres=arwdDxtm/postgres,service_role=r/postgres}`; the
+record lists the three functions and DELETE, INSERT, MAINTAIN, REFERENCES, TRIGGER, TRUNCATE, UPDATE, grantor postgres,
+nothing grantable.
+
+`sql/zella_service_role_default_grants.sql` was built for this. On production, Supabase's default privileges gave
 `service_role` EXECUTE on the three dispatch destination functions (`zella_sms_destination`,
 `zella_dispatch_destination_ok`, `zella_dispatch_destination_guard`) and every privilege on `auto_reload_cap_overrides`
 when cards 08 and 09 created them; the files meant postgres only for the functions and select only for the table (the

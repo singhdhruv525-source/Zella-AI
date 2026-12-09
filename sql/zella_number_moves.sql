@@ -122,6 +122,12 @@ begin
   return jsonb_build_object('id', m.id, 'status', m.status, 'hold_until', m.hold_until);
 end $$;
 
+-- zella_number_move_complete and sql/zella_admin_number_assign.sql's move guard (#607): the guard lets a number change
+-- business only when the move's row is locked by the same transaction (its xmax is that transaction's id) and the number
+-- is moved paused. So (1) never call this function inside a savepoint or an exception block: its row lock would then
+-- carry the subtransaction's id, and the guard refuses the move (NUMBER_MOVE_REQUIRED); and (2) keep the order below:
+-- the move's row locked first, the number updated, and only then the move's row updated to completed (the guard looks
+-- for an approved move). This comment is outside the function, so its md5 doesn't change.
 create or replace function public.zella_number_move_complete(p_actor uuid, p_id uuid)
 returns jsonb language plpgsql security definer set search_path = public as $$
 declare m public.number_moves; n public.business_phone_numbers;

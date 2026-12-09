@@ -172,3 +172,7 @@ zella_merge_ledger                       # log 20261208192357 (card 13; 13a, the
 # 9 Dec 2026 (owner: "Apply step 1 now"; scratchpad deploy log). Industry themes step 1; the file as on main (md5 8cc3de6f),
 # applied with lock_timeout 2s set before its begin, no change to the file.
 zella_industry_identity                  # log 20261209051404 (28 industries, 28 seeded identities; functions 401eec69, f54b3c77, e6c5aaae, 68c3b977)
+# 9 Dec 2026 pm (owner approved card 0 and Batch 1; docs/admin/handoff/deploy-9dec-pm/), each the file as on main, unchanged.
+zella_service_role_default_grants        # log 20261209103311 (card A1; 3 functions {postgres=X}, table service_role=r; revoked set recorded)
+zella_plan_audit_member_reads            # log 20261209103428 (card A2; zella_security_log 7a694e75 -> ac7e2be9, two restrictive policies)
+zella_delivery_summary_outcomes          # log 20261209103654 (card A3; zella_admin_agent_deliveries_summary 39670a0a -> ad61819d, grants unchanged)

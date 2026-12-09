@@ -42,3 +42,10 @@ test("Phone tab: the Connections card reads business_detail's connections, says 
   assert.match(tab, /\{data\.integrations\.length > 0 && \(/);
   assert.doesNotMatch(tab, /most connections aren't recorded here yet/);
 });
+
+test("admin pages: BUSINESS_NOT_AVAILABLE says paused or canceled, never suspended (writing guide)", () => {
+  const ops = src("admin/adminOps.jsx");
+  const line = ops.split("\n").find((l) => /^\s*BUSINESS_NOT_AVAILABLE:/.test(l)) ?? "";
+  assert.match(line, /"This business is paused or canceled\."/);
+  assert.doesNotMatch(line, /suspended/i);
+});
