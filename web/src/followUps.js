@@ -5,21 +5,22 @@ import { PAYMENT_PAUSED, pausedForPayment } from "./paymentStop.js";
 
 export const PAUSED_STATUS = "Paused";
 
-// [will, is doing, noun] per channel
+// [will, is doing, noun, Noun] per channel
 const CHANNEL = {
-  call: ["call", "calling", "call"],
-  sms: ["text", "texting", "text"],
-  email: ["email", "emailing", "email"],
+  call: ["call", "calling", "call", "Call"],
+  sms: ["text", "texting", "text", "Text"],
+  email: ["email", "emailing", "email", "Email"],
 };
 
 export function followLabel(f, stop) {
   if (pausedForPayment(f, stop)) return PAYMENT_PAUSED;
-  const [will, doing, noun] = CHANNEL[f.channel] ?? CHANNEL.call;
+  const [will, doing, noun, Noun] = CHANNEL[f.channel] ?? CHANNEL.call;
   const tries = `${f.attempts ?? 0} of ${f.max_attempts ?? 2} tries`;
   if (f.status === "pending") return `Zella Voice will ${will} to offer a new time`;
   if (f.status === "in_progress") return `Zella Voice is ${doing} to offer a new time`;
   if (f.status === "cancelled") return `Follow up ${noun} canceled`;
-  const o = { rescheduled: "Rebooked after the follow up call", wants_callback: "Asked for a call from the team", declined: "Declined a new time", no_answer: `No answer after ${tries}`, voicemail: `Voicemail after ${tries}`, failed: `Call failed after ${tries}`, sms_sent: "Text sent offering a new time" };
+  // the outcome follows the channel too (reviewer P3 on #682; the wording decided 9 Dec 2026)
+  const o = { rescheduled: `Rebooked after the follow up ${noun}`, wants_callback: "Asked for a call from the team", declined: "Declined a new time", no_answer: `No answer after ${tries}`, voicemail: `Voicemail after ${tries}`, failed: `${Noun} failed after ${tries}`, sms_sent: "Follow up text sent", email_sent: "Follow up email sent" };
   return o[f.outcome] ?? "Follow up finished";
 }
 
