@@ -46,9 +46,10 @@ begin
 end $$;
 -- live callbacks on a number and reason
 -- sql/zella_one_callback_per_transfer.sql (D-95) applied: one callback per call for a refused or failed transfer.
--- Read from zella_create_callback itself (one of that file's two versions), never from an archive row
+-- Read from zella_create_callback itself (one of that file's two versions, or sql/zella_emergency_callback_late_failure.sql's
+-- on them, which keeps D-95's merge), never from an archive row
 create function pg_temp.d95() returns boolean language sql as $$
-  select md5(pg_get_functiondef('public.zella_create_callback(uuid,text,text,text,text,timestamp with time zone,uuid,uuid,uuid,text,text)'::regprocedure)) in ('b4101afb7bd7287d40e8f73e877719b4', '2390e0c9ea43b34471c738d53e7aa705');
+  select md5(pg_get_functiondef('public.zella_create_callback(uuid,text,text,text,text,timestamp with time zone,uuid,uuid,uuid,text,text)'::regprocedure)) in ('b4101afb7bd7287d40e8f73e877719b4', '2390e0c9ea43b34471c738d53e7aa705', '0c1142fb262d5883b2b7545d9766ec3f', '5f43e8e3122f1e88f58bd4f3d1d92bd4');
 $$;
 create function pg_temp.live(p_number text, p_reason text) returns table (id uuid, customer_id uuid, summary text, priority text, call_id uuid)
 language sql as $$
