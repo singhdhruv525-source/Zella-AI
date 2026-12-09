@@ -234,6 +234,27 @@ N=$(note "$BN" payment_failed)
   && [ "$(q "select coalesce(data ->> 'autoPayOn', 'absent') from public.billing_email_intents where code = 'D1' and business_id = '$BN'")" = absent ] \
   && ok "no subscription row: automatic payment unknown, so no retry is promised and D1 carries no autoPayOn" || bad "no sub: $R / $N / $(q "select data ->> 'autoPayOn' from public.billing_email_intents where code = 'D1' and business_id = '$BN'")"
 reset
+# CodeAnt Major on #699 (9 Dec): an old invoice of a subscription the business has since replaced is read with ITS
+# setting, never the replacement's. B (auto pay off, send_invoice) replaces its subscription with one on automatic
+# payment; a late failure of the old one's invoice (no collection_method in it) must not promise a retry: unknown, so
+# no autoPayOn. An invoice that names its own collection_method is read by it, whatever the row says
+q "select public.zella_stripe_link_add('sub_B2', 'subscription', '$BB', false, 'checkout', null, null);
+   update public.subscriptions set external_subscription_id = 'sub_B2', metadata = metadata - 'collection_method' where business_id = '$BB'" > /dev/null
+R=$(evt evt_b9 invoice.payment_failed "$(inv in_B9 open subscription_cycle 109900 0 B insufficient_funds $NEXT)")
+N=$(note "$BB" payment_failed)
+[ "$R" = applied ] && [[ "$N" != *"try your card"* ]] \
+  && [ "$(q "select coalesce(data ->> 'autoPayOn', 'absent') from public.billing_email_intents where code = 'D1' and business_id = '$BB' and dedupe_key like '%in_B9%'")" = absent ] \
+  && ok "an old subscription's invoice after the business replaced it: the replacement's auto pay is never read (no retry promised, no autoPayOn)" \
+  || bad "replaced sub: $R / $N / $(q "select data ->> 'autoPayOn' from public.billing_email_intents where code = 'D1' and business_id = '$BB' and dedupe_key like '%in_B9%'")"
+q "update public.subscriptions set external_subscription_id = 'sub_B', metadata = metadata || '{\"collection_method\":\"send_invoice\"}' where business_id = '$BB'" > /dev/null
+reset
+R=$(evt evt_a10 invoice.payment_failed "$(inv in_A10 open subscription_cycle 109900 0 A insufficient_funds $NEXT | python3 -c 'import json,sys; o=json.load(sys.stdin); o["collection_method"]="send_invoice"; print(json.dumps(o))')")
+N=$(note "$BA" payment_failed)
+[ "$R" = applied ] && [[ "$N" != *"try your card"* ]] \
+  && [ "$(q "select coalesce(data ->> 'autoPayOn', 'absent') from public.billing_email_intents where code = 'D1' and business_id = '$BA' and dedupe_key like '%in_A10%'")" = false ] \
+  && ok "an invoice that says it is sent for payment by hand (send_invoice) promises no retry, whatever the subscription row says" \
+  || bad "invoice collection_method: $R / $N / $(q "select data ->> 'autoPayOn' from public.billing_email_intents where code = 'D1' and business_id = '$BA' and dedupe_key like '%in_A10%'")"
+reset
 # CodeAnt on #699 (P1): the switch on but this business not stopped (stubbed) is never called a stop
 q "create or replace function public.zella_payment_stop(p_business uuid) returns jsonb language sql stable as \$\$ select jsonb_build_object('stopped', false, 'enforced', true) \$\$" > /dev/null
 evt evt_a0 invoice.payment_failed "$(inv in_A0 open subscription_cycle 109900 0 A insufficient_funds $NEXT)" > /dev/null

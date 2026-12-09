@@ -21,7 +21,8 @@
 --      your receptionist is not paused" or "Your service stays on meanwhile". It says service is stopped until the bill
 --      is paid (or the payment confirmed) only while the one check really enforces the stop (payment_stop_live on;
 --      never claimed while it is a dry run or not installed); "We will try your card again" only with automatic payment
---      on (Stripe retries, D-136) and a retry Stripe has scheduled (next_payment_attempt); otherwise "Pay the bill in Settings, Billing". D1 and D2, queued by the same change,
+--      on (Stripe retries, D-136; read from the invoice's own collection method, else from the subscription row only when it
+--      is the invoice's own subscription, never a replacement's: CodeAnt on #699) and a retry Stripe has scheduled (next_payment_attempt); otherwise "Pay the bill in Settings, Billing". D1 and D2, queued by the same change,
 --      get the fact stopped (true or false) so the email says the same (_shared/businessEmails.js), autoPayOn from the
 --      same subscription row (no retry date with auto pay off, D-136), and callsForwarded: true only when the call gate
 --      (zella_call_gate, when installed) answers 'forward' for the business (D-76, D-126, G-37). "Stopped" means the
@@ -70,7 +71,7 @@ declare s text; d text;
   known constant jsonb := '{
     "public.zella_billing_nonpayment_sweep()": ["3c0ff3871fd640b0a5751034a1cc7473", "07c64fb3e43fe988346276e5890cc8e8"],
     "public.zella_billing_email_subscription_trg()": ["8130723234b64a042764106d636eb830", "f0b564280b22650010200165e000446c"],
-    "public.zella_stripe_payment_problem(billing_events,jsonb,text)": ["27fa5c9cc7756be6c83a823ddb5a1865", "ae26a8ce00155c570a96807135454804"],
+    "public.zella_stripe_payment_problem(billing_events,jsonb,text)": ["27fa5c9cc7756be6c83a823ddb5a1865", "ba858e5f622b2324e4c69eb7eac84fd1"],
     "public.zella_admin_platform_email_release(uuid,text)": ["c0fe74e7fde7d1f56e97991dc7022b74", "14adb301abe8139b655aecccd26ef63f"]
   }';
 begin
@@ -139,9 +140,13 @@ begin
   /* zella_billing_stop_words (D-63, D-136, D-142; NN-11): the words say service is stopped only while the one check
      really enforces it, and that the card is tried again only with automatic payment on (Stripe retries then) */
   select * into s from public.subscriptions where business_id = v_biz;
-  -- known only from this business's Stripe subscription row (Checkout's default is charge_automatically); with no such
-  -- row it stays unknown (null): no retry is promised and D1/D2 carry no autoPayOn (CodeAnt on #699)
-  v_on := case when s.id is not null and s.provider = 'stripe'
+  -- the invoice's own collection method when it names one; else this business's Stripe subscription row, only when it
+  -- is the invoice's own subscription (Checkout's default is charge_automatically): an old invoice arriving after the
+  -- business replaced its subscription never reads the replacement's setting (CodeAnt Major on #699). Otherwise it
+  -- stays unknown (null): no retry is promised and D1/D2 carry no autoPayOn (CodeAnt on #699)
+  v_on := case when coalesce(o ->> 'collection_method', '') <> '' then o ->> 'collection_method' <> 'send_invoice'
+               when s.id is not null and s.provider = 'stripe' and coalesce(b ->> 'subscription', '') <> ''
+                    and s.external_subscription_id is not distinct from b ->> 'subscription'
                then coalesce(s.metadata ->> 'collection_method', 'charge_automatically') <> 'send_invoice' end;
   if to_regprocedure('public.zella_payment_stop(uuid)') is not null then
     -- an actual stop that is enforced: both facts of the one check, never the switch alone (CodeAnt on #699), from one
