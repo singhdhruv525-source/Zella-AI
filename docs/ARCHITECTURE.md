@@ -3228,6 +3228,48 @@ unknown price or an open plan change raises an alert and no bill is guessed. Own
 upgrade or extra line while a credit waits is allowed and prorated; keeping the credit out of that change and
 correcting the bill is G-23, which must be applied before payments are switched on.
 
+**A change while the early bill's credit waits (D-143, D-144, G-23; `sql/zella_prepaid_changes.sql`, built, not
+applied).** An upgrade or an extra line is invoiced at once, and that invoice would sweep our pending credit. Both
+confirms queue through `zella_prepaid_change_gate` (the subscription, then the bill row, locked): with the credit placed
+and more than 1 hour before the renewal, the bill goes `replacing`, the credit is deleted (`prepay_credit_delete:<item>`)
+and the change is held unchanged in `waiting_changes`; once Stripe deleted it, the held changes are sent under their
+original keys one at a time, oldest first, each only after the one before it was answered or refused (never two updates
+of the subscription in flight), and once Stripe answered every change the credit is re-created for the bill's total (`...:v<n>:credit_r<k>`). A delete
+Stripe refuses because the renewal used the credit releases the change at once. Inside the last hour nothing is swapped:
+a confirm is refused `CHANGE_AFTER_RENEWAL` (detail `renews_at` on the business's clock), nothing is queued or held, and
+the owner makes the change after the renewal (a held change would carry a stale 15-minute quote). While an early
+bill's credit is `unknown` (its reply lost) and that bill covers the coming renewal, a confirm is refused
+`CHANGE_BLOCKED_BILLING` (detail `{"reason": "credit_unknown"}`), nothing is queued or held; the refusal rolls the confirm
+back, so no alert is written there, and the bill's urgent `prepaid_credit_unknown` alert says plan changes are refused
+until it is settled. When a bill is withdrawn with changes held: automatic payment turned on releases them by the normal
+path once the credit delete is answered; the business cancelling or its subscription ending drops each unsent held
+change (its row `cancelled`, audit `billing.prepaid_change_dropped` with the reason, urgent alert
+`prepaid_change_dropped`), never sent; a confirm that would be held while the business is cancelling or its subscription
+has ended is refused `CHANGE_BLOCKED_BILLING` (detail `{"reason": "cancelling"}`), so the owner is never told "confirmed"
+for a change that is then dropped (a business with no live bill is not affected). When the change is paid (`zella_stripe_grant_subscription_update`), or a downgrade is scheduled or an extra
+line ends (R2), the bill is corrected: unpaid, v<n> is voided first, its credit is deleted only after Stripe confirmed
+the void (a payment that lands in between makes Stripe refuse the void; the paid bill keeps its credit, then swaps it
+for the new total as below), and only then v<n+1> is issued on the same row (its C1 says which bill it replaces; Pay now on the old one refuses `BILL_REPLACED` with `replaced_by`);
+paid, the credit is swapped for the new total (delete first, never two credits) and a top-up bill is issued for the
+difference (`...:topup_invoice | topup_item | topup_finalize`; the period opens only when both are paid) or, for a lower
+total, an urgent refund alert (no automatic refunds: a Zella Voice owner refunds from the admin dashboard, G-08). A later change that lowers the total to what was paid withdraws an unpaid top-up
+(voided, or its draft and then its item deleted). A top-up Stripe refuses for good is withdrawn and recorded `owed` with
+its exact amount, with an urgent alert to bill it (unless a later change already brought the total back to what was
+paid while that step was on its way: then it is withdrawn as not needed, never owed). A paid bill's unpaid top-up is
+removed when the business leaves by the answer of its step on its way, never on a stale state (a finalized one voided; a
+draft delete refused after a lost finalize followed by the void), and a top-up paid before our void answered raises the
+urgent refund alert for the amount no longer needed. A change already released but never at Stripe when the business
+leaves is cancelled like a held one; one whose last result is unknown is resent with its key, never cancelled blind,
+with the urgent alert `prepaid_change_uncertain`; a released change whose reply was lost past Stripe's idempotency
+window is never taken as answered (the next change and the credit wait, urgent alert `prepaid_change_unknown`), and a
+top-up step waiting to be resent is never cancelled before its answer removes the top-up; the service stays on (owner, 5 Dec 2026; BIL-4). Billing it again
+and keeping the new plan's allowances until it is paid is G-38, a go-live blocker; until then each renewal with an
+owed top-up raises "Owed top-up at renewal: G-38 not built". A later change that brings the total back to what the bill
+paid clears an owed top-up (`void`, the amount, audit row and alert kept as history, the alert resolved). Inside the last hour the renewal invoice carries the difference, and one that
+comes back below 0 raises "renewal over-credited". The owner's invoice list adds `prepaid`, `covers_from`, `replaces`.
+The G-03 cleanup order, refusal classes and lost-reply handling hold in G-23's own copies of those steps (a lost top-up
+step raises `prepaid_step_held`), and each of the 26 functions G-23 creates is md5-guarded in its apply and rollback.
+
 ### 17.9 Refunds and cancellation
 
 | ID | Requirement |

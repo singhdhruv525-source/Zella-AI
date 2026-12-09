@@ -1108,7 +1108,8 @@ turns the stop on.
 5c. `sql/zella_prepaid_bills.sql` (G-03, D-138), after step 5a (and step 5b when it is applied) and the billing chain to `sql/zella_extra_line_money_rules.sql`
    (it refuses with `VERSION_MISMATCH` otherwise). It changes `zella_payment_stop` (`699b943a…` to `3e8e65c9…`),
    `zella_stripe_grant_subscription_cycle` (`96ca750a…` to `50773555…`), `zella_billing_email_invoice_trg` (`9ed45258…`
-   to `64f26592…`) and `zella_stripe_on_invoice_finalized` (`a29576fe…` to `803a18ba…`), adds `prepaid_bills` and its functions, and needs the billing worker that calls
+   to `64f26592…`) and `zella_stripe_on_invoice_finalized` (`a29576fe…` to `803a18ba…`), adds `prepaid_bills` and its 37
+   functions (each absent or exactly its version, md5, in the apply and the rollback), and needs the billing worker that calls
    `zella_prepaid_bill_sweep` (deploy it after this file; an older worker simply issues no early bills). It takes
    `zella_schema_change` and then `zella_billing_chain`. Not before payments go live: G-23 and the early bill email
    follow-up must be applied first. Verify: `select count(*) from public.prepaid_bills;` gives 0 while payments are off.
@@ -1116,6 +1117,18 @@ turns the stop on.
    delete an invoice item that is already on an invoice. The file reads `invoice_not_editable` (the fake's code) as
    "used by the renewal"; any other code falls to the safe hold (the credit stays deleting, the urgent alert
    `prepaid_credit_unresolved`, the cleanup stops), so a different real code is safe but needs a person each time.
+5d. `sql/zella_prepaid_changes.sql` (G-23, D-143, D-144), after step 5c (it refuses with `VERSION_MISMATCH` otherwise).
+   It changes 20 functions by md5 guard (archived first): the two confirms (`zella_owner_plan_change_confirm`
+   `c48b353e…` to `fb532234…`, `zella_owner_extra_line_confirm` `9bd772d2…` to `18b014f9…`) through the gate,
+   `zella_stripe_after_extra_update`, `zella_stripe_after_schedule`, `zella_stripe_grant_subscription_update`,
+   `zella_owner_invoice_pay_status`, `zella_owner_invoices`, and thirteen of step 5c's prepaid functions; it adds the
+   G-23 columns to `prepaid_bills`, the status `replacing`, the gate, the top-up chain, `zella_stripe_after_upgrade` and
+   `zella_stripe_after_extra_end`. Each of the 26 functions it creates must be absent or exactly its version (md5), in the
+   apply and the rollback. It takes `zella_schema_change` and then `zella_billing_chain`. Before payments go
+   live. Verify: `select count(*) from public.prepaid_bills where status = 'replacing';` gives 0 while payments are off.
+   **Hard blocker: payments must not go live before G-38 lands** (owner, 5 Dec 2026). `payments_live` is one switch
+   for everything, so this path can't be kept off alone. Until G-38, a top-up Stripe refuses is recorded `owed` and
+   each renewal with it raises "Owed top-up at renewal: G-38 not built".
 6. Turning `payment_stop_live` on is a separate approval by both owners (one asks, the other approves), only after every
    part is applied and its dry run records have been checked.
    **Blockers before step 6 (D-153):**
@@ -1128,8 +1141,10 @@ turns the stop on.
      `select md5(pg_get_functiondef('public.zella_payment_stop(uuid)'::regprocedure));` gives `699b943a…` (or the
      version of a later file that extends it, such as #703's).
 
-Rollback, newest part first (`sql/rollback/zella_prepaid_bills_rollback.sql` first: it refuses while any early bill
-exists; then `sql/rollback/zella_payment_stop_packs_rollback.sql`, then `sql/rollback/zella_payment_stop_renewal_rollback.sql`: the R12a, R12d and R12e
+Rollback, newest part first (`sql/rollback/zella_prepaid_changes_rollback.sql` first: it refuses while a bill holds G-23
+data (a reissued version, a replacement, a held change, a top-up); then `sql/rollback/zella_prepaid_bills_rollback.sql`: it
+refuses while any early bill exists; then `sql/rollback/zella_payment_stop_packs_rollback.sql`, then
+`sql/rollback/zella_payment_stop_renewal_rollback.sql`: the R12a, R12d and R12e
 rollbacks refuse while it is applied); `sql/rollback/zella_payment_stop_rollback.sql` last (it refuses with `ROLLBACK_IN_USE` while a
 later part still asks the check). Every part's rollback refuses while the switch is on (`ROLLBACK_SWITCH_ON`) or a
 request to turn it on waits (`ROLLBACK_REQUEST_WAITING`), under the switch's own lock: an owner turns the switch off

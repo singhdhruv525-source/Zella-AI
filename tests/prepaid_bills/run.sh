@@ -73,6 +73,8 @@ q "delete from public.billing_stripe_links where stripe_id = 'price_F'" > /dev/n
 [ "${ZT_BEFORE:-0}" = 1 ] && { fin; exit 1; }
 
 apply_cycle $M
+# ZT_WITH=zella_prepaid_changes: the same checks with G-23 applied on top (it replaces several of these functions)
+if [ -n "${ZT_WITH:-}" ]; then apply "$ZT_WITH" && ok "with $ZT_WITH applied on top" || { bad "$ZT_WITH: $(apply_err "$ZT_WITH")"; fin; exit 1; }; fi
 
 # ---- helpers
 bill() { q "select $2 from public.prepaid_bills where business_id = '$1'"; }
