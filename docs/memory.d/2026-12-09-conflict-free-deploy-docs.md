@@ -1,6 +1,6 @@
 # 9 Dec 2026: one file per change for the deploy order, deploy steps, pending status rows and memory entries
 
-The owner approved a structural fix ("Fix the files", 9 Dec 2026): nearly every pull request appended to the same lines
+The owner approved a structural fix (D-275, "Fix the files (Recommended)", 9 Dec 2026): nearly every pull request appended to the same lines
 of `docs/admin/deploy-order.txt`, `docs/admin/DEPLOY_ORDER.md`, `docs/SCHEMA_STATUS.md` and `docs/MEMORY.md`, so each
 merge made every other open pull request conflict.
 
