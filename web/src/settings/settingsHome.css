@@ -50,7 +50,7 @@
 .zh-pages { margin: 0; padding: 0; list-style: none; }
 .zh-pages a { display: flex; align-items: center; justify-content: space-between; gap: var(--zella-space-2); min-height: 40px; padding: 0 var(--zella-space-3); border-radius: var(--zs-radius-sm); color: var(--zs-text-2); font-size: var(--zella-text-base); text-decoration: none; transition: transform .15s cubic-bezier(0.22, 1, 0.36, 1); }
 .zh-pages a:hover { background: var(--zs-subtle); color: var(--zs-text); }
-.zh-pages a.here { background: var(--zs-surface); color: var(--zs-text); font-weight: 500; box-shadow: inset 3px 0 0 var(--zella-live); }
+.zh-pages a.here { background: var(--zs-surface); color: var(--zs-text); font-weight: 500; box-shadow: inset 3px 0 0 var(--crm-accent, var(--zella-primary)); }
 .zh-pages a > :last-child { display: none; }
 .zh-pages .zh-icon { width: 28px; height: 28px; }
 .zh-page-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
