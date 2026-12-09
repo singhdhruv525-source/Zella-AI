@@ -112,3 +112,14 @@ test("closing the pop-up reads the list again for the next export to announce", 
   assert.match(pop, /readRef\.current = read;/);
   assert.match(pop, /setJob\(null\);\s*readRef\.current\?\.\(\);/);
 });
+
+// Impeccable Design Review nitpicks on #269 (OwnerExport.jsx:59 and :64): on a phone, "Open files" (a small button,
+// 28px) and "Ask for an export" are at least the 44px tap minimum (--zella-tap-min)
+test("the owner export's two actions are at least 44px tall on phones", async () => {
+  const { readFileSync } = await import("node:fs");
+  const jsx = readFileSync(new URL("../src/settings/OwnerExport.jsx", import.meta.url), "utf8");
+  const css = readFileSync(new URL("../src/settings/settings.css", import.meta.url), "utf8");
+  assert.match(jsx, /className="zs-btn sm zs-export-action"[^>]*onClick=\{\(\) => openFiles\(j\)\}/);
+  assert.match(jsx, /className="zs-btn primary zs-export-action"[^>]*onClick=\{ask\}/);
+  assert.match(css, /@media \(max-width: 767px\) \{\n  \.zs-btn\.zs-export-action \{ height: auto; min-height: var\(--zella-tap-min\); \}\n\}/);
+});

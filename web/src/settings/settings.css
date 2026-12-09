@@ -313,3 +313,8 @@
 @media (max-width: 600px) {
   .zs-btn.zs-move-action { align-self: stretch; width: 100%; }
 }
+/* The owner's whole business export (OwnerExport.jsx): its two actions meet the 44px tap minimum on phones
+   (Impeccable Design Review on #269); two classes win over the shared .zs-btn and .zs-btn.sm heights */
+@media (max-width: 767px) {
+  .zs-btn.zs-export-action { height: auto; min-height: var(--zella-tap-min); }
+}

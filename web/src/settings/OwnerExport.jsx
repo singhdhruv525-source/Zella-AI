@@ -56,12 +56,12 @@ export default function OwnerExport({ w }) {
               {list.map((j) => (
                 <li key={j.id}>
                   <div><strong>Asked {when(j.asked_at)}</strong><small>{exportWords(j)}</small></div>
-                  {j.can_open && <button type="button" className="zs-btn sm" disabled={Boolean(busy)} onClick={() => openFiles(j)}>{busy === j.id ? "Opening…" : "Open files"}</button>}
+                  {j.can_open && <button type="button" className="zs-btn sm zs-export-action" disabled={Boolean(busy)} onClick={() => openFiles(j)}>{busy === j.id ? "Opening…" : "Open files"}</button>}
                 </li>
               ))}
             </ul>
             <div className="zs-actions">
-              <button type="button" className="zs-btn primary" disabled={Boolean(busy) || open} onClick={ask}>{busy === "ask" ? "Asking…" : "Ask for an export"}</button>
+              <button type="button" className="zs-btn primary zs-export-action" disabled={Boolean(busy) || open} onClick={ask}>{busy === "ask" ? "Asking…" : "Ask for an export"}</button>
             </div>
             {links && (
               <div className="zs-sub-card" role="region" aria-label="Your export's files">
