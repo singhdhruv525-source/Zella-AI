@@ -11,7 +11,7 @@ import { RecordWorkflow, WorkflowSettings } from "./RecordWorkflow";
 import { WORKFLOW_EVENT_LABELS } from "./workflowLogic";
 import { useServerPages, useSettled } from "./crm/paging";
 import { linkIdsOf, linkTitle, LINK_BATCH } from "./crm/links";
-import { assigneeChoices } from "./crm/assignee";
+import { assigneeChoices, dueLocked } from "./crm/assignee";
 
 // One set of screens for every industry. The business's record types
 // (fields, statuses, names) come from crm_record_types.
@@ -267,6 +267,8 @@ function RecordModal({ workspace, type, record, canManage, onBook, onClose, onSa
   const canChangeSecrets = ["owner", "admin", "manager"].includes(workspace.role);
   // only owners, admins and managers assign work (owner decision D-91); the database refuses anyone else
   const canAssign = ["owner", "admin", "manager"].includes(workspace.role);
+  // staff: the date of dated assigned work that links to another record is read-only (dueLocked, the guard's rule)
+  const lockDue = dueLocked({ canAssign, type, record, data });
   const related = useLoad(async () => {
     if (isNew) return [];
     const res = await supabase.rpc("zella_record_related", { p_record_id: record.id });
@@ -365,7 +367,9 @@ function RecordModal({ workspace, type, record, canManage, onBook, onClose, onSa
               <Assignee id={record?.assigned_to} nameOf={roster.nameOf} />
             </Field>
           )}
-          <Field label="Due"><input type="datetime-local" value={due} onChange={(e) => setDue(e.target.value)} /></Field>
+          <Field label="Due" hint={lockDue ? "Only an owner, admin or manager can change the date of assigned work that links to another record." : undefined}>
+            <input type="datetime-local" value={due} disabled={lockDue} onChange={(e) => setDue(e.target.value)} />
+          </Field>
         </div>
         {type.link_person && (
           <PersonPicker businessId={workspace.id} label={workspace.terminology?.customer ?? "Person"} value={person} onChange={setPerson} hint="Optional. Links this to someone you already have." />

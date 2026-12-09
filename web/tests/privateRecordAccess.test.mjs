@@ -71,3 +71,24 @@ test("an assignee's initials are hidden from screen readers; the name is read on
   const leads = src("../src/BusinessLeads.jsx");
   assert.match(leads, /<span className="ba-avatar xs" aria-hidden="true">\{initials\(name\)\}<\/span>\{name\}/);
 });
+
+// Impeccable Design Review nitpick on #255 (BusinessRecords.jsx:304): a staff member's assigned, open, dated work that
+// links to another record can't have its date changed or cleared (the guard reads it as a new access window and refuses
+// the whole save), so the date is shown read-only with the reason, before they try.
+test("staff see a locked due date on dated assigned work that links to another record", async () => {
+  const { dueLocked } = await import("../src/crm/assignee.js");
+  const type = { fields: [{ key: "car", type: "record" }, { key: "note", type: "text" }] };
+  const record = { assigned_to: "u1", closed_at: null, archived_at: null, due_at: "2026-12-10T09:00:00Z" };
+  const car = { car: "0f1e2d3c-4b5a-6978-8796-a5b4c3d2e1f0" };
+  assert.equal(dueLocked({ canAssign: false, type, record, data: car }), true);
+  assert.equal(dueLocked({ canAssign: true, type, record, data: car }), false, "managers and above change it");
+  assert.equal(dueLocked({ canAssign: false, type, record: { ...record, due_at: null }, data: car }), false, "an undated job may be given a date");
+  assert.equal(dueLocked({ canAssign: false, type, record: { ...record, assigned_to: null }, data: car }), false, "unassigned work grants nothing");
+  assert.equal(dueLocked({ canAssign: false, type, record: { ...record, closed_at: "2026-12-09T09:00:00Z" }, data: car }), false, "closed work grants no link");
+  assert.equal(dueLocked({ canAssign: false, type, record: { ...record, archived_at: "2026-12-09T09:00:00Z" }, data: car }), false);
+  assert.equal(dueLocked({ canAssign: false, type, record, data: { note: "x" } }), false, "no link");
+  assert.equal(dueLocked({ canAssign: false, type, record, data: { car: "not a uuid" } }), false, "only a record id counts, as in the guard");
+  assert.equal(dueLocked({ canAssign: false, type, record: null, data: car }), false, "a new record");
+  assert.match(records, /<input type="datetime-local" value=\{due\} disabled=\{lockDue\}/);
+  assert.match(records, /Only an owner, admin or manager can change the date of assigned work that links to another record\./);
+});
