@@ -16,7 +16,7 @@ before and proof after (`NN-4`, `DEC-1`). The two steps don't depend on each oth
    lock on `audit_logs` (`lock_timeout`): a lock held elsewhere stops them with nothing changed; run them again.
 2. Deploy `owner-provision-business`. Verify with a harmless read: signed in as an admin who isn't a Zella Voice
    owner, Audit logs filtered to the action `billing.plan_saved` shows no rows; as a Zella Voice owner it shows them.
-3. Rollback if needed: `sql/rollback/run.sh sql/rollback/zella_plan_audit_member_reads_rollback.sql ...` (reopens the
+3. Rollback if needed: `sql/rollback/run.sh sql/rollback/zella_plan_audit_member_reads_rollback.sql`, connected through PGHOST, PGPORT, PGUSER and PGDATABASE (or `-h`, `-p`, `-U`, `-d` after the file; reopens the
    exposure and puts production's security log back exactly), and redeploy the previous `owner-provision-business`. It
    refuses, changing nothing, with `ROLLBACK_DRIFT` if either policy or the security log changed since or the security
    log is gone, if the archived text isn't production's (stored md5 and text md5 both `7a694e75`; checked whenever the row is there,
@@ -25,4 +25,4 @@ before and proof after (`NN-4`, `DEC-1`). The two steps don't depend on each oth
    security log is this file's version but its archive row is gone. It deletes only its own archive row. The file
    itself refuses an archive row under its name for another function.
 
-Its place in `docs/admin/deploy-order.txt`: at the end (it needs only production).
+Its place in the deploy order (`docs/admin/deploy-order.d/`): at the end (it needs only production).

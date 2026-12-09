@@ -21,7 +21,7 @@ time after cards 08 and 09; nothing else depends on it, and no function body, ta
    to another role (CodeAnt, round 3); the record says so (`select_grantable`).
 3. Read only, after: each function `{postgres=X/postgres}`, the table `{postgres=arwdDxtm/postgres,service_role=r/postgres}`
    (`r`, never `r*`: the file checks the grant option too, not only the privilege names), the md5s unchanged.
-4. Rollback if needed: `sql/rollback/run.sh sql/rollback/zella_service_role_default_grants_rollback.sql ...` grants back
+4. Rollback if needed: `sql/rollback/run.sh sql/rollback/zella_service_role_default_grants_rollback.sql`, connected through PGHOST, PGPORT, PGUSER and PGDATABASE (or `-h`, `-p`, `-U`, `-d` after the file), grants back
    exactly what the file recorded, WITH GRANT OPTION where the right had it (refuses with `ROLLBACK_DRIFT` if the grants or a function changed since).
 
 Tests: `tests/service_role_default_grants/run.sh` (its fixture grants `service_role` first, as production has it).

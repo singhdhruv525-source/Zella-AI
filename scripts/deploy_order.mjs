@@ -16,6 +16,12 @@ const FILE_RE = /^(\d{12})-([A-Za-z0-9_]+)\.txt$/;
 export function parseEntry(fileName, text) {
   const m = FILE_RE.exec(fileName);
   if (!m) throw new Error(`${fileName}: the name must be <YYYYMMDDHHMM>-<sql file name>.txt`);
+  // the time decides the order, so it must be a real one (CodeAnt on #753): month 13 or 24:00 would sort silently
+  const [y, mo, d, h, mi] = [m[1].slice(0, 4), m[1].slice(4, 6), m[1].slice(6, 8), m[1].slice(8, 10), m[1].slice(10, 12)].map(Number);
+  const t = new Date(Date.UTC(y, mo - 1, d, h, mi));
+  if (t.getUTCFullYear() !== y || t.getUTCMonth() !== mo - 1 || t.getUTCDate() !== d || t.getUTCHours() !== h || t.getUTCMinutes() !== mi) {
+    throw new Error(`${fileName}: ${m[1]} is not a real date and time (YYYYMMDDHHMM)`);
+  }
   const name = m[2];
   const entry = { file: fileName, name, after: [], declare: "" };
   let sql = null;

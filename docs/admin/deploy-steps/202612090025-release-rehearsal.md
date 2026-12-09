@@ -1,9 +1,9 @@
 ## Release rehearsal (QA-5; 5 Dec 2026)
 
-The order of every pending file is now also kept machine readable in `docs/admin/deploy-order.txt`, one file per line
-in apply order. The sections above stay the explanation in words; the two change together, in the same pull request
+The order of every pending file is now also kept machine readable in `docs/admin/deploy-order.d/`, one small file per
+pending migration, which `scripts/deploy_order.mjs` assembles into one line per file in apply order. The sections above stay the explanation in words; the two change together, in the same pull request
 as the migration they are about. The sections above give the order only for the files they cover, in prose, so they
-can't be parsed reliably; the text file is the one the rehearsal reads.
+can't be parsed reliably; the assembled order is the one the rehearsal reads.
 
 - **Pending** means a file of `sql/` that is neither in `sql/MANIFEST` (applied after the baseline) nor in
   `docs/admin/before-baseline.txt` (the files from before the 4 Nov 2026 baseline: every file of the repository's
@@ -30,7 +30,7 @@ can't be parsed reliably; the text file is the one the rehearsal reads.
   `zella_tenant_mismatch_log`, `zella_record_suggestion_tenant`, `zella_voice_model_list`, `zella_call_attempts_cap`,
   `zella_envelope_reminders` and `zella_dispatch_destination` before `zella_money_dates` (each depends only on
   production or on files before it): 138 pending. Merging main again on 6 Dec 2026 added 12, each before
-  `zella_money_dates` after its prerequisites (`docs/admin/deploy-order.txt` says why for each): the two erasure fixes,
+  `zella_money_dates` after its prerequisites (the deploy order (`docs/admin/deploy-order.d/`) says why for each): the two erasure fixes,
   `zella_envelope_followup_texts`, `zella_reminder_retry_wait`, `zella_payment_stop` and `zella_payment_stop_writes`,
   `zella_auto_reload_cap_max`, `zella_calls_at_same_time`, `zella_owner_invitation_acceptance`,
   `zella_preset_field_privacy` and `zella_brand_name_full`; and `zella_rollback_approvals` right before

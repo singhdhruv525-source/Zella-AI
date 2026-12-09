@@ -43,6 +43,13 @@ test("a name listed twice, a bad file name and an unknown line are errors", () =
   assert.throws(() => parseEntry("202612090001-a.txt", "sql: sql/a.sql\nskip: x\nkeeps: t; y"), /only one skip: or keeps:/);
 });
 
+test("the time in a file name must be a real date and time (CodeAnt on #753: month 13 would sort silently)", () => {
+  for (const bad of ["202613090001", "202612320001", "202602300001", "202612092401", "202612090060", "202600090001"]) {
+    assert.throws(() => parseEntry(`${bad}-a.txt`, "sql: sql/a.sql"), /not a real date and time/, bad);
+  }
+  assert.equal(parseEntry("202402292359-a.txt", "sql: sql/a.sql").name, "a");   // 29 Feb in a leap year
+});
+
 test("skip: and keeps: come out in the rehearsal's line format", () => {
   const dir = mkdtempSync(join(tmpdir(), "zv-order-"));
   try {

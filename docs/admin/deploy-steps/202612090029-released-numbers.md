@@ -25,4 +25,4 @@ refusal with a plain 409). Each step needs the owner's approval (`NN-4`).
   (`ROLLBACK_DRIFT`) while `sql/zella_admin_number_assign.sql` (#607) has a trigger or function installed, so roll that
   back first. It removes the triggers
   and functions only: `released_phone_numbers` and `released_phone_ids` stay with every record (DB-4, declared
-  `keeps:` in `docs/admin/deploy-order.txt`), still server only, and are used again if the file is applied again.
+  `keeps:` in the deploy order (`docs/admin/deploy-order.d/`)), still server only, and are used again if the file is applied again.

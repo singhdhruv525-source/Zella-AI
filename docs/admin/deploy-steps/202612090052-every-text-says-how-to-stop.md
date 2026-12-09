@@ -59,7 +59,7 @@ functions' definitions before (its archive keeps them too) and proof after.
    `4724dbb5adca331d7074fdfdd2b59f17`, `57a87a76d551898afe5d6c8c6ade47e0`, `b99cfa39e0e6d52c9ce7103d8734fb15` on the
    three files' in that order) and keeps the fit (conduct 20). It edits `zella_log_outbound_sms` once (its 1600-character cut
    keeps the stop line, CodeAnt on #727): production's version, `zella_texting_sender.sql`'s or
-   `zella_texting_range_guard.sql`'s, so it goes after those two in `docs/admin/deploy-order.txt` (tested on each).
+   `zella_texting_range_guard.sql`'s, so it goes after those two in the deploy order (`docs/admin/deploy-order.d/`) (tested on each).
    With the failed payment stop (#676) either order works (tested).
 2. The estimate calls the runtime rule itself, `zella_sms_has_stop_line(body, locale)` and `zella_sms_stop_line(locale)`,
    so it matches what is sent exactly (D-250, D-251: any wording but the exact line, English or Spanish, counts as
@@ -86,11 +86,11 @@ functions' definitions before (its archive keeps them too) and proof after.
    kept with it (the screens show the raw code until a message is designed, D-227). No screen words change: the admin
    app's message for `SMS_NEEDS_STOP` (`web/src/admin/adminOps.jsx`) stays as it is and is no longer reached from a
    template save.
-4. Rollback if needed: `sql/rollback/run.sh sql/rollback/zella_sms_stop_line_rollback.sql ...` (exact; refuses
+4. Rollback if needed: `sql/rollback/run.sh sql/rollback/zella_sms_stop_line_rollback.sql`, connected through PGHOST, PGPORT, PGUSER and PGDATABASE (or `-h`, `-p`, `-U`, `-d` after the file; exact; refuses
    `ROLLBACK_DRIFT` on any drift). Templates saved meanwhile stay. It removes the day table's row in `payment_stop_tables`,
    and the list itself, only when the file made them (its "created" records); a list or row that was there before stays
    (CodeAnt P2 on #727; DB-4, NN-10). It keeps `zella_contact_key`. To remove that too, once nothing else
-   uses it (#726 rolled back or never applied): `sql/rollback/run.sh sql/rollback/zella_contact_key_rollback.sql ...`
+   uses it (#726 rolled back or never applied): `sql/rollback/run.sh sql/rollback/zella_contact_key_rollback.sql`, connected through PGHOST, PGPORT, PGUSER and PGDATABASE (or `-h`, `-p`, `-U`, `-d` after the file)
    (refuses `HELPER_IN_USE` while a function calls it; drops it only if `sql/zella_contact_key.sql` created it). The
    vault secret stays; removing it is the owner's own step.
 5. Postgres 17: the md5s were built on the isolated Postgres 16; apply once on an isolated 17 copy before the deploy

@@ -26,7 +26,7 @@ a backup before and proof after (`NN-4`, `DEC-1`):
    second reminder beside it). `zella_claim_reminders` (production's `dc0b1d2d...`, `sql/zella_reminder_times.sql`'s
    `cbe05693...` or `sql/zella_contact_window.sql`'s `f43db5ae...`, archived first) gains one check. Apply order: the only
    pending files that replace this claim are `zella_reminder_times` and `zella_contact_window`, both before
-   `zella_envelope_reminders` in `docs/admin/deploy-order.txt`, so this file meets one of those three versions; a file
+   `zella_envelope_reminders` in the deploy order (`docs/admin/deploy-order.d/`), so this file meets one of those three versions; a file
    applied after it that replaces the claim would refuse on its own version check, never silently drop this one. The
    check: a reminder on a channel its automation no longer sends with is skipped
    (`channel_changed`), through the new server-only `zella_reminder_channel_stale(uuid)` (md5
@@ -42,5 +42,5 @@ a backup before and proof after (`NN-4`, `DEC-1`):
 6. Rollback if needed, in reverse: both workflows' changed nodes first (the SMS Sender's error output and its new
    node too), then `sql/rollback/zella_reminder_unknown_rollback.sql` (refuses while a reminder is `unknown`: resolve
    those first), then
-   `sql/rollback/run.sh sql/rollback/zella_reminder_retry_wait_rollback.sql ...` (refuses if either function changed
+   `sql/rollback/run.sh sql/rollback/zella_reminder_retry_wait_rollback.sql`, connected through PGHOST, PGPORT, PGUSER and PGDATABASE (or `-h`, `-p`, `-U`, `-d` after the file; refuses if either function changed
    since; restores the envelope's five argument version exactly and drops the new one).

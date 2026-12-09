@@ -63,7 +63,7 @@ be called, so we have not called them." (D-255). It needs the owner's approval
    quieter moment. Verify: a test submission is not needed;
    `select md5(pg_get_functiondef('public.zella_capture_web_lead(text,text,text,text,text,text,jsonb,boolean,text,text,text,text)'::regprocedure))`
    gives fcef86b7365a5f4ee87bd87774331211 and the Meta one 1e1ac3ac423ec7d23f6d561d454eccb6.
-3. Rollback if needed: `sql/rollback/run.sh sql/rollback/zella_form_lead_match_rollback.sql ...` (exact; refuses
+3. Rollback if needed: `sql/rollback/run.sh sql/rollback/zella_form_lead_match_rollback.sql`, connected through PGHOST, PGPORT, PGUSER and PGDATABASE (or `-h`, `-p`, `-U`, `-d` after the file; exact; refuses
    `ROLLBACK_DRIFT` if a function changed since). It runs first: it takes no lock on customers, waits at most 1 second
    for any lock (`lock_timeout`), then stops, changing nothing. It restores the functions and leaves this change's
    indexes in place, then names them in a `NEXT_STEP` notice. Never drop the indexes first: the live
@@ -81,7 +81,7 @@ be called, so we have not called them." (D-255). It needs the owner's approval
    every step). An
    index with the same definition and no mark is not this change's and stays. Leads and reviews made meanwhile stay; a lead's pending form consent
    stays as evidence on it. It keeps `zella_contact_key`; to remove that too, once nothing else uses it (#727 rolled
-   back or never applied): `sql/rollback/run.sh sql/rollback/zella_contact_key_rollback.sql ...` (refuses
+   back or never applied): `sql/rollback/run.sh sql/rollback/zella_contact_key_rollback.sql`, connected through PGHOST, PGPORT, PGUSER and PGDATABASE (or `-h`, `-p`, `-U`, `-d` after the file; refuses
    `HELPER_IN_USE` while a function calls it; drops it only if `sql/zella_contact_key.sql` created it). The vault
    secret is the owner's and stays.
 4. Postgres 17: the md5s were built on the isolated Postgres 16; apply once on an isolated 17 copy before the deploy

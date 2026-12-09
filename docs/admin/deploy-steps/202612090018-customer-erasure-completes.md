@@ -34,7 +34,7 @@ customer erasure, and every erasure request, fails with a not-null violation and
    `e57768c05626257a21cc961a2cf7db2b`, `d9ab498e48124d06b0f899c1959e1459` -> `a9e56fe215d8ddda76723dc4382a93c6`
    (and step 6's versions, listed there).
    It also changes `zella_fulfil_data_rights_request` so a fulfilled erasure keeps no note (production's version
-   `ba75daee` only). In `docs/admin/deploy-order.txt` it is the last line, after `zella_payment_stop_writes`, whose
+   `ba75daee` only). In the deploy order (`docs/admin/deploy-order.d/`) it is the last line, after `zella_payment_stop_writes`, whose
    trigger lets an erasure through while a business is stopped for payment (it allows writes made inside
    `zella_erase_customer`).
    Late details are refused (D-232): the mark is the erasure's own `customer_erased` audit record (server-only); a new

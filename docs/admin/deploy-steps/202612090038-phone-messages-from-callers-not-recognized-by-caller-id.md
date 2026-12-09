@@ -16,7 +16,7 @@ own, with a backup before and proof after (`NN-4`, `DEC-1`):
    `6a0e0618bb735d5b4645b212e7261f1f` or `b91f68de5f1669bb2678902c9db448a3` respectively, and
    `select md5(pg_get_functiondef('public.zella_message_customer(uuid,text,text,text)'::regprocedure));` returns
    `a5303149351791ef979a5895888dbe67`, and `zella_resolve_duplicate`'s returns `da85e9e8c0192121b255377403b98609`.
-3. Rollback if needed: `sql/rollback/run.sh sql/rollback/zella_message_caller_match_rollback.sql ...` (refuses if any
+3. Rollback if needed: `sql/rollback/run.sh sql/rollback/zella_message_caller_match_rollback.sql`, connected through PGHOST, PGPORT, PGUSER and PGDATABASE (or `-h`, `-p`, `-U`, `-d` after the file; refuses if any
    function changed since; brings back linking by the number alone). Leads and duplicate reviews it created stay for
    staff to resolve.
 4. Later, a separate approved step (D-128 6a): `take_message` gets fields for a booking confirmation code, date, time

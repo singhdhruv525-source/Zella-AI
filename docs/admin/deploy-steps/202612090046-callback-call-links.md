@@ -37,7 +37,7 @@ Each step needs the owner's approval on its own, with a backup before and proof 
    those locks without waiting while holding either, so it can't deadlock with a call in progress; if they stay busy
    for 10 seconds it stops with `LOCK_BUSY`, changes nothing, and is run again. Verify: `select convalidated from pg_constraint where
    conname = 'callbacks_business_call_fkey';` returns `true`.
-3. Rollback if needed: `sql/rollback/run.sh sql/rollback/zella_callback_call_tenant_fk_rollback.sql ...` (refuses if
+3. Rollback if needed: `sql/rollback/run.sh sql/rollback/zella_callback_call_tenant_fk_rollback.sql`, connected through PGHOST, PGPORT, PGUSER and PGDATABASE (or `-h`, `-p`, `-U`, `-d` after the file; refuses if
    anything it added changed since; drops the trigger, its function, the foreign key, its index and the calls unique index).
    It takes `calls` and `callbacks` without waiting (NOWAIT, retried every 0.1 s for up to 10 s, holding nothing in
    between), so it never queues behind a reader; if they stay busy it stops with `LOCK_BUSY`, changing nothing: run it

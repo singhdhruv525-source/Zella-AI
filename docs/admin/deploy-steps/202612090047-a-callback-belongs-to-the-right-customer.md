@@ -4,8 +4,8 @@
 `zella_callback_combine` combines two live callbacks of one customer when a customer merge or the end-of-call link
 would make them collide. Each step needs the owner's approval (`NN-4`).
 
-1. Order: this file comes after `sql/zella_contact_window.sql`, `sql/zella_tool_policy_shared.sql` (#235),
-   `sql/zella_emergency_alert_email.sql` and `sql/zella_message_caller_match.sql` (#678), for whichever of them go in;
+1. Order as first built (before it was applied): this file came after `sql/zella_contact_window.sql`, `sql/zella_tool_policy_shared.sql` (#235),
+   `sql/zella_emergency_alert_email.sql` and `sql/zella_message_caller_match.sql` (#678), for whichever of them went in;
    it accepts their versions of `zella_create_callback` and `zella_ai_voice`, and each of them refuses with
    `VERSION_MISMATCH` if it comes later (tested). This file is applied (D-256), so `sql/zella_contact_window.sql` is
    rebuilt to go on top of it (owner decision D-258): its `zella_create_callback` `da0bf254` becomes `3a3e563f`, and
@@ -34,7 +34,7 @@ would make them collide. Each step needs the owner's approval (`NN-4`).
    read only: `select count(*) from public.callbacks;`.
    Verify: `select indexrelid::regclass from pg_index where indrelid = 'public.callbacks'::regclass and indisunique;`
    lists `callbacks_one_live_customer_idx`, not `callbacks_one_live_idx`.
-3. Rollback if needed: `sql/rollback/run.sh sql/rollback/zella_callback_customer_rollback.sql ...`. It refuses with
+3. Rollback if needed: `sql/rollback/run.sh sql/rollback/zella_callback_customer_rollback.sql`, connected through PGHOST, PGPORT, PGUSER and PGDATABASE (or `-h`, `-p`, `-U`, `-d` after the file). It refuses with
    `CALLBACKS_SPLIT` while two customers have live callbacks on one number and reason (the old index can't hold them):
    a person closes or merges one first. It refuses with `ROLLBACK_DRIFT` if either function changed since.
 4. The one-time backfill (owner decision, 6 Dec 2026; a data change, `DB-5`): only with the owner's approval at deploy,

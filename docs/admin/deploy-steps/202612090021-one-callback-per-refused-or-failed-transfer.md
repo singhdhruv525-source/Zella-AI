@@ -2,7 +2,7 @@
 
 Applies after the section above (pull request #235), and after `sql/zella_callback_customer.sql` (#725, applied on
 production 7 Dec 2026): it builds on #235's `zella_create_callback` with #725's callback key and refuses any other
-version (`VERSION_MISMATCH`). Its line in `deploy-order.txt` is after both. **`sql/zella_contact_window.sql` (as rebuilt
+version (`VERSION_MISMATCH`). Its entry in `docs/admin/deploy-order.d/` is after both. **`sql/zella_contact_window.sql` (as rebuilt
 in #731) must be applied before this file:** contact window accepts production's `zella_create_callback` and #235's on
 it, but not this file's `b4101afb`, so once this file is on, contact window would refuse. In the order, production's
 `da0bf254` becomes `3a3e563f` (contact window), then `8786da22` (#235), then `2390e0c9` (this file). Each step needs the

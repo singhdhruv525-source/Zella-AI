@@ -9,5 +9,5 @@ the From address. Each step needs the owner's approval on its own, with a backup
 2. Apply `sql/zella_inbound_email_sender.sql`. Verify: the same query returns `6a50df0218c690b415494d843fbacdcc`.
    No workflow, edge function or web change goes with it. Inbound email is switched off today, so no live email is
    affected until it is switched on.
-3. Rollback if needed: `sql/rollback/run.sh sql/rollback/zella_inbound_email_sender_rollback.sql ...` (refuses if the
+3. Rollback if needed: `sql/rollback/run.sh sql/rollback/zella_inbound_email_sender_rollback.sql`, connected through PGHOST, PGPORT, PGUSER and PGDATABASE (or `-h`, `-p`, `-U`, `-d` after the file; refuses if the
    function changed since; brings back the loose From parse).
