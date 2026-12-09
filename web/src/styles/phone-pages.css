@@ -76,3 +76,13 @@ html.pn-phone .crm-selects select { min-height: var(--zella-tap-min); font-size:
 
 /* ---------- Inbox: an open call or conversation keeps its page; its header buttons are full size ---------- */
 html.pn-phone .ba-inbox-head :is(.ba-btn, a.ba-btn) { min-height: var(--zella-tap-min); }
+
+/* the CRM page system's bottom dock (redesign batch 1): the live strip and the page's main action share one row above
+   the bar instead of two stacked bars over the content; the action is the round 48 px button named by its label */
+html.pn-phone .pn-dock { display: flex; align-items: center; gap: var(--zella-space-2); padding: 0 var(--zella-space-3) var(--zella-space-2); }
+html.pn-phone .pn-dock .pn-strip { flex: 1; min-width: 0; margin: 0; }
+html.pn-phone .pn-dock .pn-round {
+  width: 48px; min-width: 48px; min-height: 48px; padding: 0; flex-shrink: 0; justify-content: center; border-radius: var(--zella-radius-full);
+  box-shadow: var(--zella-shadow-md);
+}
+html.pn-phone .pn-dock .pn-round .ba-icon { font-size: 22px; }

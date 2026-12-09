@@ -52,11 +52,14 @@ export function BottomBar({ tabs, selected, onSelect, onMore, moreOpen, moreCoun
 }
 
 // Everything pinned above the bar, in order: the page's main action (P10), the live strip (P13), then the bar.
-export function PhoneBottom({ action, strip, bar, hidden }) {
+// dock: the sticky action and the live strip in one row above the bar (the CRM page system, redesign), in place of both
+export function PhoneBottom({ action, strip, bar, hidden, dock }) {
   return (
     <div className="pn-bottom" inert={hidden ? true : undefined}>
-      {action && <div className="pn-action">{action}</div>}
-      {strip}
+      {dock ? <div className="pn-dock">{dock}</div> : <>
+        {action && <div className="pn-action">{action}</div>}
+        {strip}
+      </>}
       {bar}
     </div>
   );

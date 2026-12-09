@@ -9,6 +9,24 @@ Every card and figure below reads a Zella Voice feature that already exists (`cr
 no new table, column, function or capability. A page or figure shows only where the business's capabilities
 (`zella_capabilities`) and the person's role allow it, and every word comes from the business's terms (`makeTerm`).
 
+## CRM page system (applies to every page of the batch)
+
+Owner, 9 Dec 2026: "clean and professional tabs and popup", "phone mockups are good to go", "desktop crm not looking
+clean use space make tools and buttons organised". One shell for every redesigned page, from the admin dashboard's
+approved parts. The full rule table is in `docs/DESIGN_SYSTEM.md` "CRM page system"; in short:
+
+1. **Header band** (TopTabs in the industry tint, across the content): title in the industry's word, one primary action,
+   everything else in **More**.
+2. **Page tabs** (PillTabs) in the band, one row, never wrapping.
+3. **Toolbar** under the tabs: date, Refresh and filters left; view options (Show all cards) right.
+4. **Figures**: one row of compact cards.
+5. **Grid**: 12 columns; the main list in 8, a rail of the next cards in 4, balanced; the rest folded under Show all
+   cards; empty cards left out or one quiet line.
+6. **Tables**: aligned columns, a status badge column, one `…` per row; the row opens the right-side **drawer**.
+7. **Pop-ups**: one system (`Popup`): drawer for record details, dialog for quick actions (New appointment), ConfirmPopup
+   for confirmations; the bottom sheet on phones. Focus trap, Escape, focus return, quiet motion.
+8. **Phone**: as approved, plus one bottom dock (live strip and main action in one row) and the job word on the work tab.
+
 ## Today
 
 Where it lives: `web/src/crm/todayLayout.js` (pure: the families, the order and the words; tested over 28 industries x
@@ -46,6 +64,27 @@ Rules that hold for every family:
   `td-head--industry` title block and on phones as `TopTabs tint="ind"` (`PhoneHead`). Coral stays for selected or live.
 
 ### Page organisation: Today
+
+Desktop, in the page system (owner, 9 Dec 2026):
+
+1. Band: Today, the date, AI receptionist live; the family's first action (New service call, New reservation, Add lead);
+   More holds the second (Add lead, Seat a walk in, New consultation, New callback). The week as the page tabs.
+2. Toolbar: the date and Refresh (left); Show all cards with how many are folded (right).
+3. Figures: the family's six, one row.
+4. Main column (8 of 12): the day's list (jobs or bookings) with its status pills and counts, "which record" when
+   bookings miss theirs (vet, automotive, field), the table layout (restaurants), else the family's third card.
+5. Rail (4 of 12): the family's next two cards; the third sits under the list. Field: Callbacks due and AI receptionist
+   activity (Open work under the list). Health: Callbacks due and Follow ups (Open work under the list). Restaurant: AI
+   receptionist activity, Callbacks due and Follow ups (the table layout under the list). Salon: AI receptionist
+   activity and Callbacks due (Follow ups under the list). Advisory: Callbacks due and Open work (the consultations, then
+   Follow ups, in the main column).
+6. Folded under Show all cards: the rest (Calls this week, Upcoming, record lists).
+7. A row opens its drawer: the facts and every action (Confirm, Mark checked in, Reschedule, Mark no show with a
+   confirm, Call, Open profile); jobs open the dispatch board from the drawer.
+
+Phone (approved): unchanged, except the bottom dock and the job word on the work tab.
+
+The first version of this section (before the page system):
 
 In order, top to bottom:
 

@@ -5,7 +5,7 @@
 // only way in.
 //
 // CRM rule: Today | work | focus | Inbox | More. Today and Inbox are always there and More is always last.
-//   work:  Dispatch (dispatch on) · Calendar (scheduling on) · the first Orders record type (orders on) · Leads
+//   work:  Dispatch, or the job word in the new menu (dispatch on) · Calendar (scheduling on) · the first Orders record type (orders on) · Leads
 //   focus: Tables (tables on) · Check ins (clinic, dental or vet, with check ins on) · Leads (dispatch on) ·
 //          Customers, named by the industry (Guests, Clients, Patients)
 // A choice the person can't open is skipped and the next takes its place. The work tab always says "Calendar"
@@ -83,7 +83,7 @@ export function crmTabs({ groups = [], capabilities, industry, recordTypes = [] 
 
   const today = first([() => tab(find("today"))]);
   const work = first([
-    () => tab(find("dispatch"), "Dispatch"),
+    () => tab(find("dispatch")),   // the menu's own label: Dispatch today, the job word in the new menu (HVAC jobs)
     () => tab(find("calendar"), "Calendar"),
     orders,
     () => tab(find("leads"), "Leads"),

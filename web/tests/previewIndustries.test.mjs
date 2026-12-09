@@ -6,8 +6,12 @@ import { PREVIEW_INDUSTRIES, previewFor } from "../src/preview/previewIndustries
 
 const on = (p, key) => Boolean(p.nav.capabilities?.[key]?.enabled);
 
-test("four industries, each with its own words and capabilities", () => {
-  assert.deepEqual(Object.keys(PREVIEW_INDUSTRIES).sort(), ["beauty-salon", "dental", "hvac", "restaurant"]);
+test("five industries, each with its own words and capabilities", () => {
+  // legal added for CRM batch 1, so a fifth family (advisory) can be looked at
+  assert.deepEqual(Object.keys(PREVIEW_INDUSTRIES).sort(), ["beauty-salon", "dental", "hvac", "legal", "restaurant"]);
+  assert.equal(previewFor("legal").workspace.terminology.bookings, "Consultations");
+  assert.equal(on(previewFor("legal"), "scheduling"), true);
+  assert.equal(on(previewFor("legal"), "checkins"), false);
   assert.equal(previewFor("hvac").workspace.terminology.customer, "Customer");
   assert.equal(previewFor("dental").workspace.terminology.customer, "Patient");
   assert.equal(previewFor("beauty-salon").workspace.terminology.customers, "Clients");
@@ -36,6 +40,6 @@ test("the samples are marked pure, so the production build drops them (sample na
   const { readFileSync } = await import("node:fs");
   const src = readFileSync(new URL("../src/preview/previewIndustries.js", import.meta.url), "utf8");
   const calls = src.match(/:\s*(\/\* @__PURE__ \*\/ )?sample\(\{/g) ?? [];
-  assert.equal(calls.length, 4);
+  assert.equal(calls.length, 5);
   for (const c of calls) assert.match(c, /@__PURE__/, `unmarked sample call: ${c}`);
 });

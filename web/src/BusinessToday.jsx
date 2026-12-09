@@ -24,6 +24,8 @@ import { PhoneHead, PhoneRow, PhoneSheet, PhoneState, PhoneStats } from "./crm/P
 import { filterTabs, weekTabs } from "./crm/phonePages";
 import { formatPhone } from "./lib/format";
 import { legacyTodayLayout, todayLayout } from "./crm/todayLayout";
+import { countTabs, headerActions, splitSections } from "./crm/pageSystem";
+import { ConfirmPopup } from "./ui/ConfirmPopup";
 import { CallbacksCard, Card, Empty, JobsCard } from "./crm/TodayParts";
 import { useTodayExtras } from "./crm/useTodayExtras";
 
@@ -67,7 +69,7 @@ function trend(cur, prev, upIsGood = true) {
   return { text: `${up ? "Up" : "Down"} ${Math.abs(pct)}% vs last week`, label: `${up ? "Up" : "Down"} ${Math.abs(pct)}% vs last week`, tone: up === upIsGood ? "up" : "down", arrow: up ? "arrow_upward" : "arrow_downward" };
 }
 
-function Kpi({ icon, label, value, change, loading, unavailable }) {
+function Kpi({ icon, label, value, change, loading, unavailable, note, tone }) {
   return (
     <div className="ba-kpi td-kpi">
       <span className="td-kpi-icon"><Icon name={icon} /></span>
@@ -80,6 +82,7 @@ function Kpi({ icon, label, value, change, loading, unavailable }) {
               {change.arrow && <Icon name={change.arrow} size="sm" />}{change.text}
             </span>
           )}
+          {!change && note && !loading && !unavailable && <span className={`td-trend${tone === "warning" ? " crm-note-warn" : ""}`}>{note}</span>}
         </div>
       </div>
     </div>
@@ -300,7 +303,9 @@ export default function BusinessToday({ workspace, industry, operations = [], ca
   const [actionError, setActionError] = useState("");
   const [working, setWorking] = useState(null);
   const [moving, setMoving] = useState(null);
-  const [sheet, setSheet] = useState(null);   // the booking whose actions are open in the phone sheet
+  const [sheet, setSheet] = useState(null);
+  const [askNoShow, setAskNoShow] = useState(null);   // the redesign confirms a no show first (ConfirmPopup)
+  const [showAll, setShowAll] = useState(false);       // the folded cards, shown with Show all cards   // the booking whose actions are open in the phone sheet
   const opsKeys = useMemo(() => operations.filter((t) => t.enabled && capabilityOn(capabilities, t.capability)).slice(0, 2).map((t) => t.key), [operations, capabilities]);
 
   // On a phone a task ticked here goes through the app's quick change store, like Tasks: hidden at once, Undo for 5
@@ -525,13 +530,14 @@ export default function BusinessToday({ workspace, industry, operations = [], ca
   const bookingActions = (a) => [
     canEdit && a.stage === "upcoming" && a.status === "scheduled" && { key: "confirm", label: "Confirm", icon: "check", run: () => setStatus(a, "confirmed", `${oneBooking} confirmed.`) },
     canEdit && checkinsOn && ["upcoming", "late"].includes(a.stage) && { key: "arrived", label: `Mark ${cfg.arrived.toLowerCase()}`, icon: "how_to_reg", run: () => checkIn(a) },
-    canEdit && a.stage === "late" && { key: "noshow", label: "Mark no show", icon: "person_off", run: () => markNoShow(a) },
+    canEdit && a.stage === "late" && { key: "noshow", label: "Mark no show", icon: "person_off", run: () => (layout.legacy ? markNoShow(a) : setAskNoShow(a)) },
     canEdit && a.stage === "arrived" && { key: "done", label: "Mark completed", icon: "task_alt", run: () => setStatus(a, "completed", `${oneBooking} completed.`) },
     canEdit && a.stage === "upcoming" && { key: "move", label: "Reschedule", icon: "event_repeat", run: () => setMoving(a) },
     canEdit && checkinsOn && a.stage === "arrived" && a.checked_in_at && { key: "undo", label: `Undo ${cfg.arrived.toLowerCase()}`, icon: "undo", run: () => checkIn(a) },
     a.customer?.phone && { key: "call", label: "Call", icon: "call", href: `tel:${a.customer.phone}` },
   ].filter(Boolean).map((x) => (x.run ? { ...x, run: () => { setSheet(null); x.run(); } } : x));
 
+  const desk = !layout.legacy && !ui.phone;
   const headAction = { book: () => onBook(), walkin: () => onBook({ walkIn: true }), lead: onAddLead, callback: () => (onNewCallback ? onNewCallback() : onGo("callbacks")) };
   // Today's cards, in the order its layout gives (crm/todayLayout.js): the live menu keeps today's order.
   const renderSection = (sec) => {
@@ -546,7 +552,10 @@ export default function BusinessToday({ workspace, industry, operations = [], ca
       ) : (<Fragment key="list">
         {scheduling && <Card className="td-span2" title={layout.legacy ? (isToday ? `Today's ${bookingWord.toLowerCase()}` : bookingWord) : sec.title}
           action={<button type="button" className="ba-btn sm" onClick={() => onGo("calendar")}>View calendar</button>}
-          tabs={ui.phone ? (
+          tabs={!layout.legacy ? (
+            <PillTabs label={`${bookingWord} by status`} groups={[{ key: "filter", label: `${bookingWord} by status`, tabs: countTabs(TABS) }]}
+              current={tab} onSelect={setTab} idPrefix="td-status" controls={() => null} className="crm-card-tabs" />
+          ) : ui.phone ? (
             <PillTabs label={`${bookingWord} by status`} groups={filterTabs(`${bookingWord} by status`, TABS.map(([key, label, n]) => [key, `${label} ${n}`]))}
               current={tab} onSelect={setTab} idPrefix="td-status" controls={() => null} className="crm-card-tabs" />
           ) :
@@ -572,6 +581,36 @@ export default function BusinessToday({ workspace, industry, operations = [], ca
                 );
               })}
             </ul>
+          ) : rows.length && desk ? (
+            <div className="ba-table-wrap crm-table-wrap" tabIndex={0}>
+              <table className="ba-table crm-table">
+                <thead><tr>
+                  <th className="crm-col-time">Time</th><th>{term("customer")}</th>{showGuests && <th className="num">{term("customers")}</th>}
+                  {tablesOn && <th>Table</th>}{showStaff && <th>{term("staff")}</th>}<th className="crm-col-status">Status</th><th className="col-actions"><span className="ba-sr">Details</span></th>
+                </tr></thead>
+                <tbody>
+                  {rows.map((a) => {
+                    const [stageLabel, tone] = STAGE[a.stage];
+                    const mins = minutes(a);
+                    const name = personName(a.customer) ?? a.title;
+                    const tableName = !(a.table_ids ?? []).length ? "Not set" : tableNames === null ? "…" : tableNames === "failed" ? "Not available" : a.table_ids.map((id) => tableNames[id] ?? "Not available").join(" + ");
+                    // the whole row opens the drawer with every action; the name and the "…" are its keyboard ways in
+                    return (
+                      <tr key={a.id} className="ao-clickable" onClick={(e) => { if (!e.target.closest("button, a")) setSheet(a.id); }}>
+                        <td className="crm-col-time">{formatTime(a.start_time, tz)}{mins ? <small className="owner-table-secondary">{mins} min</small> : null}</td>
+                        <td><button type="button" className="td-row-open crm-row-name" onClick={() => setSheet(a.id)}>{name}</button>
+                          <small className="owner-table-secondary">{[personName(a.customer) ? a.title : "", a.forTitle ? `for ${a.forTitle}` : ""].filter(Boolean).join(", ")}</small></td>
+                        {showGuests && <td className="num">{a.party_size ?? <span className="op-muted">None</span>}</td>}
+                        {tablesOn && <td>{tableName}</td>}
+                        {showStaff && <td>{a.staff_id ? data.staff[a.staff_id] ?? "Not set" : <span className="op-muted">Not set</span>}</td>}
+                        <td className="crm-col-status"><Pill tone={tone}>{stageLabel}</Pill>{a.booking_state === "requested" && <small className="owner-table-secondary">Request, not booked</small>}</td>
+                        <td className="col-actions"><button type="button" className="ba-btn ghost sm crm-row-more" aria-label={`Details for ${name}`} title="Details" onClick={() => setSheet(a.id)}><Icon name="more_horiz" size="sm" /></button></td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
           ) : rows.length ? (
             <div className="ba-table-wrap" tabIndex={0}>
               <table className="ba-table static td-table">
@@ -755,6 +794,110 @@ export default function BusinessToday({ workspace, industry, operations = [], ca
     }
   };
 
+  // ---------- Desktop in the CRM page system (redesign): band, one toolbar, figures, a 12 column grid ----------
+  // The band holds one primary action and More; the toolbar under the tabs holds the date and Refresh (left) and the
+  // view option (right). Cards: the day's list (with the table layout and "which record") in an 8 column main column,
+  // the family's next three in a 4 column rail, the rest folded under Show all cards. A card with nothing in it is
+  // left out (Top, Upcoming, Open work, the record lists); Callbacks due and Follow ups stay, compact, when empty.
+  const emptyOnDesk = (key) => data && (
+    (key === "top" && !data.top.length) || (key === "upcoming" && !data.upcoming.length)
+    || (key === "work" && !(data.work ?? []).length) || (key === "records" && !(data.records ?? []).length));
+  const deskSections = layout.sections.filter((x) => !emptyOnDesk(x.key))
+    .map((x) => (["tables", "needsRecord"].includes(x.key) ? { ...x, keep: true } : x));
+  const hasList = deskSections.some((x) => x.key === "list");
+  const { main: firstCards, more: foldedCards } = splitSections(deskSections);
+  // balance: the rail takes the next two cards, the third sits under the list so both columns end near each other
+  const listCards = hasList ? firstCards.filter((x) => ["list", "tables", "needsRecord"].includes(x.key)) : firstCards.slice(0, 1);
+  const others = firstCards.filter((x) => !listCards.includes(x));
+  // (with the table layout already under the list, the third goes to the rail instead)
+  const tallMain = listCards.some((x) => x.key === "tables");
+  const rail = tallMain ? others : others.slice(0, 2);
+  const mainColumn = tallMain ? listCards : [...listCards, ...others.slice(2)];
+  const { primary: primaryAction, overflow } = headerActions(layout.actions);
+
+  // the pop-ups: a booking's details (drawer on desktop, sheet on a phone), the no show confirm, reschedule
+  const drawers = (
+    <>
+      {sheet && (() => {
+        const a = appts.find((x) => x.id === sheet);
+        if (!a) return null;
+        const [stageLabel] = STAGE[a.stage];
+        const mins = minutes(a);
+        const name = personName(a.customer) ?? a.title;
+        return (
+          <PhoneSheet drawer={desk} icon="event" eyebrow={oneBooking} title={name} sub={<PhoneState word={stageLabel} tone={STAGE[a.stage][1] || "neutral"} />}
+            busy={working === `appt-${a.id}`} onClose={() => setSheet(null)}
+            facts={[
+              { icon: "schedule", label: "Time", value: `${formatTime(a.start_time, tz)}${mins ? `, ${mins} min` : ""}` },
+              personName(a.customer) && a.title && { icon: "event_note", label: term("service"), value: a.title },
+              showGuests && a.party_size && { icon: "groups", label: term("customers"), value: String(a.party_size) },
+              a.customer?.phone && { icon: "call", label: "Phone", value: formatPhone(a.customer.phone) },
+              desk && a.staff_id && data?.staff[a.staff_id] && { icon: "badge", label: term("staff"), value: data.staff[a.staff_id] },
+              desk && (a.description || a.internal_notes) && { icon: "notes", label: "Notes", value: a.description || a.internal_notes },
+            ].filter(Boolean)}
+            actions={bookingActions(a)}
+            primary={a.customer?.id && onOpenPerson ? { label: "Open profile", icon: "person", run: () => { setSheet(null); onOpenPerson(a.customer.id); } } : null} />
+        );
+      })()}
+      {askNoShow && (
+        <ConfirmPopup title={`Mark ${personName(askNoShow.customer) ?? askNoShow.title} as a no show?`} icon="person_off" tint="biz"
+          confirmLabel="Mark no show" busyLabel="Saving" onClose={() => setAskNoShow(null)}
+          onConfirm={async () => { await markNoShow(askNoShow); }}>
+          <p className="zp-p">The {oneBooking.toLowerCase()} at {formatTime(askNoShow.start_time, tz)} is marked as a no show. You can book them again from their profile.</p>
+        </ConfirmPopup>
+      )}
+      {moving && (
+        <RescheduleModal workspace={workspace} term={term} appt={moving} person={moving.customer}
+          onClose={() => setMoving(null)} onSaved={(message) => { setMoving(null); onNotice(message); load(); }} />
+      )}
+    </>
+  );
+
+  if (desk) {
+    return (
+      <div className="crm-page">
+        <PhoneHead workspace={workspace} className="crm-band" title={isToday ? "Today" : dayLabel} label="Today"
+          line={formatLongDate(dayBounds(day, tz).start, tz)}
+          chips={[<PhoneState key="agent" word={agent.live ? "AI receptionist live" : `AI receptionist: ${agent.label.toLowerCase()}`} tone={agent.live ? "success" : "neutral"} />]}
+          actions={primaryAction ? [{ key: primaryAction.key, node: (
+            <button type="button" className="owner-primary-button" onClick={headAction[primaryAction.key]}><Icon name={primaryAction.icon} size="sm" />{primaryAction.label}</button>
+          ) }] : []}
+          menu={overflow.length ? { items: overflow.map((x) => ({ key: x.key, label: x.label, run: headAction[x.key] })), id: "td-more", label: "More actions", text: "More" } : undefined}
+          tabs={{ label: "Days of the week", groups: weekTabs(day, today), current: day, onSelect: setDay, idPrefix: "td-day", controls: () => null }} />
+        <div className="crm-toolbar" role="toolbar" aria-label="Today's tools">
+          <div className="crm-tools">
+            <label className="crm-tool crm-tool-date">
+              <Icon name="calendar_month" size="sm" />
+              <input type="date" value={day} onChange={(e) => e.target.value && setDay(e.target.value)} aria-label="Day to show" />
+            </label>
+            {!isToday && <button type="button" className="ba-btn sm crm-tool" onClick={() => setDay(today)}>Back to today</button>}
+            <button type="button" className="ba-btn sm crm-tool" onClick={reloadAll} disabled={loading}><Icon name="refresh" size="sm" />Refresh</button>
+          </div>
+          {foldedCards.length > 0 && (
+            <div className="crm-tools crm-tools-end">
+              <button type="button" className="ba-btn sm crm-tool" aria-pressed={showAll} onClick={() => setShowAll((v) => !v)}>
+                <Icon name={showAll ? "unfold_less" : "unfold_more"} size="sm" />{showAll ? "Show fewer cards" : `Show all cards (${foldedCards.length} more)`}
+              </button>
+            </div>
+          )}
+        </div>
+        {error && <div className="ba-banner error">Couldn't load everything: {error} <button type="button" className="ba-link" onClick={reloadAll}>Try again</button></div>}
+        {actionError && <div className="ba-banner error" role="alert">{actionError}</div>}
+        {isToday && <UsageLive key={refresh} workspace={workspace} onGo={onGo} />}
+        <div className="td-kpis crm-figures" data-count={figures.length + (showSpam ? 1 : 0)}>
+          {figures.map((f) => <Kpi key={f.key} icon={f.icon} label={f.label} value={f.value} loading={f.loading} unavailable={!f.loading && f.missing} change={f.change} note={f.note} tone={f.tone} />)}
+          {showSpam && <SpamKpi workspace={workspace} day={day} tz={tz} refresh={refresh} onOpen={() => onGo("spam")} />}
+        </div>
+        <div className={`crm-grid${rail.length ? "" : " no-rail"}`}>
+          <div className="crm-main">{mainColumn.map(renderSection)}</div>
+          {rail.length > 0 && <div className="crm-rail">{rail.map(renderSection)}</div>}
+          {showAll && foldedCards.length > 0 && <div className="crm-more">{foldedCards.map(renderSection)}</div>}
+        </div>
+        {drawers}
+      </div>
+    );
+  }
+
   return (
     <>
       {ui.phone && (
@@ -834,29 +977,7 @@ export default function BusinessToday({ workspace, industry, operations = [], ca
         {layout.sections.map(renderSection)}
       </div>
 
-      {sheet && (() => {
-        const a = appts.find((x) => x.id === sheet);
-        if (!a) return null;
-        const [stageLabel] = STAGE[a.stage];
-        const mins = minutes(a);
-        const name = personName(a.customer) ?? a.title;
-        return (
-          <PhoneSheet icon="event" eyebrow={oneBooking} title={name} sub={<PhoneState word={stageLabel} tone={STAGE[a.stage][1] || "neutral"} />}
-            busy={working === `appt-${a.id}`} onClose={() => setSheet(null)}
-            facts={[
-              { icon: "schedule", label: "Time", value: `${formatTime(a.start_time, tz)}${mins ? `, ${mins} min` : ""}` },
-              personName(a.customer) && a.title && { icon: "event_note", label: term("service"), value: a.title },
-              showGuests && a.party_size && { icon: "groups", label: term("customers"), value: String(a.party_size) },
-              a.customer?.phone && { icon: "call", label: "Phone", value: formatPhone(a.customer.phone) },
-            ].filter(Boolean)}
-            actions={bookingActions(a)}
-            primary={a.customer?.id && onOpenPerson ? { label: "Open profile", icon: "person", run: () => { setSheet(null); onOpenPerson(a.customer.id); } } : null} />
-        );
-      })()}
-      {moving && (
-        <RescheduleModal workspace={workspace} term={term} appt={moving} person={moving.customer}
-          onClose={() => setMoving(null)} onSaved={(message) => { setMoving(null); onNotice(message); load(); }} />
-      )}
+      {drawers}
     </>
   );
 }

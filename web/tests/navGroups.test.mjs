@@ -86,3 +86,13 @@ test("a child page keeps its parent's module gate in the grouped menu", () => {
   assert.ok(!ids(buildGroupedNavigation(access(ind, "owner", { modules: without }), term)).includes("receptionist"), "no module: no page");
   assert.ok(ids(buildGroupedNavigation(access(ind), term)).includes("receptionist"), "with the module: the page is there");
 });
+
+// CRM batch 1 (owner, 9 Dec 2026): with the new menu the phone's work tab says the industry's job word, not "Dispatch".
+test("new menu: the phone's work tab uses the job word", async () => {
+  const { crmTabs } = await import("../src/navigation/phoneTabs.js");
+  const ind = INDUSTRIES.find((i) => i.slug === "hvac");
+  const a = access(ind);
+  const groups = buildGroupedNavigation(a, makeTerm({ terminology: { jobs: "HVAC jobs" } }));
+  const tabs = crmTabs({ groups, capabilities: a.capabilities, industry: "hvac", recordTypes: [] });
+  assert.equal(tabs.find((t) => t.page === "dispatch").label, "HVAC jobs");
+});

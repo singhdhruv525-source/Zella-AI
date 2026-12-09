@@ -1,5 +1,6 @@
 import { SidebarBrand } from "./navigation/SidebarBrand";
 import { buildGroupedNavigation } from "./navigation/navGroups";
+import { dockMode } from "./crm/pageSystem";
 import { industryTheme } from "./industryTheme";
 import { previewFor } from "./preview/previewIndustries";
 import { applyProfileZone, formatInstant, setScreenZone, setViewerZone, viewerRevision } from "./lib/time";
@@ -171,6 +172,8 @@ function Workspace({ workspace, workspaces, onSwitch, email, userId, fallbackNam
   // Development preview only: /app/preview?menu=new shows the redesigned menu (navGroups.js) in the real CRM shell.
   const build = navPreview && import.meta.env.DEV && new URLSearchParams(window.location.search).get("menu") === "new"
     ? buildGroupedNavigation : buildNavigation;
+  // the redesigned pages and the CRM page system (batch 1): the preview's new menu only, until the owner merges
+  const redesign = build === buildGroupedNavigation;
   const groups = nav.status === "ready" ? build({
     role: workspace.role,
     modules: new Set((nav.data.modules ?? []).filter((m) => m.enabled).map((m) => m.slug)),
@@ -314,8 +317,10 @@ function Workspace({ workspace, workspaces, onSwitch, email, userId, fallbackNam
     canLead && { key: "task", label: "New task", icon: "add_task", onClick: () => setModal("task") },
     ["owner", "admin", "manager"].includes(workspace.role) && { key: "tell", label: "Tell callers", icon: "campaign", onClick: () => setModal("live-notice") },
   ].filter(Boolean);
+  // the redesign docks the sticky action and the live strip in one row (crm/pageSystem.js dockMode)
+  const docked = phone && dockMode({ action: Boolean(action), strip: Boolean(strip), docked: redesign }) === "dock";
   useRootFlag("pn-has-action", Boolean(action));
-  useRootFlag("pn-has-strip", Boolean(strip));
+  useRootFlag("pn-has-strip", Boolean(strip) && !docked);
   // P17: pull to refresh on the lists. Today reloads in place (its own Refresh); the others read again.
   const pullable = phone && ["today", "calendar", "inbox", "tasks", "leads"].includes(current.key);
   // every page, Today included, reads again through refreshKey (Today takes it as a prop, so its day and filter stay,
@@ -346,7 +351,7 @@ function Workspace({ workspace, workspaces, onSwitch, email, userId, fallbackNam
       {key === "today" && (
         <BusinessToday
           refresh={`${refreshKey}:${todayBump}`}
-          redesign={build === buildGroupedNavigation}
+          redesign={redesign}
           onTaskDone={signals.refresh}
           workspace={workspace}
           userId={userId}
@@ -615,9 +620,9 @@ function Workspace({ workspace, workspaces, onSwitch, email, userId, fallbackNam
           onNotice={setNotice}
         />
       )}
-      {modal === "lead" && <AddLeadModal workspace={workspace} term={term} onClose={() => setModal(null)} onSaved={saved} />}
+      {modal === "lead" && <AddLeadModal popup={redesign} workspace={workspace} term={term} onClose={() => setModal(null)} onSaved={saved} />}
       {modal === "live-notice" && <LiveNoticeModal workspace={workspace} onClose={() => setModal(null)} onSaved={(m) => { setModal(null); setNotice(m); setRefreshKey((k) => k + 1); }} />}
-      {modal === "book" && <BookAppointmentModal workspace={workspace} term={term} initial={bookInitial} onClose={() => setModal(null)} onSaved={saved} />}
+      {modal === "book" && <BookAppointmentModal popup={redesign} workspace={workspace} term={term} initial={bookInitial} onClose={() => setModal(null)} onSaved={saved} />}
       {modal === "test-voice" && <TestVoiceModal workspace={workspace} phone={nav.data?.phone} agent={agent} onClose={() => setModal(null)} onGo={(path) => navigate(`${base}/${path}`)} />}
       {modal === "task" && <NewTaskModal workspace={workspace} onClose={() => setModal(null)} onSaved={saved} />}
 
@@ -634,6 +639,17 @@ function Workspace({ workspace, workspaces, onSwitch, email, userId, fallbackNam
             </>
           )}
           strip={strip && <LiveStrip {...strip} onAction={() => setPage("attention")} />}
+          dock={docked && (
+            <>
+              <LiveStrip {...strip} onAction={() => setPage("attention")} />
+              <button type="button" className="ba-btn primary pn-round" aria-label={action.label} title={action.label} onClick={action.onClick}><Icon name={action.icon} /></button>
+              {current.key === "today" && quick.length > 0 && (
+                <button type="button" className="ba-btn pn-round" aria-label="Quick actions" aria-haspopup="dialog" onClick={() => setPhoneSheet("quick")}>
+                  <Icon name="bolt" />
+                </button>
+              )}
+            </>
+          )}
           bar={(
             <BottomBar label="Main" tabs={tabs.map((t) => ({ ...t, count: t.key === inboxKey ? attention : 0, countNoun: "waiting" }))}
               selected={panelOpen ? "more" : selectedTab(tabs, current.key)} onSelect={selectTab}

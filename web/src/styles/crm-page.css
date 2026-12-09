@@ -1,0 +1,93 @@
+/* =========================================================
+   The CRM page system on desktop (redesign batch 1, owner 9 Dec 2026: "use space, make tools and buttons organised";
+   docs/DESIGN_SYSTEM.md "CRM page system"). Only the admin's approved parts, fitted to the CRM: the TopTabs band
+   (industry tint and picture) across the content width with one primary action and More, the page's tab row, one
+   toolbar under it, a row of figures, then a 12 column grid. Every rule is scoped to .crm-page and to screens of
+   768 px and up (phones keep the approved phone pages), so the live CRM pages are untouched. Tokens only.
+   ========================================================= */
+@media (min-width: 768px) {
+  .crm-page { --crm-gap: var(--zella-space-4); }
+
+  /* the band spans the content area and pins under nothing (the CRM has its own top bar above the content) */
+  .ba-content > .crm-page > .crm-band { --zt-gutter: 28px; margin-top: -24px; }
+  .crm-page .crm-band .zt-acts :is(.owner-primary-button, .bd-manage-menu > button) { min-height: 40px; }
+
+  /* one toolbar row: the date and Refresh on the left, the view option on the right; every control 36 px */
+  .crm-toolbar { display: flex; align-items: center; justify-content: space-between; gap: var(--zella-space-3); margin: 0 0 var(--crm-gap); }
+  .crm-tools { display: flex; align-items: center; gap: var(--zella-space-2); min-width: 0; }
+  .crm-tools-end { margin-left: auto; }
+  .crm-tool { min-height: 36px; }
+  .crm-tool-date {
+    display: inline-flex; align-items: center; gap: var(--zella-space-2); padding: 0 var(--zella-space-3);
+    border: 1px solid var(--zella-border); border-radius: var(--zella-radius-md, 8px); background: var(--zella-card); color: var(--zella-text-secondary);
+  }
+  .crm-tool-date input { border: 0; background: transparent; color: var(--zella-text); font: inherit; font-size: 13px; min-height: 34px; }
+  .crm-tool-date:focus-within { box-shadow: var(--zella-focus, 0 0 0 3px var(--zella-primary-ring)); }
+  .crm-tool[aria-pressed="true"] { background: var(--zella-primary-soft); border-color: var(--zella-primary-border); }
+
+  /* figures: one row of compact cards (six across from 1180 px of content, else three) */
+  .crm-page .crm-figures { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--zella-space-3); margin-bottom: var(--crm-gap); }
+  .crm-page .crm-figures .td-kpi { padding: var(--zella-space-3) var(--zella-space-4); gap: var(--zella-space-2); min-height: 0; }
+  .crm-page .crm-figures .ba-kpi-value { font-size: 28px; }
+  /* label, figure, note stacked: no icon column, so six fit across without wrapping the labels */
+  .crm-page .crm-figures .td-kpi-icon { display: none; }
+  .crm-page .crm-figures .td-kpi-body { flex: 1; }
+  .crm-page .crm-figures .td-kpi-label { line-height: 1.3; }
+  .crm-page .crm-figures .td-kpi-row { flex-direction: column; align-items: flex-start; gap: 2px; }
+  .crm-page .crm-figures .td-trend { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+  .crm-page .crm-figures .crm-note-warn { color: var(--zella-warning); }
+  .crm-page .crm-figures .td-kpi-spam { min-height: 0; }
+
+  /* the grid: the day's list in 8 columns, the rail in 4; the folded cards three across under them */
+  .crm-grid { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: var(--crm-gap); align-items: start; }
+  .crm-main { grid-column: span 8; display: flex; flex-direction: column; gap: var(--crm-gap); min-width: 0; }
+  .crm-rail { grid-column: span 4; display: flex; flex-direction: column; gap: var(--crm-gap); min-width: 0; }
+  .crm-grid.no-rail .crm-main { grid-column: 1 / -1; }
+  .crm-more { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--crm-gap); align-items: start; }
+
+  /* denser cards: one inset, a compact head; an empty card is one quiet line, not a dashed box */
+  .crm-page .td-card .td-card-head { padding: var(--zella-space-3) var(--zella-space-4) var(--zella-space-2); min-height: 52px; }
+  .crm-page .td-card .td-card-body { padding: 0 var(--zella-space-4) var(--zella-space-4); }
+  .crm-page .td-card .crm-card-tabs { padding: 0 var(--zella-space-4); margin-top: 0; }
+  .crm-page .td-card .ba-empty { border: 0; background: none; padding: var(--zella-space-1) 0 0; text-align: left; min-height: 0; }
+  .crm-page .td-card .ba-empty strong { font-size: 13px; font-weight: 500; color: var(--zella-text-secondary); }
+  .crm-page .td-card .ba-empty :is(p, span, small) { font-size: 12px; }
+  .crm-page .crm-rail .td-list li, .crm-page .crm-rail .td-feed li { padding-top: var(--zella-space-2); padding-bottom: var(--zella-space-2); }
+
+  /* the live table layout under the list: a wide, short plan (positions are percentages, so it only stretches) */
+  .crm-page .crm-main .fp.compact .fp-room { aspect-ratio: 16 / 6; }
+
+  /* tables: aligned columns, a fixed status column, the row opens the drawer */
+  .crm-table-wrap { margin: 0 calc(-1 * var(--zella-space-4)); }
+  .crm-table { width: 100%; border-collapse: collapse; table-layout: auto; }
+  .crm-table th { padding: var(--zella-space-2) var(--zella-space-4); font-size: 12px; font-weight: 500; color: var(--zella-text-secondary); text-align: left; white-space: nowrap; border-bottom: 1px solid var(--zella-border); }
+  .crm-table td { padding: 10px var(--zella-space-4); vertical-align: middle; border-bottom: 1px solid var(--zella-border); font-size: 13px; }
+  .crm-table tr:last-child td { border-bottom: 0; }
+  .crm-table .num { text-align: right; font-variant-numeric: tabular-nums; }
+  .crm-table .crm-col-time { width: 1%; white-space: nowrap; font-variant-numeric: tabular-nums; font-weight: 500; }
+  .crm-table .crm-col-status { width: 1%; white-space: nowrap; }
+  .crm-table .col-actions { width: 1%; white-space: nowrap; text-align: right; }
+  .crm-table .owner-table-secondary { display: block; max-width: 280px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--zella-text-secondary); font-size: 12px; font-weight: 400; }
+  .crm-table tr.ao-clickable { cursor: pointer; }
+  .crm-table tr.ao-clickable:hover td { background: var(--zella-alt, var(--zella-subtle)); }
+  .crm-row-name { padding: 0; border: 0; background: none; color: var(--zella-text); font: inherit; font-weight: 500; text-align: left; cursor: pointer; }
+  .crm-row-name:hover { text-decoration: underline; }
+  .crm-row-name:focus-visible { outline: 2px solid var(--zella-primary); outline-offset: 2px; border-radius: 4px; }
+  .crm-row-more { opacity: 0.6; }
+  .crm-table tr:hover .crm-row-more, .crm-row-more:focus-visible { opacity: 1; }
+}
+
+/* under 1180 px of screen the rail goes under the main column, two across */
+@media (min-width: 768px) and (max-width: 1179px) {
+  .crm-main, .crm-rail { grid-column: 1 / -1; }
+  .crm-rail { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .crm-more { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (min-width: 1180px) {
+  .crm-page .crm-figures[data-count="6"], .crm-page .crm-figures[data-count="5"] { grid-template-columns: repeat(var(--crm-figs, 6), minmax(0, 1fr)); }
+  .crm-page .crm-figures[data-count="5"] { --crm-figs: 5; }
+  .crm-page .crm-figures[data-count="4"] { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}
+
+/* the page system's dialog (a form on the Popup): Cancel on the left, the one primary action on the right */
+.crm-dialog .zp-foot .ba-btn.primary { margin-left: auto; }

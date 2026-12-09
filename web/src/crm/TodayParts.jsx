@@ -11,7 +11,7 @@ import { JOB_STATUS } from "../schedulingLogic";
 import { CB_REASON, CB_STATUS } from "../BusinessWork";
 import { PillTabs } from "../ui/TopTabs";
 import { PhoneRow, PhoneSheet, PhoneState } from "./PhonePage";
-import { filterTabs } from "./phonePages";
+import { countTabs } from "./pageSystem";
 import { formatPhone } from "../lib/format";
 
 export function Card({ title, action, children, className = "", tabs }) {
@@ -50,13 +50,10 @@ export function JobsCard({ section, board, tz, term, phone, onGo, onOpenPerson }
   const staffOf = (j) => (j.staff_id ? tech[j.staff_id] ?? "Former team member" : "Not assigned");
   const label = `${term("jobs")} by status`;
   const action = section.action && <button type="button" className="ba-btn sm" onClick={() => onGo(section.action.page)}>{section.action.label}</button>;
-  const tabRow = jobs.length > 0 && (phone
-    ? <PillTabs label={label} groups={filterTabs(label, tabs.map(([k, l, n]) => [k, `${l} ${n}`]))} current={show} onSelect={setTab} idPrefix="td-jobs" controls={() => null} className="crm-card-tabs" />
-    : (
-      <div className="td-tabs" role="tablist" aria-label={label}>
-        {tabs.map(([k, l, n]) => <button key={k} type="button" role="tab" aria-selected={show === k} className={show === k ? "active" : ""} onClick={() => setTab(k)}>{l} <span>{n}</span></button>)}
-      </div>
-    ));
+  // the page system's in-card filter: pill tabs, the count as each pill's badge (crm/pageSystem.js countTabs)
+  const tabRow = jobs.length > 0 && (
+    <PillTabs label={label} groups={[{ key: "filter", label, tabs: countTabs(tabs) }]} current={show} onSelect={setTab} idPrefix="td-jobs" controls={() => null} className="crm-card-tabs" />
+  );
   const sheet = open && jobs.find((j) => j.id === open);
   return (
     <Card className="td-span2" title={section.title} action={action} tabs={tabRow}>
@@ -76,21 +73,22 @@ export function JobsCard({ section, board, tz, term, phone, onGo, onOpenPerson }
                 })}
               </ul>
             ) : (
-              <div className="ba-table-wrap" tabIndex={0}>
-                <table className="ba-table static td-table">
-                  <thead><tr><th>Time</th><th>{term("customer")}</th><th className="td-wide">{term("staff")}</th><th className="td-wide">Status</th><th className="td-wide">Where</th></tr></thead>
+              <div className="ba-table-wrap crm-table-wrap" tabIndex={0}>
+                <table className="ba-table crm-table">
+                  <thead><tr><th className="crm-col-time">Time</th><th>{term("customer")}</th><th>{term("staff")}</th><th>Where</th><th className="crm-col-status">Status</th><th className="col-actions"><span className="ba-sr">Details</span></th></tr></thead>
                   <tbody>
                     {rows.map((j) => {
                       const [word, tone] = JOB_STATUS[j.status] ?? [j.status, ""];
+                      // the whole row opens the job's drawer; the name and the "…" are its keyboard ways in
                       return (
-                        <tr key={j.id}>
-                          <td className="td-time">{formatTime(j.start, tz)}</td>
-                          <td>{j.customer?.id && onOpenPerson ? <button type="button" className="ba-namebtn" onClick={() => onOpenPerson(j.customer.id)}>{who(j)}</button> : <span>{who(j)}</span>}
-                            <small className="td-sub">{j.customer?.name ? j.title : ""}{j.record ? `, ${j.record.title}` : ""}</small>
-                            <small className="td-sub td-folded">{staffOf(j)}</small></td>
-                          <td className="td-wide">{j.staff_id ? staffOf(j) : <span className="op-muted">Not assigned</span>}</td>
-                          <td className="td-wide"><Pill tone={tone}>{word}</Pill>{j.booking_state === "tentative" && <small className="td-sub">Planned</small>}</td>
-                          <td className="td-notes td-wide">{j.location ?? ""}</td>
+                        <tr key={j.id} className="ao-clickable" onClick={(e) => { if (!e.target.closest("button, a")) setOpen(j.id); }}>
+                          <td className="crm-col-time">{formatTime(j.start, tz)}</td>
+                          <td><button type="button" className="td-row-open crm-row-name" onClick={() => setOpen(j.id)}>{who(j)}</button>
+                            <small className="owner-table-secondary">{[j.customer?.name ? j.title : "", j.record?.title].filter(Boolean).join(", ")}</small></td>
+                          <td>{j.staff_id ? staffOf(j) : <span className="op-muted">Not assigned</span>}</td>
+                          <td className="crm-col-where"><span className="owner-cell-truncate" title={j.location ?? ""}>{j.location ?? ""}</span></td>
+                          <td className="crm-col-status"><Pill tone={tone}>{word}</Pill>{j.booking_state === "tentative" && <small className="owner-table-secondary">Planned</small>}</td>
+                          <td className="col-actions"><button type="button" className="ba-btn ghost sm crm-row-more" aria-label={`Details for ${who(j)}`} title="Details" onClick={() => setOpen(j.id)}><Icon name="more_horiz" size="sm" /></button></td>
                         </tr>
                       );
                     })}
@@ -101,7 +99,7 @@ export function JobsCard({ section, board, tz, term, phone, onGo, onOpenPerson }
       {sheet && (() => {
         const [word, tone] = JOB_STATUS[sheet.status] ?? [sheet.status, ""];
         return (
-          <PhoneSheet icon="home_repair_service" eyebrow={term("job")} title={who(sheet)} sub={<PhoneState word={word} tone={tone || "neutral"} />}
+          <PhoneSheet drawer={!phone} icon="home_repair_service" eyebrow={term("job")} title={who(sheet)} sub={<PhoneState word={word} tone={tone || "neutral"} />}
             onClose={() => setOpen(null)}
             facts={[
               { icon: "schedule", label: "Time", value: formatTime(sheet.start, tz) },
@@ -110,7 +108,10 @@ export function JobsCard({ section, board, tz, term, phone, onGo, onOpenPerson }
               sheet.location && { icon: "location_on", label: "Where", value: sheet.location },
               sheet.customer?.phone && { icon: "call", label: "Phone", value: formatPhone(sheet.customer.phone) },
             ].filter(Boolean)}
-            actions={[sheet.customer?.phone && { key: "call", label: "Call", icon: "call", href: `tel:${sheet.customer.phone}` }].filter(Boolean)}
+            actions={[
+              sheet.customer?.phone && { key: "call", label: "Call", icon: "call", href: `tel:${sheet.customer.phone}` },
+              sheet.customer?.id && onOpenPerson && { key: "profile", label: "Open profile", icon: "person", run: () => { setOpen(null); onOpenPerson(sheet.customer.id); } },
+            ].filter(Boolean)}
             primary={{ label: section.action.label, icon: "local_shipping", run: () => { setOpen(null); onGo(section.action.page); } }} />
         );
       })()}

@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import { dialogBoxFocus, useDialogFocus } from "./useDialogFocus";
 import { usePhoneLayout } from "./navigation/usePhoneLayout";
 import { BottomSheet } from "./navigation/BottomSheet";
+import { Popup } from "./ui/Popup";
 
 // Shared building blocks for the business app (Stitch design).
 
@@ -51,6 +52,13 @@ export function Pill({ tone, dot, pulse, children }) {
 // wrong ("half", "full" or "fit"). Tablets and desktops keep the centred box.
 export function Modal(props) {
   const phone = usePhoneLayout();
+  // popup: the CRM page system's dialog (redesign, desktop only for now): the same header, body and footer as every
+  // Popup, its focus trap, Escape and focus return
+  if (props.popup && !phone) {
+    const { title, description, onClose, children, footer, busy, wide, icon } = props;
+    return <Popup size={wide ? "dialog560" : "dialog"} tint="biz" icon={icon ?? "edit"} title={title} sub={description} busy={busy} onClose={onClose}
+      footer={footer} className="crm-dialog">{children}</Popup>;
+  }
   if (!phone) return <CentredModal {...props} />;
   const { title, description, onClose, children, footer, busy, icon, tone, sheet } = props;
   return (

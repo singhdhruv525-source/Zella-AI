@@ -833,3 +833,29 @@ same identity the admin's industry spaces use (`web/src/admin/spaces/identity.js
   workspace list (`zella_my_workspaces`) gains it in the industry identity step 2 pull request (#749, open), so today
   every business shows the neutral identity, and only the development preview's sample workspaces carry one. Owner edits to an industry's identity
   (`zella_admin_industry_identity_save`, contrast checked) change every business in that industry.
+
+## CRM page system (redesign batch 1, owner 9 Dec 2026)
+
+Owner, 9 Dec 2026: "clean and professional tabs and popup", and for desktop "use space, make tools and buttons
+organised". Every redesigned CRM page uses one shell, built only from the approved admin parts (no new visual language).
+The rules are in `web/src/crm/pageSystem.js` (tested in `web/tests/crmPageSystem.test.mjs`, the browser behaviour in
+`tests/browser/crm-today.cjs`); the desktop fit is in `web/src/styles/crm-page.css` (scoped to `.crm-page`, 768 px and
+up); the phone parts are "Phone pages" above. The redesigned pages show only in the development preview's new menu until
+the owner merges each batch.
+
+| Part | Component | Rule |
+| --- | --- | --- |
+| Header band | `TopTabs tint="ind"` (`PhoneHead`) | Across the whole content width. The industry tint, ink and `IndustryArt`, the business as the eyebrow, the page in the industry's word, one line, status chips. **One primary action** in the band; every other page action goes in **More** (the band's menu, `ManageMenu` with `text="More"`), never a row of buttons. |
+| Page tabs | `PillTabs` in the band | One row, the page's own level (Today: the week). Never wraps: scrolls sideways with the fade on the edge that has more. |
+| Toolbar | `.crm-toolbar` | One row directly under the tabs: the date, Back to today, Refresh and the page's filters on the left; view options (Show all cards) on the right. Every control 36 px. |
+| Figures | Today's number card in `.crm-figures` | One row of compact cards: six across from 1180 px, three below; label, figure, one note; a figure that didn't load says so, never 0. |
+| Grid | `.crm-grid` | 12 columns, gaps from `--zella-space-4`, content at most 1440 px. The page's main list in 8 columns, a rail of the next cards in 4; under 1180 px the rail goes under the list, two across. The rail takes two cards and the third sits under the list so the columns end together (with a table layout under the list, the rail takes all three). |
+| Cards | `.td-card` | The page's main list and its three most important cards show; the rest fold under **Show all cards**. A card with nothing in it is left out (Top, Upcoming, Open work, record lists); Callbacks due and Follow ups stay as one quiet line. |
+| In-card filters | `PillTabs` | Counts are each pill's neutral badge (`countTabs`: quiet, part of the tab's name, "Upcoming, 4"); a count not known yet shows nothing. The selected pill is the only coral. WAI-ARIA tabs: one tab stop, arrows, Home and End move and select. |
+| Tables | `.crm-table` | Time, the person, the industry's columns, a fixed **Status** badge column, then one `…` button per row. The whole row opens the record's drawer; the name and the `…` are the keyboard ways in. No bare icon rows. |
+| Record details | `Popup size="narrow"` (`PhoneSheet drawer`) | A right-side drawer on desktop, the admin's bottom sheet on a phone: header (icon, eyebrow, name, state, Close), facts as icon rows, the actions as buttons, Close and one primary in the footer. Focus moves in, Tab stays inside, Escape closes, focus returns to the row. |
+| Quick actions | `Modal popup` (a form on `Popup`, dialog size) | New appointment (and its walk in) as the pop-up dialog: the same header, body and footer, Cancel left, the one primary right. Phones keep their approved sheet. |
+| Confirmations | `ConfirmPopup` | A change that is hard to take back asks first (Mark no show). |
+| Phone bottom | `.pn-dock` (`dockMode`) | The live strip and the page's main action share one row above the bar (the action as the round 48 px button named by its label), so nothing stacks over the content. The work tab says the industry's job word ("HVAC jobs"). |
+
+Motion stays the CRM rule: the drawer slides in from the side, dialogs fade, nothing bounces; reduced motion turns it off.

@@ -23,6 +23,8 @@ import { ErrorBoundary } from './BusinessUI'
 // Phone navigation for both apps (under 768 wide, approved 25 Nov 2026). Loaded last, so it sits on top of the polish.
 import './styles/phone-nav.css'
 import './styles/phone-pages.css'
+// the CRM page system on desktop (redesign batch 1): scoped to .crm-page, 768 px and up
+import './styles/crm-page.css'
 
 startAppearance()
 

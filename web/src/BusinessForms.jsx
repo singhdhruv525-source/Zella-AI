@@ -86,7 +86,7 @@ export function AddCustomerModal({ workspace, term, onClose, onDone }) {
   );
 }
 
-export function AddLeadModal({ workspace, term, onClose, onSaved }) {
+export function AddLeadModal({ workspace, term, onClose, onSaved, popup = false }) {
   const [form, setForm] = useState({ first_name: "", last_name: "", phone: "", email: "", source: "manual", notes: "" });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -118,6 +118,7 @@ export function AddLeadModal({ workspace, term, onClose, onSaved }) {
 
   return (
     <Modal
+      popup={popup}
       icon="trending_up"
       title="Add a lead"
       description={`A new inquiry. They'll appear in your ${term("customers").toLowerCase()} and on Today.`}
@@ -153,7 +154,7 @@ export function AddLeadModal({ workspace, term, onClose, onSaved }) {
   );
 }
 
-export function BookAppointmentModal({ workspace, term, onClose, onSaved, initial }) {
+export function BookAppointmentModal({ workspace, term, onClose, onSaved, initial, popup = false }) {
   const tz = workspace.timezone;
   const [query, setQuery] = useState("");
   const [results, setResults] = useState([]);
@@ -303,6 +304,7 @@ export function BookAppointmentModal({ workspace, term, onClose, onSaved, initia
 
   return (
     <Modal
+      popup={popup}
       icon="event_available"
       title={`New ${term("appointment").toLowerCase()}`}
       description={`Times are in ${workspace.name}'s time zone (${formatTimeZone(tz)}).`}

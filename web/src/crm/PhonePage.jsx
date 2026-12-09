@@ -14,12 +14,12 @@ import { dotTone, statCards } from "./phonePages";
 
 // The header band: eyebrow (the business), the page's name in the industry's word, one line, status chips (each on
 // the band's surface), actions; tabs: PillTabs props (the week on Today, the page's own filter elsewhere).
-export function PhoneHead({ workspace, title, line, chips = [], actions = [], tabs, label }) {
+export function PhoneHead({ workspace, title, line, chips = [], actions = [], menu, tabs, label, className = "" }) {
   const theme = industryTheme(workspace);
   const id = theme.identity;
   return (
     <TopTabs
-      className="crm-zt"
+      className={`crm-zt ${className}`.trim()}
       tint="ind"
       tintStyle={{ "--zt-t": id.tint, "--zt-k": id.ink, "--zt-d": id.deep }}
       label={label ?? title}
@@ -29,6 +29,7 @@ export function PhoneHead({ workspace, title, line, chips = [], actions = [], ta
       line={line}
       chips={chips}
       actions={actions}
+      menu={menu}
       tabs={tabs}
     />
   );
@@ -75,9 +76,10 @@ export function PhoneRow({ lead, time = false, name, meta, line, state, onOpen, 
 // A record's actions in the admin pop-up's phone sheet: the business tint, an icon tile, eyebrow, the name, a state
 // line, facts as icon rows, the actions as large buttons, and Close with one primary in the sticky footer.
 // actions: [{ key, label, icon, run, href }]; primary: the same shape.
-export function PhoneSheet({ icon, eyebrow, title, sub, facts = [], actions = [], primary, onClose, busy = false }) {
+// drawer: on a desktop the same details open as the pop-up's right-side panel (the CRM page system's record drawer).
+export function PhoneSheet({ icon, eyebrow, title, sub, facts = [], actions = [], primary, onClose, busy = false, drawer = false }) {
   return (
-    <Popup size="dialog" tint="biz" icon={icon} eyebrow={eyebrow} title={title} sub={sub} onClose={onClose} busy={busy}
+    <Popup size={drawer ? "narrow" : "dialog"} tint="biz" className={drawer ? "crm-drawer" : ""} icon={icon} eyebrow={eyebrow} title={title} sub={sub} onClose={onClose} busy={busy}
       footer={<>
         <CloseButton>Close</CloseButton>
         <span className="zp-sp" />

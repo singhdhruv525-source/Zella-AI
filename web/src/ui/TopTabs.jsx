@@ -216,8 +216,8 @@ function Stepper({ label, groups, count, done, onPick, disabled }) {
 
 // The shell. tint: biz, core, nova, apex, cust, calm, or ind with tintStyle { "--zt-t", "--zt-k", "--zt-d" } (an
 // industry's identity colours). back: { label, onClick }. chips: nodes, the first stays when compact. actions:
-// [{ key, node, fold: "compact" | "phone", menu: { label, detail, run } }]. menu: { items, id, label, disabled } for
-// Manage. tabs: PillTabs props; steps: Stepper props; below: a second row (the Settings pages). label names the
+// [{ key, node, fold: "compact" | "phone", menu: { label, detail, run } }]. menu: { items, id, label, disabled, text } for
+// Manage (text: the button's word, Manage unless given). tabs: PillTabs props; steps: Stepper props; below: a second row (the Settings pages). label names the
 // header region.
 export default function TopTabs({
   tint = "calm", tintStyle, back, mark, eyebrow, title, titleTag: Title = "h1", titleRef, line, chips = [], actions = [], menu,
@@ -253,7 +253,7 @@ export default function TopTabs({
         {(folded.shown.length > 0 || menuItems.length > 0) && (
           <div className="zt-acts">
             {actions.filter((a) => folded.shown.includes(a.key)).map((a) => <span key={a.key} className="zt-act">{a.node}</span>)}
-            {menuItems.length > 0 && <ManageMenu items={menuItems} disabled={menu?.disabled} id={menu?.id} label={menu?.label} />}
+            {menuItems.length > 0 && <ManageMenu items={menuItems} disabled={menu?.disabled} id={menu?.id} label={menu?.label} text={menu?.text} />}
           </div>
         )}
       </section>

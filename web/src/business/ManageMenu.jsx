@@ -15,7 +15,8 @@ const MOVE = { ArrowDown: "ArrowRight", ArrowUp: "ArrowLeft", Home: "Home", End:
 // aria-label, #697). The button is then the 32px icon button named by label, and the menu is placed from the button's
 // position on screen, drawn at the end of the page (a portal, fixed), so a table that scrolls inside itself (or a card
 // that makes its own layer) never cuts it off or moves it; scrolling the page closes it.
-export default function ManageMenu({ items, disabled, id = "bd-manage-list", label = "Manage this business", icon = false }) {
+// text: the button's word (Manage; the CRM page system's overflow says More).
+export default function ManageMenu({ items, disabled, id = "bd-manage-list", label = "Manage this business", icon = false, text = "Manage" }) {
   const [open, setOpen] = useState(false);
   const [at, setAt] = useState(null);
   const box = useRef(null);
@@ -99,7 +100,7 @@ export default function ManageMenu({ items, disabled, id = "bd-manage-list", lab
         }}
         onClick={() => { pressing.current = false; toggle(); }}
         onKeyDown={(e) => { if (e.key === "ArrowDown" && !open) { e.preventDefault(); toggle(); } }}>
-        {icon ? <Icon name="more_horiz" size="sm" /> : <>Manage <Icon name="expand_more" size="sm" /></>}
+        {icon ? <Icon name="more_horiz" size="sm" /> : <>{text} <Icon name="expand_more" size="sm" /></>}
       </button>
       {open && (icon ? createPortal(menuList, document.body) : menuList)}
     </div>

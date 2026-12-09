@@ -8,7 +8,7 @@
 // `dirty` set they open the unsaved guard first; while `busy` they do nothing. Focus goes back to the opener on close.
 import { useContext, useEffect, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { Icon } from "../BusinessUI";
+import { Icon } from "../Icon";
 import { useDialogFocus } from "../useDialogFocus";
 import { lockBodyScroll } from "../navigation/bodyScrollLock.js";
 import { dragBelongs, escapeAction, initialFocus, keepBrand, popupClass, popupKind, stepStates, stepWord } from "./popupLogic.js";
