@@ -616,6 +616,14 @@ Recommended fix: a new version-guarded SQL file adding the `businesses.manage` c
 
 ## 5. Decisions
 
+- **Dedicated receptionist, step 1: the AI evaluation runner (owner, 9 Dec 2026, D-276 Q10 "build the runner first";
+  `AI-15`, `AI-16`):** built, not applied. `sql/zella_ai_eval_runner.sql` and the harness
+  `web/supabase/functions/_shared/eval-harness.js` run a business's test questions against the real assistant payload
+  and tool path with a stand-in model and ten rule checks, and store the run in `ai_eval_runs` (`mode = 'harness'`),
+  pinned to the hash a served call records. No provider call. Lesson: a stand-in model proves the instructions and the
+  tool path, never a real model's behaviour; say which one a result came from. Not wired to the AI model gate or the
+  rollout yet (both still `NEEDS_PASSING_EVAL`). Plan: `docs/superpowers/plans/2026-12-09-dedicated-receptionist.md`.
+
 The owner's decisions of 9 Nov 2026 are in `docs/ARCHITECTURE.md` §23.1, and the open ones are in §23.2. The ones
 most often needed:
 

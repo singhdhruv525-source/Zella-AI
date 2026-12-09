@@ -2265,3 +2265,17 @@ time after cards 08 and 09; nothing else depends on it, and no function body, ta
 Tests: `tests/service_role_default_grants/run.sh` (its fixture grants `service_role` first, as production has it).
 Checked once by hand on a throwaway Postgres 17 cluster too (8 Dec 2026), where the table privileges include maintain:
 apply, second apply, exact rollback twice, apply again.
+
+## Dedicated receptionist (owner decision D-276, 9 Dec 2026)
+
+Built in stacked pull requests (plan: `docs/superpowers/plans/2026-12-09-dedicated-receptionist.md`). Nothing here has
+been applied, deployed or switched on; each step needs the owner's approval on its own, with a backup before and proof
+after (`NN-4`).
+
+1. **AI evaluation runner** (`AI-15`, Q10, built first). Apply `sql/zella_ai_eval_runner.sql` (needs
+   `sql/zella_ai_eval_admin.sql`, applied). No edge function or web app change; the admin AI testing tab shows its runs
+   with no change. Verify: `select public.zella_eval_rule_checks() is not null;` as the server key, and
+   `select count(*) from public.ai_eval_runs where mode = 'harness';` returns 0. Running it on production
+   (`web/scripts/ai-eval-run.mjs --business <id>`) reads that business's settings and stores one row: a separate approval.
+   Rollback: `sql/rollback/zella_ai_eval_runner_rollback.sql` (refuses while a harness run is stored). Tests:
+   `tests/ai_eval_runner/run.sh`, `node --test tests/ai_eval_runner/harness.test.mjs`.
