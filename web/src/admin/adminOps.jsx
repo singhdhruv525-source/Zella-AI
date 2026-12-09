@@ -17,6 +17,8 @@ import { formatCount, formatDateTime, formatDuration, formatRelative, formatTime
 
 export { Pill };
 
+// No message here says "Nothing was saved": a guarded dialog (GuardConfirm) adds whether it was saved (failureNote), and
+// saying both would contradict it (CodeAnt nitpicks on #681; web/tests/fallbackNumberRequired.test.mjs)
 const ERRORS = {
   NOT_ALLOWED: "Your admin role doesn't allow this.",
   REASON_REQUIRED: "Give a short reason (it goes in the audit log).",
@@ -25,11 +27,15 @@ const ERRORS = {
   PAUSE_FIRST: "Pause the number first, then release it.",
   RECENT_CALLS: "This number had calls in the last 24 hours. Wait a day before releasing it.",
   NO_RECEPTIONIST: "This business has no AI receptionist yet, so it has no call routing to change.",
-  INVALID_TRANSFER_NUMBER: "Enter a valid US phone number for the transfer number, like (212) 555-0123. Numbers outside the US can't be used at launch. Nothing was saved.",
-  TRANSFER_NUMBER_NOT_ALLOWED: "The transfer number must be a US number. International, Canadian, Caribbean and premium rate (900 or 976) numbers can't be used at launch. Nothing was saved.",
-  FALLBACK_NUMBER_NOT_ALLOWED: "The fallback number must be a US number. International, Canadian, Caribbean and premium rate (900 or 976) numbers can't be used at launch. Nothing was saved.",
-  INVALID_FALLBACK_NUMBER: "Enter a valid US phone number for the fallback number, like (212) 555-0123. Numbers outside the US can't be used at launch. Nothing was saved.",
+  INVALID_TRANSFER_NUMBER: "Enter a valid US phone number for the transfer number, like (212) 555-0123. Numbers outside the US can't be used at launch.",
+  TRANSFER_NUMBER_NOT_ALLOWED: "The transfer number must be a US number. International, Canadian, Caribbean and premium rate (900 or 976) numbers can't be used at launch.",
+  FALLBACK_NUMBER_NOT_ALLOWED: "The fallback number must be a US number. International, Canadian, Caribbean and premium rate (900 or 976) numbers can't be used at launch.",
+  INVALID_FALLBACK_NUMBER: "Enter a valid US phone number for the fallback number, like (212) 555-0123. Numbers outside the US can't be used at launch.",
   FALLBACK_NEEDS_NUMBER: "Add a fallback number before routing calls to it.",
+  // sql/zella_fallback_number_required.sql (D-131)
+  FALLBACK_NUMBER_REQUIRED: "This business needs a valid fallback number: the owner can't be invited and the business can't go live without one, and a live business's number can be replaced but not removed.",
+  // D-273 (owner, 9 Dec 2026): any business's Zella Voice number, in any state, is never a fallback number
+  FALLBACK_LOOPS: "That number is a Zella Voice number (this business's or another's, even one that is paused or belongs to a suspended business), so it can't be a fallback number: calls sent there would come straight back. Use a phone a person answers.",
   BUSINESS_NOT_LIVE: "This business isn't live yet. Its automations start when it goes live.",
   BUSINESS_NOT_AVAILABLE: "This business is paused or canceled.",
   BUSINESS_TEMPLATE: "Business templates are changed by that business, not here.",
@@ -56,9 +62,42 @@ export function friendlyError(error) {
   return raw || "That didn't work. Check your connection and try again.";
 }
 
+// Codes the server raises only when it has written nothing and says so itself (raise exception 'NO_CHANGE': the
+// transaction is rolled back): their words already state the outcome, so a guarded dialog adds no "couldn't confirm"
+// note after them (CodeAnt follow-up on #681)
+const CONFIRMED_NO_WRITE = new Set(["NO_CHANGE"]);
+const serverCode = (e) => e?.serverCode ?? String(e?.message ?? e ?? "").split(":")[0].trim();
+// What a guarded dialog (GuardConfirm) shows for a failure: the words, then whether it was saved (note = failureNote),
+// unless the server confirmed nothing was written; a caller that already knows what happened sets `handled`.
+// A refusal named by one of the server's own codes (ERRORS: each is a raised exception, which rolls the change back) is
+// a confirmed no write whatever status came with it, so it says "Nothing was changed." and never gets the generic
+// "couldn't confirm" note (CodeAnt round 3 on #681); only an answer without a known code stays uncertain.
+// The server's own detail (NOT_RETRYABLE carries its words) that already says what happened gets nothing added: one
+// statement of the outcome, never two that could contradict (CodeAnt nitpick on #681; web/tests/guardRefusalRender.test.mjs).
+// Only those words: raw text from anywhere else proves nothing, so it keeps the "couldn't confirm" note (reviewer P3).
+const STATES_OUTCOME = /Nothing was (?:saved|changed)|couldn't confirm/i;
+const OWN_DETAIL = new Set(["NOT_RETRYABLE"]);
+export function guardErrorText(e, note) {
+  if (e?.handled) return e.message;
+  const words = friendlyError(e), code = serverCode(e);
+  if (CONFIRMED_NO_WRITE.has(code) || (OWN_DETAIL.has(code) && STATES_OUTCOME.test(words))) return words;
+  return Object.hasOwn(ERRORS, code) ? `${words} Nothing was changed.` : `${words} ${note(e)}`;
+}
+
+// The error rpc() throws: the words, with the database's code (code), the server's own (serverCode) and the HTTP status
+// kept for callers that check them. A 4xx is a refusal the server answered (a raised exception rolls the call back), so
+// a guarded dialog says "Nothing was changed." (failureNote). Only a 4xx is kept: a 5xx or no answer stays uncertain, as
+// before, and isn't read as "not installed" by readers that check a 503 (CodeAnt on #681)
+export function rpcError(error, status) {
+  const e = new Error(friendlyError(error));
+  e.code = error?.code ?? ""; e.serverCode = String(error?.message ?? "").split(":")[0].trim();
+  if (Number(status) >= 400 && Number(status) < 500) e.status = Number(status);
+  return e;
+}
+
 export async function rpc(name, args = {}) {
-  const { data, error } = await supabase.rpc(name, args);
-  if (error) { const e = new Error(friendlyError(error)); e.code = error.code ?? ""; throw e; }   // the code stays for callers that check it
+  const { data, error, status } = await supabase.rpc(name, args);
+  if (error) throw rpcError(error, status);
   return data;
 }
 

@@ -276,6 +276,7 @@ Not found (no record anywhere).
 | [D-255](#d-255) | 7 Dec 2026 | Decided | The staff note when a form's callback is skipped because calls are blocked | [#726](https://github.com/singhdhruv525-source/Zella-AI/pull/726) (open) |
 | [D-258](#d-258) | 7 Dec 2026 | Decided | Rebuild the merged, unapplied files that refuse after #678, #725 and #727, so they apply on top of them | five rebuild pull requests: `sql/zella_live_switches.sql` first (open) |
 | [D-272](#d-272) | 9 Dec 2026 | Decided | A number move to a business paused or canceled after approval is canceled when completed; the number stays and an admin is alerted | [#607](https://github.com/singhdhruv525-source/Zella-AI/pull/607) (open), `sql/zella_number_move_closed_destination.sql` |
+| [D-273](#d-273) | 9 Dec 2026 | Decided | A Zella Voice number can never be another business's fallback number, whatever that business's state; "Keep my account" never fails over an old clash | [#681](https://github.com/singhdhruv525-source/Zella-AI/pull/681) (open), `sql/zella_fallback_number_required.sql` |
 
 ## Each decision
 
@@ -1313,6 +1314,10 @@ _(6 Dec 2026; Decided; rules: UX-9, UX-10, BRD-2; [#726](https://github.com/sing
 ### D-272
 
 **Cancel move, alert admin.** When a number move is completed and the business getting the number was canceled or paused (suspended) after the move was approved, the move is canceled instead and the number stays with the business it belongs to, unchanged. Both businesses get an audit row (`telephony.number_move_cancelled`; the losing business's row never says why, `TEN-8`), and an admin gets a platform alert (`number_move_destination_closed`) asking them to check with both businesses before preparing a new move. The admin page says "Not moved. The business getting the number is paused or canceled, so the move was canceled and the number stays where it is." (toast wording A, chosen by the coordinator on 9 Dec 2026 from approved phrases; admin only). The owner's words: "Cancel move, alert admin". Raised by a CodeAnt nitpick on #607 (the move guard accepted such a destination). _(9 Dec 2026; Decided; rules: TEN-5, TEN-8, TEN-11, NN-6, DB-3; [#607](https://github.com/singhdhruv525-source/Zella-AI/pull/607) (open), `sql/zella_number_move_closed_destination.sql`)_
+
+### D-273
+
+**Same number can't be used.** A Zella Voice number that belongs to any business can never be saved as a fallback number, on any business: not while the business that owns it is suspended, canceled or frozen for an account deletion, and not while the number is paused (the call gate skips those numbers, so before this ruling such a save passed). The database refuses it for every writer (`FALLBACK_LOOPS`); the admin and the owner are told in plain words that it is a Zella Voice number and that calls sent there would come straight back. A clash saved before the ruling never makes "Keep my account" fail: the deletion is canceled and the account kept, the business stays paused, and a platform alert (`business_deletion_kept_paused`) asks an admin to change the other business's fallback number and then reactivate it. The deletion freeze is recognised by its own marker (`business_deletion_requests.froze_suspended_at`), never by the suspension's words (reviewer P3 on #681). The owner's words: "Same number cant use". Raised by the reviewer on #681 (a frozen business's number saved as another's fallback made "Keep my account" fail). _(9 Dec 2026; Decided; rules: NN-6, NN-11, ARC-7, DB-3; [#681](https://github.com/singhdhruv525-source/Zella-AI/pull/681) (open), `sql/zella_fallback_number_required.sql`)_
 
 ## Needs a number or conflicts
 

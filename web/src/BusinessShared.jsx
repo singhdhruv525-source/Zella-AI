@@ -157,6 +157,8 @@ const CODES = {
   NOT_CHANGED: "Nothing was changed. Your role may not allow this, or it was removed meanwhile.",
   // the failed payment stop (sql/zella_payment_stop_writes.sql, D-124)
   PAYMENT_REQUIRED: "The Zella Voice plan payment failed, so nothing can be added or changed until it is paid. Nothing was saved. The owner can pay on the Billing page.",
+  // a fallback number is never a Zella Voice number (sql/zella_fallback_number_required.sql, D-273)
+  FALLBACK_LOOPS: "That's a Zella Voice number, so it can't be your fallback number: calls sent there would come straight back. Use a phone a person answers, like your mobile or the front desk. Nothing was saved.",
 };
 
 // An update or delete that row-level security refuses comes back with no error and no rows changed. Ask for the

@@ -340,6 +340,23 @@ async function findReceptionist(admin: SupabaseClient, businessId: string) {
   return { agent, config };
 }
 
+// D-228: the fallback number calls are routed to, or null: missing, not E.164, the business line that forwards to
+// Zella Voice, or a Zella Voice number of any business (D-273). The database's own rule (zella_fallback_number) decides; only before
+// sql/zella_fallback_number_required.sql is applied are the receptionist's saved rules checked here alone.
+export const FALLBACK_REQUIRED = "This business needs a valid fallback number: the owner can't be invited and the business can't go live without one, and a live business's number can be replaced but not removed. Nothing was saved.";
+export const FALLBACK_AT_SEND_RESEND = "The fallback number stopped being valid while the invitation was being sent (for example it is now a Zella Voice number), so nothing was emailed. Save a valid fallback number, then send it again.";
+export const FALLBACK_CHECK_FAILED_RESEND = "Zella Voice couldn't check the fallback number just before emailing the owner, so nothing was emailed. Try again in a moment.";
+async function savedFallbackNumber(admin: SupabaseClient, business: { id: string; setup_data?: unknown }) {
+  const { data, error } = await admin.rpc("zella_fallback_number", { p_business: business.id });
+  if (!error) return typeof data === "string" && data ? data : null;
+  const notInstalled = (error as { code?: string }).code === "PGRST202" || /Could not find the function|does not exist/.test(String(error.message ?? ""));
+  if (!notInstalled) throw error;
+  const { config } = await findReceptionist(admin, business.id);
+  const n = toE164(obj(config?.escalation_rules).fallback_number);
+  const forwardFrom = obj(obj(obj(business.setup_data).integrations).phone).forward_from;
+  return n && !sameLine(n, forwardFrom) ? n : null;
+}
+
 // The same for anything that changes the receptionist: no receptionist is a clear refusal.
 async function getReceptionist(admin: SupabaseClient, businessId: string) {
   const { agent, config } = await findReceptionist(admin, businessId);
@@ -709,6 +726,18 @@ async function saveReceptionist(admin: SupabaseClient, fields: Json, save: Save)
   return { ...result, ...(await liveSync(admin, businessId)) };
 }
 
+// D-273 (owner, 9 Dec 2026, "Same number cant use"): a fallback number is never a Zella Voice number of any business,
+// whatever that business's state (suspended or frozen for deletion too) or the number's (paused too). The database
+// refuses it on the receptionist (FALLBACK_LOOPS, sql/zella_fallback_number_required.sql); the Phone step saves the
+// number to the setup first and reaches the receptionist only after, so it asks the numbers table here and says why.
+export const FALLBACK_IS_ZELLA_VOICE = "That number is a Zella Voice number, so it can't be the fallback number: calls sent there would come straight back. Use a phone a person answers, like the owner's mobile or the front desk. Nothing was saved.";
+export async function refuseZellaVoiceFallback(admin: SupabaseClient, e164: string) {
+  if (!e164) return;
+  const { data, error } = await admin.from("business_phone_numbers").select("id").eq("e164", e164).limit(1);
+  if (error) throw error;
+  if (data?.length) throw new InputError(FALLBACK_IS_ZELLA_VOICE, 409);
+}
+
 async function saveIntegrations(admin: SupabaseClient, fields: Json, save: Save) {
   const businessId = requireId(fields.businessId);
   const input = obj(fields.integrations);
@@ -759,6 +788,7 @@ async function saveIntegrations(admin: SupabaseClient, fields: Json, save: Save)
     },
   };
 
+  await refuseZellaVoiceFallback(admin, choices.fallback_number);
   const result = await save("setup_save_integrations", { p_business_id: businessId, p_input: {
     choices,
     // its spam settings in the same transaction: the Phone step is marked saved only with them (owner decision, 4 Dec 2026)
@@ -871,6 +901,7 @@ async function finishSetup(admin: SupabaseClient, fields: Json, actorId: string)
         return (data ?? []).length > 0;
       },
       appUrlSet: () => appUrlUsable(Deno.env.get("ZELLA_APP_URL")) !== null,
+      fallbackAtSend: () => savedFallbackNumber(admin, business),
       claim: (id) => moveOwnerInvitation(admin, id, { status: "sent", last_error: null, updated_at: iso() }),
       sendInvite: (email, name) => sendOwnerEmail(admin, email, name, businessId, appUrlUsable(Deno.env.get("ZELLA_APP_URL")) as string),
       async release(id, reason) {
@@ -2626,11 +2657,19 @@ const LIFECYCLE_ERRORS: Record<string, [string, number]> = {
   BUSINESS_CANCELLED: ["This business has been cancelled", 409],
   ALREADY_SUSPENDED: ["This business is already suspended", 409],
   NOT_SUSPENDED: ["This business isn't suspended", 409],
+  // sql/zella_fallback_number_required.sql (#681): a live business is restored only with a valid fallback number
+  FALLBACK_NUMBER_REQUIRED: ["This business needs a valid fallback number before it can be reactivated. Set one on its Phone tab, then reactivate.", 409],
 };
+// refusals whose stable code goes back with the words (DB-12), so the screen can point at what to fix
+const LIFECYCLE_CODES = new Set(["FALLBACK_NUMBER_REQUIRED"]);
 
-function lifecycleError(error: { message?: string }) {
+export function lifecycleError(error: { message?: string }) {
   for (const [code, [message, status]] of Object.entries(LIFECYCLE_ERRORS)) {
-    if (error.message?.includes(code)) return new InputError(message, status);
+    if (error.message?.includes(code)) {
+      const e = new InputError(message, status);
+      if (LIFECYCLE_CODES.has(code)) Object.assign(e, { code });
+      return e;
+    }
   }
   return error;
 }
@@ -2840,6 +2879,26 @@ async function businessUndoCancel(admin: SupabaseClient, fields: Json) {
 // start meanwhile, and no deadline drops a send that is still under way. A run that is stopped part way frees the
 // invitation when the lease ends.
 const SEND_LEASE_MS = 7 * 60 * 1000;
+// Resend's claim given back, only while the lease is still this request's. An invitation that was sent goes back to sent
+// at its old time through the server (zella_owner_invitation_give_back): the D-228 trigger checks every other write to
+// sent, and once the fallback number is gone it would refuse this one too (backend review of #681). Before
+// sql/zella_fallback_number_required.sql is applied there is no such check, and the row is written directly.
+async function giveBackResendClaim(admin: SupabaseClient, id: string, status: string, updatedAt: string | null, lease: string) {
+  if (status === "sent" && updatedAt) {
+    const { data, error } = await admin.rpc("zella_owner_invitation_give_back", { p_invitation: id, p_lease: lease, p_updated_at: updatedAt });
+    if (!error && data === true) return;
+    if (error) {
+      const notInstalled = (error as { code?: string }).code === "PGRST202" || /Could not find the function|does not exist/.test(String(error.message ?? ""));
+      if (!notInstalled) throw error;
+    }
+    // false (backend review of #681): the server gave nothing back (an old sent invitation with no account linked, or
+    // a lease that isn't this request's any more). The direct write below still applies only under this request's
+    // lease, and the D-228 trigger still checks it; it is never left pending after the lease without a word
+  }
+  const moved = await moveOwnerInvitation(admin, id, { status, updated_at: updatedAt }, lease);
+  if (!moved) console.error("Resend claim not given back: the lease is no longer this request's", { id });
+}
+
 export async function invitationResend(admin: SupabaseClient, fields: Json, actorId: string) {
   const businessId = requireId(fields.businessId);
   const business = await getBusiness(admin, businessId);
@@ -2856,6 +2915,10 @@ export async function invitationResend(admin: SupabaseClient, fields: Json, acto
   if (gate === "off") {
     return withBefore({ businessId, email: invitation.email, invitationStatus: invitation.status, emailsOff: true }, { status: invitation.status });
   }
+  // D-228: never emailed without a valid fallback number, checked before anything is claimed or sent (the database
+  // refuses the resend's reopen and the sent write too, but for an invitation that failed earlier that write comes
+  // after the email)
+  if (!(await savedFallbackNumber(admin, business))) throw new InputError(FALLBACK_REQUIRED, 409);
   // before anything changes: without the app address the link would not open (BIZ-01)
   const appUrl = appUrlUsable(Deno.env.get("ZELLA_APP_URL"));
   if (!appUrl) throw new InputError(APP_URL_MISSING, 503);
@@ -2880,8 +2943,21 @@ export async function invitationResend(admin: SupabaseClient, fields: Json, acto
   if (!claimed?.length) throw new InputError(ALREADY_SENDING, 409);
   if (invitation.status === "sent") {
     // Re-open it so the guarded write below applies (keeping the lease); a cancel in between still wins.
-    await admin.from("business_invitations").update({ status: "pending", updated_at: lease })
+    const { error: reopenError } = await admin.from("business_invitations").update({ status: "pending", updated_at: lease })
       .eq("id", invitation.id).eq("status", "sent");
+    if (reopenError) {
+      // CodeAnt on #681: refused (the D-228 guard, once the fallback number turned invalid, or any other error), so the
+      // row is still sent under this request's lease, which the server's give-back (pending only) can't match. The
+      // lease is given back on the row as it is (updated_at as it was, status untouched, only while the lease is still
+      // this request's) and nothing is emailed, so it isn't left looking "already being sent" until the lease runs out.
+      // (moveOwnerInvitation only moves an open invitation, and this one is still sent)
+      const back = admin.from("business_invitations").update({ updated_at: inv.updated_at ?? null })
+        .eq("id", invitation.id).eq("role", "owner").eq("status", "sent").eq("updated_at", lease);
+      const { data: given, error: giveError } = await back.select("id");
+      if (giveError || !given?.length) console.error("Resend claim not given back", giveError ?? "the lease is no longer this request's", { id: invitation.id });
+      if (String((reopenError as { message?: string }).message ?? "").includes("FALLBACK_NUMBER_REQUIRED")) throw new InputError(FALLBACK_AT_SEND_RESEND, 409);
+      throw reopenError;
+    }
   }
 
   // CodeAnt on #704: the switch once more, right before the email is handed to Auth (the dispatch boundary). Turned off
@@ -2889,9 +2965,25 @@ export async function invitationResend(admin: SupabaseClient, fields: Json, acto
   // still this request's) and nothing is emailed. Off after this point can't recall an email Auth already has.
   const last = await askEmailGate(() => inviteEmailGate(admin, invitation.id, actorId));
   if (last !== "live") {
-    await moveOwnerInvitation(admin, invitation.id, { status: invitation.status, updated_at: inv.updated_at ?? null }, lease);
+    await giveBackResendClaim(admin, invitation.id, invitation.status, inv.updated_at ?? null, lease);
     if (last === "unknown") throw new InputError(EMAIL_SWITCH_UNKNOWN, 503);
     return withBefore({ businessId, email: invitation.email, invitationStatus: invitation.status, emailsOff: true }, { status: invitation.status });
+  }
+
+  // D-228, CodeAnt on #681: the reopen above was committed, which released the fallback lock it took, so a Zella Voice
+  // number registered since (or a changed answer) may have made the fallback number invalid. Asked once more, right
+  // before the email: no longer valid, or unreadable, the claim is given back (only while the lease is still this
+  // request's) and nothing is emailed.
+  let fallbackNow: string | null;
+  try { fallbackNow = await savedFallbackNumber(admin, business); }
+  catch (e) {
+    console.error("Fallback number check failed", e);
+    await giveBackResendClaim(admin, invitation.id, invitation.status, inv.updated_at ?? null, lease).catch((g) => console.error("Resend claim not given back", g));
+    throw new InputError(FALLBACK_CHECK_FAILED_RESEND, 503);
+  }
+  if (!fallbackNow) {
+    await giveBackResendClaim(admin, invitation.id, invitation.status, inv.updated_at ?? null, lease).catch((g) => console.error("Resend claim not given back", g));
+    throw new InputError(FALLBACK_AT_SEND_RESEND, 409);
   }
 
   const now = new Date().toISOString();

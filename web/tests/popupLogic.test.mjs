@@ -184,7 +184,16 @@ test("a confirm with its own fields passes its dirty state: Escape and Close ope
 test("a guarded change says Nothing was changed only for a server refusal, and focuses the new code field", async () => {
   const { readFileSync } = await import("node:fs");
   const confirm = readFileSync(new URL("../src/ui/ConfirmPopup.jsx", import.meta.url), "utf8");
-  assert.match(confirm, /errorText=\{\(e\) => \(e\?\.handled \? e\.message : `\$\{friendlyError\(e\)\} \$\{failureNote\(e\)\}`\)\}/);
+  // the words are composed by guardErrorText (adminOps.jsx): handled errors as they are, otherwise the words and
+  // failureNote, except a server code that itself confirms nothing was written (NO_CHANGE) or any other known server
+  // code (a confirmed refusal; behaviour checked in tests/fallbackNumberRequired.test.mjs)
+  assert.match(confirm, /errorText=\{\(e\) => guardErrorText\(e, failureNote\)\}/);
+  const ops = readFileSync(new URL("../src/admin/adminOps.jsx", import.meta.url), "utf8");
+  assert.match(ops, /if \(e\?\.handled\) return e\.message;/);
+  // a known server code is a confirmed no write: "Nothing was changed." whatever its status (CodeAnt round 3 on #681)
+  assert.match(ops, /if \(CONFIRMED_NO_WRITE\.has\(code\) \|\| \(OWN_DETAIL\.has\(code\) && STATES_OUTCOME\.test\(words\)\)\) return words;/);
+  assert.match(ops, /return Object\.hasOwn\(ERRORS, code\) \? `\$\{words\} Nothing was changed\.` : `\$\{words\} \$\{note\(e\)\}`;/);
+  assert.match(ops, /const CONFIRMED_NO_WRITE = new Set\(\["NO_CHANGE"\]\);/);
   assert.doesNotMatch(confirm, /\} Nothing was changed\.`/, "no fixed Nothing was changed after any failure");
   assert.match(confirm, /if \(askingCode && !busy\) codeRef\.current\?\.focus\(\);/);
   assert.match(confirm, /<input ref=\{codeRef\} value=\{code\}/);
