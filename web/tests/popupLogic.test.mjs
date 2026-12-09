@@ -191,7 +191,7 @@ test("a guarded change says Nothing was changed only for a server refusal, and f
   const ops = readFileSync(new URL("../src/admin/adminOps.jsx", import.meta.url), "utf8");
   assert.match(ops, /if \(e\?\.handled\) return e\.message;/);
   // a known server code is a confirmed no write: "Nothing was changed." whatever its status (CodeAnt round 3 on #681)
-  assert.match(ops, /if \(CONFIRMED_NO_WRITE\.has\(code\)\) return words;/);
+  assert.match(ops, /if \(CONFIRMED_NO_WRITE\.has\(code\) \|\| STATES_OUTCOME\.test\(words\)\) return words;/);
   assert.match(ops, /return Object\.hasOwn\(ERRORS, code\) \? `\$\{words\} Nothing was changed\.` : `\$\{words\} \$\{note\(e\)\}`;/);
   assert.match(ops, /const CONFIRMED_NO_WRITE = new Set\(\["NO_CHANGE"\]\);/);
   assert.doesNotMatch(confirm, /\} Nothing was changed\.`/, "no fixed Nothing was changed after any failure");
