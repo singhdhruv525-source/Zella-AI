@@ -30,10 +30,10 @@ md5s() { q -c "select string_agg(md5(pg_get_functiondef(p.oid)), ' ' order by p.
 
 # label | files of main's pending versions | md5 of zella_erase_customer and zella_erase_customer_records after this file
 cases=(
-  "production||4897a9642fe7f31498602ce9081ae84f 20a118e65431ef3fc750ccf5ffe7052f 4f3a2a6a6824a274e05facbd9ca11ed0"
-  "with #215|sql/zella_erase_customer_resolution_note.sql|68d8430c5ae02ca854091747063ee719 20a118e65431ef3fc750ccf5ffe7052f 4f3a2a6a6824a274e05facbd9ca11ed0"
-  "with #223|sql/zella_customer_erasure_hold.sql|7a979a8562de6629cb51330a63f7e58a 20a118e65431ef3fc750ccf5ffe7052f 4f3a2a6a6824a274e05facbd9ca11ed0"
-  "with #215 and #223|sql/zella_erase_customer_resolution_note.sql sql/zella_customer_erasure_hold.sql|0bb61f0be7e5e1dd13023d36e9647336 20a118e65431ef3fc750ccf5ffe7052f 4f3a2a6a6824a274e05facbd9ca11ed0"
+  "production||4897a9642fe7f31498602ce9081ae84f 20a118e65431ef3fc750ccf5ffe7052f a5719eed95a0b256cdf3422fa991af93"
+  "with #215|sql/zella_erase_customer_resolution_note.sql|68d8430c5ae02ca854091747063ee719 20a118e65431ef3fc750ccf5ffe7052f a5719eed95a0b256cdf3422fa991af93"
+  "with #223|sql/zella_customer_erasure_hold.sql|7a979a8562de6629cb51330a63f7e58a 20a118e65431ef3fc750ccf5ffe7052f a5719eed95a0b256cdf3422fa991af93"
+  "with #215 and #223|sql/zella_erase_customer_resolution_note.sql sql/zella_customer_erasure_hold.sql|0bb61f0be7e5e1dd13023d36e9647336 20a118e65431ef3fc750ccf5ffe7052f a5719eed95a0b256cdf3422fa991af93"
 )
 for c in "${cases[@]}"; do
   IFS='|' read -r label pre want <<< "$c"; want=$(echo $want)
@@ -58,6 +58,14 @@ done
 # a workflow run finishing late never writes the erased customer's details back (race.sh, D-232)
 zclaim_build > /dev/null && for f in $STACK; do q -f "$REPO/$f" > /dev/null; done && q -f "$MIG" > /dev/null || bad "build for the race"
 out=$(bash "$REPO/tests/erase_customer_unkeyed_copies/race.sh" "$DB" 2>&1); [ "$out" = RACE_OK ] && ok "a workflow run finishing during or after the erasure is ignored (the erasure ends it under its row lock); one finishing before is redacted" || bad "race: $out"
+
+# CodeAnt Majors on #696 (9 Dec): a person's id under a longer key (sender_customer_id, from_contact_id, to_id) is
+# removed too, and only a full date and time is kept under a *_at key: a date alone (a birth date) is removed
+U1=ca000000-0000-0000-0000-000000000696
+got=$(q -c "select public.zella_erase_redact_json(jsonb_build_object('sender_customer_id', '$U1', 'from_contact_id', '$U1', 'recipient_person_id', '$U1',
+              'account_id', '$U1', 'id', '$U1', 'birth_at', '2000-01-01', 'created_at', '2026-12-01T10:00:00Z', 'seen_at', '2026-12-01 10:00:00+00'))")
+want="{\"id\": \"$U1\", \"seen_at\": \"2026-12-01 10:00:00+00\", \"birth_at\": \"[removed]\", \"account_id\": \"$U1\", \"created_at\": \"2026-12-01T10:00:00Z\", \"from_contact_id\": \"[removed]\", \"sender_customer_id\": \"[removed]\", \"recipient_person_id\": \"[removed]\"}"
+[ "$got" = "$want" ] && ok "a sender's, recipient's or contact's id under a longer key, and a date alone under a *_at key, are removed; ids and full times kept" || bad "redact keys: $got"
 
 # guards: without the files it stacks on, on an unknown version and outside read committed, nothing changes
 zclaim_build > /dev/null || bad "build for the order check"
