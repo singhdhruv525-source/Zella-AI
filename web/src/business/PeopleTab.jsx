@@ -14,6 +14,8 @@ import RolePicker from "./RolePicker";
 import { Icon } from "../BusinessUI";
 import { INVITATIONS_OFF_NOTE, invitationStatusWord } from "../copy/inviteOutcome";
 import EmailsOffPopup from "./EmailsOffPopup";
+import { LimitFacts } from "./OverviewCards";
+import { seatsSummary } from "./limits";
 
 // inviteEmailsLive: the invitation emails switch as the page read it (true, false, or null when unknown; R6, D-145)
 // the lead phrase in the tone colour, the rest in body text (DESIGN_SYSTEM banners)
@@ -115,6 +117,8 @@ export default function PeopleTab({ data, invitation, isCancelled, canManage, bu
         </ActionConfirm>
       )}
       <Card title="Members" description="People with access to this business's workspace.">
+        {/* R5: the seat limit the database enforces; open staff invitations hold a seat too */}
+        {data.limits !== undefined && <LimitFacts rows={[["Seats on the plan", seatsSummary(data.limits)]]} />}
         {data.members.length ? (
           <div className="owner-table-wrap owner-table-wrap--cards bd-members" tabIndex={0}>
             <table className="owner-table owner-table--cards">

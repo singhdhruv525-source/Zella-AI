@@ -1178,6 +1178,26 @@ first. R12a's keeps `payment_stop_events` when it has rows.
 3. Rollback of this file: `sql/rollback/zella_rollback_approvals_rollback.sql`. It refuses while a guarded file, or any part
    of one, is still installed (roll those back first, each with an owner's approval).
 
+## Limits on the admin business page (#169 rebuild R5)
+
+1. `sql/zella_admin_business_limits.sql`, after `sql/zella_plan_limits_closed.sql` and
+   `sql/zella_extra_number_capacity.sql` (it replaces the latter's `zella_plan_limit_state` and refuses any other version).
+   From then on `sql/rollback/zella_extra_number_capacity_rollback.sql` refuses (`ROLLBACK_DRIFT`) until this file's
+   rollback has run. Approval needed (`NN-4`).
+2. Deploy `owner-provision-business` (`detail.ts`: business_detail reads the limits). Deployed before step 1, the page
+   says "Not known" for the limits.
+3. The web build (Phone tab: numbers on the plan, open requests, "Ask to buy a number"; People tab: seats on the plan).
+   "Ask to buy a number" needs R1's steps (Number requests while ordering is off) for its words.
+
+Rollback: the previous web build, the previous edge function, then `sql/rollback/zella_admin_business_limits_rollback.sql`.
+The rollback restores `zella_plan_limit_state` only from an archived text that is exactly the paired original
+(`ROLLBACK_ARCHIVE_MISSING` / `ROLLBACK_DRIFT`) and never recreates a missing one. Its line in
+`docs/admin/deploy-order.txt` is after #401's. Not ready to apply until #288 is in: this file is written against main's
+`zella_extra_number_capacity.sql`, which leaves `zella_plan_limit_state` at `c7049449…`. #288 (heads 3ca5d711 and
+2a54ed94, not merged) changes that to `04b29e2e…`, counting usage in the business's own month (`zella_business_month`).
+Once #288 is merged, this file's guards must be recomputed and `zella_plan_limit_state_read` must take #288's body (the
+business's month); otherwise it refuses (`VERSION_MISMATCH`) and its read would count the server's month.
+
 ## Phone routing identity (CodeRabbit finding, PR #243; 4 Dec 2026)
 
 Each step needs the owner's approval (`NN-4`).

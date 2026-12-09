@@ -1,6 +1,8 @@
 // One business's page, Phone & integrations tab. Moved from BusinessDetails.jsx unchanged (BIZ-30); the page shell passes
 // what it worked out from business_detail.
+import { useState } from "react";
 import { Pill } from "../OwnerOverview";
+import { OrderDialog, newKey } from "../admin/ProviderOrders";
 import { formatDateTime } from "../ownerFormat";
 import { humanize } from "../copy/labels";
 import { NumbersCard } from "./OverviewCards";
@@ -33,9 +35,15 @@ export function ConnectionsCard({ connections }) {
   );
 }
 
-export default function PhoneTab({ data, setupData, phone, esc, can, businessId, edit = () => null }) {
+export default function PhoneTab({ data, setupData, phone, esc, can, businessId, edit = () => null, load = () => {} }) {
+  // R5: "Ask to buy a number" opens the one "Ask to buy a number" dialog (R1) with this business filled in; the database
+  // records the request and an owner decides (nothing is bought from here)
+  const [asking, setAsking] = useState(null);
+  const [notice, setNotice] = useState("");
+  const canOrder = can?.("telephony.manage");
   return (
     <div className="op-stack">
+      {asking && <OrderDialog dialog={asking} onClose={() => setAsking(null)} onDone={(m) => { setAsking(null); setNotice(m); load(); }} />}
       <Card title="Setup choices" description="What the business asked for during setup." action={edit("integrations")}>
         {setupData.integrations ? (
           <Facts items={[
@@ -53,8 +61,11 @@ export default function PhoneTab({ data, setupData, phone, esc, can, businessId,
         ) : <Empty>Phone & integrations step not completed yet.</Empty>}
       </Card>
 
+      {notice && <div className="ic-notice" role="status">{notice}</div>}
       {/* the fallback number is the Phone numbers card's last row; without the card (an older server) it stays a line */}
-      <NumbersCard numbers={data.numbers} canAssign={can?.("telephony.manage")} businessId={businessId} fallback={esc ? esc.fallback_number ?? "" : undefined} />
+      <NumbersCard numbers={data.numbers} canAssign={canOrder} businessId={businessId} fallback={esc ? esc.fallback_number ?? "" : undefined}
+        limits={data.limits}
+        onRequest={canOrder ? () => { setNotice(""); setAsking({ kind: "purchase", key: newKey(), businessId }); } : undefined} />
       {esc && !data.numbers && <p className="op-muted">Fallback number, where calls go when the AI receptionist can't take them: {esc.fallback_number || "not set"}.</p>}
       <ConnectionsCard connections={data.connections} />
       {data.integrations.length > 0 && (

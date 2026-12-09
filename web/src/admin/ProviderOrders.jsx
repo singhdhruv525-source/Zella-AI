@@ -17,7 +17,7 @@ import { clock } from "./aiphone/useRead";
 // the action cell's class: DataTable puts it full width under the facts on a phone (owner-table--cards)
 const ACTION_CELL = "col-actions";
 
-const newKey = () => (globalThis.crypto?.randomUUID ? crypto.randomUUID() : `${Date.now().toString(16).padStart(8, "0").slice(-8)}-0000-4000-8000-${Math.random().toString(16).slice(2, 14).padEnd(12, "0")}`);
+export const newKey = () => (globalThis.crypto?.randomUUID ? crypto.randomUUID() : `${Date.now().toString(16).padStart(8, "0").slice(-8)}-0000-4000-8000-${Math.random().toString(16).slice(2, 14).padEnd(12, "0")}`);
 
 // read: the caller's own provider_overview read ({ data, error, reload }), when it shows a count of these orders, so
 // the table and the count come from one answer and one Refresh (CodeAnt on #401, UX-1); else this loads its own
@@ -118,7 +118,7 @@ function ResolveDialog({ order, onClose, onDone }) {
 
 export function OrderDialog({ dialog, onClose, onDone }) {
   const options = useOptions();
-  const [f, setF] = useState({ e164: "", businessId: "", areaCode: "", vapiPhoneNumberId: "" });
+  const [f, setF] = useState({ e164: "", businessId: dialog.businessId ?? "", areaCode: "", vapiPhoneNumberId: "" });   // R5: the business page fills it in
   const [found, setFound] = useState(null);
   const [searching, setSearching] = useState("");
   const areaId = useId();

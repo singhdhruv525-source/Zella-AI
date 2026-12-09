@@ -10,6 +10,7 @@ import { humanize } from "../copy/labels";
 import { Card, Check, Empty } from "./shared";
 import { RUNG_LABELS } from "./readiness";
 import { GROUPS, goLiveRows, goLiveSummary } from "./goLiveReadiness";
+import { assignBlockedReason, numbersSummary, requestsLine } from "./limits";
 import { ActionConfirm } from "../ui/ConfirmPopup";
 
 const NOT_AVAILABLE = "This didn't load. Reload the page to try again. If it keeps happening, check Platform operations.";
@@ -103,18 +104,52 @@ export function UsageCard({ usage, action }) {
   );
 }
 
+// #169 rebuild R5: the limits the database enforces, one row each (label, "1 of 2", why). The value is always a word or
+// a count from the server; a failed read says "Not known" (limits.js). Patterned on a label with its count beside it
+// and the reason under it (UXKIN: 1Password "Create an account", the field with its count; D-82).
+export function LimitFacts({ rows }) {
+  return (
+    <dl className="op-facts bd-limits">
+      {rows.filter(Boolean).map(([term, s]) => (
+        <div key={term}>
+          <dt>{term}</dt>
+          <dd>
+            <strong>{s.value}</strong>{s.full && <> <Pill tone="warning">Full</Pill></>}
+            {s.detail && <span className="bd-limit-detail">{s.detail}</span>}
+          </dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
 // fallback: on the Phone & integrations tab, the fallback number ("Not set" when empty) is the card's last row.
-export function NumbersCard({ numbers, title = "Phone numbers", canAssign, businessId, fallback }) {
+// limits (Phone tab only, R5): the plan's number limit and open number requests; onRequest opens "Ask to buy a number"
+// with this business filled in (telephony.manage).
+export function NumbersCard({ numbers, title = "Phone numbers", canAssign, businessId, fallback, limits, onRequest }) {
   if (!numbers) return null;
+  const req = limits === undefined ? null : requestsLine(limits);
+  const blocked = limits === undefined ? null : assignBlockedReason(limits);   // the plan is full: say why, don't offer it
+  const limitRows = limits !== undefined && (
+    <LimitFacts rows={[["Numbers on the plan", numbersSummary(limits)], req && ["Number requests", req]]} />
+  );
   const fallbackRow = fallback !== undefined && (
     <li className="op-fallback-row"><div><strong>Fallback number: {fallback || "Not set"}</strong><span>Where calls go when the AI receptionist can't take them</span></div></li>
   );
+  const actions = (onRequest || canAssign) && (<>
+    <div className="bd-row-actions po-actions">
+      {onRequest && <button type="button" className="owner-secondary-button op-small" onClick={onRequest}>Ask to buy a number</button>}
+      {canAssign && <button type="button" className="owner-secondary-button op-small" onClick={() => navigate(`/ai-phone/numbers?assign=${businessId}`)}
+        disabled={Boolean(blocked)} aria-describedby={blocked ? `bd-assign-why-${businessId}` : undefined}>Assign a number</button>}
+    </div>
+    {canAssign && blocked && <p id={`bd-assign-why-${businessId}`} className="bd-limit-detail">{blocked}</p>}
+  </>);
   if (!numbers.available) {
-    return <Card title={title}><Empty>{NOT_AVAILABLE}</Empty>{fallbackRow && <ul className="op-list">{fallbackRow}</ul>}</Card>;
+    return <Card title={title} action={actions}>{limitRows}<Empty>{NOT_AVAILABLE}</Empty>{fallbackRow && <ul className="op-list">{fallbackRow}</ul>}</Card>;
   }
   return (
-    <Card title={title} description="Numbers Zella Voice assigned to this business."
-      action={canAssign && <button type="button" className="owner-secondary-button op-small" onClick={() => navigate(`/ai-phone/numbers?assign=${businessId}`)}>Assign a number</button>}>
+    <Card title={title} description="Numbers Zella Voice assigned to this business." action={actions}>
+      {limitRows}
       {numbers.rows.length ? (
         <ul className="op-list">
           {numbers.rows.map((n) => (

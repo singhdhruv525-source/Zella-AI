@@ -415,6 +415,20 @@ export async function optional<T>(read: () => PromiseLike<Reply>, shape: (data: 
   }
 }
 
+// #169 rebuild R5: what the Phone and People tabs show from zella_admin_business_limits (BE-5: only these fields). A limit
+// is a whole number or null (none is enforced); any other answer is not shown at all, so the page never turns an odd
+// answer into 0 (UX-1).
+const count = (v: unknown) => typeof v === "number" && Number.isInteger(v) && v >= 0;
+const limit = (v: unknown) => v === null || count(v);
+export function limitsView(d: unknown) {
+  const r = (d ?? {}) as Row;
+  const n = (r.phone_numbers ?? {}) as Row, s = (r.team_seats ?? {}) as Row;
+  if (typeof r.status !== "string" || !limit(n.limit) || !count(n.used) || !limit(s.limit) || !count(s.used) || !count(s.invitations)
+      || !count(r.open_number_requests) || !count(r.open_invitations)) return null;
+  return { status: r.status, numbers: { limit: n.limit, used: n.used }, seats: { limit: s.limit, used: s.used, invitations: s.invitations },
+    openNumberRequests: r.open_number_requests, openInvitations: r.open_invitations };
+}
+
 // The plan card: the latest plan version, without its prices for an admin who may not see billing.
 export function planView(row: Row | null, canSeePrices: boolean) {
   if (!row) return null;
@@ -554,7 +568,7 @@ export async function businessDetail(admin: SupabaseClient, businessId: string, 
       ? admin.from("profiles").select("id, first_name, last_name")
         .in("id", members.map((m) => m.user_id))
       : Promise.resolve({ data: [], error: null }),
-    detailExtras(admin, businessId, setup, can, now, since),
+    detailExtras(admin, businessId, setup, can, now, since, deps.viewerId),
   ]);
   if (profilesResult.error) throw profilesResult.error;
   const signInFacts = can.has(SIGN_IN_FACTS_PERMISSION);
@@ -603,10 +617,10 @@ export async function businessDetail(admin: SupabaseClient, businessId: string, 
 // {available:false} on its own when it can't be read. Nothing here calls zella_billing_overview or
 // zella_billing_open_period, which can create a billing period: opening the page writes nothing.
 // deno-lint-ignore no-explicit-any
-async function detailExtras(admin: SupabaseClient, businessId: string, setup: any, can: Set<string>, now: Date, since: string) {
+async function detailExtras(admin: SupabaseClient, businessId: string, setup: any, can: Set<string>, now: Date, since: string, viewerId?: string) {
   const agentId = setup.receptionist?.agentId ?? null;
   const rules = (setup.receptionist?.escalationRules ?? {}) as Row;
-  const [readiness, plan, periods, numbers, alerts, activation, lastTest, deliveryStatus, deliveries, notReadyCount, unknownCount, onCall, hours, activityCount, connections] =
+  const [readiness, plan, periods, numbers, alerts, activation, lastTest, deliveryStatus, deliveries, notReadyCount, unknownCount, onCall, hours, activityCount, connections, limits] =
     await Promise.all([
       optional(() => admin.rpc("zella_business_readiness", { p_business_id: businessId }), (d) => ({ report: d })),
       optional(() => admin.from("business_plans").select("*").eq("business_id", businessId).order("version", { ascending: false }).limit(1),
@@ -645,6 +659,11 @@ async function detailExtras(admin: SupabaseClient, businessId: string, setup: an
       // zella_business_connections(p_business_ids uuid[]), one row per business. Unavailable until that file is applied.
       optional(() => admin.rpc("zella_business_connections", { p_business_ids: [businessId] }),
         (d) => ({ state: (Array.isArray(d) ? d[0] : null) ?? null })),
+      // #169 rebuild R5: the number and seat limits the database enforces, the same rule the business's members read
+      // (sql/zella_admin_business_limits.sql); the database checks this admin's businesses.view again
+      viewerId
+        ? optional(() => admin.rpc("zella_admin_business_limits", { p_actor: viewerId, p_business: businessId }), (d) => ({ view: limitsView(d) }))
+        : Promise.resolve({ available: false as const }),
     ]);
 
   const period = periods.available ? currentPeriod(periods.rows, now) : null;
@@ -681,6 +700,7 @@ async function detailExtras(admin: SupabaseClient, businessId: string, setup: an
     },
     activityCount: activityCount.available ? activityCount.count : null,
     connections,
+    limits: limits.available && limits.view ? { available: true, ...limits.view } : { available: false },
     readAt: now.toISOString(),   // when this was read (server time); a member change is refused if made after it
   };
 }

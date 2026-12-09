@@ -2724,6 +2724,11 @@ plan-based seat or number limit (`BIL-8`; `zella_plan_limit_state` reports `no_p
 English and Spanish (E2). Whether to require a plan once plans are rolled out is the owner's decision. Languages are checked by which ones, not only how many. A number moved to another business
 is counted there. Locations, contact limits, the spending limit and the other `BIL-8` quantities are not enforced yet
 (`docs/admin/PLANS_BACKEND_MAP.md` §5).
+The admin business page shows the same numbers (#169 rebuild R5, built, not applied: `sql/zella_admin_business_limits.sql`):
+`zella_plan_limit_state` and the server only `zella_admin_business_limits(actor, business)` (`businesses.view`, checked
+again in the database) both return the one internal read `zella_plan_limit_state_read`, so the page never counts on its
+own (`ARC-7`); the admin read adds the open staff invitations counted in the seats, open number purchase requests and
+open invitations. A failed read is "Not known", never 0.
 
 **Languages after D-251 (owner, 7 Dec 2026).** Decided, not built: language is not to be a plan limit or a business setting;
 it is to follow the customer (REQ-VOX-12). Until D-253 is built, the applied checks below still run. The language limit above, the plan step's `languages` field and the email when Zella Voice

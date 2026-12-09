@@ -41,6 +41,9 @@
 .bd-note-actions { display: flex; justify-content: space-between; align-items: center; gap: var(--zella-space-2); font-size: 12px; }
 .bd-note-body { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--zella-text); font-size: var(--zella-text-sm); line-height: 1.5; }
 .op-list.bd-notes li { align-items: flex-start; padding-inline: 0; }
+/* #169 rebuild R5: the plan's limits above a card's list */
+.bd-limits { margin-bottom: var(--zella-space-4); }
+.bd-limit-detail { display: block; color: var(--text-muted); }
 /* RolePicker.jsx: one radio row per role with its one line (#697, R8). Rows are at least 44px (UX-19); the chosen row
    uses the selected look (primary soft with the primary hairline); weights stay at 600 and 400 (A6) */
 .bd-role-picker { display: grid; gap: var(--zella-space-2); }
