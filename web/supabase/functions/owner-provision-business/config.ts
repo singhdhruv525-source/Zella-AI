@@ -170,6 +170,8 @@ export type DeliverySummary = {
   unknown_number_7d: number; forwarded_usage_7d: number; last_problems: unknown[] | null; last_problem_at: string | null;
   served_version: number | null; published_version: number | null; published_sync_status: string | null;
   published_sync_error: string | null;
+  // sql/zella_delivery_summary_outcomes.sql: absent until it is applied
+  closed_usage_7d?: number; over_call_limit_7d?: number; forwarded_payment_7d?: number; closed_payment_7d?: number;
 };
 
 export async function deliveriesFor(admin: SupabaseClient, businessIds: string[]): Promise<Map<string, DeliverySummary> | null> {

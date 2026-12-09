@@ -59,3 +59,19 @@ test("the read: an answer replaces the last; a failure keeps it; not installed y
   assert.deepEqual(nextPaymentStop(on, { data: null, error: { code: "PGRST202" } }), { paused: false, since: null }, "the function isn't there");
   assert.deepEqual(nextPaymentStop(null, { data: null, error: { code: "42883" } }), { paused: false, since: null });
 });
+
+test("an unpaid renewal never reads as a failed payment (CodeAnt PR risk on #691, NN-11)", () => {
+  // R12f (#691): with auto pay off, a renewal that passed unpaid stops the business with the reason renewal_unpaid; no
+  // payment was tried, so "payment failed" would be untrue. Owners and admins get the reason (D-152)
+  for (const role of ["owner", "admin"]) {
+    const b = paymentStopBanner(role, { ...on, reason: "renewal_unpaid" });
+    assert.equal(b.title, "Your plan renewal is unpaid. Calls are being forwarded to your own phone.", role);
+    assert.doesNotMatch(b.title, /failed/, role);
+    assert.match(b.body, /until the payment is made/, role);
+    const f = paymentStopBanner(role, { ...on, reason: "past_due" });
+    assert.equal(f.title, "Your plan payment failed. Calls are being forwarded to your own phone.", role);
+  }
+  // managers, staff and viewers never get the reason, and their words never say why
+  const n = paymentStopBanner("staff", { ...on, reason: "renewal_unpaid" });
+  assert.doesNotMatch(`${n.title} ${n.body}`, /failed/);
+});

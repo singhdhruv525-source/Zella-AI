@@ -41,30 +41,12 @@ notes() { q "select count(*) from public.staff_notifications where business_id =
 # Lock proofs (AI-12, as #679's): a session with a run-unique application name holds its locks in an open transaction,
 # fed through a FIFO so it stays open without any sleep; every wait reads pg_locks after pg_stat_clear_snapshot(),
 # only for this run's own application names, for 20 seconds at most
-LK_DIR=$(mktemp -d); LK_FD=""; LK_PID=""; LK_N=0; LK_FIFO=""
-lk_begin() {   # application name, statements: run in a transaction that stays open until lk_end (its output in $LK_FIFO.out)
-  LK_N=$((LK_N + 1)); LK_FIFO="$LK_DIR/$LK_N"
-  mkfifo "$LK_FIFO" || { bad "lock proof: no FIFO for $1"; finish; exit 1; }
-  PGAPPNAME=$1 "${P[@]}" -f "$LK_FIFO" > "$LK_FIFO.out" 2>&1 & LK_PID=$!
-  exec {LK_FD}> "$LK_FIFO"
-  ( printf 'begin;\n%s\n' "$2" >&"$LK_FD" ) 2> /dev/null; }
-lk_end() {   # commit or rollback the open transaction; its session's exit status (a write to a session that already
-  # ended goes to a subshell, never ending the run)
-  local rc=0
-  [ -n "$LK_FD" ] || return 0
-  ( printf '%s;\n' "${1:-commit}" >&"$LK_FD" ) 2> /dev/null; exec {LK_FD}>&-; LK_FD=""
-  wait "$LK_PID" 2> /dev/null || rc=$?; LK_PID=""; return $rc; }
-lk_seen() {   # application name, a condition on pg_locks l: t once a session of that name has such a lock, else f
-  local w="select 1 from pg_locks l join pg_stat_activity a on a.pid = l.pid where a.application_name = '$1' and ($2)"
-  "${P[@]}" -c "do \$\$ declare t0 timestamptz := clock_timestamp(); begin
-      loop perform pg_stat_clear_snapshot(); exit when exists ($w) or clock_timestamp() > t0 + interval '20 seconds'; end loop; end \$\$" \
-    -c "select pg_stat_clear_snapshot()" -c "select exists ($w)" | tail -1; }
+. "$REPO/tests/lib/lock_proof.sh"   # lk_begin, lk_end, lk_seen, the cleanup, and the switch checks (#682)
 lk_kill() {   # this run's own sessions of the given application names
   q "select count(pg_terminate_backend(pid)) from pg_stat_activity where application_name in ($(printf "'%s'," "$@" | sed 's/,$//'))" > /dev/null; }
 lk_try() {   # file: its output, run with a 20 second cap, then the seconds it took
   local t0=$SECONDS out; out=$(PGAPPNAME=$LK_RUN timeout 20 "${P[@]}" -f "$1" 2>&1); echo "$out"; echo "took $((SECONDS - t0))"; }
 lk_quick() { [[ "$(tail -1 <<< "$1")" =~ ^took\ [2-4]$ ]]; }   # gave up after the 2 second wait, within 4 seconds (as #679's)
-zclaim_on_exit() { lk_end rollback; rm -rf "$LK_DIR"; return 0; }
 LK_HOLD=zpn_hold_$ZCLAIM_DB; LK_RUN=zpn_ddl_$ZCLAIM_DB
 IDX() { q "select to_regclass('public.subscriptions_payment_stop_idx') is not null"; }
 TBL() { q "select to_regclass('public.payment_stop_notices') is not null"; }
@@ -145,6 +127,17 @@ due > /dev/null; [ "$(notes "$A")" = 4 ] && ok "a new failed payment is told aga
 SW0=$(fn); switch true
 [[ "$("${P[@]}" -f "$RB" 2>&1)" == *ROLLBACK_SWITCH_ON* ]] && [ "$(fn)" = "$SW0" ] && ok "rollback refuses while the stop is switched on, changing nothing" || bad "rollback while on"
 switch false
+# the race found in #682 (CodeAnt on #679, the same in every part's rollback): tests/lib/lock_proof.sh's two checks.
+# This rollback takes subscriptions after its switch check (the index drop), so a call's read of it holds it there
+fpn() { echo "$(fn)|$(IDX)|$(job)"; }
+FPN1=$(fpn)
+RQ=$(ps_expired_request "$RB" "zpn_$ZCLAIM_DB" fpn "0|f|none")
+[ "$RQ" = ok ] && ok "a request that expires while the rollback waits for its locks no longer blocks it (clock_timestamp, not the transaction's start)" \
+  || bad "expired while waiting: $RQ"
+"${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(fpn)" = "$FPN1" ] || bad "(set up) apply again after the expired-request check: $(fpn)"
+SR=$(ps_switch_row "$RB" "zpn_$ZCLAIM_DB" fpn "$FPN1" public.subscriptions "select 1 from public.subscriptions where business_id = '$B' for share;")
+[ "$SR" = ok ] && ok "while the rollback runs, an update of the switch's row waits for it (the row is read FOR SHARE); it gives up after 2 seconds, changing nothing" \
+  || bad "switch row during the rollback: $SR"
 "${P[@]}" -f "$RB" > /dev/null 2>&1 && [ "$(fn)" = 0 ] && [ "$(job)" = none ] && [ "$(q "select to_regclass('public.subscriptions_payment_stop_idx') is null")" = t ] \
   && [ "$(q "select count(*) from public.payment_stop_notices")" -ge 4 ] && [ "$(notes "$A")" = 4 ] \
   && ok "rollback removes the job, function and index, keeps the records and the notifications" || bad "rb"

@@ -10,8 +10,8 @@
 -- is ROLLBACK_ARCHIVE_MISSING, also when the archive table itself is missing (with nothing of this file's installed and
 -- no archive table it is already rolled back, and succeeds). Every check runs before anything is restored or deleted.
 -- Refuses while payment_stop_live is on (ROLLBACK_SWITCH_ON) or a request to turn it on waits
--- (ROLLBACK_REQUEST_WAITING), under the switch's own lock (CodeAnt on #676). Gives up after a 2 second wait for
--- payment_stop_events or subscriptions (lock_timeout, AI-12), changing nothing. Verify: tests/payment_stop_renewal/run.sh.
+-- (ROLLBACK_REQUEST_WAITING), under the switch's own lock (CodeAnt on #676), its row read FOR SHARE. Gives up after a
+-- 2 second wait for payment_stop_events, subscriptions or the switch's row (lock_timeout, AI-12), changing nothing. Verify: tests/payment_stop_renewal/run.sh.
 begin;
 do $$ begin
   if current_setting('transaction_isolation') <> 'read committed' then
@@ -24,7 +24,19 @@ select pg_advisory_xact_lock(hashtextextended('zella_billing_chain', 0));
 -- a part of the stop is never rolled back while the stop is switched on, or while a request to turn it on waits, so the
 -- switch can't report enforcement this part no longer gives (CodeAnt on #676)
 select pg_advisory_xact_lock(hashtextextended('zella_live_switch:payment_stop_live:', 0));
+-- AI-12 (CodeAnt on #691): the reason check below takes ACCESS EXCLUSIVE on payment_stop_events (calls to a stopped
+-- business write it) and each DROP INDEX takes ACCESS EXCLUSIVE on subscriptions (zella_call_gate reads it on every
+-- call), and the switch's row is read FOR SHARE, so each waits 2 seconds at most: then the rollback stops with "lock
+-- timeout", nothing changed, and is run again when calls are quiet. DROP INDEX CONCURRENTLY can't run inside a
+-- transaction. Set after the advisory locks and before the switch check (the race found in #682).
+set local lock_timeout = '2s';
 do $$ begin
+  -- the switch's row is read FOR SHARE and held to the commit (CodeAnt nitpick on #679, the same race found in #682): a
+  -- direct UPDATE that would turn it on after this check waits for the rollback to finish, rather than switch the stop
+  -- on while this part is removed. Locked whatever its value: the row that is off now is the one an UPDATE would turn on
+  if to_regclass('public.platform_settings') is not null then
+    perform 1 from public.platform_settings where key = 'payment_stop_live' for share;
+  end if;
   if to_regclass('public.platform_settings') is not null
      and exists (select 1 from public.platform_settings where key = 'payment_stop_live' and value = 'true'::jsonb) then
     raise exception 'ROLLBACK_SWITCH_ON: payment_stop_live is on; an owner turns it off first';
@@ -36,11 +48,6 @@ do $$ begin
     raise exception 'ROLLBACK_REQUEST_WAITING: a request to turn payment_stop_live on is waiting; cancel it first';
   end if;
 end $$;
--- AI-12 (CodeAnt on #691): the reason check below takes ACCESS EXCLUSIVE on payment_stop_events (calls to a stopped
--- business write it) and each DROP INDEX takes ACCESS EXCLUSIVE on subscriptions (zella_call_gate reads it on every
--- call), so each waits 2 seconds at most: then the rollback stops with "lock timeout", nothing changed, and is run again
--- when calls are quiet. DROP INDEX CONCURRENTLY can't run inside a transaction. Set after the advisory locks.
-set local lock_timeout = '2s';
 do $$
 declare s text; d text; a record;   -- a record, not the archive's row type, so a missing archive table is reported below
   v_arch boolean := to_regclass('public.zella_function_archive') is not null;
