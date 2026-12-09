@@ -72,13 +72,15 @@ const serverCode = (e) => e?.serverCode ?? String(e?.message ?? e ?? "").split("
 // A refusal named by one of the server's own codes (ERRORS: each is a raised exception, which rolls the change back) is
 // a confirmed no write whatever status came with it, so it says "Nothing was changed." and never gets the generic
 // "couldn't confirm" note (CodeAnt round 3 on #681); only an answer without a known code stays uncertain.
-// Words that already say what happened (a server's own detail, as NOT_RETRYABLE carries) get nothing added: one
+// The server's own detail (NOT_RETRYABLE carries its words) that already says what happened gets nothing added: one
 // statement of the outcome, never two that could contradict (CodeAnt nitpick on #681; web/tests/guardRefusalRender.test.mjs).
+// Only those words: raw text from anywhere else proves nothing, so it keeps the "couldn't confirm" note (reviewer P3).
 const STATES_OUTCOME = /Nothing was (?:saved|changed)|couldn't confirm/i;
+const OWN_DETAIL = new Set(["NOT_RETRYABLE"]);
 export function guardErrorText(e, note) {
   if (e?.handled) return e.message;
   const words = friendlyError(e), code = serverCode(e);
-  if (CONFIRMED_NO_WRITE.has(code) || STATES_OUTCOME.test(words)) return words;
+  if (CONFIRMED_NO_WRITE.has(code) || (OWN_DETAIL.has(code) && STATES_OUTCOME.test(words))) return words;
   return Object.hasOwn(ERRORS, code) ? `${words} Nothing was changed.` : `${words} ${note(e)}`;
 }
 

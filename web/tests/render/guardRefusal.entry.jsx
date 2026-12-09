@@ -13,6 +13,8 @@ const CASES = [
   ["unknown code, 400", { error: { message: "SOMETHING_NEW" }, status: 400 }],
   ["lost answer", { error: { message: "Failed to fetch" }, status: 0 }],
   // the server's own words already say what happened (NOT_RETRYABLE carries them): no second outcome after them
+  // raw text with no code of the server's: whatever it says, nothing proves what happened, so the note stays
+  ["raw text, 500", { error: { message: "Upstream said: Nothing was saved, probably." }, status: 500 }],
   ["words with their own outcome, 500", { error: { message: "NOT_RETRYABLE: Nothing was saved: this run already finished." }, status: 500 }],
 ];
 const tick = () => new Promise((r) => setTimeout(r, 20));

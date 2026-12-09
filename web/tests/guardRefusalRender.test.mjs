@@ -12,11 +12,14 @@ test("the routing dialog's failure alert states one outcome, and a known refusal
   const shown = await renderInChrome(fileURLToPath(new URL("./render/guardRefusal.entry.jsx", import.meta.url)));
   assert.equal(shown.crash, undefined, shown.crash);
   for (const [name, text] of Object.entries(shown)) {
+    if (name === "raw text, 500") continue;   // its own words are unverified text, checked below
     assert.equal((text.match(OUTCOME) ?? []).length, 1, `${name}: one outcome, got: ${text}`);
   }
   for (const name of ["known code, 400", "known code, no status", "known code, 500"]) {
     assert.match(shown[name], /Nothing was changed\.$/, `${name}: ${shown[name]}`);
   }
   assert.match(shown["lost answer"], /couldn't confirm whether it was saved/);
+  // the skip is only for the server's own words (NOT_RETRYABLE's detail), never for arbitrary raw text
+  assert.match(shown["raw text, 500"], /^.*Upstream said: Nothing was saved, probably\. We couldn't confirm whether it was saved\./);
   assert.match(shown["words with their own outcome, 500"], /Nothing was saved: this run already finished\.$/);
 });
