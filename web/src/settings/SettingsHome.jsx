@@ -4,7 +4,9 @@ import IndustryArt from "../admin/spaces/IndustryArt";
 import { industryTheme } from "../industryTheme";
 import { orThrow } from "../BusinessShared";
 import { supabase } from "../supabase";
-import { PillNav } from "../ui/TopTabs";
+import TopTabs, { PillNav } from "../ui/TopTabs";
+import { DotText } from "../admin/adminOps";
+import { usePhoneUi } from "../navigation/phoneContext";
 import { Card, Pill, useAsync } from "./SettingsKit";
 import { HOME_GROUPS, PERSONAL, resolveSettings, searchSettings, sectionLabel, sectionsFor, settingsPath } from "./settingsMap";
 import { attentionRows, pageStatus, sectionStatus } from "./settingsHealth";
@@ -23,6 +25,11 @@ import "./settingsHome.css";
 // status on the right; a tap opens the page on its own screen with a back arrow), Arc Search "Manage settings" journey
 // (search above the lists, results as title and where; the back button names where it goes), DailyArt and Bump
 // account settings (the person's own settings apart, at the end).
+//
+// On a phone the look is the admin dashboard's (owner, 9 Dec 2026: "Create it like the Zella Voice admin dashboard";
+// docs/DESIGN_SYSTEM.md "Phone pages"): the admin's top tabs band in the industry identity at the top of the home, a
+// section and a page (back link, IndustryArt mark, the business as eyebrow, the name, one line), and the grouped rows
+// in the admin's list and panel style with each status as DotText. The structure above is unchanged.
 
 const plainClick = (e) => e.button === 0 && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey;
 
@@ -39,6 +46,22 @@ export default function SettingsHome({ w, byId, context, section, page, tab, tab
   return <SectionView w={w} r={r} byId={byId} context={context} sections={sections} term={term} link={link} onGo={onGo} />;
 }
 
+// The admin's header band on a phone, in the business's industry identity.
+function PhoneBand({ w, title, line, back }) {
+  const theme = industryTheme(w);
+  const id = theme.identity;
+  return (
+    <TopTabs className="zh-zt" tint="ind" tintStyle={{ "--zt-t": id.tint, "--zt-k": id.ink, "--zt-d": id.deep }} label={title}
+      back={back} mark={<IndustryArt identity={id} className="zt-art" />} eyebrow={w.name} title={title} line={line} />
+  );
+}
+
+// A status: the settings pill, or on a phone the admin's word with its dot (DotText).
+function Status({ phone, st }) {
+  if (!st) return null;
+  return phone ? <DotText tone={st.tone || "neutral"} className="zh-dot">{st.text}</DotText> : <Pill tone={st.tone}>{st.text}</Pill>;
+}
+
 function Home({ w, byId, sections, term, link, description, wrong }) {
   const [query, setQuery] = useState("");
   const results = useMemo(() => (query.trim() ? searchSettings(query, sections, (id) => byId[id]?.keywords ?? "", term) : null), [query, sections, byId, term]);
@@ -48,14 +71,16 @@ function Home({ w, byId, sections, term, link, description, wrong }) {
   // Identity places (docs/DESIGN_SYSTEM.md "Industry themes"): the title block and the Your industry card carry the
   // industry tint and picture, as Today's title does; Glass keeps its own surface.
   const theme = industryTheme(w);
+  const { phone } = usePhoneUi();
   return (
     <section className="zs zh">
-      <header className={`zh-head${theme.themed ? " zh-head--industry" : ""}`}>
-        <div className="zh-head-title">
+      {phone && <PhoneBand w={w} title="Settings" line={description} />}
+      <header className={`zh-head${theme.themed && !phone ? " zh-head--industry" : ""}`}>
+        {!phone && <div className="zh-head-title">
           {theme.themed && <IndustryArt identity={theme.identity} className="zh-head-art" />}
           <h1>Settings</h1>
           {description && <p>{description}</p>}
-        </div>
+        </div>}
         <label className="zs-search zh-search">
           <Icon name="search" size="sm" />
           <input type="search" value={query} placeholder="Search settings" aria-label="Search settings"
@@ -85,14 +110,14 @@ function Home({ w, byId, sections, term, link, description, wrong }) {
               <h2 id={`zh-group-${g.key}`}>{g.label}</h2>
               <ul className="zh-cards">
                 {g.sections.map((key) => bySection[key] && <SectionCard key={key} s={bySection[key]} title={sectionLabel(bySection[key], term)} status={sectionStatus(w, key)} link={link}
-                  theme={key === "industry" && theme.themed ? theme : null} />)}
+                  theme={key === "industry" && theme.themed ? theme : null} phone={phone} />)}
               </ul>
             </section>
           ))}
           {me && (
             <section className="zh-group zh-apart" aria-labelledby="zh-group-me">
               <h2 id="zh-group-me">Your account</h2>
-              <ul className="zh-cards zh-cards-one"><SectionCard s={me} title={me.label} status={null} link={link} /></ul>
+              <ul className="zh-cards zh-cards-one"><SectionCard s={me} title={me.label} status={null} link={link} phone={phone} /></ul>
             </section>
           )}
         </>
@@ -101,14 +126,14 @@ function Home({ w, byId, sections, term, link, description, wrong }) {
   );
 }
 
-function SectionCard({ s, title, status, link, theme }) {
+function SectionCard({ s, title, status, link, theme, phone = false }) {
   return (
     <li>
       <a className={`zh-card${theme ? " zh-card--industry" : ""}`} {...link(settingsPath(s.key))}>
         {theme && <IndustryArt identity={theme.identity} className="zh-card-art" />}
         <span className="zh-icon" aria-hidden="true"><Icon name={s.icon} size="sm" /></span>
         <span className="zh-card-text">
-          <span className="zh-card-top"><strong>{title}</strong>{status && <Pill tone={status.tone}>{status.text}</Pill>}</span>
+          <span className="zh-card-top"><strong>{title}</strong><Status phone={phone} st={status} /></span>
           <small>{s.blurb}</small>
         </span>
         <span className="zh-chev" aria-hidden="true"><Icon name="chevron_right" size="sm" /></span>
@@ -152,8 +177,13 @@ function SectionView({ w, r, byId, context, sections, term, link, onGo }) {
   const t = tabs ? tabs.find((x) => x.key === r.tab) ?? tabs[0] : null;
   const id = t ? t.from[0] : p.from[0] ?? p.own;
   const shown = byId[id];
+  const { phone } = usePhoneUi();
+  const atList = r.kind === "section" && !r.wrong;
   return (
     <section className={`zs zh-section ${r.kind === "section" && !r.wrong ? "at-list" : "at-page"}`}>
+      {phone && (atList
+        ? <PhoneBand w={w} title={sLabel} back={{ label: "Settings", onClick: () => onGo("settings") }} />
+        : <PhoneBand w={w} title={title(p)} line={sLabel} back={{ label: sLabel, onClick: () => onGo(settingsPath(s.key)) }} />)}
       <nav className="zh-rail" aria-label={`${sLabel} pages`}>
         <a className="zh-back" {...link("settings")}><Icon name="chevron_left" size="sm" />Settings</a>
         <h1 className="zh-rail-title"><span className="zh-icon" aria-hidden="true"><Icon name={s.icon} size="sm" /></span>{sLabel}</h1>
@@ -165,7 +195,7 @@ function SectionView({ w, r, byId, context, sections, term, link, onGo }) {
                 <a {...link(settingsPath(s.key, x.key))} aria-current={here && r.kind === "page" ? "page" : undefined} className={here ? "here" : undefined}>
                   <span className="zh-icon" aria-hidden="true"><Icon name={x.icon} size="sm" /></span>
                   <span className="zh-page-name">{title(x)}</span>
-                  {(() => { const st = pageStatus(w, s.key, x.key); return st && <Pill tone={st.tone}>{st.text}</Pill>; })()}
+                  <Status phone={phone} st={pageStatus(w, s.key, x.key)} />
                   <Icon name="chevron_right" size="sm" />
                 </a>
               </li>
