@@ -37,7 +37,10 @@
 -- Guarded: zella_prepare_sms must be contact window's version (archived for the rollback in zella_function_archive)
 -- or this file's; production's or live switches' version stops it with VERSION_MISMATCH naming the file to apply
 -- first. zella_log_outbound_sms must be production's version (archived) or this file's (neither earlier file changes
--- it). New functions absent or this file's; texting_registrations must exist. Otherwise VERSION_MISMATCH and nothing
+-- it). Owner decision D-258 (7 Dec 2026): #727 (sql/zella_sms_stop_line.sql) goes first, so each may also be #727's
+-- version (zella_prepare_sms 57a87a76 on contact window's, zella_log_outbound_sms e33b6272 on production's); this file
+-- then makes its change by exact edits, archives what it found, and checks the result: b99cfa39 and e0da1b39, exactly
+-- what #727 makes of this file's own versions, so the stop line and the log's fit stay. Exact pairs both ways. New functions absent or this file's; texting_registrations must exist. Otherwise VERSION_MISMATCH and nothing
 -- changes. Safe to run twice. Needs the owner's approval before it is applied. Tests also:
 -- tests/messaging_safety_order/run.sh.
 -- Verify: select public.zella_text_sender(id) from public.businesses limit 5;
@@ -66,19 +69,30 @@ begin
     raise exception 'VERSION_MISMATCH: zella_prepare_sms is production''s version (apply sql/zella_live_switches.sql, then sql/zella_contact_window.sql first)';
   elsif md5(d) = 'd4d29b8c4ae326b01873024e20180de1' then
     raise exception 'VERSION_MISMATCH: zella_prepare_sms is sql/zella_live_switches.sql''s version (apply sql/zella_contact_window.sql first)';
+  elsif md5(d) = 'a5e0c67e3eb9bcaa1ad88f13380860f0' then
+    raise exception 'VERSION_MISMATCH: zella_prepare_sms is #727''s on production''s version (apply sql/zella_live_switches.sql, then sql/zella_contact_window.sql first)';
+  elsif md5(d) = '4724dbb5adca331d7074fdfdd2b59f17' then
+    raise exception 'VERSION_MISMATCH: zella_prepare_sms is #727''s on sql/zella_live_switches.sql''s version (apply sql/zella_contact_window.sql first)';
   end if;
+  -- exact pairs (owner decision D-258, 7 Dec 2026): the n-th version found becomes the n-th result. Contact window's
+  -- zella_prepare_sms and production's zella_log_outbound_sms, or #727's (sql/zella_sms_stop_line.sql) on them, which
+  -- becomes exactly what #727 makes of this file's own versions
   for f in select * from (values
-      ('public.zella_prepare_sms(uuid,uuid,text,jsonb,text)', 'b2189a1192db5b1148e99993408e9c6f', '9e02db2e835824ad6748e66d8293de95'),
-      ('public.zella_log_outbound_sms(uuid,uuid,text,text,text,text,text,jsonb)', 'cd8574c3645cfd3137b0641806a3ae2c', 'd4822732a8572cb7b921278f3398c90f')) v(sig, prior, mine) loop
+      ('public.zella_prepare_sms(uuid,uuid,text,jsonb,text)', array['b2189a1192db5b1148e99993408e9c6f', '57a87a76d551898afe5d6c8c6ade47e0'],
+       array['9e02db2e835824ad6748e66d8293de95', 'b99cfa39e0e6d52c9ce7103d8734fb15']),
+      ('public.zella_log_outbound_sms(uuid,uuid,text,text,text,text,text,jsonb)', array['cd8574c3645cfd3137b0641806a3ae2c', 'e33b6272cc3ec06e59685e3ac84c7ae6'],
+       array['d4822732a8572cb7b921278f3398c90f', 'e0da1b39d78d6334df92c52c1cdb7467'])) v(sig, prior, mine) loop
     if to_regprocedure(f.sig) is null then raise exception 'VERSION_MISMATCH: % is missing', f.sig; end if;
     d := pg_get_functiondef(to_regprocedure(f.sig));
-    if md5(d) = f.prior then
-      if exists (select 1 from public.zella_function_archive where migration = 'zella_texting_sender' and signature = f.sig and definition_md5 <> f.prior) then
+    if md5(d) = any (f.prior) then
+      -- an archived copy must be exactly the version found: its stored checksum and that of its own text (CodeAnt on #731)
+      if exists (select 1 from public.zella_function_archive where migration = 'zella_texting_sender' and signature = f.sig
+                   and (definition_md5 <> md5(d) or md5(definition) <> definition_md5)) then
         raise exception 'VERSION_MISMATCH: zella_function_archive holds another version of % for this file; nothing changed', f.sig;
       end if;
       insert into public.zella_function_archive (migration, signature, definition, definition_md5)
       values ('zella_texting_sender', f.sig, d, md5(d)) on conflict (migration, signature) do nothing;
-    elsif md5(d) <> f.mine then
+    elsif not (md5(d) = any (f.mine)) then
       raise exception 'VERSION_MISMATCH: % is not a version this file was written for', f.sig;
     end if;
   end loop;
@@ -87,6 +101,81 @@ begin
       ('public.zella_text_item_finish(uuid,jsonb,boolean,text)', '0b4ae2948a8595d31741dc8d467c844e')) v(sig, mine) loop
     if to_regprocedure(f.sig) is not null and md5(pg_get_functiondef(to_regprocedure(f.sig))) <> f.mine then
       raise exception 'VERSION_MISMATCH: a different % already exists', f.sig;
+    end if;
+  end loop;
+end $$;
+
+-- owner decision D-258: on #727's versions (zella_prepare_sms 57a87a76, zella_log_outbound_sms e33b6272) this file's
+-- change is made by exact edits (the same change as its full versions below: the business's own sender, and the
+-- dispatch boundary in the log), so the stop line and the log's fit stay. The result is kept aside and put in place
+-- after the full versions below, then checked (b99cfa39, e0da1b39), all in this one transaction. Already this file's
+-- result on #727's: kept as it is.
+create temp table zella_texting_sender_keep (sig text primary key, def text not null, want text not null) on commit drop;
+do $$
+declare r record; d text; e jsonb;
+begin
+  for r in select * from (values
+      ('public.zella_prepare_sms(uuid,uuid,text,jsonb,text)', '57a87a76d551898afe5d6c8c6ade47e0', 'b99cfa39e0e6d52c9ce7103d8734fb15',
+       jsonb_build_array(
+       jsonb_build_array($o1$  v_from text := nullif(public.zella_setting('sms_from_number', '""'::jsonb) #>> '{}', '');
+$o1$::text, $n1$  v_from text; v_sender jsonb;   /* zella_texting_sender: the business's own number, never the shared one */
+$n1$::text),
+       jsonb_build_array($o2$  end if;
+  select * into c from public.customers where id = p_customer_id and business_id = p_business_id;
+$o2$::text, $n2$  end if;
+  /* zella_texting_sender: no own number or no approved registration = no customer texts (owner decision D1) */
+  v_sender := public.zella_text_sender(p_business_id);
+  if v_sender ->> 'reason' is not null then
+    return jsonb_build_object('allowed', false, 'reason', v_sender ->> 'reason', 'live', v_live);
+  end if;
+  v_from := v_sender ->> 'from';
+  select * into c from public.customers where id = p_customer_id and business_id = p_business_id;
+$n2$::text),
+       jsonb_build_array($o3$  return jsonb_build_object('allowed', true, 'reason', null, 'live', v_live, 'to', v_to, 'from', v_from,
+$o3$::text, $n3$  return jsonb_build_object('allowed', true, 'reason', null, 'live', v_live, 'to', v_to, 'from', v_from, 'sender', 'business_number',
+$n3$::text))),
+      ('public.zella_log_outbound_sms(uuid,uuid,text,text,text,text,text,jsonb)', 'e33b6272cc3ec06e59685e3ac84c7ae6', 'e0da1b39d78d6334df92c52c1cdb7467',
+       jsonb_build_array(
+       jsonb_build_array($o4$declare r public.sms_messages;
+$o4$::text, $n4$declare r public.sms_messages; v_sender jsonb; v_why text;
+$n4$::text),
+       jsonb_build_array($o5$    raise exception 'TENANT_MISMATCH';
+  end if;
+$o5$::text, $n5$    raise exception 'TENANT_MISMATCH';
+  end if;
+  /* one call per text at a time: a second call with the same key waits for the first and is answered as its duplicate */
+  perform pg_advisory_xact_lock(hashtextextended('zella_sms_dedupe:' || p_business_id::text || ':' || p_dedupe_key, 0));
+  /* zella_texting_sender: the dispatch boundary. A live text goes only from the business's own, registered number. */
+  if p_status = 'queued' then
+    /* locked: a failure recorded meanwhile can't requeue it past the checks below */
+    select * into r from public.sms_messages where business_id = p_business_id and metadata ->> 'dedupe_key' = p_dedupe_key for update;
+    if r.id is null or r.status = 'failed' then
+      v_sender := public.zella_text_sender(p_business_id);
+      v_why := coalesce(v_sender ->> 'reason', case when p_from is distinct from v_sender ->> 'from' then 'sender_not_business_number' end);
+      if v_why is not null then
+        perform public.zella_text_item_finish(p_business_id, p_meta, false, v_why);
+        return jsonb_build_object('id', null, 'duplicate', true, 'status', 'blocked', 'reason', v_why);
+      end if;
+    end if;
+    r := null;
+  end if;
+$n5$::text),
+       jsonb_build_array($o6$    update public.sms_messages set status = 'queued', updated_at = now() where id = r.id;
+$o6$::text, $n6$    update public.sms_messages set status = 'queued', from_number = nullif(p_from, ''), updated_at = now() where id = r.id;
+$n6$::text)))
+    ) v(sig, found, result, edits) loop
+    d := pg_get_functiondef(r.sig::regprocedure);
+    if md5(d) = r.result then
+      insert into zella_texting_sender_keep values (r.sig, d, r.result);
+    elsif md5(d) = r.found then
+      for e in select * from jsonb_array_elements(r.edits) loop
+        if (length(d) - length(replace(d, e ->> 0, ''))) / length(e ->> 0) <> 1 then
+          raise exception 'VERSION_MISMATCH: % does not have a part this file changes exactly once', r.sig;
+        end if;
+        d := replace(d, e ->> 0, e ->> 1);
+      end loop;
+      if md5(d) <> r.result then raise exception 'VERSION_MISMATCH: % would not become this file''s version; nothing changed', r.sig; end if;
+      insert into zella_texting_sender_keep values (r.sig, d, r.result);
     end if;
   end loop;
 end $$;
@@ -269,5 +358,16 @@ grant execute on function public.zella_text_sender(uuid) to service_role;
 grant execute on function public.zella_text_item_finish(uuid, jsonb, boolean, text) to service_role;
 grant execute on function public.zella_prepare_sms(uuid, uuid, text, jsonb, text) to service_role;
 grant execute on function public.zella_log_outbound_sms(uuid, uuid, text, text, text, text, text, jsonb) to service_role;
+
+do $$   -- owner decision D-258: the versions kept aside above go in place of the full versions, checked (grants are kept)
+declare r record;
+begin
+  for r in select * from zella_texting_sender_keep loop
+    execute r.def;
+    if md5(pg_get_functiondef(r.sig::regprocedure)) <> r.want then
+      raise exception 'VERSION_MISMATCH: % did not become this file''s version; nothing changed', r.sig;
+    end if;
+  end loop;
+end $$;
 
 commit;

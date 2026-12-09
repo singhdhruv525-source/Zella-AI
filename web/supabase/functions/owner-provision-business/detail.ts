@@ -11,6 +11,7 @@ import { PERMISSION_CATALOG, RESTRICTED_ROLES } from "./settings.ts";
 import { mask, maskText } from "./mask.ts";
 import { OPEN_OWNER_INVITATION, latestOwnerInvitation } from "./ownerInvitation.ts";
 import { missingColumn } from "./config.ts";
+import { PLAN_SNAPSHOT_ACTION, seesPlanSnapshots } from "./access.ts";
 import { MEMBER_SUPPORT_PERMISSION, type Member, reasonProblem, statusProblem } from "./member_support.ts";
 
 // What business_detail borrows from index.ts (passed in, so this module has no import cycle and can be tested).
@@ -18,6 +19,7 @@ export type DetailDeps = {
   // deno-lint-ignore no-explicit-any
   loadSetup: (admin: SupabaseClient, businessId: string) => Promise<any>;
   viewerId?: string;   // the signed in admin, for the support access record (BIZ-22)
+  viewerRole?: string | null;   // index.ts ownerRole (owner_flag.ts): plan save rows only for a Zella Voice owner (D-72, D-80); none = left out
 };
 
 type Row = Record<string, unknown>;
@@ -597,8 +599,9 @@ export async function businessDetail(admin: SupabaseClient, businessId: string, 
     Promise.resolve({ data: [] as Row[], error: null }),
     admin.from("calls").select("id", { count: "exact", head: true }).eq("business_id", businessId),
     activityAllowed
-      ? admin.from("audit_logs")
-        .select("id, action, user_id, entity_type, old_data, new_data, created_at")
+      ? (seesPlanSnapshots(deps.viewerRole)   // plan save rows only for a Zella Voice owner (D-72)
+        ? admin.from("audit_logs").select("id, action, user_id, entity_type, old_data, new_data, created_at")
+        : admin.from("audit_logs").select("id, action, user_id, entity_type, old_data, new_data, created_at").neq("action", PLAN_SNAPSHOT_ACTION))
         .eq("business_id", businessId)
         .not("action", "in", `(${SUPPORT_ACCESS_ACTIONS.join(",")})`)
         .order("created_at", { ascending: false })
@@ -626,7 +629,7 @@ export async function businessDetail(admin: SupabaseClient, businessId: string, 
       ? admin.from("profiles").select("id, first_name, last_name")
         .in("id", members.map((m) => m.user_id))
       : Promise.resolve({ data: [], error: null }),
-    detailExtras(admin, businessId, setup, can, now, since),
+    detailExtras(admin, businessId, setup, can, now, since, seesPlanSnapshots(deps.viewerRole)),
   ]);
   if (profilesResult.error) throw profilesResult.error;
   const signInFacts = can.has(SIGN_IN_FACTS_PERMISSION);
@@ -675,7 +678,8 @@ export async function businessDetail(admin: SupabaseClient, businessId: string, 
 // {available:false} on its own when it can't be read. Nothing here calls zella_billing_overview or
 // zella_billing_open_period, which can create a billing period: opening the page writes nothing.
 // deno-lint-ignore no-explicit-any
-async function detailExtras(admin: SupabaseClient, businessId: string, setup: any, can: Set<string>, now: Date, since: string) {
+// planSaves: the viewer is a Zella Voice owner (D-72); otherwise the Activity total leaves plan save rows out, as the list does
+async function detailExtras(admin: SupabaseClient, businessId: string, setup: any, can: Set<string>, now: Date, since: string, planSaves: boolean) {
   const agentId = setup.receptionist?.agentId ?? null;
   const rules = (setup.receptionist?.escalationRules ?? {}) as Row;
   const [readiness, plan, periods, numbers, alerts, activation, lastTest, deliveryStatus, deliveries, notReadyCount, unknownCount, onCall, hours, activityCount, connections] =
@@ -710,8 +714,9 @@ async function detailExtras(admin: SupabaseClient, businessId: string, setup: an
         (d) => ({ row: ((d as Row[]) ?? [])[0] ?? null })),
       optional(() => admin.from("business_hours").select("weekday").eq("business_id", businessId).limit(1), (d) => ({ any: ((d as Row[]) ?? []).length > 0 })),
       can.has("audit.view")
-        ? optional(() => admin.from("audit_logs").select("id", { count: "exact", head: true }).eq("business_id", businessId)
-          .not("action", "in", `(${SUPPORT_ACCESS_ACTIONS.join(",")})`), (_d, count) => ({ count }))
+        ? optional(() => (planSaves ? admin.from("audit_logs").select("id", { count: "exact", head: true })
+          : admin.from("audit_logs").select("id", { count: "exact", head: true }).neq("action", PLAN_SNAPSHOT_ACTION))
+          .eq("business_id", businessId).not("action", "in", `(${SUPPORT_ACCESS_ACTIONS.join(",")})`), (_d, count) => ({ count }))
         : Promise.resolve({ available: false as const }),
       // the one definition of connected, answering and live (lane C, sql/zella_connection_state.sql; COM-01):
       // zella_business_connections(p_business_ids uuid[]), one row per business. Unavailable until that file is applied.

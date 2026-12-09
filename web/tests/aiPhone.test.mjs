@@ -10,7 +10,7 @@ import {
   rolloutSteps, rolloutApproval, moneyText, keyRows, providerCards, sampleTile, VERDICTS, gapBars, approverNote,
   numberPanelActions, CALL_FILTERS, callFilterArgs,
   rolloutOpen, rolloutCanCancel, moveCanCancel, switchSummary, usageTile, periodWords, readSuccess, readFailure,
-  switchLists, switchDecideWords, askStopWords, cancelFailWords, openRollouts, moveDialogWords,
+  switchLists, switchDecideWords, askStopWords, cancelFailWords, openRollouts, moveDialogWords, moveCompleteWords,
 } from "../src/admin/aiPhone.js";
 
 const NOW = Date.parse("2026-12-02T15:10:00Z");
@@ -373,6 +373,17 @@ test("each number move dialog names the action it sends: cancel never reads as d
   assert.deepEqual(moveDialogWords({ approve: true }), { title: "Approve the move", confirmLabel: "Approve", cancelLabel: "Cancel", danger: false, reason: true });
   assert.deepEqual(moveDialogWords({ complete: true }), { title: "Complete the move", confirmLabel: "Complete", cancelLabel: "Cancel", danger: false, reason: false });
   assert.doesNotMatch(words([{ cancel: true }, { approve: false }, { approve: true }, { complete: true }].map(moveDialogWords)), BANNED);
+});
+
+// D-272: a move whose receiving business was paused or canceled after approval is canceled by the server when it is
+// completed; the page must never say "Moved" then (the answer is { status: "cancelled", cancelled_because }).
+test("completing a move says Moved only when the server moved it (D-272)", () => {
+  assert.equal(moveCompleteWords({ status: "completed", number_status: "paused" }), "Moved. The number is paused at the new business until it is set up there.");
+  assert.equal(moveCompleteWords({ status: "cancelled", cancelled_because: "DESTINATION_CLOSED" }),
+    "Not moved. The business getting the number is paused or canceled, so the move was canceled and the number stays where it is.");
+  assert.doesNotMatch(moveCompleteWords({ status: "cancelled" }), /^Moved/);
+  assert.doesNotMatch(moveCompleteWords(null), /^Moved/);
+  assert.doesNotMatch(words([{ status: "completed" }, { status: "cancelled" }, null].map(moveCompleteWords)), BANNED);
 });
 
 test("the sample tile never says no samples beside a nonzero count, and a missing count is not zero", () => {

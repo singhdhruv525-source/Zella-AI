@@ -1,0 +1,3 @@
+# Fixture: a read committed check that also reads the catalog, and a lock with no read committed check before it
+zrrfx_isocat
+zrrfx_noiso

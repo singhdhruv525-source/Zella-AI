@@ -432,7 +432,9 @@ phase 2):
 | `request-start` message: `content`, `contents`, `blocking` | `CreateEndCallToolDtoMessagesItem.d.ts`, `ToolMessageStart.d.ts`, `TextContent.d.ts` | Spoken when the tool starts; `blocking: true`: "the tool call will only trigger after the message is spoken"; `contents` are per language variants | The goodbye, spoken before the call ends |
 | `endCallMessage` | `CreateAssistantDto.d.ts` | "the message that the assistant will say if it ends the call"; the types don't say whether it plays after a hook's endCall | Not set, so the goodbye can't play twice |
 
-**What the assistant gets** (`zella_silence_hooks`, added to the config as `hooks`; nothing else in the config changes):
+**What the assistant gets** (`zella_silence_hooks`, added to the config as `hooks`; nothing else in the config changes).
+The language choices below follow the business's languages, which D-251 (7 Dec 2026) removes: language follows the
+customer. They are to change with the language setting's retirement (D-253):
 
 1. `zella_silence_check`: after half the timeout (30 s) of silence, "Are you still there?" ("¿Sigue ahí?" for a
    Spanish speaking business) once (reset when the caller speaks). `SayHookAction` has no per language variants

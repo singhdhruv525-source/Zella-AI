@@ -1,0 +1,5 @@
+# Fixture (the backend specialist's probe on #284): a table that existed before the file, whose apply turns row security
+# off, drops its policy and adds an index, declared kept. Kept means restored as before the apply: the policy gone, row
+# security off and the new index are each reported (QA-5, DB-4, SEC-8)
+zrrfx_kpd_base
+zrrfx_kpd_weak  keeps: zrrkpd_t; a rollback never deletes data (DB-4)

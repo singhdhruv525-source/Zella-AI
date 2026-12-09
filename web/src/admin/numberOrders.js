@@ -1,4 +1,4 @@
-// Number orders (Voice & numbers > Providers): words for each state and why ordering is off. Pure: tested in
+// Number orders (AI and phone > Providers; Voice & numbers before AP1): words for each state and why ordering is off. Pure: tested in
 // tests/numberOrders.test.mjs.
 
 export const ORDER_STATUS = {

@@ -76,7 +76,7 @@ export const SAMPLE = {
   time: "Dec 2, 2026 at 9:12 AM" + CT, phone: "(312) 555 0188", fallbackPhone: "(312) 555 0100", calls: 87, booked: 23, newLeads: 12, missed: 3,
   answeredRate: "97%", incident: "Some calls took longer to connect", started: "Dec 2, 2026 at 10:05 AM" + CT, resolved: "Dec 2, 2026 at 10:40 AM" + CT,
   refund: "$49.00", credit: "$12.60", deletionDate: "Jan 21, 2027", dataDays: 30, questions: 4, onCallFrom: "Saturday at 6:00 PM",
-  severity: "warning", kind: "callback_review", pagePath: "/callbacks",
+  severity: "warning", kind: "callback_review", pagePath: "/app/callbacks",
   newRole: "admin", busiestDay: "Tuesday", connection: "Website forms", spamCalls: 14, spamMessages: 6,
   maintenanceDay: "Dec 12", maintenanceWindow: "2:00 AM and 2:30 AM", termsDate: "Jan 15, 2027", answerBy: "Dec 14, 2026",
   priceDate: "Feb 1, 2027", retryDate: "Jan 2, 2027", proratedToday: "$42.10", newPlan: "Nova", newPlanMinutes: 1000,
@@ -106,17 +106,31 @@ export const SAMPLE = {
 
 const M = true, O = false;
 const e = (code, group, name, when, mandatory, build) => ({ code, group, name, when, mandatory, build });
-const L = (d, path) => `${d.appUrl}${path}`;
+// A link into the business app or the setup journey names the email's business (?business=<id>, when the email knows a
+// well formed one), so an owner or member of several businesses opens this one (BusinessApp.jsx and OwnerOnboarding.jsx
+// pick the workspace from it; an id the reader doesn't belong to is ignored there). A path that names it already keeps it.
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const IN_APP = /^\/app(\/|$|[?#])|^\/welcome\/setup(\/|$|[?#])/;
+const L = (d, path) => {
+  const id = String(d.businessId ?? "");
+  if (!UUID_RE.test(id) || !IN_APP.test(path) || /[?&]business=/.test(path)) return `${d.appUrl}${path}`;
+  const hash = path.indexOf("#"), head = hash < 0 ? path : path.slice(0, hash), tail = hash < 0 ? "" : path.slice(hash);
+  return `${d.appUrl}${head}${head.includes("?") ? "&" : "?"}business=${id.toLowerCase()}${tail}`;
+};
 // the saved card in words, only when the database knows one (hasCard); never a made up card
 const cardText = (d) => `${d.cardBrand} ending ${d.card}`;
 // facts a trigger sends only sometimes: read with "in", so strict mode never holds an email for them
 const has = (d, k) => k in d && d[k] !== null && d[k] !== undefined && d[k] !== "";
+// automatic payment not known: Stripe applied an update that recorded no mode (zella_billing_email_common, CodeAnt on #687)
+const autoPayUnknown = (d) => has(d, "autoPayUnknown") && d.autoPayUnknown === true;
 const rows = (title, list, tone) => ({ t: "rows", title, rows: list, ...(tone ? { tone } : {}) });
 const alert = (title, text, icon = "info", tone) => ({ t: "alert", title, text, icon, ...(tone ? { tone } : {}) });
 const up = (s) => s[0].toUpperCase() + s.slice(1);
 // a count as people read it: 1,600 (a number written by the database already arrives as words)
 const num = (v) => (typeof v === "number" ? v.toLocaleString("en-US") : String(v));
-const BILLING = "/settings/billing";
+const BILLING = "/app/settings/billing/plan";
+// receipts, invoices, their PDFs, billing history and the payment card live on "Invoices and payments"
+const INVOICES = "/app/settings/billing/invoices";
 
 // The shared footers (approved with the mock-up, MA4): why this person got it, and how to stop or change it. A mandatory
 // email always says "always sent"; an optional one always says how to turn it off.
@@ -127,7 +141,6 @@ const SEC_FOOT = { why: "this is about who can use this account.", stop: "securi
 const SVC_FOOT = { why: "this affects your calls or your account.", stop: "service notices are always sent. To send a copy to someone else too, go to Settings > Notifications." };
 // Pay now (owner, 27 Nov 2026): the invoice's own Zella Voice page (/pay/invoice/<our invoice id>, sign in first; the id
 // alone grants nothing), else the business's Payments page, where Update card is too. Both ids are optional facts.
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const PAYMENTS = (d) => L(d, UUID_RE.test(String(d.businessId ?? "")) ? `/pay?business=${d.businessId}` : "/pay");
 // the business goes with the invoice link too, so an owner of several opens it in the right workspace (review)
 const PAY = (d) => (UUID_RE.test(String(d.invoiceId ?? ""))
@@ -162,7 +175,7 @@ export const EMAILS = [
       tone: n.tone, icon: n.icon, label: n.label, subject: n.subject, preheader: "Open Zella Voice to see the details.",
       headline: n.subject, summary: { text: "Open Zella Voice to see the details." },
       blocks: [alert("Details stay in the app", "Names, numbers and messages are never in email, for every business.", "lock", "info")],
-      button: /^https:\/\//.test(String(d.appUrl ?? "")) ? ["Open in Zella Voice", L(d, d.pagePath || "/")] : null,
+      button: /^https:\/\//.test(String(d.appUrl ?? "")) ? ["Open in Zella Voice", L(d, d.pagePath || "/app")] : null,
       footer: { why: "you get notifications by email." } };
   }),
 
@@ -190,31 +203,31 @@ export const EMAILS = [
     headline: `Join ${d.business}`, sub: `${d.owner} invited you to the team on Zella Voice.`,
     summary: { text: "Accept to see the calls, callbacks and calendar your role allows." },
     blocks: [alert("Not expecting this?", "Ignore it. The invitation only works when you sign in with this email address, and it expires after 7 days.", "shield", "info")],
-    button: ["Accept the invitation", L(d, "/invite")], footer: { why: `${d.owner} invited this address.` } })),
+    button: ["Accept the invitation", L(d, "/welcome")], footer: { why: `${d.owner} invited this address.` } })),
   e("S3", "setup", "Finish setting up", "setup is unfinished 3 days after the account was created", O, (d) => ({
     tone: "info", icon: "list", label: "Setup", subject: "A few steps left before your AI receptionist goes live", headline: "You're nearly there",
     summary: { text: "A few setup steps are still open. You can pick up exactly where you left off." },
-    blocks: [rows("Still to do", [["list", "Steps", "Opening hours, services, call forwarding"]])], button: ["Continue setup", L(d, "/setup")] })),
+    blocks: [rows("Still to do", [["list", "Steps", "Opening hours, services, call forwarding"]])], button: ["Continue setup", L(d, "/welcome/setup")] })),
   e("S4", "setup", "Documents needed", "verification documents are missing or were not accepted", M, (d) => ({
     tone: "heads", icon: "doc", label: "Verification", subject: "We need one more document to verify your business", headline: "One more document, please",
     summary: { text: `To verify ${d.business}, we still need a document that shows the business name and address, such as a utility bill or a business license.` },
     blocks: [alert("Kept private", "Documents are stored privately and seen only by our verification team.", "lock", "info")],
-    button: ["Upload the document", L(d, "/settings/business")] })),
+    button: ["Upload the document", L(d, "/welcome/setup")] })),
   e("S5", "setup", "Business verified", "verification is approved", M, (d) => ({
     tone: "good", icon: "check", label: "Verified", subject: `${d.business} is verified`, headline: "You're verified",
-    summary: { text: "Thanks for your patience. Your business is verified, so phone numbers and texting can be switched on." }, button: ["Open Zella Voice", L(d, "/")] })),
+    summary: { text: "Thanks for your patience. Your business is verified, so phone numbers and texting can be switched on." }, button: ["Open Zella Voice", L(d, "/app")] })),
   e("S6", "setup", "Your AI receptionist is live", "the AI receptionist starts answering real calls", M, (d) => ({
     tone: "good", icon: "bolt", label: "Live", subject: "Your AI receptionist is now answering calls", headline: "You're live",
     summary: { text: `From now on, calls to ${d.phone} are answered by your AI receptionist, day and night. Calls that need a person go to your team, as you set them up.` },
     blocks: [rows("Your numbers", [["phone", "Your number", d.phone], ["shield", "If something goes wrong, calls go to", d.fallbackPhone]])],
-    button: ["See today's calls", L(d, "/calls")], footer: SVC_FOOT })),
+    button: ["See today's calls", L(d, "/app/calls")], footer: SVC_FOOT })),
   e("S7", "setup", "Phone number connected", "a phone number is connected or moved", M, (d) => ({
     tone: "info", icon: "phone", label: "Number connected", where: has(d, "location") ? `Location: ${d.location}` : null, subject: `${d.phone} is connected`,
     preheader: "Make a test call to hear your AI receptionist.", headline: `${d.phone} is connected`,
     summary: { text: `${d.phone} now rings through to Zella Voice. Make a test call to hear your AI receptionist.`,
       tiles: [["Number", d.phone], ...(has(d, "location") ? [["Rings at", d.location]] : []), ["Cost", "Included", null, true]] },
     blocks: [{ t: "checklist", title: "Before callers use it", items: [[true, "Number connected"], [false, "Make a test call", `Call ${d.phone} from your mobile`], [false, "Put it on your website and online listings"]] }],
-    button: ["Phone settings", L(d, "/settings/phone")], footer: LOC_FOOT })),
+    button: ["Phone settings", L(d, "/app/settings/phone/numbers")], footer: LOC_FOOT })),
 
   // ---- locations and numbers (sql/zella_location_emails.sql queues them; wording approved with the design, AA28).
   // Dates and times arrive already on the location's own clock (AA21).
@@ -234,7 +247,7 @@ export const EMAILS = [
     blocks: [{ t: "timeline", title: "What happens next", steps: [["done", "check", "Request sent", "Today", ["Done"]], ["now", "people", "The Zella Voice team reviews it", "We email you either way", ["Now"]],
       ["later", "card", "You confirm the exact charge", "Only the days left in that month"], ["later", "bolt", `${d.location} goes live`, "After its test call"]] },
       alert("Nothing is charged yet", "Nothing is charged unless it is approved and goes live.", "money", "info")],
-    button: ["See the request", L(d, "/settings/locations")], footer: LOC_FOOT })),
+    button: ["See the request", L(d, "/app/settings/billing/plan")], footer: LOC_FOOT })),
   e("P3", "locations", "Extra location not approved", "a paid extra location request is declined", M, (d) => ({
     tone: "info", icon: "info", label: "Not approved", where: `New location: ${d.location}`, subject: `About your request for ${d.location}`,
     preheader: "Nothing was added and nothing will be charged.", headline: `About your request for ${d.location}`,
@@ -247,7 +260,7 @@ export const EMAILS = [
     summary: { text: `From now on, calls to ${d.phone} are answered for ${d.location}.`, tiles: [["Answering on", d.phone, null, true], ["Hours", d.hours]] },
     blocks: [{ t: "timeline", title: "What happens next", steps: [["done", "bolt", `${d.location} went live`, d.firstCall, ["Done"]], ["now", "phone", "Answering calls", "During its hours", ["Now"]],
       ["later", "chart", `First daily summary with ${d.location}`, "Tomorrow morning"]] }],
-    button: [`Open ${d.location}`, L(d, "/calls")], footer: LOC_FOOT })),
+    button: [`Open ${d.location}`, L(d, "/app/calls")], footer: LOC_FOOT })),
   e("P5", "locations", "Location paused", "a location is paused", M, (d) => ({
     tone: "heads", icon: "pause", label: "Paused", where: `Location: ${d.location}`, subject: `${d.location} is paused`,
     preheader: "Calls are still answered. Callers hear it's closed for now and can leave a message.", headline: `${d.location} is paused`,
@@ -261,7 +274,7 @@ export const EMAILS = [
     preheader: `Taking calls and bookings as usual since ${d.time}.`, headline: `${d.location} is open again`, sub: d.time,
     summary: { text: `${d.location} is taking calls and bookings as usual again.` },
     blocks: [{ t: "nowAfter", done: true, title: "What changed", items: [[`Calls to ${d.location}`, "Answered as closed", "Answered and booked"]] }],
-    button: ["See today's calls", L(d, "/calls")], footer: LOC_FOOT })),
+    button: ["See today's calls", L(d, "/app/calls")], footer: LOC_FOOT })),
   e("P7", "locations", "Location closed", "a location is closed", M, (d) => ({
     tone: "heads", icon: "store", label: "Closed", where: `Location: ${d.location}`, subject: `${d.location} is closed`,
     preheader: has(d, "phone") ? `Its number is held for you until ${d.holdUntil}.` : "Its history stays in Zella Voice.", headline: `${d.location} is closed`,
@@ -285,7 +298,7 @@ export const EMAILS = [
     return { tone: "info", icon: "move", label: kept ? "Number kept" : moved ? "Number moved" : "Number released", subject, headline: subject,
       summary: { text: kept ? `${d.phone} stays with ${d.business} and now answers for ${d.target}.` : moved ? `${d.phone} now answers for ${d.target}.` : `${d.phone} will be released. We'll confirm when that is done.` },
       blocks: kept || moved ? [{ t: "nowAfter", done: true, title: "What changed", items: [[d.phone, "Held", `Answers for ${d.target}`]] }] : [],
-      button: ["See your numbers", L(d, "/settings/phone")], footer: LOC_FOOT };
+      button: ["See your numbers", L(d, "/app/settings/phone/numbers")], footer: LOC_FOOT };
   }),
   e("P10", "locations", "Main location changed", "a different location becomes the main one", M, (d) => ({
     tone: "info", icon: "store", label: "Main location", where: "Locations", subject: "Your main location changed",
@@ -301,38 +314,38 @@ export const EMAILS = [
     blocks: [{ t: "timeline", title: "What happens next", steps: [["done", "check", "Number ordered", "Today", ["Done"]], ["now", "people", "Zella Voice approves the order", "Usually within one working day", ["Now"]],
       ["later", "phone", "Connected", "You get an email"]] },
       alert("If it can't go ahead", "We'll email you too, nothing is charged, and you can ask for another number or forward one you have.")],
-    button: ["See the order", L(d, "/settings/phone")], footer: LOC_FOOT })),
+    button: ["See the order", L(d, "/app/settings/phone/numbers")], footer: LOC_FOOT })),
   e("P16", "locations", "Number order declined", "a new number ordered for the business is declined or canceled", M, (d) => ({
     tone: "info", icon: "phone", label: "Not ordered", where: `Location: ${d.location}`, subject: `About the number for ${d.location}`,
     preheader: "Nothing was bought and nothing is charged.", headline: `About the number for ${d.location}`,
     summary: { text: `The order for ${d.phone} for ${d.location} did not go ahead, so nothing was bought and nothing is charged for it.`, tiles: [["Number", d.phone], ["Charged", "$0.00", null, true]] },
     blocks: [rows("What you can do", [["refresh", "Ask for another number", "Choose a new number in Phone settings"], ["fwd", "Forward one you have", "Keep your own number and forward it to Zella Voice"]])],
-    button: ["Phone settings", L(d, "/settings/phone")], footer: LOC_FOOT })),
+    button: ["Phone settings", L(d, "/app/settings/phone/numbers")], footer: LOC_FOOT })),
   e("P12", "locations", "Forwarding verified", "the setup test call to a forwarded location number passes", M, (d) => ({
     tone: "good", icon: "fwd", label: "Verified", where: `Location: ${d.location}`, subject: `Forwarding for ${d.location} is verified`,
     preheader: `Our test call on ${d.time} came through.`, headline: `Forwarding for ${d.location} is verified`, sub: d.time,
     summary: { text: `Our test call reached ${d.location}, so calls forwarded from ${d.phone} come through to Zella Voice.`, tiles: [["Your number", d.phone], ["Test call", "Passed", null, true]] },
     blocks: [alert("What it costs", "Nothing extra from Zella Voice. Your phone company may charge for call forwarding. Check your plan with them.", "info", "heads")],
-    button: ["See today's calls", L(d, "/calls")], footer: LOC_FOOT })),
+    button: ["See today's calls", L(d, "/app/calls")], footer: LOC_FOOT })),
   e("P13", "locations", "Number moved", "a number moves to or from this business", M, (d) => {
     const into = d.direction === "in";
     const subject = into ? `${d.phone} now belongs to ${d.business}` : `${d.phone} no longer belongs to ${d.business}`;
     return { tone: "info", icon: "move", label: "Number moved", subject, headline: subject, sub: d.time,
       summary: { text: into ? `${d.phone} is now one of ${d.business}'s numbers and answers for ${d.location}.` : `${d.phone} is no longer one of ${d.business}'s numbers. Calls to it don't reach your AI receptionist any more.` },
       blocks: [alert("Kept private", "Neither side of a move is ever told the other business's name.", "lock", "info")],
-      button: ["See your numbers", L(d, "/settings/phone")], footer: LOC_FOOT };
+      button: ["See your numbers", L(d, "/app/settings/phone/numbers")], footer: LOC_FOOT };
   }),
   e("P14", "locations", "Number released", "a number is released", M, (d) => ({
     tone: "urgent", icon: "trash", label: "Released", where: "Numbers", subject: `${d.phone} was released`, preheader: "Calls to it no longer reach you.",
     headline: `${d.phone} was released`, sub: d.time,
     summary: { text: `${d.phone} was released and no longer belongs to ${d.business}.`, tiles: [["Calls to it", "Stopped", null, true]] },
     blocks: [{ t: "nowAfter", done: true, title: "What changed", items: [[d.phone, `One of ${d.business}'s numbers`, "Not yours", "It can't be recovered"]] }],
-    button: ["See your numbers", L(d, "/settings/phone")], footer: LOC_FOOT })),
+    button: ["See your numbers", L(d, "/app/settings/phone/numbers")], footer: LOC_FOOT })),
   e("P15", "locations", "Your locations changed", "where a team member works changes (sent only to that person)", M, (d) => ({
     tone: "brand", icon: "pin", label: "Your locations", where: "Your team", subject: "Where you work changed", preheader: `${d.changedBy} changed where you work at ${d.business}.`,
     headline: "Where you work changed", summary: { text: `${d.changedBy} changed where you work at ${d.business}.` },
     blocks: [rows("Now", [["pin", "Your locations", d.locations]])],
-    button: ["Open Zella Voice", L(d, "/")], footer: { why: `where you work at ${d.business} changed.`, stop: "this email goes only to you, and only when your locations change. It is always sent." } })),
+    button: ["Open Zella Voice", L(d, "/app")], footer: { why: `where you work at ${d.business} changed.`, stop: "this email goes only to you, and only when your locations change. It is always sent." } })),
   // A Zella Voice admin sends the owner a one time link during Create Business (owner, 27 Nov 2026; ARCHITECTURE §14.4).
   // Sent by the business-email function (action mailbox_link_send). linkPath carries the one time token (in the address
   // fragment); the link works once, for 7 days, only for the owner signed in to Zella Voice.
@@ -352,71 +365,71 @@ export const EMAILS = [
     summary: { text: "Your account just signed in on a device we haven't seen before. If it was you, you don't need to do anything." },
     blocks: [rows("The sign in", [["device", "Device", d.device], ["clock", "When", d.time]]),
       alert("Wasn't you?", "Change your password now and tell your account owner.", "lock", "urgent")],
-    button: ["Review your security", L(d, "/settings/security")], footer: SEC_FOOT })),
+    button: ["Review your security", L(d, "/app/settings/security/account")], footer: SEC_FOOT })),
   e("K2", "security", "Two step sign in changed", "two step sign in is turned on or off", M, (d) => ({
     tone: d.mfaOn ? "info" : "heads", icon: "shield", label: "Security", subject: d.mfaOn ? "Two step sign in was turned on" : "Two step sign in was turned off",
     headline: "Your sign in settings changed", sub: d.time,
     summary: { text: d.mfaOn ? "Two step sign in was turned on for your account." : "Two step sign in was turned off for your account. If you didn't expect this, turn it back on and tell your account owner." },
-    blocks: [rows("The change", [["user", "Changed by", d.changedBy], ["clock", "When", d.time]])], button: ["Review your security", L(d, "/settings/security")], footer: SEC_FOOT })),
+    blocks: [rows("The change", [["user", "Changed by", d.changedBy], ["clock", "When", d.time]])], button: ["Review your security", L(d, "/app/settings/security/account")], footer: SEC_FOOT })),
   e("K3", "security", "Password changed", "the password is changed or reset", M, (d) => ({
     tone: "info", icon: "key", label: "Security", subject: "Your Zella Voice password was changed", headline: "Password changed", sub: d.time,
-    summary: { text: "Your password was just changed. If you didn't do this, reset it now and contact us." }, button: ["Reset your password", L(d, "/reset")], footer: SEC_FOOT })),
+    summary: { text: "Your password was just changed. If you didn't do this, reset it now and contact us." }, button: ["Reset your password", L(d, "/app/settings/me/security")], footer: SEC_FOOT })),
   e("K4", "security", "Your access changed", "a person's role in the business changes or is removed", M, (d) => ({
     tone: "info", icon: "user", label: "Your access", subject: `Your access to ${d.business} changed`, headline: "Your access changed",
     summary: { text: `${d.changedBy} changed your role in ${d.business}. What you can see and do in Zella Voice now follows the new role.` },
-    blocks: [rows("Now", [["user", "New role", up(String(d.newRole))]])], button: ["Open Zella Voice", L(d, "/")], footer: SEC_FOOT })),
+    blocks: [rows("Now", [["user", "New role", up(String(d.newRole))]])], button: ["Open Zella Voice", L(d, "/app")], footer: SEC_FOOT })),
 
   // ---- summaries (may be playful, one light line)
   e("R1", "summaries", "Daily summary", "each morning, when there is something to report", O, (d) => ({
     tone: "info", icon: "chart", label: "Daily summary", subject: `Yesterday at ${d.business}: ${d.calls} calls, ${d.booked} booked`,
     preheader: `${d.missed} callers are waiting for a call back.`, headline: `${d.calls} calls, ${d.booked} booked`,
     summary: { text: `Your receptionist answered ${d.answeredRate} of calls yesterday.`, tiles: [["Calls", String(d.calls)], ["Booked", String(d.booked), null, true], ["New leads", String(d.newLeads)], ["Call back", String(d.missed)]] },
-    button: ["Open Today", L(d, "/")] })),
+    button: ["Open Today", L(d, "/app")] })),
   e("R2", "summaries", "Weekly review", "Monday morning", O, (d) => ({
     tone: "brand", icon: "star", label: "Your week", subject: `Your week at ${d.business}`, preheader: `${d.calls} calls answered and ${d.booked} bookings.`,
     headline: `Busy week: ${d.booked} bookings`,
     summary: { text: `Your AI receptionist answered ${d.calls} calls and booked ${d.booked} appointments this week. ${d.busiestDay} was your busiest day.`,
       tiles: [["Calls answered", String(d.calls)], ["Bookings", String(d.booked), null, true], ["New leads", String(d.newLeads)]] },
-    blocks: [rows("Worth a look", [["info", "Questions it couldn't answer", String(d.questions)]])], button: ["See the full week", L(d, "/reports")] })),
+    blocks: [rows("Worth a look", [["info", "Questions it couldn't answer", String(d.questions)]])], button: ["See the full week", L(d, "/app/reports")] })),
   e("R3", "summaries", "Monthly report", "the first of each month", O, (d) => ({
     tone: "brand", icon: "chart", label: "Your month", subject: `${d.business}: your month with Zella Voice`, headline: "Your month in numbers",
     summary: { text: `Here is ${d.month} at ${d.business}.`, tiles: [["Calls answered", String(d.calls)], ["Booked", String(d.booked), null, true], ["Minutes used", `${num(d.minutesUsed)} of ${num(d.minutesIncluded)}`]] },
-    button: ["Open reports", L(d, "/reports")] })),
+    button: ["Open reports", L(d, "/app/reports")] })),
 
   // ---- alerts (no caller or customer details, ever)
   e("L1", "alerts", "Urgent: a person is needed", "an emergency or urgent call needs someone now", M, (d) => ({
     tone: "urgent", icon: "warn", label: "Urgent", subject: "Urgent: a caller needs a person now", headline: "A caller needs a person now",
     summary: { text: "Your AI receptionist marked a call as urgent and could not reach anyone on your team. Please call back as soon as you can." },
     blocks: [alert("Caller details are in the app only", "We never put a caller's name, number or words in email. Open the call to see them.", "lock", "info")],
-    button: ["Open the call", L(d, "/calls")], footer: SVC_FOOT })),
+    button: ["Open the call", L(d, "/app/calls")], footer: SVC_FOOT })),
   e("L2", "alerts", "Callbacks waiting", "callbacks are overdue", O, (d) => ({
     tone: "heads", icon: "phone", label: "Callbacks", subject: `${d.missed} callers are still waiting to hear from you`, headline: "Callbacks are waiting",
-    summary: { text: `${d.missed} callers asked for a call back and haven't heard from anyone yet.`, tiles: [["Waiting", String(d.missed), null, true]] }, button: ["See callbacks", L(d, "/callbacks")] })),
+    summary: { text: `${d.missed} callers asked for a call back and haven't heard from anyone yet.`, tiles: [["Waiting", String(d.missed), null, true]] }, button: ["See callbacks", L(d, "/app/callbacks")] })),
   e("L3", "alerts", "Calendar disconnected", "the connected calendar stops syncing", M, (d) => ({
     tone: "heads", icon: "cal", label: "Calendar", subject: "Your calendar stopped syncing", headline: "Let's reconnect your calendar",
     summary: { text: "Your AI receptionist can't see your calendar right now, so it is offering only times it is sure about. Reconnect it to offer every free time again." },
-    button: ["Reconnect", L(d, "/settings/calendar")], footer: SVC_FOOT })),
+    button: ["Reconnect", L(d, "/app/settings/calendar/connections")], footer: SVC_FOOT })),
   e("L4", "alerts", "A connection stopped working", "an integration fails repeatedly", M, (d) => ({
     tone: "heads", icon: "refresh", label: "Connection", subject: "A connection to Zella Voice stopped working", headline: "A connection needs you",
     summary: { text: "One of your connected apps stopped answering. Nothing is lost; new items will catch up once it is reconnected." },
-    blocks: [rows("Which one", [["globe", "Connection", d.connection]])], button: ["Open integrations", L(d, "/settings/integrations")], footer: SVC_FOOT })),
+    blocks: [rows("Which one", [["globe", "Connection", d.connection]])], button: ["Open integrations", L(d, "/app/settings/integrations/available")], footer: SVC_FOOT })),
   e("L5", "alerts", "Google reviews disconnected", "review syncing stops", O, (d) => ({
     tone: "heads", icon: "star", label: "Reviews", subject: "Google reviews stopped syncing", headline: "Reconnect your reviews",
-    summary: { text: "New Google reviews aren't coming into Zella Voice. Reconnect to keep seeing them and drafting replies." }, button: ["Reconnect", L(d, "/reviews")] })),
+    summary: { text: "New Google reviews aren't coming into Zella Voice. Reconnect to keep seeing them and drafting replies." }, button: ["Reconnect", L(d, "/app/reviews")] })),
   e("L6", "alerts", "Weekend on call cover", "Thursday or Friday, when part of the weekend has nobody on call", O, (d) => ({
     tone: "heads", icon: "people", label: "On call", subject: "Gaps in this weekend's on call cover", headline: "Who's on call this weekend?",
-    summary: { text: `Nobody is on call from ${d.onCallFrom}. Calls that need a person will go to voicemail then.` }, button: ["Open the on call schedule", L(d, "/on-call")] })),
+    summary: { text: `Nobody is on call from ${d.onCallFrom}. Calls that need a person will go to voicemail then.` }, button: ["Open the on call schedule", L(d, "/app/team")] })),
   e("L7", "alerts", "Weekly spam report", "Monday, when spam was stopped", O, (d) => ({
     tone: "info", icon: "shield", label: "Spam stopped", subject: "Spam your AI receptionist stopped this week", headline: "Spam kept out of your day",
     summary: { text: "Your AI receptionist kept these away from your team.", tiles: [["Spam calls", String(d.spamCalls), null, true], ["Spam messages", String(d.spamMessages)]] },
-    button: ["Spam protection", L(d, "/spam")] })),
+    button: ["Spam protection", L(d, "/app/spam")] })),
   e("L8", "alerts", "Texts not delivered", "several texts to customers fail", O, (d) => ({
     tone: "heads", icon: "mail", label: "Texts", subject: "Some texts weren't delivered", headline: "Some texts didn't arrive",
-    summary: { text: "A few texts to your customers were not delivered. Usually the number is wrong or can't receive texts." }, button: ["See which ones", L(d, "/messages")] })),
+    summary: { text: "A few texts to your customers were not delivered. Usually the number is wrong or can't receive texts." }, button: ["See which ones", L(d, "/app/messages")] })),
   e("L9", "alerts", "Questions your AI receptionist couldn't answer", "weekly, when callers asked something it didn't know", O, (d) => ({
     tone: "info", icon: "info", label: "Knowledge", subject: `${d.questions} questions your AI receptionist couldn't answer`, headline: "Teach your AI receptionist something new",
     summary: { text: `Callers asked ${d.questions} questions this week that your AI receptionist didn't have an answer for. Add the answers and it will know next time.` },
-    button: ["Add answers", L(d, "/knowledge")] })),
+    button: ["Add answers", L(d, "/app/knowledge")] })),
 
   // ---- texts and emails used: 80% and 100% (BIL-5, REQ-BIL-21); the 105% stop is M21
   ...[["U1", "texts", 80], ["U2", "texts", 100], ["U3", "emails", 80], ["U4", "emails", 100]].map(([code, what, pct]) =>
@@ -448,10 +461,10 @@ export const EMAILS = [
   e("V5", "service", "Privacy request received", "a customer asks to see or delete their data", M, (d) => ({
     tone: "heads", icon: "shield", label: "Privacy request", subject: "A privacy request needs an answer", headline: "A privacy request came in",
     summary: { text: "Someone asked to see or delete the information you hold about them. The law gives you a deadline to answer, and Zella Voice tracks it for you.", tiles: [["Answer by", d.answerBy, null, true]] },
-    button: ["Open the request", L(d, "/settings/privacy")], footer: SVC_FOOT })),
+    button: ["Open the request", L(d, "/app/settings/security/privacy")], footer: SVC_FOOT })),
   e("V6", "service", "Data export ready", "an export the owner asked for is ready", M, (d) => ({
     tone: "good", icon: "doc", label: "Export", subject: "Your data export is ready", headline: "Your export is ready",
-    summary: { text: "The export you asked for is ready to download. The link works for 7 days." }, button: ["Download", L(d, "/settings/data")], footer: SVC_FOOT })),
+    summary: { text: "The export you asked for is ready to download. The link works for 7 days." }, button: ["Download", L(d, "/app/settings/security/data")], footer: SVC_FOOT })),
 
   // ---- the Must emails of the email review (2 Dec 2026). Each is queued in the same transaction as its event
   // (sql/zella_email_must.sql), one key per event. "Waiting" in the name: the event's own function doesn't exist yet,
@@ -469,14 +482,14 @@ export const EMAILS = [
       rows("What's paused", [["cal", "New bookings", "Callers leave a message instead", ["Paused"]], ["mail", "Outgoing texts and emails", "Kept in the queue, not lost", ["Paused"]],
         ["refresh", "Automatic callbacks", "Kept in the queue", ["Paused"]]]),
       alert("Why", d.cause)],
-    button: ["See what's waiting", L(d, "/")], footer: SVC_FOOT })),
+    button: ["See what's waiting", L(d, "/app")], footer: SVC_FOOT })),
   e("M3", "must", "Back to full service", "message only ends", M, (d) => ({
     tone: "good", icon: "check", label: "Back to normal", subject: "Your AI receptionist is back to full service", preheader: `Bookings, texts, emails and callbacks restarted ${d.time}.`,
     headline: "Your AI receptionist is back to full service", sub: d.time,
     summary: { text: "Bookings, outgoing texts, emails and automatic callbacks are back on." },
     blocks: [{ t: "timeline", title: "What happened", steps: [["done", "mail", "Message only", `From ${d.since}`, ["Done"]], ["now", "check", "Full service", d.time, ["Now"]]] },
       alert("What goes out now", "Texts and callbacks that waited are each checked again against your rules and contact hours before they're sent.")],
-    button: ["Open Today", L(d, "/")], footer: SVC_FOOT })),
+    button: ["Open Today", L(d, "/app")], footer: SVC_FOOT })),
   e("M4", "must", "Account suspended", "Zella Voice suspends the business (policy, a disputed payment, misuse)", M, (d) => ({
     tone: "urgent", icon: "lock", label: "Suspended", subject: "Your Zella Voice account is suspended", preheader: "Your data is kept. Here's how to resolve it.",
     headline: "Your Zella Voice account is suspended", sub: `Since ${d.since}`,
@@ -485,41 +498,41 @@ export const EMAILS = [
     blocks: [rows("Details", [["info", "Reason", d.cause], ["phone", "Calls now", d.hasFallback ? `Forwarded to ${d.fallbackPhone}. Your receptionist doesn't answer.` : "Callers hear a short message that the business can't take their call right now."],
       ["pause", "Texts, emails and automations", "Stopped"]]),
       { t: "checklist", title: "To resolve it", items: [[false, "Reply to this email or contact support", "We'll tell you exactly what we need"]] }],
-    button: ["Contact support", has(d, "supportEmail") ? `mailto:${d.supportEmail}` : L(d, "/help")], footer: SVC_FOOT })),
+    button: ["Contact support", has(d, "supportEmail") ? `mailto:${d.supportEmail}` : L(d, "/app/settings/help/tickets")], footer: SVC_FOOT })),
   e("M5", "must", "Suspension lifted", "a suspension by Zella Voice is lifted", M, (d) => ({
     tone: "good", icon: "bolt", label: "Active again", subject: "Your Zella Voice account is active again", preheader: `Your AI receptionist answers calls again from ${d.time}.`,
     headline: "Your Zella Voice account is active again", sub: d.time,
     summary: { text: "Your AI receptionist answers your calls again, and your texts and automations restarted.", tiles: [["Calls", "Answered", null, true], ["Data", "All kept"]] },
     blocks: [{ t: "nowAfter", done: true, title: "What changed", items: [["Calls to your numbers", "Not answered by your receptionist", "Your AI receptionist"]] }],
-    button: ["Open Today", L(d, "/")], footer: SVC_FOOT })),
+    button: ["Open Today", L(d, "/app")], footer: SVC_FOOT })),
   e("M6", "must", "Emergency not acknowledged (waiting)", "an emergency call is not acknowledged for 15 minutes", M, (d) => ({
     tone: "urgent", icon: "warn", label: "Emergency", subject: "An emergency call still needs a person", preheader: `It came in ${d.cameIn}, and no one has acknowledged it.`,
     headline: "An emergency call still needs a person", sub: `Came in ${d.cameIn}`,
     summary: { text: `No one has acknowledged it for ${d.minutes} minutes. Open it, then call back or mark it handled.`, tiles: [["Waiting", `${d.minutes} min`, null, true]] },
     blocks: [alert("Details are in the app only", "No caller name, number or words in email, for every business.", "lock", "info")],
-    button: ["Open the call", L(d, "/calls")], footer: { why: "you're on call, or you're an owner and the person on call hasn't answered.", stop: "emergency emails are always sent to whoever is on call. Change the on call rota in Settings > On call." } })),
+    button: ["Open the call", L(d, "/app/calls")], footer: { why: "you're on call, or you're an owner and the person on call hasn't answered.", stop: "emergency emails are always sent to whoever is on call. Change the on call rota in Settings > On call." } })),
   e("M8", "must", "Number move notice (waiting)", "a move of the business's number to another account is approved", M, (d) => ({
     tone: "heads", icon: "move", label: "Number moving", subject: `A move of ${d.phone} was approved: it moves on ${d.moveAt}`, preheader: "If you didn't agree to this, reply now or call us.",
     headline: `${d.phone} moves on ${d.moveAt}`,
     summary: { text: "A move of this number to another Zella Voice account was approved with your consent. It stays yours until then.", tiles: [["Number", d.phone], ["Moves", d.moveAt, null, true]] },
     blocks: [rows("Consent we recorded", [["user", "Agreed by", d.consentBy], ["clock", "When", d.consentAt]]),
       alert("Didn't agree to this?", `Reply to this email or call us before ${d.moveAt}. We stop the move.`, "shield", "urgent")],
-    button: ["Stop the move", L(d, "/settings/phone")], footer: LOC_FOOT })),
+    button: ["Stop the move", L(d, "/app/settings/phone/numbers")], footer: LOC_FOOT })),
   e("M9", "must", "Texting approved (waiting)", "the carriers approve the business's texting registration", M, (d) => ({
     tone: "good", icon: "check", label: "Texting approved", subject: `Texting is approved for ${d.business}`, preheader: "Your receptionist can now text your customers, within your rules.",
     headline: "Texting is approved", sub: `Approved ${d.date}`,
     summary: { text: "The phone carriers approved your texting registration. Until now, texts went only to you. From now on, your receptionist can text your customers, within your rules.",
       tiles: [["Numbers covered", String(d.numbers), null, true]] },
-    button: ["Check your texting rules", L(d, "/settings/messaging")], footer: SVC_FOOT })),
+    button: ["Check your texting rules", L(d, "/app/settings/messages/config")], footer: SVC_FOOT })),
   e("M10", "must", "Texting needs a change (waiting)", "the carriers reject the texting registration or ask for changes", M, (d) => ({
     // no fix-by date: the carriers give none (owner decision AA33)
     tone: "heads", icon: "doc", label: "Needs a change", subject: "Your texting registration needs a change", preheader: "Texts still go only to you until it's fixed.",
     headline: "Your texting registration needs a change", summary: { text: "The phone carriers didn't approve it yet. Texts still go only to you until it's fixed.", tiles: [["Texts to customers", "Not yet", null, true], ["Calls", "Not affected"]] },
-    blocks: [alert("What the carriers said", d.carrierSaid, "info", "heads")], button: ["Fix the registration", L(d, "/settings/messaging")], footer: SVC_FOOT })),
+    blocks: [alert("What the carriers said", d.carrierSaid, "info", "heads")], button: ["Fix the registration", L(d, "/app/settings/messages/config")], footer: SVC_FOOT })),
   e("M11", "must", "Texts paused (waiting)", "outbound texts are paused for carrier spam flags or complaints", M, (d) => ({
     tone: "urgent", icon: "pause", label: "Texts paused", subject: `Texts from ${d.business} are paused`, headline: `Texts from ${d.business} are paused`, sub: `Since ${d.since}`,
     summary: { text: "We paused outgoing texts while we look into it with the phone carriers. Calls are not affected." },
-    blocks: [alert("Why", d.cause)], button: ["See your texting", L(d, "/settings/messaging")], footer: SVC_FOOT })),
+    blocks: [alert("Why", d.cause)], button: ["See your texting", L(d, "/app/settings/messages/config")], footer: SVC_FOOT })),
   // M12 stages (sql/zella_ownership_transfer.sql, owner decision AA31): code (to the owner who asked), requested (the
   // code was entered; waiting for the new owner), accepted (the 48 hour wait), cancelled, completed. The code, accepted
   // and cancelled stages and the requested wording are new, for the owner's review before email_live (COM-9).
@@ -529,60 +542,60 @@ export const EMAILS = [
       tone: "good", icon: "key", label: "Ownership", subject: `Ownership of ${d.business} was transferred`, headline: `${d.newOwnerName} is now the owner`, sub: `Completed ${d.time}`,
       summary: { text: "The 48 hour wait ended with no cancellation, so ownership moved. The previous owner stays on the team as an admin. Both of you get this email." },
       blocks: [{ t: "nowAfter", done: true, title: "What changed", items: [["Owner", d.changedBy, d.newOwnerName, "Billing, ownership and deletion"]] }],
-      button: ["Open Zella Voice", L(d, "/")], secondary: has(d, "documentUrl") ? [["Download the transfer record (PDF)", d.documentUrl]] : [], footer: SEC_FOOT };
+      button: ["Open Zella Voice", L(d, "/app")], secondary: has(d, "documentUrl") ? [["Download the transfer record (PDF)", d.documentUrl]] : [], footer: SEC_FOOT };
     if (stage === "code") return {
       tone: "heads", icon: "key", label: "Ownership", subject: `Your code to transfer ownership of ${d.business}`, preheader: `It works until ${d.until}.`,
       headline: "Your confirmation code", sub: `Works until ${d.until}`,
       summary: { text: `Enter this code in Zella Voice to confirm that ownership of ${d.business} should move to ${d.newOwner}. If you didn't ask for this, don't share the code and contact us.`,
         tiles: [["Code", d.code, null, true], ["Works until", d.until]] },
-      button: ["Open Zella Voice", L(d, "/settings/team")], footer: SEC_FOOT };
+      button: ["Open Zella Voice", L(d, "/app/settings/team/members")], footer: SEC_FOOT };
     if (stage === "accepted") return {
       tone: "heads", icon: "key", label: "Ownership", subject: `Ownership of ${d.business} moves on ${d.until}`, preheader: `It completes ${d.until} unless it's canceled.`,
       headline: `${d.newOwnerName} accepted`, sub: `Accepted ${d.time}`,
       summary: { text: `Ownership of ${d.business} moves after a 48 hour wait. Until then, the current owner or Zella Voice can cancel it.`, tiles: [["Completes", d.until, null, true], ["Wait", "48 hours"]] },
       blocks: [rows("The request", [["user", "Asked by", d.changedBy], ["mail", "New owner's email", d.newOwner]])],
-      button: ["See the transfer", L(d, "/settings/team")], footer: SEC_FOOT };
+      button: ["See the transfer", L(d, "/app/settings/team/members")], footer: SEC_FOOT };
     if (stage === "expired") return {
       tone: "info", icon: "key", label: "Ownership", subject: `The request to transfer ownership of ${d.business} expired`, headline: "The request to transfer ownership expired", sub: `Expired ${d.time}`,
       summary: { text: "The new owner didn't accept it within 7 days, so nothing changed. The owner stays the same. To try again, the owner can make a new request." },
-      button: ["See your team", L(d, "/settings/team")], footer: SEC_FOOT };
+      button: ["See your team", L(d, "/app/settings/team/members")], footer: SEC_FOOT };
     if (stage === "cancelled") return {
       tone: "info", icon: "key", label: "Ownership", subject: `The transfer of ownership of ${d.business} was canceled`, headline: "The transfer of ownership was canceled", sub: `Canceled ${d.time}`,
       summary: { text: "Nothing changed. The owner stays the same." },
       blocks: [rows("Canceled", [["user", "Canceled by", d.cancelledBy], ["clock", "When", d.time]])],
-      button: ["See your team", L(d, "/settings/team")], footer: SEC_FOOT };
+      button: ["See your team", L(d, "/app/settings/team/members")], footer: SEC_FOOT };
     return {
       tone: "heads", icon: "key", label: "Ownership", subject: `A request to transfer ownership of ${d.business}`, preheader: "Nothing changes until the new owner accepts.",
       headline: "A request to transfer ownership", sub: `Requested ${d.time}`,
       summary: { text: `${d.changedBy} asked to transfer ownership of ${d.business}. Nothing changes until the new owner accepts. Then there's a 48 hour wait, and the current owner or Zella Voice can cancel it until it completes.`,
         tiles: [["Waiting for", "The new owner to accept", null, true], ["Then", "48 hour wait"]] },
       blocks: [rows("The request", [["user", "Asked by", d.changedBy], ["mail", "New owner's email", d.newOwner]])],
-      button: ["See the transfer", L(d, "/settings/team")], footer: SEC_FOOT };
+      button: ["See the transfer", L(d, "/app/settings/team/members")], footer: SEC_FOOT };
   }),
   e("M13", "must", "Support access opened (waiting)", "Zella Voice support opens part of the account for a ticket", M, (d) => ({
     tone: "info", icon: "people", label: "Support access", subject: "Zella Voice support opened your account", preheader: `For ticket ${d.ticket}, until ${d.until}.`,
     headline: "Zella Voice support opened your account", sub: `From ${d.time} until ${d.until}`,
     summary: { text: "A support specialist can see parts of your account to work on your ticket. Everything they open is recorded.", tiles: [["Ticket", d.ticket], ["Access ends", d.until, null, true]] },
     blocks: [rows("What they can see", [["doc", "Areas", d.areas], ["info", "Reason", d.cause]]), alert("Didn't ask for help?", "Reply to this email and we'll close the access at once.", "shield", "urgent")],
-    button: ["See support access", L(d, "/settings/security")], footer: SEC_FOOT })),
+    button: ["See support access", L(d, "/app/settings/security/audit")], footer: SEC_FOOT })),
   e("M14", "must", "Impersonation (waiting)", "Zella Voice support starts or ends acting as a team member", M, (d) => ({
     tone: "heads", icon: "user", label: "Support access", subject: `Zella Voice support is acting as ${d.person}`, preheader: `Started ${d.time}, ends by ${d.until}. You can end it now.`,
     headline: `Zella Voice support is acting as ${d.person}`, sub: `Started ${d.time}`,
     summary: { text: `A support specialist sees ${d.business} as ${d.person} sees it, for ticket ${d.ticket}. It ends by itself.`, tiles: [["Ends by", d.until, null, true], ["Ticket", d.ticket]] },
     blocks: [rows("While it's on", [["info", "Banner", `Everyone at ${d.business} sees that support is acting as ${d.person}`], ["doc", "Record", "Every page and action is in your audit log"]])],
-    button: ["End it now", L(d, "/settings/security")], footer: SEC_FOOT })),
+    button: ["End it now", L(d, "/app/settings/security/audit")], footer: SEC_FOOT })),
   e("M15", "must", "New owner or admin", "someone is made an owner or admin of the business", M, (d) => {
     const a = d.newRole === "owner" ? "an owner" : "an admin";
     return { tone: "info", icon: "user", label: "Access", subject: `${d.person} is now ${a} of ${d.business}`, headline: `${d.person} is now ${a}`, sub: d.time,
       summary: { text: `${d.person} can now ${d.newRole === "owner" ? "manage billing, ownership and everything else" : "change settings, the team and automations"} at ${d.business}.` },
       blocks: [rows("The change", [["user", "Changed by", d.changedBy], ["clock", "When", d.time]]), alert("Not expected?", "If you didn't expect this, reply to this email or contact us at once.", "shield", "urgent")],
-      button: ["See your team", L(d, "/settings/team")], footer: SEC_FOOT };
+      button: ["See your team", L(d, "/app/settings/team/members")], footer: SEC_FOOT };
   }),
   e("M16", "must", "Data export started", "an export of the business's data starts", M, (d) => ({
     tone: "info", icon: "doc", label: "Export", subject: `An export of ${d.business}'s data was started`, headline: "An export of your data was started", sub: d.time,
     summary: { text: "We're preparing a copy of your business's data. You get an email when it's ready." },
     blocks: [rows("The export", [["user", "Asked by", d.changedBy], ["list", "What it covers", d.scope]]), alert("Not expected?", "Reply to this email or contact us and we'll stop it.", "shield", "urgent")],
-    button: ["See your exports", L(d, "/settings/data")], footer: SEC_FOOT })),
+    button: ["See your exports", L(d, "/app/settings/security/data")], footer: SEC_FOOT })),
   e("M17", "must", "Privacy request due", "a privacy request is 21 days old, 28 days old, and when it's overdue", M, (d) => {
     const late = d.stage === "overdue";
     return { tone: late ? "urgent" : "heads", icon: "shield", label: "Privacy request",
@@ -590,7 +603,7 @@ export const EMAILS = [
       summary: { text: late ? "Its deadline has passed. Please answer it now." : "The law gives you a deadline to answer, and Zella Voice tracks it for you.",
         tiles: [["Received", d.receivedOn], ["Due", d.dueOn, null, true], ...(late ? [] : [["Days left", String(d.daysToGo)]])] },
       blocks: [rows("The request", [["doc", "Kind", d.requestKind]])],
-      button: ["Open the request", L(d, "/settings/privacy")], footer: SVC_FOOT };
+      button: ["Open the request", L(d, "/app/settings/security/privacy")], footer: SVC_FOOT };
   }),
   e("M18", "must", "Data being deleted", "just before an ended business's data is deleted (the purge's own job, owner decision AA29)", M, (d) => ({
     tone: "info", icon: "trash", label: "Deleting", subject: `${d.business}'s data is being deleted`, preheader: "This is final: it can't be undone.",
@@ -612,25 +625,25 @@ export const EMAILS = [
   e("M22", "must", "Industry update (waiting)", "an update to the business's industry setup is available, and its reminders", M, (d) => (has(d, "stage") && d.stage === "applied" ? {
     tone: "info", icon: "refresh", label: "Update", subject: "An update to how your AI receptionist works was applied", headline: "The update to your AI receptionist was applied", sub: `Applied ${d.time}`,
     summary: { text: "The time to review it ended, so it applied by itself. Your own changes are kept.", tiles: [["Applied", d.time, null, true], ["You can undo it until", d.undoUntil]] },
-    blocks: [rows("What changed", [["info", "Change", d.change]])], button: ["Review the update", L(d, "/settings/receptionist")], footer: SVC_FOOT } : {
+    blocks: [rows("What changed", [["info", "Change", d.change]])], button: ["Review the update", L(d, "/app/settings/receptionist/overview")], footer: SVC_FOOT } : {
     tone: "info", icon: "refresh", label: "Update", subject: "An update to how your AI receptionist works", headline: "An update to how your AI receptionist works",
     summary: { text: "Your own changes are kept. Review the update and accept it, or it applies by itself on the date below.", tiles: [["Accept by", d.acceptBy, null, true], ["Applies by itself", d.autoApply]] },
-    blocks: [rows("What changes", [["info", "Change", d.change]])], button: ["Review the update", L(d, "/settings/receptionist")], footer: SVC_FOOT })),
+    blocks: [rows("What changes", [["info", "Change", d.change]])], button: ["Review the update", L(d, "/app/settings/receptionist/overview")], footer: SVC_FOOT })),
   e("M23", "must", "Safety wording updated (waiting)", "Zella Voice changes a safety line for every business", M, (d) => ({
     tone: "heads", icon: "shield", label: "Safety", subject: "We updated your AI receptionist's safety wording", headline: "We updated your AI receptionist's safety wording", sub: d.time,
     summary: { text: "This change applies to every business on Zella Voice, so your receptionist always handles safety the same careful way." },
-    blocks: [rows("What changed", [["info", "Change", d.change]])], button: ["See your receptionist", L(d, "/settings/receptionist")], footer: SVC_FOOT })),
+    blocks: [rows("What changed", [["info", "Change", d.change]])], button: ["See your receptionist", L(d, "/app/settings/receptionist/overview")], footer: SVC_FOOT })),
   e("M24", "must", "Your receptionist's settings changed", "Zella Voice changes the receptionist's languages or greeting; anyone changes its voice, or a new default voice reaches it", M, (d) => ({
     tone: "info", icon: "spark", label: "Your receptionist", subject: `Your AI receptionist's ${d.setting.toLowerCase()} changed`, headline: `Your AI receptionist's ${d.setting.toLowerCase()} changed`, sub: d.time,
     summary: { text: d.changedBy === "Zella Voice" ? "Zella Voice changed this setting for you. Everything else stays as it was." : `${d.changedBy} changed this setting. Everything else stays as it was.` },
     blocks: [{ t: "nowAfter", done: true, title: "What changed", items: [[d.setting, d.before, d.after]] }, rows("Who and when", [["user", "Changed by", d.changedBy], ["clock", "When", d.time]])],
-    button: ["See your receptionist", L(d, "/settings/receptionist")], footer: SVC_FOOT })),
+    button: ["See your receptionist", L(d, "/app/settings/receptionist/overview")], footer: SVC_FOOT })),
   e("M25", "must", "Where calls go changed", "the transfer or fallback number changes", M, (d) => ({
     tone: "info", icon: "fwd", label: "Your calls", subject: "Where your calls go changed", headline: "Where your calls go changed", sub: d.time,
     summary: { text: `${d.setting} changed.` },
     blocks: [{ t: "nowAfter", done: true, title: "What changed", items: [[d.setting, d.before, d.after]] }, rows("Who and when", [["user", "Changed by", d.changedBy], ["clock", "When", d.time]]),
       alert("Not expected?", "If you didn't expect this, reply to this email or contact us at once.", "shield", "urgent")],
-    button: ["See where calls go", L(d, "/settings/receptionist")], footer: SVC_FOOT })),
+    button: ["See where calls go", L(d, "/app/settings/receptionist/overview")], footer: SVC_FOOT })),
   e("M27", "must", "Invitation expired", "an owner's invitation expires before it's accepted", M, (d) => ({
     tone: "info", icon: "mail", label: "Invitation", subject: `Your invitation to ${d.business} expired`, headline: `Your invitation to ${d.business} expired`, sub: `Expired ${d.expiredOn}`,
     summary: { text: "For your security, invitations work for a limited time. Reply to this email and we'll send you a new one." },
@@ -641,53 +654,60 @@ export const EMAILS = [
     tone: "good", icon: "receipt", label: "Paid", subject: `Welcome to Zella Voice: payment of ${d.amount} received`, headline: "Payment received. Welcome aboard",
     summary: { text: "Thank you. Your plan is active.", tiles: [["Paid", d.amount, null, true], ["Plan", d.plan]] },
     blocks: [{ t: "receipt", title: "Receipt", status: ["Paid", "good"], lines: [[`${d.plan} plan`, d.amount, d.period]], total: ["Paid", d.amount], note: "Amounts in US dollars. Your receipt is in Settings > Billing." }],
-    button: ["View your receipt", L(d, BILLING)], footer: BILL_FOOT })),
+    button: ["View your receipt", L(d, INVOICES)], footer: BILL_FOOT })),
   e("A2", "billing_a", "Trial started", "a card is saved and the trial begins", M, (d) => ({
     tone: "brand", icon: "spark", label: "Trial", subject: "Your trial has started", headline: "Your trial has started",
     // a card known: the charge it will take; none known: never a saved card, ask for one (as A3 does)
     // auto-debit off (send_invoice, PR #191 review): an invoice, never a card charge
+    // automatic payment not known (Stripe's update recorded no mode, CodeAnt on #687): neutral words, never a charge,
+    // and never a promise that the plan continues (the facts: when the trial ends, the price, where to see how it's paid)
     summary: { text: has(d, "autoPayOn") && d.autoPayOn === false ? `Nothing is charged today. On ${d.trialEnd} we will email your invoice for ${d.amount}, to pay by the link in the email or in the app.`
+      : autoPayUnknown(d) ? `Nothing is charged today. Your trial ends on ${d.trialEnd}, and the plan is ${d.amount} after that. You can see how you pay in Zella Voice, under Settings > Billing.`
       : d.hasCard ? `Nothing is charged today. Unless you cancel, we will charge your ${cardText(d)} ${d.amount} on ${d.trialEnd}.`
       : `Nothing is charged today. Add a card before ${d.trialEnd} so your plan continues at ${d.amount} when the trial ends.`,
-      tiles: [["Trial ends", d.trialEnd], ["First charge", d.amount, null, true]] },
-    button: (has(d, "autoPayOn") && d.autoPayOn === false) || d.hasCard ? ["Billing settings", L(d, BILLING)] : ["Add a card", L(d, BILLING)], footer: BILL_FOOT })),
+      tiles: [["Trial ends", d.trialEnd], [autoPayUnknown(d) ? "Then" : "First charge", d.amount, null, true]] },
+    button: (has(d, "autoPayOn") && d.autoPayOn === false) || autoPayUnknown(d) || d.hasCard ? ["Billing settings", L(d, BILLING)] : ["Add a card", L(d, INVOICES)], footer: BILL_FOOT })),
   e("A3", "billing_a", "Trial ending soon", "3 days before the trial ends", M, (d) => ({
     tone: "info", icon: "clock", label: "Trial", subject: `Your trial ends on ${d.trialEnd}`, headline: "Your trial ends soon",
     // a card known: the scheduled charge; none known: payment needed, add a card (BILLING_EMAILS A3)
     // auto-debit off (send_invoice, PR #191 review): an invoice, never a card charge
     summary: { text: has(d, "autoPayOn") && d.autoPayOn === false ? `On ${d.trialEnd} we will email your invoice for ${d.amount}, to pay by the link in the email or in the app.`
+      : autoPayUnknown(d) ? `Your trial ends on ${d.trialEnd}, and the plan is ${d.amount} after that. You can see how you pay in Zella Voice, under Settings > Billing.`
       : d.hasCard ? `On ${d.trialEnd} we will charge your ${cardText(d)} ${d.amount} and your plan continues. Nothing to do.`
       : `Add a card before ${d.trialEnd} so your plan continues at ${d.amount} when the trial ends.`, tiles: [["Trial ends", d.trialEnd, null, true], ["Then", d.amount]] },
-    button: (has(d, "autoPayOn") && d.autoPayOn === false) || d.hasCard ? ["Billing settings", L(d, BILLING)] : ["Add a card", L(d, BILLING)], footer: BILL_FOOT })),
+    button: (has(d, "autoPayOn") && d.autoPayOn === false) || autoPayUnknown(d) || d.hasCard ? ["Billing settings", L(d, BILLING)] : ["Add a card", L(d, INVOICES)], footer: BILL_FOOT })),
   e("A4", "billing_a", "Trial converted, paid", "the first charge after the trial succeeds", M, (d) => ({
     tone: "good", icon: "check", label: "Paid", subject: `Payment received: ${d.amount}`, headline: "Your plan is active",
     summary: { text: "Your trial is over and your first payment went through. Thank you.", tiles: [["Paid", d.amount, null, true], ["Card", `ending ${d.card}`]] },
-    button: ["View receipt", L(d, BILLING)], footer: BILL_FOOT })),
+    button: ["View receipt", L(d, INVOICES)], footer: BILL_FOOT })),
   e("A5", "billing_a", "Trial ended without payment", "the trial ends with no working card", M, (d) => ({
     tone: "urgent", icon: "pause", label: "Paused", subject: "Your trial ended: add a card to continue", headline: "Your AI receptionist is paused",
     summary: { text: `Your trial ended and there is no working card, so calls now go to ${d.fallbackPhone}. Add a card and your AI receptionist answers again within a minute.` },
-    button: ["Add a card", L(d, BILLING)], footer: BILL_FOOT })),
+    button: ["Add a card", L(d, INVOICES)], footer: BILL_FOOT })),
   e("A6", "billing_a", "Setup fee charged", "the setup fee is paid", M, (d) => ({
     tone: "good", icon: "receipt", label: "Paid", subject: `Setup fee received: ${d.setupFee}`, headline: "Setup fee received",
     summary: { text: "This covers building and tuning your AI receptionist with you." },
     blocks: [{ t: "receipt", title: "Receipt", status: ["Paid", "good"], lines: [["Setup fee", d.setupFee]], total: ["Paid", d.setupFee], note: `Paid with the card ending ${d.card}. Amounts in US dollars.` }],
-    button: ["View receipt", has(d, "documentUrl") ? d.documentUrl : L(d, BILLING)], footer: BILL_FOOT })),
+    button: ["View receipt", has(d, "documentUrl") ? d.documentUrl : L(d, INVOICES)], footer: BILL_FOOT })),
 
   e("B1", "billing_b", "Your plan renews soon", "3 days before each renewal (yearly plans also 7 days before)", M, (d) => ({
-    tone: "info", icon: "cal", label: "Renewal", subject: `Your plan renews on ${d.renewDate}`, headline: "Your plan renews soon",
+    // automatic payment not known: the label, subject, headline and tile name the next billing date, never a renewal (NN-11)
+    tone: "info", icon: "cal", label: autoPayUnknown(d) ? "Billing" : "Renewal", subject: autoPayUnknown(d) ? `Your next billing date is ${d.renewDate}` : `Your plan renews on ${d.renewDate}`,
+    headline: autoPayUnknown(d) ? "Your next billing date is soon" : "Your plan renews soon",
     // one of three (BILLING_EMAILS B1): auto-debit off, the invoice; a card known, the charge; none known, payment needed
     summary: { text: has(d, "autoPayOn") && d.autoPayOn === false ? `On ${d.renewDate} we will email your invoice for about ${d.amount} plus any pay as you go minutes.`
+      : autoPayUnknown(d) ? `Your next billing date is ${d.renewDate}: about ${d.amount} plus any pay as you go minutes. You can see how you pay in Zella Voice, under Settings > Billing.`
       : d.hasCard ? `On ${d.renewDate} we will charge your ${cardText(d)} about ${d.amount} plus any pay as you go minutes. Nothing to do.`
       : `Add a card or update yours before ${d.renewDate} so your plan renews without a break. It will be about ${d.amount} plus any pay as you go minutes.`,
-      tiles: [["Plan", d.plan], ["About", d.amount, null, true], ["Renews", d.renewDate]] },
-    button: (has(d, "autoPayOn") && d.autoPayOn === false) || d.hasCard ? ["Billing settings", L(d, BILLING)] : ["Add a card", L(d, BILLING)], footer: BILL_FOOT })),
+      tiles: [["Plan", d.plan], ["About", d.amount, null, true], [autoPayUnknown(d) ? "Next billing date" : "Renews", d.renewDate]] },
+    button: (has(d, "autoPayOn") && d.autoPayOn === false) || autoPayUnknown(d) || d.hasCard ? ["Billing settings", L(d, BILLING)] : ["Add a card", L(d, INVOICES)], footer: BILL_FOOT })),
   e("B2", "billing_b", "Card expiring soon", "30 days before the saved card expires", M, (d) => ({
     tone: "heads", icon: "card", label: "Card", subject: "Your card expires before your next renewal", headline: "Time for a new card",
     summary: { text: `The card ending ${d.card} expires before your renewal on ${d.renewDate}. Update it so your AI receptionist keeps answering.` },
     button: ["Update card", PAYMENTS(d)], footer: BILL_FOOT })),
   e("B3", "billing_b", "No card on file", "automatic payment is on but the card was removed or can't be used", M, (d) => ({
     tone: "heads", icon: "card", label: "Card", subject: "Add a card before your next renewal", headline: "There's no card to charge",
-    summary: { text: `Add a card before ${d.renewDate} so your plan renews without a break.` }, button: ["Add a card", L(d, BILLING)], footer: BILL_FOOT })),
+    summary: { text: `Add a card before ${d.renewDate} so your plan renews without a break.` }, button: ["Add a card", L(d, INVOICES)], footer: BILL_FOOT })),
   e("B4", "billing_b", "Price change notice", "30 days before the plan's price changes", M, (d) => ({
     tone: "info", icon: "money", label: "Price", subject: "Your plan's price is changing", headline: "A change to your price",
     summary: { text: `From your renewal on ${d.priceDate}, your plan's price changes. You can change plan or cancel at any time before then.` },
@@ -698,24 +718,28 @@ export const EMAILS = [
 
   e("C1", "billing_c", "Your invoice", "an invoice is issued", M, (d) => ({
     tone: "info", icon: "doc", label: "Invoice", subject: `Invoice ${d.invoice}: ${d.total}`, headline: `Your invoice: ${d.total}`, sub: `Issued ${d.date}`,
-    summary: { text: (has(d, "autoPayOn") && d.autoPayOn === false) || !d.hasCard ? "You can pay it in Zella Voice, under Settings > Billing." : `Automatic payment is on, so there's nothing to do. We'll charge your ${cardText(d)}.`,
+    // automatic payment not known: the neutral words whether or not a card is on file (checked before the no-card
+    // fallback, CodeAnt design nitpick on #687)
+    summary: { text: has(d, "autoPayOn") && d.autoPayOn === false ? "You can pay it in Zella Voice, under Settings > Billing."
+      : autoPayUnknown(d) ? "You can see how this invoice is paid, or pay it, in Zella Voice under Settings > Billing."
+      : !d.hasCard ? "You can pay it in Zella Voice, under Settings > Billing." : `Automatic payment is on, so there's nothing to do. We'll charge your ${cardText(d)}.`,
       tiles: [["Total", d.total, null, true], ["Period", d.period]] },
     blocks: [{ t: "receipt", title: "Invoice", ref: d.invoice, lines: d.lines.map(([k, v]) => [k, v]), total: ["Total", d.total], note: "Amounts in US dollars. The invoice PDF is Stripe's, our payment provider's." }],
     // the PDF link is this invoice's own, from Stripe; without one there is no PDF link (never a generic page under its name)
-    button: ["View invoice", L(d, BILLING)], ...(has(d, "pdfUrl") && /^https:\/\//.test(d.pdfUrl) ? { secondary: [["Invoice PDF", d.pdfUrl]] } : {}), footer: BILL_FOOT })),
+    button: ["View invoice", L(d, INVOICES)], ...(has(d, "pdfUrl") && /^https:\/\//.test(d.pdfUrl) ? { secondary: [["Invoice PDF", d.pdfUrl]] } : {}), footer: BILL_FOOT })),
   e("C2", "billing_c", "Receipt", "a pay as you go or pack charge succeeds without a Stripe invoice", M, (d) => ({
     tone: "good", icon: "receipt", label: "Paid", subject: `Receipt: ${d.packPrice}`, headline: "Here's your receipt", sub: d.date,
     summary: { text: "Thank you. Your payment went through." },
     blocks: [{ t: "receipt", title: "Receipt", status: ["Paid", "good"], lines: [[`${d.packMinutes} minutes pack`, d.packPrice]], total: ["Paid", d.packPrice], note: `Paid with the card ending ${d.card}. Amounts in US dollars.` }],
-    button: ["View the receipt (PDF)", has(d, "documentUrl") ? d.documentUrl : L(d, BILLING)], footer: BILL_FOOT })),
+    button: ["View the receipt (PDF)", has(d, "documentUrl") ? d.documentUrl : L(d, INVOICES)], footer: BILL_FOOT })),
   e("C3", "billing_c", "Paid", "every successful payment", M, (d) => ({
     tone: "good", icon: "check", label: "Paid", subject: `Payment received: ${d.total}`, headline: `Payment received: ${d.total}`, sub: `Paid ${d.date}`,
     summary: { text: `Thank you. Invoice ${d.invoice} is paid in full.`, tiles: [["Paid", d.total, null, true], ...(d.hasCard ? [["Card", cardText(d)]] : [])] },
     blocks: [{ t: "receipt", title: "Receipt", ref: `Invoice ${d.invoice}`, status: ["Paid", "good"], lines: [["Invoice total", d.total]], total: ["Paid", d.total], note: "Amounts in US dollars. No card details are stored by Zella Voice." }],
-    button: ["View receipt", L(d, BILLING)], footer: BILL_FOOT })),
+    button: ["View receipt", L(d, INVOICES)], footer: BILL_FOOT })),
   e("C4", "billing_c", "Invoice canceled", "an invoice already emailed is canceled", M, (d) => ({
     tone: "info", icon: "doc", label: "Canceled", subject: `Invoice ${d.invoice} was canceled`, headline: "No need to pay this invoice",
-    summary: { text: `Invoice ${d.invoice} was canceled, so you don't need to pay it.` }, button: ["Billing history", L(d, BILLING)], footer: BILL_FOOT })),
+    summary: { text: `Invoice ${d.invoice} was canceled, so you don't need to pay it.` }, button: ["Billing history", L(d, INVOICES)], footer: BILL_FOOT })),
   e("C5", "billing_c", "Invoice due tomorrow", "1 day before the due date, if unpaid and automatic payment is off", M, (d) => ({
     tone: "heads", icon: "clock", label: "Due tomorrow", subject: `Invoice ${d.invoice} is due tomorrow`, headline: "Your invoice is due tomorrow",
     summary: { text: "Pay with the button below, or in the app under Settings > Billing.", tiles: [["Amount", d.total, null, true], ["Due", d.dueDate]] },
@@ -724,12 +748,12 @@ export const EMAILS = [
     tone: "info", icon: "doc", label: "Invoice", subject: `Replacement invoice ${d.invoice}`, headline: "A corrected invoice",
     summary: { text: "This invoice replaces one we canceled. The only change is the corrected pay as you go minutes." },
     blocks: [{ t: "receipt", title: "Invoice", ref: d.invoice, lines: d.lines.map(([k, v]) => [k, v]), total: ["Total", d.total], note: "Amounts in US dollars." }],
-    button: ["View invoice", L(d, BILLING)], footer: BILL_FOOT })),
+    button: ["View invoice", L(d, INVOICES)], footer: BILL_FOOT })),
   e("C7", "billing_c", "Credit note", "an issued invoice is reduced", M, (d) => ({
     tone: "good", icon: "receipt", label: "Credit note", subject: `Credit note for invoice ${d.invoice}`, headline: "Your invoice was reduced",
     summary: { text: `Invoice ${d.invoice} was reduced by ${d.credit}.` },
     blocks: [{ t: "nowAfter", done: true, title: "Your invoice", items: [["Invoice total", `Reduced by ${d.credit}`, d.newTotal, "New total"]] }],
-    button: ["Download PDF", L(d, BILLING)], footer: BILL_FOOT })),
+    button: ["Download PDF", L(d, INVOICES)], footer: BILL_FOOT })),
 
   e("D1", "billing_d", "Payment failed", "the first charge fails, or the due date passes unpaid", M, (d) => ({
     tone: "urgent", icon: "card", label: "Payment failed", subject: `Payment of ${d.total} didn't go through`, headline: "Your payment didn't go through",
@@ -747,7 +771,7 @@ export const EMAILS = [
     blocks: [alert("Your data is kept", "Pay the overdue invoice and your account is active again.", "shield", "info")], button: ["Pay now", PAY(d)], footer: BILL_FOOT })),
   e("D9", "billing_d", "Account active again", "a suspension for an overdue payment is lifted", M, (d) => ({
     tone: "good", icon: "bolt", label: "Active again", subject: "Your Zella Voice account is active again", headline: "Your account is active again", sub: d.date,
-    summary: { text: `Your account is active again from ${d.date}. Your AI receptionist is answering calls.` }, button: ["Open Zella Voice", L(d, "/")], footer: BILL_FOOT })),
+    summary: { text: `Your account is active again from ${d.date}. Your AI receptionist is answering calls.` }, button: ["Open Zella Voice", L(d, "/app")], footer: BILL_FOOT })),
   e("D3", "billing_d", "Retry failed", "each failed retry", M, (d) => ({
     tone: "urgent", icon: "card", label: "Payment failed", subject: `Payment attempt ${d.attempt} failed`, headline: "We still couldn't take the payment",
     summary: { text: `${d.reason} Your AI receptionist pauses on ${d.pauseDate} unless the invoice is paid.`, tiles: [["Pauses on", d.pauseDate, null, true]] },
@@ -763,7 +787,7 @@ export const EMAILS = [
   e("D6", "billing_d", "Payment recovered", "the overdue invoice is paid", M, (d) => ({
     tone: "good", icon: "check", label: "Paid", subject: "Payment received: everything is back on", headline: "Welcome back",
     summary: { text: "Thank you. Your AI receptionist is answering calls again.", tiles: [["Paid", d.total, null, true], ...(d.hasCard ? [["Card", cardText(d)]] : [])] },
-    button: ["View receipt", L(d, BILLING)], footer: BILL_FOOT })),
+    button: ["View receipt", L(d, INVOICES)], footer: BILL_FOOT })),
   e("D7", "billing_d", "Payment reversed by the bank", "a payment is reversed outside a dispute", M, (d) => ({
     tone: "heads", icon: "card", label: "Reversed", subject: "Your bank reversed a payment", headline: "A payment was reversed",
     summary: { text: `Your bank reversed ${d.refund} of a payment. Please check with your bank, or pay the amount again so your plan stays active.` }, button: ["Billing settings", L(d, BILLING)], footer: BILL_FOOT })),
@@ -793,16 +817,16 @@ export const EMAILS = [
     blocks: [rows("Details", [["cal", "New period", d.newInterval], ["money", "Credit for unused time", d.unusedCredit]])], footer: BILL_FOOT })),
   e("E7", "billing_e", "Plan reactivated", "an ended business subscribes again", M, (d) => ({
     tone: "good", icon: "spark", label: "Welcome back", subject: "Welcome back to Zella Voice", headline: "Welcome back",
-    summary: { text: `You're on ${d.plan} again.`, tiles: [["Amount", d.amount, null, true], ["Next renewal", d.renewDate]] }, button: ["Open Zella Voice", L(d, "/")], footer: BILL_FOOT })),
+    summary: { text: `You're on ${d.plan} again.`, tiles: [["Amount", d.amount, null, true], ["Next renewal", d.renewDate]] }, button: ["Open Zella Voice", L(d, "/app")], footer: BILL_FOOT })),
   e("E8", "billing_e", "Data deletion warning", "7 days before an ended business's data is deleted", M, (d) => ({
     tone: "urgent", icon: "trash", label: "Deletion", subject: `Your data will be deleted on ${d.deletionDate}`, headline: "Your data will be deleted soon",
     summary: { text: `On ${d.deletionDate} we permanently delete ${d.business}'s calls, customers and settings. Export them or reactivate before then.`, tiles: [["Deleted on", d.deletionDate, null, true]] },
-    button: ["Export or reactivate", L(d, "/settings/data")], footer: BILL_FOOT })),
+    button: ["Export or reactivate", L(d, "/app/settings/security/data")], footer: BILL_FOOT })),
   e("E9", "billing_e", "Account paused or restored", "an admin pauses or restores the account for billing reasons", M, (d) => ({
     tone: d.accountPaused ? "heads" : "good", icon: d.accountPaused ? "pause" : "bolt", label: d.accountPaused ? "Paused" : "Restored",
     subject: d.accountPaused ? "Your account was paused" : "Your account is restored", headline: d.accountPaused ? "Your account is paused" : "Welcome back",
     summary: { text: d.accountPaused ? `Your account was paused because an invoice is unpaid. Calls go to ${d.fallbackPhone} until it is settled.` : "Your account is active again and your AI receptionist is answering calls." },
-    button: d.accountPaused ? ["Pay now", PAY(d)] : ["Open Zella Voice", L(d, "/")], footer: BILL_FOOT })),
+    button: d.accountPaused ? ["Pay now", PAY(d)] : ["Open Zella Voice", L(d, "/app")], footer: BILL_FOOT })),
 
   // paid extra locations and numbers (sql/zella_location_number_billing.sql, owner decision AA24)
   e("E10", "billing_e", "Please confirm a charge", "a paid extra location or number is approved and waits for the owner's confirmation", M, (d) => ({
@@ -863,7 +887,7 @@ export const EMAILS = [
   e("F4", "billing_f", "Auto reload charged", "auto reload succeeds", M, (d) => ({
     tone: "good", icon: "refresh", label: "Auto reload", subject: `Topped up: ${d.packMinutes} minutes added`, headline: "Topped up automatically",
     summary: { text: `Every caller got an answer. ${d.packPrice} charged; ${d.limitLeft} left of your ${d.limit} monthly limit.` },
-    button: ["View receipt", has(d, "documentUrl") ? d.documentUrl : L(d, BILLING)], footer: BILL_FOOT })),
+    button: ["View receipt", has(d, "documentUrl") ? d.documentUrl : L(d, INVOICES)], footer: BILL_FOOT })),
   e("F5", "billing_f", "Auto reload failed", "the auto reload charge fails", M, (d) => ({
     tone: "urgent", icon: "card", label: "Auto reload", subject: "Auto reload didn't go through", headline: "We couldn't top up your minutes",
     summary: { text: `${d.reason} Once your minutes run out, new calls go to ${d.fallbackPhone}.` }, button: ["Update card", PAYMENTS(d)], footer: BILL_FOOT })),
@@ -933,7 +957,7 @@ export const EMAILS = [
 
   e("I1", "billing_i", "Yearly billing summary", "each January", O, (d) => ({
     tone: "info", icon: "doc", label: "Statement", subject: `Your ${d.year} billing summary`, headline: "Your year in invoices",
-    summary: { text: "Every invoice and refund from last year in one place, ready for your accountant." }, button: ["See the summary", L(d, BILLING)], footer: BILL_FOOT_OPT })),
+    summary: { text: "Every invoice and refund from last year in one place, ready for your accountant." }, button: ["See the summary", L(d, INVOICES)], footer: BILL_FOOT_OPT })),
   e("I2", "billing_i", "Monthly statement", "the first of each month", O, (d) => ({
     tone: "info", icon: "doc", label: "Statement", subject: `Your ${d.month} statement`, headline: `Your statement for ${d.month}`,
     summary: { text: "Your month in billing.", tiles: [["Invoiced", d.invoiced], ["Paid", d.paid], ["Credits", d.credits], ["Balance", d.balance, null, true]] }, footer: BILL_FOOT_OPT })),

@@ -12,9 +12,52 @@
 # functions allowed; taking a member off the team and one's own availability allowed, an invitation refused (D-132);
 # paying ends it at once; rollback (twice), R12a's rollback refuses while the guard exists, applies again; drift refused.
 # Isolated server only (tests/lib/aiphone_fixtures.sh); never production (QA-1). Made up data only.
-REPO="$(cd "$(dirname "$0")/../.." && pwd)"; DB=${DB:-zr12_paywrites}
+# PSW_STATE=8dec (below) does the same on production's state since 8 Dec 2026.
+# PSW_STATE=727 runs every check, the per-business sweeps included, on production's state since 7 Dec 2026: #678, #725 and
+# #727 (sql/zella_contact_key.sql, sql/zella_sms_stop_line.sql, with a fake vault secret), whose list payment_stop_tables
+# and its row already exist; the rollback must then keep #727's list and row (owner decision D-258; reviews of #735).
+REPO="$(cd "$(dirname "$0")/../.." && pwd)"; DB=${DB:-zr12_paywrites_$$}
+# the database: a run-unique name by default; one that already exists is refused, never rebuilt (QA-1; a fixed default
+# once let a run rebuild another's database). Only the very database this run made (its OID) is dropped on exit, as in
+# tests/security/run.sh (MADE, dropmade)
+export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}
+. "$REPO/tests/lib/isolated_guard.sh"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB" || exit 1
+PSQLD=(psql -X -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtA -d postgres)
+dboid() { "${PSQLD[@]}" -c "select oid from pg_database where datname = '$1'"; }
+o=$(dboid "$DB") || { echo "FAIL could not check whether $DB exists"; exit 1; }
+[ -z "$o" ] || { echo "REFUSED: $DB already exists; this suite builds only a database it creates (default zr12_paywrites_<pid>)" >&2; exit 1; }
+declare -A MADE=()
+dropmade() { local o rec=${MADE[$1]:-}
+  [[ "$rec" =~ ^[0-9]+$ ]] || { echo "FAIL cleanup: $1 has no recorded OID; drop it by this exact name if it is this run's"; return 1; }
+  o=$(dboid "$1") || { echo "FAIL cleanup: $1 could not be checked; drop it by this exact name"; return 1; }
+  if [ -n "$o" ] && [ "$o" = "$rec" ]; then
+    "${PSQLD[@]}" -c "drop database if exists \"$1\" with (force)" > /dev/null 2>&1 || { echo "FAIL cleanup: $1 could not be dropped; drop it by this exact name"; return 1; }
+    o=$(dboid "$1"); [ -z "$o" ] || { echo "FAIL cleanup: $1 could not be confirmed gone; drop it by this exact name"; return 1; }
+  fi
+  unset "MADE[$1]"; }
+trap 'rc=$?; for d in "${!MADE[@]}"; do dropmade "$d" || rc=1; done; exit $rc' EXIT
 . "$REPO/tests/lib/aiphone_fixtures.sh" zella_invite_email_gate zella_payment_stop
+o=$(dboid "$DB"); [[ "$o" =~ ^[0-9]+$ ]] && MADE[$DB]=$o || { echo "FAIL $DB was built but its OID could not be read; drop it by this exact name"; exit 1; }
 F="$REPO/sql/zella_payment_stop_writes.sql"; RB="$REPO/sql/rollback/zella_payment_stop_writes_rollback.sql"
+ROW727="zella_sms_stop_line_days:false:written by the server, or a record of another write"
+if [ "${PSW_STATE:-}" = 727 ]; then   # applied after live switches (main's live switches doesn't take #727's version yet)
+  for f in zella_message_caller_match zella_callback_customer; do "${P[@]}" -f "$REPO/sql/$f.sql" > /dev/null 2>&1 || { bad "state 727: $f"; finish; exit 1; }; done
+  q "insert into vault.secrets (name, secret) values ('zella_contact_hash_key', 'test-secret-contact-key')" > /dev/null
+  for f in zella_contact_key zella_sms_stop_line; do "${P[@]}" -f "$REPO/sql/$f.sql" > /dev/null 2>&1 || { bad "state 727: $f"; finish; exit 1; }; done
+  [ "$(q "select string_agg(table_name || ':' || guarded || ':' || why, ',') from public.payment_stop_tables")" = "$ROW727" ] \
+    && ok "state 727: #727's list with its one row, before this file" || { bad "state 727 base"; finish; exit 1; }
+fi
+# PSW_STATE=8dec: production's state since 8 Dec 2026 as main's sql/MANIFEST may not list it yet: the 8 Dec files that
+# made tables with business_id (inbound_sms_routes, auto_reload_cap_overrides, concurrent_call_limit_reasons,
+# billing_checkout_holds, zella_customer_merges) applied first. Each is safe to run twice, so on a manifest that already
+# lists them nothing changes. The file must decide each of those tables and apply
+if [ "${PSW_STATE:-}" = 8dec ]; then
+  for f in zella_rollback_approvals zella_shared_number_stop zella_auto_reload_cap_max zella_calls_at_same_time zella_checkout_never_sent zella_merge_ledger; do
+    "${P[@]}" -f "$REPO/sql/$f.sql" > /dev/null 2>&1 || { bad "state 8dec: $f"; finish; exit 1; }
+  done
+  [ "$(q "select count(*) from unnest(array['inbound_sms_routes','auto_reload_cap_overrides','concurrent_call_limit_reasons','billing_checkout_holds','zella_customer_merges']) t where to_regclass('public.' || t) is not null")" = 5 ] \
+    && ok "state 8dec: the five tables of the 8 Dec deploy exist before this file" || { bad "state 8dec base"; finish; exit 1; }
+fi
 trg() { q "select count(*) from pg_trigger where tgname = 'zella_payment_stop_guard' and not tgisinternal"; }
 MA=${U}8; MB=${U}9
 q "insert into auth.users (id, email, invited_at) values ('$MA', 'a@aiphone.test', now()), ('$MB', 'b@aiphone.test', now());
@@ -244,8 +287,11 @@ switch true
 switch false
 [[ "$("${P[@]}" -f "$REPO/sql/rollback/zella_payment_stop_rollback.sql" 2>&1)" == *ROLLBACK_IN_USE*zella_payment_stop_guard* ]] && ok "R12a's rollback refuses while the guard exists" || bad "R12a rb"
 [[ "$("${P[@]}" -c "set default_transaction_isolation = 'repeatable read'" -f "$RB" 2>&1)" == *ISOLATION_REQUIRED* ]] && [ "$(trg)" = 89 ] && ok "rollback refuses repeatable read" || bad "rb iso"
-"${P[@]}" -f "$RB" > /dev/null 2>&1 && [ "$(trg)" = 0 ] && [ "$(q "select to_regclass('public.payment_stop_tables') is null and to_regprocedure('public.zella_payment_stop_guard()') is null")" = t ] && [ "$(q "select md5(pg_get_functiondef('public.zella_invite_email_gate(uuid,uuid)'::regprocedure))")" = 7bb7a7f7e9a2262a75e0f43209b30f37 ] \
-  && ok "rollback removes every trigger, the function and the list, and puts the invitation email gate back exactly" || bad "rb"
+# the list: gone, or with #727 (PSW_STATE=727) #727's list with exactly its own row
+LISTGONE="to_regclass('public.payment_stop_tables') is null"; WHAT="the list"
+[ "${PSW_STATE:-}" = 727 ] && LISTGONE="(select string_agg(table_name || ':' || guarded || ':' || why, ',') from public.payment_stop_tables) = '$ROW727'" && WHAT="its rows (#727's list and row stay)"
+"${P[@]}" -f "$RB" > /dev/null 2>&1 && [ "$(trg)" = 0 ] && [ "$(q "select $LISTGONE and to_regprocedure('public.zella_payment_stop_guard()') is null")" = t ] && [ "$(q "select md5(pg_get_functiondef('public.zella_invite_email_gate(uuid,uuid)'::regprocedure))")" = 7bb7a7f7e9a2262a75e0f43209b30f37 ] \
+  && ok "rollback removes every trigger, the function and $WHAT, and puts the invitation email gate back exactly" || bad "rb"
 "${P[@]}" -f "$RB" > /dev/null 2>&1 && ok "rollback twice" || bad "rb twice"
 q "update public.subscriptions set status = 'past_due', past_due_since = now() where business_id = '$A'" > /dev/null
 switch true

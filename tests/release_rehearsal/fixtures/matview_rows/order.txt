@@ -1,0 +1,3 @@
+# Fixture: a file whose second run changes only a materialized view's contents (CodeAnt P2 on #284): the table's
+# changed column is an identity, left out of its own comparison, but the view's rows are compared and must be reported
+zrrfx_mvrows

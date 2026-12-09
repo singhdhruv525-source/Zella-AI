@@ -51,6 +51,32 @@ export const PERMISSIONS: Record<string, string> = {
   privacy_overview: "security.view",
 };
 
+// number_assign (sql/zella_admin_number_assign.sql): the database's refusals in words. The audit row is the database's.
+export const NUMBER_ASSIGN_NOT_INSTALLED = "Assigning a number needs the latest Zella Voice database update. Nothing was changed.";
+export const NUMBER_ASSIGN_ERRORS: Record<string, [string, number]> = {
+  NUMBER_MOVE_REQUIRED: ["This number belongs to another business. Moving it needs a number move, approved by a Zella Voice owner.", 409],
+  NOT_ALLOWED: ["Your admin role can't assign numbers (it needs telephony.manage).", 403],
+  PHONE_NUMBER_LIMIT_REACHED: ["That business's plan doesn't include another phone number.", 409],
+  NUMBER_RELEASE_OPEN: ["This number has an open release order, so it can't be given to a business.", 409],
+  ALREADY_ASSIGNED: ["This business already has this number.", 409],
+  // the same words as #263's number_assign (sql/zella_phone_routing_identity.sql)
+  PHONE_ROUTING_ID_IMMUTABLE: ["A registered number and its saved voice provider ID can't be changed. To use a different number, pause and release this one, then assign the right one.", 409],
+  NUMBER_IN_USE: ["This number is already assigned.", 409],
+  // D-89, sql/zella_released_number_moves.sql (#266): a released number goes to another business only through a move
+  // its voice line ID alone (the number itself may never have been released): its own words (CodeAnt on #266)
+  PHONE_ID_RELEASED_ELSEWHERE: ["This voice line ID belongs to a number another business released. To use it for a different business, give that number back to that business, then use a number move approved by a Zella Voice owner.", 409],
+  NUMBER_RELEASED_ELSEWHERE: ["This number was released from another business. To give it to a different business, assign it back to that business, then use a number move approved by a Zella Voice owner.", 409],
+  BUSINESS_CLOSED: ["This business is canceled, so it can't get a number.", 409],
+  // a suspended business, refused as zella_register_phone_number refuses it (CodeAnt Major on #607)
+  BUSINESS_NOT_AVAILABLE: ["This business is paused, so it can't get a number or change one. Nothing was changed.", 409],
+  REASON_REQUIRED: ["Give a reason (kept in the audit log). Nothing was changed.", 400],
+  REASON_TOO_LONG: ["The reason is longer than 300 characters. Shorten it and try again. Nothing was changed.", 400],
+  PHONE_ID_TOO_LONG: ["The voice provider's number ID is longer than 100 characters. Check it and try again. Nothing was changed.", 400],
+  LABEL_TOO_LONG: ["The label is longer than 60 characters. Shorten it and try again. Nothing was changed.", 400],
+  INVALID_NUMBER: ["Enter the number with its country code, like +15551234567.", 400],
+  NOT_FOUND: ["Business or number not found.", 404],
+};
+
 // What each permission means, for the matrix in Settings.
 export const PERMISSION_CATALOG: [string, string][] = [
   ["businesses.view", "See businesses, setup status and platform health"],
@@ -172,7 +198,7 @@ export function ownerInviteChecks(invites: { status: string }[]) {
   return { owner_invited, owner_invite_saved: !owner_invited && invites.some((i) => i.status === "pending") };
 }
 
-export function settingsHandlers(admin: SupabaseClient, fields: Json, ctx: { userId: string; role: string; platformOwner: boolean; aal: string; mfa: boolean }, k: Kit) {
+export function settingsHandlers(admin: SupabaseClient, fields: Json, ctx: { userId: string; role: string; platformOwner: boolean; aal: string; mfa: boolean; ip?: string | null; userAgent?: string | null }, k: Kit) {
   // either Zella Voice owner (the owner role or the partner, D-80): index.ts asks the database once (owner_flag.ts)
   const isOwner = ctx.platformOwner === true;
   const page = Math.max(0, Math.min(1000, Number(fields.page) || 0));
@@ -507,35 +533,35 @@ export function settingsHandlers(admin: SupabaseClient, fields: Json, ctx: { use
       return { rows: rows.map((r) => ({ ...r, business_name: n[r.business_id] ?? null })), telnyx: Boolean(Deno.env.get("TELNYX_API_KEY")), vapi: Boolean(Deno.env.get("VAPI_API_KEY")) };
     },
 
+    // The database decides (sql/zella_admin_number_assign.sql, #169 rebuild R4): it checks the admin again, adds or edits
+    // the number and writes its audit row in one transaction. Another business's number is a number move, never this.
     number_assign: async () => {
       const businessId = k.requireId(fields.businessId);
-      const e164 = k.text(fields.e164, 20).replace(/[\s()-]/g, "");
+      // every text goes whole (trimmed only), never cut short (CodeAnt on #607): a cut number could pass the check below
+      // as a different number, and a cut voice ID is a wrong ID; the check and the database refuse what is too long
+      const whole = (v: unknown) => typeof v === "string" ? v.trim() : "";
+      const e164 = whole(fields.e164).replace(/[\s()-]/g, "");
       if (!/^\+[1-9]\d{7,14}$/.test(e164)) throw new k.InputError("Enter the number with its country code, like +15551234567");
-      const vapi = k.text(fields.vapiPhoneNumberId, 100) || null;
-      const id = k.text(fields.id, 64);
-      const row = { business_id: businessId, e164, vapi_phone_number_id: vapi, label: k.text(fields.label, 60) || null };
-      let before = null;
-      if (id) {
-        before = check(await admin.from("business_phone_numbers").select("business_id, e164, status").eq("id", k.requireId(id, "number")).maybeSingle());
-        if (!before) throw new k.InputError("Number not found", 404);
-        // moving a number to another business is a number move (sql/zella_number_moves.sql: consent, the owner or the
-        // partner, a 24 hour hold), never an edit here
-        if ((before as { business_id?: string }).business_id !== businessId) {
-          throw new k.InputError("This number belongs to another business. Moving it needs a number move, approved by a Zella Voice owner.", 409);
-        }
+      // an id that isn't text is refused, never read as "no id" (CodeAnt on #607): that would add a new number
+      if (fields.id !== undefined && fields.id !== null && typeof fields.id !== "string") throw new k.InputError("That number isn't valid. Reload the list and try again.");
+      const id = whole(fields.id);
+      // the database refuses a reason over 300 characters (REASON_TOO_LONG), a voice ID over 100 (PHONE_ID_TOO_LONG) and a
+      // label over 60 (LABEL_TOO_LONG); a reason cut here would put words the admin never wrote in the audit log
+      const reason = whole(fields.reason);
+      const { data, error } = await admin.rpc("zella_admin_number_assign", {
+        p_actor: ctx.userId, p_business: businessId, p_e164: e164, p_vapi_id: whole(fields.vapiPhoneNumberId) || null,
+        p_label: whole(fields.label) || null, p_number: id ? k.requireId(id, "number") : null, p_reason: reason || null,
+        // the request's origin for the database's audit row (CodeAnt nitpick on #607)
+        p_ip: ctx.ip ?? null, p_user_agent: ctx.userAgent ?? null,
+      });
+      if (error) {
+        const m = String(error.message ?? "");
+        if ((error as { code?: string }).code === "PGRST202" || /Could not find the function/.test(m)) throw new k.InputError(NUMBER_ASSIGN_NOT_INSTALLED, 503);
+        const code = Object.keys(NUMBER_ASSIGN_ERRORS).find((c) => m.includes(c));
+        if (code) throw new k.InputError(NUMBER_ASSIGN_ERRORS[code][0], NUMBER_ASSIGN_ERRORS[code][1]);
+        throw error;
       }
-      // the update also matches the business, so a move completed meanwhile is never undone by this edit
-      const res = id ? await admin.from("business_phone_numbers").update(row).eq("id", id).eq("business_id", businessId).select("id").single()
-        : await admin.from("business_phone_numbers").insert({ ...row, status: "active" }).select("id").single();
-      if (res.error) {
-        const m = String((res.error as { message?: string }).message ?? "");
-        if (m.includes("PHONE_NUMBER_LIMIT_REACHED")) throw new k.InputError("That business's plan doesn't include another phone number", 409);
-        if (m.includes("duplicate")) throw new k.InputError("This number is already assigned", 409);
-        // sql/zella_number_orders.sql: a number with an open release order can't be given to a business
-        if (m.includes("NUMBER_RELEASE_OPEN")) throw new k.InputError("This number has an open release order, so it can't be given to a business.", 409);
-        throw res.error;
-      }
-      return { id: res.data.id, before, after: row, reason: k.text(fields.reason, 300) || null };
+      return data as Json;
     },
 
     number_set_status: async () => {
@@ -767,7 +793,6 @@ export function settingsHandlers(admin: SupabaseClient, fields: Json, ctx: { use
     platform_profile_save: (r) => ({ action: "platform.profile_updated", entity_type: "platform_setting", old_data: { section: r.section, value: r.before }, new_data: { section: r.section, value: r.value } }),
     maintenance_save: (r) => ({ action: "platform.maintenance_updated", entity_type: "platform_setting", old_data: r.before as Json, new_data: { ...(r.value as Json), reason: r.reason } }),
     plan_entitlements_save: (r) => ({ action: "plan.entitlements_updated", entity_type: "plan", entity_id: r.planId, old_data: r.before as Json, new_data: r.after as Json }),
-    number_assign: (r) => ({ action: "telephony.number_assigned", entity_type: "phone_number", entity_id: r.id, business_id: (r.after as Json)?.business_id, old_data: r.before as Json, new_data: { ...(r.after as Json), reason: r.reason } }),
     number_set_status: (r) => ({ action: "telephony.number_status", entity_type: "phone_number", entity_id: r.id, business_id: (r.before as Json)?.business_id, old_data: r.before as Json, new_data: { ...(r.after as Json), reason: r.reason } }),
     alert_set: (r) => ({ action: "platform.alert_" + r.status, entity_type: "platform_alert", entity_id: r.id }),
     legal_save: (r) => ({ action: r.created ? "legal.draft_created" : "legal.draft_updated", entity_type: "legal_document", entity_id: r.id, new_data: { kind: r.kind, version: r.version } }),

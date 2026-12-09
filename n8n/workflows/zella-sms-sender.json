@@ -138,7 +138,7 @@
     {
       "parameters": {
         "mode": "runOnceForEachItem",
-        "jsCode": "// Zella Voice - SMS Sender: read the answer from \"prepare\" and decide what happens to this reminder.\n// Either it goes on to be logged (and maybe sent), or it is finished here: skipped with a reason, or failed.\nconst plan = $('Plan').item.json;\nconst status = Number($json.statusCode);\nconst b = $json.body && typeof $json.body === 'object' ? $json.body : {};\nconst finishSkip = (reason) => ({ json: { reminder_id: plan.reminder_id, finish: { rpc: 'zella_skip_reminder', body: { p_reminder_id: plan.reminder_id, p_reason: reason } } } });\nconst finishFail = (reason) => ({ json: { reminder_id: plan.reminder_id, finish: { rpc: 'zella_complete_reminder', body: { p_reminder_id: plan.reminder_id, p_ok: false, p_error: reason } } } });\n\nif (!(status >= 200 && status < 300)) return finishFail('The database call zella_prepare_sms returned ' + status + '.');\nif (b.allowed !== true) return finishSkip(String(b.reason || 'not_allowed').slice(0, 60));\nif (b.live === true && !b.from) return finishFail('sender_number_not_set');\n\n// what is logged and sent (sms-decide-result.js, shared with sms-task-decide.js)\nconst ids = { reminder_id: plan.reminder_id };\nconst dedupeKey = 'reminder:' + plan.reminder_id;\nreturn {\n  json: {\n    ...ids,\n    live: b.live === true,\n    from: b.from || null,\n    to: b.to,\n    text: b.body,\n    finish: null,\n    log: {\n      p_business_id: plan.business_id,\n      p_customer_id: plan.customer_id,\n      p_to: b.to,\n      p_from: b.from || '',\n      p_body: b.body,\n      p_dedupe_key: dedupeKey,\n      p_status: b.live === true ? 'queued' : 'dry_run',\n      p_meta: { ...ids, template_id: b.template_id, template_version: b.template_version, dry_run: b.live !== true },\n    },\n  },\n};\n"
+        "jsCode": "// Zella Voice - SMS Sender: read the answer from \"prepare\" and decide what happens to this reminder.\n// Either it goes on to be logged (and maybe sent), or it is finished here: skipped with a reason, or failed.\nconst plan = $('Plan').item.json;\nconst status = Number($json.statusCode);\nconst b = $json.body && typeof $json.body === 'object' ? $json.body : {};\nconst finishSkip = (reason) => ({ json: { reminder_id: plan.reminder_id, finish: { rpc: 'zella_skip_reminder', body: { p_reminder_id: plan.reminder_id, p_reason: reason } } } });\nconst finishFail = (reason) => ({ json: { reminder_id: plan.reminder_id, finish: { rpc: 'zella_complete_reminder', body: { p_reminder_id: plan.reminder_id, p_ok: false, p_error: reason } } } });\n\nif (!(status >= 200 && status < 300)) return finishFail('The database call zella_prepare_sms returned ' + status + '.');\nif (b.allowed !== true) return finishSkip(String(b.reason || 'not_allowed').slice(0, 60));\nif (b.live === true && !b.from) return finishFail('sender_number_not_set');\n\n// what is logged and sent (sms-decide-result.js, shared with sms-task-decide.js)\nconst ids = { reminder_id: plan.reminder_id };\nconst dedupeKey = 'reminder:' + plan.reminder_id;\nreturn {\n  json: {\n    ...ids,\n    live: b.live === true,\n    from: b.from || null,\n    to: b.to,\n    text: b.body,\n    finish: null,\n    log: {\n      p_business_id: plan.business_id,\n      p_customer_id: plan.customer_id,\n      p_to: b.to,\n      p_from: b.from || '',\n      p_body: b.body,\n      p_dedupe_key: dedupeKey,\n      p_status: b.live === true ? 'queued' : 'dry_run',\n      // the work envelope's claim token (F-06, TEN-13) rides in this call only: the database checks it to hold or skip\n      // this claimed item at the dispatch boundary and removes it before anything is stored (owner ruling on #736)\n      p_meta: { ...ids, template_id: b.template_id, template_version: b.template_version, dry_run: b.live !== true,\n        ...(plan.envelope && plan.envelope.p_claim_token ? { claim_token: plan.envelope.p_claim_token } : {}) },\n    },\n  },\n};\n"
       },
       "id": "a26b9b74-779f-41b0-8b15-7fe84ca0f28e",
       "name": "Decide",
@@ -290,12 +290,13 @@
       "position": [
         2400,
         -100
-      ]
+      ],
+      "onError": "continueErrorOutput"
     },
     {
       "parameters": {
         "mode": "runOnceForEachItem",
-        "jsCode": "// Zella Voice - SMS Sender: turn Telnyx's answer into the message update and the reminder result.\n// Telnyx's response text is never stored, only its status and its error code.\nconst prev = $('After log').item.json;\nconst status = Number($json.statusCode);\nconst b = $json.body && typeof $json.body === 'object' ? $json.body : {};\nconst externalId = b.data && b.data.id ? String(b.data.id) : null;\nconst ok = status >= 200 && status < 300 && !!externalId;\nconst code = Array.isArray(b.errors) && b.errors[0] && b.errors[0].code ? ' (code ' + String(b.errors[0].code).slice(0, 20) + ')' : '';\nconst error = ok ? null : 'Telnyx returned ' + status + code + '.';\n\nreturn {\n  json: {\n    reminder_id: prev.reminder_id,\n    update: { p_id: prev.message_id, p_status: ok ? 'sent' : 'failed', p_external_id: externalId, p_error: error },\n    finish: { rpc: 'zella_complete_reminder', body: ok ? { p_reminder_id: prev.reminder_id, p_ok: true } : { p_reminder_id: prev.reminder_id, p_ok: false, p_error: error } },\n  },\n};\n"
+        "jsCode": "// Zella Voice - SMS Sender: turn Telnyx's answer into the message update and the reminder result.\n// Telnyx's response text is never stored, only its status and its error code.\n// A rate limit (429) is named as such, as follow-up texts do, and the reminder waits 30 minutes (D-129,\n// sql/zella_reminder_retry_wait.sql); any other refusal waits the database's usual 10 minutes.\n// No answer (the request timed out or failed, so Send via Telnyx hands its error here) means the result is lost and the\n// text may have gone out (ARC-4: unknown, never retried blindly). The reminder is held in the database as 'unknown'\n// (zella_hold_reminder, sql/zella_reminder_unknown.sql, through the envelope finish like every reminder finish): the\n// stuck-work sweep and the claim leave it alone, and the database raises one urgent alert naming it. The message gets no\n// update: it stays as logged, since it may have been sent.\nconst prev = $('After log').item.json;\nconst status = Number($json.statusCode);\n// no HTTP status (missing, null, '' or 0: a network failure, as website-parse.js marks it) is no answer (CodeAnt on #677)\nif (!(Number.isFinite(status) && status >= 100)) {\n  return {\n    json: {\n      reminder_id: prev.reminder_id,\n      hold: true,\n      finish: { rpc: 'zella_hold_reminder', body: { p_reminder_id: prev.reminder_id, p_reason: 'No answer from the provider (timed out); the text may have been sent.' } },\n    },\n  };\n}\nconst b = $json.body && typeof $json.body === 'object' ? $json.body : {};\nconst externalId = b.data && b.data.id ? String(b.data.id) : null;\nconst ok = status >= 200 && status < 300 && !!externalId;\nconst code = Array.isArray(b.errors) && b.errors[0] && b.errors[0].code ? ' (code ' + String(b.errors[0].code).slice(0, 20) + ')' : '';\nconst error = ok ? null : status === 429 ? 'Rate limited (429); trying again later.' : 'Telnyx returned ' + status + code + '.';\n\nreturn {\n  json: {\n    reminder_id: prev.reminder_id,\n    update: { p_id: prev.message_id, p_status: ok ? 'sent' : 'failed', p_external_id: externalId, p_error: error },\n    finish: { rpc: 'zella_complete_reminder', body: ok ? { p_reminder_id: prev.reminder_id, p_ok: true }\n      : { p_reminder_id: prev.reminder_id, p_ok: false, p_error: error, ...(status === 429 ? { p_retry_in_minutes: 30 } : {}) } },\n  },\n};\n"
       },
       "id": "b7016995-6b2a-4faf-8e0b-8124952d1931",
       "name": "After send",
@@ -303,6 +304,39 @@
       "typeVersion": 2,
       "position": [
         2640,
+        -100
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "200a0294-427d-4e35-8b5f-cf40f4e78681",
+              "leftValue": "={{ !$json.hold }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "393892e9-7c67-4eea-8272-2241b63fadfd",
+      "name": "Provider answered",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        2760,
         -100
       ]
     },
@@ -363,7 +397,7 @@
         "genericAuthType": "httpCustomAuth",
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={{ JSON.stringify(Object.assign({}, $json.finish.body, [\"zella_complete_reminder\",\"zella_skip_reminder\"].includes($json.finish.rpc) ? $('Plan').item.json.envelope : {})) }}",
+        "jsonBody": "={{ JSON.stringify(Object.assign({}, $json.finish.body, [\"zella_complete_reminder\",\"zella_skip_reminder\",\"zella_hold_reminder\"].includes($json.finish.rpc) ? $('Plan').item.json.envelope : {})) }}",
         "options": {
           "response": {
             "response": {
@@ -610,6 +644,13 @@
             "type": "main",
             "index": 0
           }
+        ],
+        [
+          {
+            "node": "After send",
+            "type": "main",
+            "index": 0
+          }
         ]
       ]
     },
@@ -617,7 +658,25 @@
       "main": [
         [
           {
+            "node": "Provider answered",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Provider answered": {
+      "main": [
+        [
+          {
             "node": "Update message",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Finish reminder",
             "type": "main",
             "index": 0
           }
