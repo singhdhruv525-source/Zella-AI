@@ -1,6 +1,7 @@
 // Development preview only (never in a production build): one sample workspace per industry, so every screen can be
 // looked at as a dental clinic, an HVAC company, a restaurant or a salon without a database. Words are the industry's
-// own, in sentence case and US spelling; capabilities follow sql/zella_capabilities.sql (and sql/zella_tables.sql).
+// own, in sentence case and US spelling; the identity is the industry's seeded one (sql/zella_industry_identity.sql);
+// capabilities follow sql/zella_capabilities.sql (and sql/zella_tables.sql).
 
 const BASE = {
   id: "00000000-0000-0000-0000-000000000000",
@@ -35,8 +36,8 @@ function words(w) {
   };
 }
 
-function sample({ slug, name, industryName, operationsLabel, location, on, w }) {
-  const workspace = { ...BASE, name, industry: industryName, terminology: words(w) };
+function sample({ slug, name, industryName, operationsLabel, location, on, w, identity }) {
+  const workspace = { ...BASE, name, industry: industryName, industry_identity: identity, terminology: words(w) };
   const nav = {
     role: "owner", configured: true, industry: { slug, name: industryName }, operations_label: operationsLabel,
     modules: BASE.modules.map((m) => ({ slug: m, enabled: true, available: true })), location, logo_url: null, phone: null,
@@ -47,28 +48,28 @@ function sample({ slug, name, industryName, operationsLabel, location, on, w }) 
 
 export const PREVIEW_INDUSTRIES = {
   dental: sample({
-    slug: "dental", name: "Bright Smile Dental", industryName: "Dental clinic", operationsLabel: "Clinic operations",
+    slug: "dental", identity: { tint: "#E3F7F2", deep: "#8BD0BF", ink: "#1F5C4C", art: "dental" }, name: "Bright Smile Dental", industryName: "Dental clinic", operationsLabel: "Clinic operations",
     location: "New York, US", on: ["scheduling", "checkins", "waitlist", "money"],
     w: { customer: "Patient", customers: "Patients", booking: "Appointment", bookings: "Appointments", job: "Treatment",
       jobs: "Treatments", staff: "Provider", staffPlural: "Providers", service: "Treatment", services: "Treatments",
       lead: "New patient", leads: "New patients" },
   }),
   hvac: sample({
-    slug: "hvac", name: "Northwind Heating and Air", industryName: "HVAC", operationsLabel: "Field operations",
+    slug: "hvac", identity: { tint: "#E3F0F7", deep: "#8BB9D0", ink: "#1F475C", art: "hvac" }, name: "Northwind Heating and Air", industryName: "HVAC", operationsLabel: "Field operations",
     location: "Denver, US", on: ["scheduling", "dispatch", "money", "access_vault"],
     w: { customer: "Customer", customers: "Customers", booking: "Service call", bookings: "Service calls", job: "HVAC job",
       jobs: "HVAC jobs", staff: "HVAC technician", staffPlural: "HVAC technicians", service: "HVAC service",
       services: "HVAC services", lead: "Lead", leads: "Leads", plan: "Service agreement", plans: "Service agreements" },
   }),
   restaurant: sample({
-    slug: "restaurant", name: "Harbor Table", industryName: "Restaurant", operationsLabel: "Restaurant operations",
+    slug: "restaurant", identity: { tint: "#F7E5E3", deep: "#D0918B", ink: "#5C241F", art: "restaurant" }, name: "Harbor Table", industryName: "Restaurant", operationsLabel: "Restaurant operations",
     location: "Boston, US", on: ["scheduling", "checkins", "waitlist", "money", "tables"],
     w: { customer: "Guest", customers: "Guests", booking: "Reservation", bookings: "Reservations", job: "Reservation",
       jobs: "Reservations", staff: "Team member", staffPlural: "Restaurant staff", service: "Dining service",
       services: "Dining services", lead: "Inquiry", leads: "Inquiries" },
   }),
   "beauty-salon": sample({
-    slug: "beauty-salon", name: "Lumen Hair Studio", industryName: "Beauty salon", operationsLabel: "Salon operations",
+    slug: "beauty-salon", identity: { tint: "#F7E7E3", deep: "#D0998B", ink: "#5C2B1F", art: "salon" }, name: "Lumen Hair Studio", industryName: "Beauty salon", operationsLabel: "Salon operations",
     location: "Austin, US", on: ["scheduling", "checkins", "waitlist", "money"],
     w: { customer: "Client", customers: "Clients", booking: "Appointment", bookings: "Appointments", job: "Service",
       jobs: "Services", staff: "Stylist", staffPlural: "Stylists", service: "Beauty service", services: "Beauty services",

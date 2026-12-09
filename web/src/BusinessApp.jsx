@@ -1,5 +1,6 @@
 import { SidebarBrand } from "./navigation/SidebarBrand";
 import { buildGroupedNavigation } from "./navigation/navGroups";
+import { industryTheme } from "./industryTheme";
 import { previewFor } from "./preview/previewIndustries";
 import { applyProfileZone, formatInstant, setScreenZone, setViewerZone, viewerRevision } from "./lib/time";
 import { useZones } from "./lib/useZones";
@@ -411,7 +412,7 @@ function Workspace({ workspace, workspaces, onSwitch, email, userId, fallbackNam
   return (
     <PhoneUi.Provider value={phoneUi}>
     <TodayTop.Provider value={phone ? <NeedsYouNow signals={signals} onGo={setPage} /> : null}>
-    <div className="ba-root" data-pn-action={action ? "" : undefined} data-pn-pull={pullable ? "" : undefined}>
+    <div className="ba-root" style={industryTheme(workspace).style} data-pn-action={action ? "" : undefined} data-pn-pull={pullable ? "" : undefined}>
       {!phone && navOpen && <button type="button" className="zella-nav-backdrop" aria-label="Close menu" onClick={() => setNavOpenAt(null)} />}
       {!phone && <aside id="ba-sidebar" className={`ba-sidebar ${navOpen ? "open" : ""}`} aria-label="Main navigation">
         <SidebarBrand caption={`${nav.data?.industry?.name ?? workspace.industry ?? "Business"} CRM`} toggle={<DockToggle />} />

@@ -24,6 +24,16 @@ test("a trend only when there is an earlier figure", () => {
   assert.equal(tileState({ value: 8, loaded: true }).trend, null);
 });
 
+test("the trend says how much, and its colour follows what is good for this figure", () => {
+  const up = tileState({ value: 12, previous: 8, loaded: true });
+  assert.equal(up.change, "Up 50% vs last period");
+  assert.equal(up.tone, "up");
+  assert.equal(tileState({ value: 12, previous: 8, loaded: true, upIsGood: false }).tone, "down");
+  assert.equal(tileState({ value: 4, previous: 8, loaded: true }).change, "Down 50% vs last period");
+  assert.equal(tileState({ value: 8, previous: 8, loaded: true }).change, "Same as last period");
+  assert.equal(tileState({ value: 3, previous: 0, loaded: true }).change, "Up from 0 last period");
+});
+
 test("still loading is neither zero nor missing", () => {
   assert.equal(tileState({ loaded: false }).kind, "loading");
 });
