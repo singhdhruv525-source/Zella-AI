@@ -46,7 +46,17 @@ const OUT_OF_DATE = "We couldn't check the payment status just now, so this may 
 // stop: null before the first answer (nothing shown); unknown: no answer could be read; stale: the last answer, kept
 // after a failed read. A failed read never reads as "not paused" (CodeAnt on #683): with no paused answer to keep it is
 // a neutral notice with Try again, and it never hides a write control by itself (those follow paused only).
-export function paymentStopBanner(role, stop) {
+// A payable plan bill listed under Invoices (zella_owner_invoices' rows): an open or failed bill with an amount due that
+// the server marks payable. No answer is not known (null), never "none listed".
+export function payableBillListed(invoices) {
+  if (!Array.isArray(invoices)) return null;
+  return invoices.some((i) => Number(i?.amount_due_minor) > 0 && ["open", "payment_failed"].includes(i?.status) && i?.payable === true);
+}
+const BILL_SOON = " Your new plan bill will appear under Invoices shortly.";
+// billPayable (owner's unpaid renewal only): true, a payable plan bill is listed; false, none is; null, not known. An
+// unpaid renewal offers Pay now only with one listed, says it will appear when none is, and claims nothing while it
+// isn't known (Impeccable Design Review on #691; coordinator's option A, NN-11).
+export function paymentStopBanner(role, stop, { billPayable = null } = {}) {
   if (!stop) return null;
   if (!stop.paused) {
     return stop.unknown || stop.stale
@@ -54,6 +64,9 @@ export function paymentStopBanner(role, stop) {
       : null;
   }
   const mark = stop.stale ? { stale: OUT_OF_DATE, retry: true } : {};
+  const renewal = stop.reason === "renewal_unpaid";
+  const renewalNoBill = renewal && !stop.stale && billPayable === false;
+  const payNow = role === "owner" && !stop.stale && (!renewal || billPayable === true);
   if (role === "owner" || role === "admin") {
     return {
       kicker: "Action needed",
@@ -63,10 +76,12 @@ export function paymentStopBanner(role, stop) {
         ? "Your plan bill is unpaid. Calls are being forwarded to your own phone."
         : "Your plan payment failed. Calls are being forwarded to your own phone.",
       body: `Your AI receptionist has stopped answering and automations are paused until ${stop.reason === "renewal_unpaid" ? "the bill is paid" : "the payment is made"}. ${PAYMENT_STOP_READ_ONLY} Opt outs, billing, support and exports still work.`
-        + (role === "admin" ? " An owner can pay on the Billing page." : ""),
-      // Pay now for owners only, and only on a fresh answer: a failed read never offers it (D-271)
-      action: role === "owner" && !stop.stale ? "Pay now" : null,
-      page: role === "owner" && !stop.stale ? "settings/billing/invoices" : null,
+        + (role === "admin" ? " An owner can pay on the Billing page." : "")
+        + (role === "owner" && renewalNoBill ? BILL_SOON : ""),
+      // Pay now for owners only, and only on a fresh answer: a failed read never offers it (D-271); an unpaid renewal
+      // only with a payable plan bill listed
+      action: payNow ? "Pay now" : null,
+      page: payNow ? "settings/billing/invoices" : null,
       ...mark,
     };
   }
