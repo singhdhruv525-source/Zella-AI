@@ -26,7 +26,7 @@ pass=0; fail=0
 ok() { pass=$((pass + 1)); echo "ok   $*"; }
 bad() { fail=$((fail + 1)); echo "FAIL $*"; }
 q() { "${P[@]}" -d "$DB" "$@"; }
-snapshot() { q -c "select pg_get_functiondef(p.oid), p.proowner, p.proacl from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname in ('zella_erase_customer', 'zella_erase_customer_records', 'zella_export_finish', 'zella_export_rows') order by p.proname" \
+snapshot() { q -c "select pg_get_functiondef(p.oid), p.proowner, p.proacl from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname in ('zella_erase_customer', 'zella_erase_customer_records', 'zella_export_finish', 'zella_export_rows', 'zella_export_files') order by p.proname" \
   || zclaim_fail "the functions' fingerprint could not be read"; }
 md5s() { q -c "select string_agg(md5(pg_get_functiondef(p.oid)), ' ' order by p.proname) from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname in ('zella_erase_customer', 'zella_erase_customer_records')" \
   || zclaim_fail "the functions' md5s could not be read"; }
@@ -71,6 +71,10 @@ done
 zclaim_build > /dev/null && for f in $STACK; do q -f "$REPO/$f" > /dev/null; done && q -f "$MIG" > /dev/null || bad "build for the race"
 out=$(bash "$REPO/tests/erase_customer_export_copies/race.sh" "$DB" 2>&1); [ "$out" = RACE_OK ] && ok "an export copying or finishing during the erasure goes on and is ended, never ready (the jobs are locked first)" || bad "race: $out"
 
+# an export made after the erasure, or approved before it with nothing copied yet, never lists the erased customer's
+# removed record files while their objects wait for the clean up (CodeAnt Majors on #692): files.sql
+zclaim_build > /dev/null && for f in $STACK; do q -f "$REPO/$f" > /dev/null; done && q -f "$MIG" > /dev/null || bad "build for the files check"
+out=$(q -f "$REPO/tests/erase_customer_export_copies/files.sql" 2>&1) && ok "an export never lists the erased customer's removed record files; the business's other files stay listed" || bad "files: $(grep -m1 -o 'TEST_FAIL.*' <<< "$out" | cut -c1-200)"
 # an erasure that runs while the rollback is under way never leaves a marked export with no trigger to end it
 # (CodeAnt Major on #692): the rollback takes the customers lock an erasure takes first (rollback_race.sh)
 zclaim_build > /dev/null && for f in $STACK; do q -f "$REPO/$f" > /dev/null; done && q -f "$MIG" > /dev/null || bad "build for the rollback race"
