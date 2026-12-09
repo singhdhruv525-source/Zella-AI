@@ -171,4 +171,4 @@ Tests:
   platform name in `owner-provision-business/settings.ts` is live since the 2026-11-04 deploy
   of that function. The receptionist's own prompt never named Zella Voice, so calls are unaffected.
 - Audit follow-ups M-3, M-4, M-5, L-1 to L-5: see `docs/ZELLA_REMEDIATION_CHECKLIST.md`
-  (full audit in `docs/ZELLA_END_TO_END_AUDIT.md`).
+  (full audit in `docs/archive/ZELLA_END_TO_END_AUDIT.md`).

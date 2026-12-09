@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Tenant isolation proof cases (docs/TENANT_ISOLATION_AUDIT.md) on an ISOLATED copy of production's structure
+# Tenant isolation proof cases (docs/archive/TENANT_ISOLATION_AUDIT.md) on an ISOLATED copy of production's structure
 # (tests/lib/build_live.sh), never production. Prints PASS or KNOWN FAIL per finding; exits 1 while any finding is
 # open. KNOWN FAILURES: not part of green CI until every finding is fixed.
 #   tests/tenant_isolation/run.sh            ZTI_DB (default zti_proof_<pid>, one per run) is built, used and dropped by

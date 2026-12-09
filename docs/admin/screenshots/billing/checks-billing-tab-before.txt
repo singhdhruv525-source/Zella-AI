@@ -1,4 +1,0 @@
-PASS before 1440: no sideways page scroll: 0px
-PASS before 1440: no page errors
-PASS before 375: no sideways page scroll: 0px
-PASS before 375: no page errors

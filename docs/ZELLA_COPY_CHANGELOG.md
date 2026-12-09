@@ -277,7 +277,7 @@ Admin dashboard only (owner approved, `docs/DESIGN_SYSTEM.md` "Admin polish"). N
 
 Frontend wording only (`web/src`). Internal values, routes, permissions and backend behavior are unchanged, except
 where a label and its calculation disagreed (call results; see below). Details and evidence:
-`docs/ZELLA_UX_COPY_AUDIT.md`.
+`docs/archive/ZELLA_UX_COPY_AUDIT.md`.
 
 ### Calls and messages
 

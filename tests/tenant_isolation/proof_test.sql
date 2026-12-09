@@ -1,4 +1,4 @@
--- Tenant isolation audit: cross-business proof cases (docs/TENANT_ISOLATION_AUDIT.md).
+-- Tenant isolation audit: cross-business proof cases (docs/archive/TENANT_ISOLATION_AUDIT.md).
 --
 -- KNOWN FAILURES. Each case asserts the TARGET behavior from the owner's brief (TEN-3, TEN-5, TEN-11, TEN-12, TEN-13):
 -- Business A's event or actor combined with Business B's record must be refused. Each case that fails today is a

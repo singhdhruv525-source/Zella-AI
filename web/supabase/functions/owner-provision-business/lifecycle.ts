@@ -1,4 +1,4 @@
-// Admin dashboard: the business lifecycle (Lane B, docs/ADMIN_AUDIT_2026-11-16.md BIZ-14 and the items after it).
+// Admin dashboard: the business lifecycle (Lane B, docs/archive/ADMIN_AUDIT_2026-11-16.md BIZ-14 and the items after it).
 //
 // Every action runs after index.ts has checked the caller's sign in, platform role and the permission listed in
 // LIFECYCLE_PERMISSIONS. Actions that change something return what changed, and `audited` turns that into the audit

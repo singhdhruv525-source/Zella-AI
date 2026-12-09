@@ -282,7 +282,9 @@ Problems the checks found, all fixed before the run above:
 - PL/pgSQL `CASE` inside an `IF`.
 - The journey's own re-run collisions.
 
-## 6. Screenshots (`docs/industry-screens/`, 2× scale, synthetic test businesses)
+## 6. Screenshots (2× scale, synthetic test businesses)
+
+The screenshots were removed on 9 Dec 2026 and are in git history (`docs/industry-screens/`); the list says what each showed.
 
 1. `01-ecommerce-today.png`: no booking, Calendar, Check-ins or Waitlist; Open work first; Money in the menu.
 2. `02-plumbing-today.png`, `03-dental-today.png`: trades without check-ins; dental with the front desk.
