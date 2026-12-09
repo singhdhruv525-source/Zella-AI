@@ -136,7 +136,8 @@ hold() {   # $1 the statement taking the lock; the transaction stays open until 
   while read -r -t 30 x <&"$HOLD_OUT"; do got+="$x "; [ "$x" = held ] && return 0; done
   echo "FAIL the holding session did not take its lock: $got"; exit 1
 }
-unhold() { ( printf 'rollback;\n\\q\n' >&"$HOLD_IN" ) 2> /dev/null; exec {HOLD_IN}>&-; wait "$HOLD_PID" 2> /dev/null || true
+unhold() {   # $1 how the holding transaction ends: rollback (default) or commit
+  ( printf '%s;\n\\q\n' "${1:-rollback}" >&"$HOLD_IN" ) 2> /dev/null; exec {HOLD_IN}>&-; wait "$HOLD_PID" 2> /dev/null || true
   exec {HOLD_OUT}<&-; rm -rf "$HDIR"; }
 waits() {   # $1 application_name: that session is waiting for a lock now (1) or not (0)
   q "select pg_stat_clear_snapshot(); select count(*) from pg_locks l join pg_stat_activity a using (pid) where a.application_name = '$1' and not l.granted" | tail -1; }
@@ -183,5 +184,60 @@ for f in "$F" "$RB"; do
 done
 [ "$(objs)" = "$after_objs" ] || { echo "FAIL a refused run changed something"; exit 1; }
 pass "the migration and the rollback refuse to run unless the transaction is read committed (ISOLATION_REQUIRED)"
+# A record type's field becoming a link races a staff member's write to their own assigned record (CodeAnt on #255,
+# 9 Dec 2026): each side checks what the other has not committed yet, so without a lock both pass and the stored id
+# becomes a link to a record with a private file. The record check takes its type's row FOR SHARE, which the type
+# change's own row lock conflicts with, so whichever comes second waits and then checks what the first committed. Run
+# both orders, lock-synchronized as above. A fixture of its own, committed (two sessions need to see it).
+q "insert into public.industries (id, name, slug) values ('c7c00000-0000-0000-0000-000000000001', 'Race PA', 'race-pa');
+insert into auth.users (id, email, email_confirmed_at) values ('c7c00000-0000-0000-0000-00000000000c', 'tech@race.test', now());
+insert into public.businesses (id, name, timezone, is_active, onboarding_status, industry_id)
+  values ('c7c00000-0000-0000-0000-0000000000a1', 'Race Co', 'UTC', true, 'active', 'c7c00000-0000-0000-0000-000000000001');
+insert into public.business_members (business_id, user_id, role, status)
+  values ('c7c00000-0000-0000-0000-0000000000a1', 'c7c00000-0000-0000-0000-00000000000c', 'staff', 'active');
+insert into public.crm_record_types (business_id, key, singular, plural, statuses, closed_statuses, fields, enabled) values
+ ('c7c00000-0000-0000-0000-0000000000a1', 'units', 'unit', 'units', '[{\"key\":\"open\",\"label\":\"Open\"}]', '{}', '[]', true),
+ ('c7c00000-0000-0000-0000-0000000000a1', 'jobs', 'job', 'jobs', '[{\"key\":\"new\",\"label\":\"New\"}]', '{}', '[{\"key\":\"ref\",\"label\":\"Ref\",\"type\":\"text\"}]', true);
+insert into public.crm_records (id, business_id, type_key, title, status) values
+ ('c7c00000-0000-0000-0000-0000000000e1', 'c7c00000-0000-0000-0000-0000000000a1', 'units', 'Alarm', 'open');
+insert into public.crm_record_files (business_id, record_id, path, file_name, mime_type, size_bytes, kind, private, status) values
+ ('c7c00000-0000-0000-0000-0000000000a1', 'c7c00000-0000-0000-0000-0000000000e1',
+  'c7c00000-0000-0000-0000-0000000000a1/c7c00000-0000-0000-0000-0000000000e1/x.jpg', 'code.jpg', 'image/jpeg', 100, 'photo', true, 'ready');
+insert into public.crm_records (id, business_id, type_key, title, status, assigned_to) values
+ ('c7c00000-0000-0000-0000-0000000000e2', 'c7c00000-0000-0000-0000-0000000000a1', 'jobs', 'Service', 'new', 'c7c00000-0000-0000-0000-00000000000c');" > /dev/null
+RACE_LINK="update public.crm_record_types set fields = '[{\"key\":\"ref\",\"label\":\"Ref\",\"type\":\"record\",\"target\":\"units\"}]'
+  where business_id = 'c7c00000-0000-0000-0000-0000000000a1' and key = 'jobs';"
+RACE_UNLINK="update public.crm_record_types set fields = '[{\"key\":\"ref\",\"label\":\"Ref\",\"type\":\"text\"}]'
+  where business_id = 'c7c00000-0000-0000-0000-0000000000a1' and key = 'jobs';"
+RACE_STAFF="select set_config('request.jwt.claims', '{\"sub\":\"c7c00000-0000-0000-0000-00000000000c\",\"role\":\"authenticated\"}', true);
+  update public.crm_records set data = '{\"ref\":\"c7c00000-0000-0000-0000-0000000000e1\"}' where id = 'c7c00000-0000-0000-0000-0000000000e2';"
+RACE_RESET="update public.crm_records set data = '{}' where id = 'c7c00000-0000-0000-0000-0000000000e2'; $RACE_UNLINK"
+# the stored id is a live link on the staff member's open job now (1) or not (0)
+leaked() { q "select count(*) from public.crm_records r join public.crm_record_types t on t.business_id = r.business_id and t.key = r.type_key
+  where r.id = 'c7c00000-0000-0000-0000-0000000000e2' and r.data ->> 'ref' = 'c7c00000-0000-0000-0000-0000000000e1'
+    and t.fields @> '[{\"key\":\"ref\",\"type\":\"record\"}]'" | tail -1; }
+SOUT=$(mktemp)
+# 1. the type change first (open, not committed), then the staff write: the write waits, then is refused
+hold "$RACE_LINK"
+SAPP="zpra_staff_${ZSFX}_$RANDOM"
+( PGAPPNAME=$SAPP "${P[@]}" -c "begin" -c "$RACE_STAFF" -c "commit" > "$SOUT" 2>&1 ) & s=$!
+until_waits "$SAPP" "$s" || { unhold; wait $s || true; echo "FAIL a staff write did not wait for a record type's change to a link: $(cat "$SOUT")"; q "$RACE_RESET" > /dev/null; exit 1; }
+unhold commit
+if wait $s; then echo "FAIL a staff write stored a record id under a field that had just become a link"; exit 1; fi
+grep -q PRIVATE_ACCESS_GRANT "$SOUT" || { echo "FAIL expected PRIVATE_ACCESS_GRANT, got: $(cat "$SOUT")"; exit 1; }
+[ "$(leaked)" = 0 ] || { echo "FAIL the staff member's job links to a record with a private file"; exit 1; }
+pass "a staff write racing a field's change to a link waits for it, then is refused (PRIVATE_ACCESS_GRANT)"
+q "$RACE_RESET" > /dev/null
+# 2. the staff write first (open, not committed), then the type change: the change waits, then is refused
+hold "$RACE_STAFF"
+TAPP="zpra_type_${ZSFX}_$RANDOM"
+( PGAPPNAME=$TAPP "${P[@]}" -c "$RACE_LINK" > "$SOUT" 2>&1 ) & s=$!
+until_waits "$TAPP" "$s" || { unhold; wait $s || true; echo "FAIL a field's change to a link did not wait for a staff write in progress: $(cat "$SOUT")"; exit 1; }
+unhold commit
+if wait $s; then echo "FAIL a field became a link over a record id a staff member had just stored"; exit 1; fi
+grep -q PRIVATE_ACCESS_GRANT "$SOUT" || { echo "FAIL expected PRIVATE_ACCESS_GRANT, got: $(cat "$SOUT")"; exit 1; }
+[ "$(leaked)" = 0 ] || { echo "FAIL the staff member's job links to a record with a private file"; exit 1; }
+pass "a field's change to a link racing a staff write waits for it, then is refused (PRIVATE_ACCESS_GRANT)"
+rm -f "$SOUT"
 echo "ALL PASSED ($N checks)"
 ZCLAIM_STATUS=0

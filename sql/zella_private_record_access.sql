@@ -34,6 +34,8 @@
 -- Version guard (DB-3): both read functions must be production's, and the three new functions and two triggers either
 --   absent or exactly this file's, else VERSION_MISMATCH and nothing changes. Safe to run twice (DB-2).
 -- Busy table: waits at most 2 seconds for crm_records and crm_record_types (AI-12), then stops and changes nothing; run it again.
+-- Races: a record write takes its type's row FOR SHARE before checking, so it and a field's change to a link never
+--   both pass on what the other hasn't committed; the second one waits, then checks (CodeAnt on #255, 9 Dec 2026).
 -- Verify: tests/private_record_access/run.sh. Rollback: sql/rollback/zella_private_record_access_rollback.sql (exact).
 -- Owner: needs the owner's approval before production (NN-4). Assignments staff made to themselves before it is
 --   applied are kept; a manager should review records with private details that are assigned to staff.
@@ -59,7 +61,7 @@ begin
   end loop;
   for f in select * from (values
       ('public.zella_record_private_grants(public.crm_records)', '5fcf06b075773331b29d5c173bf4ab78'),
-      ('public.zella_private_record_access_trg()', '9b893cd3c91e9448d58c3d4476af2043'),
+      ('public.zella_private_record_access_trg()', '7101ceda0d1b6de482fba7f77bd0519d'),
       ('public.zella_record_type_link_check()', 'b79fd404283d8e90575673f06f4e7c34')) t(sig, mine) loop
     if to_regprocedure(f.sig) is not null and md5(pg_get_functiondef(to_regprocedure(f.sig))) <> f.mine then
       raise exception 'VERSION_MISMATCH: % exists and is not this file''s version', f.sig;
@@ -109,6 +111,11 @@ begin
       is not distinct from (old.business_id, old.type_key, old.assigned_to, old.closed_at, old.archived_at, old.due_at, old.data) then
     return new;   -- neither the assignee nor the inputs of access changed (an un-archive is checked, reviewer on #255)
   end if;
+  -- One of this type's fields becoming a link (zella_record_type_link_check) would otherwise race this write: each
+  -- would check what the other hasn't committed. The type change holds its row's lock, which this conflicts with, so
+  -- whichever comes second waits, then checks what the first committed (CodeAnt on #255, 9 Dec 2026). Taken for
+  -- server writes too: the type check counts what they store.
+  perform 1 from public.crm_record_types t where t.business_id = new.business_id and t.key = new.type_key for share;
   if auth.uid() is null then return new; end if;   -- server code (service key, jobs): trusted as for every server write
   if public.zella_has_role(new.business_id, array['owner', 'admin', 'manager']) then return new; end if;
   -- only owners, admins and managers assign records, ordinary or private (D-91)

@@ -64,3 +64,10 @@ test("the picker keeps the current assignee when they can no longer be picked", 
   assert.deepEqual(assigneeChoices(list, ""), [{ value: "a", label: "Ana" }]);
   assert.match(records, /assigneeChoices\(roster\.list, assignee\)\.map/);
 });
+
+// CodeAnt design nitpick on #255: the initials beside an assignee's name are decoration, so a screen reader announces
+// the name once, not "JS Jo Smith"
+test("an assignee's initials are hidden from screen readers; the name is read once", () => {
+  const leads = src("../src/BusinessLeads.jsx");
+  assert.match(leads, /<span className="ba-avatar xs" aria-hidden="true">\{initials\(name\)\}<\/span>\{name\}/);
+});
