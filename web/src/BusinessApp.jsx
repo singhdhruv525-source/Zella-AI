@@ -59,6 +59,7 @@ import { useSheetEnhancer } from "./navigation/BottomSheet";
 import { PhoneUi, TodayTop } from "./navigation/phoneContext";
 import { BusinessButton, NeedsYouNow, QuickActionsSheet, SwitcherSheet, useCrmSignals } from "./navigation/CrmPhone";
 import { NewTaskModal } from "./BusinessWork";
+import ExportMailedNotice from "./settings/ExportMailedNotice";
 import { todayConfig } from "./todayConfig";
 
 // The CRM each client business uses (Stitch design). Routes:
@@ -613,6 +614,7 @@ function Workspace({ workspace, workspaces, onSwitch, email, userId, fallbackNam
       {modal === "book" && <BookAppointmentModal workspace={workspace} term={term} initial={bookInitial} onClose={() => setModal(null)} onSaved={saved} />}
       {modal === "test-voice" && <TestVoiceModal workspace={workspace} phone={nav.data?.phone} agent={agent} onClose={() => setModal(null)} onGo={(path) => navigate(`${base}/${path}`)} />}
       {modal === "task" && <NewTaskModal workspace={workspace} onClose={() => setModal(null)} onSaved={saved} />}
+      {workspace?.role === "owner" && <ExportMailedNotice workspace={workspace} />}
 
       {phone && (
         <PhoneBottom hidden={panelOpen}

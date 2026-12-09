@@ -867,6 +867,11 @@
 .cp-card .owner-form-error { margin-bottom: 14px; }
 .cp-button { width: 100%; }
 .cp-card a.cp-button { box-sizing: border-box; text-decoration: none; }   /* a link that looks like the page's one button (NotFound.jsx) */
+/* the export link page's one button: a 44 px touch target on a phone (UX-19; same size as phone-nav.css) */
+@media (max-width: 767px) { .ex-page .cp-button { min-height: 44px; } }
+.ex-files { margin: 0 0 18px; padding-left: 18px; color: var(--text-secondary); }
+.ex-files li { padding: 4px 0; }
+.ex-files a { color: var(--color-primary); font-weight: 600; overflow-wrap: anywhere; }
 .cp-small { margin-top: 14px !important; color: var(--text-muted) !important; font-size: 12px !important; }
 
 .cp-icon {

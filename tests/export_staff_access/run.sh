@@ -16,7 +16,7 @@ pass=0; ok() { echo "PASS $1"; pass=$((pass + 1)); }
 fail() { echo "FAIL $1"; exit 1; }
 
 "${P[@]}" -f "$HERE/cases.sql" > /dev/null || fail "staff reached export content on production's schema"
-ok "a Zella Voice owner, a super admin, the admin who asked, the business's owner and another business's owner (code-verified sessions) read no export job, copied row or stored file and call no export function (30 probes)"
+ok "a Zella Voice owner, a super admin, the admin who asked, the business's owner and another business's owner (code-verified sessions) read no export job, copied row or stored file and call no export function (35 probes)"
 
 "${P[@]}" -c "begin; grant select on public.business_export_rows to authenticated;
   create policy zella_test_leak on public.business_export_rows for select to authenticated using (true); commit;" > /dev/null
@@ -27,6 +27,10 @@ if "${P[@]}" -f "$HERE/cases.sql" > /dev/null 2>&1; then fail "the test missed a
 "${P[@]}" -c "drop policy zella_test_leak on storage.objects" > /dev/null
 "${P[@]}" -f "$HERE/cases.sql" > /dev/null || fail "the copy was not put back"
 ok "the test fails when a read path is opened on purpose (copied rows, then the export bucket), and passes again once closed"
+# with D-88 applied (the owner's download): staff still reach nothing
+"${P[@]}" -f "$REPO/sql/zella_export_owner_delivery.sql" > /dev/null
+"${P[@]}" -f "$HERE/cases.sql" > /dev/null || fail "staff reached export content with D-88 applied"
+ok "with sql/zella_export_owner_delivery.sql applied, the same 35 probes still reach nothing"
 # docs/admin/DEPLOY_ORDER.md (#258, step 2), run exactly as written: it counts the exports that could still have a
 # link the old export_download signed (ready and not expired), and says when the last ends. A fixture, rolled back.
 SEC=$(awk '/^## /{s = ($0 ~ /^## Business exports: Zella Voice staff/)} s' "${DOC:-$REPO/docs/admin/DEPLOY_ORDER.md}" | tr '\n' ' ' | sed 's/  */ /g')

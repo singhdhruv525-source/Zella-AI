@@ -309,6 +309,11 @@
 .zs-move-steps li + li { margin-top: var(--zella-space-2); }
 .zs-move-steps strong { display: block; font-size: 13.5px; }
 .zs-move-steps span { display: block; margin-top: var(--zella-space-1); color: var(--zs-muted); font-size: 13px; overflow-wrap: anywhere; }
+/* The owner's whole business export (OwnerExport.jsx): its two actions meet the 44px tap minimum on phones
+   (Impeccable Design Review on #269); two classes win over the shared .zs-btn and .zs-btn.sm heights */
+@media (max-width: 767px) {
+  .zs-btn.zs-export-action { height: auto; min-height: var(--zella-tap-min); }
+}
 .zs-btn.zs-move-action { min-height: 44px; }   /* two classes: wins over every shared .zs-btn height */
 @media (max-width: 600px) {
   .zs-btn.zs-move-action { align-self: stretch; width: 100%; }

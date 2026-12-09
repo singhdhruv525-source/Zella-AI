@@ -24,7 +24,7 @@ export const LIFECYCLE_PERMISSIONS: Record<string, string> = {
   documents_missing: "businesses.manage",       // the same permission as the Verification queue (documents_queue)
   document_request: "businesses.manage",
   retry_step: "businesses.manage",
-  export_request: "businesses.manage",
+  // no export_request: only the business's owner asks, in the business app (D-88, owner, 4 Dec 2026)
   export_decide: "businesses.manage",   // and the zella_owner role, never the requester (checked again in the database)
   export_status: "security.view",       // the Data lifecycle page's permission
   // no export_download: Zella Voice staff never open or download a business's export (owner decision, 4 Dec 2026)
@@ -34,6 +34,8 @@ export const LIFECYCLE_PERMISSIONS: Record<string, string> = {
 // approves, and the worker writes it to a private bucket where it is kept EXPORT_DAYS. The export is the business's
 // own: no admin action reads, lists or signs a link to its files (owner decision, 4 Dec 2026, PRV-3).
 export const EXPORT_DAYS = 7;
+// the reason zella_owner_export_request records (sql/zella_export_owner_delivery.sql): the business's owner asked
+const OWNER_ASKED = "Asked by the business owner";
 
 // The worker's failure text can name a stored file ("file read failed (500): <path>", business-export/index.ts and
 // logic.ts). The status list keeps what went wrong, never the file's path (PRV-7, BE-5).
@@ -500,14 +502,6 @@ export function lifecycleHandlers(admin: SupabaseClient, fields: Json, kit: Life
     if (m.includes("REASON_REQUIRED")) return new InputError("Give a short reason (it goes in the audit log).");
     return error as unknown as Error;
   };
-  const exportRequest = async () => {
-    const businessId = kit.requireId(fields.businessId);
-    const reason = text(fields.reason, 300);
-    if (reason.length < 3) throw new InputError("Give a short reason (it goes in the audit log).");
-    const { data, error } = await admin.rpc("zella_export_request", { p_business: businessId, p_actor: userId, p_reason: reason });
-    if (error) throw exportError(error);
-    return { id: String(data), businessId, status: "requested" };
-  };
   const exportDecide = async () => {
     if (role !== "zella_owner") throw new InputError("Only a Zella Voice owner can approve or reject an export.", 403);
     const id = kit.requireId(fields.id, "export");
@@ -527,9 +521,11 @@ export function lifecycleHandlers(admin: SupabaseClient, fields: Json, kit: Life
     const jobs = ((data ?? []) as Json[]).map((j) => {
       const p = obj(j.progress);
       // named fields only: how far an export got and until when, never where its files are (BE-5)
-      const keep = ["id", "business_id", "business_name", "status", "requested_by", "request_reason", "decided_by", "decided_at", "decision_reason",
+      // D-88: who asked and when, never the reason or the contents
+      const keep = ["id", "business_id", "business_name", "status", "requested_by", "decided_by", "decided_at", "decision_reason",
         "attempts", "started_at", "finished_at", "expires_at", "last_error", "created_at"];
       return { ...Object.fromEntries(keep.map((k) => [k, j[k] ?? null])), last_error: exportFailureText(j.last_error),
+        asked_by: j.request_reason === OWNER_ASKED ? "The business's owner" : "A Zella Voice admin, before owners asked themselves",
         progress: { tables: Array.isArray(p.tables_done) ? p.tables_done.length : 0, tablesTotal: Number(p.tables_total) || null,
         files: Number(p.files_done) || 0, filesTotal: Number(p.files_total) || null }, mine: j.requested_by === userId };
     });
@@ -541,13 +537,12 @@ export function lifecycleHandlers(admin: SupabaseClient, fields: Json, kit: Life
     documents_missing: documentsMissing,
     document_request: documentRequest,
     retry_step: retryStep,
-    export_request: exportRequest,
     export_decide: exportDecide,
     export_status: exportStatus,
   };
 
   // business_delete_draft and retry_step are audited by their database functions, in the same transaction.
-  // export_request and export_decide are audited by their database functions.
+  // export_decide is audited by its database function.
   const audited: Record<string, (r: Json) => Json | null> = {   // null: already audited (no second row)
     // written by zella_request_documents itself, in the same transaction, once that migration is applied
     document_request: (r) => r.auditedInDatabase ? null : ({ action: "business.documents_requested", business_id: r.businessId, entity_type: "business", entity_id: r.businessId,

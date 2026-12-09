@@ -282,3 +282,55 @@ Deno.test("a sender that already has a name is kept, and a missing or invalid su
   await runOnce(w.deps);
   assertEquals("reply_to" in w.sends[0].body, false);
 });
+
+// D-92 (owner, 4 Dec 2026), D-84: the export email (V6) is stored with a dead placeholder. The sender makes the
+// one-time code as it sends, gives the database only its SHA-256, puts the link in the email in memory, and never
+// writes it back; without the app address, or when the database refuses the link, nothing is sent.
+const PLACEHOLDER = "https://export-link.zella-voice.invalid/";
+const v6 = (over: Json = {}): Json => ({ id: "em1", business_id: "b1", code: "V6", dedupe_key: "email:V6:e5000000-0000-4000-8000-000000000001",
+  to_email: "owner@example.com", subject: "Your data export is ready", html: `<a href="${PLACEHOLDER}">Download your export</a>`,
+  text_body: `Download your export: ${PLACEHOLDER}`, claim_token: "c1", ...over });
+const hex = async (s: string) => [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s)))].map((b) => b.toString(16).padStart(2, "0")).join("");
+
+Deno.test("V6: the one-time link is made at send time; the database gets only its hash; the email carries it, the outbox never", async () => {
+  const w = world({ due: [v6()] });
+  const rpc = w.deps.rpc;
+  w.deps.rpc = (fn, args) => fn === "zella_export_link_mint"
+    ? (w.calls.push({ fn, args }), Promise.resolve({ data: { job: "e5000000-0000-4000-8000-000000000001", business: "b1" }, error: null }))
+    : rpc(fn, args);
+  const st = await runOnce(w.deps);
+  assertEquals(st.sent, 1);
+  const mint = w.calls.filter((c) => c.fn === "zella_export_link_mint");
+  assertEquals(mint.length, 1);
+  assertEquals(mint[0].args.p_email, "em1");
+  assertMatch(String(mint[0].args.p_hash), /^[0-9a-f]{64}$/);
+  const html = String(w.sends[0].body.html), text = String(w.sends[0].body.text);
+  // the code rides in the fragment (#...), which a browser never sends to the server: no access log or referrer holds it
+  const link = /https:\/\/app\.example\.com\/export#j=e5000000-0000-4000-8000-000000000001&(amp;)?t=([0-9a-f]{64})/.exec(html);
+  assert(link, html);
+  assert(!html.includes("/export?") && !text.includes("/export?"), "the code is in the query string");
+  assertEquals(await hex(link![2]), mint[0].args.p_hash, "the link's code is not the one whose hash was stored");
+  assert(text.includes(`t=${link![2]}`) && !html.includes(PLACEHOLDER) && !text.includes(PLACEHOLDER));
+  // nothing written back holds the code: no call other than the send carries it
+  assertEquals(w.calls.some((c) => JSON.stringify(c.args).includes(link![2])), false, "the code was written somewhere");
+});
+
+Deno.test("V6: no app address, or the database refuses the link: nothing is sent and the email fails with a fixed code", async () => {
+  for (const [appUrl, refuse] of [[null, false], ["https://app.example.com", true]] as const) {
+    const w = world({ due: [v6()] });
+    w.deps.appUrl = appUrl;
+    const rpc = w.deps.rpc;
+    w.deps.rpc = (fn, args) => fn === "zella_export_link_mint"
+      ? (w.calls.push({ fn, args }), Promise.resolve(refuse ? { data: null, error: { message: "NOT_READY" } } : { data: { job: "e5000000-0000-4000-8000-000000000001" }, error: null }))
+      : rpc(fn, args);
+    await runOnce(w.deps);
+    assertEquals(w.sends.length, 0, `sent with appUrl ${appUrl}, refuse ${refuse}`);
+    assertEquals(w.calls.filter((c) => c.fn === "zella_finish_platform_email").map((c) => [c.args.p_ok, c.args.p_error]), [[false, "EXPORT_LINK_UNAVAILABLE"]]);
+  }
+});
+
+Deno.test("an email without the placeholder is sent as stored (no link is made)", async () => {
+  const w = world({ due: [v6({ code: "N1", html: "<p>Hi</p>", text_body: "Hi" })] });
+  await runOnce(w.deps);
+  assertEquals([w.sends.length, w.calls.some((c) => c.fn === "zella_export_link_mint")], [1, false]);
+});

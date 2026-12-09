@@ -105,9 +105,85 @@ Deno.test("the worker answers only the server key", async () => {
     }
     assertEquals(called, 0);
     const ok = await handle(new Request("http://fn/business-export", { method: "POST", headers: { authorization: "Bearer server-key" } }));
-    assertEquals(await ok.json(), { ok: true, job: null, status: "nothing_to_do" });
+    assertEquals(await ok.json(), { ok: true, job: null, status: "nothing_to_do", mail: { mailed: 0, failed: 0 } });
     assertEquals((await handle(new Request("http://fn/business-export", { method: "GET" }))).status, 405);
   } finally { globalThis.fetch = real; }
+});
+
+// D-88 (owner, 4 Dec 2026): a ready export an owner asked for is mailed to that owner (V6), every run until it is
+// queued; the database picks the address and keeps it to one email per export; the worker only renders the words.
+import { mailOwners } from "./logic.ts";
+// @ts-ignore: plain JavaScript module shared with the web app
+import { EXPORT_LINK_PLACEHOLDER } from "../_shared/businessEmails.js";
+Deno.test("mailOwners: each ready export gets the V6 email, rendered here, queued by the database; a failure is retried next run", async () => {
+  const calls: { fn: string; args: Record<string, unknown> }[] = [];
+  let failFirst = true;
+  const rpc = async (fn: string, args: Record<string, unknown>) => {
+    calls.push({ fn, args });
+    if (fn === "zella_export_unmailed") return { data: [{ id: "job1", business_id: "b1", business: "Glow Dental", expires_at: "2026-12-11T10:00:00Z" },
+      { id: "job2", business_id: "b2", business: "Harbor Plumbing", expires_at: "2026-12-11T10:00:00Z" }], error: null };
+    if (fn === "zella_export_mail_owner") {
+      if (args.p_id === "job2" && failFirst) { failFirst = false; return { data: null, error: { message: "NOT_AN_OWNER" } }; }
+      return { data: "email-" + args.p_id, error: null };
+    }
+    return { data: null, error: { message: "unknown" } };
+  };
+  const r = await mailOwners(rpc, "https://app.example.com");
+  assertEquals(r, { mailed: 1, failed: 1 });
+  const mails = calls.filter((c) => c.fn === "zella_export_mail_owner");
+  assertEquals(mails.map((m) => m.args.p_id), ["job1", "job2"]);
+  const m = mails[0].args as Record<string, string>;
+  assertEquals(m.p_subject, "Your data export is ready");
+  // D-92/D-84: the stored copy holds only the placeholder; the sender puts the real link in when it sends
+  assertEquals(m.p_html.includes(EXPORT_LINK_PLACEHOLDER) && m.p_text.includes(EXPORT_LINK_PLACEHOLDER), true);
+  assertEquals(/\/export\?|[0-9a-f]{64}/.test(m.p_html + m.p_text), false, "a usable link in the stored copy");
+  assertEquals(m.p_html.includes("Download your export"), true);
+  // the worker never names a recipient: the database picks the owner who asked
+  assertEquals(Object.keys(m).sort(), ["p_html", "p_id", "p_subject", "p_text"]);
+  // no app address: nothing is queued (a link that goes nowhere is never mailed)
+  const none: string[] = [];
+  assertEquals(await mailOwners(async (fn) => { none.push(fn); return { data: [{ id: "job1", business: "Glow Dental" }], error: null }; }, ""), { mailed: 0, failed: 0, skipped: "no_app_url" });
+  assertEquals(none.includes("zella_export_mail_owner"), false);
+  // CodeAnt (PR #269): "https://" alone has no host, so it is no app address either; spaces around a real one are
+  // trimmed, as the rest of the setup does, so the email still goes out
+  assertEquals(await mailOwners(async () => ({ data: [{ id: "job1", business: "Glow Dental" }], error: null }), "https://"), { mailed: 0, failed: 0, skipped: "no_app_url" });
+  const spaced: string[] = [];
+  const s = await mailOwners(async (fn) => { spaced.push(fn); return fn === "zella_export_unmailed" ? { data: [{ id: "job1", business: "Glow Dental" }], error: null } : { data: "email-1", error: null }; },
+    "  https://app.example.com \n");
+  assertEquals([s.mailed, spaced.includes("zella_export_mail_owner")], [1, true]);
+});
+
+Deno.test("runExport mails ready owner exports first, even when there is nothing to export", async () => {
+  const w = world({ claim: null });
+  const seen: string[] = [];
+  const rpc = w.d.rpc;
+  w.d.rpc = async (fn, args) => { seen.push(fn); if (fn === "zella_export_unmailed") return { data: [], error: null }; return rpc(fn, args); };
+  w.d.appUrl = "https://app.example.com";
+  assertEquals((await runExport(w.d)).status, "nothing_to_do");
+  assertEquals(seen[0], "zella_export_unmailed");
+});
+
+// CodeAnt P2 (#269): the mail step's outcome is part of the worker's answer, so a missing app address or failing
+// queueing shows in the run's result instead of disappearing behind "nothing_to_do"
+Deno.test("runExport reports the mail step's outcome: skipped without an app address, failures counted", async () => {
+  const none = world({ claim: null });
+  none.d.appUrl = "";
+  const rpc0 = none.d.rpc;
+  none.d.rpc = async (fn, args) => fn === "zella_export_unmailed" ? { data: [{ id: "job1", business: "Glow Dental" }], error: null } : rpc0(fn, args);
+  assertEquals(await runExport(none.d), { job: null, status: "nothing_to_do", mail: { mailed: 0, failed: 0, skipped: "no_app_url" } });
+
+  const bad = world({ claim: null });
+  bad.d.appUrl = "https://app.example.com";
+  const rpc1 = bad.d.rpc;
+  bad.d.rpc = async (fn, args) => fn === "zella_export_unmailed" ? { data: [{ id: "job1", business: "Glow Dental" }], error: null }
+    : fn === "zella_export_mail_owner" ? { data: null, error: { message: "queue down" } } : rpc1(fn, args);
+  assertEquals(await runExport(bad.d), { job: null, status: "nothing_to_do", mail: { mailed: 0, failed: 1 } });
+
+  const thrown = world({ claim: null });
+  thrown.d.appUrl = "https://app.example.com";
+  const rpc2 = thrown.d.rpc;
+  thrown.d.rpc = async (fn, args) => { if (fn === "zella_export_unmailed") throw new Error("network"); return rpc2(fn, args); };
+  assertEquals(await runExport(thrown.d), { job: null, status: "nothing_to_do", mail: { mailed: 0, failed: 1, skipped: "error" } });
 });
 
 // CodeAnt P2 (#258): the error sent to zella_export_finish goes into the audit log, which staff with audit.view can

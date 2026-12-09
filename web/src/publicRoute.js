@@ -6,6 +6,7 @@
 //   "reschedule", "unsubscribe", "waitlist"   complete customer links
 //   "status", "privacy", "terms"               public pages
 //   "documents"   /documents?d=&t=, a signed document link from an email (DocumentPage.jsx)
+//   "export"      /export#j=&t=, the business owner's export link from the V6 email (ExportLinkPage.jsx, D-92)
 //   "business"    /app and /welcome, the business CRM and its email links
 //   "admin"       / on any other host, and the admin dashboard's own pages (it shows its own "Page not found" inside)
 //   "unknown"     anything else: "Page not found" for someone signed out (a signed in person keeps the dashboard)
@@ -27,6 +28,7 @@ export function publicRoute(pathname, hostname = "") {
   if (/^\/privacy\/?$/.test(path)) return "privacy";
   if (/^\/terms\/?$/.test(path)) return "terms";
   if (/^\/documents\/?$/.test(path)) return "documents";
+  if (/^\/export\/?$/.test(path)) return "export";
   if (/^\/u\/[0-9a-fA-F]{32}\/?$/.test(path)) return "unsubscribe";
   if (/^\/w\/[0-9a-fA-F]{64}\/?$/.test(path)) return "waitlist";
   if (/^\/(app|welcome|pay)(\/|$)/.test(path)) return "business";   // /pay: older Pay now links, redirected into the CRM

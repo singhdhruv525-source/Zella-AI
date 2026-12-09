@@ -39,6 +39,7 @@ begin
         'select count(*) from public.business_export_rows',
         'select count(*) from public.business_export_tables',
         'select count(*) from public.business_export_jobs',
+        'select count(*) from public.business_export_links',
         'select count(*) from storage.objects where bucket_id = ''business-exports''',
         'select count(*) from (select public.zella_export_rows(''e3000000-0000-4000-8000-000000000001'', gen_random_uuid(), ''calls'', null, 10)) x',
         'select count(*) from (select public.zella_export_files(''e3000000-0000-4000-8000-000000000001'', gen_random_uuid())) x'] loop
@@ -47,6 +48,7 @@ begin
         outcome := case when n = 0 then 'none' else 'READ ' || n end;
       exception when insufficient_privilege then outcome := 'refused';
                 when undefined_function then outcome := 'refused';
+                when undefined_table then outcome := 'none';   -- the link table exists only once D-92 is applied
       end;
       insert into probe values (u.who, t, outcome);
     end loop;
@@ -60,7 +62,7 @@ begin
   for p in select * from probe where outcome not in ('refused', 'none') loop
     raise exception '% reached export content: % -> %', p.who, p.what, p.outcome;
   end loop;
-  assert (select count(*) from probe) = 30, 'not every probe ran';
+  assert (select count(*) from probe) = 35, 'not every probe ran';
 end $$;
 
 -- what the probes rest on: no signed-in or anonymous grant on the export tables or functions, and no storage policy
@@ -72,9 +74,13 @@ do $$ begin
                       where p.pronamespace = 'public'::regnamespace and p.proname in ('zella_export_rows', 'zella_export_files', 'zella_export_claim',
                             'zella_export_progress', 'zella_export_finish', 'zella_export_pause', 'zella_export_tables')
                         and has_function_privilege(r, p.oid, 'execute')), 'a signed-in or anonymous role can call an export function';
+  -- the one storage policy that may name the bucket is D-88's: read only, for the owner who asked
+  -- (sql/zella_export_owner_delivery.sql); no other policy names it
   assert not exists (select 1 from pg_policy where polrelid = 'storage.objects'::regclass
-                      and coalesce(pg_get_expr(polqual, polrelid), '') || coalesce(pg_get_expr(polwithcheck, polrelid), '') like '%business-exports%'),
-    'a storage policy names the export bucket';
+                      and coalesce(pg_get_expr(polqual, polrelid), '') || coalesce(pg_get_expr(polwithcheck, polrelid), '') like '%business-exports%'
+                      and not (polname = 'business_exports_owner_select' and polcmd = 'r' and polwithcheck is null
+                               and pg_get_expr(polqual, polrelid) = '((bucket_id = ''business-exports''::text) AND zella_export_object_ok(name))')),
+    'a storage policy other than the owner''s read policy names the export bucket';
   assert (select not public from storage.buckets where id = 'business-exports'), 'the export bucket is public';
 end $$;
 rollback;

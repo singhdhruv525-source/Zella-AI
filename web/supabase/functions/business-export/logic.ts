@@ -6,7 +6,10 @@
 // Progress is saved after each page, each table and every 20 files, so a run that stops resumes where it left off. Out
 // of time, the job is paused (not a failed try); a failure hands it back (approved), and it ends failed after 3 tries.
 
+import { EXPORT_LINK_PLACEHOLDER, renderEmail } from "../_shared/businessEmails.js";
+
 type Json = Record<string, unknown>;
+type Rpc = (fn: string, args: Json) => Promise<{ data: unknown; error: { message?: string } | null }>;
 export type FileRef = { bucket: string; path: string };
 export type Deps = {
   rpc: (fn: string, args: Json) => Promise<{ data: unknown; error: { message?: string } | null }>;
@@ -15,16 +18,46 @@ export type Deps = {
   download: (bucket: string, path: string) => Promise<{ body: Uint8Array; type: string } | "missing">;
   now?: () => number;
   budgetMs?: number;
+  appUrl?: string;   // the app's address, for the V6 email's link (ZELLA_APP_URL)
 };
 export const PAGE = 500;
 
-export type Result = { job: string | null; status: string; tables?: number; files?: number; error?: string };
+export type MailResult = { mailed: number; failed: number; skipped?: string };
+// mail: the V6 email step's outcome, in every answer, so a missing app address or failing queueing is seen (it is
+// left out only when the caller gave no app address at all, as in the tests that don't mail)
+export type Result = { job: string | null; status: string; tables?: number; files?: number; error?: string; mail?: MailResult };
 type Progress = {
   tables_done: string[]; parts: string[]; counts: Record<string, number>;
   cursor: { table: string; after: string | null; part: number } | null;   // the table being read, and where it stopped
   files: FileRef[] | null; files_done: number; missing: string[];         // the file list, taken once for the job
   tables_total: number | null;
 };
+
+// D-88 (owner, 4 Dec 2026): each ready export a business's owner asked for is mailed to that owner (V6, "Your data
+// export is ready", a link to the business's Data management page). The database picks the address and keeps one
+// email per export (zella_export_mail_owner); this only renders the words. Every run tries again until it is queued.
+// The email goes to the outbox, which stays a dry run while email_live is off (ARC-8, NN-3).
+export async function mailOwners(rpc: Rpc, appUrl: string): Promise<MailResult> {
+  const due = await rpc("zella_export_unmailed", { p_limit: 10 });
+  const list = (Array.isArray(due.data) ? due.data : []) as Json[];
+  if (due.error || list.length === 0) return { mailed: 0, failed: due.error ? 1 : 0 };
+  // never a link that goes nowhere: an https address with a host, spaces around it trimmed (as the rest of the setup does)
+  const app = String(appUrl ?? "").trim();
+  let hasHost = false;
+  try { const u = new URL(app); hasHost = u.protocol === "https:" && u.hostname.length > 0; } catch { hasHost = false; }
+  if (!hasHost) return { mailed: 0, failed: 0, skipped: "no_app_url" };
+  let mailed = 0, failed = 0;
+  for (const job of list) {
+    try {
+      // the stored copy gets the placeholder, never a link: the sender puts the one-time link in as it sends (D-92, D-84)
+      const m = renderEmail("V6", { business: String(job.business), role: "owner", appUrl: app, exportLink: EXPORT_LINK_PLACEHOLDER } as unknown as Parameters<typeof renderEmail>[1],
+        { strict: true }) as { subject: string; html: string; text: string };
+      const r = await rpc("zella_export_mail_owner", { p_id: String(job.id), p_subject: m.subject, p_html: m.html, p_text: m.text });
+      if (r.error) failed++; else mailed++;
+    } catch { failed++; }
+  }
+  return { mailed, failed };
+}
 
 // A file error without the file's path ("file read failed (500): <path>" -> "file read failed (500)"); other errors
 // carry table names only. Pure, so it is tested without the worker.
@@ -33,6 +66,15 @@ export function pathFreeError(raw: string): string {
 }
 
 export async function runExport(d: Deps): Promise<Result> {
+  // first the emails for exports already ready, so a failed email never waits for the next export; its outcome goes
+  // into the answer (no addresses or links in it, PRV-7)
+  const mail = d.appUrl === undefined ? undefined
+    : await mailOwners(d.rpc, d.appUrl).catch((): MailResult => ({ mailed: 0, failed: 1, skipped: "error" }));
+  const result = await exportOne(d);
+  return mail ? { ...result, mail } : result;
+}
+
+async function exportOne(d: Deps): Promise<Result> {
   const now = d.now ?? Date.now, started = now(), budget = d.budgetMs ?? 120_000;
   const claimed = await d.rpc("zella_export_claim", {});
   if (claimed.error) return { job: null, status: "try_again", error: claimed.error.message };

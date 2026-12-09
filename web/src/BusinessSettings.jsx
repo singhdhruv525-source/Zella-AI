@@ -17,6 +17,7 @@ import { AccessPage, ApprovalsPage, FailedWorkPage, SecurityLogPage } from "./Bu
 import NumberMovesPanel from "./settings/NumberMovesPanel";
 import { TeamPage } from "./BusinessTeam";
 import DeleteAccount from "./settings/DeleteAccount";
+import OwnerExport from "./settings/OwnerExport";
 import { KnowledgePage } from "./BusinessKnowledge";
 import { RecordSettingsPage } from "./BusinessRecords";
 import { IntegrationsPage, LeadSourcesPage, ReportsPage } from "./BusinessMore";
@@ -1067,7 +1068,7 @@ function registry(w) {
       page("team", "Team access", (c) => only(manage, <AccessPage workspace={w} userId={c.userId} refreshKey={0} onNotice={c.onNotice} />), "roles revoke"),
       page("privacy", "Privacy", (c) => <Privacy w={w} onOpenPerson={c.onOpenPerson} onNotice={c.onNotice} />, "recordings export delete policy"),
       page("audit", "Audit history", () => only(manage, <SecurityLogPage workspace={w} refreshKey={0} />), "changes log"),
-      page("data", "Data management", () => <DataExport w={w} />, "export retention deletion"),
+      page("data", "Data management", () => <><DataExport w={w} /><OwnerExport w={w} /></>, "export retention deletion"),
     ] },
     { key: "reports", label: "Reports and preferences", icon: "monitoring", items: [
       page("dashboard", "Dashboard preferences", lazyNeeds("Dashboard preferences aren't available yet.", "Today opens first; each report remembers its period while you're on it.")),

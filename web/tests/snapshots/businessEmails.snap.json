@@ -307,9 +307,9 @@
  },
  "V6": {
   "subject": "Your data export is ready",
-  "preheader": "The export you asked for is ready to download. The link works for 7 days.",
-  "text": "Zella Voice, Harbor Hair Studio\nExport\n\nYour export is ready\n\nThe export you asked for is ready to download. The link works for 7 days.\n\nDownload: https://app.example.com/settings/data\n\n____\nSent to Morgan Hale, the owner of Harbor Hair Studio.\nWhy you got this: You got this because this affects your calls or your account.\nChange who gets it: Service notices are always sent. To send a copy to someone else too, go to Settings > Notifications.\nQuestions? Reply to this email or write to support@example.com.\nZella Voice sends this email about the Zella Voice account of Harbor Hair Studio. Zella Voice LLC.",
-  "html": "56771c736f0c02c177406dcf34911cc9a883b704ba21860652a6606fe8821c19"
+  "preheader": "The export you asked for is ready. The button opens a Zella Voice page where you download it. The link works for 7 days, only for this export. Please don't forward this email.",
+  "text": "Zella Voice, Harbor Hair Studio\nExport\n\nYour export is ready\n\nThe export you asked for is ready. The button opens a Zella Voice page where you download it. The link works for 7 days, only for this export. Please don't forward this email.\n\nDownload your export: https://app.example.com/export#j=00000000-0000-4000-8000-000000000000&t=sample\n\n____\nSent to Morgan Hale, the owner of Harbor Hair Studio.\nWhy you got this: You got this because this affects your calls or your account.\nChange who gets it: Service notices are always sent. To send a copy to someone else too, go to Settings > Notifications.\nQuestions? Reply to this email or write to support@example.com.\nZella Voice sends this email about the Zella Voice account of Harbor Hair Studio. Zella Voice LLC.",
+  "html": "d86b03f1519c493db4e29859be69dba48450278b96ba77b995eb9d9bb2c9d392"
  },
  "M1": {
   "subject": "Your account is read only until $1,079.00 is paid",

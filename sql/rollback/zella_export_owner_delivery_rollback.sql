@@ -1,0 +1,70 @@
+-- Rollback of sql/zella_export_owner_delivery.sql (D-88): puts back production's zella_export_request exactly (md5
+-- f47b159a55dbc664012efcc5f31a91d3) from zella_function_archive, and drops the functions and the storage policy the file
+-- added. The two columns on business_export_jobs, and the table of link hashes (business_export_links), are dropped
+-- only while nothing uses them; once an owner export was mailed or its pop-up closed, or a link was made, they stay
+-- (no record is lost; DB-4). Emails already queued stay in the outbox.
+-- After it, no one can open an export's files (the owner download goes; the admin download was removed by PR #258).
+-- Safe to run twice. Refuses on drift (ROLLBACK_DRIFT). Run with sql/rollback/run.sh.
+begin;
+do $$ begin
+  if current_setting('transaction_isolation') <> 'read committed' then
+    raise exception 'ISOLATION_REQUIRED: run this file at read committed, not %', current_setting('transaction_isolation');
+  end if;
+end $$;
+select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
+do $$
+declare
+  sig constant text := 'public.zella_export_request(uuid,uuid,text)';
+  prior text; cur text := md5(pg_get_functiondef(to_regprocedure(sig))); f record; d text;
+begin
+  select definition into prior from public.zella_function_archive where migration = 'zella_export_owner_delivery' and signature = sig;
+  if prior is null and cur = 'f47b159a55dbc664012efcc5f31a91d3' then return; end if;   -- never applied, or rolled back
+  if prior is null or md5(prior) <> 'f47b159a55dbc664012efcc5f31a91d3' or cur <> '885cf72b1ade7d6e5c97a9b49c13fc3d' then
+    raise exception 'ROLLBACK_DRIFT: % is not the version sql/zella_export_owner_delivery.sql installed (md5 %)', sig, cur;
+  end if;
+  -- check everything before changing anything
+  for f in select * from (values
+    ('public.zella_export_link_mint(uuid,text)', '4ebe9d3adb81869c533c8c16a1c980ab'),
+    ('public.zella_export_link_open(uuid,text)', '8c0ebad4e9603b5d02967dffe0c86570'),
+    ('public.zella_export_mail_owner(uuid,text,text,text)', 'bc066b6e282b0bd170b1ec21ea04a4fa'),
+    ('public.zella_export_may_open(uuid)', '4d18e96082fa136c7390bc495fc0baea'),
+    ('public.zella_export_object_ok(text)', '9675303ebf8f0f40f6429707b015ba89'),
+    ('public.zella_export_unmailed(integer)', '5884ea490a06288073460ea22c5b92aa'),
+    ('public.zella_owner_export_files(uuid)', 'ab1afca87589bbbc24b9caf90df45fdf'),
+    ('public.zella_owner_export_request(uuid)', '7bdd7c7146d420f756c03a1021024385'),
+    ('public.zella_owner_export_seen(uuid)', '54510370639e0dcce03665abef2d19c6'),
+    ('public.zella_owner_exports(uuid)', '34f2533f474d85a5831c05305d6de835')) v(sig, want) loop
+    if to_regprocedure(f.sig) is not null and md5(pg_get_functiondef(to_regprocedure(f.sig))) <> f.want then
+      raise exception 'ROLLBACK_DRIFT: % changed since this migration', f.sig;
+    end if;
+  end loop;
+  select pg_get_expr(polqual, polrelid) into d from pg_policy where polrelid = 'storage.objects'::regclass and polname = 'business_exports_owner_select';
+  if d is not null and d <> '((bucket_id = ''business-exports''::text) AND zella_export_object_ok(name))' then
+    raise exception 'ROLLBACK_DRIFT: business_exports_owner_select changed since this migration';
+  end if;
+
+  execute prior;
+  drop policy if exists business_exports_owner_select on storage.objects;
+  drop function if exists public.zella_owner_export_files(uuid);
+  drop function if exists public.zella_owner_export_seen(uuid);
+  drop function if exists public.zella_owner_exports(uuid);
+  drop function if exists public.zella_owner_export_request(uuid);
+  drop function if exists public.zella_export_mail_owner(uuid, text, text, text);
+  drop function if exists public.zella_export_unmailed(integer);
+  drop function if exists public.zella_export_object_ok(text);
+  drop function if exists public.zella_export_may_open(uuid);
+  drop function if exists public.zella_export_link_open(uuid, text);
+  drop function if exists public.zella_export_link_mint(uuid, text);
+  -- the link hashes: dropped only while there are none (an export link already mailed keeps its record)
+  if to_regclass('public.business_export_links') is not null and not exists (select 1 from public.business_export_links) then
+    drop table public.business_export_links;
+  end if;
+  if not exists (select 1 from public.business_export_jobs where owner_email_id is not null or owner_notice_seen_at is not null) then
+    alter table public.business_export_jobs drop column if exists owner_email_id, drop column if exists owner_notice_seen_at;
+  end if;
+  if md5(pg_get_functiondef(to_regprocedure(sig))) <> 'f47b159a55dbc664012efcc5f31a91d3' then
+    raise exception 'ROLLBACK_DRIFT: % did not return to production''s version', sig;
+  end if;
+  delete from public.zella_function_archive where migration = 'zella_export_owner_delivery' and signature = sig;
+end $$;
+commit;

@@ -11,7 +11,7 @@
 // While email_live is off the database hands out nothing to send (rows become test mode). Without a sender address or
 // the provider key, step 2 is skipped and nothing is claimed.
 // @ts-ignore: plain JavaScript module shared with the web app
-import { renderEmail } from "../_shared/businessEmails.js";
+import { EXPORT_LINK_PLACEHOLDER, renderEmail } from "../_shared/businessEmails.js";
 // @ts-ignore: plain JavaScript module shared with the web app
 import { appPath } from "../_shared/pageKeys.js";
 import { queueBillingEmails } from "../_shared/billingEmails.ts";
@@ -84,6 +84,30 @@ export function notificationEmail(n: Json, appUrl: string | null, supportEmail: 
 function fixedCode(e: unknown): string {
   const m = e instanceof Error ? e.message : "";
   return m.length <= 60 && /^[A-Z][A-Z0-9_]*(:[A-Za-z0-9_]+)*$/.test(m) ? m : "SEND_FAILED";
+}
+
+// D-92 (owner, 4 Dec 2026), D-84: the export email (V6) is stored with a dead placeholder where its link goes. As it is
+// sent, a 64 character random code is made here, only its SHA-256 goes to the database (zella_export_link_mint), and
+// the link is put into this one send, in memory. The code is never written back, logged or returned, so no stored
+// email, log or admin view holds a working link. The link opens the app's /export page, which has a button; the job and
+// code ride in the fragment (#j=&t=), which never reaches the server's logs.
+async function sha256Hex(s: string): Promise<string> {
+  const h = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s));
+  return [...new Uint8Array(h)].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+async function withExportLink(e: Json, body: Json, d: Deps): Promise<boolean> {
+  const html = str(body.html), text = str(body.text);
+  if (!html.includes(EXPORT_LINK_PLACEHOLDER) && !text.includes(EXPORT_LINK_PLACEHOLDER)) return true;   // not an export link email
+  if (!/^https:\/\/[^\s/]+/.test(d.appUrl ?? "")) return false;
+  const code = [...crypto.getRandomValues(new Uint8Array(32))].map((b) => b.toString(16).padStart(2, "0")).join("");
+  const minted = await d.rpc("zella_export_link_mint", { p_email: e.id, p_hash: await sha256Hex(code) });
+  const job = (minted.data as Json | null)?.job;
+  if (minted.error || typeof job !== "string" || !/^[0-9a-f-]{36}$/.test(job)) return false;
+  // in the fragment: a browser never sends it to the server, so no access log, proxy or referrer holds the code
+  const link = `${String(d.appUrl).replace(/\/+$/, "")}/export#j=${job}&t=${code}`;
+  body.html = html.split(EXPORT_LINK_PLACEHOLDER).join(link.replace("&", "&amp;"));
+  body.text = text.split(EXPORT_LINK_PLACEHOLDER).join(link);
+  return true;
 }
 
 export async function runOnce(d: Deps): Promise<Stats> {
@@ -160,7 +184,10 @@ export async function runOnce(d: Deps): Promise<Stats> {
     if (reply) body.reply_to = reply;
     if (Array.isArray(e.cc) && e.cc.length) body.cc = e.cc;
     let r: { ok: boolean; status: number; id?: string; error?: string };
-    try { r = await d.send(body, `${str(e.business_id)}:${str(e.dedupe_key)}`); } catch { r = { ok: false, status: 0, error: "provider unreachable" }; }
+    let linked = false;
+    try { linked = await withExportLink(e, body, d); } catch { linked = false; }
+    if (!linked) r = { ok: false, status: 0, error: "EXPORT_LINK_UNAVAILABLE" };   // never sent without its link (nor with the placeholder)
+    else try { r = await d.send(body, `${str(e.business_id)}:${str(e.dedupe_key)}`); } catch { r = { ok: false, status: 0, error: "provider unreachable" }; }
     await d.rpc("zella_finish_platform_email", {
       p_id: e.id, p_claim_token: e.claim_token, p_ok: r.ok, p_provider_id: r.id ?? null, p_error: r.ok ? null : (r.error ?? `HTTP ${r.status}`),
     });

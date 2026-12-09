@@ -506,12 +506,14 @@ Deno.test("retry_step: only internal steps, with the admin as actor; database an
 });
 
 // SET-DL-EXPORT: the request and approve actions
-Deno.test("export_request and export_decide: who may, and the database's answers in words", async () => {
-  const calls: Call[] = [];
-  const ok = rpcAdmin((c) => ({ data: c.fn === "zella_export_request" ? "job-1" : "approved", error: null }), calls);
-  assertEquals(await lifecycleHandlers(ok, { businessId: A, reason: "Owner asked for a copy" }, kit, "admin-1", "support_admin").handlers.export_request(), { id: "job-1", businessId: A, status: "requested" });
-  assertEquals(calls[0], { fn: "zella_export_request", args: { p_business: A, p_actor: "admin-1", p_reason: "Owner asked for a copy" } });
-  await assertRejects(() => lifecycleHandlers(ok, { businessId: A, reason: "x" }, kit, "admin-1").handlers.export_request(), InputError, "reason");
+// D-88 (owner, 4 Dec 2026): only the business's owner asks for an export, in the business app; no Zella Voice admin
+// can ask from here. A Zella Voice owner still decides, and the decision shows only who asked and when.
+Deno.test("export_decide: only a Zella Voice owner decides; no admin can ask for an export here (D-88)", async () => {
+  assertEquals("export_request" in LIFECYCLE_PERMISSIONS, false, "export_request must not be an admin action");
+  for (const role of ["zella_owner", "super_admin", "support_admin", null]) {
+    assertEquals("export_request" in lifecycleHandlers(rpcAdmin(() => ({ data: null, error: null }), []), {}, kit, "u", role).handlers, false, String(role));
+  }
+  const ok = rpcAdmin(() => ({ data: "approved", error: null }), []);
   for (const role of ["super_admin", "support_admin", null]) {
     const c: Call[] = [];
     const err = await assertRejects(() => lifecycleHandlers(rpcAdmin(() => ({ data: "approved", error: null }), c), { id: B, approve: true }, kit, "u", role).handlers.export_decide(), InputError);
@@ -519,12 +521,21 @@ Deno.test("export_request and export_decide: who may, and the database's answers
   }
   assertEquals(await lifecycleHandlers(ok, { id: B, approve: true }, kit, "owner-2", "zella_owner").handlers.export_decide(), { id: B, status: "approved" });
   await assertRejects(() => lifecycleHandlers(ok, { id: B, approve: "yes" }, kit, "owner-2", "zella_owner").handlers.export_decide(), InputError, "approve or reject");
-  for (const [message, status] of [["OWN_REQUEST", 403], ["EXPORT_OPEN", 409], ["NOT_REQUESTED", 409], ["REASON_REQUIRED", 400]] as const) {
+  for (const [message, status] of [["OWN_REQUEST", 403], ["NOT_REQUESTED", 409], ["REASON_REQUIRED", 400]] as const) {
     const bad = rpcAdmin(() => ({ data: null, error: { message } }), []);
-    const fn = message === "EXPORT_OPEN" ? lifecycleHandlers(bad, { businessId: A, reason: "a reason" }, kit, "u", "zella_owner").handlers.export_request
-      : lifecycleHandlers(bad, { id: B, approve: false, reason: "r" }, kit, "u", "zella_owner").handlers.export_decide;
-    assertEquals(((await assertRejects(fn, InputError)) as InputError).status, status);
+    assertEquals(((await assertRejects(lifecycleHandlers(bad, { id: B, approve: false, reason: "r" }, kit, "u", "zella_owner").handlers.export_decide, InputError)) as InputError).status, status);
   }
+});
+
+Deno.test("export_status: who asked and when, never the reason, the contents or where the files are (D-88)", async () => {
+  const job = { id: A, business_id: B, business_name: "Glow Dental", status: "requested", requested_by: "owner-of-b", request_reason: "Asked by the business owner",
+    progress: { parts: [`${A}/tables/calls/0001.json`] }, manifest_path: `${A}/manifest.json`, created_at: "2026-12-04T10:00:00Z" };
+  const admin = { from: () => { const c: Record<string, unknown> = {}; for (const m of ["select", "order", "limit"]) c[m] = () => c;
+    c.then = (r: (v: unknown) => unknown) => r({ data: [job], error: null }); return c; } } as unknown as SupabaseClient;
+  const out = await lifecycleHandlers(admin, {}, kit, "zv-owner", "zella_owner").handlers.export_status() as { jobs: Record<string, unknown>[] };
+  const text = JSON.stringify(out);
+  assertEquals(["request_reason", "manifest", "tables/calls"].some((x) => text.includes(x)), false, text);
+  assertEquals([out.jobs[0].business_name, out.jobs[0].created_at, out.jobs[0].asked_by], ["Glow Dental", "2026-12-04T10:00:00Z", "The business's owner"]);
 });
 
 // Owner decision, 4 Dec 2026: a business's export is its own; Zella Voice staff never open or download it, whatever
