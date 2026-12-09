@@ -612,6 +612,52 @@ most often needed:
   one holds later ones back, but one waiting for its parent (`WAITING`) doesn't, so while that event waits (retries up
   to 6 hours apart, quarantined after 7 days) a C1 or A2 made from a later Stripe event reads the earlier
   `collection_method`. B1 and A3 from our own scheduled sweep before Stripe's event is applied use the earlier mode too. H1 carries the owner's chosen value. An applied update that recorded no mode (before owner-pay's handler recorded `collection_method`) is not known: A2, A3, B1 and C1 then use neutral words (`autoPayUnknown`), never a card charge, and the file refuses to apply before that handler (CodeAnt on #687, 8 Dec 2026). The recorded mode counts only once the row's current Stripe subscription's `customer.subscription.updated` was applied: Checkout reuses a cancelled business's row and keeps the old subscription's `collection_method` in metadata, so until then the new one is "not reported yet", on (CodeAnt on #687, thread 4839467556). A trigger the file adds, `zella_billing_mode_new_subscription` (before update of `external_subscription_id`), takes the replaced subscription's `collection_method` off the row when the subscription id changes (when the statement leaves it at the value it had, written again unchanged included, since a BEFORE trigger can't tell the two apart; a different value written in the same statement is kept), so a recorded mode is always one recorded under the row's current subscription; a new subscription whose applied update recorded no mode is then not known (neutral words), never the old one's mode (CodeAnt nitpick on #687, 8 Dec 2026). Owner-pay's and extra-line money rules' readers of `collection_method` then read the new subscription as not reported yet (on), their own rule for Checkout. C1 checks for an unknown mode before its no-card line (CodeAnt design nitpick). The file and its rollback set `lock_timeout` 2s (the other call-path files' value) before their DDL on `subscriptions` (backend review, AI-12): the file uses CREATE OR REPLACE TRIGGER (SHARE ROW EXCLUSIVE, so the call gate's reads never wait behind it); the rollback's DROP TRIGGER takes ACCESS EXCLUSIVE, at most 2 s. The index on `billing_events` is built under a 5 s `statement_timeout`, since `lock_timeout` bounds only the wait for its lock (CodeAnt nitpick). The test's databases use #740's shared name claim, `tests/lib/name_claim.sh` (on main since 8 Dec 2026; the copy this PR carried before is deleted), which checks the lookup after a drop by its exit status and never expands the coprocess variables bare under `set -u`.
+- **D-107, a plain apology instead of technical errors (owner, 5 Dec 2026):** when the AI receptionist can't be
+  served or synced, the business's Receptionist page shows "Sorry, Zella Voice has a technical issue with your
+  receptionist. We're working to fix it as soon as possible." and never the technical reason
+  (`agent_config_versions.sync_error`, `assistant_deliveries.problems`), which can quote AI model settings (D-96). Only
+  Zella Voice admins see the reason (AI and phone pages, through `owner-provision-business` with the server key). The
+  database stops sending it to members (`UX-3`): `sql/zella_receptionist_problem_privacy.sql` (built, not applied)
+  replaces the table wide SELECT on `agent_config_versions` with column grants that leave out `sync_error`, and
+  `zella_assistant_delivery_status` (owners, admins and managers only; staff and viewers are refused) gives them the status flag and when the last problem happened, never the reason.
+  A later migration that adds a column to `agent_config_versions` must grant it to `authenticated` itself when members
+  should read it (the file refuses to run over a changed column list). The page shows the apology when the published version's
+  sync failed, or when the last call couldn't be served and none has been served since (`zella_assistant_delivery_status`:
+  the flag and when, never the reason). When that status loads it decides alone, so a failed version the separately
+  read versions list still shows after its replacement went live brings no false apology; when it doesn't load, a failed
+  published version in the list still shows the apology, and anything else shows "Couldn't check whether calls can use
+  your receptionist. Try again." rather than nothing (8 Dec 2026, CodeAnt nitpicks). Only owners, admins and managers open the receptionist editor that shows it; staff and viewers don't see the editor or the apology. Recorded in `docs/ARCHITECTURE.md` (D-107,
+  §23.1f). Known, not changed here: a call that can't be served (`not_ready`) tells the owners "The Zella Voice team has
+  been told what to fix", but that path raises no platform alert; the team sees it on the admin pages only. The page
+  compares the problem's and the last served call's times to the microsecond (the database's precision), so a call
+  served within the same millisecond after the problem clears the apology. The rollback runs its archived definition
+  only when it is production's version exactly, and refuses a missing function or archive row (8 Dec 2026, CodeAnt).
+  The file also refuses any privilege on `agent_config_versions`, on the table or on any one column, for any role
+  other than the table's owner and `service_role`, besides the expected SELECT for `authenticated` granted by the
+  owner: one write grant, a grant to `anon`, PUBLIC or any other role, or `authenticated`'s SELECT from another grantor
+  (which the owner's revoke would leave, `sync_error` with it) or with the grant option (which the revoke takes away
+  and the rollback couldn't give back exactly) stops it. `service_role`'s grants are never checked or
+  narrowed. After its grants it checks that `authenticated` reads every column but `sync_error` (8 Dec 2026, CodeAnt
+  nitpicks; the guard first looked only at `authenticated`, `anon` and PUBLIC, and before that used
+  `has_table_privilege`, which doesn't see column grants). The rollback requires each state's grants exactly, every
+  grantee, privilege, grantor and grant option on the table and every column besides the owner's and `service_role`'s:
+  with nothing archived and production's function it does nothing only when they are exactly the owner's table wide
+  SELECT for `authenticated`, and with the archive only when they are exactly the file's column grants; anything else
+  (a SELECT on `sync_error` alone, or the table wide SELECT with an UPDATE beside it, both used to pass) is
+  `ROLLBACK_DRIFT`, nothing changed (8 Dec 2026, CodeAnt nitpick). The Receptionist page reads the status on its own,
+  so the apology still shows when the versions list fails to load (it used to stop the page before the status could
+  show), and a read whose latest refresh failed never decides: the page used to keep showing the last status it read
+  after a refresh failed, so an old "all fine" could hide a problem that started since; now it shows "Couldn't check
+  whether calls can use your receptionist. Try again." (or the apology, when a freshly read versions list shows the
+  published version failed). When the status read failed and the versions list loaded, that notice has its own Try
+  again ("Trying again…" while it reads the status again), since the page's error banner, which has one, shows only
+  when the versions read fails (8 Dec 2026, CodeAnt nitpick). The wording is unchanged. The test checks every column from the catalog (members read
+  all but `sync_error`, anon none) and fails the run when it can't drop a database it made. It claims its database and
+  template names for the whole run through main's `tests/lib/name_claim.sh` (#740, since 8 Dec 2026; main's
+  `build_live.sh` refuses any other build naming either, so no file lock is held), refuses a template passed in whose
+  build fingerprint is stale rather than let it be rebuilt, and drops only what it made, by recorded OID under a held
+  claim (`receptionist_problem_privacy_claim.sh`; 8 Dec 2026, CodeAnt: an inline copy could drop by name a database
+  another builder made after the run stopped early).
 - **D-135, erasure clears the lost reason (owner, 5 Dec 2026):** erasing a customer (`PRV-5`) also clears
   `customers.lost_reason`, the free text staff write when a lead is marked lost (`zella_set_lead_stage`). Built in
   `sql/zella_erase_customer_lost_reason.sql`, stacked on PR #680, not applied. The same file makes `zella_set_lead_stage`

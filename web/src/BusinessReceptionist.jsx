@@ -7,6 +7,7 @@ import { PhoneField } from "./formFields";
 import { formatDay, formatTime } from "./businessTime";
 import { useEmergencyPolicy } from "./useEmergencyPolicy.js";
 import { emergencyCheckNotice, handoverEmergencyNote } from "./emergencyPolicy.js";
+import { editorProblem, statusRetry } from "./receptionistProblem";
 
 const SETTINGS_DIDNT_LOAD = "Your AI receptionist's settings didn't load. Try again.";
 
@@ -22,7 +23,8 @@ const AFTER_HOURS = [
   ["info_only", "Only answer questions"],
 ];
 // Set when a call fetches the receptionist (sql/zella_assistant_delivery.sql): "live" once a call has used this version,
-// "failed" when the settings couldn't be sent (the reason is shown). Rules the server checks apply from the next call either way.
+// "failed" when the settings couldn't be sent. The business sees a plain apology, never the technical reason, which the
+// database keeps for Zella Voice admins (D-107). Rules the server checks apply from the next call either way.
 const SYNC = { none: ["Not used yet", ""], pending: ["Waiting for the next call", "warning"], live: ["Live on calls", "success"], failed: ["Calls can't use it", "danger"] };
 const STATUS = { draft: "Draft", valid: "Checked", invalid: "Needs fixes", published: "Published", superseded: "Earlier version" };
 const SAY = {
@@ -212,7 +214,19 @@ function Editor({ agent, base, onSaved }) {
   );
 }
 
-function Versions({ workspace, versions, onRestored }) {
+// The receptionist notice: the apology or the "couldn't check" line, with its own Try again when the status read failed
+// and nothing else on the page offers one (statusRetry, CodeAnt nitpick on #291); "Trying again…" while it reads again.
+function ProblemNotice({ text, retry }) {
+  if (!text) return null;
+  return (
+    <div className="ba-banner ba-problem-notice" role="status">
+      <span>{text}</span>
+      {retry && <button type="button" className="ba-btn sm" disabled={retry.busy} onClick={retry.run}>{retry.busy ? "Trying again…" : "Try again"}</button>}
+    </div>
+  );
+}
+
+function Versions({ workspace, versions, apology, retry, onRestored }) {
   const [busy, setBusy] = useState("");
   const [problem, setProblem] = useState("");
   async function restore(v) {
@@ -229,6 +243,7 @@ function Versions({ workspace, versions, onRestored }) {
       <div className="ba-panel-head"><div className="ba-panel-title"><div><h2>Versions</h2><p>Every saved change, newest first.</p></div></div></div>
       <div className="ba-panel-body">
         {problem && <div className="ba-banner error" role="alert"><span>{problem}</span></div>}
+        <ProblemNotice text={apology} retry={retry} />
         {!versions.length ? <Empty title="No versions yet">The first change you save appears here.</Empty> : (
           <ul className="ba-list">
             {versions.map((v) => {
@@ -237,7 +252,7 @@ function Versions({ workspace, versions, onRestored }) {
                 <li key={v.id} className="ba-list-row">
                   <div>
                     <strong>Version {v.version}, {STATUS[v.status] ?? v.status}</strong>
-                    <small>{formatDay(v.created_at, workspace.timezone)}, {formatTime(v.created_at, workspace.timezone)}{v.sync_error ? `, ${v.sync_error}` : ""}</small>
+                    <small>{formatDay(v.created_at, workspace.timezone)}, {formatTime(v.created_at, workspace.timezone)}</small>
                   </div>
                   <div className="ba-form-actions">
                     {v.status === "published" && <Pill tone={syncTone}>{syncText}</Pill>}
@@ -260,7 +275,7 @@ export function ReceptionistEditor({ workspace, agent, onNotice, stacked }) {
     if (!agent || !canManage) return null;
     const [current, versions] = await Promise.all([
       supabase.rpc("zella_agent_config_current", { p_agent_id: agent.id }),
-      supabase.from("agent_config_versions").select("id, version, status, sync_status, sync_error, created_at, config")
+      supabase.from("agent_config_versions").select("id, version, status, sync_status, created_at, config")
         .eq("agent_id", agent.id).order("version", { ascending: false }).limit(20),
     ]);
     const list = orThrow(versions);
@@ -269,20 +284,41 @@ export function ReceptionistEditor({ workspace, agent, onNotice, stacked }) {
     if (!base) throw current.error ?? new Error(SETTINGS_DIDNT_LOAD);
     return { base, versions: list };
   }, [agent?.id, canManage]);
+  // The flag and when (never the reason, D-107), read on its own: it decides the apology when it loads, even when the
+  // versions list didn't (CodeAnt on #291); when it doesn't, the list is the fallback (receptionistProblem.js).
+  const delivery = useLoad(async () => {
+    if (!agent || !canManage) return null;
+    const { data: status, error: statusError } = await supabase.rpc("zella_assistant_delivery_status", { p_business_id: workspace.id });
+    if (statusError || !status) throw statusError ?? new Error("no delivery status");
+    return status;
+  }, [agent?.id, canManage, workspace.id]);
+  // useLoad keeps the last data through a reload, so the notice doesn't blink while both are read again; when a reload
+  // fails that data is stale, and editorProblem never lets it decide (CodeAnt on #291)
+  // while the notice's own Try again reads the status again, it still counts as failed, so the notice keeps its words and
+  // shows "Trying again…" instead of blinking out (useLoad clears the error as a read starts)
+  const [retrying, setRetrying] = useState(false);
+  const statusFailed = Boolean(delivery.error) || retrying;
+  const apology = editorProblem({
+    status: delivery.data, statusFailed, versions: data?.versions ?? null, versionsFailed: Boolean(error),
+  });
+  const reloadAll = () => { delivery.reload(); return reload(); };
+  const retry = statusRetry({ statusFailed, versionsFailed: Boolean(error) })
+    ? { run: async () => { setRetrying(true); try { await delivery.reload(); } finally { setRetrying(false); } }, busy: retrying } : null;
 
   if (!agent) return null;
   if (!canManage) return <p className="ba-muted pad-top">An owner, admin or manager can change what the AI receptionist says.</p>;
   return (
     <>
-      <Notice error={error} onRetry={reload} plain={error === SETTINGS_DIDNT_LOAD} />
+      <Notice error={error} onRetry={reloadAll} plain={error === SETTINGS_DIDNT_LOAD} />
+      {!data && <ProblemNotice text={apology} retry={retry} />}
       {loading && !data && <p className="ba-muted">Loading…</p>}
       {data && (
         <div className={stacked ? "ba-stack-1" : "ba-grid-2"} style={{ marginTop: 16 }}>
           <Editor key={data.versions.find((v) => v.status === "published")?.id ?? "none"} agent={agent} base={data.base} onSaved={(published, version) => {
             if (published) onNotice?.(`Version ${version} published. Rules apply from the next call; wording changes wait for the AI receptionist update.`);
-            reload();
+            reloadAll();
           }} />
-          <Versions workspace={workspace} versions={data.versions} onRestored={(version) => { onNotice?.(`Brought back as version ${version}. Rules apply from the next call; wording changes wait for the AI receptionist update.`); reload(); }} />
+          <Versions workspace={workspace} versions={data.versions} apology={apology} retry={retry} onRestored={(version) => { onNotice?.(`Brought back as version ${version}. Rules apply from the next call; wording changes wait for the AI receptionist update.`); reloadAll(); }} />
         </div>
       )}
     </>

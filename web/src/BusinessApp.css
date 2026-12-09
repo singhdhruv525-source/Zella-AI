@@ -1216,6 +1216,7 @@ html:not([data-zella-icons="ready"]) .ba-icon { color: transparent !important; }
   /* .ba-btn in the selector: phone-nav.css loads later and sets .pn-sheet-foot .ba-btn to 44px at the same weight */
   .pn-sheet-foot .ba-btn.ba-call-primary { flex: 1 1 100%; justify-content: center; min-height: var(--zella-tap-primary); font-size: var(--zella-text-base); }
   .ba-check-notice .ba-btn.sm { height: auto; min-height: var(--zella-tap-min); }
+  .ba-problem-notice .ba-btn.sm { height: auto; min-height: var(--zella-tap-min); }
 }
 .ba-draft { background: var(--ba-subdued); border: 1px dashed var(--ba-border-strong); border-radius: 10px; padding: 10px 12px; }
 .ba-draft-label { margin: 0 0 4px; font-size: 12px; font-weight: 600; color: var(--ba-muted); display: flex; gap: 8px; align-items: center; }
