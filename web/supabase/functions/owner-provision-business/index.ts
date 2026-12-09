@@ -1764,6 +1764,9 @@ async function agentsList(admin: SupabaseClient) {
         delivery: served && {
           lastOutcome: served.last_outcome, lastAt: served.last_at, served7d: served.served_7d, notReady7d: served.not_ready_7d,
           unknownNumber7d: served.unknown_number_7d, forwardedUsage7d: served.forwarded_usage_7d,
+          // sql/zella_delivery_summary_outcomes.sql (CodeAnt round 3 on #679): undefined until it is applied
+          closedUsage7d: served.closed_usage_7d, overCallLimit7d: served.over_call_limit_7d,
+          forwardedPayment7d: served.forwarded_payment_7d, closedPayment7d: served.closed_payment_7d,
           lastProblems: served.last_problems, lastProblemAt: served.last_problem_at, servedVersion: served.served_version,
           publishedVersion: served.published_version, syncStatus: served.published_sync_status, syncError: served.published_sync_error,
         },
