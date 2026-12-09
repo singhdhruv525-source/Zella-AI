@@ -616,6 +616,19 @@ Recommended fix: a new version-guarded SQL file adding the `businesses.manage` c
 
 ## 5. Decisions
 
+- **Dedicated receptionist, step 3 part 5: `assistant-sync` is event-based, with a 15-minute safety sweep (owner
+  direction, 9 Dec 2026):** built, not applied (`sql/zella_assistant_sync_wake.sql`). Marking a business wanted or
+  dirty calls the function once per debounced moment (the `zella_kick_platform_emails` pattern: a database event ->
+  `net.http_post`, the secret in Vault), with `not_before` = the row's debounced time (60 s, 10 s for a publish); the
+  function answers 202 and runs then in the background. A burst of edits keeps one time, so one call (a wake log,
+  `assistant_sync_wakes`, dedupes). The timer is only a safety net (every 15 minutes; orphans daily), counts due rows
+  through indexes and makes no HTTP call when nothing is due. Both jobs are created switched off and nothing is
+  called until `assistant_sync_url` is set. Tests: 33 checks with the test server's recording `net.http_post` (one
+  wake after a mark, one for a burst of 5, zero calls when nothing is due) and 3 Deno tests. Open: confirm the edge
+  runtime keeps a background task alive for up to 70 s (`EdgeRuntime.waitUntil`). Lesson: in PL/pgSQL a literal
+  `'...'::regprocedure` is folded when the statement is planned, so guard a function that may not exist with
+  `to_regprocedure(...)`, not a cast.
+
 - **Dedicated receptionist, step 3 part 4: outgoing calls on the business's own assistant and number (D-276 spec
   §5.4, Q5):** built, not applied (`sql/zella_dedicated_receptionist_outbound.sql`, n8n `call-plan.js`). New
   `zella_call_config(business, preferred_number)`: switch off or outside the pilot = today's config exactly; else the
@@ -649,7 +662,7 @@ Recommended fix: a new version-guarded SQL file adding the `businesses.manage` c
   under an hour old and anything already queued are kept; nothing while the switch is off).
   `zella_provider_deletion_assistant_check` is for `provider-deletions` (next part). Tests: 16 Deno unit tests (an
   injected fake Vapi and a local fake server through `VAPI_API_BASE`) and 14 end-to-end cases of the worker against the
-  real queue on the isolated copy (every §8.3 row). No schedule is created; the owner's deploy step adds it. Open:
+  real queue on the isolated copy (every §8.3 row). It is woken by events, with a 15-minute safety sweep (step 3 part 5). Open:
   `metadata.zella_env` (spec §3.2) isn't in the payload yet, so staging and production must keep separate Vapi
   organisations (`VEN-2`).
 

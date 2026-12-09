@@ -2343,6 +2343,9 @@ after (`NN-4`).
    deploy, `REL-7`) any time after step 6; with `dedicated_receptionist_live` off nothing changes (the database gives
    no saved answer). Verify: the deployed version equals the reviewed source, and a test call's log line reads
    `assistant` (built) as before. Tests: `web/supabase/functions/voice-rules/logic_test.ts`.
+   All background work in steps 7 to 12 is **event-based, with a 15-minute safety sweep** (owner direction, 9 Dec
+   2026): marking work wakes the worker once per debounced moment (step 12); timers only catch retries, back-off and
+   stuck sends, and call nothing when nothing is due.
 8. **What the workers need from the database** (spec §3.5 to §3.7). Apply `sql/zella_assistant_sync_worker.sql` after
    step 5 (read committed; 3 second lock wait). It changes `zella_assistant_sync_claim` by one exact text replacement
    (part 2's `8fe09ee4` -> `064078dbbd8b2d8b1c3c1cfce5e414c2`, archived) and adds `zella_assistant_queue_orphans` and
@@ -2354,12 +2357,13 @@ after (`NN-4`).
 9. **Deploy `assistant-sync`** (owner's approval, one deploy, `REL-7`; `verify_jwt` off, the server key is compared in
    the function; secrets `VAPI_API_KEY` and `ZELLA_SERVER_SECRET_KEY` already exist for `provider-deletions`). Nothing
    is sent while `dedicated_receptionist_live` is off (the database answers `dry_run`). A harmless check (`REL-9`): a
-   `GET` answers 405. The schedule (every minute `POST {}`, daily `POST {"task":"orphans"}`) is a separate approval;
-   none is created by the files. Tests: `web/supabase/functions/assistant-sync/*_test.ts` (16) and the end-to-end cases
+   `GET` answers 405. It is woken by events, not polled: step 12 wires the wake and its safety net. No per-minute
+   schedule exists or is wanted. Tests: `web/supabase/functions/assistant-sync/*_test.ts` (16) and the end-to-end cases
    in `tests/assistant_sync_worker/run.sh`.
 10. **`provider-deletions` learns assistants** (spec §3.5). Deploy `provider-deletions` (owner's approval, one deploy,
    `REL-7`) after step 8: it calls `zella_provider_deletion_assistant_check`, and without step 8 that check can't be
-   asked, so no assistant is deleted and the run answers 502 (`dispatch_failed`). Nothing is sent while `vapi_deletion_live` is off. Calls are
+   asked, so no assistant is deleted and the run answers 502 (`dispatch_failed`). How `provider-deletions` is woken is
+   not changed by this work. Nothing is sent while `vapi_deletion_live` is off. Calls are
    unchanged. Tests: `web/supabase/functions/provider-deletions/handle_test.ts` (16) and
    `tests/provider_deletions_assistant_worker/run.sh`.
 11. **Outgoing calls on the business's own assistant and number** (spec §5.4). Apply
@@ -2374,3 +2378,18 @@ after (`NN-4`).
    `sql/rollback/zella_dedicated_receptionist_outbound_rollback.sql` (exact). Tests:
    `tests/dedicated_receptionist_outbound/run.sh` (30 checks), `tests/tenant_isolation/suite/dedicated_receptionist_outbound_test.sql`,
    `node n8n/test.mjs`.
+12. **Event-based wake of `assistant-sync`, with a 15-minute safety sweep** (owner direction, 9 Dec 2026). Apply
+   `sql/zella_assistant_sync_wake.sql` after step 8 (read committed; 3 second lock wait). `zella_assistant_mark_wanted`
+   and `zella_assistant_mark_dirty` (part 2's `1e0d7b7d` and `0e63d89c` -> `f55da172` and `0f50335d`, archived) then
+   call the function once per debounced moment (`net.http_post`, body `{ task: 'sync', not_before }`, the
+   `X-Zella-Secret` made inside Vault as `zella_assistant_sync_secret`); the function answers 202 at once and runs at
+   `not_before` (60 s after an edit, 10 s after a publish; a burst of edits makes one call). Nothing is called until
+   the owner sets `assistant_sync_url` to the function's https address (owner's step). The safety net is two pg_cron
+   jobs created **switched off**: `zella_assistant_sync_safety` (every 15 minutes: the slow sweep, then a call only
+   when rows are due: retries, back-off, verifies, a send stuck 10 minutes) and `zella_assistant_sync_orphans` (daily
+   03:17, only while `dedicated_receptionist_live` is on); turning each on is the owner's step. Verify:
+   `select md5(pg_get_functiondef('public.zella_assistant_mark_dirty(uuid,text)'::regprocedure));` returns
+   `0f50335d915e9923e95710e0715a5ca5`. Rollback: `sql/rollback/zella_assistant_sync_wake_rollback.sql` (exact; removes
+   the jobs, the secret, the address setting and the wake log). Tests: `tests/assistant_sync_wake/run.sh` (33 checks),
+   `web/supabase/functions/assistant-sync/wake_test.ts`. Provider fact to confirm on the first real run: the edge
+   runtime keeps a background task (`EdgeRuntime.waitUntil`) alive for up to 70 s after answering.
