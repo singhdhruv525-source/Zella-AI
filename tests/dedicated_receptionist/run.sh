@@ -51,7 +51,11 @@ q "update public.platform_settings set value = '{\"mode\":\"pilot\",\"business_i
 [ "$(fp)" = "$FP" ] && ok "two tables, seven functions, the switch off, the empty pilot, 30 a minute, both tables listed as not guarded" || bad "fp $(fp)"
 [ "$(q "select string_agg(key, ',' order by key) from public.zella_migration_settings where migration = 'zella_dedicated_receptionist'")" = "assistant_sync_per_minute,dedicated_receptionist_live,dedicated_receptionist_scope" ] \
   && ok "the three settings are recorded, so the rollback removes only them" || bad "recorded"
-[ "$(q "select count(*) from pg_class where relname = 'live_switch_catalog'")" = 0 ] && ok "no live switch catalog here (not applied): nothing listed, no error" || bad "catalog"
+# production has live_switch_catalog (sql/zella_live_switches.sql, 9 Dec); an older base doesn't: both are covered
+CAT0=$(q "select to_regclass('public.live_switch_catalog') is not null")
+if [ "$CAT0" = t ]; then
+  [ "$(q "select sort from public.live_switch_catalog where key = 'dedicated_receptionist_live'")" = 180 ] && ok "the first apply lists the switch in production's live switch catalog" || bad "catalog first apply"
+else ok "no live switch catalog on this base: nothing listed, no error"; fi
 v=$(cat "$FILE" "$RB" | grep -c "__MD5_"); [ "$v" = 0 ] && ok "every md5 pin is filled" || bad "unfilled md5 pins $v"
 
 # row security and grants: server only (TEN-2, SEC-14)
@@ -161,12 +165,13 @@ q "insert into public.platform_settings (key, value) values ('zdr_unrelated_live
 [ "$(fp)" = "$FP0" ] && [ "$(q "select count(*) from public.zella_migration_settings where migration = 'zella_dedicated_receptionist'")" = 0 ] \
   && [ "$(q "select count(*) from public.platform_settings where key = 'zdr_unrelated_live'")" = 1 ] && ok "rollback is exact: tables, functions, its settings and listings gone; other settings kept" || bad "after rb $(fp)"
 
-# the live switch catalog, when it exists (sql/zella_live_switches.sql, pending)
-q "create table public.live_switch_catalog (key text primary key, sort smallint not null default 100); insert into public.live_switch_catalog values ('calls_live', 30)" > /dev/null
+# the live switch catalog: production's, or one made here on an older base
+[ "$CAT0" = t ] || q "create table public.live_switch_catalog (key text primary key, sort smallint not null default 100); insert into public.live_switch_catalog values ('calls_live', 30)" > /dev/null
+OTHERS=$(q "select string_agg(key, ',' order by key) from public.live_switch_catalog where key <> 'dedicated_receptionist_live'")
 "${P[@]}" -d "$DB" -f "$FILE" > /dev/null 2>&1 && "${P[@]}" -d "$DB" -f "$FILE" > /dev/null 2>&1 && ok "applies again, twice, with a live switch catalog" || bad "reapply catalog"
-[ "$(q "select string_agg(key, ',' order by key) from public.live_switch_catalog")" = "calls_live,dedicated_receptionist_live" ] && ok "the switch is listed in the catalog" || bad "catalog row"
+[ "$(q "select count(*) from public.live_switch_catalog where key = 'dedicated_receptionist_live'")" = 1 ] && [ "$(q "select string_agg(key, ',' order by key) from public.live_switch_catalog where key <> 'dedicated_receptionist_live'")" = "$OTHERS" ] && ok "the switch is listed in the catalog, once, the others untouched" || bad "catalog row"
 [ "$(fp)" = "$FP" ] && ok "the same objects as the first apply" || bad "fp again $(fp)"
-"${P[@]}" -d "$DB" -f "$RB" > /dev/null 2>&1 && [ "$(q "select string_agg(key, ',' order by key) from public.live_switch_catalog")" = "calls_live" ] && ok "rollback removes only its catalog row" || bad "rb catalog"
+"${P[@]}" -d "$DB" -f "$RB" > /dev/null 2>&1 && [ "$(q "select string_agg(key, ',' order by key) from public.live_switch_catalog")" = "$OTHERS" ] && ok "rollback removes only its catalog row" || bad "rb catalog"
 "${P[@]}" -d "$DB" -f "$FILE" > /dev/null 2>&1 && [ "$(fp)" = "$FP" ] && ok "applies again after the rollback" || bad "final apply"
 
 echo; [ $fails = 0 ] && echo "ALL PASSED" || echo "$fails FAILED"
