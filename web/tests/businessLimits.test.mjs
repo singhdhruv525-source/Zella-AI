@@ -63,7 +63,7 @@ test("the Phone numbers card's action buttons are 44 px targets on a phone (UX-1
   const numbersCard = cards.slice(cards.indexOf("export function NumbersCard"));
   assert.match(numbersCard, /<div className="bd-row-actions po-actions">/);
   const css = readFileSync(new URL("../src/OwnerPages.css", import.meta.url), "utf8");
-  assert.match(css, /@media \(max-width: 760px\) \{ \.po-actions > button \{[^}]*min-height: var\(--zella-tap-min\);/);
+  assert.match(css, /@media \(max-width: 767px\) \{ \.po-actions > button \{[^}]*min-height: var\(--zella-tap-min\);/);
 });
 
 // CodeAnt on #688 (PhoneTab.jsx): "Ask to buy a number" on the Phone tab opens the Orders and moves dialog, whose answer
