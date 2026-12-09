@@ -291,7 +291,7 @@ function AgentPanel({ a, available, ctx, asOf, onBack }) {
 const routingForm = (rt) => ({ transfer_enabled: rt.transfer_enabled !== false, transfer_number: rt.transfer_number ?? "", fallback_number: rt.fallback_number ?? "",
   transfer_route: rt.transfer_route ?? "primary", transfer_open_hours_only: rt.transfer_open_hours_only !== false });
 
-function RoutingDialog({ rt, businessId, onClose, done }) {
+export function RoutingDialog({ rt, businessId, onClose, done }) {   // exported for web/tests/render (one-outcome render test)
   const [start] = useState(() => routingForm(rt));
   const [f, setF] = useState(start);
   const set = (k, v) => setF({ ...f, [k]: v });

@@ -6,7 +6,7 @@
 import { LIVE_SWITCHES } from "../copy/liveSwitches.js";
 import { settingLabel } from "../copy/settingLabels.js";
 import { humanize } from "../copy/labels.js";
-import { decideOutcome, failureNote, listOrNull } from "../copy/secondPerson.js";
+import { decideOutcome, failureText, listOrNull } from "../copy/secondPerson.js";
 import { formatCount, formatMonthDay } from "../lib/format.js";
 
 // ---------- views and addresses ----------
@@ -283,9 +283,9 @@ export function askStopWords(r) {
   return r?.repeated ? "Someone had already asked. Yours is recorded too, and the two Zella Voice owners were alerted again. Nothing has stopped yet."
     : "Sent to the two Zella Voice owners. Nothing has stopped yet.";
 }
-// A failed cancel is an error, and says "Nothing was changed" only for a server refusal (failureNote, UX-10).
+// A failed cancel is an error, and says "Nothing was changed" only for a server refusal, once (failureText, UX-10).
 export function cancelFailWords(e) {
-  return `${e?.message || "The request couldn't be canceled."} ${failureNote(e)}`;
+  return failureText(e, "The request couldn't be canceled.");
 }
 
 // "Stop something": the first switch that is on and that this person can turn off or ask to stop.

@@ -5,6 +5,7 @@ import { createRoot } from "react-dom/client";
 import { flushSync } from "react-dom";
 import { GuardConfirm } from "../../src/ui/ConfirmPopup.jsx";
 import { rpc } from "../../src/admin/adminOps.jsx";
+import { RoutingDialog } from "../../src/admin/aiphone/ReceptionistsView.jsx";
 
 const CASES = [
   ["known code, 400", { error: { message: "FALLBACK_NEEDS_NUMBER" }, status: 400 }],
@@ -28,11 +29,15 @@ async function run() {
     globalThis.__answer = answer;
     const host = document.createElement("div"); document.body.append(host);
     const root = createRoot(host);
-    flushSync(() => root.render(
-      <GuardConfirm title="Edit transfers" confirmLabel="Save" onClose={() => {}}
+    // the real routing dialog (ReceptionistsView.jsx, "Edit transfers") for the call routing refusals; the same
+    // GuardConfirm path with its own call for the rest
+    const routing = /^(known code|raw text|words with)/.test(name) || name === "lost answer";
+    flushSync(() => root.render(routing
+      ? <RoutingDialog rt={{ transfer_enabled: true, transfer_number: "+12125550123", fallback_number: "+12125550124" }} businessId="b" onClose={() => {}} done={() => {}} />
+      : <GuardConfirm title="Edit transfers" confirmLabel="Save" onClose={() => {}}
         onConfirm={async ({ reason }) => { await rpc("zella_admin_routing_save", { p_business_id: "b", p_rules: {}, p_reason: reason }); }} />));
     await tick();
-    const reason = document.querySelector("textarea, input:not([type=hidden])");
+    const reason = document.querySelector("textarea") ?? document.querySelector("input:not([type=hidden])");   // the reason box (a textarea in GuardConfirm)
     setValue(reason, "Owner asked for this");
     await tick();
     const save = [...document.querySelectorAll("button")].find((b) => b.textContent.trim() === "Save");

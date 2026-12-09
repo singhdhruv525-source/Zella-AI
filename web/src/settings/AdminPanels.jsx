@@ -14,7 +14,7 @@ import { settingLabel } from "../copy/settingLabels";
 import RecordingPolicy from "./panels/RecordingPolicy";
 import DataRetention from "./panels/DataRetention";
 import AccessRequests from "../admin/AccessRequests";
-import { failureNote } from "../copy/secondPerson";
+import { failureText } from "../copy/secondPerson";
 import { keyRows } from "../admin/aiPhone.js";
 import { NO_ANSWER, figureRows, readWeeklyReports, reportError, scheduleFacts, weekLabel } from "./weeklyReport";
 import { fromZoneInputKeeping, toZoneInput, viewerZone, zoneName } from "../lib/time";
@@ -355,7 +355,7 @@ function RoleMatrix({ data, reload, canEdit }) {
                 form.setValues((v) => ({ ...v, ...Object.fromEntries(done.map((x) => [x.key, initial[x.key]])) }));
                 reload();
                 const rest = changed.filter((x) => !done.includes(x)).map((x) => x.label).join(", ");
-                throw Object.assign(new Error(`Asked for ${done.map((x) => x.label).join(", ")}. ${e.message} ${failureNote(e)} Not asked yet: ${rest}. Try again to ask for ${rest} only.`), { handled: true });
+                throw Object.assign(new Error(`Asked for ${done.map((x) => x.label).join(", ")}. ${failureText(e)} Not asked yet: ${rest}. Try again to ask for ${rest} only.`), { handled: true });
               }
               done.push(r);
             }
