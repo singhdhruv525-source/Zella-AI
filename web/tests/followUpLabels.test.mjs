@@ -33,7 +33,7 @@ test("a follow up skipped during the pause reads paused, with a pause status, no
 
 test("a callback skipped during the pause says so in the timeline", () => {
   const cb = { reason: "missed_call", status: "needs_review", outcome: "message_only", updated_at: "2026-12-05T11:00:00Z", due_at: "2026-12-05T09:00:00Z" };
-  assert.equal(callbackLine("Call back", cb, stop, ", due Dec 5"), "Call back, paused: plan payment needed");
+  assert.equal(callbackLine("Call back", cb, stop, ", due Dec 5"), "Call back, paused for payment");
   assert.equal(callbackLine("Call back", { ...cb, outcome: "no_answer" }, stop, ", due Dec 5"), "Call back, due Dec 5");
   assert.equal(callbackLine("Call back", cb, null, ", due Dec 5"), "Call back, due Dec 5", "state unknown: nothing claimed");
 });

@@ -35,9 +35,10 @@ export function followStatus(item, stop, done) {
   return done ? ["Done", "success"] : ["Open", "warning"];
 }
 
-// a callback's timeline line: its reason, then "paused: plan payment needed" when skipped during the pause, else the
-// rest given (", done" or ", due <day>")
+// a callback's timeline line: its reason, then "paused for payment" when skipped during the pause (the owner's
+// wording, 9 Dec 2026), else the rest given (", done" or ", due <day>")
+export const CALLBACK_PAUSED = "paused for payment";
 export function callbackLine(reason, cb, stop, rest) {
-  if (pausedForPayment(cb, stop)) return `${reason}, ${PAYMENT_PAUSED.charAt(0).toLowerCase()}${PAYMENT_PAUSED.slice(1)}`;
+  if (pausedForPayment(cb, stop)) return `${reason}, ${CALLBACK_PAUSED}`;
   return `${reason}${rest}`;
 }
