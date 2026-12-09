@@ -10,7 +10,7 @@ export function SummaryTile({ label, value, previous, loaded, error, onRetry, ic
   const s = tileState({ value, previous, loaded, error });
   const Tag = onOpen ? "button" : "div";
   return (
-    <Tag type={onOpen ? "button" : undefined} className={`zb-tile zb-tile-${s.kind}${live ? " zb-live" : ""}`} onClick={onOpen}>
+    <Tag type={onOpen ? "button" : undefined} className={`zb-tile zb-tile--${s.kind}${live ? " zb-live" : ""}`} onClick={onOpen}>
       <span className="zb-tile-label">{icon && <Icon name={icon} />}{label}</span>
       {s.kind === "loading" && <span className="zb-tile-skeleton" aria-label="Loading…" />}
       {(s.kind === "value" || s.kind === "zero") && <span className="zb-tile-value">{s.text}</span>}

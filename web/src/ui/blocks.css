@@ -20,7 +20,7 @@ button.zb-tile:focus-visible { outline: 2px solid var(--zella-focus); outline-of
 .zb-tile::before { content: ""; position: absolute; inset: 0 auto 0 0; width: 3px; border-radius: var(--zella-radius-card) 0 0 var(--zella-radius-card); background: var(--zella-biz-deep); }
 .zb-tile-label { display: inline-flex; align-items: center; gap: var(--zella-space-1); color: var(--zella-text-secondary); font-size: var(--zella-text-sm); font-weight: 500; }
 .zb-tile-value { font-family: var(--zella-display); font-size: var(--zella-text-kpi); font-weight: 600; line-height: 1; font-variant-numeric: tabular-nums; }
-.zb-tile-zero .zb-tile-value { color: var(--zella-text-secondary); }
+.zb-tile--zero .zb-tile-value { color: var(--zella-text-secondary); }
 .zb-tile-missing { display: flex; flex-wrap: wrap; align-items: center; gap: var(--zella-space-2); color: var(--zella-text-faint); font-size: var(--zella-text-sm); }
 .zb-tile-skeleton { display: block; height: var(--zella-space-6); width: 60%; border-radius: var(--zella-radius-sm); background: var(--zella-subtle); }
 .zb-tile-trend { display: inline-flex; align-items: center; gap: var(--zella-space-1); font-size: var(--zella-text-xs); color: var(--zella-text-secondary); }

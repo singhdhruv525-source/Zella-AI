@@ -31,7 +31,7 @@ function words(w) {
   return {
     customer: w.customer, customers: w.customers, appointment: w.booking, appointments: w.bookings,
     booking: w.booking, bookings: w.bookings, job: w.job, jobs: w.jobs, staff: w.staff, staff_plural: w.staffPlural,
-    service: w.service, services: w.services, lead: w.lead, leads: w.leads, plan: w.plan, plans: w.plans,
+    service: w.service, services: w.services, lead: w.lead, leads: w.leads, ...(w.plan ? { plan: w.plan, plans: w.plans } : {}),
   };
 }
 
@@ -51,7 +51,7 @@ export const PREVIEW_INDUSTRIES = {
     location: "New York, US", on: ["scheduling", "checkins", "waitlist", "money"],
     w: { customer: "Patient", customers: "Patients", booking: "Appointment", bookings: "Appointments", job: "Treatment",
       jobs: "Treatments", staff: "Provider", staffPlural: "Providers", service: "Treatment", services: "Treatments",
-      lead: "New patient", leads: "New patients", plan: "Recall", plans: "Recalls" },
+      lead: "New patient", leads: "New patients" },
   }),
   hvac: sample({
     slug: "hvac", name: "Northwind Heating and Air", industryName: "HVAC", operationsLabel: "Field operations",
@@ -65,15 +65,14 @@ export const PREVIEW_INDUSTRIES = {
     location: "Boston, US", on: ["scheduling", "checkins", "waitlist", "money", "tables"],
     w: { customer: "Guest", customers: "Guests", booking: "Reservation", bookings: "Reservations", job: "Reservation",
       jobs: "Reservations", staff: "Team member", staffPlural: "Restaurant staff", service: "Dining service",
-      services: "Dining services", lead: "Inquiry", leads: "Inquiries", plan: "Standing reservation",
-      plans: "Standing reservations" },
+      services: "Dining services", lead: "Inquiry", leads: "Inquiries" },
   }),
   "beauty-salon": sample({
     slug: "beauty-salon", name: "Lumen Hair Studio", industryName: "Beauty salon", operationsLabel: "Salon operations",
     location: "Austin, US", on: ["scheduling", "checkins", "waitlist", "money"],
     w: { customer: "Client", customers: "Clients", booking: "Appointment", bookings: "Appointments", job: "Service",
       jobs: "Services", staff: "Stylist", staffPlural: "Stylists", service: "Beauty service", services: "Beauty services",
-      lead: "Lead", leads: "Leads", plan: "Standing appointment", plans: "Standing appointments" },
+      lead: "Lead", leads: "Leads" },
   }),
 };
 

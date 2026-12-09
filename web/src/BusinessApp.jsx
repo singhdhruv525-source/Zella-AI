@@ -925,6 +925,8 @@ function Preview() {
   );
 }
 
+// Phase 1 mock-ups of the redesigned CRM: development only, loaded when opened (web/src/preview/PhaseOneMockup.jsx).
+const PhaseOneMockup = lazy(() => import("./preview/PhaseOneMockup"));
 // The owner onboarding journey, loaded only when it is opened (web/src/onboarding/).
 const OwnerOnboarding = lazy(() => import("./onboarding/OwnerOnboarding"));
 // /pay and the emailed Pay now link /pay/invoice/<id>: redirects into the CRM's own payment pages (web/src/billing/PayPage.jsx).
@@ -940,5 +942,6 @@ export default function BusinessApp() {
   if (/^\/pay(\/|$)/.test(path)) return <Suspense fallback={<Loading text="Loading…" />}><PayPage /></Suspense>;
   if (path.startsWith("/welcome")) return <Welcome />;
   if (import.meta.env.DEV && path.startsWith("/app/preview")) return <Preview />;
+  if (import.meta.env.DEV && path.startsWith("/app/mockup")) return <Suspense fallback={null}><PhaseOneMockup /></Suspense>;
   return <BusinessHome />;
 }
