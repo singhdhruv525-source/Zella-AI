@@ -2113,3 +2113,50 @@ time after cards 08 and 09; nothing else depends on it, and no function body, ta
 Tests: `tests/service_role_default_grants/run.sh` (its fixture grants `service_role` first, as production has it).
 Checked once by hand on a throwaway Postgres 17 cluster too (8 Dec 2026), where the table privileges include maintain:
 apply, second apply, exact rollback twice, apply again.
+
+## Google profile sign-in (owner decisions D-87 and D-90, 4 Dec 2026; plan `docs/plans/2026-12-04-google-profile-sign-in.md` (pull request #265))
+
+Four pull requests, in order: the database (`sql/zella_google_profile_sign_in.sql`), the `google-profile` edge
+function, the n8n Review Replies workflow, then the Reviews page. `reviews_live` stays off through all four and is
+turned on only by the owner, one business first. Each step needs the owner's approval (`NN-4`):
+
+1. Read only, before applying: run `tests/google_profile/pre_apply_check.sql` on production. It returns four values
+   and nothing else: old typed-in links (each becomes unverified and inert, and its owners get one alert), businesses
+   whose typed-in location another business also typed in, approved Google replies not yet posted (they wait and are
+   marked "not posted" after 7 days unless the owner links the same profile), and whether `reviews_live` is on (it
+   must be off). Also confirm read only that the ten functions the file changes have the md5s in its header.
+2. Apply `sql/zella_google_profile_sign_in.sql` in its place in `docs/admin/deploy-order.txt`: only after
+   `sql/zella_business_email_mailbox.sql`, `sql/zella_business_clock.sql` and #682's `sql/zella_payment_stop_sends.sql`
+   are applied (steps 4 and 5 say why; their version guards accept only the versions from before this file). #682 is
+   not merged yet (9 Dec 2026): its file and its line in `docs/admin/deploy-order.txt` arrive with it, so #682 merges
+   before this pull request, and this step can't be approved or rehearsed until both are on main (CodeAnt on #268;
+   `tests/google_profile/run.sh` makes #682's change itself meanwhile). Read committed; it takes the schema change
+   lock. Verify:
+   `select count(*) from public.zella_function_archive where migration = 'zella_google_profile_sign_in';` is 10, and
+   `select count(*) from public.review_sources where verification = 'google_sign_in';` is 0.
+   Until the Reviews page update ships, the old "enter the two numbers" form answers with an error and saves nothing.
+   The old Review Replies workflow's `zella_review_ingest` then records nothing (`claim_required`); the n8n pull request
+   switches it to `zella_review_ingest_for`, which names the fetch claim. `reviews_live` is off, so nothing is fetched meanwhile.
+3. Rollback if needed: `sql/rollback/zella_google_profile_sign_in_rollback.sql` (refuses while `reviews_live` is on or
+   if a function changed since; keeps connections and links once anyone connected). It locks `platform_settings`
+   against writes (reads go on; a row lock would lock nothing while `reviews_live` has no row) and the connections
+   table first, so neither can change under it: turning `reviews_live` on or inserting it, or a sign-in saving its
+   connection, waits for it (CodeAnt on #267). A connection deleted with its business (account deletion, business
+   purge) takes its Vault refresh token with it (trigger `zella_google_profile_connection_gone`; a rollback that keeps the connections keeps it, and drops it only with
+   the table).
+   The file and its rollback wait at most 2 seconds for each lock they need (`lock_timeout`, after the schema change
+   lock): a lock held elsewhere stops them with nothing changed; run them again once it is gone. An owner alert for an old link that failed at the apply is sent again by
+   a re-run of the file (its audit row says `owner_told`).
+4. `sql/zella_business_email_mailbox.sql` (built, not applied) also edits `zella_oauth_state_issue`. Its version guard
+   accepts only production's version (`26d8f971…`), so it is applied before this file: applied after, it would stop
+   with `VERSION_MISMATCH` on this file's version (`7e97f7aa…`). This file accepts both production's version and the
+   mailbox file's (`3c293bb1…`, which becomes `9383a831…`).
+5. In `docs/admin/deploy-order.txt` this file comes after `sql/zella_business_email_mailbox.sql` and
+   `sql/zella_business_clock.sql`, for the same reason. The business clock replaces `zella_run_schedule_group`, and its
+   guard accepts only production's version (`da0cd704…`) or its own (`d8d204d6…`), never this file's (`76930df8…`).
+   This file accepts both production's version and the clock's (`d8d204d6…`, which becomes `4e1f925f…`), and the
+   rollback restores whichever it found, each only from its paired original. `sql/zella_payment_stop_sends.sql` (#682) changes
+   `zella_review_claim_posts` too and accepts only production's version, so it goes before this file, as in the order;
+   this file accepts its version (`cf902679…`, which becomes `5e45ee97…`, keeping #682's payment stop and this file's
+   claim token and verified link), and the rollback restores it exactly. Tested by `tests/google_profile/run.sh`, which
+   makes #682's change on its copy first (`tests/google_profile/sends_682_claim_posts.sql`).

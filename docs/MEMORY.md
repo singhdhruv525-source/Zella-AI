@@ -868,6 +868,33 @@ most often needed:
   turned off by a business, always on for all (#228, `AI-4`, REQ-VOX-04a). #210 calendar fix: rework approved, the
   calendar link fields protected by a database check compatible with the Locations work; the live calendar workflow
   change is reviewed separately.
+- **Google profile sign-in (owner, 4 Dec 2026, D-87 and D-90):** plan approved (`docs/plans/2026-12-04-google-profile-sign-in.md`,
+  #265). Only the business's owner connects Google; one profile per business until Locations; approved replies wait
+  while disconnected, post only to the same profile, and are marked "not posted" after **7 days**
+  (`google_reply_wait_days`, the owner's number, not a recommendation); the broader "manage your Business Profile"
+  permission is accepted, code limited to reading and approved replies (§39); the Google user must be an owner or
+  manager of a Google-verified profile. Built in four draft PRs, one at a time: database first
+  (`sql/zella_google_profile_sign_in.sql`). The 7 days run from the later of the disconnect and the reply's approval
+  (CodeAnt on #267, 8 Dec 2026): a reply approved during a long disconnect waits its own 7 days, never failed at the
+  next daily run; replies approved before the disconnect keep the owner's 7 days from the disconnect exactly. Flag to
+  the owner if the literal "7 days after the disconnect" was meant for every reply.
+- **Lesson (CodeAnt on #267, 8 Dec 2026):** a rollback that checks a live switch or "nobody used it" must lock what it
+  read to commit (the switch's row `for update`, the table in share row exclusive mode) before deciding; a lock some
+  other step happens to take (here `alter table oauth_states`) is not a fence. A notification swallowed after its audit
+  row is written is lost: record whether it went (`owner_told`), and let a re-run retry only the ones that did not.
+- **Google reviews picked up when they arrive (owner decision relayed 8 Dec 2026):** event based, through Google's
+  Business Profile notifications (NEW_REVIEW, UPDATED_REVIEW pushed to Zella Voice). **Decided, not built**: it needs
+  Google Cloud set up and is its own build, not #270. Until then, and as the safety net afterwards, the hourly poll
+  (`zella_review_ingest_for` sets the next fetch an hour on; built on open PRs #267 and #270, off) picks them up;
+  `zella_review_fetch_now` (server only) is ready for the push handler, which must find the business from the verified
+  link's unique `(provider, location_id)`, never from anything in the notification's payload (tenant review of #270). A regular fetch that fills its 4 pages before it
+  meets what was read carries on at once from where it stopped; a review Google lists late with an older update time can
+  still be missed (accepted), and with Google's offset-style page tokens a review deleted in the part already read during
+  a sweep can shift one unread review past the token (read when next updated). A page token Google refuses twice before a
+  sweep completes counts as a failed fetch, and only a completed sweep resets the failure count, so a refused resume
+  under a backlog that never completes still reaches the 5-failure stop and the owners are told. Before posting, the review is read again on Google and one with a reply is
+  not posted; a reply the owner makes in the few seconds before our post can still be posted over (Google has no
+  conditional post).
 - **Migration order (owner, 4 Dec 2026):** billing migrations stack as sign-up payment (`zella_stripe_owner_pay`)
   first, then the rollover cap, the 90-day packs and the onboarding 90-day packs (#230); PR #233 implements it. Billing
   email chain: the email fixes first, then the sign-up payment file on top; `zella_money_dates` goes last and waits for
