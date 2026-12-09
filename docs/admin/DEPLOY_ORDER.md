@@ -1181,8 +1181,9 @@ refused with a general error (nothing is saved). The new web app shows staff the
    Above zero, a manager of each business reviews those assignments; the count alone is not proof of misuse.
 2. Apply. It waits at most 2 seconds for its lock on `crm_records` (`lock_timeout`, `AI-12`; records are written while
    calls are handled): when the table is busy it stops with "lock timeout" and changes nothing, so run it again at a
-   quiet moment; the rollback does the same. Verify: `select tgname from pg_trigger where tgname = 'zella_private_record_access';`
-3. Rollback if needed: `sql/rollback/zella_private_record_access_rollback.sql` (refuses if the trigger or a function
+   quiet moment; the rollback does the same. Verify: `select tgname from pg_trigger where tgname in ('zella_private_record_access', 'zella_record_type_link_check');`
+   (two rows)
+3. Rollback if needed: `sql/rollback/zella_private_record_access_rollback.sql` (refuses if a trigger or a function
    changed since; reopens the gap).
 
 ## Legal hold wins over Vapi deletions (owner decision, 4 Dec 2026; pull request #232)

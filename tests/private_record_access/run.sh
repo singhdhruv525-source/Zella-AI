@@ -27,8 +27,8 @@ fp() { "${P[@]}" -f "$REPO/sql/live/fingerprint.sql" | md5sum | cut -c1-32; }
 objs() {
   "${P[@]}" -c "select coalesce(string_agg(md5(pg_get_functiondef(oid)) || ':' || coalesce(proacl::text, ''), ',' order by proname), 'none')
     from pg_proc where pronamespace = 'public'::regnamespace
-      and proname in ('zella_record_private_grants', 'zella_private_record_access_trg', 'zella_can_read_record_secrets', 'zella_can_see_record_file')"
-  "${P[@]}" -c "select coalesce(string_agg(pg_get_triggerdef(oid), ','), 'none') from pg_trigger where tgname = 'zella_private_record_access'"
+      and proname in ('zella_record_private_grants', 'zella_private_record_access_trg', 'zella_record_type_link_check', 'zella_can_read_record_secrets', 'zella_can_see_record_file')"
+  "${P[@]}" -c "select coalesce(string_agg(pg_get_triggerdef(oid), ','), 'none') from pg_trigger where tgname in ('zella_private_record_access', 'zella_record_type_link_check')"
 }
 TRG="'public.zella_private_record_access_trg()'::regprocedure"; READ="'public.zella_can_read_record_secrets(uuid)'::regprocedure"
 drift() { "${P[@]}" -c "do \$\$ begin execute regexp_replace(pg_get_functiondef($1), 'begin', 'begin perform 1;'); end \$\$" > /dev/null; }

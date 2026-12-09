@@ -259,5 +259,36 @@ do $$ begin
   assert (select assigned_to from public.crm_records where id = (select id from ids where k = 'prop2')) = 'c7a00000-0000-0000-0000-00000000000d', 'server code assigned';
   assert (select assigned_to from public.crm_records where id = 'c7a00000-0000-0000-0000-0000000000e3') = 'c7a00000-0000-0000-0000-00000000000c', 'the manager assigned the ordinary task';
 end $$;
-select 'PASS only owners, admins, managers and server code assign records: staff refused 14 ways to assign, claim or unassign (ordinary and private), and 6 ways plus 2 reopen paths to widen private access; staff still create unassigned work and edit and close their own; viewers and other businesses refused';
+-- an un-archive re-runs the check (reviewer P3 on #255, 9 Dec 2026): no path lets a signed-in person un-archive a record
+-- today, but one that does must not hand back access the trigger never checked. Fixture by server code (no signed-in
+-- person): tech2's archived job at the property with the gate code; then tech2 (a signed-in staff member) un-archives it.
+select set_config('request.jwt.claims', '{"role":"service_role"}', true);
+with x as (
+  insert into public.crm_records (business_id, type_key, title, status, assigned_to, data, archived_at)
+  values ('c7a00000-0000-0000-0000-0000000000a1', 'jobs', 'Old visit', 'new', 'c7a00000-0000-0000-0000-00000000000d',
+          jsonb_build_object('property', (select id from ids where k = 'prop')), now())
+  returning id)
+insert into ids select 'archived', id from x;
+select pg_temp.as_user('c7a00000-0000-0000-0000-00000000000d');
+select pg_temp.refused(format('update public.crm_records set archived_at = null where id = %L', (select id from ids where k = 'archived')),
+  'un-archive their job that links to the property with the gate code');
+-- a field that becomes a record link (reviewer P3 on #255): tech2's open job stores a property's id under a key no field
+-- uses yet (server code wrote it); making that key a link field would give tech2 the gate code, so it is refused, by
+-- server code too. A new link field no assigned staff record holds a value for is still added by a manager.
+select set_config('request.jwt.claims', '{"role":"service_role"}', true);
+update public.crm_records set data = data || jsonb_build_object('spare', (select id from ids where k = 'prop'))
+ where id = (select id from ids where k = 'open');
+select pg_temp.refused($q$update public.crm_record_types set fields = fields || '[{"key":"spare","label":"Spare","type":"record","target":"properties"}]'::jsonb
+  where business_id = 'c7a00000-0000-0000-0000-0000000000a1' and key = 'jobs'$q$, 'make a stored id a link to the property with the gate code');
+set local role authenticated;
+select pg_temp.as_user('c7a00000-0000-0000-0000-00000000000b');
+do $$ begin
+  perform public.zella_save_record_type('c7a00000-0000-0000-0000-0000000000a1', 'jobs', jsonb_build_object('fields',
+    (select fields from public.crm_record_types where business_id = 'c7a00000-0000-0000-0000-0000000000a1' and key = 'jobs')
+    || '[{"key":"site","label":"Site","type":"record","target":"properties"}]'::jsonb));
+  assert (select count(*) from public.crm_record_types t, jsonb_array_elements(t.fields) f
+           where t.business_id = 'c7a00000-0000-0000-0000-0000000000a1' and t.key = 'jobs' and f ->> 'key' = 'site') = 1, 'a manager adds a new link field';
+end $$;
+reset role;
+select 'PASS only owners, admins, managers and server code assign records: staff refused 14 ways to assign, claim or unassign (ordinary and private), and 6 ways plus 2 reopen paths and an un-archive to widen private access, and a field made a link over a stored id; staff still create unassigned work and edit and close their own; viewers and other businesses refused';
 rollback;
