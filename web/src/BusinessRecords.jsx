@@ -11,6 +11,7 @@ import { RecordWorkflow, WorkflowSettings } from "./RecordWorkflow";
 import { WORKFLOW_EVENT_LABELS } from "./workflowLogic";
 import { useServerPages, useSettled } from "./crm/paging";
 import { linkIdsOf, linkTitle, LINK_BATCH } from "./crm/links";
+import { assigneeChoices } from "./crm/assignee";
 
 // One set of screens for every industry. The business's record types
 // (fields, statuses, names) come from crm_record_types.
@@ -356,8 +357,7 @@ function RecordModal({ workspace, type, record, canManage, onBook, onClose, onSa
             <Field label="Assigned to">
               <select value={assignee} onChange={(e) => setAssignee(e.target.value)}>
                 <option value="">Nobody</option>
-                {assignee && !roster.list.some((m) => m.user_id === assignee) && <option value={assignee}>Team member</option>}
-                {roster.list.filter((m) => m.role !== "viewer").map((m) => <option key={m.user_id} value={m.user_id}>{m.name}</option>)}
+                {assigneeChoices(roster.list, assignee).map((c) => <option key={c.value} value={c.value}>{c.label}</option>)}
               </select>
             </Field>
           ) : (

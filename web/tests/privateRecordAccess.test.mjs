@@ -52,3 +52,15 @@ test("opening another record remounts the record modal, so no earlier state is s
   const tag = records.slice(records.indexOf("{modal && <RecordModal"), records.indexOf("/>", records.indexOf("{modal && <RecordModal")));
   assert.match(tag, /<RecordModal key=\{modal\.record\?\.id \?\? "new"\} /);
 });
+
+// CodeAnt nitpick on #255 (9 Dec 2026): a record still assigned to someone who is now a viewer must show that person in
+// the picker, not fall back to "Nobody" (viewers can't be picked for new work, so they were filtered out)
+test("the picker keeps the current assignee when they can no longer be picked", async () => {
+  const { assigneeChoices } = await import("../src/crm/assignee.js");
+  const list = [{ user_id: "a", name: "Ana", role: "staff" }, { user_id: "v", name: "Vic", role: "viewer" }];
+  assert.deepEqual(assigneeChoices(list, "v"), [{ value: "v", label: "Vic" }, { value: "a", label: "Ana" }]);
+  assert.deepEqual(assigneeChoices(list, "gone"), [{ value: "gone", label: "Team member" }, { value: "a", label: "Ana" }]);
+  assert.deepEqual(assigneeChoices(list, "a"), [{ value: "a", label: "Ana" }]);
+  assert.deepEqual(assigneeChoices(list, ""), [{ value: "a", label: "Ana" }]);
+  assert.match(records, /assigneeChoices\(roster\.list, assignee\)\.map/);
+});
