@@ -1312,7 +1312,7 @@ async function auditLogList(admin: SupabaseClient, fields: Json, role: string | 
   const before = typeof fields.before === "string" ? fields.before : "";
   const cursor = auditCursor(before);
   if (before && !cursor) throw new InputError("The page marker is not valid");
-  const { data, error } = await applyAuditFilters(admin.from("audit_logs").select(AUDIT_COLUMNS), filters, cursor).limit(limit + 1);
+  const { data, error } = await applyAuditFilters(admin.from("audit_logs").select(AUDIT_COLUMNS), filters, cursor, role).limit(limit + 1);
   if (error) throw error;
 
   type AuditRow = { id: string; created_at: string; user_id: string | null; business_id: string | null } & Json;
@@ -3318,7 +3318,7 @@ if (import.meta.main) Deno.serve(withCors(async (req: Request) => {
         return businessesList(adminClient, fields, { text, InputError, UUID_RE });
       },
       business_detail: async () =>
-        businessDetail(adminClient, requireId(fields.businessId), await adminPermissions(adminClient, ownerRole ?? ""), { loadSetup, viewerId: user.id }),
+        businessDetail(adminClient, requireId(fields.businessId), await adminPermissions(adminClient, ownerRole ?? ""), { loadSetup, viewerId: user.id, viewerRole: ownerRole }),
       audit_logs: () => auditLogList(adminClient, fields, ownerRole),
       industries_list: () => industriesList(adminClient),
       industry_save: () => industrySave(adminClient, fields),
@@ -3346,7 +3346,8 @@ if (import.meta.main) Deno.serve(withCors(async (req: Request) => {
       failed_events_list: () => failedEventsList(adminClient, fields),
     };
 
-    const extra = settingsHandlers(adminClient, fields, { userId: user.id, role, platformOwner: owner, aal, mfa: hasMfa },
+    const reqCtx = requestContext(req, user.id);   // the request's origin, for the database's own audit rows (number_assign)
+    const extra = settingsHandlers(adminClient, fields, { userId: user.id, role, platformOwner: owner, aal, mfa: hasMfa, ip: reqCtx.ip, userAgent: reqCtx.userAgent },
       { text, bool, obj, requireId, validTimezone, InputError, EMAIL_RE, UUID_RE,
         draftAges: (a: SupabaseClient, rows: { id: string; name: unknown; created_at: unknown; updated_at: unknown }[]) => draftAges(a, rows, Date.now(), { everyDraft: true }) });
     const onboarding = onboardingHandlers(adminClient, fields, user.id, {

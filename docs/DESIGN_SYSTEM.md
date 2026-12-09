@@ -537,7 +537,7 @@ for dialogs that open outside it), so the CRM does not change. A shared componen
 - **Pages:** switched on modules keep the normal border (A35); the fallback number is the Phone numbers card's last
   row (A37); the offer form's Save and Cancel stay at the bottom while it scrolls (A44); the AI receptionists table
   fits at 1440 and Setup is "3 of 5 set" and its missing list in words, with no dots (A45, A46); Voice & numbers
-  groups its nine equal tiles under Calls and Numbers (A47); a choice in a filter row is as wide as its longest option
+  (since replaced by AI and phone) grouped its nine equal tiles under Calls and Numbers (A47); a choice in a filter row is as wide as its longest option
   (A48); go live bars are grey and turn green when full (A49); every Audit logs filter control has the focus ring
   (A54); an opened audit entry lists what changed (field, before, after) with the raw record under "Show raw record"
   (A55); Reassign and Pause sit side by side (A59).

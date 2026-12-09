@@ -1032,6 +1032,50 @@ most often needed:
   the owner, are listed in the audit of that day (to be closed by code changes, not here). **Equal rights (owner, same day):** the partner gets exactly the same platform rights as the owner everywhere. Two-person rules still need both owners (never the same owner twice), nobody approves their own request, sensitive actions keep their second confirmation and audit (`SEC-18`), and the "keep at least one owner" protection counts both. Being built in a separate pull request (`claude/partner-equal-owner`); not live yet. Removing or demoting either owner needs both owners: one asks, the other confirms, and the requester can never confirm; the system always keeps at least one owner. Nobody approves their own retention purge run (owner, same day). A data deletion (purge) run needs one approval from the other owner: one owner asks, the other approves, never the asker; a non-owner admin's request still needs an owner's approval (owner, same day).
 - **D-81, emergencies with passing calls off (owner, 4 Dec 2026):** when a business has switched off "pass calls to a
   person", an emergency does not override it and no call is transferred. The AI tells the caller to call emergency services, records the emergency (`report_emergency`), and alerts the business at once with an **email from Zella Voice** and the **pop-up in the app and the CRM, never a text** (owner, 4 Dec 2026, changed later the same day). Only emergencies change: other urgent alerts keep today's behaviour, including texts from the Zella Voice platform number to staff who turned text alerts on. Built: the pop-up (`staff_notifications`, read every 20 seconds); built, not applied: the emergency alert email (`sql/zella_emergency_alert_email.sql`, #248, sent only while email is live, `ARC-8`); push to the phone is not built (D-40 open) (REQ-VOX-04b). The emergency alert email (owner, 4 Dec 2026) always goes to the business's owners and admins and cannot be turned off (other optional emails keep their settings). It says "Emergency reported on a call at <time, business time zone>" with a link to the call and no caller details. A basic form already exists (template N1 through `platform_emails`); the improved version is built, not applied (`sql/zella_emergency_alert_email.sql`, #248).
+- **Assigning a number is a database rule (#169 rebuild R4, built, not applied):** `zella_admin_number_assign` checks
+  the admin, adds or edits within the business and audits in one transaction. A number changes business only as an
+  approved number move after its hold, finished by `zella_number_move_complete` (trigger `zella_number_move_guard`):
+  the guard asks for the move's row locked by the same transaction and the number moved paused, so a direct update is
+  refused, by the server key and by the database owner too, also after the hold (CodeAnt on #607, 8 Dec 2026: before,
+  a direct owner update after the hold moved the number without completing, pausing or auditing the move). Not
+  covered: the database owner locking the move's row first, or switching the trigger off (direct database access can
+  bypass any trigger). The file also needs `sql/zella_number_orders.sql`'s `zella_number_assign_guard` enabled and as
+  applied, which refuses a number with an open release order (`NUMBER_RELEASE_OPEN`). A per-business lock stops two adds passing the
+  plan limit together (`sql/zella_admin_number_assign.sql`). A release request takes the number's lock too (a trigger on
+  `number_orders`), so one made while an assign of that number is open waits and is refused (`RELEASE_IN_USE`; CodeAnt
+  Major on #607): every check that two writers of one number make must sit under the same lock. The edge sends the reason whole (it used to cut it to
+  300 characters, so an admin got success while the audit log kept words they never wrote); the database refuses a
+  longer one, and the admin reads "The reason is longer than 300 characters. Shorten it and try again. Nothing was
+  changed." The voice provider's number ID and the label are not cut either (a cut ID is a wrong ID): the database
+  refuses an ID over 100 characters (`PHONE_ID_TOO_LONG`, "The voice provider's number ID is longer than 100
+  characters. Check it and try again. Nothing was changed.") and a label over 60 (`LABEL_TOO_LONG`, "The label is longer
+  than 60 characters. Shorten it and try again. Nothing was changed."), where it used to cut the label with `left(...,
+  60)`; a number is checked whole, never cut to 20 characters first. An edit that leaves the label out keeps the saved label, as
+  it keeps the voice ID. The file's triggers and the rollback's drops wait at most 2 seconds for `business_phone_numbers`
+  (`lock_timeout`, AI-12: every inbound call reads it), and a re-run uses `CREATE OR REPLACE TRIGGER`, so it never waits
+  behind a reader (backend review of #607). The assign locks the business's row FOR SHARE before checking it: a
+  cancellation updates `cancelled_at` (a FOR NO KEY UPDATE row lock, which FOR KEY SHARE wouldn't wait for), so one in
+  flight is waited for and then refused as `BUSINESS_CLOSED`. Lock order: business row, number lock, number row,
+  capacity lock (CodeAnt on #607). The capacity lock only makes two changes to one business wait for each other; the plan
+  limit itself is `zella_phone_capacity_trg`'s, so the file's version guard now requires that trigger enabled and one of
+  its known versions (production's, `sql/zella_plan_limits_closed.sql`'s on main, or #288's rebuild, which
+  deploy-order.txt applies first), `VERSION_MISMATCH` otherwise. The assign also refuses a reason under 3 characters
+  (`REASON_REQUIRED`, "Give a reason (kept in the audit log). Nothing was changed.") and keeps the request's IP address
+  and user agent in its audit row (`p_ip`, `p_user_agent`; an address that isn't one is left out); the edge refuses an
+  `id` that isn't text with a 400 (8 Dec 2026, CodeAnt on #607). The lock test waits on the exact per-business lock, not any advisory lock: the number's own lock
+  (`zella_number_assign_guard`) comes first, so the old wait could let the second add start too soon (8 Dec 2026,
+  CodeAnt nitpicks). The numbers page is AI and phone's Numbers view; Voice & numbers is gone (AP1).
+- **D-272, a number move to a business closed after approval (owner, 9 Dec 2026, "Cancel move, alert admin"; built, not
+  applied):** `zella_number_move_complete` checked only the business the number leaves, so a business canceled or
+  suspended during the 24 hour hold still received the number, paused, where nothing answers it (CodeAnt nitpick on
+  #607). Now it locks the receiving business's row (FOR SHARE) and, when that business is canceled or suspended,
+  cancels the move, leaves the number where it was, audits both businesses (the losing business's row never says why,
+  TEN-8) and raises a platform alert (`number_move_destination_closed`); `sql/zella_number_move_closed_destination.sql`,
+  a new version-guarded file (`zella_number_moves.sql` is merged, so it isn't edited), with an exact rollback. Lesson:
+  a database function that must leave a record when it refuses (a cancellation, an audit row, an alert) has to answer,
+  not raise: an error rolls the record back with everything else. So the answer is `{ status: 'cancelled' }` and the
+  admin page reads it ("Not moved. The business getting the number is paused or canceled, so the move was canceled and
+  the number stays where it is.", wording A, coordinator 9 Dec 2026); it used to say "Moved" for any answer.
 - **D-82, phone design with UXKIN (owner, 4 Dec 2026):** "Everything related to phone design should be handled by
   uxkin plugin." Every phone (small screen, 360 px) design decision starts from real app references in the UXKIN tools
   (`find_ui_references`, `get_journey`), and the pull request names the references used. References are studied as
