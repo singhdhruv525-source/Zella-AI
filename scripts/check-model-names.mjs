@@ -24,9 +24,9 @@ export const MODEL_NAME_PATTERNS = [
   { family: "GPT model", regex: /\b(?:chat(?:g)pt\b|gpt[-\s]{0,2}\d+(?:\.\d+)?(?:o\b)?(?:-[0-9a-z]+)*)/gi },
   // the reasoning series ("o" and a digit) written as a model: with a suffix such as mini, pro or preview, or after the
   // company's name. A bare "o" and a digit is left alone: it is also a diagram node or a variable name (CodeAnt on #279)
-  // One space or line break may sit on either side of the suffix's hyphen, so a name split over two added lines is
+  // One space or line break (CRLF included) may sit on either side of the suffix's hyphen, so a name split over two added lines is
   // found (CodeAnt Major on #279); the company's name already allows any spacing, a line break included
-  { family: "OpenAI o model", regex: /\b(?:openai[\s_-]+o[1-9](?:-[0-9a-z]+)*|o[1-9]\s?-\s?(?:mini|pro|preview|high|low)(?:-[0-9a-z]+)*)\b/gi },
+  { family: "OpenAI o model", regex: /\b(?:openai[\s_-]+o[1-9](?:-[0-9a-z]+)*|o[1-9](?:\r?\n|\s)?-(?:\r?\n|\s)?(?:mini|pro|preview|high|low)(?:-[0-9a-z]+)*)\b/gi },
   { family: "Google model", regex: /\bgemini\b(?:-[0-9a-z.]+)*/gi },
   { family: "Meta model", regex: /\bllama\b(?:[-.]?\d+(?:\.\d+)*)?(?:-[0-9a-z]+)*/gi },
 ];

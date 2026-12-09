@@ -320,6 +320,14 @@ test("a reasoning-series name split across two added lines still fails, on the l
   assert.deepEqual(words(`step ${m}\nminimal`), []);
 });
 
+// reviewer on #279 (9 Dec): a CRLF line break around the suffix's hyphen is one break too (text with Windows endings)
+test("a reasoning-series name split at its hyphen by a CRLF break is found", () => {
+  const m = "o" + "1";
+  assert.equal(words(`we tried ${m}-\r\nmini here`).length, 1);
+  assert.equal(words(`we tried ${m}\r\n-mini here`).length, 1);
+  assert.deepEqual(words(`step ${m}\r\nminimal`), []);
+});
+
 // CodeAnt round 3 on #279 (check-model-names.mjs:47): the claude.ai and claude.com mask is anchored on a host
 // boundary, so a host that only ends in those letters (notclaude.com) is not masked and a name in its path is found
 test("the URL mask covers claude.ai and claude.com hosts only, never a host that merely ends in them", () => {
