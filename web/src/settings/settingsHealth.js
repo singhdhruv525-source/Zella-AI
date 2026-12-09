@@ -33,12 +33,15 @@ export function attentionRows(w, summary) {
   return rows.slice(0, MAX_ROWS);
 }
 
-/** The live status on a section card, or null where the CRM has no data for it. Returns { text, tone }. */
+/**
+ * The live status on a section card, or null where the CRM has no data for it. Returns { text, tone } with tone a
+ * settings Pill tone from the badge tones table: "success" (live, connected), "warning" (not yet, paused) or "" (neutral).
+ */
 export function sectionStatus(w, key) {
-  if (key === "industry") return w?.industry ? { text: w.industry, tone: "neutral" } : null;
+  if (key === "industry") return w?.industry ? { text: w.industry, tone: "" } : null;
   if (key === "receptionist") {
     const s = receptionistState(w ?? {});
-    return { text: s.label, tone: s.live ? "live" : s.tone || "neutral" };
+    return { text: s.label, tone: s.live ? "success" : "warning" };
   }
   if (key === "phone") return w?.phone_connected ? { text: "Connected", tone: "success" } : { text: "Not connected", tone: "warning" };
   return null;

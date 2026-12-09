@@ -46,12 +46,14 @@ test("a summary that didn't load, or came back empty, adds no rows", () => {
   assert.deepEqual(attentionRows(healthy, { items: "nope" }), []);
 });
 
+// Tones follow the badge tones table (docs/DESIGN_SYSTEM.md): success for live and working, warning for not yet and
+// paused, neutral ("") for everything else; coral is never a status colour here.
 test("section status only where the data exists", () => {
-  assert.deepEqual(sectionStatus(healthy, "industry"), { text: "Dental clinic", tone: "neutral" });
+  assert.deepEqual(sectionStatus(healthy, "industry"), { text: "Dental clinic", tone: "" });
   assert.equal(sectionStatus({ ...healthy, industry: null }, "industry"), null);
-  assert.deepEqual(sectionStatus(healthy, "receptionist"), { text: "Online", tone: "live" });
+  assert.deepEqual(sectionStatus(healthy, "receptionist"), { text: "Online", tone: "success" });
   assert.deepEqual(sectionStatus({ ...healthy, receptionist: { status: "paused" } }, "receptionist"), { text: "Paused", tone: "warning" });
-  assert.deepEqual(sectionStatus({ ...healthy, phone_connected: false }, "receptionist"), { text: "Not live yet", tone: "neutral" });
+  assert.deepEqual(sectionStatus({ ...healthy, phone_connected: false }, "receptionist"), { text: "Not live yet", tone: "warning" });
   assert.deepEqual(sectionStatus(healthy, "phone"), { text: "Connected", tone: "success" });
   assert.deepEqual(sectionStatus({ ...healthy, phone_connected: false }, "phone"), { text: "Not connected", tone: "warning" });
   for (const key of ["profile", "team", "billing", "security", "help", "me"]) assert.equal(sectionStatus(healthy, key), null, key);

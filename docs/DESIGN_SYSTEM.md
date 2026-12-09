@@ -792,17 +792,18 @@ Motion: a tile rises once when it first shows (240 ms) and live dots breathe; un
 
 ## Settings home (CRM redesign, settings batch 1, 9 Dec 2026)
 
-The business Settings (`web/src/settings/SettingsHome.jsx`, `settingsHome.css`, tokens only through the settings
-`--zs-*` colours, so Zella Voice, Classic and Glass apply). Structure as data in `web/src/settings/settingsMap.js`.
-Phone references (UXKIN, D-82, patterns only): Asana "Settings", Clearful "Settings", ElevenMusic "Settings", Arc
-Search "Manage settings".
+The business Settings (`web/src/settings/SettingsHome.jsx`, `settingsHome.css`). It reuses the settings look: the
+`.zs-*` classes and colours of `settings.css` (so Zella Voice, Classic and Glass apply), the settings kit (`Card`,
+`LinkRows`, `Pill`) and the top tabs' `PillNav`; no new visual language and no new token. Structure as data in
+`web/src/settings/settingsMap.js`. Phone references (UXKIN, D-82, patterns only): Asana "Settings", Clearful
+"Settings", ElevenMusic "Settings", Arc Search "Manage settings".
 
 | Part | Look and behaviour |
 |---|---|
-| Header | "Settings" in page type, the business and role on one line, and a round search field (44 px) on the right; full width on a phone. Enter opens the first result, Escape clears. Results are rows: the page or tab title, then where it lives ("Billing and plan, Usage"). |
-| Needs your attention | One white card with a 3 px warning edge on its left, at most four rows (44 px or taller): a warning dot, the title, one line on what it means, a chevron. Hidden when nothing needs attention. A check that didn't load is small faint text with Try again. |
-| Section cards | Under a small sentence case group heading (13 px, semibold, secondary text). White cards, three per row (two under 1000 px, one on a phone): a 36 px icon chip, the section title (15 px semibold, in the industry's words where it has them, "Patients and records"), one line on what it covers, and a `StatusBadge` beside the title only where the CRM has the data. Live uses the coral live badge. |
+| Header | "Settings" as the page title (the only weight 600, Inter Tight in the Zella Voice theme), the business and role on one line, and the settings search field (44 px) on the right; full width on a phone. Enter opens the first result, Escape clears. Results are rows: the page or tab title, then where it lives ("Billing and plan, Usage"). |
+| Needs your attention | A settings `Card` with `LinkRows` (title, one line, Open), at most four. Hidden when nothing needs attention. A check that didn't load is small faint text with Try again. |
+| Section cards | Under a small sentence case group heading in secondary text. White cards, three per row (two under 1000 px, one on a phone): the Material Symbols icon in a neutral subtle box, the section title (weight 500, in the industry's words where it has them, "Patients and records"), one line on what it covers, and a settings `Pill` beside the title only where the CRM has the data, toned by the badge tones table (Online and Connected: success; Not live yet, Paused, Not connected: warning; the industry name: neutral). Hover changes the border colour only; a press scales to 0.98. |
 | My profile | Apart at the bottom, under a divider and its own heading "Your account". |
-| Section | Desktop: a 248 px rail (back to Settings, the section title with its icon, the page list) beside the open page. The selected page is white with a 3 px `--zella-live` mark (coral in Zella Voice). A dangerous page (Cancellation, Data management) sits last, under a divider. Phone: the page list is one grouped white card of 52 px rows with chevrons; a page opens on its own screen with a back button naming the section. |
-| Tabs | A merged page's old pages as tabs under its title: 44 px tall, secondary text, the selected one semibold with a 2 px `--zella-live` underline; arrow keys, Home and End move between them; the address keeps the tab (`settings/billing/usage/calling`); they scroll sideways inside themselves on a phone. |
+| Section | Desktop: a 248 px rail (back to Settings, the section title with its icon, the page list) beside the open page. The selected page is white with the 3 px selected mark (`--zella-live`, coral in Zella Voice). A dangerous page (Cancellation, Data management) sits last, under a divider. Phone: the page list is one grouped white card of 52 px rows with chevrons; a page opens on its own screen with a back button naming the section. |
+| Tabs | A merged page's old pages as the top tabs' `PillNav` under its title; the address keeps the tab (`settings/billing/usage/calling`); it scrolls sideways inside itself on a phone. |
 | Moved pages | A settings page that moved to a menu page (Reporting preferences on Reports, Calendar accounts on Integrations, the review link on Reviews) is drawn under that page with a section title, in the settings look, inside its own error boundary. |

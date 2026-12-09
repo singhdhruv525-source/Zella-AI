@@ -2,8 +2,8 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Icon } from "../BusinessUI";
 import { orThrow } from "../BusinessShared";
 import { supabase } from "../supabase";
-import { StatusBadge } from "../ui/StatusBadge";
-import { useAsync } from "./SettingsKit";
+import { PillNav } from "../ui/TopTabs";
+import { Card, LinkRows, Pill, useAsync } from "./SettingsKit";
 import { HOME_GROUPS, PERSONAL, resolveSettings, searchSettings, sectionLabel, sectionsFor, settingsPath } from "./settingsMap";
 import { attentionRows, sectionStatus } from "./settingsHealth";
 import "./settings.css";
@@ -12,8 +12,9 @@ import "./settingsHome.css";
 // The business Settings (CRM redesign, settings batch 1; spec docs/superpowers/specs/2026-12-09-crm-settings-design.md).
 // The home: search, "Needs your attention" (only from the workspace and zella_integration_summary) and the section
 // cards in four groups, My profile apart. A section: its pages on the left and the open page on the right; on a phone
-// one at a time, with a back button. A merged page shows its old pages as tabs, each drawn by its unchanged component
-// from the registry (byId, keyed by the old "<section>/<page>").
+// one at a time, with a back button. A merged page shows its old pages as tabs (the top tabs' PillNav), each drawn by
+// its unchanged component from the registry (byId, keyed by the old "<section>/<page>"). Built from the settings kit
+// (Card, LinkRows, Pill) and the .zs look.
 //
 // Phone references (UXKIN, D-82, patterns only): Asana "Settings" (grouped cards under small headings), Clearful
 // "Settings" (subpage with a back button and a large title), ElevenMusic "Settings" (a status pill at a row's end),
@@ -30,11 +31,11 @@ export default function SettingsHome({ w, byId, context, section, page, tab, tab
     href: `${base}/${path}`,
     onClick: (e) => { if (!plainClick(e)) return; e.preventDefault(); onGo(path); },
   });
-  if (r.kind === "home") return <Home w={w} byId={byId} sections={sections} term={term} link={link} description={description} wrong={r.wrong} />;
+  if (r.kind === "home") return <Home w={w} byId={byId} sections={sections} term={term} link={link} onGo={onGo} description={description} wrong={r.wrong} />;
   return <SectionView r={r} byId={byId} context={context} sections={sections} term={term} link={link} onGo={onGo} />;
 }
 
-function Home({ w, byId, sections, term, link, description, wrong }) {
+function Home({ w, byId, sections, term, link, onGo, description, wrong }) {
   const [query, setQuery] = useState("");
   const results = useMemo(() => (query.trim() ? searchSettings(query, sections, (id) => byId[id]?.keywords ?? "", term) : null), [query, sections, byId, term]);
   const bySection = Object.fromEntries(sections.map((s) => [s.key, s]));
@@ -70,7 +71,7 @@ function Home({ w, byId, sections, term, link, description, wrong }) {
         </ul>
       ) : (
         <>
-          <Attention w={w} link={link} />
+          <Attention w={w} onGo={onGo} />
           {HOME_GROUPS.map((g) => (
             <section key={g.key} className="zh-group" aria-labelledby={`zh-group-${g.key}`}>
               <h2 id={`zh-group-${g.key}`}>{g.label}</h2>
@@ -97,7 +98,7 @@ function SectionCard({ s, title, status, link }) {
       <a className="zh-card" {...link(settingsPath(s.key))}>
         <span className="zh-icon" aria-hidden="true"><Icon name={s.icon} size="sm" /></span>
         <span className="zh-card-text">
-          <span className="zh-card-top"><strong>{title}</strong>{status && <StatusBadge tone={status.tone}>{status.text}</StatusBadge>}</span>
+          <span className="zh-card-top"><strong>{title}</strong>{status && <Pill tone={status.tone}>{status.text}</Pill>}</span>
           <small>{s.blurb}</small>
         </span>
       </a>
@@ -106,30 +107,17 @@ function SectionCard({ s, title, status, link }) {
 }
 
 // "Needs your attention": hidden when nothing needs attention. A check that didn't load is a small note with Try again.
-function Attention({ w, link }) {
+function Attention({ w, onGo }) {
   const state = useAsync(() => supabase.rpc("zella_integration_summary", { p_business_id: w.id }).then(orThrow), [w.id]);
   const rows = attentionRows(w, state.error ? null : state.data);
   if (!rows.length && !state.error) return null;
   return (
-    <section className="zh-attention" aria-labelledby="zh-attention-title">
-      <h2 id="zh-attention-title">Needs your attention</h2>
-      {rows.length > 0 && (
-        <ul className="zh-list">
-          {rows.map((row) => (
-            <li key={row.key}>
-              <a className="zh-row" {...link(row.to)}>
-                <span className="zh-dot" aria-hidden="true" />
-                <span className="zh-row-text"><strong>{row.title}</strong><small>{row.detail}</small></span>
-                <Icon name="chevron_right" size="sm" />
-              </a>
-            </li>
-          ))}
-        </ul>
-      )}
-      {state.error && (
-        <p className="zh-note">Some checks didn't load. <button type="button" className="zh-link" onClick={state.reload}>Try again</button></p>
-      )}
-    </section>
+    <div className="zh-attention">
+      <Card title="Needs your attention">
+        {rows.length > 0 && <LinkRows rows={rows.map((row) => ({ title: row.title, detail: row.detail, onClick: () => onGo(row.to) }))} />}
+        {state.error && <p className="zs-muted zh-note">Some checks didn't load. <button type="button" className="zs-link" onClick={state.reload}>Try again</button></p>}
+      </Card>
+    </div>
   );
 }
 
@@ -142,16 +130,6 @@ function SectionView({ r, byId, context, sections, term, link, onGo }) {
   const t = tabs ? tabs.find((x) => x.key === r.tab) ?? tabs[0] : null;
   const id = t ? t.from[0] : p.from[0] ?? p.own;
   const shown = byId[id];
-  const tabRefs = useRef({});
-  const pickTab = (key) => onGo(settingsPath(s.key, p.key, key));
-  const onTabKey = (e, i) => {
-    const step = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0;
-    const to = e.key === "Home" ? 0 : e.key === "End" ? tabs.length - 1 : step ? (i + step + tabs.length) % tabs.length : null;
-    if (to === null) return;
-    e.preventDefault();
-    tabRefs.current[tabs[to].key]?.focus();
-    pickTab(tabs[to].key);
-  };
   return (
     <section className={`zs zh-section ${r.kind === "section" && !r.wrong ? "at-list" : "at-page"}`}>
       <nav className="zh-rail" aria-label={`${sLabel} pages`}>
@@ -175,17 +153,10 @@ function SectionView({ r, byId, context, sections, term, link, onGo }) {
         {r.wrong && <div className="zs-banner warn" role="status">That settings page doesn't exist, so here is {title(p)}.</div>}
         <h2 className="zs-title zh-title">{title(p)}</h2>
         {tabs && (
-          <div className="zh-tabs" role="tablist" aria-label={`${title(p)} tabs`}>
-            {tabs.map((x, i) => (
-              <button key={x.key} type="button" role="tab" id={`zh-tab-${x.key}`} aria-selected={x.key === t.key} aria-controls="zh-tabpanel"
-                tabIndex={x.key === t.key ? 0 : -1} ref={(el) => { tabRefs.current[x.key] = el; }}
-                onClick={() => pickTab(x.key)} onKeyDown={(e) => onTabKey(e, i)}>
-                {x.term ? x.term(term) : x.label}
-              </button>
-            ))}
-          </div>
+          <PillNav label={`${title(p)} tabs`} className="zh-tabs" current={t.key} onGo={(key) => onGo(settingsPath(s.key, p.key, key))}
+            items={tabs.map((x) => ({ key: x.key, label: x.term ? x.term(term) : x.label, href: link(settingsPath(s.key, p.key, x.key)).href }))} />
         )}
-        <div key={`${s.key}/${p.key}/${t?.key ?? ""}`} className="zs-page" {...(tabs ? { role: "tabpanel", id: "zh-tabpanel", "aria-labelledby": `zh-tab-${t.key}` } : {})}>
+        <div key={`${s.key}/${p.key}/${t?.key ?? ""}`} className="zs-page">
           {shown?.render(context)}
         </div>
       </div>
