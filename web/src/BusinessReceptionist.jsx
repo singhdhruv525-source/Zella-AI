@@ -219,7 +219,7 @@ function Editor({ agent, base, onSaved }) {
 function ProblemNotice({ text, retry }) {
   if (!text) return null;
   return (
-    <div className="ba-banner" role="status">
+    <div className="ba-banner ba-problem-notice" role="status">
       <span>{text}</span>
       {retry && <button type="button" className="ba-btn sm" disabled={retry.busy} onClick={retry.run}>{retry.busy ? "Trying again…" : "Try again"}</button>}
     </div>

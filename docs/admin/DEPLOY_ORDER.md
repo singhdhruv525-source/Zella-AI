@@ -1264,7 +1264,11 @@ a backup before and proof after (`NN-4`, `DEC-1`):
 backup before and proof after (`NN-4`, `DEC-1`).
 
 1. Deploy the web app with the new Receptionist page first. It never asks for `sync_error`. The old page asks for it,
-   so after step 2 it would fail to load ("settings didn't load") until the new page is out.
+   so after step 2 it would fail to load ("settings didn't load") until the new page is out. Apply step 2 straight
+   after: until it is applied, the status the new page reads still carries the reason in its response (the page never
+   shows it). That is no new access: before the file, owners, admins and managers can already call
+   `zella_assistant_delivery_status` and read `sync_error` from the table, and the old page reads and shows it
+   (`tests/security_fixes/receptionist_problem_privacy.sh`, "before the file"; CodeAnt on #291).
 2. Apply `sql/zella_receptionist_problem_privacy.sql` (read committed, schema change lock). Verify:
    `select md5(pg_get_functiondef('public.zella_assistant_delivery_status(uuid)'::regprocedure));` gives
    `2964a23d5e746469b376dcd29cf3f73f`, and

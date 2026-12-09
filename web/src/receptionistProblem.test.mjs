@@ -158,3 +158,14 @@ test("no Try again of its own when the status loaded, or when the page's error b
   assert.equal(statusRetry({ statusFailed: true, versionsFailed: true }), false);
   assert.equal(statusRetry({}), false);
 });
+
+// CodeAnt design nitpick on #291: the notice's Try again is a small button (32px), so on phones it gets the 44px tap
+// minimum, as the call actions and the emergency check notice do
+test("the notice's Try again is at least 44px tall on phones", () => {
+  const jsx = readFileSync(new URL("./BusinessReceptionist.jsx", import.meta.url), "utf8");
+  const css = readFileSync(new URL("./BusinessApp.css", import.meta.url), "utf8");
+  assert.match(jsx, /<div className="ba-banner ba-problem-notice" role="status">/);
+  const phone = css.slice(css.indexOf("@media (max-width: 640px) {\n  .ba-call-head"));
+  const block = phone.slice(0, phone.indexOf("\n}\n"));
+  assert.match(block, /\.ba-problem-notice \.ba-btn\.sm \{ height: auto; min-height: var\(--zella-tap-min\); \}/);
+});
