@@ -114,7 +114,7 @@ file accepts; it needs a reviewed rebuild). `sql/live/production.fingerprint` is
 afterwards: 28 industries, 28 seeded identities, none with ink under 4.5:1 on its tint, the shape check present, and
 its four functions as the file pins them (`401eec69`, `f54b3c77`, `e6c5aaae`, `68c3b977`); now in `sql/MANIFEST`. Step
 2 (`sql/zella_workspace_identity.sql`, #749, so the CRM's workspace carries `industry_identity`) is built, not applied.
-`sql/live/production.fingerprint` is still the 8 Dec capture: it needs the owner's read only capture after this apply.
+`sql/live/production.fingerprint` is the 9 Dec capture, taken read only on production after this apply (256 groups, 5,071 items).
 
 **Database (checked read only 28 Nov 2026 against Supabase's migration log and the SQL editor applies recorded below):** every migration on `main` is applied; `docs/SCHEMA_STATUS.md` rows that said built, not applied were updated the same day. On 28 Nov 2026, with the owner's
 approval, `sql/zella_voice_samples.sql` and `sql/zella_admin_mfa.sql` were applied and the `voice-sample` edge function

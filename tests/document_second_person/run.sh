@@ -7,8 +7,11 @@
 set -u
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}
-DB=${ZT_DB:-zt_document_second_person}
-"$REPO/tests/lib/build_live.sh" "$DB" --until zella_industry_identity || exit 1
+# run-unique names (the database and build_live.sh's template), claimed for the whole run (tests/lib/name_claim.sh,
+# #740): concurrent runs never share or drop each other's database; only what this run made is dropped (CodeAnt on #750)
+ZSFX="$$_$RANDOM"; DB=${ZT_DB:-zt_document_second_person_$ZSFX}; export ZPG_TEMPLATE=${ZPG_TEMPLATE:-zt_document_second_person_tpl_$ZSFX}
+. "$REPO/tests/lib/name_claim.sh"; zclaim_init "$DB" "$ZPG_TEMPLATE"
+zclaim_build --until zella_industry_identity || exit 1
 P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1 -d "$DB")
 q() { "${P[@]}" -c "$1" 2>&1 | sed -E 's/^ERROR: +([A-Za-z_]+).*/\1/' | grep -v '^\(DETAIL\|HINT\|CONTEXT\|LINE\|PL/\|NOTICE\)' | head -1; }
 fails=0; ok() { echo "PASS $*"; }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }
@@ -35,7 +38,7 @@ if [ -z "${BEFORE:-}" ]; then
   "${P[@]}" -f "$RB" > /dev/null && [ "$(state)" = 0/0 ] && ok "rollback runs twice" || bad "second rollback"
   q "create or replace function public.zella_admin_document_decide(p_document_id uuid, p_decision text, p_reason text, p_checks jsonb, p_expected_status text) returns jsonb language sql as \$\$ select '{}'::jsonb \$\$" > /dev/null
   [ "$(q "$(cat "$F")")" = VERSION_MISMATCH ] && [ "$(state)" = 0/0 ] && ok "refuses a zella_admin_document_decide it wasn't written for, changing nothing" || bad "version guard"
-  "$REPO/tests/lib/build_live.sh" "$DB" --until zella_industry_identity || exit 1; prereq
+  zclaim_build --until zella_industry_identity || exit 1; prereq
   "${P[@]}" -f "$F" > /dev/null || { bad "apply on a fresh copy"; exit 1; }
 fi
 
@@ -152,4 +155,4 @@ if [ -z "${BEFORE:-}" ]; then
     && ok "applied again, the next verify is a new first approval" || bad "reapply after rollback: $(status "$D7")"
 fi
 
-echo "$fails failed"; [ $fails -eq 0 ]
+echo "$fails failed"; ZCLAIM_STATUS=$fails; [ $fails -eq 0 ]

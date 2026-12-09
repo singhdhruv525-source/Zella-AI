@@ -74,9 +74,23 @@ as 1 "select public.zella_admin_industry_identity_save('$DENT', '$NEUTRAL'::json
 q "delete from public.industries where slug='new-one'" > /dev/null
 q "update public.industries set identity = public.zella_industry_identity_seed(slug) where id='$DENT'" > /dev/null
 # an owner's save that commits while the rollback runs is never dropped: the rollback waits for it, then refuses
-( "${P[@]}" -c "begin; update public.industries set identity = '$GOOD'::jsonb where id = '$DENT'; select pg_sleep(2); commit;" > /dev/null 2>&1 ) & HOLDP=$!
-q "select pg_sleep(0.5)" > /dev/null
-RACE=$("${P[@]}" -f "$RB" 2>&1); wait $HOLDP   # its own job only: a bare wait would also wait for the claim session
+# Lock-synchronized, no fixed delays (CodeAnt on #750): the save runs in its own session (run-unique application_name,
+# fed through a fifo) and stays open until told to commit; pg_stat_activity shows when it holds its row, pg_locks (after
+# pg_stat_clear_snapshot()) when the rollback waits for it. Only then does the save commit.
+HAPP="zii_save_$$_$RANDOM"; RAPP="zii_rb_$$_$RANDOM"; HDIR=$(mktemp -d); mkfifo "$HDIR/in"; ROUT="$HDIR/rb.out"
+PGAPPNAME=$HAPP "${P[@]}" < "$HDIR/in" > /dev/null 2>&1 & HOLDP=$!
+exec {HIN}> "$HDIR/in"
+( printf "begin; update public.industries set identity = '%s'::jsonb where id = '%s';\n" "$GOOD" "$DENT" >&"$HIN" ) 2> /dev/null
+seen() { q "select pg_stat_clear_snapshot(); $1" | tail -1; }
+for i in $(seq 1 3000); do [ "$(seen "select count(*) from pg_stat_activity where application_name = '$HAPP' and state = 'idle in transaction'")" = 1 ] && break; done
+( PGAPPNAME=$RAPP "${P[@]}" -f "$RB" > "$ROUT" 2>&1 ) & RBP=$!
+waited=0; for i in $(seq 1 3000); do
+  [ "$(seen "select count(*) from pg_locks l join pg_stat_activity a using (pid) where a.application_name = '$RAPP' and not l.granted")" -ge 1 ] && { waited=1; break; }
+  kill -0 $RBP 2> /dev/null || break
+done
+( printf 'commit;\n\\q\n' >&"$HIN" ) 2> /dev/null; exec {HIN}>&-
+wait $HOLDP; wait $RBP; RACE=$(cat "$ROUT"); rm -rf "$HDIR"   # their own jobs only: a bare wait would also wait for the claim session
+[ $waited = 1 ] && ok "the rollback waited for the save in progress (pg_locks)" || bad "the rollback did not wait for the save in progress: $(grep -m1 ERROR <<< "$RACE")"
 [ "$(echo "$RACE" | grep -c ROLLBACK_WOULD_LOSE_EDITS)" -ge 1 ] && [ "$(has_col)" = 1 ] && ok "rollback waits for a save in progress and then refuses (no edit lost)" || bad "rollback raced a save: column $(has_col), $(echo "$RACE" | grep -m1 ERROR)"
 if [ "$(has_col)" = 0 ]; then "${P[@]}" -f "$F" > /dev/null; fi
 q "update public.industries set identity = public.zella_industry_identity_seed(slug) where id='$DENT'" > /dev/null

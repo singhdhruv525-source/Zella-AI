@@ -6,9 +6,12 @@
 set -uo pipefail
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}
-DB=zt_admin_documents_scale
+# run-unique names (the database and build_live.sh's template), claimed for the whole run (tests/lib/name_claim.sh,
+# #740): concurrent runs never share or drop each other's database; only what this run made is dropped (CodeAnt on #750)
+ZSFX="$$_$RANDOM"; DB=${ZT_DB:-zt_admin_documents_scale_$ZSFX}; export ZPG_TEMPLATE=${ZPG_TEMPLATE:-zt_admin_documents_scale_tpl_$ZSFX}
+. "$REPO/tests/lib/name_claim.sh"; zclaim_init "$DB" "$ZPG_TEMPLATE"
 # the state just before sql/zella_industry_identity.sql (applied 9 Dec 2026, sql/MANIFEST), which this suite applies itself
-"$REPO/tests/lib/build_live.sh" $DB --until zella_industry_identity || exit 1
+zclaim_build --until zella_industry_identity || exit 1
 P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1 -d $DB)
 q() { "${P[@]}" -c "$1"; }
 q "truncate public.industries cascade" > /dev/null 2>&1
@@ -47,4 +50,4 @@ for spec in 'waiting, first page|{}' 'waiting, page 40 of 100|{"size":100,"page"
   name=${spec%%|*}; req=${spec#*|}; ms=$(time_ms "$req")
   if [ -n "$ms" ] && awk "BEGIN{exit !($ms <= 100)}"; then echo "PASS $name: ${ms} ms (budget 100)"; else echo "FAIL $name: ${ms:-error} ms (budget 100)"; fails=$((fails + 1)); fi
 done
-echo "$fails failed"; [ $fails -eq 0 ]
+echo "$fails failed"; ZCLAIM_STATUS=$fails; [ $fails -eq 0 ]
