@@ -324,12 +324,12 @@ M2N=$(mk "$RID4"); AP=$("${P[@]}" -f "$F" 2>&1 | grep -m1 ERROR); M3=$(mk "$RID4
 # committed
 N2=$(q "insert into public.businesses (name, onboarding_status) values ('Setup Race', 'started') returning id" | head -1)
 G2=$(agent "$N2" true '{"fallback_number": "+15125550986"}' | head -1)
-"${P[@]}" -c "begin" -c "update public.ai_agent_configs set escalation_rules = escalation_rules - 'fallback_number' where agent_id = '$G2'" -c "select pg_sleep(3)" -c "commit" > /dev/null 2>&1 & bgp=$!
-sleep 0.7
+PGAPPNAME=zr12_rc1_$ZSFX "${P[@]}" -c "begin" -c "update public.ai_agent_configs set escalation_rules = escalation_rules - 'fallback_number' where agent_id = '$G2'" -c "select pg_sleep(3)" -c "commit" > /dev/null 2>&1 & bgp=$!
+appwait "zr12_rc1_$ZSFX" PgSleep || bad "the other session never reached its sleep"   # it holds its locks (CodeAnt nitpick: no fixed delay)
 [ "$(live "$N2")" = FALLBACK_NUMBER_REQUIRED ] && ok "going live while the number is being cleared waits for it and is refused" || bad "race live: $(q "select onboarding_status from public.businesses where id = '$N2'")"
 wait $bgp
-"${P[@]}" -c "begin" -c "insert into public.business_phone_numbers (business_id, e164, status) values ('$B', '+15125550886', 'active')" -c "select pg_sleep(3)" -c "commit" > /dev/null 2>&1 & bgp=$!
-sleep 0.7
+PGAPPNAME=zr12_rc2_$ZSFX "${P[@]}" -c "begin" -c "insert into public.business_phone_numbers (business_id, e164, status) values ('$B', '+15125550886', 'active')" -c "select pg_sleep(3)" -c "commit" > /dev/null 2>&1 & bgp=$!
+appwait "zr12_rc2_$ZSFX" PgSleep || bad "the other session never reached its sleep"   # it holds its locks (CodeAnt nitpick: no fixed delay)
 [ "$(setfb "$GA" '"+15125550886"')" = FALLBACK_LOOPS ] && [ "$(fb "$GA")" = "+1 512 555 0888" ] && ok "a fallback set to a number being registered meanwhile waits for it and is refused" || bad "race number: $(fb "$GA")"
 wait $bgp
 
@@ -337,8 +337,8 @@ wait $bgp
 # on that number's lock and is refused (CodeAnt P1 on #681, 6 Dec 2026)
 N3=$(q "insert into public.businesses (name, onboarding_status) values ('Setup Race Two', 'started') returning id" | head -1)
 agent "$N3" true '{"fallback_number": "+15125550985"}' > /dev/null
-"${P[@]}" -c "begin" -c "insert into public.business_phone_numbers (business_id, e164, status) values ('$B', '+15125550985', 'active')" -c "select pg_sleep(3)" -c "commit" > /dev/null 2>&1 & bgp=$!
-sleep 0.7
+PGAPPNAME=zr12_rc3_$ZSFX "${P[@]}" -c "begin" -c "insert into public.business_phone_numbers (business_id, e164, status) values ('$B', '+15125550985', 'active')" -c "select pg_sleep(3)" -c "commit" > /dev/null 2>&1 & bgp=$!
+appwait "zr12_rc3_$ZSFX" PgSleep || bad "the other session never reached its sleep"   # it holds its locks (CodeAnt nitpick: no fixed delay)
 [ "$(live "$N3")" = FALLBACK_NUMBER_REQUIRED ] && ok "going live while its fallback number is being registered as a Zella Voice number waits and is refused" || bad "race live number: $(q "select onboarding_status from public.businesses where id = '$N3'")"
 wait $bgp
 # the default receptionist's settings can't be moved to another receptionist (CodeAnt P1 on #681, 6 Dec 2026)
