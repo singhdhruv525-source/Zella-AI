@@ -870,8 +870,10 @@ const metaSender = wf('Zella Voice - Meta Sender', [
   code('Plan', [480, 200], 'meta-send-plan.js'),
   ifBool('Is a reply', [720, 200], '={{ !$json.skip }}'),
   node('Get token', 'n8n-nodes-base.httpRequest', 4.2, [960, 100], {
-    method: 'POST', url: `${SUPABASE}/rest/v1/rpc/zella_meta_token`, authentication: 'genericCredentialType', genericAuthType: 'httpCustomAuth',
-    sendBody: true, specifyBody: 'json', jsonBody: '={{ JSON.stringify({ p_page_id: $json.page_id }) }}',
+    // the token for this claimed reply only while it is still being sent and its customer was not erased (D-232,
+    // sql/zella_erase_customer_everything.sql): an erased customer's reply gets no token, so it is never sent
+    method: 'POST', url: `${SUPABASE}/rest/v1/rpc/zella_meta_send_token`, authentication: 'genericCredentialType', genericAuthType: 'httpCustomAuth',
+    sendBody: true, specifyBody: 'json', jsonBody: '={{ JSON.stringify({ p_id: $json.id }) }}',
     options: { response: { response: { fullResponse: true, neverError: true, responseFormat: 'json' } } },
   }, { credentials: SUPABASE_CRED }),
   code('Build request', [1200, 100], 'meta-send-request.js'),
