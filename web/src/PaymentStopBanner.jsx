@@ -1,9 +1,26 @@
-import { paymentStopBanner } from "./paymentStop";
+import { useEffect, useState } from "react";
+import { payableBillListed, paymentStopBanner } from "./paymentStop";
 
 // One banner, in the shell's banner pattern (ba-banner alert): words first, one primary action for owners (UX-7).
 // A failed read is a neutral notice, or the last answer marked out of date, each with Try again (CodeAnt on #683).
-export function PaymentStopBanner({ role, stop, onGo, onRetry }) {
-  const b = paymentStopBanner(role, stop);
+// An owner's fresh unpaid renewal reads the invoices (the existing zella_owner_invoices read, loadInvoices) to offer Pay
+// now only with a payable plan bill listed (coordinator's option A on #691); a failed read is not known.
+export function PaymentStopBanner({ role, stop, onGo, onRetry, loadInvoices }) {
+  const wants = role === "owner" && stop?.paused === true && stop?.reason === "renewal_unpaid" && !stop?.stale && !stop?.unknown;
+  // { since, value }: the answer for this stop only (an older stop's answer is never used)
+  const [bill, setBill] = useState({ since: undefined, value: null });
+  // read again with each read of the stop (the shell polls it), so a bill listed later is found; the last answer stays
+  // shown meanwhile, and a failed read is not known
+  useEffect(() => {
+    if (!wants || !loadInvoices) return undefined;
+    let live = true;
+    const since = stop?.since;
+    Promise.resolve().then(loadInvoices).then((rows) => { if (live) setBill({ since, value: payableBillListed(rows) }); },
+      () => { if (live) setBill({ since, value: null }); });
+    return () => { live = false; };
+  }, [wants, stop]); // eslint-disable-line react-hooks/exhaustive-deps
+  const billPayable = bill.since === stop?.since ? bill.value : null;
+  const b = paymentStopBanner(role, stop, { billPayable: wants ? billPayable : null });
   if (!b) return null;
   return (
     <div className={b.tone === "neutral" ? "ba-banner" : "ba-banner alert"} role={b.tone === "neutral" ? "status" : "alert"}

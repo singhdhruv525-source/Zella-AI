@@ -207,10 +207,12 @@ zella_payment_stop_sends   # D-209 (#682): after zella_payment_stop_automations 
 zella_payment_stop_notice   # R12e (#683): after zella_payment_stop_automations, whose zella_payment_stop_state its banner reads
 zella_owner_invitation_acceptance
 zella_preset_field_privacy
+zella_payment_stop_renewal   # R12f (#691): after zella_payment_stop_calls (R12c checks zella_payment_stop adab91fd, which this file replaces with 699b943a), zella_payment_stop_automations and zella_payment_stop_notice (R12d, R12e, whose functions it replaces) and zella_stripe_owner_pay
 # brand name in full: after zella_transfer_numbers_us, zella_contact_window and zella_business_clock (its ORDER line)
 zella_brand_name_full
 zella_offer_code_attempts   # #261 (SEC-12): needs only production's zella_offer_check_code and zella_offer_claim, which no pending file replaces
 zella_money_dates
+zella_payment_stop_packs   # D-210 (#691): after zella_payment_stop_renewal, and after zella_money_dates, whose zella_billing_maybe_reload (1b77c1b9) it accepts (money_dates would refuse this file's)
 zella_checkout_never_sent   # D-121 (#604): needs only billing_checkouts and billing_outbox (applied); last, so its new holds table changes no earlier file's table checks
 zella_phone_routing_identity   # #263 (TEN-11): needs only production's business_phone_numbers; no pending file replaces its trigger or function. Before zella_released_number_moves (#266), whose version check needs it
 zella_released_number_moves  keeps: released_phone_numbers, released_phone_ids; release history is a record (DB-4): the rollback removes only the triggers and functions, and the file reuses the kept tables when applied again   # 266 (D-89): right after zella_phone_routing_identity (its version check needs that guard)

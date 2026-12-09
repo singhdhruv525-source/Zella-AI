@@ -810,7 +810,8 @@ most often needed:
   needs the two functions made VOLATILE, which moves their md5 in every file that pins them: not done, an open choice.
   Rollback race (found while checking #682 against #679's fix, 9 Dec 2026): both rollbacks now read the switch's row FOR
   SHARE, judge a request's expiry by `clock_timestamp()`, and give up after a 2 second lock wait, as R12c's does.
-  R12e's rollback (#683) had the same gap and is fixed the same way (9 Dec 2026).
+  R12e's rollback (#683) had the same gap, and R12f's and the packs file's (#691) read the row without FOR SHARE; all
+  fixed the same way (9 Dec 2026).
   Lesson: every part's rollback guards the switch the same way; check each part when one is fixed.
 - **R12e (5 Dec 2026; built, not applied):** the CRM banner (only while the stop is enforced), Pay now for owners only;
   admins read "An owner can pay on the Billing page" (main session, 5 Dec 2026: TEN-9, the pay page is the owner's; not
@@ -818,6 +819,24 @@ most often needed:
   and payments page (no new billing logic) and never shows on a failed read; managers, staff and viewers read "An owner
   can turn it back on." instead of "The owner knows what to do.", still with no billing words. One urgent notification per active owner and admin per stop, from the job `zella_payment_stop_notify`
   (created switched off; switched on before `payment_stop_live`). The shell hides add and book actions while stopped, and Calendar and Tables hide their own write controls (`stopped` prop; the booking panel says why in the banner's words, PAYMENT_STOP_READ_ONLY). Callbacks, Tasks, Waitlist, Check ins, Leads, Customers, the Inbox, Recurring visits and Resources read the same state from `useStopped()` (`paymentStopContext.js`) and hide their writes too; opt-outs stay (NN-8).
+- **No packs while paused (owner decision D-210 of 5 Dec 2026, making D-206 a server rule; built, not applied):**
+  `sql/zella_payment_stop_packs.sql` makes `zella_owner_pack_buy` refuse `PAYMENT_REQUIRED` and auto reload buy
+  nothing while the payment stop is enforced, `renewal_unpaid` included; a dry run while the switch is off. Apply it
+  after R12f; `sql/zella_money_dates.sql`, if still not applied, goes before it. The R12f and packs rollbacks judge a
+  waiting request to turn `payment_stop_live` on by `clock_timestamp()`, after their locks, as #679's R12c rollback
+  does (8 Dec 2026): a request that expired while a rollback waited no longer blocks it. R12a, R12b, R12d, the sends
+  file and R12e still use `now()` (each in its own PR).
+- **R12f, the stop on the renewal date (owner decisions D-137, D-136, D-142 of 5 Dec 2026; G-01, G-04; built, not
+  applied):** `sql/zella_payment_stop_renewal.sql` makes `zella_payment_stop` also stop a Stripe subscription with
+  automatic payment off (`send_invoice`) once its renewal moment passes unpaid (reason `renewal_unpaid`, since the
+  renewal moment); paying ends it when Zella Voice records Stripe's payment (its invoice.paid event); until then the stop stays. Automatic payment on stops only on the failed charge. The notice job finds
+  these businesses and says the bill is unpaid; `zella_payment_stop_state` answers the reason. Turning automatic
+  payment back on after the renewal moment keeps the stop until the renewal is paid (D-153; the charge itself is G-28,
+  a blocker for switching the stop on). Stripe later marking
+  the unpaid renewal past due keeps the same stop (no second notice). G-03 (the 7-day early
+  bill, D-138) must extend the check so a paid early bill is not stopped in the gap before Stripe's $0 renewal invoice.
+  Its DDL and its rollback's wait 2 seconds at most (`lock_timeout`, `AI-12`; CodeAnt on #691) and give up harmlessly
+  while calls or Stripe's webhooks hold `payment_stop_events` or `subscriptions`: run them again when quiet.
 - **Callbacks: at most 2 attempts (owner, 5 Dec 2026, PL2, D-103):** every business, now (`COM-4`). Missed-call and
   new-lead callbacks offer 1 or 2 tries (web, `owner-provision-business`, the database); a 3 from an industry default or
   an older app is saved as 2; `callbacks.max_attempts` defaults to 2 and is kept at 2 or less by a trigger (also when a
