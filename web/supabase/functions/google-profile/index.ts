@@ -211,14 +211,18 @@ export const handle = withCors(async (req: Request): Promise<Response> => {
     if (s.u !== who.id) return json({ ok: false, error: "not_your_sign_in" }, 403);
     const no = await mayConnect(s.b); if (no) return no;
     const theirs = await business(s.b); if (theirs) return theirs;
+    // the Google client is checked before the state is used up, so the link still works once it is set up (CodeAnt
+    // nitpick on #268)
+    const c = client();
+    if (!c.id || !c.secret) return json({ ok: false, error: "provider_not_configured" }, 503);
     const used = await asServer("zella_oauth_state_consume", { p_nonce_hash: await nonceHash(s.n), p_user_id: s.u, p_business_id: s.b, p_provider: STATE_PROVIDER });
     if (!used.ok) return failed("try_again");
     if (used.value !== true) return json({ ok: false, error: "link_expired" }, 400);
-    const c = client();
-    if (!c.id || !c.secret) return json({ ok: false, error: "provider_not_configured" }, 503);
     const t = await google(GOOGLE.token, { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" },
       body: tokenForm(c.id, c.secret, redirect(), code, await pkceVerifier(secret, s.n)) });
-    if (t.status === 0) return json({ ok: false, error: "provider_unavailable" }, 502);
+    // Google unreachable or answering 5xx is its outage, not a bad request (502); the state is used up, so the page is
+    // told to start the sign-in again (CodeAnt on #268)
+    if (t.status === 0 || t.status >= 500) return json({ ok: false, error: "provider_unavailable", start_again: true }, 502);
     if (t.status < 200 || t.status > 299) return json({ ok: false, error: problem(t.body.error ?? "token_exchange_failed") }, 400);
     if (typeof t.body.refresh_token !== "string" || typeof t.body.access_token !== "string") return json({ ok: false, error: "no_refresh_token" }, 400);
     if (!hasBusinessScope(t.body.scope)) return json({ ok: false, error: "scope_missing" }, 400);
