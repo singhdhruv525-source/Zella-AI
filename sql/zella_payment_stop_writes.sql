@@ -7,7 +7,7 @@
 -- payment_stop_events as a dry run (area writes, D-125). Paying the current invoice ends it at once.
 --   payment_stop_tables: one list of every table that holds a business's rows (business_id, and businesses itself),
 --     each guarded or not, with the reason. The guard trigger zella_payment_stop_guard is created from it on every
---     guarded table (89); the 89 others are never guarded, because they are opt-outs and consent (NN-8), paying and
+--     guarded table (89); the others are never guarded, because they are opt-outs and consent (NN-8), paying and
 --     billing, the person's own settings and notices, legal duties, support and leaving (data requests, exports,
 --     cancellation, PRV-5, SUP-5; D-132), records the server writes, or Zella Voice platform data. Applying refuses
 --     (VERSION_MISMATCH) when a table with business_id is in neither list, so a new table is decided on, never missed.
@@ -305,14 +305,32 @@ insert into zella_payment_stop_writes_rows (table_name, guarded, why) values
     ('waitlist_offer_links', false, 'written by the server, or a record of another write'),
     ('workflow_executions', false, 'written by the server, or a record of another write'),
     ('zella_milestones', false, 'written by the server, or a record of another write'),
-    -- #726's merge ledger (sql/zella_merge_ledger.sql, merged, not applied): only zella_merge_customers writes it, a record
+    -- #726's merge ledger (sql/zella_merge_ledger.sql, applied 8 Dec 2026): only zella_merge_customers writes it, a record
     -- of the customer merge, which customers' own guard already refuses while the business is stopped
-    ('zella_customer_merges', false, 'written by the server, or a record of another write')
+    ('zella_customer_merges', false, 'written by the server, or a record of another write'),
+    -- the other tables with business_id the 8 Dec 2026 deploy made (docs/admin/handoff/deploy-8dec/); no member writes any
+    -- of them directly, so none is guarded:
+    --   inbound_sms_routes (sql/zella_shared_number_stop.sql): one row per inbound text event, written only by the Event
+    --   Router's handler zella_route_inbound_sms_event with the server key
+    ('inbound_sms_routes', false, 'written by the server, or a record of another write'),
+    --   auto_reload_cap_overrides (sql/zella_auto_reload_cap_max.sql): a Zella Voice owner's highest auto reload limit for
+    --   the business, written only by zella_admin_set_auto_reload_cap_max (an admin, never refused here)
+    ('auto_reload_cap_overrides', false, 'paying and billing'),
+    --   billing_checkout_holds (sql/zella_checkout_never_sent.sql): billing-api's short hold on a preparing Stripe
+    --   Checkout (server key); paying must keep working while the business is stopped
+    ('billing_checkout_holds', false, 'paying and billing'),
+    --   concurrent_call_limit_reasons (sql/zella_calls_at_same_time.sql): a Zella Voice owner's reason for a business's
+    --   calls-at-the-same-time limit, written only by zella_admin_set_concurrent_calls with its audit row
+    ('concurrent_call_limit_reasons', false, 'Zella Voice platform data')
     ;
 -- the ledger's row is listed only once its table exists: if sql/zella_merge_ledger.sql is applied after this file, run
 -- this file again (safe twice) and it adds the row, recorded as its own; if the ledger is rolled back later, running
 -- this file again removes that row (below)
-delete from zella_payment_stop_writes_rows where table_name = 'zella_customer_merges' and to_regclass('public.zella_customer_merges') is null;
+-- the same for the four tables of the 8 Dec 2026 deploy: each row only once its table exists, so the file still applies
+-- on a state from before them, and a run after them adds the rows, recorded as its own
+delete from zella_payment_stop_writes_rows
+ where table_name in ('zella_customer_merges', 'inbound_sms_routes', 'auto_reload_cap_overrides', 'billing_checkout_holds', 'concurrent_call_limit_reasons')
+   and to_regclass('public.' || quote_ident(table_name)) is null;
 do $$
 declare v text;
 begin
