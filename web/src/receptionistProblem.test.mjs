@@ -4,7 +4,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { RECEPTIONIST_PROBLEM, RECEPTIONIST_UNCHECKED, editorProblem, receptionistProblem, statusRetry } from "./receptionistProblem.js";
+import { RECEPTIONIST_PROBLEM, RECEPTIONIST_UNCHECKED, editorProblem, problemNoticeClass, receptionistProblem, statusRetry } from "./receptionistProblem.js";
 
 const TECHNICAL = "model setting missing: provider rejected the request";
 
@@ -164,8 +164,18 @@ test("no Try again of its own when the status loaded, or when the page's error b
 test("the notice's Try again is at least 44px tall on phones", () => {
   const jsx = readFileSync(new URL("./BusinessReceptionist.jsx", import.meta.url), "utf8");
   const css = readFileSync(new URL("./BusinessApp.css", import.meta.url), "utf8");
-  assert.match(jsx, /<div className="ba-banner ba-problem-notice" role="status">/);
+  assert.match(jsx, /<div className=\{problemNoticeClass\(text\)\} role="status">/);
+  for (const text of [RECEPTIONIST_PROBLEM, RECEPTIONIST_UNCHECKED]) assert.match(problemNoticeClass(text), /\bba-problem-notice\b/);
   const phone = css.slice(css.indexOf("@media (max-width: 640px) {\n  .ba-call-head"));
   const block = phone.slice(0, phone.indexOf("\n}\n"));
   assert.match(block, /\.ba-problem-notice \.ba-btn\.sm \{ height: auto; min-height: var\(--zella-tap-min\); \}/);
+});
+
+// The apology says the receptionist has failed: the danger banner. "Couldn't check" keeps the warning look of the default
+// banner (Impeccable Design Review nitpick on #291, BusinessReceptionist.jsx:222).
+test("the notice is a danger banner for the apology and a warning banner for couldn't check", () => {
+  assert.equal(problemNoticeClass(RECEPTIONIST_PROBLEM), "ba-banner error ba-problem-notice");
+  assert.equal(problemNoticeClass(RECEPTIONIST_UNCHECKED), "ba-banner ba-problem-notice");
+  const src = readFileSync(new URL("./BusinessReceptionist.jsx", import.meta.url), "utf8");
+  assert.ok(src.includes("className={problemNoticeClass(text)}"), "ProblemNotice uses problemNoticeClass");
 });

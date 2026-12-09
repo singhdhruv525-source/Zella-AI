@@ -7,7 +7,7 @@ import { PhoneField } from "./formFields";
 import { formatDay, formatTime } from "./businessTime";
 import { useEmergencyPolicy } from "./useEmergencyPolicy.js";
 import { emergencyCheckNotice, handoverEmergencyNote } from "./emergencyPolicy.js";
-import { editorProblem, statusRetry } from "./receptionistProblem";
+import { editorProblem, problemNoticeClass, statusRetry } from "./receptionistProblem";
 
 const SETTINGS_DIDNT_LOAD = "Your AI receptionist's settings didn't load. Try again.";
 
@@ -219,7 +219,7 @@ function Editor({ agent, base, onSaved }) {
 function ProblemNotice({ text, retry }) {
   if (!text) return null;
   return (
-    <div className="ba-banner ba-problem-notice" role="status">
+    <div className={problemNoticeClass(text)} role="status">
       <span>{text}</span>
       {retry && <button type="button" className="ba-btn sm" disabled={retry.busy} onClick={retry.run}>{retry.busy ? "Trying again…" : "Try again"}</button>}
     </div>

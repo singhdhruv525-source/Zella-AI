@@ -40,6 +40,10 @@ export function editorProblem({ status = null, statusFailed = false, versions = 
   return versions ? receptionistProblem(versions, null) : null;
 }
 
+// The notice's look (Impeccable Design Review nitpick on #291): the apology says the receptionist has failed, so it is
+// the danger banner (.ba-banner.error); the "couldn't check" line keeps the default banner's warning colours.
+export const problemNoticeClass = (text) => (text === RECEPTIONIST_PROBLEM ? "ba-banner error ba-problem-notice" : "ba-banner ba-problem-notice");
+
 // Whether the editor's notice offers its own Try again (CodeAnt nitpick on #291): when the status read failed, the
 // notice says "Try again", but the page's error banner, which has the button, shows only when the versions read failed.
 // So the notice offers it whenever the status failed and that banner doesn't already offer one.
