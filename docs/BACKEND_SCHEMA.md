@@ -18,9 +18,9 @@ It reads the catalog only, never rows.
 | Tables (schema `public`) | 224 |
 | Tables with row security on | 224 of 224 |
 | Row security policies | 361 |
-| Columns | 2543 |
+| Columns | 2544 |
 | Views | 1 |
-| Functions | 1258 (1148 security definer, 30 callable by `anon`) |
+| Functions | 1262 (1149 security definer, 30 callable by `anon`) |
 
 Rules every table follows:
 
@@ -554,6 +554,7 @@ The 28 industries Zella Voice serves.
 | `sensitive` | boolean | yes | true |
 | `booking_model` | text |  |  |
 | `sensitive_changed_at` | timestamp with time zone |  |  |
+| `identity` | jsonb | yes | '{"art": "generic", "ink": "#3B3F4C",... |
 
 - Primary key: `id`.
 - Unique: `(name)`.
@@ -5393,7 +5394,7 @@ Functions callable by neither are for the server key, triggers and jobs only.
 | `zella_add_lead_note(p_customer_id uuid, p_note text)` | boolean | yes | signed in |
 | `zella_add_record_note(p_id uuid, p_note text)` | boolean | yes | signed in |
 
-### `zella_admin_*` (82)
+### `zella_admin_*` (83)
 
 | Function | Returns | SD | Who may call |
 |---|---|---|---|
@@ -5424,6 +5425,7 @@ Functions callable by neither are for the server key, triggers and jobs only.
 | `zella_admin_email_triggers()` | jsonb | yes | signed in |
 | `zella_admin_eval_overview(p_limit integer, p_offset integer)` | jsonb | yes | signed in |
 | `zella_admin_eval_run(p_business_id uuid)` | jsonb | yes | signed in |
+| `zella_admin_industry_identity_save(p_industry_id uuid, p_identity jsonb)` | jsonb | yes | signed in |
 | `zella_admin_invitation_cancel(p_business_id uuid, p_invitation_id uuid)` | jsonb | yes | server only |
 | `zella_admin_invoices(p_business_id uuid, p_status text, p_limit integer)` | jsonb | yes | signed in |
 | `zella_admin_job_intent_save(p_job text, p_intended text, p_reason text)` | jsonb | yes | signed in |
@@ -6030,12 +6032,14 @@ Functions callable by neither are for the server key, triggers and jobs only.
 | `zella_incident_post_update(p_incident uuid, p_body text, p_notify boolean, p_ref uuid)` | jsonb | yes | signed in |
 | `zella_incident_title_key(p text)` | text |  | signed in |
 
-### `zella_industry_*` (7)
+### `zella_industry_*` (9)
 
 | Function | Returns | SD | Who may call |
 |---|---|---|---|
 | `zella_industry_act(p_biz uuid, p_rule jsonb, p_cust uuid, p_entity uuid, p_title text, p_status text, p_assigned uuid)` | void | yes | server only |
 | `zella_industry_apply_trg()` | trigger | yes | server only |
+| `zella_industry_identity_seed(p_slug text)` | jsonb |  | server only |
+| `zella_industry_identity_valid(p_identity jsonb)` | boolean |  | signed in |
 | `zella_industry_key_for(p_business_id uuid)` | text | yes | server only |
 | `zella_industry_preset_copy(p_key text, p_match text[], p_config jsonb, p_general_updated_at timestamp with time zone)` | text | yes | server only |
 | `zella_industry_rule_list(p_business_id uuid)` | jsonb | yes | signed in |
@@ -7001,7 +7005,7 @@ Functions callable by neither are for the server key, triggers and jobs only.
 | `zella_setting(p_key text, p_default jsonb)` | jsonb | yes | server only |
 | `zella_tables(p_business_id uuid)` | jsonb | yes | signed in |
 
-### Smaller groups and older helpers (204)
+### Smaller groups and older helpers (205)
 
 | Function | Returns | SD | Who may call |
 |---|---|---|---|
@@ -7045,6 +7049,7 @@ Functions callable by neither are for the server key, triggers and jobs only.
 | `zella_consent_record(p_business_id uuid, p_customer_id uuid, p_record_id uuid, p_kind text, p_status text, p_given_by_customer_id uuid, p_scope text, p_expires_at date, p_evidence text)` | uuid | yes | signed in |
 | `zella_consent_revoke(p_id uuid, p_reason text)` | void | yes | signed in |
 | `zella_contact_key(p_business uuid, p_detail text)` | text | yes | server only |
+| `zella_contrast_ratio(p_a text, p_b text)` | numeric |  | signed in |
 | `zella_conversation_touch()` | trigger | yes | server only |
 | `zella_credit_add(p_record_id uuid, p_kind text, p_units integer, p_appointment_id uuid, p_note text, p_expected_balance integer)` | jsonb | yes | signed in |
 | `zella_credit_balance(p_record_id uuid)` | integer | yes | server only |

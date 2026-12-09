@@ -8,11 +8,12 @@ set -u
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}
 DB=${ZT_DB:-zt_document_second_person}
-"$REPO/tests/lib/build_live.sh" "$DB" || exit 1
+"$REPO/tests/lib/build_live.sh" "$DB" --until zella_industry_identity || exit 1
 P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1 -d "$DB")
 q() { "${P[@]}" -c "$1" 2>&1 | sed -E 's/^ERROR: +([A-Za-z_]+).*/\1/' | grep -v '^\(DETAIL\|HINT\|CONTEXT\|LINE\|PL/\|NOTICE\)' | head -1; }
 fails=0; ok() { echo "PASS $*"; }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }
 F="$REPO/sql/zella_document_second_person.sql"; RB="$REPO/sql/rollback/zella_document_second_person_rollback.sql"
+# built as just before sql/zella_industry_identity.sql (applied 9 Dec 2026, sql/MANIFEST), which prereq applies itself
 prereq() {
   "${P[@]}" -c "truncate public.industries cascade" > /dev/null 2>&1
   "$REPO/tests/fixtures/load_reference.sh" "$DB" > /dev/null || { echo "FAIL reference industries"; exit 1; }
@@ -34,7 +35,7 @@ if [ -z "${BEFORE:-}" ]; then
   "${P[@]}" -f "$RB" > /dev/null && [ "$(state)" = 0/0 ] && ok "rollback runs twice" || bad "second rollback"
   q "create or replace function public.zella_admin_document_decide(p_document_id uuid, p_decision text, p_reason text, p_checks jsonb, p_expected_status text) returns jsonb language sql as \$\$ select '{}'::jsonb \$\$" > /dev/null
   [ "$(q "$(cat "$F")")" = VERSION_MISMATCH ] && [ "$(state)" = 0/0 ] && ok "refuses a zella_admin_document_decide it wasn't written for, changing nothing" || bad "version guard"
-  "$REPO/tests/lib/build_live.sh" "$DB" || exit 1; prereq
+  "$REPO/tests/lib/build_live.sh" "$DB" --until zella_industry_identity || exit 1; prereq
   "${P[@]}" -f "$F" > /dev/null || { bad "apply on a fresh copy"; exit 1; }
 fi
 
