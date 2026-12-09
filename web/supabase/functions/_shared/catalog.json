@@ -234,7 +234,7 @@
     "export.approved": "Approved a business export",
     "export.downloaded": "Downloaded a business export",
     "export.failed": "Business export failed",
-    "export.mailed": "Business export email queued for the owner",
+    "export.mail_queued": "Business export email queued for the owner",
     "export.notice_seen": "Owner saw the export was mailed",
     "export.ready": "Business export ready",
     "export.rejected": "Turned down a business export",

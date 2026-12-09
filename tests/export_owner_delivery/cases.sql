@@ -98,7 +98,7 @@ begin
     'the email is not the V6 email to the owner who asked';
   assert (select count(*) from public.platform_emails where dedupe_key = 'email:V6:' || j) = 1, 'more than one email row';
   assert not (public.zella_export_unmailed(10) @> jsonb_build_array(jsonb_build_object('id', j))), 'still listed after mailing';
-  assert exists (select 1 from public.audit_logs where entity_id = j and action = 'export.mailed'), 'mailing is not audited';
+  assert exists (select 1 from public.audit_logs where entity_id = j and action = 'export.mail_queued'), 'queueing the email is not audited as export.mail_queued';
   insert into t values ('email', e1);
 end $$;
 

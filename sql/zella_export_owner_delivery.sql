@@ -67,7 +67,7 @@ begin
   for f in select * from (values
     ('public.zella_export_link_mint(uuid,text)', '4ebe9d3adb81869c533c8c16a1c980ab'),
     ('public.zella_export_link_open(uuid,text)', '8c0ebad4e9603b5d02967dffe0c86570'),
-    ('public.zella_export_mail_owner(uuid,text,text,text)', '955e71fda7d42dffba686af8a8b72681'),
+    ('public.zella_export_mail_owner(uuid,text,text,text)', 'bc066b6e282b0bd170b1ec21ea04a4fa'),
     ('public.zella_export_may_open(uuid)', '4d18e96082fa136c7390bc495fc0baea'),
     ('public.zella_export_object_ok(text)', '9675303ebf8f0f40f6429707b015ba89'),
     ('public.zella_export_unmailed(integer)', '5884ea490a06288073460ea22c5b92aa'),
@@ -263,7 +263,7 @@ begin
   v_email := public.zella_queue_platform_email(j.business_id, 'V6', 'email:V6:' || j.id::text, v_to, left(p_subject, 300), p_html, p_text, true, j.requested_by);
   update business_export_jobs set owner_email_id = v_email where id = j.id;
   insert into audit_logs (business_id, action, entity_type, entity_id, new_data)
-  values (j.business_id, 'export.mailed', 'business_export', j.id, jsonb_build_object('email_id', v_email));
+  values (j.business_id, 'export.mail_queued', 'business_export', j.id, jsonb_build_object('email_id', v_email));
   return v_email;
 end $$;
 revoke execute on function public.zella_export_mail_owner(uuid, text, text, text) from public, anon, authenticated;
