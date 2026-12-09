@@ -26,7 +26,7 @@
 --   number, true/false, statuses and kinds included: a JSON payload doesn't guarantee what they hold) becomes
 --   '[removed]', including a sender's or recipient's id.
 -- VERSION GUARD (DB-3): zella_erase_customer_records must be follow up 2's version a212e45aabb4b3e7b50ed4c1dae9a4f1
--- (-> 20a118e65431ef3fc750ccf5ffe7052f) or this file's; zella_erase_redact_json absent or this file's (4f3a2a6a6824a274e05facbd9ca11ed0).
+-- (-> 20a118e65431ef3fc750ccf5ffe7052f) or this file's; zella_erase_redact_json absent or this file's (a5719eed95a0b256cdf3422fa991af93).
 -- Otherwise VERSION_MISMATCH and nothing changes.
 -- ORDER: right after sql/zella_erase_customer_export_copies.sql. Runs at read committed only, after the schema change
 -- lock. SAFE TO RUN TWICE (DB-2).
@@ -46,7 +46,7 @@ select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
 -- the JSON redaction helper: absent or exactly this file's version (no grants)
 do $zdo$ begin
   if to_regprocedure('public.zella_erase_redact_json(jsonb)') is not null
-     and md5(pg_get_functiondef(to_regprocedure('public.zella_erase_redact_json(jsonb)'))) <> '4f3a2a6a6824a274e05facbd9ca11ed0' then
+     and md5(pg_get_functiondef(to_regprocedure('public.zella_erase_redact_json(jsonb)'))) <> 'a5719eed95a0b256cdf3422fa991af93' then
     raise exception 'VERSION_MISMATCH: public.zella_erase_redact_json(jsonb) exists with another definition';
   end if;
 end $zdo$;
@@ -59,15 +59,16 @@ as $function$
   -- D-139 follow up 3: a JSON value with the same shape and keys. Kept only where the value itself is checked safe:
   -- an id (key "id" or "*_id") whose value is a UUID, and a time (key "*_at") whose value is an ISO date and time.
   -- Every other value (text, number, true/false; statuses and kinds too, since a JSON payload doesn't guarantee what
-  -- they hold) becomes '[removed]' (DB-13 style: which field, not what was in it). A sender's or recipient's id is
-  -- removed too, since it identifies the person. Used only by zella_erase_customer_records; no grants.
+  -- they hold) becomes '[removed]' (DB-13 style: which field, not what was in it). A sender's, recipient's or
+  -- contact's id is removed too, under any key that names one (sender_customer_id, from_contact_id; CodeAnt on #696),
+  -- since it identifies the person; and a time must have its time of day: a date alone (a birth date) is removed. Used only by zella_erase_customer_records; no grants.
   select case jsonb_typeof(p)
     when 'object' then coalesce((select jsonb_object_agg(e.key,
            case when jsonb_typeof(e.value) = 'string'
-                 and ((e.key ~ '^(id|[a-z_]*_id)$' and e.key !~ '^(sender|from|recipient|to|contact)_id$'
+                 and ((e.key ~ '^(id|[a-z_]*_id)$' and e.key !~ '(^|_)(sender|from|recipient|to|contact)(_|$)'
                        and e.value #>> '{}' ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$')
                    or (e.key ~ '^[a-z_]*_at$'
-                       and e.value #>> '{}' ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}([T ][0-9]{2}:[0-9]{2}(:[0-9]{2}(\.[0-9]+)?)?)?(Z|[+-][0-9]{2}(:?[0-9]{2})?)?$'))
+                       and e.value #>> '{}' ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}[T ][0-9]{2}:[0-9]{2}(:[0-9]{2}(\.[0-9]+)?)?(Z|[+-][0-9]{2}(:?[0-9]{2})?)?$'))
                 then e.value
                 else public.zella_erase_redact_json(e.value) end) from jsonb_each(p) e), '{}'::jsonb)
     when 'array' then coalesce((select jsonb_agg(public.zella_erase_redact_json(x.v) order by x.n) from jsonb_array_elements(p) with ordinality x(v, n)), '[]'::jsonb)
