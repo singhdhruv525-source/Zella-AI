@@ -112,6 +112,10 @@ begin
     'point their own job at another property');
   perform pg_temp.refused(format($q$select public.zella_save_record(%L, 'jobs', %L, 'Service', null, null, %L, %L, %L)$q$, b, f, me, due_f,
       jsonb_build_object('property', p, 'unit', unit)), 'link their own job to a unit with a private file');
+  -- a record with nothing private yet: a private file added to it later would be readable through the link (CodeAnt on
+  -- #255, 9 Dec 2026), so every new link counts, not only links to records that hold private details now
+  perform pg_temp.refused(format($q$select public.zella_save_record(%L, 'jobs', %L, 'Service', null, null, %L, %L, %L)$q$, b, f, me, due_f,
+      jsonb_build_object('property', p, 'unit', 'c7a00000-0000-0000-0000-0000000000e2')), 'link their own job to a unit with nothing private yet');
   perform pg_temp.refused(format($q$select public.zella_save_record(%L, 'units', %L, 'Boiler', null, null, %L, null, '{}')$q$, b, unit, me),
     'assign the unit with a private file to themselves', 'ASSIGN_NOT_ALLOWED');
   perform pg_temp.refused(format($q$select public.zella_save_record(%L, 'properties', null, '3 Main St', null, null, %L, null, '{"address":"3 Main St"}')$q$, b, me),
@@ -255,5 +259,5 @@ do $$ begin
   assert (select assigned_to from public.crm_records where id = (select id from ids where k = 'prop2')) = 'c7a00000-0000-0000-0000-00000000000d', 'server code assigned';
   assert (select assigned_to from public.crm_records where id = 'c7a00000-0000-0000-0000-0000000000e3') = 'c7a00000-0000-0000-0000-00000000000c', 'the manager assigned the ordinary task';
 end $$;
-select 'PASS only owners, admins, managers and server code assign records: staff refused 14 ways to assign, claim or unassign (ordinary and private), and 5 ways plus 2 reopen paths to widen private access; staff still create unassigned work and edit and close their own; viewers and other businesses refused';
+select 'PASS only owners, admins, managers and server code assign records: staff refused 14 ways to assign, claim or unassign (ordinary and private), and 6 ways plus 2 reopen paths to widen private access; staff still create unassigned work and edit and close their own; viewers and other businesses refused';
 rollback;

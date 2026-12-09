@@ -15,9 +15,10 @@
 --   2. PRIVATE_ACCESS_GRANT: a write that keeps the assignee but gives them access they did not already have:
 --   - "access" is computed by zella_record_private_grants(row): the record itself when it is assigned and not
 --     archived, and every record it links to while it is also open, each with its date (undated = always);
---   - only records that can hold private details count: ones with a stored sensitive value or a private file that
---     isn't removed or rejected, or of a type with a sensitive field (so a code added later can't reach a self-made
---     assignment);
+--   - every linked record counts, whatever it holds now: any record can be given a private file later, and the read
+--     rule would then hand it to whoever's open job links to it, so a link to a record with nothing private yet is a
+--     grant too (CodeAnt on #255, 9 Dec 2026; before, only records holding a sensitive value or private file, or of a
+--     type with a sensitive field, counted);
 --   - a write is allowed when every such grant it leaves was already there for the same assignee, with the same date
 --     or an undated one. So staff still edit their own assigned jobs (same date and link), give a job a date, remove
 --     a link and close.
@@ -57,7 +58,7 @@ begin
     end if;
   end loop;
   for f in select * from (values
-      ('public.zella_record_private_grants(public.crm_records)', '5de2d409ea6c949fa955a8bc41b27d3a'),
+      ('public.zella_record_private_grants(public.crm_records)', '5fcf06b075773331b29d5c173bf4ab78'),
       ('public.zella_private_record_access_trg()', '25ce17534d2d871ee6f8a024ae989304')) t(sig, mine) loop
     if to_regprocedure(f.sig) is not null and md5(pg_get_functiondef(to_regprocedure(f.sig))) <> f.mine then
       raise exception 'VERSION_MISMATCH: % exists and is not this file''s version', f.sig;
@@ -74,9 +75,10 @@ end $$;
 -- run the file again at a quiet moment. Set after the schema change lock and the version check, which wait as before.
 set local lock_timeout = '2s';
 
--- The private details a row gives its assignee access to: (record, always, due). Empty when nobody is assigned or the
--- row is archived. The record itself counts while assigned; linked records count only while the row is open, with the
--- row's date (undated = always), matching zella_can_read_record_secrets.
+-- The private details a row gives its assignee access to, now or once a private file or value is added: (record,
+-- always, due). Empty when nobody is assigned or the row is archived. The record itself counts while assigned; linked
+-- records count only while the row is open, with the row's date (undated = always), matching
+-- zella_can_read_record_secrets. Every linked record counts, whatever it holds now.
 create or replace function public.zella_record_private_grants(r public.crm_records)
 returns table (target uuid, always boolean, due timestamptz)
 language sql stable security definer set search_path = public as $$
@@ -89,15 +91,7 @@ language sql stable security definer set search_path = public as $$
        and (r.data ->> (f ->> 'key')) ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
   )
   select c.target, c.always, c.due from candidate c
-   where r.assigned_to is not null and r.archived_at is null
-     and (exists (select 1 from public.crm_record_secrets s where s.record_id = c.target and s.business_id = r.business_id)
-       or exists (select 1 from public.crm_record_files x where x.record_id = c.target and x.business_id = r.business_id
-                    and x.private and x.status not in ('removed', 'rejected'))
-       or exists (select 1 from public.crm_record_types t
-                   where t.business_id = r.business_id
-                     and t.key = case when c.target = r.id then r.type_key
-                                      else (select o.type_key from public.crm_records o where o.id = c.target and o.business_id = r.business_id) end
-                     and exists (select 1 from jsonb_array_elements(coalesce(t.fields, '[]'::jsonb)) sf where coalesce((sf ->> 'sensitive')::boolean, false))));
+   where r.assigned_to is not null and r.archived_at is null;
 $$;
 
 -- Refuses a write by a signed-in person below manager that assigns a record (D-91) or gives an assignee private access
