@@ -123,19 +123,21 @@ message previews (`zella_inbox_previews`), the conversation pane (reply, take ov
 status, mark unread, internal notes), New callback (`zella_staff_create_callback`), and links to the Inbox group's other
 pages with their own access. Nothing new is read or written.
 
-**Texts and email only, and what the server allows today.** Of `zella_inbox_page`'s filters, Unread, Texts and Email
-hold only conversations; its All and Needs a person also hold calls. So the Inbox shows Unread, Texts and Email, and
-opens on Unread. An "All messages" tab and "Needs a person" for conversations alone need the server to filter
-conversations without calls: a small change to `zella_inbox_page` (two more filter values), which is a database change
-and so is not in this batch. It is reported to the owner as its own request. Until then a conversation handed to a
-person still shows its "Needs a person" state in the list.
+**Texts and email only.** Of `zella_inbox_page`'s filters, Unread, Texts and Email already held only conversations;
+All and Needs a person also held calls. The owner approved the server change ("Yes, add both", 9 Dec 2026):
+`sql/zella_inbox_messages_filters.sql` (built, not applied; applying it is a separate approval) adds `messages` (every
+conversation, no calls) and `messages_human` (open conversations handed to a person, no calls), and leaves every other
+filter exactly as it was. The Inbox's All and Needs a person use them; until the file is applied those two tabs say the
+Inbox couldn't load, and Unread, Texts and Email work.
 
 ### Families: what the Inbox leads with
 
-| Family | Tabs | Unknown sender | Why |
+| Family | Tabs (All first, where the Inbox opens) | Unknown sender | Why |
 | --- | --- | --- | --- |
-| Field service, health, hospitality, beauty, learning, automotive, general | Unread, Texts, Email | Unknown customer, patient, guest, client, member | Customers text to confirm, move and ask; email is the slower channel. |
-| Advisory, commerce | Unread, Email, Texts | Unknown client, customer | Clients and shoppers write: documents, orders and returns come by email. |
+| Health | All, Needs a person, Unread, Texts, Email | Unknown patient | A patient waiting for the front desk comes first. |
+| Field service | All, Unread, Needs a person, Texts, Email | Unknown customer | A customer waiting on a reply is a job at risk. |
+| Advisory, commerce | All, Unread, Email, Texts, Needs a person | Unknown client, customer | Clients and shoppers write: documents, orders and returns by email. |
+| Everyone else (hospitality, beauty, learning, automotive, general) | All, Unread, Texts, Email, Needs a person | their customer word | Customers text to confirm, move and ask. |
 
 Only Unread carries a count (the server returns it); the others show none rather than a made up one. A message bubble
 names the sender in the industry's word (Patient, Guest, Client).
