@@ -86,6 +86,8 @@
   .crm-inbox .ba-inbox-controls { flex-wrap: wrap; gap: var(--zella-space-3); padding: var(--zella-space-3) 0; }
   .crm-inbox .ba-inbox-controls .ba-select select { max-width: 150px; }
   .crm-inbox .ba-inbox-controls > .ba-btn { margin-left: auto; }
+  .crm-inbox .zpk-row { gap: var(--zella-space-2); }
+  .crm-inbox .zpk-quiet { width: 36px; min-width: 36px; padding: 0; justify-content: center; color: var(--zella-text-secondary); }
 }
 
 /* under 1180 px of screen the rail goes under the main column, two across */
@@ -102,3 +104,12 @@
 
 /* the page system's dialog (a form on the Popup): Cancel on the left, the one primary action on the right */
 .crm-dialog .zp-foot .ba-btn.primary { margin-left: auto; }
+
+/* Calls in the page system: the table fills its card (the recording and transcript are in the call's drawer) */
+@media (min-width: 768px) {
+  .crm-calls-card { padding: 0; overflow: hidden; }
+  .crm-calls-card .crm-table-wrap { margin: 0; }
+  .crm-calls-card .crm-table .owner-table-secondary { max-width: 240px; }
+  .crm-calls-card .crm-table :is(th, td) { padding-left: var(--zella-space-3); padding-right: var(--zella-space-3); }
+  .crm-calls-card .owner-table-footer, .crm-calls-card .ba-pager { padding: var(--zella-space-3) var(--zella-space-4); }
+}

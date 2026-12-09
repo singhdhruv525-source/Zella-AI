@@ -14,6 +14,8 @@ import { filterTabs } from "./crm/phonePages";
 import { inboxLayout } from "./crm/inboxLayout";
 import { countTabs } from "./crm/pageSystem";
 import { makeTerm } from "./businessWorkspace";
+import { PickerChip } from "./ui/PickerChip";
+import { assigneeOptions, inboxCanEdit, priorityOptions, statusOptions } from "./ui/pickerLogic";
 
 /* One place for every conversation: a list on the left, the thread on the right.
    Texts and emails can be answered here; calls show their summary and next steps. */
@@ -44,7 +46,8 @@ function Bubble({ m, tz, sender = "Customer" }) {
  * Message reads fall back to provider records when no conversation messages are available;
  * failures of all message sources show a retry notice, and note failures use an empty list.
  */
-function ConversationPane({ item, person, personStatus, workspace, roster, integrations, onChanged, onNotice, onOpenPerson, onBack, onRetrySupport, conversationReady, conversationError, onRetryConversation, sender }) {
+function ConversationPane({ item, person, personStatus, workspace, roster, integrations, onChanged, onNotice, onOpenPerson, onBack, onRetrySupport, conversationReady, conversationError, onRetryConversation, sender, userId }) {
+  const canEdit = inboxCanEdit(workspace.role);
   const tz = workspace.timezone;
   const c = item.convo;
   const [body, setBody] = useState("");
@@ -123,7 +126,24 @@ function ConversationPane({ item, person, personStatus, workspace, roster, integ
       {threadError && <Notice error={`Couldn't load this conversation's messages. ${threadError}`} onRetry={reload} />}
       {data?.partial && <Notice error={data.notesFailed ? "Some messages or internal notes couldn't be loaded." : "Some messages couldn't be loaded."} onRetry={reload} />}
 
-      <div className="ba-inbox-controls">
+      {sender ? (
+        // the redesign (owner, 9 Dec 2026): one row of picker chips in place of the plain selects; the same writes
+        <div className="ba-inbox-controls zpk-row" role="group" aria-label="Conversation settings">
+          <PickerChip label="Assigned to" kind="person" options={assigneeOptions(roster.list, userId)} value={c.assigned_to ?? ""}
+            readOnly={!canEdit} disabled={Boolean(busy) || !conversationReady}
+            onChange={(v) => update(v ? { p_assign_to: v } : { p_unassign: true }, "Assignment saved.")} />
+          <PickerChip label="Priority" kind="dot" options={priorityOptions()} value={c.priority ?? "normal"}
+            readOnly={!canEdit} disabled={Boolean(busy) || !conversationReady} onChange={(v) => update({ p_priority: v }, "Priority saved.")} />
+          <PickerChip label="Status" kind="badge" options={statusOptions()} value={c.status}
+            readOnly={!canEdit} disabled={Boolean(busy) || !conversationReady} onChange={(v) => update({ p_status: v }, "Status saved.")} />
+          {canEdit && (
+            <button type="button" className="ba-btn ghost sm zpk-quiet" aria-label="Mark unread" title="Mark unread" disabled={Boolean(busy) || !conversationReady}
+              onClick={() => run("unread", () => supabase.rpc("zella_inbox_mark_read", { p_conversation_id: c.id, p_read: false }), "Marked unread.")}>
+              <Icon name="mark_email_unread" size="sm" />
+            </button>
+          )}
+        </div>
+      ) : <div className="ba-inbox-controls">
         <label className="ba-select"><span>Assigned to</span>
           <select value={c.assigned_to ?? ""} disabled={Boolean(busy) || !conversationReady} onChange={(e) => update(e.target.value ? { p_assign_to: e.target.value } : { p_unassign: true }, "Assignment saved.")}>
             <option value="">Unassigned</option>
@@ -142,7 +162,7 @@ function ConversationPane({ item, person, personStatus, workspace, roster, integ
         </label>
         <button type="button" className="ba-btn sm" disabled={Boolean(busy) || !conversationReady}
           onClick={() => run("unread", () => supabase.rpc("zella_inbox_mark_read", { p_conversation_id: c.id, p_read: false }), "Marked unread.")}>Mark unread</button>
-      </div>
+      </div>}
 
       <div className="ba-thread">
         {threadError && !data ? <p className="ba-muted">Messages unavailable.</p> : !data ? <p className="ba-muted">Loading…</p>
@@ -300,9 +320,10 @@ function InboxPhoneList({ list, items, filter, peopleMap, people, previews, onOp
  * across page changes. Previews, contacts, and integrations load separately and expose
  * retryable failures; unavailable contact or integration checks pause replies.
  */
-export function InboxPage({ workspace, refreshKey, onNotice, onOpenPerson, redesign = false, industry, onGo, onNewCallback }) {
+export function InboxPage({ workspace, refreshKey, onNotice, onOpenPerson, redesign = false, industry, onGo, onNewCallback, userId, canGo }) {
   const tz = workspace.timezone;
-  const [filter, setFilter] = useState("all");
+  // the redesign's Inbox is texts and email only (D-274): it opens on Unread, which holds no calls
+  const [filter, setFilter] = useState(redesign ? "unread" : "all");
   const [selected, setSelected] = useState(null);   // the open item; kept when the list moves to another page
   useEffect(() => { setSelected(null); }, [workspace.id]);
   const roster = useRoster(workspace);
@@ -396,7 +417,7 @@ export function InboxPage({ workspace, refreshKey, onNotice, onOpenPerson, redes
             <button type="button" className="ba-btn sm crm-tool" onClick={reload} disabled={list.loading}><Icon name="refresh" size="sm" />Refresh</button>
           </div>
           <div className="crm-tools crm-tools-end">
-            {layout.links.map((x) => <button key={x.page} type="button" className="ba-btn sm crm-tool" onClick={() => onGo?.(x.page)}><Icon name={x.icon} size="sm" />{x.label}</button>)}
+            {layout.links.filter((x) => !canGo || canGo(x.page)).map((x) => <button key={x.page} type="button" className="ba-btn sm crm-tool" onClick={() => onGo?.(x.page)}><Icon name={x.icon} size="sm" />{x.label}</button>)}
           </div>
         </div>
       )}
@@ -449,7 +470,7 @@ export function InboxPage({ workspace, refreshKey, onNotice, onOpenPerson, redes
           {!current ? <div className="ba-pad"><Empty title="Choose a conversation">Select one on the left to read it, reply, assign it or add a note.</Empty></div>
             : current.kind === "call"
               ? <CallPane key={current.key} item={current} person={person} workspace={workspace} onChanged={reload} onNotice={onNotice} onOpenPerson={onOpenPerson} onBack={() => setSelected(null)} />
-              : <ConversationPane key={current.key} sender={layout?.sender} item={current} person={person} personStatus={current.customer_id ? personStatus : "ok"} workspace={workspace} roster={roster} integrations={integrations}
+              : <ConversationPane key={current.key} sender={layout?.sender} userId={userId} item={current} person={person} personStatus={current.customer_id ? personStatus : "ok"} workspace={workspace} roster={roster} integrations={integrations}
                 conversationReady={conversationReady} conversationError={conversation.error} onRetryConversation={conversation.reload} onChanged={refreshConversation} onNotice={onNotice} onOpenPerson={onOpenPerson} onBack={() => setSelected(null)} onRetrySupport={retrySupport} />}
         </section>
       </div>}

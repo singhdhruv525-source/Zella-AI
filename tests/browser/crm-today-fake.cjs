@@ -51,6 +51,25 @@ function calls() {
     { id: "d3", status: "completed", direction: "inbound", ai_handled: true, needs_human: false, from_number: ppl[1].phone, customer_id: ppl[1].id, created_at: ago(95), summary: "Booked a first visit for Friday morning.", outcome: "booked", metadata: {}, duration_seconds: 241 },
   ];
 }
+// the Calls page's rows (zella_call_row's shape) and a full call for its drawer
+function callRows() {
+  const ppl = people();
+  const row = (id, i, status, ai, mins, summary, outcome, extra = {}) => ({ id, business_id: BIZ, status, direction: "inbound", ai_handled: ai, needs_human: false,
+    escalation_resolved_at: null, from_number: i === null ? "+15550109999" : ppl[i].phone, customer_id: i === null ? null : ppl[i].id, created_at: ago(mins),
+    started_at: ago(mins), summary, outcome, duration_seconds: status === "missed" ? 0 : 60 + mins, metadata: {}, follow_ups: [], has_transcript: status !== "missed",
+    recording_url: status === "missed" ? null : "https://example.com/recording.mp3", assigned_to: null, ...extra });
+  return [
+    row("k1", 6, "completed", true, 12, "Asked to move Thursday's visit to next week.", "booked"),
+    row("k2", null, "missed", false, 48, null, null),
+    row("k3", 3, "completed", true, 75, "Wants a person to call about a bill.", "callback_needed", { needs_human: true, escalated_at: ago(74), escalation_reason: "billing_question" }),
+    row("k4", 1, "completed", true, 95, "Booked a first visit for Friday morning.", "booked"),
+    row("k5", 9, "missed", false, 180, null, null, { metadata: { followed_up_at: ago(150) } }),
+    row("k6", 4, "completed", false, 60 * 26, "Called back about the estimate.", "resolved"),
+  ];
+}
+const TRANSCRIPT = [{ role: "assistant", text: "Thanks for calling. How can I help today?" }, { role: "user", text: "I'd like to move my visit on Thursday to next week." },
+  { role: "assistant", text: "Of course. I have Tuesday at 10:00 AM or Wednesday at 2:00 PM. Which suits you?" }, { role: "user", text: "Tuesday at ten, please." }];
+
 function convos() {
   const ppl = people();
   return [
@@ -108,7 +127,7 @@ const MESSAGES = {
 };
 const PREVIEWS = { e1: "Can I bring my partner along on the same visit?", e2: "Hi, I was charged twice last month. Could you check?", e3: "Thanks, see you then!" };
 
-function answer(industry, url, method) {
+function answer(industry, url, method, body) {
   const u = new URL(url);
   const path = u.pathname;
   const q = u.searchParams;
@@ -117,10 +136,20 @@ function answer(industry, url, method) {
   if (path.startsWith("/rest/v1/rpc/")) {
     const fn = path.split("/").pop();
     if (fn === "zella_spam_overview") return { status: 500, body: { message: "preview: spam overview unavailable", code: "XX000" } };
+    if (fn === "zella_calls_page") {
+      const f = (body && JSON.parse(body).p_filter) || "all";
+      const keep = { all: () => true, missed: (c) => c.status === "missed", ai: (c) => c.ai_handled, answered: (c) => c.status === "completed", human: (c) => c.needs_human, recorded: (c) => Boolean(c.recording_url) }[f] ?? (() => true);
+      const rows = callRows().filter(keep);
+      return { status: 200, body: { rows, total: rows.length, missed_open: 1, next: null } };
+    }
     if (fn === "zella_inbox_page") {
+      const f = (body && JSON.parse(body).p_filter) || "all";
+      const unread = (c) => Boolean(c.last_inbound_at) && (!c.last_read_at || new Date(c.last_inbound_at) > new Date(c.last_read_at));
+      const keepConvo = { all: () => true, unread, sms: (c) => c.channel === "sms", email: (c) => c.channel === "email", human: (c) => !c.ai_handled && c.handover_at }[f] ?? (() => false);
+      const keepCall = { all: true, calls: true, missed: true, human: true }[f] ?? false;
       const rows = [
-        ...convos().map((c) => ({ kind: "convo", id: c.id, at: c.last_message_at, row: c })),
-        ...calls().map((c) => ({ kind: "call", id: c.id, at: c.created_at, row: c })),
+        ...convos().filter(keepConvo).map((c) => ({ kind: "convo", id: c.id, at: c.last_message_at, row: c })),
+        ...(keepCall ? calls() : []).map((c) => ({ kind: "call", id: c.id, at: c.created_at, row: c })),
       ].sort((a, b) => new Date(b.at) - new Date(a.at));
       return { status: 200, body: { rows, total: rows.length, unread_total: 1, next: null } };
     }
@@ -132,7 +161,7 @@ function answer(industry, url, method) {
     if (fn === "zella_today_operations") return { status: 200, body: OPS[industry] ?? [] };
     if (fn === "zella_dispatch_board") return { status: 200, body: board() };
     if (fn === "zella_table_board") return { status: 200, body: tableBoard() };
-    if (fn === "zella_team_roster") return { status: 200, body: [] };
+    if (fn === "zella_team_roster") return { status: 200, body: [{ user_id: "u1", name: "Ines Moreau" }, { user_id: "u2", name: "Kai Brennan" }, { user_id: "u3", name: "Rosa Lindqvist" }] };
     return { status: 200, body: null };
   }
   const table = path.replace("/rest/v1/", "");
@@ -146,7 +175,8 @@ function answer(industry, url, method) {
       rows = people().filter((p) => ids.includes(p.id));
     } else if (sel === "*") rows = people();
     else if (q.get("created_at")) rows = people().slice(0, 2);
-  } else if (table === "calls_view" && q.get("order")) rows = calls();
+  } else if (table === "calls_view" && q.get("id")) rows = callRows().filter((c) => `eq.${c.id}` === q.get("id")).map((c) => ({ ...c, transcript: c.status === "missed" ? null : TRANSCRIPT }));
+  else if (table === "calls_view" && q.get("order")) rows = calls();
   else if (table === "calls_view") rows = calls().slice(0, 2);
   else if (table === "conversations" && q.get("id")) rows = convos().filter((c) => `eq.${c.id}` === q.get("id"));
   else if (table === "conversations") rows = convos();
@@ -163,7 +193,7 @@ function answer(industry, url, method) {
 async function setup(page, industry) {
   await page.route(/zzpreviewonly00\.supabase\.co/, async (route) => {
     const req = route.request();
-    const a = answer(industry, req.url(), req.method());
+    const a = answer(industry, req.url(), req.method(), req.postData());
     const accept = req.headers()["accept"] ?? "";
     let body = a.body;
     if (accept.includes("application/vnd.pgrst.object") && Array.isArray(body)) body = body[0] ?? null;

@@ -28,6 +28,7 @@ export const PAGE_HOME = [
   { id: "customers", group: "customers", label: (t) => t("customers") },
   { id: "money", group: "customers", label: () => "Payments and invoices" },
   { id: "inbox", group: "inbox" },
+  { id: "calls", group: "inbox" },   // its own page again (owner, 9 Dec 2026, D-274), behind the calls module
   { id: "callbacks", group: "inbox" },
   { id: "drafts", group: "inbox", label: () => "To approve" },
   { id: "spam", group: "inbox" },

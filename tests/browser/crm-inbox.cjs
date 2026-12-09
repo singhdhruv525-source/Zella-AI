@@ -5,8 +5,8 @@
 // Run the web app's dev server with web/.env.local pointing VITE_SUPABASE_URL at https://zzpreviewonly00.supabase.co,
 // then:  APP_URL=http://localhost:5190 node tests/browser/crm-inbox.cjs
 //
-// Checks, at 1280 and 390: the band with one primary action (New callback); the filters as the band's tab row in the
-// family's order (WAI-ARIA tabs, arrows select, only Unread carries a count); the toolbar's links to the Inbox's other
+// Checks, at 1280 and 390: the band with one primary action (New callback); the filters (texts and email only, D-274)
+// as the band's tab row in the family's order (WAI-ARIA tabs, arrows select, only Unread carries a count); the toolbar's links to the Inbox's other
 // pages; a conversation opens in the pane (desktop) or on its own (phone); New callback opens the pop-up dialog, Escape
 // closes it and focus goes back to the button; no sideways scroll.
 const { chromium } = require(process.env.PLAYWRIGHT ?? "/opt/node22/lib/node_modules/playwright");
@@ -27,7 +27,8 @@ async function open(browser, industry, width) {
   return { ctx, page, errors };
 }
 
-const FIRST = { hvac: "Missed calls", dental: "Needs a person", restaurant: "Texts", legal: "Email" };
+// texts and email only (owner, 9 Dec 2026, D-274): Unread, then the family's first written channel
+const FIRST = { hvac: "Texts", dental: "Texts", restaurant: "Texts", legal: "Email" };
 
 (async () => {
   const browser = await chromium.launch();
@@ -39,7 +40,8 @@ const FIRST = { hvac: "Missed calls", dental: "Needs a person", restaurant: "Tex
       const list = page.locator('[role="tablist"][aria-label="Inbox filter"]');
       check(`${name}: the filters are a tab list`, (await list.count()) === 1);
       const labels = await list.locator('[role="tab"] .zt-pill').evaluateAll((els) => els.map((e) => e.childNodes[0]?.textContent?.trim()));
-      check(`${name}: All, Unread, then the family's first channel`, labels[0] === "All" && labels[1] === "Unread" && labels[2] === FIRST[industry], labels.join(", "));
+      check(`${name}: Unread, then the family's first written channel`, labels[0] === "Unread" && labels[1] === FIRST[industry], labels.join(", "));
+      check(`${name}: no call filters in the Inbox`, !labels.some((l) => /call|All|Needs a person/i.test(l)), labels.join(", "));
       check(`${name}: only Unread carries a count`, (await list.locator(".zt-badge").count()) <= 1);
       const tabs = list.locator('[role="tab"]');
       await tabs.first().focus();
@@ -49,10 +51,26 @@ const FIRST = { hvac: "Missed calls", dental: "Needs a person", restaurant: "Tex
       await page.waitForTimeout(400);
       if (width > 768) {
         check(`${name}: one primary action in the band`, (await page.locator(".zt-acts .owner-primary-button").count()) === 1);
-        check(`${name}: the toolbar links the Inbox's other pages`, (await page.locator(".crm-toolbar").getByText("Callbacks").count()) === 1);
+        check(`${name}: the toolbar links the Inbox's other pages`, (await page.locator(".crm-toolbar").getByText("Callbacks").count()) === 1
+          && (await page.locator(".crm-toolbar button").evaluateAll((els) => els.filter((e) => e.textContent.trim().endsWith("Calls")).length)) === 1);
         await page.locator(".ba-inbox-row").first().click();
         await page.waitForTimeout(500);
         check(`${name}: a conversation opens in the pane`, (await page.locator(".ba-inbox-detail .ba-inbox-pane").count()) === 1);
+        // the conversation's settings: picker chips, not plain selects (owner, 9 Dec 2026)
+        check(`${name}: no plain selects in the settings row`, (await page.locator(".ba-inbox-controls select").count()) === 0);
+        const chip = page.locator('button[aria-haspopup="menu"][aria-label^="Priority"]');
+        check(`${name}: Priority is a menu button`, (await chip.count()) === 1);
+        await chip.focus(); await page.keyboard.press("Enter"); await page.waitForTimeout(250);
+        const menu = page.locator('[role="menu"][aria-label="Priority"]');
+        check(`${name}: Enter opens the menu`, (await menu.count()) === 1 && (await chip.getAttribute("aria-expanded")) === "true");
+        check(`${name}: three choices, the chosen one checked`, (await menu.locator('[role="menuitemradio"]').count()) === 3 && (await menu.locator('[aria-checked="true"]').count()) === 1);
+        check(`${name}: focus starts on the chosen choice`, await page.evaluate(() => document.activeElement?.getAttribute("aria-checked") === "true"));
+        await page.keyboard.press("ArrowDown");
+        check(`${name}: Arrow Down moves to the next choice`, await page.evaluate(() => document.activeElement?.getAttribute("role") === "menuitemradio" && document.activeElement?.getAttribute("aria-checked") === "false"));
+        await page.keyboard.press("Escape"); await page.waitForTimeout(200);
+        check(`${name}: Escape closes the menu`, (await menu.count()) === 0);
+        check(`${name}: focus goes back to the chip`, await chip.evaluate((el) => el === document.activeElement));
+        check(`${name}: Mark unread is a quiet icon button with a name`, (await page.locator('.zpk-row button[aria-label="Mark unread"][title="Mark unread"]').count()) === 1);
         const btn = page.locator(".zt-acts .owner-primary-button");
         await btn.focus(); await page.keyboard.press("Enter"); await page.waitForTimeout(500);
         check(`${name}: New callback opens the pop-up dialog`, (await page.locator('.zp[role="dialog"]').count()) === 1);
@@ -63,6 +81,11 @@ const FIRST = { hvac: "Missed calls", dental: "Needs a person", restaurant: "Tex
         await page.locator(".crm-row").first().click();
         await page.waitForTimeout(500);
         check(`${name}: a tap opens the conversation`, (await page.locator(".ba-inbox-pane").count()) === 1);
+        const chip = page.locator('button[aria-haspopup="menu"][aria-label^="Status"]');
+        await chip.click(); await page.waitForTimeout(500);
+        check(`${name}: on a phone the menu opens in the bottom sheet`, (await page.locator('.zp[role="dialog"] [role="menu"][aria-label="Status"]').count()) === 1);
+        await page.keyboard.press("Escape"); await page.waitForTimeout(400);
+        check(`${name}: Escape closes the sheet`, (await page.locator('.zp[role="dialog"]').count()) === 0);
       }
       const side = await page.evaluate(() => document.documentElement.scrollWidth);
       check(`${name}: no sideways scroll`, side <= width, String(side));

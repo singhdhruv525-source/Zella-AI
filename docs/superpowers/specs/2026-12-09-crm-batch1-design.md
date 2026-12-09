@@ -2,8 +2,8 @@
 
 Date: 9 Dec 2026. Batch 1 of `2026-12-09-crm-redesign-design.md` ("Batches", item 1). Owner, 9 Dec: "start working on
 crm frontend industry wise" and "step by step every page organise it". So the batch goes one page at a time: Today
-first (this section), then Inbox, then Callbacks (Calendar, Dispatch and Recurring visits sit under Today in the new
-menu), each with its own mock-up and approval (D-227).
+first, then Inbox (texts and email), then Calls (its own page, D-274), then Callbacks (Calendar, Dispatch and Recurring
+visits sit under Today in the new menu), each with its own mock-up and approval (D-227).
 
 Every card and figure below reads a Zella Voice feature that already exists (`crm-feature-map.md`). Nothing is invented:
 no new table, column, function or capability. A page or figure shows only where the business's capabilities
@@ -112,59 +112,97 @@ development preview: `scratchpad/gen/batch1/<industry>-today-sheet.jpg` (not com
 
 ## Inbox
 
-Owner approved Today on 9 Dec 2026 (desktop as in the page system sheets, phone as approved). The Inbox follows the same
-page system. Where it lives: `web/src/crm/inboxLayout.js` (pure: the order and words, tested over 28 industries x 5
-roles in `web/tests/inboxLayout.test.mjs`), `web/src/BusinessInbox.jsx` (`redesign`), the browser check
+Owner approved Today on 9 Dec 2026 (desktop as in the page system sheets, phone as approved). Then, the same day:
+"Separate Calls page" (D-274): the Inbox is texts and email only, and calls have their own page (below). The Inbox
+follows the page system. Where it lives: `web/src/crm/inboxLayout.js` (pure: the order and words, tested over 28
+industries x 5 roles in `web/tests/inboxLayout.test.mjs`), `web/src/BusinessInbox.jsx` (`redesign`), the browser check
 `tests/browser/crm-inbox.cjs`.
 
-Every part is an existing Inbox feature: the server-paged list of calls and conversations (`zella_inbox_page`) with its
-seven filters, the unread count it returns, message previews (`zella_inbox_previews`), the conversation pane (reply,
-take over or hand back, assign, priority, status, mark unread, internal notes), the call pane (summary, recording,
-transcript, schedule a callback, the open escalation), New callback (`zella_staff_create_callback`), and the Inbox
-group's other pages (Callbacks, To approve, Sending failed) with their own roles. Nothing new is read or written.
+Every part is an existing Inbox feature: the server-paged list (`zella_inbox_page`), the unread count it returns,
+message previews (`zella_inbox_previews`), the conversation pane (reply, take over or hand back, assign, priority,
+status, mark unread, internal notes), New callback (`zella_staff_create_callback`), and links to the Inbox group's other
+pages with their own access. Nothing new is read or written.
+
+**Texts and email only, and what the server allows today.** Of `zella_inbox_page`'s filters, Unread, Texts and Email
+hold only conversations; its All and Needs a person also hold calls. So the Inbox shows Unread, Texts and Email, and
+opens on Unread. An "All messages" tab and "Needs a person" for conversations alone need the server to filter
+conversations without calls: a small change to `zella_inbox_page` (two more filter values), which is a database change
+and so is not in this batch. It is reported to the owner as its own request. Until then a conversation handed to a
+person still shows its "Needs a person" state in the list.
 
 ### Families: what the Inbox leads with
 
-| Family | Filters after All and Unread | Unknown sender | Why |
+| Family | Tabs | Unknown sender | Why |
 | --- | --- | --- | --- |
-| Field service | Missed calls, Needs a person, Calls, Texts, Email | Unknown customer | A missed call is a lost job, so it is the first thing to clear. |
-| Health | Needs a person, Calls, Texts, Missed calls, Email | Unknown patient | A caller waiting for the front desk comes first; patients call more than they write. |
-| Hospitality | Texts, Calls, Missed calls, Needs a person, Email | Unknown guest | Reservations are confirmed and moved by text. |
-| Beauty and wellness | Texts, Calls, Missed calls, Needs a person, Email | Unknown client | Clients text to book and to move. |
-| Fitness and learning | Calls, Texts, Email, Missed calls, Needs a person | Unknown member, student, parent | Trials and enquiries arrive by phone first. |
-| Advisory | Email, Calls, Missed calls, Needs a person, Texts | Unknown client | Clients write; documents and questions come by email. |
-| Automotive | Calls, Missed calls, Texts, Needs a person, Email | Unknown customer | Drivers ring about their car. |
-| Commerce | Email, Texts, Calls, Missed calls, Needs a person | Unknown customer | Order and return questions come by email and text. |
-| General | Calls, Texts, Email, Missed calls, Needs a person | Unknown customer | A balanced inbox. |
+| Field service, health, hospitality, beauty, learning, automotive, general | Unread, Texts, Email | Unknown customer, patient, guest, client, member | Customers text to confirm, move and ask; email is the slower channel. |
+| Advisory, commerce | Unread, Email, Texts | Unknown client, customer | Clients and shoppers write: documents, orders and returns come by email. |
 
-Only Unread carries a count (the server returns it); the others show none rather than a made up one. All stays the
-default filter for everyone.
+Only Unread carries a count (the server returns it); the others show none rather than a made up one. A message bubble
+names the sender in the industry's word (Patient, Guest, Client).
 
 ### Page organisation: Inbox
 
-Desktop, in the page system:
+1. **Band**: Inbox, "N conversations unread" or "Every text and email from your patients"; one primary action, New
+   callback (the page system's dialog); none for viewers. The filters as the band's tabs.
+2. **Toolbar**: Refresh (left); links (right) to Calls, Callbacks, To approve, and Sending failed where the menu lets
+   this person open it.
+3. **Grid**: the list in 4 of 12 columns, the open conversation in 8.
+4. **Conversation pane**: who and which channel, the handling state and Take over (or Hand back); **one row of picker
+   chips** (owner, 9 Dec 2026: the plain selects "looking too plain"): Assigned to (initials and name, Unassigned muted
+   with a person icon; Assign to me first for a signed in member), Priority (a dot and the word: Urgent danger, High
+   warning, Normal neutral; the server has no Low), Status (the status badge: Open info, Waiting on them warning, Closed
+   neutral), and Mark unread as a quiet icon button with its name and tooltip at the end. Viewers see the three as read
+   only text. Then the thread, the reply box (or why a reply isn't possible) and the internal note.
+5. Empty: "Nothing here yet. Texts and emails from your patients appear here as soon as messaging is live."
 
-1. **Band**: Inbox, "N conversations unread" or "Every call, text and email from your patients"; the one primary action
-   **New callback** (the callback form as the page system's dialog); none for viewers. The filters as the band's tabs,
-   in the family's order.
-2. **Toolbar**: Refresh (left); links to the Inbox group's other pages (right): Callbacks for everyone, To approve for
-   staff and up, Sending failed for owners, admins and managers.
-3. **Grid**: the list in 4 of 12 columns (each row: channel icon, name or "Unknown patient", time, preview, its states:
-   Unread, Needs a person, High or Urgent, AI receptionist, who it is assigned to), the open conversation or call in 8.
-4. **Conversation pane**: who and which channel, the handling state and Take over (or Hand back); one row of controls
-   (Assigned to, Priority, Status, and Mark unread at its end); the thread; the reply box (or why a reply isn't
-   possible); the internal note. **Call pane**: as before (summary, recording, transcript, Call, Schedule callback, Open
-   profile, the escalation's controls).
-5. Empty: "Nothing here yet. Calls, texts and emails from your patients appear here as soon as your phone line and
-   messaging are live."; a filter with nothing: "Nothing here. No conversations match this filter."
-
-Phone (the approved phone style): the band with the filters as its pill tabs, the list as the admin's list rows with
-their state dots, a tap opens the conversation; the bottom dock as on Today.
+Phone (the approved phone style): the band with the filters as its pill tabs, the list rows with their state dots, a tap
+opens the conversation; a picker chip opens its choices in the admin's bottom sheet.
 
 ### Mock-up
 
-`scratchpad/gen/batch1/<industry>-inbox-sheet.jpg` (not committed): 1280 and 1440 with a conversation open, the New
-callback dialog, and the phone list and an opened conversation at 390.
+`scratchpad/gen/batch1/<industry>-inbox-sheet.jpg` (not committed): 1280 and 1440 with a conversation open, the Assigned
+to menu open, and the phone list, a conversation and the Priority sheet at 390.
+
+## Calls
+
+Owner, 9 Dec 2026: "Separate Calls page" (D-274). Calls is its own page in the Inbox group, after the Inbox (menu order:
+Inbox, Calls, Callbacks), behind the calls module as before. Where it lives: `web/src/crm/callsLayout.js` (pure, tested
+over 28 industries x 5 roles in `web/tests/callsLayout.test.mjs`), `web/src/BusinessCalls.jsx` (`redesign`), the
+browser check `tests/browser/crm-calls.cjs`.
+
+Every part is an existing Calls feature: the server-paged call history (`zella_calls_page`) with its six filters, the
+count of missed calls still waiting for a follow up (`missed_open`), and the call's own pane read in full from
+`calls_view` under its privacy rules (summary, recording, transcript, the hand over, Call back, Schedule callback,
+Create lead or Open profile, Mark followed up, the outcome and owner). Nothing new is read or written.
+
+### Families
+
+| Family | Tabs (the first is where the page opens) | Why |
+| --- | --- | --- |
+| Field service | Missed, All, Needs a person, AI answered, Answered, Recordings | A missed call is a lost job: the page opens on what to call back. |
+| Health | All, Needs a person, Missed, AI answered, Answered, Recordings | A caller waiting for the front desk comes before a missed call. |
+| Everyone else | All, Missed, Needs a person, AI answered, Answered, Recordings | The whole day first. |
+
+Today's Missed calls figure opens Calls on Missed, for every family, where this person can open Calls.
+
+### Page organisation: Calls
+
+1. **Band**: Calls, "N missed calls still waiting for a follow up" or "Every call from your patients, what came of it,
+   and who is following up"; one primary action, New callback; the filters as the band's tabs.
+2. **Toolbar**: Refresh (left); links to Inbox and Callbacks (right).
+3. **Table** (the whole width): Caller (who handled it and the summary under the name), a fixed **Result** badge column
+   (Answered, Missed, "Missed, followed up", Needs a person), When, Outcome, Length, Assigned to, one `…`. The row opens
+   the call in the **right-side drawer**: the hand over first, the facts, Call back, Create lead or Open profile, Schedule
+   callback, Mark followed up, the outcome and owner, follow ups, the transcript and the recording.
+4. Phone: the band and tabs, the calls as list rows with their result dot, a tap opens the call in the sheet with Call
+   back pinned at the bottom (as approved, D-82).
+
+The Transcripts page keeps its own route for now and reads the same calls.
+
+### Mock-up
+
+`scratchpad/gen/batch1/<industry>-calls-sheet.jpg` (not committed): 1280 and 1440, a call open in the drawer, and the
+phone list and a call opened at 390.
 
 ## Callbacks
 

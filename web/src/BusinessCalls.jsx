@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { Fragment, useEffect, useState } from "react";
 import { supabase } from "./supabase";
 import { Field, Icon, Modal, Pill, initials, personName } from "./BusinessUI";
 import { formatDay, formatTime, timeAgoLabel, todayInput, zonedDateTime } from "./businessTime";
@@ -11,6 +11,11 @@ import { formatPhone } from "./lib/format";
 import { alertEmailWords, callFromLink } from "./emergencyEmailState";
 import { CALL_FACT, NARROW_PHONE_QUERY, callFacts } from "./callCard.js";
 import { useMatchMedia } from "./navigation/usePhoneLayout.js";
+import { usePhoneUi } from "./navigation/phoneContext";
+import { PhoneHead, PhoneRow, PhoneState } from "./crm/PhonePage";
+import { callsLayout } from "./crm/callsLayout";
+import { countTabs } from "./crm/pageSystem";
+import { makeTerm } from "./businessWorkspace";
 
 /* Every call, what came of it, and who is looking after it. */
 
@@ -55,7 +60,7 @@ function EmergencyEmail({ call, tz }) {
   );
 }
 
-function CallDetail({ call, person, followUps, roster, workspace, onClose, onChanged, onNotice, onOpenPerson }) {
+function CallDetail({ call, person, followUps, roster, workspace, onClose, onChanged, onNotice, onOpenPerson, drawer = false }) {
   const tz = workspace.timezone;
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
@@ -102,7 +107,7 @@ function CallDetail({ call, person, followUps, roster, workspace, onClose, onCha
   const followedUp = () => run("followed", () => supabase.rpc("zella_call_mark_followed_up", { p_call_id: call.id }), "Missed call marked as followed up.");
 
   return (
-    <Modal wide title={personName(person) ?? (call.from_number ? formatPhone(call.from_number) : "Unknown caller")} onClose={onClose} busy={Boolean(busy)}
+    <Modal wide popup={drawer} drawer={drawer} icon="call" title={personName(person) ?? (call.from_number ? formatPhone(call.from_number) : "Unknown caller")} onClose={onClose} busy={Boolean(busy)}
       description={`${call.direction === "outbound" ? "Outgoing" : "Incoming"} call, ${formatDay(call.created_at, tz)}, ${formatTime(call.created_at, tz)}`}
       sheet={pinCallBack ? "half" : undefined}
       footer={pinCallBack ? <a className="ba-btn primary ba-call-primary" href={`tel:${number}`}><Icon name="call" size="sm" />Call back</a> : undefined}>
@@ -243,9 +248,12 @@ const FILTERS = [["all", "All"], ["answered", "Answered"], ["missed", "Missed"],
  * transcriptsOnly includes calls with a transcript or an allowed recording.
  * List, contact-name, and detail failures are displayed with separate retry actions.
  */
-export function CallsPage({ workspace, refreshKey, onNotice, onOpenPerson, transcriptsOnly }) {
+export function CallsPage({ workspace, refreshKey, onNotice, onOpenPerson, transcriptsOnly, redesign = false, industry, focus, onGo, canGo, onNewCallback }) {
   const tz = workspace.timezone;
-  const [filter, setFilter] = useState("all");
+  // the redesign (owner, 9 Dec 2026, D-274: Calls is its own page): the family's filter order and words
+  // (crm/callsLayout.js); it opens on the family's first tab, or on the one Today asked for (Missed)
+  const term = makeTerm(workspace);
+  const [filter, setFilter] = useState(() => (redesign && !transcriptsOnly ? callsLayout({ industry, role: workspace.role, term, focus }).initial : "all"));
   // a link from the emergency email opens its call (/app/calls?call=<id>); the id is then taken out of the address
   const [openId, setOpenId] = useState(() => (typeof window === "undefined" ? null : callFromLink(window.location.search)));
   useEffect(() => {
@@ -275,24 +283,106 @@ export function CallsPage({ workspace, refreshKey, onNotice, onOpenPerson, trans
   const open = openId && detail.data?.id === openId ? detail.data : null;
   const openFollowUps = visible.find((c) => c.id === openId)?.follow_ups ?? [];
 
+  const { phone } = usePhoneUi();
+  const layout = redesign && !transcriptsOnly ? callsLayout({ industry, role: workspace.role, term, missedOpen }) : null;
+  const desk = Boolean(layout) && !phone;
+  const Wrap = desk ? "div" : Fragment;   // the live page keeps its markup exactly
+  const primary = layout?.actions[0];
+  const nameOf = (c) => personName(data.people[c.customer_id]) ?? (c.from_number ? formatPhone(c.from_number) : "Unknown caller");
+  const resultOf = (c) => (c.status === "missed" && c.metadata?.followed_up_at ? "Missed, followed up" : callResult(c.status).label);
+  const emptyFor = layout ? layout.empty[filter === "all" ? "all" : "filtered"] : null;
+
   return (
-    <>
-      <PageHead
+    <Wrap {...(desk ? { className: "crm-page crm-calls" } : {})}>
+      {layout ? (
+        <PhoneHead workspace={workspace} className="crm-band" title={layout.title} line={layout.line}
+          tabs={{ label: "Call filter", groups: [{ key: "filter", label: "Call filter", tabs: countTabs(layout.filters.map(([k, l]) => [k, l, null])) }],
+            current: filter, onSelect: setFilter, idPrefix: "calls-filter", controls: () => null }}
+          actions={desk && primary ? [{ key: primary.key, node: (
+            <button type="button" className="owner-primary-button" onClick={onNewCallback}><Icon name={primary.icon} size="sm" />{primary.label}</button>
+          ) }] : []} />
+      ) : <PageHead
         crumb={transcriptsOnly ? "AI receptionist / Transcripts" : "Calls and messages / Calls"}
         title={transcriptsOnly ? "Transcripts" : "Calls"}
         sub={transcriptsOnly ? "What callers said and how your AI receptionist answered." : missedOpen ? `${plural(missedOpen, "missed call")} still waiting for a follow up.` : "Every call, what came of it, and who is following up."}
       >
         <Segment label="Call filter" value={filter} onChange={setFilter} options={FILTERS} />
-      </PageHead>
+      </PageHead>}
+      {desk && (
+        <div className="crm-toolbar" role="toolbar" aria-label="Call tools">
+          <div className="crm-tools">
+            <button type="button" className="ba-btn sm crm-tool" onClick={reload} disabled={list.loading}><Icon name="refresh" size="sm" />Refresh</button>
+          </div>
+          <div className="crm-tools crm-tools-end">
+            {layout.links.filter((x) => !canGo || canGo(x.page)).map((x) => (
+              <button key={x.page} type="button" className="ba-btn sm crm-tool" onClick={() => onGo?.(x.page)}><Icon name={x.icon} size="sm" />{x.label}</button>
+            ))}
+          </div>
+        </div>
+      )}
 
       <Notice error={error} onRetry={reload} />
       {people.error && <Notice error="Couldn't load the names for these calls. Numbers are shown instead." onRetry={people.reload} />}
       {openId && detail.error && <Notice error={`Couldn't open that call. ${detail.error}`} onRetry={detail.reload} />}
       {openId && !detail.loading && !detail.error && detail.data === null && <Notice plain error="That call isn't in this business, or you can't see it." />}
       {!transcriptsOnly && <CallSuggestions workspace={workspace} refreshKey={refreshKey} onNotice={onNotice} />}
-      <section className="ba-panel">
+      <section className={layout ? `ba-panel ${phone ? "crm-panel" : "td-card crm-calls-card"}` : "ba-panel"}>
         {list.loading && !list.data ? <div className="ba-panel-body"><p className="ba-muted">Loading…</p></div> : list.status === "failed" ? null : !visible.length ? (
-          <div className="ba-panel-body"><Empty title={filter === "all" ? "No calls yet" : "No calls match"}>{filter === "all" ? "Calls appear here once your phone line is live." : "Try another filter."}</Empty></div>
+          <div className="ba-panel-body">{emptyFor ? <Empty title={emptyFor.title}>{emptyFor.body}</Empty>
+            : <Empty title={filter === "all" ? "No calls yet" : "No calls match"}>{filter === "all" ? "Calls appear here once your phone line is live." : "Try another filter."}</Empty>}</div>
+        ) : layout && phone ? (
+          <>
+            <ul className="crm-list" aria-label="Calls">
+              {visible.map((c) => {
+                const missed = c.status === "missed";
+                const state = isOpenEscalation(c) ? <PhoneState word="Needs a person" tone="danger" />
+                  : <PhoneState word={resultOf(c)} tone={missed && !c.metadata?.followed_up_at ? "danger" : callResult(c.status).tone || "neutral"} />;
+                const line = c.summary || (c.ai_handled ? `AI receptionist, ${clock(c.duration_seconds)}` : `Team, ${clock(c.duration_seconds)}`);
+                return (
+                  <PhoneRow key={c.id} lead={<Icon name={missed ? "phone_missed" : "call"} size="sm" />} name={nameOf(c)} meta={timeAgoLabel(c.created_at)}
+                    line={line} state={state} label={`${nameOf(c)}, ${resultOf(c)}, ${timeAgoLabel(c.created_at)}. Open the call`} onOpen={() => setOpenId(c.id)} />
+                );
+              })}
+            </ul>
+            <Pager page={list.page} pages={list.pages} total={list.total} hasNext={list.hasNext} busy={list.loading}
+              onPage={(n) => (n > list.page ? list.next() : list.prev())} noun="call" />
+          </>
+        ) : layout ? (
+          <>
+            <div className="ba-table-wrap crm-table-wrap" tabIndex={0}>
+              <table className="ba-table crm-table">
+                <thead><tr><th>Caller</th><th className="crm-col-status">{CALL_FACT.result}</th><th className="crm-col-time">When</th><th>{CALL_FACT.outcome}</th><th className="num">{CALL_FACT.length}</th><th>Assigned to</th><th className="col-actions"><span className="ba-sr">Details</span></th></tr></thead>
+                <tbody>
+                  {visible.map((c) => {
+                    const person = data.people[c.customer_id];
+                    const name = nameOf(c);
+                    const openLinks = (c.follow_ups ?? []).filter((l) => !l.done).length;
+                    // the whole row opens the call's drawer (recording, transcript, summary and its actions)
+                    return (
+                      <tr key={c.id} className="ao-clickable" onClick={(e) => { if (!e.target.closest("button, a")) setOpenId(c.id); }}>
+                        <td><div className="ba-person"><div className="ba-avatar sm">{person ? initials(name) : <Icon name={c.status === "missed" ? "phone_missed" : "call"} size="sm" />}</div><div>
+                          <button type="button" className="td-row-open crm-row-name" onClick={() => setOpenId(c.id)}>{name}</button>
+                          <small className="owner-table-secondary">{c.ai_handled ? "AI receptionist" : "Team"}, {c.summary || (person ? formatPhone(c.from_number) : "not in your list yet")}</small></div></div></td>
+                        <td className="crm-col-status">
+                          {isOpenEscalation(c) ? <Pill tone="danger">Needs a person</Pill> : <Pill tone={callResult(c.status).tone}>{resultOf(c)}</Pill>}
+                          {openLinks > 0 && <small className="owner-table-secondary">Follow up set</small>}
+                        </td>
+                        <td className="crm-col-time"><span title={`${formatDay(c.created_at, tz)} ${formatTime(c.created_at, tz)}`}>{timeAgoLabel(c.created_at)}</span></td>
+                        <td>{c.outcome ? <Pill tone={OUTCOME_TONE[c.outcome]}>{OUTCOMES[c.outcome]}</Pill> : <span className="op-muted">None</span>}</td>
+                        <td className="num">{clock(c.duration_seconds)}</td>
+                        <td><Assignee id={c.assigned_to} nameOf={roster.nameOf} /></td>
+                        <td className="col-actions">
+                          <button type="button" className="ba-btn ghost sm crm-row-more" aria-label={`Details for ${name}`} title="Details" onClick={() => setOpenId(c.id)}><Icon name="more_horiz" size="sm" /></button>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+            <Pager page={list.page} pages={list.pages} total={list.total} hasNext={list.hasNext} busy={list.loading}
+              onPage={(n) => (n > list.page ? list.next() : list.prev())} noun="call" />
+          </>
         ) : (
           <>
             <div className="ba-table-wrap" tabIndex={0}>
@@ -335,10 +425,10 @@ export function CallsPage({ workspace, refreshKey, onNotice, onOpenPerson, trans
       {open && (
         <CallDetail
           key={open.id} call={open} person={data.people[open.customer_id]} followUps={openFollowUps} roster={roster} workspace={workspace}
-          onClose={() => setOpenId(null)} onChanged={reload} onNotice={onNotice}
+          onClose={() => setOpenId(null)} onChanged={reload} onNotice={onNotice} drawer={desk}
           onOpenPerson={(id) => { setOpenId(null); onOpenPerson(id); }}
         />
       )}
-    </>
+    </Wrap>
   );
 }

@@ -33,7 +33,7 @@ for (const ind of INDUSTRIES) {
       assert.equal(all.includes("dispatch"), ind.on.includes("dispatch"), `${ind.slug} ${role} dispatch`);
       assert.equal(all.includes("checkins"), ind.on.includes("checkins"), `${ind.slug} ${role} checkins`);
       assert.equal(all.includes("waitlist"), ind.on.includes("waitlist"), `${ind.slug} ${role} waitlist`);
-      for (const gone of ["attention", "messages", "calls", "transcripts", "failed", "access", "approvals", "security",
+      for (const gone of ["attention", "messages", "transcripts", "failed", "access", "approvals", "security",
         "notifications", "call-rules", "lead-sources", "scorecards", "follow", "record-settings"]) {
         assert.ok(!all.includes(gone), `${ind.slug} ${role} still shows ${gone}`);
       }
@@ -95,4 +95,15 @@ test("new menu: the phone's work tab uses the job word", async () => {
   const groups = buildGroupedNavigation(a, makeTerm({ terminology: { jobs: "HVAC jobs" } }));
   const tabs = crmTabs({ groups, capabilities: a.capabilities, industry: "hvac", recordTypes: [] });
   assert.equal(tabs.find((t) => t.page === "dispatch").label, "HVAC jobs");
+});
+
+// Owner, 9 Dec 2026 (D-274): calls have their own page, in the Inbox group after the Inbox, behind the calls module.
+test("Calls is its own page: Inbox, Calls, Callbacks; only with the calls module", () => {
+  const ind = INDUSTRIES.find((i) => i.slug === "dental");
+  const inbox = buildGroupedNavigation(access(ind), term).find((g) => g.id === "inbox").items.map((i) => i.id);
+  assert.deepEqual(inbox.slice(0, 3), ["inbox", "calls", "callbacks"]);
+  const noCalls = buildGroupedNavigation(access(ind, "owner", { modules: new Set(["ai-receptionist", "calendar", "sms", "email"]) }), term)
+    .flatMap((g) => g.items.map((i) => i.id));
+  assert.ok(!noCalls.includes("calls"));
+  for (const role of ROLES) assert.ok(buildGroupedNavigation(access(ind, role), term).flatMap((g) => g.items.map((i) => i.id)).includes("calls"), role);
 });

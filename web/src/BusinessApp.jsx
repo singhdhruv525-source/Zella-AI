@@ -94,8 +94,10 @@ function readPage(path, base) {
   if (rest[0] === "settings") return { key: "settings", section: rest[1] ?? null, sub: rest[2] ?? null, extra: rest.length > 3 };
   return { key: rest[0], section: null, sub: null, extra: rest.length > 1 };
 }
+// Development preview only: moving between pages keeps the sample industry and the new menu (?industry=&menu=)
+const previewQuery = (base) => (import.meta.env.DEV && base === "/app/preview" && typeof window !== "undefined" ? window.location.search : "");
 const pageUrl = (base, key) =>
-  key === "today" ? base : key.startsWith("rec:") ? `${base}/records/${encodeURIComponent(key.slice(4))}` : `${base}/${key}`;
+  (key === "today" ? base : key.startsWith("rec:") ? `${base}/records/${encodeURIComponent(key.slice(4))}` : `${base}/${key}`) + previewQuery(base);
 
 // Pages whose list the header search filters.
 const SEARCHABLE = (key) => key === "customers" || key === "leads" || key.startsWith("rec:");
@@ -174,6 +176,9 @@ function Workspace({ workspace, workspaces, onSwitch, email, userId, fallbackNam
     ? buildGroupedNavigation : buildNavigation;
   // the redesigned pages and the CRM page system (batch 1): the preview's new menu only, until the owner merges
   const redesign = build === buildGroupedNavigation;
+  // a filter another page asked Calls to open on (Today's Missed calls figure: "missed"); cleared once Calls is left
+  const [callsFocus, setCallsFocus] = useState(null);
+  useEffect(() => { if (page !== "calls") setCallsFocus(null); }, [page]);
   const groups = nav.status === "ready" ? build({
     role: workspace.role,
     modules: new Set((nav.data.modules ?? []).filter((m) => m.enabled).map((m) => m.slug)),
@@ -363,7 +368,9 @@ function Workspace({ workspace, workspaces, onSwitch, email, userId, fallbackNam
           onAddLead={() => setModal("lead")}
           onNewCallback={() => setModal("callback")}
           onBook={(opts) => openBooking(opts)}
-          onGo={(key) => (key.startsWith("settings/") ? navigate(`${base}/${key}`) : setPage(key))}
+          onGo={(key) => (key.startsWith("settings/") ? navigate(`${base}/${key}`)
+            : key.startsWith("calls:") ? (setCallsFocus(key.slice(6)), setPage("calls")) : setPage(key))}
+          canGo={canGo}
           onNotice={setNotice}
           onOpenPerson={openPerson}
         />
@@ -372,7 +379,8 @@ function Workspace({ workspace, workspaces, onSwitch, email, userId, fallbackNam
       {key === "money" && <MoneyPage workspace={workspace} refreshKey={refreshKey} onNotice={setNotice} onOpenPerson={openPerson} />}
       {key === "customers" && <CustomersPage workspace={workspace} query={search} refreshKey={refreshKey} onOpenPerson={openPerson} />}
       {key === "calendar" && <CalendarPage workspace={workspace} industry={nav.data?.industry?.slug} refreshKey={refreshKey} onNotice={setNotice} onOpenPerson={openPerson} />}
-      {key === "calls" && <CallsPage workspace={workspace} refreshKey={refreshKey} onNotice={setNotice} onOpenPerson={openPerson} />}
+      {key === "calls" && <CallsPage key={callsFocus ?? "calls"} workspace={workspace} refreshKey={refreshKey} onNotice={setNotice} onOpenPerson={openPerson}
+        redesign={redesign} industry={nav.data?.industry?.slug} focus={callsFocus} onGo={setPage} canGo={canGo} onNewCallback={() => setModal("callback")} />}
       {key === "transcripts" && <CallsPage workspace={workspace} refreshKey={refreshKey} onNotice={setNotice} onOpenPerson={openPerson} transcriptsOnly />}
       {key === "messages" && <MessagesPage workspace={workspace} refreshKey={refreshKey} onOpenPerson={openPerson} />}
       {key === "receptionist" && <ReceptionistPage workspace={workspace} onNotice={setNotice} onReload={onReload} />}
@@ -406,7 +414,7 @@ function Workspace({ workspace, workspaces, onSwitch, email, userId, fallbackNam
       {key === "checkins" && <CheckInsPage workspace={workspace} refreshKey={refreshKey} onNotice={setNotice} onOpenPerson={openPerson} onChanged={countAttention} />}
       {key === "attention" && <AttentionPage workspace={workspace} refreshKey={refreshKey} onNotice={setNotice} onOpenPerson={openPerson} onChanged={countAttention} />}
       {key === "inbox" && <InboxPage workspace={workspace} refreshKey={refreshKey} onNotice={setNotice} onOpenPerson={openPerson}
-        redesign={redesign} industry={nav.data?.industry?.slug} onGo={setPage} onNewCallback={() => setModal("callback")} />}
+        redesign={redesign} industry={nav.data?.industry?.slug} onGo={setPage} onNewCallback={() => setModal("callback")} userId={userId} canGo={canGo} />}
       {key === "lead-sources" && <LeadSourcesPage workspace={workspace} refreshKey={refreshKey} />}
       {key === "reports" && <ReportsPage workspace={workspace} refreshKey={refreshKey} />}
       {key === "integrations" && <IntegrationsPage workspace={workspace} refreshKey={refreshKey} onNotice={setNotice} />}

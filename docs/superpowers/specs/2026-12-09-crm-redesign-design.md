@@ -97,7 +97,8 @@ structure (keep, merge into X, move to Settings, remove). Built from `web/src/na
 
 ### Batches (each: map check, mock-up, owner approval, build, review)
 
-1. Today, Calendar, Inbox (with Needs attention, Messages, Calls, Transcripts and Sending failed merged in), Callbacks.
+1. Today, Calendar, Inbox (texts and email, with Messages merged in), Calls (its own page, with Transcripts and Needs
+   attention merged in; owner, 9 Dec 2026, D-274), Callbacks.
 2. Customers (with possible duplicates), Leads (pipeline), industry records group, Payments and invoices.
 3. Dispatch and Recurring visits (field work), Tables, Check ins, Waitlist, Follow ups (Tasks and Follow through merged).
 4. Receptionist and growth: AI receptionist status and test, Questions to answer, Automations, Reviews, Reports (with
@@ -126,8 +127,9 @@ code before anything moves; a row the map contradicts comes back to the owner.
 | Money | Customers | Payments and invoices |
 | Industry records group | Customers | The industry's own records, without types that copy a core page |
 | Customize records | Settings | Settings, CRM and customers (removed from the menu) |
-| Needs attention, Messages, Calls, Transcripts, Sending failed | Inbox | Inbox tabs and filters (Needs a person, Texts, Email, Calls, Missed calls, Sending failed); a call opens its recording, transcript and summary |
+| Messages, Sending failed | Inbox | Inbox tabs and filters (Unread, Texts, Email; Sending failed stays its own page for now); texts and email only (owner, 9 Dec 2026, D-274) |
 | Inbox | Inbox | Inbox |
+| Calls, Transcripts, Needs attention | Inbox | Calls, its own page after Inbox (owner, 9 Dec 2026, D-274): tabs All, Missed, Needs a person, AI answered, Answered, Recordings; a call opens its recording, transcript and summary in the drawer; behind the calls module as now |
 | Callbacks | Inbox | Callbacks |
 | Suggested messages | Inbox | To approve |
 | Spam protection | Inbox | Spam protection (leads and managers, as now) |

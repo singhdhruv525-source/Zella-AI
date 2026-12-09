@@ -69,9 +69,11 @@ function trend(cur, prev, upIsGood = true) {
   return { text: `${up ? "Up" : "Down"} ${Math.abs(pct)}% vs last week`, label: `${up ? "Up" : "Down"} ${Math.abs(pct)}% vs last week`, tone: up === upIsGood ? "up" : "down", arrow: up ? "arrow_upward" : "arrow_downward" };
 }
 
-function Kpi({ icon, label, value, change, loading, unavailable, note, tone }) {
+// onOpen: the card is a button that opens the page behind the figure (Missed calls opens Calls on Missed)
+function Kpi({ icon, label, value, change, loading, unavailable, note, tone, onOpen }) {
+  const Box = onOpen ? "button" : "div";
   return (
-    <div className="ba-kpi td-kpi">
+    <Box {...(onOpen ? { type: "button", onClick: onOpen, className: "ba-kpi td-kpi td-kpi-link", "aria-label": `${label}: ${value}. Open` } : { className: "ba-kpi td-kpi" })}>
       <span className="td-kpi-icon"><Icon name={icon} /></span>
       <div className="td-kpi-body">
         <span className="td-kpi-label">{label}</span>
@@ -85,7 +87,7 @@ function Kpi({ icon, label, value, change, loading, unavailable, note, tone }) {
           {!change && note && !loading && !unavailable && <span className={`td-trend${tone === "warning" ? " crm-note-warn" : ""}`}>{note}</span>}
         </div>
       </div>
-    </div>
+    </Box>
   );
 }
 
@@ -267,7 +269,7 @@ function NeedsRecordCard({ workspace, tz, canEdit, onGo, onNotice }) {
 // refresh: changes when the workspace asks for fresh data (Refresh, pull to refresh); Today reads again without being
 // remounted, so its chosen day and filter stay. onTaskDone: after a task is completed here (the bell and "Needs you
 // now" read again).
-export default function BusinessToday({ workspace, industry, operations = [], capabilities, canEdit = true, onAddLead, onBook, onGo, onNotice, onOpenPerson, refresh = 0, onTaskDone, redesign = false, onNewCallback }) {
+export default function BusinessToday({ workspace, industry, operations = [], capabilities, canEdit = true, onAddLead, onBook, onGo, onNotice, onOpenPerson, refresh = 0, onTaskDone, redesign = false, onNewCallback, canGo }) {
   // What this business does (zella_capabilities). A shop or a firm without bookings gets no booking cards or buttons.
   const scheduling = capabilityOn(capabilities, "scheduling");
   const checkinsOn = scheduling && capabilityOn(capabilities, "checkins");
@@ -520,7 +522,8 @@ export default function BusinessToday({ workspace, industry, operations = [], ca
       note: overdueBacks ? `${overdueBacks} overdue` : personBacks ? `${personBacks} need a person` : "" }),
     leads: () => ({ ...base, value: data?.leads.length ?? 0, change: p && trend(data.leads.length, p.leads) }),
     ai: () => ({ ...base, value: data?.aiCalls ?? 0, change: p && trend(data.aiCalls, p.aiCalls) }),
-    missed: () => ({ ...base, value: data?.missed ?? 0, change: p && trend(data.missed, p.missed, false),
+    // opens Calls on Missed (its own page, D-274) where this person can open Calls
+    missed: () => ({ ...base, value: data?.missed ?? 0, change: p && trend(data.missed, p.missed, false), open: canGo?.("calls") ? "calls:missed" : undefined,
       ...(data?.missedOpen ? { note: `${data.missedOpen} waiting for a call back`, tone: "warning" } : {}) }),
     work: () => ({ ...base, value: (data?.work ?? []).reduce((n, w) => n + w.open, 0), missing: missingAll || (data && data.work === null) }),
   };
@@ -885,7 +888,8 @@ export default function BusinessToday({ workspace, industry, operations = [], ca
         {actionError && <div className="ba-banner error" role="alert">{actionError}</div>}
         {isToday && <UsageLive key={refresh} workspace={workspace} onGo={onGo} />}
         <div className="td-kpis crm-figures" data-count={figures.length + (showSpam ? 1 : 0)}>
-          {figures.map((f) => <Kpi key={f.key} icon={f.icon} label={f.label} value={f.value} loading={f.loading} unavailable={!f.loading && f.missing} change={f.change} note={f.note} tone={f.tone} />)}
+          {figures.map((f) => <Kpi key={f.key} icon={f.icon} label={f.label} value={f.value} loading={f.loading} unavailable={!f.loading && f.missing} change={f.change} note={f.note} tone={f.tone}
+            onOpen={f.open ? () => onGo(f.open) : undefined} />)}
           {showSpam && <SpamKpi workspace={workspace} day={day} tz={tz} refresh={refresh} onOpen={() => onGo("spam")} />}
         </div>
         <div className={`crm-grid${rail.length ? "" : " no-rail"}`}>
@@ -950,7 +954,7 @@ export default function BusinessToday({ workspace, industry, operations = [], ca
 
       {!layout.legacy && (ui.phone ? (
         <PhoneStats label="Today's figures" items={figures.map((f) => ({ key: f.key, label: f.label, value: f.value, loading: f.loading, missing: f.missing,
-          note: f.note || f.change?.text || "", tone: f.tone, onClick: f.key === "callbacks" ? () => onGo("callbacks") : f.key === "unassigned" || f.key === "jobs" ? () => onGo("dispatch") : f.key === "waitlist" ? () => onGo("waitlist") : undefined }))}>
+          note: f.note || f.change?.text || "", tone: f.tone, onClick: f.open ? () => onGo(f.open) : f.key === "callbacks" ? () => onGo("callbacks") : f.key === "unassigned" || f.key === "jobs" ? () => onGo("dispatch") : f.key === "waitlist" ? () => onGo("waitlist") : undefined }))}>
           {showSpam && <SpamKpi phone workspace={workspace} day={day} tz={tz} refresh={refresh} onOpen={() => onGo("spam")} />}
         </PhoneStats>
       ) : (

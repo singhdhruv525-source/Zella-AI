@@ -276,6 +276,7 @@ Not found (no record anywhere).
 | [D-255](#d-255) | 7 Dec 2026 | Decided | The staff note when a form's callback is skipped because calls are blocked | [#726](https://github.com/singhdhruv525-source/Zella-AI/pull/726) (open) |
 | [D-258](#d-258) | 7 Dec 2026 | Decided | Rebuild the merged, unapplied files that refuse after #678, #725 and #727, so they apply on top of them | five rebuild pull requests: `sql/zella_live_switches.sql` first (open) |
 | [D-269](#d-269) | 9 Dec 2026 | Decided | CRM phone pages copy the admin dashboard, not UXKIN (narrows D-82) | [#751](https://github.com/singhdhruv525-source/Zella-AI/pull/751), [#752](https://github.com/singhdhruv525-source/Zella-AI/pull/752), ARCHITECTURE REQ-MOB-18 |
+| [D-274](#d-274) | 9 Dec 2026 | Decided on a branch (open on main) | Calls is its own page again; the Inbox is texts and email only | branch `claude/crm-batch1-today` (CRM redesign batch 1; no pull request yet) |
 
 ## Each decision
 
@@ -1319,6 +1320,18 @@ spacing, sizes and order. UXKIN is not used for them. This narrows D-82, which s
 _(9 Dec 2026; Decided, owner: "Create it like the Zella Voice admin dashboard", then "stop using UXKIN references for
 the CRM phone pages"; [#751](https://github.com/singhdhruv525-source/Zella-AI/pull/751),
 [#752](https://github.com/singhdhruv525-source/Zella-AI/pull/752); `docs/superpowers/specs/2026-12-09-crm-phone-design.md`.)_
+
+### D-274
+
+**Calls is its own page again; the Inbox is texts and email only.** In the redesigned CRM, Calls is a page of its own
+in the Inbox group (Inbox, Calls, Callbacks), behind the calls module as before, built on the existing Calls page and
+`calls_view`: every call (AI answered, missed, needs a person, transferred), its recording, transcript and AI summary
+in the call's drawer, and the server's filters (All, Missed, Needs a person, AI answered, Answered, Recordings); field
+service opens on Missed. The Inbox keeps texts and email only. Today's Missed calls figure opens Calls on Missed. This
+changes the approved redesign's "Calls merged into the Inbox" (`2026-12-09-crm-redesign-design.md`, "Where every
+current page goes"). Until the server can list conversations without calls (a small `zella_inbox_page` change, its own
+request), the Inbox shows Unread, Texts and Email. _(9 Dec 2026; Decided, owner: "Separate Calls page"; CRM redesign
+batch 1, `docs/superpowers/specs/2026-12-09-crm-batch1-design.md`.)_
 
 ## Needs a number or conflicts
 

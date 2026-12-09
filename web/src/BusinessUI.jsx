@@ -56,8 +56,9 @@ export function Modal(props) {
   // Popup, its focus trap, Escape and focus return
   if (props.popup && !phone) {
     const { title, description, onClose, children, footer, busy, wide, icon } = props;
-    return <Popup size={wide ? "dialog560" : "dialog"} tint="biz" icon={icon ?? "edit"} title={title} sub={description} busy={busy} onClose={onClose}
-      footer={footer} className="crm-dialog">{children}</Popup>;
+    // drawer: a record's details as the right-side panel (the call's recording, transcript and summary)
+    return <Popup size={props.drawer ? "narrow" : wide ? "dialog560" : "dialog"} tint="biz" icon={icon ?? "edit"} title={title} sub={description} busy={busy} onClose={onClose}
+      footer={footer} className={props.drawer ? "crm-drawer" : "crm-dialog"}>{children}</Popup>;
   }
   if (!phone) return <CentredModal {...props} />;
   const { title, description, onClose, children, footer, busy, icon, tone, sheet } = props;

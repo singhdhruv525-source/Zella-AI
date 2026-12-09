@@ -19,8 +19,11 @@ function foreignWords(slug) {
   return [...others].map((w) => w.toLowerCase()).filter((w) => !own.some((o) => o.includes(w)));
 }
 
-test("the server's seven filters, nothing invented", () => {
-  assert.deepEqual([...INBOX_FILTER_KEYS].sort(), ["all", "calls", "email", "human", "missed", "sms", "unread"]);
+// Owner, 9 Dec 2026 (D-274): calls have their own page, so the Inbox is texts and email only. The server's filters that
+// hold only conversations are Unread, Texts and Email; its All and Needs a person also hold calls, so they are not used
+// until the server can filter conversations alone (reported to the owner: a small function change).
+test("texts and email only: the server's filters that hold no calls", () => {
+  assert.deepEqual([...INBOX_FILTER_KEYS].sort(), ["email", "sms", "unread"]);
 });
 
 for (const ind of INDUSTRIES) {
@@ -29,8 +32,8 @@ for (const ind of INDUSTRIES) {
       const l = layoutFor(ind.slug, role, 3);
       const keys = l.filters.map(([k]) => k);
       assert.deepEqual([...keys].sort(), [...INBOX_FILTER_KEYS].sort(), `${ind.slug} ${role} filters`);
-      assert.equal(keys[0], "all", "All comes first");
-      assert.equal(keys[1], "unread", "Unread comes second");
+      assert.equal(keys[0], "unread", "Unread comes first");
+      for (const k of ["all", "calls", "missed", "human"]) assert.ok(!keys.includes(k), `${ind.slug} ${role} still has ${k}`);
       assert.equal(l.counts.unread, 3);
       // other filters have no count from the server: never a made up one
       for (const k of keys.filter((k) => k !== "unread")) assert.equal(l.counts[k], null, `${ind.slug} ${k} count`);
@@ -54,40 +57,38 @@ test("a message bubble names the sender in the industry's word (Patient, Guest, 
   for (const ind of INDUSTRIES) assert.equal(layoutFor(ind.slug).sender, WORDS[ind.slug].customer, ind.slug);
 });
 
-test("field service: missed calls and calls first (a missed call is a lost job)", () => {
+test("field service and health: texts before email", () => {
   const l = layoutFor("hvac");
   assert.equal(l.family, "field");
-  assert.deepEqual(l.filters.map(([k]) => k), ["all", "unread", "missed", "human", "calls", "sms", "email"]);
+  assert.deepEqual(l.filters.map(([k]) => k), ["unread", "sms", "email"]);
   assert.equal(l.unknown, "Unknown customer");
-});
-
-test("health: needs a person first, then calls", () => {
-  const l = layoutFor("dental");
-  assert.deepEqual(l.filters.map(([k]) => k).slice(0, 4), ["all", "unread", "human", "calls"]);
-  assert.equal(l.unknown, "Unknown patient");
-  assert.match(l.empty.all.body, /patients/);
+  const d = layoutFor("dental");
+  assert.deepEqual(d.filters.map(([k]) => k), ["unread", "sms", "email"]);
+  assert.equal(d.unknown, "Unknown patient");
+  assert.match(d.empty.all.body, /patients/);
+  assert.doesNotMatch(d.empty.all.body, /call/i);
 });
 
 test("restaurant and salon: texts first", () => {
-  assert.deepEqual(layoutFor("restaurant").filters.map(([k]) => k).slice(0, 3), ["all", "unread", "sms"]);
-  assert.deepEqual(layoutFor("beauty-salon").filters.map(([k]) => k).slice(0, 3), ["all", "unread", "sms"]);
+  assert.deepEqual(layoutFor("restaurant").filters.map(([k]) => k), ["unread", "sms", "email"]);
+  assert.deepEqual(layoutFor("beauty-salon").filters.map(([k]) => k), ["unread", "sms", "email"]);
   assert.equal(layoutFor("restaurant").unknown, "Unknown guest");
 });
 
 test("advisory and ecommerce: email first", () => {
-  assert.deepEqual(layoutFor("legal").filters.map(([k]) => k).slice(0, 3), ["all", "unread", "email"]);
-  assert.deepEqual(layoutFor("ecommerce").filters.map(([k]) => k).slice(0, 3), ["all", "unread", "email"]);
+  assert.deepEqual(layoutFor("legal").filters.map(([k]) => k), ["unread", "email", "sms"]);
+  assert.deepEqual(layoutFor("ecommerce").filters.map(([k]) => k), ["unread", "email", "sms"]);
 });
 
 test("the band's one action is New callback; the other inbox pages are links in the toolbar", () => {
   const l = layoutFor("hvac", "staff");
   assert.deepEqual(l.actions.map((a) => a.key), ["callback"]);
-  assert.deepEqual(l.links.map((x) => x.page), ["callbacks", "drafts"]);
-  assert.deepEqual(layoutFor("hvac", "owner").links.map((x) => x.page), ["callbacks", "drafts", "failed"]);
+  assert.deepEqual(l.links.map((x) => x.page), ["calls", "callbacks", "drafts"]);
+  assert.deepEqual(layoutFor("hvac", "owner").links.map((x) => x.page), ["calls", "callbacks", "drafts", "failed"]);
 });
 
 test("the line says how many are unread, else what the page is", () => {
   assert.equal(layoutFor("dental", "owner", 2).line, "2 conversations unread");
   assert.equal(layoutFor("dental", "owner", 1).line, "1 conversation unread");
-  assert.equal(layoutFor("dental", "owner", 0).line, "Every call, text and email from your patients");
+  assert.equal(layoutFor("dental", "owner", 0).line, "Every text and email from your patients");
 });
