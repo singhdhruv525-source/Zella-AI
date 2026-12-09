@@ -3,8 +3,9 @@
 -- the export_file_purges queue and the export_file_purge_live setting. Files already deleted stay deleted; exports the
 -- claim marked expired stay expired (their end had passed). Refuses (ROLLBACK_DRIFT) if a function changed since.
 -- REFUSED (ROLLBACK_BLOCKED, nothing changes; found by review): while the switch is on (turn it off first), and while an
--- export that held an erased customer is still owed the deletion of its files (an erased item in the queue, not done):
--- dropping the queue would lose that record. Let the worker finish them first (turn the switch on until they are done),
+-- export that held an erased customer is still owed the deletion of its files (an erased item in the queue, not done,
+-- or one recorded only in the audit log while the switch was off whose files are still stored; CodeAnt on #700):
+-- dropping the queue would lose that record, or the only path that deletes them. Let the worker finish them first (turn the switch on until they are done),
 -- or roll forward. The queue is locked in exclusive mode first for the short transaction, and every lock waits at most
 -- 2 seconds (AI-12). Safe to run twice. Runs at read committed only and takes the schema
 -- change lock first. With the owner's approval (NN-4, NN-10). Rules: DB-4, NN-10.
@@ -24,12 +25,20 @@ do $$ begin
         (select count(*) from public.export_file_purges where erased and status <> 'done');
     end if;
   end if;
+  -- an export recorded for an erased customer while the switch was off is only in audit_logs, never queued: while its
+  -- files are still stored, dropping the queue would drop the only path that deletes them (CodeAnt on #700)
+  if exists (select 1 from public.business_export_jobs j
+              where exists (select 1 from public.audit_logs a where a.entity_type = 'business_export' and a.entity_id = j.id
+                              and a.action in ('export.ended_for_erasure', 'export.erasure_files_due'))
+                and exists (select 1 from storage.objects o where o.bucket_id = 'business-exports' and o.name like j.id::text || '/%')) then
+    raise exception 'ROLLBACK_BLOCKED: an export that held an erased customer still has stored files (recorded while the switch was off; D-264); turn the switch on until the worker has deleted them, then run it again';
+  end if;
 end $$;
 do $$
 declare f record;
 begin
   for f in select * from (values
-      ('public.zella_export_files_purge_claim(integer)', 'd9965322d6732f9c35c98bffcdeb586c'),
+      ('public.zella_export_files_purge_claim(integer)', 'c078e3465fed0c2fd8a862dab0e5029b'),
       ('public.zella_export_files_purge_result(uuid,uuid,boolean,text)', '8cdd814285fa1a4884375a68292c4a79'),
       ('public.zella_export_files_purge_dispatch(uuid,uuid)', 'df174344c35a0ec7209cec56cfe29de7'),
       ('public.zella_export_files_purge_hold_alert()', '143f23365396b5f13a74d8e702e280be')) v(sig, want) loop

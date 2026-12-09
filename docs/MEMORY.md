@@ -611,7 +611,11 @@ most often needed:
   7 days (#692). The owner asked for "at once"; waking the worker from the database is an owner decision. Second review
   (8 Dec 2026): an export already expired by time, or failed, that held the customer is recorded and put first too; a
   failed item waiting for its retry is moved to the front; the rollback refuses (`ROLLBACK_BLOCKED`) while the switch is
-  on or an erased customer's export still has files to delete. The claim token stays a plain uuid, as on
+  on or an erased customer's export still has files to delete. Third review (9 Dec 2026, CodeAnt Majors): an export
+  being purged (`sending`) or already queued when its customer is erased is marked erased by the claim's sweep, so a
+  claim that fails or times out is retried ahead of routine items (the erasure itself leaves an item in flight as it
+  is); and the rollback also refuses while an export recorded for an erased customer while the switch was off (only in
+  the audit log, never queued) still has stored files. The claim token stays a plain uuid, as on
   `business_export_jobs` (server only; a fencing token, not a credential). D-92's emailed link (not built) still says 7 days: the owner to confirm.
 - **D-139, erasing a customer erases everything about them (owner, 5 Dec 2026):** when a customer asks to be deleted,
   everything about them is erased within 30 days (`PRV-5`), including what staff, callers, the AI and the system wrote.

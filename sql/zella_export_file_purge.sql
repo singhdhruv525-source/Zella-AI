@@ -46,7 +46,9 @@
 --      due now) while the switch is on; an item already queued, or failed and waiting for a retry, is moved to the front
 --      with its wait reset (found by review). The claim hands out erased items before routine ones, and its sweep marks
 --      as erased any such export that was not queued yet (recorded while the switch was off, or ended when it
---      finished). The worker is not woken by the erasure itself: that needs a database call to the worker (its address
+--      finished), and any already in the queue and not done (queued, failed, or being purged: the erasure leaves an
+--      item in flight as it is), so a claim that fails or times out is retried ahead of routine items (CodeAnt on #700).
+--      The worker is not woken by the erasure itself: that needs a database call to the worker (its address
 --      and a key the database holds), an owner decision.
 --   The worker is the business-export edge function (purge.ts), on its existing timed job, which is off.
 --   CLAIM TOKENS (TEN-13; answered on review): the queue stores each claim token as a plain uuid, as
@@ -67,7 +69,8 @@
 -- ROLLBACK (DB-4, NN-10): sql/rollback/zella_export_file_purge_rollback.sql restores zella_erase_customer_records
 -- exactly (ROLLBACK_DRIFT otherwise), then drops the functions, the trigger, the setting and the queue (queue rows only;
 -- files already deleted stay deleted). It refuses (ROLLBACK_BLOCKED) while the switch is on, or while an export that held
--- an erased customer is still owed the deletion of its files (a queued erased item not done). DEPLOY: database, then the edge function; each with the
+-- an erased customer is still owed the deletion of its files (a queued erased item not done, or one recorded while the
+-- switch was off whose files are still stored: CodeAnt on #700). DEPLOY: database, then the edge function; each with the
 -- owner's approval (NN-4); the switch stays off until the owner turns it on.
 -- Rules: PRV-4, PRV-5, ARC-4, ARC-8, SCL-2, AUT-2, AUT-5, TEN-1, TEN-2, SEC-7, DB-1 to DB-4, DB-12, DB-13, QA-3.
 begin;
@@ -90,7 +93,7 @@ begin
     raise exception 'VERSION_MISMATCH: something this file needs is missing';
   end if;
   for f in select * from (values
-      ('public.zella_export_files_purge_claim(integer)', 'd9965322d6732f9c35c98bffcdeb586c'),
+      ('public.zella_export_files_purge_claim(integer)', 'c078e3465fed0c2fd8a862dab0e5029b'),
       ('public.zella_export_files_purge_result(uuid,uuid,boolean,text)', '8cdd814285fa1a4884375a68292c4a79'),
       ('public.zella_export_files_purge_dispatch(uuid,uuid)', 'df174344c35a0ec7209cec56cfe29de7'),
       ('public.zella_export_files_purge_hold_alert()', '143f23365396b5f13a74d8e702e280be')) v(sig, want) loop
@@ -144,12 +147,14 @@ begin
   end if;
   update public.business_export_jobs set status = 'expired' where status = 'ready' and expires_at < now();
   -- an export ended by a customer erasure (D-264) goes ahead of routine items, also one the erasure could not queue
-  -- itself (ended while this switch was off, or ended later when it finished: zella_export_erasure_end)
-  insert into public.export_file_purges (job_id, business_id, erased)
+  -- itself (ended while this switch was off, or ended later when it finished: zella_export_erasure_end), and one
+  -- already in the queue, not done, when its customer was erased: queued, failed, or being purged (sending), which the
+  -- erasure leaves as it is; so a claim that fails or times out is retried ahead of routine items (CodeAnt on #700)
+  insert into public.export_file_purges as q (job_id, business_id, erased)
   select j.id, j.business_id, exists (select 1 from public.audit_logs a where a.entity_type = 'business_export' and a.entity_id = j.id
                                         and a.action in ('export.ended_for_erasure', 'export.erasure_files_due'))
     from public.business_export_jobs j where j.status in ('expired', 'failed')
-  on conflict (job_id) do nothing;
+  on conflict (job_id) do update set erased = true where excluded.erased and not q.erased and q.status <> 'done';
   -- a claim the worker never reported on (it stopped or lost its answer) counts as a failure, with the same growing
   -- delay; the tenth stops the purge with an alert (AUT-5)
   for v_lost in
