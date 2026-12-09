@@ -149,6 +149,8 @@ export default function PaymentsPanel({ api, businessId, cardReturned = false, l
     ? nextPaymentLine({ amount: formatMoney(nextAmount, overview?.plan?.currency ?? "usd"), date: day(sub.current_period_end), apKnown, apOn, pastDue: sub?.status === "past_due" })
     : null;
   // the stop may be out of date: right under the paused alert it qualifies, else under the lead (designer's recheck)
+  // the first stop read still out (payments shown, no answer yet): a neutral line, never silence (reviewer P3 on #702)
+  const checkingLine = loadStop && stop === null && !stopStale ? <p className="zpay-checking" role="status">Checking whether your AI receptionist and automations are paused…</p> : null;
   const staleLine = stopStale ? <p className="zpay-alert zpay-stale" role="status"><Icon name="history" size="sm" /> We couldn't check just now whether your AI receptionist and automations are paused{stop ? ", so this may be out of date." : "."}
     {" "}<button type="button" className="ba-link" disabled={stopBusy} onClick={refreshStop}>{stopBusy ? "Trying again…" : "Try again"}</button></p> : null;
   return (
@@ -166,7 +168,7 @@ export default function PaymentsPanel({ api, businessId, cardReturned = false, l
           : apOn ? <>Your plan renews on <strong>{renews}</strong>. We'll charge {which ? <>your <strong>{which}</strong></> : "the card you saved with Stripe"}.</>
           : offView.kind === "passed" || offView.kind === "pastdue" ? offView.text
           : <>Your plan renews on <strong>{renews}</strong>.{offView.text && <> {offView.text}</>}</>}</p>
-        {!paused && staleLine}
+        {!paused && (staleLine ?? checkingLine)}
         <div className="zpay-autopay">
           <div className="zpay-autopay-text">
             <strong id="zpay-autopay-label">Auto pay</strong>

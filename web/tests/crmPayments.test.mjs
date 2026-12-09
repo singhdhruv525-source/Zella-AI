@@ -477,7 +477,7 @@ test("payment stop refresh: a new answer replaces the old; a failed read keeps t
   assert.doesNotMatch(src, />Check again</);
   // the stale line sits right under the paused alert it qualifies; with no alert, under the lead (designer's recheck)
   assert.match(src, /\{paused && <p className="zpay-alert is-danger" role="status"><Icon name="warning" size="sm" \/> \{paused\}<\/p>\}\s*\{paused && staleLine\}/);
-  assert.match(src, /\{!paused && staleLine\}\s*<div className="zpay-autopay">/);
+  assert.match(src, /\{!paused && \(staleLine \?\? checkingLine\)\}\s*<div className="zpay-autopay">/);
 });
 
 // CodeAnt round 12 on #702 (payState.js:46): zella_owner_invoices lists uncollectible bills (the "Unpaid" chip) and never
@@ -513,4 +513,12 @@ test("payment stop: never awaited with the payments, read after them; a failed f
   assert.match(p, /fetchAll\(\)\.then\(\(d\) => \{ if \(alive\) \{ setData\(d\); refreshStop\(\); \} \}\)/, "read once the payments are shown");
   assert.match(p, /function load\(\) \{ setStopStale\(false\); setData\(\{ status: "loading" \}\); fetchAll\(\)\.then\(\(d\) => \{ setData\(d\); refreshStop\(\); \}\); \}/);
   assert.match(p, /are paused\{stop \? ", so this may be out of date\." : "\."\}/, "with no answer yet it doesn't say out of date");
+});
+
+// Reviewer P3 on #702 (67e69557): while the first stop read is out (payments shown, no answer yet) the panel says it is
+// checking, in a neutral status line, until the answer (or a failed read's line) replaces it
+test("payment stop: a neutral checking line until the first answer", () => {
+  const p = src0();
+  assert.match(p, /const checkingLine = loadStop && stop === null && !stopStale \? <p className="zpay-checking" role="status">Checking whether your AI receptionist and automations are paused…<\/p> : null;/);
+  assert.match(p, /\{!paused && \(staleLine \?\? checkingLine\)\}/);
 });
