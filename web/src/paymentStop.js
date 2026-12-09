@@ -10,10 +10,26 @@ export function pausedForPayment(item, stop) {
   return Boolean(at) && new Date(at).getTime() >= new Date(stop.since).getTime();
 }
 
-// { paused, since }, or null when it can't be read (then no item is labeled as paused for payment)
+// { paused, since }; { unknown: true } when it can't be read, kept apart from a confirmed "not paused" (CodeAnt design
+// review on #682): then no item is labeled as paused for payment, and a message_only skip never reads "Done"
 export async function loadPaymentStop(client, businessId) {
-  const { data, error } = await client.rpc("zella_payment_stop_state", { p_business: businessId });
-  return error ? null : data ?? null;
+  try {
+    const { data, error } = await client.rpc("zella_payment_stop_state", { p_business: businessId });
+    return error ? { unknown: true } : data ?? { unknown: true };
+  } catch {
+    return { unknown: true };
+  }
+}
+
+// a message_only skip whose cause can't be known (the state couldn't be read): "Not sent", true whether or not it was
+// paused for payment (coordinator's wording A, 9 Dec 2026)
+export const NOT_SENT = "Not sent";
+
+// the status pill [words, tone] the payment stop decides for an item, or null for today's words
+export function paymentStopStatus(item, stop) {
+  if (pausedForPayment(item, stop)) return [PAYMENT_PAUSED, "warning"];
+  if (stop?.unknown && item?.outcome === "message_only") return [NOT_SENT, ""];
+  return null;
 }
 
 // R12e: the banner while the stop is enforced (zella_payment_stop_state answers paused only while payment_stop_live is
