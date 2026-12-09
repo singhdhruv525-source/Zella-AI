@@ -44,7 +44,8 @@ test("Tables: the page's one edit switch includes the stop", () => {
 });
 
 test("the reason is the banner's own words", () => {
-  assert.equal(PAYMENT_STOP_READ_ONLY, "You can still look at everything, but nothing can be added or changed until then.");
+  // coordinator's words (CodeAnt on #683): most things, not nothing, are refused while paused
+  assert.equal(PAYMENT_STOP_READ_ONLY, "Until then you can look at everything, but most things can't be added or changed.");
   for (const role of ["owner", "admin", "staff"]) assert.match(paymentStopBanner(role, { paused: true, since: "x" }).body, new RegExp(PAYMENT_STOP_READ_ONLY.replace(/\./g, "\\.")));
 });
 

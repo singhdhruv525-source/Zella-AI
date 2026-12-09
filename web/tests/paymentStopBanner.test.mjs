@@ -20,7 +20,9 @@ test("the owner: forwarded to their own phone, automations paused, one Pay now",
   const b = paymentStopBanner("owner", on);
   assert.match(b.title, /forwarded to your own phone/);
   assert.match(b.body, /automations are paused until the payment is made/);
-  assert.match(b.body, /nothing can be added or changed/);
+  // CodeAnt on #683 (paymentStop.js:23): opt outs, billing, support and exports stay open, so never "nothing"
+  assert.match(b.body, /Until then you can look at everything, but most things can't be added or changed\. Opt outs, billing, support and exports still work\.$/);
+  assert.doesNotMatch(b.body, /nothing can be added/);
   assert.equal(b.action, "Pay now");
   assert.equal(b.page, "settings/billing/invoices");
 });
@@ -54,8 +56,51 @@ test("plain words: Zella Voice in full, no long dashes, no codes", () => {
 test("the read: an answer replaces the last; a failure keeps it; not installed yet is no stop", () => {
   assert.deepEqual(nextPaymentStop(null, { data: on, error: null }), on);
   assert.deepEqual(nextPaymentStop(on, { data: { paused: false, since: null }, error: null }), { paused: false, since: null });
-  assert.deepEqual(nextPaymentStop(on, { data: null, error: { code: "08006", message: "network" } }), on, "a passing failure keeps the banner");
-  assert.equal(nextPaymentStop(null, { data: null, error: { code: "08006" } }), null, "never known: nothing claimed");
+  // CodeAnt on #683 (paymentStop.js:51): a failure keeps the last answer, marked out of date; with none, unknown (never
+  // "not paused" and never paused: write controls are never hidden on a failed read alone)
+  assert.deepEqual(nextPaymentStop(on, { data: null, error: { code: "08006", message: "network" } }), { ...on, stale: true }, "a passing failure keeps the banner, out of date");
+  assert.deepEqual(nextPaymentStop(null, { data: null, error: { code: "08006" } }), { paused: false, since: null, unknown: true }, "never known: unknown");
+  assert.deepEqual(nextPaymentStop({ ...on, stale: true }, { data: on, error: null }), on, "an answer clears the mark");
   assert.deepEqual(nextPaymentStop(on, { data: null, error: { code: "PGRST202" } }), { paused: false, since: null }, "the function isn't there");
   assert.deepEqual(nextPaymentStop(null, { data: null, error: { code: "42883" } }), { paused: false, since: null });
+});
+
+test("a failed read never looks like not paused (CodeAnt on #683, coordinator's words)", () => {
+  for (const role of ["owner", "admin", "manager", "staff", "viewer"]) {
+    // nothing known at all, or the last answer (not paused) out of date: a neutral notice with Try again
+    for (const stop of [{ paused: false, since: null, unknown: true }, { paused: false, since: null, stale: true }]) {
+      const n = paymentStopBanner(role, stop);
+      assert.equal(n.title, "We couldn't check the payment status.", role);
+      assert.equal(n.body, "", role);
+      assert.equal(n.retry, true, role);
+      assert.equal(n.tone, "neutral", role);
+      assert.equal(n.action, null, role);
+    }
+    // the last answer was paused: kept, and marked out of date
+    const p = paymentStopBanner(role, { ...on, stale: true });
+    assert.equal(p.stale, "We couldn't check the payment status just now, so this may be out of date.", role);
+    assert.equal(p.retry, true, role);
+    assert.equal(paymentStopBanner(role, on).stale, undefined, role);
+  }
+});
+
+test("managers, staff and viewers: the coordinator's notice, no billing words", () => {
+  for (const role of ["manager", "staff", "viewer"]) {
+    assert.equal(paymentStopBanner(role, on).body, "The AI receptionist and automations are paused. The owner knows what to do. Until then you can look at everything, but most things can't be added or changed.", role);
+    assert.doesNotMatch(paymentStopBanner(role, on).body, /paid|plan|bill/i, role);
+  }
+});
+
+test("the banner shows the out of date mark and Try again, which reads the stop again", async () => {
+  const { readFileSync } = await import("node:fs");
+  const banner = readFileSync(new URL("../src/PaymentStopBanner.jsx", import.meta.url), "utf8");
+  const hook = readFileSync(new URL("../src/usePaymentStop.js", import.meta.url), "utf8");
+  const app = readFileSync(new URL("../src/BusinessApp.jsx", import.meta.url), "utf8");
+  assert.match(banner, /\{b\.stale && <span className="ba-stale"> \{b\.stale\}<\/span>\}/);
+  assert.match(banner, /\{b\.retry && <button type="button" className="ba-btn sm" onClick=\{onRetry\}>Try again<\/button>\}/);
+  assert.match(banner, /className=\{b\.tone === "neutral" \? "ba-banner" : "ba-banner alert"\} role=\{b\.tone === "neutral" \? "status" : "alert"\}/);
+  assert.match(hook, /window\.addEventListener\(RETRY_EVENT, read\);/);
+  assert.match(app, /<PaymentStopBanner role=\{workspace\.role\} stop=\{paymentStop\} onGo=\{setPage\} onRetry=\{retryPaymentStop\} \/>/);
+  // write controls follow paused only: unknown or out of date never hides them by itself
+  assert.match(app, /const stopped = Boolean\(paymentStop\?\.paused\);/);
 });
