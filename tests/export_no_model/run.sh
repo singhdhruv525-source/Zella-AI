@@ -6,8 +6,8 @@
 # diagnostics in assistant_deliveries.problems and agent_config_versions.sync_error); applies, and applies again; after,
 # no exported table carries it; secret columns and recording links stay out; every other table's rows are exactly what they were before (same columns, same values),
 # and the three tables lose only those columns; another business's export is unaffected and never mixes in; a column a
-# future table adds with an AI model or provider name (llm_provider) is withheld by the same rule, while a business's
-# own column such as car_model stays; a tripwire over today's exported tables: any of their columns whose name mentions
+# future table adds with model as a whole word in its name (call_intel_model, models_used, car_model) or an AI provider
+# or llm name is withheld by the same rule, fail closed (CodeAnt Major on #283), while remodel_note stays; a tripwire over today's exported tables: any of their columns whose name mentions
 # model or llm must be withheld by the exact patterns of zella_export_platform_only (today none is a business's own, so
 # a new one fails this check until someone decides); only the server may call the new function; the file
 # refuses another isolation level, a running export (EXPORT_RUNNING), a ready export the old exporter made that can
@@ -205,22 +205,21 @@ export_run other "$O" > /dev/null
 [ "$(q "select count(*) from public.call_insights where model = '$M'")" = "2" ] && ok "the stored rows keep their model value (only the export leaves it out)" || bad "stored rows changed"
 
 # the rule holds for a table added later: a column named for an AI model or provider is withheld without a new list entry
-q "create table public.znm_future_notes (id uuid primary key default gen_random_uuid(), business_id uuid not null references public.businesses(id), note text, llm_provider text, ai_model text, voice_model text, stt_model text, tts_model text, car_model text);
-   insert into public.znm_future_notes (business_id, note, llm_provider, ai_model, voice_model, stt_model, tts_model, car_model) values ('$B', 'Future note', 'test-provider-x', '$M', '$M', '$M', '$M', 'Test Coupe')" > /dev/null
+q "create table public.znm_future_notes (id uuid primary key default gen_random_uuid(), business_id uuid not null references public.businesses(id), note text, llm_provider text, ai_model text, voice_model text, stt_model text, tts_model text, car_model text, call_intel_model text, models_used text, model_version text, remodel_note text);
+   insert into public.znm_future_notes (business_id, note, llm_provider, ai_model, voice_model, stt_model, tts_model, car_model, call_intel_model, models_used, model_version, remodel_note) values ('$B', 'Future note', 'test-provider-x', '$M', '$M', '$M', '$M', 'Test Coupe', '$M', '$M', '$M', 'Kitchen remodel')" > /dev/null
 export_run future "$B" > /dev/null
 # voice_model, stt_model and tts_model too (CodeAnt, PR #283); a business's own model column (a car's) stays
-[ "$(q "select count(*) from znm_test.out where run = 'future' and tbl = 'znm_future_notes' and r ->> 'note' = 'Future note' and r ->> 'car_model' = 'Test Coupe' and not (r ?| array['llm_provider', 'ai_model', 'voice_model', 'stt_model', 'tts_model'])")" = "1" ] && [ "$(has_model future)" = "0" ] \
-  && ok "a future table's llm_provider, ai_model, voice_model, stt_model and tts_model columns are withheld; car_model stays" || bad "future table: $(q "select r::text from znm_test.out where run = 'future' and tbl = 'znm_future_notes'")"
+[ "$(q "select count(*) from znm_test.out where run = 'future' and tbl = 'znm_future_notes' and r ->> 'note' = 'Future note' and r ->> 'remodel_note' = 'Kitchen remodel' and not (r ?| array['llm_provider', 'ai_model', 'voice_model', 'stt_model', 'tts_model', 'car_model', 'call_intel_model', 'models_used', 'model_version'])")" = "1" ] && [ "$(has_model future)" = "0" ] \
+  && ok "a future table's columns with model as a whole word (call_intel_model, models_used, model_version, car_model) and llm_provider, ai_model, voice_model, stt_model, tts_model are withheld, fail closed (CodeAnt Major on #283); remodel_note stays" || bad "future table: $(q "select r::text from znm_test.out where run = 'future' and tbl = 'znm_future_notes'")"
 # a column named exactly model is withheld by design (D-96: AI model names never leave the platform); in production's
 # structure the only one on a table with business_id is call_insights.model, the platform's own (CodeAnt nitpick on #283).
-# A business's own model (a car's, a boiler's) is a record field (crm_records.data) or a named column such as car_model.
+# A business's own model (a car's, a boiler's) is a record field (crm_records.data); a named column such as car_model is withheld.
 [ "$(q "select string_agg(c.table_name, ',' order by c.table_name) from information_schema.columns c where c.table_schema = 'public' and c.column_name = 'model' and c.table_name not like 'znm%' and exists (select 1 from information_schema.columns b where b.table_schema = 'public' and b.table_name = c.table_name and b.column_name = 'business_id')")" = call_insights ] \
   && ok "the only business table with a column named exactly model is call_insights (platform only)" || bad "tables with a model column: $(q "select string_agg(table_name, ',') from information_schema.columns where table_schema = 'public' and column_name = 'model'")"
 q "drop table public.znm_future_notes" > /dev/null
 # tripwire for later changes, over today's exported tables only (zella_export_tables()): each column whose name mentions
-# model or llm must be one zella_export_platform_only withholds by its exact patterns. A business's own column such as
-# car_model is kept by those patterns (the future table case above), so one added to an exported table fails this check
-# until someone decides whether it is the business's own
+# model or llm must be one zella_export_platform_only withholds. Only a name where model is part of another word
+# (remodel_note) is kept by its patterns, so one added to an exported table fails this check until someone decides
 left=$(q "select string_agg(c.table_name || '.' || c.column_name, ', ') from information_schema.columns c
           where c.table_schema = 'public' and c.table_name = any (public.zella_export_tables()) and c.column_name ~* '(model|llm)'
             and not (c.column_name = any (public.zella_export_platform_only(c.table_name)))" 2>&1 || echo "QUERY_FAILED")

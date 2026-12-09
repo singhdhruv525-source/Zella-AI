@@ -4,7 +4,7 @@
 -- again (call_insights.model, assistant_deliveries.problems, agent_config_versions.sync_error), as before the file.
 -- Every check runs before any change: zella_export_rows must be that file's version (c35c7bc3e6fccea14805b970a03dd3b1)
 -- with its archived original, or already production's; zella_export_platform_only must be absent or that file's
--- version (6b0ef198d4f4144d2fbc8700c95a4e5d); a missing zella_export_rows refuses too (its archived original is kept;
+-- version (ceb37621a9d32f499a42650c77d5183b); a missing zella_export_rows refuses too (its archived original is kept;
 -- a dropped function is never made again). Otherwise ROLLBACK_DRIFT and nothing changes. The archived original is run
 -- only when its stored md5 and the md5 of its text are both production's (ROLLBACK_DRIFT otherwise;
 -- ROLLBACK_ARCHIVE_MISSING when the exporter is this file's and the row is gone). As the file does, it takes the same
@@ -34,7 +34,7 @@ declare
   v_orig text;
   v_orig_md5 text;
 begin
-  if v_only is not null and md5(pg_get_functiondef(v_only)) <> '6b0ef198d4f4144d2fbc8700c95a4e5d' then
+  if v_only is not null and md5(pg_get_functiondef(v_only)) <> 'ceb37621a9d32f499a42650c77d5183b' then
     raise exception 'ROLLBACK_DRIFT: zella_export_platform_only(text) has changed since sql/zella_export_no_model.sql';
   end if;
   if v_rows is null then   -- never drop the new function or the archived original without an exporter to restore

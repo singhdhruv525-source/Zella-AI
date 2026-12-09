@@ -1703,8 +1703,9 @@ most often needed:
   needs the owner's approval). `zella_export_platform_only(table)` is the one place that names the platform only
   columns an export withholds: `call_insights.model`, and the platform diagnostics that quote the model settings,
   `assistant_deliveries.problems` and `agent_config_versions.sync_error`; and for tables added later, any column named
-  model, ai_model, ai_provider, `*_ai_model`, `*_ai_provider`, voice_model, stt_model, tts_model or with llm as a word
-  (a business's own model column, such as car_model, stays). The stored rows don't change. The file refuses while an
+  model (or models) as a whole snake_case word anywhere in it, fail closed (CodeAnt Major on #283, 9 Dec 2026: a later
+  `call_intel_model` would have escaped a list of exact names; a business's own `car_model` column would be withheld
+  too, and none exists in an exported table), `ai_provider`, `*_ai_provider`, or with llm as a word. The stored rows don't change. The file refuses while an
   export is running or paused with copies taken under the old rule (`EXPORT_RUNNING`), and while a ready export the old
   exporter made can still be downloaded (`EXPORT_READY`; its 7 days end it, plus 10 minutes: a download signs its links
   for the time its export had left when it read it, so a link signed in the last moments outlasts the export by as long
