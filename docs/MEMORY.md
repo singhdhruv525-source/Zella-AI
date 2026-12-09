@@ -822,6 +822,32 @@ most often needed:
   #679, 8 Dec 2026): a step after a file's `commit;` breaks the one-transaction rule the release rehearsal enforces
   (`sql/rollback/validate.py --migration`); a step that must run outside the file's transaction is a pending file of
   its own, with its own deploy-order line and rollback.
+- **R12d (5 Dec 2026; built, not applied):** option C (main session, engineering): `zella_message_only` also says yes
+  during an enforced payment stop, so the five message only functions pause automations; skips read `message_only`, and
+  the CRM shows "Paused: plan payment needed" for those made during the stop. When the stop's state can't be read, a
+  message_only skip shows "Not sent" (neutral), never "Done" (CodeAnt design review on #682, wording A chosen by the
+  coordinator on 9 Dec 2026). Required follow-up, logged in
+  SCHEMA_STATUS and DEPLOY_ORDER: record `payment_stopped` once the messaging chains are applied, and make the log step
+  (`zella_log_outbound_sms`, `zella_log_outbound_email`) check the stop again. Until then the pause covers every text or
+  email prepared after the stop starts; one already prepared in the same n8n run may still go out, within seconds
+  (CodeAnt on #682, option A chosen by the coordinator, 9 Dec 2026: the log functions are replaced by five pending
+  chains, so R12d doesn't touch them). The live switch
+  controls (`zella_live_switch_ask_stop`, `zella_live_switch_request_on`) ask the stored message only state, never the
+  payment stop (CodeAnt on #682, 8 Dec 2026): a business paused only by the stop can't be "returned to full service"
+  by an approval that changes nothing, and an admin can still put it in message only.
+  Archive rows (backend review of #682, 8 Dec 2026): R12d and the sends file check an archive row already there instead
+  of `on conflict do nothing` (the #267 and #291 pattern), so a re-run refuses `VERSION_MISMATCH` when a row isn't the
+  live version, or when this file's version is installed without its whole archived original. Their rollbacks report a
+  missing copy (or a missing `zella_function_archive`) as `ROLLBACK_ARCHIVE_MISSING` and a changed one as
+  `ROLLBACK_DRIFT`. Lesson: an archive insert that skips on conflict never proves the rollback can put the original back.
+  Read-only callers (CodeAnt nitpick on #682, 9 Dec 2026): `zella_prepare_sms` and `zella_prepare_email` are STABLE,
+  and the server's database API runs a STABLE function in a read-only transaction, where R12d's count would fail every
+  text and email. `zella_message_only` now answers the same check uncounted there, so texts and emails prepared that way
+  are refused but not counted in `payment_stop_events` (callbacks and follow-up tasks still are). Counting them too
+  needs the two functions made VOLATILE, which moves their md5 in every file that pins them: not done, an open choice.
+  Rollback race (found while checking #682 against #679's fix, 9 Dec 2026): both rollbacks now read the switch's row FOR
+  SHARE, judge a request's expiry by `clock_timestamp()`, and give up after a 2 second lock wait, as R12c's does.
+  Lesson: every part's rollback guards the switch the same way; check each part when one is fixed.
 - **Callbacks: at most 2 attempts (owner, 5 Dec 2026, PL2, D-103):** every business, now (`COM-4`). Missed-call and
   new-lead callbacks offer 1 or 2 tries (web, `owner-provision-business`, the database); a 3 from an industry default or
   an older app is saved as 2; `callbacks.max_attempts` defaults to 2 and is kept at 2 or less by a trigger (also when a

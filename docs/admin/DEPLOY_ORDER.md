@@ -1099,14 +1099,43 @@ turns the stop on.
    build after it; both work without it (the extra counts are left out). Rollback:
    `sql/rollback/zella_delivery_summary_outcomes_rollback.sql` (the archived definition and grants, exactly), before
    step 3's rollback.
-4. The later parts (R12d, R12e) come after step 3, each with its own approval.
-5. Turning `payment_stop_live` on is a separate approval by both owners (one asks, the other approves), only after every
+4. `sql/zella_payment_stop_automations.sql` (R12d), after step 1, `sql/zella_live_switches.sql` and
+   `sql/zella_platform_approvers.sql`. It changes `zella_message_only` (live switches' version) and, by one exact text
+   each, the switch controls `zella_live_switch_ask_stop` and `zella_live_switch_request_on` (approvers' versions, so
+   they ask the stored message only state, never the payment stop; CodeAnt on #682), and adds
+   `zella_payment_stop_state`. While it is applied, roll it back before `sql/rollback/zella_live_switches_rollback.sql`
+   and `sql/rollback/zella_platform_approvers_rollback.sql` (each refuses on drift). Deploy the web build with it (the
+   CRM's "Paused: plan payment needed"). Texts and emails prepared through the database API (the STABLE
+   `zella_prepare_sms` and `zella_prepare_email` run read-only there) are refused during an enforced stop but not counted
+   in `payment_stop_events`, so their dry run shows in the callback and follow-up task counts only.
+   **Required follow-up:** once the chains that replace `zella_prepare_sms`, `zella_prepare_email`,
+   `zella_claim_callbacks`, `zella_claim_followup_calls` and `zella_setup_disabled_tools` are applied, a later file
+   changes them to record the reason `payment_stopped` instead of `message_only` (option C, 5 Dec 2026), and makes the
+   log step (`zella_log_outbound_sms`, `zella_log_outbound_email`) check the stop again. Until then a text or email
+   already prepared when the stop starts may still go out, within seconds: the n8n senders prepare, log and send in one
+   run (CodeAnt on #682, option A, 9 Dec 2026).
+4a. `sql/zella_payment_stop_sends.sql` (owner decision D-209 (d)), after step 4. It changes, by one exact text each
+   (archived first, `VERSION_MISMATCH` otherwise), production's `zella_meta_claim_outbox` (`bcf30b46…` to `fdacfd89…`),
+   `zella_review_claim_posts` (`80818e86…` to `cf902679…`) and `zella_retry_failed` (`40a628f3…` to `c561eae9…`), so a
+   stopped business's social replies are cancelled and its review replies skipped with the reason `payment_stopped` (a
+   skipped reply stays skipped after payment; the owner approves it again, its text kept),
+   and its Send again is refused `PAYMENT_REQUIRED`. No worker or web deploy is needed (the screens should word
+   `payment_stopped` and `payment_stopped_unconfirmed`; the screen team's follow-up). Roll it back before step 4's
+   rollback. Verify: `select md5(pg_get_functiondef('public.zella_retry_failed(uuid,text,uuid)'::regprocedure));` gives
+   `c561eae9…`.
+5. R12e comes after step 4, with its own approval.
+6. Turning `payment_stop_live` on is a separate approval by both owners (one asks, the other approves), only after every
    part is applied and its dry run records have been checked.
 
 Rollback, newest part first; `sql/rollback/zella_payment_stop_rollback.sql` last (it refuses with `ROLLBACK_IN_USE` while a
 later part still asks the check). Every part's rollback refuses while the switch is on (`ROLLBACK_SWITCH_ON`) or a
 request to turn it on waits (`ROLLBACK_REQUEST_WAITING`), under the switch's own lock: an owner turns the switch off
-first. R12a's keeps `payment_stop_events` when it has rows.
+first. R12a's keeps `payment_stop_events` when it has rows. R12d's and the sends file's rollbacks refuse
+`ROLLBACK_ARCHIVE_MISSING` when an archived original (or `zella_function_archive` itself) is missing while the file's
+version is installed, and `ROLLBACK_DRIFT` when an archived copy was changed; both files refuse `VERSION_MISMATCH` on
+an archive row that doesn't match, so the rollback can always put the original back. R12c's, R12d's and the sends
+file's rollbacks read the switch's row FOR SHARE (a direct update turning it on waits for them), judge a request's
+expiry by the clock when they check, and stop after a 2 second lock wait, changing nothing: run them again.
 
 ## Undoing a security rule needs an owner's approval (owner decision D-119, 5 Dec 2026)
 

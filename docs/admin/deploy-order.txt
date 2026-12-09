@@ -202,6 +202,8 @@ zella_calls_at_same_time
 zella_payment_stop_calls   # R12c (#679): after zella_payment_stop, whose version (adab91fd) it checks, and after zella_calls_at_same_time (applied to production 8 Dec 2026, card 10), whose zella_assistant_for_call (c53f11fc) it accepts and keeps card 10's change in (86d2f66d); calls_at_same_time refuses this file's version; before zella_money_dates, which must accept its zella_call_gate
 zella_payment_stop_calls_validate   # reviewer P1 on #679: right after zella_payment_stop_calls, whose NOT VALID outcome check it scans (its own transaction, SHARE UPDATE EXCLUSIVE, so calls are never held up); refuses any other check (VERSION_MISMATCH)
 zella_delivery_summary_outcomes   # CodeAnt round 3 on #679: after zella_payment_stop_calls; replaces zella_admin_agent_deliveries_summary (zella_agent_delivery_admin's 39670a0a) with four more outcome counts, grants put back exactly; counts only, so it needs nothing of the line before
+zella_payment_stop_automations   # R12d (#682): after zella_payment_stop and zella_live_switches; replaces zella_message_only (176ea134)
+zella_payment_stop_sends   # D-209 (#682): after zella_payment_stop_automations (DEPLOY_ORDER.md step 4a)
 zella_owner_invitation_acceptance
 zella_preset_field_privacy
 # brand name in full: after zella_transfer_numbers_us, zella_contact_window and zella_business_clock (its ORDER line)
