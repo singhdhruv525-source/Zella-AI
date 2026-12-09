@@ -22,9 +22,9 @@ test("a saved plan: N of M, and full at the limit", () => {
   assert.equal(full.value, "2 of 2");
   assert.equal(full.full, true);
   assert.match(full.detail, /Assigning another number is refused/);
-  assert.deepEqual(seatsSummary(plan), { value: "4 of 5", detail: "Seats in use, including 2 open invitations.", full: false });
+  assert.deepEqual(seatsSummary(plan), { value: "4 of 5", detail: "Seats in use, including 2 invitations still holding a seat.", full: false });
   assert.equal(seatsSummary({ ...plan, seats: { limit: 5, used: 1, invitations: 0 } }).detail, "Seats in use.");
-  assert.equal(seatsSummary({ ...plan, seats: { limit: 5, used: 2, invitations: 1 } }).detail, "Seats in use, including 1 open invitation.");
+  assert.equal(seatsSummary({ ...plan, seats: { limit: 5, used: 2, invitations: 1 } }).detail, "Seats in use, including 1 invitation still holding a seat.");
   assert.equal(seatsSummary({ ...plan, seats: { limit: 2, used: 2, invitations: 0 } }).full, true);
 });
 
@@ -90,4 +90,12 @@ test("Assign a number is off when the plan is full, with the reason; never off o
   assert.match(numbersCard, /const blocked = limits === undefined \? null : assignBlockedReason\(limits\);/);
   assert.match(numbersCard, /disabled=\{Boolean\(blocked\)\} aria-describedby=\{blocked \? `bd-assign-why-\$\{businessId\}` : undefined\}>Assign a number<\/button>/);
   assert.match(numbersCard, /\{canAssign && blocked && <p id=\{`bd-assign-why-\$\{businessId\}`\} className="bd-limit-detail">\{blocked\}<\/p>\}/);
+});
+
+// CodeAnt design nitpick on #688: an invitation holds its seat while pending or sent, even past its expiry, so the seat
+// line never calls them "open" (the open invitations count leaves expired ones out)
+test("the seat line counts invitations holding a seat, never as open invitations", () => {
+  const s = seatsSummary({ ...plan, seats: { limit: 3, used: 3, invitations: 2 } });
+  assert.equal(s.detail, "Every seat is taken, including 2 invitations still holding a seat. Inviting another person is refused until the plan allows more.");
+  assert.doesNotMatch(JSON.stringify(s), /open invitation/);
 });

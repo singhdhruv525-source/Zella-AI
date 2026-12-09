@@ -27,13 +27,14 @@ export function assignBlockedReason(l) {
   return l.numbers.used >= l.numbers.limit ? ASSIGN_FULL : null;
 }
 
-// "4 of 5" seats in use; open staff invitations hold a seat too
+// "4 of 5" seats in use; a staff invitation holds a seat while it is pending or sent, even past its expiry, so these
+// are "still holding a seat", never "open" (the open invitations count leaves expired ones out; CodeAnt on #688)
 export function seatsSummary(l) {
   if (!known(l)) return NOT_KNOWN;
   const { limit, used, invitations } = l.seats;
   if (limit === null) return { value: `${used} in use`, detail: noLimit(l, "seat"), full: false };
   const full = used >= limit;
-  const held = invitations ? `, including ${plural(invitations, "open invitation", "open invitations")}` : "";
+  const held = invitations ? `, including ${plural(invitations, "invitation still holding a seat", "invitations still holding a seat")}` : "";
   return { value: `${used} of ${limit}`, full, detail: full ? `Every seat is taken${held}. Inviting another person is refused until the plan allows more.` : `Seats in use${held}.` };
 }
 
