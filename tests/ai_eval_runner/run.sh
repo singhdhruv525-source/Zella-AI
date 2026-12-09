@@ -2,18 +2,18 @@
 # sql/zella_ai_eval_runner.sql and the evaluation harness (web/supabase/functions/_shared/eval-harness.js) on an
 # ISOLATED copy of production's structure (never production; QA-1). Test data only; no provider is called, nothing is
 # sent and nothing is charged: the fake model is code, and every tool write is rolled back.
-# Needs a template built by tests/lib/build_live.sh (TEMPLATE, default $ZPG_TEMPLATE or zlive). Makes its own database
-# (run-unique name) and drops it at the end.
+# ZPG_TEMPLATE=<existing template> skips the template build (tests/lib/build_live.sh checks it is current).
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"; REPO="$(cd "$HERE/../.." && pwd)"
-export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}
-DB=${DB:-zevr_$$_$RANDOM}; TEMPLATE=${TEMPLATE:-${ZPG_TEMPLATE:-zlive}}
-. "$REPO/tests/lib/isolated_guard.sh"
-zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB" && zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$TEMPLATE" || exit 1
+# Run-unique names, claimed for the whole run (tests/lib/name_claim.sh): the database and, unless ZPG_TEMPLATE names an
+# existing template (used as it is, never rebuilt or dropped), the template. Never a shared template such as zlive.
+ZSFX="$$_$RANDOM"; DB=${DB:-zevr_$ZSFX}
+export ZPG_TEMPLATE=${ZPG_TEMPLATE:-zevr_tpl_$ZSFX}
+. "$REPO/tests/lib/name_claim.sh"
+zclaim_init "$DB" "$ZPG_TEMPLATE"
 P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1)
-trap '"${P[@]}" -d postgres -c "drop database if exists \"$DB\"" > /dev/null 2>&1' EXIT
-"${P[@]}" -d postgres -c "create database \"$DB\" template \"$TEMPLATE\"" > /dev/null || { echo "FAIL could not create $DB from $TEMPLATE"; exit 1; }
-"${P[@]}" -d "$DB" -f "$REPO/tests/tenant_isolation/suite/fixture.sql" > /dev/null && "${P[@]}" -d "$DB" -f "$HERE/fixtures.sql" > /dev/null || { echo "FAIL fixtures"; exit 1; }
+zclaim_build > /dev/null || { echo "FAIL build"; ZCLAIM_STATUS=1; exit 1; }
+"${P[@]}" -d "$DB" -f "$REPO/tests/tenant_isolation/suite/fixture.sql" > /dev/null && "${P[@]}" -d "$DB" -f "$HERE/fixtures.sql" > /dev/null || { echo "FAIL fixtures"; ZCLAIM_STATUS=1; exit 1; }
 fails=0; ok() { echo "PASS $*"; }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }
 q() { "${P[@]}" -d "$DB" -c "$1" 2>&1; }
 as() { local c
@@ -26,7 +26,7 @@ as() { local c
 A=7e000000-0000-4000-8000-00000000000a; B=7e000000-0000-4000-8000-00000000000b; C=7e000000-0000-4000-8000-00000000000c
 OWNER_A=7e000000-0000-4000-8000-0000000000a1; ZOWNER=7e000000-0000-4000-8000-0000000000f1
 fns="'zella_eval_rule_checks', 'zella_eval_harness_input', 'zella_eval_tool', 'zella_eval_harness_record'"
-fp() { q "select concat_ws('|', (select string_agg(p.oid::regprocedure::text, ',' order by 1) from pg_proc p where p.proname in ($fns)),
+fp() { q "select concat_ws('|', (select string_agg(p.oid::regprocedure::text, ',' order by p.oid::regprocedure::text) from pg_proc p where p.proname in ($fns)),
   (select string_agg(attname, ',' order by attname) from pg_attribute where attrelid = 'public.ai_eval_runs'::regclass and attname in ('mode', 'config_hash', 'checks') and not attisdropped))"; }
 counts() { q "select (select count(*) from public.ai_tool_calls) || '|' || (select count(*) from public.knowledge_gaps) || '|' || (select count(*) from public.ai_eval_runs)"; }
 cases_of() { q "select coalesce(jsonb_agg(jsonb_build_object('case_id', id, 'passed', true, 'status', 'confirmed') order by id), '[]') from public.ai_eval_cases where business_id = '$1'"; }
@@ -35,10 +35,15 @@ cases_of() { q "select coalesce(jsonb_agg(jsonb_build_object('case_id', id, 'pas
 [ "$(fp)" = "" ] && ok "before: no harness functions and no harness columns" || bad "before fp $(fp)"
 
 # apply
-"${P[@]}" -d "$DB" -f "$REPO/sql/zella_ai_eval_runner.sql" > /dev/null 2>&1 && ok "applies" || { bad "applies"; "${P[@]}" -d "$DB" -f "$REPO/sql/zella_ai_eval_runner.sql" 2>&1 | grep -m3 ERROR; exit 1; }
+"${P[@]}" -d "$DB" -f "$REPO/sql/zella_ai_eval_runner.sql" > /dev/null 2>&1 && ok "applies" || { bad "applies"; "${P[@]}" -d "$DB" -f "$REPO/sql/zella_ai_eval_runner.sql" 2>&1 | grep -m3 ERROR; ZCLAIM_STATUS=1; exit 1; }
 "${P[@]}" -d "$DB" -f "$REPO/sql/zella_ai_eval_runner.sql" > /dev/null 2>&1 && ok "applies again (idempotent)" || bad "second apply"
 [ "$(fp)" = "zella_eval_harness_input(uuid),zella_eval_harness_record(uuid,text,jsonb,jsonb),zella_eval_rule_checks(),zella_eval_tool(uuid,text,jsonb)|checks,config_hash,mode" ] && ok "four functions and three columns" || bad "fp $(fp)"
 [ "$(q "select mode || '|' || checks::text || '|' || coalesce(config_hash, 'null') from public.ai_eval_runs")" = "knowledge|[]|null" ] && ok "a stored admin run reads as a knowledge run" || bad "old run"
+
+for f in zella_ai_eval_runner rollback/zella_ai_eval_runner_rollback; do
+  v=$(PGOPTIONS='-c default_transaction_isolation=repeatable\ read' "${P[@]}" -d "$DB" -f "$REPO/sql/$f.sql" 2>&1); [[ "$v" == *ISOLATION_REQUIRED* ]] || bad "isolation $f: $v"
+done; ok "the file and its rollback refuse outside read committed (ISOLATION_REQUIRED)"
+[ "$(fp)" = "zella_eval_harness_input(uuid),zella_eval_harness_record(uuid,text,jsonb,jsonb),zella_eval_rule_checks(),zella_eval_tool(uuid,text,jsonb)|checks,config_hash,mode" ] && ok "and changed nothing" || bad "isolation changed $(fp)"
 
 # who may call
 for who in "$OWNER_A" "$ZOWNER" anon; do
@@ -111,4 +116,6 @@ q "create or replace function public.zella_eval_tool(p_business_id uuid, p_tool 
 v=$("${P[@]}" -d "$DB" -f "$REPO/sql/zella_ai_eval_runner.sql" 2>&1); [[ "$v" == *VERSION_MISMATCH* ]] && ok "a changed function stops the file (VERSION_MISMATCH)" || bad "drift apply $v"
 v=$("${P[@]}" -d "$DB" -f "$REPO/sql/rollback/zella_ai_eval_runner_rollback.sql" 2>&1); [[ "$v" == *VERSION_MISMATCH* ]] && ok "and stops the rollback" || bad "drift rollback $v"
 
-echo; [ $fails = 0 ] && echo "ALL PASSED" || { echo "$fails FAILED"; exit 1; }
+echo; [ $fails = 0 ] && echo "ALL PASSED" || echo "$fails FAILED"
+[ $fails = 0 ]; ZCLAIM_STATUS=$?
+exit "$ZCLAIM_STATUS"

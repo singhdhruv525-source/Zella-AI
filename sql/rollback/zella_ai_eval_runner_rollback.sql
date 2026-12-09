@@ -1,9 +1,15 @@
 -- Zella Voice: rollback of sql/zella_ai_eval_runner.sql. Removes the four harness functions and the three columns it
 -- added to ai_eval_runs; the admin runs stay. Refuses (HARNESS_RUNS_EXIST) while any harness run is stored, because a
 -- rollback never deletes data: those runs are evidence for the assistant they tested. Refuses (VERSION_MISMATCH) when
--- a function isn't the file's version. Safe to run twice. Verify: tests/ai_eval_runner/run.sh.
+-- a function isn't the file's version. Read committed only, under the zella_schema_change lock. Safe to run twice. Verify: tests/ai_eval_runner/run.sh.
 begin;
 set local client_min_messages = warning;
+do $$ begin
+  if current_setting('transaction_isolation') <> 'read committed' then
+    raise exception 'ISOLATION_REQUIRED: run this file at read committed, not %', current_setting('transaction_isolation');
+  end if;
+end $$;
+select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
 set local lock_timeout = '3s';
 do $$
 declare f record; v_runs boolean := false;
