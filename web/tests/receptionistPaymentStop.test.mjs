@@ -33,3 +33,16 @@ test("payment stop not known: never Online", () => {
   // an out of date "paused" answer still reads as paused for payment
   assert.equal(receptionistState(live, { paused: true, since: null, stale: true }).label, "Paused for payment");
 });
+
+// reviewer P3 on #683 (4ce19f45): the development preview turns the stop read off (usePaymentStop(..., false)); the
+// stop then never answers, so it is marked read off and the receptionist shows its plain state, never "Checking…"
+test("the stop read turned off: the plain state", async () => {
+  const { readFileSync } = await import("node:fs");
+  const { PAYMENT_STOP_READ_OFF } = await import("../src/paymentStop.js");
+  assert.deepEqual(receptionistState(live, PAYMENT_STOP_READ_OFF), { label: "Online", tone: "success", live: true });
+  assert.deepEqual(receptionistState({ receptionist: { status: "paused" } }, PAYMENT_STOP_READ_OFF), { label: "Paused", tone: "warning", live: false });
+  const { paymentStopBanner } = await import("../src/paymentStop.js");
+  assert.equal(paymentStopBanner("owner", PAYMENT_STOP_READ_OFF), null, "no banner");
+  const hook = readFileSync(new URL("../src/usePaymentStop.js", import.meta.url), "utf8");
+  assert.match(hook, /if \(!enabled\) return PAYMENT_STOP_READ_OFF;/);
+});

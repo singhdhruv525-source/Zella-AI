@@ -14,6 +14,9 @@ export function pausedForPayment(item, stop) {
 // review on #682): then no item is labeled as paused for payment, and a message_only skip never reads "Done"
 // The state function not installed yet (the SQL not applied) means no stop can be enforced: a confirmed "not paused",
 // never unknown (reviewer P2 on #702). One list, shared with the shell's read of the stop.
+// The stop read turned off (the development preview, usePaymentStop(..., false)): never answered, so nothing is claimed
+// from it; the receptionist shows its plain state and no banner shows (reviewer P3 on #683)
+export const PAYMENT_STOP_READ_OFF = Object.freeze({ paused: false, since: null, readOff: true });
 export const PAYMENT_STOP_NOT_INSTALLED = new Set(["PGRST202", "42883"]);
 export async function loadPaymentStop(client, businessId) {
   try {
@@ -84,10 +87,9 @@ export function paymentStopBanner(role, stop) {
 // The next state from one read of zella_payment_stop_state ({ data, error }). A passing failure keeps the last answer
 // marked out of date (never "all good" on a failure, UX-1); never known is unknown. The function not installed yet means
 // no stop can be enforced.
-const NOT_INSTALLED = new Set(["PGRST202", "42883"]);
 export function nextPaymentStop(prev, { data, error } = {}) {
   if (error) {
-    if (NOT_INSTALLED.has(error.code)) return { paused: false, since: null };
+    if (PAYMENT_STOP_NOT_INSTALLED.has(error.code)) return { paused: false, since: null };
     // the last answer, marked out of date; with none, unknown (CodeAnt on #683)
     return prev ? { ...prev, stale: true } : { paused: false, since: null, unknown: true };
   }
