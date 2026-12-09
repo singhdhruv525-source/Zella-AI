@@ -15,8 +15,8 @@ model, and records the run in `ai_eval_runs`. The dedicated receptionist is a da
 fake Vapi.
 
 **Tech stack:** Postgres 16 (isolated copy only), plpgsql; plain ES modules shared by Deno edge functions and Node
-(`node --test`); Deno edge functions (Deno is not installed in the build environment: Deno tests are written and listed
-as "not run here"); React for the screens.
+(`node --test`); Deno edge functions (Deno tests run with a local Deno binary, `deno test`, no network); React for the
+screens.
 
 **Spec:** `docs/superpowers/specs/2026-12-09-dedicated-receptionist-design.md` (D-276; the owner accepted every
 recommendation, C-1 to C-3 and the `AI-10` wording on 9 Dec 2026).
