@@ -1,4 +1,4 @@
-// Number orders (Voice & numbers > Providers): words for each state and why ordering is off. Pure: tested in
+// Number ordering (AI and phone > Numbers, Orders and moves): words for each state and why ordering is off. Pure: tested in
 // tests/numberOrders.test.mjs.
 
 export const ORDER_STATUS = {
@@ -12,7 +12,7 @@ export const ORDER_KIND = { purchase: "Buy", release: "Release" };
 export function ordersBlocked(o) {
   if (!o) return "";
   if (!o.telnyx || !o.vapi) return "Not connected yet. The Telnyx and Vapi keys aren't both added on the server.";
-  if (!o.enabled) return "Number orders are switched off. A Zella Voice owner switches them on (number_orders_enabled).";
+  if (!o.enabled) return "Number ordering is off. A Zella Voice owner switches it on in AI and phone, Switches.";
   return "";
 }
 
@@ -25,4 +25,28 @@ export function orderActions(row, { you, owner, manage, blocked }) {
   // the server's own answer (sql/zella_number_order_approvers.sql: the owner or the partner, never the requester) wins
   const decide = typeof row.can_decide === "boolean" ? row.can_decide : Boolean(owner) && row.requested_by !== you;
   return { approve: decide && !blocked, reject: decide, cancel: Boolean(manage) && (row.requested_by === you || Boolean(owner)), resolve };
+}
+
+// What the admin types to ask (owner decision A1, 1 Dec 2026): a request, never a purchase. The server checks it too.
+export const REQUEST_WORD = { purchase: "REQUEST", release: "RELEASE" };
+
+// A number as typed, in the form the server takes (+ and 8 to 15 digits), or "" when it isn't one.
+export function typedNumber(v) {
+  const e = String(v ?? "").replace(/[\s()-]/g, "");
+  return /^\+[1-9]\d{7,14}$/.test(e) ? e : "";
+}
+
+// What to tell the admin after number_order_request (A4: recorded while ordering is off). Only an answer that names a
+// requested order counts, or a retry with the same key (repeated) that returns the order the first ask saved with a
+// known status, decided since (CodeAnt on #401); anything else isn't known to have been recorded (UX-2, NN-11).
+export function requestOutcome(r) {
+  const o = r?.order;
+  if (o && typeof o === "object" && o.repeated === true && o.status !== "requested" && Object.hasOwn(ORDER_STATUS, o.status ?? "")) {
+    return `This request was already saved. Its status is now ${ORDER_STATUS[o.status][0]}.`;
+  }
+  if (!o || typeof o !== "object" || o.status !== "requested") {
+    throw new Error("Zella Voice couldn't read the answer, so it isn't known whether the request was saved. Reload the page to check before asking again.");
+  }
+  if (r.ordering && r.ordering.live === false && r.ordering.message) return r.ordering.message;
+  return "Request sent for approval. Nothing is bought or released until a Zella Voice owner who didn't ask approves it.";
 }

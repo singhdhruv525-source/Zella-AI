@@ -506,3 +506,26 @@ test("number, rollout and transfer forms pass their dirty state to the guarded c
   assert.match(receptionists, /const \[start\] = useState\(\(\) => routingForm\(rt\)\);/);
   assert.match(receptionists, /title="Edit transfers"[^\n]*dirty=\{isDirty\(start, f\)\}/, "transfers");
 });
+
+// #401 screen team N1 (UX-1): the Orders and moves chip counts the rows that view lists, from the same reads, so a
+// count never sits over a list that disagrees; unknown until both reads answered.
+test("the Orders and moves chip counts exactly the orders and moves its view lists (UX-1)", async () => {
+  const { ordersChipCount } = await import("../src/admin/aiPhone.js");
+  const { readFileSync } = await import("node:fs");
+  assert.equal(ordersChipCount({ orders: [{ status: "cancelled" }, { status: "requested" }] }, [{ status: "completed" }]), 3);
+  assert.equal(ordersChipCount({ orders: [] }, []), 0);
+  assert.equal(ordersChipCount(null, []), null);
+  assert.equal(ordersChipCount({ orders: [] }, null), null);
+  assert.equal(ordersChipCount({ orders: "x" }, []), null);
+  const view = readFileSync(new URL("../src/admin/aiphone/NumbersView.jsx", import.meta.url), "utf8");
+  assert.equal((view.match(/callOwnerFunction\("number_moves_list"/g) ?? []).length, 1);
+  assert.match(view, /numberChips\(o, ordersChipCount\(orders\.data, moves\.data\)\)/);
+  // CodeAnt on #401 (P2): the orders table renders the same provider_overview read the chip counts, and the page's
+  // Refresh reloads that one read, so the count and the rows never come from two answers
+  assert.equal((view.match(/callOwnerFunction\("provider_overview"/g) ?? []).length, 1);
+  assert.match(view, /<OrdersAndMoves ctx=\{ctx\} moves=\{moves\} orders=\{orders\} \/>/);
+  assert.match(view, /<ProviderOrders me=\{ctx\.me\} read=\{orders\}/);
+  const po = readFileSync(new URL("../src/admin/ProviderOrders.jsx", import.meta.url), "utf8");
+  assert.match(po, /const own = useLoad\(\(\) => \(read \? Promise\.resolve\(null\) : callOwnerFunction\("provider_overview"\)\), \[Boolean\(read\)\]\);/);
+  assert.match(po, /const data = read \?\? own;/);
+});

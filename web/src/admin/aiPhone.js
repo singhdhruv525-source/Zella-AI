@@ -174,6 +174,12 @@ export function numberStatus(row) {
   return { word: "Working", tone: "ok", sentence: "Linked to voice, with a receptionist." };
 }
 
+// The Orders and moves chip: the orders and moves that view lists, from the same two reads (UX-1); unknown until both
+// answered.
+export function ordersChipCount(overview, moves) {
+  return Array.isArray(overview?.orders) && Array.isArray(moves) ? overview.orders.length + moves.length : null;
+}
+
 export function numberChips(overview, orders) {
   const a = overview?.numbers_active, p = overview?.numbers_paused;
   return [

@@ -3,7 +3,7 @@
 import { assert, assertEquals, assertRejects } from "jsr:@std/assert@1";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { PlatformKit } from "./platform.ts";
-import { CONFIRM_WORD, NOT_CONNECTED, ORDERS_OFF, PROVIDER_PERMISSIONS, providerBase, providerHandlers } from "./providers.ts";
+import { CONFIRM_WORD, NOT_CONNECTED, ORDERING_OFF_RECORDED, ORDERS_OFF, PROVIDER_PERMISSIONS, providerBase, providerHandlers } from "./providers.ts";
 
 class InputError extends Error { constructor(message: string, public status = 400) { super(message); } }
 const kit: PlatformKit = {
@@ -37,7 +37,7 @@ const env = (over: Record<string, string> = {}) => {
 };
 
 // A stand in for the database: the order functions as a small state machine, and the number_orders_enabled setting.
-function db(opts: { enabled?: boolean; refuse?: string; assigned?: string[] } = {}) {
+function db(opts: { enabled?: boolean; refuse?: string; refuseOn?: Record<string, string>; assigned?: string[]; dbEnabled?: boolean | null } = {}) {
   const calls: [string, Json][] = [];
   const orders = new Map<string, Json>();
   const admin = {
@@ -48,10 +48,15 @@ function db(opts: { enabled?: boolean; refuse?: string; assigned?: string[] } = 
     rpc: async (fn: string, args: Json) => {
       calls.push([fn, args]);
       if (opts.refuse) return { data: null, error: { message: opts.refuse } };
+      if (opts.refuseOn?.[fn]) return { data: null, error: { message: opts.refuseOn[fn] } };
       if (fn === "zella_number_orders_list") return { data: [...orders.values()], error: null };
       if (fn === "zella_number_order_request") {
         const o = { id: `o${orders.size + 1}`, kind: args.p_kind, e164: args.p_e164, status: "requested", vapi_phone_number_id: args.p_vapi_id };
-        orders.set(o.id, o); return { data: o, error: null };
+        orders.set(o.id, o);
+        // the database's own answer says whether ordering is on (sql/zella_number_order_requests_off.sql); null: a
+        // database without that file, which answers without it
+        const on = opts.dbEnabled === undefined ? (opts.enabled ?? true) : opts.dbEnabled;
+        return { data: on === null ? { ...o } : { ...o, ordering_enabled: on }, error: null };
       }
       const o = orders.get(String(args.p_id));
       if (!o) return { data: null, error: { message: "NOT_FOUND" } };
@@ -86,34 +91,77 @@ Deno.test("only https or this machine is used as a provider address; anything el
   assertEquals(providerBase(undefined, "https://x"), "https://x");
 });
 
-Deno.test("with a key unset, every order and search is refused as Not connected yet, and nothing is sent or recorded", async () => {
+Deno.test("with a key unset, searching and approving are refused as Not connected yet, and nothing is sent or recorded", async () => {
   for (const missing of ["TELNYX_API_KEY", "VAPI_API_KEY"]) {
     reset(); const d = db();
     const e = env({ [missing]: "" });
-    for (const [action, fields] of [["number_order_request", { kind: "purchase", e164: "+14155550123", reason: "New line", confirm: "BUY", key: KEY }],
-      ["number_search", { areaCode: "415" }], ["number_order_decide", { id: "o1", approve: true, reason: "ok", confirm: "+14155550123" }]] as [string, Json][]) {
+    for (const [action, fields] of [["number_search", { areaCode: "415" }], ["number_order_decide", { id: "o1", approve: true, reason: "ok", confirm: "+14155550123" }]] as [string, Json][]) {
       const err = await assertRejects(() => run(d, action, fields, "zella_owner", e), InputError);
       assertEquals([err.message, (err as InputError).status], [NOT_CONNECTED, 409]);
     }
     assertEquals(seen, []); assertEquals(d.calls, []);
+    // a request is still recorded (owner decision A4), and says nothing is bought yet; no provider is asked
+    const r = await run(d, "number_order_request", { kind: "purchase", e164: "+14155550123", reason: "New line", confirm: "REQUEST", key: KEY }, "zella_owner", e) as Json;
+    // ordering is on here (the switch is on), so the answer never says it is off: missing keys are their own state
+    assertEquals([(r.order as Json).status, (r.ordering as Json).live, (r.ordering as Json).enabled, (r.ordering as Json).connected, (r.ordering as Json).message], ["requested", false, true, false, null]);
+    assertEquals(seen, []); assertEquals(d.calls.map((c) => c[0]), ["zella_number_order_request"]);
     const o = await run(d, "provider_overview", {}, "zella_owner", e) as Json;
     assertEquals([o.connected, o.telnyx || o.vapi], [false, true]);
   }
 });
 
-Deno.test("with the keys set but number orders switched off, orders are refused and nothing is sent", async () => {
+Deno.test("with the keys set but number orders switched off, a request is recorded and says so, and nothing is sent (A4)", async () => {
   reset(); const d = db({ enabled: false });
-  const err = await assertRejects(() => request(d), InputError);
+  const r = await request(d) as unknown as Json;
+  assertEquals([(r.order as Json).status, (r.ordering as Json).live, (r.ordering as Json).enabled, (r.ordering as Json).message], ["requested", false, false, ORDERING_OFF_RECORDED]);
+  assertEquals(seen, []);
+  // approving still needs ordering on: refused before the database decides, and nothing is sent
+  const err = await assertRejects(() => run(d, "number_order_decide", { id: (r.order as Json).id, approve: true, reason: "ok", confirm: "+14155550123" }), InputError);
   assertEquals(err.message, ORDERS_OFF);
-  assertEquals(seen, []); assertEquals(d.calls, []);
+  assertEquals(d.calls.map((c) => c[0]), ["zella_number_order_request"]); assertEquals(seen, []);
+});
+
+Deno.test("with ordering on, a request says it is live, with no off message", async () => {
+  reset(); const d = db();
+  const r = await request(d) as unknown as Json;
+  assertEquals([(r.ordering as Json).live, (r.ordering as Json).message], [true, null]);
+});
+
+Deno.test("the database's ORDERS_OFF refusal (switched off between approval and placing) keeps its words", async () => {
+  reset(); const d = db({ refuseOn: { zella_number_order_claim: "ORDERS_OFF" } });
+  const { order } = await request(d);
+  // the edge saw ordering on; the database's claim refuses: the approval is a decision only, and no provider is asked
+  const err = await assertRejects(() => run(d, "number_order_decide", { id: order.id, approve: true, reason: "ok", confirm: "+14155550123" }), InputError);
+  assertEquals([err.message, (err as InputError).status], [ORDERS_OFF, 409]);
+  assertEquals(d.calls.map((c) => c[0]), ["zella_number_order_request", "zella_number_order_decide", "zella_number_order_claim"]);
+  assertEquals(seen, []);
+});
+
+Deno.test("whether ordering is off is the database's answer, not the edge's earlier read (CodeAnt #401 P2)", async () => {
+  // the switch was read on here, then turned off before the request was recorded: the answer says off
+  reset(); let d = db({ enabled: true, dbEnabled: false });
+  let r = await request(d) as unknown as Json;
+  assertEquals([(r.ordering as Json).live, (r.ordering as Json).enabled, (r.ordering as Json).message], [false, false, ORDERING_OFF_RECORDED]);
+  // and the other way round: read off here, on when recorded, so it never says off
+  reset(); d = db({ enabled: false, dbEnabled: true });
+  r = await request(d) as unknown as Json;
+  assertEquals([(r.ordering as Json).live, (r.ordering as Json).enabled, (r.ordering as Json).message], [true, true, null]);
+  // a database without sql/zella_number_order_requests_off.sql answers without it: the edge's own read is used
+  reset(); d = db({ enabled: false, dbEnabled: null });
+  r = await request(d) as unknown as Json;
+  assertEquals([(r.ordering as Json).live, (r.ordering as Json).enabled, (r.ordering as Json).message], [false, false, ORDERING_OFF_RECORDED]);
+});
+
+Deno.test("asking for a number is typed as REQUEST; the purchase is confirmed later by typing the number (A1)", () => {
+  assertEquals(CONFIRM_WORD, { purchase: "REQUEST", release: "RELEASE" });
 });
 
 Deno.test("a request needs the typed confirmation and a key, checked on the server", async () => {
   reset(); const d = db();
-  await assertRejects(() => run(d, "number_order_request", { kind: "purchase", e164: "+14155550123", reason: "New line", confirm: "buy", key: KEY }), InputError, "Type BUY");
-  await assertRejects(() => run(d, "number_order_request", { kind: "release", e164: "+14155550123", reason: "Old line", confirm: "BUY", key: KEY }), InputError, "Type RELEASE");
-  await assertRejects(() => run(d, "number_order_request", { kind: "purchase", e164: "+14155550123", reason: "New line", confirm: "BUY", key: "1" }), InputError);
-  await assertRejects(() => run(d, "number_order_request", { kind: "steal", e164: "+14155550123", reason: "x", confirm: "BUY", key: KEY }), InputError);
+  await assertRejects(() => run(d, "number_order_request", { kind: "purchase", e164: "+14155550123", reason: "New line", confirm: "BUY", key: KEY }), InputError, "Type REQUEST");
+  await assertRejects(() => run(d, "number_order_request", { kind: "release", e164: "+14155550123", reason: "Old line", confirm: "REQUEST", key: KEY }), InputError, "Type RELEASE");
+  await assertRejects(() => run(d, "number_order_request", { kind: "purchase", e164: "+14155550123", reason: "New line", confirm: "REQUEST", key: "1" }), InputError);
+  await assertRejects(() => run(d, "number_order_request", { kind: "steal", e164: "+14155550123", reason: "x", confirm: "REQUEST", key: KEY }), InputError);
   assertEquals(d.calls, []); assertEquals(seen, []);
   const { order } = await request(d);
   assertEquals(order.status, "requested");
@@ -274,3 +322,8 @@ Deno.test("the overview never returns a key", async () => {
 });
 
 Deno.test({ name: "stop the fakes", fn: async () => { await fake.shutdown(); }, sanitizeOps: false, sanitizeResources: false });
+
+Deno.test("one name, Number ordering, and no setting key in the words people read (#401 screen team, BRD-4, BRD-2)", () => {
+  assertEquals(ORDERS_OFF, "Number ordering is off. A Zella Voice owner switches it on in AI and phone, Switches.");
+  assertEquals(ORDERING_OFF_RECORDED, "Request saved. Number ordering is off, so nothing is bought or released until it is on and a Zella Voice owner approves the request.");
+});

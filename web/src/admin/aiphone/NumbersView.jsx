@@ -8,7 +8,7 @@ import { can, rpc, since } from "../adminOps.jsx";
 import ProviderOrders, { OrderDialog } from "../ProviderOrders";
 import BusinessPicker from "../../settings/panels/BusinessPicker";
 import { formatPhone } from "../voiceView.js";
-import { moveCanCancel, moveDialogWords, numberChips, numberPanelActions, numberStatus } from "../aiPhone.js";
+import { moveCanCancel, moveDialogWords, numberChips, numberPanelActions, numberStatus, ordersChipCount } from "../aiPhone.js";
 import { useRead, useRegister } from "./useRead";
 import { Chips, NotBuilt, ReadState, Skel, St } from "./parts";
 import { GuardConfirm } from "../../ui/ConfirmPopup";
@@ -36,13 +36,14 @@ export default function NumbersView({ ctx }) {
   const [orderDialog, setOrderDialog] = useState(null);
   const overview = useRead(() => rpc("zella_admin_voice_overview", { p_from: since(1), p_to: null }), []);
   const orders = useRead(() => callOwnerFunction("provider_overview"), []);
+  const moves = useRead(() => callOwnerFunction("number_moves_list", { limit: 50 }), []);
   const status = chip === "active" || chip === "paused" ? chip : null;
   const list = useRead(() => rpc("zella_admin_numbers", { p_q: q.trim() || null, p_status: status, p_business: null, p_limit: PAGE, p_offset: offset }), [q.trim(), status, offset]);
   useRegister(ctx.register, overview.reload);
   useRegister(ctx.register, list.reload);
   useRegister(ctx.register, orders.reload);
+  useRegister(ctx.register, moves.reload);
   const o = overview.data;
-  const openOrders = (orders.data?.orders ?? []).filter((x) => x.status === "requested" || x.status === "approved" || x.status === "placing" || x.status === "needs_check").length;
   const rows = list.data?.rows ?? [];
   const row = rows.find((r) => r.id === picked) ?? null;
   const done = (text) => { ctx.say(text); list.reload(); overview.reload(); };
@@ -55,9 +56,9 @@ export default function NumbersView({ ctx }) {
         {manage && <span className="ap-acts"><button type="button" className="ap-btn ghost" onClick={() => setDialog({ kind: "assign", row: { business_id: "", e164: "" } })}>Assign a number</button>
           <button type="button" className="ap-btn" onClick={() => setOrderDialog({ kind: "purchase", key: newKey() })}>Ask to buy a number</button></span>}
       </div>
-      <Chips label="Show numbers" items={numberChips(o, orders.data ? openOrders : null)} value={chip} onChange={(k) => { setChip(k); setOffset(0); setPicked(null); }} />
+      <Chips label="Show numbers" items={numberChips(o, ordersChipCount(orders.data, moves.data))} value={chip} onChange={(k) => { setChip(k); setOffset(0); setPicked(null); }} />
       <NotBuilt title="Texting registration is per business, covering every number it has.">Its status isn&apos;t on this server yet, so it isn&apos;t shown here. Texts stay off for a business until it is approved.</NotBuilt>
-      {chip === "orders" ? <OrdersAndMoves ctx={ctx} /> : (
+      {chip === "orders" ? <OrdersAndMoves ctx={ctx} moves={moves} orders={orders} /> : (
         <div className={`ap-ld ap-core${row ? " open" : ""}`}>
           <div className="ap-lcol">
             <label className="ap-inp"><span className="ap-sr">Search numbers</span>
@@ -267,16 +268,15 @@ function NumberDialog({ dialog, onClose, done }) {
 
 const MOVE_WORD = { prepared: ["Waiting for approval", "amb"], approved: ["Approved, in the 24 hour hold", "grey"], completed: ["Done", "ok"], rejected: ["Rejected", "grey"], cancelled: ["Canceled", "grey"] };
 
-function OrdersAndMoves({ ctx }) {
-  const moves = useRead(() => callOwnerFunction("number_moves_list", { limit: 50 }), []);
-  useRegister(ctx.register, moves.reload);
+// moves: NumbersView's one read of number_moves_list, so the chip above counts the rows listed here
+function OrdersAndMoves({ ctx, moves, orders }) {
   const [dialog, setDialog] = useState(null);
   const moveWords = moveDialogWords(dialog);
   const done = (t) => { ctx.say(t); moves.reload(); ctx.refreshToday(); };
   const who = { approver: Boolean(ctx.viewer), email: ctx.me?.email ?? "" };
   return (
     <>
-      <ProviderOrders me={ctx.me} say={(t) => { ctx.say(t); ctx.refreshToday(); }} errors={false} />
+      <ProviderOrders me={ctx.me} read={orders} say={(t) => { ctx.say(t); ctx.refreshToday(); }} errors={false} />
       <div className="ap-card">
         <h3>Number moves</h3>
         <p className="ap-muted">Any admin prepares a move with the business&apos;s consent. Either Zella Voice owner approves, then it waits 24 hours before it can be completed.</p>

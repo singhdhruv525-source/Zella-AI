@@ -27,10 +27,14 @@ export const PROVIDER_PERMISSIONS: Record<string, string> = {
   provider_errors: "telephony.manage",
 };
 
-export const NOT_CONNECTED = "Not connected yet. Buying and releasing numbers starts once the Telnyx and Vapi keys are added and a Zella Voice owner switches number orders on.";
-export const ORDERS_OFF = "Number orders are switched off. A Zella Voice owner switches them on in Platform settings (number_orders_enabled).";
+export const NOT_CONNECTED = "Not connected yet. Buying and releasing numbers starts once the Telnyx and Vapi keys are added and a Zella Voice owner switches number ordering on.";
+export const ORDERS_OFF = "Number ordering is off. A Zella Voice owner switches it on in AI and phone, Switches.";
 // What the admin types to confirm. The server checks it too, so a script can't skip it.
-export const CONFIRM_WORD: Record<string, string> = { purchase: "BUY", release: "RELEASE" };
+// Owner decision A1 (1 Dec 2026): asking for a number is typed as REQUEST; the purchase itself is confirmed later by
+// the owner or the partner typing the number (number_order_decide).
+export const CONFIRM_WORD: Record<string, string> = { purchase: "REQUEST", release: "RELEASE" };
+// Owner decision A4 (1 Dec 2026): a request is recorded while ordering isn't on; this is what the admin is told.
+export const ORDERING_OFF_RECORDED = "Request saved. Number ordering is off, so nothing is bought or released until it is on and a Zella Voice owner approves the request.";
 export const PROVIDER_TIMEOUT_MS = 10_000;
 
 const DEFAULT_TELNYX = "https://api.telnyx.com/v2";
@@ -84,6 +88,7 @@ const REFUSALS: Record<string, [string, number]> = {
   NOT_NEEDS_CHECK: ["This order isn't waiting for a check.", 409],
   INVALID_OUTCOME: ["Choose what the provider shows: done or not done.", 400],
   NUMBER_RELEASE_OPEN: ["A release of this number is open, so it can't be assigned now.", 409],
+  ORDERS_OFF: [ORDERS_OFF, 409],   // the database refuses to place an order while ordering is off (A4, ARC-8)
 };
 
 const mask = (n: unknown) => (typeof n === "string" && n.length > 4 ? `…${n.replace(/\D/g, "").slice(-4)}` : null);
@@ -180,12 +185,18 @@ export function providerHandlers(admin: SupabaseClient, fields: Json, kit: Platf
     if (text(fields.confirm, 20) !== CONFIRM_WORD[kind]) throw new InputError(`Type ${CONFIRM_WORD[kind]} to confirm.`);
     const key = text(fields.key, 40);
     if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(key)) throw new InputError(REFUSALS.KEY_REQUIRED[0]);
-    await requireLive();
+    // recorded whether or not ordering is on (A4); nothing here calls a provider, and the database refuses to place
+    // an order while ordering is off
+    const isOn = await enabled();
     const order = await rpc("zella_number_order_request", {
       p_actor: userId, p_kind: kind, p_e164: text(fields.e164, 30), p_business: text(fields.businessId, 40) || null,
       p_vapi_id: kind === "release" ? text(fields.vapiPhoneNumberId, 100) || null : null, p_reason: text(fields.reason, 300), p_key: key,
     });
-    return { order };
+    // "ordering is off" only when the switch is off, as the database saw it when it recorded the request (its
+    // ordering_enabled, from sql/zella_number_order_requests_off.sql; the edge's earlier read only on a database without
+    // that file). Missing provider keys are their own state (connected), never reported as the switch being off.
+    const on = typeof order?.ordering_enabled === "boolean" ? order.ordering_enabled : isOn;
+    return { order, ordering: { live: connected && on, enabled: on, connected, message: on ? null : ORDERING_OFF_RECORDED } };
   };
 
   const placePurchase = async (o: Json): Promise<[string, Json]> => {

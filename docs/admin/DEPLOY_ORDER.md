@@ -920,6 +920,41 @@ same window as these files. One person runs these changes, one at a time, from b
 `sql/rollback/zella_invitation_limits_rollback.sql`, takes the lock (never applied, so it could change), so run with
 these files it waits and then refuses (`ROLLBACK_DRIFT`) rather than remove the check.
 
+## Number requests while ordering is off (owner decisions A1 and A4; #169 rebuild R1)
+
+Each step needs its own approval (`NN-4`); none turns `number_orders_enabled` on.
+
+1. `sql/zella_number_order_approvers.sql` (AI and phone, step 1 above). This file changes that file's claim, so it
+   comes after it.
+2. Deploy `owner-provision-business` (`providers.ts`: a request is recorded while ordering is off, typed REQUEST).
+   From here a request while ordering is off is recorded, and the claim is still refused by the edge while ordering is
+   off; until step 3 the answer says whether ordering is on from the edge's own read of the switch.
+3. `sql/zella_number_order_requests_off.sql`. Read committed only, under the schema change lock; it refuses
+   (`VERSION_MISMATCH`) any other version of the two functions. The database refusal (`ORDERS_OFF`) starts here.
+   From here the claim and a switch off take turns on the switch's row: an off waits for a claim in progress (and a
+   claim for an off in progress), so an order claimed before the off committed is the only one still placed.
+   Applied before step 2 instead, nothing breaks, but the edge still deployed refuses requests while ordering is off
+   until step 2, so deploy the edge first.
+4. The web build (AI and phone, Numbers: "Ask to buy a number" and "Ask to release a number", the typed number, the
+   outcome words).
+
+Rollback: the previous web build, the previous edge function, then
+`sql/rollback/zella_number_order_requests_off_rollback.sql` (before `zella_number_order_approvers_rollback.sql`).
+Requests recorded while ordering was off stay as orders waiting for an owner; nothing is bought. The rollback runs an
+archived function only when it is exactly the paired original (its stored md5 and the md5 of its text): a missing
+archive row stops it with `ROLLBACK_ARCHIVE_MISSING`, any other text with `ROLLBACK_DRIFT`. Its line in
+`docs/admin/deploy-order.txt` is after `zella_number_order_approvers`.
+
+Before `zella_number_order_approvers_rollback.sql` too, read only: `select count(*) from public.number_orders o left join
+public.platform_admins pa on pa.user_id = o.decided_by where o.status in ('approved', 'placing', 'needs_check') and
+coalesce(pa.role, '') <> 'zella_owner';` must be 0, or that rollback stops (`ROLLBACK_DRIFT`, nothing changes). An
+order the partner approved while ordering is off stays `approved`: its claim is refused (`ORDERS_OFF`), and nothing in
+this file or its rollback cancels an approved order (`zella_number_order_cancel` takes only a request; the
+`zella_number_order_resolve` check only `needs_check`). So, when the count is not 0, the owner chooses one, each with
+its own approval (`NN-4`): apply `sql/zella_number_order_cancel_approved.sql` (#602) and cancel each such order, or
+turn `number_orders_enabled` on so each is placed (a real purchase). Rolling back this file first does not help: the
+edge still refuses the claim while ordering is off (CodeAnt on #401).
+
 ## Offer code attempts (CodeRabbit finding, PR #219; 4 Dec 2026)
 
 `sql/zella_offer_code_attempts.sql` adds one server-only helper and changes `zella_offer_check_code` and

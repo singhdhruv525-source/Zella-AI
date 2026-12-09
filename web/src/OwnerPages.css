@@ -1181,6 +1181,8 @@
 .ao-panel > :first-child:not(.owner-panel-heading) { margin-top: 18px; }
 .ao-panel > .owner-table-wrap + * { margin-top: 12px; }
 @media (max-width: 860px) { .ao-panel > :not(.owner-panel-heading):not(.owner-table-wrap) { margin-left: 14px; margin-right: 14px; } }
+/* a panel's actions go under its title on a phone, never past the screen edge (UX-21) */
+@media (max-width: 560px) { .ao-panel > .owner-panel-heading { flex-wrap: wrap; } }
 
 /* Batch 2: last-updated time, stale-data warning, verify confirmation */
 .op-updated { font-size: 12px; align-self: center; white-space: nowrap; }
@@ -1211,6 +1213,10 @@
 
 /* Buttons side by side in a panel heading, a table row or a field (Voice & numbers > Providers) */
 .ao-actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+/* a card header's actions keep their full width; the header wraps them under the title when there is no room (#401) */
+.owner-panel-heading > .ao-actions { flex-shrink: 0; }
+/* Orders and moves (ProviderOrders.jsx): every button is a 44 px target on a phone (UX-19, Impeccable on #401) */
+@media (max-width: 760px) { .po-actions > button { min-height: var(--zella-tap-min); } }
 
 /* Overview "Needs you" (admin dashboard review, 30 Nov 2026): the count of a kind sits in its own right-aligned column,
    and the panel title carries the total. Tokens only (docs/DESIGN_SYSTEM.md). */

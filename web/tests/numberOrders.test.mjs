@@ -1,11 +1,12 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { ORDER_STATUS, orderActions, ordersBlocked } from "../src/admin/numberOrders.js";
 
 test("ordering is off until both keys are added, then until the owner switches it on", () => {
   assert.match(ordersBlocked({ telnyx: false, vapi: true, enabled: true }), /^Not connected yet/);
   assert.match(ordersBlocked({ telnyx: true, vapi: false, enabled: true }), /^Not connected yet/);
-  assert.match(ordersBlocked({ telnyx: true, vapi: true, enabled: false }), /switched off/);
+  assert.match(ordersBlocked({ telnyx: true, vapi: true, enabled: false }), /^Number ordering is off\./);
   assert.equal(ordersBlocked({ telnyx: true, vapi: true, enabled: true }), "");
   assert.equal(ordersBlocked(null), "");
 });
@@ -43,4 +44,114 @@ test("the server's can_resolve wins: the partner records an outcome too, not onl
   const row = { status: "needs_check", requested_by: "a" };
   assert.equal(orderActions({ ...row, can_resolve: true }, { you: "p", owner: false, manage: true, blocked: "" }).resolve, true);
   assert.equal(orderActions({ ...row, can_resolve: false }, { you: "o", owner: true, manage: true, blocked: "" }).resolve, false);
+});
+
+// #169 rebuild R1: owner decisions A1 and A4 (1 Dec 2026)
+test("asking for a number is typed as REQUEST, a release as RELEASE (A1)", async () => {
+  const { REQUEST_WORD } = await import("../src/admin/numberOrders.js");
+  assert.deepEqual(REQUEST_WORD, { purchase: "REQUEST", release: "RELEASE" });
+  const page = readFileSync(new URL("../src/admin/ProviderOrders.jsx", import.meta.url), "utf8");
+  assert.doesNotMatch(page, /"BUY"/);
+  assert.match(page, /word=\{REQUEST_WORD\[dialog\.kind\]\}/);
+  assert.match(page, /confirm: REQUEST_WORD\[dialog\.kind\]/);
+});
+
+test("a request while ordering is off says it was saved and nothing is bought; only a readable answer counts (A4)", async () => {
+  const { requestOutcome } = await import("../src/admin/numberOrders.js");
+  const off = "Request saved. Number ordering is off, so nothing is bought or released until it is on and a Zella Voice owner approves the request.";
+  assert.equal(requestOutcome({ order: { status: "requested" }, ordering: { live: false, message: off } }), off);
+  assert.match(requestOutcome({ order: { status: "requested" }, ordering: { live: true, message: null } }), /^Request sent for approval\. Nothing is bought or released until a Zella Voice owner who didn't ask approves it\.$/);
+  // an older server without `ordering`: never claims ordering is on or off
+  assert.match(requestOutcome({ order: { status: "requested" } }), /^Request sent for approval\./);
+  for (const bad of [null, {}, { order: {} }, { order: { status: "cancelled" } }]) {
+    assert.throws(() => requestOutcome(bad), /isn't known whether the request was saved/, JSON.stringify(bad));
+  }
+});
+
+test("while ordering is off an admin can still ask, typing the number; approving stays off (A4)", async () => {
+  const { typedNumber } = await import("../src/admin/numberOrders.js");
+  assert.equal(typedNumber(" +1 (415) 555-0123 "), "+14155550123");
+  assert.equal(typedNumber("4155550123"), "");
+  const page = readFileSync(new URL("../src/admin/ProviderOrders.jsx", import.meta.url), "utf8");
+  // the two ask buttons no longer wait for ordering to be on; Approve still does (orderActions' approve)
+  assert.doesNotMatch(page, /disabled=\{Boolean\(blocked\)\} onClick=\{\(\) => setDialog\(\{ kind:/);
+  assert.match(page, /requestOutcome\(await callOwnerFunction\("number_order_request"/);
+  assert.match(page, /typedNumber\(f\.e164\)/);
+});
+
+// #401 screen team must-fix (owner M1 to M2, design N1 to N4, UX M1 to M4): one name "Number ordering", no setting key
+// in anything people read, one "Ask to buy a number" button, the Orders table as phone cards at 360 (BRD-4, UX-7, UX-21).
+test("one name for the switch, Number ordering, and no setting key in words people read (BRD-4, BRD-2)", async () => {
+  const { requestOutcome } = await import("../src/admin/numberOrders.js");
+  assert.equal(ordersBlocked({ telnyx: true, vapi: true, enabled: false }), "Number ordering is off. A Zella Voice owner switches it on in AI and phone, Switches.");
+  assert.equal(requestOutcome({ order: { status: "requested" }, ordering: { live: true } }),
+    "Request sent for approval. Nothing is bought or released until a Zella Voice owner who didn't ask approves it.");
+  assert.throws(() => requestOutcome({}), { message: "Zella Voice couldn't read the answer, so it isn't known whether the request was saved. Reload the page to check before asking again." });
+  const page = readFileSync(new URL("../src/admin/ProviderOrders.jsx", import.meta.url), "utf8");
+  assert.doesNotMatch(page.replace(/^\s*\/\/.*$/gm, "").replace(/\{\/\*[\s\S]*?\*\/\}/g, ""), /number_orders_enabled/);
+  assert.doesNotMatch(page, /"Number orders"|Number orders are switched off/);
+  assert.match(page, /\["Number ordering", o\.enabled \? "On" : "Off"\]/);
+  assert.match(page, /navigate\("\/ai-phone\/switches"\)/);
+  const { LIVE_SWITCHES } = await import("../src/copy/liveSwitches.js");
+  assert.deepEqual(LIVE_SWITCHES.number_orders_enabled, { thing: "Number ordering", on: "Number ordering is on", off: "Number ordering is off" });
+});
+
+test("one Ask to buy a number on the page (the page head's), and the Orders table turns into cards on a phone (UX-7, UX-21)", () => {
+  const page = readFileSync(new URL("../src/admin/ProviderOrders.jsx", import.meta.url), "utf8");
+  const panel = page.slice(page.indexOf("<Panel title=\"Buy and release numbers\""), page.indexOf("<ErrorNote error={data.error}"));
+  assert.doesNotMatch(panel, />Ask to buy a number</);
+  assert.match(panel, />Ask to release a number</);
+  assert.match(page, /<DataTable rows=\{o\.orders\} cards /);
+  assert.match(page, /\["", \(r\) => \{ const a = orderActions[\s\S]*?, ACTION_CELL\]/);
+  assert.match(page, /^const ACTION_CELL = "col-actions";$/m);
+});
+
+// #401 owner-reviewer recheck MUST: a card's header actions keep their full width at 1280 ("Ask to release a number"
+// was cut to "to release a num"); they wrap under the title only when there's no room (UX-21)
+test("a card header's action buttons never shrink below their words (UX-21)", () => {
+  const css = readFileSync(new URL("../src/OwnerPages.css", import.meta.url), "utf8");
+  assert.match(css, /\.owner-panel-heading > \.ao-actions \{ flex-shrink: 0; \}/);
+});
+
+// CodeAnt nitpick on #401 (numberOrders.js requestOutcome): a retry with the same key returns the order the first ask
+// saved, which may since have been decided. That answer is readable: the request was saved, so say so and give its
+// status now, instead of "isn't known whether the request was saved" (UX-2, NN-11).
+test("a retry that returns an order decided since is read as saved, with its status now", async () => {
+  const { requestOutcome } = await import("../src/admin/numberOrders.js");
+  assert.equal(requestOutcome({ order: { status: "approved", repeated: true } }), "This request was already saved. Its status is now Approved.");
+  assert.equal(requestOutcome({ order: { status: "rejected", repeated: true }, ordering: { live: false, message: "x" } }), "This request was already saved. Its status is now Rejected.");
+  assert.equal(requestOutcome({ order: { status: "completed", repeated: true } }), "This request was already saved. Its status is now Done.");
+  // only a repeat with a known status counts; a first answer must still be a requested order
+  for (const bad of [{ order: { status: "approved", repeated: false } }, { order: { status: "approved" } }, { order: { status: "nonsense", repeated: true } }, { order: { repeated: true } }]) {
+    assert.throws(() => requestOutcome(bad), /isn't known whether the request was saved/, JSON.stringify(bad));
+  }
+});
+
+// Impeccable design nitpick on #401 (ProviderOrders.jsx:37, Ask to release a number): every button on Orders and moves
+// is a 44 px target on a phone (UX-19, --zella-tap-min).
+test("the Orders and moves buttons are 44 px targets on a phone (UX-19)", () => {
+  const page = readFileSync(new URL("../src/admin/ProviderOrders.jsx", import.meta.url), "utf8");
+  const spans = page.match(/<span className="ao-actions[^"]*"/g) ?? [];
+  assert.ok(spans.length >= 2, "the heading's and the rows' action groups");
+  for (const s of spans) assert.match(s, /\bpo-actions\b/);
+  const css = readFileSync(new URL("../src/OwnerPages.css", import.meta.url), "utf8");
+  assert.match(css, /@media \(max-width: 760px\) \{ \.po-actions > button \{[^}]*min-height: var\(--zella-tap-min\);/);
+});
+
+// CodeAnt design nitpick on #401 (ProviderOrders.jsx:45): the Switches link inside "Number ordering is off" is reached
+// on phones too, so it keeps its inline look but is at least the tap size (--zella-tap-min, 44px), not .ap-link's 32px
+test("the Switches link in the ordering-off note is tap sized", () => {
+  const page = readFileSync(new URL("../src/admin/ProviderOrders.jsx", import.meta.url), "utf8");
+  assert.match(page, /className="ap-link ap-link--tap" onClick=\{\(\) => navigate\("\/ai-phone\/switches"\)\}/);
+  const css = readFileSync(new URL("../src/admin/aiphone/aiPhone.css", import.meta.url), "utf8");
+  assert.match(css, /\.ap-link--tap \{ min-height: var\(--zella-tap-min\); \}/);
+});
+
+// CodeAnt design nitpick on #401: the Area code label names only its input; the Search button sits beside it, outside
+// the label, so a label never holds two controls
+test("the Area code label is tied to its input by id, and the Search button is outside it", () => {
+  const page = readFileSync(new URL("../src/admin/ProviderOrders.jsx", import.meta.url), "utf8");
+  assert.match(page, /<label htmlFor=\{areaId\}>Area code<\/label>/);
+  assert.match(page, /<input id=\{areaId\} value=\{f\.areaCode\}/);
+  assert.doesNotMatch(page, /<label className="owner-field"><span>Area code<\/span>/);
 });
